@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Environment bootstrapper -- detect first, install second, verify last.
 
-    py tools/bootstrap.py                 # --check, the default: installs NOTHING
-    py tools/bootstrap.py --dry-run       # print the exact commands it WOULD run
-    py tools/bootstrap.py --install       # actually install the missing pieces
-    py tools/bootstrap.py --check --verify --tiers build,gates
+    uv run --no-project python tools/bootstrap.py                 # --check, the default: installs NOTHING
+    uv run --no-project python tools/bootstrap.py --dry-run       # print the exact commands it WOULD run
+    uv run --no-project python tools/bootstrap.py --install       # actually install the missing pieces
+    uv run --no-project python tools/bootstrap.py --check --verify --tiers build,gates
 
 The reasoning behind every row lives in docs/toolchain.md. This file is the mechanism.
 
@@ -16,8 +16,8 @@ WHY PYTHON AND NOT POWERSHELL
     script -- .cmd is not the hazard shape.
 
 DESIGN RULES, all of which cost something to learn
-    * stdlib ONLY. This runs before pip is guaranteed to have anything, and all the
-      repo's gates are stdlib-only already.
+    * stdlib ONLY. This runs before the project environment exists (--no-project, so
+      checking never syncs one), and all the repo's gates are stdlib-only already.
     * Detect with a FUNCTIONAL PROBE of the tool, never with `winget list`. A package can
       be installed and not on PATH (VS's MinGit), and a tool can be on PATH with no winget
       record (portable copies, VS-bundled binaries).
@@ -251,13 +251,16 @@ def d_dotnet():
     return (bool(tens), ", ".join(tens))
 
 
+def d_uv():
+    return probe(["uv", "--version"], r"\d+\.\d+\.\d+")
+
+
 def d_python():
-    rc, out = run([sys.executable, "-c", "import sys;print('%d.%d.%d' % sys.version_info[:3])"])
-    have_py = shutil.which("py") is not None
-    ver = out.strip() if rc == 0 else ""
-    if not have_py:
-        return False, f"{ver} (⚠ the `py` launcher is NOT on PATH; every doc and CI line spells `py`)"
-    return True, ver
+    # The interpreter uv resolves for THIS repo (.python-version), asked without downloading one:
+    # a check installs nothing.
+    rc, out = run(["uv", "run", "--directory", str(ROOT), "--no-project", "--no-python-downloads",
+                   "python", "-c", "import sys;print('%d.%d.%d' % sys.version_info[:3])"])
+    return (rc == 0), (out.strip() if rc == 0 else "")
 
 
 def d_nuget_reachable():
@@ -269,8 +272,9 @@ def d_nuget_reachable():
         return False, type(e).__name__
 
 
-def d_lua():
-    return probe(["lua", "-v"], r"Lua [\d.]+")
+def d_ce_lua():
+    exe = ROOT / "out" / "ce_lua53" / "lua53ce.exe"
+    return exe.is_file(), (str(exe.relative_to(ROOT)) if exe.is_file() else "")
 
 
 def d_java21():
@@ -298,17 +302,10 @@ def d_ghidra():
     return False, ""
 
 
-def _pymod(mod):
-    def f():
-        rc, _ = run([sys.executable, "-c", f"import {mod}"])
-        if rc != 0:
-            return False, ""
-        # importlib.metadata, not `mod.__version__`: capstone's attribute reports the
-        # ENGINE api version (5.0.7), not the pip distribution (5.0.9).
-        rc2, out = run([sys.executable, "-c",
-                        f"import importlib.metadata as m;print(m.version('{mod}'))"])
-        return True, (out.strip() if rc2 == 0 else "ok")
-    return f
+def d_pyenv():
+    # uv compares .venv with uv.lock itself and changes neither, so the package list is not repeated here.
+    rc, out = run(["uv", "sync", "--locked", "--check", "--no-python-downloads", "--project", str(ROOT)])
+    return (rc == 0), (".venv matches uv.lock" if rc == 0 else "")
 
 
 def d_windbg():
@@ -403,12 +400,16 @@ TOOLS = [
          note="A private-feed-only machine fails with a RESTORE error, not a toolchain one."),
 
     # ---- Tier B: gates ----
-    Tool("python", "Python 3 + the `py` launcher", "gates", True, d_python,
-         install=WG + "Python.Python.3.12 && " + WG + "Python.Launcher",
+    Tool("uv", "uv (runs the repo's Python)", "gates", True, d_uv, install=WG + "astral-sh.uv",
+         note="user scope, no admin. Every doc line spells `uv run python`; nothing needs a system Python."),
+    Tool("python", "Python 3.12 (uv's own)", "gates", True, d_python, install="uv python install 3.12",
          note="user scope, no admin. ⚠ Never detect a command named `python` -- on a fresh "
-              "box that is the WindowsApps alias stub. All gates are STDLIB-ONLY: no pip step."),
-    Tool("lua", "Lua 5.4 (CE-script rigs)", "gates", False, d_lua, install=WG + "DEVCOM.Lua",
-         note="Runs scripts/tests/*.lua. Deliberately not a CI gate."),
+              "box that is the WindowsApps alias stub. All gates are STDLIB-ONLY."),
+    Tool("celua", "CE Lua 5.3 test host", "gates", False, d_ce_lua,
+         manual="uv run python tools/verify/ce_lua53_host.py --build-only   (needs a Cheat Engine install "
+                "and MSVC; build.ps1 builds it before the C# tests)",
+         note="Runs scripts/tests/*.lua on CE's OWN Lua VM. A system Lua is the wrong reference "
+              "(working-lessons §4.11)."),
 
     # ---- Tier C: offline RE ----
     Tool("java", "JDK 21 (Ghidra runtime)", "re", False, d_java21, install=WG + "Microsoft.OpenJDK.21",
@@ -417,16 +418,10 @@ TOOLS = [
          manual="Download from github.com/NationalSecurityAgency/ghidra/releases, unzip to a "
                 "SPACE-FREE path, then: setx GHIDRA_HOME <path>",
          note="Not in winget. No admin (plain unzip). Do not hard-pin a version."),
-    Tool("capstone", "capstone (pip)", "re", False, _pymod("capstone"),
-         install=f'"{sys.executable}" -m pip install capstone',
-         note="tools/pe/disasm_function.py"),
-    Tool("pefile", "pefile (pip)", "re", False, _pymod("pefile"),
-         install=f'"{sys.executable}" -m pip install pefile',
-         note="tools/pe/disasm_function.py"),
-    Tool("numpy", "numpy (pip)", "re", False, _pymod("numpy"),
-         install=f'"{sys.executable}" -m pip install numpy',
-         note="Rebuilding the AOB n-gram index (tools/pe/build_ngram_index.py). The index "
-              "itself is git-tracked, so this is only needed to REGENERATE it."),
+    Tool("pyenv", "Python packages (.venv)", "re", False, d_pyenv,
+         install='uv sync --locked --project "' + str(ROOT) + '"',
+         note="What pyproject.toml lists, for tools/pe/ and the rigs that read a PE or a .usmap. "
+              "`uv run python` syncs it on first use anyway; never `pip install` into it."),
     Tool("windbg", "WinDbg", "re", False, d_windbg, install=WG + "Microsoft.WinDbg",
          note="Reading the crash dumps behind tools/pe/minidump_triage.py, and `gflags` "
               "page-heap runs (working-lessons §3.6). gflags ships in the Windows Kits "
