@@ -31,7 +31,9 @@
 
 ## 0. The first ten minutes
 
-Run these three, in this order, before deciding anything:
+Every Python command is `uv run python <script>` (uv's Python 3.12; the PC has no system Python, and a `py X` in an
+older document is `uv run python X` -- [toolchain §3](toolchain.md)). Run these three, in this order, before deciding
+anything:
 
 ```bash
 uv run python tools/check_all.py
@@ -317,7 +319,7 @@ launch (Steam DRM wants the client). **DQ I&II** ships a top-level shim beside t
 There is no launcher script for it — it is a plain exe, and the AV rule means **not** via PowerShell:
 
 ```bash
-py -c "import subprocess,pathlib; subprocess.Popen([str(pathlib.Path('dist/UE5DumpUI.exe').resolve())], cwd='dist')"
+uv run python -c "import subprocess,pathlib; subprocess.Popen([str(pathlib.Path('dist/UE5DumpUI.exe').resolve())], cwd='dist')"
 ```
 ```bash
 uv run python tools/verify/front_window.py front UE5DumpUI
@@ -695,8 +697,8 @@ This is one of the two PCs — `%COMPUTERNAME%` says which. Things that are true
   into a public repo AND broke them on the other PC).
 * Repo `D:\Github\UE5CEDumper`; Ghidra corpus `D:\UE_Analyze_data` (`$GHIDRA_PROJS` is *derived* —
   run `uv run python tools/ghidra/preflight.py` first, and **never on USB**).
-* `lua` 5.4.6 at `%LOCALAPPDATA%\Programs\Lua\bin\lua`; `scripts/tests/` rigs run the real CE helpers.
-  Since 2026-09-25 they are gate `check_lua_suites`, on CE's own Lua VM (`out/ce_lua53`); where that host
+* Lua is CE's own 5.3 VM, `out/ce_lua53/lua53ce.exe`; no system Lua is installed, and none is needed. The
+  `scripts/tests/` rigs run the real CE helpers on it, as gate `check_lua_suites`; where that host
   is not built -- CI included -- the gate reports SKIPPED, so a green CI run says nothing about them.
 * CE source clone `D:\Github\cheat-engine` (tag **7.5** plus later `master` commits; `git describe --tags` says how many) vs installed **7.7** docs at
   `C:\Program Files\Cheat Engine\celua.txt` — **the public source lags the release**, so "absent from

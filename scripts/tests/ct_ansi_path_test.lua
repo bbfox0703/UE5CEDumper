@@ -16,7 +16,7 @@
 
   RUNNING IT
       uv run python tools/verify/ce_lua53_host.py            (runs every suite on CE's own lua53-64.dll)
-      lua scripts/tests/ct_ansi_path_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/ct_ansi_path_test.lua
     Exit 0 = all pass, 1 = a failure.
 ]]
 

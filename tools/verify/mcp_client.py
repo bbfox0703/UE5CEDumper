@@ -965,7 +965,7 @@ class _FrozenGameThread:
             if rc == 0 and f"tid {self.tid}: RESUMED" in out:
                 return False
             time.sleep(0.5)
-        _FrozenGameThread.left_suspended = (f"GAME THREAD LEFT SUSPENDED: tid {self.tid} in {self.name}; run: py "
+        _FrozenGameThread.left_suspended = (f"GAME THREAD LEFT SUSPENDED: tid {self.tid} in {self.name}; run: uv run python "
                                             f"tools/verify/suspend.py resume-tid {self.name} {self.tid}")
         print("  !! " + _FrozenGameThread.left_suspended + f" (last answer: {out.strip()})", flush=True)
         if exc_type is None:

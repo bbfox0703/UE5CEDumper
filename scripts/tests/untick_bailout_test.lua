@@ -22,7 +22,7 @@
     having changed nothing. Then (4) sets it true regardless.
 
   RUNNING IT
-      lua scripts/tests/untick_bailout_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/untick_bailout_test.lua
     Exit 0 = all pass, 1 = a failure (with the case named).
 
   DELIBERATELY NOT WIRED INTO build.ps1 OR CI

@@ -134,11 +134,11 @@ def main(argv):
         return 0
     missing_in_ci, missing_here, unchecked = analyse(gates, ci_text)
     for n, c in missing_in_ci:
-        print(f"  NOT IN CI     {n}: py {c}")
+        print(f"  NOT IN CI     {n}: {c}")
     for c in missing_here:
-        print(f"  NOT IN check_all   py {c}")
+        print(f"  NOT IN check_all   {c}")
     for c in unchecked:
-        print(f"  NO EXIT CHECK      py {c}")
+        print(f"  NO EXIT CHECK      {c}")
     if missing_in_ci or missing_here or unchecked:
         print(f"CHECK FAILED: {len(missing_in_ci)} gate(s) missing from ci.yml, {len(missing_here)} CI gate(s) "
               f"missing from check_all.GATES, {len(unchecked)} CI gate line(s) with no exit check. Add each gate to "

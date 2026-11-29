@@ -59,7 +59,7 @@ committing.
 
 Run headless via `support/analyzeHeadless.bat` (or in the Script Manager GUI).
 **Ghidra 12 dropped bundled Jython**, so the new helpers are **Java** GhidraScripts; the older
-symbol/AOB exporters are Python run through the **pyghidra venv** (see their runner headers).
+symbol/AOB exporters are Python run through **pyghidra** (see their runner headers).
 
 **Start here for anything AOB-related:** [`ghidra/GROUND-TRUTH.md`](ghidra/GROUND-TRUTH.md) holds
 the per-project ground-truth addresses, the quirks of each supplied Ghidra project, and the
@@ -188,7 +188,7 @@ GS_TSV=$PWD/out/cands.tsv GS_TRUE="GWorld=<va>" analyzeHeadless ... -postScript 
 
 | Script | What it does |
 |--------|--------------|
-| `disasm_function.py` | Offline x64 disassembler for function VA(s) in a PE; annotates RIP-relative writable-`.data` targets and flags the zero-init **BSS** ones (where runtime-filled globals like `GUObjectArray` live). `py -m pip install capstone pefile` first. |
+| `disasm_function.py` | Offline x64 disassembler for function VA(s) in a PE; annotates RIP-relative writable-`.data` targets and flags the zero-init **BSS** ones (where runtime-filled globals like `GUObjectArray` live). Uses capstone and pefile from the project environment. |
 | `ue_version.py` | Read a game's UE version out of its `++UE5+Release-X.Y` build tag, to decide whether it is worth a Ghidra import at all. Stdlib only. **~half of shipped games have the tag stripped**, so `UNKNOWN` means unknown, not uninteresting — it is a filter, not a gate. |
 | `pre_ue4_markers.py` | **Offline twin of the DLL's `CountPreUE4Markers`** (`Genau.cpp`) — scores a PE for pre-UE4 (UE3) markers, which is what makes the DLL REFUSE to scan a game. There is no C++ unit-test project here, so this script plus a live run is the whole verification story: keep the two marker tables in step by hand. `--corpus` walks the reference builds and asserts every one scores below the 2-of-4 threshold (measured: **0/4 on all 30 reference builds and all 35 installed UE games**; the UE3 title scores 4/4). Needs the ~200 GB corpus for `--corpus`, so like `blocktest.py` it cannot run in CI. Stdlib only. |
 | `func_bytes.py` | **Answer "is this function hollow?" offline** — resolves any symbol via the PDB, then reads the EXE bytes at that VA. A `#if !UE_BUILD_SHIPPING` body compiles to a bare `ret`; a live one does not. This is what disproved the long-standing "UCheatManager is body-stripped in Shipping" claim (it is not — the gate is that no *instance* exists). No game running, no Ghidra. |
@@ -301,10 +301,11 @@ actually written**. The first executable test of any script in the repo; covers 
 (packed-bitfield bools), AA2 (recycled-slot writes) and AA3 (a stale cache kept forever). 23 checks.
 
 ```bash
-lua scripts/tests/freeze_helper_test.lua
+out/ce_lua53/lua53ce.exe scripts/tests/freeze_helper_test.lua
 ```
 
-`luac -p <file>` also syntax-checks any `.lua` without running it.
+The host is Cheat Engine's own Lua 5.3 VM (`tools/verify/ce_lua53_host.py` builds it); loading the script also
+syntax-checks it.
 
 ## `llm/` — an opt-in local Ollama model, and the guard that keeps it off a game's GPU
 

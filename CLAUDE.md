@@ -39,6 +39,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - ⛔ **No new PowerShell: every helper is Python** (`build.ps1` is the one exception). Bitdefender
   quarantined six files when a new `.ps1` ran. **Commit before executing anything newly written.**
   The rest of the session rules: [handover §4](docs/handover.md).
+- ⛔ **Python runs through uv: `uv run python <script>`, never `py`, `python`, `python3` or `pip`** (maintainer,
+  2026-11-29; the PC has no system Python). A one-off package is `uv run --with <pkg> python <script>`, one a tracked
+  script imports is `uv add <pkg>`. A `py X` in an older document is `uv run python X`. A child process whose PID
+  matters starts with `host_python()`, not `sys.executable`. Lua is CE's own 5.3 VM (`out/ce_lua53/lua53ce.exe`), never
+  a system Lua. Reasons and the other traps: [toolchain §3](docs/toolchain.md).
 - ⛔ **Everything testable is tested.** No file is out of reach because no test target compiles it
   yet: a change that needs a test adds the `.cpp` to a target (an existing one or a new one), or moves
   the decision into a header a target compiles and has the `.cpp` call it. A C# test that reads C++

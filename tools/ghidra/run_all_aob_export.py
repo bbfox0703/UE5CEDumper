@@ -3,14 +3,12 @@
 # Batch runner: iterates all Ghidra projects and runs ExtractAOBContext.ghidra.py
 # on each one via pyghidra.
 #
-# Setup:
-#   1. Activate Ghidra venv:
-#      & "$env:USERPROFILE\AppData\Roaming\ghidra\ghidra_12.0.1_PUBLIC\venv\Scripts\Activate.ps1"
+# Setup (pyghidra comes from Ghidra's own wheels, so its version matches the install; PowerShell):
+#   1. $env:GHIDRA_INSTALL_DIR = "<GHIDRA_HOME>"
 #   2. cd <this directory>
-#   3. python run_all_aob_export.py
+#   3. uv run --no-project --no-index --find-links "$env:GHIDRA_INSTALL_DIR/Ghidra/Features/PyGhidra/pypkg/dist" --with pyghidra python run_all_aob_export.py
 #
-# Or run a single project:
-#   python run_all_aob_export.py "ES2"
+# Or a single project: the same command with its name last, e.g. "ES2"
 
 import os
 import sys

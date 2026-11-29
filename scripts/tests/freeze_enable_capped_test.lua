@@ -35,7 +35,7 @@
     and the arming control below is what catches it if they ever stop working.
 
   RUNNING IT
-      lua scripts/tests/freeze_enable_capped_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/freeze_enable_capped_test.lua
     Exit 0 = all pass, 1 = a failure (with the case named).
 
   THE FIXTURE

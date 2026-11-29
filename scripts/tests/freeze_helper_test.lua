@@ -13,7 +13,7 @@
     exercises the real functions and checks what actually got written.
 
   RUNNING IT
-      lua scripts/tests/freeze_helper_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/freeze_helper_test.lua
     Exit 0 = all pass, 1 = a failure (with the case named).
 
   DELIBERATELY NOT WIRED INTO build.ps1 OR CI

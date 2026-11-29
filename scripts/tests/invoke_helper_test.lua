@@ -15,7 +15,7 @@
     message. The helper's real functions then run against it.
 
   RUNNING IT
-      lua scripts/tests/invoke_helper_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/invoke_helper_test.lua
     Exit 0 = all pass, 1 = a failure (with the case named).
 
   THE TRAP THAT SHAPES THIS FILE

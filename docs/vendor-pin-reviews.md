@@ -16,7 +16,7 @@ each submodule's behind-count, how many upstream commits are **newer than the la
 2. **0 means nothing is new since the review below.** The decision stands; do not re-read the older commits.
 3. More than 0: read only `git -C vendor/<name> log <reviewed>..origin/master`.
    - For zydis, run the rig on the new tip:
-     `py tools/verify/zydis_bump_diff/zydis_bump_diff.py <x64 game or fixture exe>... --candidate origin/master`.
+     `uv run python tools/verify/zydis_bump_diff/zydis_bump_diff.py <x64 game or fixture exe>... --candidate origin/master`.
      Run it again with `--base <reviewed_upstream>` to see the new commits alone. That run exits 1 when no case in
      `denken_run.cpp`'s `RunControl` decodes differently across the new delta: add the bytes of one of its decode
      changes as a case.

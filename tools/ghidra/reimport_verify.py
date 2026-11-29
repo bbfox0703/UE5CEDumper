@@ -33,7 +33,7 @@ PROVE IT CAN FAIL BEFORE TRUSTING A PASS. Two negative controls, each of which m
     # N1 — a same-named binary from a DIFFERENT build must be rejected. Point a row at its
     # sibling build and re-run; expect MISMATCH on the executable hash, the symbol digest, the
     # PDB GUID and the block map.
-    py - <<'P'
+    uv run python - <<'P'
     import io
     o = io.open("out/pe-corpus-map.tsv", encoding="utf-8").read()
     io.open("out/nc-map.tsv", "w", encoding="utf-8", newline="").write(

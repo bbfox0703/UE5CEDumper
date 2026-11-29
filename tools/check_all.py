@@ -412,7 +412,7 @@ def main() -> int:
 
     if args.list:
         for i, (name, argv, _, slow) in enumerate(GATES, 1):
-            print("%2d. %-28s %s%s" % (i, name, "py " + " ".join(argv),
+            print("%2d. %-28s %s%s" % (i, name, "uv run python " + " ".join(argv),
                                        "   [--quick skips]" if slow else ""))
         return 0
 

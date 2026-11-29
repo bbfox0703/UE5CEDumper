@@ -24,7 +24,7 @@ install, or `repos` on the other one will call it outdated).
 
 ## Install once per machine
 
-Needs Windows, the `py` launcher, a running Ollama with the model already pulled, and Claude Code.
+Needs Windows, [uv](https://docs.astral.sh/uv/), a running Ollama with the model already pulled, and Claude Code.
 From a checkout of this repo:
 
 ```bash

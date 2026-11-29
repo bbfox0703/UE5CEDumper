@@ -10,7 +10,7 @@
          Read the required versions out of the resolved graph, do NOT bump them to
          "latest" with the rest of the dependencies:
 
-           py -c "import json;d=json.load(open('obj/project.assets.json'));t=list(d['targets'].values())[0];
+           uv run python -c "import json;d=json.load(open('obj/project.assets.json'));t=list(d['targets'].values())[0];
                   print(t['Avalonia.Skia/12.1.6']['dependencies'])"
 
          NuGet cannot protect this. Avalonia declares an open-ended minimum

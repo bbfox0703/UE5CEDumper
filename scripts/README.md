@@ -265,12 +265,13 @@ touches over plain Lua tables, run the **real** functions, and check what actual
 | `tests/invoke_helper_test.lua` | `ue5_invoke_helper.lua` — the mailbox round-trip: a refused allocation, the param-type tokens the C# generator emits, the params-buffer wipe, timeout diagnosis and reentrancy, signed return decoding (audit #5 AA14–AA20) |
 
 ```bash
-lua scripts/tests/dissect_test.lua
-lua scripts/tests/freeze_helper_test.lua
-lua scripts/tests/invoke_helper_test.lua
+out/ce_lua53/lua53ce.exe scripts/tests/dissect_test.lua
+out/ce_lua53/lua53ce.exe scripts/tests/freeze_helper_test.lua
+out/ce_lua53/lua53ce.exe scripts/tests/invoke_helper_test.lua
 ```
 
-Exit 0 = all pass, 1 = a failure (with the case named). `luac -p <file>` syntax-checks any script.
+Exit 0 = all pass, 1 = a failure (with the case named). The host is Cheat Engine's own Lua 5.3 VM, never a system Lua;
+a rig that loads a script also syntax-checks it.
 
 **A gate since 2026-09-25** (`check_lua_suites`, `2448a3f5`): the suites run on CE's own Lua VM
 (`out/ce_lua53/lua53ce.exe`, built by `tools/verify/ce_lua53_host.py`; `build.ps1` builds it before the C# tests

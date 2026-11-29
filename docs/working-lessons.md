@@ -892,7 +892,7 @@ frames). What to do:
 
 ### 1.ao Six traps the 2026-10-13/14 known-issues pass hit -- each cost a run before it was seen
 
-- **`py -I` and this repo's rigs do not mix.** `-I` implies `-P`: the script's own folder is not put on `sys.path`,
+- **`python -I` and this repo's rigs do not mix.** `-I` implies `-P`: the script's own folder is not put on `sys.path`,
   so a rig that imports a sibling silently loses it -- `inject.py` then cannot load `b29_product_name`, reports the
   game's own `C:\Windows\System32\WINMM.dll` and `VERSION.dll` as stale copies of ours, and refuses to inject. Run
   repo tools WITHOUT `-I`. The opposite holds for a script in the shared scratchpad: run it WITH `-I`, because a
@@ -1362,8 +1362,8 @@ The C# suite could only assert on `ue5_dissect.lua`'s **source text**, so every 
 assertions passed over a script that reported a total DLL failure as a successfully built structure.
 A 40-check Lua rig stubbing CE's globals found 13 real failures in the unfixed file on its first run.
 
-- **`lua` is installed on this machine** (`%LOCALAPPDATA%\Programs\Lua\bin\lua`, 5.4.6) and
-  `luac -p` syntax-checks any script. Both rigs live in `scripts/tests/` and are documented in
+- **Run them on CE's own Lua VM** (`out/ce_lua53/lua53ce.exe`; no system Lua is installed since 2026-11-29, and a rig
+  that loads a script also syntax-checks it). Both rigs live in `scripts/tests/` and are documented in
   `scripts/README.md`. They are deliberately **not** in CI — a test step that silently skips when
   its tool is missing is the AD1/AD2 defect. *(2026-09-26: no longer so. Since `2448a3f5` (2026-09-25,
   `[PATH-SHAPE-2026-09-25]`) they are gate `check_lua_suites` in `tools/check_all.py` and CI, run on CE's own
@@ -1634,8 +1634,8 @@ built and reported SKIPPED where it is not; see below). And a pure helper needs 
 (b)'s size readout was closed by lifting `ue5_dllFileSize`/`ue5_dllSizeText` straight out of
 `dist/UE5CEDumper.CT` and running them against the two real DLLs.
 
-**Run them on CE's Lua VM, not only on the stock `lua` (measured 2026-09-25).** The `lua` on this PC is a stock
-**5.4.6**; the scripts run inside CE's **`lua53-64.dll`**. `uv run python tools/verify/ce_lua53_host.py` builds a small host
+**Run them on CE's Lua VM, not on a stock `lua` (measured 2026-09-25, when this PC had a stock
+5.4.6; it has none since 2026-11-29).** The scripts run inside CE's **`lua53-64.dll`**. `uv run python tools/verify/ce_lua53_host.py` builds a small host
 against an import library generated from the INSTALLED DLL and runs every suite on that exact binary (all 10
 passed the day it was written). *(Since 2026-10-01 the host is our own `ce_lua53_host.c`, not CE's `lua.c`: it
 needs only a Cheat Engine install, and `build.ps1` builds it before the C# tests. Until then a machine with Cheat
@@ -2396,7 +2396,7 @@ ours resolved a bare offset into `TArray<SkPathVerb>::size` → `SkSpan` → `Sk
 **Confirm binary identity first** (byte size of the shipped DLL vs the package payload) or you have
 symbolized a different build.
 
-**Reading the dump without symbols:** `py -m pip install minidump`, then walk the faulting thread's
+**Reading the dump without symbols:** `uv run --with minidump python <script>`, then walk the faulting thread's
 stack region and attribute every 8-byte-aligned qword to a loaded module's `[base, base+size)`. It
 over-reports (stale frames, spilled pointers) but **cannot miss the guilty module**, which is the
 only question at that stage. Two gotchas in that library: it logs a PEB parse failure that is
@@ -2564,7 +2564,7 @@ paragraph; these two had nothing, which is how three consecutive bumps walked pa
 truth out of the resolved graph, never from the version you typed:
 
 ```
-py -c "import json;d=json.load(open('ui/UE5DumpUI/obj/project.assets.json'));t=list(d['targets'].values())[0];[print(k,t[k]['dependencies']) for k in t if k.startswith(('Avalonia.Skia/','Avalonia.HarfBuzz/'))]"
+uv run python -c "import json;d=json.load(open('ui/UE5DumpUI/obj/project.assets.json'));t=list(d['targets'].values())[0];[print(k,t[k]['dependencies']) for k in t if k.startswith(('Avalonia.Skia/','Avalonia.HarfBuzz/'))]"
 ```
 
 Put the version in **one** MSBuild property feeding every reference. Seven scattered references are

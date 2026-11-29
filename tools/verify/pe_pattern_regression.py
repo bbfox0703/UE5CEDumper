@@ -5,7 +5,7 @@ over the shipped UE games in the local corpus plus both DumperTest configs, no
 binary changes a first match it already had.
 Re-run it before touching the patterns in Frieren.cpp:
 
-  py -c "import io,os;print('\\n'.join(os.path.join(d,f) \
+  uv run python -c "import io,os;print('\\n'.join(os.path.join(d,f) \
       for d,_,fs in os.walk(r'D:\\UE_Analyze_data\\Game Binary backup') \
       for f in fs if f.lower().endswith('-win64-shipping.exe')))" > list.txt
   uv run python tools/verify/pe_pattern_regression.py $(cat list.txt)

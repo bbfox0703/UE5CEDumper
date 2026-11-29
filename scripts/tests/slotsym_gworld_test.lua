@@ -29,7 +29,7 @@
                                     must be BOUNDED (8 attempts).
 
   RUNNING IT
-      lua scripts/tests/slotsym_gworld_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/slotsym_gworld_test.lua
 ]]
 
 local SRC = (arg and arg[0] or ''):gsub('[^/\\]*$', '') .. '../../out/slotsym/get_gworld.lua.txt'
