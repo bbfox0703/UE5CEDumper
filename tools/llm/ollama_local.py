@@ -145,7 +145,7 @@ SCRIPT = pathlib.Path(__file__).resolve()
 ROOT = SCRIPT.parents[2]               # a SOURCE checkout: <repo>/tools/llm/ollama_local.py
 # Bump when behaviour changes: the machine config records the version installed, and `status` run from
 # a newer source checkout says so -- every repo on the machine runs the ONE installed copy.
-HELPER_VERSION = 2
+HELPER_VERSION = 3
 CONFIG_REL = pathlib.Path(".claude") / "local-llm.json"          # legacy per-repo opt-in (version 1)
 SETTINGS_REL = pathlib.Path(".claude") / "settings.local.json"
 SKILL_REL = pathlib.Path(".claude") / "skills" / "local-llm" / "SKILL.md"
@@ -520,6 +520,15 @@ def _is_our_hook(h: dict) -> bool:
     mine = machine_script().as_posix().lower()
     return any(a.replace("\\", "/").lower().endswith(_OUR_SCRIPT_SUFFIXES) or a.replace("\\", "/").lower() == mine
                for a in args)
+
+
+def hook_python() -> str:
+    """The interpreter the hook entry names: the one behind a virtual environment, by path.
+
+    Not a project's .venv: it can be rebuilt or deleted, and the hook guards every repo. And never `uv run`: uv
+    answers its OWN failures with exit 2, and a PreToolUse hook exiting 2 BLOCKS the tool call -- every Bash call,
+    in every repo. A path that is gone is a hook error that blocks nothing, and `status` names it."""
+    return getattr(sys, "_base_executable", None) or sys.executable
 
 
 def hook_target(settings) -> str | None:
@@ -1588,8 +1597,7 @@ def cmd_install(args) -> int:
     skill_src = install_skill_source(source) if source else machine_skill()
     skill_text = skill_src.read_text(encoding="utf-8").replace("\r\n", "\n") if skill_src.is_file() else None
     install_machine(SCRIPT, skill_text, cfg)
-    python = shutil.which("py") or sys.executable
-    _save_settings(user_path, user_before, merge_hook(user_before, python, machine_script().as_posix()),
+    _save_settings(user_path, user_before, merge_hook(user_before, hook_python(), machine_script().as_posix()),
                    backup=True)
     if source:
         _cleanup_legacy_repo_optin(main_checkout(source))
@@ -1856,6 +1864,12 @@ def selftest() -> int:
     legacy = {"hooks": {"PreToolUse": [{"matcher": HOOK_MATCHER, "hooks": [{"type": "command", "command": "py",
               "args": ["D:/R/tools/llm/ollama_local.py", "hook"]}]}]}}
     ok("remove: the pre-bootstrap exec form is still recognised as ours", remove_hook(legacy) == {})
+    interp = pathlib.Path(hook_python())
+    ok("hook: the interpreter is a file named by path", interp.is_absolute() and interp.is_file())
+    ok("hook: the interpreter is not inside a virtual environment",
+       not any((d / "pyvenv.cfg").is_file() for d in list(interp.parents)[:2]))
+    ok("hook: the interpreter is not uv, whose own failure exits 2 and would block the tool call",
+       interp.stem.lower() not in ("uv", "uvx"))
     saved_argv = sys.argv
     try:
         sys.argv = ["-c", "Z:/no/such/dir/tools/llm/ollama_local.py", "hook"]
