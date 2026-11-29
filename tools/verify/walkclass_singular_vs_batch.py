@@ -1,7 +1,7 @@
 """Does `walk_class` (singular) give the same field table as `walk_class_batch` for the same class?
 
-    py tools/verify/walkclass_singular_vs_batch.py              # 300 classes, singular before and after the batch
-    py tools/verify/walkclass_singular_vs_batch.py --sample 1000
+    uv run python tools/verify/walkclass_singular_vs_batch.py              # 300 classes, singular before and after the batch
+    uv run python tools/verify/walkclass_singular_vs_batch.py --sample 1000
 
 Headless, through the pipe (the UI must NOT be connected). The lead, [LEAD-WALKCLASS-SINGULAR-ZERO]: a singular
 walk_class returning 0 fields on a UE 4.23 fixture for a class walk_class_batch walks to 76. Both handlers call

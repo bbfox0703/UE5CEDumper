@@ -1,9 +1,9 @@
 r"""B29 step 3 — a UE game at a NON-ASCII path with a third-party wrapper loaded from it.
 
-    py tools/verify/b29_nonascii_fixture.py create
-    py tools/verify/b29_nonascii_fixture.py launch
-    py tools/verify/b29_nonascii_fixture.py status
-    py tools/verify/b29_nonascii_fixture.py clean
+    uv run python tools/verify/b29_nonascii_fixture.py create
+    uv run python tools/verify/b29_nonascii_fixture.py launch
+    uv run python tools/verify/b29_nonascii_fixture.py status
+    uv run python tools/verify/b29_nonascii_fixture.py clean
 
 THE ROW (step 3): re-run step 2 *"再用一款路徑含非 ASCII 字元的遊戲"* and read the same message —
 `CEPlugin: '%s' is loaded but is not ours (path=%s)` (`Methode.cpp` `IsAlreadyLoadedInTarget`). The

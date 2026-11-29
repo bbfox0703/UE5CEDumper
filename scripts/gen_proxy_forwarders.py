@@ -28,8 +28,8 @@ DLL by ordinal rather than by name would miss them. winmm has exactly one, an
 internal, which no game imports.
 
 Usage:
-    python scripts/gen_proxy_forwarders.py winmm
-    python scripts/gen_proxy_forwarders.py winmm --check   # verify, write nothing
+    uv run python scripts/gen_proxy_forwarders.py winmm
+    uv run python scripts/gen_proxy_forwarders.py winmm --check   # verify, write nothing
 """
 import argparse
 import os

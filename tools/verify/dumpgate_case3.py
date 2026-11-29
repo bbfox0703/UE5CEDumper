@@ -1,7 +1,7 @@
 """Dump Explorer identity gate, case (3) -- manufacture "same game, DIFFERENT BUILD".
 
-    py dumpgate_case3.py livehash              # what pe_hash does the LIVE game report?
-    py dumpgate_case3.py flip <dump.jsonl>     # write a case-(3) twin beside it
+    uv run python dumpgate_case3.py livehash              # what pe_hash does the LIVE game report?
+    uv run python dumpgate_case3.py flip <dump.jsonl>     # write a case-(3) twin beside it
 
 WHY THIS IS NOT "wait for a DQ7R patch". Case (3) needs no real patch, and the gate's
 own source says why (DumpExplorerViewModel.cs `JudgeIdentity`): the tier-2 branch is

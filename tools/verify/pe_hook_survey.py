@@ -1,6 +1,6 @@
 """Which titles' ProcessEvent hook actually validated? One grep per log folder.
 
-    py pe_hook_survey.py
+    uv run python pe_hook_survey.py
 
 Answers which of the swept titles CAN carry an invoke-dependent row: a title whose
 ProcessEvent hook never fires cannot. The DLL logs its own verdict, so this needs no

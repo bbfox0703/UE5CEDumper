@@ -1,6 +1,6 @@
 r"""SW1 — a scan worker that FAULTS must not let the run report a complete result.
 
-    py tools/verify/sw1_worker_fault.py            # DumperTest must be running + injected
+    uv run python tools/verify/sw1_worker_fault.py            # DumperTest must be running + injected
 
 THE ROW. `ParallelGObjectsScan` wraps each worker in a `try` and, on a throw, sets
 `workerFaulted` so `incomplete()` becomes true and every caller reports a PARTIAL result rather
@@ -215,7 +215,7 @@ def call_setter(pid: int, base: int, rva: int, param: int) -> None:
     """⭐ THE ONE THING call_export.py CANNOT DO: pass an argument. lpParameter lands in RCX,
     which IS the first x64 argument of `void UE5_SetObjectDecryption(uintptr_t(*)(uintptr_t))`.
     call_export.py hard-codes it NULL — which happens to be exactly the DISARM call, so
-    `py tools/verify/call_export.py UE5_SetObjectDecryption --process <game>` is a valid panic
+    `uv run python tools/verify/call_export.py UE5_SetObjectDecryption --process <game>` is a valid panic
     button if this rig ever dies with the pointer still armed."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.OpenProcess.restype = wt.HANDLE

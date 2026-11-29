@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 r"""Author `Content/UsmapProbe/BP_UsmapProbe` -- the COOKED witness L30 and L39 both need.
 
-    py tools/ue-sample/make_usmap_probe.py --engine 5.4 --project DumperTest
-    py tools/ue-sample/make_usmap_probe.py --engine 5.4 --project DumperTest --verify-only
+    uv run python tools/ue-sample/make_usmap_probe.py --engine 5.4 --project DumperTest
+    uv run python tools/ue-sample/make_usmap_probe.py --engine 5.4 --project DumperTest --verify-only
 
 WHY THIS EXISTS
   L30 (`[A4-USMAP-ENUM-UNDERLYING]`) and L39 (`[A4-USMAP-CONTAINER-ENUM]`) both need the same
@@ -41,7 +41,7 @@ WHY THIS EXISTS
   check_ue_sample_values.py cannot drift apart. Changing a value there changes it here.
 
 ⚠ AFTER RUNNING THIS, REPACKAGE. The asset only becomes a witness once it is cooked:
-      py tools/ue-sample/repackage.py --engine 5.4 --project DumperTest --configs Shipping
+      uv run python tools/ue-sample/repackage.py --engine 5.4 --project DumperTest --configs Shipping
   and re-take any OTHER dumper's .usmap from that same package -- comparing mappings taken
   from two different builds measures the build difference, not the writer's.
 """
@@ -275,7 +275,7 @@ def main():
         return 1
 
     print("\nOK -- %s carries the probe. It is NOT a witness until it is COOKED:" % ASSET_NAME)
-    print("    py tools/ue-sample/repackage.py --engine %s --project %s --configs Shipping"
+    print("    uv run python tools/ue-sample/repackage.py --engine %s --project %s --configs Shipping"
           % (args.engine, args.project))
     return 0
 

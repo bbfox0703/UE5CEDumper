@@ -1,7 +1,7 @@
 """Run a Lua chunk inside a RUNNING Cheat Engine, through the AOBMaker bridge, and print what it returns.
 
-    py tools/verify/ce_lua_eval.py "return getOpenedProcessID()"
-    py tools/verify/ce_lua_eval.py --file probe.lua
+    uv run python tools/verify/ce_lua_eval.py "return getOpenedProcessID()"
+    uv run python tools/verify/ce_lua_eval.py --file probe.lua
 
 WHY. A live check of anything we push into Cheat Engine is decided by CE's own state -- the address list, the hex and
 disassembler views, a registered symbol. A screenshot of CE shows a little of that, inexactly; a Lua chunk reads all of

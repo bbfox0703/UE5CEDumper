@@ -1,6 +1,6 @@
 r"""SW7 — a delegate whose TARGET is gone must still name its function: "(stale)::Func".
 
-    py tools/verify/sw7_stale_arm.py        # DumperTest must be running + injected
+    uv run python tools/verify/sw7_stale_arm.py        # DumperTest must be running + injected
 
 THE ROW. `[STALE-NONE-2026-09-09]` narrows `"(stale)"`, which is an AFFIRMATIVE claim -- a target
 WAS bound and has since been collected -- so that an UNTOUCHED slot says `(unbound)` instead.

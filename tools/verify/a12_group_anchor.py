@@ -1,6 +1,6 @@
 r"""A12 steps 1, 4 (the no-change half), 5 and 6 -- group-mode container anchoring, over the pipe.
 
-    py tools/verify/a12_group_anchor.py
+    uv run python tools/verify/a12_group_anchor.py
 
 THE CLAIM (row `A12` in docs/auto-verification-session-plan.md). The single-value re-anchoring
 (a11_container_anchor.py), but in GROUP mode, where the leaf address has to survive three by-name hops. The rule and the anchor

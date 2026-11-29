@@ -1,6 +1,6 @@
 """Register [PIPE-PER-PROCESS-2026-11-06] item 6: a newer copy whose first instance joins a name an older copy made.
 
-    py tools/verify/oldname_join.py --pid P [--old out/stageA/copy3695/UE5Dumper.dll] [--clients 3]
+    uv run python tools/verify/oldname_join.py --pid P [--old out/stageA/copy3695/UE5Dumper.dll] [--clients 3]
 
 WHY A DEBUGGER. No shipped path makes a newer copy join a live name: every start probes first and defers or skips, so
 the join needs the older copy to create the name in the instant between the newer copy's probe and its own

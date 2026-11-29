@@ -1,10 +1,10 @@
 """X12 - Install-CE-autorun must fall back to the save dialog when the auto-place is DENIED.
 
-    py tools/verify/x12_ce_autorun_denied.py stage      # portable CE copy we own
-    py tools/verify/x12_ce_autorun_denied.py allow      # target writable  -> CONTROL
-    py tools/verify/x12_ce_autorun_denied.py deny       # target read-only -> THE ARM
-    py tools/verify/x12_ce_autorun_denied.py status
-    py tools/verify/x12_ce_autorun_denied.py clean
+    uv run python tools/verify/x12_ce_autorun_denied.py stage      # portable CE copy we own
+    uv run python tools/verify/x12_ce_autorun_denied.py allow      # target writable  -> CONTROL
+    uv run python tools/verify/x12_ce_autorun_denied.py deny       # target read-only -> THE ARM
+    uv run python tools/verify/x12_ce_autorun_denied.py status
+    uv run python tools/verify/x12_ce_autorun_denied.py clean
 
 THE ROW. `MainWindowViewModel.InstallCeAutorunAsync` auto-places `ue5_autorun.lua` into a running
 Cheat Engine's `autorun\\`. When that write is refused it must take the MANUAL save-dialog fallback

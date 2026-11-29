@@ -58,7 +58,7 @@ spawner — destroying the fixture that five verification rows depend on.
 
    **The live project never received the spawner.** It is weeks BEHIND, not ahead, so this mirror
    is currently the ONLY copy — the exact hazard the section above warns about, with the arrow
-   pointing the other way. `py tools/ue-sample/capture_package_identity.py <pkg> --project <proj>
+   pointing the other way. `uv run python tools/ue-sample/capture_package_identity.py <pkg> --project <proj>
    --check` already says so and names the remedy: **copy `tools/ue-sample/DumperTest/Source/
    DumperTest/*` INTO the live project and re-package.**
 
@@ -71,7 +71,7 @@ spawner — destroying the fixture that five verification rows depend on.
    > `package-identity.json` now records `source_sha256 == built_from.source_sha256`, so neither
    > tree is ahead. **The table above is history — do not act on its numbers.**
    >
-   > `py tools/ue-sample/repackage.py --engine 5.4 --project DumperTest` compares the two by
+   > `uv run python tools/ue-sample/repackage.py --engine 5.4 --project DumperTest` compares the two by
    > digest on every run and prints `IN SYNC` or `*** DRIFT ***` before it builds anything;
    > `--sync-mirror` copies repo → project. That is the comparison this rule asks for, done by a
    > tool instead of by remembering to.
@@ -295,7 +295,7 @@ The repo already has the right pattern and it is worth copying exactly: the AOB 
   not look like staleness: it looks like the dumper reading the wrong value.
 
   ```bash
-  py tools/ue-sample/capture_package_identity.py "D:\UE_Analyze_Data\For Testing\DumperTest" --project "D:\Unreal Projects\DumperTest" --check
+  uv run python tools/ue-sample/capture_package_identity.py "D:\UE_Analyze_Data\For Testing\DumperTest" --project "D:\Unreal Projects\DumperTest" --check
   ```
 
   `--check` compares instead of writing, so a rebuilt package is caught in one second **before** a
@@ -514,7 +514,7 @@ Ten fixtures added in one packaging cycle, each closing a register row that had 
   not optional — `IID_IDirectInput8W` lives there), and `UDumperTestSubsystem::Initialize` makes one
   real `DirectInput8Create` call so the optimizer cannot drop the import. Reading the import table of
   all 16 installed UE shipping exes had found **not one** importer of `dinput8.dll`.
-  ⚠ **Verify offline before packaging**: `py tools/pe/pe_imports_exports.py <exe>` must list
+  ⚠ **Verify offline before packaging**: `uv run python tools/pe/pe_imports_exports.py <exe>` must list
   `DINPUT8.dll`. Expected in `init-0.log` once the proxy is deployed:
   `Loaded real dinput8.dll: …` — ⛔ **not** `lazily forwarded N/N exports`, which only the dxgi and
   winmm flavours print.
@@ -594,7 +594,7 @@ long enough to walk it, and VND583-06 is exactly that state.
 
 ⚠ **Opt-in on purpose.** A spawn + destroy every 5 s churns GObjects slots and serial numbers under
 the rows that measure exactly those (`Spawn_RecycleChurn`, `Spawn_LastRecycledAddr`). Launch with
-`py tools/verify/launch_dumpertest.py shipping --idle --extra=-DumperTestWeakGarbage`.
+`uv run python tools/verify/launch_dumpertest.py shipping --idle --extra=-DumperTestWeakGarbage`.
 
 ### Review 7 hosts (2026-09-25) — TOptional weak / soft / lazy, and a container nested in a struct
 
@@ -696,8 +696,8 @@ The maintainer's **stock UE 5.1.1 Third Person template** (`D:\Unreal Projects\D
 to `D:\UE_Analyze_data\For Testing\DumperTest51`: DebugGame, Development, Shipping). It carries no
 fixture actor yet — customize its source when a row needs a 5.1-specific field. ⚠ The UE 5.1 editor
 may be uninstalled later (SSD space): the packages are the durable part, a rebuild is not guaranteed.
-Launch with `py tools/verify/launch_dumpertest.py shipping51` (also `dev51`, `debug51`), smoke with
-`py tools/verify/fixture_smoke.py shipping51 --out <dir>`.
+Launch with `uv run python tools/verify/launch_dumpertest.py shipping51` (also `dev51`, `debug51`), smoke with
+`uv run python tools/verify/fixture_smoke.py shipping51 --out <dir>`.
 
 Measured on the first run (DLL build 3547; `out\dt51\` on the verification PC):
 

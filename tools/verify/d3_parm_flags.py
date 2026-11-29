@@ -1,6 +1,6 @@
 r"""D3 -- walk_functions' `parm` flag on a running game: two reads of one fact must agree.
 
-    py tools/verify/d3_parm_flags.py [--label NAME] [--max-classes 3000] [--min-locals 10]
+    uv run python tools/verify/d3_parm_flags.py [--label NAME] [--max-classes 3000] [--min-locals 10]
     (a host running and injected with a DLL that has [EXTPR-539-540-2026-10-02] D3; never while the UI holds the pipe)
 
 TWO READS. Since [EXTPR-539-540-2026-10-02] D3 every walk_functions entry carries `parm`, read from that

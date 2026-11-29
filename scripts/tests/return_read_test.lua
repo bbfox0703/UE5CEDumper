@@ -37,7 +37,7 @@
     bytes -- exactly what CE does.
 
   RUNNING IT
-      lua scripts/tests/return_read_test.lua      (from the repo root)
+      out/ce_lua53/lua53ce.exe scripts/tests/return_read_test.lua      (from the repo root)
     Exit 0 = all pass, 1 = a failure (with the case named).
 
   DELIBERATELY NOT WIRED INTO build.ps1 OR CI

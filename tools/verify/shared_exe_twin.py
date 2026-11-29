@@ -1,7 +1,7 @@
 """A second, drive-scan-detectable game folder that ships the SAME exe name as a hosted fixture.
 
-    py tools/verify/shared_exe_twin.py make <binaries-win64-dir> <exe-name> <shape>   # build it under out/pathshape/<shape>/
-    py tools/verify/shared_exe_twin.py clean <shape>                                    # remove it
+    uv run python tools/verify/shared_exe_twin.py make <binaries-win64-dir> <exe-name> <shape>   # build it under out/pathshape/<shape>/
+    uv run python tools/verify/shared_exe_twin.py clean <shape>                                    # remove it
 
 WHY. `[PROXY-CONFIRM-SHARED-EXE]` (docs/todo.md) is about two games in DIFFERENT folders that ship one exe name: the
 confirmed / injected records are keyed by the bare name, so neither folder may use them, and the Proxy Deploy panel

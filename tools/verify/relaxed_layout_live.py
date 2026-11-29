@@ -1,7 +1,7 @@
 r"""[VND584-03-FLOOR-HIGH-HEAP] live check: which FUObjectArray row a game's array was read by, and that it reads whole.
 
-    py tools/verify/relaxed_layout_live.py --pid 1234 --expect-row "A/C (relaxed)"
-    py tools/verify/relaxed_layout_live.py --pid 1234 --expect-row "A/C (relaxed)" --min-objects 100000
+    uv run python tools/verify/relaxed_layout_live.py --pid 1234 --expect-row "A/C (relaxed)"
+    uv run python tools/verify/relaxed_layout_live.py --pid 1234 --expect-row "A/C (relaxed)" --min-objects 100000
 
 For a title that reaches Aura's relaxed tier (the Outer Worlds 2 reaches relaxed A/C: docs/test-games.md). After
 `trigger_scan` on a proxy (or on an injected game, already scanned), it reads this run's DLL logs and the pipe:

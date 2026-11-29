@@ -1,7 +1,7 @@
 r"""Solide — forcing an `Int8Property` must round-trip a NEGATIVE value, and must REFUSE one that
 does not fit.
 
-    py tools/verify/solide_int8_signed.py     (DumperTest running + injected, no UI)
+    uv run python tools/verify/solide_int8_signed.py     (DumperTest running + injected, no UI)
 
 THE DEFECT. An `int8` read back through an unsigned path reports a held **-5** as **251**. The
 re-assert worker compares what it reads against what it wants, so every tick sees a mismatch,

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Live check for [INVOKE-NONSTATIC-ON-CDO] (a DLL with that tag): DumperTest, headless, no CE.
 
-    py tools/verify/invoke_template_live.py [--process DumperTest] [--bp-class BP_ThirdPersonCharacter_C]
+    uv run python tools/verify/invoke_template_live.py [--process DumperTest] [--bp-class BP_ThirdPersonCharacter_C]
 
 The UI must NOT be connected. Warn, never refuse: a user-facing invoke of a function that is not static on a TEMPLATE
 (a class default object, or one of its default subobjects) is reported, never blocked. Only READ-ONLY functions are

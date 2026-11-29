@@ -1,9 +1,9 @@
 r"""Register / unregister UE5Dumper.dll as a Cheat Engine plugin, reversibly.
 
-    py tools/verify/ce_plugin_register.py status
-    py tools/verify/ce_plugin_register.py register
-    py tools/verify/ce_plugin_register.py register --dll out\staged\<name>\UE5Dumper.dll   # a red build
-    py tools/verify/ce_plugin_register.py unregister
+    uv run python tools/verify/ce_plugin_register.py status
+    uv run python tools/verify/ce_plugin_register.py register
+    uv run python tools/verify/ce_plugin_register.py register --dll out\staged\<name>\UE5Dumper.dll   # a red build
+    uv run python tools/verify/ce_plugin_register.py unregister
 
 `--dll` registers a STAGED build (a red arm) instead of dist's. It is still an absolute path to the one
 artifact under test, never a copy, and `unregister` removes it like any UE5Dumper.dll entry (it matches

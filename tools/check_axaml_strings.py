@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Are all the UI string keys reachable, is every reference defined, and is every view string a key?
 
-    py tools/check_axaml_strings.py            # report + exit 1 on a problem
-    py tools/check_axaml_strings.py --list     # just print the two sets, exit 0
+    uv run python tools/check_axaml_strings.py            # report + exit 1 on a problem
+    uv run python tools/check_axaml_strings.py --list     # just print the two sets, exit 0
 
 Three directions, and they fail for different reasons:
 

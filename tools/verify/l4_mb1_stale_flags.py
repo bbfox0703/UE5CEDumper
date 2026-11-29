@@ -1,6 +1,6 @@
 r"""L4 / MB1 — the mailbox `functionFlags` field must NOT decide the invoke route.
 
-    py tools/verify/l4_mb1_stale_flags.py
+    uv run python tools/verify/l4_mb1_stale_flags.py
 
 THE DEFECT (its DLL-side guard moves no contract). `CMD_INVOKE`'s documented inputs are
 `instanceAddr` / `ufuncAddr` / `paramsData`. `functionFlags` at `+0x024` is a DLL-filled **output**,

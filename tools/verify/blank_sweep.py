@@ -1,9 +1,9 @@
 r"""The 06-01..07-03 blank sweep -- clusters, hunks and the per-agent diet.
 
-    py tools/verify/blank_sweep.py clusters            # the batching table
-    py tools/verify/blank_sweep.py files SNAPSHOT      # one cluster's files
-    py tools/verify/blank_sweep.py hunks SNAPSHOT      # the band's LINE RANGES, per file
-    py tools/verify/blank_sweep.py months              # when the band's lines were authored
+    uv run python tools/verify/blank_sweep.py clusters            # the batching table
+    uv run python tools/verify/blank_sweep.py files SNAPSHOT      # one cluster's files
+    uv run python tools/verify/blank_sweep.py hunks SNAPSHOT      # the band's LINE RANGES, per file
+    uv run python tools/verify/blank_sweep.py months              # when the band's lines were authored
 
     ... --band aug                                     # the OTHER blank (>2026-08-03)
 

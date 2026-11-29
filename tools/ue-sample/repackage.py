@@ -1,8 +1,8 @@
 """Package a UE sample end-to-end from the command line. No Visual Studio, no editor GUI.
 
-    py tools/ue-sample/repackage.py --engine 5.4 --project DumperTest --configs Development
-    py tools/ue-sample/repackage.py --engine 5.4 --project DumperTest --configs Development,Shipping
-    py tools/ue-sample/repackage.py --engine 5.4 --project DumperTest --compile-only
+    uv run python tools/ue-sample/repackage.py --engine 5.4 --project DumperTest --configs Development
+    uv run python tools/ue-sample/repackage.py --engine 5.4 --project DumperTest --configs Development,Shipping
+    uv run python tools/ue-sample/repackage.py --engine 5.4 --project DumperTest --compile-only
 
 WHY THIS EXISTS. `README.md` step 6 still describes packaging through the editor --
 *Platforms -> Windows -> Build Configuration -> Package Project* -- the only step in the whole

@@ -1,6 +1,6 @@
 r"""FREEZESCOPE step 5, headless -- does the derived sweep reach THE PLAYER PAWN?
 
-    py tools/verify/freezescope_step5_pawn.py
+    uv run python tools/verify/freezescope_step5_pawn.py
 
 WHAT STEP 5 ASKS, AND WHY IT IS NOT RUN AS WRITTEN
   The register's step 5 is: "with bCanBeDamaged frozen to false, take damage on the

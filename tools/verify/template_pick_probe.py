@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Report-only probe for [INVOKE-NONSTATIC-ON-CDO]: does a user-facing class lookup land on a TEMPLATE?
 
-    py tools/verify/template_pick_probe.py [--process DumperTest] [Class ...]
+    uv run python tools/verify/template_pick_probe.py [--process DumperTest] [Class ...]
 
 Headless; the UI must NOT be connected. For each class name (default: component classes a pawn's class default object
 holds as default subobjects), the mailbox's CMD_FIND_INSTANCE picks an object -- a lookup, nothing is invoked -- and

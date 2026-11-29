@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""L42 `[W5-CSX-DELEGATEPAD]` offline half: do a saved Live Walker .CSX's delegate Elements sit where the payload is?
 
-    py tools/verify/l42_csx_check.py <file.CSX> --walk <walk_instance.json> [--flavour dev|shipping]
+    uv run python tools/verify/l42_csx_check.py <file.CSX> --walk <walk_instance.json> [--flavour dev|shipping]
 
 Read-only. `--walk` is a saved `pipe_client.py walk_instance` reply for the SAME actor (its `fields` carry each field's
 `offset` and, on a checked build, `delegate_pad`). For the actor's top-level Structure it prints, per delegate field,

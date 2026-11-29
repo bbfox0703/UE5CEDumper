@@ -1,6 +1,6 @@
 """Call a UE5Dumper.dll C-ABI export inside the injected game, from Python.
 
-    py tools/verify/call_export.py UE5_Shutdown --process DumperTest
+    uv run python tools/verify/call_export.py UE5_Shutdown --process DumperTest
 
 WHY THIS EXISTS. `UE5_Shutdown` has no pipe command and no mailbox op - it is reached only
 from CE (the plugin's Disable, or a CE-Lua `callFunction`). Two register rows need it and

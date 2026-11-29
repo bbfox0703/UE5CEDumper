@@ -1,6 +1,6 @@
 r"""A11 step 5 — appending into EXISTING SLACK must NOT drop the candidate.
 
-    py tools/verify/a11_step5_slack.py     (DumperTest dev running + injected)
+    uv run python tools/verify/a11_step5_slack.py     (DumperTest dev running + injected)
 
 THE NON-REGRESSION THE ROW WARNS ABOUT. Steps 2-4 all end in "the candidate moved or died", so the
 cheapest way to pass them is a rule that drops a container candidate whenever anything about the

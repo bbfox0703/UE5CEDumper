@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
 r"""Local Ollama helper for Claude Code sessions: opt-in per machine, a no-op everywhere else.
 
-    py tools/llm/ollama_local.py status [--json]      # disabled | absent | no-model | ready
-    py tools/llm/ollama_local.py warm                 # load the model now (the cold load is the slow part)
-    py tools/llm/ollama_local.py ask --prompt TEXT [--file PATH ...] [--chunked] [--think]
-    py tools/llm/ollama_local.py unload [--wait S]    # free the VRAM now (PENDING if a request is in flight)
-    py tools/llm/ollama_local.py reserve [--wait S]   # reserve the GPU for a game, machine-wide, then unload
-    py tools/llm/ollama_local.py release              # clear a reservation (an abandoned launch)
-    py tools/llm/ollama_local.py install --model TAG  # install / update THE machine copy (from a source checkout)
+    uv run python tools/llm/ollama_local.py status [--json]      # disabled | absent | no-model | ready
+    uv run python tools/llm/ollama_local.py warm                 # load the model now (the cold load is the slow part)
+    uv run python tools/llm/ollama_local.py ask --prompt TEXT [--file PATH ...] [--chunked] [--think]
+    uv run python tools/llm/ollama_local.py unload [--wait S]    # free the VRAM now (PENDING if a request is in flight)
+    uv run python tools/llm/ollama_local.py reserve [--wait S]   # reserve the GPU for a game, machine-wide, then unload
+    uv run python tools/llm/ollama_local.py release              # clear a reservation (an abandoned launch)
+    uv run python tools/llm/ollama_local.py install --model TAG  # install / update THE machine copy (from a source checkout)
         [--url U] [--num-ctx N] [--exempt PREFIX] [--min-free-vram-mb N] [--force]
                                                       # from the machine copy: change settings only
-    py tools/llm/ollama_local.py uninstall [--leave-all]
-    py tools/llm/ollama_local.py join [--repo PATH] [--force]   # a repo joins: it receives the skill, nothing else
-    py tools/llm/ollama_local.py leave [--repo PATH]  # ...and leaves by losing it
-    py tools/llm/ollama_local.py repos                # joined repos, and whether their skill is current
-    py tools/llm/ollama_local.py hook                 # the PreToolUse hook body (hook JSON on stdin)
-    py tools/llm/ollama_local.py --selftest           # pure-logic controls: no network, no processes
+    uv run python tools/llm/ollama_local.py uninstall [--leave-all]
+    uv run python tools/llm/ollama_local.py join [--repo PATH] [--force]   # a repo joins: it receives the skill, nothing else
+    uv run python tools/llm/ollama_local.py leave [--repo PATH]  # ...and leaves by losing it
+    uv run python tools/llm/ollama_local.py repos                # joined repos, and whether their skill is current
+    uv run python tools/llm/ollama_local.py hook                 # the PreToolUse hook body (hook JSON on stdin)
+    uv run python tools/llm/ollama_local.py --selftest           # pure-logic controls: no network, no processes
 
 After `install`, every command above also runs as the MACHINE copy, from any repo:
-    py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status        (PowerShell: $env:LOCALAPPDATA)
+    uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status
+                                                      (PowerShell: $env:LOCALAPPDATA)
 `setup --model TAG` / `setup --remove` are the version-1 names of install / uninstall.
 
 WHEN to use it is the skill's business: .claude/skills/local-llm/SKILL.md. How ANOTHER repo adopts it
@@ -145,7 +146,7 @@ SCRIPT = pathlib.Path(__file__).resolve()
 ROOT = SCRIPT.parents[2]               # a SOURCE checkout: <repo>/tools/llm/ollama_local.py
 # Bump when behaviour changes: the machine config records the version installed, and `status` run from
 # a newer source checkout says so -- every repo on the machine runs the ONE installed copy.
-HELPER_VERSION = 2
+HELPER_VERSION = 3
 CONFIG_REL = pathlib.Path(".claude") / "local-llm.json"          # legacy per-repo opt-in (version 1)
 SETTINGS_REL = pathlib.Path(".claude") / "settings.local.json"
 SKILL_REL = pathlib.Path(".claude") / "skills" / "local-llm" / "SKILL.md"
@@ -520,6 +521,15 @@ def _is_our_hook(h: dict) -> bool:
     mine = machine_script().as_posix().lower()
     return any(a.replace("\\", "/").lower().endswith(_OUR_SCRIPT_SUFFIXES) or a.replace("\\", "/").lower() == mine
                for a in args)
+
+
+def hook_python() -> str:
+    """The interpreter the hook entry names: the one behind a virtual environment, by path.
+
+    Not a project's .venv: it can be rebuilt or deleted, and the hook guards every repo. And never `uv run`: uv
+    answers its OWN failures with exit 2, and a PreToolUse hook exiting 2 BLOCKS the tool call -- every Bash call,
+    in every repo. A path that is gone is a hook error that blocks nothing, and `status` names it."""
+    return getattr(sys, "_base_executable", None) or sys.executable
 
 
 def hook_target(settings) -> str | None:
@@ -1588,8 +1598,7 @@ def cmd_install(args) -> int:
     skill_src = install_skill_source(source) if source else machine_skill()
     skill_text = skill_src.read_text(encoding="utf-8").replace("\r\n", "\n") if skill_src.is_file() else None
     install_machine(SCRIPT, skill_text, cfg)
-    python = shutil.which("py") or sys.executable
-    _save_settings(user_path, user_before, merge_hook(user_before, python, machine_script().as_posix()),
+    _save_settings(user_path, user_before, merge_hook(user_before, hook_python(), machine_script().as_posix()),
                    backup=True)
     if source:
         _cleanup_legacy_repo_optin(main_checkout(source))
@@ -1729,8 +1738,8 @@ def selftest() -> int:
         ('start "" "C:\\Games\\Elliot\\Binaries\\Win64\\Elliot-Win64-Shipping.exe"', True),
         ("taskkill /IM Elliot-Win64-Shipping.exe", False),  # a kill is not a launch (and now reserves the GPU)
         ("taskkill /f /im Elliot-Win64-Shipping.exe && echo done", False),
-        ("py tools/verify/launch_dumpertest.py shipping", False),
-        ("py tools/verify/inject.py --name DumperTest", False),
+        ("uv run python tools/verify/launch_dumpertest.py shipping", False),
+        ("uv run python tools/verify/inject.py --name DumperTest", False),
         ('"D:\\Out\\DumperTest51\\Binaries\\Win64\\DumperTest51-Win64-Shipping.exe" -windowed', False),
         ("git log --oneline -5", False),
         ("grep -n applaunch docs/handover-2026-08-22.md", False),
@@ -1856,6 +1865,12 @@ def selftest() -> int:
     legacy = {"hooks": {"PreToolUse": [{"matcher": HOOK_MATCHER, "hooks": [{"type": "command", "command": "py",
               "args": ["D:/R/tools/llm/ollama_local.py", "hook"]}]}]}}
     ok("remove: the pre-bootstrap exec form is still recognised as ours", remove_hook(legacy) == {})
+    interp = pathlib.Path(hook_python())
+    ok("hook: the interpreter is a file named by path", interp.is_absolute() and interp.is_file())
+    ok("hook: the interpreter is not inside a virtual environment",
+       not any((d / "pyvenv.cfg").is_file() for d in list(interp.parents)[:2]))
+    ok("hook: the interpreter is not uv, whose own failure exits 2 and would block the tool call",
+       interp.stem.lower() not in ("uv", "uvx"))
     saved_argv = sys.argv
     try:
         sys.argv = ["-c", "Z:/no/such/dir/tools/llm/ollama_local.py", "hook"]
@@ -1999,7 +2014,7 @@ def _selftest_review(ok) -> None:
        re.fullmatch(HOOK_MATCHER, "mcp__computer-use__left_click") is not None
        and re.fullmatch(HOOK_MATCHER, "Bash") is not None
        and re.fullmatch(HOOK_MATCHER, "mcp__computer-use__screenshot") is None)
-    for cmd in ("py tools/verify/inject.py --exe=DumperTest51-Win64-Shipping.exe",
+    for cmd in ("uv run python tools/verify/inject.py --exe=DumperTest51-Win64-Shipping.exe",
                 "run(DumperTest51-Win64-Shipping.exe)", "x --target=DumperTest-Win64-Shipping.exe"):
         ok(f"exempt: a fixture after punctuation is not a launch: {cmd[:40]}", command_launches_commercial(cmd) is None)
     ok("exempt: a real game after '=' still is", command_launches_commercial("x --exe=Elliot-Win64-Shipping.exe") is not None)

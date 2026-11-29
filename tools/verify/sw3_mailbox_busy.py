@@ -1,8 +1,8 @@
 r"""SW3's other arm — the DLL is ALIVE and the mailbox is BUSY. The script must say so.
 
-    py tools/verify/sw3_mailbox_busy.py arm      # freeze the target, make the mailbox busy
+    uv run python tools/verify/sw3_mailbox_busy.py arm      # freeze the target, make the mailbox busy
     <tick the pushed "Invoke: ..." record in Cheat Engine>
-    py tools/verify/sw3_mailbox_busy.py disarm   # ALWAYS -- the game stays frozen until you do
+    uv run python tools/verify/sw3_mailbox_busy.py disarm   # ALWAYS -- the game stays frozen until you do
 
 THE ROW. The generated invoke script tells two failures apart: a mailbox that is genuinely BUSY,
 and a mailbox that cannot be READ at all. `[SW3-UNTICK-2026-09-09]` covers the second live — with
@@ -182,7 +182,7 @@ def main() -> int:
             raise SystemExit("the write did not stick even with the process suspended")
         print("\nNOW: tick the pushed \"Invoke: ...\" record in Cheat Engine.")
         print("EXPECT: a BUSY message, NOT 'could not be READ', and the record unticks.")
-        print("THEN: py tools/verify/sw3_mailbox_busy.py disarm   <-- the game is FROZEN "
+        print("THEN: uv run python tools/verify/sw3_mailbox_busy.py disarm   <-- the game is FROZEN "
               "until you run it")
         return 0
 

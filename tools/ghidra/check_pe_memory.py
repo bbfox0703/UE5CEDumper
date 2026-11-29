@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Does a plain PE reader reproduce Ghidra's memory model EXACTLY? Answered per block, by hash.
 
-    py tools/ghidra/check_pe_memory.py
-    py tools/ghidra/check_pe_memory.py --blocks out/blocks --roots "D:/UE_Analyze_data" \\
+    uv run python tools/ghidra/check_pe_memory.py
+    uv run python tools/ghidra/check_pe_memory.py --blocks out/blocks --roots "D:/UE_Analyze_data" \\
         --map out/pe-corpus-map.tsv
 
 WHY. `scan_patterns.java` uses four Ghidra APIs and zero analysis APIs, so for the sweep a Ghidra

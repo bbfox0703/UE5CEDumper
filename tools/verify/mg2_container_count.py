@@ -1,6 +1,6 @@
 """MG2 -- container header-count vs rendered-row-count, and the TSet element halves.
 
-    py tools/verify/mg2_container_count.py
+    uv run python tools/verify/mg2_container_count.py
 
 STEP 1 asks: for a container BELOW the array limit, does the header's count agree
 with the number of rows actually rendered -- including after an element is removed?

@@ -27,9 +27,9 @@ UI-side pipe logs (`%LOCALAPPDATA%\\UE5CEDumper\\Logs\\<proc>\\pipe-*.log`), whi
 carry the response bodies as `Pipe RX: {...}`. The DLL-side logs record only the
 REQUEST line, so they are useless here.
 
-    python scripts/analysis/walk_payload_audit.py                  # auto-discover logs
-    python scripts/analysis/walk_payload_audit.py path/to/pipe-0.log ...
-    python scripts/analysis/walk_payload_audit.py --self-test
+    uv run python scripts/analysis/walk_payload_audit.py                  # auto-discover logs
+    uv run python scripts/analysis/walk_payload_audit.py path/to/pipe-0.log ...
+    uv run python scripts/analysis/walk_payload_audit.py --self-test
 
 SAMPLING (read before quoting a number)
 ---------------------------------------

@@ -1,8 +1,8 @@
 r"""Fail CI if a machine-local user path leaked into a tracked file.
 
-    py tools/check_no_local_paths.py
-    py tools/check_no_local_paths.py --list      # show every hit, do not exit 1
-    py tools/check_no_local_paths.py --selftest  # the cannot-run controls only (every run does them first)
+    uv run python tools/check_no_local_paths.py
+    uv run python tools/check_no_local_paths.py --list      # show every hit, do not exit 1
+    uv run python tools/check_no_local_paths.py --selftest  # the cannot-run controls only (every run does them first)
 
 Exit codes: 0 nothing found; 1 (EXIT_FINDING) a tracked file or an unpushed commit
 message carries a path or an identifier; 2 (EXIT_CANNOT_RUN) the tree was never

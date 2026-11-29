@@ -1,8 +1,8 @@
 """F5: prove the pipe's two-WriteFile split never truncates or interleaves a reply.
 
-    py f5_envelope.py step1        # big replies: one JSON object per line, envelope intact
-    py f5_envelope.py step2        # interleave control: watch events vs ordinary commands
-    py f5_envelope.py all
+    uv run python f5_envelope.py step1        # big replies: one JSON object per line, envelope intact
+    uv run python f5_envelope.py step2        # interleave control: watch events vs ordinary commands
+    uv run python f5_envelope.py all
 
 WHAT IT CHECKS (F5 in docs/audit-2026-08-13-early-code-findings.md). `Fern::WriteLine`
 does not materialise a `line + "\\n"` copy: the payload and the terminator go out as TWO

@@ -14,8 +14,8 @@ without a compat layer and without the shim engine: the image is mapped, its exp
 callable, and **DllMain is not called**. Calling a forwarding thunk in that state is exactly
 the window the fix closes.
 
-    py tools/verify/proxy_precrt_gate.py dist/proxy/dxgi.dll SetAppCompatStringPointer
-    py tools/verify/proxy_precrt_gate.py --compare dist/proxy/dxgi.dll \
+    uv run python tools/verify/proxy_precrt_gate.py dist/proxy/dxgi.dll SetAppCompatStringPointer
+    uv run python tools/verify/proxy_precrt_gate.py --compare dist/proxy/dxgi.dll \
         out/proxy-backups/Avowed.dxgi.dll.20260823-212124.bak SetAppCompatStringPointer
 
 ⚠ WHAT THIS DOES AND DOES NOT PROVE.
@@ -37,8 +37,8 @@ the death of this script. That is the whole reason for the --child plumbing.
 
 ── `--forward`: the complement ──────────────────────────────────────────────────────────────
 
-    py tools/verify/proxy_precrt_gate.py --forward dist/proxy/dinput8.dll DllCanUnloadNow
-    py tools/verify/proxy_precrt_gate.py --forward dist/proxy/dxgi.dll \
+    uv run python tools/verify/proxy_precrt_gate.py --forward dist/proxy/dinput8.dll DllCanUnloadNow
+    uv run python tools/verify/proxy_precrt_gate.py --forward dist/proxy/dxgi.dll \
         DXGIDeclareAdapterRemovalSupport "dxgi proxy: lazily forwarded"
 
 A NORMAL `LoadLibraryW`, so DllMain runs and the CRT comes up, and the export must then

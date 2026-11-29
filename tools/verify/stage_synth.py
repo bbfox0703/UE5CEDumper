@@ -1,8 +1,8 @@
 """Stage a SYNTHETIC game folder for AC1 (foreign-DLL refusal) and AE4 step 4 (leftover delete).
 
-    py stage_synth.py create      # folder + fake shipping exe + planted foreign dxgi.dll
-    py stage_synth.py status
-    py stage_synth.py clean
+    uv run python stage_synth.py create      # folder + fake shipping exe + planted foreign dxgi.dll
+    uv run python stage_synth.py status
+    uv run python stage_synth.py clean
 
 Why synthetic rather than Light Maze (plan §4.1's own preference): "restore" here
 means delete a tree we created, so the destructive case cannot arise at all --

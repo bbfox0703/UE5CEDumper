@@ -1,6 +1,6 @@
 """FL1 / FL2: the abandoned-staging-file sweep, with its own negative control.
 
-    py fl_staging_sweep.py
+    uv run python fl_staging_sweep.py
 
 THE SWEEP (`Flamme.cpp`). A failed hint-cache write leaves `<cache>.tmp.<pid>`
 behind. The cache sweeps its OWN `"<name>.tmp."` prefix -- never a folder wildcard --
@@ -31,6 +31,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from host_python import host_python  # noqa: E402
 from pipe_client import PipeClient                       # noqa: E402
 
 APPDATA = pathlib.Path.home() / "AppData/Local/UE5CEDumper"
@@ -84,7 +85,7 @@ def main(logdir_name):
     log = LOGROOT / "python" / "scan-0.log"
 
     print("\nlaunching a FRESH host (the sweep is once-per-process) ...")
-    proc = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(300)"],
+    proc = subprocess.Popen([host_python(), "-c", "import time;time.sleep(300)"],
                             creationflags=0x00000008 | 0x00000200)
     time.sleep(2)
     r = subprocess.run([sys.executable, str(root / "tools/verify/inject.py"),

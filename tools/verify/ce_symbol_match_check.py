@@ -1,6 +1,6 @@
 """Does AOBMaker's SymbolScanner find a module BY NAME, or only through its main-exe fallback? Asked of a running CE.
 
-    py tools/verify/ce_symbol_match_check.py <pid> <module name> <aob> <pos> <aoblen> <out dir>
+    uv run python tools/verify/ce_symbol_match_check.py <pid> <module name> <aob> <pos> <aoblen> <out dir>
 
 WHY ([PATH-AOBMAKER-ANSI-MATCH]; an AOBMaker plugin older than ce8247c fails it). A generated AOBScanModuleUE that
 compares only CE's ANSI mod.Name with the UTF-8 module string never matches a non-ASCII name the ACP holds

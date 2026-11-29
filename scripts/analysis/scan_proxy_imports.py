@@ -19,7 +19,7 @@ changed the answer at least once:
   * LAUNCHER / REAL-EXE PAIRS. ff7rebirth.exe is a stub; ff7rebirth_.exe is the
     game. Helper exes (crash handlers, redists) are skipped by name.
 
-Usage:  python scan_proxy_imports.py
+Usage:  uv run python scan_proxy_imports.py
 Edit ROOTS below to match the machine (Steam library roots come from
 steamapps/libraryfolders.vdf).
 """

@@ -13,7 +13,7 @@
     tables, then exercises the real functions and checks what actually happened.
 
   RUNNING IT
-      lua scripts/tests/dissect_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/dissect_test.lua
     Exit 0 = all pass, 1 = a failure (with the case named).
 
   TWO LOAD-ORDER TRAPS, both measured rather than guessed

@@ -1,8 +1,8 @@
 r"""SW2 — a clipboard DELIVERY that fails must say so, and must be seen to have failed.
 
-    py tools/verify/sw2_clipboard_delivery.py prepare     # checks, sentinel, hold the clipboard
+    uv run python tools/verify/sw2_clipboard_delivery.py prepare     # checks, sentinel, hold the clipboard
     <click Tools > Add "Inject DLL" Record to Current CE Table>
-    py tools/verify/sw2_clipboard_delivery.py verify      # read the log, release, check the sentinel
+    uv run python tools/verify/sw2_clipboard_delivery.py verify      # read the log, release, check the sentinel
 
 THE ROW. 14 delivery sites, the `Action<string>` -> `Func<string,Task<bool>>` split and 5
 async-void handlers, pinned only by **gate 17b — a static source check that executes nothing**
@@ -71,6 +71,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from host_python import host_python  # noqa: E402
 ROOT = HERE.parent.parent
 DIST_EXE = ROOT / "dist" / "UE5DumpUI.exe"
 DIST_DLL = ROOT / "dist" / "UE5Dumper.dll"
@@ -249,7 +251,7 @@ def prepare(a) -> int:
     if back != SENTINEL:
         raise SystemExit("the sentinel did not stick -- something else owns the clipboard")
 
-    holder = subprocess.Popen([sys.executable, str(HERE / "clipboard_hold.py"), str(a.hold)],
+    holder = subprocess.Popen([host_python(), str(HERE / "clipboard_hold.py"), str(a.hold)],
                               creationflags=0x00000008 | 0x00000200)
     time.sleep(2.5)
     if holder.poll() is not None:
@@ -262,7 +264,7 @@ def prepare(a) -> int:
     print("hold       : pid %d holding the clipboard for %ds" % (holder.pid, a.hold))
     print("t0         : %s  (log lines are scoped to >= this)" % t0)
     print("\nNOW CLICK:  Tools ▸ Add \"Inject DLL\" Record to Current CE Table")
-    print("THEN RUN :  py tools/verify/sw2_clipboard_delivery.py verify")
+    print("THEN RUN :  uv run python tools/verify/sw2_clipboard_delivery.py verify")
     return 0
 
 
@@ -272,7 +274,7 @@ def verify(a) -> int:
     fails = []
 
     # ---- TRAP 6: the hold must still have been alive ---------------------------------
-    alive = hpid in [p for p in tasklist("python.exe") + tasklist("py.exe")]
+    alive = hpid in tasklist("python.exe")
     print("hold       : pid %d alive=%s" % (hpid, alive))
     if not alive:
         fails.append("the clipboard holder had already exited -- the copy may have SUCCEEDED, "

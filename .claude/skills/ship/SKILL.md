@@ -27,12 +27,12 @@ git rev-list --count --no-merges dev..origin/main
 ## 2. Gates
 
 ```bash
-py tools/check_all.py
+uv run python tools/check_all.py
 ```
 
 Every gate must pass; read the count from its own `N gate(s) run` line. When the commit adds or
 removes a caller, a field, a pipe key or an enum value, also run
-`py tools/verify/comment_impact.py --staged` and fix the starred comments.
+`uv run python tools/verify/comment_impact.py --staged` and fix the starred comments.
 
 ⚠ **The gates do not run the test suites, and CI does.** If the change adds, moves or edits ANY file
 under `ui/`, `dll/` or `scripts/` — a `.md` included — run the tests before pushing:

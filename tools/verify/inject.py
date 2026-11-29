@@ -1,11 +1,11 @@
 """Inject UE5Dumper.dll into a live process -- through UE5DumpUI.exe, never from python.exe itself.
 
-    py inject.py --pid 62288                       # inject dist/UE5Dumper.dll
-    py inject.py --name DumperTest                 # resolve the PID by image name
-    py inject.py --pid 62288 --dll D:/tmp/old.dll  # inject a specific build
-    py inject.py --name DumperTest --dll build/dll/UE5Dumper.dll    # in a worktree: its own build; the main
+    uv run python inject.py --pid 62288                       # inject dist/UE5Dumper.dll
+    uv run python inject.py --name DumperTest                 # resolve the PID by image name
+    uv run python inject.py --pid 62288 --dll D:/tmp/old.dll  # inject a specific build
+    uv run python inject.py --name DumperTest --dll build/dll/UE5Dumper.dll    # in a worktree: its own build; the main
                                                                     # checkout's dist/UE5DumpUI.exe injects it
-    py inject.py --list                            # candidate PIDs, nothing else
+    uv run python inject.py --list                            # candidate PIDs, nothing else
 
 WHO INJECTS. [AV-INJECT-2026-11-11] The remote thread is started by `UE5DumpUI.exe --inject-elevated <pid> <dll>
 <result file>`, the mode the UI launches through UAC for an elevated game. Started plainly, as here, it runs at this

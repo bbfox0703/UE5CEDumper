@@ -33,7 +33,7 @@
     .\build.ps1 -Target DLL             # Build the C++ DLL + every proxy DLL
     .\build.ps1 -Target UI -Mode Debug  # Debug build UI only
     .\build.ps1 -Target Test            # Build + run tests (also republishes UI to dist/)
-    .\build.ps1 -Target AsanConfigure   # Configure build_asan\; then py tools/verify/build_dll.py --asan --run
+    .\build.ps1 -Target AsanConfigure   # Configure build_asan\; then uv run python tools/verify/build_dll.py --asan --run
 #>
 
 [CmdletBinding()]
@@ -45,7 +45,7 @@ param(
     [string]$Mode = "Release",
 
     # AsanConfigure: configure build_asan\ (the C++ self-tests under AddressSanitizer) and stop; nothing is built and
-    # nothing reaches dist\. Build and run it with `py tools/verify/build_dll.py --asan --run`.
+    # nothing reaches dist\. Build and run it with `uv run python tools/verify/build_dll.py --asan --run`.
     [ValidateSet("All", "DLL", "ProxyDLL", "ProxyDinput8", "ProxyDxgi", "ProxyWinmm", "UI", "Test", "AsanConfigure")]
     [string]$Target = "All",
 
@@ -534,6 +534,19 @@ function Get-Sha256Hex([string]$Path) {
     finally { $sha.Dispose() }
 }
 
+# The command that runs one of the repo's Python tools, as an array: the executable, then its leading arguments.
+# uv when the machine has it, because the project's Python is uv's and a machine can hold no other
+# (docs/toolchain.md section 3). --project: this repository's .python-version and .venv, whatever folder the build
+# is started from and whatever environment the shell has activated -- with --no-project a dead activated one stops uv.
+# --no-sync: the tools this script runs import the standard library only, so a build never waits for a package sync.
+# A CI runner has no uv and an interpreter on PATH instead. Empty = neither.
+function Get-RepoPython() {
+    if (Get-Command uv -ErrorAction SilentlyContinue) { return ,@('uv', 'run', '--project', $ROOT_DIR, '--no-sync', 'python') }
+    $exe = @('py','python','python3') | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
+    if ($exe) { return ,@($exe) }
+    return ,@()
+}
+
 function Get-FileSize([string]$Path) {
     if (Test-Path $Path) {
         $size = (Get-Item $Path).Length
@@ -567,12 +580,13 @@ Write-Banner "UE5CEDumper Build  |  Mode: $Mode  |  Target: $Target"
 # the checker itself is what you are debugging.
 if (-not $NoIdentityCheck) {
     Write-Step "Identity guard (account / machine name in tracked files)"
-    $py = @('py','python','python3') | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
-    if (-not $py) {
-        Write-Fail "no Python interpreter on PATH — cannot run the identity guard"
-        throw "Identity guard could not run (no Python). Re-run with -NoIdentityCheck to skip deliberately."
+    $py = Get-RepoPython
+    if ($py.Count -eq 0) {
+        Write-Fail "neither uv nor a Python interpreter is on PATH — cannot run the identity guard"
+        throw "Identity guard could not run (no uv, no Python). Re-run with -NoIdentityCheck to skip deliberately."
     }
-    & $py (Join-Path $ROOT_DIR "tools/check_no_local_paths.py")
+    $pyArgs = @($py | Select-Object -Skip 1) + @(Join-Path $ROOT_DIR "tools/check_no_local_paths.py")
+    & $py[0] @pyArgs
     $identityExit = $LASTEXITCODE
     # 1 is the checker's EXIT_FINDING and the only code that means a name leaked. Any other non-zero
     # code is a tree that was never checked: its EXIT_CANNOT_RUN, or a launcher that never started it.
@@ -795,7 +809,7 @@ if ($Target -eq "AsanConfigure") {
         Write-Fail "CMake configure of build_asan failed"
         exit 1
     }
-    Write-Ok "build_asan configured. Build and run all five self-tests: py tools/verify/build_dll.py --asan --run"
+    Write-Ok "build_asan configured. Build and run all five self-tests: uv run python tools/verify/build_dll.py --asan --run"
     exit 0
 }
 
@@ -1374,12 +1388,13 @@ if ($Target -in "All", "Test") {
         # Engine is installed, so those tests were meant to run, and letting them skip quietly
         # is the AD1/AD2 defect this script's other steps already refuse.
         Write-Step "CE Lua test host (the tests that run on Cheat Engine's own Lua VM)..."
-        $pyHost = @('py','python','python3') | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
-        if (-not $pyHost) {
-            Write-Info "no Python on PATH - the host was not checked; the tests that need it will SKIP"
+        $pyHost = Get-RepoPython
+        if ($pyHost.Count -eq 0) {
+            Write-Info "neither uv nor Python on PATH - the host was not checked; the tests that need it will SKIP"
         }
         else {
-            & $pyHost (Join-Path $ROOT_DIR "tools/verify/ce_lua53_host.py") --build-only
+            $hostArgs = @($pyHost | Select-Object -Skip 1) + @((Join-Path $ROOT_DIR "tools/verify/ce_lua53_host.py"), '--build-only')
+            & $pyHost[0] @hostArgs
             if ($LASTEXITCODE -eq 0) {
                 Write-Ok "CE Lua test host ready"
             }

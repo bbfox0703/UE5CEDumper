@@ -1,6 +1,6 @@
 r"""ST1 steps 1 + 2 (and PEHOOK step 8's invoke gate) over the pipe, with no UI.
 
-    py tools/verify/st1_direct_call.py
+    uv run python tools/verify/st1_direct_call.py
 
 THE CLAIM (ST1 in docs/audit-2026-08-13-early-code-findings.md). Our own direct calls must not
 re-enter our own ProcessEvent detour. The two predicates are unit-pinned; the ROUTING is not, and

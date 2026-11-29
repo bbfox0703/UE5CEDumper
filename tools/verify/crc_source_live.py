@@ -1,8 +1,8 @@
 """Acceptance test for the CrashReportClient version source, on a MANUFACTURED case.
 
-    py crc_source_live.py agree      # plant the UE_5.4 CRC beside a UE 5.4 fixture -> must AGREE
-    py crc_source_live.py disagree   # plant the UE_5.7 CRC instead      -> must WARN and take 507
-    py crc_source_live.py clean      # remove the planted file, restore the cache
+    uv run python crc_source_live.py agree      # plant the UE_5.4 CRC beside a UE 5.4 fixture -> must AGREE
+    uv run python crc_source_live.py disagree   # plant the UE_5.7 CRC instead      -> must WARN and take 507
+    uv run python crc_source_live.py clean      # remove the planted file, restore the cache
 
 ⭐ WHY MANUFACTURE IT. Only 8 of 66 game folders on this machine ship a CrashReportClient, and
 DumperTest -- the one fixture that can be launched in seconds, repeatedly, without Steam -- is not

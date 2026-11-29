@@ -1,7 +1,7 @@
 """Score a PE for PRE-UE4 (Unreal Engine 3) markers — the offline twin of the DLL's counter.
 
-    py tools/pe/pre_ue4_markers.py <exe> [<exe> ...]
-    py tools/pe/pre_ue4_markers.py --corpus [<root>]
+    uv run python tools/pe/pre_ue4_markers.py <exe> [<exe> ...]
+    uv run python tools/pe/pre_ue4_markers.py --corpus [<root>]
 
 Mirrors `CountPreUE4Markers()` in dll/src/Genau.cpp. That C++ function decides whether the DLL
 REFUSES to scan a game, so its false-positive rate has to be measurable without launching 30

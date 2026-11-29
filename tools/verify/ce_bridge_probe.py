@@ -1,6 +1,6 @@
 """Ask a RUNNING Cheat Engine, through the AOBMaker plugin's pipe, what it sees of a process -- no clicking.
 
-    py tools/verify/ce_bridge_probe.py <pid> <result file>
+    uv run python tools/verify/ce_bridge_probe.py <pid> <result file>
 
 WHY. Several [PATH-SHAPE-2026-09-25] live checks are questions about CE's own view: does CE load our proxy's exports
 from a folder whose path the ANSI code page cannot hold ([PATH-ES2-CE-SYMBOLS] -- CE's symbol handler goes through

@@ -1,9 +1,9 @@
 r"""P5 -- "a cap conflated with a deadline or a cancel": one flag, several stop causes, one wrong reason.
 
-    py tools/verify/pattern_p5.py flags     # DLL: a flag assigned from >= 2 distinct stop causes
-    py tools/verify/pattern_p5.py wire      # every stop key the pipe publishes, and what feeds it
-    py tools/verify/pattern_p5.py ui        # every UI rendering of a stop flag, and the causes its TEXT names
-    py tools/verify/pattern_p5.py control   # each axis must re-find its known positives, or FAIL
+    uv run python tools/verify/pattern_p5.py flags     # DLL: a flag assigned from >= 2 distinct stop causes
+    uv run python tools/verify/pattern_p5.py wire      # every stop key the pipe publishes, and what feeds it
+    uv run python tools/verify/pattern_p5.py ui        # every UI rendering of a stop flag, and the causes its TEXT names
+    uv run python tools/verify/pattern_p5.py control   # each axis must re-find its known positives, or FAIL
 
 THE SHAPE. A single boolean that means "the scan stopped early" for more than one reason -- the clock
 ran out, the user cancelled, a worker faulted, the result cap was hit. Each cause tells the user to do

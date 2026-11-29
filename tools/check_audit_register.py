@@ -20,8 +20,8 @@ WHAT IT CHECKS
     "shipped/fixed" claim with an unmarked row IS.
 
 USAGE
-    py tools/check_audit_register.py            # gate: exit 1 on drift
-    py tools/check_audit_register.py --list     # + derived counts and the open
+    uv run python tools/check_audit_register.py            # gate: exit 1 on drift
+    uv run python tools/check_audit_register.py --list     # + derived counts and the open
                                                 #   HIGH/MED rows with their segment
 """
 from __future__ import annotations

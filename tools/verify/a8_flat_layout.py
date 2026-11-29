@@ -1,6 +1,6 @@
 """A8: on a FLAT FFixedUObjectArray title, the CE pointer chain must degrade honestly.
 
-    py a8_flat_layout.py            # expects a flat-array game already injected & scanned
+    uv run python a8_flat_layout.py            # expects a flat-array game already injected & scanned
 
 THE DEFECT (A8 in docs/audit-2026-08-13-early-code-findings.md). On a flat (non-chunked)
 `FFixedUObjectArray`, `Objects*` points straight at one `FUObjectItem[]` with **no chunk

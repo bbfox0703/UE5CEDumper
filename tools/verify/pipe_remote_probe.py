@@ -1,8 +1,8 @@
 r"""Who can open the DLL's named pipe: local vs remote clients, default vs explicit DACL.
 
-    py tools/verify/pipe_remote_probe.py matrix     # probe pipes only -- no game, no DLL
-    py tools/verify/pipe_remote_probe.py live       # the injected DLL's \\.\pipe\UE5DumpBfx_<pid>
-    py tools/verify/pipe_remote_probe.py live --pid N   # that game's, when several run
+    uv run python tools/verify/pipe_remote_probe.py matrix     # probe pipes only -- no game, no DLL
+    uv run python tools/verify/pipe_remote_probe.py live       # the injected DLL's \\.\pipe\UE5DumpBfx_<pid>
+    uv run python tools/verify/pipe_remote_probe.py live --pid N   # that game's, when several run
 
 WHY THIS RIG EXISTS ([PIPE-REJECT-REMOTE], docs/todo.md)
   A pipe created without PIPE_REJECT_REMOTE_CLIENTS lets a client holding this user's (or an

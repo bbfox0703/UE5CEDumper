@@ -8,7 +8,7 @@ emitted by [`dump_blocks.java`](../dump_blocks.java).
 that from the game binary alone. `check_pe_memory.py` diffs the two per block:
 
 ```sh
-py tools/ghidra/check_pe_memory.py --map out/pe-corpus-map.tsv
+uv run python tools/ghidra/check_pe_memory.py --map out/pe-corpus-map.tsv
 ```
 
 The digest is the load-bearing part. Matching starts and sizes prove only that the LAYOUT agrees;

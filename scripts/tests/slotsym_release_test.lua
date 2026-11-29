@@ -27,7 +27,7 @@
                                     it re-reads getAddressSafe AFTER the attempt.
 
   RUNNING IT
-      lua scripts/tests/slotsym_release_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/slotsym_release_test.lua
     Exit 0 = all pass, 1 = a failure. Manual tool, like its siblings: a standalone
     `lua` is not a declared dependency, so this is run on purpose rather than
     skipped quietly in CI.

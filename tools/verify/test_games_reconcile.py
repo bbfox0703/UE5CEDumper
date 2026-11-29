@@ -1,7 +1,7 @@
 r"""Reconcile docs/test-games.md's UE versions against every signal this machine can measure.
 
-    py tools/verify/test_games_reconcile.py            # everything installed
-    py tools/verify/test_games_reconcile.py --quiet    # disagreements only
+    uv run python tools/verify/test_games_reconcile.py            # everything installed
+    uv run python tools/verify/test_games_reconcile.py --quiet    # disagreements only
 
 ⭐ WHY THIS IS A RIG AND NOT A CI GATE. A gate must pass on every machine, and NO version signal is
 available on every machine, because the games are not in the repo:

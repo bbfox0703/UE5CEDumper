@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 r"""Build the vendored **Dumper-7** so its `.usmap` can be re-taken from a given package.
 
-    py tools/verify/build_dumper7.py --build-dir <dir>
-    py tools/verify/build_dumper7.py --build-dir <dir> --clean
+    uv run python tools/verify/build_dumper7.py --build-dir <dir>
+    uv run python tools/verify/build_dumper7.py --build-dir <dir> --clean
 
 ⛔ NOT A GATE, and it never will be. It compiles a THIRD-PARTY dumper whose only use is to
 be injected into a running game, and CI has neither a game nor a reason to build it. Every
@@ -29,7 +29,7 @@ changes that -- patching a vendored third party's defaults is how a comparison s
 comparison against the real tool. Clean that folder up afterwards.
 
 ⚠ ITS OUTPUT IS ZSTANDARD-COMPRESSED (compression byte 3) where ours is 0. `usmap_reader.py`
-handles both (`pip install zstandard`); a reader that assumes 0 reports an empty file rather
+handles both (zstandard comes with the project environment); a reader that assumes 0 reports an empty file rather
 than an error.
 """
 import argparse
@@ -109,7 +109,7 @@ def main():
     for d in dlls:
         print("  %s  (%d bytes)" % (d, os.path.getsize(d)))
     print("\nNext: launch the fixture, then")
-    print("    py tools/verify/inject.py --name DumperTest --dll %s" % dlls[0])
+    print("    uv run python tools/verify/inject.py --name DumperTest --dll %s" % dlls[0])
     print("and collect the .usmap from C:/Dumper-7/<GameName>/Mappings/ (Settings.h:45).")
     return 0
 

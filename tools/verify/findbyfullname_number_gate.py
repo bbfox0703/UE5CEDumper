@@ -1,6 +1,6 @@
 r"""Measure the blast radius of the open `Serie::GetString` dropped-`Number` lead, on the LOOKUP path.
 
-    py tools/verify/findbyfullname_number_gate.py
+    uv run python tools/verify/findbyfullname_number_gate.py
 
 THE LEAD (still open and explicitly UNVETTED):
 `Serie::GetString(idx)` defaults `number = 0`, and most call sites take that default, so any

@@ -1,6 +1,6 @@
 r"""M1 / M2 / M3 arm (d), substituted: See-through's restore set through UE5_Shutdown, on a live process.
 
-    py tools/verify/seethrough_shutdown_arm.py
+    uv run python tools/verify/seethrough_shutdown_arm.py
 
 Arm (d) of seethrough_restoreset.py is "close the game; every hidden actor must become visible again" -- not
 observable as written, since a dead process has no memory to read, and closing a game never calls UE5_Shutdown

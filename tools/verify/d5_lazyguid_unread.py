@@ -1,6 +1,6 @@
 """An UNREADABLE TLazyObjectPtr element must render "???", not a fabricated GUID.
 
-    py tools/verify/d5_lazyguid_unread.py            # DumperTest must be running + injected
+    uv run python tools/verify/d5_lazyguid_unread.py            # DumperTest must be running + injected
 
 THE DEFECT IT GUARDS AGAINST. If `ReadLazyObjectArrayElements` leaves its four `Macht::ReadSafe`
 calls for the FGuid unchecked and formats whatever is left in the locals, a faulted read

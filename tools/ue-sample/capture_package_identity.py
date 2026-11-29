@@ -24,9 +24,9 @@ THE SOURCE HASH, and why a commit id is not enough.
   was actually built from against this repo's copy. Pass it; a commit id cannot.
 
 Usage:
-  py tools/ue-sample/capture_package_identity.py "D:\\path\\to\\packaged"
-  py tools/ue-sample/capture_package_identity.py <root> --project "D:\\Unreal Projects\\DumperTest"
-  py tools/ue-sample/capture_package_identity.py <root> --check    # compare, don't write
+  uv run python tools/ue-sample/capture_package_identity.py "D:\\path\\to\\packaged"
+  uv run python tools/ue-sample/capture_package_identity.py <root> --project "D:\\Unreal Projects\\DumperTest"
+  uv run python tools/ue-sample/capture_package_identity.py <root> --check    # compare, don't write
 Exit 0 = written / matches, 1 = mismatch, drift, or a problem in the record.
 """
 import argparse

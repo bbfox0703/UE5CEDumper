@@ -1,6 +1,6 @@
 """M4 - a client disconnect must not ZOMBIFY a Solide force-field hold.
 
-    py tools/verify/m4_tot_latch_zombie.py
+    uv run python tools/verify/m4_tot_latch_zombie.py
 
 THE ROW's acceptance, verbatim: "start a force-field hold, disconnect the UI mid-hold,
 reconnect -> `get_forced_fields` must still list the hold AND the value must still be held

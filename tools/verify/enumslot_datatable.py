@@ -1,6 +1,6 @@
 """[ENUMSLOT-ANY-NAME] -- does a DataTable's TEnumAsByte column name its enumerator?
 
-    py tools/verify/enumslot_datatable.py
+    uv run python tools/verify/enumslot_datatable.py
 
 WHY THIS EXISTS. A TEnumAsByte member is a ByteProperty, and FByteProperty keeps its UEnum in
 its own subclass slot; FEnumProperty keeps its UEnum one pointer further on, after the

@@ -1,6 +1,6 @@
 r"""A7 — the empty-base struct fix, on the only fixture that can produce the shape.
 
-    py tools/verify/a7_emptybase.py
+    uv run python tools/verify/a7_emptybase.py
 
 THE QUESTION. UE reports an **empty** native `USTRUCT`'s `PropertiesSize` as **1** (a zero-size
 struct is not addressable in C++). The SDK emitter splits own from inherited fields on

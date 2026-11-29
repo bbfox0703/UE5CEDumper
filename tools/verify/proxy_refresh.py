@@ -1,9 +1,9 @@
 ﻿"""Report — and optionally refresh — the proxy DLLs deployed into game folders.
 
-    py proxy_refresh.py report
-    py proxy_refresh.py refresh "Lushfoil"      # substring of the game folder name
-    py proxy_refresh.py report --dist <dir>     # compare against another checkout's dist/proxy
-    py proxy_refresh.py --selftest              # discovery, guards and refresh on temp trees only
+    uv run python proxy_refresh.py report
+    uv run python proxy_refresh.py refresh "Lushfoil"      # substring of the game folder name
+    uv run python proxy_refresh.py report --dist <dir>     # compare against another checkout's dist/proxy
+    uv run python proxy_refresh.py --selftest              # discovery, guards and refresh on temp trees only
 
 WHY THIS EXISTS. A game may already have an OLD build of ours mapped: a deployed proxy
 does not follow a rebuild, so it goes stale without a sign.

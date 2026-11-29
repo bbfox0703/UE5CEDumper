@@ -1,7 +1,7 @@
 r"""[DELEGATE-PAD-ALIGN] Find References sees a delegate binding past a checked build's access detector -- live.
 
-    py tools/verify/findrefs_delegate_pad_live.py --label dev-green
-    py tools/verify/findrefs_delegate_pad_live.py --label dev-red --any-build    # a DLL other than dist's
+    uv run python tools/verify/findrefs_delegate_pad_live.py --label dev-green
+    uv run python tools/verify/findrefs_delegate_pad_live.py --label dev-red --any-build    # a DLL other than dist's
 
 Runs against the injected DumperTest (one game at a time, never while the UI holds the pipe). Exits 1 while the
 defect stands, 2 when the run could not set itself up.

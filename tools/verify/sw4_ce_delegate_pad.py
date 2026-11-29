@@ -1,9 +1,9 @@
 r"""Does a delegate record pushed into Cheat Engine resolve to the InvocationList?
 
-    py tools/verify/sw4_ce_delegate_pad.py install     # then RESTART Cheat Engine
+    uv run python tools/verify/sw4_ce_delegate_pad.py install     # then RESTART Cheat Engine
     <in UE5DumpUI: Live Walker on DumperTestActor, push the delegate row to CE>
-    py tools/verify/sw4_ce_delegate_pad.py check --field Multicast_Inline
-    py tools/verify/sw4_ce_delegate_pad.py uninstall
+    uv run python tools/verify/sw4_ce_delegate_pad.py check --field Multicast_Inline
+    uv run python tools/verify/sw4_ce_delegate_pad.py uninstall
 
 THE ROW. `[D4B-DELEGATEPAD]` put `delegate_pad` on the wire so `CeXmlExportService.CeOffset`
 adds it before emitting a delegate leaf. Without it a CE record for a delegate on a CHECKED build

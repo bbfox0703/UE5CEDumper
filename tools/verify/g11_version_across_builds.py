@@ -1,7 +1,7 @@
 r"""G11 step 1 — did version detection change across the build-3112 boundary?
 
-    py tools/verify/g11_version_across_builds.py
-    py tools/verify/g11_version_across_builds.py --all      # every record, not just spanning games
+    uv run python tools/verify/g11_version_across_builds.py
+    uv run python tools/verify/g11_version_across_builds.py --all      # every record, not just spanning games
 
 ⭐ WHY THIS EXISTS. G11 step 1 asks for a **before/after**: record `ueVersion` / `versionDetected` /
 `lowConfidence` for a game on a build < 3112, upgrade, and check all three are unchanged. A live

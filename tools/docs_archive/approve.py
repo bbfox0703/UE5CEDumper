@@ -1,7 +1,7 @@
 """Join an archive workflow's proposals with its refuters' verdicts. A unit is approved only when a verdict for it
 exists and says move=true; a unit no refuter judged stays. Prints the per-region tally and every refusal.
 
-    py tools/docs_archive/approve.py <workflow output file> <out dir>
+    uv run python tools/docs_archive/approve.py <workflow output file> <out dir>
 
 The workflow output holds {"proposals": [{"region", "file", "move": [unit, ...]}], "verdicts": [{"region", "start",
 "move", "reason"}]} (a top-level "result" wrapper is unwrapped). Writes <out dir>/approved_todo.json and

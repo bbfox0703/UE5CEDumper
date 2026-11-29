@@ -1,10 +1,10 @@
 r"""PROXYLOAD step 1 on OCTOPATH -- baseline, log-folder park, and the module-level detector.
 
-    py tools/verify/octopath_step1_rig.py baseline
-    py tools/verify/octopath_step1_rig.py park-logs      # makes 'not observed' REACHABLE
-    py tools/verify/octopath_step1_rig.py modules        # THE decisive detector
-    py tools/verify/octopath_step1_rig.py newlogs
-    py tools/verify/octopath_step1_rig.py unpark-logs
+    uv run python tools/verify/octopath_step1_rig.py baseline
+    uv run python tools/verify/octopath_step1_rig.py park-logs      # makes 'not observed' REACHABLE
+    uv run python tools/verify/octopath_step1_rig.py modules        # THE decisive detector
+    uv run python tools/verify/octopath_step1_rig.py newlogs
+    uv run python tools/verify/octopath_step1_rig.py unpark-logs
 
 WHY EACH PIECE EXISTS -- every one of these closes a specific way the run would lie.
 

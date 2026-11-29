@@ -1,11 +1,11 @@
 r"""[D4B-DELEGATEPAD] Every delegate shape must read correctly in BOTH build configurations.
 
-    py tools/verify/d4b_delegate_pad.py            # DumperTest must be running + injected
+    uv run python tools/verify/d4b_delegate_pad.py            # DumperTest must be running + injected
 
 ⛔ RUN IT TWICE, ONCE PER CONFIGURATION. That is the entire point:
 
-    py tools/verify/launch_dumpertest.py dev       # DO_CHECK on  -> pad 8
-    py tools/verify/launch_dumpertest.py shipping  # DO_CHECK off -> pad 0
+    uv run python tools/verify/launch_dumpertest.py dev       # DO_CHECK on  -> pad 8
+    uv run python tools/verify/launch_dumpertest.py shipping  # DO_CHECK off -> pad 0
 
 The SAME assertions must pass on both, from the same fixture source. One configuration alone
 proves nothing here, because the layout is build-dependent: offsets that are right for the side
@@ -93,7 +93,7 @@ def main() -> int:
                            "Multicast_Inline", "Del_Unicast") if n not in fields]
     if missing:
         raise SystemExit("fixture is STALE -- missing %s. Repackage: "
-                         "py tools/ue-sample/repackage.py --engine 5.4 --project DumperTest "
+                         "uv run python tools/ue-sample/repackage.py --engine 5.4 --project DumperTest "
                          "--configs Development,Shipping" % ", ".join(missing))
 
     arr = fields["Arr_MulticastDelegates"]

@@ -1,6 +1,6 @@
 r"""b642 — a UFunction's return must be described CONSISTENTLY by two independent reads.
 
-    py tools/verify/b642_ret_flags.py [--min 200]     (a host running + injected)
+    uv run python tools/verify/b642_ret_flags.py [--min 200]     (a host running + injected)
 
 TWO READS, AND THAT IS THE WHOLE DESIGN. The DLL learns about a return twice, from different
 places:

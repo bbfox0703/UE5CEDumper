@@ -1,0 +1,17 @@
+# The Python environment of the repo's tools, managed by uv (docs/toolchain.md §3): `uv run python tools/<script>.py`
+# creates .venv from uv.lock on first use. Nothing here is a package, and nothing here ships.
+# The gates (tools/check_all.py) use the standard library only; the dependencies below are the offline RE tools'.
+[project]
+name = "ue5cedumper-tools"
+version = "0"
+description = "Python environment for the UE5CEDumper repository's tools"
+requires-python = ">=3.12"
+dependencies = [
+    "capstone>=5.0.9",
+    "numpy>=2.5.5",
+    "pefile>=2024.8.26",
+    "zstandard>=0.25.0",
+]
+
+[tool.uv]
+package = false

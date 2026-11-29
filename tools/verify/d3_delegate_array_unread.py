@@ -1,6 +1,6 @@
 """An UNREADABLE multicast-delegate array element must render "???", not "(0 bindings)".
 
-    py tools/verify/d3_delegate_array_unread.py     # DumperTest must be running + injected
+    uv run python tools/verify/d3_delegate_array_unread.py     # DumperTest must be running + injected
 
 THE DEFECT. If `Ubel::ReadMulticastDelegateArrayElements` drops the `Macht::ReadSafe` returns for
 the element's inner `TArray<FScriptDelegate>` header, a faulted read leaves `innerData`/`innerCount`

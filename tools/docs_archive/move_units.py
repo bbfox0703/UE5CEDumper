@@ -1,7 +1,7 @@
 """Move approved units of a markdown file byte-identical into an archive file, leaving one `> 📦` pointer block per
 group, by the docs-archiving convention (docs/archive/README.md; the newest todo-closed-*.md header states the rule).
 
-    py tools/docs_archive/move_units.py <doc> <units json> <archive file> <header file> <date> [--dry-run]
+    uv run python tools/docs_archive/move_units.py <doc> <units json> <archive file> <header file> <date> [--dry-run]
 
 units.json: [{"start": n, "end": n, "kind": "section"|"row"|"bullet", "tableHeaderLine": n|0, "firstLine": "...",
 "tag": "..."}] with 1-based line numbers of the CURRENT doc. A section unit must match a non-blockquote heading's full

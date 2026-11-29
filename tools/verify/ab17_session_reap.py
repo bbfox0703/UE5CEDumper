@@ -1,7 +1,7 @@
 """AB17: idle value-scan sessions are reaped, and an active one is protected.
 
-    py ab17_session_reap.py reap      # phase 1: an idle session is swept by a later Begin
-    py ab17_session_reap.py protect   # phase 2: Refine protects its OWN session
+    uv run python ab17_session_reap.py reap      # phase 1: an idle session is swept by a later Begin
+    uv run python ab17_session_reap.py protect   # phase 2: Refine protects its OWN session
 
 THE POLICY (Radar.h's header). Reaping is **activity-triggered, not a wall clock**:
 every `Begin` / `RefineWith` / `End` sweeps its OWNER's sessions idle past

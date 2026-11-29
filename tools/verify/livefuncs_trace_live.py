@@ -1,7 +1,7 @@
 r"""Live check of the Live Funcs call trace: the ring on a running game, through the pipe.
 
-    py tools/verify/livefuncs_trace_live.py --label <game> [--record-s 10] [--mb 32] [--skip-scope]
-    py tools/verify/livefuncs_trace_live.py --label <game>-full --mb 128 --record-s 200 --plain-s 10 --traced-only
+    uv run python tools/verify/livefuncs_trace_live.py --label <game> [--record-s 10] [--mb 32] [--skip-scope]
+    uv run python tools/verify/livefuncs_trace_live.py --label <game>-full --mb 128 --record-s 200 --plain-s 10 --traced-only
 
 `[LIVEFUNCS-TIMELINE-2026-10-04]` On the game whose DLL is serving the pipe (one game at a time, never while the UI
 holds the pipe), this records with and without the trace and checks what only a running game can show:

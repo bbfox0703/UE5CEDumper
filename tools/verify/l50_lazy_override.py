@@ -2,7 +2,7 @@
 r"""L50 `[A2-LAZY-LATCH-GUESS]`: TArray<TLazyObjectPtr> stride = the engine's own ElementSize, even when the UE
 version is (mis)read as 5.0-5.2.
 
-    py tools/verify/l50_lazy_override.py --log-dir "%LOCALAPPDATA%\UE5CEDumper\Logs\DumperTest-Win64-Shipping" --pe <PE hash>
+    uv run python tools/verify/l50_lazy_override.py --log-dir "%LOCALAPPDATA%\UE5CEDumper\Logs\DumperTest-Win64-Shipping" --pe <PE hash>
 
 The literal host (a real UE 5.0-5.2 title) does not discriminate: correctly resolved, its guess (0x1C) and its
 raw ElementSize (0x1C) agree. The defect is a version MIS-resolved across the 5.2/5.3 line, and DumperTest 5.4

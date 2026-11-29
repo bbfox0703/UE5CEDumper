@@ -1,6 +1,6 @@
 """Register [PIPE-PER-PROCESS-2026-11-06] item 12: a Stop whose teardown waits on the game thread.
 
-    py tools/verify/stop_teardown_live.py --pid P --game-name DumperTest-Win64-Shipping --ce-action untick|stop
+    uv run python tools/verify/stop_teardown_live.py --pid P --game-name DumperTest-Win64-Shipping --ce-action untick|stop
         [--ce-desc "Inject DLL + Start Pipe Server"] [--ce-delay-ms 4000]
 
 NEEDS: the UI connected to the game with See-through ON (its worker traces on the game thread every 100 ms), the DLL

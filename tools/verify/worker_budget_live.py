@@ -1,6 +1,6 @@
 r"""Several heavy commands at once: how many threads does the game gain? [PIPE-PER-PROCESS-2026-11-06] Stage B
 
-    py tools/verify/worker_budget_live.py --pid <game pid> [--clients 4] [--rounds 8]
+    uv run python tools/verify/worker_budget_live.py --pid <game pid> [--clients 4] [--rounds 8]
 
 WHY. Stage B lets the pipe take 6 clients, so several heavy commands can walk GObjects at once. Each walk
 (Aura::ParallelGObjectsScan) spawns up to ScanThreadCount() - 1 workers; with no limit across walks, k walks would put

@@ -542,7 +542,7 @@ option(BUILD_DLL_TESTS "Build the C++ self-test executables" ON)
 
 # [CPP-HARDENING-2026-11-14] AddressSanitizer on the C++ self-test executables -- never on a DLL. It lives in a tree of
 # its own, build_asan\, configured by `build.ps1 -Target AsanConfigure` and built and run by
-# `py tools/verify/build_dll.py --asan --run`, so the default tree never builds an instrumented test without saying so.
+# `uv run python tools/verify/build_dll.py --asan --run`, so the default tree never builds an instrumented test without saying so.
 option(UE5DUMPER_ASAN "Instrument the C++ self-test executables with AddressSanitizer; never the DLLs" OFF)
 if(UE5DUMPER_ASAN)
     if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")

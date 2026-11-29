@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Does a code comment gain history? A per-file ratchet over the product code's comments.
 
-    py tools/check_comment_history.py              # compare with the baseline; exit 1 on any change
-    py tools/check_comment_history.py --update     # lower the baseline after history was cut (refuses on growth)
-    py tools/check_comment_history.py --rebaseline # rewrite it regardless: ONLY when the counting rules change
-    py tools/check_comment_history.py --list [path-substring]   # print every counted comment line, exit 0
+    uv run python tools/check_comment_history.py              # compare with the baseline; exit 1 on any change
+    uv run python tools/check_comment_history.py --update     # lower the baseline after history was cut (refuses on growth)
+    uv run python tools/check_comment_history.py --rebaseline # rewrite it regardless: ONLY when the counting rules change
+    uv run python tools/check_comment_history.py --list [path-substring]   # print every counted comment line, exit 0
 
 The rule ([COMMENT-NO-HISTORY-2026-11-18], working-lessons §8 rule 7): a comment says what the code does and why, as
 it stands. History -- a fix narrative, a review id, a measurement, a bug's cause -- belongs in dev-log.md under a
@@ -282,7 +282,7 @@ def main() -> int:
         rc = 1
         print("FAIL: a file has FEWER history lines than the baseline -- good; lower the baseline so the slack cannot")
         print("be reused:")
-        print("    py tools/check_comment_history.py --update")
+        print("    uv run python tools/check_comment_history.py --update")
         for rel, was, now in shrank:
             print(f"    {rel}: {was} -> {now}")
     if rc == 0:

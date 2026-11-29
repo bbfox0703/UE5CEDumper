@@ -1,6 +1,6 @@
 r"""D1 — a REFUSED collision restore must keep the record, so the restore can still land.
 
-    py tools/verify/d1_collision_refusal.py     # DumperTest must be running + injected
+    uv run python tools/verify/d1_collision_refusal.py     # DumperTest must be running + injected
 
 ⚠⚠ ARM 1 DOES NOT MEASURE A REFUSAL ([W3-DUNSTE-QUEUED] 2026-09-12). Its 100 ms dispatch times
 out with -5, and -5 means QUEUED: the restore stays queued and lands when the game thread drains, so

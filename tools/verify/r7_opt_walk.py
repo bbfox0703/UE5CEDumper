@@ -1,6 +1,6 @@
 """R7-B-02 / R7-B-04 / R7-S1: how the walker labels the Review 7 TOptional hosts on DumperTest 5.4.
 
-    py tools/verify/r7_opt_walk.py --process DumperTest-Win64-Shipping --out out/r7live/opt/green
+    uv run python tools/verify/r7_opt_walk.py --process DumperTest-Win64-Shipping --out out/r7live/opt/green
 
 Needs the fixture repackaged on 2026-09-25 (tools/ue-sample/README.md, "Review 7 hosts") and, for the garbage and
 stale arms, the `-DumperTestWeakGarbage` switch with at least ~75 s since launch (the first GC purge is ~61 s in).

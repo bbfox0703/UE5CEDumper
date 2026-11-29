@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Does the UI gain a NEW hard-coded user-visible string where neither older gate looks? A ratchet, not a sweep.
 
-    py tools/check_ui_literals.py              # compare with the baseline; exit 1 on any change
-    py tools/check_ui_literals.py --update     # lower the baseline after literals moved out (refuses on growth)
-    py tools/check_ui_literals.py --rebaseline # rewrite it regardless: ONLY when the counting rules change
-    py tools/check_ui_literals.py --list       # print every counted site, exit 0
+    uv run python tools/check_ui_literals.py              # compare with the baseline; exit 1 on any change
+    uv run python tools/check_ui_literals.py --update     # lower the baseline after literals moved out (refuses on growth)
+    uv run python tools/check_ui_literals.py --rebaseline # rewrite it regardless: ONLY when the counting rules change
+    uv run python tools/check_ui_literals.py --list       # print every counted site, exit 0
 
 [I18N-READINESS-2026-11-04] check_axaml_strings holds the views' markup and check_vm_status_literals the view models'
 status lines. English also reaches the screen where neither looks, and without this gate nothing stops NEW text there:
@@ -180,7 +180,7 @@ def main() -> int:
     if shrank:
         rc = 1
         print("FAIL: a file has FEWER hard-coded UI strings than the baseline -- good; lower it:")
-        print("    py tools/check_ui_literals.py --update")
+        print("    uv run python tools/check_ui_literals.py --update")
         for rel, was, now in shrank:
             print(f"    {rel}: {was} -> {now}")
     if rc == 0:

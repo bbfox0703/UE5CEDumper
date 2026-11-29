@@ -1,6 +1,6 @@
 r"""ST1 steps 4 and 6 — the queued invoke must still DRAIN, and drain cleanly.
 
-    py tools/verify/st1_queued_drain_sideeffect.py
+    uv run python tools/verify/st1_queued_drain_sideeffect.py
 
 WHY THIS RIG EXISTS: the obvious signals for both steps are undecidable.
   step 4  "the queued request runs on the game thread" — the completion line is written by the

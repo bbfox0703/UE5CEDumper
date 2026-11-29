@@ -47,7 +47,7 @@ WHAT TO EXPECT, AND WHAT PASS / FAIL MEAN
     recognise (the user would get a generic ErrorOther), a staged publish that SUCCEEDS
     over a mapped image, or staging residue. [STAGELOCK-2026-08-20]
 
-    py tools/verify/ac11_locked_rename.py
+    uv run python tools/verify/ac11_locked_rename.py
 """
 import ctypes
 import ctypes.wintypes as w
@@ -56,6 +56,9 @@ import shutil
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from host_python import host_python  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCRATCH = ROOT / "out" / "ac11"
@@ -160,7 +163,7 @@ def main():
 
     # ---------------- B. the real question: target mapped as an image ---------
     say("\n-- B. target MAPPED AS AN IMAGE by a live process (what a running game does) --")
-    child = subprocess.Popen([sys.executable, "-c", CHILD, str(target)],
+    child = subprocess.Popen([host_python(), "-c", CHILD, str(target)],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     line = child.stdout.readline().strip()
     if not line.startswith("MAPPED"):

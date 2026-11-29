@@ -13,8 +13,8 @@ is gone with it — and then a future rebuild has nothing to be verified against
 years later:
 
 ```sh
-py tools/ghidra/reimport_verify.py UE4.10-Game
-py tools/ghidra/reimport_verify.py UE4.26-Satisfactory --program CoreUObject --analyze
+uv run python tools/ghidra/reimport_verify.py UE4.10-Game
+uv run python tools/ghidra/reimport_verify.py UE4.26-Satisfactory --program CoreUObject --analyze
 ```
 
 The digest is the load-bearing field. Matching symbol *counts* would pass a rebuild that put the

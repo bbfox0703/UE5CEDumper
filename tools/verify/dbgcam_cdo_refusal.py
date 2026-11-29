@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 r"""[DEBUGCAM-FORCEON-CDO] A Debug Camera Force ON with no live CheatManager is refused (-17): pipe + mailbox, headless.
 
-    py tools/verify/dbgcam_cdo_refusal.py                         # DumperTest Shipping: PRE, BLD, D1-D3, D5, D6, LOG
-    py tools/verify/dbgcam_cdo_refusal.py --stall                 # ...plus D4: the same answers, game thread frozen
-    py tools/verify/dbgcam_cdo_refusal.py --process DumperTest58  # another fixture (a prefix of its image name)
-    py tools/verify/dbgcam_cdo_refusal.py --allow-live-toggle     # live CheatManager (Development): ON=1, OFF=0
+    uv run python tools/verify/dbgcam_cdo_refusal.py                         # DumperTest Shipping: PRE, BLD, D1-D3, D5, D6, LOG
+    uv run python tools/verify/dbgcam_cdo_refusal.py --stall                 # ...plus D4: the same answers, game thread frozen
+    uv run python tools/verify/dbgcam_cdo_refusal.py --process DumperTest58  # another fixture (a prefix of its image name)
+    uv run python tools/verify/dbgcam_cdo_refusal.py --allow-live-toggle     # live CheatManager (Development): ON=1, OFF=0
 
 Written for the row [DEBUGCAM-FORCEON-CDO] (docs/todo.md). With no live CheatManager -- the usual Shipping state,
 since UE 5 compiles it out (UE_WITH_CHEAT_MANAGER) -- the Debug Camera state read lands on Default__CheatManager, where
@@ -12,8 +12,8 @@ ToggleDebugCamera does nothing. A DLL with the refusal (3682 or later, see BLD) 
 answers -17 at once, with no game-thread call and no ProcessEvent hook install. An OFF is never refused.
 
 PREREQUISITES
-  * DumperTest SHIPPING (UE 5.4, no CheatManager): `py tools/verify/launch_dumpertest.py shipping`, then
-    `py tools/verify/inject.py --name DumperTest` (or a deployed proxy: assert_build refuses a stale one).
+  * DumperTest SHIPPING (UE 5.4, no CheatManager): `uv run python tools/verify/launch_dumpertest.py shipping`, then
+    `uv run python tools/verify/inject.py --name DumperTest` (or a deployed proxy: assert_build refuses a stale one).
   * The UI must NOT be connected to a DLL from before [PIPE-PER-PROCESS-2026-11-06] Stage B: it holds two of that DLL's three pipe instances
     (pipe_client.py); 6 since.
   * No Cheat Engine: the mailbox is driven with ReadProcessMemory / WriteProcessMemory.
@@ -323,7 +323,7 @@ def stall_checks(pc, a, pid, image, v) -> int:
         if attempted:
             resume_rc = resume("finally")
             if resume_rc != 0:
-                print(f"!! RESUME FAILED -- run: py tools/verify/suspend.py resume-tid {image} {tid}", flush=True)
+                print(f"!! RESUME FAILED -- run: uv run python tools/verify/suspend.py resume-tid {image} {tid}", flush=True)
         if changed:
             restore = prior_timeout if isinstance(prior_timeout, int) and prior_timeout > 0 else 0
             try:

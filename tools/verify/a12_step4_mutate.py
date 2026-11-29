@@ -1,7 +1,7 @@
 r"""A12 step 4 — the TMap case: growth must repoint the leaves, removal must drop the candidate,
 and neither may take the other's rows with it.
 
-    py tools/verify/a12_step4_mutate.py     (DumperTest dev running + injected, no UI)
+    uv run python tools/verify/a12_step4_mutate.py     (DumperTest dev running + injected, no UI)
 
 WHY THIS ROW EXISTS SEPARATELY. `TMap`/`TSet` are sparse: `MaxIndex` is not the element count and a
 freed slot keeps its address. The row calls this "THE UNIT TRAP" — a `MaxCapacity`-vs-`MaxIndex`

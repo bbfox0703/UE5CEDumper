@@ -1,8 +1,8 @@
 """[PIPE-PER-PROCESS-2026-11-06] Stage C, live: what a client turns on is its own, on a running game.
 
-    py stagec_live.py                       # the one injected game; its logs under Logs/<exe name>
-    py stagec_live.py --pid 1234
-    py stagec_live.py --only seethrough     # one section: seethrough, sessions, watch, scan, persist
+    uv run python stagec_live.py                       # the one injected game; its logs under Logs/<exe name>
+    uv run python stagec_live.py --pid 1234
+    uv run python stagec_live.py --only seethrough     # one section: seethrough, sessions, watch, scan, persist
 
 Pipe and mailbox only -- no UI and no CE window, so a CE window another session opens cannot get in the way. Run it
 with the UI DISCONNECTED: section 1 needs to be the only pipe client, and every section opens its own connections.

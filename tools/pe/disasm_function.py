@@ -7,9 +7,9 @@ the module's writable .data, prints the target + whether it is in the zero-init 
 This is the "read the FUObjectArray cluster out of AllocateUObjectIndex" helper from the
 non-standard-UE reversing workflow (see docs/reversing-nonstandard-ue-games.md).
 
-Deps:  py -m pip install capstone pefile
-Usage: py disasm_function.py <game.exe> <VA> [VA ...] [--len 0x200]
-       py disasm_function.py game.exe 0x147A604E0 0x14814D2F0
+Deps:  capstone and pefile, from the project environment (pyproject.toml)
+Usage: uv run python disasm_function.py <game.exe> <VA> [VA ...] [--len 0x200]
+       uv run python disasm_function.py game.exe 0x147A604E0 0x14814D2F0
 """
 import sys, argparse, capstone, pefile
 

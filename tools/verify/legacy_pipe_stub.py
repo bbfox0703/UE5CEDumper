@@ -1,8 +1,8 @@
 r"""Serve the LEGACY \\.\pipe\UE5DumpBfx for a while, as a game running an old UE5Dumper DLL would.
 
-    py tools/verify/legacy_pipe_stub.py [--seconds 120]
-    py tools/verify/legacy_pipe_stub.py --pid P --instances 6 --answer [--seconds 120]
-    py tools/verify/legacy_pipe_stub.py --pid 0 --elevated-dacl [--seconds 120]
+    uv run python tools/verify/legacy_pipe_stub.py [--seconds 120]
+    uv run python tools/verify/legacy_pipe_stub.py --pid P --instances 6 --answer [--seconds 120]
+    uv run python tools/verify/legacy_pipe_stub.py --pid 0 --elevated-dacl [--seconds 120]
 
 --elevated-dacl serves the name under the DACL a game running as administrator gives its pipe, so a UI that is not
 elevated meets the same refusal with no game and no UAC prompt ([UI-ELEVATED-ACCESS-DENIED]); --pid 0 names the stub's

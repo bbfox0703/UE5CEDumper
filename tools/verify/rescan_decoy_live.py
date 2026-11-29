@@ -1,9 +1,9 @@
 r"""[RESCAN-DECOY-REINIT] live: Extra Scan replaces a published GObjects that reads no objects, and re-measures.
 
-    py tools/verify/stage_dll.py tools/verify/staging/rescan-decoy-reinit.json
-    py tools/verify/launch_dumpertest.py shipping
-    py tools/verify/inject.py --name DumperTest --dll out/staged/rescan-decoy-reinit/UE5Dumper.dll
-    py tools/verify/rescan_decoy_live.py --process DumperTest-Win64-Shipping --out out/rescan-decoy/live
+    uv run python tools/verify/stage_dll.py tools/verify/staging/rescan-decoy-reinit.json
+    uv run python tools/verify/launch_dumpertest.py shipping
+    uv run python tools/verify/inject.py --name DumperTest --dll out/staged/rescan-decoy-reinit/UE5Dumper.dll
+    uv run python tools/verify/rescan_decoy_live.py --process DumperTest-Win64-Shipping --out out/rescan-decoy/live
 
 Needs the STAGED DLL in a FRESH process: init publishes a decoy built from the real FUObjectArray and skips both
 Count == 0 recoveries, which is the session Extra Scan's replace exists for and no shipped title is known to produce.

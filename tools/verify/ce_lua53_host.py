@@ -1,12 +1,12 @@
 """Run the Lua test suites on Cheat Engine's OWN Lua VM, not a stock interpreter.
 
-    py tools/verify/ce_lua53_host.py                      # build the host (if needed) and run scripts/tests/*.lua
-    py tools/verify/ce_lua53_host.py --build-only         # build it if it is missing or stale; what build.ps1 calls
-    py tools/verify/ce_lua53_host.py --probe              # print the VM's version/behaviour probe only
-    py tools/verify/ce_lua53_host.py --ce-dir "E:/Tools/Cheat Engine"
+    uv run python tools/verify/ce_lua53_host.py                      # build the host (if needed) and run scripts/tests/*.lua
+    uv run python tools/verify/ce_lua53_host.py --build-only         # build it if it is missing or stale; what build.ps1 calls
+    uv run python tools/verify/ce_lua53_host.py --probe              # print the VM's version/behaviour probe only
+    uv run python tools/verify/ce_lua53_host.py --ce-dir "E:/Tools/Cheat Engine"
 
-WHY THIS EXISTS. scripts/tests/*.lua run under whatever `lua` is on the machine -- often a stock 5.4 -- while the
-scripts they test run inside CE's Lua 5.3 (lua53-64.dll). The two differ in ways that can make a test PASS on 5.4
+WHY THIS EXISTS. A system `lua` is often a stock 5.4, while the
+scripts the rigs test run inside CE's Lua 5.3 (lua53-64.dll). The two differ in ways that can make a test PASS on 5.4
 and the script FAIL in CE: 5.4-only syntax (<const>, <close>), 5.4-only functions (warn, coroutine.close), and
 behaviours that changed. --probe shows one: string arithmetic yields a FLOAT on CE's VM ("10"+1 is
 11.0, on 5.4 it is 11). The shipped DLL has NO 5.1/5.2 compat functions (bit32, math.pow, unpack, loadstring are

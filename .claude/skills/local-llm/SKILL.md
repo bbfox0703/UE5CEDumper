@@ -13,12 +13,15 @@ joins or leaves is its `tools/llm/README.md` in the source repo (UE5CEDumper). T
 ## 0. Is it available here? Ask once per session, before anything else
 
 ```bash
-py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status
+uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status
 ```
 
 `state=ready` → usable. Anything else (`disabled`, `absent`, `no-model`), or a "can't open file"
 error (this machine never installed it) → do the work yourself and do not mention the LLM again.
 Never install anything, pull a model or start a server to make it ready.
+
+The same line says `hook=ok`. With any other `hook=` value the game guard of §1 is **off on this machine**, whatever
+`state` says: tell the user what it says (they run `install`), and do not load the model near a commercial game.
 
 ## 1. ⛔ A commercial game owns the GPU
 
@@ -33,7 +36,7 @@ Never install anything, pull a model or start a server to make it ready.
   **before** it; it reserves the GPU and waits for any request in flight:
 
   ```bash
-  py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" reserve --wait 120 --reason "<rig name>"
+  uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" reserve --wait 120 --reason "<rig name>"
   ```
 
   The reservation lapses on its own: 30 s after the game was last seen running, or 180 s after a
@@ -89,13 +92,13 @@ Never install anything, pull a model or start a server to make it ready.
 ## 5. Commands
 
 ```bash
-py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" warm
+uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" warm
 ```
 ```bash
-py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" ask --prompt "What failed, and at which step?" --file path/to/big.log --chunked
+uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" ask --prompt "What failed, and at which step?" --file path/to/big.log --chunked
 ```
 ```bash
-py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" unload
+uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" unload
 ```
 
 - Also `--prompt-file F` for long instructions and `--think` for reasoning-heavy asks (slower).
@@ -112,18 +115,18 @@ py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" unload
 
 ## 6. Joining, leaving, installing
 
-- **This repo leaves:** `py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" leave` (run in the repo)
+- **This repo leaves:** `uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" leave` (run in the repo)
   removes this file and nothing else; the source repo (UE5CEDumper) refuses, since its skill is
   source, and stops with `uninstall` instead. **Another repo joins:** the same with `join`. `repos` lists
   every joined repo and whether its copy of this file is current.
 - **Installing on a machine, or changing the model**, is the user's call, never yours. When the user
   says "I have Ollama, use model `<tag>`", run from a checkout of the source repo (UE5CEDumper):
-  `py tools/llm/ollama_local.py install --model <tag>`. It writes the machine copy, the machine
+  `uv run python tools/llm/ollama_local.py install --model <tag>`. It writes the machine copy, the machine
   config and ONE PreToolUse hook in the user-level `~/.claude/settings.json` (merged, never
   replaced, backed up once). `uninstall` removes them. `CLAUDE_LOCAL_LLM=off` stops one shell from
   USING the model; the machine-wide game guard keeps running regardless.
 - **Changing a setting** (a VRAM floor, the window, an exempt fixture) touches no repo: the user runs
-  the machine copy, e.g. `py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" install --min-free-vram-mb 12000`.
+  the machine copy, e.g. `uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" install --min-free-vram-mb 12000`.
 - ⚠ If the user also runs that model outside the helper (`ollama run`, another app), its default
   window must EQUAL the helper's `num_ctx` (32768 unless `install --num-ctx N` said otherwise). A
   different `num_ctx` reloads the model, so otherwise every switch between the two costs a cold load.

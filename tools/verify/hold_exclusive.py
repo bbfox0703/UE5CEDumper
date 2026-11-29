@@ -1,6 +1,6 @@
 """Hold a file open with NO sharing (dwShareMode = 0) for a while -- the live rig for [PROXY-PRODUCTNAME-UNREADABLE].
 
-    py tools/verify/hold_exclusive.py <file> [seconds]      # default 300; Ctrl+C or kill ends it early
+    uv run python tools/verify/hold_exclusive.py <file> [seconds]      # default 300; Ctrl+C or kill ends it early
 
 WHY. FileVersionInfo returns the same null ProductName for a file with no version resource, one an ACL denies, and one
 held with FileShare.None (measured). The last two are a third state, UNREADABLE: never written or deleted, and

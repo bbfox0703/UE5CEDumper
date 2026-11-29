@@ -1,6 +1,6 @@
 """Collect the version-detection evidence for G8/G9 step 3, G2 step 2, G11 step 1.
 
-    py run_version_evidence.py <LogFolderName>
+    uv run python run_version_evidence.py <LogFolderName>
 
 Drives the injected DLL over the pipe (no UI), then reads the version fields
 back out. The scan is what makes DetectVersion run; `init` alone returns cached

@@ -1,8 +1,8 @@
 r"""The TSoftObjectPtr / TLazyObjectPtr payload envelope, measured on a live game.
 
-    py tools/verify/a1_softlazy_envelope.py <ProcessFolderName>
-    py tools/verify/a1_softlazy_envelope.py ES2-Win64-Shipping
-    py tools/verify/a1_softlazy_envelope.py LushfoilSim-Win64-Shipping
+    uv run python tools/verify/a1_softlazy_envelope.py <ProcessFolderName>
+    uv run python tools/verify/a1_softlazy_envelope.py ES2-Win64-Shipping
+    uv run python tools/verify/a1_softlazy_envelope.py LushfoilSim-Win64-Shipping
 
 THE QUESTION. A hardcoded `+0x10` for `TSoftObjectPtr`'s `FSoftObjectPath` is right only up to
 UE 5.2: 5.3 deleted `TPersistentObjectPtr::TagAtLastTest` and the path moved to `+0x08`. For

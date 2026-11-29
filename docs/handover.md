@@ -31,16 +31,18 @@
 
 ## 0. The first ten minutes
 
-Run these three, in this order, before deciding anything:
+Every Python command is `uv run python <script>` (uv's Python 3.12; the PC has no system Python, and a `py X` in an
+older document is `uv run python X` -- [toolchain §3](toolchain.md)). Run these three, in this order, before deciding
+anything:
 
 ```bash
-py tools/check_all.py
+uv run python tools/check_all.py
 ```
 ```bash
 git status -sb && cat build_number.txt
 ```
 ```bash
-py tools/check_audit_register.py --list
+uv run python tools/check_audit_register.py --list
 ```
 
 ⚠ `--list` names only the **HIGH/MED** rows; when there are none it prints the open count and names
@@ -66,7 +68,7 @@ Derive the state; values written into this file go stale.
 |---|---|
 | `build_number.txt` | `cat build_number.txt` |
 | branch | `git status -sb` |
-| CI gates | `py tools/check_all.py` — read its own `N gate(s) run` line |
+| CI gates | `uv run python tools/check_all.py` — read its own `N gate(s) run` line |
 | C# tests | the `total:` line of the last test run |
 | `dist/UE5DumpUI.exe` | `ls -l dist/UE5DumpUI.exe` — ~54 MB is Native-AOT trimmed, ~107 MB is not |
 | mailbox contract | `MAILBOX_CONTRACT` / `MAILBOX_CONTRACT_MIN` in `dll/src/Mimic.h` |
@@ -232,7 +234,7 @@ dialog **taller than the display**, the Accept button could not be reached, and 
   `python.exe`.
 * ⚠ `tools/verify/register_apps.py` is a **refuted hypothesis** (per-user registry registration made
   no difference). Do not run it; if its residue bothers you,
-  `py tools/verify/register_apps.py --revert --apply`.
+  `uv run python tools/verify/register_apps.py --revert --apply`.
 
 -----
 
@@ -317,10 +319,10 @@ launch (Steam DRM wants the client). **DQ I&II** ships a top-level shim beside t
 There is no launcher script for it — it is a plain exe, and the AV rule means **not** via PowerShell:
 
 ```bash
-py -c "import subprocess,pathlib; subprocess.Popen([str(pathlib.Path('dist/UE5DumpUI.exe').resolve())], cwd='dist')"
+uv run python -c "import subprocess,pathlib; subprocess.Popen([str(pathlib.Path('dist/UE5DumpUI.exe').resolve())], cwd='dist')"
 ```
 ```bash
-py tools/verify/front_window.py front UE5DumpUI
+uv run python tools/verify/front_window.py front UE5DumpUI
 ```
 
 Then click **Connect** (top-left) to attach to an injected game (one game connects at once; several open a list; only an old DLL's pipe is refused with a message); the header goes
@@ -335,13 +337,13 @@ from before Stage B serves 3: then no `pipe_client.py` rig can run until you pre
 are a minority shape in real games; `dev` is the other-direction check, not the default.
 
 ```bash
-py tools/verify/launch_dumpertest.py shipping
+uv run python tools/verify/launch_dumpertest.py shipping
 ```
 ```bash
-py tools/verify/launch_dumpertest.py dev        # the SECOND opinion -- say so in the row
+uv run python tools/verify/launch_dumpertest.py dev        # the SECOND opinion -- say so in the row
 ```
 ```bash
-py tools/verify/inject.py --name DumperTest
+uv run python tools/verify/inject.py --name DumperTest
 ```
 
 `launch_dumpertest.py` pins the house settings in one place: `-windowed -ResX=1280 -ResY=720
@@ -371,7 +373,7 @@ back. **Displace with `TP facing direction` (100 uu), never with absolute coordi
 ### ⛔ PRECONDITION for every proxy-mode game row: refresh the proxies first
 
 ```bash
-py tools/verify/proxy_refresh.py report
+uv run python tools/verify/proxy_refresh.py report
 ```
 
 A proxy planted in a game before the last `dll/src` change loads the **old** DLL when the title
@@ -379,7 +381,7 @@ launches: you will reproduce a defect that is already fixed, and nothing in the 
 build answered. (Measured 2026-08-22: 9 deployed proxies, all 9 STALE.)
 
 ```bash
-py tools/verify/proxy_refresh.py refresh "<title substring>"
+uv run python tools/verify/proxy_refresh.py refresh "<title substring>"
 ```
 
 It refuses to refresh while a game is running and backs up with a SHA-256 first. ⚠ This does **not**
@@ -393,7 +395,7 @@ refreshed (working-lessons §3.x). A proxy of a different build — on 2026-08-2
 ### Is it even installed?
 
 ```bash
-py tools/verify/fixture_census.py
+uv run python tools/verify/fixture_census.py
 ```
 
 ⛔ **A folder under `steamapps/common` is not an installed game — the census prints a `GHOSTS` list
@@ -427,7 +429,7 @@ Live Funcs run.
    `pipebusy_capacity.py` derives the limit from the DLL's log and fills it itself.
    `[PIPEBUSY-2026-08-18]` is a fixed logging bug, not this rule's reason.
 5. ⛔ **SHIPPING IS THE FIXTURE. `dev` is a second opinion, not the default.**
-   `py tools/verify/launch_dumpertest.py shipping` — maintainer's standing instruction,
+   `uv run python tools/verify/launch_dumpertest.py shipping` — maintainer's standing instruction,
    2026-09-09. **A Development build's offsets are a MINORITY shape in real games**: the layouts,
    the reflection data and the symbol surface a Development binary hands you are not what a
    shipped title hands you, so a row verified only on `dev` has been verified against the case we
@@ -438,7 +440,7 @@ Live Funcs run.
 6. **A "not tested" is a legitimate, required result.** Recording one as PASS is the failure mode the
    whole register exists to avoid.
 7. **Record every number with its conditions — including absences.**
-8. ⚠ **Game windows steal focus.** `py tools/verify/front_window.py front <procname> ["<title>"]`
+8. ⚠ **Game windows steal focus.** `uv run python tools/verify/front_window.py front <procname> ["<title>"]`
    before any click; it reports what actually ended up in front, because `SetForegroundWindow` fails
    silently.
 
@@ -449,7 +451,7 @@ Live Funcs run.
 ### Gates — every one, in CI's order
 
 ```bash
-py tools/check_all.py
+uv run python tools/check_all.py
 ```
 
 ⚠ **All of them, not the few you remember.** `.github/workflows/ci.yml` runs every gate
@@ -464,7 +466,7 @@ reads the TSV `extract_patterns` writes.
 - `build_dll.py` refuses until `build.ps1 -Target DLL` has configured the tree; that run also fills the submodules.
 - `check_lua_suites` fails three suites until `out/slotsym/*.lua.txt` exist. They are gitignored captures
   (working-lessons §2.8): copy them from the main checkout.
-- The C# run skips 40 tests until `py tools/verify/ce_lua53_host.py --build-only` has built CE's Lua host.
+- The C# run skips 40 tests until `uv run python tools/verify/ce_lua53_host.py --build-only` has built CE's Lua host.
 - `check_processevent_slots` SKIPs without the `vendor/RE-UE4SS` clone.
 
 ### Tests
@@ -495,7 +497,7 @@ What to build, which binary to hand over, the build-number bump, and why a plain
 What this machine adds:
 
 ```bash
-py tools/verify/build_dll.py --targets UE5Dumper dll_helpers_test dll_core_test
+uv run python tools/verify/build_dll.py --targets UE5Dumper dll_helpers_test dll_core_test
 ```
 ```bash
 powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build.ps1" -Mode Publish
@@ -547,7 +549,7 @@ Cheat Engine at all** — it is what turns "needs CE" rows into headless ones), 
 they are long and self-critical. Read the docstring before running one; several have ordering
 preconditions and a few refuse to run in the wrong state rather than degrading into a silent no-op.
 ⚠⚠ **`--help` is not safe across all of them.** Several parse `sys.argv` by hand, so
-`py tools/verify/seethrough_arms.py --help` skips argparse entirely and immediately dials the pipe
+`uv run python tools/verify/seethrough_arms.py --help` skips argparse entirely and immediately dials the pipe
 (`PipeError: could not open a UE5Dumper pipe`). **Read the file, do not probe it.**
 ⭐ **Which game a rig drives** ([PIPE-PER-PROCESS-2026-11-06]): each game serves `\\.\pipe\UE5DumpBfx_<pid>`. `pipe_client` dials `--pid` / `PipeClient(pid=)`, else `UE5DUMP_PID`, else the only game listed; with several it takes the lowest pid and warns. Only the legacy `\\.\pipe\UE5DumpBfx` up means a stale proxy: refresh it.
 
@@ -556,7 +558,7 @@ preconditions and a few refuse to run in the wrong state rather than degrading i
 ## 6. Driving Cheat Engine
 
 * ⛔ **`open_application` starts a NEW Cheat Engine every call** — CE does not single-instance itself.
-  Use it once to start CE; front it afterwards with `py tools/verify/front_window.py front
+  Use it once to start CE; front it afterwards with `uv run python tools/verify/front_window.py front
   cheatengine-x86_64-SSE4-AVX2` (the measurement: `verification-register.md`, "open_application
   LAUNCHES A NEW CHEAT ENGINE EVERY CALL").
 * The real process is **`cheatengine-x86_64-SSE4-AVX2.exe`** (`Cheat Engine.exe` is a shim). The
@@ -615,7 +617,7 @@ preconditions and a few refuse to run in the wrong state rather than degrading i
 ### The numbers, and how to derive them
 
 ```bash
-py tools/check_audit_register.py --list          # audit #5 register (manual since 2026-09-03; no longer a gate)
+uv run python tools/check_audit_register.py --list          # audit #5 register (manual since 2026-09-03; no longer a gate)
 grep -c '^> | `\[' docs/todo.md                  # OPEN FIXES INDEX rows -- the defect queue (still todo.md)
 awk '/^## Pending live-game verification/,0' docs/verification-register.md \
   | awk '/^## /&&!/^## Pending live-game/{exit}1' | grep '^### ' | grep -c ⬜
@@ -694,16 +696,17 @@ This is one of the two PCs — `%COMPUTERNAME%` says which. Things that are true
   that name from the environment (they used to hard-code it, which leaked the machine name
   into a public repo AND broke them on the other PC).
 * Repo `D:\Github\UE5CEDumper`; Ghidra corpus `D:\UE_Analyze_data` (`$GHIDRA_PROJS` is *derived* —
-  run `py tools/ghidra/preflight.py` first, and **never on USB**).
-* `lua` 5.4.6 at `%LOCALAPPDATA%\Programs\Lua\bin\lua`; `scripts/tests/` rigs run the real CE helpers.
-  Since 2026-09-25 they are gate `check_lua_suites`, on CE's own Lua VM (`out/ce_lua53`); where that host
+  run `uv run python tools/ghidra/preflight.py` first, and **never on USB**).
+* Lua is CE's own 5.3 VM, `out/ce_lua53/lua53ce.exe`; no system Lua is installed, and none is needed. The
+  `scripts/tests/` rigs run the real CE helpers on it, as gate `check_lua_suites`; where that host
   is not built -- CI included -- the gate reports SKIPPED, so a green CI run says nothing about them.
 * CE source clone `D:\Github\cheat-engine` (tag **7.5** plus later `master` commits; `git describe --tags` says how many) vs installed **7.7** docs at
   `C:\Program Files\Cheat Engine\celua.txt` — **the public source lags the release**, so "absent from
   the source" does not prove "fixed in 7.7".
 * Siblings: `D:\Github\AOBMaker` (the CE plugin), `D:\Github\CrimsonAtomtic` (AOT reference).
-* **A local LLM, installed once per machine.** `py tools/llm/ollama_local.py status` says whether THIS
-  PC has one (`ready`) or not (`disabled`: nothing to do). The installed copy, the model tag and the
+* **A local LLM, installed once per machine.** `uv run python tools/llm/ollama_local.py status` says whether THIS
+  PC has one (`ready`) or not (`disabled`: nothing to do). `hook=` must read `ok`: `interpreter missing` (a hook that
+  still names a removed Python) means the game guard is off until the user re-runs `install`. The installed copy, the model tag and the
   joined-repo list live in `%LOCALAPPDATA%\claude-local-llm\` and the game-VRAM hook in the USER-level
   `~/.claude/settings.json` (every repo's sessions), never in the repo. Installing, and how any other
   repo joins or leaves: [tools/llm/README.md](../tools/llm/README.md).
@@ -713,7 +716,8 @@ read [`dev-log.md`](dev-log.md) newest-first: a build number either PC has consu
 reuse one. ⛔ **Build 3262 is BURNED** (it came to name three different binaries) and must not be
 re-used as a version. When the other machine syncs, it needs
 `git submodule update --init vendor/minhook vendor/zydis` and a fresh `-Mode Publish`; none of the
-`dist/` artifacts travel.
+`dist/` artifacts travel. Since 2026-11-29 it also needs uv (`winget install --id astral-sh.uv --exact`), and a PC with
+the local LLM needs `uv run python tools/llm/ollama_local.py install` once, then `join` in each joined repo.
 
 ⚠ **Skia/HarfBuzz are pinned to what Avalonia was built against** (3.119.4 / 8.3.1.3) and two guards
 enforce it. **Do not "update all packages" past them** — that is what crashed the UI.

@@ -48,7 +48,7 @@ it can answer questions the game corpus structurally cannot:
 
 ## Inventory
 
-Regenerate with `py tools/ghidra/inventory_builds.py --md`; do not hand-edit.
+Regenerate with `uv run python tools/ghidra/inventory_builds.py --md`; do not hand-edit.
 
 | engine | config | sweep tag | binary |
 |---|---|---|---|
@@ -148,9 +148,9 @@ in `Himmel.h`'s corpus block and GROUND-TRUTH.md §"Settled facts".
    which matters: a C++ project on 5.3 dies in UBT (`must be compiled with VS2022 17.4 …
    detected 14.29.30159`) because of how UBT ranks MSVC toolchain families.
    **One template is enough** — see the 4.27 measurement above.
-3. **Derive truth without Ghidra**: `py tools/pe/pdb_globals.py <pdb>` → a paste-ready `GS_TRUE=`
-   line. Corroborate with `py tools/ghidra/replay_patterns.py` (rule 4 — double-derive).
-   Vet an uncertain PDB first with `py tools/pe/pdb_match.py <exe>`.
+3. **Derive truth without Ghidra**: `uv run python tools/pe/pdb_globals.py <pdb>` → a paste-ready `GS_TRUE=`
+   line. Corroborate with `uv run python tools/ghidra/replay_patterns.py` (rule 4 — double-derive).
+   Vet an uncertain PDB first with `uv run python tools/pe/pdb_match.py <exe>`.
 4. **Import raw**: `analyzeHeadless <projs> <Name> -import <exe> -noanalysis`. The sweep reads only
    raw bytes; Auto Analyze is ~88% of a `.rep` and buys nothing here.
 5. **Add the row to `sweep.sh`** with a comment saying what the row is *for*, then run the full

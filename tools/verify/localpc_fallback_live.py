@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 r"""[FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS] The local-PlayerController and WorldSettings fallbacks, live, headless.
 
-    py tools/verify/localpc_fallback_live.py all       [--process DumperTest] [--timeout-ms 200]
-    py tools/verify/localpc_fallback_live.py baseline  # chain intact: record PC0 / WS0 and every module's reply
-    py tools/verify/localpc_fallback_live.py break     # freeze the game thread, LocalPlayer.PlayerController = 0
-    py tools/verify/localpc_fallback_live.py check     # re-read every module; then the WorldSettings sub-step
-    py tools/verify/localpc_fallback_live.py restore   [--force-resume]
+    uv run python tools/verify/localpc_fallback_live.py all       [--process DumperTest] [--timeout-ms 200]
+    uv run python tools/verify/localpc_fallback_live.py baseline  # chain intact: record PC0 / WS0 and every module's reply
+    uv run python tools/verify/localpc_fallback_live.py break     # freeze the game thread, LocalPlayer.PlayerController = 0
+    uv run python tools/verify/localpc_fallback_live.py check     # re-read every module; then the WorldSettings sub-step
+    uv run python tools/verify/localpc_fallback_live.py restore   [--force-resume]
 
 Written for the row [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS] (docs/todo.md). Seven DLL modules resolve the local
 PlayerController through GWorld -> OwningGameInstance -> LocalPlayers[0] -> PlayerController and, only when that chain
@@ -17,7 +17,7 @@ modules are read over the pipe, and the pointer is put back before the thread ru
 (the state lives in out/localpc_state.json) and each one can be run again.
 
 PREREQUISITES
-  * DumperTest SHIPPING: `py tools/verify/launch_dumpertest.py shipping`, then `py tools/verify/inject.py --name
+  * DumperTest SHIPPING: `uv run python tools/verify/launch_dumpertest.py shipping`, then `uv run python tools/verify/inject.py --name
     DumperTest`; in the level, the character possessed (not a menu). Another fixture: --process <image prefix>.
   * dist\build_number.txt names the DLL under test, built from the row's green commit or later (assert_build refuses
     any other DLL answering the pipe).
@@ -723,7 +723,7 @@ def main() -> int:
                             ("pointer(s) at 0: " + ", ".join(st.get("saved") or {}), st.get("saved")),
                             ("invoke timeout lowered", st.get("timeout_set"))) if on]
     if left:
-        print(f"STILL IN EFFECT ({'; '.join(left)}) -- run: py tools/verify/localpc_fallback_live.py restore",
+        print(f"STILL IN EFFECT ({'; '.join(left)}) -- run: uv run python tools/verify/localpc_fallback_live.py restore",
               flush=True)
     n, bad = len(rig.v.rows), rig.v.bad
     print(f"RESULT: {'PASS' if n and not bad else 'FAIL'} ({n} check(s), {bad} BAD) on build {rig.build or '?'}; "

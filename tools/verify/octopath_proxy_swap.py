@@ -1,8 +1,8 @@
 r"""PROXYLOAD step 1 -- back up / swap / restore OCTOPATH's deployed proxy, verifiably.
 
-    py tools/verify/octopath_proxy_swap.py backup
-    py tools/verify/octopath_proxy_swap.py state
-    py tools/verify/octopath_proxy_swap.py restore
+    uv run python tools/verify/octopath_proxy_swap.py backup
+    uv run python tools/verify/octopath_proxy_swap.py state
+    uv run python tools/verify/octopath_proxy_swap.py restore
 
 WHY A RIG AND NOT THREE COPY COMMANDS
   This writes into a REAL game installation, authorised once by the maintainer for one purpose.

@@ -1,10 +1,10 @@
 ﻿"""Launch a DumperTest flavour with the house window/FPS settings, and wait for it.
 
-    py launch_dumpertest.py shipping       # ⭐ THE DEFAULT -- closest analogue to a real game
-    py launch_dumpertest.py dev            # Development  (UCheatManager live, full logging)
-    py launch_dumpertest.py debug          # DebugGame
-    py launch_dumpertest.py dev --idle     # ...with -DumperTestIdle (B8's deferred half ONLY)
-    py launch_dumpertest.py dev --no-wait  # return as soon as the process exists
+    uv run python launch_dumpertest.py shipping       # ⭐ THE DEFAULT -- closest analogue to a real game
+    uv run python launch_dumpertest.py dev            # Development  (UCheatManager live, full logging)
+    uv run python launch_dumpertest.py debug          # DebugGame
+    uv run python launch_dumpertest.py dev --idle     # ...with -DumperTestIdle (B8's deferred half ONLY)
+    uv run python launch_dumpertest.py dev --no-wait  # return as soon as the process exists
 
 Prints the PID and writes it to out/host.pid so the injector and the killer agree
 on one target.

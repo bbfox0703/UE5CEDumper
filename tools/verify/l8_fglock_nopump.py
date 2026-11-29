@@ -1,6 +1,6 @@
 """Enabling the foreground lock must not hang the pipe thread on a non-pumping window.
 
-    py tools/verify/l8_fglock_nopump.py --tid <game thread id>
+    uv run python tools/verify/l8_fglock_nopump.py --tid <game thread id>
 
 THE HAZARD UNDER TEST: Grausam's `SubclassEnumProc` must not call `GetWindowTextW`
 **under `g_mutex`**. `GetWindowTextW` on a same-process window is a SYNCHRONOUS `WM_GETTEXT`,

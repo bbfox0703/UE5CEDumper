@@ -1,6 +1,6 @@
 """Register [PIPE-PER-PROCESS-2026-11-06] item 10: the UI's Start Scan against a scan another client started.
 
-    py tools/verify/scan_hold.py --pid P --log-folder DumperTest51-Win64-Shipping [--wait-ui 120]
+    uv run python tools/verify/scan_hold.py --pid P --log-folder DumperTest51-Win64-Shipping [--wait-ui 120]
 
 NEEDS: a game whose DLL has NOT scanned yet (a proxy-loaded game defers its scan until asked), and the UI connected to
 it, showing Start Scan. This rig starts the scan from its own pipe client, finds the thread the scan job runs on and

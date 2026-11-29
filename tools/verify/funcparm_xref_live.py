@@ -1,6 +1,6 @@
 r"""[FUNCPARM-CONSUMERS] step 1 -- Find Func (find_functions_by_class) on DumperTest, no UI.
 
-    py tools/verify/funcparm_xref_live.py [--label NAME]
+    uv run python tools/verify/funcparm_xref_live.py [--label NAME]
     (DumperTest Shipping running and injected with a DLL with [FUNCPARM-CONSUMERS]; never while the UI holds the pipe)
 
 The verification-register row's step 1, as a rig:

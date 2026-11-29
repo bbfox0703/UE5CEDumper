@@ -41,8 +41,8 @@ NEGATIVE CONTROLS -- each must make this gate FAIL, run on a temp copy:
   A gate written after the thing it guards, and never observed failing, is a guess.
 
 Usage:
-  py tools/check_ue_sample_values.py           # repo root inferred from this file
-  py tools/check_ue_sample_values.py --list    # print what was parsed, then check
+  uv run python tools/check_ue_sample_values.py           # repo root inferred from this file
+  uv run python tools/check_ue_sample_values.py --list    # print what was parsed, then check
 Exit 0 = clean, 1 = the README and the sources disagree.
 """
 import argparse

@@ -1,6 +1,6 @@
 r"""U2 step 2: TArray<FName> / TMap<FName,V> / TSet<FName> elements on a case-preserving (CPN) host, over the pipe.
 
-    py tools/verify/u2_cpn_names_live.py --pid 1234
+    uv run python tools/verify/u2_cpn_names_live.py --pid 1234
 
 The host is the UE 5.4 editor running the DumperTest project with -game (WITH_CASE_PRESERVING_NAME follows
 WITH_EDITORONLY_DATA there, so sizeof(FName) is 12: ComparisonIndex, Number, DisplayIndex). DumperTestActor seeds

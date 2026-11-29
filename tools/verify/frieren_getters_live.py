@@ -1,7 +1,7 @@
 """Frieren's subclass-slot getters, called live the way Cheat Engine calls them.
 
-    py tools/verify/frieren_getters_live.py --pid <game pid> --build <N> --label <name>
-    py tools/verify/frieren_getters_live.py --pid <game pid> --build <N> --label <name> --slot 0x78   # UProperty
+    uv run python tools/verify/frieren_getters_live.py --pid <game pid> --build <N> --label <name>
+    uv run python tools/verify/frieren_getters_live.py --pid <game pid> --build <N> --label <name> --slot 0x78   # UProperty
 
 WHY THIS EXISTS. `UE5_GetFieldStructClass` and `UE5_GetFieldPropertyClass` are C-ABI exports reached
 only from CE Lua (`ue5_dissect.lua` flattens a StructProperty through the first), so no pipe command

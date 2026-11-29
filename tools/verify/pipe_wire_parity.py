@@ -1,9 +1,9 @@
 r"""`[A4-ASSESS-2026-09-09]` — do the two sides of the named pipe agree on what crosses it?
 
-    py tools/verify/pipe_wire_parity.py commands    # the LOUD axis: command names
-    py tools/verify/pipe_wire_parity.py params      # request parameter keys
-    py tools/verify/pipe_wire_parity.py replies     # reply keys nobody reads
-    py tools/verify/pipe_wire_parity.py all
+    uv run python tools/verify/pipe_wire_parity.py commands    # the LOUD axis: command names
+    uv run python tools/verify/pipe_wire_parity.py params      # request parameter keys
+    uv run python tools/verify/pipe_wire_parity.py replies     # reply keys nobody reads
+    uv run python tools/verify/pipe_wire_parity.py all
 
 ⛔ WHY THIS EXISTS. The CE Lua <-> DLL mailbox is version-gated AND hash-gated
 (`tools/check_mailbox_contract.py`). The NAMED PIPE — the primary UI<->DLL channel — is gated by

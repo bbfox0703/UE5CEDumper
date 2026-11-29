@@ -4,7 +4,7 @@
 that reads as applied is the defect. The handler applies the preset first, and a refused one answers an error
 with nothing changed. This rig drives it through the pipe, with no UI and no Fly ON:
 
-    py tools/verify/flyset_preset_live.py [--pid N]
+    uv run python tools/verify/flyset_preset_live.py [--pid N]
 
   1. fly_set {preset: 7} answers ok:false, naming the range; fly_get_state's preset is what it was;
   2. fly_set {preset: 7, speed: <another>} answers ok:false and the speed is what it was too (nothing changed);

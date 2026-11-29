@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 r"""L48 `[P1-SPARSEDELEGATE-REFS]`: Find Refs must not blame the game when a sparse delegate could not be read.
 
-    py tools/verify/l48_sparse.py locate  --state out\l48_state.json                 (pipe; UI CLOSED)
-    py tools/verify/l48_sparse.py poke    --state out\l48_state.json --delegate OnActorBeginOverlap
-    py tools/verify/l48_sparse.py restore --state out\l48_state.json
-    py tools/verify/l48_sparse.py arm     --state out\l48_state.json                 (arm B: decryption -> 0x1000)
-    py tools/verify/l48_sparse.py disarm  --state out\l48_state.json
+    uv run python tools/verify/l48_sparse.py locate  --state out\l48_state.json                 (pipe; UI CLOSED)
+    uv run python tools/verify/l48_sparse.py poke    --state out\l48_state.json --delegate OnActorBeginOverlap
+    uv run python tools/verify/l48_sparse.py restore --state out\l48_state.json
+    uv run python tools/verify/l48_sparse.py arm     --state out\l48_state.json                 (arm B: decryption -> 0x1000)
+    uv run python tools/verify/l48_sparse.py disarm  --state out\l48_state.json
 
 `locate` walks FSparseDelegateStorage out of process with Aura.cpp's Find Refs layout: the
 outer TMap (TSetElement stride 0x60: owner UObject* at +0, inner TMap at +0x08), the inner TMap (stride

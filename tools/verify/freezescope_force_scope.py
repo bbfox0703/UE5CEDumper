@@ -1,6 +1,6 @@
 r"""FREEZESCOPE step 1 + step 9, and the Solide `capped` wire half -- one pipe run, no UI, no CE.
 
-    py tools/verify/freezescope_force_scope.py
+    uv run python tools/verify/freezescope_force_scope.py
 
 WHAT IT SETTLES
   FREEZESCOPE step 1  the Property Search row for `bCanBeDamaged` exists, is declared on `Actor`,

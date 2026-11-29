@@ -1,6 +1,6 @@
 """Register [PIPE-PER-PROCESS-2026-11-06] item 5's last part: the CT's INIT_FAILED message from the DLL's OWN INIT_FAILED.
 
-    py tools/verify/initfailed_ct.py --pid P [--ct dist/UE5CEDumper.CT] [--delay-ms 400]
+    uv run python tools/verify/initfailed_ct.py --pid P [--ct dist/UE5CEDumper.CT] [--delay-ms 400]
 
 WHAT. The .CT's "Inject DLL + Start Pipe Server" record injects the DLL and polls its mailbox's initState; on
 INIT_FAILED (3) it shows a message naming the two real causes. The DLL publishes INIT_FAILED when UE5_Init aborted -- a

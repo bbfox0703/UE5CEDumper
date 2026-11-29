@@ -5,12 +5,12 @@ game across patches. Surfaces the per-UClass / per-UProperty changes
 that silently break cheat tables when a game ships an update.
 
 USAGE
-    python diff_dumps.py <old.jsonl> <new.jsonl>
-    python diff_dumps.py <old.jsonl> <new.jsonl> -o out/diff-report.md
-    python diff_dumps.py <old.jsonl> <new.jsonl> --minimal
-    python diff_dumps.py <old.jsonl> <new.jsonl> --include-engine
-    python diff_dumps.py --self-test
-    python diff_dumps.py --write-fixtures
+    uv run python diff_dumps.py <old.jsonl> <new.jsonl>
+    uv run python diff_dumps.py <old.jsonl> <new.jsonl> -o out/diff-report.md
+    uv run python diff_dumps.py <old.jsonl> <new.jsonl> --minimal
+    uv run python diff_dumps.py <old.jsonl> <new.jsonl> --include-engine
+    uv run python diff_dumps.py --self-test
+    uv run python diff_dumps.py --write-fixtures
 
 WHAT IT DOES
     1. Loads two JSONL dumps. Each dump = meta line + class, struct and

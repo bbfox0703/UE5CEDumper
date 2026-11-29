@@ -1,7 +1,7 @@
 r"""[DUMPER-SECOND-COPY-AUTOSTART] live check: two copies of the dumper in one game process, the later one took over.
 
-    py tools/verify/second_copy_live.py --pid 1234 --earlier dxgi.dll --later UE5Dumper.dll --yields
-    py tools/verify/second_copy_live.py --pid 1234 --earlier dxgi.dll --later UE5Dumper.dll     # an earlier copy built
+    uv run python tools/verify/second_copy_live.py --pid 1234 --earlier dxgi.dll --later UE5Dumper.dll --yields
+    uv run python tools/verify/second_copy_live.py --pid 1234 --earlier dxgi.dll --later UE5Dumper.dll     # an earlier copy built
                                                                                                 # before the yield export
 
 Run after the later copy was injected beside an earlier one (a proxy in the game folder, say) and the later copy's

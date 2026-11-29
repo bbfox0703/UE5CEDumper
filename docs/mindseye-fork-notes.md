@@ -85,12 +85,12 @@ offset tables. Everything else is derived at runtime.
 
 ## Re-derivation playbook
 
-All three steps run **offline against the exe**, with the game closed. Needs `pip install capstone`.
+All three steps run **offline against the exe**, with the game closed. capstone comes with the project environment (`pyproject.toml`).
 
 ### 0. Confirm the anchors survived
 
 ```
-python find_anchors.py <exe>
+uv run python find_anchors.py <exe>
 ```
 Looks for `UnrealNames.cpp` / `UObjectArray.cpp` / `UObjectHash.cpp` / `UObjectGlobals.cpp` in
 `.rdata`. If these are gone the fork has started stripping `__FILE__`, and steps 1–2 need a

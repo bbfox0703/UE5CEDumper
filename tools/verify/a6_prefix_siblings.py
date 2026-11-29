@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A6 step 3 — a Force must hold SUBCLASSES, never same-prefix strangers.
 
-    py tools/verify/a6_prefix_siblings.py
+    uv run python tools/verify/a6_prefix_siblings.py
 
 The row is explicit that a big held count proves nothing here: a prefix match also
 holds hundreds, and the two look identical from the outside. So this checks the one

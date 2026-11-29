@@ -2,14 +2,14 @@
 """Does the build use MSVC when another toolchain is on PATH, in the environment or in a kept cache?
 The acceptance test of the MSVC toolchain guards [MSVC-GUARD-2026-11-19].
 
-    py tools/verify/msvc_guard_probe.py cmake-guard   --cxx <non-MSVC C++ compiler>
-    py tools/verify/msvc_guard_probe.py inherited-env --prepend "<dir>;<dir>"
-    py tools/verify/msvc_guard_probe.py stale-cache   --cxx <non-MSVC C++ compiler> [--cache-type STRING]
-    py tools/verify/msvc_guard_probe.py cxx-env       --cxx <non-MSVC C++ compiler>
-    py tools/verify/msvc_guard_probe.py platform-env  [--platform x86]
-    py tools/verify/msvc_guard_probe.py inherited-stripped --path "<dir>;<dir>"
-    py tools/verify/msvc_guard_probe.py inherited-stale-toolset [--fake-version 14.10.00000]
-    py tools/verify/msvc_guard_probe.py aot-link      --prepend "<dir>;<dir>" [--direct]
+    uv run python tools/verify/msvc_guard_probe.py cmake-guard   --cxx <non-MSVC C++ compiler>
+    uv run python tools/verify/msvc_guard_probe.py inherited-env --prepend "<dir>;<dir>"
+    uv run python tools/verify/msvc_guard_probe.py stale-cache   --cxx <non-MSVC C++ compiler> [--cache-type STRING]
+    uv run python tools/verify/msvc_guard_probe.py cxx-env       --cxx <non-MSVC C++ compiler>
+    uv run python tools/verify/msvc_guard_probe.py platform-env  [--platform x86]
+    uv run python tools/verify/msvc_guard_probe.py inherited-stripped --path "<dir>;<dir>"
+    uv run python tools/verify/msvc_guard_probe.py inherited-stale-toolset [--fake-version 14.10.00000]
+    uv run python tools/verify/msvc_guard_probe.py aot-link      --prepend "<dir>;<dir>" [--direct]
 
 The foreign toolchain is always an argument: CI has no second toolchain, and a gate must not reach outside the repo.
 With MSYS2 and Git for Windows installed, `--cxx C:/msys64/mingw64/bin/g++.exe` and

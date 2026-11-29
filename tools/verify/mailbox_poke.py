@@ -1,7 +1,7 @@
 """MB3: drive the CE mailbox from Python -- the ORDINARY dispatch path, no CE.
 
-    py mailbox_poke.py DumperTest              # CMD_QUERY_PTR x2 (GWorld, GameEngine)
-    py mailbox_poke.py DumperTest --repeat 20  # hammer it: one throw would end the loop
+    uv run python mailbox_poke.py DumperTest              # CMD_QUERY_PTR x2 (GWorld, GameEngine)
+    uv run python mailbox_poke.py DumperTest --repeat 20  # hammer it: one throw would end the loop
 
 WHAT IT EXERCISES (MB3 in docs/audit-2026-08-13-early-code-findings.md), in `Mimic.cpp`,
 which **no test target compiles** -- so only a live DLL runs it:

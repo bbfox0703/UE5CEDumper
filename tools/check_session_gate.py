@@ -1,6 +1,6 @@
 """P6 detector -- an address from a PREVIOUS game launch must not reach the running game.
 
-    py tools/check_session_gate.py [--list] [--selftest]
+    uv run python tools/check_session_gate.py [--list] [--selftest]
 
 ✅ STATUS: REGISTERED in check_all.py (`[W1-PIVOT-SESSION]`).
 

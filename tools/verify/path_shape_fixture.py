@@ -1,8 +1,8 @@
 """Live rig for [PATH-SHAPE-2026-09-25]: a DumperTest51 Shipping copy whose exe answers to several NAME SHAPES.
 
-    py tools/verify/path_shape_fixture.py make  <DumperTest51 Shipping\\Windows dir> <work dir>
-    py tools/verify/path_shape_fixture.py list  <work dir>
-    py tools/verify/path_shape_fixture.py clean <work dir>
+    uv run python tools/verify/path_shape_fixture.py make  <DumperTest51 Shipping\\Windows dir> <work dir>
+    uv run python tools/verify/path_shape_fixture.py list  <work dir>
+    uv run python tools/verify/path_shape_fixture.py clean <work dir>
 
 WHY. The rows cover a non-ASCII exe name (module_name, the confirmed-proxy key, CE's view of the name incl. the DBCS
 0x5C trail-byte cut), an apostrophe / '&' in it (trainer Lua, CE XML), and a stem ending in a space (the log folder).

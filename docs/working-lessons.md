@@ -761,7 +761,7 @@ the Window and the panel, Tunnel and Bubble, logging key / route / handled / sou
 F5 and Return reaching every stage, while an Escape from computer-use's `key` action or from
 SendInput reached **nothing**. Each time the foreground also jumped to another window (Windows 輸入體驗,
 the NVIDIA overlay, the Claude app). Something outside the app takes injected Escapes; a global hook
-is the likely owner. `py tools/verify/send_key.py esc --post UE5DumpUI` PostMessages
+is the likely owner. `uv run python tools/verify/send_key.py esc --post UE5DumpUI` PostMessages
 `WM_KEYDOWN/UP` into the UI's own window, bypassing global input, and that Escape arrives and is
 handled. So: (1) for Escape (and any key that seems to vanish), use `--post`; (2) before recording
 "the product ignores key X", log the route with `handledEventsToo` — a key that never arrives and a
@@ -892,7 +892,7 @@ frames). What to do:
 
 ### 1.ao Six traps the 2026-10-13/14 known-issues pass hit -- each cost a run before it was seen
 
-- **`py -I` and this repo's rigs do not mix.** `-I` implies `-P`: the script's own folder is not put on `sys.path`,
+- **`python -I` and this repo's rigs do not mix.** `-I` implies `-P`: the script's own folder is not put on `sys.path`,
   so a rig that imports a sibling silently loses it -- `inject.py` then cannot load `b29_product_name`, reports the
   game's own `C:\Windows\System32\WINMM.dll` and `VERSION.dll` as stale copies of ours, and refuses to inject. Run
   repo tools WITHOUT `-I`. The opposite holds for a script in the shared scratchpad: run it WITH `-I`, because a
@@ -1362,8 +1362,8 @@ The C# suite could only assert on `ue5_dissect.lua`'s **source text**, so every 
 assertions passed over a script that reported a total DLL failure as a successfully built structure.
 A 40-check Lua rig stubbing CE's globals found 13 real failures in the unfixed file on its first run.
 
-- **`lua` is installed on this machine** (`%LOCALAPPDATA%\Programs\Lua\bin\lua`, 5.4.6) and
-  `luac -p` syntax-checks any script. Both rigs live in `scripts/tests/` and are documented in
+- **Run them on CE's own Lua VM** (`out/ce_lua53/lua53ce.exe`; no system Lua is installed since 2026-11-29, and a rig
+  that loads a script also syntax-checks it). Both rigs live in `scripts/tests/` and are documented in
   `scripts/README.md`. They are deliberately **not** in CI — a test step that silently skips when
   its tool is missing is the AD1/AD2 defect. *(2026-09-26: no longer so. Since `2448a3f5` (2026-09-25,
   `[PATH-SHAPE-2026-09-25]`) they are gate `check_lua_suites` in `tools/check_all.py` and CI, run on CE's own
@@ -1634,8 +1634,8 @@ built and reported SKIPPED where it is not; see below). And a pure helper needs 
 (b)'s size readout was closed by lifting `ue5_dllFileSize`/`ue5_dllSizeText` straight out of
 `dist/UE5CEDumper.CT` and running them against the two real DLLs.
 
-**Run them on CE's Lua VM, not only on the stock `lua` (measured 2026-09-25).** The `lua` on this PC is a stock
-**5.4.6**; the scripts run inside CE's **`lua53-64.dll`**. `py tools/verify/ce_lua53_host.py` builds a small host
+**Run them on CE's Lua VM, not on a stock `lua` (measured 2026-09-25, when this PC had a stock
+5.4.6; it has none since 2026-11-29).** The scripts run inside CE's **`lua53-64.dll`**. `uv run python tools/verify/ce_lua53_host.py` builds a small host
 against an import library generated from the INSTALLED DLL and runs every suite on that exact binary (all 10
 passed the day it was written). *(Since 2026-10-01 the host is our own `ce_lua53_host.c`, not CE's `lua.c`: it
 needs only a Cheat Engine install, and `build.ps1` builds it before the C# tests. Until then a machine with Cheat
@@ -2396,7 +2396,7 @@ ours resolved a bare offset into `TArray<SkPathVerb>::size` → `SkSpan` → `Sk
 **Confirm binary identity first** (byte size of the shipped DLL vs the package payload) or you have
 symbolized a different build.
 
-**Reading the dump without symbols:** `py -m pip install minidump`, then walk the faulting thread's
+**Reading the dump without symbols:** `uv run --with minidump python <script>`, then walk the faulting thread's
 stack region and attribute every 8-byte-aligned qword to a loaded module's `[base, base+size)`. It
 over-reports (stale frames, spilled pointers) but **cannot miss the guilty module**, which is the
 only question at that stage. Two gotchas in that library: it logs a PEB parse failure that is
@@ -2564,7 +2564,7 @@ paragraph; these two had nothing, which is how three consecutive bumps walked pa
 truth out of the resolved graph, never from the version you typed:
 
 ```
-py -c "import json;d=json.load(open('ui/UE5DumpUI/obj/project.assets.json'));t=list(d['targets'].values())[0];[print(k,t[k]['dependencies']) for k in t if k.startswith(('Avalonia.Skia/','Avalonia.HarfBuzz/'))]"
+uv run python -c "import json;d=json.load(open('ui/UE5DumpUI/obj/project.assets.json'));t=list(d['targets'].values())[0];[print(k,t[k]['dependencies']) for k in t if k.startswith(('Avalonia.Skia/','Avalonia.HarfBuzz/'))]"
 ```
 
 Put the version in **one** MSBuild property feeding every reference. Seven scattered references are
@@ -2918,7 +2918,7 @@ is fast and gives exact bytes. Two traps, one of which the maintainer caught on 
   `cheatengine-x86_64-SSE4-AVX2.exe` (the shim `Cheat Engine.exe` exits at once) before starting exactly one.
   ⚠ **computer-use's `open_application` is the same trap (2026-09-29):** asked to bring the running CE forward, it
   STARTED A SECOND ONE, with an empty table and no process -- and it took a moment to see that the bridge still
-  answered from the first. Front a running CE with `py tools/verify/front_window.py front cheatengine`, never
+  answered from the first. Front a running CE with `uv run python tools/verify/front_window.py front cheatengine`, never
   `open_application`.
 - ⚠ **`OSError: [Errno 22] Invalid argument` on `open(pipe)` means BUSY, not absent** (absent is errno 2). The plugin
   serves one request per connection and re-creates the instance, so a second connection right after the first can
@@ -3715,7 +3715,7 @@ and the verification register (`[PEHOOK-6-2026-08-20]`, `[A2-ES2-506-2026-09-05]
   after its 2026-09-01 patch to UE 5.6.1 (2026-09-05). A title's engine version can move under you: read
   it from the `[SUMMARY]` lines in `init-0.log`, never from an older record.
 - **Re-checking a slot, and the cheap route is offline.** A title that ships its PDB is its own symbol
-  oracle: vet the PDB against the exe with `py tools/pe/pdb_match.py <exe>`, then mine it the way
+  oracle: vet the PDB against the exe with `uv run python tools/pe/pdb_match.py <exe>`, then mine it the way
   `reference-builds.md` ("Making another one") mines a packaged sample; no game need be running. The live
   route: inject, then read the version from the `[SUMMARY]` lines and the slot from the
   `DetectProcessEvent (pattern)` line, after refreshing any deployed proxy (handover §3).
@@ -3755,7 +3755,7 @@ Measured 2026-10-27 ([VND584-05]). Eight distinct UE exes on this PC carry no Ri
 (clang) build. The other seven are MSVC builds: their linker version names a real toolset (14.29, 14.38, 14.43), or
 their debug directory holds VC_FEATURE / POGO entries, which lld never writes. lld-link always writes linker 14.00.
 
-- **Ask the tool, not the stub:** `py tools/verify/linker_survey.py <exe>` (or `--scan <root>`) combines the three
+- **Ask the tool, not the stub:** `uv run python tools/verify/linker_survey.py <exe>` (or `--scan <root>`) combines the three
   signals and explains them in its header.
 - **Why it matters:** compiler-shape fixes (the ProcessEvent byte-test pass, AOB shapes) need clang samples, and a
   Rich-header count over-reports them by a factor of eight here.
@@ -4047,7 +4047,7 @@ listed here; both SHIPPED, as their status headers say.)
   summary listing is worth reading for that reason alone.
 - **The Ghidra corpus is machine-local and derived.** `$GHIDRA_PROJS` = `D:\Tools\GHIDRA_Projs` on this
   machine, but the real corpus is the archive at `D:\UE_Analyze_data`; run
-  `py tools/ghidra/corpus_relocate.py` / `preflight.py` before trusting any path. Never host it on USB
+  `uv run python tools/ghidra/corpus_relocate.py` / `preflight.py` before trusting any path. Never host it on USB
   (see the 2026-08-01 drive-drop incident).
 - **Plan ONE stage per 5-hour quota window, not two.** Measured 2026-08-14: one window ran an audit
   segment takeover + a full new segment + six fixes with their builds and in-game verification, and
@@ -4199,7 +4199,7 @@ in the working tree is lost when it does, and the evidence is what cost the time
 
 **4. A deployed proxy of an older build is refreshed without asking.** (2026-09-29)
 
-`py tools/verify/proxy_refresh.py refresh "<title>"` before the row that runs that title; its guards
+`uv run python tools/verify/proxy_refresh.py refresh "<title>"` before the row that runs that title; its guards
 (the game not running, the backup with its SHA-256 first, ownership) still apply. A STALE whose sizes
 match exactly is a same-source rebuild, not an older build, and is left alone (§3.x).
 
@@ -4273,7 +4273,7 @@ exists stayed accurate. What rots is the comment that restates the code, and abo
 moment it goes stale:
 
 ```bash
-py tools/verify/comment_impact.py --staged
+uv run python tools/verify/comment_impact.py --staged
 ```
 
 It lists every comment block elsewhere that names a symbol the diff touches, in its text or on the declaration
@@ -4281,5 +4281,5 @@ directly below it. Starred blocks enumerate or claim uniqueness: read those firs
 change that adds or removes a caller, a field, a pipe key or an enum value. Give its output to a skeptic reviewing a
 diff (`--range A..B`). **Boy-scout rule:** fix a stale comment you read in a file you are already touching.
 
-**Tracking the rate:** re-run `py tools/verify/comment_sample.py` with a new seed at a release. 26% is the baseline
+**Tracking the rate:** re-run `uv run python tools/verify/comment_sample.py` with a new seed at a release. 26% is the baseline
 to push down.

@@ -1,7 +1,7 @@
 r"""[VND9-01] [VND9-03] live: a soft pointer's sub-path, and Pipe FIRE's returned-string text.
 
-    py tools/verify/vnd9_live.py DumperTest-Win64-Shipping   --expect-sub StrProperty       (shipping, UE 5.4)
-    py tools/verify/vnd9_live.py DumperTest58-Win64-Shipping --expect-sub Utf8StrProperty   (shipping58, UE 5.8)
+    uv run python tools/verify/vnd9_live.py DumperTest-Win64-Shipping   --expect-sub StrProperty       (shipping, UE 5.4)
+    uv run python tools/verify/vnd9_live.py DumperTest58-Win64-Shipping --expect-sub Utf8StrProperty   (shipping58, UE 5.8)
 
 The fixture is running with dist\UE5Dumper.dll injected, and no UI. The first argument names the folder under
 %LOCALAPPDATA%\UE5CEDumper\Logs\ that holds the DLL's log: the PROCESS name, so a Shipping fixture's folder is

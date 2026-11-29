@@ -1,7 +1,7 @@
 """Re-derive DynOff::ProcessEventVTableSlotFor from the vendored RE-UE4SS vtable templates.
 
-    py tools/check_processevent_slots.py
-    py tools/check_processevent_slots.py --list
+    uv run python tools/check_processevent_slots.py
+    uv run python tools/check_processevent_slots.py --list
 
 WHY THIS EXISTS. `dll/src/Grimoire.h` carries a per-UE-version ProcessEvent vtable slot table,
 transcribed from `vendor/RE-UE4SS/assets/VTableLayoutTemplates/`. A hand-transcribed table over a

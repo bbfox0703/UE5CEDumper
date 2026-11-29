@@ -1,16 +1,16 @@
 """Suspend / resume a process by name -- V7's prescribed way to force a dead refresh.
 
-    py suspend.py suspend DumperTest
-    py suspend.py resume  DumperTest
+    uv run python suspend.py suspend DumperTest
+    uv run python suspend.py resume  DumperTest
 
 The register says to force V7's failure by suspending the GAME PROCESS rather
 than by destroying an actor: destroying one changes what the walk should return,
 while suspending leaves the object graph intact and only stops the DLL answering,
 which is exactly the "refresh could not complete" case the salmon line is for.
 
-    py suspend.py threads     Elliot
-    py suspend.py suspend-tid Elliot 12345
-    py suspend.py resume-tid  Elliot 12345
+    uv run python suspend.py threads     Elliot
+    uv run python suspend.py suspend-tid Elliot 12345
+    uv run python suspend.py resume-tid  Elliot 12345
 
 Always prints the resulting suspend state so "I called it" is never mistaken for
 "it happened", and resume is idempotent -- NtResumeProcess is safe to over-call.

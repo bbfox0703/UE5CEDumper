@@ -20,7 +20,7 @@
     longer contains them.
 
   RUNNING IT
-      lua scripts/tests/dll_size_text_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/dll_size_text_test.lua
     Exit 0 = all pass, 1 = a failure (with the case named).
 
   Same standing as the sibling rigs: a manual tool, deliberately not in build.ps1/CI,

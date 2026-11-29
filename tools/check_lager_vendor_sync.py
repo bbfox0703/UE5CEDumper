@@ -35,9 +35,9 @@ WHEN IT FIRES
   model moved. For GOLDEN_TRAMPOLINE the model is Falsch.cpp's CheckTrampoline / Classify and its Test_Falsch_* cases.
 
 Usage:
-  py tools/check_lager_vendor_sync.py            # the gate
-  py tools/check_lager_vendor_sync.py --list     # print the constants and the computed hash
-  py tools/check_lager_vendor_sync.py --selftest # the negative controls only
+  uv run python tools/check_lager_vendor_sync.py            # the gate
+  uv run python tools/check_lager_vendor_sync.py --list     # print the constants and the computed hash
+  uv run python tools/check_lager_vendor_sync.py --selftest # the negative controls only
 """
 from __future__ import annotations
 
@@ -304,7 +304,7 @@ def main() -> int:
         for p in problems:
             print("  - " + p)
         print("  Re-verify Lager.h (and its dll_helpers_test cases) against the new MinHook, then update the")
-        print("  constant / GOLDEN it names. Run 'py tools/check_lager_vendor_sync.py --list' for the current values.")
+        print("  constant / GOLDEN it names. Run 'uv run python tools/check_lager_vendor_sync.py --list' for the current values.")
         return 1
 
     print("check_lager_vendor_sync: OK -- the MinHook surface Lager.h and Falsch.cpp model is unchanged (block 0x%X, "

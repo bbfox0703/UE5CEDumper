@@ -4,9 +4,9 @@ analyze_dumps.py — derive empirical keyword / class-bonus tables from
 JSONL dumps produced by UE5DumpUI's "Export -> Dump All Metadata" feature.
 
 USAGE
-    python analyze_dumps.py <dump1.jsonl> [dump2.jsonl ...]
-    python analyze_dumps.py *.jsonl --top 100 --keyword Health,Damage
-    python analyze_dumps.py --self-test
+    uv run python analyze_dumps.py <dump1.jsonl> [dump2.jsonl ...]
+    uv run python analyze_dumps.py *.jsonl --top 100 --keyword Health,Damage
+    uv run python analyze_dumps.py --self-test
 
 WHAT IT DOES
     1. Loads N dumps (one per game). Each dump = meta line + class lines

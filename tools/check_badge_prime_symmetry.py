@@ -1,6 +1,6 @@
 """Gate 17d — every badge SetConnected(false) resets must be primed on connect.
 
-    py tools/check_badge_prime_symmetry.py [--list] [--selftest]
+    uv run python tools/check_badge_prime_symmetry.py [--list] [--selftest]
 
 WHAT IT REFUSES. `TeleportViewModel.SetConnected(false)` walks each gameplay card's badge
 back to Unknown/Unavailable with `Apply<X>State(-1)`. The DLL's holds SURVIVE a UI

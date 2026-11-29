@@ -4,8 +4,8 @@ Read-only. Exists so the mailbox can be witnessed WITHOUT going through CE -- th
 Y1 rows need a reader that is independent of the thing under test, and CE's own
 getAddress() is part of the path being measured.
 
-    py mailbox_addr.py Elliot-Win64-Shipping
-    py mailbox_addr.py Elliot-Win64-Shipping --dump 0x328 16
+    uv run python mailbox_addr.py Elliot-Win64-Shipping
+    uv run python mailbox_addr.py Elliot-Win64-Shipping --dump 0x328 16
 """
 import sys, ctypes, subprocess, struct
 from ctypes import wintypes

@@ -1,7 +1,7 @@
 r"""L11 7a — census: does any UFunction on this host have a COMPLEX return whose slot ends past
 byte 256?
 
-    py tools/verify/l11_7a_ret_census.py     (DumperTest running + injected, read-only)
+    uv run python tools/verify/l11_7a_ret_census.py     (DumperTest running + injected, read-only)
 
 WHY. The `>256` hint on the invoke dialog is emitted only for a return whose bytes extend beyond a
 256-byte params buffer. The row has been open on "is there anything to point it at", which is a

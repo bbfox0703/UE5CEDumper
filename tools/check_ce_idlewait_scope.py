@@ -1,6 +1,6 @@
 """Gate 17c — a CE mailbox emitter's idle wait must not be conditioned on `enable`.
 
-    py tools/check_ce_idlewait_scope.py [--list] [--selftest]
+    uv run python tools/check_ce_idlewait_scope.py [--list] [--selftest]
 
 WHAT IT REFUSES, AND WHY THE PREDICATE IS THIS NARROW.
 

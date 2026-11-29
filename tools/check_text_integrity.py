@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """No tracked text file may hold a control byte: the mark a collapsed backslash escape leaves behind.
 
-    py tools/check_text_integrity.py            # exit 1 and name each file, line and byte
-    py tools/check_text_integrity.py --list     # how many files were scanned, and which kinds are skipped
-    py tools/check_text_integrity.py --selftest # the negative controls only (every run does them first)
+    uv run python tools/check_text_integrity.py            # exit 1 and name each file, line and byte
+    uv run python tools/check_text_integrity.py --list     # how many files were scanned, and which kinds are skipped
+    uv run python tools/check_text_integrity.py --selftest # the negative controls only (every run does them first)
 
 WHY. Most multi-line edits here are made by a small patch script. Passed through a shell heredoc, the
 script has its backslash escapes collapsed before Python sees them, and it then WRITES the character

@@ -6,7 +6,7 @@ FOREGROUND one standing in for the UE5DumpUI window (its requests carry no "back
 in for the MCP server ("background": true on every request). They are two processes -- the background client runs as a
 child (`--child`) -- because the DLL's owner is the client PROCESS: two connections of one process are one owner.
 
-    py tools/verify/holds_live.py [--pid N]
+    uv run python tools/verify/holds_live.py [--pid N]
 
 Checks, in order (each printed ok / FAIL; exit 0 only when all pass):
   1. get_holds answers, and lists the fixed holds;
@@ -32,6 +32,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from host_python import host_python  # noqa: E402
 from pipe_client import PipeClient  # noqa: E402
 
 HELD_BY_OTHER = -20
@@ -76,7 +77,7 @@ def run_child(pid: int | None) -> int:
 
 class Child:
     def __init__(self, pid: int | None):
-        args = [sys.executable, __file__, "--child"] + (["--pid", str(pid)] if pid else [])
+        args = [host_python(), __file__, "--child"] + (["--pid", str(pid)] if pid else [])
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
     def request(self, cmd: str, **params) -> dict:

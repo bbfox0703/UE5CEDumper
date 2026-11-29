@@ -1,6 +1,6 @@
 """Register [PIPE-PER-PROCESS-2026-11-06] item 11: the hint-cache lock across processes.
 
-    py tools/verify/hintcache_two_games.py --pid A --pid B [--rounds 50] [--expect-loss]
+    uv run python tools/verify/hintcache_two_games.py --pid A --pid B [--rounds 50] [--expect-loss]
 
 Two injected games of DIFFERENT exes (one cache record per PE hash) write the one machine-wide hint cache
 (%LOCALAPPDATA%\\UE5CEDumper\\UE5CEDumper.<COMPUTERNAME>.json) at the same moment, every round: game A persists

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Would a vendor/zydis bump change anything the DLL's Zydis users -- Denken and Falsch -- produce? A differential rig.
 
-    py tools/verify/zydis_bump_diff/zydis_bump_diff.py <pe file>... [--candidate REV] [--base REV]
+    uv run python tools/verify/zydis_bump_diff/zydis_bump_diff.py <pe file>... [--candidate REV] [--base REV]
                                                        [--all-offsets] [--out DIR]
 
 WHY IT EXISTS

@@ -1,6 +1,6 @@
 r"""A11 step 2, control (ii) — the re-anchor and the predicate must be SEPARABLE.
 
-    py tools/verify/a11_step2_separability.py     (run after a11_step2_realloc.py)
+    uv run python tools/verify/a11_step2_separability.py     (run after a11_step2_realloc.py)
 
 Step 2's main run shows a candidate SURVIVING a buffer move. On its own that is compatible with a
 weaker, wrong implementation: "if the container moved, keep the candidate". This asks the opposite

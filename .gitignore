@@ -477,3 +477,6 @@ tools/verify/cache-backups/
 # is how the first attempt at this staged the READMEs and none of the evidence.
 # See docs/evidence/README.md for what may go there -- it is not a log archive.
 !docs/evidence/**/*.log
+
+# The uv project environment (pyproject.toml + uv.lock are tracked; docs/toolchain.md section 3)
+.venv/

@@ -1,7 +1,7 @@
 r"""Whole-pool before/after diff of what `walk_class` reads through a property's subclass slot.
 
-    py tools/verify/pool_walk_diff.py capture <label>            # against the DLL injected now
-    py tools/verify/pool_walk_diff.py diff <labelA> <labelB>     # two captures of the same fixture
+    uv run python tools/verify/pool_walk_diff.py capture <label>            # against the DLL injected now
+    uv run python tools/verify/pool_walk_diff.py diff <labelA> <labelB>     # two captures of the same fixture
 
 WHY THIS EXISTS
   A change to what a SHARED reader accepts -- the struct / class / enum a property's subclass slot

@@ -1,6 +1,6 @@
 r"""M1 / M2 / M3 — the See-through RESTORE SET must survive a hostile disable.
 
-    py tools/verify/seethrough_restoreset.py
+    uv run python tools/verify/seethrough_restoreset.py
 
 THE ROW. "Enable See-Through, then (a) toggle off during motion, (b) toggle off while the
 game is paused/stalled, (c) yank the UI connection and (d) close the game -- in all four

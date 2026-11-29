@@ -1,6 +1,6 @@
 """Refuse a DELIVERY clipboard copy whose result is thrown away.
 
-    py tools/check_clipboard_delivery.py [--list] [--selftest]
+    uv run python tools/check_clipboard_delivery.py [--list] [--selftest]
 
 THE DEFECT. `IPlatformService.CopyToClipboardAsync` returns whether the text actually
 reached the clipboard, and its contract (its doc comment in Core/IPlatformService.cs) says

@@ -1,6 +1,6 @@
 """Group zdiff TSV rows into transitions: kind, pin mnemonic -> master mnemonic,
 and (for OPS) the per-operand fields that changed. Prints counts and one sample
-per group. Usage: py -I summarize.py <tsv>... [--dk-only]"""
+per group. Usage: uv run python -I summarize.py <tsv>... [--dk-only]"""
 import collections
 import re
 import sys

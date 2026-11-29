@@ -1,7 +1,7 @@
 r"""SW8 — `Ubel::GetMapPairLayout`'s refusal must not fire SPURIOUSLY on a real title's TMaps.
 
-    py tools/verify/sw8_map_geometry.py                  # any UE >= 4.25 title, injected
-    py tools/verify/sw8_map_geometry.py --queries a,e,i,o,u --limit 50000
+    uv run python tools/verify/sw8_map_geometry.py                  # any UE >= 4.25 title, injected
+    uv run python tools/verify/sw8_map_geometry.py --queries a,e,i,o,u --limit 50000
 
 THE ROW. `[TMAPGEOM-2026-09-09]`: `GetMapPairLayout` REFUSES rather than derive a pair stride
 from an `FStructProperty::Struct` pointer it could not read, because a silent 0 there flows into

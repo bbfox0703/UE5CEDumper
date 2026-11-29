@@ -42,11 +42,11 @@ and not permissions).
 #    copy this directory's Source/ and .uproject over the project
 
 # 2. the fixture, for each project
-py tools/ue-sample/ue4-delegate-fixture/install.py --project <Project>
+uv run python tools/ue-sample/ue4-delegate-fixture/install.py --project <Project>
 
 # 3. build, package, and CHECK THE CLASS ARRIVED -- an exit code is not evidence
-py tools/ue-sample/repackage.py --engine <ver> --project <Project> --configs Development,Shipping
-py tools/verify/d4b_pad_survey.py --expect-pad 0
+uv run python tools/ue-sample/repackage.py --engine <ver> --project <Project> --configs Development,Shipping
+uv run python tools/verify/d4b_pad_survey.py --expect-pad 0
 ```
 
 ⭐ **Package Shipping too, and prefer it**: every real title measured in this repo is a Shipping build, so a Development-only result has the population backwards.

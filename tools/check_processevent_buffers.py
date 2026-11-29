@@ -1,6 +1,6 @@
 """Gate: no buffer the DLL hands ProcessEvent is sized from a ParmsSize alone. [UE-OVERRIDE-411]
 
-    py tools/check_processevent_buffers.py [--selftest]
+    uv run python tools/check_processevent_buffers.py [--selftest]
 
 WHY. UFunction::ParmsSize is read from the UFunction's tail, and where the tail sits depends on the UE version: a
 version from the wrong side of 4.18 reads the field next door (ReturnValueOffset, or NumParms). A buffer sized from

@@ -1,6 +1,6 @@
 r"""G3 steps 3 + 4 — Extra Scan -> Apply, pointed at Satisfactory, which CANNOT reach them.
 
-    py tools/verify/g3_rescan_apply.py
+    uv run python tools/verify/g3_rescan_apply.py
 
 ⛔⛔ SATISFACTORY IS NOT A HOST FOR THESE STEPS — DO NOT CHASE IT. A `GObjects=0x0` reading
 from it is a DEAD ENGINE, not an unresolved global, and the object count tells them apart:

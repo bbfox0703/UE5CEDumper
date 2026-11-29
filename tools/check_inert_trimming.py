@@ -1,6 +1,6 @@
 """Refuse a TextBlock whose TextTrimming cannot possibly fire and whose tail is unreadable.
 
-    py tools/check_inert_trimming.py [--list]
+    uv run python tools/check_inert_trimming.py [--list]
 
 THE DEFECT, recorded under each of these tags:
 

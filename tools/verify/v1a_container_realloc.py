@@ -1,6 +1,6 @@
 """V1a step 1 -- a container that reallocates must not leave a Next Scan on a stale address.
 
-    py tools/verify/v1a_container_realloc.py
+    uv run python tools/verify/v1a_container_realloc.py
 
 THE ROW, and why its wording needs re-deriving before it can be judged.
 The row says the candidate must be "discarded (an SEH-safe read failure eliminates

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Self-test for the Ghidra-free sweep's two risky parts. Stdlib only, no corpus, ~1 second.
 
-    py tools/ghidra/pe_scan_selftest.py
+    uv run python tools/ghidra/pe_scan_selftest.py
 
 The full acceptance test is byte-identical output against a Ghidra sweep
 (`compare_sweeps.py`), but that needs the 59.4 GB archive and 15 minutes. This covers the two

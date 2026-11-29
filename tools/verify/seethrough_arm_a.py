@@ -1,6 +1,6 @@
 """M1-M5 step 1 ARM (a) - moving the view must RESTORE a previously-hidden actor.
 
-    py tools/verify/seethrough_arm_a.py
+    uv run python tools/verify/seethrough_arm_a.py
 
 THE ARM. See-through hides whatever occludes the camera->view-forward trace and must restore
 each actor as soon as it stops occluding. Arm (a) is the "the player moves" case, and the

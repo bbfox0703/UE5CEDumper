@@ -1,8 +1,8 @@
 r"""`[A4-ASSESS-2026-09-09]` — the pipe contract, PER COMMAND rather than globally.
 
-    py tools/verify/pipe_command_contract.py list            # every command, its params and reply keys
-    py tools/verify/pipe_command_contract.py show <cmd>      # one command in detail
-    py tools/verify/pipe_command_contract.py json            # machine-readable, for the pairing pass
+    uv run python tools/verify/pipe_command_contract.py list            # every command, its params and reply keys
+    uv run python tools/verify/pipe_command_contract.py show <cmd>      # one command in detail
+    uv run python tools/verify/pipe_command_contract.py json            # machine-readable, for the pairing pass
 
 ⛔ WHY PER-COMMAND. `pipe_wire_parity.py` compares the two sides GLOBALLY: UI-sent params no DLL
 reads, command names either side lacks. That is a real check and it is also the weaker question.

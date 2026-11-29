@@ -1,8 +1,8 @@
 r"""`[FP3]` — does See-through's [DISABLE] WAIT for an idle mailbox before it writes?
 
-    py tools/verify/fp3_seethrough_untick.py arm      # manufacture a busy mailbox
-    py tools/verify/fp3_seethrough_untick.py read     # what does cmd hold now?
-    py tools/verify/fp3_seethrough_untick.py restore  # resume + clear, ALWAYS run this
+    uv run python tools/verify/fp3_seethrough_untick.py arm      # manufacture a busy mailbox
+    uv run python tools/verify/fp3_seethrough_untick.py read     # what does cmd hold now?
+    uv run python tools/verify/fp3_seethrough_untick.py restore  # resume + clear, ALWAYS run this
 
 ⛔ THE ROW'S OWN VACUITY TRAP, and it is why this rig exists rather than a stopwatch.
 `[R3-SEETHRU-2026-09-10]`: the [DISABLE] block must not write the mailbox without a bounded
@@ -103,7 +103,7 @@ def main() -> int:
             print('*** the sentinel did not stick -- do NOT run the untick, restore first')
             return 2
         print('\nNow untick the See-through record in Cheat Engine, then run:')
-        print('    py tools/verify/fp3_seethrough_untick.py read')
+        print('    uv run python tools/verify/fp3_seethrough_untick.py read')
         return 0
 
     if action == 'read':

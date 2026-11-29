@@ -1,6 +1,6 @@
 """Live pipe checks for the DLL side of three census-pass changes (a DLL that carries the three tags below).
 
-    py tools/verify/census_pass_pipe_checks.py                 # DumperTestActor, K2_GetActorLocation
+    uv run python tools/verify/census_pass_pipe_checks.py                 # DumperTestActor, K2_GetActorLocation
 
 Headless, through the pipe (the UI must NOT be connected). Three checks:
 

@@ -1,6 +1,6 @@
 ﻿"""AA2/AA3 step 4 — a CE freeze must re-acquire across object churn, and touch nothing else.
 
-    py tools/verify/aa2_step4_churn.py
+    uv run python tools/verify/aa2_step4_churn.py
 
 PRECONDITION, and it is on YOU: a CE freeze on `DumperTestHolder::HolderValue = 9999`
 must already be TICKED (Property Search -> Freeze -> Create freeze script, then tick

@@ -1,7 +1,7 @@
 r"""M5 -- UE5_Shutdown worker-join ordering, with a detector shown able to report a hang.
 
-    py tools/verify/m5_shutdown_join.py control    # prove the detector can see a hang
-    py tools/verify/m5_shutdown_join.py run        # the actual test
+    uv run python tools/verify/m5_shutdown_join.py control    # prove the detector can see a hang
+    uv run python tools/verify/m5_shutdown_join.py run        # the actual test
 
 THE DEFECT
   A UE5_Shutdown that joins the hold workers BEFORE stopping the pipe lets a mutator

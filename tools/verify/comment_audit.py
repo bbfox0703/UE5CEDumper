@@ -1,6 +1,6 @@
 """Measure how stale the code COMMENTS are, mechanically -- the rig behind docs/comment-integrity-eval.md.
 
-    py tools/verify/comment_audit.py [--roots dll/src ui/UE5DumpUI scripts] [--blame]
+    uv run python tools/verify/comment_audit.py [--roots dll/src ui/UE5DumpUI scripts] [--blame]
 
 Not a gate: it measures. The checks that proved worth gating are proposed in the eval doc.
 

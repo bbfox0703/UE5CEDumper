@@ -45,7 +45,7 @@ MANUAL TOOL — deliberately not wired into build.ps1 or CI
   touching UE5_AutoStart / the DllMain auto-start path.
 
 Usage:
-  py tools/probe_autostart_async.py [path-to-UE5Dumper.dll]
+  uv run python tools/probe_autostart_async.py [path-to-UE5Dumper.dll]
 Exit 0 = async confirmed, 1 = still blocking, 2 = could not probe.
 """
 import ctypes

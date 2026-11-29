@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 r"""Build a STAGED UE5Dumper.dll from a reviewed source edit, then put the tree back byte-exact.
 
-    py tools/verify/stage_dll.py tools/verify/staging/<name>.json
-    py tools/verify/stage_dll.py tools/verify/staging/<name>.json --dry-run   # apply + diff + restore, no build
+    uv run python tools/verify/stage_dll.py tools/verify/staging/<name>.json
+    uv run python tools/verify/stage_dll.py tools/verify/staging/<name>.json --dry-run   # apply + diff + restore, no build
 
 A spec is JSON:
     {"name": "l40-force-fallbacks",

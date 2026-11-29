@@ -1,12 +1,12 @@
 r"""Live check of Live Funcs steps 2 and 3 -- parameter snapshots, native stacks, functions by name -- through the pipe.
 
-    py tools/verify/livefuncs_snap_live.py --fixture-check
-    py tools/verify/livefuncs_snap_live.py --label <run> [--record-s 8]
-    py tools/verify/livefuncs_snap_live.py --label avowed --choose Inventory --plain-s 20 --record-s 30
-    py tools/verify/livefuncs_snap_live.py --stacks [--stack-per-ring 30] [--stack-total 200] [--pdb [DIR]]
-    py tools/verify/livefuncs_snap_live.py --label avowed --stacks --choose "" --plain-s 20 --record-s 30
-    py tools/verify/livefuncs_snap_live.py --label dq11s --stacks --choose "" --names [--stack-depth 62]
-    py tools/verify/livefuncs_snap_live.py --self-test
+    uv run python tools/verify/livefuncs_snap_live.py --fixture-check
+    uv run python tools/verify/livefuncs_snap_live.py --label <run> [--record-s 8]
+    uv run python tools/verify/livefuncs_snap_live.py --label avowed --choose Inventory --plain-s 20 --record-s 30
+    uv run python tools/verify/livefuncs_snap_live.py --stacks [--stack-per-ring 30] [--stack-total 200] [--pdb [DIR]]
+    uv run python tools/verify/livefuncs_snap_live.py --label avowed --stacks --choose "" --plain-s 20 --record-s 30
+    uv run python tools/verify/livefuncs_snap_live.py --label dq11s --stacks --choose "" --names [--stack-depth 62]
+    uv run python tools/verify/livefuncs_snap_live.py --self-test
 
 `[LIVEFUNCS-STEP2]` Runs against the game whose DLL serves the pipe (one game at a time, never while the UI holds
 the pipe). Its subject is the DumperTest58 fixture's snapshot probes (tools/ue-sample/README.md, "DumperTest58"):

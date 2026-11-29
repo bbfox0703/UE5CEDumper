@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Live check for [INVOKE-PICK-GARBAGE]: an invoke by class name never lands on a destroyed object GC has not collected.
 
-    py tools/verify/invoke_pick_garbage_live.py [--process DumperTest] [--class StaticMeshActor]
+    uv run python tools/verify/invoke_pick_garbage_live.py [--process DumperTest] [--class StaticMeshActor]
 
 Written for the row [INVOKE-PICK-GARBAGE] (docs/todo.md). An actor destroyed in play is marked garbage and stays in
 GObjects until the next garbage collection (about a minute on a stock engine), so the class-name pick -- which takes the

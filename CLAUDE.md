@@ -39,6 +39,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - ⛔ **No new PowerShell: every helper is Python** (`build.ps1` is the one exception). Bitdefender
   quarantined six files when a new `.ps1` ran. **Commit before executing anything newly written.**
   The rest of the session rules: [handover §4](docs/handover.md).
+- ⛔ **Python runs through uv: `uv run python <script>`, never `py`, `python`, `python3` or `pip`** (maintainer,
+  2026-11-29; the PC has no system Python). A one-off package is `uv run --with <pkg> python <script>`, one a tracked
+  script imports is `uv add <pkg>`. A `py X` in an older document is `uv run python X`. A child process whose PID
+  matters starts with `host_python()`, not `sys.executable`. Lua is CE's own 5.3 VM (`out/ce_lua53/lua53ce.exe`), never
+  a system Lua. Reasons and the other traps: [toolchain §3](docs/toolchain.md).
 - ⛔ **Everything testable is tested.** No file is out of reach because no test target compiles it
   yet: a change that needs a test adds the `.cpp` to a target (an existing one or a new one), or moves
   the decision into a header a target compiles and has the `.cpp` call it. A C# test that reads C++
@@ -88,7 +93,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Unified Build Script
 
-`build.ps1` handles VS DevShell setup, CMake configure, dotnet, and test execution, and it is the only builder that configures the tree or publishes `dist\`; bare `cmake` / `dotnet build` fail without the VS DevShell environment. For a verification-only DLL or C++ test build, use `py tools/verify/build_dll.py --targets <target...>`: it loads MSVC itself, never configures, and neither bumps `build_number.txt` nor touches `dist\`.
+`build.ps1` handles VS DevShell setup, CMake configure, dotnet, and test execution, and it is the only builder that configures the tree or publishes `dist\`; bare `cmake` / `dotnet build` fail without the VS DevShell environment. For a verification-only DLL or C++ test build, use `uv run python tools/verify/build_dll.py --targets <target...>`: it loads MSVC itself, never configures, and neither bumps `build_number.txt` nor touches `dist\`.
 
 ```bash
 # Build everything (DLL + UI + Tests) — Release
@@ -126,7 +131,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build
 
 > **Why not bare cmake/dotnet?** The C++ DLL requires MSVC x64 environment (include paths, linker). `build.ps1` loads this via `Enter-VsDevShell` automatically. Running `cmake --build` without it causes `fatal error C1083: No such file or directory` for standard headers.
 
-> ⚠ **CONFIGURE through `build.ps1` too, not bare `cmake`.** On a localized MSVC the `/showIncludes` prefix is localized, and CMake bakes whatever bytes it observed **at configure time** into `build/CMakeFiles/rules.ninja` as `msvc_deps_prefix`. Configure from a stock cmd/Git Bash shell and the bytes differ, Ninja matches nothing, and **a `.h` edit silently stops triggering a rebuild** — header-pinned tests then go green against objects that were never recompiled. `build.ps1` pins the console codepage before configuring and re-configures a mismatched tree itself; its `Repair-NinjaHeaderDeps` header carries the full explanation. To check by hand: `py tools/verify/build_dll.py --deps-check`. ⚠ **`#deps 0` alone is NOT the bad state** — `.rc.res`, `.asm.obj` and an **empty translation unit** legitimately have none, and mistaking that cost a whole spurious finding (`[PROXYDEPS]`). The discriminator is the object's CONTENT; `deps_health` in `build_dll.py` explains why and classifies on exactly that.
+> ⚠ **CONFIGURE through `build.ps1` too, not bare `cmake`.** On a localized MSVC the `/showIncludes` prefix is localized, and CMake bakes whatever bytes it observed **at configure time** into `build/CMakeFiles/rules.ninja` as `msvc_deps_prefix`. Configure from a stock cmd/Git Bash shell and the bytes differ, Ninja matches nothing, and **a `.h` edit silently stops triggering a rebuild** — header-pinned tests then go green against objects that were never recompiled. `build.ps1` pins the console codepage before configuring and re-configures a mismatched tree itself; its `Repair-NinjaHeaderDeps` header carries the full explanation. To check by hand: `uv run python tools/verify/build_dll.py --deps-check`. ⚠ **`#deps 0` alone is NOT the bad state** — `.rc.res`, `.asm.obj` and an **empty translation unit** legitimately have none, and mistaking that cost a whole spurious finding (`[PROXYDEPS]`). The discriminator is the object's CONTENT; `deps_health` in `build_dll.py` explains why and classifies on exactly that.
 
 -----
 
@@ -135,7 +140,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build
 - **Language**: Code comments and UI strings in English
 - **Log output**: all logs go to `%LOCALAPPDATA%\UE5CEDumper\Logs\<Process>\`, split by category — DLL 5 (init, scan, offsets, pipe, walk), UI 3 (init, pipe, view). Root `Logs\` has no loose files, only subfolders. **Retention is by AGE (21 days), not generation count** — `Grimoire::LOG_RETENTION_DAYS` / `Constants.LogMaxAgeDays`; the 8 MB per-file cap still rotates mid-session. Archive naming, folder staleness, and why a generation count could not express this: [docs/architecture.md](docs/architecture.md) § Logging
 - **Magic words management**: All magic strings kept in one file per project with proper comments
-- **Code comments** ([working-lessons §8](docs/working-lessons.md)): say WHY; never enumerate callers / fields / keys, claim "only" / "both" without an assert, keep plan-phase wording, or cite an in-repo line number (`check_comment_refs` gates the last). ⛔ **No history** (maintainer, 2026-11-18): no fix narrative, review id, measurement or bug cause -- at most a `[TAG]` and its date; the dev-log holds the rest. A function's header says what it does, not how it got there (`check_comment_history` ratchets the count). Before committing a change that adds or removes a caller, field, pipe key or enum value, run `py tools/verify/comment_impact.py --staged` and fix the starred comments it lists.
+- **Code comments** ([working-lessons §8](docs/working-lessons.md)): say WHY; never enumerate callers / fields / keys, claim "only" / "both" without an assert, keep plan-phase wording, or cite an in-repo line number (`check_comment_refs` gates the last). ⛔ **No history** (maintainer, 2026-11-18): no fix narrative, review id, measurement or bug cause -- at most a `[TAG]` and its date; the dev-log holds the rest. A function's header says what it does, not how it got there (`check_comment_history` ratchets the count). Before committing a change that adds or removes a caller, field, pipe key or enum value, run `uv run python tools/verify/comment_impact.py --staged` and fix the starred comments it lists.
 - **CE Lua output hygiene**: every CE Lua script we emit — the C# generators (`*ScriptGenerator.cs`, `CeXmlExportService`), the standalone `scripts/*.lua`, `scripts/UE5CEDumper.CT` — MUST be quiet by default so the CE Lua Engine window never covers Cheat Engine.
   - **Gate every diagnostic/progress `print()`** behind `local DEBUG = UE5_DEBUG or 0` and a `dbg()` wrapper (standalone `.lua`/`.CT` gate inline on `(UE5_DEBUG or 0) ~= 0`); **real failures, and warnings that flag a genuine problem, stay ungated**.
   - **Auto-close on clean success ONLY** — `CeLuaHygiene.CloseCall` when `DEBUG == 0` and nothing failed. On ANY error path, **a timeout included**, the close MUST be unreachable.

@@ -1,9 +1,9 @@
 """Live rig for [PROXY-FORCE-UPDATEALL] / [PROXY-DEPLOY-NOOP-COUNT]: Force Overwrite in the Proxy Deploy tab.
 
-    py tools/verify/proxy_force_live.py backup                 # copy every deployed proxy of ours to out/proxy-backups/
-    py tools/verify/proxy_force_live.py report                 # per game: FileVersion, size, SHA-256, == dist?
-    py tools/verify/proxy_force_live.py tamper "Lushfoil"      # same FileVersion, DIFFERENT bytes (the case under test)
-    py tools/verify/proxy_force_live.py restore <backup-dir>   # put a backup set back
+    uv run python tools/verify/proxy_force_live.py backup                 # copy every deployed proxy of ours to out/proxy-backups/
+    uv run python tools/verify/proxy_force_live.py report                 # per game: FileVersion, size, SHA-256, == dist?
+    uv run python tools/verify/proxy_force_live.py tamper "Lushfoil"      # same FileVersion, DIFFERENT bytes (the case under test)
+    uv run python tools/verify/proxy_force_live.py restore <backup-dir>   # put a backup set back
 
 WHY. A DLL rebuilt without a build-number bump keeps FileVersion 1.0.0.<build_number>, so a version compare
 reads "already up-to-date", and only Force Overwrite can put dist's bytes back. `tamper` reproduces that exactly: it

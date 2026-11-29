@@ -1,6 +1,6 @@
 r"""The ProcessEvent vtable-slot table, on a retail UE 5.6 build (EVERSPACE 2).
 
-    py tools/verify/a2_es2_pehook.py
+    uv run python tools/verify/a2_es2_pehook.py
 
 THE QUESTION. `DynOff::ProcessEventVTableSlotFor` (`dll/src/Grimoire.h`) is a measured
 per-version table, and it is deliberately NON-monotonic: `505 -> 0x278`, then `506/507 -> 0x260`.

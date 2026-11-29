@@ -1,10 +1,10 @@
 r"""Controlled single-variable rewrites of a USMAP, so a consumer can be A/B'd against itself.
 
-    py tools/verify/usmap_rewrite.py identity  <in.usmap> <out.usmap>
-    py tools/verify/usmap_rewrite.py degrade   <in.usmap> <out.usmap>
-    py tools/verify/usmap_rewrite.py flipwidth <in.usmap> <out.usmap>
-    py tools/verify/usmap_rewrite.py bytewidth <in.usmap> <out.usmap>
-    py tools/verify/usmap_rewrite.py promote   <in.usmap> <out.usmap> --truth <truth.usmap>
+    uv run python tools/verify/usmap_rewrite.py identity  <in.usmap> <out.usmap>
+    uv run python tools/verify/usmap_rewrite.py degrade   <in.usmap> <out.usmap>
+    uv run python tools/verify/usmap_rewrite.py flipwidth <in.usmap> <out.usmap>
+    uv run python tools/verify/usmap_rewrite.py bytewidth <in.usmap> <out.usmap>
+    uv run python tools/verify/usmap_rewrite.py promote   <in.usmap> <out.usmap> --truth <truth.usmap>
 
 ⛔ NOT A GATE, and no path has a default -- see `usmap_reader.py`'s header for why.
 
@@ -18,8 +18,8 @@ difference a consumer then shows is attributable to the single byte-level change
 must be byte-identical to the input's decompressed payload. If it is not, the rewriter is
 itself changing the file and every A/B below is worthless. Check it:
 
-    py tools/verify/usmap_rewrite.py identity <in.usmap> <out.usmap>
-    py tools/verify/usmap_reader.py <in.usmap> <out.usmap>     # censuses must match
+    uv run python tools/verify/usmap_rewrite.py identity <in.usmap> <out.usmap>
+    uv run python tools/verify/usmap_reader.py <in.usmap> <out.usmap>     # censuses must match
 
 THE MODES, and what each one is for
 

@@ -1,6 +1,6 @@
 r"""[INVOKEINHERIT-2026-08-20] — an INHERITED UFunction must be invokable on a derived instance.
 
-    py tools/verify/invoke_inherited_function.py
+    uv run python tools/verify/invoke_inherited_function.py
 
 Exits 1 when the inherited function does not resolve, so it is the regression test.
 

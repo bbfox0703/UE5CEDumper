@@ -2,9 +2,9 @@
 Camera ON, let worker threads enter ProcessEvent while the request waits, then resume. With the gate, a worker entry
 leaves the request queued (the DLL logs the first such skip) and the game thread runs it on resume.
 
-    py tools/verify/stark_drain_suspend.py <game-thread-tid> [process name, default DumperTest58]
+    uv run python tools/verify/stark_drain_suspend.py <game-thread-tid> [process name, default DumperTest58]
 
-The game-thread id comes from `py tools/verify/suspend.py threads <process>` (the game thread is the process's main
+The game-thread id comes from `uv run python tools/verify/suspend.py threads <process>` (the game thread is the process's main
 thread, which it lists first by creation time);
 the pipe is the only one up, or the one UE5DUMP_PID names. A Debug Camera left ON is turned OFF at the end.
 """

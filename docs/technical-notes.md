@@ -342,7 +342,7 @@ Near miss worth knowing: **Manor Lords** (UE 5.5, supported) ships `Copyright Ep
 Rights Reserved.` with **no year**. The copyright marker therefore requires an *explicit* year — a
 "no year OR an old year" rule would refuse it.
 
-Re-measure with `py tools/pe/pre_ue4_markers.py --corpus` (the offline twin of the C++ counter; it
+Re-measure with `uv run python tools/pe/pre_ue4_markers.py --corpus` (the offline twin of the C++ counter; it
 needs the reference corpus, so like `blocktest.py` it cannot run in CI). The **mandatory** live
 regression target is a supported title that also reaches the terminal branch — measured, that is
 **The Adventures of Elliot** (PE 1.2, detects as 0 → 504). Solarpunk and Titan Quest II do *not*

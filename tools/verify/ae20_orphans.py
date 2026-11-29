@@ -1,8 +1,8 @@
 """Stage MANY synthetic leftover-proxy trees so the Delete-checked pass can be cancelled.
 
-    py tools/verify/ae20_orphans.py create [--count 40]
-    py tools/verify/ae20_orphans.py status
-    py tools/verify/ae20_orphans.py clean
+    uv run python tools/verify/ae20_orphans.py create [--count 40]
+    uv run python tools/verify/ae20_orphans.py status
+    uv run python tools/verify/ae20_orphans.py clean
 
 WHY IT IS NOT `stage_synth.py`
     That rig stages exactly ONE orphan, which is right for a single-row delete. This one

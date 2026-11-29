@@ -1,7 +1,7 @@
 """Z12 — mine an offline SDK export for objects whose address can ONLY be attributed by a DEEP
 container descent, so the live half of the row has a fixture list instead of a guess.
 
-    py tools/verify/z12_mine_deep_containers.py [path-to-SDK.h]     (default out/DumperTest_SDK.h)
+    uv run python tools/verify/z12_mine_deep_containers.py [path-to-SDK.h]     (default out/DumperTest_SDK.h)
 
 WHAT Z12 NEEDS. Instance Finder's "Address -> Instance" reports a DEEP hit when the address it is
 given lives inside a container ELEMENT that is itself a struct holding a container — the

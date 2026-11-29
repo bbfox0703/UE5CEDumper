@@ -1,6 +1,6 @@
 """Put a generated SDK header in front of a real C++ compiler.
 
-    py tools/verify/compile_sdk_header.py
+    uv run python tools/verify/compile_sdk_header.py
 
 WHY THIS EXISTS
   An emitter that writes `uint8_t[0x40] CellBounds;` for an OptionalProperty or an unresolved

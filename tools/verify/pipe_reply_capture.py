@@ -1,7 +1,7 @@
 r"""`[A4-ASSESS-2026-09-09]` — capture what each command ACTUALLY replies, on a live game.
 
-    py tools/verify/pipe_reply_capture.py                 # capture, then diff against the tree
-    py tools/verify/pipe_reply_capture.py --out out/reply_shapes.json
+    uv run python tools/verify/pipe_reply_capture.py                 # capture, then diff against the tree
+    uv run python tools/verify/pipe_reply_capture.py --out out/reply_shapes.json
 
 ⛔ WHY A LIVE CAPTURE AND NOT ANOTHER REGEX. `pipe_command_contract.py` answers the reply-key
 question statically, and well in one direction, but two things a static pass CANNOT do:

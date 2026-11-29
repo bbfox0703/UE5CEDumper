@@ -1,7 +1,7 @@
 r"""[DENKEN-WRITE-SITES] live check: native write sites from walk_function_props are real write instructions.
 
-    py tools/verify/write_sites_live.py --pid 1234
-    py tools/verify/write_sites_live.py --pid 1234 --probe 2000 --check 60
+    uv run python tools/verify/write_sites_live.py --pid 1234
+    uv run python tools/verify/write_sites_live.py --pid 1234 --probe 2000 --check 60
 
 On a scanned game: lists every native UFunction (list_all_functions), walks up to --probe of them
 (walk_function_props), and keeps the rows that carry write_sites. For up to --check of those sites it reads the

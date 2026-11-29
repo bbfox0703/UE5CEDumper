@@ -13,7 +13,7 @@
 > **58 of the 63 `.rep` (146 GB) left the corpus root.** Five stay (19 GB): the self-built UE 5.8
 > projects `StackOBot_Shipping_UE58`, `StackOBot_DebugGame_UE58`, `StackOBot_Shipping_UE581`,
 > `StackOBot_Development_UE581` and `Titan_DebugGame_UE58`. Their binaries are no longer on disk
-> (`py tools/ghidra/corpus_relocate.py`: 52/57 rows recoverable, these five `EXE-MISSING`), so
+> (`uv run python tools/ghidra/corpus_relocate.py`: 52/57 rows recoverable, these five `EXE-MISSING`), so
 > each `.rep` is the only copy of that row on this machine.
 >
 > **The removed projects are not lost.** Before the cleanup the maintainer shrank the project
@@ -53,7 +53,7 @@
 >
 > Set `GHIDRA_PROJS` before running anything here, and read every literal `D:\Tools\GHIDRA_Projs`
 > below as "wherever yours is". A path written on a different machine is the single most common
-> reason a documented command fails for the next person — run `py tools/ghidra/preflight.py`
+> reason a documented command fails for the next person — run `uv run python tools/ghidra/preflight.py`
 > first, which reports what it actually found rather than what this file assumes.
 
 > ### 🔥 DO NOT HOST THE CORPUS ON REMOVABLE / USB MEDIA — measured 2026-08-01
@@ -90,7 +90,7 @@
 > ### ✅ `D:\UE_Analyze_data` IS SELF-SUFFICIENT — measured 2026-08-01
 >
 > ```
-> py tools/ghidra/corpus_relocate.py            # 57/57 rows -> exit 0
+> uv run python tools/ghidra/corpus_relocate.py            # 57/57 rows -> exit 0
 > ```
 >
 > `corpus_relocate.py` answers "is this folder set enough to rebuild the whole corpus?" by HASH,
@@ -166,7 +166,7 @@ scan TSVs while their binaries were off-disk.
 
 ### 0a. …and since 2026-08-01 there is a second sweep with the OPPOSITE dependency
 
-`py tools/ghidra/pe_sweep.py` replays the same signature database from the **game binaries**, and
+`uv run python tools/ghidra/pe_sweep.py` replays the same signature database from the **game binaries**, and
 opens no project at all. It is not an approximation of the above — `compare_sweeps.py` grades it at
 **210/210 files byte-identical**, and `check_pe_memory.py` shows **70/70** programs' image base,
 complete block map and per-block **MD5** reconstructed from the PE. See
@@ -328,8 +328,8 @@ miniature. Delete the stale locks after confirming no `java.exe` holds the proje
 Schema `ue5cedumper.corpus-manifest/2`. Regenerate with:
 
 ```
-py tools/ghidra/build_corpus_manifest.py            # writes .json and .tsv
-py tools/ghidra/build_corpus_manifest.py --no-hash  # skip the ~15 GB of hashing
+uv run python tools/ghidra/build_corpus_manifest.py            # writes .json and .tsv
+uv run python tools/ghidra/build_corpus_manifest.py --no-hash  # skip the ~15 GB of hashing
 ```
 
 Nothing in it is typed by hand. Five measured sources, in order of authority:
@@ -385,11 +385,11 @@ Pure-stdlib Python, no third-party deps, **never invokes Ghidra** (project state
 construction).
 
 ```
-py tools/ghidra/preflight.py                  # the normal pre-sweep check, seconds
-py tools/ghidra/preflight.py --sizes          # + per-project .rep sizes (for triage)
-py tools/ghidra/preflight.py --verify-hash    # + MD5 every located binary (minutes, reads ~15 GB)
-py tools/ghidra/preflight.py UE5.7            # filter to matching tags
-py tools/ghidra/preflight.py --json           # machine-readable
+uv run python tools/ghidra/preflight.py                  # the normal pre-sweep check, seconds
+uv run python tools/ghidra/preflight.py --sizes          # + per-project .rep sizes (for triage)
+uv run python tools/ghidra/preflight.py --verify-hash    # + MD5 every located binary (minutes, reads ~15 GB)
+uv run python tools/ghidra/preflight.py UE5.7            # filter to matching tags
+uv run python tools/ghidra/preflight.py --json           # machine-readable
 ```
 
 **Two independent notions of "present", because the actions differ:**
@@ -790,11 +790,11 @@ the differential signal is currently a null result. The value is in retaining th
 
 ## 5. Routine
 
-**Before a sweep:** `py tools/ghidra/preflight.py`. Exit 0 → run it. Exit 2 → fix the project first.
+**Before a sweep:** `uv run python tools/ghidra/preflight.py`. Exit 0 → run it. Exit 2 → fix the project first.
 Exit 3 → the manifest and `sweep.sh` disagree; regenerate the manifest, do not hand-edit.
 
 **After installing/uninstalling/moving a corpus title, or after any game patch:**
-`py tools/ghidra/build_corpus_manifest.py`, then `preflight.py --verify-hash` to catch a build that
+`uv run python tools/ghidra/build_corpus_manifest.py`, then `preflight.py --verify-hash` to catch a build that
 drifted under you. The manifest is a **point-in-time snapshot** — it was already stale within an
 hour of first generation (a title reinstalled and it still read `BINARY GONE`).
 

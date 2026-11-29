@@ -1,6 +1,6 @@
 """SE1: a log category that cannot open its file must reroute, not vanish.
 
-    py se1_log_reroute.py
+    uv run python se1_log_reroute.py
 
 THE DEFECT. If a category whose log file cannot be opened is simply dropped, that
 category is **dead for the whole process with nothing logged anywhere**, and its
@@ -28,6 +28,9 @@ import subprocess
 import sys
 import time
 from ctypes import wintypes
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from host_python import host_python  # noqa: E402
 
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 k32.CreateFileW.restype = wintypes.HANDLE
@@ -73,7 +76,7 @@ def main():
     h = lock_exclusive(scan)
     print(f"holding an EXCLUSIVE handle on {scan.name} (second open denied, as required)")
     try:
-        proc = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(180)"],
+        proc = subprocess.Popen([host_python(), "-c", "import time;time.sleep(180)"],
                                 creationflags=0x00000008 | 0x00000200)
         time.sleep(2)
         r = subprocess.run([sys.executable, str(ROOT / "tools/verify/inject.py"),

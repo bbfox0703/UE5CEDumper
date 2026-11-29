@@ -1,9 +1,9 @@
 r"""Force a window to the foreground by owning process name, and REPORT what won.
 
-    py front_window.py list
-    py front_window.py front UE5DumpUI
-    py front_window.py front cheatengine "Lua Engine"   # 2nd arg = window-title filter
-    py front_window.py minimize explorer
+    uv run python front_window.py list
+    uv run python front_window.py front UE5DumpUI
+    uv run python front_window.py front cheatengine "Lua Engine"   # 2nd arg = window-title filter
+    uv run python front_window.py minimize explorer
 
 computer-use refuses to click while a non-allowlisted app is frontmost, and
 `open_application` will not re-front an already-running single-instance app.

@@ -1,6 +1,6 @@
 r"""D4 -- get_object_list's include_index on a running game: the index must BE the GObjects slot.
 
-    py tools/verify/d4_object_index.py [--label NAME] [--pages 3] [--samples 200]
+    uv run python tools/verify/d4_object_index.py [--label NAME] [--pages 3] [--samples 200]
     (a host running and injected with a DLL whose get_object_list takes include_index;
      never while the UI holds the pipe)
 

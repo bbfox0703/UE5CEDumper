@@ -1,6 +1,6 @@
 """Is `Text_Empty` reading as `No` the DLL's answer or the UI's rendering?
 
-    py tools/verify/text_empty_probe.py          # DumperTest must already be running + injected
+    uv run python tools/verify/text_empty_probe.py          # DumperTest must already be running + injected
 
 THE OBSERVATION. During the B28 pass the Live Walker showed `Text_Empty` as **`No`**
 (verification-register.md, "NEW, unfiled"). `Text_Empty` is `FText::GetEmpty()`

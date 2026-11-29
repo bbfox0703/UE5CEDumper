@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Is this set of folders enough to rebuild the whole corpus? Answered by HASH, not by path.
 
-    py tools/ghidra/corpus_relocate.py
-    py tools/ghidra/corpus_relocate.py --roots "D:/UE_Analyze_data" --out out/relocation.tsv
+    uv run python tools/ghidra/corpus_relocate.py
+    uv run python tools/ghidra/corpus_relocate.py --roots "D:/UE_Analyze_data" --out out/relocation.tsv
 
 WHY THIS EXISTS. `corpus-manifest.json` records where each binary WAS when Ghidra imported it
 (`binary_last_seen` comes from the `.rep`'s own `Executable Location`). Those paths rot — a row

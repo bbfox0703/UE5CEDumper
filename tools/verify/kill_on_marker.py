@@ -1,7 +1,7 @@
 """Kill a process the moment a log line proves the target command is IN FLIGHT.
 
-    py kill_on_marker.py <logfile> "<marker>" <process-name> [--after-ms 700] [--timeout-s 120]
-    py kill_on_marker.py <logfile> "<marker>" --touch <flagfile> [--after-ms 0]
+    uv run python kill_on_marker.py <logfile> "<marker>" <process-name> [--after-ms 700] [--timeout-s 120]
+    uv run python kill_on_marker.py <logfile> "<marker>" --touch <flagfile> [--after-ms 0]
 
 Exists for the rows where the whole test is "the client dies while
 ONE call is still running". Those cannot be staged by hand: the window here is a

@@ -8,7 +8,8 @@ and you want to know whether you actually care.
 > ```bat
 > bootstrap.cmd
 > ```
-> That is `py tools/bootstrap.py --check` — it installs nothing and prints a table of what you
+> It needs `uv` and nothing else (`winget install --id astral-sh.uv --exact`). It runs
+> `tools/bootstrap.py --check` — it installs nothing (uv fetches its own Python 3.12 to run it, if there is none) and prints a table of what you
 > have and what you are missing. Add `--install` once you have read what it intends to do.
 >
 > | | |
@@ -46,8 +47,8 @@ of the tool itself over asking the package manager what it thinks it installed.
 | Tier | flag | You want to… | Roughly |
 |---|---|---|---|
 | **A — build** | `build` | compile the DLL + UI, run `build.ps1 -Mode Publish` | VS2026, .NET 10, Git, submodules |
-| **B — gates** | `gates` | run `py tools/check_all.py` and `dotnet test` | Python 3, (+ Lua for the CE-script rigs) |
-| **C — re** | `re` | author AOB signatures, run the Ghidra sweep, disassemble a game, read a crash dump | Ghidra + JDK 21, capstone / pefile / numpy, WinDbg, sqlite3, Rust + patternsleuth, cloc |
+| **B — gates** | `gates` | run `uv run python tools/check_all.py` and `dotnet test` | uv (brings its own Python 3.12), (+ a Cheat Engine install for the CE-script rigs) |
+| **C — re** | `re` | author AOB signatures, run the Ghidra sweep, disassemble a game, read a crash dump | Ghidra + JDK 21, the Python packages of `pyproject.toml`, WinDbg, sqlite3, Rust + patternsleuth, cloc |
 | **D — live** | `live` | drive a real game with Cheat Engine | CE 7.7+, the AOBMaker plugin, the games |
 | **E — contrib** | `contrib` | open PRs the way this repo does | GitHub CLI, PowerShell 7 |
 
@@ -91,7 +92,7 @@ An unattended `--add Microsoft.VisualStudio.Workload.NativeDesktop` installs onl
 in [`.vsconfig`](../.vsconfig) so the script and the IDE read the same list.
 
 `VC.ASAN` (added 2026-11-15, `[CPP-HARDENING-2026-11-14]`) is for `build.ps1 -Target AsanConfigure` and
-`py tools/verify/build_dll.py --asan --run`: without it the instrumented tests fail to link (LNK1356,
+`uv run python tools/verify/build_dll.py --asan --run`: without it the instrumented tests fail to link (LNK1356,
 `clang_rt.asan_dynamic-*.lib` not found). The shipping build does not need it. A machine installed before that
 date: re-run the `modify` command below.
 
@@ -136,13 +137,31 @@ reported as the other one.
 
 | Tool | Required? | Route | Notes |
 |---|---|---|---|
-| **CPython 3.12 + the `py` launcher** | REQUIRED | winget `Python.Python.3.12` **and** `Python.Launcher` · user scope, no admin | Every doc and CI line spells `py`, not `python`. |
-| *(pip packages)* | — | **none** | ⭐ **Every gate is stdlib-only.** There is no `pip install` step for Tier B. |
-| **Lua 5.4** | OPTIONAL | winget `DEVCOM.Lua` · user scope | Runs the CE-Lua rigs in `scripts/tests/`. Deliberately **not** wired into CI — a step that silently skips when its tool is missing is the defect those rigs exist to prevent. |
+| **uv** | REQUIRED | winget `astral-sh.uv` · user scope, no admin | Runs every Python tool here: `uv run python <script>`. |
+| **Python 3.12** | REQUIRED | uv downloads its own (`.python-version`); `uv python install 3.12` does it ahead of time | No system Python is needed, and none is installed on the maintainer's PC `[UV-PYTHON-2026-11-29]`. |
+| *(packages)* | — | **none** for the gates | ⭐ **Every gate is stdlib-only.** The RE tools' packages are tier C. |
+| **CE's Lua 5.3 VM** | OPTIONAL | a Cheat Engine install + MSVC; `tools/verify/ce_lua53_host.py --build-only`, which `build.ps1` runs | Runs the CE-Lua rigs in `scripts/tests/` on the DLL CE loads. A system Lua is the wrong reference (working-lessons §4.11) and is not used. |
+
+### Python runs through uv
+
+- **`uv run python <script>`**, from the repository or below it. Never `py`, `python`, `python3` or `pip`: those are a
+  system Python, which may not exist. The first call creates `.venv` (gitignored) from `uv.lock`.
+- **A one-off package:** `uv run --with <pkg> python <script>`. **A package a tracked script imports:** `uv add <pkg>`,
+  and commit `pyproject.toml` with `uv.lock`. A command-line tool: `uvx <tool>` (`uvx git-filter-repo`).
+- **`--no-project`** for a script that belongs to no project, or runs from any repository: without it uv syncs (and, for a
+  Rust extension, builds) whatever project the current folder is in. It still obeys that folder's `.python-version`, so
+  add `--python 3.12`, as the local-LLM helper's commands do -- and an ACTIVATED environment: a dead one (its Python
+  removed) stops `uv run --no-project` with exit 2, so deactivate it. Plain `uv run python` in the repository ignores it.
+- **`.venv\Scripts\python.exe` is a launcher.** It starts uv's python.exe as a child, so
+  `subprocess.Popen([sys.executable, ...]).pid` is not the process that runs the script. A rig that injects into that
+  pid, or compares it, uses `host_python()` (`tools/verify/host_python.py`, a gate). The exit code and a kill pass through.
+- **uv's own failure exits 2.** Never put `uv run` in a Claude Code PreToolUse hook: exit 2 there BLOCKS the tool call.
+  Name the interpreter by path, as the local-LLM hook does.
+- **CI** uses the runner's own Python: the gates are stdlib-only, and `build.ps1` takes uv first and a Python on PATH second.
 
 ⚠ **The `python` alias trap.** On a fresh Windows box, `python` resolves to the WindowsApps
 App-Execution-Alias stub: `Get-Command python` *succeeds* while no interpreter exists. Detection
-must assert that `py --version` prints a real version, never that a command named `python` exists.
+must run the interpreter and read its version, never assert that a command named `python` exists.
 
 -----
 
@@ -152,16 +171,15 @@ must assert that `py --version` prints a real version, never that a command name
 The two words mean different things and the distinction is the point: `opt` means *the build and
 the gates do not need it*, so a missing one never blocks verification — but you almost certainly
 need it to work on this project, so the script checks for it by default and tells you it is gone.
-Nothing here is touched by `build.ps1 -Mode Publish` or `py tools/check_all.py`.
+Nothing here is touched by `build.ps1 -Mode Publish` or `uv run python tools/check_all.py`.
 
 | Tool | Route | Serves |
 |---|---|---|
 | **JDK 21** (a JDK, not a JRE) | winget `Microsoft.OpenJDK.21` · admin | Ghidra's runtime. Must be a JDK — Ghidra compiles `tools/ghidra/*.java` at runtime. Floor is hard at 21. |
 | **Ghidra 12.x PUBLIC** | **manual download** + unzip + set `GHIDRA_HOME` | Not in winget. Plain unzip, no admin. |
 | **bash ≥ 4.3** | ships with Git | `tools/ghidra/sweep.sh` is bash-specific (`BASH_SOURCE`, arrays, `wait -n`). Do **not** install MSYS2/Cygwin — a second `bash` on PATH is a new failure mode. |
-| **pyghidra** | Ghidra's **own** venv — never plain PyPI | `pip install pyghidra` succeeds and then fails at `pyghidra.start()` without a Ghidra install. |
-| **capstone + pefile** | `py -m pip install capstone pefile` | `tools/pe/disasm_function.py` — step 2 of the non-standard-UE playbook. |
-| **numpy** | `py -m pip install numpy` | Rebuilding the AOB n-gram index (`tools/pe/build_ngram_index.py`). The index itself is git-tracked, so this is only needed to REGENERATE it — but it is in the default develop set, because "I forgot I needed numpy" is exactly the failure this script exists to prevent. |
+| **pyghidra** | Ghidra's **own** wheels, never PyPI: `uv run --no-project --no-index --find-links <GHIDRA_HOME>/Ghidra/Features/PyGhidra/pypkg/dist --with pyghidra python <script>` with `GHIDRA_INSTALL_DIR` set | The symbol / AOB exporters (`tools/ghidra/run_*_export.py`). The wheel matches the install; PyPI's imports and then fails at `pyghidra.start()` without one. |
+| **capstone, numpy, pefile, zstandard** | `uv sync` (`pyproject.toml` + `uv.lock`); `uv run python` does it on first use | capstone and pefile: `tools/pe/disasm_function.py`, step 2 of the non-standard-UE playbook. numpy: rebuilding the AOB n-gram index (`tools/pe/build_ngram_index.py`), which is git-tracked, so only to REGENERATE it. zstandard: a zstd `.usmap` (`tools/verify/usmap_reader.py`). |
 | **WinDbg** | winget `Microsoft.WinDbg` | Reading the crash dumps behind `tools/pe/minidump_triage.py`, and `gflags` page-heap runs. ⚠ `gflags` itself ships in the **Windows Kits** Debuggers folder that the VS SDK component already installs — not with WinDbg's Store package. |
 | **sqlite3 CLI** | winget `SQLite.SQLite` | Opening `%LOCALAPPDATA%\\UE5CEDumper\\Snapshots\\*.db` by hand. ⚠ **Nothing in the repo needs it** — the app reaches SQLite through NuGet and Python through its bundled stdlib module. Convenience only, and listed here so it is not mistaken for a dependency. |
 | **Rust (rustup) + nightly** | winget `Rustlang.Rustup` · user scope | Building patternsleuth, which pins `channel = "nightly"`. |
@@ -219,8 +237,8 @@ Installing both halves of a row is a real failure mode, not just waste.
 | .NET SDK 10 | any MSBuild | MSBuild ships inside the SDK. |
 | Git for Windows | MSYS2 / Cygwin | A second `bash` on PATH is a new failure mode. |
 | Git for Windows | *nothing* — you still need it | VS ships MinGit, but it is not on PATH outside VS-managed shells and has no Git Bash. |
-| Ghidra's bundled venv | `pip install pyghidra` | Imports fine, then fails at `pyghidra.start()`. |
-| CE's bundled Lua 5.3 DLL | — | A DLL + import lib, not an interpreter, and the wrong minor version. |
+| Ghidra's bundled wheels | `pyghidra` from PyPI | Imports fine, then fails at `pyghidra.start()`. |
+| CE's Lua 5.3 DLL, through the test host | a system Lua | 5.4 accepts and refuses different scripts than CE does. |
 
 **MSVC only, whatever else is installed.** The build refuses or repairs every other toolchain it can meet
 `[MSVC-GUARD-2026-11-19]`: the root `CMakeLists.txt` stops a configure whose C++ compiler is not MSVC (GCC, clang-cl);
@@ -230,7 +248,7 @@ Installing both halves of a row is a real failure mode, not just waste.
 coreutils `link.exe`) and enters the DevShell afresh when that prompt's PATH lists no toolset at all, clears the
 `Platform` every vcvarsall prompt sets (MSBuild would read it), and hands the AOT publish MSVC's `link.exe` by full
 path. CMake and Ninja are left where PATH puts them.
-`py tools/verify/msvc_guard_probe.py` checks each, with the foreign toolchain passed as an argument.
+`uv run python tools/verify/msvc_guard_probe.py` checks each, with the foreign toolchain passed as an argument.
 
 ### Explicitly **not** dependencies
 
@@ -255,11 +273,11 @@ forbidden `PackageReference`s.
 1. Git                              ADMIN    → PATH refresh
 2. VS2026 + .vsconfig components    ADMIN    → (no refresh: build.ps1 enters the DevShell itself)
 3. .NET SDK 10                      ADMIN    → PATH refresh
-4. Python 3.12 + py launcher        user     → PATH refresh
+4. uv (brings Python 3.12)          user     → PATH refresh
 5. git submodule update --init --recursive
    ── Tier A + B done ──
-6. Lua (user) · JDK 21 (ADMIN) → Ghidra unzip → pyghidra from Ghidra's venv
-   rustup (user) → nightly → patternsleuth clone · pip capstone pefile · cloc
+6. JDK 21 (ADMIN) → Ghidra unzip (pyghidra: its own wheels) · uv sync
+   rustup (user) → nightly → patternsleuth clone · cloc
 7. Cheat Engine (ADMIN, manual) → AOBMaker plugin
 8. gh (ADMIN) → gh auth login · pwsh 7 (user)
 ```
@@ -283,7 +301,7 @@ install the user-scope half and leave you with a half-built environment.
 | **Elevation** | The VS / .NET / Git / JDK / gh / CE installers all elevate. | Re-run from an elevated shell. |
 | **Cheat Engine** | No winget package at all. | Download from the **GitHub Releases** page (offer-free), run elevated, keep the default path. |
 | **Ghidra** | No winget package; ~400 MB zip; needs `GHIDRA_HOME` persisted. | Unzip to a **space-free** path, `setx GHIDRA_HOME …`. ⚠ Do not hard-pin a version — always rebuild artifacts on the installed Ghidra. |
-| **pyghidra** | Created by Ghidra, not pip. | Run `<GHIDRA_HOME>\support\pyghidraRun.bat` once, or install offline from `<GHIDRA_HOME>\Ghidra\Features\PyGhidra\pypkg\dist`. |
+| **pyghidra** | Shipped inside Ghidra. | Nothing to install: the §4 command takes it from `<GHIDRA_HOME>\Ghidra\Features\PyGhidra\pypkg\dist`. |
 | **AOBMaker** | The sibling repo is private. | `gh auth login`, clone, `cmake --build`, copy the DLL into CE's `plugins\` (elevated). |
 | **`vendor/UnrealEngine`** (`sync_tools.ps1`) | The Epic repo needs your GitHub account **linked to an Epic Games account**; without it the clone fails with a bare auth error. | Link the accounts, then clone by hand. ⚠ **Nothing builds against it** — reference only. `bootstrap.py` deliberately skips `sync_tools.ps1`. |
 | **`gh auth login`** | Interactive browser OAuth. | Run it once. |
@@ -296,10 +314,10 @@ Cheap first. The script never runs stage 2 when a required Tier A tool is missin
 surfaces as `fatal error C1083` / `LNK2019` / ILCompiler `exited with code 9009`, all of which
 read as "the repo is broken" rather than "you are missing X".
 
-**Stage 1 — the gates (~7 s).** Needs only Python + Git; no VS, no .NET SDK, no CMake.
+**Stage 1 — the gates (~7 s).** Needs only uv + Git; no VS, no .NET SDK, no CMake.
 
 ```bat
-py tools/check_all.py
+uv run python tools/check_all.py
 ```
 
 ⚠ **Derive the gate count from its own `N gate(s) run` line.** It was 4, then 12, then 13. Never
@@ -342,12 +360,11 @@ A reference point, not a requirement — the repo pins almost none of these.
 | VS-bundled CMake / Ninja | **4.3.1-msvc1** / **1.13.2** |
 | Windows SDK | 10.0.26100.0 — the repo pins none; CMake takes the newest installed |
 | .NET SDK | **10.0.400** (`global.json` has **no** `sdk` block — nothing pins it locally) |
-| Python | **3.12.10**, launcher 3.13, user scope · capstone 5.0.9, pefile 2024.8.26, numpy 2.5.2 |
+| Python | uv **0.13.10**, its Python **3.12.16** · capstone 5.0.9, pefile 2024.8.26, numpy 2.5.5, zstandard 0.25.0 (2026-11-29) |
 | Java | OpenJDK **21.0.12** |
 | Ghidra | **12.1.2** PUBLIC at `D:\Tools\ghidra_12.1.2_PUBLIC` |
-| Lua / Git / gh / winget / pwsh | 5.4.6 / 2.55.0 / 2.98.0 / 1.29 / 7.6.5 |
+| Git / gh / winget / pwsh | 2.55.0 / 2.98.0 / 1.29 / 7.6.5 |
 | Gates | 13, stdlib-only, ~7 s |
 
-⚠ The measured **version floor** for the Python tooling is **3.9** (runtime builtin generics
-without `from __future__ import annotations` in one rig); nothing uses `match`. 3.12 is what is
-tested.
+⚠ `pyproject.toml` asks for Python **3.12** or newer, and 3.12 is what is tested. The code itself was measured at a
+floor of **3.9** (runtime builtin generics without `from __future__ import annotations` in one rig).

@@ -1,7 +1,7 @@
 r"""SW9 — a delegate's BINDINGS, read on UE4, off an actor the ENGINE spawned and bound.
 
-    py tools/verify/sw9_ue4_delegate_read.py --engine 427
-    py tools/verify/sw9_ue4_delegate_read.py --engine 423
+    uv run python tools/verify/sw9_ue4_delegate_read.py --engine 427
+    uv run python tools/verify/sw9_ue4_delegate_read.py --engine 423
 
 THE ROW. `[D4B-DELEGATEPAD]` sets how every delegate reader derives its layout, and
 `d4b_pad_survey.py` checks it on UE 4.23 and 4.27 — but that rig walks CLASS FIELD TABLES, which a

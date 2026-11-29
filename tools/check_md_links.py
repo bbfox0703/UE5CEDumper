@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Gate: every relative link in a tracked Markdown file must resolve to a real path.
 
-    py tools/check_md_links.py                      # gate mode: exit 1 on any unresolved link
-    py tools/check_md_links.py --list               # every failure, grouped by cause
-    py tools/check_md_links.py --list --include-archive
-    py tools/check_md_links.py --fix                # DRY RUN: print what would change
-    py tools/check_md_links.py --fix --apply        # actually rewrite
+    uv run python tools/check_md_links.py                      # gate mode: exit 1 on any unresolved link
+    uv run python tools/check_md_links.py --list               # every failure, grouped by cause
+    uv run python tools/check_md_links.py --list --include-archive
+    uv run python tools/check_md_links.py --fix                # DRY RUN: print what would change
+    uv run python tools/check_md_links.py --fix --apply        # actually rewrite
 
 ⭐ WHY A GATE AND NOT A ONE-OFF SWEEP. A broken relative link is invisible to the person who wrote
 it: the author sees the target in the folder they are thinking about, and Markdown has no compiler.

@@ -1,7 +1,7 @@
 """Split the oldest entries of docs/dev-log.md into an archive file, byte-identical, on a DATE boundary.
 
-    py tools/docs_archive/split_devlog.py split <dev-log> <cut YYYY-MM-DD> <archive file> <header file> [--dry-run]
-    py tools/docs_archive/split_devlog.py verify <dev-log> <archive file>
+    uv run python tools/docs_archive/split_devlog.py split <dev-log> <cut YYYY-MM-DD> <archive file> <header file> [--dry-run]
+    uv run python tools/docs_archive/split_devlog.py verify <dev-log> <archive file>
 
 The log is newest first: a header, then entries headed `## YYYY-MM-DD ...` separated by `-----` lines, then an
 `## Older entries` section. `split` moves every entry dated before the cut -- a contiguous run just above

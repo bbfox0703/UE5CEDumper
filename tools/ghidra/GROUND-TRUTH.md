@@ -52,7 +52,7 @@ leaves `REPORT.md` describing a corpus that no longer exists) is unopposed by an
 
 ```sh
 bash tools/ghidra/sweep.sh UE4.27 UE5.7         # only tags matching these substrings
-py tools/ghidra/aggregate_sweep.py out/sweep    # -> out/sweep/REPORT.md
+uv run python tools/ghidra/aggregate_sweep.py out/sweep    # -> out/sweep/REPORT.md
 ```
 
 `sweep.sh` holds the truth table below in executable form — it is the source of truth; this file
@@ -62,7 +62,7 @@ is the explanation. Env knobs: `GHIDRA_HOME`, `GHIDRA_PROJS`, `SWEEP_OUT`, `SWEE
 > **`GHIDRA_PROJS` is machine-specific — set it before running anything here.** The corpus root
 > does not follow a clone. `sweep.sh:19` falls back to `D:/Tools/GHIDRA_Projs`, which is also where
 > it currently lives (internal NVMe, 63 `.rep` / 182.3 GB). Every `$GHIDRA_PROJS` in the commands
-> below means *yours*. Run `py tools/ghidra/preflight.py` first — it reports which projects it
+> below means *yours*. Run `uv run python tools/ghidra/preflight.py` first — it reports which projects it
 > actually found, instead of failing on a path written on someone else's disk. Recovery procedure
 > and the full keep/drop analysis: [docs/corpus-preservation.md](../../docs/corpus-preservation.md).
 
@@ -692,7 +692,7 @@ invisible and a modular build looks empty.
     ⚠ These are Epic's own builds, so they are Epic-stock by construction — good for engine truth,
     useless for questions about how a *licensee fork* or a third-party build behaves.
 
-0. **If the binary ships a PDB, skip Ghidra entirely** — `py tools/pe/pdb_globals.py <file.pdb>`
+0. **If the binary ships a PDB, skip Ghidra entirely** — `uv run python tools/pe/pdb_globals.py <file.pdb>`
    prints all five globals and a paste-ready `GS_TRUE=` line in about two seconds. It decodes the
    MSF publics stream itself (no deps), maps `(segment, offset)` through the PDB's own section
    headers, emits the `base|base+0x10` GObjects pair, and recovers GNames by disassembling
@@ -916,7 +916,7 @@ GS_TRUE="GObjects=1476ca920|1476ca910,GNames=1478e50c0,GWorld=1478cce58,SparseDe
 
 Modular builds export the globals, and `Genau::TrySymbolExport` enumerates every loaded module,
 so these resolve via `GetProcAddress` before any scan runs. Verified with
-`py tools/pe/pe_imports_exports.py exports <dll>`:
+`uv run python tools/pe/pe_imports_exports.py exports <dll>`:
 
 | Symbol | Exported by | Confirmed on |
 |---|---|---|

@@ -1,6 +1,6 @@
 """Triage a UE game .exe for its engine version BEFORE spending a Ghidra import on it.
 
-    py tools/pe/ue_version.py <exe> [<exe> ...]
+    uv run python tools/pe/ue_version.py <exe> [<exe> ...]
 
 Reads the compiled-in branch tag (`++UE4+Release-4.18` / `++UE5+Release-5.1`) out of the
 binary, in both UTF-16LE and ASCII. When present that tag is authoritative — it is the engine

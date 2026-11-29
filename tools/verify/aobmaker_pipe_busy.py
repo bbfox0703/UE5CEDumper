@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Hold \\.\pipe\AOBMakerCEBridge BUSY -- a server with ONE instance, occupied by our own client.
 
-    py tools/verify/aobmaker_pipe_busy.py --seconds 60
+    uv run python tools/verify/aobmaker_pipe_busy.py --seconds 60
 
 WHY THIS EXISTS. `[W1-PIPEBUSY-LOG]`: a BUSY pipe times out in .NET's
 `NamedPipeClientStream.ConnectAsync` exactly like an ABSENT one -- it waits for a free instance until

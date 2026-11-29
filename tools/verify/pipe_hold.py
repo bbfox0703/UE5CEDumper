@@ -1,6 +1,6 @@
 """Hold a game's pipe instances, and let a control file release them (register [PIPE-PER-PROCESS-2026-11-06] item 3).
 
-    py tools/verify/pipe_hold.py --pid P --count 6 --control out/row3/hold.ctl [--seconds 600]
+    uv run python tools/verify/pipe_hold.py --pid P --count 6 --control out/row3/hold.ctl [--seconds 600]
 
 Opens --count connections to the game's pipe and prints each one's own connection seq (pipe_clients, the entry marked
 self). Then it polls --control every 0.5 s for one word:

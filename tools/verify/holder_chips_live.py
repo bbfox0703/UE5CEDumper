@@ -9,7 +9,7 @@ holders it names, with no AI client and no prompt:
 They are child processes of this rig, because the DLL's owner is the client PROCESS: two connections of one process
 are one owner, and neither may be the window's.
 
-    py tools/verify/holder_chips_live.py [--pid N] [--seconds 60]
+    uv run python tools/verify/holder_chips_live.py [--pid N] [--seconds 60]
 
 What it does, printing get_holds after each step (exit 0 when every step answered as expected):
   1. the background client turns god mode on and sets world time dilation 0.5 and walk speed x1.5 (all if_free);
@@ -22,7 +22,7 @@ A step the window took over in the meantime (its OFF or Reset) is reported, not 
 
 Needs a game running a DLL that answers get_holds ([PIPE-PER-PROCESS-2026-11-06]); DumperTest Shipping is the fixture.
 
-    py tools/verify/holder_chips_live.py --experimental [--pid N] [--seconds 60]
+    uv run python tools/verify/holder_chips_live.py --experimental [--pid N] [--seconds 60]
 
 The verification register's holder-labels row 3: the experimental cards. With the UI's experimental switch on, the
 background client turns See-through on (seethrough_set) and takes Fly and Keep Foreground (if_free); seethrough_get_state
@@ -42,6 +42,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from host_python import host_python  # noqa: E402
 from pipe_client import PipeClient  # noqa: E402
 
 BACKGROUND_HOLDS = ("god_mode", "time:global", "movement:walk_speed")
@@ -70,7 +71,7 @@ def run_child(pid: int | None, background: bool) -> int:
 
 class Child:
     def __init__(self, pid: int | None, background: bool):
-        args = [sys.executable, __file__, "--child", "background" if background else "foreground"]
+        args = [host_python(), __file__, "--child", "background" if background else "foreground"]
         if pid:
             args += ["--pid", str(pid)]
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)

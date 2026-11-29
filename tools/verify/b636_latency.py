@@ -1,6 +1,6 @@
 r"""b636 — the static-native fast path really does bypass the game thread.
 
-    py tools/verify/b636_latency.py
+    uv run python tools/verify/b636_latency.py
 
 WHAT THE ROW ASKS, AND WHY A LATENCY NUMBER ALONE IS NOT ENOUGH
   `Mimic` short-circuits a UFunction tagged Native+Static straight to

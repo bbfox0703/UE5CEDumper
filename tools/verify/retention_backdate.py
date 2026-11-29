@@ -1,8 +1,8 @@
 r"""The 21-day age-based retention sweep, tested by MANUFACTURING backdated files.
 
-    py tools/verify/retention_backdate.py plant     # create the fixtures
-    py tools/verify/retention_backdate.py check     # judge what survived
-    py tools/verify/retention_backdate.py clean     # remove every fixture
+    uv run python tools/verify/retention_backdate.py plant     # create the fixtures
+    uv run python tools/verify/retention_backdate.py check     # judge what survived
+    uv run python tools/verify/retention_backdate.py clean     # remove every fixture
 
     Between plant and check, TRIGGER the sweep:  launch a game and inject the DLL.
     Sein runs both sweeps once per process, in Sein::RunRetentionSweep.

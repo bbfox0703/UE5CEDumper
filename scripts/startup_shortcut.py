@@ -41,12 +41,12 @@ SAFETY, and it is not decoration -- the Startup folder holds other programs' sho
     shortcut gives no feedback at all until the next sign-in
 
 Usage:
-  py scripts/startup_shortcut.py                 # STATUS (default) -- read-only
-  py scripts/startup_shortcut.py install
-  py scripts/startup_shortcut.py install --minimized
-  py scripts/startup_shortcut.py remove
-  py scripts/startup_shortcut.py --exe D:\path\UE5DumpUI.exe install
-  py scripts/startup_shortcut.py --startup-dir <dir> install    # see below
+  uv run python scripts/startup_shortcut.py                 # STATUS (default) -- read-only
+  uv run python scripts/startup_shortcut.py install
+  uv run python scripts/startup_shortcut.py install --minimized
+  uv run python scripts/startup_shortcut.py remove
+  uv run python scripts/startup_shortcut.py --exe D:\path\UE5DumpUI.exe install
+  uv run python scripts/startup_shortcut.py --startup-dir <dir> install    # see below
 
 --startup-dir points the whole thing at a different folder. It exists so the write path
 can be exercised in a temp directory during development: testing 'install' against the
@@ -276,7 +276,7 @@ def do_status(args):
     existing = read_shortcut(link)
     if existing is None:
         info("Not installed.")
-        print("\n  Install with:  py startup_shortcut.py install")
+        print("\n  Install with:  uv run python startup_shortcut.py install")
         return 2
 
     ok("Installed.")
@@ -335,7 +335,7 @@ def do_install(args):
        % (os.environ.get("USERNAME") or "this user"))
     if args.minimized:
         info("It will start minimized.")
-    print("\n  Remove with:  py startup_shortcut.py remove")
+    print("\n  Remove with:  uv run python startup_shortcut.py remove")
     return 0
 
 

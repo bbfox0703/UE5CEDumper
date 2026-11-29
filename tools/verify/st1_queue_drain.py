@@ -1,7 +1,7 @@
 r"""ST1 (docs/audit-2026-08-13-early-code-findings.md) steps 3 + 4 -- the queued request must NOT be
 drained by our own next call.
 
-    py tools/verify/st1_queue_drain.py
+    uv run python tools/verify/st1_queue_drain.py
 
 THE DEFECT IT GUARDS AGAINST. An invoke that times out stays QUEUED on purpose, with its own owned
 parameter copy, expecting a later drain. A drain gated only on "is the queue non-empty", inside

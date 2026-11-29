@@ -2,7 +2,7 @@
 """pe_scan_patterns.py — scan_patterns.java without Ghidra. Byte-identical output, from the PE.
 
     GS_TSV=patterns.tsv GS_TRUE="GObjects=1423422b0|..." GS_TAG=UE4.10-Game GS_OUT=out \\
-        py tools/ghidra/pe_scan_patterns.py <file.exe>
+        uv run python tools/ghidra/pe_scan_patterns.py <file.exe>
 
 WHY. The sweep's only inputs are image base, block map and bytes (see `pe_memory.py`), all of
 which a PE reader can supply. Dropping Ghidra from the sweep removes the JVM, the 12-15 min wall

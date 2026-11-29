@@ -1,9 +1,9 @@
 """Live check for [SCAN-EARLY-TRIGGER-CONTAINED]: a trigger_scan sent the moment the pipe answers must not fault.
 
-    py tools/verify/path_shape_live.py deploy <work dir>                  # dist\\proxy\\version.dll into the fixture
-    py tools/verify/scan_early_live.py <work dir> [launches] [exe] [--expect-sha <8-64 hex: a prefix of the SHA-256>]
+    uv run python tools/verify/path_shape_live.py deploy <work dir>                  # dist\\proxy\\version.dll into the fixture
+    uv run python tools/verify/scan_early_live.py <work dir> [launches] [exe] [--expect-sha <8-64 hex: a prefix of the SHA-256>]
                                                   # default 5 launches, the plain exe name
-    py tools/verify/path_shape_live.py undeploy <work dir>
+    uv run python tools/verify/path_shape_live.py undeploy <work dir>
 
 WHY. A trigger_scan ~1 s after launch runs the multi-module AOB fallback while the booting engine still loads and frees
 DLLs; reading one it has just freed logs 'RunScan: UNCAUGHT non-standard exception — contained' (docs/todo.md), so the

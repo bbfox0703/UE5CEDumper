@@ -1,7 +1,7 @@
 r"""[A2-CRC-PATH-LS]: read a scan log AS BYTES and judge the CrashReportClient line.
 
-    py tools/verify/l51_crc_line.py                       # Logs\ES2-Win64-Shipping\scan-0.log
-    py tools/verify/l51_crc_line.py <scan log path>       # any other file (a copy, an archive)
+    uv run python tools/verify/l51_crc_line.py                       # Logs\ES2-Win64-Shipping\scan-0.log
+    uv run python tools/verify/l51_crc_line.py <scan log path>       # any other file (a copy, an archive)
 
 WHY BYTES. The fix is about what Sein writes for a wide path with a character above 0xFF
 (EVERSPACE(TM) 2's U+2122). A cp950 console mangles that character, and a text-mode read

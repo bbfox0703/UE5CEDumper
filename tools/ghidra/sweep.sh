@@ -17,7 +17,7 @@
 # once and cannot drift between tools:
 #   SWEEP_SCRIPT=dump_blocks.java SWEEP_OUT=$PWD/out/blocks bash tools/ghidra/sweep.sh
 #
-# Afterwards:  py tools/ghidra/aggregate_sweep.py <SWEEP_OUT>
+# Afterwards:  uv run python tools/ghidra/aggregate_sweep.py <SWEEP_OUT>
 set -u
 
 GHIDRA_HOME="${GHIDRA_HOME:-D:/Tools/ghidra_12.1.2_PUBLIC}"
@@ -32,7 +32,7 @@ mkdir -p "$SWEEP_OUT"
 export _JAVA_OPTIONS="-Xmx$SWEEP_XMX"
 
 echo "== extracting patterns from Himmel.h =="
-py "$REPO/tools/ghidra/extract_patterns.py" "$REPO/dll/src/Himmel.h" "$SWEEP_OUT/patterns.tsv" || exit 1
+uv run python "$REPO/tools/ghidra/extract_patterns.py" "$REPO/dll/src/Himmel.h" "$SWEEP_OUT/patterns.tsv" || exit 1
 
 # ---------------------------------------------------------------------------------------------
 # The sweep table:  TAG | PROJECT | PROCESS-GLOB ('-' = every program) | GS_TRUE
@@ -167,7 +167,7 @@ ROWS=(
 # their previous sole oracle, is itself a Development build, which is why it looked version-shaped.
 #
 # All five values on all three rows are DOUBLE-derived and the two agree exactly:
-#   (1) `py tools/pe/pdb_globals.py <pdb>` — an MSF/S_PUB32 decode, validated by reproducing the
+#   (1) `uv run python tools/pe/pdb_globals.py <pdb>` — an MSF/S_PUB32 decode, validated by reproducing the
 #       UE4.23-Flying and UE5.8-StackOBot rows below/above byte-for-byte before being trusted here;
 #   (2) a full 151-pattern byte replay of Himmel.h against .text, which converges on the same VA
 #       for every target with ZERO contradicting candidates (GObjects n=6, GNames n=16, GWorld
@@ -511,5 +511,5 @@ fi
 
 echo
 echo "== sweep complete. Aggregate with:"
-echo "   py tools/ghidra/aggregate_sweep.py \"$SWEEP_OUT\""
+echo "   uv run python tools/ghidra/aggregate_sweep.py \"$SWEEP_OUT\""
 [ "$FAILED" -eq 0 ] || exit 1

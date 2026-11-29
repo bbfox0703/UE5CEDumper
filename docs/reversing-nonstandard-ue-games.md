@@ -53,8 +53,8 @@ touches. The ones in the **zero-init BSS tail** (a section whose `VirtualSize > 
 are runtime-filled globals — `GUObjectArray` is one.
 
 ```sh
-py -m pip install capstone pefile
-py tools/pe/disasm_function.py "<game>.exe" 0x147A604E0 0x14814D2F0   # candidate VAs
+# capstone and pefile come with the project environment (pyproject.toml)
+uv run python tools/pe/disasm_function.py "<game>.exe" 0x147A604E0 0x14814D2F0   # candidate VAs
 ```
 
 A tight cluster of `.data [BSS zero-init]` refs around one base = the `FUObjectArray` struct.
@@ -114,7 +114,7 @@ Cross-check: the field accesses in step 3 should line up against this base (e.g.
 
 - **Ghidra 12 dropped bundled Jython** — headless `.py` post-scripts fail with "Ghidra was not
   started with PyGhidra". Use Java GhidraScripts (the ones in `tools/ghidra/*.java`) or set up
-  PyGhidra. (The older `tools/ghidra/*.ghidra.py` scripts run via the pyghidra venv runners.)
+  PyGhidra. (The older `tools/ghidra/*.ghidra.py` scripts run via the `run_*_export.py` runners, whose headers give the pyghidra command.)
 - A **partial** Ghidra auto-analysis may not have created code→string references — then
   `find_gobjects.java` finds nothing and you must use the patternsleuth candidates + `find_callers`.
 - patternsleuth's `--disassemble-merged` only prints when a resolver returns exactly one value;

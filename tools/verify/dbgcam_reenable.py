@@ -1,8 +1,8 @@
 """[DBGCAM-58-REENABLE] Debug Camera Force ON -> OFF -> ON on a live game, under the condition that breaks it.
 
-    py tools/verify/dbgcam_reenable.py              # 3 GCs, then ON/OFF/ON/OFF through set_debug_camera
-    py tools/verify/dbgcam_reenable.py --gc 0       # no GC first (the ordering usually stays harmless)
-    py tools/verify/dbgcam_reenable.py --cycles 10  # more ON/OFF pairs after the first
+    uv run python tools/verify/dbgcam_reenable.py              # 3 GCs, then ON/OFF/ON/OFF through set_debug_camera
+    uv run python tools/verify/dbgcam_reenable.py --gc 0       # no GC first (the ordering usually stays harmless)
+    uv run python tools/verify/dbgcam_reenable.py --cycles 10  # more ON/OFF pairs after the first
 
 Headless, through the pipe: the UI must NOT be connected (pipe_client's own rule). Needs a game with a live
 UCheatManager -- a Development build (DumperTest58 Development: `launch_dumpertest.py dev58`, then `inject.py`).

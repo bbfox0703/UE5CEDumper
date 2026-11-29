@@ -26,7 +26,7 @@
     well against a script that never writes at all.
 
   RUNNING IT
-      lua scripts/tests/contract_check_test.lua
+      out/ce_lua53/lua53ce.exe scripts/tests/contract_check_test.lua
 ]]
 
 local SRC = (arg and arg[0] or ''):gsub('[^/\\]*$', '') .. '../../out/slotsym/get_gameengine.lua.txt'

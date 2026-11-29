@@ -1,6 +1,6 @@
 r"""PEHOOK step 3b — after a condemn, the off-thread direct call must be REFUSED, not attempted.
 
-    py tools/verify/pehook_3b_refusal.py
+    uv run python tools/verify/pehook_3b_refusal.py
 
 WHY THE STEP EXISTS (it is the one that guards an over-correction): re-arming detection without
 refusing the direct path makes the mis-detected case **worse** than not re-arming at all. Without

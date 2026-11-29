@@ -29,6 +29,33 @@ builds ≤696 in
 
 -----
 
+## 2026-11-29 (no build change) — The repo's Python runs through uv `[UV-PYTHON-2026-11-29]`
+
+- **Why:** the maintainer's PC has no system Python any more; uv manages it (3.12 by default). The `py` launcher, `pip` and
+  the system Lua 5.4 are gone. Nothing a user of the tool sees changes.
+- **Environment:** `pyproject.toml`, `uv.lock` and `.python-version` replace `requirements.txt`. They hold the four
+  packages the tracked scripts import (capstone, numpy, pefile, zstandard); the gates stay standard-library only.
+- **What no longer ran:** `build.ps1`'s identity guard threw without `py` / `python` on PATH, and its CE Lua host step
+  would have been skipped; `bootstrap.cmd` and `bootstrap.py` asked for the launcher; `sweep.sh` called it. `build.ps1`
+  takes uv first and a Python on PATH second (a CI runner has no uv); the bootstrap and `sweep.sh` need uv. The local-LLM
+  hook named `py.EXE`: `install` now writes uv's interpreter by path, because `uv run` answers its own failures with
+  exit 2, which blocks the tool call in a PreToolUse hook. **Each PC with the helper still has to run `install` once**,
+  then `join` in each joined repo; until then `status` says `hook=interpreter missing` and the game guard is off.
+- **A trap the change brought:** `.venv`'s python.exe is a launcher, so `Popen([sys.executable]).pid` is not the process
+  that runs the script. Eight rigs inject into that pid, compare it with the holder the DLL reports, or look it up; they
+  start the child with `host_python()` now, and a new gate (41 in all) refuses the old form. It named all eight before the
+  change and none after.
+- **Instructions:** 1167 commands in 400 files spell `uv run python`. Records are left as they were: this log, the archive,
+  the audit, design and eval documents, and the AV incident in working-lessons. A `py X` there is `uv run python X`.
+- **Lua:** the rigs name CE's own VM (`out/ce_lua53/lua53ce.exe`); nothing asks for a system Lua. Ghidra's pyghidra runs
+  from Ghidra's own wheels through uv (checked: it starts Ghidra 12.1.2).
+- **Review:** four narrow reviewers, 15 findings, all fixed before the push: a dead activated environment stopped
+  `build.ps1` and the bootstrap, uv's exit 2 read as the bootstrap's "verification failed", `genau_rip_ab` picked its
+  Python host by name (another session's Python, injected and then killed), and the rest was wording.
+- **Tests:** 41 gates, 0 failed; C# 8515 (1 skipped).
+
+-----
+
 ## 2026-11-25 (no build change) — Current Target has a test `[CPP-TEST-TARGET-GAP-2026-11-23]`
 
 - **What changes:** tests only. `edel_target_test` #includes `Edel.cpp` (Current Target) and drives its

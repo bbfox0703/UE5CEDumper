@@ -20,9 +20,9 @@ Two independent questions, and BOTH must pass:
      globals actually resolve, which is exactly what the corpus needs a PDB FOR.
 
 Usage:
-    py tools/pe/pdb_match.py <file.exe|file.pdb>          # partner is inferred by name
-    py tools/pe/pdb_match.py <file.exe> <file.pdb>        # explicit pair
-    py tools/pe/pdb_match.py --scan <directory>           # every exe/dll under it, recursively
+    uv run python tools/pe/pdb_match.py <file.exe|file.pdb>          # partner is inferred by name
+    uv run python tools/pe/pdb_match.py <file.exe> <file.pdb>        # explicit pair
+    uv run python tools/pe/pdb_match.py --scan <directory>           # every exe/dll under it, recursively
 
 Exit code 0 = every pair checked is USABLE, 1 = at least one is not.
 """
@@ -215,7 +215,7 @@ def check(exe, pdb):
     #             FNameDebugVisualizer::GetBlocks minus 0x10.
     #   GObjects- no public symbol pre-4.11 (function-local static; see pdb_globals' hint).
     #   Sparse  - genuinely absent before 4.23.
-    print("   VERDICT  USABLE — now run `py tools/pe/pdb_globals.py <pdb>` for the actual truth,")
+    print("   VERDICT  USABLE — now run `uv run python tools/pe/pdb_globals.py <pdb>` for the actual truth,")
     print("            and corroborate with tools/ghidra/replay_patterns.py (rule 4).")
     return True
 

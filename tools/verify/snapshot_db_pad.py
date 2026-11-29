@@ -1,8 +1,8 @@
 """Inspect, pad and unpad a game's snapshot DB -- the fixture for the snapshot size-cap rows.
 
-    py tools/verify/snapshot_db_pad.py rows  <PE>            # size, user_version, the last 8 snapshots
-    py tools/verify/snapshot_db_pad.py pad   <PE> --mb 600   # grow the DB past a Max-size cap (UI closed)
-    py tools/verify/snapshot_db_pad.py unpad <PE>            # drop the pad and VACUUM (UI closed)
+    uv run python tools/verify/snapshot_db_pad.py rows  <PE>            # size, user_version, the last 8 snapshots
+    uv run python tools/verify/snapshot_db_pad.py pad   <PE> --mb 600   # grow the DB past a Max-size cap (UI closed)
+    uv run python tools/verify/snapshot_db_pad.py unpad <PE>            # drop the pad and VACUUM (UI closed)
 
 <PE> is the hash in %LOCALAPPDATA%\\UE5CEDumper\\Snapshots\\snapshots.<PE>.db (view-0.log says `SnapshotStore: active
 DB -> ...`). For Review 7 rows R7-D-06 / R7-D-01: the capture's size poll compares db + wal against Max size, so a DB

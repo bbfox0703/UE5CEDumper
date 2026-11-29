@@ -1,8 +1,8 @@
 r"""`[A4-ASSESS-2026-09-09]` — which audit's scope could have contained each surviving line?
 
-    py tools/verify/audit_coverage.py timeline          # every production line, bucketed
-    py tools/verify/audit_coverage.py window LO..HI     # survivors of one audit's window
-    py tools/verify/audit_coverage.py blank LO..HI      # ...that no LATER audit doc names
+    uv run python tools/verify/audit_coverage.py timeline          # every production line, bucketed
+    uv run python tools/verify/audit_coverage.py window LO..HI     # survivors of one audit's window
+    uv run python tools/verify/audit_coverage.py blank LO..HI      # ...that no LATER audit doc names
 
 ⛔ WHY THIS EXISTS, AND WHAT IT CAN AND CANNOT SAY.
 The argument this tool automates: **a line still blamed into a commit range is a line no later

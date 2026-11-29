@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 r"""L55 `[W5-DENKEN-DEADGUARD]`: census every game function's walk_function_props, then diff two runs.
 
-    py tools/verify/l55_denken_census.py run  --label B --log-dir "%LOCALAPPDATA%\UE5CEDumper\Logs\DumperTest-Win64-Shipping"
-    py tools/verify/l55_denken_census.py diff out\l55\A.json out\l55\B.json
+    uv run python tools/verify/l55_denken_census.py run  --label B --log-dir "%LOCALAPPDATA%\UE5CEDumper\Logs\DumperTest-Win64-Shipping"
+    uv run python tools/verify/l55_denken_census.py diff out\l55\A.json out\l55\B.json
 
 WHY. 20448583 REMOVED a guard in Denken's native disassembler that was dead in every reachable
 state (`callsFollowed >= 1` whenever `depth > 0`). A dead guard has no live trigger by construction,

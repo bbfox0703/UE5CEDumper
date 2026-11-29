@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""[WALKCLASS-NOT-STRUCT] walk_class walks a class, a struct or a function, and refuses any other live object.
 
-    py tools/verify/walkclass_kind_live.py --pid <game pid>
+    uv run python tools/verify/walkclass_kind_live.py --pid <game pid>
 
 A liveness gate alone lets ANY live object through: a class freed by a level travel whose address now holds an actor
 would be walked as a class (an empty or made-up class, answered ok), and the Class/Struct panel's Enum rows would be

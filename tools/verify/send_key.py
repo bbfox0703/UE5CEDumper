@@ -1,8 +1,8 @@
 r"""Send one virtual key to the FOREGROUND window through SendInput, from Python.
 
-    py tools/verify/send_key.py esc            # also: enter, tab, f5, end, home, back, delete
-    py tools/verify/send_key.py esc --front UE5DumpUI   # bring that process's window forward first
-    py tools/verify/send_key.py --post UE5DumpUI --seq end back*20 text=777 enter
+    uv run python tools/verify/send_key.py esc            # also: enter, tab, f5, end, home, back, delete
+    uv run python tools/verify/send_key.py esc --front UE5DumpUI   # bring that process's window forward first
+    uv run python tools/verify/send_key.py --post UE5DumpUI --seq end back*20 text=777 enter
                                                # a sequence: keys, key*N, and text=... (typed as WM_CHAR)
 
 WHY. The computer-use `key` action's Escape can fail to reach the Live Walker cell editor: the

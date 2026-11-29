@@ -24,9 +24,9 @@ Mirrors `Genau::DetectVersionFromPEResource` (dll/src/Genau.cpp) in order -- `re
 ⚠ Keep in step with that function; a divergence here silently mis-plans a row. tier_triage.py and
 tier1_host_survey.py read through read_resource() for that reason, rather than each keeping a copy.
 
-    py pe_version_probe.py <exe> [<exe> ...]
-    py pe_version_probe.py --scan "D:\SteamLibrary\steamapps\common" [more roots]
-    py pe_version_probe.py --selftest      # the port against the C++ helper test's cases
+    uv run python pe_version_probe.py <exe> [<exe> ...]
+    uv run python pe_version_probe.py --scan "D:\SteamLibrary\steamapps\common" [more roots]
+    uv run python pe_version_probe.py --selftest      # the port against the C++ helper test's cases
 """
 import io, os, re, sys, ctypes, struct
 from ctypes import wintypes

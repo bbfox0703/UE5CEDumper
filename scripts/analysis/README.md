@@ -53,7 +53,7 @@ A fourth script needs no dump corpus at all — it reads installed games directl
    signal.
 4. Run the analyzer:
    ```bash
-   python scripts/analysis/analyze_dumps.py dump1.jsonl dump2.jsonl dump3.jsonl
+   uv run python scripts/analysis/analyze_dumps.py dump1.jsonl dump2.jsonl dump3.jsonl
    ```
    It counts game classes only: Blueprint classes and the game's own C++
    modules (`/Script/<GameModule>/`). `--include-engine` adds the engine's
@@ -162,7 +162,7 @@ cheat targets that don't surface in the Interesting Properties tab.
 
 1. Dump 3-5 games from your preferred genres
    (Export → Dump All Metadata).
-2. Run `python analyze_dumps.py your-dumps/*.jsonl`.
+2. Run `uv run python analyze_dumps.py your-dumps/*.jsonl`.
 3. Look at the **Top OWN property TOKENS (≥ 3 games)** section —
    tokens appearing across multiple of YOUR games but not in the
    existing category column are candidates the default table missed.
@@ -202,7 +202,7 @@ seconds instead of binary-searching offsets by hand.
 3. Dump again: `work/dump/<game>-post.jsonl`.
 4. Run the diff:
    ```bash
-   python scripts/analysis/diff_dumps.py <game>-pre.jsonl <game>-post.jsonl -o diff.md
+   uv run python scripts/analysis/diff_dumps.py <game>-pre.jsonl <game>-post.jsonl -o diff.md
    ```
 5. Read `diff.md`. For cheat-table fixing, the **Moved fields** and
    **Function signatures changed** sections are usually all you need,
@@ -211,7 +211,7 @@ seconds instead of binary-searching offsets by hand.
    Pass `--minimal` to suppress the added/removed lists and emit only
    those breaking-change sections:
    ```bash
-   python scripts/analysis/diff_dumps.py pre.jsonl post.jsonl --minimal -o break.md
+   uv run python scripts/analysis/diff_dumps.py pre.jsonl post.jsonl --minimal -o break.md
    ```
 
 ### Other flags
@@ -225,7 +225,7 @@ seconds instead of binary-searching offsets by hand.
   this after editing the script to confirm the diff logic still
   matches its specification:
   ```bash
-  python scripts/analysis/diff_dumps.py --self-test
+  uv run python scripts/analysis/diff_dumps.py --self-test
   ```
 
 ### What a dump cannot say is not reported as a change

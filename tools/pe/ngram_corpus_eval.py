@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Would a BIGGER n-gram index be a better one? Measured, per source set, on games it never saw.
 
-    py tools/pe/ngram_corpus_eval.py list    --roots D:/UE_Analyze_data
-    py tools/pe/ngram_corpus_eval.py scan    --roots D:/UE_Analyze_data --out out/ngram-eval
-    py tools/pe/ngram_corpus_eval.py analyze --out out/ngram-eval --curve 20
-    py tools/pe/ngram_corpus_eval.py build   --out out/ngram-eval --set all --thresholds 16 8
-    py tools/pe/ngram_corpus_eval.py verify  --out out/ngram-eval --set all --index <file>
-    py tools/pe/ngram_corpus_eval.py recon   --out out/ngram-eval --index <file> --minus <file> \
+    uv run python tools/pe/ngram_corpus_eval.py list    --roots D:/UE_Analyze_data
+    uv run python tools/pe/ngram_corpus_eval.py scan    --roots D:/UE_Analyze_data --out out/ngram-eval
+    uv run python tools/pe/ngram_corpus_eval.py analyze --out out/ngram-eval --curve 20
+    uv run python tools/pe/ngram_corpus_eval.py build   --out out/ngram-eval --set all --thresholds 16 8
+    uv run python tools/pe/ngram_corpus_eval.py verify  --out out/ngram-eval --set all --index <file>
+    uv run python tools/pe/ngram_corpus_eval.py recon   --out out/ngram-eval --index <file> --minus <file> \
                                              --binary <sha16> ...
 
 WHY THIS EXISTS. `aob_specificity.py` leans on an out-of-sample violation rate, and the question

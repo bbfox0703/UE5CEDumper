@@ -8,7 +8,7 @@ none of them a real UI or CE:
   - a BACKGROUND child process (an AI session's MCP server: "background": true on every request);
   - the CE mailbox, written with WriteProcessMemory (mailbox_poke.py's way; no Cheat Engine).
 
-    py tools/verify/dbgcam_ledger_live.py [--pid N]
+    uv run python tools/verify/dbgcam_ledger_live.py [--pid N]
 
 Needs a fixture where ToggleDebugCamera turns the camera both ways: DumperTest58 Development (UE 5.8). Below 5.8 the
 player's CheatManager's OFF is a no-op the DLL's set_debug_camera finishes with a controller swap, which a raw invoke
@@ -24,7 +24,7 @@ Checks (each printed ok / FAIL; exit 0 only when all pass):
   5. the mailbox's INVOKE_BY_NAME of ToggleDebugCamera names CE, off and on;
   6. clean-up: the foreground client's set_debug_camera OFF leaves the camera off and nobody's.
 
-    py tools/verify/dbgcam_ledger_live.py --busy-lock --suspend-name DumperTest58 [--pid N]
+    uv run python tools/verify/dbgcam_ledger_live.py --busy-lock --suspend-name DumperTest58 [--pid N]
 
 The verification register's "cards' holder labels" row 6, alone: with the game thread frozen (suspend.py, per
 thread), a second foreground client's set_debug_camera ON holds the camera's lock through its own game-thread wait;
@@ -33,7 +33,7 @@ TryChangeHoldAsCe): it answers within ONE invoke timeout, not two, and the DLL's
 ran unrecorded -- another writer was changing the debug camera". Resumed, the queued toggles run; the clean-up turns
 the camera off.
 
-    py tools/verify/dbgcam_ledger_live.py --ui-queued --suspend-name DumperTest58 [--seconds 40] [--pid N]
+    uv run python tools/verify/dbgcam_ledger_live.py --ui-queued --suspend-name DumperTest58 [--seconds 40] [--pid N]
 
 The register's holder-labels row 5, with the UE5DumpUI window connected and its Teleport tab on the Debug Camera card:
 A, the game thread frozen, a background client's set_debug_camera ON answers -5 and get_holds reads it pending, held

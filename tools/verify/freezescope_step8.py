@@ -1,8 +1,8 @@
 """FREEZESCOPE step 8 - a PRE-CONTRACT-3 freeze script must still run, and stay EXACT-CLASS.
 
-    py tools/verify/freezescope_step8.py spawn [--count 30]
-    py tools/verify/freezescope_step8.py read
-    py tools/verify/freezescope_step8.py verdict --phase arm|control [--value 9999]
+    uv run python tools/verify/freezescope_step8.py spawn [--count 30]
+    uv run python tools/verify/freezescope_step8.py read
+    uv run python tools/verify/freezescope_step8.py verdict --phase arm|control [--value 9999]
 
 THE ROW (step 8, the backward-compatibility control): *"tick an older saved `.CT` whose freeze
 script predates contract 3 -> it still runs and still holds its exact-class pool. The flag defaults

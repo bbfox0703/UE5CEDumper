@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Change-time aid: which comments ELSEWHERE name a symbol this diff touches?
 
-    py tools/verify/comment_impact.py                 # working tree (staged + unstaged) vs HEAD
-    py tools/verify/comment_impact.py --staged        # the index only -- run it before `git commit`
-    py tools/verify/comment_impact.py --rev HEAD      # one commit (rev^..rev)
-    py tools/verify/comment_impact.py --range A..B    # a span, e.g. a PR: origin/main..dev
-    py tools/verify/comment_impact.py --docs          # also search docs/*.md (specs enumerate too)
-    py tools/verify/comment_impact.py --max-hits 25   # a symbol named by more blocks than this is "broad"
-    py tools/verify/comment_impact.py --selftest
+    uv run python tools/verify/comment_impact.py                 # working tree (staged + unstaged) vs HEAD
+    uv run python tools/verify/comment_impact.py --staged        # the index only -- run it before `git commit`
+    uv run python tools/verify/comment_impact.py --rev HEAD      # one commit (rev^..rev)
+    uv run python tools/verify/comment_impact.py --range A..B    # a span, e.g. a PR: origin/main..dev
+    uv run python tools/verify/comment_impact.py --docs          # also search docs/*.md (specs enumerate too)
+    uv run python tools/verify/comment_impact.py --max-hits 25   # a symbol named by more blocks than this is "broad"
+    uv run python tools/verify/comment_impact.py --selftest
 
 WHY ([COMMENT-INTEGRITY-2026-09-26], docs/comment-integrity-eval.md). The commonest cause of a stale comment is
 ADDITIVE DRIFT: a commit adds a caller / field / pipe key / enum value, and the comment that LISTS them -- in another
