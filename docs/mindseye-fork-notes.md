@@ -85,7 +85,7 @@ offset tables. Everything else is derived at runtime.
 
 ## Re-derivation playbook
 
-All three steps run **offline against the exe**, with the game closed. Needs `pip install capstone`.
+All three steps run **offline against the exe**, with the game closed. capstone comes with the project environment (`pyproject.toml`).
 
 ### 0. Confirm the anchors survived
 

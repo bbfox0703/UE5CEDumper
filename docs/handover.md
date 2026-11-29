@@ -705,7 +705,8 @@ This is one of the two PCs — `%COMPUTERNAME%` says which. Things that are true
   the source" does not prove "fixed in 7.7".
 * Siblings: `D:\Github\AOBMaker` (the CE plugin), `D:\Github\CrimsonAtomtic` (AOT reference).
 * **A local LLM, installed once per machine.** `uv run python tools/llm/ollama_local.py status` says whether THIS
-  PC has one (`ready`) or not (`disabled`: nothing to do). The installed copy, the model tag and the
+  PC has one (`ready`) or not (`disabled`: nothing to do). `hook=` must read `ok`: `interpreter missing` (a hook that
+  still names a removed Python) means the game guard is off until the user re-runs `install`. The installed copy, the model tag and the
   joined-repo list live in `%LOCALAPPDATA%\claude-local-llm\` and the game-VRAM hook in the USER-level
   `~/.claude/settings.json` (every repo's sessions), never in the repo. Installing, and how any other
   repo joins or leaves: [tools/llm/README.md](../tools/llm/README.md).
@@ -715,7 +716,8 @@ read [`dev-log.md`](dev-log.md) newest-first: a build number either PC has consu
 reuse one. ⛔ **Build 3262 is BURNED** (it came to name three different binaries) and must not be
 re-used as a version. When the other machine syncs, it needs
 `git submodule update --init vendor/minhook vendor/zydis` and a fresh `-Mode Publish`; none of the
-`dist/` artifacts travel.
+`dist/` artifacts travel. Since 2026-11-29 it also needs uv (`winget install --id astral-sh.uv --exact`), and a PC with
+the local LLM needs `uv run python tools/llm/ollama_local.py install` once, then `join` in each joined repo.
 
 ⚠ **Skia/HarfBuzz are pinned to what Avalonia was built against** (3.119.4 / 8.3.1.3) and two guards
 enforce it. **Do not "update all packages" past them** — that is what crashed the UI.

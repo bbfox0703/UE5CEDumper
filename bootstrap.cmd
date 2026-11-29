@@ -9,7 +9,8 @@
 ::
 :: Reasoning for every tool: docs\toolchain.md
 ::
-::   bootstrap.cmd                     detect and report, install NOTHING (default)
+::   bootstrap.cmd                     detect and report, install NOTHING (default). uv fetches its own
+::                                     Python 3.12 to run the check with, if the machine has none.
 ::   bootstrap.cmd --dry-run           print the exact commands it would run
 ::   bootstrap.cmd --install           install the missing pieces (some need an elevated shell)
 ::   bootstrap.cmd --verify            ...and run the gates afterwards
@@ -24,4 +25,9 @@ where uv >nul 2>&1 || (
   echo(
   exit /b 10
 )
-uv run --no-project --python 3.12 python "%~dp0tools\bootstrap.py" %*
+:: An environment this shell has activated is not the one to check with, and a dead one would stop uv. uv's own
+:: failure exits 2, which has another meaning here (docs\toolchain.md section 11), so uv is tried first.
+setlocal
+set "VIRTUAL_ENV="
+uv run --no-project --no-config --python 3.12 python -c "" || exit /b 10
+uv run --no-project --no-config --python 3.12 python "%~dp0tools\bootstrap.py" %*

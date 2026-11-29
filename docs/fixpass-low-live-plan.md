@@ -1060,7 +1060,7 @@ Decided 2026-09-22. Sources in `tools/ue-sample/`; acceptance values in `tools/u
 
 **Steps:**
 
-1. STEP 1 (Live Walker). Launch+inject DumperTest Shipping; start dist\UE5DumpUI.exe (py subprocess, never PowerShell); `uv run python tools/verify/front_window.py front UE5DumpUI`; click Connect; header reads 'Connected — UE504 (N objects)'.
+1. STEP 1 (Live Walker). Launch+inject DumperTest Shipping; start dist\UE5DumpUI.exe (a Python subprocess, never PowerShell); `uv run python tools/verify/front_window.py front UE5DumpUI`; click Connect; header reads 'Connected — UE504 (N objects)'.
 2. Instances tab -> find class DumperTestActor -> 'Open in Live Walker' (en.axaml:312) on the non-Default__ row. Confirm the 'Parent ↑' button and the 'Outer:' row (Level / PersistentLevel / address) are visible. Do NOT root at UWorld — HasParent is false there (todo.md:5083: X5's live PASS was rooted at UWorld and could not see this).
 3. Click 'Find Refs' and wait for the references header ('References to <name> (N)' or '(none found)').
 4. Expand the 'Functions' expander; type `Spawn` in its 'Filter by name...' box; the counter reads '<n> shown' with n>0.
@@ -1155,7 +1155,7 @@ Decided 2026-09-22. Sources in `tools/ue-sample/`; acceptance values in `tools/u
 **Steps:**
 
 1. In A (same UI session throughout): Class Pivot -> 'Snapshot:' combo = an OLDER snapshot (not the newest); tick a non-default set in '🔍 Suggest targets' (e.g. the oldest two). Snapshot tab (Mode: Diff): Old = oldest, New = middle; switch Mode to 'Group (Multiple Values)': 'Snapshot:' = oldest, 'Compare with:' = middle. SPC Query tab: tick a non-default pair (e.g. untick the newest). Note the Ids/labels.
-2. Kill A (py taskkill). Launch B (shipping58), inject, click Connect in the SAME UI. view-0.log gains 'SnapshotStore: active DB -> …snapshots.<B-pe>.db'.
+2. Kill A (taskkill from `uv run python -c`). Launch B (shipping58), inject, click Connect in the SAME UI. view-0.log gains 'SnapshotStore: active DB -> …snapshots.<B-pe>.db'.
 3. Check B: Class Pivot 'Snapshot:' = B's newest; Suggest-targets ticks = B's two newest; the class list shows B's classes (DumperTest58Actor present, DumperTestActor absent) with status '{N} classes — filter + pick one to pivot.  (…)'. Snapshot tab: Old = B's 2nd-newest usable, New = B's newest usable; Group 'Snapshot:' = B's newest usable, 'Compare with:' empty. SPC: B's two newest ticked (first-visit default).
 4. Step 3 (same-game SetEngineState on B): Extra Scan is not offered on DumperTest58 (all pointers found). Re-tick non-default picks in all three tabs on B, then either (a) click Disconnect then Connect on the still-running B (ApplyEngineState -> SetEngineState, same PeHash), or (b) System tab UE-version Override combo -> the detected version, then back to 'Auto' (RescanApplied fan-out, MainWindowViewModel.cs:721-737). All B picks survive.
 5. Step 4 (W1-PIVOT-LOADCTS): in Class Pivot switch 'Snapshot:' to another B snapshot not yet class-loaded this session and immediately pick a class from the still-visible list; the class list must then refresh to the NEW snapshot's classes (status '{N} classes — …', not stuck on 'Loading fields…' / the old list). See traps: live window is ~ms.

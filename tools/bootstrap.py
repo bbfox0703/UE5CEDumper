@@ -560,7 +560,7 @@ def main(argv=None):
     if a.dry_run:
         print("\n(dry run — nothing was installed)")
 
-    installed_any = False
+    installed_any = refreshed = False
     if a.install and (missing_req or missing_opt):
         needs_admin = [t for t in missing_req if t.install and "ADMIN" in t.note]
         if needs_admin and not is_admin():
@@ -577,9 +577,11 @@ def main(argv=None):
             rc, _ = run(t.install, timeout=3600, shell=True)
             print(f"   rc={rc}")
             installed_any = True
+            # A later row may run what this one installed (uv, then `uv python install`).
+            refreshed = refresh_path()
         if installed_any:
-            print("\n>> refreshing PATH from the registry...")
-            if refresh_path():
+            print("\n>> PATH refreshed from the registry after each install")
+            if refreshed:
                 print("   done — re-run with --check to confirm.")
             else:
                 print("   ⚠ could not refresh. OPEN A NEW SHELL and re-run --check; this "

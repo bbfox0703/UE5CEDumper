@@ -21,7 +21,7 @@ THE FORMAT, taken from this repo's own writer (`ui/UE5DumpUI/Services/UsmapExpor
                       uint16 schemaIdx, uint8 arrayDim, int32 nameIdx, type-descriptor)
 
 Compression 0 (what our writer emits) and 3 (ZStandard, what Dumper-7's MappingGenerator
-emits by default per its `Settings.h`) are both handled; 3 needs `pip install zstandard`.
+emits by default per its `Settings.h`) are both handled; 3 needs zstandard, from the project environment.
 
 ⭐ THE CENSUS CLI IS AN ANTI-SELF-COMPARISON GUARD, not decoration. Two usmaps of the same
 fixture differ only by a filename suffix and sit in the same directory, so passing the same

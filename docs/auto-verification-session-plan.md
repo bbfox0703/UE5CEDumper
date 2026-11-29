@@ -1088,7 +1088,7 @@ Where a cheaper step exists, the last column says so — that is the row to run 
 
 ⚠ **Derived from the table above, never hand-edited.** The previous revision of this block summed to
 **40** while the table already had 45 rows — it was not updated when rows 41–45 were appended. Re-run:
-`py -c` over `## 10.`, matching `^\|\s*(\d+)\s*\|.*?\|\s*\*\*([ABCD])\*\*\s*\|` and counting by group 2.
+`uv run python -c` over `## 10.`, matching `^\|\s*(\d+)\s*\|.*?\|\s*\*\*([ABCD])\*\*\s*\|` and counting by group 2.
 
 | cat | count | items |
 |---|---|---|

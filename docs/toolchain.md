@@ -9,7 +9,7 @@ and you want to know whether you actually care.
 > bootstrap.cmd
 > ```
 > It needs `uv` and nothing else (`winget install --id astral-sh.uv --exact`). It runs
-> `tools/bootstrap.py --check` — it installs nothing and prints a table of what you
+> `tools/bootstrap.py --check` — it installs nothing (uv fetches its own Python 3.12 to run it, if there is none) and prints a table of what you
 > have and what you are missing. Add `--install` once you have read what it intends to do.
 >
 > | | |
@@ -149,7 +149,9 @@ reported as the other one.
 - **A one-off package:** `uv run --with <pkg> python <script>`. **A package a tracked script imports:** `uv add <pkg>`,
   and commit `pyproject.toml` with `uv.lock`. A command-line tool: `uvx <tool>` (`uvx git-filter-repo`).
 - **`--no-project`** for a script that belongs to no project, or runs from any repository: without it uv syncs (and, for a
-  Rust extension, builds) whatever project the current folder is in. The local-LLM helper's commands use it.
+  Rust extension, builds) whatever project the current folder is in. It still obeys that folder's `.python-version`, so
+  add `--python 3.12`, as the local-LLM helper's commands do -- and an ACTIVATED environment: a dead one (its Python
+  removed) stops `uv run --no-project` with exit 2, so deactivate it. Plain `uv run python` in the repository ignores it.
 - **`.venv\Scripts\python.exe` is a launcher.** It starts uv's python.exe as a child, so
   `subprocess.Popen([sys.executable, ...]).pid` is not the process that runs the script. A rig that injects into that
   pid, or compares it, uses `host_python()` (`tools/verify/host_python.py`, a gate). The exit code and a kill pass through.

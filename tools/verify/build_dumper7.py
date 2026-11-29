@@ -29,7 +29,7 @@ changes that -- patching a vendored third party's defaults is how a comparison s
 comparison against the real tool. Clean that folder up afterwards.
 
 ⚠ ITS OUTPUT IS ZSTANDARD-COMPRESSED (compression byte 3) where ours is 0. `usmap_reader.py`
-handles both (`pip install zstandard`); a reader that assumes 0 reports an empty file rather
+handles both (zstandard comes with the project environment); a reader that assumes 0 reports an empty file rather
 than an error.
 """
 import argparse

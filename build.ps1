@@ -536,10 +536,12 @@ function Get-Sha256Hex([string]$Path) {
 
 # The command that runs one of the repo's Python tools, as an array: the executable, then its leading arguments.
 # uv when the machine has it, because the project's Python is uv's and a machine can hold no other
-# (docs/toolchain.md section 3). --no-project: the tools this script runs import the standard library only, so a
-# build never waits for a package sync. A CI runner has no uv and an interpreter on PATH instead. Empty = neither.
+# (docs/toolchain.md section 3). --project: this repository's .python-version and .venv, whatever folder the build
+# is started from and whatever environment the shell has activated -- with --no-project a dead activated one stops uv.
+# --no-sync: the tools this script runs import the standard library only, so a build never waits for a package sync.
+# A CI runner has no uv and an interpreter on PATH instead. Empty = neither.
 function Get-RepoPython() {
-    if (Get-Command uv -ErrorAction SilentlyContinue) { return ,@('uv', 'run', '--no-project', 'python') }
+    if (Get-Command uv -ErrorAction SilentlyContinue) { return ,@('uv', 'run', '--project', $ROOT_DIR, '--no-sync', 'python') }
     $exe = @('py','python','python3') | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
     if ($exe) { return ,@($exe) }
     return ,@()

@@ -36,10 +36,11 @@ builds ≤696 in
 - **Environment:** `pyproject.toml`, `uv.lock` and `.python-version` replace `requirements.txt`. They hold the four
   packages the tracked scripts import (capstone, numpy, pefile, zstandard); the gates stay standard-library only.
 - **What no longer ran:** `build.ps1`'s identity guard threw without `py` / `python` on PATH, and its CE Lua host step
-  would have been skipped; `bootstrap.cmd` and `bootstrap.py` asked for the launcher; `sweep.sh` called it. They take uv
-  first; a CI runner without uv keeps its own Python. The local-LLM hook named `py.EXE`: `install` now writes uv's
-  interpreter by path, because `uv run` answers its own failures with exit 2, which blocks the tool call in a
-  PreToolUse hook.
+  would have been skipped; `bootstrap.cmd` and `bootstrap.py` asked for the launcher; `sweep.sh` called it. `build.ps1`
+  takes uv first and a Python on PATH second (a CI runner has no uv); the bootstrap and `sweep.sh` need uv. The local-LLM
+  hook named `py.EXE`: `install` now writes uv's interpreter by path, because `uv run` answers its own failures with
+  exit 2, which blocks the tool call in a PreToolUse hook. **Each PC with the helper still has to run `install` once**,
+  then `join` in each joined repo; until then `status` says `hook=interpreter missing` and the game guard is off.
 - **A trap the change brought:** `.venv`'s python.exe is a launcher, so `Popen([sys.executable]).pid` is not the process
   that runs the script. Eight rigs inject into that pid, compare it with the holder the DLL reports, or look it up; they
   start the child with `host_python()` now, and a new gate (41 in all) refuses the old form. It named all eight before the
@@ -48,6 +49,9 @@ builds ≤696 in
   the audit, design and eval documents, and the AV incident in working-lessons. A `py X` there is `uv run python X`.
 - **Lua:** the rigs name CE's own VM (`out/ce_lua53/lua53ce.exe`); nothing asks for a system Lua. Ghidra's pyghidra runs
   from Ghidra's own wheels through uv (checked: it starts Ghidra 12.1.2).
+- **Review:** four narrow reviewers, 15 findings, all fixed before the push: a dead activated environment stopped
+  `build.ps1` and the bootstrap, uv's exit 2 read as the bootstrap's "verification failed", `genau_rip_ab` picked its
+  Python host by name (another session's Python, injected and then killed), and the rest was wording.
 - **Tests:** 41 gates, 0 failed; C# 8515 (1 skipped).
 
 -----

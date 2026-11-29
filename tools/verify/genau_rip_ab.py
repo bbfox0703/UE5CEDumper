@@ -131,7 +131,9 @@ def run_side(side, host):
     # Notepad++ (and many GUI apps) are single-instance relaunchers: the process we
     # spawned hands off and exits, so Popen's pid is already dead and Toolhelp fails
     # with a bare Win32 299 that reads like a permissions problem.
-    pid = _pid_by_name(exe_name)
+    # The Python sleeper never hands off, and its name is also this rig's and every other session's
+    # Python: looked up by name it would inject into, and then kill, one of those.
+    pid = (p.pid if p.poll() is None else None) if exe is None else _pid_by_name(exe_name)
     if pid is None:
         raise SystemExit(f"genau_ab: FAILED -- no live {exe_name} five seconds after launch")
     if pid != p.pid:

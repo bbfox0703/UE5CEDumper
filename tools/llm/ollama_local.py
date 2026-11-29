@@ -18,7 +18,8 @@ r"""Local Ollama helper for Claude Code sessions: opt-in per machine, a no-op ev
     uv run python tools/llm/ollama_local.py --selftest           # pure-logic controls: no network, no processes
 
 After `install`, every command above also runs as the MACHINE copy, from any repo:
-    uv run --no-project python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status        (PowerShell: $env:LOCALAPPDATA)
+    uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status
+                                                      (PowerShell: $env:LOCALAPPDATA)
 `setup --model TAG` / `setup --remove` are the version-1 names of install / uninstall.
 
 WHEN to use it is the skill's business: .claude/skills/local-llm/SKILL.md. How ANOTHER repo adopts it

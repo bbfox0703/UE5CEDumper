@@ -42,7 +42,7 @@ applies from the next session.
 rest of the machine config:
 
 ```bash
-uv run --no-project python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" install --min-free-vram-mb 12000
+uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" install --min-free-vram-mb 12000
 ```
 
 `status` shows what the free-VRAM check uses (`vram=`): the GPU, its free MiB, and the need as
@@ -58,13 +58,13 @@ joined repo.
 Run in the repo, with the machine copy (so the repo needs nothing of its own):
 
 ```bash
-uv run --no-project python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" join
+uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" join
 ```
 ```bash
-uv run --no-project python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" leave
+uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" leave
 ```
 ```bash
-uv run --no-project python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" repos
+uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" repos
 ```
 
 `join` writes `.claude/skills/local-llm/SKILL.md` and records the repo in the machine's list; `leave`
@@ -94,8 +94,8 @@ replaces it). `leave` refuses the source repo and leaves a foreign skill file un
 
 ## For a Claude session in another repo that has just read this page
 
-1. `uv run --no-project python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status` in Git Bash, or
-   `uv run --no-project python "$env:LOCALAPPDATA/claude-local-llm/ollama_local.py" status` in PowerShell. A "can't open file"
+1. `uv run --no-project --python 3.12 python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status` in Git Bash, or
+   `uv run --no-project --python 3.12 python "$env:LOCALAPPDATA/claude-local-llm/ollama_local.py" status` in PowerShell. A "can't open file"
    error naming `%LOCALAPPDATA%\claude-local-llm\...` means the machine has no install: installing is
    the **user's** call, from a checkout of this repo, and needs a model tag the user names. (If the path
    in the error starts at a drive root, `X:\claude-local-llm\...`, the variable did not expand: use the
