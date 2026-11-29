@@ -7,7 +7,7 @@ DllMain cannot start until the loader lock is released, so that log line not bei
 the auto-start thread's own first line means **the loader lock was never released**. This tool
 answers *which thread is holding it and where*, which is the part reasoning cannot supply.
 
-    py tools/verify/hang_dump.py --wait-for Octopath_Traveler-Win64-Shipping.exe --after 25
+    uv run python tools/verify/hang_dump.py --wait-for Octopath_Traveler-Win64-Shipping.exe --after 25
 
 Waits for the process to appear, sleeps `--after` seconds so the hang is established, writes
 `out/hang-<name>-<pid>.dmp`, then prints a per-thread module census of the stacks.
@@ -228,7 +228,7 @@ def main() -> int:
         return 1
     print(f"  wrote {out} ({os.path.getsize(out):,} bytes)")
     census(out)
-    print(f"\nDump kept at {out} — re-analyse with:  py tools/verify/hang_dump.py --census {out}")
+    print(f"\nDump kept at {out} — re-analyse with:  uv run python tools/verify/hang_dump.py --census {out}")
     return 0
 
 

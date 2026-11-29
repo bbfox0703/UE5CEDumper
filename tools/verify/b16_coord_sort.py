@@ -2,9 +2,9 @@
 EXERCISE the Group and Map sort columns, and predict every order so the screen can
 be read.
 
-    py b16_coord_sort.py stage      # back up + write the designed dataset
-    py b16_coord_sort.py predict    # print the predicted orders only
-    py b16_coord_sort.py restore    # put the original file back
+    uv run python b16_coord_sort.py stage      # back up + write the designed dataset
+    uv run python b16_coord_sort.py predict    # print the predicted orders only
+    uv run python b16_coord_sort.py restore    # put the original file back
 
 WHY STAGING IS THE WHOLE JOB. The shipped file has `group` EMPTY on all five
 entries and `map` IDENTICAL on all five, so neither column can order anything on

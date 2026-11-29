@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Live check for [LISTINSTANCES-KEEPS-TEMPLATES] (mailbox contract 8): no write pool lists a TEMPLATE.
 
-    py tools/verify/listinstances_templates_live.py [--process DumperTest] [--value 777] [--baseline <summary.json>]
+    uv run python tools/verify/listinstances_templates_live.py [--process DumperTest] [--value 777] [--baseline <summary.json>]
 
 Written for the verification-register row [LISTINSTANCES-KEEPS-TEMPLATES]. With it, the mailbox's
 CMD_LIST_INSTANCES (exact and derived scope) and the pipe's force_field pool (Solide) never hold a TEMPLATE: a class

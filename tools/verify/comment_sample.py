@@ -1,6 +1,6 @@
 """Deterministic stratified sample of substantive comment blocks (>= 3 consecutive comment lines).
 
-    py tools/verify/comment_sample.py [seed]      # default seed 20260926 -> out/comment_audit/sample.json
+    uv run python tools/verify/comment_sample.py [seed]      # default seed 20260926 -> out/comment_audit/sample.json
 
 The sample judged for docs/comment-integrity-eval.md (90 blocks, 30 per stratum). Re-run with a NEW seed to
 track the stale rate over time; the same seed reproduces the 2026-09-26 sample while the files are unchanged.

@@ -1,6 +1,6 @@
 r"""Live check of Live Funcs' Hide per-frame: the DLL leaves the per-frame functions out BEFORE the fetch limit.
 
-    py tools/verify/livefuncs_hide_per_frame.py --label <game> [--record-s 10] [--limit 64]
+    uv run python tools/verify/livefuncs_hide_per_frame.py --label <game> [--record-s 10] [--limit 64]
 
 `[LIVEFUNCS-HIDE-PERFRAME]` `pe_profile_get` takes `skip_per_frame` and answers `per_frame_hidden`. On the game whose
 DLL is serving the pipe (one game at a time, never while the UI holds the pipe), this records once, then fetches the

@@ -1,6 +1,6 @@
 r"""A11 step 4 — for a TSet/TMap, the ALLOCATION BIT is the only witness that an element is gone.
 
-    py tools/verify/a11_step4_sparsebit.py     (DumperTest dev running + injected, no UI)
+    uv run python tools/verify/a11_step4_sparsebit.py     (DumperTest dev running + injected, no UI)
 
 WHY THE BIT IS THE ONLY WITNESS. A freed sparse slot is refilled at the identical address and the
 old bytes are usually still there, so re-reading the candidate's address returns the same value it

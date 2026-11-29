@@ -1,6 +1,6 @@
 r"""Solide L2 — `Force → null` on a SOFT pointer must REFUSE, loudly and without leaving a job behind.
 
-    py tools/verify/solide_l2_weakptr.py     (DumperTest dev running + injected, no UI)
+    uv run python tools/verify/solide_l2_weakptr.py     (DumperTest dev running + injected, no UI)
 
 ⚠ WHY A SOFT POINTER, NOT A WEAK ONE (`[VND583-DOC D7-04]`, 2026-09-24). Zeroing a weak pointer does
 not make the field point at GObjects[0]: SerialNumber 0 is UE's explicit null in every UE version. So an

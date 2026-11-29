@@ -98,7 +98,7 @@ backlog moves here **byte-identical** ([`working-lessons.md`](working-lessons.md
    ✅ in its own table. When you tick a sub-step, fix the heading in the same edit.
 5. **If the row came from the audit #5 register, tick every individual row** in the audit doc
    ([`audit-2026-08-13-early-code-findings.md`](audit-2026-08-13-early-code-findings.md)), not just
-   the grouped one, and run `py tools/check_audit_register.py`. ⚠ **Many rows are already ✅ there** — in the audit doc ✅ means
+   the grouped one, and run `uv run python tools/check_audit_register.py`. ⚠ **Many rows are already ✅ there** — in the audit doc ✅ means
    *the fix shipped*, which is usually years-old news by the time the live check runs. Check before
    editing; a live PASS adds nothing to a ticked row.
 6. **Archive closed sections only byte-identical.** Closed sections lifted out of "Pending live-game
@@ -110,7 +110,7 @@ backlog moves here **byte-identical** ([`working-lessons.md`](working-lessons.md
    git. Not into memory files, which do not.
 8. **`dev-log.md` is append-only, newest first** — never edit a past entry, even to fix a stale
    number. Add a new `(later)` entry for the same day instead; the file already does this.
-9. `py tools/check_all.py`, then commit — one commit per closed item (working-lessons §7.3).
+9. `uv run python tools/check_all.py`, then commit — one commit per closed item (working-lessons §7.3).
 
 -----
 
@@ -1052,7 +1052,7 @@ dll_helpers_test `RESCANPLAN` / `RESCANAPPLY` / `NAMEORDER`, `RescanReinitSource
 12 mutations caught. No shipped title is known to reach it.
 
 1. ✅ **Staged on DumperTest Shipping** (2026-11-20; `tools/verify/staging/rescan-decoy-reinit.json`, staged DLL sha
-   `c9a925745206904a` from `6eb08999`; `py tools/verify/rescan_decoy_live.py --process DumperTest-Win64-Shipping`).
+   `c9a925745206904a` from `6eb08999`; `uv run python tools/verify/rescan_decoy_live.py --process DumperTest-Win64-Shipping`).
    Init published a decoy built from the real FUObjectArray (`Objects=0`, probe `no-guid-or-vector-struct`); rescan
    replaced, 13 candidates in 13.5 s; apply `replaced` with the real array `0x7FF634EEA450`, 24,530 objects, offsets
    validated, UE 504, exactly one more `ValidateAndFixOffsets: Starting`, the scan log's `Rescan: GObjects` line; a
@@ -1345,7 +1345,7 @@ pipe**, so injecting the current DLL afterwards is a no-op — the second instan
 `LoadLibraryW` merely bumps a refcount. Everything measured is then the OLD binary, silently.
 `PipeClient.assert_build()` does catch it, but only after the launch has been spent.
 
-⇒ **Refresh before measuring**: `py tools/verify/proxy_refresh.py refresh "<folder substring>"`,
+⇒ **Refresh before measuring**: `uv run python tools/verify/proxy_refresh.py refresh "<folder substring>"`,
 which backs the old file up to `out/proxy-backups/` with size + SHA-256 verified before it
 overwrites, refuses while the game is running, and refuses a needless write when already current.
 
@@ -1490,14 +1490,14 @@ stated facts are false here**. Each cost, or would have cost, a launch.*
 * **Light Maze, UE 5.0.3** (`D:\SteamLibrary\steamapps\common\Light Maze\`) — a UE5 title **below** 5.3, so it is a sharper A1 negative control than OCTOPATH: it separates "pre-5.3" from "UE4" rather than conflating them. 0.21 GB, boots fast.
 * **DRAGON QUEST XI S** (`D:\SteamLibrary\steamapps\common\DRAGON QUEST XI S\Game\Binaries\Win64\`) — installed 2026-09-05, which is what **unblocked A6**. ⚠ `fixture_census.py` will not list a title installed after its last run; re-run it, do not trust a remembered census.
 
-⚠ **The full version sweep is cheap and worth re-running** (`py tools/verify/pe_version_probe.py`-style read of `dwFileVersionMS` over every `*-Win64-Shipping.exe`): 4.20 EVERSPACE 1 · 4.27 Glimmith · **5.0.3 Light Maze** · 5.3.2 Avowed / DragonSword · 5.5.4 Manor Lords · 5.6.1 ES2 / Lushfoil / Satisfactory · 5.6.0 STVoyager · **5.7.1 Solarpunk** (the newest UE on this machine — which is why A4's positive half is blocked on content).
+⚠ **The full version sweep is cheap and worth re-running** (`uv run python tools/verify/pe_version_probe.py`-style read of `dwFileVersionMS` over every `*-Win64-Shipping.exe`): 4.20 EVERSPACE 1 · 4.27 Glimmith · **5.0.3 Light Maze** · 5.3.2 Avowed / DragonSword · 5.5.4 Manor Lords · 5.6.1 ES2 / Lushfoil / Satisfactory · 5.6.0 STVoyager · **5.7.1 Solarpunk** (the newest UE on this machine — which is why A4's positive half is blocked on content).
 
 #### Step 0 — before any game (offline, ~20 min)
 
 1. ~~`git status -sb` — expect ` M docs/handover-2026-08-22.md`, `ahead 14`~~ ⚠ **STALE, corrected 2026-09-05 on the verification PC.** `handover-2026-08-22.md` is CLEAN — `fffe5fcf` committed it (57 changed lines in its `--stat`). `dev` is **level with** `origin/dev`, and 17 ahead of `origin/main`, never 14. The only dirty path is `build_number.txt`.
 2. ~~**Fix D1 and D2**~~ ⛔ **ALREADY DONE — do not apply.** Commit `fffe5fcf` (18:37) made both edits **seven minutes before** `37c034de` (18:44) added this instruction, and `fffe5fcf` is its git **ancestor**. Worse than redundant: the cited lines no longer hold that code, so an operator following it patches unrelated lines. Verified in the current tree — `Ubel.cpp:2891/2905` use `softPathOff` and `:4088` uses `LazyGuidOffset(fi.Size)`.
 3. `build.ps1 -Target DLL`, then **`build.ps1 -Mode Publish`** — hand-over rule. Verify `dist\UE5DumpUI.exe` is ~54.7 MiB (57,398,784 B), **not** ~107 MB, and record the sha.
-4. `py tools/check_all.py` — 12 gates green, including `check_derived_counts` at its new number.
+4. `uv run python tools/check_all.py` — 12 gates green, including `check_derived_counts` at its new number.
 5. **Census the fixtures on THIS machine** — the Steam layout may differ from the primary PC. Parse `libraryfolders.vdf` and check for: Lushfoil, Satisfactory, EVERSPACE 2, OCTOPATH, Solarpunk, and **Star Wars Jedi: Fallen Order** (the A3 gate — on the primary PC it is a ghost, only `steam_appid.txt`). Record what is present before planning further.
 6. Grant list: `list_granted_applications` **first**, then request only what is missing — grants outlive sessions here (`docs/handover.md` §2); the plan doc's §3 claim that they do not is refuted, and was corrected on 2026-10-08. Include `Cheat Engine (64-bit SSE4-AVX2)` and `steamwebhelper.exe`, both absent from `auto-verification-session-plan.md` §3.
 
@@ -2061,8 +2061,8 @@ matcher; what is owed is a real Blueprint function, whose locals only a running 
 Shipping has one: build 3622's `tools/verify/d3_parm_flags.py` run (`out/d3/dumpertest_shipping_3622.json`) found
 `ABP_Manny_C::ExecuteUbergraph_ABP_Manny`, `num_parms` 1, `parms_size` 4, the parameter `EntryPoint` and 16 locals
 from offset 4 on, among them `CallFunc_GetOwningActor_ReturnValue` (Actor, +16) and
-`K2Node_DynamicCast_AsCharacter` (Character, +24). Launch `py tools/verify/launch_dumpertest.py shipping`, inject
-`py tools/verify/inject.py --name DumperTest`, with the NEW DLL and UI:
+`K2Node_DynamicCast_AsCharacter` (Character, +24). Launch `uv run python tools/verify/launch_dumpertest.py shipping`, inject
+`uv run python tools/verify/inject.py --name DumperTest`, with the NEW DLL and UI:
 
 1. **DLL side, class xref (pipe, no UI):** `find_functions_by_class` on `Character`'s class with `game_only` true:
    `ExecuteUbergraph_ABP_Manny` is absent. Control: a DLL before build 3624 lists it, `kind: "param"`, through
@@ -2315,7 +2315,7 @@ retry-spam `CreateNamedPipe failed, err=231` (ERROR_PIPE_BUSY) forever, and the 
 even though every instance looks fine on screen. ⭐ **The maintainer spotted it from the screen
 before the logs did**, twice.
 
-⚠ **The fix is already in the repo**: `py tools/verify/front_window.py front cheatengine` moves
+⚠ **The fix is already in the repo**: `uv run python tools/verify/front_window.py front cheatengine` moves
 focus without launching anything. Use `open_application` **once** to start CE and never again in the
 same session; verify with
 `tasklist /FI "IMAGENAME eq cheatengine-x86_64.exe"` before trusting any bridge result.
@@ -2845,7 +2845,7 @@ contract **3** (min 1). A `.CT` saved before this batch stays valid.
 > ### ✅ 7a HAS FIXTURES — census 2026-08-21 `[L11-7A-CENSUS-2026-08-21]`
 >
 > The row's open half needs a UFunction whose **complex return ends past byte 256**, and the
-> question "does one exist here" is a census, not a judgement. `py tools/verify/l11_7a_ret_census.py`
+> question "does one exist here" is a census, not a judgement. `uv run python tools/verify/l11_7a_ret_census.py`
 > on DumperTest / dist 3308, read-only, two stages:
 >
 > * stage 1 — **9,806** functions over **3,942** classes, `truncated=false aborted=false`. ⚠ That
@@ -3815,7 +3815,7 @@ spot-check rather than a 30-column sweep.
 >
 > Band derived, not assumed — for a 1,124-DIP window at 2.25× on a 3,840 px screen, post-fix accepts
 > `x ≥ 120 − 2529 = −2409`, pre-fix accepts `x ≥ 120 − 1124 = −1004`, so **−2409 ≤ x < −1004** is
-> kept by the fixed build and discarded by the old one. `py tools/verify/af21_hidpi_placement.py`:
+> kept by the fixed build and discarded by the old one. `uv run python tools/verify/af21_hidpi_placement.py`:
 >
 > | arm | x | expected | observed |
 > |---|---|---|---|
@@ -4560,7 +4560,7 @@ repo's.
 >
 > ⚠ **Both titles the row names as the requirement were re-checked and one does not exist.**
 > `FINAL FANTASY VII REBIRTH` is an empty folder here — one directory, no executable
-> (`py tools/verify/fixture_census.py`, which exists because of this). **SEED BATTLE DESTINY
+> (`uv run python tools/verify/fixture_census.py`, which exists because of this). **SEED BATTLE DESTINY
 > REMASTERED is installed** and has now been surveyed: **10 %**. Neither is the answer.
 >
 > ⚠ **Incidental confirmation of this row's own warning.** The proxies deployed in SEED and DQ I&II
@@ -4594,7 +4594,7 @@ repo's.
 >
 > The blocker was never the check — it was "which live object actually has the nested shape". That
 > is answerable from the SDK export, which is the same walk the DLL does, already written down:
-> **`py tools/verify/z12_mine_deep_containers.py`** → **428 triples over 277 owners** from
+> **`uv run python tools/verify/z12_mine_deep_containers.py`** → **428 triples over 277 owners** from
 > DumperTest's 7,885 structs, in about a second, with no game running.
 >
 > Runtime-likely owners, in order — each is `owner.field` (a container) whose ELEMENT struct itself
@@ -7867,7 +7867,7 @@ demand), U7's sibling paths.
 > | 2 | Click **Freeze** and read the dialog before typing anything | a **Scope:** line reading `every live Actor and every subclass (N inherit this field)`, plus a ⚠ line saying the field is declared on `Actor` and how to narrow it. Neither existed before |
 > | 3 | Create the script and read the generated CFG | it contains `derived            = true,` |
 > | 4 ⚠ THE ONE THAT MATTERS | tick the record, then check `Logs\<Game>\pipe-0.log` | `LIST_INSTANCES class='Actor' page=0 scope=derived` and a **returned count in the hundreds/thousands**, not `1/1`. Before the fix this was `1/1` in a 25,179-object level |
-> | 5 | ✅ **CLOSED 2026-08-24** `[FZ5-PAWNBIT-2026-08-24]` — NOT by taking damage. `py tools/verify/freezescope_step5_pawn.py` reads the pawn's OWN `bCanBeDamaged` bit with `ReadProcessMemory`. | `0x74 → 0x70 → 0x74` (mask `0x04`, offset +90): armed clears it, release restores it, the other 7 bits never move. Negative controls: `StaticMeshActor` **held=30** and `WorldSettings` held=1 both leave the pawn's bit SET, and `ChaosDebugDrawActor` — the very class the pre-fix freeze held — resolves to **held=0**. |
+> | 5 | ✅ **CLOSED 2026-08-24** `[FZ5-PAWNBIT-2026-08-24]` — NOT by taking damage. `uv run python tools/verify/freezescope_step5_pawn.py` reads the pawn's OWN `bCanBeDamaged` bit with `ReadProcessMemory`. | `0x74 → 0x70 → 0x74` (mask `0x04`, offset +90): armed clears it, release restores it, the other 7 bits never move. Negative controls: `StaticMeshActor` **held=30** and `WorldSettings` held=1 both leave the pawn's bit SET, and `ChaosDebugDrawActor` — the very class the pre-fix freeze held — resolves to **held=0**. |
 > | 6 ⚠ the honesty half | if the log line ends in `CAPPED`, read the Lua Engine | it printed `CAP REACHED, so that is a floor, not a total: more instances exist and are NOT held`, and the Lua Engine window **stayed open** instead of auto-closing over the notice |
 > | 7 ⚠ control | edit the CFG to `derived = false`, re-tick | `scope=exact` in the log and the old narrow pool returns — the flag is a real switch, not decoration |
 > | 8 ⚠ control, backward compatibility | tick an **older saved .CT** whose freeze script predates contract 3 | it still runs and still holds its exact-class pool. The flag defaults off and the handler clears it, so an old script must be unaffected |
@@ -9922,7 +9922,7 @@ errors. See [[project-vendor-zydis-ue58-status]] in memory.*
   SAME sweep dies beside it.** The C# sweep lives in `AppDataFolderMaintenance.PruneAged` and runs
   from each **store's constructor**, so it needs the **UI**, not a game.
 
-  `py tools/verify/retention_backdate.py csharp` — **7 of 7 correct:**
+  `uv run python tools/verify/retention_backdate.py csharp` — **7 of 7 correct:**
 
   | file | age | want | why |
   |---|---|---|---|
@@ -9981,7 +9981,7 @@ errors. See [[project-vendor-zydis-ue58-status]] in memory.*
   ### ✅ The THIRD sweep -- the UI's own `LoggingService` `[RETENTION-LOGSVC-2026-08-24]`
 
   `Logs\` is swept by **two independent subsystems**, not one, and only this one says what it did.
-  `py tools/verify/retention_backdate.py logsvc` -- **11 of 11 correct**, UI only, **no game**:
+  `uv run python tools/verify/retention_backdate.py logsvc` -- **11 of 11 correct**, UI only, **no game**:
 
   | case | contents | want | rules out |
   |---|---|---|---|
@@ -11359,7 +11359,7 @@ audit #5 **D3**/Aura's, which was never renamed, so it stands.
 
     ### ✅ **arms (a) (b) (c) PASS 2026-08-24** `[M123-RESTORESET-2026-08-24]` — headless; (d) is unobservable
 
-    `py tools/verify/seethrough_restoreset.py`, DumperTest dev, DLL 3349.
+    `uv run python tools/verify/seethrough_restoreset.py`, DumperTest dev, DLL 3349.
 
     | arm | disturbance | captured actor's own `bHidden` after |
     |---|---|---|
@@ -11712,7 +11712,7 @@ audit #5 **D3**/Aura's, which was never renamed, so it stands.
 - ✅ **Static-native PE fast path** (build 636) — **BOTH halves now closed.** The "by accident"
   half closed 2026-08-23 `[B636-NOACCIDENT-2026-08-23]` offline; **the latency half closed
   2026-08-24 `[B636-FASTPATH-2026-08-24]`**, DumperTest dev, DLL **3349**,
-  `py tools/verify/b636_latency.py`.
+  `uv run python tools/verify/b636_latency.py`.
 
   ⭐ **A latency number was never the test, and that is why the 08-23 attempt was right to stop.**
   With a healthy game thread both routes are fast, so the measurement cannot tell a real bypass
@@ -11778,7 +11778,7 @@ audit #5 **D3**/Aura's, which was never renamed, so it stands.
   `LiveWalkerPanel.axaml:890`. A tester following this row would have gone looking for a control
   that does not exist and either given up or, worse, "checked" the wrong grid.
 
-  Re-scoped to the wire, where the claim actually lives: `py tools/verify/b642_ret_flags.py`.
+  Re-scoped to the wire, where the claim actually lives: `uv run python tools/verify/b642_ret_flags.py`.
 
   | host | functions checked | skipped by the sanity gate | with out-params | violations |
   |---|---|---|---|---|
@@ -12080,7 +12080,7 @@ not discriminated** on this dialog. It needs a field with a >=10 reference count
 | # | 做什麼 | 預期 |
 |---|---|---|
 | 1 | 把 `DetectVersion: PE resource failed, falling back to memory string scan` 到下一條 `SCAN:Ver` 之間的時間拆開量：加一條分隔 log，或改用一款 pre-UE4 檢查會提早結束的遊戲重測。同時記下遊戲名與 exe 位元組大小。 | 單獨的版本字串掃描本身在 1 秒以內。<br>⚠ 未拆分前不可記「G2 比宣稱慢」——目前量到的 2.4 s 內含 `CountPreUE4Markers` 另一次全檔掃描。 |
-| 2 | ✅ **`ascii` 已於 2026-08-18 用 OCTOPATH 驗出**（`winmm.dll` proxy）：`DetectVersion: Tier 1 (ascii) '++UE4+Release-4.18' -> 418`。四種組合已收三種（`utf16`+UE4、`ascii`+UE4、Tier 0 直接結束），**只剩 UE5 分支**。 | ⛔ **UE5 分支本機無宿主，先別開遊戲**：全機 18 個已安裝 UE 執行檔用 `py tools/verify/tier1_host_survey.py` 離線掃過，只有 3 個能產生 Tier-1 行，全是 UE4。需要「**同時**穿過 Tier 0 **且**映像檔內含 `++UE5+Release-` needle」的遊戲 —— Light Maze/Lushfoil/Manor Lords 有 needle 但停在 Tier 0；Solarpunk/TQ2/ES2/STVoyager/Satisfactory/DSA/Avowed 連 needle 都沒有。<br>⚠ **裝新遊戲前先用該工具篩**，不要靠引擎版本猜。<br>✅ **2026-08-22 從另一個方向印證**(`[G11-TIERS-2026-08-22]`):全機 log 裡真正產生過 Tier 1 的三款遊戲(DQ7R／DQ I&II／OCTOPATH)**全是 UE4**(4.27／4.27／4.18),與離線掃描的結論一致 —— UE5 分支確實無宿主,兩種方法各自測到同一件事。 |
+| 2 | ✅ **`ascii` 已於 2026-08-18 用 OCTOPATH 驗出**（`winmm.dll` proxy）：`DetectVersion: Tier 1 (ascii) '++UE4+Release-4.18' -> 418`。四種組合已收三種（`utf16`+UE4、`ascii`+UE4、Tier 0 直接結束），**只剩 UE5 分支**。 | ⛔ **UE5 分支本機無宿主，先別開遊戲**：全機 18 個已安裝 UE 執行檔用 `uv run python tools/verify/tier1_host_survey.py` 離線掃過，只有 3 個能產生 Tier-1 行，全是 UE4。需要「**同時**穿過 Tier 0 **且**映像檔內含 `++UE5+Release-` needle」的遊戲 —— Light Maze/Lushfoil/Manor Lords 有 needle 但停在 Tier 0；Solarpunk/TQ2/ES2/STVoyager/Satisfactory/DSA/Avowed 連 needle 都沒有。<br>⚠ **裝新遊戲前先用該工具篩**，不要靠引擎版本猜。<br>✅ **2026-08-22 從另一個方向印證**(`[G11-TIERS-2026-08-22]`):全機 log 裡真正產生過 Tier 1 的三款遊戲(DQ7R／DQ I&II／OCTOPATH)**全是 UE4**(4.27／4.27／4.18),與離線掃描的結論一致 —— UE5 分支確實無宿主,兩種方法各自測到同一件事。 |
 
 ### (original steps) W1 / W7 —— 匯出的 .usmap 能被真實解析器讀出
 
@@ -12117,7 +12117,7 @@ object pool 的 UE 遊戲。DumperTest 做不到 —— 原因見下,那才是�
 
 ✅ **2026-08-22 `[GENAURIP-RECOVERY-2026-08-22]`。** 用本專案 `PEHOOK` 的老辦法把 recovery 路徑
 逼出來(兩行:在 `FindGObjects` / `FindGNames` 把 `ScanForTarget` 的結果強制設 0),
-rig：`py tools/verify/genau_rip_recovery_ab.py`。
+rig：`uv run python tools/verify/genau_rip_recovery_ab.py`。
 
 | | pre | post | AOB 基準 |
 |---|---|---|---|
@@ -12141,7 +12141,7 @@ post 側三次都選 `0x7FF74B0BC264`,pre 側選過 `0x7FF74B0CAC34` 和 `0x7FF7
 
 | # | 做什麼 | 預期 |
 |---|--------|------|
-| 1 | 手上若有 GObjects AOB 真的掃不到的 UE 遊戲,對它跑 `py tools/verify/genau_rip_recovery_ab.py`(rig 對任何宿主都能跑)。 | 兩側 GObjects 逐 byte 相同。<br>⚠ **先確認它解出來的是真的**:比對 `Objects=` 和該遊戲實際物件數;數字離譜就跟 DumperTest 一樣是假陽性,那樣的相同或不同都不算數。 |
+| 1 | 手上若有 GObjects AOB 真的掃不到的 UE 遊戲,對它跑 `uv run python tools/verify/genau_rip_recovery_ab.py`(rig 對任何宿主都能跑)。 | 兩側 GObjects 逐 byte 相同。<br>⚠ **先確認它解出來的是真的**:比對 `Objects=` 和該遊戲實際物件數;數字離譜就跟 DumperTest 一樣是假陽性,那樣的相同或不同都不算數。 |
 
 ### ⬜ AC13 / AC14 —— Pipe 傳輸計時、關閉時的 reader
 
@@ -12651,7 +12651,7 @@ is far worse, because `inject.py` merely **refused** to act while this one **des
 installed**.
 
 **Measured, not theorised: it happened during this session.** Running the row's own prescribed
-precondition, `py tools/verify/proxy_refresh.py refresh "OCTOPATH"`:
+precondition, `uv run python tools/verify/proxy_refresh.py refresh "OCTOPATH"`:
 
 ```
 backed up dxgi.dll (5,255,448 B, sha b2945c29e709) -> OCTOPATH_TRAVELER.dxgi.dll.20260824-123841.bak

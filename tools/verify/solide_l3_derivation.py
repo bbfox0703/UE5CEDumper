@@ -1,6 +1,6 @@
 ﻿"""Solide L3 — a class hold must follow DERIVATION, not a name substring.
 
-    py tools/verify/solide_l3_derivation.py
+    uv run python tools/verify/solide_l3_derivation.py
 
 WHY A COMMERCIAL GAME CANNOT FALSIFY THIS.
 `Aura::FindInstancesDerivedFrom` is specified to hold a class *and every subclass of

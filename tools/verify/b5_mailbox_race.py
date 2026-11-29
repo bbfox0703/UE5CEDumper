@@ -1,8 +1,8 @@
 r"""B5 mailbox flavour — make `Mimic::EnsureInitialized` the SECOND caller of UE5_Init.
 
-    py tools/verify/b5_mailbox_race.py stage     # proxy-launched DumperTest (hardlinked)
-    py tools/verify/b5_mailbox_race.py race      # run the race and score it
-    py tools/verify/b5_mailbox_race.py clean
+    uv run python tools/verify/b5_mailbox_race.py stage     # proxy-launched DumperTest (hardlinked)
+    uv run python tools/verify/b5_mailbox_race.py race      # run the race and score it
+    uv run python tools/verify/b5_mailbox_race.py clean
 
 THE ROW. B5's main half (`[ELLIOT-B5-2026-08-18]`) has three CE `createThread`s hit `UE5_Init`
 together, a direct `UE5_Init` from CE Lua. The row names the second caller as a **CE mailbox

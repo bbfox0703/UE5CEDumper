@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 r"""Run ANOTHER UI build from the granted `dist\UE5DumpUI.exe` path for one red arm, then put `dist\` back byte-exact.
 
-    py tools/verify/dist_swap.py backup              dist\ -> out\dist.swapbak\ + a sha256 manifest
-    py tools/verify/dist_swap.py install <bindir>    copy every file of <bindir> over dist\ (backup must exist)
-    py tools/verify/dist_swap.py restore             put every backed-up file back, delete extras, VERIFY the manifest
+    uv run python tools/verify/dist_swap.py backup              dist\ -> out\dist.swapbak\ + a sha256 manifest
+    uv run python tools/verify/dist_swap.py install <bindir>    copy every file of <bindir> over dist\ (backup must exist)
+    uv run python tools/verify/dist_swap.py restore             put every backed-up file back, delete extras, VERIFY the manifest
 
 WHY. A red arm often needs a UI WITHOUT the fix (`git archive <fix>^` + `dotnet build` into out\). But
 the computer-use grant is by exe PATH, so a UI started from out\ can be neither seen nor clicked -- and

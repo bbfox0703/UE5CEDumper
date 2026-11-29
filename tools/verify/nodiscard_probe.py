@@ -1,6 +1,6 @@
 r"""Prove that a discarded [[nodiscard]] status fails the DLL build, with the tree's own flags.
 
-    py tools/verify/nodiscard_probe.py
+    uv run python tools/verify/nodiscard_probe.py
 
 [CPP-HARDENING-2026-11-14] The DLL marks its status returns [[nodiscard]] (Macht::WriteBytes and the rest), and
 dll/CMakeLists.txt turns the three related warnings into errors:

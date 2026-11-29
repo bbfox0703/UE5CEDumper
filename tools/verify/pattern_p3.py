@@ -1,11 +1,11 @@
 r"""P3 -- "a fix that reached some of its twins and not the rest".
 
-    py tools/verify/pattern_p3.py outparams   # optional OUT-params whose callers disagree
-    py tools/verify/pattern_p3.py typemaps    # UE type-name maps missing a type their siblings handle
-    py tools/verify/pattern_p3.py consumers   # LiveFieldValue members some exporters read, others don't
-    py tools/verify/pattern_p3.py validity    # validity/confidence state, per DLL transport
-    py tools/verify/pattern_p3.py tags        # fix tags that reach part of a twin group
-    py tools/verify/pattern_p3.py control     # every axis must re-find its known positives, or FAIL
+    uv run python tools/verify/pattern_p3.py outparams   # optional OUT-params whose callers disagree
+    uv run python tools/verify/pattern_p3.py typemaps    # UE type-name maps missing a type their siblings handle
+    uv run python tools/verify/pattern_p3.py consumers   # LiveFieldValue members some exporters read, others don't
+    uv run python tools/verify/pattern_p3.py validity    # validity/confidence state, per DLL transport
+    uv run python tools/verify/pattern_p3.py tags        # fix tags that reach part of a twin group
+    uv run python tools/verify/pattern_p3.py control     # every axis must re-find its known positives, or FAIL
 
 ⭐ WHY "TWINS" AND NOT "TRANSPORTS". "A fix landed on one of N transports" -- the DLL's three exits
 (the pipe `Fern`, the CE mailbox `Mimic`, the C ABI `Frieren`) -- is one case of the shape. The

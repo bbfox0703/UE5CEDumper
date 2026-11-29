@@ -761,7 +761,7 @@ the Window and the panel, Tunnel and Bubble, logging key / route / handled / sou
 F5 and Return reaching every stage, while an Escape from computer-use's `key` action or from
 SendInput reached **nothing**. Each time the foreground also jumped to another window (Windows 輸入體驗,
 the NVIDIA overlay, the Claude app). Something outside the app takes injected Escapes; a global hook
-is the likely owner. `py tools/verify/send_key.py esc --post UE5DumpUI` PostMessages
+is the likely owner. `uv run python tools/verify/send_key.py esc --post UE5DumpUI` PostMessages
 `WM_KEYDOWN/UP` into the UI's own window, bypassing global input, and that Escape arrives and is
 handled. So: (1) for Escape (and any key that seems to vanish), use `--post`; (2) before recording
 "the product ignores key X", log the route with `handledEventsToo` — a key that never arrives and a
@@ -1635,7 +1635,7 @@ built and reported SKIPPED where it is not; see below). And a pure helper needs 
 `dist/UE5CEDumper.CT` and running them against the two real DLLs.
 
 **Run them on CE's Lua VM, not only on the stock `lua` (measured 2026-09-25).** The `lua` on this PC is a stock
-**5.4.6**; the scripts run inside CE's **`lua53-64.dll`**. `py tools/verify/ce_lua53_host.py` builds a small host
+**5.4.6**; the scripts run inside CE's **`lua53-64.dll`**. `uv run python tools/verify/ce_lua53_host.py` builds a small host
 against an import library generated from the INSTALLED DLL and runs every suite on that exact binary (all 10
 passed the day it was written). *(Since 2026-10-01 the host is our own `ce_lua53_host.c`, not CE's `lua.c`: it
 needs only a Cheat Engine install, and `build.ps1` builds it before the C# tests. Until then a machine with Cheat
@@ -2918,7 +2918,7 @@ is fast and gives exact bytes. Two traps, one of which the maintainer caught on 
   `cheatengine-x86_64-SSE4-AVX2.exe` (the shim `Cheat Engine.exe` exits at once) before starting exactly one.
   ⚠ **computer-use's `open_application` is the same trap (2026-09-29):** asked to bring the running CE forward, it
   STARTED A SECOND ONE, with an empty table and no process -- and it took a moment to see that the bridge still
-  answered from the first. Front a running CE with `py tools/verify/front_window.py front cheatengine`, never
+  answered from the first. Front a running CE with `uv run python tools/verify/front_window.py front cheatengine`, never
   `open_application`.
 - ⚠ **`OSError: [Errno 22] Invalid argument` on `open(pipe)` means BUSY, not absent** (absent is errno 2). The plugin
   serves one request per connection and re-creates the instance, so a second connection right after the first can
@@ -3715,7 +3715,7 @@ and the verification register (`[PEHOOK-6-2026-08-20]`, `[A2-ES2-506-2026-09-05]
   after its 2026-09-01 patch to UE 5.6.1 (2026-09-05). A title's engine version can move under you: read
   it from the `[SUMMARY]` lines in `init-0.log`, never from an older record.
 - **Re-checking a slot, and the cheap route is offline.** A title that ships its PDB is its own symbol
-  oracle: vet the PDB against the exe with `py tools/pe/pdb_match.py <exe>`, then mine it the way
+  oracle: vet the PDB against the exe with `uv run python tools/pe/pdb_match.py <exe>`, then mine it the way
   `reference-builds.md` ("Making another one") mines a packaged sample; no game need be running. The live
   route: inject, then read the version from the `[SUMMARY]` lines and the slot from the
   `DetectProcessEvent (pattern)` line, after refreshing any deployed proxy (handover §3).
@@ -3755,7 +3755,7 @@ Measured 2026-10-27 ([VND584-05]). Eight distinct UE exes on this PC carry no Ri
 (clang) build. The other seven are MSVC builds: their linker version names a real toolset (14.29, 14.38, 14.43), or
 their debug directory holds VC_FEATURE / POGO entries, which lld never writes. lld-link always writes linker 14.00.
 
-- **Ask the tool, not the stub:** `py tools/verify/linker_survey.py <exe>` (or `--scan <root>`) combines the three
+- **Ask the tool, not the stub:** `uv run python tools/verify/linker_survey.py <exe>` (or `--scan <root>`) combines the three
   signals and explains them in its header.
 - **Why it matters:** compiler-shape fixes (the ProcessEvent byte-test pass, AOB shapes) need clang samples, and a
   Rich-header count over-reports them by a factor of eight here.
@@ -4047,7 +4047,7 @@ listed here; both SHIPPED, as their status headers say.)
   summary listing is worth reading for that reason alone.
 - **The Ghidra corpus is machine-local and derived.** `$GHIDRA_PROJS` = `D:\Tools\GHIDRA_Projs` on this
   machine, but the real corpus is the archive at `D:\UE_Analyze_data`; run
-  `py tools/ghidra/corpus_relocate.py` / `preflight.py` before trusting any path. Never host it on USB
+  `uv run python tools/ghidra/corpus_relocate.py` / `preflight.py` before trusting any path. Never host it on USB
   (see the 2026-08-01 drive-drop incident).
 - **Plan ONE stage per 5-hour quota window, not two.** Measured 2026-08-14: one window ran an audit
   segment takeover + a full new segment + six fixes with their builds and in-game verification, and
@@ -4199,7 +4199,7 @@ in the working tree is lost when it does, and the evidence is what cost the time
 
 **4. A deployed proxy of an older build is refreshed without asking.** (2026-09-29)
 
-`py tools/verify/proxy_refresh.py refresh "<title>"` before the row that runs that title; its guards
+`uv run python tools/verify/proxy_refresh.py refresh "<title>"` before the row that runs that title; its guards
 (the game not running, the backup with its SHA-256 first, ownership) still apply. A STALE whose sizes
 match exactly is a same-source rebuild, not an older build, and is left alone (§3.x).
 
@@ -4273,7 +4273,7 @@ exists stayed accurate. What rots is the comment that restates the code, and abo
 moment it goes stale:
 
 ```bash
-py tools/verify/comment_impact.py --staged
+uv run python tools/verify/comment_impact.py --staged
 ```
 
 It lists every comment block elsewhere that names a symbol the diff touches, in its text or on the declaration
@@ -4281,5 +4281,5 @@ directly below it. Starred blocks enumerate or claim uniqueness: read those firs
 change that adds or removes a caller, a field, a pipe key or an enum value. Give its output to a skeptic reviewing a
 diff (`--range A..B`). **Boy-scout rule:** fix a stale comment you read in a file you are already touching.
 
-**Tracking the rate:** re-run `py tools/verify/comment_sample.py` with a new seed at a release. 26% is the baseline
+**Tracking the rate:** re-run `uv run python tools/verify/comment_sample.py` with a new seed at a release. 26% is the baseline
 to push down.

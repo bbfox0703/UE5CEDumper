@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Run the self-contained Lua suites (scripts/tests/*.lua) on Cheat Engine's OWN Lua VM, when it is built here.
 
-    py tools/check_lua_suites.py          # run them, or SKIP (exit 0) where the host is not built
-    py tools/check_lua_suites.py --list   # print which suites run and which are excluded, and why
+    uv run python tools/check_lua_suites.py          # run them, or SKIP (exit 0) where the host is not built
+    uv run python tools/check_lua_suites.py --list   # print which suites run and which are excluded, and why
 
 WHY ([PATH-SHAPE-2026-09-25]). The suites are the only behavioural tests of the .CT and of the Lua the UI emits,
-and without a gate they run only when someone remembers `py tools/verify/ce_lua53_host.py`. So a revert of a .CT
+and without a gate they run only when someone remembers `uv run python tools/verify/ce_lua53_host.py`. So a revert of a .CT
 fix could pass every gate.
 
 WHAT IT DOES NOT DO. It never BUILDS the host: that needs a local Cheat Engine install and MSVC, which is reaching
 outside the repo (gates must not; CI has neither). Where out/ce_lua53/lua53ce.exe exists -- this machine, after
-`py tools/verify/ce_lua53_host.py` -- the suites run and a failure fails the gate. Where it does not, the gate
+`uv run python tools/verify/ce_lua53_host.py` -- the suites run and a failure fails the gate. Where it does not, the gate
 reports SKIPPED and passes, and says how to enable it.
 
 MACHINE-BOUND suites are excluded: they read real files outside the repo (a CE install, dist\\), which a gate must
@@ -49,7 +49,7 @@ def main(argv):
     if not HOST.exists():
         print(f"SKIPPED: CE's Lua host is not built here ({HOST.relative_to(ROOT)}). "
               "build.ps1 builds it when Cheat Engine is installed; by hand: "
-              "'py tools/verify/ce_lua53_host.py --build-only' (needs a Cheat Engine install + MSVC).")
+              "'uv run python tools/verify/ce_lua53_host.py --build-only' (needs a Cheat Engine install + MSVC).")
         return 0
     failed = []
     for p in suites():

@@ -1,8 +1,8 @@
 r"""[VND584-01] A picked object passed into a weak / soft parameter must reach the callee as that object.
 
-    py tools/verify/vnd584_invoke_object_params.py                 # pipe + mailbox, the injected DumperTest
-    py tools/verify/vnd584_invoke_object_params.py --no-mailbox    # pipe only
-    py tools/verify/vnd584_invoke_object_params.py --any-build     # skip the dist build check (the red run)
+    uv run python tools/verify/vnd584_invoke_object_params.py                 # pipe + mailbox, the injected DumperTest
+    uv run python tools/verify/vnd584_invoke_object_params.py --no-mailbox    # pipe only
+    uv run python tools/verify/vnd584_invoke_object_params.py --any-build     # skip the dist build check (the red run)
 
 Exits 1 while the defect stands, so it doubles as the regression test.
 

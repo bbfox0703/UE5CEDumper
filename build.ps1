@@ -33,7 +33,7 @@
     .\build.ps1 -Target DLL             # Build the C++ DLL + every proxy DLL
     .\build.ps1 -Target UI -Mode Debug  # Debug build UI only
     .\build.ps1 -Target Test            # Build + run tests (also republishes UI to dist/)
-    .\build.ps1 -Target AsanConfigure   # Configure build_asan\; then py tools/verify/build_dll.py --asan --run
+    .\build.ps1 -Target AsanConfigure   # Configure build_asan\; then uv run python tools/verify/build_dll.py --asan --run
 #>
 
 [CmdletBinding()]
@@ -45,7 +45,7 @@ param(
     [string]$Mode = "Release",
 
     # AsanConfigure: configure build_asan\ (the C++ self-tests under AddressSanitizer) and stop; nothing is built and
-    # nothing reaches dist\. Build and run it with `py tools/verify/build_dll.py --asan --run`.
+    # nothing reaches dist\. Build and run it with `uv run python tools/verify/build_dll.py --asan --run`.
     [ValidateSet("All", "DLL", "ProxyDLL", "ProxyDinput8", "ProxyDxgi", "ProxyWinmm", "UI", "Test", "AsanConfigure")]
     [string]$Target = "All",
 
@@ -807,7 +807,7 @@ if ($Target -eq "AsanConfigure") {
         Write-Fail "CMake configure of build_asan failed"
         exit 1
     }
-    Write-Ok "build_asan configured. Build and run all five self-tests: py tools/verify/build_dll.py --asan --run"
+    Write-Ok "build_asan configured. Build and run all five self-tests: uv run python tools/verify/build_dll.py --asan --run"
     exit 0
 }
 

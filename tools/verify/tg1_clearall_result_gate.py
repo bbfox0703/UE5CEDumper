@@ -1,8 +1,8 @@
 r"""`[TG1-CLEARALL-RESULT-2026-09-09]` — make "Clear all markers" REALLY fail, live in CE.
 
-    py tools/verify/tg1_clearall_result_gate.py probe                # resolve + dump the mailbox
-    py tools/verify/tg1_clearall_result_gate.py spin --seconds 25    # arm, then tick the row in CE
-    py tools/verify/tg1_clearall_result_gate.py restore              # courtesy teardown + read-back
+    uv run python tools/verify/tg1_clearall_result_gate.py probe                # resolve + dump the mailbox
+    uv run python tools/verify/tg1_clearall_result_gate.py spin --seconds 25    # arm, then tick the row in CE
+    uv run python tools/verify/tg1_clearall_result_gate.py restore              # courtesy teardown + read-back
 
 THE ROW. `GenerateClearAll` must claim success from the RESULT, not the ATTEMPT: writing
 CMD_TELEPORT, waiting on `AppendMailboxWait` and reporting "all markers cleared" is not enough.

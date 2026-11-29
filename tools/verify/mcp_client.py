@@ -7,38 +7,38 @@ game running the DLL, every tool.
 What it checks on every line the server writes: it is one JSON-RPC 2.0 message, UTF-8, ended by LF alone. Any other
 byte on stdout (a stray log line, a CR) fails the run, because a real client drops the server for it.
 
-    py tools/verify/mcp_client.py probe --exe dist/UE5DumpUI.exe
+    uv run python tools/verify/mcp_client.py probe --exe dist/UE5DumpUI.exe
         handshake, tools/list, read_games, server/discover answered with an error, ping, EOF exit code. No game needed.
         [MCP-WRITE-GRANTS-2026-11-14] Then the host decision, one server per host: this client and --writes=off see
         reads only (a write called by name is an unknown tool), Claude Code 2.1.245 every write_* marked and no grant,
         Claude Code 2.1.246 / 2.1.1000 and --writes=any-host the two grants and the per-call writes marked and the
         rest not; --writes=bogus exits 1 with nothing on stdout.
-    py tools/verify/mcp_client.py call --exe dist/UE5DumpUI.exe --tool read_status [--args '{"pid": 1234}']
+    uv run python tools/verify/mcp_client.py call --exe dist/UE5DumpUI.exe --tool read_status [--args '{"pid": 1234}']
         one tool call, its result printed.
-    py tools/verify/mcp_client.py live --exe dist/UE5DumpUI.exe [--pid N]
+    uv run python tools/verify/mcp_client.py live --exe dist/UE5DumpUI.exe [--pid N]
         every tool against a game running the DLL (a fixture: DumperTest), and a cancel of a running call.
-    py tools/verify/mcp_client.py writes --exe dist/UE5DumpUI.exe [--pid N] [--toggle-experimental]
+    uv run python tools/verify/mcp_client.py writes --exe dist/UE5DumpUI.exe [--pid N] [--toggle-experimental]
         Stage D2-2: the write tools against a fixture, beside a foreground pipe client standing in for the UI. The
         UI's holds are refused and named; free ones become the server's; a teleport leaves the marker slots and the
         undo point; See-through OFF ends only the server's own claim, never the UI's; everything the server held is released
         when it exits, and the UI's hold is not. --toggle-experimental also turns the UI's experimental switch off for
         one step (the file's exact bytes are put back) to see the experimental tools refuse. It MOVES the fixture's
         pawn by a few metres and back: run it on a fixture, never on a real game.
-    py tools/verify/mcp_client.py raw --exe dist/UE5DumpUI.exe --suspend-name DumperTest-Win64-Shipping [--pid N]
+    uv run python tools/verify/mcp_client.py raw --exe dist/UE5DumpUI.exe --suspend-name DumperTest-Win64-Shipping [--pid N]
         Stage D2-3: write_memory on the fixture's own int field (written, a changed-since refusal, put back), refused on
         a vtable (read-only) and on code; write_invoke of Add_IntInt (40 + 2), the deny list (ToggleDebugCamera, and
         on DLL 3713+ K2_SetTimer: a call by name), write_memory into the DLL's own CE mailbox (3713+: -25), the
         UI's queued invoke refusing the AI's, and the AI's own queued invoke never resent and dropped when its session
         ends. It FREEZES the game thread for a few seconds at a time (suspend.py suspend-tid; always resumed): a
         fixture only.
-    py tools/verify/mcp_client.py dbgcam --exe dist/UE5DumpUI.exe --suspend-name DumperTest [--pid N]
+    uv run python tools/verify/mcp_client.py dbgcam --exe dist/UE5DumpUI.exe --suspend-name DumperTest [--pid N]
         Stage D2-3, register item 26: a pending debug-camera toggle and who holds it. Needs a live CheatManager --
         DumperTest Development (launch_dumpertest.py dev), not Shipping. With the game thread frozen: (A) the AI's ON
         queued, the UI stand-in joins it (-5), the AI session ends: the toggle is not dropped, the camera comes on, the
         UI's; (B) the UI's ON queued: the AI's write_debug_camera is refused naming the UI; (C) the UI's ON sent while
         the AI's toggle is still being dispatched waits for the hold lock, then joins as in (A). Turns the camera off
         again after each.
-    py tools/verify/mcp_client.py dbgcamhold --exe dist/UE5DumpUI.exe --suspend-name DumperTest [--pid N]
+    uv run python tools/verify/mcp_client.py dbgcamhold --exe dist/UE5DumpUI.exe --suspend-name DumperTest [--pid N]
         Register item 24, the debug camera: the AI holding it. Needs a live CheatManager, as dbgcam. (D) The AI's ON
         turns it on, read_holds names the server, and its session's end turns it off; (E) the AI's OFF of its own;
         (F) the UI's Force ON takes it over: the AI's OFF and ON are refused naming the UI, and its end leaves it on;
@@ -47,12 +47,12 @@ byte on stdout (a stray log line, a CR) fails the run, because a real client dro
         the DLL sends the OFF again and the camera goes off; (I) the same, but the UI's Force ON during the stall takes
         the camera: the owed release is abandoned and the camera stays the UI's; (J) the AI leaves mid-command (a
         write_invoke waiting on the stalled game thread): its release still reads the camera, is owed, and ends it.
-    py tools/verify/mcp_client.py dbgcamstop --exe dist/UE5DumpUI.exe --suspend-name DumperTest [--pid N] [--ce-desc D]
+    uv run python tools/verify/mcp_client.py dbgcamstop --exe dist/UE5DumpUI.exe --suspend-name DumperTest [--pid N] [--ce-desc D]
         [DBGCAM-RELEASE-STALLED] a CE Disable/Enable around the AI's camera release, on DumperTest Development with the
         DLL started by the CE record D (default the CT's "Inject DLL + Start Pipe Server"), CE unticking and
         re-ticking it through ce_lua_eval.py. (K) a release owed is dropped at the stop, and nothing turns the camera
         off after the re-enable; (K2) a stop while the release still waits ends it -1, never owed.
-    py tools/verify/mcp_client.py holdsmore --exe dist/UE5DumpUI.exe [--pid N]
+    uv run python tools/verify/mcp_client.py holdsmore --exe dist/UE5DumpUI.exe [--pid N]
         Register items 24 and 20: the holds no other mode gives the AI, on a FRESH DumperTest Shipping (UE 5.4, DLL
         3705+), beside a foreground pipe client standing in for the UI, nothing held at start. (S) the stand-in spawns
         Holders, Derived and Decoys; (G) the AI holds gravity direction at (0, 0, -1), equal to the field, over a -0.0
@@ -63,14 +63,14 @@ byte on stdout (a stray log line, a CR) fails the run, because a real client dro
         with a (code 0) line and its module's own OFF line, values and witness bytes back, the cursor left alone. Sends
         no gravity vector but (0, 0, -1). The UI's experimental switch is on for the run (its file's bytes put back);
         the clean-up undoes what the run changed and destroys the spawned holders.
-    py tools/verify/mcp_client.py olddll --exe dist/UE5DumpUI.exe [--pid N]
+    uv run python tools/verify/mcp_client.py olddll --exe dist/UE5DumpUI.exe [--pid N]
         Register item 24, the old DLL: DumperTest Shipping freshly injected with out/stageA/copy3695/UE5Dumper.dll
         (the per-process pipe, no if_free). Every write_* tool is refused with the build text (older than
         MCP_MIN_WRITES; MCP_MIN_RAW_WRITES for write_memory, write_invoke, write_debug_camera; MCP_MIN_INVOKE_GRANTS
         for write_invoke_granted_function; MCP_MIN_FIELD_WRITES for write_field) before anything is sent, and that
         DLL's pipe log shows none of their commands since the start. Keep the UI closed: that DLL serves three
         connections.
-    py tools/verify/mcp_client.py invokeparams --exe dist/UE5DumpUI.exe [--pid N]
+    uv run python tools/verify/mcp_client.py invokeparams --exe dist/UE5DumpUI.exe [--pid N]
         Register item 27, write_invoke's parameters by name, on DumperTest Shipping (DLL 3706+), no game-thread freeze.
         (K) K2_SetActorLocation moves the pawn 100 uu along its facing through a Vector struct and back, and returns
         false on a rootless holder; (O) an object parameter given a field's address is refused by the server's liveness
@@ -78,7 +78,7 @@ byte on stdout (a stray log line, a CR) fails the run, because a real client dro
         the server's class check ([INVOKE-OBJECT-PARAM-CLASS]), nothing sent, and given the live PlayerController
         returns 0. The EchoSoftSpec struct-field pair is recorded apart
         from the exit code.
-    py tools/verify/mcp_client.py invokegrant --exe dist/UE5DumpUI.exe [--pid N]
+    uv run python tools/verify/mcp_client.py invokegrant --exe dist/UE5DumpUI.exe [--pid N]
         [MCP-WRITE-GRANTS-2026-11-14] Phase 1b on DumperTest Shipping (DLL 3717+): an invoke grant on
         KismetMathLibrary.Add_IntInt lets write_invoke_granted_function return 42 unasked; grants refused for a deny-list
         name, a timer by name, a latent call, a FunctionName parameter, a missing class and a short class name; a
@@ -87,7 +87,7 @@ byte on stdout (a stray log line, a CR) fails the run, because a real client dro
         latent call per call -24); one function's grant revoked while the other stands; (7) ABP_Manny_C's
         BlueprintUpdateAnimation granted by its //Game path and run on the live ABP_Quinn_C, and under a grant on the
         native AnimInstance declaration alone refused by the server and by the DLL (-28, naming the override).
-    py tools/verify/mcp_client.py fieldgrant --exe dist/UE5DumpUI.exe [--pid N]
+    uv run python tools/verify/mcp_client.py fieldgrant --exe dist/UE5DumpUI.exe [--pid N]
         [MCP-WRITE-GRANTS-2026-11-14] Phase 2 on DumperTest Shipping (DLL 3718+): grants refused for a struct, a static
         array, a short class name and a missing field; a field grant on DumperTestHolder.HolderValue lets write_field
         write it unasked on a spawned Derived holder and put it back byte for byte, never on a Decoy (the same field name,

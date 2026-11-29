@@ -7,7 +7,7 @@ A module in neither (an engine plugin such as /Script/CommonUI) counts as the ga
 in the DLL's GameOnly filter.
 
 diff_dumps.py and analyze_dumps.py import this; both are run from a checkout, as
-`python scripts/analysis/<script>.py`, which puts this folder on the import path.
+`uv run python scripts/analysis/<script>.py`, which puts this folder on the import path.
 """
 
 ENGINE_PATH_PREFIXES = (

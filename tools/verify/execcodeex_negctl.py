@@ -1,8 +1,8 @@
 r"""executeCodeEx negative control — stage a GAME-THREAD stall so CE's timeout can fire.
 
-    py tools/verify/execcodeex_negctl.py arm       # warm hook, raise Stark's deadline, stall
-    py tools/verify/execcodeex_negctl.py check     # re-read the witnesses while stalled
-    py tools/verify/execcodeex_negctl.py release   # resume the game thread
+    uv run python tools/verify/execcodeex_negctl.py arm       # warm hook, raise Stark's deadline, stall
+    uv run python tools/verify/execcodeex_negctl.py check     # re-read the witnesses while stalled
+    uv run python tools/verify/execcodeex_negctl.py release   # resume the game thread
 
 THE ROW: `ue5_callDLL` must give CE a FINITE deadline and report CE's OWN reason
 string. PASS is CE printing
@@ -130,7 +130,7 @@ def arm():
     say("    dofile([[D:\\Github\\UE5CEDumper\\scripts\\ue5_ce_helper_shim.lua]])  -- or paste ue5_callDLL")
     say("    ue5_callDLL('UE5_CallProcessEvent', 'int', <instance>, <ufunc>, 0)")
     say("PASS = CE prints: executeCodeEx failed for UE5_CallProcessEvent: Execution timeout")
-    say("Then: py tools/verify/execcodeex_negctl.py release")
+    say("Then: uv run python tools/verify/execcodeex_negctl.py release")
     return 0
 
 

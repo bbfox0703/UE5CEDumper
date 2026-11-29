@@ -1,8 +1,8 @@
 r"""Check an exported SDK header's CLASS-VALUED members against the engine SOURCE that declared them.
 
-    py tools/verify/sdk_source_oracle.py --header out/sdk-live/es2_3587.h ^
+    uv run python tools/verify/sdk_source_oracle.py --header out/sdk-live/es2_3587.h ^
         --engine "C:/Program Files/Epic Games/UE_5.6"  [--json out/sdk-live/oracle.json]
-    py tools/verify/sdk_source_oracle.py --selftest   # a synthetic engine tree + header; no install needed
+    uv run python tools/verify/sdk_source_oracle.py --selftest   # a synthetic engine tree + header; no install needed
 
 WHY THIS EXISTS
   An SDK-export row checked against Dumper-7's conventions is checked against another

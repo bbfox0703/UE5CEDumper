@@ -1,6 +1,6 @@
 """SE1: a log category that cannot open its file must reroute, not vanish.
 
-    py se1_log_reroute.py
+    uv run python se1_log_reroute.py
 
 THE DEFECT. If a category whose log file cannot be opened is simply dropped, that
 category is **dead for the whole process with nothing logged anywhere**, and its

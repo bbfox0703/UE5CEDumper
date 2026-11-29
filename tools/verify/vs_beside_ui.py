@@ -1,6 +1,6 @@
 """Register [PIPE-PER-PROCESS-2026-11-06] item 17: the UI's Value Search beside the MCP server's.
 
-    py tools/verify/vs_beside_ui.py --exe dist/UE5DumpUI.exe --game-name DumperTest-Win64-Shipping [--pid N]
+    uv run python tools/verify/vs_beside_ui.py --exe dist/UE5DumpUI.exe --game-name DumperTest-Win64-Shipping [--pid N]
         [--seconds 60] [--args '{"data_type":"Float","value":"100","game_only":false,"deep":true,"page_size":1}']
 
 One MCP session runs read_value_scan_begin / _end back to back for --seconds while the user clicks First Scan in the

@@ -1,6 +1,6 @@
 r"""SW6 — the delegate-stride REFUSAL, on the two arms that can actually reach it.
 
-    py tools/verify/sw6_stride_refusal.py        # DumperTest must be running + injected
+    uv run python tools/verify/sw6_stride_refusal.py        # DumperTest must be running + injected
 
 THE ROW. `[D4B-DELEGATEPAD]` gave four readers a refusal: rather than guess a stride from an
 ElementSize that is neither *base* nor its padded size (*base+8*, rounded up to 8), they decline. ⭐ A refusal is a FAILURE MODE

@@ -1,7 +1,7 @@
 """Pin the sizeof(FProperty) subclass-extension FAMILY: nobody assigns a member directly.
 
-    py tools/check_property_family.py
-    py tools/check_property_family.py --list
+    uv run python tools/check_property_family.py
+    uv run python tools/check_property_family.py --list
 
 WHY THIS EXISTS. `DynOff::FSTRUCTPROP_STRUCT`, `FARRAYPROP_INNER`, `FBOOLPROP_FIELDSIZE`,
 `FBYTEPROP_ENUM` and `FENUMPROP_ENUM` are FIVE NAMES FOR ONE MEASUREMENT -- the first

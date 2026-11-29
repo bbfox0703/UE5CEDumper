@@ -1,8 +1,8 @@
 """Is `CrashReportClient.exe` usable as a UE-version source for the DLL? Measure, then decide.
 
-    py crc_authority_survey.py --oracle          # harvest installed UE Editors -> the hash oracle
-    py crc_authority_survey.py --survey          # every game folder: CRC vs game exe vs our cache
-    py crc_authority_survey.py --oracle --survey
+    uv run python crc_authority_survey.py --oracle          # harvest installed UE Editors -> the hash oracle
+    uv run python crc_authority_survey.py --survey          # every game folder: CRC vs game exe vs our cache
+    uv run python crc_authority_survey.py --oracle --survey
 
 ⭐ THE IDEA UNDER TEST (the maintainer's). `CrashReportClient.exe` is shipped BY THE ENGINE,
 not built by the game team, so a developer has no reason to ship game version A beside a CRC from

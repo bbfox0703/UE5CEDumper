@@ -40,8 +40,8 @@ size, and one digest of the whole set (so `verify_ngram_bound.py` can tell wheth
 those roots is still the one the index was built from). A rebuild is a NEW index: regenerate
 `aob-specificity-baseline.tsv` with it, in the same commit.
 
-    py tools/pe/build_ngram_index.py --roots D:/UE_Analyze_data
-    py tools/pe/build_ngram_index.py --roots D:/corpus E:/more --exclude AOBMaker --workers 4
+    uv run python tools/pe/build_ngram_index.py --roots D:/UE_Analyze_data
+    uv run python tools/pe/build_ngram_index.py --roots D:/corpus E:/more --exclude AOBMaker --workers 4
 
 Needs numpy, and runs only on a machine that has the binaries. The QUERY tool (aob_specificity.py)
 is stdlib-only by design so it works anywhere.

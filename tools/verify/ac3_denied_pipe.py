@@ -1,6 +1,6 @@
 r"""The bridge-reconnect WARN arm: a bridge pipe that EXISTS but refuses us.
 
-    py tools/verify/ac3_denied_pipe.py [--seconds N]
+    uv run python tools/verify/ac3_denied_pipe.py [--seconds N]
 
 WHY THIS RIG EXISTS
   `AobMakerBridgeService.ReconnectAsync` splits its failures on purpose. Its own doc comment

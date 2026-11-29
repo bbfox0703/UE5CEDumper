@@ -1,6 +1,6 @@
 """V8 -- the DLL half of the DataTable drill-down cap: is N right, and is it the DATA's N?
 
-    py tools/verify/v8_datatable_cap.py
+    uv run python tools/verify/v8_datatable_cap.py
 
 WHAT IS ALREADY PINNED, AND WHY THIS RIG IS NOT REDUNDANT.
 todo.md's "V8 -- what the tests already pin" shows the three UI disclosures are

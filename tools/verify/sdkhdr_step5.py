@@ -1,6 +1,6 @@
 r"""SDKHDR step 5: compile the OptionalProperty-owning structs from a REAL exported SDK header.
 
-    py tools/verify/sdkhdr_step5.py [--header out/DumperTest_SDK.h]
+    uv run python tools/verify/sdkhdr_step5.py [--header out/DumperTest_SDK.h]
 
 WHY THIS IS NOT compile_sdk_header.py
     That rig compiles `out/sdk-smoke/sdk_smoke.cpp`, which the C# tests generate from a FIXTURE.

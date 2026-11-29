@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does a change to the version-needle table move what any exe reads? The acceptance sweep for a new needle.
 
-    py tools/verify/needle_sweep/needle_sweep.py <root or exe>... --must-differ FILE... [--base REV]
+    uv run python tools/verify/needle_sweep/needle_sweep.py <root or exe>... --must-differ FILE... [--base REV]
                                                  [--allow-unreadable] [--vcvars PATH]
 
 A needle at the head of kVersionNeedles wins Tiers 2/3 by table order, so a new one can take over a title whose

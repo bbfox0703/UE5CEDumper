@@ -1,6 +1,6 @@
 r"""Genau RIP decode — the half `genau_rip_ab.py` could NOT reach: GObjects / GNames addresses.
 
-    py tools/verify/genau_rip_recovery_ab.py
+    uv run python tools/verify/genau_rip_recovery_ab.py
 
 WHAT A NON-UE HOST CANNOT SETTLE (`[GENAURIP-AB-2026-08-19]`). There the candidate count and
 GWorld are measurable, but GObjects and GNames never resolve at all, so "the address did not move"

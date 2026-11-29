@@ -1,6 +1,6 @@
 """Multi-pipe Phase 1 item (6): watch events must keep arriving while the BULK lane is busy.
 
-    py tools/verify/multipipe_watch.py            # DumperTest must be running + injected
+    uv run python tools/verify/multipipe_watch.py            # DumperTest must be running + injected
 
 THE ROW (todo.md, "Multi-pipe Phase 1 — residual verification: only the WATCH item is left"):
 **(6) watch-event delivery to the interactive lane** — "still pushes correctly while the bulk

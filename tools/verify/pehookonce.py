@@ -1,6 +1,6 @@
 """PEHOOKONCE steps 1-3: a failed ProcessEvent detection must be RE-ARMABLE.
 
-    py pehookonce.py            # run against an already-launched proxy-mode title
+    uv run python pehookonce.py            # run against an already-launched proxy-mode title
 
 THE DEFECT: a detection that fails because there is nothing to detect *yet* stores
 the same `-1` as a hard failure, and every retry path is gated against `-1` — so a single

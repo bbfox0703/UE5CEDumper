@@ -1,6 +1,6 @@
 r"""A11 step 2 — a container candidate must be RE-ANCHORED when the array's buffer moves.
 
-    py tools/verify/a11_step2_realloc.py      (DumperTest dev running + injected, no UI)
+    uv run python tools/verify/a11_step2_realloc.py      (DumperTest dev running + injected, no UI)
 
 THE CLAIM. Without re-anchoring, a growth realloc leaves every container element address stale and the
 candidates are lost outright. With it, the refine notices `{dataPtr,count}` changed and repoints

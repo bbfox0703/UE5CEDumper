@@ -1,7 +1,7 @@
 r"""Z12 phase A — find an address that ONLY the deep container descent can attribute, and make
 `FindInContainersDeep: hit` fire.
 
-    py tools/verify/z12_deep_hit.py      (DumperTest dev running + injected, UI CLOSED)
+    uv run python tools/verify/z12_deep_hit.py      (DumperTest dev running + injected, UI CLOSED)
 
 THE SHAPE. `CollisionProfile::Profiles` is a `TArray<CollisionResponseTemplate>` (@0x38), and each
 element has its own `TArray<ResponseChannel> CustomResponses` (@0x38 within a 0x48-byte element).

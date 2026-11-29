@@ -84,7 +84,7 @@ proxy-mode title you are *supposed* to run it profiler-first once and watch it c
   the allowlist is painted as a solid rectangle in the screenshot, **at its screen position
   regardless of z-order** — so it covers the app you are driving and looks exactly like a render
   failure. It cost several rounds here (restarting the UI, blaming Skia, hunting a stuck popup).
-  **The tell: the rectangle does NOT move when you move the window.** Fix: `py tools/verify/
+  **The tell: the rectangle does NOT move when you move the window.** Fix: `uv run python tools/verify/
   front_window.py list`, then `front_window.py minimize <proc>` for each — on this machine the usual
   offenders are `notepad++`, `Taskmgr`, `GitHubDesktop`, `RtkUWP`, `Nahimic3`, `XboxPcApp`,
   `SystemSettings`, and `SearchHost` (the Start-menu search overlay, which also steals foreground).
@@ -134,7 +134,7 @@ resolve — irrelevant, the shipping exe is what matters.
 library UI, or start the shipping exe directly (Elliot works this way and skips Steam entirely).
 
 ### ▶ WHAT TO PICK UP NEXT
-`py tools/check_audit_register.py --list` for the open tier. Named remainders: `AB3/AB5` step 5
+`uv run python tools/check_audit_register.py --list` for the open tier. Named remainders: `AB3/AB5` step 5
 (`Vector3f` 12 B beside a 24 B vector) and `X2` steps 4–5 (>5,000 classes **and** game-class exec
 commands).
 
@@ -143,7 +143,7 @@ Its `ascii` and UE5 branches need a UE5 title that falls past Tier 0, and an off
 `Genau::DetectVersionFromPEResource` over **71** UE binaries on this machine found only three that
 do — all UE4-era. Every listed candidate (Solarpunk, TQ2, Manor Lords, ES2, STVoyager) is refuted:
 they carry a real `5.x` `ProductVersion`, exactly like Lushfoil. **Screen any future candidate with
-`py tools/verify/pe_version_probe.py --scan <dir>` BEFORE installing or launching it** — which tier a
+`uv run python tools/verify/pe_version_probe.py --scan <dir>` BEFORE installing or launching it** — which tier a
 title reaches is decided by its version RESOURCE, not by the engine that built it.
 
 ### ▶ STEP 1 — GRANTS, IN BATCHES OF ≤7. Do this before anything else.
@@ -214,7 +214,7 @@ state), or `tools/verify/` (rigs).
 (**CE Lua's `io.open` cannot read our live log** — writer share mode).
 
 ▶ **What works: a two-process chain with BOTH halves pre-armed.**
-`py tools/verify/kill_on_marker.py <log> "<marker>" --touch <flagfile> --after-ms N` watches the log
+`uv run python tools/verify/kill_on_marker.py <log> "<marker>" --touch <flagfile> --after-ms N` watches the log
 (Python *can* read it) and drops a flag file; a **pre-armed** CE `createThread` polls that flag and
 fires `executeCodeEx(...)`. Neither half is on the operator's critical path. Give the CE loop a
 **generous** timeout — one mis-registered click cost 3 minutes and expired a 120 s loop — and
@@ -247,7 +247,7 @@ click queues), kill the UI (async `trigger_scan`, nothing in flight), a fixed CE
 aimed), and a CE Lua thread polling the log (**CE Lua's `io.open` cannot read our live log**).
 
 ▶ **What works is a two-process chain with BOTH halves pre-armed:**
-`py tools/verify/kill_on_marker.py <log> "<marker>" --touch <flagfile> --after-ms N` watches the log
+`uv run python tools/verify/kill_on_marker.py <log> "<marker>" --touch <flagfile> --after-ms N` watches the log
 (Python *can* read it) and drops a flag; a **pre-armed** CE `createThread` polls that flag and fires
 `executeCodeEx(...)`. Give the CE loop a generous timeout — one mis-registered click cost 3 minutes
 and expired a 120 s loop. Restart CE between attempts: **it keeps one Lua state, and an abandoned
@@ -467,7 +467,7 @@ one attribute nobody had compared was which of the two Start-menu roots it lived
 *Cleanup state: the three `ZZProbe*` shortcuts were deleted. The per-user `UE5DumpUI.lnk` /
 `UE5DumpUI.url` / `DumperTest *.lnk` and the two per-user Uninstall keys are now redundant — the
 all-users entries are what work — and can be reverted with
-`py tools/verify/register_apps.py --revert --apply`.*
+`uv run python tools/verify/register_apps.py --revert --apply`.*
 
 ⚠ **And do not build any further argument on the `<installed-apps>` list's contents.** It is
 truncated (`… and 34 more`) *and* it omits names that the resolver demonstrably grants — `Titan
@@ -655,7 +655,7 @@ column would have recorded OCTOPATH's rows against a DLL that never ran.
 that *our* path is mapped and not just System32's. On a working title (DQ I&II) **both** appear —
 ours, plus the real one loaded by ours forwarding.
 
-**Screening, offline, before deploying anything:** `py tools/pe/pe_imports_exports.py imports <exe>`.
+**Screening, offline, before deploying anything:** `uv run python tools/pe/pe_imports_exports.py imports <exe>`.
 Correlates 3 for 3 so far — a title that **statically imports** the proxy name gets System32's copy
 (OCTOPATH), one that does not gets ours (DQ7R, DQ I&II). ⚠ `KnownDLLs` is **not** the mechanism; it
 was checked and none of the four proxy names is in it. The mechanism is still unknown, so treat the
@@ -915,7 +915,7 @@ not-ours branch) · `b719 / b648 / b636 / b642 / b637+644` steps 2-3 on Geri + E
 
 **G2 step 2** (the version ladder's **UE5** branch). Added 2026-08-19. Three of the four Tier-1
 combinations are witnessed (`utf16`+UE4, `ascii`+UE4, and a Tier-0 early exit); only `++UE5+Release-`
-is left, and **no installed title can produce it**. `py tools/verify/tier1_host_survey.py` swept all
+is left, and **no installed title can produce it**. `uv run python tools/verify/tier1_host_survey.py` swept all
 18 installed UE executables offline: three can emit a Tier-1 line and all three are UE4. A host must
 clear Tier 0 **and** carry the UE5 needle — Light Maze / Lushfoil / Manor Lords have the needle but
 stop at Tier 0; Solarpunk / TQ2 / ES2 / STVoyager / Satisfactory / DSA / Avowed lack it entirely.

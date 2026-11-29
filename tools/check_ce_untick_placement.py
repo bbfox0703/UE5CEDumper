@@ -1,6 +1,6 @@
 """Refuse a `memrec.Active = false` that CE will silently ignore.
 
-    py tools/check_ce_untick_placement.py [--list] [--selftest]
+    uv run python tools/check_ce_untick_placement.py [--list] [--selftest]
 
 THE DEFECT. An IMMEDIATE `memrec.Active = false` inside an `[ENABLE]` block does
 NOTHING. It falls out of `TMemoryRecord.setActive` in CE's `memoryrecordunit.pas`:

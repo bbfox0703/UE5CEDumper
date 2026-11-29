@@ -1,7 +1,7 @@
 r"""D4b — the access-detector pad, surveyed across ENGINE classes on whatever title is injected.
 
-    py tools/verify/d4b_pad_survey.py                    # any UE game, injected
-    py tools/verify/d4b_pad_survey.py --expect-pad 8     # assert a specific side
+    uv run python tools/verify/d4b_pad_survey.py                    # any UE game, injected
+    uv run python tools/verify/d4b_pad_survey.py --expect-pad 8     # assert a specific side
 
 WHY THIS EXISTS ALONGSIDE `d4b_delegate_pad.py`. That rig proves the fix READS correctly, and it
 needs DumperTest's purpose-built bound delegates to do it. This one asks a narrower question that

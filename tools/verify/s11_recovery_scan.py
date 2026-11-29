@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 r"""S11 (L40 `[P1-GENAU-ABORT]` control, L52 `[A2-HEAP-ANCHOR-TEXT]`): one UNINTERRUPTED cold recovery scan, read from the logs.
 
-    py tools/verify/s11_recovery_scan.py --dll out\staged\s11-force-recovery\UE5Dumper.dll --tag green
-    py tools/verify/s11_recovery_scan.py --dll out\staged\l40-hoist-mutant\UE5Dumper.dll    --tag l40-red
-    py tools/verify/s11_recovery_scan.py --dll out\staged\l52-heap-text-prefix\UE5Dumper.dll --tag l52-red
+    uv run python tools/verify/s11_recovery_scan.py --dll out\staged\s11-force-recovery\UE5Dumper.dll --tag green
+    uv run python tools/verify/s11_recovery_scan.py --dll out\staged\l40-hoist-mutant\UE5Dumper.dll    --tag l40-red
+    uv run python tools/verify/s11_recovery_scan.py --dll out\staged\l52-heap-text-prefix\UE5Dumper.dll --tag l52-red
 
 The staged DLLs carry genau_rip_recovery_ab.py's FORCE_GOBJ / FORCE_GNAM, so ScanForTarget's result is zeroed AFTER it
 has run (its Pass-2 refusals included): GObjects falls to the data-scan tier (a HEAP FUObjectArray) and GNames to the

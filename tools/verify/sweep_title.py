@@ -1,6 +1,6 @@
 """One-title sweep: version-detection evidence + CPN screening + offset banner host check.
 
-    py sweep_title.py <LogFolderName>
+    uv run python sweep_title.py <LogFolderName>
 
 Assumes the title is already running with the DLL serving the pipe. Pays for, in
 one launch: G2 step 2 (the needle-only window, when a tier hit keeps

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """aggregate_sweep.py — turn the per-binary scan_*.tsv files into the decisions.
 
-    py tools/ghidra/aggregate_sweep.py out/sweep [> out/sweep/REPORT.md]
+    uv run python tools/ghidra/aggregate_sweep.py out/sweep [> out/sweep/REPORT.md]
 
 The sweep produces one TSV per PROGRAM. What we actually need are cross-binary answers:
 

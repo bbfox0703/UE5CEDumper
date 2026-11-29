@@ -1,6 +1,6 @@
 r"""The deep Group Scan's per-object element budget (kDeepWalkMaxTotalElems) bites before the deadline.
 
-    py tools/verify/a9_deep_budget_live.py --pid 1234
+    uv run python tools/verify/a9_deep_budget_live.py --pid 1234
 
 DumperTest's A9_BuildDeepContainers(Outer, Mid, Inner) fills Deep_Buckets -> Subs -> Leaves with the float
 o*1e6 + m*1e3 + i, unique per path. The deep walk clamps each container at 256 elements, so (300,300,300) is

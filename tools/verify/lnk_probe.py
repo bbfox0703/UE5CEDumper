@@ -1,7 +1,7 @@
 """Three-cell probe: why are OUR Start-menu .lnk files absent from AppsFolder?
 
-    py lnk_probe.py create      # writes 3 probe shortcuts
-    py lnk_probe.py clean       # deletes them again
+    uv run python lnk_probe.py create      # writes 3 probe shortcuts
+    uv run python lnk_probe.py clean       # deletes them again
 
 The confound to avoid: AppsFolder keys legacy shortcuts by TARGET, so a second
 shortcut to an already-listed exe is deduplicated and its absence proves

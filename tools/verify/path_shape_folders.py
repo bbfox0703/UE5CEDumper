@@ -1,12 +1,12 @@
 """FOLDER shapes for [PATH-SHAPE-2026-09-25], made INSIDE the repo (out/pathshape/, gitignored) -- never ad hoc elsewhere.
 
-    py tools/verify/path_shape_folders.py make                 # create every shape folder under out/pathshape/
-    py tools/verify/path_shape_folders.py probe [--json FILE]  # measure each shape on this machine (read-only-ish)
-    py tools/verify/path_shape_folders.py stage-dist <shape>   # copy dist\\ into out/pathshape/<shape>/UE5CEDumper/
-    py tools/verify/path_shape_folders.py host <shape> <dir>   # MOVE a fixture folder (same volume) into the shape
-    py tools/verify/path_shape_folders.py unhost <shape>       # move it back where `host` found it
-    py tools/verify/path_shape_folders.py clean                # remove out/pathshape/ (refuses while a fixture is hosted)
-    py tools/verify/path_shape_folders.py list                 # the shapes and their code points
+    uv run python tools/verify/path_shape_folders.py make                 # create every shape folder under out/pathshape/
+    uv run python tools/verify/path_shape_folders.py probe [--json FILE]  # measure each shape on this machine (read-only-ish)
+    uv run python tools/verify/path_shape_folders.py stage-dist <shape>   # copy dist\\ into out/pathshape/<shape>/UE5CEDumper/
+    uv run python tools/verify/path_shape_folders.py host <shape> <dir>   # MOVE a fixture folder (same volume) into the shape
+    uv run python tools/verify/path_shape_folders.py unhost <shape>       # move it back where `host` found it
+    uv run python tools/verify/path_shape_folders.py clean                # remove out/pathshape/ (refuses while a fixture is hosted)
+    uv run python tools/verify/path_shape_folders.py list                 # the shapes and their code points
 
 WHY. The maintainer's rule: a path shape used for a check is made by a committed script inside the repo,
 not a folder someone created by hand somewhere else -- so it can be rebuilt on the other PC, and nobody has to guess

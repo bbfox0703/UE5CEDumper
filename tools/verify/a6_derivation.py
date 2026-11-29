@@ -1,6 +1,6 @@
 """A6 step 3: Force must hold by DERIVATION, not by a name prefix.
 
-    py a6_derivation.py
+    uv run python a6_derivation.py
 
 A6's whole point is that `Aura::FindInstancesDerivedFrom` performs a real super-chain
 test with a per-UClass verdict cache -- NOT a name substring, so forcing on "Enemy"

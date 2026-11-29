@@ -43,9 +43,9 @@ Usage as a library:
 
 Usage from the shell:
 
-    py tools/verify/pipe_client.py get_pointers
-    py tools/verify/pipe_client.py get_pointers --pid 12345
-    py tools/verify/pipe_client.py find_instances --args '{"class_name":"DumperTestActor"}'
+    uv run python tools/verify/pipe_client.py get_pointers
+    uv run python tools/verify/pipe_client.py get_pointers --pid 12345
+    uv run python tools/verify/pipe_client.py find_instances --args '{"class_name":"DumperTestActor"}'
 """
 
 from __future__ import annotations
@@ -216,7 +216,7 @@ def resolve_pipe(pid: int | None = None, *, warn=None) -> str:
         if legacy:
             raise PipeError(
                 f"only the legacy pipe {PIPE_ROOT}{LEGACY_PIPE} is up: a game runs an OLD UE5Dumper DLL, which this "
-                f"client does not drive. Refresh its proxy (py tools/verify/proxy_refresh.py refresh \"<title>\") or "
+                f"client does not drive. Refresh its proxy (uv run python tools/verify/proxy_refresh.py refresh \"<title>\") or "
                 f"inject the current DLL into a freshly started game.")
         raise PipeError(f"no {PIPE_ROOT}{PIPE_PREFIX}<pid>: no game is running UE5Dumper (or its pipe is not up yet)")
     if len(pids) > 1 or legacy:

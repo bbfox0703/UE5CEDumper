@@ -1,6 +1,6 @@
 r"""AA2/AA3 step 3 -- CMD_LIST_INSTANCES must publish a REAL identity witness.
 
-    py tools/verify/aa2_class_witness.py DumperTest
+    uv run python tools/verify/aa2_class_witness.py DumperTest
 
 THE ROW asks for one line: `init-0.log` should show `LIST_INSTANCES ... classWitness=0x...`,
 "a zero witness means the guard fell back". That is a mailbox command, so it normally needs

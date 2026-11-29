@@ -1,9 +1,9 @@
 r"""L62 [W1-WINMM-LOADMODE]: swap OCTOPATH's deployed winmm.dll proxy for a red / green arm, and put it back.
 
-    py tools/verify/l62_winmm_swap.py state
-    py tools/verify/l62_winmm_swap.py save                 # keep a byte copy of what is deployed now
-    py tools/verify/l62_winmm_swap.py install <winmm.dll>  # e.g. out\staged\<spec>\proxy\winmm.dll, dist\proxy\winmm.dll
-    py tools/verify/l62_winmm_swap.py restore              # the saved copy back, verified by hash
+    uv run python tools/verify/l62_winmm_swap.py state
+    uv run python tools/verify/l62_winmm_swap.py save                 # keep a byte copy of what is deployed now
+    uv run python tools/verify/l62_winmm_swap.py install <winmm.dll>  # e.g. out\staged\<spec>\proxy\winmm.dll, dist\proxy\winmm.dll
+    uv run python tools/verify/l62_winmm_swap.py restore              # the saved copy back, verified by hash
 
 WHY. The row's red needs a winmm.dll PROXY built without the fix, because the load-mode classifier
 runs inside the module the OS loaded by name (`stage_dll.py` with `"proxies": ["winmm"]` builds one).

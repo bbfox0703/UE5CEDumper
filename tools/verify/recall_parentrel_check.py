@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 r"""Live check for [TELEPORT-RECALL-PARENTREL] (a DLL with that tag): DumperTest Shipping, headless, no CE.
 
-    py tools/verify/l78_parentrel_arm.py find          # once per launch, then:
-    py tools/verify/recall_parentrel_check.py
+    uv run python tools/verify/l78_parentrel_arm.py find          # once per launch, then:
+    uv run python tools/verify/recall_parentrel_check.py
 
 A parent-relative pose is staged with l78_parentrel_arm.py's verbs (attach, degrade, heal, detach, restore) and the
 CE mailbox's CMD_TELEPORT is driven directly, as bugitgo_parentrel_check.py does: inputs first, `cmd` last, a real

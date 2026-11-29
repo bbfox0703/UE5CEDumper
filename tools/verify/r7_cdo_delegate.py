@@ -1,6 +1,6 @@
 """A UE4 CDO's never-bound delegate reads "(unbound)", with its raw bytes as the witness.
 
-    py tools/verify/r7_cdo_delegate.py --process UE427_3rdPerson-Win64-Shipping --out out/r7live/b02/427_green
+    uv run python tools/verify/r7_cdo_delegate.py --process UE427_3rdPerson-Win64-Shipping --out out/r7live/b02/427_green
 
 UE4's FWeakObjectPtr::Reset writes {INDEX_NONE, 0}, so every default-constructed DelegateProperty on a UE4 native
 CDO holds ObjectIndex -1 / Serial 0 -- a state a labeller that treats only {0, 0} as unbound calls "(stale)". The

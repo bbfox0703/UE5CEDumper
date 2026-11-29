@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """AF16-AF23 Xref half — find a property that TWO OR MORE Blueprint functions touch.
 
-    py tools/verify/af16_xref_fixture.py                 # find and confirm a fixture
-    py tools/verify/af16_xref_fixture.py --top 15        # show more candidates
+    uv run python tools/verify/af16_xref_fixture.py                 # find and confirm a fixture
+    uv run python tools/verify/af16_xref_fixture.py --top 15        # show more candidates
 
 The row needs the Xref dialog to return >= 2 rows so its six headers can be sorted.
 A field picked by intuition tends to return 0 or 1 for a structural reason, not bad

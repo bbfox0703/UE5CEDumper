@@ -1,8 +1,8 @@
 """Build the C++ DLL through ninja from Python -- no PowerShell, no re-configure.
 
-    py build_dll.py --targets UE5Dumper      # build, then check header-dep health
-    py build_dll.py --deps-check             # health check only, build nothing
-    py build_dll.py --list-targets
+    uv run python build_dll.py --targets UE5Dumper      # build, then check header-dep health
+    uv run python build_dll.py --deps-check             # health check only, build nothing
+    uv run python build_dll.py --list-targets
 
 WHY THIS EXISTS. `build.ps1` is the sanctioned builder, but ad-hoc PowerShell is
 blocked on this machine (Bitdefender ATD). Everything this script needs from

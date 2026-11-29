@@ -40,14 +40,14 @@ Exit codes (highest-precedence one wins; all sections are always printed):
                  impossible for some rows. Never gates by default.
 
 Usage:
-    py tools/ghidra/preflight.py                     # everything
-    py tools/ghidra/preflight.py UE4.27 UE5.7        # same substring filter as sweep.sh
-    py tools/ghidra/preflight.py --json              # machine-readable
-    py tools/ghidra/preflight.py --emit-manifest-skeleton tools/ghidra/corpus-manifest.json
+    uv run python tools/ghidra/preflight.py                     # everything
+    uv run python tools/ghidra/preflight.py UE4.27 UE5.7        # same substring filter as sweep.sh
+    uv run python tools/ghidra/preflight.py --json              # machine-readable
+    uv run python tools/ghidra/preflight.py --emit-manifest-skeleton tools/ghidra/corpus-manifest.json
 
 Gating a sweep — the decision stays with the maintainer, the tool just reports:
 
-    py tools/ghidra/preflight.py "$@" || {
+    uv run python tools/ghidra/preflight.py "$@" || {
         read -rp "preflight says NO-GO. Sweep the healthy rows anyway? [y/N] " a
         [ "$a" = y ] || exit 1
     }

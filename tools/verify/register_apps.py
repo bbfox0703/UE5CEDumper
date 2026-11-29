@@ -12,9 +12,9 @@ SCOPE: HKEY_CURRENT_USER only -- never HKLM, so no machine-wide or elevated chan
 appear in Settings -> Apps -> Installed apps. UninstallString is an honest `reg delete` of the entry
 itself, because registration is the only thing being installed; nothing is copied anywhere.
 
-  py register_apps.py            # dry run
-  py register_apps.py --apply
-  py register_apps.py --revert --apply
+  uv run python register_apps.py            # dry run
+  uv run python register_apps.py --apply
+  uv run python register_apps.py --revert --apply
 """
 
 import argparse

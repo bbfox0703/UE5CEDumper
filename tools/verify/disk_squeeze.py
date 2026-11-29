@@ -1,9 +1,9 @@
 """Set a volume's free space to just above / just below a guard threshold with ONE filler file.
 
-    py tools/verify/disk_squeeze.py plan    <dir>                 # volume, free, suggested N = floor(free GiB) - 1
-    py tools/verify/disk_squeeze.py arm     <dir> --need-gb N     # free = N GiB + margin
-    py tools/verify/disk_squeeze.py drop    <dir>                 # free = N GiB - margin (the N armed)
-    py tools/verify/disk_squeeze.py release <dir>                 # delete the filler
+    uv run python tools/verify/disk_squeeze.py plan    <dir>                 # volume, free, suggested N = floor(free GiB) - 1
+    uv run python tools/verify/disk_squeeze.py arm     <dir> --need-gb N     # free = N GiB + margin
+    uv run python tools/verify/disk_squeeze.py drop    <dir>                 # free = N GiB - margin (the N armed)
+    uv run python tools/verify/disk_squeeze.py release <dir>                 # delete the filler
 
 For Review 7 rows R7-S8 / R7-D-06: the snapshot capture checks free space BEFORE it starts (Min free disk) and again
 after every chunk it writes. Arm leaves the pre-capture guard passing; drop, while the capture is parked, makes the

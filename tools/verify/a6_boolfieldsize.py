@@ -1,8 +1,8 @@
 r"""`UBoolProperty::FieldSize` is DERIVED, checked on a live UProperty-mode game.
 
-    py tools/verify/a6_boolfieldsize.py "<LogFolderName>"
-    py tools/verify/a6_boolfieldsize.py "DRAGON QUEST XI S"          # the positive host
-    py tools/verify/a6_boolfieldsize.py Octopath_Traveler-Win64-Shipping   # negative control
+    uv run python tools/verify/a6_boolfieldsize.py "<LogFolderName>"
+    uv run python tools/verify/a6_boolfieldsize.py "DRAGON QUEST XI S"          # the positive host
+    uv run python tools/verify/a6_boolfieldsize.py Octopath_Traveler-Win64-Shipping   # negative control
 
 THE QUESTION. `DynOff::UBOOLPROP_FIELDSIZE` is derived from the probe (`Genau.cpp`
 `ValidateAndFixOffsets`), with a version-dependent delta -- `0x28` for 4.11-4.17, `0x2C` for

@@ -21,8 +21,8 @@ WHAT IT EMITS, and the two non-obvious rules baked in:
     rather than trusting the shape, and prints what it saw so the -0x10 stays checkable.
 
 Usage:
-    py pdb_globals.py <file.pdb> [<file.exe>]        # exe defaults to the pdb's sibling
-    py pdb_globals.py <file.pdb> --grep FSparse      # dump every matching symbol instead
+    uv run python pdb_globals.py <file.pdb> [<file.exe>]        # exe defaults to the pdb's sibling
+    uv run python pdb_globals.py <file.pdb> --grep FSparse      # dump every matching symbol instead
 """
 import os
 import struct

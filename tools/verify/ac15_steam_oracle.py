@@ -1,7 +1,7 @@
 r"""AC15 — an INDEPENDENT oracle for the Proxy Deploy Steam scan.
 
-    py tools/verify/ac15_steam_oracle.py            # the game list
-    py tools/verify/ac15_steam_oracle.py --verbose  # + every rejected candidate
+    uv run python tools/verify/ac15_steam_oracle.py            # the game list
+    uv run python tools/verify/ac15_steam_oracle.py --verbose  # + every rejected candidate
 
 ⭐ WHY THIS EXISTS. `AC15` asks that removing a dead per-game VERSIONINFO load left the Steam
 scan "finding the same games, with the same names and paths". The honest limit: *no baseline from

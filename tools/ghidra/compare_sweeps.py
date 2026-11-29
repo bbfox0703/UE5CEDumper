@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Are two sweep output dirs byte-identical? The acceptance test for the Ghidra-free sweep.
 
-    py tools/ghidra/compare_sweeps.py out/sweep-ref-ghidra2 out/pe-sweep
-    py tools/ghidra/compare_sweeps.py A B --ignore-a Maelstrom       # known broken import
+    uv run python tools/ghidra/compare_sweeps.py out/sweep-ref-ghidra2 out/pe-sweep
+    uv run python tools/ghidra/compare_sweeps.py A B --ignore-a Maelstrom       # known broken import
 
 WHY BYTE-IDENTICAL AND NOT "EQUIVALENT". A sweep answers questions like "does the first hitting
 pattern by priority resolve correctly on this build" — the kind of answer that stays plausible

@@ -1,10 +1,10 @@
 """[A4-508MARKER-2026-09-06] half 2 -- make the 507 and 508 raise rungs actually FIRE, and read them off a live log.
 
-    py tools/verify/a4_raise_ladder.py                 # dev58 (32-byte FUObjectItem)
-    py tools/verify/a4_raise_ladder.py --flavour shipping58
-    py tools/verify/a4_raise_ladder.py --flavour shipping56   # a real 5.6 binary: 504 -> 505 -> 506, and no further
-    py tools/verify/a4_raise_ladder.py --restore-only  # if a previous run died mid-way
-    py tools/verify/a4_raise_ladder.py --flavour shipping58 --hold 180   # keep the game up for the UI's badge leg
+    uv run python tools/verify/a4_raise_ladder.py                 # dev58 (32-byte FUObjectItem)
+    uv run python tools/verify/a4_raise_ladder.py --flavour shipping58
+    uv run python tools/verify/a4_raise_ladder.py --flavour shipping56   # a real 5.6 binary: 504 -> 505 -> 506, and no further
+    uv run python tools/verify/a4_raise_ladder.py --restore-only  # if a previous run died mid-way
+    uv run python tools/verify/a4_raise_ladder.py --flavour shipping58 --hold 180   # keep the game up for the UI's badge leg
 
 THE ROW. `UE5_Init` runs a raise-ONLY ladder every init: 503 (tagged FFieldVariant) -> 504
 (CMC::SetGravityDirection) -> 505 (UEnum::EnumPackage) -> 506 (UStruct::StructStateFlags) -> 507

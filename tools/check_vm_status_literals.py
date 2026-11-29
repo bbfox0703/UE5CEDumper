@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Does a view model gain a NEW hard-coded status string? A ratchet, not a sweep.
 
-    py tools/check_vm_status_literals.py            # compare with the baseline; exit 1 on any change
-    py tools/check_vm_status_literals.py --update   # lower the baseline after literals moved out (refuses on growth)
-    py tools/check_vm_status_literals.py --rebaseline  # rewrite it regardless: ONLY when the counting rules change
-    py tools/check_vm_status_literals.py --list     # print every counted literal, exit 0
+    uv run python tools/check_vm_status_literals.py            # compare with the baseline; exit 1 on any change
+    uv run python tools/check_vm_status_literals.py --update   # lower the baseline after literals moved out (refuses on growth)
+    uv run python tools/check_vm_status_literals.py --rebaseline  # rewrite it regardless: ONLY when the counting rules change
+    uv run python tools/check_vm_status_literals.py --list     # print every counted literal, exit 0
 
 CLAUDE.md puts every UI string in en.axaml, but the view models set their status line
 with C# literals. The rule ([VM-INLINE-STRINGS] 2026-09-26): NEW
@@ -176,7 +176,7 @@ def main() -> int:
         rc = 1
         print("FAIL: a view model has FEWER status literals than the baseline -- good;")
         print("lower the baseline so the slack cannot be reused:")
-        print("    py tools/check_vm_status_literals.py --update")
+        print("    uv run python tools/check_vm_status_literals.py --update")
         for rel, was, now in shrank:
             print(f"    {rel}: {was} -> {now}")
     if rc == 0:

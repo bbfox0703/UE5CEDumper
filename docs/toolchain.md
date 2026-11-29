@@ -8,7 +8,7 @@ and you want to know whether you actually care.
 > ```bat
 > bootstrap.cmd
 > ```
-> That is `py tools/bootstrap.py --check` — it installs nothing and prints a table of what you
+> That is `uv run python tools/bootstrap.py --check` — it installs nothing and prints a table of what you
 > have and what you are missing. Add `--install` once you have read what it intends to do.
 >
 > | | |
@@ -46,7 +46,7 @@ of the tool itself over asking the package manager what it thinks it installed.
 | Tier | flag | You want to… | Roughly |
 |---|---|---|---|
 | **A — build** | `build` | compile the DLL + UI, run `build.ps1 -Mode Publish` | VS2026, .NET 10, Git, submodules |
-| **B — gates** | `gates` | run `py tools/check_all.py` and `dotnet test` | Python 3, (+ Lua for the CE-script rigs) |
+| **B — gates** | `gates` | run `uv run python tools/check_all.py` and `dotnet test` | Python 3, (+ Lua for the CE-script rigs) |
 | **C — re** | `re` | author AOB signatures, run the Ghidra sweep, disassemble a game, read a crash dump | Ghidra + JDK 21, capstone / pefile / numpy, WinDbg, sqlite3, Rust + patternsleuth, cloc |
 | **D — live** | `live` | drive a real game with Cheat Engine | CE 7.7+, the AOBMaker plugin, the games |
 | **E — contrib** | `contrib` | open PRs the way this repo does | GitHub CLI, PowerShell 7 |
@@ -91,7 +91,7 @@ An unattended `--add Microsoft.VisualStudio.Workload.NativeDesktop` installs onl
 in [`.vsconfig`](../.vsconfig) so the script and the IDE read the same list.
 
 `VC.ASAN` (added 2026-11-15, `[CPP-HARDENING-2026-11-14]`) is for `build.ps1 -Target AsanConfigure` and
-`py tools/verify/build_dll.py --asan --run`: without it the instrumented tests fail to link (LNK1356,
+`uv run python tools/verify/build_dll.py --asan --run`: without it the instrumented tests fail to link (LNK1356,
 `clang_rt.asan_dynamic-*.lib` not found). The shipping build does not need it. A machine installed before that
 date: re-run the `modify` command below.
 
@@ -152,7 +152,7 @@ must assert that `py --version` prints a real version, never that a command name
 The two words mean different things and the distinction is the point: `opt` means *the build and
 the gates do not need it*, so a missing one never blocks verification — but you almost certainly
 need it to work on this project, so the script checks for it by default and tells you it is gone.
-Nothing here is touched by `build.ps1 -Mode Publish` or `py tools/check_all.py`.
+Nothing here is touched by `build.ps1 -Mode Publish` or `uv run python tools/check_all.py`.
 
 | Tool | Route | Serves |
 |---|---|---|
@@ -230,7 +230,7 @@ Installing both halves of a row is a real failure mode, not just waste.
 coreutils `link.exe`) and enters the DevShell afresh when that prompt's PATH lists no toolset at all, clears the
 `Platform` every vcvarsall prompt sets (MSBuild would read it), and hands the AOT publish MSVC's `link.exe` by full
 path. CMake and Ninja are left where PATH puts them.
-`py tools/verify/msvc_guard_probe.py` checks each, with the foreign toolchain passed as an argument.
+`uv run python tools/verify/msvc_guard_probe.py` checks each, with the foreign toolchain passed as an argument.
 
 ### Explicitly **not** dependencies
 
@@ -299,7 +299,7 @@ read as "the repo is broken" rather than "you are missing X".
 **Stage 1 — the gates (~7 s).** Needs only Python + Git; no VS, no .NET SDK, no CMake.
 
 ```bat
-py tools/check_all.py
+uv run python tools/check_all.py
 ```
 
 ⚠ **Derive the gate count from its own `N gate(s) run` line.** It was 4, then 12, then 13. Never

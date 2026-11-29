@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Re-measure the specificity index's own claims: is the bound really a proof on its sources?
 
-    py tools/pe/verify_ngram_bound.py
-    py tools/pe/verify_ngram_bound.py --tsv out/pe-sweep/patterns.tsv --roots D:/UE_Analyze_data
+    uv run python tools/pe/verify_ngram_bound.py
+    uv run python tools/pe/verify_ngram_bound.py --tsv out/pe-sweep/patterns.tsv --roots D:/UE_Analyze_data
 
 WHICH FILES ARE "ITS OWN SOURCES". A current index does not name them
 (`build_ngram_index.py` says why). It records the roots the builder walked and ONE digest of the
@@ -153,7 +153,7 @@ def main():
 
     if not os.path.exists(args.tsv):
         print("no patterns TSV at %s — generate one:\n"
-              "   py tools/ghidra/extract_patterns.py dll/src/Himmel.h %s" % (args.tsv, args.tsv))
+              "   uv run python tools/ghidra/extract_patterns.py dll/src/Himmel.h %s" % (args.tsv, args.tsv))
         return 2
     idx = Index(args.index)
     print("index    : %s" % os.path.basename(args.index))

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A6 step 5 — a Force must never reach the CDO, so objects spawned AFTER a reset are clean.
 
-    py tools/verify/a6_cdo_and_spawn.py
+    uv run python tools/verify/a6_cdo_and_spawn.py
 
 The row's method is "reset, then make new objects and look at them", with an explicit
 warning that inspecting objects that already existed cannot answer this. Both halves

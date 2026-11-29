@@ -1,10 +1,10 @@
 """Find References and the walker over sparse delegates, optionally with the global storage POKED into a bad shape.
 
-    py tools/verify/r7_sparse_refs.py --build <N> --refs-class CharacterMovementComponent \
+    uv run python tools/verify/r7_sparse_refs.py --build <N> --refs-class CharacterMovementComponent \
         --walk-class CapsuleComponent --out out/r7live/a01
-    py tools/verify/r7_sparse_refs.py --process DumperTest-Win64-Shipping --refs-name DumperTestSparseListener \
+    uv run python tools/verify/r7_sparse_refs.py --process DumperTest-Win64-Shipping --refs-name DumperTestSparseListener \
         --poke-header -1 --out out/r7live/s4/poke_m1
-    py tools/verify/r7_sparse_refs.py --process DumperTest-Win64-Shipping --refs-name DumperTestSparseListener \
+    uv run python tools/verify/r7_sparse_refs.py --process DumperTest-Win64-Shipping --refs-name DumperTestSparseListener \
         --walk-class DumperTestActor --poke-keys --out out/r7live/s2/keys
 
 For the [R7-A-01], [R7-S2], [R7-S4] and [R7-X2] rows. `--build N` refuses a DLL that is not build N (default:

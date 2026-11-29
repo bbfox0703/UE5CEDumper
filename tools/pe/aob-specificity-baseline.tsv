@@ -1,5 +1,5 @@
 # AOB specificity baseline — regenerate with:
-#   py tools/pe/aob_specificity.py --tsv out/sweep/patterns.tsv \
+#   uv run python tools/pe/aob_specificity.py --tsv out/sweep/patterns.tsv \
 #      --baseline tools/pe/aob-specificity-baseline.tsv --update-baseline
 # A DIFF HERE IS THE POINT. It means a pattern's noise profile changed, or a
 # new pattern landed without anyone looking at its specificity. Both deserve a

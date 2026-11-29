@@ -1,10 +1,10 @@
 """Build the synthetic marker exes B25 and [VER-410-GATE] need, and judge their scan logs.
 No game, no PowerShell.
 
-    py b25_marker_exes.py build      # compile all six into out/b25/ (E and F inside install trees)
-    py b25_marker_exes.py check      # judge each exe's scan-0.log, once the DLL has scanned it
-    py b25_marker_exes.py selftest   # the judges against canned logs, offline
-    py b25_marker_exes.py clean
+    uv run python b25_marker_exes.py build      # compile all six into out/b25/ (E and F inside install trees)
+    uv run python b25_marker_exes.py check      # judge each exe's scan-0.log, once the DLL has scanned it
+    uv run python b25_marker_exes.py selftest   # the judges against canned logs, offline
+    uv run python b25_marker_exes.py clean
 
 B25 has two opposite branches and one exe cannot exercise both:
 

@@ -1,6 +1,6 @@
 r"""A12 step 2 — in GROUP mode a realloc must repoint every matched LEAF, not just the candidate.
 
-    py tools/verify/a12_step2_realloc.py      (DumperTest dev running + injected, no UI)
+    uv run python tools/verify/a12_step2_realloc.py      (DumperTest dev running + injected, no UI)
 
 WHY GROUP MODE IS ITS OWN ROW. A single-value candidate has one address to fix. A group candidate
 carries one address PER SLOT, each stamped with its own `ValueAnchor`, and all of them go stale

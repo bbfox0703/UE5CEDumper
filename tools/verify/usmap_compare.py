@@ -1,10 +1,10 @@
 r"""Keyed diffs over USMAP exports -- the measurements behind the L30 and L39 register rows.
 
-    py tools/verify/usmap_compare.py census   <a.usmap> [<b.usmap> ...]
-    py tools/verify/usmap_compare.py enums    <old.usmap> <new.usmap> [<reference.usmap>]
-    py tools/verify/usmap_compare.py inners   <old.usmap> <new.usmap> [<reference.usmap>]
-    py tools/verify/usmap_compare.py slots    <a.usmap> [<b.usmap> ...]
-    py tools/verify/usmap_compare.py schema   <ours.usmap> <reference.usmap> [Struct ...]
+    uv run python tools/verify/usmap_compare.py census   <a.usmap> [<b.usmap> ...]
+    uv run python tools/verify/usmap_compare.py enums    <old.usmap> <new.usmap> [<reference.usmap>]
+    uv run python tools/verify/usmap_compare.py inners   <old.usmap> <new.usmap> [<reference.usmap>]
+    uv run python tools/verify/usmap_compare.py slots    <a.usmap> [<b.usmap> ...]
+    uv run python tools/verify/usmap_compare.py schema   <ours.usmap> <reference.usmap> [Struct ...]
 
 ⛔ NOT A GATE, and no path here has a default -- see the header of `usmap_reader.py` for why
 (every input lives outside the repo, so a gate built on this would fail CI and rot).

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""[FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS] The local-PlayerController fallback with the Debug Camera ON, live.
 
-    py tools/verify/localpc_dbgcam_live.py [--process DumperTest58] [--timeout-ms 200]
+    uv run python tools/verify/localpc_dbgcam_live.py [--process DumperTest58] [--timeout-ms 200]
 
 Written for the row [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS] (docs/todo.md): the one case where the derivation scan
 answers differently from a substring scan. With the Debug Camera on, LocalPlayers[0].PlayerController IS the debug
@@ -16,7 +16,7 @@ in the level, the UI NOT connected, no Cheat Engine, no break of localpc_fallbac
 
 WHAT IT WRITES: the Debug Camera is turned ON (set_debug_camera) and OFF again at the end; LocalPlayer.PlayerController
 is set to 0 with ONLY the game thread suspended, its old value saved first to out/localpc_state.json (the same state
-file and put-back as localpc_fallback_live.py, so `py tools/verify/localpc_fallback_live.py restore` undoes a crash).
+file and put-back as localpc_fallback_live.py, so `uv run python tools/verify/localpc_fallback_live.py restore` undoes a crash).
 
 CHECKS -- one line each, "<ID> OK|BAD  <detail>"; exit 0 only when every check that ran passed
   D0  set_debug_camera ON answers 1; LocalPlayers[0].PlayerController's class derives from DebugCameraController and
@@ -132,7 +132,7 @@ def restore(rig, st) -> None:
             L.save_state(st)
         elif not back:
             print(f"!! tid {tid} stays SUSPENDED: the pointer is not back -- run "
-                  "py tools/verify/localpc_fallback_live.py restore --force-resume after looking at it", flush=True)
+                  "uv run python tools/verify/localpc_fallback_live.py restore --force-resume after looking at it", flush=True)
             return
     if st.get("timeout_set"):
         rig.req("set_invoke_timeout", timeout_ms=0, persist=False)

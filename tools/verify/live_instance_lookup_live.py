@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Live check for [MAINWINDOW-NAVIGATE-EXACT-NAME]: find_live_instance answers a live object by derivation, or none.
 
-    py tools/verify/live_instance_lookup_live.py [--process DumperTest]
+    uv run python tools/verify/live_instance_lookup_live.py [--process DumperTest]
 
 Written for the row [MAINWINDOW-NAVIGATE-EXACT-NAME] (docs/todo.md). This rig puts the OLD exact-name pick -- "a live
 instance" by find_instances(exact_match, limit 5), skipping names starting Default__ -- beside find_live_instance for

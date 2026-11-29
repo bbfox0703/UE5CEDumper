@@ -9,9 +9,9 @@ WHAT IT ASSERTS, and it is the strong property: for each recorded site, the patt
 must still match AND still RESOLVE to the same address. "The bytes still match" would pass even if
 an edit broke the displacement arithmetic and sent a resolve out of bounds.
 
-    py tools/ghidra/blocktest.py                       # -> exit 0 / 1
-    py tools/ghidra/blocktest.py --tsv <patterns.tsv>  # against a specific extraction
-    py tools/ghidra/blocktest.py -v                    # list every check
+    uv run python tools/ghidra/blocktest.py                       # -> exit 0 / 1
+    uv run python tools/ghidra/blocktest.py --tsv <patterns.tsv>  # against a specific extraction
+    uv run python tools/ghidra/blocktest.py -v                    # list every check
 
 WHAT IT DOES NOT DO. It cannot tell you a pattern is quiet (that is `tools/pe/aob_specificity.py`)
 and it cannot tell you what the runtime would land on first — the priority walk needs whole images,

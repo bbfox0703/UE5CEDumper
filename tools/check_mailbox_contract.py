@@ -60,8 +60,8 @@ WHEN IT FIRES, YOU HAVE EXACTLY TWO CHOICES
   Then update GOLDEN below to the printed hash.
 
 Usage:
-  py tools/check_mailbox_contract.py            # repo root inferred from this file
-  py tools/check_mailbox_contract.py --update   # print the new golden line
+  uv run python tools/check_mailbox_contract.py            # repo root inferred from this file
+  uv run python tools/check_mailbox_contract.py --update   # print the new golden line
 Exit 0 = clean, 1 = the contract moved without a bump (or the mirror disagrees).
 """
 import hashlib

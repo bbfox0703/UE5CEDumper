@@ -327,7 +327,7 @@ server; files older than 21 days are deleted.
 - ⚠ **Register a copy, not `dist\UE5DumpUI.exe`, on a machine that builds this repository.** Claude Code keeps
   every registered server running for the whole session, and a running exe in `dist\` makes the next publish fail
   to replace it. In `--mcp` mode the exe needs none of the DLLs beside it, so copying the exe alone is enough.
-- `py tools/verify/mcp_client.py probe --exe dist/UE5DumpUI.exe` checks the protocol and which client gets writes,
+- `uv run python tools/verify/mcp_client.py probe --exe dist/UE5DumpUI.exe` checks the protocol and which client gets writes,
   with no game running. Add `live --pid N --suspend-name DumperTest` to call every tool against a running fixture.
 - **The write grants** ([MCP-WRITE-GRANTS-2026-11-14]): `McpGrants.cs` decides at `initialize` which client writes,
   classes every DLL command and keeps the grants, keyed on the game run (pid and process start time). Every send

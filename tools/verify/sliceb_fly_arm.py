@@ -1,7 +1,7 @@
 r"""`[SLICEB-FLY-2026-09-09]` — the Fly enable/disable write gates, live.
 
-    py tools/verify/sliceb_fly_arm.py clean       # the regression arm: on, off, and back
-    py tools/verify/sliceb_fly_arm.py probe       # just read the state
+    uv run python tools/verify/sliceb_fly_arm.py clean       # the regression arm: on, off, and back
+    uv run python tools/verify/sliceb_fly_arm.py probe       # just read the state
 
 THE FIX. `Dunste::SetEnabled` writes ONE byte — `UCharacterMovementComponent::MovementMode` —
 and that write IS the effect; `active` / `baseCaptured` / `capturedPawn` are bookkeeping. Both

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""`[A2-WALKCLASSEX-UNMAPPED]`: an unreadable class address is logged once and NOT memoized as empty.
 
-    py tools/verify/l49_unmapped_class.py --pid <game pid> --log-dir "%LOCALAPPDATA%\UE5CEDumper\Logs\DumperTest-Win64-Shipping"
+    uv run python tools/verify/l49_unmapped_class.py --pid <game pid> --log-dir "%LOCALAPPDATA%\UE5CEDumper\Logs\DumperTest-Win64-Shipping"
 
 THE LIVE TRIGGER. `walk_class_batch` hands ANY address to `Ubel::WalkClassEx`, which has no
 GObjects-membership check, so a page RESERVED (never committed) in the game from outside is exactly the

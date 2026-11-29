@@ -1,8 +1,8 @@
 """AF21 — a legitimately-placed HiDPI window must survive a restart, and a genuinely off-screen
 one must still be reset.
 
-    py tools/verify/af21_hidpi_placement.py            # run all three arms
-    py tools/verify/af21_hidpi_placement.py --probe    # just print the machine's numbers
+    uv run python tools/verify/af21_hidpi_placement.py            # run all three arms
+    uv run python tools/verify/af21_hidpi_placement.py --probe    # just print the machine's numbers
 
 THE FIX UNDER TEST. `MainWindow.OnOpenedValidatePlacement` asks
 `WindowPlacement.IsVisibleEnough(rx, ry, rw, rh, screens)` whether the restored rect is reachable.

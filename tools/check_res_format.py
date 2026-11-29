@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Does every en.axaml template a call formats fit that call's arguments?
 
-    py tools/check_res_format.py          # report + exit 1 on a mismatch
-    py tools/check_res_format.py --list   # every checked call site, exit 0
+    uv run python tools/check_res_format.py          # report + exit 1 on a mismatch
+    uv run python tools/check_res_format.py --list   # every checked call site, exit 0
 
 [I18N-READINESS-2026-11-04] A template from the string table goes through string.Format (Res.FormatTemplate). A
 template whose placeholders do not fit the call -- "{2}" with two arguments, a stray brace -- would throw

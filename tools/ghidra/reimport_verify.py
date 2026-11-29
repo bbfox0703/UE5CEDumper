@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 r"""Rebuild a corpus `.rep` from the archived binary and prove the rebuild is the same project.
 
-    py tools/ghidra/reimport_verify.py UE4.10-Game UE4.26-Satisfactory
-    py tools/ghidra/reimport_verify.py --all --keep
-    py tools/ghidra/reimport_verify.py UE4.27-DQ7R --projs D:/Tools/GHIDRA_REIMPORT
+    uv run python tools/ghidra/reimport_verify.py UE4.10-Game UE4.26-Satisfactory
+    uv run python tools/ghidra/reimport_verify.py --all --keep
+    uv run python tools/ghidra/reimport_verify.py UE4.27-DQ7R --projs D:/Tools/GHIDRA_REIMPORT
 
 WHY. `docs/todo.md` carries a standing rule: no `.rep` may be deleted until a re-import is
 demonstrated end to end, because *"the inputs exist"* is not *"a re-import reproduces the `.rep`"*.
@@ -39,13 +39,13 @@ PROVE IT CAN FAIL BEFORE TRUSTING A PASS. Two negative controls, each of which m
     io.open("out/nc-map.tsv", "w", encoding="utf-8", newline="").write(
         o.replace(r"\ES2\5.5-0517 (4415922863161237626)\\", r"\ES2\5.5 (735055807809773736)\\"))
     P
-    py tools/ghidra/reimport_verify.py UE5.5-Everspace2 --map out/nc-map.tsv \
+    uv run python tools/ghidra/reimport_verify.py UE5.5-Everspace2 --map out/nc-map.tsv \
         --projs D:/Tools/GHIDRA_NC --out out/re-N1
 
     # N2 — a truncated baseline must fail CLOSED, not compare equal on absent fields.
     mkdir -p out/nc-identity && cp out/identity/identity_*.tsv out/nc-identity/
     : > "out/nc-identity/identity_UE4.10-Game__UE4Game-Win64-Shipping.exe@140000000.tsv"
-    py tools/ghidra/reimport_verify.py UE4.10-Game --orig-identity out/nc-identity --out out/re-N2
+    uv run python tools/ghidra/reimport_verify.py UE4.10-Game --orig-identity out/nc-identity --out out/re-N2
 
 N1 is the one that earns the pass — it is the only check that distinguishes "this binary rebuilds"
 from "some binary with the right name rebuilds". It also exercises `stage_for_import`, because

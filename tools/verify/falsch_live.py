@@ -1,6 +1,6 @@
 r"""[MH-TRAMPOLINE-PREFLIGHT] live: every hook the DLL enables goes through Falsch's pre-flight, and still installs.
 
-    py tools/verify/falsch_live.py DumperTest-Win64-Shipping
+    uv run python tools/verify/falsch_live.py DumperTest-Win64-Shipping
 
 The game or fixture is running with dist\UE5Dumper.dll injected (or a refreshed proxy), and no UI. The argument
 names the folder under %LOCALAPPDATA%\UE5CEDumper\Logs\ that holds the DLL's log: the PROCESS name, so a Shipping

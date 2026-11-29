@@ -1,6 +1,6 @@
 """AB14 + AB16: the two Radar rows a pipe can settle without the UI.
 
-    py ab_radar_batch.py
+    uv run python ab_radar_batch.py
 
 AB14 -- enum-backed fields must be visible to a value scan.
   The resolution is unit-tested; whether **Aura's meta scan actually emits enum

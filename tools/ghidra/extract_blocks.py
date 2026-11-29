@@ -16,8 +16,8 @@ WHAT A BLOCK PROVES. Each records the window, its base VA, and the VA the match 
 blocktest checks the strong property — "this pattern still resolves to the right global" — not the
 weak one, "some bytes still match".
 
-    py tools/ghidra/extract_blocks.py                     # -> tools/ghidra/blocks/*.json
-    py tools/ghidra/extract_blocks.py --limit-oracles 4
+    uv run python tools/ghidra/extract_blocks.py                     # -> tools/ghidra/blocks/*.json
+    uv run python tools/ghidra/extract_blocks.py --limit-oracles 4
 """
 import argparse
 import hashlib

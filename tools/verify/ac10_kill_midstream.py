@@ -1,6 +1,6 @@
 """AC10: kill the game while a Dump All is streaming, and prove the kill was MID-stream.
 
-    py tools/verify/ac10_kill_midstream.py <partial-glob> <process.exe> [--min-bytes 200000]
+    uv run python tools/verify/ac10_kill_midstream.py <partial-glob> <process.exe> [--min-bytes 200000]
 
 WHY IT WATCHES THE .partial RATHER THAN SLEEPING
     "Kill it mid-stream" is the whole test, and a fixed sleep cannot establish it: fire

@@ -19,8 +19,8 @@ title cannot be (UE5 needs VS 2019 or later); any other linker version with no M
 "unknown". Avowed (UE 5.3) is an "lld": CODEVIEW and REPRO entries, no MSVC one. The DLL's scan log judges the
 mapped image by the same rules (Macht::ClassifyLinker).
 
-    py tools/verify/linker_survey.py <exe> [<exe> ...]
-    py tools/verify/linker_survey.py --scan <root> [<root> ...]     # every UE-sized exe under each root
+    uv run python tools/verify/linker_survey.py <exe> [<exe> ...]
+    uv run python tools/verify/linker_survey.py --scan <root> [<root> ...]     # every UE-sized exe under each root
 """
 import os
 import struct

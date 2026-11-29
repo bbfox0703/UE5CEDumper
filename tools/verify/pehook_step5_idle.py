@@ -1,6 +1,6 @@
 r"""PEHOOK step 5 -- THE FALSE-POSITIVE GUARD: a PATTERN-detected hook must survive an idle window.
 
-    py tools/verify/pehook_step5_idle.py
+    uv run python tools/verify/pehook_step5_idle.py
 
 THE ASYMMETRY THIS PROTECTS. A post-install validator soft-disables the ProcessEvent hook when it
 counts **0 fires in 1500 ms** -- but only when the vtable offset came from the UE version TABLE

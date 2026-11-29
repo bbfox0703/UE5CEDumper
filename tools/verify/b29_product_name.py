@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""B29 — the predicate that separates OUR proxy from a third-party wrapper.
 
-    py tools/verify/b29_product_name.py [extra.dll ...]
+    uv run python tools/verify/b29_product_name.py [extra.dll ...]
 
 `Methode.cpp`'s `IsOurModule` decides, for a module whose FILENAME looks like one of
 ours (dxgi/version/winmm/dinput8/UE5Dumper.dll), whether it really is: it reads the

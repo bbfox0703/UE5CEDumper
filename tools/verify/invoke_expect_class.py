@@ -1,7 +1,7 @@
 """[LW-CONTAINER-VIEW-CLASSNAME-ACTIONS] invoke_function's expect_class_addr on a live game.
 
-    py tools/verify/invoke_expect_class.py                                   # DumperTestActor, K2_GetActorLocation
-    py tools/verify/invoke_expect_class.py --class BP_Player_C --func K2_GetActorRotation
+    uv run python tools/verify/invoke_expect_class.py                                   # DumperTestActor, K2_GetActorLocation
+    uv run python tools/verify/invoke_expect_class.py --class BP_Player_C --func K2_GetActorRotation
 
 Headless, through the pipe (the UI must NOT be connected). A PIPE dialog stays open across FIREs with the address it
 opened with, and the DLL finds the function by NAME on the class read at that address at FIRE time; with the tag above

@@ -6,7 +6,7 @@ FOREGROUND one standing in for the UE5DumpUI window (its requests carry no "back
 in for the MCP server ("background": true on every request). They are two processes -- the background client runs as a
 child (`--child`) -- because the DLL's owner is the client PROCESS: two connections of one process are one owner.
 
-    py tools/verify/holds_live.py [--pid N]
+    uv run python tools/verify/holds_live.py [--pid N]
 
 Checks, in order (each printed ok / FAIL; exit 0 only when all pass):
   1. get_holds answers, and lists the fixed holds;

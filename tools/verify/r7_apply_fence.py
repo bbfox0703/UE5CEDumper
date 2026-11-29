@@ -1,7 +1,7 @@
 """R7-C-05 / R7-S9: does a CE mailbox command wait out apply_rescan's init fence, or run on the half-applied pool?
 
-    py tools/verify/r7_apply_fence.py --mode c05 --process DumperTest-Win64-Shipping --out out/r7live/c05/green
-    py tools/verify/r7_apply_fence.py --mode s9  --process DumperTest-Win64-Shipping --out out/r7live/s9/green
+    uv run python tools/verify/r7_apply_fence.py --mode c05 --process DumperTest-Win64-Shipping --out out/r7live/c05/green
+    uv run python tools/verify/r7_apply_fence.py --mode s9  --process DumperTest-Win64-Shipping --out out/r7live/s9/green
 
 Needs a STAGED DLL (tools/verify/staging/r7-fence-green.json and its red twins) injected into a FRESH process:
 init withholds the GObjects it found, so `apply_rescan` has something to publish, and two flag-gated sleeps widen

@@ -1,7 +1,7 @@
 r"""A12 step 3 — an element removed BEFORE the matched one must DROP the group candidate, and the
 per-reason tally must say it was the CONTAINER, not the predicate.
 
-    py tools/verify/a12_step3_shrink.py     (DumperTest dev running + injected, no UI)
+    uv run python tools/verify/a12_step3_shrink.py     (DumperTest dev running + injected, no UI)
 
 WHY THE TALLY IS THE ASSERTION. A shrink and a value change both make the row disappear, so "the
 row is gone" is not evidence about which happened. `RefineGroup cand[...]` breaks the drop down by

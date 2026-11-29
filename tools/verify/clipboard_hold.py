@@ -1,6 +1,6 @@
 """Hold the Windows clipboard open so every other process's clipboard call FAILS.
 
-    py clipboard_hold.py 120        # hold it for 120 seconds, then release
+    uv run python clipboard_hold.py 120        # hold it for 120 seconds, then release
 
 Used by the `[PASTECRASH]` check, whose step 2 needs the clipboard to *genuinely*
 fail -- the row names exactly this method ("hold the clipboard open from another

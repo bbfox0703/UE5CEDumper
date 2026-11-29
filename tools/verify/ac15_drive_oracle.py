@@ -1,7 +1,7 @@
 r"""AC15 — an INDEPENDENT oracle for the Proxy Deploy *generic drive* scan.
 
-    py tools/verify/ac15_drive_oracle.py D
-    py tools/verify/ac15_drive_oracle.py D --verbose
+    uv run python tools/verify/ac15_drive_oracle.py D
+    uv run python tools/verify/ac15_drive_oracle.py D --verbose
 
 The sibling of `ac15_steam_oracle.py`, for the row's other half: the non-Steam drive walk.
 Same purpose — a second witness written from the C# spec in another language, so a game the
@@ -129,7 +129,7 @@ def walk(d, depth, games, seen, steam_roots, rejects):
 def main():
     letters = [a.rstrip(":\\").upper() for a in sys.argv[1:] if not a.startswith("--")]
     if not letters:
-        print("usage: py tools/verify/ac15_drive_oracle.py D [E ...] [--verbose]")
+        print("usage: uv run python tools/verify/ac15_drive_oracle.py D [E ...] [--verbose]")
         return 2
 
     steam = steam_install_path()

@@ -1,6 +1,6 @@
 """PIPEBUSY: at capacity the pipe log must say it ONCE, not once per second.
 
-    py pipebusy_capacity.py
+    uv run python pipebusy_capacity.py
 
 WHY: with all `kMaxPipeInstances` instances in use, the accept loop's
 `CreateNamedPipe` fails `ERROR_PIPE_BUSY` (231) every second. A

@@ -1,7 +1,7 @@
 r"""AF7 — `walk_function_props` must report whether the native disassembler ran out of budget.
 
-    py tools/verify/af7_budget_hit.py            # launch + inject DumperTest, then probe
-    py tools/verify/af7_budget_hit.py --attach   # use the host already running
+    uv run python tools/verify/af7_budget_hit.py            # launch + inject DumperTest, then probe
+    uv run python tools/verify/af7_budget_hit.py --attach   # use the host already running
 
 THE ROW. "Call `walk_function_props` on a NATIVE (non-Blueprint) UFunction and check the reply has
 `budget_hit`. If it is true, the Props dialog's status turns amber and says 'hit its instruction

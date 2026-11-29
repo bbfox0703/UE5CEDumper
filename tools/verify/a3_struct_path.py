@@ -1,6 +1,6 @@
 """A3: prove more than ONE FVector per class contributes scan leaves.
 
-    py a3_struct_path.py
+    uv run python a3_struct_path.py
 
 THE DEFECT. A WHOLE-WALK recursion guard in `expandFields`, instead of a PATH-SCOPED
 one, lets only the FIRST field of a given `UScriptStruct` type in a class contribute

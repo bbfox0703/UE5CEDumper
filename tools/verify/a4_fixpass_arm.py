@@ -1,6 +1,6 @@
 r"""Live arm for the fix-pass rows below, on DumperTest **Shipping**.
 
-    py tools/verify/a4_fixpass_arm.py
+    uv run python tools/verify/a4_fixpass_arm.py
 
 ⛔ WHAT THIS CAN AND CANNOT DECIDE, said first because most of the rows are NOT
 reachable from the pipe and a rig that quietly skips them would read as a clean bill.

@@ -26,7 +26,7 @@
 //     (counting the combined ones like DI427+SP57, which record every binary that vouches).
 //
 // THESE COUNTS GO STALE SILENTLY — regenerate them, do not hand-edit:
-//   py tools/ghidra/extract_patterns.py dll/src/Himmel.h out.tsv
+//   uv run python tools/ghidra/extract_patterns.py dll/src/Himmel.h out.tsv
 // prints exactly what it parses out of here. One copy only: a second summary elsewhere in the
 // file would drift from this one.
 //
@@ -40,7 +40,7 @@
 //      how SPECIFIC the pattern is (count its LITERAL, non-wildcard bytes), per the band
 //      table above the arrays — not from how new it is or who contributed it.
 //   5. VERIFY IT AGAINST THE CORPUS before trusting it:
-//         bash tools/ghidra/sweep.sh && py tools/ghidra/aggregate_sweep.py out/sweep
+//         bash tools/ghidra/sweep.sh && uv run python tools/ghidra/aggregate_sweep.py out/sweep
 //      70 programs, 55 with ground truth, UE 4.10-5.8. The bar is: correct on the binary
 //      it was mined from, and zero hits *or* correct everywhere else. A pattern that looks
 //      clean on one binary routinely produces decoys on another engine version — that is the
@@ -2087,7 +2087,7 @@ ASSERT_TABLE_ORDER(GENGINE_PATTERNS);
     static_assert(FirstBadRipGeometry(tbl) < 0,                                             \
                   #tbl ": an entry's (instrOffset, opcodeLen, totalLen) does not line up "  \
                        "with its own pattern bytes. Run "                                   \
-                       "`py tools/ghidra/extract_patterns.py dll/src/Himmel.h "             \
+                       "`uv run python tools/ghidra/extract_patterns.py dll/src/Himmel.h "             \
                        "out/patterns.tsv --check` for the entry id and the reason.")
 
 ASSERT_RIP_GEOMETRY(GOBJECTS_PATTERNS);

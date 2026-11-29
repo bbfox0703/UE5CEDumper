@@ -15,7 +15,7 @@
     UTF8ToAnsi / ansiToUTF8, io.open opens only ANSI bytes, fileExists speaks UTF-8. Nothing outside the repo.
 
   RUNNING IT
-      py tools/verify/ce_lua53_host.py            (runs every suite on CE's own lua53-64.dll)
+      uv run python tools/verify/ce_lua53_host.py            (runs every suite on CE's own lua53-64.dll)
       lua scripts/tests/ct_ansi_path_test.lua
     Exit 0 = all pass, 1 = a failure.
 ]]

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 r"""Live check for [FINDINSTANCE-SUBSTRING-USERFACING] where only a live CheatManager can show it (a DLL with that tag).
 
-    py tools/verify/launch_dumpertest.py dev58
-    py tools/verify/inject.py --name DumperTest58
-    py tools/verify/userpick_dbgcam_live.py              # 3 GCs, Debug Camera ON, the picks, one ToggleDebugCamera
+    uv run python tools/verify/launch_dumpertest.py dev58
+    uv run python tools/verify/inject.py --name DumperTest58
+    uv run python tools/verify/userpick_dbgcam_live.py              # 3 GCs, Debug Camera ON, the picks, one ToggleDebugCamera
 
 Headless; the UI must NOT be connected. The user-facing class lookup ranks last an object the Debug Camera controller
 (DCC) is, holds up its outer chain, or owns through AActor::Owner. A Development build gives the DCC its own

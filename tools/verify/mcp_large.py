@@ -1,6 +1,6 @@
 """Register [PIPE-PER-PROCESS-2026-11-06] item 16: the MCP read tools on a large game (300,000+ objects).
 
-    py tools/verify/mcp_large.py --exe dist/UE5DumpUI.exe --pid P [--min-objects 300000]
+    uv run python tools/verify/mcp_large.py --exe dist/UE5DumpUI.exe --pid P [--min-objects 300000]
 
 One MCP session, each call timed: read_status (the object count must be at least --min-objects), read_list_classes
 unfiltered and filtered, read_find_instances of Actor, read_list_functions filtered and unfiltered, and a value scan

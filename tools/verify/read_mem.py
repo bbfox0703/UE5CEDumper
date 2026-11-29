@@ -1,7 +1,7 @@
 """Read raw bytes out of a live process -- the independent witness for UI-reported addresses.
 
-    py read_mem.py DumperTest 0x1F144477D88 16        # 16 bytes at an address
-    py read_mem.py DumperTest 0x1F144477D88 8 --ptr   # ...and decode as a pointer
+    uv run python read_mem.py DumperTest 0x1F144477D88 16        # 16 bytes at an address
+    uv run python read_mem.py DumperTest 0x1F144477D88 8 --ptr   # ...and decode as a pointer
 
 Exists because several register rows are only decidable against bytes the UI did
 NOT compute. Reading the map's data pointer out of the UI's own element list, for

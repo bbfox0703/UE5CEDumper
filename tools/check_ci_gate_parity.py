@@ -2,9 +2,9 @@
 """Every gate tools/check_all.py runs must ALSO run in .github/workflows/ci.yml, and every gate CI runs pre-build must
 be in check_all -- the two lists are one list kept in two places.
 
-    py tools/check_ci_gate_parity.py          # exit 1 and name each gate missing from the other list
-    py tools/check_ci_gate_parity.py --list   # print both sequences side by side
-    py tools/check_ci_gate_parity.py --selftest   # the negative controls only (every run does them first)
+    uv run python tools/check_ci_gate_parity.py          # exit 1 and name each gate missing from the other list
+    uv run python tools/check_ci_gate_parity.py --list   # print both sequences side by side
+    uv run python tools/check_ci_gate_parity.py --selftest   # the negative controls only (every run does them first)
 
 WHY ([CI-GATE-DRIFT-2026-09-25]). check_all.py's own docstring says "ADDING A GATE MEANS ADDING IT TO BOTH LISTS"
 -- and a gate appended to check_all that never reaches ci.yml lets a PR break it and redden

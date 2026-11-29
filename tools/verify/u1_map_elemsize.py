@@ -1,6 +1,6 @@
 """U1 - a degraded ElementSize on a TMap must REFUSE the element read, not wedge or lie.
 
-    py tools/verify/u1_map_elemsize.py
+    uv run python tools/verify/u1_map_elemsize.py
 
 THE ROW. `Ubel.cpp`'s map walker computes the pair stride from the key/value properties'
 `ElementSize`. If that value is garbage the stride is garbage, and the walker must take its

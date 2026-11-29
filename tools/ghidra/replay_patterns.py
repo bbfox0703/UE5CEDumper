@@ -3,7 +3,7 @@ which VAs the RIP-relative resolutions converge on. Independent of Ghidra and of
 corroborates (or refutes) a pdb_globals.py derivation the way GROUND-TRUTH.md's "triple-derived"
 rule wants.
 
-Usage: py replay.py <patterns.tsv> <file.exe> [expected.json]
+Usage: uv run python replay.py <patterns.tsv> <file.exe> [expected.json]
 """
 import json
 import os

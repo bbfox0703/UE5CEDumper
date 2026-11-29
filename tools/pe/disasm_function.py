@@ -8,8 +8,8 @@ This is the "read the FUObjectArray cluster out of AllocateUObjectIndex" helper 
 non-standard-UE reversing workflow (see docs/reversing-nonstandard-ue-games.md).
 
 Deps:  py -m pip install capstone pefile
-Usage: py disasm_function.py <game.exe> <VA> [VA ...] [--len 0x200]
-       py disasm_function.py game.exe 0x147A604E0 0x14814D2F0
+Usage: uv run python disasm_function.py <game.exe> <VA> [VA ...] [--len 0x200]
+       uv run python disasm_function.py game.exe 0x147A604E0 0x14814D2F0
 """
 import sys, argparse, capstone, pefile
 

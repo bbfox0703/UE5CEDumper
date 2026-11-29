@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Run every doc/source gate CI runs, in CI's order, from one command.
 
-    py tools/check_all.py            # every pre-build gate
-    py tools/check_all.py --quick    # skip the two that need a Ghidra-pattern re-extract
-    py tools/check_all.py --list     # print the sequence and exit
-    py tools/check_all.py --selftest # the result classifier's controls only (every run does them first)
+    uv run python tools/check_all.py            # every pre-build gate
+    uv run python tools/check_all.py --quick    # skip the two that need a Ghidra-pattern re-extract
+    uv run python tools/check_all.py --list     # print the sequence and exit
+    uv run python tools/check_all.py --selftest # the result classifier's controls only (every run does them first)
 
 WHY THIS EXISTS. CI runs the gates as inline `pwsh` lines in
 `.github/workflows/ci.yml`, each with its own `throw`, and a session that knows only
@@ -19,7 +19,7 @@ appends a tuple. `--list` prints it, and the run's own final line reports
 the `check_ci_gate_parity` gate, which also requires each CI line's exit check
 ([CI-GATE-DRIFT-2026-09-25]). CI additionally runs `check_proxy_exports --artifacts`
 post-build, which needs a build and is deliberately not here. Compare them with:
-    py tools/check_ci_gate_parity.py --list
+    uv run python tools/check_ci_gate_parity.py --list
 
 ⚠ A GATE THAT CANNOT RUN HERE says so on its LAST line ("SKIPPED: ...", "SKIP: ...", or
 "<gate>: SKIP -- ...") and exits 0; it is counted as skipped, not run (classify below).
@@ -30,7 +30,7 @@ writes, so it cannot run first. The sequence below is CI's, not alphabetical.
 ⚠ This deliberately does NOT build anything. `check_proxy_exports --artifacts`
 inspects the BUILT proxy DLLs -- what the game's loader actually sees -- and is left
 to CI (or to a local `build.ps1 -Target DLL` followed by
-`py tools/check_proxy_exports.py --artifacts --list`).
+`uv run python tools/check_proxy_exports.py --artifacts --list`).
 
 The failure text under each gate is CI's own, copied so a local failure reads the
 same as the one that will appear on the PR.
@@ -115,7 +115,7 @@ GATES = [
     ("proxy_refresh_selftest",
      ["tools/verify/proxy_refresh.py", "--selftest"],
      "proxy_refresh.py's controls failed -- it would miss a deployed proxy, touch a DLL that is not ours, refresh "
-     "one a running game maps, or lose a backup. Run 'py tools/verify/proxy_refresh.py --selftest'", False),
+     "one a running game maps, or lose a backup. Run 'uv run python tools/verify/proxy_refresh.py --selftest'", False),
 
     # [RIG-PIPE-DOUBLE-CONNECT] the pipe rigs open through PipeClient: a second connect that opens again while its
     # first handle is held needs one more pipe instance than the UI leaves (it holds two of three), so the rig cannot
@@ -124,42 +124,42 @@ GATES = [
      ["tools/verify/pipe_client.py", "--selftest"],
      "PipeClient.connect() opened again on an open client (with the UI connected, a rig then finds no free pipe "
      "instance), did not reopen a closed one, or carried bytes into a new connection. "
-     "Run 'py tools/verify/pipe_client.py --selftest'", False),
+     "Run 'uv run python tools/verify/pipe_client.py --selftest'", False),
 
     # [UV-PYTHON-2026-11-29] .venv's python.exe is a launcher, so Popen([sys.executable]).pid is not the process that
     # runs the script; a rig that injects into that pid or compares it measures the wrong process.
     ("host_python_selftest",
      ["tools/verify/host_python.py", "--selftest"],
      "a rig starts a Python child with subprocess.Popen on sys.executable, whose pid is the .venv launcher's and not the "
-     "child's. Use host_python() from tools/verify/host_python.py. Run 'py tools/verify/host_python.py --selftest'", False),
+     "child's. Use host_python() from tools/verify/host_python.py. Run 'uv run python tools/verify/host_python.py --selftest'", False),
 
     ("check_axaml_strings",
      ["tools/check_axaml_strings.py"],
      "an en.axaml key is referenced-but-undefined (a load-time crash) or "
      "defined-but-unreferenced (dead), or a view hard-codes a user-visible string. "
-     "Run 'py tools/check_axaml_strings.py --list'", False),
+     "Run 'uv run python tools/check_axaml_strings.py --list'", False),
 
     ("check_res_format",
      ["tools/check_res_format.py"],
      "an en.axaml template a call formats does not fit the call's arguments (too few, an unused one, a gap) or "
-     "holds a stray brace -- Res.FormatTemplate would degrade that line. Run 'py tools/check_res_format.py --list'", False),
+     "holds a stray brace -- Res.FormatTemplate would degrade that line. Run 'uv run python tools/check_res_format.py --list'", False),
 
     ("check_vm_status_literals",
      ["tools/check_vm_status_literals.py"],
      "a view model's StatusText literal count moved off the baseline -- a NEW literal belongs "
-     "in en.axaml ([VM-INLINE-STRINGS]); a removed one means 'py tools/check_vm_status_literals.py --update'", False),
+     "in en.axaml ([VM-INLINE-STRINGS]); a removed one means 'uv run python tools/check_vm_status_literals.py --update'", False),
 
     ("check_ui_literals",
      ["tools/check_ui_literals.py"],
      "a file's count of hard-coded UI text outside the views' markup and the status lines moved off the baseline -- "
      "a NEW one (code-behind Text / Content / Title / ToolTip, a ConfirmDialog / SetError / SetOperationResult / "
-     "Complete message, ErrorMessage) belongs in en.axaml; a removed one means 'py tools/check_ui_literals.py --update'", False),
+     "Complete message, ErrorMessage) belongs in en.axaml; a removed one means 'uv run python tools/check_ui_literals.py --update'", False),
 
     ("check_comment_history",
      ["tools/check_comment_history.py"],
      "a file's count of history lines in comments moved off the baseline ([COMMENT-NO-HISTORY-2026-11-18]) -- a NEW "
      "one (a fix narrative, a review id, 'used to', a measurement, a build number) goes to dev-log.md under a [TAG] and "
-     "the comment keeps the tag and its date; a removed one means 'py tools/check_comment_history.py --update'", False),
+     "the comment keeps the tag and its date; a removed one means 'uv run python tools/check_comment_history.py --update'", False),
 
     ("check_mailbox_contract",
      ["tools/check_mailbox_contract.py"],
@@ -174,7 +174,7 @@ GATES = [
     ("check_ue_sample_values",
      ["tools/check_ue_sample_values.py"],
      "tools/ue-sample/README.md and the DumperTest sources disagree. "
-     "Run 'py tools/check_ue_sample_values.py --list'", False),
+     "Run 'uv run python tools/check_ue_sample_values.py --list'", False),
 
     ("check_no_local_paths",
      ["tools/check_no_local_paths.py"],
@@ -201,7 +201,7 @@ GATES = [
     ("check_md_links",
      ["tools/check_md_links.py"],
      "a relative link in a tracked .md file does not resolve. Run "
-     "'py tools/check_md_links.py --list'; --fix previews the provable rewrites. "
+     "'uv run python tools/check_md_links.py --list'; --fix previews the provable rewrites. "
      "NOTE it checks the FILE, never the :LINE -- line drift is invisible to it", False),
 
     ("check_evidence_index",
@@ -226,7 +226,7 @@ GATES = [
      ["tools/check_processevent_slots.py"],
      "Grimoire.h's ProcessEvent vtable slot table disagrees with the vendored "
      "RE-UE4SS templates it was transcribed from. It is DERIVED data -- run "
-     "'py tools/check_processevent_slots.py --list'. ⚠ The runtime pattern scan is "
+     "'uv run python tools/check_processevent_slots.py --list'. ⚠ The runtime pattern scan is "
      "still primary and a per-BUILD difference is not a bug; this only pins the "
      "fallback table against its own source", False),
 
@@ -244,7 +244,7 @@ GATES = [
      "going through ApplyPropertyFamily. A split family does NOT crash -- struct reads "
      "stay correct while TArray element descriptors and every enum name read 8 bytes "
      "off -- which is why audit #5 G12 found it late and why its own fix missed a third "
-     "writer. Run 'py tools/check_property_family.py --list'", False),
+     "writer. Run 'uv run python tools/check_property_family.py --list'", False),
 
     # [MH-PRERESERVE-PROXY] dll/src/Lager.h is a pure transcription of vendor/minhook's buffer.c; a submodule bump that
     # moved a walk or a constant would leave the model -- and every live "serves/covers" verdict -- silently wrong.
@@ -254,7 +254,7 @@ GATES = [
      "one of the FindPrev/FindNext/GetMemoryBlock walks, or trampoline.c's CreateTrampolineFunction changed, and "
      "Lager.h / Falsch's replay still model the old MinHook. Re-verify them (and their dll_helpers_test cases), then "
      "update the constant / GOLDEN it names. Run "
-     "'py tools/check_lager_vendor_sync.py --list'", False),
+     "'uv run python tools/check_lager_vendor_sync.py --list'", False),
 
     ("check_ce_untick_placement",
      ["tools/check_ce_untick_placement.py"],
@@ -262,7 +262,7 @@ GATES = [
      "inside [ENABLE], which CE silently ignores -- setActive early-exits while "
      "autoassemble is still running, so the row ends up TICKED over a cheat that "
      "applied nothing. Use the deferred form (CeLuaHygiene.AppendDeferredUntick). "
-     "Run 'py tools/check_ce_untick_placement.py --list' for every site and its "
+     "Run 'uv run python tools/check_ce_untick_placement.py --list' for every site and its "
      "verdict, or '--selftest' for the negative controls", False),
 
     ("check_badge_prime_symmetry",
@@ -272,7 +272,7 @@ GATES = [
      "holding -- a live Fly or Move Speed hold with no sign the game is modified. Add the "
      "read to TeleportViewModel.PrimeHeldBadgesAsync, quietly (no IsBusy, no StatusText). "
      "It counts Apply*State SYMBOLS, so the two time lanes are one entry. "
-     "Run 'py tools/check_badge_prime_symmetry.py --list' or '--selftest'", False),
+     "Run 'uv run python tools/check_badge_prime_symmetry.py --list' or '--selftest'", False),
 
     ("check_ce_idlewait_scope",
      ["tools/check_ce_idlewait_scope.py"],
@@ -285,7 +285,7 @@ GATES = [
      "('enable ? MailboxTimeout.UntickWithoutDisableAndReturn : MailboxTimeout.SilentReturn' in a stateful toggle). "
      "It deliberately does NOT flag a guard that is not the enable discriminator "
      "(if (dll), if (verifyReturn)) -- that split is what keeps the check baseline-free. "
-     "Run 'py tools/check_ce_idlewait_scope.py --list' or '--selftest'", False),
+     "Run 'uv run python tools/check_ce_idlewait_scope.py --list' or '--selftest'", False),
 
     ("check_clipboard_delivery",
      ["tools/check_clipboard_delivery.py"],
@@ -295,7 +295,7 @@ GATES = [
      "into Cheat Engine and runs it. Route it through Helpers/ClipboardDelivery. "
      "Convenience copies (an address, a name) are deliberately NOT flagged: that split "
      "is what keeps this check baseline-free. "
-     "Run 'py tools/check_clipboard_delivery.py --list' or '--selftest'", False),
+     "Run 'uv run python tools/check_clipboard_delivery.py --list' or '--selftest'", False),
 
     ("check_json_default_ignore",
      ["tools/check_json_default_ignore.py"],
@@ -304,14 +304,14 @@ GATES = [
      "and the next load silently re-runs the initializer -- [W1-QUOTA-UNLIMITED] deleted "
      "snapshots that way. Drop WhenWritingDefault from the context (the spec rule), or mark a "
      "property that can never take default(T) [JsonIgnore(Condition = JsonIgnoreCondition.Never)]. "
-     "Run 'py tools/check_json_default_ignore.py --list' or '--selftest'", False),
+     "Run 'uv run python tools/check_json_default_ignore.py --list' or '--selftest'", False),
 
     ("check_session_gate",
      ["tools/check_session_gate.py"],
      "a command hands a STORED snapshot's address (Live Walker / Locate / Copy) to the running game "
      "with nothing enabling it that reaches the game session (GameSessionId / _currentSessionId), so a "
      "previous launch's address is walked in this one. Gate it the way Snapshot Diff and SPC do "
-     "([W1-PIVOT-SESSION]). Run 'py tools/check_session_gate.py --list' or '--selftest'", False),
+     "([W1-PIVOT-SESSION]). Run 'uv run python tools/check_session_gate.py --list' or '--selftest'", False),
 
     # [COMMENT-INTEGRITY-2026-09-26] A comment may not point at code by line number (a `File:NNN` drifts with every
     # edit above it), claim "no test target compiles X" when one does, or name a .md / section / [TAG] that
@@ -320,14 +320,14 @@ GATES = [
      ["tools/check_comment_refs.py"],
      "a comment points at code by line number, claims no test target compiles a file that one does, or names a "
      ".md / section / [TAG] that is not there. Cite the function / constant / [TAG] instead of the line. "
-     "Run 'py tools/check_comment_refs.py --list' or '--selftest'", False),
+     "Run 'uv run python tools/check_comment_refs.py --list' or '--selftest'", False),
 
     # [CI-GATE-DRIFT-2026-09-25] Enforces the docstring's both-lists rule: every gate here also runs in ci.yml, with
     # the same arguments, and CI runs no pre-build gate this list lacks.
     ("check_ci_gate_parity",
      ["tools/check_ci_gate_parity.py"],
      "a gate runs in tools/check_all.py but not in .github/workflows/ci.yml, or the other way round -- add it to "
-     "BOTH lists with the same arguments. Run 'py tools/check_ci_gate_parity.py --list'", False),
+     "BOTH lists with the same arguments. Run 'uv run python tools/check_ci_gate_parity.py --list'", False),
 
     # [PATH-SHAPE-2026-09-25] The Lua suites -- the only behavioural tests of the .CT and of the Lua the
     # UI emits -- on CE's own VM. SKIPS (exit 0, counted as skipped) where out/ce_lua53 is not built, e.g. CI: building it needs a local
@@ -335,7 +335,7 @@ GATES = [
     ("check_lua_suites",
      ["tools/check_lua_suites.py"],
      "a scripts/tests/*.lua suite failed on Cheat Engine's own Lua VM -- the .CT or an emitted CE script regressed. "
-     "Run 'py tools/check_lua_suites.py' (and --list for what runs and what is excluded)", False),
+     "Run 'uv run python tools/check_lua_suites.py' (and --list for what runs and what is excluded)", False),
 
     # The local-LLM helper's pure logic -- above all the game guard, whose regression would leave a ~14 GB model
     # on the GPU while a commercial game runs. No network and no processes, so it runs identically in CI.
@@ -343,7 +343,7 @@ GATES = [
      ["tools/llm/ollama_local.py", "--selftest"],
      "tools/llm/ollama_local.py's controls failed -- the commercial-game / DumperTest classification, the model "
      "tag match, the chunker or the settings.local.json hook merge regressed. Run "
-     "'py tools/llm/ollama_local.py --selftest' for the failing control", False),
+     "'uv run python tools/llm/ollama_local.py --selftest' for the failing control", False),
 ]
 
 
@@ -470,7 +470,7 @@ def main() -> int:
         print()
         print("⚠ NOT covered here: check_proxy_exports --artifacts, which inspects the BUILT")
         print("  proxy DLLs (what the game's loader sees). Run it after a -Target DLL build:")
-        print("      py tools/check_proxy_exports.py --artifacts --list")
+        print("      uv run python tools/check_proxy_exports.py --artifacts --list")
     return 1 if failed else 0
 
 

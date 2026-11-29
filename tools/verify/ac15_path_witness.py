@@ -1,6 +1,6 @@
 r"""AC15 — cross-check the Proxy Deploy grid's *paths* by their CONTENTS.
 
-    py tools/verify/ac15_path_witness.py
+    uv run python tools/verify/ac15_path_witness.py
 
 ⭐ WHY. `ac15_steam_oracle.py` proves the scan finds the same 18 games. This proves the grid's
 **Binaries Path** column points where the oracle says, without reading the column at all — the

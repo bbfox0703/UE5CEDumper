@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run the built-in self-tests of the scripts under scripts/analysis/.
 
-    py tools/check_analysis_selftests.py          # exit 1 and print each failing script's output
-    py tools/check_analysis_selftests.py --list   # which scripts were found and run
+    uv run python tools/check_analysis_selftests.py          # exit 1 and print each failing script's output
+    uv run python tools/check_analysis_selftests.py --list   # which scripts were found and run
 
 WHY. The analysis scripts (diff_dumps.py, walk_payload_audit.py, ...) are run by hand, against dumps a
 user exports, so nothing ran their synthetic-fixture tests: a change could break what a patch diff

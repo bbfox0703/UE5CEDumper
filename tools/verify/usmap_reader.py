@@ -1,6 +1,6 @@
 r"""USMAP v4 reader -- the shared parser the other usmap rigs import, plus a census CLI.
 
-    py tools/verify/usmap_reader.py <file.usmap> [<file.usmap> ...]
+    uv run python tools/verify/usmap_reader.py <file.usmap> [<file.usmap> ...]
 
 ⛔ NOT A GATE, AND IT MUST NEVER BECOME ONE. Every input is passed on the command line and
 nothing here has a default path, because the only files worth pointing it at live OUTSIDE the

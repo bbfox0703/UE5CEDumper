@@ -1,6 +1,6 @@
 r"""A11 steps 1 + 6 -- container candidates carry an element index; Direct ones never re-anchor.
 
-    py tools/verify/a11_container_anchor.py
+    uv run python tools/verify/a11_container_anchor.py
 
 THE CLAIM (`A11`). A Value Search candidate that lives INSIDE a container must be
 re-anchored when the container grows, instead of being silently dropped or -- worse -- left

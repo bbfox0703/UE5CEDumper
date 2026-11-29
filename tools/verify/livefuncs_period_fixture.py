@@ -1,7 +1,7 @@
 r"""Can the Live Funcs **Period** column even TELL numeric sorting from string sorting?
 
-    py tools/verify/livefuncs_period_fixture.py          (launches + injects DumperTest itself)
-    py tools/verify/livefuncs_period_fixture.py --attach (use the host already running)
+    uv run python tools/verify/livefuncs_period_fixture.py          (launches + injects DumperTest itself)
+    uv run python tools/verify/livefuncs_period_fixture.py --attach (use the host already running)
 
 THE ROW. "Click the Live Funcs **Period** header. It must re-sort, and clicking again reverses.
 **Period must sort NUMERICALLY** — a 16.7 ms row above a 1000 ms row — not by its displayed string."

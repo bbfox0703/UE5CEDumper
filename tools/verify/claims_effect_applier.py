@@ -1,7 +1,7 @@
 r"""Slice B of the unadjudicated sweep claims — and the SCORE that refuses to build a gate.
 
-    py tools/verify/claims_effect_applier.py           # the population, adjudicated
-    py tools/verify/claims_effect_applier.py --list    # every hit with its line
+    uv run python tools/verify/claims_effect_applier.py           # the population, adjudicated
+    uv run python tools/verify/claims_effect_applier.py --list    # every hit with its line
 
 ⛔ THIS IS A MEASUREMENT, NOT A GATE, AND IT IS THE ONE THING HERE WORTH KEEPING.
 `docs/todo.md`'s round-2 section says *"Gate #17 as proposed in round 1 is REFUTED — do not

@@ -1,6 +1,6 @@
 """M1-M5 step 1 ARM (b) - See-through active while the GAME IS HUNG, then a graceful close.
 
-    py tools/verify/seethrough_arm_b.py --tid <game thread id>
+    uv run python tools/verify/seethrough_arm_b.py --tid <game thread id>
 
 THE ARM. `WorkerLoop`'s catch exists for the "See-through then close the game"
 `std::terminate` / `0xC0000409` crash. Arm (d) covers a graceful close on a HEALTHY game;

@@ -2,8 +2,8 @@
 r"""L54 `[A3-MIMIC-INIT-FASTPATH]`: a mailbox command that lands while UE5_Init runs must WAIT for it, not
 take the cached-globals fast path.
 
-    py tools/verify/l54_init_fastpath.py --arm A --process DumperTest-Win64-Shipping --log-dir <dir> [--dll <path>]
-    py tools/verify/l54_init_fastpath.py --arm B --process DumperTest-Win64-Shipping --log-dir <dir> [--dll <path>]
+    uv run python tools/verify/l54_init_fastpath.py --arm A --process DumperTest-Win64-Shipping --log-dir <dir> [--dll <path>]
+    uv run python tools/verify/l54_init_fastpath.py --arm B --process DumperTest-Win64-Shipping --log-dir <dir> [--dll <path>]
 
   ARM A (re-init, the WIDE window): UE5_Shutdown never clears the cached GObjects/GNames, and AutoStartWork
         restarts the mailbox poller BEFORE UE5_Init. So during a whole re-scan an EnsureInitialized without

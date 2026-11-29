@@ -1,6 +1,6 @@
 r"""How long `pe_profile_get` takes, and how big its reply is, at the fetch limits Live Funcs may offer.
 
-    py tools/verify/livefuncs_fetch_measure.py --label <game> [--record-s 60] [--limits 300,512,8192,32768]
+    uv run python tools/verify/livefuncs_fetch_measure.py --label <game> [--record-s 60] [--limits 300,512,8192,32768]
 
 `[EXTPR-539-540-2026-10-02]` L1 makes the fetch limit a slider whose max is 2^15 = 32768.
 `pe_profile_get` runs on the UI's INTERACTIVE pipe lane, and its reply is one JSON line, so while

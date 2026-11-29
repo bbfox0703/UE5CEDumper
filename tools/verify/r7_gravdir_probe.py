@@ -1,7 +1,7 @@
 """Does this engine's CharacterMovementComponent READ GravityDirection? Flip it and watch the pawn.
 
-    py tools/verify/r7_gravdir_probe.py --out out/r7live/x7/ue53
-    py tools/verify/r7_gravdir_probe.py --out out/r7live/x7/ue54 --jump
+    uv run python tools/verify/r7_gravdir_probe.py --out out/r7live/x7/ue53
+    uv run python tools/verify/r7_gravdir_probe.py --out out/r7live/x7/ue54 --jump
 
 The Gravity Direction card (Laufen) gates on the reflected `GravityDirection` property and its text says "UE5.4+",
 but stock UE 5.3 reflects that property too. Whether a 5.3 CMC ever reads it decides whether the card works there or

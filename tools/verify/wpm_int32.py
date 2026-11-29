@@ -1,7 +1,7 @@
 r"""Read, or write and read back, ONE int32 in a running process -- out of process, no pipe slot.
 
-    py tools/verify/wpm_int32.py <pid> <hexaddr>            # read only
-    py tools/verify/wpm_int32.py <pid> <hexaddr> <value>    # write, then read back
+    uv run python tools/verify/wpm_int32.py <pid> <hexaddr>            # read only
+    uv run python tools/verify/wpm_int32.py <pid> <hexaddr> <value>    # write, then read back
 
 Why it exists (L46 step 2-UI): the UI holds both pipe lanes while it is
 connected, and ⛔ pipe_client.py must never run beside it. A reflection poke that the UI has

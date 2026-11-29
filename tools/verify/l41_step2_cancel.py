@@ -2,7 +2,7 @@
 r"""L41 step 2 `[P1-ENUMNAMES]`: a UEnum::Names search CANCELLED mid-flight must not latch FAILED, and the next
 walk must detect the names -- on DumperTest58 (UE 5.8), where the default Legacy names format is WRONG.
 
-    py tools/verify/l41_step2_cancel.py [--process DumperTest58-Win64-Shipping] [--hold 1.0]
+    uv run python tools/verify/l41_step2_cancel.py [--process DumperTest58-Win64-Shipping] [--hold 1.0]
 
 PRECONDITIONS (the rig refuses or reports vacuity otherwise): a FRESH game process (the detection flags latch per
 process), injected with a staged DLL that stalls the first DetectUEnumNames search 3 s --

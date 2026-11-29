@@ -7,7 +7,7 @@ namespace UE5DumpUI.Tests;
 /// <summary>
 /// Runs a Lua chunk on Cheat Engine's OWN Lua VM: out/ce_lua53/lua53ce.exe, a small driver of our own
 /// (tools/verify/ce_lua53_host.c) linked against the installed CE's lua53-64.dll. <c>build.ps1</c> builds it before
-/// the tests whenever Cheat Engine is installed (<c>py tools/verify/ce_lua53_host.py --build-only</c>); it is
+/// the tests whenever Cheat Engine is installed (<c>uv run python tools/verify/ce_lua53_host.py --build-only</c>); it is
 /// gitignored. A test that needs it calls <see cref="RequireHost"/> first, which SKIPS -- never fails -- on a machine
 /// without the host (CI, or a bare <c>dotnet test</c> on a fresh clone): the host needs a local CE install, and a
 /// test must not reach outside the repo for it.
@@ -31,7 +31,7 @@ internal static class CeLua53Host
         string? h = HostPath();
         if (h == null)
             Xunit.Assert.Skip("CE's Lua host is not built here. build.ps1 builds it when Cheat Engine is installed; "
-                              + "by hand: py tools/verify/ce_lua53_host.py --build-only");
+                              + "by hand: uv run python tools/verify/ce_lua53_host.py --build-only");
         return h!;
     }
 

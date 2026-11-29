@@ -23,8 +23,8 @@ proxy, `ensure_scanned()` sends `trigger_scan` (proxy mode starts the pipe but n
 so a capped sample cannot be reported as an absence.
 
 ```bash
-py tools/verify/pipe_client.py get_pointers
-py tools/verify/pipe_client.py find_instances --args '{"class_name":"DumperTestActor"}'
+uv run python tools/verify/pipe_client.py get_pointers
+uv run python tools/verify/pipe_client.py find_instances --args '{"class_name":"DumperTestActor"}'
 ```
 
 The batch it exists for is planned in
@@ -35,7 +35,7 @@ The batch it exists for is planned in
 The periodic archive pass ([docs/archive/README.md](../docs/archive/README.md) is the convention; the newest
 `todo-closed-*.md` header states the selection rule in full). Nothing is edited, only moved, and each step asserts it:
 
-1. `py tools/docs_archive/unit_index.py docs/todo.md out/docs_archive/todo_units.tsv` -- every heading's unit range
+1. `uv run python tools/docs_archive/unit_index.py docs/todo.md out/docs_archive/todo_units.tsv` -- every heading's unit range
    (the same for the register). Proposers read these.
 2. Proposers judge units against the selection rule and adversarial refuters judge each proposal (a workflow); its
    output is `{"proposals": [...], "verdicts": [...]}`.
@@ -47,7 +47,7 @@ The periodic archive pass ([docs/archive/README.md](../docs/archive/README.md) i
    and asserts that the moved lines interleaved back rebuild the original.
 6. Before committing: `verify_split.py <doc> docs/archive/<name>.md "> 📦 **Archived <date>:**" <approved json>`
    rebuilds both files from git's HEAD copy, independently of the move.
-7. A row in `docs/archive/README.md`, `py tools/check_md_links.py`, the gates, one commit per doc.
+7. A row in `docs/archive/README.md`, `uv run python tools/check_md_links.py`, the gates, one commit per doc.
 
 `docs/dev-log.md` is split differently -- whole days off its old end, past the 400 KB trigger:
 `split_devlog.py split docs/dev-log.md <cut YYYY-MM-DD> docs/archive/dev-log-<YYYY-MM>-pre-build-<first kept>.md
@@ -69,7 +69,7 @@ per project:
 ```sh
 bash tools/ghidra/sweep.sh                      # all 57 rows; 4m38s desktop / 12-15min laptop @ JOBS=3
 bash tools/ghidra/sweep.sh UE4.27 UE5.7         # only tags matching these substrings
-py tools/ghidra/aggregate_sweep.py out/sweep    # -> out/sweep/REPORT.md
+uv run python tools/ghidra/aggregate_sweep.py out/sweep    # -> out/sweep/REPORT.md
 ```
 
 ### …or without Ghidra at all
@@ -82,9 +82,9 @@ the database does not.
 
 ```sh
 SWEEP_SCRIPT=dump_blocks.java SWEEP_OUT=$PWD/out/blocks-dump bash tools/ghidra/sweep.sh  # once
-py tools/ghidra/check_pe_memory.py --blocks out/blocks-dump --map out/pe-corpus-map.tsv
-py tools/ghidra/pe_sweep.py                                    # -> out/pe-sweep
-py tools/ghidra/compare_sweeps.py out/sweep out/pe-sweep       # the acceptance test
+uv run python tools/ghidra/check_pe_memory.py --blocks out/blocks-dump --map out/pe-corpus-map.tsv
+uv run python tools/ghidra/pe_sweep.py                                    # -> out/pe-sweep
+uv run python tools/ghidra/compare_sweeps.py out/sweep out/pe-sweep       # the acceptance test
 ```
 
 ### Can a deleted `.rep` be rebuilt?
@@ -95,8 +95,8 @@ and grades the result on the symbol-table digest, the block map and the sweep ou
 
 ```sh
 SWEEP_SCRIPT=dump_identity.java SWEEP_OUT=$PWD/out/identity bash tools/ghidra/sweep.sh   # once
-py tools/ghidra/reimport_verify.py UE4.10-Game                        # cheap: -noanalysis
-py tools/ghidra/reimport_verify.py UE4.26-Satisfactory --program CoreUObject --analyze
+uv run python tools/ghidra/reimport_verify.py UE4.10-Game                        # cheap: -noanalysis
+uv run python tools/ghidra/reimport_verify.py UE4.26-Satisfactory --program CoreUObject --analyze
 ```
 
 | Script | Lang | What it does |
@@ -166,7 +166,7 @@ analyzeHeadless <projLoc> <projName> -process -noanalysis -readOnly \
     -scriptPath tools/ghidra -postScript probe.java
 
 # 1. what does the CURRENT database do on this binary? (extract -> replay -> verdicts)
-py tools/ghidra/extract_patterns.py dll/src/Himmel.h out/patterns.tsv
+uv run python tools/ghidra/extract_patterns.py dll/src/Himmel.h out/patterns.tsv
 GS_TSV=$PWD/out/patterns.tsv \
 GS_TRUE="GObjects=<objObjectsVA>|<fuObjectArrayVA>,GNames=<poolVA>,GWorld=<va>,SparseDelegates=<va>,GEngine=<va>" \
 analyzeHeadless <projLoc> <projName> -process -noanalysis -readOnly \
@@ -175,7 +175,7 @@ analyzeHeadless <projLoc> <projName> -process -noanalysis -readOnly \
 # 2. mine candidates for whatever came back MISS / DECOY-ONLY
 analyzeHeadless <projLoc> <projName> -process -noanalysis -readOnly \
     -scriptPath tools/ghidra -postScript dump_xrefs2.java "GWorld@<va>" "ObjObjects@<va>"
-py tools/ghidra/gen_cands.py out/xrefs_GWorld.txt GWorld 3 7 0 out/cands.tsv 20 28
+uv run python tools/ghidra/gen_cands.py out/xrefs_GWorld.txt GWorld 3 7 0 out/cands.tsv 20 28
 
 # 3. verify — and RUN IT ON OTHER GAMES TOO. The bar is UNIQUE-OK on the owning binary
 #    AND zero hits (or correct) everywhere else. A shorter pattern that looks clean on one
@@ -199,24 +199,24 @@ GS_TSV=$PWD/out/cands.tsv GS_TRUE="GWorld=<va>" analyzeHeadless ... -postScript 
 | `pdb_match.py` | **"Can I trust this .pdb for this .exe?"** — the check to run on any PDB whose provenance you are not certain of. A matching FILENAME proves nothing: a PDB from a *different build of the same game* loads without complaint and yields addresses wrong by an unpredictable amount, which is the worst failure mode for ground truth because every value looks plausible. Compares the PE's CodeView **GUID + Age** against the PDB's own info stream (the linker mints a fresh GUID per link, so a rebuild cannot fake it), then decodes the publics stream to confirm it carries real content and not just a stripped shell. `--scan <dir>` walks a whole backup tree. Exit 0 = all usable. Also reports whether the PE was linked **`/Brepro`** (`IMAGE_DEBUG_TYPE_REPRO`), which is the ONLY sound way to know whether its `TimeDateStamp` is a build date or a content hash — plausibility is misleading (Hogwarts reads `2025-11-12` and Elliot `2026-07-15`; both are hashes). |
 
 ```sh
-py tools/pe/disasm_function.py "<game>.exe" 0x147A604E0 0x14814D2F0
+uv run python tools/pe/disasm_function.py "<game>.exe" 0x147A604E0 0x14814D2F0
 
 # Triage a whole Steam library before importing anything
-py tools/pe/ue_version.py "D:/SteamLibrary/steamapps/common"/*/*/Binaries/Win64/*-Shipping.exe
+uv run python tools/pe/ue_version.py "D:/SteamLibrary/steamapps/common"/*/*/Binaries/Win64/*-Shipping.exe
 
 # Is this a pre-UE4 engine (which the DLL refuses), and does the marker set false-positive?
-py tools/pe/pre_ue4_markers.py "<game>.exe"
-py tools/pe/pre_ue4_markers.py --corpus        # must print PASS after touching the marker table
+uv run python tools/pe/pre_ue4_markers.py "<game>.exe"
+uv run python tools/pe/pre_ue4_markers.py --corpus        # must print PASS after touching the marker table
 
 # Ground truth for a new oracle. The GObjects base|base+0x10 alias is decided AUTOMATICALLY from
 # the PDB (5.8 made ~FFieldClass virtual, so `??1FFieldClass@@UEAA@XZ` = 5.8+ = no alias); the
 # tool prints which way it went and why. Override with --gobjects-alias / --no-gobjects-alias.
-py tools/pe/pdb_globals.py "<game>-Win64-Shipping.pdb"
-py tools/pe/pdb_globals.py "<game>.pdb" --grep FSparseDelegateStorage   # hunt decoys / prove absence
+uv run python tools/pe/pdb_globals.py "<game>-Win64-Shipping.pdb"
+uv run python tools/pe/pdb_globals.py "<game>.pdb" --grep FSparseDelegateStorage   # hunt decoys / prove absence
 
 # Vet a PDB BEFORE deriving truth from it — pairing (GUID+Age) and content in one pass.
-py tools/pe/pdb_match.py "<game>-Win64-Shipping.exe"          # partner inferred by name
-py tools/pe/pdb_match.py --scan "D:/UE_Analyze_Data/Game Binary backup"
+uv run python tools/pe/pdb_match.py "<game>-Win64-Shipping.exe"          # partner inferred by name
+uv run python tools/pe/pdb_match.py --scan "D:/UE_Analyze_Data/Game Binary backup"
 ```
 
 **The strongest PDB check is not this tool — it is reproducing a row you already have.** Pairing
@@ -264,7 +264,7 @@ items `roadmap.md` had carried a caveat for since build 796. Renaming the regist
 check rather than silently disabling it.
 
 ```bash
-py tools/check_live_verification.py
+uv run python tools/check_live_verification.py
 ```
 
 ## Behaviour probes (manual — not CI gates)
@@ -287,7 +287,7 @@ returns. Reference numbers (build 2932): fixed = **2.3 ms** to return with ~3.6 
 the same build with the spawn reverted = **3486 ms**, `initState` already terminal.
 
 ```bash
-py tools/probe_autostart_async.py
+uv run python tools/probe_autostart_async.py
 ```
 
 ⚠ Do **not** rewrite this in PowerShell — AMSI blocks a `LoadLibrary`/`GetProcAddress` P/Invoke
@@ -319,7 +319,7 @@ fact: [`llm/README.md`](llm/README.md). **When** to use it is the skill's job:
 [`.claude/skills/local-llm/SKILL.md`](../.claude/skills/local-llm/SKILL.md).
 
 ```bash
-py tools/llm/ollama_local.py status
+uv run python tools/llm/ollama_local.py status
 ```
 
 ## External (not vendored)

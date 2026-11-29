@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Did an edit touch only comments? Compares each file's code -- comments removed -- with a git revision.
 
-    py tools/verify/comment_only_diff.py                   # every modified source file in SCOPES (C++, C#, and
+    uv run python tools/verify/comment_only_diff.py                   # every modified source file in SCOPES (C++, C#, and
                                                            # tools/comment_lang.py's XAML / Lua / PowerShell / Python)
-    py tools/verify/comment_only_diff.py FILE [FILE ...]   # just these
-    py tools/verify/comment_only_diff.py --base REF ...    # against REF instead of HEAD
+    uv run python tools/verify/comment_only_diff.py FILE [FILE ...]   # just these
+    uv run python tools/verify/comment_only_diff.py --base REF ...    # against REF instead of HEAD
 
 For a comment clean-up ([COMMENT-NO-HISTORY-2026-11-18]): the code of a file -- every line with its // tail and /* */
 parts removed, blank lines dropped, whitespace runs collapsed -- must be identical before and after. A changed string

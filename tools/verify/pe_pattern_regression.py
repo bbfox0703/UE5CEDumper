@@ -8,7 +8,7 @@ Re-run it before touching the patterns in Frieren.cpp:
   py -c "import io,os;print('\\n'.join(os.path.join(d,f) \
       for d,_,fs in os.walk(r'D:\\UE_Analyze_data\\Game Binary backup') \
       for f in fs if f.lower().endswith('-win64-shipping.exe')))" > list.txt
-  py tools/verify/pe_pattern_regression.py $(cat list.txt)
+  uv run python tools/verify/pe_pattern_regression.py $(cat list.txt)
 
 NOTE the harvester over-generates vtable bases on purpose (see vtable_bases), so
 the per-offset tallies below are NOT "the ProcessEvent slot" -- only the

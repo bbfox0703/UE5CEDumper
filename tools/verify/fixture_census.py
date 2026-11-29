@@ -1,6 +1,6 @@
 """Which installed-LOOKING game folders are ACTUALLY installed, and which are empty leftovers?
 
-    py tools/verify/fixture_census.py
+    uv run python tools/verify/fixture_census.py
 
 ⭐ WHY THIS EXISTS. A folder under `steamapps/common` is NOT evidence that a game is playable:
 a leftover folder can hold no executable at all (one directory containing one empty directory),

@@ -1,7 +1,7 @@
 r"""A11 step 3 — an element removed BEFORE the candidate's index must DROP it, not silently
 re-read the neighbour.
 
-    py tools/verify/a11_step3_shrink.py    (DumperTest dev running + injected; run LAST — it
+    uv run python tools/verify/a11_step3_shrink.py    (DumperTest dev running + injected; run LAST — it
                                             rewrites the Arr_Int fixture, and restores it)
 
 THE SILENT-WRONG-VALUE CASE. `RemoveAt` on a `TArray` memmoves the tail down IN PLACE: the buffer

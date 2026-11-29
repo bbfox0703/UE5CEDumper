@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""`[W5-OFFSETS-UNMEASURED]` step 3: watch the offsets verdict ACROSS a CE Disable / Enable, from outside CE.
 
-    py tools/verify/l69_verdict_watch.py [--process DumperTest-Win64-Shipping] [--seconds 90]
+    uv run python tools/verify/l69_verdict_watch.py [--process DumperTest-Win64-Shipping] [--seconds 90]
 
 CE's [ENABLE] of the table's `init` record blocks until READY, so CE itself cannot see the verdict while the
 re-scan runs. This rig can: it polls CMD_OFFSETS_VERDICT (16) through the mailbox (mailbox_poke's ordinary

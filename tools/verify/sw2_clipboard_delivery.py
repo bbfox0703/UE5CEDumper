@@ -1,8 +1,8 @@
 r"""SW2 — a clipboard DELIVERY that fails must say so, and must be seen to have failed.
 
-    py tools/verify/sw2_clipboard_delivery.py prepare     # checks, sentinel, hold the clipboard
+    uv run python tools/verify/sw2_clipboard_delivery.py prepare     # checks, sentinel, hold the clipboard
     <click Tools > Add "Inject DLL" Record to Current CE Table>
-    py tools/verify/sw2_clipboard_delivery.py verify      # read the log, release, check the sentinel
+    uv run python tools/verify/sw2_clipboard_delivery.py verify      # read the log, release, check the sentinel
 
 THE ROW. 14 delivery sites, the `Action<string>` -> `Func<string,Task<bool>>` split and 5
 async-void handlers, pinned only by **gate 17b — a static source check that executes nothing**
@@ -264,7 +264,7 @@ def prepare(a) -> int:
     print("hold       : pid %d holding the clipboard for %ds" % (holder.pid, a.hold))
     print("t0         : %s  (log lines are scoped to >= this)" % t0)
     print("\nNOW CLICK:  Tools ▸ Add \"Inject DLL\" Record to Current CE Table")
-    print("THEN RUN :  py tools/verify/sw2_clipboard_delivery.py verify")
+    print("THEN RUN :  uv run python tools/verify/sw2_clipboard_delivery.py verify")
     return 0
 
 

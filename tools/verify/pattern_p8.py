@@ -1,8 +1,8 @@
 r"""P8 -- "a repaint that never fires": a display property that reads something no notification covers.
 
-    py tools/verify/pattern_p8.py reads      # computed properties reading a PLAIN member (transitively)
-    py tools/verify/pattern_p8.py ordering   # a plain member assigned AFTER its notifier already fired
-    py tools/verify/pattern_p8.py control    # both axes must re-find the known positive, or FAIL
+    uv run python tools/verify/pattern_p8.py reads      # computed properties reading a PLAIN member (transitively)
+    uv run python tools/verify/pattern_p8.py ordering   # a plain member assigned AFTER its notifier already fired
+    uv run python tools/verify/pattern_p8.py control    # both axes must re-find the known positive, or FAIL
 
 THE SHAPE. In an `ObservableObject`, a computed property the UI binds (`DisplayValue => ...`) repaints
 only when something raises `PropertyChanged` for it. If it reads a PLAIN `{ get; set; }` member -- no

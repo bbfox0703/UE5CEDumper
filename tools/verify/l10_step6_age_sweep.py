@@ -1,6 +1,6 @@
 r"""L10 step 6, second clause (`AF11`) — `TeleportCoords\` must NEVER be age-swept.
 
-    py tools/verify/l10_step6_age_sweep.py
+    uv run python tools/verify/l10_step6_age_sweep.py
 
 THE RULE (CLAUDE.md's app-data layout, and `AF11`'s chosen side). Retention is the STORE's call,
 not the folder's: `Snapshots\` passes `Constants.DataMaxAgeDays` (**21**), `Bookmarks\` and

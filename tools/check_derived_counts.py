@@ -25,8 +25,8 @@ WHY A REGISTRY INSTEAD OF A REGEX SWEEP
   means adding it here — which is the point, not the friction: it makes restating one a deliberate act.
 
 Usage:
-  py tools/check_derived_counts.py            # repo root inferred from this file
-  py tools/check_derived_counts.py --list     # show every derived value + who claims it
+  uv run python tools/check_derived_counts.py            # repo root inferred from this file
+  uv run python tools/check_derived_counts.py --list     # show every derived value + who claims it
 Exit 0 = clean, 1 = a doc disagrees with the tree.
 """
 import glob
@@ -228,7 +228,7 @@ CHECKS = [
         key="aob_patterns",
         label="AOB patterns",
         derive=lambda r: himmel_summary(r, 1),
-        derive_cmd="the '= N AOB + ...' summary in dll/src/Himmel.h (py tools/ghidra/extract_patterns.py --check)",
+        derive_cmd="the '= N AOB + ...' summary in dll/src/Himmel.h (uv run python tools/ghidra/extract_patterns.py --check)",
         claims=[
             ("docs/Features.md",       r"\| (\d+) AOB patterns \+ 1 CallFollow"),
             ("docs/Features_zh-TW.md", r"\| (\d+) 組 AOB 特徵碼"),
@@ -239,7 +239,7 @@ CHECKS = [
         key="aob_entries",
         label="signature entries",
         derive=lambda r: himmel_summary(r, 4),
-        derive_cmd="the '= N entries' summary in dll/src/Himmel.h (py tools/ghidra/extract_patterns.py --check)",
+        derive_cmd="the '= N entries' summary in dll/src/Himmel.h (uv run python tools/ghidra/extract_patterns.py --check)",
         claims=[
             ("docs/Features.md",       r"symbol exports \((\d+) entries\)"),
             ("docs/Features_zh-TW.md", r"（共 (\d+) 筆）"),
@@ -252,7 +252,7 @@ CHECKS = [
         key="aob_source_tags",
         label="signature source tags",
         derive=lambda r: himmel_summary(r, 5),
-        derive_cmd="the 'over N distinct' summary in dll/src/Himmel.h (py tools/ghidra/extract_patterns.py --check)",
+        derive_cmd="the 'over N distinct' summary in dll/src/Himmel.h (uv run python tools/ghidra/extract_patterns.py --check)",
         claims=[
             ("docs/Features.md",       r"entries\) from (\d+) source tags"),
             ("docs/Features_zh-TW.md", r"來自 (\d+) 個來源標籤"),

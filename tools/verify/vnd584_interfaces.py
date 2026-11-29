@@ -1,8 +1,8 @@
 r"""[VND584-04] Interfaces: a by-name lookup reaches an interface's function, and an interface parameter gets its
 interface half.
 
-    py tools/verify/vnd584_interfaces.py                        # pipe + mailbox, the injected DumperTest
-    py tools/verify/vnd584_interfaces.py --any-build            # skip the dist build check (a run against a build without the fix)
+    uv run python tools/verify/vnd584_interfaces.py                        # pipe + mailbox, the injected DumperTest
+    uv run python tools/verify/vnd584_interfaces.py --any-build            # skip the dist build check (a run against a build without the fix)
 
 Exits 1 while the defect stands, so it doubles as the regression test.
 

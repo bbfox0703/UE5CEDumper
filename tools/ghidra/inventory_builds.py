@@ -17,8 +17,8 @@ Note the failure mode: a wrong reader here returns *plausible emptiness*, not an
 reads as "not swept", which looks like a finding. Cross-check any inventory that reports a suspicious
 100% against a second source before believing it.
 
-    py tools/ghidra/inventory_builds.py            # table + the unswept list
-    py tools/ghidra/inventory_builds.py --md       # markdown, for docs/reference-builds.md
+    uv run python tools/ghidra/inventory_builds.py            # table + the unswept list
+    uv run python tools/ghidra/inventory_builds.py --md       # markdown, for docs/reference-builds.md
 
 Feeds docs/reference-builds.md. Regenerate after adding any reference build.
 """

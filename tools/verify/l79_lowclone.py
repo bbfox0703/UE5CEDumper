@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 r"""`[W4-HEXSORT]`: MANUFACTURE the inverting address pair natural data does not produce, for Live Walker's grids.
 
-    py tools/verify/l79_lowclone.py make    --state out\l79_clone.json [--funcs]   (pipe; UI CLOSED)
-    py tools/verify/l79_lowclone.py predict --state out\l79_clone.json             (pipe; UI CLOSED)
-    py tools/verify/l79_lowclone.py release --state out\l79_clone.json             (no pipe; teardown)
+    uv run python tools/verify/l79_lowclone.py make    --state out\l79_clone.json [--funcs]   (pipe; UI CLOSED)
+    uv run python tools/verify/l79_lowclone.py predict --state out\l79_clone.json             (pipe; UI CLOSED)
+    uv run python tools/verify/l79_lowclone.py release --state out\l79_clone.json             (no pipe; teardown)
 
 WHY MANUFACTURE IT. The fix sorts address columns numerically; a grid without it sorts the hex TEXT. The two
 orders differ only for a pair of different digit counts whose SHORTER address has the larger leading digit,

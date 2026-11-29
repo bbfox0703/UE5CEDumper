@@ -1,8 +1,8 @@
 """Live checks for [PATH-SHAPE-2026-09-25] on the PathShape fixture (tools/verify/path_shape_fixture.py), over the pipe.
 
-    py tools/verify/path_shape_live.py deploy   <work dir>            # dist\\proxy\\version.dll -> Binaries\\Win64
-    py tools/verify/path_shape_live.py run      <work dir> [index...] # each shape in turn: launch, check, KILL
-    py tools/verify/path_shape_live.py undeploy <work dir>            # remove it (restores a backup if one was made)
+    uv run python tools/verify/path_shape_live.py deploy   <work dir>            # dist\\proxy\\version.dll -> Binaries\\Win64
+    uv run python tools/verify/path_shape_live.py run      <work dir> [index...] # each shape in turn: launch, check, KILL
+    uv run python tools/verify/path_shape_live.py undeploy <work dir>            # remove it (restores a backup if one was made)
 
 WHAT `run` CHECKS, per exe-name shape (one game at a time; each is killed before the next starts):
   * the DLL answering is dist's build (pipe_client.assert_build -- a stale proxy serves a confident wrong answer);

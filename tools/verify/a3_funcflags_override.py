@@ -1,6 +1,6 @@
 r"""`UFunction::FunctionFlags` at version 421, WITHOUT the UE 4.21 title the row is gated on.
 
-    py tools/verify/a3_funcflags_override.py            # any UE 4.08-4.21 host; OCTOPATH 4.18
+    uv run python tools/verify/a3_funcflags_override.py            # any UE 4.08-4.21 host; OCTOPATH 4.18
 
 THE ROW'S PROBLEM. `DynOff::FunctionFlagsOffsetFor` (`Grimoire.h`) is a measured table:
 `4.08-4.21 = 0x88`, `4.22-4.24 = 0x98`, `4.25+ = 0xB0`, `+8` under CasePreservingName. A ladder

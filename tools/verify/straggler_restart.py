@@ -1,7 +1,7 @@
 """Register [PIPE-PER-PROCESS-2026-11-06] item 2: a restart while this copy's own connections from before its stop
 still hold their pipe instances.
 
-    py tools/verify/straggler_restart.py --pid P --game-name DumperTest-Win64-Shipping
+    uv run python tools/verify/straggler_restart.py --pid P --game-name DumperTest-Win64-Shipping
         [--ce-desc "Inject DLL + Start Pipe Server"] [--go-file out/straggler_go] [--ui-wait 120]
 
 NEEDS: the DLL started by the CE record --ce-desc (the CT's inject record: its untick runs UE5_Shutdown, its re-tick
@@ -221,7 +221,7 @@ def main() -> int:
                 prev = k32.ResumeThread(hthread)
             print(f"RESUME: previous suspend count {prev}", flush=True)
             if prev == 0xFFFFFFFF:
-                print(f"!! GAME THREAD LEFT SUSPENDED: py tools/verify/suspend.py resume-tid {a.game_name} {tid}",
+                print(f"!! GAME THREAD LEFT SUSPENDED: uv run python tools/verify/suspend.py resume-tid {a.game_name} {tid}",
                       flush=True)
         k32.CloseHandle(hthread)
 

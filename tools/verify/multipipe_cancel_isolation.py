@@ -1,6 +1,6 @@
 """Does ONE client dying mid-command cancel a DIFFERENT client's in-flight scan?
 
-    py multipipe_cancel_isolation.py            # needs DumperTest injected, see below
+    uv run python multipipe_cancel_isolation.py            # needs DumperTest injected, see below
 
 THE ROW. multipipe-eval 9.6 item 5: "Disconnect only ONE lane (edge) -- the other keeps
 working; a bulk scan isn't wrongly cancelled by an interactive disconnect (the 9.3.5
@@ -67,7 +67,7 @@ commands are slow enough and no lever is needed. Victim `begin_value_scan`
 replies; a run counts as a negative only when it logged `client gone mid-command`, so
 the monitor genuinely fired -- not a missed trigger:
 
-    py multipipe_cancel_isolation.py --process Octopath_Traveler-Win64-Shipping        --victim begin_value_scan        --victim-args '{"data_type":"Int32","scan_type":"Exact","value":"1",
+    uv run python multipipe_cancel_isolation.py --process Octopath_Traveler-Win64-Shipping        --victim begin_value_scan        --victim-args '{"data_type":"Int32","scan_type":"Exact","value":"1",
                        "game_only":false,"max_results":50000}'        --doomed list_all_functions --doomed-args '{}'
 
 ⚠ Pick the victim for a STABLE reply size, not just a big one: value-scan replies on a

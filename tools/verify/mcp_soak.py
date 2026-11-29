@@ -1,7 +1,7 @@
 """Register [PIPE-PER-PROCESS-2026-11-06] item 14: one MCP session held for hours against a game.
 
-    py tools/verify/mcp_soak.py --exe dist/UE5DumpUI.exe --pid P [--hours 2] [--interval 30]
-    py tools/verify/mcp_soak.py --replay out/soak.log     (judge an earlier run's memory; starts nothing)
+    uv run python tools/verify/mcp_soak.py --exe dist/UE5DumpUI.exe --pid P [--hours 2] [--interval 30]
+    uv run python tools/verify/mcp_soak.py --replay out/soak.log     (judge an earlier run's memory; starts nothing)
 
 One server process, one pipe connection, held for --hours. Every --interval seconds: read_status (timed) and
 read_pipe_clients (the server's own connection: its seq must never change, i.e. no reconnect), and the server's and the

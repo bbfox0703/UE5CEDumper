@@ -1,6 +1,6 @@
 r"""PEHOOKONCE step 3 (literal pre-scan form) + PEHOOK step 4 — one Lushfoil launch.
 
-    py tools/verify/lushfoil_pehook_batch.py
+    uv run python tools/verify/lushfoil_pehook_batch.py
 
 Each checks something the other evidence does not:
 

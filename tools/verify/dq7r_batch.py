@@ -1,6 +1,6 @@
 r"""Three register items that all need ONE big, localized game — run in a single DQ7R launch.
 
-    py tools/verify/dq7r_batch.py
+    uv run python tools/verify/dq7r_batch.py
 
 DQ7R is the right host for all three and DumperTest is the wrong one for all three, each for its
 own reason:

@@ -1,7 +1,7 @@
 r"""`[UNREADVAL-2026-09-09]` — the LIVE REGRESSION arm the manufactured fixture cannot be.
 
-    py tools/verify/unreadval_live_arm.py                 # walk a broad sample, tally
-    py tools/verify/unreadval_live_arm.py --limit 4000    # more objects
+    uv run python tools/verify/unreadval_live_arm.py                 # walk a broad sample, tally
+    uv run python tools/verify/unreadval_live_arm.py --limit 4000    # more objects
 
 ⛔ WHAT THIS ARM IS FOR, AND WHAT IT CANNOT DECIDE — say both (see `[IFACEREAD]`).
 Three handlers REFUSE when the instance read faults: `EnumProperty`,

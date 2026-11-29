@@ -1,8 +1,8 @@
 r"""Slice C of the ~166 unadjudicated sweep claims — the ONE question worth asking of a
 discarded `ReadSafe`.
 
-    py tools/verify/claims_readsafe_outparam.py            # rank the population
-    py tools/verify/claims_readsafe_outparam.py --list     # every hit, with its line
+    uv run python tools/verify/claims_readsafe_outparam.py            # rank the population
+    uv run python tools/verify/claims_readsafe_outparam.py --list     # every hit, with its line
 
 WHY THIS EXISTS. The blind-spot sweep's unadjudicated claims are not written down as a list, so
 they cannot be walked one by one. What CAN be walked is the POPULATION they were drawn from, and

@@ -1,7 +1,7 @@
 r"""Self-test for mutate_guard.py against a LIVE DumperTest — because a restore harness that has
 never restored anything is a promise, not a mechanism.
 
-    py tools/verify/mutate_guard_selftest.py     (DumperTest running + injected)
+    uv run python tools/verify/mutate_guard_selftest.py     (DumperTest running + injected)
 
 Deliberately targets a PLAIN SCALAR, never a container header: this is validating the harness, and
 a harness bug on a `TArray` header leaves the process holding a pointer its destructor will free.

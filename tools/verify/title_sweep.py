@@ -1,7 +1,7 @@
 """GROUP 7: sweep one Steam title end to end, headless, and record what it answers.
 
-    py title_sweep.py "Lushfoil"          # folder substring
-    py title_sweep.py "Lushfoil" --keep   # leave the game running afterwards
+    uv run python title_sweep.py "Lushfoil"          # folder substring
+    uv run python title_sweep.py "Lushfoil" --keep   # leave the game running afterwards
 
 ONE TITLE PER RUN, BY DESIGN. ⛔ The rule is not merely about CPU: with a host already
 injected, the next one logs `pipe already exists (another UE5Dumper instance running)
@@ -210,7 +210,7 @@ def main():
                 # Only the legacy name: the DLL in this game predates the per-process pipe, so the deployed proxy is
                 # stale -- the verdict assert_build() would give, but it cannot reach the legacy pipe to give it.
                 say("*** STALE BUILD *** only the legacy pipe \\\\.\\pipe\\UE5DumpBfx is up: the proxy in this game "
-                    "predates the per-process pipe. Refresh it: py tools/verify/proxy_refresh.py refresh "
+                    "predates the per-process pipe. Refresh it: uv run python tools/verify/proxy_refresh.py refresh "
                     f"\"{exe.stem}\"")
                 result["stale_build"] = "legacy pipe only: the deployed proxy predates [PIPE-PER-PROCESS-2026-11-06]"
                 return 1

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The AOB sweep without Ghidra: same ROWS table, same patterns, same output files, from the PEs.
 
-    py tools/ghidra/pe_sweep.py                              # all rows
-    py tools/ghidra/pe_sweep.py UE4.10 UE5.8                 # substring filters, like sweep.sh
-    py tools/ghidra/pe_sweep.py --out out/pe-sweep --map out/pe-corpus-map.tsv
+    uv run python tools/ghidra/pe_sweep.py                              # all rows
+    uv run python tools/ghidra/pe_sweep.py UE4.10 UE5.8                 # substring filters, like sweep.sh
+    uv run python tools/ghidra/pe_sweep.py --out out/pe-sweep --map out/pe-corpus-map.tsv
 
 WHY. `sweep.sh` spends 12-15 minutes and three JVMs re-reading a 181 GB Ghidra corpus to obtain
 `image base + block map + bytes` — the only three things `scan_patterns.java` ever asks for. Those
@@ -143,7 +143,7 @@ def main():
         print("   UNMAPPED %-28s project=%s" % (tag, proj))
     for r in bad:
         print("   ERROR    %-28s %s  %s" % (r[0], r[1], r[4]))
-    print("\n   Aggregate with:  py tools/ghidra/aggregate_sweep.py \"%s\"" % args.out)
+    print("\n   Aggregate with:  uv run python tools/ghidra/aggregate_sweep.py \"%s\"" % args.out)
     return 1 if (bad or unmapped) else 0
 
 

@@ -1,6 +1,6 @@
 r"""[LEAD-SECOND-UI-CRASHLOG] Launch the UI twice and check that the second launch leaves crash.log alone.
 
-    py tools/verify/second_instance_crashlog.py <path to UE5DumpUI.exe>
+    uv run python tools/verify/second_instance_crashlog.py <path to UE5DumpUI.exe>
 
 Without the fix, a second launch finds the single-instance mutex taken inside Avalonia's start-up, shuts the lifetime
 down, and the lifetime then throws "the Dispatcher shut down" into Program.Main's catch, which overwrites crash.log

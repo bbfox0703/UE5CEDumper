@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 r"""L78 `[A2-CABI-TELEPORT-PARENTREL]`: arm and disarm a PARENT-RELATIVE pose on DumperTest, over the pipe.
 
-    py tools/verify/l78_parentrel_arm.py find
-    py tools/verify/l78_parentrel_arm.py attach  [--pawn 0x..] [--parent 0x..]
-    py tools/verify/l78_parentrel_arm.py pose
-    py tools/verify/l78_parentrel_arm.py degrade [--timeout-ms 200]
-    py tools/verify/l78_parentrel_arm.py heal
-    py tools/verify/l78_parentrel_arm.py marker  --slot N
-    py tools/verify/l78_parentrel_arm.py detach  [--pawn 0x..]
-    py tools/verify/l78_parentrel_arm.py restore
+    uv run python tools/verify/l78_parentrel_arm.py find
+    uv run python tools/verify/l78_parentrel_arm.py attach  [--pawn 0x..] [--parent 0x..]
+    uv run python tools/verify/l78_parentrel_arm.py pose
+    uv run python tools/verify/l78_parentrel_arm.py degrade [--timeout-ms 200]
+    uv run python tools/verify/l78_parentrel_arm.py heal
+    uv run python tools/verify/l78_parentrel_arm.py marker  --slot N
+    uv run python tools/verify/l78_parentrel_arm.py detach  [--pawn 0x..]
+    uv run python tools/verify/l78_parentrel_arm.py restore
 
 DumperTest has no vehicle, mount or moving platform, so both halves of Wirbel.cpp's condition are MANUFACTURED,
 as L27 and L37 did (todo.md). GetPoseImpl reports a pose as parent-relative only when the pawn's root is attached

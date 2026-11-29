@@ -47,7 +47,7 @@ WHAT TO EXPECT, AND WHAT PASS / FAIL MEAN
     recognise (the user would get a generic ErrorOther), a staged publish that SUCCEEDS
     over a mapped image, or staging residue. [STAGELOCK-2026-08-20]
 
-    py tools/verify/ac11_locked_rename.py
+    uv run python tools/verify/ac11_locked_rename.py
 """
 import ctypes
 import ctypes.wintypes as w

@@ -1,7 +1,7 @@
 ﻿"""AD4 step 4 -- record the God Mode badge's `ON (contested)` state actually occurring.
 
-    py tools/verify/ad4_contested.py                 # full run (neg control -> positive -> recovery)
-    py tools/verify/ad4_contested.py --seconds 12    # longer observation window per phase
+    uv run python tools/verify/ad4_contested.py                 # full run (neg control -> positive -> recovery)
+    uv run python tools/verify/ad4_contested.py --seconds 12    # longer observation window per phase
 
 WHAT THIS PROVES, AND WHAT IT DELIBERATELY DOES NOT.
 The register row is explicit that the badge STRING is already a pure function with

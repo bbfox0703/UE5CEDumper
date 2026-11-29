@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""L56 `[A4-CDOSCOPE-ANCESTOR]` + `[A4-CDOSCOPE-NESTED-PREVIEW]`: Property Search previews, pipe half.
 
-    py tools/verify/l56_cdoscope.py
+    uv run python tools/verify/l56_cdoscope.py
 
   ANCESTOR  search_properties "EyeHeight" (game_only off) returns Pawn.BaseEyeHeight AND
             Character.CrouchedEyeHeight. The Pawn row's preview must end " (subclass instance)", never

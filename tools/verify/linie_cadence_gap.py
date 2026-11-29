@@ -1,8 +1,8 @@
 r"""Linie cadence: does the reported Period agree with the fire count in the same row?
 
-    py tools/verify/linie_cadence_gap.py            # launch DumperTest at 60 FPS, inject, measure
-    py tools/verify/linie_cadence_gap.py --attach   # use the host already running
-    py tools/verify/linie_cadence_gap.py --fps 15
+    uv run python tools/verify/linie_cadence_gap.py            # launch DumperTest at 60 FPS, inject, measure
+    uv run python tools/verify/linie_cadence_gap.py --attach   # use the host already running
+    uv run python tools/verify/linie_cadence_gap.py --fps 15
 
 WHAT IT COMPARES. `pe_profile_get` returns, per UFunction, both `count` (fires in the window) and
 `mean_period_ms` (Welford mean of the inter-arrival gaps). Over a window of known length those two

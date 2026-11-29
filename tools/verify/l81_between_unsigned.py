@@ -2,7 +2,7 @@
 r"""L81 `[A4-AB4-BETWEEN]`: NumericNoByte Between must reach UInt16 / Int16 fields whose range only
 PARTLY fits the width -- single scan and group slot. The snapshot-group half is UI-only and is not here.
 
-    py tools/verify/l81_between_unsigned.py
+    uv run python tools/verify/l81_between_unsigned.py
 
 The fixture (DumperTest 5.4, ADumperTestActor) holds U16 = 54321 and I16 = -12345, which are neither
 the row's "small value" nor "near 32767", so there are two arms:

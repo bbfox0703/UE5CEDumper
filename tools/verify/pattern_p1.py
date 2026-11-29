@@ -1,8 +1,8 @@
 r"""P1 -- "computed and never published", the blank sweep's most common defect shape.
 
-    py tools/verify/pattern_p1.py logs        # P1b: degradation facts that only a LOG carries
-    py tools/verify/pattern_p1.py members     # P1a: result-struct members no transport publishes
-    py tools/verify/pattern_p1.py control     # re-find the known positives, or FAIL
+    uv run python tools/verify/pattern_p1.py logs        # P1b: degradation facts that only a LOG carries
+    uv run python tools/verify/pattern_p1.py members     # P1a: result-struct members no transport publishes
+    uv run python tools/verify/pattern_p1.py control     # re-find the known positives, or FAIL
 
 ⛔ WHY A NEW TOOL AND NOT `pipe_wire_parity.py`. That script measures the MIRROR of this shape --
 "published but nobody reads it" -- by comparing reply keys against C# consumers. P1 is the other

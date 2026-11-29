@@ -1,7 +1,7 @@
 """A/B the Genau RIP-decode fix on one host: a DLL without the fix vs a DLL with it.
 
-    py genau_rip_ab.py run            # both sides, then the comparison
-    py genau_rip_ab.py compare        # re-print the comparison from saved logs
+    uv run python genau_rip_ab.py run            # both sides, then the comparison
+    uv run python genau_rip_ab.py compare        # re-print the comparison from saved logs
 
 WHAT THE ROW ASKS FOR (verification-register.md, "Genau RIP decode ... b2544"):
   * candidate / probe counts should go DOWN with the fix   <- the win

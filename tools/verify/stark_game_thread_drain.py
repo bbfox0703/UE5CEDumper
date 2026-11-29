@@ -1,9 +1,9 @@
 """[STARK-DRAIN-OFF-GAME-THREAD] Queued invokes on a live game: did every one run on the game thread?
 
-    py tools/verify/stark_game_thread_drain.py DumperTest58                 # 50 Debug Camera ON/OFF pairs
-    py tools/verify/stark_game_thread_drain.py DumperTest58 --pairs 100
-    py tools/verify/stark_game_thread_drain.py DumperTest-Win64-Shipping --gc 20   # no CheatManager: GC invokes
-    py tools/verify/stark_game_thread_drain.py DumperTest58 --game-log "<game>\\Saved\\Logs\\DumperTest58.log"
+    uv run python tools/verify/stark_game_thread_drain.py DumperTest58                 # 50 Debug Camera ON/OFF pairs
+    uv run python tools/verify/stark_game_thread_drain.py DumperTest58 --pairs 100
+    uv run python tools/verify/stark_game_thread_drain.py DumperTest-Win64-Shipping --gc 20   # no CheatManager: GC invokes
+    uv run python tools/verify/stark_game_thread_drain.py DumperTest58 --game-log "<game>\\Saved\\Logs\\DumperTest58.log"
 
 Headless, through the pipe (the UI must NOT be connected). The first argument is the log folder's name under
 %LOCALAPPDATA%\\UE5CEDumper\\Logs -- the game's process name -- so the DLL's own lines for this run can be read back.

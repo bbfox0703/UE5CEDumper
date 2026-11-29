@@ -1,7 +1,7 @@
 r"""U4 step 3 -- a legitimately ZERO-FIELD UScriptStruct must still be MEMOIZED.
 
-    py tools/verify/u4_step3_zerofield.py            # survey + run + negative control
-    py tools/verify/u4_step3_zerofield.py survey     # just the survey
+    uv run python tools/verify/u4_step3_zerofield.py            # survey + run + negative control
+    uv run python tools/verify/u4_step3_zerofield.py survey     # just the survey
 
 THE PREDICATE UNDER TEST
   ShouldPublishClassWalk (dll/src/Ubel.h) is

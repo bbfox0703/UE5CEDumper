@@ -1,6 +1,6 @@
 """PROXYLOAD: measure the static-import BYPASS heuristic against real load evidence.
 
-    py proxyload_correlation.py
+    uv run python proxyload_correlation.py
 
 THE CLAIM UNDER TEST (`[PROXYLOAD-2026-08-17]`). A title that **statically imports** the
 proxy's base name is said to get the loader satisfying that import from an

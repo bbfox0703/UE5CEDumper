@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Live check for [FINDINSTANCE-SUBSTRING-USERFACING] (a DLL with that tag): DumperTest, headless, no CE.
 
-    py tools/verify/findinstance_pick_live.py
+    uv run python tools/verify/findinstance_pick_live.py
 
 The UI must NOT be connected. For each class name it prints the plain substring pick (`old pick`) beside the current one: the
 substring rule is recomputed from `find_instances exact_match=false limit=100` (the first non-CDO match, else the

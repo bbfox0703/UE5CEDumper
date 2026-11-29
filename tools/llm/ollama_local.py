@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 r"""Local Ollama helper for Claude Code sessions: opt-in per machine, a no-op everywhere else.
 
-    py tools/llm/ollama_local.py status [--json]      # disabled | absent | no-model | ready
-    py tools/llm/ollama_local.py warm                 # load the model now (the cold load is the slow part)
-    py tools/llm/ollama_local.py ask --prompt TEXT [--file PATH ...] [--chunked] [--think]
-    py tools/llm/ollama_local.py unload [--wait S]    # free the VRAM now (PENDING if a request is in flight)
-    py tools/llm/ollama_local.py reserve [--wait S]   # reserve the GPU for a game, machine-wide, then unload
-    py tools/llm/ollama_local.py release              # clear a reservation (an abandoned launch)
-    py tools/llm/ollama_local.py install --model TAG  # install / update THE machine copy (from a source checkout)
+    uv run python tools/llm/ollama_local.py status [--json]      # disabled | absent | no-model | ready
+    uv run python tools/llm/ollama_local.py warm                 # load the model now (the cold load is the slow part)
+    uv run python tools/llm/ollama_local.py ask --prompt TEXT [--file PATH ...] [--chunked] [--think]
+    uv run python tools/llm/ollama_local.py unload [--wait S]    # free the VRAM now (PENDING if a request is in flight)
+    uv run python tools/llm/ollama_local.py reserve [--wait S]   # reserve the GPU for a game, machine-wide, then unload
+    uv run python tools/llm/ollama_local.py release              # clear a reservation (an abandoned launch)
+    uv run python tools/llm/ollama_local.py install --model TAG  # install / update THE machine copy (from a source checkout)
         [--url U] [--num-ctx N] [--exempt PREFIX] [--min-free-vram-mb N] [--force]
                                                       # from the machine copy: change settings only
-    py tools/llm/ollama_local.py uninstall [--leave-all]
-    py tools/llm/ollama_local.py join [--repo PATH] [--force]   # a repo joins: it receives the skill, nothing else
-    py tools/llm/ollama_local.py leave [--repo PATH]  # ...and leaves by losing it
-    py tools/llm/ollama_local.py repos                # joined repos, and whether their skill is current
-    py tools/llm/ollama_local.py hook                 # the PreToolUse hook body (hook JSON on stdin)
-    py tools/llm/ollama_local.py --selftest           # pure-logic controls: no network, no processes
+    uv run python tools/llm/ollama_local.py uninstall [--leave-all]
+    uv run python tools/llm/ollama_local.py join [--repo PATH] [--force]   # a repo joins: it receives the skill, nothing else
+    uv run python tools/llm/ollama_local.py leave [--repo PATH]  # ...and leaves by losing it
+    uv run python tools/llm/ollama_local.py repos                # joined repos, and whether their skill is current
+    uv run python tools/llm/ollama_local.py hook                 # the PreToolUse hook body (hook JSON on stdin)
+    uv run python tools/llm/ollama_local.py --selftest           # pure-logic controls: no network, no processes
 
 After `install`, every command above also runs as the MACHINE copy, from any repo:
-    py "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status        (PowerShell: $env:LOCALAPPDATA)
+    uv run --no-project python "$LOCALAPPDATA/claude-local-llm/ollama_local.py" status        (PowerShell: $env:LOCALAPPDATA)
 `setup --model TAG` / `setup --remove` are the version-1 names of install / uninstall.
 
 WHEN to use it is the skill's business: .claude/skills/local-llm/SKILL.md. How ANOTHER repo adopts it
@@ -1737,8 +1737,8 @@ def selftest() -> int:
         ('start "" "C:\\Games\\Elliot\\Binaries\\Win64\\Elliot-Win64-Shipping.exe"', True),
         ("taskkill /IM Elliot-Win64-Shipping.exe", False),  # a kill is not a launch (and now reserves the GPU)
         ("taskkill /f /im Elliot-Win64-Shipping.exe && echo done", False),
-        ("py tools/verify/launch_dumpertest.py shipping", False),
-        ("py tools/verify/inject.py --name DumperTest", False),
+        ("uv run python tools/verify/launch_dumpertest.py shipping", False),
+        ("uv run python tools/verify/inject.py --name DumperTest", False),
         ('"D:\\Out\\DumperTest51\\Binaries\\Win64\\DumperTest51-Win64-Shipping.exe" -windowed', False),
         ("git log --oneline -5", False),
         ("grep -n applaunch docs/handover-2026-08-22.md", False),
@@ -2013,7 +2013,7 @@ def _selftest_review(ok) -> None:
        re.fullmatch(HOOK_MATCHER, "mcp__computer-use__left_click") is not None
        and re.fullmatch(HOOK_MATCHER, "Bash") is not None
        and re.fullmatch(HOOK_MATCHER, "mcp__computer-use__screenshot") is None)
-    for cmd in ("py tools/verify/inject.py --exe=DumperTest51-Win64-Shipping.exe",
+    for cmd in ("uv run python tools/verify/inject.py --exe=DumperTest51-Win64-Shipping.exe",
                 "run(DumperTest51-Win64-Shipping.exe)", "x --target=DumperTest-Win64-Shipping.exe"):
         ok(f"exempt: a fixture after punctuation is not a launch: {cmd[:40]}", command_launches_commercial(cmd) is None)
     ok("exempt: a real game after '=' still is", command_launches_commercial("x --exe=Elliot-Win64-Shipping.exe") is not None)

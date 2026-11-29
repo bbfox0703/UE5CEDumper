@@ -67,7 +67,7 @@ codes, same refusals. Both ship into `dist/`, beside the exe.
 .\startup-shortcut.ps1 remove
 ```
 ```powershell
-py startup_shortcut.py              # identical, --minimized / --force / --name
+uv run python startup_shortcut.py              # identical, --minimized / --force / --name
 ```
 
 - **Target resolution:** `<script dir>\UE5DumpUI.exe` first — the shipped case,

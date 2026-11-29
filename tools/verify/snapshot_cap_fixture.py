@@ -1,8 +1,8 @@
 r"""Can this snapshot corpus even TRIGGER the per-slot cap notice? Answer before verifying it.
 
-    py tools/verify/snapshot_cap_fixture.py                  # every corpus under Snapshots\
-    py tools/verify/snapshot_cap_fixture.py <path-to.db>     # one corpus
-    py tools/verify/snapshot_cap_fixture.py --cap 1024
+    uv run python tools/verify/snapshot_cap_fixture.py                  # every corpus under Snapshots\
+    uv run python tools/verify/snapshot_cap_fixture.py <path-to.db>     # one corpus
+    uv run python tools/verify/snapshot_cap_fixture.py --cap 1024
 
 WHY THIS EXISTS. The checklist step reads "run a Group match on a common enough value so that some
 slot matches more than 256 fields on some object, and the status line must gain the notice". If the

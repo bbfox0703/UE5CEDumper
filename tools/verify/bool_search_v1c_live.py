@@ -1,6 +1,6 @@
 r"""Two register rows on DumperTest, over the pipe only: [BOOL-NATIVE-SEARCH] step 1 and V1c's "a Next Scan prunes".
 
-    py tools/verify/bool_search_v1c_live.py --pid 1234
+    uv run python tools/verify/bool_search_v1c_live.py --pid 1234
 
 BOOL-NATIVE-SEARCH step 1: search_properties and search_properties_batch must mark DumperTestActor's native
 bPlainBool with "bool_native": true and no bool_mask, and its packed bFlagA with a single-bit bool_mask and no

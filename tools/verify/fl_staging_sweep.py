@@ -1,6 +1,6 @@
 """FL1 / FL2: the abandoned-staging-file sweep, with its own negative control.
 
-    py fl_staging_sweep.py
+    uv run python fl_staging_sweep.py
 
 THE SWEEP (`Flamme.cpp`). A failed hint-cache write leaves `<cache>.tmp.<pid>`
 behind. The cache sweeps its OWN `"<name>.tmp."` prefix -- never a folder wildcard --

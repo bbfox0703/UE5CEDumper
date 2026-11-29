@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 r"""L47 `[P1-WALK-UNREADABLE]` `[A4-REROOT-STALE-WARNING]`: a MANUFACTURED freed object for Live Walker.
 
-    py tools/verify/l47_clone_page.py make --process DumperTest-Win64-Shipping --state out\l47_page.json   (UI CLOSED)
-    py tools/verify/l47_clone_page.py free --state out\l47_page.json                                      (UI may be open)
-    py tools/verify/l47_clone_page.py release --state out\l47_page.json                                   (teardown)
+    uv run python tools/verify/l47_clone_page.py make --process DumperTest-Win64-Shipping --state out\l47_page.json   (UI CLOSED)
+    uv run python tools/verify/l47_clone_page.py free --state out\l47_page.json                                      (UI may be open)
+    uv run python tools/verify/l47_clone_page.py release --state out\l47_page.json                                   (teardown)
 
 WHY MANUFACTURE IT. The DLL reports `unreadable` only when the object's header fails Macht::IsAddrReadable:
 VirtualQuery state != MEM_COMMIT, or no read permission (Ubel.cpp WalkInstance, Macht.cpp). A UObject the game

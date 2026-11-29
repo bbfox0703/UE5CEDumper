@@ -1,8 +1,8 @@
 """Force a COLD version re-detect for one title by removing its cache entry.
 
-    py cold_detect.py show
-    py cold_detect.py drop <PE_HASH> --apply
-    py cold_detect.py restore <PE_HASH>
+    uv run python cold_detect.py show
+    uv run python cold_detect.py drop <PE_HASH> --apply
+    uv run python cold_detect.py restore <PE_HASH>
 
 Why a tool rather than an edit: the file holds every other game's hints as
 well, so the register's rule is a json load -> del -> dump round-trip, never a

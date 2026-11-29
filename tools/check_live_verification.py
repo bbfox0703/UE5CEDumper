@@ -18,8 +18,8 @@ WHY THIS EXISTS
   it there), and the STATUS lives in exactly one place.
 
 Usage:
-  py tools/check_live_verification.py            # repo root inferred from this file
-  py tools/check_live_verification.py --root .   # explicit
+  uv run python tools/check_live_verification.py            # repo root inferred from this file
+  uv run python tools/check_live_verification.py --root .   # explicit
 Exit 0 = clean, 1 = a caveat is untracked / untagged / the register moved.
 """
 import os

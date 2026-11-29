@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """M1-M5 step 1 -- See-through's disable arms, with TWO independent detectors.
 
-    py tools/verify/seethrough_arms.py probe   # what the DLL says right now
-    py tools/verify/seethrough_arms.py run     # the whole arm in ONE connection
-    py tools/verify/seethrough_arms.py after   # detector (2) only, after an arm that
+    uv run python tools/verify/seethrough_arms.py probe   # what the DLL says right now
+    uv run python tools/verify/seethrough_arms.py run     # the whole arm in ONE connection
+    uv run python tools/verify/seethrough_arms.py after   # detector (2) only, after an arm that
                                                # already dropped the connection (arm c/d)
 
 WHY TWO DETECTORS. The row says it outright: `seethrough_get_state`'s `hidden_count`

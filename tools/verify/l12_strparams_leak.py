@@ -1,6 +1,6 @@
 """L12 - a malformed `str_params` element must not leak the buffers earlier ones allocated.
 
-    py tools/verify/l12_strparams_leak.py
+    uv run python tools/verify/l12_strparams_leak.py
 
 THE GUARD UNDER TEST: Fern's invoke_function parses `str_params` in a loop, `malloc`ing one
 buffer per element and pushing it to `strAllocs`. A malformed element throws a nlohmann

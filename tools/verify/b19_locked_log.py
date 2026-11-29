@@ -1,6 +1,6 @@
 r"""One locked archive must not stop the log-retention sweep for the rest of the folder.
 
-    py tools/verify/b19_locked_log.py
+    uv run python tools/verify/b19_locked_log.py
 
 THE DEFECT IT GUARDS AGAINST (`PruneAgedLogs` in Sein.cpp). With **one** `std::error_code` shared between
 the directory iteration and the per-file `fs::remove`, a failed remove sets `ec`, the loop's

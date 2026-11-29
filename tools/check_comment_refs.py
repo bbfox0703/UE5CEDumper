@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Gate: what a code COMMENT points at must still exist -- and a comment may not point by line number.
 
-    py tools/check_comment_refs.py            # gate mode: exit 1 on any finding
-    py tools/check_comment_refs.py --list     # every finding, grouped by check
-    py tools/check_comment_refs.py --selftest # the negative controls only (every run does them first)
+    uv run python tools/check_comment_refs.py            # gate mode: exit 1 on any finding
+    uv run python tools/check_comment_refs.py --list     # every finding, grouped by check
+    uv run python tools/check_comment_refs.py --selftest # the negative controls only (every run does them first)
 
 WHY ([COMMENT-INTEGRITY-2026-09-26], docs/comment-integrity-eval.md). Comments are not compiled, so nothing tells
 the author when what they describe moves: an in-repo `File.cpp:NNN` reference goes stale with the next edit above

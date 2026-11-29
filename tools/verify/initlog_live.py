@@ -1,7 +1,7 @@
 r"""[PIPE-WALK-DURING-INIT] live check: what the pipe reads while an init runs is logged once per name, and refused never.
 
-    py tools/verify/initlog_live.py --pid 1234
-    py tools/verify/initlog_live.py --pid 1234 --logdir DumperTest-Win64-Shipping
+    uv run python tools/verify/initlog_live.py --pid 1234
+    uv run python tools/verify/initlog_live.py --pid 1234 --logdir DumperTest-Win64-Shipping
 
 Needs a game whose DLL came in as a PROXY and has NOT scanned yet. In inject mode the pipe opens only after UE5_Init
 returns, so nothing can arrive during it; a proxy serves the pipe first and runs UE5_Init on a job thread when a client

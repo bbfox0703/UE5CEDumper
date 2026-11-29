@@ -1,8 +1,8 @@
 r"""Install (or remove) the portable delegate-layout fixture in a UE C++ project.
 
-    py tools/ue-sample/ue4-delegate-fixture/install.py --project UE427_3rdPerson
-    py tools/ue-sample/ue4-delegate-fixture/install.py --project UE427_3rdPerson --remove
-    py tools/ue-sample/ue4-delegate-fixture/install.py --project UE427_3rdPerson --list
+    uv run python tools/ue-sample/ue4-delegate-fixture/install.py --project UE427_3rdPerson
+    uv run python tools/ue-sample/ue4-delegate-fixture/install.py --project UE427_3rdPerson --remove
+    uv run python tools/ue-sample/ue4-delegate-fixture/install.py --project UE427_3rdPerson --list
 
 WHAT IT DOES. Copies `DelegatePadFixture.{h,cpp}` into the project's single Source module and
 stamps their mtime to NOW.
@@ -24,7 +24,7 @@ live instance; `--spawn-from <ClassStem>` patches that class's `BeginPlay` to sp
 ⚠ VERIFY, DO NOT ASSUME, that the fixture reached the package: after building, check that the
 class is actually there rather than trusting the build's exit code --
 
-    py tools/verify/d4b_pad_survey.py            # DelegatePadFixture must appear in the walk
+    uv run python tools/verify/d4b_pad_survey.py            # DelegatePadFixture must appear in the walk
 """
 from __future__ import annotations
 
@@ -184,9 +184,9 @@ def main() -> int:
             "The SURVEY does not need this -- only the binding-read rig does." % (host, SPAWN_MARK))
 
     print("\nInstalled. Next:\n"
-          "  py tools/ue-sample/repackage.py --engine <ver> --project %s --compile-only\n"
+          "  uv run python tools/ue-sample/repackage.py --engine <ver> --project %s --compile-only\n"
           "  ...then package, run the game, inject, and:\n"
-          "  py tools/verify/d4b_pad_survey.py --expect-pad 0     # UE4 has no access detector"
+          "  uv run python tools/verify/d4b_pad_survey.py --expect-pad 0     # UE4 has no access detector"
           % a.project)
     return 0
 

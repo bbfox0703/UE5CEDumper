@@ -12,7 +12,7 @@
     ue5_splitRegMultiSz is lifted verbatim from scripts/UE5CEDumper.CT (XML entities unescaped) and run. Stubs only.
 
   RUNNING IT
-      py tools/check_lua_suites.py      (all suites, on CE's own lua53-64.dll)
+      uv run python tools/check_lua_suites.py      (all suites, on CE's own lua53-64.dll)
       lua scripts/tests/ct_mru_split_test.lua
 ]]
 

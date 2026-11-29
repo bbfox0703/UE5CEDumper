@@ -1,6 +1,6 @@
 """L1 - concurrent ON/OFF of GodMode must not orphan or prematurely join the re-assert worker.
 
-    py tools/verify/l1_godmode_race.py
+    uv run python tools/verify/l1_godmode_race.py
 
 THE FIX UNDER TEST (7f3898ff): a `Solitar::SetGodMode` that mutates `s_wantGod` under
 `s_mutex`, releases it, then decides Start/StopWorker on the `on` PARAMETER outside any worker

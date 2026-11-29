@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 r"""L63 `[W5-INSTEXPORT-TRUNC]`: inflate the live DumperTestActor past the 60,000-entry CE XML cap, then count it.
 
-    py tools/verify/l63_instexport.py counts                  (pipe, one slot: Map/Arr_Churn, SpawnedHolders, Children)
-    py tools/verify/l63_instexport.py grow  [--count 16384]   (pipe: V1a_GrowContainers(count) -- Map_Churn + Arr_Churn)
-    py tools/verify/l63_instexport.py spawn [--count 4096]    (pipe: Spawn_Holders(count, false) -- SpawnedHolders + Children)
-    py tools/verify/l63_instexport.py clip  [--save out\x.xml] (no pipe: count <CheatEntry> in the clipboard text)
+    uv run python tools/verify/l63_instexport.py counts                  (pipe, one slot: Map/Arr_Churn, SpawnedHolders, Children)
+    uv run python tools/verify/l63_instexport.py grow  [--count 16384]   (pipe: V1a_GrowContainers(count) -- Map_Churn + Arr_Churn)
+    uv run python tools/verify/l63_instexport.py spawn [--count 4096]    (pipe: Spawn_Holders(count, false) -- SpawnedHolders + Children)
+    uv run python tools/verify/l63_instexport.py clip  [--save out\x.xml] (no pipe: count <CheatEntry> in the clipboard text)
 
 Both UFUNCTIONs are UNCLAMPED on DumperTest (DumperTestActor.cpp V1a_GrowContainers / Spawn_Holders), and
 Spawn_Holders spawns with Owner = this, so it feeds AActor::Children as well as SpawnedHolders. The recipe's

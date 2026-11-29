@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hold Dump Explorer's Compare to diff_dumps.py on a pair of REAL dumps.  [DUMPDIFF-UI]
 
-    py tools/verify/dumpdiff_real_parity.py <old.jsonl> <new.jsonl> [--include-engine] [--name NAME]
+    uv run python tools/verify/dumpdiff_real_parity.py <old.jsonl> <new.jsonl> [--include-engine] [--name NAME]
 
 WHY. DumpDiffService (ui/UE5DumpUI) is a C# port of scripts/analysis/diff_dumps.py, held to it by 26 small
 committed cases. Real dumps (tens of thousands of types, every property type a game uses) cannot be committed,

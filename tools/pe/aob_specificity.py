@@ -1,7 +1,7 @@
 """How noisy will this AOB be? Answered offline, with no corpus and no Ghidra.
 
-    py tools/pe/aob_specificity.py "48 8b 05 ?? ?? ?? ?? 48 85 c0 74 ??"
-    py tools/pe/aob_specificity.py --tsv out/sweep/patterns.tsv        # score the whole DB
+    uv run python tools/pe/aob_specificity.py "48 8b 05 ?? ?? ?? ?? 48 85 c0 74 ??"
+    uv run python tools/pe/aob_specificity.py --tsv out/sweep/patterns.tsv        # score the whole DB
 
 STDLIB ONLY, ON PURPOSE. Building the index needs numpy and the 200 GB corpus; querying it needs
 neither, so this CAN run on a bare second machine and in CI. That portability is the entire point —
@@ -26,7 +26,7 @@ do — so read it as "at most this many", never as an estimate.
 ⚠ THE BOUND IS A PROOF ONLY ON THE INDEX'S OWN SOURCES, AND A PRIOR EVERYWHERE ELSE.
 
     on its own sources      0 violations expected                              (proof)
-        `py tools/pe/verify_ngram_bound.py`; a pair is (scoreable pattern x source binary).
+        `uv run python tools/pe/verify_ngram_bound.py`; a pair is (scoreable pattern x source binary).
 
     on programs it has NOT seen — `tools/pe/ngram_corpus_eval.py`, each developer's titles judged by
     an index built without them; a pair is (pattern, developer group). A small fraction of pairs
@@ -282,7 +282,7 @@ def main():
         if do_update:
             with open(baseline, "w", encoding="utf-8", newline="\n") as f:
                 f.write("# AOB specificity baseline — regenerate with:\n"
-                        "#   py tools/pe/aob_specificity.py --tsv out/sweep/patterns.tsv \\\n"
+                        "#   uv run python tools/pe/aob_specificity.py --tsv out/sweep/patterns.tsv \\\n"
                         "#      --baseline tools/pe/aob-specificity-baseline.tsv --update-baseline\n"
                         "# A DIFF HERE IS THE POINT. It means a pattern's noise profile changed, or a\n"
                         "# new pattern landed without anyone looking at its specificity. Both deserve a\n"
@@ -332,7 +332,7 @@ def main():
                 print("  *", p)
             print("\nThis is the authoring gate (aob-block-library-eval.md build order, step 5).")
             print("Read the diff, then if it is intended:")
-            print("  py tools/pe/aob_specificity.py --tsv out/sweep/patterns.tsv \\")
+            print("  uv run python tools/pe/aob_specificity.py --tsv out/sweep/patterns.tsv \\")
             print(f"     --baseline {baseline} --update-baseline")
             print("\nA rising `bound` means the pattern matches more of the indexed corpus.")
             print("A verdict moving CLEAR->UNPROVEN can ALSO mean the index improved — CLEAR only")

@@ -1,6 +1,6 @@
 """P2 detector -- a value a user can legitimately choose must survive a save and a reload.
 
-    py tools/check_json_default_ignore.py [--list] [--selftest]
+    uv run python tools/check_json_default_ignore.py [--list] [--selftest]
 
 STATUS: REGISTERED in check_all.py. Its two known instances are clean: [W1-QUOTA-UNLIMITED]
 (ExperimentalSettings' context does not use WhenWritingDefault, pinned by

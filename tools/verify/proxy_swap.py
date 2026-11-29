@@ -1,9 +1,9 @@
 r"""Swap ONE deployed proxy DLL in a real game install for a staged / red / green arm, and put it back.
 
-    py tools/verify/proxy_swap.py --win64 <Binaries\Win64> --proxy dxgi --exe <Game-Win64-Shipping.exe> --tag l33 state
-    py tools/verify/proxy_swap.py ... save                 # keep a byte copy of what is deployed now
-    py tools/verify/proxy_swap.py ... install <file.dll>   # e.g. out\staged\<spec>\proxy\dxgi.dll, dist\proxy\dxgi.dll
-    py tools/verify/proxy_swap.py ... restore              # the saved copy back, verified by hash
+    uv run python tools/verify/proxy_swap.py --win64 <Binaries\Win64> --proxy dxgi --exe <Game-Win64-Shipping.exe> --tag l33 state
+    uv run python tools/verify/proxy_swap.py ... save                 # keep a byte copy of what is deployed now
+    uv run python tools/verify/proxy_swap.py ... install <file.dll>   # e.g. out\staged\<spec>\proxy\dxgi.dll, dist\proxy\dxgi.dll
+    uv run python tools/verify/proxy_swap.py ... restore              # the saved copy back, verified by hash
 
 The generic form of l62_winmm_swap.py. Every path is an ARGUMENT: an install location is not fixed
 (Steam libraries move, and a trademark sign hides a folder from a name match), so none is written

@@ -1,6 +1,6 @@
 """A malformed UEnum NumValues must be REFUSED, not turned into a negative count.
 
-    py tools/verify/af1_enum_count.py --target EInterpCurveMode --control ETextGender
+    uv run python tools/verify/af1_enum_count.py --target EInterpCurveMode --control ETextGender
 
 THE DEFECT. A guard of the shape
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The three copies of the engine-package list must name the same modules.
 
-    py tools/check_engine_prefixes.py             # exit 1 and say which copy differs, and how
-    py tools/check_engine_prefixes.py --selftest  # the negative controls only (every run does them first)
+    uv run python tools/check_engine_prefixes.py             # exit 1 and say which copy differs, and how
+    uv run python tools/check_engine_prefixes.py --selftest  # the negative controls only (every run does them first)
 
 WHY. Which `/Script/<Module>` paths count as the ENGINE (rather than the game's own C++) is decided
 in three places that cannot share code:

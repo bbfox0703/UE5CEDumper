@@ -1,9 +1,9 @@
 r"""SW5 — the two push-result branches nothing could reach: AMBER and RED.
 
-    py tools/verify/sw5_push_branches.py install --mode refuse-navigate   # -> AMBER
+    uv run python tools/verify/sw5_push_branches.py install --mode refuse-navigate   # -> AMBER
     <restart Cheat Engine, click "Disassemble in CE" in the Property Xref dialog>
-    py tools/verify/sw5_push_branches.py read
-    py tools/verify/sw5_push_branches.py uninstall
+    uv run python tools/verify/sw5_push_branches.py read
+    uv run python tools/verify/sw5_push_branches.py uninstall
 
 THE ROW. `PropertyXrefDialog.OnDisassembleClicked` awaits two independent `Task<bool>`s and
 branches on the pair (`:501-519`):
@@ -101,7 +101,7 @@ def install(a) -> int:
               % ", ".join(running))
     print("\nNEXT: start Cheat Engine, then in UE5DumpUI open a Property Xref dialog "
           "(Class Struct ▸ Find Class Funcs), select a row, and click \"Disassemble in CE\".")
-    print("THEN: py tools/verify/sw5_push_branches.py read")
+    print("THEN: uv run python tools/verify/sw5_push_branches.py read")
     return 0
 
 

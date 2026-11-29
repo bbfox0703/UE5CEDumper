@@ -1,8 +1,8 @@
 """Destroy a live actor through the pipe and watch how the walker labels what still points at it.
 
-    py tools/verify/r7_destroy_then_walk.py --process DumperTest51-Win64-Shipping \
+    uv run python tools/verify/r7_destroy_then_walk.py --process DumperTest51-Win64-Shipping \
         --class BP_ThirdPersonCharacter_C --out out/r7live/b01/ship
-    py tools/verify/r7_destroy_then_walk.py --process DumperTest-Win64-Shipping --class DumperTestActor \
+    uv run python tools/verify/r7_destroy_then_walk.py --process DumperTest-Win64-Shipping --class DumperTestActor \
         --follow "" --out out/r7live/b04/green
 
 For Review 7 rows R7-B-01 (UE 5.0-5.3 PendingKill targets tagged [garbage]) and R7-B-04 (every delegate / weak

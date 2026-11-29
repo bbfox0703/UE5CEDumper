@@ -1,8 +1,8 @@
 r"""[CT-DELEGATE-PARAM-PAD] [CT-MULTICAST-PARAM-PAD] Call Trace decodes a delegate parameter past a checked build's detector.
 
-    py tools/verify/ct_delegate_param_live.py --label dev-green
-    py tools/verify/ct_delegate_param_live.py --label dev-red --any-build     # a DLL other than dist's (the red run)
-    py tools/verify/ct_delegate_param_live.py --case multicast --label dev-mc-green
+    uv run python tools/verify/ct_delegate_param_live.py --label dev-green
+    uv run python tools/verify/ct_delegate_param_live.py --label dev-red --any-build     # a DLL other than dist's (the red run)
+    uv run python tools/verify/ct_delegate_param_live.py --case multicast --label dev-mc-green
 
 Runs against the injected DumperTest (one game at a time, never while the UI holds the pipe). Exits 1 while the
 defect stands, so it doubles as the regression check: a failed starred check exits 1 whatever stopped the run after

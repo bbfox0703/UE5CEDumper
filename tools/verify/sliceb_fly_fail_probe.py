@@ -1,6 +1,6 @@
 r"""`[SLICEB-FLY-2026-09-09]` — the probe that shows the FR_ERR_WRITE arm is NOT reachable.
 
-    py tools/verify/sliceb_fly_fail_probe.py     # ⚠ addresses are per-run, see below
+    uv run python tools/verify/sliceb_fly_fail_probe.py     # ⚠ addresses are per-run, see below
 
 ⛔ THIS IS A NULL RESULT, AND IT IS SHIPPED BECAUSE A NEGATIVE CLAIM NEEDS EVIDENCE TOO.
 `sliceb_fly_arm.py` says the failure path "is not reachable from outside the process". That

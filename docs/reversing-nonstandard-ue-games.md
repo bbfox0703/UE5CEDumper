@@ -54,7 +54,7 @@ are runtime-filled globals — `GUObjectArray` is one.
 
 ```sh
 py -m pip install capstone pefile
-py tools/pe/disasm_function.py "<game>.exe" 0x147A604E0 0x14814D2F0   # candidate VAs
+uv run python tools/pe/disasm_function.py "<game>.exe" 0x147A604E0 0x14814D2F0   # candidate VAs
 ```
 
 A tight cluster of `.data [BSS zero-init]` refs around one base = the `FUObjectArray` struct.
