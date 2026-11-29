@@ -126,6 +126,13 @@ GATES = [
      "instance), did not reopen a closed one, or carried bytes into a new connection. "
      "Run 'py tools/verify/pipe_client.py --selftest'", False),
 
+    # [UV-PYTHON-2026-11-29] .venv's python.exe is a launcher, so Popen([sys.executable]).pid is not the process that
+    # runs the script; a rig that injects into that pid or compares it measures the wrong process.
+    ("host_python_selftest",
+     ["tools/verify/host_python.py", "--selftest"],
+     "a rig starts a Python child with subprocess.Popen on sys.executable, whose pid is the .venv launcher's and not the "
+     "child's. Use host_python() from tools/verify/host_python.py. Run 'py tools/verify/host_python.py --selftest'", False),
+
     ("check_axaml_strings",
      ["tools/check_axaml_strings.py"],
      "an en.axaml key is referenced-but-undefined (a load-time crash) or "

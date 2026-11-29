@@ -71,6 +71,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from host_python import host_python  # noqa: E402
 ROOT = HERE.parent.parent
 DIST_EXE = ROOT / "dist" / "UE5DumpUI.exe"
 DIST_DLL = ROOT / "dist" / "UE5Dumper.dll"
@@ -249,7 +251,7 @@ def prepare(a) -> int:
     if back != SENTINEL:
         raise SystemExit("the sentinel did not stick -- something else owns the clipboard")
 
-    holder = subprocess.Popen([sys.executable, str(HERE / "clipboard_hold.py"), str(a.hold)],
+    holder = subprocess.Popen([host_python(), str(HERE / "clipboard_hold.py"), str(a.hold)],
                               creationflags=0x00000008 | 0x00000200)
     time.sleep(2.5)
     if holder.poll() is not None:
@@ -272,7 +274,7 @@ def verify(a) -> int:
     fails = []
 
     # ---- TRAP 6: the hold must still have been alive ---------------------------------
-    alive = hpid in [p for p in tasklist("python.exe") + tasklist("py.exe")]
+    alive = hpid in tasklist("python.exe")
     print("hold       : pid %d alive=%s" % (hpid, alive))
     if not alive:
         fails.append("the clipboard holder had already exited -- the copy may have SUCCEEDED, "

@@ -32,6 +32,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from host_python import host_python  # noqa: E402
 from pipe_client import PipeClient  # noqa: E402
 
 HELD_BY_OTHER = -20
@@ -76,7 +77,7 @@ def run_child(pid: int | None) -> int:
 
 class Child:
     def __init__(self, pid: int | None):
-        args = [sys.executable, __file__, "--child"] + (["--pid", str(pid)] if pid else [])
+        args = [host_python(), __file__, "--child"] + (["--pid", str(pid)] if pid else [])
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
     def request(self, cmd: str, **params) -> dict:

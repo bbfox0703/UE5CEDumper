@@ -44,6 +44,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from host_python import host_python  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ROOT / "out" / "genau"
 LOGROOT = pathlib.Path.home() / "AppData/Local/UE5CEDumper/Logs"
@@ -111,7 +114,7 @@ def run_side(side, host):
 
     exe = HOSTS[host]
     if exe is None:
-        argv = [sys.executable, "-c", "import time;time.sleep(900)"]
+        argv = [host_python(), "-c", "import time;time.sleep(900)"]
         exe_name, logdir = "python.exe", "python"
     else:
         if not pathlib.Path(exe).is_file():

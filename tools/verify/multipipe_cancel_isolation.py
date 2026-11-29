@@ -90,6 +90,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from host_python import host_python  # noqa: E402
 from pipe_client import PipeClient  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -223,7 +224,7 @@ def main():
                                                kwargs=json.dumps(ARGS["doomed_args"])))
             else:
                 fh.write(DOOMED_SRC.format(here=SCRATCH, fn=DOOMED_FN))
-        doomed = subprocess.Popen([sys.executable, src], stdout=subprocess.PIPE,
+        doomed = subprocess.Popen([host_python(), src], stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True,
                                   encoding="utf-8", errors="replace")
         ready = False

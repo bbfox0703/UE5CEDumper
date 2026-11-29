@@ -42,6 +42,7 @@ import sys
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from host_python import host_python  # noqa: E402
 from pipe_client import PipeClient  # noqa: E402
 
 BACKGROUND_HOLDS = ("god_mode", "time:global", "movement:walk_speed")
@@ -70,7 +71,7 @@ def run_child(pid: int | None, background: bool) -> int:
 
 class Child:
     def __init__(self, pid: int | None, background: bool):
-        args = [sys.executable, __file__, "--child", "background" if background else "foreground"]
+        args = [host_python(), __file__, "--child", "background" if background else "foreground"]
         if pid:
             args += ["--pid", str(pid)]
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)

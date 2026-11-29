@@ -29,6 +29,9 @@ import sys
 import time
 from ctypes import wintypes
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from host_python import host_python  # noqa: E402
+
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 k32.CreateFileW.restype = wintypes.HANDLE
 k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
@@ -73,7 +76,7 @@ def main():
     h = lock_exclusive(scan)
     print(f"holding an EXCLUSIVE handle on {scan.name} (second open denied, as required)")
     try:
-        proc = subprocess.Popen([sys.executable, "-c", "import time;time.sleep(180)"],
+        proc = subprocess.Popen([host_python(), "-c", "import time;time.sleep(180)"],
                                 creationflags=0x00000008 | 0x00000200)
         time.sleep(2)
         r = subprocess.run([sys.executable, str(ROOT / "tools/verify/inject.py"),

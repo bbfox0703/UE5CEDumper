@@ -20,6 +20,8 @@ import pathlib
 import subprocess
 import sys
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -118,7 +120,7 @@ def selftest() -> int:
     if not files:
         failed.append("git lists no tracked .py file, so nothing was checked")
     for f in files:
-        for line in launcher_popens(f.read_text(encoding="utf-8")):
+        for line in launcher_popens(f.read_text(encoding="utf-8-sig")):
             failed.append(f"{f.relative_to(ROOT).as_posix()}: line {line} starts a child with Popen on sys.executable. "
                           f"Its pid is the .venv launcher's: use host_python()")
     for msg in failed:
