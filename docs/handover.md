@@ -717,7 +717,9 @@ reuse one. ⛔ **Build 3262 is BURNED** (it came to name three different binarie
 re-used as a version. When the other machine syncs, it needs
 `git submodule update --init vendor/minhook vendor/zydis` and a fresh `-Mode Publish`; none of the
 `dist/` artifacts travel. Since 2026-11-29 it also needs uv (`winget install --id astral-sh.uv --exact`), and a PC with
-the local LLM needs `uv run python tools/llm/ollama_local.py install` once, then `join` in each joined repo.
+the local LLM needs `uv run python tools/llm/ollama_local.py install` once, run inside a Claude session and not in a
+terminal (the desktop app redirects AppData: [tools/llm/README.md](../tools/llm/README.md)), then `join` in each joined
+repo that has not updated its own skill.
 
 ⚠ **Skia/HarfBuzz are pinned to what Avalonia was built against** (3.119.4 / 8.3.1.3) and two guards
 enforce it. **Do not "update all packages" past them** — that is what crashed the UI.
