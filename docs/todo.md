@@ -413,6 +413,7 @@ Open work only. **Read this when deciding what to do next.**
 > 📦 **Archived 2026-11-20:** 1 closed unit(s) moved byte-identical to [archive/todo-census-closed-2026-11-20-build-3776.md](archive/todo-census-closed-2026-11-20-build-3776.md): `[CPP-HARDENING-2026-11-14]`. Grep the tag; tags resolve across files.
 
 - 🆕 `[PIPE-CLIENT-SCRIPT-NAME]`: an optional `"client"` label on a pipe request, recorded once per connection and shown in `pipe_clients` and the at-capacity line, so the rigs stop all appearing as `python.exe`, told apart only by pid (from the Stage C review notes, 2026-11-20).
+- 🆕 `[MODLOADER-2026-11-30]`: optional mod-loader add-on (own-named DLL the dumper loads; loads `.asi`/mod DLLs incl. a clean-room sig-bypass mod). Architecture evaluated + approved; **do on the OTHER PC** (UE Editor to build a signed DumperTest fixture). See its block below.
 
 ### D. Open by a recorded decision — do not re-raise without a new reason
 
@@ -424,6 +425,77 @@ Open work only. **Read this when deciding what to do next.**
 HIT" wording for a crashed worker · Detect Player Stats has no cancel (July L18) · `peHash` with `TimeDateStamp` 0 ·
 the invokeUFunction duplicate guard, gate #17, the 4.15 / 4.18 fixtures and LIVEFUNCS-STEP3 B1/E1/P1/O1 · a Rust
 rewrite of any part of the DLL (maintainer, 2026-11-14: not worth it, [rust-rewrite-eval.md](rust-rewrite-eval.md)).
+
+## 🧭 Idea 2026-11-30 — optional mod-loader add-on + a clean-room sig-bypass mod `[MODLOADER-2026-11-30]`
+
+> ⛔ **DO THIS ON THE OTHER PC** (the one with the various UE Editor versions). It needs a **signed**
+> `DumperTest` fixture — one recompiled with `UE_REGISTER_SIGNING_KEY` + `.sig` paks — to test the
+> sig-bypass mod. This PC (HSPC-X3D) has no UE Editor, so it can only run a corpus coverage *probe*,
+> not build or in-game-verify anything. Context: the maintainer forked `UniversalSigBypasser`
+> (`D:\Github\UniversalSigBypasser`, upstream `rm-NoobInCoding`) and asked whether its "no `.asi`,
+> dsound.dll loader" idea fits here. Evaluated 2026-11-30; architecture **approved**, effort **M-L**,
+> risk **med** (load-timing / loader-lock).
+
+**What `.asi` is:** just a renamed DLL. An ASI loader (e.g. Ultimate-ASI-Loader) is itself a DLL the
+game loads, which then scans the folder and `LoadLibrary`s every `*.asi`. Fork's model is 2-layer:
+game → `dsound.dll` (ASI loader, masquerading as a system DLL) → `LoadLibrary` the bypasser `.asi`.
+
+**Approved architecture** (maintainer's design, refined):
+```
+Game.exe → proxy (dxgi/winmm = UE5CEDumper, already the slot occupant) loads at start
+         → UE5CEDumper, in startup, optionally LoadLibrary("<OurModLoader>.dll") if present
+         → ModLoader scans a mods folder → LoadLibrary each mod (incl. *.asi)
+         → mod's DllMain runs
+```
+Three things this gets right, record so nobody re-litigates:
+1. **No system-DLL name needed.** UE5CEDumper is *already* the proxy. The ModLoader is a plain
+   own-named DLL loaded by explicit path — the dsound.dll concern disappears entirely.
+2. **No mods = no-op.** Scan folder, find nothing, return. One `LoadLibrary` + one dir scan; core
+   zero-impact. Matches "optional, core unchanged".
+3. **ASI-compat bonus.** If the loader loads `*.asi` the Ultimate-ASI-Loader way (plain `LoadLibrary`
+   + run DllMain), existing community `.asi` mods work unchanged — incl. the real (CC-BY-NC) fork if
+   the *user* drops it in (user places it, we don't distribute it → licence clean). `.asi` stays a
+   *convention*, not a technical requirement.
+
+⚠ **The one real risk — load timing (conflicts with the dumper's own startup discipline):**
+- The proxy AutoStart is *deliberately* late/relaxed: minimal DllMain, `Sleep(500)`, nothing under
+  the loader lock (Lugner dxgi lazy-resolve / Octopath crash is why).
+- But a pak **sig-bypass** must patch **before startup paks mount** (`FEngineLoop::PreInit`, very
+  early). So: running the loader after `Sleep(500)` may be **too late** for fast-mounting titles;
+  running it near DllMain = `LoadLibrary` under the loader lock = the exact recursion we avoid.
+- **Resolution:** the ModLoader gets its **own early-but-off-loader-lock thread**, spun up *before*
+  the dumper's own scan — not bolted onto the tail of the existing AutoStart. So "core totally
+  unchanged" isn't quite free: the core must spawn the loader thread at the right moment.
+- **Alternative noted (not chosen):** invert it — ModLoader *is* the proxy and loads both mods and
+  (optionally) the dumper. Best timing, but makes the loader a first-class required component,
+  against the maintainer's "loader is the add-on" principle. Revisit only if a signed title proves
+  it can't catch the mount in the chosen model.
+
+Isolation (acceptable; document, don't over-engineer): wrap each mod load in SEH/`RunThreadGuarded`
+so one bad mod doesn't take the dumper with it; log which mod loaded + order (sorted scan); mods are
+NOT sandboxed — hook collisions (a mod also hooking ProcessEvent vs Stark/MinHook) are the user's
+risk.
+
+**The sig-bypass mod itself** (maintainer agreed: clean-room):
+- ⛔ Do **not** copy fork's code or its pattern table — fork is **CC-BY-NC 4.0**, this repo is
+  **MIT**; incompatible. Re-derive patterns from our corpus, write all code ourselves.
+- Fork patches pak-read function prologues to `mov al,1; ret`. Measured 2026-11-30 against our
+  corpus: **4/40 shipping samples hit** (Breeders / Light Maze / STVoyager / Elliot — Elliot even
+  followed a wrong jump). Brittle & low-coverage.
+- Better, more principled anchor = the **signing source**: UE binds the key via `UE_REGISTER_SIGNING_KEY`
+  → `RegisterSigningKeyCallback`, and `IsSigningEnabled()` / `FPakPlatformFile::bSigned` read
+  `FCoreDelegates::GetPakSigningKeysDelegate().IsBound()`. Strategy (B) make those read false / stop
+  the delegate binding = fewer, stabler anchors than fork's (A). Still per-build AOB either way.
+- **Market reality:** only titles shipped *with* `UE_REGISTER_SIGNING_KEY` even **have** this
+  function. Most of our corpus (DumperTest, StackOBot, most indies) is **unsigned** → nothing to
+  patch, mod correctly no-ops. Target is the signed/encrypted-pak minority.
+
+**Probe (coverage study) — cheap, optional, deferrable:** `tools/ghidra/pe_sweep.py` is Ghidra-free
+(pure PE parse), so *execution* is cheap; token cost is only the output — bound it to a summary
+(`signed N / unsigned M / has-sig-func K`). Corpus is synced to this PC (`D:\UE_Analyze_Data`,
+`D:\Tools\GHIDRA_Projs` present). But build + in-game verify need the other PC, and the 4/40 figure
+already says "naive patterns aren't universal — real per-build pattern work needed." Deferred by the
+maintainer (weekly quota) — run on the other PC alongside the build.
 
 ## 🧭 Maintainer request 2026-11-20 — run the live checks this PC can run now `[LIVEPASS-2026-11-20]`
 
