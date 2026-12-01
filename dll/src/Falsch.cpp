@@ -26,6 +26,7 @@ HdeView LinkedHde(const uint8_t* code, int /*offset*/, void* /*ctx*/) {
     v.opcode2 = hs.opcode2;
     v.modrm = hs.modrm;
     v.modrmReg = hs.modrm_reg;
+    v.relative = (hs.flags & F_RELATIVE) != 0;
     v.immBytes = static_cast<uint8_t>((hs.flags & 0x3C) >> 2);
     v.imm = hs.imm.imm64;
     v.disp32 = hs.disp.disp32;
@@ -55,14 +56,16 @@ constexpr int kJccAbsBytes = 16;    // JCC_ABS:  7x 0E, FF25 00000000, 8-byte ad
 constexpr int kTrampolineMax = static_cast<int>(Lager::kMemorySlotSize) - kJmpAbsBytes;
 
 // How CreateTrampolineFunction treats one instruction, decided from hde64's fields in trampoline.c's own order.
-enum class Kind { RipRelative, CallRel, JmpRel, Jcc, Ret, Copy };
+enum class Kind { RipRelative, CallRel, JmpRel, Jcc, Ret, Unhandled, Copy };
 
 Kind Classify(const HdeView& h) {
     if ((h.modrm & 0xC7) == 0x05) return Kind::RipRelative;
     if (h.opcode == 0xE8) return Kind::CallRel;
     if ((h.opcode & 0xFD) == 0xE9) return Kind::JmpRel;
-    if ((h.opcode & 0xF0) == 0x70 || (h.opcode & 0xFC) == 0xE0 || (h.opcode2 & 0xF0) == 0x80) return Kind::Jcc;
+    if ((h.opcode & 0xF0) == 0x70 || (h.opcode & 0xFC) == 0xE0 ||
+        (h.opcode == 0x0F && (h.opcode2 & 0xF0) == 0x80)) return Kind::Jcc;
     if ((h.opcode & 0xFE) == 0xC2) return Kind::Ret;
+    if (h.relative) return Kind::Unhandled;
     return Kind::Copy;
 }
 
@@ -126,6 +129,11 @@ Report CheckTrampoline(const uint8_t* code, size_t len, uint64_t address, HdeDec
                         "the target by itself", pos);
         if (pos >= kPatchBytes) { walked = true; break; }   // the instruction MinHook jumps back to: decoded, not copied
 
+        const Kind kind = Classify(h);
+        if (kind == Kind::Unhandled)
+            return Fail(Verdict::MinHookRefuses, pos, "the instruction at +%d is relative to its own address in a form "
+                        "MinHook does not rebuild, so it refuses the target by itself", pos);
+
         ZydisDecodedInstruction z;
         ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
         if (static_cast<size_t>(pos) >= avail ||
@@ -151,7 +159,7 @@ Report CheckTrampoline(const uint8_t* code, size_t len, uint64_t address, HdeDec
 
         bool finished = false;
         int copySize = h.len;   // trampoline.c's copySize: what lands in the trampoline for this instruction
-        switch (Classify(h)) {
+        switch (kind) {
         case Kind::RipRelative: {
             // trampoline.c re-points the 4 bytes at len - immBytes - 4, using hde64's disp32, so they reach the same
             // address from the trampoline. Right only when that is where the displacement sits, when hde64 read it
@@ -209,9 +217,9 @@ Report CheckTrampoline(const uint8_t* code, size_t len, uint64_t address, HdeDec
             const bool shortForm = (h.opcode & 0xF0) == 0x70 || (h.opcode & 0xFC) == 0xE0;
             const uint64_t dest = ip + h.len + (shortForm ? static_cast<int64_t>(imm8) : static_cast<int64_t>(imm32));
             // trampoline.c takes the condition from hs.opcode, or from hs.opcode2 when hs.opcode is 0F: right only for
-            // the legacy 7x / E0-E3 / 0F 8x encodings. Anything else whose opcode2 is 8x is not a Jcc at all.
+            // the legacy 7x / E0-E3 / 0F 8x encodings.
             const bool encodingOk = shortForm ? IsLegacyOpcode(z, ZYDIS_OPCODE_MAP_DEFAULT, h.opcode)
-                                              : h.opcode == 0x0F && IsLegacyOpcode(z, ZYDIS_OPCODE_MAP_0F, h.opcode2);
+                                              : IsLegacyOpcode(z, ZYDIS_OPCODE_MAP_0F, h.opcode2);
             if (!encodingOk || !haveTarget || zTarget != dest)
                 return Fail(Verdict::Unsafe, pos, "MinHook would rebuild the instruction at +%d as a conditional jump to "
                             "0x%llX; Zydis decodes %s", pos, static_cast<unsigned long long>(dest),
@@ -233,6 +241,7 @@ Report CheckTrampoline(const uint8_t* code, size_t len, uint64_t address, HdeDec
                             ZydisMnemonicGetString(z.mnemonic));
             finished = jmpDest == 0 || ip >= jmpDest;
             break;
+        case Kind::Unhandled:   // returned above
         case Kind::Copy:
             // Copied byte for byte: correct only for an instruction whose meaning does not depend on where it sits.
             if (relImm || ipMem)

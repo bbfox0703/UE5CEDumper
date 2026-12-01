@@ -527,9 +527,8 @@ bool RangeTouchesDumperImage(uintptr_t addr, size_t size, uintptr_t ownBase, siz
 // How far past a hook target MinHook reads, with no SEH of its own. CreateTrampolineFunction decodes the prologue
 // instruction by instruction until the bytes copied reach sizeof(JMP_REL) == 5; the LAST instruction it disassembles
 // therefore starts at an offset of at most 4 + 15 (the longest x86-64 instruction can precede it) = 19, and hde64
-// then reads up to ~33 bytes of THAT instruction -- up to 16 legacy prefixes, a REX byte, a 1-2 byte opcode, ModRM,
-// SIB, a 4-byte displacement and an 8-byte immediate -- before it caps the reported length at 15. 19 + 33 = 52;
-// rounded up to a tidy 64 for margin. Falsch::ReadTarget queries the page of target + kHolderReadSpan - 1 and
+// then reads at most 15 bytes of THAT instruction: its NEED checks stop a decode that would run past them. 19 + 15 =
+// 34; 64 leaves room for a decoder that reads further. Falsch::ReadTarget queries the page of target + kHolderReadSpan - 1 and
 // SEH-probes this many bytes for the holder and for every hook that gets enabled, so a target whose decode reach
 // crosses into an unreadable page is refused, not faulted on inside MinHook's spin lock.
 constexpr uint64_t kHolderReadSpan = 64;
