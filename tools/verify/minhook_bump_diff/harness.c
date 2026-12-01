@@ -147,7 +147,8 @@ static int validate(int v, uint8_t *t, VRES *r) {
         }
         for (k = 0; k < zi.operand_count; k++) {
             if (zo[k].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && zo[k].imm.is_relative) relimm = k;
-            if (zo[k].type == ZYDIS_OPERAND_TYPE_MEMORY && zo[k].mem.base == ZYDIS_REGISTER_RIP) riprel = k;
+            if (zo[k].type == ZYDIS_OPERAND_TYPE_MEMORY &&
+                (zo[k].mem.base == ZYDIS_REGISTER_RIP || zo[k].mem.base == ZYDIS_REGISTER_EIP)) riprel = k;
         }
         if (relimm >= 0) {
             ZyanU64 T;
