@@ -44,6 +44,7 @@ struct HdeView {
     uint8_t  opcode2 = 0;
     uint8_t  modrm = 0;
     uint8_t  modrmReg = 0;
+    bool     relative = false;   // F_RELATIVE: the immediate is a distance from the instruction
     uint8_t  immBytes = 0;    // (flags & 0x3C) >> 2, as trampoline.c computes it: bytes after the displacement
     uint64_t imm = 0;         // hs.imm's bytes; trampoline.c reads imm8 or imm32 out of this union
     uint32_t disp32 = 0;

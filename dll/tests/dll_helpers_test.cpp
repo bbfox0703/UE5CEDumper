@@ -13026,9 +13026,8 @@ static void Test_Methode_FolderAliasOf() {
 }
 
 // ----- Falsch: MinHook trampoline pre-flight ([MH-TRAMPOLINE-PREFLIGHT]) -----------------------------
-// Every case is bytes measured in docs/vendor-pin-reviews.md § minhook. The "Safe" ones decode the same with the
-// pinned and the upstream hde64, so they run on the linked decoder; a case whose hde64 answer differs between revisions
-// pins that revision's answer with FalschFake instead, so the test means the same thing after a bump.
+// Every case is bytes measured in docs/vendor-pin-reviews.md § minhook. A case that is about one hde64 revision's answer
+// pins that answer with FalschFake, so the test means the same thing after a bump; the rest run on the linked decoder.
 
 struct FalschOverride { int offset; Falsch::HdeView view; };
 struct FalschFakeCtx { const FalschOverride* rows; size_t count; };
@@ -13126,33 +13125,24 @@ static void Test_Falsch_SafeTargets() {
 
 static void Test_Falsch_RefusesAWrongTrampoline() {
     using Falsch::Verdict;
-    // Upstream hde64 (8af6b4a) on vpmaskmovd: hs.opcode2 = 8C, which trampoline.c reads as a Jcc, dropping the store.
     const uint8_t vex[] = { 0xC4, 0xE2, 0x79, 0x8C, 0x00, 0x90, 0x90, 0x90 };
-    const FalschOverride vexUp[] = { { 0, FalschView(5, 0xC4, 0x8C, 0x00, 0, 0) } };
-    Falsch::Report r = FalschCheck(vex, vexUp, 1);
-    EXPECT("VEX opcode 8C read as a Jcc is refused", r.verdict == Verdict::Unsafe);
-    EXPECT_EQ_U64("VEX opcode 8C: the verdict names offset 0", r.offset, 0);
-    EXPECT("VEX opcode 8C: the reason is given", !r.why.empty());
+    Falsch::Report r;
 
-    // The same misread one instruction in, after a 4-byte push sequence.
-    const uint8_t vexLater[] = { 0x55, 0x48, 0x89, 0xE5, 0xC4, 0xE2, 0x79, 0x8C, 0x00, 0x90 };
-    const FalschOverride vexLaterUp[] = { { 4, FalschView(5, 0xC4, 0x8C, 0x00, 0, 0) } };
-    r = FalschCheck(vexLater, vexLaterUp, 1);
-    EXPECT("VEX opcode 8C at +4 is refused", r.verdict == Verdict::Unsafe);
-    EXPECT_EQ_U64("VEX opcode 8C at +4: the verdict names offset 4", r.offset, 4);
-
-    // Upstream hde64 on xbegin: accepted, and trampoline.c copies its rel32 unchanged (no C7 case).
+    // An hde64 that does not flag xbegin as relative: trampoline.c would copy its rel32 unchanged.
     const uint8_t xbegin[] = { 0xC7, 0xF8, 0x10, 0x00, 0x00, 0x00, 0x90, 0x90 };
-    const FalschOverride xbeginUp[] = { { 0, FalschView(6, 0xC7, 0, 0xF8, 4, 0x10) } };
-    EXPECT("xbegin copied unchanged is refused", FalschCheck(xbegin, xbeginUp, 1).verdict == Verdict::Unsafe);
+    const FalschOverride xbeginPlain[] = { { 0, FalschView(6, 0xC7, 0, 0xF8, 4, 0x10) } };
+    r = FalschCheck(xbegin, xbeginPlain, 1);
+    EXPECT("xbegin copied unchanged is refused", r.verdict == Verdict::Unsafe);
+    EXPECT_EQ_U64("xbegin copied unchanged: the verdict names offset 0", r.offset, 0);
+    EXPECT("xbegin copied unchanged: the reason is given", !r.why.empty());
 
-    // Pinned hde64 (d94c64d) on popcnt: 3 bytes where it is 4 -- a truncated instruction in the trampoline.
+    // hde64 at d94c64d on popcnt: 3 bytes where it is 4 -- a truncated instruction in the trampoline.
     const uint8_t popcnt[] = { 0xF3, 0x0F, 0xB8, 0xC1, 0x48, 0x89, 0x5C, 0x24, 0x08 };
     const FalschOverride popcntPin[] = { { 0, FalschView(3, 0x0F, 0xB8, 0xC1, 0, 0) } };
     r = FalschCheck(popcnt, popcntPin, 1);
     EXPECT("popcnt measured 3 bytes is refused", r.verdict == Verdict::Unsafe);
 
-    // Pinned hde64 on 67 8B 05 disp32: 3 bytes with no displacement, so trampoline.c writes below its instBuf.
+    // hde64 at d94c64d on 67 8B 05 disp32: 3 bytes with no displacement, so trampoline.c writes below its instBuf.
     const uint8_t eip[] = { 0x67, 0x8B, 0x05, 0x10, 0x20, 0x30, 0x00, 0x90 };
     const FalschOverride eipPin[] = { { 0, FalschView(3, 0x8B, 0, 0x05, 0, 0) } };
     EXPECT("67-addressing measured short is refused", FalschCheck(eip, eipPin, 1).verdict == Verdict::Unsafe);
@@ -13263,8 +13253,8 @@ static void Test_Falsch_ReadTarget() {
     VirtualFree(base, 0, MEM_RELEASE);
 }
 
-// [MH-TRAMPOLINE-PREFLIGHT] Every vector here agrees with MinHook's real CreateTrampolineFunction under both hde64
-// revisions, which answer the same for all of them.
+// [MH-TRAMPOLINE-PREFLIGHT] Every vector here agrees with MinHook's real CreateTrampolineFunction
+// (tools/verify/minhook_bump_diff runs it).
 static void Test_Falsch_ReviewVectors() {
     using Falsch::Verdict;
     // A jump inside the patch is copied byte for byte. Back over a Jcc that MinHook rebuilt (2 bytes -> 16), it lands
@@ -13314,10 +13304,51 @@ static void Test_Falsch_ReviewVectors() {
     const uint8_t farBack[] = { 0x48, 0x8B, 0x05, 0x00, 0x00, 0x00, 0xB0, 0xC3 };
     EXPECT("a RIP-relative reference far behind is refused", FalschCheck(farBack).verdict == Verdict::Unsafe);
 
-    // Upstream hde64 on Knights Corner jkzd (VEX 0F 84): trampoline.c takes the condition from hs.opcode C4.
-    const uint8_t jkzd[] = { 0xC4, 0xE1, 0x78, 0x84, 0x10, 0x00, 0x00, 0x00, 0x90 };
-    const FalschOverride jkzdUp[] = { { 0, FalschView(8, 0xC4, 0x84, 0x00, 4, 0x10) } };
-    EXPECT("jkzd read as a Jcc is refused", FalschCheck(jkzd, jkzdUp, 1).verdict == Verdict::Unsafe);
+    // A VEX / EVEX / XOP opcode 8x is not a Jcc: trampoline.c wants a 0F escape in front of it, and copies these. The
+    // opcode bytes are hde64's own answer (1e2fe86), so the case means the same on any decoder.
+    const uint8_t vex[] = { 0xC4, 0xE2, 0x79, 0x8C, 0x00, 0x90, 0x90, 0x90 };   // vpmaskmovd xmm0, xmm0, [rax]
+    const FalschOverride vexRow[] = { { 0, FalschView(5, 0xC4, 0x8C, 0x00, 0, 0) } };
+    r = FalschCheck(vex, vexRow, 1);
+    EXPECT("VEX opcode 8C is copied", r.verdict == Verdict::Safe);
+    EXPECT_EQ_U64("VEX opcode 8C: one instruction copied", r.copied, 1);
+    const uint8_t xop[] = { 0x8F, 0xE8, 0x78, 0x85, 0xC1, 0x30, 0x90, 0x90 };   // vpmacssww
+    const FalschOverride xopRow[] = { { 0, FalschView(6, 0x8F, 0x85, 0xC1, 1, 0x30) } };
+    EXPECT("XOP opcode 85 is copied", FalschCheck(xop, xopRow, 1).verdict == Verdict::Safe);
+    // ... and one whose bytes are not what hde64 measured is still refused by its length.
+    const FalschOverride vexShort[] = { { 0, FalschView(4, 0xC4, 0x8C, 0x00, 0, 0) } };
+    EXPECT("VEX opcode 8C measured short is refused", FalschCheck(vex, vexShort, 1).verdict == Verdict::Unsafe);
+
+    // A relative instruction no case of trampoline.c handles: MinHook refuses it by itself.
+    auto relativeView = [](uint8_t len, uint8_t opcode, uint8_t opcode2, uint8_t modrm) {
+        Falsch::HdeView v = FalschView(len, opcode, opcode2, modrm, 4, 0x10);
+        v.relative = true;
+        return v;
+    };
+    const uint8_t xbegin[] = { 0xC7, 0xF8, 0x10, 0x00, 0x00, 0x00, 0x90, 0x90 };
+    const FalschOverride xbeginRow[] = { { 0, relativeView(6, 0xC7, 0, 0xF8) } };
+    r = FalschCheck(xbegin, xbeginRow, 1);
+    EXPECT("xbegin is MinHook's own refusal", r.verdict == Verdict::MinHookRefuses);
+    EXPECT_EQ_U64("xbegin: the verdict names offset 0", r.offset, 0);
+    const uint8_t jkzd[] = { 0xC4, 0xE1, 0x78, 0x84, 0x10, 0x00, 0x00, 0x00, 0x90 };   // Knights Corner
+    const FalschOverride jkzdRow[] = { { 0, relativeView(8, 0xC4, 0x84, 0x00) } };
+    EXPECT("jkzd is MinHook's own refusal", FalschCheck(jkzd, jkzdRow, 1).verdict == Verdict::MinHookRefuses);
+    // The branches trampoline.c does rebuild carry the flag too, and stay safe.
+    const uint8_t callRel[] = { 0xE8, 0x20, 0x00, 0x00, 0x00, 0x90 };
+    const FalschOverride callRow[] = { { 0, [&] { auto v = relativeView(5, 0xE8, 0, 0); v.imm = 0x20; return v; }() } };
+    EXPECT("a call is rebuilt, not refused", FalschCheck(callRel, callRow, 1).verdict == Verdict::Safe);
+
+    // The linked hde64 itself: it measures what d94c64d's misread or refused.
+    EXPECT("linked hde64: vpmaskmovd is copied", FalschCheck(vex).verdict == Verdict::Safe);
+    EXPECT("linked hde64: xbegin is MinHook's own refusal", FalschCheck(xbegin).verdict == Verdict::MinHookRefuses);
+    EXPECT("linked hde64: jkzd is MinHook's own refusal", FalschCheck(jkzd).verdict == Verdict::MinHookRefuses);
+    const uint8_t popcnt[] = { 0xF3, 0x0F, 0xB8, 0xC1, 0x48, 0x89, 0x5C, 0x24, 0x08 };
+    EXPECT("linked hde64: popcnt is copied", FalschCheck(popcnt).verdict == Verdict::Safe);
+    const uint8_t addr32[] = { 0x67, 0x8B, 0x86, 0x44, 0x33, 0x22, 0x11, 0x90 };
+    EXPECT("linked hde64: 67-addressing is copied", FalschCheck(addr32).verdict == Verdict::Safe);
+    const uint8_t movups[] = { 0xC5, 0xF8, 0x11, 0x74, 0x24, 0x20, 0x90, 0x90 };
+    EXPECT("linked hde64: a VEX store is copied", FalschCheck(movups).verdict == Verdict::Safe);
+    const uint8_t ripVex[] = { 0xC5, 0xFA, 0x6F, 0x05, 0x10, 0x20, 0x30, 0x00, 0x90 };
+    EXPECT("linked hde64: a RIP-relative VEX load is re-pointed", FalschCheck(ripVex).verdict == Verdict::Safe);
 
     // MinHook's own refusals, from the linked decoder: a LOCK on a NOP, and a LOOP that leaves the patch.
     const uint8_t lockNop[] = { 0xF0, 0x90, 0x90, 0x90, 0x90, 0x90 };
