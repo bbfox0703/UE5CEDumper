@@ -136,6 +136,11 @@ def main():
             print("  UE %d.%-2d  table 0x%03X   templates 0x%03X   %s"
                   % (code // 100, code % 100, tab[code], want, "ok" if ok else "*** MISMATCH ***"))
 
+    no_template = sorted(c for c in tab if c not in tpl)
+    for code in no_template:
+        print("  UE %d.%-2d  table 0x%03X   NO TEMPLATE -- not checked here; the row's evidence is in Grimoire.h"
+              % (code // 100, code % 100, tab[code]))
+
     for code, want in absent:
         print("  UE %d.%-2d  NOT IN TABLE -- the vendored template derives 0x%03X"
               % (code // 100, code % 100, want))
