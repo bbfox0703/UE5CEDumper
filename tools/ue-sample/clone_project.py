@@ -98,6 +98,10 @@ def main():
                 changed, n_sub = re.subn(r"EngineIncludeOrderVersion\.Unreal\d+_\d+",
                                          "EngineIncludeOrderVersion." + order, changed)
                 assert n_sub == 1, (p.name, n_sub)
+                # An older settings version changes build products shared with the installed engine, and UBT refuses the
+                # target ("modifies the values of properties").
+                changed, n_sub = re.subn(r"BuildSettingsVersion\.\w+", "BuildSettingsVersion.Latest", changed)
+                assert n_sub == 1, (p.name, n_sub)
             if rel.replace("\\", "/") == "Config/DefaultEngine.ini":
                 assert "[CoreRedirects]" not in changed
                 changed = changed.rstrip() + "\n" + redirects(types, args.src, args.dst)
