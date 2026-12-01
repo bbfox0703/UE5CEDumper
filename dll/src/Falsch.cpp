@@ -127,7 +127,13 @@ Report CheckTrampoline(const uint8_t* code, size_t len, uint64_t address, HdeDec
         if (h.error)
             return Fail(Verdict::MinHookRefuses, pos, "hde64 cannot decode the instruction at +%d, so MinHook refuses "
                         "the target by itself", pos);
-        if (pos >= kPatchBytes) { walked = true; break; }   // the instruction MinHook jumps back to: decoded, not copied
+        if (pos >= kPatchBytes) {   // the instruction MinHook jumps back to: decoded, not copied
+            if (newPos + kJmpAbsBytes > kTrampolineMax)
+                return Fail(Verdict::MinHookRefuses, pos, "the jump back to +%d would outgrow the trampoline's slot, "
+                            "which MinHook refuses by itself", pos);
+            walked = true;
+            break;
+        }
 
         const Kind kind = Classify(h);
         if (kind == Kind::Unhandled)
