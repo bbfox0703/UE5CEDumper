@@ -13356,6 +13356,14 @@ static void Test_Falsch_ReviewVectors() {
     const uint8_t loopOut[] = { 0xE2, 0x10, 0x90, 0x90, 0x90, 0x90 };
     EXPECT("a LOOP out of the patch is MinHook's own refusal", FalschCheck(loopOut).verdict == Verdict::MinHookRefuses);
 
+    // Two rebuilt Jcc and a 5-byte mov fill 37 bytes; the 14-byte jump back does not fit the slot's 50.
+    const uint8_t noRoom[] = { 0x7D, 0x1F, 0x74, 0x1D, 0xBA, 0x08, 0x00, 0x00, 0x00, 0x89, 0x19, 0x90 };
+    r = FalschCheck(noRoom);
+    EXPECT("a jump back that does not fit is MinHook's own refusal", r.verdict == Verdict::MinHookRefuses);
+    EXPECT_EQ_U64("... at the instruction it would jump back to", r.offset, 9);
+    const uint8_t room[] = { 0x7D, 0x1F, 0x74, 0x1D, 0x33, 0xC0, 0x89, 0x19, 0x90, 0x90, 0x90, 0x90 };
+    EXPECT("two rebuilt Jcc with room for the jump back are safe", FalschCheck(room).verdict == Verdict::Safe);
+
     // A later branch in the bytes read that lands inside the hook's jump: a strlen-shaped loop whose head is +2.
     const uint8_t loopIntoPatch[] = { 0x33, 0xC0, 0x80, 0x3C, 0x01, 0x00, 0x74, 0x05, 0x48, 0xFF, 0xC0, 0xEB, 0xF5,
                                       0xC3 };
