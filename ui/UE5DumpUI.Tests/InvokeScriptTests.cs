@@ -3348,7 +3348,7 @@ public class InvokeScriptTests
         // The read check before MH_CreateHook(holder) stops an access violation inside MinHook's spin lock, on the
         // proxy's auto-start thread, at process start. MinHook reads the target with no SEH, and
         // CreateTrampolineFunction decodes PAST the prologue: the last instruction it disassembles can start ~19 bytes
-        // in, and hde64 reads ~33 more of it, so a 32-byte probe understates the reach. Lager::kHolderReadSpan names
+        // in, and hde64 reads up to 15 more bytes, so a 32-byte probe understates the reach. Lager::kHolderReadSpan names
         // the span with its derivation; the check must query the page of target + span - 1 and probe span bytes, not
         // 32. dll_helpers_test drives Falsch::ReadTarget on real pages (Test_Falsch_ReadTarget), and
         // stark_dispatch_test's HOOK HOLD refuses a candidate whose span runs into an unreadable page; this pins
@@ -3356,8 +3356,8 @@ public class InvokeScriptTests
         var lager = MinHookGlue("Lager.h");
         var m = System.Text.RegularExpressions.Regex.Match(lager, @"kHolderReadSpan\s*=\s*(\d+)");
         Assert.True(m.Success, "Lager::kHolderReadSpan not defined -- the holder read span must be a named constant");
-        Assert.True(int.Parse(m.Groups[1].Value) >= 52,
-            "kHolderReadSpan must cover MinHook's worst-case decode (final start <= 19 + hde64's ~33) = 52");
+        Assert.True(int.Parse(m.Groups[1].Value) >= 34,
+            "kHolderReadSpan must cover MinHook's worst-case decode (final start <= 19 + hde64's 15) = 34");
 
         // [MH-TRAMPOLINE-PREFLIGHT] The read is Falsch::ReadTarget's, shared with every hook that gets enabled: one
         // implementation of "every byte MinHook reads is readable", so the holder's and ProcessEvent's cannot drift.

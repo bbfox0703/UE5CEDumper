@@ -7,10 +7,10 @@
 //
 // Why: MinHook's CreateTrampolineFunction trusts its own length decoder (hde64). When hde64 misreads an instruction
 // and does not flag it, MinHook returns MH_OK with a trampoline that runs different code from the original: the
-// game crashes or misbehaves the first time the hooked function runs, and nothing is logged. Both the pinned hde64
-// and the upstream rewrite have such a class (docs/vendor-pin-reviews.md § minhook): the pinned one mis-measures
-// popcnt, 67-addressing and 66+REX.W immediates; the rewrite fixes those but leaves trampoline.c reading a VEX /
-// EVEX / XOP opcode 0x80-0x8F as a Jcc, so the instruction is dropped. A refusal is safe -- the feature is
+// game crashes or misbehaves the first time the hooked function runs, and nothing is logged. Earlier hde64 revisions
+// each had such a class (docs/vendor-pin-reviews.md § minhook); none is known in the linked one, and this is what would
+// catch the next. It also refuses what MinHook copies right and hooks wrong: a reference into the bytes the hook
+// overwrites, a displacement the trampoline cannot reach, a branch into the patch. A refusal is safe -- the feature is
 // unavailable and the log says why. Zydis is the reference decoder, and the DLL links it already.
 //
 // The check replays CreateTrampolineFunction's x64 walk over a COPY of the target's bytes: which instructions it
@@ -44,6 +44,7 @@ struct HdeView {
     uint8_t  opcode2 = 0;
     uint8_t  modrm = 0;
     uint8_t  modrmReg = 0;
+    bool     relative = false;   // F_RELATIVE: the immediate is a distance from the instruction
     uint8_t  immBytes = 0;    // (flags & 0x3C) >> 2, as trampoline.c computes it: bytes after the displacement
     uint64_t imm = 0;         // hs.imm's bytes; trampoline.c reads imm8 or imm32 out of this union
     uint32_t disp32 = 0;
@@ -72,7 +73,7 @@ struct Report {
 };
 
 /// How many bytes of a target the replay reads. CreateTrampolineFunction's last decode starts below 5 + 15 and
-/// hde64 reads at most ~33 bytes of an instruction; this is the span Lager derives for the holder (kHolderReadSpan),
+/// hde64 reads at most 15 bytes of an instruction; this is the span Lager derives for the holder (kHolderReadSpan),
 /// because it is the same read.
 constexpr size_t kSpan = 64;
 

@@ -22,7 +22,7 @@ Open work only. **Read this when deciding what to do next.**
 > (census Table A). · Idle, with open work: `[OPEN-CENSUS-2026-10-28]` (every open item: defects, live checks owed,
 > ideas, open by decision) · `[I18N-READINESS-2026-11-04]` (P2 comes before any option list moves) ·
 > `[VENDOR-AUDIT10-2026-11-19]` (`VND10-A3` waits for the maintainer's call; `VND10-A1`'s first run on the game is a
-> register row) · `[MH-TRAMPOLINE-PREFLIGHT]`'s minhook bump waits for the triggers in its section. On hold:
+> register row) · On hold:
 > `[AOBM-CEXML-PUSH]` and `[AOBM-CT-PUSH]`. Change this line in the commit that starts or ends a programme.
 
 > ## ⛔ BEFORE YOU PLAN OFF ANY HEADING IN THIS FILE — READ THIS 2026-08-24 RECONCILIATION
@@ -85,7 +85,7 @@ Open work only. **Read this when deciding what to do next.**
 > no re-derivation is needed to begin.
 >
 > **What IS in this file, and is not in that one:**
-> - [verification-register.md](verification-register.md) — **15 open batches** needing a running game (moved out 2026-09-03;
+> - [verification-register.md](verification-register.md) — **14 open batches** needing a running game (moved out 2026-09-03;
 >   this is a DERIVED count and it has drifted to a stale 43, 36, 40 and 30 in turn; re-derive,
 >   never hand-adjust:
 >   `awk '/^## Pending live-game verification/,0' docs/verification-register.md | awk '/^## /&&!/^## Pending live-game/{exit}1' | grep '^### ' | grep -c ⬜`).
@@ -324,6 +324,7 @@ Open work only. **Read this when deciding what to do next.**
 | 🆕 `[MAINWINDOW-INVOKE-LIMIT1-CDO]` | LOW, read from source | ✅ **FIXED 2026-11-03** (red `dad93df2`, green `c9bd1266`). The three handlers look up no object any more. **The param dialog opened from the Console** gets no address: its FIRE sends the class name (`InvokeParamDialog.FireTarget`), and the DLL picks the object at each FIRE with `ResolveUserInstance` -- the resolver the Console's own Run uses: derivation, a live object first, the Debug Camera's last, then the class default object under its `[INVOKE-NONSTATIC-ON-CDO]` warning. A header line says so before the first FIRE (`str.Invoke.Dialog.TargetByClass`), and each result's first line names the object the FIRE landed on (`InvokePickText.Note`, the Console Run's own note). No `expect_class_addr` is sent, since there is no address to keep across FIREs. **The two Copy AA Script (Baked) handlers** (Console, Interesting Funcs) bake no address: the script names the class and the helper resolves it when the record runs (INVOKE_BY_NAME), which it already did: the lookup fed only the dialog's `self` button, and the "clear error if the class is CDO-only" its comment promised was never written. With no address the `self` button stays disabled, as it already was whenever the one result was the CDO. Note: a dialog FIRE is not covered by the Console row's in-flight guard; it never was, and two invokes in flight queue on the game thread as any two pipe clients' do. Nor does it read or set the Console's per-class pin, so it can land on another object than a pinned no-argument Run of the same class. A FIRE by class name, the Console's Run and INVOKE_BY_NAME all resolve a class by its short name: two loaded classes of one name (possible for generated or Blueprint classes) can land on the other one -- as the old exact-name lookup and its `expect_class_addr`, taken from the object it found, already could; a `class_path` on `invoke_function` would close it. **Review 1** (8 confirmed, LOW / INFO, the commit that records this review): the FIRE target's comment gave the wrong reason for sending no class check (the DLL applies `expect_class_addr` to a by-name pick too, as equality, so it would refuse a subclass object); comments that said the lookup "only ever" found the class default object; the pre-FIRE line had no test (now `ShowsTargetByClassLine`, its truth table and a constructor pin); the handler pin only banned text (it now requires the Console dialog's empty address); `TemplateWarning`'s summary; and this row's follow-up described 4 of its 10 handlers. The ten navigate and locate handlers that use the same exact-name lookup are `[MAINWINDOW-NAVIGATE-EXACT-NAME]`. **Checked live on build 3682 (AOT UI).** DumperTest Shipping: Console -> `PlayerController::FOV` -> the param dialog shows "Runs on a live PlayerController (or a subclass), found again at each FIRE ..."; FIRE(90) answered "[#1] ProcessEvent OK (result=0) on PlayerController_2147482495 (PlayerController)". DumperTest58 Development, after the Debug Camera had been on and off (so its own CheatManager exists): `CheatManager::Slomo(1)` FIRE sent `class_name` and landed on the player's CheatManager (`0x7FEAC21B0480`, outer the player's PC), pick `live`, no Debug Camera note -- not the debug camera's CheatManager (`0x7FEAC226F1B0`). ~~Original:~~ Three MainWindow invoke handlers find "a live instance" with `FindInstancesAsync(className, exactMatch: true, limit: 1)` and skip a `Default__` result; a class's default object normally sits first, so the one result is the CDO and the param dialog opens with no address -- even for a stock, live CheatManager. Its FIRE then sends neither `instance_addr` nor `class_name`, and the DLL answers "Either instance_addr or class_name is required". Fix candidates: invoke by `class_name` when no live object was found (it now goes through `ResolveUserInstance`), or drop `limit: 1`. Not measured. | follow-up of `[FINDINSTANCE-SUBSTRING-USERFACING]` (2026-11-03) |
 | 🆕 `[DEBUGCAM-FORCEON-CDO]` | LOW, decision | ✅ **FIXED 2026-11-03 — refused, -17** (red `90d18047`; green: the commit that marks this row). **DLL:** `UE5_SetDebugCamera` asks `Mimic::DebugCameraForceStep` (dll_helpers_test) after the state read and the "already" answer, before anything is marked in flight: on a template CheatManager (its class default object -- `FindLiveOrDefaultOf`'s only fallback, so none is live) an ON returns `DBGCAM_ERR_NO_LIVE_CHEATMANAGER` (-17) at once, with no game-thread call and no hook install; an OFF sends no toggle and goes straight to the swap-back, under the lock. No toggle on a template is ever dispatched or queued, so review 2's case is gone: a -5 / -6 always refers to a toggle on a live CheatManager. The per-thread verdict, Fern's `nonstatic_on_template` on `set_debug_camera` and Mimic's template bit on CMD_SET_DEBUG_CAMERA are removed; the mailbox's -17 has its own errorMsg, and -1's no longer claims "no live CheatManager" (that read lands on the class default object and answers 0 or 1, never -1). Contract stays 7 / MIN 1, hash unchanged: a new negative code only an ON gets (every [ENABLE] reports it and unticks), and the bit's meaning did not move. **UI:** the Console row, the Teleport card and the `debugcam_on` hotkey show `str.DbgCam.NoLiveCheatManager` under an OFF badge; a Force's -1 and a refresh's -1 say the read or the toggle failed (`str.DbgCam.ForceFailed`, `str.DbgCam.StateUnknown`) instead of "no live CheatManager -- enter gameplay"; the tooltips say Force ON needs a live CheatManager. **CE:** the Debug Camera record's [ENABLE] has a -17 branch that says so and unticks without [DISABLE]; a record generated earlier shows "ON failed (state=-17)" and unticks the same way; the helper's `setDebugCamera(1)` returns -17. The UI / CE readers of the old warning stay, for a DLL from builds 3676-3681. **Correction to the row below:** by source, `ToggleDebugCamera` on `Default__CheatManager` is a guarded no-op on 4.20-5.8 (`DECLARE_WITHIN_INTERNAL`'s `GetOuterAPlayerController()` answers null on a CDO, and every toggle path guards it; non-Shipping builds also log an `ensure`), undefined behaviour on 4.18/4.19 (a raw cast of the package); the null dereference is real for other commands such as God. UE 5 compiles the CheatManager out of Shipping (`UE_WITH_CHEAT_MANAGER`); a UE 4 standalone game creates one unless it turns cheats off (`AGameModeBase::AllowCheats`, 4.27.2). **House rule:** a deliberate Force ON with no live CheatManager is safe on a DLL that carries this refusal (it touches only the reflection reads `get_debug_camera_state` makes); keep the rule for an older DLL and for a Shipping game whose CheatManager is live. **Review 1** (16 confirmed, LOW / INFO, the commit that records this review): no CheatManager found at all (`cm == 0`, unreachable on a stock engine) now counts as none live too; the docs no longer say no live CheatManager always reads OFF (it reads ON when a Debug Camera controller is already active -- the case the swap-back handles); -1 is "the toggle failed", since -4 faulted inside it (also corrected in `Stark::StatefulToggleFailure`'s doc); the lock's comment states its rule; the source pin ties each step to its branch; the helper's copy-me [ENABLE] gains a -17 Lua test; the Feature Guide, READMEs, tips (standalone) and lessons-learned (God on a CDO faults, by source) are corrected. Not done: `docs/fixpass-low-live-plan.md`'s historical -1 line, kept as recorded. **Checked live on build 3682.** `tools/verify/dbgcam_cdo_refusal.py --stall` on DumperTest Shipping (5.4, only `Default__CheatManager`), 14/14: state 0; Force ON -17 in 8 ms with no `nonstatic_on_template`; OFF 0; with the game thread suspended (liveness `stalled`) ON -17 in 9 ms and OFF 0 (no -5 / -6: nothing queued); mailbox req=1 -17, cmdOutFlags 0, errorMsg naming no live CheatManager, req=0 / 2 answer 0; contract 8 / 1; the DLL log has one refusal line per ON and no toggle-path line. UI (AOT): the Console row's Force On and the Teleport card's Force ON show `str.DbgCam.NoLiveCheatManager` under an OFF badge; ↻ reads "Debug Camera is OFF.". CE (record pushed through AOBMaker, `showMessage` captured): the tick showed "[DebugCamera] ON not sent -- there is no live CheatManager ...", the record unticked itself, and the DLL log shows req=1 -> -17 and no req=0 after it ([DISABLE] did not run). **Controls, a live CheatManager:** UE427_3rdPerson Shipping (4.27) HAS one -- a UE 4 standalone game creates it (`AllowCheats`), as corrected above -- so the rig ran as a control there: ON 1, OFF 0, no refusal line; DumperTest58 Development: `dbgcam_reenable.py` ON/OFF/ON/OFF = 1/0/1/0 and the rig's control 1/0. The refusal on UE 4 was therefore not exercised live (no fixture has a UE 4 build without a CheatManager); dll_helpers_test and the source pins carry it. ~~Original:~~ With no live CheatManager (usual on Shipping) the Debug Camera Force runs `ToggleDebugCamera` on `Default__CheatManager`; since `[INVOKE-NONSTATIC-ON-CDO]` it says so, and still sends it. Refusing it there instead is a separate decision: on UE 5.8 the toggle dereferences a null owner (SEH-caught), on 4.27 Shipping it was a measured no-op. **Also (review 2, 2026-11-03, read from source):** a second Force ON or tick while the first toggle on the default object is still in flight or queued is answered -5 by `UE5_SetDebugCamera` before its template check, so it carries no note; the queued toggle's verdict is not kept with it (`s_dbgCamQueuedWant` is). Only reachable on a build with no live CheatManager. | follow-up of `[INVOKE-NONSTATIC-ON-CDO]` (2026-11-03) |
 | 🆕 `[CLASSPIVOT-DT-CONNECT-RACE]` | LOW, read from source | **The tests: ✅ FIXED 2026-11-04** (the commit that adds this row). PR #554's CI failed one Class Pivot test, `InArraySource_ASwitchToTheDataTableSource_SupersedesTheArrayFieldLoadInFlight` (fields `[]`, expected `[Damage]`); alone on this PC it failed 4 runs of 6. `[CLASSPIVOT-DT-STARTUP-LOG]` (build 3671) made eight tests connect first, and the connect starts a snapshot-list refresh on the thread pool that none of them awaited. A helper, `ConnectAsync`, awaits `PendingRefresh` and the loads it starts: 10 of 10. **Open, the product half:** with a class still picked from a snapshot source, a class reload that lands while the DataTable source is shown (the connect's refresh, when it lands after a table is picked) detaches `SelectedClass`, and `LoadFieldsAsync` clears the table's field list. In the app that needs a source switch and a table pick inside the refresh's few milliseconds; not seen. A fix: a class change in the DataTable source leaves its fields alone. | CI of PR #554 (2026-11-04) |
+| 🆕 `[VENDOR-AUDIT11-2026-12-01]` | FIX-low, HOLD | ✅ **All closed 2026-12-01.** Vendor audit #11 ([audit-2026-12-01-vendor-delta11.md](audit-2026-12-01-vendor-delta11.md)): UE 5.9.0-preview-2 measured on DumperTest59 (`[UE59-FIXTURE-2026-12-01]`): no new AOB, offsets as on 5.8; `VND11-01` the 5.9 ProcessEvent slot ✅ done (build 3781); `VND11-02` minhook bumped to `1e2fe86` ✅ done (build 3782, `[MH-BUMP-2026-12-01]`). | `dll/src/Grimoire.h` `tools/` |
 | 🆕 `[VENDOR-AUDIT10-2026-11-19]` | FIX-low ×2, PREPARE ×2, DOC | ⬜ Vendor audit #10 ([audit-2026-11-19-vendor-delta10.md](audit-2026-11-19-vendor-delta10.md)): `VND10-A1` ✅ done 2026-11-19 (build 3773): Phantom Blade Zero's licensee layout -- the reordered `TUObjectArray` at both anchors and through the Count == 0 recovery, FFieldClass::Name at +0x30 (FField::Next then measures +0x10), PropertiesSize / FunctionFlags past the 0x50 insert, and ProcessEvent found by its flag tests at +0x100 -- **tested on synthetic shapes only; the release notes say it is added but not tested on the game** (the maintainer's call: nobody here owns it). Live: verification-register.md `[VND10-A1]`. Not done: the upstream lea + three-call GUObjectArray AOB (`-04`), which helps PBZ only ranked ahead of the stock mov rows, where it moves stock winners and meets FF7 Rebirth's decoy; `VND10-A2` = `[VND9-05]` ✅ done (build 3772); `VND10-A3` six address-keyed caches without a witness (the maintainer's call: it reopens A10); `VND10-A4` ✅ done 2026-11-19 (the rig prints the write sites and a control covers `4b31c34`'s delta; new-format hashes in `vendor-pin-reviews.md`). zydis HOLD and patternsleuth reviewed through `8e0c071`, both recorded. | `dll/src` `tools/verify` |
 | 🆕 `[RESCAN-DECOY-REINIT]` | FIX-low | ✅ **DONE 2026-11-20 (build 3775)**, red / green throughout (`e2107194` .. `6eb08999`). Extra Scan on a GObjects that is published but reads no objects, with GNames up (`Genau::PlanRescan`): the sweep never offers the published pointer and collects up to 64 candidates; apply_rescan, under its fence, keeps the largest array whose head resolves names **densely** (`QualifiesAsObjectArray`: 2+ names, at most two non-null head slots read per name) and re-runs the session in UE5_Init's order (`Genau::ReplaceGObjectsAndReprobe`): verdict and FunctionFlags vote reset, Aura on the winner, the pre-ladder version (`g_cachedPreLadderUEVersion`), UFunction::Func / validated layout probes reset, the offsets probe, GEngine, the UEnum names reset (with a generation guarding `s_enumCache`), the ladder, one more epoch retire and the walk-fed latches; then init's GWorld check (now `FrierenInit::CheckAndRecoverGWorld`, also after a fill) and the hint cache. Guards: rescan / set_ue_version_override / UE5_GetVersion's write take the init lock; ProcessEvent detection waits out `Aura::PoolInFlux`; the re-assert workers skip a tick during an init or apply; God Mode's targets are keyed by the family epoch. UI: the offer (DLL 3775+), the section kept with its result, the outcome line. Reviews: design critique `wf_fcf69b22-181` (46 points, folded in), code review `wf_afba7170-b10` (13 LOW, all fixed). 12 mutations caught. **Live on DumperTest Shipping, staged** (`staging/rescan-decoy-reinit.json`, `rescan_decoy_live.py`): the first run kept a sparse heap structure (524,312 "objects", 8 names in 1,009 slots) -- the density rule came from it -- and the re-run replaced the decoy with the real FUObjectArray, 24,530 objects, offsets validated (verification-register.md). | `dll/src/Genau.cpp` `Fern.cpp` `Frieren.cpp` |
 | 🆕 `[RESCAN-INIT-THIRD-RECOVERY]` | IDEA | ⏸ **Not now** (the maintainer, 2026-11-20). Run the replace's collect-and-choose as a third Count == 0 recovery inside UE5_Init, before the offsets probe: no decoy session to undo, and the decoy would not come back each launch. Against it: the whole-.data sweep (13.5 s on DumperTest) on every init that ends with no objects -- mostly an engine injected before it booted, where it could also replace a right but empty array. If a title needs it: first tell a decoy from an unbooted engine (GNames' entry count, say); a cheaper alternative is to record the .data slot that pointed at the replaced array (an RVA) in the hint cache and try it first next launch. | `dll/src/Frieren.cpp` UE5_Init |
@@ -413,6 +414,9 @@ Open work only. **Read this when deciding what to do next.**
 > 📦 **Archived 2026-11-20:** 1 closed unit(s) moved byte-identical to [archive/todo-census-closed-2026-11-20-build-3776.md](archive/todo-census-closed-2026-11-20-build-3776.md): `[CPP-HARDENING-2026-11-14]`. Grep the tag; tags resolve across files.
 
 - 🆕 `[PIPE-CLIENT-SCRIPT-NAME]`: an optional `"client"` label on a pipe request, recorded once per connection and shown in `pipe_clients` and the at-capacity line, so the rigs stop all appearing as `python.exe`, told apart only by pid (from the Stage C review notes, 2026-11-20).
+- 🆕 `[MODLOADER-2026-11-30]`: optional mod-loader add-on: an own-named DLL the proxy loads, which loads the `.asi` /
+  mod DLLs the **user** put in a folder. **The loader only: we develop and ship no mod** (maintainer, 2026-12-01).
+  Feasible, measured 2026-12-01; not started. See its block below.
 
 ### D. Open by a recorded decision — do not re-raise without a new reason
 
@@ -424,6 +428,76 @@ Open work only. **Read this when deciding what to do next.**
 HIT" wording for a crashed worker · Detect Player Stats has no cancel (July L18) · `peHash` with `TimeDateStamp` 0 ·
 the invokeUFunction duplicate guard, gate #17, the 4.15 / 4.18 fixtures and LIVEFUNCS-STEP3 B1/E1/P1/O1 · a Rust
 rewrite of any part of the DLL (maintainer, 2026-11-14: not worth it, [rust-rewrite-eval.md](rust-rewrite-eval.md)).
+
+## 🧭 Idea 2026-11-30 — optional mod-loader add-on `[MODLOADER-2026-11-30]`
+
+> ⛔ **Scope (maintainer, 2026-12-01): the loader, not a mod.** No mod is developed, bundled or distributed here, and
+> no fixture is built for one. What gets loaded is the user's own file. A trivial test `.asi` that only writes a log
+> line is allowed, as a test.
+> **Verdict: feasible.** Effort **M**, risk **med**. It needs no signed fixture and no other PC: the existing Shipping
+> fixtures test it. Before building, weigh "What already works without it" below.
+
+**What `.asi` is:** a renamed DLL. An ASI loader is a DLL the game loads, which then `LoadLibrary`s every `*.asi` in
+its folders.
+
+**Architecture** (maintainer, 2026-11-30; the loading moment corrected 2026-12-01):
+```
+Game.exe → our proxy (dxgi / winmm / ...) is loaded; DllMain only redirects a few kernel32 imports of the main exe
+         → the main thread's first such call, off the loader lock: LoadLibrary("<OurModLoader>.dll") if present
+         → ModLoader scans its mods folder → LoadLibrary each *.asi, then call its exported InitializeASI() if it has one
+```
+1. **No system-DLL name needed.** The dumper is already the proxy; the ModLoader is an own-named DLL loaded by full path.
+2. **Absent or empty = no-op.** With no ModLoader file beside the proxy, DllMain installs nothing.
+3. **Proxy flavours only.** An injected or CE-plugin copy arrives long after startup and must not load mods; neither
+   does a passive second proxy.
+
+**Measured 2026-12-01 (this PC, self-built Shipping fixtures, warm starts, ms after CreateProcess):**
+
+| fixture | proxy DllMain | proxy thread runs | end of the proxy's `Sleep(500)` tail | first pak/utoc open |
+|---|---|---|---|---|
+| UE 4.27 | 27-29 | 47-49 | 553-555 | 80-81 |
+| UE 5.4 | 26-27 | 46-47 | 553-557 | 105-107 |
+| UE 5.8 | 36-49 | 56-70 | 571-580 | 131-135 |
+
+- **The tail of AutoStart is too late on every warm start.** Only a cold first start (first pak at 426 / 801 / 1014)
+  hides it on 5.4 and 5.8, and not on 4.27.
+- **An own thread is a race, and a thin one**: 31-75 ms before the first pak opens, and each `LoadLibrary` on it
+  competes with the main thread for the loader lock. So the 2026-11-30 answer, "its own early thread", is the fallback,
+  not the design.
+- **Loading from the main thread's first redirected import call works.** A throwaway winmm probe redirected four of the
+  exe's kernel32 imports from DllMain and loaded a test `.asi` at the first main-thread call: 15 of 15 runs on UE 4.23 /
+  4.27 / 5.1 / 5.4 / 5.6 / 5.8, the game alive, the loader lock not held at the call nor in `InitializeASI`. It took
+  2-5 ms and was done 9-78 ms before the first pak opened (warm starts); on the main thread the game's own startup
+  waits for it. The first call was `GetModuleHandleW` on 4.23 / 5.1 and `GetStartupInfoW` on the others, so redirect
+  more than one import.
+- ⚠ **Require the DllMain thread as well as "lock not held".** On UE 5.8 another thread makes the first call; without
+  that rule the probe loaded its `.asi` there (2 of 2 runs). A worker's call must pass straight through.
+- **Where the proxy is early enough** (import tables of 35 exes: 20 installed titles + the fixtures): `dxgi` and
+  `winmm` are static imports of 34, `version` of 18, `dinput8` of 3. The one without any is modular (Satisfactory);
+  its module DLLs import them. A flavour that is not a static import is loaded later: DllMain's `reserved` is null
+  then, and the loader takes the thread fallback and says so in the log.
+- ⚠ **Not measured: protected exes.** Six of the 20 titles enter outside `.text` (four `.bind`, one `.rodata`, one
+  `.idata`). Their stub can consume the redirected imports before the game's own code runs, or rebuild the import table
+  afterwards. Ultimate ASI Loader handles it by accepting a call only from the first code section, with inline hooks as
+  the fallback. Until one such title is run, a protected title falls back to the thread.
+
+**Corrections to the 2026-11-30 text:** plain `LoadLibrary` is not enough for `.asi` compatibility -- Ultimate ASI
+Loader calls the exported `InitializeASI()` right after it, and its documentation tells plugins to do their work there;
+it also sets the current directory to the plugin's own folder and scans the loader's folder, `scripts\` and
+`plugins\`. Its early-load resource (`UAL_EARLY`), virtual files and `.cxx` snippets are out of scope.
+`Routine::RunThreadGuarded` catches C++ exceptions only, so each load and `InitializeASI` call needs its own SEH guard,
+and nothing protects the process from what a mod does on its own threads later. Log every file, its order (sorted
+scan) and the `GetLastError` of a failure. Hook collisions (a mod hooking ProcessEvent beside Stark) are the user's risk.
+
+**What already works without it** (the reason it is an idea and not a plan): Ultimate ASI Loader (MIT, maintained) can
+sit beside our proxy under a name ours does not use, and loads the same `.asi` files. The add-on saves the user that
+second file and nothing else.
+
+**If it is built:** the redirect in `Heiter.cpp` behind the passive-proxy check (no allocation, no `LoadLibrary`, no
+MinHook under the loader lock; the "does this call start loading" decision in a header a test compiles); the ModLoader
+DLL as its own CMake target with a Frieren name; Proxy Deploy copies and removes it only when the user ticks it, and
+leaves the mods folder alone. Acceptance: those six Shipping fixtures with a log-only test `.asi`, an absent / empty
+folder, a `.asi` whose DllMain returns FALSE, a late-loaded `version.dll`, and one protected title.
 
 ## 🧭 Maintainer request 2026-11-20 — run the live checks this PC can run now `[LIVEPASS-2026-11-20]`
 
@@ -1100,8 +1174,9 @@ chose (2026-11-06): guard on the pin first, then bump.
   (UE 5.8). ProcessEvent's hook installs through the pre-flight ("4 instruction(s) copied, Zydis agrees"), FIRE
   `Conv_IntToString(42)` returns "42", and the foreground lock goes on (1) and off (0) with no refusal logged.
 
-**Step 2 shipped in build 3693.** **Step 3, the bump: deferred to a trigger (maintainer, 2026-11-06).** It is not
-needed now. On every target we hook, both decoders build identical trampolines, and Falsch makes either decoder safe.
+**Step 2 shipped in build 3693.** **Step 3, the bump: ✅ DONE 2026-12-01** (build 3782, `[MH-BUMP-2026-12-01]`; the
+maintainer, once upstream had fixed both gaps). The record is in vendor-pin-reviews.md § minhook. What was decided before
+that, kept: **deferred to a trigger (maintainer, 2026-11-06).** It is not needed now. On every target we hook, both decoders build identical trampolines, and Falsch makes either decoder safe.
 What the bump would add is fewer refusals on targets we do not have yet. Bump when one of these happens:
 
   - a log shows `MH_ERROR_UNSUPPORTED_FUNCTION` (MinHook's own decoder refused a target);

@@ -20,7 +20,8 @@ each submodule's behind-count, how many upstream commits are **newer than the la
      Run it again with `--base <reviewed_upstream>` to see the new commits alone. That run exits 1 when no case in
      `denken_run.cpp`'s `RunControl` decodes differently across the new delta: add the bytes of one of its decode
      changes as a case.
-   - For minhook, re-check the commits against the trampoline model (§ minhook).
+   - For minhook, run the rig on the new tip and read the commits against the trampoline model (§ minhook):
+     `uv run python tools/verify/minhook_bump_diff/minhook_bump_diff.py <x64 game or fixture exe>...`
 4. Add a dated entry under the submodule below, newest first, and move the SHA in `tools/vendor_pin_reviews.json`.
    Do not edit an older entry: it is the record of what was true then.
 
@@ -166,7 +167,7 @@ can rerun it.
 
 ## minhook
 
-The pin is `d94c64d` (v1.3.4 + 14). Only `hde64.c`, `trampoline.c`, `hook.c` and `buffer.c` are compiled.
+The pin is `1e2fe86` (v1.3.4 + 20, since 2026-12-01; `d94c64d` before). Only `hde64.c`, `trampoline.c`, `hook.c` and `buffer.c` are compiled.
 `dll/src/Lager.h` transcribes `buffer.c`'s block search (gate `check_lager_vendor_sync`).
 
 The hook targets are:
@@ -175,6 +176,62 @@ The hook targets are:
 - `user32!GetForegroundWindow`, `ClipCursor` and `SetCursorPos` (Grausam).
 - The never-enabled holder on the game image's entry point, or an executable section start (Stark +
   Lager, [MH-PRERESERVE-PROXY]).
+
+### 2026-12-01 (second entry) — **BUMPED** `d94c64d` → `1e2fe868bfae`, build 3782 `[MH-BUMP-2026-12-01]`
+
+The maintainer's decision, on the entry below: no trigger had fired, but the objection to a bump was gone.
+
+**Measured** with `tools/verify/minhook_bump_diff/` (the 2026-11-06 harness, now committed and run on arguments): the real
+`CreateTrampolineFunction` of both revisions, Zydis as ground truth, and the real `Falsch.cpp` linked with the candidate's
+hde64. 15 binaries (7 Shipping fixtures 4.23 to 5.9, 8 games):
+
+| Starts | Total | Identical | Pin refused, tip builds it right | Pin built, tip refuses | Different | Corrupt, pin / tip |
+|---|---|---|---|---|---|---|
+| `.pdata` functions | 4,015,709 | 4,013,806 | 1,903 | 0 | 0 | 0 / 0 |
+| entry points | 15 | 15 | 0 | 0 | 0 | 0 / 0 |
+| executable section starts | 21 | 8 | 12 | 0 | 0 | 0 / 0 (one refused by both) |
+| user32 / win32u exports, Grausam's three | 2,760 | 2,760 | 0 | 0 | 0 | 0 / 0 |
+| chained `.pdata` (some are jump tables) | 2,124,054 | 2,106,164 | 585 | 6 | 5 | 12 / 8 |
+
+- Over 494,592 generated first instructions (12 prefix sets, 23 opcode-map heads, 7 ModRM bytes) Falsch passed **no** wrong
+  trampoline and refused none that MinHook builds and it calls MinHook's own refusal.
+- The first run flagged 1,504 generated rows. All were EIP-relative (`67`, ModRM 05) and the checker's fault: it compared
+  them as raw bytes. The re-pointed displacement gives the same 32-bit address.
+- The full run flagged 4 chained rows: Falsch said safe where MinHook refuses, because the jump back does not fit the
+  slot. Harmless, and older than the bump; Falsch counts it now.
+
+**Changed with it:** Falsch's Jcc test wants `opcode == 0x0F`, and a relative instruction no case handles is
+`MinHookRefuses` (`HdeView::relative`); `GOLDEN_TRAMPOLINE` moved and the gate hashes `F_RELATIVE` too; the read-span
+derivation is 19 + 15 (the 64 bytes stay); `stark_dispatch_test`'s hde64 refusal is a LOCK NOP, because the new decoder
+takes a REX after a REX, as the CPU does.
+
+**Live, build 3782** (`falsch_live.py`, plus 20 queued invokes): DumperTest (5.4), DumperTest51, DumperTest56, DumperTest58,
+DumperTest59 Shipping and DumperTest59 Development. The holder takes the entry point, ProcessEvent installs through the
+pre-flight and FIRE answers, the foreground lock goes on and off, no refusal logged.
+
+**What reopens it:** a new upstream commit (run the rig), or a log with a Falsch refusal or `MH_ERROR_UNSUPPORTED_FUNCTION`
+on a real target. The triggers in the older entries were for this bump and are spent.
+
+**Not verified:** run-time bytes (a protector's, an overlay's earlier patch); a proxy load; a commercial game.
+
+### 2026-12-01 — reviewed up to `1e2fe868bfae` (origin/master, 2026-11-30): **HOLD**
+
+Vendor audit #11 ([audit-2026-12-01-vendor-delta11.md](audit-2026-12-01-vendor-delta11.md), `VND11-02`). Three commits
+after `8af6b4a`, read in full:
+
+| Commit | What it changes |
+|---|---|
+| `b428932` | Fixes `[MH-UPSTREAM-JCC-OPCODE2]` with the test this page asked for (`hs.opcode == 0x0F &&`), and `[MH-UPSTREAM-XBEGIN]` by refusing any relative instruction no case handles |
+| `3d0877f`, `1e2fe86` | CMake's minimum version, and its merge. We do not use MinHook's CMakeLists |
+
+**HOLD**, because none of the triggers below has fired: the newest tag is still v1.3.4, and no log shows a refusal of a
+real target. The argument *against* a bump is gone, though: both classes the new decoder copied wrongly are refused or
+right upstream now, so the tip is better than the pin on every encoding we know of, with or without Falsch. Not
+re-measured: the 2026-11-06 harness was not run on the new tip; the verdict on `b428932` is from its source.
+
+A bump now also moves `check_lager_vendor_sync`'s `GOLDEN_TRAMPOLINE` (`trampoline.c` changed), and Falsch's
+classification (`Falsch.cpp`, the Jcc line) must take the same `opcode == 0x0F` condition, or Falsch goes on refusing
+instructions upstream now copies right.
 
 ### 2026-11-06 — reviewed up to `8af6b4acae5a` (origin/master, 2026-09-08): **HOLD until the trampoline pre-flight ships**
 
@@ -322,10 +379,11 @@ it bumps.
 - **The fix upstream would need:** a `C7 /7` case in `CreateTrampolineFunction` that rebuilds the abort target. MinHook
   has no such relocation today.
 
-**How we are protected, and how we would notice a fix.**
+**Both are fixed upstream at `b428932`** (2026-11-24), and the pin holds it since 2026-12-01.
 
-- On the pin, neither bug is reachable.
-- After a bump, Falsch refuses both shapes: `Test_Falsch_RefusesAWrongTrampoline` covers VEX `8C` and `xbegin`, and
-  `Test_Falsch_ReviewVectors` covers `jkzd`. The hook is then not created, which is safe.
+**How we are protected, and how we would notice a change.**
+
+- On the pin, a VEX / EVEX / XOP opcode 8x is copied right, and `xbegin` and `jkzd` are MinHook's own refusal.
+  `Test_Falsch_ReviewVectors` covers all three, on hde64's recorded answers and on the linked decoder.
 - An upstream change to `trampoline.c` moves `check_lager_vendor_sync`'s `GOLDEN_TRAMPOLINE` and fails the gates.
   `sync_tools.ps1` also shows commits after the reviewed `8af6b4a`. Either one is the cue to re-read these two rows.

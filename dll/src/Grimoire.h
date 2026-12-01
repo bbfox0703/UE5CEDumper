@@ -561,8 +561,8 @@ constexpr int PersistentPtrEnvelopeFor(int elemSize, int payloadSize,
 // for our target — but do not "extend" it to an editor process.
 //
 // Returns 0 for a version we have no measurement for (4.07-4.10 sit below the 4.11
-// floor; 5.9 has a preview but no VTableLayout template or fixture PDB to measure it). The
-// caller decides what to do with that.
+// floor). The caller decides what to do with that. 5.9 has no VTableLayout template yet: its row
+// is the UObject vtable of a 5.9.0-preview-2 fixture, read through its PDB [UE59-FIXTURE-2026-12-01].
 //
 // ⭐ MACHINE-CHECKED — `tools/check_processevent_slots.py`, in `check_all`, re-derives every
 // row from `vendor/RE-UE4SS/assets/VTableLayoutTemplates/`:
@@ -593,7 +593,7 @@ constexpr int ProcessEventVTableSlotFor(unsigned ueVersion) {
         case 502: case 503: case 504:            return 0x268;
         case 505:                                return 0x278;
         case 506: case 507:                      return 0x260;
-        case 508:                                return 0x250;
+        case 508: case 509:                      return 0x250;
         default:                                 return 0;
     }
 }

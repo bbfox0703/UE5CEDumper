@@ -31,6 +31,12 @@ From a checkout of this repo:
 uv run python tools/llm/ollama_local.py install --model <tag>
 ```
 
+⚠ **With the Claude desktop app on Windows, run `install` inside a Claude session, not in a terminal.** The app is
+MSIX-packaged: what a session writes under `%LOCALAPPDATA%` goes to
+`%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Local\`, which a session and its hooks see merged in and a terminal does
+not see at all. The same checkout answers `ready` in a session and `disabled` in a terminal, and `install` there says
+`install needs --model TAG` (measured 2026-11-29). With a `--model` it would put a second copy in the real folder.
+
 Options: `--url http://host:port` if Ollama is not on the default local port · `--num-ctx N` (default
 32768) · `--exempt PREFIX` for a test-fixture exe that may share the GPU with the model (repeatable;
 the DumperTest projects are exempt by default) · `--min-free-vram-mb N`, a floor under the computed

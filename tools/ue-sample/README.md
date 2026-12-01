@@ -639,6 +639,11 @@ assumed: UE 5.4's UHT refuses `TOptional<TArray<int32>>` outright (*"The type 'T
 not be used as a value in a TOptional"*), and string / name optionals are **non-intrusive** before 5.5.
 Sources: `tools/ue-sample/DumperTest58/Source/DumperTest58/` (mirrored from `D:\Unreal Projects\DumperTest58`).
 
+**DumperTest59** (UE 5.9.0-preview-2, 2026-12-01) is this project under another name, with no mirror of its own:
+`uv run python tools/ue-sample/clone_project.py --from DumperTest58 --to DumperTest59 --engine 5.9` makes it, then
+`repackage.py --engine 5.9 --project DumperTest59 --configs Shipping,Development`. To change it, change this one and
+clone again. Every value below holds there with `58` read as `59` in the type names only.
+
 ⚠ The class is `ADumperTest58Actor`, spawned by `UDumperTest58Subsystem` into every game world, and it
 is **named differently from the 5.4 actor on purpose** — a session points the dumper at a class by
 name, and two `DumperTestActor`s on two engines is how a run reports the wrong fixture's values.

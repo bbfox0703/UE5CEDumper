@@ -163,6 +163,7 @@ installed with `fixture_census.py` (§3) before planning around one.
 | `DumperTest Shipping` | fixture (UE 5.4) | ⭐ the default fixture (§3); self-built, so every PC can have it; its shortcut targets the inner exe, not the shim |
 | `DumperTest Development` | fixture (UE 5.4) | the other-direction check; the inner exe, not the shim |
 | `DumperTest58 Shipping` / `DumperTest58 Development` | fixture (UE 5.8) | |
+| `DumperTest59-Win64-Shipping` / `DumperTest59` | fixture (UE 5.9.0-preview-2) | the inner exes; request while one runs |
 | DumperTest51 | fixture (UE 5.1) | packaged; not in the 2026-09-27 list — request its exe while it runs |
 | `冒險家艾略特的千年奇譚` | 3483510 | Elliot; clicking in-game also needs `Elliot-win64-shipping` |
 | `勇者鬥惡龍 VII Reimagined` | 2499860 | DQ7R; in-game clicks need `Dq7r-win64-shipping` |
@@ -352,7 +353,8 @@ machine — this PC also drives the game under test). ⚠ It is `t.MaxFPS`, **no
 which would switch UE to a fixed timestep and silently change what every timing row measures. It
 writes the PID to `out/host.pid` so the injector and the killer agree on one target, and it **fails
 loudly** if the process died — a dead host makes every downstream "nothing found" meaningless.
-`shipping56` (DumperTest56, the UE 5.6 fixture with a PDB; launcher flavours since 2026-10-14) is handled like them:
+`shipping59` / `dev59` (DumperTest59, UE 5.9.0-preview-2: DumperTest58's actor and subsystem under new names, with PDBs)
+and `shipping56` (DumperTest56, the UE 5.6 fixture with a PDB; launcher flavours since 2026-10-14) are handled like them:
 no DumperTest switch. `tools/verify/call_export.py <export> --arg N` calls a one-argument export the way a CE record
 does (`UE5_SetFly --arg 1`).
 ⚠ The stock-template Shipping fixtures (`shipping58`, `shipping51`) have no self-cap and drop `-ExecCmds`: their
@@ -717,7 +719,9 @@ reuse one. ⛔ **Build 3262 is BURNED** (it came to name three different binarie
 re-used as a version. When the other machine syncs, it needs
 `git submodule update --init vendor/minhook vendor/zydis` and a fresh `-Mode Publish`; none of the
 `dist/` artifacts travel. Since 2026-11-29 it also needs uv (`winget install --id astral-sh.uv --exact`), and a PC with
-the local LLM needs `uv run python tools/llm/ollama_local.py install` once, then `join` in each joined repo.
+the local LLM needs `uv run python tools/llm/ollama_local.py install` once, run inside a Claude session and not in a
+terminal (the desktop app redirects AppData: [tools/llm/README.md](../tools/llm/README.md)), then `join` in each joined
+repo that has not updated its own skill.
 
 ⚠ **Skia/HarfBuzz are pinned to what Avalonia was built against** (3.119.4 / 8.3.1.3) and two guards
 enforce it. **Do not "update all packages" past them** — that is what crashed the UI.

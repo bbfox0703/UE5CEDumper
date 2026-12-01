@@ -68,6 +68,7 @@ import time
 
 ROOT = pathlib.Path(r"D:\UE_Analyze_data\for testing\DumperTest")
 ROOT58 = pathlib.Path(r"D:\UE_Analyze_data\for testing\DumperTest58")
+ROOT59 = pathlib.Path(r"D:\UE_Analyze_data\for testing\DumperTest59")
 ROOT51 = pathlib.Path(r"D:\UE_Analyze_data\for testing\DumperTest51")
 ROOT56 = pathlib.Path(r"D:\UE_Analyze_data\for testing\DumperTest56")
 FLAVOURS = {
@@ -90,6 +91,10 @@ FLAVOURS = {
     # it and read a missing field as a defect.
     "dev58": ROOT58 / "Development/Windows/DumperTest58/Binaries/Win64/DumperTest58.exe",
     "shipping58": ROOT58 / "Shipping/Windows/DumperTest58/Binaries/Win64/DumperTest58-Win64-Shipping.exe",
+    # The UE 5.9 fixture: clone_project.py's copy of the 5.8 one (same actor and subsystem, renamed), built on
+    # 5.9.0-preview-2 [UE59-FIXTURE-2026-12-01].
+    "dev59": ROOT59 / "Development/Windows/DumperTest59/Binaries/Win64/DumperTest59.exe",
+    "shipping59": ROOT59 / "Shipping/Windows/DumperTest59/Binaries/Win64/DumperTest59-Win64-Shipping.exe",
     # The UE 5.1 fixture: the maintainer's stock 5.1.1 Third Person template, a 5.0-5.2
     # sample on this machine (docs/reference-builds.md starts at 5.3). It is handled exactly like
     # the 5.8 one -- no DumperTest switches -- until a fixture actor is added to its source. The UE 5.1
@@ -105,7 +110,7 @@ FLAVOURS = {
     "debug56": ROOT56 / "DebugGame/Windows/DumperTest56/Binaries/Win64/DumperTest56-Win64-DebugGame.exe",
 }
 # The 5.8 fixture takes NO sample-specific switch, because none of them exist in it.
-IS_58 = {"dev58", "shipping58", "dev51", "shipping51", "debug51",   # every fixture without DumperTest's switches
+IS_58 = {"dev58", "shipping58", "dev59", "shipping59", "dev51", "shipping51", "debug51",   # every fixture without DumperTest's switches
          "dev56", "shipping56", "debug56"}
 # THREE flavours, and the exe NAME is not derivable from the folder: Development's binary is
 # plain `DumperTest.exe` with no suffix, the other two carry `-Win64-<Flavour>`. A glob written
@@ -134,7 +139,9 @@ DETACHED = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROU
 FIXTURE_IMAGES = (
     "DumperTest.exe", "DumperTest-Win64-Shipping.exe", "DumperTest-Win64-DebugGame.exe",
     "DumperTest58.exe", "DumperTest58-Win64-Shipping.exe", "DumperTest58-Win64-DebugGame.exe",
+    "DumperTest59.exe", "DumperTest59-Win64-Shipping.exe", "DumperTest59-Win64-DebugGame.exe",
     "DumperTest51.exe", "DumperTest51-Win64-Shipping.exe", "DumperTest51-Win64-DebugGame.exe",
+    "DumperTest56.exe", "DumperTest56-Win64-Shipping.exe", "DumperTest56-Win64-DebugGame.exe",
 )
 
 
@@ -271,7 +278,7 @@ def main(argv=None):
         return 1
     args = [str(exe)] + house + (["-DumperTestIdle"] if (a.idle and a.flavour not in IS_58) else []) + a.extra
     print("launching:", " ".join(args))
-    if a.flavour in ("shipping58", "shipping51", "shipping56"):
+    if a.flavour in ("shipping58", "shipping59", "shipping51", "shipping56"):
         # The cap is not in the launch line at all here: see the module docstring's last lesson.
         project = exe.parents[2].name
         cap = saved_frame_rate_limit(project)

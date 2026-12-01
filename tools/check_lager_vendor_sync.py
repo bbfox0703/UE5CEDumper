@@ -25,9 +25,8 @@ WHAT IS CHECKED
      hash to GOLDEN. A change to any walk moves the hash.
   3. GOLDEN_TRAMPOLINE: the same normalisation over everything Falsch's replay depends on -- trampoline.c's
      CreateTrampolineFunction, its HDE_DISASM and TRAMPOLINE_MAX_SIZE defines, trampoline.h's JMP_ABS / CALL_ABS /
-     JCC_ABS (what MinHook writes in place of a rebuilt instruction), and hde64.h's F_ERROR / F_IMM* values (what
-     HdeView reads). hde64.h's other flags are left out on purpose: upstream's decoder rewrite widens F_PREFIX_ANY,
-     which nothing here reads.
+     JCC_ABS (what MinHook writes in place of a rebuilt instruction), and hde64.h's F_ERROR / F_IMM* / F_RELATIVE
+     values (what HdeView reads). hde64.h's other flags are left out on purpose: nothing here reads them.
 
 WHEN IT FIRES
   Re-read the three walks and the constants against Lager.h, update Lager.h (and its dll_helpers_test cases) to match
@@ -73,8 +72,8 @@ GOLDEN = "35ddbd82648539e49de402510233d3e4bb6e12ac3a0da3d4f0a2a593e4f2b751"
 TRAMPOLINE_FN = "BOOL CreateTrampolineFunction("
 TRAMPOLINE_STRUCTS = ("typedef struct _JMP_ABS", "typedef struct _CALL_ABS", "typedef struct _JCC_ABS")
 TRAMPOLINE_DEFINES = r"#define\s+(?:HDE_DISASM|TRAMPOLINE_MAX_SIZE)\b[^\n]*"
-HDE_FLAGS = r"#define\s+F_(?:ERROR|IMM8|IMM16|IMM32|IMM64)\s+\S+"
-GOLDEN_TRAMPOLINE = "d367d68f30c54d1fb050fd573647248aaa2d8ccc552361b62fa1827e3a41160b"
+HDE_FLAGS = r"#define\s+F_(?:ERROR|IMM8|IMM16|IMM32|IMM64|RELATIVE)\s+\S+"
+GOLDEN_TRAMPOLINE = "63d89a4d82e053a1f087471bd6771ea492460e20c93ee962e4dabcfd5b0bec95"
 
 
 def strip_comments(text: str) -> str:
@@ -152,8 +151,8 @@ def compute_trampoline_hash(trampoline_c_text: str, trampoline_h_text: str, hde6
     parts += defines
     parts += [extract_body(th, s) for s in TRAMPOLINE_STRUCTS]
     flags = [re.sub(r"\s+", " ", f).strip() for f in re.findall(HDE_FLAGS, hh)]
-    if len(flags) != 5:
-        raise LookupError("hde64.h's F_ERROR / F_IMM* defines (found %d of 5)" % len(flags))
+    if len(flags) != 6:
+        raise LookupError("hde64.h's F_ERROR / F_IMM* / F_RELATIVE defines (found %d of 6)" % len(flags))
     parts += flags
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
@@ -227,10 +226,13 @@ def selftest(verbose: bool) -> bool:
                "typedef struct _CALL_ABS { UINT8 a; UINT64 address; } CALL_ABS;\n"
                "typedef struct _JCC_ABS { UINT8 a; UINT64 address; } JCC_ABS;\n")
     flags = ("#define F_IMM8 0x00000004\n#define F_IMM16 0x00000008\n#define F_IMM32 0x00000010\n"
-             "#define F_IMM64 0x00000020\n#define F_ERROR 0x00001000\n#define F_PREFIX_ANY 0x7f000000\n")
+             "#define F_IMM64 0x00000020\n#define F_RELATIVE 0x00000800\n#define F_ERROR 0x00001000\n"
+             "#define F_PREFIX_ANY 0x7f000000\n")
     h = lambda c, s=structs, f=flags: compute_trampoline_hash(defs + c, s, f)  # noqa: E731
     check("trampoline: comments and spacing do not move the hash", h(tr_a) == h(tr_a2))
     check("trampoline: upstream guarding the Jcc test moves the hash", h(tr_a) != h(tr_b))
+    check("trampoline: a moved F_RELATIVE moves the hash",
+          h(tr_a) != h(tr_a, f=flags.replace("F_RELATIVE 0x00000800", "F_RELATIVE 0x00000400")))
     check("trampoline: a bigger JCC_ABS moves the hash",
           h(tr_a) != h(tr_a, s=structs.replace("_JCC_ABS { UINT8 a;", "_JCC_ABS { UINT8 a; UINT8 b;")))
     check("trampoline: a moved F_ERROR moves the hash",

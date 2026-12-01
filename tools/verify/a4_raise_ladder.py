@@ -54,11 +54,13 @@ CACHE = (pathlib.Path(os.environ["LOCALAPPDATA"]) / "UE5CEDumper"
 GENAU_H = REPO / "dll" / "src" / "Genau.h"
 
 FLAVOUR_EXE = {"dev58": "DumperTest58.exe", "shipping58": "DumperTest58-Win64-Shipping.exe",
+               "dev59": "DumperTest59.exe", "shipping59": "DumperTest59-Win64-Shipping.exe",
                "shipping56": "DumperTest56-Win64-Shipping.exe"}
 # What each fixture must climb to from the 504 seed. A 5.8 binary keeps 5.6's StructStateFlags but has FNameData
 # (the 505 probe skips) and then the 507 / 508 markers; a 5.6 binary has the 5.5 enum layout and the 5.6 struct
 # one, and must STOP at 506 -- a 507 or 508 line there is a false raise, so it is checked as a must-not.
 EXPECT = {"dev58": (("506", "507", "508"), ()), "shipping58": (("506", "507", "508"), ()),
+          "dev59": (("506", "507", "508"), ()), "shipping59": (("506", "507", "508"), ()),
           "shipping56": (("505", "506"), ("507", "508"))}
 SEED_VERSION = 504
 
