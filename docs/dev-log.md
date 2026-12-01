@@ -29,6 +29,25 @@ builds ≤696 in
 
 -----
 
+## 2026-12-01 (build 3782) — MinHook 1e2fe86 `[MH-BUMP-2026-12-01]`
+
+- **What changes:** the hooking library (MinHook) goes from `d94c64d` to `1e2fe86`, upstream's newest. It measures
+  instructions the old one misread or refused (AVX, popcnt, 32-bit addressing), so a game function that starts with one can
+  be hooked. Nothing a game could be hooked on before is lost.
+- **The trampoline check** (Falsch) follows the new builder: a VEX / EVEX / XOP opcode 80-8F is copied, and a relative
+  instruction MinHook does not rebuild is reported as its own refusal. It also counts the jump back against the
+  trampoline's slot.
+- **Measured** (`tools/verify/minhook_bump_diff/`, new): on 4,015,709 function starts of 15 binaries, 1,903 refusals become
+  right trampolines, 0 are lost, 0 are wrong, and the rest are identical. Falsch lets no wrong trampoline through in
+  494,592 generated instructions. The numbers are in [vendor-pin-reviews.md](vendor-pin-reviews.md) § minhook.
+- **Live:** ProcessEvent hook, invokes and the foreground lock on five Shipping fixtures (5.1, 5.4, 5.6, 5.8, 5.9) and
+  5.9 Development.
+- **Tests:** red, then green; dll_helpers_test 4474, dll_core_test 2030, stark_dispatch_test 133, grausam_window_test 22,
+  schlacht_seethrough_test 340; C# 8515 (1 skipped); 41 gates.
+- AOT UI 62,980,608 bytes (sha256 84783e95e3973be5...); UE5Dumper.dll 3,884,032 bytes (sha256 257fa0e0b20b0158...).
+
+-----
+
 ## 2026-12-01 (build 3781) — UE 5.9 preview 2: measured, no new AOB needed `[UE59-FIXTURE-2026-12-01]` `[VENDOR-AUDIT11-2026-12-01]`
 
 - **What changes:** one row. The ProcessEvent slot for 5.9 is 0x250, measured, so a 5.9 game whose pattern scan misses

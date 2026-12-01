@@ -1,10 +1,10 @@
 {
   "_about": "The last upstream commit reviewed for each compiled-in submodule, and the verdict. The reasoning, the measurements and what reopens each verdict are in docs/vendor-pin-reviews.md; sync_tools.ps1 reads this file and prints how many upstream commits are newer than reviewed_upstream. Move a SHA only together with a new dated entry in that doc.",
   "minhook": {
-    "pin": "d94c64d32ea37bc4f5ee47d580709f70c6fb6080",
+    "pin": "1e2fe868bfae031db0013b4a51b73bd294ec23d6",
     "reviewed_upstream": "1e2fe868bfae031db0013b4a51b73bd294ec23d6",
     "reviewed_on": "2026-12-01",
-    "verdict": "HOLD; upstream fixed both recorded trampoline gaps, bump only on a recorded trigger",
+    "verdict": "BUMPED to this commit (build 3782)",
     "record": "docs/vendor-pin-reviews.md#minhook"
   },
   "zydis": {

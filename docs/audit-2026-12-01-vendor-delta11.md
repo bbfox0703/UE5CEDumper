@@ -11,7 +11,7 @@
 > | `…/deps/first/patternsleuth` | pin `1d90b02c`, upstream `8e0c071` | unchanged, nothing past `8e0c071` |
 > | `vendor/Dumper-7` | `2c1eae3` | unchanged |
 > | `vendor/CUE4Parse` | `b4e95441` (2026-08-31) | **`f2add656`** (moved by hand, detached) |
-> | `vendor/minhook` (submodule, compiled in) | `d94c64d`, reviewed to `8af6b4a` | pin unchanged; **3 commits after the review**: **HOLD** |
+> | `vendor/minhook` (submodule, compiled in) | `d94c64d`, reviewed to `8af6b4a` | 3 commits after the review; **bumped to `1e2fe86`** the same day (build 3782, the maintainer) |
 > | `vendor/zydis` (submodule, compiled in) | `a95bb71`, reviewed to `4b31c34` | unchanged; 0 commits after the review: HOLD stands |
 > | `vendor/nlohmann/json.hpp` (committed) | 3.12.0 | unchanged |
 
@@ -28,8 +28,8 @@ own PDB, and read live by DLL 3780.
   all work. Build 3772's `5.9.` needle is what recognises the fixture, whose own version resource says 1.8.
 - **No upstream commit forces code.** One earlier deferral came due: the ProcessEvent slot of 5.9, now measured
   (`VND11-01`, build 3781).
-- **minhook: HOLD**, but upstream has fixed both trampoline gaps we recorded, so a bump is no longer a trade
-  (`VND11-02`).
+- **minhook: bumped** to `1e2fe86` (build 3782): upstream has fixed both trampoline gaps we recorded, so the bump is no
+  longer a trade (`VND11-02`).
 
 ## UE 5.9.0-preview-2
 
@@ -104,11 +104,12 @@ the fallback's log says "measured" without naming the source, since this row is 
 `check_processevent_slots.py` prints a row no template covers. The pattern scan still comes first, and it finds the slot on
 5.9, so no game behaves differently.
 
-### VND11-02 · **HOLD** — minhook `8af6b4a` → `1e2fe86`
+### VND11-02 · **BUMP** · M — minhook `d94c64d` → `1e2fe86` — ✅ done, build 3782 `[MH-BUMP-2026-12-01]`
 
 `b428932` fixes exactly our `[MH-UPSTREAM-JCC-OPCODE2]` and `[MH-UPSTREAM-XBEGIN]`: an 8x `opcode2` is a Jcc only after a
-`0F` escape, and any other relative instruction is refused. The other two commits raise CMake's minimum version. No release
-tag holds them, and no other trigger has fired. The record and what a bump must now update:
+`0F` escape, and any other relative instruction is refused. The other two commits raise CMake's minimum version. The audit
+recommended to wait (no release tag, no other trigger); the maintainer chose the bump. Measured on 4,015,709 function
+starts of 15 binaries: 1,903 refusals become right trampolines, none is lost and none is wrong. The record:
 [vendor-pin-reviews.md](vendor-pin-reviews.md) § minhook.
 
 ## Recorded, no action (read)
