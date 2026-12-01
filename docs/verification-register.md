@@ -1080,17 +1080,19 @@ self-tests the gate fires only in NAMELESSFLAT, so no existing check moved.
    trusted outright`, and the layout kept is the pass that named. A refusal on the master array of a title that
    read before is the case to reopen.
 
-### ⬜ UE 5.9 reads as 509 (build 3772) — `[VND9-05]`
+### 🟡 UE 5.9 reads as 509 (build 3772) — `[VND9-05]`
 
 A `"5.9."` needle, the override list's "UE 5.9" and `/Script/CascadeRuntime` as an engine package; unit-tested
 (dll_helpers_test, dll_core_test, PointerPanelVersionGateTests, DumpAllServiceTests) and swept over 174 exes (84 read a version
-string at some tier) with no reading changed. No 5.9 title exists, and no 5.9 engine is installed here to package a fixture.
+string at some tier) with no reading changed.
 
-1. ⬜ **The first 5.9 title or fixture** (a DumperTest packaged with a 5.9 preview engine). Acceptance: the scan log
-   reads UE 509 at the tier that answers (the PE version resource first; a stripped one through a version string);
-   the ProcessEvent line says EXTRAPOLATED with slot `0x250` (no 5.9 row is measured) and the hook works; a
-   `ParticleSystemComponent` class is left out of a GameOnly Dump All; the AOB no-regression run includes `GWLD_SF_2`,
-   whose anchor's source changes in 5.9.
+1. ✅ **The first 5.9 fixture** (2026-12-01, DumperTest59 on 5.9.0-preview-2, [audit #11](audit-2026-12-01-vendor-delta11.md)):
+   509 on Shipping and Development, on Shipping through the string needle (the fixture's own resource says 1.8); the
+   ProcessEvent pattern scan finds `0x250`, so the table is not consulted (its 5.9 row is measured since build 3781) and
+   the hook works; `ParticleSystemComponent` is left out of a game-only Property Search; the AOB run, `GWLD_SF_2`
+   included, moves no winner.
+2. ⬜ **Dump All's own GameOnly skip** (C#, `DumpAllService`) on a 5.9 fixture. Acceptance: no `/Script/CascadeRuntime`
+   class in the dump, and one with GameOnly off. Only DumpAllServiceTests covers it so far.
 
 ### 🟡 The scan log's linker and Wine lines (build 3770) — `[SCAN-LINKER-LOG-2026-11-19]`
 
@@ -1379,7 +1381,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`15` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`14` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:

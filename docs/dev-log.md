@@ -29,6 +29,24 @@ builds ≤696 in
 
 -----
 
+## 2026-12-01 (build 3781) — UE 5.9 preview 2: measured, no new AOB needed `[UE59-FIXTURE-2026-12-01]` `[VENDOR-AUDIT11-2026-12-01]`
+
+- **What changes:** one row. The ProcessEvent slot for 5.9 is 0x250, measured, so a 5.9 game whose pattern scan misses
+  no longer gets a log line calling it extrapolated. The scan finds it on 5.9, so nothing behaves differently.
+- **Measured on a new fixture**, DumperTest59 (UE 5.9.0-preview-2, Shipping and Development with PDBs): all five globals
+  resolve to the PDB's addresses through the same winning patterns as on 5.8.4, every detected offset is the same, and
+  build 3772's 5.9 recognition answers 509. Invokes, Live Funcs with stacks, teleport, god mode, time, movement and
+  see-through work on it.
+- **Vendor audit #11** ([audit-2026-12-01-vendor-delta11.md](audit-2026-12-01-vendor-delta11.md)): RE-UE4SS, UEPseudo and
+  CUE4Parse force no code; the Phantom Blade Zero layout build 3773 carries still matches upstream's rewritten config.
+  minhook stays held, though upstream has fixed both trampoline gaps recorded here; zydis and Dumper-7 have nothing new.
+- **Tools:** `clone_project.py` makes the next engine's fixture out of an existing one; the launcher, smoke test and ladder
+  rig know `shipping59` / `dev59`, and the launcher also sees a running DumperTest56.
+- **Tests:** red, then green; dll_helpers_test 4460 and dll_core_test pass; C# 8515 (1 skipped); 41 gates.
+- AOT UI 62,980,608 bytes (sha256 1bfed8f90c07105d...); UE5Dumper.dll 3,882,496 bytes (sha256 4bd5a7ba57fe23d5...).
+
+-----
+
 ## 2026-11-29 (no build change) — The repo's Python runs through uv `[UV-PYTHON-2026-11-29]`
 
 - **Why:** the maintainer's PC has no system Python any more; uv manages it (3.12 by default). The `py` launcher, `pip` and

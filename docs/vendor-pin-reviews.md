@@ -176,6 +176,25 @@ The hook targets are:
 - The never-enabled holder on the game image's entry point, or an executable section start (Stark +
   Lager, [MH-PRERESERVE-PROXY]).
 
+### 2026-12-01 — reviewed up to `1e2fe868bfae` (origin/master, 2026-11-30): **HOLD**
+
+Vendor audit #11 ([audit-2026-12-01-vendor-delta11.md](audit-2026-12-01-vendor-delta11.md), `VND11-02`). Three commits
+after `8af6b4a`, read in full:
+
+| Commit | What it changes |
+|---|---|
+| `b428932` | Fixes `[MH-UPSTREAM-JCC-OPCODE2]` with the test this page asked for (`hs.opcode == 0x0F &&`), and `[MH-UPSTREAM-XBEGIN]` by refusing any relative instruction no case handles |
+| `3d0877f`, `1e2fe86` | CMake's minimum version, and its merge. We do not use MinHook's CMakeLists |
+
+**HOLD**, because none of the triggers below has fired: the newest tag is still v1.3.4, and no log shows a refusal of a
+real target. The argument *against* a bump is gone, though: both classes the new decoder copied wrongly are refused or
+right upstream now, so the tip is better than the pin on every encoding we know of, with or without Falsch. Not
+re-measured: the 2026-11-06 harness was not run on the new tip; the verdict on `b428932` is from its source.
+
+A bump now also moves `check_lager_vendor_sync`'s `GOLDEN_TRAMPOLINE` (`trampoline.c` changed), and Falsch's
+classification (`Falsch.cpp`, the Jcc line) must take the same `opcode == 0x0F` condition, or Falsch goes on refusing
+instructions upstream now copies right.
+
 ### 2026-11-06 — reviewed up to `8af6b4acae5a` (origin/master, 2026-09-08): **HOLD until the trampoline pre-flight ships**
 
 Upstream's three commits are `72fca12` and `8af6b4a` (a rewrite of the HDE instruction-length decoder) and `7586d1a`
@@ -321,6 +340,8 @@ it bumps.
   corpus.
 - **The fix upstream would need:** a `C7 /7` case in `CreateTrampolineFunction` that rebuilds the abort target. MinHook
   has no such relocation today.
+
+**Both are fixed upstream at `b428932`** (2026-11-24; the 2026-12-01 review above). The pin has neither.
 
 **How we are protected, and how we would notice a fix.**
 
