@@ -9189,6 +9189,8 @@ static void Test_ProcessEventVTableSlot() {
            DynOff::ProcessEventVTableSlotFor(507) == 0x260);
     EXPECT("A2: 5.8 = 0x250 (5.8 drops PostInterpChange + IsDestructionThreadSafe)",
            DynOff::ProcessEventVTableSlotFor(508) == 0x250);
+    EXPECT("A2: 5.9 = 0x250 (DumperTest59's PDB, 5.9.0-preview-2, Shipping and Development)",
+           DynOff::ProcessEventVTableSlotFor(509) == 0x250);
 
     // --- 0x218 is slot 67, OverridePerObjectConfigSection, one slot BEFORE
     //     ProcessEvent on 4.27, and hooking it fails. No version may
@@ -9226,7 +9228,7 @@ static void Test_ProcessEventVTableSlot() {
 
     // --- every version we claim to support has a measurement, and every slot is a
     //     plausible, 8-aligned vtable offset inside the pattern scanner's own window ---
-    for (unsigned v = 411; v <= 508; ++v) {
+    for (unsigned v = 411; v <= 509; ++v) {
         if (v % 100 > 27 && v < 500) continue;   // 4.28..4.99 are not engine versions
         const int slot = DynOff::ProcessEventVTableSlotFor(v);
         EXPECT("A2: every supported version has a measured slot", slot != 0);
@@ -9236,12 +9238,11 @@ static void Test_ProcessEventVTableSlot() {
     }
 
     // --- unmeasured versions return 0 so the caller can say "extrapolated" instead of
-    //     quietly inventing an offset. 4.07-4.10 are below our floor; 5.9 has a preview, but no
-    //     VTableLayout template or fixture PDB has measured it. ---
+    //     quietly inventing an offset. 4.07-4.10 are below our floor; 5.10 does not exist. ---
     EXPECT("A2: 4.10 (below the 4.11 floor) has no measurement",
            DynOff::ProcessEventVTableSlotFor(410) == 0);
-    EXPECT("A2: 5.9 (a preview, unmeasured) has no measurement",
-           DynOff::ProcessEventVTableSlotFor(509) == 0);
+    EXPECT("A2: 5.10 (past the newest engine) has no measurement",
+           DynOff::ProcessEventVTableSlotFor(510) == 0);
     EXPECT("A2: 550 -- the value the dead arm tested for -- has no measurement",
            DynOff::ProcessEventVTableSlotFor(550) == 0);
 }
