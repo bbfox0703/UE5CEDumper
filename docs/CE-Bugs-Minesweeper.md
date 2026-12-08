@@ -471,13 +471,13 @@ Unlike the groups above, this one **does** run on every path we emit: `scripts/u
 > can freeze CE's GUI permanently with no UI-level recovery. That one is ours to fix at the call
 > site, not CE's; see ce-plugin-sdk-notes.md §13.3 and [todo.md](todo.md).
 
-### Measured in CE 7.7 by the AOBMaker project (added 2026-11-19)
+### Measured in CE 7.7 by the AOBMaker project (added 2026-11-19; one group added 2026-12-09)
 
-These four groups come from outside this repo. AOBMaker, a Cheat Engine plugin project, measured
+These five groups come from outside this repo. AOBMaker, a Cheat Engine plugin project, measured
 them in CE **7.7.0.10568**, driven headless through real enables and real `reassemble()` output
 (x64 and x86 unless a row says otherwise), and read the causes in the 7.5 source. They differ from
 the groups above in two ways. **No reference doc here owns them**, so these rows are the only copy.
-And the first three sit on paths **UE5CEDumper does not use**: every AA script we emit is `{$lua}`
+And the first four sit on paths **UE5CEDumper does not use**: every AA script we emit is `{$lua}`
 blocks plus, in one register-symbol script, `define` / `registersymbol`, so CE's assembler never
 assembles an instruction of ours, directly or through AOBMaker. Each group says whether it can
 still reach us.
@@ -485,7 +485,7 @@ still reach us.
 **Seen** column: **7.7** = measured in 7.7; **7.6** = measured in 7.6; **7.5 src** = read in the
 7.5-195 source only, never measured. A 7.5 line beside a 7.7 measurement is where the source
 *explains* it; by the box at the top of this file it does not prove the 7.7 binary. Every CE line
-below was re-read at 7.5-195 on 2026-11-19.
+below was re-read at 7.5-195 on 2026-11-19, and the x86 labels group's on 2026-12-09.
 
 **AutoAssembler `reassemble()`** — owner: none here. **Bites us: no.** No generator
 (`Services/*ScriptGenerator.cs`, `CeXmlExportService.cs`, `CeLuaHygiene.cs`) and nothing in
@@ -568,6 +568,15 @@ the 7.5 source reads.
 |--------|------|-------|
 | 16-bit addressing (`67` in 32-bit code) prints an empty operand | 7.5 src | `disassembler.pas:840-845` |
 | `jecxz` / `loop` lose their `67`: the `E0`–`E3` block never tests it (`E3` tests `66` only), and JECXZ assembles as bare `E3` | 7.5 src | `disassembler.pas:14858-14958` (the `66` test `:14929`); `Assemblerunit.pas:729` |
+
+**AutoAssembler labels, x86** (added 2026-12-09) — owner: none here. **Bites us: no.** UE5CEDumper
+emits no instruction text, so no `loop` / `jecxz` and no labels. These are typed AA lines, not
+`reassemble()` output.
+
+| Defect | Seen | Where |
+|--------|------|-------|
+| On a 32-bit target, `loop`, `loope`, `loopne` or `jecxz <label>` with the label defined AFTER the line (a forward reference) makes CE refuse the whole script at enable: `Failure assembling loop 00A70004 at 00A70001`. Measured with real enables against a fixture: 14 script rows over several AOB and copy styles, plus one mutant. The same lines on a 64-bit target, and a backward reference on x86, enable and run correctly. **Workaround** (measured in 7.7): write `loop short <label>` / `jecxz short <label>`; the same scripts with `short` added enable and run correctly, and the control without it still fails | 7.7 | When a label is defined, CE re-assembles every earlier line that named it: plain `assemble(...)` on a 64-bit target, `assemble(..., apLong)` on any other, and a failure raises `rsFailureAssembling` (`autoassembler.pas:3801-3812`). `apLong` sets `overrideLong` unless the text holds `SHORT `, `LONG ` or `FAR ` (`Assemblerunit.pas:5169-5182`). With `overrideLong`, the `par_rel8` direct-address path looks only for a `par_rel32` form of the mnemonic (`:8189-8226`), and LOOP, LOOPE, LOOPNE, LOOPNZ, LOOPZ and JECXZ have rel8 entries only (`:729`, `:826-830`) |
+| With `SHORT` in the text CE does no range check on the rel8: it keeps the low 8 bits of the distance, so a target out of rel8 reach assembles silently to a wrong address instead of failing. Use `short` only when the distance is known to be under 128 | 7.5 src | the `overrideShort` arm, `Assemblerunit.pas:8216-8224` |
 
 **Far caves and the syntax check** — owner: none here. **Bites us: no.** Nothing we emit has an
 `alloc(`, with or without a near address, a `readmem(`, or any instruction text.
