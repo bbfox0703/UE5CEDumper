@@ -29,6 +29,20 @@ builds ≤696 in
 
 -----
 
+## 2026-12-09 (no build change) — Vendor audit #12: nothing to change `[VENDOR-AUDIT12-2026-12-09]`
+
+- **What it checked:** the commits since audit #11 in RE-UE4SS (12), Dumper-7 (4), CUE4Parse (11) and UE's `5.9` branch
+  (8). The record is [audit-2026-12-09-vendor-delta12.md](audit-2026-12-09-vendor-delta12.md).
+- **Result:** no code change, rebuild or rescan.
+  - Dumper-7's new UE 5.8 `FFieldClass` vtable detection is one the DLL already has (it probes `Name` at 0x00 and 0x08).
+  - RE-UE4SS's fix for resolving `jmp`/`call [rip+disp]` has no counterpart here: ProcessEvent comes from the vtable.
+  - UE 5.9 has no new tag, and its branch touches no layout header.
+  - minhook, zydis, UEPseudo and patternsleuth have nothing new since their last review.
+- Also on dev today, docs only: CE 7.7 defects measured by the AOBMaker project, added to the appendix of
+  [CE-Bugs-Minesweeper.md](CE-Bugs-Minesweeper.md): an x86 forward label from `loop` / `jecxz`, and BMI and EVEX.
+
+-----
+
 ## 2026-12-01 (build 3782) — MinHook 1e2fe86 `[MH-BUMP-2026-12-01]`
 
 - **What changes:** the hooking library (MinHook) goes from `d94c64d` to `1e2fe86`, upstream's newest. It measures
