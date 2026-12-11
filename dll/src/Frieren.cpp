@@ -2160,7 +2160,9 @@ static int DetectProcessEventVTableOffsetByWideFlagTests(uintptr_t vtable) {
 // pattern scanner whiffs (unusual compiler output, heavily-optimised LTO,
 // custom publisher fork). Not authoritative: a "success" return here is
 // cross-checked by post-install hook-fire-count validation in
-// TryInstallGameThreadHook below.
+// TryInstallGameThreadHook below. That count cannot tell ProcessEvent from an
+// empty virtual folded into a stub every empty virtual calls through, so the slot is
+// refused before install when its body is one (Stark::CheckedVersionTableSlot).
 static int DetectProcessEventVTableOffsetByVersion(uintptr_t vtable) {
     // The per-version slot table, and the evidence for it, live on
     // Grimoire's DynOff::ProcessEventVTableSlotFor — in the header so the test target
@@ -2195,25 +2197,20 @@ static int DetectProcessEventVTableOffsetByVersion(uintptr_t vtable) {
                  delta == 0 ? "  <-- primary" : "");
     }
 
-    uintptr_t funcAddr = 0;
-    if (Macht::ReadSafe(vtable + primary, funcAddr) && funcAddr) {
-        uint8_t test = 0;
-        if (Macht::ReadBytesSafe(funcAddr, &test, 1)) {
-            return primary;
-        }
-    }
-    for (int d : { 8, -8, 16, -16 }) {
-        int off = primary + d;
-        if (off < 0) continue;
-        funcAddr = 0;
-        if (Macht::ReadSafe(vtable + off, funcAddr) && funcAddr) {
-            uint8_t test = 0;
-            if (Macht::ReadBytesSafe(funcAddr, &test, 1)) {
-                return off;
-            }
-        }
-    }
-    return -1;
+    // [VND13-A1] Readable is not enough: an empty virtual at the table's slot is a hook the fire-count validator trusts.
+    bool stub = false;
+    const int off = Stark::CheckedVersionTableSlot(
+        primary,
+        [vtable](int o) -> uintptr_t {
+            uintptr_t a = 0;
+            return Macht::ReadSafe(vtable + o, a) ? a : 0;
+        },
+        [](uintptr_t addr, uint8_t* buf, size_t n) { return Macht::ReadBytesSafe(addr, buf, n); },
+        &stub);
+    if (stub)
+        LOG_WARN("DetectProcessEvent (fallback): vtable+0x%X is a stub (an empty virtual), not ProcessEvent -- this "
+                 "build's vtable does not match the UE=%u table; refusing the guess", primary, g_cachedUEVersion);
+    return off;
 }
 
 // Top-level resolver. Pattern-based first, version-table second. Caller is

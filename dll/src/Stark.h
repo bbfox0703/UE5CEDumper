@@ -16,7 +16,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <future>
+#include <initializer_list>
 #include <string>
 #include <utility>
 #include <vector>
@@ -500,27 +502,67 @@ inline int PickProcessEventSlot(const std::vector<uintptr_t>& vtables, FirstPass
     return -1;
 }
 
-/// [VND13-A1] Is this function body only a return?
+/// [VND13-A1] Is this function body only a return -- `ret`, `rep ret`, `ret imm16`, or one register load, xor or or
+/// followed by one -- or no code at all (int3 padding, ud2)? ProcessEvent never is. An empty UObject virtual is: a
+/// licensee vtable that inserts or drops virtuals puts one where the version table expects ProcessEvent, and Shipping's
+/// identical-COMDAT folding makes every empty virtual one shared stub. A hook on that stub fires constantly, so the
+/// install validator's fire count trusts it and every invoke "succeeds" through a `ret`. A body cut short of its
+/// `ret` by `size` is not called a stub.
 inline bool IsStubFunctionBody(const uint8_t* body, size_t size) {
-    (void)body; (void)size;
-    return false;
+    if (size == 0) return false;
+    auto is = [&](std::initializer_list<int> bytes) {
+        if (bytes.size() > size) return false;
+        size_t i = 0;
+        for (int b : bytes) {
+            if (b >= 0 && body[i] != static_cast<uint8_t>(b)) return false;   // -1: any byte (an immediate)
+            ++i;
+        }
+        return true;
+    };
+    return is({ 0xC3 }) || is({ 0xCC }) || is({ 0xF3, 0xC3 }) || is({ 0xC2, -1, -1 }) || is({ 0x0F, 0x0B })
+        || is({ 0x33, 0xC0, 0xC3 }) || is({ 0x31, 0xC0, 0xC3 })        // xor eax,eax
+        || is({ 0x32, 0xC0, 0xC3 }) || is({ 0x30, 0xC0, 0xC3 })        // xor al,al
+        || is({ 0xB0, -1, 0xC3 })                                      // mov al,imm8
+        || is({ 0xB8, -1, -1, -1, -1, 0xC3 })                          // mov eax,imm32
+        || is({ 0x83, 0xC8, 0xFF, 0xC3 })                              // or eax,-1
+        || is({ 0x48, 0x8B, 0xC1, 0xC3 }) || is({ 0x48, 0x89, 0xC8, 0xC3 })   // mov rax,rcx
+        || is({ 0x0F, 0x57, 0xC0, 0xC3 });                             // xorps xmm0,xmm0
 }
 
-/// [VND13-A1] The version table's ProcessEvent slot. `targetAt(off)` is the function address at vtable+off (0 when
-/// unreadable); `readAt(addr, buf, n)` reads n bytes there, false when it cannot. -1 when no slot qualifies;
-/// `outStub` says the primary was refused as a stub.
+/// [VND13-A1] The version table's ProcessEvent slot, when the pattern passes found none. `targetAt(off)` is the
+/// function address at vtable+off (0 when unreadable); `readAt(addr, buf, n)` reads n bytes there, false when it
+/// cannot. The primary when its target is readable and not a stub (IsStubFunctionBody, behind one `jmp rel32` thunk);
+/// -1 when it IS a stub, with `outStub` set: the table is wrong for this vtable, and a neighbour would be a blind guess.
+/// Only an unreadable primary falls to the first readable non-stub of +8, -8, +16, -16. -1 when nothing qualifies.
 template <class TargetAt, class ReadAt>
 inline int CheckedVersionTableSlot(int primary, TargetAt&& targetAt, ReadAt&& readAt, bool* outStub = nullptr) {
     if (outStub) *outStub = false;
-    auto readable = [&](int off) {
-        if (off < 0) return false;
-        const uintptr_t addr = targetAt(off);
-        uint8_t b = 0;
-        return addr != 0 && readAt(addr, &b, 1);
+    enum class Slot { Unreadable, Stub, Usable };
+    auto inspect = [&](int off) {
+        if (off < 0) return Slot::Unreadable;
+        uintptr_t addr = targetAt(off);
+        if (!addr) return Slot::Unreadable;
+        constexpr size_t kLook = 16;
+        uint8_t b[kLook] = {};
+        size_t n = readAt(addr, b, kLook) ? kLook : (readAt(addr, b, 1) ? 1 : 0);
+        if (n == 0) return Slot::Unreadable;
+        if (n == kLook && b[0] == 0xE9) {   // an incremental-link thunk: judge what it jumps to
+            int32_t rel = 0;
+            memcpy(&rel, b + 1, sizeof(rel));
+            addr = addr + 5 + static_cast<intptr_t>(rel);
+            uint8_t t[kLook] = {};
+            const size_t tn = readAt(addr, t, kLook) ? kLook : (readAt(addr, t, 1) ? 1 : 0);
+            if (tn == 0) return Slot::Usable;   // the thunk itself is code; its target unreadable to us
+            memcpy(b, t, kLook);
+            n = tn;
+        }
+        return IsStubFunctionBody(b, n) ? Slot::Stub : Slot::Usable;
     };
-    if (readable(primary)) return primary;
+    const Slot p = inspect(primary);
+    if (p == Slot::Usable) return primary;
+    if (p == Slot::Stub) { if (outStub) *outStub = true; return -1; }
     for (int d : { 8, -8, 16, -16 })
-        if (readable(primary + d)) return primary + d;
+        if (inspect(primary + d) == Slot::Usable) return primary + d;
     return -1;
 }
 
