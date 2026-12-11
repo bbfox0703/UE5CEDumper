@@ -244,7 +244,7 @@ owned hop anywhere it keeps the first-candidate rule, which the UProperty probe 
 now has a +0x28 link through two functions of another class beside the class's own chain at +0x30; five helper rows
 pin the picker.
 
-### VND13-B5 · INFO → tests · S — three shapes the code handles by trace and no test runs end to end
+### VND13-B5 · INFO → tests · S — three shapes the code handles by trace and no test runs end to end · ✅ done
 
 - **The +8 head through the whole run:** ChildProperties 0x58 with the chain array at 0x38, then the FunctionFlags vote
   at 0xB8 (Atomic Heart, The Pathless).
@@ -252,12 +252,19 @@ pin the picker.
   The UProperty fixtures hard-code 0x48.
 - **Borderlands 4's FFieldClass:** Name at +0x00 with a non-name value at +0x08 and a pointer at +0x30.
 
-### VND13-B6 · INFO → comments · S — three comments say the wrong thing
+**Done** (`00a73c40`): all three run, green on arrival, as the trace said. The +8 head goes through offsets, a
+walk and the vote (+0xB8); 4.18's Children +0x38 and The Outer Worlds' +0x40 behind a SuperStruct; Borderlands 4's
+FFieldClass with every reading naming a *Property. Five mutants each turn one of them red.
+
+### VND13-B6 · INFO → comments · S — three comments say the wrong thing · ✅ done
 
 - `FSTRUCTPROP_STRUCT` in `Grimoire.h` says "FPROPERTY_OFFSET + 0x2C". The family derivation rounds up to 8.
 - `Ubel.cpp`'s note on the blind ElementSize derivation says that run can still validate. It always gives up.
   ✅ rewritten with `VND13-B2`, which removed the blind derivation.
 - The FFieldClass comment should say that only Name is read, because Borderlands 4 moves every other member.
+
+**Done**: the Ubel note with `VND13-B2`; the other two in `8978a7a4` (the `FSTRUCTPROP_STRUCT` and Genau notes
+say "rounded up to 8", and the FFieldClass note says Name is the one member DynOff has an offset for).
 
 ### VND13-B7 · INFO → tool · S — the diff tool's version guess misreads three configs
 
