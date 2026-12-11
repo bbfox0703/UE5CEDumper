@@ -217,6 +217,18 @@ constexpr const char* AURA_USERPICK_OWNER_PROPERTY = "Owner";
 constexpr uint32_t RF_CLASS_DEFAULT_OBJECT = 0x10;
 constexpr uint32_t RF_ARCHETYPE_OBJECT     = 0x20;
 
+// --- Live walk diagnostics ---
+// [LOG-NOISE-ALLSCALAR-STRUCT] 2026-12-11 Property types that hold no object, struct or container to drill into. A walk
+// whose fields all classify as scalar is a broken FFieldClass::Name only when their type names are NOT these: a struct
+// such as CollisionResponseContainer (enum bytes) or RichCurveKey is all-scalar for real, with every name resolved.
+constexpr const char* WALK_RECOGNISED_SCALAR_TYPES[] = {
+    "BoolProperty", "ByteProperty", "Int8Property", "Int16Property", "IntProperty", "Int64Property",
+    "UInt16Property", "UInt32Property", "UInt64Property", "FloatProperty", "DoubleProperty", "EnumProperty",
+    "NameProperty", "StrProperty", "TextProperty", "Utf8StrProperty", "AnsiStrProperty", "FieldPathProperty",
+    "DelegateProperty", "MulticastDelegateProperty", "MulticastInlineDelegateProperty",
+    "MulticastSparseDelegateProperty", "OptionalProperty",
+};
+
 // --- UObject offsets ---
 // UObjectBase layout: VTable(8) + Flags(4) + Index(4) + Class*(8) + FName(?) + Outer*(8)
 // Most offsets are stable, but Outer shifts when CasePreservingName is active (the

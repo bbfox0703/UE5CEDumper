@@ -8797,8 +8797,15 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
     // resolution is broken (FFieldClass::Name at the wrong offset), every field falls into
     // the classifier's catch-all Scalar branch, and the Live Walker shows no drill-down.
     // Loud beats silent — the failure is otherwise invisible except as "the tree looks wrong".
+    // [LOG-NOISE-ALLSCALAR-STRUCT] 2026-12-11 Broken resolution leaves names that are no property type; a struct whose
+    // fields mostly carry recognised scalar types (enum bytes, bit-field bools, floats) is all-scalar for real.
+    size_t recognisedScalar = 0;
+    for (const auto& f : result.fields)
+        for (const char* t : Grimoire::WALK_RECOGNISED_SCALAR_TYPES)
+            if (f.typeName == t) { ++recognisedScalar; break; }
     if (nObj == 0 && nStruct == 0 && nArray == 0 &&
-        static_cast<size_t>(nScalar) == result.fields.size() && result.fields.size() > 8) {
+        static_cast<size_t>(nScalar) == result.fields.size() && result.fields.size() > 8 &&
+        recognisedScalar * 2 < result.fields.size()) {
         Sein::Warn("WALK:perf",
             "All %zu fields of '%s' typed Scalar with no Obj/Struct/Array — property type "
             "resolution is probably broken (FFieldClass::Name=+0x%02X). Expect no drill-down.",
