@@ -29,6 +29,26 @@ builds ≤696 in
 
 -----
 
+## 2026-12-11 (build 3788) — Copy CE XML no longer gives Cheat Engine a chain it cannot follow; three log warnings gone `[CEXML-HANDLE-HOP]`
+
+- **A Cheat Engine table copied through a weak pointer or a delegate binding now works.** Such a field holds an
+  object number, not an address, so a pointer chain through it showed `??` in Cheat Engine (PUKEY GODDESS SHOT TRICK,
+  through `OnUpdatedAlcohol`). The DLL now marks every step Locate takes through one; the Live Walker marks a manual
+  drill through one the same way (a set `TOptional` of a weak pointer included). Copy CE XML then starts the chain at
+  the object that step reached, as an absolute address that lasts for this game session only, and the status line says
+  so. The Cheat Engine script that walks from GWorld refuses such a path instead of writing a broken one. Bookmarks keep
+  the mark. A chain that follows the handle on its own (a Lua symbol) is recorded in `docs/todo.md`.
+- **Three log warnings that reported nothing wrong are gone:** the same "only its class default object exists" answer
+  written every 2 seconds (a repeat is now a debug line; a new or changed answer still warns), a struct whose fields
+  really are all plain values reported as a broken type reader, and an emptied map that kept its memory reported as
+  unreadable.
+- **Tests:** red, then green for each; dll_helpers_test 4524, dll_core_test 2078, edel_target_test 643 (the array
+  and deep-struct handle edges each fail when their mark is removed); C# 8546 (1 skipped); 41 gates. Not yet seen on
+  the game.
+- AOT UI 66,772,992 bytes (sha256 38cb0e1acd6dfc4d...); UE5Dumper.dll 3,896,832 bytes (sha256 facdacde95aa36d2...).
+  The last size on record is build 3782's 62,980,608; builds 3783 to 3787 recorded none, and 3783 brought
+  Avalonia 12.2.1.
+
 ## 2026-12-11 (build 3787) — build.ps1 leaves no compiler server behind `[BUILD-SERVERS-2026-12-11]`
 
 - **Build script only; the tool itself is unchanged.** A build sometimes ended with "private TEMP for dotnet not
