@@ -43,7 +43,15 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-ACTOR = "DumperTest58Actor"
+# The fixture's classes carry its project name (DumperTest58Actor, DumperTest59Anchor, ...); main() sets it from
+# --project, or from --process's name before "-Win64".
+PROJECT = "DumperTest58"
+ACTOR = PROJECT + "Actor"
+
+
+def project_of(process):
+    """`DumperTest59-Win64-Shipping` -> `DumperTest59`; a Development process name is the project itself."""
+    return process.split("-", 1)[0]
 
 
 def say(s=""):
@@ -179,7 +187,7 @@ def l84_cold(a):
                                                                         MG.read_bytes(c, flag, 1).hex()))
         if obj0 != A or num != 1 or MG.read_bytes(c, flag, 1) != b"\x01":
             raise SystemExit("FIXTURE: +0x%X is not the seeded Opt_Struct_Set" % O)
-        r = c.request("find_instances", class_name="DumperTest58Anchor", exact_match=True, limit=10)
+        r = c.request("find_instances", class_name=PROJECT + "Anchor", exact_match=True, limit=10)
         anc = next((i for i in (r.get("instances") or []) if not i["name"].startswith("Default__")), None)
         X = int(anc["addr"], 16)
         with MG.Mutation(c, "L84 Opt_Struct_Set.Obj", A + O, 8) as mo:
@@ -251,10 +259,10 @@ def l84(a):
             # actor can never list them in either build. Point Obj at another LIVE object -- the level's
             # DumperTest58Anchor, a valid UObject, so a GC pass in between only marks it referenced -- and ask Find
             # Refs about THAT object across set / reset / restore. Obj is restored in `finally`.
-            r = c.request("find_instances", class_name="DumperTest58Anchor", exact_match=True, limit=10)
+            r = c.request("find_instances", class_name=PROJECT + "Anchor", exact_match=True, limit=10)
             anc = next((i for i in (r.get("instances") or []) if not i["name"].startswith("Default__")), None)
             if not anc:
-                raise SystemExit("FIXTURE: no live DumperTest58Anchor to retarget Obj at")
+                raise SystemExit("FIXTURE: no live %sAnchor to retarget Obj at" % PROJECT)
             X = int(anc["addr"], 16)
             say("RETARGET: Opt_Struct_Set.Obj (A+0x%X) -> %s @ 0x%X" % (O, anc["name"], X))
             with MG.Mutation(c, "L84 Opt_Struct_Set.Obj", A + O, 8,
@@ -325,9 +333,9 @@ def l86(a):
         if not size or foff + 8 != size:
             raise SystemExit("FIXTURE: OptTail layout size %d offset %d -- the optional is not the last 8 bytes"
                              % (size, foff))
-        r = c.request("find_instances", class_name="DumperTest58OptTail", exact_match=True, limit=500000)
+        r = c.request("find_instances", class_name=PROJECT + "OptTail", exact_match=True, limit=500000)
         ins = [i for i in (r.get("instances") or []) if not i["name"].startswith("Default__")]
-        say("live UDumperTest58OptTail instances: %d" % len(ins))
+        say("live U%sOptTail instances: %d" % (PROJECT, len(ins)))
         h = k.OpenProcess(0x0400, False, pid)
         try:
             edge = {i["addr"].lower() for i in ins if edge_of(h, k, int(i["addr"], 16) + foff)}
@@ -360,7 +368,12 @@ def main():
     ap.add_argument("--retarget", action="store_true",
                     help="l84: also point Opt_Struct_Set.Obj at the live DumperTest58Anchor (restored) so Find Refs, "
                          "which suppresses owner == target, can list it")
+    ap.add_argument("--project", default=None,
+                    help="the fixture's project name, which prefixes its classes (default: --process before '-')")
     a = ap.parse_args()
+    global PROJECT, ACTOR
+    PROJECT = a.project or project_of(a.process)
+    ACTOR = PROJECT + "Actor"
     return {"l82": l82, "l84": l84, "l86": l86}[a.phase](a)
 
 
