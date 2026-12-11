@@ -1190,6 +1190,11 @@ inline int PickUFieldNextOffset(const int* offs, const int* hops, int n) {
     return -1;
 }
 
+inline int PickUFieldNextOffsetOwned(const int* offs, const int* hops, const int* owned, int n) {
+    (void)owned;
+    return PickUFieldNextOffset(offs, hops, n);
+}
+
 // === UFunction's tail behind FunctionFlags: NumParms (u8) / ParmsSize (u16) / ReturnValueOffset ===
 //
 // [A2-UFUNC-TAIL-4X] These three do NOT sit at a flat +4/+6/+8 on every version: RE-UE4SS's

@@ -6669,13 +6669,15 @@ int main() {
         const bool     svFPropU = DynOff::bUseFProperty;
         const int      svNextU  = DynOff::UFIELD_NEXT;
         const int      svChildU = DynOff::USTRUCT_CHILDREN;
+        const int      svOuterU = DynOff::UOBJECT_OUTER;
         const uint32_t svVerU   = g_cachedUEVersion;
         DynOff::bCasePreservingName = false;
+        DynOff::UOBJECT_OUTER       = 0x20;
         DynOff::bUseFProperty       = true;
         g_cachedUEVersion           = 425;
         DynOff::USTRUCT_CHILDREN    = 0x50;   // the fork's Children: +8, like every key after UObject
 
-        enum { bMeta, bFnCls, bKsl, bFA, bFB, bFC, kUB };
+        enum { bMeta, bFnCls, bKsl, bFA, bFB, bFC, bGX, bGY, kUB };
         alignas(16) static uint8_t ufB[kUB][0x200] = {};
         auto A     = [&](int b) { return reinterpret_cast<uintptr_t>(ufB[b]); };
         auto putP  = [](uint8_t* b, int off, uintptr_t v) { memcpy(b + off, &v, sizeof(v)); };
@@ -6690,6 +6692,7 @@ int main() {
             for (int i = 0; i < 3; ++i) {
                 putP(ufB[fn[i]], Grimoire::OFF_UOBJECT_CLASS, A(bFnCls));
                 put32(ufB[fn[i]], Grimoire::OFF_UOBJECT_NAME, uFA + i);
+                putP(ufB[fn[i]], DynOff::UOBJECT_OUTER, A(bKsl));      // a class's functions are its own
                 if (nextOff != 0x28) putP(ufB[fn[i]], 0x28, A(bKsl));   // the fork's extra member: a pointer, not a Function
                 if (i < 2) putP(ufB[fn[i]], nextOff, A(fn[i + 1]));
             }
@@ -6717,6 +6720,20 @@ int main() {
         check("UFIELDNEXT ⭐: at the measured offset the walk sees all three functions",
               atProbed == 3, std::to_string(atProbed).c_str());
 
+        // [VND13-B4] The fork's +0x28 member as a link into ANOTHER class's functions, which chain on at +0x28 too:
+        // two Function hops at the default, but none of them KismetSystemLibrary's. The class's own chain is at +0x30.
+        build(0x30);
+        putP(ufB[bFA], 0x28, A(bGX));
+        for (int g : { bGX, bGY }) {
+            putP(ufB[g], Grimoire::OFF_UOBJECT_CLASS, A(bFnCls));
+            put32(ufB[g], Grimoire::OFF_UOBJECT_NAME, uFC);
+            putP(ufB[g], DynOff::UOBJECT_OUTER, A(bMeta));
+        }
+        putP(ufB[bGX], 0x28, A(bGY));
+        const int sib = Genau::ProbeUFieldNextFProperty();
+        check("VND13-B4 ⭐: a +0x28 link through another class's functions loses to the class's own chain at +0x30",
+              sib == 0x30, std::to_string(sib).c_str());
+
         // The stock shape keeps the default, and a class with no chain measures nothing.
         build(0x28);
         check("UFIELDNEXT control: a stock chain measures the default 0x28", Genau::ProbeUFieldNextFProperty() == 0x28);
@@ -6729,6 +6746,7 @@ int main() {
         DynOff::bUseFProperty       = svFPropU;
         DynOff::UFIELD_NEXT         = svNextU;
         DynOff::USTRUCT_CHILDREN    = svChildU;
+        DynOff::UOBJECT_OUTER       = svOuterU;
         g_cachedUEVersion           = svVerU;
     }
 

@@ -8456,6 +8456,23 @@ static void Test_UFieldNextFProperty() {
     {   const int hops[] = { 2, 3, 0, 0, 0, 0 };
         EXPECT("VND583-02: two candidates chain -> the earlier (the default) wins",
                DynOff::PickUFieldNextOffset(offs, hops, 6) == 0x28); }
+
+    // [VND13-B4] The FProperty probe also counts the hops whose function's Outer is the class walked.
+    {   const int hops[] = { 2, 3, 0, 0, 0, 0 }, owned[] = { 0, 3, 0, 0, 0, 0 };
+        EXPECT("VND13-B4 ⭐: a chain through another class's functions loses to the class's own, though it comes first",
+               DynOff::PickUFieldNextOffsetOwned(offs, hops, owned, 6) == 0x30); }
+    {   const int hops[] = { 3, 3, 0, 0, 0, 0 }, owned[] = { 3, 3, 0, 0, 0, 0 };
+        EXPECT("VND13-B4: two chains through the class's own functions -> the earlier (the default) wins",
+               DynOff::PickUFieldNextOffsetOwned(offs, hops, owned, 6) == 0x28); }
+    {   const int hops[] = { 3, 2, 0, 0, 0, 0 }, owned[] = { 1, 2, 0, 0, 0, 0 };
+        EXPECT("VND13-B4 ⭐: more owned hops win over more hops",
+               DynOff::PickUFieldNextOffsetOwned(offs, hops, owned, 6) == 0x30); }
+    {   const int hops[] = { 0, 3, 0, 0, 0, 0 }, owned[] = { 0, 0, 0, 0, 0, 0 };
+        EXPECT("VND13-B4: no hop's Outer is readable as the class -> the first chain, as before",
+               DynOff::PickUFieldNextOffsetOwned(offs, hops, owned, 6) == 0x30); }
+    {   const int hops[] = { 1, 0, 0, 0, 0, 0 }, owned[] = { 1, 0, 0, 0, 0, 0 };
+        EXPECT("VND13-B4: one owned hop is still no chain -> -1",
+               DynOff::PickUFieldNextOffsetOwned(offs, hops, owned, 6) == -1); }
 }
 
 // [VND583-03] alignof(FName) is 8 on non-case-preserving UE 4.11-4.21 (a union with
