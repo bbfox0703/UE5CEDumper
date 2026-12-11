@@ -16,6 +16,7 @@ internal static class UeProcessDetector
     {
         "CrashReportClient.exe", "UnrealEditor.exe", "UE4Editor.exe",
         "UnrealFrontend.exe", "UnrealCEFSubProcess.exe", "EpicWebHelper.exe",
+        "EOSOverlayRenderer-Win64-Shipping.exe",
         "UE5DumpUI.exe",
     };
 
