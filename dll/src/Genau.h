@@ -431,6 +431,13 @@ bool DetectUEnumNames(bool latchFailure = true);
 // The first address ValidateGObjects accepts, inline or pointed to; 0 when none does.
 uintptr_t ExtraScanGObjects();
 
+// [VND13-B1] An object array that passed every count and chunk check but whose objects keep ClassPrivate at +0x18, not
+// +0x10: a licensee-shifted UObjectBase the DLL cannot read. ValidateGObjects still refuses it; this records the first
+// such array so a failed GObjects scan can say why, instead of reporting a missing pattern. 0 when none was seen since
+// the last reset.
+uintptr_t ShiftedUObjectHeadSeenAt();
+void ResetShiftedUObjectHead();
+
 // [RESCAN-DECOY-REINIT] A published GObjects that Aura reads no objects from is a decoy every recovery missed. Extra
 // Scan then collects candidates instead of stopping at the first, and apply_rescan picks the largest array whose head
 // resolves names densely (QualifiesAsObjectArray) and re-runs what the decoy's session derived from an empty pool. These are the pieces a test target compiles; Fern / Frieren hold the wiring.

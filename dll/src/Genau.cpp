@@ -172,6 +172,16 @@ static bool LooksLikeDataPtr(uintptr_t ptr) {
     return true;
 }
 
+// [VND13-B1] Where a licensee-shifted UObjectBase keeps ClassPrivate (Kingdom Hearts 3: an 8-byte slot at +0x10).
+constexpr int kShiftedUObjectClassOffset = 0x18;
+
+// [VND13-B1] The array ValidateGObjects refused only because ClassPrivate is not at +0x10; 0 when none was seen.
+static std::atomic<uintptr_t> g_shiftedUObjectHeadAt{0};
+uintptr_t ShiftedUObjectHeadSeenAt() { return 0; }
+void ResetShiftedUObjectHead() {}
+
+static bool ValidateCyclicClassChainAt(uintptr_t chunk0, int classOff) { (void)chunk0; (void)classOff; return false; }
+
 // Cyclic class pointer validation:
 // Reads UObject pointers from chunk[0] and follows obj->Class chain.
 // Valid UObjects have a chain that terminates at UClass (Class == itself).

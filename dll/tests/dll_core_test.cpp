@@ -15479,6 +15479,75 @@ int main() {
         Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);   // the main fixture, for any later block
     }
 
+    // -- VND13-B1 -- a licensee-shifted UObjectBase is refused, and the refusal says why ------------------------------
+    //
+    // [VND13-B1] Kingdom Hearts 3 (UE 4.17, RE-UE4SS's MemberVariableLayout.ini): an 8-byte licensee slot at +0x10,
+    // ClassPrivate +0x18, NamePrivate +0x20, Outer +0x28. The array itself is stock, so it passes every count check and
+    // only the class chain fails. A flat FFixedUObjectArray (Objects, Max, Num), as 4.17 has.
+    {
+        blk("VND13-B1 - a shifted UObjectBase head is refused and recorded; a stock head is accepted and not recorded");
+        constexpr int kItems = 64, kItem = 24;
+        auto buildFlat = [&](std::vector<uint8_t>& objs, std::vector<uint8_t>& cls, std::vector<uint8_t>& items,
+                             std::vector<uint8_t>& hdr, int classOff, uintptr_t slot10) {
+            objs.assign(static_cast<size_t>(kItems) * 0x40, 0);
+            cls.assign(0x40, 0);
+            items.assign(static_cast<size_t>(kItems) * kItem, 0);
+            hdr.assign(0x40, 0);
+            const uintptr_t c = reinterpret_cast<uintptr_t>(cls.data());
+            memcpy(cls.data() + classOff, &c, 8);                     // the UClass's own ClassPrivate is itself
+            if (classOff != 0x10) memcpy(cls.data() + 0x10, &slot10, 8);
+            for (int i = 0; i < kItems; ++i) {
+                uint8_t* o = objs.data() + static_cast<size_t>(i) * 0x40;
+                memcpy(o + classOff, &c, 8);
+                if (classOff != 0x10) memcpy(o + 0x10, &slot10, 8);
+                const int32_t name = 1;
+                memcpy(o + classOff + 8, &name, 4);
+                const uintptr_t oa = reinterpret_cast<uintptr_t>(o);
+                memcpy(items.data() + static_cast<size_t>(i) * kItem, &oa, 8);
+            }
+            const uintptr_t it = reinterpret_cast<uintptr_t>(items.data());
+            const int32_t num = 0x4000, max = 0x20000;
+            memcpy(hdr.data() + 0x00, &it, 8);
+            memcpy(hdr.data() + 0x08, &max, 4);
+            memcpy(hdr.data() + 0x0C, &num, 4);
+        };
+        std::vector<uint8_t> objs, cls, items, hdr;
+        // The licensee slot holds a heap pointer to plain data in one run and 0 in the other: neither may pass as
+        // ClassPrivate, and neither may stop the +0x18 reading.
+        static uint8_t plain[0x40] = {};
+        for (const uintptr_t slot : { reinterpret_cast<uintptr_t>(plain), uintptr_t{0} }) {
+            const std::string tag = slot ? " (a data pointer at +0x10)" : " (0 at +0x10)";
+            buildFlat(objs, cls, items, hdr, 0x18, slot);
+            const uintptr_t B = reinterpret_cast<uintptr_t>(hdr.data());
+            const uintptr_t firstItem = reinterpret_cast<uintptr_t>(items.data());
+            check(("VND13-B1 control: the class chain at +0x10 fails on a KH3 head" + tag).c_str(),
+                  !Genau::ValidateCyclicClassChain(firstItem));
+            check(("VND13-B1 ⭐: the class chain at +0x18 holds on a KH3 head" + tag).c_str(),
+                  Genau::ValidateCyclicClassChainAt(firstItem, 0x18));
+            Genau::ResetShiftedUObjectHead();
+            check(("VND13-B1 ⭐: Genau still refuses the KH3 array" + tag).c_str(), !Genau::ValidateGObjects(B));
+            check(("VND13-B1 ⭐: ...and records it as a shifted UObjectBase" + tag).c_str(),
+                  Genau::ShiftedUObjectHeadSeenAt() == B);
+        }
+
+        // Stock head: Class +0x10, Name +0x18. Accepted; nothing recorded, because +0x18 is NamePrivate and is no class
+        // chain.
+        buildFlat(objs, cls, items, hdr, 0x10, 0);
+        const uintptr_t S = reinterpret_cast<uintptr_t>(hdr.data());
+        Genau::ResetShiftedUObjectHead();
+        check("VND13-B1 control: a stock head still validates", Genau::ValidateGObjects(S));
+        check("VND13-B1 control: ...and records no shifted head", Genau::ShiftedUObjectHeadSeenAt() == 0);
+        check("VND13-B1 control: the class chain at +0x18 fails on a stock head (NamePrivate is there)",
+              !Genau::ValidateCyclicClassChainAt(reinterpret_cast<uintptr_t>(items.data()), 0x18));
+
+        // A plain refusal -- no class chain at either offset -- records nothing, so "not found" keeps meaning not found.
+        std::fill(objs.begin(), objs.end(), uint8_t{0});
+        Genau::ResetShiftedUObjectHead();
+        check("VND13-B1 control: an array of objects with no class chain is refused", !Genau::ValidateGObjects(S));
+        check("VND13-B1 control: ...and records no shifted head", Genau::ShiftedUObjectHeadSeenAt() == 0);
+        Genau::ResetShiftedUObjectHead();
+    }
+
     // -- UE58-ADJ10 -- 0x10 below a UE 5.8 FUObjectArray is not GObjects; every shape validates as before around it ----
     //
     // [UE58-ADJ10-WRONG-ANCHOR] UE 5.8 puts ObjObjects at the FUObjectArray base: Objects +0x00, NumElements +0x08,
