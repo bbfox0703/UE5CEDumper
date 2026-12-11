@@ -7275,10 +7275,12 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                 ++read;
                             }
                             Sein::Debug("WALK:MapP", "Read %d/%d map entries for '%s' (skipped %d unallocated)", read, fv.mapCount, fi.Name.c_str(), skipped);
-                        } else if (fv.mapCount > 0 || sa.Data != 0) {
+                        } else if (fv.mapCount > 0) {
                             // Only warn when the map *should* have been readable. An empty
                             // TMap (count=0, Data=null) is a normal default-initialised state,
                             // not a walker failure — silencing those drowned out real cases.
+                            // [LOG-NOISE-EMPTY-MAP-SLACK] 2026-12-11 So is count=0 with Data set: a
+                            // map emptied by Reset() or Empty(slack) keeps its allocation.
                             Sein::Warn("WALK:MapP", "Cannot read map elements for '%s': count=%d Data=0x%llX KeySz=%d ValSz=%d",
                                 fi.Name.c_str(), fv.mapCount, (unsigned long long)sa.Data, fv.mapKeySize, fv.mapValueSize);
                         }
