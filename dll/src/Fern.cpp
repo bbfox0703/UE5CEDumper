@@ -20,6 +20,7 @@
 #include "Macht.h"
 #include "Genau.h"
 #include "Aura.h"
+#include "GraphPathJson.h"   // one path step as the pipe sends it
 #include "Serie.h"
 #include "Ubel.h"
 #include "Flamme.h"
@@ -6767,21 +6768,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["duration_ms"]         = path.durationMs;
 
             json steps = json::array();
-            for (const auto& s : path.steps) {
-                json sj;
-                sj["from"]          = Renge::AddrToStr(s.fromObj);
-                sj["to"]            = Renge::AddrToStr(s.toObj);
-                sj["field_offset"]  = s.fieldOffset;
-                sj["field_name"]    = s.fieldName;
-                sj["field_type"]    = s.fieldType;
-                if (!s.innerType.empty()) sj["inner_type"] = s.innerType;
-                sj["element_index"] = s.elementIndex;
-                if (s.elemStride > 0)      sj["elem_stride"]       = s.elemStride;
-                if (s.elemValueOffset > 0) sj["elem_value_offset"] = s.elemValueOffset;
-                sj["to_name"]       = s.toName;
-                sj["to_class"]      = s.toClassName;
-                steps.push_back(sj);
-            }
+            for (const auto& s : path.steps) steps.push_back(Aura::GraphPathStepToJson(s));
             data["steps"] = steps;
             return Renge::MakeResponse(id, data).dump();
         }

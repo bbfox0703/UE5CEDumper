@@ -28,6 +28,7 @@
 #include "../src/Lineal.h"  // UE5.7+ packed FUObjectItem reconstruction (Reconstruct/Encode)
 #include "../src/Neu.h"     // UEnum::Names layout parse (legacy TArray vs UE5.6+ FNameData)
 #include "../src/GraphPath.h"   // Pure BFS shortest-path core ("Locate in GWorld")
+#include "../src/GraphPathJson.h"   // One path step as the pipe sends it
 #include "../src/VersionNeedleScan.h"  // Gated UE-version needle sweep
 #include "../src/Solitar.h"     // GodMode FBoolProperty bit write (ApplyBoolBit, header-inline)
 #include "../src/Grimoire.h"    // DynOff FFieldClass::Name probe (UE5.8 virtual-dtor shift)
@@ -5900,6 +5901,7 @@ struct MockEdge {
     int32_t     elem;
     int32_t     stride;
     int32_t     valOff;
+    bool        handle;
 };
 
 struct MockGraph {
@@ -5907,9 +5909,9 @@ struct MockGraph {
     void add(uintptr_t from, uintptr_t to, int32_t off = 0,
              std::string name = "f", std::string type = "ObjectProperty",
              std::string inner = "", int32_t elem = -1,
-             int32_t stride = 0, int32_t valOff = 0) {
+             int32_t stride = 0, int32_t valOff = 0, bool handle = false) {
         adj[from].push_back({to, off, std::move(name), std::move(type), std::move(inner),
-                             elem, stride, valOff});
+                             elem, stride, valOff, handle});
     }
 };
 
@@ -5918,7 +5920,7 @@ struct MockGraph {
         auto it = (g).adj.find(node);                                                       \
         if (it == (g).adj.end()) return;                                                    \
         for (const auto& e : it->second)                                                    \
-            if (emit(e.to, e.off, e.name, e.type, e.inner, e.elem, e.stride, e.valOff)) return; \
+            if (emit(e.to, e.off, e.name, e.type, e.inner, e.elem, e.stride, e.valOff, e.handle)) return; \
     }
 
 static auto kNeverAbort = [] { return false; };
@@ -5936,6 +5938,32 @@ static void Test_GraphPath_DirectChild() {
     EXPECT("direct child step toObj", r.steps.size() == 1 && r.steps[0].toObj == 0x2000ull);
     EXPECT("direct child step offset", r.steps.size() == 1 && r.steps[0].fieldOffset == 0x40);
     EXPECT("direct child step name", r.steps.size() == 1 && r.steps[0].fieldName == "Target");
+}
+
+// [CEXML-HANDLE-HOP] 2026-12-11 A path through a delegate binding or a weak pointer must say so, or the UI turns
+// it into a CE chain that dereferences an object index. The flag rides the edge into the step and onto the pipe.
+static void Test_GraphPath_HandleEdgeReachesTheStepAndThePipe() {
+    MockGraph g;
+    g.add(0x1000, 0x2000, 0x340, "DrinkerStatus");
+    g.add(0x2000, 0x3000, 0xD0, "OnUpdatedAlcohol", "ArrayProperty", "MulticastInlineDelegateProperty", 0,
+          0, 0, /*handle*/ true);
+    auto r = Aura::BfsShortestObjectPath(0x1000ull, 0x3000ull, 5, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("handle path found in 2 hops", r.found && r.steps.size() == 2);
+    EXPECT("control: a plain pointer edge is not a handle", r.steps.size() == 2 && !r.steps[0].viaHandle);
+    EXPECT("HANDLE ⭐: the delegate-binding step says it went through a handle",
+           r.steps.size() == 2 && r.steps[1].viaHandle);
+
+    Aura::GraphPathStep plain, handle;
+    plain.fromObj = 0x1000; plain.toObj = 0x2000; plain.fieldOffset = 0x340;
+    plain.fieldName = "DrinkerStatus"; plain.fieldType = "ObjectProperty";
+    handle = plain;
+    handle.viaHandle = true;
+    const auto pj = Aura::GraphPathStepToJson(plain);
+    const auto hj = Aura::GraphPathStepToJson(handle);
+    EXPECT("control: the step JSON keeps its keys", pj.value("field_offset", 0) == 0x340
+           && pj.value("field_name", std::string()) == "DrinkerStatus" && pj.value("from", std::string()) != "");
+    EXPECT("control: a plain step sends no via_handle key", !pj.contains("via_handle"));
+    EXPECT("HANDLE ⭐: a handle step sends via_handle=true", hj.value("via_handle", false));
 }
 
 static void Test_GraphPath_RootEqualsTarget() {
@@ -13744,6 +13772,7 @@ int main() {
     RUN(Test_GraphPath_ContainerEdgePreserved);
     RUN(Test_GraphPath_MapSetElementGeometryRoundTrip);
     RUN(Test_GraphPath_Reconstruction);
+    RUN(Test_GraphPath_HandleEdgeReachesTheStepAndThePipe);
 
     // Solitar GodMode — FBoolProperty single-bit read-modify-write
     RUN(Test_Solitar_ApplyBoolBit);

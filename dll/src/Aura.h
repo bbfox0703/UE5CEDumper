@@ -716,6 +716,7 @@ struct OutgoingPtr {
     int32_t     elementIndex    = -1;   // >= 0 marks a container element edge
     int32_t     elemStride      = 0;
     int32_t     elemValueOffset = 0;
+    bool        viaHandle       = false;  // see GraphEdge::viaHandle
 };
 
 // Collect EVERY outgoing object pointer of `obj` (direct Object/Class/Interface,

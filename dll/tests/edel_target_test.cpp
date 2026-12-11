@@ -2407,6 +2407,11 @@ static void BlockFix() {
         check("FIX.03 edges: Hero_C gives Enemy_W through the weak 'LockedOnTarget' at 0x210",
               weak && EdgeIs(*weak, g_enemyW, FxOff::kLockedOnTarget, "LockedOnTarget", kNoElement),
               EdgesStr(cand, cand.size()));
+        // [CEXML-HANDLE-HOP] 2026-12-11 The weak slot holds an index and a serial, not Enemy_W's address.
+        check("FIX.03 edges: control -- Hero_C's direct 'LockOn.CurrentTarget' edge is not a handle",
+              nested && !nested->viaHandle, EdgesStr(cand, cand.size()));
+        check("FIX.03 edges HANDLE ⭐: Hero_C's weak 'LockedOnTarget' edge says it went through a handle",
+              weak && weak->viaHandle, EdgesStr(cand, cand.size()));
     }
 
     // FIX.04: the scan's pick for each pool variant; each one, and Tot, put back after.

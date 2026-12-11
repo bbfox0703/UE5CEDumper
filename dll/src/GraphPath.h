@@ -20,11 +20,13 @@
 //   neighborFn(uintptr_t node, auto&& emit)
 //     enumerate `node`'s outgoing object-pointer edges, calling
 //       emit(child, fieldOffset, fieldName, fieldType, innerType, elementIndex,
-//            elemStride, elemValueOffset)
+//            elemStride, elemValueOffset, viaHandle)
 //     for each. `elemStride`/`elemValueOffset` describe a container element's
 //     geometry (stride between elements in the Data buffer + the followed
 //     pointer's within-element offset) so a Map/Set element hop can be split into
 //     container+element CE derefs; both are 0 for direct/non-element edges.
+//     `viaHandle` is true when the slot holds a handle the dumper resolved (an
+//     FWeakObjectPtr's index + serial, a delegate binding), not the child's address.
 //     `emit` returns true when the search wants to STOP (target
 //     found or the visited cap was hit) — neighborFn MUST stop enumerating
 //     and return promptly when emit returns true. The visited-set check
@@ -54,6 +56,9 @@ struct GraphEdge {
     int32_t     elementIndex = -1;   // -1 = direct field; >=0 array/map/set element (sparse idx)
     int32_t     elemStride   = 0;    // element stride in the container Data buffer (8 obj-array, pairStride map, elemStride set; 0 = n/a)
     int32_t     elemValueOffset = 0; // within-element offset of the followed ptr (map value); 0 for array/set/map-key
+    // [CEXML-HANDLE-HOP] 2026-12-11 The slot holds a handle, not an address, so no pointer chain can
+    // dereference it: a consumer that turns the path into offsets must stop or re-root here.
+    bool        viaHandle    = false;
 };
 
 // One step of the resolved path: parent --edge--> child.
@@ -67,6 +72,7 @@ struct GraphPathStep {
     int32_t     elementIndex = -1;
     int32_t     elemStride   = 0;    // see GraphEdge — element geometry for Map/Set split
     int32_t     elemValueOffset = 0;
+    bool        viaHandle    = false;  // see GraphEdge
     // Resolved lazily by the live wrapper for path nodes only (empty in the
     // pure core / tests).
     std::string toName;
@@ -133,7 +139,7 @@ inline GraphPathResult BfsShortestObjectPath(uintptr_t root, uintptr_t target,
         neighborFn(obj, [&](uintptr_t child, int32_t fieldOffset,
                             const std::string& fieldName, const std::string& fieldType,
                             const std::string& innerType, int32_t elementIndex,
-                            int32_t elemStride, int32_t elemValueOffset) -> bool {
+                            int32_t elemStride, int32_t elemValueOffset, bool /*viaHandle*/) -> bool {
             if (!child) return false;
             if (visited.find(child) != visited.end()) return false;  // seen — no retain, no copy
             if (static_cast<int32_t>(visited.size()) >= maxVisited) { capHit = true; stop = true; return true; }

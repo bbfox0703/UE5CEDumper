@@ -4964,7 +4964,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
 
 // Enumerate every outgoing object-pointer edge of `obj`. For each child,
 // invokes emit(child, fieldOffset, fieldName, fieldType, innerType, elementIndex,
-//              elemStride, elemValueOffset)
+//              elemStride, elemValueOffset, viaHandle)
 // and returns immediately once emit returns true (target found / cap hit).
 // elemStride/elemValueOffset describe a container element's geometry (stride in
 // the Data buffer + the followed pointer's within-element offset) so a Map/Set
@@ -4992,14 +4992,14 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
         uintptr_t ptr = 0;
         if (!OptionalGateOpen(obj + pfe.offset, pfe.setFlagOffset)
             || !Macht::ReadSafe(obj + pfe.offset, ptr) || !ptr) continue;
-        if (emit(ptr, pfe.offset, pfe.name, pfe.typeName, kEmpty, -1, 0, 0)) return;
+        if (emit(ptr, pfe.offset, pfe.name, pfe.typeName, kEmpty, -1, 0, 0, false)) return;
     }
     // --- Weak/Soft/Lazy single fields (FWeakObjectPtr at field+0) ---
     for (const auto& wpe : meta.weakLikePointers) {
         uintptr_t r = OptionalGateOpen(obj + wpe.offset, wpe.setFlagOffset)
             ? ResolveWeakAt(obj + wpe.offset + wpe.payloadOffset) : 0;
         if (!r) continue;
-        if (emit(r, wpe.offset, wpe.name, wpe.typeName, kEmpty, -1, 0, 0)) return;
+        if (emit(r, wpe.offset, wpe.name, wpe.typeName, kEmpty, -1, 0, 0, false)) return;
     }
     // --- TArray<UObject*> / TArray<UClass*> (8-byte stride) ---
     for (const auto& oae : meta.objectArrays) {
@@ -5011,7 +5011,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             if (!buf[e]) continue;
             // Object/class arrays use the implicit 8-byte pointer stride — the UI
             // hardcodes it, so stride/valueOffset are not carried (0,0).
-            if (emit(buf[e], oae.offset, oae.name, kArrayProp, oae.innerType, e, 0, 0)) return;
+            if (emit(buf[e], oae.offset, oae.name, kArrayProp, oae.innerType, e, 0, 0, false)) return;
         }
     }
     // --- TArray<FScriptInterface> (16-byte stride, ptr at elem+0) ---
@@ -5023,7 +5023,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             if (!Macht::ReadSafe(arr.Data + static_cast<int64_t>(e) * 16, ptr) || !ptr) continue;
             // FScriptInterface is a 16-byte slot with the object pointer at elem+0,
             // so the hop IS splittable: stride 16, value offset 0.
-            if (emit(ptr, iae.offset, iae.name, kArrayProp, kIfaceProp, e, 16, 0)) return;
+            if (emit(ptr, iae.offset, iae.name, kArrayProp, kIfaceProp, e, 16, 0, false)) return;
         }
     }
     // --- TArray<FWeak/Soft/Lazy ObjectPtr> (FWeakObjectPtr at elem+0) ---
@@ -5034,7 +5034,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             uintptr_t r = ResolveWeakAt(arr.Data + static_cast<int64_t>(e) * wae.elemStride
                                         + wae.elemWeakOffset);
             if (!r) continue;
-            if (emit(r, wae.offset, wae.name, kArrayProp, wae.innerType, e, 0, 0)) return;
+            if (emit(r, wae.offset, wae.name, kArrayProp, wae.innerType, e, 0, 0, false)) return;
         }
     }
     // --- TMap<UObject*, V> / TMap<K, UObject*> (allocated slots only) ---
@@ -5047,12 +5047,12 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             if (ome.keyIsObject) {
                 uintptr_t kp = 0;
                 if (Macht::ReadSafe(pair, kp) && kp)
-                    if (emit(kp, ome.offset, ome.name + ".Key", kMapProp, ome.innerLabel, e, ome.pairStride, 0)) return;
+                    if (emit(kp, ome.offset, ome.name + ".Key", kMapProp, ome.innerLabel, e, ome.pairStride, 0, false)) return;
             }
             if (ome.valueIsObject) {
                 uintptr_t vp = 0;
                 if (Macht::ReadSafe(pair + ome.valueOffset, vp) && vp)
-                    if (emit(vp, ome.offset, ome.name + ".Value", kMapProp, ome.innerLabel, e, ome.pairStride, ome.valueOffset)) return;
+                    if (emit(vp, ome.offset, ome.name + ".Value", kMapProp, ome.innerLabel, e, ome.pairStride, ome.valueOffset, false)) return;
             }
         }
     }
@@ -5064,7 +5064,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
             uintptr_t ptr = 0;
             if (!Macht::ReadSafe(sa.Data + static_cast<int64_t>(e) * ose.elemStride, ptr) || !ptr) continue;
-            if (emit(ptr, ose.offset, ose.name, kSetProp, ose.elemTypeName, e, ose.elemStride, 0)) return;
+            if (emit(ptr, ose.offset, ose.name, kSetProp, ose.elemTypeName, e, ose.elemStride, 0, false)) return;
         }
     }
 
@@ -5130,7 +5130,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
                     if (!OptionalGateOpen(structBase + pfe.offset, pfe.setFlagOffset)
                         || !Macht::ReadSafe(structBase + pfe.offset, ptr) || !ptr) continue;
                     if (emit(ptr, cfe.offset, cfe.name + sides[s].suffix,
-                             fieldType, kStructProp, e, cfe.stride, sides[s].within + pfe.offset))
+                             fieldType, kStructProp, e, cfe.stride, sides[s].within + pfe.offset, false))
                         return;
                 }
                 // Weak/soft/lazy single pointers in the element struct.
@@ -5139,7 +5139,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
                         ? ResolveWeakAt(structBase + wpe.offset + wpe.payloadOffset) : 0;
                     if (!r) continue;
                     if (emit(r, cfe.offset, cfe.name + sides[s].suffix,
-                             fieldType, kStructProp, e, cfe.stride, sides[s].within + wpe.offset))
+                             fieldType, kStructProp, e, cfe.stride, sides[s].within + wpe.offset, false))
                         return;
                 }
             }
@@ -5157,7 +5157,7 @@ void CollectOutgoingObjectPtrs(uintptr_t obj, std::vector<OutgoingPtr>& out,
     EnumerateOutgoingObjectPtrs(obj,
         [&](uintptr_t child, int32_t ptrOff, const std::string& ptrName,
             const std::string& ptrType, const std::string& innerType,
-            int32_t elemIdx, int32_t elemStride, int32_t elemValueOffset) -> bool {
+            int32_t elemIdx, int32_t elemStride, int32_t elemValueOffset, bool /*viaHandle*/) -> bool {
             OutgoingPtr e;
             e.target          = child;
             e.fieldOffset     = ptrOff;
@@ -10020,7 +10020,8 @@ void AppendOwnedSubObjectLeaves(uintptr_t actor, bool wantByte,
         EnumerateOutgoingObjectPtrs(cur.obj,
             [&](uintptr_t child, int32_t /*ptrOff*/, const std::string& ptrName,
                 const std::string& /*ptrType*/, const std::string& /*innerType*/,
-                int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/) -> bool {
+                int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/,
+                bool /*viaHandle*/) -> bool {
                 if (leaves.size() >= leafCap || subCount >= kMaxOwnedSubs) return true;  // stop
                 if (!child || seen.count(child)) return false;
                 if (!IsOwnedBy(child, actor, /*maxHops*/ kMaxOwnDepth)) return false;
@@ -10194,7 +10195,8 @@ std::vector<RelatedObject> GetRelatedObjects(uintptr_t target, int32_t maxResult
         EnumerateOutgoingObjectPtrs(cur.obj,
             [&](uintptr_t child, int32_t ptrOff, const std::string& ptrName,
                 const std::string& /*ptrType*/, const std::string& /*innerType*/,
-                int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/) -> bool {
+                int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/,
+                bool /*viaHandle*/) -> bool {
                 // Bound REJECTED iterations too (a huge non-owned container would
                 // otherwise spin without ever advancing the add-caps).
                 if (++visited > kMaxVisited) { st.visitCapHit = true; return true; }   // stop enumerating
