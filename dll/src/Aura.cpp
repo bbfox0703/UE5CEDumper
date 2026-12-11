@@ -2278,6 +2278,38 @@ struct InstanceWalk {
     bool preferExact = false;  // a live object of the named class itself before a subclass's met first
     bool skipGarbage = false;  // pass over a destroyed object GC has not collected yet
 };
+
+// [LOG-NOISE-CDO-POLL] 2026-12-11 Some callers ask the same question on every UI poll (the Debug Camera state read
+// behind get_holds, every two seconds). An answer is worth its level the first time and whenever it changes; the same
+// answer again is a DEBUG line, or a Shipping title's CDO-only answer at WARN buries every real warning. Keyed per
+// caller and question, so one caller's repeat never quiets another's first answer.
+using PickLogFn = void (*)(const char*, const char*, ...);
+std::mutex s_pickAnswerMu;
+std::unordered_map<std::string, std::pair<int, uintptr_t>> s_lastPickAnswer;   // answer kind, object
+// An answer kind no UserPick value has: objects of a subclass exist but none answers. It returns None like "not found",
+// and must not read as a repeat of it.
+constexpr int kAnswerSubclassOnly = -1;
+}
+
+// `level` when the answer is new for this caller and question, Sein::Debug when it repeats the last one. Records it.
+static PickLogFn PickLogLevel(PickLogFn level, const InstanceWalk& how, const std::string& className, int answer,
+                              uintptr_t obj) {
+    std::string key = std::string(how.who) + '\x1f' + className + '\x1f' + how.skipOuterOf;
+    std::lock_guard<std::mutex> lk(s_pickAnswerMu);
+    const auto it = s_lastPickAnswer.find(key);
+    if (it != s_lastPickAnswer.end()) {
+        const bool repeats = it->second.first == answer && it->second.second == obj;
+        it->second = { answer, obj };
+        return repeats ? &Sein::Debug : level;
+    }
+    if (s_lastPickAnswer.size() >= Grimoire::AURA_PICK_ANSWER_MEMO_MAX) s_lastPickAnswer.clear();
+    s_lastPickAnswer.emplace(std::move(key), std::make_pair(answer, obj));
+    return level;
+}
+
+static PickLogFn PickLogLevel(PickLogFn level, const InstanceWalk& how, const std::string& className, UserPick pick,
+                              uintptr_t obj) {
+    return PickLogLevel(level, how, className, static_cast<int>(pick), obj);
 }
 
 static std::string LowerAscii(std::string s) {
@@ -2453,7 +2485,8 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
             if (!subLive) { subLive = obj; subLiveCls = cls; }
             continue;
         }
-        Sein::Info("PIPE:find", "%s '%s' -> 0x%llX (%s, class %s)%s", how.who, className.c_str(),
+        PickLogLevel(&Sein::Info, how, className, UserPick::Live, obj)(
+                   "PIPE:find", "%s '%s' -> 0x%llX (%s, class %s)%s", how.who, className.c_str(),
                    static_cast<unsigned long long>(obj), objName.c_str(), Ubel::GetName(cls).c_str(),
                    destroyedNote().c_str());
         r.obj = obj; r.cls = cls; r.pick = UserPick::Live;
@@ -2461,7 +2494,8 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
     }
 
     if (subLive) {
-        Sein::Info("PIPE:find", "%s '%s' -> 0x%llX (%s, class %s): %s%s", how.who, className.c_str(),
+        PickLogLevel(&Sein::Info, how, className, UserPick::Live, subLive)(
+                   "PIPE:find", "%s '%s' -> 0x%llX (%s, class %s): %s%s", how.who, className.c_str(),
                    static_cast<unsigned long long>(subLive), Ubel::GetName(subLive).c_str(),
                    Ubel::GetName(subLiveCls).c_str(),
                    exactPassed ? "an object of the class itself was passed over (a Debug Camera's, or destroyed)"
@@ -2472,25 +2506,30 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
     }
     if (skipped) {
         r.obj = skipped; r.cls = skippedCls; r.pick = UserPick::DebugCameraOwned;
-        Sein::Warn("PIPE:find", "%s '%s' -> 0x%llX (%s): only objects of or owned by a %s were live%s", how.who,
+        PickLogLevel(&Sein::Warn, how, className, r.pick, r.obj)(
+                   "PIPE:find", "%s '%s' -> 0x%llX (%s): only objects of or owned by a %s were live%s", how.who,
                    className.c_str(), static_cast<unsigned long long>(skipped), Ubel::GetName(skipped).c_str(),
                    how.skipOuterOf.c_str(), destroyedNote().c_str());
     } else if (cdo) {
         r.obj = cdo; r.cls = cdoCls; r.pick = UserPick::ClassDefault;
-        Sein::Warn("PIPE:find", "%s '%s' -> only its CDO: 0x%llX%s", how.who, className.c_str(),
+        PickLogLevel(&Sein::Warn, how, className, r.pick, r.obj)(
+                   "PIPE:find", "%s '%s' -> only its CDO: 0x%llX%s", how.who, className.c_str(),
                    static_cast<unsigned long long>(cdo), destroyedNote().c_str());
     } else if (namedSeen) {
-        Sein::Warn("PIPE:find", "%s '%s' -> objects of a subclass exist, but none live and no default object of its own%s",
+        PickLogLevel(&Sein::Warn, how, className, kAnswerSubclassOnly, 0)(
+                   "PIPE:find", "%s '%s' -> objects of a subclass exist, but none live and no default object of its own%s",
                    how.who, className.c_str(), destroyedNote().c_str());
     } else if (partialLive || partialFirst) {
         r.obj = partialLive ? partialLive : partialFirst;
         r.cls = partialLive ? partialLiveCls : partialFirstCls;
         r.pick = partialLive ? UserPick::PartialLive : UserPick::PartialDefault;
-        Sein::Warn("PIPE:find", "%s '%s' -> no class of that name has objects; matched as part of a class name: 0x%llX "
+        PickLogLevel(&Sein::Warn, how, className, r.pick, r.obj)(
+                   "PIPE:find", "%s '%s' -> no class of that name has objects; matched as part of a class name: 0x%llX "
                    "(%s, class %s)%s", how.who, className.c_str(), static_cast<unsigned long long>(r.obj),
                    Ubel::GetName(r.obj).c_str(), Ubel::GetName(r.cls).c_str(), destroyedNote().c_str());
     } else {
-        Sein::Warn("PIPE:find", "%s '%s' -> not found (scanned=%d)%s", how.who, className.c_str(), count,
+        PickLogLevel(&Sein::Warn, how, className, r.pick, r.obj)(
+                   "PIPE:find", "%s '%s' -> not found (scanned=%d)%s", how.who, className.c_str(), count,
                    destroyedNote().c_str());
     }
     return r;

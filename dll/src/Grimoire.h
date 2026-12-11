@@ -193,6 +193,10 @@ constexpr const char* AURA_USERPICK_DCC_CLASS = AURA_DEBUGCAM_CLASS;
 // How far up an object's outer chain the Debug Camera test looks. Real chains are a handful of hops (extension ->
 // CheatManager -> controller -> level -> world -> package); a longer one is a corrupt or cyclic chain, not ownership.
 constexpr int AURA_USERPICK_MAX_OUTER_HOPS = 16;
+// [LOG-NOISE-CDO-POLL] 2026-12-11 How many (caller, question) answers the instance lookups remember to tell a repeated
+// answer from a new one. The questions are a fixed set of class names in code plus what users type; past the bound the
+// memory is dropped, which costs one WARN per question again, never a missed one.
+constexpr size_t AURA_PICK_ANSWER_MEMO_MAX = 256;
 
 // --- Internal local-PlayerController scan (Aura::ScanForLocalPlayerController) --- [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS]
 // The base every candidate derives from, the APlayerController member that names its UPlayer (matched exactly), the
