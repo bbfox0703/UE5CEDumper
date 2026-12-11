@@ -29,6 +29,16 @@ builds ≤696 in
 
 -----
 
+## 2026-12-11 (no build change) — The Outer Worlds 2 confirms the ProcessEvent fix's premise; RE-UE4SS's game configs compared in one run `[VENDOR-AUDIT13-2026-12-11]`
+
+- **Measured on The Outer Worlds 2:** the DLL finds ProcessEvent at its real position, and the position the version
+  table would have guessed holds an empty function. That is exactly the case build 3784 refuses. Those bytes are now a
+  test.
+- **New tool:** `tools/verify/ue4ss_config_layout_diff.py` compares every RE-UE4SS per-game layout with the stock
+  layout of the game's engine version, and lists where ProcessEvent moved and what sits in its stock slot. Next step:
+  read the games it flags against the DLL.
+- The Outer Worlds 2's `dxgi.dll` proxy was refreshed from build 3776 to 3784.
+
 ## 2026-12-11 (build 3784) — ProcessEvent's last fallback no longer hooks an empty function; UE 5.9 in the README `[VENDOR-AUDIT13-2026-12-11]`
 
 - **A wrong ProcessEvent guess is refused instead of silently "working".** When every pattern search misses, the DLL

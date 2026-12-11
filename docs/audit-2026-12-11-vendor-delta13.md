@@ -86,6 +86,29 @@ probe does not help: the readable primary is taken first.
   no test pinned, and those tests were added.
 - Six mutations of the implementation each turn a test red.
 
+**Measured live on The Outer Worlds 2 (2026-12-11, game build 26780545, DLL 3776 proxy, read-only).** The premise
+holds on the real binary:
+- The pattern pass found ProcessEvent at `vtable+0x278`, and validation passed (20,349 fires in 1,500 ms).
+- The UE 5.4 table's slot, `+0x268`, holds `C2 00 00` (`ret 0`), and `+0x270` points at the same address: one
+  ICF-folded empty body. `Stark::IsStubFunctionBody` refuses it; the 16 bytes read from the game are now a row in
+  `Test_Stark_IsStubFunctionBody`.
+- The only write was one invoke of `KismetSystemLibrary::IsPackagedForDistribution` to arm detection. The proxy
+  was refreshed to 3784 afterwards; the game was closed with WM_CLOSE.
+
+**What the other licensee vtables put at the table's slot.** `tools/verify/ue4ss_config_layout_diff.py` lists it
+for every RE-UE4SS config whose ProcessEvent moved. All but one are empty bodies by their UE declaration, which the
+stub check refuses:
+
+| Game | At the table's slot | Declared as |
+|---|---|---|
+| Borderlands 4 | `SetNetPushIdDynamic` | its checkf compiles out in Shipping |
+| The Outer Worlds 2 | `OverrideConfigSection` | `{}`; measured `ret 0` |
+| Conan Exiles Enhanced, FF7 Remake, FF7 Rebirth, The Outer Worlds Spacer's Choice | `GetConfigOverridePlatform` | `return nullptr;` |
+| Crash Bandicoot 4, Satisfactory | `OverridePerObjectConfigSection` | `{}` |
+| Dune Awakening | `PreDestroyFromReplication` | `{}` |
+| Kingdom Hearts 3 | `RegenerateClass` | `return nullptr;` |
+| Star Wars Jedi Survivor | `BuildSubobjectMapping` | a real body: rarely called, so the fire-count validator distrusts it |
+
 **Recorded, not done.** The stub check reads the first candidate vtable, usually `UPackage`; the hook goes in through
 another object's vtable. They could disagree only if `UPackage` overrode the guessed virtual with a real body while
 the hooked class kept the empty one. Stock UE has no such override: `UPackage`'s nearby override,
