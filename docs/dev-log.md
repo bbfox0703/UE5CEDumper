@@ -29,6 +29,19 @@ builds ≤696 in
 
 -----
 
+## 2026-12-11 (build 3784) — ProcessEvent's last fallback no longer hooks an empty function; UE 5.9 in the README `[VENDOR-AUDIT13-2026-12-11]`
+
+- **A wrong ProcessEvent guess is refused instead of silently "working".** When every pattern search misses, the DLL
+  guesses ProcessEvent's position from the engine version. On games whose engine was modified, that position can hold
+  an empty function. Hooking it looked healthy, so function calls reported success and did nothing. The DLL now
+  recognises an empty function and refuses the guess, so calls report that ProcessEvent was not found. The cases come
+  from The Outer Worlds 2 and Borderlands 4 (`VND13-A1`), read from RE-UE4SS's configs. It was tested on synthetic
+  layouts only; neither game was run.
+- **A modified struct layout is now covered by tests** (Silent Hill f, `VND13-A2`). The DLL already measured it
+  correctly.
+- **README:** the supported range is UE 4.11 to 5.9, in English and Traditional Chinese.
+- The record is [audit-2026-12-11-vendor-delta13.md](audit-2026-12-11-vendor-delta13.md).
+
 ## 2026-12-11 (build 3783) — UE 5.9 release verified; the picker skips the Epic overlay; Avalonia 12.2.1 `[VENDOR-AUDIT13-2026-12-11]`
 
 - **UE 5.9.0 is supported with no code change.** DumperTest59 was rebuilt on the released 5.9.0 engine and every

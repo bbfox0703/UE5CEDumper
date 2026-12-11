@@ -22,8 +22,10 @@
   compared one pair of games' `MemberVariableLayout.ini` / `VTableLayout.ini` / signatures with UEPseudo's stock
   defaults for that engine version, then traced every differing member we read into our DLL. Each claimed impact got
   one skeptic, prompted to refute it.
-- **Offline only:** of those games only Avowed is installed here. The other seven are predictions from the configs,
-  not measurements.
+- **Offline only:** of those games, Avowed and The Outer Worlds 2 are installed here. The first pass matched folder
+  names with a space and missed `TheOuterWorlds2`; Steam's manifest and `docs/test-games.md` have it, at the title
+  screen in build 3642. Neither was run for this audit, so every row is a prediction from the configs, not a
+  measurement.
 
 No vendor code was built or run.
 
@@ -204,7 +206,7 @@ games, but they run only while the editor or a build does.
 | game | engine | what our DLL meets | verdict |
 |---|---|---|---|
 | Avowed (installed) | 5.3.2, clang | 20-byte `FUObjectItem` (stride measured); `AActor` bitfields +1/+2 bits (read through reflection); ProcessEvent stock `+0x268` | works; already live-verified here |
-| The Outer Worlds 2 | 5.4.4 licensee, MSVC | `AActor` +0x60 and `UWorld` shifts (reflection); ProcessEvent `+0x278` | dump works; `VND13-A1` |
+| The Outer Worlds 2 (installed) | 5.4.4 licensee, MSVC | `AActor` +0x60 and `UWorld` shifts (reflection); ProcessEvent `+0x278` | dump works; `VND13-A1` |
 | Borderlands 4 | 5.5 licensee, clang | ProcessEvent `+0x248` (six editor virtuals absent); core layouts stock | dump works; `VND13-A1` |
 | S.T.A.L.K.E.R. 2 (Steam and Game Pass) | 5.5.4, clang | `RootComponent` +8 (reflection); ProcessEvent stock `+0x278` | works |
 | Cronos: The New Dawn | 5.5.4 licensee | `AActor` / `UWorld` / `AGameModeBase` shifts (reflection or unread) | works |
