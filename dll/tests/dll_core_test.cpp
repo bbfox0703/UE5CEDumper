@@ -2288,6 +2288,70 @@ int main() {
         VirtualFree(ipage, 0, MEM_RELEASE);
     }
 
+    // -- LOG-NOISE-ALLSCALAR-STRUCT 2026-12-11 -- an all-scalar struct is not broken type resolution --
+    //
+    // WalkInstance warns "property type resolution is probably broken" when every field classifies as scalar. On a
+    // UE 5.8 game it fired on CollisionResponseContainer, RichCurveKey and NavAgentSelector: structs whose fields are
+    // all scalar for real, every type name resolved. The warning is about names that did NOT resolve, so the control
+    // is a class whose fields carry a name no property type has -- that one must still warn. Own pool, like IFACEREAD.
+    {
+        blk("LOG-NOISE-ALLSCALAR-STRUCT - recognised scalar types are not a broken FFieldClass::Name");
+        constexpr int kFields = 9;   // the warning needs more than 8
+        static uint8_t asEntries[3 + kFields][0x40] = {};   // [0] None, [1] the type, [2] no type, then the fields
+        static uintptr_t asChunk[3 + kFields] = {};
+        memcpy(asEntries[0] + 0x10, "None", sizeof("None"));
+        memcpy(asEntries[1] + 0x10, "FloatProperty", sizeof("FloatProperty"));
+        memcpy(asEntries[2] + 0x10, "Zq7NotAType", sizeof("Zq7NotAType"));
+        for (int i = 0; i < kFields; ++i) snprintf(reinterpret_cast<char*>(asEntries[3 + i] + 0x10), 0x30, "F%d", i);
+        for (int i = 0; i < 3 + kFields; ++i) asChunk[i] = reinterpret_cast<uintptr_t>(asEntries[i]);
+        static uintptr_t asChunks[2] = { reinterpret_cast<uintptr_t>(asChunk), 0 };
+        Serie::InitUE4(reinterpret_cast<uintptr_t>(asChunks), 0x10);
+        check("ALLSCALAR setup: the pool resolves the real type name",
+              Serie::GetString(1) == "FloatProperty", Serie::GetString(1).c_str());
+
+        static uint8_t fcFloat[0x20] = {}, fcGarbage[0x20] = {};
+        *reinterpret_cast<int32_t*>(fcFloat + DynOff::FFIELDCLASS_NAME) = 1;
+        *reinterpret_cast<int32_t*>(fcGarbage + DynOff::FFIELDCLASS_NAME) = 2;
+        static uint8_t asProp[2][kFields][0x80] = {};
+        static uint8_t asCls[2][0x100] = {};
+        auto makeClass = [&](int c, uint8_t* fieldClass) {
+            for (int i = 0; i < kFields; ++i) {
+                uint8_t* p = asProp[c][i];
+                *reinterpret_cast<uintptr_t*>(p + DynOff::FFIELD_CLASS) = reinterpret_cast<uintptr_t>(fieldClass);
+                *reinterpret_cast<int32_t*>(p + DynOff::FFIELD_NAME) = 3 + i;
+                *reinterpret_cast<int32_t*>(p + DynOff::FPROPERTY_OFFSET) = 0x40 + 4 * i;
+                *reinterpret_cast<int32_t*>(p + DynOff::FPROPERTY_ELEMSIZE) = 4;
+                *reinterpret_cast<int32_t*>(p + DynOff::FPROPERTY_ELEMSIZE - 4) = 1;
+                *reinterpret_cast<uintptr_t*>(p + DynOff::FFIELD_NEXT) =
+                    i + 1 < kFields ? reinterpret_cast<uintptr_t>(asProp[c][i + 1]) : 0;
+            }
+            *reinterpret_cast<int32_t*>(asCls[c] + DynOff::USTRUCT_PROPSSIZE) = 0x40 + 4 * kFields;
+            *reinterpret_cast<uintptr_t*>(asCls[c] + DynOff::USTRUCT_CHILDPROPS) =
+                reinterpret_cast<uintptr_t>(asProp[c][0]);
+            return reinterpret_cast<uintptr_t>(asCls[c]);
+        };
+        alignas(16) static uint8_t asInst[0x100] = {};
+        const uintptr_t inst = reinterpret_cast<uintptr_t>(asInst);
+        const char* kWarn = "typed Scalar with no Obj/Struct/Array";
+
+        SeinCapture::Start();
+        const auto real = Ubel::WalkInstance(inst, makeClass(0, fcFloat), 64, 2, false);
+        SeinCapture::Stop();
+        const int realWarn = SeinCapture::Count('W', kWarn);
+        SeinCapture::Start();
+        const auto broken = Ubel::WalkInstance(inst, makeClass(1, fcGarbage), 64, 2, false);
+        SeinCapture::Stop();
+        const int brokenWarn = SeinCapture::Count('W', kWarn);
+
+        check("ALLSCALAR control: the real struct walked all its fields as FloatProperty",
+              real.fields.size() == kFields && real.fields[0].typeName == "FloatProperty",
+              std::to_string(real.fields.size()).c_str());
+        check("ALLSCALAR control: a class whose type names resolve to nothing still warns -- the case the line is for",
+              broken.fields.size() == kFields && brokenWarn == 1, std::to_string(brokenWarn).c_str());
+        check("ALLSCALAR ⭐: a struct of real scalar types is not reported as broken type resolution",
+              realWarn == 0, std::to_string(realWarn).c_str());
+    }
+
     // -- UNREADVAL-2026-09-09 -- the OTHER handlers that publish 0 as a VALUE ----------
     //
     // ⛔ ALSO IN THE POOL-FAKING TAIL, and for the third time the same reason: these three
