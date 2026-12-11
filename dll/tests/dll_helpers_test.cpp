@@ -8438,8 +8438,9 @@ static void Test_PickMeasuredTailBase() {
 // [VND583-02] UField::Next must be measured in FProperty mode (4.25+) too, not only FField::Next:
 // on a 4.25+ title whose UObject has an extra 8-byte tail (The Pathless: UField Next 0x30,
 // SuperStruct 0x48) an unmeasured UField::Next makes WalkFunctions step the wrong member. The
-// probe walks a UClass's Children chain at each candidate and takes the FIRST candidate
-// (default first) that chains >= 2 Function hops.
+// probe walks a UClass's Children chain at each candidate; PickUFieldNextOffset takes the FIRST
+// candidate (default first) that chains >= 2 Function hops, and PickUFieldNextOffsetOwned, the
+// FProperty probe's, prefers the chain through the class's own functions.
 static void Test_UFieldNextFProperty() {
     const int offs[] = { 0x28, 0x30, 0x20, 0x38, 0x40, 0x48 };
     {   const int hops[] = { 3, 0, 0, 0, 0, 0 };

@@ -1190,9 +1190,20 @@ inline int PickUFieldNextOffset(const int* offs, const int* hops, int n) {
     return -1;
 }
 
+// [VND13-B4] The FProperty-mode pick. A candidate slot can hold a link that chains through Function objects which are
+// not the class's (a licensee member pointing into another class's list), and coming first would win it the rule above.
+// `owned[i]` counts the hops of `hops[i]` whose function's Outer is the class walked: among the candidates that chain,
+// the most owned hops win, the earlier on a tie. With no owned hop anywhere -- an Outer that does not read as the class
+// -- the rule above decides.
 inline int PickUFieldNextOffsetOwned(const int* offs, const int* hops, const int* owned, int n) {
-    (void)owned;
-    return PickUFieldNextOffset(offs, hops, n);
+    int best = -1, bestOwned = 0;
+    for (int i = 0; i < n; ++i) {
+        if (hops[i] >= 2 && owned[i] > bestOwned) {
+            best = offs[i];
+            bestOwned = owned[i];
+        }
+    }
+    return best >= 0 ? best : PickUFieldNextOffset(offs, hops, n);
 }
 
 // === UFunction's tail behind FunctionFlags: NumParms (u8) / ParmsSize (u16) / ReturnValueOffset ===

@@ -3647,9 +3647,9 @@ static uintptr_t FindStructByName(const char* structName) {
 
 // [VND583-02] Measure UField::Next in FProperty mode rather than leave it at its default.
 // Walks the UFunction chain (UStruct::Children, derived from the measured ChildProperties)
-// of a stock engine class at each candidate offset, default first, and returns the first that
-// chains >= 2 consecutive Function objects (DynOff::PickUFieldNextOffset). -1 = no class had a
-// chain to measure on.
+// of a stock engine class at each candidate offset, default first, and returns the one whose
+// >= 2 consecutive Function hops stay most in the class's own functions
+// (DynOff::PickUFieldNextOffsetOwned). -1 = no class had a chain to measure on.
 static int ProbeUFieldNextFProperty() {
     static const char* kClasses[] = { "KismetSystemLibrary", "KismetMathLibrary", "Actor", "Object" };
     const int def = DynOff::bCasePreservingName ? 0x30 : 0x28;
@@ -3678,7 +3678,7 @@ static int ProbeUFieldNextFProperty() {
             if (!Macht::ReadSafe(obj + DynOff::USTRUCT_CHILDREN, first) || !first
                 || !Grimoire::IsUserspacePointer(first) || classNameOf(first) != "Function")
                 break;   // this class has no function chain here -- try the next name
-            int hops[8] = {};
+            int hops[8] = {}, owned[8] = {};
             for (int k = 0; k < n; ++k) {
                 uintptr_t cur = first;
                 for (int h = 0; h < 4; ++h) {
@@ -3686,10 +3686,12 @@ static int ProbeUFieldNextFProperty() {
                     if (!Macht::ReadSafe(cur + offs[k], nxt) || !nxt || !Grimoire::IsUserspacePointer(nxt)) break;
                     if (classNameOf(nxt) != "Function") break;
                     ++hops[k];
+                    uintptr_t outer = 0;
+                    if (Macht::ReadSafe(nxt + DynOff::UOBJECT_OUTER, outer) && outer == obj) ++owned[k];
                     cur = nxt;
                 }
             }
-            const int picked = DynOff::PickUFieldNextOffset(offs, hops, n);
+            const int picked = DynOff::PickUFieldNextOffsetOwned(offs, hops, owned, n);
             if (picked > 0) {
                 Sein::Info("DYNO", "ValidateAndFixOffsets: UField::Next at +0x%02X (FProperty mode, probed on %s's "
                            "function chain)", picked, want);
