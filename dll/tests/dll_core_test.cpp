@@ -9153,6 +9153,71 @@ int main() {
               !rOne && std::string(DynOff::g_offsetsFallbackReason) == "childprops-probe-failed"
               && DynOff::FFIELDCLASS_NAME == 0x00, got().c_str());
 
+        // [VND13-B2] With neither Guid nor Vector to probe against, Phase B measures Offset_Internal on any struct with
+        // four fields. ElementSize and PropertyFlags must then be found by reading them back, not derived from it: Titan
+        // Quest 2's FProperty keeps ElementSize +0x34 and PropertyFlags +0x38 (stock 5.3+) but Offset_Internal at +0x48.
+        {
+            static uint8_t b2Entry[2][0x40] = {};
+            const char* b2Names[2] = { "Stats", "StructProperty" };
+            for (int i = 0; i < 2; ++i) {
+                memcpy(b2Entry[i] + 0x10, b2Names[i], strlen(b2Names[i]) + 1);
+                lfChunk[10 + i] = A(b2Entry[i]);
+            }
+            static uint8_t b2Struct[3][0x200] = {};
+            // A class-like struct named "Stats" with the 5.3+ FField, its four fields behind a 0x28-byte super (Phase B
+            // wants a first offset past the UObject header). The FProperty block is placed by its ArrayDim: ElementSize
+            // follows it, then PropertyFlags CPF_Edit | CPF_BlueprintVisible | CPF_NativeAccessSpecifierPublic.
+            auto b2 = [&](uint8_t* s, int dimOff, int offOff) {
+                build(s, Shape::Stock57);
+                put32(s, Grimoire::OFF_UOBJECT_NAME, 10);
+                put32(s, 0x58, 0x38);                                 // PropertiesSize, past the four fields
+                // The stock 5.x UStruct head, as a fresh process has it: the PBZ run above left PropertiesSize at +0xA8.
+                DynOff::USTRUCT_CHILDPROPS = 0x50; DynOff::USTRUCT_PROPSSIZE = 0x58; DynOff::USTRUCT_SCRIPT = 0x60;
+                for (int i = 0; i < 4; ++i) {
+                    uint8_t* f = lfField[i];
+                    memset(f + 0x30, 0, 0x28);
+                    put32(f, dimOff, 1);
+                    put32(f, dimOff + 4, 4);
+                    put32(f, dimOff + 8, 0x5); put32(f, dimOff + 12, 0x00100000);
+                    put32(f, offOff, 0x28 + i * 4);
+                }
+            };
+            auto b2got = [] {
+                char b[192];
+                snprintf(b, sizeof b, "reason='%s' off=%02X elem=%02X flags=%02X cp=%02X ps=%02X next=%02X fcName=%02X",
+                         DynOff::g_offsetsFallbackReason, DynOff::FPROPERTY_OFFSET, DynOff::FPROPERTY_ELEMSIZE,
+                         DynOff::FPROPERTY_FLAGS, DynOff::USTRUCT_CHILDPROPS, DynOff::USTRUCT_PROPSSIZE,
+                         DynOff::FFIELD_NEXT, DynOff::FFIELDCLASS_NAME);
+                return std::string(b);
+            };
+            const auto noGuid = [] { return std::string(DynOff::g_offsetsFallbackReason) == "no-guid-or-vector-struct"; };
+
+            // Titan Quest 2: ArrayDim +0x30, ElementSize +0x34, PropertyFlags +0x38, Offset_Internal +0x48.
+            b2(b2Struct[0], 0x30, 0x48);
+            run(b2Struct[0], 507);
+            check("VND13-B2 setup: no Guid or Vector -- the fallback ran, and measured Offset_Internal +0x48",
+                  noGuid() && DynOff::FPROPERTY_OFFSET == 0x48, b2got().c_str());
+            check("VND13-B2 ⭐: Titan Quest 2 -- ElementSize +0x34 and PropertyFlags +0x38, read back, not +0x38 / +0x3C",
+                  DynOff::FPROPERTY_ELEMSIZE == 0x34 && DynOff::FPROPERTY_FLAGS == 0x38, b2got().c_str());
+
+            // The whole FProperty block 8 bytes later: Offset_Internal moves to +0x4C and the stock relation holds,
+            // ElementSize +0x3C and PropertyFlags +0x40.
+            b2(b2Struct[1], 0x38, 0x4C);
+            run(b2Struct[1], 507);
+            check("VND13-B2 control: an FProperty block shifted by 8 -- +0x4C, ElementSize +0x3C, Flags +0x40",
+                  noGuid() && DynOff::FPROPERTY_OFFSET == 0x4C && DynOff::FPROPERTY_ELEMSIZE == 0x3C
+                  && DynOff::FPROPERTY_FLAGS == 0x40, b2got().c_str());
+
+            // No field of a known scalar size (all StructProperty): nothing to read back, so the stock relation stands.
+            b2(b2Struct[2], 0x38, 0x4C);
+            put32(lfFc, 0x00, 11);
+            run(b2Struct[2], 507);
+            check("VND13-B2 control: with no scalar to read back, the stock relation stands (ElementSize +0x3C, Flags +0x40)",
+                  noGuid() && DynOff::FPROPERTY_OFFSET == 0x4C && DynOff::FPROPERTY_ELEMSIZE == 0x3C
+                  && DynOff::FPROPERTY_FLAGS == 0x40, b2got().c_str());
+            lfChunk[10] = lfChunk[11] = 0;
+        }
+
         Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
         DynOff::bUFunctionFlagsDetected.store(svFnDet);
         DynOff::UFUNCTION_FLAGS = svFnFlags; DynOff::UFUNCTION_TAIL_EXTRA = svFnExtra;
