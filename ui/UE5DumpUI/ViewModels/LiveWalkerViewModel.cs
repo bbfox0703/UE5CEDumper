@@ -1194,7 +1194,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 // delegate row navigates to the object the DLL resolved, but its slot is not that address.
                 await NavigateToAsync(field.PtrAddress, field.Name, navOffset, field.Name, isPointer: true,
                                       expectedParent: parentAtGesture,
-                                      isHandleHop: CeXmlExportService.IsHandleSlotType(field.TypeName));
+                                      isHandleHop: field.PtrViaHandle
+                                                   || CeXmlExportService.IsHandleSlotType(field.TypeName));
             }
             else if (!string.IsNullOrEmpty(field.StructDataAddr) && field.StructDataAddr != "0x0")
             {

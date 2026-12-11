@@ -281,6 +281,34 @@ public class LiveWalkerRefreshStalenessTests
         Assert.Equal("0x920000", row.PtrClassAddr);
     }
 
+    /// <summary>[CEXML-HANDLE-HOP] A TOptional&lt;TWeakObjectPtr&gt; unset at the first walk and set by the next one:
+    /// the row is reused, and its handle mark must arrive with the pointer, or a drill through it builds a CE chain
+    /// that dereferences an object index.</summary>
+    [Fact]
+    public async Task Refresh_OptionalGainsAWeakTarget_TheRowTakesTheHandleMark()
+    {
+        static InstanceWalkResult OptWalk(string ptr, bool viaHandle) => new()
+        {
+            Address = AddrA, Name = "PC", ClassName = "BP_PC_C", ClassAddr = "0x900000",
+            Fields = new List<LiveFieldValue>
+            {
+                new() { Name = "MaybeTarget", TypeName = "OptionalProperty", Offset = 0x30, Size = 12,
+                        PtrAddress = ptr, PtrViaHandle = viaHandle },
+            },
+        };
+
+        var dump = new StubDumpService();
+        var vm = await OnA(dump, OptWalk("", false));
+        var row = vm.Fields[0];
+
+        dump.RegisterStruct(AddrA, OptWalk("0xBBB000", true));
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Same(row, vm.Fields[0]);
+        Assert.Equal("0xBBB000", row.PtrAddress);
+        Assert.True(row.PtrViaHandle);
+    }
+
     // ── The drill, with no refresh at all ──────────────────────────────────────
 
     /// <summary>[A3-PTR-NAV-REPAINT] A pointer that was null at the first walk gains a target on a

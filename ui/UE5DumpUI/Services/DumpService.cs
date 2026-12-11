@@ -1614,6 +1614,7 @@ public sealed class DumpService : IDumpService
             PtrName = fo["ptr_name"]?.GetValue<string>() ?? "",
             PtrClassName = fo["ptr_class"]?.GetValue<string>() ?? "",
             PtrClassAddr = fo["ptr_class_addr"]?.GetValue<string>() ?? "",
+            PtrViaHandle = fo["ptr_via_handle"]?.GetValue<bool>() ?? false,
             BoolBitIndex = fo["bool_bit"]?.GetValue<int>() ?? -1,
             BoolFieldMask = fo["bool_mask"]?.GetValue<int>() ?? 0,
             BoolByteOffset = fo["bool_byte_offset"]?.GetValue<int>() ?? 0,

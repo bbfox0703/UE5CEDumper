@@ -8190,6 +8190,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                         optWeakRead = true;
                         if (uintptr_t resolved = ResolveWeakObjectPtr(objIdx, serial)) {
                             fillPtr(resolved);
+                            fv.ptrViaHandle = true;   // [CEXML-HANDLE-HOP] "OptionalProperty" alone hides it
                             optWeakTag = WeakTargetGarbageTag(resolved, objIdx);   // [VND583-06] [R7-B-04]
                         }
                     }

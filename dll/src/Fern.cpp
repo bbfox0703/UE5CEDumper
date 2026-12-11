@@ -2015,6 +2015,8 @@ static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
         fj["ptr_class"] = fv.ptrClassName;
         if (fv.ptrClassAddr)
             fj["ptr_class_addr"] = Renge::AddrToStr(fv.ptrClassAddr);
+        if (fv.ptrViaHandle)
+            fj["ptr_via_handle"] = true;   // [CEXML-HANDLE-HOP] the UI's LiveFieldValue.PtrViaHandle
     }
 
     // BoolProperty: bit field info
