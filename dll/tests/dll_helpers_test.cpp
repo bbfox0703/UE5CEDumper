@@ -1739,6 +1739,11 @@ static void Test_Stark_IsStubFunctionBody() {
     for (const auto& [what, b] : stubs)
         EXPECT((std::string("STUBBODY ⭐: a stub -- ") + what).c_str(), stub(b));
 
+    // [VND13-A1] 2026-12-11 The Outer Worlds 2 (UE 5.4.4 licensee): the 16 bytes at vtable+0x268, the UE 5.4 table's
+    // ProcessEvent slot, on a build whose ProcessEvent is at +0x278. Real bytes, so the check is not only synthetic.
+    EXPECT("STUBBODY ⭐: The Outer Worlds 2's vtable+0x268 body, as read from the game, is a stub",
+           stub({ 0xC2, 0x00, 0x00, 0xCC, 0x80, 0xF2, 0x01, 0x88, 0x51, 0x11, 0xC3, 0xCC, 0x48, 0x89, 0x5C, 0x24 }));
+
     const std::pair<const char*, B> bodies[] = {
         { "MSVC prologue mov [rsp+8],rbx", { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56 } },
         { "push rbx; sub rsp,20h",         { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20 } },

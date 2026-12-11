@@ -9,9 +9,8 @@ WHY. RE-UE4SS ships `assets/CustomGameConfigs/<Game>/` for games whose engine wa
 MemberVariableLayout.ini (member offsets), a VTableLayout.ini (virtual order) and signatures. It also ships the stock
 layout of every engine version as templates (`MemberVarLayoutTemplates/`, `VTableLayoutTemplates/`) in the same ini
 format. A member that differs from the stock template for the game's version is a licensee change; when it is one
-our DLL reads, a dump can read the wrong field without any error. Reading each config by eye found
-Phantom Blade Zero's four (audit #10) and VND13-A1/A2 (audit #13). This script does that comparison for every config
-at once, so only the games it flags need reading against the DLL.
+our DLL reads, a dump can read the wrong field without any error. This script compares every config at once, so
+only the games it flags need reading against the DLL.
 
 WHAT IT REPORTS, per game (and per variant folder, e.g. Stalker2/steam and Stalker2/gamepass):
 - the engine version and where it came from (UE4SS-settings.ini's [EngineVersionOverride], else a "UE x.y" in a
@@ -169,6 +168,32 @@ def core_diffs(game: dict, stock: dict) -> tuple[list[str], int]:
     return diffs, other
 
 
+def vtable_match(game_v: dict, tpl: Templates) -> tuple[int, int] | None:
+    """The version whose UObject virtual list shares the longest common prefix with the game's, newest on a tie.
+
+    A licensee usually inserts or removes a few virtuals; the names before the change are still the stock ones, and
+    the virtual set changes between almost every engine version, so the prefix places the game well."""
+    names = [n for c in ("UObjectBase", "UObjectBaseUtility", "UObject") for n in game_v.get(c, [])]
+    if len(names) < 8:
+        return None
+    game_pe = (uobject_slots(game_v) or {}).get("ProcessEvent")
+    best = None
+    for ver, vt in tpl.vtables.items():
+        stock = [n for c in ("UObjectBase", "UObjectBaseUtility", "UObject") for n in vt.get(c, [])]
+        same = 0
+        for a, b in zip(names, stock):
+            if a != b:
+                break
+            same += 1
+        exact = names == stock
+        # On a prefix tie, a version whose ProcessEvent slot equals the game's explains the config without a licensee
+        # change, so a guess never invents a moved slot.
+        pe_same = game_pe is not None and (uobject_slots(vt) or {}).get("ProcessEvent") == game_pe
+        key = (exact, same, pe_same, ver)
+        best = max(best, key) if best else key
+    return best[3] if best and best[1] >= 8 else None
+
+
 def best_match(game: dict, tpl: Templates) -> tuple[int, int] | None:
     scored = []
     for ver, stock in tpl.members.items():
@@ -196,8 +221,10 @@ def analyse(folder: Path, configs: Path, tpl: Templates) -> dict:
     src = "settings"
     if ver is None:
         ver, src = header_version(folder), "header"
+    if ver is None and game_v:
+        ver, src = vtable_match(game_v, tpl), "vtable match (guess)"
     if ver is None and game_m:
-        ver, src = best_match(game_m, tpl), "best match (guess)"
+        ver, src = best_match(game_m, tpl), "member match (guess)"
     row = {"game": name, "version": ver, "source": src if ver else "unknown",
            "core": [], "other": 0, "pe": None, "pe_stock": None, "at_stock_slot": None, "files": []}
     row["files"] = [p.name for p in (mv, vt) if p.is_file()]
