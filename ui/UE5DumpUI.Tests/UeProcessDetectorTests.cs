@@ -17,7 +17,7 @@ public class UeProcessDetectorTests
     [InlineData(@"C:\Games\MyGame\Engine\Binaries\Win64\CrashReportClient.exe", false)]  // skip helper
     [InlineData(@"C:\Epic\UE_5.4\Engine\Binaries\Win64\UnrealEditor.exe", false)]        // skip editor
     // The Epic Online Services overlay is Shipping-named but never the game; an EOS game runs it beside its own exe.
-    [InlineData(@"C:\Users\U\AppData\Local\Epic Games\Launcher\Overlay\EOSOverlayRenderer-Win64-Shipping.exe", false)]
+    [InlineData(@"%LOCALAPPDATA%\Epic Games\Launcher\Overlay\EOSOverlayRenderer-Win64-Shipping.exe", false)]
     [InlineData(@"C:\Program Files (x86)\Epic Games\Launcher\Portal\Extras\Overlay\EOSOverlayRenderer-Win64-Shipping.exe", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
