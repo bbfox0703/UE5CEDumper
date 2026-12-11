@@ -2352,6 +2352,78 @@ int main() {
               realWarn == 0, std::to_string(realWarn).c_str());
     }
 
+    // -- LOG-NOISE-EMPTY-MAP-SLACK 2026-12-11 -- an emptied TMap that kept its allocation is not a read failure --
+    //
+    // A TMap emptied by Reset() / Empty(slack) has count 0 and a live Data pointer. The walker warned "Cannot read
+    // map elements" for it (PlayerInput's KeysPressedThisTick on a UE 5.8 game, every walk). The control is the
+    // failure the line exists for: pairs counted, no data to read them from. Own pool, like IFACEREAD.
+    {
+        blk("LOG-NOISE-EMPTY-MAP-SLACK - count 0 with a kept allocation is a normal empty map");
+        static uint8_t emEntries[4][0x40] = {};
+        static uintptr_t emChunk[4] = {};
+        const char* emNames[4] = { "None", "MapProperty", "IntProperty", "Keys" };
+        for (int i = 0; i < 4; ++i) {
+            memcpy(emEntries[i] + 0x10, emNames[i], strlen(emNames[i]) + 1);
+            emChunk[i] = reinterpret_cast<uintptr_t>(emEntries[i]);
+        }
+        static uintptr_t emChunks[2] = { reinterpret_cast<uintptr_t>(emChunk), 0 };
+        Serie::InitUE4(reinterpret_cast<uintptr_t>(emChunks), 0x10);
+        check("EMPTYMAP setup: the pool resolves the field type", Serie::GetString(1) == "MapProperty",
+              Serie::GetString(1).c_str());
+
+        static uint8_t fcMap[0x20] = {}, fcInt[0x20] = {};
+        *reinterpret_cast<int32_t*>(fcMap + DynOff::FFIELDCLASS_NAME) = 1;
+        *reinterpret_cast<int32_t*>(fcInt + DynOff::FFIELDCLASS_NAME) = 2;
+        static uint8_t emKey[0x80] = {}, emVal[0x80] = {};
+        for (uint8_t* p : { emKey, emVal }) {
+            *reinterpret_cast<uintptr_t*>(p + DynOff::FFIELD_CLASS) = reinterpret_cast<uintptr_t>(fcInt);
+            *reinterpret_cast<int32_t*>(p + DynOff::FPROPERTY_ELEMSIZE) = 4;
+        }
+        // The map property: KeyProp at FSTRUCTPROP_STRUCT (the walker's first probe), ValueProp 8 bytes on.
+        static uint8_t emProp[0x100] = {};
+        *reinterpret_cast<uintptr_t*>(emProp + DynOff::FFIELD_CLASS) = reinterpret_cast<uintptr_t>(fcMap);
+        *reinterpret_cast<int32_t*>(emProp + DynOff::FFIELD_NAME) = 3;
+        *reinterpret_cast<int32_t*>(emProp + DynOff::FPROPERTY_OFFSET) = 0x40;
+        *reinterpret_cast<int32_t*>(emProp + DynOff::FPROPERTY_ELEMSIZE) = 0x50;
+        *reinterpret_cast<int32_t*>(emProp + DynOff::FPROPERTY_ELEMSIZE - 4) = 1;
+        *reinterpret_cast<uintptr_t*>(emProp + DynOff::FSTRUCTPROP_STRUCT) = reinterpret_cast<uintptr_t>(emKey);
+        *reinterpret_cast<uintptr_t*>(emProp + DynOff::FSTRUCTPROP_STRUCT + 8) = reinterpret_cast<uintptr_t>(emVal);
+        static uint8_t emCls[0x100] = {};
+        *reinterpret_cast<int32_t*>(emCls + DynOff::USTRUCT_PROPSSIZE) = 0x90;
+        *reinterpret_cast<uintptr_t*>(emCls + DynOff::USTRUCT_CHILDPROPS) = reinterpret_cast<uintptr_t>(emProp);
+        const uintptr_t cls = reinterpret_cast<uintptr_t>(emCls);
+
+        static uint8_t slack[0x40] = {};   // the kept allocation
+        alignas(16) static uint8_t emptied[0x100] = {}, counted[0x100] = {};
+        *reinterpret_cast<uintptr_t*>(emptied + 0x40) = reinterpret_cast<uintptr_t>(slack);   // Data set
+        *reinterpret_cast<int32_t*>(emptied + 0x48) = 0;                                        // MaxIndex
+        *reinterpret_cast<int32_t*>(emptied + 0x4C) = 4;                                        // capacity kept
+        *reinterpret_cast<int32_t*>(counted + 0x48) = 2;                                        // two pairs...
+        *reinterpret_cast<int32_t*>(counted + 0x4C) = 2;                                        // ...and Data null
+        const char* kWarn = "Cannot read map elements for 'Keys'";
+        const bool saveFProp = DynOff::bUseFProperty;
+        DynOff::bUseFProperty = true;
+
+        SeinCapture::Start();
+        const auto emptyWalk = Ubel::WalkInstance(reinterpret_cast<uintptr_t>(emptied), cls, 64, 2, false);
+        SeinCapture::Stop();
+        const int emptyWarn = SeinCapture::Count('W', kWarn);
+        const int emptyKeyProp = SeinCapture::Count('I', "FMapProperty KeyProp='IntProperty'");
+        SeinCapture::Start();
+        Ubel::WalkInstance(reinterpret_cast<uintptr_t>(counted), cls, 64, 2, false);
+        SeinCapture::Stop();
+        const int countedWarn = SeinCapture::Count('W', kWarn);
+        DynOff::bUseFProperty = saveFProp;
+
+        check("EMPTYMAP control: the walker found the map's key and value properties",
+              emptyWalk.fields.size() == 1 && emptyKeyProp == 1, std::to_string(emptyKeyProp).c_str());
+        check("EMPTYMAP control: the map reads as empty", !emptyWalk.fields.empty() && emptyWalk.fields[0].mapCount == 0);
+        check("EMPTYMAP control: pairs counted with no data to read them from still warn -- the case the line is for",
+              countedWarn == 1, std::to_string(countedWarn).c_str());
+        check("EMPTYMAP ⭐: an emptied map that kept its allocation is not reported as unreadable",
+              emptyWarn == 0, std::to_string(emptyWarn).c_str());
+    }
+
     // -- UNREADVAL-2026-09-09 -- the OTHER handlers that publish 0 as a VALUE ----------
     //
     // ⛔ ALSO IN THE POOL-FAKING TAIL, and for the third time the same reason: these three
