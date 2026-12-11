@@ -9167,7 +9167,7 @@ int main() {
             // A class-like struct named "Stats" with the 5.3+ FField, its four fields behind a 0x28-byte super (Phase B
             // wants a first offset past the UObject header). The FProperty block is placed by its ArrayDim: ElementSize
             // follows it, then PropertyFlags CPF_Edit | CPF_BlueprintVisible | CPF_NativeAccessSpecifierPublic.
-            auto b2 = [&](uint8_t* s, int dimOff, int offOff) {
+            auto b2 = [&](uint8_t* s, int dimOff, int offOff, int32_t flagsLow = 0x5) {
                 build(s, Shape::Stock57);
                 put32(s, Grimoire::OFF_UOBJECT_NAME, 10);
                 put32(s, 0x58, 0x38);                                 // PropertiesSize, past the four fields
@@ -9178,7 +9178,7 @@ int main() {
                     memset(f + 0x30, 0, 0x28);
                     put32(f, dimOff, 1);
                     put32(f, dimOff + 4, 4);
-                    put32(f, dimOff + 8, 0x5); put32(f, dimOff + 12, 0x00100000);
+                    put32(f, dimOff + 8, flagsLow); put32(f, dimOff + 12, 0x00100000);
                     put32(f, offOff, 0x28 + i * 4);
                 }
             };
@@ -9199,6 +9199,14 @@ int main() {
                   noGuid() && DynOff::FPROPERTY_OFFSET == 0x48, b2got().c_str());
             check("VND13-B2 ⭐: Titan Quest 2 -- ElementSize +0x34 and PropertyFlags +0x38, read back, not +0x38 / +0x3C",
                   DynOff::FPROPERTY_ELEMSIZE == 0x34 && DynOff::FPROPERTY_FLAGS == 0x38, b2got().c_str());
+
+            // PropertyFlags CPF_BlueprintVisible alone: the stock reading's slot then holds 4, an int's size, on every
+            // field. The ArrayDim before it (the int's ElementSize, 4) is what refuses it.
+            b2(b2Struct[0], 0x30, 0x48, 0x4);
+            run(b2Struct[0], 507);
+            check("VND13-B2 ⭐: ...also when the flags' low half reads as an int's size (ArrayDim decides)",
+                  DynOff::FPROPERTY_OFFSET == 0x48 && DynOff::FPROPERTY_ELEMSIZE == 0x34 && DynOff::FPROPERTY_FLAGS == 0x38,
+                  b2got().c_str());
 
             // The whole FProperty block 8 bytes later: Offset_Internal moves to +0x4C and the stock relation holds,
             // ElementSize +0x3C and PropertyFlags +0x40.

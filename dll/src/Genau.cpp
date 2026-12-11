@@ -4175,6 +4175,23 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
                 return 0;
             };
 
+            // [VND13-B2] The ElementSize a property's type fixes, for reading the ElementSize slot back; 0 when the type
+            // does not fix one. Unlike the alignment above: a container is 8-aligned but larger, an enum property takes
+            // its underlying type's size, and a bool's is its field's.
+            auto ScalarElementSize = [](uintptr_t ffieldAddr) -> int {
+                uintptr_t fc = 0;
+                if (!Macht::ReadSafe(ffieldAddr + DynOff::FFIELD_CLASS, fc) || !Grimoire::IsUserspacePointer(fc))
+                    return 0;
+                uint32_t nameIdx = 0;
+                if (!Macht::ReadSafe(fc + DynOff::FFIELDCLASS_NAME, nameIdx)) return 0;
+                const std::string tn = Serie::GetString(nameIdx);
+                if (tn == "Int64Property" || tn == "UInt64Property" || tn == "DoubleProperty") return 8;
+                if (tn == "IntProperty" || tn == "UInt32Property" || tn == "FloatProperty") return 4;
+                if (tn == "Int16Property" || tn == "UInt16Property") return 2;
+                if (tn == "Int8Property" || tn == "ByteProperty") return 1;
+                return 0;
+            };
+
             struct FallbackCandidate {
                 uintptr_t classAddr;
                 uintptr_t fAddrs[8];
@@ -4281,8 +4298,33 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
                     Sein::Info("DYNO", "Phase B: FPROPERTY_OFFSET changed 0x%02X -> 0x%02X (score=%d)",
                         DynOff::FPROPERTY_OFFSET, bestProbe, bestScore);
                     DynOff::FPROPERTY_OFFSET = bestProbe;
-                    DynOff::FPROPERTY_ELEMSIZE = bestProbe - 0x10;
-                    DynOff::FPROPERTY_FLAGS    = bestProbe - 0x0C;
+                    // [VND13-B2] PropertyFlags always follows ElementSize, but Offset_Internal is not always 0x10 past
+                    // it: a licensee can insert after the flags (Titan Quest 2). Read the two readings back on the
+                    // fields whose type fixes their size, ArrayDim 1 before it; the stock one stands unless the other
+                    // is seen on more fields, which also covers a run with no such field.
+                    auto elemVotes = [&](int elemOff) {
+                        int votes = 0;
+                        for (int ci = 0; ci < nCandidates; ++ci) {
+                            for (int i = 0; i < candidates[ci].nFields; ++i) {
+                                const uintptr_t f = candidates[ci].fAddrs[i];
+                                const int size = ScalarElementSize(f);
+                                if (!size) continue;
+                                int32_t dim = 0, elem = 0;
+                                if (Macht::ReadSafe(f + elemOff - 4, dim) && Macht::ReadSafe(f + elemOff, elem)
+                                    && dim == 1 && elem == size)
+                                    ++votes;
+                            }
+                        }
+                        return votes;
+                    };
+                    const int stockVotes = elemVotes(bestProbe - 0x10);
+                    const int insertVotes = elemVotes(bestProbe - 0x14);
+                    const int elemOff = (insertVotes >= 2 && insertVotes > stockVotes) ? bestProbe - 0x14
+                                                                                       : bestProbe - 0x10;
+                    Sein::Info("DYNO", "Phase B: ElementSize at 0x%02X (read back on %d field(s) at 0x%02X, %d at 0x%02X)",
+                        elemOff, stockVotes, bestProbe - 0x10, insertVotes, bestProbe - 0x14);
+                    DynOff::FPROPERTY_ELEMSIZE = elemOff;
+                    DynOff::FPROPERTY_FLAGS    = elemOff + 4;
                     // Another writer of the same family: one expression, so it and Step 2.5 cannot
                     // drift apart.
                     DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyFor(bestProbe, DynOff::bCasePreservingName));   // [VND583-11]

@@ -7115,9 +7115,9 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                         // Route through the SAME validator every ArrayProperty path uses.
                         // This read can return garbage: 1073742336 is 0x40000200, the low
                         // dword of EPropertyFlags — i.e. exactly what you get when
-                        // DynOff::FPROPERTY_ELEMSIZE lands on PropertyFlags (Genau derives
-                        // it blind as bestProbe - 0x10 and can still report
-                        // bOffsetsValidated=true). Unvalidated it would become a
+                        // DynOff::FPROPERTY_ELEMSIZE lands on PropertyFlags, as it can on a
+                        // licensee FProperty whose ElementSize no probe could read back
+                        // (the offsets are then unmeasured defaults). Unvalidated it would become a
                         // per-element std::vector size: a ~1 GiB commit + zero-fill on every
                         // iteration, plus a ~1 GiB stride that makes every element wild.
                         int32_t rawKeySize = 0, rawValSize = 0;
