@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Before testing a change, confirm the binary under test was rebuilt from it (its timestamp or SHA): a failed build leaves the old DLL or `dist\` in place, and a stale binary passes silently.
 - **Hand over an AOT-TRIMMED build, not the plain one.** `build.ps1` with no `-Mode` produces a
   self-contained **non-trimmed** exe (~107 MB); `-Mode Publish` produces the Native-AOT **trimmed**
-  binary that ships (~54 MB). They are not the same program: reflection-shaped code — JSON without a
+  binary that ships (~64 MB; each build's exact size is in its dev-log entry). They are not the same program: reflection-shaped code — JSON without a
   source-generated context, MVVM bindings, `ComboBox.SelectedItem` bound to a boxed value, the
   reflection-based DataGrid column sort — compiles and runs fine untrimmed and fails **only** after
   trimming. **Every AOT bug in this repo's history was found by the maintainer re-compiling with AOT
@@ -21,7 +21,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   which reads like a broken toolchain rather than a missing environment).
   ⚠⚠ **ANY run that reaches the publish step overwrites `dist\UE5DumpUI.exe` with the
   non-trimmed exe** — `-Target UI`, `-Target Test` and a plain `build.ps1` alike; only
-  `-Mode Publish` leaves an AOT-trimmed `dist\` (~54 MB against ~107 MB non-trimmed). The
+  `-Mode Publish` leaves an AOT-trimmed `dist\` (~64 MB against ~107 MB non-trimmed). The
   safest-looking command is the cheapest way to destroy the shippable binary.
   **After ANY build that touches the UI, re-run `-Mode Publish` and check the size/SHA before
   handing `dist\` over.** Let it bump the build number: the build number is the release number.

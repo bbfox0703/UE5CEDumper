@@ -70,7 +70,7 @@ Derive the state; values written into this file go stale.
 | branch | `git status -sb` |
 | CI gates | `uv run python tools/check_all.py` — read its own `N gate(s) run` line |
 | C# tests | the `total:` line of the last test run |
-| `dist/UE5DumpUI.exe` | `ls -l dist/UE5DumpUI.exe` — ~54 MB is Native-AOT trimmed, ~107 MB is not |
+| `dist/UE5DumpUI.exe` | `ls -l dist/UE5DumpUI.exe` — ~64 MB is Native-AOT trimmed, ~107 MB is not (the dev-log records each build's exact size) |
 | mailbox contract | `MAILBOX_CONTRACT` / `MAILBOX_CONTRACT_MIN` in `dll/src/Mimic.h` |
 | experimental gate | `%LOCALAPPDATA%\UE5CEDumper\experimental.json` → `"enabled"` |
 
