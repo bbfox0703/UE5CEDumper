@@ -236,7 +236,8 @@ constexpr int OFF_UOBJECT_NAME         = 0x18;
 // Version differences (from RE-UE4SS MemberVarLayoutTemplates):
 //   UE5.0-5.2:   FFieldVariant=0x10 → Next=0x20, Name=0x28, Offset_Internal=0x4C
 //   UE5.3-5.8:   FFieldVariant=0x08 → Next=0x18, Name=0x20, Offset_Internal=0x44
-// UStruct offsets (Super, Children, ChildProperties) are stable: 0x40/0x48/0x50.
+// UStruct offsets (Super, Children, ChildProperties) are 0x40/0x48/0x50 on a stock engine; a build without
+// FStructBaseChain (Silent Hill f) has them 0x10 lower, so Genau measures them. [VND13-A2]
 //
 // UE4 differences:
 //   UE4 <4.25:   No FField/FProperty, properties are UProperty (UObject-derived) in Children chain
@@ -279,7 +280,8 @@ private:
 // Most are stable, but Outer shifts when CasePreservingName enlarges FName.
 inline int UOBJECT_OUTER      = 0x20;  // OuterPrivate: 0x20 (standard), 0x28 (CPN)
 
-// === UStruct — 0x40/0x48/0x50/0x58 from UE4.25 through 5.8 (RE-UE4SS 4_25..5_08) [VND583-DOC UEP-D3] ===
+// === UStruct — stock 0x40/0x48/0x50/0x58 from UE4.25 through 5.8 (RE-UE4SS 4_25..5_08) [VND583-DOC UEP-D3];
+//     defaults only: Genau measures them (a licensee head moves, [VND13-A2]) ===
 inline int USTRUCT_SUPER      = 0x40;
 inline int USTRUCT_CHILDREN   = 0x48;  // UField* chain (functions; in UE4 <4.25: all properties here)
 inline int USTRUCT_CHILDPROPS = 0x50;  // FField* chain (properties; absent in UE4 <4.25)

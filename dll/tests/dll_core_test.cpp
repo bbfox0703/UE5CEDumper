@@ -8854,7 +8854,7 @@ int main() {
         static uint8_t lfScriptStructCls[0x100] = {}, lfField[4][0x100] = {}, lfFc[0x80] = {}, lfZero[0x100] = {};
         static uint8_t lfDecoy[0x100] = {}, lfDecoy2[0x100] = {}, lfDecoyFc[0x80] = {};
         // One Guid per run, so each run's struct stays as that run built it.
-        static uint8_t lfGuid[7][0x200] = {};
+        static uint8_t lfGuid[8][0x200] = {};
         constexpr uintptr_t kCodeLike = 0x00007FF6C166C147ull;   // a code address: its low dword is no name index
 
         enum class Shape { Pbz, Stock57, Stock58, Stock50 };
@@ -8961,7 +8961,7 @@ int main() {
         static uint8_t lfMeta[0x100] = {}, lfFnCls[0x100] = {}, lfFn[kLfFns][0x200] = {}, lfParm[kLfFns][3][0x100] = {};
         FakePool lfFnPool;
         lfFnPool.Build(3 + kLfFns);
-        auto vote = [&](int flagsOff, int nextOff) {
+        auto vote = [&](int flagsOff, int nextOff, int cpOff = 0x50) {
             memset(lfFn, 0, sizeof(lfFn)); memset(lfParm, 0, sizeof(lfParm));
             putP(lfMeta, Grimoire::OFF_UOBJECT_CLASS, A(lfMeta));   put32(lfMeta, Grimoire::OFF_UOBJECT_NAME, nClass);
             putP(lfFnCls, Grimoire::OFF_UOBJECT_CLASS, A(lfMeta));  put32(lfFnCls, Grimoire::OFF_UOBJECT_NAME, nFunction);
@@ -8974,7 +8974,7 @@ int main() {
                 f[flagsOff + 4] = static_cast<uint8_t>(count);         // NumParms
                 put16(f, flagsOff + 6, static_cast<uint16_t>(4 * count)); // ParmsSize
                 put16(f, flagsOff + 8, 0xFFFF);                        // ReturnValueOffset: none
-                putP(f, 0x50, A(lfParm[i][0]));                        // ChildProperties
+                putP(f, cpOff, A(lfParm[i][0]));                       // ChildProperties
                 for (int j = 0; j < count; ++j) {
                     uint8_t* p = lfParm[i][j];
                     putP(p, DynOff::FFIELD_CLASS, A(lfFc));
@@ -9038,6 +9038,49 @@ int main() {
               got().c_str());
         check("VND10-A1-03 control: stock 5.0-5.2 (an int32 MinAlignment) -- PropertiesSize +0x58", stockTail(),
               ustruct().c_str());
+
+        // [VND13-A2] Silent Hill f (UE 5.4, RE-UE4SS's MemberVariableLayout.ini) is built without FStructBaseChain, so the
+        // whole UStruct head sits 0x10 lower: SuperStruct +0x30, Children +0x38, ChildProperties +0x40, PropertiesSize
+        // +0x48 with an int32 MinAlignment, Script +0x50; UFunction::FunctionFlags +0xA0. Its FField is the stock 5.3+
+        // one. Every offset there is measured, none assumed.
+        build(lfGuid[7], Shape::Stock57, false);
+        memset(lfGuid[7] + 0x50, 0, sizeof(uintptr_t));
+        putP(lfGuid[7], 0x40, A(lfField[0]));
+        putTail(lfGuid[7], 0x48, false);
+        const bool rShf = run(lfGuid[7], 504);
+        check("VND13-A2 ⭐: Silent Hill f -- ChildProperties is measured at +0x40, FField as stock 5.3+",
+              rShf && clean() && DynOff::USTRUCT_CHILDPROPS == 0x40 && DynOff::FFIELDCLASS_NAME == 0x00
+              && DynOff::FFIELD_NEXT == 0x18 && DynOff::FFIELD_NAME == 0x20 && DynOff::FPROPERTY_OFFSET == 0x44,
+              got().c_str());
+        {
+            char b[96];
+            snprintf(b, sizeof b, "super=%02X children=%02X %s", DynOff::USTRUCT_SUPER, DynOff::USTRUCT_CHILDREN,
+                     ustruct().c_str());
+            check("VND13-A2 ⭐: ...Super +0x30 and Children +0x38 follow it, PropertiesSize +0x48, Script +0x50",
+                  DynOff::USTRUCT_SUPER == 0x30 && DynOff::USTRUCT_CHILDREN == 0x38 && DynOff::USTRUCT_PROPSSIZE == 0x48
+                  && DynOff::USTRUCT_SCRIPT == 0x50, b);
+        }
+        {
+            const ClassInfo shfWalk = Ubel::WalkClass(A(lfGuid[7]));
+            std::string seen;
+            bool typed = shfWalk.Fields.size() == 4;
+            for (size_t i = 0; i < shfWalk.Fields.size(); ++i) {
+                const auto& f = shfWalk.Fields[i];
+                seen += f.Name + ":" + f.TypeName + "@" + std::to_string(f.Offset) + " ";
+                if (i < 4 && (f.Name != lfNames[4 + i] || f.TypeName != "IntProperty"
+                              || f.Offset != static_cast<int32_t>(i * 4)))
+                    typed = false;
+            }
+            check("VND13-A2 ⭐: a Silent Hill f walk reads A, B, C, D as IntProperty at 0/4/8/12", typed, seen.c_str());
+        }
+        {
+            const int voted = vote(0xA0, 0x18, 0x40);
+            std::string why;
+            const bool three = readsThree(why);
+            check("VND13-A2 ⭐: the Silent Hill f vote decides FunctionFlags +0xA0, and a function reads 3 parameters",
+                  voted == 0xA0 && DynOff::UFUNCTION_TAIL_MEASURED.load() == 0xA0 && three,
+                  (std::to_string(voted) + " " + why).c_str());
+        }
 
         // The ordering decoy: a stock 5.7 Guid whose earlier slot (+0x38, where a case-preserving build keeps its
         // StructBaseChainArray) points at a two-field chain whose class names a *Property at +0x30 only -- a licensee
