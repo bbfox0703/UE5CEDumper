@@ -198,7 +198,7 @@ at +0x18 and still refuse it; `FindAll` then logs a refusal (not "Extra Scan may
 no Extra Scan. The `VND13-B1` block covers 0 and a data pointer in the licensee slot, a stock head (accepted, nothing
 noted) and an array with no class chain (refused, nothing noted); five UI mutants each turn a C# test red.
 
-### VND13-B2 · **FIX-low** · S — the no-Guid/Vector fallback derives ElementSize and PropertyFlags blind
+### VND13-B2 · **FIX-low** · S — the no-Guid/Vector fallback derives ElementSize and PropertyFlags blind · ✅ done
 
 When neither the `Guid` nor the `Vector` struct resolves, Phase B of `ValidateAndFixOffsets` picks Offset_Internal and
 then writes `FPROPERTY_ELEMSIZE = best - 0x10` and `FPROPERTY_FLAGS = best - 0x0C`, with no read-back. That holds only
@@ -211,6 +211,14 @@ The path is latent: live Titan Quest 2 resolves `Guid` and takes the main path, 
 try `best - 0x10` and `best - 0x14`, and keep the one whose ElementSize equals the natural size of a 4-byte scalar
 property; otherwise keep the version defaults. **Red-first:** a synthetic 5.7 chain with no Guid/Vector and
 Offset_Internal at 0x48 expects 0x34 / 0x38.
+
+**Done** (`9a807054` red, `ed3407c9` green): both readings are read back on the fields whose type fixes their size
+(int, float, the 1/2/8-byte integers, double), with ArrayDim 1 in the slot before. The stock reading stands unless the
+other is seen on more fields, which also keeps it when no such field exists. Tests: Titan Quest 2's shape; the same
+with flags whose low half is 4, where only ArrayDim tells the readings apart; a block shifted by 8 with and without a
+scalar. Three mutants (the blind write, no ArrayDim check, a tie to the insert) each turn a test red. One finding on
+the way: a test harness that ran an earlier licensee shape left `USTRUCT_PROPSSIZE` behind, because Phase A rewrites it
+only when ChildProperties moves; that is `VND13-B3`'s territory.
 
 ### VND13-B3 · INFO → fix · S — the same give-up leaves Script and UField::Next at stock
 
@@ -238,6 +246,7 @@ whose Outer is the class. **Red-first:** in `UFIELDNEXT`, a sibling link at +0x2
 
 - `FSTRUCTPROP_STRUCT` in `Grimoire.h` says "FPROPERTY_OFFSET + 0x2C". The family derivation rounds up to 8.
 - `Ubel.cpp`'s note on the blind ElementSize derivation says that run can still validate. It always gives up.
+  ✅ rewritten with `VND13-B2`, which removed the blind derivation.
 - The FFieldClass comment should say that only Name is read, because Borderlands 4 moves every other member.
 
 ### VND13-B7 · INFO → tool · S — the diff tool's version guess misreads three configs
