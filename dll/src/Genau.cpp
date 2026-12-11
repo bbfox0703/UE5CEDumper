@@ -4349,13 +4349,24 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
             } else {
                 Sein::Warn("DYNO", "Phase B: No class with 4+ fields found for FPROPERTY_OFFSET probing");
             }
+
+            // [VND13-B3] What the main path derives from the head, derived here too: a head Phase A moved takes Script
+            // and UField::Next with it, and the give-up below returns before the main path would set them.
+            DynOff::USTRUCT_SCRIPT = DynOff::USTRUCT_PROPSSIZE + 0x08;
+            const int ufieldNext = ProbeUFieldNextFProperty();
+            if (ufieldNext > 0) {
+                DynOff::UFIELD_NEXT = ufieldNext;
+            } else {
+                Sein::Warn("DYNO", "Heuristic fallback: UField::Next could not be measured -- keeping +0x%02X",
+                           DynOff::UFIELD_NEXT);
+            }
         }
 
         // Log final offset state
-        Sein::Info("DYNO", "Heuristic final: USTRUCT_SUPER=0x%02X CHILDPROPS=0x%02X PROPSSIZE=0x%02X "
-            "FFIELD_NEXT=0x%02X FFIELD_NAME=0x%02X FPROPERTY_OFFSET=0x%02X",
-            DynOff::USTRUCT_SUPER, DynOff::USTRUCT_CHILDPROPS, DynOff::USTRUCT_PROPSSIZE,
-            DynOff::FFIELD_NEXT, DynOff::FFIELD_NAME, DynOff::FPROPERTY_OFFSET);
+        Sein::Info("DYNO", "Heuristic final: USTRUCT_SUPER=0x%02X CHILDPROPS=0x%02X PROPSSIZE=0x%02X SCRIPT=0x%02X "
+            "UFIELD_NEXT=0x%02X FFIELD_NEXT=0x%02X FFIELD_NAME=0x%02X FPROPERTY_OFFSET=0x%02X",
+            DynOff::USTRUCT_SUPER, DynOff::USTRUCT_CHILDPROPS, DynOff::USTRUCT_PROPSSIZE, DynOff::USTRUCT_SCRIPT,
+            DynOff::UFIELD_NEXT, DynOff::FFIELD_NEXT, DynOff::FFIELD_NAME, DynOff::FPROPERTY_OFFSET);
 
         // The probe RAN but gave up — DynOff holds unmeasured defaults. Say so, so the
         // summary cannot claim validated=yes.
