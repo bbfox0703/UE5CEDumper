@@ -14,7 +14,10 @@ only the games it flags need reading against the DLL.
 
 WHAT IT REPORTS, per game (and per variant folder, e.g. Stalker2/steam and Stalker2/gamepass):
 - the engine version and where it came from (UE4SS-settings.ini's [EngineVersionOverride], else a "UE x.y" in a
-  config's header comment); with neither, the template the core layout matches best, marked as a guess;
+  config's header comment); with neither, a guess, marked as one: the template whose UObject virtuals share the
+  longest prefix with the game's, else the one whose core members differ least, where one class moved by one amount
+  counts as one change. Either guess considers only the templates of the game's property model -- a UStruct with no
+  ChildProperties is UProperty-era (before 4.25), whatever the section names say;
 - every member of a CORE class (the reflection, object-array and name types the DLL reads by offset) whose value
   differs from the template, plus members the template does not have;
 - how many members of other classes (AActor, UWorld, ...) differ -- the DLL reads those through reflection;
@@ -46,6 +49,9 @@ CORE = (
     "FEnumProperty", "FDelegateProperty", "FMulticastDelegateProperty", "FInterfaceProperty", "FFieldPathProperty",
     "FUObjectItem", "FUObjectArray", "TUObjectArray",
 )
+
+# The CORE classes built on UObject: a longer UObject moves all of them by the same amount.
+UOBJECT_DERIVED = ("UField", "UStruct", "UScriptStruct", "UFunction", "UClass", "UEnum")
 
 # Measured ProcessEvent slots (Grimoire.h DynOff::ProcessEventVTableSlotFor), the self-test's oracle.
 MEASURED_PE = {(4, 27): 0x220, (5, 0): 0x258, (5, 1): 0x260, (5, 4): 0x268, (5, 6): 0x260, (5, 8): 0x250}
@@ -151,6 +157,48 @@ class Templates:
         return max(older) if older else None
 
 
+def property_model(members: dict) -> str | None:
+    """"F" (FProperty, 4.25+) when UStruct lists ChildProperties, "U" when it lists members but not that one, None
+    when the config says nothing about UStruct. RE-UE4SS names its property sections FProperty on every version, so
+    the section names cannot tell."""
+    us = members.get("UStruct")
+    if not us:
+        return None
+    return "F" if "ChildProperties" in us else "U"
+
+
+def templates_of_model(tpl: Templates, model: str | None, table: dict) -> dict:
+    """`table` (versions -> templates) cut to the versions whose member template has `model`; whole when None."""
+    if model is None:
+        return table
+    out = {}
+    for ver, v in table.items():
+        mt = tpl.nearest(ver, tpl.members)
+        if mt and property_model(tpl.members[mt]) == model:
+            out[ver] = v
+    return out
+
+
+def shift_score(game: dict, stock: dict) -> int:
+    """Core changes against a template, a class moved by one amount counting once: per core class, the number of
+    distinct non-zero deltas, plus every member the template lacks. A licensee that lengthens a base type moves a
+    whole class by one amount, and counting each member would place it at whichever version happens to share the
+    shifted values."""
+    score = 0
+    for cls, members in game.items():
+        if cls not in CORE:
+            continue
+        st = stock.get(cls, {})
+        deltas = set()
+        for k, v in members.items():
+            if k not in st:
+                score += 1
+            elif st[k] != v:
+                deltas.add(v - st[k])
+        score += len(deltas)
+    return score
+
+
 def core_diffs(game: dict, stock: dict) -> tuple[list[str], int]:
     diffs, other = [], 0
     for cls, members in game.items():
@@ -168,7 +216,7 @@ def core_diffs(game: dict, stock: dict) -> tuple[list[str], int]:
     return diffs, other
 
 
-def vtable_match(game_v: dict, tpl: Templates) -> tuple[int, int] | None:
+def vtable_match(game_v: dict, tpl: Templates, model: str | None = None) -> tuple[int, int] | None:
     """The version whose UObject virtual list shares the longest common prefix with the game's, newest on a tie.
 
     A licensee usually inserts or removes a few virtuals; the names before the change are still the stock ones, and
@@ -178,7 +226,7 @@ def vtable_match(game_v: dict, tpl: Templates) -> tuple[int, int] | None:
         return None
     game_pe = (uobject_slots(game_v) or {}).get("ProcessEvent")
     best = None
-    for ver, vt in tpl.vtables.items():
+    for ver, vt in templates_of_model(tpl, model, tpl.vtables).items():
         stock = [n for c in ("UObjectBase", "UObjectBaseUtility", "UObject") for n in vt.get(c, [])]
         same = 0
         for a, b in zip(names, stock):
@@ -195,12 +243,12 @@ def vtable_match(game_v: dict, tpl: Templates) -> tuple[int, int] | None:
 
 
 def best_match(game: dict, tpl: Templates) -> tuple[int, int] | None:
-    scored = []
-    for ver, stock in tpl.members.items():
-        d, _ = core_diffs({c: m for c, m in game.items() if c in CORE}, stock)
-        n = sum(len(m) for c, m in game.items() if c in CORE)
-        if n:
-            scored.append((len(d), -ver[0], -ver[1], ver))
+    """The template of the game's property model with the fewest core changes (shift_score), newest on a tie."""
+    core = {c: m for c, m in game.items() if c in CORE}
+    if not any(core.values()):
+        return None
+    scored = [(shift_score(core, stock), -ver[0], -ver[1], ver)
+              for ver, stock in templates_of_model(tpl, property_model(game), tpl.members).items()]
     return min(scored)[3] if scored else None
 
 
@@ -222,7 +270,7 @@ def analyse(folder: Path, configs: Path, tpl: Templates) -> dict:
     if ver is None:
         ver, src = header_version(folder), "header"
     if ver is None and game_v:
-        ver, src = vtable_match(game_v, tpl), "vtable match (guess)"
+        ver, src = vtable_match(game_v, tpl, property_model(game_m)), "vtable match (guess)"
     if ver is None and game_m:
         ver, src = best_match(game_m, tpl), "member match (guess)"
     row = {"game": name, "version": ver, "source": src if ver else "unknown",
@@ -290,6 +338,31 @@ def self_test(tpl: Templates) -> int:
         d2, _ = core_diffs(shifted, stock)
         fails += len(d2) != 1
         print(f"  {'ok  ' if not d and len(d2) == 1 else 'FAIL'} {fmt_ver(ver)} member diff: self clean, one shift caught")
+    # The property model: the last UProperty-era template and the first FProperty one.
+    for ver, want in (((4, 24), "U"), ((4, 25), "F")):
+        if ver in tpl.members:
+            got = property_model(tpl.members[ver])
+            fails += got != want
+            print(f"  {'ok  ' if got == want else 'FAIL'} {fmt_ver(ver)} property model {got} (want {want})")
+    # A UObject 8 bytes longer moves every class built on it by 8 (Atomic Heart, The Pathless): the template is still
+    # placed at its own version, and a UProperty-era one never at an FProperty version.
+    for ver in ((4, 17), (4, 27)):
+        if ver not in tpl.members:
+            continue
+        shifted = {c: ({k: v + 8 for k, v in m.items()} if c in UOBJECT_DERIVED else dict(m))
+                   for c, m in tpl.members[ver].items()}
+        got = best_match(shifted, tpl)
+        fails += got != ver
+        print(f"  {'ok  ' if got == ver else 'FAIL'} {fmt_ver(ver)} with every UObject-derived class moved by 8 is "
+              f"placed at {fmt_ver(got)}")
+    # The Outer Worlds' shape: UProperty-era members and a vtable that matches 4.25's longest. The vtable guess keeps
+    # to the templates of the members' model.
+    if (4, 25) in tpl.vtables and (4, 24) in tpl.members:
+        got = vtable_match(tpl.vtables[(4, 25)], tpl, property_model(tpl.members[(4, 24)]))
+        ok = got is not None and property_model(tpl.members[tpl.nearest(got, tpl.members)]) == "U"
+        fails += not ok
+        print(f"  {'ok  ' if ok else 'FAIL'} a UProperty-era game with 4.25's virtuals is placed at {fmt_ver(got)}, "
+              f"not past 4.24")
     print("SELF-TEST", "PASS" if fails == 0 else f"FAIL ({fails})")
     return 1 if fails else 0
 
