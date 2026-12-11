@@ -1783,6 +1783,7 @@ static void FillPointerSnapshot(json& data) {
     extern bool        g_cachedIsLowConfidence;
     extern bool        g_cachedAutoPending;
     extern bool        g_cachedVersionTooOld;
+    extern bool        g_cachedUObjectHeadShifted;
     extern const char* g_cachedPublisherThumbprint;
     extern const char* g_cachedGObjectsMethod;
     extern const char* g_cachedGNamesMethod;
@@ -1831,6 +1832,7 @@ static void FillPointerSnapshot(json& data) {
     // override and a structural raise of the one in force.
     data["override_contradicted"] = Ubel::OverrideInForceContradicted(g_cachedUEVersion, g_cachedIsUserOverride);
     data["is_version_too_old"]   = g_cachedVersionTooOld;
+    data["is_uobject_head_shifted"] = g_cachedUObjectHeadShifted;
     // build_number: compile-time DLL build (e.g. 648). Also emitted on the
     // init response; surfacing it on every snapshot lets the UI's
     // get_pointers refreshes preserve the value across panel state rebuilds.

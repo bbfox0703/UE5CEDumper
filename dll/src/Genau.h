@@ -264,6 +264,10 @@ struct EnginePointers {
     /// detected version: a low-confidence or user-overridden version is never gated, because
     /// misdetecting a working game as "too old" is far worse than wasting a scan.
     bool      bVersionTooOld   = false;
+    // [VND13-B1] true = GObjects was REFUSED rather than missed: an object array passed every count check, but its
+    // objects keep ClassPrivate at +0x18 (a licensee-shifted UObjectBase, Kingdom Hearts 3's shape). Not a refusal
+    // before the scan like bVersionTooOld; the scan ran and could not read what it found.
+    bool      bUObjectHeadShifted = false;
     // True when any in-FindAll scan bailed on Tot::Requested(), so the pointers below are
     // PARTIAL and must not be persisted or latched. Sibling of bVersionTooOld — same job,
     // different reason: both say "the empty result below is not a measurement".

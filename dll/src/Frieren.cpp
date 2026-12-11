@@ -54,6 +54,7 @@ uint32_t    g_cachedPreLadderUEVersion    = 0;
 bool        g_cachedPreLadderLowConfidence = false;
 bool        g_cachedAutoPending     = false; // true = Auto chosen, nothing on record to hand back: the override's version holds until the next launch
 bool        g_cachedVersionTooOld   = false; // true = engine predates 4.11 — scan skipped, see Genau.h
+bool        g_cachedUObjectHeadShifted = false; // [VND13-B1] GObjects refused: a licensee-shifted UObjectBase, see Genau.h
 const char* g_cachedPublisherThumbprint = nullptr;  // e.g. "SQUARE_ENIX" (nullptr if no match)
 const char* g_cachedGObjectsMethod        = "not_found";  // "aob", "data_scan", "not_found"
 const char* g_cachedGNamesMethod          = "not_found";  // "aob", "string_ref", "pointer_scan", "not_found"
@@ -539,6 +540,7 @@ bool UE5_Init() {
     g_cachedPreLadderLowConfidence = ptrs.bLowConfidence;
     g_cachedAutoPending     = false;   // a fresh scan read the cache, so a cleared override is already gone
     g_cachedVersionTooOld   = ptrs.bVersionTooOld;
+    g_cachedUObjectHeadShifted = ptrs.bUObjectHeadShifted;
     g_cachedPublisherThumbprint = ptrs.publisherThumbprint;
     g_cachedGObjectsMethod        = ptrs.gobjectsMethod;
     g_cachedGNamesMethod          = ptrs.gnamesMethod;

@@ -177,16 +177,14 @@ constexpr int kShiftedUObjectClassOffset = 0x18;
 
 // [VND13-B1] The array ValidateGObjects refused only because ClassPrivate is not at +0x10; 0 when none was seen.
 static std::atomic<uintptr_t> g_shiftedUObjectHeadAt{0};
-uintptr_t ShiftedUObjectHeadSeenAt() { return 0; }
-void ResetShiftedUObjectHead() {}
-
-static bool ValidateCyclicClassChainAt(uintptr_t chunk0, int classOff) { (void)chunk0; (void)classOff; return false; }
+uintptr_t ShiftedUObjectHeadSeenAt() { return g_shiftedUObjectHeadAt.load(std::memory_order_relaxed); }
+void ResetShiftedUObjectHead() { g_shiftedUObjectHeadAt.store(0, std::memory_order_relaxed); }
 
 // Cyclic class pointer validation:
-// Reads UObject pointers from chunk[0] and follows obj->Class chain.
+// Reads UObject pointers from chunk[0] and follows the obj->Class chain, with ClassPrivate at `classOff`.
 // Valid UObjects have a chain that terminates at UClass (Class == itself).
 // Returns true if >= 2 objects pass with any common FUObjectItem stride.
-static bool ValidateCyclicClassChain(uintptr_t chunk0) {
+static bool ValidateCyclicClassChainAt(uintptr_t chunk0, int classOff) {
     if (!chunk0) return false;
 
     static const int kStrides[] = { 16, 24, 20 };   // UE5 (16), UE4 (24), alt (20) item sizes
@@ -210,12 +208,12 @@ static bool ValidateCyclicClassChain(uintptr_t chunk0) {
             bool valid = false;
             for (int hop = 0; hop < kMaxHops; hop++) {
                 uintptr_t cls = 0;
-                if (!Macht::ReadSafe(current + Grimoire::OFF_UOBJECT_CLASS, cls)) break;
+                if (!Macht::ReadSafe(current + classOff, cls)) break;
                 if (!Grimoire::IsUserspacePointer(cls)) break;
 
                 // UClass terminates: its ClassPrivate points to itself
                 uintptr_t clsCls = 0;
-                if (!Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_CLASS, clsCls)) break;
+                if (!Macht::ReadSafe(cls + classOff, clsCls)) break;
                 if (clsCls == cls) { valid = true; break; }
 
                 current = cls;
@@ -227,6 +225,25 @@ static bool ValidateCyclicClassChain(uintptr_t chunk0) {
         }
 
         if (tried >= kMinTried && passed >= kMinPass) return true;
+    }
+    return false;
+}
+
+static bool ValidateCyclicClassChain(uintptr_t chunk0) {
+    return ValidateCyclicClassChainAt(chunk0, Grimoire::OFF_UOBJECT_CLASS);
+}
+
+// [VND13-B1] The class chain at the stock ClassPrivate is what decides; this only explains a refusal. An array that
+// passed its preset's count and chunk checks and whose objects chain at +0x18 instead is a licensee-shifted head. On a
+// stock head +0x18 is NamePrivate, which never forms a self-referencing chain, so a stock refusal records nothing.
+static bool StockOrNoteShiftedHead(uintptr_t addr, uintptr_t base) {
+    if (ValidateCyclicClassChain(base)) return true;
+    if (ValidateCyclicClassChainAt(base, kShiftedUObjectClassOffset)) {
+        uintptr_t none = 0;
+        if (g_shiftedUObjectHeadAt.compare_exchange_strong(none, addr, std::memory_order_relaxed))
+            Sein::Warn("SCAN:GObj", "ValidateGObjects: 0x%llX holds an object array whose objects keep ClassPrivate at "
+                       "+0x%X, not +0x%X -- a licensee-shifted UObjectBase this DLL cannot read; refused",
+                       static_cast<unsigned long long>(addr), kShiftedUObjectClassOffset, Grimoire::OFF_UOBJECT_CLASS);
     }
     return false;
 }
@@ -331,7 +348,7 @@ static bool ValidateGObjects(uintptr_t addr) {
             // Flat array: objPtr points directly to FUObjectItem[] data (no chunk indirection).
             // Dereferencing objPtr would give a UObject* (first item), not a chunk pointer.
             if (!LooksLikeDataPtr(objPtr)) continue;
-            if (!ValidateCyclicClassChain(objPtr)) continue;
+            if (!StockOrNoteShiftedHead(addr, objPtr)) continue;
         } else {
             // Chunked array: objPtr is FUObjectItem** (array of chunk pointers)
             uintptr_t chunk0 = 0;
@@ -345,7 +362,7 @@ static bool ValidateGObjects(uintptr_t addr) {
 
             // Cyclic class chain validation: verify actual UObject instances
             uintptr_t validateBase = chunk0 ? chunk0 : objPtr;
-            if (!ValidateCyclicClassChain(validateBase)) continue;
+            if (!StockOrNoteShiftedHead(addr, validateBase)) continue;
         }
 
         Sein::Info("SCAN:GObj", "ValidateGObjects: Valid at 0x%llX (preset %s, Num=%d, Max=%d, Objects=0x%llX%s)",
@@ -6012,9 +6029,18 @@ bool FindAll(EnginePointers& out, ScanProgressFn progress) {
     }
 
     if (progress) progress(2, "Scanning GObjects...");
+    ResetShiftedUObjectHead();
     out.GObjects = FindGObjects(hints.gobjectsPatternId.empty() ? nullptr
                                 : hints.gobjectsPatternId.c_str());
-    if (!out.GObjects) {
+    if (!out.GObjects && ShiftedUObjectHeadSeenAt()) {
+        // [VND13-B1] Extra Scan validates through the same class chain, so it cannot recover this either.
+        out.bUObjectHeadShifted = true;
+        LOG_WARN("FindAll: GObjects REFUSED, not missing: the object array at 0x%llX was found, but its objects keep "
+                 "ClassPrivate at +0x%X instead of +0x%X. This game's engine moved UObjectBase itself, which this DLL "
+                 "does not support; no pattern, preset or Extra Scan can change that.",
+                 static_cast<unsigned long long>(ShiftedUObjectHeadSeenAt()), kShiftedUObjectClassOffset,
+                 Grimoire::OFF_UOBJECT_CLASS);
+    } else if (!out.GObjects) {
         LOG_WARN("FindAll: Failed to find GObjects (will continue — Extra Scan may recover)");
     }
 
