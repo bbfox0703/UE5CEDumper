@@ -8359,6 +8359,13 @@ public sealed class BreadcrumbItem : ObservableObject
     /// <summary>True if navigation was through a pointer dereference (ObjectProperty), false for inline struct.</summary>
     public bool IsPointerDeref { get; init; }
 
+    /// <summary>[CEXML-HANDLE-HOP] This level was reached through a handle -- a weak / soft / lazy pointer or a
+    /// delegate binding -- that the DLL resolved to <see cref="Address"/>. The slot at <see cref="FieldOffset"/>
+    /// holds an object index and serial, not an address, so a CE chain cannot dereference it: every export
+    /// re-roots here, as it does at a hop with no offset. <see cref="FieldOffset"/> stays the real field offset,
+    /// which display and Back re-hydration key on.</summary>
+    public bool IsHandleHop { get; init; }
+
     /// <summary>Field name the user was looking at before drilling in; Back scrolls back to it.</summary>
     public string? ScrollHintFieldName { get; set; }
 

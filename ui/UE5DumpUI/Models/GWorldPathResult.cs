@@ -36,6 +36,11 @@ public sealed class GWorldPathStep
     /// its key/value pair. 0 for arrays, sets, and map keys.</summary>
     public int ElemValueOffset { get; init; }
 
+    /// <summary>[CEXML-HANDLE-HOP] The followed slot holds a handle the DLL resolved -- a weak / soft / lazy
+    /// pointer's object index and serial, or a delegate binding -- not the child's address, so no CE pointer chain
+    /// passes through this hop. Sent by the DLL as <c>via_handle</c>; an older DLL never sends it.</summary>
+    public bool ViaHandle { get; init; }
+
     /// <summary>Resolved name of the child object.</summary>
     public string ToName { get; init; } = "";
 

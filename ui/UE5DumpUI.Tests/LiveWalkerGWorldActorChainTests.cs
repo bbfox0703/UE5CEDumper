@@ -353,4 +353,175 @@ public class LiveWalkerGWorldActorChainTests
         Assert.Contains("603BB0D0", platform.LastClipboard);
         Assert.DoesNotContain("nothing done", vm.StatusText);
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // [CEXML-HANDLE-HOP] 2026-12-11 A Locate path through a delegate binding (PUKEY GODDESS SHOT TRICK:
+    // DrinkerStatus.OnUpdatedAlcohol, a multicast delegate's invocation list). The binding's slot is an
+    // FWeakObjectPtr -- object index + serial -- so a chain that dereferences +D0 reads two ints as an
+    // address and CE shows "??". The export must re-root at the object the binding points to, and say so.
+    // ---------------------------------------------------------------------------------------------
+
+    private const string PkWorld = "0x603BB0A0", PkGameState = "0x70000100", PkPlayerState = "0x70000200",
+                         PkPawn = "0x70000300", PkDrinker = "0x70000400", PkBartenderOwner = "0x70000500",
+                         PkTarget = "0x70000600";
+
+    private sealed class HandlePathStub : StubDumpService
+    {
+        public override Task<GWorldPathResult> FindPathFromGWorldAsync(
+            string target, string? objectAddr = null, int maxDepth = 5, CancellationToken ct = default,
+            string rootKind = "gworld", bool deep = false, int containerDepth = 1)
+            => Task.FromResult(new GWorldPathResult
+            {
+                Found = true, Status = "ok", RootAddr = PkWorld, RootName = "LV_Bar",
+                TargetObj = PkTarget, TargetName = "DrinkerStatus_1", TargetClass = "BP_DrinkerStatus_C",
+                Depth = 6,
+                Steps = new List<GWorldPathStep>
+                {
+                    new() { From = PkWorld, To = PkGameState, FieldOffset = 0x1B0, FieldName = "GameState",
+                            FieldType = "ObjectProperty", ToName = "GS_0", ToClass = "BP_GS_C" },
+                    new() { From = PkGameState, To = PkPlayerState, FieldOffset = 0x2C0, FieldName = "PlayerArray",
+                            FieldType = "ArrayProperty", InnerType = "ObjectProperty", ElementIndex = 0,
+                            ToName = "PS_0", ToClass = "BP_PS_C" },
+                    new() { From = PkPlayerState, To = PkPawn, FieldOffset = 0x320, FieldName = "PawnPrivate",
+                            FieldType = "ObjectProperty", ToName = "Pawn_0", ToClass = "BP_Pawn_C" },
+                    new() { From = PkPawn, To = PkDrinker, FieldOffset = 0x340, FieldName = "DrinkerStatus",
+                            FieldType = "ObjectProperty", ToName = "DrinkerStatus_0", ToClass = "BP_DrinkerStatus_C" },
+                    new() { From = PkDrinker, To = PkBartenderOwner, FieldOffset = 0xD0, FieldName = "OnUpdatedAlcohol",
+                            FieldType = "ArrayProperty", InnerType = "MulticastInlineDelegateProperty",
+                            ElementIndex = 0, ViaHandle = true, ToName = "BP_Bartender_C_0", ToClass = "BP_Bartender_C" },
+                    new() { From = PkBartenderOwner, To = PkTarget, FieldOffset = 0xB8, FieldName = "Bartender",
+                            FieldType = "ObjectProperty", ToName = "DrinkerStatus_1", ToClass = "BP_DrinkerStatus_C" },
+                },
+            });
+    }
+
+    private static (LiveWalkerViewModel vm, MockPlatformService platform, MockLoggingService log) MakeHandleVm()
+    {
+        var dump = new HandlePathStub();
+        dump.RegisterStruct(PkTarget, new InstanceWalkResult
+        {
+            Address = PkTarget, Name = "DrinkerStatus_1", ClassName = "BP_DrinkerStatus_C",
+            Fields = new List<LiveFieldValue>
+            {
+                new() { Name = "Alcohol", TypeName = "FloatProperty", Offset = 0x2C, Size = 4 },
+            },
+        });
+        var platform = new MockPlatformService(Path.GetTempPath());
+        var log = new MockLoggingService();
+        var vm = new LiveWalkerViewModel(dump, log, platform) { GWorldLocateDepth = 7 };
+        return (vm, platform, log);
+    }
+
+    [Fact]
+    public async Task Locate_ThroughADelegateBinding_MarksThatCrumbAsAHandle()
+    {
+        var (vm, _, _) = MakeHandleVm();
+        await vm.LocateInGWorldAsync(PkTarget, 0, null, stopAtParent: false, ct: TestContext.Current.CancellationToken);
+
+        var hop = Assert.Single(vm.Breadcrumbs, b => b.FieldName == "OnUpdatedAlcohol");
+        Assert.True(hop.IsHandleHop);
+        Assert.Equal(PkBartenderOwner, hop.Address);
+        Assert.All(vm.Breadcrumbs.Where(b => b.FieldName != "OnUpdatedAlcohol"), b => Assert.False(b.IsHandleHop));
+    }
+
+    /// <summary>The user's report, end to end: the copied table must not run a chain through +D0, must be rooted
+    /// on the object the binding points to, keep the offsets below it, and say why it is session-only.</summary>
+    [Fact]
+    public async Task CopyCeXml_ThroughADelegateBinding_ReRootsAtItsTargetAndWarns()
+    {
+        var (vm, platform, log) = MakeHandleVm();
+        await vm.LocateInGWorldAsync(PkTarget, 0, null, stopAtParent: false, ct: TestContext.Current.CancellationToken);
+
+        await vm.ExportCeXmlCommand.ExecuteAsync(null);
+
+        var xml = platform.LastClipboard;
+        Assert.True(xml != null, $"export copied nothing - status='{vm.StatusText}' error='{vm.ErrorMessage}'");
+        Assert.Contains(PkBartenderOwner[2..], xml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(PkWorld[2..], xml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(">D0<", xml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("+D0", xml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(">340<", xml, StringComparison.OrdinalIgnoreCase);
+        // The hop below the root survives, and so does the leaf.
+        Assert.True(xml.Contains("+B8", StringComparison.OrdinalIgnoreCase)
+                    || xml.Contains(">B8<", StringComparison.OrdinalIgnoreCase), xml);
+        Assert.Contains("+2C", xml, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Contains("OnUpdatedAlcohol", vm.StatusText, StringComparison.Ordinal);
+        Assert.Contains("delegate binding", vm.StatusText, StringComparison.OrdinalIgnoreCase);
+        var line = Assert.Single(log.Messages, m => m.Contains("re-anchored", StringComparison.Ordinal));
+        Assert.Contains("OnUpdatedAlcohol", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CeAaScript_ThroughADelegateBinding_RefusesTheGWorldWalk()
+    {
+        var (vm, platform, _) = MakeHandleVm();
+        vm.SetEngineState(new EngineState { GWorldAddr = "0x4C8003" });
+        await vm.LocateInGWorldAsync(PkTarget, 0, null, stopAtParent: false, ct: TestContext.Current.CancellationToken);
+
+        await vm.GenerateCeAAScriptCommand.ExecuteAsync(null);
+
+        Assert.Contains("not forward-walkable", vm.StatusText);
+        var script = platform.LastClipboard;
+        Assert.True(script != null, $"no script produced - status='{vm.StatusText}' error='{vm.ErrorMessage}'");
+        Assert.DoesNotContain("4C8003", script, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Reanchor_RootsAtAHandleHop_AndTheGeneratorRefusesOneLeftInTheSpine()
+    {
+        var spine = new List<BreadcrumbItem>
+        {
+            new() { Address = "0x1000", Label = "GWorld", FieldName = "GWorld", FieldOffset = 0 },
+            new() { Address = "0x2000", Label = "DrinkerStatus", FieldName = "DrinkerStatus", FieldOffset = 0x340,
+                    IsPointerDeref = true },
+            new() { Address = "0x3000", Label = "BP_Bartender_C_0", FieldName = "OnUpdatedAlcohol", FieldOffset = 0xD0,
+                    IsPointerDeref = true, IsHandleHop = true },
+            new() { Address = "0x4000", Label = "Bartender", FieldName = "Bartender", FieldOffset = 0xB8,
+                    IsPointerDeref = true },
+        };
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            CeXmlExportService.GenerateHierarchicalXml(
+                "0x1000", "GWorld", spine,
+                new List<LiveFieldValue> { new() { Name = "X", TypeName = "IntProperty", Offset = 4, Size = 4 } }));
+        Assert.Contains("OnUpdatedAlcohol", ex.Message);
+
+        var after = CeXmlExportService.AnchorAtLastUnchainableHop(spine);
+        Assert.Equal(2, after.Count);
+        Assert.Equal("0x3000", after[0].Address);
+        Assert.Equal("Bartender", after[1].FieldName);
+        Assert.Same(after, CeXmlExportService.AnchorAtLastUnchainableHop(after));
+        Assert.Contains("OnUpdatedAlcohol", LiveWalkerViewModel.ReanchorNote(spine, after), StringComparison.Ordinal);
+    }
+
+    /// <summary>A manual drill through a weak field marks its crumb; a drill through an object field does not.</summary>
+    [Theory]
+    [InlineData("WeakObjectProperty", true)]
+    [InlineData("DelegateProperty", true)]
+    [InlineData("SoftObjectProperty", true)]
+    [InlineData("ObjectProperty", false)]
+    public async Task NavigatingAPointerRow_MarksAHandleByItsType(string typeName, bool handle)
+    {
+        var dump = new WorldStub();
+        dump.RegisterStruct("0x4DCEFA80", new InstanceWalkResult
+        {
+            Address = "0x4DCEFA80", Name = "PersistentLevel", ClassName = "Level",
+            Fields = new List<LiveFieldValue>
+            {
+                new() { Name = "Holder", TypeName = typeName, Offset = 0x58, Size = 8,
+                        PtrAddress = "0x64AF9000", PtrName = "Held_0", PtrClassName = "Actor" },
+            },
+        });
+        var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+        await vm.StartFromWorldCommand.ExecuteAsync(null);
+        await vm.NavigateToFieldCommand.ExecuteAsync(Assert.Single(vm.Fields, f => f.Name == "PersistentLevel"));
+
+        await vm.NavigateToFieldCommand.ExecuteAsync(Assert.Single(vm.Fields, f => f.Name == "Holder"));
+
+        Assert.Equal("0x64AF9000", vm.Breadcrumbs[^1].Address);
+        Assert.Equal(0x58, vm.Breadcrumbs[^1].FieldOffset);
+        Assert.Equal(handle, vm.Breadcrumbs[^1].IsHandleHop);
+        Assert.False(vm.Breadcrumbs[^2].IsHandleHop);
+    }
 }

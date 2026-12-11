@@ -476,6 +476,53 @@ public class LiveWalkerMultiSelectTests
         Assert.False(crumbs[0].IsPointerDeref);
     }
 
+    /// <summary>[CEXML-HANDLE-HOP] A step through a weak pointer or a delegate binding becomes ONE crumb that says
+    /// so, whether the DLL marked it (<c>via_handle</c>) or only its type shows it (an older DLL). The deep case --
+    /// a weak pointer inside a struct element -- has nothing in its type to show it, so the mark is all there is,
+    /// and it must not be split into a container crumb plus an element dereference.</summary>
+    [Theory]
+    [InlineData("ArrayProperty", "MulticastInlineDelegateProperty", 0, 0, false)]   // a delegate binding, PUKEY's hop
+    [InlineData("ArrayProperty", "MulticastDelegateProperty", 0, 0, false)]
+    [InlineData("WeakObjectProperty", "", -1, 0, false)]                          // a weak field, older DLL
+    [InlineData("SoftObjectProperty", "", -1, 0, false)]
+    [InlineData("LazyObjectProperty", "", -1, 0, false)]
+    [InlineData("DelegateProperty", "", -1, 0, false)]
+    [InlineData("ArrayProperty", "WeakObjectProperty", 3, 0, false)]              // a weak array element
+    [InlineData("ArrayProperty", "StructProperty", 2, 0x20, true)]                // weak inside a struct element
+    public void PathStepToBreadcrumbs_HandleStep_IsOneCrumbMarkedAsAHandle(
+        string fieldType, string innerType, int elementIndex, int stride, bool viaHandle)
+    {
+        var step = new GWorldPathStep
+        {
+            From = "0x2000", To = "0x3000", FieldOffset = 0xD0, FieldName = "OnUpdatedAlcohol",
+            FieldType = fieldType, InnerType = innerType, ElementIndex = elementIndex,
+            ElemStride = stride, ElemValueOffset = stride > 0 ? 8 : 0, ViaHandle = viaHandle,
+            ToName = "BP_Bartender_C_0",
+        };
+        var crumbs = LiveWalkerViewModel.PathStepToBreadcrumbs(step);
+        var c = Assert.Single(crumbs);
+        Assert.True(c.IsHandleHop);
+        Assert.Equal("0x3000", c.Address);
+        Assert.Equal(0xD0, c.FieldOffset);   // the real field, for display and Back re-hydration
+    }
+
+    /// <summary>[CEXML-HANDLE-HOP] The mark must not spread to raw pointers.</summary>
+    [Theory]
+    [InlineData("ObjectProperty", "", -1, 0)]
+    [InlineData("ArrayProperty", "ObjectProperty", 0, 0)]
+    [InlineData("ArrayProperty", "StructProperty", 2, 0x20)]
+    [InlineData("MapProperty", "ObjectProperty", 1, 0x10)]
+    public void PathStepToBreadcrumbs_RawPointerStep_IsNotAHandle(
+        string fieldType, string innerType, int elementIndex, int stride)
+    {
+        var step = new GWorldPathStep
+        {
+            From = "0x2000", To = "0x3000", FieldOffset = 0x40, FieldName = "Thing",
+            FieldType = fieldType, InnerType = innerType, ElementIndex = elementIndex, ElemStride = stride,
+        };
+        Assert.All(LiveWalkerViewModel.PathStepToBreadcrumbs(step), c => Assert.False(c.IsHandleHop));
+    }
+
     [Fact]
     public void PathStepToBreadcrumbs_DirectPointerField_SingleCrumb()
     {

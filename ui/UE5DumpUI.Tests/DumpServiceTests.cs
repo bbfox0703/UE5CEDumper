@@ -2704,6 +2704,40 @@ public class DumpServiceTests
         Assert.Equal(24530, r.Scanned);
     }
 
+    /// <summary>[CEXML-HANDLE-HOP] A path step the DLL marks <c>via_handle</c> keeps the mark; one without the key
+    /// (every other step, and every step from an older DLL) reads false.</summary>
+    [Fact]
+    public async Task FindPathFromGWorld_ReadsTheHandleMark()
+    {
+        var pipe = new MockPipeClient();
+        pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true, ["found"] = true, ["status"] = "ok", ["root_addr"] = "0x1000",
+            ["steps"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["from"] = "0x1000", ["to"] = "0x2000", ["field_offset"] = 0x340,
+                    ["field_name"] = "DrinkerStatus", ["field_type"] = "ObjectProperty", ["element_index"] = -1,
+                },
+                new JsonObject
+                {
+                    ["from"] = "0x2000", ["to"] = "0x3000", ["field_offset"] = 0xD0,
+                    ["field_name"] = "OnUpdatedAlcohol", ["field_type"] = "ArrayProperty",
+                    ["inner_type"] = "MulticastInlineDelegateProperty", ["element_index"] = 0,
+                    ["via_handle"] = true,
+                },
+            },
+        });
+        var dump = new DumpService(pipe, new MockLoggingService(), UE5DumpUI.Core.IdentityCodePage.Instance);
+
+        var r = await dump.FindPathFromGWorldAsync("0x3000", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, r.Steps.Count);
+        Assert.False(r.Steps[0].ViaHandle);
+        Assert.True(r.Steps[1].ViaHandle);
+    }
+
     [Fact]
     public async Task FindLiveInstance_WithNothingLive_IsNotFound()
     {
