@@ -230,13 +230,19 @@ Phase A of that fallback moves ChildProperties, Children, Super and PropertiesSi
 stock head they give the defaults back. The test builds the +8 head beside a KismetSystemLibrary whose functions chain
 at +0x30 behind a non-Function pointer at +0x28: Script +0x68, UField::Next +0x30, and a function walk sees all three.
 
-### VND13-B4 · INFO → test, then maybe harden · S — the UField::Next probe takes the first candidate that chains
+### VND13-B4 · INFO → test, then maybe harden · S — the UField::Next probe takes the first candidate that chains · ✅ done
 
 `ProbeUFieldNextFProperty` tries 0x28 first and `PickUFieldNextOffset` returns the first candidate with two `Function`
 hops. On Atomic Heart and The Pathless +0x28 is the licensee's unknown UObject member. If it were a sibling link in
 another order, 0x28 would win and function lists would be partial while the offsets report validated. Nothing says the
 slot holds such a link. **Hardening:** among candidates that chain, prefer the walk that visits the most functions
 whose Outer is the class. **Red-first:** in `UFIELDNEXT`, a sibling link at +0x28.
+
+**Done** (`30ee34ea` red, `1ade3625` green): the FProperty probe counts, per candidate, the hops whose function's
+Outer is the class, and `DynOff::PickUFieldNextOffsetOwned` takes the most such hops (the earlier on a tie). With no
+owned hop anywhere it keeps the first-candidate rule, which the UProperty probe still uses unchanged. `UFIELDNEXT`
+now has a +0x28 link through two functions of another class beside the class's own chain at +0x30; five helper rows
+pin the picker.
 
 ### VND13-B5 · INFO → tests · S — three shapes the code handles by trace and no test runs end to end
 
