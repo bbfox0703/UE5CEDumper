@@ -29,6 +29,15 @@ builds ≤696 in
 
 -----
 
+## 2026-12-11 (build 3787) — build.ps1 leaves no compiler server behind `[BUILD-SERVERS-2026-12-11]`
+
+- **Build script only; the tool itself is unchanged.** A build sometimes ended with "private TEMP for dotnet not
+  removed yet". The C# compiler server and the MSBuild worker processes the build started stayed alive after it, kept
+  files open in the build's own temporary folder, and served the next build from that folder, another session's
+  included. The dotnet steps now compile inside their own process, so nothing outlives the build and the folder is
+  removed. Measured: no compiler server left running and no leftover folder; an AOT publish took 5:15 against 4:25 for
+  the previous one, which had a warm compiler server.
+
 ## 2026-12-11 (build 3786) — The MCP explains a refused engine instead of pointing at Extra Scan `[VENDOR-AUDIT13-2026-12-11]`
 
 - **An AI client asking about a game the tool refuses now gets the reason.** When the object array was found but
