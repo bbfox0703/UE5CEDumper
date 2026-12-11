@@ -1728,10 +1728,12 @@ static void Test_Stark_IsStubFunctionBody() {
         { "xor eax,eax; ret",        { 0x33, 0xC0, 0xC3 } },
         { "xor eax,eax; ret (31)",   { 0x31, 0xC0, 0xC3 } },
         { "xor al,al; ret",          { 0x32, 0xC0, 0xC3 } },
+        { "xor al,al; ret (30)",     { 0x30, 0xC0, 0xC3 } },
         { "mov al,1; ret",           { 0xB0, 0x01, 0xC3 } },
         { "mov eax,-1; ret",         { 0xB8, 0xFF, 0xFF, 0xFF, 0xFF, 0xC3 } },
         { "or eax,-1; ret",          { 0x83, 0xC8, 0xFF, 0xC3 } },
         { "mov rax,rcx; ret",        { 0x48, 0x8B, 0xC1, 0xC3 } },
+        { "mov rax,rcx; ret (89)",   { 0x48, 0x89, 0xC8, 0xC3 } },
         { "xorps xmm0,xmm0; ret",    { 0x0F, 0x57, 0xC0, 0xC3 } },
     };
     for (const auto& [what, b] : stubs)
@@ -1801,6 +1803,29 @@ static void Test_Stark_CheckedVersionTableSlot() {
     mem[kThunk2] = thunk2;
     vt = { { 0x268, kThunk2 } };
     EXPECT("PETABLE control: a jmp thunk to a real body keeps the slot", pick(0x268, &stubbed) == 0x268 && !stubbed);
+
+    // A thunk whose target cannot be read is judged as the code it is: the slot stands, and no neighbour is guessed.
+    constexpr uintptr_t kThunk3 = 0x80000, kThunk4 = 0x90000, kShortThunk = 0xA0000;
+    auto thunkTo = [&](uintptr_t at, uintptr_t to) {
+        B t = thunk;
+        const int32_t r = static_cast<int32_t>(static_cast<intptr_t>(to) - static_cast<intptr_t>(at + 5));
+        memcpy(t.data() + 1, &r, 4);
+        mem[at] = t;
+    };
+    thunkTo(kThunk3, 0xDEAD0000);
+    vt = { { 0x268, kThunk3 }, { 0x260, kOther } };
+    EXPECT("PETABLE ⭐: a thunk to an unreadable target keeps the slot, guessing no neighbour",
+           pick(0x268, &stubbed) == 0x268 && !stubbed);
+    // ...and one whose target reads only a single `ret` byte is that stub.
+    mem[0xB0000] = { 0xC3 };
+    thunkTo(kThunk4, 0xB0000);
+    vt = { { 0x268, kThunk4 } };
+    EXPECT("PETABLE ⭐: a thunk to a one-byte `ret` is refused", pick(0x268, &stubbed) == -1 && stubbed);
+    // A thunk read short is not followed: its rel32 was never read. A stub five bytes on would catch a follow.
+    mem[kShortThunk] = { 0xE9 };
+    mem[kShortThunk + 5] = retStub;
+    vt = { { 0x268, kShortThunk } };
+    EXPECT("PETABLE ⭐: a one-byte read of a jmp is not followed", pick(0x268, &stubbed) == 0x268 && !stubbed);
 
     // An unreadable primary still falls to the first readable neighbour, skipping a stub one.
     vt = { { 0x270, kStub }, { 0x260, kOther } };

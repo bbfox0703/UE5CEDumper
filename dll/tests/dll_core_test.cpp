@@ -9047,6 +9047,8 @@ int main() {
         memset(lfGuid[7] + 0x50, 0, sizeof(uintptr_t));
         putP(lfGuid[7], 0x40, A(lfField[0]));
         putTail(lfGuid[7], 0x48, false);
+        // PropertyLink (+0x60) left empty: heading the same chain, it would let a ChildProperties latched there walk too.
+        memset(lfGuid[7] + 0x60, 0, sizeof(uintptr_t));
         const bool rShf = run(lfGuid[7], 504);
         check("VND13-A2 ⭐: Silent Hill f -- ChildProperties is measured at +0x40, FField as stock 5.3+",
               rShf && clean() && DynOff::USTRUCT_CHILDPROPS == 0x40 && DynOff::FFIELDCLASS_NAME == 0x00
