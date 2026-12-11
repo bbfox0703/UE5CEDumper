@@ -151,6 +151,109 @@ Silent Hill f (UE 5.4) is built without `FStructBaseChain`. That moves `UStruct`
   survived, because the fixture's PropertyLink headed the same chain; the review caught that.
 - **The comments.** Both `Grimoire.h` comments now say "stock".
 
+## Part B — the licensee layouts RE-UE4SS flags, read against the DLL (2026-12-11)
+
+**How.** `tools/verify/ue4ss_config_layout_diff.py` compared all 35 RE-UE4SS configs that carry a layout file with the
+stock template of their engine version. 22 differ in a class the DLL reads by offset or in ProcessEvent's slot. Silent
+Hill f (`VND13-A2`) and Phantom Blade Zero (audit #10) were already done.
+
+The rest went to five analysts, one per layout family, with read-only access and each layout traced through the code.
+Every group held a game that is live-verified here as a **control**, which the analyst had to predict as working:
+FF7 Remake, FF7 Rebirth, Jedi Fallen Order, Titan Quest 2, Avowed and Satisfactory. All six were predicted correctly.
+Each FIX finding then went to a skeptic told to refute it; neither was refuted.
+
+**Per game:**
+
+| Game | UE | Layout difference | Verdict |
+|---|---|---|---|
+| Atomic Heart | 4.27 (the diff tool guessed 5.2) | UObject +8, so UStruct / UFunction / UEnum move +8 | works: every member is measured |
+| The Pathless | 4.25–4.27 | the same +8 | works (its UField::Next shape is already in `UFIELDNEXT`) |
+| The Outer Worlds | pre-4.25, UProperty | a uniform +8 UObject tail (the diff tool's 4.25 label inflates it) | works |
+| Split Fiction | 5.4 | UFunction tail moves but FunctionFlags does not; UClass grows by 0x100 | works: the vote and the Func scan measure both |
+| FF7 Remake (control) | 4.18 | UFunction +8 | works, as live |
+| Kingdom Hearts 3 | 4.17 (the diff tool guessed 4.27) | **UObjectBase itself**: ClassPrivate +0x18, Name +0x20, Outer +0x28 | **fails loudly, with the wrong diagnosis** (`VND13-B1`) |
+| Borderlands 4 | 5.5 | FFieldClass CastFlags and later +0x10 | works: only FFieldClass::Name is read, still at +0x00 |
+| Titan Quest 2, Avowed, Satisfactory (controls) | 5.7 / 5.3 / 5.6 | FProperty +4 tail; FUObjectItem 0x14 | works, as live |
+| Dune Awakening, Gothic 1 Remake, Jedi Survivor, Talos 2, FF7 Rebirth and Jedi Fallen Order (controls) | — | UClass only | works: `UClass::Interfaces` is the only UClass member read, and it is measured |
+
+**Register.**
+
+### VND13-B1 · **FIX-med** · M — a shifted UObjectBase (Kingdom Hearts 3) reports "GObjects not found"
+
+`OFF_UOBJECT_CLASS` / `OFF_UOBJECT_NAME` are `constexpr` 0x10 / 0x18, and every GObjects acceptance path goes through
+`ValidateCyclicClassChain`, which reads ClassPrivate at +0x10. On Kingdom Hearts 3 +0x10 is a licensee slot and
+ClassPrivate is at +0x18, so the right array is rejected under every preset. The log says "Failed to find GObjects
+(will continue - Extra Scan may recover)", but Extra Scan uses the same validator, so nothing recovers. The user is
+pointed at AOB coverage, not at the layout.
+
+**Fix (a diagnosis, not support):** when a candidate passes the count/chunk checks but fails the class chain at +0x10,
+retry the chain at +0x18. If that passes, still reject, but record and surface a reason naming a licensee-shifted
+UObjectBase, as the pre-UE4 refusal is surfaced. On a stock head +0x18 is NamePrivate, which fails the self-reference
+test. Full support would make the head runtime across about 70 read sites, and needs `VND13-B8` first: that is a
+separate decision. **Red-first:** a `dll_core_test` block with a KH3-shaped chunk and a stock control.
+
+### VND13-B2 · **FIX-low** · S — the no-Guid/Vector fallback derives ElementSize and PropertyFlags blind
+
+When neither the `Guid` nor the `Vector` struct resolves, Phase B of `ValidateAndFixOffsets` picks Offset_Internal and
+then writes `FPROPERTY_ELEMSIZE = best - 0x10` and `FPROPERTY_FLAGS = best - 0x0C`, with no read-back. That holds only
+for a stock Offset_Internal (0x44 / 0x4C). On Titan Quest 2's layout (Offset_Internal 0x48) it gives 0x38 / 0x3C, the
+two halves of PropertyFlags, and overwrites the correct 5.3+ defaults for the session. The run ends in a give-up, which
+keeps array and map sizing off, but the walker's field sizes, the property flags and the function-parameter tests read
+the wrong offsets.
+
+The path is latent: live Titan Quest 2 resolves `Guid` and takes the main path, which reads its guess back. **Fix:**
+try `best - 0x10` and `best - 0x14`, and keep the one whose ElementSize equals the natural size of a 4-byte scalar
+property; otherwise keep the version defaults. **Red-first:** a synthetic 5.7 chain with no Guid/Vector and
+Offset_Internal at 0x48 expects 0x34 / 0x38.
+
+### VND13-B3 · INFO → fix · S — the same give-up leaves Script and UField::Next at stock
+
+Phase A of that fallback moves ChildProperties, Children, Super and PropertiesSize (to 0x58 / 0x50 / 0x48 / 0x60 on the
++8 head) and gives up. It never re-derives `USTRUCT_SCRIPT`, which is set only on success, and never probes UField::Next.
+**Fix:** set Script = PropertiesSize + 8 and run `ProbeUFieldNextFProperty` before the give-up when Children moved.
+
+### VND13-B4 · INFO → test, then maybe harden · S — the UField::Next probe takes the first candidate that chains
+
+`ProbeUFieldNextFProperty` tries 0x28 first and `PickUFieldNextOffset` returns the first candidate with two `Function`
+hops. On Atomic Heart and The Pathless +0x28 is the licensee's unknown UObject member. If it were a sibling link in
+another order, 0x28 would win and function lists would be partial while the offsets report validated. Nothing says the
+slot holds such a link. **Hardening:** among candidates that chain, prefer the walk that visits the most functions
+whose Outer is the class. **Red-first:** in `UFIELDNEXT`, a sibling link at +0x28.
+
+### VND13-B5 · INFO → tests · S — three shapes the code handles by trace and no test runs end to end
+
+- **The +8 head through the whole run:** ChildProperties 0x58 with the chain array at 0x38, then the FunctionFlags vote
+  at 0xB8 (Atomic Heart, The Pathless).
+- **A UProperty Children below +0x48:** stock 4.18 at 0x38, and The Outer Worlds' 0x40 behind a non-UField tail.
+  The UProperty fixtures hard-code 0x48.
+- **Borderlands 4's FFieldClass:** Name at +0x00 with a non-name value at +0x08 and a pointer at +0x30.
+
+### VND13-B6 · INFO → comments · S — three comments say the wrong thing
+
+- `FSTRUCTPROP_STRUCT` in `Grimoire.h` says "FPROPERTY_OFFSET + 0x2C". The family derivation rounds up to 8.
+- `Ubel.cpp`'s note on the blind ElementSize derivation says that run can still validate. It always gives up.
+- The FFieldClass comment should say that only Name is read, because Borderlands 4 moves every other member.
+
+### VND13-B7 · INFO → tool · S — the diff tool's version guess misreads three configs
+
+- **The Outer Worlds:** labelled 4.25 from its vtable, but its members are UProperty-era.
+- **Atomic Heart:** labelled 5.2 from its members; it is 4.27 plus a uniform +8.
+- **Kingdom Hearts 3:** labelled 4.27; it is 4.17.
+
+**Fix:** restrict the candidate templates by property model (no `ChildProperties` means pre-4.25), and score a uniform
+shift as one change.
+
+### VND13-B8 · INFO · — — the CPN vote assumes Name at +0x18 (latent)
+
+`DetectCasePreservingName` tests +0x20 / +0x28 as Outer. On a KH3 head it would vote case-preserving names on an
+8-byte FName. It is unreachable while `VND13-B1` stops the scan. It matters only if KH3 is ever supported; then judge
+CPN by Outer − Name.
+
+### VND13-B9 · INFO · — — `UClass::Interfaces` is the only UClass member read
+
+It is measured by content over PropertiesSize..0x400. Every licensee offset seen (up to Split Fiction's 0x2D8) is
+inside. Optional: raise the bound to about 0x600.
+
 ## UE 5.9.0-release
 
 **Engine.** The installed `UE_5.9` is 5.9.0, CL 61469031 (`++UE5+Release-5.9`). Our `kVersionNeedles` already reads
