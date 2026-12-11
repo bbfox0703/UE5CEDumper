@@ -9223,6 +9223,65 @@ int main() {
             check("VND13-B2 control: with no scalar to read back, the stock relation stands (ElementSize +0x3C, Flags +0x40)",
                   noGuid() && DynOff::FPROPERTY_OFFSET == 0x4C && DynOff::FPROPERTY_ELEMSIZE == 0x3C
                   && DynOff::FPROPERTY_FLAGS == 0x40, b2got().c_str());
+
+            // [VND13-B3] The same fallback on a UObject 8 bytes longer (The Pathless, Atomic Heart): Phase A moves
+            // ChildProperties to +0x58, so Children +0x50 and PropertiesSize +0x60. Script follows PropertiesSize, and
+            // UField::Next moves with the head: KismetSystemLibrary's functions chain at +0x30, and +0x28 holds the
+            // licensee's member, a pointer that is no Function.
+            {
+                static uint8_t b3Entry[0x40] = {};
+                memcpy(b3Entry + 0x10, "KismetSystemLibrary", sizeof("KismetSystemLibrary"));
+                lfChunk[12] = A(b3Entry);
+                put32(lfFc, 0x00, 3);                                              // the fields are IntProperty again
+                static uint8_t b3Struct[0x200] = {};
+                b2(b3Struct, 0x30, 0x44);
+                memset(b3Struct + 0x50, 0, 0x30);
+                putP(b3Struct, 0x58, A(lfField[0]));                               // ChildProperties
+                put32(b3Struct, 0x60, 0x38);                                       // PropertiesSize
+                enum { bMeta, bFnCls, bKsl, bFA, bFB, bFC, kB3 };
+                alignas(16) static uint8_t b3Obj[kB3][0x100] = {};
+                for (auto& o : b3Obj) memset(o, 0, sizeof(o));
+                putP(b3Obj[bMeta], Grimoire::OFF_UOBJECT_CLASS, A(b3Obj[bMeta]));  put32(b3Obj[bMeta], Grimoire::OFF_UOBJECT_NAME, 8);
+                putP(b3Obj[bFnCls], Grimoire::OFF_UOBJECT_CLASS, A(b3Obj[bMeta])); put32(b3Obj[bFnCls], Grimoire::OFF_UOBJECT_NAME, 9);
+                putP(b3Obj[bKsl], Grimoire::OFF_UOBJECT_CLASS, A(b3Obj[bMeta]));   put32(b3Obj[bKsl], Grimoire::OFF_UOBJECT_NAME, 12);
+                putP(b3Obj[bKsl], 0x50, A(b3Obj[bFA]));                            // Children
+                const int fn[3] = { bFA, bFB, bFC };
+                for (int i = 0; i < 3; ++i) {
+                    putP(b3Obj[fn[i]], Grimoire::OFF_UOBJECT_CLASS, A(b3Obj[bFnCls]));
+                    put32(b3Obj[fn[i]], Grimoire::OFF_UOBJECT_NAME, 4 + i);
+                    putP(b3Obj[fn[i]], 0x28, A(b3Obj[bKsl]));
+                    if (i < 2) putP(b3Obj[fn[i]], 0x30, A(b3Obj[fn[i + 1]]));
+                }
+                FakePool b3Pool;
+                b3Pool.Build(2 + kB3);
+                const uintptr_t objs[2 + kB3] = { A(lfZero), A(b3Struct), A(b3Obj[0]), A(b3Obj[1]), A(b3Obj[2]),
+                                                  A(b3Obj[3]), A(b3Obj[4]), A(b3Obj[5]) };
+                for (int i = 0; i < 2 + kB3; ++i)
+                    memcpy(b3Pool.chunks[0].data() + static_cast<size_t>(i) * FakePool::kItemSize, &objs[i],
+                           sizeof(uintptr_t));
+                Aura::InitWithExtendedLayout(b3Pool.Addr(), FakePool::kItemSize);
+                // A fresh process: the FField and UStruct defaults, UField::Next at its FProperty-mode default.
+                DynOff::FFIELDCLASS_NAME = 0x00; DynOff::FFIELD_NEXT = 0x20; DynOff::FFIELD_NAME = 0x28;
+                DynOff::FPROPERTY_ELEMSIZE = 0x3C; DynOff::FPROPERTY_FLAGS = 0x40; DynOff::FPROPERTY_OFFSET = 0x4C;
+                DynOff::bTaggedFFieldVariant = false;
+                DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyAtBase(0x78));
+                DynOff::UFIELD_NEXT = 0x28; DynOff::USTRUCT_SCRIPT = 0x60;
+                Genau::ValidateAndFixOffsets(507);
+                char b[192];
+                snprintf(b, sizeof b, "reason='%s' cp=%02X children=%02X ps=%02X script=%02X ufieldNext=%02X",
+                         DynOff::g_offsetsFallbackReason, DynOff::USTRUCT_CHILDPROPS, DynOff::USTRUCT_CHILDREN,
+                         DynOff::USTRUCT_PROPSSIZE, DynOff::USTRUCT_SCRIPT, DynOff::UFIELD_NEXT);
+                check("VND13-B3 setup: no Guid or Vector -- Phase A moved ChildProperties +0x58, Children +0x50, "
+                      "PropertiesSize +0x60",
+                      noGuid() && DynOff::USTRUCT_CHILDPROPS == 0x58 && DynOff::USTRUCT_CHILDREN == 0x50
+                      && DynOff::USTRUCT_PROPSSIZE == 0x60, b);
+                check("VND13-B3 ⭐: ...and Script follows PropertiesSize to +0x68", DynOff::USTRUCT_SCRIPT == 0x68, b);
+                check("VND13-B3 ⭐: ...and UField::Next is measured at +0x30, past the licensee's member",
+                      DynOff::UFIELD_NEXT == 0x30, b);
+                const size_t fns = Ubel::WalkFunctions(A(b3Obj[bKsl])).size();
+                check("VND13-B3 ⭐: ...so a function walk sees all three functions", fns == 3, std::to_string(fns).c_str());
+                lfChunk[12] = 0;
+            }
             lfChunk[10] = lfChunk[11] = 0;
         }
 
