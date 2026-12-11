@@ -8815,6 +8815,31 @@ int main() {
         check("UPROPSLOT ⭐: ...and still ships the UProperty default family 0x70, not FProperty's 0x78 (the F5 arm)",
               famAt(0x70) && DynOff::UPROPERTY_SUBCLASS_START == 0x70, fam().c_str());
 
+        // [VND13-B5] UStruct::Children below the fixture's +0x48. Stock 4.18 keeps it at +0x38 (no FStructBaseChain);
+        // The Outer Worlds at +0x40, behind a SuperStruct at +0x38 that points at a struct, not a *Property.
+        {
+            auto headAt = [&](int children, int super) {
+                layout(2, 0x28, 0x34, 0x44);
+                memset(upGuid + 0x30, 0, 0x20);
+                putP(upGuid, children, A(upProp[0]));
+                if (super) putP(upGuid, super, A(upGuid));
+                runGenau(418);
+                char b[96];
+                snprintf(b, sizeof b, "fprop=%d children=%02X super=%02X ps=%02X off=%02X", DynOff::bUseFProperty ? 1 : 0,
+                         DynOff::USTRUCT_CHILDREN, DynOff::USTRUCT_SUPER, DynOff::USTRUCT_PROPSSIZE,
+                         DynOff::UPROPERTY_OFFSET);
+                return std::string(b);
+            };
+            const std::string s418 = headAt(0x38, 0);
+            check("VND13-B5 ⭐: stock 4.18 -- UProperty Children measured at +0x38, Super +0x30, PropertiesSize +0x40",
+                  !DynOff::bUseFProperty && DynOff::USTRUCT_CHILDREN == 0x38 && DynOff::USTRUCT_SUPER == 0x30
+                  && DynOff::USTRUCT_PROPSSIZE == 0x40 && DynOff::UPROPERTY_OFFSET == 0x44, s418.c_str());
+            const std::string sTow = headAt(0x40, 0x38);
+            check("VND13-B5 ⭐: The Outer Worlds -- Children +0x40 past a SuperStruct at +0x38, Super +0x38",
+                  !DynOff::bUseFProperty && DynOff::USTRUCT_CHILDREN == 0x40 && DynOff::USTRUCT_SUPER == 0x38
+                  && DynOff::USTRUCT_PROPSSIZE == 0x48 && DynOff::UPROPERTY_OFFSET == 0x44, sTow.c_str());
+        }
+
         Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
         DynOff::ApplyPropertyFamily(svFamily);
         DynOff::bCasePreservingName = svCpn;  DynOff::UOBJECT_OUTER = svOuter;   DynOff::bUseFProperty = svFProp;
@@ -9100,6 +9125,56 @@ int main() {
             check("VND13-A2 ⭐: the Silent Hill f vote decides FunctionFlags +0xA0, and a function reads 3 parameters",
                   voted == 0xA0 && DynOff::UFUNCTION_TAIL_MEASURED.load() == 0xA0 && three,
                   (std::to_string(voted) + " " + why).c_str());
+        }
+
+        // [VND13-B5] Atomic Heart (4.27) and The Pathless (a 4.25 fork) carry one more 8-byte UObject member, so the
+        // whole UStruct head sits 8 later: FStructBaseChain's array at +0x38, SuperStruct +0x48, Children +0x50,
+        // ChildProperties +0x58, PropertiesSize +0x60, Script +0x68, and UFunction::FunctionFlags +0xB8. The FField is
+        // the stock 4.25-5.2 one. The chain array is the first pointer the ChildProperties scan meets.
+        {
+            static uint8_t plus8[0x200] = {};
+            static uintptr_t plus8Chain[2] = {};
+            build(plus8, Shape::Stock50, false);
+            memset(plus8 + 0x50, 0, sizeof(uintptr_t));
+            plus8Chain[0] = A(plus8);
+            putP(plus8, 0x38, A(reinterpret_cast<uint8_t*>(plus8Chain)));   // StructBaseChainArray, itself first
+            put32(plus8, 0x40, 0);                                           // NumStructBasesInChainMinusOne
+            putP(plus8, 0x58, A(lfField[0]));
+            putTail(plus8, 0x60, false);
+            const bool rPlus8 = run(plus8, 427);
+            check("VND13-B5 ⭐: the +8 head -- ChildProperties +0x58 past the chain array at +0x38, FField stock 4.25-5.2",
+                  rPlus8 && clean() && DynOff::USTRUCT_CHILDPROPS == 0x58 && DynOff::FFIELD_NEXT == 0x20
+                  && DynOff::FFIELD_NAME == 0x28 && DynOff::FPROPERTY_OFFSET == 0x4C && DynOff::FPROPERTY_ELEMSIZE == 0x3C,
+                  got().c_str());
+            {
+                char b[96];
+                snprintf(b, sizeof b, "super=%02X children=%02X %s", DynOff::USTRUCT_SUPER, DynOff::USTRUCT_CHILDREN,
+                         ustruct().c_str());
+                check("VND13-B5 ⭐: ...Super +0x48, Children +0x50, PropertiesSize +0x60, Script +0x68",
+                      DynOff::USTRUCT_SUPER == 0x48 && DynOff::USTRUCT_CHILDREN == 0x50
+                      && DynOff::USTRUCT_PROPSSIZE == 0x60 && DynOff::USTRUCT_SCRIPT == 0x68, b);
+            }
+            {
+                const ClassInfo walk = Ubel::WalkClass(A(plus8));
+                std::string seen;
+                bool typed = walk.Fields.size() == 4;
+                for (size_t i = 0; i < walk.Fields.size(); ++i) {
+                    const auto& f = walk.Fields[i];
+                    seen += f.Name + ":" + f.TypeName + "@" + std::to_string(f.Offset) + " ";
+                    if (i < 4 && (f.Name != lfNames[4 + i] || f.TypeName != "IntProperty"
+                                  || f.Offset != static_cast<int32_t>(i * 4)))
+                        typed = false;
+                }
+                check("VND13-B5 ⭐: a +8-head walk reads A, B, C, D as IntProperty at 0/4/8/12", typed, seen.c_str());
+            }
+            {
+                const int voted = vote(0xB8, 0x20, 0x58);
+                std::string why;
+                const bool three = readsThree(why);
+                check("VND13-B5 ⭐: the +8-head vote decides FunctionFlags +0xB8, and a function reads 3 parameters",
+                      voted == 0xB8 && DynOff::UFUNCTION_TAIL_MEASURED.load() == 0xB8 && three,
+                      (std::to_string(voted) + " " + why).c_str());
+            }
         }
 
         // The ordering decoy: a stock 5.7 Guid whose earlier slot (+0x38, where a case-preserving build keeps its

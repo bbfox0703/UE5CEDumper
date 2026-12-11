@@ -12030,6 +12030,18 @@ static void Test_FFieldClassName_Probe() {
         EXPECT("licensee picker: nothing -> -1", none == -1);
     }
 
+    // [VND13-B5] Borderlands 4 (RE-UE4SS's MemberVariableLayout.ini): Name at +0x00, a value that is no name at +0x08,
+    // a pointer at +0x30. Every reading resolves to a *Property here, the worst case: +0x00 must still answer alone.
+    {
+        std::string read;
+        auto r = DynOff::PickFFieldClassNameOffset([&](int off) -> std::string {
+            read += std::to_string(off) + " ";
+            return off == 0x00 ? "StructProperty" : off == 0x08 ? "ArrayProperty" : "IntProperty";
+        });
+        EXPECT("VND13-B5: Borderlands 4's FFieldClass picks +0x00", r == 0x00);
+        EXPECT("VND13-B5: ...reading +0x00 alone, never +0x08 or the licensee +0x30", read == "0 ");
+    }
+
     EXPECT("suffix: IntProperty",   DynOff::LooksLikeFieldClassName("IntProperty"));
     EXPECT("suffix: ObjectProperty", DynOff::LooksLikeFieldClassName("ObjectProperty"));
     EXPECT("suffix: bare 'Property' too short", !DynOff::LooksLikeFieldClassName("Property"));
