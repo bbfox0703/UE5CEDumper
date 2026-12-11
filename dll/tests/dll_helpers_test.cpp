@@ -65,6 +65,7 @@
 #include <memory>   // getenv for DLL_TEST_TRACE
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -1712,6 +1713,111 @@ static void Test_Stark_PickProcessEventSlot() {
     slot = Stark::PickProcessEventSlot(vts, from({ { 3, 0x220 } }),
                                        [&](uintptr_t) { wideAsked = true; return 0x1F8; }, &idx, &wide);
     EXPECT("PESLOT control: the wide pass is not consulted when a first pass answers", slot == 0x220 && !wideAsked);
+}
+
+// [VND13-A1] What a function body that only returns looks like, and what is not one.
+static void Test_Stark_IsStubFunctionBody() {
+    using B = std::vector<uint8_t>;
+    auto stub = [](const B& b) { return Stark::IsStubFunctionBody(b.data(), b.size()); };
+    const std::pair<const char*, B> stubs[] = {
+        { "ret",                     { 0xC3, 0xCC, 0xCC, 0xCC } },
+        { "rep ret",                 { 0xF3, 0xC3, 0xCC } },
+        { "ret imm16",               { 0xC2, 0x00, 0x00, 0xCC } },
+        { "int3 (padding, no code)", { 0xCC, 0xCC } },
+        { "ud2",                     { 0x0F, 0x0B } },
+        { "xor eax,eax; ret",        { 0x33, 0xC0, 0xC3 } },
+        { "xor eax,eax; ret (31)",   { 0x31, 0xC0, 0xC3 } },
+        { "xor al,al; ret",          { 0x32, 0xC0, 0xC3 } },
+        { "mov al,1; ret",           { 0xB0, 0x01, 0xC3 } },
+        { "mov eax,-1; ret",         { 0xB8, 0xFF, 0xFF, 0xFF, 0xFF, 0xC3 } },
+        { "or eax,-1; ret",          { 0x83, 0xC8, 0xFF, 0xC3 } },
+        { "mov rax,rcx; ret",        { 0x48, 0x8B, 0xC1, 0xC3 } },
+        { "xorps xmm0,xmm0; ret",    { 0x0F, 0x57, 0xC0, 0xC3 } },
+    };
+    for (const auto& [what, b] : stubs)
+        EXPECT((std::string("STUBBODY ⭐: a stub -- ") + what).c_str(), stub(b));
+
+    const std::pair<const char*, B> bodies[] = {
+        { "MSVC prologue mov [rsp+8],rbx", { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56 } },
+        { "push rbx; sub rsp,20h",         { 0x40, 0x53, 0x48, 0x83, 0xEC, 0x20 } },
+        { "mov rax,rsp",                   { 0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08 } },
+        { "push rbp; mov rbp,rsp",         { 0x55, 0x48, 0x8B, 0xEC } },
+        { "a jmp thunk",                   { 0xE9, 0x10, 0x20, 0x00, 0x00 } },
+        { "xor eax,eax then more code",    { 0x33, 0xC0, 0x48, 0x8B, 0xD9 } },
+        { "mov eax,imm then more code",    { 0xB8, 0x01, 0x00, 0x00, 0x00, 0x48, 0x8B } },
+        { "an empty read",                 {} },
+        { "a stub cut short by the read",  { 0x33, 0xC0 } },
+    };
+    for (const auto& [what, b] : bodies)
+        EXPECT((std::string("STUBBODY control: not a stub -- ") + what).c_str(), !stub(b));
+}
+
+// [VND13-A1] The version table's ProcessEvent slot against licensee vtables whose table slot is an empty virtual.
+// Functions are byte arrays at fake addresses; a vtable maps a slot offset to a function address.
+static void Test_Stark_CheckedVersionTableSlot() {
+    using B = std::vector<uint8_t>;
+    std::map<uintptr_t, B> mem;
+    std::map<int, uintptr_t> vt;
+    auto targetAt = [&](int off) -> uintptr_t { auto it = vt.find(off); return it == vt.end() ? 0 : it->second; };
+    auto readAt = [&](uintptr_t addr, uint8_t* buf, size_t n) {
+        for (const auto& [base, b] : mem)
+            if (addr >= base && addr + n <= base + b.size()) { memcpy(buf, b.data() + (addr - base), n); return true; }
+        return false;
+    };
+    auto pick = [&](int primary, bool* stubOut) { return Stark::CheckedVersionTableSlot(primary, targetAt, readAt, stubOut); };
+
+    const B pe(64, 0x90), retStub = { 0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
+                                      0xCC, 0xCC, 0xCC, 0xCC };
+    B peBody = pe; peBody[0] = 0x48; peBody[1] = 0x89; peBody[2] = 0x5C; peBody[3] = 0x24; peBody[4] = 0x08;
+    constexpr uintptr_t kPe = 0x10000, kStub = 0x20000, kOther = 0x30000, kThunk = 0x40000, kThunk2 = 0x50000;
+    mem[kPe] = peBody; mem[kStub] = retStub; mem[kOther] = peBody;
+    bool stubbed = false;
+
+    // Stock: the table's slot is ProcessEvent.
+    vt = { { 0x268, kPe }, { 0x270, kOther } };
+    EXPECT("PETABLE control: a stock vtable keeps the table's slot", pick(0x268, &stubbed) == 0x268 && !stubbed);
+
+    // Borderlands 4: ProcessEvent at +0x248, the 5.5 table says +0x278, which is the empty SetNetPushIdDynamic folded
+    // into the shared `ret` stub with every other empty virtual around it.
+    vt = { { 0x248, kPe }, { 0x268, kStub }, { 0x270, kStub }, { 0x278, kStub }, { 0x280, kOther }, { 0x288, kStub } };
+    EXPECT("PETABLE ⭐: BL4 -- a `ret` stub at the table's slot is refused", pick(0x278, &stubbed) == -1 && stubbed);
+
+    // The Outer Worlds 2: ProcessEvent at +0x278, the 5.4 table says +0x268 = the empty OverrideConfigSection. Its
+    // neighbours are no better a guess than the slot itself, so ProcessEvent 0x10 away is not picked blind either.
+    vt = { { 0x258, kOther }, { 0x260, kOther }, { 0x268, kStub }, { 0x270, kOther }, { 0x278, kPe } };
+    EXPECT("PETABLE ⭐: TOW2 -- the stub slot is refused, and no neighbour is guessed in its place",
+           pick(0x268, &stubbed) == -1 && stubbed);
+
+    // An incremental-link thunk in front of the stub is still the stub; in front of a real body it is that body.
+    const int32_t rel = static_cast<int32_t>(static_cast<intptr_t>(kStub) - static_cast<intptr_t>(kThunk + 5));
+    B thunk = { 0xE9, 0, 0, 0, 0, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC };
+    memcpy(thunk.data() + 1, &rel, 4);
+    mem[kThunk] = thunk;
+    vt = { { 0x268, kThunk } };
+    EXPECT("PETABLE ⭐: a jmp thunk to a stub is refused", pick(0x268, &stubbed) == -1 && stubbed);
+    const int32_t rel2 = static_cast<int32_t>(static_cast<intptr_t>(kPe) - static_cast<intptr_t>(kThunk2 + 5));
+    B thunk2 = thunk;
+    memcpy(thunk2.data() + 1, &rel2, 4);
+    mem[kThunk2] = thunk2;
+    vt = { { 0x268, kThunk2 } };
+    EXPECT("PETABLE control: a jmp thunk to a real body keeps the slot", pick(0x268, &stubbed) == 0x268 && !stubbed);
+
+    // An unreadable primary still falls to the first readable neighbour, skipping a stub one.
+    vt = { { 0x270, kStub }, { 0x260, kOther } };
+    EXPECT("PETABLE ⭐: an unreadable primary falls past a stub neighbour to a readable one",
+           pick(0x268, &stubbed) == 0x260 && !stubbed);
+
+    // A body only one byte of which can be read is taken as before unless that byte is a `ret`.
+    mem[0x60000] = { 0x48 };
+    mem[0x70000] = { 0xC3 };
+    vt = { { 0x268, 0x60000 } };
+    EXPECT("PETABLE control: a one-byte read of real code keeps the slot", pick(0x268, &stubbed) == 0x268);
+    vt = { { 0x268, 0x70000 } };
+    EXPECT("PETABLE ⭐: a one-byte read of a `ret` is refused", pick(0x268, &stubbed) == -1 && stubbed);
+
+    // Nothing readable at all: -1, and not called a stub.
+    vt.clear();
+    EXPECT("PETABLE control: nothing readable -> -1, not a stub", pick(0x268, &stubbed) == -1 && !stubbed);
 }
 
 // [RESCAN-DECOY-REINIT] What Extra Scan looks for: a GObjects of 0 as before (the first hit); a published one that reads
@@ -13453,6 +13559,8 @@ int main() {
     RUN(Test_Stark_NarrowedFlagTests);
     RUN(Test_Stark_WideFlagTests);
     RUN(Test_Stark_PickProcessEventSlot);
+    RUN(Test_Stark_IsStubFunctionBody);
+    RUN(Test_Stark_CheckedVersionTableSlot);
     RUN(Test_Genau_PlanRescan);
     RUN(Test_Genau_PlanRescanApply);
     RUN(Test_Genau_NameSampleOrder);

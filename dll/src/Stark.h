@@ -500,6 +500,30 @@ inline int PickProcessEventSlot(const std::vector<uintptr_t>& vtables, FirstPass
     return -1;
 }
 
+/// [VND13-A1] Is this function body only a return?
+inline bool IsStubFunctionBody(const uint8_t* body, size_t size) {
+    (void)body; (void)size;
+    return false;
+}
+
+/// [VND13-A1] The version table's ProcessEvent slot. `targetAt(off)` is the function address at vtable+off (0 when
+/// unreadable); `readAt(addr, buf, n)` reads n bytes there, false when it cannot. -1 when no slot qualifies;
+/// `outStub` says the primary was refused as a stub.
+template <class TargetAt, class ReadAt>
+inline int CheckedVersionTableSlot(int primary, TargetAt&& targetAt, ReadAt&& readAt, bool* outStub = nullptr) {
+    if (outStub) *outStub = false;
+    auto readable = [&](int off) {
+        if (off < 0) return false;
+        const uintptr_t addr = targetAt(off);
+        uint8_t b = 0;
+        return addr != 0 && readAt(addr, &b, 1);
+    };
+    if (readable(primary)) return primary;
+    for (int d : { 8, -8, 16, -16 })
+        if (readable(primary + d)) return primary + d;
+    return -1;
+}
+
 /// [DBGCAM-OFF-OVER-QUEUED-ON] A request EnqueueInvoke stopped waiting on and left queued, kept by a caller that must
 /// know whether it has run since: a STATEFUL toggle reads its state before it fires, and a toggle still queued will
 /// flip whatever that read said. Answered from the request's own promise: the drain fulfils it when it runs the
