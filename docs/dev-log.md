@@ -29,6 +29,20 @@ builds ≤696 in
 
 -----
 
+## 2026-12-11 (build 3783) — UE 5.9 release verified; the picker skips the Epic overlay; Avalonia 12.2.1 `[VENDOR-AUDIT13-2026-12-11]`
+
+- **UE 5.9.0 is supported with no code change.** DumperTest59 was rebuilt on the released 5.9.0 engine and every
+  check passed in Shipping and Development: the AOB sweep, the smoke test, the gameplay features, ProcessEvent calls,
+  Live Funcs, and the shipped Cheat Engine table in CE 7.7. The record is
+  [audit-2026-12-11-vendor-delta13.md](audit-2026-12-11-vendor-delta13.md).
+- **The injection picker no longer lists the Epic Online Services overlay** (`EOSOverlayRenderer-Win64-Shipping.exe`),
+  which runs beside games that use the Epic overlay and, with the new Epic launcher, from a new folder.
+- **Dependencies:** Avalonia 12.1.6 → 12.2.1, MicroCom.Runtime 0.11.7, Serilog 4.4.2 (the console sink's float
+  required it, and restore had started failing), Microsoft.NET.Test.Sdk 18.13.0. SkiaSharp and HarfBuzzSharp stay where
+  Avalonia 12.2.1 was built: 3.119.4 and 8.3.1.3.
+- **Recorded for later** (todo.md): RE-UE4SS's new game configs show two licensee vtables where ProcessEvent's last
+  fallback would pick the wrong slot (`VND13-A1`), and a struct layout the DLL handles but no test pins (`VND13-A2`).
+
 ## 2026-12-09 (no build change) — Vendor audit #12: nothing to change `[VENDOR-AUDIT12-2026-12-09]`
 
 - **What it checked:** the commits since audit #11 in RE-UE4SS (12), Dumper-7 (4), CUE4Parse (11) and UE's `5.9` branch
