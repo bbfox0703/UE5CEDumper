@@ -945,6 +945,9 @@ struct LiveFieldValue {
     std::string ptrName;          // Name of the pointed-to object
     std::string ptrClassName;     // Class name of the pointed-to object
     uintptr_t   ptrClassAddr = 0; // UClass* of the pointed-to object (for CSX drilldown)
+    // [CEXML-HANDLE-HOP] ptrValue was resolved from a handle (an FWeakObjectPtr) where the row's own type does not
+    // say so: an OptionalProperty wrapping a weak / soft / lazy pointer. A row typed as a handle is known by its type.
+    bool        ptrViaHandle = false;
 
     // For BoolProperty: bit field info
     int32_t     boolBitIndex = -1;  // Bit index (0-7) within the byte; -1 = not a bool

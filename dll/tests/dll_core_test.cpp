@@ -8433,6 +8433,12 @@ int main() {
                 const auto optG = optField("optional weak garbage", Ubel::WalkInstance(winst, makeOptClass(3, 0x660), 64, 2, false));
                 check("WEAKLABEL ⭐ R7-B-04: a SET TOptional<weak> to a Garbage target shows [garbage]",
                       optG.ptrValue == o1 && optG.typedValue.find("[garbage]") != std::string::npos, optG.typedValue.c_str());
+                // [CEXML-HANDLE-HOP] 2026-12-11 The row says OptionalProperty, so only the walker can tell the UI
+                // that its pointer came out of an index and a serial: a CE chain must not dereference the slot.
+                check("HANDLE control: an unset TOptional<weak> resolved nothing and claims no handle",
+                      optUnset.ptrValue == 0 && !optUnset.ptrViaHandle);
+                check("HANDLE ⭐: a SET TOptional<weak> that resolved says its pointer came through a handle",
+                      optG.ptrValue == o1 && optG.ptrViaHandle);
                 // (2) The delegate-binding label every reader uses, the sparse-binding loop's included.
                 const std::string dbG = Ubel::DescribeDelegateBinding(o1, "Obj", 1, Aura::GetSerialNumber(1), "OnHit");
                 check("WEAKLABEL ⭐ R7-B-04: a delegate binding to a Garbage target shows [garbage]",

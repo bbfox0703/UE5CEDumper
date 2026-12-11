@@ -3374,6 +3374,30 @@ public class DumpServiceTests
         Assert.Equal(0, result.Fields[2].BoolFieldMask);
     }
 
+    // [CEXML-HANDLE-HOP] An optional's pointer that came out of a weak handle is marked by the DLL; the UI keeps it.
+    [Fact]
+    public async Task WalkInstanceAsync_ParsesPtrViaHandle()
+    {
+        _pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true, ["addr"] = "0x100", ["name"] = "TestObj", ["class"] = "Actor",
+            ["class_addr"] = "0x200", ["outer"] = "0x0", ["outer_name"] = "", ["outer_class"] = "",
+            ["fields"] = new JsonArray
+            {
+                new JsonObject { ["name"] = "MaybeWeak", ["type"] = "OptionalProperty", ["offset"] = 16, ["size"] = 12,
+                                 ["ptr"] = "0x5000", ["ptr_class"] = "Actor", ["ptr_via_handle"] = true },
+                new JsonObject { ["name"] = "MaybeObj", ["type"] = "OptionalProperty", ["offset"] = 32, ["size"] = 16,
+                                 ["ptr"] = "0x6000", ["ptr_class"] = "Actor" },
+            }
+        });
+
+        var svc = CreateService();
+        var result = await svc.WalkInstanceAsync("0x100", ct: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Fields[0].PtrViaHandle);
+        Assert.False(result.Fields[1].PtrViaHandle);   // no key: a raw pointer, as before
+    }
+
     [Fact]
     public async Task WalkFunctionsAsync_MissingStructFields_EmptyList()
     {

@@ -524,4 +524,31 @@ public class LiveWalkerGWorldActorChainTests
         Assert.Equal(handle, vm.Breadcrumbs[^1].IsHandleHop);
         Assert.False(vm.Breadcrumbs[^2].IsHandleHop);
     }
+
+    /// <summary>A TOptional's row says OptionalProperty whatever it wraps, so the DLL's mark decides: a set optional
+    /// weak pointer is a handle, a set optional object pointer is not.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NavigatingAnOptionalRow_MarksAHandleByTheDllsMark(bool viaHandle)
+    {
+        var dump = new WorldStub();
+        dump.RegisterStruct("0x4DCEFA80", new InstanceWalkResult
+        {
+            Address = "0x4DCEFA80", Name = "PersistentLevel", ClassName = "Level",
+            Fields = new List<LiveFieldValue>
+            {
+                new() { Name = "Maybe", TypeName = "OptionalProperty", Offset = 0x58, Size = 12,
+                        PtrAddress = "0x64AF9000", PtrName = "Held_0", PtrClassName = "Actor", PtrViaHandle = viaHandle },
+            },
+        });
+        var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+        await vm.StartFromWorldCommand.ExecuteAsync(null);
+        await vm.NavigateToFieldCommand.ExecuteAsync(Assert.Single(vm.Fields, f => f.Name == "PersistentLevel"));
+
+        await vm.NavigateToFieldCommand.ExecuteAsync(Assert.Single(vm.Fields, f => f.Name == "Maybe"));
+
+        Assert.Equal("0x64AF9000", vm.Breadcrumbs[^1].Address);
+        Assert.Equal(viaHandle, vm.Breadcrumbs[^1].IsHandleHop);
+    }
 }

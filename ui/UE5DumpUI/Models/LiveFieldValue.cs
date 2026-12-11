@@ -195,6 +195,12 @@ public sealed partial class LiveFieldValue : ObservableObject
     public string PtrClassAddr { get => _ptrClassAddr; init => _ptrClassAddr = value; }
     private string _ptrClassAddr = "";
 
+    /// <summary>[CEXML-HANDLE-HOP] <see cref="PtrAddress"/> was resolved from a handle (an object index and serial)
+    /// where <see cref="TypeName"/> does not show it -- an OptionalProperty wrapping a weak / soft / lazy pointer.
+    /// A row typed as a handle is known by its type (<c>CeXmlExportService.IsHandleSlotType</c>). Sent by the DLL as
+    /// <c>ptr_via_handle</c>; an older DLL never sends it.</summary>
+    public bool PtrViaHandle { get; init; }
+
     /// <summary>For BoolProperty: bit index (0-7) within the byte; -1 = not a bool.</summary>
     public int BoolBitIndex { get; init; } = -1;
 
