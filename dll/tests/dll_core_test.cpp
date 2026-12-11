@@ -39,12 +39,38 @@
 #include <condition_variable>
 #include <cstdlib>   // getenv_s: the AddressSanitizer build's negative control
 #include <tuple>     // std::ignore: the negative control's deliberately unread probe result
+#include <cstdarg>   // va_list: the Sein stubs' capture
+#include <string>
+#include <utility>
+
+// The Sein stubs drop every line unless a test turns capture on: then each line is kept with its level, so a test can
+// assert the LEVEL a line was written at. Off by default, so the rest of the suite pays one branch per line.
+namespace SeinCapture {
+std::mutex mu;
+bool on = false;
+std::vector<std::pair<char, std::string>> lines;   // level ('I', 'E', 'W', 'D') and the formatted text
+void Start() { std::lock_guard<std::mutex> lk(mu); lines.clear(); on = true; }
+void Stop() { std::lock_guard<std::mutex> lk(mu); on = false; }
+int Count(char level, const char* needle) {
+    std::lock_guard<std::mutex> lk(mu);
+    int n = 0;
+    for (const auto& l : lines) if (l.first == level && l.second.find(needle) != std::string::npos) ++n;
+    return n;
+}
+void Keep(char level, const char* fmt, va_list ap) {
+    std::lock_guard<std::mutex> lk(mu);
+    if (!on) return;
+    char buf[2048];
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    lines.emplace_back(level, buf);
+}
+}  // namespace SeinCapture
 
 namespace Sein {
-void Info(const char*, const char*, ...) {}
-void Error(const char*, const char*, ...) {}
-void Warn(const char*, const char*, ...) {}
-void Debug(const char*, const char*, ...) {}
+void Info(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); SeinCapture::Keep('I', fmt, ap); va_end(ap); }
+void Error(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); SeinCapture::Keep('E', fmt, ap); va_end(ap); }
+void Warn(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); SeinCapture::Keep('W', fmt, ap); va_end(ap); }
+void Debug(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); SeinCapture::Keep('D', fmt, ap); va_end(ap); }
 void Summary(const char*, ...) {}
 }  // namespace Sein
 
@@ -6042,10 +6068,46 @@ int main() {
         check("USERPICK control: an unknown name resolves to nothing",
               r.obj == 0 && r.pick == Aura::UserPick::None, nm(r.obj).c_str());
 
+        // [LOG-NOISE-CDO-POLL] The Debug Camera state read asks this every time the UI polls get_holds (every two
+        // seconds). On a Shipping title only the CDO answers, and that answer at WARN, twice per poll, buried a real
+        // game's pipe log: a repeated answer is a DEBUG line, a new one keeps its level.
+        {
+            SeinCapture::Start();
+            const uintptr_t cdo1 = Aura::FindLiveOrDefaultOf("CheatManager", "DebugCameraController");
+            const uintptr_t cdo2 = Aura::FindLiveOrDefaultOf("CheatManager", "DebugCameraController");
+            const uintptr_t none1 = Aura::FindLiveOrDefaultOf("NoSuchClass_LogNoise");
+            const uintptr_t none2 = Aura::FindLiveOrDefaultOf("NoSuchClass_LogNoise");
+            SeinCapture::Stop();
+            const int cdoWarn = SeinCapture::Count('W', "FindLiveOrDefaultOf 'CheatManager' -> only its CDO");
+            const int cdoDebug = SeinCapture::Count('D', "FindLiveOrDefaultOf 'CheatManager' -> only its CDO");
+            const int noneWarn = SeinCapture::Count('W', "FindLiveOrDefaultOf 'NoSuchClass_LogNoise' -> not found");
+            const int noneDebug = SeinCapture::Count('D', "FindLiveOrDefaultOf 'NoSuchClass_LogNoise' -> not found");
+            check("LOG-NOISE-CDO-POLL control: both reads still pick CheatManager's own default object",
+                  cdo1 == A(bCdoCheatMgr) && cdo2 == cdo1 && none1 == 0 && none2 == 0, nm(cdo2).c_str());
+            char why[128];
+            snprintf(why, sizeof(why), "WARN %d, DEBUG %d", cdoWarn, cdoDebug);
+            check("LOG-NOISE-CDO-POLL ⭐: the CDO-only answer is a WARN the first time and a DEBUG line when it repeats",
+                  cdoWarn == 1 && cdoDebug == 1, why);
+            snprintf(why, sizeof(why), "WARN %d, DEBUG %d", noneWarn, noneDebug);
+            check("LOG-NOISE-CDO-POLL ⭐: another question gets its own first WARN, and its repeat is quiet too",
+                  noneWarn == 1 && noneDebug == 1, why);
+        }
+
         // Phase B -- live objects; the Debug Camera's, a cheat extension and a GameMode look-alike sit lowest.
         const int phaseB[] = { bAbility0, bCm0, bDcc0, bPc0, bCheats0, bAbility1, bGm0, bChar0, bDcHud0, bHud0 };
         for (int i = 0; i < 10; ++i) slot(7 + i, phaseB[i]);
         Aura::InitWithExtendedLayout(upPool.Addr(), FakePool::kItemSize);
+
+        // [LOG-NOISE-CDO-POLL] The same question as Phase A's, now answered by a live object: a CHANGED answer is
+        // logged at its own level again, so quieting a repeat never hides the moment a game spawns the object.
+        {
+            SeinCapture::Start();
+            const uintptr_t live = Aura::FindLiveOrDefaultOf("CheatManager", "DebugCameraController");
+            SeinCapture::Stop();
+            const int liveInfo = SeinCapture::Count('I', "FindLiveOrDefaultOf 'CheatManager' -> 0x");
+            check("LOG-NOISE-CDO-POLL ⭐: the answer changed from the CDO to a live object -- logged at INFO again",
+                  live == A(bCheats0) && liveInfo == 1, nm(live).c_str());
+        }
 
         r = Aura::ResolveUserInstance("CheatManager");
         check("USERPICK ⭐: the player's CheatManager (a game subclass without the word) -- not the DCC's, not GAS's",
