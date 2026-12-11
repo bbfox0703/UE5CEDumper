@@ -171,14 +171,14 @@ Each FIX finding then went to a skeptic told to refute it; neither was refuted.
 | The Outer Worlds | pre-4.25, UProperty | a uniform +8 UObject tail (the diff tool's 4.25 label inflates it) | works |
 | Split Fiction | 5.4 | UFunction tail moves but FunctionFlags does not; UClass grows by 0x100 | works: the vote and the Func scan measure both |
 | FF7 Remake (control) | 4.18 | UFunction +8 | works, as live |
-| Kingdom Hearts 3 | 4.17 (the diff tool guessed 4.27) | **UObjectBase itself**: ClassPrivate +0x18, Name +0x20, Outer +0x28 | **fails loudly, with the wrong diagnosis** (`VND13-B1`) |
+| Kingdom Hearts 3 | 4.17 (the diff tool guessed 4.27) | **UObjectBase itself**: ClassPrivate +0x18, Name +0x20, Outer +0x28 | **fails loudly, with the wrong diagnosis** (`VND13-B1`; ✅ now refused with the right one) |
 | Borderlands 4 | 5.5 | FFieldClass CastFlags and later +0x10 | works: only FFieldClass::Name is read, still at +0x00 |
 | Titan Quest 2, Avowed, Satisfactory (controls) | 5.7 / 5.3 / 5.6 | FProperty +4 tail; FUObjectItem 0x14 | works, as live |
 | Dune Awakening, Gothic 1 Remake, Jedi Survivor, Talos 2, FF7 Rebirth and Jedi Fallen Order (controls) | — | UClass only | works: `UClass::Interfaces` is the only UClass member read, and it is measured |
 
 **Register.**
 
-### VND13-B1 · **FIX-med** · M — a shifted UObjectBase (Kingdom Hearts 3) reports "GObjects not found"
+### VND13-B1 · **FIX-med** · M — a shifted UObjectBase (Kingdom Hearts 3) reports "GObjects not found" · ✅ done
 
 `OFF_UOBJECT_CLASS` / `OFF_UOBJECT_NAME` are `constexpr` 0x10 / 0x18, and every GObjects acceptance path goes through
 `ValidateCyclicClassChain`, which reads ClassPrivate at +0x10. On Kingdom Hearts 3 +0x10 is a licensee slot and
@@ -191,6 +191,12 @@ retry the chain at +0x18. If that passes, still reject, but record and surface a
 UObjectBase, as the pre-UE4 refusal is surfaced. On a stock head +0x18 is NamePrivate, which fails the self-reference
 test. Full support would make the head runtime across about 70 read sites, and needs `VND13-B8` first: that is a
 separate decision. **Red-first:** a `dll_core_test` block with a KH3-shaped chunk and a stock control.
+
+**Done** (`f94b31f0` red, `b765ec20` green): `ValidateGObjects`' strict presets note an array whose class chain holds
+at +0x18 and still refuse it; `FindAll` then logs a refusal (not "Extra Scan may recover"), `get_pointers` carries
+`is_uobject_head_shifted`, and the Pointers panel shows a red banner instead of the GObjects not-found lines and offers
+no Extra Scan. The `VND13-B1` block covers 0 and a data pointer in the licensee slot, a stock head (accepted, nothing
+noted) and an array with no class chain (refused, nothing noted); five UI mutants each turn a C# test red.
 
 ### VND13-B2 · **FIX-low** · S — the no-Guid/Vector fallback derives ElementSize and PropertyFlags blind
 
