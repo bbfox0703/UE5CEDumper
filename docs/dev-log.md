@@ -29,6 +29,13 @@ builds ≤696 in
 
 -----
 
+## 2026-12-11 (build 3786) — The MCP explains a refused engine instead of pointing at Extra Scan `[VENDOR-AUDIT13-2026-12-11]`
+
+- **An AI client asking about a game the tool refuses now gets the reason.** When the object array was found but
+  cannot be read (Kingdom Hearts 3's layout), or the engine is too old, the MCP used to suggest Extra Scan. The UI
+  offers no Extra Scan in either case, because it cannot help. The MCP now names the refusal. A review of build
+  3785's changes found this; nothing else was found.
+
 ## 2026-12-11 (build 3785) — Kingdom Hearts 3 is refused for the right reason; three licensee layouts read better `[VENDOR-AUDIT13-2026-12-11]`
 
 - **A game whose engine moved the core of every object now says so.** Kingdom Hearts 3's engine keeps each object's
