@@ -638,6 +638,37 @@ public class DumpServiceTests
         var state = await svc.GetPointersAsync(TestContext.Current.CancellationToken);
 
         Assert.False(state.IsVersionTooOld);
+        // [VND13-B1] Likewise for the shifted-head refusal: an older DLL never sends it.
+        Assert.False(state.IsUObjectHeadShifted);
+    }
+
+    [Fact]
+    public async Task GetPointersAsync_CarriesTheShiftedUObjectHeadRefusal()
+    {
+        // [VND13-B1] GObjects refused because its objects keep ClassPrivate at +0x18: the pointers payload says so, and
+        // it is not the version gate.
+        _pipe.SetHandler(req =>
+        {
+            var cmd = req["cmd"]?.GetValue<string>();
+            if (cmd == "get_pointers")
+                return new JsonObject
+                {
+                    ["ok"] = true,
+                    ["ue_version"] = 417,
+                    ["is_version_too_old"] = false,
+                    ["is_uobject_head_shifted"] = true,
+                    ["gobjects"] = "0x0",
+                    ["gnames"] = "0x2",
+                    ["object_count"] = 0,
+                };
+            return new JsonObject { ["ok"] = true };
+        });
+
+        var svc = CreateService();
+        var state = await svc.GetPointersAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(state.IsUObjectHeadShifted);
+        Assert.False(state.IsVersionTooOld);
     }
 
     [Fact]

@@ -185,6 +185,14 @@ internal sealed class McpGameLink : IMcpGame, IDisposable
         McpScanState.Running =>
             "The game's object scan is still running" + PhaseText(report.ScanStatus)
             + ": call read_status until scanned is true, then call again.",
+        // [VND13-B1] A refusal is no miss: the UI offers no Extra Scan for either, because neither can recover.
+        McpScanState.FoundNothing when Flag(report.Pointers, "is_uobject_head_shifted") =>
+            "The game's scan found the object pool (GObjects) but cannot read it: this game's engine keeps "
+            + "UObject::ClassPrivate 8 bytes later than any stock Unreal Engine, a layout this tool does not support. "
+            + "No scan, Extra Scan or UE version override changes that, so object tools cannot be used on this game.",
+        McpScanState.FoundNothing when Flag(report.Pointers, "is_version_too_old") =>
+            "The game's engine is older than UE 4.11 (or is not UE4/UE5 at all), which this tool cannot read, so the "
+            + "scan was skipped and object tools cannot be used on this game. No scan or Extra Scan changes that.",
         McpScanState.FoundNothing =>
             "The game's scan finished without finding the object pool (GObjects), so object tools have nothing to "
             + "read, and scanning again finds nothing more. The UE5DumpUI window's Extra Scan searches further.",
@@ -193,6 +201,10 @@ internal sealed class McpGameLink : IMcpGame, IDisposable
             + "call scan_start, then read_status until scanned is true.",
         _ => "The game is scanned.",
     };
+
+    /// <summary>A boolean the DLL sets in a reply; absent (an older DLL) reads as false.</summary>
+    private static bool Flag(JsonObject obj, string key) =>
+        obj[key] is JsonValue v && v.TryGetValue<bool>(out bool b) && b;
 
     private static string PhaseText(JsonObject status)
     {

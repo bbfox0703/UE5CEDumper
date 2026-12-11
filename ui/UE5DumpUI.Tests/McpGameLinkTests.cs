@@ -453,6 +453,31 @@ public sealed class McpGameLinkTests
     }
 
     [Fact]
+    public void FoundNothing_OnARefusedEngine_NamesTheRefusal_AndOffersNoExtraScan()
+    {
+        // [VND13-B1] The DLL found the object array and refused it (a licensee-shifted UObjectBase), or refused the
+        // engine before scanning (too old). The UI offers no Extra Scan for either, so the MCP must not send the user to it.
+        var status = new JsonObject { ["running"] = false, ["phase"] = 7 };
+        JsonObject Pointers(string flag) =>
+            new() { ["object_count"] = 0, ["gobjects_method"] = "not_found", [flag] = true };
+
+        string shifted = McpGameLink.Explain(new McpScanReport(McpScanState.FoundNothing,
+                                                               Pointers("is_uobject_head_shifted"), status));
+        Assert.Contains("ClassPrivate", shifted);
+        Assert.DoesNotContain("Extra Scan searches further", shifted);
+
+        string tooOld = McpGameLink.Explain(new McpScanReport(McpScanState.FoundNothing,
+                                                              Pointers("is_version_too_old"), status));
+        Assert.Contains("older than", tooOld);
+        Assert.DoesNotContain("Extra Scan searches further", tooOld);
+
+        // Neither flag: a plain miss keeps pointing at Extra Scan.
+        string plain = McpGameLink.Explain(new McpScanReport(McpScanState.FoundNothing,
+                                                             new JsonObject { ["object_count"] = 0 }, status));
+        Assert.Contains("Extra Scan searches further", plain);
+    }
+
+    [Fact]
     public async Task StartScan_SendsTriggerScanOnlyWhenNoScanHasRun()
     {
         var rig = new Rig(100);

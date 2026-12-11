@@ -236,7 +236,8 @@ constexpr int OFF_UOBJECT_NAME         = 0x18;
 // Version differences (from RE-UE4SS MemberVarLayoutTemplates):
 //   UE5.0-5.2:   FFieldVariant=0x10 → Next=0x20, Name=0x28, Offset_Internal=0x4C
 //   UE5.3-5.8:   FFieldVariant=0x08 → Next=0x18, Name=0x20, Offset_Internal=0x44
-// UStruct offsets (Super, Children, ChildProperties) are stable: 0x40/0x48/0x50.
+// UStruct offsets (Super, Children, ChildProperties) are 0x40/0x48/0x50 on a stock engine; a build without
+// FStructBaseChain (Silent Hill f) has them 0x10 lower, so Genau measures them. [VND13-A2]
 //
 // UE4 differences:
 //   UE4 <4.25:   No FField/FProperty, properties are UProperty (UObject-derived) in Children chain
@@ -279,7 +280,8 @@ private:
 // Most are stable, but Outer shifts when CasePreservingName enlarges FName.
 inline int UOBJECT_OUTER      = 0x20;  // OuterPrivate: 0x20 (standard), 0x28 (CPN)
 
-// === UStruct — 0x40/0x48/0x50/0x58 from UE4.25 through 5.8 (RE-UE4SS 4_25..5_08) [VND583-DOC UEP-D3] ===
+// === UStruct — stock 0x40/0x48/0x50/0x58 from UE4.25 through 5.8 (RE-UE4SS 4_25..5_08) [VND583-DOC UEP-D3];
+//     defaults only: Genau measures them (a licensee head moves, [VND13-A2]) ===
 inline int USTRUCT_SUPER      = 0x40;
 inline int USTRUCT_CHILDREN   = 0x48;  // UField* chain (functions; in UE4 <4.25: all properties here)
 inline int USTRUCT_CHILDPROPS = 0x50;  // FField* chain (properties; absent in UE4 <4.25)
@@ -362,7 +364,8 @@ inline int FPROPERTY_OFFSET   = 0x4C;  // int32 Offset_Internal
 // (Field.h:101 @5.8.0-release; non-virtual at 5.7.4-release:100). FFieldClass has no
 // base class, so the vfptr lands at +0x00 and EVERY member shifts +8 — Name is +0x00
 // up to UE 5.7 and +0x08 from UE 5.8. A licensee layout can put it elsewhere
-// (kFFieldClassNameLicenseeProbes).
+// (kFFieldClassNameLicenseeProbes). Name is the one FFieldClass member DynOff has an offset for, so a licensee that
+// moves the others around a stock Name (Borderlands 4) is read as stock.
 //
 // When it is wrong the damage is total but silent: the ChildProperties probe identifies a candidate by
 // resolving this name, so it matches nothing at ANY offset (-> "keeping defaults"),
@@ -430,7 +433,8 @@ private:
 
 // === FStructProperty (subclass of FProperty) ===
 // UScriptStruct* — first field after FProperty base layout.
-// Derived from FPROPERTY_OFFSET + 0x2C (UE 4.25-5.2: 0x78, UE 5.3+: 0x70; +0x34 under CPN -- PropertyFamilyFor).
+// Derived from FPROPERTY_OFFSET + 0x2C, rounded up to 8 (UE 4.25-5.2: 0x78, UE 5.3+: 0x70; +0x34 under CPN --
+// PropertyFamilyFor).
 inline RuntimeOffset FSTRUCTPROP_STRUCT{0x78};
 
 // === FArrayProperty (subclass of FProperty) ===
@@ -1186,6 +1190,22 @@ inline int PickUFieldNextOffset(const int* offs, const int* hops, int n) {
     for (int i = 0; i < n; ++i)
         if (hops[i] >= 2) return offs[i];
     return -1;
+}
+
+// [VND13-B4] The FProperty-mode pick. A candidate slot can hold a link that chains through Function objects which are
+// not the class's (a licensee member pointing into another class's list), and coming first would win it the rule above.
+// `owned[i]` counts the hops of `hops[i]` whose function's Outer is the class walked: among the candidates that chain,
+// the most owned hops win, the earlier on a tie. With no owned hop anywhere -- an Outer that does not read as the class
+// -- the rule above decides.
+inline int PickUFieldNextOffsetOwned(const int* offs, const int* hops, const int* owned, int n) {
+    int best = -1, bestOwned = 0;
+    for (int i = 0; i < n; ++i) {
+        if (hops[i] >= 2 && owned[i] > bestOwned) {
+            best = offs[i];
+            bestOwned = owned[i];
+        }
+    }
+    return best >= 0 ? best : PickUFieldNextOffset(offs, hops, n);
 }
 
 // === UFunction's tail behind FunctionFlags: NumParms (u8) / ParmsSize (u16) / ReturnValueOffset ===

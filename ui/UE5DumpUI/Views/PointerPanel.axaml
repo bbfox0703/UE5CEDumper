@@ -128,6 +128,14 @@
             <TextBlock Text="{StaticResource str.Pointers.EnginePreUE4}"
                        Foreground="#E88" FontSize="11" TextWrapping="Wrap"/>
           </Border>
+          <!-- [VND13-B1] GObjects found and refused: a licensee-shifted UObjectBase. Red like the two refusals above,
+               but the scan did run, so it replaces the GObjects "not found" lines rather than the whole panel. -->
+          <Border Background="#3A2226" BorderBrush="#E05252" BorderThickness="1"
+                  CornerRadius="4" Padding="10,8" Margin="0,6,0,0"
+                  IsVisible="{Binding ShowUObjectHeadShiftedWarning}">
+            <TextBlock Text="{StaticResource str.Pointers.UObjectHeadShifted}"
+                       Foreground="#E88" FontSize="11" TextWrapping="Wrap"/>
+          </Border>
 
           <!-- Dynamic offsets not fully MEASURED. Amber, not red: unlike the two refusals
                above the dumper still works, but every value it shows and every export it

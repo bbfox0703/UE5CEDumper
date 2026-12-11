@@ -264,6 +264,10 @@ struct EnginePointers {
     /// detected version: a low-confidence or user-overridden version is never gated, because
     /// misdetecting a working game as "too old" is far worse than wasting a scan.
     bool      bVersionTooOld   = false;
+    // [VND13-B1] true = GObjects was REFUSED rather than missed: an object array passed every count check, but its
+    // objects keep ClassPrivate at +0x18 (a licensee-shifted UObjectBase, Kingdom Hearts 3's shape). Not a refusal
+    // before the scan like bVersionTooOld; the scan ran and could not read what it found.
+    bool      bUObjectHeadShifted = false;
     // True when any in-FindAll scan bailed on Tot::Requested(), so the pointers below are
     // PARTIAL and must not be persisted or latched. Sibling of bVersionTooOld — same job,
     // different reason: both say "the empty result below is not a measurement".
@@ -430,6 +434,13 @@ bool DetectUEnumNames(bool latchFailure = true);
 // Complements FindGObjectsByDataScan (which follows code references instead).
 // The first address ValidateGObjects accepts, inline or pointed to; 0 when none does.
 uintptr_t ExtraScanGObjects();
+
+// [VND13-B1] An object array that passed every count and chunk check but whose objects keep ClassPrivate at +0x18, not
+// +0x10: a licensee-shifted UObjectBase the DLL cannot read. ValidateGObjects still refuses it; this records the first
+// such array so a failed GObjects scan can say why, instead of reporting a missing pattern. 0 when none was seen since
+// the last reset.
+uintptr_t ShiftedUObjectHeadSeenAt();
+void ResetShiftedUObjectHead();
 
 // [RESCAN-DECOY-REINIT] A published GObjects that Aura reads no objects from is a decoy every recovery missed. Extra
 // Scan then collects candidates instead of stopping at the first, and apply_rescan picks the largest array whose head

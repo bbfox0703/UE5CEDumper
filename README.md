@@ -1,7 +1,7 @@
 # UE5CEDumper — a UE Dumper for Unreal Engine 4 / 5 and Cheat Engine
 <img src="./img/UE5CEDumper.jpg" alt="UE5CEDumper, a UE Dumper for Unreal Engine 4 and 5"/>  
 
-UE5CEDumper is a UE Dumper (an Unreal Engine dumper) for Windows x64 games built on Unreal Engine 4.11 to 5.8. A DLL loaded into the game finds the engine's global tables (GObjects, GNames, GWorld) and reads its reflection data. A standalone UI connects to that DLL to browse objects and classes with their live property values, to search by name or by value, and to export what it finds.
+UE5CEDumper is a UE Dumper (an Unreal Engine dumper) for Windows x64 games built on Unreal Engine 4.11 to 5.9. A DLL loaded into the game finds the engine's global tables (GObjects, GNames, GWorld) and reads its reflection data. A standalone UI connects to that DLL to browse objects and classes with their live property values, to search by name or by value, and to export what it finds.
 
 It is made to be used with Cheat Engine. It exports pointer-chain records, Structure Dissect definitions and Auto Assembler scripts, and with the optional AOBMaker plugin it sends them straight into a running Cheat Engine. It also exports SDK headers, USMAP files and a full metadata dump (`.jsonl`) for offline use.
 
@@ -15,7 +15,7 @@ It is made to be used with Cheat Engine. It exports pointer-chain records, Struc
 
 ---
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D4)](https://www.microsoft.com/windows)
-[![UE Version](https://img.shields.io/badge/UE-4.11--5.8-orange)](https://www.unrealengine.com/)
+[![UE Version](https://img.shields.io/badge/UE-4.11--5.9-orange)](https://www.unrealengine.com/)
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/)
 [![C++](https://img.shields.io/badge/C++-23-00599C)](https://isocpp.org/)
 [![Avalonia](https://img.shields.io/badge/Avalonia-UI-8B5CF6)](https://avaloniaui.net/)
@@ -31,7 +31,7 @@ It is made to be used with Cheat Engine. It exports pointer-chain records, Struc
 
 A quick look at what you can *do* with it — the full table-maker feature list is in **[docs/Features.md](docs/Features.md)**:
 
-- **Zero-setup global pointers** — most UE dumpers make you find GObjects / GNames / GWorld yourself first. UE5CEDumper ships a built-in database of 150+ AOB signatures (plus symbol-export lookups) for **GObjects, GNames, GWorld, GEngine and SparseDelegates**, verified against a corpus of UE 4.11 – 5.8 binaries, so it **auto-detects the core pointers of most UE games** on its own. When every pattern misses, it falls back instead of giving up: GObjects to a data-section scan, GNames to string-reference and pointer scans, and **GWorld to a UWorld-instance scan in GObjects, then to `GEngine → GameViewport → World`**.
+- **Zero-setup global pointers** — most UE dumpers make you find GObjects / GNames / GWorld yourself first. UE5CEDumper ships a built-in database of 150+ AOB signatures (plus symbol-export lookups) for **GObjects, GNames, GWorld, GEngine and SparseDelegates**, verified against a corpus of UE 4.11 – 5.9 binaries, so it **auto-detects the core pointers of most UE games** on its own. When every pattern misses, it falls back instead of giving up: GObjects to a data-section scan, GNames to string-reference and pointer scans, and **GWorld to a UWorld-instance scan in GObjects, then to `GEngine → GameViewport → World`**.
 - **Live memory inspection** — browse objects, find every instance of a class, drill into struct / class layouts with live values.
 - **Value Search** — CE-style First Scan / Next Scan over every UE property (numbers, strings, vectors, arrays / maps / sets), so you cheat without knowing offsets. A **Group** mode finds the object holding *several* values at once (e.g. `Str + Def + Dex + Int`), and an opt-in **Deep** mode reaches into nested containers.
 - **Teleport** — 3 save/recall markers (BugItGo-style), **teleport-to-cursor** for top-down / 2.5D games, custom global hotkeys, and a read-only **camera POV** readout.¹
@@ -62,6 +62,7 @@ Games grouped by UE version range. Per-game detail — layout quirks, proxy note
 | **5.3 – 5.4** | ✅ | ✅ | ✅ | Satisfactory (v1.1.3.1), Colossal, Avowed, Echoes of Aincrad Demo, MindsEye, DragonSword Awakening, The Outer Worlds 2 |
 | **5.5 – 5.7** | ✅ | ✅ | ✅ | Titan Quest II, EverSpace 2, Lushfoil Photography Sim, Manor Lords, Cat Island Petrichor Demo, Way of the Hunter 2 Demo, COMBAT PILOT: CARRIER QUALIFICATION Demo, Solarpunk, Pionero Capital Demo, Satisfactory (v1.2.3.1), Star Trek Voyager – Across the Unknown, The Adventures of Elliot, FINAL FANTASY RESONANCE |
 | **5.8** | ✅ | ✅ | ✅ | Ski-E-O Demo, Unknown Operations: The Habitus Demo |
+| **5.9** | ✅ | ✅ | ✅ | *No released game yet — checked on our own UE 5.9 test project* |
 
 *UE 4.11 is the supported floor; 4.10 and older are reported as unsupported.*
 

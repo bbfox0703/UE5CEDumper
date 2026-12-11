@@ -203,6 +203,8 @@ public sealed class DumpService : IDumpService
             // Only the pointers payload carries this — an older DLL omits it, which reads as
             // false, i.e. "not gated", which is the right default for a DLL that predates the gate.
             IsVersionTooOld = ptrs["is_version_too_old"]?.GetValue<bool>() ?? false,
+            // [VND13-B1] Absent (an older DLL) reads as false: that DLL reported such a refusal as "not found".
+            IsUObjectHeadShifted = ptrs["is_uobject_head_shifted"]?.GetValue<bool>() ?? false,
             // Absent (old DLL, or get_offsets unavailable) reads as validated — no banner,
             // matching the version_detected convention above. Only a DLL that positively
             // says "false" produces the warning.

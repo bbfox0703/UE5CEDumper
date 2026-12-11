@@ -57,6 +57,7 @@ public partial class PointerPanelViewModel : ViewModelBase
     [ObservableProperty] private bool _offsetsProbeRan;
     [ObservableProperty] private string _offsetsFallbackReason = "";
     [ObservableProperty] private bool _isVersionTooOld;
+    [ObservableProperty] private bool _isUObjectHeadShifted;
     [ObservableProperty] private string _publisherThumbprint = "";
     [ObservableProperty] private string _selectedUeVersionOverride = "Auto";
     [ObservableProperty] private bool _isApplyingOverride;
@@ -383,6 +384,11 @@ public partial class PointerPanelViewModel : ViewModelBase
     public bool ShowPreUE4Warning => HasData && IsVersionTooOld
         && UeVersion == PreUE4SentinelVersion;
 
+    /// <summary>[VND13-B1] GObjects was found and refused: its objects keep ClassPrivate at +0x18, a licensee-shifted
+    /// UObjectBase. Shown instead of the GObjects "not found" lines, which would send the user after a pattern for an
+    /// array the scan already has.</summary>
+    public bool ShowUObjectHeadShiftedWarning => HasData && !IsVersionTooOld && IsUObjectHeadShifted;
+
     /// <summary>True when a SquareEnix (or future) publisher thumbprint was matched.</summary>
     public bool ShowPublisherHint => HasData && !string.IsNullOrEmpty(PublisherThumbprint);
 
@@ -430,7 +436,8 @@ public partial class PointerPanelViewModel : ViewModelBase
         method is "aob" or "symbol" or "symbol_call_follow" or "call_follow";
 
     /// <summary>True when GObjects was found via fallback (not a direct scan hit).</summary>
-    public bool ShowGObjectsWarning => HasData && !IsVersionTooOld && !IsDirectScan(GObjectsMethod);
+    public bool ShowGObjectsWarning => HasData && !IsVersionTooOld && !IsUObjectHeadShifted
+        && !IsDirectScan(GObjectsMethod);
 
     /// <summary>True when GNames was found via fallback (not a direct scan hit).</summary>
     public bool ShowGNamesWarning => HasData && !IsVersionTooOld && !IsDirectScan(GNamesMethod);
@@ -446,7 +453,7 @@ public partial class PointerPanelViewModel : ViewModelBase
 
     /// <summary>True when ALL GObjects AOB patterns failed (0 hits). Never on a refused engine,
     /// where 0 hits means 0 patterns TRIED.</summary>
-    public bool GObjectsAobAllFailed => HasData && !IsVersionTooOld && GObjectsPatternsHit == 0;
+    public bool GObjectsAobAllFailed => HasData && !IsVersionTooOld && !IsUObjectHeadShifted && GObjectsPatternsHit == 0;
 
     /// <summary>True when ALL GNames AOB patterns failed (0 hits). See GObjectsAobAllFailed.</summary>
     public bool GNamesAobAllFailed => HasData && !IsVersionTooOld && GNamesPatternsHit == 0;
@@ -518,8 +525,9 @@ public partial class PointerPanelViewModel : ViewModelBase
 
     /// <summary>Extra Scan has something to look for (<see cref="CanExtraScan"/> without the running scan):
     /// a missing pointer, or [RESCAN-DECOY-REINIT] a published GObjects that reads no objects, which the DLL replaces
-    /// when GNames is up (it judges the candidates by the names their heads resolve) and it is new enough.</summary>
-    public bool ExtraScanOffered => HasData && !IsVersionTooOld
+    /// when GNames is up (it judges the candidates by the names their heads resolve) and it is new enough. Not on a
+    /// shifted UObjectBase: Extra Scan validates through the same class chain that refused it.</summary>
+    public bool ExtraScanOffered => HasData && !IsVersionTooOld && !IsUObjectHeadShifted
         && (IsPointerMissing(GObjectsAddress) || GWorldMethod == "not_found"
             || (IsNonZeroAddr(GObjectsAddress) && IsNonZeroAddr(GNamesAddress) && TotalObjects <= 0
                 && DllBuildNumber >= Constants.RescanReplaceMinDllBuild));
@@ -683,6 +691,7 @@ public partial class PointerPanelViewModel : ViewModelBase
         IsOverrideContradicted = state.IsOverrideContradicted;
         IsLowConfidence = state.IsLowConfidence;
         IsVersionTooOld = state.IsVersionTooOld;
+        IsUObjectHeadShifted = state.IsUObjectHeadShifted;
         OffsetsValidated = state.OffsetsValidated;
         OffsetsProbeRan = state.OffsetsProbeRan;
         OffsetsFallbackReason = state.OffsetsFallbackReason;
@@ -815,13 +824,14 @@ public partial class PointerPanelViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowOverrideContradictedNote));
         OnPropertyChanged(nameof(ShowLowConfidenceWarning));
         OnPropertyChanged(nameof(ShowVersionDetectedBadge));
-        // Both refusal banners. IsVersionTooOld is an [ObservableProperty] with no
+        // The refusal banners. IsVersionTooOld and IsUObjectHeadShifted are [ObservableProperty] with no
         // NotifyPropertyChangedFor, so without this raise the computed property never re-raises
         // and the red banner renders only if the binding happens to be evaluated for the first
         // time after Update() has run: on any refresh of an already-attached panel it would stay
         // hidden.
         OnPropertyChanged(nameof(ShowVersionTooOldWarning));
         OnPropertyChanged(nameof(ShowPreUE4Warning));
+        OnPropertyChanged(nameof(ShowUObjectHeadShiftedWarning));
         // Same trap the two lines above document: these are [ObservableProperty] with no
         // NotifyPropertyChangedFor, so the computed pair must be raised by hand or the banner
         // only ever appears if the binding happens to evaluate first after Update().

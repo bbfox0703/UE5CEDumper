@@ -6669,13 +6669,15 @@ int main() {
         const bool     svFPropU = DynOff::bUseFProperty;
         const int      svNextU  = DynOff::UFIELD_NEXT;
         const int      svChildU = DynOff::USTRUCT_CHILDREN;
+        const int      svOuterU = DynOff::UOBJECT_OUTER;
         const uint32_t svVerU   = g_cachedUEVersion;
         DynOff::bCasePreservingName = false;
+        DynOff::UOBJECT_OUTER       = 0x20;
         DynOff::bUseFProperty       = true;
         g_cachedUEVersion           = 425;
         DynOff::USTRUCT_CHILDREN    = 0x50;   // the fork's Children: +8, like every key after UObject
 
-        enum { bMeta, bFnCls, bKsl, bFA, bFB, bFC, kUB };
+        enum { bMeta, bFnCls, bKsl, bFA, bFB, bFC, bGX, bGY, kUB };
         alignas(16) static uint8_t ufB[kUB][0x200] = {};
         auto A     = [&](int b) { return reinterpret_cast<uintptr_t>(ufB[b]); };
         auto putP  = [](uint8_t* b, int off, uintptr_t v) { memcpy(b + off, &v, sizeof(v)); };
@@ -6690,6 +6692,7 @@ int main() {
             for (int i = 0; i < 3; ++i) {
                 putP(ufB[fn[i]], Grimoire::OFF_UOBJECT_CLASS, A(bFnCls));
                 put32(ufB[fn[i]], Grimoire::OFF_UOBJECT_NAME, uFA + i);
+                putP(ufB[fn[i]], DynOff::UOBJECT_OUTER, A(bKsl));      // a class's functions are its own
                 if (nextOff != 0x28) putP(ufB[fn[i]], 0x28, A(bKsl));   // the fork's extra member: a pointer, not a Function
                 if (i < 2) putP(ufB[fn[i]], nextOff, A(fn[i + 1]));
             }
@@ -6717,6 +6720,20 @@ int main() {
         check("UFIELDNEXT ⭐: at the measured offset the walk sees all three functions",
               atProbed == 3, std::to_string(atProbed).c_str());
 
+        // [VND13-B4] The fork's +0x28 member as a link into ANOTHER class's functions, which chain on at +0x28 too:
+        // two Function hops at the default, but none of them KismetSystemLibrary's. The class's own chain is at +0x30.
+        build(0x30);
+        putP(ufB[bFA], 0x28, A(bGX));
+        for (int g : { bGX, bGY }) {
+            putP(ufB[g], Grimoire::OFF_UOBJECT_CLASS, A(bFnCls));
+            put32(ufB[g], Grimoire::OFF_UOBJECT_NAME, uFC);
+            putP(ufB[g], DynOff::UOBJECT_OUTER, A(bMeta));
+        }
+        putP(ufB[bGX], 0x28, A(bGY));
+        const int sib = Genau::ProbeUFieldNextFProperty();
+        check("VND13-B4 ⭐: a +0x28 link through another class's functions loses to the class's own chain at +0x30",
+              sib == 0x30, std::to_string(sib).c_str());
+
         // The stock shape keeps the default, and a class with no chain measures nothing.
         build(0x28);
         check("UFIELDNEXT control: a stock chain measures the default 0x28", Genau::ProbeUFieldNextFProperty() == 0x28);
@@ -6729,6 +6746,7 @@ int main() {
         DynOff::bUseFProperty       = svFPropU;
         DynOff::UFIELD_NEXT         = svNextU;
         DynOff::USTRUCT_CHILDREN    = svChildU;
+        DynOff::UOBJECT_OUTER       = svOuterU;
         g_cachedUEVersion           = svVerU;
     }
 
@@ -8797,6 +8815,31 @@ int main() {
         check("UPROPSLOT ⭐: ...and still ships the UProperty default family 0x70, not FProperty's 0x78 (the F5 arm)",
               famAt(0x70) && DynOff::UPROPERTY_SUBCLASS_START == 0x70, fam().c_str());
 
+        // [VND13-B5] UStruct::Children below the fixture's +0x48. Stock 4.18 keeps it at +0x38 (no FStructBaseChain);
+        // The Outer Worlds at +0x40, behind a SuperStruct at +0x38 that points at a struct, not a *Property.
+        {
+            auto headAt = [&](int children, int super) {
+                layout(2, 0x28, 0x34, 0x44);
+                memset(upGuid + 0x30, 0, 0x20);
+                putP(upGuid, children, A(upProp[0]));
+                if (super) putP(upGuid, super, A(upGuid));
+                runGenau(418);
+                char b[96];
+                snprintf(b, sizeof b, "fprop=%d children=%02X super=%02X ps=%02X off=%02X", DynOff::bUseFProperty ? 1 : 0,
+                         DynOff::USTRUCT_CHILDREN, DynOff::USTRUCT_SUPER, DynOff::USTRUCT_PROPSSIZE,
+                         DynOff::UPROPERTY_OFFSET);
+                return std::string(b);
+            };
+            const std::string s418 = headAt(0x38, 0);
+            check("VND13-B5 ⭐: stock 4.18 -- UProperty Children measured at +0x38, Super +0x30, PropertiesSize +0x40",
+                  !DynOff::bUseFProperty && DynOff::USTRUCT_CHILDREN == 0x38 && DynOff::USTRUCT_SUPER == 0x30
+                  && DynOff::USTRUCT_PROPSSIZE == 0x40 && DynOff::UPROPERTY_OFFSET == 0x44, s418.c_str());
+            const std::string sTow = headAt(0x40, 0x38);
+            check("VND13-B5 ⭐: The Outer Worlds -- Children +0x40 past a SuperStruct at +0x38, Super +0x38",
+                  !DynOff::bUseFProperty && DynOff::USTRUCT_CHILDREN == 0x40 && DynOff::USTRUCT_SUPER == 0x38
+                  && DynOff::USTRUCT_PROPSSIZE == 0x48 && DynOff::UPROPERTY_OFFSET == 0x44, sTow.c_str());
+        }
+
         Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
         DynOff::ApplyPropertyFamily(svFamily);
         DynOff::bCasePreservingName = svCpn;  DynOff::UOBJECT_OUTER = svOuter;   DynOff::bUseFProperty = svFProp;
@@ -8854,7 +8897,7 @@ int main() {
         static uint8_t lfScriptStructCls[0x100] = {}, lfField[4][0x100] = {}, lfFc[0x80] = {}, lfZero[0x100] = {};
         static uint8_t lfDecoy[0x100] = {}, lfDecoy2[0x100] = {}, lfDecoyFc[0x80] = {};
         // One Guid per run, so each run's struct stays as that run built it.
-        static uint8_t lfGuid[7][0x200] = {};
+        static uint8_t lfGuid[8][0x200] = {};
         constexpr uintptr_t kCodeLike = 0x00007FF6C166C147ull;   // a code address: its low dword is no name index
 
         enum class Shape { Pbz, Stock57, Stock58, Stock50 };
@@ -8961,7 +9004,7 @@ int main() {
         static uint8_t lfMeta[0x100] = {}, lfFnCls[0x100] = {}, lfFn[kLfFns][0x200] = {}, lfParm[kLfFns][3][0x100] = {};
         FakePool lfFnPool;
         lfFnPool.Build(3 + kLfFns);
-        auto vote = [&](int flagsOff, int nextOff) {
+        auto vote = [&](int flagsOff, int nextOff, int cpOff = 0x50) {
             memset(lfFn, 0, sizeof(lfFn)); memset(lfParm, 0, sizeof(lfParm));
             putP(lfMeta, Grimoire::OFF_UOBJECT_CLASS, A(lfMeta));   put32(lfMeta, Grimoire::OFF_UOBJECT_NAME, nClass);
             putP(lfFnCls, Grimoire::OFF_UOBJECT_CLASS, A(lfMeta));  put32(lfFnCls, Grimoire::OFF_UOBJECT_NAME, nFunction);
@@ -8974,7 +9017,7 @@ int main() {
                 f[flagsOff + 4] = static_cast<uint8_t>(count);         // NumParms
                 put16(f, flagsOff + 6, static_cast<uint16_t>(4 * count)); // ParmsSize
                 put16(f, flagsOff + 8, 0xFFFF);                        // ReturnValueOffset: none
-                putP(f, 0x50, A(lfParm[i][0]));                        // ChildProperties
+                putP(f, cpOff, A(lfParm[i][0]));                       // ChildProperties
                 for (int j = 0; j < count; ++j) {
                     uint8_t* p = lfParm[i][j];
                     putP(p, DynOff::FFIELD_CLASS, A(lfFc));
@@ -9038,6 +9081,101 @@ int main() {
               got().c_str());
         check("VND10-A1-03 control: stock 5.0-5.2 (an int32 MinAlignment) -- PropertiesSize +0x58", stockTail(),
               ustruct().c_str());
+
+        // [VND13-A2] Silent Hill f (UE 5.4, RE-UE4SS's MemberVariableLayout.ini) is built without FStructBaseChain, so the
+        // whole UStruct head sits 0x10 lower: SuperStruct +0x30, Children +0x38, ChildProperties +0x40, PropertiesSize
+        // +0x48 with an int32 MinAlignment, Script +0x50; UFunction::FunctionFlags +0xA0. Its FField is the stock 5.3+
+        // one. Every offset there is measured, none assumed.
+        build(lfGuid[7], Shape::Stock57, false);
+        memset(lfGuid[7] + 0x50, 0, sizeof(uintptr_t));
+        putP(lfGuid[7], 0x40, A(lfField[0]));
+        putTail(lfGuid[7], 0x48, false);
+        // PropertyLink (+0x60) left empty: heading the same chain, it would let a ChildProperties latched there walk too.
+        memset(lfGuid[7] + 0x60, 0, sizeof(uintptr_t));
+        const bool rShf = run(lfGuid[7], 504);
+        check("VND13-A2 ⭐: Silent Hill f -- ChildProperties is measured at +0x40, FField as stock 5.3+",
+              rShf && clean() && DynOff::USTRUCT_CHILDPROPS == 0x40 && DynOff::FFIELDCLASS_NAME == 0x00
+              && DynOff::FFIELD_NEXT == 0x18 && DynOff::FFIELD_NAME == 0x20 && DynOff::FPROPERTY_OFFSET == 0x44,
+              got().c_str());
+        {
+            char b[96];
+            snprintf(b, sizeof b, "super=%02X children=%02X %s", DynOff::USTRUCT_SUPER, DynOff::USTRUCT_CHILDREN,
+                     ustruct().c_str());
+            check("VND13-A2 ⭐: ...Super +0x30 and Children +0x38 follow it, PropertiesSize +0x48, Script +0x50",
+                  DynOff::USTRUCT_SUPER == 0x30 && DynOff::USTRUCT_CHILDREN == 0x38 && DynOff::USTRUCT_PROPSSIZE == 0x48
+                  && DynOff::USTRUCT_SCRIPT == 0x50, b);
+        }
+        {
+            const ClassInfo shfWalk = Ubel::WalkClass(A(lfGuid[7]));
+            std::string seen;
+            bool typed = shfWalk.Fields.size() == 4;
+            for (size_t i = 0; i < shfWalk.Fields.size(); ++i) {
+                const auto& f = shfWalk.Fields[i];
+                seen += f.Name + ":" + f.TypeName + "@" + std::to_string(f.Offset) + " ";
+                if (i < 4 && (f.Name != lfNames[4 + i] || f.TypeName != "IntProperty"
+                              || f.Offset != static_cast<int32_t>(i * 4)))
+                    typed = false;
+            }
+            check("VND13-A2 ⭐: a Silent Hill f walk reads A, B, C, D as IntProperty at 0/4/8/12", typed, seen.c_str());
+        }
+        {
+            const int voted = vote(0xA0, 0x18, 0x40);
+            std::string why;
+            const bool three = readsThree(why);
+            check("VND13-A2 ⭐: the Silent Hill f vote decides FunctionFlags +0xA0, and a function reads 3 parameters",
+                  voted == 0xA0 && DynOff::UFUNCTION_TAIL_MEASURED.load() == 0xA0 && three,
+                  (std::to_string(voted) + " " + why).c_str());
+        }
+
+        // [VND13-B5] Atomic Heart (4.27) and The Pathless (a 4.25 fork) carry one more 8-byte UObject member, so the
+        // whole UStruct head sits 8 later: FStructBaseChain's array at +0x38, SuperStruct +0x48, Children +0x50,
+        // ChildProperties +0x58, PropertiesSize +0x60, Script +0x68, and UFunction::FunctionFlags +0xB8. The FField is
+        // the stock 4.25-5.2 one. The chain array is the first pointer the ChildProperties scan meets.
+        {
+            static uint8_t plus8[0x200] = {};
+            static uintptr_t plus8Chain[2] = {};
+            build(plus8, Shape::Stock50, false);
+            memset(plus8 + 0x50, 0, sizeof(uintptr_t));
+            plus8Chain[0] = A(plus8);
+            putP(plus8, 0x38, A(reinterpret_cast<uint8_t*>(plus8Chain)));   // StructBaseChainArray, itself first
+            put32(plus8, 0x40, 0);                                           // NumStructBasesInChainMinusOne
+            putP(plus8, 0x58, A(lfField[0]));
+            putTail(plus8, 0x60, false);
+            const bool rPlus8 = run(plus8, 427);
+            check("VND13-B5 ⭐: the +8 head -- ChildProperties +0x58 past the chain array at +0x38, FField stock 4.25-5.2",
+                  rPlus8 && clean() && DynOff::USTRUCT_CHILDPROPS == 0x58 && DynOff::FFIELD_NEXT == 0x20
+                  && DynOff::FFIELD_NAME == 0x28 && DynOff::FPROPERTY_OFFSET == 0x4C && DynOff::FPROPERTY_ELEMSIZE == 0x3C,
+                  got().c_str());
+            {
+                char b[96];
+                snprintf(b, sizeof b, "super=%02X children=%02X %s", DynOff::USTRUCT_SUPER, DynOff::USTRUCT_CHILDREN,
+                         ustruct().c_str());
+                check("VND13-B5 ⭐: ...Super +0x48, Children +0x50, PropertiesSize +0x60, Script +0x68",
+                      DynOff::USTRUCT_SUPER == 0x48 && DynOff::USTRUCT_CHILDREN == 0x50
+                      && DynOff::USTRUCT_PROPSSIZE == 0x60 && DynOff::USTRUCT_SCRIPT == 0x68, b);
+            }
+            {
+                const ClassInfo walk = Ubel::WalkClass(A(plus8));
+                std::string seen;
+                bool typed = walk.Fields.size() == 4;
+                for (size_t i = 0; i < walk.Fields.size(); ++i) {
+                    const auto& f = walk.Fields[i];
+                    seen += f.Name + ":" + f.TypeName + "@" + std::to_string(f.Offset) + " ";
+                    if (i < 4 && (f.Name != lfNames[4 + i] || f.TypeName != "IntProperty"
+                                  || f.Offset != static_cast<int32_t>(i * 4)))
+                        typed = false;
+                }
+                check("VND13-B5 ⭐: a +8-head walk reads A, B, C, D as IntProperty at 0/4/8/12", typed, seen.c_str());
+            }
+            {
+                const int voted = vote(0xB8, 0x20, 0x58);
+                std::string why;
+                const bool three = readsThree(why);
+                check("VND13-B5 ⭐: the +8-head vote decides FunctionFlags +0xB8, and a function reads 3 parameters",
+                      voted == 0xB8 && DynOff::UFUNCTION_TAIL_MEASURED.load() == 0xB8 && three,
+                      (std::to_string(voted) + " " + why).c_str());
+            }
+        }
 
         // The ordering decoy: a stock 5.7 Guid whose earlier slot (+0x38, where a case-preserving build keeps its
         // StructBaseChainArray) points at a two-field chain whose class names a *Property at +0x30 only -- a licensee
@@ -9107,6 +9245,138 @@ int main() {
         check("VND10-A1-02 control: a one-field PBZ chain is not corroborated and still gives up",
               !rOne && std::string(DynOff::g_offsetsFallbackReason) == "childprops-probe-failed"
               && DynOff::FFIELDCLASS_NAME == 0x00, got().c_str());
+
+        // [VND13-B2] With neither Guid nor Vector to probe against, Phase B measures Offset_Internal on any struct with
+        // four fields. ElementSize and PropertyFlags must then be found by reading them back, not derived from it: Titan
+        // Quest 2's FProperty keeps ElementSize +0x34 and PropertyFlags +0x38 (stock 5.3+) but Offset_Internal at +0x48.
+        {
+            static uint8_t b2Entry[2][0x40] = {};
+            const char* b2Names[2] = { "Stats", "StructProperty" };
+            for (int i = 0; i < 2; ++i) {
+                memcpy(b2Entry[i] + 0x10, b2Names[i], strlen(b2Names[i]) + 1);
+                lfChunk[10 + i] = A(b2Entry[i]);
+            }
+            static uint8_t b2Struct[3][0x200] = {};
+            // A class-like struct named "Stats" with the 5.3+ FField, its four fields behind a 0x28-byte super (Phase B
+            // wants a first offset past the UObject header). The FProperty block is placed by its ArrayDim: ElementSize
+            // follows it, then PropertyFlags CPF_Edit | CPF_BlueprintVisible | CPF_NativeAccessSpecifierPublic.
+            auto b2 = [&](uint8_t* s, int dimOff, int offOff, int32_t flagsLow = 0x5) {
+                build(s, Shape::Stock57);
+                put32(s, Grimoire::OFF_UOBJECT_NAME, 10);
+                put32(s, 0x58, 0x38);                                 // PropertiesSize, past the four fields
+                // The stock 5.x UStruct head, as a fresh process has it: the PBZ run above left PropertiesSize at +0xA8.
+                DynOff::USTRUCT_CHILDPROPS = 0x50; DynOff::USTRUCT_PROPSSIZE = 0x58; DynOff::USTRUCT_SCRIPT = 0x60;
+                for (int i = 0; i < 4; ++i) {
+                    uint8_t* f = lfField[i];
+                    memset(f + 0x30, 0, 0x28);
+                    put32(f, dimOff, 1);
+                    put32(f, dimOff + 4, 4);
+                    put32(f, dimOff + 8, flagsLow); put32(f, dimOff + 12, 0x00100000);
+                    put32(f, offOff, 0x28 + i * 4);
+                }
+            };
+            auto b2got = [] {
+                char b[192];
+                snprintf(b, sizeof b, "reason='%s' off=%02X elem=%02X flags=%02X cp=%02X ps=%02X next=%02X fcName=%02X",
+                         DynOff::g_offsetsFallbackReason, DynOff::FPROPERTY_OFFSET, DynOff::FPROPERTY_ELEMSIZE,
+                         DynOff::FPROPERTY_FLAGS, DynOff::USTRUCT_CHILDPROPS, DynOff::USTRUCT_PROPSSIZE,
+                         DynOff::FFIELD_NEXT, DynOff::FFIELDCLASS_NAME);
+                return std::string(b);
+            };
+            const auto noGuid = [] { return std::string(DynOff::g_offsetsFallbackReason) == "no-guid-or-vector-struct"; };
+
+            // Titan Quest 2: ArrayDim +0x30, ElementSize +0x34, PropertyFlags +0x38, Offset_Internal +0x48.
+            b2(b2Struct[0], 0x30, 0x48);
+            run(b2Struct[0], 507);
+            check("VND13-B2 setup: no Guid or Vector -- the fallback ran, and measured Offset_Internal +0x48",
+                  noGuid() && DynOff::FPROPERTY_OFFSET == 0x48, b2got().c_str());
+            check("VND13-B2 ⭐: Titan Quest 2 -- ElementSize +0x34 and PropertyFlags +0x38, read back, not +0x38 / +0x3C",
+                  DynOff::FPROPERTY_ELEMSIZE == 0x34 && DynOff::FPROPERTY_FLAGS == 0x38, b2got().c_str());
+
+            // PropertyFlags CPF_BlueprintVisible alone: the stock reading's slot then holds 4, an int's size, on every
+            // field. The ArrayDim before it (the int's ElementSize, 4) is what refuses it.
+            b2(b2Struct[0], 0x30, 0x48, 0x4);
+            run(b2Struct[0], 507);
+            check("VND13-B2 ⭐: ...also when the flags' low half reads as an int's size (ArrayDim decides)",
+                  DynOff::FPROPERTY_OFFSET == 0x48 && DynOff::FPROPERTY_ELEMSIZE == 0x34 && DynOff::FPROPERTY_FLAGS == 0x38,
+                  b2got().c_str());
+
+            // The whole FProperty block 8 bytes later: Offset_Internal moves to +0x4C and the stock relation holds,
+            // ElementSize +0x3C and PropertyFlags +0x40.
+            b2(b2Struct[1], 0x38, 0x4C);
+            run(b2Struct[1], 507);
+            check("VND13-B2 control: an FProperty block shifted by 8 -- +0x4C, ElementSize +0x3C, Flags +0x40",
+                  noGuid() && DynOff::FPROPERTY_OFFSET == 0x4C && DynOff::FPROPERTY_ELEMSIZE == 0x3C
+                  && DynOff::FPROPERTY_FLAGS == 0x40, b2got().c_str());
+
+            // No field of a known scalar size (all StructProperty): nothing to read back, so the stock relation stands.
+            b2(b2Struct[2], 0x38, 0x4C);
+            put32(lfFc, 0x00, 11);
+            run(b2Struct[2], 507);
+            check("VND13-B2 control: with no scalar to read back, the stock relation stands (ElementSize +0x3C, Flags +0x40)",
+                  noGuid() && DynOff::FPROPERTY_OFFSET == 0x4C && DynOff::FPROPERTY_ELEMSIZE == 0x3C
+                  && DynOff::FPROPERTY_FLAGS == 0x40, b2got().c_str());
+
+            // [VND13-B3] The same fallback on a UObject 8 bytes longer (The Pathless, Atomic Heart): Phase A moves
+            // ChildProperties to +0x58, so Children +0x50 and PropertiesSize +0x60. Script follows PropertiesSize, and
+            // UField::Next moves with the head: KismetSystemLibrary's functions chain at +0x30, and +0x28 holds the
+            // licensee's member, a pointer that is no Function.
+            {
+                static uint8_t b3Entry[0x40] = {};
+                memcpy(b3Entry + 0x10, "KismetSystemLibrary", sizeof("KismetSystemLibrary"));
+                lfChunk[12] = A(b3Entry);
+                put32(lfFc, 0x00, 3);                                              // the fields are IntProperty again
+                static uint8_t b3Struct[0x200] = {};
+                b2(b3Struct, 0x30, 0x44);
+                memset(b3Struct + 0x50, 0, 0x30);
+                putP(b3Struct, 0x58, A(lfField[0]));                               // ChildProperties
+                put32(b3Struct, 0x60, 0x38);                                       // PropertiesSize
+                enum { bMeta, bFnCls, bKsl, bFA, bFB, bFC, kB3 };
+                alignas(16) static uint8_t b3Obj[kB3][0x100] = {};
+                for (auto& o : b3Obj) memset(o, 0, sizeof(o));
+                putP(b3Obj[bMeta], Grimoire::OFF_UOBJECT_CLASS, A(b3Obj[bMeta]));  put32(b3Obj[bMeta], Grimoire::OFF_UOBJECT_NAME, 8);
+                putP(b3Obj[bFnCls], Grimoire::OFF_UOBJECT_CLASS, A(b3Obj[bMeta])); put32(b3Obj[bFnCls], Grimoire::OFF_UOBJECT_NAME, 9);
+                putP(b3Obj[bKsl], Grimoire::OFF_UOBJECT_CLASS, A(b3Obj[bMeta]));   put32(b3Obj[bKsl], Grimoire::OFF_UOBJECT_NAME, 12);
+                putP(b3Obj[bKsl], 0x50, A(b3Obj[bFA]));                            // Children
+                const int fn[3] = { bFA, bFB, bFC };
+                for (int i = 0; i < 3; ++i) {
+                    putP(b3Obj[fn[i]], Grimoire::OFF_UOBJECT_CLASS, A(b3Obj[bFnCls]));
+                    put32(b3Obj[fn[i]], Grimoire::OFF_UOBJECT_NAME, 4 + i);
+                    putP(b3Obj[fn[i]], 0x28, A(b3Obj[bKsl]));
+                    if (i < 2) putP(b3Obj[fn[i]], 0x30, A(b3Obj[fn[i + 1]]));
+                }
+                FakePool b3Pool;
+                b3Pool.Build(2 + kB3);
+                const uintptr_t objs[2 + kB3] = { A(lfZero), A(b3Struct), A(b3Obj[0]), A(b3Obj[1]), A(b3Obj[2]),
+                                                  A(b3Obj[3]), A(b3Obj[4]), A(b3Obj[5]) };
+                for (int i = 0; i < 2 + kB3; ++i)
+                    memcpy(b3Pool.chunks[0].data() + static_cast<size_t>(i) * FakePool::kItemSize, &objs[i],
+                           sizeof(uintptr_t));
+                Aura::InitWithExtendedLayout(b3Pool.Addr(), FakePool::kItemSize);
+                // A fresh process: the FField and UStruct defaults, UField::Next at its FProperty-mode default.
+                DynOff::FFIELDCLASS_NAME = 0x00; DynOff::FFIELD_NEXT = 0x20; DynOff::FFIELD_NAME = 0x28;
+                DynOff::FPROPERTY_ELEMSIZE = 0x3C; DynOff::FPROPERTY_FLAGS = 0x40; DynOff::FPROPERTY_OFFSET = 0x4C;
+                DynOff::bTaggedFFieldVariant = false;
+                DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyAtBase(0x78));
+                DynOff::UFIELD_NEXT = 0x28; DynOff::USTRUCT_SCRIPT = 0x60;
+                Genau::ValidateAndFixOffsets(507);
+                char b[192];
+                snprintf(b, sizeof b, "reason='%s' cp=%02X children=%02X ps=%02X script=%02X ufieldNext=%02X",
+                         DynOff::g_offsetsFallbackReason, DynOff::USTRUCT_CHILDPROPS, DynOff::USTRUCT_CHILDREN,
+                         DynOff::USTRUCT_PROPSSIZE, DynOff::USTRUCT_SCRIPT, DynOff::UFIELD_NEXT);
+                check("VND13-B3 setup: no Guid or Vector -- Phase A moved ChildProperties +0x58, Children +0x50, "
+                      "PropertiesSize +0x60",
+                      noGuid() && DynOff::USTRUCT_CHILDPROPS == 0x58 && DynOff::USTRUCT_CHILDREN == 0x50
+                      && DynOff::USTRUCT_PROPSSIZE == 0x60, b);
+                check("VND13-B3 ⭐: ...and Script follows PropertiesSize to +0x68", DynOff::USTRUCT_SCRIPT == 0x68, b);
+                check("VND13-B3 ⭐: ...and UField::Next is measured at +0x30, past the licensee's member",
+                      DynOff::UFIELD_NEXT == 0x30, b);
+                const size_t fns = Ubel::WalkFunctions(A(b3Obj[bKsl])).size();
+                check("VND13-B3 ⭐: ...so a function walk sees all three functions", fns == 3, std::to_string(fns).c_str());
+                lfChunk[12] = 0;
+            }
+            lfChunk[10] = lfChunk[11] = 0;
+        }
 
         Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
         DynOff::bUFunctionFlagsDetected.store(svFnDet);
@@ -15432,6 +15702,75 @@ int main() {
 
         Aura::Init(pool.Addr());
         Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);   // the main fixture, for any later block
+    }
+
+    // -- VND13-B1 -- a licensee-shifted UObjectBase is refused, and the refusal says why ------------------------------
+    //
+    // [VND13-B1] Kingdom Hearts 3 (UE 4.17, RE-UE4SS's MemberVariableLayout.ini): an 8-byte licensee slot at +0x10,
+    // ClassPrivate +0x18, NamePrivate +0x20, Outer +0x28. The array itself is stock, so it passes every count check and
+    // only the class chain fails. A flat FFixedUObjectArray (Objects, Max, Num), as 4.17 has.
+    {
+        blk("VND13-B1 - a shifted UObjectBase head is refused and recorded; a stock head is accepted and not recorded");
+        constexpr int kItems = 64, kItem = 24;
+        auto buildFlat = [&](std::vector<uint8_t>& objs, std::vector<uint8_t>& cls, std::vector<uint8_t>& items,
+                             std::vector<uint8_t>& hdr, int classOff, uintptr_t slot10) {
+            objs.assign(static_cast<size_t>(kItems) * 0x40, 0);
+            cls.assign(0x40, 0);
+            items.assign(static_cast<size_t>(kItems) * kItem, 0);
+            hdr.assign(0x40, 0);
+            const uintptr_t c = reinterpret_cast<uintptr_t>(cls.data());
+            memcpy(cls.data() + classOff, &c, 8);                     // the UClass's own ClassPrivate is itself
+            if (classOff != 0x10) memcpy(cls.data() + 0x10, &slot10, 8);
+            for (int i = 0; i < kItems; ++i) {
+                uint8_t* o = objs.data() + static_cast<size_t>(i) * 0x40;
+                memcpy(o + classOff, &c, 8);
+                if (classOff != 0x10) memcpy(o + 0x10, &slot10, 8);
+                const int32_t name = 1;
+                memcpy(o + classOff + 8, &name, 4);
+                const uintptr_t oa = reinterpret_cast<uintptr_t>(o);
+                memcpy(items.data() + static_cast<size_t>(i) * kItem, &oa, 8);
+            }
+            const uintptr_t it = reinterpret_cast<uintptr_t>(items.data());
+            const int32_t num = 0x4000, max = 0x20000;
+            memcpy(hdr.data() + 0x00, &it, 8);
+            memcpy(hdr.data() + 0x08, &max, 4);
+            memcpy(hdr.data() + 0x0C, &num, 4);
+        };
+        std::vector<uint8_t> objs, cls, items, hdr;
+        // The licensee slot holds a heap pointer to plain data in one run and 0 in the other: neither may pass as
+        // ClassPrivate, and neither may stop the +0x18 reading.
+        static uint8_t plain[0x40] = {};
+        for (const uintptr_t slot : { reinterpret_cast<uintptr_t>(plain), uintptr_t{0} }) {
+            const std::string tag = slot ? " (a data pointer at +0x10)" : " (0 at +0x10)";
+            buildFlat(objs, cls, items, hdr, 0x18, slot);
+            const uintptr_t B = reinterpret_cast<uintptr_t>(hdr.data());
+            const uintptr_t firstItem = reinterpret_cast<uintptr_t>(items.data());
+            check(("VND13-B1 control: the class chain at +0x10 fails on a KH3 head" + tag).c_str(),
+                  !Genau::ValidateCyclicClassChain(firstItem));
+            check(("VND13-B1 ⭐: the class chain at +0x18 holds on a KH3 head" + tag).c_str(),
+                  Genau::ValidateCyclicClassChainAt(firstItem, 0x18));
+            Genau::ResetShiftedUObjectHead();
+            check(("VND13-B1 ⭐: Genau still refuses the KH3 array" + tag).c_str(), !Genau::ValidateGObjects(B));
+            check(("VND13-B1 ⭐: ...and records it as a shifted UObjectBase" + tag).c_str(),
+                  Genau::ShiftedUObjectHeadSeenAt() == B);
+        }
+
+        // Stock head: Class +0x10, Name +0x18. Accepted; nothing recorded, because +0x18 is NamePrivate and is no class
+        // chain.
+        buildFlat(objs, cls, items, hdr, 0x10, 0);
+        const uintptr_t S = reinterpret_cast<uintptr_t>(hdr.data());
+        Genau::ResetShiftedUObjectHead();
+        check("VND13-B1 control: a stock head still validates", Genau::ValidateGObjects(S));
+        check("VND13-B1 control: ...and records no shifted head", Genau::ShiftedUObjectHeadSeenAt() == 0);
+        check("VND13-B1 control: the class chain at +0x18 fails on a stock head (NamePrivate is there)",
+              !Genau::ValidateCyclicClassChainAt(reinterpret_cast<uintptr_t>(items.data()), 0x18));
+
+        // A plain refusal -- no class chain at either offset -- records nothing, so "not found" keeps meaning not found.
+        std::fill(objs.begin(), objs.end(), uint8_t{0});
+        Genau::ResetShiftedUObjectHead();
+        check("VND13-B1 control: an array of objects with no class chain is refused", !Genau::ValidateGObjects(S));
+        check("VND13-B1 control: ...and records no shifted head", Genau::ShiftedUObjectHeadSeenAt() == 0);
+        Genau::ResetShiftedUObjectHead();
     }
 
     // -- UE58-ADJ10 -- 0x10 below a UE 5.8 FUObjectArray is not GObjects; every shape validates as before around it ----

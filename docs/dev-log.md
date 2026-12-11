@@ -29,6 +29,83 @@ builds ≤696 in
 
 -----
 
+## 2026-12-11 (build 3786) — The MCP explains a refused engine instead of pointing at Extra Scan `[VENDOR-AUDIT13-2026-12-11]`
+
+- **An AI client asking about a game the tool refuses now gets the reason.** When the object array was found but
+  cannot be read (Kingdom Hearts 3's layout), or the engine is too old, the MCP used to suggest Extra Scan. The UI
+  offers no Extra Scan in either case, because it cannot help. The MCP now names the refusal. A review of build
+  3785's changes found this; nothing else was found.
+
+## 2026-12-11 (build 3785) — Kingdom Hearts 3 is refused for the right reason; three licensee layouts read better `[VENDOR-AUDIT13-2026-12-11]`
+
+- **A game whose engine moved the core of every object now says so.** Kingdom Hearts 3's engine keeps each object's
+  class 8 bytes later than any stock Unreal Engine. The tool cannot read that layout, and it used to report
+  "GObjects not found" and offer Extra Scan, which could never help. It now says the object array was found but uses
+  an unsupported layout: in the log, in a red banner on the Pointers panel, and by not offering Extra Scan
+  (`VND13-B1`). Supporting the layout is a separate decision.
+- **When no Guid or Vector struct is found, property sizes and flags are read back instead of assumed** (`VND13-B2`).
+  On a Titan Quest 2-shaped layout the old rule read the property flags as sizes.
+- **The same fallback now follows a longer object header to the end** (`VND13-B3`): the script offset and the
+  function-list link move with it, so function lists stay complete on games like The Pathless and Atomic Heart.
+- **The function-list link is chosen by whose functions it walks** (`VND13-B4`): among the candidates that chain, the
+  one through the class's own functions wins.
+- **Tests** now run three licensee layouts end to end (`VND13-B5`); three code comments were corrected (`VND13-B6`).
+- **Tools:** the RE-UE4SS config comparer guesses engine versions better (`VND13-B7`): Atomic Heart 4.27, Kingdom
+  Hearts 3 4.17 and The Outer Worlds 4.24, where it said 5.2, 4.27 and 4.25.
+- All of it was tested on built layouts; none of these games was run. The record is
+  [audit-2026-12-11-vendor-delta13.md](audit-2026-12-11-vendor-delta13.md).
+
+## 2026-12-11 (no build change) — The Outer Worlds 2 confirms the ProcessEvent fix's premise; RE-UE4SS's game configs compared in one run `[VENDOR-AUDIT13-2026-12-11]`
+
+- **Measured on The Outer Worlds 2:** the DLL finds ProcessEvent at its real position, and the position the version
+  table would have guessed holds an empty function. That is exactly the case build 3784 refuses. Those bytes are now a
+  test.
+- **New tool:** `tools/verify/ue4ss_config_layout_diff.py` compares every RE-UE4SS per-game layout with the stock
+  layout of the game's engine version, and lists where ProcessEvent moved and what sits in its stock slot. Next step:
+  read the games it flags against the DLL.
+- The Outer Worlds 2's `dxgi.dll` proxy was refreshed from build 3776 to 3784.
+
+## 2026-12-11 (build 3784) — ProcessEvent's last fallback no longer hooks an empty function; UE 5.9 in the README `[VENDOR-AUDIT13-2026-12-11]`
+
+- **A wrong ProcessEvent guess is refused instead of silently "working".** When every pattern search misses, the DLL
+  guesses ProcessEvent's position from the engine version. On games whose engine was modified, that position can hold
+  an empty function. Hooking it looked healthy, so function calls reported success and did nothing. The DLL now
+  recognises an empty function and refuses the guess, so calls report that ProcessEvent was not found. The cases come
+  from The Outer Worlds 2 and Borderlands 4 (`VND13-A1`), read from RE-UE4SS's configs. It was tested on synthetic
+  layouts only; neither game was run.
+- **A modified struct layout is now covered by tests** (Silent Hill f, `VND13-A2`). The DLL already measured it
+  correctly.
+- **README:** the supported range is UE 4.11 to 5.9, in English and Traditional Chinese.
+- The record is [audit-2026-12-11-vendor-delta13.md](audit-2026-12-11-vendor-delta13.md).
+
+## 2026-12-11 (build 3783) — UE 5.9 release verified; the picker skips the Epic overlay; Avalonia 12.2.1 `[VENDOR-AUDIT13-2026-12-11]`
+
+- **UE 5.9.0 is supported with no code change.** DumperTest59 was rebuilt on the released 5.9.0 engine and every
+  check passed in Shipping and Development: the AOB sweep, the smoke test, the gameplay features, ProcessEvent calls,
+  Live Funcs, and the shipped Cheat Engine table in CE 7.7. The record is
+  [audit-2026-12-11-vendor-delta13.md](audit-2026-12-11-vendor-delta13.md).
+- **The injection picker no longer lists the Epic Online Services overlay** (`EOSOverlayRenderer-Win64-Shipping.exe`),
+  which runs beside games that use the Epic overlay and, with the new Epic launcher, from a new folder.
+- **Dependencies:** Avalonia 12.1.6 → 12.2.1, MicroCom.Runtime 0.11.7, Serilog 4.4.2 (the console sink's float
+  required it, and restore had started failing), Microsoft.NET.Test.Sdk 18.13.0. SkiaSharp and HarfBuzzSharp stay where
+  Avalonia 12.2.1 was built: 3.119.4 and 8.3.1.3.
+- **Recorded for later** (todo.md): RE-UE4SS's new game configs show two licensee vtables where ProcessEvent's last
+  fallback would pick the wrong slot (`VND13-A1`), and a struct layout the DLL handles but no test pins (`VND13-A2`).
+
+## 2026-12-09 (no build change) — Vendor audit #12: nothing to change `[VENDOR-AUDIT12-2026-12-09]`
+
+- **What it checked:** the commits since audit #11 in RE-UE4SS (12), Dumper-7 (4), CUE4Parse (11) and UE's `5.9` branch
+  (8). The record is [audit-2026-12-09-vendor-delta12.md](audit-2026-12-09-vendor-delta12.md).
+- **Result:** no code change, rebuild or rescan.
+  - Dumper-7's new UE 5.8 `FFieldClass` vtable detection is one the DLL already has (it probes `Name` at 0x00 and 0x08).
+  - RE-UE4SS's fix for resolving `jmp`/`call [rip+disp]` has no counterpart here: ProcessEvent comes from the vtable.
+  - UE 5.9 has no new tag, and its branch touches no layout header.
+  - minhook, zydis, UEPseudo and patternsleuth have nothing new since their last review.
+- Also on dev today, docs only: CE 7.7 defects measured by the AOBMaker project, added to the appendix of
+  [CE-Bugs-Minesweeper.md](CE-Bugs-Minesweeper.md): an x86 forward label from `loop` / `jecxz`, and BMI and EVEX.
+
+-----
+
 ## 2026-12-01 (build 3782) — MinHook 1e2fe86 `[MH-BUMP-2026-12-01]`
 
 - **What changes:** the hooking library (MinHook) goes from `d94c64d` to `1e2fe86`, upstream's newest. It measures

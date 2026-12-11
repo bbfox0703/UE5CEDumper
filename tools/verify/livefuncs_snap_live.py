@@ -146,6 +146,7 @@ from pipe_client import PipeClient, PipeError  # noqa: E402
 OUT_DIR = HERE.parents[1] / "out" / "livefuncs-snap"
 HOST_PID = HERE.parents[1] / "out" / "host.pid"
 FIXTURE_CLASS = "DumperTest58Actor"
+FIXTURE_ANCHOR = "DumperTest58Anchor"
 # The probes a plain recording must see called. SnapLate_Call is not here: it runs only when the rig calls
 # SnapLate_Begin.
 PROBES = ("SnapNest_Outer", "SnapProbe_Call", "SnapProbe_RetOnly", "SnapProbe_ConstRefOnly", "SnapProbe_PerFrame")
@@ -409,7 +410,7 @@ def entry_expect(vals: list, names: list[str]) -> list[str]:
     vs = v.get("Values", ["", -1])
     want("Values", vs[1] == MARK_HEADER and vs[0].startswith("Num=3 "))
     who = v.get("Who", ["", -1])
-    want("Who", who[1] == MARK_NOW and "DumperTest58Anchor" in who[0])
+    want("Who", who[1] == MARK_NOW and FIXTURE_ANCHOR in who[0])
     soft = v.get("Soft", ["", -1])
     want("Soft", soft[1] == MARK_HEADER and ":<sub-path, " in soft[0])   # the actor's sub-path: its text not copied
     vec = v.get("V", ["", -1, []])
@@ -557,6 +558,9 @@ def run_game(c: PipeClient, check: Checks, out: dict, args) -> None:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--label", default="dumpertest58")
+    ap.add_argument("--project", default=None,
+                    help="the fixture's project when it is not DumperTest58 (a clone such as DumperTest59): its classes "
+                         "and its Shipping exe carry the name")
     ap.add_argument("--fixture-check", action="store_true", help="only check that the package carries the probes")
     ap.add_argument("--plain-s", type=float, default=3.0)
     ap.add_argument("--record-s", type=float, default=8.0)
@@ -608,6 +612,8 @@ def main(argv: list[str] | None = None, connect=None) -> int:
     args = parse_args(argv)
     if args.self_test:
         return self_test()
+    if args.project:
+        use_project(args.project)
 
     check = Checks()
     out: dict = {"label": args.label}
@@ -913,6 +919,13 @@ STACK_DEPTH = 16          # the Start asks for Linie's default depth: the depth 
 STACK_MAX_DEPTH = 62      # Linie clamps a depth to 1..this
 BUDGET_MAX = 0xFFFFFF     # a budget word holds its count in 24 bits: the DLL clamps to 1..this and echoes what it used
 FIXTURE_EXE = "DumperTest58-Win64-Shipping.exe"   # frame 0's module when the process cannot be asked (no out/host.pid)
+
+
+def use_project(project: str) -> None:
+    """Point the fixture names at a clone of DumperTest58 (--project); the self-test keeps DumperTest58's."""
+    global FIXTURE_CLASS, FIXTURE_ANCHOR, FIXTURE_EXE
+    FIXTURE_CLASS, FIXTURE_ANCHOR = project + "Actor", project + "Anchor"
+    FIXTURE_EXE = project + "-Win64-Shipping.exe"
 KNOWN_PE = "process_event"
 # S3's known checks by name, so --self-test's controls name the check each fault must fail.
 S3_OWN_IN = "S3 every in-scope stack holds an own frame (the hook under SnapNest_Outer's ProcessEvent)"

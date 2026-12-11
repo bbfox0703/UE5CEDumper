@@ -7,7 +7,7 @@ using Xunit;
 namespace UE5DumpUI.Tests;
 
 /// <summary>
-/// Tests for the two REFUSAL banners in the Pointers panel and the controls they must switch off.
+/// Tests for the REFUSAL banners in the Pointers panel and the controls they must switch off.
 ///
 /// The DLL has one flag (<c>is_version_too_old</c>) covering two different refusals, split on the
 /// version number: 400-410 = "UE 4.0-4.10, the right family but too old", and the sentinel 300 =
@@ -92,6 +92,50 @@ public class PointerPanelVersionGateTests
 
         Assert.False(vm.ShowVersionTooOldWarning);
         Assert.False(vm.ShowPreUE4Warning);
+    }
+
+    /// <summary>[VND13-B1] The scan ran and found the object array, but refused it: its objects keep ClassPrivate at
+    /// +0x18 (Kingdom Hearts 3's licensee head). Nothing was skipped, so this is not IsVersionTooOld.</summary>
+    private static EngineState HeadShifted(bool shifted = true) => new()
+    {
+        UEVersion = 417,
+        VersionDetected = true,
+        IsUObjectHeadShifted = shifted,
+        GObjectsAddr = "0x0",
+        GNamesAddr = "0x7FF600001000",
+        GWorldAddr = "0x0",
+        GObjectsMethod = "not_found",
+        GNamesMethod = "aob",
+        GWorldMethod = "not_found",
+        ObjectCount = 0,
+    };
+
+    [Fact]
+    public void ShiftedUObjectHead_ShowsItsBannerInsteadOfGObjectsNotFound()
+    {
+        var vm = NewVm();
+        vm.Update(HeadShifted());
+
+        Assert.True(vm.ShowUObjectHeadShiftedWarning);
+        // "GObjects not found" and "all GObjects patterns failed" would send the user after a pattern; the array WAS
+        // found.
+        Assert.False(vm.ShowGObjectsWarning);
+        Assert.False(vm.GObjectsAobAllFailed);
+        // Extra Scan validates through the same class chain, so offering it promises a recovery that cannot happen.
+        Assert.False(vm.ExtraScanOffered);
+        Assert.False(vm.ShowVersionTooOldWarning);
+        Assert.False(vm.ShowPreUE4Warning);
+    }
+
+    [Fact]
+    public void GObjectsNotFound_WithoutAShiftedHead_KeepsTheUsualWarningAndExtraScan()
+    {
+        var vm = NewVm();
+        vm.Update(HeadShifted(shifted: false));
+
+        Assert.False(vm.ShowUObjectHeadShiftedWarning);
+        Assert.True(vm.ShowGObjectsWarning);
+        Assert.True(vm.ExtraScanOffered);
     }
 
     [Fact]

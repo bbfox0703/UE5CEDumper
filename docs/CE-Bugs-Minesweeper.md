@@ -471,13 +471,13 @@ Unlike the groups above, this one **does** run on every path we emit: `scripts/u
 > can freeze CE's GUI permanently with no UI-level recovery. That one is ours to fix at the call
 > site, not CE's; see ce-plugin-sdk-notes.md §13.3 and [todo.md](todo.md).
 
-### Measured in CE 7.7 by the AOBMaker project (added 2026-11-19)
+### Measured in CE 7.7 by the AOBMaker project (added 2026-11-19; two groups added 2026-12-09)
 
-These four groups come from outside this repo. AOBMaker, a Cheat Engine plugin project, measured
+These six groups come from outside this repo. AOBMaker, a Cheat Engine plugin project, measured
 them in CE **7.7.0.10568**, driven headless through real enables and real `reassemble()` output
 (x64 and x86 unless a row says otherwise), and read the causes in the 7.5 source. They differ from
 the groups above in two ways. **No reference doc here owns them**, so these rows are the only copy.
-And the first three sit on paths **UE5CEDumper does not use**: every AA script we emit is `{$lua}`
+And the first five sit on paths **UE5CEDumper does not use**: every AA script we emit is `{$lua}`
 blocks plus, in one register-symbol script, `define` / `registersymbol`, so CE's assembler never
 assembles an instruction of ours, directly or through AOBMaker. Each group says whether it can
 still reach us.
@@ -485,7 +485,7 @@ still reach us.
 **Seen** column: **7.7** = measured in 7.7; **7.6** = measured in 7.6; **7.5 src** = read in the
 7.5-195 source only, never measured. A 7.5 line beside a 7.7 measurement is where the source
 *explains* it; by the box at the top of this file it does not prove the 7.7 binary. Every CE line
-below was re-read at 7.5-195 on 2026-11-19.
+below was re-read at 7.5-195 on 2026-11-19, and those of the two groups added 2026-12-09 on that day.
 
 **AutoAssembler `reassemble()`** — owner: none here. **Bites us: no.** No generator
 (`Services/*ScriptGenerator.cs`, `CeXmlExportService.cs`, `CeLuaHygiene.cs`) and nothing in
@@ -569,6 +569,36 @@ the 7.5 source reads.
 | 16-bit addressing (`67` in 32-bit code) prints an empty operand | 7.5 src | `disassembler.pas:840-845` |
 | `jecxz` / `loop` lose their `67`: the `E0`–`E3` block never tests it (`E3` tests `66` only), and JECXZ assembles as bare `E3` | 7.5 src | `disassembler.pas:14858-14958` (the `66` test `:14929`); `Assemblerunit.pas:729` |
 
+**AutoAssembler labels, x86** (added 2026-12-09) — owner: none here. **Bites us: no.** UE5CEDumper
+emits no instruction text, so no `loop` / `jecxz` and no labels. These are typed AA lines, not
+`reassemble()` output.
+
+| Defect | Seen | Where |
+|--------|------|-------|
+| On a 32-bit target, `loop`, `loope`, `loopne` or `jecxz <label>` with the label defined AFTER the line (a forward reference) makes CE refuse the whole script at enable: `Failure assembling loop 00A70004 at 00A70001`. Measured with real enables against a fixture: 14 script rows over several AOB and copy styles, plus one mutant. The same lines on a 64-bit target, and a backward reference on x86, enable and run correctly. **Workaround** (measured in 7.7): write `loop short <label>` / `jecxz short <label>`; the same scripts with `short` added enable and run correctly, and the control without it still fails | 7.7 | When a label is defined, CE re-assembles every earlier line that named it: plain `assemble(...)` on a 64-bit target, `assemble(..., apLong)` on any other, and a failure raises `rsFailureAssembling` (`autoassembler.pas:3801-3812`). `apLong` sets `overrideLong` unless the text holds `SHORT `, `LONG ` or `FAR ` (`Assemblerunit.pas:5169-5182`). With `overrideLong`, the `par_rel8` direct-address path looks only for a `par_rel32` form of the mnemonic (`:8189-8226`), and LOOP, LOOPE, LOOPNE, LOOPNZ, LOOPZ and JECXZ have rel8 entries only (`:729`, `:826-830`) |
+| With `SHORT` in the text CE does no range check on the rel8: it keeps the low 8 bits of the distance, so a target out of rel8 reach assembles silently to a wrong address instead of failing. Use `short` only when the distance is known to be under 128 | 7.5 src | the `overrideShort` arm, `Assemblerunit.pas:8216-8224` |
+
+**AutoAssembler, BMI and EVEX (x64)** (added 2026-12-09) — owner: none here. **Bites us: no.**
+UE5CEDumper emits no instruction text and no `reassemble()`. Measured in CE 7.7 64-bit through a harness on
+2026-11-20, with three re-checks on 2026-12-09, in two ways:
+
+- **(T)**: typed text through `autoAssemble`, then the written bytes read back. The control
+  `vaddps ymm0,ymm1,[rcx]` wrote the expected `C5 F4 58 01`.
+- **(R)**: bytes written into the target, CE's `disassemble` read back, then `alloc(x,$100,<near>)` +
+  `reassemble(addr)`.
+
+The expected bytes were worked out by hand from the Intel SDM, and every run's negative control reported FAIL, as it
+must. `mulx rax,rbx,[rcx]` and `rorx rax,[rcx],5` are fine (T).
+
+| Defect | Seen | Where |
+|--------|------|-------|
+| `blsr`, `blsi` and `blsmsk r,[m]`, and the 32-bit register forms of blsr/blsi, are mis-encoded with an `F3` in front of the VEX prefix, and raise #UD when run: `blsr rax,[rcx]` → `F3 C4 E2 F8 C8`, whose ModRM is a register form as well. The same fault as `andn r,r,[m]` → `F2 C4 ...` in the `reassemble()` tables above: the table's byte comes out as a legacy prefix. (T) | 7.7 (blsi, blsmsk re-checked 2026-12-09) | the table gives each `bt1:$f3` (`Assemblerunit.pas:238-240`), as `andn` has `bt1:$f2` (`:222`) |
+| `pdep` / `pext r,r,[m]` silently put a register in place of the memory operand: `pdep rax,rbx,[rcx]` → `C4 E2 E3 F5 C3` = `pdep rax,rbx,rbx`; `pext rax,rbx,[rcx]` → `C4 E2 E2 F5 C3` = `pext rax,rbx,rbx`; `pdep eax,ebx,[rcx]` → `pdep eax,ebx,ebx`. (T) | 7.7 (the 32-bit pdep re-checked 2026-12-09) | the table has the r/m as the second operand and a register as the third (`Assemblerunit.pas:1151-1152`), where Intel's r/m is the third; read in the source, not proven to be the cause |
+| Refused when typed ("This instruction can't be compiled"): the memory forms of `bextr`, `bzhi`, `shlx`, `sarx` and `shrx`. `andn` with a register third operand is the `reassemble()` row above. (T) | 7.7 (bzhi re-checked 2026-12-09) | — |
+| **EVEX (AVX-512) text is refused**, every form tried ("This instruction can't be compiled"): zmm (`vmovdqu64 [rax],zmm0`, `vmovups [rax],zmm0`, `vaddps zmm0,zmm1,zmm2`, `vmovdqu8 zmm0,[rax]`), xmm16-31 (`vmovups xmm16,[rax]`), mask registers (`kmovw k1,eax`), and EVEX-only mnemonics on xmm (`vmovdqu32 xmm0,[rax]`). EVEX bytes written as `db` are accepted. (T) | 7.7 | the 7.5 source has no `zmm` or `evex` anywhere in `Assemblerunit.pas` or `disassembler.pas` |
+| EVEX bytes print as other instructions, and `reassemble()` of them fails, which refuses the whole script: `62 F1 FE 48 7F 00` (`vmovdqu64 [rax],zmm0`) prints `movq [rax],mm15,mm0`; `62 F1 FE 28 6F 00` (`vmovdqu64 ymm0,[rax]`) prints `vmovdqu32 ymm0,ymm15,[rax]`. (R) | 7.7 | — |
+| `reassemble()` **silently narrows** `62 F1 7C 48 10 05 disp32` (`vmovups zmm0,[rip+X]`, printed `vmovups xmm0,[abs]`) to `push rax / mov rax,abs / vmovups xmm0,[rax] / pop rax`, a VEX.128 load: it reads 16 bytes instead of 64 and zeroes zmm0[511:128]. The EVEX.128 form `62 F1 7C 08 10 05 disp32` comes out equivalent; a masked or broadcast form would lose those bits (not measured). (R) | 7.7 | — |
+
 **Far caves and the syntax check** — owner: none here. **Bites us: no.** Nothing we emit has an
 `alloc(`, with or without a near address, a `readmem(`, or any instruction text.
 
@@ -586,7 +616,8 @@ or parses its text; the DLL's own disassembly is Zydis (`Denken`).
 | `cs:`/`es:`/`ss:` overrides print in 64-bit code, where they do nothing and a 64-bit formatter prints none | 7.7 | the same function: no 64-bit test |
 | The m32 operand of `vcmpss`/`vcmpnless` prints as `dqword ptr` (why its memory form fails to reassemble, above) | 7.7 | — |
 | `prefetcht0` prints as `prefetchto` | 7.7 | `disassembler.pas:2903` |
-| No EVEX: `62` always prints as `bound` | 7.5 src; not re-measured in 7.7 | `disassembler.pas:10933-10940` |
+| `pext` prints as `bzhi` (R, and the (T) read-back, in the BMI and EVEX group above) | 7.7 | the `F5` case tests `F2` (pdep) only and prints everything else as `bzhi` (`disassembler.pas:5279-5294`) |
+| No EVEX. In 7.7, EVEX bytes print as other MMX or VEX instructions, or as the narrow xmm form (the BMI and EVEX group above), not as `bound`; the 7.5 source prints `62` as `bound` | 7.7; `bound` is 7.5 src | `disassembler.pas:10933-10940` (the 7.5 `bound` case) |
 | No `endbr64`: there is no `0F 1E` case | 7.5 src; not re-measured in 7.7 | `disassembler.pas:2892-2945` |
 
 **CE Lua** — owner: none here. **Bites us: four rows can, conditionally** (listed after the table).

@@ -38,6 +38,11 @@ public sealed class EngineState
     /// </para></summary>
     public bool IsVersionTooOld { get; init; }
 
+    /// <summary>[VND13-B1] GObjects was REFUSED, not missed: the DLL found an object array whose objects keep
+    /// ClassPrivate at +0x18, a licensee-shifted UObjectBase it cannot read (Kingdom Hearts 3's shape). Unlike
+    /// <see cref="IsVersionTooOld"/> the scan ran; it is the pointer the scan found that cannot be used.</summary>
+    public bool IsUObjectHeadShifted { get; init; }
+
     /// <summary>Publisher thumbprint key (e.g. "SQUARE_ENIX") detected from PE VERSIONINFO — empty if no match.</summary>
     public string PublisherThumbprint { get; init; } = "";
     public string GObjectsAddr { get; init; } = "";

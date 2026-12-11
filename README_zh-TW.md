@@ -1,7 +1,7 @@
 # UE5CEDumper — 搭配 Cheat Engine 的 UE Dumper（Unreal Engine 4 / 5）
 <img src="./img/UE5CEDumper.jpg" alt="UE5CEDumper：Unreal Engine 4 與 5 的 UE Dumper"/>  
 
-UE5CEDumper 是一款 UE Dumper（Unreal Engine dumper），適用於以 Unreal Engine 4.11 到 5.8 製作的 Windows x64 遊戲。載入遊戲的 DLL 會找出引擎的全域表（GObjects、GNames、GWorld）並讀取反射資料；獨立的 UI 連上這個 DLL 後，可以瀏覽物件與類別及其即時屬性值、依名稱或數值搜尋，並把找到的結果匯出。
+UE5CEDumper 是一款 UE Dumper（Unreal Engine dumper），適用於以 Unreal Engine 4.11 到 5.9 製作的 Windows x64 遊戲。載入遊戲的 DLL 會找出引擎的全域表（GObjects、GNames、GWorld）並讀取反射資料；獨立的 UI 連上這個 DLL 後，可以瀏覽物件與類別及其即時屬性值、依名稱或數值搜尋，並把找到的結果匯出。
 
 它是設計來搭配 Cheat Engine 使用的：可匯出指標鏈記錄、Structure Dissect 定義與 Auto Assembler 腳本，裝了選用的 AOBMaker 外掛時還能直接送進執行中的 Cheat Engine。另外也能匯出 SDK headers、USMAP 檔，以及完整的中繼資料傾印（Dump All，`.jsonl`）供離線使用。
 
@@ -13,7 +13,7 @@ UE5CEDumper 是一款 UE Dumper（Unreal Engine dumper），適用於以 Unreal 
 
 ---
 [![Platform](https://img.shields.io/badge/Platform-Windows%20x64-0078D4)](https://www.microsoft.com/windows)
-[![UE Version](https://img.shields.io/badge/UE-4.11--5.8-orange)](https://www.unrealengine.com/)
+[![UE Version](https://img.shields.io/badge/UE-4.11--5.9-orange)](https://www.unrealengine.com/)
 [![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/)
 [![C++](https://img.shields.io/badge/C++-23-00599C)](https://isocpp.org/)
 [![Avalonia](https://img.shields.io/badge/Avalonia-UI-8B5CF6)](https://avaloniaui.net/)
@@ -29,7 +29,7 @@ UE5CEDumper 是一款 UE Dumper（Unreal Engine dumper），適用於以 Unreal 
 
 快速了解你實際能用它做什麼 — 完整的 Table 製作功能列表請見 **[docs/Features_zh-TW.md](docs/Features_zh-TW.md)**：
 
-- **全域指標免設定、自動偵測** — 一般的 UE Dumper 都要你先自行找到 GObjects / GNames / GWorld 三大指標。UE5CEDumper 內建 150 組以上的 AOB 特徵碼資料庫（另加 symbol export 查找），涵蓋 **GObjects、GNames、GWorld、GEngine 與 SparseDelegates**，並以 UE 4.11 – 5.8 的多個執行檔語料逐一驗證，因此**大多數 UE 遊戲的三大指標都能自動偵測**。所有特徵碼都落空時也不會直接放棄，而是自動 fallback：GObjects 改做資料區段掃描、GNames 改用字串參照與指標掃描，**GWorld 則先在 GObjects 中搜尋 UWorld 實例反查靜態指標，再退回 `GEngine → GameViewport → World`**。
+- **全域指標免設定、自動偵測** — 一般的 UE Dumper 都要你先自行找到 GObjects / GNames / GWorld 三大指標。UE5CEDumper 內建 150 組以上的 AOB 特徵碼資料庫（另加 symbol export 查找），涵蓋 **GObjects、GNames、GWorld、GEngine 與 SparseDelegates**，並以 UE 4.11 – 5.9 的多個執行檔語料逐一驗證，因此**大多數 UE 遊戲的三大指標都能自動偵測**。所有特徵碼都落空時也不會直接放棄，而是自動 fallback：GObjects 改做資料區段掃描、GNames 改用字串參照與指標掃描，**GWorld 則先在 GObjects 中搜尋 UWorld 實例反查靜態指標，再退回 `GEngine → GameViewport → World`**。
 - **即時記憶體檢查** — 瀏覽物件、找出某類別的每個實例、以即時數值深入 struct / class 佈局。
 - **Value Search（數值搜尋）** — Cheat-Engine 風格的 First Scan / Next Scan，掃描每個 UE 屬性（數字、字串、向量、array / map / set），不需知道 offset 就能找到目標。**Group 模式**能找出同時持有多個數值的物件（例如 `Str + Def + Dex + Int`），另有可選的 **Deep** 模式深入巢狀容器。
 - **Teleport（傳送）** — 3 個 marker 存檔 / 召回（BugItGo 風格）、俯視 / 2.5D 遊戲的**傳送到游標**、可自設全域熱鍵，以及唯讀的**相機 POV** 讀值。¹
@@ -60,6 +60,7 @@ UE5CEDumper 是一款 UE Dumper（Unreal Engine dumper），適用於以 Unreal 
 | **5.3 – 5.4** | ✅ | ✅ | ✅ | Satisfactory (v1.1.3.1 滿意工廠), Colossal, Avowed, 艾恩葛朗特 迴盪新聲 Demo (Echoes of Aincrad), MindsEye, DragonSword Awakening, 天外世界 2 (The Outer Worlds 2) |
 | **5.5 – 5.7** | ✅ | ✅ | ✅ | 泰坦任務 2, EverSpace 2, Lushfoil Photography Sim, 莊園領主 (Manor Lords), Cat Island Petrichor Demo, Way of the Hunter 2 Demo, COMBAT PILOT: CARRIER QUALIFICATION Demo, Solarpunk (太陽龐克), Pionero Capital Demo, Satisfactory (滿意工廠 v1.2.3.1), Star Trek Voyager – Across the Unknown, 冒險家艾略特的千年奇譚 (The Adventures of Elliot), FINAL FANTASY RESONANCE |
 | **5.8** | ✅ | ✅ | ✅ | Ski-E-O Demo, Unknown Operations: The Habitus Demo |
+| **5.9** | ✅ | ✅ | ✅ | *尚無已發售的遊戲，以我們自製的 UE 5.9 測試專案驗證* |
 
 *UE 4.11 是支援下限；4.10 以下會直接顯示為不支援。*
 
