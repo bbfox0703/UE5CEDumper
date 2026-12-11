@@ -266,7 +266,7 @@ FFieldClass with every reading naming a *Property. Five mutants each turn one of
 **Done**: the Ubel note with `VND13-B2`; the other two in `8978a7a4` (the `FSTRUCTPROP_STRUCT` and Genau notes
 say "rounded up to 8", and the FFieldClass note says Name is the one member DynOff has an offset for).
 
-### VND13-B7 · INFO → tool · S — the diff tool's version guess misreads three configs
+### VND13-B7 · INFO → tool · S — the diff tool's version guess misreads three configs · ✅ done
 
 - **The Outer Worlds:** labelled 4.25 from its vtable, but its members are UProperty-era.
 - **Atomic Heart:** labelled 5.2 from its members; it is 4.27 plus a uniform +8.
@@ -274,6 +274,11 @@ say "rounded up to 8", and the FFieldClass note says Name is the one member DynO
 
 **Fix:** restrict the candidate templates by property model (no `ChildProperties` means pre-4.25), and score a uniform
 shift as one change.
+
+**Done** (`21b8ef45`): both rules, as proposed. The three configs now read 4.24 (The Outer Worlds: the newest
+UProperty-era template with the longest virtual prefix), 4.27 and 4.17; no other guess in the 35 folders moved. The
+self-test places a template whose UObject-derived classes all moved by 8 at its own version (the old count put 4.27's at
+5.2, as it did Atomic Heart), and a UProperty-era game with 4.25's virtuals at 4.24.
 
 ### VND13-B8 · INFO · — — the CPN vote assumes Name at +0x18 (latent)
 

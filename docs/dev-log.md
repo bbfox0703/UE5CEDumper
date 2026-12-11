@@ -29,6 +29,25 @@ builds ≤696 in
 
 -----
 
+## 2026-12-11 (build 3785) — Kingdom Hearts 3 is refused for the right reason; three licensee layouts read better `[VENDOR-AUDIT13-2026-12-11]`
+
+- **A game whose engine moved the core of every object now says so.** Kingdom Hearts 3's engine keeps each object's
+  class 8 bytes later than any stock Unreal Engine. The tool cannot read that layout, and it used to report
+  "GObjects not found" and offer Extra Scan, which could never help. It now says the object array was found but uses
+  an unsupported layout: in the log, in a red banner on the Pointers panel, and by not offering Extra Scan
+  (`VND13-B1`). Supporting the layout is a separate decision.
+- **When no Guid or Vector struct is found, property sizes and flags are read back instead of assumed** (`VND13-B2`).
+  On a Titan Quest 2-shaped layout the old rule read the property flags as sizes.
+- **The same fallback now follows a longer object header to the end** (`VND13-B3`): the script offset and the
+  function-list link move with it, so function lists stay complete on games like The Pathless and Atomic Heart.
+- **The function-list link is chosen by whose functions it walks** (`VND13-B4`): among the candidates that chain, the
+  one through the class's own functions wins.
+- **Tests** now run three licensee layouts end to end (`VND13-B5`); three code comments were corrected (`VND13-B6`).
+- **Tools:** the RE-UE4SS config comparer guesses engine versions better (`VND13-B7`): Atomic Heart 4.27, Kingdom
+  Hearts 3 4.17 and The Outer Worlds 4.24, where it said 5.2, 4.27 and 4.25.
+- All of it was tested on built layouts; none of these games was run. The record is
+  [audit-2026-12-11-vendor-delta13.md](audit-2026-12-11-vendor-delta13.md).
+
 ## 2026-12-11 (no build change) — The Outer Worlds 2 confirms the ProcessEvent fix's premise; RE-UE4SS's game configs compared in one run `[VENDOR-AUDIT13-2026-12-11]`
 
 - **Measured on The Outer Worlds 2:** the DLL finds ProcessEvent at its real position, and the position the version
