@@ -220,11 +220,15 @@ scalar. Three mutants (the blind write, no ArrayDim check, a tie to the insert) 
 the way: a test harness that ran an earlier licensee shape left `USTRUCT_PROPSSIZE` behind, because Phase A rewrites it
 only when ChildProperties moves; that is `VND13-B3`'s territory.
 
-### VND13-B3 · INFO → fix · S — the same give-up leaves Script and UField::Next at stock
+### VND13-B3 · INFO → fix · S — the same give-up leaves Script and UField::Next at stock · ✅ done
 
 Phase A of that fallback moves ChildProperties, Children, Super and PropertiesSize (to 0x58 / 0x50 / 0x48 / 0x60 on the
 +8 head) and gives up. It never re-derives `USTRUCT_SCRIPT`, which is set only on success, and never probes UField::Next.
 **Fix:** set Script = PropertiesSize + 8 and run `ProbeUFieldNextFProperty` before the give-up when Children moved.
+
+**Done** (`afbb7c10` red, `91f38877` green): both run on every FProperty-mode fallback, moved head or not, since on a
+stock head they give the defaults back. The test builds the +8 head beside a KismetSystemLibrary whose functions chain
+at +0x30 behind a non-Function pointer at +0x28: Script +0x68, UField::Next +0x30, and a function walk sees all three.
 
 ### VND13-B4 · INFO → test, then maybe harden · S — the UField::Next probe takes the first candidate that chains
 
