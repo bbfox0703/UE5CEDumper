@@ -33,14 +33,16 @@ No vendor code was built or run.
   5.9.0 in both Shipping and Development, including the CE path.
 - **The new Epic Games Launcher needs no change to the local-LLM game guard.** It needed one picker row: the Epic
   Online Services overlay is a `*-Shipping.exe`, so the UI offered it as a game. Fixed (`UeProcessDetector`, build 3783).
-- **RE-UE4SS's 8 new or changed game configs:** a dump works as-is on all of them, by prediction. Two items are recorded:
-  - `VND13-A1`: ProcessEvent's version-table fallback trusts any readable slot.
-  - `VND13-A2`: a struct head with no `FStructBaseChain` is untested, and two comments call the stock head universal.
+- **RE-UE4SS's 8 new or changed game configs:** a dump works as-is on all of them, by prediction. Two items were
+  recorded, and both are done in build 3784:
+  - `VND13-A1`: ProcessEvent's version-table fallback trusted any readable slot. It now refuses an empty virtual.
+  - `VND13-A2`: a struct head with no `FStructBaseChain` was untested, and two comments called the stock head
+    universal. It is tested now, and the comments say "stock".
 - **minhook `6c159f4`: HOLD.** Its three commits strip a UTF-8 BOM from 14 files and change nothing else.
 
 ## ACTION REGISTER
 
-### VND13-A1 · **FIX-low** · S — ProcessEvent's version-table fallback accepts a readable slot without checking its body
+### VND13-A1 · ✅ **FIXED (build 3784)** · S — ProcessEvent's version-table fallback accepted a readable slot without checking its body
 
 `Frieren.cpp` `DetectProcessEventVTableOffsetByVersion` takes the table's primary slot as soon as its pointer and one
 byte of its target are readable. The ±8 / ±16 neighbours only matter when the primary is unreadable. It is reached
@@ -51,20 +53,44 @@ Two licensee vtables in the new configs show what the fallback would pick:
 
 | game (engine) | real ProcessEvent | table guess | what the guess is | outcome if reached |
 |---|---|---|---|---|
-| The Outer Worlds 2 (5.4, MSVC) | `+0x278` (two inserted virtuals) | `+0x268` | `UObject::OverrideConfigSection` | usually 0 fires, so validation distrusts and re-arms the slot, then goes terminal; a call inside the 1,500 ms window would pass it |
+| The Outer Worlds 2 (5.4, MSVC) | `+0x278` (two inserted virtuals) | `+0x268` | `UObject::OverrideConfigSection`, declared `{}` | the same stub as below once folded; unfolded, it is rarely called, so validation usually distrusts it |
 | Borderlands 4 (5.5, clang) | `+0x248` (six editor-only virtuals absent) | `+0x278` | `UObject::SetNetPushIdDynamic` | an empty body in Shipping, probably ICF-folded into the shared `ret` stub; the hook fires constantly, **validation passes**, and invokes "succeed" through a `ret` while doing nothing |
 
 The Borderlands 4 row comes from the verifier. It refuted the analyst's "the validator disables it" outcome:
 - `SetNetPushIdDynamic`'s only statement is a `checkf`, which compiles out in Shipping.
 - UBT links Shipping with `/OPT:ICF`, which folds identical functions even when a vtable holds their address.
 
-That part is inferred from UBT's defaults, not from the binary, which is not on this machine.
+That part is inferred from UBT's defaults, not from the binary, which is not on this machine. Reading the engine
+source for the Outer Worlds 2 row showed the same shape there: `OverrideConfigSection` is declared with an empty body.
 
-**Fix:** before trusting a table guess, reject a target whose first byte is `C3` (a bare `ret`), and require the same
-fingerprint the pattern passes look for. Red-first in `dll_helpers_test` with a synthetic vtable whose table slot is a
-`ret` stub. Widening the probe does not help: the readable primary is taken first.
+**Proposed fix:** reject a target that is a bare `ret`, and require the pattern passes' fingerprint. Widening the
+probe does not help: the readable primary is taken first.
 
-### VND13-A2 · **INFO → test + comment** · S — the struct head without `FStructBaseChain`
+**What shipped (build 3784).**
+- **The stub check.** `Stark::CheckedVersionTableSlot` refuses the table's slot when its body is only a return.
+  `Stark::IsStubFunctionBody` covers `ret`, `ret imm16`, `rep ret`, one register load / xor / or before a `ret`,
+  int3 and ud2, and it follows one `jmp rel32` thunk first.
+- **No neighbour after a stub.** It guesses no neighbour in a stub's place, because a neighbour is a blind guess too.
+  An unreadable primary still falls to a non-stub neighbour, as before.
+- **Result.** A refused slot makes detection fail terminally for the process, and invokes are refused instead of
+  "succeeding" through a `ret`.
+- **Not taken: "require the fingerprint".** The fallback runs only after every pattern pass missed the fingerprint,
+  so requiring it would remove the fallback altogether.
+
+**Tests.**
+- `dll_helpers_test` `Test_Stark_IsStubFunctionBody` and `Test_Stark_CheckedVersionTableSlot` went red first:
+  synthetic vtables in the Borderlands 4 and The Outer Worlds 2 shapes, thunks, and one-byte reads.
+- An adversarial review (3 reviewers, one skeptic per finding) found no correctness bug. It found five decisions that
+  no test pinned, and those tests were added.
+- Six mutations of the implementation each turn a test red.
+
+**Recorded, not done.** The stub check reads the first candidate vtable, usually `UPackage`; the hook goes in through
+another object's vtable. They could disagree only if `UPackage` overrode the guessed virtual with a real body while
+the hooked class kept the empty one. Stock UE has no such override: `UPackage`'s nearby override,
+`IsNameStableForNetworking`, is itself a stub. The verifier refuted it as a defect, so it is left as a possible
+hardening: judge the slot on every candidate vtable.
+
+### VND13-A2 · ✅ **DONE (build 3784)** · S — the struct head without `FStructBaseChain`
 
 Silent Hill f (UE 5.4) is built without `FStructBaseChain`. That moves `UStruct`, `UScriptStruct`, `UFunction` and
 `UClass` by −0x10:
@@ -90,6 +116,15 @@ Silent Hill f (UE 5.4) is built without `FStructBaseChain`. That moves `UStruct`
   templates only.
 
 **Fix:** add the Silent Hill f head as a `dll_core_test` case, and say "stock" in the two comments.
+
+**What shipped (build 3784).**
+- **The test.** `dll_core_test`'s VND10-A1 block builds that head: ChildProperties at +0x40, PropertiesSize at +0x48
+  with an int32 MinAlignment, and FunctionFlags at +0xA0. It checks ChildProperties, Super, Children,
+  PropertiesSize and Script, a walk of four fields, and the FunctionFlags vote. It was green on arrival, as
+  predicted.
+- **The mutation check.** Starting Genau's probe at +0x48 turns all four checks red. In the first version the walk
+  survived, because the fixture's PropertyLink headed the same chain; the review caught that.
+- **The comments.** Both `Grimoire.h` comments now say "stock".
 
 ## UE 5.9.0-release
 
