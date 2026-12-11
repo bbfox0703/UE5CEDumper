@@ -364,7 +364,8 @@ inline int FPROPERTY_OFFSET   = 0x4C;  // int32 Offset_Internal
 // (Field.h:101 @5.8.0-release; non-virtual at 5.7.4-release:100). FFieldClass has no
 // base class, so the vfptr lands at +0x00 and EVERY member shifts +8 — Name is +0x00
 // up to UE 5.7 and +0x08 from UE 5.8. A licensee layout can put it elsewhere
-// (kFFieldClassNameLicenseeProbes).
+// (kFFieldClassNameLicenseeProbes). Name is the one FFieldClass member DynOff has an offset for, so a licensee that
+// moves the others around a stock Name (Borderlands 4) is read as stock.
 //
 // When it is wrong the damage is total but silent: the ChildProperties probe identifies a candidate by
 // resolving this name, so it matches nothing at ANY offset (-> "keeping defaults"),
@@ -432,7 +433,8 @@ private:
 
 // === FStructProperty (subclass of FProperty) ===
 // UScriptStruct* — first field after FProperty base layout.
-// Derived from FPROPERTY_OFFSET + 0x2C (UE 4.25-5.2: 0x78, UE 5.3+: 0x70; +0x34 under CPN -- PropertyFamilyFor).
+// Derived from FPROPERTY_OFFSET + 0x2C, rounded up to 8 (UE 4.25-5.2: 0x78, UE 5.3+: 0x70; +0x34 under CPN --
+// PropertyFamilyFor).
 inline RuntimeOffset FSTRUCTPROP_STRUCT{0x78};
 
 // === FArrayProperty (subclass of FProperty) ===

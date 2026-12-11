@@ -4893,7 +4893,7 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
 
     Sein::Info("DYNO", "ValidateAndFixOffsets: UStruct::SuperStruct at +0x%02X", DynOff::USTRUCT_SUPER);
 
-    // FStructProperty::Struct = Offset_Internal + 0x2C
+    // FStructProperty::Struct = Offset_Internal + 0x2C, rounded up to 8
     if (DynOff::bUseFProperty && propOffsetOff >= 0) {
         // One expression for all five — see DynOff::PropertyFamilyFor. Routing it through
         // the helper is what stops it and Step 2.5's default block from drifting apart.
