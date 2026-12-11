@@ -1311,6 +1311,7 @@ public sealed class DumpService : IDumpService
                     ElementIndex = s["element_index"]?.GetValue<int>() ?? -1,
                     ElemStride      = s["elem_stride"]?.GetValue<int>() ?? 0,
                     ElemValueOffset = s["elem_value_offset"]?.GetValue<int>() ?? 0,
+                    ViaHandle       = s["via_handle"]?.GetValue<bool>() ?? false,
                     ToName       = s["to_name"]?.GetValue<string>() ?? "",
                     ToClass      = s["to_class"]?.GetValue<string>() ?? "",
                 });

@@ -1181,7 +1181,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // A row with no parent offset (a GWorld actor-list entry) carries the -1
             // sentinel instead. -1 is the established marker for "this hop cannot be
             // reproduced by a forward offset" — PathStepToBreadcrumbs stamps it, and
-            // BuildAaScript's gworldWalkable gate already tests FieldOffset >= 0. Adding
+            // BuildAaScript's gworldWalkable gate refuses it (CeXmlExportService.IsUnchainableHop). Adding
             // MapValueDrillOffset to it would turn the sentinel back into a number.
             int navOffset = field.HasNoParentOffset
                 ? -1
@@ -1190,9 +1190,11 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
 
             if (!string.IsNullOrEmpty(field.PtrAddress) && field.PtrAddress != "0x0")
             {
-                // ObjectProperty navigation (pointer dereference)
+                // ObjectProperty navigation (pointer dereference). [CEXML-HANDLE-HOP] A weak / soft / lazy or
+                // delegate row navigates to the object the DLL resolved, but its slot is not that address.
                 await NavigateToAsync(field.PtrAddress, field.Name, navOffset, field.Name, isPointer: true,
-                                      expectedParent: parentAtGesture);
+                                      expectedParent: parentAtGesture,
+                                      isHandleHop: CeXmlExportService.IsHandleSlotType(field.TypeName));
             }
             else if (!string.IsNullOrEmpty(field.StructDataAddr) && field.StructDataAddr != "0x0")
             {
@@ -2495,6 +2497,13 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     private void LogReanchor(IReadOnlyList<BreadcrumbItem> before, IReadOnlyList<BreadcrumbItem> after)
     {
         if (after.Count >= before.Count) return;
+        if (after.Count > 0 && after[0].IsHandleHop)
+        {
+            _log.Info($"CEXML re-anchored: dropped {before.Count - after.Count} hop(s) above the handle hop "
+                    + $"'{after[0].FieldName}' (a weak pointer or delegate binding holds an object index, not an "
+                    + $"address); root is now {after[0].Label} @ {after[0].Address} (absolute, session-only)");
+            return;
+        }
         var root = after.Count > 0 ? (after[0].FieldName ?? after[0].Label) : "(none)";
         _log.Info($"CEXML re-anchored: dropped {before.Count - after.Count} offset-less hop(s); "
                 + $"root is now {root} @ {(after.Count > 0 ? after[0].Address : "")} "
@@ -2532,6 +2541,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         var name = root == null ? "the object"
                  : !string.IsNullOrEmpty(root.Label) ? root.Label
                  : root.FieldName;
+        if (root is { IsHandleHop: true })
+            return " " + Res.Format("str.LiveWalker.CeReanchoredAtHandle", name, root.FieldName);
         return $" ⚠ Chain re-rooted at {name} (absolute address, session-only): "
              + "it is reached through its Outer, not through a field of the world, "
              + "so no pointer chain from GWorld exists.";
@@ -3888,6 +3899,27 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             };
         }
 
+        // [CEXML-HANDLE-HOP] A hop through a weak pointer or delegate binding: the DLL marks it, and its type shows
+        // it unless the handle sits inside a struct element. One crumb, never split -- exports re-root at it, so a
+        // container crumb above it would be dropped anyway -- and its FieldOffset stays the real field's.
+        if (s.ViaHandle || CeXmlExportService.IsHandleSlotType(s.FieldType)
+            || CeXmlExportService.IsHandleSlotType(s.InnerType))
+        {
+            return new[]
+            {
+                new BreadcrumbItem
+                {
+                    Address = s.To,
+                    Label = s.ElementIndex >= 0 ? $"{label}[{s.ElementIndex}]" : label,
+                    FieldOffset = s.FieldOffset,
+                    FieldName = s.FieldName,
+                    TargetClassName = s.ToClass,
+                    IsPointerDeref = true,
+                    IsHandleHop = true,
+                },
+            };
+        }
+
         // Resolve the element stride + within-element pointer offset for splittable
         // container hops. Object/class arrays are the hardcoded 8-byte pointer slot
         // (independent of the path step). Map/Set and interface arrays (FScriptInterface,
@@ -4819,6 +4851,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             FieldName = src.FieldName,
             TargetClassName = src.TargetClassName,
             IsPointerDeref = src.IsPointerDeref,
+            IsHandleHop = src.IsHandleHop,
             ScrollHintFieldName = src.ScrollHintFieldName,
             IsContainerView = src.IsContainerView,
             ContainerField = containerField ?? src.ContainerField,
@@ -4841,6 +4874,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         FieldName = src.FieldName,
         TargetClassName = src.TargetClassName,
         IsPointerDeref = src.IsPointerDeref,
+        IsHandleHop = src.IsHandleHop,
         ScrollHintFieldName = src.ScrollHintFieldName,
         IsContainerView = true,
         ContainerField = SyntheticRowMapField(dt, src.Address),
@@ -5014,6 +5048,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             IsPointerDeref = bc.IsPointerDeref,
             IsContainerView = bc.IsContainerView,
             IsDataTableView = bc.IsDataTableView,   // [W4-BOOKMARK-DT]
+            IsHandleHop = bc.IsHandleHop,           // [CEXML-HANDLE-HOP]
         }).ToList(),
         SelectedFields = slot.SavedSelectedFields
             .Select(f => new PersistedFieldRef { Name = f.Name, Offset = f.Offset }).ToList(),
@@ -5042,6 +5077,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             IsPointerDeref = c.IsPointerDeref,
             IsContainerView = c.IsContainerView,
             IsDataTableView = c.IsDataTableView,    // [W4-BOOKMARK-DT] the rows stay null: the load path re-walks them
+            IsHandleHop = c.IsHandleHop,            // [CEXML-HANDLE-HOP]
         }).ToList();
         slot.SavedSelectedFields = pb.SelectedFields
             .Select(f => new BookmarkFieldRef(f.Name, f.Offset)).ToList();
@@ -5112,7 +5148,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 for (int i = 0; i < cleaned.Count; i++)
                 {
                     var bc = cleaned[i];
-                    var flags = bc.IsContainerView ? "C" : bc.IsPointerDeref ? "P" : "S";
+                    var flags = bc.IsContainerView ? "C" : bc.IsHandleHop ? "H" : bc.IsPointerDeref ? "P" : "S";
                     _log.Info($"  [{i}] {bc.FieldName ?? bc.Label} ({flags}) off={FormatCrumbOffset(bc.FieldOffset)} addr={bc.Address}");
                 }
             }
@@ -5585,7 +5621,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 for (int i = 0; i < cleaned.Count; i++)
                 {
                     var bc = cleaned[i];
-                    var flags = bc.IsContainerView ? "C" : bc.IsPointerDeref ? "P" : "S";
+                    var flags = bc.IsContainerView ? "C" : bc.IsHandleHop ? "H" : bc.IsPointerDeref ? "P" : "S";
                     _log.Info($"  [{i}] {bc.FieldName ?? bc.Label} ({flags}) off={FormatCrumbOffset(bc.FieldOffset)} addr={bc.Address}");
                 }
             }
@@ -5918,13 +5954,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             spine = spine.Take(spine.Count - 1).ToList();
 
         // Gate: rooted at the synthetic GWorld crumb, every later crumb is a real
-        // forward offset (a WorldLevel back-reference recovery hop carries
-        // FieldOffset -1 and cannot be reproduced by a forward walk), and the
+        // forward pointer (a WorldLevel back-reference recovery hop carries
+        // FieldOffset -1, and a weak-pointer or delegate-binding hop holds an object
+        // index; neither can be reproduced by a forward walk), and the
         // spine actually lands on the object we're about to register.
         bool gworldWalkable =
             spine.Count > 0
             && spine[0].FieldName == "GWorld"
-            && spine.Skip(1).All(bc => bc.FieldOffset >= 0)
+            && spine.Skip(1).All(bc => !CeXmlExportService.IsUnchainableHop(bc))
             && AddressesEqual(spine[^1].Address, CurrentAddress);
 
         if (gworldWalkable)
@@ -7419,7 +7456,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     }
 
     private async Task NavigateToAsync(string addr, string label, int fieldOffset, string fieldName,
-                                       bool isPointer, BreadcrumbItem? expectedParent)
+                                       bool isPointer, BreadcrumbItem? expectedParent, bool isHandleHop = false)
     {
         var result = await _dump.WalkInstanceAsync(addr, arrayLimit: ArrayLimit, previewLimit: PreviewLimit, fillGaps: FillGaps);
         result = await AutoFillGapsRetryAsync(result, addr);
@@ -7444,9 +7481,11 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             FieldName = fieldName,
             TargetClassName = result.ClassName,
             IsPointerDeref = isPointer,
+            IsHandleHop = isHandleHop,
         });
 
-        _log.Info($"NAV→ {fieldName} addr={addr} off={FormatCrumbOffset(fieldOffset)} ptr={isPointer} | BC={FormatBreadcrumbTrace()}");
+        _log.Info($"NAV→ {fieldName} addr={addr} off={FormatCrumbOffset(fieldOffset)} ptr={isPointer}"
+                + $"{(isHandleHop ? " handle" : "")} | BC={FormatBreadcrumbTrace()}");
         UpdateDisplay(result);
     }
 
@@ -7508,7 +7547,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         var parts = new List<string>(Breadcrumbs.Count);
         foreach (var bc in Breadcrumbs)
         {
-            var flags = bc.IsContainerView ? "C" : bc.IsPointerDeref ? "P" : "S";
+            var flags = bc.IsContainerView ? "C" : bc.IsHandleHop ? "H" : bc.IsPointerDeref ? "P" : "S";
             parts.Add($"{bc.FieldName ?? bc.Label}({flags},{FormatCrumbOffset(bc.FieldOffset)},{bc.Address?[^4..]})");
         }
         return string.Join(" > ", parts);

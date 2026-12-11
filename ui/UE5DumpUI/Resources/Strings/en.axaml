@@ -297,6 +297,8 @@
     <sys:String x:Key="str.LiveWalker.MatchNext">▼</sys:String>
     <!-- [AOBM-LIVEWALKER-HEX-SILENT] What the HEX status line calls a pointer field's target ({0} = the field). -->
     <sys:String x:Key="str.LiveWalker.PtrTargetLabel">{0} target</sys:String>
+    <!-- [CEXML-HANDLE-HOP] Copy CE XML / Copy CE Field re-rooted its chain at an object reached through a handle. {0} = that object, {1} = the field holding the handle -->
+    <sys:String x:Key="str.LiveWalker.CeReanchoredAtHandle">⚠ Chain re-rooted at {0} (absolute address, session-only): {1} is a weak pointer or delegate binding, which holds an object index rather than an address, so Cheat Engine cannot follow it.</sys:String>
     <!-- [MAINWINDOW-NAVIGATE-EXACT-NAME] {0} = the class, {1} = GWorld or GameEngine -->
     <sys:String x:Key="str.LiveWalker.NoLiveInstanceToLocate">No live instance of {0} or of a subclass to locate in {1}.</sys:String>
     <!-- [MAINWINDOW-NAVIGATE-EXACT-NAME] the same, when an injected DLL older than find_live_instance answered by exact name -->
