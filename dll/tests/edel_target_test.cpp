@@ -5350,6 +5350,90 @@ static void SortTieBreak() {
     }
 }
 
+
+// ══ EDGE.HANDLE: [CEXML-HANDLE-HOP] 2026-12-11 which edges went through a handle ═════════════════════════════════
+// A weak pointer's slot holds an object index and a serial, so Locate's CE chain must not dereference it. FIX.03 pins
+// the single weak field; these pin the two other readers that resolve one: a TArray of weak pointers (a multicast
+// delegate's bindings take the same path) and, under Deep, a weak pointer inside a struct element -- the case whose
+// path step says ArrayProperty / StructProperty and so shows nothing of the handle in its types. Two holders of their
+// own, reached by nothing else, so no other block's candidate list sees them.
+constexpr int32_t kWatchersAt = FxOff::kSlot0;                 // WeakHolder: TArray<TWeakObjectPtr<AActor>>
+constexpr int32_t kPalsAt = kWatchersAt + kTArrayBytes;        // WeakHolder: TArray<AActor*>, the raw control
+constexpr int32_t kMarksAt = FxOff::kSlot0;                    // MarkHolder: TArray<FWeakMark>
+constexpr int32_t kWeakMarkBytes = 0x10;                       // FWeakMark { int64 pad; TWeakObjectPtr Who; }
+constexpr int32_t kWeakMarkWhoAt = 0x08;
+constexpr int32_t kMarkCount = 2;                              // Who is set in element 1 only
+constexpr size_t kMarksWords = static_cast<size_t>(kWeakMarkBytes * kMarkCount) / sizeof(uintptr_t);
+static uintptr_t g_watchBuf[1];
+static uintptr_t g_palsBuf[1];
+static uintptr_t g_marksBuf[kMarksWords];
+static uintptr_t g_weakHolder = 0, g_markHolder = 0;
+
+// The FWeakObjectPtr { ObjectIndex, SerialNumber } as the one 8-byte word a buffer holds.
+static uintptr_t WeakWord(int32_t objectIndex, int32_t serial) {
+    return static_cast<uintptr_t>(static_cast<uint32_t>(objectIndex))
+         | (static_cast<uintptr_t>(static_cast<uint32_t>(serial)) << 32);
+}
+
+static void BuildWeakEdgeWorld() {
+    if (g_weakHolder) return;
+    FxReset();
+    const uintptr_t holderCls = FxClassF("WeakHolder", g_cObject,
+                                         FxChainFields({ FxArrayF("Watchers", kWatchersAt, kWeakObjectProperty),
+                                                         FxArrayF("Pals", kPalsAt) }));
+    const uintptr_t markStruct = FxStruct("WeakMark", kWeakMarkBytes, FxWeakF("Who", kWeakMarkWhoAt));
+    const uintptr_t markCls = FxClassF("MarkHolder", g_cObject,
+                                       FxField(kArrayProperty, "Marks", kMarksAt, kTArrayBytes, 0,
+                                               FxStructF("Marks", 0, kWeakMarkBytes, markStruct)));
+    g_weakHolder = FxObjBig(holderCls, "WeakHolder_0");
+    g_markHolder = FxObjBig(markCls, "MarkHolder_0");
+    FxDefBuf(g_watchBuf, 1, { WeakWord(kSlotEnemyW, kSerialEnemyW) });
+    FxDefTArray(g_weakHolder, kWatchersAt, FxAddr(g_watchBuf), 1, 1);
+    FxDefBuf(g_palsBuf, 1, { g_enemy0 });
+    FxDefTArray(g_weakHolder, kPalsAt, FxAddr(g_palsBuf), 1, 1);
+    // Element 0 empty, element 1's Who -> Enemy_W: the second word of element 1.
+    std::vector<uintptr_t> marks(kMarksWords, 0);
+    marks[(kWeakMarkBytes + kWeakMarkWhoAt) / sizeof(uintptr_t)] = WeakWord(kSlotEnemyW, kSerialEnemyW);
+    FxDefBuf(g_marksBuf, kMarksWords, marks);
+    FxDefTArray(g_markHolder, kMarksAt, FxAddr(g_marksBuf), kMarkCount, kMarkCount);
+    FxSnapshotHeaders();
+    FxSnapshotClasses();
+}
+
+static void HandleEdges() {
+    BuildWeakEdgeWorld();
+    FxReset();
+    {
+        std::vector<Aura::OutgoingPtr> edges;
+        Aura::CollectOutgoingObjectPtrs(g_weakHolder, edges);
+        const Aura::OutgoingPtr* weak = G1::FindEdge(edges, g_enemyW);
+        const Aura::OutgoingPtr* raw = G1::FindEdge(edges, g_enemy0);
+        check("EDGE.HANDLE control: WeakHolder gives Enemy_W as element 0 of 'Watchers' and Enemy_0 as element 0 of "
+              "'Pals'",
+              weak && G1::EdgeIs(*weak, g_enemyW, kWatchersAt, "Watchers", 0) && raw &&
+                  G1::EdgeIs(*raw, g_enemy0, kPalsAt, "Pals", 0),
+              G1::EdgesStr(edges, edges.size()));
+        check("EDGE.HANDLE control: the raw 'Pals' element is not a handle", raw && !raw->viaHandle,
+              G1::EdgesStr(edges, edges.size()));
+        check("EDGE.HANDLE ⭐: a weak-array element edge says it went through a handle", weak && weak->viaHandle,
+              G1::EdgesStr(edges, edges.size()));
+    }
+    {
+        const Aura::GraphPathResult deep = Aura::FindObjectGraphPath(g_markHolder, g_enemyW, 2, 20000, /*deep*/ true);
+        const bool one = deep.found && deep.steps.size() == 1u;
+        const Aura::GraphPathStep* s = one ? &deep.steps[0] : nullptr;
+        check("EDGE.HANDLE control: Deep finds Enemy_W in one hop, element 1 of 'Marks', a struct element whose "
+              "pointer sits 8 bytes in",
+              s && s->fieldName == "Marks" && s->fieldOffset == kMarksAt && s->elementIndex == 1 &&
+                  s->innerType == "StructProperty" && s->elemStride == kWeakMarkBytes &&
+                  s->elemValueOffset == kWeakMarkWhoAt,
+              FxFmt("found=%d status=%s steps=%zu", deep.found ? 1 : 0, deep.status.c_str(), deep.steps.size()));
+        check("EDGE.HANDLE ⭐: the weak pointer inside a struct element says it went through a handle -- nothing in "
+              "its types does",
+              s && s->viaHandle, s ? "viaHandle=false" : "no step");
+    }
+}
+
 }  // namespace H2
 
 static void Blocks_H2() {
@@ -5359,6 +5443,7 @@ static void Blocks_H2() {
     H2::ScoreInfra();
     H2::SetMapElements();
     H2::SortTieBreak();
+    H2::HandleEdges();
 }
 
 int main() {
