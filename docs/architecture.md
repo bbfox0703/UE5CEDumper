@@ -40,6 +40,7 @@ UE5CEDumper/
 │       ├── Scharf.h                ← Alignment/validation helpers for the walker
 │       ├── Lineal.h                ← Packed FUObjectItem (20-byte) support
 │       ├── GraphPath.h             ← Forward-BFS shortest pointer chain (Locate in GWorld), under Aura::
+│       ├── GraphPathJson.h         ← One path step as the pipe sends it (the UI's GWorldPathStep keys)
 │       ├── Utf8Helpers.h           ← UTF-8 conversion leaf utilities
 │       ├── Stark.cpp / .h          ← GameThreadDispatch — MinHook ProcessEvent hook, game-thread queue
 │       ├── Lager.h                 ← TrampolineDepot — pure model of MinHook's trampoline-block search (buffer.c) + PE layout, for the MH_ERROR_MEMORY_ALLOC map

@@ -29,6 +29,7 @@ inline nlohmann::json GraphPathStepToJson(const GraphPathStep& s) {
     sj["element_index"] = s.elementIndex;
     if (s.elemStride > 0)      sj["elem_stride"]       = s.elemStride;
     if (s.elemValueOffset > 0) sj["elem_value_offset"] = s.elemValueOffset;
+    if (s.viaHandle)           sj["via_handle"]        = true;
     sj["to_name"]       = s.toName;
     sj["to_class"]      = s.toClassName;
     return sj;

@@ -4969,6 +4969,8 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
 // elemStride/elemValueOffset describe a container element's geometry (stride in
 // the Data buffer + the followed pointer's within-element offset) so a Map/Set
 // element hop can be split into container+element CE derefs; 0 for direct edges.
+// viaHandle marks every edge read through ResolveWeakAt: the slot holds a handle,
+// not the child's address, so no forward pointer chain passes through it.
 // Mirrors FindReferencesToUObject's per-object read patterns.
 template <typename EmitFn>
 static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep = false) {
@@ -4999,7 +5001,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
         uintptr_t r = OptionalGateOpen(obj + wpe.offset, wpe.setFlagOffset)
             ? ResolveWeakAt(obj + wpe.offset + wpe.payloadOffset) : 0;
         if (!r) continue;
-        if (emit(r, wpe.offset, wpe.name, wpe.typeName, kEmpty, -1, 0, 0, false)) return;
+        if (emit(r, wpe.offset, wpe.name, wpe.typeName, kEmpty, -1, 0, 0, true)) return;
     }
     // --- TArray<UObject*> / TArray<UClass*> (8-byte stride) ---
     for (const auto& oae : meta.objectArrays) {
@@ -5034,7 +5036,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             uintptr_t r = ResolveWeakAt(arr.Data + static_cast<int64_t>(e) * wae.elemStride
                                         + wae.elemWeakOffset);
             if (!r) continue;
-            if (emit(r, wae.offset, wae.name, kArrayProp, wae.innerType, e, 0, 0, false)) return;
+            if (emit(r, wae.offset, wae.name, kArrayProp, wae.innerType, e, 0, 0, true)) return;
         }
     }
     // --- TMap<UObject*, V> / TMap<K, UObject*> (allocated slots only) ---
@@ -5139,7 +5141,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
                         ? ResolveWeakAt(structBase + wpe.offset + wpe.payloadOffset) : 0;
                     if (!r) continue;
                     if (emit(r, cfe.offset, cfe.name + sides[s].suffix,
-                             fieldType, kStructProp, e, cfe.stride, sides[s].within + wpe.offset, false))
+                             fieldType, kStructProp, e, cfe.stride, sides[s].within + wpe.offset, true))
                         return;
                 }
             }
@@ -5157,7 +5159,7 @@ void CollectOutgoingObjectPtrs(uintptr_t obj, std::vector<OutgoingPtr>& out,
     EnumerateOutgoingObjectPtrs(obj,
         [&](uintptr_t child, int32_t ptrOff, const std::string& ptrName,
             const std::string& ptrType, const std::string& innerType,
-            int32_t elemIdx, int32_t elemStride, int32_t elemValueOffset, bool /*viaHandle*/) -> bool {
+            int32_t elemIdx, int32_t elemStride, int32_t elemValueOffset, bool viaHandle) -> bool {
             OutgoingPtr e;
             e.target          = child;
             e.fieldOffset     = ptrOff;
@@ -5167,6 +5169,7 @@ void CollectOutgoingObjectPtrs(uintptr_t obj, std::vector<OutgoingPtr>& out,
             e.elementIndex    = elemIdx;
             e.elemStride      = elemStride;
             e.elemValueOffset = elemValueOffset;
+            e.viaHandle       = viaHandle;
             out.push_back(std::move(e));
             return out.size() >= static_cast<size_t>(maxEdges);  // stop at the cap
         });

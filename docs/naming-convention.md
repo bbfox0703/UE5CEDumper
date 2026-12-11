@@ -67,6 +67,7 @@ narrative identity resonates with what the module *does*.
 | **BuildStamp.h/.cpp** | — | — | — (generic leaf utility) | — | Build number / git hash / config string baked in at compile time | Kept English by design: a generic leaf utility, per the exception in Rules below |
 | **Utf8Helpers.h** | — | — | — (generic leaf utility) | — | UTF-8 sanitisation + UTF-16→UTF-8 encoding + FString/FUtf8String width decode | Kept English by design (the rule names this file explicitly) |
 | **GraphPath.h** | — | — | — (algorithm helper) | — | Pure BFS shortest-path core, lives inside `Aura::` | Kept English by design: an algorithm helper inside an existing namespace |
+| **GraphPathJson.h** | — | — | — (algorithm helper) | — | A path step's pipe JSON, inside `Aura::` | Kept English by design: GraphPath.h's companion, apart so the BFS core stays JSON-free |
 
 ---
 
@@ -390,6 +391,7 @@ German spelling.
 | Packed item | `Lineal.h` (was `PackedItem.h`) | UE5.7+ packed FUObjectItem reconstruct | ✅ renamed `PackedItem → Lineal` |
 | Value scan | `Radar.cpp/.h` (was `ValueScan.*`) | CE-style by-value scan | ✅ renamed `ValueScan → Radar` |
 | Graph path | `GraphPath.h` | BFS shortest-path core (under `Aura::`) | ✅ kept — helper inside `Aura::`, by design |
+| Graph path JSON | `GraphPathJson.h` | a path step's pipe JSON (under `Aura::`) | ✅ kept — GraphPath.h's companion, by design |
 | UTF-8 helpers | `Utf8Helpers.h` | string conversion leaf util | ✅ kept — generic utility, by design |
 | Build stamp | `BuildStamp.h/.cpp` | build/version metadata accessors (decouples generated `BuildInfo.h` from heavy TUs) | ✅ kept — generic leaf utility, by design |
 

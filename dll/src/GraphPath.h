@@ -139,14 +139,14 @@ inline GraphPathResult BfsShortestObjectPath(uintptr_t root, uintptr_t target,
         neighborFn(obj, [&](uintptr_t child, int32_t fieldOffset,
                             const std::string& fieldName, const std::string& fieldType,
                             const std::string& innerType, int32_t elementIndex,
-                            int32_t elemStride, int32_t elemValueOffset, bool /*viaHandle*/) -> bool {
+                            int32_t elemStride, int32_t elemValueOffset, bool viaHandle) -> bool {
             if (!child) return false;
             if (visited.find(child) != visited.end()) return false;  // seen — no retain, no copy
             if (static_cast<int32_t>(visited.size()) >= maxVisited) { capHit = true; stop = true; return true; }
 
             visited.emplace(child, ParentLink{
                 obj, GraphEdge{fieldOffset, fieldName, fieldType, innerType, elementIndex,
-                               elemStride, elemValueOffset}});
+                               elemStride, elemValueOffset, viaHandle}});
 
             if (child == target) { foundChild = child; stop = true; return true; }
             queue.push_back({child, depth + 1});
@@ -181,6 +181,7 @@ inline GraphPathResult BfsShortestObjectPath(uintptr_t root, uintptr_t target,
         st.elementIndex = pl.edge.elementIndex;
         st.elemStride       = pl.edge.elemStride;
         st.elemValueOffset  = pl.edge.elemValueOffset;
+        st.viaHandle        = pl.edge.viaHandle;
         rev.push_back(std::move(st));
         cur = pl.parent;
     }
