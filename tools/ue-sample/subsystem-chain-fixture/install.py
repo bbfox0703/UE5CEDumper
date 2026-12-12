@@ -46,12 +46,19 @@ def wanted(name: str, pch: str, has_pch: bool) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--project", required=True, help="folder name under %s" % _dfi.PROJECTS)
+    ap.add_argument("--module", help="the Source module to install into, when the project's Source holds more than "
+                                     "one folder (a backup beside the module, say)")
     ap.add_argument("--remove", action="store_true", help="delete the fixture files again")
     ap.add_argument("--verify", action="store_true",
                     help="compare the installed copy with what this script would write; non-zero on a difference")
     a = ap.parse_args()
 
-    mod = _dfi.module_dir(a.project)
+    if a.module:
+        mod = _dfi.PROJECTS / a.project / "Source" / a.module
+        if not (mod / (a.module + ".Build.cs")).is_file():
+            raise SystemExit("%s holds no %s.Build.cs: not a module" % (mod, a.module))
+    else:
+        mod = _dfi.module_dir(a.project)
     pch, iwyu, has_pch = _dfi.pch_mode(mod)
     print("module     : %s" % mod)
 
