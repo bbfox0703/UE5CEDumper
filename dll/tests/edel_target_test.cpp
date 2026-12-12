@@ -5468,6 +5468,7 @@ static uintptr_t g_cSubsystem = 0, g_cMainSub = 0, g_cProgSub = 0, g_cAuxSub = 0
 // The owners of the cases below each have a class of their own, so no offset is remembered for one before its case:
 // the scan, and every candidate it sees, runs.
 static uintptr_t g_cSsKeepM = 0, g_ssKeepM = 0, g_ssMainM = 0, g_ssGhostM = 0;
+static uintptr_t g_cSsKeepN = 0, g_cSsEntry = 0, g_ssKeepN = 0, g_ssMainN = 0, g_ssEntryN = 0;
 static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
                  g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
                  g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0, g_ssWorldL = 0;
@@ -5482,7 +5483,8 @@ static uintptr_t g_ssBufA[3 * kSsSlotWords], g_ssBufB[kSsSlotWords], g_ssBufC[3 
     g_ssBufD1[kSsSlotWords], g_ssBufD1x[2 * kSsSlotWords], g_ssBufD2[kSsSlotWords], g_ssBufD2x[2 * kSsSlotWords],
     g_ssBufE[kSsSlotWords], g_ssBufF1[kSsSlotWords], g_ssBufF2[kSsSlotWords], g_ssBufH[kSsSlotWords],
     g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords],
-    g_ssBufRaw[kSsSlotWords], g_ssBufL[kSsSlotWords], g_ssBufM[kSsSlotWords], g_ssBufMx[kSsSlotWords];
+    g_ssBufRaw[kSsSlotWords], g_ssBufL[kSsSlotWords], g_ssBufM[kSsSlotWords], g_ssBufMx[kSsSlotWords],
+    g_ssBufN[kSsSlotWords], g_ssBufNx[2 * kSsSlotWords];
 static uintptr_t g_ssArrMapBuf[static_cast<size_t>(kSsArrStride) / sizeof(uintptr_t)];
 static uintptr_t g_ssArrBufE[1];
 static uint32_t g_ssBitsJ[(kSsBigSlots + 31) / 32];   // the heap allocation words: what the map really holds
@@ -5560,6 +5562,11 @@ static void BuildSubsysWorld() {
     g_ssKeepM = FxObjBig(g_cSsKeepM, "Keep_SM");
     // A subsystem of Keep_SM's by every read of its own, but no object of the pool: not one the owner is known to hold.
     g_ssGhostM = FxObj(g_cMainSub, "Ghost_SM", g_ssKeepM);
+    g_cSsKeepN = FxClass("KeepN", g_cObject, kSsOwnerBytes);
+    g_ssKeepN = FxObjBig(g_cSsKeepN, "Keep_SN");
+    // Keyed by its own class and outered to Keep_SN, as a subsystem is -- but its class derives from no Subsystem.
+    g_cSsEntry = FxClass("RegistryEntry", g_cObject, kUObjectHeaderBytes);
+    g_ssEntryN = FxObj(g_cSsEntry, "Entry_SN", g_ssKeepN);
 
     // Stale_SL first of all, so a subsystem that left World_SL's collection is the first of the World's subsystems in
     // GObjects order -- as a freed index that a later object reused puts it: (l). Then every owner's live subsystems,
@@ -5568,6 +5575,7 @@ static void BuildSubsysWorld() {
     g_ssStaleL = SsSub(g_cProgSub, "Stale_SL", g_ssWorldL);
     g_ssMainL = SsSub(g_cMainSub, "Main_SL", g_ssWorldL);
     g_ssMainM = SsSub(g_cMainSub, "Main_SM", g_ssKeepM);
+    g_ssMainN = SsSub(g_cMainSub, "Main_SN", g_ssKeepN);
     g_ssAuxA = SsSub(g_cAuxSub, "Aux_SA", g_ssWorldA);
     g_ssProgA = SsSub(g_cProgSub, "Prog_SA", g_ssWorldA);
     g_ssMainA = SsSub(g_cMainSub, "Main_SA", g_ssWorldA);
@@ -5646,6 +5654,11 @@ static void BuildSubsysWorld() {
     // (m) the real map, and a decoy that passes every per-slot test but holds only Ghost_SM.
     DefSsMap(g_ssKeepM, kSsAt100, g_ssBufM, 1, { { 0, g_cMainSub, g_ssMainM } }, 0b1u);
     DefSsMap(g_ssKeepM, kSsAt300, g_ssBufMx, 1, { { 0, g_cMainSub, g_ssGhostM } }, 0b1u);
+    // (n) the real map, and a registry of the owner's objects keyed by their classes, a known subsystem among them:
+    // only its key that is no subsystem class tells it apart.
+    DefSsMap(g_ssKeepN, kSsAt100, g_ssBufN, 1, { { 0, g_cMainSub, g_ssMainN } }, 0b1u);
+    DefSsMap(g_ssKeepN, kSsAt300, g_ssBufNx, 2, { { 0, g_cMainSub, g_ssMainN }, { 1, g_cSsEntry, g_ssEntryN } },
+             0b11u);
 
     FxSnapshotHeaders();
     FxSnapshotClasses();
@@ -5843,6 +5856,15 @@ static void SubsystemEdges() {
         check("EDGE.SUBSYS (m) ⭐: a decoy at 0x300 holding only Ghost_SM, a subsystem no pool entry is, is passed over -- "
               "Keep_SM reaches Main_SM through the map at 0x100, element 0",
               SsOneMapStep(r, g_ssMainM, kSsAt100, 0), SsPathStr(r));
+    }
+    // (n) a map keyed by classes, its values outered to the owner and of their keys' classes, is a subsystem map only
+    // when every key derives from Subsystem.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssKeepN, g_ssMainN);
+        check("EDGE.SUBSYS (n) ⭐: a registry at 0x300 whose slot 1 keys Entry_SN by its class RegistryEntry, no "
+              "subsystem class, is passed over -- Keep_SN reaches Main_SN through the map at 0x100, element 0",
+              SsOneMapStep(r, g_ssMainN, kSsAt100, 0), SsPathStr(r));
     }
 }
 
