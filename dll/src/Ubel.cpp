@@ -6170,6 +6170,74 @@ void GuessGapTypes(uintptr_t baseAddr, int32_t gapStart, int32_t gapEnd,
     }
 }
 
+// [LW-SUBSYSTEM-COLLECTION] The subsystem map of `instanceAddr` as a synthetic MapProperty row, laid out as the
+// reflected TMap arm lays one out, inserted in offset order; its offset, or -1 when the instance has none. The row's
+// name is the Locate step's field name without ".Value", which is what lets a crumb built from the step find it.
+static int32_t AppendSubsystemMapRow(uintptr_t instanceAddr, uintptr_t classAddr, int32_t arrayLimit,
+                                     std::vector<LiveFieldValue>& fields) {
+    const int32_t off = Aura::SubsystemMapOffsetFor(instanceAddr, classAddr);
+    if (off < 0) return -1;
+    Macht::TSparseArrayView sa;
+    std::vector<Aura::SubsystemSlot> slots;
+    if (!Aura::ReadSubsystemMapSlots(instanceAddr, off, sa, slots)) return -1;
+
+    static const std::string kKeyType = "ClassProperty";
+    static const std::string kValueType = "ObjectProperty";
+    constexpr int32_t kPtr = static_cast<int32_t>(sizeof(uintptr_t));
+    LiveFieldValue fv;
+    fv.name = Grimoire::SUBSYSTEM_MAP_FIELD;
+    fv.typeName = "MapProperty";
+    fv.offset = off;
+    fv.size = DynOff::SPARSE_SET_ELEMENT_SIZE;
+    fv.synthetic = true;
+    fv.mapCount = (std::max)(0, sa.MaxIndex - sa.NumFreeIndices);
+    fv.mapDataAddr = sa.Data;
+    fv.mapKeyType = kKeyType;
+    fv.mapValueType = kValueType;
+    fv.mapKeySize = kPtr;
+    fv.mapValueSize = kPtr;
+    fv.mapValueOffset = Aura::SubsystemMapValueOffset();
+    fv.mapStride = Aura::SubsystemMapPairStride();
+    char header[48];
+    snprintf(header, sizeof(header), "%016llX %08X %08X", static_cast<unsigned long long>(sa.Data), sa.MaxIndex,
+             sa.NumFreeIndices);
+    fv.hexValue = header;
+
+    // In memory order, as the reflected arm prints a key's or value's bytes.
+    const auto pointerHex = [](uintptr_t p) {
+        uint8_t bytes[sizeof p];
+        memcpy(bytes, &p, sizeof p);
+        std::string hex;
+        for (const uint8_t b : bytes) {
+            char hx[3];
+            snprintf(hx, sizeof(hx), "%02X", b);
+            hex += hx;
+        }
+        return hex;
+    };
+    for (const Aura::SubsystemSlot& s : slots) {
+        if (static_cast<int32_t>(fv.containerElements.size()) >= arrayLimit) break;
+        LiveFieldValue::ContainerElement ce;
+        ce.index = s.index;
+        ce.key = PreferLayout(reinterpret_cast<const uint8_t*>(&s.key), kPtr, 0, kKeyType);
+        ce.value = PreferLayout(reinterpret_cast<const uint8_t*>(&s.value), kPtr, 0, kValueType);
+        ce.keyHex = pointerHex(s.key);
+        ce.valueHex = pointerHex(s.value);
+        ce.keyPtrAddr = s.key;
+        ce.keyPtrName = GetName(s.key);
+        if (const uintptr_t keyCls = GetClass(s.key)) ce.keyPtrClassName = GetName(keyCls);
+        ce.valuePtrAddr = s.value;
+        ce.valuePtrName = GetName(s.value);
+        if (const uintptr_t valueCls = GetClass(s.value)) ce.valuePtrClassName = GetName(valueCls);
+        fv.containerElements.push_back(std::move(ce));
+    }
+
+    const auto after = std::find_if(fields.begin(), fields.end(),
+                                    [off](const LiveFieldValue& f) { return f.offset > off; });
+    fields.insert(after, std::move(fv));
+    return off;
+}
+
 // Struct-preview scalars (float/double) are formatted WITHOUT scientific notation
 // for human-range magnitudes by FormatPreviewNumber (Ubel.h; pure, unit-pinned),
 // shared with the reflected-struct preview so the two cannot drift apart.
@@ -8690,6 +8758,14 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         result.fields.push_back(std::move(fv));
     }
 
+    // [LW-SUBSYSTEM-COLLECTION] An owner's subsystem map, which no property declares: a Locate path through it builds
+    // a container crumb that must find this row. Its bytes are known, so Guess? must not read them as guesses.
+    std::vector<Ubel::Interval> knownNative;
+    if (!isRawStruct) {
+        const int32_t mapAt = AppendSubsystemMapRow(instanceAddr, classAddr, arrayLimit, result.fields);
+        if (mapAt >= 0) knownNative.push_back({ mapAt, mapAt + DynOff::SPARSE_SET_ELEMENT_SIZE });
+    }
+
     // --- Guess What: fill gaps between known fields ---
     // Note: works with 0-field classes too — the entire [headerEnd, propsSize] becomes one gap.
     // The gap pass is bounded SEPARATELY from the plausibility gate above: a class
@@ -8732,7 +8808,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         // ci.Fields is the authoritative reflected set; if anything there failed to
         // RENDER, occupancy only grows, which suppresses guessed rows rather than
         // inventing them. Wrong in the safe direction.
-        std::vector<Ubel::Interval> gaps = Ubel::ComputeClassHoles(ci, headerEnd, scanEnd);
+        // `knownNative` adds the unreflected members this walk already shows as rows of their own.
+        std::vector<Ubel::Interval> gaps = Ubel::ComputeClassHoles(ci, headerEnd, scanEnd, knownNative);
 
         // Diagnostic (Guess?-only): dump the reflected field footprints + the
         // computed raw gaps so a user comparing against a CE Structure Dissect can

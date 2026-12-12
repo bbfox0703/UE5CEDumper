@@ -215,8 +215,12 @@ constexpr const char* AURA_USERPICK_OWNER_PROPERTY = "Owner";
 // reflection sees no edge from the owner to them. The map is found by its shape instead: every value a live subsystem
 // whose class is its key and whose Outer is the owner.
 constexpr const char* SUBSYSTEM_BASE_CLASS = "Subsystem";
-// The path step's field name. The parentheses keep it apart from every reflected name, which is an identifier.
+// The path step's field name, and the Live Walker row's: a crumb built from the step finds the row by it. The
+// parentheses keep it apart from every reflected name, which is an identifier.
 constexpr const char* SUBSYSTEM_MAP_FIELD = "(SubsystemCollection)";
+// The engine classes that embed a subsystem collection. A Live Walker walk of one of these (or a subclass) scans for
+// the map itself; any other class waits for a Locate to find its map, so a walk never scans an arbitrary object.
+constexpr const char* SUBSYSTEM_OWNER_BASES[] = { "World", "GameInstance", "LocalPlayer", "Engine" };
 // How many live subsystems one Locate indexes by owner. A game holds tens to a few hundred.
 constexpr int SUBSYSTEM_INDEX_MAX = 4096;
 // A candidate map with more slots than this is not a subsystem collection: a game registers far fewer subsystem classes.

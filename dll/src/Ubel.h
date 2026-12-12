@@ -1279,8 +1279,12 @@ inline std::vector<Interval> ComputeClassHoles(const ClassInfo& ci,
 // field covers them -- taken out of the holes as well, so Guess? never lays guessed rows over a known native member.
 inline std::vector<Interval> ComputeClassHoles(const ClassInfo& ci, int32_t windowStart, int32_t windowEnd,
                                                const std::vector<Interval>& extraOccupied) {
-    (void)extraOccupied;
-    return ComputeClassHoles(ci, windowStart, windowEnd);
+    std::vector<Interval> holes;
+    for (const Interval& hole : ComputeClassHoles(ci, windowStart, windowEnd)) {
+        const auto rest = ComputeHoles(extraOccupied, hole.start, hole.end);
+        holes.insert(holes.end(), rest.begin(), rest.end());
+    }
+    return holes;
 }
 
 // Normalize a "Guess What" type label (GuessGapTypes emits confidence-suffixed

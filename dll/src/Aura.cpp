@@ -5372,19 +5372,23 @@ bool SubsystemMapAt(uintptr_t owner, int32_t off, uintptr_t seed,
 }
 
 // Every 8-aligned offset in the owner class's unreflected bytes whose bytes read as a subsystem map; stops at the
-// second, which already refuses.
-int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed,
+// second, which already refuses. `quiet` logs a refusal at debug level: a Live Walker walk repeats on every refresh,
+// and an owner with no map would log the same line each time.
+int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed, bool quiet,
                             std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
                             std::vector<SubsystemSlot>& slotsOut) {
+    using LogFn = void (*)(const char*, const char*, ...);
+    const LogFn note = quiet ? &Sein::Debug : &Sein::Info;
+    const LogFn warn = quiet ? &Sein::Debug : &Sein::Warn;
     const ClassInfo& ci = Ubel::WalkClassEx(cls);
     if (ci.Address != cls) return -1;   // the class did not walk: there are no holes to name
     const int32_t start = DynOff::UOBJECT_OUTER + kPtrBytes;
     const int32_t end = ci.PropertiesSize;
     if (end - start < kSparseArrayBytes) return -1;
     if (end > Grimoire::SUBSYSTEM_OWNER_SCAN_MAX_BYTES) {
-        LOG_INFO("SubsystemMap: owner 0x%llX (%s) is 0x%X bytes, past the scan's 0x%X -- not scanned",
-                 static_cast<unsigned long long>(owner), ci.Name.c_str(), static_cast<unsigned>(end),
-                 static_cast<unsigned>(Grimoire::SUBSYSTEM_OWNER_SCAN_MAX_BYTES));
+        note(LOG_CAT, "SubsystemMap: owner 0x%llX (%s) is 0x%X bytes, past the scan's 0x%X -- not scanned",
+             static_cast<unsigned long long>(owner), ci.Name.c_str(), static_cast<unsigned>(end),
+             static_cast<unsigned>(Grimoire::SUBSYSTEM_OWNER_SCAN_MAX_BYTES));
         return -1;
     }
     std::vector<uint8_t> bytes(static_cast<size_t>(end));
@@ -5413,13 +5417,44 @@ int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed,
     if (hits.size() == 1) return hits[0];
     slotsOut.clear();
     if (hits.empty())
-        LOG_INFO("SubsystemMap: owner 0x%llX (%s): no subsystem map in its unreflected bytes",
-                 static_cast<unsigned long long>(owner), ci.Name.c_str());
+        note(LOG_CAT, "SubsystemMap: owner 0x%llX (%s): no subsystem map in its unreflected bytes",
+             static_cast<unsigned long long>(owner), ci.Name.c_str());
     else
-        LOG_WARN("SubsystemMap: owner 0x%llX (%s): subsystem maps at +0x%X and +0x%X -- refused, no edge",
-                 static_cast<unsigned long long>(owner), ci.Name.c_str(), static_cast<unsigned>(hits[0]),
-                 static_cast<unsigned>(hits[1]));
+        warn(LOG_CAT, "SubsystemMap: owner 0x%llX (%s): subsystem maps at +0x%X and +0x%X -- refused, no edge",
+             static_cast<unsigned long long>(owner), ci.Name.c_str(), static_cast<unsigned>(hits[0]),
+             static_cast<unsigned>(hits[1]));
     return -1;
+}
+
+// The offset remembered for `cls`'s family, when the slots at it in `owner` still pass; -1 otherwise, and a remembered
+// offset whose slots fail is forgotten.
+int32_t RememberedSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed,
+                               std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
+                               std::vector<SubsystemSlot>& slotsOut) {
+    const uintptr_t key = DynOff::FamilyCacheKey(cls);
+    int32_t cached = -1;
+    {
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        const auto it = s_subsystemMapOffset.find(key);
+        if (it != s_subsystemMapOffset.end()) cached = it->second;
+    }
+    if (cached < 0) return -1;
+    if (SubsystemMapAt(owner, cached, seed, subsystemClassMemo, slotsOut)) return cached;
+    std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+    const auto it = s_subsystemMapOffset.find(key);
+    if (it != s_subsystemMapOffset.end() && it->second == cached) s_subsystemMapOffset.erase(it);
+    return -1;
+}
+
+int32_t ScanAndRememberSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed, bool quiet,
+                                    std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
+                                    std::vector<SubsystemSlot>& slotsOut) {
+    const int32_t found = ScanForSubsystemMap(owner, cls, seed, quiet, subsystemClassMemo, slotsOut);
+    if (found >= 0) {
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        s_subsystemMapOffset[DynOff::FamilyCacheKey(cls)] = found;
+    }
+    return found;
 }
 
 // FindSubsystemMapOffset, with the slots that passed at the answer.
@@ -5428,28 +5463,10 @@ int32_t LocateSubsystemMap(uintptr_t owner, uintptr_t seed, std::vector<Subsyste
     if (!owner) return -1;
     const uintptr_t cls = Ubel::GetClass(owner);
     if (!cls) return -1;
-    const uintptr_t key = DynOff::FamilyCacheKey(cls);
     std::unordered_map<uintptr_t, bool> subsystemClassMemo;
-
-    int32_t cached = -1;
-    {
-        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
-        const auto it = s_subsystemMapOffset.find(key);
-        if (it != s_subsystemMapOffset.end()) cached = it->second;
-    }
-    if (cached >= 0) {
-        if (SubsystemMapAt(owner, cached, seed, subsystemClassMemo, slotsOut)) return cached;
-        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
-        const auto it = s_subsystemMapOffset.find(key);
-        if (it != s_subsystemMapOffset.end() && it->second == cached) s_subsystemMapOffset.erase(it);
-    }
-
-    const int32_t found = ScanForSubsystemMap(owner, cls, seed, subsystemClassMemo, slotsOut);
-    if (found >= 0) {
-        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
-        s_subsystemMapOffset[key] = found;
-    }
-    return found;
+    const int32_t remembered = RememberedSubsystemMap(owner, cls, seed, subsystemClassMemo, slotsOut);
+    if (remembered >= 0) return remembered;
+    return ScanAndRememberSubsystemMap(owner, cls, seed, /*quiet*/ false, subsystemClassMemo, slotsOut);
 }
 
 }  // namespace
@@ -5480,8 +5497,16 @@ int32_t FindSubsystemMapOffset(uintptr_t owner, uintptr_t seed) {
     return LocateSubsystemMap(owner, seed, slots);
 }
 
-int32_t SubsystemMapOffsetFor(uintptr_t /*instance*/, uintptr_t /*cls*/) {
-    return -1;
+int32_t SubsystemMapOffsetFor(uintptr_t instance, uintptr_t cls) {
+    if (!instance || !cls) return -1;
+    std::unordered_map<uintptr_t, bool> subsystemClassMemo;
+    std::vector<SubsystemSlot> slots;
+    const int32_t remembered = RememberedSubsystemMap(instance, cls, /*seed*/ 0, subsystemClassMemo, slots);
+    if (remembered >= 0) return remembered;
+    static const std::unordered_set<std::string> kOwnerBases(std::begin(Grimoire::SUBSYSTEM_OWNER_BASES),
+                                                             std::end(Grimoire::SUBSYSTEM_OWNER_BASES));
+    if (!ClassDerivesFromAny(cls, kOwnerBases)) return -1;
+    return ScanAndRememberSubsystemMap(instance, cls, /*seed*/ 0, /*quiet*/ true, subsystemClassMemo, slots);
 }
 
 int32_t SubsystemMapPairStride() { return SubsystemPairStride(); }

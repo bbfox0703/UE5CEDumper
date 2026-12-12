@@ -2004,7 +2004,7 @@ static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
     // the live VALUE never reaches the XML.
     if (!lean && !fv.hexValue.empty())    fj["hex"]   = fv.hexValue;
     if (!lean && !fv.typedValue.empty())  fj["value"] = fv.typedValue;
-    if (fv.guessed)                       fj["guessed"] = true;
+    Renge::PutFieldOrigin(fj, fv.guessed, fv.synthetic);
 
     // ObjectProperty: pointer info
     if (fv.ptrValue != 0) {
