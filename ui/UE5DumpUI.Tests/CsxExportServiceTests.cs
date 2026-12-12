@@ -763,6 +763,29 @@ public class CsxExportServiceTests
         Assert.DoesNotContain("SubsystemCollection", csx);
     }
 
+    /// <summary>A drilled target whose walk is only the synthetic row declares no member: it gets no child structure,
+    /// as a target whose walk is empty gets none, rather than one with no elements.</summary>
+    [Fact]
+    public async Task GenerateCsx_DrilledTargetWithOnlyTheSyntheticRow_GetsNoChildStructure()
+    {
+        _dump.RegisterStruct("0x18A00000800", new InstanceWalkResult
+        {
+            ClassName = "BP_Owner_C",
+            Fields = new List<LiveFieldValue> { SyntheticSubsystemMap("0x70001000") },
+        });
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "Owner", TypeName = "ObjectProperty", Offset = 0x20, Size = 8,
+                    PtrAddress = "0x18A00000800", PtrClassName = "BP_Owner_C", PtrClassAddr = "0xCLASS_OWNER" },
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "Level", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"Owner\"", csx);
+        Assert.DoesNotContain("Name=\"BP_Owner_C\"", csx);
+        Assert.DoesNotContain("SubsystemCollection", csx);
+    }
+
     [Fact]
     public async Task GenerateCsx_DrilldownOne_StructFlattenedWithPointerDrilldown()
     {
