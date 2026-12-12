@@ -29,6 +29,13 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (no build change) — Build 3793's raw-path preference checked on a commercial game `[LOCATE-PREFER-RAW-PATH]`
+
+- On PUKEY GODDESS SHOT TRICK, Locate over 1,097 live objects found the shortest path going through a weak pointer
+  or delegate binding for 31 of them at depth 5 (78 at depth 10 with Deep). About half now get a raw-pointer path
+  instead, and every one of those, followed from GWorld the way Cheat Engine follows a pointer record, reaches its
+  object (63 of 63). The extra search cost at most 18 ms; the rest keep their handle path as before.
+
 ## 2026-12-12 (build 3793) — Locate prefers a path Cheat Engine can follow `[LOCATE-PREFER-RAW-PATH]`
 
 - **A shorter path through a handle no longer wins.** When the shortest path Locate finds goes through a weak pointer
