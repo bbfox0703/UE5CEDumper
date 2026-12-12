@@ -5465,6 +5465,9 @@ constexpr int32_t kSsGiProg = 7;
 
 static uintptr_t g_cSubsystem = 0, g_cMainSub = 0, g_cProgSub = 0, g_cAuxSub = 0, g_cSsWorld = 0, g_cSsGi = 0,
                  g_cSsWorkshop = 0;
+// The owners of the cases below each have a class of their own, so no offset is remembered for one before its case:
+// the scan, and every candidate it sees, runs.
+static uintptr_t g_cSsKeepM = 0, g_ssKeepM = 0, g_ssMainM = 0, g_ssGhostM = 0;
 static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
                  g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
                  g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0, g_ssWorldL = 0;
@@ -5479,7 +5482,7 @@ static uintptr_t g_ssBufA[3 * kSsSlotWords], g_ssBufB[kSsSlotWords], g_ssBufC[3 
     g_ssBufD1[kSsSlotWords], g_ssBufD1x[2 * kSsSlotWords], g_ssBufD2[kSsSlotWords], g_ssBufD2x[2 * kSsSlotWords],
     g_ssBufE[kSsSlotWords], g_ssBufF1[kSsSlotWords], g_ssBufF2[kSsSlotWords], g_ssBufH[kSsSlotWords],
     g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords],
-    g_ssBufRaw[kSsSlotWords], g_ssBufL[kSsSlotWords];
+    g_ssBufRaw[kSsSlotWords], g_ssBufL[kSsSlotWords], g_ssBufM[kSsSlotWords], g_ssBufMx[kSsSlotWords];
 static uintptr_t g_ssArrMapBuf[static_cast<size_t>(kSsArrStride) / sizeof(uintptr_t)];
 static uintptr_t g_ssArrBufE[1];
 static uint32_t g_ssBitsJ[(kSsBigSlots + 31) / 32];   // the heap allocation words: what the map really holds
@@ -5553,6 +5556,10 @@ static void BuildSubsysWorld() {
     g_ssWorkshopK = FxObjBig(g_cSsWorkshop, "Workshop_SK");
     g_ssRawK = FxObjBig(g_cSsWorld, "World_SK7");
     g_ssWorldL = FxObjBig(g_cSsWorld, "World_SL");
+    g_cSsKeepM = FxClass("KeepM", g_cObject, kSsOwnerBytes);
+    g_ssKeepM = FxObjBig(g_cSsKeepM, "Keep_SM");
+    // A subsystem of Keep_SM's by every read of its own, but no object of the pool: not one the owner is known to hold.
+    g_ssGhostM = FxObj(g_cMainSub, "Ghost_SM", g_ssKeepM);
 
     // Stale_SL first of all, so a subsystem that left World_SL's collection is the first of the World's subsystems in
     // GObjects order -- as a freed index that a later object reused puts it: (l). Then every owner's live subsystems,
@@ -5560,6 +5567,7 @@ static void BuildSubsysWorld() {
     g_ssPool.clear();
     g_ssStaleL = SsSub(g_cProgSub, "Stale_SL", g_ssWorldL);
     g_ssMainL = SsSub(g_cMainSub, "Main_SL", g_ssWorldL);
+    g_ssMainM = SsSub(g_cMainSub, "Main_SM", g_ssKeepM);
     g_ssAuxA = SsSub(g_cAuxSub, "Aux_SA", g_ssWorldA);
     g_ssProgA = SsSub(g_cProgSub, "Prog_SA", g_ssWorldA);
     g_ssMainA = SsSub(g_cMainSub, "Main_SA", g_ssWorldA);
@@ -5635,6 +5643,9 @@ static void BuildSubsysWorld() {
     DefSsMap(g_ssRawK, kSsAt100, g_ssBufRaw, 1, { { 0, g_cMainSub, g_ssMainRaw } }, 0b1u);
     // (l) World_SL's map holds Main_SL only; Stale_SL, still outered to the World, is in no map.
     DefSsMap(g_ssWorldL, kSsAt300, g_ssBufL, 1, { { 0, g_cMainSub, g_ssMainL } }, 0b1u);
+    // (m) the real map, and a decoy that passes every per-slot test but holds only Ghost_SM.
+    DefSsMap(g_ssKeepM, kSsAt100, g_ssBufM, 1, { { 0, g_cMainSub, g_ssMainM } }, 0b1u);
+    DefSsMap(g_ssKeepM, kSsAt300, g_ssBufMx, 1, { { 0, g_cMainSub, g_ssGhostM } }, 0b1u);
 
     FxSnapshotHeaders();
     FxSnapshotClasses();
@@ -5819,6 +5830,19 @@ static void SubsystemEdges() {
         SsBegin();
         const auto stale = SsLocate(g_ssWorldL, g_ssStaleL);
         check("EDGE.SUBSYS (l) control: Stale_SL itself is not reached", !stale.found, SsPathStr(stale));
+    }
+    // (m) a map whose every slot reads as one of the owner's subsystems, none of them an object the pool holds, is not
+    // the owner's map: only the subsystems Locate found outered to the owner say which map is.
+    {
+        SsBegin();
+        // First, while no offset is remembered for the class: a refusal is never remembered, a hit would be.
+        const int32_t unchecked = Aura::FindSubsystemMapOffset(g_ssKeepM);
+        check("EDGE.SUBSYS (m) control: asked with no known subsystem, both maps pass and the offset is refused",
+              unchecked == -1, FxFmt("%d", unchecked));
+        const auto r = SsLocate(g_ssKeepM, g_ssMainM);
+        check("EDGE.SUBSYS (m) ⭐: a decoy at 0x300 holding only Ghost_SM, a subsystem no pool entry is, is passed over -- "
+              "Keep_SM reaches Main_SM through the map at 0x100, element 0",
+              SsOneMapStep(r, g_ssMainM, kSsAt100, 0), SsPathStr(r));
     }
 }
 
