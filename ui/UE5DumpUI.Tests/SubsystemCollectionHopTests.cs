@@ -571,6 +571,36 @@ public class SubsystemCollectionHopTests
         Assert.Single(dump.WorldLimitsAsked, l => l >= 5);
     }
 
+    /// <summary>The restored container crumb holds the map the element was found in, so Back onto it lists the slot
+    /// the view now stands on rather than the part the user's limit showed.</summary>
+    [Fact]
+    public async Task LoadBookmark_ThroughAMapCutByTheArrayLimit_ContainerCrumbHoldsTheWholeMap()
+    {
+        var (vm, slot, _) = BookmarkThroughALimitedMap(2, 5,
+            Slot(0, "0x71000000", "BCS_A"), Slot(1, "0x71000100", "BCS_B"), Slot(2, "0x71000200", "BCS_C"),
+            Slot(3, LiveOther, "BCS_Other"), Slot(4, LiveMain, MainSubClass));
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        var container = vm.Breadcrumbs[^2];
+        Assert.True(container.IsContainerView);
+        Assert.NotNull(container.ContainerField);
+        Assert.Contains(container.ContainerField!.MapElements!, e => e.Index == 4);
+    }
+
+    /// <summary>A map that lists none of its elements was not cut by the limit (its pairs are withheld, as for a
+    /// compact set): a bigger limit lists none either, so no second walk is spent on it.</summary>
+    [Fact]
+    public async Task LoadBookmark_ThroughAMapThatListsNoElements_DoesNotRewalk()
+    {
+        var (vm, slot, dump) = BookmarkThroughALimitedMap(2, 5);
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Contains("stale", vm.StatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(dump.WorldLimitsAsked, l => l > 2);
+    }
+
     /// <summary>A map larger than the walk can list at all: no re-walk can show the whole of it, so the bookmark
     /// reports stale rather than pick the one listed element of the class.</summary>
     [Fact]
