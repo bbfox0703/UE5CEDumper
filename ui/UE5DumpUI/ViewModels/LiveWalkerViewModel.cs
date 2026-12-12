@@ -4791,11 +4791,17 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     if (pendingContainer == null) return null;
                     int? idx = ParseSparseIndex(c.FieldName);
                     if (idx == null) return null;
-                    var hop = ResolveContainerElementHop(pendingContainer, idx.Value, c.FieldName);
+                    var hop = ResolveContainerElementHop(pendingContainer, idx.Value, c.FieldName, c.TargetClassName);
                     if (hop == null) return null;
                     curAddr = hop.Value.Addr;
                     curClassAddr = string.IsNullOrEmpty(hop.Value.ClassAddr) ? null : hop.Value.ClassAddr;
-                    rebuilt.Add(CloneCrumbWithAddress(c, curAddr, curClassAddr ?? "", null));
+                    var elementCrumb = CloneCrumbWithAddress(c, curAddr, curClassAddr ?? "", null);
+                    // The element moved to another slot: the crumb names the slot it is in now, and its offset points
+                    // there, or a CE chain from the restored view would read the old slot.
+                    if (hop.Value.Index != idx.Value)
+                        elementCrumb = MovedElementCrumb(elementCrumb, idx.Value, hop.Value.Index,
+                                                         ContainerGeometry.MapStrideOf(pendingContainer));
+                    rebuilt.Add(elementCrumb);
                     pendingContainer = null;
                 }
                 else
@@ -4871,12 +4877,44 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// / <see cref="PopulateSetContainerFields"/>. Returns null when the element (or its
     /// pointer) is missing, so re-resolution bails to the saved-address fallback.
     /// </summary>
+    /// <remarks>[LW-SUBSYSTEM-COLLECTION] A map's object VALUE is also checked against
+    /// <paramref name="expectedClassName"/>, the class the crumb reached when it was saved: a sparse index is not
+    /// stable across a restart (a subsystem map fills in registration order), so when the saved slot no longer holds
+    /// that class the one element that does is taken instead, and <c>Index</c> says which. No such element, or more
+    /// than one, answers null: the caller falls back to the saved addresses rather than land on another object. An
+    /// empty <paramref name="expectedClassName"/> (a crumb saved before the class was known) keeps the index alone.</remarks>
     internal static (string Addr, string ClassAddr, int Index)? ResolveContainerElementHop(
         LiveFieldValue container, int index, string crumbName, string? expectedClassName = null)
     {
+        if (!string.IsNullOrEmpty(expectedClassName) && IsMapObjectValueHop(container, crumbName))
+        {
+            var elems = container.MapElements ?? new List<ContainerElementValue>();
+            var atIndex = elems.FirstOrDefault(e => e.Index == index);
+            if (atIndex == null || !string.Equals(atIndex.ValuePtrClassName, expectedClassName, StringComparison.Ordinal))
+            {
+                ContainerElementValue? only = null;
+                foreach (var e in elems)
+                {
+                    if (!string.Equals(e.ValuePtrClassName, expectedClassName, StringComparison.Ordinal)) continue;
+                    if (only != null) return null;   // ambiguous -- refuse
+                    only = e;
+                }
+                if (only == null) return null;
+                index = only.Index;
+            }
+        }
         var hop = ResolveContainerElementHopAt(container, index, crumbName);
         return hop == null ? null : (hop.Value.Addr, hop.Value.ClassAddr, index);
     }
+
+    /// <summary>True when <see cref="ResolveContainerElementHopAt"/> answers this crumb with a map element's object
+    /// value: the container is a map (not an array, which it tests first), the crumb is not a ".Key" crumb, and the
+    /// value is not an inline struct.</summary>
+    private static bool IsMapObjectValueHop(LiveFieldValue container, string crumbName)
+        => !(container.ArrayCount > 0 && !string.IsNullOrEmpty(container.ArrayInnerType))
+           && container.MapCount > 0 && !string.IsNullOrEmpty(container.MapKeyType)
+           && !crumbName.EndsWith(".Key", StringComparison.Ordinal)
+           && !(container.MapValueType == "StructProperty" && !string.IsNullOrEmpty(container.MapValueStructAddr));
 
     private static (string Addr, string ClassAddr)? ResolveContainerElementHopAt(
         LiveFieldValue container, int index, string crumbName)
@@ -4948,18 +4986,20 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>Build a fresh breadcrumb from a saved spine crumb with a re-resolved
-    /// address / class / container field, copying the (stable) spine identity verbatim.
+    /// address / class / container field, copying the (stable) spine identity verbatim unless
+    /// <paramref name="slot"/> names the container slot the element is in now.
     /// <see cref="BreadcrumbItem"/>'s address and class are init-only, so re-resolution rebuilds
     /// rather than mutates.</summary>
     private static BreadcrumbItem CloneCrumbWithAddress(
-        BreadcrumbItem src, string addr, string classAddr, LiveFieldValue? containerField)
+        BreadcrumbItem src, string addr, string classAddr, LiveFieldValue? containerField,
+        (string FieldName, string Label, int FieldOffset)? slot = null)
         => new()
         {
             Address = addr,
-            Label = src.Label,
+            Label = slot?.Label ?? src.Label,
             ClassAddr = classAddr,
-            FieldOffset = src.FieldOffset,
-            FieldName = src.FieldName,
+            FieldOffset = slot?.FieldOffset ?? src.FieldOffset,
+            FieldName = slot?.FieldName ?? src.FieldName,
             TargetClassName = src.TargetClassName,
             IsPointerDeref = src.IsPointerDeref,
             IsHandleHop = src.IsHandleHop,
@@ -4972,6 +5012,18 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             OwnerClassName = src.OwnerClassName,
             OwnerName = src.OwnerName,
         };
+
+    /// <summary>[LW-SUBSYSTEM-COLLECTION] An element crumb moved from slot <paramref name="from"/> to slot
+    /// <paramref name="to"/> of a container whose slots are <paramref name="stride"/> bytes apart. The "[N]" that opens
+    /// its field name (and its label, when the label is the slot) names the new slot, and its offset moves by whole
+    /// slots, which keeps whatever within-slot offset it carried (a map value's).</summary>
+    internal static BreadcrumbItem MovedElementCrumb(BreadcrumbItem src, int from, int to, int stride)
+    {
+        string oldSlot = $"[{from}]", newSlot = $"[{to}]";
+        string Renamed(string s) => s.StartsWith(oldSlot, StringComparison.Ordinal) ? newSlot + s[oldSlot.Length..] : s;
+        return CloneCrumbWithAddress(src, src.Address, src.ClassAddr, null,
+            (Renamed(src.FieldName), Renamed(src.Label), src.FieldOffset + (to - from) * stride));
+    }
 
     /// <summary>[W4-BOOKMARK-DT] The row view's crumb with re-walked rows, in the in-session shape
     /// (<see cref="BreadcrumbItem.DataTableData"/> plus the synthetic RowMap container field), so Refresh

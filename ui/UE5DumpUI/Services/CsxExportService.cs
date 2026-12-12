@@ -71,6 +71,9 @@ public static class CsxExportService
         CancellationToken ct = default)
     {
         _csxStringLength = ceStringLength > 0 ? ceStringLength : Constants.DefaultCeStringLength;
+        // [LW-SUBSYSTEM-COLLECTION] A structure is the class's declared members. A synthetic row is none, and dropping
+        // it before the resolve also spares a walk of every object its map holds.
+        fields = DeclaredOnly(fields);
         // Unified drilldown resolve (docs/ce-export-drilldown-spec.md Phase B): structs
         // (flatten, depth-free) + pointers + CONTAINER ELEMENT VALUES that are structs
         // (Map&lt;…,Struct&gt; / Set&lt;Struct&gt; / struct-array), recursively to drilldownDepth.
@@ -469,7 +472,7 @@ public static class CsxExportService
 
         if (fields.Count > 0)
         {
-            foreach (var field in fields)
+            foreach (var field in DeclaredOnly(fields))
             {
                 // A StructProperty here is a container element VALUE that is itself a
                 // struct (Map&lt;…,Struct&gt; / Set&lt;Struct&gt;) or a struct member of a drilled
@@ -563,6 +566,11 @@ public static class CsxExportService
     /// asset pointer is the soft pointer under its old name, and the DLL names a loaded
     /// element's object for it the same way.
     /// </summary>
+    /// <summary>The fields a structure declares: without the rows the DLL recognised by shape
+    /// (<see cref="LiveFieldValue.IsSynthetic"/>), which have a real offset but no member behind them.</summary>
+    private static IReadOnlyList<LiveFieldValue> DeclaredOnly(IReadOnlyList<LiveFieldValue> fields)
+        => fields.Any(f => f.IsSynthetic) ? fields.Where(f => !f.IsSynthetic).ToList() : fields;
+
     private static bool IsObjectPropertyType(string typeName) => typeName is
         "ObjectProperty" or "ClassProperty" or "SoftObjectProperty" or
         "SoftClassProperty" or "AssetObjectProperty" or "AssetClassProperty" or

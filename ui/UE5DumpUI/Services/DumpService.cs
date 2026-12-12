@@ -1646,6 +1646,8 @@ public sealed class DumpService : IDumpService
             HexValue = fo["hex"]?.GetValue<string>() ?? "",
             TypedValue = fo["value"]?.GetValue<string>() ?? "",
             IsGuessed = fo["guessed"]?.GetValue<bool>() ?? false,
+            // [LW-SUBSYSTEM-COLLECTION] Sent only when true, so a reflected row and an older DLL's row read false.
+            IsSynthetic = fo["synthetic"]?.GetValue<bool>() ?? false,
             PtrAddress = fo["ptr"]?.GetValue<string>() ?? "",
             PtrName = fo["ptr_name"]?.GetValue<string>() ?? "",
             PtrClassName = fo["ptr_class"]?.GetValue<string>() ?? "",
