@@ -29,6 +29,14 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (no build change) — Build 3795's bookmark re-walk and session-only symbols checked on a commercial game `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]` `[CE-SYMBOL-DONOTSAVE]`
+
+- On PUKEY GODDESS SHOT TRICK, a Live Walker bookmark whose path goes through one binding of a subsystem's
+  delegate came back onto the live object after its saved addresses were made stale, and named the binding's real
+  slot; the same bookmark pointing at a class no binding holds was refused and kept its saved addresses.
+- In Cheat Engine 7.7, the GWorld record from Copy CE XML, once ticked, registers its symbol as session-only: CE's
+  symbol list marks it "do not save", and a table saved with it ticked carries no user-defined symbols.
+
 ## 2026-12-12 (build 3795) — A restored bookmark no longer lands on the wrong member of a struct element `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]`
 
 - **Live Walker bookmarks:** build 3794's re-walk could take the wrong object for a bookmark that went through a delegate, soft, lazy, optional or nested-struct member of a struct element: it saw only the element's plain weak pointer and took that one's object. Such an element is now refused, and the bookmark is reported stale as before 3794. Found by an adversarial review of 3794 (one confirmed finding; the three on the table symbols were refuted).
