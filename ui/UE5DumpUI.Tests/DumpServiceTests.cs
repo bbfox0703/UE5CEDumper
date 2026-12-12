@@ -2708,6 +2708,18 @@ public class DumpServiceTests
     }
 
     [Fact]
+    public async Task FindObjectsWithOuterAsync_ACutShortWalk_IsReadAsSuch()
+    {
+        _pipe.SetHandler(_ => JsonNode.Parse("""
+            {"ok":true,"total":0,"scanned":46289,"truncated":false,"aborted":true,"objects":[]}
+            """)!.AsObject());
+
+        var r = await CreateService().FindObjectsWithOuterAsync("0x7FEDFBFB6C00", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal((false, true), (r.Truncated, r.Aborted));
+    }
+
+    [Fact]
     public async Task FindObjectsWithOuterAsync_ADllError_Throws()
     {
         _pipe.SetHandler(_ => new JsonObject { ["ok"] = false, ["error"] = "Missing or invalid addr" });

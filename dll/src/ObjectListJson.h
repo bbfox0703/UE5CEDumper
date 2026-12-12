@@ -35,4 +35,11 @@ inline nlohmann::json ObjectsWithOuterToJson(const SearchResultSet& rset) {
     return data;
 }
 
+// [LW-OWNED-OBJECTS] find_objects_with_outer's request: the owner's address under "addr" (null refused) and an
+// optional row cap, clamped to the payload bound find_instances keeps.
+inline bool ParseObjectsWithOuterRequest(const nlohmann::json& req, uintptr_t& outer, int& limit) {
+    (void)req; (void)outer; (void)limit;
+    return false;
+}
+
 }  // namespace Aura

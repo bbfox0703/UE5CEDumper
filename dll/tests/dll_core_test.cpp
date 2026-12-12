@@ -5950,6 +5950,43 @@ int main() {
         owned = Aura::FindObjectsWithOuter(A(bDoor0), 1);
         check("OWNED ⭐: the cap keeps the first and says more exist",
               owned.results.size() == 1 && owned.results[0].addr == A(bChan0) && owned.truncated, names(owned).c_str());
+        owned = Aura::FindObjectsWithOuter(A(bDoor0), 2);
+        check("OWNED ⭐: as many as the cap and no more is not 'more exist'",
+              owned.results.size() == 2 && !owned.truncated, names(owned).c_str());
+
+        // Siblings of one Outer often differ only by their FName number: the row's name must carry it.
+        const int numAt = Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER;
+        int32_t svNum = 0;
+        memcpy(&svNum, pcB[bChan0] + numAt, 4);
+        const int32_t num3 = 3;
+        memcpy(pcB[bChan0] + numAt, &num3, 4);
+        owned = Aura::FindObjectsWithOuter(A(bDoor0), 10);
+        memcpy(pcB[bChan0] + numAt, &svNum, 4);
+        check("OWNED ⭐: a row's name keeps its FName number, as the walker shows it",
+              owned.results.size() == 2 && owned.results[0].name == "ActorChannel_0_2",
+              owned.results.empty() ? "(none)" : owned.results[0].name.c_str());
+
+        // A case-preserving build moves OuterPrivate to +0x28: the walk follows the measured offset.
+        {
+            const int svOuterAt = DynOff::UOBJECT_OUTER;
+            uintptr_t sv28Chan = 0, sv28Cheat = 0;
+            memcpy(&sv28Chan, pcB[bChan0] + 0x28, 8);
+            memcpy(&sv28Cheat, pcB[bCheat0] + 0x28, 8);
+            putP(pcB[bChan0], 0x20, 0);
+            putP(pcB[bCheat0], 0x20, 0);
+            putP(pcB[bChan0], 0x28, A(bDoor0));
+            putP(pcB[bCheat0], 0x28, A(bDoor0));
+            DynOff::UOBJECT_OUTER = 0x28;
+            owned = Aura::FindObjectsWithOuter(A(bDoor0), 10);
+            DynOff::UOBJECT_OUTER = svOuterAt;
+            putP(pcB[bChan0], 0x28, sv28Chan);
+            putP(pcB[bCheat0], 0x28, sv28Cheat);
+            putP(pcB[bChan0], 0x20, A(bDoor0));
+            putP(pcB[bCheat0], 0x20, A(bDoor0));
+            check("OWNED ⭐: with OuterPrivate at +0x28 the same two are found there",
+                  owned.results.size() == 2 && owned.results[0].addr == A(bChan0)
+                      && owned.results[1].addr == A(bCheat0), names(owned).c_str());
+        }
         owned = Aura::FindObjectsWithOuter(A(bPkg), 100);
         check("OWNED control: the package owns the seven classes and defaults in slots 0-6",
               owned.results.size() == 7 && owned.results[0].index == 0 && owned.results[6].index == 6,
@@ -5963,7 +6000,8 @@ int main() {
         Tot::g_perCommand.store(true);
         owned = Aura::FindObjectsWithOuter(A(bDoor0), 10);
         ResetCancel();
-        check("OWNED ⭐: a cancelled walk says it was cut short", owned.aborted, names(owned).c_str());
+        check("OWNED ⭐: a cancelled walk says it was cut short, and stops", owned.aborted && owned.results.empty(),
+              names(owned).c_str());
         putP(pcB[bChan0], DynOff::UOBJECT_OUTER, 0);
         putP(pcB[bCheat0], DynOff::UOBJECT_OUTER, 0);
 

@@ -5996,6 +5996,27 @@ static void Test_ObjectsWithOuterJson() {
     EXPECT("OWNED ⭐: a cut-short walk says so", Aura::ObjectsWithOuterToJson(rs).value("aborted", false));
 }
 
+static void Test_ObjectsWithOuterRequest() {
+    auto parse = [](const nlohmann::json& req, uintptr_t& outer, int& limit) {
+        outer = 0xDEAD; limit = -7;
+        return Aura::ParseObjectsWithOuterRequest(req, outer, limit);
+    };
+    uintptr_t outer = 0; int limit = 0;
+    EXPECT("OWNED REQ ⭐: the owner is read from addr, and the cap defaults to 1000",
+           parse({{"addr", "0x7FEDFBFB6C00"}}, outer, limit) && outer == 0x7FEDFBFB6C00ull && limit == 1000);
+    EXPECT("OWNED REQ ⭐: a cap in range is kept", parse({{"addr", "0x1000"}, {"limit", 25}}, outer, limit) && limit == 25);
+    EXPECT("OWNED REQ ⭐: a cap below one is raised to one",
+           parse({{"addr", "0x1000"}, {"limit", 0}}, outer, limit) && limit == 1);
+    EXPECT("OWNED REQ ⭐: a cap past the payload bound is held at 50000",
+           parse({{"addr", "0x1000"}, {"limit", 99999}}, outer, limit) && limit == 50000);
+    EXPECT("OWNED REQ ⭐: a cap that is not a number falls back to the default",
+           parse({{"addr", "0x1000"}, {"limit", "lots"}}, outer, limit) && limit == 1000);
+    EXPECT("OWNED REQ ⭐: a null owner is refused", !parse({{"addr", "0x0"}}, outer, limit));
+    EXPECT("OWNED REQ ⭐: no addr is refused", !parse(nlohmann::json::object(), outer, limit));
+    EXPECT("OWNED REQ ⭐: the key is addr, not address", !parse({{"address", "0x1000"}}, outer, limit));
+    EXPECT("OWNED REQ ⭐: an addr that is not an address is refused", !parse({{"addr", "zz"}}, outer, limit));
+}
+
 static void Test_GraphPath_RootEqualsTarget() {
     MockGraph g;
     auto r = Aura::BfsShortestObjectPath(0x1000ull, 0x1000ull, 5, 1000000,
@@ -13804,6 +13825,7 @@ int main() {
     RUN(Test_GraphPath_Reconstruction);
     RUN(Test_GraphPath_HandleEdgeReachesTheStepAndThePipe);
     RUN(Test_ObjectsWithOuterJson);
+    RUN(Test_ObjectsWithOuterRequest);
 
     // Solitar GodMode — FBoolProperty single-bit read-modify-write
     RUN(Test_Solitar_ApplyBoolBit);
