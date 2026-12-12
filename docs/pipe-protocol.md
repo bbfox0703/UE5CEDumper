@@ -1903,7 +1903,10 @@ the same name (minus `.Value`) at the same offset.
 - **The index is baked.** A CE chain through the step carries `element_index`, as
   every reflected TMap hop does; a subsystem that lands in another slot after a
   restart breaks that chain. The UI's bookmark re-resolve checks the element's class.
-- **Two shape-valid maps in one owner** refuse, as does none.
+- **Two shape-valid maps in one owner** refuse, as does none. That includes an owner
+  that really embeds two `FObjectSubsystemCollection`s whose subsystems are all live
+  and pooled: both maps qualify, so that owner gets no subsystem step and Locate falls
+  back to its reflected or handle paths -- never a chain through a guessed map.
 - **UE 4.27 / 5.0 `UEngine`** holds its collection behind a heap pointer, which the
   inline scan does not follow: an engine subsystem is not reached through it.
 - **Compact-set builds** (the 5.7+ opt-in) have no sparse array to read: no step.
