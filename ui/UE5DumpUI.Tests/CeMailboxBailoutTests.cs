@@ -88,6 +88,7 @@ public class CeMailboxBailoutTests
     }
 
     // The scripts test the C# mirror; this keeps it the number the DLL answers when a latched override's write fails.
+    // That Hemmung answers it and keeps the lever held is hemmung_time_test's WRITEFAIL block.
     [Fact]
     public void The_held_write_failure_mirror_matches_the_dll()
     {
@@ -96,7 +97,6 @@ public class CeMailboxBailoutTests
         Assert.Matches(@"MR_ERR_WRITE\s*=\s*" + n + ",", Src("dll/src/Laufen.h"));
         Assert.Matches(@"TR_ERR_WRITE\s*=\s*" + n + ",", Src("dll/src/Hemmung.h"));
         Assert.Contains("rc = MR_ERR_WRITE;   // leave active; the worker will retry next tick", Src("dll/src/Laufen.cpp"));
-        Assert.Contains("rc = TR_ERR_WRITE;   // leave active; the worker will retry next tick", Src("dll/src/Hemmung.cpp"));
     }
 
     // ── The rule ────────────────────────────────────────────────────────────
