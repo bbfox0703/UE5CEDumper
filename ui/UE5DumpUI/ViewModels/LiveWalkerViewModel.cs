@@ -4842,6 +4842,24 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     pendingContainer = null;
                     pendingContainerCrumb = null;
                 }
+                else if (c.IsHandleHop)
+                {
+                    // [BOOKMARK-RERESOLVE-HANDLE-ELEMENT] A weak pointer or delegate binding, possibly one element of
+                    // a container the crumb is named after: the target comes from the walk, not from a slot offset.
+                    var parent = await WalkForReresolveAsync(curAddr, curClassAddr);
+                    var field = MatchSpineField(parent, c);
+                    var hop = field == null ? null : ResolveHandleCrumbTarget(field, c);
+                    if (hop == null) return null;
+                    curAddr = hop.Value.Addr;
+                    curClassAddr = null;   // object pointer — DLL resolves the class
+                    int? savedIndex = HandleCrumbIndex(c.Label);
+                    // The binding moved to another slot: the label names the slot it is in now.
+                    var relabel = hop.Value.Index >= 0 && savedIndex != null && savedIndex != hop.Value.Index
+                        ? ((string, string, int)?)(c.FieldName, c.Label[..c.Label.LastIndexOf('[')] + $"[{hop.Value.Index}]",
+                                                   c.FieldOffset)
+                        : null;
+                    rebuilt.Add(CloneCrumbWithAddress(c, curAddr, "", null, relabel));
+                }
                 else
                 {
                     // Plain pointer / inline-struct field hop.
@@ -4904,9 +4922,68 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         return byName;
     }
 
-    /// <summary>[BOOKMARK-RERESOLVE-HANDLE-ELEMENT] Stub for the red tests.</summary>
+    /// <summary>
+    /// [BOOKMARK-RERESOLVE-HANDLE-ELEMENT] The live object a handle crumb reaches through <paramref name="field"/>,
+    /// and the element it is in (-1 for a single weak pointer or delegate). Locate puts a hop through one element of
+    /// a weak array, a delegate's invocation list or a struct element's weak member in ONE crumb named after the
+    /// container, the element's index in its label, so the target is taken from the walk's element list. Bindings
+    /// are added in whatever order the game runs its code, so the element must still hold the class the crumb
+    /// reached; when it does not, the one listed element that does is taken. None, two, or a list cut short with the
+    /// saved slot wrong answer null, and the caller keeps the saved addresses rather than land on another object.
+    /// A map or set is not answered: the walk lists no members of their struct elements.
+    /// </summary>
     internal static (string Addr, int Index)? ResolveHandleCrumbTarget(LiveFieldValue field, BreadcrumbItem crumb)
-        => null;
+    {
+        if (IsLivePtr(field.PtrAddress)) return (field.PtrAddress, -1);
+        int? index = HandleCrumbIndex(crumb.Label);
+        if (index == null || field.ArrayElements == null || string.IsNullOrEmpty(field.ArrayInnerType)) return null;
+
+        var expected = crumb.TargetClassName ?? "";
+        bool structs = field.ArrayInnerType == "StructProperty";
+        (string Addr, string Cls)? TargetOf(ArrayElementValue e)
+        {
+            if (!structs) return IsLivePtr(e.PtrAddress) ? (e.PtrAddress, e.PtrClassName) : null;
+            (string, string)? only = null;
+            foreach (var sf in e.StructFields ?? new List<StructSubFieldValue>())
+            {
+                if (!CeXmlExportService.IsHandleSlotType(sf.TypeName) || !IsLivePtr(sf.PtrAddress)) continue;
+                if (expected.Length > 0 && !string.Equals(sf.PtrClassName, expected, StringComparison.Ordinal)) continue;
+                if (only != null) return null;   // two members fit -- refuse
+                only = (sf.PtrAddress, sf.PtrClassName);
+            }
+            return only;
+        }
+        bool Fits((string Addr, string Cls)? t)
+            => t != null && (expected.Length == 0 || string.Equals(t.Value.Cls, expected, StringComparison.Ordinal));
+
+        var saved = field.ArrayElements.FirstOrDefault(e => e.Index == index.Value);
+        var atSaved = saved == null ? null : TargetOf(saved);
+        if (Fits(atSaved)) return (atSaved!.Value.Addr, index.Value);
+        if (expected.Length == 0 || field.ArrayElements.Count < field.ArrayCount) return null;
+
+        (string Addr, int Index)? found = null;
+        foreach (var e in field.ArrayElements)
+        {
+            var t = TargetOf(e);
+            if (!Fits(t)) continue;
+            if (found != null) return null;   // ambiguous -- refuse
+            found = (t!.Value.Addr, e.Index);
+        }
+        return found;
+    }
+
+    private static bool IsLivePtr(string? addr) => !string.IsNullOrEmpty(addr) && addr != "0x0";
+
+    /// <summary>The element index a Locate handle crumb carries at the end of its label ("Name[3]"), or null.</summary>
+    internal static int? HandleCrumbIndex(string? label)
+    {
+        if (string.IsNullOrEmpty(label) || label[^1] != ']') return null;
+        int open = label.LastIndexOf('[');
+        return open >= 0 && int.TryParse(label.AsSpan(open + 1, label.Length - open - 2),
+                                         System.Globalization.NumberStyles.None,
+                                         System.Globalization.CultureInfo.InvariantCulture, out int n)
+            ? n : null;
+    }
 
     /// <summary>True for a container ELEMENT crumb ("[N]", "[N].Key", "[N].Value").</summary>
     internal static bool IsElementCrumb(string fieldName)
