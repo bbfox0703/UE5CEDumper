@@ -64,6 +64,13 @@
               Padding="8,4"
               Foreground="#4EC9B0"
               ToolTip.Tip="{StaticResource str.Tip.LiveWalker.FindRefs}"/>
+      <!-- [LW-OWNED-OBJECTS] The objects whose Outer is this one: ownership no field need show. -->
+      <Button Content="{StaticResource str.LiveWalker.Owned}"
+              Command="{Binding FindOwnedObjectsCommand}"
+              IsVisible="{Binding HasData}"
+              Padding="8,4"
+              Foreground="#DCDCAA"
+              ToolTip.Tip="{StaticResource str.Tip.LiveWalker.Owned}"/>
       <Button Content="{StaticResource str.Related.ShowButton}"
               Command="{Binding ShowRelatedObjectsCommand}"
               IsVisible="{Binding HasData}"
@@ -468,6 +475,62 @@
                 <DataTemplate x:DataType="m:ReferenceMatch">
                   <Button Content="{StaticResource str.LiveWalker.Open}"
                           Command="{Binding $parent[DataGrid].((vm:LiveWalkerViewModel)DataContext).OpenReferenceOwnerCommand}"
+                          CommandParameter="{Binding}"
+                          Padding="6,2" FontSize="11"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </DataTemplate>
+              </DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+    </Border>
+
+    <!-- [LW-OWNED-OBJECTS] Owned objects panel: every object whose Outer is the one the list was made for. Open
+         re-roots there, as Find Refs' Open does. -->
+    <Border DockPanel.Dock="Top" Background="#252526" CornerRadius="4"
+            Padding="6" Margin="0,0,0,4"
+            IsVisible="{Binding HasOwnedObjects}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+          <TextBlock Text="{Binding OwnedObjectsHeader}"
+                     Foreground="#DCDCAA" FontWeight="Bold" FontSize="12"
+                     VerticalAlignment="Center"/>
+          <Button Content="{StaticResource str.LiveWalker.OwnedClose}" Command="{Binding ClearOwnedObjectsCommand}"
+                  Padding="4,0" FontSize="11"
+                  Background="Transparent" BorderThickness="0"
+                  Foreground="#888" Cursor="Hand"
+                  ToolTip.Tip="{StaticResource str.Tip.LiveWalker.HideOwnedList}"/>
+        </StackPanel>
+        <DataGrid x:Name="OwnedGrid" ItemsSource="{Binding OwnedObjects}"
+                  IsReadOnly="True"
+                  CanUserResizeColumns="True"
+                  GridLinesVisibility="Horizontal"
+                  HeadersVisibility="Column"
+                  BorderThickness="0"
+                  Background="#1E1E1E"
+                  Foreground="#D4D4D4"
+                  FontFamily="Consolas" FontSize="11"
+                  MaxHeight="160"
+                  HorizontalScrollBarVisibility="Auto">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="{StaticResource str.ClassStruct.Name}"
+                                Binding="{Binding Name}" SortMemberPath="Name"
+                                Width="360" MinWidth="200"/>
+            <DataGridTextColumn Header="{StaticResource str.ClassStruct.Type}"
+                                Binding="{Binding ClassName}" SortMemberPath="ClassName"
+                                Width="260" MinWidth="140"/>
+            <DataGridTextColumn Header="{StaticResource str.InstanceFinder.Address}"
+                                Binding="{Binding Address}" SortMemberPath="Address"
+                                Width="150"/>
+            <DataGridTextColumn Header="{StaticResource str.InstanceFinder.Col.Index}"
+                                Binding="{Binding Index}" SortMemberPath="Index"
+                                Width="80"/>
+            <DataGridTemplateColumn Header="" Width="80" CanUserResize="False" CanUserSort="False">
+              <DataGridTemplateColumn.CellTemplate>
+                <DataTemplate x:DataType="m:InstanceResult">
+                  <Button Content="{StaticResource str.LiveWalker.Open}"
+                          Command="{Binding $parent[DataGrid].((vm:LiveWalkerViewModel)DataContext).OpenOwnedObjectCommand}"
                           CommandParameter="{Binding}"
                           Padding="6,2" FontSize="11"
                           HorizontalAlignment="Center" VerticalAlignment="Center"/>

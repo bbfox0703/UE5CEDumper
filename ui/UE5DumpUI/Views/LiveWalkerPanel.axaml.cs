@@ -75,6 +75,13 @@ public partial class LiveWalkerPanel : UserControl
             ["OwnerAddress"] = DataGridSortComparers.Hex<ReferenceMatch>(r => r.OwnerAddressValue),
         };
 
+    // [LW-OWNED-OBJECTS] The owned list's Address, numerically.
+    private static readonly IReadOnlyDictionary<string, IComparer> OwnedSortComparers =
+        new Dictionary<string, IComparer>
+        {
+            ["Address"] = DataGridSortComparers.Hex<InstanceResult>(r => r.AddressValue),
+        };
+
     // Track the currently-subscribed VM so we can `-=` from
     // it before re-subscribing to a new one. Without this, every
     // DataContext reassignment leaves a stale handler on the previous VM
@@ -88,6 +95,7 @@ public partial class LiveWalkerPanel : UserControl
         this.FindControl<DataGrid>("FieldGrid")?.WireSortComparers(FieldsSortComparers);
         this.FindControl<DataGrid>("FunctionGrid")?.WireSortComparers(FunctionsSortComparers);
         this.FindControl<DataGrid>("ReferencesGrid")?.WireSortComparers(ReferencesSortComparers);
+        this.FindControl<DataGrid>("OwnedGrid")?.WireSortComparers(OwnedSortComparers);
         DataContextChanged += OnDataContextChanged;
         AttachedToVisualTree += OnAttached;
         DetachedFromVisualTree += OnDetached;

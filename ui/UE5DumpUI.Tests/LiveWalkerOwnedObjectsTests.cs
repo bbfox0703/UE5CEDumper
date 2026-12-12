@@ -156,6 +156,7 @@ public class LiveWalkerOwnedObjectsTests
     {
         var (vm, _) = await OnGameInstance(TwoSubsystems());
         await vm.FindOwnedObjectsCommand.ExecuteAsync(null);
+        Assert.True(vm.HasOwnedObjects);
 
         vm.ClearOwnedObjectsCommand.Execute(null);
 

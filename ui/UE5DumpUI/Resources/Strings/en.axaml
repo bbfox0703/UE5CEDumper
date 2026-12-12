@@ -352,6 +352,18 @@
     <sys:String x:Key="str.LiveWalker.Forward">Forward</sys:String>
     <sys:String x:Key="str.LiveWalker.Parent">Parent &#x2191;</sys:String>
     <sys:String x:Key="str.LiveWalker.FindRefs">Find Refs</sys:String>
+    <!-- [LW-OWNED-OBJECTS] The objects whose Outer is the current one. -->
+    <sys:String x:Key="str.LiveWalker.Owned">Owned</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedSearching">Listing the objects this one owns…</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedHeader">Owned by {0} ({1})</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedHeaderNone">Owned by {0} (none)</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedFound">Found {0} object(s) whose Outer is {1}</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedNone">No object has {0} as its Outer</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedCapped">[the first {0} shown — more exist]</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedAborted">[the scan was cut short — this list is incomplete]</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedDiscarded">The owned-object list for {0} finished, but you navigated away — results discarded.</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedOpened">Opened {0} — owned by {1} (its Outer)</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedClose">✕</sys:String>
     <sys:String x:Key="str.LiveWalker.Refresh">Refresh</sys:String>
     <sys:String x:Key="str.LiveWalker.AddressHint">Address (hex or module.exe+offset)</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.GWorldDepth">Maximum pointer hops to search downward from GWorld when using "Locate in GWorld" (default 7). Larger = finds deeper targets but slower.</sys:String>
@@ -2228,6 +2240,8 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.Tip.LiveWalker.CopyObjectName">Copy object name</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.CopyOuterCEAddress">Copy Outer CE address</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.HideReferencesList">Hide references list</sys:String>
+    <sys:String x:Key="str.Tip.LiveWalker.Owned">List the objects whose Outer is this one: what it owns even where no field points there (a GameInstance's subsystems, for one)</sys:String>
+    <sys:String x:Key="str.Tip.LiveWalker.HideOwnedList">Hide the owned-objects list</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.NavigateToPointerTarget">Navigate to pointer target</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.ExpandInlineStruct">Expand inline struct</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.ViewContainerElements">View container elements</sys:String>

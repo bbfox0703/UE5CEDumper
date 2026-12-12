@@ -979,6 +979,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             reRoot = ++_reRootGen;
             References.Clear();
             HasReferences = false;
+            ClearOwnedObjects();
             await NavigateToAsync(engine.Address, "GameEngine", 0, "GameEngine", isPointer: true,
                                   // Re-roots the walker (Breadcrumbs.Clear() above), so there is
                                   // no parent to be stale against. NOT an oversight.
@@ -3280,14 +3281,98 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _hasOwnedObjects;
     [ObservableProperty] private string _ownedObjectsHeader = "";
 
-    [RelayCommand]
-    private Task FindOwnedObjectsAsync() => Task.CompletedTask;
+    // The name the list was made for, for the status line of an Open from it: the list outlives navigation inside
+    // the object, so the current name may be another's by then.
+    private string _ownedScanName = "";
 
     [RelayCommand]
-    private void ClearOwnedObjects() { }
+    private async Task FindOwnedObjectsAsync()
+    {
+        if (string.IsNullOrEmpty(CurrentAddress) || CurrentAddress == "0x0") return;
+
+        // Snapshot what the list is about before the await, as Find Refs does: the walk runs on the bulk lane and the
+        // user can be elsewhere by the time it lands.
+        var scanAddr  = CurrentAddress;
+        var scanCrumb = CurrentCrumb;
+        var scanName  = ScannedObjectName(scanCrumb);
+
+        try
+        {
+            ClearStatus();
+            IsLoading = true;
+            StatusText = Res.Get("str.LiveWalker.OwnedSearching");
+
+            var result = await _dump.FindObjectsWithOuterAsync(scanAddr);
+
+            if (CurrentAddress != scanAddr || !ReferenceEquals(CurrentCrumb, scanCrumb))
+            {
+                StatusText = Res.Format("str.LiveWalker.OwnedDiscarded", scanName);
+                _log.Info($"FindOwnedObjects: {scanAddr} -> {result.Objects.Count} DISCARDED (walker moved)");
+                return;
+            }
+
+            OwnedObjects.Clear();
+            foreach (var o in result.Objects)
+                OwnedObjects.Add(o);
+            _ownedScanName = scanName;
+
+            var suffix = "";
+            if (result.Truncated)
+                suffix += "  " + Res.Format("str.LiveWalker.OwnedCapped", OwnedObjects.Count);
+            if (result.Aborted)
+                suffix += "  " + Res.Get("str.LiveWalker.OwnedAborted");
+
+            // An empty list still shows the panel, so the user sees the walk ran.
+            HasOwnedObjects = true;
+            if (OwnedObjects.Count > 0)
+            {
+                OwnedObjectsHeader = Res.Format("str.LiveWalker.OwnedHeader", scanName, OwnedObjects.Count) + suffix;
+                StatusText = Res.Format("str.LiveWalker.OwnedFound", OwnedObjects.Count, scanName) + suffix;
+            }
+            else
+            {
+                OwnedObjectsHeader = Res.Format("str.LiveWalker.OwnedHeaderNone", scanName) + suffix;
+                StatusText = Res.Format("str.LiveWalker.OwnedNone", scanName) + suffix;
+            }
+            _log.Info($"FindOwnedObjects: {scanAddr} -> {OwnedObjects.Count} of {result.Scanned} scanned"
+                      + (result.Truncated ? " (capped)" : "") + (result.Aborted ? " (cut short)" : ""));
+        }
+        catch (Exception ex)
+        {
+            SetError(ex);
+            _log.Error($"FindOwnedObjects failed for {scanAddr}", ex);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
 
     [RelayCommand]
-    private Task OpenOwnedObjectAsync(InstanceResult? row) => Task.CompletedTask;
+    private void ClearOwnedObjects()
+    {
+        OwnedObjects.Clear();
+        HasOwnedObjects = false;
+        OwnedObjectsHeader = "";
+    }
+
+    [RelayCommand]
+    private async Task OpenOwnedObjectAsync(InstanceResult? row)
+    {
+        if (row == null || string.IsNullOrEmpty(row.Address)) return;
+        var owner = _ownedScanName;
+
+        await NavigateToAddressAsync(row.Address);
+
+        // After the navigation, which opens with ClearStatus().
+        if (Breadcrumbs.Count > 0)
+        {
+            var where = Res.Format("str.LiveWalker.OwnedOpened", row.Name, owner);
+            var back = ReRootedHint();
+            var line = string.IsNullOrEmpty(back) ? where : $"{where}  ·  {back}";
+            StatusText = ComposeReRootStatus(_reRootWalkStatus, line);
+        }
+    }
 
     // Optional scroll-to hint applied once the next WalkInstance result
     // populates the Fields collection. Used by Open-from-references so the
@@ -3529,6 +3614,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // about the now-current UObject, not the new one.
             References.Clear();
             HasReferences = false;
+            ClearOwnedObjects();
 
             // Normalize address: supports CE formats like "module.exe"+offset,
             // quoted module names ("module.exe"+offset), and plain hex.
@@ -3842,6 +3928,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         Breadcrumbs.Clear();
         References.Clear();
         HasReferences = false;
+        ClearOwnedObjects();
 
         // The root crumb's FieldName is the re-resolution ANCHOR marker, not a real
         // field: "GWorld" (live UWorld) vs "GameEngine" (live UGameEngine). It MUST

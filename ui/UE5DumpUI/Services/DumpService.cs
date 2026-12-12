@@ -1089,8 +1089,41 @@ public sealed class DumpService : IDumpService
         };
     }
 
-    public Task<OwnedObjectsResult> FindObjectsWithOuterAsync(string addr, int limit = 1000, CancellationToken ct = default)
-        => Task.FromResult(new OwnedObjectsResult());
+    public async Task<OwnedObjectsResult> FindObjectsWithOuterAsync(string addr, int limit = 1000,
+                                                                     CancellationToken ct = default)
+    {
+        var res = await _pipe.SendAsync(new JsonObject
+        {
+            ["cmd"] = "find_objects_with_outer",
+            ["addr"] = addr,
+            ["limit"] = limit,
+        }, ct);
+        CheckResponse(res);
+        var objects = new List<InstanceResult>();
+        if (res["objects"] is JsonArray arr)
+        {
+            foreach (var node in arr)
+            {
+                if (node is not JsonObject o) continue;
+                objects.Add(new InstanceResult
+                {
+                    Address = o["addr"]?.GetValue<string>() ?? "",
+                    Index = o["index"]?.GetValue<int>() ?? 0,
+                    Name = o["name"]?.GetValue<string>() ?? "",
+                    ClassName = o["class"]?.GetValue<string>() ?? "",
+                    ClassAddress = o["class_addr"]?.GetValue<string>() ?? "",
+                    OuterAddr = addr,
+                });
+            }
+        }
+        return new OwnedObjectsResult
+        {
+            Objects = objects,
+            Scanned = res["scanned"]?.GetValue<int>() ?? 0,
+            Truncated = res["truncated"]?.GetValue<bool>() ?? false,
+            Aborted = res["aborted"]?.GetValue<bool>() ?? false,
+        };
+    }
 
     public async Task<FindReferencesResult> FindReferencesToUObjectAsync(
         string addr, int maxResults = 32, CancellationToken ct = default)
