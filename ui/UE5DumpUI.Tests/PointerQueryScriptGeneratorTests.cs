@@ -38,7 +38,7 @@ public class PointerQueryScriptGeneratorTests
         // The &GWorld slot is at paramsData[0..7] = mb + 0x328.
         Assert.Contains("readQword(mb + 0x328)", s);
         // Registered DIRECTLY to the slot address — no buffer, no dealloc.
-        Assert.Contains("registerSymbol('UE_GWorld', addr)", s);
+        Assert.Contains("registerSymbol('UE_GWorld', addr, true)", s);
         // GWorld can never take a buffer path, so the script must not even MENTION
         // allocation — a reader has to be able to see at a glance that this record
         // cannot free a game address.
@@ -58,7 +58,7 @@ public class PointerQueryScriptGeneratorTests
                   < s.IndexOf("query(1)", System.StringComparison.Ordinal),
             "the slot must be attempted BEFORE the snapshot");
         // On the slot path the symbol binds straight to the returned address.
-        Assert.Contains("registerSymbol('UE_GameEngine', addr)", s);
+        Assert.Contains("registerSymbol('UE_GameEngine', addr, true)", s);
     }
 
     [Fact]
@@ -67,10 +67,10 @@ public class PointerQueryScriptGeneratorTests
         var s = PointerQueryScriptGenerator.Generate(PointerQueryScriptGenerator.Target.GameEngine);
         Assert.Contains("local mem = allocateMemory(8)", s);
         Assert.Contains("writeQword(mem, addr)", s);
-        Assert.Contains("registerSymbol('UE_GameEngine', mem)", s);
+        Assert.Contains("registerSymbol('UE_GameEngine', mem, true)", s);
         // The marker is what lets [DISABLE] tell "we allocated this" from "this is a
         // game address" — without it, deAlloc could be called on the slot.
-        Assert.Contains("registerSymbol('UE_GameEngine_buf', mem)", s);
+        Assert.Contains("registerSymbol('UE_GameEngine_buf', mem, true)", s);
     }
 
     [Fact]
@@ -207,12 +207,12 @@ public class PointerQueryScriptGeneratorTests
         var s = PointerQueryScriptGenerator.Generate(target);
         var enable = s.Substring(0, s.IndexOf("[DISABLE]", System.StringComparison.Ordinal));
         Assert.Contains($"UE5_slotSymRefcount['{sym}'] = (UE5_slotSymRefcount['{sym}'] or 0) + 1", enable);
-        Assert.Contains($"registerSymbol('{sym}', addr)", enable);
+        Assert.Contains($"registerSymbol('{sym}', addr, true)", enable);
         // The increment must precede the register so the count and the registration move
         // together.
         Assert.True(
             enable.IndexOf($"UE5_slotSymRefcount['{sym}'] = (", System.StringComparison.Ordinal)
-            < enable.IndexOf($"registerSymbol('{sym}', addr)", System.StringComparison.Ordinal),
+            < enable.IndexOf($"registerSymbol('{sym}', addr, true)", System.StringComparison.Ordinal),
             "the refcount bump must come before the registerSymbol");
     }
 

@@ -1663,7 +1663,7 @@ public static class CeXmlExportService
         sb.AppendLine("    local final_addr = relative_offset + aob_addr_val + entry.aoblen");
         sb.AppendLine("    synchronize(function()");
         sb.AppendLine("      unregisterSymbol(entry.symbol)");
-        sb.AppendLine("      registerSymbol(entry.symbol, final_addr)");
+        sb.AppendLine("      " + CeLuaHygiene.RegisterSessionSymbol("entry.symbol", "final_addr"));
         sb.AppendLine("    end)");
         sb.AppendLine("    dbg(string.format('[SymbolScanner] %s registered at: %X', entry.name, final_addr))");
         sb.AppendLine("  else");
@@ -1826,7 +1826,7 @@ public static class CeXmlExportService
             sb.AppendLine("if gworld_base then");
             sb.AppendLine("  synchronize(function()");
             sb.AppendLine($"    unregisterSymbol('{gworldSymbol}')");
-            sb.AppendLine($"    registerSymbol('{gworldSymbol}', gworld_base)");
+            sb.AppendLine("    " + CeLuaHygiene.RegisterSessionSymbol($"'{gworldSymbol}'", "gworld_base"));
             sb.AppendLine("  end)");
             sb.AppendLine($"  dbg(string.format('[GWorldWalk] {gworldSymbol} = %X', gworld_base))");
             sb.AppendLine("else");
@@ -1845,7 +1845,7 @@ public static class CeXmlExportService
             sb.AppendLine("  gworld_base = relative_offset + aob_addr_val + entry.aoblen");
             sb.AppendLine("  synchronize(function()");
             sb.AppendLine("    unregisterSymbol(entry.symbol)");
-            sb.AppendLine("    registerSymbol(entry.symbol, gworld_base)");
+            sb.AppendLine("    " + CeLuaHygiene.RegisterSessionSymbol("entry.symbol", "gworld_base"));
             sb.AppendLine("  end)");
             sb.AppendLine("  dbg(string.format('[GWorldWalk] %s = %X', entry.symbol, gworld_base))");
             sb.AppendLine("else");
@@ -1858,7 +1858,7 @@ public static class CeXmlExportService
             sb.AppendLine($"local gworld_base = tonumber('{baseHex}', 16)   -- GWorld slot pointer; UPDATE THIS after a game restart");
             sb.AppendLine("synchronize(function()");
             sb.AppendLine($"  unregisterSymbol('{gworldSymbol}')");
-            sb.AppendLine($"  registerSymbol('{gworldSymbol}', gworld_base)");
+            sb.AppendLine("  " + CeLuaHygiene.RegisterSessionSymbol($"'{gworldSymbol}'", "gworld_base"));
             sb.AppendLine("end)");
         }
         sb.AppendLine();
@@ -1884,7 +1884,7 @@ public static class CeXmlExportService
         sb.AppendLine("if addr and addr ~= 0 then");
         sb.AppendLine("  synchronize(function()");
         sb.AppendLine($"    unregisterSymbol('{leafSymbol}')");
-        sb.AppendLine($"    registerSymbol('{leafSymbol}', addr)");
+        sb.AppendLine("    " + CeLuaHygiene.RegisterSessionSymbol($"'{leafSymbol}'", "addr"));
         sb.AppendLine("  end)");
         sb.AppendLine($"  dbg(string.format('[GWorldWalk] {leafSymbol} = %X', addr))");
         sb.AppendLine("else");

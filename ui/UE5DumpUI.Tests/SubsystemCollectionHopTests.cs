@@ -130,7 +130,7 @@ public class SubsystemCollectionHopTests
         int slot = xml.IndexOf("readQword(addr + 0x398)", StringComparison.Ordinal);
         Assert.True(map > 0, xml);
         Assert.True(slot > map, xml);
-        Assert.Contains("registerSymbol('MainGame', addr)", xml);
+        Assert.Contains("registerSymbol('MainGame', addr, true)", xml);
     }
 
     [Fact]
