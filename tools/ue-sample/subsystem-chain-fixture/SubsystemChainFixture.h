@@ -104,7 +104,7 @@ class USCFWorldSubsystem : public UWorldSubsystem
 
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Deinitialize() override;
 
 	UPROPERTY() USCFLedger* Ledger = nullptr;
 	UPROPERTY() ASCFHolder* Holder = nullptr;
@@ -115,6 +115,9 @@ public:
 	/// The target of the status component's binding. ⚠ Deliberately empty, as SCF_OnPing.
 	UFUNCTION()
 	void SCF_OnHolderStatusChanged(int32 Current);
+
+private:
+	void SpawnHolder();
 };
 
 UCLASS()

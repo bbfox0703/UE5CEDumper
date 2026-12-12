@@ -30,21 +30,37 @@ void USCFWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Ledger->Marker = SCF_MARKER_WORLD_LEDGER;
 	Ledger->Current = 6;
 	Ledger->Max = 72;
+
+	// The world's own BeginPlay delegate, not UWorldSubsystem::OnWorldBeginPlay: UE 4.27's
+	// subsystem has no such hook, and this one source must build on 4.27 and 5.x alike.
+	if (UWorld* World = GetWorld())
+	{
+		World->OnWorldBeginPlay.AddUObject(this, &USCFWorldSubsystem::SpawnHolder);
+	}
 }
 
-void USCFWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+void USCFWorldSubsystem::Deinitialize()
 {
-	Super::OnWorldBeginPlay(InWorld);
+	if (UWorld* World = GetWorld())
+	{
+		World->OnWorldBeginPlay.RemoveAll(this);
+	}
+	Super::Deinitialize();
+}
+
+void USCFWorldSubsystem::SpawnHolder()
+{
+	UWorld* World = GetWorld();
 
 	// Only a world that plays gets the holder: an editor or preview world creating actors would
 	// leave the fixture's objects in places the rig does not look.
-	if (!InWorld.IsGameWorld())
+	if (World == nullptr || !World->IsGameWorld())
 	{
 		return;
 	}
 
 	// No fixed name: a world that begins play twice in one process must not collide with itself.
-	Holder = InWorld.SpawnActor<ASCFHolder>(ASCFHolder::StaticClass(), FTransform::Identity);
+	Holder = World->SpawnActor<ASCFHolder>(ASCFHolder::StaticClass(), FTransform::Identity);
 	if (Holder == nullptr || Holder->Status == nullptr)
 	{
 		return;
