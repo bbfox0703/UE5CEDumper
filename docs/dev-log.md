@@ -46,7 +46,7 @@ builds ≤696 in
     restores; straight down is restored instead.
   - While the pawn is gone (a menu, a load), the status still shows a held gravity direction as held.
 - **Tests:** red, then green; `laufen_movement_test` 281 checks, 0 failures, repeated runs, and under ASan; C# 8624 (1 skipped).
-- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, SIZE_MB MB.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.7 MB.
 
 -----
 
