@@ -7658,7 +7658,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// Auto-enable Guess? (fill_gaps) when a walk returns 0 fields but PropertiesSize
+    /// Auto-enable Guess? (fill_gaps) when a walk returns no reflected field but PropertiesSize
     /// indicates data exists. This gives users raw byte analysis instead of an
     /// empty panel for structs/objects with no reflected UPROPERTY fields — e.g. a
     /// USTRUCT whose members lack UPROPERTY, so its ChildProperties chain is empty
@@ -7697,10 +7697,12 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // but skips the guessed rows, so asking it to retry with fill_gaps buys
         // nothing. (SANEPROPS-2026-08-26)
         const int MaxSanePropertiesSize = 1 * 1024 * 1024;
-        if (result.Fields.Count == 0 && result.PropertiesSize > 0
+        // A synthetic row is one the DLL recognised by shape, not a reflected field: an owner whose walk is only that
+        // row is as unexplained as one with no rows at all.
+        if (result.Fields.All(f => f.IsSynthetic) && result.PropertiesSize > 0
             && result.PropertiesSize <= MaxSanePropertiesSize && !FillGaps)
         {
-            _log.Info($"Auto fill_gaps: 0 fields but propsSize={result.PropertiesSize}, auto-checking Guess? + retrying with fill_gaps for {addr}");
+            _log.Info($"Auto fill_gaps: 0 reflected fields but propsSize={result.PropertiesSize}, auto-checking Guess? + retrying with fill_gaps for {addr}");
             SetFillGapsSilently(true);
             result = await _dump.WalkInstanceAsync(addr, classAddr,
                 arrayLimit: ArrayLimit, previewLimit: PreviewLimit, fillGaps: true);
