@@ -5306,14 +5306,183 @@ static GraphPathResult RecoverViaWorldLevel(uintptr_t rootWorld, uintptr_t targe
     return res;
 }
 
-int32_t FindSubsystemMapOffset(uintptr_t /*owner*/, uintptr_t /*seed*/) {
+// ============================================================
+// Subsystem collections [LW-SUBSYSTEM-COLLECTION]
+//
+// FSubsystemCollection's TMap<UClass*, USubsystem*> has no UPROPERTY, so the owner's class says nothing about where it
+// is. Its shape says enough: see SubsystemMapSlotsMatch. The scan never needs the FSubsystemCollection's own vtable or
+// its other members, so it finds the map wherever an engine version put it inside the collection.
+// ============================================================
+
+namespace {
+
+// TSparseArray's header, the bytes Macht::ReadTSparseArray reads, for the in-buffer prefilter: the element TArray's
+// Data, Num and Max, then the allocation TBitArray's NumBits. The array ends at FirstFreeIndex / NumFreeIndices.
+constexpr int32_t kSparseDataAt     = 0x00;
+constexpr int32_t kSparseNumAt      = 0x08;
+constexpr int32_t kSparseMaxAt      = 0x0C;
+constexpr int32_t kSparseNumBitsAt  = 0x28;
+constexpr int32_t kSparseArrayBytes = 0x38;
+constexpr int32_t kPtrBytes = static_cast<int32_t>(sizeof(uintptr_t));
+
+// TPair<UClass*, USubsystem*> in its TSetElement: two pointers, the value pointer-aligned after the key.
+int32_t SubsystemValueOffset() { return Macht::ComputeMapValueOffset(kPtrBytes, kPtrBytes, kPtrBytes); }
+int32_t SubsystemPairStride() {
+    return Macht::ComputeSetElementStride(SubsystemValueOffset() + kPtrBytes, kPtrBytes);
+}
+
+// The map's offset per owner class family. A hit is checked against the slots again on every use, so an entry that
+// went stale costs one failed check and a rescan; a refusal is never remembered, because an owner walked before its
+// collection initialised holds an empty map that a later walk would find.
+std::mutex s_subsystemMapMutex;
+std::unordered_map<uintptr_t, int32_t> s_subsystemMapOffset;
+
+template <typename T>
+T ReadAt(const std::vector<uint8_t>& buf, size_t at) {
+    T v{};
+    std::memcpy(&v, buf.data() + at, sizeof v);
+    return v;
+}
+
+// SubsystemMapSlotsMatch with the live reads, and the class verdicts kept for one search.
+bool SlotsAreSubsystemMap(const std::vector<SubsystemSlot>& slots, uintptr_t owner, uintptr_t seed,
+                          std::unordered_map<uintptr_t, bool>& subsystemClassMemo) {
+    return SubsystemMapSlotsMatch(
+        slots, owner, seed,
+        [](uintptr_t obj) { return Ubel::GetClass(obj); },
+        [](uintptr_t obj) { return Ubel::GetOuter(obj); },
+        [&](uintptr_t cls) {
+            const auto it = subsystemClassMemo.find(cls);
+            if (it != subsystemClassMemo.end()) return it->second;
+            const bool is = ClassDerivesFromAny(cls, { Grimoire::SUBSYSTEM_BASE_CLASS });
+            subsystemClassMemo.emplace(cls, is);
+            return is;
+        });
+}
+
+bool SubsystemMapAt(uintptr_t owner, int32_t off, uintptr_t seed,
+                    std::unordered_map<uintptr_t, bool>& subsystemClassMemo) {
+    Macht::TSparseArrayView sa;
+    std::vector<SubsystemSlot> slots;
+    return ReadSubsystemMapSlots(owner, off, sa, slots) && SlotsAreSubsystemMap(slots, owner, seed, subsystemClassMemo);
+}
+
+// Every 8-aligned offset in the owner class's unreflected bytes whose bytes read as a subsystem map; stops at the
+// second, which already refuses.
+int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed,
+                            std::unordered_map<uintptr_t, bool>& subsystemClassMemo) {
+    const ClassInfo& ci = Ubel::WalkClassEx(cls);
+    if (ci.Address != cls) return -1;   // the class did not walk: there are no holes to name
+    const int32_t start = DynOff::UOBJECT_OUTER + kPtrBytes;
+    const int32_t end = ci.PropertiesSize;
+    if (end - start < kSparseArrayBytes) return -1;
+    if (end > Grimoire::SUBSYSTEM_OWNER_SCAN_MAX_BYTES) {
+        LOG_INFO("SubsystemMap: owner 0x%llX (%s) is 0x%X bytes, past the scan's 0x%X -- not scanned",
+                 static_cast<unsigned long long>(owner), ci.Name.c_str(), static_cast<unsigned>(end),
+                 static_cast<unsigned>(Grimoire::SUBSYSTEM_OWNER_SCAN_MAX_BYTES));
+        return -1;
+    }
+    std::vector<uint8_t> bytes(static_cast<size_t>(end));
+    if (!Macht::ReadBytesSafe(owner, bytes.data(), bytes.size())) return -1;
+
+    std::vector<int32_t> hits;
+    for (const Ubel::Interval& hole : Ubel::ComputeClassHoles(ci, start, end)) {
+        for (int32_t off = (hole.start + kPtrBytes - 1) & ~(kPtrBytes - 1);
+             off + kSparseArrayBytes <= hole.end && hits.size() < 2; off += kPtrBytes) {
+            const auto at = static_cast<size_t>(off);
+            const uintptr_t data = ReadAt<uintptr_t>(bytes, at + kSparseDataAt);
+            const int32_t num = ReadAt<int32_t>(bytes, at + kSparseNumAt);
+            const int32_t capacity = ReadAt<int32_t>(bytes, at + kSparseMaxAt);
+            const int32_t numBits = ReadAt<int32_t>(bytes, at + kSparseNumBitsAt);
+            if (!Grimoire::IsUserspacePointer(data) || num <= 0 || num > Grimoire::SUBSYSTEM_MAP_MAX_SLOTS ||
+                capacity < num || numBits < num)
+                continue;
+            if (SubsystemMapAt(owner, off, seed, subsystemClassMemo)) hits.push_back(off);
+        }
+        if (hits.size() >= 2) break;
+    }
+    if (hits.size() == 1) return hits[0];
+    if (hits.empty())
+        LOG_INFO("SubsystemMap: owner 0x%llX (%s): no subsystem map in its unreflected bytes",
+                 static_cast<unsigned long long>(owner), ci.Name.c_str());
+    else
+        LOG_WARN("SubsystemMap: owner 0x%llX (%s): subsystem maps at +0x%X and +0x%X -- refused, no edge",
+                 static_cast<unsigned long long>(owner), ci.Name.c_str(), static_cast<unsigned>(hits[0]),
+                 static_cast<unsigned>(hits[1]));
     return -1;
 }
 
-bool ReadSubsystemMapSlots(uintptr_t /*owner*/, int32_t /*off*/, Macht::TSparseArrayView& sa,
+}  // namespace
+
+bool ReadSubsystemMapSlots(uintptr_t owner, int32_t off, Macht::TSparseArrayView& sa,
                            std::vector<SubsystemSlot>& out) {
-    sa = {};
     out.clear();
+    sa = {};
+    if (!owner || off < 0) return false;
+    if (!Macht::ReadTSparseArray(owner + static_cast<uintptr_t>(off), sa) || !sa.Data || sa.MaxIndex <= 0 ||
+        sa.MaxIndex > Grimoire::SUBSYSTEM_MAP_MAX_SLOTS)
+        return false;
+    const int32_t stride = SubsystemPairStride();
+    const int32_t valueAt = SubsystemValueOffset();
+    std::vector<uint8_t> elems(static_cast<size_t>(sa.MaxIndex) * static_cast<size_t>(stride));
+    if (!Macht::ReadBytesSafe(sa.Data, elems.data(), elems.size())) return false;
+    for (int32_t i = 0; i < sa.MaxIndex; ++i) {
+        if (!Macht::IsSparseIndexAllocated(sa, i)) continue;
+        const size_t pair = static_cast<size_t>(i) * static_cast<size_t>(stride);
+        out.push_back(SubsystemSlot{ i, ReadAt<uintptr_t>(elems, pair),
+                                     ReadAt<uintptr_t>(elems, pair + static_cast<size_t>(valueAt)) });
+    }
+    return true;
+}
+
+int32_t FindSubsystemMapOffset(uintptr_t owner, uintptr_t seed) {
+    const uintptr_t cls = Ubel::GetClass(owner);
+    if (!owner || !cls) return -1;
+    const uintptr_t key = DynOff::FamilyCacheKey(cls);
+    std::unordered_map<uintptr_t, bool> subsystemClassMemo;
+
+    int32_t cached = -1;
+    {
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        const auto it = s_subsystemMapOffset.find(key);
+        if (it != s_subsystemMapOffset.end()) cached = it->second;
+    }
+    if (cached >= 0) {
+        if (SubsystemMapAt(owner, cached, seed, subsystemClassMemo)) return cached;
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        const auto it = s_subsystemMapOffset.find(key);
+        if (it != s_subsystemMapOffset.end() && it->second == cached) s_subsystemMapOffset.erase(it);
+    }
+
+    const int32_t found = ScanForSubsystemMap(owner, cls, seed, subsystemClassMemo);
+    if (found >= 0) {
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        s_subsystemMapOffset[key] = found;
+    }
+    return found;
+}
+
+// The owner's subsystems as Locate edges, ahead of its reflected ones: the BFS keeps the first edge that reaches a
+// node, and this edge is a raw pointer chain, where a reflected weak field to the same subsystem is a handle. Each
+// edge has the shape of a reflected TMap value step, so the path JSON and its readers need nothing new. True when
+// `emit` asked to stop.
+template <typename EmitFn>
+static bool EmitSubsystemMapEdges(uintptr_t owner, uintptr_t seed, EmitFn&& emit) {
+    const int32_t off = FindSubsystemMapOffset(owner, seed);
+    if (off < 0) return false;
+    Macht::TSparseArrayView sa;
+    std::vector<SubsystemSlot> slots;
+    if (!ReadSubsystemMapSlots(owner, off, sa, slots)) return false;
+    static const std::string kField = std::string(Grimoire::SUBSYSTEM_MAP_FIELD) + ".Value";
+    static const std::string kMapProp = "MapProperty";
+    static const std::string kInner = "ClassProperty → ObjectProperty";
+    const int32_t stride = SubsystemPairStride();
+    const int32_t valueAt = SubsystemValueOffset();
+    for (const SubsystemSlot& s : slots) {
+        // Re-checked per slot: the map is live, and a slot rewritten since the offset was validated is no edge.
+        if (Ubel::GetClass(s.value) != s.key || Ubel::GetOuter(s.value) != owner) continue;
+        if (emit(s.value, off, kField, kMapProp, kInner, s.index, stride, valueAt, false)) return true;
+    }
     return false;
 }
 
@@ -5338,7 +5507,24 @@ GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
                       std::chrono::steady_clock::now() - t0).count();
         return dt > deadlineMs;
     };
+
+    // [LW-SUBSYSTEM-COLLECTION] Every object that owns a live subsystem, each with its first subsystem: the one a
+    // candidate map must hold. Taken from the subsystems' Outers, so any owner counts -- a game's own object that
+    // embeds a collection as much as the engine's World or GameInstance. A pass cut short indexes what it saw.
+    std::unordered_map<uintptr_t, uintptr_t> subsystemOwners;
+    {
+        const SearchResultSet subs =
+            FindInstancesDerivedFrom(Grimoire::SUBSYSTEM_BASE_CLASS, Grimoire::SUBSYSTEM_INDEX_MAX);
+        for (const auto& s : subs.results)
+            if (s.addr && s.outer) subsystemOwners.emplace(s.outer, s.addr);
+        LOG_INFO("FindObjectGraphPath: subsystem owners=%d subsystems=%d%s",
+                 static_cast<int>(subsystemOwners.size()), static_cast<int>(subs.results.size()),
+                 subs.aborted ? " (pass cut short)" : subs.truncated ? " (capped)" : "");
+    }
+
     auto neighborFn = [&](uintptr_t node, auto&& emit) {
+        const auto owner = subsystemOwners.find(node);
+        if (owner != subsystemOwners.end() && EmitSubsystemMapEdges(node, owner->second, emit)) return;
         EnumerateOutgoingObjectPtrs(node, std::forward<decltype(emit)>(emit), deep);
     };
 

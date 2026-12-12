@@ -749,7 +749,11 @@ void CollectOutgoingObjectPtrs(uintptr_t obj, std::vector<OutgoingPtr>& out,
 // Object/Class/Interface pointers, Weak/Soft/Lazy, TArray/TMap/TSet of
 // objects, and fields nested in StructProperty to depth 3) — reusing the
 // per-class reference-metadata cache so the first call primes and later calls
-// are fast.
+// are fast. One edge kind has no reflection behind it: an owner's subsystem
+// collection map, found by shape (FindSubsystemMapOffset below) and published as
+// a "(SubsystemCollection).Value" MapProperty element step. It is tried before
+// the owner's reflected edges, so a raw map pointer beats a weak field to the
+// same subsystem. [LW-SUBSYSTEM-COLLECTION]
 //
 // `rootObj`   : the UObject to start from (the caller resolves GWorld → UWorld
 //               and passes the live UWorld* here; this function is root-agnostic
@@ -1296,8 +1300,16 @@ struct SubsystemSlot {
 template <class ClassOf, class OuterOf, class IsSubsystemClass>
 inline bool SubsystemMapSlotsMatch(const std::vector<SubsystemSlot>& slots, uintptr_t owner, uintptr_t seed,
                                    ClassOf&& classOf, OuterOf&& outerOf, IsSubsystemClass&& isSubsystemClass) {
-    (void)slots; (void)owner; (void)seed; (void)classOf; (void)outerOf; (void)isSubsystemClass;
-    return false;
+    if (slots.empty() || !owner) return false;
+    bool holdsSeed = (seed == 0);
+    for (const SubsystemSlot& s : slots) {
+        if (!s.key || !s.value) return false;
+        if (classOf(s.value) != s.key) return false;
+        if (outerOf(s.value) != owner) return false;
+        if (!isSubsystemClass(s.key)) return false;
+        if (s.value == seed) holdsSeed = true;
+    }
+    return holdsSeed;
 }
 
 // === Subsystem collections === [LW-SUBSYSTEM-COLLECTION]
