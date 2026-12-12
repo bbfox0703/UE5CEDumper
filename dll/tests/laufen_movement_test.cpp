@@ -980,6 +980,7 @@ int main() {
         check("DIRTOL: held (0,1,0)", SetGravityDirection(0, 1, 0) == 1);
         setDir(cmc, 0.0f, 0.94f, -0.34f);   // about 20 degrees off
         check("DIRTOL ⭐: a 20-degree turn is re-asserted", waitFor([&] { return dirIs(cmc, 0, 1, 0); }, 3000), dirStr(cmc));
+        settle();   // the tick logs its drift after the write the wait above saw land
         const size_t w0 = warnCount();
         settle();
         check("DIRTOL: a held direction the game leaves alone is not rewritten", warnsSince(w0, "re-asserted knob(s)") == 0);
