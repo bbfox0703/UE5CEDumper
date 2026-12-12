@@ -29,6 +29,40 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (build 3797) — Movement Tuning refuses a value that is not a number, and a reset after a respawn leaves the new pawn alone `[LAUFEN-VALUE-FIELD-OWNERGAP]`
+
+- **What changes:** fixes to Movement Tuning (walk speed, gravity, jump height, gravity direction), found by its
+  new test.
+  - A multiplier, a percent or a gravity-direction component that is not a finite number (NaN, or an infinity)
+    is refused. Before, a NaN from a Cheat Engine script held a knob at 10x, and a NaN direction wrote a vector
+    the engine cannot use.
+  - A negative jump height lands on the floor, as a negative walk speed does. Before, it was held at the 10x
+    ceiling.
+  - A knob holds only an engine field that is a float or a double. Before, a field of that name of another type
+    or width was written as a float.
+  - A reset made in the moment between a respawn and the hold reaching the new pawn leaves the new pawn as the
+    game set it. Before, it wrote the old pawn's natural value onto the new one.
+  - A gravity direction that reads as no direction (zero length, NaN, infinite) is not kept as the value a reset
+    restores; straight down is restored instead.
+  - While the pawn is gone (a menu, a load), the status still shows a held gravity direction as held.
+- **Tests:** red, then green; `laufen_movement_test` 281 checks, 0 failures, repeated runs, and under ASan; C# 8624 (1 skipped).
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, SIZE_MB MB.
+
+-----
+
+## 2026-12-12 (no build change) — Movement Tuning has a test `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+- **What changes:** tests only. `laufen_movement_test` compiles `Laufen.cpp` (Movement Tuning) against
+  `ue5_testcore` and drives its three knobs and the gravity direction over a fake world.
+- **Covered, 281 checks:** the refusals; the chain, the scan fallback and the debug-camera hop; which field each
+  knob holds; the clamp, the base and the percent entry point; the re-assert of every knob, its tolerance and its
+  log; respawns; the gravity direction; float and double fields; resets with the pawn gone; failed writes; the
+  snapshot; the worker thread's lifetime; a shutdown.
+- **Negative controls:** 104 mutants of Laufen.cpp, 103 detected (the one left is equivalent): 82 from the design,
+  17 from one critic round, 5 undoing this build's fixes.
+
+-----
+
 ## 2026-12-12 (build 3796) — Time Dilation refuses a value that is not a number, and holds only its own field `[HEMMUNG-VALUE-FIELD-OWNERGAP]`
 
 - **What changes:** three fixes to Time Dilation, found by its new test.
