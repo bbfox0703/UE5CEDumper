@@ -1,8 +1,8 @@
 {
   "engine": "UE 5.4",
-  "source_commit": "deb841ab",
+  "source_commit": "717232ce",
   "source_sha256": "98c77ada77dce6522eaae873c50c4284be66d3bb65646018a07e220f7b6aaa8d",
-  "captured_utc": "2026-10-27T04:01:10+00:00",
+  "captured_utc": "2026-12-12T08:08:52+00:00",
   "build_command": "\"<DRIVE>\\Program Files\\Epic Games\\UE_5.4\\Engine\\Build\\BatchFiles\\Build.bat\" DumperTestEditor Win64 Development -Project=\"<project>\\DumperTest.uproject\" -WaitMutex",
   "packaged_root": "<CORPUS>\\DumperTest",
   "configs": {
@@ -29,8 +29,8 @@
     },
     "Shipping": {
       "file": "DumperTest-Win64-Shipping.exe",
-      "size": 132384256,
-      "sha256": "d04558fe8aeb34f5d7f60dca7fc769fe15d76f212b56040f6790d0a2dd4efdca",
+      "size": 132393984,
+      "sha256": "78d584c60898d9d55dfbee92f46dc391e431f7911874970b6fa0e3c38933ad62",
       "reflected_present": {
         "DumperTestActor": 4,
         "DumperTestSubsystem": 1,
@@ -46,7 +46,7 @@
         "RawFloat": 0,
         "RawDouble": 0
       },
-      "exe_mtime": "2026-10-27T03:57:30+00:00"
+      "exe_mtime": "2026-12-12T08:07:41+00:00"
     },
     "DebugGame": {
       "file": "DumperTest-Win64-DebugGame.exe",

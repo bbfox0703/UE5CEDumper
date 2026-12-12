@@ -793,6 +793,30 @@ stays 0 and neither check below can be staged — the startup log line tells you
 * **Audit #3 M1/M2/M3** — See-Through needs visible geometry and a pawn; the Third Person template
   has both, and unlike a game the wall is always in the same place.
 
+### The subsystem-chain fixture (2026-12-12) -- `[FIXTURE-SUBSYSTEM-CHAIN]`
+
+A portable pair, `tools/ue-sample/subsystem-chain-fixture/SubsystemChainFixture.{h,cpp}`, installed by its
+`install.py` into **`UE427_3rdPerson`, `DumperTest` (`--module DumperTest`: its Source also holds a backup folder) and
+`DumperTest58`**, and packaged into each one's Shipping build. It is NOT in the DumperTest mirror and not in
+`package-identity.json`'s digest: the installer is its only source, and `install.py --verify` says whether a project
+holds the current copy.
+
+It rebuilds a commercial game's state hung off its own subsystems: a world subsystem and a game-instance subsystem,
+each owning a ledger object, a holder actor (Owner = the GameState) with a status component, and delegate bindings
+that give a handle path back to the subsystem and a shorter handle path to a deeper ledger. The header's diagram is
+the reference; every object carries a fixed marker and two values.
+
+| Object | Marker | Current / Max | Path with `[LW-SUBSYSTEM-COLLECTION]` |
+|---|---|---|---|
+| `SCFWorldLedger` | `0x5CF10001` | 6 / 72 | `(SubsystemCollection)[n] > Ledger` |
+| `SCFStatus` (component) | `0x5CF10004` | 5 / 50 | `... > Holder > Status` |
+| `SCFDeepLedger` | `0x5CF10002` | 11 / 99 | `... > OnPing{handle}` today; raw after `[LOCATE-PREFER-RAW-PATH]` |
+| `SCFGameInstanceLedger` | `0x5CF10003` | 2 / 31 | `OwningGameInstance > (SubsystemCollection)[n] > Ledger` |
+
+Run `uv run python tools/verify/subsystem_chain_fixture.py --exe <the -Win64-Shipping.exe>` (two game starts) or
+`--pid <pid>`; `--self-test` pins the rig's copy of the constants to the fixture source. ⚠ A field name compares
+without case: UE 5.8 lists `Max` as `max`, because the FName pool keeps the spelling registered first.
+
 -----
 
 ## What this sample can NOT settle

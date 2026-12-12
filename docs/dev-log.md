@@ -29,6 +29,21 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (no build change) — The subsystem shape lives in the test fixtures, so the next check needs no commercial game `[FIXTURE-SUBSYSTEM-CHAIN]`
+
+- **A portable fixture rebuilds the shape `[LW-SUBSYSTEM-COLLECTION]` was built for.** Game state hung off a world
+  and a game-instance subsystem that nothing holds by a raw pointer outside the engine's own subsystem map, with a
+  delegate handle as the only other way in, now ships in the UE 4.27, 5.4 and 5.8 Shipping fixtures
+  (`tools/ue-sample/subsystem-chain-fixture/`). Every object carries a marker and two fixed values.
+- **One rig checks it end to end**: `tools/verify/subsystem_chain_fixture.py` Locates each object, checks the step
+  shape, follows the chain from the GWorld static the way Cheat Engine does and reads the values, then restarts the
+  game and checks the subsystem's index held. PASS on all three engines with DLL 3792; the same rig with a DLL built
+  without the collection edge fails 7 of 7, showing the subsystem only behind a delegate handle.
+- **It is also `[LOCATE-PREFER-RAW-PATH]`'s test**: the deeper ledger has a 2-step handle path and a 4-step raw one,
+  and the rig's `--deep-expect raw` is what that change must turn green.
+- Step 7 of `[LW-SUBSYSTEM-COLLECTION]`'s live check closed the same day on these fixtures against a pre-S control
+  DLL, so all seven steps are closed.
+
 ## 2026-12-12 (build 3792) — Locate and Live Walker reach a subsystem through its collection; a CE chain from GWorld, no re-root `[LW-SUBSYSTEM-COLLECTION]`
 
 - **Locate now reaches a subsystem by raw pointers.** A World, GameInstance, LocalPlayer or Engine keeps its
