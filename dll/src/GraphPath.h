@@ -89,6 +89,11 @@ struct GraphPathResult {
     int32_t     depthReached = 0;       // == steps.size()
     int32_t     visited      = 0;       // distinct objects discovered
     int64_t     durationMs   = 0;       // filled by the live wrapper
+    // [LOCATE-PREFER-RAW-PATH] The raw-only pass BfsPreferRawObjectPath runs when the shortest path holds a handle:
+    // "" when it did not run, "replaced" when its path replaced the handle path, else why the handle path stayed
+    // ("not_reachable" / "visited_cap" / "aborted").
+    std::string rawPass;
+    int32_t     skippedHandleHops = 0;  // hops of the handle path a raw path replaced; 0 otherwise
 };
 
 // Breadth-first shortest-path search over an abstract object graph.
@@ -192,6 +197,15 @@ inline GraphPathResult BfsShortestObjectPath(uintptr_t root, uintptr_t target,
     res.status       = "ok";
     res.depthReached = static_cast<int32_t>(res.steps.size());
     return res;
+}
+
+// [LOCATE-PREFER-RAW-PATH] A shortest path Cheat Engine can follow across a game restart, when one exists.
+template <typename NeighborFn, typename AbortFn>
+inline GraphPathResult BfsPreferRawObjectPath(uintptr_t root, uintptr_t target,
+                                              int32_t maxDepth, int32_t maxVisited,
+                                              NeighborFn&& neighborFn, AbortFn&& abortFn)
+{
+    return BfsShortestObjectPath(root, target, maxDepth, maxVisited, neighborFn, abortFn);
 }
 
 } // namespace Aura

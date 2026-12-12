@@ -35,4 +35,10 @@ inline nlohmann::json GraphPathStepToJson(const GraphPathStep& s) {
     return sj;
 }
 
+// [LOCATE-PREFER-RAW-PATH] The result's raw-pass keys, added to a find_path reply.
+inline void GraphPathPreferenceToJson(const GraphPathResult& r, nlohmann::json& data) {
+    (void)r;
+    (void)data;
+}
+
 } // namespace Aura

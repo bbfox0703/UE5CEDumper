@@ -6034,6 +6034,124 @@ static void Test_GraphPath_HandleEdgeReachesTheStepAndThePipe() {
     EXPECT("HANDLE ⭐: a handle step sends via_handle=true", hj.value("via_handle", false));
 }
 
+// [LOCATE-PREFER-RAW-PATH] The fixture's DeepLedger: a subsystem reaches it through a delegate binding in 2 hops and
+// by raw pointers in 4 (Holder > Status > DeepLedger). Locate must answer the raw path, which a CE chain can follow.
+static void MakeDeepLedgerGraph(MockGraph& g) {
+    g.add(0x1000, 0x2000, 0x9F0, "(SubsystemCollection).Value", "MapProperty", "ClassProperty", 13, 24, 8);
+    g.add(0x2000, 0x5000, 0x48, "OnPing", "ArrayProperty", "MulticastInlineDelegateProperty", 0, 0, 0, /*handle*/ true);
+    g.add(0x2000, 0x3000, 0x40, "Holder");
+    g.add(0x3000, 0x4000, 0x2A8, "Status");
+    g.add(0x4000, 0x5000, 0xE0, "DeepLedger");
+}
+
+static void Test_GraphPath_PreferRaw_ReplacesAShorterHandlePath() {
+    MockGraph g;
+    MakeDeepLedgerGraph(g);
+    auto shortest = Aura::BfsShortestObjectPath(0x1000ull, 0x5000ull, 10, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("control: the shortest path is the 2-hop handle path",
+           shortest.found && shortest.steps.size() == 2 && shortest.steps[1].viaHandle);
+
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x5000ull, 10, 1000000, MOCK_NB(g), kNeverAbort);
+    bool anyHandle = false;
+    for (const auto& s : r.steps) anyHandle = anyHandle || s.viaHandle;
+    EXPECT("RAW ⭐: the 4-hop raw path is answered", r.found && r.status == "ok" && r.steps.size() == 4 && !anyHandle);
+    EXPECT("RAW: it ends Holder > Status > DeepLedger", r.steps.size() == 4 && r.steps[1].fieldName == "Holder"
+           && r.steps[2].fieldName == "Status" && r.steps[3].fieldName == "DeepLedger");
+    EXPECT("RAW: depth is the raw path's", r.depthReached == 4);
+    EXPECT("RAW: raw_pass says it replaced the handle path", r.rawPass == "replaced");
+    EXPECT("RAW: the skipped handle path was 2 hops", r.skippedHandleHops == 2);
+    EXPECT("RAW: visited counts both passes", r.visited > shortest.visited);
+}
+
+static void Test_GraphPath_PreferRaw_KeepsTheHandlePathWhenNoRawOneExists() {
+    MockGraph g;
+    g.add(0x1000, 0x2000, 0x340, "DrinkerStatus");
+    g.add(0x2000, 0x3000, 0xD0, "OnUpdatedAlcohol", "ArrayProperty", "MulticastInlineDelegateProperty", 0, 0, 0, true);
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x3000ull, 10, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("KEEP ⭐: a found path never becomes a failure", r.found && r.status == "ok" && r.steps.size() == 2
+           && r.steps[1].viaHandle);
+    EXPECT("KEEP: raw_pass says why the handle path stayed", r.rawPass == "not_reachable");
+    EXPECT("KEEP: nothing was skipped", r.skippedHandleHops == 0);
+}
+
+static void Test_GraphPath_PreferRaw_ARawShortestPathRunsOnePass() {
+    MockGraph g;
+    g.add(0x1000, 0x2000, 0x40, "A");
+    g.add(0x2000, 0x3000, 0x48, "B");
+    g.add(0x1000, 0x3000, 0x50, "Weak", "WeakObjectProperty", "", -1, 0, 0, true);
+    g.add(0x1000, 0x4000, 0x58, "Direct");
+    int expansions = 0;
+    auto counting = [&](uintptr_t node, auto&& emit) { ++expansions; MOCK_NB(g)(node, emit); };
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x4000ull, 10, 1000000, counting, kNeverAbort);
+    EXPECT("ONE PASS: a raw shortest path is answered", r.found && r.steps.size() == 1 && !r.steps[0].viaHandle);
+    EXPECT("ONE PASS: raw_pass is empty, no second pass ran", r.rawPass.empty() && expansions == 1);
+}
+
+// The raw-only filter must act before the visited check: a node the handle edge reaches first would otherwise be
+// marked seen, and the raw route through it would be lost.
+static void Test_GraphPath_PreferRaw_TheFilterActsBeforeTheVisitedCheck() {
+    MockGraph g;
+    g.add(0x1000, 0x5000, 0x10, "Weak", "WeakObjectProperty", "", -1, 0, 0, true);  // root ~> X, first
+    g.add(0x1000, 0x2000, 0x18, "A");                                             // root -> A
+    g.add(0x2000, 0x5000, 0x20, "X");                                             // A -> X
+    g.add(0x5000, 0x6000, 0x28, "T");                                             // X -> T
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x6000ull, 10, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("VISITED ⭐: the raw route through a node a handle reaches first is found",
+           r.found && r.steps.size() == 3 && r.rawPass == "replaced" && r.steps[0].fieldName == "A");
+}
+
+static void Test_GraphPath_PreferRaw_AnAbortInTheRawPassKeepsTheHandlePath() {
+    MockGraph g;
+    MakeDeepLedgerGraph(g);
+    int polls = 0;
+    auto abortAfterFirstPass = [&] { return ++polls > 1; };   // the first pass polls once; the second aborts
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x5000ull, 10, 1000000, MOCK_NB(g), abortAfterFirstPass);
+    EXPECT("ABORT ⭐: the first pass's handle path is kept", r.found && r.status == "ok" && r.steps.size() == 2);
+    EXPECT("ABORT: the result is not marked aborted", !r.aborted);
+    EXPECT("ABORT: raw_pass says the raw pass was cut short", r.rawPass == "aborted");
+}
+
+static void Test_GraphPath_PreferRaw_ARawPathPastTheDepthKeepsTheHandlePath() {
+    MockGraph g;
+    MakeDeepLedgerGraph(g);
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x5000ull, 3, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("DEPTH: the raw path (4 hops) is past max depth 3, the handle path stays",
+           r.found && r.steps.size() == 2 && r.steps[1].viaHandle && r.rawPass == "not_reachable");
+}
+
+static void Test_GraphPath_PreferRaw_AVisitedCapInTheRawPassKeepsTheHandlePath() {
+    MockGraph g;
+    g.add(0x1000, 0x9000, 0x10, "Weak", "WeakObjectProperty", "", -1, 0, 0, true);   // found at once by pass 1
+    for (uintptr_t i = 0; i < 8; ++i) g.add(0x1000, 0x2000 + i * 0x10, static_cast<int32_t>(0x20 + i * 8), "Pad");
+    g.add(0x1000, 0x3000, 0x80, "A");
+    g.add(0x3000, 0x9000, 0x88, "T");
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x9000ull, 10, 5, MOCK_NB(g), kNeverAbort);
+    EXPECT("CAP: the handle path stays", r.found && r.steps.size() == 1 && r.steps[0].viaHandle);
+    EXPECT("CAP: raw_pass says the raw pass hit the visited cap", r.rawPass == "visited_cap");
+}
+
+static void Test_GraphPath_PreferRaw_PipeKeys() {
+    Aura::GraphPathResult replaced;
+    replaced.found = true; replaced.status = "ok"; replaced.rawPass = "replaced"; replaced.skippedHandleHops = 2;
+    nlohmann::json a = nlohmann::json::object();   // Fern's reply object
+    Aura::GraphPathPreferenceToJson(replaced, a);
+    EXPECT("JSON ⭐: raw_pass is sent", a.value("raw_pass", std::string()) == "replaced");
+    EXPECT("JSON ⭐: skipped_handle_hops is sent", a.value("skipped_handle_hops", 0) == 2);
+
+    Aura::GraphPathResult kept = replaced;
+    kept.rawPass = "not_reachable"; kept.skippedHandleHops = 0;
+    nlohmann::json b = nlohmann::json::object();   // Fern's reply object
+    Aura::GraphPathPreferenceToJson(kept, b);
+    EXPECT("JSON: a kept handle path sends why", b.value("raw_pass", std::string()) == "not_reachable");
+    EXPECT("JSON: and no skipped_handle_hops", !b.contains("skipped_handle_hops"));
+
+    Aura::GraphPathResult none;
+    nlohmann::json c = nlohmann::json::object();   // Fern's reply object
+    Aura::GraphPathPreferenceToJson(none, c);
+    EXPECT("JSON: no raw pass sends neither key, as an older DLL", !c.contains("raw_pass")
+           && !c.contains("skipped_handle_hops"));
+}
+
 // [LW-OWNED-OBJECTS] 2026-12-12 find_objects_with_outer's reply: the keys the UI parses, in the walk's order.
 static void Test_ObjectsWithOuterJson() {
     Aura::SearchResultSet rs;
@@ -13935,6 +14053,14 @@ int main() {
     RUN(Test_GraphPath_MapSetElementGeometryRoundTrip);
     RUN(Test_GraphPath_Reconstruction);
     RUN(Test_GraphPath_HandleEdgeReachesTheStepAndThePipe);
+    RUN(Test_GraphPath_PreferRaw_ReplacesAShorterHandlePath);
+    RUN(Test_GraphPath_PreferRaw_KeepsTheHandlePathWhenNoRawOneExists);
+    RUN(Test_GraphPath_PreferRaw_ARawShortestPathRunsOnePass);
+    RUN(Test_GraphPath_PreferRaw_TheFilterActsBeforeTheVisitedCheck);
+    RUN(Test_GraphPath_PreferRaw_AnAbortInTheRawPassKeepsTheHandlePath);
+    RUN(Test_GraphPath_PreferRaw_ARawPathPastTheDepthKeepsTheHandlePath);
+    RUN(Test_GraphPath_PreferRaw_AVisitedCapInTheRawPassKeepsTheHandlePath);
+    RUN(Test_GraphPath_PreferRaw_PipeKeys);
     RUN(Test_ObjectsWithOuterJson);
     RUN(Test_ObjectsWithOuterRequest);
 
