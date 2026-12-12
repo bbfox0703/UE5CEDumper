@@ -4904,6 +4904,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         return byName;
     }
 
+    /// <summary>[BOOKMARK-RERESOLVE-HANDLE-ELEMENT] Stub for the red tests.</summary>
+    internal static (string Addr, int Index)? ResolveHandleCrumbTarget(LiveFieldValue field, BreadcrumbItem crumb)
+        => null;
+
     /// <summary>True for a container ELEMENT crumb ("[N]", "[N].Key", "[N].Value").</summary>
     internal static bool IsElementCrumb(string fieldName)
         => !string.IsNullOrEmpty(fieldName) && fieldName.Length >= 2 && fieldName[0] == '[';
