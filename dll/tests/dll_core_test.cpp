@@ -6005,6 +6005,41 @@ int main() {
         putP(pcB[bChan0], DynOff::UOBJECT_OUTER, 0);
         putP(pcB[bCheat0], DynOff::UOBJECT_OUTER, 0);
 
+        // [FINDINST-FNAME-NUMBER] 2026-12-12 find_instances names its rows the way the walker does: with the FName
+        // number. ActorChannel_0 takes Number 3 and its class default object Number 2.
+        {
+            int32_t svChanNum = 0, svCdoNum = 0;
+            memcpy(&svChanNum, pcB[bChan0] + numAt, 4);
+            memcpy(&svCdoNum, pcB[bCdoActorChannel] + numAt, 4);
+            put32(pcB[bChan0], numAt, 3);
+            put32(pcB[bCdoActorChannel], numAt, 2);
+            auto rowName = [&](const Aura::SearchResultSet& s, int b) {
+                for (const auto& e : s.results) if (e.addr == A(b)) return e.name;
+                return std::string("(missing)");
+            };
+            auto inst = Aura::FindInstancesByClass("ActorChannel", true, 10);
+            check("FINDINST ⭐: a row's name keeps its FName number, as the walker shows it",
+                  inst.results.size() == 2 && rowName(inst, bChan0) == "ActorChannel_0_2",
+                  rowName(inst, bChan0).c_str());
+            check("FINDINST ⭐: ...the class default object's too",
+                  rowName(inst, bCdoActorChannel) == "Default__ActorChannel_1", rowName(inst, bCdoActorChannel).c_str());
+            inst = Aura::FindInstancesByClass("", false, 10, false, "ActorChannel_0_2");
+            check("FINDINST ⭐: the name filter sees the numbered name, so a name copied from the walker finds it",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0), names(inst).c_str());
+            inst = Aura::FindInstancesByClass("", false, 10, false, "actorchannel_0");
+            check("FINDINST control: the name without its number still finds it, case folded",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0), names(inst).c_str());
+            inst = Aura::FindInstancesByClass("ActorChannel", true, 10, false, "", {}, false, /*skipTemplates=*/true);
+            check("FINDINST control: a numbered class default object is still a template, and skipped",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0) && inst.templatesSkipped == 1,
+                  names(inst).c_str());
+            inst = Aura::FindInstancesByClass("ActorChannel", true, 10, false, "", {}, /*buildHistogram=*/true);
+            check("FINDINST ⭐: the pipe's walk (histogram on) names its rows the same way",
+                  rowName(inst, bChan0) == "ActorChannel_0_2", rowName(inst, bChan0).c_str());
+            put32(pcB[bChan0], numAt, svChanNum);
+            put32(pcB[bCdoActorChannel], numAt, svCdoNum);
+        }
+
         Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);   // the main fixture, for any later block
         DynOff::bCasePreservingName = svCpnP;
         DynOff::bUseFProperty       = svFPropP;
