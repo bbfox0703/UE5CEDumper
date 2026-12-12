@@ -4757,6 +4757,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // struct hops carry an explicit UScriptStruct* address.
         string? curClassAddr = null;
         LiveFieldValue? pendingContainer = null;
+        BreadcrumbItem? pendingContainerCrumb = null;
 
         for (int i = 1; i < saved.Count; i++)
         {
@@ -4782,6 +4783,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     crumb.OwnerName = OwnerViewName(rebuilt[^1], parent.Name);
                     rebuilt.Add(crumb);
                     pendingContainer = field;
+                    pendingContainerCrumb = c;
                     // curAddr / curClassAddr unchanged — the element crumb does the deref.
                 }
                 else if (IsElementCrumb(c.FieldName))
@@ -4792,6 +4794,22 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     int? idx = ParseSparseIndex(c.FieldName);
                     if (idx == null) return null;
                     var hop = ResolveContainerElementHop(pendingContainer, idx.Value, c.FieldName, c.TargetClassName);
+                    // The class search refuses a map the user's Array Limit listed only in part. One walk at the map's
+                    // own size lists it whole, unless no walk can: the DLL lists at most MaxWalkArrayLimit.
+                    if (hop == null && pendingContainerCrumb != null
+                        && ClassSearchNeedsTheWholeMap(pendingContainer, idx.Value, c.FieldName, c.TargetClassName)
+                        && pendingContainer.MapCount > ArrayLimit
+                        && pendingContainer.MapCount <= Constants.MaxWalkArrayLimit)
+                    {
+                        var whole = await _dump.WalkInstanceAsync(curAddr, curClassAddr,
+                            arrayLimit: pendingContainer.MapCount, previewLimit: PreviewLimit, fillGaps: FillGaps);
+                        var wholeMap = MatchSpineField(whole, pendingContainerCrumb);
+                        if (wholeMap != null)
+                        {
+                            hop = ResolveContainerElementHop(wholeMap, idx.Value, c.FieldName, c.TargetClassName);
+                            if (hop != null) pendingContainer = wholeMap;
+                        }
+                    }
                     if (hop == null) return null;
                     curAddr = hop.Value.Addr;
                     curClassAddr = string.IsNullOrEmpty(hop.Value.ClassAddr) ? null : hop.Value.ClassAddr;
@@ -4803,6 +4821,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                                                          ContainerGeometry.MapStrideOf(pendingContainer));
                     rebuilt.Add(elementCrumb);
                     pendingContainer = null;
+                    pendingContainerCrumb = null;
                 }
                 else
                 {
@@ -4887,29 +4906,41 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     internal static (string Addr, string ClassAddr, int Index)? ResolveContainerElementHop(
         LiveFieldValue container, int index, string crumbName, string? expectedClassName = null)
     {
-        if (!string.IsNullOrEmpty(expectedClassName) && IsMapObjectValueHop(container, crumbName))
+        if (ClassGuardSearches(container, index, crumbName, expectedClassName))
         {
-            var elems = container.MapElements ?? new List<ContainerElementValue>();
-            var atIndex = elems.FirstOrDefault(e => e.Index == index);
-            if (atIndex == null || !string.Equals(atIndex.ValuePtrClassName, expectedClassName, StringComparison.Ordinal))
+            // A list cut at the walk's element limit hides the slots past it, the saved one among them: an element
+            // of the class it does list is unique only among the listed ones.
+            if (ClassSearchNeedsTheWholeMap(container, index, crumbName, expectedClassName)) return null;
+            ContainerElementValue? only = null;
+            foreach (var e in container.MapElements ?? new List<ContainerElementValue>())
             {
-                // A list cut at the walk's element limit hides the slots past it, the saved one among them: an element
-                // of the class it does list is unique only among the listed ones.
-                if (elems.Count < container.MapCount) return null;
-                ContainerElementValue? only = null;
-                foreach (var e in elems)
-                {
-                    if (!string.Equals(e.ValuePtrClassName, expectedClassName, StringComparison.Ordinal)) continue;
-                    if (only != null) return null;   // ambiguous -- refuse
-                    only = e;
-                }
-                if (only == null) return null;
-                index = only.Index;
+                if (!string.Equals(e.ValuePtrClassName, expectedClassName, StringComparison.Ordinal)) continue;
+                if (only != null) return null;   // ambiguous -- refuse
+                only = e;
             }
+            if (only == null) return null;
+            index = only.Index;
         }
         var hop = ResolveContainerElementHopAt(container, index, crumbName);
         return hop == null ? null : (hop.Value.Addr, hop.Value.ClassAddr, index);
     }
+
+    /// <summary>True when <see cref="ResolveContainerElementHop"/> searches the map for the crumb's class: the crumb
+    /// names one, reached a map's object value, and its saved slot no longer holds that class.</summary>
+    private static bool ClassGuardSearches(
+        LiveFieldValue container, int index, string crumbName, string? expectedClassName)
+    {
+        if (string.IsNullOrEmpty(expectedClassName) || !IsMapObjectValueHop(container, crumbName)) return false;
+        var atIndex = container.MapElements?.FirstOrDefault(e => e.Index == index);
+        return atIndex == null || !string.Equals(atIndex.ValuePtrClassName, expectedClassName, StringComparison.Ordinal);
+    }
+
+    /// <summary>True when <see cref="ResolveContainerElementHop"/> refuses this crumb only because the map is listed
+    /// in part: the same map listed whole may answer it.</summary>
+    internal static bool ClassSearchNeedsTheWholeMap(
+        LiveFieldValue container, int index, string crumbName, string? expectedClassName)
+        => ClassGuardSearches(container, index, crumbName, expectedClassName)
+           && (container.MapElements?.Count ?? 0) < container.MapCount;
 
     /// <summary>True when <see cref="ResolveContainerElementHopAt"/> answers this crumb with a map element's object
     /// value: the container is a map (not an array, which it tests first), the crumb is not a ".Key" crumb, and the
