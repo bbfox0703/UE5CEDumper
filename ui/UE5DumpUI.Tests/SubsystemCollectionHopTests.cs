@@ -274,6 +274,52 @@ public class SubsystemCollectionHopTests
         Assert.Equal(38, hop.Value.Index);
     }
 
+    // ── a map cut at the walk's element limit: the class search sees only part of it ──
+
+    /// <summary>A reflected TMap&lt;K, UObject*&gt; of 200 pairs, of which the walk lists the first few.</summary>
+    private static LiveFieldValue TruncatedMap(params ContainerElementValue[] visible)
+    {
+        var map = SyntheticMapRow(0x9F0, visible);
+        return new LiveFieldValue
+        {
+            Name = "Registry", TypeName = "MapProperty", Offset = map.Offset, Size = map.Size, MapCount = 200,
+            MapKeyType = map.MapKeyType, MapValueType = map.MapValueType, MapKeySize = 8, MapValueSize = 8,
+            MapValueOffset = ValueAt, MapStride = Stride, MapDataAddr = map.MapDataAddr, MapElements = map.MapElements,
+        };
+    }
+
+    /// <summary>The saved slot is past the element limit: the one element of the class the walk lists is no evidence
+    /// that it is the saved object, which may still sit in its slot unseen.</summary>
+    [Fact]
+    public void ResolveContainerElementHop_ClassGuard_SavedIndexPastTheLimit_ReturnsNull()
+    {
+        var map = TruncatedMap(Slot(3, OtherSub, "BCS_Other"), Slot(10, MainSub, MainSubClass));
+
+        Assert.Null(LiveWalkerViewModel.ResolveContainerElementHop(map, 150, "[150].Value", MainSubClass));
+    }
+
+    /// <summary>The saved slot is listed but holds another class: the object may have moved past the limit, so a
+    /// listed element of its class is no unique match.</summary>
+    [Fact]
+    public void ResolveContainerElementHop_ClassGuard_Truncated_SavedSlotHoldsAnotherClass_ReturnsNull()
+    {
+        var map = TruncatedMap(Slot(3, OtherSub, "BCS_Other"), Slot(10, MainSub, MainSubClass));
+
+        Assert.Null(LiveWalkerViewModel.ResolveContainerElementHop(map, 3, "[3].Value", MainSubClass));
+    }
+
+    [Fact]
+    public void ResolveContainerElementHop_ClassGuard_Truncated_SavedSlotStillHoldsTheClass_KeepsIndex()
+    {
+        var map = TruncatedMap(Slot(3, OtherSub, "BCS_Other"), Slot(10, MainSub, MainSubClass));
+
+        var hop = LiveWalkerViewModel.ResolveContainerElementHop(map, 10, "[10].Value", MainSubClass);
+
+        Assert.NotNull(hop);
+        Assert.Equal(MainSub, hop!.Value.Addr);
+        Assert.Equal(10, hop.Value.Index);
+    }
+
     /// <summary>The guard reads a map's object VALUE classes; a ".Key" crumb reached the key's object, whose class
     /// the values do not carry, so it keeps resolving by its index.</summary>
     [Fact]
