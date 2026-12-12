@@ -5360,17 +5360,22 @@ bool SlotsAreSubsystemMap(const std::vector<SubsystemSlot>& slots, uintptr_t own
         });
 }
 
+// `slotsOut` takes the slots that passed, so a caller emits exactly what was checked rather than a second read.
 bool SubsystemMapAt(uintptr_t owner, int32_t off, uintptr_t seed,
-                    std::unordered_map<uintptr_t, bool>& subsystemClassMemo) {
+                    std::unordered_map<uintptr_t, bool>& subsystemClassMemo, std::vector<SubsystemSlot>& slotsOut) {
     Macht::TSparseArrayView sa;
     std::vector<SubsystemSlot> slots;
-    return ReadSubsystemMapSlots(owner, off, sa, slots) && SlotsAreSubsystemMap(slots, owner, seed, subsystemClassMemo);
+    if (!ReadSubsystemMapSlots(owner, off, sa, slots) || !SlotsAreSubsystemMap(slots, owner, seed, subsystemClassMemo))
+        return false;
+    slotsOut = std::move(slots);
+    return true;
 }
 
 // Every 8-aligned offset in the owner class's unreflected bytes whose bytes read as a subsystem map; stops at the
 // second, which already refuses.
 int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed,
-                            std::unordered_map<uintptr_t, bool>& subsystemClassMemo) {
+                            std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
+                            std::vector<SubsystemSlot>& slotsOut) {
     const ClassInfo& ci = Ubel::WalkClassEx(cls);
     if (ci.Address != cls) return -1;   // the class did not walk: there are no holes to name
     const int32_t start = DynOff::UOBJECT_OUTER + kPtrBytes;
@@ -5397,11 +5402,16 @@ int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed,
             if (!Grimoire::IsUserspacePointer(data) || num <= 0 || num > Grimoire::SUBSYSTEM_MAP_MAX_SLOTS ||
                 capacity < num || numBits < num)
                 continue;
-            if (SubsystemMapAt(owner, off, seed, subsystemClassMemo)) hits.push_back(off);
+            std::vector<SubsystemSlot> slots;
+            if (SubsystemMapAt(owner, off, seed, subsystemClassMemo, slots)) {
+                if (hits.empty()) slotsOut = std::move(slots);
+                hits.push_back(off);
+            }
         }
         if (hits.size() >= 2) break;
     }
     if (hits.size() == 1) return hits[0];
+    slotsOut.clear();
     if (hits.empty())
         LOG_INFO("SubsystemMap: owner 0x%llX (%s): no subsystem map in its unreflected bytes",
                  static_cast<unsigned long long>(owner), ci.Name.c_str());
@@ -5410,6 +5420,36 @@ int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed,
                  static_cast<unsigned long long>(owner), ci.Name.c_str(), static_cast<unsigned>(hits[0]),
                  static_cast<unsigned>(hits[1]));
     return -1;
+}
+
+// FindSubsystemMapOffset, with the slots that passed at the answer.
+int32_t LocateSubsystemMap(uintptr_t owner, uintptr_t seed, std::vector<SubsystemSlot>& slotsOut) {
+    slotsOut.clear();
+    if (!owner) return -1;
+    const uintptr_t cls = Ubel::GetClass(owner);
+    if (!cls) return -1;
+    const uintptr_t key = DynOff::FamilyCacheKey(cls);
+    std::unordered_map<uintptr_t, bool> subsystemClassMemo;
+
+    int32_t cached = -1;
+    {
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        const auto it = s_subsystemMapOffset.find(key);
+        if (it != s_subsystemMapOffset.end()) cached = it->second;
+    }
+    if (cached >= 0) {
+        if (SubsystemMapAt(owner, cached, seed, subsystemClassMemo, slotsOut)) return cached;
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        const auto it = s_subsystemMapOffset.find(key);
+        if (it != s_subsystemMapOffset.end() && it->second == cached) s_subsystemMapOffset.erase(it);
+    }
+
+    const int32_t found = ScanForSubsystemMap(owner, cls, seed, subsystemClassMemo, slotsOut);
+    if (found >= 0) {
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        s_subsystemMapOffset[key] = found;
+    }
+    return found;
 }
 
 }  // namespace
@@ -5436,51 +5476,26 @@ bool ReadSubsystemMapSlots(uintptr_t owner, int32_t off, Macht::TSparseArrayView
 }
 
 int32_t FindSubsystemMapOffset(uintptr_t owner, uintptr_t seed) {
-    const uintptr_t cls = Ubel::GetClass(owner);
-    if (!owner || !cls) return -1;
-    const uintptr_t key = DynOff::FamilyCacheKey(cls);
-    std::unordered_map<uintptr_t, bool> subsystemClassMemo;
-
-    int32_t cached = -1;
-    {
-        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
-        const auto it = s_subsystemMapOffset.find(key);
-        if (it != s_subsystemMapOffset.end()) cached = it->second;
-    }
-    if (cached >= 0) {
-        if (SubsystemMapAt(owner, cached, seed, subsystemClassMemo)) return cached;
-        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
-        const auto it = s_subsystemMapOffset.find(key);
-        if (it != s_subsystemMapOffset.end() && it->second == cached) s_subsystemMapOffset.erase(it);
-    }
-
-    const int32_t found = ScanForSubsystemMap(owner, cls, seed, subsystemClassMemo);
-    if (found >= 0) {
-        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
-        s_subsystemMapOffset[key] = found;
-    }
-    return found;
+    std::vector<SubsystemSlot> slots;
+    return LocateSubsystemMap(owner, seed, slots);
 }
 
 // The owner's subsystems as Locate edges, ahead of its reflected ones: the BFS keeps the first edge that reaches a
 // node, and this edge is a raw pointer chain, where a reflected weak field to the same subsystem is a handle. Each
-// edge has the shape of a reflected TMap value step, so the path JSON and its readers need nothing new. True when
-// `emit` asked to stop.
+// edge has the shape of a reflected TMap value step, so the path JSON and its readers need nothing new. The slots
+// emitted are the ones the shape check just passed, every one a subsystem keyed by its class and outered to `owner`.
+// True when `emit` asked to stop.
 template <typename EmitFn>
 static bool EmitSubsystemMapEdges(uintptr_t owner, uintptr_t seed, EmitFn&& emit) {
-    const int32_t off = FindSubsystemMapOffset(owner, seed);
-    if (off < 0) return false;
-    Macht::TSparseArrayView sa;
     std::vector<SubsystemSlot> slots;
-    if (!ReadSubsystemMapSlots(owner, off, sa, slots)) return false;
+    const int32_t off = LocateSubsystemMap(owner, seed, slots);
+    if (off < 0) return false;
     static const std::string kField = std::string(Grimoire::SUBSYSTEM_MAP_FIELD) + ".Value";
     static const std::string kMapProp = "MapProperty";
     static const std::string kInner = "ClassProperty → ObjectProperty";
     const int32_t stride = SubsystemPairStride();
     const int32_t valueAt = SubsystemValueOffset();
     for (const SubsystemSlot& s : slots) {
-        // Re-checked per slot: the map is live, and a slot rewritten since the offset was validated is no edge.
-        if (Ubel::GetClass(s.value) != s.key || Ubel::GetOuter(s.value) != owner) continue;
         if (emit(s.value, off, kField, kMapProp, kInner, s.index, stride, valueAt, false)) return true;
     }
     return false;

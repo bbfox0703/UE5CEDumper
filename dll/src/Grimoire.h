@@ -221,7 +221,8 @@ constexpr const char* SUBSYSTEM_MAP_FIELD = "(SubsystemCollection)";
 constexpr int SUBSYSTEM_INDEX_MAX = 4096;
 // A candidate map with more slots than this is not a subsystem collection: a game registers far fewer subsystem classes.
 constexpr int32_t SUBSYSTEM_MAP_MAX_SLOTS = 1024;
-// The largest owner object the shape scan reads. UWorld, the largest owner, is a few KB.
+// The largest owner object the shape scan reads. The engine's owners are a few KB; a PropertiesSize far past that is
+// a misread class, and its bytes are not worth a scan.
 constexpr int32_t SUBSYSTEM_OWNER_SCAN_MAX_BYTES = 64 * 1024;
 
 // UObject::ObjectFlags (at OFF_UOBJECT_FLAGS) bits a TEMPLATE carries, rather than a world object: the same values from
