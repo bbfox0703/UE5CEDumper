@@ -29,6 +29,11 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (build 3795) — A restored bookmark no longer lands on the wrong member of a struct element `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]`
+
+- **Live Walker bookmarks:** build 3794's re-walk could take the wrong object for a bookmark that went through a delegate, soft, lazy, optional or nested-struct member of a struct element: it saw only the element's plain weak pointer and took that one's object. Such an element is now refused, and the bookmark is reported stale as before 3794. Found by an adversarial review of 3794 (one confirmed finding; the three on the table symbols were refuted).
+- Build: `-Mode Publish`, `UE5DumpUI.exe` 66,830,336 bytes (AOT-trimmed). C# 8624 / 0 failed, gates 41 / 0.
+
 ## 2026-12-12 (build 3794) — A saved table no longer remembers last session's addresses, and a bookmark through a delegate binding survives a game restart `[CE-SYMBOL-DONOTSAVE]` `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]`
 
 - **Cheat Engine tables:** every symbol our CE Lua registers (the GWorld and GameEngine records, the AOB records of Copy CE XML, the Copy CE AA Script walk, the trainer setup, the adjusted GObjects symbol) is now registered for this session only. Before, saving a table while such a record was ticked wrote the symbol's address into the table, and the next load showed the previous game session's memory under it until the record was ticked again; now its children show `??` until then.
