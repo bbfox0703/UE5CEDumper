@@ -16,9 +16,11 @@
 //   * Hemmung makes no invoke and uses no game thread, so nothing of Stark's is called.
 
 #include <windows.h>
+#include <tlhelp32.h>   // the worker thread's lifetime, read from the process's thread list
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>   // getenv_s: the AddressSanitizer build's negative control
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -88,6 +90,36 @@ static bool waitFor(const std::function<bool()>& cond, int ms) {
 }
 // Two whole re-assert periods and a slice: a tick that was going to write has written by then.
 static void settle() { Sleep(2 * Grimoire::TIME_REASSERT_MS + 3 * Grimoire::WORKER_SLEEP_SLICE_MS); }
+
+// This process's thread ids. A worker is the thread a Set adds; whether it ended is asked of that thread itself.
+static std::vector<DWORD> threadIds() {
+    std::vector<DWORD> ids;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) return ids;
+    THREADENTRY32 te{};
+    te.dwSize = sizeof te;
+    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te))
+        if (te.th32OwnerProcessID == GetCurrentProcessId()) ids.push_back(te.th32ThreadID);
+    CloseHandle(snap);
+    return ids;
+}
+static std::vector<DWORD> newThreads(const std::vector<DWORD>& before) {
+    std::vector<DWORD> out;
+    for (DWORD id : threadIds())
+        if (std::find(before.begin(), before.end(), id) == before.end()) out.push_back(id);
+    return out;
+}
+// True when every thread in ids has ended (a thread that cannot be opened is gone).
+static bool threadsEnded(const std::vector<DWORD>& ids) {
+    for (DWORD id : ids) {
+        HANDLE h = OpenThread(SYNCHRONIZE, FALSE, id);
+        if (!h) continue;
+        const DWORD w = WaitForSingleObject(h, 0);
+        CloseHandle(h);
+        if (w != WAIT_OBJECT_0) return false;
+    }
+    return true;
+}
 
 static size_t warnCount() { std::lock_guard<std::mutex> lk(g_logMu); return g_warns.size(); }
 static size_t warnsSince(size_t from, const char* needle) {
@@ -268,6 +300,13 @@ int main() {
     const uintptr_t cActorLwc = Class("ActorLWC", 0, Props({ { "DoubleProperty", "CustomTimeDilation", kTimeDilD, 8 } }),
                                       0x58);
     const uintptr_t cPawnBare = Class("PawnBare", 0, Props({ { "FloatProperty", "BaseEyeHeight", 0x30, 4 } }), 0x38);
+    // A reflected offset that points before the object, and a field whose name contains the lever's but is no float.
+    const uintptr_t cWsNegOff = Class("WorldSettingsNegOff", 0, Props({ { "FloatProperty", "TimeDilation", -8, 4 } }), 0x38);
+    const uintptr_t cWsCurve = Class("WorldSettingsCurve", 0,
+                                     Props({ { "ObjectProperty", "TimeDilationCurve", 0x30, 8 } }), 0x38);
+    // A controller whose class has a Pawn and no AcknowledgedPawn.
+    const uintptr_t cPcNoAck = Class("PlayerControllerNoAck", 0, Props({ { "ObjectProperty", "Pawn", kPawnPtr, 8 },
+                                                                     { "ObjectProperty", "Player", kPlayer, 8 } }), 0x48);
 
     // ── the world ───────────────────────────────────────────────────────────────────────────────────────────────
     const uintptr_t world = Obj(cWorld, "World_0");
@@ -420,6 +459,52 @@ int main() {
         Snapshot s;
         GetSnapshot(s);
         check("REFLECT: no refused Set left a lever active", !s.dils[G].active && !s.dils[P].active);
+
+        const uintptr_t negBlob = Blob();
+        const uintptr_t neg = negBlob + 0x20;
+        InitObj(neg, cWsNegOff, "WorldSettingsNegOff_0");
+        Put32(neg, -8, 0x5A5A5A5A);
+        PutP(level, kWsPtr, neg);
+        DilationInfo d2;
+        check("REFLECT ⭐: a reflected offset before the object -- TR_ERR_REFLECT", GetDilation(G, d2) == TR_ERR_REFLECT);
+        check("REFLECT: ...a Set too, and the bytes before the object are untouched",
+              SetDilation(G, 0.5) == TR_ERR_REFLECT && Get32(neg, -8) == 0x5A5A5A5A);
+
+        const uintptr_t curve = Obj(cWsCurve, "WorldSettingsCurve_0");
+        PutP(curve, 0x30, 0x1234);
+        PutP(level, kWsPtr, curve);
+        check("REFLECT ⭐: a field that only contains the name and is no float (TimeDilationCurve) -- TR_ERR_REFLECT",
+              SetDilation(G, 0.5) == TR_ERR_REFLECT && *reinterpret_cast<uintptr_t*>(B(curve) + 0x30) == 0x1234);
+
+        // The object's header on a readable page, its TimeDilation on the next, which cannot be read.
+        uint8_t* pages = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x2000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        DWORD oldProt = 0;
+        const bool pagesOk = pages && VirtualProtect(pages + 0x1000, 0x1000, PAGE_NOACCESS, &oldProt);
+        check("REFLECT: the fixture's readable page and the unreadable one after it", pagesOk);
+        if (pagesOk) {
+            const uintptr_t edge = reinterpret_cast<uintptr_t>(pages) + 0x1000 - 0x30;
+            InitObj(edge, cWs, "WorldSettings_Edge");
+            PutP(level, kWsPtr, edge);
+            const int32_t rc = SetDilation(G, 0.5);
+            Snapshot s2;
+            GetSnapshot(s2);
+            check("REFLECT ⭐: a float that cannot be read is refused (TR_ERR_REFLECT), not held with a made-up base",
+                  rc == TR_ERR_REFLECT && !s2.dils[G].active, num(rc));
+        }
+        if (pages) VirtualFree(pages, 0, MEM_RELEASE);
+        PutP(level, kWsPtr, ws);
+
+        // A byte just before the controller that a read at offset -1 would take as a pointer.
+        const uintptr_t noAckBlob = Blob();
+        const uintptr_t noAck = noAckBlob + 0x10;
+        InitObj(noAck, cPcNoAck, "PlayerControllerNoAck_0");
+        B(noAck)[-1] = 0xFF;
+        PutP(noAck, kPlayer, lp);
+        PutP(lp, kPcPtr, noAck);
+        const int32_t rcNoAck = GetDilation(P, d2);
+        check("REFLECT: no Pawn, and a class with no AcknowledgedPawn -- TR_ERR_NO_TARGET, not a pointer read before the object",
+              rcNoAck == TR_ERR_NO_TARGET, num(rcNoAck));
+        PutP(lp, kPcPtr, pc);
     }
 
     {   blk("SCAN - a broken chain falls back to the object array, by derivation and never a template");
@@ -534,6 +619,11 @@ int main() {
         PutF(ws, kTimeDil, 0.5003f);   // just outside it
         check("WORKER: a difference past the tolerance is", waitFor([&] { return GetF(ws, kTimeDil) == 0.5f; }, 3000),
               num(GetF(ws, kTimeDil)));
+        check("WORKER: held at 50", SetDilation(G, 50.0) == 1 && GetF(ws, kTimeDil) == 50.0f);
+        PutF(ws, kTimeDil, 50.002f);   // 2e-3 off: past the tolerance at 50 (5e-4), inside ten times it
+        check("WORKER: at 50 the tolerance scales with the value, not tenfold",
+              waitFor([&] { return GetF(ws, kTimeDil) == 50.0f; }, 3000), num(GetF(ws, kTimeDil)));
+        check("WORKER: back to 0.5", SetDilation(G, 0.5) == 1 && GetF(ws, kTimeDil) == 0.5f);
 
         g_initInProgress.store(true);
         settle();
@@ -554,6 +644,31 @@ int main() {
         PutF(ws, kTimeDil, 1.0f);
     }
 
+    {   blk("DRIFTLOG - the first five drifts of a hold are logged, numbered from 1 each time a worker starts");
+        PutF(ws, kTimeDil, 1.0f);
+        check("DRIFTLOG: held", SetDilation(G, 0.5) == 1);
+        size_t w0 = warnCount();
+        bool landed = true;
+        for (int i = 0; i < 7; ++i) {
+            PutF(ws, kTimeDil, 1.0f);
+            landed = landed && waitFor([&] { return GetF(ws, kTimeDil) == 0.5f; }, 3000);
+        }
+        Sleep(50);
+        check("DRIFTLOG: seven drifts, each re-asserted", landed);
+        check("DRIFTLOG ⭐: ...five of them logged", warnsSince(w0, "re-asserted dilation") == 5,
+              num(static_cast<double>(warnsSince(w0, "re-asserted dilation"))));
+        check("DRIFTLOG: ...numbered #1 to #5", warnsSince(w0, "(drift #1)") == 1 && warnsSince(w0, "(drift #5)") == 1
+                                              && warnsSince(w0, "(drift #6)") == 0);
+        reset(G);
+        check("DRIFTLOG: held again, a new worker", SetDilation(G, 0.5) == 1);
+        w0 = warnCount();
+        PutF(ws, kTimeDil, 1.0f);
+        check("DRIFTLOG: its first drift re-asserted", waitFor([&] { return GetF(ws, kTimeDil) == 0.5f; }, 3000));
+        Sleep(50);
+        check("DRIFTLOG ⭐: ...and logged as #1 again", warnsSince(w0, "(drift #1)") == 1);
+        reset(G);
+    }
+
     {   blk("OWNER - a new WorldSettings (a level load) or a respawned pawn is held too, and its own value restored");
         PutF(ws, kTimeDil, 0.8f);
         int32_t rc = SetDilation(G, 0.5);
@@ -571,6 +686,22 @@ int main() {
         check("OWNER: a new value on the re-captured owner keeps that base", rc == 1 && std::fabs(d.base - 0.6) < 1e-6, num(d.base));
         reset(G);
         check("OWNER: the reset restores the new settings' 0.6", std::fabs(GetF(ws2, kTimeDil) - 0.6f) < 1e-6f, num(GetF(ws2, kTimeDil)));
+
+        // The worker paused (an init in progress), so the Set is the first to meet the new owner.
+        PutF(ws, kTimeDil, 0.8f);
+        PutP(level, kWsPtr, ws);
+        check("OWNER: held on the first settings again", SetDilation(G, 0.5) == 1);
+        g_initInProgress.store(true);
+        settle();
+        resetWs(ws2, 0.6f);
+        PutP(level, kWsPtr, ws2);
+        rc = SetDilation(G, 0.25);
+        GetDilation(G, d);
+        check("OWNER ⭐: a Set that meets a new owner first captures ITS base, not the old owner's",
+              rc == 1 && std::fabs(d.base - 0.6) < 1e-6, num(d.base));
+        g_initInProgress.store(false);
+        reset(G);
+        check("OWNER: ...and the reset restores 0.6", std::fabs(GetF(ws2, kTimeDil) - 0.6f) < 1e-6f, num(GetF(ws2, kTimeDil)));
 
         PutF(ws, kTimeDil, 0.7f);
         PutP(level, kWsPtr, ws);
@@ -600,11 +731,15 @@ int main() {
     {   blk("TWO - the levers are held apart; the worker stops only when neither is held");
         PutF(ws, kTimeDil, 1.0f);
         PutF(hero, kCustomTd, 1.0f);
+        const std::vector<DWORD> before = threadIds();
         check("TWO: world held", SetDilation(G, 0.5) == 1);
         check("TWO: pawn held", SetDilation(P, 3.0) == 1);
+        const std::vector<DWORD> worker = newThreads(before);
+        check("TWO: one worker thread for both levers", worker.size() == 1, num(static_cast<double>(worker.size())));
         check("TWO: each on its own float", GetF(ws, kTimeDil) == 0.5f && GetF(hero, kCustomTd) == 3.0f);
         reset(G);
         check("TWO: resetting the world restores only the world", GetF(ws, kTimeDil) == 1.0f && GetF(hero, kCustomTd) == 3.0f);
+        check("TWO: ...and the worker runs on for the pawn", !worker.empty() && !threadsEnded(worker));
         PutF(hero, kCustomTd, 1.0f);
         check("TWO ⭐: the pawn is still re-asserted after the world's reset",
               waitFor([&] { return GetF(hero, kCustomTd) == 3.0f; }, 3000), num(GetF(hero, kCustomTd)));
@@ -612,6 +747,7 @@ int main() {
         settle();
         check("TWO: ...while the world, no longer held, is left alone", GetF(ws, kTimeDil) == 0.9f);
         reset(P);
+        check("TWO ⭐: the last reset ends the worker thread before it returns", !worker.empty() && threadsEnded(worker));
         PutF(hero, kCustomTd, 0.4f);
         settle();
         check("TWO: both reset -- nothing re-asserts", GetF(hero, kCustomTd) == 0.4f);
@@ -627,17 +763,29 @@ int main() {
         check("SNAPSHOT: ...the world is read", s.dils[G].resolved && s.dils[G].ownerAddr == ws);
         check("SNAPSHOT: ...the pawn is not", !s.dils[P].resolved && s.dils[P].ownerAddr == 0);
         PutP(pc, kPawnPtr, hero);
+        PutF(hero, kCustomTd, 1.5f);
         check("SNAPSHOT: pawn held", SetDilation(P, 2.0) == 1);
         PutP(pc, kPawnPtr, 0);
         rc = GetSnapshot(s);
         check("SNAPSHOT ⭐: a held lever whose owner is gone this instant still reads as held",
               s.dils[P].active && s.dils[P].value == 2.0 && !s.dils[P].resolved);
+        check("SNAPSHOT: ...with the base it will restore", s.dils[P].base == 1.5, num(s.dils[P].base));
         DilationInfo d;
+        GetDilation(G, d);   // the same reply object, filled by a lever that resolves
         rc = GetDilation(P, d);
         check("SNAPSHOT: Get answers why (TR_ERR_NO_TARGET) and still says held", rc == TR_ERR_NO_TARGET && d.active && d.value == 2.0,
               num(rc));
+        check("SNAPSHOT: ...with the base", d.base == 1.5, num(d.base));
+        check("SNAPSHOT: ...and nothing left over from the reply's last use", !d.resolved && d.ownerAddr == 0 && d.fieldOffset == -1,
+              hex(d.ownerAddr));
+        rc = ResetDilation(P);
+        GetDilation(P, d);
+        check("SNAPSHOT ⭐: a reset while the owner is gone (a menu, a load) still releases the hold",
+              rc == TR_OK && !d.active && d.value == 1.0 && d.base == 1.0, num(rc));
         PutP(pc, kPawnPtr, hero);
-        reset(P);
+        PutF(hero, kCustomTd, 1.0f);
+        settle();
+        check("SNAPSHOT: ...and the pawn, back, is not re-asserted", GetF(hero, kCustomTd) == 1.0f, num(GetF(hero, kCustomTd)));
 
         PutP(level, kWsPtr, 0);
         Pool({ pcCdo, pcScanned });
@@ -645,6 +793,8 @@ int main() {
         check("SNAPSHOT: no world settings anywhere -- the code is TR_ERR_NO_TARGET", rc == TR_ERR_NO_TARGET && s.code == TR_ERR_NO_TARGET,
               num(rc));
         check("SNAPSHOT: ...and the pawn is still read", s.dils[P].resolved && s.dils[P].ownerAddr == hero);
+        check("SNAPSHOT: ...nothing of the world left over from the snapshot's last use",
+              !s.dils[G].resolved && s.dils[G].ownerAddr == 0, hex(s.dils[G].ownerAddr));
         Pool(fullPool);
         PutP(level, kWsPtr, ws);
         rc = GetSnapshot(s);
@@ -694,12 +844,16 @@ int main() {
             InitObj(rw, cWs, "WorldSettings_RO");
             resetWs(rw, 0.8f);
             PutP(level, kWsPtr, ro);
+            const size_t wf0 = warnCount();
             int32_t rc = SetDilation(G, 0.5);
             check("WRITEFAIL ⭐: a write that fails answers TR_ERR_WRITE", rc == TR_ERR_WRITE, num(rc));
             DilationInfo d;
             GetDilation(G, d);
             check("WRITEFAIL ⭐: ...and the lever stays held, for the worker to retry", d.active && d.value == 0.5);
             check("WRITEFAIL: ...with the natural base read", std::fabs(d.base - 0.8) < 1e-6, num(d.base));
+            settle();
+            check("WRITEFAIL: a re-assert that cannot land is not logged as re-asserted",
+                  warnsSince(wf0, "re-asserted dilation") == 0);
             PutP(level, kWsPtr, rw);   // the same object, now through a view that takes the write
             check("WRITEFAIL ⭐: the worker's retry lands", waitFor([&] { return GetF(rw, kTimeDil) == 0.5f; }, 3000),
                   num(GetF(rw, kTimeDil)));
@@ -729,6 +883,12 @@ int main() {
         settle();
         check("SHUTDOWN ⭐: ...but no worker re-asserts it", GetF(ws, kTimeDil) == 1.0f, num(GetF(ws, kTimeDil)));
         Tot::ResetShutdown();
+        const std::vector<DWORD> before = threadIds();
+        check("SHUTDOWN: the shutdown called off, the same hold set again", SetDilation(G, 0.5) == 1);
+        check("SHUTDOWN ⭐: ...starts the worker the shutdown kept from starting",
+              newThreads(before).size() == 1);
+        PutF(ws, kTimeDil, 1.0f);
+        check("SHUTDOWN: ...which holds it", waitFor([&] { return GetF(ws, kTimeDil) == 0.5f; }, 3000));
         reset(G);
 
         check("SHUTDOWN: held again", SetDilation(G, 0.5) == 1);
