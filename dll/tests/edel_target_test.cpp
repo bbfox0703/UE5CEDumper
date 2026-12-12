@@ -6054,6 +6054,28 @@ static void SubsystemWalkRow() {
         check("EDGE.SUBSYS (k7) ⭐: walked as raw struct bytes under the World class, it shows no synthetic row",
               !SsHasSyntheticRow(asRaw), SsRowStr(SsMapRow(asRaw, kSsAt100)));
     }
+    // (k8) the walk's element limit caps the row's elements as it caps a reflected map's, and leaves its count alone.
+    {
+        SsBegin();
+        const auto w = Ubel::WalkInstance(g_ssWorldA, 0, /*arrayLimit*/ 1, 2, false);
+        const auto* row = SsMapRow(w, kSsAt100);
+        check("EDGE.SUBSYS (k8) ⭐: walked with an element limit of 1, World_SA's row lists element 0 (Aux_SA) only, and "
+              "still counts 3",
+              row && row->synthetic && row->containerElements.size() == 1u && row->containerElements[0].index == 0 &&
+                  row->containerElements[0].valuePtrAddr == g_ssAuxA && row->mapCount == 3,
+              SsRowStr(row));
+    }
+    // (k9) a freed slot is no element and no part of the count: the count is MaxIndex less NumFreeIndices.
+    {
+        SsBegin();
+        const auto w = Ubel::WalkInstance(g_ssWorldC, 0, 64, 2, false);
+        const auto* row = SsMapRow(w, kSsAt100);
+        check("EDGE.SUBSYS (k9) ⭐: World_SC's row, slot 1 freed of 3, counts 2 and lists elements 0 and 2",
+              row && row->synthetic && row->mapCount == 2 && row->containerElements.size() == 2u &&
+                  row->containerElements[0].index == 0 && row->containerElements[0].valuePtrAddr == g_ssMainC &&
+                  row->containerElements[1].index == 2 && row->containerElements[1].valuePtrAddr == g_ssAuxC,
+              SsRowStr(row));
+    }
 }
 
 }  // namespace H2
