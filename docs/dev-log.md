@@ -29,6 +29,22 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (build 3796) — Time Dilation refuses a value that is not a number, and holds only its own field `[HEMMUNG-VALUE-FIELD-OWNERGAP]`
+
+- **What changes:** three fixes to Time Dilation, found by its new test.
+  - A request that is not a finite number (NaN, or an infinity) is refused. Before, a NaN from a Cheat Engine
+    script held the world at 100x, and an infinity at 100x or frozen.
+  - Each lever holds only its own engine field, as a float or a double. Before, a class without it could have a
+    field that merely contained the name held instead, such as `MatineeTimeDilation`. Stock engines always have
+    the real field, so this was not seen in a game.
+  - A reset made in the moment between a level load or a respawn and the hold reaching the new owner leaves the
+    new owner as the game set it. Before, it wrote the old owner's natural value onto the new one.
+- **Tests:** red, then green; `hemmung_time_test` 198 checks, 0 failures, ten runs in a row, and under ASan; 5
+  mutants, each undoing one fix, all detected; C# 8624 (1 skipped).
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.7 MB.
+
+-----
+
 ## 2026-12-12 (no build change) — Time Dilation has a test `[CPP-TEST-TARGET-GAP-2026-11-23]`
 
 - **What changes:** tests only. `hemmung_time_test` compiles `Hemmung.cpp` (Time Dilation) against `ue5_testcore`
