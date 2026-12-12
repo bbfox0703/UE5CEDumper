@@ -1314,6 +1314,31 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
       "array_inner_addr":      "7FF6012345A0",
       "array_inner_struct_addr": "7FF601234600"
       // no "elements" — Phase F scope
+    },
+    // --- An owner's subsystem map: SYNTHETIC (no UPROPERTY declares it) [LW-SUBSYSTEM-COLLECTION] ---
+    // "synthetic": true is sent only when true, lean or not. The row is an FSubsystemCollection's
+    // TMap<UClass*, USubsystem*>, found by its shape (see find_path_from_gworld, "Subsystem
+    // collection steps"); its name is the Locate step's field_name without ".Value", at the same
+    // offset, so a breadcrumb built from that step finds it. Shown for a World / GameInstance /
+    // LocalPlayer / Engine (or subclass), and for any other class once a Locate has found its map.
+    // NOT `guessed`: the row is navigable and a CE XML export keeps it as a raw offset; a CSX or
+    // SDK export, which lists reflected members, leaves it out. Guess? lays no row over its bytes.
+    {
+      "name":             "(SubsystemCollection)",
+      "type":             "MapProperty",
+      "offset":           2544,               // placeholder: found per build, never baked
+      "size":             80,
+      "synthetic":        true,
+      "hex":              "000001A0B4C80000 00000029 00000000",
+      "map_count":        41,
+      "map_key_type":     "ClassProperty",
+      "map_value_type":   "ObjectProperty",
+      "map_key_size":     8,
+      "map_value_size":   8,
+      "map_value_offset": 8,
+      "map_stride":       24,
+      "map_data_addr":    "000001A0B4C80000",
+      "map_elements": [ /* one per allocated slot: key = the subsystem's class, value = the subsystem */ ]
     }
   ]
 }
@@ -1790,8 +1815,9 @@ false and `status` explains why:
 }
 ```
 
-⚠ **Every step the forward BFS emits is a REFLECTED property hop** — it enumerates
-`GetClassRefMeta`, so a field with no `UPROPERTY` can never appear. In particular
+⚠ **Every step the forward BFS emits is a REFLECTED property hop, with one exception:
+the subsystem collection step below** — it enumerates `GetClassRefMeta`, so any other
+field with no `UPROPERTY` can never appear. In particular
 `ULevel::Actors` is a plain C++ member (`Engine/Classes/Engine/Level.h:429`,
 `TArray<TObjectPtr<AActor>> Actors;`, no `UPROPERTY` — contrast
 `DestroyedReplicatedStaticActors` at `:886`, which has one), so **there is no
@@ -1848,6 +1874,40 @@ elem_value_offset` — a faithful CE pointer chain. Object containers nested INS
 the element struct (two container levels) are deliberately NOT followed: they
 cannot be expressed as a single splittable hop. Bounded by a per-container
 element cap plus the deadline / visited cap. Default off (heavier).
+
+**Subsystem collection steps** `[LW-SUBSYSTEM-COLLECTION]`. A `UWorld`,
+`UGameInstance`, `ULocalPlayer` or `UEngine` -- or any object that embeds an
+`FObjectSubsystemCollection` -- holds its subsystems in a C++
+`TMap<UClass*, USubsystem*>` with no `UPROPERTY`, so no reflected edge reaches them.
+The search indexes the live subsystems by their Outer once, and for each owner it
+meets finds that map **by its shape**: the one sparse array in the owner class's
+unreflected bytes whose every allocated slot holds a subsystem keyed by its own class
+and outered to the owner (and holding a subsystem the index saw). The step it emits
+has the shape of a reflected TMap value step:
+
+| key | value |
+|---|---|
+| `field_name` | `(SubsystemCollection).Value` (parenthesised: no reflected name can collide) |
+| `field_type` / `inner_type` | `MapProperty` / `ClassProperty → ObjectProperty` |
+| `field_offset` | the map's offset in the owner -- found per process, never a baked constant |
+| `element_index` | the subsystem's sparse index in the map |
+| `elem_stride` / `elem_value_offset` | the pair stride (0x18) and the value's offset in it (8), both computed |
+| `via_handle` | absent: the step is a raw pointer chain, `[[owner]+field_offset]+element_index*elem_stride+elem_value_offset` |
+
+These edges are taken **before** the owner's reflected ones, so a raw map pointer wins
+over a weak field to the same subsystem. No new key: the UI splits the step as it
+splits any TMap value step, and walk_instance shows the map as a `synthetic` row of
+the same name (minus `.Value`) at the same offset.
+
+⚠ Known limits -- each one refuses (no step), never guesses an offset:
+- **The index is baked.** A CE chain through the step carries `element_index`, as
+  every reflected TMap hop does; a subsystem that lands in another slot after a
+  restart breaks that chain. The UI's bookmark re-resolve checks the element's class.
+- **Two shape-valid maps in one owner** refuse, as does none.
+- **UE 4.27 / 5.0 `UEngine`** holds its collection behind a heap pointer, which the
+  inline scan does not follow: an engine subsystem is not reached through it.
+- **Compact-set builds** (the 5.7+ opt-in) have no sparse array to read: no step.
+- **UE < 4.22** has no `USubsystem`: no step.
 
 ### get_offsets
 
