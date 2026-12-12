@@ -5471,7 +5471,8 @@ static uintptr_t g_cSsKeepM = 0, g_ssKeepM = 0, g_ssMainM = 0, g_ssGhostM = 0;
 static uintptr_t g_cSsKeepN = 0, g_cSsEntry = 0, g_ssKeepN = 0, g_ssMainN = 0, g_ssEntryN = 0;
 static uintptr_t g_cSsKeepR = 0, g_ssKeepR = 0, g_ssKeepR0 = 0, g_ssMainR = 0, g_ssMainR0 = 0;
 constexpr const char* kSsReflMap = "Registry";   // KeepR's reflected TMap<UClass*, USubsystem*>
-static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
+// Two owners of one class, so the first one's Locate leaves an offset remembered for the second's: (p).
+static uintptr_t g_cSsKeepP = 0, g_ssKeepP1 = 0, g_ssKeepP2 = 0, g_ssMainP1 = 0, g_ssMainP2 = 0, g_ssGhostP2 = 0;static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
                  g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
                  g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0, g_ssWorldL = 0;
 static uintptr_t g_ssMainA = 0, g_ssProgA = 0, g_ssAuxA = 0, g_ssMainA0 = 0, g_ssMainB = 0, g_ssMainC = 0,
@@ -5487,7 +5488,7 @@ static uintptr_t g_ssBufA[3 * kSsSlotWords], g_ssBufB[kSsSlotWords], g_ssBufC[3 
     g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords],
     g_ssBufRaw[kSsSlotWords], g_ssBufL[kSsSlotWords], g_ssBufM[kSsSlotWords], g_ssBufMx[kSsSlotWords],
     g_ssBufN[kSsSlotWords], g_ssBufNx[2 * kSsSlotWords], g_ssBufR[kSsSlotWords], g_ssBufRr[kSsSlotWords],
-    g_ssBufR0r[kSsSlotWords];
+    g_ssBufR0r[kSsSlotWords], g_ssBufP1[kSsSlotWords], g_ssBufP2[kSsSlotWords], g_ssBufP2x[kSsSlotWords];
 static uintptr_t g_ssArrMapBuf[static_cast<size_t>(kSsArrStride) / sizeof(uintptr_t)];
 static uintptr_t g_ssArrBufE[1];
 static uint32_t g_ssBitsJ[(kSsBigSlots + 31) / 32];   // the heap allocation words: what the map really holds
@@ -5580,6 +5581,11 @@ static void BuildSubsysWorld() {
     }
     g_ssKeepR = FxObjBig(g_cSsKeepR, "Keep_SR");
     g_ssKeepR0 = FxObjBig(g_cSsKeepR, "Keep_SR0");
+    g_cSsKeepP = FxClass("KeepP", g_cObject, kSsOwnerBytes);
+    g_ssKeepP1 = FxObjBig(g_cSsKeepP, "Keep_SP1");
+    g_ssKeepP2 = FxObjBig(g_cSsKeepP, "Keep_SP2");
+    // Keep_SP2's subsystem by every per-slot read, but no object of the pool, as Ghost_SM is.
+    g_ssGhostP2 = FxObj(g_cMainSub, "Ghost_SP2", g_ssKeepP2);
 
     // Stale_SL first of all, so a subsystem that left World_SL's collection is the first of the World's subsystems in
     // GObjects order -- as a freed index that a later object reused puts it: (l). Then every owner's live subsystems,
@@ -5611,6 +5617,8 @@ static void BuildSubsysWorld() {
     g_ssAuxJ = SsSub(g_cAuxSub, "Aux_SJ", g_ssWorldJ);
     g_ssMainK = SsSub(g_cMainSub, "Main_SK", g_ssWorkshopK);
     g_ssMainRaw = SsSub(g_cMainSub, "Main_SK7", g_ssRawK);
+    g_ssMainP1 = SsSub(g_cMainSub, "Main_SP1", g_ssKeepP1);
+    g_ssMainP2 = SsSub(g_cMainSub, "Main_SP2", g_ssKeepP2);
     g_ssStaleC = SsSub(g_cProgSub, "Stale_SC", g_ssWorldC);
     g_ssStaleJ = SsSub(g_cProgSub, "Stale_SJ", g_ssWorldJ);
 
@@ -5679,6 +5687,11 @@ static void BuildSubsysWorld() {
     DefSsMap(g_ssKeepR, kSsAt300, g_ssBufR, 1, { { 0, g_cMainSub, g_ssMainR } }, 0b1u);
     DefSsMap(g_ssKeepR, kSsAt100, g_ssBufRr, 1, { { 0, g_cMainSub, g_ssMainR } }, 0b1u);
     DefSsMap(g_ssKeepR0, kSsAt100, g_ssBufR0r, 1, { { 0, g_cMainSub, g_ssMainR0 } }, 0b1u);
+    // (p) Keep_SP1's map at 0x100. Keep_SP2's at 0x300, and at 0x100 a decoy holding only Ghost_SP2: the slots at the
+    // offset Keep_SP1 leaves remembered pass every per-slot test.
+    DefSsMap(g_ssKeepP1, kSsAt100, g_ssBufP1, 1, { { 0, g_cMainSub, g_ssMainP1 } }, 0b1u);
+    DefSsMap(g_ssKeepP2, kSsAt300, g_ssBufP2, 1, { { 0, g_cMainSub, g_ssMainP2 } }, 0b1u);
+    DefSsMap(g_ssKeepP2, kSsAt100, g_ssBufP2x, 1, { { 0, g_cMainSub, g_ssGhostP2 } }, 0b1u);
 
     FxSnapshotHeaders();
     FxSnapshotClasses();
@@ -5903,6 +5916,20 @@ static void SubsystemEdges() {
                   refl.steps[0].fieldOffset == kSsAt100 && refl.steps[0].elementIndex == 0 &&
                   refl.steps[0].elemStride == kSsStride && refl.steps[0].elemValueOffset == kSsValueAt,
               SsPathStr(refl));
+    }
+    // (p) an offset remembered for the class is re-checked against the owner's own known subsystems, not only the
+    // per-slot tests: Keep_SP2's slots at Keep_SP1's 0x100 read as a subsystem map, but hold no subsystem of the pool.
+    {
+        SsBegin();
+        const auto first = SsLocate(g_ssKeepP1, g_ssMainP1);
+        check("EDGE.SUBSYS (p) control: Keep_SP1 reaches Main_SP1 through its map at 0x100, which the class now "
+              "remembers",
+              SsOneMapStep(first, g_ssMainP1, kSsAt100, 0), SsPathStr(first));
+        SsBegin();
+        const auto r = SsLocate(g_ssKeepP2, g_ssMainP2);
+        check("EDGE.SUBSYS (p) ⭐: Keep_SP2's decoy at the remembered 0x100, holding only Ghost_SP2, is passed over -- "
+              "Keep_SP2 reaches Main_SP2 through its map at 0x300, element 0",
+              SsOneMapStep(r, g_ssMainP2, kSsAt300, 0), SsPathStr(r));
     }
 }
 
