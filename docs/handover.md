@@ -222,6 +222,10 @@ dialog **taller than the display**, the Accept button could not be reached, and 
     granted first try. This is the **same trick the `steamwebhelper.exe` row records**, and it is
     now confirmed to generalise: *when a bare name collides with something already granted, add
     `.exe`.*
+  * ⭐ **The exe's FULL PATH also resolves**, and it is the surest form: on 2026-12-12 PUKEY GODDESS
+    SHOT TRICK, running, refused its Steam name, its bare exe name and its window title, and granted
+    first try on `D:\...\Binaries\Win64\<Game>-Win64-Shipping.exe` (the running process's own path;
+    read it with `uv run --with psutil python` and `psutil.Process(pid).exe()`).
   * ⚠ A `notInstalled` result **short-circuits the WHOLE call** — the other apps in that batch are
     never shown to the maintainer. So do not pad a request with speculative names; one bad name
     costs the entire batch.
