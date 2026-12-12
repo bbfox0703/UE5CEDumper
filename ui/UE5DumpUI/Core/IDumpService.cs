@@ -156,6 +156,11 @@ public interface IDumpService
     Task<FindReferencesResult> FindReferencesToUObjectAsync(
         string addr, int maxResults = 32, CancellationToken ct = default);
 
+    /// <summary>[LW-OWNED-OBJECTS] The objects whose Outer is <paramref name="addr"/>: what it owns, whether or not a
+    /// field points there.</summary>
+    Task<OwnedObjectsResult> FindObjectsWithOuterAsync(string addr, int limit = 1000, CancellationToken ct = default)
+        => throw new NotSupportedException("This service has no owned-object lookup.");
+
     // --- Forward Object-Graph Path Search ("Locate in GWorld" / "in GameEngine") ---
     // Compute the shortest pointer chain from a root down to a target (a UObject,
     // or a property value whose owning object is passed via objectAddr). Used by

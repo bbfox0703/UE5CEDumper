@@ -3273,6 +3273,22 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _hasReferences;
     [ObservableProperty] private string _referencesHeader = "";
 
+    // === Owned objects (by Outer) === [LW-OWNED-OBJECTS]
+    // What the current object owns as Outer, whether or not a field points there: a GameInstance's subsystems sit in a
+    // C++ map no property describes, so neither the field list nor Find Refs shows that link.
+    [ObservableProperty] private ObservableCollection<InstanceResult> _ownedObjects = new();
+    [ObservableProperty] private bool _hasOwnedObjects;
+    [ObservableProperty] private string _ownedObjectsHeader = "";
+
+    [RelayCommand]
+    private Task FindOwnedObjectsAsync() => Task.CompletedTask;
+
+    [RelayCommand]
+    private void ClearOwnedObjects() { }
+
+    [RelayCommand]
+    private Task OpenOwnedObjectAsync(InstanceResult? row) => Task.CompletedTask;
+
     // Optional scroll-to hint applied once the next WalkInstance result
     // populates the Fields collection. Used by Open-from-references so the
     // user lands directly on the field that holds the pointer.

@@ -2675,6 +2675,47 @@ public class DumpServiceTests
     public void TheTraceReadersRunOnTheBulkLane(string cmd, bool bulk)
         => Assert.Equal(bulk, LaneRoutingPipeClient.IsBulk(cmd));
 
+    // ---- [LW-OWNED-OBJECTS] find_objects_with_outer ----
+
+    [Fact]
+    public async Task FindObjectsWithOuterAsync_SendsTheAddress_OnTheBulkLane_AndReadsEveryRow()
+    {
+        JsonObject? sent = null;
+        _pipe.SetHandler(req =>
+        {
+            sent = req;
+            return JsonNode.Parse("""
+                {"ok":true,"total":2,"scanned":46289,"truncated":true,"aborted":false,"objects":[
+                  {"addr":"0x7FEFBBFBB000","index":33672,"name":"BCS_PlayerProgressSubsystem_2147482475",
+                   "class":"BCS_PlayerProgressSubsystem","class_addr":"0x7FE8DC10CE80"},
+                  {"addr":"0x7FEFBBFC1000","index":33680,"name":"Thing_0","class":"Thing","class_addr":""}]}
+                """)!.AsObject();
+        });
+
+        var r = await CreateService().FindObjectsWithOuterAsync("0x7FEDFBFB6C00", 500, TestContext.Current.CancellationToken);
+
+        Assert.Equal("find_objects_with_outer", sent!["cmd"]!.GetValue<string>());
+        Assert.True(LaneRoutingPipeClient.IsBulk("find_objects_with_outer"));
+        Assert.Equal("0x7FEDFBFB6C00", sent["addr"]!.GetValue<string>());
+        Assert.Equal(500, sent["limit"]!.GetValue<int>());
+        Assert.Equal(2, r.Objects.Count);
+        Assert.Equal(("0x7FEFBBFBB000", 33672, "BCS_PlayerProgressSubsystem_2147482475", "BCS_PlayerProgressSubsystem",
+                      "0x7FE8DC10CE80", "0x7FEDFBFB6C00"),
+                     (r.Objects[0].Address, r.Objects[0].Index, r.Objects[0].Name, r.Objects[0].ClassName,
+                      r.Objects[0].ClassAddress, r.Objects[0].OuterAddr));
+        Assert.Equal("Thing_0", r.Objects[1].Name);
+        Assert.Equal((46289, true, false), (r.Scanned, r.Truncated, r.Aborted));
+    }
+
+    [Fact]
+    public async Task FindObjectsWithOuterAsync_ADllError_Throws()
+    {
+        _pipe.SetHandler(_ => new JsonObject { ["ok"] = false, ["error"] = "Missing or invalid addr" });
+
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => CreateService().FindObjectsWithOuterAsync("0x0", ct: TestContext.Current.CancellationToken));
+    }
+
     // ---- [MAINWINDOW-NAVIGATE-EXACT-NAME] find_live_instance ----
 
     [Fact]

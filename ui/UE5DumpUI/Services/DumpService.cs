@@ -1089,6 +1089,9 @@ public sealed class DumpService : IDumpService
         };
     }
 
+    public Task<OwnedObjectsResult> FindObjectsWithOuterAsync(string addr, int limit = 1000, CancellationToken ct = default)
+        => Task.FromResult(new OwnedObjectsResult());
+
     public async Task<FindReferencesResult> FindReferencesToUObjectAsync(
         string addr, int maxResults = 32, CancellationToken ct = default)
     {
