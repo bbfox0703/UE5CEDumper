@@ -495,6 +495,97 @@ public class SubsystemCollectionHopTests
         Assert.DoesNotContain("stale", vm.StatusText, StringComparison.OrdinalIgnoreCase);
     }
 
+    // ── a bookmark through a map the user's Array Limit cuts short ──
+
+    /// <summary>Lists the World's map up to the walk's element limit, as the DLL does, and records each limit asked
+    /// for the World.</summary>
+    private sealed class LimitedMapStub : StubDumpService
+    {
+        private readonly ContainerElementValue[] _slots;
+        private readonly int _mapCount;
+        public readonly List<int> WorldLimitsAsked = new();
+
+        public LimitedMapStub(int mapCount, params ContainerElementValue[] slots)
+        {
+            _mapCount = mapCount;
+            _slots = slots;
+        }
+
+        public override Task<InstanceWalkResult> WalkInstanceAsync(string addr, string? classAddr = null,
+            int arrayLimit = 64, int previewLimit = 2, bool fillGaps = false, bool lean = false,
+            CancellationToken ct = default)
+        {
+            if (addr != LiveWorld) return base.WalkInstanceAsync(addr, classAddr, arrayLimit, previewLimit, fillGaps, lean, ct);
+            WorldLimitsAsked.Add(arrayLimit);
+            var row = SyntheticMapRow(0x9F0, _slots.Take(Math.Min(arrayLimit, 16384)).ToArray());
+            row.MapCount = _mapCount;
+            return Task.FromResult(new InstanceWalkResult
+            {
+                Address = LiveWorld, Name = "World", ClassName = "World", Fields = new() { row },
+            });
+        }
+    }
+
+    private static (LiveWalkerViewModel vm, BookmarkSlot slot, LimitedMapStub dump) BookmarkThroughALimitedMap(
+        int userLimit, int mapCount, params ContainerElementValue[] liveSlots)
+    {
+        var dump = new LimitedMapStub(mapCount, liveSlots);
+        dump.RegisterStruct(LiveMain, new InstanceWalkResult
+        {
+            Address = LiveMain, Name = "BCS_MainGameSubsystem_0", ClassName = MainSubClass,
+            Fields = new() { new() { Name = "Coins", TypeName = "IntProperty", Offset = 0x30, Size = 4, TypedValue = "7" } },
+        });
+        var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), new MockPlatformService(Path.GetTempPath()))
+        {
+            ArrayLimit = userLimit,
+        };
+        var slot = vm.BookmarkSlots[0];
+        slot.SavedClassName = MainSubClass;
+        slot.SavedObjectName = "BCS_MainGameSubsystem_0";
+        slot.SavedAddress = "0xDEADMAIN";
+        var saved = new List<BreadcrumbItem> { GWorldRoot("0xDEADWORLD") };
+        saved.AddRange(LiveWalkerViewModel.PathStepToBreadcrumbs(WorldMapStep()));
+        slot.SavedBreadcrumbs = saved;
+        slot.SavedSelectedFields = new() { new BookmarkFieldRef("Coins", 0x30) };
+        slot.IsOccupied = true;
+        return (vm, slot, dump);
+    }
+
+    /// <summary>The subsystem moved to a slot past the user's limit of 2: the class search needs the whole map, so the
+    /// re-resolve lists it once in full and follows the class to the slot it is in now.</summary>
+    [Fact]
+    public async Task LoadBookmark_ThroughAMapCutByTheArrayLimit_IndexMoved_RewalksInFullAndFollowsTheClass()
+    {
+        var (vm, slot, dump) = BookmarkThroughALimitedMap(2, 5,
+            Slot(0, "0x71000000", "BCS_A"), Slot(1, "0x71000100", "BCS_B"), Slot(2, "0x71000200", "BCS_C"),
+            Slot(3, LiveOther, "BCS_Other"), Slot(4, LiveMain, MainSubClass));
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Equal(MainSubClass, vm.CurrentClassName);
+        var leaf = vm.Breadcrumbs[^1];
+        Assert.Equal(LiveMain, leaf.Address);
+        Assert.Equal("[4].Value", leaf.FieldName);
+        Assert.Equal(4 * Stride + ValueAt, leaf.FieldOffset);
+        Assert.DoesNotContain("stale", vm.StatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.Single(dump.WorldLimitsAsked, l => l >= 5);
+    }
+
+    /// <summary>A map larger than the walk can list at all: no re-walk can show the whole of it, so the bookmark
+    /// reports stale rather than pick the one listed element of the class.</summary>
+    [Fact]
+    public async Task LoadBookmark_ThroughAMapLargerThanAnyWalkLists_StaysStale()
+    {
+        var (vm, slot, dump) = BookmarkThroughALimitedMap(2, 16385,
+            Slot(0, LiveOther, "BCS_Other"), Slot(1, LiveMain, MainSubClass));
+
+        await vm.LoadBookmarkCommand.ExecuteAsync(slot);
+
+        Assert.Contains("stale", vm.StatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(LiveMain, vm.Breadcrumbs[^1].Address);
+        Assert.DoesNotContain(dump.WorldLimitsAsked, l => l > 2);
+    }
+
     // ── a Locate through the map, in the view ──
 
     private sealed class SubsystemPathStub : StubDumpService
