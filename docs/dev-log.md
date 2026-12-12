@@ -29,6 +29,13 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (build 3794) — A saved table no longer remembers last session's addresses, and a bookmark through a delegate binding survives a game restart `[CE-SYMBOL-DONOTSAVE]` `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]`
+
+- **Cheat Engine tables:** every symbol our CE Lua registers (the GWorld and GameEngine records, the AOB records of Copy CE XML, the Copy CE AA Script walk, the trainer setup, the adjusted GObjects symbol) is now registered for this session only. Before, saving a table while such a record was ticked wrote the symbol's address into the table, and the next load showed the previous game session's memory under it until the record was ticked again; now its children show `??` until then.
+- **Live Walker bookmarks:** a bookmark whose path goes through one binding of a delegate, one element of a weak array, or a weak pointer inside a struct element is re-walked after a game restart instead of falling back to the old addresses. The binding is checked by its class; if it moved to another slot, the one binding of that class is taken and the label shows its new slot; if none or several match, the bookmark is reported stale as before. A handle inside a map or set element is still not re-walked.
+- `[CE-WEAKPTR-SYMBOL-LUA]` (step C of `[HANDLE-HOP-2026-12-12]`) is parked: these two were its prerequisites.
+- Build: `-Mode Publish`, `UE5DumpUI.exe` 66,828,800 bytes (AOT-trimmed). C# 8618 / 0 failed, gates 41 / 0.
+
 ## 2026-12-12 (no build change) — Build 3793's raw-path preference checked on a commercial game `[LOCATE-PREFER-RAW-PATH]`
 
 - On PUKEY GODDESS SHOT TRICK, Locate over 1,097 live objects found the shortest path going through a weak pointer
