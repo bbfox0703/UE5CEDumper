@@ -210,9 +210,11 @@ class Live:
         return [i for i in r.get("instances", []) if not str(i.get("name", "")).startswith("Default__")]
 
     def field_offsets(self, addr, names):
+        # FNames compare without case, and the pool keeps the casing first registered: UE 5.8 lists this
+        # fixture's `Max` as `max` because the engine registered that spelling first.
         w = self.req("walk_instance", addr=addr, array_limit=0)
-        got = {f.get("name"): f.get("offset") for f in w.get("fields", [])}
-        return {n: got.get(n) for n in names}
+        got = {str(f.get("name", "")).lower(): f.get("offset") for f in w.get("fields", [])}
+        return {n: got.get(n.lower()) for n in names}
 
 
 def run_once(live, deep_expect, wait_holder_s=60):
