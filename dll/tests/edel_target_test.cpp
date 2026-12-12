@@ -5474,7 +5474,8 @@ constexpr const char* kSsReflMap = "Registry";   // KeepR's reflected TMap<UClas
 // Two owners of one class, so the first one's Locate leaves an offset remembered for the second's: (p).
 static uintptr_t g_cSsKeepP = 0, g_ssKeepP1 = 0, g_ssKeepP2 = 0, g_ssMainP1 = 0, g_ssMainP2 = 0, g_ssGhostP2 = 0;
 // One owner with two collections: (q).
-static uintptr_t g_cSsKeepQ = 0, g_ssKeepQ = 0, g_ssMainQ = 0, g_ssProgQ = 0;static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
+static uintptr_t g_cSsKeepQ = 0, g_ssKeepQ = 0, g_ssMainQ = 0, g_ssProgQ = 0;
+static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
                  g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
                  g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0, g_ssWorldL = 0;
 static uintptr_t g_ssMainA = 0, g_ssProgA = 0, g_ssAuxA = 0, g_ssMainA0 = 0, g_ssMainB = 0, g_ssMainC = 0,
