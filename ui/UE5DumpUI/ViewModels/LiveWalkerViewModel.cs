@@ -4930,7 +4930,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// are added in whatever order the game runs its code, so the element must still hold the class the crumb
     /// reached; when it does not, the one listed element that does is taken. None, two, or a list cut short with the
     /// saved slot wrong answer null, and the caller keeps the saved addresses rather than land on another object.
-    /// A map or set is not answered: the walk lists no members of their struct elements.
+    /// A map or set is not answered: the walk lists no members of their struct elements. Nor is a struct element
+    /// holding a handle member the walk cannot resolve (any but a top-level weak pointer), as the crumb does not say
+    /// which member the hop went through.
     /// </summary>
     internal static (string Addr, int Index)? ResolveHandleCrumbTarget(LiveFieldValue field, BreadcrumbItem crumb)
     {
@@ -4943,8 +4945,15 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         (string Addr, string Cls)? TargetOf(ArrayElementValue e)
         {
             if (!structs) return IsLivePtr(e.PtrAddress) ? (e.PtrAddress, e.PtrClassName) : null;
+            var members = e.StructFields ?? new List<StructSubFieldValue>();
+            // Locate also follows delegate, soft, lazy, optional and nested-struct members, and the crumb does not say
+            // which member it took; the walk shows a pointer for a top-level weak member only. Beside such a member
+            // the visible weak one may not be the one the hop went through.
+            if (members.Any(sf => sf.TypeName is "StructProperty" or "OptionalProperty"
+                                  || (CeXmlExportService.IsHandleSlotType(sf.TypeName) && sf.TypeName != "WeakObjectProperty")))
+                return null;
             (string, string)? only = null;
-            foreach (var sf in e.StructFields ?? new List<StructSubFieldValue>())
+            foreach (var sf in members)
             {
                 if (!CeXmlExportService.IsHandleSlotType(sf.TypeName) || !IsLivePtr(sf.PtrAddress)) continue;
                 if (expected.Length > 0 && !string.Equals(sf.PtrClassName, expected, StringComparison.Ordinal)) continue;
