@@ -1008,7 +1008,7 @@ One field of one class per grant: `grant_write_field_one_property_every_instance
 
 > 📦 **Archived 2026-11-20:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-11-20-build-3776.md](archive/verification-register-closed-2026-11-20-build-3776.md): `[PIPE-WALK-DURING-INIT] / [DYNOFF-LATCH-STALE]`. Grep the tag; tags resolve across files.
 
-### ⬜ A subsystem reached through its collection; a CE chain from GWorld (build 3792) — `[LW-SUBSYSTEM-COLLECTION]`
+### ✅ A subsystem reached through its collection; a CE chain from GWorld (build 3792) — all seven closed 2026-12-12 `[LW-SUBSYSTEM-COLLECTION]`
 
 Built in build 3792; unit-tested on synthetic owners only (edel_target_test EDGE.SUBSYS (a)-(q), k1-k9;
 dll_helpers_test `Test_SubsystemMapSlotsMatch`; C# `SubsystemCollectionHopTests`). The DLL side and the UI side are
@@ -1028,7 +1028,7 @@ named in each step. On PUKEY GODDESS SHOT TRICK, in the drinking contest:
 6. ✅ **CLOSED 2026-12-12** (the game closed and reopened, pid 39316 -> 36312). MainGame stayed element 38 and PlayerProgress element 7, as in the session before this build's first run: three sessions, the same index, so `[LW-SUBSYSTEM-INDEX-GUARD]` is not opened for this game. Bookmark slot 1 (the bartender's DrinkerStatus through the map) re-resolved: `Bookmark re-resolved spine from live GWorld: 5 crumb(s)`, landing on the new component 0x7FEDD4726600. Cheat Engine kept the step-2 table, re-attached to the new process with its scripts re-run: the chain resolved the new World and component and read 6 / 72 again. *Was:* **Restart the game.** A bookmark of a subsystem field re-resolves (not "stale"); record MainGame's and
    PlayerProgress's indices after the restart. If they moved, open `[LW-SUBSYSTEM-INDEX-GUARD]` for the CE table
    (step 2's chain bakes the index); the bookmark follows the class either way.
-7. ⬜ **Negative control, DumperTest Shipping (UE 4.27 and one 5.x).** Locate a plain actor or component: the path
+7. ✅ **CLOSED 2026-12-12** on three Shipping fixtures, each run twice in a fresh process: once with DLL 3792 and once with a control DLL built from the pre-S sources (62b25339's `dll/src`, 3,904,000 bytes, otherwise the same tree), injected by `inject.py`, rig `live_s_fixture.py` (every element of the World's and the GameInstance's collection Located, then the named classes). **Engine subsystems:** UE 4.27 (`UE427_3rdPerson`) World+0x6E0 5 of 5 and GI+0xF0 1 of 1; UE 5.4 (`DumperTest`) World+0x840 19 of 19 and GI+0x108 1 of 1; UE 5.8 (`DumperTest58`) World+0x9F0 27 of 27 and GI+0x108 2 of 2 -- every one a single collection step at its own element (GI ones after `OwningGameInstance`), no refusal, no wrong offset. The control DLL shows no synthetic row and leaves the fixture's own subsystem `not_reachable`. **Plain actors and components are unchanged:** the pawn, PlayerCameraManager, PlayerState, HUD and WorldSettings paths and the `ok_via_level` StaticMeshActors are identical step for step under both DLLs on all three engines; the pawn's own CharacterMovement / mesh components are `ok` under both, and the archetype copies `not_reachable` under both. **One path changed, for the better:** the actor each fixture's subsystem spawns and holds (`DumperTestActor_0`, `DumperTest58Actor_0`) was `ok_via_level` (the level fallback, no chain) and is now `(SubsystemCollection)[n] > SpawnedActor+0x38`, two raw steps. *Was:* **Negative control, DumperTest Shipping (UE 4.27 and one 5.x).** Locate a plain actor or component: the path
    and step shapes are as before. Locate an engine subsystem: a collection step, or a logged refusal; never a wrong
    offset.
 
@@ -1405,7 +1405,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`15` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`14` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:
