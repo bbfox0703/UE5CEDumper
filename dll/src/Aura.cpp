@@ -5555,15 +5555,17 @@ GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
         return dt > deadlineMs;
     };
 
-    // [LW-SUBSYSTEM-COLLECTION] Every object that owns a live subsystem, each with its first subsystem: the one a
-    // candidate map must hold. Taken from the subsystems' Outers, so any owner counts -- a game's own object that
-    // embeds a collection as much as the engine's World or GameInstance. A pass cut short indexes what it saw.
+    // [LW-SUBSYSTEM-COLLECTION] Every object that owns a subsystem, with all the subsystems outered to it: a candidate
+    // map must hold one of them. All, not the first: a subsystem removed from its collection but not yet collected
+    // keeps its Outer, and a reused low GObjects index can put it ahead of the live ones. Taken from the subsystems'
+    // Outers, so any owner counts -- a game's own object that embeds a collection as much as the engine's World or
+    // GameInstance. A pass cut short indexes what it saw.
     std::unordered_map<uintptr_t, std::vector<uintptr_t>> subsystemOwners;
     {
         const SearchResultSet subs =
             FindInstancesDerivedFrom(Grimoire::SUBSYSTEM_BASE_CLASS, Grimoire::SUBSYSTEM_INDEX_MAX);
         for (const auto& s : subs.results)
-            if (s.addr && s.outer) subsystemOwners.emplace(s.outer, std::vector<uintptr_t>{ s.addr });
+            if (s.addr && s.outer) subsystemOwners[s.outer].push_back(s.addr);
         LOG_INFO("FindObjectGraphPath: subsystem owners=%d subsystems=%d%s",
                  static_cast<int>(subsystemOwners.size()), static_cast<int>(subs.results.size()),
                  subs.aborted ? " (pass cut short)" : subs.truncated ? " (capped)" : "");

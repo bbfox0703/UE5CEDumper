@@ -5,6 +5,7 @@
 // ObjectArray: FUObjectArray slot enumeration and validation
 // ============================================================
 
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <functional>
@@ -1296,7 +1297,8 @@ struct SubsystemSlot {
 //   * every slot passes, and there is at least one: one misread slot means a wrong layout, not a partial match, and
 //     an owner of 0 matches nothing;
 //   * with a non-empty `known` (the objects of the pool that are subsystems outered to the owner), the map holds at
-//     least one of them.
+//     least one of them -- any one: a subsystem removed from its collection keeps its Outer until GC collects it, so
+//     no single one of them is sure to be in the map.
 // The reads are the caller's, so the rule runs here against plain functions.
 template <class ClassOf, class OuterOf, class IsSubsystemClass>
 inline bool SubsystemMapSlotsMatch(const std::vector<SubsystemSlot>& slots, uintptr_t owner,
@@ -1309,7 +1311,7 @@ inline bool SubsystemMapSlotsMatch(const std::vector<SubsystemSlot>& slots, uint
         if (classOf(s.value) != s.key) return false;
         if (outerOf(s.value) != owner) return false;
         if (!isSubsystemClass(s.key)) return false;
-        if (!known.empty() && s.value == known.front()) holdsKnown = true;
+        if (!holdsKnown && std::find(known.begin(), known.end(), s.value) != known.end()) holdsKnown = true;
     }
     return holdsKnown;
 }
