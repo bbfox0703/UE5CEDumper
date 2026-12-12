@@ -330,7 +330,7 @@ int main() {
 
     {   blk("ARGS - a target outside the two levers is refused by every entry point");
         DilationInfo d;
-        for (int t : { -1, DIL_COUNT, 7 }) {
+        for (int t : { -1, static_cast<int>(DIL_COUNT), 7 }) {
             const std::string tn = num(t);
             check(("ARGS: Get(" + tn + ") -- TR_ERR_REFLECT").c_str(), GetDilation(t, d) == TR_ERR_REFLECT);
             check(("ARGS: Set(" + tn + ") -- TR_ERR_REFLECT").c_str(), SetDilation(t, 0.5) == TR_ERR_REFLECT);
