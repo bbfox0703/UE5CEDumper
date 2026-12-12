@@ -124,7 +124,8 @@ int32_t GetKnob(int32_t knobId, KnobInfo& out);
 
 // Set the pawn's UCharacterMovementComponent::GravityDirection to the (x,y,z)
 // vector (normalized DLL-side; the engine expects a unit vector). Captures the
-// game's default on first activation, holds the value with the re-assert worker.
+// game's default on first activation (straight down when the field reads no usable
+// direction: zero length or not finite), holds the value with the re-assert worker.
 // Sentinel: (0,0,0) means OFF — restore the captured default (a zero vector is
 // not a valid direction). Returns 1 (active), 0 (off via (0,0,0)), or a negative
 // MoveResult (MR_ERR_REFLECT when GravityDirection isn't reflected — pre-5.3 — or

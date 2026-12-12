@@ -158,6 +158,13 @@ void Normalize3(double v[3]) {
     else            { v[0] /= len; v[1] /= len; v[2] /= len; }
 }
 
+// A captured direction is what a reset writes back, so it must be one: finite, and long enough to point somewhere.
+// [LAUFEN-VALUE-FIELD-OWNERGAP] 2026-12-12
+bool UsableDir(const double v[3]) {
+    if (!std::isfinite(v[0]) || !std::isfinite(v[1]) || !std::isfinite(v[2])) return false;
+    return v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > 1e-6;
+}
+
 // ---- resolution chain (identical to Solitar — local pawn → CMC) ----
 
 uintptr_t ResolveLocalPC(uintptr_t world) {
@@ -309,7 +316,7 @@ void ApplyGravDirLocked(const Ctx& c, bool* drifted) {
     double cur[3] = {};
     if (!ReadVec3At(addr, size, cur)) return;
     if (c.pawn != s_gravDir.capturedPawn) {
-        s_gravDir.baseX = cur[0]; s_gravDir.baseY = cur[1]; s_gravDir.baseZ = cur[2];
+        if (UsableDir(cur)) { s_gravDir.baseX = cur[0]; s_gravDir.baseY = cur[1]; s_gravDir.baseZ = cur[2]; }
         s_gravDir.capturedPawn = c.pawn;
     }
     double target[3] = { s_gravDir.x, s_gravDir.y, s_gravDir.z };
@@ -572,7 +579,13 @@ int32_t SetGravityDirection(double x, double y, double z) {
         if (!ReadVec3At(addr, size, cur)) return MR_ERR_REFLECT;
         // Capture the untouched default only on (re)activation or pawn change.
         if (!s_gravDir.active || c.pawn != s_gravDir.capturedPawn) {
-            s_gravDir.baseX = cur[0]; s_gravDir.baseY = cur[1]; s_gravDir.baseZ = cur[2];
+            if (UsableDir(cur)) {
+                s_gravDir.baseX = cur[0]; s_gravDir.baseY = cur[1]; s_gravDir.baseZ = cur[2];
+            } else {
+                LOG_WARN("Movement: gravity dir reads (%.3f, %.3f, %.3f) -- not a usable default; the reset "
+                         "will restore straight down (0,0,-1) instead", cur[0], cur[1], cur[2]);
+                s_gravDir.baseX = 0; s_gravDir.baseY = 0; s_gravDir.baseZ = -1;
+            }
             s_gravDir.capturedPawn = c.pawn;
         }
         double v[3] = { x, y, z };

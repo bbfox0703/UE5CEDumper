@@ -311,6 +311,10 @@ int main() {
     // exact name with a width no float has.
     const uintptr_t cCmcCurve = Class("CurveMovementComponent", 0,
                                       Props({ { "ObjectProperty", "WalkSpeedCurve", kCrouched, 8 } }), 0x48);
+    // A near-name object field ahead of a near-name float: the float is the knob.
+    const uintptr_t cCmcCurveFloat = Class("CurveFloatMovementComponent", 0,
+                                           Props({ { "ObjectProperty", "WalkSpeedCurve", kCrouched, 8 },
+                                                   { "FloatProperty", "BaseWalkSpeed", kGrav, 4 } }), 0x48);
     const uintptr_t cCmcIntWalk = Class("IntWalkMovementComponent", 0,
                                         Props({ { "IntProperty", "MaxWalkSpeed", kWalk, 4 } }), 0x48);
     const uintptr_t cCmcOddWalk = Class("OddWalkMovementComponent", 0,
@@ -613,6 +617,15 @@ int main() {
         rc = SetMultiplier(W, 2.0);
         check("FIELD: a near name that is no float (WalkSpeedCurve) -- MR_ERR_REFLECT, nothing written",
               rc == MR_ERR_REFLECT && *reinterpret_cast<uintptr_t*>(B(m) + kCrouched) == 0x1234, num(rc));
+        m = swapCmc(cCmcCurveFloat, "CurveFloatMovementComponent_0");
+        PutP(m, kCrouched, 0x1234);
+        PutF(m, kGrav, 500.0f);
+        rc = SetMultiplier(W, 2.0);
+        check("FIELD: the near name passes over a non-float (WalkSpeedCurve) to the float (BaseWalkSpeed)",
+              rc == 1 && GetF(m, kGrav) == 1000.0f && *reinterpret_cast<uintptr_t*>(B(m) + kCrouched) == 0x1234,
+              num(rc) + " / " + num(GetF(m, kGrav)));
+        reset(W);
+        check("FIELD: ...and restored", GetF(m, kGrav) == 500.0f);
         m = swapCmc(cCmcIntWalk, "IntWalkMovementComponent_0");
         Put32(m, kWalk, 600);
         rc = SetMultiplier(W, 2.0);
