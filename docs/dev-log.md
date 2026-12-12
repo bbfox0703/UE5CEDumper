@@ -29,6 +29,22 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (build 3789) — Live Walker lists what an object owns, even where no field shows it `[LW-OWNED-OBJECTS]`
+
+- **New Owned button in Live Walker, next to Find Refs.** It lists every object whose Outer is the one being walked,
+  with Open to go there. Some things an object owns are in no field it has: a GameInstance keeps its subsystems in a
+  C++ map Unreal does not describe, so on PUKEY GODDESS SHOT TRICK `Parent` led from `BCS_PlayerProgressSubsystem` to
+  the GameInstance and the GameInstance never showed it again. The list shows each object's full name with its
+  number (`_2147482475`), says when it stops at its cap (1000) or was cut short, is put away when you move to another
+  object or the game disconnects, and drops an answer that arrives after you moved. Reading the subsystem map itself
+  is recorded in `docs/todo.md` (`[LW-SUBSYSTEM-COLLECTION]`).
+- New pipe command `find_objects_with_outer` (108 commands).
+- **Tests:** red, then green; an independent three-reviewer pass found nine gaps (the names lost their number, a
+  disconnect left the list on screen, the request parse had no test, six missing pins), all closed red-then-green.
+  dll_core_test 2088, dll_helpers_test 4537, C# 8561 (1 skipped), 41 gates; three UI mutations (the engine and
+  Locate re-roots, the crumb half of the late-answer check) each turn a test red. Not yet seen on the game.
+- AOT UI 66,814,464 bytes (sha256 7db416b68a6afc87...); UE5Dumper.dll 3,905,536 bytes (sha256 9462f5ea0895a882...).
+
 ## 2026-12-11 (build 3788) — Copy CE XML no longer gives Cheat Engine a chain it cannot follow; three log warnings gone `[CEXML-HANDLE-HOP]`
 
 - **A Cheat Engine table copied through a weak pointer or a delegate binding now works.** Such a field holds an
