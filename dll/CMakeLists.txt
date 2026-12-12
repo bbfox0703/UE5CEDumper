@@ -774,6 +774,20 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(hemmung_time_test)
     target_link_libraries(hemmung_time_test PRIVATE ue5_testcore)
 
+    # ---- laufen_movement_test: Movement Tuning (Laufen.cpp) over a fake world -----------------------------------------
+    add_executable(laufen_movement_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/laufen_movement_test.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Laufen.cpp
+    )
+    if(MSVC)
+        set_property(TARGET laufen_movement_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(laufen_movement_test PRIVATE /utf-8 /W3 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(laufen_movement_test)
+    target_link_libraries(laufen_movement_test PRIVATE ue5_testcore)
+
     # ---- mimic_mailbox_test: the Cheat Engine mailbox (Mimic.cpp), one command at a time against fake modules ------
     # It #includes Mimic.cpp to reach ServeOne and the handlers, and fakes what Mimic dispatches to (the Frieren C ABI,
     # Wirbel, Grausam, Schlacht, ...); the core it reaches is ue5_testcore.
