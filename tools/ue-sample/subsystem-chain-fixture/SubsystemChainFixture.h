@@ -11,12 +11,15 @@
 //                                          --Holder-->  ASCFHolder --Status--> USCFStatusComponent
 //                                                                              --DeepLedger--> USCFLedger
 //                                          ~~OnPing~~>  DeepLedger         (a handle, shorter)
+//   World --GameState--> AGameStateBase --Children[k]--> ASCFHolder        (the holder's Owner)
 //   USCFStatusComponent ~~OnStatusChanged~~> USCFWorldSubsystem            (a handle back)
 //   GameInstance ->(collection) USCFGameInstanceSubsystem --Ledger--> USCFLedger
 //
 // `~~>` is a dynamic delegate binding: the invocation list holds its target as a weak handle.
-// DeepLedger is therefore reachable by a handle in 2 steps and by raw pointers in 4, which is
-// the input `[LOCATE-PREFER-RAW-PATH]` decides on.
+// Without the collection edge, the world subsystem is reachable only through the handle back, by
+// way of the GameState that owns the holder: the commercial game's shape. DeepLedger is reachable
+// by a handle in 2 steps and by raw pointers in 4, which is the input
+// `[LOCATE-PREFER-RAW-PATH]` decides on.
 //
 // ⭐ EVERY OBJECT CARRIES A MARKER AND TWO KNOWN VALUES, set once and never changed, so a rig can
 // follow an exported chain and prove it landed on the right object: a wrong offset reads some
@@ -85,7 +88,8 @@ public:
 };
 
 /// Spawned by the world subsystem at BeginPlay, never placed in a level, so the fixture changes
-/// no map of its host project.
+/// no map of its host project. Its Owner is the GameState, so the World reaches it by reflected
+/// pointers (AActor::Children) as well as through the subsystem.
 UCLASS()
 class ASCFHolder : public AActor
 {

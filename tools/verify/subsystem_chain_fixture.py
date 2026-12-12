@@ -28,8 +28,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import pathlib
+import re
 import struct
 import subprocess
 import sys
@@ -42,16 +42,28 @@ sys.path.insert(0, str(HERE))
 
 COLL = "(SubsystemCollection)"
 
-# name of the target -> (class, instance name or None for the class's only live instance, marker, current, max)
-# The numbers are SCF_* and the values the fixture's .cpp assigns.
+# name of the target -> (class, instance name or None, the target whose object must be its Outer or None,
+#                         (marker, current, max) or None)
+# The numbers are SCF_* and the values the fixture's .cpp assigns. Targets are resolved in this order, so an
+# Outer target comes first. The Outer pick exists because CreateDefaultSubobject also makes a template of the
+# component under the holder's class default object, with the same name: find_instances lists both.
 TARGETS = {
-    "world_subsystem": ("SCFWorldSubsystem", None, None),
-    "world_ledger": ("SCFLedger", "SCFWorldLedger", (0x5CF10001, 6, 72)),
-    "holder": ("SCFHolder", None, None),
-    "status": ("SCFStatusComponent", None, (0x5CF10004, 5, 50)),
-    "deep_ledger": ("SCFLedger", "SCFDeepLedger", (0x5CF10002, 11, 99)),
-    "gi_subsystem": ("SCFGameInstanceSubsystem", None, None),
-    "gi_ledger": ("SCFLedger", "SCFGameInstanceLedger", (0x5CF10003, 2, 31)),
+    "world_subsystem": ("SCFWorldSubsystem", None, None, None),
+    "world_ledger": ("SCFLedger", "SCFWorldLedger", None, (0x5CF10001, 6, 72)),
+    "holder": ("SCFHolder", None, None, None),
+    "status": ("SCFStatusComponent", None, "holder", (0x5CF10004, 5, 50)),
+    "deep_ledger": ("SCFLedger", "SCFDeepLedger", None, (0x5CF10002, 11, 99)),
+    "gi_subsystem": ("SCFGameInstanceSubsystem", None, None, None),
+    "gi_ledger": ("SCFLedger", "SCFGameInstanceLedger", None, (0x5CF10003, 2, 31)),
+}
+
+# Which object assigns which constants in the fixture's .cpp: (marker macro, the expression the values are
+# assigned through). The self-test checks each triple inside its own block, so swapped values fail it.
+CPP_BLOCKS = {
+    "world_ledger": ("SCF_MARKER_WORLD_LEDGER", "Ledger->"),
+    "status": ("SCF_MARKER_STATUS", ""),
+    "deep_ledger": ("SCF_MARKER_DEEP_LEDGER", "Status->DeepLedger->"),
+    "gi_ledger": ("SCF_MARKER_GI_LEDGER", "Ledger->"),
 }
 
 # Expected step shapes: "coll" is a collection step, "Name{h}" a step through a handle.
@@ -144,15 +156,18 @@ def self_test():
     mem = {0x1000: 0x2000, 0x2000 + 0x9F0: 0x3000, 0x3000 + 0x398: 0x4000, 0x4000 + 0xB8: 0x5000,
            0x5000 + 0x340: 0x6000}
     check("follow", follow(mem.__getitem__, 0x1000, [0x9F0, 0x398, 0xB8, 0x340, 0]), 0x6000)
-    # The fixture header's constants, mirrored: SCF_MARKER_* in SubsystemChainFixture.h.
+    # The fixture's constants, each tied to its own object.
     hdr = (REPO / "tools/ue-sample/subsystem-chain-fixture/SubsystemChainFixture.h").read_text(encoding="utf-8")
-    for key, marker in (("WORLD_LEDGER", 0x5CF10001), ("DEEP_LEDGER", 0x5CF10002), ("GI_LEDGER", 0x5CF10003),
-                        ("STATUS", 0x5CF10004)):
-        check(f"header marker {key}", f"#define SCF_MARKER_{key}" in hdr and f"0x{marker:X}" in hdr, True)
     cpp = (REPO / "tools/ue-sample/subsystem-chain-fixture/SubsystemChainFixture.cpp").read_text(encoding="utf-8")
-    for target, (_, _, vals) in TARGETS.items():
-        if vals:
-            check(f"cpp assigns {target} values", f"Current = {vals[1]};" in cpp and f"Max = {vals[2]};" in cpp, True)
+    for target, (macro, via) in CPP_BLOCKS.items():
+        marker, cur, mx = TARGETS[target][3]
+        check(f"header {macro} = 0x{marker:X}",
+              re.search(rf"#define\s+{macro}\s+0x{marker:X}\b", hdr) is not None, True)
+        check(f"cpp {target}: {via}Marker/Current/Max = {macro}/{cur}/{mx}",
+              re.search(rf"{re.escape(via)}Marker = {macro};\s*{re.escape(via)}Current = {cur};"
+                        rf"\s*{re.escape(via)}Max = {mx};", cpp) is not None, True)
+    check("a swapped value would fail the pin",
+          re.search(r"Ledger->Marker = SCF_MARKER_WORLD_LEDGER;\s*Ledger->Current = 11;", cpp) is None, True)
     print(f"\nself-test: {'PASS' if not bad else f'{bad} FAILED'}")
     return 1 if bad else 0
 
@@ -160,9 +175,10 @@ def self_test():
 # ---------------------------------------------------------------- live parts
 
 class Live:
-    def __init__(self, pid, timeout=240.0):
+    def __init__(self, pid, timeout=240.0, connect_s=180):
         from pipe_client import PipeClient
-        self.c = PipeClient(pid=pid, timeout=timeout).connect()
+        # The DLL opens its pipe only after its own init, which on a cold game outlasts PipeClient's default wait.
+        self.c = PipeClient(pid=pid, timeout=timeout).connect(retries=connect_s, delay=1.0)
 
     def req(self, cmd, **kw):
         r = self.c.request(cmd, **kw)
@@ -182,17 +198,12 @@ class Live:
         return struct.unpack("<i", self.read(addr, 4))[0]
 
     def wait_scanned(self, deadline_s=180):
-        t0 = time.monotonic()
-        started = False
-        while time.monotonic() - t0 < deadline_s:
-            p = self.req("get_pointers")
-            if int(p.get("gworld", "0x0"), 16) and int(p.get("object_count", 0)) > 0:
-                return p
-            if not started:
-                self.req("trigger_scan")
-                started = True
-            time.sleep(2)
-        raise RuntimeError("the scan did not produce a GWorld in time")
+        # A published GWorld is the start of init's tail, not its end: wait for the scan to settle.
+        p = self.c.ensure_scanned(timeout=deadline_s)
+        p = p.get("data") or p
+        if not int(p.get("gworld", "0x0"), 16):
+            raise RuntimeError(f"the scan settled with no GWorld: {p}")
+        return p
 
     def instances(self, cls):
         r = self.req("find_instances", class_name=cls, exact_match=True, limit=20)
@@ -218,15 +229,23 @@ def run_once(live, deep_expect, wait_holder_s=60):
             return fails, {}
         time.sleep(2)
 
-    indices = {}
-    for target, (cls, inst_name, vals) in TARGETS.items():
+    indices, addrs = {}, {}
+    for target, (cls, inst_name, outer_target, vals) in TARGETS.items():
         inst = live.instances(cls)
         if inst_name:
             inst = [i for i in inst if i.get("name") == inst_name]
+        if outer_target:
+            want_outer = addrs.get(outer_target)
+            if want_outer is None:
+                fails.append(f"{target}: its Outer target {outer_target} was not resolved")
+                continue
+            inst = [i for i in inst if str(i.get("outer", "")).lower() == want_outer.lower()]
         if len(inst) != 1:
-            fails.append(f"{target}: expected one live {cls}{' ' + inst_name if inst_name else ''}, found {len(inst)}")
+            fails.append(f"{target}: expected one live {cls}{' ' + inst_name if inst_name else ''}"
+                         f"{' under ' + outer_target if outer_target else ''}, found {len(inst)}")
             continue
         addr = inst[0]["addr"]
+        addrs[target] = addr
         r = live.req("find_path_from_gworld", target=addr, max_depth=10, deep=True, container_depth=2)
         steps = r.get("path", r.get("steps", [])) or []
         shape = shape_of(steps)
@@ -242,7 +261,11 @@ def run_once(live, deep_expect, wait_holder_s=60):
 
         offs = chain_offsets(steps)
         if offs is None:
-            print(line + "   (handle path: no CE chain)")
+            if any(tok.endswith("{h}") for tok in want):
+                print(line + "   (handle path: no CE chain)")
+            else:
+                fails.append(f"{target}: no CE chain can be built from steps {steps}")
+                print(line + "   no chain  ** FAIL")
             continue
         leaf = follow(live.read8, gworld, offs)
         chain_txt = "[" + ", ".join(f"0x{o:X}" for o in offs) + "]"
@@ -268,6 +291,10 @@ def run_once(live, deep_expect, wait_holder_s=60):
 
 def launch(exe, extra):
     exe = pathlib.Path(exe)
+    # The package root's <Project>.exe is a bootstrap that starts the real game and may exit: injecting into it
+    # misses the game, and killing it leaves the game running into the next run.
+    if exe.parent.name.lower() != "win64" or exe.parent.parent.name.lower() != "binaries":
+        raise SystemExit(f"--exe must be the game exe under Binaries\\Win64, not {exe}")
     p = subprocess.Popen([str(exe), "-windowed", "-ResX=1280", "-ResY=720", *extra], cwd=str(exe.parent))
     return p
 
@@ -302,9 +329,12 @@ def main():
     all_fails, all_idx = [], []
     if a.pid:
         print(f"run 1/1: pid {a.pid}")
-        f, idx = run_once(Live(a.pid), a.deep_expect)
-        all_fails += f
-        all_idx.append(idx)
+        try:
+            f, idx = run_once(Live(a.pid), a.deep_expect)
+            all_fails += f
+            all_idx.append(idx)
+        except Exception as e:  # noqa: BLE001 -- reported as a FAIL line, as in the --exe loop
+            all_fails.append(f"run 1: {e}")
     else:
         for n in range(1, a.runs + 1):
             p = launch(a.exe, a.game_arg)
@@ -320,7 +350,7 @@ def main():
             except Exception as e:  # noqa: BLE001 -- every failure is reported, and the game is always killed
                 all_fails.append(f"run {n}: {e}")
             finally:
-                subprocess.run(["taskkill", "/PID", str(p.pid), "/F"], capture_output=True)
+                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
                 try:
                     p.wait(timeout=30)
                 except subprocess.TimeoutExpired:

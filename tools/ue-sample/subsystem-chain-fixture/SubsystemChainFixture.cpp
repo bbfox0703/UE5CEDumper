@@ -2,6 +2,7 @@
 #include "SubsystemChainFixture.h"
 
 #include "Engine/World.h"
+#include "GameFramework/GameStateBase.h"
 
 void USCFLedger::SCF_OnPing(int32 Ping)
 {
@@ -60,7 +61,11 @@ void USCFWorldSubsystem::SpawnHolder()
 	}
 
 	// No fixed name: a world that begins play twice in one process must not collide with itself.
-	Holder = World->SpawnActor<ASCFHolder>(ASCFHolder::StaticClass(), FTransform::Identity);
+	// The GameState as Owner puts the holder in a reflected array the World reaches without the
+	// subsystem (see the header's diagram).
+	FActorSpawnParameters Params;
+	Params.Owner = World->GetGameState();
+	Holder = World->SpawnActor<ASCFHolder>(ASCFHolder::StaticClass(), FTransform::Identity, Params);
 	if (Holder == nullptr || Holder->Status == nullptr)
 	{
 		return;
