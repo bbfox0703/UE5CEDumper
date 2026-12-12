@@ -338,6 +338,14 @@ inline void ApplyPayload(nlohmann::json& res, nlohmann::json&& data) {
         res[it.key()] = std::move(it.value());
 }
 
+// [LW-SUBSYSTEM-COLLECTION] Where a walk_instance field row came from, when not from reflection: `guessed` (Guess?
+// read the bytes) and `synthetic` (a native member whose layout the DLL knows). Each key is sent only when true, so the
+// reflected majority of rows carries neither; a lean walk sends them too, because an exporter decides on them.
+inline void PutFieldOrigin(nlohmann::json& field, bool guessed, bool synthetic) {
+    if (guessed) field["guessed"] = true;
+    (void)synthetic;
+}
+
 // Build a success response.
 //
 // `data` is taken BY VALUE deliberately: an lvalue argument costs exactly one copy,

@@ -5463,21 +5463,22 @@ constexpr int32_t kSsBigSlots = 160;                // past the 128 inline alloc
 constexpr int32_t kSsBigMain = 5, kSsBigStale = 6, kSsBigAux = 140;
 constexpr int32_t kSsGiProg = 7;
 
-static uintptr_t g_cSubsystem = 0, g_cMainSub = 0, g_cProgSub = 0, g_cAuxSub = 0, g_cSsWorld = 0, g_cSsGi = 0;
+static uintptr_t g_cSubsystem = 0, g_cMainSub = 0, g_cProgSub = 0, g_cAuxSub = 0, g_cSsWorld = 0, g_cSsGi = 0,
+                 g_cSsWorkshop = 0;
 static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
                  g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
-                 g_ssGiI = 0, g_ssOther = 0;
+                 g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0;
 static uintptr_t g_ssMainA = 0, g_ssProgA = 0, g_ssAuxA = 0, g_ssMainA0 = 0, g_ssMainB = 0, g_ssMainC = 0,
                  g_ssAuxC = 0, g_ssStaleC = 0, g_ssMainD1 = 0, g_ssMainD2 = 0, g_ssProgOther = 0, g_ssMainE = 0,
                  g_ssMainF = 0, g_ssMainH = 0, g_ssMainH0 = 0, g_ssProgI = 0, g_ssAuxI = 0, g_ssMainJ = 0,
-                 g_ssAuxJ = 0, g_ssStaleJ = 0;
+                 g_ssAuxJ = 0, g_ssStaleJ = 0, g_ssMainK = 0;
 // The pool while a case runs: every subsystem, the live ones of each owner ahead of the stale ones.
 static std::vector<uintptr_t> g_ssPool;
 
 static uintptr_t g_ssBufA[3 * kSsSlotWords], g_ssBufB[kSsSlotWords], g_ssBufC[3 * kSsSlotWords],
     g_ssBufD1[kSsSlotWords], g_ssBufD1x[2 * kSsSlotWords], g_ssBufD2[kSsSlotWords], g_ssBufD2x[2 * kSsSlotWords],
     g_ssBufE[kSsSlotWords], g_ssBufF1[kSsSlotWords], g_ssBufF2[kSsSlotWords], g_ssBufH[kSsSlotWords],
-    g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords];
+    g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords];
 static uintptr_t g_ssArrMapBuf[static_cast<size_t>(kSsArrStride) / sizeof(uintptr_t)];
 static uintptr_t g_ssArrBufE[1];
 static uint32_t g_ssBitsJ[(kSsBigSlots + 31) / 32];   // the heap allocation words: what the map really holds
@@ -5531,6 +5532,8 @@ static void BuildSubsysWorld() {
     g_cSsWorld = FxClass("World", g_cObject, kSsOwnerBytes);
     FxSetProps(g_cSsWorld, FxChainFields({ FxObjF("OwningGameInstance", kSsGiAt), FxWeakF("SubRef", kSsWeakAt) }));
     g_cSsGi = FxClass("GameInstance", g_cObject, kSsOwnerBytes);
+    // A game's own object that embeds a collection: derived from no engine owner of subsystems.
+    g_cSsWorkshop = FxClass("Workshop", g_cObject, kSsOwnerBytes);
 
     g_ssWorldA = FxObjBig(g_cSsWorld, "World_SA");
     g_ssWorldA0 = FxObjBig(g_cSsWorld, "World_SA0");
@@ -5546,6 +5549,7 @@ static void BuildSubsysWorld() {
     g_ssWorldJ = FxObjBig(g_cSsWorld, "World_SJ");
     g_ssGiI = FxObjBig(g_cSsGi, "GI_SI");
     g_ssOther = FxObj(g_cObject, "Other_SD2");
+    g_ssWorkshopK = FxObjBig(g_cSsWorkshop, "Workshop_SK");
 
     // Live subsystems first, so each owner's first one -- the one Aura checks the map holds -- is in its map.
     g_ssPool.clear();
@@ -5567,6 +5571,7 @@ static void BuildSubsysWorld() {
     g_ssProgI = SsSub(g_cProgSub, "Prog_SI", g_ssGiI);
     g_ssMainJ = SsSub(g_cMainSub, "Main_SJ", g_ssWorldJ);
     g_ssAuxJ = SsSub(g_cAuxSub, "Aux_SJ", g_ssWorldJ);
+    g_ssMainK = SsSub(g_cMainSub, "Main_SK", g_ssWorkshopK);
     g_ssStaleC = SsSub(g_cProgSub, "Stale_SC", g_ssWorldC);
     g_ssStaleJ = SsSub(g_cProgSub, "Stale_SJ", g_ssWorldJ);
 
@@ -5616,6 +5621,8 @@ static void BuildSubsysWorld() {
     g_ssBitsJ[kSsBigAux / 32] |= 1u << (kSsBigAux % 32);
     FxDefPtr(g_ssWorldJ, kSsAt100 + kSparseSecondaryAt, FxAddr(g_ssBitsJ));
     FxDefI32(g_ssWorldJ, kSsAt100 + kSparseNumFreeAt, kSsBigSlots - 2);
+    // (k) the Workshop's map, one slot.
+    DefSsMap(g_ssWorkshopK, kSsAt100, g_ssBufK, 1, { { 0, g_cMainSub, g_ssMainK } }, 0b1u);
 
     FxSnapshotHeaders();
     FxSnapshotClasses();
@@ -5788,6 +5795,143 @@ static void SubsystemEdges() {
     }
 }
 
+// (k) The Live Walker row for the map: the container crumb a Locate path builds from its step must find a field of the
+// same name at the same offset in the owner's walk, or Back / Refresh on that crumb shows the owner's own grid.
+static constexpr int32_t kSsGuessProbeAt = 0x3C0;   // a value Guess? reads, in a hole away from every map
+static constexpr int32_t kSsGuessProbe = 12345;
+static const Ubel::LiveFieldValue* SsMapRow(const Ubel::InstanceWalkResult& w, int32_t at) {
+    for (const auto& f : w.fields)
+        if (f.offset == at && f.typeName == kMapProperty) return &f;
+    return nullptr;
+}
+static bool SsHasSyntheticRow(const Ubel::InstanceWalkResult& w) {
+    for (const auto& f : w.fields)
+        if (f.synthetic) return true;
+    return false;
+}
+static std::string SsRowStr(const Ubel::LiveFieldValue* f) {
+    if (!f) return "no MapProperty row at the offset";
+    std::string s = FxFmt("'%s' %s off=0x%X size=0x%X synthetic=%d guessed=%d count=%d %s->%s ksz=%d vsz=%d "
+                          "valueAt=0x%X stride=0x%X data=0x%llX elems=%zu",
+                          f->name.c_str(), f->typeName.c_str(), static_cast<unsigned>(f->offset),
+                          static_cast<unsigned>(f->size), f->synthetic ? 1 : 0, f->guessed ? 1 : 0, f->mapCount,
+                          f->mapKeyType.c_str(), f->mapValueType.c_str(), f->mapKeySize, f->mapValueSize,
+                          static_cast<unsigned>(f->mapValueOffset), static_cast<unsigned>(f->mapStride),
+                          static_cast<unsigned long long>(f->mapDataAddr), f->containerElements.size());
+    for (const auto& e : f->containerElements)
+        s += FxFmt("\n      [%d] key=0x%llX (%s) value=0x%llX '%s' (%s)", e.index,
+                   static_cast<unsigned long long>(e.keyPtrAddr), e.keyPtrName.c_str(),
+                   static_cast<unsigned long long>(e.valuePtrAddr), e.valuePtrName.c_str(),
+                   e.valuePtrClassName.c_str());
+    return s;
+}
+static std::string SsGuessedOver(const Ubel::InstanceWalkResult& w, int32_t start, int32_t end, bool& any) {
+    any = false;
+    std::string s;
+    for (const auto& f : w.fields) {
+        if (!f.guessed) continue;
+        const int32_t fEnd = f.offset + (f.size > 0 ? f.size : 1);
+        if (f.offset < end && fEnd > start) {
+            any = true;
+            s += FxFmt(" 0x%X+%d(%s)", static_cast<unsigned>(f.offset), f.size, f.typeName.c_str());
+        }
+    }
+    return s;
+}
+
+static void SubsystemWalkRow() {
+    BuildSubsysWorld();
+
+    // (k1) the row matches the Locate step: name + ".Value", offset, stride, value offset, and the elements.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldA, g_ssMainA);
+        check("EDGE.SUBSYS (k1) control: World_SA reaches Main_SA through the map", SsOneMapStep(r, g_ssMainA, kSsAt100, 2),
+              SsPathStr(r));
+        const auto w = Ubel::WalkInstance(g_ssWorldA, 0, 64, 2, /*fillGaps=*/false);
+        const auto* row = SsMapRow(w, kSsAt100);
+        const bool stepOk = r.found && !r.steps.empty();
+        check("EDGE.SUBSYS (k1) ⭐: World_SA's walk has a synthetic MapProperty row whose name + '.Value' is the step's "
+              "field name, at the step's offset",
+              row && stepOk && row->synthetic && !row->guessed && row->name + ".Value" == r.steps[0].fieldName &&
+                  row->offset == r.steps[0].fieldOffset && row->size == kSparseSetBytes,
+              SsRowStr(row));
+        check("EDGE.SUBSYS (k1): the row's pair layout is the step's -- stride 0x18, value at +8, UClass* -> USubsystem*",
+              row && row->mapStride == kSsStride && row->mapValueOffset == kSsValueAt &&
+                  row->mapKeyType == kClassProperty && row->mapValueType == kObjectProperty &&
+                  row->mapKeySize == kPtrBytes && row->mapValueSize == kPtrBytes && row->mapCount == 3 &&
+                  row->mapDataAddr == FxAddr(g_ssBufA),
+              SsRowStr(row));
+        const bool elems = row && row->containerElements.size() == 3u &&
+                           row->containerElements[2].index == 2 &&
+                           row->containerElements[2].valuePtrAddr == g_ssMainA &&
+                           row->containerElements[2].valuePtrClassName == "BCS_MainGameSubsystem" &&
+                           row->containerElements[2].keyPtrAddr == g_cMainSub &&
+                           row->containerElements[0].valuePtrAddr == g_ssAuxA;
+        check("EDGE.SUBSYS (k1): its elements are the slots -- element 2 is Main_SA, keyed by its class", elems,
+              SsRowStr(row));
+    }
+    // (k2) Guess? lays no row over the map's 0x50 bytes; it still runs elsewhere.
+    {
+        SsBegin();
+        FxPut32(g_ssWorldA, kSsGuessProbeAt, static_cast<uint32_t>(kSsGuessProbe));
+        const auto w = Ubel::WalkInstance(g_ssWorldA, 0, 64, 2, /*fillGaps=*/true);
+        bool overMap = false, overProbe = false;
+        const std::string over = SsGuessedOver(w, kSsAt100, kSsAt100 + kSparseSetBytes, overMap);
+        const std::string probe = SsGuessedOver(w, kSsGuessProbeAt, kSsGuessProbeAt + 4, overProbe);
+        check("EDGE.SUBSYS (k2) control: with Guess? on, a value in another hole is a guessed row", overProbe,
+              FxFmt("fields=%zu", w.fields.size()));
+        check("EDGE.SUBSYS (k2) ⭐: and no guessed row lies over the map's [0x100, 0x150)", !overMap, over);
+        check("EDGE.SUBSYS (k2): the map row is still there", SsMapRow(w, kSsAt100) && SsMapRow(w, kSsAt100)->synthetic,
+              SsRowStr(SsMapRow(w, kSsAt100)));
+    }
+    // (k3) another World, its map elsewhere: the class's remembered 0x100 is checked again and the scan moves on.
+    {
+        SsBegin();
+        const auto w = Ubel::WalkInstance(g_ssWorldB, 0, 64, 2, false);
+        const auto* row = SsMapRow(w, kSsAt200);
+        check("EDGE.SUBSYS (k3): World_SB's walk shows its map at 0x200, one element, Main_SB",
+              row && row->synthetic && row->containerElements.size() == 1u &&
+                  row->containerElements[0].valuePtrAddr == g_ssMainB,
+              SsRowStr(row));
+        check("EDGE.SUBSYS (k3): and no row at World_SA's 0x100", !SsMapRow(w, kSsAt100), SsRowStr(SsMapRow(w, kSsAt100)));
+    }
+    // (k4) no map, no row.
+    {
+        SsBegin();
+        const auto w = Ubel::WalkInstance(g_ssWorldA0, 0, 64, 2, false);
+        check("EDGE.SUBSYS (k4) control: World_SA0 holds no map, and its walk has no synthetic row",
+              !SsHasSyntheticRow(w), FxFmt("fields=%zu", w.fields.size()));
+    }
+    // (k5) the compact-set latch: no sparse array to read, so no row.
+    {
+        SsBegin();
+        DynOff::bCompactSets.store(true);
+        const auto w = Ubel::WalkInstance(g_ssWorldA, 0, 64, 2, false);
+        DynOff::bCompactSets.store(false);
+        check("EDGE.SUBSYS (k5): with the compact-set latch on, World_SA's walk has no synthetic row",
+              !SsHasSyntheticRow(w), SsRowStr(SsMapRow(w, kSsAt100)));
+    }
+    // (k6) a game's own owner: the walk does not scan a class no engine owner is a base of, until a Locate has found
+    // its map.
+    {
+        SsBegin();
+        const auto before = Ubel::WalkInstance(g_ssWorkshopK, 0, 64, 2, false);
+        check("EDGE.SUBSYS (k6): Workshop_SK, never located, has no synthetic row", !SsHasSyntheticRow(before),
+              SsRowStr(SsMapRow(before, kSsAt100)));
+        SsBegin();
+        const auto r = SsLocate(g_ssWorkshopK, g_ssMainK);
+        check("EDGE.SUBSYS (k6) control: Locate reaches Main_SK through Workshop_SK's map",
+              SsOneMapStep(r, g_ssMainK, kSsAt100, 0), SsPathStr(r));
+        const auto after = Ubel::WalkInstance(g_ssWorkshopK, 0, 64, 2, false);
+        const auto* row = SsMapRow(after, kSsAt100);
+        check("EDGE.SUBSYS (k6) ⭐: once located, Workshop_SK's walk shows the map row",
+              row && row->synthetic && row->containerElements.size() == 1u &&
+                  row->containerElements[0].valuePtrAddr == g_ssMainK,
+              SsRowStr(row));
+    }
+}
+
 }  // namespace H2
 
 static void Blocks_H2() {
@@ -5799,6 +5943,7 @@ static void Blocks_H2() {
     H2::SortTieBreak();
     H2::HandleEdges();
     H2::SubsystemEdges();
+    H2::SubsystemWalkRow();
 }
 
 int main() {

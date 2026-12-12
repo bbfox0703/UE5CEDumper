@@ -7589,6 +7589,28 @@ static void Test_Holes_ComputeClassHoles_ArrayDim() {
            Ubel::ComputeClassHoles(ciBad, 0x28, 0x80).size() == 3);
 }
 
+// [LW-SUBSYSTEM-COLLECTION] A native member the walk knows the layout of -- the subsystem map, 0x50 bytes -- is no hole
+// for Guess? to fill, though no reflected field covers it.
+static void Test_Holes_ComputeClassHoles_ExtraOccupied() {
+    ClassInfo ci;
+    ci.PropertiesSize = 0x200;
+    FieldInfo gi; gi.Offset = 0x30; gi.Size = 8; gi.ArrayDim = 1; ci.Fields.push_back(gi);
+
+    const auto plain = Ubel::ComputeClassHoles(ci, 0x28, 0x200, {});
+    EXPECT("extra holes: control -- with no extra interval the map's bytes lie in the trailing hole",
+           plain.size() == 2 && plain[1].start == 0x38 && plain[1].end == 0x200);
+
+    const auto holes = Ubel::ComputeClassHoles(ci, 0x28, 0x200, { { 0x100, 0x150 } });
+    EXPECT("extra holes: the map's [0x100, 0x150) splits the trailing hole", holes.size() == 3);
+    if (holes.size() == 3) {
+        EXPECT_EQ_U64("extra holes: before the map ends at its start", holes[1].end, 0x100);
+        EXPECT_EQ_U64("extra holes: after the map starts at its end", holes[2].start, 0x150);
+        EXPECT_EQ_U64("extra holes: and runs to the class's end", holes[2].end, 0x200);
+    }
+    EXPECT("extra holes: a reflected field and the extra interval both count",
+           Ubel::ComputeClassHoles(ci, 0x28, 0x200, { { 0x38, 0x200 } }).size() == 1);
+}
+
 static void Test_CountContributingClasses() {
     // NOTE: these are unit tests of a pure function, not negative controls. The controls
     // that CAN go red are the C# BuildStatusLine pins.
@@ -10273,6 +10295,27 @@ static void Test_Renge_TryHexToBytes() {
     EXPECT("0x prefix rejected",      !Renge::TryHexToBytes("0xAB", out));
     EXPECT("non-hex letter rejected", !Renge::TryHexToBytes("ZZ", out));
     EXPECT("empty rejected",          !Renge::TryHexToBytes("", out));
+}
+
+// [LW-SUBSYSTEM-COLLECTION] walk_instance's origin keys: each sent only when true, and the two independent -- a
+// synthetic row is not a guessed one, which the UI would refuse to navigate.
+static void Test_Renge_PutFieldOrigin() {
+    std::printf("Test_Renge_PutFieldOrigin\n");
+    const auto put = [](bool guessed, bool synthetic) {
+        nlohmann::json f;
+        f["name"] = "x";
+        Renge::PutFieldOrigin(f, guessed, synthetic);
+        return f;
+    };
+    const auto reflected = put(false, false);
+    EXPECT("origin: a reflected row carries neither key",
+           !reflected.contains("guessed") && !reflected.contains("synthetic") && reflected.size() == 1);
+    const auto synthetic = put(false, true);
+    EXPECT("origin: a synthetic row says so", synthetic.value("synthetic", false) == true);
+    EXPECT("origin: and is not guessed", !synthetic.contains("guessed"));
+    const auto guessed = put(true, false);
+    EXPECT("origin: control -- a guessed row says so, and is not synthetic",
+           guessed.value("guessed", false) == true && !guessed.contains("synthetic"));
 }
 
 // The response/event envelope must survive its payload.
@@ -13930,6 +13973,7 @@ int main() {
     RUN(Test_Holes_FullyCovered);
     RUN(Test_Holes_ClampsOutOfWindow);
     RUN(Test_Holes_ComputeClassHoles_ArrayDim);
+    RUN(Test_Holes_ComputeClassHoles_ExtraOccupied);   // [LW-SUBSYSTEM-COLLECTION] a known native member is no hole
     RUN(Test_CountContributingClasses);
     RUN(Test_IsPlausiblePropertiesSize);
     RUN(Test_GapFillWorkCapIsADifferentQuestion);
@@ -14003,6 +14047,7 @@ int main() {
     RUN(Test_Renge_TryHexToBytes);
     RUN(Test_Renge_InvokeTargetIsExpected);
     RUN(Test_Renge_ApplyPayloadKeepsEnvelope);   // envelope survives its payload
+    RUN(Test_Renge_PutFieldOrigin);              // [LW-SUBSYSTEM-COLLECTION] guessed / synthetic, each only when true
     RUN(Test_Dunste_ShouldCommitCollision);
     RUN(Test_Aura_DescribeSparseDelegateState);
     RUN(Test_Ubel_DescribeUnreadableField);   // [UNREADVAL-2026-09-09] hex, not decimal

@@ -1088,6 +1088,11 @@ struct LiveFieldValue {
 
     // Guess What: true if this field was heuristically guessed (not from UE reflection)
     bool guessed = false;
+
+    // [LW-SUBSYSTEM-COLLECTION] A row no UPROPERTY declares but whose layout is known: an owner's subsystem map, found
+    // by shape. Kept apart from `guessed` because the row is navigable and exportable as a raw offset, where a guessed
+    // row is neither; an SDK or CSX exporter, which lists reflected members, leaves it out.
+    bool synthetic = false;
 };
 
 // TWO different questions, each with its own constant: one shared answer would be
@@ -1268,6 +1273,14 @@ inline std::vector<Interval> ComputeClassHoles(const ClassInfo& ci,
         occupied.push_back({ f.Offset, static_cast<int32_t>(f.Offset + span) });
     }
     return ComputeHoles(occupied, windowStart, windowEnd);
+}
+
+// [LW-SUBSYSTEM-COLLECTION] As above, with `extraOccupied` -- bytes the walk knows the layout of although no reflected
+// field covers them -- taken out of the holes as well, so Guess? never lays guessed rows over a known native member.
+inline std::vector<Interval> ComputeClassHoles(const ClassInfo& ci, int32_t windowStart, int32_t windowEnd,
+                                               const std::vector<Interval>& extraOccupied) {
+    (void)extraOccupied;
+    return ComputeClassHoles(ci, windowStart, windowEnd);
 }
 
 // Normalize a "Guess What" type label (GuessGapTypes emits confidence-suffixed

@@ -1332,6 +1332,16 @@ int32_t FindSubsystemMapOffset(uintptr_t owner, uintptr_t seed = 0);
 bool ReadSubsystemMapSlots(uintptr_t owner, int32_t off, Macht::TSparseArrayView& sa,
                            std::vector<SubsystemSlot>& out);
 
+// FindSubsystemMapOffset for one Live Walker walk of `instance`, whose class is `cls`; -1 when there is no row to show.
+// A walk has no subsystem to check the map against, so it trusts only what a scan without one can tell: the offset
+// remembered for the class (its slots checked again), or a scan when `cls` derives from an engine owner of
+// subsystems. Any other class shows the row once a Locate has found its map. Never a GObjects pass: a walk repeats.
+int32_t SubsystemMapOffsetFor(uintptr_t instance, uintptr_t cls);
+
+// The pair layout of a subsystem map, as the walk row publishes it: the TSetElement stride and the value's offset in it.
+int32_t SubsystemMapPairStride();
+int32_t SubsystemMapValueOffset();
+
 // Identify "class-like" metas. UClass instances have meta-class name "Class",
 // but UE has several UClass subclasses whose own meta is a different string:
 //   * Class                           — regular C++ UClass

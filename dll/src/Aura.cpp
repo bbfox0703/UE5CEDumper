@@ -5480,6 +5480,13 @@ int32_t FindSubsystemMapOffset(uintptr_t owner, uintptr_t seed) {
     return LocateSubsystemMap(owner, seed, slots);
 }
 
+int32_t SubsystemMapOffsetFor(uintptr_t /*instance*/, uintptr_t /*cls*/) {
+    return -1;
+}
+
+int32_t SubsystemMapPairStride() { return SubsystemPairStride(); }
+int32_t SubsystemMapValueOffset() { return SubsystemValueOffset(); }
+
 // The owner's subsystems as Locate edges, ahead of its reflected ones: the BFS keeps the first edge that reaches a
 // node, and this edge is a raw pointer chain, where a reflected weak field to the same subsystem is a handle. Each
 // edge has the shape of a reflected TMap value step, so the path JSON and its readers need nothing new. The slots
