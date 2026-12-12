@@ -246,7 +246,10 @@ public static class CsxExportService
                     && !string.IsNullOrEmpty(field.PtrAddress)
                     && field.PtrAddress != "0x0"
                     && resolvedInstances != null
-                    && resolvedInstances.TryGetValue(field.PtrAddress, out var instanceFields))
+                    && resolvedInstances.TryGetValue(field.PtrAddress, out var instanceFields)
+                    // The shared resolver keeps a walk of only synthetic rows (CE XML shows them); declaring no
+                    // member, it gets no child here, as an empty walk gets none.
+                    && DeclaredOnly(instanceFields).Count > 0)
                 {
                     childStructure = BuildLiveChildStructure(
                         field.PtrClassName, instanceFields, resolvedStructs, resolvedInstances, drilldownDepth - 1, format);
