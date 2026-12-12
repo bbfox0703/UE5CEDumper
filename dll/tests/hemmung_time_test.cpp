@@ -304,6 +304,14 @@ int main() {
     const uintptr_t cWsNegOff = Class("WorldSettingsNegOff", 0, Props({ { "FloatProperty", "TimeDilation", -8, 4 } }), 0x38);
     const uintptr_t cWsCurve = Class("WorldSettingsCurve", 0,
                                      Props({ { "ObjectProperty", "TimeDilationCurve", 0x30, 8 } }), 0x38);
+    // Classes whose only candidate is not the lever's own float: a field that merely contains the name, and the
+    // exact name reflected as something that is no float or double.
+    const uintptr_t cWsMatOnly = Class("WorldSettingsMatineeOnly", 0,
+                                       Props({ { "FloatProperty", "MatineeTimeDilation", kMatinee, 4 } }), 0x38);
+    const uintptr_t cWsIntTd = Class("WorldSettingsIntTd", 0, Props({ { "IntProperty", "TimeDilation", kTimeDil, 4 } }), 0x38);
+    const uintptr_t cWsByteTd = Class("WorldSettingsByteTd", 0, Props({ { "ByteProperty", "TimeDilation", kTimeDil, 1 } }), 0x38);
+    const uintptr_t cPawnNear = Class("PawnNearName", 0,
+                                      Props({ { "FloatProperty", "CustomTimeDilationScale", kCustomTd, 4 } }), 0x68);
     // A controller whose class has a Pawn and no AcknowledgedPawn.
     const uintptr_t cPcNoAck = Class("PlayerControllerNoAck", 0, Props({ { "ObjectProperty", "Pawn", kPawnPtr, 8 },
                                                                      { "ObjectProperty", "Player", kPlayer, 8 } }), 0x48);
@@ -872,6 +880,71 @@ int main() {
         if (ro) UnmapViewOfFile(reinterpret_cast<void*>(ro));
         if (rw) UnmapViewOfFile(reinterpret_cast<void*>(rw));
         if (sec) CloseHandle(sec);
+    }
+
+    {   blk("FIELD - only the lever's own field, reflected as a float or a double, is held");
+        struct Case { uintptr_t cls; const char* name; };
+        const Case worldCases[] = { { cWsMatOnly, "WorldSettingsMatineeOnly_0" }, { cWsIntTd, "WorldSettingsIntTd_0" },
+                                    { cWsByteTd, "WorldSettingsByteTd_0" } };
+        for (const Case& c : worldCases) {
+            const uintptr_t o = Obj(c.cls, c.name);
+            resetWs(o, 0.8f);
+            PutP(level, kWsPtr, o);
+            const int32_t rc = SetDilation(G, 0.5);
+            check((std::string("FIELD ⭐: ") + c.name + " -- TR_ERR_REFLECT, and nothing written").c_str(),
+                  rc == TR_ERR_REFLECT && GetF(o, kMatinee) == 1.0f && GetF(o, kTimeDil) == 0.8f
+                  && Get32(o, kAfterTd) == 0x5A5A5A5A, num(rc));
+        }
+        PutP(level, kWsPtr, ws);
+        const uintptr_t nearPawn = Obj(cPawnNear, "PawnNearName_0");
+        resetPawn(nearPawn, 0.8f);
+        PutP(pc, kPawnPtr, nearPawn);
+        const int32_t rcNear = SetDilation(P, 2.0);
+        check("FIELD ⭐: a pawn whose only float merely contains CustomTimeDilation -- TR_ERR_REFLECT, and nothing written",
+              rcNear == TR_ERR_REFLECT && GetF(nearPawn, kCustomTd) == 0.8f, num(rcNear));
+        PutP(pc, kPawnPtr, hero);
+        Snapshot s;
+        GetSnapshot(s);
+        check("FIELD: no lever was left held", !s.dils[G].active && !s.dils[P].active);
+    }
+
+    {   blk("VALUE - a request that is not a finite number is refused, and a hold already made is kept");
+        PutF(ws, kTimeDil, 1.0f);
+        const double bad[] = { std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+                               -std::numeric_limits<double>::infinity() };
+        const char* badName[] = { "NaN", "+inf", "-inf" };
+        DilationInfo d;
+        for (int i = 0; i < 3; ++i) {
+            const int32_t rc = SetDilation(G, bad[i]);
+            GetDilation(G, d);
+            check((std::string("VALUE ⭐: ") + badName[i] + " -- TR_ERR_REFLECT, nothing written, nothing held").c_str(),
+                  rc == TR_ERR_REFLECT && GetF(ws, kTimeDil) == 1.0f && !d.active, num(rc) + " / " + num(GetF(ws, kTimeDil)));
+        }
+        check("VALUE: held at 0.5", SetDilation(G, 0.5) == 1);
+        const int32_t rcNan = SetDilation(G, std::numeric_limits<double>::quiet_NaN());
+        GetDilation(G, d);
+        check("VALUE ⭐: a NaN on a held lever is refused and the hold is unchanged",
+              rcNan == TR_ERR_REFLECT && d.active && d.value == 0.5 && GetF(ws, kTimeDil) == 0.5f, num(rcNan));
+        reset(G);
+    }
+
+    {   blk("OWNERGAP - a reset before the worker has met a new owner leaves that owner as the game set it");
+        PutF(ws, kTimeDil, 0.8f);
+        check("OWNERGAP: held", SetDilation(G, 0.5) == 1);
+        g_initInProgress.store(true);   // the worker does not tick: the reset is the first to meet the new owner
+        settle();
+        const uintptr_t ws3 = Obj(cWs, "WorldSettings_3");
+        resetWs(ws3, 0.6f);
+        PutP(level, kWsPtr, ws3);
+        const int32_t rc = ResetDilation(G);
+        DilationInfo d;
+        GetDilation(G, d);
+        check("OWNERGAP ⭐: the new settings keep their own 0.6, not the old settings' base 0.8",
+              rc == TR_OK && GetF(ws3, kTimeDil) == 0.6f, num(GetF(ws3, kTimeDil)));
+        check("OWNERGAP: ...and the hold is released", !d.active && d.value == 1.0 && d.base == 1.0);
+        g_initInProgress.store(false);
+        PutP(level, kWsPtr, ws);
+        PutF(ws, kTimeDil, 1.0f);
     }
 
     {   blk("SHUTDOWN - no worker is started once teardown has begun; StopWorker is safe to repeat");
