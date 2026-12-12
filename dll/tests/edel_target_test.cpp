@@ -5472,7 +5472,9 @@ static uintptr_t g_cSsKeepN = 0, g_cSsEntry = 0, g_ssKeepN = 0, g_ssMainN = 0, g
 static uintptr_t g_cSsKeepR = 0, g_ssKeepR = 0, g_ssKeepR0 = 0, g_ssMainR = 0, g_ssMainR0 = 0;
 constexpr const char* kSsReflMap = "Registry";   // KeepR's reflected TMap<UClass*, USubsystem*>
 // Two owners of one class, so the first one's Locate leaves an offset remembered for the second's: (p).
-static uintptr_t g_cSsKeepP = 0, g_ssKeepP1 = 0, g_ssKeepP2 = 0, g_ssMainP1 = 0, g_ssMainP2 = 0, g_ssGhostP2 = 0;static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
+static uintptr_t g_cSsKeepP = 0, g_ssKeepP1 = 0, g_ssKeepP2 = 0, g_ssMainP1 = 0, g_ssMainP2 = 0, g_ssGhostP2 = 0;
+// One owner with two collections: (q).
+static uintptr_t g_cSsKeepQ = 0, g_ssKeepQ = 0, g_ssMainQ = 0, g_ssProgQ = 0;static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
                  g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
                  g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0, g_ssWorldL = 0;
 static uintptr_t g_ssMainA = 0, g_ssProgA = 0, g_ssAuxA = 0, g_ssMainA0 = 0, g_ssMainB = 0, g_ssMainC = 0,
@@ -5488,7 +5490,8 @@ static uintptr_t g_ssBufA[3 * kSsSlotWords], g_ssBufB[kSsSlotWords], g_ssBufC[3 
     g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords],
     g_ssBufRaw[kSsSlotWords], g_ssBufL[kSsSlotWords], g_ssBufM[kSsSlotWords], g_ssBufMx[kSsSlotWords],
     g_ssBufN[kSsSlotWords], g_ssBufNx[2 * kSsSlotWords], g_ssBufR[kSsSlotWords], g_ssBufRr[kSsSlotWords],
-    g_ssBufR0r[kSsSlotWords], g_ssBufP1[kSsSlotWords], g_ssBufP2[kSsSlotWords], g_ssBufP2x[kSsSlotWords];
+    g_ssBufR0r[kSsSlotWords], g_ssBufP1[kSsSlotWords], g_ssBufP2[kSsSlotWords], g_ssBufP2x[kSsSlotWords],
+    g_ssBufQ1[kSsSlotWords], g_ssBufQ2[kSsSlotWords];
 static uintptr_t g_ssArrMapBuf[static_cast<size_t>(kSsArrStride) / sizeof(uintptr_t)];
 static uintptr_t g_ssArrBufE[1];
 static uint32_t g_ssBitsJ[(kSsBigSlots + 31) / 32];   // the heap allocation words: what the map really holds
@@ -5586,6 +5589,9 @@ static void BuildSubsysWorld() {
     g_ssKeepP2 = FxObjBig(g_cSsKeepP, "Keep_SP2");
     // Keep_SP2's subsystem by every per-slot read, but no object of the pool, as Ghost_SM is.
     g_ssGhostP2 = FxObj(g_cMainSub, "Ghost_SP2", g_ssKeepP2);
+    // An owner that embeds two collections, each holding a live subsystem of its own.
+    g_cSsKeepQ = FxClass("KeepQ", g_cObject, kSsOwnerBytes);
+    g_ssKeepQ = FxObjBig(g_cSsKeepQ, "Keep_SQ");
 
     // Stale_SL first of all, so a subsystem that left World_SL's collection is the first of the World's subsystems in
     // GObjects order -- as a freed index that a later object reused puts it: (l). Then every owner's live subsystems,
@@ -5619,6 +5625,8 @@ static void BuildSubsysWorld() {
     g_ssMainRaw = SsSub(g_cMainSub, "Main_SK7", g_ssRawK);
     g_ssMainP1 = SsSub(g_cMainSub, "Main_SP1", g_ssKeepP1);
     g_ssMainP2 = SsSub(g_cMainSub, "Main_SP2", g_ssKeepP2);
+    g_ssMainQ = SsSub(g_cMainSub, "Main_SQ", g_ssKeepQ);
+    g_ssProgQ = SsSub(g_cProgSub, "Prog_SQ", g_ssKeepQ);
     g_ssStaleC = SsSub(g_cProgSub, "Stale_SC", g_ssWorldC);
     g_ssStaleJ = SsSub(g_cProgSub, "Stale_SJ", g_ssWorldJ);
 
@@ -5692,6 +5700,9 @@ static void BuildSubsysWorld() {
     DefSsMap(g_ssKeepP1, kSsAt100, g_ssBufP1, 1, { { 0, g_cMainSub, g_ssMainP1 } }, 0b1u);
     DefSsMap(g_ssKeepP2, kSsAt300, g_ssBufP2, 1, { { 0, g_cMainSub, g_ssMainP2 } }, 0b1u);
     DefSsMap(g_ssKeepP2, kSsAt100, g_ssBufP2x, 1, { { 0, g_cMainSub, g_ssGhostP2 } }, 0b1u);
+    // (q) two genuine collections: Main_SQ's map at 0x100, Prog_SQ's at 0x300.
+    DefSsMap(g_ssKeepQ, kSsAt100, g_ssBufQ1, 1, { { 0, g_cMainSub, g_ssMainQ } }, 0b1u);
+    DefSsMap(g_ssKeepQ, kSsAt300, g_ssBufQ2, 1, { { 0, g_cProgSub, g_ssProgQ } }, 0b1u);
 
     FxSnapshotHeaders();
     FxSnapshotClasses();
@@ -5930,6 +5941,29 @@ static void SubsystemEdges() {
         check("EDGE.SUBSYS (p) ⭐: Keep_SP2's decoy at the remembered 0x100, holding only Ghost_SP2, is passed over -- "
               "Keep_SP2 reaches Main_SP2 through its map at 0x300, element 0",
               SsOneMapStep(r, g_ssMainP2, kSsAt300, 0), SsPathStr(r));
+    }
+    // (q) an owner that really embeds two collections, every subsystem in them live and pooled: both maps qualify, so
+    // the owner gets no subsystem edge at all rather than a guess between them.
+    {
+        SsBegin();
+        const int32_t off = Aura::FindSubsystemMapOffset(g_ssKeepQ, { g_ssMainQ, g_ssProgQ });
+        check("EDGE.SUBSYS (q) ⭐: Keep_SQ's two genuine maps (0x100 Main_SQ, 0x300 Prog_SQ) refuse the offset",
+              off == -1, FxFmt("%d", off));
+        const auto hasSubsysStep = [](const Aura::GraphPathResult& r) {
+            for (const auto& st : r.steps)
+                if (st.fieldName == kSubsysField) return true;
+            return false;
+        };
+        const auto main = SsLocate(g_ssKeepQ, g_ssMainQ);
+        check("EDGE.SUBSYS (q): and Main_SQ is not reached, through no subsystem step",
+              !main.found && !hasSubsysStep(main), SsPathStr(main));
+        SsBegin();
+        const auto prog = SsLocate(g_ssKeepQ, g_ssProgQ);
+        check("EDGE.SUBSYS (q): nor Prog_SQ", !prog.found && !hasSubsysStep(prog), SsPathStr(prog));
+        // Last: a hit is remembered for the class, and the remembered 0x100 would then answer the asks above.
+        const int32_t alone = Aura::FindSubsystemMapOffset(g_ssKeepQ, { g_ssMainQ });
+        check("EDGE.SUBSYS (q) control: asked with Main_SQ alone, only its map holds a known subsystem -- 0x100",
+              alone == kSsAt100, FxFmt("%d", alone));
     }
 }
 
