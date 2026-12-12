@@ -899,6 +899,12 @@ int main() {
         check("INACTIVE ⭐: the game's jump, gravity scale and direction are left alone",
               GetF(cmc, kJump) == 500.0f && GetF(cmc, kGrav) == 0.5f && dirIs(cmc, 0, 1, 0) && warnsSince(w0, "re-asserted knob(s)") == 0,
               num(GetF(cmc, kJump)) + " / " + num(GetF(cmc, kGrav)) + " / " + dirStr(cmc));
+        PutF(cmc, kJump, 450.0f);   // a second change, after the worker has seen the first
+        PutF(cmc, kGrav, 0.75f);
+        settle();
+        check("INACTIVE ⭐: ...and a second change too -- nothing holds the first one",
+              GetF(cmc, kJump) == 450.0f && GetF(cmc, kGrav) == 0.75f && warnsSince(w0, "re-asserted knob(s)") == 0,
+              num(GetF(cmc, kJump)) + " / " + num(GetF(cmc, kGrav)));
         reset(W);
         resetCmc(cmc, 600.0f, 1.0f, 420.0f);
     }
@@ -1006,9 +1012,10 @@ int main() {
 
     {   blk("DIRBASE - a captured direction that is no direction is replaced by straight down");
         const float nanF = std::numeric_limits<float>::quiet_NaN();
-        const float badDir[][3] = { { 0, 0, 0 }, { nanF, 0, -1 } };
-        const char* badName[] = { "(0,0,0)", "(NaN,0,-1)" };
-        for (int i = 0; i < 2; ++i) {
+        const float infF = std::numeric_limits<float>::infinity();
+        const float badDir[][3] = { { 0, 0, 0 }, { nanF, 0, -1 }, { infF, 0, -1 } };
+        const char* badName[] = { "(0,0,0)", "(NaN,0,-1)", "(inf,0,-1)" };
+        for (int i = 0; i < 3; ++i) {
             setDir(cmc, badDir[i][0], badDir[i][1], badDir[i][2]);
             const size_t w0 = warnCount();
             check((std::string("DIRBASE: held over ") + badName[i]).c_str(), SetGravityDirection(1, 0, 0) == 1 && dirIs(cmc, 1, 0, 0));
