@@ -5467,18 +5467,19 @@ static uintptr_t g_cSubsystem = 0, g_cMainSub = 0, g_cProgSub = 0, g_cAuxSub = 0
                  g_cSsWorkshop = 0;
 static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
                  g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
-                 g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0;
+                 g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0;
 static uintptr_t g_ssMainA = 0, g_ssProgA = 0, g_ssAuxA = 0, g_ssMainA0 = 0, g_ssMainB = 0, g_ssMainC = 0,
                  g_ssAuxC = 0, g_ssStaleC = 0, g_ssMainD1 = 0, g_ssMainD2 = 0, g_ssProgOther = 0, g_ssMainE = 0,
                  g_ssMainF = 0, g_ssMainH = 0, g_ssMainH0 = 0, g_ssProgI = 0, g_ssAuxI = 0, g_ssMainJ = 0,
-                 g_ssAuxJ = 0, g_ssStaleJ = 0, g_ssMainK = 0;
+                 g_ssAuxJ = 0, g_ssStaleJ = 0, g_ssMainK = 0, g_ssMainRaw = 0;
 // The pool while a case runs: every subsystem, the live ones of each owner ahead of the stale ones.
 static std::vector<uintptr_t> g_ssPool;
 
 static uintptr_t g_ssBufA[3 * kSsSlotWords], g_ssBufB[kSsSlotWords], g_ssBufC[3 * kSsSlotWords],
     g_ssBufD1[kSsSlotWords], g_ssBufD1x[2 * kSsSlotWords], g_ssBufD2[kSsSlotWords], g_ssBufD2x[2 * kSsSlotWords],
     g_ssBufE[kSsSlotWords], g_ssBufF1[kSsSlotWords], g_ssBufF2[kSsSlotWords], g_ssBufH[kSsSlotWords],
-    g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords];
+    g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords],
+    g_ssBufRaw[kSsSlotWords];
 static uintptr_t g_ssArrMapBuf[static_cast<size_t>(kSsArrStride) / sizeof(uintptr_t)];
 static uintptr_t g_ssArrBufE[1];
 static uint32_t g_ssBitsJ[(kSsBigSlots + 31) / 32];   // the heap allocation words: what the map really holds
@@ -5550,6 +5551,7 @@ static void BuildSubsysWorld() {
     g_ssGiI = FxObjBig(g_cSsGi, "GI_SI");
     g_ssOther = FxObj(g_cObject, "Other_SD2");
     g_ssWorkshopK = FxObjBig(g_cSsWorkshop, "Workshop_SK");
+    g_ssRawK = FxObjBig(g_cSsWorld, "World_SK7");
 
     // Live subsystems first, so each owner's first one -- the one Aura checks the map holds -- is in its map.
     g_ssPool.clear();
@@ -5572,6 +5574,7 @@ static void BuildSubsysWorld() {
     g_ssMainJ = SsSub(g_cMainSub, "Main_SJ", g_ssWorldJ);
     g_ssAuxJ = SsSub(g_cAuxSub, "Aux_SJ", g_ssWorldJ);
     g_ssMainK = SsSub(g_cMainSub, "Main_SK", g_ssWorkshopK);
+    g_ssMainRaw = SsSub(g_cMainSub, "Main_SK7", g_ssRawK);
     g_ssStaleC = SsSub(g_cProgSub, "Stale_SC", g_ssWorldC);
     g_ssStaleJ = SsSub(g_cProgSub, "Stale_SJ", g_ssWorldJ);
 
@@ -5623,6 +5626,8 @@ static void BuildSubsysWorld() {
     FxDefI32(g_ssWorldJ, kSsAt100 + kSparseNumFreeAt, kSsBigSlots - 2);
     // (k) the Workshop's map, one slot.
     DefSsMap(g_ssWorkshopK, kSsAt100, g_ssBufK, 1, { { 0, g_cMainSub, g_ssMainK } }, 0b1u);
+    // (k7) a World whose header a case blanks, so the walk reads its bytes as a raw struct.
+    DefSsMap(g_ssRawK, kSsAt100, g_ssBufRaw, 1, { { 0, g_cMainSub, g_ssMainRaw } }, 0b1u);
 
     FxSnapshotHeaders();
     FxSnapshotClasses();
@@ -5929,6 +5934,19 @@ static void SubsystemWalkRow() {
               row && row->synthetic && row->containerElements.size() == 1u &&
                   row->containerElements[0].valuePtrAddr == g_ssMainK,
               SsRowStr(row));
+    }
+    // (k7) a raw-struct walk -- bytes walked under a class they do not carry, the way a container element is walked --
+    // is no object, so no collection: the row is for a UObject only, whatever the bytes hold.
+    {
+        SsBegin();
+        const auto asObject = Ubel::WalkInstance(g_ssRawK, 0, 64, 2, false);
+        check("EDGE.SUBSYS (k7) control: walked as the World it is, World_SK7 shows its map row",
+              SsMapRow(asObject, kSsAt100) && SsMapRow(asObject, kSsAt100)->synthetic,
+              SsRowStr(SsMapRow(asObject, kSsAt100)));
+        FxSetClass(g_ssRawK, 0);   // put back by the next reset, from the snapshot of the headers
+        const auto asRaw = Ubel::WalkInstance(g_ssRawK, g_cSsWorld, 64, 2, false);
+        check("EDGE.SUBSYS (k7) ⭐: walked as raw struct bytes under the World class, it shows no synthetic row",
+              !SsHasSyntheticRow(asRaw), SsRowStr(SsMapRow(asRaw, kSsAt100)));
     }
 }
 
