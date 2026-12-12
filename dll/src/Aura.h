@@ -1295,21 +1295,23 @@ struct SubsystemSlot {
 //     class would pass the first two tests;
 //   * every slot passes, and there is at least one: one misread slot means a wrong layout, not a partial match, and
 //     an owner of 0 matches nothing;
-//   * with a non-zero `seed` (a live subsystem whose Outer is the owner), the map holds it.
+//   * with a non-empty `known` (the objects of the pool that are subsystems outered to the owner), the map holds at
+//     least one of them.
 // The reads are the caller's, so the rule runs here against plain functions.
 template <class ClassOf, class OuterOf, class IsSubsystemClass>
-inline bool SubsystemMapSlotsMatch(const std::vector<SubsystemSlot>& slots, uintptr_t owner, uintptr_t seed,
-                                   ClassOf&& classOf, OuterOf&& outerOf, IsSubsystemClass&& isSubsystemClass) {
+inline bool SubsystemMapSlotsMatch(const std::vector<SubsystemSlot>& slots, uintptr_t owner,
+                                   const std::vector<uintptr_t>& known, ClassOf&& classOf, OuterOf&& outerOf,
+                                   IsSubsystemClass&& isSubsystemClass) {
     if (slots.empty() || !owner) return false;
-    bool holdsSeed = (seed == 0);
+    bool holdsKnown = known.empty();
     for (const SubsystemSlot& s : slots) {
         if (!s.key || !s.value) return false;
         if (classOf(s.value) != s.key) return false;
         if (outerOf(s.value) != owner) return false;
         if (!isSubsystemClass(s.key)) return false;
-        if (s.value == seed) holdsSeed = true;
+        if (!known.empty() && s.value == known.front()) holdsKnown = true;
     }
-    return holdsSeed;
+    return holdsKnown;
 }
 
 // === Subsystem collections === [LW-SUBSYSTEM-COLLECTION]
@@ -1320,11 +1322,11 @@ inline bool SubsystemMapSlotsMatch(const std::vector<SubsystemSlot>& slots, uint
 
 // The byte offset, inside `owner`, of its subsystem collection's map; -1 to refuse. The candidates are the 8-aligned
 // offsets in the owner class's unreflected bytes (a reflected TMap is an edge already), and the answer is the one
-// offset whose allocated slots pass SubsystemMapSlotsMatch -- with `seed`, a live subsystem whose Outer is `owner`,
-// when one is given. No candidate, or more than one, refuses: a guessed offset would publish a wrong chain. A class's
-// answer is remembered, and every use checks the slots at it again before trusting it, so an address another class
-// has since taken is scanned afresh. A compact-set build has no sparse array to read and always refuses.
-int32_t FindSubsystemMapOffset(uintptr_t owner, uintptr_t seed = 0);
+// offset whose allocated slots pass SubsystemMapSlotsMatch -- holding one of `known`, the subsystems outered to
+// `owner`, when any are given. No candidate, or more than one, refuses: a guessed offset would publish a wrong chain. A
+// class's answer is remembered, and every use checks the slots at it again before trusting it, so an address another
+// class has since taken is scanned afresh. A compact-set build has no sparse array to read and always refuses.
+int32_t FindSubsystemMapOffset(uintptr_t owner, const std::vector<uintptr_t>& known = {});
 
 // The allocated slots of the subsystem map at `owner` + `off`, in sparse-index order, with the sparse array's header
 // in `sa`. A free slot is never listed, whatever its bytes hold: only its allocation bit decides. False when the

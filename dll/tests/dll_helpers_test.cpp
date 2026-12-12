@@ -4486,6 +4486,7 @@ namespace {
 constexpr uintptr_t kSsOwner = 0x1000, kSsOtherOwner = 0x2000;
 constexpr uintptr_t kSsMainCls = 0x100, kSsProgCls = 0x200, kSsActorCls = 0x300;   // Actor is no subsystem class
 constexpr uintptr_t kSsMain = 0x5000, kSsProg = 0x6000, kSsForeign = 0x7000, kSsActor = 0x8000;
+constexpr uintptr_t kSsStale = 0x9000;   // left its collection, still outered to the owner until GC collects it
 
 struct SsObj { uintptr_t cls; uintptr_t outer; };
 const std::map<uintptr_t, SsObj>& SsObjects() {
@@ -4494,14 +4495,16 @@ const std::map<uintptr_t, SsObj>& SsObjects() {
         { kSsProg,    { kSsProgCls,  kSsOwner } },
         { kSsForeign, { kSsProgCls,  kSsOtherOwner } },   // a subsystem of another owner
         { kSsActor,   { kSsActorCls, kSsOwner } },        // keyed by its own class, but no subsystem
+        { kSsStale,   { kSsProgCls,  kSsOwner } },
     };
     return objs;
 }
 
-bool SsMatch(const std::vector<Aura::SubsystemSlot>& slots, uintptr_t owner = kSsOwner, uintptr_t seed = 0) {
+bool SsMatch(const std::vector<Aura::SubsystemSlot>& slots, uintptr_t owner = kSsOwner,
+             const std::vector<uintptr_t>& known = {}) {
     const auto& objs = SsObjects();
     return Aura::SubsystemMapSlotsMatch(
-        slots, owner, seed,
+        slots, owner, known,
         [&](uintptr_t o) { const auto it = objs.find(o); return it == objs.end() ? uintptr_t{0} : it->second.cls; },
         [&](uintptr_t o) { const auto it = objs.find(o); return it == objs.end() ? uintptr_t{0} : it->second.outer; },
         [](uintptr_t cls) { return cls == kSsMainCls || cls == kSsProgCls; });
@@ -4531,9 +4534,16 @@ static void Test_SubsystemMapSlotsMatch() {
     EXPECT("subsys map: a key that is no subsystem class refuses the map",
            !SsMatch({ main, SubsystemSlot{ 5, kSsActorCls, kSsActor } }));
 
-    EXPECT("subsys map: a seed the map does not hold refuses it", !SsMatch({ main }, kSsOwner, kSsProg));
-    EXPECT("subsys map: a seed the map holds keeps it", SsMatch({ main, prog }, kSsOwner, kSsProg));
-    EXPECT("subsys map: no seed asks for none", SsMatch({ main }, kSsOwner, 0));
+    EXPECT("subsys map: a map holding none of the owner's known subsystems refuses it",
+           !SsMatch({ main }, kSsOwner, { kSsProg }));
+    EXPECT("subsys map: a map holding a known subsystem keeps it", SsMatch({ main, prog }, kSsOwner, { kSsProg }));
+    EXPECT("subsys map: no known subsystem asks for none", SsMatch({ main }, kSsOwner, {}));
+    // A subsystem removed from its collection keeps its Outer until GC, and can come first in GObjects order: the map
+    // holds the live one, not it.
+    EXPECT("subsys map: a map holding any one known subsystem keeps it, the first known one absent",
+           SsMatch({ main }, kSsOwner, { kSsStale, kSsMain }));
+    EXPECT("subsys map: control -- holding none of them, not even the stale one, refuses it",
+           !SsMatch({ main }, kSsOwner, { kSsStale }));
 }
 
 // IsReflectionMetaClass: the Object Tree "Instances only" server-side gate. MUST match

@@ -5467,11 +5467,11 @@ static uintptr_t g_cSubsystem = 0, g_cMainSub = 0, g_cProgSub = 0, g_cAuxSub = 0
                  g_cSsWorkshop = 0;
 static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
                  g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
-                 g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0;
+                 g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0, g_ssWorldL = 0;
 static uintptr_t g_ssMainA = 0, g_ssProgA = 0, g_ssAuxA = 0, g_ssMainA0 = 0, g_ssMainB = 0, g_ssMainC = 0,
                  g_ssAuxC = 0, g_ssStaleC = 0, g_ssMainD1 = 0, g_ssMainD2 = 0, g_ssProgOther = 0, g_ssMainE = 0,
                  g_ssMainF = 0, g_ssMainH = 0, g_ssMainH0 = 0, g_ssProgI = 0, g_ssAuxI = 0, g_ssMainJ = 0,
-                 g_ssAuxJ = 0, g_ssStaleJ = 0, g_ssMainK = 0, g_ssMainRaw = 0;
+                 g_ssAuxJ = 0, g_ssStaleJ = 0, g_ssMainK = 0, g_ssMainRaw = 0, g_ssMainL = 0, g_ssStaleL = 0;
 // The pool while a case runs: every subsystem, the live ones of each owner ahead of the stale ones.
 static std::vector<uintptr_t> g_ssPool;
 
@@ -5479,7 +5479,7 @@ static uintptr_t g_ssBufA[3 * kSsSlotWords], g_ssBufB[kSsSlotWords], g_ssBufC[3 
     g_ssBufD1[kSsSlotWords], g_ssBufD1x[2 * kSsSlotWords], g_ssBufD2[kSsSlotWords], g_ssBufD2x[2 * kSsSlotWords],
     g_ssBufE[kSsSlotWords], g_ssBufF1[kSsSlotWords], g_ssBufF2[kSsSlotWords], g_ssBufH[kSsSlotWords],
     g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords],
-    g_ssBufRaw[kSsSlotWords];
+    g_ssBufRaw[kSsSlotWords], g_ssBufL[kSsSlotWords];
 static uintptr_t g_ssArrMapBuf[static_cast<size_t>(kSsArrStride) / sizeof(uintptr_t)];
 static uintptr_t g_ssArrBufE[1];
 static uint32_t g_ssBitsJ[(kSsBigSlots + 31) / 32];   // the heap allocation words: what the map really holds
@@ -5552,9 +5552,14 @@ static void BuildSubsysWorld() {
     g_ssOther = FxObj(g_cObject, "Other_SD2");
     g_ssWorkshopK = FxObjBig(g_cSsWorkshop, "Workshop_SK");
     g_ssRawK = FxObjBig(g_cSsWorld, "World_SK7");
+    g_ssWorldL = FxObjBig(g_cSsWorld, "World_SL");
 
-    // Live subsystems first, so each owner's first one -- the one Aura checks the map holds -- is in its map.
+    // Stale_SL first of all, so a subsystem that left World_SL's collection is the first of the World's subsystems in
+    // GObjects order -- as a freed index that a later object reused puts it: (l). Then every owner's live subsystems,
+    // and the other stale ones last.
     g_ssPool.clear();
+    g_ssStaleL = SsSub(g_cProgSub, "Stale_SL", g_ssWorldL);
+    g_ssMainL = SsSub(g_cMainSub, "Main_SL", g_ssWorldL);
     g_ssAuxA = SsSub(g_cAuxSub, "Aux_SA", g_ssWorldA);
     g_ssProgA = SsSub(g_cProgSub, "Prog_SA", g_ssWorldA);
     g_ssMainA = SsSub(g_cMainSub, "Main_SA", g_ssWorldA);
@@ -5628,6 +5633,8 @@ static void BuildSubsysWorld() {
     DefSsMap(g_ssWorkshopK, kSsAt100, g_ssBufK, 1, { { 0, g_cMainSub, g_ssMainK } }, 0b1u);
     // (k7) a World whose header a case blanks, so the walk reads its bytes as a raw struct.
     DefSsMap(g_ssRawK, kSsAt100, g_ssBufRaw, 1, { { 0, g_cMainSub, g_ssMainRaw } }, 0b1u);
+    // (l) World_SL's map holds Main_SL only; Stale_SL, still outered to the World, is in no map.
+    DefSsMap(g_ssWorldL, kSsAt300, g_ssBufL, 1, { { 0, g_cMainSub, g_ssMainL } }, 0b1u);
 
     FxSnapshotHeaders();
     FxSnapshotClasses();
@@ -5685,9 +5692,9 @@ static void SubsystemEdges() {
         check("EDGE.SUBSYS (a) ⭐: World_SA reaches Main_SA in one step -- '(SubsystemCollection).Value' MapProperty at "
               "0x100, element 2, stride 0x18, value at +8, no handle",
               SsOneMapStep(r, g_ssMainA, kSsAt100, 2), SsPathStr(r));
-        check("EDGE.SUBSYS (a): the map's offset is 0x100", Aura::FindSubsystemMapOffset(g_ssWorldA, g_ssMainA) ==
+        check("EDGE.SUBSYS (a): the map's offset is 0x100", Aura::FindSubsystemMapOffset(g_ssWorldA, { g_ssMainA }) ==
                                                                 kSsAt100,
-              FxFmt("%d", Aura::FindSubsystemMapOffset(g_ssWorldA, g_ssMainA)));
+              FxFmt("%d", Aura::FindSubsystemMapOffset(g_ssWorldA, { g_ssMainA })));
     }
     // (b) another World of the class, its map at 0x200: the offset the class gave before is read again, and moved on.
     {
@@ -5735,8 +5742,8 @@ static void SubsystemEdges() {
         const auto r = SsLocate(g_ssWorldF, g_ssMainF);
         check("EDGE.SUBSYS (f) ⭐: two shape-valid maps (0x180, 0x380) refuse -- Main_SF is not reachable", !r.found,
               SsPathStr(r));
-        check("EDGE.SUBSYS (f): and the offset is refused", Aura::FindSubsystemMapOffset(g_ssWorldF, g_ssMainF) == -1,
-              FxFmt("%d", Aura::FindSubsystemMapOffset(g_ssWorldF, g_ssMainF)));
+        check("EDGE.SUBSYS (f): and the offset is refused", Aura::FindSubsystemMapOffset(g_ssWorldF, { g_ssMainF }) == -1,
+              FxFmt("%d", Aura::FindSubsystemMapOffset(g_ssWorldF, { g_ssMainF })));
     }
     // (g) a compact-set build: no sparse array to read, so no edge -- even at an offset the class gave before.
     {
@@ -5747,7 +5754,7 @@ static void SubsystemEdges() {
         SsBegin();
         DynOff::bCompactSets.store(true);
         const auto r = SsLocate(g_ssWorldA, g_ssMainA);
-        const int32_t off = Aura::FindSubsystemMapOffset(g_ssWorldA, g_ssMainA);
+        const int32_t off = Aura::FindSubsystemMapOffset(g_ssWorldA, { g_ssMainA });
         DynOff::bCompactSets.store(false);
         check("EDGE.SUBSYS (g) ⭐: with the compact-set latch on, Main_SA is not reachable", !r.found, SsPathStr(r));
         check("EDGE.SUBSYS (g): and the offset is refused", off == -1, FxFmt("%d", off));
@@ -5797,6 +5804,21 @@ static void SubsystemEdges() {
         const auto stale = SsLocate(g_ssWorldJ, g_ssStaleJ);
         check("EDGE.SUBSYS (j): Stale_SJ, in slot 6 that only the frozen inline word marks, is not reached",
               !stale.found, SsPathStr(stale));
+    }
+    // (l) a subsystem removed from its collection but not yet collected keeps its Outer, and here comes first in
+    // GObjects order: the map still holds a subsystem of the World's, so it is still the World's map.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldL, g_ssMainL);
+        check("EDGE.SUBSYS (l) ⭐: Stale_SL, outered to World_SL in no map and pooled ahead of Main_SL, does not block "
+              "the map -- World_SL reaches Main_SL at 0x300, element 0",
+              SsOneMapStep(r, g_ssMainL, kSsAt300, 0), SsPathStr(r));
+        const int32_t off = Aura::FindSubsystemMapOffset(g_ssWorldL, { g_ssStaleL, g_ssMainL });
+        check("EDGE.SUBSYS (l): and the offset, asked with both of the World's subsystems stale one first, is 0x300",
+              off == kSsAt300, FxFmt("%d", off));
+        SsBegin();
+        const auto stale = SsLocate(g_ssWorldL, g_ssStaleL);
+        check("EDGE.SUBSYS (l) control: Stale_SL itself is not reached", !stale.found, SsPathStr(stale));
     }
 }
 

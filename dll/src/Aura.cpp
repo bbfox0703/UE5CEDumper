@@ -5345,10 +5345,10 @@ T ReadAt(const std::vector<uint8_t>& buf, size_t at) {
 }
 
 // SubsystemMapSlotsMatch with the live reads, and the class verdicts kept for one search.
-bool SlotsAreSubsystemMap(const std::vector<SubsystemSlot>& slots, uintptr_t owner, uintptr_t seed,
+bool SlotsAreSubsystemMap(const std::vector<SubsystemSlot>& slots, uintptr_t owner, const std::vector<uintptr_t>& known,
                           std::unordered_map<uintptr_t, bool>& subsystemClassMemo) {
     return SubsystemMapSlotsMatch(
-        slots, owner, seed,
+        slots, owner, known,
         [](uintptr_t obj) { return Ubel::GetClass(obj); },
         [](uintptr_t obj) { return Ubel::GetOuter(obj); },
         [&](uintptr_t cls) {
@@ -5361,11 +5361,11 @@ bool SlotsAreSubsystemMap(const std::vector<SubsystemSlot>& slots, uintptr_t own
 }
 
 // `slotsOut` takes the slots that passed, so a caller emits exactly what was checked rather than a second read.
-bool SubsystemMapAt(uintptr_t owner, int32_t off, uintptr_t seed,
+bool SubsystemMapAt(uintptr_t owner, int32_t off, const std::vector<uintptr_t>& known,
                     std::unordered_map<uintptr_t, bool>& subsystemClassMemo, std::vector<SubsystemSlot>& slotsOut) {
     Macht::TSparseArrayView sa;
     std::vector<SubsystemSlot> slots;
-    if (!ReadSubsystemMapSlots(owner, off, sa, slots) || !SlotsAreSubsystemMap(slots, owner, seed, subsystemClassMemo))
+    if (!ReadSubsystemMapSlots(owner, off, sa, slots) || !SlotsAreSubsystemMap(slots, owner, known, subsystemClassMemo))
         return false;
     slotsOut = std::move(slots);
     return true;
@@ -5374,7 +5374,7 @@ bool SubsystemMapAt(uintptr_t owner, int32_t off, uintptr_t seed,
 // Every 8-aligned offset in the owner class's unreflected bytes whose bytes read as a subsystem map; stops at the
 // second, which already refuses. `quiet` logs a refusal at debug level: a Live Walker walk repeats on every refresh,
 // and an owner with no map would log the same line each time.
-int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed, bool quiet,
+int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, const std::vector<uintptr_t>& known, bool quiet,
                             std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
                             std::vector<SubsystemSlot>& slotsOut) {
     using LogFn = void (*)(const char*, const char*, ...);
@@ -5407,7 +5407,7 @@ int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed, bool
                 capacity < num || numBits < num)
                 continue;
             std::vector<SubsystemSlot> slots;
-            if (SubsystemMapAt(owner, off, seed, subsystemClassMemo, slots)) {
+            if (SubsystemMapAt(owner, off, known, subsystemClassMemo, slots)) {
                 if (hits.empty()) slotsOut = std::move(slots);
                 hits.push_back(off);
             }
@@ -5428,7 +5428,7 @@ int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed, bool
 
 // The offset remembered for `cls`'s family, when the slots at it in `owner` still pass; -1 otherwise, and a remembered
 // offset whose slots fail is forgotten.
-int32_t RememberedSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed,
+int32_t RememberedSubsystemMap(uintptr_t owner, uintptr_t cls, const std::vector<uintptr_t>& known,
                                std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
                                std::vector<SubsystemSlot>& slotsOut) {
     const uintptr_t key = DynOff::FamilyCacheKey(cls);
@@ -5439,17 +5439,17 @@ int32_t RememberedSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed,
         if (it != s_subsystemMapOffset.end()) cached = it->second;
     }
     if (cached < 0) return -1;
-    if (SubsystemMapAt(owner, cached, seed, subsystemClassMemo, slotsOut)) return cached;
+    if (SubsystemMapAt(owner, cached, known, subsystemClassMemo, slotsOut)) return cached;
     std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
     const auto it = s_subsystemMapOffset.find(key);
     if (it != s_subsystemMapOffset.end() && it->second == cached) s_subsystemMapOffset.erase(it);
     return -1;
 }
 
-int32_t ScanAndRememberSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t seed, bool quiet,
+int32_t ScanAndRememberSubsystemMap(uintptr_t owner, uintptr_t cls, const std::vector<uintptr_t>& known, bool quiet,
                                     std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
                                     std::vector<SubsystemSlot>& slotsOut) {
-    const int32_t found = ScanForSubsystemMap(owner, cls, seed, quiet, subsystemClassMemo, slotsOut);
+    const int32_t found = ScanForSubsystemMap(owner, cls, known, quiet, subsystemClassMemo, slotsOut);
     if (found >= 0) {
         std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
         s_subsystemMapOffset[DynOff::FamilyCacheKey(cls)] = found;
@@ -5458,15 +5458,15 @@ int32_t ScanAndRememberSubsystemMap(uintptr_t owner, uintptr_t cls, uintptr_t se
 }
 
 // FindSubsystemMapOffset, with the slots that passed at the answer.
-int32_t LocateSubsystemMap(uintptr_t owner, uintptr_t seed, std::vector<SubsystemSlot>& slotsOut) {
+int32_t LocateSubsystemMap(uintptr_t owner, const std::vector<uintptr_t>& known, std::vector<SubsystemSlot>& slotsOut) {
     slotsOut.clear();
     if (!owner) return -1;
     const uintptr_t cls = Ubel::GetClass(owner);
     if (!cls) return -1;
     std::unordered_map<uintptr_t, bool> subsystemClassMemo;
-    const int32_t remembered = RememberedSubsystemMap(owner, cls, seed, subsystemClassMemo, slotsOut);
+    const int32_t remembered = RememberedSubsystemMap(owner, cls, known, subsystemClassMemo, slotsOut);
     if (remembered >= 0) return remembered;
-    return ScanAndRememberSubsystemMap(owner, cls, seed, /*quiet*/ false, subsystemClassMemo, slotsOut);
+    return ScanAndRememberSubsystemMap(owner, cls, known, /*quiet*/ false, subsystemClassMemo, slotsOut);
 }
 
 }  // namespace
@@ -5492,21 +5492,21 @@ bool ReadSubsystemMapSlots(uintptr_t owner, int32_t off, Macht::TSparseArrayView
     return true;
 }
 
-int32_t FindSubsystemMapOffset(uintptr_t owner, uintptr_t seed) {
+int32_t FindSubsystemMapOffset(uintptr_t owner, const std::vector<uintptr_t>& known) {
     std::vector<SubsystemSlot> slots;
-    return LocateSubsystemMap(owner, seed, slots);
+    return LocateSubsystemMap(owner, known, slots);
 }
 
 int32_t SubsystemMapOffsetFor(uintptr_t instance, uintptr_t cls) {
     if (!instance || !cls) return -1;
     std::unordered_map<uintptr_t, bool> subsystemClassMemo;
     std::vector<SubsystemSlot> slots;
-    const int32_t remembered = RememberedSubsystemMap(instance, cls, /*seed*/ 0, subsystemClassMemo, slots);
+    const int32_t remembered = RememberedSubsystemMap(instance, cls, /*known*/ {}, subsystemClassMemo, slots);
     if (remembered >= 0) return remembered;
     static const std::unordered_set<std::string> kOwnerBases(std::begin(Grimoire::SUBSYSTEM_OWNER_BASES),
                                                              std::end(Grimoire::SUBSYSTEM_OWNER_BASES));
     if (!ClassDerivesFromAny(cls, kOwnerBases)) return -1;
-    return ScanAndRememberSubsystemMap(instance, cls, /*seed*/ 0, /*quiet*/ true, subsystemClassMemo, slots);
+    return ScanAndRememberSubsystemMap(instance, cls, /*known*/ {}, /*quiet*/ true, subsystemClassMemo, slots);
 }
 
 int32_t SubsystemMapPairStride() { return SubsystemPairStride(); }
@@ -5518,9 +5518,9 @@ int32_t SubsystemMapValueOffset() { return SubsystemValueOffset(); }
 // emitted are the ones the shape check just passed, every one a subsystem keyed by its class and outered to `owner`.
 // True when `emit` asked to stop.
 template <typename EmitFn>
-static bool EmitSubsystemMapEdges(uintptr_t owner, uintptr_t seed, EmitFn&& emit) {
+static bool EmitSubsystemMapEdges(uintptr_t owner, const std::vector<uintptr_t>& known, EmitFn&& emit) {
     std::vector<SubsystemSlot> slots;
-    const int32_t off = LocateSubsystemMap(owner, seed, slots);
+    const int32_t off = LocateSubsystemMap(owner, known, slots);
     if (off < 0) return false;
     static const std::string kField = std::string(Grimoire::SUBSYSTEM_MAP_FIELD) + ".Value";
     static const std::string kMapProp = "MapProperty";
@@ -5558,12 +5558,12 @@ GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
     // [LW-SUBSYSTEM-COLLECTION] Every object that owns a live subsystem, each with its first subsystem: the one a
     // candidate map must hold. Taken from the subsystems' Outers, so any owner counts -- a game's own object that
     // embeds a collection as much as the engine's World or GameInstance. A pass cut short indexes what it saw.
-    std::unordered_map<uintptr_t, uintptr_t> subsystemOwners;
+    std::unordered_map<uintptr_t, std::vector<uintptr_t>> subsystemOwners;
     {
         const SearchResultSet subs =
             FindInstancesDerivedFrom(Grimoire::SUBSYSTEM_BASE_CLASS, Grimoire::SUBSYSTEM_INDEX_MAX);
         for (const auto& s : subs.results)
-            if (s.addr && s.outer) subsystemOwners.emplace(s.outer, s.addr);
+            if (s.addr && s.outer) subsystemOwners.emplace(s.outer, std::vector<uintptr_t>{ s.addr });
         LOG_INFO("FindObjectGraphPath: subsystem owners=%d subsystems=%d%s",
                  static_cast<int>(subsystemOwners.size()), static_cast<int>(subs.results.size()),
                  subs.aborted ? " (pass cut short)" : subs.truncated ? " (capped)" : "");
