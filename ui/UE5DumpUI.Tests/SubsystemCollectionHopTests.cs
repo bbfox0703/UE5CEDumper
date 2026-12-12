@@ -274,6 +274,52 @@ public class SubsystemCollectionHopTests
         Assert.Equal(38, hop.Value.Index);
     }
 
+    /// <summary>The guard reads a map's object VALUE classes; a ".Key" crumb reached the key's object, whose class
+    /// the values do not carry, so it keeps resolving by its index.</summary>
+    [Fact]
+    public void ResolveContainerElementHop_KeyCrumb_IsNotGuardedByTheValuesClasses()
+    {
+        var map = new LiveFieldValue
+        {
+            Name = "Owners", TypeName = "MapProperty", MapCount = 1, MapKeyType = "ObjectProperty",
+            MapValueType = "ObjectProperty", MapKeySize = 8, MapValueSize = 8, MapValueOffset = 8, MapStride = Stride,
+            MapElements = new()
+            {
+                new()
+                {
+                    Index = 3, KeyPtrAddress = "0x7000AAA0", KeyPtrClassName = "BP_Key_C",
+                    ValuePtrAddress = "0x7000BBB0", ValuePtrClassName = "BP_Value_C",
+                },
+            },
+        };
+
+        var hop = LiveWalkerViewModel.ResolveContainerElementHop(map, 3, "[3].Key", "BP_Key_C");
+
+        Assert.NotNull(hop);
+        Assert.Equal("0x7000AAA0", hop!.Value.Addr);
+        Assert.Equal(3, hop.Value.Index);
+    }
+
+    /// <summary>An inline struct value has no object, so no class to check: the crumb resolves to the value's address
+    /// in its slot, as before the guard.</summary>
+    [Fact]
+    public void ResolveContainerElementHop_StructValue_IsNotClassGuarded()
+    {
+        var map = new LiveFieldValue
+        {
+            Name = "Tunes", TypeName = "MapProperty", MapCount = 3, MapKeyType = "NameProperty",
+            MapValueType = "StructProperty", MapValueStructAddr = "0x5EED0000", MapValueStructType = "FTune",
+            MapKeySize = 8, MapValueSize = 0x10, MapValueOffset = 8, MapStride = Stride, MapDataAddr = "0x1000",
+        };
+
+        var hop = LiveWalkerViewModel.ResolveContainerElementHop(map, 2, "[2].Value", "Tune");
+
+        Assert.NotNull(hop);
+        Assert.Equal("0x1038", hop!.Value.Addr);   // 0x1000 + 2 * 0x18 + 8
+        Assert.Equal("0x5EED0000", hop.Value.ClassAddr);
+        Assert.Equal(2, hop.Value.Index);
+    }
+
     // ── a bookmark through the map re-resolves after a restart ──
 
     private const string LiveWorld = "0xA8B0";   // StubDumpService.WalkWorldAsync's world
