@@ -1842,20 +1842,31 @@ bool ForEach(std::function<bool(int32_t idx, uintptr_t obj)> cb) {
 }
 
 uintptr_t FindByName(const std::string& name) {
-    uintptr_t result = 0;
+    // The object whose name, FName number included, is `name` wins: that is how the walker and every search row name
+    // it. Failing that, the first object whose name WITHOUT its number is `name`, so a bare name typed by hand or kept
+    // in a script still finds a numbered object.
+    uintptr_t exact = 0, byBase = 0;
     ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
-        // Read FName from UObject
-        uint32_t nameIndex = 0;
-        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIndex)) return true;
+        int32_t comp = 0, number = 0;
+        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, comp)) return true;
+        Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, number);
 
-        std::string objName = Serie::GetString(nameIndex);
-        if (objName == name) {
-            result = obj;
-            return false; // Stop iteration
+        const std::string base = Serie::GetString(comp);
+        if (number == 0) {
+            if (base != name) return true;
+            exact = obj;
+            return false;
+        }
+        if (!byBase && base == name) byBase = obj;
+        // The numbered form is the base plus a suffix: decode it only when `name` could be it.
+        if (name.size() > base.size() && name.compare(0, base.size(), base) == 0
+            && Serie::GetString(comp, number) == name) {
+            exact = obj;
+            return false;
         }
         return true;
     });
-    return result;
+    return exact ? exact : byBase;
 }
 
 uintptr_t FindByFullName(const std::string& fullName) {
@@ -1875,11 +1886,8 @@ uintptr_t FindByFullName(const std::string& fullName) {
 
     uintptr_t result = 0;
     ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
-        uint32_t nameIndex = 0;
-        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIndex)) return true;
-
-        // Cheap gate first — see above.
-        if (Serie::GetString(nameIndex) != wantLeaf) return true;
+        // Cheap gate first — see above. The leaf of a full name carries the FName number, so this one does too.
+        if (Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME) != wantLeaf) return true;
 
         if (CanonicalizeObjectPath(Ubel::GetFullName(obj)) == wantPath) {
             result = obj;
@@ -1928,11 +1936,8 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
         if (!obj) continue;
         rset.nonNull++;
 
-        // Read object FName.
-        uint32_t nameIndex = 0;
-        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIndex)) continue;
-
-        std::string objName = Serie::GetString(nameIndex);
+        // Object name with its FName number, as the walker shows it; the terms match that string.
+        const std::string objName = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
         if (objName.empty()) continue;
         rset.named++;
 
@@ -2245,10 +2250,7 @@ SearchResultSet FindInstancesDerivedFrom(const std::string& baseClassName, int m
         }
         if (!isDerived) continue;
 
-        std::string objName;
-        uint32_t nameIdx = 0;
-        if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-            objName = Serie::GetString(nameIdx);
+        const std::string objName = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);   // FName number included
         if (objName.empty()) continue;
         rset.named++;
 
@@ -2476,9 +2478,7 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
             if (!partial) continue;
         }
 
-        uint32_t nameIdx = 0;
-        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) continue;
-        const std::string objName = Serie::GetString(nameIdx);
+        const std::string objName = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);   // FName number included
         if (objName.empty()) continue;
         // [INVOKE-NONSTATIC-ON-CDO] A TEMPLATE is never "live": a class-default object, and an archetype -- a CDO's
         // default subobject, which a component-class lookup would otherwise land on, or a Blueprint's component
@@ -2731,10 +2731,7 @@ static void FillLookupResult(AddressLookupResult& out, uintptr_t obj, int32_t in
     out.index = index;
     out.offsetFromBase = offsetFromBase;
 
-    uint32_t nameIdx = 0;
-    if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) {
-        out.name = Serie::GetString(nameIdx);
-    }
+    out.name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);   // FName number included, as the walker shows it
     uintptr_t cls = 0;
     if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) && cls) {
         uint32_t clsNameIdx = 0;
@@ -2844,10 +2841,8 @@ AddressLookupResult FindByAddress(uintptr_t addr) {
 
         // Log top candidates for diagnosis
         if (c < 5) {
-            uint32_t nameIdx = 0;
-            std::string name = "(read fail)";
-            if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-                name = Serie::GetString(nameIdx);
+            std::string name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
+            if (name.empty()) name = "(read fail)";
             LOG_INFO("FindByAddress: Candidate #%d: 0x%llX (%s), dist=0x%llX, propsSize=%d, %s",
                      c, static_cast<unsigned long long>(obj), name.c_str(),
                      static_cast<unsigned long long>(dist), propsSize,
@@ -3461,6 +3456,14 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
 
 // Helper: emit one ContainerMatch given a resolved hit. Reads owner name +
 // class name lazily so we only pay that cost when a match is actually found.
+// A search hit's owner: its name as the walker shows it, FName number included, and its class's name.
+static void ReadOwnerNames(uintptr_t obj, uintptr_t cls, std::string& name, std::string& className) {
+    name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
+    uint32_t clsNameIdx = 0;
+    if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
+        className = Serie::GetString(clsNameIdx);
+}
+
 static ContainerMatch BuildMatch(uintptr_t obj, int32_t ownerIndex, uintptr_t cls,
                                   const ContainerCacheEntry& cfe,
                                   uintptr_t dataAddr, int32_t count,
@@ -3469,14 +3472,7 @@ static ContainerMatch BuildMatch(uintptr_t obj, int32_t ownerIndex, uintptr_t cl
     ContainerMatch m;
     m.ownerObj     = obj;
     m.ownerIndex   = ownerIndex;
-
-    uint32_t nameIdx = 0;
-    if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-        m.ownerName = Serie::GetString(nameIdx);
-
-    uint32_t clsNameIdx = 0;
-    if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-        m.ownerClassName = Serie::GetString(clsNameIdx);
+    ReadOwnerNames(obj, cls, m.ownerName, m.ownerClassName);
 
     m.fieldOffset  = cfe.offset;
     m.fieldName    = cfe.name;
@@ -3846,12 +3842,7 @@ std::vector<ContainerMatch> FindInContainersDeep(uintptr_t addr, int32_t maxResu
             ContainerMatch m;
             m.ownerObj   = obj;
             m.ownerIndex = i;
-            uint32_t nameIdx = 0;
-            if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-                m.ownerName = Serie::GetString(nameIdx);
-            uint32_t clsNameIdx = 0;
-            if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-                m.ownerClassName = Serie::GetString(clsNameIdx);
+            ReadOwnerNames(obj, cls, m.ownerName, m.ownerClassName);
 
             const auto& h0 = chain.front();
             m.fieldOffset  = h0.fieldOffset;
@@ -4303,12 +4294,7 @@ static const ClassReferenceMeta& GetClassRefMeta(uintptr_t cls) {
 static void FillRefMatchOwner(ReferenceMatch& m, uintptr_t obj, int32_t idx, uintptr_t cls) {
     m.ownerObj   = obj;
     m.ownerIndex = idx;
-    uint32_t nameIdx = 0;
-    if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-        m.ownerName = Serie::GetString(nameIdx);
-    uint32_t clsNameIdx = 0;
-    if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-        m.ownerClassName = Serie::GetString(clsNameIdx);
+    ReadOwnerNames(obj, cls, m.ownerName, m.ownerClassName);
 }
 
 // Resolve FWeakObjectPtr at `addr` (8 bytes: int32 idx + int32 serial) to

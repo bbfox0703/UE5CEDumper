@@ -119,10 +119,11 @@ bool GetItemFlags(int32_t index, uint32_t& flags);
 // "not found" from it means nothing. [P1-ENUMNAMES]
 bool ForEach(std::function<bool(int32_t idx, uintptr_t obj)> cb);
 
-// Find first object matching name (linear scan)
+// Find the object named `name` (linear scan). The name is compared FName number included ("Foo_2"), as the walker
+// shows it; with no such object, the first whose name without its number is `name`.
 uintptr_t FindByName(const std::string& name);
 
-// Find first object matching full path (linear scan)
+// Find first object matching full path (linear scan); the leaf carries its FName number, as GetFullName writes it.
 uintptr_t FindByFullName(const std::string& fullName);
 
 // Resolve a query that may be EITHER a bare FName ("Actor") or a path
