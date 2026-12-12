@@ -5289,19 +5289,28 @@ static GraphPathResult RecoverViaWorldLevel(uintptr_t rootWorld, uintptr_t targe
     //     owned component / AttributeSet is a few forward hops away (Related proves
     //     the chain exists). Bounded; if it isn't forward-linked, we still return
     //     the chain to the actor (landing on the owner is useful).
+    //     A CE export re-roots at the actor (the level hops have no offset), so the tail is the chain the user
+    //     gets: raw where one exists.
+    std::string tailRawPass;
+    int32_t     tailSkipped = 0;
     if (actor != target) {
         auto neighborFn = [&](uintptr_t node, auto&& emit) {
             EnumerateOutgoingObjectPtrs(node, std::forward<decltype(emit)>(emit), deep);
         };
-        GraphPathResult tail = BfsShortestObjectPath(actor, target, /*maxDepth*/ 6,
-                                                     /*maxVisited*/ 500000, neighborFn, abortFn);
-        if (tail.found)
+        GraphPathResult tail = BfsPreferRawObjectPath(actor, target, /*maxDepth*/ 6,
+                                                      /*maxVisited*/ 500000, neighborFn, abortFn);
+        if (tail.found) {
             for (auto& s : tail.steps) steps.push_back(std::move(s));
+            tailRawPass = tail.rawPass;
+            tailSkipped = tail.skippedHandleHops;
+        }
     }
 
     res.steps        = std::move(steps);
     res.found        = true;
     res.status       = "ok_via_level";
+    res.rawPass           = tailRawPass;
+    res.skippedHandleHops = tailSkipped;
     res.depthReached = static_cast<int32_t>(res.steps.size());
     return res;
 }
@@ -5577,8 +5586,10 @@ GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
         EnumerateOutgoingObjectPtrs(node, std::forward<decltype(emit)>(emit), deep);
     };
 
-    res = BfsShortestObjectPath(rootObj, targetObj, maxDepth, kMaxVisited,
-                                neighborFn, abortFn);
+    // [LOCATE-PREFER-RAW-PATH] A handle path is shortest but Cheat Engine cannot follow it; a raw one within the same
+    // depth replaces it.
+    res = BfsPreferRawObjectPath(rootObj, targetObj, maxDepth, kMaxVisited,
+                                 neighborFn, abortFn);
 
     auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(
                   std::chrono::steady_clock::now() - t0).count();
@@ -5611,9 +5622,10 @@ GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
         st.toClassName = cls ? Ubel::GetName(cls) : "";
     }
 
-    LOG_INFO("FindObjectGraphPath: %s — %d hop(s), visited %d, %lld ms%s",
+    LOG_INFO("FindObjectGraphPath: %s — %d hop(s), visited %d, %lld ms%s%s%s",
              res.status.c_str(), res.depthReached, res.visited,
-             static_cast<long long>(dt), res.found ? "" : " (no path)");
+             static_cast<long long>(dt), res.found ? "" : " (no path)",
+             res.rawPass.empty() ? "" : ", raw pass ", res.rawPass.c_str());
     return res;
 }
 

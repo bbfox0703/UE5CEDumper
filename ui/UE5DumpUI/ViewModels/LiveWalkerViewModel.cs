@@ -3808,7 +3808,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 StatusText = (landed
                     ? $"Located via {rootLabel} — {path.Depth} hop(s) to {path.TargetName}; landed on {scrollFieldName}."
                     : $"Located via {rootLabel} — {path.Depth} hop(s) to {path.TargetName} (drill into {scrollFieldName} manually).")
-                    + GWorldViaLevelNote(path);
+                    + GWorldViaLevelNote(path) + RawPassNote(path);
                 return;
             }
 
@@ -3840,12 +3840,13 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             UpdateDisplay(result);
 
             _log.Info($"LocateIn{rootLabel}: {(stopAtParent ? "parent" : "reach")} mode, {path.Depth} hop(s), " +
-                      $"visited {path.Visited}, {path.DurationMs}ms | BC={FormatBreadcrumbTrace()}");
+                      $"visited {path.Visited}, {path.DurationMs}ms, raw_pass={(path.RawPass.Length > 0 ? path.RawPass : "-")} " +
+                      $"skipped={path.SkippedHandleHops} | BC={FormatBreadcrumbTrace()}");
 
             StatusText = (stopAtParent
                 ? $"Located via {rootLabel} — {path.Depth} hop(s); parent of {path.TargetName} ({path.TargetClass})."
                 : $"Located via {rootLabel} — {path.Depth} hop(s) to {path.TargetName} ({path.TargetClass}).")
-                + GWorldViaLevelNote(path);
+                + GWorldViaLevelNote(path) + RawPassNote(path);
         }
         catch (Exception ex)
         {
@@ -3869,6 +3870,17 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         path.Status == "ok_via_level"
             ? " (via the world's level list — streaming/WP actor; the world→level hop is a back-reference, not a static pointer)"
             : "";
+
+    /// <summary>[LOCATE-PREFER-RAW-PATH] Suffix saying which path Locate chose over which: a raw path that replaced a
+    /// shorter handle path, or a handle path kept because the raw search was cut short (a raw path may still exist, so
+    /// the user is told the knob). A raw pass that searched the whole depth says nothing here: the Copy CE XML re-root
+    /// warning already explains a handle hop.</summary>
+    internal static string RawPassNote(GWorldPathResult path) => path.RawPass switch
+    {
+        "replaced"                => " " + Res.Format("str.LiveWalker.LocateRawReplaced", path.SkippedHandleHops),
+        "aborted" or "visited_cap" => " " + Res.Get("str.LiveWalker.LocateRawCutShort"),
+        _ => "",
+    };
 
     /// <summary>Map a failed path search to an actionable status message.
     /// <paramref name="rootLabel"/> is "GWorld" (default) or "GameEngine" — it tailors

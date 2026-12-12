@@ -16,6 +16,13 @@
 // logic (cycles, depth bound, shortest-path reconstruction, abort)
 // unit-testable without an injected process.
 //
+// BfsPreferRawObjectPath wraps the search for Locate: a path through a handle
+// (a weak pointer, a delegate binding) is shortest but no pointer chain can
+// follow it, so when one wins it searches again over raw edges only and answers
+// that path instead, if one exists within the same depth. A shortest path in
+// hops among raw paths, not a ranking: the raw pass never turns a found path
+// into a failure.
+//
 // neighborFn contract:
 //   neighborFn(uintptr_t node, auto&& emit)
 //     enumerate `node`'s outgoing object-pointer edges, calling
@@ -199,13 +206,42 @@ inline GraphPathResult BfsShortestObjectPath(uintptr_t root, uintptr_t target,
     return res;
 }
 
-// [LOCATE-PREFER-RAW-PATH] A shortest path Cheat Engine can follow across a game restart, when one exists.
+// [LOCATE-PREFER-RAW-PATH] A shortest path Cheat Engine can follow across a game restart, when one exists. The second
+// pass runs only when the first path holds a handle, shares the caller's abortFn (so its deadline), and keeps the
+// first path whenever it finds nothing: cut short, capped or simply no raw route within maxDepth.
 template <typename NeighborFn, typename AbortFn>
 inline GraphPathResult BfsPreferRawObjectPath(uintptr_t root, uintptr_t target,
                                               int32_t maxDepth, int32_t maxVisited,
                                               NeighborFn&& neighborFn, AbortFn&& abortFn)
 {
-    return BfsShortestObjectPath(root, target, maxDepth, maxVisited, neighborFn, abortFn);
+    GraphPathResult first = BfsShortestObjectPath(root, target, maxDepth, maxVisited, neighborFn, abortFn);
+    if (!first.found) return first;
+    bool viaHandle = false;
+    for (const auto& s : first.steps) viaHandle = viaHandle || s.viaHandle;
+    if (!viaHandle) return first;
+
+    // The handle edge is dropped before the core's visited check sees it: a node a handle reaches first must stay
+    // unvisited, or the raw route through it is lost.
+    auto rawOnly = [&](uintptr_t node, auto&& emit) {
+        neighborFn(node, [&](uintptr_t child, int32_t fieldOffset,
+                             const std::string& fieldName, const std::string& fieldType,
+                             const std::string& innerType, int32_t elementIndex,
+                             int32_t elemStride, int32_t elemValueOffset, bool handle) -> bool {
+            if (handle) return false;
+            return emit(child, fieldOffset, fieldName, fieldType, innerType, elementIndex,
+                        elemStride, elemValueOffset, handle);
+        });
+    };
+    GraphPathResult raw = BfsShortestObjectPath(root, target, maxDepth, maxVisited, rawOnly, abortFn);
+    if (raw.found) {
+        raw.visited          += first.visited;
+        raw.rawPass           = "replaced";
+        raw.skippedHandleHops = first.depthReached;
+        return raw;
+    }
+    first.visited += raw.visited;
+    first.rawPass  = raw.status;   // "not_reachable" / "visited_cap" / "aborted" / "reconstruct_error"
+    return first;
 }
 
 } // namespace Aura

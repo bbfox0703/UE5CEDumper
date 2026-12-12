@@ -6754,11 +6754,12 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // `visited` = the object simply isn't referenced from the GWorld graph
             // (e.g. a just-spawned / streaming actor), NOT a depth/timeout issue.
             Sein::Info("PIPE:path",
-                "find_path_from_gworld: root_kind=%s root=0x%llX target=0x%llX status=%s found=%d hops=%d visited=%d %lldms (maxDepth=%d)",
+                "find_path_from_gworld: root_kind=%s root=0x%llX target=0x%llX status=%s found=%d hops=%d visited=%d %lldms (maxDepth=%d) raw_pass=%s skipped=%d",
                 rootKind.c_str(), static_cast<unsigned long long>(rootObj),
                 static_cast<unsigned long long>(targetObj), path.status.c_str(),
                 path.found ? 1 : 0, path.depthReached, path.visited,
-                static_cast<long long>(path.durationMs), maxDepth);
+                static_cast<long long>(path.durationMs), maxDepth,
+                path.rawPass.empty() ? "-" : path.rawPass.c_str(), path.skippedHandleHops);
 
             json data;
             data["found"]               = path.found;
@@ -6778,6 +6779,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["depth"]               = path.depthReached;
             data["visited"]             = path.visited;
             data["duration_ms"]         = path.durationMs;
+            Aura::GraphPathPreferenceToJson(path, data);
 
             json steps = json::array();
             for (const auto& s : path.steps) steps.push_back(Aura::GraphPathStepToJson(s));

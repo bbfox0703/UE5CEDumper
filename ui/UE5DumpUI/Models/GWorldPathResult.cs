@@ -85,6 +85,14 @@ public sealed class GWorldPathResult
     public int Visited { get; init; }
     public long DurationMs { get; init; }
 
+    /// <summary>[LOCATE-PREFER-RAW-PATH] The DLL's raw-only second pass, run when the shortest path went through a
+    /// weak pointer or delegate binding: "" when it did not run (or an older DLL), "replaced" when a raw path replaced
+    /// the handle path, else why the handle path stayed ("not_reachable" / "visited_cap" / "aborted").</summary>
+    public string RawPass { get; init; } = "";
+
+    /// <summary>Hops of the handle path a raw path replaced; 0 otherwise.</summary>
+    public int SkippedHandleHops { get; init; }
+
     /// <summary>Edges root → Steps[0].To → … → TargetObj.</summary>
     public List<GWorldPathStep> Steps { get; init; } = new();
 }

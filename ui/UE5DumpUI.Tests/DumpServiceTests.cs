@@ -2791,6 +2791,28 @@ public class DumpServiceTests
         Assert.True(r.Steps[1].ViaHandle);
     }
 
+    /// <summary>[LOCATE-PREFER-RAW-PATH] The raw-pass keys reach the result; an older DLL's reply has neither and reads
+    /// as "no raw pass".</summary>
+    [Fact]
+    public async Task FindPathFromGWorld_ReadsTheRawPassKeys()
+    {
+        var pipe = new MockPipeClient();
+        pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true, ["found"] = true, ["status"] = "ok", ["root_addr"] = "0x1000",
+            ["raw_pass"] = "replaced", ["skipped_handle_hops"] = 2, ["steps"] = new JsonArray(),
+        });
+        var dump = new DumpService(pipe, new MockLoggingService(), UE5DumpUI.Core.IdentityCodePage.Instance);
+        var r = await dump.FindPathFromGWorldAsync("0x3000", ct: TestContext.Current.CancellationToken);
+        Assert.Equal("replaced", r.RawPass);
+        Assert.Equal(2, r.SkippedHandleHops);
+
+        pipe.SetHandler(_ => new JsonObject { ["ok"] = true, ["found"] = true, ["status"] = "ok", ["steps"] = new JsonArray() });
+        var old = await dump.FindPathFromGWorldAsync("0x3000", ct: TestContext.Current.CancellationToken);
+        Assert.Equal("", old.RawPass);
+        Assert.Equal(0, old.SkippedHandleHops);
+    }
+
     [Fact]
     public async Task FindLiveInstance_WithNothingLive_IsNotFound()
     {

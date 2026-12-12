@@ -1794,8 +1794,13 @@ false and `status` explains why:
   "target_intra_offset": 0,      // (value addr - target_obj); >0 when target was a value inside the object
   "max_depth": 5,
   "depth":     4,                // hop count (== steps.length)
-  "visited":   18342,            // distinct objects discovered
+  "visited":   18342,            // distinct objects discovered (both passes when raw_pass is present)
   "duration_ms": 120,
+  "raw_pass": "replaced",        // OPTIONAL — present only when the shortest path went through a handle
+                                 //   (via_handle) and a raw-only second pass ran: "replaced" = a raw path
+                                 //   within max_depth replaced it; else why the handle path stayed:
+                                 //   "not_reachable" / "visited_cap" / "aborted" (the deadline is shared)
+  "skipped_handle_hops": 2,      // OPTIONAL — with raw_pass "replaced": hops of the handle path skipped
   "steps": [
     // ⚠ Addresses AND field_offsets below are PLACEHOLDERS — do not mine them, the
     // layout is per-build and every offset here is resolved at runtime. What IS real
@@ -1828,6 +1833,11 @@ The UI replaces the Live Walker breadcrumb spine with this path. For a property
 VALUE it lands on `target_obj` and scrolls to the value field; for an OBJECT /
 class instance it stops at the parent (drops the final node) and highlights the
 pointer field, without drilling into the target. BFS first-hit == shortest hops.
+
+[LOCATE-PREFER-RAW-PATH] When that shortest path goes through a handle (`via_handle`: a weak pointer
+or a delegate binding, which no CE pointer chain can follow), the DLL searches again over raw edges only,
+within the same `max_depth` and deadline, and answers that path when one exists: the fewest hops among
+raw paths. It never turns a found path into a failure; `raw_pass` says which way it went.
 
 **`ok_via_level` recovery (streaming / World-Partition actors).** When the plain
 BFS returns `not_reachable` and the target is (or is owned by) an actor whose

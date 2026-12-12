@@ -280,6 +280,21 @@ public class LiveWalkerGWorldActorChainTests
         Assert.Same(after, CeXmlExportService.AnchorAtLastUnchainableHop(after));
     }
 
+    /// <summary>[LOCATE-PREFER-RAW-PATH] The status says a raw path replaced a handle path, and that a kept handle path
+    /// may hide a raw one when the raw search was cut short; a raw pass that found nothing, or none at all, adds
+    /// nothing.</summary>
+    [Fact]
+    public void RawPassNote_SaysWhatLocateChose()
+    {
+        var replaced = LiveWalkerViewModel.RawPassNote(new GWorldPathResult { RawPass = "replaced", SkippedHandleHops = 2 });
+        Assert.Contains("2-hop", replaced);
+        Assert.Contains("skipped", replaced);
+        Assert.Contains("ran out", LiveWalkerViewModel.RawPassNote(new GWorldPathResult { RawPass = "aborted" }));
+        Assert.Contains("ran out", LiveWalkerViewModel.RawPassNote(new GWorldPathResult { RawPass = "visited_cap" }));
+        Assert.Equal("", LiveWalkerViewModel.RawPassNote(new GWorldPathResult { RawPass = "not_reachable" }));
+        Assert.Equal("", LiveWalkerViewModel.RawPassNote(new GWorldPathResult()));
+    }
+
     /// <summary>
     /// The log must not print the sentinel as <c>0xFFFFFFFF</c>. Logs are this project's
     /// primary evidence channel (docs/log-verification-checklist.md), and that spelling is

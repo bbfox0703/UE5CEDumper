@@ -777,8 +777,10 @@ void CollectOutgoingObjectPtrs(uintptr_t obj, std::vector<OutgoingPtr>& out,
 //               per node (reads each struct-array's elements); bounded by a
 //               per-container element cap + the deadline / visited cap.
 //
-// BFS guarantees the path returned is a SHORTEST (fewest-hop) one, and the
-// first such path found in deterministic iteration order. steps is
+// The path returned is a SHORTEST (fewest-hop) one in deterministic iteration
+// order, among raw-pointer paths when one exists within maxDepth: a shorter
+// path through a handle gives way to it (BfsPreferRawObjectPath; rawPass and
+// skippedHandleHops say so). steps is
 // root → steps[0].to → … → targetObj; toName/toClassName are resolved for the
 // path nodes only. status is "ok" / "not_reachable" / "visited_cap" /
 // "cancelled" / "deadline" / "invalid".

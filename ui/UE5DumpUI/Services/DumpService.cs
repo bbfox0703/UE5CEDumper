@@ -1368,6 +1368,8 @@ public sealed class DumpService : IDumpService
             Depth             = res["depth"]?.GetValue<int>() ?? 0,
             Visited           = res["visited"]?.GetValue<int>() ?? 0,
             DurationMs        = res["duration_ms"]?.GetValue<long>() ?? 0,
+            RawPass           = res["raw_pass"]?.GetValue<string>() ?? "",
+            SkippedHandleHops = res["skipped_handle_hops"]?.GetValue<int>() ?? 0,
             Steps             = steps,
         };
     }

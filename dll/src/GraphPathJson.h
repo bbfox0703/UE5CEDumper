@@ -35,10 +35,12 @@ inline nlohmann::json GraphPathStepToJson(const GraphPathStep& s) {
     return sj;
 }
 
-// [LOCATE-PREFER-RAW-PATH] The result's raw-pass keys, added to a find_path reply.
+// [LOCATE-PREFER-RAW-PATH] The result's raw-pass keys, added to a find_path reply. Absent when the raw pass did not
+// run, so a reply for a raw shortest path reads as an older DLL's.
 inline void GraphPathPreferenceToJson(const GraphPathResult& r, nlohmann::json& data) {
-    (void)r;
-    (void)data;
+    if (r.rawPass.empty()) return;
+    data["raw_pass"] = r.rawPass;
+    if (r.skippedHandleHops > 0) data["skipped_handle_hops"] = r.skippedHandleHops;
 }
 
 } // namespace Aura
