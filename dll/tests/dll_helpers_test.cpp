@@ -4479,6 +4479,63 @@ static void Test_IsListedClassObject() {
     EXPECT("class meta: not ScriptStruct",           !Aura::IsClassLikeMeta("ScriptStruct"));
 }
 
+// [LW-SUBSYSTEM-COLLECTION] SubsystemMapSlotsMatch: the shape rule that tells an owner's subsystem map from any other
+// sparse array in its unreflected bytes. A fake object table stands in for the class / Outer reads; every check
+// is paired with a control that differs from it in the one thing the check breaks.
+namespace {
+constexpr uintptr_t kSsOwner = 0x1000, kSsOtherOwner = 0x2000;
+constexpr uintptr_t kSsMainCls = 0x100, kSsProgCls = 0x200, kSsActorCls = 0x300;   // Actor is no subsystem class
+constexpr uintptr_t kSsMain = 0x5000, kSsProg = 0x6000, kSsForeign = 0x7000, kSsActor = 0x8000;
+
+struct SsObj { uintptr_t cls; uintptr_t outer; };
+const std::map<uintptr_t, SsObj>& SsObjects() {
+    static const std::map<uintptr_t, SsObj> objs = {
+        { kSsMain,    { kSsMainCls,  kSsOwner } },
+        { kSsProg,    { kSsProgCls,  kSsOwner } },
+        { kSsForeign, { kSsProgCls,  kSsOtherOwner } },   // a subsystem of another owner
+        { kSsActor,   { kSsActorCls, kSsOwner } },        // keyed by its own class, but no subsystem
+    };
+    return objs;
+}
+
+bool SsMatch(const std::vector<Aura::SubsystemSlot>& slots, uintptr_t owner = kSsOwner, uintptr_t seed = 0) {
+    const auto& objs = SsObjects();
+    return Aura::SubsystemMapSlotsMatch(
+        slots, owner, seed,
+        [&](uintptr_t o) { const auto it = objs.find(o); return it == objs.end() ? uintptr_t{0} : it->second.cls; },
+        [&](uintptr_t o) { const auto it = objs.find(o); return it == objs.end() ? uintptr_t{0} : it->second.outer; },
+        [](uintptr_t cls) { return cls == kSsMainCls || cls == kSsProgCls; });
+}
+}  // namespace
+
+static void Test_SubsystemMapSlotsMatch() {
+    using Aura::SubsystemSlot;
+    const SubsystemSlot main{ 2, kSsMainCls, kSsMain };
+    const SubsystemSlot prog{ 5, kSsProgCls, kSsProg };
+
+    EXPECT("subsys map: every slot a subsystem keyed by its class and outered to the owner matches",
+           SsMatch({ main, prog }));
+    EXPECT("subsys map: no slot matches nothing", !SsMatch({}));
+
+    EXPECT("subsys map: a slot whose value's class is not its key refuses the map",
+           !SsMatch({ main, SubsystemSlot{ 5, kSsMainCls, kSsProg } }));
+    EXPECT("subsys map: a null key refuses the map", !SsMatch({ main, SubsystemSlot{ 5, 0, kSsProg } }));
+    EXPECT("subsys map: a null value refuses the map", !SsMatch({ main, SubsystemSlot{ 5, kSsProgCls, 0 } }));
+
+    EXPECT("subsys map: a slot holding another owner's subsystem refuses the map",
+           !SsMatch({ main, SubsystemSlot{ 5, kSsProgCls, kSsForeign } }));
+    EXPECT("subsys map: control -- that map is the other owner's", SsMatch({ SubsystemSlot{ 5, kSsProgCls, kSsForeign } },
+                                                                         kSsOtherOwner));
+    EXPECT("subsys map: an owner of 0 matches nothing", !SsMatch({ main }, 0));
+
+    EXPECT("subsys map: a key that is no subsystem class refuses the map",
+           !SsMatch({ main, SubsystemSlot{ 5, kSsActorCls, kSsActor } }));
+
+    EXPECT("subsys map: a seed the map does not hold refuses it", !SsMatch({ main }, kSsOwner, kSsProg));
+    EXPECT("subsys map: a seed the map holds keeps it", SsMatch({ main, prog }, kSsOwner, kSsProg));
+    EXPECT("subsys map: no seed asks for none", SsMatch({ main }, kSsOwner, 0));
+}
+
 // IsReflectionMetaClass: the Object Tree "Instances only" server-side gate. MUST match
 // the C# Helpers/ReflectionMetaClassifier — excludes the FULL reflection/type layer, not
 // just class-like metas (else UFunction/UScriptStruct/UPackage/UEnum leak through).
@@ -13779,6 +13836,7 @@ int main() {
     RUN(Test_CanonicalizeObjectPath);
     RUN(Test_IsListedEnumObject);
     RUN(Test_IsListedClassObject);
+    RUN(Test_SubsystemMapSlotsMatch);    // [LW-SUBSYSTEM-COLLECTION] the shape rule for an unreflected subsystem map
     RUN(Test_IsReflectionMetaClass);
     RUN(Test_KeywordMatch);
     RUN(Test_SnapshotNoise_GuardrailAndSets);

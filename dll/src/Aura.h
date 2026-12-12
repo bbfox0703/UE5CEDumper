@@ -37,6 +37,9 @@ struct FUObjectItem {
     int32_t   SerialNumber;
 };
 
+// Declared only: Macht.h brings <Windows.h>, and Aura.h's includers do not all want it.
+namespace Macht { struct TSparseArrayView; }
+
 namespace Aura {
 
 // [PIPE-PER-PROCESS-2026-11-06] Work a client runs in the background. A pipe request carrying
@@ -1268,6 +1271,54 @@ inline bool IsListedEnumClass(const std::string& className) {
 inline bool IsListedEnumObject(const std::string& className, const std::string& objName) {
     return IsListedEnumClass(className) && objName.rfind("Default__", 0) != 0;
 }
+
+// [LW-SUBSYSTEM-COLLECTION] One allocated slot of a candidate subsystem map: its sparse index, the key and the value.
+struct SubsystemSlot {
+    int32_t   index = -1;
+    uintptr_t key   = 0;
+    uintptr_t value = 0;
+};
+
+// [LW-SUBSYSTEM-COLLECTION] True when `slots` -- the allocated slots of one candidate TMap inside `owner` -- have the
+// shape of FSubsystemCollection's TMap<UClass*, USubsystem*>. The map carries no reflection, so its shape is all there
+// is to tell it from any other sparse array in the owner's unreflected bytes, and each test below rejects a neighbour
+// that resembles it:
+//   * the value's class IS the key: the engine keys each subsystem by its own class, while the SubsystemArrayMap next
+//     to it holds an array (or a pointer to one) as its value;
+//   * the value's Outer IS the owner: a collection creates its subsystems with the owner as their Outer, so a map of
+//     some other object's subsystems is not this owner's collection;
+//   * `isSubsystemClass` holds for the key (it derives from USubsystem): any registry of objects keyed by their own
+//     class would pass the first two tests;
+//   * every slot passes, and there is at least one: one misread slot means a wrong layout, not a partial match, and
+//     an owner of 0 matches nothing;
+//   * with a non-zero `seed` (a live subsystem whose Outer is the owner), the map holds it.
+// The reads are the caller's, so the rule runs here against plain functions.
+template <class ClassOf, class OuterOf, class IsSubsystemClass>
+inline bool SubsystemMapSlotsMatch(const std::vector<SubsystemSlot>& slots, uintptr_t owner, uintptr_t seed,
+                                   ClassOf&& classOf, OuterOf&& outerOf, IsSubsystemClass&& isSubsystemClass) {
+    (void)slots; (void)owner; (void)seed; (void)classOf; (void)outerOf; (void)isSubsystemClass;
+    return false;
+}
+
+// === Subsystem collections === [LW-SUBSYSTEM-COLLECTION]
+//
+// A UWorld, UGameInstance, ULocalPlayer or UEngine -- or any game object that embeds an FObjectSubsystemCollection --
+// holds its subsystems in a C++ TMap<UClass*, USubsystem*> with no UPROPERTY, so no reflected edge leads from the
+// owner to them. FindObjectGraphPath takes that edge from the functions below.
+
+// The byte offset, inside `owner`, of its subsystem collection's map; -1 to refuse. The candidates are the 8-aligned
+// offsets in the owner class's unreflected bytes (a reflected TMap is an edge already), and the answer is the one
+// offset whose allocated slots pass SubsystemMapSlotsMatch -- with `seed`, a live subsystem whose Outer is `owner`,
+// when one is given. No candidate, or more than one, refuses: a guessed offset would publish a wrong chain. A class's
+// answer is remembered, and every use checks the slots at it again before trusting it, so an address another class
+// has since taken is scanned afresh. A compact-set build has no sparse array to read and always refuses.
+int32_t FindSubsystemMapOffset(uintptr_t owner, uintptr_t seed = 0);
+
+// The allocated slots of the subsystem map at `owner` + `off`, in sparse-index order, with the sparse array's header
+// in `sa`. A free slot is never listed, whatever its bytes hold: only its allocation bit decides. False when the
+// header does not read as a sparse array (the compact-set latch included) or holds more slots than a collection would.
+bool ReadSubsystemMapSlots(uintptr_t owner, int32_t off, Macht::TSparseArrayView& sa,
+                           std::vector<SubsystemSlot>& out);
 
 // Identify "class-like" metas. UClass instances have meta-class name "Class",
 // but UE has several UClass subclasses whose own meta is a different string:

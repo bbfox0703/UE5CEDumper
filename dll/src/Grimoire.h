@@ -210,6 +210,20 @@ constexpr int         AURA_LOCALPC_SCAN_MAX           = 100;
 // applies to the owner chain.
 constexpr const char* AURA_USERPICK_OWNER_PROPERTY = "Owner";
 
+// --- Subsystem collections (Aura::FindSubsystemMapOffset) --- [LW-SUBSYSTEM-COLLECTION]
+// FSubsystemCollection keeps an owner's subsystems in a C++ TMap<UClass*, USubsystem*> that no UPROPERTY describes, so
+// reflection sees no edge from the owner to them. The map is found by its shape instead: every value a live subsystem
+// whose class is its key and whose Outer is the owner.
+constexpr const char* SUBSYSTEM_BASE_CLASS = "Subsystem";
+// The path step's field name. The parentheses keep it apart from every reflected name, which is an identifier.
+constexpr const char* SUBSYSTEM_MAP_FIELD = "(SubsystemCollection)";
+// How many live subsystems one Locate indexes by owner. A game holds tens to a few hundred.
+constexpr int SUBSYSTEM_INDEX_MAX = 4096;
+// A candidate map with more slots than this is not a subsystem collection: a game registers far fewer subsystem classes.
+constexpr int32_t SUBSYSTEM_MAP_MAX_SLOTS = 1024;
+// The largest owner object the shape scan reads. UWorld, the largest owner, is a few KB.
+constexpr int32_t SUBSYSTEM_OWNER_SCAN_MAX_BYTES = 64 * 1024;
+
 // UObject::ObjectFlags (at OFF_UOBJECT_FLAGS) bits a TEMPLATE carries, rather than a world object: the same values from
 // UE 4.12 to 5.8 (RE-UE4SS Flags412 / Flags415; UE 5.8 ObjectMacros.h). RF_ArchetypeObject propagates to a class-default
 // object's default subobjects (RF_PropagateToSubObjects), and a Blueprint's component templates carry it too, while a

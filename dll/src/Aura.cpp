@@ -5306,6 +5306,17 @@ static GraphPathResult RecoverViaWorldLevel(uintptr_t rootWorld, uintptr_t targe
     return res;
 }
 
+int32_t FindSubsystemMapOffset(uintptr_t /*owner*/, uintptr_t /*seed*/) {
+    return -1;
+}
+
+bool ReadSubsystemMapSlots(uintptr_t /*owner*/, int32_t /*off*/, Macht::TSparseArrayView& sa,
+                           std::vector<SubsystemSlot>& out) {
+    sa = {};
+    out.clear();
+    return false;
+}
+
 GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
                                     int32_t maxDepth, int32_t deadlineMs, bool deep) {
     GraphPathResult res;
