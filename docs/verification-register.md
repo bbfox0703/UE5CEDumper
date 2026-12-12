@@ -1008,6 +1008,30 @@ One field of one class per grant: `grant_write_field_one_property_every_instance
 
 > 📦 **Archived 2026-11-20:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-11-20-build-3776.md](archive/verification-register-closed-2026-11-20-build-3776.md): `[PIPE-WALK-DURING-INIT] / [DYNOFF-LATCH-STALE]`. Grep the tag; tags resolve across files.
 
+### ⬜ A subsystem reached through its collection; a CE chain from GWorld (build 3792) — `[LW-SUBSYSTEM-COLLECTION]`
+
+Built in build 3792; unit-tested on synthetic owners only (edel_target_test EDGE.SUBSYS (a)-(q), k1-k9;
+dll_helpers_test `Test_SubsystemMapSlotsMatch`; C# `SubsystemCollectionHopTests`). The DLL side and the UI side are
+named in each step. On PUKEY GODDESS SHOT TRICK, in the drinking contest:
+
+1. ⬜ **Locate `BCS_MainGameSubsystem`.** DLL: `find_path_from_gworld` answers World -> `(SubsystemCollection).Value`
+   element 38 (or wherever it sits), `MapProperty`, no `via_handle`; walk-0.log carries the `owners=N subsystems=M`
+   line. UI: the breadcrumbs end `(SubsystemCollection)` -> `[N].Value`.
+2. ⬜ **Copy CE XML on one of its fields.** The chain is nested +9F0 -> +N*0x18+8 -> +field with no re-root line in
+   view-0.log; Cheat Engine shows the same values Live Walker does (e.g. a `DrinkDeck` glass's `Alcohol`).
+3. ⬜ **Locate `BCS_PlayerProgressSubsystem`.** Expect OwningGameInstance -> `(SubsystemCollection)` element 7 (+108,
+   +B0). A handle path that wins at equal depth is input for `[LOCATE-PREFER-RAW-PATH]`, not a failure of this row.
+4. ⬜ **Locate the bartender.** The path goes through a collection; record whether the hops after the subsystem are raw.
+5. ⬜ **Live Walker on the World.** `walk_instance` carries a field `(SubsystemCollection)` at +0x9F0 with
+   `"synthetic": true` and 41 elements; the grid shows it. Drill an element; Back and Refresh on the container crumb
+   show the elements, not the World grid. With Guess? on, no guessed row covers 0x9F0..0xA40.
+6. ⬜ **Restart the game.** A bookmark of a subsystem field re-resolves (not "stale"); record MainGame's and
+   PlayerProgress's indices after the restart. If they moved, open `[LW-SUBSYSTEM-INDEX-GUARD]` for the CE table
+   (step 2's chain bakes the index); the bookmark follows the class either way.
+7. ⬜ **Negative control, DumperTest Shipping (UE 4.27 and one 5.x).** Locate a plain actor or component: the path
+   and step shapes are as before. Locate an engine subsystem: a collection step, or a logged refusal; never a wrong
+   offset.
+
 ### ⬜ Phantom Blade Zero's layout (build 3773) — `[VND10-A1]`
 
 The layout is RE-UE4SS's `MemberVariableLayout.ini` for the game, which nobody here owns: every part is tested on
@@ -1381,7 +1405,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`14` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`15` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:

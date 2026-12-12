@@ -29,6 +29,28 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (build 3792) — Locate and Live Walker reach a subsystem through its collection; a CE chain from GWorld, no re-root `[LW-SUBSYSTEM-COLLECTION]`
+
+- **Locate now reaches a subsystem by raw pointers.** A World, GameInstance, LocalPlayer or Engine keeps its
+  subsystems in a C++ map Unreal does not describe, so every path Locate found to one went through a weak pointer
+  or a delegate binding (PUKEY GODDESS SHOT TRICK: `BCS_MainGameSubsystem` only through `OnUpdatedAlcohol`), and
+  Copy CE XML could only start the chain at an absolute address that lasts one game session. The DLL now finds that
+  map by its shape -- every slot is `{a subsystem class, an object of that class owned by this owner}`, exactly one
+  such map per owner, never a fixed offset -- and Locate takes it before any handle. The step is
+  `(SubsystemCollection).Value`, a normal map step, so Copy CE XML writes a chain from GWorld (on PUKEY
+  `[[GWorld]+0x9F0]+0x398`). An owner with two such maps gets none rather than a guess.
+- **Live Walker shows the map as a `(SubsystemCollection)` row** on its owner, with its elements; drill, Back,
+  Refresh and bookmarks work through it. Guess? leaves its bytes alone, and the CSX and SDK exports leave the row
+  out (CE XML keeps it). A bookmark through a map follows the class it reached when the element's slot moved after a
+  restart, renaming the slot; it reports stale instead when the class is in no slot or in two, and re-reads a map
+  the Array Limit cut short once in full before deciding.
+- **Tests:** red, then green; two independent review rounds found 12 LOW items (a stale subsystem could block its
+  owner's map; the class guard trusted a list the Array Limit had cut; auto Guess? did not fire for an owner whose
+  only row is the map; a CSX drilled target with only that row got an empty structure; eight missing pins), all
+  closed red-then-green or pinned with a mutation shown red. edel_target_test 695, dll_helpers_test 4561,
+  dll_core_test 2106; C# 8595 (1 skipped); 41 gates. Not yet seen on the game.
+- AOT UI 66,821,632 bytes (sha256 6108ca12f802b33d...); UE5Dumper.dll 3,926,016 bytes (sha256 9cd72f284765e7e9...).
+
 ## 2026-12-12 (build 3791) — Every search and lookup names an object the way Live Walker does `[FINDINST-FNAME-NUMBER]`
 
 - **Object search, Find Refs, Find by Address and the actor lists now show each object's full name, number
