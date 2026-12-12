@@ -38,8 +38,18 @@ inline nlohmann::json ObjectsWithOuterToJson(const SearchResultSet& rset) {
 // [LW-OWNED-OBJECTS] find_objects_with_outer's request: the owner's address under "addr" (null refused) and an
 // optional row cap, clamped to the payload bound find_instances keeps.
 inline bool ParseObjectsWithOuterRequest(const nlohmann::json& req, uintptr_t& outer, int& limit) {
-    (void)req; (void)outer; (void)limit;
-    return false;
+    outer = 0;
+    const auto addr = req.find("addr");
+    if (addr == req.end() || !addr->is_string()) return false;
+    if (!Renge::TryStrToAddr(addr->get<std::string>(), outer) || !outer) return false;
+    // A cap that is not a whole number is ignored rather than refused: the list is still worth sending.
+    long long want = 1000;
+    const auto lim = req.find("limit");
+    if (lim != req.end() && lim->is_number_integer()) want = lim->get<long long>();
+    if (want < 1) want = 1;
+    if (want > 50000) want = 50000;
+    limit = static_cast<int>(want);
+    return true;
 }
 
 }  // namespace Aura

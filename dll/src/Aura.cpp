@@ -2002,13 +2002,12 @@ SearchResultSet FindObjectsWithOuter(uintptr_t outer, int maxResults) {
         sr.addr  = obj;
         sr.index = i;
         sr.outer = outer;
-        uint32_t nameIdx = 0;
-        if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) sr.name = Serie::GetString(nameIdx);
+        // With the FName number: siblings of one Outer often differ by nothing else.
+        sr.name = Ubel::GetName(obj);
         uintptr_t cls = 0;
         if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) && cls) {
             sr.classAddr = cls;
-            uint32_t clsNameIdx = 0;
-            if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx)) sr.className = Serie::GetString(clsNameIdx);
+            sr.className = Ubel::GetName(cls);
         }
         if (!sr.className.empty()) rset.named++;
         rset.results.push_back(std::move(sr));

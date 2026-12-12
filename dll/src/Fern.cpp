@@ -4044,11 +4044,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // === find_objects_with_outer: the objects one object owns by Outer === [LW-OWNED-OBJECTS]
         if (cmd == Renge::CMD_FIND_OBJECTS_WITH_OUTER) {
             uintptr_t outer = 0;
-            if (!Renge::TryStrToAddr(request.value("addr", ""), outer) || !outer)
+            int limit = 0;
+            if (!Aura::ParseObjectsWithOuterRequest(request, outer, limit))
                 return Renge::MakeError(id, "Missing or invalid addr").dump();
-            int limit = request.value("limit", 1000);
-            if (limit < 1) limit = 1;
-            if (limit > 50000) limit = 50000;   // the same payload bound as find_instances
             return Renge::MakeResponse(id, Aura::ObjectsWithOuterToJson(Aura::FindObjectsWithOuter(outer, limit))).dump();
         }
 

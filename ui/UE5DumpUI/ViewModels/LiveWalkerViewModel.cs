@@ -7131,6 +7131,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         ClearDisplayedNode();
         // The References header and its flag, not only the rows.
         ClearReferences();
+        ClearOwnedObjects();
         // [LW-DISCONNECT-STALE-STATUS] And the status and error lines. The panel shows each whenever it is non-empty,
         // so a Find Refs line would quote a scan of the dead process above the next game's landing view.
         ClearStatus();
