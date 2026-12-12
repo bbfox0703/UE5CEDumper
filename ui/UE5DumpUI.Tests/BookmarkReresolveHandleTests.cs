@@ -129,6 +129,36 @@ public class BookmarkReresolveHandleTests
             LiveWalkerViewModel.ResolveHandleCrumbTarget(field, HandleCrumb("Ledger_1[1]", "Ledger", "Entries", 0x60)));
     }
 
+    /// <summary>Locate follows a struct element's delegate, soft, lazy, optional and nested-struct members too, and its
+    /// crumb does not say which member it took; the walk shows a pointer for a top-level weak member only. With such a
+    /// member in the element, the one visible weak member of the saved class may not be the one the hop went through,
+    /// so the element is refused rather than answered.</summary>
+    [Theory]
+    [InlineData("DelegateProperty")]
+    [InlineData("SoftObjectProperty")]
+    [InlineData("LazyObjectProperty")]
+    [InlineData("MulticastInlineDelegateProperty")]
+    [InlineData("OptionalProperty")]
+    [InlineData("StructProperty")]
+    public void StructArray_WithAMemberTheWalkCannotResolve_Refuses(string hiddenType)
+    {
+        var field = new LiveFieldValue
+        {
+            Name = "Entries", Offset = 0x60, TypeName = "ArrayProperty",
+            ArrayCount = 1, ArrayInnerType = "StructProperty", ArrayStructType = "FEntry",
+            ArrayElements = new()
+            {
+                new() { Index = 0, StructFields = new()
+                {
+                    new() { Name = "OnDone", TypeName = hiddenType, Offset = 0, Value = "BP_Npc_C_3::Done" },
+                    new() { Name = "Source", TypeName = "WeakObjectProperty", Offset = 0x18, PtrAddress = "0xB",
+                            PtrName = "BP_Npc_C_7", PtrClassName = "BP_Npc_C" },
+                } },
+            },
+        };
+        Assert.Null(LiveWalkerViewModel.ResolveHandleCrumbTarget(field, HandleCrumb("BP_Npc_C_3[0]", "BP_Npc_C", "Entries", 0x60)));
+    }
+
     [Fact]
     public void SingleWeakField_TakesItsPointerAndHasNoIndex()
     {
