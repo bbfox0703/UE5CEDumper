@@ -1976,6 +1976,10 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
 static TemplateInfo TemplateOfImpl(uintptr_t obj, std::unordered_map<uintptr_t, uintptr_t>* outerMemo,
                                    const std::string* knownName = nullptr);
 
+SearchResultSet FindObjectsWithOuter(uintptr_t /*outer*/, int /*maxResults*/) {
+    return {};
+}
+
 SearchResultSet FindInstancesByClass(const std::string& className, bool exactMatch, int maxResults, bool newestFirst, const std::string& nameFilter, const std::vector<std::string>& excludeClasses, bool buildHistogram, bool skipTemplates) {
     SearchResultSet rset;
     std::unordered_map<uintptr_t, uintptr_t> outerMemo;   // TemplateOfImpl's, for skipTemplates

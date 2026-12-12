@@ -29,6 +29,7 @@
 #include "../src/Neu.h"     // UEnum::Names layout parse (legacy TArray vs UE5.6+ FNameData)
 #include "../src/GraphPath.h"   // Pure BFS shortest-path core ("Locate in GWorld")
 #include "../src/GraphPathJson.h"   // One path step as the pipe sends it
+#include "../src/ObjectListJson.h"  // find_objects_with_outer's reply ([LW-OWNED-OBJECTS])
 #include "../src/VersionNeedleScan.h"  // Gated UE-version needle sweep
 #include "../src/Solitar.h"     // GodMode FBoolProperty bit write (ApplyBoolBit, header-inline)
 #include "../src/Grimoire.h"    // DynOff FFieldClass::Name probe (UE5.8 virtual-dtor shift)
@@ -5964,6 +5965,35 @@ static void Test_GraphPath_HandleEdgeReachesTheStepAndThePipe() {
            && pj.value("field_name", std::string()) == "DrinkerStatus" && pj.value("from", std::string()) != "");
     EXPECT("control: a plain step sends no via_handle key", !pj.contains("via_handle"));
     EXPECT("HANDLE ⭐: a handle step sends via_handle=true", hj.value("via_handle", false));
+}
+
+// [LW-OWNED-OBJECTS] 2026-12-12 find_objects_with_outer's reply: the keys the UI parses, in the walk's order.
+static void Test_ObjectsWithOuterJson() {
+    Aura::SearchResultSet rs;
+    rs.scanned = 46289;
+    rs.truncated = true;
+    Aura::SearchResult a;
+    a.addr = 0x7FEFBBFBB000; a.index = 33672; a.name = "BCS_PlayerProgressSubsystem_2147482475";
+    a.className = "BCS_PlayerProgressSubsystem"; a.classAddr = 0x7FE8DC10CE80; a.outer = 0x7FEDFBFB6C00;
+    Aura::SearchResult b = a;
+    b.addr = 0x7FEFBBFBC000; b.index = 33673; b.name = "Thing_0"; b.className = "Thing"; b.classAddr = 0;
+    rs.results = { a, b };
+    const auto j = Aura::ObjectsWithOuterToJson(rs);
+    const auto& objs = j.contains("objects") ? j["objects"] : nlohmann::json::array();
+    EXPECT("OWNED ⭐: the reply carries the count, the scan size and whether it was capped",
+           j.value("total", -1) == 2 && j.value("scanned", -1) == 46289 && j.value("truncated", false)
+           && !j.value("aborted", true));
+    EXPECT("OWNED ⭐: one row per object, in the walk's order, with the keys the UI reads",
+           objs.is_array() && objs.size() == 2 && objs[0].value("addr", std::string()) == "0x7FEFBBFBB000"
+           && objs[0].value("index", -1) == 33672
+           && objs[0].value("name", std::string()) == "BCS_PlayerProgressSubsystem_2147482475"
+           && objs[0].value("class", std::string()) == "BCS_PlayerProgressSubsystem"
+           && objs[0].value("class_addr", std::string()) == "0x7FE8DC10CE80"
+           && objs[1].value("name", std::string()) == "Thing_0");
+    EXPECT("OWNED ⭐: an unresolved class address is sent empty, as find_instances sends it",
+           objs.is_array() && objs.size() == 2 && objs[1].value("class_addr", std::string("x")).empty());
+    rs.aborted = true;
+    EXPECT("OWNED ⭐: a cut-short walk says so", Aura::ObjectsWithOuterToJson(rs).value("aborted", false));
 }
 
 static void Test_GraphPath_RootEqualsTarget() {
@@ -13773,6 +13803,7 @@ int main() {
     RUN(Test_GraphPath_MapSetElementGeometryRoundTrip);
     RUN(Test_GraphPath_Reconstruction);
     RUN(Test_GraphPath_HandleEdgeReachesTheStepAndThePipe);
+    RUN(Test_ObjectsWithOuterJson);
 
     // Solitar GodMode — FBoolProperty single-bit read-modify-write
     RUN(Test_Solitar_ApplyBoolBit);

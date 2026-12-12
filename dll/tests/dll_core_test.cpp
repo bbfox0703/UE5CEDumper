@@ -5927,6 +5927,46 @@ int main() {
               Aura::FindClassByPath("/Script/Engine.Actor") == A(bActor)
                   && !probeHas(A(bActor), "SetActorHiddenInGame"));
 
+        // [LW-OWNED-OBJECTS] 2026-12-12 The objects an object owns by Outer, whether or not a field points at them.
+        // BP_Door_C_0 (slot 9) is made the Outer of ActorChannel_0 (slot 7, below it) and CheatManager_0 (slot 10,
+        // above it); the GAS extension at slot 8 keeps a null Outer, as do the door itself and every package.
+        putP(pcB[bChan0], DynOff::UOBJECT_OUTER, A(bDoor0));
+        putP(pcB[bCheat0], DynOff::UOBJECT_OUTER, A(bDoor0));
+        auto names = [&](const Aura::SearchResultSet& s) {
+            std::string out;
+            for (const auto& e : s.results) out += nm(e.addr) + "@" + std::to_string(e.index) + " ";
+            return out + (s.truncated ? "(truncated)" : "");
+        };
+        auto owned = Aura::FindObjectsWithOuter(A(bDoor0), 10);
+        check("OWNED ⭐: the door's two inner objects, in index order, and nothing else",
+              owned.results.size() == 2 && owned.results[0].addr == A(bChan0) && owned.results[0].index == 7
+                  && owned.results[1].addr == A(bCheat0) && owned.results[1].index == 10 && !owned.truncated,
+              names(owned).c_str());
+        check("OWNED ⭐: each row carries its name, class, class address and outer",
+              owned.results.size() == 2 && owned.results[0].name == "ActorChannel_0"
+                  && owned.results[0].className == "ActorChannel" && owned.results[0].classAddr == A(bActorChannel)
+                  && owned.results[0].outer == A(bDoor0) && owned.scanned == 11,
+              names(owned).c_str());
+        owned = Aura::FindObjectsWithOuter(A(bDoor0), 1);
+        check("OWNED ⭐: the cap keeps the first and says more exist",
+              owned.results.size() == 1 && owned.results[0].addr == A(bChan0) && owned.truncated, names(owned).c_str());
+        owned = Aura::FindObjectsWithOuter(A(bPkg), 100);
+        check("OWNED control: the package owns the seven classes and defaults in slots 0-6",
+              owned.results.size() == 7 && owned.results[0].index == 0 && owned.results[6].index == 6,
+              names(owned).c_str());
+        owned = Aura::FindObjectsWithOuter(A(bAbility0), 10);
+        check("OWNED control: an object that owns nothing lists nothing", owned.results.empty() && !owned.truncated,
+              names(owned).c_str());
+        owned = Aura::FindObjectsWithOuter(0, 10);
+        check("OWNED ⭐: a null outer matches nothing, though slots 8 and 9 have one", owned.results.empty(),
+              names(owned).c_str());
+        Tot::g_perCommand.store(true);
+        owned = Aura::FindObjectsWithOuter(A(bDoor0), 10);
+        ResetCancel();
+        check("OWNED ⭐: a cancelled walk says it was cut short", owned.aborted, names(owned).c_str());
+        putP(pcB[bChan0], DynOff::UOBJECT_OUTER, 0);
+        putP(pcB[bCheat0], DynOff::UOBJECT_OUTER, 0);
+
         Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);   // the main fixture, for any later block
         DynOff::bCasePreservingName = svCpnP;
         DynOff::bUseFProperty       = svFPropP;

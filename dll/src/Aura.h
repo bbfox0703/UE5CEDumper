@@ -382,6 +382,12 @@ SearchResultSet SearchByName(const std::string& query, int maxResults = 200, boo
 // the early exit at maxResults and skips the tally — so those hot paths do not
 // become a full-array walk.
 SearchResultSet FindInstancesByClass(const std::string& className, bool exactMatch = false, int maxResults = 500, bool newestFirst = false, const std::string& nameFilter = "", const std::vector<std::string>& excludeClasses = {}, bool buildHistogram = false, bool skipTemplates = false);
+// [LW-OWNED-OBJECTS] 2026-12-12 Every object whose OuterPrivate is `outer`, in GObjects index order, at most
+// maxResults of them (`truncated` says more exist). This is the ownership a reflected field need not express: a
+// GameInstance holds its subsystems in a C++ map no property describes, yet each subsystem's Outer is that
+// GameInstance. Direct children only, like UE's GetObjectsWithOuter(..., bIncludeNestedObjects=false). A null outer
+// matches nothing: packages have one, and a list of every root package answers a different question.
+SearchResultSet FindObjectsWithOuter(uintptr_t outer, int maxResults = 1000);
 // skipTemplates: [LISTINSTANCES-KEEPS-TEMPLATES] a caller that WRITES to the pool passes true, and a template
 // (TemplateOf) is then no match at all -- no cap slot, no histogram row. Off by default: the Instance Finder lists
 // class defaults and templates on purpose (a Blueprint's defaults are found there).
