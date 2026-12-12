@@ -29,6 +29,30 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (build 3791) — Every search and lookup names an object the way Live Walker does `[FINDINST-FNAME-NUMBER]`
+
+- **Object search, Find Refs, Find by Address and the actor lists now show each object's full name, number
+  included** (`BCS_PlayerProgressSubsystem_2147482475`, not `BCS_PlayerProgressSubsystem`), so a name in a search
+  result is the name Live Walker shows. The object search also matches on that name, so a name copied from Live Walker
+  finds its object; a name without its number still finds it, as before.
+- **Find Object resolves a name or a path copied from Live Walker.** A path to an object whose name carries a number
+  never resolved before. A bare name typed by hand, or kept in a Cheat Engine script, still finds a numbered object
+  when no object has exactly that name.
+- Class templates (`Default__...`) are still left out wherever they were, numbered or not.
+- **Tests:** red, then green. dll_core_test 2106, dll_helpers_test 4537, and the other nine C++ test targets green;
+  39 gates (2 skipped: no CE Lua host on this PC). No UI change, so no C# run and no AOT UI build. Not yet seen on the
+  game.
+- UE5Dumper.dll 3,904,000 bytes (sha256 3de8ba02910d839a...). The first DLL with the build-3790 fix too.
+
+## 2026-12-12 (build 3790) — Instance Finder names an object the way Live Walker does `[FINDINST-FNAME-NUMBER]`
+
+- **Instance Finder (and the `find_instances` pipe command) shows each object's full name, number included.** On
+  PUKEY GODDESS SHOT TRICK, `BCS_PlayerProgressSubsystem` was listed without the `_2147482475` that Live Walker and the
+  Owned list show. Its name filter matches the numbered name, so a name copied from Live Walker finds its object.
+- **Tests:** red, then green. dll_core_test 2094; 39 gates (2 skipped).
+- ⚠ This build's DLL was compiled before the fix (`build.ps1` configured the tree for the red test); build 3791
+  is the first DLL that carries it, and it replaced this one in `dist\`.
+
 ## 2026-12-12 (build 3789) — Live Walker lists what an object owns, even where no field shows it `[LW-OWNED-OBJECTS]`
 
 - **New Owned button in Live Walker, next to Find Refs.** It lists every object whose Outer is the one being walked,
