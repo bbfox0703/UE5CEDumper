@@ -246,6 +246,10 @@ bool ResolveField(const Ctx& c, int knobId, FieldLoc& f) {
     if (!Ubel::FindField(c.cmcClass, d.exact, d.contains, nullptr, "FloatProperty", fi)
         || fi.Offset < 0)
         return false;
+    // The exact name wins whatever its type, and the write's width comes from the reflected size: a field of that
+    // name that is no 4-byte float or 8-byte double is not a knob. [LAUFEN-VALUE-FIELD-OWNERGAP] 2026-12-12
+    if (!((fi.TypeName == "FloatProperty" && fi.Size == 4) || (fi.TypeName == "DoubleProperty" && fi.Size == 8)))
+        return false;
     f.addr   = c.cmc + static_cast<uintptr_t>(fi.Offset);
     f.offset = fi.Offset;
     f.size   = fi.Size;
@@ -410,6 +414,7 @@ int32_t GetSnapshot(Snapshot& out) {
         out.knobs[i].active     = s_knobs[i].active;
         out.knobs[i].base       = s_knobs[i].base;
     }
+    out.gravDir.active = s_gravDir.active;
     if (rc != MR_OK) return rc;
     out.hasCmc  = true;
     out.cmcAddr = c.cmc;
@@ -437,6 +442,9 @@ int32_t GetKnob(int32_t knobId, KnobInfo& out) {
 
 int32_t SetMultiplier(int32_t knobId, double multiplier) {
     if (knobId < 0 || knobId >= KNOB_COUNT) return MR_ERR_REFLECT;
+    // Refused before the clamp: std::min / std::max keep their first argument when a comparison is false, so a
+    // NaN would come out as the ceiling. [LAUFEN-VALUE-FIELD-OWNERGAP]
+    if (!std::isfinite(multiplier)) return MR_ERR_REFLECT;
     multiplier = (std::max)(Grimoire::MOVE_MULT_MIN,
                             (std::min)(Grimoire::MOVE_MULT_MAX, multiplier));
     // Hold s_workerMutex across the whole mutate+StartWorker decision:
@@ -500,7 +508,13 @@ int32_t ResetKnob(int32_t knobId) {
                 // Best-effort restore. A failed write still ends the hold and still returns MR_OK: MR_ERR_WRITE (-10)
                 // means "the override is held" to every caller, and after a reset it is not. The reply's
                 // current-against-base shows what the field holds; the log says the restore did not land.
-                if (ResolveField(c, knobId, f) && !WriteFloatAt(f.addr, f.size, k.base))
+                // The base belongs to the pawn it was read from. A pawn the worker has not met yet (a respawn inside
+                // one tick) was never written; the old pawn is not written either, since it may already be freed.
+                // [LAUFEN-VALUE-FIELD-OWNERGAP]
+                if (c.pawn != k.capturedPawn)
+                    LOG_INFO("Movement: reset knob %d -- the pawn changed before the worker reached it; the new "
+                             "one was never written, so nothing is restored", knobId);
+                else if (ResolveField(c, knobId, f) && !WriteFloatAt(f.addr, f.size, k.base))
                     LOG_WARN("Movement: reset knob %d -- the restore write of base %.3f FAILED at 0x%llX; the "
                              "field may still hold the multiplied value, and nothing re-asserts it now",
                              knobId, k.base, (unsigned long long)f.addr);
@@ -522,6 +536,7 @@ int32_t ResetKnob(int32_t knobId) {
 
 int32_t SetKnobPercent(int32_t knobId, double percent) {
     if (knobId < 0 || knobId >= KNOB_COUNT) return MR_ERR_REFLECT;
+    if (!std::isfinite(percent)) return MR_ERR_REFLECT;   // [LAUFEN-VALUE-FIELD-OWNERGAP]
     // 100% (±0.5) means "off" — the single-call API the CE-Lua/mailbox path uses.
     if (std::fabs(percent - 100.0) < 0.5) {
         int32_t rc = ResetKnob(knobId);
@@ -529,12 +544,15 @@ int32_t SetKnobPercent(int32_t knobId, double percent) {
     }
     // Jump: percent is HEIGHT %, apply velocity multiplier = sqrt(height) (h ∝ v²).
     // Other knobs: percent is the multiplier directly.
-    double mult = (knobId == KNOB_JUMP) ? std::sqrt(percent / 100.0)
+    // A negative height is floored at 0 before the root, so it lands on the floor as a negative walk speed does.
+    double mult = (knobId == KNOB_JUMP) ? std::sqrt((std::max)(0.0, percent) / 100.0)
                                         : (percent / 100.0);
     return SetMultiplier(knobId, mult);   // 1 active / negative MoveResult
 }
 
 int32_t SetGravityDirection(double x, double y, double z) {
+    // A non-finite component would normalize to a NaN vector the engine then integrates. [LAUFEN-VALUE-FIELD-OWNERGAP]
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return MR_ERR_REFLECT;
     // (0,0,0) sentinel = OFF (a zero vector is not a valid direction). Handled
     // BEFORE taking s_workerMutex — ResetGravityDirection() acquires it itself.
     if (std::fabs(x) < 1e-9 && std::fabs(y) < 1e-9 && std::fabs(z) < 1e-9)
@@ -579,7 +597,10 @@ int32_t ResetGravityDirection() {
             Ctx c;
             if (ResolveCtx(c) == MR_OK) {
                 uintptr_t addr = 0; int32_t size = 0;
-                if (ResolveGravDirField(c, addr, size)) {
+                if (c.pawn != s_gravDir.capturedPawn) {
+                    LOG_INFO("Movement: gravity dir reset -- the pawn changed before the worker reached it; "
+                             "nothing is restored");   // as ResetKnob explains
+                } else if (ResolveGravDirField(c, addr, size)) {
                     double base[3] = { s_gravDir.baseX, s_gravDir.baseY, s_gravDir.baseZ };
                     // Best-effort restore; a failure still ends the hold and returns MR_OK, as ResetKnob explains.
                     if (!WriteVec3At(addr, size, base))

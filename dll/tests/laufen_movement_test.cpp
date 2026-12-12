@@ -701,6 +701,7 @@ int main() {
         check("RESPAWN: the reset restores its 500", GetF(cmc2, kWalk) == 500.0f, num(GetF(cmc2, kWalk)));
 
         PutP(pc, kPawnPtr, hero);
+        PutF(cmc, kWalk, 600.0f);   // the first pawn was left at 1200: a pawn no longer held is never written back
         check("RESPAWN: held x2 on the first pawn", SetMultiplier(W, 2.0) == 1);
         const auto [hero3, cmc3] = mkHero("BP_Hero_C_2", "CharMoveComp_2", cCmc, 0.0f);   // a respawn mid-cutscene
         PutP(pc, kPawnPtr, hero3);
@@ -714,6 +715,7 @@ int main() {
 
         // The worker paused, so the Set is the first to meet the new pawn.
         PutP(pc, kPawnPtr, hero);
+        PutF(cmc, kWalk, 600.0f);
         check("RESPAWN: held x2 again", SetMultiplier(W, 2.0) == 1);
         g_initInProgress.store(true);
         settle();

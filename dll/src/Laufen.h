@@ -97,10 +97,14 @@ int32_t GetKnob(int32_t knobId, KnobInfo& out);
 // Apply a multiplier (of the captured base) to a knob. Captures the base on
 // first activation (and re-captures when the pawn changes — respawn). Starts
 // the re-assert worker. Returns the observed active state (1) or a negative
-// MoveResult. multiplier is clamped to [MOVE_MULT_MIN, MOVE_MULT_MAX].
+// MoveResult. multiplier is clamped to [MOVE_MULT_MIN, MOVE_MULT_MAX]; one that is
+// not a finite number is refused with MR_ERR_REFLECT and changes nothing. A knob
+// field is a 4-byte float or an 8-byte double, found by its exact name or, for a
+// float, its near name.
 [[nodiscard]] int32_t SetMultiplier(int32_t knobId, double multiplier);
 
-// Disable a knob: best-effort restore the captured base, clear the override.
+// Disable a knob: best-effort restore the captured base to the pawn it was read
+// from (a pawn the worker has not met yet is left as it is), clear the override.
 // Stops the worker when no knob remains active. Returns MR_OK or a negative
 // MoveResult.
 [[nodiscard]] int32_t ResetKnob(int32_t knobId);
@@ -109,7 +113,9 @@ int32_t GetKnob(int32_t knobId, KnobInfo& out);
 // UI). `percent` is the USER-FACING slider value: 100 (±0.5) means OFF and calls
 // ResetKnob. For KNOB_JUMP `percent` is jump HEIGHT % and the applied
 // JumpZVelocity multiplier is sqrt(percent/100) (apex height ∝ v²); for the
-// other knobs the multiplier is percent/100. Returns 1 (active), 0 (off via
+// other knobs the multiplier is percent/100 (a negative height counts as 0, so it
+// lands on the floor as a negative walk speed does; a percent that is not a finite
+// number is refused with MR_ERR_REFLECT). Returns 1 (active), 0 (off via
 // 100%), or a negative MoveResult. This keeps the height↔velocity + "100% = off"
 // logic in ONE place (the DLL), so Lua just passes a percentage.
 [[nodiscard]] int32_t SetKnobPercent(int32_t knobId, double percent);
@@ -121,10 +127,12 @@ int32_t GetKnob(int32_t knobId, KnobInfo& out);
 // game's default on first activation, holds the value with the re-assert worker.
 // Sentinel: (0,0,0) means OFF — restore the captured default (a zero vector is
 // not a valid direction). Returns 1 (active), 0 (off via (0,0,0)), or a negative
-// MoveResult (MR_ERR_REFLECT when GravityDirection isn't reflected — pre-5.3).
+// MoveResult (MR_ERR_REFLECT when GravityDirection isn't reflected — pre-5.3 — or
+// a component is not a finite number).
 [[nodiscard]] int32_t SetGravityDirection(double x, double y, double z);
 
-// Restore GravityDirection to its captured default and stop holding it.
+// Restore GravityDirection to its captured default (on the pawn it was read from,
+// as ResetKnob does) and stop holding it.
 [[nodiscard]] int32_t ResetGravityDirection();
 
 // Read the live gravity direction (+ owner/offset for Locate-in-GWorld).
