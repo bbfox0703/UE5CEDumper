@@ -4881,7 +4881,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// <paramref name="expectedClassName"/>, the class the crumb reached when it was saved: a sparse index is not
     /// stable across a restart (a subsystem map fills in registration order), so when the saved slot no longer holds
     /// that class the one element that does is taken instead, and <c>Index</c> says which. No such element, or more
-    /// than one, answers null: the caller falls back to the saved addresses rather than land on another object. An
+    /// than one, answers null: the caller falls back to the saved addresses rather than land on another object. A
+    /// map listing fewer elements than it holds answers null too, as the unlisted ones may hold the class. An
     /// empty <paramref name="expectedClassName"/> (a crumb saved before the class was known) keeps the index alone.</remarks>
     internal static (string Addr, string ClassAddr, int Index)? ResolveContainerElementHop(
         LiveFieldValue container, int index, string crumbName, string? expectedClassName = null)
@@ -4892,6 +4893,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             var atIndex = elems.FirstOrDefault(e => e.Index == index);
             if (atIndex == null || !string.Equals(atIndex.ValuePtrClassName, expectedClassName, StringComparison.Ordinal))
             {
+                // A list cut at the walk's element limit hides the slots past it, the saved one among them: an element
+                // of the class it does list is unique only among the listed ones.
+                if (elems.Count < container.MapCount) return null;
                 ContainerElementValue? only = null;
                 foreach (var e in elems)
                 {
