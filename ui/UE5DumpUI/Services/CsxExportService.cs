@@ -559,6 +559,11 @@ public static class CsxExportService
         }
     }
 
+    /// <summary>The fields a structure declares: without the rows the DLL recognised by shape
+    /// (<see cref="LiveFieldValue.IsSynthetic"/>), which have a real offset but no member behind them.</summary>
+    private static IReadOnlyList<LiveFieldValue> DeclaredOnly(IReadOnlyList<LiveFieldValue> fields)
+        => fields.Any(f => f.IsSynthetic) ? fields.Where(f => !f.IsSynthetic).ToList() : fields;
+
     /// <summary>
     /// Check if a type name is an object/pointer property that can have a PropertyClass.
     /// DelegateProperty also exposes a single bound UObject* (the FWeakObjectPtr target),
@@ -566,11 +571,6 @@ public static class CsxExportService
     /// asset pointer is the soft pointer under its old name, and the DLL names a loaded
     /// element's object for it the same way.
     /// </summary>
-    /// <summary>The fields a structure declares: without the rows the DLL recognised by shape
-    /// (<see cref="LiveFieldValue.IsSynthetic"/>), which have a real offset but no member behind them.</summary>
-    private static IReadOnlyList<LiveFieldValue> DeclaredOnly(IReadOnlyList<LiveFieldValue> fields)
-        => fields.Any(f => f.IsSynthetic) ? fields.Where(f => !f.IsSynthetic).ToList() : fields;
-
     private static bool IsObjectPropertyType(string typeName) => typeName is
         "ObjectProperty" or "ClassProperty" or "SoftObjectProperty" or
         "SoftClassProperty" or "AssetObjectProperty" or "AssetClassProperty" or
