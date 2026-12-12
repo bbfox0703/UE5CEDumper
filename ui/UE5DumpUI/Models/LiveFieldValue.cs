@@ -151,6 +151,13 @@ public sealed partial class LiveFieldValue : ObservableObject
     /// <summary>True if this field was heuristically guessed (not from UE reflection).</summary>
     public bool IsGuessed { get; init; }
 
+    /// <summary>
+    /// True for a row the DLL lays out from memory it recognised by shape, not from reflection: an owner's
+    /// subsystem map. Its offset and layout are real, so it navigates and exports to CE like a reflected
+    /// field; it is not a declared member, so the exporters that rebuild the class's declaration leave it out.
+    /// </summary>
+    public bool IsSynthetic { get; init; }
+
     /// <summary>Raw hex value (always populated for readable fields).</summary>
     [NotifyPropertyChangedFor(nameof(DisplayValue))]
     [NotifyPropertyChangedFor(nameof(ValueTooltip))]

@@ -3682,6 +3682,52 @@ public class DumpServiceTests
         Assert.Equal("Int32?", result.Fields[1].TypeName);
     }
 
+    /// <summary>[LW-SUBSYSTEM-COLLECTION] walk_instance sends "synthetic": true only on a row it found by shape; a
+    /// row without the key is a reflected one.</summary>
+    [Fact]
+    public async Task WalkInstanceAsync_ParsesSyntheticFlag()
+    {
+        _pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true,
+            ["addr"] = "0x100",
+            ["name"] = "World",
+            ["class"] = "World",
+            ["fields"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["name"] = "AuthorityGameMode",
+                    ["type"] = "ObjectProperty",
+                    ["offset"] = 0x158,
+                    ["size"] = 8,
+                },
+                new JsonObject
+                {
+                    ["name"] = "(SubsystemCollection)",
+                    ["type"] = "MapProperty",
+                    ["offset"] = 0x9F0,
+                    ["size"] = 0x50,
+                    ["synthetic"] = true,
+                    ["map_count"] = 41,
+                    ["map_key_type"] = "ClassProperty",
+                    ["map_value_type"] = "ObjectProperty",
+                    ["map_stride"] = 0x18,
+                    ["map_value_offset"] = 8,
+                },
+            }
+        });
+
+        var svc = CreateService();
+        var result = await svc.WalkInstanceAsync("0x100", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.Fields.Count);
+        Assert.False(result.Fields[0].IsSynthetic);
+        Assert.True(result.Fields[1].IsSynthetic);
+        Assert.False(result.Fields[1].IsGuessed);
+        Assert.True(result.Fields[1].IsContainerNavigable);
+    }
+
     [Fact]
     public async Task WalkInstanceAsync_FillGapsParam_SentWhenTrue()
     {

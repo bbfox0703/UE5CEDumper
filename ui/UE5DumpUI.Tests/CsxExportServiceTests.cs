@@ -676,6 +676,93 @@ public class CsxExportServiceTests
         Assert.DoesNotContain("Description=\"dummy\"", csx);
     }
 
+    // ── [LW-SUBSYSTEM-COLLECTION] the walk's synthetic subsystem map is no member of the structure ──
+
+    private static LiveFieldValue SyntheticSubsystemMap(params string[] subsystems) => new()
+    {
+        Name = "(SubsystemCollection)", TypeName = "MapProperty", Offset = 0x9F0, Size = 0x50, IsSynthetic = true,
+        MapCount = subsystems.Length, MapKeyType = "ClassProperty", MapValueType = "ObjectProperty",
+        MapKeySize = 8, MapValueSize = 8, MapValueOffset = 8, MapStride = 0x18, MapDataAddr = "0x7FF000000000",
+        MapElements = subsystems.Select((s, i) => new ContainerElementValue
+        {
+            Index = i, KeyPtrAddress = $"0xC{i}", KeyPtrName = "BCS_Sub", ValuePtrAddress = s,
+            ValuePtrName = "BCS_Sub_0", ValuePtrClassName = "BCS_Sub",
+        }).ToList(),
+    };
+
+    private sealed class WalkCountingDump : StubDumpService
+    {
+        public readonly List<string> Walked = new();
+        public override Task<InstanceWalkResult> WalkInstanceAsync(string addr, string? classAddr = null,
+            int arrayLimit = 64, int previewLimit = 2, bool fillGaps = false, bool lean = false,
+            CancellationToken ct = default)
+        {
+            Walked.Add(addr);
+            return base.WalkInstanceAsync(addr, classAddr, arrayLimit, previewLimit, fillGaps, lean, ct);
+        }
+    }
+
+    [Fact]
+    public async Task GenerateCsx_SkipsSyntheticField()
+    {
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "Health", TypeName = "IntProperty", Offset = 0x120, Size = 4 },
+            SyntheticSubsystemMap("0x70001000"),
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "World", fields, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"Health\"", csx);
+        Assert.DoesNotContain("SubsystemCollection", csx);
+        Assert.DoesNotContain("OffsetHex=\"000009F0\"", csx);
+    }
+
+    [Fact]
+    public async Task GenerateCsx_Drilldown_DoesNotWalkASyntheticMapsSubsystems()
+    {
+        var dump = new WalkCountingDump();
+        dump.RegisterStruct("0x70001000", new InstanceWalkResult
+        {
+            ClassName = "BCS_Sub",
+            Fields = new List<LiveFieldValue> { new() { Name = "Coins", TypeName = "IntProperty", Offset = 0x30, Size = 4 } },
+        });
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "Health", TypeName = "IntProperty", Offset = 0x120, Size = 4 },
+            SyntheticSubsystemMap("0x70001000"),
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(dump, "World", fields, drilldownDepth: 2, ct: TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("0x70001000", dump.Walked);
+        Assert.DoesNotContain("Coins", csx);
+    }
+
+    [Fact]
+    public async Task GenerateCsx_DrilledTargetsSyntheticRow_IsLeftOut()
+    {
+        _dump.RegisterStruct("0x18A00000700", new InstanceWalkResult
+        {
+            ClassName = "World",
+            Fields = new List<LiveFieldValue>
+            {
+                new() { Name = "AuthorityGameMode", TypeName = "IntProperty", Offset = 0x158, Size = 4 },
+                SyntheticSubsystemMap("0x70001000"),
+            },
+        });
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "OwningWorld", TypeName = "ObjectProperty", Offset = 0x20, Size = 8,
+                    PtrAddress = "0x18A00000700", PtrClassName = "World", PtrClassAddr = "0xCLASS_WORLD" },
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "Level", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"AuthorityGameMode\"", csx);
+        Assert.DoesNotContain("SubsystemCollection", csx);
+    }
+
     [Fact]
     public async Task GenerateCsx_DrilldownOne_StructFlattenedWithPointerDrilldown()
     {

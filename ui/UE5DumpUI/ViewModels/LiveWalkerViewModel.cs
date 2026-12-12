@@ -4871,7 +4871,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// / <see cref="PopulateSetContainerFields"/>. Returns null when the element (or its
     /// pointer) is missing, so re-resolution bails to the saved-address fallback.
     /// </summary>
-    internal static (string Addr, string ClassAddr)? ResolveContainerElementHop(
+    internal static (string Addr, string ClassAddr, int Index)? ResolveContainerElementHop(
+        LiveFieldValue container, int index, string crumbName, string? expectedClassName = null)
+    {
+        var hop = ResolveContainerElementHopAt(container, index, crumbName);
+        return hop == null ? null : (hop.Value.Addr, hop.Value.ClassAddr, index);
+    }
+
+    private static (string Addr, string ClassAddr)? ResolveContainerElementHopAt(
         LiveFieldValue container, int index, string crumbName)
     {
         // --- Array ---
