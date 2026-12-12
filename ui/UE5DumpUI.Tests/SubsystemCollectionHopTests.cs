@@ -366,6 +366,63 @@ public class SubsystemCollectionHopTests
         Assert.Equal(2, hop.Value.Index);
     }
 
+    // ── an owner whose only row is the synthetic one still gets Guess? ──
+
+    private sealed class FillGapsStub : StubDumpService
+    {
+        public readonly List<bool> FillGapsAsked = new();
+        public override Task<InstanceWalkResult> WalkInstanceAsync(string addr, string? classAddr = null,
+            int arrayLimit = 64, int previewLimit = 2, bool fillGaps = false, bool lean = false,
+            CancellationToken ct = default)
+        {
+            FillGapsAsked.Add(fillGaps);
+            return base.WalkInstanceAsync(addr, classAddr, arrayLimit, previewLimit, fillGaps, lean, ct);
+        }
+    }
+
+    /// <summary>No UPROPERTY, but a subsystem map: the walk is one synthetic row, which is not a reflected field, so
+    /// the owner's bytes are as unexplained as they were without it and Guess? turns on as it would for zero rows.</summary>
+    [Fact]
+    public async Task Walk_OfAnOwnerWithOnlyTheSyntheticRow_AutoChecksGuess()
+    {
+        var dump = new FillGapsStub();
+        dump.RegisterStruct("0x4000", new InstanceWalkResult
+        {
+            Address = "0x4000", Name = "Owner_0", ClassName = "BP_Owner_C", PropertiesSize = 0x200,
+            Fields = new() { SyntheticMapRow(0x40, Slot(0, MainSub, MainSubClass)) },
+        });
+        var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+        Assert.False(vm.FillGaps);
+
+        await vm.NavigateToAddressCommand.ExecuteAsync("0x4000");
+
+        Assert.True(vm.FillGaps);
+        Assert.Contains(true, dump.FillGapsAsked);
+    }
+
+    /// <summary>A reflected field beside the synthetic row: the owner is explained, and Guess? stays as the user set
+    /// it.</summary>
+    [Fact]
+    public async Task Walk_OfAnOwnerWithAReflectedFieldAndTheSyntheticRow_LeavesGuessOff()
+    {
+        var dump = new FillGapsStub();
+        dump.RegisterStruct("0x4000", new InstanceWalkResult
+        {
+            Address = "0x4000", Name = "Owner_0", ClassName = "BP_Owner_C", PropertiesSize = 0x200,
+            Fields = new()
+            {
+                new() { Name = "Coins", TypeName = "IntProperty", Offset = 0x30, Size = 4 },
+                SyntheticMapRow(0x40, Slot(0, MainSub, MainSubClass)),
+            },
+        });
+        var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+
+        await vm.NavigateToAddressCommand.ExecuteAsync("0x4000");
+
+        Assert.False(vm.FillGaps);
+        Assert.DoesNotContain(true, dump.FillGapsAsked);
+    }
+
     // ── a bookmark through the map re-resolves after a restart ──
 
     private const string LiveWorld = "0xA8B0";   // StubDumpService.WalkWorldAsync's world
