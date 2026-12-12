@@ -1976,8 +1976,44 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
 static TemplateInfo TemplateOfImpl(uintptr_t obj, std::unordered_map<uintptr_t, uintptr_t>* outerMemo,
                                    const std::string* knownName = nullptr);
 
-SearchResultSet FindObjectsWithOuter(uintptr_t /*outer*/, int /*maxResults*/) {
-    return {};
+SearchResultSet FindObjectsWithOuter(uintptr_t outer, int maxResults) {
+    SearchResultSet rset;
+    if (!outer) return rset;
+    if (maxResults < 1) maxResults = 1;
+    const int32_t count = GetCount();
+    rset.scanned = count;
+    for (int32_t i = 0; i < count; ++i) {
+        if ((i & 0xFFF) == 0 && Tot::Requested()) {
+            Sein::Warn("PIPE:find", "FindObjectsWithOuter: aborted (client gone / shutdown)");
+            rset.aborted = true;
+            break;
+        }
+        const uintptr_t obj = GetByIndex(i);
+        if (!obj) continue;
+        rset.nonNull++;
+        uintptr_t objOuter = 0;
+        if (!Macht::ReadSafe(obj + DynOff::UOBJECT_OUTER, objOuter) || objOuter != outer) continue;
+        // Walk on past the cap so `truncated` is a fact, not a guess: the walk reads one pointer per object.
+        if (static_cast<int>(rset.results.size()) >= maxResults) {
+            rset.truncated = true;
+            continue;
+        }
+        SearchResult sr;
+        sr.addr  = obj;
+        sr.index = i;
+        sr.outer = outer;
+        uint32_t nameIdx = 0;
+        if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) sr.name = Serie::GetString(nameIdx);
+        uintptr_t cls = 0;
+        if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) && cls) {
+            sr.classAddr = cls;
+            uint32_t clsNameIdx = 0;
+            if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx)) sr.className = Serie::GetString(clsNameIdx);
+        }
+        if (!sr.className.empty()) rset.named++;
+        rset.results.push_back(std::move(sr));
+    }
+    return rset;
 }
 
 SearchResultSet FindInstancesByClass(const std::string& className, bool exactMatch, int maxResults, bool newestFirst, const std::string& nameFilter, const std::vector<std::string>& excludeClasses, bool buildHistogram, bool skipTemplates) {

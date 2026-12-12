@@ -31,7 +31,7 @@ narrative identity resonates with what the module *does*.
 | **Aura.cpp** | 斷頭台的阿烏拉 | アウラ | Obedience Scale demon | #3 | ObjectArray: FUObjectArray slot enumeration | Weighs every soul on her scale — validates each object slot |
 | **Serie.cpp** | 賽莉耶 | ゼーリエ | Living-history great mage | #6 | FNamePool: FName string resolution (UE5 pool + UE4 TNameEntry) | Remembers every mage's name across millennia — the name oracle |
 | **Ubel.cpp** | 尤蓓爾 | ユーベル | Surgical-precision assassin | #15 | UStructWalker: FField chain traversal, property reading | "If she can visualize it, she can cut it" — surgical struct dissection |
-| **Fern.cpp** | 費倫 | フェルン | Frieren's apprentice | #8 | PipeServer: Named Pipe JSON IPC (107 commands) | The communicator, messenger — bridges worlds |
+| **Fern.cpp** | 費倫 | フェルン | Frieren's apprentice | #8 | PipeServer: Named Pipe JSON IPC (108 commands) | The communicator, messenger — bridges worlds |
 | **Sein.cpp** | 贊恩 | ザイン | Priest, journey chronicler | #24 | Logger: 5-category per-process file logging with rotation | The quiet observer who records everything |
 | **Himmel.cpp** | 欣梅爾 | ヒンメル | Hero, remembered forever | #2 | Signatures: 128+ AOB pattern database | The hero's *legacy* — immutable knowledge left for those who follow |
 | **Flamme.cpp** | 弗蘭梅 | フランメ | Ancient master, knowledge keeper | — | HintCache: per-game AOB result caching | Ancient wisdom passed down — accelerates future scans |
@@ -68,6 +68,7 @@ narrative identity resonates with what the module *does*.
 | **Utf8Helpers.h** | — | — | — (generic leaf utility) | — | UTF-8 sanitisation + UTF-16→UTF-8 encoding + FString/FUtf8String width decode | Kept English by design (the rule names this file explicitly) |
 | **GraphPath.h** | — | — | — (algorithm helper) | — | Pure BFS shortest-path core, lives inside `Aura::` | Kept English by design: an algorithm helper inside an existing namespace |
 | **GraphPathJson.h** | — | — | — (algorithm helper) | — | A path step's pipe JSON, inside `Aura::` | Kept English by design: GraphPath.h's companion, apart so the BFS core stays JSON-free |
+| **ObjectListJson.h** | — | — | — (algorithm helper) | — | find_objects_with_outer's pipe JSON, inside `Aura::` | Kept English by design: GraphPathJson.h's sibling, apart so Aura.h's includers stay JSON-free |
 
 ---
 
@@ -392,6 +393,7 @@ German spelling.
 | Value scan | `Radar.cpp/.h` (was `ValueScan.*`) | CE-style by-value scan | ✅ renamed `ValueScan → Radar` |
 | Graph path | `GraphPath.h` | BFS shortest-path core (under `Aura::`) | ✅ kept — helper inside `Aura::`, by design |
 | Graph path JSON | `GraphPathJson.h` | a path step's pipe JSON (under `Aura::`) | ✅ kept — GraphPath.h's companion, by design |
+| Object list JSON | `ObjectListJson.h` | find_objects_with_outer's pipe JSON (under `Aura::`) | ✅ kept — GraphPathJson.h's sibling, by design |
 | UTF-8 helpers | `Utf8Helpers.h` | string conversion leaf util | ✅ kept — generic utility, by design |
 | Build stamp | `BuildStamp.h/.cpp` | build/version metadata accessors (decouples generated `BuildInfo.h` from heavy TUs) | ✅ kept — generic leaf utility, by design |
 

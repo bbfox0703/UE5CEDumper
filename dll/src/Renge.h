@@ -40,6 +40,9 @@ constexpr const char* CMD_FIND_INSTANCES   = "find_instances";
 // UI opens or searches from. find_instances cannot answer that -- its class gate is a name test, and it lists
 // templates on purpose.
 constexpr const char* CMD_FIND_LIVE_INSTANCE = "find_live_instance";
+// [LW-OWNED-OBJECTS] The objects whose Outer is one object: ownership a reflected field need not show
+// (Aura::FindObjectsWithOuter).
+constexpr const char* CMD_FIND_OBJECTS_WITH_OUTER = "find_objects_with_outer";
 constexpr const char* CMD_FIND_BY_ADDRESS  = "find_by_address";
 constexpr const char* CMD_FIND_REFS_TO_UOBJ = "find_refs_to_uobject";
 constexpr const char* CMD_FIND_PATH_FROM_GWORLD = "find_path_from_gworld";

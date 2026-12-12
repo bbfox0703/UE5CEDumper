@@ -4,7 +4,7 @@ Named pipe: `\\.\pipe\UE5DumpBfx_<pid>`, one per game process (the pid is the ga
 Format: JSON, newline-delimited (one message per `\n`)
 Direction: bidirectional — Request/Response + push Events (a watch's events go out with the watching connection's
 next reply since [PIPE-PER-PROCESS-2026-11-06] Stage C; see Push Events)
-Total commands: **107** — a DERIVED number, regenerate it, never hand-edit:
+Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:
 `grep -c 'constexpr const char\* CMD' dll/src/Renge.h`. (It read 31 from build ~547 until
 2026-08-05, i.e. it was wrong by a factor of three for most of this project's life.)
 
@@ -150,6 +150,9 @@ Total commands: **107** — a DERIVED number, regenerate it, never hand-edit:
 // One LIVE object of a class or of a subclass -- never a template -- or none: the object to open
 // or to search a path from. [MAINWINDOW-NAVIGATE-EXACT-NAME]
 { "id": 12, "cmd": "find_live_instance", "class_name": "PlayerController" }
+
+// Every object whose Outer is this one: what it owns, whether or not a field points there. [LW-OWNED-OBJECTS]
+{ "id": 12, "cmd": "find_objects_with_outer", "addr": "0x7FEDFBFB6C00", "limit": 1000 }
 ```
 
 ### Array Reading
@@ -1461,6 +1464,28 @@ walk cut short (the client went away) is an error, not `none`. Not `find_instanc
 test -- `exact_match` is name equality -- and which lists templates on purpose. Runs on the bulk lane. A DLL older
 than this command answers `Unknown command`; the UI then falls back to `find_instances` (`exact_match`, the first
 object not named `Default__*`) and marks the answer `legacy`.
+
+### find_objects_with_outer
+
+```jsonc
+{ "id": 12, "ok": true, "total": 2, "scanned": 46289, "truncated": false, "aborted": false,
+  "objects": [
+    { "addr": "0x7FEFBBFBB000", "index": 33672, "name": "BCS_PlayerProgressSubsystem_2147482475",
+      "class": "BCS_PlayerProgressSubsystem", "class_addr": "0x7FE8DC10CE80" },
+    { "addr": "0x7FEFBBFC1000", "index": 33680, "name": "SomeOtherSubsystem_0",
+      "class": "SomeOtherSubsystem", "class_addr": "0x7FE8DC10D100" } ] }
+```
+
+`[LW-OWNED-OBJECTS]` The objects whose `OuterPrivate` is `addr`, in object-array order (`Aura::FindObjectsWithOuter`):
+direct children only, like UE's `GetObjectsWithOuter(..., bIncludeNestedObjects=false)`. It answers the ownership a
+reflected field need not show: a GameInstance keeps its subsystems in a C++ map no property describes, so neither
+`walk_instance` nor `find_refs_to_uobject` sees that link, yet each subsystem's Outer is the GameInstance.
+
+`limit` defaults to 1000 and is clamped to 1..50000. The walk reads every entry either way, so `truncated` is exact.
+`aborted` is true when the client went away mid-walk: the list is then partial. `scanned` is the size of the object
+array when the walk began. A missing, unparsable or null `addr` is an error: packages have a null Outer, and a list
+of every root package is a different question. `class_addr` is empty when the class could not be read. Runs on the
+bulk lane. A DLL older than this command answers `Unknown command`.
 
 ### find_by_address
 

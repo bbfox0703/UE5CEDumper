@@ -21,6 +21,7 @@
 #include "Genau.h"
 #include "Aura.h"
 #include "GraphPathJson.h"   // one path step as the pipe sends it
+#include "ObjectListJson.h"  // find_objects_with_outer's reply
 #include "Serie.h"
 #include "Ubel.h"
 #include "Flamme.h"
@@ -4038,6 +4039,17 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["class_distinct"]  = rset.classDistinct;
             // std::move — find_instances caps at 50000 rows.
             return Renge::MakeResponse(id, std::move(data)).dump();
+        }
+
+        // === find_objects_with_outer: the objects one object owns by Outer === [LW-OWNED-OBJECTS]
+        if (cmd == Renge::CMD_FIND_OBJECTS_WITH_OUTER) {
+            uintptr_t outer = 0;
+            if (!Renge::TryStrToAddr(request.value("addr", ""), outer) || !outer)
+                return Renge::MakeError(id, "Missing or invalid addr").dump();
+            int limit = request.value("limit", 1000);
+            if (limit < 1) limit = 1;
+            if (limit > 50000) limit = 50000;   // the same payload bound as find_instances
+            return Renge::MakeResponse(id, Aura::ObjectsWithOuterToJson(Aura::FindObjectsWithOuter(outer, limit))).dump();
         }
 
         // === find_live_instance: one live object of a class or a subclass, or none === [MAINWINDOW-NAVIGATE-EXACT-NAME]
