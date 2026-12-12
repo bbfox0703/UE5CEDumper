@@ -29,6 +29,20 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (build 3793) — Locate prefers a path Cheat Engine can follow `[LOCATE-PREFER-RAW-PATH]`
+
+- **A shorter path through a handle no longer wins.** When the shortest path Locate finds goes through a weak pointer
+  or a delegate binding -- which Cheat Engine cannot follow, so Copy CE XML had to re-root at a session-only address --
+  Locate now searches again over raw pointers only, within the same depth and time budget, and answers that path when
+  one exists. A path that was found is never lost: with no raw route, the handle path is answered as before.
+- **The Live Walker says which way it went**: the status line notes when a raw path replaced a handle path (and how
+  many hops that one had), or when the raw search ran out of time, so a raw path may still exist at a larger depth.
+  The pipe reply carries `raw_pass` / `skipped_handle_hops` for the same reason.
+- **Verified on the UE 4.27, 5.4 and 5.8 Shipping fixtures**: the subsystem-chain fixture's deep ledger, reachable by a
+  2-hop delegate binding or a 4-hop raw chain, is now located by the raw chain, and that chain from GWorld reads the
+  ledger's marker and values in Cheat Engine's way; two game starts each, all objects and chains as expected. The raw
+  search added 7-13 ms there. Its cost on a large game where no raw path exists is not yet measured.
+
 ## 2026-12-12 (no build change) — The subsystem shape lives in the test fixtures, so the next check needs no commercial game `[FIXTURE-SUBSYSTEM-CHAIN]`
 
 - **A portable fixture rebuilds the shape `[LW-SUBSYSTEM-COLLECTION]` was built for.** Game state hung off a world
