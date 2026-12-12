@@ -86,14 +86,17 @@ int32_t GetSnapshot(Snapshot& out);
 int32_t GetDilation(int32_t target, DilationInfo& out);
 
 // Hold `target` at an ABSOLUTE dilation `value` (clamped to
-// [TIME_DILATION_MIN, TIME_DILATION_MAX]). Captures the game's natural value as
+// [TIME_DILATION_MIN, TIME_DILATION_MAX]; a value that is not a finite number is
+// refused with TR_ERR_REFLECT and changes nothing). Only the lever's own field,
+// reflected as a float or a double, is held. Captures the game's natural value as
 // the restore base on first activation (and re-captures when the owner changes —
 // level transition / respawn). Starts the re-assert worker. Returns 1 (active)
 // or a negative TimeResult. value = 1.0 is a valid state ("lock at normal speed"
 // — blocks the game from slowing time); use ResetDilation to turn it off.
 [[nodiscard]] int32_t SetDilation(int32_t target, double value);
 
-// Disable a lever: best-effort restore the captured natural value, clear the
+// Disable a lever: best-effort restore the captured natural value to the owner it
+// was read from (an owner the worker has not met yet is left as it is), clear the
 // override. Stops the worker when no lever remains active. Returns TR_OK or a
 // negative TimeResult.
 [[nodiscard]] int32_t ResetDilation(int32_t target);

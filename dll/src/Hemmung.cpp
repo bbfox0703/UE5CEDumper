@@ -212,9 +212,13 @@ int32_t ResolveDilField(int32_t target, DilLoc& f) {
     }
     if (!ownerClass) return TR_ERR_REFLECT;
 
+    // The exact engine field only, and only as the float or double it is: a name that merely contains it is
+    // another clock (MatineeTimeDilation multiplies the same world), and the write's width comes from the
+    // reflected size. [HEMMUNG-VALUE-FIELD-OWNERGAP] 2026-12-12
     FieldInfo fi{};
-    if (!Ubel::FindField(ownerClass, fieldName, fieldName, nullptr, "FloatProperty", fi)
-        || fi.Offset < 0)
+    if (!Ubel::FindField(ownerClass, fieldName, nullptr, nullptr, nullptr, fi) || fi.Offset < 0)
+        return TR_ERR_REFLECT;
+    if (!((fi.TypeName == "FloatProperty" && fi.Size == 4) || (fi.TypeName == "DoubleProperty" && fi.Size == 8)))
         return TR_ERR_REFLECT;
     f.owner  = owner;
     f.addr   = owner + static_cast<uintptr_t>(fi.Offset);
@@ -355,6 +359,9 @@ int32_t GetDilation(int32_t target, DilationInfo& out) {
 
 int32_t SetDilation(int32_t target, double value) {
     if (target < 0 || target >= DIL_COUNT) return TR_ERR_REFLECT;
+    // Refused before the clamp: std::min / std::max keep their first argument when a comparison is false, so a
+    // NaN would come out as the ceiling and hold the world at full fast-forward. [HEMMUNG-VALUE-FIELD-OWNERGAP]
+    if (!std::isfinite(value)) return TR_ERR_REFLECT;
     value = (std::max)(Grimoire::TIME_DILATION_MIN,
                        (std::min)(Grimoire::TIME_DILATION_MAX, value));
     // Hold s_workerMutex across the whole mutate+StartWorker decision (the same
@@ -412,10 +419,18 @@ int32_t ResetDilation(int32_t target) {
             // Best-effort restore. A failed write still ends the hold and still returns TR_OK: TR_ERR_WRITE (-10)
             // means "the override is held" to every caller, and after a reset it is not. The reply's dilation
             // object shows the live value; the log says the restore did not land.
-            if (ResolveDilField(target, f) == TR_OK && !WriteFloatAt(f.addr, f.size, d.base))
-                LOG_WARN("Time: reset target %d -- the restore write of %.3f FAILED at 0x%llX; the dilation may "
-                         "still be the held value, and nothing re-asserts it now",
-                         target, d.base, (unsigned long long)f.addr);
+            // The base belongs to the owner it was read from. An owner the worker has not met yet (a level load or a
+            // respawn inside one tick) was never written, so it already holds the game's own value; the old owner
+            // is not written either, since it may already be freed. [HEMMUNG-VALUE-FIELD-OWNERGAP]
+            if (ResolveDilField(target, f) == TR_OK) {
+                if (f.owner != d.capturedOwner)
+                    LOG_INFO("Time: reset target %d -- the owner changed before the worker reached it; the new one "
+                             "was never written, so nothing is restored", target);
+                else if (!WriteFloatAt(f.addr, f.size, d.base))
+                    LOG_WARN("Time: reset target %d -- the restore write of %.3f FAILED at 0x%llX; the dilation may "
+                             "still be the held value, and nothing re-asserts it now",
+                             target, d.base, (unsigned long long)f.addr);
+            }
         }
         d.active = false;
         d.value = 1.0;

@@ -310,6 +310,7 @@ int main() {
                                        Props({ { "FloatProperty", "MatineeTimeDilation", kMatinee, 4 } }), 0x38);
     const uintptr_t cWsIntTd = Class("WorldSettingsIntTd", 0, Props({ { "IntProperty", "TimeDilation", kTimeDil, 4 } }), 0x38);
     const uintptr_t cWsByteTd = Class("WorldSettingsByteTd", 0, Props({ { "ByteProperty", "TimeDilation", kTimeDil, 1 } }), 0x38);
+    const uintptr_t cWsOddSize = Class("WorldSettingsOddSize", 0, Props({ { "FloatProperty", "TimeDilation", kTimeDil, 2 } }), 0x38);
     const uintptr_t cPawnNear = Class("PawnNearName", 0,
                                       Props({ { "FloatProperty", "CustomTimeDilationScale", kCustomTd, 4 } }), 0x68);
     // A controller whose class has a Pawn and no AcknowledgedPawn.
@@ -865,7 +866,8 @@ int main() {
             PutP(level, kWsPtr, rw);   // the same object, now through a view that takes the write
             check("WRITEFAIL ⭐: the worker's retry lands", waitFor([&] { return GetF(rw, kTimeDil) == 0.5f; }, 3000),
                   num(GetF(rw, kTimeDil)));
-            PutP(level, kWsPtr, ro);
+            PutP(level, kWsPtr, ro);   // another address: another owner, which the worker takes over on its next tick
+            settle();
             const size_t w0 = warnCount();
             rc = ResetDilation(G);
             check("WRITEFAIL ⭐: a reset whose restore fails still answers TR_OK (the hold is over)", rc == TR_OK, num(rc));
@@ -885,7 +887,7 @@ int main() {
     {   blk("FIELD - only the lever's own field, reflected as a float or a double, is held");
         struct Case { uintptr_t cls; const char* name; };
         const Case worldCases[] = { { cWsMatOnly, "WorldSettingsMatineeOnly_0" }, { cWsIntTd, "WorldSettingsIntTd_0" },
-                                    { cWsByteTd, "WorldSettingsByteTd_0" } };
+                                    { cWsByteTd, "WorldSettingsByteTd_0" }, { cWsOddSize, "WorldSettingsOddSize_0" } };
         for (const Case& c : worldCases) {
             const uintptr_t o = Obj(c.cls, c.name);
             resetWs(o, 0.8f);
