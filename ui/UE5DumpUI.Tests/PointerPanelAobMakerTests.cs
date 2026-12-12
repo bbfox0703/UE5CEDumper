@@ -408,7 +408,7 @@ public class PointerPanelAobMakerTests
             SYMS, SHOWN, SCANNED = {}, nil, nil
             function AOBScanModuleUnique(m, aob, flags) SCANNED = m .. '|' .. aob .. '|' .. tostring(flags) return {{scanResult}} end
             function readInteger(a, signed) if a == 0x1000 + 3 and signed then return 0x200 end return nil end   -- disp32 at pos 3
-            function registerSymbol(n, a) SYMS[n] = a end
+            function registerSymbol(n, a, donotsave) SYMS[n] = a DONOTSAVE = donotsave end
             function unregisterSymbol(n) SYMS[n] = nil end
             function showMessage(m) SHOWN = m end
             function synchronize(f) f() end
@@ -421,6 +421,7 @@ public class PointerPanelAobMakerTests
             print('SCANNED=' .. tostring(SCANNED))
             print('SYM=' .. (SYMS.gobjects_addr and string.format('0x%X', SYMS.gobjects_addr) or 'nil'))
             print('SHOWN=' .. tostring(SHOWN))
+            print('DONOTSAVE=' .. tostring(DONOTSAVE))
             """;
         var (exit, output) = CeLua53Host.Run(lua);
         Assert.True(exit == 0, output);
@@ -440,6 +441,8 @@ public class PointerPanelAobMakerTests
         // hit 0x1000 + instruction end 7 + disp 0x200 = 0x1207, the RIP target; -0x10 makes it 0x11F7
         Assert.Contains("SYM=0x11F7", output);
         Assert.Contains("SHOWN=nil", output);
+        // [CE-SYMBOL-DONOTSAVE] An AOB hit lasts one session: CE must not save it into the table.
+        Assert.Contains("DONOTSAVE=true", output);
     }
 
     [Fact]
