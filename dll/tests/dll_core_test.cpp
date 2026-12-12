@@ -6036,6 +6036,43 @@ int main() {
             inst = Aura::FindInstancesByClass("ActorChannel", true, 10, false, "", {}, /*buildHistogram=*/true);
             check("FINDINST ⭐: the pipe's walk (histogram on) names its rows the same way",
                   rowName(inst, bChan0) == "ActorChannel_0_2", rowName(inst, bChan0).c_str());
+
+            // [FINDINST-FNAME-NUMBER] The other walks and lookups that name an object, or match one by name.
+            inst = Aura::SearchByName("ActorChannel_0_2", 10);
+            check("FINDINST ⭐: search_objects finds the numbered name, and its row shows it",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0)
+                      && inst.results[0].name == "ActorChannel_0_2", names(inst).c_str());
+            inst = Aura::SearchByName("actorchannel_0", 10);
+            check("FINDINST control: search_objects still finds it by the name without its number",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0), names(inst).c_str());
+            inst = Aura::FindInstancesDerivedFrom("Channel", 10);
+            check("FINDINST ⭐: the derived-class walk names its rows with the number too, and still skips the "
+                  "numbered class default object",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0)
+                      && inst.results[0].name == "ActorChannel_0_2",
+                  inst.results.empty() ? "(none)" : inst.results[0].name.c_str());
+            const auto lookup = Aura::FindByAddress(A(bChan0));
+            check("FINDINST ⭐: find_by_address names the object with its number",
+                  lookup.found && lookup.name == "ActorChannel_0_2", lookup.name.c_str());
+
+            check("FINDINST ⭐: find_object resolves a name copied from the walker",
+                  Aura::FindByName("ActorChannel_0_2") == A(bChan0), nm(Aura::FindByName("ActorChannel_0_2")).c_str());
+            check("FINDINST control: ...and a name without its number still finds the numbered object",
+                  Aura::FindByName("ActorChannel_0") == A(bChan0), nm(Aura::FindByName("ActorChannel_0")).c_str());
+            // The door, past it in the pool, takes the bare name itself: the object that IS that name wins.
+            put32(pcB[bDoor0], Grimoire::OFF_UOBJECT_NAME, nActorChannel0);
+            const uintptr_t exactHit = Aura::FindByName("ActorChannel_0");
+            put32(pcB[bDoor0], Grimoire::OFF_UOBJECT_NAME, nBPDoor0);
+            check("FINDINST ⭐: an object named exactly that wins over an earlier one that only shares the base name",
+                  exactHit == A(bDoor0), nm(exactHit).c_str());
+
+            putP(pcB[bChan0], DynOff::UOBJECT_OUTER, A(bPkg));
+            const std::string chanPath = Ubel::GetFullName(A(bChan0));
+            const uintptr_t byPath = Aura::FindByFullName("/Script/Engine.ActorChannel_0_2");
+            putP(pcB[bChan0], DynOff::UOBJECT_OUTER, 0);
+            check("FINDINST ⭐: a path whose leaf carries the number resolves", byPath == A(bChan0),
+                  (chanPath + " -> " + nm(byPath)).c_str());
+
             put32(pcB[bChan0], numAt, svChanNum);
             put32(pcB[bCdoActorChannel], numAt, svCdoNum);
         }
@@ -6044,6 +6081,97 @@ int main() {
         DynOff::bCasePreservingName = svCpnP;
         DynOff::bUseFProperty       = svFPropP;
         g_cachedUEVersion           = svVerP;
+    }
+
+    // -- FINDINST-FNAME-NUMBER-2026-12-12 -- Find Refs and the container search name the owner with its FName number --
+    //
+    // ⛔ POOL-FAKING (own object pool AND own name pool; the main object pool is restored at the end). A holder whose
+    // FName carries Number 3 points at a target through an ObjectProperty and holds a TArray<int32>: both searches
+    // report it as the walker names it, "Holder_0_2".
+    {
+        blk("FINDINSTREFS - Find Refs and the container search name their owner with its FName number");
+        ResetCancel();
+
+        enum : int32_t { hObjProp = 1, hArrProp, hIntProp, hRef, hItems, hHolder0, hHolder, hTarget, hNames };
+        const char* hNamesStr[hNames] = { "", "ObjectProperty", "ArrayProperty", "IntProperty", "Ref", "Items",
+                                          "Holder_0", "Holder", "Target" };
+        static uint8_t hEntry[hNames][0x40] = {};
+        static uintptr_t hChunk[hNames + 1] = {};
+        for (int i = 1; i < hNames; ++i) {
+            memcpy(hEntry[i] + 0x10, hNamesStr[i], strlen(hNamesStr[i]) + 1);
+            hChunk[i] = reinterpret_cast<uintptr_t>(hEntry[i]);
+        }
+        static uintptr_t hChunks[2] = { reinterpret_cast<uintptr_t>(hChunk), 0 };
+        Serie::InitUE4(reinterpret_cast<uintptr_t>(hChunks), 0x10);
+
+        const bool svFPropH = DynOff::bUseFProperty;
+        const bool svCpnH   = DynOff::bCasePreservingName;
+        DynOff::bUseFProperty       = true;
+        DynOff::bCasePreservingName = false;
+
+        auto hPutP  = [](uint8_t* b, int off, uintptr_t v) { memcpy(b + off, &v, sizeof(v)); };
+        auto hPut32 = [](uint8_t* b, int off, int32_t v)   { memcpy(b + off, &v, sizeof(v)); };
+        auto hA     = [](const uint8_t* b) { return reinterpret_cast<uintptr_t>(b); };
+
+        static uint8_t hObjFC[0x20] = {}, hArrFC[0x20] = {}, hIntFC[0x20] = {};
+        hPut32(hObjFC, DynOff::FFIELDCLASS_NAME, hObjProp);
+        hPut32(hArrFC, DynOff::FFIELDCLASS_NAME, hArrProp);
+        hPut32(hIntFC, DynOff::FFIELDCLASS_NAME, hIntProp);
+        auto prop = [&](uint8_t* p, uint8_t* fc, int32_t name, int32_t off, int32_t size) {
+            hPutP(p, DynOff::FFIELD_CLASS, hA(fc));
+            hPut32(p, DynOff::FFIELD_NAME, name);
+            hPut32(p, DynOff::FPROPERTY_OFFSET, off);
+            hPut32(p, DynOff::FPROPERTY_ELEMSIZE, size);
+            hPut32(p, DynOff::FPROPERTY_ELEMSIZE - 4, 1);   // ArrayDim
+        };
+        static uint8_t hRefP[0x100] = {}, hItemsP[0x100] = {}, hInner[0x100] = {}, hCls[0x100] = {};
+        prop(hRefP, hObjFC, hRef, 0x30, 8);
+        prop(hItemsP, hArrFC, hItems, 0x40, 16);
+        hPutP(hInner, DynOff::FFIELD_CLASS, hA(hIntFC));
+        hPut32(hInner, DynOff::FPROPERTY_ELEMSIZE, 4);
+        hPutP(hItemsP, DynOff::FARRAYPROP_INNER, hA(hInner));
+        hPutP(hRefP, DynOff::FFIELD_NEXT, hA(hItemsP));
+        hPut32(hCls, Grimoire::OFF_UOBJECT_NAME, hHolder);
+        hPut32(hCls, DynOff::USTRUCT_PROPSSIZE, 0x60);
+        hPutP(hCls, DynOff::USTRUCT_CHILDPROPS, hA(hRefP));
+
+        alignas(16) static uint8_t hHolderObj[0x100] = {}, hTargetObj[0x100] = {};
+        alignas(16) static int32_t hBuf[2] = { 7, 9 };
+        hPutP(hHolderObj, Grimoire::OFF_UOBJECT_CLASS, hA(hCls));
+        hPut32(hHolderObj, Grimoire::OFF_UOBJECT_NAME, hHolder0);
+        hPut32(hHolderObj, Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, 3);
+        hPutP(hHolderObj, 0x30, hA(hTargetObj));
+        hPutP(hHolderObj, 0x40, reinterpret_cast<uintptr_t>(hBuf));
+        hPut32(hHolderObj, 0x48, 2);   // Num
+        hPut32(hHolderObj, 0x4C, 2);   // Max
+        hPutP(hTargetObj, Grimoire::OFF_UOBJECT_CLASS, hA(hCls));
+        hPut32(hTargetObj, Grimoire::OFF_UOBJECT_NAME, hTarget);
+
+        FakePool hPool;
+        hPool.Build(2);
+        const uintptr_t hSlots[2] = { hA(hHolderObj), hA(hTargetObj) };
+        for (int i = 0; i < 2; ++i)
+            memcpy(hPool.chunks[0].data() + static_cast<size_t>(i) * FakePool::kItemSize, &hSlots[i], sizeof(uintptr_t));
+        Aura::InitWithExtendedLayout(hPool.Addr(), FakePool::kItemSize);
+
+        Aura::ContainerScanStats hSt;
+        const auto refs = Aura::FindReferencesToUObject(hA(hTargetObj), 8, &hSt);
+        check("FINDINSTREFS setup: Find Refs finds the holder's Ref field",
+              refs.size() == 1 && refs[0].ownerObj == hA(hHolderObj) && refs[0].fieldName == "Ref",
+              std::to_string(refs.size()).c_str());
+        check("FINDINSTREFS ⭐: ...and names the holder with its FName number",
+              refs.size() == 1 && refs[0].ownerName == "Holder_0_2", refs.empty() ? "(none)" : refs[0].ownerName.c_str());
+
+        const auto held = Aura::FindInContainers(reinterpret_cast<uintptr_t>(&hBuf[1]), 8, &hSt);
+        check("FINDINSTREFS setup: the container search finds element 1 of the holder's Items",
+              held.size() == 1 && held[0].ownerObj == hA(hHolderObj) && held[0].elementIndex == 1,
+              std::to_string(held.size()).c_str());
+        check("FINDINSTREFS ⭐: ...and names the holder with its FName number",
+              held.size() == 1 && held[0].ownerName == "Holder_0_2", held.empty() ? "(none)" : held[0].ownerName.c_str());
+
+        Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);   // the main fixture, for any later block
+        DynOff::bUseFProperty       = svFPropH;
+        DynOff::bCasePreservingName = svCpnH;
     }
 
     // [DBGCAM-58-REENABLE] The Debug Camera's own CheatManager is never the one to toggle. ADebugCameraController::
