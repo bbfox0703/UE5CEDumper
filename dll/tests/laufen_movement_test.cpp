@@ -535,6 +535,9 @@ int main() {
             check((tag + " -- nothing written").c_str(), std::memcmp(B(cmc) + kJump, &bad[i], 4) == 0);
             check((tag + " -- the log says why").c_str(), warnsSince(w0, "not a usable base") == 1);
         }
+        KnobInfo kj;
+        GetKnob(J, kj);
+        check("BASE: the refused Sets stored no multiplier", kj.multiplier == 1.0, num(kj.multiplier));
         PutF(cmc, kJump, 420.0f);
     }
 
@@ -553,6 +556,10 @@ int main() {
               num(rc));
         rc = SetKnobPercent(W, 99.4);
         check("PERCENT: 99.4% is a hold", rc == 1 && std::fabs(GetF(cmc, kWalk) - 596.4f) < 1e-3f, num(GetF(cmc, kWalk)));
+        rc = SetKnobPercent(W, 100.5);
+        check("PERCENT: 100.5% is a hold (the off window is open at its edge)", rc == 1 && GetF(cmc, kWalk) == 603.0f, num(GetF(cmc, kWalk)));
+        rc = SetKnobPercent(W, 99.5);
+        check("PERCENT: 99.5% is a hold", rc == 1 && GetF(cmc, kWalk) == 597.0f, num(GetF(cmc, kWalk)));
         rc = SetKnobPercent(W, 100.0);
         check("PERCENT: 100% again -- off", rc == 0 && GetF(cmc, kWalk) == 600.0f);
         rc = SetKnobPercent(W, 100.0);
@@ -841,6 +848,7 @@ int main() {
     {   blk("SNAPSHOT - a held override still reads as held while the pawn is gone");
         check("SNAPSHOT: walk held", SetMultiplier(W, 2.0) == 1);
         check("SNAPSHOT: direction held", SetGravityDirection(1, 0, 0) == 1);
+        check("SNAPSHOT: jump held", SetMultiplier(J, 2.0) == 1);
         PutP(pc, kPawnPtr, 0);
         Snapshot s;
         GetSnapshot(s);   // the same reply object, filled again below while nothing resolves
@@ -853,17 +861,158 @@ int main() {
         check("SNAPSHOT: the knob still reads as held, with its multiplier and base",
               s.knobs[W].active && s.knobs[W].multiplier == 2.0 && s.knobs[W].base == 600.0 && !s.knobs[W].resolved);
         check("SNAPSHOT ⭐: ...and so does the direction", s.gravDir.active && !s.gravDir.resolved);
+        check("SNAPSHOT: ...and every other held knob", s.knobs[J].active && s.knobs[J].multiplier == 2.0 && s.knobs[J].base == 420.0);
         KnobInfo k;
         GetKnob(GR, k);
         rc = GetKnob(W, k);
-        check("SNAPSHOT: GetKnob answers why and still says held", rc == MR_ERR_NO_PAWN && k.active && k.multiplier == 2.0 && !k.resolved
+        check("SNAPSHOT: GetKnob answers why and still says held", rc == MR_ERR_NO_PAWN && k.active && k.multiplier == 2.0 && k.base == 600.0 && !k.resolved
               && k.ownerAddr == 0, num(rc));
         GravDirInfo gd;
         rc = GetGravityDirection(gd);
         check("SNAPSHOT: GetGravityDirection too", rc == MR_ERR_NO_PAWN && gd.active && !gd.resolved);
         PutP(pc, kPawnPtr, hero);
         reset(W);
+        reset(J);
         resetDir();
+    }
+
+    {   blk("INACTIVE - while one override is held, the knobs and the direction not held are the game's");
+        check("INACTIVE: walk held", SetMultiplier(W, 2.0) == 1);
+        const size_t w0 = warnCount();
+        PutF(cmc, kJump, 500.0f);
+        PutF(cmc, kGrav, 0.5f);
+        setDir(cmc, 0, 1, 0);
+        settle();
+        check("INACTIVE ⭐: the game's jump, gravity scale and direction are left alone",
+              GetF(cmc, kJump) == 500.0f && GetF(cmc, kGrav) == 0.5f && dirIs(cmc, 0, 1, 0) && warnsSince(w0, "re-asserted knob(s)") == 0,
+              num(GetF(cmc, kJump)) + " / " + num(GetF(cmc, kGrav)) + " / " + dirStr(cmc));
+        reset(W);
+        resetCmc(cmc, 600.0f, 1.0f, 420.0f);
+    }
+
+    {   blk("EACH - every knob is re-asserted, and keeps the worker alive on its own");
+        check("EACH: jump held x2", SetMultiplier(J, 2.0) == 1 && GetF(cmc, kJump) == 840.0f);
+        check("EACH: gravity scale held x0.5", SetMultiplier(GR, 0.5) == 1 && GetF(cmc, kGrav) == 0.5f);
+        PutF(cmc, kJump, 420.0f);
+        PutF(cmc, kGrav, 1.0f);
+        check("EACH ⭐: the jump velocity is re-asserted", waitFor([&] { return GetF(cmc, kJump) == 840.0f; }, 3000), num(GetF(cmc, kJump)));
+        check("EACH ⭐: the gravity scale is re-asserted", waitFor([&] { return GetF(cmc, kGrav) == 0.5f; }, 3000), num(GetF(cmc, kGrav)));
+        check("EACH: walk held beside them", SetMultiplier(W, 2.0) == 1);
+        reset(W);
+        PutF(cmc, kJump, 420.0f);
+        check("EACH ⭐: resetting the walk speed leaves the worker to the jump", waitFor([&] { return GetF(cmc, kJump) == 840.0f; }, 3000),
+              num(GetF(cmc, kJump)));
+        reset(J);
+        reset(GR);
+        check("EACH: both restored", GetF(cmc, kJump) == 420.0f && GetF(cmc, kGrav) == 1.0f);
+    }
+
+    {   blk("PAWNGONE - a reset while the pawn is gone (a menu, a load) still releases the hold");
+        check("PAWNGONE: walk held", SetMultiplier(W, 2.0) == 1);
+        check("PAWNGONE: direction held", SetGravityDirection(1, 0, 0) == 1);
+        PutP(pc, kPawnPtr, 0);
+        int32_t rc = ResetKnob(W);
+        KnobInfo k;
+        GetKnob(W, k);
+        check("PAWNGONE ⭐: ResetKnob answers MR_OK and the knob is released", rc == MR_OK && !k.active && k.multiplier == 1.0, num(rc));
+        rc = ResetGravityDirection();
+        GravDirInfo gd;
+        GetGravityDirection(gd);
+        check("PAWNGONE ⭐: ResetGravityDirection too", rc == MR_OK && !gd.active, num(rc));
+        PutP(pc, kPawnPtr, hero);
+        PutF(cmc, kWalk, 600.0f);
+        setDir(cmc, 0, 0, -1);
+        settle();
+        check("PAWNGONE: the pawn back is not held again", GetF(cmc, kWalk) == 600.0f && dirIs(cmc, 0, 0, -1));
+    }
+
+    {   blk("REFUSED - a Set refused on a held knob changes nothing of the hold");
+        check("REFUSED: walk held x2", SetMultiplier(W, 2.0) == 1);
+        g_initInProgress.store(true);   // the worker does not tick
+        settle();
+        PutF(cmc, kWalk, 0.0f);         // a cutscene parks it at 0
+        const int32_t rc = SetMultiplier(W, 3.0);
+        KnobInfo k;
+        GetKnob(W, k);
+        check("REFUSED ⭐: refused (the field reads 0), and the hold stays x2 of 600",
+              rc == MR_ERR_REFLECT && k.active && k.multiplier == 2.0 && k.base == 600.0 && GetF(cmc, kWalk) == 0.0f,
+              num(rc) + " / x" + num(k.multiplier));
+        g_initInProgress.store(false);
+        check("REFUSED: the worker holds 1200 again", waitFor([&] { return GetF(cmc, kWalk) == 1200.0f; }, 3000), num(GetF(cmc, kWalk)));
+        reset(W);
+    }
+
+    {   blk("DIRGAP - a direction Set that meets a new pawn first takes ITS default");
+        check("DIRGAP: held (1,0,0)", SetGravityDirection(1, 0, 0) == 1);
+        g_initInProgress.store(true);
+        settle();
+        const auto [hero6, cmc6] = mkHero("BP_Hero_C_6", "CharMoveComp_6", cCmc, 600.0f);
+        setDir(cmc6, 0, 1, 0);
+        PutP(pc, kPawnPtr, hero6);
+        check("DIRGAP: set (0,0,1) on the new pawn", SetGravityDirection(0, 0, 1) == 1 && dirIs(cmc6, 0, 0, 1));
+        resetDir();
+        check("DIRGAP ⭐: the reset restores the new pawn's own (0,1,0)", dirIs(cmc6, 0, 1, 0), dirStr(cmc6));
+        g_initInProgress.store(false);
+        PutP(pc, kPawnPtr, hero);
+        resetCmc(cmc, 600.0f, 1.0f, 420.0f);
+    }
+
+    {   blk("DIRTOL - a direction is re-asserted past a small tolerance, and not rewritten inside it");
+        check("DIRTOL: held (0,1,0)", SetGravityDirection(0, 1, 0) == 1);
+        setDir(cmc, 0.0f, 0.94f, -0.34f);   // about 20 degrees off
+        check("DIRTOL ⭐: a 20-degree turn is re-asserted", waitFor([&] { return dirIs(cmc, 0, 1, 0); }, 3000), dirStr(cmc));
+        const size_t w0 = warnCount();
+        settle();
+        check("DIRTOL: a held direction the game leaves alone is not rewritten", warnsSince(w0, "re-asserted knob(s)") == 0);
+        setDir(cmc, 0.0005f, 1.0f, 0.0f);   // squared distance 2.5e-7, inside 1e-6
+        settle();
+        check("DIRTOL: inside the tolerance -- left alone", GetF(cmc, kGravDir) == 0.0005f && warnsSince(w0, "re-asserted knob(s)") == 0,
+              dirStr(cmc));
+        resetDir();
+        check("DIRTOL: restored", dirIs(cmc, 0, 0, -1), dirStr(cmc));
+    }
+
+    {   blk("RESPAWNBAD - a respawned pawn that reads negative or infinite keeps the old base");
+        const float badBase[] = { -5.0f, std::numeric_limits<float>::infinity() };
+        const char* badName[] = { "-5", "+inf" };
+        for (int i = 0; i < 2; ++i) {
+            PutP(pc, kPawnPtr, hero);
+            PutF(cmc, kWalk, 600.0f);
+            check("RESPAWNBAD: held x2", SetMultiplier(W, 2.0) == 1);
+            const auto [h, m] = mkHero(i == 0 ? "BP_Hero_C_Neg" : "BP_Hero_C_Inf", i == 0 ? "CharMoveComp_Neg" : "CharMoveComp_Inf", cCmc, 600.0f);
+            PutF(m, kWalk, badBase[i]);
+            PutP(pc, kPawnPtr, h);
+            check((std::string("RESPAWNBAD ⭐: a pawn reading ") + badName[i] + " is held at the old base x2 (1200)").c_str(),
+                  waitFor([&] { return GetF(m, kWalk) == 1200.0f; }, 3000), num(GetF(m, kWalk)));
+            reset(W);
+            check((std::string("RESPAWNBAD: ...and restored to 600, a base it can use") ).c_str(), GetF(m, kWalk) == 600.0f, num(GetF(m, kWalk)));
+        }
+        PutP(pc, kPawnPtr, hero);
+        resetCmc(cmc, 600.0f, 1.0f, 420.0f);
+    }
+
+    {   blk("DIRBASE - a captured direction that is no direction is replaced by straight down");
+        const float nanF = std::numeric_limits<float>::quiet_NaN();
+        const float badDir[][3] = { { 0, 0, 0 }, { nanF, 0, -1 } };
+        const char* badName[] = { "(0,0,0)", "(NaN,0,-1)" };
+        for (int i = 0; i < 2; ++i) {
+            setDir(cmc, badDir[i][0], badDir[i][1], badDir[i][2]);
+            const size_t w0 = warnCount();
+            check((std::string("DIRBASE: held over ") + badName[i]).c_str(), SetGravityDirection(1, 0, 0) == 1 && dirIs(cmc, 1, 0, 0));
+            check((std::string("DIRBASE: ...the log says ") + badName[i] + " is not a usable default").c_str(),
+                  warnsSince(w0, "not a usable default") == 1);
+            resetDir();
+            check((std::string("DIRBASE ⭐: the reset over ") + badName[i] + " restores (0,0,-1)").c_str(), dirIs(cmc, 0, 0, -1), dirStr(cmc));
+        }
+        check("DIRBASE: held (1,0,0) over (0,0,-1)", SetGravityDirection(1, 0, 0) == 1);
+        const auto [h, m] = mkHero("BP_Hero_C_ZeroDir", "CharMoveComp_ZeroDir", cCmc, 600.0f);
+        setDir(m, 0, 0, 0);
+        PutP(pc, kPawnPtr, h);
+        check("DIRBASE: a respawned pawn reading (0,0,0) is held", waitFor([&] { return dirIs(m, 1, 0, 0); }, 3000), dirStr(m));
+        resetDir();
+        check("DIRBASE ⭐: ...and its reset restores the old default (0,0,-1), not (0,0,0)", dirIs(m, 0, 0, -1), dirStr(m));
+        PutP(pc, kPawnPtr, hero);
+        resetCmc(cmc, 600.0f, 1.0f, 420.0f);
     }
 
     {   blk("LIFETIME - one worker for every override; the last reset ends it");
