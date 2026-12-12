@@ -29,6 +29,24 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (no build change) — Time Dilation has a test `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+- **What changes:** tests only. `hemmung_time_test` compiles `Hemmung.cpp` (Time Dilation) against `ue5_testcore`
+  and drives both levers over a fake world, with a class default and a look-alike class ahead of the scan.
+- **Covered, 183 checks:** the refusals; each lever's chain, the world lever's scan fallback and the debug-camera
+  hop; which field is held and which are refused; the clamp and the restore base; the re-assert, its tolerance and
+  its log; owner changes; two levers; a reset with the owner gone; failed writes; float and double fields; the
+  snapshot; the worker thread's lifetime; a shutdown.
+- **Negative controls:** 61 mutants of Hemmung.cpp, every one detected: 47 from the design and 14 from one critic
+  round. The three that first survived each became a check.
+- **Found, not changed:** a NaN request is held at 100x; the world lever accepts a class whose only float is
+  `MatineeTimeDilation`; a reset within one tick of an owner change restores the old owner's base. Recorded in the
+  todo row for the maintainer's call.
+- **C# tests:** the two that read Hemmung.cpp as text drop it.
+- **Tests:** `hemmung_time_test` 183 checks, 0 failures, ten runs in a row, and under ASan; C# 8624 (1 skipped).
+
+-----
+
 ## 2026-12-12 (no build change) — Build 3795's bookmark re-walk and session-only symbols checked on a commercial game `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]` `[CE-SYMBOL-DONOTSAVE]`
 
 - On PUKEY GODDESS SHOT TRICK, a Live Walker bookmark whose path goes through one binding of a subsystem's
