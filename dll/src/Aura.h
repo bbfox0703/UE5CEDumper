@@ -355,7 +355,8 @@ SearchResultSet SearchByName(const std::string& query, int maxResults = 200, boo
 
 // Find all instances whose class name matches (case-insensitive partial match)
 // AND, optionally, whose OBJECT name contains nameFilter (case-insensitive
-// substring). Either query may be empty: an empty className matches every
+// substring). The object name is the one the walker shows, FName number included
+// ("Foo_2"), in the gate and in each row. Either query may be empty: an empty className matches every
 // class (object-name-only search), an empty nameFilter applies no name gate.
 // At least one of the two must be non-empty (the caller enforces this).
 // Returns addr, index, name, className, outer for each instance

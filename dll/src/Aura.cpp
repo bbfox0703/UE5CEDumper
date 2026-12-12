@@ -2092,12 +2092,10 @@ SearchResultSet FindInstancesByClass(const std::string& className, bool exactMat
             }
         }
 
-        // Read object name (needed for the optional name gate and the result).
-        std::string objName;
-        uint32_t nameIdx = 0;
-        if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) {
-            objName = Serie::GetString(nameIdx);
-        }
+        // Object name with its FName number, as the walker names it: instances of one class often differ by nothing
+        // else, and the name gate below sees the same string, so a name copied from the walker finds its object.
+        // Uncached, unlike Ubel::GetName: a name-only search names the whole pool, and that cache would keep them all.
+        const std::string objName = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
 
         // Object-name gate (case-insensitive substring), when requested.
         if (gateByName) {
