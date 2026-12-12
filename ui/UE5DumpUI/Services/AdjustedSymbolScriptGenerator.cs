@@ -42,7 +42,7 @@ public static class AdjustedSymbolScriptGenerator
         Line(sb, "end");
         Line(sb, $"local addr = hit + {aobLen.ToString(CultureInfo.InvariantCulture)} + disp + ({adj})");
         Line(sb, $"unregisterSymbol('{sym}')");
-        Line(sb, $"registerSymbol('{sym}', addr)");
+        Line(sb, CeLuaHygiene.RegisterSessionSymbol($"'{sym}'", "addr"));
         Line(sb, $"dbg(string.format('[UE5CEDumper] {sym} = %X', addr))");
         CeLuaHygiene.AppendCloseOnSuccess(sb);
         Line(sb, "{$asm}");

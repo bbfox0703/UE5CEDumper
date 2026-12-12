@@ -2342,7 +2342,7 @@ check `dist/build_number.txt` shows the expected number AND `dist/UE5Dumper.dll`
 Quote the fresh build number in the test instructions.
 
 **The UI half of the same rule (CLAUDE.md's Build & Deploy section):** hand over the **AOT-trimmed**
-build (`-Mode Publish`, ~54 MB), never the plain self-contained one (~107 MB). Reflection-shaped code
+build (`-Mode Publish`, ~64 MB), never the plain self-contained one (~107 MB). Reflection-shaped code
 compiles and runs fine untrimmed and fails **only** after trimming — and a stale/oversized
 `dist/UE5DumpUI.exe` is how that reaches the maintainer.
 
@@ -4023,7 +4023,7 @@ listed here; both SHIPPED, as their status headers say.)
   memory index for months and cost the 2026-08-19 closing session a build-number collision. A
   `-Target DLL` run bumps it exactly as hard as a publish does.
 - **`dist/` is gitignored**, so a freshly synced repo can still hold a days-old runnable build. Check
-  `dist/UE5DumpUI.exe`'s size and mtime, not just `git status` — ~54 MB is the AOT-trimmed build,
+  `dist/UE5DumpUI.exe`'s size and mtime, not just `git status` — ~64 MB is the AOT-trimmed build,
   ~107 MB is the non-trimmed one that must never be handed over.
   ⚠ **A plain `build.ps1` OVERWRITES `dist/`** — the copy step is unconditional, not publish-gated.
   So "there is a build in `dist/`" never implies "there is a *shippable* build in `dist/`", and a

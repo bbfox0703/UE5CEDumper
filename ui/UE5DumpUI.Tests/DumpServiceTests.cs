@@ -2675,6 +2675,59 @@ public class DumpServiceTests
     public void TheTraceReadersRunOnTheBulkLane(string cmd, bool bulk)
         => Assert.Equal(bulk, LaneRoutingPipeClient.IsBulk(cmd));
 
+    // ---- [LW-OWNED-OBJECTS] find_objects_with_outer ----
+
+    [Fact]
+    public async Task FindObjectsWithOuterAsync_SendsTheAddress_OnTheBulkLane_AndReadsEveryRow()
+    {
+        JsonObject? sent = null;
+        _pipe.SetHandler(req =>
+        {
+            sent = req;
+            return JsonNode.Parse("""
+                {"ok":true,"total":2,"scanned":46289,"truncated":true,"aborted":false,"objects":[
+                  {"addr":"0x7FEFBBFBB000","index":33672,"name":"BCS_PlayerProgressSubsystem_2147482475",
+                   "class":"BCS_PlayerProgressSubsystem","class_addr":"0x7FE8DC10CE80"},
+                  {"addr":"0x7FEFBBFC1000","index":33680,"name":"Thing_0","class":"Thing","class_addr":""}]}
+                """)!.AsObject();
+        });
+
+        var r = await CreateService().FindObjectsWithOuterAsync("0x7FEDFBFB6C00", 500, TestContext.Current.CancellationToken);
+
+        Assert.Equal("find_objects_with_outer", sent!["cmd"]!.GetValue<string>());
+        Assert.True(LaneRoutingPipeClient.IsBulk("find_objects_with_outer"));
+        Assert.Equal("0x7FEDFBFB6C00", sent["addr"]!.GetValue<string>());
+        Assert.Equal(500, sent["limit"]!.GetValue<int>());
+        Assert.Equal(2, r.Objects.Count);
+        Assert.Equal(("0x7FEFBBFBB000", 33672, "BCS_PlayerProgressSubsystem_2147482475", "BCS_PlayerProgressSubsystem",
+                      "0x7FE8DC10CE80", "0x7FEDFBFB6C00"),
+                     (r.Objects[0].Address, r.Objects[0].Index, r.Objects[0].Name, r.Objects[0].ClassName,
+                      r.Objects[0].ClassAddress, r.Objects[0].OuterAddr));
+        Assert.Equal("Thing_0", r.Objects[1].Name);
+        Assert.Equal((46289, true, false), (r.Scanned, r.Truncated, r.Aborted));
+    }
+
+    [Fact]
+    public async Task FindObjectsWithOuterAsync_ACutShortWalk_IsReadAsSuch()
+    {
+        _pipe.SetHandler(_ => JsonNode.Parse("""
+            {"ok":true,"total":0,"scanned":46289,"truncated":false,"aborted":true,"objects":[]}
+            """)!.AsObject());
+
+        var r = await CreateService().FindObjectsWithOuterAsync("0x7FEDFBFB6C00", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal((false, true), (r.Truncated, r.Aborted));
+    }
+
+    [Fact]
+    public async Task FindObjectsWithOuterAsync_ADllError_Throws()
+    {
+        _pipe.SetHandler(_ => new JsonObject { ["ok"] = false, ["error"] = "Missing or invalid addr" });
+
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => CreateService().FindObjectsWithOuterAsync("0x0", ct: TestContext.Current.CancellationToken));
+    }
+
     // ---- [MAINWINDOW-NAVIGATE-EXACT-NAME] find_live_instance ----
 
     [Fact]
@@ -2702,6 +2755,62 @@ public class DumpServiceTests
         Assert.Equal("BP_PC_C", r.ClassName);          // a subclass of the class asked for
         Assert.Equal("live", r.Pick);
         Assert.Equal(24530, r.Scanned);
+    }
+
+    /// <summary>[CEXML-HANDLE-HOP] A path step the DLL marks <c>via_handle</c> keeps the mark; one without the key
+    /// (every other step, and every step from an older DLL) reads false.</summary>
+    [Fact]
+    public async Task FindPathFromGWorld_ReadsTheHandleMark()
+    {
+        var pipe = new MockPipeClient();
+        pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true, ["found"] = true, ["status"] = "ok", ["root_addr"] = "0x1000",
+            ["steps"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["from"] = "0x1000", ["to"] = "0x2000", ["field_offset"] = 0x340,
+                    ["field_name"] = "DrinkerStatus", ["field_type"] = "ObjectProperty", ["element_index"] = -1,
+                },
+                new JsonObject
+                {
+                    ["from"] = "0x2000", ["to"] = "0x3000", ["field_offset"] = 0xD0,
+                    ["field_name"] = "OnUpdatedAlcohol", ["field_type"] = "ArrayProperty",
+                    ["inner_type"] = "MulticastInlineDelegateProperty", ["element_index"] = 0,
+                    ["via_handle"] = true,
+                },
+            },
+        });
+        var dump = new DumpService(pipe, new MockLoggingService(), UE5DumpUI.Core.IdentityCodePage.Instance);
+
+        var r = await dump.FindPathFromGWorldAsync("0x3000", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, r.Steps.Count);
+        Assert.False(r.Steps[0].ViaHandle);
+        Assert.True(r.Steps[1].ViaHandle);
+    }
+
+    /// <summary>[LOCATE-PREFER-RAW-PATH] The raw-pass keys reach the result; an older DLL's reply has neither and reads
+    /// as "no raw pass".</summary>
+    [Fact]
+    public async Task FindPathFromGWorld_ReadsTheRawPassKeys()
+    {
+        var pipe = new MockPipeClient();
+        pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true, ["found"] = true, ["status"] = "ok", ["root_addr"] = "0x1000",
+            ["raw_pass"] = "replaced", ["skipped_handle_hops"] = 2, ["steps"] = new JsonArray(),
+        });
+        var dump = new DumpService(pipe, new MockLoggingService(), UE5DumpUI.Core.IdentityCodePage.Instance);
+        var r = await dump.FindPathFromGWorldAsync("0x3000", ct: TestContext.Current.CancellationToken);
+        Assert.Equal("replaced", r.RawPass);
+        Assert.Equal(2, r.SkippedHandleHops);
+
+        pipe.SetHandler(_ => new JsonObject { ["ok"] = true, ["found"] = true, ["status"] = "ok", ["steps"] = new JsonArray() });
+        var old = await dump.FindPathFromGWorldAsync("0x3000", ct: TestContext.Current.CancellationToken);
+        Assert.Equal("", old.RawPass);
+        Assert.Equal(0, old.SkippedHandleHops);
     }
 
     [Fact]
@@ -3340,6 +3449,30 @@ public class DumpServiceTests
         Assert.Equal(0, result.Fields[2].BoolFieldMask);
     }
 
+    // [CEXML-HANDLE-HOP] An optional's pointer that came out of a weak handle is marked by the DLL; the UI keeps it.
+    [Fact]
+    public async Task WalkInstanceAsync_ParsesPtrViaHandle()
+    {
+        _pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true, ["addr"] = "0x100", ["name"] = "TestObj", ["class"] = "Actor",
+            ["class_addr"] = "0x200", ["outer"] = "0x0", ["outer_name"] = "", ["outer_class"] = "",
+            ["fields"] = new JsonArray
+            {
+                new JsonObject { ["name"] = "MaybeWeak", ["type"] = "OptionalProperty", ["offset"] = 16, ["size"] = 12,
+                                 ["ptr"] = "0x5000", ["ptr_class"] = "Actor", ["ptr_via_handle"] = true },
+                new JsonObject { ["name"] = "MaybeObj", ["type"] = "OptionalProperty", ["offset"] = 32, ["size"] = 16,
+                                 ["ptr"] = "0x6000", ["ptr_class"] = "Actor" },
+            }
+        });
+
+        var svc = CreateService();
+        var result = await svc.WalkInstanceAsync("0x100", ct: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Fields[0].PtrViaHandle);
+        Assert.False(result.Fields[1].PtrViaHandle);   // no key: a raw pointer, as before
+    }
+
     [Fact]
     public async Task WalkFunctionsAsync_MissingStructFields_EmptyList()
     {
@@ -3569,6 +3702,52 @@ public class DumpServiceTests
         Assert.True(result.Fields[1].IsGuessed);
         Assert.Equal("?0xC0_i32", result.Fields[1].Name);
         Assert.Equal("Int32?", result.Fields[1].TypeName);
+    }
+
+    /// <summary>[LW-SUBSYSTEM-COLLECTION] walk_instance sends "synthetic": true only on a row it found by shape; a
+    /// row without the key is a reflected one.</summary>
+    [Fact]
+    public async Task WalkInstanceAsync_ParsesSyntheticFlag()
+    {
+        _pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true,
+            ["addr"] = "0x100",
+            ["name"] = "World",
+            ["class"] = "World",
+            ["fields"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["name"] = "AuthorityGameMode",
+                    ["type"] = "ObjectProperty",
+                    ["offset"] = 0x158,
+                    ["size"] = 8,
+                },
+                new JsonObject
+                {
+                    ["name"] = "(SubsystemCollection)",
+                    ["type"] = "MapProperty",
+                    ["offset"] = 0x9F0,
+                    ["size"] = 0x50,
+                    ["synthetic"] = true,
+                    ["map_count"] = 41,
+                    ["map_key_type"] = "ClassProperty",
+                    ["map_value_type"] = "ObjectProperty",
+                    ["map_stride"] = 0x18,
+                    ["map_value_offset"] = 8,
+                },
+            }
+        });
+
+        var svc = CreateService();
+        var result = await svc.WalkInstanceAsync("0x100", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.Fields.Count);
+        Assert.False(result.Fields[0].IsSynthetic);
+        Assert.True(result.Fields[1].IsSynthetic);
+        Assert.False(result.Fields[1].IsGuessed);
+        Assert.True(result.Fields[1].IsContainerNavigable);
     }
 
     [Fact]

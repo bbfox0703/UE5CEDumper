@@ -5,6 +5,7 @@
 // ObjectArray: FUObjectArray slot enumeration and validation
 // ============================================================
 
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <functional>
@@ -36,6 +37,9 @@ struct FUObjectItem {
     int32_t   Flags;
     int32_t   SerialNumber;
 };
+
+// Declared only: Macht.h brings <Windows.h>, and Aura.h's includers do not all want it.
+namespace Macht { struct TSparseArrayView; }
 
 namespace Aura {
 
@@ -119,10 +123,11 @@ bool GetItemFlags(int32_t index, uint32_t& flags);
 // "not found" from it means nothing. [P1-ENUMNAMES]
 bool ForEach(std::function<bool(int32_t idx, uintptr_t obj)> cb);
 
-// Find first object matching name (linear scan)
+// Find the object named `name` (linear scan). The name is compared FName number included ("Foo_2"), as the walker
+// shows it; with no such object, the first whose name without its number is `name`.
 uintptr_t FindByName(const std::string& name);
 
-// Find first object matching full path (linear scan)
+// Find first object matching full path (linear scan); the leaf carries its FName number, as GetFullName writes it.
 uintptr_t FindByFullName(const std::string& fullName);
 
 // Resolve a query that may be EITHER a bare FName ("Actor") or a path
@@ -355,7 +360,8 @@ SearchResultSet SearchByName(const std::string& query, int maxResults = 200, boo
 
 // Find all instances whose class name matches (case-insensitive partial match)
 // AND, optionally, whose OBJECT name contains nameFilter (case-insensitive
-// substring). Either query may be empty: an empty className matches every
+// substring). The object name is the one the walker shows, FName number included
+// ("Foo_2"), in the gate and in each row. Either query may be empty: an empty className matches every
 // class (object-name-only search), an empty nameFilter applies no name gate.
 // At least one of the two must be non-empty (the caller enforces this).
 // Returns addr, index, name, className, outer for each instance
@@ -382,6 +388,12 @@ SearchResultSet SearchByName(const std::string& query, int maxResults = 200, boo
 // the early exit at maxResults and skips the tally — so those hot paths do not
 // become a full-array walk.
 SearchResultSet FindInstancesByClass(const std::string& className, bool exactMatch = false, int maxResults = 500, bool newestFirst = false, const std::string& nameFilter = "", const std::vector<std::string>& excludeClasses = {}, bool buildHistogram = false, bool skipTemplates = false);
+// [LW-OWNED-OBJECTS] 2026-12-12 Every object whose OuterPrivate is `outer`, in GObjects index order, at most
+// maxResults of them (`truncated` says more exist). This is the ownership a reflected field need not express: a
+// GameInstance holds its subsystems in a C++ map no property describes, yet each subsystem's Outer is that
+// GameInstance. Direct children only, like UE's GetObjectsWithOuter(..., bIncludeNestedObjects=false). A null outer
+// matches nothing: packages have one, and a list of every root package answers a different question.
+SearchResultSet FindObjectsWithOuter(uintptr_t outer, int maxResults = 1000);
 // skipTemplates: [LISTINSTANCES-KEEPS-TEMPLATES] a caller that WRITES to the pool passes true, and a template
 // (TemplateOf) is then no match at all -- no cap slot, no histogram row. Off by default: the Instance Finder lists
 // class defaults and templates on purpose (a Blueprint's defaults are found there).
@@ -716,6 +728,7 @@ struct OutgoingPtr {
     int32_t     elementIndex    = -1;   // >= 0 marks a container element edge
     int32_t     elemStride      = 0;
     int32_t     elemValueOffset = 0;
+    bool        viaHandle       = false;  // see GraphEdge::viaHandle
 };
 
 // Collect EVERY outgoing object pointer of `obj` (direct Object/Class/Interface,
@@ -737,7 +750,11 @@ void CollectOutgoingObjectPtrs(uintptr_t obj, std::vector<OutgoingPtr>& out,
 // Object/Class/Interface pointers, Weak/Soft/Lazy, TArray/TMap/TSet of
 // objects, and fields nested in StructProperty to depth 3) — reusing the
 // per-class reference-metadata cache so the first call primes and later calls
-// are fast.
+// are fast. One edge kind has no reflection behind it: an owner's subsystem
+// collection map, found by shape (FindSubsystemMapOffset below) and published as
+// a "(SubsystemCollection).Value" MapProperty element step. It is tried before
+// the owner's reflected edges, so a raw map pointer beats a weak field to the
+// same subsystem. [LW-SUBSYSTEM-COLLECTION]
 //
 // `rootObj`   : the UObject to start from (the caller resolves GWorld → UWorld
 //               and passes the live UWorld* here; this function is root-agnostic
@@ -760,8 +777,10 @@ void CollectOutgoingObjectPtrs(uintptr_t obj, std::vector<OutgoingPtr>& out,
 //               per node (reads each struct-array's elements); bounded by a
 //               per-container element cap + the deadline / visited cap.
 //
-// BFS guarantees the path returned is a SHORTEST (fewest-hop) one, and the
-// first such path found in deterministic iteration order. steps is
+// The path returned is a SHORTEST (fewest-hop) one in deterministic iteration
+// order, among raw-pointer paths when one exists within maxDepth: a shorter
+// path through a handle gives way to it (BfsPreferRawObjectPath; rawPass and
+// skippedHandleHops say so). steps is
 // root → steps[0].to → … → targetObj; toName/toClassName are resolved for the
 // path nodes only. status is "ok" / "not_reachable" / "visited_cap" /
 // "cancelled" / "deadline" / "invalid".
@@ -1259,6 +1278,75 @@ inline bool IsListedEnumClass(const std::string& className) {
 inline bool IsListedEnumObject(const std::string& className, const std::string& objName) {
     return IsListedEnumClass(className) && objName.rfind("Default__", 0) != 0;
 }
+
+// [LW-SUBSYSTEM-COLLECTION] One allocated slot of a candidate subsystem map: its sparse index, the key and the value.
+struct SubsystemSlot {
+    int32_t   index = -1;
+    uintptr_t key   = 0;
+    uintptr_t value = 0;
+};
+
+// [LW-SUBSYSTEM-COLLECTION] True when `slots` -- the allocated slots of one candidate TMap inside `owner` -- have the
+// shape of FSubsystemCollection's TMap<UClass*, USubsystem*>. The map carries no reflection, so its shape is all there
+// is to tell it from any other sparse array in the owner's unreflected bytes, and each test below rejects a neighbour
+// that resembles it:
+//   * the value's class IS the key: the engine keys each subsystem by its own class, while the SubsystemArrayMap next
+//     to it holds an array (or a pointer to one) as its value;
+//   * the value's Outer IS the owner: a collection creates its subsystems with the owner as their Outer, so a map of
+//     some other object's subsystems is not this owner's collection;
+//   * `isSubsystemClass` holds for the key (it derives from USubsystem): any registry of objects keyed by their own
+//     class would pass the first two tests;
+//   * every slot passes, and there is at least one: one misread slot means a wrong layout, not a partial match, and
+//     an owner of 0 matches nothing;
+//   * with a non-empty `known` (the objects of the pool that are subsystems outered to the owner), the map holds at
+//     least one of them -- any one: a subsystem removed from its collection keeps its Outer until GC collects it, so
+//     no single one of them is sure to be in the map.
+// The reads are the caller's, so the rule runs here against plain functions.
+template <class ClassOf, class OuterOf, class IsSubsystemClass>
+inline bool SubsystemMapSlotsMatch(const std::vector<SubsystemSlot>& slots, uintptr_t owner,
+                                   const std::vector<uintptr_t>& known, ClassOf&& classOf, OuterOf&& outerOf,
+                                   IsSubsystemClass&& isSubsystemClass) {
+    if (slots.empty() || !owner) return false;
+    bool holdsKnown = known.empty();
+    for (const SubsystemSlot& s : slots) {
+        if (!s.key || !s.value) return false;
+        if (classOf(s.value) != s.key) return false;
+        if (outerOf(s.value) != owner) return false;
+        if (!isSubsystemClass(s.key)) return false;
+        if (!holdsKnown && std::find(known.begin(), known.end(), s.value) != known.end()) holdsKnown = true;
+    }
+    return holdsKnown;
+}
+
+// === Subsystem collections === [LW-SUBSYSTEM-COLLECTION]
+//
+// A UWorld, UGameInstance, ULocalPlayer or UEngine -- or any game object that embeds an FObjectSubsystemCollection --
+// holds its subsystems in a C++ TMap<UClass*, USubsystem*> with no UPROPERTY, so no reflected edge leads from the
+// owner to them. FindObjectGraphPath takes that edge from the functions below.
+
+// The byte offset, inside `owner`, of its subsystem collection's map; -1 to refuse. The candidates are the 8-aligned
+// offsets in the owner class's unreflected bytes (a reflected TMap is an edge already), and the answer is the one
+// offset whose allocated slots pass SubsystemMapSlotsMatch -- holding one of `known`, the subsystems outered to
+// `owner`, when any are given. No candidate, or more than one, refuses: a guessed offset would publish a wrong chain. A
+// class's answer is remembered, and every use checks the slots at it again before trusting it, so an address another
+// class has since taken is scanned afresh. A compact-set build has no sparse array to read and always refuses.
+int32_t FindSubsystemMapOffset(uintptr_t owner, const std::vector<uintptr_t>& known = {});
+
+// The allocated slots of the subsystem map at `owner` + `off`, in sparse-index order, with the sparse array's header
+// in `sa`. A free slot is never listed, whatever its bytes hold: only its allocation bit decides. False when the
+// header does not read as a sparse array (the compact-set latch included) or holds more slots than a collection would.
+bool ReadSubsystemMapSlots(uintptr_t owner, int32_t off, Macht::TSparseArrayView& sa,
+                           std::vector<SubsystemSlot>& out);
+
+// FindSubsystemMapOffset for one Live Walker walk of `instance`, whose class is `cls`; -1 when there is no row to show.
+// A walk has no subsystem to check the map against, so it trusts only what a scan without one can tell: the offset
+// remembered for the class (its slots checked again), or a scan when `cls` derives from an engine owner of
+// subsystems. Any other class shows the row once a Locate has found its map. Never a GObjects pass: a walk repeats.
+int32_t SubsystemMapOffsetFor(uintptr_t instance, uintptr_t cls);
+
+// The pair layout of a subsystem map, as the walk row publishes it: the TSetElement stride and the value's offset in it.
+int32_t SubsystemMapPairStride();
+int32_t SubsystemMapValueOffset();
 
 // Identify "class-like" metas. UClass instances have meta-class name "Class",
 // but UE has several UClass subclasses whose own meta is a different string:

@@ -39,12 +39,38 @@
 #include <condition_variable>
 #include <cstdlib>   // getenv_s: the AddressSanitizer build's negative control
 #include <tuple>     // std::ignore: the negative control's deliberately unread probe result
+#include <cstdarg>   // va_list: the Sein stubs' capture
+#include <string>
+#include <utility>
+
+// The Sein stubs drop every line unless a test turns capture on: then each line is kept with its level, so a test can
+// assert the LEVEL a line was written at. Off by default, so the rest of the suite pays one branch per line.
+namespace SeinCapture {
+std::mutex mu;
+bool on = false;
+std::vector<std::pair<char, std::string>> lines;   // level ('I', 'E', 'W', 'D') and the formatted text
+void Start() { std::lock_guard<std::mutex> lk(mu); lines.clear(); on = true; }
+void Stop() { std::lock_guard<std::mutex> lk(mu); on = false; }
+int Count(char level, const char* needle) {
+    std::lock_guard<std::mutex> lk(mu);
+    int n = 0;
+    for (const auto& l : lines) if (l.first == level && l.second.find(needle) != std::string::npos) ++n;
+    return n;
+}
+void Keep(char level, const char* fmt, va_list ap) {
+    std::lock_guard<std::mutex> lk(mu);
+    if (!on) return;
+    char buf[2048];
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    lines.emplace_back(level, buf);
+}
+}  // namespace SeinCapture
 
 namespace Sein {
-void Info(const char*, const char*, ...) {}
-void Error(const char*, const char*, ...) {}
-void Warn(const char*, const char*, ...) {}
-void Debug(const char*, const char*, ...) {}
+void Info(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); SeinCapture::Keep('I', fmt, ap); va_end(ap); }
+void Error(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); SeinCapture::Keep('E', fmt, ap); va_end(ap); }
+void Warn(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); SeinCapture::Keep('W', fmt, ap); va_end(ap); }
+void Debug(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); SeinCapture::Keep('D', fmt, ap); va_end(ap); }
 void Summary(const char*, ...) {}
 }  // namespace Sein
 
@@ -2260,6 +2286,142 @@ int main() {
               (nullF.hexValue + " vs " + deadF.hexValue).c_str());
 
         VirtualFree(ipage, 0, MEM_RELEASE);
+    }
+
+    // -- LOG-NOISE-ALLSCALAR-STRUCT 2026-12-11 -- an all-scalar struct is not broken type resolution --
+    //
+    // WalkInstance warns "property type resolution is probably broken" when every field classifies as scalar. On a
+    // UE 5.8 game it fired on CollisionResponseContainer, RichCurveKey and NavAgentSelector: structs whose fields are
+    // all scalar for real, every type name resolved. The warning is about names that did NOT resolve, so the control
+    // is a class whose fields carry a name no property type has -- that one must still warn. Own pool, like IFACEREAD.
+    {
+        blk("LOG-NOISE-ALLSCALAR-STRUCT - recognised scalar types are not a broken FFieldClass::Name");
+        constexpr int kFields = 9;   // the warning needs more than 8
+        static uint8_t asEntries[3 + kFields][0x40] = {};   // [0] None, [1] the type, [2] no type, then the fields
+        static uintptr_t asChunk[3 + kFields] = {};
+        memcpy(asEntries[0] + 0x10, "None", sizeof("None"));
+        memcpy(asEntries[1] + 0x10, "FloatProperty", sizeof("FloatProperty"));
+        memcpy(asEntries[2] + 0x10, "Zq7NotAType", sizeof("Zq7NotAType"));
+        for (int i = 0; i < kFields; ++i) snprintf(reinterpret_cast<char*>(asEntries[3 + i] + 0x10), 0x30, "F%d", i);
+        for (int i = 0; i < 3 + kFields; ++i) asChunk[i] = reinterpret_cast<uintptr_t>(asEntries[i]);
+        static uintptr_t asChunks[2] = { reinterpret_cast<uintptr_t>(asChunk), 0 };
+        Serie::InitUE4(reinterpret_cast<uintptr_t>(asChunks), 0x10);
+        check("ALLSCALAR setup: the pool resolves the real type name",
+              Serie::GetString(1) == "FloatProperty", Serie::GetString(1).c_str());
+
+        static uint8_t fcFloat[0x20] = {}, fcGarbage[0x20] = {};
+        *reinterpret_cast<int32_t*>(fcFloat + DynOff::FFIELDCLASS_NAME) = 1;
+        *reinterpret_cast<int32_t*>(fcGarbage + DynOff::FFIELDCLASS_NAME) = 2;
+        static uint8_t asProp[2][kFields][0x80] = {};
+        static uint8_t asCls[2][0x100] = {};
+        auto makeClass = [&](int c, uint8_t* fieldClass) {
+            for (int i = 0; i < kFields; ++i) {
+                uint8_t* p = asProp[c][i];
+                *reinterpret_cast<uintptr_t*>(p + DynOff::FFIELD_CLASS) = reinterpret_cast<uintptr_t>(fieldClass);
+                *reinterpret_cast<int32_t*>(p + DynOff::FFIELD_NAME) = 3 + i;
+                *reinterpret_cast<int32_t*>(p + DynOff::FPROPERTY_OFFSET) = 0x40 + 4 * i;
+                *reinterpret_cast<int32_t*>(p + DynOff::FPROPERTY_ELEMSIZE) = 4;
+                *reinterpret_cast<int32_t*>(p + DynOff::FPROPERTY_ELEMSIZE - 4) = 1;
+                *reinterpret_cast<uintptr_t*>(p + DynOff::FFIELD_NEXT) =
+                    i + 1 < kFields ? reinterpret_cast<uintptr_t>(asProp[c][i + 1]) : 0;
+            }
+            *reinterpret_cast<int32_t*>(asCls[c] + DynOff::USTRUCT_PROPSSIZE) = 0x40 + 4 * kFields;
+            *reinterpret_cast<uintptr_t*>(asCls[c] + DynOff::USTRUCT_CHILDPROPS) =
+                reinterpret_cast<uintptr_t>(asProp[c][0]);
+            return reinterpret_cast<uintptr_t>(asCls[c]);
+        };
+        alignas(16) static uint8_t asInst[0x100] = {};
+        const uintptr_t inst = reinterpret_cast<uintptr_t>(asInst);
+        const char* kWarn = "typed Scalar with no Obj/Struct/Array";
+
+        SeinCapture::Start();
+        const auto real = Ubel::WalkInstance(inst, makeClass(0, fcFloat), 64, 2, false);
+        SeinCapture::Stop();
+        const int realWarn = SeinCapture::Count('W', kWarn);
+        SeinCapture::Start();
+        const auto broken = Ubel::WalkInstance(inst, makeClass(1, fcGarbage), 64, 2, false);
+        SeinCapture::Stop();
+        const int brokenWarn = SeinCapture::Count('W', kWarn);
+
+        check("ALLSCALAR control: the real struct walked all its fields as FloatProperty",
+              real.fields.size() == kFields && real.fields[0].typeName == "FloatProperty",
+              std::to_string(real.fields.size()).c_str());
+        check("ALLSCALAR control: a class whose type names resolve to nothing still warns -- the case the line is for",
+              broken.fields.size() == kFields && brokenWarn == 1, std::to_string(brokenWarn).c_str());
+        check("ALLSCALAR ⭐: a struct of real scalar types is not reported as broken type resolution",
+              realWarn == 0, std::to_string(realWarn).c_str());
+    }
+
+    // -- LOG-NOISE-EMPTY-MAP-SLACK 2026-12-11 -- an emptied TMap that kept its allocation is not a read failure --
+    //
+    // A TMap emptied by Reset() / Empty(slack) has count 0 and a live Data pointer. The walker warned "Cannot read
+    // map elements" for it (PlayerInput's KeysPressedThisTick on a UE 5.8 game, every walk). The control is the
+    // failure the line exists for: pairs counted, no data to read them from. Own pool, like IFACEREAD.
+    {
+        blk("LOG-NOISE-EMPTY-MAP-SLACK - count 0 with a kept allocation is a normal empty map");
+        static uint8_t emEntries[4][0x40] = {};
+        static uintptr_t emChunk[4] = {};
+        const char* emNames[4] = { "None", "MapProperty", "IntProperty", "Keys" };
+        for (int i = 0; i < 4; ++i) {
+            memcpy(emEntries[i] + 0x10, emNames[i], strlen(emNames[i]) + 1);
+            emChunk[i] = reinterpret_cast<uintptr_t>(emEntries[i]);
+        }
+        static uintptr_t emChunks[2] = { reinterpret_cast<uintptr_t>(emChunk), 0 };
+        Serie::InitUE4(reinterpret_cast<uintptr_t>(emChunks), 0x10);
+        check("EMPTYMAP setup: the pool resolves the field type", Serie::GetString(1) == "MapProperty",
+              Serie::GetString(1).c_str());
+
+        static uint8_t fcMap[0x20] = {}, fcInt[0x20] = {};
+        *reinterpret_cast<int32_t*>(fcMap + DynOff::FFIELDCLASS_NAME) = 1;
+        *reinterpret_cast<int32_t*>(fcInt + DynOff::FFIELDCLASS_NAME) = 2;
+        static uint8_t emKey[0x80] = {}, emVal[0x80] = {};
+        for (uint8_t* p : { emKey, emVal }) {
+            *reinterpret_cast<uintptr_t*>(p + DynOff::FFIELD_CLASS) = reinterpret_cast<uintptr_t>(fcInt);
+            *reinterpret_cast<int32_t*>(p + DynOff::FPROPERTY_ELEMSIZE) = 4;
+        }
+        // The map property: KeyProp at FSTRUCTPROP_STRUCT (the walker's first probe), ValueProp 8 bytes on.
+        static uint8_t emProp[0x100] = {};
+        *reinterpret_cast<uintptr_t*>(emProp + DynOff::FFIELD_CLASS) = reinterpret_cast<uintptr_t>(fcMap);
+        *reinterpret_cast<int32_t*>(emProp + DynOff::FFIELD_NAME) = 3;
+        *reinterpret_cast<int32_t*>(emProp + DynOff::FPROPERTY_OFFSET) = 0x40;
+        *reinterpret_cast<int32_t*>(emProp + DynOff::FPROPERTY_ELEMSIZE) = 0x50;
+        *reinterpret_cast<int32_t*>(emProp + DynOff::FPROPERTY_ELEMSIZE - 4) = 1;
+        *reinterpret_cast<uintptr_t*>(emProp + DynOff::FSTRUCTPROP_STRUCT) = reinterpret_cast<uintptr_t>(emKey);
+        *reinterpret_cast<uintptr_t*>(emProp + DynOff::FSTRUCTPROP_STRUCT + 8) = reinterpret_cast<uintptr_t>(emVal);
+        static uint8_t emCls[0x100] = {};
+        *reinterpret_cast<int32_t*>(emCls + DynOff::USTRUCT_PROPSSIZE) = 0x90;
+        *reinterpret_cast<uintptr_t*>(emCls + DynOff::USTRUCT_CHILDPROPS) = reinterpret_cast<uintptr_t>(emProp);
+        const uintptr_t cls = reinterpret_cast<uintptr_t>(emCls);
+
+        static uint8_t slack[0x40] = {};   // the kept allocation
+        alignas(16) static uint8_t emptied[0x100] = {}, counted[0x100] = {};
+        *reinterpret_cast<uintptr_t*>(emptied + 0x40) = reinterpret_cast<uintptr_t>(slack);   // Data set
+        *reinterpret_cast<int32_t*>(emptied + 0x48) = 0;                                        // MaxIndex
+        *reinterpret_cast<int32_t*>(emptied + 0x4C) = 4;                                        // capacity kept
+        *reinterpret_cast<int32_t*>(counted + 0x48) = 2;                                        // two pairs...
+        *reinterpret_cast<int32_t*>(counted + 0x4C) = 2;                                        // ...and Data null
+        const char* kWarn = "Cannot read map elements for 'Keys'";
+        const bool saveFProp = DynOff::bUseFProperty;
+        DynOff::bUseFProperty = true;
+
+        SeinCapture::Start();
+        const auto emptyWalk = Ubel::WalkInstance(reinterpret_cast<uintptr_t>(emptied), cls, 64, 2, false);
+        SeinCapture::Stop();
+        const int emptyWarn = SeinCapture::Count('W', kWarn);
+        const int emptyKeyProp = SeinCapture::Count('I', "FMapProperty KeyProp='IntProperty'");
+        SeinCapture::Start();
+        Ubel::WalkInstance(reinterpret_cast<uintptr_t>(counted), cls, 64, 2, false);
+        SeinCapture::Stop();
+        const int countedWarn = SeinCapture::Count('W', kWarn);
+        DynOff::bUseFProperty = saveFProp;
+
+        check("EMPTYMAP control: the walker found the map's key and value properties",
+              emptyWalk.fields.size() == 1 && emptyKeyProp == 1, std::to_string(emptyKeyProp).c_str());
+        check("EMPTYMAP control: the map reads as empty", !emptyWalk.fields.empty() && emptyWalk.fields[0].mapCount == 0);
+        check("EMPTYMAP control: pairs counted with no data to read them from still warn -- the case the line is for",
+              countedWarn == 1, std::to_string(countedWarn).c_str());
+        check("EMPTYMAP ⭐: an emptied map that kept its allocation is not reported as unreadable",
+              emptyWarn == 0, std::to_string(emptyWarn).c_str());
     }
 
     // -- UNREADVAL-2026-09-09 -- the OTHER handlers that publish 0 as a VALUE ----------
@@ -5765,10 +5927,251 @@ int main() {
               Aura::FindClassByPath("/Script/Engine.Actor") == A(bActor)
                   && !probeHas(A(bActor), "SetActorHiddenInGame"));
 
+        // [LW-OWNED-OBJECTS] 2026-12-12 The objects an object owns by Outer, whether or not a field points at them.
+        // BP_Door_C_0 (slot 9) is made the Outer of ActorChannel_0 (slot 7, below it) and CheatManager_0 (slot 10,
+        // above it); the GAS extension at slot 8 keeps a null Outer, as do the door itself and every package.
+        putP(pcB[bChan0], DynOff::UOBJECT_OUTER, A(bDoor0));
+        putP(pcB[bCheat0], DynOff::UOBJECT_OUTER, A(bDoor0));
+        auto names = [&](const Aura::SearchResultSet& s) {
+            std::string out;
+            for (const auto& e : s.results) out += nm(e.addr) + "@" + std::to_string(e.index) + " ";
+            return out + (s.truncated ? "(truncated)" : "");
+        };
+        auto owned = Aura::FindObjectsWithOuter(A(bDoor0), 10);
+        check("OWNED ⭐: the door's two inner objects, in index order, and nothing else",
+              owned.results.size() == 2 && owned.results[0].addr == A(bChan0) && owned.results[0].index == 7
+                  && owned.results[1].addr == A(bCheat0) && owned.results[1].index == 10 && !owned.truncated,
+              names(owned).c_str());
+        check("OWNED ⭐: each row carries its name, class, class address and outer",
+              owned.results.size() == 2 && owned.results[0].name == "ActorChannel_0"
+                  && owned.results[0].className == "ActorChannel" && owned.results[0].classAddr == A(bActorChannel)
+                  && owned.results[0].outer == A(bDoor0) && owned.scanned == 11,
+              names(owned).c_str());
+        owned = Aura::FindObjectsWithOuter(A(bDoor0), 1);
+        check("OWNED ⭐: the cap keeps the first and says more exist",
+              owned.results.size() == 1 && owned.results[0].addr == A(bChan0) && owned.truncated, names(owned).c_str());
+        owned = Aura::FindObjectsWithOuter(A(bDoor0), 2);
+        check("OWNED ⭐: as many as the cap and no more is not 'more exist'",
+              owned.results.size() == 2 && !owned.truncated, names(owned).c_str());
+
+        // Siblings of one Outer often differ only by their FName number: the row's name must carry it.
+        const int numAt = Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER;
+        int32_t svNum = 0;
+        memcpy(&svNum, pcB[bChan0] + numAt, 4);
+        const int32_t num3 = 3;
+        memcpy(pcB[bChan0] + numAt, &num3, 4);
+        owned = Aura::FindObjectsWithOuter(A(bDoor0), 10);
+        memcpy(pcB[bChan0] + numAt, &svNum, 4);
+        check("OWNED ⭐: a row's name keeps its FName number, as the walker shows it",
+              owned.results.size() == 2 && owned.results[0].name == "ActorChannel_0_2",
+              owned.results.empty() ? "(none)" : owned.results[0].name.c_str());
+
+        // A case-preserving build moves OuterPrivate to +0x28: the walk follows the measured offset.
+        {
+            const int svOuterAt = DynOff::UOBJECT_OUTER;
+            uintptr_t sv28Chan = 0, sv28Cheat = 0;
+            memcpy(&sv28Chan, pcB[bChan0] + 0x28, 8);
+            memcpy(&sv28Cheat, pcB[bCheat0] + 0x28, 8);
+            putP(pcB[bChan0], 0x20, 0);
+            putP(pcB[bCheat0], 0x20, 0);
+            putP(pcB[bChan0], 0x28, A(bDoor0));
+            putP(pcB[bCheat0], 0x28, A(bDoor0));
+            DynOff::UOBJECT_OUTER = 0x28;
+            owned = Aura::FindObjectsWithOuter(A(bDoor0), 10);
+            DynOff::UOBJECT_OUTER = svOuterAt;
+            putP(pcB[bChan0], 0x28, sv28Chan);
+            putP(pcB[bCheat0], 0x28, sv28Cheat);
+            putP(pcB[bChan0], 0x20, A(bDoor0));
+            putP(pcB[bCheat0], 0x20, A(bDoor0));
+            check("OWNED ⭐: with OuterPrivate at +0x28 the same two are found there",
+                  owned.results.size() == 2 && owned.results[0].addr == A(bChan0)
+                      && owned.results[1].addr == A(bCheat0), names(owned).c_str());
+        }
+        owned = Aura::FindObjectsWithOuter(A(bPkg), 100);
+        check("OWNED control: the package owns the seven classes and defaults in slots 0-6",
+              owned.results.size() == 7 && owned.results[0].index == 0 && owned.results[6].index == 6,
+              names(owned).c_str());
+        owned = Aura::FindObjectsWithOuter(A(bAbility0), 10);
+        check("OWNED control: an object that owns nothing lists nothing", owned.results.empty() && !owned.truncated,
+              names(owned).c_str());
+        owned = Aura::FindObjectsWithOuter(0, 10);
+        check("OWNED ⭐: a null outer matches nothing, though slots 8 and 9 have one", owned.results.empty(),
+              names(owned).c_str());
+        Tot::g_perCommand.store(true);
+        owned = Aura::FindObjectsWithOuter(A(bDoor0), 10);
+        ResetCancel();
+        check("OWNED ⭐: a cancelled walk says it was cut short, and stops", owned.aborted && owned.results.empty(),
+              names(owned).c_str());
+        putP(pcB[bChan0], DynOff::UOBJECT_OUTER, 0);
+        putP(pcB[bCheat0], DynOff::UOBJECT_OUTER, 0);
+
+        // [FINDINST-FNAME-NUMBER] 2026-12-12 find_instances names its rows the way the walker does: with the FName
+        // number. ActorChannel_0 takes Number 3 and its class default object Number 2.
+        {
+            int32_t svChanNum = 0, svCdoNum = 0;
+            memcpy(&svChanNum, pcB[bChan0] + numAt, 4);
+            memcpy(&svCdoNum, pcB[bCdoActorChannel] + numAt, 4);
+            put32(pcB[bChan0], numAt, 3);
+            put32(pcB[bCdoActorChannel], numAt, 2);
+            auto rowName = [&](const Aura::SearchResultSet& s, int b) {
+                for (const auto& e : s.results) if (e.addr == A(b)) return e.name;
+                return std::string("(missing)");
+            };
+            auto inst = Aura::FindInstancesByClass("ActorChannel", true, 10);
+            check("FINDINST ⭐: a row's name keeps its FName number, as the walker shows it",
+                  inst.results.size() == 2 && rowName(inst, bChan0) == "ActorChannel_0_2",
+                  rowName(inst, bChan0).c_str());
+            check("FINDINST ⭐: ...the class default object's too",
+                  rowName(inst, bCdoActorChannel) == "Default__ActorChannel_1", rowName(inst, bCdoActorChannel).c_str());
+            inst = Aura::FindInstancesByClass("", false, 10, false, "ActorChannel_0_2");
+            check("FINDINST ⭐: the name filter sees the numbered name, so a name copied from the walker finds it",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0), names(inst).c_str());
+            inst = Aura::FindInstancesByClass("", false, 10, false, "actorchannel_0");
+            check("FINDINST control: the name without its number still finds it, case folded",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0), names(inst).c_str());
+            inst = Aura::FindInstancesByClass("ActorChannel", true, 10, false, "", {}, false, /*skipTemplates=*/true);
+            check("FINDINST control: a numbered class default object is still a template, and skipped",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0) && inst.templatesSkipped == 1,
+                  names(inst).c_str());
+            inst = Aura::FindInstancesByClass("ActorChannel", true, 10, false, "", {}, /*buildHistogram=*/true);
+            check("FINDINST ⭐: the pipe's walk (histogram on) names its rows the same way",
+                  rowName(inst, bChan0) == "ActorChannel_0_2", rowName(inst, bChan0).c_str());
+
+            // [FINDINST-FNAME-NUMBER] The other walks and lookups that name an object, or match one by name.
+            inst = Aura::SearchByName("ActorChannel_0_2", 10);
+            check("FINDINST ⭐: search_objects finds the numbered name, and its row shows it",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0)
+                      && inst.results[0].name == "ActorChannel_0_2", names(inst).c_str());
+            inst = Aura::SearchByName("actorchannel_0", 10);
+            check("FINDINST control: search_objects still finds it by the name without its number",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0), names(inst).c_str());
+            inst = Aura::FindInstancesDerivedFrom("Channel", 10);
+            check("FINDINST ⭐: the derived-class walk names its rows with the number too, and still skips the "
+                  "numbered class default object",
+                  inst.results.size() == 1 && inst.results[0].addr == A(bChan0)
+                      && inst.results[0].name == "ActorChannel_0_2",
+                  inst.results.empty() ? "(none)" : inst.results[0].name.c_str());
+            const auto lookup = Aura::FindByAddress(A(bChan0));
+            check("FINDINST ⭐: find_by_address names the object with its number",
+                  lookup.found && lookup.name == "ActorChannel_0_2", lookup.name.c_str());
+
+            check("FINDINST ⭐: find_object resolves a name copied from the walker",
+                  Aura::FindByName("ActorChannel_0_2") == A(bChan0), nm(Aura::FindByName("ActorChannel_0_2")).c_str());
+            check("FINDINST control: ...and a name without its number still finds the numbered object",
+                  Aura::FindByName("ActorChannel_0") == A(bChan0), nm(Aura::FindByName("ActorChannel_0")).c_str());
+            // The door, past it in the pool, takes the bare name itself: the object that IS that name wins.
+            put32(pcB[bDoor0], Grimoire::OFF_UOBJECT_NAME, nActorChannel0);
+            const uintptr_t exactHit = Aura::FindByName("ActorChannel_0");
+            put32(pcB[bDoor0], Grimoire::OFF_UOBJECT_NAME, nBPDoor0);
+            check("FINDINST ⭐: an object named exactly that wins over an earlier one that only shares the base name",
+                  exactHit == A(bDoor0), nm(exactHit).c_str());
+
+            putP(pcB[bChan0], DynOff::UOBJECT_OUTER, A(bPkg));
+            const std::string chanPath = Ubel::GetFullName(A(bChan0));
+            const uintptr_t byPath = Aura::FindByFullName("/Script/Engine.ActorChannel_0_2");
+            putP(pcB[bChan0], DynOff::UOBJECT_OUTER, 0);
+            check("FINDINST ⭐: a path whose leaf carries the number resolves", byPath == A(bChan0),
+                  (chanPath + " -> " + nm(byPath)).c_str());
+
+            put32(pcB[bChan0], numAt, svChanNum);
+            put32(pcB[bCdoActorChannel], numAt, svCdoNum);
+        }
+
         Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);   // the main fixture, for any later block
         DynOff::bCasePreservingName = svCpnP;
         DynOff::bUseFProperty       = svFPropP;
         g_cachedUEVersion           = svVerP;
+    }
+
+    // -- FINDINST-FNAME-NUMBER-2026-12-12 -- Find Refs and the container search name the owner with its FName number --
+    //
+    // ⛔ POOL-FAKING (own object pool AND own name pool; the main object pool is restored at the end). A holder whose
+    // FName carries Number 3 points at a target through an ObjectProperty and holds a TArray<int32>: both searches
+    // report it as the walker names it, "Holder_0_2".
+    {
+        blk("FINDINSTREFS - Find Refs and the container search name their owner with its FName number");
+        ResetCancel();
+
+        enum : int32_t { hObjProp = 1, hArrProp, hIntProp, hRef, hItems, hHolder0, hHolder, hTarget, hNames };
+        const char* hNamesStr[hNames] = { "", "ObjectProperty", "ArrayProperty", "IntProperty", "Ref", "Items",
+                                          "Holder_0", "Holder", "Target" };
+        static uint8_t hEntry[hNames][0x40] = {};
+        static uintptr_t hChunk[hNames + 1] = {};
+        for (int i = 1; i < hNames; ++i) {
+            memcpy(hEntry[i] + 0x10, hNamesStr[i], strlen(hNamesStr[i]) + 1);
+            hChunk[i] = reinterpret_cast<uintptr_t>(hEntry[i]);
+        }
+        static uintptr_t hChunks[2] = { reinterpret_cast<uintptr_t>(hChunk), 0 };
+        Serie::InitUE4(reinterpret_cast<uintptr_t>(hChunks), 0x10);
+
+        const bool svFPropH = DynOff::bUseFProperty;
+        const bool svCpnH   = DynOff::bCasePreservingName;
+        DynOff::bUseFProperty       = true;
+        DynOff::bCasePreservingName = false;
+
+        auto hPutP  = [](uint8_t* b, int off, uintptr_t v) { memcpy(b + off, &v, sizeof(v)); };
+        auto hPut32 = [](uint8_t* b, int off, int32_t v)   { memcpy(b + off, &v, sizeof(v)); };
+        auto hA     = [](const uint8_t* b) { return reinterpret_cast<uintptr_t>(b); };
+
+        static uint8_t hObjFC[0x20] = {}, hArrFC[0x20] = {}, hIntFC[0x20] = {};
+        hPut32(hObjFC, DynOff::FFIELDCLASS_NAME, hObjProp);
+        hPut32(hArrFC, DynOff::FFIELDCLASS_NAME, hArrProp);
+        hPut32(hIntFC, DynOff::FFIELDCLASS_NAME, hIntProp);
+        auto prop = [&](uint8_t* p, uint8_t* fc, int32_t name, int32_t off, int32_t size) {
+            hPutP(p, DynOff::FFIELD_CLASS, hA(fc));
+            hPut32(p, DynOff::FFIELD_NAME, name);
+            hPut32(p, DynOff::FPROPERTY_OFFSET, off);
+            hPut32(p, DynOff::FPROPERTY_ELEMSIZE, size);
+            hPut32(p, DynOff::FPROPERTY_ELEMSIZE - 4, 1);   // ArrayDim
+        };
+        static uint8_t hRefP[0x100] = {}, hItemsP[0x100] = {}, hInner[0x100] = {}, hCls[0x100] = {};
+        prop(hRefP, hObjFC, hRef, 0x30, 8);
+        prop(hItemsP, hArrFC, hItems, 0x40, 16);
+        hPutP(hInner, DynOff::FFIELD_CLASS, hA(hIntFC));
+        hPut32(hInner, DynOff::FPROPERTY_ELEMSIZE, 4);
+        hPutP(hItemsP, DynOff::FARRAYPROP_INNER, hA(hInner));
+        hPutP(hRefP, DynOff::FFIELD_NEXT, hA(hItemsP));
+        hPut32(hCls, Grimoire::OFF_UOBJECT_NAME, hHolder);
+        hPut32(hCls, DynOff::USTRUCT_PROPSSIZE, 0x60);
+        hPutP(hCls, DynOff::USTRUCT_CHILDPROPS, hA(hRefP));
+
+        alignas(16) static uint8_t hHolderObj[0x100] = {}, hTargetObj[0x100] = {};
+        alignas(16) static int32_t hBuf[2] = { 7, 9 };
+        hPutP(hHolderObj, Grimoire::OFF_UOBJECT_CLASS, hA(hCls));
+        hPut32(hHolderObj, Grimoire::OFF_UOBJECT_NAME, hHolder0);
+        hPut32(hHolderObj, Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, 3);
+        hPutP(hHolderObj, 0x30, hA(hTargetObj));
+        hPutP(hHolderObj, 0x40, reinterpret_cast<uintptr_t>(hBuf));
+        hPut32(hHolderObj, 0x48, 2);   // Num
+        hPut32(hHolderObj, 0x4C, 2);   // Max
+        hPutP(hTargetObj, Grimoire::OFF_UOBJECT_CLASS, hA(hCls));
+        hPut32(hTargetObj, Grimoire::OFF_UOBJECT_NAME, hTarget);
+
+        FakePool hPool;
+        hPool.Build(2);
+        const uintptr_t hSlots[2] = { hA(hHolderObj), hA(hTargetObj) };
+        for (int i = 0; i < 2; ++i)
+            memcpy(hPool.chunks[0].data() + static_cast<size_t>(i) * FakePool::kItemSize, &hSlots[i], sizeof(uintptr_t));
+        Aura::InitWithExtendedLayout(hPool.Addr(), FakePool::kItemSize);
+
+        Aura::ContainerScanStats hSt;
+        const auto refs = Aura::FindReferencesToUObject(hA(hTargetObj), 8, &hSt);
+        check("FINDINSTREFS setup: Find Refs finds the holder's Ref field",
+              refs.size() == 1 && refs[0].ownerObj == hA(hHolderObj) && refs[0].fieldName == "Ref",
+              std::to_string(refs.size()).c_str());
+        check("FINDINSTREFS ⭐: ...and names the holder with its FName number",
+              refs.size() == 1 && refs[0].ownerName == "Holder_0_2", refs.empty() ? "(none)" : refs[0].ownerName.c_str());
+
+        const auto held = Aura::FindInContainers(reinterpret_cast<uintptr_t>(&hBuf[1]), 8, &hSt);
+        check("FINDINSTREFS setup: the container search finds element 1 of the holder's Items",
+              held.size() == 1 && held[0].ownerObj == hA(hHolderObj) && held[0].elementIndex == 1,
+              std::to_string(held.size()).c_str());
+        check("FINDINSTREFS ⭐: ...and names the holder with its FName number",
+              held.size() == 1 && held[0].ownerName == "Holder_0_2", held.empty() ? "(none)" : held[0].ownerName.c_str());
+
+        Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);   // the main fixture, for any later block
+        DynOff::bUseFProperty       = svFPropH;
+        DynOff::bCasePreservingName = svCpnH;
     }
 
     // [DBGCAM-58-REENABLE] The Debug Camera's own CheatManager is never the one to toggle. ADebugCameraController::
@@ -6042,10 +6445,46 @@ int main() {
         check("USERPICK control: an unknown name resolves to nothing",
               r.obj == 0 && r.pick == Aura::UserPick::None, nm(r.obj).c_str());
 
+        // [LOG-NOISE-CDO-POLL] The Debug Camera state read asks this every time the UI polls get_holds (every two
+        // seconds). On a Shipping title only the CDO answers, and that answer at WARN, twice per poll, buried a real
+        // game's pipe log: a repeated answer is a DEBUG line, a new one keeps its level.
+        {
+            SeinCapture::Start();
+            const uintptr_t cdo1 = Aura::FindLiveOrDefaultOf("CheatManager", "DebugCameraController");
+            const uintptr_t cdo2 = Aura::FindLiveOrDefaultOf("CheatManager", "DebugCameraController");
+            const uintptr_t none1 = Aura::FindLiveOrDefaultOf("NoSuchClass_LogNoise");
+            const uintptr_t none2 = Aura::FindLiveOrDefaultOf("NoSuchClass_LogNoise");
+            SeinCapture::Stop();
+            const int cdoWarn = SeinCapture::Count('W', "FindLiveOrDefaultOf 'CheatManager' -> only its CDO");
+            const int cdoDebug = SeinCapture::Count('D', "FindLiveOrDefaultOf 'CheatManager' -> only its CDO");
+            const int noneWarn = SeinCapture::Count('W', "FindLiveOrDefaultOf 'NoSuchClass_LogNoise' -> not found");
+            const int noneDebug = SeinCapture::Count('D', "FindLiveOrDefaultOf 'NoSuchClass_LogNoise' -> not found");
+            check("LOG-NOISE-CDO-POLL control: both reads still pick CheatManager's own default object",
+                  cdo1 == A(bCdoCheatMgr) && cdo2 == cdo1 && none1 == 0 && none2 == 0, nm(cdo2).c_str());
+            char why[128];
+            snprintf(why, sizeof(why), "WARN %d, DEBUG %d", cdoWarn, cdoDebug);
+            check("LOG-NOISE-CDO-POLL ⭐: the CDO-only answer is a WARN the first time and a DEBUG line when it repeats",
+                  cdoWarn == 1 && cdoDebug == 1, why);
+            snprintf(why, sizeof(why), "WARN %d, DEBUG %d", noneWarn, noneDebug);
+            check("LOG-NOISE-CDO-POLL ⭐: another question gets its own first WARN, and its repeat is quiet too",
+                  noneWarn == 1 && noneDebug == 1, why);
+        }
+
         // Phase B -- live objects; the Debug Camera's, a cheat extension and a GameMode look-alike sit lowest.
         const int phaseB[] = { bAbility0, bCm0, bDcc0, bPc0, bCheats0, bAbility1, bGm0, bChar0, bDcHud0, bHud0 };
         for (int i = 0; i < 10; ++i) slot(7 + i, phaseB[i]);
         Aura::InitWithExtendedLayout(upPool.Addr(), FakePool::kItemSize);
+
+        // [LOG-NOISE-CDO-POLL] The same question as Phase A's, now answered by a live object: a CHANGED answer is
+        // logged at its own level again, so quieting a repeat never hides the moment a game spawns the object.
+        {
+            SeinCapture::Start();
+            const uintptr_t live = Aura::FindLiveOrDefaultOf("CheatManager", "DebugCameraController");
+            SeinCapture::Stop();
+            const int liveInfo = SeinCapture::Count('I', "FindLiveOrDefaultOf 'CheatManager' -> 0x");
+            check("LOG-NOISE-CDO-POLL ⭐: the answer changed from the CDO to a live object -- logged at INFO again",
+                  live == A(bCheats0) && liveInfo == 1, nm(live).c_str());
+        }
 
         r = Aura::ResolveUserInstance("CheatManager");
         check("USERPICK ⭐: the player's CheatManager (a game subclass without the word) -- not the DCC's, not GAS's",
@@ -8235,6 +8674,12 @@ int main() {
                 const auto optG = optField("optional weak garbage", Ubel::WalkInstance(winst, makeOptClass(3, 0x660), 64, 2, false));
                 check("WEAKLABEL ⭐ R7-B-04: a SET TOptional<weak> to a Garbage target shows [garbage]",
                       optG.ptrValue == o1 && optG.typedValue.find("[garbage]") != std::string::npos, optG.typedValue.c_str());
+                // [CEXML-HANDLE-HOP] 2026-12-11 The row says OptionalProperty, so only the walker can tell the UI
+                // that its pointer came out of an index and a serial: a CE chain must not dereference the slot.
+                check("HANDLE control: an unset TOptional<weak> resolved nothing and claims no handle",
+                      optUnset.ptrValue == 0 && !optUnset.ptrViaHandle);
+                check("HANDLE ⭐: a SET TOptional<weak> that resolved says its pointer came through a handle",
+                      optG.ptrValue == o1 && optG.ptrViaHandle);
                 // (2) The delegate-binding label every reader uses, the sparse-binding loop's included.
                 const std::string dbG = Ubel::DescribeDelegateBinding(o1, "Obj", 1, Aura::GetSerialNumber(1), "OnHit");
                 check("WEAKLABEL ⭐ R7-B-04: a delegate binding to a Garbage target shows [garbage]",

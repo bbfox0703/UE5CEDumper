@@ -4,7 +4,7 @@ Named pipe: `\\.\pipe\UE5DumpBfx_<pid>`, one per game process (the pid is the ga
 Format: JSON, newline-delimited (one message per `\n`)
 Direction: bidirectional — Request/Response + push Events (a watch's events go out with the watching connection's
 next reply since [PIPE-PER-PROCESS-2026-11-06] Stage C; see Push Events)
-Total commands: **107** — a DERIVED number, regenerate it, never hand-edit:
+Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:
 `grep -c 'constexpr const char\* CMD' dll/src/Renge.h`. (It read 31 from build ~547 until
 2026-08-05, i.e. it was wrong by a factor of three for most of this project's life.)
 
@@ -150,6 +150,9 @@ Total commands: **107** — a DERIVED number, regenerate it, never hand-edit:
 // One LIVE object of a class or of a subclass -- never a template -- or none: the object to open
 // or to search a path from. [MAINWINDOW-NAVIGATE-EXACT-NAME]
 { "id": 12, "cmd": "find_live_instance", "class_name": "PlayerController" }
+
+// Every object whose Outer is this one: what it owns, whether or not a field points there. [LW-OWNED-OBJECTS]
+{ "id": 12, "cmd": "find_objects_with_outer", "addr": "0x7FEDFBFB6C00", "limit": 1000 }
 ```
 
 ### Array Reading
@@ -1311,6 +1314,31 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
       "array_inner_addr":      "7FF6012345A0",
       "array_inner_struct_addr": "7FF601234600"
       // no "elements" — Phase F scope
+    },
+    // --- An owner's subsystem map: SYNTHETIC (no UPROPERTY declares it) [LW-SUBSYSTEM-COLLECTION] ---
+    // "synthetic": true is sent only when true, lean or not. The row is an FSubsystemCollection's
+    // TMap<UClass*, USubsystem*>, found by its shape (see find_path_from_gworld, "Subsystem
+    // collection steps"); its name is the Locate step's field_name without ".Value", at the same
+    // offset, so a breadcrumb built from that step finds it. Shown for a World / GameInstance /
+    // LocalPlayer / Engine (or subclass), and for any other class once a Locate has found its map.
+    // NOT `guessed`: the row is navigable and a CE XML export keeps it as a raw offset; a CSX or
+    // SDK export, which lists reflected members, leaves it out. Guess? lays no row over its bytes.
+    {
+      "name":             "(SubsystemCollection)",
+      "type":             "MapProperty",
+      "offset":           2544,               // placeholder: found per build, never baked
+      "size":             80,
+      "synthetic":        true,
+      "hex":              "000001A0B4C80000 00000029 00000000",
+      "map_count":        41,
+      "map_key_type":     "ClassProperty",
+      "map_value_type":   "ObjectProperty",
+      "map_key_size":     8,
+      "map_value_size":   8,
+      "map_value_offset": 8,
+      "map_stride":       24,
+      "map_data_addr":    "000001A0B4C80000",
+      "map_elements": [ /* one per allocated slot: key = the subsystem's class, value = the subsystem */ ]
     }
   ]
 }
@@ -1461,6 +1489,28 @@ walk cut short (the client went away) is an error, not `none`. Not `find_instanc
 test -- `exact_match` is name equality -- and which lists templates on purpose. Runs on the bulk lane. A DLL older
 than this command answers `Unknown command`; the UI then falls back to `find_instances` (`exact_match`, the first
 object not named `Default__*`) and marks the answer `legacy`.
+
+### find_objects_with_outer
+
+```jsonc
+{ "id": 12, "ok": true, "total": 2, "scanned": 46289, "truncated": false, "aborted": false,
+  "objects": [
+    { "addr": "0x7FEFBBFBB000", "index": 33672, "name": "BCS_PlayerProgressSubsystem_2147482475",
+      "class": "BCS_PlayerProgressSubsystem", "class_addr": "0x7FE8DC10CE80" },
+    { "addr": "0x7FEFBBFC1000", "index": 33680, "name": "SomeOtherSubsystem_0",
+      "class": "SomeOtherSubsystem", "class_addr": "0x7FE8DC10D100" } ] }
+```
+
+`[LW-OWNED-OBJECTS]` The objects whose `OuterPrivate` is `addr`, in object-array order (`Aura::FindObjectsWithOuter`):
+direct children only, like UE's `GetObjectsWithOuter(..., bIncludeNestedObjects=false)`. It answers the ownership a
+reflected field need not show: a GameInstance keeps its subsystems in a C++ map no property describes, so neither
+`walk_instance` nor `find_refs_to_uobject` sees that link, yet each subsystem's Outer is the GameInstance.
+
+`limit` defaults to 1000 and is clamped to 1..50000. The walk reads every entry either way, so `truncated` is exact.
+`aborted` is true when the client went away mid-walk: the list is then partial. `scanned` is the size of the object
+array when the walk began. A missing, unparsable or null `addr` is an error: packages have a null Outer, and a list
+of every root package is a different question. `class_addr` is empty when the class could not be read. Runs on the
+bulk lane. A DLL older than this command answers `Unknown command`.
 
 ### find_by_address
 
@@ -1744,8 +1794,13 @@ false and `status` explains why:
   "target_intra_offset": 0,      // (value addr - target_obj); >0 when target was a value inside the object
   "max_depth": 5,
   "depth":     4,                // hop count (== steps.length)
-  "visited":   18342,            // distinct objects discovered
+  "visited":   18342,            // distinct objects discovered (both passes when raw_pass is present)
   "duration_ms": 120,
+  "raw_pass": "replaced",        // OPTIONAL — present only when the shortest path went through a handle
+                                 //   (via_handle) and a raw-only second pass ran: "replaced" = a raw path
+                                 //   within max_depth replaced it; else why the handle path stayed:
+                                 //   "not_reachable" / "visited_cap" / "aborted" (the deadline is shared)
+  "skipped_handle_hops": 2,      // OPTIONAL — with raw_pass "replaced": hops of the handle path skipped
   "steps": [
     // ⚠ Addresses AND field_offsets below are PLACEHOLDERS — do not mine them, the
     // layout is per-build and every offset here is resolved at runtime. What IS real
@@ -1765,8 +1820,9 @@ false and `status` explains why:
 }
 ```
 
-⚠ **Every step the forward BFS emits is a REFLECTED property hop** — it enumerates
-`GetClassRefMeta`, so a field with no `UPROPERTY` can never appear. In particular
+⚠ **Every step the forward BFS emits is a REFLECTED property hop, with one exception:
+the subsystem collection step below** — it enumerates `GetClassRefMeta`, so any other
+field with no `UPROPERTY` can never appear. In particular
 `ULevel::Actors` is a plain C++ member (`Engine/Classes/Engine/Level.h:429`,
 `TArray<TObjectPtr<AActor>> Actors;`, no `UPROPERTY` — contrast
 `DestroyedReplicatedStaticActors` at `:886`, which has one), so **there is no
@@ -1777,6 +1833,11 @@ The UI replaces the Live Walker breadcrumb spine with this path. For a property
 VALUE it lands on `target_obj` and scrolls to the value field; for an OBJECT /
 class instance it stops at the parent (drops the final node) and highlights the
 pointer field, without drilling into the target. BFS first-hit == shortest hops.
+
+[LOCATE-PREFER-RAW-PATH] When that shortest path goes through a handle (`via_handle`: a weak pointer
+or a delegate binding, which no CE pointer chain can follow), the DLL searches again over raw edges only,
+within the same `max_depth` and deadline, and answers that path when one exists: the fewest hops among
+raw paths. It never turns a found path into a failure; `raw_pass` says which way it went.
 
 **`ok_via_level` recovery (streaming / World-Partition actors).** When the plain
 BFS returns `not_reachable` and the target is (or is owned by) an actor whose
@@ -1823,6 +1884,43 @@ elem_value_offset` — a faithful CE pointer chain. Object containers nested INS
 the element struct (two container levels) are deliberately NOT followed: they
 cannot be expressed as a single splittable hop. Bounded by a per-container
 element cap plus the deadline / visited cap. Default off (heavier).
+
+**Subsystem collection steps** `[LW-SUBSYSTEM-COLLECTION]`. A `UWorld`,
+`UGameInstance`, `ULocalPlayer` or `UEngine` -- or any object that embeds an
+`FObjectSubsystemCollection` -- holds its subsystems in a C++
+`TMap<UClass*, USubsystem*>` with no `UPROPERTY`, so no reflected edge reaches them.
+The search indexes the live subsystems by their Outer once, and for each owner it
+meets finds that map **by its shape**: the one sparse array in the owner class's
+unreflected bytes whose every allocated slot holds a subsystem keyed by its own class
+and outered to the owner (and holding a subsystem the index saw). The step it emits
+has the shape of a reflected TMap value step:
+
+| key | value |
+|---|---|
+| `field_name` | `(SubsystemCollection).Value` (parenthesised: no reflected name can collide) |
+| `field_type` / `inner_type` | `MapProperty` / `ClassProperty → ObjectProperty` |
+| `field_offset` | the map's offset in the owner -- found per process, never a baked constant |
+| `element_index` | the subsystem's sparse index in the map |
+| `elem_stride` / `elem_value_offset` | the pair stride (0x18) and the value's offset in it (8), both computed |
+| `via_handle` | absent: the step is a raw pointer chain, `[[owner]+field_offset]+element_index*elem_stride+elem_value_offset` |
+
+These edges are taken **before** the owner's reflected ones, so a raw map pointer wins
+over a weak field to the same subsystem. No new key: the UI splits the step as it
+splits any TMap value step, and walk_instance shows the map as a `synthetic` row of
+the same name (minus `.Value`) at the same offset.
+
+⚠ Known limits -- each one refuses (no step), never guesses an offset:
+- **The index is baked.** A CE chain through the step carries `element_index`, as
+  every reflected TMap hop does; a subsystem that lands in another slot after a
+  restart breaks that chain. The UI's bookmark re-resolve checks the element's class.
+- **Two shape-valid maps in one owner** refuse, as does none. That includes an owner
+  that really embeds two `FObjectSubsystemCollection`s whose subsystems are all live
+  and pooled: both maps qualify, so that owner gets no subsystem step and Locate falls
+  back to its reflected or handle paths -- never a chain through a guessed map.
+- **UE 4.27 / 5.0 `UEngine`** holds its collection behind a heap pointer, which the
+  inline scan does not follow: an engine subsystem is not reached through it.
+- **Compact-set builds** (the 5.7+ opt-in) have no sparse array to read: no step.
+- **UE < 4.22** has no `USubsystem`: no step.
 
 ### get_offsets
 

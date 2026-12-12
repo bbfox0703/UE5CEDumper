@@ -906,8 +906,18 @@ public static class CeLuaHygiene
         // stack a second entry for this name (the case AppendSlotSymbolRelease's loop
         // also defends against on the way out).
         Line(sb, indent, $"if getAddressSafe('{sym}') then unregisterSymbol('{sym}') end");
-        Line(sb, indent, $"registerSymbol('{sym}', {addrExpr})");
+        Line(sb, indent, RegisterSessionSymbol($"'{sym}'", addrExpr));
     }
+
+    /// <summary>
+    /// [CE-SYMBOL-DONOTSAVE] The <c>registerSymbol</c> call for an address that lasts one game session -- an AOB hit, a
+    /// walked pointer, a buffer: every symbol our Lua registers. CE writes a symbol into the saved table's
+    /// UserdefinedSymbols unless the third argument is true, and loads it back at that address, so after a restart a
+    /// record on it reads the old session's memory instead of showing ?? until its script is ticked again.
+    /// <paramref name="nameExpr"/> and <paramref name="addrExpr"/> are Lua expressions (quote a literal name).
+    /// </summary>
+    public static string RegisterSessionSymbol(string nameExpr, string addrExpr) =>
+        $"registerSymbol({nameExpr}, {addrExpr}, true)";
 
     /// <summary>
     /// Emit the DISABLE half of a SLOT-backed CE symbol: drop the per-symbol reference

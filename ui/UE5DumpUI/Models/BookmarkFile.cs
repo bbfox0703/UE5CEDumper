@@ -68,6 +68,9 @@ public sealed class PersistedCrumb
     /// load path re-walks them; without this flag the restored crumb looks like a plain container and the
     /// restore fails as "the game may have restarted". Absent in older files, where it reads false.</summary>
     public bool IsDataTableView { get; set; }
+    /// <summary>[CEXML-HANDLE-HOP] The hop went through a weak pointer or delegate binding, so CE exports must
+    /// re-root here. Absent in older files, where it reads false.</summary>
+    public bool IsHandleHop { get; set; }
 }
 
 /// <summary>A field row reference (name + byte offset) for re-selection / scroll restore.</summary>

@@ -44,6 +44,8 @@ public sealed class LaneRoutingPipeClient : IPipeClient
         "find_instances", "find_by_address", "find_refs_to_uobject", "find_path_from_gworld",
         // [MAINWINDOW-NAVIGATE-EXACT-NAME] invoke_function's resolver walk, without the invoke.
         "find_live_instance",
+        // [LW-OWNED-OBJECTS] A walk of the whole object array, like find_instances.
+        "find_objects_with_outer",
         "search_properties", "search_properties_batch",
         "list_classes", "list_all_functions", "list_enums",
         "search_objects", "detect_noise_classes", "walk_world",

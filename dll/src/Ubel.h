@@ -945,6 +945,9 @@ struct LiveFieldValue {
     std::string ptrName;          // Name of the pointed-to object
     std::string ptrClassName;     // Class name of the pointed-to object
     uintptr_t   ptrClassAddr = 0; // UClass* of the pointed-to object (for CSX drilldown)
+    // [CEXML-HANDLE-HOP] ptrValue was resolved from a handle (an FWeakObjectPtr) where the row's own type does not
+    // say so: an OptionalProperty wrapping a weak / soft / lazy pointer. A row typed as a handle is known by its type.
+    bool        ptrViaHandle = false;
 
     // For BoolProperty: bit field info
     int32_t     boolBitIndex = -1;  // Bit index (0-7) within the byte; -1 = not a bool
@@ -1085,6 +1088,11 @@ struct LiveFieldValue {
 
     // Guess What: true if this field was heuristically guessed (not from UE reflection)
     bool guessed = false;
+
+    // [LW-SUBSYSTEM-COLLECTION] A row no UPROPERTY declares but whose layout is known: an owner's subsystem map, found
+    // by shape. Kept apart from `guessed` because the row is navigable and exportable as a raw offset, where a guessed
+    // row is neither; an SDK or CSX exporter, which lists reflected members, leaves it out.
+    bool synthetic = false;
 };
 
 // TWO different questions, each with its own constant: one shared answer would be
@@ -1265,6 +1273,18 @@ inline std::vector<Interval> ComputeClassHoles(const ClassInfo& ci,
         occupied.push_back({ f.Offset, static_cast<int32_t>(f.Offset + span) });
     }
     return ComputeHoles(occupied, windowStart, windowEnd);
+}
+
+// [LW-SUBSYSTEM-COLLECTION] As above, with `extraOccupied` -- bytes the walk knows the layout of although no reflected
+// field covers them -- taken out of the holes as well, so Guess? never lays guessed rows over a known native member.
+inline std::vector<Interval> ComputeClassHoles(const ClassInfo& ci, int32_t windowStart, int32_t windowEnd,
+                                               const std::vector<Interval>& extraOccupied) {
+    std::vector<Interval> holes;
+    for (const Interval& hole : ComputeClassHoles(ci, windowStart, windowEnd)) {
+        const auto rest = ComputeHoles(extraOccupied, hole.start, hole.end);
+        holes.insert(holes.end(), rest.begin(), rest.end());
+    }
+    return holes;
 }
 
 // Normalize a "Guess What" type label (GuessGapTypes emits confidence-suffixed

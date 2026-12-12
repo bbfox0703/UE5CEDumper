@@ -444,6 +444,30 @@ public class SdkExportServiceTests
         Assert.Contains("Pad_002C", header);   // its bytes stay covered, as padding
     }
 
+    /// <summary>[LW-SUBSYSTEM-COLLECTION] The walk's synthetic subsystem map is no declared member of the class, and its
+    /// name does not compile; its bytes stay covered, as padding.</summary>
+    [Fact]
+    public void GenerateClassHeader_SkipsSyntheticRows()
+    {
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "Health", TypeName = "FloatProperty", Offset = 0x28, Size = 4 },
+            new()
+            {
+                Name = "(SubsystemCollection)", TypeName = "MapProperty", Offset = 0x30, Size = 0x50,
+                IsSynthetic = true, MapCount = 1, MapKeyType = "ClassProperty", MapValueType = "ObjectProperty",
+                MapKeySize = 8, MapValueSize = 8, MapValueOffset = 8, MapStride = 0x18,
+            },
+        };
+
+        var header = SdkExportService.GenerateClassHeader("UWorld", "UObject", 0x80, fields);
+
+        Assert.Contains("float Health;", header);
+        Assert.DoesNotContain("SubsystemCollection", header);
+        Assert.DoesNotContain("TMap", header);
+        Assert.Contains("Pad_", header);
+    }
+
     [Fact]
     public void GenerateClassHeader_BoolBitfield_EmitsBitfieldAtItsTrueBit()
     {

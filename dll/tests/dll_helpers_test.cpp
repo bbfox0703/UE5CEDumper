@@ -28,6 +28,8 @@
 #include "../src/Lineal.h"  // UE5.7+ packed FUObjectItem reconstruction (Reconstruct/Encode)
 #include "../src/Neu.h"     // UEnum::Names layout parse (legacy TArray vs UE5.6+ FNameData)
 #include "../src/GraphPath.h"   // Pure BFS shortest-path core ("Locate in GWorld")
+#include "../src/GraphPathJson.h"   // One path step as the pipe sends it
+#include "../src/ObjectListJson.h"  // find_objects_with_outer's reply ([LW-OWNED-OBJECTS])
 #include "../src/VersionNeedleScan.h"  // Gated UE-version needle sweep
 #include "../src/Solitar.h"     // GodMode FBoolProperty bit write (ApplyBoolBit, header-inline)
 #include "../src/Grimoire.h"    // DynOff FFieldClass::Name probe (UE5.8 virtual-dtor shift)
@@ -4477,6 +4479,73 @@ static void Test_IsListedClassObject() {
     EXPECT("class meta: not ScriptStruct",           !Aura::IsClassLikeMeta("ScriptStruct"));
 }
 
+// [LW-SUBSYSTEM-COLLECTION] SubsystemMapSlotsMatch: the shape rule that tells an owner's subsystem map from any other
+// sparse array in its unreflected bytes. A fake object table stands in for the class / Outer reads; every check
+// is paired with a control that differs from it in the one thing the check breaks.
+namespace {
+constexpr uintptr_t kSsOwner = 0x1000, kSsOtherOwner = 0x2000;
+constexpr uintptr_t kSsMainCls = 0x100, kSsProgCls = 0x200, kSsActorCls = 0x300;   // Actor is no subsystem class
+constexpr uintptr_t kSsMain = 0x5000, kSsProg = 0x6000, kSsForeign = 0x7000, kSsActor = 0x8000;
+constexpr uintptr_t kSsStale = 0x9000;   // left its collection, still outered to the owner until GC collects it
+
+struct SsObj { uintptr_t cls; uintptr_t outer; };
+const std::map<uintptr_t, SsObj>& SsObjects() {
+    static const std::map<uintptr_t, SsObj> objs = {
+        { kSsMain,    { kSsMainCls,  kSsOwner } },
+        { kSsProg,    { kSsProgCls,  kSsOwner } },
+        { kSsForeign, { kSsProgCls,  kSsOtherOwner } },   // a subsystem of another owner
+        { kSsActor,   { kSsActorCls, kSsOwner } },        // keyed by its own class, but no subsystem
+        { kSsStale,   { kSsProgCls,  kSsOwner } },
+    };
+    return objs;
+}
+
+bool SsMatch(const std::vector<Aura::SubsystemSlot>& slots, uintptr_t owner = kSsOwner,
+             const std::vector<uintptr_t>& known = {}) {
+    const auto& objs = SsObjects();
+    return Aura::SubsystemMapSlotsMatch(
+        slots, owner, known,
+        [&](uintptr_t o) { const auto it = objs.find(o); return it == objs.end() ? uintptr_t{0} : it->second.cls; },
+        [&](uintptr_t o) { const auto it = objs.find(o); return it == objs.end() ? uintptr_t{0} : it->second.outer; },
+        [](uintptr_t cls) { return cls == kSsMainCls || cls == kSsProgCls; });
+}
+}  // namespace
+
+static void Test_SubsystemMapSlotsMatch() {
+    using Aura::SubsystemSlot;
+    const SubsystemSlot main{ 2, kSsMainCls, kSsMain };
+    const SubsystemSlot prog{ 5, kSsProgCls, kSsProg };
+
+    EXPECT("subsys map: every slot a subsystem keyed by its class and outered to the owner matches",
+           SsMatch({ main, prog }));
+    EXPECT("subsys map: no slot matches nothing", !SsMatch({}));
+
+    EXPECT("subsys map: a slot whose value's class is not its key refuses the map",
+           !SsMatch({ main, SubsystemSlot{ 5, kSsMainCls, kSsProg } }));
+    EXPECT("subsys map: a null key refuses the map", !SsMatch({ main, SubsystemSlot{ 5, 0, kSsProg } }));
+    EXPECT("subsys map: a null value refuses the map", !SsMatch({ main, SubsystemSlot{ 5, kSsProgCls, 0 } }));
+
+    EXPECT("subsys map: a slot holding another owner's subsystem refuses the map",
+           !SsMatch({ main, SubsystemSlot{ 5, kSsProgCls, kSsForeign } }));
+    EXPECT("subsys map: control -- that map is the other owner's", SsMatch({ SubsystemSlot{ 5, kSsProgCls, kSsForeign } },
+                                                                         kSsOtherOwner));
+    EXPECT("subsys map: an owner of 0 matches nothing", !SsMatch({ main }, 0));
+
+    EXPECT("subsys map: a key that is no subsystem class refuses the map",
+           !SsMatch({ main, SubsystemSlot{ 5, kSsActorCls, kSsActor } }));
+
+    EXPECT("subsys map: a map holding none of the owner's known subsystems refuses it",
+           !SsMatch({ main }, kSsOwner, { kSsProg }));
+    EXPECT("subsys map: a map holding a known subsystem keeps it", SsMatch({ main, prog }, kSsOwner, { kSsProg }));
+    EXPECT("subsys map: no known subsystem asks for none", SsMatch({ main }, kSsOwner, {}));
+    // A subsystem removed from its collection keeps its Outer until GC, and can come first in GObjects order: the map
+    // holds the live one, not it.
+    EXPECT("subsys map: a map holding any one known subsystem keeps it, the first known one absent",
+           SsMatch({ main }, kSsOwner, { kSsStale, kSsMain }));
+    EXPECT("subsys map: control -- holding none of them, not even the stale one, refuses it",
+           !SsMatch({ main }, kSsOwner, { kSsStale }));
+}
+
 // IsReflectionMetaClass: the Object Tree "Instances only" server-side gate. MUST match
 // the C# Helpers/ReflectionMetaClassifier — excludes the FULL reflection/type layer, not
 // just class-like metas (else UFunction/UScriptStruct/UPackage/UEnum leak through).
@@ -5900,6 +5969,7 @@ struct MockEdge {
     int32_t     elem;
     int32_t     stride;
     int32_t     valOff;
+    bool        handle;
 };
 
 struct MockGraph {
@@ -5907,9 +5977,9 @@ struct MockGraph {
     void add(uintptr_t from, uintptr_t to, int32_t off = 0,
              std::string name = "f", std::string type = "ObjectProperty",
              std::string inner = "", int32_t elem = -1,
-             int32_t stride = 0, int32_t valOff = 0) {
+             int32_t stride = 0, int32_t valOff = 0, bool handle = false) {
         adj[from].push_back({to, off, std::move(name), std::move(type), std::move(inner),
-                             elem, stride, valOff});
+                             elem, stride, valOff, handle});
     }
 };
 
@@ -5918,7 +5988,7 @@ struct MockGraph {
         auto it = (g).adj.find(node);                                                       \
         if (it == (g).adj.end()) return;                                                    \
         for (const auto& e : it->second)                                                    \
-            if (emit(e.to, e.off, e.name, e.type, e.inner, e.elem, e.stride, e.valOff)) return; \
+            if (emit(e.to, e.off, e.name, e.type, e.inner, e.elem, e.stride, e.valOff, e.handle)) return; \
     }
 
 static auto kNeverAbort = [] { return false; };
@@ -5936,6 +6006,200 @@ static void Test_GraphPath_DirectChild() {
     EXPECT("direct child step toObj", r.steps.size() == 1 && r.steps[0].toObj == 0x2000ull);
     EXPECT("direct child step offset", r.steps.size() == 1 && r.steps[0].fieldOffset == 0x40);
     EXPECT("direct child step name", r.steps.size() == 1 && r.steps[0].fieldName == "Target");
+}
+
+// [CEXML-HANDLE-HOP] 2026-12-11 A path through a delegate binding or a weak pointer must say so, or the UI turns
+// it into a CE chain that dereferences an object index. The flag rides the edge into the step and onto the pipe.
+static void Test_GraphPath_HandleEdgeReachesTheStepAndThePipe() {
+    MockGraph g;
+    g.add(0x1000, 0x2000, 0x340, "DrinkerStatus");
+    g.add(0x2000, 0x3000, 0xD0, "OnUpdatedAlcohol", "ArrayProperty", "MulticastInlineDelegateProperty", 0,
+          0, 0, /*handle*/ true);
+    auto r = Aura::BfsShortestObjectPath(0x1000ull, 0x3000ull, 5, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("handle path found in 2 hops", r.found && r.steps.size() == 2);
+    EXPECT("control: a plain pointer edge is not a handle", r.steps.size() == 2 && !r.steps[0].viaHandle);
+    EXPECT("HANDLE ⭐: the delegate-binding step says it went through a handle",
+           r.steps.size() == 2 && r.steps[1].viaHandle);
+
+    Aura::GraphPathStep plain, handle;
+    plain.fromObj = 0x1000; plain.toObj = 0x2000; plain.fieldOffset = 0x340;
+    plain.fieldName = "DrinkerStatus"; plain.fieldType = "ObjectProperty";
+    handle = plain;
+    handle.viaHandle = true;
+    const auto pj = Aura::GraphPathStepToJson(plain);
+    const auto hj = Aura::GraphPathStepToJson(handle);
+    EXPECT("control: the step JSON keeps its keys", pj.value("field_offset", 0) == 0x340
+           && pj.value("field_name", std::string()) == "DrinkerStatus" && pj.value("from", std::string()) != "");
+    EXPECT("control: a plain step sends no via_handle key", !pj.contains("via_handle"));
+    EXPECT("HANDLE ⭐: a handle step sends via_handle=true", hj.value("via_handle", false));
+}
+
+// [LOCATE-PREFER-RAW-PATH] The fixture's DeepLedger: a subsystem reaches it through a delegate binding in 2 hops and
+// by raw pointers in 4 (Holder > Status > DeepLedger). Locate must answer the raw path, which a CE chain can follow.
+static void MakeDeepLedgerGraph(MockGraph& g) {
+    g.add(0x1000, 0x2000, 0x9F0, "(SubsystemCollection).Value", "MapProperty", "ClassProperty", 13, 24, 8);
+    g.add(0x2000, 0x5000, 0x48, "OnPing", "ArrayProperty", "MulticastInlineDelegateProperty", 0, 0, 0, /*handle*/ true);
+    g.add(0x2000, 0x3000, 0x40, "Holder");
+    g.add(0x3000, 0x4000, 0x2A8, "Status");
+    g.add(0x4000, 0x5000, 0xE0, "DeepLedger");
+}
+
+static void Test_GraphPath_PreferRaw_ReplacesAShorterHandlePath() {
+    MockGraph g;
+    MakeDeepLedgerGraph(g);
+    auto shortest = Aura::BfsShortestObjectPath(0x1000ull, 0x5000ull, 10, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("control: the shortest path is the 2-hop handle path",
+           shortest.found && shortest.steps.size() == 2 && shortest.steps[1].viaHandle);
+
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x5000ull, 10, 1000000, MOCK_NB(g), kNeverAbort);
+    bool anyHandle = false;
+    for (const auto& s : r.steps) anyHandle = anyHandle || s.viaHandle;
+    EXPECT("RAW ⭐: the 4-hop raw path is answered", r.found && r.status == "ok" && r.steps.size() == 4 && !anyHandle);
+    EXPECT("RAW: it ends Holder > Status > DeepLedger", r.steps.size() == 4 && r.steps[1].fieldName == "Holder"
+           && r.steps[2].fieldName == "Status" && r.steps[3].fieldName == "DeepLedger");
+    EXPECT("RAW: depth is the raw path's", r.depthReached == 4);
+    EXPECT("RAW: raw_pass says it replaced the handle path", r.rawPass == "replaced");
+    EXPECT("RAW: the skipped handle path was 2 hops", r.skippedHandleHops == 2);
+    EXPECT("RAW: visited counts both passes", r.visited > shortest.visited);
+}
+
+static void Test_GraphPath_PreferRaw_KeepsTheHandlePathWhenNoRawOneExists() {
+    MockGraph g;
+    g.add(0x1000, 0x2000, 0x340, "DrinkerStatus");
+    g.add(0x2000, 0x3000, 0xD0, "OnUpdatedAlcohol", "ArrayProperty", "MulticastInlineDelegateProperty", 0, 0, 0, true);
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x3000ull, 10, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("KEEP ⭐: a found path never becomes a failure", r.found && r.status == "ok" && r.steps.size() == 2
+           && r.steps[1].viaHandle);
+    EXPECT("KEEP: raw_pass says why the handle path stayed", r.rawPass == "not_reachable");
+    EXPECT("KEEP: nothing was skipped", r.skippedHandleHops == 0);
+}
+
+static void Test_GraphPath_PreferRaw_ARawShortestPathRunsOnePass() {
+    MockGraph g;
+    g.add(0x1000, 0x2000, 0x40, "A");
+    g.add(0x2000, 0x3000, 0x48, "B");
+    g.add(0x1000, 0x3000, 0x50, "Weak", "WeakObjectProperty", "", -1, 0, 0, true);
+    g.add(0x1000, 0x4000, 0x58, "Direct");
+    int expansions = 0;
+    auto counting = [&](uintptr_t node, auto&& emit) { ++expansions; MOCK_NB(g)(node, emit); };
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x4000ull, 10, 1000000, counting, kNeverAbort);
+    EXPECT("ONE PASS: a raw shortest path is answered", r.found && r.steps.size() == 1 && !r.steps[0].viaHandle);
+    EXPECT("ONE PASS: raw_pass is empty, no second pass ran", r.rawPass.empty() && expansions == 1);
+}
+
+// The raw-only filter must act before the visited check: a node the handle edge reaches first would otherwise be
+// marked seen, and the raw route through it would be lost.
+static void Test_GraphPath_PreferRaw_TheFilterActsBeforeTheVisitedCheck() {
+    MockGraph g;
+    g.add(0x1000, 0x5000, 0x10, "Weak", "WeakObjectProperty", "", -1, 0, 0, true);  // root ~> X, first
+    g.add(0x1000, 0x2000, 0x18, "A");                                             // root -> A
+    g.add(0x2000, 0x5000, 0x20, "X");                                             // A -> X
+    g.add(0x5000, 0x6000, 0x28, "T");                                             // X -> T
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x6000ull, 10, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("VISITED ⭐: the raw route through a node a handle reaches first is found",
+           r.found && r.steps.size() == 3 && r.rawPass == "replaced" && r.steps[0].fieldName == "A");
+}
+
+static void Test_GraphPath_PreferRaw_AnAbortInTheRawPassKeepsTheHandlePath() {
+    MockGraph g;
+    MakeDeepLedgerGraph(g);
+    int polls = 0;
+    auto abortAfterFirstPass = [&] { return ++polls > 1; };   // the first pass polls once; the second aborts
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x5000ull, 10, 1000000, MOCK_NB(g), abortAfterFirstPass);
+    EXPECT("ABORT ⭐: the first pass's handle path is kept", r.found && r.status == "ok" && r.steps.size() == 2);
+    EXPECT("ABORT: the result is not marked aborted", !r.aborted);
+    EXPECT("ABORT: raw_pass says the raw pass was cut short", r.rawPass == "aborted");
+}
+
+static void Test_GraphPath_PreferRaw_ARawPathPastTheDepthKeepsTheHandlePath() {
+    MockGraph g;
+    MakeDeepLedgerGraph(g);
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x5000ull, 3, 1000000, MOCK_NB(g), kNeverAbort);
+    EXPECT("DEPTH: the raw path (4 hops) is past max depth 3, the handle path stays",
+           r.found && r.steps.size() == 2 && r.steps[1].viaHandle && r.rawPass == "not_reachable");
+}
+
+static void Test_GraphPath_PreferRaw_AVisitedCapInTheRawPassKeepsTheHandlePath() {
+    MockGraph g;
+    g.add(0x1000, 0x9000, 0x10, "Weak", "WeakObjectProperty", "", -1, 0, 0, true);   // found at once by pass 1
+    for (uintptr_t i = 0; i < 8; ++i) g.add(0x1000, 0x2000 + i * 0x10, static_cast<int32_t>(0x20 + i * 8), "Pad");
+    g.add(0x1000, 0x3000, 0x80, "A");
+    g.add(0x3000, 0x9000, 0x88, "T");
+    auto r = Aura::BfsPreferRawObjectPath(0x1000ull, 0x9000ull, 10, 5, MOCK_NB(g), kNeverAbort);
+    EXPECT("CAP: the handle path stays", r.found && r.steps.size() == 1 && r.steps[0].viaHandle);
+    EXPECT("CAP: raw_pass says the raw pass hit the visited cap", r.rawPass == "visited_cap");
+}
+
+static void Test_GraphPath_PreferRaw_PipeKeys() {
+    Aura::GraphPathResult replaced;
+    replaced.found = true; replaced.status = "ok"; replaced.rawPass = "replaced"; replaced.skippedHandleHops = 2;
+    nlohmann::json a = nlohmann::json::object();   // Fern's reply object
+    Aura::GraphPathPreferenceToJson(replaced, a);
+    EXPECT("JSON ⭐: raw_pass is sent", a.value("raw_pass", std::string()) == "replaced");
+    EXPECT("JSON ⭐: skipped_handle_hops is sent", a.value("skipped_handle_hops", 0) == 2);
+
+    Aura::GraphPathResult kept = replaced;
+    kept.rawPass = "not_reachable"; kept.skippedHandleHops = 0;
+    nlohmann::json b = nlohmann::json::object();   // Fern's reply object
+    Aura::GraphPathPreferenceToJson(kept, b);
+    EXPECT("JSON: a kept handle path sends why", b.value("raw_pass", std::string()) == "not_reachable");
+    EXPECT("JSON: and no skipped_handle_hops", !b.contains("skipped_handle_hops"));
+
+    Aura::GraphPathResult none;
+    nlohmann::json c = nlohmann::json::object();   // Fern's reply object
+    Aura::GraphPathPreferenceToJson(none, c);
+    EXPECT("JSON: no raw pass sends neither key, as an older DLL", !c.contains("raw_pass")
+           && !c.contains("skipped_handle_hops"));
+}
+
+// [LW-OWNED-OBJECTS] 2026-12-12 find_objects_with_outer's reply: the keys the UI parses, in the walk's order.
+static void Test_ObjectsWithOuterJson() {
+    Aura::SearchResultSet rs;
+    rs.scanned = 46289;
+    rs.truncated = true;
+    Aura::SearchResult a;
+    a.addr = 0x7FEFBBFBB000; a.index = 33672; a.name = "BCS_PlayerProgressSubsystem_2147482475";
+    a.className = "BCS_PlayerProgressSubsystem"; a.classAddr = 0x7FE8DC10CE80; a.outer = 0x7FEDFBFB6C00;
+    Aura::SearchResult b = a;
+    b.addr = 0x7FEFBBFBC000; b.index = 33673; b.name = "Thing_0"; b.className = "Thing"; b.classAddr = 0;
+    rs.results = { a, b };
+    const auto j = Aura::ObjectsWithOuterToJson(rs);
+    const auto& objs = j.contains("objects") ? j["objects"] : nlohmann::json::array();
+    EXPECT("OWNED ⭐: the reply carries the count, the scan size and whether it was capped",
+           j.value("total", -1) == 2 && j.value("scanned", -1) == 46289 && j.value("truncated", false)
+           && !j.value("aborted", true));
+    EXPECT("OWNED ⭐: one row per object, in the walk's order, with the keys the UI reads",
+           objs.is_array() && objs.size() == 2 && objs[0].value("addr", std::string()) == "0x7FEFBBFBB000"
+           && objs[0].value("index", -1) == 33672
+           && objs[0].value("name", std::string()) == "BCS_PlayerProgressSubsystem_2147482475"
+           && objs[0].value("class", std::string()) == "BCS_PlayerProgressSubsystem"
+           && objs[0].value("class_addr", std::string()) == "0x7FE8DC10CE80"
+           && objs[1].value("name", std::string()) == "Thing_0");
+    EXPECT("OWNED ⭐: an unresolved class address is sent empty, as find_instances sends it",
+           objs.is_array() && objs.size() == 2 && objs[1].value("class_addr", std::string("x")).empty());
+    rs.aborted = true;
+    EXPECT("OWNED ⭐: a cut-short walk says so", Aura::ObjectsWithOuterToJson(rs).value("aborted", false));
+}
+
+static void Test_ObjectsWithOuterRequest() {
+    auto parse = [](const nlohmann::json& req, uintptr_t& outer, int& limit) {
+        outer = 0xDEAD; limit = -7;
+        return Aura::ParseObjectsWithOuterRequest(req, outer, limit);
+    };
+    uintptr_t outer = 0; int limit = 0;
+    EXPECT("OWNED REQ ⭐: the owner is read from addr, and the cap defaults to 1000",
+           parse({{"addr", "0x7FEDFBFB6C00"}}, outer, limit) && outer == 0x7FEDFBFB6C00ull && limit == 1000);
+    EXPECT("OWNED REQ ⭐: a cap in range is kept", parse({{"addr", "0x1000"}, {"limit", 25}}, outer, limit) && limit == 25);
+    EXPECT("OWNED REQ ⭐: a cap below one is raised to one",
+           parse({{"addr", "0x1000"}, {"limit", 0}}, outer, limit) && limit == 1);
+    EXPECT("OWNED REQ ⭐: a cap past the payload bound is held at 50000",
+           parse({{"addr", "0x1000"}, {"limit", 99999}}, outer, limit) && limit == 50000);
+    EXPECT("OWNED REQ ⭐: a cap that is not a number falls back to the default",
+           parse({{"addr", "0x1000"}, {"limit", "lots"}}, outer, limit) && limit == 1000);
+    EXPECT("OWNED REQ ⭐: a null owner is refused", !parse({{"addr", "0x0"}}, outer, limit));
+    EXPECT("OWNED REQ ⭐: no addr is refused", !parse(nlohmann::json::object(), outer, limit));
+    EXPECT("OWNED REQ ⭐: the key is addr, not address", !parse({{"address", "0x1000"}}, outer, limit));
+    EXPECT("OWNED REQ ⭐: an addr that is not an address is refused", !parse({{"addr", "zz"}}, outer, limit));
 }
 
 static void Test_GraphPath_RootEqualsTarget() {
@@ -7451,6 +7715,28 @@ static void Test_Holes_ComputeClassHoles_ArrayDim() {
     ClassInfo ciBad; ciBad.PropertiesSize = 0x80; ciBad.Fields = { arrBad, sc };
     EXPECT("array-dim=1 control yields a phantom hole",
            Ubel::ComputeClassHoles(ciBad, 0x28, 0x80).size() == 3);
+}
+
+// [LW-SUBSYSTEM-COLLECTION] A native member the walk knows the layout of -- the subsystem map, 0x50 bytes -- is no hole
+// for Guess? to fill, though no reflected field covers it.
+static void Test_Holes_ComputeClassHoles_ExtraOccupied() {
+    ClassInfo ci;
+    ci.PropertiesSize = 0x200;
+    FieldInfo gi; gi.Offset = 0x30; gi.Size = 8; gi.ArrayDim = 1; ci.Fields.push_back(gi);
+
+    const auto plain = Ubel::ComputeClassHoles(ci, 0x28, 0x200, {});
+    EXPECT("extra holes: control -- with no extra interval the map's bytes lie in the trailing hole",
+           plain.size() == 2 && plain[1].start == 0x38 && plain[1].end == 0x200);
+
+    const auto holes = Ubel::ComputeClassHoles(ci, 0x28, 0x200, { { 0x100, 0x150 } });
+    EXPECT("extra holes: the map's [0x100, 0x150) splits the trailing hole", holes.size() == 3);
+    if (holes.size() == 3) {
+        EXPECT_EQ_U64("extra holes: before the map ends at its start", holes[1].end, 0x100);
+        EXPECT_EQ_U64("extra holes: after the map starts at its end", holes[2].start, 0x150);
+        EXPECT_EQ_U64("extra holes: and runs to the class's end", holes[2].end, 0x200);
+    }
+    EXPECT("extra holes: a reflected field and the extra interval both count",
+           Ubel::ComputeClassHoles(ci, 0x28, 0x200, { { 0x38, 0x200 } }).size() == 1);
 }
 
 static void Test_CountContributingClasses() {
@@ -10137,6 +10423,27 @@ static void Test_Renge_TryHexToBytes() {
     EXPECT("0x prefix rejected",      !Renge::TryHexToBytes("0xAB", out));
     EXPECT("non-hex letter rejected", !Renge::TryHexToBytes("ZZ", out));
     EXPECT("empty rejected",          !Renge::TryHexToBytes("", out));
+}
+
+// [LW-SUBSYSTEM-COLLECTION] walk_instance's origin keys: each sent only when true, and the two independent -- a
+// synthetic row is not a guessed one, which the UI would refuse to navigate.
+static void Test_Renge_PutFieldOrigin() {
+    std::printf("Test_Renge_PutFieldOrigin\n");
+    const auto put = [](bool guessed, bool synthetic) {
+        nlohmann::json f;
+        f["name"] = "x";
+        Renge::PutFieldOrigin(f, guessed, synthetic);
+        return f;
+    };
+    const auto reflected = put(false, false);
+    EXPECT("origin: a reflected row carries neither key",
+           !reflected.contains("guessed") && !reflected.contains("synthetic") && reflected.size() == 1);
+    const auto synthetic = put(false, true);
+    EXPECT("origin: a synthetic row says so", synthetic.value("synthetic", false) == true);
+    EXPECT("origin: and is not guessed", !synthetic.contains("guessed"));
+    const auto guessed = put(true, false);
+    EXPECT("origin: control -- a guessed row says so, and is not synthetic",
+           guessed.value("guessed", false) == true && !guessed.contains("synthetic"));
 }
 
 // The response/event envelope must survive its payload.
@@ -13700,6 +14007,7 @@ int main() {
     RUN(Test_CanonicalizeObjectPath);
     RUN(Test_IsListedEnumObject);
     RUN(Test_IsListedClassObject);
+    RUN(Test_SubsystemMapSlotsMatch);    // [LW-SUBSYSTEM-COLLECTION] the shape rule for an unreflected subsystem map
     RUN(Test_IsReflectionMetaClass);
     RUN(Test_KeywordMatch);
     RUN(Test_SnapshotNoise_GuardrailAndSets);
@@ -13744,6 +14052,17 @@ int main() {
     RUN(Test_GraphPath_ContainerEdgePreserved);
     RUN(Test_GraphPath_MapSetElementGeometryRoundTrip);
     RUN(Test_GraphPath_Reconstruction);
+    RUN(Test_GraphPath_HandleEdgeReachesTheStepAndThePipe);
+    RUN(Test_GraphPath_PreferRaw_ReplacesAShorterHandlePath);
+    RUN(Test_GraphPath_PreferRaw_KeepsTheHandlePathWhenNoRawOneExists);
+    RUN(Test_GraphPath_PreferRaw_ARawShortestPathRunsOnePass);
+    RUN(Test_GraphPath_PreferRaw_TheFilterActsBeforeTheVisitedCheck);
+    RUN(Test_GraphPath_PreferRaw_AnAbortInTheRawPassKeepsTheHandlePath);
+    RUN(Test_GraphPath_PreferRaw_ARawPathPastTheDepthKeepsTheHandlePath);
+    RUN(Test_GraphPath_PreferRaw_AVisitedCapInTheRawPassKeepsTheHandlePath);
+    RUN(Test_GraphPath_PreferRaw_PipeKeys);
+    RUN(Test_ObjectsWithOuterJson);
+    RUN(Test_ObjectsWithOuterRequest);
 
     // Solitar GodMode — FBoolProperty single-bit read-modify-write
     RUN(Test_Solitar_ApplyBoolBit);
@@ -13790,6 +14109,7 @@ int main() {
     RUN(Test_Holes_FullyCovered);
     RUN(Test_Holes_ClampsOutOfWindow);
     RUN(Test_Holes_ComputeClassHoles_ArrayDim);
+    RUN(Test_Holes_ComputeClassHoles_ExtraOccupied);   // [LW-SUBSYSTEM-COLLECTION] a known native member is no hole
     RUN(Test_CountContributingClasses);
     RUN(Test_IsPlausiblePropertiesSize);
     RUN(Test_GapFillWorkCapIsADifferentQuestion);
@@ -13863,6 +14183,7 @@ int main() {
     RUN(Test_Renge_TryHexToBytes);
     RUN(Test_Renge_InvokeTargetIsExpected);
     RUN(Test_Renge_ApplyPayloadKeepsEnvelope);   // envelope survives its payload
+    RUN(Test_Renge_PutFieldOrigin);              // [LW-SUBSYSTEM-COLLECTION] guessed / synthetic, each only when true
     RUN(Test_Dunste_ShouldCommitCollision);
     RUN(Test_Aura_DescribeSparseDelegateState);
     RUN(Test_Ubel_DescribeUnreadableField);   // [UNREADVAL-2026-09-09] hex, not decimal

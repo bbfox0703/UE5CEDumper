@@ -1089,6 +1089,42 @@ public sealed class DumpService : IDumpService
         };
     }
 
+    public async Task<OwnedObjectsResult> FindObjectsWithOuterAsync(string addr, int limit = 1000,
+                                                                     CancellationToken ct = default)
+    {
+        var res = await _pipe.SendAsync(new JsonObject
+        {
+            ["cmd"] = "find_objects_with_outer",
+            ["addr"] = addr,
+            ["limit"] = limit,
+        }, ct);
+        CheckResponse(res);
+        var objects = new List<InstanceResult>();
+        if (res["objects"] is JsonArray arr)
+        {
+            foreach (var node in arr)
+            {
+                if (node is not JsonObject o) continue;
+                objects.Add(new InstanceResult
+                {
+                    Address = o["addr"]?.GetValue<string>() ?? "",
+                    Index = o["index"]?.GetValue<int>() ?? 0,
+                    Name = o["name"]?.GetValue<string>() ?? "",
+                    ClassName = o["class"]?.GetValue<string>() ?? "",
+                    ClassAddress = o["class_addr"]?.GetValue<string>() ?? "",
+                    OuterAddr = addr,
+                });
+            }
+        }
+        return new OwnedObjectsResult
+        {
+            Objects = objects,
+            Scanned = res["scanned"]?.GetValue<int>() ?? 0,
+            Truncated = res["truncated"]?.GetValue<bool>() ?? false,
+            Aborted = res["aborted"]?.GetValue<bool>() ?? false,
+        };
+    }
+
     public async Task<FindReferencesResult> FindReferencesToUObjectAsync(
         string addr, int maxResults = 32, CancellationToken ct = default)
     {
@@ -1311,6 +1347,7 @@ public sealed class DumpService : IDumpService
                     ElementIndex = s["element_index"]?.GetValue<int>() ?? -1,
                     ElemStride      = s["elem_stride"]?.GetValue<int>() ?? 0,
                     ElemValueOffset = s["elem_value_offset"]?.GetValue<int>() ?? 0,
+                    ViaHandle       = s["via_handle"]?.GetValue<bool>() ?? false,
                     ToName       = s["to_name"]?.GetValue<string>() ?? "",
                     ToClass      = s["to_class"]?.GetValue<string>() ?? "",
                 });
@@ -1331,6 +1368,8 @@ public sealed class DumpService : IDumpService
             Depth             = res["depth"]?.GetValue<int>() ?? 0,
             Visited           = res["visited"]?.GetValue<int>() ?? 0,
             DurationMs        = res["duration_ms"]?.GetValue<long>() ?? 0,
+            RawPass           = res["raw_pass"]?.GetValue<string>() ?? "",
+            SkippedHandleHops = res["skipped_handle_hops"]?.GetValue<int>() ?? 0,
             Steps             = steps,
         };
     }
@@ -1609,10 +1648,13 @@ public sealed class DumpService : IDumpService
             HexValue = fo["hex"]?.GetValue<string>() ?? "",
             TypedValue = fo["value"]?.GetValue<string>() ?? "",
             IsGuessed = fo["guessed"]?.GetValue<bool>() ?? false,
+            // [LW-SUBSYSTEM-COLLECTION] Sent only when true, so a reflected row and an older DLL's row read false.
+            IsSynthetic = fo["synthetic"]?.GetValue<bool>() ?? false,
             PtrAddress = fo["ptr"]?.GetValue<string>() ?? "",
             PtrName = fo["ptr_name"]?.GetValue<string>() ?? "",
             PtrClassName = fo["ptr_class"]?.GetValue<string>() ?? "",
             PtrClassAddr = fo["ptr_class_addr"]?.GetValue<string>() ?? "",
+            PtrViaHandle = fo["ptr_via_handle"]?.GetValue<bool>() ?? false,
             BoolBitIndex = fo["bool_bit"]?.GetValue<int>() ?? -1,
             BoolFieldMask = fo["bool_mask"]?.GetValue<int>() ?? 0,
             BoolByteOffset = fo["bool_byte_offset"]?.GetValue<int>() ?? 0,

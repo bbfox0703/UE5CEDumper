@@ -29,6 +29,153 @@ builds ≤696 in
 
 -----
 
+## 2026-12-12 (no build change) — Build 3795's bookmark re-walk and session-only symbols checked on a commercial game `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]` `[CE-SYMBOL-DONOTSAVE]`
+
+- On PUKEY GODDESS SHOT TRICK, a Live Walker bookmark whose path goes through one binding of a subsystem's
+  delegate came back onto the live object after its saved addresses were made stale, and named the binding's real
+  slot; the same bookmark pointing at a class no binding holds was refused and kept its saved addresses.
+- In Cheat Engine 7.7, the GWorld record from Copy CE XML, once ticked, registers its symbol as session-only: CE's
+  symbol list marks it "do not save", and a table saved with it ticked carries no user-defined symbols.
+
+## 2026-12-12 (build 3795) — A restored bookmark no longer lands on the wrong member of a struct element `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]`
+
+- **Live Walker bookmarks:** build 3794's re-walk could take the wrong object for a bookmark that went through a delegate, soft, lazy, optional or nested-struct member of a struct element: it saw only the element's plain weak pointer and took that one's object. Such an element is now refused, and the bookmark is reported stale as before 3794. Found by an adversarial review of 3794 (one confirmed finding; the three on the table symbols were refuted).
+- Build: `-Mode Publish`, `UE5DumpUI.exe` 66,830,336 bytes (AOT-trimmed). C# 8624 / 0 failed, gates 41 / 0.
+
+## 2026-12-12 (build 3794) — A saved table no longer remembers last session's addresses, and a bookmark through a delegate binding survives a game restart `[CE-SYMBOL-DONOTSAVE]` `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]`
+
+- **Cheat Engine tables:** every symbol our CE Lua registers (the GWorld and GameEngine records, the AOB records of Copy CE XML, the Copy CE AA Script walk, the trainer setup, the adjusted GObjects symbol) is now registered for this session only. Before, saving a table while such a record was ticked wrote the symbol's address into the table, and the next load showed the previous game session's memory under it until the record was ticked again; now its children show `??` until then.
+- **Live Walker bookmarks:** a bookmark whose path goes through one binding of a delegate, one element of a weak array, or a weak pointer inside a struct element is re-walked after a game restart instead of falling back to the old addresses. The binding is checked by its class; if it moved to another slot, the one binding of that class is taken and the label shows its new slot; if none or several match, the bookmark is reported stale as before. A handle inside a map or set element is still not re-walked.
+- `[CE-WEAKPTR-SYMBOL-LUA]` (step C of `[HANDLE-HOP-2026-12-12]`) is parked: these two were its prerequisites.
+- Build: `-Mode Publish`, `UE5DumpUI.exe` 66,828,800 bytes (AOT-trimmed). C# 8618 / 0 failed, gates 41 / 0.
+
+## 2026-12-12 (no build change) — Build 3793's raw-path preference checked on a commercial game `[LOCATE-PREFER-RAW-PATH]`
+
+- On PUKEY GODDESS SHOT TRICK, Locate over 1,097 live objects found the shortest path going through a weak pointer
+  or delegate binding for 31 of them at depth 5 (78 at depth 10 with Deep). About half now get a raw-pointer path
+  instead, and every one of those, followed from GWorld the way Cheat Engine follows a pointer record, reaches its
+  object (63 of 63). The extra search cost at most 18 ms; the rest keep their handle path as before.
+
+## 2026-12-12 (build 3793) — Locate prefers a path Cheat Engine can follow `[LOCATE-PREFER-RAW-PATH]`
+
+- **A shorter path through a handle no longer wins.** When the shortest path Locate finds goes through a weak pointer
+  or a delegate binding -- which Cheat Engine cannot follow, so Copy CE XML had to re-root at a session-only address --
+  Locate now searches again over raw pointers only, within the same depth and time budget, and answers that path when
+  one exists. A path that was found is never lost: with no raw route, the handle path is answered as before.
+- **The Live Walker says which way it went**: the status line notes when a raw path replaced a handle path (and how
+  many hops that one had), or when the raw search ran out of time, so a raw path may still exist at a larger depth.
+  The pipe reply carries `raw_pass` / `skipped_handle_hops` for the same reason.
+- **Verified on the UE 4.27, 5.4 and 5.8 Shipping fixtures**: the subsystem-chain fixture's deep ledger, reachable by a
+  2-hop delegate binding or a 4-hop raw chain, is now located by the raw chain, and that chain from GWorld reads the
+  ledger's marker and values in Cheat Engine's way; two game starts each, all objects and chains as expected. The raw
+  search added 7-13 ms there. Its cost on a large game where no raw path exists is not yet measured.
+
+## 2026-12-12 (no build change) — The subsystem shape lives in the test fixtures, so the next check needs no commercial game `[FIXTURE-SUBSYSTEM-CHAIN]`
+
+- **A portable fixture rebuilds the shape `[LW-SUBSYSTEM-COLLECTION]` was built for.** Game state hung off a world
+  and a game-instance subsystem that nothing holds by a raw pointer outside the engine's own subsystem map, with a
+  delegate handle as the only other way in, now ships in the UE 4.27, 5.4 and 5.8 Shipping fixtures
+  (`tools/ue-sample/subsystem-chain-fixture/`). Every object carries a marker and two fixed values.
+- **One rig checks it end to end**: `tools/verify/subsystem_chain_fixture.py` Locates each object, checks the step
+  shape, follows the chain from the GWorld static the way Cheat Engine does and reads the values, then restarts the
+  game and checks the subsystem's index held. PASS on all three engines with DLL 3792; the same rig with a DLL built
+  without the collection edge fails 7 of 7, showing the subsystem only behind a delegate handle.
+- **It is also `[LOCATE-PREFER-RAW-PATH]`'s test**: the deeper ledger has a 2-step handle path and a 4-step raw one,
+  and the rig's `--deep-expect raw` is what that change must turn green.
+- Step 7 of `[LW-SUBSYSTEM-COLLECTION]`'s live check closed the same day on these fixtures against a pre-S control
+  DLL, so all seven steps are closed.
+
+## 2026-12-12 (build 3792) — Locate and Live Walker reach a subsystem through its collection; a CE chain from GWorld, no re-root `[LW-SUBSYSTEM-COLLECTION]`
+
+- **Locate now reaches a subsystem by raw pointers.** A World, GameInstance, LocalPlayer or Engine keeps its
+  subsystems in a C++ map Unreal does not describe, so every path Locate found to one went through a weak pointer
+  or a delegate binding (PUKEY GODDESS SHOT TRICK: `BCS_MainGameSubsystem` only through `OnUpdatedAlcohol`), and
+  Copy CE XML could only start the chain at an absolute address that lasts one game session. The DLL now finds that
+  map by its shape -- every slot is `{a subsystem class, an object of that class owned by this owner}`, exactly one
+  such map per owner, never a fixed offset -- and Locate takes it before any handle. The step is
+  `(SubsystemCollection).Value`, a normal map step, so Copy CE XML writes a chain from GWorld (on PUKEY
+  `[[GWorld]+0x9F0]+0x398`). An owner with two such maps gets none rather than a guess.
+- **Live Walker shows the map as a `(SubsystemCollection)` row** on its owner, with its elements; drill, Back,
+  Refresh and bookmarks work through it. Guess? leaves its bytes alone, and the CSX and SDK exports leave the row
+  out (CE XML keeps it). A bookmark through a map follows the class it reached when the element's slot moved after a
+  restart, renaming the slot; it reports stale instead when the class is in no slot or in two, and re-reads a map
+  the Array Limit cut short once in full before deciding.
+- **Tests:** red, then green; two independent review rounds found 12 LOW items (a stale subsystem could block its
+  owner's map; the class guard trusted a list the Array Limit had cut; auto Guess? did not fire for an owner whose
+  only row is the map; a CSX drilled target with only that row got an empty structure; eight missing pins), all
+  closed red-then-green or pinned with a mutation shown red. edel_target_test 695, dll_helpers_test 4561,
+  dll_core_test 2106; C# 8595 (1 skipped); 41 gates. Not yet seen on the game.
+- AOT UI 66,821,632 bytes (sha256 6108ca12f802b33d...); UE5Dumper.dll 3,926,016 bytes (sha256 9cd72f284765e7e9...).
+
+## 2026-12-12 (build 3791) — Every search and lookup names an object the way Live Walker does `[FINDINST-FNAME-NUMBER]`
+
+- **Object search, Find Refs, Find by Address and the actor lists now show each object's full name, number
+  included** (`BCS_PlayerProgressSubsystem_2147482475`, not `BCS_PlayerProgressSubsystem`), so a name in a search
+  result is the name Live Walker shows. The object search also matches on that name, so a name copied from Live Walker
+  finds its object; a name without its number still finds it, as before.
+- **Find Object resolves a name or a path copied from Live Walker.** A path to an object whose name carries a number
+  never resolved before. A bare name typed by hand, or kept in a Cheat Engine script, still finds a numbered object
+  when no object has exactly that name.
+- Class templates (`Default__...`) are still left out wherever they were, numbered or not.
+- **Tests:** red, then green. dll_core_test 2106, dll_helpers_test 4537, and the other nine C++ test targets green;
+  39 gates (2 skipped: no CE Lua host on this PC). No UI change, so no C# run and no AOT UI build. Not yet seen on the
+  game.
+- UE5Dumper.dll 3,904,000 bytes (sha256 3de8ba02910d839a...). The first DLL with the build-3790 fix too.
+
+## 2026-12-12 (build 3790) — Instance Finder names an object the way Live Walker does `[FINDINST-FNAME-NUMBER]`
+
+- **Instance Finder (and the `find_instances` pipe command) shows each object's full name, number included.** On
+  PUKEY GODDESS SHOT TRICK, `BCS_PlayerProgressSubsystem` was listed without the `_2147482475` that Live Walker and the
+  Owned list show. Its name filter matches the numbered name, so a name copied from Live Walker finds its object.
+- **Tests:** red, then green. dll_core_test 2094; 39 gates (2 skipped).
+- ⚠ This build's DLL was compiled before the fix (`build.ps1` configured the tree for the red test); build 3791
+  is the first DLL that carries it, and it replaced this one in `dist\`.
+
+## 2026-12-12 (build 3789) — Live Walker lists what an object owns, even where no field shows it `[LW-OWNED-OBJECTS]`
+
+- **New Owned button in Live Walker, next to Find Refs.** It lists every object whose Outer is the one being walked,
+  with Open to go there. Some things an object owns are in no field it has: a GameInstance keeps its subsystems in a
+  C++ map Unreal does not describe, so on PUKEY GODDESS SHOT TRICK `Parent` led from `BCS_PlayerProgressSubsystem` to
+  the GameInstance and the GameInstance never showed it again. The list shows each object's full name with its
+  number (`_2147482475`), says when it stops at its cap (1000) or was cut short, is put away when you move to another
+  object or the game disconnects, and drops an answer that arrives after you moved. Reading the subsystem map itself
+  is recorded in `docs/todo.md` (`[LW-SUBSYSTEM-COLLECTION]`).
+- New pipe command `find_objects_with_outer` (108 commands).
+- **Tests:** red, then green; an independent three-reviewer pass found nine gaps (the names lost their number, a
+  disconnect left the list on screen, the request parse had no test, six missing pins), all closed red-then-green.
+  dll_core_test 2088, dll_helpers_test 4537, C# 8561 (1 skipped), 41 gates; three UI mutations (the engine and
+  Locate re-roots, the crumb half of the late-answer check) each turn a test red. Not yet seen on the game.
+- AOT UI 66,814,464 bytes (sha256 7db416b68a6afc87...); UE5Dumper.dll 3,905,536 bytes (sha256 9462f5ea0895a882...).
+
+## 2026-12-11 (build 3788) — Copy CE XML no longer gives Cheat Engine a chain it cannot follow; three log warnings gone `[CEXML-HANDLE-HOP]`
+
+- **A Cheat Engine table copied through a weak pointer or a delegate binding now works.** Such a field holds an
+  object number, not an address, so a pointer chain through it showed `??` in Cheat Engine (PUKEY GODDESS SHOT TRICK,
+  through `OnUpdatedAlcohol`). The DLL now marks every step Locate takes through one; the Live Walker marks a manual
+  drill through one the same way (a set `TOptional` of a weak pointer included). Copy CE XML then starts the chain at
+  the object that step reached, as an absolute address that lasts for this game session only, and the status line says
+  so. The Cheat Engine script that walks from GWorld refuses such a path instead of writing a broken one. Bookmarks keep
+  the mark. A chain that follows the handle on its own (a Lua symbol) is recorded in `docs/todo.md`.
+- **Three log warnings that reported nothing wrong are gone:** the same "only its class default object exists" answer
+  written every 2 seconds (a repeat is now a debug line; a new or changed answer still warns), a struct whose fields
+  really are all plain values reported as a broken type reader, and an emptied map that kept its memory reported as
+  unreadable.
+- **Tests:** red, then green for each; dll_helpers_test 4524, dll_core_test 2078, edel_target_test 643 (the array
+  and deep-struct handle edges each fail when their mark is removed); C# 8546 (1 skipped); 41 gates. Not yet seen on
+  the game.
+- AOT UI 66,772,992 bytes (sha256 38cb0e1acd6dfc4d...); UE5Dumper.dll 3,896,832 bytes (sha256 facdacde95aa36d2...).
+  The last size on record is build 3782's 62,980,608; builds 3783 to 3787 recorded none, and 3783 brought
+  Avalonia 12.2.1.
+
+## 2026-12-11 (build 3787) — build.ps1 leaves no compiler server behind `[BUILD-SERVERS-2026-12-11]`
+
+- **Build script only; the tool itself is unchanged.** A build sometimes ended with "private TEMP for dotnet not
+  removed yet". The C# compiler server and the MSBuild worker processes the build started stayed alive after it, kept
+  files open in the build's own temporary folder, and served the next build from that folder, another session's
+  included. The dotnet steps now compile inside their own process, so nothing outlives the build and the folder is
+  removed. Measured: no compiler server left running and no leftover folder; an AOT publish took 5:15 against 4:25 for
+  the previous one, which had a warm compiler server.
+
 ## 2026-12-11 (build 3786) — The MCP explains a refused engine instead of pointing at Extra Scan `[VENDOR-AUDIT13-2026-12-11]`
 
 - **An AI client asking about a game the tool refuses now gets the reason.** When the object array was found but

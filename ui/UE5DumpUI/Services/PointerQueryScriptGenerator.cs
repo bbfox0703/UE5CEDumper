@@ -196,8 +196,8 @@ public static class PointerQueryScriptGenerator
             // any prior registration first: the slot emitter's pre-unregister does not run on
             // this branch, so it does its own.
             Line(sb, $"  if getAddressSafe('{sym}') then unregisterSymbol('{sym}') end");
-            Line(sb, $"  registerSymbol('{sym}', mem)");
-            Line(sb, $"  registerSymbol('{bufSym}', mem)   -- marker: DISABLE must free this");
+            Line(sb, "  " + CeLuaHygiene.RegisterSessionSymbol($"'{sym}'", "mem"));
+            Line(sb, "  " + CeLuaHygiene.RegisterSessionSymbol($"'{bufSym}'", "mem") + "   -- marker: DISABLE must free this");
             Line(sb, $"  dbg(string.format('[{tag}] {sym} -> 0x%X (snapshot, buffer 0x%X)', addr, mem))");
             Line(sb, "end");
         }

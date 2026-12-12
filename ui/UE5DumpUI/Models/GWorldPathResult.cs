@@ -36,6 +36,11 @@ public sealed class GWorldPathStep
     /// its key/value pair. 0 for arrays, sets, and map keys.</summary>
     public int ElemValueOffset { get; init; }
 
+    /// <summary>[CEXML-HANDLE-HOP] The followed slot holds a handle the DLL resolved -- a weak / soft / lazy
+    /// pointer's object index and serial, or a delegate binding -- not the child's address, so no CE pointer chain
+    /// passes through this hop. Sent by the DLL as <c>via_handle</c>; an older DLL never sends it.</summary>
+    public bool ViaHandle { get; init; }
+
     /// <summary>Resolved name of the child object.</summary>
     public string ToName { get; init; } = "";
 
@@ -79,6 +84,14 @@ public sealed class GWorldPathResult
     /// <summary>Distinct objects discovered during the search.</summary>
     public int Visited { get; init; }
     public long DurationMs { get; init; }
+
+    /// <summary>[LOCATE-PREFER-RAW-PATH] The DLL's raw-only second pass, run when the shortest path went through a
+    /// weak pointer or delegate binding: "" when it did not run (or an older DLL), "replaced" when a raw path replaced
+    /// the handle path, else why the handle path stayed ("not_reachable" / "visited_cap" / "aborted").</summary>
+    public string RawPass { get; init; } = "";
+
+    /// <summary>Hops of the handle path a raw path replaced; 0 otherwise.</summary>
+    public int SkippedHandleHops { get; init; }
 
     /// <summary>Edges root → Steps[0].To → … → TargetObj.</summary>
     public List<GWorldPathStep> Steps { get; init; } = new();

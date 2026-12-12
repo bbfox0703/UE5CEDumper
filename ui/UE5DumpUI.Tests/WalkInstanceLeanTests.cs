@@ -52,7 +52,7 @@ public class WalkInstanceLeanTests
     {
         // kept
         Name = f.Name, TypeName = f.TypeName, Offset = f.Offset, Size = f.Size,
-        IsGuessed = f.IsGuessed,
+        IsGuessed = f.IsGuessed, IsSynthetic = f.IsSynthetic,
         PtrAddress = f.PtrAddress, PtrClassName = f.PtrClassName, PtrClassAddr = f.PtrClassAddr,
         BoolBitIndex = f.BoolBitIndex,
         ArrayCount = f.ArrayCount, ArrayInnerType = f.ArrayInnerType,

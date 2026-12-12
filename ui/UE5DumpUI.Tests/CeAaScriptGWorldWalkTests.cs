@@ -53,7 +53,7 @@ public class CeAaScriptGWorldWalkTests
         Assert.Contains("readQword(addr + 0x30)", xml);
         Assert.Contains("readQword(addr + 0x98)", xml);
         Assert.Contains("readQword(addr + 0x1A0)", xml);
-        Assert.Contains("registerSymbol('BP_Test', addr)", xml);
+        Assert.Contains("registerSymbol('BP_Test', addr, true)", xml);
         // DISABLE unregisters BOTH the leaf and the GWorld base symbol.
         Assert.Contains("unregisterSymbol('BP_Test')", xml);
         Assert.Contains("unregisterSymbol('gworld_base_", xml);
@@ -101,7 +101,7 @@ public class CeAaScriptGWorldWalkTests
         Assert.Contains("tonumber('7FF61234ABCD', 16)", xml);   // 0x stripped, 64-bit safe
         Assert.Contains("registerSymbol('gworld_base_", xml);   // GWorld registered too
         Assert.Contains("readQword(addr + 0x30)", xml);
-        Assert.Contains("registerSymbol('BP_Test', addr)", xml);
+        Assert.Contains("registerSymbol('BP_Test', addr, true)", xml);
         Assert.Contains("unregisterSymbol('BP_Test')", xml);
         Assert.Contains("unregisterSymbol('gworld_base_", xml);  // DISABLE symmetry
     }
@@ -218,7 +218,7 @@ public class CeAaScriptGWorldWalkTests
 
         Assert.NotNull(platform.LastClipboard);
         Assert.Contains("AOBScanModuleUE", platform.LastClipboard);
-        Assert.Contains("registerSymbol('BP_Player', addr)", platform.LastClipboard);
+        Assert.Contains("registerSymbol('BP_Player', addr, true)", platform.LastClipboard);
         Assert.DoesNotContain("define(", platform.LastClipboard);
     }
 
@@ -236,7 +236,7 @@ public class CeAaScriptGWorldWalkTests
         Assert.NotNull(platform.LastClipboard);
         Assert.DoesNotContain("AOBScanModuleUE", platform.LastClipboard);
         Assert.Contains("tonumber('150000000', 16)", platform.LastClipboard);
-        Assert.Contains("registerSymbol('BP_Player', addr)", platform.LastClipboard);
+        Assert.Contains("registerSymbol('BP_Player', addr, true)", platform.LastClipboard);
     }
 
     [Fact]
@@ -336,7 +336,7 @@ public class CeAaScriptGWorldWalkTests
         Assert.True(xml != null, $"status='{vm.StatusText}' error='{vm.ErrorMessage}'");
         Assert.Contains("hardcoded-base walk", vm.StatusText);
         Assert.DoesNotContain("readQword(addr + 0x150)", xml);    // no hop into the Levels buffer
-        Assert.Contains("registerSymbol('Array_ObjectProperty', addr)", xml);
+        Assert.Contains("registerSymbol('Array_ObjectProperty', addr, true)", xml);
     }
 
     [Fact]
@@ -414,7 +414,7 @@ public class CeAaScriptGWorldWalkTests
         var body = CeXmlExportService.ExtractAssemblerScript(xml);
 
         Assert.Contains("{$lua}", body);
-        Assert.Contains("registerSymbol('BP_Test', addr)", body);
+        Assert.Contains("registerSymbol('BP_Test', addr, true)", body);
         Assert.DoesNotContain("</AssemblerScript>", body);
     }
 
@@ -557,7 +557,7 @@ public class CeAaScriptGWorldWalkTests
         Assert.DoesNotContain("AOBScanModuleUE", xml);
         Assert.DoesNotContain("UPDATE THIS after a game restart", xml);   // not the hardcoded base
         Assert.Contains("local addr = gworld_base and readQword(gworld_base)", xml);
-        Assert.Contains("registerSymbol('BP_Test', addr)", xml);
+        Assert.Contains("registerSymbol('BP_Test', addr, true)", xml);
     }
 
     [Fact]
@@ -584,7 +584,7 @@ public class CeAaScriptGWorldWalkTests
         Assert.NotNull(platform.LastClipboard);
         Assert.Contains("getAddressSafe('GWorld')", platform.LastClipboard);
         Assert.DoesNotContain("UPDATE THIS after a game restart", platform.LastClipboard);
-        Assert.Contains("registerSymbol('BP_Player', addr)", platform.LastClipboard);
+        Assert.Contains("registerSymbol('BP_Player', addr, true)", platform.LastClipboard);
     }
 
     [Fact]

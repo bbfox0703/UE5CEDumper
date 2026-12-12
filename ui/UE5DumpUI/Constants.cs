@@ -552,6 +552,10 @@ public static class Constants
     // container with more elements than this is one that lowering the slider shrinks.
     public const int MinArrayLimit = 2;
 
+    // The most elements one walk_instance lists from a container: Ubel::WalkInstance clamps array_limit to it, so a
+    // container larger than this is never listed whole, whatever limit is asked.
+    public const int MaxWalkArrayLimit = 16384;
+
     // Default CE DropDownList enum-entry cap (2^9). InstanceFinder / LiveWalker seed
     // their per-panel DropDownLimit with this.
     public const int DefaultDropDownLimit = 512;

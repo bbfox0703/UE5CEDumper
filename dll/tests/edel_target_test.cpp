@@ -1000,10 +1000,11 @@ static uintptr_t FxSlot(int32_t slot) {
     memcpy(&obj, g_poolItems + static_cast<size_t>(slot) * kItemSize, sizeof obj);
     return obj;
 }
-static void FxPoolPublish() {
+// `count`: how many items from slot 0 the pool holds; a block with its own objects publishes its own number.
+static void FxPoolPublish(int32_t count = kPoolSlots) {
     g_poolChunkTable[0] = FxAddr(g_poolItems);
     const uintptr_t table = FxAddr(g_poolChunkTable);
-    const int32_t count = kPoolSlots, chunks = 1;
+    const int32_t chunks = 1;
     memcpy(g_poolHeader + FxGObj::kObjects, &table, sizeof table);
     memcpy(g_poolHeader + FxGObj::kMaxElements, &count, sizeof count);
     memcpy(g_poolHeader + FxGObj::kNumElements, &count, sizeof count);
@@ -2407,6 +2408,11 @@ static void BlockFix() {
         check("FIX.03 edges: Hero_C gives Enemy_W through the weak 'LockedOnTarget' at 0x210",
               weak && EdgeIs(*weak, g_enemyW, FxOff::kLockedOnTarget, "LockedOnTarget", kNoElement),
               EdgesStr(cand, cand.size()));
+        // [CEXML-HANDLE-HOP] 2026-12-11 The weak slot holds an index and a serial, not Enemy_W's address.
+        check("FIX.03 edges: control -- Hero_C's direct 'LockOn.CurrentTarget' edge is not a handle",
+              nested && !nested->viaHandle, EdgesStr(cand, cand.size()));
+        check("FIX.03 edges HANDLE ⭐: Hero_C's weak 'LockedOnTarget' edge says it went through a handle",
+              weak && weak->viaHandle, EdgesStr(cand, cand.size()));
     }
 
     // FIX.04: the scan's pick for each pool variant; each one, and Tot, put back after.
@@ -5345,6 +5351,795 @@ static void SortTieBreak() {
     }
 }
 
+
+// ══ EDGE.HANDLE: [CEXML-HANDLE-HOP] 2026-12-11 which edges went through a handle ═════════════════════════════════
+// A weak pointer's slot holds an object index and a serial, so Locate's CE chain must not dereference it. FIX.03 pins
+// the single weak field; these pin the two other readers that resolve one: a TArray of weak pointers (a multicast
+// delegate's bindings take the same path) and, under Deep, a weak pointer inside a struct element -- the case whose
+// path step says ArrayProperty / StructProperty and so shows nothing of the handle in its types. Two holders of their
+// own, reached by nothing else, so no other block's candidate list sees them.
+constexpr int32_t kWatchersAt = FxOff::kSlot0;                 // WeakHolder: TArray<TWeakObjectPtr<AActor>>
+constexpr int32_t kPalsAt = kWatchersAt + kTArrayBytes;        // WeakHolder: TArray<AActor*>, the raw control
+constexpr int32_t kMarksAt = FxOff::kSlot0;                    // MarkHolder: TArray<FWeakMark>
+constexpr int32_t kWeakMarkBytes = 0x10;                       // FWeakMark { int64 pad; TWeakObjectPtr Who; }
+constexpr int32_t kWeakMarkWhoAt = 0x08;
+constexpr int32_t kMarkCount = 2;                              // Who is set in element 1 only
+constexpr size_t kMarksWords = static_cast<size_t>(kWeakMarkBytes * kMarkCount) / sizeof(uintptr_t);
+static uintptr_t g_watchBuf[1];
+static uintptr_t g_palsBuf[1];
+static uintptr_t g_marksBuf[kMarksWords];
+static uintptr_t g_weakHolder = 0, g_markHolder = 0;
+
+// The FWeakObjectPtr { ObjectIndex, SerialNumber } as the one 8-byte word a buffer holds.
+static uintptr_t WeakWord(int32_t objectIndex, int32_t serial) {
+    return static_cast<uintptr_t>(static_cast<uint32_t>(objectIndex))
+         | (static_cast<uintptr_t>(static_cast<uint32_t>(serial)) << 32);
+}
+
+static void BuildWeakEdgeWorld() {
+    if (g_weakHolder) return;
+    FxReset();
+    const uintptr_t holderCls = FxClassF("WeakHolder", g_cObject,
+                                         FxChainFields({ FxArrayF("Watchers", kWatchersAt, kWeakObjectProperty),
+                                                         FxArrayF("Pals", kPalsAt) }));
+    const uintptr_t markStruct = FxStruct("WeakMark", kWeakMarkBytes, FxWeakF("Who", kWeakMarkWhoAt));
+    const uintptr_t markCls = FxClassF("MarkHolder", g_cObject,
+                                       FxField(kArrayProperty, "Marks", kMarksAt, kTArrayBytes, 0,
+                                               FxStructF("Marks", 0, kWeakMarkBytes, markStruct)));
+    g_weakHolder = FxObjBig(holderCls, "WeakHolder_0");
+    g_markHolder = FxObjBig(markCls, "MarkHolder_0");
+    FxDefBuf(g_watchBuf, 1, { WeakWord(kSlotEnemyW, kSerialEnemyW) });
+    FxDefTArray(g_weakHolder, kWatchersAt, FxAddr(g_watchBuf), 1, 1);
+    FxDefBuf(g_palsBuf, 1, { g_enemy0 });
+    FxDefTArray(g_weakHolder, kPalsAt, FxAddr(g_palsBuf), 1, 1);
+    // Element 0 empty, element 1's Who -> Enemy_W: the second word of element 1.
+    std::vector<uintptr_t> marks(kMarksWords, 0);
+    marks[(kWeakMarkBytes + kWeakMarkWhoAt) / sizeof(uintptr_t)] = WeakWord(kSlotEnemyW, kSerialEnemyW);
+    FxDefBuf(g_marksBuf, kMarksWords, marks);
+    FxDefTArray(g_markHolder, kMarksAt, FxAddr(g_marksBuf), kMarkCount, kMarkCount);
+    FxSnapshotHeaders();
+    FxSnapshotClasses();
+}
+
+static void HandleEdges() {
+    BuildWeakEdgeWorld();
+    FxReset();
+    {
+        std::vector<Aura::OutgoingPtr> edges;
+        Aura::CollectOutgoingObjectPtrs(g_weakHolder, edges);
+        const Aura::OutgoingPtr* weak = G1::FindEdge(edges, g_enemyW);
+        const Aura::OutgoingPtr* raw = G1::FindEdge(edges, g_enemy0);
+        check("EDGE.HANDLE control: WeakHolder gives Enemy_W as element 0 of 'Watchers' and Enemy_0 as element 0 of "
+              "'Pals'",
+              weak && G1::EdgeIs(*weak, g_enemyW, kWatchersAt, "Watchers", 0) && raw &&
+                  G1::EdgeIs(*raw, g_enemy0, kPalsAt, "Pals", 0),
+              G1::EdgesStr(edges, edges.size()));
+        check("EDGE.HANDLE control: the raw 'Pals' element is not a handle", raw && !raw->viaHandle,
+              G1::EdgesStr(edges, edges.size()));
+        check("EDGE.HANDLE ⭐: a weak-array element edge says it went through a handle", weak && weak->viaHandle,
+              G1::EdgesStr(edges, edges.size()));
+    }
+    {
+        const Aura::GraphPathResult deep = Aura::FindObjectGraphPath(g_markHolder, g_enemyW, 2, 20000, /*deep*/ true);
+        const bool one = deep.found && deep.steps.size() == 1u;
+        const Aura::GraphPathStep* s = one ? &deep.steps[0] : nullptr;
+        check("EDGE.HANDLE control: Deep finds Enemy_W in one hop, element 1 of 'Marks', a struct element whose "
+              "pointer sits 8 bytes in",
+              s && s->fieldName == "Marks" && s->fieldOffset == kMarksAt && s->elementIndex == 1 &&
+                  s->innerType == "StructProperty" && s->elemStride == kWeakMarkBytes &&
+                  s->elemValueOffset == kWeakMarkWhoAt,
+              FxFmt("found=%d status=%s steps=%zu", deep.found ? 1 : 0, deep.status.c_str(), deep.steps.size()));
+        check("EDGE.HANDLE ⭐: the weak pointer inside a struct element says it went through a handle -- nothing in "
+              "its types does",
+              s && s->viaHandle, s ? "viaHandle=false" : "no step");
+    }
+}
+
+// ══ EDGE.SUBSYS: [LW-SUBSYSTEM-COLLECTION] an owner's unreflected subsystem map is a Locate edge ═══════════════════
+// FSubsystemCollection holds an owner's subsystems in a TMap<UClass*, USubsystem*> with no UPROPERTY, so the only way
+// to it is its shape: Aura scans the owner class's unreflected bytes for the one sparse array whose allocated slots all
+// hold a subsystem keyed by its own class and outered to the owner. Every World here is one class, so the offset Aura
+// remembers for it from one case is the wrong one in the next unless a case says otherwise: each case's map sits where
+// the case before did not leave it, and a remembered offset that is trusted without its slots being read again lands
+// on zeros.
+constexpr const char* kSubsysField = "(SubsystemCollection).Value";   // the wire name, pinned
+constexpr const char* kSubsysInner = "ClassProperty → ObjectProperty";
+constexpr int32_t kSsOwnerBytes = 0x400;            // the World and GameInstance classes' PropertiesSize
+static_assert(static_cast<size_t>(kSsOwnerBytes) <= kBigBytes, "an owner is a big object");
+constexpr int32_t kSsGiAt = 0x30;                   // World.OwningGameInstance
+constexpr int32_t kSsWeakAt = 0x38;                 // World.SubRef, a WeakObjectProperty
+// Map offsets, all in the World's one hole [0x40, 0x400) and the GameInstance's [0x28, 0x400).
+constexpr int32_t kSsAt100 = 0x100, kSsAt180 = 0x180, kSsAt200 = 0x200, kSsAt300 = 0x300, kSsAt380 = 0x380;
+constexpr int32_t kSsArrayMapAt = kSsAt200 + kSparseSetBytes;   // SubsystemArrayMap follows SubsystemMap
+static_assert(kSsAt380 + kSparseSetBytes <= kSsOwnerBytes, "the last map lies inside the owner");
+constexpr int kSparseSecondaryAt = 0x20;            // TBitArray's heap words, once it has outgrown the inline ones
+constexpr int kSparseNumFreeAt = 0x34;              // TSparseArray::NumFreeIndices
+constexpr int32_t kSsStride = 0x18;                 // TSetElement<TPair<UClass*, USubsystem*>>
+constexpr int32_t kSsValueAt = 0x08;
+constexpr size_t kSsSlotWords = static_cast<size_t>(kSsStride) / sizeof(uintptr_t);
+constexpr int32_t kSsArrStride = 0x20;              // TSetElement<TPair<UClass*, TArray<USubsystem*>>>
+constexpr int32_t kSsSerialBase = 0x40;             // a pooled subsystem's serial: this plus its slot
+constexpr int32_t kSsBigSlots = 160;                // past the 128 inline allocation bits
+constexpr int32_t kSsBigMain = 5, kSsBigStale = 6, kSsBigAux = 140;
+constexpr int32_t kSsGiProg = 7;
+
+static uintptr_t g_cSubsystem = 0, g_cMainSub = 0, g_cProgSub = 0, g_cAuxSub = 0, g_cSsWorld = 0, g_cSsGi = 0,
+                 g_cSsWorkshop = 0;
+// The owners of the cases below each have a class of their own, so no offset is remembered for one before its case:
+// the scan, and every candidate it sees, runs.
+static uintptr_t g_cSsKeepM = 0, g_ssKeepM = 0, g_ssMainM = 0, g_ssGhostM = 0;
+static uintptr_t g_cSsKeepN = 0, g_cSsEntry = 0, g_ssKeepN = 0, g_ssMainN = 0, g_ssEntryN = 0;
+static uintptr_t g_cSsKeepR = 0, g_ssKeepR = 0, g_ssKeepR0 = 0, g_ssMainR = 0, g_ssMainR0 = 0;
+constexpr const char* kSsReflMap = "Registry";   // KeepR's reflected TMap<UClass*, USubsystem*>
+// Two owners of one class, so the first one's Locate leaves an offset remembered for the second's: (p).
+static uintptr_t g_cSsKeepP = 0, g_ssKeepP1 = 0, g_ssKeepP2 = 0, g_ssMainP1 = 0, g_ssMainP2 = 0, g_ssGhostP2 = 0;
+// One owner with two collections: (q).
+static uintptr_t g_cSsKeepQ = 0, g_ssKeepQ = 0, g_ssMainQ = 0, g_ssProgQ = 0;
+static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
+                 g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
+                 g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0, g_ssWorldL = 0;
+static uintptr_t g_ssMainA = 0, g_ssProgA = 0, g_ssAuxA = 0, g_ssMainA0 = 0, g_ssMainB = 0, g_ssMainC = 0,
+                 g_ssAuxC = 0, g_ssStaleC = 0, g_ssMainD1 = 0, g_ssMainD2 = 0, g_ssProgOther = 0, g_ssMainE = 0,
+                 g_ssMainF = 0, g_ssMainH = 0, g_ssMainH0 = 0, g_ssProgI = 0, g_ssAuxI = 0, g_ssMainJ = 0,
+                 g_ssAuxJ = 0, g_ssStaleJ = 0, g_ssMainK = 0, g_ssMainRaw = 0, g_ssMainL = 0, g_ssStaleL = 0;
+// The pool while a case runs: every subsystem, the live ones of each owner ahead of the stale ones.
+static std::vector<uintptr_t> g_ssPool;
+
+static uintptr_t g_ssBufA[3 * kSsSlotWords], g_ssBufB[kSsSlotWords], g_ssBufC[3 * kSsSlotWords],
+    g_ssBufD1[kSsSlotWords], g_ssBufD1x[2 * kSsSlotWords], g_ssBufD2[kSsSlotWords], g_ssBufD2x[2 * kSsSlotWords],
+    g_ssBufE[kSsSlotWords], g_ssBufF1[kSsSlotWords], g_ssBufF2[kSsSlotWords], g_ssBufH[kSsSlotWords],
+    g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords],
+    g_ssBufRaw[kSsSlotWords], g_ssBufL[kSsSlotWords], g_ssBufM[kSsSlotWords], g_ssBufMx[kSsSlotWords],
+    g_ssBufN[kSsSlotWords], g_ssBufNx[2 * kSsSlotWords], g_ssBufR[kSsSlotWords], g_ssBufRr[kSsSlotWords],
+    g_ssBufR0r[kSsSlotWords], g_ssBufP1[kSsSlotWords], g_ssBufP2[kSsSlotWords], g_ssBufP2x[kSsSlotWords],
+    g_ssBufQ1[kSsSlotWords], g_ssBufQ2[kSsSlotWords];
+static uintptr_t g_ssArrMapBuf[static_cast<size_t>(kSsArrStride) / sizeof(uintptr_t)];
+static uintptr_t g_ssArrBufE[1];
+static uint32_t g_ssBitsJ[(kSsBigSlots + 31) / 32];   // the heap allocation words: what the map really holds
+
+struct SsSlot { int32_t index; uintptr_t key; uintptr_t value; };
+// A slot a TSparseArray freed: its first 8 bytes are the free list's { PrevFreeIndex, NextFreeIndex }.
+static uintptr_t SsFreeLink(int32_t prev, int32_t next) {
+    return static_cast<uintptr_t>(static_cast<uint32_t>(prev)) |
+           (static_cast<uintptr_t>(static_cast<uint32_t>(next)) << 32);
+}
+static std::vector<uintptr_t> SsWords(int32_t maxIndex, std::initializer_list<SsSlot> slots) {
+    std::vector<uintptr_t> w(static_cast<size_t>(maxIndex) * kSsSlotWords, 0);
+    for (const SsSlot& s : slots) {
+        w[static_cast<size_t>(s.index) * kSsSlotWords] = s.key;
+        w[static_cast<size_t>(s.index) * kSsSlotWords + kSsValueAt / sizeof(uintptr_t)] = s.value;
+    }
+    return w;
+}
+// A sparse map header at `at` in `owner`: `maxIndex` slots in `buf`, the inline allocation word, NumBits, NumFree.
+static void DefSsMap(uintptr_t owner, int32_t at, uintptr_t* buf, size_t bufWords, int32_t maxIndex,
+                     std::initializer_list<SsSlot> slots, uint32_t allocWord) {
+    FxDefBuf(buf, bufWords, SsWords(maxIndex, slots));
+    FxDefTArray(owner, at, FxAddr(buf), maxIndex, maxIndex);
+    FxDefI32(owner, at + kSparseAllocWordAt, static_cast<int32_t>(allocWord));
+    FxDefI32(owner, at + kSparseNumBitsAt, maxIndex);
+    int32_t used = 0;
+    for (int32_t i = 0; i < maxIndex && i < 32; ++i) used += (allocWord >> i) & 1u;
+    FxDefI32(owner, at + kSparseNumFreeAt, maxIndex - used);
+}
+template <size_t N>
+static void DefSsMap(uintptr_t owner, int32_t at, uintptr_t (&buf)[N], int32_t maxIndex,
+                     std::initializer_list<SsSlot> slots, uint32_t allocWord) {
+    DefSsMap(owner, at, buf, N, maxIndex, slots, allocWord);
+}
+
+static uintptr_t SsSub(uintptr_t cls, const char* name, uintptr_t owner) {
+    const uintptr_t o = FxObj(cls, name, owner);
+    g_ssPool.push_back(o);
+    return o;
+}
+
+static void BuildSubsysWorld() {
+    if (g_cSsWorld) return;
+    FxReset();
+    g_cSubsystem = FxClass("Subsystem", g_cObject, kUObjectHeaderBytes);
+    g_cMainSub = FxClass("BCS_MainGameSubsystem", g_cSubsystem, kUObjectHeaderBytes);
+    g_cProgSub = FxClass("BCS_PlayerProgressSubsystem", g_cSubsystem, kUObjectHeaderBytes);
+    g_cAuxSub = FxClass("AuxSubsystem", g_cSubsystem, kUObjectHeaderBytes);
+    // An explicit PropertiesSize, past the last reflected field: the native members -- the map among them -- live in
+    // the bytes no property describes.
+    g_cSsWorld = FxClass("World", g_cObject, kSsOwnerBytes);
+    FxSetProps(g_cSsWorld, FxChainFields({ FxObjF("OwningGameInstance", kSsGiAt), FxWeakF("SubRef", kSsWeakAt) }));
+    g_cSsGi = FxClass("GameInstance", g_cObject, kSsOwnerBytes);
+    // A game's own object that embeds a collection: derived from no engine owner of subsystems.
+    g_cSsWorkshop = FxClass("Workshop", g_cObject, kSsOwnerBytes);
+
+    g_ssWorldA = FxObjBig(g_cSsWorld, "World_SA");
+    g_ssWorldA0 = FxObjBig(g_cSsWorld, "World_SA0");
+    g_ssWorldB = FxObjBig(g_cSsWorld, "World_SB");
+    g_ssWorldC = FxObjBig(g_cSsWorld, "World_SC");
+    g_ssWorldD1 = FxObjBig(g_cSsWorld, "World_SD1");
+    g_ssWorldD2 = FxObjBig(g_cSsWorld, "World_SD2");
+    g_ssWorldE = FxObjBig(g_cSsWorld, "World_SE");
+    g_ssWorldF = FxObjBig(g_cSsWorld, "World_SF");
+    g_ssWorldH = FxObjBig(g_cSsWorld, "World_SH");
+    g_ssWorldH0 = FxObjBig(g_cSsWorld, "World_SH0");
+    g_ssWorldI = FxObjBig(g_cSsWorld, "World_SI");
+    g_ssWorldJ = FxObjBig(g_cSsWorld, "World_SJ");
+    g_ssGiI = FxObjBig(g_cSsGi, "GI_SI");
+    g_ssOther = FxObj(g_cObject, "Other_SD2");
+    g_ssWorkshopK = FxObjBig(g_cSsWorkshop, "Workshop_SK");
+    g_ssRawK = FxObjBig(g_cSsWorld, "World_SK7");
+    g_ssWorldL = FxObjBig(g_cSsWorld, "World_SL");
+    g_cSsKeepM = FxClass("KeepM", g_cObject, kSsOwnerBytes);
+    g_ssKeepM = FxObjBig(g_cSsKeepM, "Keep_SM");
+    // A subsystem of Keep_SM's by every read of its own, but no object of the pool: not one the owner is known to hold.
+    g_ssGhostM = FxObj(g_cMainSub, "Ghost_SM", g_ssKeepM);
+    g_cSsKeepN = FxClass("KeepN", g_cObject, kSsOwnerBytes);
+    g_ssKeepN = FxObjBig(g_cSsKeepN, "Keep_SN");
+    // Keyed by its own class and outered to Keep_SN, as a subsystem is -- but its class derives from no Subsystem.
+    g_cSsEntry = FxClass("RegistryEntry", g_cObject, kUObjectHeaderBytes);
+    g_ssEntryN = FxObj(g_cSsEntry, "Entry_SN", g_ssKeepN);
+    // A reflected map of the same shape as a collection's: its bytes are an edge already, and no hole.
+    {
+        const uintptr_t mapField = FxField(kMapProperty, kSsReflMap, kSsAt100, kSparseSetBytes);
+        FxPut64(mapField, DynOff::FSTRUCTPROP_STRUCT, FxClassPropF("Registry_Key", 0));
+        FxPut64(mapField, DynOff::FSTRUCTPROP_STRUCT + kPtrBytes, FxObjF(kSsReflMap, 0));
+        g_cSsKeepR = FxClass("KeepR", g_cObject, kSsOwnerBytes);
+        FxSetProps(g_cSsKeepR, mapField);
+    }
+    g_ssKeepR = FxObjBig(g_cSsKeepR, "Keep_SR");
+    g_ssKeepR0 = FxObjBig(g_cSsKeepR, "Keep_SR0");
+    g_cSsKeepP = FxClass("KeepP", g_cObject, kSsOwnerBytes);
+    g_ssKeepP1 = FxObjBig(g_cSsKeepP, "Keep_SP1");
+    g_ssKeepP2 = FxObjBig(g_cSsKeepP, "Keep_SP2");
+    // Keep_SP2's subsystem by every per-slot read, but no object of the pool, as Ghost_SM is.
+    g_ssGhostP2 = FxObj(g_cMainSub, "Ghost_SP2", g_ssKeepP2);
+    // An owner that embeds two collections, each holding a live subsystem of its own.
+    g_cSsKeepQ = FxClass("KeepQ", g_cObject, kSsOwnerBytes);
+    g_ssKeepQ = FxObjBig(g_cSsKeepQ, "Keep_SQ");
+
+    // Stale_SL first of all, so a subsystem that left World_SL's collection is the first of the World's subsystems in
+    // GObjects order -- as a freed index that a later object reused puts it: (l). Then every owner's live subsystems,
+    // and the other stale ones last.
+    g_ssPool.clear();
+    g_ssStaleL = SsSub(g_cProgSub, "Stale_SL", g_ssWorldL);
+    g_ssMainL = SsSub(g_cMainSub, "Main_SL", g_ssWorldL);
+    g_ssMainM = SsSub(g_cMainSub, "Main_SM", g_ssKeepM);
+    g_ssMainN = SsSub(g_cMainSub, "Main_SN", g_ssKeepN);
+    g_ssMainR = SsSub(g_cMainSub, "Main_SR", g_ssKeepR);
+    g_ssMainR0 = SsSub(g_cMainSub, "Main_SR0", g_ssKeepR0);
+    g_ssAuxA = SsSub(g_cAuxSub, "Aux_SA", g_ssWorldA);
+    g_ssProgA = SsSub(g_cProgSub, "Prog_SA", g_ssWorldA);
+    g_ssMainA = SsSub(g_cMainSub, "Main_SA", g_ssWorldA);
+    g_ssMainA0 = SsSub(g_cMainSub, "Main_SA0", g_ssWorldA0);
+    g_ssMainB = SsSub(g_cMainSub, "Main_SB", g_ssWorldB);
+    g_ssMainC = SsSub(g_cMainSub, "Main_SC", g_ssWorldC);
+    g_ssAuxC = SsSub(g_cAuxSub, "Aux_SC", g_ssWorldC);
+    g_ssMainD1 = SsSub(g_cMainSub, "Main_SD1", g_ssWorldD1);
+    g_ssMainD2 = SsSub(g_cMainSub, "Main_SD2", g_ssWorldD2);
+    g_ssProgOther = SsSub(g_cProgSub, "Prog_SOther", g_ssOther);
+    g_ssMainE = SsSub(g_cMainSub, "Main_SE", g_ssWorldE);
+    g_ssMainF = SsSub(g_cMainSub, "Main_SF", g_ssWorldF);
+    g_ssMainH = SsSub(g_cMainSub, "Main_SH", g_ssWorldH);
+    g_ssMainH0 = SsSub(g_cMainSub, "Main_SH0", g_ssWorldH0);
+    g_ssAuxI = SsSub(g_cAuxSub, "Aux_SI", g_ssGiI);
+    g_ssProgI = SsSub(g_cProgSub, "Prog_SI", g_ssGiI);
+    g_ssMainJ = SsSub(g_cMainSub, "Main_SJ", g_ssWorldJ);
+    g_ssAuxJ = SsSub(g_cAuxSub, "Aux_SJ", g_ssWorldJ);
+    g_ssMainK = SsSub(g_cMainSub, "Main_SK", g_ssWorkshopK);
+    g_ssMainRaw = SsSub(g_cMainSub, "Main_SK7", g_ssRawK);
+    g_ssMainP1 = SsSub(g_cMainSub, "Main_SP1", g_ssKeepP1);
+    g_ssMainP2 = SsSub(g_cMainSub, "Main_SP2", g_ssKeepP2);
+    g_ssMainQ = SsSub(g_cMainSub, "Main_SQ", g_ssKeepQ);
+    g_ssProgQ = SsSub(g_cProgSub, "Prog_SQ", g_ssKeepQ);
+    g_ssStaleC = SsSub(g_cProgSub, "Stale_SC", g_ssWorldC);
+    g_ssStaleJ = SsSub(g_cProgSub, "Stale_SJ", g_ssWorldJ);
+
+    // (a) Main_SA at index 2, after two other subsystems: a stride other than 0x18 reads it from the wrong bytes.
+    DefSsMap(g_ssWorldA, kSsAt100, g_ssBufA, 3,
+             { { 0, g_cAuxSub, g_ssAuxA }, { 1, g_cProgSub, g_ssProgA }, { 2, g_cMainSub, g_ssMainA } }, 0b111u);
+    // (b) one slot, at another offset.
+    DefSsMap(g_ssWorldB, kSsAt200, g_ssBufB, 1, { { 0, g_cMainSub, g_ssMainB } }, 0b1u);
+    // (c) slot 1 freed: its key bytes are the free list's link, its value still the subsystem it held.
+    DefSsMap(g_ssWorldC, kSsAt100, g_ssBufC, 3,
+             { { 0, g_cMainSub, g_ssMainC }, { 1, SsFreeLink(-1, -1), g_ssStaleC }, { 2, g_cAuxSub, g_ssAuxC } },
+             0b101u);
+    // (d1) the real map, and a decoy whose slot 1 keys Main_SD1 under another class.
+    DefSsMap(g_ssWorldD1, kSsAt200, g_ssBufD1, 1, { { 0, g_cMainSub, g_ssMainD1 } }, 0b1u);
+    DefSsMap(g_ssWorldD1, kSsAt300, g_ssBufD1x, 2,
+             { { 0, g_cMainSub, g_ssMainD1 }, { 1, g_cProgSub, g_ssMainD1 } }, 0b11u);
+    // (d2) the real map, and a decoy whose slot 1 holds another owner's subsystem.
+    DefSsMap(g_ssWorldD2, kSsAt100, g_ssBufD2, 1, { { 0, g_cMainSub, g_ssMainD2 } }, 0b1u);
+    DefSsMap(g_ssWorldD2, kSsAt300, g_ssBufD2x, 2,
+             { { 0, g_cMainSub, g_ssMainD2 }, { 1, g_cProgSub, g_ssProgOther } }, 0b11u);
+    // (e) the real map, and SubsystemArrayMap right after it: { UClass*, TArray<USubsystem*> } at a 0x20 stride.
+    DefSsMap(g_ssWorldE, kSsAt200, g_ssBufE, 1, { { 0, g_cMainSub, g_ssMainE } }, 0b1u);
+    FxDefBuf(g_ssArrBufE, 1, { g_ssMainE });
+    FxDefBuf(g_ssArrMapBuf, std::size(g_ssArrMapBuf),
+             { g_cMainSub, FxAddr(g_ssArrBufE), static_cast<uintptr_t>(1) | (static_cast<uintptr_t>(1) << 32) });
+    FxDefTArray(g_ssWorldE, kSsArrayMapAt, FxAddr(g_ssArrMapBuf), 1, 1);
+    FxDefI32(g_ssWorldE, kSsArrayMapAt + kSparseAllocWordAt, 1);
+    FxDefI32(g_ssWorldE, kSsArrayMapAt + kSparseNumBitsAt, 1);
+    // (f) two maps of the same shape.
+    DefSsMap(g_ssWorldF, kSsAt180, g_ssBufF1, 1, { { 0, g_cMainSub, g_ssMainF } }, 0b1u);
+    DefSsMap(g_ssWorldF, kSsAt380, g_ssBufF2, 1, { { 0, g_cMainSub, g_ssMainF } }, 0b1u);
+    // (h) the map, and the reflected weak SubRef to the same subsystem; H0 has the weak pointer and no map.
+    DefSsMap(g_ssWorldH, kSsAt200, g_ssBufH, 1, { { 0, g_cMainSub, g_ssMainH } }, 0b1u);
+    // (i) the GameInstance's map, Prog_SI at index 7; the World reaches the GameInstance through a reflected field.
+    FxDefPtr(g_ssWorldI, kSsGiAt, g_ssGiI);
+    DefSsMap(g_ssGiI, kSsAt100, g_ssBufI, kSsGiProg + 1,
+             { { 0, g_cAuxSub, g_ssAuxI }, { kSsGiProg, g_cProgSub, g_ssProgI } },
+             (1u << 0) | (1u << kSsGiProg));
+    // (j) 160 slots: the heap words say 5 and 140 are allocated; the inline word, frozen when the bits spilled, says 6
+    // -- a slot since freed, its key the free list's link.
+    DefSsMap(g_ssWorldJ, kSsAt100, g_ssBufJ, kSsBigSlots,
+             { { kSsBigMain, g_cMainSub, g_ssMainJ }, { kSsBigStale, SsFreeLink(-1, -1), g_ssStaleJ },
+               { kSsBigAux, g_cAuxSub, g_ssAuxJ } },
+             1u << kSsBigStale);
+    memset(g_ssBitsJ, 0, sizeof g_ssBitsJ);
+    g_ssBitsJ[kSsBigMain / 32] |= 1u << (kSsBigMain % 32);
+    g_ssBitsJ[kSsBigAux / 32] |= 1u << (kSsBigAux % 32);
+    FxDefPtr(g_ssWorldJ, kSsAt100 + kSparseSecondaryAt, FxAddr(g_ssBitsJ));
+    FxDefI32(g_ssWorldJ, kSsAt100 + kSparseNumFreeAt, kSsBigSlots - 2);
+    // (k) the Workshop's map, one slot.
+    DefSsMap(g_ssWorkshopK, kSsAt100, g_ssBufK, 1, { { 0, g_cMainSub, g_ssMainK } }, 0b1u);
+    // (k7) a World whose header a case blanks, so the walk reads its bytes as a raw struct.
+    DefSsMap(g_ssRawK, kSsAt100, g_ssBufRaw, 1, { { 0, g_cMainSub, g_ssMainRaw } }, 0b1u);
+    // (l) World_SL's map holds Main_SL only; Stale_SL, still outered to the World, is in no map.
+    DefSsMap(g_ssWorldL, kSsAt300, g_ssBufL, 1, { { 0, g_cMainSub, g_ssMainL } }, 0b1u);
+    // (m) the real map, and a decoy that passes every per-slot test but holds only Ghost_SM.
+    DefSsMap(g_ssKeepM, kSsAt100, g_ssBufM, 1, { { 0, g_cMainSub, g_ssMainM } }, 0b1u);
+    DefSsMap(g_ssKeepM, kSsAt300, g_ssBufMx, 1, { { 0, g_cMainSub, g_ssGhostM } }, 0b1u);
+    // (n) the real map, and a registry of the owner's objects keyed by their classes, a known subsystem among them:
+    // only its key that is no subsystem class tells it apart.
+    DefSsMap(g_ssKeepN, kSsAt100, g_ssBufN, 1, { { 0, g_cMainSub, g_ssMainN } }, 0b1u);
+    DefSsMap(g_ssKeepN, kSsAt300, g_ssBufNx, 2, { { 0, g_cMainSub, g_ssMainN }, { 1, g_cSsEntry, g_ssEntryN } },
+             0b11u);
+    // (o) Keep_SR: the collection's map at 0x300, and the reflected 'Registry' at 0x100 holding the same subsystem.
+    // Keep_SR0: the reflected map alone.
+    DefSsMap(g_ssKeepR, kSsAt300, g_ssBufR, 1, { { 0, g_cMainSub, g_ssMainR } }, 0b1u);
+    DefSsMap(g_ssKeepR, kSsAt100, g_ssBufRr, 1, { { 0, g_cMainSub, g_ssMainR } }, 0b1u);
+    DefSsMap(g_ssKeepR0, kSsAt100, g_ssBufR0r, 1, { { 0, g_cMainSub, g_ssMainR0 } }, 0b1u);
+    // (p) Keep_SP1's map at 0x100. Keep_SP2's at 0x300, and at 0x100 a decoy holding only Ghost_SP2: the slots at the
+    // offset Keep_SP1 leaves remembered pass every per-slot test.
+    DefSsMap(g_ssKeepP1, kSsAt100, g_ssBufP1, 1, { { 0, g_cMainSub, g_ssMainP1 } }, 0b1u);
+    DefSsMap(g_ssKeepP2, kSsAt300, g_ssBufP2, 1, { { 0, g_cMainSub, g_ssMainP2 } }, 0b1u);
+    DefSsMap(g_ssKeepP2, kSsAt100, g_ssBufP2x, 1, { { 0, g_cMainSub, g_ssGhostP2 } }, 0b1u);
+    // (q) two genuine collections: Main_SQ's map at 0x100, Prog_SQ's at 0x300.
+    DefSsMap(g_ssKeepQ, kSsAt100, g_ssBufQ1, 1, { { 0, g_cMainSub, g_ssMainQ } }, 0b1u);
+    DefSsMap(g_ssKeepQ, kSsAt300, g_ssBufQ2, 1, { { 0, g_cProgSub, g_ssProgQ } }, 0b1u);
+
+    FxSnapshotHeaders();
+    FxSnapshotClasses();
+}
+
+static int32_t SsSlotOf(uintptr_t sub) {
+    for (size_t i = 0; i < g_ssPool.size(); ++i)
+        if (g_ssPool[i] == sub) return static_cast<int32_t>(i);
+    FxFixtureFail("a subsystem the pool does not hold");
+}
+// The clean slate, with the pool holding every subsystem in g_ssPool's order.
+static void SsBegin() {
+    FxReset();
+    for (size_t i = 0; i < g_ssPool.size(); ++i)
+        FxPoolPut(static_cast<int32_t>(i), g_ssPool[i], kSsSerialBase + static_cast<int32_t>(i));
+    FxPoolPublish(static_cast<int32_t>(g_ssPool.size()));
+    FxClearRecorders();
+}
+static Aura::GraphPathResult SsLocate(uintptr_t root, uintptr_t target) {
+    return Aura::FindObjectGraphPath(root, target, /*maxDepth*/ 5, /*deadlineMs*/ 20000, /*deep*/ false);
+}
+static std::string SsPathStr(const Aura::GraphPathResult& r) {
+    std::string s = FxFmt("found=%d status=%s steps=%zu", r.found ? 1 : 0, r.status.c_str(), r.steps.size());
+    for (const auto& st : r.steps)
+        s += FxFmt("\n      -> %s off=0x%X '%s' %s [%s] idx=%d stride=0x%X valueAt=0x%X handle=%d", FxNameOf(st.toObj).c_str(),
+                   static_cast<unsigned>(st.fieldOffset), st.fieldName.c_str(), st.fieldType.c_str(),
+                   st.innerType.c_str(), st.elementIndex, static_cast<unsigned>(st.elemStride),
+                   static_cast<unsigned>(st.elemValueOffset), st.viaHandle ? 1 : 0);
+    return s;
+}
+static bool SsIsMapStep(const Aura::GraphPathStep& s, uintptr_t target, int32_t at, int32_t index) {
+    return s.toObj == target && s.fieldName == kSubsysField && s.fieldType == kMapProperty &&
+           s.innerType == kSubsysInner && s.fieldOffset == at && s.elementIndex == index &&
+           s.elemStride == kSsStride && s.elemValueOffset == kSsValueAt && !s.viaHandle;
+}
+// One step, through the map at `at`, element `index`.
+static bool SsOneMapStep(const Aura::GraphPathResult& r, uintptr_t target, int32_t at, int32_t index) {
+    return r.found && r.status == "ok" && r.steps.size() == 1u && SsIsMapStep(r.steps[0], target, at, index);
+}
+
+static void SubsystemEdges() {
+    BuildSubsysWorld();
+
+    // (a) control: a World whose subsystem is live and outered to it, with no map -- nothing reaches the subsystem.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldA0, g_ssMainA0);
+        check("EDGE.SUBSYS (a) control: World_SA0 holds no map, so Main_SA0 is not reachable",
+              !r.found && r.status == "not_reachable", SsPathStr(r));
+    }
+    // (a) one step through the map, the element at index 2.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldA, g_ssMainA);
+        check("EDGE.SUBSYS (a) ⭐: World_SA reaches Main_SA in one step -- '(SubsystemCollection).Value' MapProperty at "
+              "0x100, element 2, stride 0x18, value at +8, no handle",
+              SsOneMapStep(r, g_ssMainA, kSsAt100, 2), SsPathStr(r));
+        check("EDGE.SUBSYS (a): the map's offset is 0x100", Aura::FindSubsystemMapOffset(g_ssWorldA, { g_ssMainA }) ==
+                                                                kSsAt100,
+              FxFmt("%d", Aura::FindSubsystemMapOffset(g_ssWorldA, { g_ssMainA })));
+    }
+    // (b) another World of the class, its map at 0x200: the offset the class gave before is read again, and moved on.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldB, g_ssMainB);
+        check("EDGE.SUBSYS (b): World_SB's map at 0x200 is found after World_SA's at 0x100 -- element 0",
+              SsOneMapStep(r, g_ssMainB, kSsAt200, 0), SsPathStr(r));
+    }
+    // (c) a freed slot is not an element, whatever it still holds.
+    {
+        SsBegin();
+        const auto live = SsLocate(g_ssWorldC, g_ssMainC);
+        check("EDGE.SUBSYS (c) control: World_SC's map, with slot 1 freed, still gives Main_SC as element 0",
+              SsOneMapStep(live, g_ssMainC, kSsAt100, 0), SsPathStr(live));
+        SsBegin();
+        const auto stale = SsLocate(g_ssWorldC, g_ssStaleC);
+        check("EDGE.SUBSYS (c) ⭐: Stale_SC, left in the freed slot 1, is not reached", !stale.found, SsPathStr(stale));
+    }
+    // (d) a decoy map in another hole that fails one test: only the real one is used.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldD1, g_ssMainD1);
+        check("EDGE.SUBSYS (d1): a decoy at 0x300 whose slot 1 keys Main_SD1 under another class is passed over -- the "
+              "step is the map at 0x200",
+              SsOneMapStep(r, g_ssMainD1, kSsAt200, 0), SsPathStr(r));
+    }
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldD2, g_ssMainD2);
+        check("EDGE.SUBSYS (d2): a decoy at 0x300 whose slot 1 holds another owner's subsystem is passed over -- the "
+              "step is the map at 0x100",
+              SsOneMapStep(r, g_ssMainD2, kSsAt100, 0), SsPathStr(r));
+    }
+    // (e) SubsystemArrayMap, right after the real map.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldE, g_ssMainE);
+        check("EDGE.SUBSYS (e): SubsystemArrayMap at 0x250 { UClass*, TArray } is passed over -- the step is the map at "
+              "0x200",
+              SsOneMapStep(r, g_ssMainE, kSsAt200, 0), SsPathStr(r));
+    }
+    // (f) two maps of the same shape: no guess.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldF, g_ssMainF);
+        check("EDGE.SUBSYS (f) ⭐: two shape-valid maps (0x180, 0x380) refuse -- Main_SF is not reachable", !r.found,
+              SsPathStr(r));
+        check("EDGE.SUBSYS (f): and the offset is refused", Aura::FindSubsystemMapOffset(g_ssWorldF, { g_ssMainF }) == -1,
+              FxFmt("%d", Aura::FindSubsystemMapOffset(g_ssWorldF, { g_ssMainF })));
+    }
+    // (g) a compact-set build: no sparse array to read, so no edge -- even at an offset the class gave before.
+    {
+        SsBegin();
+        const auto before = SsLocate(g_ssWorldA, g_ssMainA);
+        check("EDGE.SUBSYS (g) control: unlatched, World_SA reaches Main_SA through the map",
+              SsOneMapStep(before, g_ssMainA, kSsAt100, 2), SsPathStr(before));
+        SsBegin();
+        DynOff::bCompactSets.store(true);
+        const auto r = SsLocate(g_ssWorldA, g_ssMainA);
+        const int32_t off = Aura::FindSubsystemMapOffset(g_ssWorldA, { g_ssMainA });
+        DynOff::bCompactSets.store(false);
+        check("EDGE.SUBSYS (g) ⭐: with the compact-set latch on, Main_SA is not reachable", !r.found, SsPathStr(r));
+        check("EDGE.SUBSYS (g): and the offset is refused", off == -1, FxFmt("%d", off));
+    }
+    // (h) the World also points at the subsystem through a reflected weak field: the map's raw edge is the step.
+    {
+        SsBegin();
+        const int32_t slot0 = SsSlotOf(g_ssMainH0);
+        FxPutWeak(g_ssWorldH0, kSsWeakAt, slot0, kSsSerialBase + slot0);
+        const auto weak = SsLocate(g_ssWorldH0, g_ssMainH0);
+        check("EDGE.SUBSYS (h) control: with no map, World_SH0 reaches Main_SH0 through the weak 'SubRef', a handle",
+              weak.found && weak.steps.size() == 1u && weak.steps[0].fieldName == "SubRef" &&
+                  weak.steps[0].viaHandle,
+              SsPathStr(weak));
+        SsBegin();
+        const int32_t slot = SsSlotOf(g_ssMainH);
+        FxPutWeak(g_ssWorldH, kSsWeakAt, slot, kSsSerialBase + slot);
+        const auto r = SsLocate(g_ssWorldH, g_ssMainH);
+        check("EDGE.SUBSYS (h) ⭐: World_SH's map edge to Main_SH wins over its weak 'SubRef' -- the step is the map at "
+              "0x200, no handle",
+              SsOneMapStep(r, g_ssMainH, kSsAt200, 0), SsPathStr(r));
+    }
+    // (i) World -> OwningGameInstance -> the GameInstance's map.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldI, g_ssProgI);
+        const bool two = r.found && r.steps.size() == 2u;
+        check("EDGE.SUBSYS (i) ⭐: World_SI reaches Prog_SI in two steps -- 'OwningGameInstance' at 0x30, then the "
+              "GameInstance's map at 0x100, element 7",
+              two && r.steps[0].toObj == g_ssGiI && r.steps[0].fieldName == "OwningGameInstance" &&
+                  r.steps[0].fieldOffset == kSsGiAt && r.steps[0].elementIndex == -1 &&
+                  SsIsMapStep(r.steps[1], g_ssProgI, kSsAt100, kSsGiProg),
+              SsPathStr(r));
+    }
+    // (j) past 128 slots the heap allocation words decide, never the frozen inline ones.
+    {
+        SsBegin();
+        const auto main = SsLocate(g_ssWorldJ, g_ssMainJ);
+        check("EDGE.SUBSYS (j) ⭐: World_SJ's 160-slot map gives Main_SJ as element 5, allocated in the heap words "
+              "only",
+              SsOneMapStep(main, g_ssMainJ, kSsAt100, kSsBigMain), SsPathStr(main));
+        SsBegin();
+        const auto aux = SsLocate(g_ssWorldJ, g_ssAuxJ);
+        check("EDGE.SUBSYS (j): and Aux_SJ as element 140", SsOneMapStep(aux, g_ssAuxJ, kSsAt100, kSsBigAux),
+              SsPathStr(aux));
+        SsBegin();
+        const auto stale = SsLocate(g_ssWorldJ, g_ssStaleJ);
+        check("EDGE.SUBSYS (j): Stale_SJ, in slot 6 that only the frozen inline word marks, is not reached",
+              !stale.found, SsPathStr(stale));
+    }
+    // (l) a subsystem removed from its collection but not yet collected keeps its Outer, and here comes first in
+    // GObjects order: the map still holds a subsystem of the World's, so it is still the World's map.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldL, g_ssMainL);
+        check("EDGE.SUBSYS (l) ⭐: Stale_SL, outered to World_SL in no map and pooled ahead of Main_SL, does not block "
+              "the map -- World_SL reaches Main_SL at 0x300, element 0",
+              SsOneMapStep(r, g_ssMainL, kSsAt300, 0), SsPathStr(r));
+        const int32_t off = Aura::FindSubsystemMapOffset(g_ssWorldL, { g_ssStaleL, g_ssMainL });
+        check("EDGE.SUBSYS (l): and the offset, asked with both of the World's subsystems stale one first, is 0x300",
+              off == kSsAt300, FxFmt("%d", off));
+        SsBegin();
+        const auto stale = SsLocate(g_ssWorldL, g_ssStaleL);
+        check("EDGE.SUBSYS (l) control: Stale_SL itself is not reached", !stale.found, SsPathStr(stale));
+    }
+    // (m) a map whose every slot reads as one of the owner's subsystems, none of them an object the pool holds, is not
+    // the owner's map: only the subsystems Locate found outered to the owner say which map is.
+    {
+        SsBegin();
+        // First, while no offset is remembered for the class: a refusal is never remembered, a hit would be.
+        const int32_t unchecked = Aura::FindSubsystemMapOffset(g_ssKeepM);
+        check("EDGE.SUBSYS (m) control: asked with no known subsystem, both maps pass and the offset is refused",
+              unchecked == -1, FxFmt("%d", unchecked));
+        const auto r = SsLocate(g_ssKeepM, g_ssMainM);
+        check("EDGE.SUBSYS (m) ⭐: a decoy at 0x300 holding only Ghost_SM, a subsystem no pool entry is, is passed over -- "
+              "Keep_SM reaches Main_SM through the map at 0x100, element 0",
+              SsOneMapStep(r, g_ssMainM, kSsAt100, 0), SsPathStr(r));
+    }
+    // (n) a map keyed by classes, its values outered to the owner and of their keys' classes, is a subsystem map only
+    // when every key derives from Subsystem.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssKeepN, g_ssMainN);
+        check("EDGE.SUBSYS (n) ⭐: a registry at 0x300 whose slot 1 keys Entry_SN by its class RegistryEntry, no "
+              "subsystem class, is passed over -- Keep_SN reaches Main_SN through the map at 0x100, element 0",
+              SsOneMapStep(r, g_ssMainN, kSsAt100, 0), SsPathStr(r));
+    }
+    // (o) the scan reads the owner's unreflected bytes only: a reflected TMap of subsystems is an edge already, and
+    // seen as a candidate it would make two maps, which refuses.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssKeepR, g_ssMainR);
+        check("EDGE.SUBSYS (o) ⭐: Keep_SR's reflected 'Registry' at 0x100 is no candidate -- Keep_SR reaches Main_SR "
+              "through the collection's map at 0x300, element 0",
+              SsOneMapStep(r, g_ssMainR, kSsAt300, 0), SsPathStr(r));
+        SsBegin();
+        const auto refl = SsLocate(g_ssKeepR0, g_ssMainR0);
+        check("EDGE.SUBSYS (o) control: Keep_SR0's reflected 'Registry' alone reads as a map -- Main_SR0 is its "
+              "element 0, a reflected step",
+              refl.found && refl.steps.size() == 1u && refl.steps[0].toObj == g_ssMainR0 &&
+                  refl.steps[0].fieldName == std::string(kSsReflMap) + ".Value" &&
+                  refl.steps[0].fieldOffset == kSsAt100 && refl.steps[0].elementIndex == 0 &&
+                  refl.steps[0].elemStride == kSsStride && refl.steps[0].elemValueOffset == kSsValueAt,
+              SsPathStr(refl));
+    }
+    // (p) an offset remembered for the class is re-checked against the owner's own known subsystems, not only the
+    // per-slot tests: Keep_SP2's slots at Keep_SP1's 0x100 read as a subsystem map, but hold no subsystem of the pool.
+    {
+        SsBegin();
+        const auto first = SsLocate(g_ssKeepP1, g_ssMainP1);
+        check("EDGE.SUBSYS (p) control: Keep_SP1 reaches Main_SP1 through its map at 0x100, which the class now "
+              "remembers",
+              SsOneMapStep(first, g_ssMainP1, kSsAt100, 0), SsPathStr(first));
+        SsBegin();
+        const auto r = SsLocate(g_ssKeepP2, g_ssMainP2);
+        check("EDGE.SUBSYS (p) ⭐: Keep_SP2's decoy at the remembered 0x100, holding only Ghost_SP2, is passed over -- "
+              "Keep_SP2 reaches Main_SP2 through its map at 0x300, element 0",
+              SsOneMapStep(r, g_ssMainP2, kSsAt300, 0), SsPathStr(r));
+    }
+    // (q) an owner that really embeds two collections, every subsystem in them live and pooled: both maps qualify, so
+    // the owner gets no subsystem edge at all rather than a guess between them.
+    {
+        SsBegin();
+        const int32_t off = Aura::FindSubsystemMapOffset(g_ssKeepQ, { g_ssMainQ, g_ssProgQ });
+        check("EDGE.SUBSYS (q) ⭐: Keep_SQ's two genuine maps (0x100 Main_SQ, 0x300 Prog_SQ) refuse the offset",
+              off == -1, FxFmt("%d", off));
+        const auto hasSubsysStep = [](const Aura::GraphPathResult& r) {
+            for (const auto& st : r.steps)
+                if (st.fieldName == kSubsysField) return true;
+            return false;
+        };
+        const auto main = SsLocate(g_ssKeepQ, g_ssMainQ);
+        check("EDGE.SUBSYS (q): and Main_SQ is not reached, through no subsystem step",
+              !main.found && !hasSubsysStep(main), SsPathStr(main));
+        SsBegin();
+        const auto prog = SsLocate(g_ssKeepQ, g_ssProgQ);
+        check("EDGE.SUBSYS (q): nor Prog_SQ", !prog.found && !hasSubsysStep(prog), SsPathStr(prog));
+        // Last: a hit is remembered for the class, and the remembered 0x100 would then answer the asks above.
+        const int32_t alone = Aura::FindSubsystemMapOffset(g_ssKeepQ, { g_ssMainQ });
+        check("EDGE.SUBSYS (q) control: asked with Main_SQ alone, only its map holds a known subsystem -- 0x100",
+              alone == kSsAt100, FxFmt("%d", alone));
+    }
+}
+
+// (k) The Live Walker row for the map: the container crumb a Locate path builds from its step must find a field of the
+// same name at the same offset in the owner's walk, or Back / Refresh on that crumb shows the owner's own grid.
+static constexpr int32_t kSsGuessProbeAt = 0x3C0;   // a value Guess? reads, in a hole away from every map
+static constexpr int32_t kSsGuessProbe = 12345;
+static const Ubel::LiveFieldValue* SsMapRow(const Ubel::InstanceWalkResult& w, int32_t at) {
+    for (const auto& f : w.fields)
+        if (f.offset == at && f.typeName == kMapProperty) return &f;
+    return nullptr;
+}
+static bool SsHasSyntheticRow(const Ubel::InstanceWalkResult& w) {
+    for (const auto& f : w.fields)
+        if (f.synthetic) return true;
+    return false;
+}
+static std::string SsRowStr(const Ubel::LiveFieldValue* f) {
+    if (!f) return "no MapProperty row at the offset";
+    std::string s = FxFmt("'%s' %s off=0x%X size=0x%X synthetic=%d guessed=%d count=%d %s->%s ksz=%d vsz=%d "
+                          "valueAt=0x%X stride=0x%X data=0x%llX elems=%zu",
+                          f->name.c_str(), f->typeName.c_str(), static_cast<unsigned>(f->offset),
+                          static_cast<unsigned>(f->size), f->synthetic ? 1 : 0, f->guessed ? 1 : 0, f->mapCount,
+                          f->mapKeyType.c_str(), f->mapValueType.c_str(), f->mapKeySize, f->mapValueSize,
+                          static_cast<unsigned>(f->mapValueOffset), static_cast<unsigned>(f->mapStride),
+                          static_cast<unsigned long long>(f->mapDataAddr), f->containerElements.size());
+    for (const auto& e : f->containerElements)
+        s += FxFmt("\n      [%d] key=0x%llX (%s) value=0x%llX '%s' (%s)", e.index,
+                   static_cast<unsigned long long>(e.keyPtrAddr), e.keyPtrName.c_str(),
+                   static_cast<unsigned long long>(e.valuePtrAddr), e.valuePtrName.c_str(),
+                   e.valuePtrClassName.c_str());
+    return s;
+}
+static std::string SsGuessedOver(const Ubel::InstanceWalkResult& w, int32_t start, int32_t end, bool& any) {
+    any = false;
+    std::string s;
+    for (const auto& f : w.fields) {
+        if (!f.guessed) continue;
+        const int32_t fEnd = f.offset + (f.size > 0 ? f.size : 1);
+        if (f.offset < end && fEnd > start) {
+            any = true;
+            s += FxFmt(" 0x%X+%d(%s)", static_cast<unsigned>(f.offset), f.size, f.typeName.c_str());
+        }
+    }
+    return s;
+}
+
+static void SubsystemWalkRow() {
+    BuildSubsysWorld();
+
+    // (k1) the row matches the Locate step: name + ".Value", offset, stride, value offset, and the elements.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssWorldA, g_ssMainA);
+        check("EDGE.SUBSYS (k1) control: World_SA reaches Main_SA through the map", SsOneMapStep(r, g_ssMainA, kSsAt100, 2),
+              SsPathStr(r));
+        const auto w = Ubel::WalkInstance(g_ssWorldA, 0, 64, 2, /*fillGaps=*/false);
+        const auto* row = SsMapRow(w, kSsAt100);
+        const bool stepOk = r.found && !r.steps.empty();
+        check("EDGE.SUBSYS (k1) ⭐: World_SA's walk has a synthetic MapProperty row whose name + '.Value' is the step's "
+              "field name, at the step's offset",
+              row && stepOk && row->synthetic && !row->guessed && row->name + ".Value" == r.steps[0].fieldName &&
+                  row->offset == r.steps[0].fieldOffset && row->size == kSparseSetBytes,
+              SsRowStr(row));
+        check("EDGE.SUBSYS (k1): the row's pair layout is the step's -- stride 0x18, value at +8, UClass* -> USubsystem*",
+              row && row->mapStride == kSsStride && row->mapValueOffset == kSsValueAt &&
+                  row->mapKeyType == kClassProperty && row->mapValueType == kObjectProperty &&
+                  row->mapKeySize == kPtrBytes && row->mapValueSize == kPtrBytes && row->mapCount == 3 &&
+                  row->mapDataAddr == FxAddr(g_ssBufA),
+              SsRowStr(row));
+        const bool elems = row && row->containerElements.size() == 3u &&
+                           row->containerElements[2].index == 2 &&
+                           row->containerElements[2].valuePtrAddr == g_ssMainA &&
+                           row->containerElements[2].valuePtrClassName == "BCS_MainGameSubsystem" &&
+                           row->containerElements[2].keyPtrAddr == g_cMainSub &&
+                           row->containerElements[0].valuePtrAddr == g_ssAuxA;
+        check("EDGE.SUBSYS (k1): its elements are the slots -- element 2 is Main_SA, keyed by its class", elems,
+              SsRowStr(row));
+    }
+    // (k2) Guess? lays no row over the map's 0x50 bytes; it still runs elsewhere.
+    {
+        SsBegin();
+        FxPut32(g_ssWorldA, kSsGuessProbeAt, static_cast<uint32_t>(kSsGuessProbe));
+        const auto w = Ubel::WalkInstance(g_ssWorldA, 0, 64, 2, /*fillGaps=*/true);
+        bool overMap = false, overProbe = false;
+        const std::string over = SsGuessedOver(w, kSsAt100, kSsAt100 + kSparseSetBytes, overMap);
+        const std::string probe = SsGuessedOver(w, kSsGuessProbeAt, kSsGuessProbeAt + 4, overProbe);
+        check("EDGE.SUBSYS (k2) control: with Guess? on, a value in another hole is a guessed row", overProbe,
+              FxFmt("fields=%zu", w.fields.size()));
+        check("EDGE.SUBSYS (k2) ⭐: and no guessed row lies over the map's [0x100, 0x150)", !overMap, over);
+        check("EDGE.SUBSYS (k2): the map row is still there", SsMapRow(w, kSsAt100) && SsMapRow(w, kSsAt100)->synthetic,
+              SsRowStr(SsMapRow(w, kSsAt100)));
+    }
+    // (k3) another World, its map elsewhere: the class's remembered 0x100 is checked again and the scan moves on.
+    {
+        SsBegin();
+        const auto w = Ubel::WalkInstance(g_ssWorldB, 0, 64, 2, false);
+        const auto* row = SsMapRow(w, kSsAt200);
+        check("EDGE.SUBSYS (k3): World_SB's walk shows its map at 0x200, one element, Main_SB",
+              row && row->synthetic && row->containerElements.size() == 1u &&
+                  row->containerElements[0].valuePtrAddr == g_ssMainB,
+              SsRowStr(row));
+        check("EDGE.SUBSYS (k3): and no row at World_SA's 0x100", !SsMapRow(w, kSsAt100), SsRowStr(SsMapRow(w, kSsAt100)));
+    }
+    // (k4) no map, no row.
+    {
+        SsBegin();
+        const auto w = Ubel::WalkInstance(g_ssWorldA0, 0, 64, 2, false);
+        check("EDGE.SUBSYS (k4) control: World_SA0 holds no map, and its walk has no synthetic row",
+              !SsHasSyntheticRow(w), FxFmt("fields=%zu", w.fields.size()));
+    }
+    // (k5) the compact-set latch: no sparse array to read, so no row.
+    {
+        SsBegin();
+        DynOff::bCompactSets.store(true);
+        const auto w = Ubel::WalkInstance(g_ssWorldA, 0, 64, 2, false);
+        DynOff::bCompactSets.store(false);
+        check("EDGE.SUBSYS (k5): with the compact-set latch on, World_SA's walk has no synthetic row",
+              !SsHasSyntheticRow(w), SsRowStr(SsMapRow(w, kSsAt100)));
+    }
+    // (k6) a game's own owner: the walk does not scan a class no engine owner is a base of, until a Locate has found
+    // its map.
+    {
+        SsBegin();
+        const auto before = Ubel::WalkInstance(g_ssWorkshopK, 0, 64, 2, false);
+        check("EDGE.SUBSYS (k6): Workshop_SK, never located, has no synthetic row", !SsHasSyntheticRow(before),
+              SsRowStr(SsMapRow(before, kSsAt100)));
+        SsBegin();
+        const auto r = SsLocate(g_ssWorkshopK, g_ssMainK);
+        check("EDGE.SUBSYS (k6) control: Locate reaches Main_SK through Workshop_SK's map",
+              SsOneMapStep(r, g_ssMainK, kSsAt100, 0), SsPathStr(r));
+        const auto after = Ubel::WalkInstance(g_ssWorkshopK, 0, 64, 2, false);
+        const auto* row = SsMapRow(after, kSsAt100);
+        check("EDGE.SUBSYS (k6) ⭐: once located, Workshop_SK's walk shows the map row",
+              row && row->synthetic && row->containerElements.size() == 1u &&
+                  row->containerElements[0].valuePtrAddr == g_ssMainK,
+              SsRowStr(row));
+    }
+    // (k7) a raw-struct walk -- bytes walked under a class they do not carry, the way a container element is walked --
+    // is no object, so no collection: the row is for a UObject only, whatever the bytes hold.
+    {
+        SsBegin();
+        const auto asObject = Ubel::WalkInstance(g_ssRawK, 0, 64, 2, false);
+        check("EDGE.SUBSYS (k7) control: walked as the World it is, World_SK7 shows its map row",
+              SsMapRow(asObject, kSsAt100) && SsMapRow(asObject, kSsAt100)->synthetic,
+              SsRowStr(SsMapRow(asObject, kSsAt100)));
+        FxSetClass(g_ssRawK, 0);   // put back by the next reset, from the snapshot of the headers
+        const auto asRaw = Ubel::WalkInstance(g_ssRawK, g_cSsWorld, 64, 2, false);
+        check("EDGE.SUBSYS (k7) ⭐: walked as raw struct bytes under the World class, it shows no synthetic row",
+              !SsHasSyntheticRow(asRaw), SsRowStr(SsMapRow(asRaw, kSsAt100)));
+    }
+    // (k8) the walk's element limit caps the row's elements as it caps a reflected map's, and leaves its count alone.
+    {
+        SsBegin();
+        const auto w = Ubel::WalkInstance(g_ssWorldA, 0, /*arrayLimit*/ 1, 2, false);
+        const auto* row = SsMapRow(w, kSsAt100);
+        check("EDGE.SUBSYS (k8) ⭐: walked with an element limit of 1, World_SA's row lists element 0 (Aux_SA) only, and "
+              "still counts 3",
+              row && row->synthetic && row->containerElements.size() == 1u && row->containerElements[0].index == 0 &&
+                  row->containerElements[0].valuePtrAddr == g_ssAuxA && row->mapCount == 3,
+              SsRowStr(row));
+    }
+    // (k9) a freed slot is no element and no part of the count: the count is MaxIndex less NumFreeIndices.
+    {
+        SsBegin();
+        const auto w = Ubel::WalkInstance(g_ssWorldC, 0, 64, 2, false);
+        const auto* row = SsMapRow(w, kSsAt100);
+        check("EDGE.SUBSYS (k9) ⭐: World_SC's row, slot 1 freed of 3, counts 2 and lists elements 0 and 2",
+              row && row->synthetic && row->mapCount == 2 && row->containerElements.size() == 2u &&
+                  row->containerElements[0].index == 0 && row->containerElements[0].valuePtrAddr == g_ssMainC &&
+                  row->containerElements[1].index == 2 && row->containerElements[1].valuePtrAddr == g_ssAuxC,
+              SsRowStr(row));
+    }
+}
+
 }  // namespace H2
 
 static void Blocks_H2() {
@@ -5354,6 +6149,9 @@ static void Blocks_H2() {
     H2::ScoreInfra();
     H2::SetMapElements();
     H2::SortTieBreak();
+    H2::HandleEdges();
+    H2::SubsystemEdges();
+    H2::SubsystemWalkRow();
 }
 
 int main() {

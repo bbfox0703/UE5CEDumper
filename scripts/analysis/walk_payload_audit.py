@@ -134,6 +134,8 @@ FIELD_KEYS = {
     "offset":  ("used", "every leaf's '+{Offset:X}' address expression"),
     "size":    ("used", "CeWidthForSize(field.Size) :3815"),
     "guessed": ("used", "EmitFields skips guessed fields :2069"),
+    # [LW-SUBSYSTEM-COLLECTION] a native member with a known layout: CE XML keeps it, CSX / SDK leave it out
+    "synthetic": ("used", "CSX / SDK exporters skip a synthetic field"),
 
     # -- pointer drill-down --
     "ptr":            ("used", "ResolvePointerInstancesRecursiveAsync :421"),
@@ -648,7 +650,7 @@ def self_test() -> int:
     # Every key the DLL can emit must be classified, or the audit silently
     # under-reports. (Guards against a new SerializeField key landing untagged.)
     for k in ("hex", "value", "elements", "map_elements", "set_elements",
-              "enum_entries", "struct_type", "guessed"):
+              "enum_entries", "struct_type", "guessed", "synthetic"):
         assert k in FIELD_KEYS, k
 
     print("self-test OK")

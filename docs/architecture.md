@@ -40,6 +40,8 @@ UE5CEDumper/
 │       ├── Scharf.h                ← Alignment/validation helpers for the walker
 │       ├── Lineal.h                ← Packed FUObjectItem (20-byte) support
 │       ├── GraphPath.h             ← Forward-BFS shortest pointer chain (Locate in GWorld), under Aura::
+│       ├── GraphPathJson.h         ← One path step as the pipe sends it (the UI's GWorldPathStep keys)
+│       ├── ObjectListJson.h        ← find_objects_with_outer's reply (the UI's OwnedObjectsResult keys)
 │       ├── Utf8Helpers.h           ← UTF-8 conversion leaf utilities
 │       ├── Stark.cpp / .h          ← GameThreadDispatch — MinHook ProcessEvent hook, game-thread queue
 │       ├── Lager.h                 ← TrampolineDepot — pure model of MinHook's trampoline-block search (buffer.c) + PE layout, for the MH_ERROR_MEMORY_ALLOC map
@@ -75,14 +77,14 @@ UE5CEDumper/
 │       ├── Land.cpp / .h           ← SecondCopy — two copies of the dumper in one process: the later one shuts the
 │       │                             earlier down, takes the pipe and serves its CE mailbox; a copy that handed over
 │       │                             passes its export calls on
-│       ├── Fern.cpp / .h           ← PipeServer — Named pipe IPC server, JSON dispatch (107 commands)
+│       ├── Fern.cpp / .h           ← PipeServer — Named pipe IPC server, JSON dispatch (108 commands)
 │       └── Renge.h                 ← PipeProtocol — shared JSON command/field name constants
 │
 ├── docs/                           ← Documentation
 │   ├── architecture.md             ← This file
 │   ├── dev-log.md                  ← Running milestone log + capability matrix + gaps (read first)
 │   ├── dll-spec.md                 ← C++ header definitions, offset tables, CE Lua bridge
-│   ├── pipe-protocol.md            ← Named Pipe JSON IPC protocol (107 commands)
+│   ├── pipe-protocol.md            ← Named Pipe JSON IPC protocol (108 commands)
 │   ├── ui-spec.md                  ← Avalonia UI tech stack, component skeletons
 │   ├── export-formats.md           ← CE XML, CSX, SDK Header, USMAP export rules
 │   ├── technical-notes.md          ← UE version diffs, FField vs UProperty, FNamePool internals,
@@ -97,7 +99,7 @@ UE5CEDumper/
 │
 ├── ui/                             ← C# Avalonia UI App
 │   ├── UE5DumpUI.sln
-│   ├── UE5DumpUI.Tests/            ← xUnit test project (282 .cs test files; runs under Microsoft.Testing.Platform via global.json opt-in)
+│   ├── UE5DumpUI.Tests/            ← xUnit test project (286 .cs test files; runs under Microsoft.Testing.Platform via global.json opt-in)
 │   ├── UE5DumpUI.HeadlessTests/    ← real Avalonia controls on the headless platform (Avalonia.Headless, same version as the app); its OWN process because a headless session replaces the global UI Dispatcher the view-model tests must not share
 │   └── UE5DumpUI/
 │       ├── UE5DumpUI.csproj        ← .NET 10 windows, Avalonia 12.1.0, Native AOT

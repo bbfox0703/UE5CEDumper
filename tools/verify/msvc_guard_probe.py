@@ -63,7 +63,7 @@ OUT = os.path.join(ROOT, "out", "msvc_guard_probe")
 UI_PROJ = os.path.join(ROOT, "ui", "UE5DumpUI", "UE5DumpUI.csproj")
 DIST_EXE = os.path.join(ROOT, "dist", "UE5DumpUI.exe")
 GUARD_TEXT = "builds with MSVC"
-AOT_MAX_BYTES = 80 * 1024 * 1024   # the trimmed AOT exe is ~54 MB, the self-contained one ~107 MB
+AOT_MAX_BYTES = 80 * 1024 * 1024   # the trimmed AOT exe is ~64 MB, the self-contained one ~107 MB
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 

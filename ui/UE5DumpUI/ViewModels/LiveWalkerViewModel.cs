@@ -979,6 +979,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             reRoot = ++_reRootGen;
             References.Clear();
             HasReferences = false;
+            ClearOwnedObjects();
             await NavigateToAsync(engine.Address, "GameEngine", 0, "GameEngine", isPointer: true,
                                   // Re-roots the walker (Breadcrumbs.Clear() above), so there is
                                   // no parent to be stale against. NOT an oversight.
@@ -1181,7 +1182,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // A row with no parent offset (a GWorld actor-list entry) carries the -1
             // sentinel instead. -1 is the established marker for "this hop cannot be
             // reproduced by a forward offset" — PathStepToBreadcrumbs stamps it, and
-            // BuildAaScript's gworldWalkable gate already tests FieldOffset >= 0. Adding
+            // BuildAaScript's gworldWalkable gate refuses it (CeXmlExportService.IsUnchainableHop). Adding
             // MapValueDrillOffset to it would turn the sentinel back into a number.
             int navOffset = field.HasNoParentOffset
                 ? -1
@@ -1190,9 +1191,12 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
 
             if (!string.IsNullOrEmpty(field.PtrAddress) && field.PtrAddress != "0x0")
             {
-                // ObjectProperty navigation (pointer dereference)
+                // ObjectProperty navigation (pointer dereference). [CEXML-HANDLE-HOP] A weak / soft / lazy or
+                // delegate row navigates to the object the DLL resolved, but its slot is not that address.
                 await NavigateToAsync(field.PtrAddress, field.Name, navOffset, field.Name, isPointer: true,
-                                      expectedParent: parentAtGesture);
+                                      expectedParent: parentAtGesture,
+                                      isHandleHop: field.PtrViaHandle
+                                                   || CeXmlExportService.IsHandleSlotType(field.TypeName));
             }
             else if (!string.IsNullOrEmpty(field.StructDataAddr) && field.StructDataAddr != "0x0")
             {
@@ -2495,6 +2499,13 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     private void LogReanchor(IReadOnlyList<BreadcrumbItem> before, IReadOnlyList<BreadcrumbItem> after)
     {
         if (after.Count >= before.Count) return;
+        if (after.Count > 0 && after[0].IsHandleHop)
+        {
+            _log.Info($"CEXML re-anchored: dropped {before.Count - after.Count} hop(s) above the handle hop "
+                    + $"'{after[0].FieldName}' (a weak pointer or delegate binding holds an object index, not an "
+                    + $"address); root is now {after[0].Label} @ {after[0].Address} (absolute, session-only)");
+            return;
+        }
         var root = after.Count > 0 ? (after[0].FieldName ?? after[0].Label) : "(none)";
         _log.Info($"CEXML re-anchored: dropped {before.Count - after.Count} offset-less hop(s); "
                 + $"root is now {root} @ {(after.Count > 0 ? after[0].Address : "")} "
@@ -2532,6 +2543,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         var name = root == null ? "the object"
                  : !string.IsNullOrEmpty(root.Label) ? root.Label
                  : root.FieldName;
+        if (root is { IsHandleHop: true })
+            return " " + Res.Format("str.LiveWalker.CeReanchoredAtHandle", name, root.FieldName);
         return $" ⚠ Chain re-rooted at {name} (absolute address, session-only): "
              + "it is reached through its Outer, not through a field of the world, "
              + "so no pointer chain from GWorld exists.";
@@ -3261,6 +3274,106 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _hasReferences;
     [ObservableProperty] private string _referencesHeader = "";
 
+    // === Owned objects (by Outer) === [LW-OWNED-OBJECTS]
+    // What the current object owns as Outer, whether or not a field points there: a GameInstance's subsystems sit in a
+    // C++ map no property describes, so neither the field list nor Find Refs shows that link.
+    [ObservableProperty] private ObservableCollection<InstanceResult> _ownedObjects = new();
+    [ObservableProperty] private bool _hasOwnedObjects;
+    [ObservableProperty] private string _ownedObjectsHeader = "";
+
+    // The name the list was made for, for the status line of an Open from it: the list outlives navigation inside
+    // the object, so the current name may be another's by then.
+    private string _ownedScanName = "";
+
+    [RelayCommand]
+    private async Task FindOwnedObjectsAsync()
+    {
+        if (string.IsNullOrEmpty(CurrentAddress) || CurrentAddress == "0x0") return;
+
+        // Snapshot what the list is about before the await, as Find Refs does: the walk runs on the bulk lane and the
+        // user can be elsewhere by the time it lands.
+        var scanAddr  = CurrentAddress;
+        var scanCrumb = CurrentCrumb;
+        var scanName  = ScannedObjectName(scanCrumb);
+
+        try
+        {
+            ClearStatus();
+            IsLoading = true;
+            StatusText = Res.Get("str.LiveWalker.OwnedSearching");
+
+            var result = await _dump.FindObjectsWithOuterAsync(scanAddr);
+
+            if (CurrentAddress != scanAddr || !ReferenceEquals(CurrentCrumb, scanCrumb))
+            {
+                StatusText = Res.Format("str.LiveWalker.OwnedDiscarded", scanName);
+                _log.Info($"FindOwnedObjects: {scanAddr} -> {result.Objects.Count} DISCARDED (walker moved)");
+                return;
+            }
+
+            OwnedObjects.Clear();
+            foreach (var o in result.Objects)
+                OwnedObjects.Add(o);
+            _ownedScanName = scanName;
+
+            var suffix = "";
+            if (result.Truncated)
+                suffix += "  " + Res.Format("str.LiveWalker.OwnedCapped", OwnedObjects.Count);
+            if (result.Aborted)
+                suffix += "  " + Res.Get("str.LiveWalker.OwnedAborted");
+
+            // An empty list still shows the panel, so the user sees the walk ran.
+            HasOwnedObjects = true;
+            if (OwnedObjects.Count > 0)
+            {
+                OwnedObjectsHeader = Res.Format("str.LiveWalker.OwnedHeader", scanName, OwnedObjects.Count) + suffix;
+                StatusText = Res.Format("str.LiveWalker.OwnedFound", OwnedObjects.Count, scanName) + suffix;
+            }
+            else
+            {
+                OwnedObjectsHeader = Res.Format("str.LiveWalker.OwnedHeaderNone", scanName) + suffix;
+                StatusText = Res.Format("str.LiveWalker.OwnedNone", scanName) + suffix;
+            }
+            _log.Info($"FindOwnedObjects: {scanAddr} -> {OwnedObjects.Count} of {result.Scanned} scanned"
+                      + (result.Truncated ? " (capped)" : "") + (result.Aborted ? " (cut short)" : ""));
+        }
+        catch (Exception ex)
+        {
+            SetError(ex);
+            _log.Error($"FindOwnedObjects failed for {scanAddr}", ex);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ClearOwnedObjects()
+    {
+        OwnedObjects.Clear();
+        HasOwnedObjects = false;
+        OwnedObjectsHeader = "";
+    }
+
+    [RelayCommand]
+    private async Task OpenOwnedObjectAsync(InstanceResult? row)
+    {
+        if (row == null || string.IsNullOrEmpty(row.Address)) return;
+        var owner = _ownedScanName;
+
+        await NavigateToAddressAsync(row.Address);
+
+        // After the navigation, which opens with ClearStatus().
+        if (Breadcrumbs.Count > 0)
+        {
+            var where = Res.Format("str.LiveWalker.OwnedOpened", row.Name, owner);
+            var back = ReRootedHint();
+            var line = string.IsNullOrEmpty(back) ? where : $"{where}  ·  {back}";
+            StatusText = ComposeReRootStatus(_reRootWalkStatus, line);
+        }
+    }
+
     // Optional scroll-to hint applied once the next WalkInstance result
     // populates the Fields collection. Used by Open-from-references so the
     // user lands directly on the field that holds the pointer.
@@ -3501,6 +3614,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // about the now-current UObject, not the new one.
             References.Clear();
             HasReferences = false;
+            ClearOwnedObjects();
 
             // Normalize address: supports CE formats like "module.exe"+offset,
             // quoted module names ("module.exe"+offset), and plain hex.
@@ -3694,7 +3808,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 StatusText = (landed
                     ? $"Located via {rootLabel} — {path.Depth} hop(s) to {path.TargetName}; landed on {scrollFieldName}."
                     : $"Located via {rootLabel} — {path.Depth} hop(s) to {path.TargetName} (drill into {scrollFieldName} manually).")
-                    + GWorldViaLevelNote(path);
+                    + GWorldViaLevelNote(path) + RawPassNote(path);
                 return;
             }
 
@@ -3726,12 +3840,13 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             UpdateDisplay(result);
 
             _log.Info($"LocateIn{rootLabel}: {(stopAtParent ? "parent" : "reach")} mode, {path.Depth} hop(s), " +
-                      $"visited {path.Visited}, {path.DurationMs}ms | BC={FormatBreadcrumbTrace()}");
+                      $"visited {path.Visited}, {path.DurationMs}ms, raw_pass={(path.RawPass.Length > 0 ? path.RawPass : "-")} " +
+                      $"skipped={path.SkippedHandleHops} | BC={FormatBreadcrumbTrace()}");
 
             StatusText = (stopAtParent
                 ? $"Located via {rootLabel} — {path.Depth} hop(s); parent of {path.TargetName} ({path.TargetClass})."
                 : $"Located via {rootLabel} — {path.Depth} hop(s) to {path.TargetName} ({path.TargetClass}).")
-                + GWorldViaLevelNote(path);
+                + GWorldViaLevelNote(path) + RawPassNote(path);
         }
         catch (Exception ex)
         {
@@ -3755,6 +3870,17 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         path.Status == "ok_via_level"
             ? " (via the world's level list — streaming/WP actor; the world→level hop is a back-reference, not a static pointer)"
             : "";
+
+    /// <summary>[LOCATE-PREFER-RAW-PATH] Suffix saying which path Locate chose over which: a raw path that replaced a
+    /// shorter handle path, or a handle path kept because the raw search was cut short (a raw path may still exist, so
+    /// the user is told the knob). A raw pass that searched the whole depth says nothing here: the Copy CE XML re-root
+    /// warning already explains a handle hop.</summary>
+    internal static string RawPassNote(GWorldPathResult path) => path.RawPass switch
+    {
+        "replaced"                => " " + Res.Format("str.LiveWalker.LocateRawReplaced", path.SkippedHandleHops),
+        "aborted" or "visited_cap" => " " + Res.Get("str.LiveWalker.LocateRawCutShort"),
+        _ => "",
+    };
 
     /// <summary>Map a failed path search to an actionable status message.
     /// <paramref name="rootLabel"/> is "GWorld" (default) or "GameEngine" — it tailors
@@ -3814,6 +3940,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         Breadcrumbs.Clear();
         References.Clear();
         HasReferences = false;
+        ClearOwnedObjects();
 
         // The root crumb's FieldName is the re-resolution ANCHOR marker, not a real
         // field: "GWorld" (live UWorld) vs "GameEngine" (live UGameEngine). It MUST
@@ -3884,6 +4011,27 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     FieldOffset = -1,
                     FieldName = s.FieldType == "LevelActor" ? "(level actor)" : "(world level)",
                     IsPointerDeref = false,
+                },
+            };
+        }
+
+        // [CEXML-HANDLE-HOP] A hop through a weak pointer or delegate binding: the DLL marks it, and its type shows
+        // it unless the handle sits inside a struct element. One crumb, never split -- exports re-root at it, so a
+        // container crumb above it would be dropped anyway -- and its FieldOffset stays the real field's.
+        if (s.ViaHandle || CeXmlExportService.IsHandleSlotType(s.FieldType)
+            || CeXmlExportService.IsHandleSlotType(s.InnerType))
+        {
+            return new[]
+            {
+                new BreadcrumbItem
+                {
+                    Address = s.To,
+                    Label = s.ElementIndex >= 0 ? $"{label}[{s.ElementIndex}]" : label,
+                    FieldOffset = s.FieldOffset,
+                    FieldName = s.FieldName,
+                    TargetClassName = s.ToClass,
+                    IsPointerDeref = true,
+                    IsHandleHop = true,
                 },
             };
         }
@@ -4621,6 +4769,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // struct hops carry an explicit UScriptStruct* address.
         string? curClassAddr = null;
         LiveFieldValue? pendingContainer = null;
+        BreadcrumbItem? pendingContainerCrumb = null;
 
         for (int i = 1; i < saved.Count; i++)
         {
@@ -4646,6 +4795,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     crumb.OwnerName = OwnerViewName(rebuilt[^1], parent.Name);
                     rebuilt.Add(crumb);
                     pendingContainer = field;
+                    pendingContainerCrumb = c;
                     // curAddr / curClassAddr unchanged — the element crumb does the deref.
                 }
                 else if (IsElementCrumb(c.FieldName))
@@ -4655,12 +4805,60 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     if (pendingContainer == null) return null;
                     int? idx = ParseSparseIndex(c.FieldName);
                     if (idx == null) return null;
-                    var hop = ResolveContainerElementHop(pendingContainer, idx.Value, c.FieldName);
+                    var hop = ResolveContainerElementHop(pendingContainer, idx.Value, c.FieldName, c.TargetClassName);
+                    // The class search refuses a map the user's Array Limit listed only in part. One walk at the map's
+                    // own size lists it whole, unless no walk can: the DLL lists at most MaxWalkArrayLimit. A list
+                    // shorter than the limit was not cut by it (the pairs are withheld), so a bigger one lists no more.
+                    if (hop == null && pendingContainerCrumb != null
+                        && ClassSearchNeedsTheWholeMap(pendingContainer, idx.Value, c.FieldName, c.TargetClassName)
+                        && pendingContainer.MapCount > ArrayLimit
+                        && (pendingContainer.MapElements?.Count ?? 0) >= ArrayLimit
+                        && pendingContainer.MapCount <= Constants.MaxWalkArrayLimit)
+                    {
+                        var whole = await _dump.WalkInstanceAsync(curAddr, curClassAddr,
+                            arrayLimit: pendingContainer.MapCount, previewLimit: PreviewLimit, fillGaps: FillGaps);
+                        var wholeMap = MatchSpineField(whole, pendingContainerCrumb);
+                        if (wholeMap != null)
+                        {
+                            hop = ResolveContainerElementHop(wholeMap, idx.Value, c.FieldName, c.TargetClassName);
+                            if (hop != null)
+                            {
+                                pendingContainer = wholeMap;
+                                // Back onto the container lists what its crumb holds: the map the element was found in.
+                                if (rebuilt[^1].IsContainerView) rebuilt[^1].ContainerField = wholeMap;
+                            }
+                        }
+                    }
                     if (hop == null) return null;
                     curAddr = hop.Value.Addr;
                     curClassAddr = string.IsNullOrEmpty(hop.Value.ClassAddr) ? null : hop.Value.ClassAddr;
-                    rebuilt.Add(CloneCrumbWithAddress(c, curAddr, curClassAddr ?? "", null));
+                    var elementCrumb = CloneCrumbWithAddress(c, curAddr, curClassAddr ?? "", null);
+                    // The element moved to another slot: the crumb names the slot it is in now, and its offset points
+                    // there, or a CE chain from the restored view would read the old slot.
+                    if (hop.Value.Index != idx.Value)
+                        elementCrumb = MovedElementCrumb(elementCrumb, idx.Value, hop.Value.Index,
+                                                         ContainerGeometry.MapStrideOf(pendingContainer));
+                    rebuilt.Add(elementCrumb);
                     pendingContainer = null;
+                    pendingContainerCrumb = null;
+                }
+                else if (c.IsHandleHop)
+                {
+                    // [BOOKMARK-RERESOLVE-HANDLE-ELEMENT] A weak pointer or delegate binding, possibly one element of
+                    // a container the crumb is named after: the target comes from the walk, not from a slot offset.
+                    var parent = await WalkForReresolveAsync(curAddr, curClassAddr);
+                    var field = MatchSpineField(parent, c);
+                    var hop = field == null ? null : ResolveHandleCrumbTarget(field, c);
+                    if (hop == null) return null;
+                    curAddr = hop.Value.Addr;
+                    curClassAddr = null;   // object pointer — DLL resolves the class
+                    int? savedIndex = HandleCrumbIndex(c.Label);
+                    // The binding moved to another slot: the label names the slot it is in now.
+                    var relabel = hop.Value.Index >= 0 && savedIndex != null && savedIndex != hop.Value.Index
+                        ? ((string, string, int)?)(c.FieldName, c.Label[..c.Label.LastIndexOf('[')] + $"[{hop.Value.Index}]",
+                                                   c.FieldOffset)
+                        : null;
+                    rebuilt.Add(CloneCrumbWithAddress(c, curAddr, "", null, relabel));
                 }
                 else
                 {
@@ -4724,6 +4922,78 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         return byName;
     }
 
+    /// <summary>
+    /// [BOOKMARK-RERESOLVE-HANDLE-ELEMENT] The live object a handle crumb reaches through <paramref name="field"/>,
+    /// and the element it is in (-1 for a single weak pointer or delegate). Locate puts a hop through one element of
+    /// a weak array, a delegate's invocation list or a struct element's weak member in ONE crumb named after the
+    /// container, the element's index in its label, so the target is taken from the walk's element list. Bindings
+    /// are added in whatever order the game runs its code, so the element must still hold the class the crumb
+    /// reached; when it does not, the one listed element that does is taken. None, two, or a list cut short with the
+    /// saved slot wrong answer null, and the caller keeps the saved addresses rather than land on another object.
+    /// A map or set is not answered: the walk lists no members of their struct elements. Nor is a struct element
+    /// holding a handle member the walk cannot resolve (any but a top-level weak pointer), as the crumb does not say
+    /// which member the hop went through.
+    /// </summary>
+    internal static (string Addr, int Index)? ResolveHandleCrumbTarget(LiveFieldValue field, BreadcrumbItem crumb)
+    {
+        if (IsLivePtr(field.PtrAddress)) return (field.PtrAddress, -1);
+        int? index = HandleCrumbIndex(crumb.Label);
+        if (index == null || field.ArrayElements == null || string.IsNullOrEmpty(field.ArrayInnerType)) return null;
+
+        var expected = crumb.TargetClassName ?? "";
+        bool structs = field.ArrayInnerType == "StructProperty";
+        (string Addr, string Cls)? TargetOf(ArrayElementValue e)
+        {
+            if (!structs) return IsLivePtr(e.PtrAddress) ? (e.PtrAddress, e.PtrClassName) : null;
+            var members = e.StructFields ?? new List<StructSubFieldValue>();
+            // Locate also follows delegate, soft, lazy, optional and nested-struct members, and the crumb does not say
+            // which member it took; the walk shows a pointer for a top-level weak member only. Beside such a member
+            // the visible weak one may not be the one the hop went through.
+            if (members.Any(sf => sf.TypeName is "StructProperty" or "OptionalProperty"
+                                  || (CeXmlExportService.IsHandleSlotType(sf.TypeName) && sf.TypeName != "WeakObjectProperty")))
+                return null;
+            (string, string)? only = null;
+            foreach (var sf in members)
+            {
+                if (!CeXmlExportService.IsHandleSlotType(sf.TypeName) || !IsLivePtr(sf.PtrAddress)) continue;
+                if (expected.Length > 0 && !string.Equals(sf.PtrClassName, expected, StringComparison.Ordinal)) continue;
+                if (only != null) return null;   // two members fit -- refuse
+                only = (sf.PtrAddress, sf.PtrClassName);
+            }
+            return only;
+        }
+        bool Fits((string Addr, string Cls)? t)
+            => t != null && (expected.Length == 0 || string.Equals(t.Value.Cls, expected, StringComparison.Ordinal));
+
+        var saved = field.ArrayElements.FirstOrDefault(e => e.Index == index.Value);
+        var atSaved = saved == null ? null : TargetOf(saved);
+        if (Fits(atSaved)) return (atSaved!.Value.Addr, index.Value);
+        if (expected.Length == 0 || field.ArrayElements.Count < field.ArrayCount) return null;
+
+        (string Addr, int Index)? found = null;
+        foreach (var e in field.ArrayElements)
+        {
+            var t = TargetOf(e);
+            if (!Fits(t)) continue;
+            if (found != null) return null;   // ambiguous -- refuse
+            found = (t!.Value.Addr, e.Index);
+        }
+        return found;
+    }
+
+    private static bool IsLivePtr(string? addr) => !string.IsNullOrEmpty(addr) && addr != "0x0";
+
+    /// <summary>The element index a Locate handle crumb carries at the end of its label ("Name[3]"), or null.</summary>
+    internal static int? HandleCrumbIndex(string? label)
+    {
+        if (string.IsNullOrEmpty(label) || label[^1] != ']') return null;
+        int open = label.LastIndexOf('[');
+        return open >= 0 && int.TryParse(label.AsSpan(open + 1, label.Length - open - 2),
+                                         System.Globalization.NumberStyles.None,
+                                         System.Globalization.CultureInfo.InvariantCulture, out int n)
+            ? n : null;
+    }
+
     /// <summary>True for a container ELEMENT crumb ("[N]", "[N].Key", "[N].Value").</summary>
     internal static bool IsElementCrumb(string fieldName)
         => !string.IsNullOrEmpty(fieldName) && fieldName.Length >= 2 && fieldName[0] == '[';
@@ -4735,7 +5005,62 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// / <see cref="PopulateSetContainerFields"/>. Returns null when the element (or its
     /// pointer) is missing, so re-resolution bails to the saved-address fallback.
     /// </summary>
-    internal static (string Addr, string ClassAddr)? ResolveContainerElementHop(
+    /// <remarks>[LW-SUBSYSTEM-COLLECTION] A map's object VALUE is also checked against
+    /// <paramref name="expectedClassName"/>, the class the crumb reached when it was saved: a sparse index is not
+    /// stable across a restart (a subsystem map fills in registration order), so when the saved slot no longer holds
+    /// that class the one element that does is taken instead, and <c>Index</c> says which. No such element, or more
+    /// than one, answers null: the caller falls back to the saved addresses rather than land on another object. A
+    /// map listing fewer elements than it holds answers null too, as the unlisted ones may hold the class. An
+    /// empty <paramref name="expectedClassName"/> (a crumb saved before the class was known) keeps the index alone.</remarks>
+    internal static (string Addr, string ClassAddr, int Index)? ResolveContainerElementHop(
+        LiveFieldValue container, int index, string crumbName, string? expectedClassName = null)
+    {
+        if (ClassGuardSearches(container, index, crumbName, expectedClassName))
+        {
+            // A list cut at the walk's element limit hides the slots past it, the saved one among them: an element
+            // of the class it does list is unique only among the listed ones.
+            if (ClassSearchNeedsTheWholeMap(container, index, crumbName, expectedClassName)) return null;
+            ContainerElementValue? only = null;
+            foreach (var e in container.MapElements ?? new List<ContainerElementValue>())
+            {
+                if (!string.Equals(e.ValuePtrClassName, expectedClassName, StringComparison.Ordinal)) continue;
+                if (only != null) return null;   // ambiguous -- refuse
+                only = e;
+            }
+            if (only == null) return null;
+            index = only.Index;
+        }
+        var hop = ResolveContainerElementHopAt(container, index, crumbName);
+        return hop == null ? null : (hop.Value.Addr, hop.Value.ClassAddr, index);
+    }
+
+    /// <summary>True when <see cref="ResolveContainerElementHop"/> searches the map for the crumb's class: the crumb
+    /// names one, reached a map's object value, and its saved slot no longer holds that class.</summary>
+    private static bool ClassGuardSearches(
+        LiveFieldValue container, int index, string crumbName, string? expectedClassName)
+    {
+        if (string.IsNullOrEmpty(expectedClassName) || !IsMapObjectValueHop(container, crumbName)) return false;
+        var atIndex = container.MapElements?.FirstOrDefault(e => e.Index == index);
+        return atIndex == null || !string.Equals(atIndex.ValuePtrClassName, expectedClassName, StringComparison.Ordinal);
+    }
+
+    /// <summary>True when <see cref="ResolveContainerElementHop"/> refuses this crumb only because the map is listed
+    /// in part: the same map listed whole may answer it.</summary>
+    internal static bool ClassSearchNeedsTheWholeMap(
+        LiveFieldValue container, int index, string crumbName, string? expectedClassName)
+        => ClassGuardSearches(container, index, crumbName, expectedClassName)
+           && (container.MapElements?.Count ?? 0) < container.MapCount;
+
+    /// <summary>True when <see cref="ResolveContainerElementHopAt"/> answers this crumb with a map element's object
+    /// value: the container is a map (not an array, which it tests first), the crumb is not a ".Key" crumb, and the
+    /// value is not an inline struct.</summary>
+    private static bool IsMapObjectValueHop(LiveFieldValue container, string crumbName)
+        => !(container.ArrayCount > 0 && !string.IsNullOrEmpty(container.ArrayInnerType))
+           && container.MapCount > 0 && !string.IsNullOrEmpty(container.MapKeyType)
+           && !crumbName.EndsWith(".Key", StringComparison.Ordinal)
+           && !(container.MapValueType == "StructProperty" && !string.IsNullOrEmpty(container.MapValueStructAddr));
+
+    private static (string Addr, string ClassAddr)? ResolveContainerElementHopAt(
         LiveFieldValue container, int index, string crumbName)
     {
         // --- Array ---
@@ -4805,20 +5130,23 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>Build a fresh breadcrumb from a saved spine crumb with a re-resolved
-    /// address / class / container field, copying the (stable) spine identity verbatim.
+    /// address / class / container field, copying the (stable) spine identity verbatim unless
+    /// <paramref name="slot"/> names the container slot the element is in now.
     /// <see cref="BreadcrumbItem"/>'s address and class are init-only, so re-resolution rebuilds
     /// rather than mutates.</summary>
     private static BreadcrumbItem CloneCrumbWithAddress(
-        BreadcrumbItem src, string addr, string classAddr, LiveFieldValue? containerField)
+        BreadcrumbItem src, string addr, string classAddr, LiveFieldValue? containerField,
+        (string FieldName, string Label, int FieldOffset)? slot = null)
         => new()
         {
             Address = addr,
-            Label = src.Label,
+            Label = slot?.Label ?? src.Label,
             ClassAddr = classAddr,
-            FieldOffset = src.FieldOffset,
-            FieldName = src.FieldName,
+            FieldOffset = slot?.FieldOffset ?? src.FieldOffset,
+            FieldName = slot?.FieldName ?? src.FieldName,
             TargetClassName = src.TargetClassName,
             IsPointerDeref = src.IsPointerDeref,
+            IsHandleHop = src.IsHandleHop,
             ScrollHintFieldName = src.ScrollHintFieldName,
             IsContainerView = src.IsContainerView,
             ContainerField = containerField ?? src.ContainerField,
@@ -4828,6 +5156,18 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             OwnerClassName = src.OwnerClassName,
             OwnerName = src.OwnerName,
         };
+
+    /// <summary>[LW-SUBSYSTEM-COLLECTION] An element crumb moved from slot <paramref name="from"/> to slot
+    /// <paramref name="to"/> of a container whose slots are <paramref name="stride"/> bytes apart. The "[N]" that opens
+    /// its field name (and its label, when the label is the slot) names the new slot, and its offset moves by whole
+    /// slots, which keeps whatever within-slot offset it carried (a map value's).</summary>
+    internal static BreadcrumbItem MovedElementCrumb(BreadcrumbItem src, int from, int to, int stride)
+    {
+        string oldSlot = $"[{from}]", newSlot = $"[{to}]";
+        string Renamed(string s) => s.StartsWith(oldSlot, StringComparison.Ordinal) ? newSlot + s[oldSlot.Length..] : s;
+        return CloneCrumbWithAddress(src, src.Address, src.ClassAddr, null,
+            (Renamed(src.FieldName), Renamed(src.Label), src.FieldOffset + (to - from) * stride));
+    }
 
     /// <summary>[W4-BOOKMARK-DT] The row view's crumb with re-walked rows, in the in-session shape
     /// (<see cref="BreadcrumbItem.DataTableData"/> plus the synthetic RowMap container field), so Refresh
@@ -4841,6 +5181,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         FieldName = src.FieldName,
         TargetClassName = src.TargetClassName,
         IsPointerDeref = src.IsPointerDeref,
+        IsHandleHop = src.IsHandleHop,
         ScrollHintFieldName = src.ScrollHintFieldName,
         IsContainerView = true,
         ContainerField = SyntheticRowMapField(dt, src.Address),
@@ -5014,6 +5355,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             IsPointerDeref = bc.IsPointerDeref,
             IsContainerView = bc.IsContainerView,
             IsDataTableView = bc.IsDataTableView,   // [W4-BOOKMARK-DT]
+            IsHandleHop = bc.IsHandleHop,           // [CEXML-HANDLE-HOP]
         }).ToList(),
         SelectedFields = slot.SavedSelectedFields
             .Select(f => new PersistedFieldRef { Name = f.Name, Offset = f.Offset }).ToList(),
@@ -5042,6 +5384,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             IsPointerDeref = c.IsPointerDeref,
             IsContainerView = c.IsContainerView,
             IsDataTableView = c.IsDataTableView,    // [W4-BOOKMARK-DT] the rows stay null: the load path re-walks them
+            IsHandleHop = c.IsHandleHop,            // [CEXML-HANDLE-HOP]
         }).ToList();
         slot.SavedSelectedFields = pb.SelectedFields
             .Select(f => new BookmarkFieldRef(f.Name, f.Offset)).ToList();
@@ -5112,7 +5455,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 for (int i = 0; i < cleaned.Count; i++)
                 {
                     var bc = cleaned[i];
-                    var flags = bc.IsContainerView ? "C" : bc.IsPointerDeref ? "P" : "S";
+                    var flags = bc.IsContainerView ? "C" : bc.IsHandleHop ? "H" : bc.IsPointerDeref ? "P" : "S";
                     _log.Info($"  [{i}] {bc.FieldName ?? bc.Label} ({flags}) off={FormatCrumbOffset(bc.FieldOffset)} addr={bc.Address}");
                 }
             }
@@ -5585,7 +5928,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 for (int i = 0; i < cleaned.Count; i++)
                 {
                     var bc = cleaned[i];
-                    var flags = bc.IsContainerView ? "C" : bc.IsPointerDeref ? "P" : "S";
+                    var flags = bc.IsContainerView ? "C" : bc.IsHandleHop ? "H" : bc.IsPointerDeref ? "P" : "S";
                     _log.Info($"  [{i}] {bc.FieldName ?? bc.Label} ({flags}) off={FormatCrumbOffset(bc.FieldOffset)} addr={bc.Address}");
                 }
             }
@@ -5918,13 +6261,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             spine = spine.Take(spine.Count - 1).ToList();
 
         // Gate: rooted at the synthetic GWorld crumb, every later crumb is a real
-        // forward offset (a WorldLevel back-reference recovery hop carries
-        // FieldOffset -1 and cannot be reproduced by a forward walk), and the
+        // forward pointer (a WorldLevel back-reference recovery hop carries
+        // FieldOffset -1, and a weak-pointer or delegate-binding hop holds an object
+        // index; neither can be reproduced by a forward walk), and the
         // spine actually lands on the object we're about to register.
         bool gworldWalkable =
             spine.Count > 0
             && spine[0].FieldName == "GWorld"
-            && spine.Skip(1).All(bc => bc.FieldOffset >= 0)
+            && spine.Skip(1).All(bc => !CeXmlExportService.IsUnchainableHop(bc))
             && AddressesEqual(spine[^1].Address, CurrentAddress);
 
         if (gworldWalkable)
@@ -6990,6 +7334,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         ClearDisplayedNode();
         // The References header and its flag, not only the rows.
         ClearReferences();
+        ClearOwnedObjects();
         // [LW-DISCONNECT-STALE-STATUS] And the status and error lines. The panel shows each whenever it is non-empty,
         // so a Find Refs line would quote a scan of the dead process above the next game's landing view.
         ClearStatus();
@@ -7419,7 +7764,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     }
 
     private async Task NavigateToAsync(string addr, string label, int fieldOffset, string fieldName,
-                                       bool isPointer, BreadcrumbItem? expectedParent)
+                                       bool isPointer, BreadcrumbItem? expectedParent, bool isHandleHop = false)
     {
         var result = await _dump.WalkInstanceAsync(addr, arrayLimit: ArrayLimit, previewLimit: PreviewLimit, fillGaps: FillGaps);
         result = await AutoFillGapsRetryAsync(result, addr);
@@ -7444,14 +7789,16 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             FieldName = fieldName,
             TargetClassName = result.ClassName,
             IsPointerDeref = isPointer,
+            IsHandleHop = isHandleHop,
         });
 
-        _log.Info($"NAV→ {fieldName} addr={addr} off={FormatCrumbOffset(fieldOffset)} ptr={isPointer} | BC={FormatBreadcrumbTrace()}");
+        _log.Info($"NAV→ {fieldName} addr={addr} off={FormatCrumbOffset(fieldOffset)} ptr={isPointer}"
+                + $"{(isHandleHop ? " handle" : "")} | BC={FormatBreadcrumbTrace()}");
         UpdateDisplay(result);
     }
 
     /// <summary>
-    /// Auto-enable Guess? (fill_gaps) when a walk returns 0 fields but PropertiesSize
+    /// Auto-enable Guess? (fill_gaps) when a walk returns no reflected field but PropertiesSize
     /// indicates data exists. This gives users raw byte analysis instead of an
     /// empty panel for structs/objects with no reflected UPROPERTY fields — e.g. a
     /// USTRUCT whose members lack UPROPERTY, so its ChildProperties chain is empty
@@ -7490,10 +7837,12 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // but skips the guessed rows, so asking it to retry with fill_gaps buys
         // nothing. (SANEPROPS-2026-08-26)
         const int MaxSanePropertiesSize = 1 * 1024 * 1024;
-        if (result.Fields.Count == 0 && result.PropertiesSize > 0
+        // A synthetic row is one the DLL recognised by shape, not a reflected field: an owner whose walk is only that
+        // row is as unexplained as one with no rows at all.
+        if (result.Fields.All(f => f.IsSynthetic) && result.PropertiesSize > 0
             && result.PropertiesSize <= MaxSanePropertiesSize && !FillGaps)
         {
-            _log.Info($"Auto fill_gaps: 0 fields but propsSize={result.PropertiesSize}, auto-checking Guess? + retrying with fill_gaps for {addr}");
+            _log.Info($"Auto fill_gaps: 0 reflected fields but propsSize={result.PropertiesSize}, auto-checking Guess? + retrying with fill_gaps for {addr}");
             SetFillGapsSilently(true);
             result = await _dump.WalkInstanceAsync(addr, classAddr,
                 arrayLimit: ArrayLimit, previewLimit: PreviewLimit, fillGaps: true);
@@ -7508,7 +7857,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         var parts = new List<string>(Breadcrumbs.Count);
         foreach (var bc in Breadcrumbs)
         {
-            var flags = bc.IsContainerView ? "C" : bc.IsPointerDeref ? "P" : "S";
+            var flags = bc.IsContainerView ? "C" : bc.IsHandleHop ? "H" : bc.IsPointerDeref ? "P" : "S";
             parts.Add($"{bc.FieldName ?? bc.Label}({flags},{FormatCrumbOffset(bc.FieldOffset)},{bc.Address?[^4..]})");
         }
         return string.Join(" > ", parts);
@@ -8358,6 +8707,13 @@ public sealed class BreadcrumbItem : ObservableObject
 
     /// <summary>True if navigation was through a pointer dereference (ObjectProperty), false for inline struct.</summary>
     public bool IsPointerDeref { get; init; }
+
+    /// <summary>[CEXML-HANDLE-HOP] This level was reached through a handle -- a weak / soft / lazy pointer or a
+    /// delegate binding -- that the DLL resolved to <see cref="Address"/>. The slot at <see cref="FieldOffset"/>
+    /// holds an object index and serial, not an address, so a CE chain cannot dereference it: every export
+    /// re-roots here, as it does at a hop with no offset. <see cref="FieldOffset"/> stays the real field offset,
+    /// which display and Back re-hydration key on.</summary>
+    public bool IsHandleHop { get; init; }
 
     /// <summary>Field name the user was looking at before drilling in; Back scrolls back to it.</summary>
     public string? ScrollHintFieldName { get; set; }

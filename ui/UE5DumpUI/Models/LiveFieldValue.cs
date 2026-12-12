@@ -151,6 +151,13 @@ public sealed partial class LiveFieldValue : ObservableObject
     /// <summary>True if this field was heuristically guessed (not from UE reflection).</summary>
     public bool IsGuessed { get; init; }
 
+    /// <summary>
+    /// True for a row the DLL lays out from memory it recognised by shape, not from reflection: an owner's
+    /// subsystem map. Its offset and layout are real, so it navigates and exports to CE like a reflected
+    /// field; it is not a declared member, so the exporters that rebuild the class's declaration leave it out.
+    /// </summary>
+    public bool IsSynthetic { get; init; }
+
     /// <summary>Raw hex value (always populated for readable fields).</summary>
     [NotifyPropertyChangedFor(nameof(DisplayValue))]
     [NotifyPropertyChangedFor(nameof(ValueTooltip))]
@@ -194,6 +201,15 @@ public sealed partial class LiveFieldValue : ObservableObject
     /// <see cref="CopyLiveValuesFrom"/>. [P4-PTRCLASS]</remarks>
     public string PtrClassAddr { get => _ptrClassAddr; init => _ptrClassAddr = value; }
     private string _ptrClassAddr = "";
+
+    /// <summary>[CEXML-HANDLE-HOP] <see cref="PtrAddress"/> was resolved from a handle (an object index and serial)
+    /// where <see cref="TypeName"/> does not show it -- an OptionalProperty wrapping a weak / soft / lazy pointer.
+    /// A row typed as a handle is known by its type (<c>CeXmlExportService.IsHandleSlotType</c>). Sent by the DLL as
+    /// <c>ptr_via_handle</c>; an older DLL never sends it.</summary>
+    /// <remarks>A VALUE, like <see cref="PtrClassAddr"/>: an optional unset at one walk and set at the next gains
+    /// it, so <see cref="CopyLiveValuesFrom"/> refreshes it with the pointer.</remarks>
+    public bool PtrViaHandle { get => _ptrViaHandle; init => _ptrViaHandle = value; }
+    private bool _ptrViaHandle;
 
     /// <summary>For BoolProperty: bit index (0-7) within the byte; -1 = not a bool.</summary>
     public int BoolBitIndex { get; init; } = -1;
@@ -471,6 +487,7 @@ public sealed partial class LiveFieldValue : ObservableObject
         _setDataAddr    = src.SetDataAddr;
         _setStride      = src.SetStride;
         _ptrClassAddr   = src.PtrClassAddr;
+        _ptrViaHandle   = src.PtrViaHandle;   // [CEXML-HANDLE-HOP]
 
         HexValue     = src.HexValue;
         TypedValue   = src.TypedValue;

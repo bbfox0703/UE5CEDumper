@@ -718,16 +718,24 @@ if ($Target -ne "AsanConfigure") {
 
 function Use-DotnetTemp([scriptblock]$Body) {
     # Runs $Body (a dotnet call) with TMP / TEMP pointed at this run's private folder; $LASTEXITCODE stays dotnet's.
-    $savedTmp = $env:TMP
-    $savedTemp = $env:TEMP
+    # [BUILD-SERVERS-2026-12-11] With that TEMP, the call starts no process that outlives it: the compiler server
+    # (VBCSCompiler) and reused MSBuild nodes would keep it as their TEMP after this script deletes the folder, hold
+    # their analyzer shadow copies open in it so the delete fails, and serve the next build -- this script's or another
+    # session's -- from a folder being deleted. MSBuild reads an environment variable as a property, so
+    # UseSharedCompilation=false compiles inside the build's own process; MSBUILDDISABLENODEREUSE ends its nodes with it.
+    $saved = @{}
+    foreach ($name in 'TMP', 'TEMP', 'UseSharedCompilation', 'MSBUILDDISABLENODEREUSE') {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
     if ($script:dotnetTemp) {
         $env:TMP = $script:dotnetTemp
         $env:TEMP = $script:dotnetTemp
+        $env:UseSharedCompilation = 'false'
+        $env:MSBUILDDISABLENODEREUSE = '1'
     }
     try { & $Body }
     finally {
-        $env:TMP = $savedTmp
-        $env:TEMP = $savedTemp
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
     }
 }
 

@@ -20,6 +20,8 @@
 #include "Macht.h"
 #include "Genau.h"
 #include "Aura.h"
+#include "GraphPathJson.h"   // one path step as the pipe sends it
+#include "ObjectListJson.h"  // find_objects_with_outer's reply
 #include "Serie.h"
 #include "Ubel.h"
 #include "Flamme.h"
@@ -2002,7 +2004,7 @@ static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
     // the live VALUE never reaches the XML.
     if (!lean && !fv.hexValue.empty())    fj["hex"]   = fv.hexValue;
     if (!lean && !fv.typedValue.empty())  fj["value"] = fv.typedValue;
-    if (fv.guessed)                       fj["guessed"] = true;
+    Renge::PutFieldOrigin(fj, fv.guessed, fv.synthetic);
 
     // ObjectProperty: pointer info
     if (fv.ptrValue != 0) {
@@ -2014,6 +2016,8 @@ static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
         fj["ptr_class"] = fv.ptrClassName;
         if (fv.ptrClassAddr)
             fj["ptr_class_addr"] = Renge::AddrToStr(fv.ptrClassAddr);
+        if (fv.ptrViaHandle)
+            fj["ptr_via_handle"] = true;   // [CEXML-HANDLE-HOP] the UI's LiveFieldValue.PtrViaHandle
     }
 
     // BoolProperty: bit field info
@@ -4035,6 +4039,15 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["class_distinct"]  = rset.classDistinct;
             // std::move — find_instances caps at 50000 rows.
             return Renge::MakeResponse(id, std::move(data)).dump();
+        }
+
+        // === find_objects_with_outer: the objects one object owns by Outer === [LW-OWNED-OBJECTS]
+        if (cmd == Renge::CMD_FIND_OBJECTS_WITH_OUTER) {
+            uintptr_t outer = 0;
+            int limit = 0;
+            if (!Aura::ParseObjectsWithOuterRequest(request, outer, limit))
+                return Renge::MakeError(id, "Missing or invalid addr").dump();
+            return Renge::MakeResponse(id, Aura::ObjectsWithOuterToJson(Aura::FindObjectsWithOuter(outer, limit))).dump();
         }
 
         // === find_live_instance: one live object of a class or a subclass, or none === [MAINWINDOW-NAVIGATE-EXACT-NAME]
@@ -6741,11 +6754,12 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // `visited` = the object simply isn't referenced from the GWorld graph
             // (e.g. a just-spawned / streaming actor), NOT a depth/timeout issue.
             Sein::Info("PIPE:path",
-                "find_path_from_gworld: root_kind=%s root=0x%llX target=0x%llX status=%s found=%d hops=%d visited=%d %lldms (maxDepth=%d)",
+                "find_path_from_gworld: root_kind=%s root=0x%llX target=0x%llX status=%s found=%d hops=%d visited=%d %lldms (maxDepth=%d) raw_pass=%s skipped=%d",
                 rootKind.c_str(), static_cast<unsigned long long>(rootObj),
                 static_cast<unsigned long long>(targetObj), path.status.c_str(),
                 path.found ? 1 : 0, path.depthReached, path.visited,
-                static_cast<long long>(path.durationMs), maxDepth);
+                static_cast<long long>(path.durationMs), maxDepth,
+                path.rawPass.empty() ? "-" : path.rawPass.c_str(), path.skippedHandleHops);
 
             json data;
             data["found"]               = path.found;
@@ -6765,23 +6779,10 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["depth"]               = path.depthReached;
             data["visited"]             = path.visited;
             data["duration_ms"]         = path.durationMs;
+            Aura::GraphPathPreferenceToJson(path, data);
 
             json steps = json::array();
-            for (const auto& s : path.steps) {
-                json sj;
-                sj["from"]          = Renge::AddrToStr(s.fromObj);
-                sj["to"]            = Renge::AddrToStr(s.toObj);
-                sj["field_offset"]  = s.fieldOffset;
-                sj["field_name"]    = s.fieldName;
-                sj["field_type"]    = s.fieldType;
-                if (!s.innerType.empty()) sj["inner_type"] = s.innerType;
-                sj["element_index"] = s.elementIndex;
-                if (s.elemStride > 0)      sj["elem_stride"]       = s.elemStride;
-                if (s.elemValueOffset > 0) sj["elem_value_offset"] = s.elemValueOffset;
-                sj["to_name"]       = s.toName;
-                sj["to_class"]      = s.toClassName;
-                steps.push_back(sj);
-            }
+            for (const auto& s : path.steps) steps.push_back(Aura::GraphPathStepToJson(s));
             data["steps"] = steps;
             return Renge::MakeResponse(id, data).dump();
         }

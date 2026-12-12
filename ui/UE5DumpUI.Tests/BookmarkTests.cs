@@ -893,6 +893,41 @@ public class BookmarkTests
         slot.IsOccupied = true;
     }
 
+    /// <summary>[CEXML-HANDLE-HOP] A crumb reached through a weak pointer or delegate binding keeps the mark through
+    /// the file, or a bookmark restored after an app restart exports a chain through the handle again.</summary>
+    [Fact]
+    public void HandleHopBookmark_KeepsItsMarkThroughTheFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"UE5DumpBmHh_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var platform = new MockPlatformService(dir);
+            var vm1 = new LiveWalkerViewModel(new StubDumpService(), new MockLoggingService(), platform,
+                                              bookmarks: new BookmarkStore(platform));
+            vm1.LoadBookmarksForGame("PE");
+            SetupViewModelWithData(vm1, objectName: "BP_Bartender_C_0", className: "BP_Bartender_C", address: "0x3000");
+            vm1.Breadcrumbs.Add(new BreadcrumbItem
+            {
+                Address = "0x3000", Label = "BP_Bartender_C_0", FieldName = "OnUpdatedAlcohol", FieldOffset = 0xD0,
+                IsPointerDeref = true, IsHandleHop = true,
+            });
+            vm1.SaveBookmarkToSlotCommand.Execute(vm1.BookmarkSlots[0]);
+
+            var vm2 = new LiveWalkerViewModel(new StubDumpService(), new MockLoggingService(), platform,
+                                              bookmarks: new BookmarkStore(platform));   // an app restart
+            vm2.LoadBookmarksForGame("PE");
+
+            Assert.True(vm2.BookmarkSlots[0].IsOccupied);
+            Assert.True(vm2.BookmarkSlots[0].SavedBreadcrumbs[^1].IsHandleHop);
+            Assert.False(vm2.BookmarkSlots[0].SavedBreadcrumbs[0].IsHandleHop);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* best effort */ }
+        }
+    }
+
     [Fact]
     public void DataTableViewBookmark_KeepsItsKindThroughTheFile()
     {

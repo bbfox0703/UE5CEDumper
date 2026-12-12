@@ -193,6 +193,10 @@ constexpr const char* AURA_USERPICK_DCC_CLASS = AURA_DEBUGCAM_CLASS;
 // How far up an object's outer chain the Debug Camera test looks. Real chains are a handful of hops (extension ->
 // CheatManager -> controller -> level -> world -> package); a longer one is a corrupt or cyclic chain, not ownership.
 constexpr int AURA_USERPICK_MAX_OUTER_HOPS = 16;
+// [LOG-NOISE-CDO-POLL] 2026-12-11 How many (caller, question) answers the instance lookups remember to tell a repeated
+// answer from a new one. The questions are a fixed set of class names in code plus what users type; past the bound the
+// memory is dropped, which costs one WARN per question again, never a missed one.
+constexpr size_t AURA_PICK_ANSWER_MEMO_MAX = 256;
 
 // --- Internal local-PlayerController scan (Aura::ScanForLocalPlayerController) --- [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS]
 // The base every candidate derives from, the APlayerController member that names its UPlayer (matched exactly), the
@@ -206,12 +210,43 @@ constexpr int         AURA_LOCALPC_SCAN_MAX           = 100;
 // applies to the owner chain.
 constexpr const char* AURA_USERPICK_OWNER_PROPERTY = "Owner";
 
+// --- Subsystem collections (Aura::FindSubsystemMapOffset) --- [LW-SUBSYSTEM-COLLECTION]
+// FSubsystemCollection keeps an owner's subsystems in a C++ TMap<UClass*, USubsystem*> that no UPROPERTY describes, so
+// reflection sees no edge from the owner to them. The map is found by its shape instead: every value a live subsystem
+// whose class is its key and whose Outer is the owner.
+constexpr const char* SUBSYSTEM_BASE_CLASS = "Subsystem";
+// The path step's field name, and the Live Walker row's: a crumb built from the step finds the row by it. The
+// parentheses keep it apart from every reflected name, which is an identifier.
+constexpr const char* SUBSYSTEM_MAP_FIELD = "(SubsystemCollection)";
+// The engine classes that embed a subsystem collection. A Live Walker walk of one of these (or a subclass) scans for
+// the map itself; any other class waits for a Locate to find its map, so a walk never scans an arbitrary object.
+constexpr const char* SUBSYSTEM_OWNER_BASES[] = { "World", "GameInstance", "LocalPlayer", "Engine" };
+// How many live subsystems one Locate indexes by owner. A game holds tens to a few hundred.
+constexpr int SUBSYSTEM_INDEX_MAX = 4096;
+// A candidate map with more slots than this is not a subsystem collection: a game registers far fewer subsystem classes.
+constexpr int32_t SUBSYSTEM_MAP_MAX_SLOTS = 1024;
+// The largest owner object the shape scan reads. The engine's owners are a few KB; a PropertiesSize far past that is
+// a misread class, and its bytes are not worth a scan.
+constexpr int32_t SUBSYSTEM_OWNER_SCAN_MAX_BYTES = 64 * 1024;
+
 // UObject::ObjectFlags (at OFF_UOBJECT_FLAGS) bits a TEMPLATE carries, rather than a world object: the same values from
 // UE 4.12 to 5.8 (RE-UE4SS Flags412 / Flags415; UE 5.8 ObjectMacros.h). RF_ArchetypeObject propagates to a class-default
 // object's default subobjects (RF_PropagateToSubObjects), and a Blueprint's component templates carry it too, while a
 // live component carries neither bit. A component-class lookup can land on such a subobject. [INVOKE-NONSTATIC-ON-CDO]
 constexpr uint32_t RF_CLASS_DEFAULT_OBJECT = 0x10;
 constexpr uint32_t RF_ARCHETYPE_OBJECT     = 0x20;
+
+// --- Live walk diagnostics ---
+// [LOG-NOISE-ALLSCALAR-STRUCT] 2026-12-11 Property types that hold no object, struct or container to drill into. A walk
+// whose fields all classify as scalar is a broken FFieldClass::Name only when their type names are NOT these: a struct
+// such as CollisionResponseContainer (enum bytes) or RichCurveKey is all-scalar for real, with every name resolved.
+constexpr const char* WALK_RECOGNISED_SCALAR_TYPES[] = {
+    "BoolProperty", "ByteProperty", "Int8Property", "Int16Property", "IntProperty", "Int64Property",
+    "UInt16Property", "UInt32Property", "UInt64Property", "FloatProperty", "DoubleProperty", "EnumProperty",
+    "NameProperty", "StrProperty", "TextProperty", "Utf8StrProperty", "AnsiStrProperty", "FieldPathProperty",
+    "DelegateProperty", "MulticastDelegateProperty", "MulticastInlineDelegateProperty",
+    "MulticastSparseDelegateProperty", "OptionalProperty",
+};
 
 // --- UObject offsets ---
 // UObjectBase layout: VTable(8) + Flags(4) + Index(4) + Class*(8) + FName(?) + Outer*(8)

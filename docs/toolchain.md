@@ -330,7 +330,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Mode Publish -NoB
 ```
 
 * `-NoBumpBuildNumber` is **mandatory** — a build number consumed on one machine is gone.
-* Success = exit 0 **and** `dist\UE5DumpUI.exe` at **~54 MB**.
+* Success = exit 0 **and** `dist\UE5DumpUI.exe` at **~64 MB** (the last dev-log entry has the exact size).
 * ⚠⚠ **A ~107 MB `dist\UE5DumpUI.exe` is a FAILURE of this check**, not a pass — that is the
   non-trimmed build. Only `-Mode Publish` leaves an AOT-trimmed `dist\`.
 * ⛔ Never verify with `-Target Test` or `-Target UI`. Both publish the UI and overwrite

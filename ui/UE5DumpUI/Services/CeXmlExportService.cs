@@ -544,6 +544,24 @@ public static class CeXmlExportService
     private static bool IsRawObjectPtrSlot(string typeName) =>
         typeName is "ObjectProperty" or "ClassProperty" or "InterfaceProperty";
 
+    /// <summary>
+    /// [CEXML-HANDLE-HOP] Whether a field of this type reaches its object through a HANDLE the DLL resolved: a weak /
+    /// soft / lazy pointer (an <c>FWeakObjectPtr</c>'s object index and serial, first in all three) or a delegate
+    /// binding (the same pair inside an <c>FScriptDelegate</c>, alone or in a multicast's invocation list). The DLL
+    /// stamps the live object on <c>PtrAddress</c>, so the row navigates, but the slot holds no address: a CE chain
+    /// through it dereferences two ints. Named explicitly rather than as "not a raw pointer slot", so an unforeseen
+    /// type stays chainable instead of silently costing every export its restart-stability.
+    /// </summary>
+    internal static bool IsHandleSlotType(string? typeName) => typeName is
+        "WeakObjectProperty" or "SoftObjectProperty" or "SoftClassProperty" or "LazyObjectProperty"
+        or "AssetObjectProperty" or "AssetClassProperty"
+        or "DelegateProperty" or "MulticastDelegateProperty" or "MulticastInlineDelegateProperty"
+        or "MulticastSparseDelegateProperty";
+
+    /// <summary>A hop no CE pointer chain can reproduce from its parent: one reached by a back-reference (no offset,
+    /// <c>FieldOffset &lt; 0</c>) or through a handle (<see cref="BreadcrumbItem.IsHandleHop"/>).</summary>
+    internal static bool IsUnchainableHop(BreadcrumbItem bc) => bc.FieldOffset < 0 || bc.IsHandleHop;
+
     // ========================================
     // Unified drilldown resolver (docs/ce-export-drilldown-spec.md, "Phase A implementation contract")
     // ========================================
@@ -1645,7 +1663,7 @@ public static class CeXmlExportService
         sb.AppendLine("    local final_addr = relative_offset + aob_addr_val + entry.aoblen");
         sb.AppendLine("    synchronize(function()");
         sb.AppendLine("      unregisterSymbol(entry.symbol)");
-        sb.AppendLine("      registerSymbol(entry.symbol, final_addr)");
+        sb.AppendLine("      " + CeLuaHygiene.RegisterSessionSymbol("entry.symbol", "final_addr"));
         sb.AppendLine("    end)");
         sb.AppendLine("    dbg(string.format('[SymbolScanner] %s registered at: %X', entry.name, final_addr))");
         sb.AppendLine("  else");
@@ -1808,7 +1826,7 @@ public static class CeXmlExportService
             sb.AppendLine("if gworld_base then");
             sb.AppendLine("  synchronize(function()");
             sb.AppendLine($"    unregisterSymbol('{gworldSymbol}')");
-            sb.AppendLine($"    registerSymbol('{gworldSymbol}', gworld_base)");
+            sb.AppendLine("    " + CeLuaHygiene.RegisterSessionSymbol($"'{gworldSymbol}'", "gworld_base"));
             sb.AppendLine("  end)");
             sb.AppendLine($"  dbg(string.format('[GWorldWalk] {gworldSymbol} = %X', gworld_base))");
             sb.AppendLine("else");
@@ -1827,7 +1845,7 @@ public static class CeXmlExportService
             sb.AppendLine("  gworld_base = relative_offset + aob_addr_val + entry.aoblen");
             sb.AppendLine("  synchronize(function()");
             sb.AppendLine("    unregisterSymbol(entry.symbol)");
-            sb.AppendLine("    registerSymbol(entry.symbol, gworld_base)");
+            sb.AppendLine("    " + CeLuaHygiene.RegisterSessionSymbol("entry.symbol", "gworld_base"));
             sb.AppendLine("  end)");
             sb.AppendLine("  dbg(string.format('[GWorldWalk] %s = %X', entry.symbol, gworld_base))");
             sb.AppendLine("else");
@@ -1840,7 +1858,7 @@ public static class CeXmlExportService
             sb.AppendLine($"local gworld_base = tonumber('{baseHex}', 16)   -- GWorld slot pointer; UPDATE THIS after a game restart");
             sb.AppendLine("synchronize(function()");
             sb.AppendLine($"  unregisterSymbol('{gworldSymbol}')");
-            sb.AppendLine($"  registerSymbol('{gworldSymbol}', gworld_base)");
+            sb.AppendLine("  " + CeLuaHygiene.RegisterSessionSymbol($"'{gworldSymbol}'", "gworld_base"));
             sb.AppendLine("end)");
         }
         sb.AppendLine();
@@ -1866,7 +1884,7 @@ public static class CeXmlExportService
         sb.AppendLine("if addr and addr ~= 0 then");
         sb.AppendLine("  synchronize(function()");
         sb.AppendLine($"    unregisterSymbol('{leafSymbol}')");
-        sb.AppendLine($"    registerSymbol('{leafSymbol}', addr)");
+        sb.AppendLine("    " + CeLuaHygiene.RegisterSessionSymbol($"'{leafSymbol}'", "addr"));
         sb.AppendLine("  end)");
         sb.AppendLine($"  dbg(string.format('[GWorldWalk] {leafSymbol} = %X', addr))");
         sb.AppendLine("else");
@@ -1965,6 +1983,9 @@ public static class CeXmlExportService
     /// <c>[UWorld + 0]</c> — the world's vtable pointer — and CE would show a chain that
     /// resolves into the executable image.</para>
     ///
+    /// <para>[CEXML-HANDLE-HOP] A hop through a handle (<see cref="BreadcrumbItem.IsHandleHop"/>) has an offset,
+    /// but the slot there holds an object index and serial, not an address, so it re-roots the same way.</para>
+    ///
     /// <para>Re-rooting trades restart-stability for correctness: the exported chain is
     /// anchored on that object's absolute (session-only) address, exactly like an
     /// Instance Finder export, and every offset below it is genuine. Callers surface the
@@ -1979,7 +2000,7 @@ public static class CeXmlExportService
     {
         for (int i = spine.Count - 1; i >= 1; i--)
         {
-            if (spine[i].FieldOffset < 0)
+            if (IsUnchainableHop(spine[i]))
             {
                 var reanchored = new List<BreadcrumbItem>(spine.Count - i);
                 for (int j = i; j < spine.Count; j++) reanchored.Add(spine[j]);
@@ -2053,14 +2074,14 @@ public static class CeXmlExportService
     private readonly record struct BreadcrumbStep(int Offset, bool DerefAfter, string Description);
 
     private static BreadcrumbStep ProjectBreadcrumb(BreadcrumbItem bc)
-        => bc.FieldOffset < 0
+        => IsUnchainableHop(bc)
         // An invariant, not a user-facing condition: a negative offset is the marker for
         // a hop with NO offset, and callers must have run AnchorAtLastUnchainableHop to
         // drop it. Reaching here would format it as "+FFFFFFFF" and hand the user a table
         // whose first hop lands in the executable image. Failing the export is the honest
         // outcome; the VM turns this into a visible error.
         ? throw new InvalidOperationException(
-            $"CE export spine still contains an offset-less hop '{bc.FieldName}' "
+            $"CE export spine still contains a hop CE cannot follow '{bc.FieldName}' "
             + $"({bc.Label} @ {bc.Address}) — AnchorAtLastUnchainableHop was not applied.")
         : new(bc.FieldOffset,
                bc.IsPointerDeref || bc.IsContainerView,

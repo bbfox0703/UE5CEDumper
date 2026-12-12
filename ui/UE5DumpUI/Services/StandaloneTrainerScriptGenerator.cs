@@ -135,7 +135,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "local gworldSlot = disp + hitv + UE5T.aoblen");
         Line(sb, "synchronize(function()");
         Line(sb, "  unregisterSymbol(UE5T.sym)");
-        Line(sb, "  registerSymbol(UE5T.sym, gworldSlot)");
+        Line(sb, "  " + CeLuaHygiene.RegisterSessionSymbol("UE5T.sym", "gworldSlot"));
         Line(sb, "end)");
         Line(sb, "dbg(string.format('[UE5 Trainer] gworld slot = %X', gworldSlot))");
         Line(sb);

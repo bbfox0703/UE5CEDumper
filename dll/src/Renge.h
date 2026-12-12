@@ -40,6 +40,9 @@ constexpr const char* CMD_FIND_INSTANCES   = "find_instances";
 // UI opens or searches from. find_instances cannot answer that -- its class gate is a name test, and it lists
 // templates on purpose.
 constexpr const char* CMD_FIND_LIVE_INSTANCE = "find_live_instance";
+// [LW-OWNED-OBJECTS] The objects whose Outer is one object: ownership a reflected field need not show
+// (Aura::FindObjectsWithOuter).
+constexpr const char* CMD_FIND_OBJECTS_WITH_OUTER = "find_objects_with_outer";
 constexpr const char* CMD_FIND_BY_ADDRESS  = "find_by_address";
 constexpr const char* CMD_FIND_REFS_TO_UOBJ = "find_refs_to_uobject";
 constexpr const char* CMD_FIND_PATH_FROM_GWORLD = "find_path_from_gworld";
@@ -333,6 +336,14 @@ inline void ApplyPayload(nlohmann::json& res, nlohmann::json&& data) {
     if (!data.is_object()) return;
     for (auto it = data.begin(); it != data.end(); ++it)
         res[it.key()] = std::move(it.value());
+}
+
+// [LW-SUBSYSTEM-COLLECTION] Where a walk_instance field row came from, when not from reflection: `guessed` (Guess?
+// read the bytes) and `synthetic` (a native member whose layout the DLL knows). Each key is sent only when true, so the
+// reflected majority of rows carries neither; a lean walk sends them too, because an exporter decides on them.
+inline void PutFieldOrigin(nlohmann::json& field, bool guessed, bool synthetic) {
+    if (guessed)   field["guessed"] = true;
+    if (synthetic) field["synthetic"] = true;
 }
 
 // Build a success response.

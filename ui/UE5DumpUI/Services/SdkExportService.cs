@@ -685,7 +685,8 @@ public static class SdkExportService
             sb,
             // [P3-SDK-GUESSED] Live Walker's "Guess?" rows are excluded from every export, and
             // their "?0x..." names do not compile. Their bytes stay covered, as padding.
-            fields.Where(f => !f.IsGuessed).Select(f => new SdkField(
+            // [LW-SUBSYSTEM-COLLECTION] A synthetic row is no declared member either, and its name does not compile.
+            fields.Where(f => !f.IsGuessed && !f.IsSynthetic).Select(f => new SdkField(
                 f.Name, f.Offset, f.Size, f.TypeName, f.BoolFieldMask, MapCppDecl(f, names, fullPath))).ToList(),
             superName, superPropsSize, propsSize, ownPropsStart);
     }

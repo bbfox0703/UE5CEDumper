@@ -297,6 +297,10 @@
     <sys:String x:Key="str.LiveWalker.MatchNext">▼</sys:String>
     <!-- [AOBM-LIVEWALKER-HEX-SILENT] What the HEX status line calls a pointer field's target ({0} = the field). -->
     <sys:String x:Key="str.LiveWalker.PtrTargetLabel">{0} target</sys:String>
+    <!-- [CEXML-HANDLE-HOP] Copy CE XML / Copy CE Field re-rooted its chain at an object reached through a handle. {0} = that object, {1} = the field holding the handle -->
+    <sys:String x:Key="str.LiveWalker.LocateRawReplaced">(raw pointers only: a {0}-hop path through a weak pointer or delegate binding was skipped, as Cheat Engine cannot follow it)</sys:String>
+    <sys:String x:Key="str.LiveWalker.LocateRawCutShort">(through a weak pointer or delegate binding: the search for a raw-pointer path ran out of time or room, so one may still exist)</sys:String>
+    <sys:String x:Key="str.LiveWalker.CeReanchoredAtHandle">⚠ Chain re-rooted at {0} (absolute address, session-only): {1} is a weak pointer or delegate binding, which holds an object index rather than an address, so Cheat Engine cannot follow it.</sys:String>
     <!-- [MAINWINDOW-NAVIGATE-EXACT-NAME] {0} = the class, {1} = GWorld or GameEngine -->
     <sys:String x:Key="str.LiveWalker.NoLiveInstanceToLocate">No live instance of {0} or of a subclass to locate in {1}.</sys:String>
     <!-- [MAINWINDOW-NAVIGATE-EXACT-NAME] the same, when an injected DLL older than find_live_instance answered by exact name -->
@@ -350,6 +354,18 @@
     <sys:String x:Key="str.LiveWalker.Forward">Forward</sys:String>
     <sys:String x:Key="str.LiveWalker.Parent">Parent &#x2191;</sys:String>
     <sys:String x:Key="str.LiveWalker.FindRefs">Find Refs</sys:String>
+    <!-- [LW-OWNED-OBJECTS] The objects whose Outer is the current one. -->
+    <sys:String x:Key="str.LiveWalker.Owned">Owned</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedSearching">Listing the objects this one owns…</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedHeader">Owned by {0} ({1})</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedHeaderNone">Owned by {0} (none)</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedFound">Found {0} object(s) whose Outer is {1}</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedNone">No object has {0} as its Outer</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedCapped">[the first {0} shown — more exist]</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedAborted">[the scan was cut short — this list is incomplete]</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedDiscarded">The owned-object list for {0} finished, but you navigated away — results discarded.</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedOpened">Opened {0} — owned by {1} (its Outer)</sys:String>
+    <sys:String x:Key="str.LiveWalker.OwnedClose">✕</sys:String>
     <sys:String x:Key="str.LiveWalker.Refresh">Refresh</sys:String>
     <sys:String x:Key="str.LiveWalker.AddressHint">Address (hex or module.exe+offset)</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.GWorldDepth">Maximum pointer hops to search downward from GWorld when using "Locate in GWorld" (default 7). Larger = finds deeper targets but slower.</sys:String>
@@ -2226,6 +2242,8 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.Tip.LiveWalker.CopyObjectName">Copy object name</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.CopyOuterCEAddress">Copy Outer CE address</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.HideReferencesList">Hide references list</sys:String>
+    <sys:String x:Key="str.Tip.LiveWalker.Owned">List the objects whose Outer is this one: what it owns even where no field points there (a GameInstance's subsystems, for one)</sys:String>
+    <sys:String x:Key="str.Tip.LiveWalker.HideOwnedList">Hide the owned-objects list</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.NavigateToPointerTarget">Navigate to pointer target</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.ExpandInlineStruct">Expand inline struct</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.ViewContainerElements">View container elements</sys:String>

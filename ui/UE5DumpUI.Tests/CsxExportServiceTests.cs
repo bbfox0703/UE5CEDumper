@@ -103,6 +103,7 @@ public class StubDumpService : IDumpService
     public virtual Task<ArrayElementsResult> ReadArrayElementsAsync(string addr, int fieldOffset, string innerAddr, string innerType, int elemSize, int offset = 0, int limit = 64, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<AddressLookupResult> FindByAddressAsync(string addr, int containerElemCap = 256, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<FindReferencesResult> FindReferencesToUObjectAsync(string addr, int maxResults = 32, CancellationToken ct = default) => throw new NotImplementedException();
+    public virtual Task<OwnedObjectsResult> FindObjectsWithOuterAsync(string addr, int limit = 1000, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<RelatedObjectsResult> GetRelatedObjectsAsync(string addr, int maxResults = 128, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<CurrentTargetResult> DetectCurrentTargetAsync(int maxCandidates = 8, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<GameEngineResult> ResolveGameEngineAsync(CancellationToken ct = default) => throw new NotImplementedException();
@@ -673,6 +674,116 @@ public class CsxExportServiceTests
         // Nested ObjectProperty (Controller) should be present but with no child (depth exhausted)
         Assert.Contains("Description=\"Controller\"", csx);
         Assert.DoesNotContain("Description=\"dummy\"", csx);
+    }
+
+    // ── [LW-SUBSYSTEM-COLLECTION] the walk's synthetic subsystem map is no member of the structure ──
+
+    private static LiveFieldValue SyntheticSubsystemMap(params string[] subsystems) => new()
+    {
+        Name = "(SubsystemCollection)", TypeName = "MapProperty", Offset = 0x9F0, Size = 0x50, IsSynthetic = true,
+        MapCount = subsystems.Length, MapKeyType = "ClassProperty", MapValueType = "ObjectProperty",
+        MapKeySize = 8, MapValueSize = 8, MapValueOffset = 8, MapStride = 0x18, MapDataAddr = "0x7FF000000000",
+        MapElements = subsystems.Select((s, i) => new ContainerElementValue
+        {
+            Index = i, KeyPtrAddress = $"0xC{i}", KeyPtrName = "BCS_Sub", ValuePtrAddress = s,
+            ValuePtrName = "BCS_Sub_0", ValuePtrClassName = "BCS_Sub",
+        }).ToList(),
+    };
+
+    private sealed class WalkCountingDump : StubDumpService
+    {
+        public readonly List<string> Walked = new();
+        public override Task<InstanceWalkResult> WalkInstanceAsync(string addr, string? classAddr = null,
+            int arrayLimit = 64, int previewLimit = 2, bool fillGaps = false, bool lean = false,
+            CancellationToken ct = default)
+        {
+            Walked.Add(addr);
+            return base.WalkInstanceAsync(addr, classAddr, arrayLimit, previewLimit, fillGaps, lean, ct);
+        }
+    }
+
+    [Fact]
+    public async Task GenerateCsx_SkipsSyntheticField()
+    {
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "Health", TypeName = "IntProperty", Offset = 0x120, Size = 4 },
+            SyntheticSubsystemMap("0x70001000"),
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "World", fields, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"Health\"", csx);
+        Assert.DoesNotContain("SubsystemCollection", csx);
+        Assert.DoesNotContain("OffsetHex=\"000009F0\"", csx);
+    }
+
+    [Fact]
+    public async Task GenerateCsx_Drilldown_DoesNotWalkASyntheticMapsSubsystems()
+    {
+        var dump = new WalkCountingDump();
+        dump.RegisterStruct("0x70001000", new InstanceWalkResult
+        {
+            ClassName = "BCS_Sub",
+            Fields = new List<LiveFieldValue> { new() { Name = "Coins", TypeName = "IntProperty", Offset = 0x30, Size = 4 } },
+        });
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "Health", TypeName = "IntProperty", Offset = 0x120, Size = 4 },
+            SyntheticSubsystemMap("0x70001000"),
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(dump, "World", fields, drilldownDepth: 2, ct: TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("0x70001000", dump.Walked);
+        Assert.DoesNotContain("Coins", csx);
+    }
+
+    [Fact]
+    public async Task GenerateCsx_DrilledTargetsSyntheticRow_IsLeftOut()
+    {
+        _dump.RegisterStruct("0x18A00000700", new InstanceWalkResult
+        {
+            ClassName = "World",
+            Fields = new List<LiveFieldValue>
+            {
+                new() { Name = "AuthorityGameMode", TypeName = "IntProperty", Offset = 0x158, Size = 4 },
+                SyntheticSubsystemMap("0x70001000"),
+            },
+        });
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "OwningWorld", TypeName = "ObjectProperty", Offset = 0x20, Size = 8,
+                    PtrAddress = "0x18A00000700", PtrClassName = "World", PtrClassAddr = "0xCLASS_WORLD" },
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "Level", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"AuthorityGameMode\"", csx);
+        Assert.DoesNotContain("SubsystemCollection", csx);
+    }
+
+    /// <summary>A drilled target whose walk is only the synthetic row declares no member: it gets no child structure,
+    /// as a target whose walk is empty gets none, rather than one with no elements.</summary>
+    [Fact]
+    public async Task GenerateCsx_DrilledTargetWithOnlyTheSyntheticRow_GetsNoChildStructure()
+    {
+        _dump.RegisterStruct("0x18A00000800", new InstanceWalkResult
+        {
+            ClassName = "BP_Owner_C",
+            Fields = new List<LiveFieldValue> { SyntheticSubsystemMap("0x70001000") },
+        });
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "Owner", TypeName = "ObjectProperty", Offset = 0x20, Size = 8,
+                    PtrAddress = "0x18A00000800", PtrClassName = "BP_Owner_C", PtrClassAddr = "0xCLASS_OWNER" },
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "Level", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Description=\"Owner\"", csx);
+        Assert.DoesNotContain("Name=\"BP_Owner_C\"", csx);
+        Assert.DoesNotContain("SubsystemCollection", csx);
     }
 
     [Fact]

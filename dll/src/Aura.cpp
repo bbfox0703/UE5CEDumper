@@ -1842,20 +1842,31 @@ bool ForEach(std::function<bool(int32_t idx, uintptr_t obj)> cb) {
 }
 
 uintptr_t FindByName(const std::string& name) {
-    uintptr_t result = 0;
+    // The object whose name, FName number included, is `name` wins: that is how the walker and every search row name
+    // it. Failing that, the first object whose name WITHOUT its number is `name`, so a bare name typed by hand or kept
+    // in a script still finds a numbered object.
+    uintptr_t exact = 0, byBase = 0;
     ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
-        // Read FName from UObject
-        uint32_t nameIndex = 0;
-        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIndex)) return true;
+        int32_t comp = 0, number = 0;
+        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, comp)) return true;
+        Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, number);
 
-        std::string objName = Serie::GetString(nameIndex);
-        if (objName == name) {
-            result = obj;
-            return false; // Stop iteration
+        const std::string base = Serie::GetString(comp);
+        if (number == 0) {
+            if (base != name) return true;
+            exact = obj;
+            return false;
+        }
+        if (!byBase && base == name) byBase = obj;
+        // The numbered form is the base plus a suffix: decode it only when `name` could be it.
+        if (name.size() > base.size() && name.compare(0, base.size(), base) == 0
+            && Serie::GetString(comp, number) == name) {
+            exact = obj;
+            return false;
         }
         return true;
     });
-    return result;
+    return exact ? exact : byBase;
 }
 
 uintptr_t FindByFullName(const std::string& fullName) {
@@ -1875,11 +1886,8 @@ uintptr_t FindByFullName(const std::string& fullName) {
 
     uintptr_t result = 0;
     ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
-        uint32_t nameIndex = 0;
-        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIndex)) return true;
-
-        // Cheap gate first — see above.
-        if (Serie::GetString(nameIndex) != wantLeaf) return true;
+        // Cheap gate first — see above. The leaf of a full name carries the FName number, so this one does too.
+        if (Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME) != wantLeaf) return true;
 
         if (CanonicalizeObjectPath(Ubel::GetFullName(obj)) == wantPath) {
             result = obj;
@@ -1928,11 +1936,8 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
         if (!obj) continue;
         rset.nonNull++;
 
-        // Read object FName.
-        uint32_t nameIndex = 0;
-        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIndex)) continue;
-
-        std::string objName = Serie::GetString(nameIndex);
+        // Object name with its FName number, as the walker shows it; the terms match that string.
+        const std::string objName = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
         if (objName.empty()) continue;
         rset.named++;
 
@@ -1975,6 +1980,45 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
 // TemplateOf with a per-walk memo of the outer-chain half; defined beside TemplateOf.
 static TemplateInfo TemplateOfImpl(uintptr_t obj, std::unordered_map<uintptr_t, uintptr_t>* outerMemo,
                                    const std::string* knownName = nullptr);
+
+SearchResultSet FindObjectsWithOuter(uintptr_t outer, int maxResults) {
+    SearchResultSet rset;
+    if (!outer) return rset;
+    if (maxResults < 1) maxResults = 1;
+    const int32_t count = GetCount();
+    rset.scanned = count;
+    for (int32_t i = 0; i < count; ++i) {
+        if ((i & 0xFFF) == 0 && Tot::Requested()) {
+            Sein::Warn("PIPE:find", "FindObjectsWithOuter: aborted (client gone / shutdown)");
+            rset.aborted = true;
+            break;
+        }
+        const uintptr_t obj = GetByIndex(i);
+        if (!obj) continue;
+        rset.nonNull++;
+        uintptr_t objOuter = 0;
+        if (!Macht::ReadSafe(obj + DynOff::UOBJECT_OUTER, objOuter) || objOuter != outer) continue;
+        // Walk on past the cap so `truncated` is a fact, not a guess: the walk reads one pointer per object.
+        if (static_cast<int>(rset.results.size()) >= maxResults) {
+            rset.truncated = true;
+            continue;
+        }
+        SearchResult sr;
+        sr.addr  = obj;
+        sr.index = i;
+        sr.outer = outer;
+        // With the FName number: siblings of one Outer often differ by nothing else.
+        sr.name = Ubel::GetName(obj);
+        uintptr_t cls = 0;
+        if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) && cls) {
+            sr.classAddr = cls;
+            sr.className = Ubel::GetName(cls);
+        }
+        if (!sr.className.empty()) rset.named++;
+        rset.results.push_back(std::move(sr));
+    }
+    return rset;
+}
 
 SearchResultSet FindInstancesByClass(const std::string& className, bool exactMatch, int maxResults, bool newestFirst, const std::string& nameFilter, const std::vector<std::string>& excludeClasses, bool buildHistogram, bool skipTemplates) {
     SearchResultSet rset;
@@ -2053,12 +2097,10 @@ SearchResultSet FindInstancesByClass(const std::string& className, bool exactMat
             }
         }
 
-        // Read object name (needed for the optional name gate and the result).
-        std::string objName;
-        uint32_t nameIdx = 0;
-        if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) {
-            objName = Serie::GetString(nameIdx);
-        }
+        // Object name with its FName number, as the walker names it: instances of one class often differ by nothing
+        // else, and the name gate below sees the same string, so a name copied from the walker finds its object.
+        // Uncached, unlike Ubel::GetName: a name-only search names the whole pool, and that cache would keep them all.
+        const std::string objName = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
 
         // Object-name gate (case-insensitive substring), when requested.
         if (gateByName) {
@@ -2208,10 +2250,7 @@ SearchResultSet FindInstancesDerivedFrom(const std::string& baseClassName, int m
         }
         if (!isDerived) continue;
 
-        std::string objName;
-        uint32_t nameIdx = 0;
-        if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-            objName = Serie::GetString(nameIdx);
+        const std::string objName = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);   // FName number included
         if (objName.empty()) continue;
         rset.named++;
 
@@ -2278,6 +2317,38 @@ struct InstanceWalk {
     bool preferExact = false;  // a live object of the named class itself before a subclass's met first
     bool skipGarbage = false;  // pass over a destroyed object GC has not collected yet
 };
+
+// [LOG-NOISE-CDO-POLL] 2026-12-11 Some callers ask the same question on every UI poll (the Debug Camera state read
+// behind get_holds, every two seconds). An answer is worth its level the first time and whenever it changes; the same
+// answer again is a DEBUG line, or a Shipping title's CDO-only answer at WARN buries every real warning. Keyed per
+// caller and question, so one caller's repeat never quiets another's first answer.
+using PickLogFn = void (*)(const char*, const char*, ...);
+std::mutex s_pickAnswerMu;
+std::unordered_map<std::string, std::pair<int, uintptr_t>> s_lastPickAnswer;   // answer kind, object
+// An answer kind no UserPick value has: objects of a subclass exist but none answers. It returns None like "not found",
+// and must not read as a repeat of it.
+constexpr int kAnswerSubclassOnly = -1;
+}
+
+// `level` when the answer is new for this caller and question, Sein::Debug when it repeats the last one. Records it.
+static PickLogFn PickLogLevel(PickLogFn level, const InstanceWalk& how, const std::string& className, int answer,
+                              uintptr_t obj) {
+    std::string key = std::string(how.who) + '\x1f' + className + '\x1f' + how.skipOuterOf;
+    std::lock_guard<std::mutex> lk(s_pickAnswerMu);
+    const auto it = s_lastPickAnswer.find(key);
+    if (it != s_lastPickAnswer.end()) {
+        const bool repeats = it->second.first == answer && it->second.second == obj;
+        it->second = { answer, obj };
+        return repeats ? &Sein::Debug : level;
+    }
+    if (s_lastPickAnswer.size() >= Grimoire::AURA_PICK_ANSWER_MEMO_MAX) s_lastPickAnswer.clear();
+    s_lastPickAnswer.emplace(std::move(key), std::make_pair(answer, obj));
+    return level;
+}
+
+static PickLogFn PickLogLevel(PickLogFn level, const InstanceWalk& how, const std::string& className, UserPick pick,
+                              uintptr_t obj) {
+    return PickLogLevel(level, how, className, static_cast<int>(pick), obj);
 }
 
 static std::string LowerAscii(std::string s) {
@@ -2407,9 +2478,7 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
             if (!partial) continue;
         }
 
-        uint32_t nameIdx = 0;
-        if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) continue;
-        const std::string objName = Serie::GetString(nameIdx);
+        const std::string objName = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);   // FName number included
         if (objName.empty()) continue;
         // [INVOKE-NONSTATIC-ON-CDO] A TEMPLATE is never "live": a class-default object, and an archetype -- a CDO's
         // default subobject, which a component-class lookup would otherwise land on, or a Blueprint's component
@@ -2453,7 +2522,8 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
             if (!subLive) { subLive = obj; subLiveCls = cls; }
             continue;
         }
-        Sein::Info("PIPE:find", "%s '%s' -> 0x%llX (%s, class %s)%s", how.who, className.c_str(),
+        PickLogLevel(&Sein::Info, how, className, UserPick::Live, obj)(
+                   "PIPE:find", "%s '%s' -> 0x%llX (%s, class %s)%s", how.who, className.c_str(),
                    static_cast<unsigned long long>(obj), objName.c_str(), Ubel::GetName(cls).c_str(),
                    destroyedNote().c_str());
         r.obj = obj; r.cls = cls; r.pick = UserPick::Live;
@@ -2461,7 +2531,8 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
     }
 
     if (subLive) {
-        Sein::Info("PIPE:find", "%s '%s' -> 0x%llX (%s, class %s): %s%s", how.who, className.c_str(),
+        PickLogLevel(&Sein::Info, how, className, UserPick::Live, subLive)(
+                   "PIPE:find", "%s '%s' -> 0x%llX (%s, class %s): %s%s", how.who, className.c_str(),
                    static_cast<unsigned long long>(subLive), Ubel::GetName(subLive).c_str(),
                    Ubel::GetName(subLiveCls).c_str(),
                    exactPassed ? "an object of the class itself was passed over (a Debug Camera's, or destroyed)"
@@ -2472,25 +2543,30 @@ static UserInstance WalkForInstance(const std::string& className, const Instance
     }
     if (skipped) {
         r.obj = skipped; r.cls = skippedCls; r.pick = UserPick::DebugCameraOwned;
-        Sein::Warn("PIPE:find", "%s '%s' -> 0x%llX (%s): only objects of or owned by a %s were live%s", how.who,
+        PickLogLevel(&Sein::Warn, how, className, r.pick, r.obj)(
+                   "PIPE:find", "%s '%s' -> 0x%llX (%s): only objects of or owned by a %s were live%s", how.who,
                    className.c_str(), static_cast<unsigned long long>(skipped), Ubel::GetName(skipped).c_str(),
                    how.skipOuterOf.c_str(), destroyedNote().c_str());
     } else if (cdo) {
         r.obj = cdo; r.cls = cdoCls; r.pick = UserPick::ClassDefault;
-        Sein::Warn("PIPE:find", "%s '%s' -> only its CDO: 0x%llX%s", how.who, className.c_str(),
+        PickLogLevel(&Sein::Warn, how, className, r.pick, r.obj)(
+                   "PIPE:find", "%s '%s' -> only its CDO: 0x%llX%s", how.who, className.c_str(),
                    static_cast<unsigned long long>(cdo), destroyedNote().c_str());
     } else if (namedSeen) {
-        Sein::Warn("PIPE:find", "%s '%s' -> objects of a subclass exist, but none live and no default object of its own%s",
+        PickLogLevel(&Sein::Warn, how, className, kAnswerSubclassOnly, 0)(
+                   "PIPE:find", "%s '%s' -> objects of a subclass exist, but none live and no default object of its own%s",
                    how.who, className.c_str(), destroyedNote().c_str());
     } else if (partialLive || partialFirst) {
         r.obj = partialLive ? partialLive : partialFirst;
         r.cls = partialLive ? partialLiveCls : partialFirstCls;
         r.pick = partialLive ? UserPick::PartialLive : UserPick::PartialDefault;
-        Sein::Warn("PIPE:find", "%s '%s' -> no class of that name has objects; matched as part of a class name: 0x%llX "
+        PickLogLevel(&Sein::Warn, how, className, r.pick, r.obj)(
+                   "PIPE:find", "%s '%s' -> no class of that name has objects; matched as part of a class name: 0x%llX "
                    "(%s, class %s)%s", how.who, className.c_str(), static_cast<unsigned long long>(r.obj),
                    Ubel::GetName(r.obj).c_str(), Ubel::GetName(r.cls).c_str(), destroyedNote().c_str());
     } else {
-        Sein::Warn("PIPE:find", "%s '%s' -> not found (scanned=%d)%s", how.who, className.c_str(), count,
+        PickLogLevel(&Sein::Warn, how, className, r.pick, r.obj)(
+                   "PIPE:find", "%s '%s' -> not found (scanned=%d)%s", how.who, className.c_str(), count,
                    destroyedNote().c_str());
     }
     return r;
@@ -2655,10 +2731,7 @@ static void FillLookupResult(AddressLookupResult& out, uintptr_t obj, int32_t in
     out.index = index;
     out.offsetFromBase = offsetFromBase;
 
-    uint32_t nameIdx = 0;
-    if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) {
-        out.name = Serie::GetString(nameIdx);
-    }
+    out.name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);   // FName number included, as the walker shows it
     uintptr_t cls = 0;
     if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) && cls) {
         uint32_t clsNameIdx = 0;
@@ -2768,10 +2841,8 @@ AddressLookupResult FindByAddress(uintptr_t addr) {
 
         // Log top candidates for diagnosis
         if (c < 5) {
-            uint32_t nameIdx = 0;
-            std::string name = "(read fail)";
-            if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-                name = Serie::GetString(nameIdx);
+            std::string name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
+            if (name.empty()) name = "(read fail)";
             LOG_INFO("FindByAddress: Candidate #%d: 0x%llX (%s), dist=0x%llX, propsSize=%d, %s",
                      c, static_cast<unsigned long long>(obj), name.c_str(),
                      static_cast<unsigned long long>(dist), propsSize,
@@ -3385,6 +3456,14 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
 
 // Helper: emit one ContainerMatch given a resolved hit. Reads owner name +
 // class name lazily so we only pay that cost when a match is actually found.
+// A search hit's owner: its name as the walker shows it, FName number included, and its class's name.
+static void ReadOwnerNames(uintptr_t obj, uintptr_t cls, std::string& name, std::string& className) {
+    name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
+    uint32_t clsNameIdx = 0;
+    if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
+        className = Serie::GetString(clsNameIdx);
+}
+
 static ContainerMatch BuildMatch(uintptr_t obj, int32_t ownerIndex, uintptr_t cls,
                                   const ContainerCacheEntry& cfe,
                                   uintptr_t dataAddr, int32_t count,
@@ -3393,14 +3472,7 @@ static ContainerMatch BuildMatch(uintptr_t obj, int32_t ownerIndex, uintptr_t cl
     ContainerMatch m;
     m.ownerObj     = obj;
     m.ownerIndex   = ownerIndex;
-
-    uint32_t nameIdx = 0;
-    if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-        m.ownerName = Serie::GetString(nameIdx);
-
-    uint32_t clsNameIdx = 0;
-    if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-        m.ownerClassName = Serie::GetString(clsNameIdx);
+    ReadOwnerNames(obj, cls, m.ownerName, m.ownerClassName);
 
     m.fieldOffset  = cfe.offset;
     m.fieldName    = cfe.name;
@@ -3770,12 +3842,7 @@ std::vector<ContainerMatch> FindInContainersDeep(uintptr_t addr, int32_t maxResu
             ContainerMatch m;
             m.ownerObj   = obj;
             m.ownerIndex = i;
-            uint32_t nameIdx = 0;
-            if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-                m.ownerName = Serie::GetString(nameIdx);
-            uint32_t clsNameIdx = 0;
-            if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-                m.ownerClassName = Serie::GetString(clsNameIdx);
+            ReadOwnerNames(obj, cls, m.ownerName, m.ownerClassName);
 
             const auto& h0 = chain.front();
             m.fieldOffset  = h0.fieldOffset;
@@ -4227,12 +4294,7 @@ static const ClassReferenceMeta& GetClassRefMeta(uintptr_t cls) {
 static void FillRefMatchOwner(ReferenceMatch& m, uintptr_t obj, int32_t idx, uintptr_t cls) {
     m.ownerObj   = obj;
     m.ownerIndex = idx;
-    uint32_t nameIdx = 0;
-    if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx))
-        m.ownerName = Serie::GetString(nameIdx);
-    uint32_t clsNameIdx = 0;
-    if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-        m.ownerClassName = Serie::GetString(clsNameIdx);
+    ReadOwnerNames(obj, cls, m.ownerName, m.ownerClassName);
 }
 
 // Resolve FWeakObjectPtr at `addr` (8 bytes: int32 idx + int32 serial) to
@@ -4925,11 +4987,13 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
 
 // Enumerate every outgoing object-pointer edge of `obj`. For each child,
 // invokes emit(child, fieldOffset, fieldName, fieldType, innerType, elementIndex,
-//              elemStride, elemValueOffset)
+//              elemStride, elemValueOffset, viaHandle)
 // and returns immediately once emit returns true (target found / cap hit).
 // elemStride/elemValueOffset describe a container element's geometry (stride in
 // the Data buffer + the followed pointer's within-element offset) so a Map/Set
 // element hop can be split into container+element CE derefs; 0 for direct edges.
+// viaHandle marks every edge read through ResolveWeakAt: the slot holds a handle,
+// not the child's address, so no forward pointer chain passes through it.
 // Mirrors FindReferencesToUObject's per-object read patterns.
 template <typename EmitFn>
 static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep = false) {
@@ -4953,14 +5017,14 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
         uintptr_t ptr = 0;
         if (!OptionalGateOpen(obj + pfe.offset, pfe.setFlagOffset)
             || !Macht::ReadSafe(obj + pfe.offset, ptr) || !ptr) continue;
-        if (emit(ptr, pfe.offset, pfe.name, pfe.typeName, kEmpty, -1, 0, 0)) return;
+        if (emit(ptr, pfe.offset, pfe.name, pfe.typeName, kEmpty, -1, 0, 0, false)) return;
     }
     // --- Weak/Soft/Lazy single fields (FWeakObjectPtr at field+0) ---
     for (const auto& wpe : meta.weakLikePointers) {
         uintptr_t r = OptionalGateOpen(obj + wpe.offset, wpe.setFlagOffset)
             ? ResolveWeakAt(obj + wpe.offset + wpe.payloadOffset) : 0;
         if (!r) continue;
-        if (emit(r, wpe.offset, wpe.name, wpe.typeName, kEmpty, -1, 0, 0)) return;
+        if (emit(r, wpe.offset, wpe.name, wpe.typeName, kEmpty, -1, 0, 0, true)) return;
     }
     // --- TArray<UObject*> / TArray<UClass*> (8-byte stride) ---
     for (const auto& oae : meta.objectArrays) {
@@ -4972,7 +5036,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             if (!buf[e]) continue;
             // Object/class arrays use the implicit 8-byte pointer stride — the UI
             // hardcodes it, so stride/valueOffset are not carried (0,0).
-            if (emit(buf[e], oae.offset, oae.name, kArrayProp, oae.innerType, e, 0, 0)) return;
+            if (emit(buf[e], oae.offset, oae.name, kArrayProp, oae.innerType, e, 0, 0, false)) return;
         }
     }
     // --- TArray<FScriptInterface> (16-byte stride, ptr at elem+0) ---
@@ -4984,7 +5048,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             if (!Macht::ReadSafe(arr.Data + static_cast<int64_t>(e) * 16, ptr) || !ptr) continue;
             // FScriptInterface is a 16-byte slot with the object pointer at elem+0,
             // so the hop IS splittable: stride 16, value offset 0.
-            if (emit(ptr, iae.offset, iae.name, kArrayProp, kIfaceProp, e, 16, 0)) return;
+            if (emit(ptr, iae.offset, iae.name, kArrayProp, kIfaceProp, e, 16, 0, false)) return;
         }
     }
     // --- TArray<FWeak/Soft/Lazy ObjectPtr> (FWeakObjectPtr at elem+0) ---
@@ -4995,7 +5059,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             uintptr_t r = ResolveWeakAt(arr.Data + static_cast<int64_t>(e) * wae.elemStride
                                         + wae.elemWeakOffset);
             if (!r) continue;
-            if (emit(r, wae.offset, wae.name, kArrayProp, wae.innerType, e, 0, 0)) return;
+            if (emit(r, wae.offset, wae.name, kArrayProp, wae.innerType, e, 0, 0, true)) return;
         }
     }
     // --- TMap<UObject*, V> / TMap<K, UObject*> (allocated slots only) ---
@@ -5008,12 +5072,12 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             if (ome.keyIsObject) {
                 uintptr_t kp = 0;
                 if (Macht::ReadSafe(pair, kp) && kp)
-                    if (emit(kp, ome.offset, ome.name + ".Key", kMapProp, ome.innerLabel, e, ome.pairStride, 0)) return;
+                    if (emit(kp, ome.offset, ome.name + ".Key", kMapProp, ome.innerLabel, e, ome.pairStride, 0, false)) return;
             }
             if (ome.valueIsObject) {
                 uintptr_t vp = 0;
                 if (Macht::ReadSafe(pair + ome.valueOffset, vp) && vp)
-                    if (emit(vp, ome.offset, ome.name + ".Value", kMapProp, ome.innerLabel, e, ome.pairStride, ome.valueOffset)) return;
+                    if (emit(vp, ome.offset, ome.name + ".Value", kMapProp, ome.innerLabel, e, ome.pairStride, ome.valueOffset, false)) return;
             }
         }
     }
@@ -5025,7 +5089,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
             uintptr_t ptr = 0;
             if (!Macht::ReadSafe(sa.Data + static_cast<int64_t>(e) * ose.elemStride, ptr) || !ptr) continue;
-            if (emit(ptr, ose.offset, ose.name, kSetProp, ose.elemTypeName, e, ose.elemStride, 0)) return;
+            if (emit(ptr, ose.offset, ose.name, kSetProp, ose.elemTypeName, e, ose.elemStride, 0, false)) return;
         }
     }
 
@@ -5091,7 +5155,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
                     if (!OptionalGateOpen(structBase + pfe.offset, pfe.setFlagOffset)
                         || !Macht::ReadSafe(structBase + pfe.offset, ptr) || !ptr) continue;
                     if (emit(ptr, cfe.offset, cfe.name + sides[s].suffix,
-                             fieldType, kStructProp, e, cfe.stride, sides[s].within + pfe.offset))
+                             fieldType, kStructProp, e, cfe.stride, sides[s].within + pfe.offset, false))
                         return;
                 }
                 // Weak/soft/lazy single pointers in the element struct.
@@ -5100,7 +5164,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
                         ? ResolveWeakAt(structBase + wpe.offset + wpe.payloadOffset) : 0;
                     if (!r) continue;
                     if (emit(r, cfe.offset, cfe.name + sides[s].suffix,
-                             fieldType, kStructProp, e, cfe.stride, sides[s].within + wpe.offset))
+                             fieldType, kStructProp, e, cfe.stride, sides[s].within + wpe.offset, true))
                         return;
                 }
             }
@@ -5118,7 +5182,7 @@ void CollectOutgoingObjectPtrs(uintptr_t obj, std::vector<OutgoingPtr>& out,
     EnumerateOutgoingObjectPtrs(obj,
         [&](uintptr_t child, int32_t ptrOff, const std::string& ptrName,
             const std::string& ptrType, const std::string& innerType,
-            int32_t elemIdx, int32_t elemStride, int32_t elemValueOffset) -> bool {
+            int32_t elemIdx, int32_t elemStride, int32_t elemValueOffset, bool viaHandle) -> bool {
             OutgoingPtr e;
             e.target          = child;
             e.fieldOffset     = ptrOff;
@@ -5128,6 +5192,7 @@ void CollectOutgoingObjectPtrs(uintptr_t obj, std::vector<OutgoingPtr>& out,
             e.elementIndex    = elemIdx;
             e.elemStride      = elemStride;
             e.elemValueOffset = elemValueOffset;
+            e.viaHandle       = viaHandle;
             out.push_back(std::move(e));
             return out.size() >= static_cast<size_t>(maxEdges);  // stop at the cap
         });
@@ -5224,21 +5289,257 @@ static GraphPathResult RecoverViaWorldLevel(uintptr_t rootWorld, uintptr_t targe
     //     owned component / AttributeSet is a few forward hops away (Related proves
     //     the chain exists). Bounded; if it isn't forward-linked, we still return
     //     the chain to the actor (landing on the owner is useful).
+    //     A CE export re-roots at the actor (the level hops have no offset), so the tail is the chain the user
+    //     gets: raw where one exists.
+    std::string tailRawPass;
+    int32_t     tailSkipped = 0;
     if (actor != target) {
         auto neighborFn = [&](uintptr_t node, auto&& emit) {
             EnumerateOutgoingObjectPtrs(node, std::forward<decltype(emit)>(emit), deep);
         };
-        GraphPathResult tail = BfsShortestObjectPath(actor, target, /*maxDepth*/ 6,
-                                                     /*maxVisited*/ 500000, neighborFn, abortFn);
-        if (tail.found)
+        GraphPathResult tail = BfsPreferRawObjectPath(actor, target, /*maxDepth*/ 6,
+                                                      /*maxVisited*/ 500000, neighborFn, abortFn);
+        if (tail.found) {
             for (auto& s : tail.steps) steps.push_back(std::move(s));
+            tailRawPass = tail.rawPass;
+            tailSkipped = tail.skippedHandleHops;
+        }
     }
 
     res.steps        = std::move(steps);
     res.found        = true;
     res.status       = "ok_via_level";
+    res.rawPass           = tailRawPass;
+    res.skippedHandleHops = tailSkipped;
     res.depthReached = static_cast<int32_t>(res.steps.size());
     return res;
+}
+
+// ============================================================
+// Subsystem collections [LW-SUBSYSTEM-COLLECTION]
+//
+// FSubsystemCollection's TMap<UClass*, USubsystem*> has no UPROPERTY, so the owner's class says nothing about where it
+// is. Its shape says enough: see SubsystemMapSlotsMatch. The scan never needs the FSubsystemCollection's own vtable or
+// its other members, so it finds the map wherever an engine version put it inside the collection.
+// ============================================================
+
+namespace {
+
+// TSparseArray's header, the bytes Macht::ReadTSparseArray reads, for the in-buffer prefilter: the element TArray's
+// Data, Num and Max, then the allocation TBitArray's NumBits. The array ends at FirstFreeIndex / NumFreeIndices.
+constexpr int32_t kSparseDataAt     = 0x00;
+constexpr int32_t kSparseNumAt      = 0x08;
+constexpr int32_t kSparseMaxAt      = 0x0C;
+constexpr int32_t kSparseNumBitsAt  = 0x28;
+constexpr int32_t kSparseArrayBytes = 0x38;
+constexpr int32_t kPtrBytes = static_cast<int32_t>(sizeof(uintptr_t));
+
+// TPair<UClass*, USubsystem*> in its TSetElement: two pointers, the value pointer-aligned after the key.
+int32_t SubsystemValueOffset() { return Macht::ComputeMapValueOffset(kPtrBytes, kPtrBytes, kPtrBytes); }
+int32_t SubsystemPairStride() {
+    return Macht::ComputeSetElementStride(SubsystemValueOffset() + kPtrBytes, kPtrBytes);
+}
+
+// The map's offset per owner class family. A hit is checked against the slots again on every use, so an entry that
+// went stale costs one failed check and a rescan; a refusal is never remembered, because an owner walked before its
+// collection initialised holds an empty map that a later walk would find.
+std::mutex s_subsystemMapMutex;
+std::unordered_map<uintptr_t, int32_t> s_subsystemMapOffset;
+
+template <typename T>
+T ReadAt(const std::vector<uint8_t>& buf, size_t at) {
+    T v{};
+    std::memcpy(&v, buf.data() + at, sizeof v);
+    return v;
+}
+
+// SubsystemMapSlotsMatch with the live reads, and the class verdicts kept for one search.
+bool SlotsAreSubsystemMap(const std::vector<SubsystemSlot>& slots, uintptr_t owner, const std::vector<uintptr_t>& known,
+                          std::unordered_map<uintptr_t, bool>& subsystemClassMemo) {
+    return SubsystemMapSlotsMatch(
+        slots, owner, known,
+        [](uintptr_t obj) { return Ubel::GetClass(obj); },
+        [](uintptr_t obj) { return Ubel::GetOuter(obj); },
+        [&](uintptr_t cls) {
+            const auto it = subsystemClassMemo.find(cls);
+            if (it != subsystemClassMemo.end()) return it->second;
+            const bool is = ClassDerivesFromAny(cls, { Grimoire::SUBSYSTEM_BASE_CLASS });
+            subsystemClassMemo.emplace(cls, is);
+            return is;
+        });
+}
+
+// `slotsOut` takes the slots that passed, so a caller emits exactly what was checked rather than a second read.
+bool SubsystemMapAt(uintptr_t owner, int32_t off, const std::vector<uintptr_t>& known,
+                    std::unordered_map<uintptr_t, bool>& subsystemClassMemo, std::vector<SubsystemSlot>& slotsOut) {
+    Macht::TSparseArrayView sa;
+    std::vector<SubsystemSlot> slots;
+    if (!ReadSubsystemMapSlots(owner, off, sa, slots) || !SlotsAreSubsystemMap(slots, owner, known, subsystemClassMemo))
+        return false;
+    slotsOut = std::move(slots);
+    return true;
+}
+
+// Every 8-aligned offset in the owner class's unreflected bytes whose bytes read as a subsystem map; stops at the
+// second, which already refuses. `quiet` logs a refusal at debug level: a Live Walker walk repeats on every refresh,
+// and an owner with no map would log the same line each time.
+int32_t ScanForSubsystemMap(uintptr_t owner, uintptr_t cls, const std::vector<uintptr_t>& known, bool quiet,
+                            std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
+                            std::vector<SubsystemSlot>& slotsOut) {
+    using LogFn = void (*)(const char*, const char*, ...);
+    const LogFn note = quiet ? &Sein::Debug : &Sein::Info;
+    const LogFn warn = quiet ? &Sein::Debug : &Sein::Warn;
+    const ClassInfo& ci = Ubel::WalkClassEx(cls);
+    if (ci.Address != cls) return -1;   // the class did not walk: there are no holes to name
+    const int32_t start = DynOff::UOBJECT_OUTER + kPtrBytes;
+    const int32_t end = ci.PropertiesSize;
+    if (end - start < kSparseArrayBytes) return -1;
+    if (end > Grimoire::SUBSYSTEM_OWNER_SCAN_MAX_BYTES) {
+        note(LOG_CAT, "SubsystemMap: owner 0x%llX (%s) is 0x%X bytes, past the scan's 0x%X -- not scanned",
+             static_cast<unsigned long long>(owner), ci.Name.c_str(), static_cast<unsigned>(end),
+             static_cast<unsigned>(Grimoire::SUBSYSTEM_OWNER_SCAN_MAX_BYTES));
+        return -1;
+    }
+    std::vector<uint8_t> bytes(static_cast<size_t>(end));
+    if (!Macht::ReadBytesSafe(owner, bytes.data(), bytes.size())) return -1;
+
+    std::vector<int32_t> hits;
+    for (const Ubel::Interval& hole : Ubel::ComputeClassHoles(ci, start, end)) {
+        for (int32_t off = (hole.start + kPtrBytes - 1) & ~(kPtrBytes - 1);
+             off + kSparseArrayBytes <= hole.end && hits.size() < 2; off += kPtrBytes) {
+            const auto at = static_cast<size_t>(off);
+            const uintptr_t data = ReadAt<uintptr_t>(bytes, at + kSparseDataAt);
+            const int32_t num = ReadAt<int32_t>(bytes, at + kSparseNumAt);
+            const int32_t capacity = ReadAt<int32_t>(bytes, at + kSparseMaxAt);
+            const int32_t numBits = ReadAt<int32_t>(bytes, at + kSparseNumBitsAt);
+            if (!Grimoire::IsUserspacePointer(data) || num <= 0 || num > Grimoire::SUBSYSTEM_MAP_MAX_SLOTS ||
+                capacity < num || numBits < num)
+                continue;
+            std::vector<SubsystemSlot> slots;
+            if (SubsystemMapAt(owner, off, known, subsystemClassMemo, slots)) {
+                if (hits.empty()) slotsOut = std::move(slots);
+                hits.push_back(off);
+            }
+        }
+        if (hits.size() >= 2) break;
+    }
+    if (hits.size() == 1) return hits[0];
+    slotsOut.clear();
+    if (hits.empty())
+        note(LOG_CAT, "SubsystemMap: owner 0x%llX (%s): no subsystem map in its unreflected bytes",
+             static_cast<unsigned long long>(owner), ci.Name.c_str());
+    else
+        warn(LOG_CAT, "SubsystemMap: owner 0x%llX (%s): subsystem maps at +0x%X and +0x%X -- refused, no edge",
+             static_cast<unsigned long long>(owner), ci.Name.c_str(), static_cast<unsigned>(hits[0]),
+             static_cast<unsigned>(hits[1]));
+    return -1;
+}
+
+// The offset remembered for `cls`'s family, when the slots at it in `owner` still pass; -1 otherwise, and a remembered
+// offset whose slots fail is forgotten.
+int32_t RememberedSubsystemMap(uintptr_t owner, uintptr_t cls, const std::vector<uintptr_t>& known,
+                               std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
+                               std::vector<SubsystemSlot>& slotsOut) {
+    const uintptr_t key = DynOff::FamilyCacheKey(cls);
+    int32_t cached = -1;
+    {
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        const auto it = s_subsystemMapOffset.find(key);
+        if (it != s_subsystemMapOffset.end()) cached = it->second;
+    }
+    if (cached < 0) return -1;
+    if (SubsystemMapAt(owner, cached, known, subsystemClassMemo, slotsOut)) return cached;
+    std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+    const auto it = s_subsystemMapOffset.find(key);
+    if (it != s_subsystemMapOffset.end() && it->second == cached) s_subsystemMapOffset.erase(it);
+    return -1;
+}
+
+int32_t ScanAndRememberSubsystemMap(uintptr_t owner, uintptr_t cls, const std::vector<uintptr_t>& known, bool quiet,
+                                    std::unordered_map<uintptr_t, bool>& subsystemClassMemo,
+                                    std::vector<SubsystemSlot>& slotsOut) {
+    const int32_t found = ScanForSubsystemMap(owner, cls, known, quiet, subsystemClassMemo, slotsOut);
+    if (found >= 0) {
+        std::lock_guard<std::mutex> lk(s_subsystemMapMutex);
+        s_subsystemMapOffset[DynOff::FamilyCacheKey(cls)] = found;
+    }
+    return found;
+}
+
+// FindSubsystemMapOffset, with the slots that passed at the answer.
+int32_t LocateSubsystemMap(uintptr_t owner, const std::vector<uintptr_t>& known, std::vector<SubsystemSlot>& slotsOut) {
+    slotsOut.clear();
+    if (!owner) return -1;
+    const uintptr_t cls = Ubel::GetClass(owner);
+    if (!cls) return -1;
+    std::unordered_map<uintptr_t, bool> subsystemClassMemo;
+    const int32_t remembered = RememberedSubsystemMap(owner, cls, known, subsystemClassMemo, slotsOut);
+    if (remembered >= 0) return remembered;
+    return ScanAndRememberSubsystemMap(owner, cls, known, /*quiet*/ false, subsystemClassMemo, slotsOut);
+}
+
+}  // namespace
+
+bool ReadSubsystemMapSlots(uintptr_t owner, int32_t off, Macht::TSparseArrayView& sa,
+                           std::vector<SubsystemSlot>& out) {
+    out.clear();
+    sa = {};
+    if (!owner || off < 0) return false;
+    if (!Macht::ReadTSparseArray(owner + static_cast<uintptr_t>(off), sa) || !sa.Data || sa.MaxIndex <= 0 ||
+        sa.MaxIndex > Grimoire::SUBSYSTEM_MAP_MAX_SLOTS)
+        return false;
+    const int32_t stride = SubsystemPairStride();
+    const int32_t valueAt = SubsystemValueOffset();
+    std::vector<uint8_t> elems(static_cast<size_t>(sa.MaxIndex) * static_cast<size_t>(stride));
+    if (!Macht::ReadBytesSafe(sa.Data, elems.data(), elems.size())) return false;
+    for (int32_t i = 0; i < sa.MaxIndex; ++i) {
+        if (!Macht::IsSparseIndexAllocated(sa, i)) continue;
+        const size_t pair = static_cast<size_t>(i) * static_cast<size_t>(stride);
+        out.push_back(SubsystemSlot{ i, ReadAt<uintptr_t>(elems, pair),
+                                     ReadAt<uintptr_t>(elems, pair + static_cast<size_t>(valueAt)) });
+    }
+    return true;
+}
+
+int32_t FindSubsystemMapOffset(uintptr_t owner, const std::vector<uintptr_t>& known) {
+    std::vector<SubsystemSlot> slots;
+    return LocateSubsystemMap(owner, known, slots);
+}
+
+int32_t SubsystemMapOffsetFor(uintptr_t instance, uintptr_t cls) {
+    if (!instance || !cls) return -1;
+    std::unordered_map<uintptr_t, bool> subsystemClassMemo;
+    std::vector<SubsystemSlot> slots;
+    const int32_t remembered = RememberedSubsystemMap(instance, cls, /*known*/ {}, subsystemClassMemo, slots);
+    if (remembered >= 0) return remembered;
+    static const std::unordered_set<std::string> kOwnerBases(std::begin(Grimoire::SUBSYSTEM_OWNER_BASES),
+                                                             std::end(Grimoire::SUBSYSTEM_OWNER_BASES));
+    if (!ClassDerivesFromAny(cls, kOwnerBases)) return -1;
+    return ScanAndRememberSubsystemMap(instance, cls, /*known*/ {}, /*quiet*/ true, subsystemClassMemo, slots);
+}
+
+int32_t SubsystemMapPairStride() { return SubsystemPairStride(); }
+int32_t SubsystemMapValueOffset() { return SubsystemValueOffset(); }
+
+// The owner's subsystems as Locate edges, ahead of its reflected ones: the BFS keeps the first edge that reaches a
+// node, and this edge is a raw pointer chain, where a reflected weak field to the same subsystem is a handle. Each
+// edge has the shape of a reflected TMap value step, so the path JSON and its readers need nothing new. The slots
+// emitted are the ones the shape check just passed, every one a subsystem keyed by its class and outered to `owner`.
+// True when `emit` asked to stop.
+template <typename EmitFn>
+static bool EmitSubsystemMapEdges(uintptr_t owner, const std::vector<uintptr_t>& known, EmitFn&& emit) {
+    std::vector<SubsystemSlot> slots;
+    const int32_t off = LocateSubsystemMap(owner, known, slots);
+    if (off < 0) return false;
+    static const std::string kField = std::string(Grimoire::SUBSYSTEM_MAP_FIELD) + ".Value";
+    static const std::string kMapProp = "MapProperty";
+    static const std::string kInner = "ClassProperty → ObjectProperty";
+    const int32_t stride = SubsystemPairStride();
+    const int32_t valueAt = SubsystemValueOffset();
+    for (const SubsystemSlot& s : slots) {
+        if (emit(s.value, off, kField, kMapProp, kInner, s.index, stride, valueAt, false)) return true;
+    }
+    return false;
 }
 
 GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
@@ -5262,12 +5563,33 @@ GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
                       std::chrono::steady_clock::now() - t0).count();
         return dt > deadlineMs;
     };
+
+    // [LW-SUBSYSTEM-COLLECTION] Every object that owns a subsystem, with all the subsystems outered to it: a candidate
+    // map must hold one of them. All, not the first: a subsystem removed from its collection but not yet collected
+    // keeps its Outer, and a reused low GObjects index can put it ahead of the live ones. Taken from the subsystems'
+    // Outers, so any owner counts -- a game's own object that embeds a collection as much as the engine's World or
+    // GameInstance. A pass cut short indexes what it saw.
+    std::unordered_map<uintptr_t, std::vector<uintptr_t>> subsystemOwners;
+    {
+        const SearchResultSet subs =
+            FindInstancesDerivedFrom(Grimoire::SUBSYSTEM_BASE_CLASS, Grimoire::SUBSYSTEM_INDEX_MAX);
+        for (const auto& s : subs.results)
+            if (s.addr && s.outer) subsystemOwners[s.outer].push_back(s.addr);
+        LOG_INFO("FindObjectGraphPath: subsystem owners=%d subsystems=%d%s",
+                 static_cast<int>(subsystemOwners.size()), static_cast<int>(subs.results.size()),
+                 subs.aborted ? " (pass cut short)" : subs.truncated ? " (capped)" : "");
+    }
+
     auto neighborFn = [&](uintptr_t node, auto&& emit) {
+        const auto owner = subsystemOwners.find(node);
+        if (owner != subsystemOwners.end() && EmitSubsystemMapEdges(node, owner->second, emit)) return;
         EnumerateOutgoingObjectPtrs(node, std::forward<decltype(emit)>(emit), deep);
     };
 
-    res = BfsShortestObjectPath(rootObj, targetObj, maxDepth, kMaxVisited,
-                                neighborFn, abortFn);
+    // [LOCATE-PREFER-RAW-PATH] A handle path is shortest but Cheat Engine cannot follow it; a raw one within the same
+    // depth replaces it.
+    res = BfsPreferRawObjectPath(rootObj, targetObj, maxDepth, kMaxVisited,
+                                 neighborFn, abortFn);
 
     auto dt = std::chrono::duration_cast<std::chrono::milliseconds>(
                   std::chrono::steady_clock::now() - t0).count();
@@ -5300,9 +5622,10 @@ GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
         st.toClassName = cls ? Ubel::GetName(cls) : "";
     }
 
-    LOG_INFO("FindObjectGraphPath: %s — %d hop(s), visited %d, %lld ms%s",
+    LOG_INFO("FindObjectGraphPath: %s — %d hop(s), visited %d, %lld ms%s%s%s",
              res.status.c_str(), res.depthReached, res.visited,
-             static_cast<long long>(dt), res.found ? "" : " (no path)");
+             static_cast<long long>(dt), res.found ? "" : " (no path)",
+             res.rawPass.empty() ? "" : ", raw pass ", res.rawPass.c_str());
     return res;
 }
 
@@ -9981,7 +10304,8 @@ void AppendOwnedSubObjectLeaves(uintptr_t actor, bool wantByte,
         EnumerateOutgoingObjectPtrs(cur.obj,
             [&](uintptr_t child, int32_t /*ptrOff*/, const std::string& ptrName,
                 const std::string& /*ptrType*/, const std::string& /*innerType*/,
-                int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/) -> bool {
+                int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/,
+                bool /*viaHandle*/) -> bool {
                 if (leaves.size() >= leafCap || subCount >= kMaxOwnedSubs) return true;  // stop
                 if (!child || seen.count(child)) return false;
                 if (!IsOwnedBy(child, actor, /*maxHops*/ kMaxOwnDepth)) return false;
@@ -10155,7 +10479,8 @@ std::vector<RelatedObject> GetRelatedObjects(uintptr_t target, int32_t maxResult
         EnumerateOutgoingObjectPtrs(cur.obj,
             [&](uintptr_t child, int32_t ptrOff, const std::string& ptrName,
                 const std::string& /*ptrType*/, const std::string& /*innerType*/,
-                int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/) -> bool {
+                int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/,
+                bool /*viaHandle*/) -> bool {
                 // Bound REJECTED iterations too (a huge non-owned container would
                 // otherwise spin without ever advancing the add-caps).
                 if (++visited > kMaxVisited) { st.visitCapHit = true; return true; }   // stop enumerating
