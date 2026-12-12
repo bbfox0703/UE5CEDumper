@@ -14,9 +14,9 @@ WHAT IT PROVES, per run, for every object of tools/ue-sample/subsystem-chain-fix
   3. With --runs 2 (the default with --exe), the game is closed and started again and each subsystem's element
      index must be the same: the exported chain bakes that index.
 
-THE ONE PATH THAT DEPENDS ON THE DESIGN STEP. DeepLedger is reachable by a handle in 2 steps (the world subsystem's
-OnPing binding) and by raw pointers in 4. Locate takes the shortest today, so --deep-expect defaults to `handle`;
-`[LOCATE-PREFER-RAW-PATH]` is the change that makes it `raw`, and flips the default with it.
+THE ONE PATH THAT DEPENDS ON A DESIGN CHOICE. DeepLedger is reachable by a handle in 2 steps (the world subsystem's
+OnPing binding) and by raw pointers in 4. `[LOCATE-PREFER-RAW-PATH]` makes Locate answer the raw path, so
+--deep-expect defaults to `raw`; `handle` is what a DLL without that change answers.
 
 WHY THE CONSTANTS LIVE HERE AND IN THE FIXTURE HEADER. The fixture's C++ cannot import Python and this rig must
 not read a machine path; `--self-test` pins this side, and a run against a package pins the other.
@@ -320,7 +320,7 @@ def main():
     ap.add_argument("--runs", type=int, default=2, help="with --exe: game starts (default 2, to check the index)")
     ap.add_argument("--dll", help="with --exe: the DLL to inject (default: inject.py's, dist/UE5Dumper.dll)")
     ap.add_argument("--boot-wait", type=float, default=20.0, help="with --exe: seconds before injecting")
-    ap.add_argument("--deep-expect", choices=("handle", "raw"), default="handle",
+    ap.add_argument("--deep-expect", choices=("handle", "raw"), default="raw",
                     help="the step shape expected for DeepLedger (see the module docstring)")
     ap.add_argument("--game-arg", action="append", default=[], help="extra command-line argument for the game")
     a = ap.parse_args()
