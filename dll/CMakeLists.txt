@@ -760,6 +760,20 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(dunste_fly_test)
     target_link_libraries(dunste_fly_test PRIVATE ue5_testcore)
 
+    # ---- hemmung_time_test: Time Dilation (Hemmung.cpp) over a fake world --------------------------------------------
+    add_executable(hemmung_time_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/hemmung_time_test.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Hemmung.cpp
+    )
+    if(MSVC)
+        set_property(TARGET hemmung_time_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(hemmung_time_test PRIVATE /utf-8 /W3 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(hemmung_time_test)
+    target_link_libraries(hemmung_time_test PRIVATE ue5_testcore)
+
     # ---- mimic_mailbox_test: the Cheat Engine mailbox (Mimic.cpp), one command at a time against fake modules ------
     # It #includes Mimic.cpp to reach ServeOne and the handlers, and fakes what Mimic dispatches to (the Frieren C ABI,
     # Wirbel, Grausam, Schlacht, ...); the core it reaches is ue5_testcore.

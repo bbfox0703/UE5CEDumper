@@ -1337,6 +1337,11 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # hemmung_time_test compiles Hemmung.cpp (Time Dilation) against ue5_testcore and drives it over a fake world.
+    if (-not (Invoke-CppSelfTest -TargetName "hemmung_time_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # mimic_mailbox_test #includes Mimic.cpp (the CE Lua mailbox) and serves commands into a mailbox in its own
     # memory, with the C ABI and the gameplay modules it calls faked.
     if (-not (Invoke-CppSelfTest -TargetName "mimic_mailbox_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
