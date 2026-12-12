@@ -5469,6 +5469,8 @@ static uintptr_t g_cSubsystem = 0, g_cMainSub = 0, g_cProgSub = 0, g_cAuxSub = 0
 // the scan, and every candidate it sees, runs.
 static uintptr_t g_cSsKeepM = 0, g_ssKeepM = 0, g_ssMainM = 0, g_ssGhostM = 0;
 static uintptr_t g_cSsKeepN = 0, g_cSsEntry = 0, g_ssKeepN = 0, g_ssMainN = 0, g_ssEntryN = 0;
+static uintptr_t g_cSsKeepR = 0, g_ssKeepR = 0, g_ssKeepR0 = 0, g_ssMainR = 0, g_ssMainR0 = 0;
+constexpr const char* kSsReflMap = "Registry";   // KeepR's reflected TMap<UClass*, USubsystem*>
 static uintptr_t g_ssWorldA = 0, g_ssWorldA0 = 0, g_ssWorldB = 0, g_ssWorldC = 0, g_ssWorldD1 = 0, g_ssWorldD2 = 0,
                  g_ssWorldE = 0, g_ssWorldF = 0, g_ssWorldH = 0, g_ssWorldH0 = 0, g_ssWorldI = 0, g_ssWorldJ = 0,
                  g_ssGiI = 0, g_ssOther = 0, g_ssWorkshopK = 0, g_ssRawK = 0, g_ssWorldL = 0;
@@ -5484,7 +5486,8 @@ static uintptr_t g_ssBufA[3 * kSsSlotWords], g_ssBufB[kSsSlotWords], g_ssBufC[3 
     g_ssBufE[kSsSlotWords], g_ssBufF1[kSsSlotWords], g_ssBufF2[kSsSlotWords], g_ssBufH[kSsSlotWords],
     g_ssBufI[(kSsGiProg + 1) * kSsSlotWords], g_ssBufJ[kSsBigSlots * kSsSlotWords], g_ssBufK[kSsSlotWords],
     g_ssBufRaw[kSsSlotWords], g_ssBufL[kSsSlotWords], g_ssBufM[kSsSlotWords], g_ssBufMx[kSsSlotWords],
-    g_ssBufN[kSsSlotWords], g_ssBufNx[2 * kSsSlotWords];
+    g_ssBufN[kSsSlotWords], g_ssBufNx[2 * kSsSlotWords], g_ssBufR[kSsSlotWords], g_ssBufRr[kSsSlotWords],
+    g_ssBufR0r[kSsSlotWords];
 static uintptr_t g_ssArrMapBuf[static_cast<size_t>(kSsArrStride) / sizeof(uintptr_t)];
 static uintptr_t g_ssArrBufE[1];
 static uint32_t g_ssBitsJ[(kSsBigSlots + 31) / 32];   // the heap allocation words: what the map really holds
@@ -5567,6 +5570,16 @@ static void BuildSubsysWorld() {
     // Keyed by its own class and outered to Keep_SN, as a subsystem is -- but its class derives from no Subsystem.
     g_cSsEntry = FxClass("RegistryEntry", g_cObject, kUObjectHeaderBytes);
     g_ssEntryN = FxObj(g_cSsEntry, "Entry_SN", g_ssKeepN);
+    // A reflected map of the same shape as a collection's: its bytes are an edge already, and no hole.
+    {
+        const uintptr_t mapField = FxField(kMapProperty, kSsReflMap, kSsAt100, kSparseSetBytes);
+        FxPut64(mapField, DynOff::FSTRUCTPROP_STRUCT, FxClassPropF("Registry_Key", 0));
+        FxPut64(mapField, DynOff::FSTRUCTPROP_STRUCT + kPtrBytes, FxObjF(kSsReflMap, 0));
+        g_cSsKeepR = FxClass("KeepR", g_cObject, kSsOwnerBytes);
+        FxSetProps(g_cSsKeepR, mapField);
+    }
+    g_ssKeepR = FxObjBig(g_cSsKeepR, "Keep_SR");
+    g_ssKeepR0 = FxObjBig(g_cSsKeepR, "Keep_SR0");
 
     // Stale_SL first of all, so a subsystem that left World_SL's collection is the first of the World's subsystems in
     // GObjects order -- as a freed index that a later object reused puts it: (l). Then every owner's live subsystems,
@@ -5576,6 +5589,8 @@ static void BuildSubsysWorld() {
     g_ssMainL = SsSub(g_cMainSub, "Main_SL", g_ssWorldL);
     g_ssMainM = SsSub(g_cMainSub, "Main_SM", g_ssKeepM);
     g_ssMainN = SsSub(g_cMainSub, "Main_SN", g_ssKeepN);
+    g_ssMainR = SsSub(g_cMainSub, "Main_SR", g_ssKeepR);
+    g_ssMainR0 = SsSub(g_cMainSub, "Main_SR0", g_ssKeepR0);
     g_ssAuxA = SsSub(g_cAuxSub, "Aux_SA", g_ssWorldA);
     g_ssProgA = SsSub(g_cProgSub, "Prog_SA", g_ssWorldA);
     g_ssMainA = SsSub(g_cMainSub, "Main_SA", g_ssWorldA);
@@ -5659,6 +5674,11 @@ static void BuildSubsysWorld() {
     DefSsMap(g_ssKeepN, kSsAt100, g_ssBufN, 1, { { 0, g_cMainSub, g_ssMainN } }, 0b1u);
     DefSsMap(g_ssKeepN, kSsAt300, g_ssBufNx, 2, { { 0, g_cMainSub, g_ssMainN }, { 1, g_cSsEntry, g_ssEntryN } },
              0b11u);
+    // (o) Keep_SR: the collection's map at 0x300, and the reflected 'Registry' at 0x100 holding the same subsystem.
+    // Keep_SR0: the reflected map alone.
+    DefSsMap(g_ssKeepR, kSsAt300, g_ssBufR, 1, { { 0, g_cMainSub, g_ssMainR } }, 0b1u);
+    DefSsMap(g_ssKeepR, kSsAt100, g_ssBufRr, 1, { { 0, g_cMainSub, g_ssMainR } }, 0b1u);
+    DefSsMap(g_ssKeepR0, kSsAt100, g_ssBufR0r, 1, { { 0, g_cMainSub, g_ssMainR0 } }, 0b1u);
 
     FxSnapshotHeaders();
     FxSnapshotClasses();
@@ -5865,6 +5885,24 @@ static void SubsystemEdges() {
         check("EDGE.SUBSYS (n) ⭐: a registry at 0x300 whose slot 1 keys Entry_SN by its class RegistryEntry, no "
               "subsystem class, is passed over -- Keep_SN reaches Main_SN through the map at 0x100, element 0",
               SsOneMapStep(r, g_ssMainN, kSsAt100, 0), SsPathStr(r));
+    }
+    // (o) the scan reads the owner's unreflected bytes only: a reflected TMap of subsystems is an edge already, and
+    // seen as a candidate it would make two maps, which refuses.
+    {
+        SsBegin();
+        const auto r = SsLocate(g_ssKeepR, g_ssMainR);
+        check("EDGE.SUBSYS (o) ⭐: Keep_SR's reflected 'Registry' at 0x100 is no candidate -- Keep_SR reaches Main_SR "
+              "through the collection's map at 0x300, element 0",
+              SsOneMapStep(r, g_ssMainR, kSsAt300, 0), SsPathStr(r));
+        SsBegin();
+        const auto refl = SsLocate(g_ssKeepR0, g_ssMainR0);
+        check("EDGE.SUBSYS (o) control: Keep_SR0's reflected 'Registry' alone reads as a map -- Main_SR0 is its "
+              "element 0, a reflected step",
+              refl.found && refl.steps.size() == 1u && refl.steps[0].toObj == g_ssMainR0 &&
+                  refl.steps[0].fieldName == std::string(kSsReflMap) + ".Value" &&
+                  refl.steps[0].fieldOffset == kSsAt100 && refl.steps[0].elementIndex == 0 &&
+                  refl.steps[0].elemStride == kSsStride && refl.steps[0].elemValueOffset == kSsValueAt,
+              SsPathStr(refl));
     }
 }
 
