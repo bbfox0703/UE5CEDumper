@@ -4795,10 +4795,12 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     if (idx == null) return null;
                     var hop = ResolveContainerElementHop(pendingContainer, idx.Value, c.FieldName, c.TargetClassName);
                     // The class search refuses a map the user's Array Limit listed only in part. One walk at the map's
-                    // own size lists it whole, unless no walk can: the DLL lists at most MaxWalkArrayLimit.
+                    // own size lists it whole, unless no walk can: the DLL lists at most MaxWalkArrayLimit. A list
+                    // shorter than the limit was not cut by it (the pairs are withheld), so a bigger one lists no more.
                     if (hop == null && pendingContainerCrumb != null
                         && ClassSearchNeedsTheWholeMap(pendingContainer, idx.Value, c.FieldName, c.TargetClassName)
                         && pendingContainer.MapCount > ArrayLimit
+                        && (pendingContainer.MapElements?.Count ?? 0) >= ArrayLimit
                         && pendingContainer.MapCount <= Constants.MaxWalkArrayLimit)
                     {
                         var whole = await _dump.WalkInstanceAsync(curAddr, curClassAddr,
@@ -4807,7 +4809,12 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                         if (wholeMap != null)
                         {
                             hop = ResolveContainerElementHop(wholeMap, idx.Value, c.FieldName, c.TargetClassName);
-                            if (hop != null) pendingContainer = wholeMap;
+                            if (hop != null)
+                            {
+                                pendingContainer = wholeMap;
+                                // Back onto the container lists what its crumb holds: the map the element was found in.
+                                if (rebuilt[^1].IsContainerView) rebuilt[^1].ContainerField = wholeMap;
+                            }
                         }
                     }
                     if (hop == null) return null;
