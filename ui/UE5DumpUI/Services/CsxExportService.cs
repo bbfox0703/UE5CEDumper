@@ -990,7 +990,7 @@ public static class CsxExportService
     /// <summary>
     /// Escape special XML characters.
     /// </summary>
-    private static string EscapeXml(string text)
+    internal static string EscapeXml(string text)
     {
         return text
             .Replace("&", "&amp;")

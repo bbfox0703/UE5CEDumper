@@ -851,12 +851,18 @@ public sealed class AobMakerBridgeService : IAobMakerBridge, IDisposable
         return JsonSerializer.Deserialize(json, AobMakerJsonContext.Default.AobMakerMessage);
     }
 
+    /// <summary>The bytes <see cref="WriteMessageAsync"/> sends after the length prefix.</summary>
+    internal static byte[] EncodeMessage(AobMakerMessage message)
+    {
+        var json = JsonSerializer.Serialize(message, AobMakerJsonContext.Relaxed.AobMakerMessage);
+        return Encoding.UTF8.GetBytes(json);
+    }
+
     private static async Task WriteMessageAsync(Stream stream, AobMakerMessage message, CancellationToken ct)
     {
         // Relaxed encoder: quotes and non-ASCII go as UTF-8, not \uXXXX. The plugin's C++ parser has decoded \uXXXX
         // since AOBMaker 3ac12c2 (2026-03-05), so this is no longer required; it keeps plugins older than that working.
-        var json = JsonSerializer.Serialize(message, AobMakerJsonContext.Relaxed.AobMakerMessage);
-        var payload = Encoding.UTF8.GetBytes(json);
+        var payload = EncodeMessage(message);
         // The pre-flight size check (teleport-coord-library-spec.md §10, item 6). AOBMaker rejects a length prefix over
         // this cap, and a plugin from before AOBMaker's oversize reply hangs up WITHOUT replying -- so an
         // oversized request would come back as a broken pipe or a timeout, read as "AOBMaker not connected". Refused here,
