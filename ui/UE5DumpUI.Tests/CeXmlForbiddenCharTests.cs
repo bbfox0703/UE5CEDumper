@@ -76,12 +76,30 @@ public class CeXmlForbiddenCharTests
     [InlineData("Key\u001FX", "Key\\u001FX")]
     [InlineData("Key￾X", "Key\\uFFFEX")]
     [InlineData("Key￿X", "Key\\uFFFFX")]
-    [InlineData("Key\uD800X", "Key\\uD800X")]
-    [InlineData("Key\uDC00X", "Key\\uDC00X")]
-    [InlineData("\uD800", "\\uD800")]
-    [InlineData("A\uDC00\uD800B", "A\\uDC00\\uD800B")]
     public void Each_forbidden_character_becomes_its_code(string input, string expected)
         => Assert.Equal(expected, CeTextSafety.MakeXmlSafe(input));
+
+    // A theory argument travels as UTF-8, where half a surrogate pair turns into U+FFFD: these take the code unit.
+    [Theory]
+    [InlineData(0xD800)]
+    [InlineData(0xDBFF)]
+    [InlineData(0xDC00)]
+    [InlineData(0xDFFF)]
+    public void A_lone_surrogate_becomes_its_code(int unit)
+    {
+        string code = "\\u" + unit.ToString("X4");
+        Assert.Equal("Key" + code + "X", CeTextSafety.MakeXmlSafe("Key" + (char)unit + "X"));
+        Assert.Equal(code, CeTextSafety.MakeXmlSafe(((char)unit).ToString()));
+        Assert.Equal("X" + code, CeTextSafety.MakeXmlSafe("X" + (char)unit));
+    }
+
+    [Fact]
+    public void A_pair_in_the_wrong_order_is_two_lone_halves()
+        => Assert.Equal("A\\uDC00\\uD800B", CeTextSafety.MakeXmlSafe("A\uDC00\uD800B"));
+
+    [Fact]
+    public void A_pair_beside_a_lone_half_keeps_the_pair()
+        => Assert.Equal("\U0001F600\\uD800", CeTextSafety.MakeXmlSafe("\U0001F600\uD800"));
 
     [Theory]
     [InlineData("plain text")]
@@ -97,12 +115,13 @@ public class CeXmlForbiddenCharTests
     // ----- the CE XML export --------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData(Bell, "Key\\u0007Bell")]
-    [InlineData(NonChar, "Key\\uFFFEEnd")]
-    [InlineData(LoneHigh, "Key\\uD800End")]
-    [InlineData(LoneLow, "Key\\uDC00End")]
-    public void A_map_key_with_a_forbidden_character_yields_a_table_that_parses(string key, string shown)
+    [InlineData(0, "Key\\u0007Bell")]
+    [InlineData(1, "Key\\uFFFEEnd")]
+    [InlineData(2, "Key\\uD800End")]
+    [InlineData(3, "Key\\uDC00End")]
+    public void A_map_key_with_a_forbidden_character_yields_a_table_that_parses(int which, string shown)
     {
+        string key = new[] { Bell, NonChar, LoneHigh, LoneLow }[which];
         var doc = XDocument.Parse(Xml(MapWithKey(key)));
         Assert.Contains(doc.Descendants("Description").Select(d => d.Value), v => v.Contains(shown));
     }
@@ -121,6 +140,20 @@ public class CeXmlForbiddenCharTests
         var xml = CeXmlExportService.GenerateHierarchicalXml("\"Game.exe\"+1000", "MyObj",
             new List<UE5DumpUI.ViewModels.BreadcrumbItem>(), new[] { MapWithKey(LoneHigh) });
         Assert.NotNull(XDocument.Parse(xml).Root);
+    }
+
+    [Fact]
+    public void A_step_name_in_the_GWorld_walk_script_s_comments_yields_a_table_that_parses()
+    {
+        var spine = new List<UE5DumpUI.ViewModels.BreadcrumbItem>
+        {
+            new() { Address = "0x1000", Label = "GWorld", FieldName = "GWorld" },
+            new() { Address = "0x2000", Label = Bell, FieldName = Bell, FieldOffset = 0x30, IsPointerDeref = true },
+        };
+        var xml = CeXmlExportService.GenerateGWorldWalkedSymbolXml("S", spine, useAob: false,
+            aob: "", aobPos: 0, aobLen: 0, gworldSlotAddr: "0x7FF600001000");
+        var script = XDocument.Parse(xml).Descendants("AssemblerScript").First().Value;
+        Assert.Contains("Key\\u0007Bell", script);
     }
 
     // ----- the other table writers ----------------------------------------------------------------------------------
@@ -188,10 +221,17 @@ public class CeXmlForbiddenCharTests
     [InlineData("a\u0000b", "a\\000b")]
     [InlineData("a￾b", "a\\u{FFFE}b")]
     [InlineData("a￿b", "a\\u{FFFF}b")]
-    [InlineData("a\uD800b", "a\\u{FFFD}b")]
-    [InlineData("a\uDC00b", "a\\u{FFFD}b")]
     public void A_lua_literal_carries_no_forbidden_character(string input, string expected)
         => Assert.Equal(expected, CeLuaHygiene.EscapeLuaString(input));
+
+    [Theory]
+    [InlineData(0xD800)]
+    [InlineData(0xDC00)]
+    public void A_lua_literal_spells_a_lone_surrogate_as_the_replacement_character(int unit)
+    {
+        Assert.Equal("a\\u{FFFD}b", CeLuaHygiene.EscapeLuaString("a" + (char)unit + "b"));
+        Assert.Equal("a\\u{FFFD}", CeLuaHygiene.EscapeLuaString("a" + (char)unit));
+    }
 
     [Fact]
     public void A_lua_literal_keeps_a_surrogate_pair()

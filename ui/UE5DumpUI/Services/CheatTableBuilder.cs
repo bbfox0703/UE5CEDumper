@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Linq;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 
 namespace UE5DumpUI.Services;
@@ -261,6 +262,7 @@ public static class CheatTableBuilder
     internal static string EscapeXml(string s)
     {
         if (string.IsNullOrEmpty(s)) return s;
+        s = CeTextSafety.MakeXmlSafe(s);
         var sb = new StringBuilder(s.Length + 16);
         foreach (var c in s)
         {

@@ -409,7 +409,19 @@ public static class CeLuaHygiene
                     sb.Append(j < s.Length && s[j] == ']' ? "\\093" : "]");
                     break;
                 }
-                default: sb.Append(c); break;
+                // [CE-XML-FORBIDDEN-CHARS] A character XML forbids is spelled as an escape, so the script survives
+                // the table it is stored in: raw, the XML layer would make it a \\uXXXX that Lua 5.3 refuses.
+                case < ' ': sb.Append('\\').Append(((int)c).ToString("D3", System.Globalization.CultureInfo.InvariantCulture)); break;
+                case '\uFFFE': sb.Append("\\u{FFFE}"); break;
+                case '\uFFFF': sb.Append("\\u{FFFF}"); break;
+                default:
+                    if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]))
+                        sb.Append(c).Append(s[++i]);
+                    else if (char.IsSurrogate(c))
+                        sb.Append("\\u{FFFD}");   // half a pair is no character; UTF-8 would carry U+FFFD anyway
+                    else
+                        sb.Append(c);
+                    break;
             }
         }
         return sb.ToString();

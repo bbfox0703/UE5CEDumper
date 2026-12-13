@@ -1927,7 +1927,7 @@ public static class CeXmlExportService
     /// &amp;/&lt;/&gt; (CE un-escapes them back before Lua sees the text).</summary>
     private static string SanitizeLuaComment(string? s)
         => string.IsNullOrEmpty(s) ? ""
-            : s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+            : CeTextSafety.MakeXmlSafe(s).Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
                .Replace("\r", " ").Replace("\n", " ");
 
     // ========================================
@@ -4228,7 +4228,7 @@ public static class CeXmlExportService
     /// already safe is a no-op, so there is no reason to be selective.</para>
     /// </summary>
     private static string EscapeXmlContent(string s)
-        => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+        => CeTextSafety.MakeXmlSafe(s).Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     /// <summary>
     /// Ensure a DropDownList parent Description is unique.
