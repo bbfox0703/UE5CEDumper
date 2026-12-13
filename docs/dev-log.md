@@ -29,6 +29,23 @@ builds ≤696 in
 
 -----
 
+## 2026-12-13 (build 3798) — A game string with a character XML forbids no longer breaks a copied CE table `[CE-XML-FORBIDDEN-CHARS]`
+
+- **What changes:** a TMap key, a DataTable row name or any other game text holding a character XML 1.0 forbids
+  (a control character other than tab and line breaks, U+FFFE, U+FFFF, half a surrogate pair) is written as the
+  text `\uXXXX` in Copy CE XML, Copy CE Field, the cheat tables, the Structure Dissect export and the records
+  pushed to the AOBMaker plugin. Before, one such character made the whole copied table unreadable to Cheat
+  Engine, and Cheat Engine 7.7 cut a saved table short at it. In a generated script's text, the same character is
+  a Lua escape, so the script still runs.
+- **From:** discrete-public's 2026-12-13 export work, weighed item by item; the rest is the todo row
+  `[CEXML-DISCRETE-PORT-2026-12-13]`.
+- **Tests:** red, then green; `CeXmlForbiddenCharTests` (a parse of each writer's output, the push's encoding,
+  the Lua literal run on CE's Lua 5.3); 16 negative controls, each undoing one wiring or one rule, all detected; C# 8662 (1 skipped).
+- **Not verified:** in Cheat Engine.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.7 MB.
+
+-----
+
 ## 2026-12-12 (build 3797) — Movement Tuning refuses a value that is not a number, and a reset after a respawn leaves the new pawn alone `[LAUFEN-VALUE-FIELD-OWNERGAP]`
 
 - **What changes:** fixes to Movement Tuning (walk speed, gravity, jump height, gravity direction), found by its
