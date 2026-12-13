@@ -2801,6 +2801,34 @@ public static class CeXmlExportService
     /// - Group header: Address=+{fieldOffset}, Offsets=[0] → dereferences TArray.Data pointer
     /// - Element children: Address=+{N*elemSize} → simple offset from the dereferenced Data pointer
     /// </summary>
+    /// <summary>[CEXML-COUNT-RECORDS] 2026-12-13 What a count record's Description says after its name. Writing a
+    /// <c>Num</c> past the array's capacity crashes the game; a label was chosen over a read-only mechanism.</summary>
+    internal const string CountRecordNotEdit = "read only - do not edit";
+
+    // The header offsets Macht.h reads a TArray / TSparseArray at; a TSet's (and so a TMap's) element array is the
+    // TSparseArray's first member, so its Num is at the same +0x8.
+    private const int ContainerNumOffset = 0x8;
+    private const int SparseNumFreeIndicesOffset = 0x34;
+
+    private static readonly CeFieldInfo CountRecordField = new("4 Bytes", IsSigned: true);
+
+    /// <summary>[CEXML-COUNT-RECORDS] One int32 record in the container's own header. The container's group
+    /// dereferences Data, so its children are relative to the items: this one is the group's sibling, emitted just
+    /// before it, at the container's offset plus <paramref name="headerOffset"/>.</summary>
+    private static void EmitCountRecord(StringBuilder sb, string indent, LiveFieldValue field, string label,
+                                        int headerOffset) =>
+        EmitLeaf(sb, indent, DecorateDesc($"{field.Name}.{label}", field.Offset + headerOffset, "int32"),
+                 CountRecordField, $"+{CeOffset(field) + headerOffset:X}", null);
+
+    /// <summary>[CEXML-COUNT-RECORDS] A TMap's / TSet's live count is its element array's Num less its free slots,
+    /// a difference CE cannot compute, so both go in.</summary>
+    private static void EmitSparseCountRecords(StringBuilder sb, string indent, LiveFieldValue field)
+    {
+        EmitCountRecord(sb, indent, field, $"Num (slots, {CountRecordNotEdit})", ContainerNumOffset);
+        EmitCountRecord(sb, indent, field, $"NumFreeIndices (live = Num - this, {CountRecordNotEdit})",
+                        SparseNumFreeIndicesOffset);
+    }
+
     private static void EmitArrayProperty(StringBuilder sb, string indent,
         LiveFieldValue field)
     {
@@ -2810,6 +2838,10 @@ public static class CeXmlExportService
         var typeLabel = !string.IsNullOrEmpty(field.ArrayStructType)
             ? field.ArrayStructType : field.ArrayInnerType;
         var desc = DecorateDesc(field.Name, field.Offset, typeLabel);
+
+        // A multicast's invocation list is a TArray too, but not a container the user fills.
+        if (field.TypeName == "ArrayProperty")
+            EmitCountRecord(sb, indent, field, $"Num ({CountRecordNotEdit})", ContainerNumOffset);
 
         // Struct array with resolved sub-fields → per-element group emission
         if (field.ArrayInnerType == "StructProperty"
@@ -3514,6 +3546,7 @@ public static class CeXmlExportService
         // descriptor. +Type adds the concise "K \u2192 V" type signature.
         var desc = DecorateDesc(field.Name, field.Offset,
             field.MapCount > 0 ? $"{keyLabel} \u2192 {valLabel}" : null);
+        EmitSparseCountRecords(sb, indent, field);
 
         // Need elements + sizes for addressable CE entries.
         if (field.MapCount <= 0
@@ -3710,6 +3743,7 @@ public static class CeXmlExportService
         // +Type adds the element type.
         var desc = DecorateDesc(field.Name, field.Offset,
             field.SetCount > 0 ? elemLabel : null);
+        EmitSparseCountRecords(sb, indent, field);
 
         // Empty / no elements → placeholder. Struct/object elements (ceElem == null)
         // expand via EmitFields rather than collapsing the whole set.
