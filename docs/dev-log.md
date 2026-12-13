@@ -29,6 +29,29 @@ builds ≤696 in
 
 -----
 
+## 2026-12-13 (build 3800) — A copied CE table shows how many items each array, map and set holds `[CEXML-COUNT-RECORDS]`
+
+- **What changes:** Copy CE XML and Copy CE Field put a record just before each `TArray`'s group holding its `Num`,
+  and two before each `TMap`'s and `TSet`'s: the `Num` of its element array and its `NumFreeIndices` (the number of
+  items is the first less the second, which Cheat Engine cannot compute). Beside the empty slots the Fabricate slider
+  adds, they show which rows hold items. Each one's description says `read only - do not edit`: a `Num` written past
+  the array's capacity crashes the game. The same goes for a DataTable's row map, and for an array or map whose
+  container view the copy starts from. A multicast delegate's binding list gets none.
+- **From:** discrete-public's 2026-12-13 export work, item 2 of `[CEXML-DISCRETE-PORT-2026-12-13]`; the label instead
+  of a read-only mechanism is the maintainer's choice.
+- **Tests:** red, then green, twice; `CeXmlCountRecordTests` (every branch of the array emitter, an empty map and
+  set, a container in a DataTable row, the row map, a container view in both spines, the three generators, Copy CE
+  Field and the Instance Finder's Copy CE XML); older tests that a count record alone would now satisfy pin the
+  element records instead. A review by two readers and a verifier found seven gaps, all fixed here: the row map and
+  the container-view spine had no count records, and five tests were too loose. 19 negative controls, each undoing
+  one part: 18 detected; the one left drops a check that a breadcrumb is a container view, and only container-view
+  breadcrumbs ever carry a container. C# 8683 (1 skipped).
+- **Build 3799** was built before the review's fixes and not handed over.
+- **Not verified:** in Cheat Engine.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.7 MB.
+
+-----
+
 ## 2026-12-13 (build 3798) — A game string with a character XML forbids no longer breaks a copied CE table `[CE-XML-FORBIDDEN-CHARS]`
 
 - **What changes:** a TMap key, a DataTable row name or any other game text holding a character XML 1.0 forbids
