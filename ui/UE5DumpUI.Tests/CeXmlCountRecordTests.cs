@@ -42,11 +42,16 @@ public class CeXmlCountRecordTests
         Assert.Null(rec.Element("CheatEntries"));
     }
 
-    /// <summary>Each record sits in the same list as the group and the group follows them, in this order.</summary>
+    /// <summary>Each record sits in the same list as the group and the group follows them, in this order, and the
+    /// container has no other count record in that list.</summary>
     private static void AssertSiblingsBefore(XElement group, params XElement[] records)
     {
         var list = group.Parent!.Elements("CheatEntry").ToList();
         int g = list.IndexOf(group);
+        string name = ((string)group.Element("Description")!).Trim('"');
+        Assert.Equal(records.Length, list.Count(e =>
+            ((string?)e.Element("Description") ?? "").StartsWith($"\"{name}.", System.StringComparison.Ordinal)
+            && ((string?)e.Element("Description") ?? "").Contains(NotEdit, System.StringComparison.Ordinal)));
         for (int i = 0; i < records.Length; i++)
         {
             Assert.Same(group.Parent, records[i].Parent);
@@ -113,14 +118,16 @@ public class CeXmlCountRecordTests
         Assert.Equal(ids.Count, ids.Distinct().Count());
     }
 
-    [Fact]
-    public void A_multicast_delegate_has_no_count_record()
+    [Theory]
+    [InlineData("MulticastInlineDelegateProperty")]
+    [InlineData("MulticastDelegateProperty")]
+    public void A_multicast_delegate_has_no_count_record(string typeName)
     {
         // Its invocation list is a TArray too, but not a container the user fills, and CeXmlDelegatePadTests pins the
         // addresses around it.
         var xml = InstanceXml(new LiveFieldValue
         {
-            Name = "OnClicked", TypeName = "MulticastInlineDelegateProperty", Offset = 0x2C0, Size = 16,
+            Name = "OnClicked", TypeName = typeName, Offset = 0x2C0, Size = 16,
             ArrayCount = 1, ArrayInnerType = "DelegateProperty", ArrayElemSize = 16,
         });
         Assert.DoesNotContain(".Num (", xml);
@@ -130,10 +137,13 @@ public class CeXmlCountRecordTests
     [Fact]
     public void The_offset_and_type_options_decorate_a_count_record_like_any_other()
     {
-        var xml = CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", new[] { IntArray(1) },
+        var xml = CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj",
+                                                         new[] { IntArray(1), Map(1) },
                                                          descShowOffset: true, descShowType: true);
         var doc = XDocument.Parse(xml);
         AssertPlainIntRecord(Entry(doc, $"Counts.Num ({NotEdit}) (28, int32)"), "+28");
+        AssertPlainIntRecord(Entry(doc, $"Stock.Num (slots, {NotEdit}) (58, int32)"), "+58");
+        AssertPlainIntRecord(Entry(doc, $"Stock.NumFreeIndices (live = Num - this, {NotEdit}) (84, int32)"), "+84");
     }
 
     // ----- TMap / TSet ----------------------------------------------------------------------------------------------
@@ -231,9 +241,100 @@ public class CeXmlCountRecordTests
                  })
         {
             var doc = XDocument.Parse(xml);
-            Assert.NotNull(Find(doc, $"Counts.Num ({NotEdit})"));
-            Assert.NotNull(Find(doc, $"Stock.Num (slots, {NotEdit})"));
-            Assert.NotNull(Find(doc, $"Stock.NumFreeIndices (live = Num - this, {NotEdit})"));
+            var num = Entry(doc, $"Counts.Num ({NotEdit})");
+            var slots = Entry(doc, $"Stock.Num (slots, {NotEdit})");
+            var free = Entry(doc, $"Stock.NumFreeIndices (live = Num - this, {NotEdit})");
+            AssertPlainIntRecord(num, "+28");
+            AssertPlainIntRecord(slots, "+58");
+            AssertPlainIntRecord(free, "+84");
+            AssertSiblingsBefore(Entry(doc, "Counts"), num);
+            AssertSiblingsBefore(Entry(doc, "Stock"), slots, free);
+        }
+    }
+
+    [Fact]
+    public void A_DataTables_RowMap_carries_its_Num_and_NumFreeIndices()
+    {
+        var doc = XDocument.Parse(InstanceXml(new LiveFieldValue
+        {
+            Name = "RowMap", TypeName = "DataTableRows", Offset = 0xB0, Size = 0,
+            DataTableRowCount = 1, DataTableStructName = "RecipeRow",
+            DataTableFNameSize = 8, DataTableStride = 24, DataTableRowStructAddr = "0xABC",
+            DataTableRowData = new List<DataTableRowInfo>
+            {
+                new() { SparseIndex = 0, RowName = "Recipe_Sword", DataAddr = "0x1000",
+                        Fields = new List<LiveFieldValue> { new() { Name = "Damage", TypeName = "FloatProperty", Offset = 0, Size = 4 } } },
+            },
+        }));
+
+        var num = Entry(doc, $"RowMap.Num (slots, {NotEdit})");
+        var free = Entry(doc, $"RowMap.NumFreeIndices (live = Num - this, {NotEdit})");
+        AssertPlainIntRecord(num, "+B8");
+        AssertPlainIntRecord(free, "+E4");
+        AssertSiblingsBefore(Entry(doc, "RowMap"), num, free);
+    }
+
+    /// <summary>A container view's breadcrumb, as Copy CE Field keeps it in the spine for selected struct elements and
+    /// Copy CE XML does for whatever the container view shows.</summary>
+    private static List<BreadcrumbItem> SpineThrough(LiveFieldValue? container) => new()
+    {
+        new() { Address = "0x1000", Label = "GWorld", FieldName = "GWorld", IsPointerDeref = true },
+        new()
+        {
+            Address = "0x2000", Label = "Items [2 x FItem]", FieldName = "Items", FieldOffset = 0x40,
+            IsContainerView = true, ContainerField = container,
+        },
+    };
+
+    private static readonly LiveFieldValue[] ElementFields =
+        { new() { Name = "Amount", TypeName = "IntProperty", Offset = 0x0, Size = 4 } };
+
+    private static IEnumerable<string> SpineExports(List<BreadcrumbItem> crumbs)
+    {
+        yield return CeXmlExportService.GenerateHierarchicalXml("\"Game.exe\"+1000", "GWorld", crumbs, ElementFields);
+        yield return CeXmlExportService.GenerateAobWrappedXml("GWorld", crumbs, ElementFields, aob: "48 8B 1D ?? ?? ?? ??",
+                                                              aobPos: 3, aobLen: 7, moduleName: "Game.exe");
+    }
+
+    [Fact]
+    public void An_array_breadcrumb_in_the_spine_carries_its_Num()
+    {
+        var array = new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "StructProperty", ArrayStructType = "FItem",
+            ArrayCount = 2, ArrayElemSize = 8, Offset = 0x40,
+        };
+        foreach (var xml in SpineExports(SpineThrough(array)))
+        {
+            var doc = XDocument.Parse(xml);
+            var num = Entry(doc, $"Items.Num ({NotEdit})");
+            AssertPlainIntRecord(num, "+48");
+            AssertSiblingsBefore(Entry(doc, "Items"), num);
+        }
+    }
+
+    [Fact]
+    public void A_map_breadcrumb_in_the_spine_carries_its_Num_and_NumFreeIndices()
+    {
+        var map = Map(1);
+        foreach (var xml in SpineExports(SpineThrough(map)))
+        {
+            var doc = XDocument.Parse(xml);
+            var num = Entry(doc, $"Items.Num (slots, {NotEdit})");
+            var free = Entry(doc, $"Items.NumFreeIndices (live = Num - this, {NotEdit})");
+            AssertPlainIntRecord(num, "+48");
+            AssertPlainIntRecord(free, "+74");
+            AssertSiblingsBefore(Entry(doc, "Items"), num, free);
+        }
+    }
+
+    [Fact]
+    public void A_breadcrumb_built_from_a_path_does_not_say_its_header_and_gets_no_count_record()
+    {
+        foreach (var xml in SpineExports(SpineThrough(null)))
+        {
+            Assert.NotNull(Find(XDocument.Parse(xml), "Items"));
+            Assert.DoesNotContain(NotEdit, xml);
         }
     }
 

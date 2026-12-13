@@ -1698,7 +1698,7 @@ public class CeXmlExportServiceTests
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
         // Should be a placeholder (GroupHeader, no CheatEntries children inside it)
-        Assert.Contains("EmptyArr", xml);
+        Assert.Contains("<Description>\"EmptyArr\"</Description>", xml);
         Assert.Contains("<GroupHeader>1</GroupHeader>", xml);
         // No element entries (no [0], [1])
         Assert.DoesNotContain("[0]", xml);
@@ -3027,7 +3027,7 @@ public class CeXmlExportServiceTests
 
         // Should be a placeholder (GroupHeader=1, no Offsets, no children)
         Assert.Contains("<GroupHeader>1</GroupHeader>", xml);
-        Assert.Contains("EmptyMap", xml);
+        Assert.Contains("<Description>\"EmptyMap\"</Description>", xml);
         // No Offsets=[0] (not a pointer deref)
         Assert.DoesNotContain("<Offset>0</Offset>", xml);
     }
@@ -3719,7 +3719,7 @@ public class CeXmlExportServiceTests
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
         Assert.Contains("<GroupHeader>1</GroupHeader>", xml);
-        Assert.Contains("EmptySet", xml);
+        Assert.Contains("<Description>\"EmptySet\"</Description>", xml);
         Assert.DoesNotContain("<Offset>0</Offset>", xml);
     }
 
@@ -5232,7 +5232,7 @@ public class CeXmlExportServiceTests
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
         // Empty array → placeholder (no element entries)
-        Assert.Contains("EmptySoft", xml);
+        Assert.Contains("<Description>\"EmptySoft\"</Description>", xml);
         Assert.DoesNotContain("[0]", xml);
     }
 
@@ -5704,8 +5704,7 @@ public class CeXmlExportServiceTests
 
         // A 4-byte record at 1-byte spacing would read elements 1..3 into element 0.
         Assert.Contains("<VariableType>Byte</VariableType>", xml);
-        // The array's Num record ([CEXML-COUNT-RECORDS]) is the one 4-byte record; no element is.
-        Assert.Equal(1, CountOf(xml, "<VariableType>4 Bytes</VariableType>"));
+        Assert.Equal(0, FourByteRecordsBesideCounts(xml));
     }
 
     [Fact]
@@ -5730,8 +5729,7 @@ public class CeXmlExportServiceTests
         var xml = CeXmlExportService.GenerateInstanceXml(
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
-        // Both elements, beside the array's Num record ([CEXML-COUNT-RECORDS]).
-        Assert.Equal(3, CountOf(xml, "<VariableType>4 Bytes</VariableType>"));
+        Assert.Equal(2, FourByteRecordsBesideCounts(xml));
     }
 
     [Fact]
@@ -5756,8 +5754,7 @@ public class CeXmlExportServiceTests
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
         Assert.Contains("<VariableType>Byte</VariableType>", xml);
-        // The set's Num and NumFreeIndices records ([CEXML-COUNT-RECORDS]) are the 4-byte records; no element is.
-        Assert.Equal(2, CountOf(xml, "<VariableType>4 Bytes</VariableType>"));
+        Assert.Equal(0, FourByteRecordsBesideCounts(xml));
     }
 
     // ── only a slot that HOLDS a UObject* may be dereferenced ──────────────────
