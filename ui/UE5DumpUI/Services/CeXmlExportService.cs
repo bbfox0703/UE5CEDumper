@@ -1288,6 +1288,7 @@ public static class CeXmlExportService
                 // just add their offset.
                 var step = ProjectBreadcrumb(cleanedBc[i]);
                 var childIndent = indent + new string(' ', i * 2);
+                EmitSpineCountRecords(sb, childIndent, cleanedBc[i], step);
                 EmitGroupOpen(sb, childIndent,
                     DecorateDesc(step.Description, step.Offset, SpineTypeLabel(cleanedBc[i])),
                     $"+{step.Offset:X}",
@@ -1589,6 +1590,7 @@ public static class CeXmlExportService
                 // Shared projection: see GenerateHierarchicalXml for the rationale.
                 var step = ProjectBreadcrumb(cleanedBc[i]);
                 var childIndent = baseIndent + "    " + new string(' ', (i - 1) * 2);
+                EmitSpineCountRecords(sb, childIndent, cleanedBc[i], step);
                 EmitGroupOpen(sb, childIndent,
                     DecorateDesc(step.Description, step.Offset, SpineTypeLabel(cleanedBc[i])),
                     $"+{step.Offset:X}",
@@ -2792,15 +2794,6 @@ public static class CeXmlExportService
         }
     }
 
-    /// <summary>
-    /// Emit an ArrayProperty as a CE group with per-element children.
-    /// Scalar arrays (Float, Int, Bool, Byte, Enum, Name) get individual leaf entries.
-    /// Non-scalar arrays (Struct, Object) or empty arrays emit as placeholder only.
-    ///
-    /// TArray addressing:
-    /// - Group header: Address=+{fieldOffset}, Offsets=[0] → dereferences TArray.Data pointer
-    /// - Element children: Address=+{N*elemSize} → simple offset from the dereferenced Data pointer
-    /// </summary>
     /// <summary>[CEXML-COUNT-RECORDS] 2026-12-13 What a count record's Description says after its name. Writing a
     /// <c>Num</c> past the array's capacity crashes the game; a label was chosen over a read-only mechanism.</summary>
     internal const string CountRecordNotEdit = "read only - do not edit";
@@ -2812,23 +2805,63 @@ public static class CeXmlExportService
 
     private static readonly CeFieldInfo CountRecordField = new("4 Bytes", IsSigned: true);
 
-    /// <summary>[CEXML-COUNT-RECORDS] One int32 record in the container's own header. The container's group
-    /// dereferences Data, so its children are relative to the items: this one is the group's sibling, emitted just
-    /// before it, at the container's offset plus <paramref name="headerOffset"/>.</summary>
-    private static void EmitCountRecord(StringBuilder sb, string indent, LiveFieldValue field, string label,
-                                        int headerOffset) =>
-        EmitLeaf(sb, indent, DecorateDesc($"{field.Name}.{label}", field.Offset + headerOffset, "int32"),
-                 CountRecordField, $"+{CeOffset(field) + headerOffset:X}", null);
-
-    /// <summary>[CEXML-COUNT-RECORDS] A TMap's / TSet's live count is its element array's Num less its free slots,
-    /// a difference CE cannot compute, so both go in.</summary>
-    private static void EmitSparseCountRecords(StringBuilder sb, string indent, LiveFieldValue field)
+    /// <summary>[CEXML-COUNT-RECORDS] Whether a container's header is a TSparseArray's (a TMap, a TSet, a DataTable's
+    /// RowMap) or a TArray's; null for any other type, a multicast's invocation list included: it is a TArray, but not
+    /// a container the user fills.</summary>
+    private static bool? CountedContainerIsSparse(string? typeName) => typeName switch
     {
-        EmitCountRecord(sb, indent, field, $"Num (slots, {CountRecordNotEdit})", ContainerNumOffset);
-        EmitCountRecord(sb, indent, field, $"NumFreeIndices (live = Num - this, {CountRecordNotEdit})",
-                        SparseNumFreeIndicesOffset);
+        "ArrayProperty" => false,
+        "MapProperty" or "SetProperty" or "DataTableRows" => true,
+        _ => null,
+    };
+
+    /// <summary>[CEXML-COUNT-RECORDS] The int32 records in a container's own header: a TArray's Num, or a
+    /// TSparseArray's Num and NumFreeIndices, whose difference is the live count and which CE cannot subtract. The
+    /// container's group dereferences Data, so its children are relative to the items: these are the group's
+    /// siblings, emitted just before it, at the group's own <paramref name="addressOffset"/> plus the header's.
+    /// <paramref name="displayOffset"/> is the offset the group's Description shows.</summary>
+    private static void EmitCountRecords(StringBuilder sb, string indent, string name, int displayOffset,
+                                         int addressOffset, bool sparse)
+    {
+        void One(string label, int headerOffset) =>
+            EmitLeaf(sb, indent, DecorateDesc($"{name}.{label}", displayOffset + headerOffset, "int32"),
+                     CountRecordField, $"+{addressOffset + headerOffset:X}", null);
+
+        if (!sparse)
+        {
+            One($"Num ({CountRecordNotEdit})", ContainerNumOffset);
+            return;
+        }
+        One($"Num (slots, {CountRecordNotEdit})", ContainerNumOffset);
+        One($"NumFreeIndices (live = Num - this, {CountRecordNotEdit})", SparseNumFreeIndicesOffset);
     }
 
+    private static void EmitFieldCountRecords(StringBuilder sb, string indent, LiveFieldValue field)
+    {
+        if (CountedContainerIsSparse(field.TypeName) is bool sparse)
+            EmitCountRecords(sb, indent, field.Name, field.Offset, CeOffset(field), sparse);
+    }
+
+    /// <summary>[CEXML-COUNT-RECORDS] A container breadcrumb in a nested spine opens its group the way a container
+    /// field does, so it gets the same records. One with no live <see cref="BreadcrumbItem.ContainerField"/> (built
+    /// from a path) does not say which header it has, and gets none.</summary>
+    private static void EmitSpineCountRecords(StringBuilder sb, string indent, BreadcrumbItem bc, BreadcrumbStep step)
+    {
+        if (bc is { IsContainerView: true, ContainerField: { } cf }
+            && CountedContainerIsSparse(cf.TypeName) is bool sparse)
+            EmitCountRecords(sb, indent, step.Description, step.Offset, step.Offset, sparse);
+    }
+
+    /// <summary>
+    /// Emit an ArrayProperty as a CE group with per-element children.
+    /// Scalar arrays (Float, Int, Bool, Byte, Enum, Name) get individual leaf entries.
+    /// Non-scalar arrays (Struct, Object) or empty arrays emit as placeholder only.
+    ///
+    /// TArray addressing:
+    /// - Group header: Address=+{fieldOffset}, Offsets=[0] → dereferences TArray.Data pointer
+    /// - Element children: Address=+{N*elemSize} → simple offset from the dereferenced Data pointer
+    /// - Count record: Address=+{fieldOffset + 8}, the group's sibling ([CEXML-COUNT-RECORDS])
+    /// </summary>
     private static void EmitArrayProperty(StringBuilder sb, string indent,
         LiveFieldValue field)
     {
@@ -2839,9 +2872,7 @@ public static class CeXmlExportService
             ? field.ArrayStructType : field.ArrayInnerType;
         var desc = DecorateDesc(field.Name, field.Offset, typeLabel);
 
-        // A multicast's invocation list is a TArray too, but not a container the user fills.
-        if (field.TypeName == "ArrayProperty")
-            EmitCountRecord(sb, indent, field, $"Num ({CountRecordNotEdit})", ContainerNumOffset);
+        EmitFieldCountRecords(sb, indent, field);
 
         // Struct array with resolved sub-fields → per-element group emission
         if (field.ArrayInnerType == "StructProperty"
@@ -3546,7 +3577,7 @@ public static class CeXmlExportService
         // descriptor. +Type adds the concise "K \u2192 V" type signature.
         var desc = DecorateDesc(field.Name, field.Offset,
             field.MapCount > 0 ? $"{keyLabel} \u2192 {valLabel}" : null);
-        EmitSparseCountRecords(sb, indent, field);
+        EmitFieldCountRecords(sb, indent, field);
 
         // Need elements + sizes for addressable CE entries.
         if (field.MapCount <= 0
@@ -3743,7 +3774,7 @@ public static class CeXmlExportService
         // +Type adds the element type.
         var desc = DecorateDesc(field.Name, field.Offset,
             field.SetCount > 0 ? elemLabel : null);
-        EmitSparseCountRecords(sb, indent, field);
+        EmitFieldCountRecords(sb, indent, field);
 
         // Empty / no elements → placeholder. Struct/object elements (ceElem == null)
         // expand via EmitFields rather than collapsing the whole set.
@@ -3824,6 +3855,7 @@ public static class CeXmlExportService
         // descriptor. +Type adds the row struct name.
         var desc = DecorateDesc(field.Name, field.Offset,
             field.DataTableRowCount > 0 ? structName : null);
+        EmitFieldCountRecords(sb, indent, field);
 
         // Need row data for addressable CE entries
         if (field.DataTableRowData == null || field.DataTableRowData.Count == 0
