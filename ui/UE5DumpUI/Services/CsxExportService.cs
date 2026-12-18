@@ -1,6 +1,7 @@
 using System.Text;
 using System.Threading;
 using UE5DumpUI.Core;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 
 namespace UE5DumpUI.Services;
@@ -990,9 +991,9 @@ public static class CsxExportService
     /// <summary>
     /// Escape special XML characters.
     /// </summary>
-    private static string EscapeXml(string text)
+    internal static string EscapeXml(string text)
     {
-        return text
+        return CeTextSafety.MakeXmlSafe(text)
             .Replace("&", "&amp;")
             .Replace("<", "&lt;")
             .Replace(">", "&gt;")

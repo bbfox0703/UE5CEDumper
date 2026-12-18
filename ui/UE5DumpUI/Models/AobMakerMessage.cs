@@ -164,6 +164,9 @@ public class AobMakerMessage
     [JsonPropertyName("totalCreated")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? TotalCreated { get; set; }
+
+    /// <summary>A copy of every field, so a property added later is never left behind.</summary>
+    internal AobMakerMessage ShallowCopy() => (AobMakerMessage)MemberwiseClone();
 }
 
 /// <summary>
@@ -211,6 +214,9 @@ public class AobMakerRecordNode
     [JsonPropertyName("bitLength")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BitLength { get; set; }
+
+    /// <summary>A copy of every field, so a property added later is never left behind.</summary>
+    internal AobMakerRecordNode ShallowCopy() => (AobMakerRecordNode)MemberwiseClone();
 }
 
 /// <summary>

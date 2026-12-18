@@ -139,6 +139,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private int _deepScanElemCapExponent = 8; // 2^8 = 256 (find_by_address deep scan per-container cap)
     [ObservableProperty] private int _ceStringLengthExponent = 8; // 2^8 = 256 (CE String leaf <Length>; floored at 2^4 = 16)
     [ObservableProperty] private bool _ceEditableStrings; // [CEXML-STRING-CAPACITY] off = exported String records are read-only in CE
+    [ObservableProperty] private bool _ceFindEntries; // [CEXML-FIND-ENTRY] off = no Find entry in the exported groups
+    [ObservableProperty] private int _ceFindSkipFlatUpTo = CeXmlExportService.CeFindSkipFlatUpToDefault;
     [ObservableProperty] private int _fabricateArrayCountExponent = 2; // 2^2 = 4 rows (default); 0 = off, 2^N = Copy CE Field array fabricate count
 
     // Always-visible top-toolbar AOBMaker status (mirrors the per-tab indicators).
@@ -447,6 +449,31 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         LiveWalker.CeEditableStrings = value;
         InstanceFinder.CeEditableStrings = value;
+    }
+
+    partial void OnCeFindEntriesChanged(bool value)
+    {
+        LiveWalker.CeFindEntries = value;
+        InstanceFinder.CeFindEntries = value;
+    }
+
+    partial void OnCeFindSkipFlatUpToChanged(int value)
+    {
+        LiveWalker.CeFindSkipFlatUpTo = value;
+        InstanceFinder.CeFindSkipFlatUpTo = value;
+        OnPropertyChanged(nameof(CeFindSkipFlatUpToValue));
+    }
+
+    /// <summary>The Options box's view of <see cref="CeFindSkipFlatUpTo"/>: an emptied box keeps the value in force
+    /// (Helpers/NumericInput.cs); the box's Minimum/Maximum hold the range.</summary>
+    public decimal? CeFindSkipFlatUpToValue
+    {
+        get => CeFindSkipFlatUpTo;
+        set
+        {
+            CeFindSkipFlatUpTo = UE5DumpUI.Helpers.NumericInput.KeepCurrentIfEmpty(value, CeFindSkipFlatUpTo);
+            OnPropertyChanged();
+        }
     }
 
     partial void OnFabricateArrayCountExponentChanged(int value)
@@ -2512,6 +2539,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         nameof(ArrayLimitExponent), nameof(DropDownLimitExponent),
         nameof(CsxDrilldownDepth), nameof(PreviewLimit), nameof(DeepScanElemCapExponent),
         nameof(CeStringLengthExponent), nameof(CeEditableStrings), nameof(FabricateArrayCountExponent),
+        nameof(CeFindEntries), nameof(CeFindSkipFlatUpTo),
         nameof(DumpAllObjectIndex),
     };
     private static readonly HashSet<string> LiveWalkerPersist = new()
@@ -2649,6 +2677,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         DeepScanElemCapExponent = o.Main.DeepScanElemCapExponent;
         CeStringLengthExponent = o.Main.CeStringLengthExponent;
         CeEditableStrings = o.Main.CeEditableStrings;
+        CeFindEntries = o.Main.CeFindEntries;
+        CeFindSkipFlatUpTo = Math.Clamp(o.Main.CeFindSkipFlatUpTo, 0, CeXmlExportService.CeFindSkipFlatUpToMax);
         FabricateArrayCountExponent = o.Main.FabricateArrayCountExponent;
 
         var lw = o.LiveWalker;
@@ -2818,6 +2848,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         o.Main.DeepScanElemCapExponent = DeepScanElemCapExponent;
         o.Main.CeStringLengthExponent = CeStringLengthExponent;
         o.Main.CeEditableStrings = CeEditableStrings;
+        o.Main.CeFindEntries = CeFindEntries;
+        o.Main.CeFindSkipFlatUpTo = CeFindSkipFlatUpTo;
         o.Main.FabricateArrayCountExponent = FabricateArrayCountExponent;
 
         o.LiveWalker.CollapseChain = LiveWalker.CollapseChain;

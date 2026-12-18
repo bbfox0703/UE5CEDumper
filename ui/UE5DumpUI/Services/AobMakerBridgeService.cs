@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading;
 using System.Text.Json;
 using UE5DumpUI.Core;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 
 namespace UE5DumpUI.Services;
@@ -851,12 +852,49 @@ public sealed class AobMakerBridgeService : IAobMakerBridge, IDisposable
         return JsonSerializer.Deserialize(json, AobMakerJsonContext.Default.AobMakerMessage);
     }
 
+    /// <summary>The bytes <see cref="WriteMessageAsync"/> sends after the length prefix.</summary>
+    internal static byte[] EncodeMessage(AobMakerMessage message)
+    {
+        var json = JsonSerializer.Serialize(TableSafe(message), AobMakerJsonContext.Relaxed.AobMakerMessage);
+        return Encoding.UTF8.GetBytes(json);
+    }
+
+    /// <summary>[CE-XML-FORBIDDEN-CHARS] The message with every text CE keeps in its table made storable: CE escapes
+    /// only the XML metacharacters when it saves, and stops writing the table at a character XML forbids. A copy when
+    /// anything changes, so the caller's message stays as it was. A file's content is not touched: it is a table or
+    /// a script this program already wrote through the same escapes.</summary>
+    private static AobMakerMessage TableSafe(AobMakerMessage m)
+    {
+        static string? Safe(string? s) => s is null ? null : CeTextSafety.MakeXmlSafe(s);
+        static bool Changes(string? s) => s is not null && !ReferenceEquals(s, CeTextSafety.MakeXmlSafe(s));
+        bool nodes = m.Nodes?.Exists(n => Changes(n.Desc) || Changes(n.Addr)) == true;
+        if (!nodes && !Changes(m.Description) && !Changes(m.Script) && !Changes(m.Group) && !Changes(m.Name)
+            && !Changes(m.Address) && !Changes(m.Symbol) && !Changes(m.Module))
+            return m;
+        var c = m.ShallowCopy();
+        c.Description = Safe(m.Description);
+        c.Script = Safe(m.Script);
+        c.Group = Safe(m.Group);
+        c.Name = Safe(m.Name);
+        c.Address = Safe(m.Address);
+        c.Symbol = Safe(m.Symbol);
+        c.Module = Safe(m.Module);
+        if (nodes)
+            c.Nodes = m.Nodes!.ConvertAll(n =>
+            {
+                var nc = n.ShallowCopy();
+                nc.Desc = CeTextSafety.MakeXmlSafe(n.Desc);
+                nc.Addr = CeTextSafety.MakeXmlSafe(n.Addr);
+                return nc;
+            });
+        return c;
+    }
+
     private static async Task WriteMessageAsync(Stream stream, AobMakerMessage message, CancellationToken ct)
     {
         // Relaxed encoder: quotes and non-ASCII go as UTF-8, not \uXXXX. The plugin's C++ parser has decoded \uXXXX
         // since AOBMaker 3ac12c2 (2026-03-05), so this is no longer required; it keeps plugins older than that working.
-        var json = JsonSerializer.Serialize(message, AobMakerJsonContext.Relaxed.AobMakerMessage);
-        var payload = Encoding.UTF8.GetBytes(json);
+        var payload = EncodeMessage(message);
         // The pre-flight size check (teleport-coord-library-spec.md §10, item 6). AOBMaker rejects a length prefix over
         // this cap, and a plugin from before AOBMaker's oversize reply hangs up WITHOUT replying -- so an
         // oversized request would come back as a broken pipe or a timeout, read as "AOBMaker not connected". Refused here,

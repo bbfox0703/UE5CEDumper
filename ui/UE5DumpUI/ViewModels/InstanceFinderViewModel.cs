@@ -102,6 +102,14 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
     /// carries a read-only drop-down list). Seeded from the toolbar master; passed to CE XML export.</summary>
     public bool CeEditableStrings { get; set; }
 
+    /// <summary>[CEXML-FIND-ENTRY] 2026-12-18 Put a Find entry first in each exported array, map and set group (off by
+    /// default). Seeded from the toolbar master; passed to CE XML export.</summary>
+    public bool CeFindEntries { get; set; }
+
+    /// <summary>[CEXML-FIND-ENTRY] A flat list with at most this many rows gets no Find entry. Seeded from the toolbar
+    /// master; passed to CE XML export.</summary>
+    public int CeFindSkipFlatUpTo { get; set; } = CeXmlExportService.CeFindSkipFlatUpToDefault;
+
     // --- Class name search ---
     [ObservableProperty] private string _searchClassName = "";
     /// <summary>Optional object-name filter (case-insensitive substring), ANDed
@@ -933,6 +941,8 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
                 maxDropDownEntries: DropDownLimit,
                 ceStringLength: CeStringLength,
                 ceEditableStrings: CeEditableStrings,
+                ceFindEntries: CeFindEntries,
+                ceFindSkipFlatUpTo: CeFindSkipFlatUpTo,
                 headerNotes: notes);
             // [W5-INSTEXPORT-TRUNC] Read HERE, before the clipboard await: the flag is [ThreadStatic] ("read right after
             // the synchronous Generate* call"), and after an await this method may resume on another thread.

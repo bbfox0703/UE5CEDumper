@@ -29,6 +29,166 @@ builds ≤696 in
 
 -----
 
+## 2026-12-18 (build 3802) — Find selects what it found; a copied list keeps its own rows expanded `[CEXML-FIND-ENTRY]` `[CEXML-ROOT-CYCLE]`
+
+- **Find selects the record it found.** The maintainer's first test of build 3801 in Cheat Engine: "level" opened the
+  group holding the hit, but the selection stayed on the Find entry. Cheat Engine runs the script inside the
+  checkbox's mouse-down handler, and the list selects the clicked row once that handler returns, overwriting the
+  script's choice. The script now selects the hit and scrolls to it from a timer that fires after the click.
+- **A copied list keeps its own rows expanded.** Copy CE Field on `UWorld.StreamingLevels` wrote `[0]` in full and
+  `[1]` to `[18]` as flat `(shared)` pointers, though each row is a different level. Inside `[0]` an object points
+  back to the copied UWorld (`CachedWorld`; a level's `OwningWorld` does the same), and the export drilled that UWorld
+  a second time, writing the whole list again deep under `[0]`. Every later row then counted as already written. The
+  copied object and every object a breadcrumb reached through a pointer are now on the cycle guard for the whole
+  copy, so the pointer back is a flat `(cycle elided)` leaf and each row is expanded where it sits. `(shared)`
+  itself is unchanged: an object two fields really share is still written once.
+- **Tests:** red, then green. The Cheat Engine model in `CeFindScriptTests` now does what Cheat Engine does after the
+  block (ticks the record, selects the clicked row, then runs timers), and nine hit tests failed until the selection
+  moved to a timer. A pointer back to the root, through both generators with dedup on and off, in
+  `CeXmlExportDescriptionTests`. 4 negative controls, all detected. C# 8726 (1 skipped).
+- **Not verified:** both, in the game and Cheat Engine the maintainer tested build 3801 on.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.8 MB.
+
+-----
+
+## 2026-12-18 (build 3801) — A copied CE table can find a record by name or value in each array, map and set `[CEXML-FIND-ENTRY]`
+
+- **What changes:** a new Options switch, **Find entry in each array / map / set** (off by default). On, Copy CE XML
+  and Copy CE Field put a *Find* record first in each array, map, set and DataTable group. Tick it in Cheat Engine and
+  type part of a name or value, in any case: it selects the first record below it in its group that holds the text
+  (a drop-down item's name counts; an `[N]` index label and the offset labels the Options add do not), ticks and
+  opens the groups on the way so the record shows, and unticks itself for the next search. It finds its group through
+  the record's parent, so a copy pasted into another group searches that group. A list of single values (numbers,
+  strings, enum values, pointers Drill Depth does not open) with at most **Skip lists of plain values up to** rows
+  (8 by default, padded rows counted) gets none; a list whose items are groups always gets one. A container view the
+  copy starts from gets one in the group that holds its items.
+- **Safety in Cheat Engine:** the search changes no game memory. On the way to a hit it ticks only group headers: a
+  value record with children, a pointer record for one, is opened but not ticked, since ticking it would freeze it.
+  Before reading a value it makes Cheat Engine recompute the address of every group above it, top down, so a list the
+  game has just moved is not read at its old buffer. Quiet by default; the Lua Engine window closes on a clean run and
+  stays open when the record is in no group.
+- **From:** discrete-public's 2026-12-13 export work, item 3 of `[CEXML-DISCRETE-PORT-2026-12-13]`. The maintainer
+  tested discrete's version by hand that day, a copy pasted onto a node without one included. Matching names as well as
+  values is new here: an FName map key is a 4-byte number whose name is only in the record's description.
+- **Tests:** red, then green, three times. `CeFindScriptTests` runs the script on Cheat Engine's own Lua 5.3 VM against
+  a model of the address list; `CeXmlFindEntryTests` covers placement in every container branch, the skip rule, both
+  spines nested and folded, each generator taking the options from its own call, and the option's default, saving
+  and reach into both panels. A review by two readers and a verifier confirmed seven findings, and a reader of those
+  fixes three more; all ten are fixed here. 55 negative controls, each undoing one part: all 55 detected. C# 8725
+  (1 skipped).
+- **Not verified:** ticked in a live Cheat Engine table.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.8 MB.
+
+-----
+
+## 2026-12-13 (build 3800) — A copied CE table shows how many items each array, map and set holds `[CEXML-COUNT-RECORDS]`
+
+- **What changes:** Copy CE XML and Copy CE Field put a record just before each `TArray`'s group holding its `Num`,
+  and two before each `TMap`'s and `TSet`'s: the `Num` of its element array and its `NumFreeIndices` (the number of
+  items is the first less the second, which Cheat Engine cannot compute). Beside the empty slots the Fabricate slider
+  adds, they show which rows hold items. Each one's description says `read only - do not edit`: a `Num` written past
+  the array's capacity crashes the game. The same goes for a DataTable's row map, and for an array or map whose
+  container view the copy starts from. A multicast delegate's binding list gets none.
+- **From:** discrete-public's 2026-12-13 export work, item 2 of `[CEXML-DISCRETE-PORT-2026-12-13]`; the label instead
+  of a read-only mechanism is the maintainer's choice.
+- **Tests:** red, then green, twice; `CeXmlCountRecordTests` (every branch of the array emitter, an empty map and
+  set, a container in a DataTable row, the row map, a container view in both spines, the three generators, Copy CE
+  Field and the Instance Finder's Copy CE XML); older tests that a count record alone would now satisfy pin the
+  element records instead. A review by two readers and a verifier found seven gaps, all fixed here: the row map and
+  the container-view spine had no count records, and five tests were too loose. 19 negative controls, each undoing
+  one part: 18 detected; the one left drops a check that a breadcrumb is a container view, and only container-view
+  breadcrumbs ever carry a container. C# 8683 (1 skipped).
+- **Build 3799** was built before the review's fixes and not handed over.
+- **Not verified:** in Cheat Engine.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.7 MB.
+
+-----
+
+## 2026-12-13 (build 3798) — A game string with a character XML forbids no longer breaks a copied CE table `[CE-XML-FORBIDDEN-CHARS]`
+
+- **What changes:** a TMap key, a DataTable row name or any other game text holding a character XML 1.0 forbids
+  (a control character other than tab and line breaks, U+FFFE, U+FFFF, half a surrogate pair) is written as the
+  text `\uXXXX` in Copy CE XML, Copy CE Field, the cheat tables, the Structure Dissect export and the records
+  pushed to the AOBMaker plugin. Before, one such character made the whole copied table unreadable to Cheat
+  Engine, and Cheat Engine 7.7 cut a saved table short at it. In a generated script's text, the same character is
+  a Lua escape, so the script still runs.
+- **From:** discrete-public's 2026-12-13 export work, weighed item by item; the rest is the todo row
+  `[CEXML-DISCRETE-PORT-2026-12-13]`.
+- **Tests:** red, then green; `CeXmlForbiddenCharTests` (a parse of each writer's output, the push's encoding,
+  the Lua literal run on CE's Lua 5.3); 16 negative controls, each undoing one wiring or one rule, all detected; C# 8662 (1 skipped).
+- **Not verified:** in Cheat Engine.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.7 MB.
+
+-----
+
+## 2026-12-12 (build 3797) — Movement Tuning refuses a value that is not a number, and a reset after a respawn leaves the new pawn alone `[LAUFEN-VALUE-FIELD-OWNERGAP]`
+
+- **What changes:** fixes to Movement Tuning (walk speed, gravity, jump height, gravity direction), found by its
+  new test.
+  - A multiplier, a percent or a gravity-direction component that is not a finite number (NaN, or an infinity)
+    is refused. Before, a NaN from a Cheat Engine script held a knob at 10x, and a NaN direction wrote a vector
+    the engine cannot use.
+  - A negative jump height lands on the floor, as a negative walk speed does. Before, it was held at the 10x
+    ceiling.
+  - A knob holds only an engine field that is a float or a double. Before, a field of that name of another type
+    or width was written as a float.
+  - A reset made in the moment between a respawn and the hold reaching the new pawn leaves the new pawn as the
+    game set it. Before, it wrote the old pawn's natural value onto the new one.
+  - A gravity direction that reads as no direction (zero length, NaN, infinite) is not kept as the value a reset
+    restores; straight down is restored instead.
+  - While the pawn is gone (a menu, a load), the status still shows a held gravity direction as held.
+- **Tests:** red, then green; `laufen_movement_test` 281 checks, 0 failures, repeated runs, and under ASan; C# 8624 (1 skipped).
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.7 MB.
+
+-----
+
+## 2026-12-12 (no build change) — Movement Tuning has a test `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+- **What changes:** tests only. `laufen_movement_test` compiles `Laufen.cpp` (Movement Tuning) against
+  `ue5_testcore` and drives its three knobs and the gravity direction over a fake world.
+- **Covered, 281 checks:** the refusals; the chain, the scan fallback and the debug-camera hop; which field each
+  knob holds; the clamp, the base and the percent entry point; the re-assert of every knob, its tolerance and its
+  log; respawns; the gravity direction; float and double fields; resets with the pawn gone; failed writes; the
+  snapshot; the worker thread's lifetime; a shutdown.
+- **Negative controls:** 104 mutants of Laufen.cpp, 103 detected (the one left is equivalent): 82 from the design,
+  17 from one critic round, 5 undoing this build's fixes.
+
+-----
+
+## 2026-12-12 (build 3796) — Time Dilation refuses a value that is not a number, and holds only its own field `[HEMMUNG-VALUE-FIELD-OWNERGAP]`
+
+- **What changes:** three fixes to Time Dilation, found by its new test.
+  - A request that is not a finite number (NaN, or an infinity) is refused. Before, a NaN from a Cheat Engine
+    script held the world at 100x, and an infinity at 100x or frozen.
+  - Each lever holds only its own engine field, as a float or a double. Before, a class without it could have a
+    field that merely contained the name held instead, such as `MatineeTimeDilation`. Stock engines always have
+    the real field, so this was not seen in a game.
+  - A reset made in the moment between a level load or a respawn and the hold reaching the new owner leaves the
+    new owner as the game set it. Before, it wrote the old owner's natural value onto the new one.
+- **Tests:** red, then green; `hemmung_time_test` 198 checks, 0 failures, ten runs in a row, and under ASan; 5
+  mutants, each undoing one fix, all detected; C# 8624 (1 skipped).
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.7 MB.
+
+-----
+
+## 2026-12-12 (no build change) — Time Dilation has a test `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+- **What changes:** tests only. `hemmung_time_test` compiles `Hemmung.cpp` (Time Dilation) against `ue5_testcore`
+  and drives both levers over a fake world, with a class default and a look-alike class ahead of the scan.
+- **Covered, 183 checks:** the refusals; each lever's chain, the world lever's scan fallback and the debug-camera
+  hop; which field is held and which are refused; the clamp and the restore base; the re-assert, its tolerance and
+  its log; owner changes; two levers; a reset with the owner gone; failed writes; float and double fields; the
+  snapshot; the worker thread's lifetime; a shutdown.
+- **Negative controls:** 61 mutants of Hemmung.cpp, every one detected: 47 from the design and 14 from one critic
+  round. The three that first survived each became a check.
+- **Found, not changed:** a NaN request is held at 100x; the world lever accepts a class whose only float is
+  `MatineeTimeDilation`; a reset within one tick of an owner change restores the old owner's base. Recorded in the
+  todo row for the maintainer's call.
+- **C# tests:** the two that read Hemmung.cpp as text drop it.
+- **Tests:** `hemmung_time_test` 183 checks, 0 failures, ten runs in a row, and under ASan; C# 8624 (1 skipped).
+
+-----
+
 ## 2026-12-12 (no build change) — Build 3795's bookmark re-walk and session-only symbols checked on a commercial game `[BOOKMARK-RERESOLVE-HANDLE-ELEMENT]` `[CE-SYMBOL-DONOTSAVE]`
 
 - On PUKEY GODDESS SHOT TRICK, a Live Walker bookmark whose path goes through one binding of a subsystem's

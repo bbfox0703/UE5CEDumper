@@ -72,6 +72,27 @@ public static class CeXmlExportService
     private static bool _ceEditableStrings;
 
     /// <summary>
+    /// [CEXML-FIND-ENTRY] 2026-12-18 The export's "Find entry" option, off by default. On, each array, map and set
+    /// group opens with a Find entry (<see cref="CeFindScriptGenerator"/>). Set per Generate* entry.
+    /// </summary>
+    [ThreadStatic]
+    private static bool _ceFindEntries;
+
+    /// <summary>
+    /// [CEXML-FIND-ENTRY] A flat list of numbers, strings or enums with at most this many rows, padded rows counted,
+    /// gets no Find entry: a few rows are read at a glance. 0 gives every list one. Set per Generate* entry, clamped
+    /// to 0..<see cref="CeFindSkipFlatUpToMax"/>.
+    /// </summary>
+    [ThreadStatic]
+    private static int _ceFindSkipFlatUpTo;
+
+    /// <summary>The skip count a fresh settings file starts with.</summary>
+    public const int CeFindSkipFlatUpToDefault = 8;
+
+    /// <summary>The largest skip count: the Options box stops here.</summary>
+    public const int CeFindSkipFlatUpToMax = 256;
+
+    /// <summary>
     /// Copy CE Field "Fabricate empty array slots" target count (0 = off, the default and
     /// the Copy CE XML value). When &gt; 0, a selected <c>TArray</c> is emitted with
     /// <c>max(count, walkedCount)</c> element rows (capped at <see cref="MaxFabricateElements"/>):
@@ -819,6 +840,24 @@ public static class CeXmlExportService
         return list;
     }
 
+    /// <summary>
+    /// [CEXML-ROOT-CYCLE] Put the copied path's objects -- the root, and each object a breadcrumb reached through a
+    /// pointer or a handle -- on the cycle guard for the whole export. The export starts below them, so a pointer back
+    /// to one (a level's OwningWorld, a component's CachedWorld) is a cycle. Drilled again, it would write the copied
+    /// list a second time under that list's own first element, and the shared-object dedup would then leave every
+    /// other row of the list at the top a flat "(shared)" leaf. An inline struct's level is no object a pointer names.
+    /// </summary>
+    private static void SeedSpineObjects(IReadOnlyList<BreadcrumbItem> breadcrumbs)
+    {
+        for (int i = 0; i < breadcrumbs.Count; i++)
+        {
+            var bc = breadcrumbs[i];
+            if (i > 0 && !bc.IsPointerDeref && !bc.IsHandleHop) continue;
+            ulong a = ParseHexAddr(bc.Address);
+            if (a != 0) _emitPath!.Add($"0x{a:X}");
+        }
+    }
+
     private static ulong ParseHexAddr(string? s)
     {
         if (string.IsNullOrEmpty(s)) return 0;
@@ -1203,6 +1242,8 @@ public static class CeXmlExportService
         bool collapseLeafPointers = false,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
+        bool ceFindEntries = false,
+        int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
@@ -1229,6 +1270,8 @@ public static class CeXmlExportService
         _collapseLeafPointers = collapseLeafPointers;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
+        _ceFindEntries = ceFindEntries;
+        _ceFindSkipFlatUpTo = Math.Clamp(ceFindSkipFlatUpTo, 0, CeFindSkipFlatUpToMax);
         _fabricateArrayCount = fabricateArrayCount;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
@@ -1243,6 +1286,7 @@ public static class CeXmlExportService
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;
+        SeedSpineObjects(breadcrumbs);
         var sb = new StringBuilder();
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
         sb.AppendLine("<CheatTable>");
@@ -1274,6 +1318,7 @@ public static class CeXmlExportService
         {
             EmitGroupOpen(sb, indent + "  ", folded.Description,
                 folded.Address, folded.Offsets, showAsHex: folded.ShowAsHex);
+            if (cleanedBc[^1].IsContainerView) EmitFindEntry(sb, indent + "    ", FlatRowsOf(currentFields));
             openTags++;
             spineLevels = 1;
         }
@@ -1288,11 +1333,14 @@ public static class CeXmlExportService
                 // just add their offset.
                 var step = ProjectBreadcrumb(cleanedBc[i]);
                 var childIndent = indent + new string(' ', i * 2);
+                EmitSpineCountRecords(sb, childIndent, cleanedBc[i], step);
                 EmitGroupOpen(sb, childIndent,
                     DecorateDesc(step.Description, step.Offset, SpineTypeLabel(cleanedBc[i])),
                     $"+{step.Offset:X}",
                     step.DerefAfter ? new[] { 0 } : null,
                     showAsHex: step.DerefAfter);
+                if (i == cleanedBc.Count - 1 && cleanedBc[i].IsContainerView)
+                    EmitFindEntry(sb, childIndent + "  ", FlatRowsOf(currentFields));
                 openTags++;
             }
             spineLevels = cleanedBc.Count - 1;
@@ -1343,6 +1391,8 @@ public static class CeXmlExportService
         bool collapseLeafPointers = false,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
+        bool ceFindEntries = false,
+        int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
@@ -1365,6 +1415,8 @@ public static class CeXmlExportService
         _collapseLeafPointers = collapseLeafPointers;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
+        _ceFindEntries = ceFindEntries;
+        _ceFindSkipFlatUpTo = Math.Clamp(ceFindSkipFlatUpTo, 0, CeFindSkipFlatUpToMax);
         _fabricateArrayCount = fabricateArrayCount;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
@@ -1493,6 +1545,8 @@ public static class CeXmlExportService
         bool collapseLeafPointers = false,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
+        bool ceFindEntries = false,
+        int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
@@ -1517,6 +1571,8 @@ public static class CeXmlExportService
         _collapseLeafPointers = collapseLeafPointers;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
+        _ceFindEntries = ceFindEntries;
+        _ceFindSkipFlatUpTo = Math.Clamp(ceFindSkipFlatUpTo, 0, CeFindSkipFlatUpToMax);
         _fabricateArrayCount = fabricateArrayCount;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
@@ -1531,6 +1587,7 @@ public static class CeXmlExportService
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;
+        SeedSpineObjects(breadcrumbs);
 
         // Generate unique symbol name to avoid CE overwrite on repeated copies
         var suffix = Random.Shared.Next(0x100000, 0xFFFFFF).ToString("X6");
@@ -1579,6 +1636,7 @@ public static class CeXmlExportService
         {
             EmitGroupOpen(sb, baseIndent + "    ", folded.Description,
                 folded.Address, folded.Offsets, showAsHex: folded.ShowAsHex);
+            if (cleanedBc[^1].IsContainerView) EmitFindEntry(sb, baseIndent + "      ", FlatRowsOf(currentFields));
             innerOpenTags++;
             spineLevels = 1;
         }
@@ -1589,11 +1647,14 @@ public static class CeXmlExportService
                 // Shared projection: see GenerateHierarchicalXml for the rationale.
                 var step = ProjectBreadcrumb(cleanedBc[i]);
                 var childIndent = baseIndent + "    " + new string(' ', (i - 1) * 2);
+                EmitSpineCountRecords(sb, childIndent, cleanedBc[i], step);
                 EmitGroupOpen(sb, childIndent,
                     DecorateDesc(step.Description, step.Offset, SpineTypeLabel(cleanedBc[i])),
                     $"+{step.Offset:X}",
                     step.DerefAfter ? new[] { 0 } : null,
                     showAsHex: step.DerefAfter);
+                if (i == cleanedBc.Count - 1 && cleanedBc[i].IsContainerView)
+                    EmitFindEntry(sb, childIndent + "  ", FlatRowsOf(currentFields));
                 innerOpenTags++;
             }
             spineLevels = Math.Max(0, cleanedBc.Count - 1);
@@ -1927,7 +1988,7 @@ public static class CeXmlExportService
     /// &amp;/&lt;/&gt; (CE un-escapes them back before Lua sees the text).</summary>
     private static string SanitizeLuaComment(string? s)
         => string.IsNullOrEmpty(s) ? ""
-            : s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+            : CeTextSafety.MakeXmlSafe(s).Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
                .Replace("\r", " ").Replace("\n", " ");
 
     // ========================================
@@ -2792,6 +2853,64 @@ public static class CeXmlExportService
         }
     }
 
+    /// <summary>[CEXML-COUNT-RECORDS] 2026-12-13 What a count record's Description says after its name. Writing a
+    /// <c>Num</c> past the array's capacity crashes the game; a label was chosen over a read-only mechanism.</summary>
+    internal const string CountRecordNotEdit = "read only - do not edit";
+
+    // The header offsets Macht.h reads a TArray / TSparseArray at; a TSet's (and so a TMap's) element array is the
+    // TSparseArray's first member, so its Num is at the same +0x8.
+    private const int ContainerNumOffset = 0x8;
+    private const int SparseNumFreeIndicesOffset = 0x34;
+
+    private static readonly CeFieldInfo CountRecordField = new("4 Bytes", IsSigned: true);
+
+    /// <summary>[CEXML-COUNT-RECORDS] Whether a container's header is a TSparseArray's (a TMap, a TSet, a DataTable's
+    /// RowMap) or a TArray's; null for any other type, a multicast's invocation list included: it is a TArray, but not
+    /// a container the user fills.</summary>
+    private static bool? CountedContainerIsSparse(string? typeName) => typeName switch
+    {
+        "ArrayProperty" => false,
+        "MapProperty" or "SetProperty" or "DataTableRows" => true,
+        _ => null,
+    };
+
+    /// <summary>[CEXML-COUNT-RECORDS] The int32 records in a container's own header: a TArray's Num, or a
+    /// TSparseArray's Num and NumFreeIndices, whose difference is the live count and which CE cannot subtract. The
+    /// container's group dereferences Data, so its children are relative to the items: these are the group's
+    /// siblings, emitted just before it, at the group's own <paramref name="addressOffset"/> plus the header's.
+    /// <paramref name="displayOffset"/> is the offset the group's Description shows.</summary>
+    private static void EmitCountRecords(StringBuilder sb, string indent, string name, int displayOffset,
+                                         int addressOffset, bool sparse)
+    {
+        void One(string label, int headerOffset) =>
+            EmitLeaf(sb, indent, DecorateDesc($"{name}.{label}", displayOffset + headerOffset, "int32"),
+                     CountRecordField, $"+{addressOffset + headerOffset:X}", null);
+
+        if (!sparse)
+        {
+            One($"Num ({CountRecordNotEdit})", ContainerNumOffset);
+            return;
+        }
+        One($"Num (slots, {CountRecordNotEdit})", ContainerNumOffset);
+        One($"NumFreeIndices (live = Num - this, {CountRecordNotEdit})", SparseNumFreeIndicesOffset);
+    }
+
+    private static void EmitFieldCountRecords(StringBuilder sb, string indent, LiveFieldValue field)
+    {
+        if (CountedContainerIsSparse(field.TypeName) is bool sparse)
+            EmitCountRecords(sb, indent, field.Name, field.Offset, CeOffset(field), sparse);
+    }
+
+    /// <summary>[CEXML-COUNT-RECORDS] A container breadcrumb in a nested spine opens its group the way a container
+    /// field does, so it gets the same records. One with no live <see cref="BreadcrumbItem.ContainerField"/> (built
+    /// from a path) does not say which header it has, and gets none.</summary>
+    private static void EmitSpineCountRecords(StringBuilder sb, string indent, BreadcrumbItem bc, BreadcrumbStep step)
+    {
+        if (bc is { IsContainerView: true, ContainerField: { } cf }
+            && CountedContainerIsSparse(cf.TypeName) is bool sparse)
+            EmitCountRecords(sb, indent, step.Description, step.Offset, step.Offset, sparse);
+    }
+
     /// <summary>
     /// Emit an ArrayProperty as a CE group with per-element children.
     /// Scalar arrays (Float, Int, Bool, Byte, Enum, Name) get individual leaf entries.
@@ -2800,6 +2919,7 @@ public static class CeXmlExportService
     /// TArray addressing:
     /// - Group header: Address=+{fieldOffset}, Offsets=[0] → dereferences TArray.Data pointer
     /// - Element children: Address=+{N*elemSize} → simple offset from the dereferenced Data pointer
+    /// - Count record: Address=+{fieldOffset + 8}, the group's sibling ([CEXML-COUNT-RECORDS])
     /// </summary>
     private static void EmitArrayProperty(StringBuilder sb, string indent,
         LiveFieldValue field)
@@ -2810,6 +2930,8 @@ public static class CeXmlExportService
         var typeLabel = !string.IsNullOrEmpty(field.ArrayStructType)
             ? field.ArrayStructType : field.ArrayInnerType;
         var desc = DecorateDesc(field.Name, field.Offset, typeLabel);
+
+        EmitFieldCountRecords(sb, indent, field);
 
         // Struct array with resolved sub-fields → per-element group emission
         if (field.ArrayInnerType == "StructProperty"
@@ -2828,6 +2950,7 @@ public static class CeXmlExportService
         {
             EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
             var elemIndent = indent + "  ";
+            EmitFindEntry(sb, elemIndent);   // it searches the fields a user adds under the element rows
 
             if (field.ArrayElements is { Count: > 0 })
             {
@@ -2903,6 +3026,9 @@ public static class CeXmlExportService
         {
             EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
             var strIndent = indent + "  ";
+            int walkedStr = field.ArrayElements.Count;
+            int targetStr = FabricatedRows(field, walkedStr);
+            EmitFindEntry(sb, strIndent, targetStr);
             foreach (var elem in field.ArrayElements)
             {
                 if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
@@ -2912,10 +3038,6 @@ public static class CeXmlExportService
             }
             // Copy CE Field's fabricated tail, by the generic path's rule below: rows for [Num .. target)
             // read past-the-end headers (CE shows unknowns) until the game grows the array.
-            int walkedStr = field.ArrayElements.Count;
-            int targetStr = FabricateActive
-                ? Math.Min(Math.Max(_fabricateArrayCount, walkedStr), MaxFabricateElements)
-                : walkedStr;
             for (int i = walkedStr; i < targetStr; i++)
             {
                 if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
@@ -3036,9 +3158,8 @@ public static class CeXmlExportService
         // this generic path — no resolved element to drill) get extra element leaves past
         // the live Num so the CE table has rows for values a later save will hold.
         int walkedLeaf = field.ArrayElements.Count;
-        int targetLeaf = (FabricateActive && field.ArrayElemSize > 0)
-            ? Math.Min(Math.Max(_fabricateArrayCount, walkedLeaf), MaxFabricateElements)
-            : walkedLeaf;
+        int targetLeaf = FabricatedRows(field, walkedLeaf);
+        EmitFindEntry(sb, childIndent, targetLeaf);
 
         // [A4-DELEGATE-ARRAY-PAD] 0 but for a TArray<FScriptDelegate> on a checked build: its element leaf (the
         // FWeakObjectPtr) starts past the detector. The description keeps the element's own offset.
@@ -3104,6 +3225,7 @@ public static class CeXmlExportService
         // Array group: Address=+{fieldOffset}, Offsets=[0] derefs TArray.Data.
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         var elems = field.ArrayElements!;
         int walked = elems.Count;
@@ -3230,6 +3352,7 @@ public static class CeXmlExportService
     {
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         // Build a shared DropDownList for the AssetPath/PackageName FName from
         // the live element values. Each elem.RawIntValue is the FName
@@ -3332,6 +3455,7 @@ public static class CeXmlExportService
     {
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         foreach (var elem in field.ArrayElements!)
         {
@@ -3371,6 +3495,7 @@ public static class CeXmlExportService
     {
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         ulong arrDataBase = ParseHexAddr(field.ArrayDataAddr);
         bool canResolveElem = arrDataBase != 0
@@ -3514,6 +3639,7 @@ public static class CeXmlExportService
         // descriptor. +Type adds the concise "K \u2192 V" type signature.
         var desc = DecorateDesc(field.Name, field.Offset,
             field.MapCount > 0 ? $"{keyLabel} \u2192 {valLabel}" : null);
+        EmitFieldCountRecords(sb, indent, field);
 
         // Need elements + sizes for addressable CE entries.
         if (field.MapCount <= 0
@@ -3566,6 +3692,7 @@ public static class CeXmlExportService
         // Map group: Address=+{fieldOffset}, Offsets=[0] (deref TSparseArray.Data)
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 }, dropDownContent: valueDropDown);
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         foreach (var elem in field.MapElements)
         {
@@ -3710,6 +3837,7 @@ public static class CeXmlExportService
         // +Type adds the element type.
         var desc = DecorateDesc(field.Name, field.Offset,
             field.SetCount > 0 ? elemLabel : null);
+        EmitFieldCountRecords(sb, indent, field);
 
         // Empty / no elements → placeholder. Struct/object elements (ceElem == null)
         // expand via EmitFields rather than collapsing the whole set.
@@ -3730,6 +3858,9 @@ public static class CeXmlExportService
         // Set group: Address=+{fieldOffset}, Offsets=[0] (deref TSparseArray.Data)
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var childIndent = indent + "  ";
+        EmitFindEntry(sb, childIndent,
+            !IsAssetPtrType(field.SetElemType) && (ceElem != null || IsStringProperty(field.SetElemType))
+                ? field.SetElements.Count : null);
 
         foreach (var elem in field.SetElements)
         {
@@ -3790,6 +3921,7 @@ public static class CeXmlExportService
         // descriptor. +Type adds the row struct name.
         var desc = DecorateDesc(field.Name, field.Offset,
             field.DataTableRowCount > 0 ? structName : null);
+        EmitFieldCountRecords(sb, indent, field);
 
         // Need row data for addressable CE entries
         if (field.DataTableRowData == null || field.DataTableRowData.Count == 0
@@ -3802,6 +3934,7 @@ public static class CeXmlExportService
         // Level 1: RowMap group — deref TSparseArray.Data
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var rowIndent = indent + "  ";
+        EmitFindEntry(sb, rowIndent);
 
         foreach (var row in field.DataTableRowData)
         {
@@ -3909,6 +4042,55 @@ public static class CeXmlExportService
         EmitOffsets(sb, indent, offsets);
         sb.AppendLine($"{indent}  <CheatEntries>");
     }
+
+    /// <summary>
+    /// [CEXML-FIND-ENTRY] The Find entry (<see cref="CeFindScriptGenerator"/>) as the first child of a container group,
+    /// when the option is on. <paramref name="flatRows"/> is the row count of a group of plain leaves (numbers, strings,
+    /// enums, pointers not opened into objects), padded rows included: such a group with at most <see cref="_ceFindSkipFlatUpTo"/>
+    /// rows gets none. Null for a group whose items are groups, which always gets one. The record has no address: the
+    /// script finds its group through <c>memrec.Parent</c>.
+    /// </summary>
+    private static void EmitFindEntry(StringBuilder sb, string indent, int? flatRows = null)
+    {
+        if (!_ceFindEntries) return;
+        if (flatRows is int rows && rows <= _ceFindSkipFlatUpTo) return;
+        _emitChars = sb.Length;
+        sb.AppendLine($"{indent}<CheatEntry>");
+        sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(CeFindScriptGenerator.Description)}\"</Description>");
+        sb.AppendLine($"{indent}  <VariableType>Auto Assembler Script</VariableType>");
+        sb.AppendLine($"{indent}  <AssemblerScript>");
+        sb.Append(FindScriptXml);
+        sb.AppendLine($"{indent}  </AssemblerScript>");
+        sb.AppendLine($"{indent}</CheatEntry>");
+    }
+
+    /// <summary>
+    /// [CEXML-FIND-ENTRY] For a container view's group in the spine: the rows it holds when every one is a single value
+    /// (the skip rule applies), or null when any opens into a group. Only the LAST breadcrumb's group holds the items;
+    /// an earlier one holds just the path to one element, so it gets no Find entry at all.
+    /// </summary>
+    private static int? FlatRowsOf(IReadOnlyList<LiveFieldValue> rows)
+    {
+        foreach (var f in rows)
+        {
+            bool opened = !string.IsNullOrEmpty(f.PtrAddress) && _resolvedInstancesState?.ContainsKey(f.PtrAddress) == true;
+            if (opened || (MapInnerTypeToCeField(f.TypeName, f.Size) == null && !IsStringProperty(f.TypeName)))
+                return null;
+        }
+        return rows.Count;
+    }
+
+    /// <summary>The Find script, XML-escaped once: every entry of an export carries the same text.</summary>
+    private static string FindScriptXml => _findScriptXml ??= EscapeXmlContent(CeFindScriptGenerator.Build());
+    private static string? _findScriptXml;
+
+    /// <summary>The rows a flat TArray is written with: its items, or Copy CE Field's padded count when that is
+    /// larger (capped). The Find entry's skip counts the same rows the table shows.</summary>
+    private static int FabricatedRows(LiveFieldValue field, int walked) =>
+        FabricateActive && field.ArrayElemSize > 0
+            ? Math.Min(Math.Max(_fabricateArrayCount, walked), MaxFabricateElements)
+            : walked;
 
     /// <summary>Close a group header's CheatEntries block.</summary>
     private static void EmitGroupClose(StringBuilder sb, string indent)
@@ -4228,7 +4410,7 @@ public static class CeXmlExportService
     /// already safe is a no-op, so there is no reason to be selective.</para>
     /// </summary>
     private static string EscapeXmlContent(string s)
-        => s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+        => CeTextSafety.MakeXmlSafe(s).Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     /// <summary>
     /// Ensure a DropDownList parent Description is unique.

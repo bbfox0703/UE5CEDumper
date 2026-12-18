@@ -3668,8 +3668,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 0 => "Gravity direction off (a zero vector = off).",
                 // [W2-GRAVDIR-VERDICT] The verdict needs BOTH signals. `resolved` alone comes from a fresh
                 // read and is false with no pawn as well as on a pre-5.3 engine; -4 alone is also returned
-                // when the pawn / CMC class lookup or the vector read fails (Laufen.cpp ResolveCtx,
-                // SetGravityDirection). So: the set refused on reflection AND a live CMC lacks the field.
+                // when the pawn / CMC class lookup or the vector read fails, or a component is not a finite
+                // number (Laufen.cpp ResolveCtx, SetGravityDirection). So: the set refused on reflection AND a live CMC lacks the field.
                 _ when r.State == Constants.LaufenErrReflect && mp.HasCmc && !g.Resolved
                     => "Gravity direction unavailable — needs UE5.3+ (no reflected GravityDirection).",
                 _ => "Gravity direction: no pawn / no CharacterMovement (enter gameplay first).",
