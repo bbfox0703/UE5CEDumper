@@ -14,7 +14,16 @@ namespace UE5DumpUI.Services;
 ///
 /// <para>Why a name matches as well as a value: an FName map key is a 4-byte number in CE, and the name it stands for
 /// is only in the entry's Description. A leading <c>[N]</c> index label is not part of the name: a search for "15"
-/// means a value, not the 16th element.</para>
+/// means a value, not the 16th element. Nor is the trailing offset label the export's Options add, <c>(1C)</c> or
+/// <c>(1C, FItem)</c>; a type-only label, <c>(FItem)</c>, cannot be told from a name and stays searchable.</para>
+///
+/// <para>A record at <c>+X</c> is read through its parent's address as CE last computed it, and CE recomputes a
+/// group's address only when it draws the row or on its periodic pass. A collapsed or off-screen group of a list the
+/// game has just reallocated would be read at the old buffer, so the script reads <c>CurrentAddress</c> (which
+/// recomputes it) on every group from the top of the table down before reading a value below it.</para>
+///
+/// <para>Opening the way to a hit ticks only group headers. Any other record with children, a pointer record for
+/// one, is opened but not ticked: ticking a value record freezes it.</para>
 ///
 /// <para>Every helper is a local of the chunk, so two exports with different versions of this script cannot overwrite
 /// each other's functions. The one global, <c>UE5_FIND_LAST</c>, is the text the dialog offers next time.</para>
@@ -66,12 +75,15 @@ public static class CeFindScriptGenerator
             end
             return v
           end
-          -- The name without CE's quotes or a leading [N] index label.
+          -- The name without CE's quotes, a leading [N] index label or a trailing offset label.
           local function name(r)
             local d = tostring(r.Description or '')
             d = d:gsub('^"', ''):gsub('"$', ''):gsub('^%[%d+%]%s*', '')
+            d = d:gsub('%s*%([0-9A-F]+%)$', ''):gsub('%s*%([0-9A-F]+, [^()]*%)$', '')
             return d
           end
+          -- Reading CurrentAddress makes CE recompute the record's address from its parent's.
+          local function refresh(r) pcall(function() return r.CurrentAddress end) end
           local function holds(s, needle) return s ~= nil and string.find(string.lower(s), needle, 1, true) ~= nil end
           local started = false
           -- The first record after this entry, in list order, whose name or value holds the needle.
@@ -83,8 +95,11 @@ public static class CeFindScriptGenerator
                   if holds(name(c), needle) then return c end
                   if not c.IsGroupHeader and holds(shown(c), needle) then return c end
                 end
-                local hit = first(c, needle)
-                if hit then return hit end
+                if (c.Count or 0) > 0 then
+                  refresh(c)
+                  local hit = first(c, needle)
+                  if hit then return hit end
+                end
               elseif c ~= nil and same(c, memrec) then
                 started = true
               end
@@ -94,10 +109,13 @@ public static class CeFindScriptGenerator
           local text = inputQuery('Find in ' .. name(root), 'Part of a name or value (any case):', UE5_FIND_LAST or '')
           if text ~= nil and text ~= '' then
             UE5_FIND_LAST = text
+            local chain, a = {}, root
+            while a ~= nil do chain[#chain + 1] = a a = a.Parent end
+            for i = #chain, 1, -1 do refresh(chain[i]) end
             local hit = first(root, string.lower(text))
             if hit then
-              -- Tick and open every group from this entry's group down to the hit, so a hidden record shows. A leaf
-              -- hit is selected, never ticked: ticking a value freezes it.
+              -- Open every record from this entry's group down to the hit, and tick the group headers among them, so
+              -- a hidden record shows. A value record is never ticked: that freezes it.
               local path, r = {}, hit
               if (hit.Count or 0) > 0 then path[1] = hit end
               r = hit.Parent
@@ -106,7 +124,10 @@ public static class CeFindScriptGenerator
                 if same(r, root) then break end
                 r = r.Parent
               end
-              for i = #path, 1, -1 do path[i].Active = true path[i].Collapsed = false end
+              for i = #path, 1, -1 do
+                if path[i].IsGroupHeader then path[i].Active = true end
+                path[i].Collapsed = false
+              end
               local list = getAddressList()
               list.setSelectedRecord(hit)
               local node = list.List.Selected

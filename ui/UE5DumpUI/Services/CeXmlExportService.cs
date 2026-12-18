@@ -1319,6 +1319,7 @@ public static class CeXmlExportService
                     $"+{step.Offset:X}",
                     step.DerefAfter ? new[] { 0 } : null,
                     showAsHex: step.DerefAfter);
+                if (cleanedBc[i].IsContainerView) EmitFindEntry(sb, childIndent + "  ");
                 openTags++;
             }
             spineLevels = cleanedBc.Count - 1;
@@ -1629,6 +1630,7 @@ public static class CeXmlExportService
                     $"+{step.Offset:X}",
                     step.DerefAfter ? new[] { 0 } : null,
                     showAsHex: step.DerefAfter);
+                if (cleanedBc[i].IsContainerView) EmitFindEntry(sb, childIndent + "  ");
                 innerOpenTags++;
             }
             spineLevels = Math.Max(0, cleanedBc.Count - 1);
@@ -2924,6 +2926,7 @@ public static class CeXmlExportService
         {
             EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
             var elemIndent = indent + "  ";
+            EmitFindEntry(sb, elemIndent);   // it searches the fields a user adds under the element rows
 
             if (field.ArrayElements is { Count: > 0 })
             {
@@ -3832,7 +3835,8 @@ public static class CeXmlExportService
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var childIndent = indent + "  ";
         EmitFindEntry(sb, childIndent,
-            ceElem != null && !IsAssetPtrType(field.SetElemType) ? field.SetElements.Count : null);
+            !IsAssetPtrType(field.SetElemType) && (ceElem != null || IsStringProperty(field.SetElemType))
+                ? field.SetElements.Count : null);
 
         foreach (var elem in field.SetElements)
         {
@@ -4018,7 +4022,7 @@ public static class CeXmlExportService
     /// <summary>
     /// [CEXML-FIND-ENTRY] The Find entry (<see cref="CeFindScriptGenerator"/>) as the first child of a container group,
     /// when the option is on. <paramref name="flatRows"/> is the row count of a group of plain leaves (numbers, strings,
-    /// enums, undrilled pointers), padded rows included: such a group with at most <see cref="_ceFindSkipFlatUpTo"/>
+    /// enums, pointers not opened into objects), padded rows included: such a group with at most <see cref="_ceFindSkipFlatUpTo"/>
     /// rows gets none. Null for a group whose items are groups, which always gets one. The record has no address: the
     /// script finds its group through <c>memrec.Parent</c>.
     /// </summary>
