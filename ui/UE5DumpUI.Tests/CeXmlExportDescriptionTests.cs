@@ -396,6 +396,61 @@ public class CeXmlExportDescriptionTests
         Assert.False(CeXmlExportService.LastExportTruncated);
     }
 
+    /// <summary>
+    /// The copied object's array holds two objects; the first reaches the copied object again (a level's
+    /// <c>OwningWorld</c>, a component's <c>CachedWorld</c>). Through the path's objects the export must not start over.
+    /// </summary>
+    private static (List<BreadcrumbItem> crumbs, LiveFieldValue[] fields, Dictionary<string, List<LiveFieldValue>> resolved)
+        BackToTheRoot()
+    {
+        var levels = new LiveFieldValue
+        {
+            Name = "StreamingLevels", TypeName = "ArrayProperty", ArrayInnerType = "ObjectProperty", ArrayCount = 2,
+            ArrayElemSize = 8, Offset = 0x90, ArrayDataAddr = "0x7000",
+            ArrayElements = new()
+            {
+                new() { Index = 0, PtrAddress = "0x5000", PtrName = "Level_0", PtrClassName = "LevelStreaming" },
+                new() { Index = 1, PtrAddress = "0x6000", PtrName = "Level_1", PtrClassName = "LevelStreaming" },
+            },
+        };
+        var resolved = new Dictionary<string, List<LiveFieldValue>>(System.StringComparer.Ordinal)
+        {
+            ["0x5000"] = new()
+            {
+                new() { Name = "CachedWorld", TypeName = "ObjectProperty", Offset = 0x10, Size = 8,
+                        PtrAddress = "0x1000", PtrName = "World", PtrClassName = "World" },
+            },
+            ["0x6000"] = new() { new() { Name = "Priority", TypeName = "IntProperty", Offset = 0x50, Size = 4 } },
+            ["0x1000"] = new() { levels },
+        };
+        var crumbs = new List<BreadcrumbItem>
+        {
+            new() { Address = "0x00001000", Label = "GWorld", FieldName = "GWorld", IsPointerDeref = true },
+        };
+        return (crumbs, new[] { levels }, resolved);
+    }
+
+    [Fact]
+    public void A_pointer_back_to_the_copied_object_is_a_cycle_so_its_array_stays_expanded_where_it_is()
+    {
+        var (crumbs, fields, resolved) = BackToTheRoot();
+        foreach (bool dedup in new[] { true, false })
+            foreach (var xml in new[]
+                     {
+                         CeXmlExportService.GenerateHierarchicalXml("\"Game.exe\"+1000", "GWorld", crumbs, fields,
+                             resolvedInstances: resolved, dedupShared: dedup),
+                         CeXmlExportService.GenerateAobWrappedXml("GWorld", crumbs, fields,
+                             aob: "48 8B 1D ?? ?? ?? ??", aobPos: 3, aobLen: 7, moduleName: "Game.exe",
+                             resolvedInstances: resolved, dedupShared: dedup),
+                     })
+            {
+                Assert.DoesNotContain("(shared)", xml);
+                Assert.Contains("CachedWorld (cycle elided)", xml);
+                Assert.Equal(1, CountOccurrences(xml, "\"Priority\""));   // [1] expanded once, at the top
+                Assert.Equal(1, CountOccurrences(xml, "\"StreamingLevels\""));
+            }
+    }
+
     [Fact]
     public void Dedup_Off_ReexpandsSharedObject()
     {

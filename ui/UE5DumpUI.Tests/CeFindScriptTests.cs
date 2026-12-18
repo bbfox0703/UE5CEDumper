@@ -172,6 +172,12 @@ public class CeFindScriptTests
               answers = { answer }
               local ok, why = pcall(chunk, syntax or false, self or find)
               check(ok, "the script raised: " .. tostring(why))
+              -- As CE does once the block returns: the record is ticked, the tree view selects the row that was
+              -- clicked (the script runs inside the checkbox's mouse-down handler), and only then do timers fire.
+              clicked = self or find
+              clicked.Active = true
+              selected = clicked
+              pump()
             end
 
             {{{cases}}}
@@ -247,13 +253,13 @@ public class CeFindScriptTests
         run("10")
         eq(selected, ten, "'10' finds the value 10, not the element labelled (10)")
         run("14")
-        eq(selected, nil, "an element's offset label is not searched")
+        eq(selected, clicked, "an element's offset label is not searched")
         run("fitem")
-        eq(selected, nil, "nor its type label")
+        eq(selected, clicked, "nor its type label")
         run("30")
         eq(selected, gold, "a label inside a flattened row's name is not a name either")
         run("aactor")
-        eq(selected, nil, "nor a pointer leaf's offset-and-type label")
+        eq(selected, clicked, "nor a pointer leaf's offset-and-type label")
         run("shared")
         check(selected ~= nil and selected.Description:find("Owner", 1, true), "the words around the labels still are")
         """);
@@ -282,27 +288,27 @@ public class CeFindScriptTests
     [Fact]
     public void Records_before_the_entry_scripts_and_unreadable_values_are_not_searched() => RunCases("""
         run("before")
-        eq(selected, nil, "a record before the entry is not searched")
+        eq(selected, clicked, "a record before the entry is not searched")
         eq(#messages, 1, "a miss says so")
         check(messages[1]:find("Inventory", 1, true) and messages[1]:find('"before"', 1, true),
               "naming the group and the text")
         eq(engineClosed, 1, "a miss is no error")
         run("script")
-        eq(selected, nil, "a script entry is not searched, by name or value")
+        eq(selected, clicked, "a script entry is not searched, by name or value")
         run("?")
-        eq(selected, nil, "an unreadable value is not searched")
+        eq(selected, clicked, "an unreadable value is not searched")
         run("inventory")
-        eq(selected, nil, "nor is the group's own name")
+        eq(selected, clicked, "nor is the group's own name")
         """);
 
     [Fact]
     public void A_cancelled_or_empty_query_searches_nothing() => RunCases("""
         run(nil)
-        eq(selected, nil, "a cancelled dialog searches nothing")
+        eq(selected, clicked, "a cancelled dialog searches nothing")
         eq(#messages, 0, "and says nothing")
         eq(engineClosed, 1, "and is no error")
         run("")
-        eq(selected, nil, "nor does an empty text")
+        eq(selected, clicked, "nor does an empty text")
         eq(#messages, 0, "silently")
         """);
 
@@ -318,7 +324,7 @@ public class CeFindScriptTests
         run("bone", inner)
         eq(selected, n1, "a copy of the entry searches the group it sits in")
         run("sword", inner)
-        eq(selected, nil, "and nothing outside it")
+        eq(selected, clicked, "and nothing outside it")
         """);
 
     [Fact]
@@ -329,20 +335,14 @@ public class CeFindScriptTests
         eq(queried, 0, "an entry with nothing to search asks for nothing")
         check(printed[1] and printed[1]:find("Find", 1, true), "it prints why")
         eq(engineClosed, 0, "and keeps the Lua Engine open")
-        loose.Active = true
-        pump()
         eq(loose.Active, false, "it still unticks itself")
         """);
 
     [Fact]
     public void It_unticks_itself_after_a_hit_and_after_a_miss() => RunCases("""
         run("bone")
-        find.Active = true
-        pump()
         eq(find.Active, false, "a hit unticks the entry, so it can be ticked again")
         run("nothing like this")
-        find.Active = true
-        pump()
         eq(find.Active, false, "so does a miss")
         """);
 
