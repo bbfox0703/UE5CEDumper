@@ -29,6 +29,28 @@ builds ≤696 in
 
 -----
 
+## 2026-12-18 (build 3802) — Find selects what it found; a copied list keeps its own rows expanded `[CEXML-FIND-ENTRY]` `[CEXML-ROOT-CYCLE]`
+
+- **Find selects the record it found.** The maintainer's first test of build 3801 in Cheat Engine: "level" opened the
+  group holding the hit, but the selection stayed on the Find entry. Cheat Engine runs the script inside the
+  checkbox's mouse-down handler, and the list selects the clicked row once that handler returns, overwriting the
+  script's choice. The script now selects the hit and scrolls to it from a timer that fires after the click.
+- **A copied list keeps its own rows expanded.** Copy CE Field on `UWorld.StreamingLevels` wrote `[0]` in full and
+  `[1]` to `[18]` as flat `(shared)` pointers, though each row is a different level. Inside `[0]` an object points
+  back to the copied UWorld (`CachedWorld`; a level's `OwningWorld` does the same), and the export drilled that UWorld
+  a second time, writing the whole list again deep under `[0]`. Every later row then counted as already written. The
+  copied object and every object a breadcrumb reached through a pointer are now on the cycle guard for the whole
+  copy, so the pointer back is a flat `(cycle elided)` leaf and each row is expanded where it sits. `(shared)`
+  itself is unchanged: an object two fields really share is still written once.
+- **Tests:** red, then green. The Cheat Engine model in `CeFindScriptTests` now does what Cheat Engine does after the
+  block (ticks the record, selects the clicked row, then runs timers), and nine hit tests failed until the selection
+  moved to a timer. A pointer back to the root, through both generators with dedup on and off, in
+  `CeXmlExportDescriptionTests`. 4 negative controls, all detected. C# 8726 (1 skipped).
+- **Not verified:** both, in the game and Cheat Engine the maintainer tested build 3801 on.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.8 MB.
+
+-----
+
 ## 2026-12-18 (build 3801) — A copied CE table can find a record by name or value in each array, map and set `[CEXML-FIND-ENTRY]`
 
 - **What changes:** a new Options switch, **Find entry in each array / map / set** (off by default). On, Copy CE XML
