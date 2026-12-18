@@ -2999,6 +2999,9 @@ public static class CeXmlExportService
         {
             EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
             var strIndent = indent + "  ";
+            int walkedStr = field.ArrayElements.Count;
+            int targetStr = FabricatedRows(field, walkedStr);
+            EmitFindEntry(sb, strIndent, targetStr);
             foreach (var elem in field.ArrayElements)
             {
                 if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
@@ -3008,10 +3011,6 @@ public static class CeXmlExportService
             }
             // Copy CE Field's fabricated tail, by the generic path's rule below: rows for [Num .. target)
             // read past-the-end headers (CE shows unknowns) until the game grows the array.
-            int walkedStr = field.ArrayElements.Count;
-            int targetStr = FabricateActive
-                ? Math.Min(Math.Max(_fabricateArrayCount, walkedStr), MaxFabricateElements)
-                : walkedStr;
             for (int i = walkedStr; i < targetStr; i++)
             {
                 if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
@@ -3132,9 +3131,8 @@ public static class CeXmlExportService
         // this generic path — no resolved element to drill) get extra element leaves past
         // the live Num so the CE table has rows for values a later save will hold.
         int walkedLeaf = field.ArrayElements.Count;
-        int targetLeaf = (FabricateActive && field.ArrayElemSize > 0)
-            ? Math.Min(Math.Max(_fabricateArrayCount, walkedLeaf), MaxFabricateElements)
-            : walkedLeaf;
+        int targetLeaf = FabricatedRows(field, walkedLeaf);
+        EmitFindEntry(sb, childIndent, targetLeaf);
 
         // [A4-DELEGATE-ARRAY-PAD] 0 but for a TArray<FScriptDelegate> on a checked build: its element leaf (the
         // FWeakObjectPtr) starts past the detector. The description keeps the element's own offset.
@@ -3200,6 +3198,7 @@ public static class CeXmlExportService
         // Array group: Address=+{fieldOffset}, Offsets=[0] derefs TArray.Data.
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         var elems = field.ArrayElements!;
         int walked = elems.Count;
@@ -3326,6 +3325,7 @@ public static class CeXmlExportService
     {
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         // Build a shared DropDownList for the AssetPath/PackageName FName from
         // the live element values. Each elem.RawIntValue is the FName
@@ -3428,6 +3428,7 @@ public static class CeXmlExportService
     {
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         foreach (var elem in field.ArrayElements!)
         {
@@ -3467,6 +3468,7 @@ public static class CeXmlExportService
     {
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         ulong arrDataBase = ParseHexAddr(field.ArrayDataAddr);
         bool canResolveElem = arrDataBase != 0
@@ -3663,6 +3665,7 @@ public static class CeXmlExportService
         // Map group: Address=+{fieldOffset}, Offsets=[0] (deref TSparseArray.Data)
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 }, dropDownContent: valueDropDown);
         var elemIndent = indent + "  ";
+        EmitFindEntry(sb, elemIndent);
 
         foreach (var elem in field.MapElements)
         {
@@ -3828,6 +3831,8 @@ public static class CeXmlExportService
         // Set group: Address=+{fieldOffset}, Offsets=[0] (deref TSparseArray.Data)
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var childIndent = indent + "  ";
+        EmitFindEntry(sb, childIndent,
+            ceElem != null && !IsAssetPtrType(field.SetElemType) ? field.SetElements.Count : null);
 
         foreach (var elem in field.SetElements)
         {
@@ -3901,6 +3906,7 @@ public static class CeXmlExportService
         // Level 1: RowMap group — deref TSparseArray.Data
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var rowIndent = indent + "  ";
+        EmitFindEntry(sb, rowIndent);
 
         foreach (var row in field.DataTableRowData)
         {
@@ -4008,6 +4014,39 @@ public static class CeXmlExportService
         EmitOffsets(sb, indent, offsets);
         sb.AppendLine($"{indent}  <CheatEntries>");
     }
+
+    /// <summary>
+    /// [CEXML-FIND-ENTRY] The Find entry (<see cref="CeFindScriptGenerator"/>) as the first child of a container group,
+    /// when the option is on. <paramref name="flatRows"/> is the row count of a group of plain leaves (numbers, strings,
+    /// enums, undrilled pointers), padded rows included: such a group with at most <see cref="_ceFindSkipFlatUpTo"/>
+    /// rows gets none. Null for a group whose items are groups, which always gets one. The record has no address: the
+    /// script finds its group through <c>memrec.Parent</c>.
+    /// </summary>
+    private static void EmitFindEntry(StringBuilder sb, string indent, int? flatRows = null)
+    {
+        if (!_ceFindEntries) return;
+        if (flatRows is int rows && rows <= _ceFindSkipFlatUpTo) return;
+        _emitChars = sb.Length;
+        sb.AppendLine($"{indent}<CheatEntry>");
+        sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(CeFindScriptGenerator.Description)}\"</Description>");
+        sb.AppendLine($"{indent}  <VariableType>Auto Assembler Script</VariableType>");
+        sb.AppendLine($"{indent}  <AssemblerScript>");
+        sb.Append(FindScriptXml);
+        sb.AppendLine($"{indent}  </AssemblerScript>");
+        sb.AppendLine($"{indent}</CheatEntry>");
+    }
+
+    /// <summary>The Find script, XML-escaped once: every entry of an export carries the same text.</summary>
+    private static string FindScriptXml => _findScriptXml ??= EscapeXmlContent(CeFindScriptGenerator.Build());
+    private static string? _findScriptXml;
+
+    /// <summary>The rows a flat TArray is written with: its items, or Copy CE Field's padded count when that is
+    /// larger (capped). The Find entry's skip counts the same rows the table shows.</summary>
+    private static int FabricatedRows(LiveFieldValue field, int walked) =>
+        FabricateActive && field.ArrayElemSize > 0
+            ? Math.Min(Math.Max(_fabricateArrayCount, walked), MaxFabricateElements)
+            : walked;
 
     /// <summary>Close a group header's CheatEntries block.</summary>
     private static void EmitGroupClose(StringBuilder sb, string indent)

@@ -353,6 +353,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// carries a read-only drop-down list). Seeded from the toolbar master; passed to CE XML / CE Field export.</summary>
     public bool CeEditableStrings { get; set; }
 
+    /// <summary>[CEXML-FIND-ENTRY] 2026-12-18 Put a Find entry first in each exported array, map and set group (off by
+    /// default). Seeded from the toolbar master; passed to CE XML export.</summary>
+    public bool CeFindEntries { get; set; }
+
+    /// <summary>[CEXML-FIND-ENTRY] A flat list with at most this many rows gets no Find entry. Seeded from the toolbar
+    /// master; passed to CE XML export.</summary>
+    public int CeFindSkipFlatUpTo { get; set; } = CeXmlExportService.CeFindSkipFlatUpToDefault;
+
     /// <summary>Copy CE Field array fabricate count (0 = off). When &gt; 0, Copy CE Field on a
     /// selected TArray pads it to this many element rows using a resolved element's layout.
     /// Seeded from the toolbar master; passed ONLY to the Copy CE Field export (not Copy CE XML).</summary>
@@ -5520,6 +5528,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     maxDropDownEntries: DropDownLimit,
                     ceStringLength: CeStringLength,
                     ceEditableStrings: CeEditableStrings,
+                    ceFindEntries: CeFindEntries,
+                    ceFindSkipFlatUpTo: CeFindSkipFlatUpTo,
                     resolvedInstances: resolvedInstances,
                     flattenChain: CollapseChain,
                     descShowOffset: DescShowOffset,
@@ -5545,6 +5555,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     maxDropDownEntries: DropDownLimit,
                     ceStringLength: CeStringLength,
                     ceEditableStrings: CeEditableStrings,
+                    ceFindEntries: CeFindEntries,
+                    ceFindSkipFlatUpTo: CeFindSkipFlatUpTo,
                     resolvedInstances: resolvedInstances,
                     flattenChain: CollapseChain,
                     descShowOffset: DescShowOffset,
@@ -5989,6 +6001,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     maxDropDownEntries: DropDownLimit,
                     ceStringLength: CeStringLength,
                     ceEditableStrings: CeEditableStrings,
+                    ceFindEntries: CeFindEntries,
+                    ceFindSkipFlatUpTo: CeFindSkipFlatUpTo,
                     resolvedInstances: resolvedInstances,
                     flattenChain: CollapseChain,
                     includeGuessed: includeGuessed,
@@ -6016,6 +6030,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     maxDropDownEntries: DropDownLimit,
                     ceStringLength: CeStringLength,
                     ceEditableStrings: CeEditableStrings,
+                    ceFindEntries: CeFindEntries,
+                    ceFindSkipFlatUpTo: CeFindSkipFlatUpTo,
                     resolvedInstances: resolvedInstances,
                     flattenChain: CollapseChain,
                     includeGuessed: includeGuessed,

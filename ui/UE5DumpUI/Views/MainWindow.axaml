@@ -202,6 +202,24 @@
                               Foreground="#CCCCCC" FontSize="12"/>
                   </StackPanel>
 
+                  <!-- [CEXML-FIND-ENTRY] Off by default; the count is the longest flat list left without one. -->
+                  <StackPanel Spacing="2">
+                    <CheckBox Content="{StaticResource str.Toolbar.FindEntries}"
+                              IsChecked="{Binding CeFindEntries}"
+                              ToolTip.Tip="{StaticResource str.Tip.FindEntries}"
+                              Foreground="#CCCCCC" FontSize="12"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6"
+                                IsEnabled="{Binding CeFindEntries}"
+                                ToolTip.Tip="{StaticResource str.Tip.FindSkip}">
+                      <TextBlock Text="{StaticResource str.Toolbar.FindSkip}"
+                                 Foreground="#CCCCCC" FontSize="12"
+                                 VerticalAlignment="Center"/>
+                      <NumericUpDown Value="{Binding CeFindSkipFlatUpToValue}"
+                                     Minimum="0" Maximum="256" ClipValueToMinMax="True" Increment="1"
+                                     FormatString="0" Width="110" FontSize="12"/>
+                    </StackPanel>
+                  </StackPanel>
+
                   <!-- Copy CE Field: fabricate empty array slots (0 = off) -->
                   <StackPanel Spacing="2">
                     <StackPanel Orientation="Horizontal" Spacing="6">

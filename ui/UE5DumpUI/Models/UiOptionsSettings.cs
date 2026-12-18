@@ -89,6 +89,8 @@ public sealed class MainUiOptions
     public int DeepScanElemCapExponent { get; set; } = 8;
     public int CeStringLengthExponent { get; set; } = 8;   // 2^8 = 256 (CE String leaf <Length>)
     public bool CeEditableStrings { get; set; }   // [CEXML-STRING-CAPACITY] off = exported String records are read-only in CE
+    public bool CeFindEntries { get; set; }   // [CEXML-FIND-ENTRY] off = no Find entry in the exported groups
+    public int CeFindSkipFlatUpTo { get; set; } = UE5DumpUI.Services.CeXmlExportService.CeFindSkipFlatUpToDefault;
     public int FabricateArrayCountExponent { get; set; } = 2;   // 2^2 = 4 rows (default); 0 = off, 2^N = Copy CE Field array fabricate count
     /// <summary>[EXTPR-539-540-2026-10-02] Dump All also writes the object index. OFF by default; a
     /// remembered ON still shows the estimate and asks on every export.</summary>
