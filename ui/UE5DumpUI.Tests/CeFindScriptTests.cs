@@ -84,6 +84,7 @@ public class CeFindScriptTests
             end
 
             local all = {}
+            seq = 0
             selected, shownNode = nil, nil
             local function record(desc, props)
               local r = props or {}
@@ -95,6 +96,10 @@ public class CeFindScriptTests
               all[#all + 1] = r
               return setmetatable(r, { __index = function(t, k)
                 if k == "Count" then return #rawget(t, "kids") end
+                -- CE recomputes a record's address when CurrentAddress is read; a child at "+X" reads through its
+                -- parent's last computed address, so the order of these reads is recorded.
+                if k == "CurrentAddress" then seq = seq + 1 rawset(t, "fresh", seq) return ids[t] end
+                if k == "Value" and rawget(t, "valueFn") then return rawget(t, "valueFn")(t) end
                 return nil
               end })
             end
@@ -135,10 +140,30 @@ public class CeFindScriptTests
             e15 = add(root, group("[15]"))
             add(e15, leaf("Label", "??"))
             v15 = add(e15, leaf("Count", "150"))
+            -- Its value is right only when every record above it had its address recomputed, top down.
+            moved = add(e15, record("Where"))
+            moved.valueFn = function(t)
+              local p, last = t.Parent, math.huge
+              while p ~= nil do
+                local f = rawget(p, "fresh")
+                if f == nil or f >= last then return "stale" end
+                last, p = f, p.Parent
+              end
+              return "Moved here"
+            end
+            -- The exporter's offset and type labels, as the Options switches add them.
+            e4 = add(root, group("[4] (10)"))
+            add(e4, leaf("Amount", "3"))
+            e5 = add(root, group("[5] (14, FItem)"))
+            ten = add(e5, leaf("Amount", "10"))
+            -- A value record with children, as a pointer record is: ticking it would freeze it.
+            ptr = add(root, record("Pointer", { Value = "7FF6A0001000" }))
+            ptrFind = add(ptr, record("Find", { Type = vtAutoAssembler }))
+            deep = add(ptr, leaf("Inside", "deep"))
 
             function run(answer, self, syntax)
               printed, engineClosed, messages, selected, shownNode, queried = {}, 0, {}, nil, nil, 0
-              for _, r in ipairs(all) do r.Active, r.Collapsed = false, true end
+              for _, r in ipairs(all) do r.Active, r.Collapsed, r.fresh = false, true, nil end
               timers = {}
               answers = { answer }
               local ok, why = pcall(chunk, syntax or false, self or find)
@@ -211,6 +236,37 @@ public class CeFindScriptTests
         eq(selected, v15, "'15' finds the value 150, not the element labelled [15]")
         run("0")
         eq(selected, kind1, "'0' finds Kind's value, not [0]'s label")
+        """);
+
+    [Fact]
+    public void An_offset_or_type_label_the_export_adds_is_not_a_name() => RunCases("""
+        run("10")
+        eq(selected, ten, "'10' finds the value 10, not the element labelled (10)")
+        run("14")
+        eq(selected, nil, "an element's offset label is not searched")
+        run("fitem")
+        eq(selected, nil, "nor its type label")
+        """);
+
+    [Fact]
+    public void Every_address_on_the_way_is_recomputed_top_down_before_a_value_is_read() => RunCases("""
+        run("moved")
+        eq(selected, moved, "a value read through groups CE has not redrawn is read at their current address")
+        """);
+
+    [Fact]
+    public void A_value_record_with_children_is_opened_never_ticked() => RunCases("""
+        run("deep")
+        eq(selected, deep, "a record under a pointer record is found")
+        check(not ptr.Active, "the pointer record on the way is not ticked: that would freeze it")
+        check(not ptr.Collapsed, "but it is opened")
+        check(root.Active, "a group on the way is still ticked")
+        run("pointer")
+        eq(selected, ptr, "a pointer record found by name")
+        check(not ptr.Active and not ptr.Collapsed, "is opened, not ticked")
+        run("deep", ptrFind)
+        eq(selected, deep, "a copy of the entry under a pointer record searches it")
+        check(not ptr.Active, "without ticking it")
         """);
 
     [Fact]

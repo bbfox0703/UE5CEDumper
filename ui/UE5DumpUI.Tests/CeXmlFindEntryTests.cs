@@ -255,6 +255,127 @@ public class CeXmlFindEntryTests
         Assert.DoesNotContain("inputQuery", extracted, System.StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_struct_array_whose_fields_are_unknown_gets_one_for_the_rows_a_user_adds()
+    {
+        var items = new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "StructProperty", ArrayStructType = "FItem",
+            ArrayCount = 2, ArrayElemSize = 8, Offset = 0x30,
+            ArrayElements = new() { new() { Index = 0 }, new() { Index = 1 } },
+        };
+        var doc = XDocument.Parse(InstanceXml(new[] { items }, skip: 256));
+        AssertFindFirstIn(Entry(doc, "Items"));
+    }
+
+    [Fact]
+    public void Soft_and_asset_pointer_arrays_get_one_however_short()
+    {
+        var soft = new LiveFieldValue
+        {
+            Name = "AssetRefs", TypeName = "ArrayProperty", Offset = 0x100, Size = 16,
+            ArrayCount = 1, ArrayInnerType = "SoftObjectProperty", ArrayElemSize = 0x28,
+            SoftArrayFNameSize = 8, SoftArrayIsTopLevelAssetPath = false,
+            ArrayElements = new() { new() { Index = 0, Value = "/Game/Items/IT_Potion.IT_Potion", RawIntValue = 1234 } },
+        };
+        var asset = new LiveFieldValue
+        {
+            Name = "OldRefs", TypeName = "ArrayProperty", Offset = 0x140, Size = 16,
+            ArrayCount = 1, ArrayInnerType = "AssetObjectProperty", ArrayElemSize = 0x20,
+            ArrayElements = new() { new() { Index = 0, Value = "/Game/Maps/PreGame.PreGame" } },
+        };
+        var doc = XDocument.Parse(InstanceXml(new[] { soft, asset }, skip: 256));
+        AssertFindFirstIn(Entry(doc, "AssetRefs"));
+        AssertFindFirstIn(Entry(doc, "OldRefs"));
+    }
+
+    [Fact]
+    public void A_set_of_structs_always_gets_one_and_a_set_of_strings_follows_the_flat_rule()
+    {
+        var structs = new LiveFieldValue
+        {
+            Name = "Slots", TypeName = "SetProperty", Offset = 0xA0, Size = 80,
+            SetCount = 1, SetElemType = "StructProperty", SetElemSize = 8, SetElemStructType = "FSlot",
+            SetElements = new() { new() { Index = 0 } },
+        };
+        var strings = new LiveFieldValue
+        {
+            Name = "Tags", TypeName = "SetProperty", Offset = 0xF0, Size = 80,
+            SetCount = 2, SetElemType = "StrProperty", SetElemSize = 16,
+            SetElements = new() { new() { Index = 0, Key = "a" }, new() { Index = 1, Key = "b" } },
+        };
+        var doc = XDocument.Parse(InstanceXml(new[] { structs, strings }, skip: 8));
+        AssertFindFirstIn(Entry(doc, "Slots"));
+        AssertNoFindIn(Entry(doc, "Tags"));
+        var every = XDocument.Parse(InstanceXml(new[] { strings }, skip: 1));
+        AssertFindFirstIn(Entry(every, "Tags"));
+    }
+
+    /// <summary>A container view's breadcrumb kept in the spine, as Copy CE Field keeps it for selected struct elements
+    /// and Copy CE XML for a view reached from a path.</summary>
+    private static List<BreadcrumbItem> SpineThrough(LiveFieldValue? container) => new()
+    {
+        new() { Address = "0x1000", Label = "GWorld", FieldName = "GWorld", IsPointerDeref = true },
+        new()
+        {
+            Address = "0x2000", Label = "Items [2 x FItem]", FieldName = "Items", FieldOffset = 0x40,
+            IsContainerView = true, ContainerField = container,
+        },
+    };
+
+    private static readonly LiveFieldValue[] ElementFields =
+        { new() { Name = "Amount", TypeName = "IntProperty", Offset = 0x0, Size = 4 } };
+
+    [Fact]
+    public void A_container_breadcrumb_in_the_spine_gets_one_and_a_pointer_breadcrumb_none()
+    {
+        foreach (var container in new[] { StructArray(2), null })
+        {
+            var crumbs = SpineThrough(container);
+            foreach (var xml in new[]
+                     {
+                         CeXmlExportService.GenerateHierarchicalXml("\"Game.exe\"+1000", "GWorld", crumbs, ElementFields,
+                             ceFindEntries: true),
+                         CeXmlExportService.GenerateAobWrappedXml("GWorld", crumbs, ElementFields,
+                             aob: "48 8B 1D ?? ?? ?? ??", aobPos: 3, aobLen: 7, moduleName: "Game.exe",
+                             ceFindEntries: true),
+                     })
+            {
+                var doc = XDocument.Parse(xml);
+                AssertFindFirstIn(Entry(doc, "Items"));
+                Assert.Single(FindEntries(doc));
+            }
+        }
+    }
+
+    [Fact]
+    public void Each_generator_takes_both_options_from_its_own_call()
+    {
+        var crumbs = new List<BreadcrumbItem>
+        {
+            new() { Address = "0x1000", Label = "GWorld", FieldName = "GWorld", IsPointerDeref = true },
+        };
+        string Hier(bool on, int skip, LiveFieldValue f) => CeXmlExportService.GenerateHierarchicalXml(
+            "\"Game.exe\"+1000", "GWorld", crumbs, new[] { f }, ceFindEntries: on, ceFindSkipFlatUpTo: skip);
+        string Aob(bool on, int skip, LiveFieldValue f) => CeXmlExportService.GenerateAobWrappedXml("GWorld", crumbs,
+            new[] { f }, aob: "48 8B 1D ?? ?? ?? ??", aobPos: 3, aobLen: 7, moduleName: "Game.exe",
+            ceFindEntries: on, ceFindSkipFlatUpTo: skip);
+        string Inst(bool on, int skip, LiveFieldValue f) => InstanceXml(new[] { f }, find: on, skip: skip);
+
+        foreach (var gen in new System.Func<bool, int, LiveFieldValue, string>[] { Hier, Aob, Inst })
+        {
+            // Each call after one that left the other value behind on this thread.
+            Hier(true, 0, IntArray(1));
+            Assert.Empty(FindEntries(XDocument.Parse(gen(false, 8, Map(1)))));
+            Hier(true, 0, IntArray(1));
+            AssertNoFindIn(Entry(XDocument.Parse(gen(true, 8, IntArray(3))), "Counts"));
+            Hier(false, 8, IntArray(1));
+            AssertFindFirstIn(Entry(XDocument.Parse(gen(true, 0, IntArray(1))), "Counts"));
+            AssertFindFirstIn(Entry(XDocument.Parse(gen(true, 100_000, IntArray(257))), "Counts"));
+            AssertNoFindIn(Entry(XDocument.Parse(gen(true, 100_000, IntArray(256))), "Counts"));
+        }
+    }
+
     /// <summary>
     /// The Options flyout's "Find entry" switch and its skip count: off and 8 in a fresh window and a fresh settings
     /// model, reaching both panels that copy CE XML when they change, saved and applied again on the next start, and
