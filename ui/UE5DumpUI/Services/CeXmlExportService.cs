@@ -1299,6 +1299,7 @@ public static class CeXmlExportService
         {
             EmitGroupOpen(sb, indent + "  ", folded.Description,
                 folded.Address, folded.Offsets, showAsHex: folded.ShowAsHex);
+            if (cleanedBc[^1].IsContainerView) EmitFindEntry(sb, indent + "    ", FlatRowsOf(currentFields));
             openTags++;
             spineLevels = 1;
         }
@@ -1319,7 +1320,8 @@ public static class CeXmlExportService
                     $"+{step.Offset:X}",
                     step.DerefAfter ? new[] { 0 } : null,
                     showAsHex: step.DerefAfter);
-                if (cleanedBc[i].IsContainerView) EmitFindEntry(sb, childIndent + "  ");
+                if (i == cleanedBc.Count - 1 && cleanedBc[i].IsContainerView)
+                    EmitFindEntry(sb, childIndent + "  ", FlatRowsOf(currentFields));
                 openTags++;
             }
             spineLevels = cleanedBc.Count - 1;
@@ -1614,6 +1616,7 @@ public static class CeXmlExportService
         {
             EmitGroupOpen(sb, baseIndent + "    ", folded.Description,
                 folded.Address, folded.Offsets, showAsHex: folded.ShowAsHex);
+            if (cleanedBc[^1].IsContainerView) EmitFindEntry(sb, baseIndent + "      ", FlatRowsOf(currentFields));
             innerOpenTags++;
             spineLevels = 1;
         }
@@ -1630,7 +1633,8 @@ public static class CeXmlExportService
                     $"+{step.Offset:X}",
                     step.DerefAfter ? new[] { 0 } : null,
                     showAsHex: step.DerefAfter);
-                if (cleanedBc[i].IsContainerView) EmitFindEntry(sb, childIndent + "  ");
+                if (i == cleanedBc.Count - 1 && cleanedBc[i].IsContainerView)
+                    EmitFindEntry(sb, childIndent + "  ", FlatRowsOf(currentFields));
                 innerOpenTags++;
             }
             spineLevels = Math.Max(0, cleanedBc.Count - 1);
@@ -4039,6 +4043,22 @@ public static class CeXmlExportService
         sb.Append(FindScriptXml);
         sb.AppendLine($"{indent}  </AssemblerScript>");
         sb.AppendLine($"{indent}</CheatEntry>");
+    }
+
+    /// <summary>
+    /// [CEXML-FIND-ENTRY] For a container view's group in the spine: the rows it holds when every one is a single value
+    /// (the skip rule applies), or null when any opens into a group. Only the LAST breadcrumb's group holds the items;
+    /// an earlier one holds just the path to one element, so it gets no Find entry at all.
+    /// </summary>
+    private static int? FlatRowsOf(IReadOnlyList<LiveFieldValue> rows)
+    {
+        foreach (var f in rows)
+        {
+            bool opened = !string.IsNullOrEmpty(f.PtrAddress) && _resolvedInstancesState?.ContainsKey(f.PtrAddress) == true;
+            if (opened || (MapInnerTypeToCeField(f.TypeName, f.Size) == null && !IsStringProperty(f.TypeName)))
+                return null;
+        }
+        return rows.Count;
     }
 
     /// <summary>The Find script, XML-escaped once: every entry of an export carries the same text.</summary>

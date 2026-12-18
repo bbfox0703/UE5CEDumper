@@ -328,7 +328,8 @@ public class CeXmlFindEntryTests
 
     /// <summary>The element rows a container view shows: struct elements, or single values.</summary>
     private static LiveFieldValue[] StructRows(int n) => Enumerable.Range(0, n).Select(i => new LiveFieldValue
-        { Name = $"[{i}]", TypeName = "StructProperty", StructTypeName = "FItem", Offset = i * 8, Size = 8 }).ToArray();
+        { Name = $"[{i}]", TypeName = "StructProperty", StructTypeName = "FItem", Offset = i * 8, Size = 8,
+          StructDataAddr = $"0x{0x3000 + i * 8:X}" }).ToArray();
 
     private static LiveFieldValue[] IntRows(int n) => Enumerable.Range(0, n).Select(i => new LiveFieldValue
         { Name = $"[{i}]", TypeName = "IntProperty", Offset = i * 4, Size = 4 }).ToArray();

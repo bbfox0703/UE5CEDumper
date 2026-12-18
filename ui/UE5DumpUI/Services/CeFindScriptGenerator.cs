@@ -14,8 +14,10 @@ namespace UE5DumpUI.Services;
 ///
 /// <para>Why a name matches as well as a value: an FName map key is a 4-byte number in CE, and the name it stands for
 /// is only in the entry's Description. A leading <c>[N]</c> index label is not part of the name: a search for "15"
-/// means a value, not the 16th element. Nor is the trailing offset label the export's Options add, <c>(1C)</c> or
-/// <c>(1C, FItem)</c>; a type-only label, <c>(FItem)</c>, cannot be told from a name and stays searchable.</para>
+/// means a value, not the 16th element. Nor is an offset label the export's Options add, <c>(1C)</c> or
+/// <c>(1C, FItem)</c>, wherever it sits: a flattened row carries one inside its name. A type-only label,
+/// <c>(FItem)</c>, cannot be told from a name and stays searchable; a name's own all-hex part in parentheses, such
+/// as <c>(10)</c>, is dropped with the labels.</para>
 ///
 /// <para>A record at <c>+X</c> is read through its parent's address as CE last computed it, and CE recomputes a
 /// group's address only when it draws the row or on its periodic pass. A collapsed or off-screen group of a list the
@@ -75,11 +77,11 @@ public static class CeFindScriptGenerator
             end
             return v
           end
-          -- The name without CE's quotes, a leading [N] index label or a trailing offset label.
+          -- The name without CE's quotes, a leading [N] index label or any offset label.
           local function name(r)
             local d = tostring(r.Description or '')
             d = d:gsub('^"', ''):gsub('"$', ''):gsub('^%[%d+%]%s*', '')
-            d = d:gsub('%s*%([0-9A-F]+%)$', ''):gsub('%s*%([0-9A-F]+, [^()]*%)$', '')
+            d = d:gsub('%s*%([0-9A-F]+%)', ''):gsub('%s*%([0-9A-F]+, [^()]*%)', '')
             return d
           end
           -- Reading CurrentAddress makes CE recompute the record's address from its parent's.
