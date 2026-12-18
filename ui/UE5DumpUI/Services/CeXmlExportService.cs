@@ -72,6 +72,27 @@ public static class CeXmlExportService
     private static bool _ceEditableStrings;
 
     /// <summary>
+    /// [CEXML-FIND-ENTRY] 2026-12-18 The export's "Find entry" option, off by default. On, each array, map and set
+    /// group opens with a Find entry (<see cref="CeFindScriptGenerator"/>). Set per Generate* entry.
+    /// </summary>
+    [ThreadStatic]
+    private static bool _ceFindEntries;
+
+    /// <summary>
+    /// [CEXML-FIND-ENTRY] A flat list of numbers, strings or enums with at most this many rows, padded rows counted,
+    /// gets no Find entry: a few rows are read at a glance. 0 gives every list one. Set per Generate* entry, clamped
+    /// to 0..<see cref="CeFindSkipFlatUpToMax"/>.
+    /// </summary>
+    [ThreadStatic]
+    private static int _ceFindSkipFlatUpTo;
+
+    /// <summary>The skip count a fresh settings file starts with.</summary>
+    public const int CeFindSkipFlatUpToDefault = 8;
+
+    /// <summary>The largest skip count: the Options box stops here.</summary>
+    public const int CeFindSkipFlatUpToMax = 256;
+
+    /// <summary>
     /// Copy CE Field "Fabricate empty array slots" target count (0 = off, the default and
     /// the Copy CE XML value). When &gt; 0, a selected <c>TArray</c> is emitted with
     /// <c>max(count, walkedCount)</c> element rows (capped at <see cref="MaxFabricateElements"/>):
@@ -1203,6 +1224,8 @@ public static class CeXmlExportService
         bool collapseLeafPointers = false,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
+        bool ceFindEntries = false,
+        int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
@@ -1229,6 +1252,8 @@ public static class CeXmlExportService
         _collapseLeafPointers = collapseLeafPointers;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
+        _ceFindEntries = ceFindEntries;
+        _ceFindSkipFlatUpTo = Math.Clamp(ceFindSkipFlatUpTo, 0, CeFindSkipFlatUpToMax);
         _fabricateArrayCount = fabricateArrayCount;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
@@ -1344,6 +1369,8 @@ public static class CeXmlExportService
         bool collapseLeafPointers = false,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
+        bool ceFindEntries = false,
+        int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
@@ -1366,6 +1393,8 @@ public static class CeXmlExportService
         _collapseLeafPointers = collapseLeafPointers;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
+        _ceFindEntries = ceFindEntries;
+        _ceFindSkipFlatUpTo = Math.Clamp(ceFindSkipFlatUpTo, 0, CeFindSkipFlatUpToMax);
         _fabricateArrayCount = fabricateArrayCount;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
@@ -1494,6 +1523,8 @@ public static class CeXmlExportService
         bool collapseLeafPointers = false,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
+        bool ceFindEntries = false,
+        int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
@@ -1518,6 +1549,8 @@ public static class CeXmlExportService
         _collapseLeafPointers = collapseLeafPointers;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
+        _ceFindEntries = ceFindEntries;
+        _ceFindSkipFlatUpTo = Math.Clamp(ceFindSkipFlatUpTo, 0, CeFindSkipFlatUpToMax);
         _fabricateArrayCount = fabricateArrayCount;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
