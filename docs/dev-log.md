@@ -29,6 +29,36 @@ builds ≤696 in
 
 -----
 
+## 2026-12-18 (build 3801) — A copied CE table can find a record by name or value in each array, map and set `[CEXML-FIND-ENTRY]`
+
+- **What changes:** a new Options switch, **Find entry in each array / map / set** (off by default). On, Copy CE XML
+  and Copy CE Field put a *Find* record first in each array, map, set and DataTable group. Tick it in Cheat Engine and
+  type part of a name or value, in any case: it selects the first record below it in its group that holds the text
+  (a drop-down item's name counts; an `[N]` index label and the offset labels the Options add do not), ticks and
+  opens the groups on the way so the record shows, and unticks itself for the next search. It finds its group through
+  the record's parent, so a copy pasted into another group searches that group. A list of single values (numbers,
+  strings, enum values, pointers Drill Depth does not open) with at most **Skip lists of plain values up to** rows
+  (8 by default, padded rows counted) gets none; a list whose items are groups always gets one. A container view the
+  copy starts from gets one in the group that holds its items.
+- **Safety in Cheat Engine:** the search changes no game memory. On the way to a hit it ticks only group headers: a
+  value record with children, a pointer record for one, is opened but not ticked, since ticking it would freeze it.
+  Before reading a value it makes Cheat Engine recompute the address of every group above it, top down, so a list the
+  game has just moved is not read at its old buffer. Quiet by default; the Lua Engine window closes on a clean run and
+  stays open when the record is in no group.
+- **From:** discrete-public's 2026-12-13 export work, item 3 of `[CEXML-DISCRETE-PORT-2026-12-13]`. The maintainer
+  tested discrete's version by hand that day, a copy pasted onto a node without one included. Matching names as well as
+  values is new here: an FName map key is a 4-byte number whose name is only in the record's description.
+- **Tests:** red, then green, three times. `CeFindScriptTests` runs the script on Cheat Engine's own Lua 5.3 VM against
+  a model of the address list; `CeXmlFindEntryTests` covers placement in every container branch, the skip rule, both
+  spines nested and folded, each generator taking the options from its own call, and the option's default, saving
+  and reach into both panels. A review by two readers and a verifier confirmed seven findings, and a reader of those
+  fixes three more; all ten are fixed here. 55 negative controls, each undoing one part: all 55 detected. C# 8725
+  (1 skipped).
+- **Not verified:** ticked in a live Cheat Engine table.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.8 MB.
+
+-----
+
 ## 2026-12-13 (build 3800) — A copied CE table shows how many items each array, map and set holds `[CEXML-COUNT-RECORDS]`
 
 - **What changes:** Copy CE XML and Copy CE Field put a record just before each `TArray`'s group holding its `Num`,
