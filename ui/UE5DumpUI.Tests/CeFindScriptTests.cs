@@ -156,6 +156,10 @@ public class CeFindScriptTests
             add(e4, leaf("Amount", "3"))
             e5 = add(root, group("[5] (14, FItem)"))
             ten = add(e5, leaf("Amount", "10"))
+            -- A flattened row and a pointer leaf carry the labels inside the name, not only at its end.
+            add(root, leaf("[6] (30) ▸ Damage (8)", "2"))
+            add(root, leaf("Owner (100, AActor) (shared)", "x"))
+            gold = add(root, leaf("Gold", "30"))
             -- A value record with children, as a pointer record is: ticking it would freeze it.
             ptr = add(root, record("Pointer", { Value = "7FF6A0001000" }))
             ptrFind = add(ptr, record("Find", { Type = vtAutoAssembler }))
@@ -246,6 +250,12 @@ public class CeFindScriptTests
         eq(selected, nil, "an element's offset label is not searched")
         run("fitem")
         eq(selected, nil, "nor its type label")
+        run("30")
+        eq(selected, gold, "a label inside a flattened row's name is not a name either")
+        run("aactor")
+        eq(selected, nil, "nor a pointer leaf's offset-and-type label")
+        run("shared")
+        check(selected ~= nil and selected.Description:find("Owner", 1, true), "the words around the labels still are")
         """);
 
     [Fact]

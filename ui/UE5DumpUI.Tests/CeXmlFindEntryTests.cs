@@ -326,26 +326,68 @@ public class CeXmlFindEntryTests
     private static readonly LiveFieldValue[] ElementFields =
         { new() { Name = "Amount", TypeName = "IntProperty", Offset = 0x0, Size = 4 } };
 
+    /// <summary>The element rows a container view shows: struct elements, or single values.</summary>
+    private static LiveFieldValue[] StructRows(int n) => Enumerable.Range(0, n).Select(i => new LiveFieldValue
+        { Name = $"[{i}]", TypeName = "StructProperty", StructTypeName = "FItem", Offset = i * 8, Size = 8 }).ToArray();
+
+    private static LiveFieldValue[] IntRows(int n) => Enumerable.Range(0, n).Select(i => new LiveFieldValue
+        { Name = $"[{i}]", TypeName = "IntProperty", Offset = i * 4, Size = 4 }).ToArray();
+
+    /// <summary>Copy CE XML of a spine, nested and folded (Collapse chain), through both generators that take one.</summary>
+    private static IEnumerable<string> SpineExports(List<BreadcrumbItem> crumbs, LiveFieldValue[] rows, int skip = 8)
+    {
+        foreach (bool fold in new[] { false, true })
+        {
+            yield return CeXmlExportService.GenerateHierarchicalXml("\"Game.exe\"+1000", "GWorld", crumbs, rows,
+                flattenChain: fold, ceFindEntries: true, ceFindSkipFlatUpTo: skip);
+            yield return CeXmlExportService.GenerateAobWrappedXml("GWorld", crumbs, rows,
+                aob: "48 8B 1D ?? ?? ?? ??", aobPos: 3, aobLen: 7, moduleName: "Game.exe",
+                flattenChain: fold, ceFindEntries: true, ceFindSkipFlatUpTo: skip);
+        }
+    }
+
+    /// <summary>The group that holds the rows: the one whose children include the first row.</summary>
+    private static XElement RowsGroup(XDocument doc) =>
+        doc.Descendants("CheatEntry").Single(e => (string?)e.Element("Description") == "\"[0]\"").Parent!.Parent!;
+
+    /// <summary>A spine long enough to fold: GWorld, a pointer crumb, then the container view.</summary>
+    private static List<BreadcrumbItem> LongSpineThrough(LiveFieldValue? container)
+    {
+        var crumbs = SpineThrough(container);
+        crumbs.Insert(1, new() { Address = "0x1800", Label = "GameState", FieldName = "GameState", FieldOffset = 0x20,
+                                 IsPointerDeref = true });
+        return crumbs;
+    }
+
     [Fact]
-    public void A_container_breadcrumb_in_the_spine_gets_one_and_a_pointer_breadcrumb_none()
+    public void The_last_breadcrumb_a_container_view_gets_one_nested_or_folded()
     {
         foreach (var container in new[] { StructArray(2), null })
-        {
-            var crumbs = SpineThrough(container);
-            foreach (var xml in new[]
-                     {
-                         CeXmlExportService.GenerateHierarchicalXml("\"Game.exe\"+1000", "GWorld", crumbs, ElementFields,
-                             ceFindEntries: true),
-                         CeXmlExportService.GenerateAobWrappedXml("GWorld", crumbs, ElementFields,
-                             aob: "48 8B 1D ?? ?? ?? ??", aobPos: 3, aobLen: 7, moduleName: "Game.exe",
-                             ceFindEntries: true),
-                     })
+            foreach (var xml in SpineExports(LongSpineThrough(container), StructRows(2)))
             {
                 var doc = XDocument.Parse(xml);
-                AssertFindFirstIn(Entry(doc, "Items"));
+                AssertFindFirstIn(RowsGroup(doc));
                 Assert.Single(FindEntries(doc));
             }
-        }
+    }
+
+    [Fact]
+    public void The_last_breadcrumb_holding_single_values_follows_the_skip_rule()
+    {
+        foreach (var xml in SpineExports(LongSpineThrough(null), IntRows(3)))
+            Assert.Empty(FindEntries(XDocument.Parse(xml)));
+        foreach (var xml in SpineExports(LongSpineThrough(null), IntRows(3), skip: 2))
+            AssertFindFirstIn(RowsGroup(XDocument.Parse(xml)));
+    }
+
+    [Fact]
+    public void A_container_breadcrumb_with_another_after_it_gets_none()
+    {
+        // Its group holds only the next breadcrumb, a path to one element, not the items.
+        var crumbs = SpineThrough(StructArray(2));
+        crumbs.Add(new() { Address = "0x2010", Label = "[2]", FieldName = "[2]", FieldOffset = 0x10 });
+        foreach (var xml in SpineExports(crumbs, ElementFields, skip: 0))
+            Assert.Empty(FindEntries(XDocument.Parse(xml)));
     }
 
     [Fact]
