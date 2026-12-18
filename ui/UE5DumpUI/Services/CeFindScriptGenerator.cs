@@ -27,6 +27,9 @@ namespace UE5DumpUI.Services;
 /// <para>Opening the way to a hit ticks only group headers. Any other record with children, a pointer record for
 /// one, is opened but not ticked: ticking a value record freezes it.</para>
 ///
+/// <para>The hit is selected from a timer. CE runs the script inside the checkbox's mouse-down handler, and the tree
+/// view selects the clicked row once that handler returns, so a selection made in the script is overwritten.</para>
+///
 /// <para>Every helper is a local of the chunk, so two exports with different versions of this script cannot overwrite
 /// each other's functions. The one global, <c>UE5_FIND_LAST</c>, is the text the dialog offers next time.</para>
 ///
@@ -34,7 +37,7 @@ namespace UE5DumpUI.Services;
 /// <c>Value</c>, <c>Type</c>, <c>IsGroupHeader</c>, <c>DropDownCount</c> / <c>DropDownValue[]</c> /
 /// <c>DropDownDescription[]</c> (a linked list resolves to its owner's), <c>Active</c>, <c>Collapsed</c>; AddressList
 /// <c>setSelectedRecord</c> and <c>List.Selected.makeVisible()</c>; <c>inputQuery</c> (nil on cancel),
-/// <c>showMessage</c>, <c>userDataToInteger</c>, <c>vtAutoAssembler</c>. CeFindScriptTests runs it on CE's Lua VM.</para>
+/// <c>showMessage</c>, <c>createTimer</c>, <c>userDataToInteger</c>, <c>vtAutoAssembler</c>. CeFindScriptTests runs it on CE's Lua VM.</para>
 /// </summary>
 public static class CeFindScriptGenerator
 {
@@ -130,10 +133,17 @@ public static class CeFindScriptGenerator
                 if path[i].IsGroupHeader then path[i].Active = true end
                 path[i].Collapsed = false
               end
-              local list = getAddressList()
-              list.setSelectedRecord(hit)
-              local node = list.List.Selected
-              if node then node.makeVisible() end
+              -- After the click: the tree view selects the clicked row once this handler returns.
+              local sel = createTimer(nil, false)
+              sel.Interval = 50
+              sel.OnTimer = function(t)
+                t.destroy()
+                local list = getAddressList()
+                list.setSelectedRecord(hit)
+                local node = list.List.Selected
+                if node then node.makeVisible() end
+              end
+              sel.Enabled = true
               dbg('[UE5CEDumper] Find: "' .. text .. '" -> ' .. tostring(hit.Description))
             else
               showMessage('No record after the Find entry in ' .. name(root) .. ' has "' .. text .. '" in its name or value.')

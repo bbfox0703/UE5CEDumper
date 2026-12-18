@@ -840,6 +840,24 @@ public static class CeXmlExportService
         return list;
     }
 
+    /// <summary>
+    /// [CEXML-ROOT-CYCLE] Put the copied path's objects -- the root, and each object a breadcrumb reached through a
+    /// pointer or a handle -- on the cycle guard for the whole export. The export starts below them, so a pointer back
+    /// to one (a level's OwningWorld, a component's CachedWorld) is a cycle. Drilled again, it would write the copied
+    /// list a second time under that list's own first element, and the shared-object dedup would then leave every
+    /// other row of the list at the top a flat "(shared)" leaf. An inline struct's level is no object a pointer names.
+    /// </summary>
+    private static void SeedSpineObjects(IReadOnlyList<BreadcrumbItem> breadcrumbs)
+    {
+        for (int i = 0; i < breadcrumbs.Count; i++)
+        {
+            var bc = breadcrumbs[i];
+            if (i > 0 && !bc.IsPointerDeref && !bc.IsHandleHop) continue;
+            ulong a = ParseHexAddr(bc.Address);
+            if (a != 0) _emitPath!.Add($"0x{a:X}");
+        }
+    }
+
     private static ulong ParseHexAddr(string? s)
     {
         if (string.IsNullOrEmpty(s)) return 0;
@@ -1268,6 +1286,7 @@ public static class CeXmlExportService
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;
+        SeedSpineObjects(breadcrumbs);
         var sb = new StringBuilder();
         sb.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
         sb.AppendLine("<CheatTable>");
@@ -1568,6 +1587,7 @@ public static class CeXmlExportService
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;
+        SeedSpineObjects(breadcrumbs);
 
         // Generate unique symbol name to avoid CE overwrite on repeated copies
         var suffix = Random.Shared.Next(0x100000, 0xFFFFFF).ToString("X6");
