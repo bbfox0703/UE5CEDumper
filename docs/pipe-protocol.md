@@ -21,7 +21,10 @@ Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:
 - Every response echoes the same `"id"` and includes `"ok": true|false`.
 - On failure: `"ok": false, "error": "message"`.
 - On partial success: `"ok": true, "error": "message"` — check for `"error"` even when `ok` is true.
-- All addresses are hex strings with no prefix (e.g. `"7FF600A12340"`) unless noted.
+- Addresses are hex strings. **Requests** accept them with or without `0x` (`"0x7FF600A12340"` or
+  `"7FF600A12340"`). **Responses** send `"0x"` + uppercase hex (`Renge::AddrToStr`, e.g. `"0x7FF600A12340"`; a null
+  pointer is `"0x0"`) unless noted. Echo keys such as `query_addr` and `get_function_code_addr`'s `func_addr` return
+  the request string as it was sent. Some request examples below still show bare hex, which the DLL accepts.
 - Pagination advances by `"scanned"` (indices iterated), **not** by `objects.length` — null slots are skipped but still counted.
 - **`"game_thread_stalled"` (bool) is OPTIONAL, and its absence is meaningful.** It rides every
   **success** envelope, but only when the DLL can actually measure it — i.e. once a ProcessEvent
@@ -81,12 +84,24 @@ Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:
 // Get global pointer addresses
 { "id": 2, "cmd": "get_pointers" }
 
+// Force the engine version (411..509; 0 = back to Auto); persist (default true) saves it per game build.
+{ "id": 2, "cmd": "set_ue_version_override", "version": 427, "persist": true }
+
+// Game-thread call timeout, 100..600000 ms (0 = the 5000 ms default); persist as above.
+{ "id": 2, "cmd": "set_invoke_timeout", "timeout_ms": 15000, "persist": false }
+
+// The live engine object (UGameEngine or a subclass): found, addr, class, game_viewport_ok, game_instance_ok.
+{ "id": 2, "cmd": "resolve_game_engine" }
+
 // Get total object count
 { "id": 3, "cmd": "get_object_count" }
 
 // Get dynamically-detected DynOff values (diagnostics)
 { "id": 4, "cmd": "get_offsets" }
 ```
+
+Full contracts: [set_ue_version_override](pipe-commands.md#set_ue_version_override) ·
+[set_invoke_timeout](pipe-commands.md#set_invoke_timeout) · [resolve_game_engine](pipe-commands.md#resolve_game_engine).
 
 ### Object Enumeration
 
@@ -132,21 +147,43 @@ Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:
 // Walk all FFields of a UClass (static schema, no instance required)
 { "id": 9, "cmd": "walk_class", "addr": "7FF123456789" }
 
+// Many walk_class calls in one round trip: "classes", one walk_class "class" object per addr, in order.
+{ "id": 9, "cmd": "walk_class_batch", "addrs": ["0x7FF6A0012340", "0x7FF6A0056780"] }
+
 // Walk all UFunctions of a UClass (returns signatures + struct sub-field layouts)
 { "id": 20, "cmd": "walk_functions", "addr": "7FF123456789" }
 
+// Every UFunction of every class, flat, without parameters.
+{ "id": 20, "cmd": "list_all_functions", "game_only": true, "limit": 100000 }
+
+// The properties one UFunction reads or writes: from its bytecode (script function) or by disassembling its
+// native code (heuristic).
+{ "id": 20, "cmd": "walk_function_props", "func_addr": "0x1B2C3D40" }
+
+// A native UFunction's code entry (UFunction::Func), for CE's disassembler; func_addr is echoed as sent.
+{ "id": 20, "cmd": "get_function_code_addr", "func_addr": "0x1B2C3D40" }
+
+// The UFunctions whose script bytecode references a property (native functions are never found).
+{ "id": 20, "cmd": "find_property_xrefs", "prop_addr": "0x1F2A3B4C5D0", "game_only": true }
+
+// The UFunctions that take a class or struct as a direct parameter or return value (reflection: natives included).
+{ "id": 20, "cmd": "find_functions_by_class", "class_addr": "0x1F2A3B4C000" }
+
 // Walk live field values of a UObject instance
 // class_addr is optional (auto-resolved from UObject::ClassPrivate)
-// array_limit: max inline array elements (default 64)
-// preview_limit: max struct sub-fields in preview (0=none, default 2, max 6)
+// array_limit: max inline elements per array, map and set (default 64, clamped 1..16384)
+// preview_limit: max struct members in a struct field's preview `value` text (0=none, default 2, clamped 0..6)
 { "id": 10, "cmd": "walk_instance", "addr": "7FF123456789" }
 { "id": 10, "cmd": "walk_instance", "addr": "7FF123456789", "class_addr": "7FF...", "preview_limit": 2 }
 
-// Walk GWorld → PersistentLevel → Actors
+// Walk GWorld → PersistentLevel → Actors. Optional: addr (a UWorld to walk instead of GWorld's),
+// limit (most actors listed, default 200).
 { "id": 11, "cmd": "walk_world" }
 
 // Find all instances of a class by name. `limit` (default 500, clamped 1..50000)
-// caps the RETURNED list; the GObjects scan is always exhaustive. `exclude_classes`
+// caps the RETURNED list; the GObjects scan is always exhaustive. `name_filter` (optional)
+// also matches the object name (case-insensitive substring; with class_name, both must match;
+// one of the two is required). `exclude_classes`
 // (optional) skips those classes server-side BEFORE the cap (the class-noise
 // filter), so a wanted instance that today sits past the cap survives once the
 // noise classes ahead of it are excluded.
@@ -159,6 +196,11 @@ Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:
 // Every object whose Outer is this one: what it owns, whether or not a field points there. [LW-OWNED-OBJECTS]
 { "id": 12, "cmd": "find_objects_with_outer", "addr": "0x7FEDFBFB6C00", "limit": 1000 }
 ```
+
+Full contracts of the commands with no section of their own below: [walk_class_batch](pipe-commands.md#walk_class_batch) ·
+[list_all_functions](pipe-commands.md#list_all_functions) · [walk_function_props](pipe-commands.md#walk_function_props) ·
+[get_function_code_addr](pipe-commands.md#get_function_code_addr) · [find_property_xrefs](pipe-commands.md#find_property_xrefs) ·
+[find_functions_by_class](pipe-commands.md#find_functions_by_class).
 
 ### Array Reading
 
@@ -179,7 +221,7 @@ Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:
 ### Memory Access
 
 ```jsonc
-// Read raw memory (returns hex string)
+// Read raw memory (returns continuous uppercase hex, no spaces; size 1..65536, default 256)
 { "id": 14, "cmd": "read_mem", "addr": "7FF123456789", "size": 256 }
 
 // Write raw memory
@@ -226,13 +268,19 @@ disconnects. A second `watch` of the same address on the same connection replace
 // mask is 0x01, never sets the intended one. (audit #5 AA1)
 { "id": 20, "cmd": "search_properties", "query": "Health", "limit": 100, "deep": false }
 
-// List all classes (UClass objects). Response adds "truncated": true when the walk
-// STOPPED at "limit" instead of reaching the end of GObjects — the list is then a PAGE,
-// not the pool. Callers that resolve a class BY NAME out of it must surface this: a class
-// past the cap is otherwise indistinguishable from one that does not exist, which is what
-// made the UI report "Class X not found" about a class it was displaying (audit #5 X2).
-// Note "total_classes" is NOT a pool size — it moves in lockstep with the returned
-// results, so on a truncated walk it equals "total".
+// The same search for several names in one class walk, results grouped per query in "per_query"
+// (no previews, no deep). Its `limit` (default 200) is PER QUERY and not clamped. Reply: per_query[] =
+// { query, results, match_count, truncated }, plus query_count, total, scanned_classes, scanned_objects, aborted.
+{ "id": 20, "cmd": "search_properties_batch", "queries": ["Health", "Gold", "Ammo"], "limit": 200 }
+
+// List all classes (UClass objects). Response adds "truncated": true when more qualifying
+// classes exist than "limit" — the list is then a PAGE, not the pool. The walk itself runs
+// to the end of GObjects either way; "limit" bounds only the rows built. Callers that
+// resolve a class BY NAME out of it must surface this: a class past the cap is otherwise
+// indistinguishable from one that does not exist, which is what made the UI report
+// "Class X not found" about a class it was displaying (audit #5 X2).
+// "total_classes" counts every qualifying class in the whole array, those past "limit"
+// included, so on a truncated walk it is larger than "total".
 { "id": 21, "cmd": "list_classes", "limit": 500 }
 
 // List all enum definitions: every native UEnum AND every Blueprint UserDefinedEnum (a
@@ -241,11 +289,14 @@ disconnects. A second `watch` of the same address on the same connection replace
 { "id": 22, "cmd": "list_enums" }
 ```
 
+`search_properties_batch` in full: [pipe-commands.md](pipe-commands.md#search_properties_batch).
+
 ### DataTable
 
 ```jsonc
-// Walk DataTable rows (RowMap probe, returns row keys + addresses)
-{ "id": 23, "cmd": "walk_datatable_rows", "addr": "7FF123456789" }
+// Walk DataTable rows (RowMap probe, returns row keys + addresses). Optional: offset (first row,
+// default 0) and limit (rows, default 64, not clamped).
+{ "id": 23, "cmd": "walk_datatable_rows", "addr": "7FF123456789", "offset": 0, "limit": 64 }
 // → { "row_count", "row_map_offset", "row_struct_addr", "row_struct_name", "fname_size", "stride",
 //      "rows": [ { ..., "fields": [ ... ] } ],
 //      "enum_names_failed"? }   // from build 3673: true when UEnum::Names was never found, so the rows' enum
@@ -316,8 +367,9 @@ command holds the lock for a moment ("The engine state is being settled by anoth
 ### CE Export
 
 ```jsonc
-// Get CE-compatible XML pointer chain for an instance
-{ "id": 18, "cmd": "get_ce_pointer_info", "addr": "7FF123456789", "class_addr": "7FF..." }
+// Get a CE pointer chain for an instance; field_offset (default 0) is the field's offset in the object
+// (the "field" entry of ce_offsets below)
+{ "id": 18, "cmd": "get_ce_pointer_info", "addr": "7FF123456789", "field_offset": 64 }
 ```
 
 ### UFunction Invocation
@@ -418,9 +470,15 @@ A session is the **connection's that began it** ([PIPE-PER-PROCESS-2026-11-06] S
   "scan_type":  "Decreased"
 }
 
+// Window query — one page of the session, filtered and sorted server-side; reads no game memory.
+{ "id": 53, "cmd": "query_candidates", "session_id": 1234, "offset": 0, "limit": 100,
+  "filter": "health", "sort_key": "value", "sort_desc": true }
+
 // End — drop the session. Idempotent (returns ok=true even when already expired).
 { "id": 52, "cmd": "end_value_scan", "session_id": 1234 }
 ```
+
+`query_candidates` in full (keys, sort keys, reply): [pipe-commands.md](pipe-commands.md#query_candidates).
 
 **Wire-shape contract** (locked by tests):
 - `rounding_mode` is attached only when **not** `"Round"` (the default). When absent the DLL applies Round, so pre-build-1672 clients (no field) keep the historical half-away behavior. Per-slot on group scans; top-level on single. The old float `tolerance` field is gone — value/group scans no longer carry it.
@@ -450,7 +508,7 @@ Classifies a set of class names as engine/system "noise" so the class-noise pick
 //      { "class_name": "Texture2D",  "is_noise": true,  "reason": "engine package" } ] }
 ```
 
-A class is `is_noise: true` **only** by safe-by-construction rules: (a) it lives in an engine package (`Aura::IsEnginePackage` on the class full path — `/Script/Engine`, `/UMG`, `/Slate`, `/Niagara`, `/AudioMixer`, …), or (b) its super-chain reaches a pure-engine **leaf base** that structurally cannot hold gameplay save data — `Widget`/`UserWidget`, `SoundBase`, `Texture`, `MaterialInterface`, `ParticleSystem`, `NiagaraSystem`, `AnimInstance`. It **never** uses class-name substrings and **never** flags `ActorComponent` descendants (gameplay HP/MP lives there) — both documented hard bans. One GObjects pass resolves the names to UClasses (metaclass-gated, de-duped); unresolved names come back `is_noise:false`. The C# client omits the call entirely when `class_names` is empty.
+A class is `is_noise: true` **only** by safe-by-construction rules: (a) it lives in an engine package (`Aura::IsEnginePackage` on the class full path — `/Script/Engine`, `/UMG`, `/Slate`, `/Niagara`, `/AudioMixer`, …), or (b) its super-chain reaches a pure-engine **leaf base** that structurally cannot hold gameplay save data — `Widget`/`UserWidget`, `SoundBase`, `Texture`, `MaterialInterface`, `ParticleSystem`, `NiagaraSystem`, `AnimInstance`. It **never** uses class-name substrings and **never** flags `ActorComponent` descendants (gameplay HP/MP lives there) — both documented hard bans. One GObjects pass resolves the names to UClasses (metaclass-gated, de-duped); unresolved names come back `is_noise:false`. An empty or missing `class_names` returns `classes: []`; the C# client omits the call entirely in that case.
 
 ### Multiple Values Group Scan (build 1276)
 
@@ -509,7 +567,8 @@ Object-aware "group scan": find objects (blocks) that **simultaneously** hold AL
   "values": [ {"value":"24"}, {"scan_type":"Increased"}, {"value":"1","scan_type":"Between","value2":"100"}, {"scan_type":"Unchanged"} ] }
 
 // Window query (server-side filter/sort/page over the OBJECT-level rows).
-// sort_key: "" / "scan" / "class" / "instance" / "value" (first slot) / "offset" (first slot).
+// sort_key: "" / "scan" / "class" / "instance" / "index" / "value" (first slot) / "offset" (first slot).
+// "addr" / "address", "field" and "type" are accepted too (query_candidates' keys) but keep scan order here.
 // `filter` is SPACE = AND (build 2719): whitespace-separated terms are ANDed, each may
 // match a different field (class / instance / field name / value). This is also how a
 // caller asks for a SPECIFIC pairing — "tickcount frozenint" both keeps the candidate
@@ -596,7 +655,7 @@ A group candidate is **object-level** with nested per-slot matches:
 
 **`field_name` / `leaf_value` on a slot are ONE WITNESS, not the whole match.** A slot keeps every field that satisfied it (up to `per_slot_cap`, default 256, clamp 8–4096 on `begin_group_scan` — that kept list is also what a later prev-value refine re-reads). The row picks one leaf per slot such that no two slots show the same one, preferring a field from the same struct and, when a filter is active, the field that matched it (`Radar::PickGroupWitnessAssignment` — deliberately in `Radar`, beside the filter it must agree with). **`match_count` (build 2690) says how many that one field is standing in for**, and `query_group_slot_leaves` (above) names the rest. `leaf_value` is the last-scanned snapshot of the leaf, not a live read.
 
-`scan_type` echoes each slot's stored predicate (`Radar::NameOf(ScanType)`); a prev-value slot carries an empty `value` and its `leaf_value` is the current bytes; a Between slot additionally echoes `value2` (the upper bound). `addr` / `field_offset` / `field_name` on each slot drive the same Live Walker / Locate-in-GWorld / Copy handoffs as a single-value candidate. `owner_addr` (P4) is the object directly holding the leaf — the candidate actor for an own-block leaf, or an owned sub-object for a cross-object leaf; the per-slot handoffs target it. `owner_class` (P4 inc 2) is that owning object's class (== `class_name` for an own-block leaf, the owned sub-object's class for a cross-object leaf) and drives the per-slot **Pivot** handoff so it lands on the class that declares the field, not the actor. The object's `class_name` drives Instance Finder / Class Pivot at the candidate level. Once every slot's `locked` is true the UI shows the **locked-offset table** (class + each value's offset).
+`scan_type` echoes each slot's stored predicate (`Radar::NameOf(ScanType)`); a prev-value slot's `value` echoes what the client sent for that slot (usually nothing, so `""`) and its `leaf_value` is the current bytes; a Between slot additionally echoes `value2` (the upper bound). `addr` / `field_offset` / `field_name` on each slot drive the same Live Walker / Locate-in-GWorld / Copy handoffs as a single-value candidate. `owner_addr` (P4) is the object directly holding the leaf — the candidate actor for an own-block leaf, or an owned sub-object for a cross-object leaf; the per-slot handoffs target it. `owner_class` (P4 inc 2) is that owning object's class (== `class_name` for an own-block leaf, the owned sub-object's class for a cross-object leaf) and drives the per-slot **Pivot** handoff so it lands on the class that declares the field, not the actor. The object's `class_name` drives Instance Finder / Class Pivot at the candidate level. Once every slot's `locked` is true the UI shows the **locked-offset table** (class + each value's offset).
 
 ### Snapshot Capture (experimental — Phase A)
 
@@ -744,7 +803,8 @@ the three `pe_trace_*` commands read it afterwards. The plan and its decisions: 
 // 65536. Reply: the trace object, plus count, next (where the following page starts; paging ends at written) and
 // data, the records base64 (RFC 4648). count 0 with data "" while recording, with no trace, or when quiesced is false.
 // The trace object is the state the copy saw, under the same lock: check its gen on every page (a Start between two
-// pages is a different recording).
+// pages is a different recording). count can be less than next - from: a slot overwritten out of turn is left
+// out, so read each record's own sequence number (seqKind & 0x7FFFFFFFFFFFFFFF) rather than counting.
 { "id": 74, "cmd": "pe_trace_get", "from": 0, "max": 65536 }
 
 // Names of the kept window's distinct functions (kind "funcs") or calling objects (kind "objs"), paged
@@ -764,7 +824,9 @@ the three `pe_trace_*` commands read it afterwards. The plan and its decisions: 
 // Release the ring now (the UI has read it, or turned the experimental features off over it) instead of at the next
 // Start or when the client process that started the recording leaves (Stage C). gen
 // (optional): free only that recording, and only once it has stopped, so a reader never frees a newer recording.
-// Reply: released (bool).
+// Without gen it stops and frees whatever trace there is, a running one included.
+// Reply: released (bool) -- with gen, true when that recording was freed; without gen, true when no trace buffer
+// remains, which includes when there was none to free.
 { "id": 76, "cmd": "pe_trace_release", "gen": 3 }
 ```
 
@@ -1006,6 +1068,52 @@ capped (`SOLIDE_MAX_INSTANCES` = 256), which a broad base class reaches easily �
 //      "state" }                 // fly_set only: 1 on, 0 off, negative = Dunste::FlyResult
 ```
 
+### Other gameplay commands (GodMode, foreground lock, gravity direction, time, see-through, trainer offsets)
+
+Short entries; each request/response contract is in [pipe-commands.md](pipe-commands.md). Those that change a hold
+take part in "Holds and their owners" (General Rules) and accept `if_free`.
+
+```jsonc
+// GodMode (Solitar): ON forces the local pawn's bCanBeDamaged false (plus known invincibility bools) and re-asserts it;
+// OFF writes the normal values back.
+{ "cmd": "set_god_mode", "enable": true }
+// The observed GodMode state on the live pawn.
+{ "cmd": "get_god_mode" }
+// The GodMode toggle the DLL wants and the state observed, in one call (works with no pawn).
+{ "cmd": "get_protect_state" }
+
+// Foreground lock (Grausam): the game always sees itself as the foreground window.
+{ "cmd": "set_foreground_lock", "enable": true }
+{ "cmd": "get_foreground_lock" }
+
+// Gravity direction (Laufen, UE 5.3+): hold CharacterMovement.GravityDirection at a vector (normalized by the DLL;
+// (0,0,0) = off); reset writes the captured original back. get_movement_params reports it as "gravity_direction".
+{ "cmd": "set_gravity_direction", "x": 0.0, "y": 0.0, "z": 1.0 }
+{ "cmd": "reset_gravity_direction" }
+
+// Time dilation (Hemmung): hold "global" (AWorldSettings::TimeDilation) or "pawn" (the pawn's CustomTimeDilation)
+// at an absolute value; reset releases one target; get_time_state reads both.
+{ "cmd": "set_time_dilation", "target": "global", "value": 0.5 }
+{ "cmd": "reset_time_dilation", "target": "global" }
+{ "cmd": "get_time_state" }
+
+// See-through (Schlacht): hide the nearest actors blocking the camera's view. Not a hold.
+{ "cmd": "seethrough_set", "enable": true, "count": 2 }
+{ "cmd": "seethrough_get_state" }
+
+// Plain offsets a standalone CE Lua trainer needs (pointer chain GWorld -> pawn, location, movement knobs, ...).
+// Needs a live pawn.
+{ "cmd": "get_trainer_offsets" }
+```
+
+Full contracts: [set_god_mode](pipe-commands.md#set_god_mode) · [get_god_mode](pipe-commands.md#get_god_mode) ·
+[get_protect_state](pipe-commands.md#get_protect_state) · [set_foreground_lock](pipe-commands.md#set_foreground_lock) ·
+[get_foreground_lock](pipe-commands.md#get_foreground_lock) · [set_gravity_direction](pipe-commands.md#set_gravity_direction) ·
+[reset_gravity_direction](pipe-commands.md#reset_gravity_direction) · [set_time_dilation](pipe-commands.md#set_time_dilation) ·
+[reset_time_dilation](pipe-commands.md#reset_time_dilation) · [get_time_state](pipe-commands.md#get_time_state) ·
+[seethrough_set](pipe-commands.md#seethrough_set) · [seethrough_get_state](pipe-commands.md#seethrough_get_state) ·
+[get_trainer_offsets](pipe-commands.md#get_trainer_offsets).
+
 -----
 
 ## Responses (DLL → UI)
@@ -1013,21 +1121,27 @@ capped (`SOLIDE_MAX_INSTANCES` = 256), which a broad base class reaches easily �
 ### init
 
 ```jsonc
-{ "id": 1, "ok": true, "ue_version": 507 }
+{ "id": 1, "ok": true, "ue_version": 507,
+  "version_detected": true, "is_user_override": false, "is_low_confidence": false,
+  "publisher_thumbprint": "",
+  "build_number": 3802, "build_info": "...", "build_git": "abc1234", "build_hash": "...", "build_time": "..." }
 // ue_version: 507=UE5.7, 505=UE5.5, 427=UE4.27, 422=UE4.22, etc.
 ```
+
+What each key means: [pipe-commands.md](pipe-commands.md#init). A client compares `build_number` with its own to
+detect a DLL that was not redeployed.
 
 ### get_pointers
 
 ```jsonc
 {
   "id": 2, "ok": true,
-  "gobjects":     "7FF600A12340",
-  "gnames":       "7FF600B56780",
-  "gworld":       "7FF600C89ABC",   // may be "0" if not found
+  "gobjects":     "0x7FF600A12340",
+  "gnames":       "0x7FF600B56780",
+  "gworld":       "0x7FF600C89ABC",   // "0x0" if not found
   "object_count": 58432,
   "module_name":  "MyGame-Win64-Shipping.exe",
-  "module_base":  "7FF600000000",
+  "module_base":  "0x7FF600000000",
   "process_creation_time": "01D9ABCDEF012345",  // per-launch token (FILETIME hi:lo hex); folded into the UI's GameSessionId for stale-session gating
   "ue_version":   504,
   "gobjects_method": "aob",         // "aob", "data_scan", "string_ref", "pointer_scan", "not_found"
@@ -1046,8 +1160,17 @@ capped (`SOLIDE_MAX_INSTANCES` = 256), which a broad base class reaches easily �
     "gworld_tried":   37,
     "gworld_hit":     0
   }
+  // ... more keys, see below
 }
 ```
+
+⚠ **The example is a subset.** The reply also carries, among others: `gengine` / `gengine_method` /
+`gengine_pattern_id` / `gengine_scan_addr` / `gengine_aob*` / `gengine_export`, `sparse_delegates*`, the version flags
+of `init` plus `auto_pending`, `override_contradicted`, `is_version_too_old` and `is_uobject_head_shifted`,
+`build_number`, `publisher_thumbprint`, the object-item layout (`item_packed`, `item_obj_offset`, `item_size`,
+`item_layout_mode`, `item_detect*`), `gobjects_adjustment` / `gnames_adjustment`, the `*_scan_addr`, `gworld_aob*` and
+`*_export` AOB metadata, `invoke_timeout_ms`, `pid` and `load_mode`. The full key list:
+[pipe-commands.md](pipe-commands.md#get_pointers).
 
 ### get_object_list
 
@@ -1058,10 +1181,10 @@ capped (`SOLIDE_MAX_INSTANCES` = 256), which a broad base class reaches easily �
   "scanned": 200,      // ← indices iterated; advance offset by this, NOT by objects.length
   "objects": [
     {
-      "addr":  "7FF123456000",
+      "addr":  "0x7FF123456000",
       "name":  "BP_Player_C_0",
       "class": "BlueprintGeneratedClass",
-      "outer": "7FF123400000"
+      "outer": "0x7FF123400000"
     }
   ]
 }
@@ -1119,13 +1242,15 @@ Optional request flags, both off by default so the hot Object Tree paginate stay
   "class": {
     "name":       "BP_Player_C",
     "full_path":  "/Game/BP_Player.BP_Player_C",
-    "addr":       "7FF123456000",
-    "super_addr": "7FF123450000",
+    "super_addr": "0x7FF123450000",
     "super_name": "Character",
     "props_size": 1024,
+    "super_props_size": 880,   // the super's PropertiesSize: where this class's own properties begin
+    "own_props_start":  880,   // lower floor for the own/inherited split (an empty super struct reports
+                               // size 1 while the first member sits at 0); -1 = no own properties / not measured
     "fields": [
       {
-        "addr":   "7FF601234000",
+        "addr":   "0x7FF601234000",
         "name":   "Health",
         "type":   "FloatProperty",
         "offset": 720,
@@ -1133,7 +1258,7 @@ Optional request flags, both off by default so the hot Object Tree paginate stay
         "prop_flags": "0x0040000000000001"
       },
       {
-        "addr":   "7FF601234020",
+        "addr":   "0x7FF601234020",
         "name":   "Inventory",
         "type":   "ArrayProperty",
         "offset": 728,
@@ -1143,6 +1268,8 @@ Optional request flags, both off by default so the hot Object Tree paginate stay
   }
 }
 ```
+
+`class` carries no `addr` of its own: the class's address is the `addr` the request sent.
 
 Extended per-field keys are emitted **only when non-default**: `struct_type`,
 `obj_class`, `inner_type`, `inner_struct_type`, `inner_obj_class`,
@@ -1181,11 +1308,11 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
 ```jsonc
 {
   "id": 10, "ok": true,
-  "addr":        "7FF6AA000000",
+  "addr":        "0x7FF6AA000000",
   "name":        "BP_Player_C_0",
   "class":       "BP_Player_C",
-  "class_addr":  "7FF123456000",
-  "outer":       "7FF6BB000000",
+  "class_addr":  "0x7FF123456000",
+  "outer":       "0x7FF6BB000000",
   "outer_name":  "ThirdPersonMap",
   "outer_class": "World",
   // "stale": true,   // present only when the class pointer looks recycled/garbage
@@ -1224,7 +1351,8 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
       "hex":           "00",
       "value":         "false",
       "bool_mask":     4,
-      "bool_bit_idx":  2
+      "bool_byte_offset": 0,
+      "bool_bit":      2
     },
     // --- BoolProperty, NATIVE (a whole byte: FieldSize 1, ByteOffset 0, ByteMask 0x01, FieldMask 0xFF,
     //     which is what every engine's SetBoolSize writes: `ByteMask = true; FieldMask = 255;`) ---
@@ -1249,9 +1377,11 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
       "offset":    728,
       "size":      8,
       "hex":       "0050AA6F0C020000",
-      "value":     "7FF20C6FAA5000",
+      "value":     "...",                 // display text
+      "ptr":       "0x20C6FAA5000",       // the target address
       "ptr_name":  "BP_Weapon_C_3",
-      "ptr_class": "BP_Weapon_C"
+      "ptr_class": "BP_Weapon_C",
+      "ptr_class_addr": "0x7FF6CC000000"
     },
     // --- EnumProperty ---
     {
@@ -1278,17 +1408,18 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
       "type":             "ArrayProperty",
       "offset":           756,
       "size":             16,
-      "hex":              "000001A0B4C00000 00000005 00000005",
+      "hex":              "0000C0B4A00100000500000005000000",   // continuous hex, no spaces
+      "array_data_addr":  "0x1A0B4C00000",
       "count":            5,
       "array_inner_type": "FloatProperty",
       "array_elem_size":  4,
-      "array_inner_addr": "7FF601234560",
+      "array_inner_addr": "0x7FF601234560",
       "elements": [
         { "i": 0, "v": "1.5000000000", "h": "0000C03F" },
         { "i": 1, "v": "2",            "h": "00000040" },
         { "i": 2, "v": "0.5000000000", "h": "0000003F" }
       ]
-      // "elements" only present for scalar arrays with count <= 64
+      // "elements" holds at most array_limit (default 64) elements, for readable element types
       // For enum inner type, each element also has "en": "EnumName::Value"
     },
     // --- ArrayProperty: NameProperty inner (Phase B) ---
@@ -1300,25 +1431,29 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
       "count":            30,
       "array_inner_type": "NameProperty",
       "array_elem_size":  8,
-      "array_inner_addr": "7FF601234580",
+      "array_inner_addr": "0x7FF601234580",
       "elements": [
         { "i": 0, "v": "S001", "h": "..." },
         { "i": 1, "v": "S002", "h": "..." }
       ]
     },
-    // --- ArrayProperty: struct inner type (no inline elements) ---
+    // --- ArrayProperty: struct inner type ---
     {
-      "name":                  "LevelCollections",
-      "type":                  "ArrayProperty",
-      "offset":                788,
-      "size":                  16,
-      "count":                 3,
-      "array_inner_type":      "StructProperty",
-      "array_inner_struct_type": "LevelCollection",
-      "array_elem_size":       120,
-      "array_inner_addr":      "7FF6012345A0",
-      "array_inner_struct_addr": "7FF601234600"
-      // no "elements" — Phase F scope
+      "name":                    "LevelCollections",
+      "type":                    "ArrayProperty",
+      "offset":                  788,
+      "size":                    16,
+      "count":                   3,
+      "array_inner_type":        "StructProperty",
+      "array_struct_type":       "LevelCollection",
+      "array_elem_size":         120,
+      "array_inner_addr":        "0x7FF6012345A0",
+      "array_struct_class_addr": "0x7FF601234600",
+      "elements": [
+        { "i": 0, "v": "...", "sf": [ { "n": "CollectionType", "t": "ByteProperty", "o": 0, "s": 1, "v": "0" }, ... ] }
+      ]
+      // each struct element lists its members in "sf": n / t / o / s / v, plus pa / pn / pc / pca for a
+      // non-null object member
     },
     // --- An owner's subsystem map: SYNTHETIC (no UPROPERTY declares it) [LW-SUBSYSTEM-COLLECTION] ---
     // "synthetic": true is sent only when true, lean or not. The row is an FSubsystemCollection's
@@ -1334,7 +1469,7 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
       "offset":           2544,               // placeholder: found per build, never baked
       "size":             80,
       "synthetic":        true,
-      "hex":              "000001A0B4C80000 00000029 00000000",
+      "hex":              "...",
       "map_count":        41,
       "map_key_type":     "ClassProperty",
       "map_value_type":   "ObjectProperty",
@@ -1342,7 +1477,7 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
       "map_value_size":   8,
       "map_value_offset": 8,
       "map_stride":       24,
-      "map_data_addr":    "000001A0B4C80000",
+      "map_data_addr":    "0x1A0B4C80000",
       "map_elements": [ /* one per allocated slot: key = the subsystem's class, value = the subsystem */ ]
     }
   ]
@@ -1354,8 +1489,8 @@ Field objects include all `walk_class` fields **plus** live typed values and arr
 | key | default | meaning |
 |---|---|---|
 | `class_addr` | resolved from the object | walk as this UClass/UScriptStruct |
-| `array_limit` | 64 | max inline elements per container |
-| `preview_limit` | 2 | max inline Map/Set entries |
+| `array_limit` | 64 | max inline elements per array, map and set (clamped 1..16384) |
+| `preview_limit` | 2 | max members a struct field's preview `value` text shows (clamped 0..6; 0 = no preview) |
 | `fill_gaps` | false | "Guess What" — synthesise leaves for unreflected holes |
 | `lean` | false | **omit the keys a CE XML export never reads** (see below) |
 
@@ -1377,10 +1512,10 @@ Dropped when `lean` is set:
 
 | level | keys |
 |---|---|
-| instance | `name`, `class`, `class_addr`, `outer`, `outer_name`, `outer_class`, `props_size` (kept: `addr`, `stale`, and `is_definition`, without which an exporter lays a type's member layout out as the pointee's data -- `[CEXML-DEFINITION-VIEW-AS-DATA]`) |
+| instance | `name`, `class`, `class_addr`, `outer`, `outer_name`, `outer_class`, `props_size`, `gap_fill_skipped` (kept: `addr`, `stale`, `unreadable`, `no_header`, `enum_names_failed`, and `is_definition`, without which an exporter lays a type's member layout out as the pointee's data -- `[CEXML-DEFINITION-VIEW-AS-DATA]`) |
 | field | `hex`, `value`, `str_value`, `enum_name`, `enum_value`, `ptr_name`, `bool_mask`, `bool_byte_offset`, `array_inner_addr` |
 | `elements[]` | `h`, `pn` |
-| `elements[].sf[]` | `v`, `pn` |
+| `elements[].sf[]` | `v` (**`pn` is kept** here, unlike in `elements[]`) |
 | `map_elements[]` / `set_elements[]` | `kh` (**`vh` is kept** — the exporter parses it as a little-endian int for the value DropDownList) |
 
 **Who may ask for it.** The CE XML export path only. CSX (Structure Dissect) and the
@@ -1394,21 +1529,35 @@ lean payloads and demanding byte-identical XML.
 ```jsonc
 {
   "id": 11, "ok": true,
-  "world_addr": "7FF6CC000000",
+  "world_addr": "0x7FF6CC000000",
   "world_name": "ThirdPersonMap",
-  "level_addr": "7FF6DD000000",
+  "level_addr": "0x7FF6DD000000",
+  "level_name": "PersistentLevel",
+  "level_offset": 304,          // PersistentLevel's offset in the UWorld class, found by reflection
   "actors": [
-    { "addr": "7FF6AA000000", "name": "BP_Player_C_0",  "class": "BP_Player_C"  },
-    { "addr": "7FF6AB000000", "name": "BP_Enemy_C_0",   "class": "BP_Enemy_C"   }
-  ]
+    { "addr": "0x7FF6AA000000", "name": "BP_Player_C_0", "index": 344179, "class": "BP_Player_C",
+      "components": [ { "addr": "0x7FF6AA100000", "name": "CharacterMesh0", "class": "SkeletalMeshComponent" } ] },
+    { "addr": "0x7FF6AB000000", "name": "BP_Enemy_C_0",  "index": 344200, "class": "BP_Enemy_C", "components": [] }
+  ],
+  "actor_count": 2,             // actors in this reply (at most `limit`)
+  "actor_total": 2,             // actors in the whole level; -1 when the pass did not finish
+  "truncated":   false          // more actors exist than `limit`
 }
 
-// Partial success (GWorld null, UWorld found via GObjects fallback):
-{ "id": 11, "ok": true, "world_addr": "...", "actors": [...], "error": "GWorld=0, found via GObjects fallback" }
+// No world at all (GWorld reads 0 and GObjects holds no UWorld other than its CDO):
+{ "id": 11, "ok": false, "error": "GWorld not found — no UWorld instance in GObjects" }
 
-// GWorld failure (CDO or no UWorld instance):
-{ "id": 11, "ok": true, "actors": [], "error": "PersistentLevel is null (CDO or uninitialized)" }
+// PersistentLevel could not be reached: ok:true, world_addr / world_name and an error, no actors key:
+{ "id": 11, "ok": true, "world_addr": "0x...", "world_name": "...",
+  "error": "PersistentLevel is null (CDO or uninitialized world instance)" }
+// or "PersistentLevel field not found in UWorld class (WalkClass returned N fields)"
 ```
+
+When GWorld reads 0, the DLL walks the first UWorld in GObjects that is not a class default object, and says nothing
+about it in the reply. The actor list is derived from the objects derived from `AActor` whose Outer is the level (not
+read from `ULevel::Actors`, which carries no `UPROPERTY`); `components` are each actor's `ActorComponent`s outered to
+it (at most 64). Two more `ok:true` cases carry an `error` with the actors found: a cancelled pass (the list is
+partial, `actor_total` -1) and a level with no actor outered to it (`actor_total` -1).
 
 ### find_instances
 
@@ -1422,11 +1571,12 @@ lean payloads and demanding byte-identical XML.
   "truncated": true,           // more NON-EXCLUDED matches exist than the cap returned
   "instances": [
     {
-      "addr":  "7FF6AA000000",
+      "addr":  "0x7FF6AA000000",
       "name":  "BP_Player_C_0",
       "class": "BP_Player_C",
+      "class_addr": "0x7FF123456000",  // the UClass ("" when unknown); key for find_functions_by_class
       "index": 344179,         // InternalIndex (client-side sort)
-      "outer": "7FF6BB000000"
+      "outer": "0x7FF6BB000000"
     }
   ],
   // Class-noise picker: full-pool histogram (Top-40, count desc) tallied over the
@@ -1437,9 +1587,11 @@ lean payloads and demanding byte-identical XML.
 }
 ```
 
-Request params: `exact_match` (substring vs exact class-name match) and
-`newest_first` (default `false`). The DLL walks GObjects ascending and stops at
-`limit`, so the default returns the **lowest** indices — the class-default object
+Request params: `exact_match` (substring vs exact class-name match),
+`name_filter` (object-name substring; see the request above) and
+`newest_first` (default `false`). The pipe path walks the whole array (it does not stop
+at `limit`), but rows are taken in walk order, ascending, until `limit` is reached,
+so the default returns the **lowest** indices — the class-default object
 / template / earliest instances (good for finding a Blueprint's defaults), and
 for a high-population class the **newest** instances are truncated off the end.
 `newest_first: true` walks from the high (most-recently-allocated) end instead,
@@ -1461,8 +1613,8 @@ noise, or raise `limit`.
 
 ```jsonc
 { "id": 12, "ok": true, "pick": "live", "scanned": 24530,
-  "addr": "7FF6AA000000", "name": "BP_PlayerController_C_0", "class": "BP_PlayerController_C",
-  "class_addr": "7FF6CC000000" }
+  "addr": "0x7FF6AA000000", "name": "BP_PlayerController_C_0", "class": "BP_PlayerController_C",
+  "class_addr": "0x7FF6CC000000" }
 
 // Nothing of the class is live (only its class default object and templates, or nothing at all):
 { "id": 12, "ok": true, "pick": "none", "scanned": 24530 }
@@ -1522,31 +1674,36 @@ bulk lane. A DLL older than this command answers `Unknown command`.
 ```jsonc
 // Exact match (query addr == UObject base)
 {
-  "id": 8, "ok": true, "found": true, "match_type": "exact",
-  "addr":            "7FF123456000",
+  "id": 8, "ok": true, "found": true, "match_type": "exact", "match_kind": "exact",
+  "addr":            "0x7FF123456000",
   "index":           12345,
   "name":            "BP_Player_C_0",
   "class":           "BP_Player_C",
-  "outer":           "7FF6BB000000",
+  "outer":           "0x7FF6BB000000",
   "offset_from_base": 0,
-  "query_addr":      "7FF123456000"
+  "query_addr":      "7FF123456000"    // echoes the request string as sent
 }
 
 // Contains match (query addr is inside a UObject)
 {
-  "id": 8, "ok": true, "found": true, "match_type": "contains",
-  "addr":            "7FF123456000",
+  "id": 8, "ok": true, "found": true, "match_type": "contains", "match_kind": "contains",
+  "addr":            "0x7FF123456000",
   "index":           12345,
   "name":            "BP_Player_C_0",
   "class":           "BP_Player_C",
-  "outer":           "7FF6BB000000",
+  "outer":           "0x7FF6BB000000",
   "offset_from_base": 1929,
   "query_addr":      "7FF123456789"
 }
 
-// Not found
-{ "id": 8, "ok": true, "found": false }
+// Not found: the container scan always runs on a miss, so a miss still carries
+// container_scan and container_matches (empty when nothing matched)
+{ "id": 8, "ok": true, "found": false, "container_scan": { ... }, "container_matches": [] }
 ```
+
+`match_type` is the legacy two-value form (`exact` / `contains`). `match_kind` is the precise one: `exact`,
+`contains`, `backward` or `nearest` -- `nearest` is a low-confidence fallback (the address lies past the object's
+PropertiesSize), not containment. `query_addr` is sent only with `found: true`.
 
 **Container-aware lookup.** Request may set `"scan_containers": true` to also
 attribute addresses that fall inside a UObject's heap-allocated container buffer
@@ -1567,7 +1724,6 @@ first match.
 // hop in nested_chain; the last hop's intra_offset locates the value).
 {
   "id": 8, "ok": true, "found": false,
-  "query_addr": "228F1251BE8",
   // container_scan describes the pass that produced the answer. When "deep_scan" is
   // true BOTH passes ran and their stats are FOLDED: counters + classes_primed from the
   // deep pass (the one that answered), duration_ms SUMMED (the caller waited for both),
@@ -1584,11 +1740,11 @@ first match.
   },
   "container_matches": [
     {
-      "owner_addr": "2294EDBE830", "owner_index": 17231,
+      "owner_addr": "0x2294EDBE830", "owner_index": 17231,
       "owner_name": "BP_LifeSaveData_C", "owner_class": "BP_LifeSaveData_C",
       "field_offset": 1240, "field_name": "SaveSlotList", "field_type": "ArrayProperty",
       "inner_type": "StructProperty", "element_index": 1, "element_size": 1280,
-      "intra_offset": 0, "data_addr": "226CD6A5000", "count": 4,
+      "intra_offset": 0, "data_addr": "0x226CD6A5000", "count": 4,
       "nested_chain": [
         { "field_name": "MsTuneData.MsTunes", "field_type": "MapProperty",
           "element_index": 0, "element_size": 96, "intra_offset": 0,
@@ -1596,7 +1752,7 @@ first match.
         { "field_name": "WeaponTuneList", "field_type": "ArrayProperty",
           "element_index": 0, "element_size": 64, "intra_offset": 0, "data_addr": "..." },
         { "field_name": "Tunes", "field_type": "ArrayProperty", "inner_type": "IntProperty",
-          "element_index": 42, "element_size": 4, "intra_offset": 0, "data_addr": "228F1251B40" }
+          "element_index": 42, "element_size": 4, "intra_offset": 0, "data_addr": "0x228F1251B40" }
       ]
     }
   ]
@@ -1627,7 +1783,7 @@ populate `element_index` (otherwise `-1`).
   },
   "references": [
     {
-      "owner_addr":   "7FF6BB100000",
+      "owner_addr":   "0x7FF6BB100000",
       "owner_index":  98231,
       "owner_name":   "BP_PlayerState_C_0",
       "owner_class":  "BP_PlayerState_C",
@@ -1675,17 +1831,17 @@ scan; the reverse "who points AT this object" view is `find_refs_to_uobject`.
   "id": 32, "ok": true,
   "query_addr": "7FF6AA000000",
   "related": [
-    { "addr": "7FF6AA000000", "index": 100, "name": "BP_Enemy_C_0",
+    { "addr": "0x7FF6AA000000", "index": 100, "name": "BP_Enemy_C_0",
       "class": "BP_Enemy_C", "relation": "Self",
-      "field_name": "", "field_offset": -1, "depth": 0, "parent_addr": "0" },
-    { "addr": "7FF6BB000000", "index": 200, "name": "AbilitySystem_0",
+      "field_name": "", "field_offset": -1, "depth": 0, "parent_addr": "0x0" },
+    { "addr": "0x7FF6BB000000", "index": 200, "name": "AbilitySystem_0",
       "class": "AbilitySystemComponent", "relation": "AbilitySystem (ASC)",
       "field_name": "AbilitySystem", "field_offset": 0x2A8, "depth": 1,
-      "parent_addr": "7FF6AA000000" },
-    { "addr": "7FF6CC000000", "index": 300, "name": "HealthSet_0",
+      "parent_addr": "0x7FF6AA000000" },
+    { "addr": "0x7FF6CC000000", "index": 300, "name": "HealthSet_0",
       "class": "MyHealthAttributeSet", "relation": "AttributeSet",
       "field_name": "SpawnedAttributes[0]", "field_offset": 0x1B0, "depth": 2,
-      "parent_addr": "7FF6BB000000" }
+      "parent_addr": "0x7FF6BB000000" }
   ],
   "stops": {                                   // [W4-RELATED-STOPS] absent from older DLLs
     "result_cap_hit": false, "max_results": 128,     // related[] is full and more exist
@@ -1728,19 +1884,19 @@ GObjects scan except the PC instance-scan fallback).
 {
   "id": 33, "ok": true,
   "resolved": true,
-  "world": "1AD00000000",
-  "player_controller": "7FF6AA000000",
-  "player_pawn": "7FF6BB000000",
+  "world": "0x1AD00000000",
+  "player_controller": "0x7FF6AA000000",
+  "player_pawn": "0x7FF6BB000000",
   "note": "Detected target: Enemy_0 (BP_Enemy_C) — score 95 via CurrentTarget.",
   "candidates": [
-    { "addr": "7FF6CC000000", "index": 500, "name": "Enemy_0",
+    { "addr": "0x7FF6CC000000", "index": 500, "name": "Enemy_0",
       "class": "BP_Enemy_C", "score": 95,
-      "source_addr": "7FF6AA000000", "source_class": "BP_PlayerController_C",
+      "source_addr": "0x7FF6AA000000", "source_class": "BP_PlayerController_C",
       "field_name": "CurrentTarget", "field_offset": 0x3C0,
       "reason": "field 'CurrentTarget', is-Pawn" },
-    { "addr": "7FF6DD000000", "index": 600, "name": "Ally_0",
+    { "addr": "0x7FF6DD000000", "index": 600, "name": "Ally_0",
       "class": "BP_Ally_C", "score": 45,
-      "source_addr": "7FF6BB000000", "source_class": "BP_Pawn_C",
+      "source_addr": "0x7FF6BB000000", "source_class": "BP_Pawn_C",
       "field_name": "FocusActor", "field_offset": -1,
       "reason": "field 'FocusActor', is-Pawn" }
   ]
@@ -1765,7 +1921,8 @@ Request:
   "object_addr": "0x7FF6BB100000",// OPTIONAL — the owning UObject if the caller already
                                   //   knows it (Value Search / Instance Finder); skips the
                                   //   FindByAddress resolution scan
-  "max_depth": 5,                 // max pointer hops from GWorld (default 5; hard-capped 32)
+  "max_depth": 5,                 // max pointer hops from GWorld (default 5; the search clamps it to 1..32,
+                                  //   a value of 0 or less meaning 5; the reply echoes the raw request value)
   "root_kind": "gworld",          // OPTIONAL — "gworld" (default) or "engine" (root at UGameEngine)
   "deep": false,                  // OPTIONAL — opt-in deep BFS (default off): ALSO follow object
                                   //   pointers inside ONE struct-element container level
@@ -1775,10 +1932,12 @@ Request:
                                   //   Search "Deep". Heavier (reads each struct-array's elements
                                   //   per visited node); each edge is one CE-splittable hop
                                   //   (elem_stride + elem_value_offset point at the pointer).
-  "container_depth": 1            // OPTIONAL — >1 attributes a BARE value address inside a deeply-
+  "container_depth": 1,           // OPTIONAL — >1 attributes a BARE value address inside a deeply-
                                   //   nested heap container to its owning UObject via the deep
                                   //   container scan (FindInContainersDeep), instead of returning
-                                  //   invalid_target. Ignored when object_addr is supplied.
+                                  //   invalid_target. Ignored when object_addr parses to a non-zero
+                                  //   address (an object_addr of 0 or unparsable falls back to the lookup).
+  "container_elem_cap": 256       // OPTIONAL — elements probed per container in that deep scan (default 256)
 }
 ```
 
@@ -1790,14 +1949,19 @@ false and `status` explains why:
 {
   "id": 31, "ok": true,
   "found": true,
-  "status": "ok",               // ok / ok_via_level / not_reachable / deadline / cancelled / no_gworld / invalid_target / visited_cap
+  "status": "ok",               // ok / ok_via_level / not_reachable / visited_cap / deadline / cancelled / invalid /
+                                //   reconstruct_error, or the early answers no_gworld / no_engine (root_kind "engine")
+                                //   / invalid_target. no_gworld / no_engine send only found, status and root_kind;
+                                //   invalid_target only found and status.
+  "root_kind": "gworld",
   "root_addr":  "0x7FF6AA000000",
   "root_name":  "World_0",
   "target_obj": "0x7FF6BB100000",
   "target_name":  "BP_PlayerState_C_0",
   "target_class": "BP_PlayerState_C",
   "target_intra_offset": 0,      // (value addr - target_obj); >0 when target was a value inside the object
-  "max_depth": 5,
+  "max_depth": 5,                // the request value as sent (before the 1..32 clamp)
+  "deep":      false,
   "depth":     4,                // hop count (== steps.length)
   "visited":   18342,            // distinct objects discovered (both passes when raw_pass is present)
   "duration_ms": 120,
@@ -2059,7 +2223,7 @@ eyeball calibration (tweak constants until names look like real UObjects).
 
 ```jsonc
 // read_mem response
-{ "id": 14, "ok": true, "bytes": "48 8B 05 AB CD EF 12 ..." }
+{ "id": 14, "ok": true, "bytes": "488B05ABCDEF12..." }   // continuous uppercase hex, no spaces
 
 // write_mem request: expect (optional, build 3706+) is the bytes the caller read there, as many as bytes
 { "id": 15, "cmd": "write_mem", "addr": "7FF123456789", "bytes": "3F800000", "expect": "00000000" }
@@ -2160,8 +2324,9 @@ Invoke a UFunction via ProcessEvent. The DLL executes in-process, bypassing CE's
 **Game-thread dispatch:** When available, the DLL hooks ProcessEvent with MinHook
 and dispatches invocations to the game thread via a queue. This ensures correct
 thread context for state-changing functions (UI, rendering, spawning). If the hook
-is not available, falls back to direct call from the pipe handler thread (risky for
-state-changing operations but works for simple getters).
+is not available and the request has no `if_free`, the DLL falls back to a direct call from
+the pipe handler thread (risky for state-changing operations but works for simple getters);
+that path reports 0..-4 like a queued call. An `if_free` request never takes it (`code` -27).
 
 ```jsonc
 // Request
@@ -2182,7 +2347,12 @@ state-changing operations but works for simple getters).
                                    // to 0, and a zero-length buffer handed to
                                    // ProcessEvent overflowed the game's heap and came
                                    // back only as "-4 (exception during call)".
-  "params_hex": "3F800000",        // optional (hex param bytes; scalars only)
+  "params_hex": "3F800000",        // optional: bytes copied to the start of the zero-filled parameter buffer, any
+                                   // parameter type (lay them out at the offsets walk_function_props reports);
+                                   // bytes past the buffer are dropped silently. Weak / soft object and class
+                                   // slots take the plain address of a live object and interface slots the object
+                                   // address: the DLL converts them before the call. A slot it cannot convert is
+                                   // refused (ok:false, "Not invoked: <why>", no code).
   "expect_class_addr": "0x7FF6CC00", // optional: the class the caller's function list was read
                                    // from. When the class pointer at instance_addr reads another
                                    // non-zero value (the object was freed and its memory reused
@@ -2252,23 +2422,31 @@ state-changing operations but works for simple getters).
 //                                             -- cancelled or shutting down; NOT "no instance"
 //   "Function not found: F on OBJ (class C)"  -- names what the class name resolved to
 
-// Response (ProcessEvent error)
+// Response (ProcessEvent error): the success reply's other keys too (instance_*, func_addr, func_full,
+// parms_size, and result_hex whenever the buffer is non-empty), with "error" in place of "message"
 {
   "id": 42, "ok": true,
   "result": -2,
   "instance_addr": "0x7FF6AA000",
+  "result_hex": "...",
   "error": "ProcessEvent error code -2 (vtable read failed)"
 }
 ```
 
-Error codes:
+Error codes (`result`, on an `ok:true` reply):
 - `0` = success
 - `-1` = invalid args
 - `-2` = vtable read failed
 - `-3` = ProcessEvent offset not found
 - `-4` = SEH exception during call
-- `-5` = game-thread dispatch timeout (5s) — game may be paused or unresponsive
-- `-7` = hook not active, fell back to direct call (may have succeeded but on wrong thread)
+- `-5` = game-thread dispatch timeout (the invoke timeout, 5 s by default; see `set_invoke_timeout`) — game may be
+  paused or unresponsive. The call stays queued and runs later: do not resend it.
+- `-7` = the game-thread hook is down: the call was **never dispatched** (the queue refused it, or shutdown drained
+  it). It is not the direct-call fallback, which reports 0..-4.
+- `-8` = a repeating worker's invoke refused while the hook is down; not expected for a pipe call.
+
+Refusals with `code` (`ok:false`, nothing ran) are below; `-26` is one of them: "Not invoked: dropped from the queue
+before it ran -- its client left".
 
 `[D2-3-INVOKE]` (build 3706+). Each queued call records the client that sent it (`if_free` and the owner come from the
 request; CE's mailbox calls are CE's). Refusals, each `ok:false` with nothing queued or run:
@@ -2436,9 +2614,16 @@ pipe-free stretch during which that connection's dispatcher is unavailable.
     "peak_working_set": 900000000, "handle_count": 1204, "thread_count": 61,
     "cpu_percent": 3.4           // -1 until a SECOND sample exists to difference against
   },
+  "class_cache": {               // the class-walk cache
+    "entries": 1382, "max_entries": 2048, "fields": 61234, "approx_bytes": 9000000,
+    "parked_walks": 0, "stopped_addresses": 0
+  },
   "game_thread": {               // from Stark's ProcessEvent hook
     "hook_active": true, "hook_fire_count": 918273,
-    "ms_since_last_fire": 16, "responsive": true, "invoke_timeout_ms": 5000
+    "ms_since_last_fire": 16,    // -1 = never fired
+    "responsive": true,          // the legacy gate predicate: also true when unknown
+    "liveness": "responsive",    // "responsive" / "stalled" / "unknown" (see General Rules)
+    "invoke_timeout_ms": 5000
   }
 }
 ```
@@ -2466,7 +2651,7 @@ Activity card (that one shows *what* crossed the pipe; this shows what it *cost*
 // Live watch push (triggered by "watch" command)
 {
   "event":     "watch",
-  "addr":      "7FF123456789",
+  "addr":      "0x7FF123456789",
   "bytes":     "0000803F",
   "timestamp": 1234567890,   // when it was READ (ms since the epoch)
   "samples":   3             // how many reads this event stands for (additive)
@@ -2484,8 +2669,9 @@ that watch with it.
 
 ## Teleport (Wirbel) — marker save/recall + cursor teleport
 
-6 request/response commands (build 1027; full contract in
-[teleport-spec.md](teleport-spec.md) §7). Non-zero `code` is still an
+The nine `teleport_*` commands below, plus the mouse-cursor and movement-tuning commands that share this section
+(first built in build 1027; full contract in [teleport-spec.md](teleport-spec.md) §7, the current keys in
+[pipe-commands.md](pipe-commands.md#59-teleport)). Non-zero `code` is still an
 `ok:true` response — the UI maps codes to user hints; `MakeError` is reserved
 for malformed requests. `tier`: 1 = engine invoke (clean), 2 = raw-write
 fallback (game may snap back). Codes (§8): 0 OK, -1 not-init, -2 no controller,
@@ -2505,14 +2691,22 @@ current pose (TP facing) came from a parent-relative read, nothing moved
 //   present (velocity cm/s, acceleration cm/s²). Absent on vehicle / custom-framework pawns.
 //   vel_owner_addr / vel_field_offset / vel_field_name = owner (CharacterMovement) + offset of the
 //     velocity FVector — the "Locate velocity vector in GWorld" handoff. Present only when has_movement.
+//   acc_owner_addr / acc_field_offset / acc_field_name = the same for CharacterMovement.Acceleration
+//     (has_movement only). rot_owner_addr / rot_field_offset / rot_field_name = the controller's
+//     ControlRotation. Each trio is present only when it resolved.
+//   parent_relative = true (present only when true): x/y/z came from a parent-relative read (the pawn
+//     is attached), so they are NOT world coordinates.
     "pawn_addr":"0x…",
     "loc_owner_addr":"0x…","loc_field_offset":0x140,"loc_field_name":"RelativeLocation",
+    "rot_owner_addr":"0x…","rot_field_offset":…,"rot_field_name":"ControlRotation",
     "has_movement":true,
     "vel_x":…,"vel_y":…,"vel_z":…, "acc_x":…,"acc_y":…,"acc_z":…, "speed":…,
-    "vel_owner_addr":"0x…","vel_field_offset":0x16C,"vel_field_name":"Velocity" }
+    "vel_owner_addr":"0x…","vel_field_offset":0x16C,"vel_field_name":"Velocity",
+    "acc_owner_addr":"0x…","acc_field_offset":…,"acc_field_name":"Acceleration" }
 
 { "cmd": "teleport_save_marker", "slot": 0 }
-→ { "slot":0,"x":…,…,"map":"…","code":0 }
+→ { "slot":0,"x":…,…,"map":"…","code":0,"parent_relative":false }
+// parent_relative is always sent when code is 0 (true: the saved pose is not world coordinates).
 
 { "cmd": "teleport_recall_marker", "slot": 0, "force": false }
 → { "code":0, "tier":1 }   |   { "code":-7,"map":"Map_B","markerMap":"Map_A" }
@@ -2528,14 +2722,28 @@ current pose (TP facing) came from a parent-relative read, nothing moved
 → { "code":0,"tier":1,"usedCenter":false,"hitX":…,"hitY":…,"hitZ":… }
 
 { "cmd": "teleport_get_markers" }
-→ { "markers":[ { "slot":0,"valid":true,"x":…,…,"map":"…" }, { "slot":1,"valid":false }, … ] }
+→ { "markers":[ { "slot":0,"valid":true,"x":…,…,"map":"…" }, { "slot":1,"valid":false }, { "slot":2,… },
+                { "slot":-1,"valid":true,"x":…,…,"map":"…" } ] }
+// The user slots, then a last entry with slot -1: the system "last" slot that teleport_recall_last returns to
+// (saved automatically before each jump; never saved or cleared by a client). A valid entry carries
+// "parent_relative": true when its pose came from a parent-relative read.
+
+// Return to the system "last" slot (the pose saved before the most recent jump). No map check.
+{ "cmd": "teleport_recall_last" }
+→ { "code":0, "tier":1 }        // code -6: nothing saved yet
 
 { "cmd": "teleport_clear_marker", "slot": 0 } → { "slot":0,"code":0 }
 
 // Camera POV (read-only) — distinct from the pawn pose. There is no Set POV.
 { "cmd": "teleport_get_pov" }
 → { "code":0, "camX":…,"camY":…,"camZ":…, "pitch":…,"yaw":…,"roll":…,
-    "fov":…, "hasPawn":true, "pawnX":…,"pawnY":…,"pawnZ":…, "source":"invoke" }
+    "fov":…, "hasPawn":true, "pawnX":…,"pawnY":…,"pawnZ":…, "source":"invoke",
+    "cam_owner_addr":"0x…",                       // the camera manager, when found
+    "cam_loc_field_offset":…, "cam_loc_field_name":"CameraCachePrivate.POV.Location",
+    "cam_rot_field_offset":…, "cam_rot_field_name":"CameraCachePrivate.POV.Rotation",
+    "cam_fov_field_offset":…, "cam_fov_field_name":"CameraCachePrivate.POV.FOV" }
+// The cam_* keys are the "Locate in GWorld" handoff for the cached POV fields; each offset / name pair is present
+// only when it resolved.
 
 // Teleport along the pawn's facing by `distance` uu (negative = backward).
 // horizontal=true keeps Z (ground-plane); false = full 3D forward (incl. pitch).
@@ -2543,6 +2751,8 @@ current pose (TP facing) came from a parent-relative read, nothing moved
 // the current pose came from a parent-relative read (nothing moved).
 { "cmd": "teleport_relative", "distance":100.0, "horizontal":true }
 → { "code":0, "tier":1, "x":…,"y":…,"z":…, "pitch":…,"yaw":…,"roll":… }
+  |   { "code":0, "tier":1, "landing_unknown":true }
+// The pawn moved but its pose could not be read afterwards: x/y/z/pitch/yaw/roll are absent, never (0,0,0).
 
 // Force the mouse cursor on/off (writes APlayerController.bShowMouseCursor).
 { "cmd": "set_mouse_cursor", "show": true } → { "code":0, "state":true }
@@ -2559,7 +2769,12 @@ current pose (TP facing) came from a parent-relative read, nothing moved
     "knobs": { "walk_speed": { "resolved":true,"current":600.0,"base":600.0,
                                "multiplier":1.0,"active":false,
                                "owner_addr":"0x…","field_offset":316,"field_name":"MaxWalkSpeed" },
-               "gravity": { … }, "jump": { … } } }
+               "gravity": { … }, "jump": { … } },
+    "gravity_direction": { "resolved":true, "x":0.0,"y":0.0,"z":-1.0, "active":false,
+                           "owner_addr":"0x…","field_offset":…,"field_name":"GravityDirection" } }
+// gravity_direction: the UE 5.3+ CharacterMovement.GravityDirection (see set_gravity_direction above).
+// resolved:false before UE 5.3 or where the field is not reflected; owner_addr / field_offset / field_name
+// only when resolved.
 // State: 1 = override active, 0 = inactive, negative = no pawn / no CMC / reflect.
 { "cmd": "set_movement_multiplier", "knob":"walk_speed", "multiplier":2.0 }
 → { "state":1,"code":0,"current":1200.0,"base":600.0,"multiplier":2.0,"active":true,
@@ -2567,6 +2782,8 @@ current pose (TP facing) came from a parent-relative read, nothing moved
 { "cmd": "reset_movement", "knob":"walk_speed" }
 → { "code":0,"current":600.0,"base":600.0,"multiplier":1.0,"active":false,"resolved":true }
 ```
+
+`teleport_recall_last` in full: [pipe-commands.md](pipe-commands.md#teleport_recall_last).
 
 The CE Lua path uses the Mimic mailbox `CMD_MOVEMENT=10` (instanceAddr = knobId
 0/1/2, paramsData[0..7] = double percent; **100% = OFF**, knob 2 = jump HEIGHT %),

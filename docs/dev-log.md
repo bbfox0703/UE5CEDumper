@@ -29,6 +29,32 @@ builds ≤696 in
 
 -----
 
+## 2026-12-20 (build 3803) — Every release carries the pipe command reference, written for an AI client `[PIPE-REFERENCE-2026-12-20]`
+
+- **New in the release folder: `Pipe-Commands.md`** (the maintainer: the pipe commands as a document that ships with
+  the release, in English, for an AI to read, kept up to date). Source `docs/pipe-commands.md`. It opens with what a
+  client needs before its first request -- the pipe name, framing, the 64 KiB request cap, the 6-connection cap, one
+  request at a time per connection, the reply envelope (result keys at the top level, `ok:true` with an `error`,
+  `code`, `game_thread_stalled`), address and byte formats, pagination, `watch` events, holds, `if_free` and
+  background clients -- then gives all 108 commands their request keys, response keys, errors and an example, in
+  nine groups. It was written from the dispatcher's code, not from `pipe-protocol.md`.
+- **Kept up to date by a gate, `check_pipe_reference`** (in `check_all.py` and `ci.yml`): it reads the command set from
+  `Renge.h` and, per command, the top-level keys its branch reads off the request and sets on the reply, and fails
+  when the reference does not name one, documents a command that does not exist, states a stale count, or build.ps1
+  stops copying it. `--skeleton` prints a section to fill in for a new command. It sees key names, not meaning, and
+  not nested keys or a payload a helper builds whole: a change of meaning is still edited by hand.
+- **`pipe-protocol.md` corrected** against the code: response addresses carry `0x` (it said no prefix), `walk_instance`
+  sends `bool_bit` and `array_struct_type` / `array_struct_class_addr`, `walk_world` answers a missing world with
+  `ok:false`, `find_instances` walks the whole array, `invoke_function`'s `-7` means never dispatched and `-26` exists,
+  the teleport replies' owner/field keys, and about 30 more; the 25 commands it had no entry for now have one. Its
+  head names `pipe-commands.md` as the reference that ships.
+- **Tests:** `check_pipe_reference --selftest`, 7 controls (a renamed section, a dropped key, a stale count, build.ps1
+  no longer copying it), all detected; 40 gates pass. C# 8725 + 74 headless, C++ test executables all pass.
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.8 MB (66,870,784 bytes); `dist\Pipe-Commands.md` byte-identical to
+  its source.
+
+-----
+
 ## 2026-12-18 (build 3802) — Find selects what it found; a copied list keeps its own rows expanded `[CEXML-FIND-ENTRY]` `[CEXML-ROOT-CYCLE]`
 
 - **Find selects the record it found.** The maintainer's first test of build 3801 in Cheat Engine: "level" opened the
