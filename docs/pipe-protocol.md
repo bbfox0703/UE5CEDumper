@@ -2,6 +2,11 @@
 
 Named pipe: `\\.\pipe\UE5DumpBfx_<pid>`, one per game process (the pid is the game's, in decimal). The fixed `\\.\pipe\UE5DumpBfx` of older builds is no longer served, and the UI refuses it ([PIPE-PER-PROCESS-2026-11-06]).
 Format: JSON, newline-delimited (one message per `\n`)
+
+> **The reference that ships is [pipe-commands.md](pipe-commands.md)** (`dist\Pipe-Commands.md`), written for an AI
+> client. This file is the internal spec, with history and rationale. A change to a command goes into both;
+> `check_pipe_reference` holds the shipped one to the source.
+
 Direction: bidirectional — Request/Response + push Events (a watch's events go out with the watching connection's
 next reply since [PIPE-PER-PROCESS-2026-11-06] Stage C; see Push Events)
 Total commands: **108** — a DERIVED number, regenerate it, never hand-edit:

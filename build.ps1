@@ -1566,6 +1566,13 @@ if ($Target -in "All", "DLL") {
         Copy-Item $mcpSrc -Destination (Join-Path $DIST_DIR "MCP-Setup.html") -Force
         Write-Ok "MCP-Setup.html copied to dist\"
     }
+    # Pipe-Commands.md -- the pipe command reference, written for an AI client or a program that drives the DLL
+    # directly. Markdown, not HTML: its reader parses it. tools/check_pipe_reference.py holds it to the DLL's source.
+    $pipeRefSrc = Join-Path $ROOT_DIR "docs\pipe-commands.md"
+    if (Test-Path $pipeRefSrc) {
+        Copy-Item $pipeRefSrc -Destination (Join-Path $DIST_DIR "Pipe-Commands.md") -Force
+        Write-Ok "Pipe-Commands.md copied to dist\"
+    }
     # build_number.txt — build version tracking
     $buildNumSrc = Join-Path $ROOT_DIR "build_number.txt"
     if (Test-Path $buildNumSrc) {

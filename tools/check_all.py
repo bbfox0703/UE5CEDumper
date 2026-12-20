@@ -313,6 +313,14 @@ GATES = [
      "previous launch's address is walked in this one. Gate it the way Snapshot Diff and SPC do "
      "([W1-PIVOT-SESSION]). Run 'uv run python tools/check_session_gate.py --list' or '--selftest'", False),
 
+    ("check_pipe_reference",
+     ["tools/check_pipe_reference.py"],
+     "docs/pipe-commands.md -- the pipe reference every release ships as Pipe-Commands.md for AI clients -- no "
+     "longer matches the DLL: a command in Renge.h has no section (or a section names no command), a request or "
+     "response key a Fern.cpp branch reads or sets is not named in its section, the stated count is stale, or "
+     "build.ps1 stopped copying it. Edit the section in the same commit as the code; "
+     "'uv run python tools/check_pipe_reference.py --skeleton' prints one for a new command", False),
+
     # [COMMENT-INTEGRITY-2026-09-26] A comment may not point at code by line number (a `File:NNN` drifts with every
     # edit above it), claim "no test target compiles X" when one does, or name a .md / section / [TAG] that
     # does not exist. docs/comment-integrity-eval.md has the measurements; cite a symbol instead of a line.
