@@ -361,10 +361,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// master; passed to CE XML export.</summary>
     public int CeFindSkipFlatUpTo { get; set; } = CeXmlExportService.CeFindSkipFlatUpToDefault;
 
-    /// <summary>Copy CE Field array fabricate count (0 = off). When &gt; 0, Copy CE Field on a
-    /// selected TArray pads it to this many element rows using a resolved element's layout.
-    /// Seeded from the toolbar master; passed ONLY to the Copy CE Field export (not Copy CE XML).</summary>
+    /// <summary>Copy CE Field fabricate count (0 = off). When &gt; 0, Copy CE Field pads a
+    /// selected container to this many rows, each laid out like an item it holds, unless
+    /// <see cref="FabricateByLiveCount"/> is on. Seeded from the toolbar master; passed ONLY to the Copy CE Field export (not Copy CE XML).</summary>
     public int FabricateArrayCount { get; set; }
+
+    /// <summary>[CEXML-PAD-ROWS] Copy CE Field pads each container by its own item count instead of to
+    /// <see cref="FabricateArrayCount"/> rows. Mirrored from the main window's Options.</summary>
+    public bool FabricateByLiveCount { get; set; }
 
     /// <summary>CSX drilldown depth (0 = flat/dummy, up to the slider's 8).
     /// Each extra level can multiply CE XML / CSX output exponentially because every
@@ -560,11 +564,33 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     // all-terminal-leaf requirement is the safety gate (CeXmlExportService.IsTerminalLeafField).
     [ObservableProperty] private bool _flattenLeafRecords;
 
-    // Collapse a drilled pointer whose target is a SINGLE terminal leaf (scalar / FName / FString)
-    // into one CE record at the pointer field (Copy CE XML / Copy CE Field). The "pointer to a
-    // string" case: avoids the extra group layer when the pointee holds a single watchable value.
-    // scalar/name → +ptrOff, Offsets=[childOff]; FString → +ptrOff, Offsets=[0, childOff]. Default OFF.
+    // Leave out the folder of a drilled object that has only a few simple fields (Copy CE XML / Copy CE Field): each
+    // field is written in the pointer's place. How many is CollapseLeafMaxFields. Default OFF.
     [ObservableProperty] private bool _collapseLeafPointers;
+
+    /// <summary>[CEXML-COLLAPSE-FIELDS] The most fields an object may have for <see cref="CollapseLeafPointers"/> to
+    /// collapse its pointer. Set in the main window's Options.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CollapseLeafMaxFieldsValue))]
+    [NotifyPropertyChangedFor(nameof(CollapseLeafPointersLabel))]
+    private int _collapseLeafMaxFields = 1;
+
+    /// <summary>The Options box's view of <see cref="CollapseLeafMaxFields"/>: an emptied box keeps the value in force
+    /// (Helpers/NumericInput.cs).</summary>
+    public decimal? CollapseLeafMaxFieldsValue
+    {
+        get => CollapseLeafMaxFields;
+        set
+        {
+            CollapseLeafMaxFields = NumericInput.Coerce(value, CollapseLeafMaxFields, 1, CeXmlExportService.CollapseLeafMaxFieldsMax);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The switch's name in both menus. It carries the count, which only one of them can change.</summary>
+    public string CollapseLeafPointersLabel => CollapseLeafMaxFields <= 1
+        ? Res.Get("str.LiveWalker.CollapseLeafPointers")
+        : Res.Format("str.LiveWalker.CollapseLeafPointersUpTo", CollapseLeafMaxFields);
 
     // Alternating row colours for flattened container records (Copy CE XML / Copy CE Field): when
     // a TMap/TArray of records is flattened, each element's rows are tinted by index parity so the
@@ -2458,6 +2484,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 SoftArrayFNameSize = containerField.SoftArrayFNameSize,
                 SoftArrayIsTopLevelAssetPath = containerField.SoftArrayIsTopLevelAssetPath,
                 SoftArrayPathOffset = containerField.SoftArrayPathOffset,
+                DelegatePad = containerField.DelegatePad,
+                ArrayElemDelegatePad = containerField.ArrayElemDelegatePad,   // [A4-DELEGATE-ARRAY-PAD]
                 ArrayElements = containerField.ArrayElements.Where(e => indices.Contains(e.Index)).ToList(),
                 ArrayEnumAddr = containerField.ArrayEnumAddr,
                 ArrayEnumEntries = containerField.ArrayEnumEntries,
@@ -5543,6 +5571,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     altRowColorEvenRgb: FlattenColorEven,
                     altRowColorOddRgb: FlattenColorOdd,
                     collapseLeafPointers: CollapseLeafPointers,
+                    collapseLeafMaxFields: CollapseLeafMaxFields,
                     headerNotes: exportNotes);
             }
             else
@@ -5570,6 +5599,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     altRowColorEvenRgb: FlattenColorEven,
                     altRowColorOddRgb: FlattenColorOdd,
                     collapseLeafPointers: CollapseLeafPointers,
+                    collapseLeafMaxFields: CollapseLeafMaxFields,
                     headerNotes: exportNotes);
             }
 
@@ -5986,6 +6016,13 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             if (UseAobSymbol && !isGWorldRoot)
                 _log.Info("CEFieldXML: AOB requested but root is not GWorld — falling back to direct address");
 
+            // [COPYFIELD-CHOSEN-ITEMS] Items chosen out of a container are copied alone: a padded row at another slot
+            // would be an item the user left out, not room for a new one. A struct array's chosen items are written as
+            // structs of their own, where the generator would take what they hold for a selected container.
+            bool pad = !elementsChosen && !isStructElementSelection;
+            int padRows = pad ? FabricateArrayCount : 0;
+            bool padByLiveCount = pad && FabricateByLiveCount;
+
             StatusText = "Generating CE Field XML...";
             _enumNamesFailed |= latchSeen.Value;
             var exportNotes = ExportNotes(fieldsForXml.Concat(resolvedStructs.Values.Concat(resolvedInstances.Values).SelectMany(v => v)));
@@ -6006,7 +6043,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     resolvedInstances: resolvedInstances,
                     flattenChain: CollapseChain,
                     includeGuessed: includeGuessed,
-                    fabricateArrayCount: FabricateArrayCount,
+                    fabricateArrayCount: padRows,
+                    fabricateByLiveCount: padByLiveCount,
                     descShowOffset: DescShowOffset,
                     descShowType: DescShowType,
                     dedupShared: DedupSharedObjects,
@@ -6018,6 +6056,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     altRowColorEvenRgb: FlattenColorEven,
                     altRowColorOddRgb: FlattenColorOdd,
                     collapseLeafPointers: CollapseLeafPointers,
+                    collapseLeafMaxFields: CollapseLeafMaxFields,
                     headerNotes: exportNotes);
             }
             else
@@ -6035,7 +6074,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     resolvedInstances: resolvedInstances,
                     flattenChain: CollapseChain,
                     includeGuessed: includeGuessed,
-                    fabricateArrayCount: FabricateArrayCount,
+                    fabricateArrayCount: padRows,
+                    fabricateByLiveCount: padByLiveCount,
                     descShowOffset: DescShowOffset,
                     descShowType: DescShowType,
                     dedupShared: DedupSharedObjects,
@@ -6047,6 +6087,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     altRowColorEvenRgb: FlattenColorEven,
                     altRowColorOddRgb: FlattenColorOdd,
                     collapseLeafPointers: CollapseLeafPointers,
+                    collapseLeafMaxFields: CollapseLeafMaxFields,
                     headerNotes: exportNotes);
             }
 
@@ -6068,9 +6109,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             int objCount = resolvedStructs.Count + resolvedInstances.Count;
             int lineCount = xml.Count(c => c == '\n') + 1;
             var statusExtra = ExportStatusExtra(aobFallbackWarn, limitWarn);
-            var truncWarn = CeXmlExportService.LastExportTruncated
-                ? " ⚠ Truncated (object graph too large) — lower Drill Depth or use Copy CE Field"
-                : "";
+            // Both can hold: padding up to its half of the guard can leave too little for what comes after it.
+            var truncWarn = (CeXmlExportService.LastExportTruncated ? " " + Res.Get("str.LiveWalker.FieldExportTruncated") : "")
+                + (CeXmlExportService.LastExportLeftOutPads ? " " + Res.Get("str.LiveWalker.FieldExportPadsLeftOut") : "");
             var sysWarn = CeXmlExportService.LastSystemFieldsSkipped > 0
                 ? $" {CeXmlExportService.LastSystemFieldsSkipped} system fields hidden"
                 : "";

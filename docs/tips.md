@@ -466,8 +466,17 @@ offsets folded into the row instead of spread across parent folders.
   pointer's target object holds exactly **one** watchable value (a scalar, an
   `FName`, or an `FString`), it collapses the folder-plus-lone-child into one
   `Pointer ▸ Field` record at the pointer offset, following the pointer in the
-  row's offset chain. A pointer whose target has two or more fields keeps its
-  group (its object identity is worth a boundary).
+  row's offset chain. To collapse small objects too, raise **Fields at most** in
+  the main window's **Options** (1 to 8): an object with up to that many simple
+  fields becomes that many rows. An object that also holds a struct, another
+  pointer, an `FText` or a container keeps its group. Fields the export hides,
+  such as skipped system components, are not counted.
+
+An enum field's row shows its value's name, in a flattened row too (a struct array's
+items need Drill Depth 1 or more for it). Rows of one enum share
+one list, which CE finds by a row's name, so a row that would repeat that name gets a
+number: the second item's `State` is written `State.001`. The number means nothing
+else, and the **Find** entry does not search it.
 
 All three are **off by default** and persist across sessions. The `▸` segment
 names honour the **Append +Offset** option; the struct / class type (if you turn
@@ -485,8 +494,9 @@ even-indexed records (`struct[0]`, `[2]`, …) read in one colour and odd-indexe
   value, **Custom…** (an in-app picker: rainbow hue strip + R/G/B sliders + live
   preview), or **Reset** (no colour → CE uses its theme). Default: enabled, Even =
   azure, Odd = unset.
-- Colours only land on **flattened container rows** — ordinary fields are never
-  tinted, and nothing is coloured unless one of the flatten toggles is also on.
+- Colours only land on **flattened container rows**, and on the rows of an array of
+  pointers when **Collapse single-leaf pointers** is on with **Fields at most** over 1.
+  An item that keeps its folder, and an ordinary field, is never tinted.
 
 ### Worked example
 

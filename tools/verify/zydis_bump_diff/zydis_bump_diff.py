@@ -11,9 +11,10 @@ WHY IT EXISTS
 
 WHAT IT DOES
   Per revision (base = the gitlink this repo pins, candidate = origin/master unless given):
-    1. `git archive`s vendor/zydis include/ + src/ at that revision into OUT/src_<tag>/. The submodule checkout and the
-       gitlink are never touched. zycore comes from the checkout, so a candidate whose zycore gitlink differs is
-       refused: a bump must keep zycore at what zydis itself pins (sync_tools.ps1's submodule bump says why).
+    1. `git archive`s vendor/zydis include/ + src/ at that revision into OUT/src_<tag>/, and the include/ of the zycore
+       THAT revision pins into OUT/src_<tag>/zycore/: a bump moves both together (sync_tools.ps1's submodule bump says
+       why). The checkouts and the gitlinks are never touched. A zycore commit the clone does not hold is the rig's
+       failure (fetch it first). Only zycore's headers take part, as in the decoder-only build.
     2. Compiles Zydis decoder-only with the defines dll/CMakeLists.txt sets, plus /DNDEBUG like the Release DLL.
     3. COMPILE CHECK: compiles the real dll/src/Denken.cpp and dll/src/Falsch.cpp against that revision's headers with
        the repo's flags.
@@ -104,13 +105,12 @@ def zycore_gitlink(rev):
     return line.split()[2] if line else ""
 
 
-def export_tree(out, tag, rev):
-    dst = out / f"src_{tag}"
+def export_tree(repo, rev, dst, *folders):
     if dst.exists():
         shutil.rmtree(dst)
     dst.mkdir(parents=True)
-    tar = out / f"src_{tag}.tar"
-    git(VZ, "archive", "--format=tar", "-o", str(tar), rev, "include", "src")
+    tar = dst.with_suffix(".tar")
+    git(repo, "archive", "--format=tar", "-o", str(tar), rev, *folders)
     with tarfile.open(tar) as t:
         t.extractall(dst, filter="data")
     tar.unlink()
@@ -119,18 +119,19 @@ def export_tree(out, tag, rev):
 
 def build(env, out, tag, rev):
     sha = git(VZ, "rev-parse", rev)
-    src = export_tree(out, tag, rev)
+    src = export_tree(VZ, rev, out / f"src_{tag}", "include", "src")
+    zycore = zycore_gitlink(rev)
+    zinc = export_tree(ZYCORE, zycore, src / "zycore", "include") / "include"
     obj = out / f"obj_{tag}"
     if obj.exists():
         shutil.rmtree(obj)
     obj.mkdir()
-    zinc = ZYCORE / "include"
     inc = [f"/I{src / 'include'}", f"/I{src / 'src'}", f"/I{zinc}"]
     run(["cl", "/nologo", "/c", "/O2", "/MT", "/W0", "/D_CRT_SECURE_NO_WARNINGS", *ZDEFS, *inc,
          *[str(src / "src" / f) for f in ZYDIS_SRC], f"/Fo{obj}\\"], env, obj)
     lib = out / f"zydis_{tag}.lib"
     run(["lib", "/nologo", f"/OUT:{lib}", *[str(obj / (pathlib.Path(f).stem + ".obj")) for f in ZYDIS_SRC]], env, obj)
-    print(f"[{tag}] {rev} = {sha}; decoder-only lib {lib.stat().st_size:,} bytes")
+    print(f"[{tag}] {rev} = {sha}; zycore {zycore[:12]}; decoder-only lib {lib.stat().st_size:,} bytes")
 
     dll = out / f"zproj_{tag}.dll"
     run(["cl", "/nologo", "/O2", "/MT", "/W3", "/LD", *ZDEFS, *inc, f'/DZP_TAG="{tag}@{sha[:8]}"', f"/I{HERE}",
@@ -221,13 +222,6 @@ def main():
         for p in a.pe:
             if not pathlib.Path(p).is_file():
                 raise RigError(f"no such file: {p}")
-        checkout_zycore = git(ZYCORE, "rev-parse", "HEAD")
-        for rev in (base, a.candidate):
-            want = zycore_gitlink(rev)
-            if want != checkout_zycore:
-                raise RigError(f"zydis {rev} pins zycore {want[:12]} but the checkout holds {checkout_zycore[:12]}: "
-                               "this rig compiles against the checkout's zycore, so the comparison would not be the "
-                               "bump. Read the zycore delta first.")
         # Absolute: git and cl run with other working directories, where a relative OUT would name another folder.
         out = pathlib.Path(a.out).resolve()
         out.mkdir(parents=True, exist_ok=True)

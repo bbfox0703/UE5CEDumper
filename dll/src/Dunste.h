@@ -40,7 +40,7 @@ namespace Dunste {
 // are errors.
 enum FlyResult : int32_t {
     FR_OK           = 0,
-    FR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable
+    FR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable, or an ON during the DLL's shutdown
     FR_ERR_NO_PAWN  = -3,   // local pawn null (menu / cutscene / spectator)
     FR_ERR_REFLECT  = -4,   // MovementMode / Velocity not resolved on the CMC
     FR_ERR_NO_CMC   = -5,   // pawn has no CharacterMovement (vehicle / custom framework)
@@ -145,8 +145,16 @@ int32_t GetStatus(FlyStatus& out);
 // True when fly is currently engaged (cheap, for the UI badge).
 bool IsActive();
 
-// Stop and join the fly worker. Idempotent. Called by SetEnabled(false) and
-// from UE5_Shutdown() before the DLL unloads.
+// Stop and join the fly worker and a waiting collision restore; Fly stays active, un-asserted. Idempotent.
 void StopWorker();
+
+// The DLL is shutting down, or its pipe server is: ends Fly as its own OFF would, puts back what it wrote, and joins
+// the worker. A pawn whose collision cannot come back is left hovering rather than dropped through the level, and the
+// next OFF lands it. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+void Shutdown();
+
+// This copy of the dumper took over from another, which may have left the pawn hovering (Shutdown) with a record only
+// that copy has. The next ON or OFF takes such a pawn as its own; without this call one is taken for the game's.
+void ExpectLeftover();
 
 } // namespace Dunste

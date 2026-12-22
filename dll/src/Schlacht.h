@@ -123,7 +123,7 @@ inline bool RehideOnTick(bool stillOccluding, bool unhideMayStillRun) {
 // Result / status code (0 = OK, negative = why the tick could not act).
 enum SeeThroughResult {
     STR_OK             =  0,
-    STR_ERR_NOT_INIT   = -1,   // GWorld not resolved (Connect & scan first)
+    STR_ERR_NOT_INIT   = -1,   // GWorld not resolved (Connect & scan first), or an ON during the DLL's shutdown
     STR_ERR_NO_PAWN    = -2,   // no local player pawn (menu / loading / cutscene)
     STR_ERR_REFLECTION = -3,   // LineTraceSingle / SetActorHiddenInGame cooked out
     STR_ERR_NO_CAMERA  = -4,   // PlayerCameraManager / GetCameraLocation unavailable

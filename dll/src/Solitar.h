@@ -33,7 +33,7 @@ struct ProtectBit {
 // Non-negative SetGodMode/GetGodMode returns are the OBSERVED live state (1/0).
 enum ProtectResult : int32_t {
     PR_OK            = 0,
-    PR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable
+    PR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable, or an ON during the DLL's shutdown
     PR_ERR_NO_PAWN   = -3,   // local pawn null (menu/cutscene/spectator)
     PR_ERR_REFLECT   = -4,   // bCanBeDamaged FBoolProperty not resolved
     PR_ERR_WRITE     = -10,  // raw bit write failed
@@ -180,8 +180,11 @@ int32_t GetActorBool(uintptr_t obj, uintptr_t classAddr, const char* propName);
 // ProtectResult when the pawn can't be resolved.
 int32_t ResolveProtectBits(std::vector<ProtectBit>& out);
 
-// Stop and join the re-assert worker. Idempotent. Called by SetGodMode(false)
-// and from UE5_Shutdown() before the DLL unloads.
+// Stop and join the re-assert worker; god mode stays wanted, un-asserted. Idempotent.
 void StopWorker();
+
+// The DLL is shutting down, or its pipe server is: ends god mode as its own OFF would, puts back what it wrote, and joins
+// the worker. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+void Shutdown();
 
 } // namespace Solitar

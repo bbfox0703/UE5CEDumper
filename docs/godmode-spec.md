@@ -218,8 +218,10 @@ int32_t SetActorBool(uintptr_t obj, uintptr_t classAddr,
                      const char* propName, bool on);
 
 // Worker lifecycle (started lazily by SetGodMode(true); stopped on
-// SetGodMode(false) when nothing else is active, and on UE5_Shutdown()).
+// SetGodMode(false)). StopWorker alone leaves god mode wanted; the DLL's
+// teardown calls Shutdown(), which is an OFF.
 void StopWorker();
+void Shutdown();
 
 } // namespace Solitar
 ```

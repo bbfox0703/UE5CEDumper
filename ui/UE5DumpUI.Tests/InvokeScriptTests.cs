@@ -3048,7 +3048,7 @@ public class InvokeScriptTests
 
         // (2) Each local-controller fallback shares Aura's derivation scan, and every Debug Camera hop tests
         // derivation.
-        foreach (var file in new[] { "Dunste.cpp", "Solide.cpp", "Solitar.cpp" })
+        foreach (var file in new[] { "Dunste.cpp", "Solitar.cpp" })
         {
             var src = CodeOnly(Lf(DllSource(file)));
             var resolve = Body(src, "uintptr_t ResolveLocalPC(uintptr_t world");
@@ -3060,7 +3060,7 @@ public class InvokeScriptTests
         // Every caller hops the controller ResolveLocalPC returns -- the scan can return an active
         // debug camera, which is pawnless. Wirbel's POV keeps it for the on-screen view and hops only its pawn delta:
         // wirbel_teleport_test's POV.01.
-        foreach (var file in new[] { "Dunste.cpp", "Solide.cpp", "Solitar.cpp" })
+        foreach (var file in new[] { "Dunste.cpp", "Solitar.cpp" })
         {
             var src = CodeOnly(Lf(DllSource(file)));
             int calls = 0;
@@ -3093,8 +3093,8 @@ public class InvokeScriptTests
         // pool lists. A template there -- a class default object, one of its default subobjects, a Blueprint component
         // template -- passes its value to every later spawn, and the freeze helper never restores. dll_core_test pins
         // the walkers, and mimic_mailbox_test's FINDLIST the freeze pool: the templates take no slot under either cap,
-        // and one that slips through the walk is left out when the pool is published. Solide.cpp reaches no test
-        // target yet, so its source is pinned here.
+        // and one that slips through the walk is left out when the pool is published. solide_force_test's POOL block does
+        // the same for Force. What is left here is the preview, whose sweep reaches no behaviour test.
         static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
         {
             int c = l.IndexOf("//", StringComparison.Ordinal);
@@ -3109,11 +3109,6 @@ public class InvokeScriptTests
 
         // A working copy may hold CRLF (git config is per machine); Body looks for "\n}\n".
         static string Lf(string s) => s.Replace("\r\n", "\n");
-        var solide = Body(CodeOnly(Lf(DllSource("Solide.cpp"))), "void ApplyJobLocked(");
-        Assert.Contains("Aura::FindInstancesDerivedFrom(", solide, StringComparison.Ordinal);
-        Assert.Contains("Aura::TemplateOf(r.addr, outerMemo).kind != Aura::TemplateKind::None", solide, StringComparison.Ordinal);
-        Assert.DoesNotContain("FindInstancesByClass(", solide, StringComparison.Ordinal);
-        Assert.DoesNotContain("find(\"Default__\")", solide, StringComparison.Ordinal);
 
         // The Property Search preview samples what Force / Freeze would hold [CDOSCOPE-2026-08-20], so it skips the
         // same templates; only the row's own class default stands in, and is marked as such.
@@ -3137,12 +3132,13 @@ public class InvokeScriptTests
 
         // The Force reply and the forced-fields list say how many templates the pool passed over, so a hold
         // armed on nothing can say why; the walks' post-filters share a memo, as the walks do. The memo is a cache
-        // and changes no answer, so no behaviour test can see it: its use in the freeze pool is read here too.
+        // and changes no answer, so no behaviour test can see it: its use in both write pools is read here too.
         var fern = CodeOnly(Lf(DllSource("Fern.cpp")));
         Assert.Contains("data[\"templates_skipped\"]", fern, StringComparison.Ordinal);
         Assert.Contains("j[\"templates_skipped\"]", fern, StringComparison.Ordinal);
         var list = Body(CodeOnly(Lf(DllSource("Mimic.cpp"))), "static void HandleListInstances() {");
         Assert.Contains("Aura::TemplateOf(r.addr, outerMemo)", list, StringComparison.Ordinal);
+        var solide = Body(CodeOnly(Lf(DllSource("Solide.cpp"))), "void ApplyJobLocked(");
         Assert.Contains("Aura::TemplateOf(r.addr, outerMemo)", solide, StringComparison.Ordinal);
         var dumpSvc = File.ReadAllText(NumericInputCoercionTests.RepoFile("ui/UE5DumpUI/Services/DumpService.cs"));
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(dumpSvc, @"TemplatesSkipped\s*=\s*\w+\[""templates_skipped""\]").Count);

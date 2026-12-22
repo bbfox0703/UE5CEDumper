@@ -3287,7 +3287,7 @@ public class CeXmlExportServiceTests
     }
 
     // ===== Collapse single-leaf pointers (Feature B — the "指標指到 string" case) =====
-    // A drilled pointer whose resolved target is a SINGLE terminal leaf collapses to one CE record
+    // At the default count, a drilled pointer whose target is a SINGLE terminal leaf collapses to one CE record
     // at the pointer field with a deref chain, instead of a GroupHeader + lone child.
 
     /// <summary>One ObjectProperty "Owner" at +0x2C8 → a target object (0xPTR) whose only field is
@@ -3348,7 +3348,7 @@ public class CeXmlExportServiceTests
     [Fact]
     public void CollapseLeafPointer_MultiField_KeepsGroup()
     {
-        // Two fields behind the pointer → an object identity worth a boundary; keep the group.
+        // Two fields are over the default count of one, so the group stays.
         const string ptr = "0x7FF453509278";
         var fields = new[]
         {

@@ -2,15 +2,15 @@
   "_about": "The last upstream commit reviewed for each compiled-in submodule, and the verdict. The reasoning, the measurements and what reopens each verdict are in docs/vendor-pin-reviews.md; sync_tools.ps1 reads this file and prints how many upstream commits are newer than reviewed_upstream. Move a SHA only together with a new dated entry in that doc.",
   "minhook": {
     "pin": "1e2fe868bfae031db0013b4a51b73bd294ec23d6",
-    "reviewed_upstream": "1e2fe868bfae031db0013b4a51b73bd294ec23d6",
-    "reviewed_on": "2026-12-01",
-    "verdict": "BUMPED to this commit (build 3782)",
+    "reviewed_upstream": "6c159f4e551edaff1bc00b4dd267fa53bfabca74",
+    "reviewed_on": "2026-12-22",
+    "verdict": "HOLD (pinned at 1e2fe86 since build 3782)",
     "record": "docs/vendor-pin-reviews.md#minhook"
   },
   "zydis": {
     "pin": "a95bb71013436547f689fc0b380f48edf663066e",
-    "reviewed_upstream": "4b31c345c9ada8c34d0a7a1d789c0f08f844d851",
-    "reviewed_on": "2026-11-19",
+    "reviewed_upstream": "4dccded0896c210b605fad30e14548870aa27ff3",
+    "reviewed_on": "2026-12-22",
     "verdict": "HOLD",
     "record": "docs/vendor-pin-reviews.md#zydis"
   }

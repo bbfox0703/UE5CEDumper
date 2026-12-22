@@ -788,6 +788,20 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(laufen_movement_test)
     target_link_libraries(laufen_movement_test PRIVATE ue5_testcore)
 
+    # ---- solide_force_test: Force field and the stealth-meter finder (Solide.cpp) over a fake world ------------------
+    add_executable(solide_force_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/solide_force_test.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Solide.cpp
+    )
+    if(MSVC)
+        set_property(TARGET solide_force_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(solide_force_test PRIVATE /utf-8 /W3 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(solide_force_test)
+    target_link_libraries(solide_force_test PRIVATE ue5_testcore)
+
     # ---- mimic_mailbox_test: the Cheat Engine mailbox (Mimic.cpp), one command at a time against fake modules ------
     # It #includes Mimic.cpp to reach ServeOne and the handlers, and fakes what Mimic dispatches to (the Frieren C ABI,
     # Wirbel, Grausam, Schlacht, ...); the core it reaches is ue5_testcore.

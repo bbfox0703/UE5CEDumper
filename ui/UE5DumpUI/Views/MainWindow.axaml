@@ -220,7 +220,25 @@
                     </StackPanel>
                   </StackPanel>
 
-                  <!-- Copy CE Field: fabricate empty array slots (0 = off) -->
+                  <!-- [CEXML-COLLAPSE-FIELDS] The same switch as Live Walker's Options menu, which has no room for the count. -->
+                  <StackPanel Spacing="2">
+                    <CheckBox Content="{Binding LiveWalker.CollapseLeafPointersLabel}"
+                              IsChecked="{Binding LiveWalker.CollapseLeafPointers}"
+                              ToolTip.Tip="{StaticResource str.Tip.LiveWalker.CollapseLeafPointers}"
+                              Foreground="#CCCCCC" FontSize="12"/>
+                    <StackPanel Orientation="Horizontal" Spacing="6"
+                                IsEnabled="{Binding LiveWalker.CollapseLeafPointers}"
+                                ToolTip.Tip="{StaticResource str.Tip.CollapseLeafMaxFields}">
+                      <TextBlock Text="{StaticResource str.Toolbar.CollapseLeafMaxFields}"
+                                 Foreground="#CCCCCC" FontSize="12"
+                                 VerticalAlignment="Center"/>
+                      <NumericUpDown Value="{Binding LiveWalker.CollapseLeafMaxFieldsValue}"
+                                     Minimum="1" Maximum="8" ClipValueToMinMax="True" Increment="1"
+                                     FormatString="0" Width="110" FontSize="12"/>
+                    </StackPanel>
+                  </StackPanel>
+
+                  <!-- Copy CE Field: fabricate empty container slots (0 = off), or by each container's own count -->
                   <StackPanel Spacing="2">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <TextBlock Text="{StaticResource str.Toolbar.Fabricate}"
@@ -233,7 +251,13 @@
                     <Slider Value="{Binding FabricateArrayCountExponent}"
                             Minimum="0" Maximum="12"
                             TickFrequency="1" IsSnapToTickEnabled="True"
+                            IsEnabled="{Binding !FabricateByLiveCount}"
+                            ToolTip.ShowOnDisabled="True"
                             ToolTip.Tip="{StaticResource str.Tip.Fabricate}"/>
+                    <CheckBox Content="{StaticResource str.Toolbar.FabricateByLive}"
+                              IsChecked="{Binding FabricateByLiveCount}"
+                              ToolTip.Tip="{StaticResource str.Tip.FabricateByLive}"
+                              Foreground="#CCCCCC" FontSize="12"/>
                   </StackPanel>
 
                   <!-- Preview limit -->

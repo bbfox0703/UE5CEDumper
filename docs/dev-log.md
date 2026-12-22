@@ -29,6 +29,131 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (build 3812) — Unticking the CE script puts the game's values back `[REENABLE-HOLDS-NO-WORKER-2026-12-22]`
+
+- **Unticking the CE script (`UE5_Shutdown`), a hand-off to a later copy of the dumper, and `UE5_StopPipeServer` now end
+  every hold and put back what it wrote:** god mode, speed / jump / gravity and its direction, time dilation, Force, and Fly with its
+  Noclip. Until now the values stayed forced and the holds stayed listed, but nothing re-asserted them.
+- **Ticking the script again starts with no hold.** Turn on again what you want. A 2x speed is 2x the natural speed; it
+  used to become 4x, since the forced value was taken as the natural one.
+- After `UE5_StopPipeServer` + `UE5_StartPipeServer`, a new hold is re-asserted again. It was written once and then left.
+- Turning something on while the DLL is shutting down is refused (-1) and logged. Turning something off then still puts
+  the value back.
+- **Fly and a paused game:** a pawn whose collision cannot be given back, because the game's thread is stalled, is left
+  hovering instead of falling through the level. The next Fly Off lands it, also from a later copy of the dumper.
+- Not put back, and said in the log: values while a scan is still moving the offsets one second after the shutdown began.
+- Closing the UI or losing the connection changes nothing here: holds you set from the UI go on, as before.
+- Checked live on DumperTest Shipping (UE 5.4) with god mode, walk speed, time, a Force and Fly + Noclip on, through both
+  teardowns and restarts: 16 checks pass; the same script failed 5 on build 3810. The stalled game thread, the
+  scan in progress and the hand-off rest on the tests.
+- Tests: all 15 C++ test programs and 8,875 C# (1 skipped), 0 failed; 42 mutants, 41 detected, the last changes nothing.
+  `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT). 3811 was taken by a configure run and not published.
+
+## 2026-12-22 (build 3810) — Force: what a hold reports is what it does, and its release puts everything back `[SOLIDE-HOLD-GAPS-2026-12-22]`
+
+- **Release puts back values it used to lose:**
+  - with more than 256 instances, the ones that newer spawns had pushed out of the hold;
+  - an int64 larger than 2^53;
+  - a field that two holds cover (`Enemy` and `BP_Enemy_C`): it kept a forced value after both were released. The
+    original now comes back when the last of them goes;
+  - after a pipe client left in the middle of a command.
+- **Release no longer writes a dead object's value into a new object** that took its place in memory.
+- **Force says no where it used to say it holds:** a bool on a field that is not a bool, or on one whose name only
+  contains the name asked for (it wrote that other field); a bool that could not be written; a number past a float's
+  range (it was held at infinity).
+- A field close to the wanted value, or reading NaN, was counted as held and not written. It is written now.
+- A refused change of an existing hold leaves that hold as it was. It took over the refused value.
+- The log: "the game keeps re-writing" appears only when the game did, not for a new spawn or for two holds that
+  disagree; a release that could not write some instances says so; so does a hold that every new spawn refuses.
+- Unticking and ticking the CE script still leaves holds listed that nothing re-asserts
+  (`[REENABLE-HOLDS-NO-WORKER-2026-12-22]`, open).
+- Checked live on DumperTest Shipping (UE 5.4): a hold over a class and what derives from it, an int8, a bool over all
+  actors, a refused soft pointer, and two holds on one field released in both orders, with spawns in between. The
+  cap, reused memory and failed writes rest on the test.
+- Tests: `Solide.cpp` has its first, `solide_force_test`, 535 checks, also under ASan; 135 mutants, 131 detected; of the four left three change nothing visible, and the hundredth drift's log line would take a 30 s run. All 15 C++ test programs and 8,875 C# (1 skipped), 0 failed.
+  `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT). 3809 and 3811 were taken by configure runs; neither was published.
+
+## 2026-12-22 (build 3808) — A vector or rotator Value Search finds six more field types `[VND14-A1]`
+
+- **Value Search with type FVector or FRotator skipped fields declared as `Vector3d`, `Vector_NetQuantize10`,
+  `Vector_NetQuantize100`, `Rotator3d`, `NiagaraPosition` (Niagara) or `DoubleVector` (point clouds)**, and arrays, sets, maps and optionals of them, without a message. It finds
+  them now. `Vector`, `Vector3f`, `Rotator` and `Rotator3f` were never affected.
+- A vector that sits inside another struct is still not searched; a Numeric search finds its components.
+- Checked live on DumperTest58 Shipping (UE 5.8), before and after: `Vector3d` and `Rotator3d` fields went from not found
+  to found, and the counts of every other type stayed the same. That fixture declares none of the other four
+  directly, so those rest on the unit test.
+- Tests: 14 C++ test programs and 8,876 C# (1 skipped), 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
+## 2026-12-22 (no build change) — Vendor audit #14: nothing upstream breaks us `[VENDOR-AUDIT14-2026-12-22]`
+
+- No new engine release. RE-UE4SS, UEPseudo and CUE4Parse moved, and none of it changes what our DLL or exports do.
+- zydis `4dccded` (12 new commits) and minhook `6c159f4` stay on HOLD: identical output on five binaries for zydis, no
+  code change in minhook. The zydis rig now compiles each revision against the zycore it pins.
+- One open item, `VND14-A1` (LOW): a vector / rotator Value Search skips four struct types. The record is
+  [audit-2026-12-22-vendor-delta14.md](audit-2026-12-22-vendor-delta14.md).
+
+## 2026-12-22 (build 3806) — Every item's enum in a Copy CE XML / Copy CE Field table shows its name, not only the first item's `[CEXML-DROPDOWN-SELF-LINK]` `[CEXML-FLATTEN-ENUM-NAMES]`
+
+- **In a container of structs or objects, only the first item's enum showed a name; the others showed a number.** Cheat
+  Engine finds a shared drop-down list by the row's name, and the later rows had that same name. A row that would repeat
+  a list's name now gets a number: `State`, `State.001`, `State.002`. Any other row of that name does too, whatever its
+  type. Tables saved earlier are not changed: copy them again.
+- **A flattened struct's enum shows its name** ("Flatten primitive-leaf structs", "Flatten leaf records"); it was a bare
+  number.
+- An enum field called like a Cheat Engine type (`Short`, `Float`, `Byte`, ...) no longer loses its list: Cheat Engine
+  does not look those names up, so the row is written `Short.001`.
+- The Find entry does not search the added number, so 15 still finds a value, not the fifteenth item. Typed whole,
+  `State.015` is found.
+- Unchanged: at Drill Depth 0 the items of a struct array show an enum as a number, as their enum is not read then.
+- Checked in Cheat Engine 7.7, before and after, with the collapsed rows of build 3805 and the padded rows of build 3804.
+- Tests: 8,876 C# (1 skipped) and 74 headless, 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
+## 2026-12-22 (build 3805) — Copy CE XML / Copy CE Field can collapse a small object into rows, not only a single value `[CEXML-COLLAPSE-FIELDS]`
+
+- **"Collapse single-leaf pointers" takes a count**, "Fields at most", 1 to 8, in the main window's Options. A pointer to
+  an object with at most that many simple fields (number, bool, enum, FName, FString) loses its folder, and each field
+  becomes one `Pointer ▸ Field` row that reads the same address. It starts at 1, a single value, and the switch is still
+  off by default. The switch is in both Options menus now, and its name shows the count when that is over 1.
+- An object that also holds a struct, another pointer, an FText or a container keeps its folder.
+- Over 1, the rows in an array of pointers take their item's Record Colors.
+- **With the switch already on, some tables change at 1 too:**
+  - A collapsed enum shows its names; it was a bare number.
+  - A field the export hides, such as a skipped system component, no longer keeps the folder of an object that shows one
+    value.
+  - A lone "Guess What" field is no longer written into the table.
+  - A collapsed row whose name an enum's list already has gets a `.001`: Cheat Engine finds a list by its row's name, and
+    a later row of that name would take its links.
+- Ported from discrete-public's Unity tool. Not checked in a live Cheat Engine table yet.
+- Tests: 8,853 C# (1 skipped) and 74 headless, 0 failed. `dist\UE5DumpUI.exe` 66,988,032 bytes (63.9 MB, AOT).
+
+## 2026-12-22 (build 3804) — Copy CE Field leaves room for future items in maps and sets too, and by each container's own size `[CEXML-PAD-ROWS]` `[COPYFIELD-CHOSEN-ITEMS]`
+
+- **New Options switch, "Pad by the live count (up to 512)"**, off by default. Fabricate pads every container to one
+  count; with the switch on each gets twice the smallest power of two that holds its items: 5 items make 16 rows, 46
+  make 128, 200 make 512. The slider is then disabled and its readout says so.
+- **Maps and sets are padded too**, with either count. A removed item leaves a free slot, and the game's next Add takes
+  a free slot before it grows the container, so a free slot below the row count gets a row as well as the slots past
+  the end. Arrays of structs now pad at Drill Depth 0, and arrays of soft pointers pad.
+- **Padding does not change how an item reads.** With padding on, an item's records are the same as with it off: a
+  padded row does not open the objects its layout points at while "dedup shared objects" is on ("(padded row, not
+  opened)"), and it has drop-down lists and names of its own ("State (padded 3)"), since Cheat Engine finds a linked list
+  by its description. Padded rows stop at half of the size guard, and the status line says when some were left out.
+- **Not padded:** a container inside an item, an empty container, a DataTable, and items chosen in a container's own
+  view, unless all of them are chosen.
+- **Fixed on the way.** Items chosen in the view of an array of objects were written at the wrong slots (`[1]` and `[5]`
+  as `[0]` and `[1]`), padding or not. With Fabricate on, items past slot 4096 of an object array were dropped, and an
+  item the export does not open, such as a class, was given another item's fields. Delegates chosen in a container view
+  were written 8 bytes low on builds that carry the access detector.
+- **Do not edit or freeze a padded row** before the game puts an item there: it reads whatever is in that memory. Both
+  tooltips say so.
+- **Tests:** red, then green, 88 cases in `CeXmlPadRowsTests`. 51 mutants of the change, all detected (run before the
+  last edit, which only made the status line name both causes). Four review rounds; each confirmed finding was fixed or,
+  for one naming case in single-item containers, documented. C# 8814 + 74 headless, 0 failed, 1 skipped. **Not yet
+  checked in a live Cheat Engine table.**
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.9 MB (66,972,672 bytes). The DLL's only change is a comment.
+
+-----
+
 ## 2026-12-20 (build 3803) — Every release carries the pipe command reference, written for an AI client `[PIPE-REFERENCE-2026-12-20]`
 
 - **New in the release folder: `Pipe-Commands.md`** (the maintainer: the pipe commands as a document that ships with

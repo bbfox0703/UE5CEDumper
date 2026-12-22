@@ -8,6 +8,7 @@
 #include "Land.h"
 
 #include "BuildStamp.h"
+#include "Dunste.h"
 #include "Grimoire.h"
 #include "Macht.h"
 #include "Mimic.h"
@@ -242,6 +243,7 @@ DWORD WINAPI RetireThread(LPVOID param) {
             reinterpret_cast<void (*)()>(call->shutdown)();
             LOG_INFO("Land: the earlier copy shut down in %llu ms", GetTickCount64() - t0);
         }
+        Dunste::ExpectLeftover();   // a pawn it could not put back is this copy's to put back
         // Taken over by a later copy meanwhile: that copy takes this mailbox too (it is earlier than that copy as well).
         if (RefusesStart(State())) {
             LOG_INFO("Land: this copy is itself being taken over -- the earlier copy's mailbox is left to the copy "

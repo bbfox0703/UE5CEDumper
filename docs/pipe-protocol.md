@@ -1020,7 +1020,9 @@ default subobjects and Blueprint component templates (`Aura::TemplateOf`; build 
 `held` counts live objects only — and the pool is
 capped (`SOLIDE_MAX_INSTANCES` = 256), which a broad base class reaches easily —
 `get_forced_fields` / the `force_field` reply carry `truncated` for exactly that, and
-`held` is then a floor rather than a total.
+`held` is then a floor rather than a total. Two holds may cover one field (`Enemy` and
+`BP_Enemy_C`): the later one's value stands, and the original comes back when the last of
+them goes.
 
 ```jsonc
 // Force a field on every live instance of a class (and its subclasses) and hold it.
@@ -1030,12 +1032,12 @@ capped (`SOLIDE_MAX_INSTANCES` = 256), which a broad base class reaches easily �
 { "cmd": "force_field", "class_name": "BP_Enemy_C", "field_name": "bInvincible",
   "kind": "bool", "on": true }
 // → { "held": 3, "resolved": true, "code": 0 }   // held = live "N held" count (0 = matched nothing)
-//   `"truncated": true` is added when the instance pool hit its cap.
+//   `"truncated": bool` is present when held > 0: true = the instance pool hit its cap.
 //   `"templates_skipped": n` (from build 3682): templates of the class the pool passed over, never written
 //   (class default objects, their subobjects, Blueprint component templates). With held 0 it says only templates
 //   exist. Absent = an older DLL. `[LISTINSTANCES-KEEPS-TEMPLATES]`
 
-// Release one hold (best-effort restore the captured base; object-null is not reversible).
+// Release one hold (puts back the value captured before it; object-null is not reversible).
 { "cmd": "reset_field", "class_name": "BP_Enemy_C", "field_name": "bInvincible" }
 // → { "code": 0 }
 

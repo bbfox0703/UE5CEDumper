@@ -1050,7 +1050,8 @@ public sealed class PipePerProcessSourceTests
 
     /// <summary>[SHUTDOWN-SEETHRU-WAIT] Fly/Noclip commits its collision record on a Queued request, which runs later --
     /// unless Stark::Shutdown answers it unrun. Every commit site passes the direction and the shutdown flag, so a restore
-    /// cut during a shutdown keeps its record. Dunste.cpp reaches no C++ test target.</summary>
+    /// cut during a shutdown keeps its record. dunste_fly_test's fake dispatcher answers at once, so the sites are pinned
+    /// here.</summary>
     [Fact]
     public void FlysCollisionRestoreCutByAShutdownKeepsItsRecord()
     {
@@ -1071,16 +1072,15 @@ public sealed class PipePerProcessSourceTests
         var shutdown = FunctionBody(CodeOnly(DllSrc("Frieren.cpp")), "static void ShutdownBody(");
         int latch = shutdown.IndexOf("Tot::RequestShutdown()", StringComparison.Ordinal);
         Assert.True(latch >= 0, "UE5_Shutdown no longer raises the shutdown flag");
-        foreach (var later in new[] { "Mimic::StopThread(", "Schlacht::SetEnabled(", "Stark::Shutdown(", "s_pipeServer.Stop(" })
+        foreach (var later in new[] { "Mimic::StopThread(", "ReleaseWorkerHolds(", "Schlacht::SetEnabled(", "Stark::Shutdown(", "s_pipeServer.Stop(" })
         {
             int at = shutdown.IndexOf(later, StringComparison.Ordinal);
             Assert.True(at > latch, $"UE5_Shutdown: {later} is not after the shutdown flag goes up");
         }
-        foreach (Match m in Regex.Matches(shutdown, @"\b\w+::StopWorker\s*\(\s*\)"))
-            Assert.True(m.Index > latch, $"UE5_Shutdown: {m.Value} is not after the shutdown flag goes up");
-        Assert.True(shutdown.IndexOf("Schlacht::SetEnabled(", StringComparison.Ordinal)
-                    < shutdown.IndexOf("Stark::Shutdown(", StringComparison.Ordinal),
-            "UE5_Shutdown: See-through is turned off after Stark::Shutdown, so its un-hides cannot dispatch");
+        foreach (var restore in new[] { "ReleaseWorkerHolds(", "Schlacht::SetEnabled(" })
+            Assert.True(shutdown.IndexOf(restore, StringComparison.Ordinal)
+                        < shutdown.IndexOf("Stark::Shutdown(", StringComparison.Ordinal),
+                $"UE5_Shutdown: {restore} is after Stark::Shutdown, so what it calls in the game cannot dispatch");
 
         var stop = FunctionBody(CodeOnly(DllSrc("Fern.cpp")), "void Fern::Stop(");
         int stopLatch = stop.IndexOf("Tot::RequestShutdown()", StringComparison.Ordinal);
@@ -1089,6 +1089,34 @@ public sealed class PipePerProcessSourceTests
         {
             int at = stop.IndexOf(later, StringComparison.Ordinal);
             Assert.True(at > stopLatch, $"Fern::Stop: {later} is not after the shutdown flag goes up");
+        }
+    }
+
+    /// <summary>[REENABLE-HOLDS-NO-WORKER-2026-12-22] Both ways a hold's worker is ended for good -- UE5_Shutdown and a
+    /// pipe server's stop -- end the hold in every module that has such a worker. What each Shutdown does is its own C++
+    /// test's; Frieren.cpp reaches no test target, so that both call all five is pinned here.</summary>
+    [Fact]
+    public void BothTeardownsEndEveryHoldThatNeedsAWorker()
+    {
+        string frieren = CodeOnly(DllSrc("Frieren.cpp"));
+        string release = FunctionBody(frieren, "static void ReleaseWorkerHolds() {");
+        // A module with a hold worker is one that has a worker of its own to stop. Schlacht's hold ends by its own OFF.
+        var modules = Directory.GetFiles(Path.GetDirectoryName(NumericInputCoercionTests.RepoFile("dll/src/Frieren.h"))!, "*.h")
+            .Where(p => Regex.IsMatch(CodeOnly(DllSrc(Path.GetFileName(p))), @"\bvoid StopWorker\(\);"))
+            .Select(p => Path.GetFileNameWithoutExtension(p)!).Where(m => m != "Schlacht").ToList();
+        Assert.True(modules.Count >= 5, "found only " + string.Join(", ", modules));
+        foreach (string m in modules)
+            Assert.Contains(m + "::Shutdown()", release);
+
+        Assert.Contains("ReleaseWorkerHolds();", FunctionBody(frieren, "static void ShutdownBody(bool handingOver) {"));
+        string stop = FunctionBody(frieren, "void UE5_StopPipeServer() {");
+        int at = 0;
+        foreach (string step in new[] { "if (s_pipeServer.IsRunning())", "Tot::RequestShutdown()", "ReleaseWorkerHolds()",
+                                        "Schlacht::SetEnabled(false", "s_pipeServer.Stop()" })
+        {
+            int next = stop.IndexOf(step, at, StringComparison.Ordinal);
+            Assert.True(next >= 0, "UE5_StopPipeServer: " + step + " is missing or out of order");
+            at = next;
         }
     }
 }

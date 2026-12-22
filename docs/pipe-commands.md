@@ -3212,8 +3212,8 @@ Turns GodMode on or off. ON forces the local player pawn's `AActor::bCanBeDamage
 | `code` | int | 0 when `state` is 0 or 1; otherwise the negative error code. |
 
 **Errors and notes**
-- `code` values: -1 DLL not initialized / GWorld unavailable; -3 no local pawn (menu, loading, cutscene, spectator); -4 `bCanBeDamaged` could not be resolved on the pawn's class; -10 the bit write failed.
-- The wanted state is stored even when `code` is negative: after an ON that answered -3, the worker keeps trying and applies GodMode as soon as a pawn exists. Send `enable: false` to disarm.
+- `code` values: -1 DLL not initialized / GWorld unavailable (or the DLL is shutting down and refused the ON: nothing was changed); -3 no local pawn (menu, loading, cutscene, spectator); -4 `bCanBeDamaged` could not be resolved on the pawn's class; -10 the bit write failed.
+- The wanted state is stored even when `code` is negative, -1 for an unavailable GWorld included; only an ON refused by a shutdown stores nothing (`want` in `get_protect_state` tells which): after an ON that answered -3, the worker keeps trying and applies GodMode as soon as a pawn exists. Send `enable: false` to disarm.
 - Only flag-based damage gates are affected. A game that keeps re-setting the flag every tick most likely uses value-based health; GodMode then has no visible effect.
 - Read the state back with `get_god_mode` or `get_protect_state`.
 
@@ -3434,7 +3434,7 @@ Sets one movement knob to (captured base value x multiplier) and holds it with a
 
 **Errors and notes**
 - An unknown `knob` fails with `error` `"Unknown movement knob: <knob>"` (a missing `knob` gives an empty name).
-- `code` values: -1 not initialized; -3 no local pawn; -4 the field is not reflected, cannot be read, the multiplier is not a finite number, or the field's current value is 0 or not finite (cutscene, swimming, mount: nothing is engaged; retry in normal play); -5 no `CharacterMovement`; -10 the write failed (the hold stays active and the worker retries).
+- `code` values: -1 not initialized (or the DLL is shutting down and refused the ON: nothing was changed); -3 no local pawn; -4 the field is not reflected, cannot be read, the multiplier is not a finite number, or the field's current value is 0 or not finite (cutscene, swimming, mount: nothing is engaged; retry in normal play); -5 no `CharacterMovement`; -10 the write failed (the hold stays active and the worker retries).
 - On -1, -3, -4 and -5 nothing is engaged.
 
 **Example**
@@ -3499,7 +3499,7 @@ Sets the pawn's `CharacterMovement.GravityDirection` (UE 5.3 and later) to the g
 | `field_name` | string | Reflected property name. Present only when `resolved`. |
 
 **Errors and notes**
-- `code` values: -1 not initialized; -3 no local pawn; -4 `GravityDirection` is not reflected (games before UE 5.3), cannot be read, or a component is not a finite number; -5 no `CharacterMovement`; -10 the write failed (the hold stays active and the worker retries).
+- `code` values: -1 not initialized (or the DLL is shutting down and refused the ON: nothing was changed); -3 no local pawn; -4 `GravityDirection` is not reflected (games before UE 5.3), cannot be read, or a component is not a finite number; -5 no `CharacterMovement`; -10 the write failed (the hold stays active and the worker retries).
 
 **Example**
 ```json
@@ -3558,7 +3558,7 @@ Holds a time-dilation value at an absolute number, re-written every 250 ms when 
 
 **Errors and notes**
 - An unknown `target` fails with `error` `"Unknown time target: <target>"`.
-- `code` values: -1 not initialized; -4 the field is not reflected or cannot be read, or `value` is not a finite number; -6 WorldSettings or the local pawn was not found at this instant; -10 the write failed (the hold stays active and the worker retries).
+- `code` values: -1 not initialized (or the DLL is shutting down and refused the ON: nothing was changed); -4 the field is not reflected or cannot be read, or `value` is not a finite number; -6 WorldSettings or the local pawn was not found at this instant; -10 the write failed (the hold stays active and the worker retries).
 - Writing `TimeDilation` directly bypasses the game's min/max global dilation clamp. A paused game cannot be stepped by dilation, and an active Sequencer time track can flicker for up to one worker tick.
 
 **Example**
@@ -3614,7 +3614,7 @@ No keys beyond `id` and `cmd`.
 
 ### `force_field`
 
-Forces a reflected field to a value on every live instance of a class and of every class derived from it, and holds it with a background worker that re-writes it every 300 ms. Instances are found again on each tick, so new spawns are covered. Templates (class default objects, their subobjects, Blueprint component templates) are never written. CHANGES the game (raw memory writes; no game-thread call). Holds a value; takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
+Forces a reflected field to a value on every live instance of a class and of every class derived from it, and holds it with a background worker that looks at it every 300 ms and writes it where it changed. Instances are found again on each tick, so new spawns are covered. Templates (class default objects, their subobjects, Blueprint component templates) are never written. CHANGES the game (raw memory writes; no game-thread call). Holds a value; takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
 
 **Request**
 
@@ -3630,17 +3630,17 @@ Forces a reflected field to a value on every live instance of a class and of eve
 
 | Key | Type | Meaning |
 |---|---|---|
-| `held` | int | Number of live instances the field was written on in this pass (0 on error). |
+| `held` | int | Number of live instances whose field this hold wrote, or found at the value, on this pass (0 on error). |
 | `resolved` | bool | true when `held` > 0. |
 | `code` | int | 0, or a negative error code. |
-| `truncated` | bool | The instance pool hit its cap of 256, so `held` is a floor: more instances exist and are not held. Present only when `held` > 0. |
+| `truncated` | bool | The instance pool hit its cap of 256, so `held` is a floor: more instances may exist, and those are not held. Present only when `held` > 0. |
 | `templates_skipped` | int | Templates of the class that were passed over (never written). Present when `code` is 0. With `held` 0 it tells "only templates exist" from "nothing spawned yet". |
 
 **Errors and notes**
 - Missing or empty `class_name` / `field_name` fails with `error` `"force_field: missing class_name or field_name"`. An unknown `kind` fails with `error` `"force_field: unknown kind: <kind>"`.
-- `held` 0 with `code` 0 means nothing was written: no live instance exists right now, or the field was not found by its exact name (a `bool` kind on a field that is not a bool reads the same way). The hold stays armed and applies when a matching instance appears.
-- `code` values: -1 not initialized (GWorld unavailable); -4 `numeric` kind on a field that is not a float, double, int, int64, int8 or byte property; -10 the write failed on every instance (also the result of a numeric value outside an integer field's range, which is never written); -12 `object_null` on a field that is not a strong object pointer or an 8-byte weak object pointer (soft, lazy and remote-handle weak pointers are refused: their path re-resolves the pointer). -4, -10 and -12 mean the field was found on at least one instance and refused on every one.
-- When a NEW hold is refused on every instance it is not kept. Re-sending `force_field` for an existing hold replaces its kind and value and keeps it even when refused.
+- `held` 0 with `code` 0 means nothing was written: no live instance exists right now, or the field was not found by its exact name (a field whose name only contains `field_name` is not taken, whatever the `kind`). The hold stays armed and applies when a matching instance appears within the cap of 256: on a broad base class whose first 256 instances lack the field it stays at 0 (`get_forced_fields` then says `truncated`). A value or kind that the field refuses is found out only when an instance appears; the hold then stays at 0 and the log says so once.
+- `code` values: -1 not initialized (GWorld unavailable) (or the DLL is shutting down and refused the ON: nothing was changed); -4 `numeric` kind on a field that is not a float, double, int, int64, int8 or byte property, or `bool` kind on a field that is not a bool (or a bool whose bit cannot be told); -10 the write failed on every instance (also the result of a numeric value the field cannot hold: outside an integer field's range, or past a float's, which is never written); -12 `object_null` on a field that is not a strong object pointer or an 8-byte weak object pointer (soft, lazy and remote-handle weak pointers are refused: their path re-resolves the pointer). -4, -10 and -12 mean the field was found on at least one instance and refused on every one.
+- When a NEW hold is refused on every instance it is not kept. Re-sending `force_field` for an existing hold replaces its kind and value; when that is refused on every instance, the code says so and the hold stays as it was.
 - `object_null` cannot be undone by `reset_field`. A weak object pointer is set to UE's own null value.
 - List holds with `get_forced_fields`; release with `reset_field` or `reset_all_fields`.
 
@@ -3651,7 +3651,7 @@ Forces a reflected field to a value on every live instance of a class and of eve
 
 ### `reset_field`
 
-Removes one force-field hold: writes the value captured before the hold back on every instance that currently resolves (bool and numeric only; best effort) and stops holding. The worker stops when no hold remains. CHANGES the game. Takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
+Removes one force-field hold: writes the value captured before the hold back on every live instance the hold wrote, also one that new spawns have since pushed past the cap of 256 (bool and numeric only; an instance whose memory cannot be written is logged), and stops holding. An instance whose field another hold also writes keeps that hold's value; the last of them to go writes the original back. The worker stops when no hold remains. CHANGES the game. Takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
 
 **Request**
 
@@ -3712,7 +3712,7 @@ No keys beyond `id` and `cmd`.
 | `fields[].field_name` | string | Field of the hold. |
 | `fields[].kind` | string | `bool`, `object_null` or `numeric`. |
 | `fields[].value` | number | Held value (bool: 1 or 0; numeric: the absolute value; object_null: ignored). |
-| `fields[].held` | int | Instances written on the last pass. |
+| `fields[].held` | int | Instances whose field this hold wrote, or found at the value, on its last pass. |
 | `fields[].truncated` | bool | The pool hit the 256 cap; `held` is a floor. |
 | `fields[].templates_skipped` | int | Templates passed over on the last pass. |
 | `fields[].owner_addr` | hex string | One live instance that holds the field. Present only when one resolved. |
@@ -3791,7 +3791,7 @@ The fly status object (shared with `fly_get_state`), plus `state`.
 
 **Errors and notes**
 - A `preset` other than 0, 1 or 2 fails with `error` `"fly_set: preset must be 0 (WASD), 1 (numpad) or 2 (arrows); nothing was changed"`, and no other key is applied.
-- Negative `state` on enable: -1 not initialized; -3 no local pawn; -4 `MovementMode` / `Velocity` not resolved; -5 no `CharacterMovement`; -10 the movement-mode write failed (Fly is not engaged).
+- Negative `state` on enable: -1 not initialized (or the DLL is shutting down and refused the ON: the game was not changed, but other keys sent with it are stored); -3 no local pawn; -4 `MovementMode` / `Velocity` not resolved; -5 no `CharacterMovement`; -10 the movement-mode write failed (Fly is not engaged).
 - `speed`, `preset` and `noclip` take effect on the worker's next tick. A noclip change is applied after the reply, so `collision` in the `fly_set` reply still shows the old state; poll `fly_get_state` to see the result.
 - Single-player only. A game that zeroes velocity every frame cannot be flown.
 
@@ -3853,7 +3853,7 @@ The See-through status object (shared with `seethrough_get_state`), plus:
 | `released` | string | Only on an `own_claim` OFF: `not_held` (the caller had no claim; nothing changed), `off` (it was the last claim; See-through is now off), `still_held` (another claim keeps it on). |
 
 **Errors and notes**
-- Negative `state` on enable: -1 GWorld not resolved; -2 no local pawn; -3 `LineTraceSingle` or `SetActorHiddenInGame` is not available in this game; -4 camera manager / camera location unavailable; -5 the game-thread hook is not active, so See-through refuses to run (`hook_active` in the reply shows the live hook state; a later enable retries the hook).
+- Negative `state` on enable: -1 GWorld not resolved (or the DLL is shutting down and refused the ON: the game was not changed, but other keys sent with it are stored); -2 no local pawn; -3 `LineTraceSingle` or `SetActorHiddenInGame` is not available in this game; -4 camera manager / camera location unavailable; -5 the game-thread hook is not active, so See-through refuses to run (`hook_active` in the reply shows the live hook state; a later enable retries the hook).
 - Single-player only.
 
 **Example**

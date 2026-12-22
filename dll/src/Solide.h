@@ -13,12 +13,12 @@
 //
 // Structurally the multi-instance sibling of Hemmung (absolute-value hold): same
 // s_mutex + s_workerMutex two-lock split, same write-on-drift re-assert worker,
-// same "no cached instance pointers — re-resolve every tick" discipline. The
+// same "re-resolve the instances every tick" discipline. The
 // difference: the target is a POOL (Aura::FindInstancesDerivedFrom(className) each
 // tick, bounded + template-skipped), not one re-resolved pawn. Reuses the public
 // Solitar bool write (SetActorBool/GetActorBool -- a packed bit, or a native
-// bool's whole byte, Solitar::PickBoolBits) for the bool kind and clones
-// Hemmung's LWC-width-aware float read/write for the numeric kind. Pure reflected
+// bool's whole byte, Solitar::PickBoolBits) for the bool kind; the numeric kind
+// compares and writes the field's own bytes. Pure reflected
 // memory read/write via Macht (SEH) — NO UFunction invoke, NO game thread.
 // ============================================================
 
@@ -35,13 +35,13 @@ namespace Solide {
 // signal); negative values are errors.
 enum ForceResult : int32_t {
     FR_OK            = 0,
-    FR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable
-    FR_ERR_NO_TARGET = -6,   // no live instance of the class resolved
-    FR_ERR_REFLECT   = -4,   // field not reflected on the class / wrong type
-    FR_ERR_WRITE     = -10,  // raw write failed on every instance
+    FR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable, or an ON during the DLL's shutdown
+    FR_ERR_NO_TARGET = -6,   // FindStealthMeter: no local controller or pawn (a menu, a load). A hold with no instance yet is not an error
+    FR_ERR_REFLECT   = -4,   // the field is there but of the wrong type for the kind, or a bool whose bit cannot be told (a field not found: 0 held)
+    FR_ERR_WRITE     = -10,  // no instance could be written: the raw write failed, or the value does not fit the field
     FR_ERR_BAD_KIND  = -11,  // unknown ForceKind
     FR_ERR_WEAK_PTR  = -12,  // object-null asked on a soft/lazy ptr (refused -- its path re-resolves; see ObjectNullShapeFor)
-    FR_ERR_BAD_ARGS  = -13,  // null/empty className or fieldName
+    FR_ERR_BAD_ARGS  = -13,  // null/empty className or fieldName, or a numeric value that is NaN or infinite
 };
 
 // What to force the field to. Stable order — also the wire value used by the pipe
@@ -58,14 +58,15 @@ struct ForcedFieldInfo {
     std::string fieldName;    // reflected property being forced
     int32_t     kind = K_BOOL;
     double      value = 0.0;  // desired value (bool: 1/0; numeric: absolute)
-    int32_t     held = 0;     // live instance count the field resolved on last tick
+    int32_t     held = 0;     // live instances whose field this hold wrote, or found right, on its last pass
     uintptr_t   sampleOwner = 0; // one live owner addr (Locate-in-GWorld handoff); 0 = none
     int32_t     sampleOffset = -1; // field offset within the owner
     // Last tick's instance pool hit SOLIDE_MAX_INSTANCES, so `held` is a floor, not a
-    // total: more live instances of this class exist and are NOT being held. Without
+    // total: more live instances of this class may exist, and those are NOT being held. Without
     // this the UI cannot tell "found nothing" from "found more than the cap and threw
     // the rest away" — the pool is walked in ascending GObjects order, so the ones
-    // dropped are the most recently spawned. Never report a true total here: the cheap
+    // dropped have the highest indices. Not the newest: a freed index is reused, so a spawn can
+    // push out an object held until then. Never report a true total here: the cheap
     // scan path breaks at the cap (Aura.cpp), and counting past it would cost a full
     // GObjects walk on every 300 ms re-assert tick.
     bool        poolTruncated = false;
@@ -88,21 +89,9 @@ struct StealthCandidate {
 
 // ---- integer property width + SIGNEDNESS --------------------
 //
-// The numeric hold reads a field, compares it against the target and rewrites on
-// drift. That loop only terminates if the READ and the WRITE agree about the
-// field's type, signedness included — an Int8Property read through `uint8_t` breaks it.
-//
-// A `uint8_t` write is fine (`static_cast<uint8_t>(-5)` is 0xFB, which IS -5 in an int8),
-// but a `uint8_t` read hands back 251, so `read != target` is true forever: the worker
-// rewrites the same byte every tick and the UI reports permanent drift against the
-// game. The mirror case is just as wrong in the other direction — forcing 200 into
-// an Int8Property stores 0xC8, the game sees -56, and an unsigned read agrees with
-// the target so the hold looks like it converged.
-//
-// Split out header-inline BECAUSE NO TEST TARGET COMPILES Solide.cpp. Keeping the
-// rule as a pure function is the repo's established way of pinning DLL logic
-// (Solitar::ApplyBoolBit, MatchStealthField above); dll_helpers_test includes this
-// header, so the table below is covered.
+// The numeric hold turns the target into the field's bytes and rewrites the field when it reads otherwise. The
+// signedness decides which targets have such bytes at all: forcing 200 into an Int8Property would store 0xC8, the
+// game would see -56, and the hold would look as if it had converged.
 struct IntWidth {
     int32_t bytes = 0;      // 1 / 4 / 8 — 0 when the type is not a held integer
     bool    isSigned = false;
@@ -119,7 +108,7 @@ struct IntWidth {
 inline IntWidth IntWidthOf(const std::string& typeName) {
     if (typeName == "IntProperty")    return { 4, true  };
     if (typeName == "Int64Property")  return { 8, true  };
-    if (typeName == "Int8Property")   return { 1, true  };   // SIGNED: a uint8_t read breaks the hold (above)
+    if (typeName == "Int8Property")   return { 1, true  };   // SIGNED: 200 does not fit (above)
     if (typeName == "ByteProperty")   return { 1, false };
     return { 0, false };
 }
@@ -130,9 +119,7 @@ inline bool IsIntType(const std::string& typeName) {
 }
 
 // The inclusive value range a held integer field can represent. A target outside
-// it cannot be held: the write truncates and the read then disagrees forever, which
-// is the same non-convergence a read/write signedness mismatch produces by a
-// different route. Callers clamp (and say so) rather than spin.
+// it cannot be held: the write would truncate it into another number. The caller refuses it.
 inline void IntRangeOf(const IntWidth& w, double& lo, double& hi) {
     switch (w.bytes) {
         case 1: lo = w.isSigned ? -128.0 : 0.0;  hi = w.isSigned ? 127.0 : 255.0; break;
@@ -209,15 +196,16 @@ inline int32_t MatchStealthField(const std::string& nameLower) {
 // Add (or replace) a hold-job forcing `fieldName` on all live instances of
 // `className` to a value, and hold it via the re-assert worker. `kind` selects
 // bool/object-null/numeric; for K_BOOL `value` is 1.0 (ON) / 0.0 (OFF), for
-// K_NUMERIC it is the absolute value, for K_OBJECT_NULL it is ignored. Captures a
-// representative restore base (bool value / numeric value) so RemoveForce can undo
+// K_NUMERIC it is the absolute value, for K_OBJECT_NULL it is ignored. Captures each
+// instance's own original (bool value / numeric bytes) so RemoveForce can undo
 // it (object-null is not reversible). Applies once immediately + starts the
-// worker. Returns the live "N held" count (>= 0) or a negative ForceResult.
+// worker. Returns the live "N held" count (>= 0) or a negative ForceResult; a refused
+// call on a hold already there leaves that hold as it was.
 [[nodiscard]] int32_t AddForce(const char* className, const char* fieldName, int32_t kind, double value);
 
-// Remove a hold-job (matched by className + fieldName); best-effort restores the
-// captured base on all currently-resolved instances (bool/numeric only). Stops
-// the worker when no job remains. Returns FR_OK or a negative ForceResult.
+// Remove a hold-job (matched by className + fieldName); restores the captured base on
+// every live instance it was captured from (bool/numeric only) that no other hold-job still
+// covers, and logs those a write failed on. Stops the worker when no job remains. Returns FR_OK or a negative ForceResult.
 [[nodiscard]] int32_t RemoveForce(const char* className, const char* fieldName);
 
 // Remove ALL hold-jobs (best-effort restore each). Stops the worker. FR_OK.
@@ -228,7 +216,7 @@ int32_t GetState(std::vector<ForcedFieldInfo>& out);
 
 // Auto-find the player's stealth/noise/visibility/detection meter: resolve the
 // local pawn (GWorld→GameInstance→LocalPlayers[0]→PC→Pawn) + its owned
-// components (Aura::GetRelatedObjects), score every reflected numeric field with
+// components (Aura::GetRelatedObjects), score every reflected float / double field with
 // MatchStealthField, return the ranked candidates (best first, up to maxResults).
 // Read-only. Returns FR_OK (out may be empty) or a negative ForceResult.
 // [SOLIDE-RELATED-STOPS] `stats`, when given, says whether -- and why -- the walk of the pawn's objects stopped
@@ -236,8 +224,11 @@ int32_t GetState(std::vector<ForcedFieldInfo>& out);
 int32_t FindStealthMeter(std::vector<StealthCandidate>& out, int32_t maxResults = 8,
                          Aura::RelatedObjectsStats* stats = nullptr);
 
-// Stop and join the re-assert worker. Idempotent. Called by RemoveForce/ClearAll
-// (when nothing remains) and from UE5_Shutdown() before the DLL unloads.
+// Stop and join the re-assert worker; every hold stays, un-asserted. Idempotent.
 void StopWorker();
+
+// The DLL is shutting down, or its pipe server is: ends every hold as its own OFF would, puts back what it wrote, and joins
+// the worker. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+void Shutdown();
 
 } // namespace Solide

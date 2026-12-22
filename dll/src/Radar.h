@@ -437,13 +437,12 @@ bool IsScanTypeValidFor(DataType dt, ScanType st);
 // represent it in ClassInfo.Fields. UInt8 maps to ByteProperty
 // (UE's name for one-byte unsigned int). Vector types map to
 // StructProperty — caller must additionally check the inner struct's
-// name matches "Vector" / "Vector3f" / "Rotator" / "Transform" /
-// "Transform3f" before emitting a candidate.
+// name against VectorStructNames before emitting a candidate.
 const std::vector<std::string>& PropertyTypeNames(DataType dt);
 
 // Vector DataType → set of UScriptStruct names that represent it
-// (handles UE5 "Vector3f" + UE4 "Vector" + UE5 LWC variants). Empty
-// for non-vector data types.
+// (the default spelling, the explicit float / double variants, and the
+// NetQuantize subclasses). Empty for non-vector data types.
 const std::vector<std::string>& VectorStructNames(DataType dt);
 
 // ---- Interned candidate metadata --------------------------------------

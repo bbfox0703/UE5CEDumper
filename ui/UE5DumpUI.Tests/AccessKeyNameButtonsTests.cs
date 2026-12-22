@@ -25,6 +25,7 @@ public class AccessKeyNameButtonsTests
     private static readonly string[] AppLabels =
     {
         "ExportCeFieldButtonLabel", "DeleteOrphansLabel", "Glyph", "CaptureSettingsToggleText", "CaptureButtonText",
+        "CollapseLeafPointersLabel", "LiveWalker.CollapseLeafPointersLabel",
     };
 
     private const string AccessKeyControls =

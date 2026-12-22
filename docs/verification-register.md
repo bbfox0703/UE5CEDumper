@@ -1032,6 +1032,47 @@ named in each step. On PUKEY GODDESS SHOT TRICK, in the drinking contest:
    and step shapes are as before. Locate an engine subsystem: a collection step, or a logged refusal; never a wrong
    offset.
 
+### 🟡 Copy CE Field pads by the live count, and maps and sets too (build 3804): steps 1 and 2 left — `[CEXML-PAD-ROWS]`
+
+Steps 1 and 2 are unit-tested only. Any host with a TMap whose items can be removed and added.
+
+1. ⬜ **Rows by the live count.** Options, "Pad by the live count" on; Copy CE Field on a TArray of N items and paste.
+   Pass: twice the smallest power of two that holds N, and rows `[0]` to `[N-1]` read what Live Walker shows.
+2. ⬜ **A free slot is the next item's.** Remove an item from a TMap that is not its last, copy the map, paste, then add
+   an item in the game. Pass: the row at the removed item's slot now reads the new item.
+3. ✅ **Lists stay apart.** CLOSED 2026-12-22 `[CEXML-LISTS-LIVE-2026-12-22]`: an array of three structs padded to five,
+   in Cheat Engine 7.7 over a helper process's memory. The three items' enums and both padded rows' show names, the
+   padded ones from a list of their own. *Was:* a map or array whose item struct has an enum, padded; the first item's
+   enum shows its name, and a padded row's does once an item is there.
+
+### ✅ Every item's enum shows its names (build 3806) — `[CEXML-DROPDOWN-SELF-LINK]`, `[CEXML-FLATTEN-ENUM-NAMES]` — **CLOSED 2026-12-22**
+
+✅ CLOSED 2026-12-22 `[CEXML-LISTS-LIVE-2026-12-22]`, in Cheat Engine 7.7, without a game. The exporter wrote the same
+tables at build 3805's code (`afcca98d`) and at the fix (`c36cac28`) over a memory block of a helper process: an array of
+three structs, an array of three object pointers, an int also named `State` and a later field of the enum. Each was
+loaded with `loadTable`, and every record's `Value`, `DropDownCount` and `DropDownDescription[]` read by
+`tools/verify/ce_lua_eval.py`.
+
+- **Before:** of 7 enum records in folders, the first showed its name; the other 6 linked to `State` and had an empty
+  list. With "Flatten leaf records" on, 1 of 7 did, and the flattened ones had no list at all.
+- **After:** 7 of 7 show the right name both ways (`State`, `State.001` ... in folders). The int keeps no list.
+- An int named `STATE` took the links of an enum named `State` before, and not after: letter case is ignored.
+- An enum named `Short`, a name Cheat Engine keeps out of its lookup, is written `Short.001` and its links are found.
+- The Find entry, its input box replaced by a fixed text: `12` selects `Level` = 12, `002` finds nothing, `state.002`
+  selects that record, `done` the record that shows Done.
+- Not covered: a soft-pointer array beside an enum of its record's name, which is unit-tested only.
+
+### ✅ Small objects collapsed into rows (build 3805) — `[CEXML-COLLAPSE-FIELDS]` — **CLOSED 2026-12-22**
+
+✅ CLOSED 2026-12-22 `[CEXML-LISTS-LIVE-2026-12-22]`, by the same method at `89d88b81`; an array of three pointers to
+objects of an int, an FString and an enum, exported in folders and with "Fields at most" at 3.
+
+1. ✅ **The rows read what the folder reads.** All 9 values are the same both ways, the three strings among them.
+   *Was:* a pointer to an object with two to eight simple fields, an FString among them if there is one, Drill Depth 1,
+   copied with the option off, then on; each `Pointer ▸ Field` row shows the value its folder's row shows.
+2. ✅ **An enum keeps its names.** All three items' enum rows show the right name. *Was:* an array of pointers whose
+   objects have an enum, copied the same way; the first and the second item's enum rows both show names.
+
 ### ⬜ Phantom Blade Zero's layout (build 3773) — `[VND10-A1]`
 
 The layout is RE-UE4SS's `MemberVariableLayout.ini` for the game, which nobody here owns: every part is tested on

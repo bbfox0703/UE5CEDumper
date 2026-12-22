@@ -91,6 +91,7 @@ public sealed class MainUiOptions
     public bool CeEditableStrings { get; set; }   // [CEXML-STRING-CAPACITY] off = exported String records are read-only in CE
     public bool CeFindEntries { get; set; }   // [CEXML-FIND-ENTRY] off = no Find entry in the exported groups
     public int CeFindSkipFlatUpTo { get; set; } = UE5DumpUI.Services.CeXmlExportService.CeFindSkipFlatUpToDefault;
+    public bool FabricateByLiveCount { get; set; }   // [CEXML-PAD-ROWS] on = the count follows each container's items
     public int FabricateArrayCountExponent { get; set; } = 2;   // 2^2 = 4 rows (default); 0 = off, 2^N = Copy CE Field array fabricate count
     /// <summary>[EXTPR-539-540-2026-10-02] Dump All also writes the object index. OFF by default; a
     /// remembered ON still shows the estimate and asks on every export.</summary>
@@ -111,6 +112,7 @@ public sealed class LiveWalkerUiOptions
     public bool FlattenLeafStructs { get; set; }
     public bool FlattenLeafRecords { get; set; }
     public bool CollapseLeafPointers { get; set; }
+    public int CollapseLeafMaxFields { get; set; } = 1;   // the most fields a collapsed pointer's object may have
     // Alternating record-row colours (RGB hex "RRGGBB"; null = unset). Default: on, Even = azure.
     public bool FlattenColorEnabled { get; set; } = true;
     public string? FlattenColorEven { get; set; } = "0080FF";

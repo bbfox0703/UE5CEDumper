@@ -19,7 +19,8 @@ each submodule's behind-count, how many upstream commits are **newer than the la
      `uv run python tools/verify/zydis_bump_diff/zydis_bump_diff.py <x64 game or fixture exe>... --candidate origin/master`.
      Run it again with `--base <reviewed_upstream>` to see the new commits alone. That run exits 1 when no case in
      `denken_run.cpp`'s `RunControl` decodes differently across the new delta: add the bytes of one of its decode
-     changes as a case.
+     changes as a case. When the delta has no decode change Denken can see, there is no such case: say so in the
+     entry, and rely on the pin run's controls to show that the rig still sees a difference.
    - For minhook, run the rig on the new tip and read the commits against the trampoline model (§ minhook):
      `uv run python tools/verify/minhook_bump_diff/minhook_bump_diff.py <x64 game or fixture exe>...`
 4. Add a dated entry under the submodule below, newest first, and move the SHA in `tools/vendor_pin_reviews.json`.
@@ -34,6 +35,42 @@ never tagged a v5 (`sync_tools.ps1` prints the header version for this reason). 
 and, since 2026-11-06, Falsch (the MinHook trampoline pre-flight, `[MH-TRAMPOLINE-PREFLIGHT]`) are the DLL's Zydis
 users. Falsch reads fields Denken does not: length, encoding, opcode map and opcode, relative operands, the raw
 displacement, and absolute branch targets. A review must therefore check both; the rig's E2E and FALSCH lines do.
+
+### 2026-12-22 — reviewed up to `4dccded0896c` (origin/master, 2026-12-15): **HOLD**
+
+Vendor audit #14 ([audit-2026-12-22-vendor-delta14.md](audit-2026-12-22-vendor-delta14.md)). The 12 commits after
+`4b31c34` change nothing Denken or Falsch gets. On the five binaries below (1,829,305 `.pdata` starts), E2E and FALSCH
+are byte-identical both from the pin and from `4b31c34`, and the delta alone has 0 differing decodes, raw ones included.
+
+| Commit | What it changes | Does Denken / Falsch see it? |
+|---|---|---|
+| `2dd72c3` (#664) | APX-only EVEX forms and extended registers are refused when APX mode is off | No: a decoder starts with APX mode on, and neither user turns a mode off |
+| `3ab029f` (#666) | The decoder's output structs are zeroed with fixed 16-byte stores; moves zycore to `958804c` | No: the same zeroes, faster |
+| `18b267c` | SENDUIPI's register operand is 64-bit | No: not an instruction game code contains; 0 occurrences |
+| `19c8a38` (#679) | Two range checks refuse negative enum values | No: we pass no such value |
+| `1927694`, `919fe68`, `a38b4dc`, `3d77832`, `21c71ef`, `9a32789` | The formatter | Not compiled into the DLL |
+| `9ea7df7`, `4dccded` | The fuzzer, test names | Not compiled into the DLL |
+
+| Binary | `.pdata` starts | E2E sha256 | FALSCH sha256 |
+|---|---|---|---|
+| DumperTest Shipping (5.4) | 402,272 | `343c30a2ebf6` | `31bbe8624d1c` |
+| DumperTest58 Shipping | 508,160 | `4790526fcb22` | `f01a13c573b5` |
+| DumperTest59 Shipping | 559,251 | `f716befe1c76` | `3f913908dce4` |
+| UE427_3rdPerson Shipping | 235,376 | `69749610deac` | `edd6cd009d63` |
+| Nekopara | 124,246 | `3608de2eccb8` | `2bf086f12dc8` |
+
+Both runs exit 1, and both reasons were read:
+
+- **From the pin:** two CODE rows in DumperTest58 go from refused to decoded (`vminmaxsh`, `vpdpwusd`). Their bytes are
+  jump tables, lists of addresses near the row's own, that happen to spell new instructions. E2E does not move.
+- **The delta alone:** no control case differs, because this delta has no decode change Denken can see. The pin run's
+  controls differ in 3 of 6.
+
+**zycore moves with zydis for the first time** (`75a36c4` to `958804c`, 9 commits): platform macros, a force-inline
+macro and hex formatting. A future bump must take both. The rig now compiles each revision against the zycore it pins.
+
+A bump would add about 74 KB of decoder tables to every injected DLL and fix nothing we produce. Reopen triggers:
+unchanged, plus commits after `4dccded`.
 
 ### 2026-11-19 (second entry) — the rig prints the write sites; still `4b31c345c9ad`: **HOLD**
 
@@ -176,6 +213,12 @@ The hook targets are:
 - `user32!GetForegroundWindow`, `ClipCursor` and `SetCursorPos` (Grausam).
 - The never-enabled holder on the game image's entry point, or an executable section start (Stark +
   Lager, [MH-PRERESERVE-PROXY]).
+
+### 2026-12-22 — reviewed up to `6c159f4e551e` (origin/master): **HOLD**
+
+Three commits, first read in vendor audit #13. They remove the UTF-8 BOM from the source files, set `.editorconfig` to
+match, and spell one comment in `buffer.c` in ASCII. No code changes, so there is nothing to take. The entry exists so
+that `sync_tools.ps1` stops counting them as unread.
 
 ### 2026-12-01 (second entry) — **BUMPED** `d94c64d` → `1e2fe868bfae`, build 3782 `[MH-BUMP-2026-12-01]`
 

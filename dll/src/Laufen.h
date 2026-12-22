@@ -36,7 +36,7 @@ namespace Laufen {
 // 0 = inactive); negative values are errors.
 enum MoveResult : int32_t {
     MR_OK           = 0,
-    MR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable
+    MR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable, or an ON during the DLL's shutdown
     MR_ERR_REFLECT  = -4,   // target float property not resolved on the CMC
     MR_ERR_NO_PAWN  = -3,   // local pawn null (menu / cutscene / spectator)
     MR_ERR_NO_CMC   = -5,   // pawn has no CharacterMovement (vehicle / custom framework)
@@ -139,10 +139,13 @@ int32_t GetKnob(int32_t knobId, KnobInfo& out);
 // Read the live gravity direction (+ owner/offset for Locate-in-GWorld).
 int32_t GetGravityDirection(GravDirInfo& out);
 
-// Stop and join the re-assert worker. Idempotent. The reset paths stop the
-// worker themselves once no override remains active; this is the join the
-// DLL's shutdown (UE5_Shutdown) runs before it unloads, so no worker outlives
-// the DLL.
+// Stop and join the re-assert worker; what is held stays held, un-asserted.
+// Idempotent. The reset paths stop the worker themselves once no override
+// remains active.
 void StopWorker();
+
+// The DLL is shutting down, or its pipe server is: ends every held override as its own OFF would, puts back what it wrote, and joins
+// the worker. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+void Shutdown();
 
 } // namespace Laufen

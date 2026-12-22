@@ -4570,6 +4570,62 @@ int main() {
         check("GODMODE: OFF stops the worker -- nothing is re-asserted", gmPawn[0x44] == 0xFB, hex(gmPawn[0x44]));
         gmPawn[0x44] = 0xFF;
 
+        // [REENABLE-HOLDS-NO-WORKER-2026-12-22] A shutdown is an OFF; during it an ON is refused; a restart holds again.
+        check("GODMODE setup: ON", Solitar::SetGodMode(true) == 1 && gmPawn[0x44] == 0xFB);
+        Tot::RequestShutdown();
+        Solitar::Shutdown();
+        check("GODMODE ⭐: a shutdown puts the pawn back", gmPawn[0x44] == 0xFF && gmPawn[0x48] == 0x00, hex(gmPawn[0x44]));
+        check("GODMODE ⭐: ...and it no longer reads as wanted", !Solitar::IsGodModeWanted());
+        rc = Solitar::SetGodMode(true);
+        check("GODMODE ⭐: an ON during the shutdown is refused and writes nothing",
+              rc == Solitar::PR_ERR_NOT_INIT && gmPawn[0x44] == 0xFF && !Solitar::IsGodModeWanted(), std::to_string(rc).c_str());
+        gmPawn[0x44] = 0xFB;                        // the game's own choice, with god mode off
+        Solitar::Shutdown();
+        check("GODMODE ⭐: a shutdown with god mode off writes nothing", gmPawn[0x44] == 0xFB, hex(gmPawn[0x44]));
+        gmPawn[0x44] = 0xFF;
+        Tot::ResetShutdown();
+        check("GODMODE: after a restart ON holds", Solitar::SetGodMode(true) == 1);
+        gmPawn[0x44] = 0xFF;
+        waitTicks(3);
+        check("GODMODE ⭐: ...and is re-asserted", gmPawn[0x44] == 0xFB, hex(gmPawn[0x44]));
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        Solitar::Shutdown();
+        g_initInProgress.store(false);
+        Tot::ResetShutdown();
+        check("GODMODE ⭐: while a scan moves the offsets a shutdown writes nothing, and god mode ends all the same",
+              gmPawn[0x44] == 0xFB && !Solitar::IsGodModeWanted(), hex(gmPawn[0x44]));
+        gmPawn[0x44] = 0xFF;
+        gmPawn[0x48] = 0x00;
+
+        // The same with the engine's own chain broken: the pawn comes from a walk of the object array, which the
+        // shutdown flag cuts for a client's scan.
+        {
+            static FakePool gmPool;
+            gmPool.Build(4);
+            const uintptr_t gmPcAt = A(gmPc);
+            memcpy(gmPool.chunks[0].data(), &gmPcAt, sizeof(gmPcAt));
+            Aura::InitWithExtendedLayout(gmPool.Addr(), FakePool::kItemSize);
+            put32(gmPcCls, Grimoire::OFF_UOBJECT_NAME, 6);       // named PlayerController, which the walk looks for
+            putP(gmWorld, 0x30, 0);
+            check("GODMODE setup: ON over a pawn only the object array gives", Solitar::SetGodMode(true) == 1 && gmPawn[0x44] == 0xFB,
+                  hex(gmPawn[0x44]));
+            Tot::RequestShutdown();
+            Solitar::Shutdown();
+            check("GODMODE ⭐: the shutdown flag does not cut the walk that finds it", gmPawn[0x44] == 0xFF, hex(gmPawn[0x44]));
+            Tot::ResetShutdown();
+            check("GODMODE setup: ON again", Solitar::SetGodMode(true) == 1);
+            Tot::RequestShutdown();
+            rc = Solitar::SetGodMode(false);
+            check("GODMODE ⭐: an OFF that lands during a shutdown puts it back too", rc == 0 && gmPawn[0x44] == 0xFF, hex(gmPawn[0x44]));
+            Tot::ResetShutdown();
+            putP(gmWorld, 0x30, A(gmGi));
+            put32(gmPcCls, Grimoire::OFF_UOBJECT_NAME, 13);
+            Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
+            gmPawn[0x44] = 0xFF;
+            gmPawn[0x48] = 0x00;
+        }
+
         std::vector<Solitar::ProtectBit> bits;
         check("GODMODE: the trainer's bits resolve", Solitar::ResolveProtectBits(bits) == Solitar::PR_OK);
         check("GODMODE: two protection bools", bits.size() == 2, std::to_string(bits.size()).c_str());

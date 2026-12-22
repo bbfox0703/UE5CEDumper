@@ -38,6 +38,7 @@
 #include "Grimoire.h"
 #include "Hemmung.h"
 #include "Serie.h"
+#include "Routine.h"
 #include "Tot.h"
 #include "Ubel.h"
 
@@ -953,10 +954,10 @@ int main() {
         PutF(ws, kTimeDil, 1.0f);
         Tot::RequestShutdown();
         int32_t rc = SetDilation(G, 0.5);
-        check("SHUTDOWN: the Set itself still writes and answers held", rc == 1 && GetF(ws, kTimeDil) == 0.5f);
-        PutF(ws, kTimeDil, 1.0f);
-        settle();
-        check("SHUTDOWN ⭐: ...but no worker re-asserts it", GetF(ws, kTimeDil) == 1.0f, num(GetF(ws, kTimeDil)));
+        DilationInfo d;
+        GetDilation(G, d);
+        check("SHUTDOWN ⭐: a Set is refused, writes nothing and holds nothing -- nothing would re-assert it",
+              rc == TR_ERR_NOT_INIT && GetF(ws, kTimeDil) == 1.0f && !d.active, num(rc) + " / " + num(GetF(ws, kTimeDil)));
         Tot::ResetShutdown();
         const std::vector<DWORD> before = threadIds();
         check("SHUTDOWN: the shutdown called off, the same hold set again", SetDilation(G, 0.5) == 1);
@@ -973,6 +974,79 @@ int main() {
         settle();
         check("SHUTDOWN: StopWorker stops the re-assert, and a second call is harmless", GetF(ws, kTimeDil) == 1.0f);
         reset(G);
+    }
+
+    // [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+    {   blk("RELEASE - a shutdown puts both levers back and leaves nothing listed; a restart holds again");
+        PutF(ws, kTimeDil, 0.8f);
+        PutF(hero, kCustomTd, 1.5f);
+        check("setup: both levers held", SetDilation(G, 0.25) == 1 && SetDilation(P, 3.0) == 1);
+        Tot::RequestShutdown();
+        Shutdown();
+        check("RELEASE ⭐: each lever's own natural value is back",
+              GetF(ws, kTimeDil) == 0.8f && GetF(hero, kCustomTd) == 1.5f, num(GetF(ws, kTimeDil)) + " / " + num(GetF(hero, kCustomTd)));
+        Snapshot s;
+        GetSnapshot(s);
+        check("RELEASE ⭐: nothing is listed as held", !s.dils[G].active && !s.dils[P].active && s.dils[G].value == 1.0);
+        Shutdown();
+        check("RELEASE: a second call is harmless", GetF(ws, kTimeDil) == 0.8f);
+        Sleep(3 * Grimoire::TIME_REASSERT_MS);   // long enough for a worker nobody joined to end by itself
+        Tot::ResetShutdown();
+        check("RELEASE ⭐: after a restart a Set takes the natural value as its base, not the forced one",
+              SetDilation(G, 0.25) == 1 && (GetSnapshot(s), std::fabs(s.dils[G].base - 0.8) < 1e-6), num(s.dils[G].base));
+        PutF(ws, kTimeDil, 0.8f);
+        check("RELEASE ⭐: ...and is re-asserted", waitFor([&] { return GetF(ws, kTimeDil) == 0.25f; }, 3000));
+        reset(G);
+        PutF(ws, kTimeDil, 1.0f);
+        PutF(hero, kCustomTd, 1.0f);
+
+        PutP(level, kWsPtr, 0);
+        PutP(world, kOgi, 0);
+        check("setup: both levers held on owners only the object array gives", SetDilation(G, 0.25) == 1 && SetDilation(P, 3.0) == 1
+              && GetF(wsScanned, kTimeDil) == 0.25f && GetF(heroScanned, kCustomTd) == 3.0f);
+        Tot::RequestShutdown();
+        Shutdown();
+        check("RELEASE ⭐: the shutdown flag does not cut the walk that finds them",
+              GetF(wsScanned, kTimeDil) == 1.0f && GetF(heroScanned, kCustomTd) == 1.0f,
+              num(GetF(wsScanned, kTimeDil)) + " / " + num(GetF(heroScanned, kCustomTd)));
+        Tot::ResetShutdown();
+        check("setup: held again", SetDilation(G, 0.25) == 1);
+        Tot::RequestShutdown();
+        check("RELEASE ⭐: a Reset that lands during a shutdown puts it back too",
+              ResetDilation(G) == TR_OK && GetF(wsScanned, kTimeDil) == 1.0f, num(GetF(wsScanned, kTimeDil)));
+        Tot::ResetShutdown();
+        PutP(level, kWsPtr, ws);
+        PutP(world, kOgi, gi);
+
+        // An init or an apply_rescan is moving the object array and the offsets: a write then could land anywhere.
+        check("setup: held", SetDilation(G, 0.25) == 1);
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        std::thread ends([] { Sleep(200); g_initInProgress.store(false); });
+        Shutdown();
+        ends.join();
+        check("RELEASE ⭐: a scan that ends in time is waited for, then the value is put back", GetF(ws, kTimeDil) == 1.0f,
+              num(GetF(ws, kTimeDil)));
+        Tot::ResetShutdown();
+        check("setup: held", SetDilation(G, 0.25) == 1);
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        const size_t w0 = warnCount();
+        const auto t0 = std::chrono::steady_clock::now();
+        Shutdown();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        const size_t warned = warnsSince(w0, "not restored");
+        const auto t1 = std::chrono::steady_clock::now();
+        const bool may = Routine::MayRestoreAtShutdown("Second");
+        const auto ms2 = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
+        check("RELEASE ⭐: the wait is the shutdown's, not each module's: the next one is answered at once", !may && ms2 < 200,
+              num(static_cast<double>(ms2)));
+        g_initInProgress.store(false);
+        GetSnapshot(s);
+        check("RELEASE ⭐: one that does not end is not waited for long; nothing is written, the hold ends, and the log says so",
+              GetF(ws, kTimeDil) == 0.25f && !s.dils[G].active && warned == 1 && ms < 3000, num(static_cast<double>(ms)));
+        Tot::ResetShutdown();
+        PutF(ws, kTimeDil, 1.0f);
     }
 
     StopWorker();

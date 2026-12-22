@@ -27,7 +27,7 @@
 // light command on one lane must not clear a running scan's cancel on another
 // lane; shutdown is sticky. Background
 // re-assert workers opt out of the per-command cancel via MarkBackgroundWorker()
-// (they live for the game process, not a single pipe command).
+// (they outlive any single pipe command).
 //
 // The CE mailbox poller (Mimic) opts out too, via MarkCancelImmune() — it serves CE,
 // so a PIPE client's death must not cancel its work — but it is NOT a background
@@ -39,6 +39,7 @@
 // ============================================================
 
 #include <atomic>
+#include <chrono>
 
 namespace Tot {
 
@@ -83,6 +84,13 @@ inline thread_local bool t_backgroundWorker = false;
 inline thread_local bool t_cancelImmune = false;
 inline void MarkCancelImmune() { t_cancelImmune = true; }
 
+// This thread is putting back what the DLL wrote to the game: Requested() answers false on it, a shutdown included.
+// A restore resolves its objects by an object-array walk where the engine's own chain is broken, and a walk cut short
+// finds nothing to restore, while the hold ends all the same. Its reads are bounded, unlike the client scans the flag is for.
+// ShutdownRequested() still answers true: no worker is started, and an invoke's wait on a stalled game thread is cut.
+// Set through a CancelContextScope. [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+inline thread_local bool t_pastShutdown = false;
+
 // The cancel flag of the pipe connection THIS thread is serving, or nullptr when the
 // thread is not a connection handler. Bound by Fern::HandleConnection for the life of
 // the connection (see BindConnectionCancel).
@@ -120,13 +128,14 @@ inline void BindConnectionCancel(std::atomic<bool>* flag) { t_connCancel = flag;
 inline void UnbindConnectionCancel() { t_connCancel = nullptr; }
 
 /// The cancellation identity of the CURRENT thread, as a value that can be handed to a
-/// worker thread this one spawns. Both fields matter: a worker inherits neither the
-/// binding nor the immunity of its parent, because thread_locals do not propagate.
+/// worker thread this one spawns. Every field matters: a worker inherits nothing of its
+/// parent's, because thread_locals do not propagate.
 struct CancelContext {
     std::atomic<bool>* connCancel = nullptr;
     bool               immune     = false;
+    bool               pastShutdown = false;   // t_pastShutdown: a restore
 };
-inline CancelContext CaptureCancelContext() { return CancelContext{t_connCancel, t_cancelImmune}; }
+inline CancelContext CaptureCancelContext() { return CancelContext{t_connCancel, t_cancelImmune, t_pastShutdown}; }
 
 /// Adopt a captured context on THIS thread, restoring the previous one on scope exit.
 ///
@@ -140,11 +149,12 @@ inline CancelContext CaptureCancelContext() { return CancelContext{t_connCancel,
 struct CancelContextScope {
     CancelContext prev;
     explicit CancelContextScope(const CancelContext& c)
-        : prev{t_connCancel, t_cancelImmune} {
+        : prev{t_connCancel, t_cancelImmune, t_pastShutdown} {
         t_connCancel   = c.connCancel;
         t_cancelImmune = c.immune;
+        t_pastShutdown = c.pastShutdown;
     }
-    ~CancelContextScope() { t_connCancel = prev.connCancel; t_cancelImmune = prev.immune; }
+    ~CancelContextScope() { t_connCancel = prev.connCancel; t_cancelImmune = prev.immune; t_pastShutdown = prev.pastShutdown; }
     CancelContextScope(const CancelContextScope&) = delete;
     CancelContextScope& operator=(const CancelContextScope&) = delete;
 };
@@ -174,6 +184,7 @@ inline bool IsBackgroundWorker() { return t_backgroundWorker; }
 // the SAME resolve helper honours the cancel when called from a pipe command but
 // keeps running when called from a re-assert worker.
 inline bool Requested() {
+    if (t_pastShutdown) return false;
     if (t_cancelImmune)
         return g_shutdown.load(std::memory_order_relaxed);
     // Bound to a connection: consult ONLY that connection's flag. This is the whole
@@ -188,9 +199,10 @@ inline bool Requested() {
         || g_shutdown.load(std::memory_order_relaxed);
 }
 
-// True once teardown has begun (g_shutdown): no re-assert worker may be (re)spawned during the shutdown window,
-// and a queued invoke's wait on a stalled game thread may end early.
-inline bool ShutdownRequested() { return g_shutdown.load(std::memory_order_relaxed); }
+// True once teardown has begun (g_shutdown): no re-assert worker may be (re)spawned during the shutdown window, no hold
+// may be turned on (nothing would re-assert it, nor put it back), and a queued invoke's wait on a stalled game thread
+// may end early.
+inline bool ShutdownRequested() { return g_shutdown.load(std::memory_order_acquire); }
 
 // Is the per-command cancel still OWED, i.e. is at least one of the connections
 // that raised it still registered?
@@ -217,7 +229,18 @@ inline bool PerCommandStillOwed(const uint64_t* owners, size_t nOwners,
 
 inline void RequestPerCommand() { g_perCommand.store(true,  std::memory_order_relaxed); }
 inline void ResetPerCommand()   { g_perCommand.store(false, std::memory_order_relaxed); }
-inline void RequestShutdown()   { g_shutdown.store(true,    std::memory_order_relaxed); }
+inline int64_t SteadyMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+inline std::atomic<int64_t> g_shutdownAtMs{0};
+inline void RequestShutdown() {
+    // The time first: who sees the flag must not read an earlier shutdown's. A repeated request keeps the first one's.
+    if (!g_shutdown.load(std::memory_order_acquire)) g_shutdownAtMs.store(SteadyMs(), std::memory_order_relaxed);
+    g_shutdown.store(true, std::memory_order_release);
+}
+// How long ago the shutdown under way was requested. Meaningful only while ShutdownRequested().
+inline int64_t MsSinceShutdownRequested() { return SteadyMs() - g_shutdownAtMs.load(std::memory_order_relaxed); }
 inline void ResetShutdown()     { g_shutdown.store(false,   std::memory_order_relaxed); }
 
 } // namespace Tot

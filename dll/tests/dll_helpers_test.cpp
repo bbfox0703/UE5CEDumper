@@ -3939,6 +3939,25 @@ static void Test_ValueScan_VectorStructNames() {
     const auto& rot = Radar::VectorStructNames(DT::FRotator);
     EXPECT("FRotator accepts 'Rotator'",
            std::find(rot.begin(), rot.end(), std::string("Rotator")) != rot.end());
+    // [VND14-A1] (2026-12-22) Engine structs that are an X/Y/Z or Pitch/Yaw/Roll triple under a name of their own.
+    // Each is a separate UScriptStruct, so a name missing here is a field the scan skips without a word.
+    for (const char* name : { "Vector_NetQuantize", "Vector_NetQuantize10", "Vector_NetQuantize100",
+                              "Vector_NetQuantizeNormal", "Vector3d", "NiagaraPosition", "DoubleVector" }) {
+        EXPECT((std::string("FVector accepts '") + name + "'").c_str(),
+               std::find(vec.begin(), vec.end(), std::string(name)) != vec.end());
+        EXPECT((std::string("FRotator refuses '") + name + "'").c_str(),
+               std::find(rot.begin(), rot.end(), std::string(name)) == rot.end());
+    }
+    for (const char* name : { "Rotator3f", "Rotator3d" }) {
+        EXPECT((std::string("FRotator accepts '") + name + "'").c_str(),
+               std::find(rot.begin(), rot.end(), std::string(name)) != rot.end());
+        EXPECT((std::string("FVector refuses '") + name + "'").c_str(),
+               std::find(vec.begin(), vec.end(), std::string(name)) == vec.end());
+    }
+    // Similar name, not a float / double triple: two or four components, or integers.
+    for (const char* name : { "Vector2D", "Vector2f", "Vector4", "Vector4f", "Vector4d", "IntVector" })
+        EXPECT((std::string("FVector refuses '") + name + "'").c_str(),
+               std::find(vec.begin(), vec.end(), std::string(name)) == vec.end());
     // FTransform is intentionally empty until per-version Translation
     // offset detection ships.
     const auto& xfm = Radar::VectorStructNames(DT::FTransform);
@@ -6574,8 +6593,8 @@ static void Test_Solide_MatchStealthField() {
 // The hazard this pins: reading Int8Property as UNSIGNED while writing it as
 // signed means the re-assert worker's `read != target` drift check can never be
 // satisfied for a negative hold — it rewrites the same byte every tick, forever,
-// and tells the user the game is fighting it. Nothing compiles Solide.cpp, so the
-// rule lives in Solide.h and is tested here.
+// and tells the user the game is fighting it. The hold itself is
+// driven by solide_force_test.
 static void Test_Solide_IntWidthAndRange() {
     using Solide::IntWidthOf;
     using Solide::IntRangeOf;
@@ -11154,6 +11173,25 @@ static void Test_Tot_PerConnectionCancelAndContextPropagation() {
             EXPECT("captured context carries immunity", immuneCtx.immune);
         }).join();
     }).join();
+
+    // [REENABLE-HOLDS-NO-WORKER-2026-12-22] A shutdown's own restore reads the game with the flag up: its reads must
+    // not be cut, on its thread and on the workers it spawns and joins, and nobody else's may be let through.
+    Tot::RequestShutdown();
+    std::thread([] {
+        {
+            const Tot::CancelContextScope restoring(Tot::CancelContext{ nullptr, true, true });
+            EXPECT("a shutdown's own restore: its reads are not cut", !Tot::Requested());
+            EXPECT("...and it still knows a shutdown is under way", Tot::ShutdownRequested());
+            const Tot::CancelContext ctx = Tot::CaptureCancelContext();
+            std::thread([ctx] {
+                EXPECT("...a worker without its context is cut", Tot::Requested());
+                const Tot::CancelContextScope adopt(ctx);
+                EXPECT("...a worker with it is not", !Tot::Requested());
+            }).join();
+        }
+        EXPECT("...and the scope's end puts the thread back", Tot::Requested());
+    }).join();
+    Tot::ResetShutdown();
 
     // The scope RESTORES rather than clearing — nesting must not strand a thread unbound.
     std::thread([&] {

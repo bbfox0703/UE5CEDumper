@@ -6857,8 +6857,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                     }
                 }
 
-                // [A4-DELEGATE-ARRAY-PAD] Publish the per-ELEMENT pad whether or not the elements are read (an empty
-                // array still gets fabricated rows in a CE export). Never into fv.delegatePad: see Ubel.h.
+                // [A4-DELEGATE-ARRAY-PAD] Publish the per-ELEMENT pad whether or not the elements are read: it is a
+                // fact of the element type. Never into fv.delegatePad: see Ubel.h.
                 if (innerFound && IsDelegateArrayType(fv.arrayInnerType))
                     fv.arrayElemDelegatePad = DelegateArrayElemPad(fv.arrayElemSize);
                 // TArray<FScriptDelegate>

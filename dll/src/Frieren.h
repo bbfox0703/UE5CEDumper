@@ -19,6 +19,7 @@ extern "C" {
 
 // === Initialization ===
 __declspec(dllexport) bool     UE5_Init();
+// Ends every hold first, putting back what the DLL was holding in the game, then stops the workers and the pipe server.
 __declspec(dllexport) void     UE5_Shutdown();
 // [DUMPER-SECOND-COPY-AUTOSTART] Called by a later copy of the dumper in the same process as it takes over (Land): this
 // copy shuts down, starts nothing again, and from then on passes its export calls to `successor` -- all but UE5_Shutdown
@@ -330,7 +331,7 @@ __declspec(dllexport) uintptr_t UE5_GetMailboxAddr();
 
 // === Pipe Server ===
 __declspec(dllexport) bool      UE5_StartPipeServer();
-__declspec(dllexport) void      UE5_StopPipeServer();
+__declspec(dllexport) void      UE5_StopPipeServer();   // ends every hold that needs a worker first, as UE5_Shutdown does
 __declspec(dllexport) bool      UE5_IsPipeConnected();
 
 } // extern "C"

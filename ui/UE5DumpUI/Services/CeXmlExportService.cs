@@ -94,35 +94,59 @@ public static class CeXmlExportService
 
     /// <summary>
     /// Copy CE Field "Fabricate empty array slots" target count (0 = off, the default and
-    /// the Copy CE XML value). When &gt; 0, a selected <c>TArray</c> is emitted with
-    /// <c>max(count, walkedCount)</c> element rows (capped at <see cref="MaxFabricateElements"/>):
-    /// slots the live save hasn't populated (null object pointers, or indices beyond the
-    /// current Num) are FABRICATED so the CE table already has room for items a later save
-    /// will hold. Object arrays replicate a resolved element's field layout (homogeneous-class
-    /// assumption); scalar / all-null arrays extend the flat element leaf. TArray-only — Map/Set
-    /// are sparse (free-list slots aren't future elements) and are never fabricated. Set per
-    /// Generate* entry; only the Copy CE Field call sites pass a non-zero value.
+    /// the Copy CE XML value). When &gt; 0, a selected container gets a row for each slot below the
+    /// count (capped at <see cref="MaxFabricateElements"/>) that no item holds: those slots are
+    /// FABRICATED so the CE table already has room for items a later save will hold. Every item
+    /// that was read keeps its row whatever the count says.
+    /// <para>An object, a struct or a map value replicates a resolved item's field layout
+    /// (homogeneous-class assumption); a scalar extends the flat leaf. A <c>TArray</c>'s empty slots
+    /// are the ones past its Num, and a null object pointer within it. A <c>TMap</c> / <c>TSet</c> is a
+    /// <c>TSparseArray</c>, whose Add takes a slot from the free list before it grows the array, so a
+    /// missing index is a future item too [CEXML-PAD-ROWS].</para>
+    /// Set per Generate* entry; Copy CE XML leaves it 0.
     /// </summary>
     [ThreadStatic]
     private static int _fabricateArrayCount;
+
+    /// <summary>[CEXML-PAD-ROWS] Pad each container by its own item count (<see cref="RowsForLiveCount"/>) instead of to
+    /// <see cref="_fabricateArrayCount"/> rows, which it then ignores: one count is too few for a long container and
+    /// too many for a short one.</summary>
+    [ThreadStatic]
+    private static bool _fabricateByLiveCount;
+
+    /// <summary>The most rows padding by the live count asks for: past this a table is too long to find an item in. A
+    /// longer container keeps its items, and a free slot below this one still gets a row.</summary>
+    internal const int MaxLiveCountRows = 512;
+
+    /// <summary>[CEXML-PAD-ROWS] A padded row is being written. The objects its layout points at belong to the item it
+    /// was copied from, so it neither opens them nor counts them as written while the shared-object rule is on: a free
+    /// slot can come before that item, which would then read "(shared)" itself.</summary>
+    [ThreadStatic]
+    private static bool _inPadRow;
+
+    /// <summary>How many containers' item rows are being written. Above 0 a container is one inside an item.</summary>
+    [ThreadStatic]
+    private static int _containerItemDepth;
 
     /// <summary>Hard ceiling on fabricated element rows per array — a backstop beyond the
     /// UI slider's max, so a huge requested count can't alone blow the entry budget.</summary>
     private const int MaxFabricateElements = 4096;
 
     /// <summary>
-    /// Fabrication (padding a TArray past its live element count) applies ONLY to a TOP-LEVEL
-    /// selected array — a direct field of the walked object — NOT to an array reached by
-    /// drilling THROUGH an object pointer. Without this "next layer only" gate, a deep element
+    /// Fabrication (padding a container past its live items) applies ONLY to a TOP-LEVEL
+    /// selected container — a direct field of the walked object — NOT to one reached by
+    /// drilling THROUGH an object pointer, nor to one inside another container's item. Without this "next layer only" gate, a deep element
     /// template (e.g. an inventory item's own Attributes / Catalysts arrays) would ALSO be
     /// fabricated to the target count at every nesting level, exploding the output
     /// combinatorially (N fabricated items × N fabricated Attributes × … — it can grow past
     /// what Cheat Engine can load). <see cref="_emitPointerDepth"/> is 0 until <see cref="EmitDrilledPointer"/>
     /// crosses the first object boundary, so it cleanly distinguishes the selected array from
-    /// arrays inside drilled sub-objects. (Inline structs on the selected object do NOT cross a
-    /// pointer, so an array inside such a struct still counts as top-level.)
+    /// arrays inside drilled sub-objects. An item stored inline crosses no pointer, so
+    /// <see cref="_containerItemDepth"/> tells a container inside one. (Inline structs on the selected
+    /// object are neither, so an array inside such a struct still counts as top-level.)
     /// </summary>
-    private static bool FabricateActive => _fabricateArrayCount > 0 && _emitPointerDepth == 0;
+    private static bool FabricateActive =>
+        (_fabricateByLiveCount || _fabricateArrayCount > 0) && _emitPointerDepth == 0 && _containerItemDepth == 0;
 
     /// <summary>
     /// Tracks emitted DropDownList owners by UEnum address → parent group's Description.
@@ -132,12 +156,52 @@ public static class CeXmlExportService
     private static Dictionary<string, string>? _dropDownOwners;
 
     /// <summary>
-    /// Tracks emitted DropDownList parent descriptions to ensure uniqueness.
-    /// CE uses Description text as DropDownListLink key, so duplicates cause ambiguity.
-    /// If a duplicate is found, ".001", ".002" etc. suffix is appended.
+    /// The Descriptions no further record may take: those of the drop-down list owners, and the ".001" names given to
+    /// records that would have repeated one (<see cref="RowDescription"/>). Letter case is ignored, as Cheat Engine's
+    /// lookup of a <c>DropDownListLink</c> ignores it.
     /// </summary>
     [ThreadStatic]
     private static HashSet<string>? _dropDownDescriptions;
+
+    /// <summary>The last suffix number given to each name in <see cref="_dropDownDescriptions"/>, so that the
+    /// thousandth item's name is found without trying the ones before it.</summary>
+    [ThreadStatic]
+    private static Dictionary<string, int>? _dropDownSuffixes;
+
+    /// <summary>
+    /// [CEXML-PAD-ROWS] The padded rows' own <see cref="_dropDownOwners"/>. A padded record in a list that others link to
+    /// neither shares an item's list nor uses its description: Cheat Engine finds a linked list by description and keeps
+    /// the later of two records with the same one, so it would take the item's list away.
+    /// </summary>
+    [ThreadStatic]
+    private static Dictionary<string, string>? _padDropDownOwners;
+
+    /// <summary>How many padded records were given a numbered name: the number that keeps those names apart.</summary>
+    [ThreadStatic]
+    private static int _padDropDownNames;
+
+    /// <summary>Forget the lists and names of the export before: every table starts with its own.</summary>
+    private static void ResetDropDownNames()
+    {
+        _dropDownOwners = new Dictionary<string, string>();
+        _dropDownDescriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        _padDropDownOwners = null;
+        _padDropDownNames = 0;
+    }
+
+    /// <summary>The Descriptions Cheat Engine keeps out of its lookup, in any letter case, as they read as type names
+    /// (<c>ForbiddenSearchDescriptions</c> in its addresslist.pas): a <c>DropDownListLink</c> to one finds nothing.</summary>
+    private static readonly HashSet<string> CeNamesNotLookedUp = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "BYTE", "WORD", "DWORD", "QWORD", "UINT64", "CHAR", "SHORT", "LONG", "LONGLONG", "INT64", "INT", "FLOAT",
+        "DOUBLE", "DOUBLE32L", "DOUBLE32H",
+    };
+
+    /// <summary>The list owners the row being written may link to.</summary>
+    private static Dictionary<string, string> DropDownOwners => _inPadRow
+        ? _padDropDownOwners ??= new Dictionary<string, string>()
+        : _dropDownOwners ??= new Dictionary<string, string>();
 
     /// <summary>
     /// When true, every non-root GroupHeader folder (pointer/array/map/set deref
@@ -261,12 +325,28 @@ public static class CeXmlExportService
     [ThreadStatic]
     private static bool _emitTruncated;
 
+    /// <summary>[CEXML-PAD-ROWS] The export has used half of the guard, so this padded row is left out, and
+    /// <see cref="LastExportLeftOutPads"/> says so. A map's free slots come before its items, and other fields after the
+    /// container: half of the guard is kept for what was read.</summary>
+    private static bool PadShareUsed()
+    {
+        if (_emitChars < _emitCharBudget / 2) return false;
+        _padsLeftOut = true;
+        return true;
+    }
+
     /// <summary>
     /// True when the most recent Generate* call hit <see cref="MaxEmitChars"/> and
     /// stopped emitting early (the export is incomplete). The caller reads this right
     /// after the synchronous Generate* call (same thread) to warn the user.
     /// </summary>
     public static bool LastExportTruncated => _emitTruncated;
+
+    /// <summary>[CEXML-PAD-ROWS] True when the most recent Generate* call left padded rows out for size. What was read
+    /// is all there unless <see cref="LastExportTruncated"/> says otherwise. Read as that one is.</summary>
+    public static bool LastExportLeftOutPads => _padsLeftOut;
+    [ThreadStatic]
+    private static bool _padsLeftOut;
 
     /// <summary>
     /// Opt-in (default on at the Live Walker call sites): skip system/engine asset
@@ -330,8 +410,8 @@ public static class CeXmlExportService
     /// Opt-in (Live Walker "Flatten Record Colors" dialog): tint flattened container-element rows
     /// by element-index parity so the records stay visually separable in CE once the per-element
     /// group boundary is gone. <see cref="_altColorEven"/> / <see cref="_altColorOdd"/> are CE
-    /// COLORREF (BBGGRR) strings or null (= no colour for that parity). Applied only to flattened
-    /// TMap / TArray element rows (<see cref="AltRowColor"/>); ordinary leaves are never coloured.
+    /// COLORREF (BBGGRR) strings or null (= no colour for that parity). An element that keeps a
+    /// folder of its own is not tinted.
     /// </summary>
     [ThreadStatic]
     private static bool _altColorEnabled;
@@ -340,24 +420,22 @@ public static class CeXmlExportService
     [ThreadStatic]
     private static string? _altColorOdd;
 
-    /// <summary>The CE colour to stamp on the leaf currently being emitted, or null. Set/cleared
-    /// around each flattened container element; read by <see cref="EmitRowColor"/>.</summary>
+    /// <summary>The CE colour to stamp on the leaf currently being emitted, or null. Set while the rows of
+    /// a container element without a folder of its own are written, and cleared by whoever set it; read by <see cref="EmitRowColor"/>.</summary>
     [ThreadStatic]
     private static string? _curRowColor;
 
     /// <summary>
-    /// Opt-in (Live Walker "Collapse single-leaf pointers" toggle, default off): when a drilled
-    /// pointer (Object/Class/Weak/Soft/Lazy/Interface) resolves to a target with EXACTLY ONE
-    /// terminal-leaf field (a scalar / FName / FString), collapse the group + lone child into ONE
-    /// CE record at the pointer field with a deref chain instead of a folder. The
-    /// "pointer-to-string" case: a pointer whose only payload is a single string is two CE nodes for
-    /// one value. Encodings (<see cref="EmitOneDerefLeaf"/>): scalar/name child → Address=+ptrOff,
-    /// Offsets=[childOff] (1 deref); FString child → Address=+ptrOff, Offsets=[0, childOff]
-    /// (2 derefs: the pointer, then the FString.Data buffer). A multi-field pointee keeps its group
-    /// (its object identity is worth a boundary). Honoured in <see cref="EmitDrilledPointer"/>.
+    /// [CEXML-COLLAPSE-FIELDS] The most fields a drilled pointer's object may have to lose its folder: each field is then
+    /// written in the pointer's place, reached through the pointer. 0 = every object keeps its folder. Which objects
+    /// qualify is <see cref="WouldCollapsePointer"/>'s to say, and the row's encoding <see cref="EmitCollapsedPointer"/>'s.
     /// </summary>
     [ThreadStatic]
-    private static bool _collapseLeafPointers;
+    private static int _collapseLeafMaxFields;
+
+    /// <summary>The most fields <see cref="_collapseLeafMaxFields"/> may allow: past a handful, an object's rows are
+    /// easier to read inside its own group.</summary>
+    public const int CollapseLeafMaxFieldsMax = 8;
 
     /// <summary>
     /// Current <see cref="EmitFields"/> nesting depth (1 = the top-level user-selected
@@ -1240,11 +1318,13 @@ public static class CeXmlExportService
         string? altRowColorEvenRgb = null,
         string? altRowColorOddRgb = null,
         bool collapseLeafPointers = false,
+        int collapseLeafMaxFields = 1,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
         bool ceFindEntries = false,
         int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
+        bool fabricateByLiveCount = false,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
         IReadOnlyList<string>? headerNotes = null)
@@ -1267,15 +1347,17 @@ public static class CeXmlExportService
         _altColorEven = RgbToCeColor(altRowColorEvenRgb);
         _altColorOdd = RgbToCeColor(altRowColorOddRgb);
         _curRowColor = null;
-        _collapseLeafPointers = collapseLeafPointers;
+        _collapseLeafMaxFields = collapseLeafPointers ? Math.Clamp(collapseLeafMaxFields, 1, CollapseLeafMaxFieldsMax) : 0;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
         _ceFindEntries = ceFindEntries;
         _ceFindSkipFlatUpTo = Math.Clamp(ceFindSkipFlatUpTo, 0, CeFindSkipFlatUpToMax);
         _fabricateArrayCount = fabricateArrayCount;
+        _fabricateByLiveCount = fabricateByLiveCount;
+        _containerItemDepth = 0;
+        _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
-        _dropDownOwners = new Dictionary<string, string>();
-        _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
+        ResetDropDownNames();
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
         _emitPointerDepth = 0;
         _emitDepth = 0;
@@ -1283,6 +1365,7 @@ public static class CeXmlExportService
         _emitCharBudget = _emitCharBudgetOverride.Value ?? MaxEmitChars;
         _systemFieldsSkipped = 0;
         _emitTruncated = false;
+        _padsLeftOut = false;
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;
@@ -1389,11 +1472,13 @@ public static class CeXmlExportService
         string? altRowColorEvenRgb = null,
         string? altRowColorOddRgb = null,
         bool collapseLeafPointers = false,
+        int collapseLeafMaxFields = 1,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
         bool ceFindEntries = false,
         int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
+        bool fabricateByLiveCount = false,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
         IReadOnlyList<string>? headerNotes = null)
@@ -1412,15 +1497,17 @@ public static class CeXmlExportService
         _altColorEven = RgbToCeColor(altRowColorEvenRgb);
         _altColorOdd = RgbToCeColor(altRowColorOddRgb);
         _curRowColor = null;
-        _collapseLeafPointers = collapseLeafPointers;
+        _collapseLeafMaxFields = collapseLeafPointers ? Math.Clamp(collapseLeafMaxFields, 1, CollapseLeafMaxFieldsMax) : 0;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
         _ceFindEntries = ceFindEntries;
         _ceFindSkipFlatUpTo = Math.Clamp(ceFindSkipFlatUpTo, 0, CeFindSkipFlatUpToMax);
         _fabricateArrayCount = fabricateArrayCount;
+        _fabricateByLiveCount = fabricateByLiveCount;
+        _containerItemDepth = 0;
+        _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
-        _dropDownOwners = new Dictionary<string, string>();
-        _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
+        ResetDropDownNames();
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
         _emitPointerDepth = 0;
         _emitDepth = 0;
@@ -1428,6 +1515,7 @@ public static class CeXmlExportService
         _emitCharBudget = _emitCharBudgetOverride.Value ?? MaxEmitChars;
         _systemFieldsSkipped = 0;
         _emitTruncated = false;
+        _padsLeftOut = false;
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;
@@ -1543,11 +1631,13 @@ public static class CeXmlExportService
         string? altRowColorEvenRgb = null,
         string? altRowColorOddRgb = null,
         bool collapseLeafPointers = false,
+        int collapseLeafMaxFields = 1,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
         bool ceFindEntries = false,
         int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
+        bool fabricateByLiveCount = false,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
         IReadOnlyList<string>? headerNotes = null)
@@ -1568,15 +1658,17 @@ public static class CeXmlExportService
         _altColorEven = RgbToCeColor(altRowColorEvenRgb);
         _altColorOdd = RgbToCeColor(altRowColorOddRgb);
         _curRowColor = null;
-        _collapseLeafPointers = collapseLeafPointers;
+        _collapseLeafMaxFields = collapseLeafPointers ? Math.Clamp(collapseLeafMaxFields, 1, CollapseLeafMaxFieldsMax) : 0;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
         _ceFindEntries = ceFindEntries;
         _ceFindSkipFlatUpTo = Math.Clamp(ceFindSkipFlatUpTo, 0, CeFindSkipFlatUpToMax);
         _fabricateArrayCount = fabricateArrayCount;
+        _fabricateByLiveCount = fabricateByLiveCount;
+        _containerItemDepth = 0;
+        _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
-        _dropDownOwners = new Dictionary<string, string>();
-        _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
+        ResetDropDownNames();
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
         _emitPointerDepth = 0;
         _emitDepth = 0;
@@ -1584,6 +1676,7 @@ public static class CeXmlExportService
         _emitCharBudget = _emitCharBudgetOverride.Value ?? MaxEmitChars;
         _systemFieldsSkipped = 0;
         _emitTruncated = false;
+        _padsLeftOut = false;
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;
@@ -2338,7 +2431,7 @@ public static class CeXmlExportService
             // bulk/container/drilldown context (_includeGuessed=false, incl. all recursive
             // calls) drop them, so a struct/pointer export never silently dumps a pile of
             // speculative guessed rows the user didn't ask for.
-            if (field.IsGuessed && !_includeGuessed) continue;
+            if (IsHiddenGuess(field)) continue;
 
             // System/engine asset noise filter (default on at the Live Walker call sites):
             // skip a pointer field whose pointee class is a known engine asset
@@ -2347,8 +2440,7 @@ public static class CeXmlExportService
             // fields the user explicitly selected (depth == 1) are never dropped. Tests
             // PtrClassName only, so a plain struct member (e.g. a GAS FGameplayAttributeData,
             // whose StructTypeName we deliberately ignore) is never affected by this.
-            if (_excludeSystemComponents && _emitDepth > 1
-                && CeExportNoiseFilter.IsSystemComponent(field.PtrClassName))
+            if (_emitDepth > 1 && IsHiddenSystemField(field))
             {
                 _systemFieldsSkipped++;
                 continue;
@@ -2549,20 +2641,19 @@ public static class CeXmlExportService
         var maxDd = _maxDropDownEntries > 0 ? _maxDropDownEntries : 512;
         if (field.EnumEntries.Count > maxDd) return (null, null, null);
 
-        _dropDownOwners ??= new Dictionary<string, string>();
         var enumKey = field.EnumAddr;
 
-        if (!string.IsNullOrEmpty(enumKey) && _dropDownOwners.TryGetValue(enumKey, out var existing))
+        if (!string.IsNullOrEmpty(enumKey) && DropDownOwners.TryGetValue(enumKey, out var existing))
         {
             // Shared: link to first occurrence
-            return (null, existing, null);
+            return (null, existing, _inPadRow ? EnsureUniqueDropDownDesc(baseDesc) : null);
         }
 
         // First occurrence: emit DropDownList content; use unique description for link matching
         var content = BuildDropDownContent(field.EnumEntries.Select(e => (e.Value, e.Name)));
         var desc = EnsureUniqueDropDownDesc(baseDesc);
         if (!string.IsNullOrEmpty(enumKey))
-            _dropDownOwners[enumKey] = desc;
+            DropDownOwners[enumKey] = desc;
         return (content, null, desc);
     }
 
@@ -2572,6 +2663,8 @@ public static class CeXmlExportService
     /// becomes a GroupHeader with Address=+{fieldOffset}, Offsets=[0] (CE
     /// dereferences *(parent + fieldOffset)) and the resolved target's fields as
     /// children at their natural offsets within the target instance.
+    ///
+    /// An object <see cref="WouldCollapsePointer"/> accepts gets no group: its fields are written in the pointer's place.
     ///
     /// Reuses the standard EmitFields recursion so nested struct flattening,
     /// container expansion, enum DropDownLists, and further pointer drill-downs
@@ -2600,7 +2693,8 @@ public static class CeXmlExportService
         // below, so a cycle/depth-elided first hit doesn't suppress a later full expansion.
         bool dedupTrack = _dedupShared && !string.IsNullOrEmpty(field.PtrAddress)
                           && field.PtrAddress != "0x0";
-        if (dedupTrack && _emittedInstances != null
+        bool itemsObject = _inPadRow && !field.PtrAddress.StartsWith(PadKeyPrefix, StringComparison.Ordinal);
+        if (dedupTrack && !itemsObject && _emittedInstances != null
             && _emittedInstances.Contains(field.PtrAddress))
         {
             EmitLeaf(sb, indent,
@@ -2633,14 +2727,20 @@ public static class CeXmlExportService
             return;
         }
 
-        // Feature B (Collapse single-leaf pointers): the resolved target is a SINGLE terminal leaf
-        // (scalar / FName / FString) — the pointer node + its lone child are two CE rows for one
-        // value. Collapse to ONE record at the pointer field with a deref chain (no group). We do
-        // NOT mark the pointer emitted (dedup) or push the cycle path: a leaf has no subtree, so
-        // later references may collapse independently and there is nothing to recurse into.
-        if (_collapseLeafPointers && children.Count == 1 && IsTerminalLeafField(children[0]))
+        // Neither marked emitted nor put on the path: its fields hold nothing that recurses, so every pointer to the
+        // object can show them.
+        if (WouldCollapsePointer(children))
         {
-            EmitOneDerefLeaf(sb, indent, field, children[0]);
+            EmitCollapsedPointer(sb, indent, field, children);
+            return;
+        }
+
+        if (dedupTrack && itemsObject)
+        {
+            EmitLeaf(sb, indent,
+                DecorateDesc(field.Name, field.Offset, field.PtrClassName) + " (padded row, not opened)",
+                new CeFieldInfo("8 Bytes", ShowAsHex: true),
+                $"+{CeOffset(field):X}", null);
             return;
         }
 
@@ -2813,45 +2913,77 @@ public static class CeXmlExportService
             // Scalar / enum / FName: a direct value at the combined offset, no dereference.
             // The primitive-only gates guarantee MapCeField != null; stay defensive anyway.
             var ceField = MapCeField(child) ?? new CeFieldInfo("8 Bytes", ShowAsHex: true);
-            EmitLeaf(sb, indent, desc, ceField, $"+{combinedOffset:X}", null);
+            var names = TryGetEnumDropDown(child, desc);
+            EmitLeaf(sb, indent, names.desc ?? desc, ceField, $"+{combinedOffset:X}", null,
+                dropDownContent: names.content, dropDownListLink: names.link);
         }
+    }
+
+    /// <summary>A speculative "Guess What" field, in an export that did not ask for them.</summary>
+    private static bool IsHiddenGuess(LiveFieldValue field) => field.IsGuessed && !_includeGuessed;
+
+    /// <summary>An engine asset the noise filter leaves out of an opened object. True for a field the user chose as well:
+    /// a caller that writes chosen fields must exempt them itself.</summary>
+    private static bool IsHiddenSystemField(LiveFieldValue field) =>
+        _excludeSystemComponents && CeExportNoiseFilter.IsSystemComponent(field.PtrClassName);
+
+    /// <summary>[CEXML-COLLAPSE-FIELDS] Whether a drilled object's folder is left out: the fields it would show are at
+    /// least one, at most <see cref="_collapseLeafMaxFields"/>, and all terminal leaves. A field the folder would hide
+    /// does not count against the object.</summary>
+    private static bool WouldCollapsePointer(List<LiveFieldValue> children)
+    {
+        int shown = 0;
+        foreach (var child in children)
+        {
+            if (IsHiddenGuess(child) || IsHiddenSystemField(child)) continue;
+            if (!IsTerminalLeafField(child) || ++shown > _collapseLeafMaxFields) return false;
+        }
+        return shown > 0;
     }
 
     /// <summary>
-    /// Collapse a drilled pointer whose target is a SINGLE terminal leaf into ONE CE record at the
-    /// pointer field (Feature B — the "pointer-to-string" case). The pointer is dereferenced through the
-    /// leaf's Offsets, so the watched address is the SAME value CE would reach through the uncollapsed
-    /// group + child; only the tree is flatter. Description = "{ptr} ▸ {child}" (per-segment +Offset;
-    /// the pointer class type appended once via +Type). CE pointer model (CeXmlExportService.cs
-    /// header math): Address is dereferenced first, then offsets apply with O[0] outermost.
-    ///   • FString-family child → CE String leaf, Address=+ptrOff, Offsets=[0, childOff] — TWO
-    ///     derefs: follow the pointer, then the inline FString.Data buffer at +childOff.
-    ///   • scalar / FName child → Address=+ptrOff, Offsets=[childOff] — ONE deref: follow the
-    ///     pointer; the value sits inline at +childOff within the target.
+    /// [CEXML-COLLAPSE-FIELDS] Write a drilled object's fields in its pointer's place, one record each, named
+    /// "{pointer} ▸ {field}" with the pointer's class once at the end (+Type). Every record reads the address the
+    /// folder's child would. CE dereferences Address first, then applies the Offsets from the last to the first:
+    ///   • FString family → Address=+ptrOff, Offsets=[0, fieldOff]: the pointer, then the inline FString's Data.
+    ///   • anything else → Address=+ptrOff, Offsets=[fieldOff]: the pointer; the value is inline in the object.
     /// </summary>
-    private static void EmitOneDerefLeaf(StringBuilder sb, string indent,
-        LiveFieldValue ptrField, LiveFieldValue child)
+    private static void EmitCollapsedPointer(StringBuilder sb, string indent,
+        LiveFieldValue ptrField, List<LiveFieldValue> children)
     {
-        var seg1 = DecorateDesc(ptrField.Name, ptrField.Offset, null, allowType: false);
-        var seg2 = DecorateDesc(child.Name, child.Offset, null, allowType: false);
+        var pointerName = DecorateDesc(ptrField.Name, ptrField.Offset, null, allowType: false);
         var typeSuffix = (_descShowType && !string.IsNullOrEmpty(ptrField.PtrClassName))
             ? $" ({ptrField.PtrClassName})"
             : "";
-        var desc = $"{seg1} ▸ {seg2}{typeSuffix}";
-        var address = $"+{ptrField.Offset:X}";
+        var address = $"+{CeOffset(ptrField):X}";
 
-        if (IsStringProperty(child.TypeName))
+        foreach (var child in children)
         {
-            EmitStringLeaf(sb, indent, desc, address,
-                offsets: [0, child.Offset], unicode: child.TypeName == "StrProperty",
-                codepage: child.TypeName == "Utf8StrProperty");
-        }
-        else
-        {
+            if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
+            if (IsHiddenGuess(child)) continue;
+            if (IsHiddenSystemField(child)) { _systemFieldsSkipped++; continue; }
+
+            var desc = $"{pointerName} ▸ {DecorateDesc(child.Name, child.Offset, null, allowType: false)}{typeSuffix}";
+            var names = TryGetEnumDropDown(child, desc);
+            desc = names.desc ?? desc;
+
+            if (IsStringProperty(child.TypeName))
+            {
+                EmitStringLeaf(sb, indent, desc, address,
+                    offsets: [0, child.Offset], unicode: child.TypeName == "StrProperty",
+                    codepage: child.TypeName == "Utf8StrProperty");
+                continue;
+            }
             var ceField = MapCeField(child) ?? new CeFieldInfo("8 Bytes", ShowAsHex: true);
-            EmitLeaf(sb, indent, desc, ceField, address, offsets: [child.Offset]);
+            EmitLeaf(sb, indent, desc, ceField, address, offsets: [child.Offset],
+                dropDownContent: names.content, dropDownListLink: names.link);
         }
     }
+
+    /// <summary>[CEXML-COLLAPSE-FIELDS] The colour of an array item whose folder is left out, so that the rows of one
+    /// item can be told from the next one's. None while the limit is one field: an item is then one row.</summary>
+    private static string? CollapsedItemColor(List<LiveFieldValue> children, int index) =>
+        _collapseLeafMaxFields > 1 && WouldCollapsePointer(children) ? AltRowColor(index) : null;
 
     /// <summary>[CEXML-COUNT-RECORDS] 2026-12-13 What a count record's Description says after its name. Writing a
     /// <c>Num</c> past the array's capacity crashes the game; a label was chosen over a read-only mechanism.</summary>
@@ -2954,7 +3086,8 @@ public static class CeXmlExportService
 
             if (field.ArrayElements is { Count: > 0 })
             {
-                foreach (var elem in field.ArrayElements)
+                foreach (var elem in WithPads(field.ArrayElements,
+                             PadSlots(field.ArrayCount, field.ArrayElements.Select(e => e.Index))))
                 {
                     if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
                     int elemByteOffset = elem.Index * field.ArrayElemSize;
@@ -3026,23 +3159,15 @@ public static class CeXmlExportService
         {
             EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
             var strIndent = indent + "  ";
-            int walkedStr = field.ArrayElements.Count;
-            int targetStr = FabricatedRows(field, walkedStr);
-            EmitFindEntry(sb, strIndent, targetStr);
-            foreach (var elem in field.ArrayElements)
+            var padsStr = PadSlots(field.ArrayCount, field.ArrayElements.Select(e => e.Index));
+            EmitFindEntry(sb, strIndent, field.ArrayElements.Count + padsStr.Count);
+            // Copy CE Field's padded rows read past-the-end headers (CE shows unknowns) until the
+            // game grows the array.
+            foreach (var elem in WithPads(field.ArrayElements, padsStr))
             {
                 if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
                 int elemByteOffset = elem.Index * field.ArrayElemSize;
                 EmitContainerStringLeaf(sb, strIndent, DecorateDesc($"[{elem.Index}]", elemByteOffset, null),
-                    $"+{elemByteOffset:X}", field.ArrayInnerType);
-            }
-            // Copy CE Field's fabricated tail, by the generic path's rule below: rows for [Num .. target)
-            // read past-the-end headers (CE shows unknowns) until the game grows the array.
-            for (int i = walkedStr; i < targetStr; i++)
-            {
-                if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
-                int elemByteOffset = i * field.ArrayElemSize;
-                EmitContainerStringLeaf(sb, strIndent, DecorateDesc($"[{i}]", elemByteOffset, null),
                     $"+{elemByteOffset:X}", field.ArrayInnerType);
             }
             EmitGroupClose(sb, indent);
@@ -3062,7 +3187,6 @@ public static class CeXmlExportService
 
         // CE DropDownList: determine if this array should have dropdown support.
         // DropDownList goes on the parent GroupHeader; all children use DropDownListLink.
-        _dropDownOwners ??= new Dictionary<string, string>();
         string? dropDownContent = null;
         string? dropDownLinkTarget = null;
         var maxDd = _maxDropDownEntries > 0 ? _maxDropDownEntries : 512;
@@ -3080,10 +3204,11 @@ public static class CeXmlExportService
         if (isEnumArray)
         {
             var enumKey = field.ArrayEnumAddr;
-            if (!string.IsNullOrEmpty(enumKey) && _dropDownOwners.TryGetValue(enumKey, out var existing))
+            if (!string.IsNullOrEmpty(enumKey) && DropDownOwners.TryGetValue(enumKey, out var existing))
             {
                 // Shared: this parent and all children link to first occurrence's parent
                 dropDownLinkTarget = existing;
+                if (_inPadRow) desc = EnsureUniqueDropDownDesc(desc);
             }
             else
             {
@@ -3094,7 +3219,7 @@ public static class CeXmlExportService
                 desc = EnsureUniqueDropDownDesc(desc);
                 dropDownLinkTarget = desc;
                 if (!string.IsNullOrEmpty(enumKey))
-                    _dropDownOwners[enumKey] = desc;
+                    DropDownOwners[enumKey] = desc;
             }
         }
         else if (isEnumFallback)
@@ -3153,18 +3278,19 @@ public static class CeXmlExportService
         }
         var childIndent = indent + "  ";
 
-        // Fabricate (Copy CE Field, _fabricateArrayCount > 0): the target row count for
-        // this leaf-element array. Scalar arrays and all-null object arrays (which reach
+        // Fabricate (Copy CE Field): scalar arrays and all-null object arrays (which reach
         // this generic path — no resolved element to drill) get extra element leaves past
-        // the live Num so the CE table has rows for values a later save will hold.
-        int walkedLeaf = field.ArrayElements.Count;
-        int targetLeaf = FabricatedRows(field, walkedLeaf);
-        EmitFindEntry(sb, childIndent, targetLeaf);
+        // the live Num so the CE table has rows for values a later save will hold. The
+        // group already deref'd TArray.Data, so these auto-follow a realloc; they read
+        // past-the-end memory (harmless, CE shows unknowns) until the game grows the array.
+        var padsLeaf = field.ArrayElemSize > 0
+            ? PadSlots(field.ArrayCount, field.ArrayElements.Select(e => e.Index)) : new List<int>();
+        EmitFindEntry(sb, childIndent, field.ArrayElements.Count + padsLeaf.Count);
 
         // [A4-DELEGATE-ARRAY-PAD] 0 but for a TArray<FScriptDelegate> on a checked build: its element leaf (the
         // FWeakObjectPtr) starts past the detector. The description keeps the element's own offset.
         int elemPad = ElemDelegatePad(field);
-        foreach (var elem in field.ArrayElements)
+        foreach (var elem in WithPads(field.ArrayElements, padsLeaf))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
 
@@ -3192,28 +3318,14 @@ public static class CeXmlExportService
             }
         }
 
-        // Fabricated tail: element leaves for indices [Num .. target) at +i*ElemSize. The
-        // group already deref'd TArray.Data, so these auto-follow a realloc; they read
-        // past-the-end memory (harmless, CE shows unknowns) until the game grows the array.
-        for (int i = walkedLeaf; i < targetLeaf; i++)
-        {
-            if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
-            int elemByteOffset = i * field.ArrayElemSize;
-            var elemDesc = DecorateDesc($"[{i}]", elemByteOffset, null);
-            if (dropDownLinkTarget != null)
-                EmitLeaf(sb, childIndent, elemDesc, ceElem, $"+{elemByteOffset + elemPad:X}", null,
-                    dropDownListLink: dropDownLinkTarget);
-            else
-                EmitLeaf(sb, childIndent, elemDesc, ceElem, $"+{elemByteOffset + elemPad:X}", null);
-        }
-
         EmitGroupClose(sb, indent);
     }
 
     /// <summary>
     /// Emit a TArray&lt;ObjectProperty&gt; whose element pointer targets were
     /// pre-resolved by the drilldown resolver. The array group derefs TArray.Data
-    /// (Offsets=[0]); each resolved element becomes a drilled GroupHeader (its own
+    /// (Offsets=[0]); each resolved element becomes a drilled GroupHeader, unless
+    /// <see cref="WouldCollapsePointer"/> leaves its folder out (its own
     /// Offsets=[0] derefs the 8-byte element pointer, children at their natural
     /// offsets) via EmitDrilledPointer — so nested structs/pointers/containers
     /// expand and the same cycle/depth guards apply. Unresolved or null elements
@@ -3228,20 +3340,17 @@ public static class CeXmlExportService
         EmitFindEntry(sb, elemIndent);
 
         var elems = field.ArrayElements!;
-        int walked = elems.Count;
 
-        // Fabricate (Copy CE Field only, _fabricateArrayCount > 0): replicate a resolved
+        // Fabricate (Copy CE Field only): replicate a resolved
         // element's field layout onto slots the live save hasn't populated — null pointers
-        // within Num AND, when the requested count exceeds Num, indices beyond it — so the
+        // within Num AND, when the target exceeds Num, indices beyond it — so the
         // CE table already has room for items a later save/ship will hold. Homogeneous-class
         // assumption (TArray<ConcreteType*>). Element [i] lives at +i*ElemSize from the
         // already-dereferenced TArray.Data, so extended rows auto-follow a realloc.
-        int target = walked;
         List<LiveFieldValue>? template = null;
         string? templateClass = null;
-        if (FabricateActive && field.ArrayElemSize > 0)
+        if (FabricateActive)
         {
-            target = Math.Min(Math.Max(_fabricateArrayCount, walked), MaxFabricateElements);
             foreach (var e in elems)
             {
                 if (!string.IsNullOrEmpty(e.PtrAddress) && e.PtrAddress != "0x0"
@@ -3251,19 +3360,14 @@ public static class CeXmlExportService
             }
         }
 
-        // TArray.Data base — keys each fabricated slot by its ABSOLUTE element-slot
-        // address. The dedup / cycle guards (_emittedInstances) are export-GLOBAL, so a key
-        // that folds in only (field.Offset, index) collides across two different same-class
-        // arrays sharing a property offset (e.g. Item[0].Mods and Item[1].Mods both at +0x50),
-        // wrongly collapsing the second array's fabricated slots to "(shared)". The slot
-        // address is unique per array instance, so it can't collide.
         ulong arrDataBase = ParseHexAddr(field.ArrayDataAddr);
 
-        // TArray indices are contiguous, but map by Index defensively.
+        // By slot number, never by position: items chosen in a container view are a few of
+        // the array's, each at its own slot. [COPYFIELD-CHOSEN-ITEMS]
         var byIndex = new Dictionary<int, ArrayElementValue>();
         foreach (var e in elems) byIndex[e.Index] = e;
 
-        for (int i = 0; i < target; i++)
+        foreach (int i in byIndex.Keys.Concat(PadSlots(field.ArrayCount, byIndex.Keys)).Order())
         {
             // The per-element foreach is not otherwise budget-checked; a large fabricate
             // count must stop cleanly (and honestly flag truncation) rather than overshoot.
@@ -3290,33 +3394,39 @@ public static class CeXmlExportService
                     PtrName = elem.PtrName,
                     PtrClassName = elem.PtrClassName,
                 };
+                _curRowColor = CollapsedItemColor(children, i);
                 EmitDrilledPointer(sb, elemIndent, synth, children,
                     _resolvedStructsState, _resolvedInstancesState!);
+                _curRowColor = null;
                 continue;
             }
 
-            // Fabricated slot with a template → drill the template's field layout. A unique
-            // synthetic PtrAddress per slot keeps the shared-dedup / cycle guards from
-            // collapsing the fabricated siblings into "(shared)"; EmitDrilledPointer uses the
-            // key only for those guards and never emits it (the group is +off / Offsets=[0]).
-            if (template != null)
+            // An empty slot with a template → drill the template's field layout. An item that was
+            // not resolved (a class, a failed walk) is no empty slot: another item's fields over it
+            // would read, and write, the wrong object, so it stays the flat pointer below.
+            bool isEmptySlot = elem == null || string.IsNullOrEmpty(elem.PtrAddress) || elem.PtrAddress == "0x0";
+            bool noRoom = template != null && isEmptySlot && PadShareUsed();
+            if (noRoom && elem == null) continue;
+            if (template != null && isEmptySlot && !noRoom)
             {
                 var synth = new LiveFieldValue
                 {
                     Name = baseName,
                     TypeName = string.IsNullOrEmpty(field.ArrayInnerType) ? "ObjectProperty" : field.ArrayInnerType,
                     Offset = elemByteOffset,
-                    PtrAddress = arrDataBase != 0
-                        ? $"fab:{arrDataBase + (ulong)elemByteOffset:X}"   // globally-unique slot addr
-                        : $"fab:{field.Offset:X}:{i:X}",                   // fallback (no Data addr)
+                    PtrAddress = PadPointerKey(field, arrDataBase, elemByteOffset),
                     PtrClassName = templateClass ?? elem?.PtrClassName ?? "",
                 };
+                _inPadRow = true;
+                _curRowColor = CollapsedItemColor(template, i);
                 EmitDrilledPointer(sb, elemIndent, synth, template,
                     _resolvedStructsState, _resolvedInstancesState!);
+                _curRowColor = null;
+                _inPadRow = false;
                 continue;
             }
 
-            // No template (fabrication off, or every walked element null) → flat 8-byte
+            // No layout to give it → flat 8-byte
             // pointer leaf. Default "[N]"; +Type re-adds class.
             EmitLeaf(sb, elemIndent,
                 DecorateDesc(baseName, elemByteOffset, elem?.PtrClassName),
@@ -3377,7 +3487,8 @@ public static class CeXmlExportService
         var ceWeakPtr  = new CeFieldInfo("8 Bytes", ShowAsHex: true);
         var ceFNameIdx = new CeFieldInfo("4 Bytes");
 
-        foreach (var elem in field.ArrayElements ?? new List<ArrayElementValue>())
+        var softItems = field.ArrayElements ?? new List<ArrayElementValue>();
+        foreach (var elem in WithPads(softItems, PadSlots(field.ArrayCount, softItems.Select(e => e.Index))))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6], as the map loop
 
@@ -3412,7 +3523,9 @@ public static class CeXmlExportService
                 : "AssetPath";
             if (sharedDropDown != null)
             {
-                EmitLeaf(sb, fieldIndent, DecorateDesc(firstFNameLabel, pathOffset, null), ceFNameIdx,
+                // Every item holds the list and nothing links to it, so the name is not reserved, only kept off a list
+                // that others do link to.
+                EmitLeaf(sb, fieldIndent, RowDescription(DecorateDesc(firstFNameLabel, pathOffset, null)), ceFNameIdx,
                     $"+{pathOffset:X}", null, dropDownContent: sharedDropDown);
             }
             else
@@ -3457,7 +3570,7 @@ public static class CeXmlExportService
         var elemIndent = indent + "  ";
         EmitFindEntry(sb, elemIndent);
 
-        foreach (var elem in field.ArrayElements!)
+        foreach (var elem in WithPads(field.ArrayElements!, PadSlots(field.ArrayCount, field.ArrayElements!.Select(e => e.Index))))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6], as the soft loop
 
@@ -3502,9 +3615,23 @@ public static class CeXmlExportService
                               && !string.IsNullOrEmpty(field.ArrayStructClassAddr)
                               && _resolvedStructsState != null;
 
-        foreach (var elem in field.ArrayElements!)
+        // Fabricate (Copy CE Field): a padded row is laid out as an item is, from one the resolver
+        // re-walked, or else from the walk's own sub-fields, which is all an item has at Drill
+        // Depth 0. Before the rows: what they hold is not padded, and _containerItemDepth says so.
+        var pads = field.ArrayElemSize > 0
+            ? PadSlots(field.ArrayCount, field.ArrayElements!.Select(e => e.Index)) : new List<int>();
+        var padSet = new HashSet<int>(pads);
+        string padStruct = canResolveElem && pads.Count > 0
+            ? ResolvedStructTemplate(field.ArrayElements!.Select(e => e.Index), arrDataBase, field.ArrayElemSize, 0) : "";
+        var padFields = field.ArrayElements!.Select(e => e.StructFields).FirstOrDefault(f => f is { Count: > 0 });
+
+        bool outerPad = _inPadRow;   // this container may itself be inside a padded row
+        _containerItemDepth++;
+        foreach (var elem in WithPads(field.ArrayElements!, pads))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
+            bool isPad = padSet.Contains(elem.Index);
+            _inPadRow = outerPad || isPad;
 
             int elemByteOffset = elem.Index * field.ArrayElemSize;
             // Bare index for the synth field (EmitResolvedStruct re-decorates it via
@@ -3514,8 +3641,11 @@ public static class CeXmlExportService
 
             // Prefer a full re-walk of the element struct (nested structs/maps expand)
             // when the resolver walked it; fall back to the shallow per-element preview.
-            string elemStructAddr = canResolveElem
-                ? AbsAddr(arrDataBase, (long)elem.Index * field.ArrayElemSize) : "";
+            // A padded row's address only keys the layout it copies: it is never written, and the
+            // row's own place is its Offset.
+            string elemStructAddr = !canResolveElem ? ""
+                : isPad && padStruct.Length > 0 ? padStruct
+                : AbsAddr(arrDataBase, (long)elem.Index * field.ArrayElemSize);
             if (canResolveElem
                 && _resolvedStructsState!.TryGetValue(elemStructAddr, out var rs) && rs.Count > 0)
             {
@@ -3533,13 +3663,13 @@ public static class CeXmlExportService
                 continue;
             }
 
-            if (elem.StructFields is { Count: > 0 })
+            if ((isPad ? padFields : elem.StructFields) is { Count: > 0 } subFields)
             {
                 // Element group: inline offset from Data pointer
                 EmitGroupOpen(sb, elemIndent, elemDesc, $"+{elemByteOffset:X}", null);
                 var fieldIndent = elemIndent + "  ";
 
-                foreach (var sf in elem.StructFields)
+                foreach (var sf in subFields)
                 {
                     // [W5-CEXML-FSTRING] A string member is a CE String, not a placeholder folder.
                     if (IsStringProperty(sf.TypeName))
@@ -3582,39 +3712,8 @@ public static class CeXmlExportService
             }
         }
 
-        // Fabricate (Copy CE Field, _fabricateArrayCount > 0): extend a struct array past Num
-        // by replicating a resolved element's field layout at each new +i*ElemSize. Struct
-        // arrays are dense (every walked slot resolves), so this is pure extend — no null slots
-        // to fill. Rich re-walked template only; the shallow struct-array preview isn't fabricated.
-        int walkedStruct = field.ArrayElements!.Count;
-        if (FabricateActive && field.ArrayElemSize > 0 && canResolveElem)
-        {
-            int targetStruct = Math.Min(Math.Max(_fabricateArrayCount, walkedStruct), MaxFabricateElements);
-            string templateAddr = "";
-            foreach (var e in field.ArrayElements!)
-            {
-                var a = AbsAddr(arrDataBase, (long)e.Index * field.ArrayElemSize);
-                if (_resolvedStructsState!.TryGetValue(a, out var rs2) && rs2.Count > 0) { templateAddr = a; break; }
-            }
-            if (!string.IsNullOrEmpty(templateAddr))
-            {
-                for (int i = walkedStruct; i < targetStruct; i++)
-                {
-                    if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
-                    int elemByteOffset = i * field.ArrayElemSize;
-                    // StructDataAddr = the template's addr (keys the resolved layout, never
-                    // emitted); Offset = i*ElemSize places the group at the fabricated slot.
-                    var sv = new LiveFieldValue
-                    {
-                        Name = $"[{i}]", TypeName = "StructProperty", Offset = elemByteOffset,
-                        StructDataAddr = templateAddr, StructClassAddr = field.ArrayStructClassAddr,
-                        StructTypeName = field.ArrayStructType,
-                    };
-                    _curRowColor = null;
-                    EmitFields(sb, elemIndent, new[] { sv }, _resolvedStructsState, _resolvedInstancesState);
-                }
-            }
-        }
+        _inPadRow = outerPad;
+        _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
     }
@@ -3694,8 +3793,29 @@ public static class CeXmlExportService
         var elemIndent = indent + "  ";
         EmitFindEntry(sb, elemIndent);
 
-        foreach (var elem in field.MapElements)
+        // [CEXML-PAD-ROWS] A padded slot is laid out as an item is, from one whose value was resolved.
+        var pads = PadSlots(field.MapCount, field.MapElements.Select(e => e.Index));
+        var padSet = new HashSet<int>(pads);
+        string padStruct = valStruct && pads.Count > 0
+            ? ResolvedStructTemplate(field.MapElements.Select(e => e.Index), dataBase, stride, valOffset) : "";
+        List<LiveFieldValue>? padObject = null;
+        string padObjectClass = "";
+        if (pads.Count > 0 && IsRawObjectPtrSlot(field.MapValueType) && _resolvedInstancesState != null)
+            foreach (var e in field.MapElements)
+            {
+                // An item whose value the noise filter drops shows no value, so it is no layout to copy.
+                if (_excludeSystemComponents && CeExportNoiseFilter.IsSystemComponent(e.ValuePtrClassName)) continue;
+                if (!string.IsNullOrEmpty(e.ValuePtrAddress)
+                    && _resolvedInstancesState.TryGetValue(e.ValuePtrAddress, out var t) && t.Count > 0)
+                { padObject = t; padObjectClass = e.ValuePtrClassName; break; }
+            }
+
+        bool outerPad = _inPadRow;   // this container may itself be inside a padded row
+        _containerItemDepth++;
+        foreach (var elem in WithPads(field.MapElements, pads))
         {
+            bool isPad = padSet.Contains(elem.Index);
+            _inPadRow = outerPad || isPad;
             // [R7-X6] The budget is checked per element here too: EmitFields only checks BETWEEN fields, so a big
             // map emitted last would otherwise run past the ceiling unflagged.
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
@@ -3709,7 +3829,8 @@ public static class CeXmlExportService
             // struct ARRAY already flattens its elements (EmitStructArrayProperty). The map group
             // already derefs Data (Offsets=[0]), so the combined offset is the live field address.
             // Gate matches the StructProperty branch in EmitFields (leaf / record), minus GAS.
-            string valStructAddr = valStruct ? AbsAddr(dataBase, elemByteOffset + valOffset) : "";
+            string valStructAddr = !valStruct ? ""
+                : isPad && padStruct.Length > 0 ? padStruct : AbsAddr(dataBase, elemByteOffset + valOffset);
             if (valStruct && _resolvedStructsState != null
                 && _resolvedStructsState.TryGetValue(valStructAddr, out var valFlatChildren)
                 && WouldFlattenLeafStruct(valFlatChildren))
@@ -3766,10 +3887,19 @@ public static class CeXmlExportService
                 EmitContainerStringLeaf(sb, fieldIndent, DecorateDesc("Key", 0, null), "+0", field.MapKeyType);
 
             // Value at +valOffset.
-            if (valStruct || IsObjectPropertyType(field.MapValueType))
+            if (isPad && padObject != null)
+            {
+                EmitDrilledPointer(sb, fieldIndent, new LiveFieldValue
+                {
+                    Name = "Value", TypeName = field.MapValueType, Offset = valOffset, Size = field.MapValueSize,
+                    PtrAddress = PadPointerKey(field, dataBase, elemByteOffset + valOffset),
+                    PtrClassName = padObjectClass,
+                }, padObject, _resolvedStructsState, _resolvedInstancesState!);
+            }
+            else if (valStruct || IsObjectPropertyType(field.MapValueType))
             {
                 var valueField = BuildElementValue("Value", field.MapValueType, valOffset, field.MapValueSize,
-                    valStruct, AbsAddr(dataBase, elemByteOffset + valOffset),
+                    valStruct, valStructAddr,
                     field.MapValueStructAddr, field.MapValueStructType,
                     elem.ValuePtrAddress, elem.ValuePtrName, elem.ValuePtrClassName);
                 EmitFields(sb, fieldIndent, new[] { valueField }, _resolvedStructsState, _resolvedInstancesState);
@@ -3790,6 +3920,8 @@ public static class CeXmlExportService
 
             EmitGroupClose(sb, elemIndent);
         }
+        _inPadRow = outerPad;
+        _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
     }
@@ -3858,13 +3990,21 @@ public static class CeXmlExportService
         // Set group: Address=+{fieldOffset}, Offsets=[0] (deref TSparseArray.Data)
         EmitGroupOpen(sb, indent, desc, $"+{CeOffset(field):X}", new[] { 0 });
         var childIndent = indent + "  ";
+        var pads = PadSlots(field.SetCount, field.SetElements.Select(e => e.Index));   // [CEXML-PAD-ROWS]
+        var padSet = new HashSet<int>(pads);
+        string padStruct = elemStruct && pads.Count > 0
+            ? ResolvedStructTemplate(field.SetElements.Select(e => e.Index), dataBase, stride, 0) : "";
         EmitFindEntry(sb, childIndent,
             !IsAssetPtrType(field.SetElemType) && (ceElem != null || IsStringProperty(field.SetElemType))
-                ? field.SetElements.Count : null);
+                ? field.SetElements.Count + pads.Count : null);
 
-        foreach (var elem in field.SetElements)
+        bool outerPad = _inPadRow;   // this container may itself be inside a padded row
+        _containerItemDepth++;
+        foreach (var elem in WithPads(field.SetElements, pads))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6], as the map loop
+            bool isPad = padSet.Contains(elem.Index);
+            _inPadRow = outerPad || isPad;
 
             int elemByteOffset = elem.Index * stride;
             // An object element's instance name is dropped (its class returns via +Type
@@ -3891,12 +4031,15 @@ public static class CeXmlExportService
                 // Struct / object element → expand via the shared EmitFields dispatch,
                 // which re-decorates bareName with the struct/class type + offset.
                 var ev = BuildElementValue(bareName, field.SetElemType, elemByteOffset, field.SetElemSize,
-                    elemStruct, AbsAddr(dataBase, elemByteOffset),
+                    elemStruct, isPad && padStruct.Length > 0
+                        ? padStruct : AbsAddr(dataBase, elemByteOffset),
                     field.SetElemStructAddr, field.SetElemStructType,
                     elem.KeyPtrAddress, elem.KeyPtrName, elem.KeyPtrClassName);
                 EmitFields(sb, childIndent, new[] { ev }, _resolvedStructsState, _resolvedInstancesState);
             }
         }
+        _inPadRow = outerPad;
+        _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
     }
@@ -3936,6 +4079,8 @@ public static class CeXmlExportService
         var rowIndent = indent + "  ";
         EmitFindEntry(sb, rowIndent);
 
+        // A table's rows are cooked data, which a save does not add to: neither they nor what they hold is padded.
+        _containerItemDepth++;
         foreach (var row in field.DataTableRowData)
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
@@ -4009,6 +4154,7 @@ public static class CeXmlExportService
 
             EmitGroupClose(sb, rowIndent);
         }
+        _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
     }
@@ -4021,7 +4167,7 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(description)}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description, ownsList: dropDownContent != null))}\"</Description>");
         // CE DropDownList: inline list on this group, or link to another group's list
         if (dropDownContent != null)
             sb.AppendLine($"{indent}  <DropDownList DisplayValueAsItem=\"1\">{dropDownContent}</DropDownList>");
@@ -4085,12 +4231,75 @@ public static class CeXmlExportService
     private static string FindScriptXml => _findScriptXml ??= EscapeXmlContent(CeFindScriptGenerator.Build());
     private static string? _findScriptXml;
 
-    /// <summary>The rows a flat TArray is written with: its items, or Copy CE Field's padded count when that is
-    /// larger (capped). The Find entry's skip counts the same rows the table shows.</summary>
-    private static int FabricatedRows(LiveFieldValue field, int walked) =>
-        FabricateActive && field.ArrayElemSize > 0
-            ? Math.Min(Math.Max(_fabricateArrayCount, walked), MaxFabricateElements)
-            : walked;
+    /// <summary>[CEXML-PAD-ROWS] Twice the smallest power of two that holds <paramref name="items"/>, at most
+    /// <see cref="MaxLiveCountRows"/>: a short container gets a few spare rows, a longer one at least as many as it
+    /// has items, until the cap leaves fewer.</summary>
+    internal static int RowsForLiveCount(int items)
+    {
+        int fits = 1;
+        while (fits < items && fits < MaxLiveCountRows) fits <<= 1;
+        return Math.Min(MaxLiveCountRows, fits * 2);
+    }
+
+    /// <summary>
+    /// [CEXML-PAD-ROWS] The slots of a container that get a fabricated row, in order: those below the target that no
+    /// item in <paramref name="held"/> holds. Empty when this container is not padded, or holds no item to lay a row
+    /// out like.
+    /// </summary>
+    /// <param name="count">The container's live item count, which Array Limit does not cut.</param>
+    /// <param name="held">The slots of the items that were read. A sparse container's last one can be past
+    /// <paramref name="count"/>, so the live count to pad from is the larger of the two.</param>
+    private static List<int> PadSlots(int count, IEnumerable<int> held)
+    {
+        var pads = new List<int>();
+        if (!FabricateActive) return pads;
+        var taken = new HashSet<int>(held);
+        if (taken.Count == 0) return pads;
+        int used = Math.Max(count, taken.Max() + 1);
+        int target = _fabricateByLiveCount ? RowsForLiveCount(used) : Math.Min(_fabricateArrayCount, MaxFabricateElements);
+        for (int i = 0; i < target; i++)
+            if (!taken.Contains(i)) pads.Add(i);
+        return pads;
+    }
+
+    /// <summary>A map's or set's items with an empty one for each padded slot there is room for, in slot order.</summary>
+    private static IEnumerable<ContainerElementValue> WithPads(List<ContainerElementValue> items, List<int> pads) =>
+        pads.Count == 0 ? items : WithPads(items, pads, e => e.Index, i => new ContainerElementValue { Index = i });
+
+    /// <summary>An array's items with an empty one for each padded slot there is room for, in slot order.</summary>
+    private static IEnumerable<ArrayElementValue> WithPads(List<ArrayElementValue> items, List<int> pads) =>
+        pads.Count == 0 ? items : WithPads(items, pads, e => e.Index, i => new ArrayElementValue { Index = i });
+
+    /// <summary>Lazy on purpose: whether there is room for a padded row depends on what was written before it.</summary>
+    private static IEnumerable<T> WithPads<T>(List<T> items, List<int> pads, Func<T, int> slotOf, Func<int, T> empty)
+    {
+        foreach (var (row, slot, isPad) in items.Select(e => (Row: e, Slot: slotOf(e), IsPad: false))
+                     .Concat(pads.Select(i => (Row: empty(i), Slot: i, IsPad: true))).OrderBy(r => r.Slot))
+            if (!isPad || !PadShareUsed()) yield return row;
+    }
+
+    /// <summary>The address, as the resolver keyed it, of the first item whose struct was resolved: a padded slot takes
+    /// its layout. Empty when none was.</summary>
+    private static string ResolvedStructTemplate(IEnumerable<int> slots, ulong dataBase, int stride, int offset)
+    {
+        if (_resolvedStructsState != null && dataBase != 0)
+            foreach (int i in slots)
+            {
+                var addr = AbsAddr(dataBase, (long)i * stride + offset);
+                if (_resolvedStructsState.TryGetValue(addr, out var fields) && fields.Count > 0) return addr;
+            }
+        return "";
+    }
+
+    /// <summary>
+    /// The identity a padded pointer slot gives the shared-object and cycle guards, which would otherwise fold the
+    /// padded slots into one another as "(shared)". Those sets live for the whole export, so it is the slot's absolute
+    /// address: an offset and an index repeat between two containers of one class. Never written to the XML.
+    /// </summary>
+    private static string PadPointerKey(LiveFieldValue container, ulong dataBase, long slotOffset) =>
+        PadKeyPrefix + (dataBase != 0 ? AbsAddr(dataBase, slotOffset) : $"{container.Offset:X}:{slotOffset:X}");
+
+    private const string PadKeyPrefix = "fab:";
 
     /// <summary>Close a group header's CheatEntries block.</summary>
     private static void EmitGroupClose(StringBuilder sb, string indent)
@@ -4110,7 +4319,7 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(description)}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description))}\"</Description>");
         if (showAsHex)
             sb.AppendLine($"{indent}  <ShowAsHex>1</ShowAsHex>");
         sb.AppendLine($"{indent}  <ShowAsSigned>0</ShowAsSigned>");
@@ -4134,7 +4343,7 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(description)}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description, ownsList: dropDownContent != null))}\"</Description>");
         // CE DropDownList: inline list content (first occurrence of this enum)
         if (dropDownContent != null)
             sb.AppendLine($"{indent}  <DropDownList DisplayValueAsItem=\"1\">{dropDownContent}</DropDownList>");
@@ -4203,7 +4412,7 @@ public static class CeXmlExportService
         int length = _ceStringLength > 0 ? _ceStringLength : 256;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(description)}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description))}\"</Description>");
         sb.AppendLine($"{indent}  <ShowAsSigned>0</ShowAsSigned>");
         EmitRowColor(sb, indent);
         sb.AppendLine($"{indent}  <VariableType>String</VariableType>");
@@ -4234,9 +4443,7 @@ public static class CeXmlExportService
     /// <summary>
     /// Emit a CE &lt;Color&gt; element for the entry currently being written, when an alternating
     /// row color is active (<see cref="_curRowColor"/>). CE colours the record's TEXT; the value
-    /// is a COLORREF hex string (BBGGRR). Set only around flattened container-element emission
-    /// (<see cref="EmitMapProperty"/> / <see cref="EmitStructArrayProperty"/>), so ordinary
-    /// (non-flattened) leaves never carry a colour.
+    /// is a COLORREF hex string (BBGGRR).
     /// </summary>
     private static void EmitRowColor(StringBuilder sb, string indent)
     {
@@ -4413,25 +4620,34 @@ public static class CeXmlExportService
         => CeTextSafety.MakeXmlSafe(s).Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     /// <summary>
-    /// Ensure a DropDownList parent Description is unique.
-    /// CE uses Description text as DropDownListLink key, so duplicates cause ambiguity.
-    /// Appends ".001", ".002" etc. suffix if the description was already used.
+    /// A Description no drop-down list owner has: this one, which is then reserved, or this one with a ".001", ".002"
+    /// etc. suffix when it is taken, in any letter case, or is a name Cheat Engine does not look up. A padded row's
+    /// record gets a numbered name no item has, and leaves the items' names free.
     /// </summary>
     private static string EnsureUniqueDropDownDesc(string desc)
     {
-        _dropDownDescriptions ??= new HashSet<string>(StringComparer.Ordinal);
-        if (_dropDownDescriptions.Add(desc))
-            return desc;  // first use — unique
+        if (_inPadRow) return $"{desc} (padded {++_padDropDownNames})";
+        _dropDownDescriptions ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!CeNamesNotLookedUp.Contains(desc) && _dropDownDescriptions.Add(desc))
+            return desc;
 
-        // Collision: append suffix .001, .002, ...
-        for (int i = 1; i < 1000; i++)
-        {
-            var suffixed = $"{desc}.{i:D3}";
-            if (_dropDownDescriptions.Add(suffixed))
-                return suffixed;
-        }
-        return desc;  // fallback (should never happen)
+        _dropDownSuffixes ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        _dropDownSuffixes.TryGetValue(desc, out int last);
+        string suffixed;
+        do suffixed = $"{desc}.{++last:D3}"; while (!_dropDownDescriptions.Add(suffixed));
+        _dropDownSuffixes[desc] = last;
+        return suffixed;
     }
+
+    /// <summary>
+    /// [CEXML-DROPDOWN-SELF-LINK] The Description a record is written with: its own, or one with a suffix when a
+    /// drop-down list owner has it. Cheat Engine finds a link's target by Description and the last record of a name
+    /// answers, so a record that repeats an owner's name takes every link to that list, its own included, and the
+    /// values show as numbers. A record written with a list of its own keeps the name it is given: the caller has
+    /// settled that one.
+    /// </summary>
+    private static string RowDescription(string desc, bool ownsList = false) =>
+        !ownsList && _dropDownDescriptions?.Contains(desc) == true ? EnsureUniqueDropDownDesc(desc) : desc;
 
     /// <summary>
     /// Emit a navigable field as a group placeholder (no resolved children available).

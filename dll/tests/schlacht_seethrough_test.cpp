@@ -4770,11 +4770,10 @@ static void Blocks_G4() {
         const size_t log1 = FxLogMark();
         const int32_t rc = Schlacht::SetEnabled(true, kClientA);
         const auto s5 = FxStatus(kClientA);
-        check("OBS-O05 (pin) an enable under a shutdown: -3 as 'KismetSystemLibrary::LineTraceSingle not found' (the "
-              "object walk aborts) -- restoreAbandoned cleared, still off, nothing claimed, the record {WallD} kept",
-              rc == Schlacht::STR_ERR_REFLECTION && FxLogCount(g4::kRefusedNoTrace, 'W', cat, log1) == 1 &&
-                  !s5.restoreAbandoned && !s5.active && s5.state == Schlacht::STR_ERR_REFLECTION && s5.claims == 0 &&
-                  FxRecordNow() == FxSet({D}),
+        check("SD.05b an enable under a shutdown is refused before it walks anything: STR_ERR_NOT_INIT, off, nothing "
+              "claimed, and WallD still in the record and still reported as left hidden",
+              rc == Schlacht::STR_ERR_NOT_INIT && FxLogCount(g4::kRefusedNoTrace, 'W', cat, log1) == 0 &&
+                  s5.restoreAbandoned && !s5.active && s5.claims == 0 && FxRecordNow() == FxSet({D}),
               "rc=" + FxS(rc) + " " + FxStatusStr(s5) + FxLogDump(log1));
     }
     {
@@ -4808,6 +4807,22 @@ static void Blocks_G4() {
               on == 1 && off == 0 && held && stopAsked && FxLogPrefix(g4::kShutdownEndedPrefix, 0, cat, log0) == 0 &&
                   !st.restoreAbandoned && !st.restorePending && FxRecordNow() == FxSet({A}),
               FxStatusStr(st) + FxLogDump(log0));
+    }
+    // [REENABLE-HOLDS-NO-WORKER-2026-12-22] ON during a shutdown would be a See-through that is on with no worker: listed,
+    // hiding nothing, and answering "already on" to every ON after a restart.
+    {
+        Tot::ResetShutdown();
+        FxReset();
+        g_responsive.store(true);
+        Tot::RequestShutdown();
+        const int32_t on = Schlacht::SetEnabled(true, Schlacht::kOwnerCe);
+        const auto st = FxStatus();
+        check("SD.06 ⭐ an ON during a shutdown is refused: STR_ERR_NOT_INIT, off, claimed by nobody",
+              on == Schlacht::STR_ERR_NOT_INIT && !st.active && st.claims == 0, FxStatusStr(st));
+        Tot::ResetShutdown();
+        const int32_t again = FxEnableSync();
+        check("SD.06 after a restart the same ON works", again == 1 && FxStatus().active, FxStatusStr(FxStatus()));
+        FxReset();
     }
     Tot::ResetShutdown();
 }
