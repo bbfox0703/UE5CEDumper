@@ -118,6 +118,12 @@ public static class CeXmlExportService
     /// a longer container gets only the items it has.</summary>
     internal const int MaxLiveCountRows = 512;
 
+    /// <summary>[CEXML-PAD-ROWS] A padded row is being written. The objects its layout points at belong to the item it
+    /// was copied from, so it neither opens them nor counts them as written while the shared-object rule is on: a free
+    /// slot can come before that item, which would then read "(shared)" itself.</summary>
+    [ThreadStatic]
+    private static bool _inPadRow;
+
     /// <summary>How many containers' item rows are being written. Above 0 a container is one inside an item.</summary>
     [ThreadStatic]
     private static int _containerItemDepth;
@@ -1294,6 +1300,7 @@ public static class CeXmlExportService
         _fabricateArrayCount = fabricateArrayCount;
         _fabricateByLiveCount = fabricateByLiveCount;
         _containerItemDepth = 0;
+        _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
         _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
@@ -1442,6 +1449,7 @@ public static class CeXmlExportService
         _fabricateArrayCount = fabricateArrayCount;
         _fabricateByLiveCount = fabricateByLiveCount;
         _containerItemDepth = 0;
+        _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
         _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
@@ -1601,6 +1609,7 @@ public static class CeXmlExportService
         _fabricateArrayCount = fabricateArrayCount;
         _fabricateByLiveCount = fabricateByLiveCount;
         _containerItemDepth = 0;
+        _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
         _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
@@ -2627,7 +2636,8 @@ public static class CeXmlExportService
         // below, so a cycle/depth-elided first hit doesn't suppress a later full expansion.
         bool dedupTrack = _dedupShared && !string.IsNullOrEmpty(field.PtrAddress)
                           && field.PtrAddress != "0x0";
-        if (dedupTrack && _emittedInstances != null
+        bool itemsObject = _inPadRow && !field.PtrAddress.StartsWith(PadKeyPrefix, StringComparison.Ordinal);
+        if (dedupTrack && !itemsObject && _emittedInstances != null
             && _emittedInstances.Contains(field.PtrAddress))
         {
             EmitLeaf(sb, indent,
@@ -2668,6 +2678,15 @@ public static class CeXmlExportService
         if (_collapseLeafPointers && children.Count == 1 && IsTerminalLeafField(children[0]))
         {
             EmitOneDerefLeaf(sb, indent, field, children[0]);
+            return;
+        }
+
+        if (dedupTrack && itemsObject)
+        {
+            EmitLeaf(sb, indent,
+                DecorateDesc(field.Name, field.Offset, field.PtrClassName) + " (padded row, not opened)",
+                new CeFieldInfo("8 Bytes", ShowAsHex: true),
+                $"+{CeOffset(field):X}", null);
             return;
         }
 
@@ -2981,7 +3000,8 @@ public static class CeXmlExportService
 
             if (field.ArrayElements is { Count: > 0 })
             {
-                foreach (var elem in field.ArrayElements)
+                foreach (var elem in WithPads(field.ArrayElements,
+                             PadSlots(field.ArrayCount, field.ArrayElements.Select(e => e.Index))))
                 {
                     if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
                     int elemByteOffset = elem.Index * field.ArrayElemSize;
@@ -3055,20 +3075,13 @@ public static class CeXmlExportService
             var strIndent = indent + "  ";
             var padsStr = PadSlots(field.ArrayCount, field.ArrayElements.Select(e => e.Index));
             EmitFindEntry(sb, strIndent, field.ArrayElements.Count + padsStr.Count);
-            foreach (var elem in field.ArrayElements)
+            // Copy CE Field's padded rows read past-the-end headers (CE shows unknowns) until the
+            // game grows the array.
+            foreach (var elem in WithPads(field.ArrayElements, padsStr))
             {
                 if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
                 int elemByteOffset = elem.Index * field.ArrayElemSize;
                 EmitContainerStringLeaf(sb, strIndent, DecorateDesc($"[{elem.Index}]", elemByteOffset, null),
-                    $"+{elemByteOffset:X}", field.ArrayInnerType);
-            }
-            // Copy CE Field's fabricated tail, by the generic path's rule below: these rows
-            // read past-the-end headers (CE shows unknowns) until the game grows the array.
-            foreach (int i in padsStr)
-            {
-                if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
-                int elemByteOffset = i * field.ArrayElemSize;
-                EmitContainerStringLeaf(sb, strIndent, DecorateDesc($"[{i}]", elemByteOffset, null),
                     $"+{elemByteOffset:X}", field.ArrayInnerType);
             }
             EmitGroupClose(sb, indent);
@@ -3181,7 +3194,9 @@ public static class CeXmlExportService
 
         // Fabricate (Copy CE Field): scalar arrays and all-null object arrays (which reach
         // this generic path — no resolved element to drill) get extra element leaves past
-        // the live Num so the CE table has rows for values a later save will hold.
+        // the live Num so the CE table has rows for values a later save will hold. The
+        // group already deref'd TArray.Data, so these auto-follow a realloc; they read
+        // past-the-end memory (harmless, CE shows unknowns) until the game grows the array.
         var padsLeaf = field.ArrayElemSize > 0
             ? PadSlots(field.ArrayCount, field.ArrayElements.Select(e => e.Index)) : new List<int>();
         EmitFindEntry(sb, childIndent, field.ArrayElements.Count + padsLeaf.Count);
@@ -3189,7 +3204,7 @@ public static class CeXmlExportService
         // [A4-DELEGATE-ARRAY-PAD] 0 but for a TArray<FScriptDelegate> on a checked build: its element leaf (the
         // FWeakObjectPtr) starts past the detector. The description keeps the element's own offset.
         int elemPad = ElemDelegatePad(field);
-        foreach (var elem in field.ArrayElements)
+        foreach (var elem in WithPads(field.ArrayElements, padsLeaf))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
 
@@ -3215,21 +3230,6 @@ public static class CeXmlExportService
                 EmitLeaf(sb, childIndent, elemDesc, ceElem,
                     $"+{elemByteOffset + elemPad:X}", null);
             }
-        }
-
-        // Fabricated tail: element leaves at +i*ElemSize. The
-        // group already deref'd TArray.Data, so these auto-follow a realloc; they read
-        // past-the-end memory (harmless, CE shows unknowns) until the game grows the array.
-        foreach (int i in padsLeaf)
-        {
-            if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
-            int elemByteOffset = i * field.ArrayElemSize;
-            var elemDesc = DecorateDesc($"[{i}]", elemByteOffset, null);
-            if (dropDownLinkTarget != null)
-                EmitLeaf(sb, childIndent, elemDesc, ceElem, $"+{elemByteOffset + elemPad:X}", null,
-                    dropDownListLink: dropDownLinkTarget);
-            else
-                EmitLeaf(sb, childIndent, elemDesc, ceElem, $"+{elemByteOffset + elemPad:X}", null);
         }
 
         EmitGroupClose(sb, indent);
@@ -3323,8 +3323,10 @@ public static class CeXmlExportService
                     PtrAddress = PadPointerKey(field, arrDataBase, elemByteOffset),
                     PtrClassName = templateClass ?? elem?.PtrClassName ?? "",
                 };
+                _inPadRow = true;
                 EmitDrilledPointer(sb, elemIndent, synth, template,
                     _resolvedStructsState, _resolvedInstancesState!);
+                _inPadRow = false;
                 continue;
             }
 
@@ -3389,7 +3391,8 @@ public static class CeXmlExportService
         var ceWeakPtr  = new CeFieldInfo("8 Bytes", ShowAsHex: true);
         var ceFNameIdx = new CeFieldInfo("4 Bytes");
 
-        foreach (var elem in field.ArrayElements ?? new List<ArrayElementValue>())
+        var softItems = field.ArrayElements ?? new List<ArrayElementValue>();
+        foreach (var elem in WithPads(softItems, PadSlots(field.ArrayCount, softItems.Select(e => e.Index))))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6], as the map loop
 
@@ -3469,7 +3472,7 @@ public static class CeXmlExportService
         var elemIndent = indent + "  ";
         EmitFindEntry(sb, elemIndent);
 
-        foreach (var elem in field.ArrayElements!)
+        foreach (var elem in WithPads(field.ArrayElements!, PadSlots(field.ArrayCount, field.ArrayElements!.Select(e => e.Index))))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6], as the soft loop
 
@@ -3514,17 +3517,21 @@ public static class CeXmlExportService
                               && !string.IsNullOrEmpty(field.ArrayStructClassAddr)
                               && _resolvedStructsState != null;
 
-        // Before the rows: what they hold is not padded, and _containerItemDepth says so.
-        // Rich re-walked template only; the shallow struct-array preview isn't fabricated.
-        string templateAddr = FabricateActive && field.ArrayElemSize > 0 && canResolveElem
-            ? ResolvedStructTemplate(field.ArrayElements!.Select(e => e.Index), arrDataBase, field.ArrayElemSize, 0) : "";
-        var padsStruct = templateAddr.Length > 0
+        // Fabricate (Copy CE Field): a padded row is laid out as an item is, from one the resolver
+        // re-walked, or else from the walk's own sub-fields, which is all an item has at Drill
+        // Depth 0. Before the rows: what they hold is not padded, and _containerItemDepth says so.
+        var pads = field.ArrayElemSize > 0
             ? PadSlots(field.ArrayCount, field.ArrayElements!.Select(e => e.Index)) : new List<int>();
+        var padSet = new HashSet<int>(pads);
+        string padStruct = canResolveElem && pads.Count > 0
+            ? ResolvedStructTemplate(field.ArrayElements!.Select(e => e.Index), arrDataBase, field.ArrayElemSize, 0) : "";
+        var padFields = field.ArrayElements!.Select(e => e.StructFields).FirstOrDefault(f => f is { Count: > 0 });
 
         _containerItemDepth++;
-        foreach (var elem in field.ArrayElements!)
+        foreach (var elem in WithPads(field.ArrayElements!, pads))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
+            _inPadRow = padSet.Contains(elem.Index);
 
             int elemByteOffset = elem.Index * field.ArrayElemSize;
             // Bare index for the synth field (EmitResolvedStruct re-decorates it via
@@ -3534,8 +3541,11 @@ public static class CeXmlExportService
 
             // Prefer a full re-walk of the element struct (nested structs/maps expand)
             // when the resolver walked it; fall back to the shallow per-element preview.
-            string elemStructAddr = canResolveElem
-                ? AbsAddr(arrDataBase, (long)elem.Index * field.ArrayElemSize) : "";
+            // A padded row's address only keys the layout it copies: it is never written, and the
+            // row's own place is its Offset.
+            string elemStructAddr = !canResolveElem ? ""
+                : _inPadRow && padStruct.Length > 0 ? padStruct
+                : AbsAddr(arrDataBase, (long)elem.Index * field.ArrayElemSize);
             if (canResolveElem
                 && _resolvedStructsState!.TryGetValue(elemStructAddr, out var rs) && rs.Count > 0)
             {
@@ -3553,13 +3563,13 @@ public static class CeXmlExportService
                 continue;
             }
 
-            if (elem.StructFields is { Count: > 0 })
+            if ((_inPadRow ? padFields : elem.StructFields) is { Count: > 0 } subFields)
             {
                 // Element group: inline offset from Data pointer
                 EmitGroupOpen(sb, elemIndent, elemDesc, $"+{elemByteOffset:X}", null);
                 var fieldIndent = elemIndent + "  ";
 
-                foreach (var sf in elem.StructFields)
+                foreach (var sf in subFields)
                 {
                     // [W5-CEXML-FSTRING] A string member is a CE String, not a placeholder folder.
                     if (IsStringProperty(sf.TypeName))
@@ -3602,25 +3612,7 @@ public static class CeXmlExportService
             }
         }
 
-        // Fabricate (Copy CE Field): extend a struct array past Num
-        // by replicating a resolved element's field layout at each new +i*ElemSize. Struct
-        // arrays are dense (every walked slot resolves), so this is pure extend — no null slots
-        // to fill.
-        foreach (int i in padsStruct)
-        {
-            if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
-            int elemByteOffset = i * field.ArrayElemSize;
-            // StructDataAddr = the template's addr (keys the resolved layout, never
-            // emitted); Offset = i*ElemSize places the group at the fabricated slot.
-            var sv = new LiveFieldValue
-            {
-                Name = $"[{i}]", TypeName = "StructProperty", Offset = elemByteOffset,
-                StructDataAddr = templateAddr, StructClassAddr = field.ArrayStructClassAddr,
-                StructTypeName = field.ArrayStructType,
-            };
-            _curRowColor = null;
-            EmitFields(sb, elemIndent, new[] { sv }, _resolvedStructsState, _resolvedInstancesState);
-        }
+        _inPadRow = false;
         _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
@@ -3721,7 +3713,7 @@ public static class CeXmlExportService
         _containerItemDepth++;
         foreach (var elem in WithPads(field.MapElements, pads))
         {
-            bool isPad = padSet.Contains(elem.Index);
+            _inPadRow = padSet.Contains(elem.Index);
             // [R7-X6] The budget is checked per element here too: EmitFields only checks BETWEEN fields, so a big
             // map emitted last would otherwise run past the ceiling unflagged.
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
@@ -3736,7 +3728,7 @@ public static class CeXmlExportService
             // already derefs Data (Offsets=[0]), so the combined offset is the live field address.
             // Gate matches the StructProperty branch in EmitFields (leaf / record), minus GAS.
             string valStructAddr = !valStruct ? ""
-                : isPad && padStruct.Length > 0 ? padStruct : AbsAddr(dataBase, elemByteOffset + valOffset);
+                : _inPadRow && padStruct.Length > 0 ? padStruct : AbsAddr(dataBase, elemByteOffset + valOffset);
             if (valStruct && _resolvedStructsState != null
                 && _resolvedStructsState.TryGetValue(valStructAddr, out var valFlatChildren)
                 && WouldFlattenLeafStruct(valFlatChildren))
@@ -3793,7 +3785,7 @@ public static class CeXmlExportService
                 EmitContainerStringLeaf(sb, fieldIndent, DecorateDesc("Key", 0, null), "+0", field.MapKeyType);
 
             // Value at +valOffset.
-            if (isPad && padObject != null)
+            if (_inPadRow && padObject != null)
             {
                 EmitDrilledPointer(sb, fieldIndent, new LiveFieldValue
                 {
@@ -3826,6 +3818,7 @@ public static class CeXmlExportService
 
             EmitGroupClose(sb, elemIndent);
         }
+        _inPadRow = false;
         _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
@@ -3907,6 +3900,7 @@ public static class CeXmlExportService
         foreach (var elem in WithPads(field.SetElements, pads))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6], as the map loop
+            _inPadRow = padSet.Contains(elem.Index);
 
             int elemByteOffset = elem.Index * stride;
             // An object element's instance name is dropped (its class returns via +Type
@@ -3933,13 +3927,14 @@ public static class CeXmlExportService
                 // Struct / object element → expand via the shared EmitFields dispatch,
                 // which re-decorates bareName with the struct/class type + offset.
                 var ev = BuildElementValue(bareName, field.SetElemType, elemByteOffset, field.SetElemSize,
-                    elemStruct, padSet.Contains(elem.Index) && padStruct.Length > 0
+                    elemStruct, _inPadRow && padStruct.Length > 0
                         ? padStruct : AbsAddr(dataBase, elemByteOffset),
                     field.SetElemStructAddr, field.SetElemStructType,
                     elem.KeyPtrAddress, elem.KeyPtrName, elem.KeyPtrClassName);
                 EmitFields(sb, childIndent, new[] { ev }, _resolvedStructsState, _resolvedInstancesState);
             }
         }
+        _inPadRow = false;
         _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
@@ -4144,7 +4139,8 @@ public static class CeXmlExportService
 
     /// <summary>
     /// [CEXML-PAD-ROWS] The slots of a container that get a fabricated row, in order: those below the target that no
-    /// item in <paramref name="held"/> holds. Empty when this container is not padded.
+    /// item in <paramref name="held"/> holds. Empty when this container is not padded, or holds no item to lay a row
+    /// out like.
     /// </summary>
     /// <param name="count">The container's live item count, which Array Limit does not cut.</param>
     /// <param name="held">The slots of the items that were read. A sparse container's last one can be past
@@ -4154,7 +4150,8 @@ public static class CeXmlExportService
         var pads = new List<int>();
         if (!FabricateActive) return pads;
         var taken = new HashSet<int>(held);
-        int used = Math.Max(count, taken.Count > 0 ? taken.Max() + 1 : 0);
+        if (taken.Count == 0) return pads;
+        int used = Math.Max(count, taken.Max() + 1);
         int target = _fabricateByLiveCount ? RowsForLiveCount(used) : Math.Min(_fabricateArrayCount, MaxFabricateElements);
         for (int i = 0; i < target; i++)
             if (!taken.Contains(i)) pads.Add(i);
@@ -4164,6 +4161,10 @@ public static class CeXmlExportService
     /// <summary>A map's or set's items with an empty one for each padded slot, in slot order.</summary>
     private static IEnumerable<ContainerElementValue> WithPads(List<ContainerElementValue> items, List<int> pads) =>
         pads.Count == 0 ? items : items.Concat(pads.Select(i => new ContainerElementValue { Index = i })).OrderBy(e => e.Index);
+
+    /// <summary>An array's items with an empty one for each padded slot, in slot order.</summary>
+    private static IEnumerable<ArrayElementValue> WithPads(List<ArrayElementValue> items, List<int> pads) =>
+        pads.Count == 0 ? items : items.Concat(pads.Select(i => new ArrayElementValue { Index = i })).OrderBy(e => e.Index);
 
     /// <summary>The address, as the resolver keyed it, of the first item whose struct was resolved: a padded slot takes
     /// its layout. Empty when none was.</summary>
@@ -4184,7 +4185,9 @@ public static class CeXmlExportService
     /// address: an offset and an index repeat between two containers of one class. Never written to the XML.
     /// </summary>
     private static string PadPointerKey(LiveFieldValue container, ulong dataBase, long slotOffset) =>
-        dataBase != 0 ? $"fab:{AbsAddr(dataBase, slotOffset)}" : $"fab:{container.Offset:X}:{slotOffset:X}";
+        PadKeyPrefix + (dataBase != 0 ? AbsAddr(dataBase, slotOffset) : $"{container.Offset:X}:{slotOffset:X}");
+
+    private const string PadKeyPrefix = "fab:";
 
     /// <summary>Close a group header's CheatEntries block.</summary>
     private static void EmitGroupClose(StringBuilder sb, string indent)

@@ -234,6 +234,7 @@
                             Minimum="0" Maximum="12"
                             TickFrequency="1" IsSnapToTickEnabled="True"
                             IsEnabled="{Binding !FabricateByLiveCount}"
+                            ToolTip.ShowOnDisabled="True"
                             ToolTip.Tip="{StaticResource str.Tip.Fabricate}"/>
                     <CheckBox Content="{StaticResource str.Toolbar.FabricateByLive}"
                               IsChecked="{Binding FabricateByLiveCount}"

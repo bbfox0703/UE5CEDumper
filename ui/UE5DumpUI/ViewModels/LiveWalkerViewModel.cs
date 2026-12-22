@@ -361,9 +361,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// master; passed to CE XML export.</summary>
     public int CeFindSkipFlatUpTo { get; set; } = CeXmlExportService.CeFindSkipFlatUpToDefault;
 
-    /// <summary>Copy CE Field array fabricate count (0 = off). When &gt; 0, Copy CE Field on a
-    /// selected TArray pads it to this many element rows using a resolved element's layout.
-    /// Seeded from the toolbar master; passed ONLY to the Copy CE Field export (not Copy CE XML).</summary>
+    /// <summary>Copy CE Field fabricate count (0 = off). When &gt; 0, Copy CE Field pads a
+    /// selected container to this many rows, each laid out like an item it holds, unless
+    /// <see cref="FabricateByLiveCount"/> is on. Seeded from the toolbar master; passed ONLY to the Copy CE Field export (not Copy CE XML).</summary>
     public int FabricateArrayCount { get; set; }
 
     /// <summary>[CEXML-PAD-ROWS] Copy CE Field pads each container by its own item count instead of to
@@ -2462,6 +2462,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 SoftArrayFNameSize = containerField.SoftArrayFNameSize,
                 SoftArrayIsTopLevelAssetPath = containerField.SoftArrayIsTopLevelAssetPath,
                 SoftArrayPathOffset = containerField.SoftArrayPathOffset,
+                DelegatePad = containerField.DelegatePad,
+                ArrayElemDelegatePad = containerField.ArrayElemDelegatePad,   // [A4-DELEGATE-ARRAY-PAD]
                 ArrayElements = containerField.ArrayElements.Where(e => indices.Contains(e.Index)).ToList(),
                 ArrayEnumAddr = containerField.ArrayEnumAddr,
                 ArrayEnumEntries = containerField.ArrayEnumEntries,
@@ -5991,9 +5993,11 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 _log.Info("CEFieldXML: AOB requested but root is not GWorld — falling back to direct address");
 
             // [COPYFIELD-CHOSEN-ITEMS] Items chosen out of a container are copied alone: a padded row at another slot
-            // would be an item the user left out, not room for a new one.
-            int padRows = elementsChosen ? 0 : FabricateArrayCount;
-            bool padByLiveCount = !elementsChosen && FabricateByLiveCount;
+            // would be an item the user left out, not room for a new one. A struct array's chosen items are written as
+            // structs of their own, where the generator would take what they hold for a selected container.
+            bool pad = !elementsChosen && !isStructElementSelection;
+            int padRows = pad ? FabricateArrayCount : 0;
+            bool padByLiveCount = pad && FabricateByLiveCount;
 
             StatusText = "Generating CE Field XML...";
             _enumNamesFailed |= latchSeen.Value;
