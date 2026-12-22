@@ -22,6 +22,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>   // getenv_s: the AddressSanitizer build's negative control
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -311,7 +312,13 @@ Genau::ReplaceResult ReplaceDecoyGObjects(uintptr_t published, const std::vector
 bool CheckAndRecoverGWorld(const char* who) { Call("gworld check %s", who); return true; }
 }  // namespace FrierenInit
 namespace FrierenInvoke {
-bool PrepareObjectParams(uintptr_t, uint8_t*, size_t, bool, std::string& why) { why = g_paramRefusal; return why.empty(); }
+bool PrepareObjectParams(uintptr_t fn, uint8_t* params, size_t size, bool, std::string& why) {
+    int32_t first = 0;
+    if (params && size >= 4) memcpy(&first, params, 4);
+    Call("prepare %s, first %d", Ubel::GetName(fn).c_str(), first);
+    why = g_paramRefusal;
+    return why.empty();
+}
 }  // namespace FrierenInvoke
 
 // ── the fakes: Stark ────────────────────────────────────────────────────────────────────────────────────────────
@@ -2004,11 +2011,15 @@ static void Build() {
     Put32(pairs, 16, FName("EColor::Green")); PutP(pairs, 24, 5);
     PutP(eColor, DynOff::UENUM_NAMES, pairs); Put32(eColor, DynOff::UENUM_NAMES + 8, 2); Put32(eColor, DynOff::UENUM_NAMES + 12, 2);
 
+    const uintptr_t eEmpty = g.Add("EEmpty", Obj(metaEnum, "EEmpty", game));   // an enum whose names nobody can read
+
     const uintptr_t sStats = g.Add("StatSet", Obj(g_metaStruct, "StatSet", game));
     PutP(sStats, DynOff::USTRUCT_CHILDPROPS, Props({ { "FloatProperty", "Mana", 0, 4 }, { "IntProperty", "Rank", 4, 4 } }));
     Put32(sStats, DynOff::USTRUCT_PROPSSIZE, 8);
 
-    const uintptr_t cComp = g.Add("ActorComponent", Class("ActorComponent", cObject, 0, 0x30, engine));
+    const uintptr_t cComp = g.Add("ActorComponent", Class("ActorComponent", cObject, Props({ { "BoolProperty", "bActive", 0x30, 1 } }), 0x38, engine));
+    const uint8_t native[4] = { 1, 0, 1, 0xFF };
+    memcpy(B(g_field["bActive"]) + DynOff::FBOOLPROP_FIELDSIZE, native, 4);
     const uintptr_t cActor = g.Add("Actor", Class("Actor", cObject, Props({ { "FloatProperty", "Health", 0x30, 4, 5 },
                                                                             { "BoolProperty", "bHidden", 0x34, 1 },
                                                                             { "ObjectProperty", "Owner", 0x38, 8 } }), 0x40, engine));
@@ -2039,6 +2050,22 @@ static void Build() {
     PutP(g_field["Giver"], DynOff::FSTRUCTPROP_STRUCT, cActor);
     g.Add("Rename", Func("Rename", cHero, 0x04000401, Props({ { "StrProperty", "NewTitle", 0, 16, 0x80 }, { "StrProperty", "OldTitle", 16, 16, 0x180 } }), 2, 32));
     g.Add("Helper", Func("Helper", cHero, 0x04002401));
+    const uintptr_t sLatent = g.Add("LatentActionInfo", Obj(g_metaStruct, "LatentActionInfo", engine));
+    PutP(sLatent, DynOff::USTRUCT_CHILDPROPS, Props({ { "IntProperty", "Linkage", 0, 4 } }));
+    Put32(sLatent, DynOff::USTRUCT_PROPSSIZE, 4);
+    g.Add("Delay", Func("Delay", cComp, 0x04000401, Props({ { "StructProperty", "LatentInfo", 0, 4, 0x80 } }), 1, 4));
+    PutP(g_field["LatentInfo"], DynOff::FSTRUCTPROP_STRUCT, sLatent);
+    g.Add("CallByName", Func("CallByName", cComp, 0x04000401, Props({ { "StrProperty", "FunctionName", 0, 16, 0x80 } }), 1, 16));
+    g.Add("EventGraph", Func("EventGraph", cComp, 0x04000401 | Voll::FUNC_FLAG_UBERGRAPH, Props({ { "IntProperty", "EntryPoint", 0, 4, 0x80 } }), 1, 4));
+
+    // An interface the hero implements, and a class with a default object and nothing alive.
+    const uintptr_t iTalker = g.Add("Talker", Class("Talker", cObject, 0, 0x28, engine));
+    g.Add("Talk", Func("Talk", iTalker, 0x04000401));
+    const uintptr_t ifaces = Blob(0x10);
+    PutP(ifaces, 0, iTalker);
+    PutP(cHero, 0xC0, ifaces); Put32(cHero, 0xC8, 1); Put32(cHero, 0xCC, 1);
+    const uintptr_t cBoss = g.Add("BP_Boss_C", Class("BP_Boss_C", cActor, 0, 0x40, game));
+    g.Add("Default__BP_Boss_C", Obj(cBoss, "Default__BP_Boss_C", game, Grimoire::RF_CLASS_DEFAULT_OBJECT));
 
     const uintptr_t cLevel = g.Add("Level", Class("Level", cObject, 0, 0x40, engine));
     const uintptr_t cWorld = g.Add("World", Class("World", cObject, Props({ { "ObjectProperty", "PersistentLevel", 0x30, 8 } }), 0x40, engine));
@@ -2063,10 +2090,12 @@ static void Build() {
     PutP(g["Hero0"], 0x50, mover);
     PutP(mover, DynOff::UOBJECT_OUTER, g["Hero0"]);
     PutP(g["Hero1"], 0x38, g["Hero0"]);
-    // A data table: { Price int, Label string, Icon object, Tint EColor } a row; row 1 was removed, "Key" has no data.
+    // A data table: { Price int, Label string, Icon object, Tint EColor, Kind EEmpty } a row; row 1 was removed, "Key" has no data.
     const uintptr_t sRow = g.Add("ItemRow", Obj(g_metaStruct, "ItemRow", game));
     PutP(sRow, DynOff::USTRUCT_CHILDPROPS, Props({ { "IntProperty", "Price", 0, 4 }, { "StrProperty", "Label", 8, 16 },
-                                                   { "ObjectProperty", "Icon", 0x18, 8 }, { "EnumProperty", "Tint", 0x20, 1 } }));
+                                                   { "ObjectProperty", "Icon", 0x18, 8 }, { "EnumProperty", "Tint", 0x20, 1 },
+                                                   { "EnumProperty", "Kind", 0x21, 1 } }));
+    PutP(g_field["Kind"], DynOff::FENUMPROP_ENUM, eEmpty);
     PutP(g_field["Tint"], DynOff::FENUMPROP_ENUM, eColor);
     PutP(g_field["Icon"], DynOff::FSTRUCTPROP_STRUCT, cActor);
     Put32(sRow, DynOff::USTRUCT_PROPSSIZE, 0x28);
@@ -2185,7 +2214,18 @@ static void Classes() {
     r = c.Ask("walk_class", { { "addr", "0xDEAD0000" } });
     check("CLASS.06 an address that is no object is not walked", Err(r).rfind("Not a live class at 0xDEAD0000", 0) == 0, r.dump());
     r = c.Ask("walk_class", { { "addr", Hex(g["Hero0"]) } });
-    check("CLASS.07 an object that is no class is named", Err(r).find("it holds Hero0 (BP_Hero_C)") != std::string::npos, r.dump());
+    check("CLASS.07 an object that is no class is named, and what would do is said", Err(r).find("it holds Hero0 (BP_Hero_C)") != std::string::npos
+          && Err(r).find("walk_class reads a class, a struct or a function") != std::string::npos && Err(r).find("level travel") == std::string::npos, r.dump());
+    // A class walked before the game freed it: its old fields are still remembered here, and are not given.
+    const std::string level = Hex(g["Level"]);
+    check("CLASS.27 a class that is gone is not answered from memory", Ok(c.Ask("walk_class", { { "addr", level } })) && [&] {
+        const int32_t slot = Ubel::GetIndex(g["Level"]);
+        const uintptr_t was = g["Level"];
+        memset(g.objects.items.get() + slot * 24, 0, 8);
+        const std::string e = Err(c.Ask("walk_class", { { "addr", level } }));
+        memcpy(g.objects.items.get() + slot * 24, &was, 8);
+        return e;
+    }().rfind("Not a live class at " + level, 0) == 0);
 
     r = c.Ask("walk_class_batch", { { "addrs", { hero, actor } } });
     check("CLASS.08 several at once, each as it is alone", Get(r, "/count", 0) == 2 && r["classes"][0] == one && Str(r, "/classes/1/name") == "Actor", Body(r).dump());
@@ -2199,12 +2239,15 @@ static void Classes() {
     check("CLASS.11 an empty list is an empty answer", Ok(r) && Get(r, "/count", -1) == 0);
 
     r = c.Ask("list_enums");
-    check("CLASS.12 the enums and their entries", Get(r, "/count", 0) == 1 && Str(r, "/enums/0/name") == "EColor" && Str(r, "/enums/0/addr") == Hex(g["EColor"])
+    check("CLASS.12 the enums and their entries", Get(r, "/count", 0) == 2 && Len(r["enums"][1], "entries") == 0 && Str(r, "/enums/0/name") == "EColor" && Str(r, "/enums/0/addr") == Hex(g["EColor"])
           && Str(r, "/enums/0/full_path") == "//Game/Hero/EColor" && Str(r, "/enums/0/entries/1/n") == "EColor::Green" && Get(r, "/enums/0/entries/1/v", 0) == 5
           && !Has(r, "truncated") && !Has(r, "enum_names_failed"), Body(r).dump());
     DynOff::bUEnumNamesFailed.store(true);
     check("CLASS.13 ...and why they are empty when their names were never found", Get(c.Ask("list_enums"), "/enum_names_failed", false)
-          && Get(c.Ask("walk_instance", { { "addr", Hex(g["Hero0"]) } }), "/enum_names_failed", false));
+          && Get(c.Ask("walk_instance", { { "addr", Hex(g["Hero0"]) } }), "/enum_names_failed", false)
+          && Get(c.Ask("walk_instance", { { "addr", Hex(g["Hero0"]) }, { "lean", true } }), "/enum_names_failed", false)
+          && Get(c.Ask("walk_instance_batch", { { "items", { { { "addr", Hex(g["Hero0"]) }, { "lean", true } } } } }), "/instances/0/enum_names_failed", false)
+          && Get(c.Ask("walk_datatable_rows", { { "addr", Hex(g["Shop"]) } }), "/enum_names_failed", false));
     DynOff::bUEnumNamesFailed.store(false);
 
     r = c.Ask("walk_functions", { { "addr", hero } });
@@ -2219,6 +2262,9 @@ static void Classes() {
     p = fn["params"][2];
     check("CLASS.17 ...and what comes back", p.value("out", false) && p.value("ret", false) && p.value("offset", 0) == 16, p.dump());
     check("CLASS.18 no address", Err(c.Ask("walk_functions")) == "Missing addr");
+    r = c.Ask("walk_functions", { { "addr", hero }, { "include_interfaces", true } });
+    check("CLASS.28 ...and its interfaces' when asked, each named", Get(r, "/count", 0) == 4 && RowOf(r["functions"], "name", "Talk").value("interface", "") == "Talker"
+          && !Has(RowOf(r["functions"], "name", "GiveGold"), "interface"), Body(r).dump());
 
     r = c.Ask("list_classes", { { "game_only", true } });
     json row = RowOf(r["classes"], "class_name", "BP_Hero_C");
@@ -2267,10 +2313,12 @@ static void Properties() {
           && !Get(r, "/truncated", true) && !Get(r, "/aborted", true), Body(r).dump());
     r = c.Ask("search_properties", { { "query", "h" }, { "game_only", false } });
     row = RowOf(r["results"], "prop_name", "Health");
-    check("PROP.02 an inherited field once, under the class that has it", row.value("class_name", "") == "Actor" && row.value("inherited_by_count", 0) == 1
+    check("PROP.02 an inherited field once, under the class that has it", row.value("class_name", "") == "Actor" && row.value("inherited_by_count", 0) == 2
           && row.value("prop_flags", "") == "0x5", row.dump());
     row = RowOf(r["results"], "prop_name", "bHidden");
     check("PROP.03 a packed bool's bit", row.value("bool_mask", 0) == 4 && !Has(row, "bool_native"), row.dump());
+    check("PROP.14 a native one says so, in both searches: it has no bit to write", c.Ask("search_properties", { { "query", "bActive" }, { "game_only", false } })["results"][0].value("bool_native", false)
+          && Get(c.Ask("search_properties_batch", { { "queries", { "bActive" } }, { "game_only", false } }), "/per_query/0/results/0/bool_native", false));
     r = c.Ask("search_properties", { { "types", { "ArrayProperty", 3 } }, { "game_only", false } });
     check("PROP.04 by type alone", Get(r, "/total", 0) == 1 && Str(r, "/results/0/prop_name") == "Bag" && Str(r, "/results/0/inner_type") == "IntProperty", Body(r).dump());
     check("PROP.05 neither a name nor a type", Err(c.Ask("search_properties")) == "Missing query or type filter");
@@ -2303,6 +2351,12 @@ static void Memory() {
     blk("MEM: bytes read and written, and what is never written");
     Game& g = Play();
     Client c;
+    std::string refusals;
+    auto write = [&](json args) {
+        const json a = c.Ask("write_mem", args);
+        if (!Ok(a)) refusals += Err(a) + "\n";
+        return a;
+    };
     uint8_t* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     const uintptr_t at = reinterpret_cast<uintptr_t>(page);
     for (int i = 0; i < 16; ++i) page[i] = static_cast<uint8_t>(i);
@@ -2313,37 +2367,37 @@ static void Memory() {
           && Err(c.Ask("read_mem", { { "addr", Hex(at) }, { "size", 65537 } })) == "Invalid size");
     check("MEM.04 what cannot be read says so", Err(c.Ask("read_mem", { { "addr", "0x10" } })) == "Read failed");
 
-    r = c.Ask("write_mem", { { "addr", Hex(at) }, { "bytes", "AABB" } });
+    r = write({ { "addr", Hex(at) }, { "bytes", "AABB" } });
     check("MEM.05 a write, and what was there before", Ok(r) && Str(r, "/before") == "0001" && page[0] == 0xAA && page[1] == 0xBB && page[2] == 2, r.dump());
-    check("MEM.06 half a request", Err(c.Ask("write_mem", { { "addr", Hex(at) } })) == "Missing addr or bytes" && Err(c.Ask("write_mem", { { "bytes", "00" } })) == "Missing addr or bytes");
-    r = c.Ask("write_mem", { { "addr", "0x[ply_base]" }, { "bytes", "00" } });
+    check("MEM.06 half a request", Err(write({ { "addr", Hex(at) } })) == "Missing addr or bytes" && Err(write({ { "bytes", "00" } })) == "Missing addr or bytes");
+    r = write({ { "addr", "0x[ply_base]" }, { "bytes", "00" } });
     check("MEM.07 an address that is none is named", Err(r).find("0x[ply_base]") != std::string::npos, r.dump());
     for (const char* bad : { "A", "0G", "AA BB" })
-        check("MEM.08 bytes that are none are named, and nothing is written", Err(c.Ask("write_mem", { { "addr", Hex(at) }, { "bytes", bad } })).rfind("Invalid bytes", 0) == 0
+        check("MEM.08 bytes that are none are named, and nothing is written", Err(write({ { "addr", Hex(at) }, { "bytes", bad } })).rfind("Invalid bytes", 0) == 0
               && page[0] == 0xAA, bad);
-    r = c.Ask("write_mem", { { "addr", Hex(at) }, { "bytes", std::string(65537 * 2, '0') } });
+    r = write({ { "addr", Hex(at) }, { "bytes", std::string(65537 * 2, '0') } });
     check("MEM.09 more than one request holds", !Ok(r) && Err(r).rfind("Request too long", 0) == 0 && page[0] == 0xAA, r.dump().substr(0, 200));
     DWORD old = 0;
     VirtualProtect(page + 0x1000, 0x1000, PAGE_READONLY, &old);
     VirtualProtect(page + 0x2000, 0x1000, PAGE_EXECUTE_READWRITE, &old);
-    r = c.Ask("write_mem", { { "addr", Hex(at + 0x1000) }, { "bytes", "11" } });
+    r = write({ { "addr", Hex(at + 0x1000) }, { "bytes", "11" } });
     check("MEM.10 a read-only page stays as it is", Get(r, "/code", 0) == Grimoire::WRITE_MEM_NOT_WRITABLE && Err(r).find("never changes page protection") != std::string::npos && page[0x1000] == 0, r.dump());
-    r = c.Ask("write_mem", { { "addr", Hex(at + 0xFFF) }, { "bytes", "1122" } });
+    r = write({ { "addr", Hex(at + 0xFFF) }, { "bytes", "1122" } });
     check("MEM.11 ...also when the write only ends in it", Get(r, "/code", 0) == Grimoire::WRITE_MEM_NOT_WRITABLE && page[0xFFF] == 0, r.dump());
-    r = c.Ask("write_mem", { { "addr", Hex(at + 0x2000) }, { "bytes", "11" } });
+    r = write({ { "addr", Hex(at + 0x2000) }, { "bytes", "11" } });
     check("MEM.12 code is never written", Get(r, "/code", 0) == Grimoire::WRITE_MEM_EXECUTABLE && page[0x2000] == 0, r.dump());
-    r = c.Ask("write_mem", { { "addr", "0x10" }, { "bytes", "11" } });
+    r = write({ { "addr", "0x10" }, { "bytes", "11" } });
     check("MEM.13 nor what is no memory", Get(r, "/code", 0) == Grimoire::WRITE_MEM_NOT_WRITABLE && Err(r).find("not committed") != std::string::npos, r.dump());
 
-    r = c.Ask("write_mem", { { "addr", Hex(at + 2) }, { "bytes", "0405" }, { "expect", "0203" } });
+    r = write({ { "addr", Hex(at + 2) }, { "bytes", "0405" }, { "expect", "0203" } });
     check("MEM.14 a write over what the caller saw", Ok(r) && page[2] == 4 && page[3] == 5, r.dump());
-    r = c.Ask("write_mem", { { "addr", Hex(at + 2) }, { "bytes", "0607" }, { "expect", "0203" } });
+    r = write({ { "addr", Hex(at + 2) }, { "bytes", "0607" }, { "expect", "0203" } });
     check("MEM.15 ...never over what changed since, which is told", Get(r, "/code", 0) == Grimoire::WRITE_MEM_CHANGED && Str(r, "/current") == "0405" && page[2] == 4, r.dump());
     for (const json& e : { json("02"), json(5), json("zz11") })
-        check("MEM.16 an expectation that cannot be compared refuses", Err(c.Ask("write_mem", { { "addr", Hex(at + 2) }, { "bytes", "0607" }, { "expect", e } })).rfind("Invalid expect", 0) == 0
+        check("MEM.16 an expectation that cannot be compared refuses", Err(write({ { "addr", Hex(at + 2) }, { "bytes", "0607" }, { "expect", e } })).rfind("Invalid expect", 0) == 0
               && page[2] == 4, e.dump());
     static uint8_t own[2] = { 1, 2 };   // in this program's own image, as the DLL's state is in the DLL's
-    r = c.Ask("write_mem", { { "addr", Hex(reinterpret_cast<uintptr_t>(own)) }, { "bytes", "09" } });
+    r = write({ { "addr", Hex(reinterpret_cast<uintptr_t>(own)) }, { "bytes", "09" } });
     check("MEM.17 the user's client may write the dumper's own data", Ok(r) && own[0] == 9, r.dump());
     Client bg;
     r = bg.Ask("write_mem", { { "addr", Hex(at) }, { "bytes", "01" }, { "background", true } });
@@ -2351,6 +2405,8 @@ static void Memory() {
     r = bg.Ask("write_mem", { { "addr", Hex(reinterpret_cast<uintptr_t>(own)) }, { "bytes", "07" }, { "background", true } });
     check("MEM.19 ...never the dumper's", Get(r, "/code", 0) == Grimoire::WRITE_MEM_OWN_IMAGE && own[0] == 9, r.dump());
     VirtualFree(page, 0, MEM_RELEASE);
+    // The UI puts the command's name in front of what it shows, so the sentence itself leaves it out.
+    check("MEM.20 no refusal names the command", refusals.size() >= 10 && refusals.find("write_mem") == std::string::npos, refusals);
     (void)g;
 }
 
@@ -2401,7 +2457,8 @@ static void Instances() {
     check("INST.12 no address, or one that is none", Err(c.Ask("walk_instance")) == "Missing addr" && Err(c.Ask("walk_instance", { { "addr", "junk" } })) == "Invalid addr (not a hex number): junk"
           && Err(c.Ask("walk_instance", { { "addr", h0 }, { "class_addr", "junk" } })) == "Invalid class_addr (not a hex number): junk");
     r = c.Ask("walk_instance", { { "addr", cls } });
-    check("INST.13 a class looked at as an object is a definition", Get(r, "/is_definition", false), Body(r).dump().substr(0, 400));
+    check("INST.13 a class looked at as an object is a definition, the short form included", Get(r, "/is_definition", false)
+          && Get(c.Ask("walk_instance", { { "addr", cls }, { "lean", true } }), "/is_definition", false), Body(r).dump().substr(0, 400));
     r = c.Ask("walk_instance", { { "addr", "0x10" } });
     check("INST.14 memory that cannot be read says so", Get(r, "/unreadable", false), Body(r).dump());
 
@@ -2435,6 +2492,8 @@ static void Instances() {
     r = c.Ask("find_live_instance", { { "class_name", "Actor" } });
     check("INST.24 a live one of a class or of what derives from it", Str(r, "/pick") == "live" && Str(r, "/addr") == h0 && Str(r, "/name") == "Hero0" && Str(r, "/class") == "BP_Hero_C"
           && Str(r, "/class_addr") == cls, Body(r).dump());
+    r = c.Ask("find_live_instance", { { "class_name", "BP_Boss_C" } });
+    check("INST.27 a class default is not alive", Ok(r) && Str(r, "/pick") == "none" && !Has(r, "addr"), Body(r).dump());
     r = c.Ask("find_live_instance", { { "class_name", "StatSet" } });
     check("INST.25 none is an answer", Ok(r) && Str(r, "/pick") == "none" && !Has(r, "addr") && Has(r, "scanned") && Err(c.Ask("find_live_instance")) == "Missing class_name", Body(r).dump());
     r = c.Ask("find_objects_with_outer", { { "addr", Hex(g["PersistentLevel"]) } });
@@ -2714,7 +2773,7 @@ static void Lookups() {
     check("LOOK.15 the functions that take a class", Len(r, "xrefs") == 1 && Str(r, "/xrefs/0/func_name") == "GiveGold" && Str(r, "/xrefs/0/kind") == "param"
           && Str(r, "/xrefs/0/func_addr") == Hex(g["GiveGold"]) && Str(r, "/xrefs/0/owner_class") == "BP_Hero_C" && !Get(r, "/scan/cap_hit", true) && Get(r, "/scan/cap", 0) == 200, Body(r).dump());
     r = c.Ask("find_property_xrefs", { { "prop_addr", Hex(g["Hero.Gold"]) } });
-    check("LOOK.16 no script names the field", Ok(r) && Len(r, "xrefs") == 0 && Get(r, "/scan/functions_with_script", -1) == 0 && Get(r, "/scan/functions_scanned", 0) == 4, Body(r).dump());
+    check("LOOK.16 no script names the field", Ok(r) && Len(r, "xrefs") == 0 && Get(r, "/scan/functions_with_script", -1) == 0 && Get(r, "/scan/functions_scanned", 0) == static_cast<int>(std::count_if(g.all.begin(), g.all.end(), [](uintptr_t o) { return Ubel::GetClass(o) == g_metaFunction; })), Body(r).dump());
     r = c.Ask("get_function_code_addr", { { "func_addr", Hex(g["GiveGold"]) } });
     check("LOOK.17 a function with no code to show", Ok(r) && Str(r, "/code_addr") == "" && Str(r, "/func_addr") == Hex(g["GiveGold"]), Body(r).dump());
     r = c.Ask("walk_function_props", { { "func_addr", Hex(g["GiveGold"]) } });
@@ -2751,6 +2810,9 @@ static void Invokes() {
     r = c.Ask("invoke_function", { { "class_name", "Actor" }, { "func_name", "SetActorHiddenInGame" }, { "parms_size", 40 }, { "params_hex", "01" } });
     check("INV.02 on a class: a live object of it; more room is given when asked, never less", Str(r, "/instance_pick") == "live" && Str(r, "/instance_name") == "Hero0" && Get(r, "/parms_size", 0) == 40
           && Get(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "GiveGold" }, { "parms_size", 4 } }), "/parms_size", 0) == 20, Body(r).dump());
+    check("INV.25 its object parameters are made ready over the bytes that were sent, before the call", Joined().find("prepare GiveGold, first 5") < Joined().find("queued GiveGold"), Joined());
+    r = c.Ask("invoke_function", { { "class_name", "BP_Boss_C" }, { "func_name", "SetActorHiddenInGame" } });
+    check("INV.26 a class with nothing alive: its default object, warned of", Str(r, "/instance_name") == "Default__BP_Boss_C" && Str(r, "/instance_pick") == "class_default" && Get(r, "/nonstatic_on_template", false), Body(r).dump());
     r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "direct_call", true } });
     check("INV.03 a call that needs no game thread, and no parameters", Ok(r) && Called("direct Helper on Hero1") == 1 && Get(r, "/parms_size", -1) == 0 && !Has(r, "result_hex"), Body(r).dump());
 
@@ -2774,6 +2836,7 @@ static void Invokes() {
     // A string: the game reads what was written, and what it writes back comes as text.
     std::wstring wide;
     std::string narrow;
+    bool readNarrow = false;
     int32_t num = 0, max = 0;
     static wchar_t old[] = L"Squire";
     const wchar_t* kept = nullptr;
@@ -2782,7 +2845,8 @@ static void Invokes() {
         uintptr_t d = 0;
         memcpy(&d, p, 8); memcpy(&num, p + 8, 4); memcpy(&max, p + 12, 4);
         kept = reinterpret_cast<const wchar_t*>(d);
-        if (d) { wide = kept; narrow = reinterpret_cast<const char*>(d); }
+        if (d && readNarrow) narrow = reinterpret_cast<const char*>(d);
+        else if (d) wide = kept;
         const uintptr_t o = reinterpret_cast<uintptr_t>(old);
         const int32_t len = 7;
         memcpy(p + 16, &o, 8); memcpy(p + 24, &len, 4); memcpy(p + 28, &len, 4);
@@ -2792,10 +2856,15 @@ static void Invokes() {
     check("INV.07 a string goes in as the game's own kind and the one that comes out is read", wide == L"S\u00EFr" && num == 4 && max == 4 && Len(r, "str_results") == 1
           && Str(r, "/str_results/0/name") == "OldTitle" && Get(r, "/str_results/0/off", 0) == 16 && Str(r, "/str_results/0/text") == "Squire" && Get(r, "/str_results/0/read", false), Body(r).dump());
     call["str_params"] = { { { "off", 0 }, { "text", "Sir" }, { "wide", false } }, { { "off", 20 }, { "text", "past the end" } }, { { "off", -1 }, { "text", "before it" } } };
+    readNarrow = true;
     r = c.Ask("invoke_function", call);
+    readNarrow = false;
     check("INV.08 a narrow one; one that does not fit is left out", narrow == "Sir" && num == 4 && Ok(r) && Logged("out of range") == 2, Body(r).dump());
     call["str_params"] = { { { "off", 0 }, { "text", "Sir" } }, 9 };
     Forget();
+    g_paramRefusal = "OldTitle is no object";
+    check("INV.27 a refused parameter comes before any string is made", Err(c.Ask("invoke_function", call)) == "Not invoked: OldTitle is no object");
+    g_paramRefusal.clear();
     check("INV.09 a string that is none refuses the call", Err(c.Ask("invoke_function", call)).rfind("Internal error", 0) == 0 && Joined().find("queued") == std::string::npos);
     call["str_params"] = { { { "off", 0 }, { "text", "Later" } } };
     g_invokeRc = -5;
@@ -2841,6 +2910,7 @@ static void Invokes() {
     check("INV.20 under a grant: the function it names", Ok(ask(grant)));
     grant["expect_func_full"] = "//Game/Hero/BP_Hero_C.Rename";
     r = ask(grant);
+    static_assert(Grimoire::INVOKE_REFUSED_UNDER_GRANT == -28, "the MCP server tells this refusal by its number");
     check("INV.21 ...and no other", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT && Str(r, "/func_full") == "//Game/Hero/BP_Hero_C.Helper" && Joined().find("queued") == std::string::npos, r.dump());
     grant = { { "instance_addr", h1 }, { "func_name", "GiveGold" }, { "grant", true }, { "expect_func_full", "//Game/Hero/BP_Hero_C.GiveGold" } };
     grant["instance_addr"] = cdo;
@@ -2848,6 +2918,15 @@ static void Invokes() {
     check("INV.22 ...nor on a class default, unless it is static", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT && Err(r).find("class default") != std::string::npos, r.dump());
     grant["func_name"] = "Helper"; grant["expect_func_full"] = "//Game/Hero/BP_Hero_C.Helper";
     check("INV.23 ...a static one there is called", Ok(ask(grant)));
+    const std::string mover = Hex(g["Mover0"]);
+    r = ask({ { "instance_addr", mover }, { "func_name", "Delay" } });
+    check("INV.28 a call that would have the engine call another later", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_FOR_BACKGROUND && Err(r).find("is latent") != std::string::npos && Joined().empty(), r.dump() + Joined());
+    r = ask({ { "instance_addr", mover }, { "func_name", "CallByName" } });
+    check("INV.29 a call by name is the user's to allow each time", Ok(r), r.dump());
+    r = ask({ { "instance_addr", mover }, { "func_name", "CallByName" }, { "grant", true }, { "expect_func_full", "//Script/Engine/ActorComponent.CallByName" } });
+    check("INV.30 ...never a grant's", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT && Err(r).find("FunctionName") != std::string::npos && Joined().empty(), r.dump() + Joined());
+    r = ask({ { "instance_addr", mover }, { "func_name", "EventGraph" }, { "grant", true }, { "expect_func_full", "//Script/Engine/ActorComponent.EventGraph" } });
+    check("INV.31 ...nor an event graph, entered anywhere", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT && Err(r).find("event graph") != std::string::npos && Joined().empty(), r.dump() + Joined());
     check("INV.24 a grant is nothing to the user's own client", Ok(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "grant", true }, { "expect_func_full", "x" } })));
 }
 
@@ -2861,11 +2940,13 @@ static void Tables() {
           && Str(r, "/row_struct_addr") == Hex(g["ItemRow"]) && Get(r, "/row_map_offset", 0) == 0x30 && Get(r, "/fname_size", 0) == 8 && Get(r, "/stride", 0) == 24
           && !Has(r, "enum_names_failed"), Body(r).dump());
     json row = RowOf(r["rows"], "row_name", "Sword");
-    check("TABLE.02 a row's values, as an object's are", row.value("data_addr", "") == Hex(g["Sword"]) && row.value("sparse_index", -1) == 0 && Len(row, "fields") == 4
+    check("TABLE.02 a row's values, as an object's are", row.value("data_addr", "") == Hex(g["Sword"]) && row.value("sparse_index", -1) == 0 && Len(row, "fields") == 5
           && RowOf(row["fields"], "name", "Price").value("value", "") == "100" && RowOf(row["fields"], "name", "Label").value("str_value", "") == "Knight"
           && RowOf(row["fields"], "name", "Icon").value("ptr_name", "") == "Hero0" && RowOf(row["fields"], "name", "Tint").value("enum_name", "") == "EColor::Green", row.dump());
     check("TABLE.03 a removed row is not one, and the next keeps its own number", RowOf(r["rows"], "row_name", "Bow").value("sparse_index", -1) == 2);
     check("TABLE.04 a row without data says so", Str(r, "/rows/2/row_name") == "Key (null)" && Str(r, "/rows/2/data_addr") == "0x0" && Len(r["rows"][2], "fields") == 0, Body(r).dump());
+    const json kind = RowOf(row["fields"], "name", "Kind");
+    check("TABLE.09 an enum whose names are not known is still said to be one", kind.value("enum_addr", "") == Hex(g["EEmpty"]) && Len(kind, "enum_entries") != 2, kind.dump());
     r = c.Ask("walk_datatable_rows", { { "addr", shop }, { "offset", 1 }, { "limit", 1 } });
     check("TABLE.05 a page of them; the count is of them all", Len(r, "rows") == 1 && Str(r, "/rows/0/row_name") == "Bow" && Get(r, "/row_count", 0) == 3, Body(r).dump());
     r = c.Ask("walk_datatable_rows", { { "addr", shop }, { "offset", 1 }, { "limit", kBig } });
