@@ -584,6 +584,10 @@ static void Blocks_Wait() {
           events().empty() && logged("a copy loaded after this one has started (", 'I') == 1, events());
     reset();
     started(1);
+    passBehindTheLock([] { Tot::RequestShutdown(); });
+    check("PASS.16 this copy shut down while its pass waited for the lock takes over from nothing", events().empty(), events());
+    reset();
+    started(1);
     Land::kTestRetireWaitMs = 100;
     withLockHeld(false, [](const std::function<void()>&) {
         Land::RetireEarlierCopies();
@@ -634,6 +638,11 @@ static void Blocks_Overtaken() {
           countEv("hidden c2") == 0 && countEv("adopt c2 forwards") == 0 && countEv("yield c1 to c3") == 0
           && logged("this copy is itself being taken over", 'I') == 2, events() + logText());
     check("OVER.02 ...nothing left in flight", !Land::RetireInFlight());
+
+    reset();
+    started(1);
+    check("WHO.15 setup: a later copy from before the take-over", (started(4), hide(4, {"UE5_YieldToLaterCopy"}), Land::AnyCopyToRetire()) == false);
+    check("WHO.15 ...takes nothing over, so it serves no other copy's mailbox", !Land::LaterCopyServes());
 
     reset();
     started(1);

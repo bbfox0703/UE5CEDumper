@@ -1760,8 +1760,24 @@ int main() {
         check("LIFECYCLE revived beside a later copy ⭐: the mailbox of an owner that cannot forward is that copy's now, one "
               "poller to a mailbox; a forwarding owner's is still served here", fwdStill && oldLeft
               && old.initState == Mimic::INIT_SKIPPED);
-        old.cmd = 0;
-        check("LIFECYCLE ...and its slot can be taken again", Mimic::AdoptMailbox(&old, false));
+        old.initState = Mimic::INIT_READY;   // the later copy's mirror
+        g_laterCopyServes = true;
+        Mimic::StartThread();
+        Mimic::StopThread(true);
+        g_laterCopyServes = false;
+        check("LIFECYCLE ...whose state is that copy's to write", old.initState == Mimic::INIT_READY, num(old.initState));
+        Mimic::StartThread();
+        const bool oldAgain = waitFor([&] { return Answered(old); });
+        Mimic::StopThread(true);
+        check("LIFECYCLE ...and once no later copy runs, this copy serves it again", oldAgain && old.initState == Mimic::INIT_SKIPPED);
+        g_laterCopyServes = true;
+        Mimic::StartThread();
+        const bool retaken = Mimic::AdoptMailbox(&old, false);
+        post(old, Mimic::CMD_OFFSETS_VERDICT);
+        const bool servedAtOnce = waitFor([&] { return Answered(old); });
+        Mimic::StopThread(true);
+        g_laterCopyServes = false;
+        check("LIFECYCLE ...as it does when it takes that owner over again", retaken && servedAtOnce);
 
         memset(&mb, 0x5D, sizeof mb);
         Mimic::StopThread(true);
