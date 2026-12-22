@@ -223,6 +223,15 @@ public class CeXmlCollapseFieldsTests
     }
 
     [Fact]
+    public void Rows_of_one_name_without_a_list_keep_it()
+    {
+        var targets = To(Int("A", 0x30));
+        targets["0xA0100"] = new() { Int("A", 0x30) };
+        Assert.Equal(new[] { "Owner ▸ A", "Owner ▸ A" },
+            Names(Rows(Export(new[] { Pointer(), Pointer("Owner", 0x2D0, "0xA0100") }, targets, 1))));
+    }
+
+    [Fact]
     public void An_object_several_pointers_reach_is_collapsed_at_each()
     {
         var rows = Rows(Export(new[] { Pointer(), Pointer("Rival", 0x2D0) }, To(Int("A", 0x30), Int("B", 0x34)), 2, dedup: true));
