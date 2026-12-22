@@ -60,6 +60,7 @@ struct Leaf {
     uint8_t         bytes[8]      = {};
     uint32_t        descriptorIdx = 0;
     int32_t         elementIndex  = -1;
+    uint64_t        storage       = 0;    // the value's address, 0 when the caller has none: leaves of one storage are one value
 };
 
 // One slot's target: the pre-parsed multi-width target set for the user's value

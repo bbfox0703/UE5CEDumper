@@ -68,6 +68,7 @@
 // ============================================================
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -1315,6 +1316,9 @@ class GroupSessionManager {
 public:
     static GroupSessionManager& Instance();
 
+    // The most leaves a session may keep. A test lowers it; nothing else does.
+    void SetLeafBudget(size_t leaves) { leafBudget_ = leaves; }
+
     // `perSlotCapHit` / `perSlotCap` are REQUIRED, not defaulted: they are known only
     // at Begin and every later command has to be able to repeat them, so a call site
     // that forgets them should not compile.
@@ -1404,6 +1408,7 @@ private:
 
     std::mutex                                                      mu_;
     std::unordered_map<uint64_t, std::unique_ptr<GroupSession>>     sessions_;
+    std::atomic<size_t>                                             leafBudget_{ kMaxGroupSessionLeaves };
     uint64_t                                                        nextId_ = 1;
 
     // mu_ held — see SessionManager::FindOwnedLocked.

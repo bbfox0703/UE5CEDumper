@@ -1939,7 +1939,7 @@ uint64_t GroupSessionManager::Begin(uint64_t                     owner,
     // earliest) so the RETAINED session is bounded regardless of the request. Fires
     // only in pathological cases; a normal scan holds far fewer leaves than the cap.
     size_t dropped = 0;
-    const size_t keep = GroupCandidatesWithinLeafBudget(candidates, kMaxGroupSessionLeaves);
+    const size_t keep = GroupCandidatesWithinLeafBudget(candidates, leafBudget_);
     if (keep < candidates.size()) {
         dropped = candidates.size() - keep;
         candidates.resize(keep);

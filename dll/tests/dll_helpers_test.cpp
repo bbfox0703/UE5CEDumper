@@ -7367,6 +7367,26 @@ static void Test_Orden_DuplicateValuesSDR() {
     }
 }
 
+// One number read at two widths is two leaves of one storage, and no two slots may both have it.
+static void Test_Orden_OneStorageIsOneValue() {
+    const int32_t v = 77;
+    std::vector<Orden::Leaf> leaves = { OrdenLeafI16(0x6C, 77), OrdenLeaf(Radar::DataType::Int32, 0x6C, &v, 4) };
+    leaves[0].storage = leaves[1].storage = 0x1006C;
+    Radar::NumericTargetSet t;
+    Radar::BuildNumericTargets(Radar::DataType::NumericNoByte, "77", t);
+    Orden::SlotTarget st{};
+    st.targets = &t;
+    std::vector<Orden::SlotMatches> out;
+    EXPECT("storage: one value does not fill two slots", !Orden::MatchGroup(leaves, { st, st }, out));
+    EXPECT("storage: ...it fills one, and both readings are kept", Orden::MatchGroup(leaves, { st }, out) && out[0].leafIdx.size() == 2);
+    leaves.push_back(OrdenLeafI16(0x8C, 77));
+    leaves.back().storage = 0x1008C;
+    EXPECT("storage: another place holds the second", Orden::MatchGroup(leaves, { st, st }, out) && out[1].leafIdx.size() == 3);
+    leaves[0].storage = leaves[1].storage = leaves[2].storage = 0;
+    leaves.pop_back();
+    EXPECT("storage: unknown storages are taken as different", Orden::MatchGroup(leaves, { st, st }, out));
+}
+
 static void Test_Orden_MultiWidthMatch() {
     // "24" must match the same value stored as Int16, Int32, or Float; "25" must not.
     Radar::NumericTargetSet t24, t25;
@@ -14174,6 +14194,7 @@ int main() {
     RUN(Test_Orden_DistinctValues);
     RUN(Test_Orden_MissingValueRejected);
     RUN(Test_Orden_DuplicateValuesSDR);
+    RUN(Test_Orden_OneStorageIsOneValue);
     RUN(Test_Orden_MultiWidthMatch);
     RUN(Test_Orden_ConvergenceAndAssignment);
     RUN(Test_Orden_OrderedFirstScan);

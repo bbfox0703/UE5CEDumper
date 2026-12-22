@@ -2737,6 +2737,25 @@ static void Values() {
     check("VAL.26 the first page only, and the whole count", Len(r, "candidates") == 2 && Get(r, "/total", 0) > 2 && Get(r, "/page_size", 0) == 2, Body(r).dump());
     r = c.Ask("begin_value_scan", { { "data_type", "Int32" }, { "value", "0" }, { "scan_type", "Bigger" }, { "max_results", 0 } });
     check("VAL.27 a cap below one is one", Ok(r) && Get(r, "/total", -1) == 1, Body(r).dump());
+
+    // A string the game freed since the first scan is no empty string: nothing is known of it any more.
+    const uintptr_t was = GetP(g["Hero2"], 0x70);
+    void* page = VirtualAlloc(nullptr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    memcpy(page, L"Squire", 14);
+    PutP(g["Hero2"], 0x70, reinterpret_cast<uintptr_t>(page));
+    r = c.Ask("begin_value_scan", { { "data_type", "FString" }, { "value", "Squire" } });
+    s = Get<uint64_t>(r, "/session_id", 0);
+    const int first = Get(r, "/total", -1);
+    VirtualFree(page, 0, MEM_RELEASE);
+    r = c.Ask("refine_value_scan", { { "session_id", s }, { "scan_type", "Changed" } });
+    check("VAL.29 a string that can no longer be read did not change to nothing", first == 1 && Get(r, "/total", -1) == 0, Body(r).dump());
+    PutP(g["Hero2"], 0x70, was);
+    r = c.Ask("begin_value_scan", { { "data_type", "FString" }, { "value", "Knight" } });
+    s = Get<uint64_t>(r, "/session_id", 0);
+    Put32(g["Hero2"], 0x78, 0);
+    r = c.Ask("refine_value_scan", { { "session_id", s }, { "scan_type", "Changed" } });
+    check("VAL.30 ...one that was emptied did", Get(r, "/total", -1) == 1 && Str(r, "/candidates/0/instance_name") == "Hero2" && Str(r, "/candidates/0/value") == "", Body(r).dump());
+    Put32(g["Hero2"], 0x78, 7);
 }
 
 static void Groups() {
@@ -2818,6 +2837,30 @@ static void Groups() {
     }
     r = c.Ask("begin_group_scan", { { "values", two("10", "100") }, { "per_slot_cap", 1 } });
     check("GRP.18 a leaf cap too small to be useful is raised, and said", Get(r, "/per_slot_cap", 0) == 8, Body(r).dump());
+
+    // Bytes no property covers are read at every width: one number there is a 16-bit and a 32-bit find, and still one.
+    Put32(g["Hero0"], 0x6C, 77);
+    const json twice = { { "values", two("77", "77") }, { "native_c", true } };
+    r = c.Ask("begin_group_scan", twice);
+    check("GRP.19 one number is not two, however many ways it is read", Get(r, "/total", -1) == 0, Body(r).dump());
+    Put32(g["Hero0"], 0x8C, 77);
+    r = c.Ask("begin_group_scan", twice);
+    check("GRP.20 ...two are", Get(r, "/total", -1) == 1 && Str(r, "/candidates/0/instance_name") == "Hero0"
+          && Str(r, "/candidates/0/slots/0/addr") != Str(r, "/candidates/0/slots/1/addr"), Body(r).dump());
+    Put32(g["Hero0"], 0x6C, 0); Put32(g["Hero0"], 0x8C, 0);
+
+    // More than the game's memory should hold: what was let go is said, by the scan and by all that reads it later.
+    Radar::GroupSessionManager::Instance().SetLeafBudget(1);
+    const json wide = { { { "value", "0" }, { "scan_type", "Bigger" } }, { { "value", "0" }, { "scan_type", "Bigger" } } };
+    r = c.Ask("begin_group_scan", { { "values", wide } });
+    Radar::GroupSessionManager::Instance().SetLeafBudget(Radar::kMaxGroupSessionLeaves);
+    const uint64_t s3 = Get<uint64_t>(r, "/session_id", 0);
+    check("GRP.21 objects dropped to save memory are counted", Get(r, "/total", -1) == 1 && Get(r, "/candidates_dropped", -1) == 2, Body(r).dump());
+    r = c.Ask("query_group_candidates", { { "session_id", s3 } });
+    check("GRP.22 ...in the view over it too", Get(r, "/candidates_dropped", -1) == 2, Body(r).dump());
+    r = c.Ask("refine_group_scan", { { "session_id", s3 }, { "values", wide } });
+    check("GRP.23 ...and by a refine", Get(r, "/candidates_dropped", -1) == 2, Body(r).dump());
+    check("GRP.24 none dropped is said as well", Get(c.Ask("begin_group_scan", { { "values", wide } }), "/candidates_dropped", -1) == 0);
 }
 
 static void Lookups() {
@@ -2887,6 +2930,33 @@ static void Lookups() {
     check("LOOK.19 a pointer chain for Cheat Engine that leads to the field", at == g["Hero0"] + 0x40 && Get(r, "/internal_index", -1) == idx && Get(r, "/chunk_index", -1) == 0
           && Get(r, "/within_chunk", -1) == idx && Get(r, "/field_offset", 0) == 0x40 && !Get(r, "/packed_layout", true) && Str(r, "/ce_base").rfind("\"" + Self() + "\"+", 0) == 0
           && Str(r, "/module") + ".exe" == Self(), Body(r).dump());
+    // A copy of an object says where the original is, not itself.
+    const uintptr_t copy = Blob();
+    memcpy(B(copy), B(g["Hero0"]), 0x90);
+    r = c.Ask("get_ce_pointer_info", { { "addr", Hex(copy) } });
+    check("LOOK.22 no pointer chain for what is not in the object array: it would lead to another object", !Ok(r) && !Err(r).empty(), Body(r).dump());
+
+    // An address past the end of the nearest object is not in it.
+    const uintptr_t bagWas = GetP(g["Hero2"], 0x58), heap = g["Hero1"] + 0x150;
+    PutP(g["Hero2"], 0x58, heap);
+    r = c.Ask("find_path_from_gworld", { { "target", Hex(heap + 4) } });
+    check("LOOK.23 an array's element belongs to the array's owner, not to the object nearest in memory", Get(r, "/found", false) && Str(r, "/target_name") == "Hero2"
+          && Get(r, "/target_intra_offset", -1) == 0, Body(r).dump());
+    PutP(g["Hero2"], 0x58, bagWas);
+    r = c.Ask("find_path_from_gworld", { { "target", Hex(heap + 4) } });
+    check("LOOK.24 ...and what is in none has no path", Ok(r) && !Get(r, "/found", true) && Str(r, "/status") == "invalid_target", Body(r).dump());
+    {
+        Tot::RequestShutdown();
+        r = c.Ask("find_path_from_gworld", { { "target", Hex(bag) } });
+        Tot::ResetShutdown();
+        check("LOOK.25 an owner not found because the look was cut short is not 'no such object'", Str(r, "/status") == "cancelled" && !Get(r, "/found", true), Body(r).dump());
+    }
+    PutP(g["Hero2"], 0x38, g["Hero0"]);
+    r = c.Ask("find_refs_to_uobject", { { "addr", h0 }, { "max_results", 1 } });
+    check("LOOK.26 one of two who point at it, and that there may be more", Len(r, "references") == 1 && Get(r, "/scan/cap_hit", false) && Get(r, "/scan/cap", 0) == 1, Body(r).dump());
+    r = c.Ask("find_refs_to_uobject", { { "addr", h0 } });
+    check("LOOK.27 both, and no more", Len(r, "references") == 2 && !Get(r, "/scan/cap_hit", true) && Get(r, "/scan/cap", 0) == 32, Body(r).dump());
+    PutP(g["Hero2"], 0x38, 0);
     for (const char* cmd : { "find_by_address", "find_refs_to_uobject", "get_related_objects", "get_ce_pointer_info", "walk_datatable_rows" })
         check("LOOK.20 no address", Err(c.Ask(cmd)) == "Missing addr", cmd);
     check("LOOK.21 ...under any name", Err(c.Ask("find_path_from_gworld")) == "Missing target" && Err(c.Ask("find_property_xrefs")) == "Missing prop_addr"
