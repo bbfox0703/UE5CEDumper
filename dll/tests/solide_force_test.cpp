@@ -421,6 +421,7 @@ int main() {
         roundTrip("NUMERIC int64 low", "Ticks", K_NUMERIC, -9007199254740992.0, [&](uintptr_t e) { return Get64(e, kTicks) == -9007199254740992ll; });
         roundTrip("NUMERIC a fraction into an integer rounds", "Level", K_NUMERIC, 2.6, [&](uintptr_t e) { return Get32(e, kLevel) == 3; });
         for (uintptr_t e : held3) Put32(e, kLevel, 2);
+        roundTrip("NUMERIC a negative half, away from zero", "Level", K_NUMERIC, -2.5, [&](uintptr_t e) { return static_cast<int32_t>(Get32(e, kLevel)) == -3; });
         roundTrip("NUMERIC a half next to the present value rounds up all the same", "Level", K_NUMERIC, 2.5, [&](uintptr_t e) { return Get32(e, kLevel) == 3; });
         fresh();
     }
@@ -647,6 +648,19 @@ int main() {
         check("ARMED ⭐: held once they spawn", waitFor([&] { return GetF(e1, kHealth) == 9.0f && GetF(base, kHealth) == 9.0f; }, 3000));
         clear();
         check("ARMED: ...and released to their own values", GetF(e1, kHealth) == 100.0f && GetF(base, kHealth) == 60.0f);
+        for (int i = 0; i < 8; ++i) Slot(i, 0);
+        Pool({});
+        fresh();
+        Pool({});
+        size_t w0 = warnCount();
+        check("ARMED: a value the field will not take, no enemy there to say so", AddForce("Enemy", "Mood", K_NUMERIC, 200) == 0 && jobs() == 1);
+        settle();
+        check("ARMED: nothing to say while there is none", warnCount() == w0);
+        Pool(all);
+        check("ARMED ⭐: once they spawn the log says it is refused", waitFor([&] { return warnsSince(w0, "Enemy::Mood is held on no instance") == 1; }, 3000));
+        settle();
+        check("ARMED: ...once", warnsSince(w0, "held on no instance") == 1 && B(e1)[kMood] == 3);
+        clear();
         fresh();
     }
 
@@ -668,6 +682,35 @@ int main() {
         clear();
         check("REUSE: a release writes nothing into an enemy it never held", GetF(stranger, kHealth) == 44.0f);
         fresh();
+        check("REUSE: held, renamed, met, then written by the game", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+        StopWorker();
+        Put32(e2, Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, 8);
+        check("REUSE: (met)", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+        StopWorker();
+        PutF(e2, kHealth, 70.0f);
+        check("REUSE: (put back)", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+        clear();
+        check("REUSE ⭐: what the game writes after a rename is no original", GetF(e2, kHealth) == 80.0f, num(GetF(e2, kHealth)));
+        Put32(e2, Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, 0);
+        fresh();
+        check("REUSE: held, then hit by the game right before the release", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+        StopWorker();
+        PutF(e1, kHealth, 4.0f);
+        clear();
+        check("REUSE ⭐: ...the original comes back, not the hit", GetF(e1, kHealth) == 100.0f, num(GetF(e1, kHealth)));
+        fresh();
+        check("REUSE: held, and a new enemy in a dead one's place", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+        StopWorker();
+        Put32(e2, Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, 8);
+        PutF(e2, kHealth, 55.0f);
+        const size_t w0 = warnCount();
+        check("REUSE: (another hold starts the worker)", AddForce("Enemy", "Shield", K_NUMERIC, 30) == 3);
+        check("REUSE: the worker holds it", waitFor([&] { return GetF(e2, kHealth) == 9.0f; }, 3000));
+        settle();
+        check("REUSE: ...which is no re-write by the game", warnsSince(w0, "re-asserted") == 0);
+        clear();
+        Put32(e2, Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, 0);
+        fresh();
         // The engine hands out the last freed index first, so a new object can take the dead one's address AND index
         // between two ticks. `tick`: does the hold meet it before the release?
         const auto numberAt = Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER;
@@ -680,6 +723,26 @@ int main() {
             if (tick) check("REUSE: the new enemy is held", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3 && GetF(e2, kHealth) == 9.0f);
             clear();
             check(("REUSE ⭐: a new enemy in a dead one's place and index gets its own value" + when).c_str(), GetF(e2, kHealth) == 55.0f, num(GetF(e2, kHealth)));
+            Put32(e2, numberAt, 0);
+            fresh();
+            check("REUSE: held, another base name", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+            StopWorker();
+            const int32_t e2Name = static_cast<int32_t>(Get32(e2, Grimoire::OFF_UOBJECT_NAME));
+            Put32(e2, Grimoire::OFF_UOBJECT_NAME, FName("BP_Enemy_Placed"));
+            PutF(e2, kHealth, 55.0f);
+            if (tick) check("REUSE: that one is held", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+            clear();
+            check(("REUSE ⭐: a new enemy told apart by its base name alone" + when).c_str(), GetF(e2, kHealth) == 55.0f, num(GetF(e2, kHealth)));
+            Put32(e2, Grimoire::OFF_UOBJECT_NAME, e2Name);
+            fresh();
+            B(e2)[kSee] = 0x52 | kSeeBit;
+            check("REUSE: a bool held ON over an enemy that has it ON", AddForce("Enemy", "bCanSeePlayer", K_BOOL, 1) == 3);
+            StopWorker();
+            Put32(e2, numberAt, 8);
+            B(e2)[kSee] = 0x52;
+            if (tick) check("REUSE: the new enemy's bit is held", AddForce("Enemy", "bCanSeePlayer", K_BOOL, 1) == 3);
+            clear();
+            check(("REUSE ⭐: ...and the new enemy's OFF is what it gets back" + when).c_str(), B(e2)[kSee] == 0x52, num(B(e2)[kSee]));
             Put32(e2, numberAt, 0);
             fresh();
             check("REUSE: and held again", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
@@ -821,10 +884,11 @@ int main() {
             check("OVERLAP: the first held at 10", AddForce("Enemy", "Health", K_NUMERIC, 10) == 3);
             check("OVERLAP: the second held at 20", AddForce(second, field, K_NUMERIC, 20) >= 2 && jobs() == 2);
         };
-        for (int second = 0; second < 2; ++second) {   // with the worker stopped, what the release itself leaves
+        for (int second = 0; second < 4; ++second) {   // with the worker stopped, what the release itself leaves
             two("BP_Enemy_C", "Health");
+            if (second >= 2) settle();                 // also after ticks of both
             StopWorker();
-            release(second ? "BP_Enemy_C" : "Enemy", "Health");
+            release(second % 2 ? "BP_Enemy_C" : "Enemy", "Health");
             check("OVERLAP ⭐: a release never uncovers an enemy the other hold is on", GetF(e1, kHealth) == 20.0f, num(GetF(e1, kHealth)));
             clear();
             check("OVERLAP: ...until that one goes", GetF(e1, kHealth) == 100.0f, num(GetF(e1, kHealth)));
@@ -892,14 +956,20 @@ int main() {
             fresh();
         }
         // An enemy both hold dies, and one that only the first covers takes its address.
-        for (int sameIndex = 0; sameIndex < 2; ++sameIndex) {
+        for (int pass = 0; pass < 8; ++pass) {
+            const bool sameIndex = pass % 2 != 0;
             two("BP_Enemy_C", "Health");
             StopWorker();
             if (!sameIndex) { Slot(2, 0); Slot(6, e1); Count(7); }
             PutP(e1, Grimoire::OFF_UOBJECT_CLASS, cEnemy);
             PutF(e1, kHealth, 55.0f);
             check("OVERLAP: the first meets it", AddForce("Enemy", "Health", K_NUMERIC, 10) == 3 && GetF(e1, kHealth) == 10.0f);
-            settle();
+            const bool secondFirst = pass >= 4;
+            if (pass % 4 < 2) settle(); else StopWorker();   // the second hold's tick, or the release before it
+            if (secondFirst) {
+                release("BP_Enemy_C", "Health");
+                check("OVERLAP: (the first goes on)", AddForce("Enemy", "Health", K_NUMERIC, 10) == 3);
+            }
             release("Enemy", "Health");
             check((std::string("OVERLAP ⭐: the hold that never covered the new enemy does not keep it forced, ") + (sameIndex ? "same index" : "another index")).c_str(),
                   GetF(e1, kHealth) == 55.0f, num(GetF(e1, kHealth)));
@@ -945,8 +1015,8 @@ int main() {
         clear();
         fresh();
         // The line says the GAME re-writes the field: neither a first write nor another hold's value is that.
-        for (int kind : { K_NUMERIC, K_BOOL }) {
-            const char* field = kind == K_NUMERIC ? "Health" : "bCanSeePlayer";
+        for (int kind : { K_NUMERIC, K_BOOL, K_OBJECT_NULL }) {
+            const char* field = kind == K_NUMERIC ? "Health" : kind == K_BOOL ? "bCanSeePlayer" : "TargetActor";
             const size_t w1 = warnCount();
             check("DRIFTLOG: two holds that disagree", AddForce("Enemy", field, kind, 1) == 3 && AddForce("BP_Enemy_C", field, kind, 0) == 2);
             const uintptr_t late = mkEnemy("BP_Enemy_C_late", 45.0f, cBpEnemy);
@@ -955,7 +1025,7 @@ int main() {
             check("DRIFTLOG: ...and a spawn", waitFor([&] { return state("BP_Enemy_C", field, f) && f.held == 3; }, 3000));
             settle();
             check("DRIFTLOG ⭐: are not the game", warnsSince(w1, "re-asserted") == 0, num(static_cast<double>(warnsSince(w1, "re-asserted"))));
-            if (kind == K_NUMERIC) PutF(base, kHealth, 50.0f); else B(base)[kSee] = 0x52;
+            if (kind == K_NUMERIC) PutF(base, kHealth, 50.0f); else if (kind == K_BOOL) B(base)[kSee] = 0x52; else PutP(base, kTarget, 0xBEEF0000ull);
             check("DRIFTLOG: ...what the game writes still is", waitFor([&] { return warnsSince(w1, "re-asserted") == 1; }, 3000));
             clear();
             fresh();
@@ -1029,6 +1099,26 @@ int main() {
                   num(static_cast<double>(warnsSince(w0, "could not be restored"))));
             clear();
             check("WRITEFAIL: ...a bool's too", warnsSince(w0, "bCanSeePlayer released, but 1 ") == 1);
+            // Beside others: whatever the order of the list, theirs are written.
+            auto writable = [&](bool yes) {
+                return UnmapViewOfFile(reinterpret_cast<void*>(rw)) && MapViewOfFileEx(sec, yes ? FILE_MAP_WRITE : FILE_MAP_READ, 0, 0, kBytes,
+                                                                                       reinterpret_cast<void*>(rw)) == reinterpret_cast<void*>(rw);
+            };
+            std::vector<uintptr_t> many = { cdo };
+            for (int i = 0; i < 40; ++i) many.push_back(mkEnemy("BP_Enemy_C_many", 200.0f + i, cBpEnemy));
+            many.insert(many.begin() + 20, rw);
+            check("WRITEFAIL: (fixture) writable again", writable(true));
+            PutF(rw, kHealth, 100.0f);
+            Pool(many);
+            check("WRITEFAIL: 41 held", AddForce("Enemy", "Health", K_NUMERIC, 9) == 41);
+            StopWorker();
+            check("WRITEFAIL: (fixture) read-only again", writable(false));
+            const size_t w3 = warnCount();
+            clear();
+            int back = 0;
+            for (uintptr_t e : many) if (e != cdo && e != rw && GetF(e, kHealth) >= 200.0f) ++back;
+            check("WRITEFAIL ⭐: one restore that fails costs the others nothing", back == 40 && warnsSince(w3, "but 1 instance(s) could not be restored") == 1, num(back));
+            for (size_t i = 0; i < many.size(); ++i) Slot(static_cast<int32_t>(i), 0);
         }
         Pool({});
         if (ro) UnmapViewOfFile(reinterpret_cast<void*>(ro));
@@ -1097,6 +1187,7 @@ int main() {
                                                                { "FloatProperty", "NoiseLevel", kNoise, 4 },
                                                                { "FloatProperty", "MaxNoiseLevel", kMaxNoise, 4 },
                                                                { "FloatProperty", "WalkSpeed", kSpeed, 4 },
+                                                               { "IntProperty", "DetectionCount", kAlertLevel + 4, 4 },
                                                                { "BoolProperty", "bIsDetected", kDetected, 1, { 1, 0, 1, 1 } },
                                                                { "ObjectProperty", "StealthComp", kStealthComp, 8 },
                                                                { "ObjectProperty", "StealthComp2", kStealthComp2, 8 } }), 0x60);
@@ -1137,6 +1228,11 @@ int main() {
         check("STEALTH: the walk's bounds reach the caller", st.maxResults == 128 && !st.resultCapHit, num(st.maxResults));
         check("STEALTH: at most what was asked for, the best", FindStealthMeter(c, 2) == FR_OK && names(c) == "Visibility:9 NoiseLevel:8 ", names(c));
         check("STEALTH: 0 asks for all", FindStealthMeter(c, 0) == FR_OK && c.size() == 5);
+        const uintptr_t comp2 = static_cast<uintptr_t>(Get64(hero, kStealthComp2));
+        PutP(comp2, Grimoire::OFF_UOBJECT_CLASS, Class("BP_NoiseComponent_C", 0, Props({ { "FloatProperty", "NoiseLevel", kSuspicion, 4 } }), 0x60));
+        check("STEALTH: a meter of the same name on another class is one more", FindStealthMeter(c, 0) == FR_OK
+              && names(c) == "Visibility:9 NoiseLevel:8 NoiseLevel:8 SuspicionMeter:7 AlertLevel:5 MaxNoiseLevel:2 " && c[1].className != c[2].className, names(c));
+        PutP(comp2, Grimoire::OFF_UOBJECT_CLASS, cComp);
         const uintptr_t level = Obj(Class("Level", 0, Props({ { "FloatProperty", "NoiseLevel", kNoise, 4 } }), 0x200), "PersistentLevel");
         PutP(hero, DynOff::UOBJECT_OUTER, level);
         check("STEALTH: the level the pawn is in is no meter's owner", FindStealthMeter(c, 0) == FR_OK && c.size() == 5, names(c));
