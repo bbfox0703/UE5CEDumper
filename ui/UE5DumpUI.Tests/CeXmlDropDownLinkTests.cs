@@ -3,6 +3,7 @@ using System.Linq;
 using System.Xml.Linq;
 using UE5DumpUI.Models;
 using UE5DumpUI.Services;
+using UE5DumpUI.ViewModels;
 using Xunit;
 
 namespace UE5DumpUI.Tests;
@@ -27,11 +28,19 @@ public class CeXmlDropDownLinkTests
 
     private static List<XElement> Records(XDocument doc) => doc.Descendants("CheatEntry").ToList();
 
+    /// <summary>The Descriptions Cheat Engine keeps out of its lookup, in any letter case, as they read as type names
+    /// (<c>ForbiddenSearchDescriptions</c>): a link to one finds nothing.</summary>
+    private static readonly HashSet<string> NotLookedUp = new(System.StringComparer.OrdinalIgnoreCase)
+    {
+        "BYTE", "WORD", "DWORD", "QWORD", "UINT64", "CHAR", "SHORT", "LONG", "LONGLONG", "INT64", "INT", "FLOAT",
+        "DOUBLE", "DOUBLE32L", "DOUBLE32H",
+    };
+
     /// <summary>The list Cheat Engine shows a record's value by: its own, or the one its link leads to; "" for none.</summary>
     private static Dictionary<XElement, string> Lists(XDocument doc)
     {
         var byName = new Dictionary<string, XElement>(System.StringComparer.OrdinalIgnoreCase);
-        foreach (var e in Records(doc)) byName[Desc(e)] = e;
+        foreach (var e in Records(doc).Where(e => !NotLookedUp.Contains(Desc(e)))) byName[Desc(e)] = e;
         string Of(XElement e, int hops) =>
             (string?)e.Element("DropDownListLink") is not { } link ? (string?)e.Element("DropDownList") ?? ""
             : hops < 8 && byName.TryGetValue(link, out var to) ? Of(to, hops + 1) : "";
@@ -126,6 +135,54 @@ public class CeXmlDropDownLinkTests
             new() { ["0x7000"] = new() { Leaf("Level", "IntProperty", 0) } });
         AssertNamed(doc, "Busy", 2, "+30", "+200");
         Assert.Equal(second.Name + ".001", Desc(Records(doc).Single(e => (string?)e.Element("Address") == "+40")));
+    }
+
+    [Fact]
+    public void A_soft_pointer_arrays_own_list_does_not_take_them_either()
+    {
+        // Every item has a record named for the path's part, and each holds the paths' list: nothing links to those.
+        var assets = new LiveFieldValue
+        {
+            Name = "Assets", TypeName = "ArrayProperty", Offset = 0x80, Size = 16, ArrayCount = 2, ArrayInnerType = "SoftObjectProperty",
+            ArrayElemSize = 0x30, SoftArrayFNameSize = 8, SoftArrayIsTopLevelAssetPath = true,
+            ArrayElements = new() { new() { Index = 0, Value = "/Game/A.A", RawIntValue = 7 }, new() { Index = 1, Value = "/Game/B.B", RawIntValue = 8 } },
+        };
+        AssertNamed(Export(new[] { Enum("PackageName", 0x38), assets, Enum("Mode", 0x200) }), "Busy", 2, "+38", "+200");
+        Assert.Equal(new[] { "PackageName", "PackageName" },
+            Records(Export(new[] { assets })).Where(e => (string?)e.Element("Address") == "+10").Select(Desc));
+    }
+
+    [Fact]
+    public void A_list_is_not_kept_under_a_name_Cheat_Engine_does_not_look_up()
+    {
+        foreach (var name in NotLookedUp.Append("Short"))
+            AssertNamed(Export(new[] { Enum(name, 0x30), Enum("Mode", 0x200) }), "Busy", 2, "+30", "+200");
+        Assert.Equal("Float", Desc(Records(Export(new[] { Enum("State", 0x30), Leaf("Float", "FloatProperty", 0x40) }))[^1]));
+    }
+
+    [Fact]
+    public void A_suffix_another_list_has_is_passed_over()
+    {
+        var doc = Export(new[] { Enum("State", 0x30), Enum("State.001", 0x34, "0xE100", "Red"), Leaf("State", "IntProperty", 0x40), Enum("Mode", 0x200), Enum("Hue", 0x210, "0xE100", "Red") });
+        AssertNamed(doc, "Busy", 2, "+30", "+200");
+        AssertNamed(doc, "Red", 2, "+34", "+210");
+        Assert.Equal("State.002", Desc(Records(doc).Single(e => (string?)e.Element("Address") == "+40")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_Live_Walkers_exports_do_the_same(bool aob)
+    {
+        var spine = new List<BreadcrumbItem> { new() { Address = "0x1000", Label = "GWorld", FieldName = "GWorld", IsPointerDeref = true } };
+        var fields = new[] { Enum("State", 0x30), Leaf("STATE", "IntProperty", 0x40), Enum("Mode", 0x210) };
+        XDocument Make() => XDocument.Parse(aob
+            ? CeXmlExportService.GenerateAobWrappedXml("World", spine, fields, aob: "48 8B 1D ?? ?? ?? ??", aobPos: 3, aobLen: 7, moduleName: "Game.exe")
+            : CeXmlExportService.GenerateHierarchicalXml("\"Game.exe\"+1000", "World", spine, fields));
+        Make();
+        var doc = Make();   // the second export starts over
+        AssertNamed(doc, "Busy", 2, "+30", "+210");
+        Assert.Equal("STATE.001", Desc(Records(doc).Single(e => (string?)e.Element("Address") == "+40")));
     }
 
     [Fact]

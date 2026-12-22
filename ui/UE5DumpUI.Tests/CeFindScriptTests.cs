@@ -249,6 +249,25 @@ public class CeFindScriptTests
         """);
 
     [Fact]
+    public void The_number_that_keeps_two_records_names_apart_is_not_a_name() => RunCases("""
+        -- The export's ".NNN" and "(padded N)": the 915th item's State is no answer to a search for 915.
+        numbered = add(root, leaf("State.915", "1"))
+        add(root, leaf("[8] Quest ▸ State.915", "1"))
+        add(root, leaf("[9] (30) ▸ State (8).915", "1"))
+        add(root, leaf("State (padded 915)", "1"))
+        level = add(root, leaf("Level", "9150"))
+        run("915")
+        eq(selected, level, "the value is found, not a numbered name")
+        run("state.915")
+        eq(selected, numbered, "typed whole, as CE shows it, the name is found")
+        run("(padded 915)")
+        eq(selected.Description, "State (padded 915)", "and so is a padded row's")
+        quest = add(root, group("[10] Quest.823"))
+        run("823")
+        eq(selected, quest, "a map key's own number is part of its name")
+        """);
+
+    [Fact]
     public void An_offset_or_type_label_the_export_adds_is_not_a_name() => RunCases("""
         run("10")
         eq(selected, ten, "'10' finds the value 10, not the element labelled (10)")
