@@ -29,7 +29,6 @@ extern uint32_t g_cachedUEVersion;   // [VND583-DOC D7-04] a weak null's ObjectI
 #include <chrono>
 #include <cmath>
 #include <cstring>
-#include <limits>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -50,24 +49,31 @@ struct Job {
     std::string fieldName;
     int32_t     kind  = K_BOOL;
     double      value = 0.0;      // desired (bool: 1/0; numeric: absolute)
-    // Restore base captured PER INSTANCE at first force, so RemoveForce writes each instance's OWN base, never a
-    // foreign one: owner addr → the bool's value (1 / 0), or a numeric field's own BYTES (NumericWidthOf of them).
-    // Bytes, not a double: an int64 past 2^53 does not survive the trip through one.
-    // Pruned to the live pool each re-assert tick to bound it.
-    std::unordered_map<uintptr_t, uint64_t> baseByOwner;
-    // Set when the field resolved on >=1 instance but was type-refused everywhere
-    // (a soft/lazy ptr, a remote-handle weak ptr, or a wrong numeric type -- see ObjectNullShapeFor).
+    std::string fieldKey;          // fieldName lower-cased: Ubel::FindField ignores case, so two spellings are one field
+    // The objects this job holds and will put back. Their original values are s_originals'. An object-null hold keeps
+    // none: the old pointer may be stale by then.
+    std::unordered_set<uintptr_t> owners;
+    // Why an instance that has the field was not held on the last tick (0 = none was refused): a wrong type, a pointer
+    // ObjectNullShapeFor refuses, a value the field cannot hold, a failed write.
     int32_t     lastRefusal = 0;
     // Last-tick stats (for the UI badge + Locate handoff).
     int32_t     held         = 0;
     uintptr_t   sampleOwner  = 0;
     int32_t     sampleOffset = -1;
-    // Last tick's pool hit the cap → `held` is a floor. Also the single definition of
-    // "capped" used by the base-prune guard below.
+    // Last tick's pool hit the cap → `held` is a floor.
     bool        poolTruncated = false;
     int32_t     templatesSkipped = 0;   // ForcedFieldInfo::templatesSkipped
 };
 std::vector<Job> s_jobs;
+
+// What a field held before any job forced it, by field (Job::fieldKey) and object. One per field of an object, not one
+// per job: two holds can cover the same field ("Enemy" and "BP_Enemy_C"), either can meet a new spawn first, and the
+// second to do so would take the first one's forced value for the original.
+struct Original {
+    int32_t  index = -1;   // the object's GObjects index: still there = the object is alive, and not another at its address
+    uint64_t raw   = 0;    // a bool's value (1 / 0), or a numeric field's own BYTES: an int64 past 2^53 does not survive a double
+};
+std::unordered_map<std::string, std::unordered_map<uintptr_t, Original>> s_originals;
 
 std::mutex        s_mutex;        // serializes ops (pipe thread + worker)
 Routine::SafeThread       s_worker;   // detaches at process exit, never terminates
@@ -136,7 +142,30 @@ bool EncodeNumeric(const std::string& t, double value, uint64_t& raw) {
     return true;
 }
 
-bool SameFieldName(const std::string& a, const std::string& b) { return ToLower(a) == ToLower(b); }   // as Ubel::FindField
+// ---- originals (caller holds s_mutex) ----
+
+void RememberLocked(Job& job, uintptr_t obj, int32_t index, uint64_t raw) {
+    const auto [it, isNew] = s_originals[job.fieldKey].try_emplace(obj, Original{ index, raw });
+    if (!isNew && it->second.index != index) it->second = Original{ index, raw };   // another object at that address
+    job.owners.insert(obj);
+}
+
+bool HeldByAnotherLocked(const Job& job, uintptr_t obj) {
+    return std::any_of(s_jobs.begin(), s_jobs.end(), [&](const Job& j) {
+        return &j != &job && j.fieldKey == job.fieldKey && j.owners.count(obj) != 0;
+    });
+}
+
+// Drops the originals of objects that are gone, so none is written into whatever takes the address next.
+void ForgetGoneLocked(Job& job) {
+    auto& originals = s_originals[job.fieldKey];
+    for (auto it = job.owners.begin(); it != job.owners.end(); ) {
+        const auto o = originals.find(*it);
+        if (o != originals.end() && Aura::GetByIndex(o->second.index) == *it) { ++it; continue; }
+        if (o != originals.end() && !HeldByAnotherLocked(job, *it)) originals.erase(o);
+        it = job.owners.erase(it);
+    }
+}
 
 // ---- local-pawn resolution (for FindStealthMeter; copied from Hemmung) ----
 
@@ -188,11 +217,11 @@ uintptr_t ResolvePawn(uintptr_t pc) {
 
 // ---- per-instance apply ----
 
-// Apply (or restore) one job on one live object. Returns true when the field
+// Apply one job on one live object. Returns true when the field
 // resolved on this object and every write it needed succeeded (counts toward
 // "N held"); fills sample owner/offset. `refusal` says why a field that IS there is not held.
-// `restore` writes the captured base instead of the desired value.
-bool ApplyToInstance(Job& job, uintptr_t obj, uintptr_t cls, bool restore,
+// The original is remembered only then: a field this job never wrote is the game's, and goes on changing.
+bool ApplyToInstance(Job& job, uintptr_t obj, int32_t index, uintptr_t cls,
                      bool* drifted, uintptr_t& sampleOwner, int32_t& sampleOffset,
                      int32_t& refusal) {
     sampleOwner = 0; sampleOffset = -1; refusal = 0;
@@ -217,14 +246,7 @@ bool ApplyToInstance(Job& job, uintptr_t obj, uintptr_t cls, bool restore,
             if (Macht::ReadSafe(addr, probe)) refusal = FR_ERR_REFLECT;
             return false;
         }
-        // Per-instance base: capture this object's ORIGINAL bit on first force; on
-        // restore, only rewrite instances we actually captured (never a foreign base).
-        auto b = job.baseByOwner.find(obj);
-        if (b == job.baseByOwner.end()) {
-            if (restore) return false;
-            b = job.baseByOwner.emplace(obj, static_cast<uint64_t>(cur)).first;
-        }
-        bool desired = restore ? (b->second != 0) : (job.value != 0.0);
+        bool desired = job.value != 0.0;
         // Report drift (the game re-wrote the bit off our target) for telemetry
         // parity with the numeric/object-null branches — the "game keeps
         // re-writing it" LOG_WARN is the in-field "this lever is a no-op" signal.
@@ -234,6 +256,7 @@ bool ApplyToInstance(Job& job, uintptr_t obj, uintptr_t cls, bool restore,
             if (rc == Solitar::PR_ERR_WRITE) refusal = FR_ERR_WRITE;
             return false;
         }
+        RememberLocked(job, obj, index, static_cast<uint64_t>(cur));
         sampleOwner = obj; sampleOffset = fi.Offset;
         return true;
     }
@@ -245,7 +268,6 @@ bool ApplyToInstance(Job& job, uintptr_t obj, uintptr_t cls, bool restore,
         const ObjectNullShape shape = ObjectNullShapeFor(fi.TypeName, fi.Size);
         if (shape == ObjectNullShape::Refused) { refusal = FR_ERR_WEAK_PTR; return false; }
         sampleOwner = obj; sampleOffset = fi.Offset;
-        if (restore) return true;   // original ptr not saved (stale) — no restore
         if (shape == ObjectNullShape::Weak) {
             int32_t idx = 0, serial = 0;
             if (!Macht::ReadSafe(addr, idx) || !Macht::ReadSafe(addr + 4, serial)) return false;
@@ -279,26 +301,56 @@ bool ApplyToInstance(Job& job, uintptr_t obj, uintptr_t cls, bool restore,
     if (width == 0) { refusal = FR_ERR_REFLECT; return false; }
     uint64_t cur = 0;
     if (!Macht::ReadBytesSafe(addr, &cur, static_cast<size_t>(width))) return false;
-    auto b = job.baseByOwner.find(obj);   // per-instance base
-    if (b == job.baseByOwner.end()) {
-        if (restore) return false;
-        b = job.baseByOwner.emplace(obj, cur).first;
-    }
-    uint64_t target = b->second;
+    uint64_t target = 0;
     // The write RESULT decides whether this instance is held: a value the field cannot represent is written nowhere,
     // so counting the instance would report "held on N instances" over an unchanged field. [SOLIDEHELD-2026-08-21]
-    if (!restore && !EncodeNumeric(fi.TypeName, job.value, target)) { refusal = FR_ERR_WRITE; return false; }
+    if (!EncodeNumeric(fi.TypeName, job.value, target)) { refusal = FR_ERR_WRITE; return false; }
     if (cur != target) {
         if (!Macht::WriteBytes(addr, &target, static_cast<size_t>(width))) { refusal = FR_ERR_WRITE; return false; }
         if (drifted) *drifted = true;
     }
+    RememberLocked(job, obj, index, cur);
     sampleOwner = obj; sampleOffset = fi.Offset;
     return true;
 }
 
-// Apply (or restore) one job across the live instance pool (caller holds s_mutex).
-void ApplyJobLocked(Job& job, bool restore, bool* drifted) {
-    int32_t held = 0, refusal = 0, unrestored = 0;
+// Puts one object's original back. By the field's own type, not the job's kind. False = the write failed.
+bool RestoreInstance(const Job& job, uintptr_t obj, uint64_t raw) {
+    const uintptr_t cls = Ubel::GetClass(obj);
+    FieldInfo fi{};
+    if (!cls || !Ubel::FindField(cls, job.fieldName.c_str(), nullptr, nullptr, nullptr, fi) || fi.Offset < 0) return true;
+    if (fi.TypeName == "BoolProperty")
+        return Solitar::SetActorBool(obj, cls, job.fieldName.c_str(), raw != 0) != Solitar::PR_ERR_WRITE;
+    const size_t width = static_cast<size_t>(NumericWidthOf(fi.TypeName));
+    const uintptr_t addr = obj + static_cast<uintptr_t>(fi.Offset);
+    uint64_t cur = 0;
+    if (width == 0 || !Macht::ReadBytesSafe(addr, &cur, width) || cur == raw) return true;
+    return Macht::WriteBytes(addr, &raw, width);
+}
+
+// Ends one job's hold: every live object it holds gets its original back, unless another job holds that field of it too
+// -- then the last of them to end writes it. By the job's own list, not a pool walk: spawns that took lower GObjects
+// indices since can have pushed an object it held out of the pool's first N, and one missed here keeps the forced
+// value for good. The caller removes the job.
+void ReleaseJobLocked(Job& job) {
+    auto& originals = s_originals[job.fieldKey];
+    int32_t failed = 0;
+    for (const uintptr_t obj : job.owners) {
+        const auto o = originals.find(obj);
+        if (o == originals.end() || HeldByAnotherLocked(job, obj)) continue;
+        if (Aura::GetByIndex(o->second.index) == obj && !RestoreInstance(job, obj, o->second.raw)) ++failed;
+        originals.erase(o);
+    }
+    job.owners.clear();
+    if (originals.empty()) s_originals.erase(job.fieldKey);
+    if (failed > 0)
+        LOG_WARN("Solide: %s::%s released, but %d instance(s) could not be restored (the write failed) and keep the "
+                 "forced value", job.className.c_str(), job.fieldName.c_str(), failed);
+}
+
+// Apply one job across the live instance pool (caller holds s_mutex).
+void ApplyJobLocked(Job& job, bool* drifted) {
+    int32_t held = 0, refusal = 0;
     uintptr_t sampleOwner = 0; int32_t sampleOffset = -1;
     // The class AND every subclass of it. A Property Search row for an
     // INHERITED field is keyed to the class that DECLARES it — `Aura` sets
@@ -312,14 +364,10 @@ void ApplyJobLocked(Job& job, bool restore, bool* drifted) {
     // the super chain, so "EnemyProjectile" is captured only if it genuinely
     // derives from "Enemy", which is when it SHOULD be.
     //
-    // A restore reaches past the cap: spawns that took lower GObjects indices since push instances this job HELD out
-    // of the first N, and one missed here keeps the forced value for good. It is one walk, not one per tick. Nor does
-    // the client that asked for it cut it short by leaving: the job is gone after this.
-    const int32_t cap = restore ? (std::numeric_limits<int32_t>::max)() : Grimoire::SOLIDE_MAX_INSTANCES;
-    const Tot::CancelContext ctx = restore ? Tot::CancelContext{ nullptr, true } : Tot::CaptureCancelContext();
-    const Tot::CancelContextScope cancelScope(ctx);
-    auto rset = Aura::FindInstancesDerivedFrom(job.className, cap);
-    std::unordered_set<uintptr_t> seen;
+    // The client that asked for it does not cut the walk short by leaving: a hold is judged by the instances it met,
+    // and an empty pool would let a value every one of them refuses through as "armed".
+    const Tot::CancelContextScope immune(Tot::CancelContext{ nullptr, true });
+    auto rset = Aura::FindInstancesDerivedFrom(job.className, Grimoire::SOLIDE_MAX_INSTANCES);
     Aura::TemplateOuterMemo outerMemo;
     for (const auto& r : rset.results) {
         // Aura already drops templates (it has to, before its cap). Kept as the
@@ -328,45 +376,23 @@ void ApplyJobLocked(Job& job, bool restore, bool* drifted) {
         if (!r.addr || Aura::TemplateOf(r.addr, outerMemo).kind != Aura::TemplateKind::None) continue;
         uintptr_t cls = r.classAddr ? r.classAddr : Ubel::GetClass(r.addr);
         if (!cls) continue;
-        seen.insert(r.addr);
         uintptr_t so = 0; int32_t soff = -1, ref = 0;
-        if (ApplyToInstance(job, r.addr, cls, restore, drifted, so, soff, ref)) {
+        if (ApplyToInstance(job, r.addr, r.index, cls, drifted, so, soff, ref)) {
             ++held;
             if (!sampleOwner && so) { sampleOwner = so; sampleOffset = soff; }
         } else if (ref != 0) {
             refusal = ref;   // the field is there, and refused or not writable on this instance
-            if (ref == FR_ERR_WRITE) ++unrestored;
         }
     }
-    if (restore && unrestored > 0)
-        LOG_WARN("Solide: %s::%s released, but %d instance(s) could not be restored (the write failed) and keep the "
-                 "forced value", job.className.c_str(), job.fieldName.c_str(), unrestored);
-    if (!restore) {
-        job.held = held;
-        job.sampleOwner = sampleOwner;
-        job.sampleOffset = sampleOffset;
-        job.lastRefusal = refusal;
-        // Without it, "held: 0" and "held: 256 of who-knows-how-many" are
-        // indistinguishable.
-        job.poolTruncated = rset.truncated;
-        job.templatesSkipped = rset.templatesSkipped;
-        // Prune per-instance bases for owners no longer in the live pool — bounds the map
-        // and avoids restoring a stale base to a GC-reused address. Only when the pool was
-        // NOT capped: a capped result is a shifting first-N window, so an absent owner may
-        // be live-but-past-cap (not gone) — dropping its true base then recapturing our
-        // own forced value later would corrupt the restore. Below the cap the pool is
-        // complete, so absent == genuinely gone -- unless the walk was cut short (`aborted`:
-        // the client left, or a shutdown), and then absence says nothing.
-        //
-        // Uses Aura's own `truncated` rather than re-deriving "capped" from the result
-        // size, so the prune guard and the UI badge can never disagree about whether the
-        // pool was complete. Equivalent on this path by construction: FindInstancesDerivedFrom
-        // is called without totalOut, where Aura sets truncated = (results.size() >= maxResults).
-        if (!rset.truncated && !rset.aborted) {
-            for (auto it = job.baseByOwner.begin(); it != job.baseByOwner.end(); )
-                it = seen.count(it->first) ? std::next(it) : job.baseByOwner.erase(it);
-        }
-    }
+    job.held = held;
+    job.sampleOwner = sampleOwner;
+    job.sampleOffset = sampleOffset;
+    job.lastRefusal = refusal;
+    // Without it, "held: 0" and "held: 256 of who-knows-how-many" are
+    // indistinguishable.
+    job.poolTruncated = rset.truncated;
+    job.templatesSkipped = rset.templatesSkipped;
+    ForgetGoneLocked(job);
 }
 
 bool AnyJobLocked() { return !s_jobs.empty(); }
@@ -375,21 +401,6 @@ std::vector<Job>::iterator FindJobLocked(const std::string& cls, const std::stri
     return std::find_if(s_jobs.begin(), s_jobs.end(), [&](const Job& j) {
         return j.className == cls && j.fieldName == field;
     });
-}
-
-// Two holds can cover one field of one object ("Enemy" and "BP_Enemy_C"), and the later one captured the earlier one's
-// forced value as its base. When the earlier goes, the next hold on that field inherits the base it captured, or the
-// last release would write a forced value back as if it were the original.
-void HandOverBasesLocked(std::vector<Job>::iterator gone) {
-    for (const auto& [owner, base] : gone->baseByOwner) {
-        for (auto later = gone + 1; later != s_jobs.end(); ++later) {
-            if (!SameFieldName(later->fieldName, gone->fieldName)) continue;
-            const auto b = later->baseByOwner.find(owner);
-            if (b == later->baseByOwner.end()) continue;
-            b->second = base;
-            break;
-        }
-    }
 }
 
 // ---- re-assert worker (identical discipline to Hemmung) ----
@@ -402,7 +413,7 @@ void WorkerLoop() {
         if (!AnyJobLocked()) return;
         bool drifted = false;
         for (auto& job : s_jobs)
-            ApplyJobLocked(job, /*restore=*/false, &drifted);
+            ApplyJobLocked(job, &drifted);
         if (drifted) {
             ++driftCount;
             if (driftCount <= 5 || driftCount % 100 == 0)
@@ -447,20 +458,20 @@ int32_t AddForce(const char* className, const char* fieldName, int32_t kind, dou
             Job j;
             j.className = className;
             j.fieldName = fieldName;
+            j.fieldKey = ToLower(fieldName);
             j.kind = kind;
             j.value = value;
             s_jobs.push_back(std::move(j));
             it = s_jobs.end() - 1;
             newlyAdded = true;
         } else {
-            // Re-arm an existing hold with a new value/kind; keep the captured bases
-            // when the kind is unchanged so a re-apply doesn't fold our own write in.
+            // Re-arm an existing hold with a new value/kind; the originals stay as first captured.
             before = *it;
-            if (it->kind != kind) { it->kind = kind; it->baseByOwner.clear(); }
+            it->kind = kind;
             it->value = value;
         }
         bool drifted = false;
-        ApplyJobLocked(*it, /*restore=*/false, &drifted);
+        ApplyJobLocked(*it, &drifted);
         held = it->held;
         // Field resolved on >=1 instance but was refused everywhere (a soft/lazy ptr,
         // a wrong type, a value it cannot hold, a failed write) → a futile hold. Don't persist a
@@ -476,14 +487,12 @@ int32_t AddForce(const char* className, const char* fieldName, int32_t kind, dou
         if (held == 0 && it->lastRefusal != 0) {
             refusal = it->lastRefusal;
             // A job that was never persisted is dropped; a PRE-EXISTING hold is left
-            // alone -- the caller asked to re-arm it, not to remove it. That means its value, its kind and the
-            // originals it captured too: held at the refused value it would hold nothing, and a changed kind has
-            // dropped what the release writes back.
+            // alone -- the caller asked to re-arm it, not to remove it: its value, its kind and what it reports. Only
+            // the objects found gone meanwhile stay dropped.
             if (newlyAdded) { s_jobs.erase(it); keepArmed = false; }
             else {
-                it->kind = before.kind;
-                it->value = before.value;
-                it->baseByOwner = std::move(before.baseByOwner);
+                before.owners = std::move(it->owners);
+                *it = std::move(before);
             }
         }
     }
@@ -501,9 +510,7 @@ int32_t RemoveForce(const char* className, const char* fieldName) {
         std::lock_guard<std::mutex> lk(s_mutex);
         auto it = FindJobLocked(className, fieldName);
         if (it == s_jobs.end()) return FR_OK;   // already gone
-        bool drifted = false;
-        ApplyJobLocked(*it, /*restore=*/true, &drifted);   // best-effort restore
-        HandOverBasesLocked(it);
+        ReleaseJobLocked(*it);
         s_jobs.erase(it);
         anyLeft = AnyJobLocked();
     }
@@ -515,11 +522,10 @@ int32_t ClearAll() {
     std::lock_guard<std::mutex> wlk(s_workerMutex);
     {
         std::lock_guard<std::mutex> lk(s_mutex);
-        bool drifted = false;
-        // Last hold first: on a field two of them cover, the first one's base is the original.
-        for (auto job = s_jobs.rbegin(); job != s_jobs.rend(); ++job)
-            ApplyJobLocked(*job, /*restore=*/true, &drifted);
-        s_jobs.clear();
+        while (!s_jobs.empty()) {
+            ReleaseJobLocked(s_jobs.back());
+            s_jobs.pop_back();
+        }
     }
     StopWorkerLocked();
     return FR_OK;

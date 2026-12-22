@@ -38,7 +38,7 @@ enum ForceResult : int32_t {
     FR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable
     FR_ERR_NO_TARGET = -6,   // no live instance of the class resolved
     FR_ERR_REFLECT   = -4,   // field not reflected on the class / wrong type
-    FR_ERR_WRITE     = -10,  // raw write failed on every instance
+    FR_ERR_WRITE     = -10,  // no instance could be written: the raw write failed, or the value does not fit the field
     FR_ERR_BAD_KIND  = -11,  // unknown ForceKind
     FR_ERR_WEAK_PTR  = -12,  // object-null asked on a soft/lazy ptr (refused -- its path re-resolves; see ObjectNullShapeFor)
     FR_ERR_BAD_ARGS  = -13,  // null/empty className or fieldName, or a numeric value that is NaN or infinite
@@ -203,8 +203,8 @@ inline int32_t MatchStealthField(const std::string& nameLower) {
 [[nodiscard]] int32_t AddForce(const char* className, const char* fieldName, int32_t kind, double value);
 
 // Remove a hold-job (matched by className + fieldName); restores the captured base on
-// every live instance it was captured from (bool/numeric only), and logs those a write
-// failed on. Stops the worker when no job remains. Returns FR_OK or a negative ForceResult.
+// every live instance it was captured from (bool/numeric only) that no other hold-job still
+// covers, and logs those a write failed on. Stops the worker when no job remains. Returns FR_OK or a negative ForceResult.
 [[nodiscard]] int32_t RemoveForce(const char* className, const char* fieldName);
 
 // Remove ALL hold-jobs (best-effort restore each). Stops the worker. FR_OK.
