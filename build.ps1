@@ -1393,6 +1393,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # sense_stats_test drives the numbers the UI's diagnostics show (Sense.cpp): the per-command table, the clock
+    # conversion, the process sample; and reads what the DLL says it is (BuildStamp.cpp).
+    if (-not (Invoke-CppSelfTest -TargetName "sense_stats_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # heiter_entry_test loads a DLL whose DllMain is Heiter.cpp's, injected and proxy flavour, and reads what it starts:
     # the poller, the auto-start and its waits, the watch on a held pipe, the refusals in Cheat Engine and in the UI.
     if (-not (Invoke-CppSelfTest -TargetName "heiter_entry_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {

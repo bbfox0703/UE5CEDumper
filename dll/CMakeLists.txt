@@ -957,6 +957,17 @@ if(BUILD_DLL_TESTS)
         ue5_apply_asan(proxy_forward_test)
     endif()
 
+    # ---- sense_stats_test: the diagnostics numbers (Sense.cpp) and the build's identity (BuildStamp.cpp) -------------
+    add_executable(sense_stats_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/sense_stats_test.cpp)
+    if(MSVC)
+        set_property(TARGET sense_stats_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(sense_stats_test PRIVATE /utf-8 /W4 /EHsc)
+    endif()
+    target_include_directories(sense_stats_test PRIVATE ${UE5_COMMON_INCLUDE_DIRS})
+    ue5_apply_asan(sense_stats_test)
+    target_link_libraries(sense_stats_test PRIVATE Psapi)
+
     # ---- heiter_entry_test: the DLL's entry point and auto-start (Heiter.cpp), injected and proxy flavour -------------
     # Each flavour is a DLL whose DllMain is Heiter's own, so the loader runs it, under its lock, as in a game. What it
     # starts is faked in the fixture and recorded by the test. /EHa as the DLL compiles Heiter.cpp.
