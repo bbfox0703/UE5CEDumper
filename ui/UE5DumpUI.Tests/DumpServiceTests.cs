@@ -1978,6 +1978,37 @@ public class DumpServiceTests
     }
 
     [Fact]
+    public async Task TheKeysThatSayAReplyIsNotAllThereIs_AreRead()
+    {
+        // [FERN-REVIEW-REST-2026-12-23] Additive keys, absent from an older DLL.
+        var ct = TestContext.Current.CancellationToken;
+        bool sent = true;
+        _pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true, ["aborted"] = sent, ["arrays_cut"] = sent ? 3 : 0, ["candidates_dropped"] = sent ? 12 : 0,
+            ["scan"] = new JsonObject { ["objects_scanned"] = 5, ["objects_total"] = 5, ["cap_hit"] = sent, ["cap"] = 32 },
+        });
+        var svc = CreateService();
+        var slots = new List<GroupSlotInput> { new() { Value = "1" }, new() { Value = "2" } };
+
+        foreach (var said in new[] { true, false })
+        {
+            sent = said;
+            var refs = (await svc.FindReferencesToUObjectAsync("0x100", ct: ct)).Scan!;
+            Assert.Equal((said, 32, !said), (refs.CapHit, refs.Cap, refs.IsComplete));
+            Assert.Equal(said, (await svc.SearchObjectsAsync("x", ct: ct)).Aborted);
+            Assert.Equal(said ? 3 : 0, (await svc.SnapshotChunkAsync("NumericNoByte", true, 0, 10, ct: ct)).ArraysCut);
+            Assert.Equal(said ? 12 : 0, (await svc.BeginGroupScanAsync(slots, ct: ct)).CandidatesDropped);
+            Assert.Equal(said ? 12 : 0, (await svc.RefineGroupScanAsync(1, slots, ct: ct)).CandidatesDropped);
+        }
+        _pipe.SetHandler(_ => new JsonObject { ["ok"] = true, ["scan"] = new JsonObject() });
+        Assert.False((await svc.FindReferencesToUObjectAsync("0x100", ct: ct)).Scan!.CapHit);
+        Assert.False((await svc.SearchObjectsAsync("x", ct: ct)).Aborted);
+        Assert.Equal(0, (await svc.SnapshotChunkAsync("NumericNoByte", true, 0, 10, ct: ct)).ArraysCut);
+        Assert.Equal(0, (await svc.BeginGroupScanAsync(slots, ct: ct)).CandidatesDropped);
+    }
+
+    [Fact]
     public async Task FindReferencesToUObjectAsync_ParsesSparseSkipped()
     {
         // [R7-A-01] An additive key (false from an older DLL): on a compact-set build the sparse pass did not run.

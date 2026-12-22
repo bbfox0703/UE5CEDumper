@@ -114,6 +114,19 @@ public class LocateGWorldBannerTests
     }
 
     [Fact]
+    public async Task Locate_WhoseOwnerWasNotFoundInTime_SaysThat_NotThatThereIsNone()
+    {
+        // [FERN-REVIEW-REST-2026-12-23] owner_deadline: the look for the object that owns the address ran out of time.
+        var vm = MakeVm(new PathStub { Next = new GWorldPathResult { Found = false, Status = "owner_deadline" } });
+
+        await vm.LocateInGWorldAsync("0x1000", 0, null, stopAtParent: false, ct: TestContext.Current.CancellationToken);
+
+        Assert.True(vm.HasLocateFailure);
+        Assert.Contains("ran out of time", vm.LocateFailureMessage);
+        Assert.DoesNotContain("owner_deadline", vm.LocateFailureMessage);
+    }
+
+    [Fact]
     public async Task LocateInGameEngine_NoEngine_BannerExplains()
     {
         var stub = new PathStub

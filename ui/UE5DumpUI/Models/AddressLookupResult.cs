@@ -134,6 +134,13 @@ public sealed class ContainerScanStats
     /// result. false from an older DLL.</summary>
     public bool SparseSkipped { get; init; }
 
+    /// <summary>[FERN-REVIEW-REST-2026-12-23] Find References only: the sweep stopped because the list was full at
+    /// <see cref="Cap"/>, so what it holds is a prefix. Not the same claim as <see cref="DeadlineHit"/>: another try
+    /// gives the same prefix. false from an older DLL.</summary>
+    public bool CapHit { get; init; }
+    /// <summary>The most references the DLL would return, after its own clamp. 0 from an older DLL.</summary>
+    public int Cap { get; init; }
+
     /// <summary>
     /// The recursive DEEP descent ran (the shallow pass found nothing and the caller
     /// opted in via <c>container_depth &gt; 1</c>). It matters to the reader because the
