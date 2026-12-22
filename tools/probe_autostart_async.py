@@ -19,8 +19,8 @@ WHY THIS EXISTS
   crashes THE GAME. (Note CE's own timeout text claims "Injection routine not
   freed", which that `finally` contradicts.)
 
-  UE5_AutoStart therefore spawns and returns. That is a behaviour, not a shape, and
-  no test target in this repo compiles Frieren.cpp — so it is measured here.
+  UE5_AutoStart therefore spawns and returns. frieren_export_test drives that
+  without a game; this measures it in one, on a remote thread as CE makes it.
 
 WHAT IT MEASURES
   How long the exported UE5_AutoStart takes to return, and what Mimic::InitState

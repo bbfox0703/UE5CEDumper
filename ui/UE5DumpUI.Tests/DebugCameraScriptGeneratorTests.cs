@@ -272,31 +272,4 @@ public class DebugCameraScriptGeneratorTests
         }
     }
 
-    // [DBGCAM-OFF-OVER-QUEUED-ON] A Force OFF (or an untick) while a timed-out ON still sits in the game-thread queue reads
-    // the camera OFF -- the ON has not run -- so a check that reads first returns "already OFF", reports a clean OFF, and
-    // the queued ON then turns the camera on. UE5_SetDebugCamera must ask whether a queued ON has run BEFORE it reads the
-    // state, and record an ON it queues. Frieren.cpp reaches no C++ test target yet; Stark's half -- EnqueueInvoke
-    // filling the slot on a timeout that stays queued -- is stark_dispatch_test's QUEUE TIMEOUT.
-    [Fact]
-    public void SetDebugCamera_asks_whether_a_queued_ON_has_run_before_it_reads_the_state_and_records_one_it_queues()
-    {
-        string Src(string p) => System.IO.File.ReadAllText(NumericInputCoercionTests.RepoFile(p)).Replace("\r\n", "\n");
-        var fr = Src("dll/src/Frieren.cpp");
-        int at = fr.IndexOf("int32_t UE5_SetDebugCamera(int32_t enable) {", System.StringComparison.Ordinal);
-        Assert.True(at >= 0, "UE5_SetDebugCamera is gone");
-        var body = fr.Substring(at, fr.IndexOf("\n}\n", at, System.StringComparison.Ordinal) - at);
-        int ask = body.IndexOf("s_dbgCamQueued.StillQueued()", System.StringComparison.Ordinal);
-        int read = body.IndexOf("DbgCam_ReadState(", System.StringComparison.Ordinal);
-        Assert.True(ask >= 0, "UE5_SetDebugCamera never asks whether a queued toggle has run");
-        Assert.True(ask < read, "it asks only after reading a state the queued toggle will change");
-        Assert.Contains("s_dbgCamQueued.Record(", body);
-        // The dispatch must hand the slot over: without it the record stays empty with every other pin green.
-        Assert.Contains("CallProcessEventRouted(cm, ufunc, 0, 0, false, &", body);
-        // Both directions are tracked (a queued OFF does flip the camera on UE 5.8), and one being dispatched counts
-        // too: no lock is held across the invoke wait, which would push a CE untick past its 10 s deadline.
-        Assert.Contains("s_dbgCamInFlight", body);
-        Assert.Contains("QueuedToggleAnswer(", body);
-        Assert.DoesNotContain("s_dbgCamSetMutex", fr);
-    }
-
 }

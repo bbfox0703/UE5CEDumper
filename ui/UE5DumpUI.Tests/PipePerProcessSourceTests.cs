@@ -5,8 +5,9 @@ namespace UE5DumpUI.Tests;
 
 /// <summary>
 /// [PIPE-PER-PROCESS-2026-11-06] The DLL serves \\.\pipe\UE5DumpBfx_&lt;pid&gt;, one name per game process, so a client
-/// names the game it wants instead of landing on whichever game listened first. Fern.cpp and Frieren.cpp
-/// reach no C++ test target, so their use of the name is pinned here from the source; the name, the probe reading and
+/// names the game it wants instead of landing on whichever game listened first. Fern.cpp
+/// reaches no C++ test target, so its use of the name is pinned here from the source; the pipe start's and the claim
+/// watcher's is frieren_export_test's PIPE and WAIT blocks, on real pipes, and the name, the probe reading and
 /// the first-instance classification themselves are unit-tested in dll_helpers_test (Voll.h).
 /// </summary>
 public sealed class PipePerProcessSourceTests
@@ -62,36 +63,6 @@ public sealed class PipePerProcessSourceTests
             .Select(x => $"{x.File}:{x.Line}: {x.l.Trim()}")
             .ToList();
         Assert.True(hits.Count == 0, "the legacy pipe name is still in the DLL's code:\n" + string.Join('\n', hits));
-    }
-
-    /// <summary>A startup probe that reads ERROR_PIPE_BUSY as "no pipe" starts a second server on this process's
-    /// name whenever every instance is taken -- a stale proxy and a fresh injection then both serve. The pipe start's
-    /// probe goes through Voll::ProbeFoundServer, which reads 231 as "a server is
-    /// there".</summary>
-    [Fact]
-    public void TheStartupProbeReadsBusyAsAServer()
-    {
-        const string file = "Frieren.cpp";   // the auto-start's own probe is heiter_entry_test's PIPE blocks
-        var code = CodeOnly(DllSrc(file));
-        int opens = Regex.Matches(code, @"\bCreateFileW\s*\(\s*Voll::OwnPipeName\(\)\.c_str\(\)").Count;
-        int reads = Regex.Matches(code, @"\bVoll::ProbeFoundServer\s*\(").Count;
-        Assert.True(opens == 1, $"{file}: {opens} open(s) of Voll::OwnPipeName(), expected the one startup probe");
-        Assert.True(reads == opens, $"{file}: {opens} probe(s) but {reads} Voll::ProbeFoundServer reading(s)");
-    }
-
-    /// <summary>A deferring start watches the pipe through Voll::WatchPipe, which asks without connecting and ends on a
-    /// shutdown: heiter_entry_test's PIPE and STOP blocks drive it, a real pipe included. The claim watcher is in
-    /// Frieren.cpp, which reaches no C++ test target: what it does with each end is read here. A start that defers after
-    /// the watcher ended gets one of its own.</summary>
-    [Fact]
-    public void TheClaimWatcherWatchesThroughWatchPipe()
-    {
-        var code = CodeOnly(DllSrc("Frieren.cpp"));
-        Assert.Single(Regex.Matches(code, @"\bVoll::WatchPipe\s*\("));
-        Assert.DoesNotContain("WaitNamedPipeW", code);
-        Assert.Matches(@"case Voll::WatchEnd::ShutDown:\s*LOG_INFO\([^;]*;\s*break;", code);
-        Assert.Matches(@"case Voll::WatchEnd::Freed: \{\s*const bool ok = StartServerUnlessHandedOver\(", code);
-        Assert.Matches(@"\}\);\s*s_claimWatcherStarted\.store\(false\);\s*\}\);", code);
     }
 
     /// <summary>The connection thread names every request through Voll::ExtractCmdName, which tolerates the space
@@ -177,22 +148,6 @@ public sealed class PipePerProcessSourceTests
         Assert.Matches(@"\bstatic\s+constexpr\s+DWORD\s+kMaxPipeInstances\s*=\s*6\s*;", h);
         Assert.Matches(@"\bstatic_assert\s*\(\s*kMaxPipeInstances\s*>=\s*1\s*&&\s*kMaxPipeInstances\s*<\s*PIPE_UNLIMITED_INSTANCES\b", h);
         Assert.Matches(@"\bGetNamedPipeInfo\s*\(\s*pipe\s*,", CodeOnly(DllSrc("Fern.cpp")));
-    }
-
-    /// <summary>After a Stop whose drain timed out, this copy's own connections still hold their instances, so a
-    /// restart's probe reads busy. That busy pipe is this copy's, not another's: UE5_StartPipeServer restarts the
-    /// server rather than deferring to itself.</summary>
-    [Fact]
-    public void ARestartIsNotDeferredToThisCopysOwnConnections()
-    {
-        var code = CodeOnly(DllSrc("Frieren.cpp"));
-        int start = code.IndexOf("bool UE5_StartPipeServer()", StringComparison.Ordinal);
-        Assert.True(start >= 0, "Frieren.cpp: UE5_StartPipeServer not found -- re-point this pin");
-        var body = code[start..];
-        int decide = body.IndexOf("Voll::DecideStart", StringComparison.Ordinal);
-        int straggler = body.IndexOf("s_pipeServer.HasStragglerConnections()", StringComparison.Ordinal);
-        Assert.True(straggler >= 0 && straggler < decide,
-            "UE5_StartPipeServer must ask s_pipeServer.HasStragglerConnections() before Voll::DecideStart defers");
     }
 
     /// <summary>Fern serves this process's name and checks its first instance: another process that created the
@@ -670,8 +625,9 @@ public sealed class PipePerProcessSourceTests
     // ── write_mem data only; invoke owners; the AI's deny list ──────────────────────────────────────────────────────
     // The pure rules are dll_helpers_test's (Lager::ClassifyWriteRegion, Stark::InvokeBlocks,
     // Voll::InvokeRefusedForBackground) and dll_core_test's (Macht::ClassifyWriteRange / WriteDataBytes on real pages).
-    // Fern, Stark and Frieren reach no test target yet, so where they use them, and in what order, is pinned here; the
-    // mailbox's invoke path is mimic_mailbox_test's INVOKE, INVOKEHELD and INVOKEOWNER blocks.
+    // Fern reaches no test target yet, so where it uses them, and in what order, is pinned here; the
+    // mailbox's invoke path is mimic_mailbox_test's INVOKE, INVOKEHELD and INVOKEOWNER blocks, the C ABI's
+    // frieren_export_test's CALL and CAMQ.
 
     private static string Between(string text, string start, string end)
     {
@@ -715,58 +671,6 @@ public sealed class PipePerProcessSourceTests
         int lockAtPop = loop.IndexOf("std::lock_guard<std::mutex> lock(s_queueMutex);", StringComparison.Ordinal);
         int pop = loop.IndexOf("s_invokeQueue.pop_front();", StringComparison.Ordinal);
         Assert.True(lockAtPop > 0 && pop > lockAtPop, "each request popped under the lock inside the loop");
-    }
-
-    /// <summary>A pending debug-camera ON is its sender's alone: recorded where the toggle is sent, counted as held by
-    /// the if_free check, and given by the recorder to its sender only.</summary>
-    [Fact]
-    public void APendingDebugCameraOn_IsItsSendersAlone()
-    {
-        string frieren = CodeOnly(DllSrc("Frieren.cpp"));
-        string set = Between(frieren, "int32_t UE5_SetDebugCamera(int32_t enable) {", "struct InFlight {");
-        int inFlight = set.IndexOf("s_dbgCamInFlight = want ? 1 : 0;", StringComparison.Ordinal);
-        int sender = set.IndexOf("s_dbgCamOwner = Stark::CurrentInvokeOwner();", StringComparison.Ordinal);
-        Assert.True(inFlight > 0 && sender > inFlight, "the sender recorded where the toggle is sent");
-        string pending = Between(frieren, "bool PendingOn(uint64_t& owner) {", "}  ");
-        Assert.Contains("owner = on ? s_dbgCamOwner : 0;", pending);
-
-        // A foreground client that joins a pending toggle (told -5, "your toggle is queued") takes it over: in the
-        // queue (retagged, so the first sender's session end does not drop it) and for the hold.
-        string join = Between(frieren, "static void JoinPendingToggle(int32_t answer, bool queued) {", "\n}");
-        Assert.Contains("answer != Stark::kInvokeTimedOutStillQueued || Stark::CurrentInvokeIfFree()", join);
-        Assert.Contains("Stark::RetagQueued(s_dbgCamQueuedId, me)", join);
-        Assert.Contains("s_dbgCamJoinedBy = me;", join);
-        Assert.Contains("if (s_dbgCamJoinedBy != 0) Stark::RetagQueued(queuedId, s_dbgCamJoinedBy);", frieren);
-        Assert.Equal(2, Regex.Matches(set, @"JoinPendingToggle\(answer, (true|false)\);").Count);
-
-        string fern = CodeOnly(DllSrc("Fern.cpp"));
-        Assert.Contains("return hold == Grimoire::HOLD_DEBUG_CAMERA && FrierenDebugCamera::PendingOn(sender);", fern);
-        string head = Between(fern, "std::string Fern::DispatchCommand(", "if (cmd == Renge::CMD_INIT) {");
-        Assert.Contains("const bool inForce = HoldActive(h) || HoldPending(h, sender);", head);
-        // The recorder's three branches: in force -> the caller (or a joiner of the caller's toggle); on its way -> its
-        // sender only; off -> nobody (an invoke's toggle may still be queued: its caller).
-        string recorder = Between(head, "struct HoldRecorder {", "} holdRecorder{");
-        int active = recorder.IndexOf("if (HoldActive(h)) {", StringComparison.Ordinal);
-        int joined = recorder.IndexOf("FrierenDebugCamera::ConsumeJoin(caller, joinedBy)", StringComparison.Ordinal);
-        int setActive = recorder.IndexOf("Voll::Holds().SetOwner(h, joined ? joinedBy : caller);", StringComparison.Ordinal);
-        int pendingAt = recorder.IndexOf("} else if (HoldPending(h, sender)) {", StringComparison.Ordinal);
-        int senderOnly = recorder.IndexOf("if (sender == caller) Voll::Holds().SetOwner(h, caller);", StringComparison.Ordinal);
-        int off = recorder.IndexOf("Voll::Holds().SetOwner(h, invoke ? caller : Voll::kHoldOwnerNone);",
-            StringComparison.Ordinal);
-        Assert.True(active > 0 && joined > active && setActive > joined && pendingAt > setActive && senderOnly > pendingAt
-                    && off > senderOnly, "active (or its joiner), pending (its sender only), off (nobody) -- in order");
-        Assert.DoesNotContain("HoldActive(h) || HoldPending(h) ? caller", head);
-
-        string handler = Between(NoComments(DllSrc("Fern.cpp")), "if (cmd == Renge::CMD_SET_DEBUG_CAMERA) {",
-            "return Renge::MakeResponse(id, data).dump();");
-        Assert.Contains("state == Stark::kInvokeHeldByOther", handler);
-        Assert.Contains("Grimoire::HOLD_HELD_BY_OTHER", handler);
-        Assert.Contains("Grimoire::HOLD_INVOKE_QUEUE", handler);
-        Assert.Contains("Stark::LastInvokeBlocker()", handler);
-        Assert.Contains("state == Stark::kInvokeNeedsGameThread", handler);
-
-        // CE's recorder agrees -- its answer that sent nothing never takes another client's pending ON, and CE's own
-        // pending ON is CE's: mimic_mailbox_test's DEBUGCAM and INVOKEHELD blocks.
     }
 
     /// <summary>[DBGCAM-RELEASE-STALLED] An AI's camera release that timed out with the game thread stalled is owed,
@@ -854,11 +758,6 @@ public sealed class PipePerProcessSourceTests
         Assert.Single(Regex.Matches(serve, @"UE5_GetDebugCameraState\(\)"));
         Assert.Contains("return Stark::HasOriginal() && Stark::MsSinceLastHookFire() <= ms;",
             Flat(Between(fern, "bool GameThreadRanWithin(uint64_t ms) {", "\n}")));
-
-        string frieren = CodeOnly(DllSrc("Frieren.cpp"));
-        string outstanding = Between(frieren, "bool ToggleOutstanding() {", "\n}");
-        Assert.Contains("std::lock_guard<std::mutex> lk(s_dbgCamMutex);", outstanding);
-        Assert.Contains("return s_dbgCamInFlight >= 0 || s_dbgCamQueued.StillQueued();", outstanding);
 
         // get_holds says so, on the camera's entry alone.
         string holds = Between(NoComments(DllSrc("Fern.cpp")), "if (cmd == Renge::CMD_GET_HOLDS) {", "data[\"holds\"] = arr;");
@@ -1018,16 +917,6 @@ public sealed class PipePerProcessSourceTests
         Assert.Contains("Grimoire::HOLD_INVOKE_QUEUE", mapping);
         Assert.Contains("Stark::LastInvokeBlocker()", mapping);
 
-        // The definition, not the forward declaration above it: its parameter list ends in ") {".
-        string routed = Between(CodeOnly(DllSrc("Frieren.cpp")),
-            "bool dropIfAbandoned, std::shared_future<int32_t>* queuedOut) {", "int32_t UE5_CallProcessEventEx(uintptr_t instance");
-        int hook = routed.IndexOf("if (Stark::IsHookActive()) {", StringComparison.Ordinal);
-        int refuse = routed.IndexOf("if (Stark::CurrentInvokeIfFree()) return Stark::kInvokeNeedsGameThread;",
-            StringComparison.Ordinal);
-        int direct = routed.IndexOf("pProcessEvent(reinterpret_cast<void*>(instance)", StringComparison.Ordinal);
-        Assert.True(hook > 0 && refuse > hook && direct > refuse,
-            "the queue first; with the hook down an if_free invoke is refused before the off-thread call");
-
         string holds = Between(NoComments(DllSrc("Fern.cpp")), "if (cmd == Renge::CMD_GET_HOLDS) {", "if (cmd == Renge::CMD_");
         Assert.Contains("Stark::OutstandingInvokes()", holds);
         Assert.Contains("data[\"invokes\"]", holds);
@@ -1060,26 +949,12 @@ public sealed class PipePerProcessSourceTests
         Assert.Equal(calls.Count, full.Count);
     }
 
-    /// <summary>[SHUTDOWN-SEETHRU-WAIT] The cut only sees a shutdown flag that is already up, so both teardowns must raise
-    /// it before anything they join or drain. Moving the latch below a join would silently disable the cut. Also UE5_Shutdown
-    /// turns See-through off before Stark::Shutdown, so its un-hides can still dispatch on a live game.</summary>
+    /// <summary>[SHUTDOWN-SEETHRU-WAIT] The cut only sees a shutdown flag that is already up, so a teardown must raise it
+    /// before anything it joins or drains. Moving the latch below a join would silently disable the cut. UE5_Shutdown's
+    /// order, See-through off before the hook goes included, is frieren_export_test's STOP.01 and STOP.04.</summary>
     [Fact]
     public void TheShutdownFlagIsUpBeforeAnyJoin()
     {
-        // UE5_Shutdown's body is ShutdownBody, shared with a later copy's take-over ([DUMPER-SECOND-COPY-AUTOSTART]).
-        var shutdown = FunctionBody(CodeOnly(DllSrc("Frieren.cpp")), "static void ShutdownBody(");
-        int latch = shutdown.IndexOf("Tot::RequestShutdown()", StringComparison.Ordinal);
-        Assert.True(latch >= 0, "UE5_Shutdown no longer raises the shutdown flag");
-        foreach (var later in new[] { "Mimic::StopThread(", "ReleaseWorkerHolds(", "Schlacht::SetEnabled(", "Stark::Shutdown(", "s_pipeServer.Stop(" })
-        {
-            int at = shutdown.IndexOf(later, StringComparison.Ordinal);
-            Assert.True(at > latch, $"UE5_Shutdown: {later} is not after the shutdown flag goes up");
-        }
-        foreach (var restore in new[] { "ReleaseWorkerHolds(", "Schlacht::SetEnabled(" })
-            Assert.True(shutdown.IndexOf(restore, StringComparison.Ordinal)
-                        < shutdown.IndexOf("Stark::Shutdown(", StringComparison.Ordinal),
-                $"UE5_Shutdown: {restore} is after Stark::Shutdown, so what it calls in the game cannot dispatch");
-
         var stop = FunctionBody(CodeOnly(DllSrc("Fern.cpp")), "void Fern::Stop(");
         int stopLatch = stop.IndexOf("Tot::RequestShutdown()", StringComparison.Ordinal);
         Assert.True(stopLatch >= 0, "Fern::Stop no longer raises the shutdown flag");
@@ -1092,9 +967,10 @@ public sealed class PipePerProcessSourceTests
 
     /// <summary>[REENABLE-HOLDS-NO-WORKER-2026-12-22] Both ways a hold's worker is ended for good -- UE5_Shutdown and a
     /// pipe server's stop -- end the hold in every module that has such a worker. What each Shutdown does is its own C++
-    /// test's; Frieren.cpp reaches no test target, so that both call all five is pinned here.</summary>
+    /// test's, and that both ways end today's five, in order, is frieren_export_test's STOP.01 and PIPE.03. This is the
+    /// rule for a module added later, which no fake there would miss.</summary>
     [Fact]
-    public void BothTeardownsEndEveryHoldThatNeedsAWorker()
+    public void EveryModuleWithAHoldWorkerIsInTheTeardown()
     {
         string frieren = CodeOnly(DllSrc("Frieren.cpp"));
         string release = FunctionBody(frieren, "static void ReleaseWorkerHolds() {");
@@ -1105,16 +981,5 @@ public sealed class PipePerProcessSourceTests
         Assert.True(modules.Count >= 5, "found only " + string.Join(", ", modules));
         foreach (string m in modules)
             Assert.Contains(m + "::Shutdown()", release);
-
-        Assert.Contains("ReleaseWorkerHolds();", FunctionBody(frieren, "static void ShutdownBody(bool handingOver) {"));
-        string stop = FunctionBody(frieren, "void UE5_StopPipeServer() {");
-        int at = 0;
-        foreach (string step in new[] { "if (s_pipeServer.IsRunning())", "Tot::RequestShutdown()", "ReleaseWorkerHolds()",
-                                        "Schlacht::SetEnabled(false", "s_pipeServer.Stop()" })
-        {
-            int next = stop.IndexOf(step, at, StringComparison.Ordinal);
-            Assert.True(next >= 0, "UE5_StopPipeServer: " + step + " is missing or out of order");
-            at = next;
-        }
     }
 }

@@ -252,9 +252,11 @@ void Fern::Stop(bool) {
 
 extern "C" __declspec(dllexport) Mimic::MailboxData g_invokeMailbox{};
 static std::function<void()> g_onPollerStart;
+static bool g_stoppedWithoutFlag = false;   // something was told to stop before the shutdown flag was up
+static void SeenStopping() { if (!Tot::ShutdownRequested()) g_stoppedWithoutFlag = true; }
 namespace Mimic {
 void StartThread() { Call("poller start"); if (g_onPollerStart) g_onPollerStart(); }
-void StopThread(bool clearMailbox) { Call("poller stop %d", clearMailbox ? 1 : 0); }
+void StopThread(bool clearMailbox) { SeenStopping(); Call("poller stop %d", clearMailbox ? 1 : 0); }
 uintptr_t GetAddress() { return reinterpret_cast<uintptr_t>(&g_invokeMailbox); }
 }  // namespace Mimic
 
@@ -289,6 +291,7 @@ HopScope::~HopScope() {}
 
 static const char* g_throwIn = "";
 static void Ask(const char* what) {
+    SeenStopping();
     Call("%s", what);
     if (strcmp(g_throwIn, what) == 0) throw std::runtime_error(what);
 }
@@ -740,6 +743,14 @@ int main() {
         check("INIT.08 a second call scans nothing and answers true", UE5_Init() && Called("scan") == 1);
         char why[64] = "x";
         check("INIT.09 the offsets verdict is 'measured'", UE5_GetOffsetsVerdict(why, sizeof why) == 1, why);
+        DynOff::bOffsetsValidated = false;
+        const bool ranOnly = UE5_GetOffsetsVerdict(why, sizeof why) == 0;
+        DynOff::bOffsetsValidated = true; DynOff::bOffsetsProbeRan = false;
+        check("INIT.10 ...which takes a probe that ran and one that measured", ranOnly && UE5_GetOffsetsVerdict(why, sizeof why) == 0, why);
+        FreshSession(); findsAll();
+        g_cachedAutoPending = true;
+        UE5_Init();
+        check("INIT.11 the version is this scan's: no Auto waits for the next launch", !g_cachedAutoPending);
     }
 
     // What a scan cut short must leave: nothing a reader takes for a finished one.
@@ -915,6 +926,14 @@ int main() {
         v = init(503, true);
         check("LADDER.04 ...and SetGravityDirection: 5.4, over the user's own 5.3, which the log names", v == 504
               && Logged("User override = 503 overruled") == 1, num(v));
+        const uintptr_t cOwnCmc = Class("CharacterMovementComponent", cObject, Props({ { "StructProperty", "GravityDirection", 0x60, 24 } }),
+                                        0x80, Obj(g_metaPackage, "/Script/Game"));
+        with = all;
+        with.push_back(cOwnCmc);
+        main_.Fill(with);
+        FreshSession();
+        v = init(500);
+        check("LADDER.08 a game's own class of that name says nothing", v == 500, num(v));
         main_.Fill(all);
         FreshSession();
         g_onValidate = nullptr;
@@ -954,7 +973,9 @@ int main() {
         check("START.04 the poller, the scan, the earlier copies, the pipe", Joined().find("poller start | scan | ") == 0
               && Joined().find("retire earlier copies | server start") != std::string::npos, Joined());
         Forget();
+        g_stoppedWithoutFlag = false;
         UE5_Shutdown();
+        check("STOP.04 the shutdown flag is up before anything is told to stop", !g_stoppedWithoutFlag);
         check("STOP.01 every hold ends before the hook goes, and the pipe last", Joined() == "poller stop 1 | god mode ends | "
               "movement ends | time ends | force ends | fly ends | see-through 0 owner 0 | foreground lock 0 | stark shutdown | "
               "server stop", Joined());
@@ -1070,7 +1091,9 @@ int main() {
         FreshSession();
         check("PIPE.01 nobody: it serves", UE5_StartPipeServer() && s_pipeServer.IsRunning() && Called("server start") == 1);
         check("PIPE.02 again: nothing to do", UE5_StartPipeServer() && Called("server start") == 1 && Called("retire earlier copies") == 1);
+        g_stoppedWithoutFlag = false;
         UE5_StopPipeServer();
+        check("PIPE.08 the shutdown flag is up before any hold ends", !g_stoppedWithoutFlag);
         check("PIPE.03 a stop ends the holds first, then the server", Joined().find("god mode ends") < Joined().find("server stop")
               && Called("see-through 0 owner 0") == 1 && Tot::ShutdownRequested() && !s_pipeServer.IsRunning(), Joined());
         Forget();
@@ -1379,6 +1402,14 @@ int main() {
         canDisable = false;
         check("CAM.07 a toggle that cannot turn it off: the view is given back by hand", UE5_SetDebugCamera(0) == 0
               && GetP(lp, kLpPc) == pc && GetP(pc, kPlayer) == lp && GetP(dcc, kPlayer) == 0 && GetP(dcc, kOrigPl) == 0);
+        // [DBGCAM-58-REENABLE] The camera's controller has a CheatManager of its own, and here it comes first.
+        freshCam();
+        std::vector<uintptr_t> with = all;
+        with.insert(with.begin(), Obj(cCheat, "CheatManager_1", dcc));
+        main_.Fill(with);
+        check("CAM.08 the player's CheatManager is asked, not the camera's own", UE5_SetDebugCamera(1) == 1 && toggles == 1
+              && g_enqueued.size() == 1, num(static_cast<double>(g_enqueued.size())));
+        main_.Fill(all);
     }
     {   blk("CAMNO - no live CheatManager");
         freshCam();
@@ -1472,6 +1503,12 @@ int main() {
               && UE5_FindClass(nullptr) == 0);
         check("READ.08 an instance, never the class default object", UE5_FindInstanceOfClass("Actor") == hero
               && UE5_FindInstanceOfClass("") == 0 && UE5_FindInstanceOfClass(nullptr) == 0);
+        const uintptr_t cChannel = Class("ActorChannel", cObject, 0, 0x40, pkgEngine);
+        std::vector<uintptr_t> with = all;
+        with.insert(with.begin(), { cChannel, Obj(cChannel, "Default__ActorChannel", 0, Grimoire::RF_CLASS_DEFAULT_OBJECT), Obj(cChannel, "ActorChannel_0") });
+        main_.Fill(with);
+        check("READ.17 ...nor one whose class name merely contains it", UE5_FindInstanceOfClass("Actor") == hero);
+        main_.Fill(all);
         check("READ.09 a function, its own and its base's", UE5_FindFunctionByName(cHero, "Jump") == fnJump
               && UE5_FindFunctionByName(cHero, "SetActorHiddenInGame") == fnHide && UE5_FindFunctionByName(cActor, "Jump") == 0
               && UE5_FindFunctionByName(0, "Jump") == 0 && UE5_FindFunctionByName(cHero, "") == 0);
@@ -1580,6 +1617,48 @@ int main() {
         check("FEAT.02 the protection's state", UE5_GetProtectState(&w, &l, &r) == 4 && w == 1 && l == -1 && r == 1
               && UE5_GetProtectState(nullptr, nullptr, nullptr) == 4);
         g_rc = 0;
+    }
+
+    // Last of those that read objects: the probe it runs is the real one, and what that decides here stays decided.
+    {   blk("REPLACE - apply_rescan puts another array in a decoy's place");
+        ArrayFx decoy, real;
+        decoy.Blank();
+        real.Fill(all, 40, false);
+        auto onDecoy = [&](uint32_t before, uint32_t now) {
+            FreshSession(); findsAll();
+            g_found.GObjects = decoy.Addr();
+            UE5_Init();
+            g_cachedPreLadderUEVersion = before; g_cachedPreLadderLowConfidence = true;
+            g_cachedUEVersion = now; g_cachedIsLowConfidence = false;
+            Forget();
+        };
+        onDecoy(427, 507);
+        g_cachedGObjectsExport = "?GUObjectArray";
+        g_cachedGEngine = 0; g_gengine = 0x7770;
+        Genau::ReplaceResult r = FrierenInit::ReplaceDecoyGObjects(decoy.Addr(), { real.Addr() });
+        check("REPLACE.01 the array that reads objects is published", r.outcome == Genau::ReplaceOutcome::Replaced
+              && g_cachedGObjects == real.Addr() && UE5_GetObjectByIndex(14) == hero, Genau::ReplaceOutcomeName(r.outcome));
+        check("REPLACE.02 ...with nothing left of the decoy's pattern", std::string(g_cachedGObjectsMethod) == "data_heuristic"
+              && !g_cachedGObjectsPatternId && !g_cachedGObjectsExport && g_cachedGObjectsAdjustment == 0 && g_cachedGObjectsScanAddr == 0);
+        check("REPLACE.03 the version climbs from the one read before the decoy raised it, and its doubt comes back",
+              g_cachedUEVersion == 427 && g_cachedIsLowConfidence, num(g_cachedUEVersion));
+        check("REPLACE.04 &GEngine is looked for where none was known", g_cachedGEngine == 0x7770 && g_cachedGEngineAobLen == 7);
+        onDecoy(505, 505);
+        g_cachedGEngine = 0x1110; g_gengine = 0x7770;
+        FrierenInit::ReplaceDecoyGObjects(decoy.Addr(), { real.Addr() });
+        check("REPLACE.05 ...and a known one stands", g_cachedGEngine == 0x1110 && !Called("gengine"));
+        onDecoy(505, 507);
+        r = FrierenInit::ReplaceDecoyGObjects(decoy.Addr(), {});
+        check("REPLACE.06 none qualifies: everything stays", r.outcome == Genau::ReplaceOutcome::NoneQualified
+              && g_cachedGObjects == decoy.Addr() && std::string(g_cachedGObjectsPatternId) == "GOBJ_X" && g_cachedUEVersion == 507
+              && !g_cachedIsLowConfidence);
+        FreshSession(); findsAll();
+        UE5_Init();
+        g_cachedPreLadderLowConfidence = true;
+        r = FrierenInit::ReplaceDecoyGObjects(gobjects, {});
+        check("REPLACE.07 the published one reads objects now: its pattern stands", r.outcome == Genau::ReplaceOutcome::ReinitInPlace
+              && g_cachedGObjects == gobjects && std::string(g_cachedGObjectsPatternId) == "GOBJ_X" && g_cachedGObjectsScanAddr == 0x1234
+              && g_cachedIsLowConfidence, Genau::ReplaceOutcomeName(r.outcome));
     }
 
     {   blk("FWD - every export of a copy that handed over");

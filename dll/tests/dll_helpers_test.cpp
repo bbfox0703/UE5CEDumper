@@ -2102,8 +2102,7 @@ static void Test_Stark_WaitQueuedInvoke() {
 // scan could ever install it, and the message would tell the user to retry the one
 // thing that cannot work.
 //
-// These pin the SEPARATION. Frieren.cpp is not compiled by any test target, so the
-// rules live in Stark.h precisely so that this file can hold them still.
+// These pin the SEPARATION; the detection that stores them is frieren_export_test's SLOT block.
 
 static void Test_Stark_PeOffsetSentinels() {
     // The two negatives are NOT interchangeable, which is the entire point.

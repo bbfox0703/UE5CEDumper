@@ -6,9 +6,10 @@ namespace UE5DumpUI.Tests;
 /// <summary>
 /// [RESCAN-DECOY-REINIT] Extra Scan replaces a published GObjects that reads no objects. The choice and the re-init's
 /// order are unit-tested in dll_core_test / dll_helpers_test (Genau::PlanRescan, PlanRescanApply,
-/// ChooseGObjectsCandidate, ReplaceGObjectsAndReprobe); Fern.cpp and Frieren.cpp reach no C++ test target yet, so
-/// their wiring is pinned here from the source; so is a worker's init skip where its test target does not raise the
-/// init flag yet. Solitar's God Mode targets are dll_core_test's (GODMODE).
+/// ChooseGObjectsCandidate, ReplaceGObjectsAndReprobe); Fern.cpp reaches no C++ test target yet, so its
+/// wiring is pinned here from the source; so is a worker's init skip where its test target does not raise the
+/// init flag yet. Solitar's God Mode targets are dll_core_test's (GODMODE), and
+/// UE5_Init's own recoveries, version and GWorld check are frieren_export_test's DECOY, LADDER and GWORLD.
 /// </summary>
 public sealed class RescanReinitSourceTests
 {
@@ -83,39 +84,6 @@ public sealed class RescanReinitSourceTests
     }
 
     [Fact]
-    public void ReplaceDecoyGObjects_PublishesAsInitsRecoveriesDo_AndClimbsFromThePreLadderVersion()
-    {
-        var frieren = DllSrc("Frieren.cpp");
-        var body = Between(frieren, "Genau::ReplaceResult ReplaceDecoyGObjects(", "\n}\n");
-        Assert.Contains("Genau::ReplaceGObjectsAndReprobe(", body);
-        foreach (string clear in new[] { "g_cachedGObjectsPatternId = nullptr;", "g_cachedGObjectsExport = nullptr;",
-                                         "g_cachedGObjectsAdjustment = 0;", "g_cachedGObjectsScanAddr = 0;",
-                                         "g_cachedGObjectsMethod = \"data_heuristic\";" })
-            Assert.Contains(clear, body);
-        Assert.Contains("g_cachedIsLowConfidence = g_cachedPreLadderLowConfidence;", body);
-        Assert.Contains("CorrectVersionStructurally(g_cachedPreLadderUEVersion, g_cachedIsUserOverride, \"apply_rescan\")", body);
-        Assert.Contains("Genau::ResolveGEngineDeferred(", body);
-    }
-
-    [Fact]
-    public void Init_RecordsThePreLadderVersion_AndSharesItsGWorldCheck()
-    {
-        var frieren = DllSrc("Frieren.cpp");
-        var init = Between(frieren, "bool UE5_Init() {", "\n}\n");
-        Assert.Contains("g_cachedPreLadderUEVersion = ptrs.UEVersion;", init);
-        Assert.Contains("g_cachedPreLadderLowConfidence = ptrs.bLowConfidence;", init);
-        // The lock is also held, briefly, by an apply_rescan and by pipe commands that read what init settles; the
-        // wait says so, and keeps the words tools/verify/b5_mailbox_race.py and l54_init_fastpath.py count.
-        Assert.Contains("init already in progress on another thread", init);
-        Assert.Contains("an apply_rescan or a pipe command", init);
-        Assert.Contains("resumed after waiting", init);
-        InOrder(init, "FrierenInit::CorrectVersionStructurally(", "FrierenInit::CheckAndRecoverGWorld(\"UE5_Init\")",
-                "ptrs.GWorld = g_cachedGWorld;");
-        // One GWorld recovery, shared by init and apply_rescan.
-        Assert.Single(Regex.Matches(frieren, @"Genau::RecoverGWorldViaEngine\(\)"));
-    }
-
-    [Fact]
     public void VersionWriters_HoldTheInitLock()
     {
         // An override set during a replace's re-init would be overwritten by its climb; a lazy refine computed from a
@@ -125,29 +93,6 @@ public sealed class RescanReinitSourceTests
         InOrder(over, "FrierenInit::TryHoldInit()", "if (!initHold.held) {", "return Renge::MakeError(",
                 "Ubel::CheckVersionOverrideTail(");
         Assert.Equal(2, Regex.Matches(over, @"g_cachedPreLadderUEVersion\s*=").Count);
-        var get = Between(DllSrc("Frieren.cpp"), "uint32_t UE5_GetVersion() {", "\n}\n");
-        Assert.Contains("const uint32_t current = g_cachedUEVersion;", get);
-        Assert.Contains("std::unique_lock<std::mutex> lk(s_initMutex, std::try_to_lock);", get);
-    }
-
-    [Fact]
-    public void ProcessEventDetection_AndHookInstall_WaitOutAnInit()
-    {
-        // While an init or an apply moves Aura candidate by candidate, a detection would read a candidate's objects as
-        // vtables and could latch the terminal failure; neither may spend its budget or stamp its cooldown then.
-        var frieren = DllSrc("Frieren.cpp");
-        // Only then: a stock title's init tail sits on its final array and detects as before.
-        var detect = Between(frieren, "static void RunPeDetection(bool force) {", "\n}\n");
-        InOrder(detect, "if (Aura::PoolInFlux()) return;", "s_lastPeDetectMs.store(");
-        Assert.DoesNotContain("g_initInProgress", detect);
-        var install = Between(frieren, "static void TryInstallGameThreadHook(bool force = false) {", "\n}\n");
-        InOrder(install, "if (Aura::PoolInFlux()) return;", "s_hookAttempts.fetch_add(");
-        Assert.DoesNotContain("g_initInProgress", install);
-        // UE5_Init raises it over its two Count == 0 recoveries, only when they run.
-        var init = Between(frieren, "bool UE5_Init() {", "\n}\n");
-        InOrder(init, "Aura::PoolInFluxScope recovering(Aura::GetCount() == 0);",
-                "Genau::FindGObjectsStaticStruct(", "Genau::CollectGObjectsCandidates(", "recovering.End();",
-                "Genau::ValidateAndFixOffsets(ptrs.UEVersion)");
     }
 
     [Fact]
@@ -168,18 +113,6 @@ public sealed class RescanReinitSourceTests
         // MCP server must not read that pool as scanned (McpGameLink.StateFrom).
         var status = Between(DllSrc("Fern.cpp"), "if (cmd == Renge::CMD_SCAN_STATUS) {", "return Renge::MakeResponse(id, data).dump();");
         Assert.Matches(@"data\[""applying""\]\s*=\s*!running && g_initInProgress\.load\(std::memory_order_acquire\);", status);
-    }
-
-    [Fact]
-    public void InitsRecoveries_ClearTheDecoysScanAddress()
-    {
-        // [INIT-RECOVERY-SCANADDR] A recovered array is no AOB's: the scan address is the decoy's code site, and the
-        // Pointers panel's Asm / SYM buttons would point at it. apply_rescan's replace clears it too.
-        var init = Between(DllSrc("Frieren.cpp"), "bool UE5_Init() {", "\n}\n");
-        InOrder(init, "g_cachedGObjectsMethod = \"static_struct_recovery\";", "g_cachedGObjectsScanAddr = 0;",
-                "Flamme::UpdateGObjectsMethod(g_cachedPeHash, \"static_struct_recovery\");",
-                "g_cachedGObjectsMethod = \"data_scan_recovery\";", "g_cachedGObjectsScanAddr = 0;",
-                "Flamme::UpdateGObjectsMethod(g_cachedPeHash, \"data_scan_recovery\");");
     }
 
     [Fact]

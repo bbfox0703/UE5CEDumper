@@ -635,7 +635,7 @@ inline std::string InvokeParamIndirection(const std::vector<Field>& params, bool
 // at all, so nothing could ever connect. An instance that defers WATCHES for the pipe to free.
 //
 // Splitting the decision out here (Scharf pattern, same reason as the accept policy above)
-// is what makes it testable — no test target compiles Frieren.cpp either.
+// is what lets the whole table be tested; frieren_export_test drives the start that asks it.
 //
 // [PIPE-PER-PROCESS-2026-11-06] The name carries the pid, so a relaunched title's new process has a name of its
 // own and never meets the dying one's server. The holder a probe finds can only be this process (a second copy of the
