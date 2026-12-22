@@ -3939,10 +3939,10 @@ static void Test_ValueScan_VectorStructNames() {
     const auto& rot = Radar::VectorStructNames(DT::FRotator);
     EXPECT("FRotator accepts 'Rotator'",
            std::find(rot.begin(), rot.end(), std::string("Rotator")) != rot.end());
-    // [VND14-A1] (2026-12-22) Every engine struct that is an X/Y/Z or Pitch/Yaw/Roll triple under a name of its own.
+    // [VND14-A1] (2026-12-22) Engine structs that are an X/Y/Z or Pitch/Yaw/Roll triple under a name of their own.
     // Each is a separate UScriptStruct, so a name missing here is a field the scan skips without a word.
     for (const char* name : { "Vector_NetQuantize", "Vector_NetQuantize10", "Vector_NetQuantize100",
-                              "Vector_NetQuantizeNormal", "Vector3d" }) {
+                              "Vector_NetQuantizeNormal", "Vector3d", "NiagaraPosition", "DoubleVector" }) {
         EXPECT((std::string("FVector accepts '") + name + "'").c_str(),
                std::find(vec.begin(), vec.end(), std::string(name)) != vec.end());
         EXPECT((std::string("FRotator refuses '") + name + "'").c_str(),
@@ -3954,7 +3954,7 @@ static void Test_ValueScan_VectorStructNames() {
         EXPECT((std::string("FVector refuses '") + name + "'").c_str(),
                std::find(vec.begin(), vec.end(), std::string(name)) == vec.end());
     }
-    // Same prefix, not a triple: two or four components, or integers.
+    // Similar name, not a float / double triple: two or four components, or integers.
     for (const char* name : { "Vector2D", "Vector2f", "Vector4", "Vector4f", "Vector4d", "IntVector" })
         EXPECT((std::string("FVector refuses '") + name + "'").c_str(),
                std::find(vec.begin(), vec.end(), std::string(name)) == vec.end());
