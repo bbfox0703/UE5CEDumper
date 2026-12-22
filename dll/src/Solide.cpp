@@ -6,7 +6,8 @@
 //
 // The multi-instance sibling of Hemmung (absolute-value hold): same s_mutex +
 // s_workerMutex two-lock split, same worker (write-on-drift, base capture), same
-// "no cached instance pointers — re-resolve the pool every tick" discipline.
+// "re-resolve the pool every tick" discipline. The objects a hold wrote are remembered for
+// its release, each with its place (index, class) and name, checked before it is written.
 // Self-contained (Path B): only public Solitar/Ubel/Aura/Macht + DynOff.
 // ============================================================
 
@@ -57,8 +58,8 @@ struct Job {
     int32_t     kind  = K_BOOL;
     double      value = 0.0;      // desired (bool: 1/0; numeric: absolute)
     std::string fieldKey;          // fieldName lower-cased: Ubel::FindField ignores case, so two spellings are one field
-    // The objects this job holds and will put back. Their original values are s_originals'. An object-null hold keeps
-    // none: the old pointer may be stale by then.
+    // The objects this job holds. Their original values, which the release puts back, are s_originals'. An object-null
+    // hold has none: the old pointer may be stale by then.
     struct Owner {
         Place place;
         bool  reached = false;   // written or found right on the last tick; false once the pool's cap leaves it out
@@ -169,8 +170,9 @@ bool StillThere(uintptr_t obj, const Place& place) {
 }
 
 // Is `o` this object's, whose field reads `cur`? With the place the same, another name is another object -- unless the
-// field still reads what a job wrote: then the held object was renamed, and taking `cur` for its original would keep
-// it forced for good.
+// field still reads what a job wrote. That is the held object renamed, or a new one whose own value is the forced one,
+// and nothing here tells them apart. Taken for the first: taking `cur` for a renamed object's original would keep it
+// forced for good.
 bool IsOriginalOf(const Original& o, uintptr_t obj, const Place& place, uint64_t cur) {
     return o.place == place && (o.name == RawNameOf(obj) || o.written == cur);
 }
@@ -211,7 +213,8 @@ void ForgetGoneLocked(Job& job) {
     for (auto it = job.owners.begin(); it != job.owners.end(); ) {
         const auto o = originals.find(it->first);
         const bool known = o != originals.end();
-        if (known && o->second.place == it->second.place && StillThere(it->first, it->second.place)) { ++it; continue; }
+        const bool kept = known ? o->second.place == it->second.place : job.kind == K_OBJECT_NULL;
+        if (kept && StillThere(it->first, it->second.place)) { ++it; continue; }
         if (known && !StillThere(it->first, o->second.place)) originals.erase(o);
         it = job.owners.erase(it);
     }
@@ -320,6 +323,8 @@ bool ApplyToInstance(Job& job, uintptr_t obj, const Place& place,
         const ObjectNullShape shape = ObjectNullShapeFor(fi.TypeName, fi.Size);
         if (shape == ObjectNullShape::Refused) { refusal = FR_ERR_WEAK_PTR; return false; }
         sampleOwner = obj; sampleOffset = fi.Offset;
+        const auto owner = job.owners.find(obj);
+        const bool wasNull = owner != job.owners.end() && owner->second.place == place;   // a first write is no drift
         if (shape == ObjectNullShape::Weak) {
             int32_t idx = 0, serial = 0;
             if (!Macht::ReadSafe(addr, idx) || !Macht::ReadSafe(addr + 4, serial)) return false;
@@ -329,8 +334,9 @@ bool ApplyToInstance(Job& job, uintptr_t obj, const Place& place,
                     refusal = FR_ERR_WRITE;
                     return false;
                 }
-                if (drifted) *drifted = true;
+                if (drifted && wasNull) *drifted = true;
             }
+            job.owners[obj] = Job::Owner{ place, true };
             return true;
         }
         uintptr_t cur = 0;
@@ -343,8 +349,9 @@ bool ApplyToInstance(Job& job, uintptr_t obj, const Place& place,
                 refusal = FR_ERR_WRITE;
                 return false;
             }
-            if (drifted) *drifted = true;
+            if (drifted && wasNull) *drifted = true;
         }
+        job.owners[obj] = Job::Owner{ place, true };
         return true;
     }
 
@@ -468,8 +475,14 @@ void WorkerLoop() {
         std::lock_guard<std::mutex> lk(s_mutex);
         if (!AnyJobLocked()) return;
         bool drifted = false;
-        for (auto& job : s_jobs)
+        for (auto& job : s_jobs) {
+            const int32_t refusedBefore = job.lastRefusal;
             ApplyJobLocked(job, &drifted);
+            // A Set with no instance to refuse it was answered "armed": this is the first that is known of it.
+            if (job.held == 0 && job.lastRefusal != 0 && refusedBefore == 0)
+                LOG_WARN("Solide: %s::%s is held on no instance: every one there refuses it (code %d)",
+                         job.className.c_str(), job.fieldName.c_str(), job.lastRefusal);
+        }
         if (drifted) {
             ++driftCount;
             if (driftCount <= 5 || driftCount % 100 == 0)

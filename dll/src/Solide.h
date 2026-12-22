@@ -13,7 +13,7 @@
 //
 // Structurally the multi-instance sibling of Hemmung (absolute-value hold): same
 // s_mutex + s_workerMutex two-lock split, same write-on-drift re-assert worker,
-// same "no cached instance pointers — re-resolve every tick" discipline. The
+// same "re-resolve the instances every tick" discipline. The
 // difference: the target is a POOL (Aura::FindInstancesDerivedFrom(className) each
 // tick, bounded + template-skipped), not one re-resolved pawn. Reuses the public
 // Solitar bool write (SetActorBool/GetActorBool -- a packed bit, or a native
@@ -37,7 +37,7 @@ enum ForceResult : int32_t {
     FR_OK            = 0,
     FR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable
     FR_ERR_NO_TARGET = -6,   // FindStealthMeter: no local controller or pawn (a menu, a load). A hold with no instance yet is not an error
-    FR_ERR_REFLECT   = -4,   // field not reflected on the class / wrong type
+    FR_ERR_REFLECT   = -4,   // the field is there but of the wrong type for the kind, or a bool whose bit cannot be told (a field not found: 0 held)
     FR_ERR_WRITE     = -10,  // no instance could be written: the raw write failed, or the value does not fit the field
     FR_ERR_BAD_KIND  = -11,  // unknown ForceKind
     FR_ERR_WEAK_PTR  = -12,  // object-null asked on a soft/lazy ptr (refused -- its path re-resolves; see ObjectNullShapeFor)
@@ -58,11 +58,11 @@ struct ForcedFieldInfo {
     std::string fieldName;    // reflected property being forced
     int32_t     kind = K_BOOL;
     double      value = 0.0;  // desired value (bool: 1/0; numeric: absolute)
-    int32_t     held = 0;     // live instances whose field had the value after the last tick
+    int32_t     held = 0;     // live instances whose field this hold wrote, or found right, on its last pass
     uintptr_t   sampleOwner = 0; // one live owner addr (Locate-in-GWorld handoff); 0 = none
     int32_t     sampleOffset = -1; // field offset within the owner
     // Last tick's instance pool hit SOLIDE_MAX_INSTANCES, so `held` is a floor, not a
-    // total: more live instances of this class exist and are NOT being held. Without
+    // total: more live instances of this class may exist, and those are NOT being held. Without
     // this the UI cannot tell "found nothing" from "found more than the cap and threw
     // the rest away" — the pool is walked in ascending GObjects order, so the ones
     // dropped have the highest indices. Not the newest: a freed index is reused, so a spawn can
@@ -216,7 +216,7 @@ int32_t GetState(std::vector<ForcedFieldInfo>& out);
 
 // Auto-find the player's stealth/noise/visibility/detection meter: resolve the
 // local pawn (GWorld→GameInstance→LocalPlayers[0]→PC→Pawn) + its owned
-// components (Aura::GetRelatedObjects), score every reflected numeric field with
+// components (Aura::GetRelatedObjects), score every reflected float / double field with
 // MatchStealthField, return the ranked candidates (best first, up to maxResults).
 // Read-only. Returns FR_OK (out may be empty) or a negative ForceResult.
 // [SOLIDE-RELATED-STOPS] `stats`, when given, says whether -- and why -- the walk of the pawn's objects stopped

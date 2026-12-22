@@ -3614,7 +3614,7 @@ No keys beyond `id` and `cmd`.
 
 ### `force_field`
 
-Forces a reflected field to a value on every live instance of a class and of every class derived from it, and holds it with a background worker that re-writes it every 300 ms. Instances are found again on each tick, so new spawns are covered. Templates (class default objects, their subobjects, Blueprint component templates) are never written. CHANGES the game (raw memory writes; no game-thread call). Holds a value; takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
+Forces a reflected field to a value on every live instance of a class and of every class derived from it, and holds it with a background worker that looks at it every 300 ms and writes it where it changed. Instances are found again on each tick, so new spawns are covered. Templates (class default objects, their subobjects, Blueprint component templates) are never written. CHANGES the game (raw memory writes; no game-thread call). Holds a value; takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
 
 **Request**
 
@@ -3630,15 +3630,15 @@ Forces a reflected field to a value on every live instance of a class and of eve
 
 | Key | Type | Meaning |
 |---|---|---|
-| `held` | int | Number of live instances the field was written on in this pass (0 on error). |
+| `held` | int | Number of live instances whose field this hold wrote, or found at the value, on this pass (0 on error). |
 | `resolved` | bool | true when `held` > 0. |
 | `code` | int | 0, or a negative error code. |
-| `truncated` | bool | The instance pool hit its cap of 256, so `held` is a floor: more instances exist and are not held. Present only when `held` > 0. |
+| `truncated` | bool | The instance pool hit its cap of 256, so `held` is a floor: more instances may exist, and those are not held. Present only when `held` > 0. |
 | `templates_skipped` | int | Templates of the class that were passed over (never written). Present when `code` is 0. With `held` 0 it tells "only templates exist" from "nothing spawned yet". |
 
 **Errors and notes**
 - Missing or empty `class_name` / `field_name` fails with `error` `"force_field: missing class_name or field_name"`. An unknown `kind` fails with `error` `"force_field: unknown kind: <kind>"`.
-- `held` 0 with `code` 0 means nothing was written: no live instance exists right now, or the field was not found by its exact name (a field whose name only contains `field_name` is not taken, whatever the `kind`). The hold stays armed and applies when a matching instance appears.
+- `held` 0 with `code` 0 means nothing was written: no live instance exists right now, or the field was not found by its exact name (a field whose name only contains `field_name` is not taken, whatever the `kind`). The hold stays armed and applies when a matching instance appears within the cap of 256: on a broad base class whose first 256 instances lack the field it stays at 0 (`get_forced_fields` then says `truncated`). A value or kind that the field refuses is found out only when an instance appears; the hold then stays at 0 and the log says so once.
 - `code` values: -1 not initialized (GWorld unavailable); -4 `numeric` kind on a field that is not a float, double, int, int64, int8 or byte property, or `bool` kind on a field that is not a bool (or a bool whose bit cannot be told); -10 the write failed on every instance (also the result of a numeric value the field cannot hold: outside an integer field's range, or past a float's, which is never written); -12 `object_null` on a field that is not a strong object pointer or an 8-byte weak object pointer (soft, lazy and remote-handle weak pointers are refused: their path re-resolves the pointer). -4, -10 and -12 mean the field was found on at least one instance and refused on every one.
 - When a NEW hold is refused on every instance it is not kept. Re-sending `force_field` for an existing hold replaces its kind and value; when that is refused on every instance, the code says so and the hold stays as it was.
 - `object_null` cannot be undone by `reset_field`. A weak object pointer is set to UE's own null value.
@@ -3651,7 +3651,7 @@ Forces a reflected field to a value on every live instance of a class and of eve
 
 ### `reset_field`
 
-Removes one force-field hold: writes the value captured before the hold back on every live instance it was captured from, past the cap of 256 too (bool and numeric only; an instance whose memory cannot be written is logged), and stops holding. While another hold covers the same field of an instance, that hold goes on. The worker stops when no hold remains. CHANGES the game. Takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
+Removes one force-field hold: writes the value captured before the hold back on every live instance the hold wrote, also one that new spawns have since pushed past the cap of 256 (bool and numeric only; an instance whose memory cannot be written is logged), and stops holding. An instance whose field another hold also writes keeps that hold's value; the last of them to go writes the original back. The worker stops when no hold remains. CHANGES the game. Takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
 
 **Request**
 
@@ -3712,7 +3712,7 @@ No keys beyond `id` and `cmd`.
 | `fields[].field_name` | string | Field of the hold. |
 | `fields[].kind` | string | `bool`, `object_null` or `numeric`. |
 | `fields[].value` | number | Held value (bool: 1 or 0; numeric: the absolute value; object_null: ignored). |
-| `fields[].held` | int | Instances written on the last pass. |
+| `fields[].held` | int | Instances whose field this hold wrote, or found at the value, on its last pass. |
 | `fields[].truncated` | bool | The pool hit the 256 cap; `held` is a floor. |
 | `fields[].templates_skipped` | int | Templates passed over on the last pass. |
 | `fields[].owner_addr` | hex string | One live instance that holds the field. Present only when one resolved. |

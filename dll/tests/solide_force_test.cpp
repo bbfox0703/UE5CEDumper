@@ -642,10 +642,13 @@ int main() {
 
     {   blk("ARMED - a hold on a class with no instance waits, and applies when one spawns");
         Pool({});
+        const size_t armed = warnCount();
         const int32_t rc = AddForce("Enemy", "Health", K_NUMERIC, 9);
         check("ARMED: 0 held, kept", rc == 0 && jobs() == 1, num(rc));
         Pool(all);
         check("ARMED ⭐: held once they spawn", waitFor([&] { return GetF(e1, kHealth) == 9.0f && GetF(base, kHealth) == 9.0f; }, 3000));
+        settle();
+        check("ARMED: ...a first write, not the game's doing", warnsSince(armed, "re-asserted") == 0);
         clear();
         check("ARMED: ...and released to their own values", GetF(e1, kHealth) == 100.0f && GetF(base, kHealth) == 60.0f);
         for (int i = 0; i < 8; ++i) Slot(i, 0);
