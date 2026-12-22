@@ -368,16 +368,16 @@ void RetireEarlierCopies() {
             LOG_WARN("Land: that copy is NEWER than this one (build %d > %d); taking over anyway, as the later copy "
                      "always does", build, ownBuild);
 
-        MarkRetired(h);
         s_retiresInFlight.fetch_add(1, std::memory_order_acq_rel);
         HANDLE th = CreateThread(nullptr, 0, RetireThread, call, 0, nullptr);
         if (!th) {
-            LOG_ERROR("Land: could not start the hand-off thread (error=%lu) -- the earlier copy keeps running",
-                      GetLastError());
+            LOG_ERROR("Land: could not start the hand-off thread (error=%lu) -- the earlier copy keeps running until "
+                      "this copy's next pass", GetLastError());
             s_retiresInFlight.fetch_sub(1, std::memory_order_acq_rel);
             delete call;
             continue;
         }
+        MarkRetired(h);   // once its hand-off runs, not before: a copy whose thread did not start is tried again
         const DWORD waited = WaitForSingleObject(th, kRetireWaitMs);
         CloseHandle(th);
         if (waited != WAIT_OBJECT_0)

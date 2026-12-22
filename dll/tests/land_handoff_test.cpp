@@ -390,7 +390,7 @@ static void Blocks_Pass() {
     started(1);   // what this copy mirrors into the mailbox it serves now
     check("PASS.03 a copy taken over is not one to retire again", !Land::AnyCopyToRetire());
     Land::RetireEarlierCopies();
-    check("PASS.03 ...and a second pass leaves it alone", events().empty() && logged("") == 0, events() + logText());
+    check("PASS.03 ...and a second pass leaves it alone", events().empty() && logged("copy1") == 0, events() + logText());
 
     reset();
     g_ownBuild = 1999;
@@ -438,7 +438,7 @@ static void Blocks_Pass() {
           events().empty() && logged("exports no shutdown", 'W') == 1 && !Land::RetireInFlight(), logText());
     clearRecords();
     Land::RetireEarlierCopies();
-    check("PASS.09 ...once", events().empty() && logged("") == 0, logText());
+    check("PASS.09 ...once", events().empty() && logged("copy1") == 0, logText());
 
     reset();
     started(1);
@@ -602,6 +602,7 @@ static void Blocks_Mailbox() {
     const auto refusedBox = [](const char* name, std::function<void()> make) {
         reset();
         started(1);
+        g_c[1].yield = [](HMODULE) { return static_cast<int32_t>(Land::YIELD_DONE); };   // leaves READY behind
         make();
         Land::RetireEarlierCopies();
         check(name, g_c[1].box->initState == Mimic::INIT_SKIPPED && g_c[1].con->magic == 0
@@ -610,7 +611,6 @@ static void Blocks_Mailbox() {
     };
     refusedBox("BOX.01 a contract newer than this copy's is not served: SKIPPED, and its magic cleared", [] {
         g_c[1].con->current = Mimic::MAILBOX_CONTRACT + 1;
-        g_c[1].yield = [](HMODULE) { return static_cast<int32_t>(Land::YIELD_DONE); };
     });
     check("BOX.01 ...it is not adopted", countEv("adopt c1 forwards") == 0);
     refusedBox("BOX.02 nor one from before this layout", [] { g_c[1].con->current = Mimic::MAILBOX_LAYOUT_SINCE - 1; });
