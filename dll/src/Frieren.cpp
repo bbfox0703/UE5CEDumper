@@ -27,6 +27,7 @@
 #include "Grausam.h"  // Grausam::SetForegroundLock — soft-disable the foreground lock on shutdown
 #include "Tot.h"     // Tot::RequestShutdown — enter the shutdown window before joining workers
 #include "Routine.h" // Routine::SafeThread — the pipe-claim watcher
+#include "Utf8Helpers.h"
 #include "Voll.h"    // Voll::DecideStart — who owns the pipe at startup (RELAUNCHPIPE)
 #include "Land.h"    // Land: a later copy of the dumper in this process takes over [DUMPER-SECOND-COPY-AUTOSTART]
 
@@ -155,9 +156,7 @@ namespace ScanProgress {
 // Helper: copy string to buffer safely
 static bool CopyToBuffer(const std::string& src, char* buf, int32_t bufLen) {
     if (!buf || bufLen <= 0) return false;
-    size_t copyLen = (std::min)(src.size(), static_cast<size_t>(bufLen - 1));
-    memcpy(buf, src.c_str(), copyLen);
-    buf[copyLen] = '\0';
+    Utf8Helpers::CopyUtf8(src, buf, static_cast<size_t>(bufLen));
     return true;
 }
 
@@ -518,7 +517,16 @@ bool UE5_Init() {
             g_initRun.fetch_add(1, std::memory_order_relaxed);
             g_initInProgress.store(true, std::memory_order_release);
         }
-        ~InitInProgressScope() { g_initInProgress.store(false, std::memory_order_release); }
+        // An exit that latched nothing (a cancel, a throw) withdraws what this run published: the mailbox and the UI take
+        // a GObjects address for a finished scan, and would never scan again.
+        ~InitInProgressScope() {
+            if (!s_initialized.load(std::memory_order_acquire)) {
+                g_cachedGObjects = g_cachedGNames = g_cachedGWorld = g_cachedGEngine = g_cachedSparseDelegates = 0;
+                g_cachedGObjectsMethod = g_cachedGNamesMethod = g_cachedGWorldMethod = g_cachedGEngineMethod =
+                    g_cachedSparseDelegatesMethod = "not_found";
+            }
+            g_initInProgress.store(false, std::memory_order_release);
+        }
     } initInProgress;
 
     LOG_INFO("UE5_Init: Starting initialization...");
@@ -1195,10 +1203,11 @@ static bool AutoStartWork() {
     // nothing. No-op on a first start.
     Tot::ResetPerCommand();
     Mimic::StartThread();   // early-returns when the poller is already running
-    startLock.unlock();
     // Publish progress into the mailbox so a CE Lua poller can stop sleeping a
     // fixed budget and react the moment we are actually ready (Mimic::InitState).
+    // Under the lock: a take-over right after it publishes SKIPPED, which this must not replace.
     g_invokeMailbox.initState = Mimic::INIT_RUNNING;
+    startLock.unlock();
     // UE5_Init CAN fail: a shutdown landing during the multi-second scan bails with
     // NOTHING latched.
     const bool inited = UE5_Init();
@@ -1264,7 +1273,17 @@ bool UE5_AutoStartBlocking() {
         return false;
     }
     // Joining a start in flight answers true: "an auto-start is happening", which is what the caller wanted.
-    return s_autoStart.Run("UE5_AutoStart", Tot::ShutdownRequested(), [] { return AutoStartWork(); });
+    return s_autoStart.Run("UE5_AutoStart", Tot::ShutdownRequested(), [] {
+        try {
+            return AutoStartWork();
+        } catch (...) {
+            // Run logs it. A script waits on this state, and RUNNING would hold it for its whole budget.
+            const auto publishLock = Land::LockStart();
+            if (!Land::RefusesStart(Land::State()) && !s_autoStart.RestartPending())
+                g_invokeMailbox.initState = Mimic::INIT_FAILED;
+            throw;
+        }
+    });
 }
 
 bool UE5_AutoStart() {
@@ -3011,10 +3030,15 @@ uintptr_t UE5_GetMailboxAddr() {
 
 // [DUMPER-SECOND-COPY-AUTOSTART] This copy's server, unless a later copy has taken over -- under the start lock
 // Land::BeginYield takes too, so a take-over cannot fall between the check and the start.
-static bool StartServerUnlessHandedOver(const char* who) {
+// `unlessStopped`: refuse once a stop raised the shutdown flag, which the server's start would clear.
+static bool StartServerUnlessHandedOver(const char* who, bool unlessStopped = false) {
     const auto startLock = Land::LockStart();
     if (Land::RefusesStart(Land::State())) {
         LOG_INFO("%s: this copy handed the process to a later copy of the dumper -- not serving", who);
+        return false;
+    }
+    if (unlessStopped && Tot::ShutdownRequested()) {
+        LOG_INFO("%s: this copy was stopped -- not serving", who);
         return false;
     }
     return s_pipeServer.Start();
@@ -3029,8 +3053,12 @@ static std::atomic<bool> s_claimWatcherStarted{false};
 // every other thread, so there is nothing to join, only a handle to release.
 static Routine::SafeThread s_claimWatcher;
 
-// Wait for whoever holds the pipe to let go, then take it.
-static void WatchForPipeAndClaim(DWORD holderPid) {
+// Wait for whoever holds the pipe to let go, then take it. A wait already under way is joined.
+static void WatchForPipeAndClaim(DWORD holderPid, bool downBefore) {
+    // Left up by the stop before this start, the flag would end the wait at its first look.
+    if (downBefore) Tot::ResetShutdown();
+    bool expected = false;
+    if (!s_claimWatcherStarted.compare_exchange_strong(expected, true)) return;
     s_claimWatcher = std::thread([holderPid]() {
         Routine::RunThreadGuarded("PipeClaimWatcher", [holderPid] {
             int waitedMs = 0;
@@ -3039,8 +3067,8 @@ static void WatchForPipeAndClaim(DWORD holderPid) {
                     LOG_INFO("PipeClaimWatcher: shutdown requested — stopping without claiming");
                     break;
                 case Voll::WatchEnd::Freed: {
-                    const bool ok = StartServerUnlessHandedOver("PipeClaimWatcher");
-                    if (!ok && Land::RefusesStart(Land::State())) break;
+                    const bool ok = StartServerUnlessHandedOver("PipeClaimWatcher", /*unlessStopped=*/true);
+                    if (!ok && (Land::RefusesStart(Land::State()) || Tot::ShutdownRequested())) break;
                     LOG_WARN("PipeClaimWatcher: pipe freed by PID %lu after %d ms — claimed it: %s",
                              static_cast<unsigned long>(holderPid), waitedMs,
                              ok ? "server started" : "Start() FAILED");
@@ -3129,8 +3157,7 @@ bool UE5_StartPipeServer() {
             if (Land::RetireInFlight()) {
                 LOG_WARN("UE5_StartPipeServer: the copy being taken over still serves the pipe -- watching for it to "
                          "free");
-                bool expected = false;
-                if (s_claimWatcherStarted.compare_exchange_strong(expected, true)) WatchForPipeAndClaim(holderPid);
+                WatchForPipeAndClaim(holderPid, downBefore);
                 return true;
             }
             LOG_INFO("UE5_StartPipeServer: another copy of UE5Dumper in this process already serves "
@@ -3147,11 +3174,7 @@ bool UE5_StartPipeServer() {
                      "unknown) — deferring, and watching for it to free (this copy has no server "
                      "until then)",
                      static_cast<unsigned long>(holderPid));
-            {
-                bool expected = false;
-                if (s_claimWatcherStarted.compare_exchange_strong(expected, true))
-                    WatchForPipeAndClaim(holderPid);
-            }
+            WatchForPipeAndClaim(holderPid, downBefore);
             return true;
     }
 }
@@ -3164,9 +3187,15 @@ void UE5_StopPipeServer() {
         return;
     }
     // The server's stop raises the shutdown flag, which ends every hold's worker: end the holds with them. Only when
-    // there is a server to stop -- the flag comes down again when one starts.
-    if (s_pipeServer.IsRunning()) {
-        Tot::RequestShutdown();
+    // there is a server to stop, or a start still waiting for the pipe -- the flag comes down again when one starts.
+    bool stopping = false;
+    {
+        // The start lock, so a waiting start either has its server up here or sees the flag and starts none.
+        const auto startLock = Land::LockStart();
+        stopping = s_pipeServer.IsRunning() || s_claimWatcherStarted.load();
+        if (stopping) Tot::RequestShutdown();
+    }
+    if (stopping) {
         ReleaseWorkerHolds();
         std::ignore = Schlacht::SetEnabled(false, Schlacht::kOwnerNone);   // 0 by contract; it logs what it left hidden
     }

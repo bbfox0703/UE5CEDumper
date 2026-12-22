@@ -28,6 +28,7 @@
 #include "Stark.h"      // Stark::kInvokeTimedOutStillQueued -- a queued Debug Camera toggle [W3-DEBUGCAM-QUEUED]
 #include "Tot.h"      // Tot::MarkCancelImmune — the poller must survive a pipe client's death
 #include "Routine.h"   // Routine::RunThreadGuarded — a throw out of a thread proc is std::terminate
+#include "Utf8Helpers.h"
 #include "Voll.h"      // Voll::Holds -- who holds what
 #include "Land.h"      // Land::MirroredState / kMaxCopies -- an earlier copy's mailbox served here
 
@@ -602,7 +603,10 @@ static bool InitSettled() {
     const bool haveGNames   = g_cachedGNames != 0;
     std::atomic_thread_fence(std::memory_order_acquire);
     const bool inProgress   = g_initInProgress.load(std::memory_order_acquire);
-    return Mimic::InitFastPathOk(haveGObjects, haveGNames, inProgress);
+    // A refused scan withdraws the globals before it lowers the flag, so the pair read above must still be there.
+    std::atomic_thread_fence(std::memory_order_acquire);
+    const bool stillThere   = g_cachedGObjects != 0 && g_cachedGNames != 0;
+    return Mimic::InitFastPathOk(haveGObjects && stillThere, haveGNames && stillThere, inProgress);
 }
 
 static bool EnsureInitialized() {
@@ -1066,9 +1070,7 @@ static void HandleListFunctions() {
         memcpy(entry + 12, &fl, 4);
 
         // [16..63] name (null-terminated, max 47 chars + null)
-        size_t nameLen = (std::min)(f.name.size(), static_cast<size_t>(NAME_SIZE - 1));
-        memcpy(entry + 16, f.name.c_str(), nameLen);
-        entry[16 + nameLen] = '\0';
+        Utf8Helpers::CopyUtf8(f.name, reinterpret_cast<char*>(entry + 16), NAME_SIZE);
     }
 
     LOG_INFO("Mailbox: LIST_FUNCTIONS returned %u/%u functions (page %u/%u)",
@@ -1643,9 +1645,7 @@ static void HandleQueryPtr() {
         memcpy(Box().paramsData, out, sizeof(out));
         if (!info.className.empty()) {
             // paramsData[16..143] — 128-byte class-name field (leave a null).
-            size_t n = (std::min)(info.className.size(), static_cast<size_t>(127));
-            memcpy(Box().paramsData + 16, info.className.c_str(), n);
-            Box().paramsData[16 + n] = '\0';
+            Utf8Helpers::CopyUtf8(info.className, reinterpret_cast<char*>(Box().paramsData + 16), 128);
         }
         LOG_INFO("Mailbox: QUERY_PTR GameEngine -> 0x%llX class='%s'",
                  (unsigned long long)info.engineAddr, info.className.c_str());
