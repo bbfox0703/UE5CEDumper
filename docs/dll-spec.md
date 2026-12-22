@@ -514,6 +514,9 @@ extern "C" {
     // === Initialization (5) ===
     __declspec(dllexport) bool     UE5_Init();          // AOB scan + subsystem init
     __declspec(dllexport) bool     UE5_AutoStart();     // Init + StartPipeServer (called by AutoStartThreadProc)
+    // Stops the pipe server and every worker, and ends every hold first: each value the DLL was holding in the game
+    // (god mode, movement, time dilation, Force, Fly, See-through, Keep Foreground) is put back as its own OFF does.
+    // After it nothing is held; a restart (UE5_AutoStart) starts with none. [REENABLE-HOLDS-NO-WORKER-2026-12-22]
     __declspec(dllexport) void     UE5_Shutdown();
     // Called by a LATER copy of the dumper in the same process as it takes over (Land): this copy shuts down, starts
     // nothing again, and passes its export calls to `successor` from then on (UE5_Shutdown / UE5_StopPipeServer do
@@ -623,7 +626,7 @@ extern "C" {
 
     // === Pipe Server (3) ===
     __declspec(dllexport) bool      UE5_StartPipeServer();
-    __declspec(dllexport) void      UE5_StopPipeServer();
+    __declspec(dllexport) void      UE5_StopPipeServer();   // ends every hold that needs a worker first, as UE5_Shutdown does
     __declspec(dllexport) bool      UE5_IsPipeConnected();
 }
 ```

@@ -4770,11 +4770,10 @@ static void Blocks_G4() {
         const size_t log1 = FxLogMark();
         const int32_t rc = Schlacht::SetEnabled(true, kClientA);
         const auto s5 = FxStatus(kClientA);
-        check("OBS-O05 (pin) an enable under a shutdown: -3 as 'KismetSystemLibrary::LineTraceSingle not found' (the "
-              "object walk aborts) -- restoreAbandoned cleared, still off, nothing claimed, the record {WallD} kept",
-              rc == Schlacht::STR_ERR_REFLECTION && FxLogCount(g4::kRefusedNoTrace, 'W', cat, log1) == 1 &&
-                  !s5.restoreAbandoned && !s5.active && s5.state == Schlacht::STR_ERR_REFLECTION && s5.claims == 0 &&
-                  FxRecordNow() == FxSet({D}),
+        check("SD.05b an enable under a shutdown is refused before it walks anything: STR_ERR_NOT_INIT, off, nothing "
+              "claimed, and WallD still in the record and still reported as left hidden",
+              rc == Schlacht::STR_ERR_NOT_INIT && FxLogCount(g4::kRefusedNoTrace, 'W', cat, log1) == 0 &&
+                  s5.restoreAbandoned && !s5.active && s5.claims == 0 && FxRecordNow() == FxSet({D}),
               "rc=" + FxS(rc) + " " + FxStatusStr(s5) + FxLogDump(log1));
     }
     {
