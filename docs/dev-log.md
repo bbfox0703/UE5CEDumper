@@ -29,6 +29,28 @@ builds ≤696 in
 
 -----
 
+## 2026-12-23 (build 3816) — A cut-short start no longer passes for a finished one, and stopping the pipe always ends `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+Faults the first C++ tests of the session's start and stop (`Frieren.cpp`), the pipe server (`Fern.cpp`) and the diagnostics
+numbers (`Sense.cpp`) found.
+
+- **A scan that was cut short, by a client that left or a stop, is scanned again.** Its half of the pointers used to stay
+  published, so the UI and the CE scripts took the game as scanned.
+- **A start that crashes says FAILED** instead of leaving the script waiting out its time. Stopping the pipe also stops a
+  start that still waits for it.
+- **Stopping the pipe server always ends.** It could wait for ever when nobody connected at the right moment.
+- **A connection is always given back**, whatever ended its last request. One that the stop gave up on serves nothing after
+  a restart.
+- **A request over the size limit gets an answer** under its own id, an empty line is skipped, and an error text with
+  broken characters no longer wedges the connection.
+- **A watch on an address nobody can read is refused** instead of holding a slot in silence. A fly setting with one bad
+  value changes nothing. A rescan that failed says so.
+- Long names are cut at a whole character: function, class and map names in any language.
+- Diagnostics: a request that took weeks is no longer shown as short (the time wrapped at 21 days), and the CPU figure stays
+  within 100% on a machine with more than 64 logical processors.
+- Tests: `sense_stats_test` (32 checks), `frieren_export_test` and `fern_pipe_test` (526 checks over real pipes) are new; every
+  DLL source file now reaches a C++ test. All 21 C++ test programs and 8,906 C# (1 skipped), 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
 ## 2026-12-22 (build 3814) — Stopping the dumper while it is starting now stops it `[START-UNDOES-SHUTDOWN-2026-12-22]` `[PROXY-BYHANDLE-PTR-2026-12-22]`
 
 - **Unticking the CE script right after the DLL was loaded is no longer undone.** The start slept a moment first, then went
