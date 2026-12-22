@@ -141,6 +141,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _ceEditableStrings; // [CEXML-STRING-CAPACITY] off = exported String records are read-only in CE
     [ObservableProperty] private bool _ceFindEntries; // [CEXML-FIND-ENTRY] off = no Find entry in the exported groups
     [ObservableProperty] private int _ceFindSkipFlatUpTo = CeXmlExportService.CeFindSkipFlatUpToDefault;
+    [ObservableProperty] private bool _fabricateByLiveCount; // [CEXML-PAD-ROWS] on = the count follows each container's items
     [ObservableProperty] private int _fabricateArrayCountExponent = 2; // 2^2 = 4 rows (default); 0 = off, 2^N = Copy CE Field array fabricate count
 
     // Always-visible top-toolbar AOBMaker status (mirrors the per-tab indicators).

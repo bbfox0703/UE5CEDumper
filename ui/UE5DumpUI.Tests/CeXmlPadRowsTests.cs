@@ -1,0 +1,561 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+using UE5DumpUI.Models;
+using UE5DumpUI.Services;
+using UE5DumpUI.ViewModels;
+using Xunit;
+
+namespace UE5DumpUI.Tests;
+
+/// <summary>
+/// [CEXML-PAD-ROWS] 2026-12-22 Copy CE Field pads a selected container with rows for items a later save will hold.
+/// <para>The row count is the Fabricate count, or, by the live count, twice the smallest power of two that holds the
+/// items, never past 512. Every item that was read keeps its row whatever the count says.</para>
+/// <para>A TMap / TSet is a TSparseArray: a removed item leaves a free slot, and Add takes a free slot before it grows
+/// the array, so a missing index is as much a future item as one past the end. Both get a row.</para>
+/// </summary>
+public class CeXmlPadRowsTests
+{
+    private static XDocument Export(LiveFieldValue field, int pad = 0, bool byLive = false,
+        Dictionary<string, List<LiveFieldValue>>? structs = null,
+        Dictionary<string, List<LiveFieldValue>>? instances = null,
+        bool dedup = false, bool flattenLeaf = false, bool find = false, int skip = 8) =>
+        XDocument.Parse(CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", new[] { field },
+            resolvedStructs: structs, resolvedInstances: instances, dedupShared: dedup, flattenLeafStructs: flattenLeaf,
+            fabricateArrayCount: pad, fabricateByLiveCount: byLive, ceFindEntries: find, ceFindSkipFlatUpTo: skip));
+
+    private static string Desc(XElement e) => ((string?)e.Element("Description") ?? "").Trim('"');
+
+    private static XElement Entry(XDocument doc, string desc) =>
+        doc.Descendants("CheatEntry").Single(e => Desc(e) == desc);
+
+    private static List<XElement> Rows(XElement group) =>
+        group.Element("CheatEntries")!.Elements("CheatEntry").ToList();
+
+    private static List<XElement> Rows(XDocument doc, string group) => Rows(Entry(doc, group));
+
+    /// <summary>The slot numbers of a group's rows, in the order they are written.</summary>
+    private static List<int> Slots(XDocument doc, string group) =>
+        Rows(doc, group).Select(e => int.Parse(Desc(e)[1..Desc(e).IndexOf(']')])).ToList();
+
+    private static XElement Slot(XDocument doc, string group, int slot) =>
+        Rows(doc, group).Single(e => Desc(e).StartsWith($"[{slot}]", System.StringComparison.Ordinal));
+
+    private static LiveFieldValue Int(string name, int offset) =>
+        new() { Name = name, TypeName = "IntProperty", Offset = offset, Size = 4 };
+
+    private static LiveFieldValue Array(string inner, int elemSize, int walked, int? count = null) => new()
+    {
+        Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = inner,
+        ArrayCount = count ?? walked, ArrayElemSize = elemSize, Offset = 0x20, ArrayDataAddr = "0x2000",
+        ArrayElements = Enumerable.Range(0, walked).Select(i => new ArrayElementValue { Index = i, Value = $"{i}" }).ToList(),
+    };
+
+    private static LiveFieldValue ObjectArray(int walked) => new()
+    {
+        Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "ObjectProperty",
+        ArrayCount = walked, ArrayElemSize = 8, Offset = 0x20, ArrayDataAddr = "0x2000",
+        ArrayElements = Enumerable.Range(0, walked).Select(i => new ArrayElementValue
+            { Index = i, PtrAddress = $"0x{0xA0000 + i * 0x100:X}", PtrClassName = "Item" }).ToList(),
+    };
+
+    private static Dictionary<string, List<LiveFieldValue>> Targets(LiveFieldValue objectArray) =>
+        objectArray.ArrayElements!.ToDictionary(e => e.PtrAddress!, _ => new List<LiveFieldValue> { Int("Level", 0x58), Int("Exp", 0x5C) });
+
+    private static LiveFieldValue StructArray(int walked) => new()
+    {
+        Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "StructProperty", ArrayStructType = "FItem",
+        ArrayCount = walked, ArrayElemSize = 0x20, Offset = 0x20, ArrayDataAddr = "0x2000", ArrayStructClassAddr = "0x500",
+        ArrayElements = Enumerable.Range(0, walked).Select(i => new ArrayElementValue
+            { Index = i, StructFields = new() { new() { Name = "Amount", TypeName = "IntProperty", Offset = 0, Size = 4 } } }).ToList(),
+    };
+
+    /// <summary>A TMap with these slots in use. Stride 0x18, the value at +8, the data at 0x9000.</summary>
+    private static LiveFieldValue Map(string valueType, int valueSize, params int[] slots) => new()
+    {
+        Name = "Stock", TypeName = "MapProperty", Offset = 0x50, Size = 80,
+        MapCount = slots.Length, MapKeyType = "IntProperty", MapValueType = valueType,
+        MapKeySize = 4, MapValueSize = valueSize, MapValueOffset = 8, MapStride = 0x18, MapDataAddr = "0x9000",
+        MapValueStructAddr = valueType == "StructProperty" ? "0x600" : "",
+        MapValueStructType = valueType == "StructProperty" ? "FStock" : "",
+        MapElements = slots.Select(i => new ContainerElementValue
+        {
+            Index = i, Key = $"key{i}", Value = $"Name{i}", ValueHex = $"{i + 1:X2}000000",
+            ValuePtrAddress = valueType == "ObjectProperty" ? $"0x{0xB0000 + i * 0x100:X}" : "",
+            ValuePtrClassName = valueType == "ObjectProperty" ? "Item" : "",
+        }).ToList(),
+    };
+
+    private static LiveFieldValue Set(string elemType, int elemSize, params int[] slots) => new()
+    {
+        Name = "Seen", TypeName = "SetProperty", Offset = 0xA0, Size = 80,
+        SetCount = slots.Length, SetElemType = elemType, SetElemSize = elemSize, SetStride = 0x18, SetDataAddr = "0x9000",
+        SetElemStructAddr = elemType == "StructProperty" ? "0x700" : "",
+        SetElemStructType = elemType == "StructProperty" ? "FSeen" : "",
+        SetElements = slots.Select(i => new ContainerElementValue { Index = i, Key = $"key{i}" }).ToList(),
+    };
+
+    // ----- the count ------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 2)]
+    [InlineData(2, 4)]
+    [InlineData(3, 8)]
+    [InlineData(4, 8)]
+    [InlineData(16, 32)]
+    [InlineData(17, 64)]
+    [InlineData(46, 128)]
+    [InlineData(255, 512)]
+    [InlineData(256, 512)]
+    [InlineData(257, 512)]
+    [InlineData(100_000, 512)]
+    [InlineData(int.MaxValue, 512)]
+    public void The_live_count_pads_to_twice_the_power_of_two_that_holds_it_at_most_512(int items, int rows) =>
+        Assert.Equal(rows, CeXmlExportService.RowsForLiveCount(items));
+
+    [Fact]
+    public void By_the_live_count_an_array_pads_whatever_the_fixed_count_says()
+    {
+        foreach (int pad in new[] { 0, 4, 4096 })
+            Assert.Equal(Enumerable.Range(0, 16), Slots(Export(Array("IntProperty", 4, 5), pad, byLive: true), "Items"));
+    }
+
+    [Fact]
+    public void The_live_count_is_Num_not_the_items_Array_Limit_let_through()
+    {
+        // 46 items of which 10 were read: 128 rows, not the 32 that 10 items would give.
+        var doc = Export(Array("IntProperty", 4, 10, count: 46), byLive: true);
+        Assert.Equal(Enumerable.Range(0, 128), Slots(doc, "Items"));
+    }
+
+    [Fact]
+    public void By_the_live_count_every_padded_kind_of_array_pads()
+    {
+        Assert.Equal(Enumerable.Range(0, 8), Slots(Export(Array("StrProperty", 16, 3), byLive: true), "Items"));
+
+        var objects = ObjectArray(3);
+        var doc = Export(objects, byLive: true, instances: Targets(objects));
+        Assert.Equal(Enumerable.Range(0, 8), Slots(doc, "Items"));
+        Assert.All(Rows(doc, "Items"), r => Assert.Equal(new[] { "Level", "Exp" }, Rows(r).Select(Desc)));
+
+        var structs = new Dictionary<string, List<LiveFieldValue>>();
+        for (int i = 0; i < 3; i++) structs[$"0x{0x2000 + i * 0x20:X}"] = new() { Int("Amount", 0), Int("Kind", 4) };
+        doc = Export(StructArray(3), byLive: true, structs: structs);
+        Assert.Equal(Enumerable.Range(0, 8), Slots(doc, "Items"));
+        Assert.All(Rows(doc, "Items"), r => Assert.Equal(new[] { "Amount", "Kind" }, Rows(r).Select(Desc)));
+    }
+
+    [Fact]
+    public void Every_item_that_was_read_keeps_its_row_past_the_cap()
+    {
+        Assert.Equal(Enumerable.Range(0, 600), Slots(Export(Array("IntProperty", 4, 600), byLive: true), "Items"));
+
+        // The fixed count's own ceiling is 4096 rows, and Array Limit reads up to 16384.
+        var objects = ObjectArray(4100);
+        Assert.Equal(4100, Rows(Export(objects, pad: 4, instances: Targets(objects)), "Items").Count);
+        Assert.Equal(4100, Rows(Export(objects, byLive: true, instances: Targets(objects)), "Items").Count);
+    }
+
+    [Fact]
+    public void Off_pads_nothing()
+    {
+        Assert.Equal(new[] { 0, 1, 2 }, Slots(Export(Array("IntProperty", 4, 3)), "Items"));
+        Assert.Equal(new[] { 0, 3 }, Slots(Export(Map("IntProperty", 4, 0, 3)), "Stock"));
+        Assert.Equal(new[] { 0, 3 }, Slots(Export(Set("IntProperty", 4, 0, 3)), "Seen"));
+    }
+
+    // ----- TMap / TSet ----------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_map_gets_a_row_for_each_free_slot_and_past_its_last_in_slot_order()
+    {
+        var doc = Export(Map("IntProperty", 4, 0, 1, 3), pad: 6);
+        Assert.Equal(Enumerable.Range(0, 6), Slots(doc, "Stock"));
+        foreach (int free in new[] { 2, 4, 5 })
+        {
+            var row = Slot(doc, "Stock", free);
+            Assert.Equal($"[{free}]", Desc(row));   // no key: the slot holds none yet
+            Assert.Equal($"+{free * 0x18:X}", (string?)row.Element("Address"));
+            Assert.Equal(new[] { ("Key", "+0", "4 Bytes"), ("Value", "+8", "4 Bytes") },
+                Rows(row).Select(r => (Desc(r), (string)r.Element("Address")!, (string)r.Element("VariableType")!)));
+        }
+        Assert.Equal("[3] key3", Desc(Slot(doc, "Stock", 3)));   // an item keeps the name it had
+    }
+
+    [Fact]
+    public void By_the_live_count_a_map_counts_its_slots_up_to_the_last_in_use()
+    {
+        // Two items, but the second sits in slot 5: six slots are in use or free, so 8 hold them and 16 rows are written.
+        Assert.Equal(Enumerable.Range(0, 16), Slots(Export(Map("IntProperty", 4, 0, 5), byLive: true), "Stock"));
+        Assert.Equal(Enumerable.Range(0, 16), Slots(Export(Set("IntProperty", 4, 0, 5), byLive: true), "Seen"));
+    }
+
+    [Fact]
+    public void By_the_live_count_a_map_Array_Limit_cut_pads_from_its_whole_count()
+    {
+        var read = Map("IntProperty", 4, 0, 1, 2);
+        var cut = new LiveFieldValue
+        {
+            Name = "Stock", TypeName = "MapProperty", Offset = 0x50, Size = 80, MapCount = 46,
+            MapKeyType = read.MapKeyType, MapValueType = read.MapValueType, MapKeySize = 4, MapValueSize = 4,
+            MapValueOffset = 8, MapStride = 0x18, MapDataAddr = "0x9000", MapElements = read.MapElements,
+        };
+        Assert.Equal(128, Rows(Export(cut, byLive: true), "Stock").Count);
+    }
+
+    [Fact]
+    public void A_far_slot_keeps_its_row_without_a_row_for_every_slot_before_it()
+    {
+        Assert.Equal(new[] { 0, 1, 2, 3, 900 }, Slots(Export(Map("IntProperty", 4, 0, 900), pad: 4), "Stock"));
+        Assert.Equal(Enumerable.Range(0, 512).Append(900), Slots(Export(Map("IntProperty", 4, 0, 900), byLive: true), "Stock"));
+        Assert.Equal(new[] { 0, 1, 2, 3, 900 }, Slots(Export(Set("IntProperty", 4, 0, 900), pad: 4), "Seen"));
+    }
+
+    [Fact]
+    public void A_padded_map_slot_of_an_object_opens_like_an_item_and_is_never_called_shared()
+    {
+        var map = Map("ObjectProperty", 8, 0, 2);
+        var targets = map.MapElements!.ToDictionary(e => e.ValuePtrAddress,
+            _ => new List<LiveFieldValue> { Int("Level", 0x58), Int("Exp", 0x5C) });
+        var doc = Export(map, pad: 4, instances: targets, dedup: true);
+        Assert.Equal(Enumerable.Range(0, 4), Slots(doc, "Stock"));
+        foreach (int slot in Enumerable.Range(0, 4))
+        {
+            var value = Rows(Slot(doc, "Stock", slot)).Single(r => Desc(r) == "Value");
+            Assert.Equal("+8", (string?)value.Element("Address"));
+            Assert.Equal("0", (string?)value.Element("Offsets")!.Element("Offset"));
+            Assert.Equal(new[] { ("Level", "+58"), ("Exp", "+5C") },
+                Rows(value).Select(r => (Desc(r), (string)r.Element("Address")!)));
+        }
+        Assert.DoesNotContain("(shared)", doc.ToString());
+        Assert.DoesNotContain("fab:", doc.ToString());
+    }
+
+    [Fact]
+    public void Two_maps_padded_in_one_export_do_not_share_their_padded_slots()
+    {
+        // The dedup set lives for the whole export, so a padded slot needs a key of its own per map.
+        LiveFieldValue At(string name, int offset, string data)
+        {
+            var m = Map("ObjectProperty", 8, 0);
+            return new LiveFieldValue
+            {
+                Name = name, TypeName = "MapProperty", Offset = offset, Size = 80, MapCount = 1,
+                MapKeyType = m.MapKeyType, MapValueType = m.MapValueType, MapKeySize = 4, MapValueSize = 8,
+                MapValueOffset = 8, MapStride = 0x18, MapDataAddr = data,
+                MapElements = new() { new() { Index = 0, Key = "k", ValuePtrAddress = "0x" + name, ValuePtrClassName = "Item" } },
+            };
+        }
+        var fields = new[] { At("AA", 0x50, "0x9000"), At("BB", 0xA0, "0xA000") };
+        var targets = new Dictionary<string, List<LiveFieldValue>>
+        {
+            ["0xAA"] = new() { Int("Level", 0x58), Int("Exp", 0x5C) },
+            ["0xBB"] = new() { Int("Level", 0x58), Int("Exp", 0x5C) },
+        };
+        var xml = CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", fields,
+            resolvedInstances: targets, dedupShared: true, fabricateArrayCount: 3);
+        Assert.DoesNotContain("(shared)", xml);
+        Assert.Equal(6, XDocument.Parse(xml).Descendants("CheatEntry").Count(e => Desc(e) == "Level"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_padded_map_slot_of_a_struct_is_laid_out_like_an_item(bool flatten)
+    {
+        var map = Map("StructProperty", 8, 0, 2);
+        var structs = new Dictionary<string, List<LiveFieldValue>>
+        {
+            ["0x9008"] = new() { Int("Amount", 0), Int("Kind", 4) },
+            ["0x9038"] = new() { Int("Amount", 0), Int("Kind", 4) },
+        };
+        var doc = Export(map, pad: 4, structs: structs, flattenLeaf: flatten);
+        if (flatten)
+        {
+            // Each slot is three rows: its key and its value's two fields, at the slot's own offset.
+            Assert.Equal(new[] { 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3 }, Slots(doc, "Stock"));
+            Assert.Equal(new[] { ("[3] ▸ Key", "+48"), ("[3] ▸ Amount", "+50"), ("[3] ▸ Kind", "+54") },
+                Rows(doc, "Stock").Where(r => Desc(r).StartsWith("[3]", System.StringComparison.Ordinal))
+                    .Select(r => (Desc(r), (string)r.Element("Address")!)));
+        }
+        else
+        {
+            Assert.Equal(Enumerable.Range(0, 4), Slots(doc, "Stock"));
+            foreach (int slot in new[] { 1, 3 })
+            {
+                var value = Rows(Slot(doc, "Stock", slot)).Single(r => Desc(r) == "Value");
+                Assert.Equal("+8", (string?)value.Element("Address"));
+                Assert.Equal(new[] { "Amount", "Kind" }, Rows(value).Select(Desc));
+            }
+        }
+    }
+
+    [Fact]
+    public void A_padded_map_slot_names_its_value_from_the_same_drop_down()
+    {
+        var doc = Export(Map("NameProperty", 8, 0, 1), pad: 3);
+        var link = (string?)Rows(Slot(doc, "Stock", 0)).Single(r => Desc(r) == "Value").Element("DropDownListLink");
+        Assert.Equal("Stock", link);
+        Assert.Equal(link, (string?)Rows(Slot(doc, "Stock", 2)).Single(r => Desc(r) == "Value").Element("DropDownListLink"));
+    }
+
+    [Fact]
+    public void A_set_pads_its_free_slots_and_its_tail()
+    {
+        var doc = Export(Set("IntProperty", 4, 0, 2), pad: 4);
+        Assert.Equal(new[] { ("[0] key0", "+0"), ("[1]", "+18"), ("[2] key2", "+30"), ("[3]", "+48") },
+            Rows(doc, "Seen").Select(r => (Desc(r), (string)r.Element("Address")!)));
+        Assert.All(Rows(doc, "Seen"), r => Assert.Equal("4 Bytes", (string?)r.Element("VariableType")));
+
+        doc = Export(Set("StrProperty", 16, 0, 2), pad: 4);
+        Assert.Equal(Enumerable.Range(0, 4), Slots(doc, "Seen"));
+        Assert.All(Rows(doc, "Seen"), r => Assert.Equal("String", (string?)r.Element("VariableType")));
+
+        var structs = new Dictionary<string, List<LiveFieldValue>>
+        {
+            ["0x9000"] = new() { Int("Amount", 0), Int("Kind", 4) },
+            ["0x9030"] = new() { Int("Amount", 0), Int("Kind", 4) },
+        };
+        doc = Export(Set("StructProperty", 8, 0, 2), pad: 4, structs: structs);
+        Assert.Equal(Enumerable.Range(0, 4), Slots(doc, "Seen"));
+        Assert.Equal("+48", (string?)Slot(doc, "Seen", 3).Element("Address"));
+        Assert.All(Rows(doc, "Seen"), r => Assert.Equal(new[] { "Amount", "Kind" }, Rows(r).Select(Desc)));
+    }
+
+    [Fact]
+    public void Padded_set_rows_count_toward_the_Find_skip()
+    {
+        static bool HasFind(XDocument doc) =>
+            Rows(doc, "Seen").Any(r => Desc(r) == CeFindScriptGenerator.Description);
+        Assert.False(HasFind(Export(Set("IntProperty", 4, 0, 2), pad: 8, find: true, skip: 8)));
+        Assert.True(HasFind(Export(Set("IntProperty", 4, 0, 2), pad: 9, find: true, skip: 8)));
+        Assert.True(HasFind(Export(Set("IntProperty", 4, 0, 1, 2, 3, 4), byLive: true, find: true, skip: 8)));
+    }
+
+    // ----- only the selected container pads -------------------------------------------------------------------------
+
+    private static LiveFieldValue Inner(string kind) => kind switch
+    {
+        "array" => new LiveFieldValue
+        {
+            Name = "Inner", TypeName = "ArrayProperty", ArrayInnerType = "IntProperty", ArrayCount = 1, ArrayElemSize = 4,
+            Offset = 0x8, ArrayElements = new() { new() { Index = 0, Value = "1" } },
+        },
+        _ => new LiveFieldValue
+        {
+            Name = "Inner", TypeName = "MapProperty", Offset = 0x8, Size = 80, MapCount = 1, MapKeyType = "IntProperty",
+            MapValueType = "IntProperty", MapKeySize = 4, MapValueSize = 4, MapValueOffset = 4, MapStride = 0x10,
+            MapDataAddr = "0xF000", MapElements = new() { new() { Index = 0, Key = "k", Value = "1" } },
+        },
+    };
+
+    [Theory]
+    [InlineData("array")]
+    [InlineData("map")]
+    public void A_container_inside_an_item_keeps_its_own_rows(string kind)
+    {
+        // Padding every level multiplies: 512 rows of 512 rows each.
+        void OneRowEach(XDocument doc)
+        {
+            var inner = doc.Descendants("CheatEntry").Where(e => Desc(e) == "Inner").ToList();
+            Assert.Equal(4, inner.Count);
+            Assert.All(inner, e => Assert.Single(Rows(e)));
+        }
+        var body = new List<LiveFieldValue> { Int("Amount", 0), Inner(kind) };
+        OneRowEach(Export(StructArray(1), pad: 4, structs: new() { ["0x2000"] = body }));
+        OneRowEach(Export(Map("StructProperty", 0x58, 0), pad: 4, structs: new() { ["0x9008"] = body }));
+        OneRowEach(Export(Set("StructProperty", 0x58, 0), pad: 4, structs: new() { ["0x9000"] = body }));
+        OneRowEach(Export(ObjectArray(1), pad: 4, instances: new() { ["0xA0000"] = body }));
+        OneRowEach(Export(Map("ObjectProperty", 8, 0), pad: 4, instances: new() { ["0xB0000"] = body }));
+    }
+
+    [Fact]
+    public void A_container_in_an_inline_struct_of_the_object_still_pads()
+    {
+        var holder = new LiveFieldValue
+        {
+            Name = "Bag", TypeName = "StructProperty", Offset = 0x40, StructDataAddr = "0x7000", StructTypeName = "FBag",
+        };
+        var doc = Export(holder, pad: 4, structs: new() { ["0x7000"] = new() { Inner("array") } });
+        Assert.Equal(Enumerable.Range(0, 4), Slots(doc, "Inner"));
+    }
+
+    [Fact]
+    public void The_container_after_a_padded_one_pads_too()
+    {
+        var xml = CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj",
+            new[] { Array("IntProperty", 4, 1), Map("IntProperty", 4, 0), Set("IntProperty", 4, 0), Inner("array") },
+            fabricateArrayCount: 4);
+        var doc = XDocument.Parse(xml);
+        foreach (var name in new[] { "Items", "Stock", "Seen", "Inner" })
+            Assert.Equal(Enumerable.Range(0, 4), Slots(doc, name));
+    }
+
+    [Fact]
+    public void DataTable_rows_and_what_they_hold_are_not_padded()
+    {
+        var table = new LiveFieldValue
+        {
+            Name = "RowMap", TypeName = "DataTableRows", Offset = 0xB0, Size = 0,
+            DataTableRowCount = 1, DataTableStructName = "RecipeRow", DataTableFNameSize = 8, DataTableStride = 24,
+            DataTableRowStructAddr = "0xABC",
+            DataTableRowData = new() { new() { SparseIndex = 0, RowName = "Sword", DataAddr = "0x1000", Fields = new() { Inner("array") } } },
+        };
+        var doc = Export(table, pad: 4, byLive: true);
+        Assert.Single(Rows(doc, "RowMap"));
+        Assert.Single(Rows(doc, "Inner"));
+    }
+
+    // ----- Live Walker ----------------------------------------------------------------------------------------------
+
+    private static async Task<(LiveWalkerViewModel Vm, MockPlatformService Platform)> OpenAsync(params LiveFieldValue[] fields)
+    {
+        var dump = new StubDumpService();
+        for (int i = 0; i < 6; i++)
+        {
+            string at = $"0x{0xA0000 + i * 0x100:X}";
+            dump.RegisterStruct(at, new InstanceWalkResult
+            {
+                Address = at, Name = $"Item_{i}", ClassName = "Item", ClassAddr = "0xC100",
+                Fields = new() { Int("Level", 0x58), Int("Exp", 0x5C) },
+            });
+        }
+        dump.RegisterStruct("0x1000", new InstanceWalkResult
+        {
+            Address = "0x1000", Name = "Obj_0", ClassName = "BP_Obj_C", ClassAddr = "0xC000", Fields = fields.ToList(),
+        });
+        var platform = new MockPlatformService(Path.GetTempPath());
+        var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), platform);
+        await vm.NavigateToAddressCommand.ExecuteAsync("0x1000");
+        return (vm, platform);
+    }
+
+    [Fact]
+    public async Task Copy_CE_Field_pads_by_the_live_count_when_asked()
+    {
+        var (vm, platform) = await OpenAsync(Array("IntProperty", 4, 3), Map("IntProperty", 4, 0, 2));
+        vm.FabricateArrayCount = 4;
+        vm.FabricateByLiveCount = true;
+        vm.UpdateSelectedFields(vm.Fields.ToList());
+        await vm.ExportCeFieldXmlCommand.ExecuteAsync(null);
+        var doc = XDocument.Parse(platform.LastClipboard!);
+        Assert.Equal(Enumerable.Range(0, 8), Slots(doc, "Items"));
+        Assert.Equal(Enumerable.Range(0, 8), Slots(doc, "Stock"));
+    }
+
+    [Fact]
+    public async Task Copy_CE_XML_never_pads()
+    {
+        var (vm, platform) = await OpenAsync(Array("IntProperty", 4, 3), Map("IntProperty", 4, 0, 2));
+        vm.FabricateArrayCount = 4;
+        vm.FabricateByLiveCount = true;
+        await vm.ExportCeXmlCommand.ExecuteAsync(null);
+        var doc = XDocument.Parse(platform.LastClipboard!);
+        Assert.Equal(new[] { 0, 1, 2 }, Slots(doc, "Items"));
+        Assert.Equal(new[] { 0, 2 }, Slots(doc, "Stock"));
+    }
+
+    [Theory]
+    [InlineData("Items", 0)]
+    [InlineData("Items", 4)]
+    [InlineData("Stock", 0)]
+    [InlineData("Stock", 4)]
+    [InlineData("Seen", 4)]
+    [InlineData("Objects", 0)]
+    [InlineData("Objects", 4)]
+    [InlineData("Objects", 0, 1)]
+    [InlineData("Objects", 4, 1)]
+    public async Task Items_chosen_in_a_container_view_are_copied_alone(string name, int pad, int drillDepth = 0)
+    {
+        // The rest of the container is there and was not chosen, so a row at another slot is an item left out, not
+        // room for one.
+        var objects = new LiveFieldValue
+        {
+            Name = "Objects", TypeName = "ArrayProperty", ArrayInnerType = "ObjectProperty", ArrayCount = 6,
+            ArrayElemSize = 8, Offset = 0x20, ArrayDataAddr = "0x2000", ArrayElements = ObjectArray(6).ArrayElements,
+        };
+        foreach (bool byLive in new[] { false, true })
+        {
+            var field = name switch
+            {
+                "Items" => Array("IntProperty", 4, 6),
+                "Stock" => Map("IntProperty", 4, 0, 1, 2, 3, 5),
+                "Seen" => Set("IntProperty", 4, 0, 1, 2, 3, 5),
+                _ => objects,
+            };
+            var (vm, platform) = await OpenAsync(field);
+            vm.FabricateArrayCount = pad;
+            vm.FabricateByLiveCount = byLive;
+            vm.CsxDrilldownDepth = drillDepth;
+            await vm.NavigateToContainerCommand.ExecuteAsync(vm.Fields.Single());
+            vm.UpdateSelectedFields(vm.Fields.Where(f =>
+                f.Name.StartsWith("[1]", System.StringComparison.Ordinal)
+                || f.Name.StartsWith("[5]", System.StringComparison.Ordinal)).ToList());
+            Assert.Equal(2, vm.SelectedFieldsCount);
+            await vm.ExportCeFieldXmlCommand.ExecuteAsync(null);
+            var doc = XDocument.Parse(platform.LastClipboard!);
+            Assert.Equal(new[] { 1, 5 }, Slots(doc, name));
+            Assert.Equal(drillDepth > 0 ? 2 : 0, doc.Descendants("CheatEntry").Count(e => Desc(e) == "Level"));
+        }
+    }
+
+    [Fact]
+    public async Task Every_item_chosen_in_a_container_view_pads_as_the_container_does()
+    {
+        var (vm, platform) = await OpenAsync(Array("IntProperty", 4, 3));
+        vm.FabricateArrayCount = 6;
+        await vm.NavigateToContainerCommand.ExecuteAsync(vm.Fields.Single());
+        vm.UpdateSelectedFields(vm.Fields.ToList());
+        await vm.ExportCeFieldXmlCommand.ExecuteAsync(null);
+        Assert.Equal(Enumerable.Range(0, 6), Slots(XDocument.Parse(platform.LastClipboard!), "Items"));
+    }
+
+    [Fact]
+    public void The_option_is_off_at_first_persists_and_reaches_Live_Walker()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"UE5DumpPadRows_{System.Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var platform = new MockPlatformService(dir);
+            MainWindowViewModel Start()
+            {
+                var vm = new MainWindowViewModel(pipeClient: new MockPipeClient { IsConnected = false },
+                    dump: new StubDumpService(), log: new MockLoggingService(), platform: platform,
+                    experimentalGate: new ExperimentalGate(platform));
+                vm.InitializeOptionsPersistence(new UiOptionsStore(platform));
+                return vm;
+            }
+
+            Assert.False(new UiOptionsSettings().Main.FabricateByLiveCount);
+            var main = Start();
+            Assert.False(main.FabricateByLiveCount);
+            Assert.False(main.LiveWalker.FabricateByLiveCount);
+            Assert.Equal("4", main.FabricateArrayCountLabel);
+
+            var changed = new List<string?>();
+            main.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+            main.FabricateArrayCountExponent = 9;
+            Assert.Contains("large", main.FabricateArrayCountLabel);
+            changed.Clear();
+            main.FabricateByLiveCount = true;
+            Assert.True(main.LiveWalker.FabricateByLiveCount);
+            // The readout beside the slider says what is in force, so the slider's own count must not stay on show.
+            Assert.DoesNotContain("512 ⚠", main.FabricateArrayCountLabel);
+            Assert.Contains("live count", main.FabricateArrayCountLabel);
+            Assert.Contains(nameof(main.FabricateArrayCountLabel), changed);
+            Assert.Contains(nameof(main.FabricateArrayCountBrush), changed);
+
+            main.FlushOptions();
+            Assert.True(new UiOptionsStore(platform).Load().Main.FabricateByLiveCount);
+            var restarted = Start();
+            Assert.True(restarted.FabricateByLiveCount);
+            Assert.True(restarted.LiveWalker.FabricateByLiveCount);
+        }
+        finally { try { Directory.Delete(dir, recursive: true); } catch { /* best effort */ } }
+    }
+}

@@ -1245,6 +1245,7 @@ public static class CeXmlExportService
         bool ceFindEntries = false,
         int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
+        bool fabricateByLiveCount = false,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
         IReadOnlyList<string>? headerNotes = null)
@@ -1394,6 +1395,7 @@ public static class CeXmlExportService
         bool ceFindEntries = false,
         int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
+        bool fabricateByLiveCount = false,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
         IReadOnlyList<string>? headerNotes = null)
@@ -1548,6 +1550,7 @@ public static class CeXmlExportService
         bool ceFindEntries = false,
         int ceFindSkipFlatUpTo = CeFindSkipFlatUpToDefault,
         int fabricateArrayCount = 0,
+        bool fabricateByLiveCount = false,
         // [CEXPORT-STRIDE-NOTE] Comment lines the export opens with (an empty one is skipped): what the view model knows
         // about this game that the exported values cannot show.
         IReadOnlyList<string>? headerNotes = null)
@@ -4084,6 +4087,8 @@ public static class CeXmlExportService
     /// <summary>The Find script, XML-escaped once: every entry of an export carries the same text.</summary>
     private static string FindScriptXml => _findScriptXml ??= EscapeXmlContent(CeFindScriptGenerator.Build());
     private static string? _findScriptXml;
+
+    internal static int RowsForLiveCount(int items) => 0;
 
     /// <summary>The rows a flat TArray is written with: its items, or Copy CE Field's padded count when that is
     /// larger (capped). The Find entry's skip counts the same rows the table shows.</summary>

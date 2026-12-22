@@ -366,6 +366,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// Seeded from the toolbar master; passed ONLY to the Copy CE Field export (not Copy CE XML).</summary>
     public int FabricateArrayCount { get; set; }
 
+    /// <summary>[CEXML-PAD-ROWS] Copy CE Field pads each container by its own item count instead of to
+    /// <see cref="FabricateArrayCount"/> rows. Mirrored from the main window's Options.</summary>
+    public bool FabricateByLiveCount { get; set; }
+
     /// <summary>CSX drilldown depth (0 = flat/dummy, up to the slider's 8).
     /// Each extra level can multiply CE XML / CSX output exponentially because every
     /// ObjectProperty hit fans out to its own field tree. The cycle guard keeps UWorld
