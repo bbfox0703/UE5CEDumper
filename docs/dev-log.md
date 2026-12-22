@@ -29,6 +29,22 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (build 3814) — Stopping the dumper while it is starting now stops it `[START-UNDOES-SHUTDOWN-2026-12-22]` `[PROXY-BYHANDLE-PTR-2026-12-22]`
+
+- **Unticking the CE script right after the DLL was loaded is no longer undone.** The start slept a moment first, then went
+  on and cleared the stop. The same held for a DLL that waits for a pipe another process serves (up to five minutes),
+  and for a proxy in its first half second or while its pipe started.
+- **The version.dll proxy passes `GetFileVersionInfoByHandle` on correctly.** Its last pointer was cut to 32 bits, so a game
+  that calls this undocumented function would have crashed. None is known to.
+- A DLL that waited for the pipe, was stopped and was started again while the pipe was still held said READY with nobody
+  waiting any more. It waits again.
+- Checked live on DumperTest Shipping (UE 5.4), the injected DLL and the version.dll proxy: each shut down in its first wait
+  stays down, and started again is READY in under a second and answers on the pipe (24,552 objects). The proxy was injected
+  by hand, not loaded by the game; the held-pipe cases rest on the tests.
+- Tests: the four proxies and the DLL's entry point have their first, `proxy_forward_test` (199 checks) and
+  `heiter_entry_test` (100), both also under ASan; 173 mutants, 169 detected, the other four change nothing a test can see.
+  All 18 C++ test programs and 8,871 C# (1 skipped), 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
 ## 2026-12-22 (build 3813) — Several copies of the dumper in one game: fewer ways to end up with none `[LAND-HANDOFF-GAPS-2026-12-22]`
 
 A game can hold more than one copy of the DLL, a proxy in its folder and one injected later, say; the later copy takes over.

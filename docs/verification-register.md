@@ -1251,6 +1251,14 @@ earlier copy whose mailbox cannot be served (contract 1-2, or newer than the lat
 SKIPPED and cleared magic and the CE take-over message (pinned by the same tests); three or more copies; a revival of
 the earlier copy by CE.
 
+### ✅ A shutdown during the start stays a shutdown (build 3814) — closed 2026-12-22 `[START-UNDOES-SHUTDOWN-2026-12-22]`
+
+DumperTest Shipping (UE 5.4), the injected DLL and then the version.dll proxy build, both injected: `UE5_Shutdown` 0.1 s
+after each was mapped. Both logged "this copy was shut down before ...", stayed IDLE and served no pipe four seconds
+later; `UE5_AutoStart` then read READY after 0.84 s and 0.72 s, and the pipe answered with 24,552 objects.
+
+**Not reached live** (heiter_entry_test's): a shutdown while the DLL waits for a held pipe, or while the proxy's pipe starts.
+
 ### ✅ Copies of the dumper taking over from each other: cut short, asked again (build 3813) — closed 2026-12-22 `[LAND-HANDOFF-GAPS-2026-12-22]`
 
 DumperTest Shipping (UE 5.4), three copies injected one after the other under names of their own: 3812, 3813, 3813.
