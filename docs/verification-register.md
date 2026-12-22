@@ -1044,6 +1044,16 @@ Unit-tested only; no padded table was opened in Cheat Engine. Any host with a TM
    name, and a padded row's does once an item is there. Look at the SECOND item's enum too: that settles
    `[CEXML-DROPDOWN-SELF-LINK]` (todo.md).
 
+### ⬜ Small objects collapsed into rows (build 3805) — `[CEXML-COLLAPSE-FIELDS]`
+
+Unit-tested only; no table with a collapsed pointer was opened in Cheat Engine, at any count.
+
+1. ⬜ **The rows read what the folder reads.** A pointer to an object with two to eight simple fields, an FString among
+   them if there is one, Drill Depth 1. Copy CE Field with "Collapse single-leaf pointers" off, then on with "Fields at
+   most" high enough, and paste both. Pass: each `Pointer ▸ Field` row shows the value its folder's row shows.
+2. ⬜ **An enum keeps its names.** An array of pointers whose objects have an enum, copied the same way. Pass: the first
+   and the second item's enum rows both show names.
+
 ### ⬜ Phantom Blade Zero's layout (build 3773) — `[VND10-A1]`
 
 The layout is RE-UE4SS's `MemberVariableLayout.ini` for the game, which nobody here owns: every part is tested on
@@ -1417,7 +1427,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`15` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`16` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:

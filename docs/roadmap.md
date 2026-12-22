@@ -92,7 +92,7 @@ user recipe.
 |---|---|---|
 | Flatten primitive-leaf structs | all-numeric struct (FVector, FRotator, FDateTime `Ticks`…) → `Struct ▸ Field` sibling leaves | inline `+(structOff+childOff)`, 0-deref |
 | Flatten leaf records (names/strings) | superset: also accepts FName + FString leaves; reaches into **TMap/TArray element structs** (drops the `[i]` folder); no field-count cap | FString child `+combined` `Offsets=[0]`; FName 4-byte; scalar inline |
-| Collapse single-leaf pointers | drilled pointer whose target is **one** terminal leaf → one `Ptr ▸ Field` record (vs folder + lone child); multi-field pointee keeps its group | scalar/FName `+ptrOff Offsets=[childOff]`; FString `Offsets=[0, childOff]` |
+| Collapse single-leaf pointers | drilled pointer whose target shows at most N terminal leaves (Options, 1 to 8, **1** at first) → one `Ptr ▸ Field` record each (vs a folder); a target with anything else keeps its group; over 1, rows in an array of pointers take Record Colors | scalar/FName `+ptrOff Offsets=[childOff]`; FString `Offsets=[0, childOff]` |
 | Record Colors… | tint flattened **container** rows by element-index parity (CE `<Color>` text colour) | RGB→COLORREF `BBGGRR`; `FlattenColorDialog` + in-app `ColorPickerDialog` (Custom… hue strip + RGB) |
 
 In-game VERIFIED on SEED (`StoryMissionRecord` 222-entry `TMap` flatten + colors); the

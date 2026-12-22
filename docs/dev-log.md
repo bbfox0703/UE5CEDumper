@@ -29,6 +29,24 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (build 3805) — Copy CE XML / Copy CE Field can collapse a small object into rows, not only a single value `[CEXML-COLLAPSE-FIELDS]`
+
+- **"Collapse single-leaf pointers" takes a count**, "Fields at most", 1 to 8, in the main window's Options. A pointer to
+  an object with at most that many simple fields (number, bool, enum, FName, FString) loses its folder, and each field
+  becomes one `Pointer ▸ Field` row that reads the same address. It starts at 1, a single value, and the switch is still
+  off by default. The switch is in both Options menus now, and its name shows the count when that is over 1.
+- An object that also holds a struct, another pointer, an FText or a container keeps its folder.
+- Over 1, the rows in an array of pointers take their item's Record Colors.
+- **With the switch already on, some tables change at 1 too:**
+  - A collapsed enum shows its names; it was a bare number.
+  - A field the export hides, such as a skipped system component, no longer keeps the folder of an object that shows one
+    value.
+  - A lone "Guess What" field is no longer written into the table.
+  - A collapsed row whose name an enum's list already has gets a `.001`: Cheat Engine finds a list by its row's name, and
+    a later row of that name would take its links.
+- Ported from discrete-public's Unity tool. Not checked in a live Cheat Engine table yet.
+- Tests: 8,853 C# (1 skipped) and 74 headless, 0 failed. `dist\UE5DumpUI.exe` 66,988,032 bytes (63.9 MB, AOT).
+
 ## 2026-12-22 (build 3804) — Copy CE Field leaves room for future items in maps and sets too, and by each container's own size `[CEXML-PAD-ROWS]` `[COPYFIELD-CHOSEN-ITEMS]`
 
 - **New Options switch, "Pad by the live count (up to 512)"**, off by default. Fabricate pads every container to one

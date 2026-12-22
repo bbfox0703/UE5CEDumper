@@ -690,6 +690,8 @@ Flatten a struct-heavy record (Live Walker -&gt; Options):
                                       200 folders).
     Collapse single-leaf pointers    a pointer whose target holds exactly one
                                       value collapses to one "Ptr > Field" record.
+                                      "Fields at most" in the main Options raises
+                                      that to objects of up to 8 simple values.
     Record Colors...                 tint flattened container rows by element-index
                                       parity so adjacent records stay distinct.
 
