@@ -29,6 +29,26 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (build 3812) — Unticking the CE script puts the game's values back `[REENABLE-HOLDS-NO-WORKER-2026-12-22]`
+
+- **Unticking the CE script (`UE5_Shutdown`), a hand-off to a later copy of the dumper, and `UE5_StopPipeServer` now end
+  every hold and put back what it wrote:** god mode, speed / jump / gravity and its direction, time dilation, Force, and Fly with its
+  Noclip. Until now the values stayed forced and the holds stayed listed, but nothing re-asserted them.
+- **Ticking the script again starts with no hold.** Turn on again what you want. A 2x speed is 2x the natural speed; it
+  used to become 4x, since the forced value was taken as the natural one.
+- After `UE5_StopPipeServer` + `UE5_StartPipeServer`, a new hold is re-asserted again. It was written once and then left.
+- Turning something on while the DLL is shutting down is refused (-1) and logged. Turning something off then still puts
+  the value back.
+- **Fly and a paused game:** a pawn whose collision cannot be given back, because the game's thread is stalled, is left
+  hovering instead of falling through the level. The next Fly Off lands it, also from a later copy of the dumper.
+- Not put back, and said in the log: values while a scan is still moving the offsets one second after the shutdown began.
+- Closing the UI or losing the connection changes nothing here: holds you set from the UI go on, as before.
+- Checked live on DumperTest Shipping (UE 5.4) with god mode, walk speed, time, a Force and Fly + Noclip on, through both
+  teardowns and restarts: 16 checks pass; the same script failed 5 on build 3810. The stalled game thread, the
+  scan in progress and the hand-off rest on the tests.
+- Tests: all 15 C++ test programs and 8,875 C# (1 skipped), 0 failed; 42 mutants, 41 detected, the last changes nothing.
+  `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT). 3811 was taken by a configure run and not published.
+
 ## 2026-12-22 (build 3810) — Force: what a hold reports is what it does, and its release puts everything back `[SOLIDE-HOLD-GAPS-2026-12-22]`
 
 - **Release puts back values it used to lose:**
