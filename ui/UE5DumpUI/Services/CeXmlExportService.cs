@@ -387,8 +387,8 @@ public static class CeXmlExportService
     /// Opt-in (Live Walker "Flatten Record Colors" dialog): tint flattened container-element rows
     /// by element-index parity so the records stay visually separable in CE once the per-element
     /// group boundary is gone. <see cref="_altColorEven"/> / <see cref="_altColorOdd"/> are CE
-    /// COLORREF (BBGGRR) strings or null (= no colour for that parity). Applied only to flattened
-    /// TMap / TArray element rows (<see cref="AltRowColor"/>); ordinary leaves are never coloured.
+    /// COLORREF (BBGGRR) strings or null (= no colour for that parity). An element that keeps a
+    /// folder of its own is not tinted.
     /// </summary>
     [ThreadStatic]
     private static bool _altColorEnabled;
@@ -397,8 +397,8 @@ public static class CeXmlExportService
     [ThreadStatic]
     private static string? _altColorOdd;
 
-    /// <summary>The CE colour to stamp on the leaf currently being emitted, or null. Set/cleared
-    /// around each flattened container element; read by <see cref="EmitRowColor"/>.</summary>
+    /// <summary>The CE colour to stamp on the leaf currently being emitted, or null. Set while the rows of
+    /// a container element without a folder of its own are written, and cleared by whoever set it; read by <see cref="EmitRowColor"/>.</summary>
     [ThreadStatic]
     private static string? _curRowColor;
 
@@ -2650,6 +2650,8 @@ public static class CeXmlExportService
     /// dereferences *(parent + fieldOffset)) and the resolved target's fields as
     /// children at their natural offsets within the target instance.
     ///
+    /// An object <see cref="WouldCollapsePointer"/> accepts gets no group: its fields are written in the pointer's place.
+    ///
     /// Reuses the standard EmitFields recursion so nested struct flattening,
     /// container expansion, enum DropDownLists, and further pointer drill-downs
     /// all work uniformly inside the target — depth was already capped during
@@ -2904,8 +2906,8 @@ public static class CeXmlExportService
     /// <summary>A speculative "Guess What" field, in an export that did not ask for them.</summary>
     private static bool IsHiddenGuess(LiveFieldValue field) => field.IsGuessed && !_includeGuessed;
 
-    /// <summary>An engine asset the noise filter leaves out of an opened object; a field the user chose is never one,
-    /// so the caller says which it is.</summary>
+    /// <summary>An engine asset the noise filter leaves out of an opened object. True for a field the user chose as well:
+    /// a caller that writes chosen fields must exempt them itself.</summary>
     private static bool IsHiddenSystemField(LiveFieldValue field) =>
         _excludeSystemComponents && CeExportNoiseFilter.IsSystemComponent(field.PtrClassName);
 
@@ -2914,7 +2916,6 @@ public static class CeXmlExportService
     /// does not count against the object.</summary>
     private static bool WouldCollapsePointer(List<LiveFieldValue> children)
     {
-        if (_collapseLeafMaxFields == 0) return false;
         int shown = 0;
         foreach (var child in children)
         {
@@ -2947,6 +2948,14 @@ public static class CeXmlExportService
             if (IsHiddenSystemField(child)) { _systemFieldsSkipped++; continue; }
 
             var desc = $"{pointerName} ▸ {DecorateDesc(child.Name, child.Offset, null, allowType: false)}{typeSuffix}";
+            var names = TryGetEnumDropDown(child, desc);
+            if (names.desc != null)
+                desc = names.desc;
+            else if (_dropDownDescriptions?.Contains(desc) == true)
+                // Another row holds a list under this name. CE finds a list by Description and the last record of that
+                // name answers, so this row would take every link to it, its own included.
+                desc = EnsureUniqueDropDownDesc(desc);
+
             if (IsStringProperty(child.TypeName))
             {
                 EmitStringLeaf(sb, indent, desc, address,
@@ -2955,8 +2964,7 @@ public static class CeXmlExportService
                 continue;
             }
             var ceField = MapCeField(child) ?? new CeFieldInfo("8 Bytes", ShowAsHex: true);
-            var names = TryGetEnumDropDown(child, desc);
-            EmitLeaf(sb, indent, names.desc ?? desc, ceField, address, offsets: [child.Offset],
+            EmitLeaf(sb, indent, desc, ceField, address, offsets: [child.Offset],
                 dropDownContent: names.content, dropDownListLink: names.link);
         }
     }
@@ -3305,7 +3313,8 @@ public static class CeXmlExportService
     /// <summary>
     /// Emit a TArray&lt;ObjectProperty&gt; whose element pointer targets were
     /// pre-resolved by the drilldown resolver. The array group derefs TArray.Data
-    /// (Offsets=[0]); each resolved element becomes a drilled GroupHeader (its own
+    /// (Offsets=[0]); each resolved element becomes a drilled GroupHeader, unless
+    /// <see cref="WouldCollapsePointer"/> leaves its folder out (its own
     /// Offsets=[0] derefs the 8-byte element pointer, children at their natural
     /// offsets) via EmitDrilledPointer — so nested structs/pointers/containers
     /// expand and the same cycle/depth guards apply. Unresolved or null elements
@@ -4421,9 +4430,7 @@ public static class CeXmlExportService
     /// <summary>
     /// Emit a CE &lt;Color&gt; element for the entry currently being written, when an alternating
     /// row color is active (<see cref="_curRowColor"/>). CE colours the record's TEXT; the value
-    /// is a COLORREF hex string (BBGGRR). Set only around flattened container-element emission
-    /// (<see cref="EmitMapProperty"/> / <see cref="EmitStructArrayProperty"/>), so ordinary
-    /// (non-flattened) leaves never carry a colour.
+    /// is a COLORREF hex string (BBGGRR).
     /// </summary>
     private static void EmitRowColor(StringBuilder sb, string indent)
     {

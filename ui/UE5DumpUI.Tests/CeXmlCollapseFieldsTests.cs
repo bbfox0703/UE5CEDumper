@@ -366,6 +366,11 @@ public class CeXmlCollapseFieldsTests
             Assert.Contains(nameof(walker.CollapseLeafPointersLabel), changed);
 
             changed.Clear();
+            walker.CollapseLeafMaxFields = 4;   // as loading the options does: the box must follow
+            Assert.Contains(nameof(walker.CollapseLeafMaxFieldsValue), changed);
+            walker.CollapseLeafMaxFields = 3;
+
+            changed.Clear();
             walker.CollapseLeafMaxFieldsValue = null;   // an emptied box: the count in force is painted again
             Assert.Equal(3, walker.CollapseLeafMaxFields);
             Assert.Contains(nameof(walker.CollapseLeafMaxFieldsValue), changed);
