@@ -615,6 +615,7 @@ int main() {
         settle();
         check("WORKER: nothing re-asserts after the release", GetF(e2, kHealth) == 33.0f && jobs() == 0);
 
+        fresh();
         w0 = warnCount();
         check("WORKER: a bool held ON", AddForce("Enemy", "bCanSeePlayer", K_BOOL, 1) == 3);
         settle();
@@ -842,10 +843,8 @@ int main() {
             Pool({ cdo, rw });
             check("WRITEFAIL: held through the writable view", AddForce("Enemy", "Health", K_NUMERIC, 9) == 1 && GetF(rw, kHealth) == 9.0f);
             StopWorker();
-            DWORD old = 0;
-            check("WRITEFAIL: (fixture) the page made unreadable to a write",
+            check("WRITEFAIL: (fixture) the page made read-only",
                   UnmapViewOfFile(reinterpret_cast<void*>(rw)) && MapViewOfFileEx(sec, FILE_MAP_READ, 0, 0, kBytes, reinterpret_cast<void*>(rw)) == reinterpret_cast<void*>(rw));
-            (void)old;
             const size_t w0 = warnCount();
             rc = RemoveForce("Enemy", "Health");
             check("WRITEFAIL ⭐: a restore that fails -- FR_OK, and said", rc == FR_OK && jobs() == 0 && warnsSince(w0, "could not be restored") == 1,

@@ -3048,7 +3048,7 @@ public class InvokeScriptTests
 
         // (2) Each local-controller fallback shares Aura's derivation scan, and every Debug Camera hop tests
         // derivation.
-        foreach (var file in new[] { "Dunste.cpp", "Solide.cpp", "Solitar.cpp" })
+        foreach (var file in new[] { "Dunste.cpp", "Solitar.cpp" })
         {
             var src = CodeOnly(Lf(DllSource(file)));
             var resolve = Body(src, "uintptr_t ResolveLocalPC(uintptr_t world");
@@ -3060,7 +3060,7 @@ public class InvokeScriptTests
         // Every caller hops the controller ResolveLocalPC returns -- the scan can return an active
         // debug camera, which is pawnless. Wirbel's POV keeps it for the on-screen view and hops only its pawn delta:
         // wirbel_teleport_test's POV.01.
-        foreach (var file in new[] { "Dunste.cpp", "Solide.cpp", "Solitar.cpp" })
+        foreach (var file in new[] { "Dunste.cpp", "Solitar.cpp" })
         {
             var src = CodeOnly(Lf(DllSource(file)));
             int calls = 0;
@@ -3093,27 +3093,16 @@ public class InvokeScriptTests
         // pool lists. A template there -- a class default object, one of its default subobjects, a Blueprint component
         // template -- passes its value to every later spawn, and the freeze helper never restores. dll_core_test pins
         // the walkers, and mimic_mailbox_test's FINDLIST the freeze pool: the templates take no slot under either cap,
-        // and one that slips through the walk is left out when the pool is published. Solide.cpp reaches no test
-        // target yet, so its source is pinned here.
+        // and one that slips through the walk is left out when the pool is published. solide_force_test's POOL block does
+        // the same for Force. What is left here is the preview, whose sweep reaches no behaviour test.
         static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
         {
             int c = l.IndexOf("//", StringComparison.Ordinal);
             return c >= 0 ? l[..c] : l;
         }));
-        static string Body(string src, string signature)
-        {
-            int at = src.IndexOf(signature, StringComparison.Ordinal);
-            Assert.True(at >= 0, signature + " not found -- re-point this pin");
-            return src[at..src.IndexOf("\n}\n", at, StringComparison.Ordinal)];
-        }
 
-        // A working copy may hold CRLF (git config is per machine); Body looks for "\n}\n".
+        // A working copy may hold CRLF (git config is per machine).
         static string Lf(string s) => s.Replace("\r\n", "\n");
-        var solide = Body(CodeOnly(Lf(DllSource("Solide.cpp"))), "void ApplyJobLocked(");
-        Assert.Contains("Aura::FindInstancesDerivedFrom(", solide, StringComparison.Ordinal);
-        Assert.Contains("Aura::TemplateOf(r.addr, outerMemo).kind != Aura::TemplateKind::None", solide, StringComparison.Ordinal);
-        Assert.DoesNotContain("FindInstancesByClass(", solide, StringComparison.Ordinal);
-        Assert.DoesNotContain("find(\"Default__\")", solide, StringComparison.Ordinal);
 
         // The Property Search preview samples what Force / Freeze would hold [CDOSCOPE-2026-08-20], so it skips the
         // same templates; only the row's own class default stands in, and is marked as such.

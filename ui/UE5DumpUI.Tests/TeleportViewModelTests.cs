@@ -1402,10 +1402,8 @@ public class TeleportViewModelTests
     }
 
     [Fact]
-    public void Fern_And_Solide_CarryTheSearchsStops()
+    public void Fern_CarriesTheStealthSearchsStops()
     {
-        var solide = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Solide.cpp"));
-        Assert.Contains("Aura::GetRelatedObjects(pawn, 128, stats)", solide);
         var fern = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp"));
         int h = fern.IndexOf("cmd == Renge::CMD_FIND_STEALTH_METER", StringComparison.Ordinal);
         int stops = fern.IndexOf("data[\"stops\"]", h, StringComparison.Ordinal);

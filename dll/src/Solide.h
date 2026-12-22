@@ -17,8 +17,8 @@
 // difference: the target is a POOL (Aura::FindInstancesDerivedFrom(className) each
 // tick, bounded + template-skipped), not one re-resolved pawn. Reuses the public
 // Solitar bool write (SetActorBool/GetActorBool -- a packed bit, or a native
-// bool's whole byte, Solitar::PickBoolBits) for the bool kind and clones
-// Hemmung's LWC-width-aware float read/write for the numeric kind. Pure reflected
+// bool's whole byte, Solitar::PickBoolBits) for the bool kind; the numeric kind
+// compares and writes the field's own bytes. Pure reflected
 // memory read/write via Macht (SEH) — NO UFunction invoke, NO game thread.
 // ============================================================
 
@@ -41,7 +41,7 @@ enum ForceResult : int32_t {
     FR_ERR_WRITE     = -10,  // raw write failed on every instance
     FR_ERR_BAD_KIND  = -11,  // unknown ForceKind
     FR_ERR_WEAK_PTR  = -12,  // object-null asked on a soft/lazy ptr (refused -- its path re-resolves; see ObjectNullShapeFor)
-    FR_ERR_BAD_ARGS  = -13,  // null/empty className or fieldName
+    FR_ERR_BAD_ARGS  = -13,  // null/empty className or fieldName, or a numeric value that is NaN or infinite
 };
 
 // What to force the field to. Stable order — also the wire value used by the pipe
@@ -88,21 +88,9 @@ struct StealthCandidate {
 
 // ---- integer property width + SIGNEDNESS --------------------
 //
-// The numeric hold reads a field, compares it against the target and rewrites on
-// drift. That loop only terminates if the READ and the WRITE agree about the
-// field's type, signedness included — an Int8Property read through `uint8_t` breaks it.
-//
-// A `uint8_t` write is fine (`static_cast<uint8_t>(-5)` is 0xFB, which IS -5 in an int8),
-// but a `uint8_t` read hands back 251, so `read != target` is true forever: the worker
-// rewrites the same byte every tick and the UI reports permanent drift against the
-// game. The mirror case is just as wrong in the other direction — forcing 200 into
-// an Int8Property stores 0xC8, the game sees -56, and an unsigned read agrees with
-// the target so the hold looks like it converged.
-//
-// Split out header-inline BECAUSE NO TEST TARGET COMPILES Solide.cpp. Keeping the
-// rule as a pure function is the repo's established way of pinning DLL logic
-// (Solitar::ApplyBoolBit, MatchStealthField above); dll_helpers_test includes this
-// header, so the table below is covered.
+// The numeric hold turns the target into the field's bytes and rewrites the field when it reads otherwise. The
+// signedness decides which targets have such bytes at all: forcing 200 into an Int8Property would store 0xC8, the
+// game would see -56, and the hold would look as if it had converged.
 struct IntWidth {
     int32_t bytes = 0;      // 1 / 4 / 8 — 0 when the type is not a held integer
     bool    isSigned = false;
@@ -119,7 +107,7 @@ struct IntWidth {
 inline IntWidth IntWidthOf(const std::string& typeName) {
     if (typeName == "IntProperty")    return { 4, true  };
     if (typeName == "Int64Property")  return { 8, true  };
-    if (typeName == "Int8Property")   return { 1, true  };   // SIGNED: a uint8_t read breaks the hold (above)
+    if (typeName == "Int8Property")   return { 1, true  };   // SIGNED: 200 does not fit (above)
     if (typeName == "ByteProperty")   return { 1, false };
     return { 0, false };
 }
@@ -130,9 +118,7 @@ inline bool IsIntType(const std::string& typeName) {
 }
 
 // The inclusive value range a held integer field can represent. A target outside
-// it cannot be held: the write truncates and the read then disagrees forever, which
-// is the same non-convergence a read/write signedness mismatch produces by a
-// different route. Callers clamp (and say so) rather than spin.
+// it cannot be held: the write would truncate it into another number. The caller refuses it.
 inline void IntRangeOf(const IntWidth& w, double& lo, double& hi) {
     switch (w.bytes) {
         case 1: lo = w.isSigned ? -128.0 : 0.0;  hi = w.isSigned ? 127.0 : 255.0; break;
@@ -209,15 +195,16 @@ inline int32_t MatchStealthField(const std::string& nameLower) {
 // Add (or replace) a hold-job forcing `fieldName` on all live instances of
 // `className` to a value, and hold it via the re-assert worker. `kind` selects
 // bool/object-null/numeric; for K_BOOL `value` is 1.0 (ON) / 0.0 (OFF), for
-// K_NUMERIC it is the absolute value, for K_OBJECT_NULL it is ignored. Captures a
-// representative restore base (bool value / numeric value) so RemoveForce can undo
+// K_NUMERIC it is the absolute value, for K_OBJECT_NULL it is ignored. Captures each
+// instance's own original (bool value / numeric bytes) so RemoveForce can undo
 // it (object-null is not reversible). Applies once immediately + starts the
-// worker. Returns the live "N held" count (>= 0) or a negative ForceResult.
+// worker. Returns the live "N held" count (>= 0) or a negative ForceResult; a refused
+// call on a hold already there leaves that hold as it was.
 [[nodiscard]] int32_t AddForce(const char* className, const char* fieldName, int32_t kind, double value);
 
-// Remove a hold-job (matched by className + fieldName); best-effort restores the
-// captured base on all currently-resolved instances (bool/numeric only). Stops
-// the worker when no job remains. Returns FR_OK or a negative ForceResult.
+// Remove a hold-job (matched by className + fieldName); restores the captured base on
+// every live instance it was captured from (bool/numeric only), and logs those a write
+// failed on. Stops the worker when no job remains. Returns FR_OK or a negative ForceResult.
 [[nodiscard]] int32_t RemoveForce(const char* className, const char* fieldName);
 
 // Remove ALL hold-jobs (best-effort restore each). Stops the worker. FR_OK.

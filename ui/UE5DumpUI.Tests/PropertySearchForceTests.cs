@@ -392,32 +392,9 @@ public class PropertySearchForceTests
         Assert.False(NewMatch("IntProperty", "Target").CanForceNull);
     }
 
-    [Fact]
-    public void Solide_gates_object_null_on_the_shape_helper_with_the_element_size()
-    {
-        // [VND583-DOC D7-04] Solide.cpp is compiled by no test target, so its call site is pinned as
-        // text: the gate must go through ObjectNullShapeFor WITH the ElementSize (a 16-byte remote-handle
-        // weak pointer is refused), and must not keep a strong-only type test beside it.
-        var solide = SolideSource();
-        Assert.Contains("ObjectNullShapeFor(fi.TypeName, fi.Size)", solide, StringComparison.Ordinal);
-        Assert.DoesNotContain("if (fi.TypeName != \"ObjectProperty\") { refusal = FR_ERR_WEAK_PTR", solide,
-            StringComparison.Ordinal);
-    }
-
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
-
-    private static string SolideSource()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        for (int i = 0; i < 8 && dir is not null; i++, dir = dir.Parent)
-        {
-            var c = Path.Combine(dir.FullName, "dll", "src", "Solide.cpp");
-            if (File.Exists(c)) return File.ReadAllText(c);
-        }
-        throw new FileNotFoundException("dll/src/Solide.cpp not found from " + AppContext.BaseDirectory);
-    }
 
     private static PropertySearchMatch NewMatch(string propType, string propName) => new PropertySearchMatch
     {

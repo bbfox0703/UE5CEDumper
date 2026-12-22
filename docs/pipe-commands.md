@@ -3638,9 +3638,9 @@ Forces a reflected field to a value on every live instance of a class and of eve
 
 **Errors and notes**
 - Missing or empty `class_name` / `field_name` fails with `error` `"force_field: missing class_name or field_name"`. An unknown `kind` fails with `error` `"force_field: unknown kind: <kind>"`.
-- `held` 0 with `code` 0 means nothing was written: no live instance exists right now, or the field was not found by its exact name (a `bool` kind on a field that is not a bool reads the same way). The hold stays armed and applies when a matching instance appears.
-- `code` values: -1 not initialized (GWorld unavailable); -4 `numeric` kind on a field that is not a float, double, int, int64, int8 or byte property; -10 the write failed on every instance (also the result of a numeric value outside an integer field's range, which is never written); -12 `object_null` on a field that is not a strong object pointer or an 8-byte weak object pointer (soft, lazy and remote-handle weak pointers are refused: their path re-resolves the pointer). -4, -10 and -12 mean the field was found on at least one instance and refused on every one.
-- When a NEW hold is refused on every instance it is not kept. Re-sending `force_field` for an existing hold replaces its kind and value and keeps it even when refused.
+- `held` 0 with `code` 0 means nothing was written: no live instance exists right now, or the field was not found by its exact name (a field whose name only contains `field_name` is not taken, whatever the `kind`). The hold stays armed and applies when a matching instance appears.
+- `code` values: -1 not initialized (GWorld unavailable); -4 `numeric` kind on a field that is not a float, double, int, int64, int8 or byte property, or `bool` kind on a field that is not a bool (or a bool whose bit cannot be told); -10 the write failed on every instance (also the result of a numeric value the field cannot hold: outside an integer field's range, or past a float's, which is never written); -12 `object_null` on a field that is not a strong object pointer or an 8-byte weak object pointer (soft, lazy and remote-handle weak pointers are refused: their path re-resolves the pointer). -4, -10 and -12 mean the field was found on at least one instance and refused on every one.
+- When a NEW hold is refused on every instance it is not kept. Re-sending `force_field` for an existing hold replaces its kind and value; when that is refused on every instance, the code says so and the hold stays as it was.
 - `object_null` cannot be undone by `reset_field`. A weak object pointer is set to UE's own null value.
 - List holds with `get_forced_fields`; release with `reset_field` or `reset_all_fields`.
 
@@ -3651,7 +3651,7 @@ Forces a reflected field to a value on every live instance of a class and of eve
 
 ### `reset_field`
 
-Removes one force-field hold: writes the value captured before the hold back on every instance that currently resolves (bool and numeric only; best effort) and stops holding. The worker stops when no hold remains. CHANGES the game. Takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
+Removes one force-field hold: writes the value captured before the hold back on every live instance it was captured from, past the cap of 256 too (bool and numeric only; an instance whose memory cannot be written is logged), and stops holding. While another hold covers the same field of an instance, that hold goes on. The worker stops when no hold remains. CHANGES the game. Takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
 
 **Request**
 

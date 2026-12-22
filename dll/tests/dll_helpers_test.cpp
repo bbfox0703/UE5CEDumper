@@ -6593,8 +6593,8 @@ static void Test_Solide_MatchStealthField() {
 // The hazard this pins: reading Int8Property as UNSIGNED while writing it as
 // signed means the re-assert worker's `read != target` drift check can never be
 // satisfied for a negative hold — it rewrites the same byte every tick, forever,
-// and tells the user the game is fighting it. Nothing compiles Solide.cpp, so the
-// rule lives in Solide.h and is tested here.
+// and tells the user the game is fighting it. The hold itself is
+// driven by solide_force_test.
 static void Test_Solide_IntWidthAndRange() {
     using Solide::IntWidthOf;
     using Solide::IntRangeOf;
