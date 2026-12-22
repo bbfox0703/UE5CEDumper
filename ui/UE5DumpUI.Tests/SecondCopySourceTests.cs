@@ -160,10 +160,10 @@ public sealed class SecondCopySourceTests
                 // ...and nothing published over a take-over that landed while the pipe started
                 "Land::LockStart()", "Land::RefusesStart(Land::State())", "initState =");
         // [LAND-HANDOFF-GAPS-2026-12-22] ...and a copy shut down during its scan takes over from nobody. Frieren.cpp
-        // reaches no C++ test target; what a pass already begun does then is land_handoff_test's PASS.14.
-        Assert.Matches(@"\}\s*if \(Tot::ShutdownRequested\(\)\) \{[^}]*return false;\s*\}\s*if \(Land::RefusesStart",
-                       FunctionBody(frieren, "static bool AutoStartWork() {"));
-        Assert.Matches(@"\}\s*if \(Land::RefusesStart\(Land::State\(\)\)\) \{[^}]*return false;\s*\}\s*bool ok = UE5_StartPipeServer\(\)",
+        // reaches no C++ test target; what a pass already begun does then is land_handoff_test's PASS.14 and PASS.16.
+        Assert.Matches(@"\}\s*if \(Land::RefusesStart\(Land::State\(\)\)\) \{[^}]*return false;\s*\}\s*" +
+                       @"const bool cutShort = Tot::ShutdownRequested\(\);\s*if \(cutShort\) LOG_WARN\([^;]*;\s*" +
+                       @"const bool ok = !cutShort && UE5_StartPipeServer\(\)",
                        FunctionBody(frieren, "static bool AutoStartWork() {"));
         Assert.Matches(@"bool ok = UE5_StartPipeServer\(\);\s*\{\s*const auto publishLock = Land::LockStart\(\);\s*" +
                        @"if \(Land::RefusesStart\(Land::State\(\)\)\)[^}]*return;\s*\}\s*g_invokeMailbox\.initState",
@@ -171,6 +171,25 @@ public sealed class SecondCopySourceTests
         string watcher = FunctionBody(frieren, "static void WatchForPipeAndClaim(DWORD holderPid) {");
         Assert.Contains("StartServerUnlessHandedOver(", watcher);
         Assert.DoesNotContain("s_pipeServer.Start()", watcher);
+    }
+
+    /// <summary>[LAND-HANDOFF-GAPS-2026-12-22] A shutdown that lands while this copy starts is not undone by that start: no
+    /// pipe server (its start clears the flag), and a start asked for afterwards runs once the cut-short one has ended,
+    /// unless another shutdown came. The coalescing is dll_helpers_test's (Routine::OneStart); Frieren.cpp reaches no C++
+    /// test target.</summary>
+    [Fact]
+    public void AShutdownDuringAStartIsNotUndoneByIt()
+    {
+        string frieren = CodeOnly(DllSrc("Frieren.cpp"));
+        InOrder(FunctionBody(frieren, "bool UE5_StartPipeServer() {"), "the pipe start",
+                "const bool downBefore = Tot::ShutdownRequested();", "Land::RetireEarlierCopies();", "CreateFileW(",
+                "if (!downBefore && Tot::ShutdownRequested()) {", "return false;", "StartServerUnlessHandedOver(");
+        InOrder(FunctionBody(frieren, "static void ShutdownBody(bool handingOver) {"), "the shutdown",
+                "Tot::RequestShutdown();", "s_autoStart.DropRestart();", "Mimic::StopThread(");
+        Assert.Contains("return s_autoStart.Run(\"UE5_AutoStart\", Tot::ShutdownRequested(), [] { return AutoStartWork(); });",
+                        FunctionBody(frieren, "bool UE5_AutoStartBlocking() {"));
+        InOrder(FunctionBody(frieren, "static bool AutoStartWork() {"), "the publish",
+                "if (!(ok && inited) && s_autoStart.RestartPending()) {", "return false;", "g_invokeMailbox.initState = (ok && inited)");
     }
 
     /// <summary>A busy pipe held by another copy of the dumper here is not waited on: the later copy scans and

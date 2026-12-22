@@ -876,6 +876,11 @@ static void ReleaseWorkerHolds() {
     Routine::RunThreadGuarded("Shutdown: fly",           [] { Dunste::Shutdown(); });
 }
 
+// One auto-start at a time. Both entry points funnel through here, and they DO overlap in the ordinary CE-plugin flow:
+// LoadLibrary spawns DllMain's auto-start thread, and CE's stub then calls the export a moment later. A re-tick that
+// lands while an unticked start still unwinds runs after it.
+static Routine::OneStart s_autoStart;
+
 // handingOver: a later copy of the dumper is taking over (UE5_YieldToLaterCopy). The mailbox is then left whole, since
 // that copy serves it next and a command a script wrote meanwhile must reach it intact, and says SKIPPED -- "another copy
 // serves this process" -- until that copy's state replaces it, rather than IDLE, which a CE inject script reads as parked.
@@ -887,6 +892,7 @@ static void ShutdownBody(bool handingOver) {
     // stop can't revive a just-joined worker that nothing would join again. Cleared
     // by Fern::Start (ResetShutdown) on re-enable in the same process.
     Tot::RequestShutdown();
+    s_autoStart.DropRestart();
     Mimic::StopThread(!handingOver);
     ReleaseWorkerHolds();   // before Stark::Shutdown: Fly gives the pawn its collision back through the game thread
     // Both OFFs below return 0 by contract (only an enable can fail), and See-through reports what it could not
@@ -1213,19 +1219,17 @@ static bool AutoStartWork() {
         const auto restartLock = Land::LockStart();
         if (!Tot::ShutdownRequested() && !Land::RefusesStart(Land::State())) Mimic::StartThread();
     }
-    // This copy was shut down during its scan (a CE untick): the pipe start below would take a serving earlier copy over
-    // and clear the flag. The shutdown left IDLE, which stays.
-    if (Tot::ShutdownRequested()) {
-        LOG_WARN("UE5_AutoStart: this copy was shut down during its scan -- not starting the pipe");
-        return false;
-    }
     // [DUMPER-SECOND-COPY-AUTOSTART] A later copy took over during this copy's scan: its mailbox and pipe are that
     // copy's now, so publish nothing here.
     if (Land::RefusesStart(Land::State())) {
         LOG_WARN("UE5_AutoStart: a later copy of the dumper took over during this copy's scan -- not starting the pipe");
         return false;
     }
-    bool ok = UE5_StartPipeServer();
+    // This copy was shut down during its scan (a CE untick): the pipe start would take a serving earlier copy over and
+    // clear the flag.
+    const bool cutShort = Tot::ShutdownRequested();
+    if (cutShort) LOG_WARN("UE5_AutoStart: this copy was shut down during its scan -- not starting the pipe");
+    const bool ok = !cutShort && UE5_StartPipeServer();
     // [DUMPER-SECOND-COPY-AUTOSTART] A later copy took over while the pipe started: its hand-off already published this
     // mailbox's state (SKIPPED, then that copy's), and nothing here may replace it. Under the start lock, so the
     // take-over cannot fall between this check and the write.
@@ -1239,6 +1243,12 @@ static bool AutoStartWork() {
     // be able to connect immediately. READY also requires init to have COMPLETED:
     // the enum defines it as "init finished AND the pipe server is up", and READY
     // over an aborted scan would tell every CE feature row it was safe to proceed.
+    // A script waiting on a start that was cut short learns it at once (FAILED) -- unless a restart was asked for
+    // meanwhile, which publishes its own.
+    if (!(ok && inited) && s_autoStart.RestartPending()) {
+        LOG_INFO("UE5_AutoStart: cut short, and asked to start again meanwhile");
+        return false;
+    }
     g_invokeMailbox.initState = (ok && inited) ? Mimic::INIT_READY : Mimic::INIT_FAILED;
     LOG_INFO("UE5_AutoStart: pipe server %s, init %s -> initState=%d",
              ok ? "started" : "FAILED to start",
@@ -1247,36 +1257,14 @@ static bool AutoStartWork() {
     return ok && inited;
 }
 
-// One auto-start at a time. Both entry points funnel through here, and they DO
-// overlap in the ordinary CE-plugin flow: LoadLibrary spawns DllMain's auto-start
-// thread, and CE's stub then calls the export a moment later. Unguarded, that races
-// two full scans past each other, survived only incidentally (UE5_Init's
-// s_initialized latch plus the pipe-exists probe); guarded, the second caller returns
-// at once instead of duplicating a multi-second scan.
-static std::atomic<bool> s_autoStartInFlight{false};
-
 bool UE5_AutoStartBlocking() {
     // Not an export (UE5_AutoStart is, and forwards once this copy has yielded); Heiter's watcher reaches it directly.
     if (Land::RefusesStart(Land::State())) {
         LOG_WARN("UE5_AutoStart: this copy handed the process to a later copy of the dumper -- not starting");
         return false;
     }
-    bool expected = false;
-    if (!s_autoStartInFlight.compare_exchange_strong(expected, true)) {
-        LOG_INFO("UE5_AutoStart: a start is already in flight — not starting a second");
-        return true;   // "an auto-start is happening", which is what the caller wanted
-    }
-    bool ok = false;
-    try {
-        ok = AutoStartWork();
-    } catch (...) {
-        // A throw must not leave the latch set, or the session can never re-arm
-        // after a CE Disable/Enable. Routine::RunThreadGuarded catches it again
-        // on the thread path; this covers the inline path too.
-        LOG_ERROR("UE5_AutoStart: unhandled exception during auto-start");
-    }
-    s_autoStartInFlight.store(false);
-    return ok;
+    // Joining a start in flight answers true: "an auto-start is happening", which is what the caller wanted.
+    return s_autoStart.Run("UE5_AutoStart", Tot::ShutdownRequested(), [] { return AutoStartWork(); });
 }
 
 bool UE5_AutoStart() {
@@ -3089,6 +3077,7 @@ bool UE5_StartPipeServer() {
     // [DUMPER-SECOND-COPY-AUTOSTART] An earlier copy of the dumper here gives way before the probe below asks who holds
     // the pipe: the later copy always takes over. Here rather than before the scan, so the
     // earlier copy keeps serving while this one scans; its mailbox is then served by this copy (Land).
+    const bool downBefore = Tot::ShutdownRequested();   // left up by an earlier stop; the server's start clears it
     Land::RetireEarlierCopies();
     if (Land::RefusesStart(Land::State())) {
         LOG_WARN("UE5_StartPipeServer: a later copy of the dumper took over from this one during its take-over pass "
@@ -3116,6 +3105,12 @@ bool UE5_StartPipeServer() {
         ULONG pid = 0;
         if (GetNamedPipeServerProcessId(testPipe, &pid)) holderPid = static_cast<DWORD>(pid);
         CloseHandle(testPipe);
+    }
+
+    // Shut down since this start began (the pass can wait a minute): the server's start would clear that.
+    if (!downBefore && Tot::ShutdownRequested()) {
+        LOG_WARN("UE5_StartPipeServer: this copy was shut down while it started -- not serving");
+        return false;
     }
 
     // A restart after a Stop whose drain timed out (CE untick, then re-tick): this copy's own

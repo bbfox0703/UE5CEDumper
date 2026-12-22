@@ -68,6 +68,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -434,6 +435,48 @@ static void Test_Voll_ExtractCmdName() {
     const std::string longName(200, 'x');
     EXPECT("a name is cut at 64 characters",
            Voll::ExtractCmdName("{\"cmd\":\"" + longName + "\"}").size() == Voll::kMaxCmdNameChars);
+}
+
+// What Routine's guards log goes nowhere here.
+namespace Sein {
+void Info(const char*, const char*, ...) {}
+void Error(const char*, const char*, ...) {}
+}  // namespace Sein
+
+// Routine::OneStart: overlapping starts, and a start asked for while a cancelled one unwinds.
+static void Test_Routine_OneStart() {
+    Routine::OneStart s;
+    int runs = 0;
+    EXPECT("a start runs its body and answers with its result", s.Run("t", false, [&] { ++runs; return true; }) && runs == 1);
+    EXPECT("...a failed one false, and the restart word alone starts nothing twice",
+           !s.Run("t", true, [&] { ++runs; return false; }) && runs == 2);
+
+    runs = 0;
+    bool joined = false;
+    s.Run("t", false, [&] { ++runs; joined = s.Run("t", false, [&] { runs += 100; return false; }); return true; });
+    EXPECT("a start that overlaps joins: true, and its body never runs", joined && runs == 1);
+
+    runs = 0;
+    bool pending = false, pendingAfter = true;
+    const bool ok = s.Run("t", false, [&] {
+        if (++runs == 1) {
+            s.Run("t", true, [] { return true; });
+            s.Run("t", false, [] { return true; });   // an ordinary overlap does not take the wish back
+            pending = s.RestartPending();
+            return false;
+        }
+        pendingAfter = s.RestartPending();
+        return true;
+    });
+    EXPECT("a restart asked for meanwhile runs once more, and its result counts", ok && runs == 2 && pending && !pendingAfter);
+
+    runs = 0;
+    s.Run("t", false, [&] { ++runs; s.Run("t", true, [] { return true; }); s.DropRestart(); return false; });
+    EXPECT("a shutdown after it takes the wish back", runs == 1);
+
+    EXPECT("a body that throws is contained", !s.Run("t", false, [&] { if (runs == 1) throw std::runtime_error("x"); return true; }));
+    runs = 0;
+    EXPECT("...and the next start runs", s.Run("t", false, [&] { ++runs; return true; }) && runs == 1);
 }
 
 static void Test_Land_SecondCopy() {
@@ -14282,6 +14325,7 @@ int main() {
     RUN(Test_Voll_ExtractCmdName);
     RUN(Test_Voll_DuringInitNotes);
     RUN(Test_Land_SecondCopy);
+    RUN(Test_Routine_OneStart);
     RUN(Test_Voll_Holders);
     RUN(Test_Voll_InvokeParamIndirection);
     RUN(Test_Voll_HoldLedger);

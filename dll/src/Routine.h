@@ -131,6 +131,41 @@ inline bool RunThreadGuarded(const char* tag, Fn&& body) {
     return false;
 }
 
+// One start at a time. A call that arrives while one runs joins it: it returns true at once and starts nothing. When that
+// call says the running start was cut short by a shutdown, the start runs once more after it ends, so the wish to start
+// again is not lost while a cancelled scan unwinds. A later shutdown takes that wish back (DropRestart).
+class OneStart {
+public:
+    template <typename Fn>
+    bool Run(const char* tag, bool restart, Fn&& body) {
+        {
+            std::lock_guard<std::mutex> lk(m_mu);
+            if (m_running) {
+                m_restart = m_restart || restart;
+                LOG_INFO("%s: a start is already in flight -- %s", tag,
+                         restart ? "starting again once it has ended" : "not starting a second");
+                return true;
+            }
+            m_running = true;
+        }
+        for (;;) {
+            bool ok = false;
+            // A throw must not leave the start marked as running: nothing could start again.
+            RunThreadGuarded(tag, [&] { ok = body(); });
+            std::lock_guard<std::mutex> lk(m_mu);
+            if (!m_restart) { m_running = false; return ok; }
+            m_restart = false;
+        }
+    }
+    bool RestartPending() const { std::lock_guard<std::mutex> lk(m_mu); return m_restart; }
+    void DropRestart() { std::lock_guard<std::mutex> lk(m_mu); m_restart = false; }
+
+private:
+    mutable std::mutex m_mu;
+    bool m_running = false;
+    bool m_restart = false;
+};
+
 // Sleep `totalMs` in WORKER_SLEEP_SLICE_MS slices so StopWorker()'s join waits at most
 // one slice instead of a whole period. Returns false if the stop flag was raised (or a
 // shutdown began) while sleeping — i.e. "do not run the tick".

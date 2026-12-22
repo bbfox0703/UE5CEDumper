@@ -350,17 +350,30 @@ bool AnyCopyToRetire() {
 bool LaterCopyServes() {
     const auto copies = CopiesInLoadOrder();
     const int own = IndexOf(copies, g_hDllModule);
-    HMODULE later = nullptr;
-    return own >= 0 && LaterCopyStarted(copies, own, later);
+    if (own < 0) return false;
+    for (size_t i = static_cast<size_t>(own) + 1; i < copies.size(); ++i) {
+        Mimic::MailboxData* box = nullptr;
+        Mimic::MailboxContract* contract = nullptr;
+        if (GetProcAddress(copies[i], Grimoire::DUMPER_YIELD_EXPORT)
+            && Judge(Probe(copies[i], box, contract)) == Verdict::Retire) return true;
+    }
+    return false;
 }
 
 void RetireEarlierCopies() {
     if (RefusesStart(State())) return;
+    // Up already when an earlier stop left it (it comes down when the pipe starts); raised from here on, it is this
+    // copy's own shutdown.
+    const bool downBefore = Tot::ShutdownRequested();
     const PassLock passLock;
     if (!passLock.held)
         LOG_WARN("Land: the process-wide take-over lock could not be had -- this copy's pass runs without it");
     std::lock_guard<std::mutex> lock(s_retireMutex);
     if (RefusesStart(State())) return;   // taken over while waiting for the lock
+    if (!downBefore && Tot::ShutdownRequested()) {
+        LOG_INFO("Land: this copy was shut down while it waited for its take-over pass -- taking over from nothing");
+        return;
+    }
 
     const auto copies = CopiesInLoadOrder();
     const int own = IndexOf(copies, g_hDllModule);
@@ -375,9 +388,6 @@ void RetireEarlierCopies() {
         return;
     }
     const int ownBuild = BuildStamp::BuildNumber();
-    // Up already when an earlier stop left it (it comes down when the pipe starts); raised during the pass, it is this
-    // copy's own shutdown.
-    const bool downBefore = Tot::ShutdownRequested();
     // Latest first: a copy that serves an earlier copy's mailbox is stopped before that mailbox is taken.
     for (int i = own - 1; i >= 0; --i) {
         const HMODULE h = copies[i];

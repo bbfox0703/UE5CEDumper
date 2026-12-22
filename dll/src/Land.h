@@ -161,8 +161,8 @@ void RetireEarlierCopies();
 // pipe: when that copy is ours, this copy takes over rather than waiting for it.
 bool AnyCopyToRetire();
 
-// Whether a copy loaded after this one has started: it serves this process, and the mailboxes of builds that cannot
-// forward. Mimic::StartThread asks when this copy is started again.
+// Whether a copy loaded after this one that takes copies over (it carries the yield) has started: it serves the mailboxes
+// of builds that cannot forward. Mimic::StartThread asks when this copy is started again.
 bool LaterCopyServes();
 
 // A hand-off this copy started has not finished: the pipe's holder may still be the copy being shut down.

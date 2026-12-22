@@ -123,6 +123,8 @@ static MailboxData& Box() { return *s_box; }
 static std::atomic<MailboxData*> s_adopted[Land::kMaxCopies] = {};
 // Whether the copy that owns each adopted mailbox forwards its exports to this one (Land::MirroredState).
 static std::atomic<bool> s_adoptedForwards[Land::kMaxCopies] = {};
+// Whether a later copy of the dumper serves it at present; decided anew each time this copy's poller starts.
+static std::atomic<bool> s_adoptedElsewhere[Land::kMaxCopies] = {};
 
 // Forward declarations
 static void HandleFindInstance();
@@ -498,7 +500,7 @@ static void PollingThreadBody() {
         ServeOne(&g_invokeMailbox, warnedThrow);
         for (int slot = 0; slot < Land::kMaxCopies; ++slot) {
             MailboxData* box = s_adopted[slot].load(std::memory_order_acquire);
-            if (!box) continue;
+            if (!box || s_adoptedElsewhere[slot].load(std::memory_order_acquire)) continue;
             box->initState = Land::MirroredState(g_invokeMailbox.initState,
                                                  s_adoptedForwards[slot].load(std::memory_order_acquire));
             ServeOne(box, warnedThrow);
@@ -522,12 +524,13 @@ void StartThread() {
     // Started again after a stop, with a later copy started meanwhile: that copy took over from every owner that cannot
     // forward (its mailbox says SKIPPED while this copy is stopped), and a second poller would run each command twice. A
     // forwarding owner said IDLE, so that copy left it: it stays here.
-    for (int slot = 0; slot < Land::kMaxCopies; ++slot)
-        if (s_adopted[slot].load(std::memory_order_acquire) && !s_adoptedForwards[slot].load(std::memory_order_acquire)
-            && Land::LaterCopyServes()) {
+    for (int slot = 0; slot < Land::kMaxCopies; ++slot) {
+        const bool elsewhere = s_adopted[slot].load(std::memory_order_acquire)
+                               && !s_adoptedForwards[slot].load(std::memory_order_acquire) && Land::LaterCopyServes();
+        s_adoptedElsewhere[slot].store(elsewhere, std::memory_order_release);
+        if (elsewhere)
             LOG_INFO("Mailbox: an earlier copy's mailbox is served by a later copy of the dumper now -- not by this one");
-            s_adopted[slot].store(nullptr, std::memory_order_release);
-        }
+    }
 
     s_running.store(true, std::memory_order_release);
     s_hThread = CreateThread(nullptr, 0, PollingThreadProc, nullptr, 0, nullptr);
@@ -555,15 +558,19 @@ void StopThread(bool clearMailbox) {
     // copy); a hand-off says SKIPPED, so the copy taking over from this one retires that owner too and takes its
     // mailbox; an owner that cannot forward says SKIPPED either way.
     for (int slot = 0; slot < Land::kMaxCopies; ++slot)
-        if (MailboxData* box = s_adopted[slot].load(std::memory_order_acquire))
+        if (MailboxData* box = s_adopted[slot].load(std::memory_order_acquire);
+            box && !s_adoptedElsewhere[slot].load(std::memory_order_acquire))
             box->initState = Land::MirroredState(clearMailbox ? INIT_IDLE : INIT_SKIPPED,
                                                  s_adoptedForwards[slot].load(std::memory_order_acquire));
 }
 
 bool AdoptMailbox(MailboxData* earlier, bool earlierForwards) {
     if (!earlier || earlier == &g_invokeMailbox) return false;
-    for (auto& slot : s_adopted)
-        if (slot.load(std::memory_order_acquire) == earlier) return true;
+    for (int slot = 0; slot < Land::kMaxCopies; ++slot)
+        if (s_adopted[slot].load(std::memory_order_acquire) == earlier) {
+            s_adoptedElsewhere[slot].store(false, std::memory_order_release);
+            return true;
+        }
     for (int slot = 0; slot < Land::kMaxCopies; ++slot) {
         MailboxData* expected = nullptr;
         // The flag lands just after the claim: a pass that sees the slot before it reads false, the stricter mirror
