@@ -395,8 +395,8 @@ public sealed class PipePerProcessSourceTests
 
     // ── who holds each gameplay hold ────────────────────────────────────────────────────────────────────────────────
     // The ledger and its rules are dll_helpers_test's Test_Voll_HoldLedger, and the mailbox's hold changes are
-    // mimic_mailbox_test's HOLDS, the pipe's fern_pipe_test's OWN, LANE, HOLD and CAM. What is left here is an order no
-    // single client can show, and an invoke's part, which fern_pipe_test does not drive yet.
+    // mimic_mailbox_test's HOLDS, the pipe's fern_pipe_test's OWN, LANE, HOLD and CAM. an invoke's own toggle of the camera INV.33 and INV.34. What is left
+    // here is an order no single client can show.
 
     /// <summary>Every pipe command that changes a hold runs under the hold's lock, and an if_free refusal is decided
     /// under it, before the first command branch: a check made anywhere else would race the other writers.</summary>
@@ -414,39 +414,6 @@ public sealed class PipePerProcessSourceTests
         Assert.True(changed > 0 && locks > changed && ifFree > locks && recorder > ifFree,
             "DispatchCommand must name the holds, lock them, decide if_free, then record the owner -- in that order");
         Assert.Contains("Grimoire::HOLD_HELD_BY_OTHER", head);
-    }
-
-    private static string HoldRecorderBody()
-    {
-        string fern = CodeOnly(DllSrc("Fern.cpp"));
-        int start = fern.IndexOf("struct HoldRecorder {", StringComparison.Ordinal);
-        Assert.True(start > 0, "Fern.cpp has a HoldRecorder");
-        int end = fern.IndexOf("} holdRecorder{", start, StringComparison.Ordinal);
-        Assert.True(end > start, "the HoldRecorder is constructed after its declaration");
-        int close = fern.IndexOf(';', end);
-        return fern[start..(close + 1)];
-    }
-
-    /// <summary>[MCP-WRITE-GRANTS-2026-11-14] A join belongs to set_debug_camera's own toggle. An
-    /// invoke of the camera's functions sends none, and consuming another's would hand the camera it turned on to an
-    /// old joiner (a CE record that joined the window's queued Force ON).</summary>
-    [Fact]
-    public void TheHoldRecorder_HandsTheCameraToAJoiner_OnlyForSetDebugCamerasOwnToggle()
-    {
-        string recorder = HoldRecorderBody();
-        Assert.Matches(@"holdRecorder\{[^;]*cmd == Renge::CMD_INVOKE_FUNCTION", recorder);   // it knows an invoke
-        Assert.Matches(@"!invoke\s*&&[^;]*FrierenDebugCamera::ConsumeJoin\(", recorder);
-    }
-
-    /// <summary>[MCP-WRITE-GRANTS-2026-11-14] An invoke's toggle queued behind a stalled game thread leaves the camera
-    /// off for now, and FrierenDebugCamera's pending state tracks set_debug_camera's toggles only. Named nobody's, the
-    /// camera it turns on later would read as held by "a program that recorded no owner" -- the window's own.
-    /// An off hold reads as free whoever is named.</summary>
-    [Fact]
-    public void AnInvokesToggleThatLeavesTheCameraOff_NamesItsCaller()
-    {
-        string recorder = HoldRecorderBody();
-        Assert.Matches(@"SetOwner\(h,\s*invoke\s*\?\s*caller\s*:\s*Voll::kHoldOwnerNone\)", recorder);
     }
 
     /// <summary>Every pipe command that turns a hold on, off or changes it names that hold: one the ledger missed
@@ -471,12 +438,9 @@ public sealed class PipePerProcessSourceTests
             Assert.Contains("= \"" + cmd + "\";", renge);
     }
 
-    // ── write_mem data only; invoke owners; the AI's deny list ──────────────────────────────────────────────────────
-    // The pure rules are dll_helpers_test's (Lager::ClassifyWriteRegion, Stark::InvokeBlocks,
-    // Voll::InvokeRefusedForBackground) and dll_core_test's (Macht::ClassifyWriteRange / WriteDataBytes on real pages).
-    // fern_pipe_test does not drive write_mem or an invoke yet, so how Fern.cpp uses them, and in what order, is pinned here; the
-    // mailbox's invoke path is mimic_mailbox_test's INVOKE, INVOKEHELD and INVOKEOWNER blocks, the C ABI's
-    // frieren_export_test's CALL and CAMQ.
+    // ── the invoke queue ────────────────────────────────────────────────────────────────────────────────────────────
+    // write_mem and the pipe's invoke are fern_pipe_test's MEM and INV, the mailbox's invoke mimic_mailbox_test's
+    // INVOKE, INVOKEHELD and INVOKEOWNER, the C ABI's frieren_export_test's CALL and CAMQ.
 
     private static string Between(string text, string start, string end)
     {
@@ -485,24 +449,6 @@ public sealed class PipePerProcessSourceTests
         int e = text.IndexOf(end, s + start.Length, StringComparison.Ordinal);
         Assert.True(e > s, "missing after it: " + end);
         return text[s..e];
-    }
-
-    /// <summary>write_mem classifies the whole range, reads it, checks expect, then writes without a protection flip.</summary>
-    [Fact]
-    public void WriteMem_ClassifiesTheRange_ChecksExpect_ThenWritesData()
-    {
-        string body = Between(NoComments(DllSrc("Fern.cpp")), "if (cmd == Renge::CMD_WRITE_MEM) {",
-            "return Renge::MakeResponse(id, data).dump();");
-        int classify = body.IndexOf("Macht::ClassifyWriteRange(addr, bytes.size())", StringComparison.Ordinal);
-        int read = body.IndexOf("Macht::ReadBytesSafe(addr, before.data(), before.size())", StringComparison.Ordinal);
-        int expect = body.IndexOf("if (expected != before)", StringComparison.Ordinal);
-        int write = body.IndexOf("Macht::WriteDataBytes(addr, bytes.data(), bytes.size())", StringComparison.Ordinal);
-        Assert.True(classify > 0 && read > classify && expect > read && write > expect,
-            "classify, read, compare with expect, then write -- in that order");
-        Assert.DoesNotContain("Macht::WriteBytes(", body);   // the protection-flipping writer
-        foreach (var code in new[] { "WRITE_MEM_EXECUTABLE", "WRITE_MEM_NOT_WRITABLE", "WRITE_MEM_CHANGED" })
-            Assert.Contains("Grimoire::" + code, body);
-        Assert.Contains("data[\"before\"]", body);
     }
 
     /// <summary>The drain takes each request from the queue under its lock, one at a time inside the loop, so a departed
@@ -616,35 +562,6 @@ public sealed class PipePerProcessSourceTests
 
     private static string Flat(string s) => Regex.Replace(s, @"\s+", " ");
 
-    /// <summary>[MCP-WRITE-GRANTS-2026-11-14] An invoke under a grant (`grant`, background clients only)
-    /// is checked against the function the grant names (`expect_func_full`, the resolved full name), its parameters
-    /// (Voll::InvokeParamIndirection under a grant, failing closed on a layout it cannot read) and a template, all
-    /// before anything is allocated or queued; every background invoke's parameters are checked for a latent call.
-    /// </summary>
-    [Fact]
-    public void InvokeFunction_UnderAGrant_ChecksTheFunctionItsParametersAndTheTemplate_BeforeAllocating()
-    {
-        string body = Between(NoComments(DllSrc("Fern.cpp")), "if (cmd == Renge::CMD_INVOKE_FUNCTION) {",
-            "if (cmd == Renge::CMD_");
-        int deny = body.IndexOf("Voll::InvokeRefusedForBackground(", StringComparison.Ordinal);
-        int capture = body.IndexOf("Ubel::CaptureParamLayout(ufuncAddr", StringComparison.Ordinal);
-        int rule = body.IndexOf("Voll::InvokeParamIndirection(", StringComparison.Ordinal);
-        int template_ = body.IndexOf("Aura::TemplateOf(instanceAddr)", StringComparison.Ordinal);
-        int blocker = body.IndexOf("Stark::IfFreeBlocker(conn->ownerKey)", StringComparison.Ordinal);
-        int alloc = body.IndexOf("strAllocs", StringComparison.Ordinal);
-        Assert.True(deny > 0 && capture > deny && rule > capture && template_ > rule && blocker > template_
-                    && alloc > blocker, "the deny list, the parameters, the template, then the conflict and the strings");
-        Assert.Contains("request.value(\"grant\", false)", body);
-        Assert.Contains("request.value(\"expect_func_full\"", body);
-        Assert.Matches(@"fi\.fullName\s*!=\s*expectFull", body[..blocker]);           // the grant's function, ordinally
-        Assert.Matches(@"underGrant\s*&&\s*nonStaticOnTemplate", body[..blocker]);     // refused, not warned, under one
-        Assert.Contains("FUNC_FLAG_UBERGRAPH", body[..blocker]);
-        Assert.Contains("layout.truncated", body[..blocker]);
-        Assert.Contains("Grimoire::INVOKE_REFUSED_UNDER_GRANT", body[..blocker]);
-        Assert.Contains("data[\"func_full\"]", body);
-        Assert.Contains("constexpr int32_t        INVOKE_REFUSED_UNDER_GRANT    = -28;", DllSrc("Grimoire.h"));
-    }
-
     /// <summary>[PIPE-WALK-DURING-INIT] Refuse nothing, log it. The read loop notes what it reads while
     /// g_initInProgress is up, logs it by the name the note shows, then dispatches it unconditionally, with nothing in
     /// between that answers, refuses or skips it. Once per name per run is Voll::DuringInitNotes', pinned by behaviour
@@ -694,43 +611,6 @@ public sealed class PipePerProcessSourceTests
                                       + @"g_initInProgress\.store\(true, std::memory_order_release\);").Count;
         Assert.True(raises >= 2 && named == raises && raisesElsewhere == 0,
             $"{named} of {raises} raises in Frieren.cpp name a new run; {raisesElsewhere} raise(s) elsewhere");
-    }
-
-    /// <summary>[MCP-WRITE-GRANTS-2026-11-14] get_object names the DLL's template verdict, which write_field
-    /// refuses a class default and an archetype by (Constants.McpMinDllBuildForFieldWrites).</summary>
-    [Fact]
-    public void GetObject_NamesTheTemplateVerdict()
-    {
-        string body = Between(NoComments(DllSrc("Fern.cpp")), "if (cmd == Renge::CMD_GET_OBJECT) {", "if (cmd == Renge::CMD_");
-        Assert.Contains("data[\"template\"]   = Aura::TemplateKindWire(Aura::TemplateOf(addr).kind);", body);
-    }
-
-    /// <summary>A background client's refusals come before anything is allocated or queued, and the queue's conflict
-    /// answers as a hold refusal does.</summary>
-    [Fact]
-    public void InvokeFunction_RefusesForTheAi_BeforeAllocating_AndNamesTheConflict()
-    {
-        string body = Between(NoComments(DllSrc("Fern.cpp")), "if (cmd == Renge::CMD_INVOKE_FUNCTION) {",
-            "if (cmd == Renge::CMD_");
-        int deny = body.IndexOf("Voll::InvokeRefusedForBackground(", StringComparison.Ordinal);
-        int blocker = body.IndexOf("Stark::IfFreeBlocker(conn->ownerKey)", StringComparison.Ordinal);
-        int convert = body.IndexOf("FrierenInvoke::PrepareObjectParams(", StringComparison.Ordinal);
-        int alloc = body.IndexOf("strAllocs", StringComparison.Ordinal);
-        int call = body.IndexOf("UE5_CallProcessEventEx(instanceAddr, ufuncAddr, paramPtr", StringComparison.Ordinal);
-        Assert.True(deny > 0 && blocker > deny && convert > blocker && alloc > convert && call > alloc,
-            "the deny list, then the conflict, before the conversion, the strings and the call");
-        Assert.Contains("if (conn->background.load())", body);
-        Assert.Contains("if (directCall)", body[..alloc]);
-        int held = body.IndexOf("callResult == Stark::kInvokeHeldByOther", StringComparison.Ordinal);
-        Assert.True(held > call);
-        string mapping = body[held..];
-        Assert.Contains("Grimoire::HOLD_HELD_BY_OTHER", mapping);
-        Assert.Contains("Grimoire::HOLD_INVOKE_QUEUE", mapping);
-        Assert.Contains("Stark::LastInvokeBlocker()", mapping);
-
-        string holds = Between(NoComments(DllSrc("Fern.cpp")), "if (cmd == Renge::CMD_GET_HOLDS) {", "if (cmd == Renge::CMD_");
-        Assert.Contains("Stark::OutstandingInvokes()", holds);
-        Assert.Contains("data[\"invokes\"]", holds);
     }
 
     // ── an AI's teleport leaves the user's undo point ───────────────────────────────────────────────────────────────

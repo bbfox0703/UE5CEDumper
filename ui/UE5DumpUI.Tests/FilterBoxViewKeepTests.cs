@@ -356,16 +356,13 @@ public class FilterBoxViewKeepTests
         Assert.Equal("DoFoo", only.Name);
     }
 
-    // [VND584-04] The wiring no VM test reaches: the grid shows DisplayName (sorting on the same path), and the DLL's
-    // walk_functions appends the interface half only on include_interfaces and names each "interface".
+    // [VND584-04] The wiring no VM test reaches: the grid shows DisplayName (sorting on the same path). The DLL's half,
+    // the interfaces' functions only when asked and each named, is fern_pipe_test's CLASS.28.
     [Fact]
-    public void LiveWalker_FunctionsGrid_ShowsDisplayName_AndTheDllAnswersIncludeInterfaces()
+    public void LiveWalker_FunctionsGrid_ShowsDisplayName()
     {
         var axaml = File.ReadAllText(NumericInputCoercionTests.RepoFile("ui/UE5DumpUI/Views/LiveWalkerPanel.axaml"));
         Assert.Contains("Binding=\"{Binding DisplayName}\" SortMemberPath=\"DisplayName\"", axaml);
-        var fern = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp"));
-        Assert.Contains("request.value(\"include_interfaces\", false)", fern);
-        Assert.Contains("fj[\"interface\"] = Ubel::GetName(f.viaInterface)", fern);
     }
 
     private static async Task<Box> LiveWalkerFunctionsBox()

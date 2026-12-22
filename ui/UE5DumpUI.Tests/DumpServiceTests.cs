@@ -123,18 +123,7 @@ public class DumpServiceTests
             () => svc.WriteMemAsync("0x1000", new byte[] { 0x01 }, TestContext.Current.CancellationToken));
         Assert.Equal("DLL error: Write failed", ex.Message);
 
-        // The sentences themselves: no line of code in Fern.cpp's write_mem handler names the command.
-        var fern = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp")).Replace("\r\n", "\n");
-        int at = fern.IndexOf("if (cmd == Renge::CMD_WRITE_MEM)", StringComparison.Ordinal);
-        Assert.True(at >= 0, "the write_mem handler was not found");
-        int end = fern.IndexOf("if (cmd == Renge::CMD_", at + 1, StringComparison.Ordinal);
-        var code = string.Join('\n', fern[at..(end > at ? end : fern.Length)].Split('\n').Select(l =>
-        {
-            int c = l.IndexOf("//", StringComparison.Ordinal);
-            return c >= 0 ? l[..c] : l;
-        }));
-        Assert.Contains("refuse(", code, StringComparison.Ordinal);   // the slice is the handler, not an empty match
-        Assert.DoesNotContain("write_mem", code, StringComparison.Ordinal);
+        // That no refusal of the DLL's names the command is fern_pipe_test's MEM.20.
     }
 
     // get_protect_state parsing.
@@ -396,19 +385,6 @@ public class DumpServiceTests
         Assert.Equal("", r.InstancePick);
         Assert.Equal("", r.InstanceName);
         Assert.Equal("", r.InstanceClassName);
-    }
-
-    [Fact]
-    public void Fern_InvokeReply_NamesTheClassItReadAtTheAddress()
-    {
-        var s = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp"));
-        int start = s.IndexOf("if (cmd == Renge::CMD_INVOKE_FUNCTION) {", StringComparison.Ordinal);
-        Assert.True(start > 0);
-        int reply = s.IndexOf("data[\"instance_addr\"] = Renge::AddrToStr(instanceAddr);", start, StringComparison.Ordinal);
-        Assert.True(reply > start);
-        int next = s.IndexOf("cmd == Renge::CMD_", reply, StringComparison.Ordinal);
-        int cls = s.IndexOf("data[\"instance_class_addr\"] = Renge::AddrToStr(classAddr);", reply, StringComparison.Ordinal);
-        Assert.True(cls > reply && (next < 0 || cls < next), "the invoke reply must carry the class read at the address");
     }
 
     [Fact]
@@ -2068,27 +2044,6 @@ public class DumpServiceTests
     }
 
     [Fact]
-    public void Fern_WalkReply_SaysWhenEnumNamesWereNeverFound()
-    {
-        // Both walk_instance and walk_instance_batch go through the one encoder, lean or not.
-        var s = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp"));
-        int start = s.IndexOf("auto EncodeInstanceWalkToJson = ", StringComparison.Ordinal);
-        Assert.True(start > 0);
-        int end = s.IndexOf("return data;", start, StringComparison.Ordinal);
-        int flag = s.IndexOf("data[\"enum_names_failed\"] = true;", start, StringComparison.Ordinal);
-        int latch = s.IndexOf("DynOff::bUEnumNamesFailed.load(", start, StringComparison.Ordinal);
-        Assert.True(flag > start && flag < end, "the walk encoder must carry the latch");
-        Assert.True(latch > start && latch < flag);
-        // The statement that guards the emit names no lean condition, and it is not inside the
-        // encoder's `if (!lean) {` block -- the export's resolver walks lean, and it learns the latch from them too.
-        int guard = s.LastIndexOf("if (", flag, StringComparison.Ordinal);
-        Assert.DoesNotContain("lean", s[guard..flag]);
-        int leanGate = s.IndexOf("if (!lean) {", start, StringComparison.Ordinal);
-        int leanGateEnd = s.IndexOf("}", leanGate, StringComparison.Ordinal);
-        Assert.False(flag > leanGate && flag < leanGateEnd);
-    }
-
-    [Fact]
     public async Task FindStealthMeterDetailedAsync_ReadsTheSearchsStops()
     {
         // [SOLIDE-RELATED-STOPS] The same stops object get_related_objects carries.
@@ -2138,29 +2093,11 @@ public class DumpServiceTests
         var r = await CreateService().WalkDataTableRowsAsync("0x1", ct: TestContext.Current.CancellationToken);
 
         Assert.True(r.EnumNamesFailed);
-        var fern = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp"));
-        int h = fern.IndexOf("if (cmd == Renge::CMD_WALK_DATATABLE_ROWS)", StringComparison.Ordinal);
-        int end = fern.IndexOf("return Renge::MakeResponse(id, data)", h, StringComparison.Ordinal);
-        int latch = fern.IndexOf("data[\"enum_names_failed\"]", h, StringComparison.Ordinal);
-        Assert.True(h > 0 && latch > h && latch < end, "walk_datatable_rows must say when enum names were never found");
 
         // ...and Live Walker latches it from every DataTable reading: one helper reads the rows, and no raw call is left.
         var vm = File.ReadAllText(NumericInputCoercionTests.RepoFile("ui/UE5DumpUI/ViewModels/LiveWalkerViewModel.cs"));
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(vm, @"_dump\.WalkDataTableRowsAsync\("));
         Assert.Contains("_enumNamesFailed |= dt.EnumNamesFailed", vm);
-    }
-
-    [Fact]
-    public void Fern_SendsAnEnumsAddress_EvenWithNoEntries()
-    {
-        // [CEXPORT-ENUMNAMES-NOTE] enum_addr goes out even beside an empty entry list: otherwise under the latch a
-        // TEnumAsByte field arrives as a plain ByteProperty and an export cannot tell it holds an enum.
-        // Every reader of enum_addr also requires entries before it builds a dropdown.
-        var s = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp"));
-        Assert.DoesNotContain("if (fv.enumAddr != 0 && !fv.enumEntries.empty())", s);
-        Assert.DoesNotContain("if (fv.arrayEnumAddr != 0 && !fv.arrayEnumEntries.empty())", s);
-        Assert.Contains("fj[\"enum_addr\"] = Renge::AddrToStr(fv.enumAddr);", s);
-        Assert.Contains("fj[\"enum_addr\"] = Renge::AddrToStr(fv.arrayEnumAddr);", s);
     }
 
     [Fact]

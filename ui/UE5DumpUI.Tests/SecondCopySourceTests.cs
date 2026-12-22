@@ -192,8 +192,8 @@ public sealed class SecondCopySourceTests
                        @"if \(done\) s_pendingRunning\.store\(false\);\s*\}", loop);
     }
 
-    /// <summary>[WRITEMEM-ANY-COPY] The helper is tested elsewhere; this pins the call site, since fern_pipe_test does
-    /// not drive write_mem yet. A background client's write_mem asks about every copy's image before it classifies the
+    /// <summary>[WRITEMEM-ANY-COPY] The helper is tested elsewhere; this pins the call site, since fern_pipe_test's
+    /// MEM.19 has one copy of the dumper in its process, not two. A background client's write_mem asks about every copy's image before it classifies the
     /// range, so a write into the earlier copy's adopted mailbox never reaches the classification.</summary>
     [Fact]
     public void AnAiWriteMemIsRefusedInsideAnyCopysImage()

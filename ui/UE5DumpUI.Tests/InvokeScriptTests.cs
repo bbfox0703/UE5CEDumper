@@ -2012,9 +2012,9 @@ public class InvokeScriptTests
     [Fact]
     public void BetweenScans_BuildBothBoundsJointly()
     {
-        // [A4-AB4-BETWEEN] fern_pipe_test does not drive a value scan yet, so Fern.cpp's four Between sites (single-value first scan and refine,
-        // group first scan and refine) are pinned from source: each builds its bounds with the joint builder, which
-        // dll_helpers_test's BETWEEN block pins behaviourally.
+        // [A4-AB4-BETWEEN] fern_pipe_test's VAL and GRP scan between bounds every width can hold, where two bounds built
+        // apart answer the same. So the four sites (single-value first scan and refine, group first scan and refine)
+        // are pinned from source: each uses the joint builder, whose rule is dll_helpers_test's BETWEEN block.
         string fern = DllSource("Fern.cpp");
         Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(fern, @"Radar::BuildNumericBetweenTargets\(").Count);
     }
@@ -2212,15 +2212,6 @@ public class InvokeScriptTests
     }
 
     [Fact]
-    public void FindRefsReply_CarriesSparseUnlocated()
-    {
-        // [P1-SPARSEDELEGATE-REFS] The count rides the scan object every Find References reply already sends.
-        // fern_pipe_test does not drive that command yet.
-        Assert.Contains("scanInfo[\"sparse_unlocated\"] = stats.sparseUnlocated;", DllSource("Fern.cpp"),
-                        StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void DelegateBindingLabels_AllGoThroughOneHelper()
     {
         // [R7-B-04] Five readers render a delegate binding, and a [garbage] tag appended by hand at each can miss one.
@@ -2394,26 +2385,6 @@ public class InvokeScriptTests
                     "BeginApply raises the flag, then fences, before the publish");
     }
 
-    [Fact]
-    public void FindRefsReply_CarriesSparseSkipped()
-    {
-        // [R7-A-01] Same object, additive: the sparse pass did not run on a compact-set build.
-        Assert.Contains("scanInfo[\"sparse_skipped\"] = stats.sparseSkipped;", DllSource("Fern.cpp"),
-                        StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void WalkInstanceReply_CarriesUnreadable_InLeanAndFull()
-    {
-        // [P1-WALK-UNREADABLE] Like `stale`, the freed-object signal must survive the LEAN contract: a batch export reads
-        // lean replies. fern_pipe_test does not drive a walk yet.
-        var fern = DllSource("Fern.cpp");
-        int at = fern.IndexOf("data[\"unreadable\"] = true;", StringComparison.Ordinal);
-        Assert.True(at >= 0, "walk_instance must publish unreadable");
-        int guard = fern.LastIndexOf("if (", at, StringComparison.Ordinal);
-        Assert.DoesNotContain("lean", fern[guard..at], StringComparison.Ordinal);
-    }
-
     // ---- [P1-SEETHRU-NOPRODUCER] / [P1-SEETHRU-GIVEUP]: behaviour in schlacht_seethrough_test (REF, PATH, GU) ----
 
     [Fact]
@@ -2455,27 +2426,8 @@ public class InvokeScriptTests
         // [FINDINSTANCE-SUBSTRING-USERFACING] The C ABI export, the pipe's invoke_function class_name and the mailbox's
         // FIND_INSTANCE / LIST_FUNCTIONS each matched a class-name SUBSTRING and took the first non-CDO match, else the
         // first match. dll_core_test's USERPICK block pins Aura::ResolveUserInstance, and mimic_mailbox_test's FINDLIST
-        // shows the mailbox's FIND_INSTANCE and LIST_FUNCTIONS picking by derivation, and frieren_export_test's
-        // READ.08 the export. fern_pipe_test does not drive an invoke yet, so this pins that Fern.cpp USES it. Comments are stripped: the source's comments name the call it
-        // must not make.
-        static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
-        {
-            int c = l.IndexOf("//", StringComparison.Ordinal);
-            return c >= 0 ? l[..c] : l;
-        }));
-        var fern = CodeOnly(DllSource("Fern.cpp"));
-        int start = fern.IndexOf("if (cmd == Renge::CMD_INVOKE_FUNCTION) {", StringComparison.Ordinal);
-        int next = fern.IndexOf("cmd == Renge::CMD_", start + "if (cmd == ".Length, StringComparison.Ordinal);
-        Assert.True(start > 0 && next > start, "invoke_function's block not found -- re-point this pin");
-        var invoke = fern[start..next];
-        Assert.Contains("Aura::ResolveUserInstance(className)", invoke, StringComparison.Ordinal);
-        Assert.DoesNotContain("UE5_FindInstanceOfClass(", invoke, StringComparison.Ordinal);
-        Assert.Contains("Renge::InstanceNotFoundText(", invoke, StringComparison.Ordinal);
-        Assert.Contains("Renge::InstanceLookupCancelledText(", invoke, StringComparison.Ordinal);
-        Assert.Contains("Renge::FunctionNotFoundText(", invoke, StringComparison.Ordinal);
-        foreach (var key in new[] { "instance_pick", "instance_name", "instance_class_name" })
-            Assert.Contains($"data[\"{key}\"]", invoke, StringComparison.Ordinal);
-
+        // shows the mailbox's FIND_INSTANCE and LIST_FUNCTIONS picking by derivation, frieren_export_test's READ.08
+        // the export, and fern_pipe_test's INV.02, INV.04, INV.26 and INST.29 the pipe.
         Assert.True(CeMailboxLayout.ContractVersion >= 6,
             "a script generated now relies on FIND_INSTANCE's derivation pick, so it must refuse a contract-5 DLL that "
             + "would still take the first class whose name merely contains the one it sent");
@@ -2723,24 +2675,8 @@ public class InvokeScriptTests
         // [INVOKE-NONSTATIC-ON-CDO] Warn, never refuse. The DLL decides from the flags it read itself (never the caller's
         // direct_call claim) and publishes the verdict on the pipe and, for CE, in cmdOutFlags. The mailbox half --
         // taken after the last refusal, published before the call, cleared before the next command -- is
-        // mimic_mailbox_test's INVOKE block. fern_pipe_test does not drive an invoke yet, so Fern.cpp's source is pinned here;
-        // dll_helpers_test pins the rule and dll_core_test TemplateOf.
-        static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
-        {
-            int c = l.IndexOf("//", StringComparison.Ordinal);
-            return c >= 0 ? l[..c] : l;
-        }));
-
-        var fern = CodeOnly(DllSource("Fern.cpp"));
-        int start = fern.IndexOf("if (cmd == Renge::CMD_INVOKE_FUNCTION) {", StringComparison.Ordinal);
-        var invoke = fern[start..fern.IndexOf("cmd == Renge::CMD_", start + "if (cmd == ".Length,
-            StringComparison.Ordinal)];
-        Assert.Contains("Aura::TemplateOf(instanceAddr)", invoke, StringComparison.Ordinal);
-        Assert.Matches(@"Mimic::WarnNonStaticOnTemplate\([^;]*resolved,\s*fi\.functionFlags\)", invoke);
-        Assert.DoesNotMatch(@"WarnNonStaticOnTemplate\([^;]*directCall", invoke);
-        foreach (var key in new[] { "instance_template", "template_owner_name", "nonstatic_on_template" })
-            Assert.Contains($"data[\"{key}\"]", invoke, StringComparison.Ordinal);
-
+        // mimic_mailbox_test's INVOKE block, and the pipe's fern_pipe_test's INV.15 and INV.16;
+        // dll_helpers_test pins the rule and dll_core_test TemplateOf. What is left here is CE's reading of the bit.
         var mimicH = DllSource("Mimic.h");
         Assert.Matches(@"INV_OUT_NONSTATIC_ON_TEMPLATE\s*=\s*0x2\b", mimicH);
         Assert.Equal(2, CeMailboxLayout.InvOutNonStaticOnTemplate);

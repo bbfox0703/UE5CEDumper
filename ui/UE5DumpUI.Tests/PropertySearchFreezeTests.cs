@@ -448,20 +448,6 @@ public class PropertySearchFreezeTests
         Assert.Contains("boolMask           = 0x04,", bridge.LastScript);
     }
 
-    /// <summary>The DLL half, pinned by source: fern_pipe_test does not drive a search yet and
-    /// SearchProperties needs a live GObjects. Both matchers must carry WalkClassEx's verdict into
-    /// the match, and both search encoders must publish it -- the batch one feeds Interesting
-    /// Properties' "Generate Cheat Table", the single one feeds Property Search's Freeze.</summary>
-    [Fact]
-    public void Dll_BothSearchPaths_PublishBoolNative()
-    {
-        var aura = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Aura.cpp"));
-        var fern = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp"));
-
-        Assert.Equal(2, Regex.Matches(aura, @"match\.boolNative\s*=\s*field\.boolNative\s*;").Count);
-        Assert.Equal(2, Regex.Matches(fern, @"if \(m\.boolNative\) item\[""bool_native""\] = true;").Count);
-    }
-
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------

@@ -276,7 +276,7 @@ public class CeModuleViewTests
     [Fact]
     public void FernSendsTheRealName_AndCesViewOnlyWhereCeResolvesIt()
     {
-        // fern_pipe_test does not drive an address lookup or a function's code address yet. Pin that the
+        // fern_pipe_test runs under an ASCII module name, which no narrowing changes. Pin that the
         // three sites USE them and that no '?' narrowing survives.
         string fern = File.ReadAllText(Path.Combine(RepoRoot(), "dll", "src", "Fern.cpp"));
         Assert.DoesNotContain("(wc < 128) ? static_cast<char>(wc) : '?'", fern);

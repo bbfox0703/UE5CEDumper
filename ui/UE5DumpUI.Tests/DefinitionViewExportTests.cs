@@ -236,15 +236,6 @@ public class DefinitionViewExportTests
         Assert.False(ReflectionMetaClassifier.WalksAsDefinition(null));
     }
 
-    [Fact]
-    public void ALeanWalk_StillSaysItIsADefinition()
-    {
-        // The exporters walk lean, and an exporter must be able to tell a definition from an instance.
-        string fern = File.ReadAllText(RepoFile(@"dll\src\Fern.cpp"));
-        Assert.DoesNotContain("!lean && result.isDefinition", fern);
-        Assert.Contains("if (result.isDefinition)", fern);
-    }
-
     // ══ Live Walker and Instance Finder: a definition's rows have no address ══
 
     private static (LiveWalkerViewModel vm, MockPlatformService platform) WalkerOn(InstanceWalkResult walk)

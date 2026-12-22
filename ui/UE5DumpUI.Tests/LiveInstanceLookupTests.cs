@@ -17,8 +17,8 @@ namespace UE5DumpUI.Tests;
 /// object's default subobject -- passes the skip, so Live Walker would open on a template and the path search start
 /// from one.</para>
 ///
-/// <para>MainWindowViewModel's handlers are lambdas subscribed in its constructor, and fern_pipe_test does not drive the DLL's
-/// handler yet, so these pin the source.</para>
+/// <para>MainWindowViewModel's handlers are lambdas subscribed in its constructor, so these pin the source. The
+/// DLL's handler is fern_pipe_test's INST.24, 25, 27 and 28.</para>
 /// </summary>
 public class LiveInstanceLookupTests
 {
@@ -225,27 +225,5 @@ public class LiveInstanceLookupTests
         var src = Source("ui/UE5DumpUI/ViewModels/DetectStatsViewModel.cs");
         Assert.DoesNotContain("FindInstancesAsync(grp.Key", src, StringComparison.Ordinal);
         Assert.Contains("FindLiveInstanceAsync(grp.Key", src, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void The_DLL_answers_a_live_object_or_none_through_the_user_facing_resolver()
-    {
-        Assert.Contains("CMD_FIND_LIVE_INSTANCE = \"find_live_instance\"", Source("dll/src/Renge.h"),
-                        StringComparison.Ordinal);
-        var fern = Source("dll/src/Fern.cpp");
-        int at = fern.IndexOf("cmd == Renge::CMD_FIND_LIVE_INSTANCE", StringComparison.Ordinal);
-        Assert.True(at > 0, "the find_live_instance handler was not found");
-        int end = fern.IndexOf("\n        if (cmd == Renge::CMD_", at + 1, StringComparison.Ordinal);
-        string handler = fern[at..(end > at ? end : fern.Length)];
-        // Its own walk -- an exact-class object first, no destroyed object, no partial-name fallback -- under
-        // its own name in the log, and a cancel that does not say "nothing was invoked".
-        Assert.Contains("Aura::FindLiveInstanceOf(className)", handler, StringComparison.Ordinal);
-        Assert.Contains("Renge::LiveInstanceLookupCancelledText(className)", handler, StringComparison.Ordinal);
-        Assert.DoesNotContain("Renge::InstanceLookupCancelledText(", handler, StringComparison.Ordinal);
-        // The class-default pick is an invoke's fallback; a navigation must not open it.
-        Assert.Contains("Aura::UserPick::Live", handler, StringComparison.Ordinal);
-        Assert.Contains("Aura::UserPick::DebugCameraOwned", handler, StringComparison.Ordinal);
-        Assert.DoesNotContain("UserPick::ClassDefault", handler, StringComparison.Ordinal);
-        Assert.DoesNotContain("UserPick::Partial", handler, StringComparison.Ordinal);
     }
 }

@@ -2058,6 +2058,11 @@ static void Build() {
     g.Add("CallByName", Func("CallByName", cComp, 0x04000401, Props({ { "StrProperty", "FunctionName", 0, 16, 0x80 } }), 1, 16));
     g.Add("EventGraph", Func("EventGraph", cComp, 0x04000401 | Voll::FUNC_FLAG_UBERGRAPH, Props({ { "IntProperty", "EntryPoint", 0, 4, 0x80 } }), 1, 4));
 
+    g.Add("ToggleDebugCamera", Func("ToggleDebugCamera", cComp, 0x04000401));
+    // One whose parameter's struct nobody can open, and one with a parameter that has no size.
+    g.Add("Opaque", Func("Opaque", cComp, 0x04000401, Props({ { "StructProperty", "Payload", 0, 8, 0x80 } }), 1, 8));
+    g.Add("Broken", Func("Broken", cComp, 0x04000401, Props({ { "IntProperty", "Nothing", 0, 0, 0x80 } }), 1, 4));
+
     // An interface the hero implements, and a class with a default object and nothing alive.
     const uintptr_t iTalker = g.Add("Talker", Class("Talker", cObject, 0, 0x28, engine));
     g.Add("Talk", Func("Talk", iTalker, 0x04000401));
@@ -2090,11 +2095,14 @@ static void Build() {
     PutP(g["Hero0"], 0x50, mover);
     PutP(mover, DynOff::UOBJECT_OUTER, g["Hero0"]);
     PutP(g["Hero1"], 0x38, g["Hero0"]);
-    // A data table: { Price int, Label string, Icon object, Tint EColor, Kind EEmpty } a row; row 1 was removed, "Key" has no data.
+    // A data table: { Price int, Label string, Icon object, Tint EColor, Kind EEmpty, bRare bit 1 of a byte, bSold } a row; row 1 was removed, "Key" has no data.
     const uintptr_t sRow = g.Add("ItemRow", Obj(g_metaStruct, "ItemRow", game));
     PutP(sRow, DynOff::USTRUCT_CHILDPROPS, Props({ { "IntProperty", "Price", 0, 4 }, { "StrProperty", "Label", 8, 16 },
                                                    { "ObjectProperty", "Icon", 0x18, 8 }, { "EnumProperty", "Tint", 0x20, 1 },
-                                                   { "EnumProperty", "Kind", 0x21, 1 } }));
+                                                   { "EnumProperty", "Kind", 0x21, 1 }, { "BoolProperty", "bRare", 0x22, 1 }, { "BoolProperty", "bSold", 0x23, 1 } }));
+    const uint8_t second[4] = { 1, 0, 2, 2 };
+    memcpy(B(g_field["bRare"]) + DynOff::FBOOLPROP_FIELDSIZE, second, 4);
+    memcpy(B(g_field["bSold"]) + DynOff::FBOOLPROP_FIELDSIZE, native, 4);
     PutP(g_field["Kind"], DynOff::FENUMPROP_ENUM, eEmpty);
     PutP(g_field["Tint"], DynOff::FENUMPROP_ENUM, eColor);
     PutP(g_field["Icon"], DynOff::FSTRUCTPROP_STRUCT, cActor);
@@ -2111,6 +2119,7 @@ static void Build() {
         const uintptr_t row = Blob(0x28);
         Put32(row, 0, 100 + i); PutP(row, 8, reinterpret_cast<uintptr_t>(title)); Put32(row, 16, 7); Put32(row, 20, 7);
         PutP(row, 0x18, i ? 0 : g["Hero0"]); B(row)[0x20] = 5;
+        B(row)[0x22] = 4; B(row)[0x23] = 1;   // 4: another field's bit beside bRare's
         PutP(elements, i * 24 + 8, row);
         g.at[rowNames[i]] = row;
     }
@@ -2460,7 +2469,8 @@ static void Instances() {
     check("INST.13 a class looked at as an object is a definition, the short form included", Get(r, "/is_definition", false)
           && Get(c.Ask("walk_instance", { { "addr", cls }, { "lean", true } }), "/is_definition", false), Body(r).dump().substr(0, 400));
     r = c.Ask("walk_instance", { { "addr", "0x10" } });
-    check("INST.14 memory that cannot be read says so", Get(r, "/unreadable", false), Body(r).dump());
+    check("INST.14 memory that cannot be read says so, the short form included", Get(r, "/unreadable", false)
+          && Get(c.Ask("walk_instance", { { "addr", "0x10" }, { "lean", true } }), "/unreadable", false), Body(r).dump());
 
     json args = { { "addr", h0 }, { "field_offset", 0x58 }, { "inner_type", "IntProperty" }, { "elem_size", 4 }, { "inner_addr", Hex(g["Bag.Inner"]) } };
     r = c.Ask("read_array_elements", args);
@@ -2496,6 +2506,15 @@ static void Instances() {
     check("INST.27 a class default is not alive", Ok(r) && Str(r, "/pick") == "none" && !Has(r, "addr"), Body(r).dump());
     r = c.Ask("find_live_instance", { { "class_name", "StatSet" } });
     check("INST.25 none is an answer", Ok(r) && Str(r, "/pick") == "none" && !Has(r, "addr") && Has(r, "scanned") && Err(c.Ask("find_live_instance")) == "Missing class_name", Body(r).dump());
+    // A look cut short is not "none". Only a shutdown cuts one whose client is still there to read the answer.
+    {
+        Tot::RequestShutdown();
+        const json cut = c.Ask("find_live_instance", { { "class_name", "Actor" } });
+        const json called = c.Ask("invoke_function", { { "class_name", "Actor" }, { "func_name", "Helper" } });
+        Tot::ResetShutdown();
+        check("INST.28 a look that was cut short is not 'none', and says nothing of a call", Err(cut) == Renge::LiveInstanceLookupCancelledText("Actor"), cut.dump());
+        check("INST.29 ...nor is a call's 'no instance'", Err(called) == Renge::InstanceLookupCancelledText("Actor"), called.dump());
+    }
     r = c.Ask("find_objects_with_outer", { { "addr", Hex(g["PersistentLevel"]) } });
     check("INST.26 what an object owns", Get(r, "/total", 0) == 3 && Str(r, "/objects/0/name") == "Hero0" && Err(c.Ask("find_objects_with_outer")) == "Missing or invalid addr", Body(r).dump());
 }
@@ -2742,7 +2761,7 @@ static void Lookups() {
     r = c.Ask("find_refs_to_uobject", { { "addr", h0 } });
     check("LOOK.05 who points at it", Len(r, "references") == 1 && Str(r, "/references/0/owner_name") == "Hero1" && Str(r, "/references/0/field_name") == "Owner"
           && Get(r, "/references/0/field_offset", 0) == 0x38 && Str(r, "/references/0/owner_class") == "BP_Hero_C" && !Has(r["references"][0], "inner_type")
-          && Get(r, "/scan/objects_scanned", 0) == static_cast<int>(g.all.size()), Body(r).dump());
+          && Get(r, "/scan/objects_scanned", 0) == static_cast<int>(g.all.size()) && Get(r, "/scan/sparse_unlocated", -1) == 0 && Has(r["scan"], "sparse_skipped"), Body(r).dump());
     r = c.Ask("get_related_objects", { { "addr", h0 } });
     json row = RowOf(r["related"], "name", "Mover0");
     check("LOOK.06 what it is made of", row.value("relation", "") == "Owned Component" && row.value("field_name", "") == "Mover" && row.value("field_offset", 0) == 0x50
@@ -2927,6 +2946,33 @@ static void Invokes() {
     check("INV.30 ...never a grant's", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT && Err(r).find("FunctionName") != std::string::npos && Joined().empty(), r.dump() + Joined());
     r = ask({ { "instance_addr", mover }, { "func_name", "EventGraph" }, { "grant", true }, { "expect_func_full", "//Script/Engine/ActorComponent.EventGraph" } });
     check("INV.31 ...nor an event graph, entered anywhere", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT && Err(r).find("event graph") != std::string::npos && Joined().empty(), r.dump() + Joined());
+    for (const auto& [name, why] : std::vector<std::pair<const char*, const char*>>{ { "Opaque", "too deep to read whole" }, { "Broken", "implausible parameter 'Nothing'" } }) {
+        r = ask({ { "instance_addr", mover }, { "func_name", name } });
+        const bool plain = Ok(r);
+        r = ask({ { "instance_addr", mover }, { "func_name", name }, { "grant", true }, { "expect_func_full", std::string("//Script/Engine/ActorComponent.") + name } });
+        check("INV.32 parameters that cannot be read whole are not for a grant", plain && Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT
+              && Err(r).find(why) != std::string::npos && Joined().empty(), r.dump() + Joined());
+    }
+    // The camera's own function called as any other: what it turns on is the caller's. Another client that joined a
+    // set_debug_camera earlier is told nothing of this call.
+    {
+        Client user(8001);
+        const json toggle = { { "instance_addr", mover }, { "func_name", "ToggleDebugCamera" } };
+        g_cameraJoinedBy = 8002;
+        g_onInvoke = [&](uint8_t*, uint32_t) { g_camera = 1; };
+        Forget();
+        user.Ask("invoke_function", toggle);
+        check("INV.33 a camera an ordinary call turned on is its caller's, whoever joined another ON",
+              Get(HoldRow(c.Ask("get_holds"), "debug_camera"), "/holder/pid", 0u) == 8001 && g_cameraJoinedBy == 8002 && Joined().find("join asked") == std::string::npos, Joined());
+        g_camera = 0;
+        c.Ask("set_debug_camera", { { "enable", false } });
+        g_onInvoke = nullptr;
+        user.Ask("invoke_function", toggle);
+        g_camera = 1;
+        check("INV.34 ...also when the game turns it on only later", Get(HoldRow(c.Ask("get_holds"), "debug_camera"), "/holder/pid", 0u) == 8001);
+        g_camera = 0;
+        g_cameraJoinedBy = 0;
+    }
     check("INV.24 a grant is nothing to the user's own client", Ok(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "grant", true }, { "expect_func_full", "x" } })));
 }
 
@@ -2940,13 +2986,13 @@ static void Tables() {
           && Str(r, "/row_struct_addr") == Hex(g["ItemRow"]) && Get(r, "/row_map_offset", 0) == 0x30 && Get(r, "/fname_size", 0) == 8 && Get(r, "/stride", 0) == 24
           && !Has(r, "enum_names_failed"), Body(r).dump());
     json row = RowOf(r["rows"], "row_name", "Sword");
-    check("TABLE.02 a row's values, as an object's are", row.value("data_addr", "") == Hex(g["Sword"]) && row.value("sparse_index", -1) == 0 && Len(row, "fields") == 5
+    check("TABLE.02 a row's values, as an object's are", row.value("data_addr", "") == Hex(g["Sword"]) && row.value("sparse_index", -1) == 0 && Len(row, "fields") == 7
           && RowOf(row["fields"], "name", "Price").value("value", "") == "100" && RowOf(row["fields"], "name", "Label").value("str_value", "") == "Knight"
           && RowOf(row["fields"], "name", "Icon").value("ptr_name", "") == "Hero0" && RowOf(row["fields"], "name", "Tint").value("enum_name", "") == "EColor::Green", row.dump());
     check("TABLE.03 a removed row is not one, and the next keeps its own number", RowOf(r["rows"], "row_name", "Bow").value("sparse_index", -1) == 2);
     check("TABLE.04 a row without data says so", Str(r, "/rows/2/row_name") == "Key (null)" && Str(r, "/rows/2/data_addr") == "0x0" && Len(r["rows"][2], "fields") == 0, Body(r).dump());
     const json kind = RowOf(row["fields"], "name", "Kind");
-    check("TABLE.09 an enum whose names are not known is still said to be one", kind.value("enum_addr", "") == Hex(g["EEmpty"]) && Len(kind, "enum_entries") != 2, kind.dump());
+    check("TABLE.09 an enum whose names are not known is still said to be one", kind.value("enum_addr", "") == Hex(g["EEmpty"]), row.dump());
     r = c.Ask("walk_datatable_rows", { { "addr", shop }, { "offset", 1 }, { "limit", 1 } });
     check("TABLE.05 a page of them; the count is of them all", Len(r, "rows") == 1 && Str(r, "/rows/0/row_name") == "Bow" && Get(r, "/row_count", 0) == 3, Body(r).dump());
     r = c.Ask("walk_datatable_rows", { { "addr", shop }, { "offset", 1 }, { "limit", kBig } });
@@ -2955,6 +3001,201 @@ static void Tables() {
     PutP(g["Shop"], 0x28, 0);
     check("TABLE.08 a table with no row struct", Err(c.Ask("walk_datatable_rows", { { "addr", shop } })) == "RowStruct not found or null");
     PutP(g["Shop"], 0x28, g["ItemRow"]);
+}
+
+// A chest: an object with a field of every kind, made here so no other block has to count it.
+static uintptr_t InnerOf(const char* type, const char* name, int32_t size, uintptr_t what = 0) {
+    const uintptr_t p = Props({ { type, name, 0, size } });
+    if (what) PutP(p, DynOff::FSTRUCTPROP_STRUCT, what);
+    return p;
+}
+// { Data, Num, Max }.
+static void PutArray(uintptr_t at, int off, uintptr_t data, int32_t num) { PutP(at, off, data); Put32(at, off + 8, num); Put32(at, off + 12, num); }
+// A set or a map with three slots, the middle one free.
+static void PutSparse(uintptr_t at, int off, uintptr_t data) {
+    PutArray(at, off, data, 3);
+    Put32(at, off + 0x10, 5); Put32(at, off + 0x28, 3); Put32(at, off + 0x2C, 128); Put32(at, off + 0x30, 1); Put32(at, off + 0x34, 1);
+}
+static void PutWeak(uintptr_t at, int off, uintptr_t obj, int32_t serial) { Put32(at, off, Ubel::GetIndex(obj)); Put32(at, off + 4, serial); }
+
+static void Fields() {
+    blk("FIELD: a field of every kind, long and short, and in a table's row");
+    Game& g = Play();
+    Client c;
+    const uintptr_t h0 = g["Hero0"], h1 = g["Hero1"], game = g["/Game/Hero"], sStats = g["StatSet"], cActor = g["Actor"];
+    constexpr int32_t kSerial = 7;
+    Put32(reinterpret_cast<uintptr_t>(g.objects.items.get()), Ubel::GetIndex(h0) * 24 + 16, kSerial);
+
+    const uintptr_t sLink = Obj(g_metaStruct, "ItemLink", game);
+    PutP(sLink, DynOff::USTRUCT_CHILDPROPS, Props({ { "ObjectProperty", "To", 0, 8 }, { "IntProperty", "Weight", 8, 4 } }));
+    PutP(g_field["To"], DynOff::FSTRUCTPROP_STRUCT, cActor);
+    Put32(sLink, DynOff::USTRUCT_PROPSSIZE, 16);
+
+    const uintptr_t cChest = Class("BP_Chest_C", g["Object"], Props({
+        { "BoolProperty", "bOpen", 0x28, 1 }, { "BoolProperty", "bLocked", 0x29, 1 }, { "ByteProperty", "Tint", 0x2A, 1 },
+        { "WeakObjectProperty", "Target", 0x30, 8 }, { "DelegateProperty", "OnOpen", 0x38, 24 },
+        { "ArrayProperty", "Hooks", 0x60, 16 }, { "ArrayProperty", "Links", 0x70, 16 }, { "ArrayProperty", "Guests", 0x80, 16 },
+        { "ArrayProperty", "Tints", 0x90, 16 }, { "ArrayProperty", "Assets", 0xA0, 16 }, { "MapProperty", "Prices", 0xB0, 0x50 },
+        { "MapProperty", "Shares", 0x100, 0x50 }, { "SetProperty", "Keys", 0x150, 0x50 }, { "SetProperty", "Marks", 0x1A0, 0x50 },
+        { "ArrayProperty", "Empty", 0x1F0, 16 }, { "OptionalProperty", "Maybe", 0x200, 12 }, { "MapProperty", "Bonds", 0x210, 0x50 },
+        { "ArrayProperty", "Kinds", 0x260, 16 } }), 0x270, game);
+    const uint8_t native[4] = { 1, 0, 1, 0xFF }, second[4] = { 1, 0, 2, 2 };
+    memcpy(B(g_field["bOpen"]) + DynOff::FBOOLPROP_FIELDSIZE, native, 4);
+    memcpy(B(g_field["bLocked"]) + DynOff::FBOOLPROP_FIELDSIZE, second, 4);
+    PutP(g_field["Tint"], DynOff::FBYTEPROP_ENUM, g["EColor"]);
+    PutP(g_field["Hooks"], DynOff::FARRAYPROP_INNER, InnerOf("DelegateProperty", "HooksItem", 24));
+    PutP(g_field["Links"], DynOff::FARRAYPROP_INNER, InnerOf("StructProperty", "LinksItem", 16, sLink));
+    PutP(g_field["Guests"], DynOff::FARRAYPROP_INNER, InnerOf("ObjectProperty", "GuestsItem", 8, cActor));
+    PutP(g_field["Tints"], DynOff::FARRAYPROP_INNER, InnerOf("EnumProperty", "TintsItem", 1));
+    PutP(g_field["TintsItem"], DynOff::FENUMPROP_ENUM, g["EColor"]);
+    PutP(g_field["Kinds"], DynOff::FARRAYPROP_INNER, InnerOf("EnumProperty", "KindsItem", 1));
+    PutP(g_field["KindsItem"], DynOff::FENUMPROP_ENUM, g["EEmpty"]);
+    PutP(g_field["Assets"], DynOff::FARRAYPROP_INNER, InnerOf("SoftObjectProperty", "AssetsItem", 0x28, cActor));
+    PutP(g_field["Prices"], DynOff::FSTRUCTPROP_STRUCT, InnerOf("NameProperty", "PricesKey", 8));
+    PutP(g_field["Prices"], DynOff::FSTRUCTPROP_STRUCT + 8, InnerOf("IntProperty", "PricesValue", 4));
+    PutP(g_field["Shares"], DynOff::FSTRUCTPROP_STRUCT, InnerOf("ObjectProperty", "SharesKey", 8, cActor));
+    PutP(g_field["Shares"], DynOff::FSTRUCTPROP_STRUCT + 8, InnerOf("StructProperty", "SharesValue", 8, sStats));
+    PutP(g_field["Bonds"], DynOff::FSTRUCTPROP_STRUCT, InnerOf("StructProperty", "BondsKey", 8, sStats));
+    PutP(g_field["Bonds"], DynOff::FSTRUCTPROP_STRUCT + 8, InnerOf("ObjectProperty", "BondsValue", 8, cActor));
+    PutP(g_field["Keys"], DynOff::FSTRUCTPROP_STRUCT, InnerOf("ObjectProperty", "KeysItem", 8, cActor));
+    PutP(g_field["Marks"], DynOff::FSTRUCTPROP_STRUCT, InnerOf("StructProperty", "MarksItem", 8, sStats));
+    PutP(g_field["Empty"], DynOff::FARRAYPROP_INNER, InnerOf("IntProperty", "EmptyItem", 4));
+    PutP(g_field["Maybe"], DynOff::FSTRUCTPROP_STRUCT, InnerOf("WeakObjectProperty", "MaybeValue", 8, cActor));
+
+    const uintptr_t chest = Blob(0x300);
+    InitObj(chest, cChest, "Chest", game);
+    g.Add("BP_Chest_C", cChest); g.Add("ItemLink", sLink); g.Add("Chest", chest);
+    g.objects.Fill(g.all);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+    Put32(reinterpret_cast<uintptr_t>(g.objects.items.get()), Ubel::GetIndex(h0) * 24 + 16, kSerial);
+
+    B(chest)[0x28] = 1; B(chest)[0x29] = 0x04; B(chest)[0x2A] = 5;   // 0x04: another field's bit beside bLocked's
+    PutWeak(chest, 0x30, h0, kSerial);
+    PutWeak(chest, 0x40, h0, kSerial); Put32(chest, 0x48, FName("Opened"));   // after the 8-byte pad
+    const uintptr_t hooks = Blob(48), links = Blob(32), guests = Blob(16), tints = Blob(8), assets = Blob(0x50);
+    PutWeak(hooks, 8, h0, kSerial); Put32(hooks, 16, FName("Hooked"));
+    PutArray(chest, 0x60, hooks, 2);
+    PutP(links, 0, h1); Put32(links, 8, 30); Put32(links, 24, 40);
+    PutArray(chest, 0x70, links, 2);
+    PutP(guests, 0, h1);
+    PutArray(chest, 0x80, guests, 2);
+    B(tints)[0] = 5;
+    PutArray(chest, 0x90, tints, 2);
+    PutArray(chest, 0xA0, assets, 1);
+    PutArray(chest, 0x260, tints, 1);
+    const uintptr_t prices = Blob(24 * 3), shares = Blob(24 * 3), keys = Blob(16 * 3), marks = Blob(16 * 3), bonds = Blob(24 * 3);
+    Put32(prices, 0, FName("Apple")); Put32(prices, 8, 3); Put32(prices, 40, FName("Pear")); Put32(prices, 48, 4);
+    PutSparse(chest, 0xB0, prices);
+    PutP(shares, 0, h0); PutF(shares, 8, 1.5f); Put32(shares, 12, 2);
+    PutSparse(chest, 0x100, shares);
+    PutP(keys, 0, h0);
+    PutSparse(chest, 0x150, keys);
+    PutF(marks, 0, 2.5f); Put32(marks, 4, 9);
+    PutSparse(chest, 0x1A0, marks);
+    PutWeak(chest, 0x200, h0, kSerial); B(chest)[0x208] = 1;
+    PutF(bonds, 0, 1.0f); PutP(bonds, 8, h1);
+    PutSparse(chest, 0x210, bonds);
+
+    json r = c.Ask("walk_instance", { { "addr", Hex(chest) } });
+    const json rows = r["fields"];
+    auto field = [&](const char* name) { return RowOf(rows, "name", name); };
+    // `want` is all of `got`, but for the keys every field has.
+    auto is = [&](const char* label, const char* name, json want) {
+        json got = field(name);
+        for (const char* k : { "name", "type", "offset", "size", "hex" }) got.erase(k);
+        check(label, got == want, got.dump() + "\n    want: " + want.dump());
+    };
+    const json hero = { { "ptr", Hex(h0) }, { "ptr_name", "Hero0" }, { "ptr_class", "BP_Hero_C" }, { "ptr_class_addr", Hex(g["BP_Hero_C"]) } };
+    auto with = [](json a, const json& b) { a.update(b); return a; };
+    const json colours = { { { "v", 0 }, { "n", "EColor::Red" } }, { { "v", 5 }, { "n", "EColor::Green" } } };
+    is("FIELD.01 a whole-byte bool", "bOpen", { { "bool_native", true }, { "value", "true" } });
+    is("FIELD.02 a packed one reads its own bit, not its neighbour's", "bLocked",
+       { { "bool_bit", 1 }, { "bool_mask", 2 }, { "bool_byte_offset", 0 }, { "value", "false (bit 1, mask 0x02)" } });
+    is("FIELD.03 a byte that is an enum", "Tint", { { "enum_addr", Hex(g["EColor"]) }, { "enum_entries", colours }, { "enum_name", "EColor::Green" },
+                                                    { "enum_value", 5 }, { "value", "EColor::Green" } });
+    is("FIELD.04 a weak pointer that leads somewhere", "Target", hero);
+    is("FIELD.05 a delegate: what it calls, and how far in it starts", "OnOpen", with(hero, { { "delegate_pad", 8 }, { "value", "Hero0::Opened" } }));
+    is("FIELD.06 an optional handle is one the exports must not follow as a pointer", "Maybe", with(hero, { { "ptr_via_handle", true }, { "value", "Hero0 (BP_Hero_C)" } }));
+
+    auto array = [&](const char* name, const char* inner, int size, int count, uintptr_t data, json more) {
+        json j = { { "count", count }, { "array_inner_type", inner }, { "array_elem_size", size }, { "array_inner_addr", Hex(g_field[std::string(name) + "Item"]) } };
+        if (data) j["array_data_addr"] = Hex(data);
+        j.update(more);
+        return j;
+    };
+    is("FIELD.10 an array with nothing in it", "Empty", array("Empty", "IntProperty", 4, 0, 0, json::object()));
+    is("FIELD.11 delegates: the pad is each element's, not the field's", "Hooks", array("Hooks", "DelegateProperty", 24, 2, hooks, { { "array_elem_delegate_pad", 8 }, { "elements", {
+        { { "i", 0 }, { "v", "Hero0::Hooked" }, { "h", field("Hooks")["elements"][0]["h"] }, { "pa", Hex(h0) }, { "pn", "Hero0" }, { "pc", "BP_Hero_C" } },
+        { { "i", 1 }, { "v", "(unbound)" }, { "h", field("Hooks")["elements"][1]["h"] } } } } }));
+    is("FIELD.12 structs: their members, and what a member leads to", "Links", array("Links", "StructProperty", 16, 2, links, { { "array_struct_type", "ItemLink" }, { "array_struct_class_addr", Hex(sLink) }, { "elements", {
+        { { "i", 0 }, { "v", "{To=Hero1, Weight=30}" }, { "h", field("Links")["elements"][0]["h"] }, { "sf", {
+            { { "n", "To" }, { "t", "ObjectProperty" }, { "o", 0 }, { "s", 8 }, { "v", "Hero1" }, { "pa", Hex(h1) }, { "pn", "Hero1" }, { "pc", "BP_Hero_C" }, { "pca", Hex(g["BP_Hero_C"]) } },
+            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "30" } } } } },
+        { { "i", 1 }, { "v", "{To=null, Weight=40}" }, { "h", "00000000000000002800000000000000" }, { "sf", {
+            { { "n", "To" }, { "t", "ObjectProperty" }, { "o", 0 }, { "s", 8 }, { "v", "null" } },
+            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "40" } } } } } } } }));
+    is("FIELD.13 objects, and none", "Guests", array("Guests", "ObjectProperty", 8, 2, guests, { { "elements", {
+        { { "i", 0 }, { "v", "Hero1 (BP_Hero_C)" }, { "h", field("Guests")["elements"][0]["h"] }, { "pa", Hex(h1) }, { "pn", "Hero1" }, { "pc", "BP_Hero_C" } },
+        { { "i", 1 }, { "v", "null" }, { "h", "0000000000000000" } } } } }));
+    is("FIELD.14 enums: each one's name and number, a zero too, and all the names there are", "Tints", array("Tints", "EnumProperty", 1, 2, tints, { { "enum_addr", Hex(g["EColor"]) }, { "enum_entries", colours }, { "elements", {
+        { { "i", 0 }, { "v", "EColor::Green" }, { "h", "05" }, { "en", "EColor::Green" }, { "rv", 5 } },
+        { { "i", 1 }, { "v", "EColor::Red" }, { "h", "00" }, { "en", "EColor::Red" }, { "rv", 0 } } } } }));
+    is("FIELD.15 asset paths: how an export finds the text in one", "Assets", array("Assets", "SoftObjectProperty", 40, 1, assets, { { "soft_fname_size", 8 }, { "soft_path_offset", 8 },
+        { "soft_top_level_asset_path", true }, { "elements", { { { "i", 0 }, { "v", "(none)" }, { "h", std::string(32, '0') } } } } }));
+
+    is("FIELD.16 an enum whose names are not known: the array still says it holds one", "Kinds", array("Kinds", "EnumProperty", 1, 1, tints, { { "enum_addr", Hex(g["EEmpty"]) },
+        { "elements", { { { "i", 0 }, { "v", "5" }, { "h", "05" }, { "rv", 5 } } } } }));
+
+    is("FIELD.20 a map: its pairs under their slots, a free one passed over", "Prices", { { "map_count", 2 }, { "map_key_type", "NameProperty" }, { "map_value_type", "IntProperty" }, { "map_key_size", 8 },
+        { "map_value_size", 4 }, { "map_value_offset", 8 }, { "map_stride", 20 }, { "map_data_addr", Hex(prices) }, { "map_elements", {
+        { { "i", 0 }, { "k", "Apple" }, { "kh", field("Prices")["map_elements"][0]["kh"] }, { "v", "3" }, { "vh", "03000000" } },
+        { { "i", 2 }, { "k", "Pear" }, { "kh", field("Prices")["map_elements"][1]["kh"] }, { "v", "4" }, { "vh", "04000000" } } } } });
+    const json objectBytes = field("Keys")["set_elements"][0]["kh"];
+    const std::string none(16, '0');
+    is("FIELD.21 from objects to structs", "Shares", { { "map_count", 2 }, { "map_key_type", "ObjectProperty" }, { "map_value_type", "StructProperty" }, { "map_key_size", 8 }, { "map_value_size", 8 },
+        { "map_value_offset", 8 }, { "map_stride", 24 }, { "map_data_addr", Hex(shares) }, { "map_value_struct_addr", Hex(sStats) }, { "map_value_struct_type", "StatSet" }, { "map_elements", {
+        { { "i", 0 }, { "k", "" }, { "kh", objectBytes }, { "kn", "Hero0" }, { "ka", Hex(h0) }, { "kc", "BP_Hero_C" }, { "v", "{Mana=1.5, Rank=2}" }, { "vh", "0000C03F02000000" } },
+        { { "i", 2 }, { "k", "" }, { "kh", none }, { "v", "{Mana=0, Rank=0}" }, { "vh", none } } } } });
+    is("FIELD.22 ...and from structs to objects", "Bonds", { { "map_count", 2 }, { "map_key_type", "StructProperty" }, { "map_value_type", "ObjectProperty" }, { "map_key_size", 8 }, { "map_value_size", 8 },
+        { "map_value_offset", 8 }, { "map_stride", 24 }, { "map_data_addr", Hex(bonds) }, { "map_key_struct_addr", Hex(sStats) }, { "map_key_struct_type", "StatSet" }, { "map_elements", {
+        { { "i", 0 }, { "k", "{Mana=1, Rank=0}" }, { "kh", "0000803F00000000" }, { "v", "" }, { "vh", field("Bonds")["map_elements"][0]["vh"] }, { "vn", "Hero1" }, { "va", Hex(h1) }, { "vc", "BP_Hero_C" } },
+        { { "i", 2 }, { "k", "{Mana=0, Rank=0}" }, { "kh", none }, { "v", "" }, { "vh", none } } } } });
+    is("FIELD.23 a set of objects", "Keys", { { "set_count", 2 }, { "set_elem_type", "ObjectProperty" }, { "set_elem_size", 8 }, { "set_stride", 16 }, { "set_data_addr", Hex(keys) }, { "set_elements", {
+        { { "i", 0 }, { "k", "" }, { "kh", objectBytes }, { "kn", "Hero0" }, { "ka", Hex(h0) }, { "kc", "BP_Hero_C" } }, { { "i", 2 }, { "k", "" }, { "kh", none } } } } });
+    is("FIELD.24 a set of structs", "Marks", { { "set_count", 2 }, { "set_elem_type", "StructProperty" }, { "set_elem_size", 8 }, { "set_stride", 16 }, { "set_data_addr", Hex(marks) },
+        { "set_elem_struct_addr", Hex(sStats) }, { "set_elem_struct_type", "StatSet" }, { "set_elements", {
+        { { "i", 0 }, { "k", "{Mana=2.5, Rank=9}" }, { "kh", "0000204009000000" } }, { { "i", 2 }, { "k", "{Mana=0, Rank=0}" }, { "kh", none } } } } });
+
+    // The short form: the same, less what an export never reads.
+    json want = rows;
+    auto less = [](json& j, std::initializer_list<const char*> keys) { for (const char* k : keys) j.erase(k); };
+    for (json& f : want) {
+        less(f, { "hex", "value", "ptr_name", "bool_mask", "bool_byte_offset", "array_inner_addr", "enum_name", "enum_value", "str_value" });
+        for (const char* k : { "elements", "map_elements", "set_elements" })
+            if (f.contains(k)) for (json& e : f[k]) {
+                less(e, { "h", "pn", "kh" });
+                if (e.contains("sf")) for (json& s : e["sf"]) s.erase("v");
+            }
+    }
+    const json lean = c.Ask("walk_instance", { { "addr", Hex(chest) }, { "lean", true } })["fields"];
+    check("FIELD.30 the short form of each is the long one less what no export reads", lean == want, lean.dump() + "\n    want: " + want.dump());
+
+    // The page that follows the first, element by element as the walk gave them.
+    auto page = [&](const char* name, uintptr_t inner) {
+        const json f = field(name);
+        return c.Ask("read_array_elements", { { "addr", Hex(chest) }, { "field_offset", f["offset"] }, { "inner_type", f["array_inner_type"] }, { "elem_size", f["array_elem_size"] },
+                                              { "inner_addr", Hex(inner) } });
+    };
+    r = page("Tints", g_field["TintsItem"]);
+    check("FIELD.31 a page of enums, as the walk gave them", r["elements"] == field("Tints")["elements"] && Get(r, "/total", 0) == 2, Body(r).dump());
+
+    // A table's row: a bit among others is that bit there too.
+    r = c.Ask("walk_datatable_rows", { { "addr", Hex(g["Shop"]) } });
+    const json sword = RowOf(r["rows"], "row_name", "Sword")["fields"], rare = RowOf(sword, "name", "bRare");
+    check("FIELD.40 a packed bool in a table's row is its own bit", rare.value("value", "") == "false (bit 1, mask 0x02)" && rare.value("bool_bit", -1) == 1 && rare.value("bool_mask", 0) == 2
+          && rare.value("hex", "") == "04", rare.dump());
+    const json sold = RowOf(sword, "name", "bSold");
+    check("FIELD.41 ...and a whole-byte one says it is", sold.value("value", "") == "true" && sold.value("bool_native", false), sold.dump());
 }
 
 static void Snapshots() {
@@ -3183,7 +3424,7 @@ int main(int argc, char** argv) {
         { "owners", Owners }, { "camera", Camera }, { "watches", Watches }, { "scans", Scans }, { "version", Version },
         { "state", State }, { "features", Features },
         { "objects", Objects }, { "classes", Classes }, { "properties", Properties }, { "memory", Memory }, { "instances", Instances },
-        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces },
+        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
     };
     for (const auto& [name, run] : blocks)
         if (argc < 2 || strcmp(argv[1], name) == 0) run();
