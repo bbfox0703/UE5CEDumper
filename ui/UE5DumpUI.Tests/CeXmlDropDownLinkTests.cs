@@ -1,0 +1,197 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Xml.Linq;
+using UE5DumpUI.Models;
+using UE5DumpUI.Services;
+using Xunit;
+
+namespace UE5DumpUI.Tests;
+
+/// <summary>
+/// [CEXML-DROPDOWN-SELF-LINK] 2026-12-22 The first record of an enum carries its drop-down list and later ones link to it
+/// by Description. Cheat Engine looks the name up in a table it fills in record order, whatever the letters' case, and a
+/// later record of the same name replaces the earlier (<c>TAddresslist.rebuildDescriptionCache</c>, its
+/// <c>TStringHashList</c> made with <c>Create(false)</c>). A record under a list's name that holds no list therefore takes
+/// every link to it, and shows a number itself.
+/// </summary>
+public class CeXmlDropDownLinkTests
+{
+    private static XDocument Export(IReadOnlyList<LiveFieldValue> fields,
+        Dictionary<string, List<LiveFieldValue>>? structs = null, Dictionary<string, List<LiveFieldValue>>? targets = null,
+        bool flattenStructs = false, bool flattenRecords = false, int pad = 0) =>
+        XDocument.Parse(CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", fields,
+            resolvedStructs: structs, resolvedInstances: targets,
+            flattenLeafStructs: flattenStructs, flattenLeafRecords: flattenRecords, fabricateArrayCount: pad));
+
+    private static string Desc(XElement e) => ((string?)e.Element("Description") ?? "").Trim('"');
+
+    private static List<XElement> Records(XDocument doc) => doc.Descendants("CheatEntry").ToList();
+
+    /// <summary>The list Cheat Engine shows a record's value by: its own, or the one its link leads to; "" for none.</summary>
+    private static Dictionary<XElement, string> Lists(XDocument doc)
+    {
+        var byName = new Dictionary<string, XElement>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var e in Records(doc)) byName[Desc(e)] = e;
+        string Of(XElement e, int hops) =>
+            (string?)e.Element("DropDownListLink") is not { } link ? (string?)e.Element("DropDownList") ?? ""
+            : hops < 8 && byName.TryGetValue(link, out var to) ? Of(to, hops + 1) : "";
+        return Records(doc).ToDictionary(e => e, e => Of(e, 0));
+    }
+
+    /// <summary>Every record at these offsets shows its value by a list that names it.</summary>
+    private static void AssertNamed(XDocument doc, string name, int records, params string[] addresses)
+    {
+        var lists = Lists(doc);
+        var rows = Records(doc).Where(e => addresses.Contains((string?)e.Element("Address"))).ToList();
+        Assert.Equal(records, rows.Count);
+        Assert.All(rows, e => Assert.Contains($":{name}", lists[e]));
+    }
+
+    private static LiveFieldValue Enum(string name, int offset, string addr = "0xE000", string value = "Busy") => new()
+    {
+        Name = name, TypeName = "EnumProperty", Offset = offset, Size = 1, EnumAddr = addr,
+        EnumEntries = new() { new() { Value = 0, Name = "None" }, new() { Value = 1, Name = value } },
+    };
+
+    private static LiveFieldValue Leaf(string name, string type, int offset) => new() { Name = name, TypeName = type, Offset = offset, Size = 4 };
+
+    /// <summary>An array of structs at 0x20, stride 0x100; every item has these fields.</summary>
+    private static (LiveFieldValue Field, Dictionary<string, List<LiveFieldValue>> Structs) StructArray(int items, params LiveFieldValue[] body) => (new()
+    {
+        Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "StructProperty", ArrayStructType = "FItem", ArrayCount = items,
+        ArrayElemSize = 0x100, Offset = 0x20, ArrayDataAddr = "0x100000", ArrayStructClassAddr = "0x500",
+        ArrayElements = Enumerable.Range(0, items).Select(i => new ArrayElementValue
+            { Index = i, StructFields = new() { new() { Name = "Any", TypeName = "IntProperty", Size = 4 } } }).ToList(),
+    }, Enumerable.Range(0, items).ToDictionary(i => $"0x{0x100000 + i * 0x100:X}", _ => body.ToList()));
+
+    [Fact]
+    public void Every_item_of_an_array_of_structs_shows_the_enums_names()
+    {
+        var (items, structs) = StructArray(3, Enum("State", 0x77));
+        var doc = Export(new[] { items, Enum("Mode", 0x200) }, structs);
+        AssertNamed(doc, "Busy", 4, "+77", "+200");   // and so does a later field of the enum
+        Assert.Equal(new[] { "State", "State.001", "State.002" },
+            Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(Desc));
+    }
+
+    [Fact]
+    public void Every_item_of_an_array_of_objects_shows_them()
+    {
+        var items = new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "ObjectProperty", ArrayCount = 3, ArrayElemSize = 8,
+            Offset = 0x20, ArrayDataAddr = "0x2000",
+            ArrayElements = Enumerable.Range(0, 3).Select(i => new ArrayElementValue { Index = i, PtrAddress = $"0xA0{i}00", PtrClassName = "Item" }).ToList(),
+        };
+        AssertNamed(Export(new[] { items }, targets: items.ArrayElements!.ToDictionary(e => e.PtrAddress!, _ => new List<LiveFieldValue> { Enum("State", 0x77) })),
+            "Busy", 3, "+77");
+    }
+
+    [Fact]
+    public void An_enum_array_inside_each_item_shows_them()
+    {
+        var states = new LiveFieldValue
+        {
+            Name = "States", TypeName = "ArrayProperty", ArrayInnerType = "EnumProperty", ArrayEnumAddr = "0xE000", ArrayCount = 1,
+            ArrayElemSize = 1, Offset = 0x77, ArrayDataAddr = "0x9000",
+            ArrayEnumEntries = new() { new() { Value = 1, Name = "Busy" } },
+            ArrayElements = new() { new() { Index = 0, Value = "1", RawIntValue = 1, EnumName = "Busy" } },
+        };
+        var (items, structs) = StructArray(3, states);
+        var doc = Export(new[] { items }, structs);
+        AssertNamed(doc, "Busy", 3, "+77");
+        var lists = Lists(doc);
+        var values = Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(g => g.Element("CheatEntries")!.Elements("CheatEntry").Single());
+        Assert.All(values, e => Assert.Contains(":Busy", lists[e]));
+    }
+
+    [Theory]
+    [InlineData("IntProperty")]       // a number
+    [InlineData("StrProperty")]       // a string: its own read-only list would answer the links
+    [InlineData("StructProperty")]    // a folder with fields in it
+    [InlineData("ObjectProperty")]    // a pointer that is not opened
+    [InlineData("other case")]
+    [InlineData("empty folder")]
+    public void Another_field_of_the_lists_name_does_not_take_its_links(string kind)
+    {
+        var second = kind switch
+        {
+            "other case" => Leaf("STATE", "IntProperty", 0x40),
+            "StructProperty" => new() { Name = "State", TypeName = kind, Offset = 0x40, Size = 8, StructDataAddr = "0x7000", StructClassAddr = "0x501", StructTypeName = "FState" },
+            "empty folder" => new() { Name = "State", TypeName = "StructProperty", Offset = 0x40, Size = 8, StructDataAddr = "0x7100", StructClassAddr = "0x501", StructTypeName = "FState" },
+            "ObjectProperty" => new() { Name = "State", TypeName = kind, Offset = 0x40, Size = 8, PtrAddress = "0xF000", PtrClassName = "UState" },
+            _ => Leaf("State", kind, 0x40),
+        };
+        var doc = Export(new[] { Enum("State", 0x30), second, Enum("Mode", 0x200) },
+            new() { ["0x7000"] = new() { Leaf("Level", "IntProperty", 0) } });
+        AssertNamed(doc, "Busy", 2, "+30", "+200");
+        Assert.Equal(second.Name + ".001", Desc(Records(doc).Single(e => (string?)e.Element("Address") == "+40")));
+    }
+
+    [Fact]
+    public void Two_enums_of_one_name_in_another_case_keep_their_own_names()
+    {
+        var doc = Export(new[] { Enum("State", 0x30), Enum("STATE", 0x40, "0xE100", "Red"), Enum("Mode", 0x200), Enum("Hue", 0x210, "0xE100", "Red") });
+        AssertNamed(doc, "Busy", 2, "+30", "+200");
+        AssertNamed(doc, "Red", 2, "+40", "+210");
+    }
+
+    [Fact]
+    public void Past_a_thousand_items_the_names_still_differ()
+    {
+        var (items, structs) = StructArray(1500, Enum("State", 0x77));
+        var doc = Export(new[] { items }, structs);
+        AssertNamed(doc, "Busy", 1500, "+77");
+        var names = Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(Desc).ToList();
+        Assert.Equal(names.Count, names.Distinct(System.StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal("State.1499", names[^1]);
+    }
+
+    [Fact]
+    public void A_name_no_list_has_is_left_alone()
+    {
+        var (items, structs) = StructArray(3, Leaf("Level", "IntProperty", 0x77), Enum("State", 0x78));
+        var doc = Export(new[] { items }, structs);
+        Assert.Equal(new[] { "Level", "Level", "Level" }, Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(Desc));
+        Assert.Single(Records(doc), e => Desc(e) == "Items");
+    }
+
+    [Fact]
+    public void A_second_export_starts_over()
+    {
+        var (items, structs) = StructArray(2, Enum("State", 0x77));
+        Export(new[] { items }, structs);
+        Assert.Equal(new[] { "State", "State.001" },
+            Records(Export(new[] { items }, structs)).Where(e => (string?)e.Element("Address") == "+77").Select(Desc));
+    }
+
+    // ----- [CEXML-FLATTEN-ENUM-NAMES] A flattened struct ----------------------------------------------------------------
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_flattened_structs_enum_shows_its_names(bool primitiveOnly)
+    {
+        var stats = new LiveFieldValue { Name = "Stats", TypeName = "StructProperty", Offset = 0x40, Size = 8, StructDataAddr = "0x7000", StructClassAddr = "0x501", StructTypeName = "FStats" };
+        var doc = Export(new[] { stats, Enum("Mode", 0x200) },
+            new() { ["0x7000"] = new() { Leaf("Level", "IntProperty", 0), Enum("State", 4) } },
+            flattenStructs: primitiveOnly, flattenRecords: !primitiveOnly);
+        Assert.Equal(new[] { "UObj: Obj", "Stats ▸ Level", "Stats ▸ State", "Mode" }, Records(doc).Select(Desc));
+        AssertNamed(doc, "Busy", 2, "+44", "+200");
+    }
+
+    [Fact]
+    public void So_does_every_flattened_item_of_a_map()
+    {
+        var map = new LiveFieldValue
+        {
+            Name = "Stock", TypeName = "MapProperty", Offset = 0x50, Size = 80, MapCount = 2, MapKeyType = "IntProperty", MapKeySize = 4,
+            MapValueType = "StructProperty", MapValueStructAddr = "0x501", MapValueStructType = "FStats", MapValueSize = 8, MapValueOffset = 8,
+            MapStride = 0x18, MapDataAddr = "0x9000",
+            MapElements = new() { new() { Index = 0, Key = "5" }, new() { Index = 1, Key = "6" } },
+        };
+        var body = new List<LiveFieldValue> { Leaf("Level", "IntProperty", 0), Enum("State", 4) };
+        var doc = Export(new[] { map }, new() { ["0x9008"] = body, ["0x9020"] = body }, flattenRecords: true, pad: 4);
+        AssertNamed(doc, "Busy", 4, "+C", "+24", "+3C", "+54");   // the two items and the two padded slots
+    }
+}
