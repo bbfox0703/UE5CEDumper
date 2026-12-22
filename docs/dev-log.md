@@ -29,6 +29,22 @@ builds ≤696 in
 
 -----
 
+## 2026-12-23 (build 3817) — A yes/no column of a data table shows its own bit, and a value search takes the whole number `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+Faults the first C++ tests of the commands that read a game (`Fern.cpp`, part 2) found.
+
+- **A data table's yes/no column that shares its byte with others shows its own value.** It read "true" when any of the
+  others was, and an export wrote the whole byte. Where the rows are used: Live Walker's data-table rows and their CE XML /
+  CSX, and Class Pivot over a data table.
+- **A value search reads the whole number.** "11,000" was searched as 11 and is now refused; "011" is 11, not 9.
+- **A group refine that is refused leaves the session as it was**, so the next refine starts from the same results.
+- **A page asked for past the end of a list, or with a huge limit, no longer reads past the array.**
+- A batch answers in the order it was asked, an entry that cannot be read included. An address that is not one is named
+  in the error.
+- Tests: `fern_pipe_test` drives every command that reads a game (916 checks over real pipes, was 526, also under ASan);
+  15 C# tests that read `Fern.cpp` as text are gone, what they pinned is now run. All 21 C++ test programs and 8,888 C# (1 skipped), 0 failed.
+  `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
 ## 2026-12-23 (build 3816) — A cut-short start no longer passes for a finished one, and stopping the pipe always ends `[CPP-TEST-TARGET-GAP-2026-11-23]`
 
 Faults the first C++ tests of the session's start and stop (`Frieren.cpp`), the pipe server (`Fern.cpp`) and the diagnostics

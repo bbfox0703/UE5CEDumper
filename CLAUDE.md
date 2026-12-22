@@ -115,8 +115,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build
 #   wirbel_teleport_test / edel_target_test /
 #   land_handoff_test / heiter_entry_test take one each, proxy_forward_test the four Lugner files, sense_stats_test Sense and BuildStamp, fern_pipe_test Fern, and dunste_fly_test / hemmung_time_test /
 #   laufen_movement_test / solide_force_test and frieren_export_test compile Dunste / Hemmung / Laufen / Solide / Frieren against ue5_testcore
-#   (those core files as a library). Reached is not covered: fern_pipe_test drives only part of Fern.cpp's commands
-#   (todo.md `[CPP-TEST-TARGET-GAP-2026-11-23]`), and no test links the DLL itself. Build the
+#   (those core files as a library). Reached is not covered (todo.md `[CPP-TEST-TARGET-GAP-2026-11-23]` has what is
+#   left), and no test links the DLL itself. Build the
 #   DLL target (build_dll.py --targets UE5Dumper, or -Target DLL) before claiming a C++ change
 #   builds. Both counts are pinned by `check_derived_counts`; do not hand-edit them.
 # ⚠⚠ It is ALSO NOT READ-ONLY: the C++ narrowness above is about the C++ side ONLY —
