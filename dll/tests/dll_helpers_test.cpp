@@ -3939,6 +3939,25 @@ static void Test_ValueScan_VectorStructNames() {
     const auto& rot = Radar::VectorStructNames(DT::FRotator);
     EXPECT("FRotator accepts 'Rotator'",
            std::find(rot.begin(), rot.end(), std::string("Rotator")) != rot.end());
+    // [VND14-A1] (2026-12-22) Every engine struct that is an X/Y/Z or Pitch/Yaw/Roll triple under a name of its own.
+    // Each is a separate UScriptStruct, so a name missing here is a field the scan skips without a word.
+    for (const char* name : { "Vector_NetQuantize", "Vector_NetQuantize10", "Vector_NetQuantize100",
+                              "Vector_NetQuantizeNormal", "Vector3d" }) {
+        EXPECT((std::string("FVector accepts '") + name + "'").c_str(),
+               std::find(vec.begin(), vec.end(), std::string(name)) != vec.end());
+        EXPECT((std::string("FRotator refuses '") + name + "'").c_str(),
+               std::find(rot.begin(), rot.end(), std::string(name)) == rot.end());
+    }
+    for (const char* name : { "Rotator3f", "Rotator3d" }) {
+        EXPECT((std::string("FRotator accepts '") + name + "'").c_str(),
+               std::find(rot.begin(), rot.end(), std::string(name)) != rot.end());
+        EXPECT((std::string("FVector refuses '") + name + "'").c_str(),
+               std::find(vec.begin(), vec.end(), std::string(name)) == vec.end());
+    }
+    // Same prefix, not a triple: two or four components, or integers.
+    for (const char* name : { "Vector2D", "Vector2f", "Vector4", "Vector4f", "Vector4d", "IntVector" })
+        EXPECT((std::string("FVector refuses '") + name + "'").c_str(),
+               std::find(vec.begin(), vec.end(), std::string(name)) == vec.end());
     // FTransform is intentionally empty until per-version Translation
     // offset detection ships.
     const auto& xfm = Radar::VectorStructNames(DT::FTransform);
