@@ -19,8 +19,8 @@
 //   The hand-off state, the list of copies taken over and the start lock are statics: a block starts from none.
 //
 // THE SEAM
-//   Inside Land.cpp only, the 30 s and 120 s waits are this file's shorter ones, and CreateThread / CreateMutexW can be
-//   told to fail. The static_asserts under the include prove the shipped values are untouched.
+//   Inside Land.cpp only, the 30 s and 120 s waits are variables of this file's -- long unless a block is about running
+//   out of one, so a slow machine fails nothing -- and CreateThread / CreateMutexW can be told to fail. The static_asserts under the include prove the shipped values are untouched.
 
 #include "../src/Grimoire.h"
 #include "../src/Land.h"
@@ -28,20 +28,26 @@
 #include <process.h>
 #include <windows.h>
 
+#include <atomic>
+
+constexpr int kLongWaitMs = 20000;
 namespace Grimoire {
-constexpr int32_t LAND_TEST_HIDDEN_WAIT_MS = 600;
+static std::atomic<int32_t> LAND_TEST_HIDDEN_WAIT_MS{kLongWaitMs};
 constexpr int32_t LAND_TEST_HIDDEN_POLL_MS = 20;
 }  // namespace Grimoire
 namespace Land {
-constexpr DWORD kTestRetireWaitMs = 400;
+static std::atomic<DWORD> kTestRetireWaitMs{kLongWaitMs};
 }  // namespace Land
 
-static bool g_failThread = false, g_failMutex = false;
+static int g_failThreads = 0;   // how many of the next CreateThread calls fail
+static bool g_failMutex = false;
+static std::atomic<int> g_mutexAsks{0};   // how often a pass asked for the pass lock
 static HANDLE WINAPI FxCreateThread(LPSECURITY_ATTRIBUTES a, SIZE_T s, LPTHREAD_START_ROUTINE f, LPVOID p, DWORD fl, LPDWORD id) {
-    if (g_failThread) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); return nullptr; }
+    if (g_failThreads > 0) { --g_failThreads; SetLastError(ERROR_NOT_ENOUGH_MEMORY); return nullptr; }
     return CreateThread(a, s, f, p, fl, id);
 }
 static HANDLE WINAPI FxCreateMutexW(LPSECURITY_ATTRIBUTES a, BOOL own, LPCWSTR name) {
+    g_mutexAsks.fetch_add(1);
     if (g_failMutex) { SetLastError(ERROR_ACCESS_DENIED); return nullptr; }
     return CreateMutexW(a, own, name);
 }
@@ -66,7 +72,6 @@ static_assert(Grimoire::LAND_HIDDEN_WAIT_MS == 120000 && Grimoire::LAND_HIDDEN_P
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -268,10 +273,13 @@ static void TestReset() {
 
 // Every block starts from no copy started, all exports in place, and this copy never asked to yield.
 static void reset(int own = kOwn) {
-    waitFor([] { return !Land::RetireInFlight(); }, 5000);
+    waitFor([] { return !Land::RetireInFlight(); }, kLongWaitMs);
     Land::TestReset();
     Tot::ResetShutdown();
-    g_failThread = g_failMutex = false;
+    g_failThreads = 0;
+    g_failMutex = false;
+    Grimoire::LAND_TEST_HIDDEN_WAIT_MS = kLongWaitMs;
+    Land::kTestRetireWaitMs = kLongWaitMs;
     g_adoptOk = true;
     g_ownBuild = 2000;
     g_hDllModule = g_c[own].h;
@@ -285,6 +293,7 @@ static void reset(int own = kOwn) {
         *c.hooks = {HkYield, HkShutdown, HkHidden, HkForwarded};
         c.yield = nullptr; c.shutdown = nullptr; c.hidden = nullptr; c.forwarded = nullptr;
     }
+    g_c[own].box->initState = Mimic::INIT_RUNNING;   // as every start path says before its pass
     std::lock_guard<std::mutex> lk(g_evMu);
     g_ev.clear();
     g_log.clear();
@@ -326,7 +335,7 @@ static void Blocks_Who() {
     check("WHO.01 the copies are found in the order they were loaded, this one among them",
           copies.size() == kCopies && [&] { for (int i = 0; i < kCopies; ++i) if (copies[i] != g_c[i].h) return false; return true; }());
 
-    check("WHO.02 no copy started: nothing to retire", !Land::AnyCopyToRetire());
+    check("WHO.02 no copy started: nothing to retire", !Land::AnyCopyToRetire() && !Land::LaterCopyServes());
     for (const int32_t st : {Mimic::INIT_RUNNING, Mimic::INIT_READY, Mimic::INIT_FAILED, Mimic::INIT_SKIPPED}) {
         started(1, st);
         check("WHO.03 a started earlier copy is one to retire", Land::AnyCopyToRetire(), num(st));
@@ -337,14 +346,13 @@ static void Blocks_Who() {
     started(0);
     check("WHO.05 the earliest copy counts too", Land::AnyCopyToRetire());
     started(4);
-    check("WHO.06 a later copy that started serves this process: nothing to retire", !Land::AnyCopyToRetire());
+    check("WHO.06 a later copy that started serves this process: nothing to retire", !Land::AnyCopyToRetire() && Land::LaterCopyServes());
     started(4, Mimic::INIT_IDLE);
     started(5, Mimic::INIT_RUNNING);
     check("WHO.07 ...the last one as well", !Land::AnyCopyToRetire());
     check("WHO.08 asking changes nothing", events().empty(), events());
 
     reset(0);
-    started(0);
     check("WHO.09 the first copy has no earlier one, and does not count itself", !Land::AnyCopyToRetire());
     reset();
     started(1);
@@ -448,11 +456,19 @@ static void Blocks_Pass() {
           events() == "yield c1 to c3 | expect | adopt c1 forwards", events());
 
     reset();
-    started(1);
-    g_c[1].yield = [](HMODULE) { return static_cast<int32_t>(Land::YIELD_NOT_LATER); };
+    started(1); started(2);
+    g_c[2].yield = [](HMODULE) { return static_cast<int32_t>(Land::YIELD_NOT_LATER); };
     Land::RetireEarlierCopies();
-    check("PASS.11 a copy that refuses keeps its mailbox, its actors and its pawn",
-          events() == "yield c1 to c3" && logged("refused the hand-off", 'W') == 1 && !Land::RetireInFlight(), events());
+    check("PASS.11 a copy that refuses keeps its mailbox, its actors and its pawn, and the pass ends: it may serve the "
+          "mailbox of a copy before it",
+          events() == "yield c2 to c3" && logged("refused the hand-off", 'W') == 1 && !Land::RetireInFlight(), events());
+    check("PASS.11 ...it is still one to retire", Land::AnyCopyToRetire());
+    g_c[2].yield = nullptr;
+    clearRecords();
+    Land::RetireEarlierCopies();
+    check("PASS.11 ...and the next pass asks it again",
+          events() == "yield c2 to c3 | hidden c2 | expect | adopt c2 forwards | yield c1 to c3 | hidden c1 | expect | adopt c1 forwards",
+          events());
 
     reset();
     started(1);
@@ -471,6 +487,20 @@ static void Blocks_Pass() {
     check("PASS.13 a hand-off that throws is contained: nothing is taken from it, and the pass goes on",
           countEv("adopt c1 forwards") == 0 && countEv("expect") == 1 && countEv("adopt c0 forwards") == 1 && !Land::RetireInFlight()
           && logged("boom", 'E') == 1, events());
+    check("PASS.13 ...its mailbox, which nobody polls now, refuses a script", g_c[1].box->initState == Mimic::INIT_SKIPPED
+          && g_c[1].con->magic == 0 && logged("did not finish", 'W') == 1, num(g_c[1].box->initState));
+
+    reset();
+    started(1); started(2);
+    g_c[2].yield = [](HMODULE) { Tot::RequestShutdown(); return static_cast<int32_t>(Land::YIELD_DONE); };
+    Land::RetireEarlierCopies();
+    check("PASS.14 this copy shut down during its pass takes over from no further copy",
+          countEv("yield c2 to c3") == 1 && countEv("yield c1 to c3") == 0, events());
+    reset();
+    started(1);
+    Tot::RequestShutdown();
+    Land::RetireEarlierCopies();
+    check("PASS.15 a flag an earlier stop left up is not this start's: the pass runs", countEv("adopt c1 forwards") == 1, events());
 }
 
 // ══ the waits, the locks, a thread that cannot start ═════════════════════════════════════════════════════════════
@@ -481,63 +511,87 @@ static void Blocks_Wait() {
     reset();
     started(1); started(0);
     std::atomic<bool> go{false};
-    g_c[1].yield = [&](HMODULE) { waitFor([&] { return go.load(); }, 5000); return static_cast<int32_t>(Land::YIELD_DONE); };
+    g_c[1].yield = [&](HMODULE) { waitFor([&] { return go.load(); }, kLongWaitMs); return static_cast<int32_t>(Land::YIELD_DONE); };
+    Land::kTestRetireWaitMs = 400;
     const ULONGLONG t0 = GetTickCount64();
     Land::RetireEarlierCopies();
     const ULONGLONG took = GetTickCount64() - t0;
     check("WAIT.01 a slow hand-off is waited for only so long, then the pass goes on to the next copy",
-          took >= 350 && took < 3000 && countEv("adopt c0 forwards") == 1 && logged("still shutting down after", 'W') == 1, num(took));
+          took >= 350 && took < kLongWaitMs / 2 && countEv("adopt c0 forwards") == 1 && logged("still shutting down after", 'W') == 1, num(took));
     check("WAIT.01 ...it is still in flight, its mailbox not taken", Land::RetireInFlight() && countEv("adopt c1 forwards") == 0);
+    check("WAIT.01 ...and not one to retire a second time", !Land::AnyCopyToRetire());
+    Land::RetireEarlierCopies();
+    check("WAIT.01 ...so a second pass leaves it alone", countEv("yield c1 to c3") == 1, events());
     go.store(true);
     check("WAIT.02 when it returns its mailbox is taken after all",
-          waitFor([] { return !Land::RetireInFlight(); }, 3000) && countEv("adopt c1 forwards") == 1, events());
+          waitFor([] { return !Land::RetireInFlight(); }, kLongWaitMs) && countEv("adopt c1 forwards") == 1, events());
 
     reset();
-    started(1);
-    g_failThread = true;
+    started(1); started(2);
+    g_failThreads = 1;
     Land::RetireEarlierCopies();
-    check("WAIT.03 no thread for the hand-off: the copy keeps running, nothing is in flight",
+    check("WAIT.03 no thread for the hand-off: the copy keeps running, the pass ends there, nothing is in flight",
           events().empty() && !Land::RetireInFlight() && logged("could not start the hand-off thread (error=8)", 'E') == 1, logText());
-    g_failThread = false;
     check("WAIT.03 ...it is still one to retire", Land::AnyCopyToRetire());
     Land::RetireEarlierCopies();
-    check("WAIT.03 ...and the next pass takes it over", countEv("adopt c1 forwards") == 1, events());
+    check("WAIT.03 ...and the next pass takes it over", events() == "yield c2 to c3 | hidden c2 | expect | adopt c2 forwards | yield c1 to c3 | hidden c1 | expect | adopt c1 forwards", events());
 
-    // The pass lock, held by another copy's pass.
-    const auto withLockHeld = [](int holdMs, bool abandon, const std::function<void()>& body) {
+    // The pass lock, held by another copy's pass until `body` returns.
+    const auto withLockHeld = [](bool abandon, const std::function<void(const std::function<void()>&)>& body) {
         std::atomic<bool> held{false}, stop{false};
         std::thread other([&] {
             HANDLE m = CreateMutexW(nullptr, FALSE, passLockName().c_str());
             WaitForSingleObject(m, INFINITE);
             held.store(true);
-            waitFor([&] { return stop.load(); }, holdMs);
+            waitFor([&] { return stop.load(); }, 2 * kLongWaitMs);
             if (!abandon) ReleaseMutex(m);
             CloseHandle(m);
         });
-        waitFor([&] { return held.load(); }, 2000);
-        body();
+        waitFor([&] { return held.load(); }, kLongWaitMs);
+        body([&] { stop.store(true); });
         stop.store(true);
         other.join();
+    };
+    // Runs a pass while another copy's holds the lock, does `meanwhile` once this pass waits for it, then lets it go.
+    const auto passBehindTheLock = [&](const std::function<void()>& meanwhile) {
+        withLockHeld(false, [&](const std::function<void()>& release) {
+            const int asks = g_mutexAsks.load();
+            std::thread pass([] { Land::RetireEarlierCopies(); });
+            waitFor([&] { return g_mutexAsks.load() > asks; }, kLongWaitMs);
+            Sleep(50);
+            meanwhile();
+            release();
+            pass.join();
+        });
     };
     HANDLE keep = CreateMutexW(nullptr, FALSE, passLockName().c_str());   // so an abandoned lock is still there to find
     reset();
     started(1);
-    withLockHeld(150, false, [] {
-        const ULONGLONG t = GetTickCount64();
-        Land::RetireEarlierCopies();
-        check("WAIT.04 a pass waits for another copy's pass to end", GetTickCount64() - t >= 100 && countEv("adopt c1 forwards") == 1);
-    });
+    std::string whileHeld = "?";
+    passBehindTheLock([&] { whileHeld = events(); });
+    check("WAIT.04 a pass waits for another copy's pass to end", whileHeld.empty() && countEv("adopt c1 forwards") == 1, whileHeld);
     check("WAIT.04 ...and says nothing of it", logged("take-over lock could not be had") == 0);
     reset();
     started(1);
-    withLockHeld(3000, false, [] {
-        Land::RetireEarlierCopies();
-        check("WAIT.05 a pass that waited too long runs without the lock, and says so",
-              countEv("adopt c1 forwards") == 1 && logged("take-over lock could not be had", 'W') == 1, logText());
-    });
+    passBehindTheLock([] { std::ignore = Land::BeginYield(g_c[4].h); });
+    check("OVER.03 taken over while waiting for the pass lock: nothing is retired", events().empty(), events());
     reset();
     started(1);
-    withLockHeld(1, true, [] { Sleep(50); });
+    passBehindTheLock([] { started(4); });
+    check("OVER.04 a later copy that started meanwhile serves this process: nothing is retired",
+          events().empty() && logged("a copy loaded after this one has started (", 'I') == 1, events());
+    reset();
+    started(1);
+    Land::kTestRetireWaitMs = 100;
+    withLockHeld(false, [](const std::function<void()>&) {
+        Land::RetireEarlierCopies();
+    });
+    waitFor([] { return !Land::RetireInFlight(); }, kLongWaitMs);
+    check("WAIT.05 a pass that waited too long runs without the lock, and says so",
+          countEv("adopt c1 forwards") == 1 && logged("take-over lock could not be had", 'W') == 1, logText());
+    reset();
+    started(1);
+    withLockHeld(true, [](const std::function<void()>&) {});
     Land::RetireEarlierCopies();
     check("WAIT.06 a lock whose holder died is taken", countEv("adopt c1 forwards") == 1 && logged("take-over lock could not be had") == 0);
     bool free = false;
@@ -581,20 +635,70 @@ static void Blocks_Overtaken() {
 
     reset();
     started(1);
-    HANDLE m = CreateMutexW(nullptr, FALSE, passLockName().c_str());
-    std::atomic<bool> held{false};
-    std::thread other([&] {
-        WaitForSingleObject(m, INFINITE);
-        held.store(true);
-        Sleep(100);
-        std::ignore = Land::BeginYield(g_c[4].h);
-        ReleaseMutex(m);
-    });
-    waitFor([&] { return held.load(); }, 2000);
+    const int asks = g_mutexAsks.load();
+    std::ignore = Land::BeginYield(g_c[4].h);
     Land::RetireEarlierCopies();
-    other.join();
-    CloseHandle(m);
-    check("OVER.03 taken over while waiting for the pass lock: nothing is retired", events().empty(), events());
+    check("OVER.05 a copy being taken over does not queue for the pass lock", g_mutexAsks.load() == asks);
+
+    // Taken over while it still asks the earlier copy for its actors, 120 s at most: the copy taking over may serve that
+    // mailbox already, so nothing here touches it.
+    reset();
+    started(2);
+    g_c[2].con->current = Mimic::MAILBOX_CONTRACT + 1;
+    std::atomic<bool> askedOnce{false};
+    g_c[2].yield = [](HMODULE) { return static_cast<int32_t>(Land::YIELD_ALREADY); };
+    g_c[2].hidden = [&](uint64_t*, int32_t) { askedOnce.store(true); return -1; };
+    std::thread later([&] {
+        waitFor([&] { return askedOnce.load(); }, kLongWaitMs);
+        std::ignore = Land::BeginYield(g_c[4].h);
+    });
+    Land::RetireEarlierCopies();
+    later.join();
+    check("OVER.06 taken over while asking for the actors: the asking ends, and the mailbox stays as it is",
+          !Land::RetireInFlight() && countEv("adopt c2 forwards") == 0 && g_c[2].box->initState == Mimic::INIT_READY
+          && g_c[2].con->magic == Mimic::MAILBOX_CONTRACT_MAGIC, events() + logText());
+
+    // The state is read under the start lock the yield takes.
+    reset();
+    started(1);
+    std::thread pass;
+    {
+        const auto start = Land::LockStart();
+        pass = std::thread([] { Land::RetireEarlierCopies(); });
+        waitFor([] { return countEv("yield c1 to c3") == 1; }, kLongWaitMs);
+        Sleep(100);
+        Land::s_successor.store(g_c[4].h);
+        Land::s_state.store(static_cast<int32_t>(Land::YieldState::Yielding));
+    }
+    pass.join();
+    check("OVER.07 taken over while waiting to ask for the actors: they stay with the earlier copy", countEv("hidden c1") == 0, events());
+
+    // A build without the yield says IDLE once it is shut down, which the copy taking over would read as not started.
+    const auto oldCopyOvertaken = [](bool handedOver, int32_t leaves) {
+        reset();
+        started(1);
+        hide(1, {"UE5_YieldToLaterCopy", "UE5_HandOverHiddenActors"});
+        g_c[1].shutdown = [=] {
+            g_c[1].box->initState = leaves;
+            if (Land::BeginYield(g_c[4].h) == Land::YIELD_DONE && handedOver) Land::FinishYield();
+        };
+        Land::RetireEarlierCopies();
+    };
+    oldCopyOvertaken(false, Mimic::INIT_IDLE);
+    check("OVER.08 taken over while an old build shuts down: its mailbox says SKIPPED, for the copy taking over to find",
+          countEv("adopt c1 alone") == 0 && g_c[1].box->initState == Mimic::INIT_SKIPPED && g_c[1].con->magic != 0,
+          num(g_c[1].box->initState));
+    Land::TestReset();
+    g_hDllModule = g_c[4].h;
+    clearRecords();
+    Land::RetireEarlierCopies();
+    check("OVER.08 ...and it does", countEv("adopt c1 alone") == 1 && countEv("adopt c3 forwards") == 1, events());
+    oldCopyOvertaken(true, Mimic::INIT_IDLE);
+    check("OVER.09 once this copy has handed over, that copy's pass is past it: the mailbox refuses a script",
+          countEv("adopt c1 alone") == 0 && g_c[1].box->initState == Mimic::INIT_SKIPPED && g_c[1].con->magic == 0,
+          num(g_c[1].box->initState));
+    oldCopyOvertaken(false, Mimic::INIT_RUNNING);
+    check("OVER.10 one started again on its own is left to itself", g_c[1].box->initState == Mimic::INIT_RUNNING && g_c[1].con->magic != 0);
 }
 
 // ══ the earlier copy's mailbox ═══════════════════════════════════════════════════════════════════════════════════
@@ -615,6 +719,10 @@ static void Blocks_Mailbox() {
     check("BOX.01 ...it is not adopted", countEv("adopt c1 forwards") == 0);
     refusedBox("BOX.02 nor one from before this layout", [] { g_c[1].con->current = Mimic::MAILBOX_LAYOUT_SINCE - 1; });
     check("BOX.02 ...it is not adopted", countEv("adopt c1 forwards") == 0);
+    refusedBox("BOX.02 ...from a build that cannot forward either, whose IDLE would have a script start it again", [] {
+        g_c[1].con->current = Mimic::MAILBOX_LAYOUT_SINCE - 1;
+        hide(1, {"UE5_YieldToLaterCopy", "UE5_HandOverHiddenActors"});
+    });
     refusedBox("BOX.03 nor one that accepts scripts this copy does not", [] { g_c[1].con->minimum = Mimic::MAILBOX_CONTRACT_MIN - 1; });
     check("BOX.03 ...it is not adopted", countEv("adopt c1 forwards") == 0);
     refusedBox("BOX.04 a mailbox this copy has no slot for says the same", [] { g_adoptOk = false; });
@@ -634,25 +742,28 @@ static void Blocks_Mailbox() {
     check("BOX.06 a mailbox that cannot be written is said to be so",
           logged("SKIPPED (the write FAILED)", 'W') == 1 && logged("its contract block could not be cleared", 'W') == 1, logText());
 
-    reset();
-    started(1);
-    hide(1, {"UE5_YieldToLaterCopy"});
-    g_c[1].shutdown = [] { g_c[1].box->initState = Mimic::INIT_RUNNING; };
-    Land::RetireEarlierCopies();
-    check("BOX.07 an old copy started again on its own serves its mailbox itself",
-          countEv("adopt c1 alone") == 0 && g_c[1].box->initState == Mimic::INIT_RUNNING && g_c[1].con->magic != 0
-          && logged("was started again on its own (initState 1)", 'W') == 1, events() + logText());
+    for (const int32_t st : {Mimic::INIT_RUNNING, Mimic::INIT_READY, Mimic::INIT_FAILED, Mimic::INIT_SKIPPED}) {
+        reset();
+        started(1);
+        hide(1, {"UE5_YieldToLaterCopy"});
+        g_c[1].shutdown = [st] { g_c[1].box->initState = st; };
+        Land::RetireEarlierCopies();
+        check("BOX.07 an old copy started again on its own serves its mailbox itself",
+              countEv("adopt c1 alone") == 0 && g_c[1].box->initState == st && g_c[1].con->magic != 0
+              && logged("was started again on its own (initState " + num(st) + ")", 'W') == 1, events() + logText());
+    }
 }
 
 // ══ the actors See-through left hidden ═══════════════════════════════════════════════════════════════════════════
 static void Blocks_Hidden() {
     uint64_t next = 1;
-    int rounds = 0;
+    int rounds = 0, unlocked = 0;
     const auto give = [&](std::vector<int32_t> sizes) {
         reset();
         started(1);
-        next = 1; rounds = 0;
-        g_c[1].hidden = [&next, &rounds, sizes](uint64_t* out, int32_t cap) {
+        next = 1; rounds = 0; unlocked = 0;
+        g_c[1].hidden = [&next, &rounds, &unlocked, sizes](uint64_t* out, int32_t cap) {
+            unlocked += !startLockTaken();
             const int32_t n = rounds < static_cast<int>(sizes.size()) ? sizes[rounds] : 0;
             ++rounds;
             for (int32_t i = 0; i < n && i < cap; ++i) out[i] = next++;
@@ -668,7 +779,7 @@ static void Blocks_Hidden() {
     constexpr int32_t B = Grimoire::LAND_HIDDEN_BATCH;
     give({B, B, 10});
     check("HIDE.01 every batch is taken, up to the first that is not full", all(2 * B + 10) && rounds == 3, num(g_leftovers.size()));
-    check("HIDE.01 ...under the start lock", g_startLockHeld.load());
+    check("HIDE.01 ...asked for and adopted under the start lock", g_startLockHeld.load() && unlocked == 0, num(unlocked));
     check("HIDE.01 ...and the log counts them", logged("left " + num(2 * B + 10) + " actor(s) hidden", 'W') == 1, logText());
     check("HIDE.01 ...the lock is free again", !startLockTaken());
     give({B});
@@ -686,20 +797,24 @@ static void Blocks_Hidden() {
     reset();
     started(1);
     g_c[1].hidden = [](uint64_t*, int32_t) { return -1; };
+    Land::kTestRetireWaitMs = 300;
+    const ULONGLONG since = GetTickCount64();
     Land::RetireEarlierCopies();   // returns after the retire wait; the poll runs on
     check("HIDE.07 setup: still asking", Land::RetireInFlight());
+    Grimoire::LAND_TEST_HIDDEN_WAIT_MS = 1;
     check("HIDE.07 a copy that never hands over is given up on, and its mailbox taken",
-          waitFor([] { return !Land::RetireInFlight(); }, 3000) && logged("had not handed over after", 'W') == 1
+          waitFor([] { return !Land::RetireInFlight(); }, kLongWaitMs) && logged("had not handed over after", 'W') == 1
           && countEv("adopt c1 forwards") == 1 && countEv("expect") == 1, logText());
     const int asks = countEv("hidden c1");
-    check("HIDE.07 ...asked at the poll's own pace", asks > 5 && asks <= 32, num(asks));
+    check("HIDE.07 ...asked again and again, at the poll's own pace", asks >= 2
+          && asks <= static_cast<int>((GetTickCount64() - since) / 10) + 2, num(asks));
 
     reset();
     started(1);
     g_c[1].hidden = [](uint64_t*, int32_t) { Tot::RequestShutdown(); return -1; };
     const ULONGLONG t0 = GetTickCount64();
     Land::RetireEarlierCopies();
-    check("HIDE.08 a shutdown of this copy ends the asking", countEv("hidden c1") == 1 && GetTickCount64() - t0 < 350
+    check("HIDE.08 a shutdown of this copy ends the asking", countEv("hidden c1") == 1 && GetTickCount64() - t0 < kLongWaitMs / 2
           && !Land::RetireInFlight(), num(countEv("hidden c1")));
 }
 
@@ -766,6 +881,19 @@ static void Blocks_Yield() {
     }
     t.join();
     check("YIELD.09 ...then goes on", done.load() && Land::State() == Land::YieldState::Yielding);
+
+    reset();
+    int32_t reply[2] = {-1, -1};
+    std::thread two[2];
+    {
+        const auto start = Land::LockStart();
+        for (int i = 0; i < 2; ++i) two[i] = std::thread([&, i] { reply[i] = Land::BeginYield(g_c[4 + i].h); });
+        Sleep(100);
+    }
+    for (std::thread& x : two) x.join();
+    const int won = reply[0] == Land::YIELD_DONE ? 0 : 1;
+    check("YIELD.10 of two copies that ask at once one is told done, and the exports go there", reply[won] == Land::YIELD_DONE
+          && reply[1 - won] == Land::YIELD_ALREADY && Land::s_successor.load() == g_c[4 + won].h, num(reply[0]) + "/" + num(reply[1]));
 }
 
 int main() {

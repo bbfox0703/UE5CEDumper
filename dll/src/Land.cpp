@@ -308,6 +308,13 @@ bool AnyCopyToRetire() {
     return false;
 }
 
+bool LaterCopyServes() {
+    const auto copies = CopiesInLoadOrder();
+    const int own = IndexOf(copies, g_hDllModule);
+    HMODULE later = nullptr;
+    return own >= 0 && LaterCopyStarted(copies, own, later);
+}
+
 void RetireEarlierCopies() {
     if (RefusesStart(State())) return;
     const PassLock passLock;

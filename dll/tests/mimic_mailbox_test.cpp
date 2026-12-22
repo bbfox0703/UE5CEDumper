@@ -50,6 +50,10 @@ void Summary(const char*, ...) {}
 void MimicSleep(DWORD ms);
 #define Sleep MimicSleep
 #include "../src/Mimic.cpp"  // NOLINT -- see "WHY IT #includes THE .cpp" above
+
+// Whether a copy of the dumper loaded after this one has started (Land.cpp is land_handoff_test's).
+static bool g_laterCopyServes = false;
+namespace Land { bool LaterCopyServes() { return g_laterCopyServes; } }
 #undef Sleep
 static std::function<void()> g_onSleep;
 static int g_sleeps = 0;
@@ -1742,6 +1746,22 @@ int main() {
         check("LIFECYCLE unload ⭐: a stop that does not hand over clears this copy's mailbox, and says IDLE where the "
               "owner forwards -- a revival reaches this copy -- SKIPPED where it cannot", cleared
               && fwd.initState == Mimic::INIT_IDLE && old.initState == Mimic::INIT_SKIPPED, num(fwd.initState));
+
+        // Stopped, then a later copy took over from the owner that cannot forward, then this copy was started again.
+        g_laterCopyServes = true;
+        Mimic::StartThread();
+        post(old, Mimic::CMD_OFFSETS_VERDICT);
+        post(fwd, Mimic::CMD_OFFSETS_VERDICT);
+        const bool fwdStill = waitFor([&] { return Answered(fwd); });
+        Sleep(50);
+        const bool oldLeft = old.cmd == Mimic::CMD_OFFSETS_VERDICT;
+        Mimic::StopThread(true);
+        g_laterCopyServes = false;
+        check("LIFECYCLE revived beside a later copy ⭐: the mailbox of an owner that cannot forward is that copy's now, one "
+              "poller to a mailbox; a forwarding owner's is still served here", fwdStill && oldLeft
+              && old.initState == Mimic::INIT_SKIPPED);
+        old.cmd = 0;
+        check("LIFECYCLE ...and its slot can be taken again", Mimic::AdoptMailbox(&old, false));
 
         memset(&mb, 0x5D, sizeof mb);
         Mimic::StopThread(true);
