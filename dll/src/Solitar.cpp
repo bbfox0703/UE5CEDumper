@@ -375,6 +375,7 @@ int32_t SetGodMode(bool on) {
     // released before the start/stop — the worker locks s_mutex per tick, so joining
     // under it would deadlock.
     std::lock_guard<std::mutex> wlk(s_workerMutex);
+    if (on && Tot::ShutdownRequested()) return PR_ERR_NOT_INIT;   // nothing would hold it, nor put it back
     int32_t rc;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
@@ -454,6 +455,16 @@ void StopWorker() {
     StopWorkerLocked();
 }
 
-void Shutdown() { StopWorker(); }
+void Shutdown() {
+    std::lock_guard<std::mutex> wlk(s_workerMutex);
+    StopWorkerLocked();
+    std::lock_guard<std::mutex> lk(s_mutex);
+    if (!s_wantGod.load()) return;
+    s_wantGod.store(false);
+    const Tot::CancelContextScope restoring(Routine::RestoreAtShutdown());
+    if (!Routine::MayRestoreAtShutdown("GodMode")) return;
+    const int32_t rc = ApplyGodNowLocked(/*verbose=*/true);
+    LOG_INFO("GodMode: OFF for the shutdown -> rc=%d", rc);
+}
 
 } // namespace Solitar

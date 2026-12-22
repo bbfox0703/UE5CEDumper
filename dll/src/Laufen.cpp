@@ -326,6 +326,51 @@ void ApplyGravDirLocked(const Ctx& c, bool* drifted) {
     }
 }
 
+// Ends one knob's hold, whether or not it could be put back; `restore` false writes nothing (caller holds s_mutex).
+void ReleaseKnobLocked(int knobId, bool restore) {
+    KnobState& k = s_knobs[knobId];
+    Ctx c;
+    if (k.active && restore && ResolveCtx(c) == MR_OK) {
+        FieldLoc f;
+        // Best-effort restore. A failed write still ends the hold, and the reset still answers MR_OK: MR_ERR_WRITE (-10)
+        // means "the override is held" to every caller, and after a reset it is not. The reply's
+        // current-against-base shows what the field holds; the log says the restore did not land.
+        // The base belongs to the pawn it was read from. A pawn the worker has not met yet (a respawn inside
+        // one tick) was never written; the old pawn is not written either, since it may already be freed.
+        // [LAUFEN-VALUE-FIELD-OWNERGAP]
+        if (c.pawn != k.capturedPawn)
+            LOG_INFO("Movement: reset knob %d -- the pawn changed before the worker reached it; the new "
+                     "one was never written, so nothing is restored", knobId);
+        else if (ResolveField(c, knobId, f) && !WriteFloatAt(f.addr, f.size, k.base))
+            LOG_WARN("Movement: reset knob %d -- the restore write of base %.3f FAILED at 0x%llX; the "
+                     "field may still hold the multiplied value, and nothing re-asserts it now",
+                     knobId, k.base, (unsigned long long)f.addr);
+    }
+    k.active = false;
+    k.multiplier = 1.0;
+    k.capturedPawn = 0;
+}
+
+// The same for the gravity direction.
+void ReleaseGravDirLocked(bool restore) {
+    Ctx c;
+    if (s_gravDir.active && restore && ResolveCtx(c) == MR_OK) {
+        uintptr_t addr = 0; int32_t size = 0;
+        if (c.pawn != s_gravDir.capturedPawn) {
+            LOG_INFO("Movement: gravity dir reset -- the pawn changed before the worker reached it; "
+                     "nothing is restored");
+        } else if (ResolveGravDirField(c, addr, size)) {
+            double base[3] = { s_gravDir.baseX, s_gravDir.baseY, s_gravDir.baseZ };
+            if (!WriteVec3At(addr, size, base))
+                LOG_WARN("Movement: gravity dir reset -- the restore write FAILED at 0x%llX; the vector "
+                         "may still be the modified one, and nothing re-asserts it now",
+                         (unsigned long long)addr);
+        }
+    }
+    s_gravDir.active = false;
+    s_gravDir.capturedPawn = 0;
+}
+
 // Fill a GravDirInfo for the UI from the live CMC + stored desired state.
 void FillGravDirLocked(const Ctx& c, GravDirInfo& info) {
     info.active = s_gravDir.active;
@@ -457,6 +502,7 @@ int32_t SetMultiplier(int32_t knobId, double multiplier) {
     // Hold s_workerMutex across the whole mutate+StartWorker decision:
     // lock order s_workerMutex (outer) → s_mutex (inner).
     std::lock_guard<std::mutex> wlk(s_workerMutex);
+    if (Tot::ShutdownRequested()) return MR_ERR_NOT_INIT;   // nothing would hold it, nor put it back
     int32_t rc = MR_OK;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
@@ -507,29 +553,7 @@ int32_t ResetKnob(int32_t knobId) {
     bool anyActive;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
-        KnobState& k = s_knobs[knobId];
-        if (k.active) {
-            Ctx c;
-            if (ResolveCtx(c) == MR_OK) {
-                FieldLoc f;
-                // Best-effort restore. A failed write still ends the hold and still returns MR_OK: MR_ERR_WRITE (-10)
-                // means "the override is held" to every caller, and after a reset it is not. The reply's
-                // current-against-base shows what the field holds; the log says the restore did not land.
-                // The base belongs to the pawn it was read from. A pawn the worker has not met yet (a respawn inside
-                // one tick) was never written; the old pawn is not written either, since it may already be freed.
-                // [LAUFEN-VALUE-FIELD-OWNERGAP]
-                if (c.pawn != k.capturedPawn)
-                    LOG_INFO("Movement: reset knob %d -- the pawn changed before the worker reached it; the new "
-                             "one was never written, so nothing is restored", knobId);
-                else if (ResolveField(c, knobId, f) && !WriteFloatAt(f.addr, f.size, k.base))
-                    LOG_WARN("Movement: reset knob %d -- the restore write of base %.3f FAILED at 0x%llX; the "
-                             "field may still hold the multiplied value, and nothing re-asserts it now",
-                             knobId, k.base, (unsigned long long)f.addr);
-            }
-        }
-        k.active = false;
-        k.multiplier = 1.0;
-        k.capturedPawn = 0;
+        ReleaseKnobLocked(knobId, /*restore=*/true);
         // Decide under the SAME s_mutex hold as the clear — a re-read in a second
         // scope leaves a race window in which it goes stale.
         anyActive = AnyActiveLocked();
@@ -567,6 +591,7 @@ int32_t SetGravityDirection(double x, double y, double z) {
     // Hold s_workerMutex across the mutate+StartWorker decision:
     // lock order s_workerMutex (outer) → s_mutex (inner).
     std::lock_guard<std::mutex> wlk(s_workerMutex);
+    if (Tot::ShutdownRequested()) return MR_ERR_NOT_INIT;   // as SetMultiplier
     int32_t rc = MR_OK;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
@@ -606,25 +631,7 @@ int32_t ResetGravityDirection() {
     bool anyActive;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
-        if (s_gravDir.active) {
-            Ctx c;
-            if (ResolveCtx(c) == MR_OK) {
-                uintptr_t addr = 0; int32_t size = 0;
-                if (c.pawn != s_gravDir.capturedPawn) {
-                    LOG_INFO("Movement: gravity dir reset -- the pawn changed before the worker reached it; "
-                             "nothing is restored");   // as ResetKnob explains
-                } else if (ResolveGravDirField(c, addr, size)) {
-                    double base[3] = { s_gravDir.baseX, s_gravDir.baseY, s_gravDir.baseZ };
-                    // Best-effort restore; a failure still ends the hold and returns MR_OK, as ResetKnob explains.
-                    if (!WriteVec3At(addr, size, base))
-                        LOG_WARN("Movement: gravity dir reset -- the restore write FAILED at 0x%llX; the vector "
-                                 "may still be the modified one, and nothing re-asserts it now",
-                                 (unsigned long long)addr);
-                }
-            }
-        }
-        s_gravDir.active = false;
-        s_gravDir.capturedPawn = 0;
+        ReleaseGravDirLocked(/*restore=*/true);
         anyActive = AnyActiveLocked();   // decide under the same s_mutex hold
     }
     if (!anyActive) StopWorkerLocked();
@@ -652,6 +659,16 @@ void StopWorker() {
     StopWorkerLocked();
 }
 
-void Shutdown() { StopWorker(); }
+void Shutdown() {
+    std::lock_guard<std::mutex> wlk(s_workerMutex);
+    StopWorkerLocked();
+    std::lock_guard<std::mutex> lk(s_mutex);
+    if (!AnyActiveLocked()) return;
+    const Tot::CancelContextScope restoring(Routine::RestoreAtShutdown());
+    const bool restore = Routine::MayRestoreAtShutdown("Movement");
+    for (int i = 0; i < KNOB_COUNT; ++i) ReleaseKnobLocked(i, restore);
+    ReleaseGravDirLocked(restore);
+    LOG_INFO("Movement: every hold ended for the shutdown");
+}
 
 } // namespace Laufen

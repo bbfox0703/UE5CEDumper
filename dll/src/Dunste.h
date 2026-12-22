@@ -145,12 +145,11 @@ int32_t GetStatus(FlyStatus& out);
 // True when fly is currently engaged (cheap, for the UI badge).
 bool IsActive();
 
-// Stop and join the fly worker. Idempotent. Called by SetEnabled(false) and
-// from UE5_Shutdown() before the DLL unloads.
+// Stop and join the fly worker and a waiting collision restore; Fly stays active, un-asserted. Idempotent.
 void StopWorker();
 
 // The DLL is shutting down, or its pipe server is: ends Fly as its own OFF would, puts back what it wrote, and joins
-// the worker. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+// the worker. A pawn whose collision cannot come back is left hovering rather than dropped through the level. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
 void Shutdown();
 
 } // namespace Dunste

@@ -180,8 +180,7 @@ int32_t GetActorBool(uintptr_t obj, uintptr_t classAddr, const char* propName);
 // ProtectResult when the pawn can't be resolved.
 int32_t ResolveProtectBits(std::vector<ProtectBit>& out);
 
-// Stop and join the re-assert worker. Idempotent. Called by SetGodMode(false)
-// and from UE5_Shutdown() before the DLL unloads.
+// Stop and join the re-assert worker; god mode stays wanted, un-asserted. Idempotent.
 void StopWorker();
 
 // The DLL is shutting down, or its pipe server is: ends god mode as its own OFF would, puts back what it wrote, and joins

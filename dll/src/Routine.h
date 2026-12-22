@@ -167,6 +167,27 @@ inline void ReassertLoop(const char* tag, int periodMs,
 }
 
 // ============================================================
+// What a shutdown's restore of a hold runs under. [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+// ============================================================
+
+// The cancel context of a shutdown's restore: its reads are cut neither by a client that left nor by the shutdown.
+inline Tot::CancelContext RestoreAtShutdown() { return Tot::CancelContext{ nullptr, true, true }; }
+
+// May a shutdown's restore resolve and write now? Waits up to SHUTDOWN_SETTLE_WAIT_MS for an init or an apply_rescan to
+// end, for the reason ReassertLoop skips its ticks during one. False: write nothing, and end the hold all the same.
+inline bool MayRestoreAtShutdown(const char* tag) {
+    for (int waited = 0; ::g_initInProgress.load(std::memory_order_acquire); waited += Grimoire::WORKER_SLEEP_SLICE_MS) {
+        if (waited >= Grimoire::SHUTDOWN_SETTLE_WAIT_MS) {
+            LOG_WARN("%s: shutdown while a scan is still moving the offsets -- what is held ends, but its values are not "
+                     "restored in the game", tag);
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(Grimoire::WORKER_SLEEP_SLICE_MS));
+    }
+    return true;
+}
+
+// ============================================================
 // SingleFlightJob — one background job at a time, started by whichever client asks first.
 // ============================================================
 // [PIPE-PER-PROCESS-2026-11-06] trigger_scan and rescan each start a background job, and a pipe with six

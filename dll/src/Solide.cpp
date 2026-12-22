@@ -393,13 +393,14 @@ bool RestoreInstance(const Job& job, uintptr_t obj, const Original& o) {
 // field of it -- then the last of them to end does it. By the job's own list, not a pool walk: spawns that took lower
 // GObjects indices since can have pushed an object it held out of the pool's first N, and one missed here keeps the
 // forced value for good. The caller removes the job.
-void ReleaseJobLocked(Job& job) {
+// `restore` false writes nothing, and forgets the originals all the same.
+void ReleaseJobLocked(Job& job, bool restore = true) {
     auto& originals = s_originals[job.fieldKey];
     int32_t failed = 0;
     for (const auto& [obj, owner] : job.owners) {
         const auto o = originals.find(obj);
         if (o == originals.end() || !(o->second.place == owner.place) || HeldByAnotherLocked(job, obj, owner.place)) continue;
-        if (StillThere(obj, owner.place) && !RestoreInstance(job, obj, o->second)) ++failed;
+        if (restore && StillThere(obj, owner.place) && !RestoreInstance(job, obj, o->second)) ++failed;
         originals.erase(o);
     }
     job.owners.clear();
@@ -459,6 +460,13 @@ void ApplyJobLocked(Job& job, bool* drifted) {
 
 bool AnyJobLocked() { return !s_jobs.empty(); }
 
+void ReleaseEveryJobLocked(bool restore) {
+    while (!s_jobs.empty()) {
+        ReleaseJobLocked(s_jobs.back(), restore);
+        s_jobs.pop_back();
+    }
+}
+
 std::vector<Job>::iterator FindJobLocked(const std::string& cls, const std::string& field) {
     return std::find_if(s_jobs.begin(), s_jobs.end(), [&](const Job& j) {
         return j.className == cls && j.fieldName == field;
@@ -514,6 +522,7 @@ int32_t AddForce(const char* className, const char* fieldName, int32_t kind, dou
     if (!g_cachedGWorld) return FR_ERR_NOT_INIT;
 
     std::lock_guard<std::mutex> wlk(s_workerMutex);   // outer: s_mutex nests inside, released before the worker starts
+    if (Tot::ShutdownRequested()) return FR_ERR_NOT_INIT;   // nothing would hold it, nor put it back
     int32_t held = 0;
     int32_t refusal = 0;      // non-zero: resolved instances, refused on every one
     bool    keepArmed = true; // false only when a NEW job is dropped again below
@@ -586,10 +595,7 @@ int32_t ClearAll() {
     std::lock_guard<std::mutex> wlk(s_workerMutex);
     {
         std::lock_guard<std::mutex> lk(s_mutex);
-        while (!s_jobs.empty()) {
-            ReleaseJobLocked(s_jobs.back());
-            s_jobs.pop_back();
-        }
+        ReleaseEveryJobLocked(/*restore=*/true);
     }
     StopWorkerLocked();
     return FR_OK;
@@ -671,6 +677,14 @@ void StopWorker() {
     StopWorkerLocked();
 }
 
-void Shutdown() { StopWorker(); }
+void Shutdown() {
+    std::lock_guard<std::mutex> wlk(s_workerMutex);
+    StopWorkerLocked();
+    std::lock_guard<std::mutex> lk(s_mutex);
+    if (!AnyJobLocked()) return;
+    const Tot::CancelContextScope restoring(Routine::RestoreAtShutdown());
+    ReleaseEveryJobLocked(Routine::MayRestoreAtShutdown("Solide"));
+    LOG_INFO("Solide: every hold ended for the shutdown");
+}
 
 } // namespace Solide

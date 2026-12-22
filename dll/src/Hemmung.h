@@ -101,8 +101,8 @@ int32_t GetDilation(int32_t target, DilationInfo& out);
 // negative TimeResult.
 [[nodiscard]] int32_t ResetDilation(int32_t target);
 
-// Stop and join the re-assert worker. Idempotent. The DLL's shutdown calls it
-// before unload; ResetDilation stops the worker on its own once no lever is active.
+// Stop and join the re-assert worker; what is held stays held, un-asserted. Idempotent. ResetDilation stops the
+// worker on its own once no lever is active.
 void StopWorker();
 
 // The DLL is shutting down, or its pipe server is: ends every held lever as its own OFF would, puts back what it wrote, and joins

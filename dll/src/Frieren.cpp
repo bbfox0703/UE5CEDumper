@@ -867,20 +867,28 @@ bool UE5_Init() {
 // handingOver: a later copy of the dumper is taking over (UE5_YieldToLaterCopy). The mailbox is then left whole, since
 // that copy serves it next and a command a script wrote meanwhile must reach it intact, and says SKIPPED -- "another copy
 // serves this process" -- until that copy's state replaces it, rather than IDLE, which a CE inject script reads as parked.
+// Ends every hold that needs a worker and puts back what each wrote: none can go on without its worker, and one left
+// listed would read as held after a restart, with the forced value as the next hold's base. Tot's shutdown flag must be
+// up, so that no new one starts behind this. Each on its own: a throw while one resolves must not keep the next.
+// [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+static void ReleaseWorkerHolds() {
+    Routine::RunThreadGuarded("Shutdown: god mode",      [] { Solitar::Shutdown(); });
+    Routine::RunThreadGuarded("Shutdown: movement",      [] { Laufen::Shutdown(); });
+    Routine::RunThreadGuarded("Shutdown: time dilation", [] { Hemmung::Shutdown(); });
+    Routine::RunThreadGuarded("Shutdown: force field",   [] { Solide::Shutdown(); });
+    Routine::RunThreadGuarded("Shutdown: fly",           [] { Dunste::Shutdown(); });
+}
+
 static void ShutdownBody(bool handingOver) {
     LOG_INFO("UE5_Shutdown: Cleaning up...");
     // Enter the shutdown window up-front: (a) in-flight scans bail so the worker
-    // joins below complete fast, and (b) every module's StartWorker* refuses to
-    // (re)spawn, so a pipe/mailbox command landing between the joins and the pipe
+    // joins below complete fast, and (b) every module refuses a new hold and a new
+    // worker, so a pipe/mailbox command landing between the joins and the pipe
     // stop can't revive a just-joined worker that nothing would join again. Cleared
     // by Fern::Start (ResetShutdown) on re-enable in the same process.
     Tot::RequestShutdown();
     Mimic::StopThread(!handingOver);
-    Solitar::StopWorker();   // join the GodMode re-assert worker before unload
-    Laufen::StopWorker();    // join the movement-tuning re-assert worker before unload
-    Hemmung::StopWorker();   // join the time-dilation re-assert worker before unload
-    Solide::StopWorker();    // join the force-field hold worker before unload
-    Dunste::StopWorker();    // join the fly worker before unload
+    ReleaseWorkerHolds();   // before Stark::Shutdown: Fly gives the pawn its collision back through the game thread
     // Both OFFs below return 0 by contract (only an enable can fail), and See-through reports what it could not
     // un-hide itself (its log line and restoreAbandoned), so their results carry nothing to act on here.
     std::ignore = Schlacht::SetEnabled(false, Schlacht::kOwnerNone);  // un-hide occluders (contract) THEN join the worker; runs before Stark::Shutdown so the un-hide invokes can still dispatch. On a stalled game thread nothing can dispatch: the record is kept for the next ON -- in a hand-off, for the later copy to take ([SEETHRU-HANDOFF-LEFTOVER]) -- and the shutdown flag set above cuts the waits that would hold this call ([SHUTDOWN-SEETHRU-WAIT])
@@ -3157,6 +3165,13 @@ void UE5_StopPipeServer() {
     if (Land::RefusesStart(Land::State())) {
         LOG_INFO("UE5_StopPipeServer: this copy handed the process to a later copy of the dumper -- nothing to stop");
         return;
+    }
+    // The server's stop raises the shutdown flag, which ends every hold's worker: end the holds with them. Only when
+    // there is a server to stop -- the flag comes down again when one starts.
+    if (s_pipeServer.IsRunning()) {
+        Tot::RequestShutdown();
+        ReleaseWorkerHolds();
+        std::ignore = Schlacht::SetEnabled(false, Schlacht::kOwnerNone);   // 0 by contract; it logs what it left hidden
     }
     s_pipeServer.Stop();
 }

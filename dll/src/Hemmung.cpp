@@ -259,6 +259,30 @@ void ApplyDilLocked(int32_t target, bool* drifted) {
     }
 }
 
+// Ends one lever's hold, whether or not it could be put back; `restore` false writes nothing (caller holds s_mutex).
+void ReleaseDilLocked(int32_t target, bool restore) {
+    DilState& d = s_dils[target];
+    if (d.active && restore) {
+        DilLoc f;
+        // Best-effort restore. A failed write still ends the hold, and the reset still answers TR_OK: TR_ERR_WRITE
+        // (-10) means "the override is held" to every caller, and after a reset it is not. The reply's dilation
+        // object shows the live value; the log says the restore did not land.
+        // The base belongs to the owner it was read from. An owner the worker has not met yet (a level load or a
+        // respawn inside one tick) was never written, so it already holds the game's own value; the old owner
+        // is not written either, since it may already be freed. [HEMMUNG-VALUE-FIELD-OWNERGAP]
+        if (ResolveDilField(target, f) == TR_OK) {
+            if (f.owner != d.capturedOwner)
+                LOG_INFO("Time: reset target %d -- the owner changed before the worker reached it; the new one "
+                         "was never written, so nothing is restored", target);
+            else if (!WriteFloatAt(f.addr, f.size, d.base))
+                LOG_WARN("Time: reset target %d -- the restore write of %.3f FAILED at 0x%llX; the dilation may "
+                         "still be the held value, and nothing re-asserts it now",
+                         target, d.base, (unsigned long long)f.addr);
+        }
+    }
+    d = DilState{};
+}
+
 // Fill a DilationInfo for the UI from the live owner + stored desired state.
 void FillDilLocked(int32_t target, DilationInfo& info) {
     const DilState& d = s_dils[target];
@@ -367,6 +391,7 @@ int32_t SetDilation(int32_t target, double value) {
     // Hold s_workerMutex across the whole mutate+StartWorker decision (the same
     // discipline as Laufen): lock order s_workerMutex (outer) → s_mutex (inner).
     std::lock_guard<std::mutex> wlk(s_workerMutex);
+    if (Tot::ShutdownRequested()) return TR_ERR_NOT_INIT;   // nothing would hold it, nor put it back
     int32_t rc = TR_OK;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
@@ -413,29 +438,7 @@ int32_t ResetDilation(int32_t target) {
     bool anyActive;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
-        DilState& d = s_dils[target];
-        if (d.active) {
-            DilLoc f;
-            // Best-effort restore. A failed write still ends the hold and still returns TR_OK: TR_ERR_WRITE (-10)
-            // means "the override is held" to every caller, and after a reset it is not. The reply's dilation
-            // object shows the live value; the log says the restore did not land.
-            // The base belongs to the owner it was read from. An owner the worker has not met yet (a level load or a
-            // respawn inside one tick) was never written, so it already holds the game's own value; the old owner
-            // is not written either, since it may already be freed. [HEMMUNG-VALUE-FIELD-OWNERGAP]
-            if (ResolveDilField(target, f) == TR_OK) {
-                if (f.owner != d.capturedOwner)
-                    LOG_INFO("Time: reset target %d -- the owner changed before the worker reached it; the new one "
-                             "was never written, so nothing is restored", target);
-                else if (!WriteFloatAt(f.addr, f.size, d.base))
-                    LOG_WARN("Time: reset target %d -- the restore write of %.3f FAILED at 0x%llX; the dilation may "
-                             "still be the held value, and nothing re-asserts it now",
-                             target, d.base, (unsigned long long)f.addr);
-            }
-        }
-        d.active = false;
-        d.value = 1.0;
-        d.base = 1.0;
-        d.capturedOwner = 0;
+        ReleaseDilLocked(target, /*restore=*/true);
         anyActive = AnyActiveLocked();   // decide under the SAME s_mutex hold
     }
     // Join with s_mutex RELEASED (WorkerLoop takes s_mutex per tick) but
@@ -452,6 +455,15 @@ void StopWorker() {
     StopWorkerLocked();
 }
 
-void Shutdown() { StopWorker(); }
+void Shutdown() {
+    std::lock_guard<std::mutex> wlk(s_workerMutex);
+    StopWorkerLocked();
+    std::lock_guard<std::mutex> lk(s_mutex);
+    if (!AnyActiveLocked()) return;
+    const Tot::CancelContextScope restoring(Routine::RestoreAtShutdown());
+    const bool restore = Routine::MayRestoreAtShutdown("Time");
+    for (int i = 0; i < DIL_COUNT; ++i) ReleaseDilLocked(i, restore);
+    LOG_INFO("Time: every hold ended for the shutdown");
+}
 
 } // namespace Hemmung

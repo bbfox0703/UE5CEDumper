@@ -944,6 +944,9 @@ void AdoptLeftovers(const uint64_t* actors, int32_t n) {
 int32_t SetEnabled(bool enable, uint64_t owner) {
     // lock order: s_workerMutex (outer) → s_mutex (inner).
     std::lock_guard<std::mutex> wlk(s_workerMutex);
+    // No worker starts during a shutdown: an ON would be listed, hide nothing, and answer "already on" to every ON after
+    // a restart. [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+    if (enable && Tot::ShutdownRequested()) return STR_ERR_NOT_INIT;
     if (!enable) {
         std::lock_guard<std::mutex> lk(s_mutex);
         s_state.owners.clear();   // an explicit OFF means off, whoever else had turned it on

@@ -224,8 +224,7 @@ int32_t GetState(std::vector<ForcedFieldInfo>& out);
 int32_t FindStealthMeter(std::vector<StealthCandidate>& out, int32_t maxResults = 8,
                          Aura::RelatedObjectsStats* stats = nullptr);
 
-// Stop and join the re-assert worker. Idempotent. Called by RemoveForce/ClearAll
-// (when nothing remains) and from UE5_Shutdown() before the DLL unloads.
+// Stop and join the re-assert worker; every hold stays, un-asserted. Idempotent.
 void StopWorker();
 
 // The DLL is shutting down, or its pipe server is: ends every hold as its own OFF would, puts back what it wrote, and joins
