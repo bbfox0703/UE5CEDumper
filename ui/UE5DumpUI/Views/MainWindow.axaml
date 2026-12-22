@@ -220,7 +220,7 @@
                     </StackPanel>
                   </StackPanel>
 
-                  <!-- Copy CE Field: fabricate empty array slots (0 = off) -->
+                  <!-- Copy CE Field: fabricate empty container slots (0 = off), or by each container's own count -->
                   <StackPanel Spacing="2">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <TextBlock Text="{StaticResource str.Toolbar.Fabricate}"
@@ -233,7 +233,12 @@
                     <Slider Value="{Binding FabricateArrayCountExponent}"
                             Minimum="0" Maximum="12"
                             TickFrequency="1" IsSnapToTickEnabled="True"
+                            IsEnabled="{Binding !FabricateByLiveCount}"
                             ToolTip.Tip="{StaticResource str.Tip.Fabricate}"/>
+                    <CheckBox Content="{StaticResource str.Toolbar.FabricateByLive}"
+                              IsChecked="{Binding FabricateByLiveCount}"
+                              ToolTip.Tip="{StaticResource str.Tip.FabricateByLive}"
+                              Foreground="#CCCCCC" FontSize="12"/>
                   </StackPanel>
 
                   <!-- Preview limit -->

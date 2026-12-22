@@ -206,8 +206,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     public int FabricateArrayCount => FabricateArrayCountExponent <= 0 ? 0 : (1 << FabricateArrayCountExponent);
 
     /// <summary>Toolbar readout for the fabricate slider — "Off" at 0, the count otherwise,
-    /// plus a warning past 256 (large exports slow Cheat Engine's paste down).</summary>
-    public string FabricateArrayCountLabel => FabricateArrayCount switch
+    /// plus a warning past 256 (large exports slow Cheat Engine's paste down). By the live count the slider is not
+    /// in force, and the readout says so.</summary>
+    public string FabricateArrayCountLabel => FabricateByLiveCount ? Res.Get("str.Fabricate.ByLiveCount") : FabricateArrayCount switch
     {
         0 => "Off",
         > 256 => $"{FabricateArrayCount} ⚠ large — CE may lag",
@@ -215,7 +216,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     };
 
     /// <summary>Amber readout past 256 (use-at-your-own-risk band), default grey otherwise.</summary>
-    public Avalonia.Media.IBrush FabricateArrayCountBrush => FabricateArrayCount > 256
+    public Avalonia.Media.IBrush FabricateArrayCountBrush => !FabricateByLiveCount && FabricateArrayCount > 256
         ? Avalonia.Media.SolidColorBrush.Parse("#F4A747")
         : Avalonia.Media.SolidColorBrush.Parse("#D4D4D4");
 
@@ -475,6 +476,13 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             CeFindSkipFlatUpTo = UE5DumpUI.Helpers.NumericInput.KeepCurrentIfEmpty(value, CeFindSkipFlatUpTo);
             OnPropertyChanged();
         }
+    }
+
+    partial void OnFabricateByLiveCountChanged(bool value)
+    {
+        OnPropertyChanged(nameof(FabricateArrayCountLabel));
+        OnPropertyChanged(nameof(FabricateArrayCountBrush));
+        LiveWalker.FabricateByLiveCount = value;
     }
 
     partial void OnFabricateArrayCountExponentChanged(int value)
@@ -2540,6 +2548,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         nameof(ArrayLimitExponent), nameof(DropDownLimitExponent),
         nameof(CsxDrilldownDepth), nameof(PreviewLimit), nameof(DeepScanElemCapExponent),
         nameof(CeStringLengthExponent), nameof(CeEditableStrings), nameof(FabricateArrayCountExponent),
+        nameof(FabricateByLiveCount),
         nameof(CeFindEntries), nameof(CeFindSkipFlatUpTo),
         nameof(DumpAllObjectIndex),
     };
@@ -2681,6 +2690,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         CeFindEntries = o.Main.CeFindEntries;
         CeFindSkipFlatUpTo = Math.Clamp(o.Main.CeFindSkipFlatUpTo, 0, CeXmlExportService.CeFindSkipFlatUpToMax);
         FabricateArrayCountExponent = o.Main.FabricateArrayCountExponent;
+        FabricateByLiveCount = o.Main.FabricateByLiveCount;
 
         var lw = o.LiveWalker;
         LiveWalker.CollapseChain = lw.CollapseChain;
@@ -2852,6 +2862,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         o.Main.CeFindEntries = CeFindEntries;
         o.Main.CeFindSkipFlatUpTo = CeFindSkipFlatUpTo;
         o.Main.FabricateArrayCountExponent = FabricateArrayCountExponent;
+        o.Main.FabricateByLiveCount = FabricateByLiveCount;
 
         o.LiveWalker.CollapseChain = LiveWalker.CollapseChain;
         o.LiveWalker.DescShowOffset = LiveWalker.DescShowOffset;
