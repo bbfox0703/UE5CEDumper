@@ -974,6 +974,24 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(frieren_export_test)
     target_link_libraries(frieren_export_test PRIVATE ue5_testcore)
 
+    # ---- fern_pipe_test: the pipe server (Fern.cpp) over real pipes ---------------------------------------------------
+    # The test #includes Fern.cpp and fakes the scan, the hook and the feature modules; the pipes, the threads and the
+    # hold ledger are real. /EHa as the DLL compiles it.
+    add_executable(fern_pipe_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fern_pipe_test.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/BuildStamp.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Sense.cpp
+    )
+    target_include_directories(fern_pipe_test PRIVATE ${UE5_COMMON_INCLUDE_DIRS})
+    if(MSVC)
+        set_property(TARGET fern_pipe_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(fern_pipe_test PRIVATE /utf-8 /W3 /EHa /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(fern_pipe_test)
+    target_link_libraries(fern_pipe_test PRIVATE ue5_testcore Psapi)
+
     # ---- sense_stats_test: the diagnostics numbers (Sense.cpp) and the build's identity (BuildStamp.cpp) -------------
     add_executable(sense_stats_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/sense_stats_test.cpp)
     if(MSVC)

@@ -1399,6 +1399,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # fern_pipe_test drives the pipe server (Fern.cpp) over real pipes: its connections and their stop, who owns what a
+    # client turned on, the watches, the scan jobs, and every command that passes a request on.
+    if (-not (Invoke-CppSelfTest -TargetName "fern_pipe_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # sense_stats_test drives the numbers the UI's diagnostics show (Sense.cpp): the per-command table, the clock
     # conversion, the process sample; and reads what the DLL says it is (BuildStamp.cpp).
     if (-not (Invoke-CppSelfTest -TargetName "sense_stats_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
