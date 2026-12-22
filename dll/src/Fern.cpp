@@ -155,7 +155,12 @@ bool ParseVectorBytes(const std::string& raw, uint8_t out[Radar::VECTOR_CANON_BY
 
     double vals[3] = {0.0, 0.0, 0.0};
     try {
-        for (int i = 0; i < 3; ++i) vals[i] = std::stod(toks[static_cast<size_t>(i)]);
+        for (int i = 0; i < 3; ++i) {
+            const std::string& tok = toks[static_cast<size_t>(i)];
+            size_t used = 0;
+            vals[i] = std::stod(tok, &used);
+            if (used != tok.size()) return false;   // "4z" is no number, not a 4
+        }
     } catch (...) {
         return false;
     }
@@ -163,145 +168,19 @@ bool ParseVectorBytes(const std::string& raw, uint8_t out[Radar::VECTOR_CANON_BY
     return true;
 }
 
+// The user's text as one value of `dt`: a bool (true / false / 1 / 0, any case) or a number (Radar::BuildNumericTarget).
+// False for every other type -- a string travels as text, a vector through ParseVectorBytes, a numeric scope through
+// Radar::BuildNumericTargets -- so a caller that forgets to dispatch fails loudly.
 bool ParseValueBytes(Radar::DataType dt, const std::string& raw, uint8_t out[8],
                      Radar::RoundMode roundMode = Radar::RoundMode::Round) {
+    if (dt != Radar::DataType::Bool) return Radar::BuildNumericTarget(dt, raw, out, roundMode);
     std::memset(out, 0, 8);
-    if (raw.empty()) return false;
-
-    // Trim surrounding whitespace -- the UI's NumericTextBox sometimes
-    // ships a trailing newline.
-    size_t lo = 0, hi = raw.size();
-    while (lo < hi && std::isspace(static_cast<unsigned char>(raw[lo]))) ++lo;
-    while (hi > lo && std::isspace(static_cast<unsigned char>(raw[hi - 1]))) --hi;
-    if (lo >= hi) return false;
-    std::string s = raw.substr(lo, hi - lo);
-
-    auto isHexPrefix = [](const std::string& str) {
-        return str.size() > 2 && str[0] == '0' && (str[1] == 'x' || str[1] == 'X');
-    };
-
-    // Rounding-mode integer coercion: a fractional input (e.g.
-    // "10.9") would throw in the integer stoll/stoull paths below. For an integer
-    // type, reduce it to the displayed integer via the mode (Round 10.9->11,
-    // Trunc->10, Ceil->11) and rewrite `s` to that integer string — the per-type
-    // switch then range-checks it normally. Mirrors BuildNumericTargets so the
-    // concrete-width and meta paths coerce identically. Hex + clean integers are
-    // left untouched; float/double/bool keep their own parse.
-    const bool isIntType =
-        dt == Radar::DataType::Int8   || dt == Radar::DataType::Int16  ||
-        dt == Radar::DataType::Int32  || dt == Radar::DataType::Int64  ||
-        dt == Radar::DataType::UInt8  || dt == Radar::DataType::UInt16 ||
-        dt == Radar::DataType::UInt32 || dt == Radar::DataType::UInt64;
-    if (isIntType && !isHexPrefix(s)) {
-        bool cleanInt = false;
-        try { size_t pos = 0; (void)std::stoll(s, &pos, 0); cleanInt = (pos == s.size()); } catch (...) {}
-        if (!cleanInt) {
-            try {
-                size_t pos = 0;
-                double dv = std::stod(s, &pos);
-                if (pos == s.size()) {
-                    char nb[40];
-                    std::snprintf(nb, sizeof(nb), "%.0f", Radar::ReduceRounded(dv, roundMode));
-                    s = nb;
-                }
-            } catch (...) {}
-        }
-    }
-
-    try {
-        switch (dt) {
-            case Radar::DataType::Int8: {
-                long long v = std::stoll(s, nullptr, 0);
-                if (v < INT8_MIN || v > INT8_MAX) return false;
-                int8_t t = static_cast<int8_t>(v);
-                std::memcpy(out, &t, 1);
-                return true;
-            }
-            case Radar::DataType::Int16: {
-                long long v = std::stoll(s, nullptr, 0);
-                if (v < INT16_MIN || v > INT16_MAX) return false;
-                int16_t t = static_cast<int16_t>(v);
-                std::memcpy(out, &t, 2);
-                return true;
-            }
-            case Radar::DataType::Int32: {
-                long long v = std::stoll(s, nullptr, 0);
-                if (v < INT32_MIN || v > INT32_MAX) return false;
-                int32_t t = static_cast<int32_t>(v);
-                std::memcpy(out, &t, 4);
-                return true;
-            }
-            case Radar::DataType::Int64: {
-                long long v = std::stoll(s, nullptr, 0);
-                int64_t t = static_cast<int64_t>(v);
-                std::memcpy(out, &t, 8);
-                return true;
-            }
-            case Radar::DataType::UInt8: {
-                unsigned long long v = std::stoull(s, nullptr, isHexPrefix(s) ? 16 : 0);
-                if (v > UINT8_MAX) return false;
-                uint8_t t = static_cast<uint8_t>(v);
-                std::memcpy(out, &t, 1);
-                return true;
-            }
-            case Radar::DataType::UInt16: {
-                unsigned long long v = std::stoull(s, nullptr, isHexPrefix(s) ? 16 : 0);
-                if (v > UINT16_MAX) return false;
-                uint16_t t = static_cast<uint16_t>(v);
-                std::memcpy(out, &t, 2);
-                return true;
-            }
-            case Radar::DataType::UInt32: {
-                unsigned long long v = std::stoull(s, nullptr, isHexPrefix(s) ? 16 : 0);
-                if (v > UINT32_MAX) return false;
-                uint32_t t = static_cast<uint32_t>(v);
-                std::memcpy(out, &t, 4);
-                return true;
-            }
-            case Radar::DataType::UInt64: {
-                unsigned long long v = std::stoull(s, nullptr, isHexPrefix(s) ? 16 : 0);
-                uint64_t t = static_cast<uint64_t>(v);
-                std::memcpy(out, &t, 8);
-                return true;
-            }
-            case Radar::DataType::Float: {
-                float t = std::stof(s);
-                std::memcpy(out, &t, 4);
-                return true;
-            }
-            case Radar::DataType::Double: {
-                double t = std::stod(s);
-                std::memcpy(out, &t, 8);
-                return true;
-            }
-            case Radar::DataType::Bool: {
-                // Accept: true / false / 1 / 0 (case insensitive)
-                std::string lower = s;
-                for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                if (lower == "true"  || lower == "1") { out[0] = 1; return true; }
-                if (lower == "false" || lower == "0") { out[0] = 0; return true; }
-                return false;
-            }
-            // String types pass through targetString separately; the
-            // byte path is unused. Vector types use ParseVectorBytes
-            // into a 12-byte buffer. Fall through to false so a caller
-            // that forgets to dispatch fails loudly.
-            case Radar::DataType::FString:
-            case Radar::DataType::FName:
-            case Radar::DataType::FText:
-            case Radar::DataType::FVector:
-            case Radar::DataType::FRotator:
-            case Radar::DataType::FTransform:
-            // Multi-numeric meta types are parsed via BuildNumericTargets,
-            // not this single-width helper. Fail loudly if misrouted.
-            case Radar::DataType::NumericNoByte:
-            case Radar::DataType::NumericAll:
-                return false;
-        }
-    } catch (...) {
-        return false;
-    }
-    return false;
+    const size_t from = raw.find_first_not_of(" \t\r\n\f\v");   // the UI's box can ship a trailing newline
+    std::string word = from == std::string::npos ? std::string()
+                                                 : raw.substr(from, raw.find_last_not_of(" \t\r\n\f\v") - from + 1);
+    for (char& c : word) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (word == "true" || word == "1") { out[0] = 1; return true; }
+    return word == "false" || word == "0";
 }
 
 // Top-N cap for the class-noise histogram on the wire (begin/refine responses).
@@ -2933,6 +2812,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             int offset = request.value("offset", 0);
             int limit  = request.value("limit", 200);
             int total  = Aura::GetCount();
+            if (offset < 0) offset = 0;
             // Opt-in per-object full path (Ubel::GetFullName). Gated behind
             // include_path so the hot Object Tree paginate stays lean — a path
             // string per object costs ~19 MB over 486K objects, so a caller asks
@@ -2943,7 +2823,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             bool includeIndex = request.value("include_index", false);
 
             json objects = json::array();
-            int end = (std::min)(offset + limit, total);
+            const int end = Grimoire::PageEnd(offset, limit, total);
 
             for (int i = offset; i < end; ++i) {
                 uintptr_t obj = Aura::GetByIndex(i);
@@ -3349,12 +3229,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             }
             std::vector<uintptr_t> addrs;
             addrs.reserve(request["addrs"].size());
-            for (const auto& a : request["addrs"]) {
-                if (a.is_string()) {
-                    auto s = a.get<std::string>();
-                    if (!s.empty()) addrs.push_back(Renge::StrToAddr(s));
-                }
-            }
+            // The reply is read by position, so an entry that is no address keeps its place as an empty class.
+            for (const auto& a : request["addrs"])
+                addrs.push_back(a.is_string() ? Renge::StrToAddr(a.get<std::string>()) : 0);
 
             auto results = Aura::WalkClassesBatch(addrs);
 
@@ -3382,8 +3259,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             for (int i = 0; i < total; ++i) {
                 if ((i & 0xFFF) == 0 && Tot::Requested()) {
                     Sein::Warn("PIPE:cmd", "list_enums: aborted (client gone / shutdown) "
-                               "-- returning %d of %d scanned, marked truncated",
-                               static_cast<int>(enums.size()), total);
+                               "-- returning %d enums from %d of %d objects, marked truncated",
+                               static_cast<int>(enums.size()), i, total);
                     truncated = true;
                     break;  // return partial result
                 }
@@ -3666,7 +3543,10 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 }
                 uintptr_t ca = 0;
                 std::string cas = item.value("class_addr", "");
-                if (!cas.empty()) Renge::TryStrToAddr(cas, ca);
+                if (!cas.empty() && !Renge::TryStrToAddr(cas, ca)) {   // refused, as walk_instance refuses it
+                    arr.push_back(json::object());
+                    continue;
+                }
 
                 auto r = Ubel::WalkInstance(a, ca,
                                             item.value("array_limit",   defArrayLimit),
@@ -3786,7 +3666,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string addrStr = request.value("addr", "");
             uintptr_t worldAddr = 0;
             if (!addrStr.empty()) {
-                worldAddr = Renge::StrToAddr(addrStr);
+                if (!Renge::TryStrToAddr(addrStr, worldAddr))
+                    return Renge::MakeError(id, "Invalid addr (not a hex number): " + addrStr).dump();
             } else {
                 // g_cachedGWorld is &GWorld (address of the global pointer variable).
                 // Must dereference to get the actual UWorld* value.
@@ -4222,7 +4103,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             }
 
             bool gameOnly = request.value("game_only", true);
-            int limit = request.value("limit", 200);
+            int limit = std::clamp(request.value("limit", 200), 1, 50000);   // per query; search_properties' own range
 
             std::vector<std::string> typeFilter;
             if (request.contains("types") && request["types"].is_array()) {
@@ -4312,7 +4193,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string valStr = request.value("value", "");
             std::string val2Str = request.value("value2", "");
             bool gameOnly = request.value("game_only", true);
-            int  maxResults = request.value("max_results", 50000);
+            int  maxResults = (std::max)(1, request.value("max_results", 50000));
             // Displayed-integer rounding mode: Float/Double values are reduced to
             // the integer the game shows before comparing; integer types only
             // consult it to coerce a fractional target/bound. Default Round
@@ -4692,7 +4573,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     filteredCount = static_cast<int>(order.size());
                     dtName        = Radar::NameOf(sess.dt);
                     const int begin = (std::min)(offset, filteredCount);
-                    const int end   = (std::min)(offset + limit, filteredCount);
+                    const int end   = Grimoire::PageEnd(begin, limit, filteredCount);
                     for (int i = begin; i < end; ++i) {
                         const uint32_t ci = order[i];
                         candidates.push_back(CandidateToJson(
@@ -4721,7 +4602,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // of OBJECT-level candidates (nested per-slot matches). ===
         if (cmd == Renge::CMD_BEGIN_GROUP_SCAN) {
             bool gameOnly  = request.value("game_only", true);
-            int  maxResults = request.value("max_results", 50000);
+            int  maxResults = (std::max)(1, request.value("max_results", 50000));
             int  pageSize   = request.value("page_size", 1000);
             // Opt-in deep mode: also treat each numeric container / struct-array
             // element as its own block so a group hidden in a deeply-nested array
@@ -4899,11 +4780,14 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             bool found = Radar::GroupSessionManager::Instance().RefineWith(conn->seq, sessionId,
                 [&](Radar::GroupSession& sess) {
                     if (valuesJson.size() != sess.slots.size()) { countMismatch = true; return; }
+                    // Read into a copy, swapped in once every slot is good: a refused refine leaves the session as it
+                    // was, whichever slot was the bad one.
+                    std::vector<Radar::SlotSpec> slots = sess.slots;
                     // Re-target each slot from the new (value, scan_type). The dt is
                     // fixed by the first scan. Prev-value predicates carry NO
                     // value (they compare each leaf against its own prevValue), so
                     // only targeted types rebuild the numeric target set.
-                    for (size_t s = 0; s < sess.slots.size(); ++s) {
+                    for (size_t s = 0; s < slots.size(); ++s) {
                         std::string valStr = valuesJson[s].value("value", "");
                         std::string stStr  = valuesJson[s].value("scan_type", "Exact");
                         Radar::ScanType st;
@@ -4911,48 +4795,49 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                             || Radar::IsSubstringScanType(st)) {
                             badScanType = stStr; return;
                         }
-                        sess.slots[s].st        = st;
+                        slots[s].st        = st;
                         // Per-slot displayed-integer rounding mode. Set before
                         // BuildNumericTargets so a
                         // fractional refine value/bound coerces via the slot's mode.
                         Radar::TryParseRoundMode(valuesJson[s].value("rounding_mode", "Round"),
-                                                 sess.slots[s].roundMode);
+                                                 slots[s].roundMode);
                         if (Radar::IsPrevValueScanType(st)) {
-                            sess.slots[s].value    = valStr;  // echoed for display (may be "")
-                            sess.slots[s].targets  = Radar::NumericTargetSet{};
-                            sess.slots[s].value2   = "";
-                            sess.slots[s].targets2 = Radar::NumericTargetSet{};
+                            slots[s].value    = valStr;  // echoed for display (may be "")
+                            slots[s].targets  = Radar::NumericTargetSet{};
+                            slots[s].value2   = "";
+                            slots[s].targets2 = Radar::NumericTargetSet{};
                         } else {
                             Radar::NumericTargetSet nt;
-                            if (!Radar::BuildNumericTargets(sess.slots[s].dt, valStr, nt, sess.slots[s].roundMode, sess.slots[s].st)) {
+                            if (!Radar::BuildNumericTargets(slots[s].dt, valStr, nt, slots[s].roundMode, slots[s].st)) {
                                 parseFailed = true;
                                 return;
                             }
-                            sess.slots[s].targets = std::move(nt);
-                            sess.slots[s].value   = valStr;
+                            slots[s].targets = std::move(nt);
+                            slots[s].value   = valStr;
                             // Between carries an upper bound in value2; other
                             // targeted types clear it so a stale bound can't linger.
                             if (st == Radar::ScanType::Between) {
                                 std::string val2Str = valuesJson[s].value("value2", "");
                                 Radar::NumericTargetSet nt2;
-                                if (!Radar::BuildNumericTargets(sess.slots[s].dt, val2Str, nt2, sess.slots[s].roundMode)) {
+                                if (!Radar::BuildNumericTargets(slots[s].dt, val2Str, nt2, slots[s].roundMode)) {
                                     parseFailed = true;
                                     return;
                                 }
                                 // [A4-AB4-BETWEEN] group refine: both bounds jointly
-                                if (!Radar::BuildNumericBetweenTargets(sess.slots[s].dt, valStr, val2Str,
-                                                                       sess.slots[s].targets, nt2, sess.slots[s].roundMode)) {
+                                if (!Radar::BuildNumericBetweenTargets(slots[s].dt, valStr, val2Str,
+                                                                       slots[s].targets, nt2, slots[s].roundMode)) {
                                     parseFailed = true;
                                     return;
                                 }
-                                sess.slots[s].targets2 = std::move(nt2);
-                                sess.slots[s].value2   = val2Str;
+                                slots[s].targets2 = std::move(nt2);
+                                slots[s].value2   = val2Str;
                             } else {
-                                sess.slots[s].value2   = "";
-                                sess.slots[s].targets2 = Radar::NumericTargetSet{};
+                                slots[s].value2   = "";
+                                slots[s].targets2 = Radar::NumericTargetSet{};
                             }
                         }
                     }
+                    sess.slots = std::move(slots);
                     stats = Aura::RefineGroupCandidates(sess.slots, sess.candidates,
                                                         sess.descriptors, sess.instances);
                     totalCount = static_cast<int>(sess.candidates.size());
@@ -5035,7 +4920,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     perSlotCapHit = sess.perSlotCapHit;
                     perSlotCapEff = sess.perSlotCap;
                     const int begin = (std::min)(offset, filteredCount);
-                    const int end   = (std::min)(offset + limit, filteredCount);
+                    const int end   = Grimoire::PageEnd(begin, limit, filteredCount);
                     for (int i = begin; i < end; ++i)
                         candidates.push_back(GroupCandidateToJson(
                             sess.candidates[order[i]], sess.slots, sess.descriptors,
@@ -5146,11 +5031,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                         Radar::OrderGroupSlotLeaves(matches, sess.descriptors);
                     total = static_cast<int>(matches.size());
                     const int begin = (std::min)(offset, total);
-                    // begin (not offset) + limit: both are already clamped to small
-                    // values, so the sum cannot overflow. `offset` comes straight off
-                    // the wire and `offset + limit` is signed-overflow UB for a large
-                    // one. (query_group_candidates has the same latent pattern.)
-                    const int end   = (std::min)(begin + limit, total);
+                    const int end   = Grimoire::PageEnd(begin, limit, total);
                     for (int i = begin; i < end; ++i) {
                         // A leaf whose descriptorIdx is out of range encodes to {};
                         // emitting it would put a nameless blank row in the list.
@@ -5250,7 +5131,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // full param data on demand. ===
         if (cmd == Renge::CMD_LIST_ALL_FUNCTIONS) {
             bool gameOnly = request.value("game_only", true);
-            int limit = request.value("limit", 100000);
+            int limit = (std::max)(1, request.value("limit", 100000));
 
             auto enumResult = Aura::EnumerateAllFunctions(gameOnly, limit);
 

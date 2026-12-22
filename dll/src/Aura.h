@@ -1881,7 +1881,7 @@ struct ValueScanResult {
 // comparisons — it reduces each float to the integer the game DISPLAYS before
 // comparing (so "338" finds a real 337.6 under Round). Integer + string types
 // are reduce-invariant; the mode only reaches them when a fractional target is
-// coerced to an integer at parse time (BuildNumericTargets / ParseValueBytes).
+// coerced to an integer at parse time (BuildNumericTargets / BuildNumericTarget).
 //
 // Returns at most maxResults candidates; the scan also bails on a 15s
 // deadline (stats.deadlineHit fires when this happens). Used by the

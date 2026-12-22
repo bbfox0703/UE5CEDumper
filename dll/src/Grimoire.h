@@ -133,6 +133,14 @@ inline bool IsUserspacePointer(uintptr_t p) {
     return p >= PTR_USERSPACE_MIN && p <= PTR_USERSPACE_MAX;
 }
 
+// One past the last entry of a page over `count` entries: from `begin` (already 0 or more), at most `limit`. Never
+// `begin + limit`: both come off the wire, and a sum past INT_MAX is undefined -- it read memory past the array's end.
+// A limit of 0 or less, or a begin past the end, is an empty page: `begin` itself. [CPP-TEST-TARGET-GAP-2026-11-23]
+constexpr int32_t PageEnd(int32_t begin, int32_t limit, int32_t count) {
+    if (limit <= 0 || begin >= count) return begin;
+    return limit < count - begin ? begin + limit : count;
+}
+
 // --- Plausibility ceilings for values read out of the game ---
 //
 // Each guards a value just read from ANOTHER process before it is used as a loop bound or

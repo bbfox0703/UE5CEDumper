@@ -11181,8 +11181,8 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
 
     if (offset < 0) offset = 0;
     if (limit < 0)  limit = 0;
-    const int32_t end = (std::min)(offset + limit, total);
-    result.scanned = (end > offset) ? (end - offset) : 0;
+    const int32_t end = Grimoire::PageEnd(offset, limit, total);
+    result.scanned = end - offset;
 
     if (result.scanned <= 0) return result;
 

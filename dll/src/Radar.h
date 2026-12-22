@@ -245,7 +245,7 @@ bool TryParseRoundMode(const std::string& s, RoundMode& out);
 // Reduce a value to the integer-valued double the game DISPLAYS, per the mode:
 // Round = half-away-from-zero, Trunc = toward zero, Ceil = toward +infinity. The
 // single primitive behind the float compare predicate, the fractional-target
-// integer coercion (BuildNumericTargets / ParseValueBytes), and the C# mirror
+// integer coercion (BuildNumericTargets / BuildNumericTarget), and the C# mirror
 // (SnapshotNumeric.Reduce). Pure.
 double ReduceRounded(double x, RoundMode m);
 
@@ -416,6 +416,13 @@ struct NumericTargetSet {
 bool BuildNumericTargets(DataType metaDt, const std::string& raw, NumericTargetSet& out,
                          RoundMode roundMode = RoundMode::Round,
                          ScanType  st        = ScanType::Exact);
+
+// One number for ONE width, little-endian in `out` (its unused bytes zero). The text is read as BuildNumericTargets
+// reads it, so a scan of one width and a scan of every width look for the same number: the WHOLE text or nothing,
+// decimal unless it starts with 0x. False when it is no number or does not fit the width. A Float / Double also takes
+// a 0x integer, as its value. Numeric widths only.
+bool BuildNumericTarget(DataType dt, const std::string& raw, uint8_t out[8],
+                        RoundMode roundMode = RoundMode::Round);
 
 // [A4-AB4-BETWEEN] Between's two bounds, built JOINTLY -- the four Fern.cpp Between sites call this, not two
 // independent BuildNumericTargets. Per integer width the inclusive range, reversed bounds normalised first, is CLAMPED
@@ -1429,7 +1436,7 @@ private:
 // For Int8/16/32/64 + UInt8/16/32/64 + Bool the mode is a no-op (an integer
 // reduces to itself), so integer compares stay strict — the mode only affects
 // them upstream, when a FRACTIONAL target/bound is coerced to an integer in
-// BuildNumericTargets / ParseValueBytes.
+// BuildNumericTargets / BuildNumericTarget.
 //
 // Exposed for the dll_helpers_test unit suite; the scan + refine
 // engines call this internally.

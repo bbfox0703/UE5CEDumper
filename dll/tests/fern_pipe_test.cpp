@@ -1,19 +1,22 @@
 // fern_pipe_test.cpp
 // UE5CEDumper — the pipe server (Fern.cpp) over real named pipes: its connections, its stop, who owns what a client
-// turned on, and the commands that only pass a request on.
+// turned on, and its commands.
 //
 // WHAT IT DRIVES
 //   The framing of requests and replies; the instance limit and who holds the connections; a client that leaves in the
 //   middle of a command; Stop, from every place a thread can be parked; a restart beside a connection the stop could not
 //   end; the hold ledger's owners, an if_free refusal and what goes when a client leaves; the debug-camera release that
 //   stays owed; the watches; the scan and rescan jobs; the version override; and each gameplay command's arguments and
-//   reply.
+//   reply. The commands that read a game: its objects, classes, functions, values and world, the value and group scans,
+//   the lookups and paths, a write to memory, an invoke, a data table, a snapshot, and the call profiler and its trace.
 //
 // WHAT IS FAKED
 //   * The client's process id (one seam): several clients of this test are then several processes.
 //   * The gameplay modules, Stark and Frieren's half: each records what it was asked and answers what the block chose.
+//   * The game is memory this test fills: names, reflection and a few objects. What reads it is the real Aura, Ubel, Serie,
+//     Radar and Linie; the calls the hook would report are made by the test.
 //   * Genau's sweeps, which would search this process, and Flamme's writes, which would reach the user's hint cache.
-//   The pipes, the threads, the ledger (Voll), the watch slots (Kanne), Sense and Aura's side are the real ones.
+//   The pipes, the threads, the ledger (Voll), the watch slots (Kanne) and Sense are the real ones.
 
 #include <windows.h>
 #include <stdarg.h>
@@ -2547,7 +2550,8 @@ static void Values() {
     check("VAL.17 a string, whole or in part", total("FString", "Knight") == 3 && total("FString", "nigh", "Contains") == 3 && total("FString", "zz", "Contains") == 0);
     check("VAL.18 three numbers at once", total("FVector", "1, 2, 4") == 1 && total("FVector", "1,2") == -1 && total("FVector", "1,2,3", "Between", "1,2,x") == -1
           && total("FVector", "1,2,3", "Between", "1,2,4") >= 2);
-    check("VAL.19 a bool", total("Bool", "true") >= 1 && total("Bool", "maybe") == -1);
+    check("VAL.19 a bool", total("Bool", "true") >= 1 && total("Bool", " TRUE\n") == total("Bool", "1") && total("Bool", "0") >= 1
+          && total("Bool", "false") == total("Bool", "0") && total("Bool", "maybe") == -1 && total("Bool", "tr ue") == -1 && total("Bool", " ") == -1);
     // The same words mean the same number, whatever the width asked for.
     check("VAL.20 a leading zero is not another base", total("Int32", "011") == total("NumericNoByte", "011") && total("UInt32", "04000000001") == 1,
           std::to_string(total("Int32", "011")) + " " + std::to_string(total("UInt32", "04000000001")));
@@ -2558,6 +2562,8 @@ static void Values() {
     check("VAL.23 below zero is no unsigned number", total("UInt64", "-5") == -1 && total("UInt32", "-5") == -1 && total("UInt64", "-0") >= 0);
     check("VAL.24 too large for its width", total("Int32", "2147483648") == -1 && total("Int8", "128") == -1 && total("UInt8", "256") == -1 && total("Int16", "-32769") == -1
           && total("UInt16", "65536") == -1 && total("UInt32", "4294967296") == -1 && total("Int64", "9223372036854775808") == -1);
+    check("VAL.28 a fraction no float can hold is not searched for as infinity or 0; a 0x number is its value", total("Float", "1e300") == -1 && total("Float", "1e-300") == -1
+          && total("Double", "1e300") == 0 && total("Float", "0x10") == total("Float", "16") && total("Double", "0xFFFFFFFFFFFFFFFF") == 0 && total("Float", "-0") == total("Float", "0"));
     for (const auto& [args, want] : std::vector<std::pair<json, std::string>>{
              { json::object(), "Unknown data_type: " }, { { { "data_type", "Int32" }, { "scan_type", "Hm" } }, "Unknown scan_type: Hm" },
              { { { "data_type", "Int32" }, { "scan_type", "Changed" } }, "scan_type 'Changed' is only valid for refine (no prevValue on first scan)" },

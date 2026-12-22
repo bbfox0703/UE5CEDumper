@@ -4221,8 +4221,7 @@ ReadArrayResult ReadStringArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     const bool wide = (innerTypeName == "StrProperty");
@@ -4297,8 +4296,7 @@ ReadArrayResult ReadFieldPathArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     const int32_t nameSize = DynOff::SizeofFName();
@@ -4413,8 +4411,7 @@ ReadArrayResult ReadArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;  // hard cap per request
 
     // For enum arrays: read UEnum* once from Inner FProperty
@@ -4529,8 +4526,7 @@ ReadArrayResult ReadPointerArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;  // hard cap per request
 
     result.elements.reserve(end - offset);
@@ -4682,8 +4678,7 @@ ReadArrayResult ReadWeakObjectArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -4872,8 +4867,9 @@ ReadArrayResult ReadStructArrayElements(
         return result;
     }
 
-    int32_t end = (std::min)(offset + limit, arr.Count);
+    if (offset < 0) offset = 0;
     if (offset >= arr.Count) { result.ok = true; return result; }
+    const int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
 
     // Reject garbage elemSize early — prevents massive address strides
     if (elemSize <= 0 || elemSize > 65536) {
@@ -5138,8 +5134,7 @@ ReadArrayResult ReadSoftObjectArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -5272,8 +5267,7 @@ ReadArrayResult ReadLazyObjectArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -5393,8 +5387,7 @@ ReadArrayResult ReadInterfaceArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -5527,8 +5520,7 @@ ReadArrayResult ReadDelegateArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -5652,8 +5644,7 @@ ReadArrayResult ReadMulticastDelegateArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
