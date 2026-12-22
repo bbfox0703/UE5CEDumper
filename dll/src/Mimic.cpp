@@ -519,6 +519,16 @@ static void PollingThreadBody() {
 void StartThread() {
     if (s_running.load()) return;
 
+    // Started again after a stop, with a later copy started meanwhile: that copy took over from every owner that cannot
+    // forward (its mailbox says SKIPPED while this copy is stopped), and a second poller would run each command twice. A
+    // forwarding owner said IDLE, so that copy left it: it stays here.
+    for (int slot = 0; slot < Land::kMaxCopies; ++slot)
+        if (s_adopted[slot].load(std::memory_order_acquire) && !s_adoptedForwards[slot].load(std::memory_order_acquire)
+            && Land::LaterCopyServes()) {
+            LOG_INFO("Mailbox: an earlier copy's mailbox is served by a later copy of the dumper now -- not by this one");
+            s_adopted[slot].store(nullptr, std::memory_order_release);
+        }
+
     s_running.store(true, std::memory_order_release);
     s_hThread = CreateThread(nullptr, 0, PollingThreadProc, nullptr, 0, nullptr);
     if (!s_hThread) {

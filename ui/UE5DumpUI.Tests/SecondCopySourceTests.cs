@@ -159,6 +159,10 @@ public sealed class SecondCopySourceTests
                 "UE5_Init()", "Land::RefusesStart(Land::State())", "UE5_StartPipeServer()",
                 // ...and nothing published over a take-over that landed while the pipe started
                 "Land::LockStart()", "Land::RefusesStart(Land::State())", "initState =");
+        // [LAND-HANDOFF-GAPS-2026-12-22] ...and a copy shut down during its scan takes over from nobody. Frieren.cpp
+        // reaches no C++ test target; what a pass already begun does then is land_handoff_test's PASS.14.
+        Assert.Matches(@"\}\s*if \(Tot::ShutdownRequested\(\)\) \{[^}]*return false;\s*\}\s*if \(Land::RefusesStart",
+                       FunctionBody(frieren, "static bool AutoStartWork() {"));
         Assert.Matches(@"\}\s*if \(Land::RefusesStart\(Land::State\(\)\)\) \{[^}]*return false;\s*\}\s*bool ok = UE5_StartPipeServer\(\)",
                        FunctionBody(frieren, "static bool AutoStartWork() {"));
         Assert.Matches(@"bool ok = UE5_StartPipeServer\(\);\s*\{\s*const auto publishLock = Land::LockStart\(\);\s*" +

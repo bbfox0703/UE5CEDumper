@@ -1213,6 +1213,12 @@ static bool AutoStartWork() {
         const auto restartLock = Land::LockStart();
         if (!Tot::ShutdownRequested() && !Land::RefusesStart(Land::State())) Mimic::StartThread();
     }
+    // This copy was shut down during its scan (a CE untick): the pipe start below would take a serving earlier copy over
+    // and clear the flag. The shutdown left IDLE, which stays.
+    if (Tot::ShutdownRequested()) {
+        LOG_WARN("UE5_AutoStart: this copy was shut down during its scan -- not starting the pipe");
+        return false;
+    }
     // [DUMPER-SECOND-COPY-AUTOSTART] A later copy took over during this copy's scan: its mailbox and pipe are that
     // copy's now, so publish nothing here.
     if (Land::RefusesStart(Land::State())) {

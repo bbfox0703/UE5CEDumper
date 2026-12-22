@@ -267,7 +267,7 @@ static void TestReset() {
     if (s_retiresInFlight.load() != 0) { printf("  FAIL  FIXTURE: a hand-off is still running\n"); exit(2); }
     s_state.store(static_cast<int32_t>(YieldState::None));
     s_successor.store(nullptr);
-    for (HMODULE& r : s_retired) r = nullptr;
+    for (auto& r : s_retired) r.store(nullptr);
 }
 }  // namespace Land
 
