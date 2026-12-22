@@ -319,6 +319,12 @@ public static class CeXmlExportService
     /// </summary>
     public static bool LastExportTruncated => _emitTruncated;
 
+    /// <summary>[CEXML-PAD-ROWS] True when the most recent Generate* call left padded rows out for size. What was read
+    /// is all there unless <see cref="LastExportTruncated"/> says otherwise. Read as that one is.</summary>
+    public static bool LastExportLeftOutPads => _padsLeftOut;
+    [ThreadStatic]
+    private static bool _padsLeftOut;
+
     /// <summary>
     /// Opt-in (default on at the Live Walker call sites): skip system/engine asset
     /// fields (Widget, SoundBase, Texture, Material, ParticleSystem, Niagara,
@@ -1340,6 +1346,7 @@ public static class CeXmlExportService
         _emitCharBudget = _emitCharBudgetOverride.Value ?? MaxEmitChars;
         _systemFieldsSkipped = 0;
         _emitTruncated = false;
+        _padsLeftOut = false;
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;
@@ -1491,6 +1498,7 @@ public static class CeXmlExportService
         _emitCharBudget = _emitCharBudgetOverride.Value ?? MaxEmitChars;
         _systemFieldsSkipped = 0;
         _emitTruncated = false;
+        _padsLeftOut = false;
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;
@@ -1653,6 +1661,7 @@ public static class CeXmlExportService
         _emitCharBudget = _emitCharBudgetOverride.Value ?? MaxEmitChars;
         _systemFieldsSkipped = 0;
         _emitTruncated = false;
+        _padsLeftOut = false;
         _emittedInstances = new HashSet<string>(StringComparer.Ordinal);
         _resolvedStructsState = resolvedStructs;
         _resolvedInstancesState = resolvedInstances;

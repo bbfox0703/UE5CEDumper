@@ -685,12 +685,41 @@ public class CeXmlPadRowsTests
             new[] { field, Int("After", 0x300) }, resolvedStructs: structs, resolvedInstances: instances, fabricateArrayCount: pad);
         var plain = XDocument.Parse(Make(0));
         Assert.False(CeXmlExportService.LastExportTruncated);
+        Assert.False(CeXmlExportService.LastExportLeftOutPads);
         var padded = XDocument.Parse(Make(64));
-        Assert.True(CeXmlExportService.LastExportTruncated);   // rows were left out, and the user is told
+        Assert.False(CeXmlExportService.LastExportTruncated);   // nothing that was read is missing
+        Assert.True(CeXmlExportService.LastExportLeftOutPads);
         foreach (int slot in items)
             Assert.Equal(Shape(Slot(plain, field.Name, slot)), Shape(Slot(padded, field.Name, slot)));
         Assert.Single(padded.Descendants("CheatEntry"), e => Desc(e) == "After");
         Assert.True(Rows(padded, field.Name).Count > (kind == "object array" ? 0 : items.Length));
+    }
+
+    [Theory]
+    [InlineData("IntProperty")]
+    [InlineData("StrProperty")]
+    [InlineData("SoftObjectProperty")]
+    [InlineData("AssetObjectProperty")]
+    [InlineData("StructProperty")]
+    public void Padded_rows_of_a_plain_list_leave_room_for_the_fields_after_them_too(string inner)
+    {
+        // A soft-pointer row repeats the array's whole drop-down list, so its padded rows are the largest of all.
+        var field = new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = inner, ArrayCount = 2, ArrayElemSize = 0x20,
+            Offset = 0x20, ArrayDataAddr = "0x2000", SoftArrayFNameSize = 8, SoftArrayPathOffset = 8,
+            ArrayElements = new() { new() { Index = 0, Value = "/Game/A", RawIntValue = 5 }, new() { Index = 1, Value = "/Game/B", RawIntValue = 6 } },
+        };
+        using var scope = CeXmlExportService.OverrideEmitCharBudgetForTest(60_000);
+        var doc = XDocument.Parse(CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj",
+            new[] { field, Int("After", 0x300) }, fabricateArrayCount: 4096));
+        Assert.False(CeXmlExportService.LastExportTruncated);
+        Assert.True(CeXmlExportService.LastExportLeftOutPads);
+        Assert.InRange(Rows(doc, "Items").Count, 3, 4095);
+        Assert.Single(doc.Descendants("CheatEntry"), e => Desc(e) == "After");
+        // The next export starts clean.
+        CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", new[] { field });
+        Assert.False(CeXmlExportService.LastExportLeftOutPads);
     }
 
     // ----- every kind of TArray pads ------------------------------------------------------------------------------
@@ -883,6 +912,31 @@ public class CeXmlPadRowsTests
         var doc = XDocument.Parse(platform.LastClipboard!);
         Assert.Equal(Enumerable.Range(0, 8), Slots(doc, "Items"));
         Assert.Equal(Enumerable.Range(0, 8), Slots(doc, "Stock"));
+    }
+
+    [Fact]
+    public async Task Copy_CE_Field_says_when_padded_rows_were_left_out_and_when_the_table_was_cut()
+    {
+        async Task<string> StatusAsync(int guard, int pad)
+        {
+            var (vm, _) = await OpenAsync(Array("IntProperty", 4, 100));
+            vm.FabricateArrayCount = pad;
+            vm.UpdateSelectedFields(vm.Fields.ToList());
+            using var scope = CeXmlExportService.OverrideEmitCharBudgetForTest(guard);
+            await vm.ExportCeFieldXmlCommand.ExecuteAsync(null);
+            return vm.StatusText;
+        }
+        const string left = "padded rows were left out", cut = "Truncated";
+        var whole = await StatusAsync(10_000_000, 4096);
+        Assert.DoesNotContain(left, whole);
+        Assert.DoesNotContain(cut, whole);
+        var fewer = await StatusAsync(200_000, 4096);
+        Assert.Contains(left, fewer);
+        Assert.DoesNotContain(cut, fewer);
+        var short_ = await StatusAsync(10_000, 0);
+        Assert.Contains(cut, short_);
+        Assert.DoesNotContain(left, short_);
+        Assert.DoesNotContain("use Copy CE Field", short_);   // the command that was just run
     }
 
     [Fact]
