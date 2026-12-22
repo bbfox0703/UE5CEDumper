@@ -85,7 +85,8 @@ A typical session:
 | `if_free` | bool | Optional, on commands that change a hold (see section 4). |
 | other keys | | The command's own keys, at the top level, as listed in its section. |
 
-Unknown keys are ignored.
+Unknown keys are ignored. A key listed as `int` takes a whole number that fits 32 bits: another one is refused, and the
+command does nothing.
 
 ### Success
 
@@ -1104,7 +1105,7 @@ optional pointers, delegates, and arrays, maps and sets of these, including insi
 | Key | Type | Meaning |
 |---|---|---|
 | `query_addr` | string | The request's `addr`, as sent. |
-| `scan` | object | `objects_scanned`, `objects_total`, `classes_primed`, `duration_ms` (ints), `deadline_hit` (bool), `sparse_unlocated` (int: sparse delegates whose bindings could not be read and are missing), `sparse_skipped` (bool: the sparse-delegate pass did not run, so "none found" is not a negative for them). |
+| `scan` | object | `objects_scanned`, `objects_total`, `classes_primed`, `duration_ms` (ints), `deadline_hit` (bool), `sparse_unlocated` (int: sparse delegates whose bindings could not be read and are missing), `sparse_skipped` (bool: the sparse-delegate pass did not run, so "none found" is not a negative for them), `cap` (int: the most references, as applied) and `cap_hit` (bool: the search stopped there, so there may be more). |
 | `references` | array of object | One per pointer found. |
 | `references[].owner_addr` | hex string | Object holding the pointer. |
 | `references[].owner_index` / `owner_name` / `owner_class` | int / string / string | Its identity. |
@@ -1220,8 +1221,8 @@ by breadth-first search over reflected object-pointer fields. Read-only; can tak
 | Key | Type | Meaning |
 |---|---|---|
 | `found` | bool | A path was found. |
-| `status` | string | `ok`, `ok_via_level`, `not_reachable`, `visited_cap`, `deadline`, `cancelled`, `invalid`, `reconstruct_error`, or the early answers `no_engine`, `no_gworld`, `invalid_target`. |
-| `root_kind` | string | Echo (absent on `invalid_target`). |
+| `status` | string | `ok`, `ok_via_level`, `not_reachable`, `visited_cap`, `deadline`, `cancelled`, `invalid`, `reconstruct_error`, or the early answers `no_engine`, `no_gworld`, `invalid_target` (no object holds the address) and `owner_deadline` (the search for the object that holds it ran out of time). |
+| `root_kind` | string | Echo (absent when the owner was not found). |
 | `root_addr` / `root_name` | hex string / string | The search root. |
 | `target_obj` | hex string | The object searched for. |
 | `target_name` / `target_class` | string | Its names. |
@@ -1246,7 +1247,7 @@ by breadth-first search over reflected object-pointer fields. Read-only; can tak
 
 **Errors and notes**
 - `"Missing target"`; `"Invalid target address"` (not strict hex, or 0).
-- On `no_engine` / `no_gworld` only `found`, `status`, `root_kind` are sent; on `invalid_target` only `found` and `status`.
+- On `no_engine` / `no_gworld` only `found`, `status`, `root_kind` are sent; when the owner was not found (`invalid_target`, `owner_deadline`, or `cancelled` that early) only `found` and `status`.
 - `ok_via_level`: the actor's level is not forward-reachable; the first two steps are synthetic (`field_type` `WorldLevel` then `LevelActor`, `field_offset` -1, `element_index` -1) and are not pointer dereferences. Do not build a CE chain through them.
 - Element address of a container hop = `*(from + field_offset)` data + `element_index * elem_stride + elem_value_offset`.
 
@@ -1285,7 +1286,7 @@ record survives a game restart. Read-only.
 | `ce_base` | string | Chunked: `"<module file name with extension>"+<RVA in uppercase hex, no 0x>`, the RVA of the Objects field (`gobjects_rva + objects_offset`), quotes included. Packed/flat: absolute object address as a hex string. |
 
 **Errors and notes**
-- `"Missing addr"`; `"Cannot read InternalIndex"` (not an object, or an unparsable address).
+- `"Missing addr"`; `"Cannot read InternalIndex"` (not an object, or an unparsable address); `"Not an object in the object array: ..."` (the slot at its index holds another object).
 - Chunked chain, as CE evaluates it: read `[ce_base]` (the chunk table), add `ce_offsets[2]` and read (the chunk), add `ce_offsets[1]` and read (the object), add `ce_offsets[0]` (the field). Enter the offsets into a CE pointer record in the order given.
 
 **Example**
@@ -2519,6 +2520,7 @@ Group scan: finds objects that hold ALL of 2 to 4 numeric values at the same tim
 | `deadline_hit` | bool | Stopped at `deadline_ms`; fewer objects were examined. |
 | `per_slot_cap_hit` | bool | Some candidate matched more fields in a slot than `per_slot_cap`; the extras were dropped (a later refine can only re-read what was kept). |
 | `per_slot_cap` | int | The cap actually applied, after clamping. |
+| `candidates_dropped` | int | Matching objects let go at the first scan to save the game's memory; `total` is without them. |
 | `class_histogram` | array of object | Top 40 `{class_name, count}` over the whole session, by candidate class. |
 | `class_distinct` | int | Distinct candidate classes. |
 
@@ -2589,6 +2591,7 @@ A slot's `data_type` is fixed by the first scan; one sent here is ignored.
 | `duration_ms` | int | Refine time. |
 | `per_slot_cap_hit` | bool | Carried from `begin_group_scan`. |
 | `per_slot_cap` | int | Carried from `begin_group_scan`. |
+| `candidates_dropped` | int | Matching objects let go at the first scan to save the game's memory; `total` is without them. |
 | `class_histogram` | array of object | Top 40 `{class_name, count}` over the survivors. |
 | `class_distinct` | int | Distinct candidate classes among the survivors. |
 
@@ -2629,6 +2632,7 @@ Returns one page of a group session after server-side filtering and sorting. Rea
 | `candidates` | array of object | The window; shape as in `begin_group_scan`. |
 | `per_slot_cap_hit` | bool | Carried from `begin_group_scan`. |
 | `per_slot_cap` | int | Carried from `begin_group_scan`. |
+| `candidates_dropped` | int | Matching objects let go at the first scan to save the game's memory; `total` is without them. |
 
 **Errors and notes**
 - `"Missing or zero session_id"`, `"Unknown sort_key: <x>"`, `"session_not_found"`.

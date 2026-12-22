@@ -78,7 +78,7 @@ public class PropertySearchCapTests
         Assert.Contains($"if (limit > {Constants.MaxSearchCap}) limit = {Constants.MaxSearchCap};", handler);
         // The WIRE default must stay 200 even though the UI always sends a limit — an older
         // client that sends none would otherwise change behaviour on a DLL upgrade alone.
-        Assert.Contains($"request.value(\"limit\", {Constants.DefaultPropertySearchCap})", handler);
+        Assert.Contains($"IntOf(request, \"limit\", {Constants.DefaultPropertySearchCap})", handler);
     }
 
     [Fact]

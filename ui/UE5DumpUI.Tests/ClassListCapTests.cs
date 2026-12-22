@@ -70,7 +70,7 @@ public class ClassListCapTests
         Assert.Contains("if (limit < 1) limit = 1;", handler);
         Assert.Contains($"if (limit > {Constants.MaxSearchCap}) limit = {Constants.MaxSearchCap};", handler);
         // ⚠ The WIRE default must stay 5000 even though the UI always sends a limit.
-        Assert.Contains($"request.value(\"limit\", {Constants.DefaultClassListCap})", handler);
+        Assert.Contains($"IntOf(request, \"limit\", {Constants.DefaultClassListCap})", handler);
     }
 
     [Fact]

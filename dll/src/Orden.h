@@ -51,8 +51,8 @@ namespace Orden {
 // offset-within-object (direct field) or a container element index; Orden does
 // not interpret it — it is carried through so the caller can report WHERE each
 // value matched. `storage` it does read: two leaves of one address are one value.
-// `width` selects which NumericTargetSet entry to compare against; `bytes` holds the little-endian value (only SizeOf(width) bytes are
-// significant). `descriptorIdx` / `elementIndex` are opaque caller handles
+// `width` selects which NumericTargetSet entry to compare against; `bytes` holds
+// the little-endian value (only SizeOf(width) bytes are significant). `descriptorIdx` / `elementIndex` are opaque caller handles
 // (e.g. an index into Radar's FieldDescriptor pool) echoed back in the match so
 // the caller can rebuild display metadata without a second lookup.
 struct Leaf {
