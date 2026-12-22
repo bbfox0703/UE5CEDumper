@@ -29,6 +29,30 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (build 3810) — Force: what a hold reports is what it does, and its release puts everything back `[SOLIDE-HOLD-GAPS-2026-12-22]`
+
+- **Release puts back values it used to lose:**
+  - with more than 256 instances, the ones that newer spawns had pushed out of the hold;
+  - an int64 larger than 2^53;
+  - a field that two holds cover (`Enemy` and `BP_Enemy_C`): it kept a forced value after both were released. The
+    original now comes back when the last of them goes;
+  - after a pipe client left in the middle of a command.
+- **Release no longer writes a dead object's value into a new object** that took its place in memory.
+- **Force says no where it used to say it holds:** a bool on a field that is not a bool, or on one whose name only
+  contains the name asked for (it wrote that other field); a bool that could not be written; a number past a float's
+  range (it was held at infinity).
+- A field close to the wanted value, or reading NaN, was counted as held and not written. It is written now.
+- A refused change of an existing hold leaves that hold as it was. It took over the refused value.
+- The log: "the game keeps re-writing" appears only when the game did, not for a new spawn or for two holds that
+  disagree; a release that could not write some instances says so; so does a hold that every new spawn refuses.
+- Unticking and ticking the CE script still leaves holds listed that nothing re-asserts
+  (`[REENABLE-HOLDS-NO-WORKER-2026-12-22]`, open).
+- Checked live on DumperTest Shipping (UE 5.4): a hold over a class and what derives from it, an int8, a bool over all
+  actors, a refused soft pointer, and two holds on one field released in both orders, with spawns in between. The
+  cap, reused memory and failed writes rest on the test.
+- Tests: `Solide.cpp` has its first, `solide_force_test`, 535 checks, also under ASan; 135 mutants, 131 detected; of the four left three change nothing visible, and the hundredth drift's log line would take a 30 s run. All 15 C++ test programs and 8,875 C# (1 skipped), 0 failed.
+  `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT). 3809 and 3811 were taken by configure runs; neither was published.
+
 ## 2026-12-22 (build 3808) — A vector or rotator Value Search finds six more field types `[VND14-A1]`
 
 - **Value Search with type FVector or FRotator skipped fields declared as `Vector3d`, `Vector_NetQuantize10`,
