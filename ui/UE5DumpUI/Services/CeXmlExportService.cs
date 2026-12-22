@@ -114,8 +114,8 @@ public static class CeXmlExportService
     [ThreadStatic]
     private static bool _fabricateByLiveCount;
 
-    /// <summary>The most rows padding by the live count asks for: past this a table is too long to find an item in, so
-    /// a longer container gets only the items it has.</summary>
+    /// <summary>The most rows padding by the live count asks for: past this a table is too long to find an item in. A
+    /// longer container keeps its items, and a free slot below this one still gets a row.</summary>
     internal const int MaxLiveCountRows = 512;
 
     /// <summary>[CEXML-PAD-ROWS] A padded row is being written. The objects its layout points at belong to the item it
@@ -162,6 +162,23 @@ public static class CeXmlExportService
     /// </summary>
     [ThreadStatic]
     private static HashSet<string>? _dropDownDescriptions;
+
+    /// <summary>
+    /// [CEXML-PAD-ROWS] The padded rows' own <see cref="_dropDownOwners"/>. A padded row neither shares an item's list
+    /// nor uses its description: Cheat Engine finds a linked list by description and keeps the later of two records with
+    /// the same one, so a padded row before or after an item would take the item's list away.
+    /// </summary>
+    [ThreadStatic]
+    private static Dictionary<string, string>? _padDropDownOwners;
+
+    /// <summary>How many padded records took part in a drop-down list: the number that keeps their names apart.</summary>
+    [ThreadStatic]
+    private static int _padDropDownNames;
+
+    /// <summary>The list owners the row being written may link to.</summary>
+    private static Dictionary<string, string> DropDownOwners => _inPadRow
+        ? _padDropDownOwners ??= new Dictionary<string, string>()
+        : _dropDownOwners ??= new Dictionary<string, string>();
 
     /// <summary>
     /// When true, every non-root GroupHeader folder (pointer/array/map/set deref
@@ -284,6 +301,16 @@ public static class CeXmlExportService
     private static int _emitCharBudget;
     [ThreadStatic]
     private static bool _emitTruncated;
+
+    /// <summary>[CEXML-PAD-ROWS] Padded rows have used their half of the guard, so this one is left out and the export
+    /// says it is not whole. A map's free slots come before its items, and other fields after the container: what was
+    /// read must not be cut to make room for padding.</summary>
+    private static bool PadShareUsed()
+    {
+        if (_emitChars < _emitCharBudget / 2) return false;
+        _emitTruncated = true;
+        return true;
+    }
 
     /// <summary>
     /// True when the most recent Generate* call hit <see cref="MaxEmitChars"/> and
@@ -1304,6 +1331,8 @@ public static class CeXmlExportService
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
         _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
+        _padDropDownOwners = null;
+        _padDropDownNames = 0;
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
         _emitPointerDepth = 0;
         _emitDepth = 0;
@@ -1453,6 +1482,8 @@ public static class CeXmlExportService
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
         _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
+        _padDropDownOwners = null;
+        _padDropDownNames = 0;
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
         _emitPointerDepth = 0;
         _emitDepth = 0;
@@ -1613,6 +1644,8 @@ public static class CeXmlExportService
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
         _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
+        _padDropDownOwners = null;
+        _padDropDownNames = 0;
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
         _emitPointerDepth = 0;
         _emitDepth = 0;
@@ -2585,20 +2618,19 @@ public static class CeXmlExportService
         var maxDd = _maxDropDownEntries > 0 ? _maxDropDownEntries : 512;
         if (field.EnumEntries.Count > maxDd) return (null, null, null);
 
-        _dropDownOwners ??= new Dictionary<string, string>();
         var enumKey = field.EnumAddr;
 
-        if (!string.IsNullOrEmpty(enumKey) && _dropDownOwners.TryGetValue(enumKey, out var existing))
+        if (!string.IsNullOrEmpty(enumKey) && DropDownOwners.TryGetValue(enumKey, out var existing))
         {
             // Shared: link to first occurrence
-            return (null, existing, null);
+            return (null, existing, _inPadRow ? EnsureUniqueDropDownDesc(baseDesc) : null);
         }
 
         // First occurrence: emit DropDownList content; use unique description for link matching
         var content = BuildDropDownContent(field.EnumEntries.Select(e => (e.Value, e.Name)));
         var desc = EnsureUniqueDropDownDesc(baseDesc);
         if (!string.IsNullOrEmpty(enumKey))
-            _dropDownOwners[enumKey] = desc;
+            DropDownOwners[enumKey] = desc;
         return (content, null, desc);
     }
 
@@ -3101,7 +3133,6 @@ public static class CeXmlExportService
 
         // CE DropDownList: determine if this array should have dropdown support.
         // DropDownList goes on the parent GroupHeader; all children use DropDownListLink.
-        _dropDownOwners ??= new Dictionary<string, string>();
         string? dropDownContent = null;
         string? dropDownLinkTarget = null;
         var maxDd = _maxDropDownEntries > 0 ? _maxDropDownEntries : 512;
@@ -3119,10 +3150,11 @@ public static class CeXmlExportService
         if (isEnumArray)
         {
             var enumKey = field.ArrayEnumAddr;
-            if (!string.IsNullOrEmpty(enumKey) && _dropDownOwners.TryGetValue(enumKey, out var existing))
+            if (!string.IsNullOrEmpty(enumKey) && DropDownOwners.TryGetValue(enumKey, out var existing))
             {
                 // Shared: this parent and all children link to first occurrence's parent
                 dropDownLinkTarget = existing;
+                if (_inPadRow) desc = EnsureUniqueDropDownDesc(desc);
             }
             else
             {
@@ -3133,7 +3165,7 @@ public static class CeXmlExportService
                 desc = EnsureUniqueDropDownDesc(desc);
                 dropDownLinkTarget = desc;
                 if (!string.IsNullOrEmpty(enumKey))
-                    _dropDownOwners[enumKey] = desc;
+                    DropDownOwners[enumKey] = desc;
             }
         }
         else if (isEnumFallback)
@@ -3312,8 +3344,13 @@ public static class CeXmlExportService
                 continue;
             }
 
-            // Fabricated slot with a template → drill the template's field layout.
-            if (template != null)
+            // An empty slot with a template → drill the template's field layout. An item that was
+            // not resolved (a class, a failed walk) is no empty slot: another item's fields over it
+            // would read, and write, the wrong object, so it stays the flat pointer below.
+            bool isEmptySlot = elem == null || string.IsNullOrEmpty(elem.PtrAddress) || elem.PtrAddress == "0x0";
+            bool noRoom = template != null && isEmptySlot && PadShareUsed();
+            if (noRoom && elem == null) continue;
+            if (template != null && isEmptySlot && !noRoom)
             {
                 var synth = new LiveFieldValue
                 {
@@ -3330,7 +3367,7 @@ public static class CeXmlExportService
                 continue;
             }
 
-            // No template (fabrication off, or every walked element null) → flat 8-byte
+            // No layout to give it → flat 8-byte
             // pointer leaf. Default "[N]"; +Type re-adds class.
             EmitLeaf(sb, elemIndent,
                 DecorateDesc(baseName, elemByteOffset, elem?.PtrClassName),
@@ -3533,6 +3570,7 @@ public static class CeXmlExportService
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
             bool isPad = padSet.Contains(elem.Index);
+            if (isPad && PadShareUsed()) continue;
             _inPadRow = outerPad || isPad;
 
             int elemByteOffset = elem.Index * field.ArrayElemSize;
@@ -3717,6 +3755,7 @@ public static class CeXmlExportService
         foreach (var elem in WithPads(field.MapElements, pads))
         {
             bool isPad = padSet.Contains(elem.Index);
+            if (isPad && PadShareUsed()) continue;
             _inPadRow = outerPad || isPad;
             // [R7-X6] The budget is checked per element here too: EmitFields only checks BETWEEN fields, so a big
             // map emitted last would otherwise run past the ceiling unflagged.
@@ -3906,6 +3945,7 @@ public static class CeXmlExportService
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6], as the map loop
             bool isPad = padSet.Contains(elem.Index);
+            if (isPad && PadShareUsed()) continue;
             _inPadRow = outerPad || isPad;
 
             int elemByteOffset = elem.Index * stride;
@@ -4134,8 +4174,8 @@ public static class CeXmlExportService
     private static string? _findScriptXml;
 
     /// <summary>[CEXML-PAD-ROWS] Twice the smallest power of two that holds <paramref name="items"/>, at most
-    /// <see cref="MaxLiveCountRows"/>: a short container gets a few spare rows and a long one at least as many as it
-    /// has items.</summary>
+    /// <see cref="MaxLiveCountRows"/>: a short container gets a few spare rows, a longer one at least as many as it
+    /// has items, until the cap leaves fewer.</summary>
     internal static int RowsForLiveCount(int items)
     {
         int fits = 1;
@@ -4518,10 +4558,12 @@ public static class CeXmlExportService
     /// <summary>
     /// Ensure a DropDownList parent Description is unique.
     /// CE uses Description text as DropDownListLink key, so duplicates cause ambiguity.
-    /// Appends ".001", ".002" etc. suffix if the description was already used.
+    /// Appends ".001", ".002" etc. suffix if the description was already used. A padded row's
+    /// record gets a numbered name no item has, and leaves the items' names free.
     /// </summary>
     private static string EnsureUniqueDropDownDesc(string desc)
     {
+        if (_inPadRow) return $"{desc} (padded {++_padDropDownNames})";
         _dropDownDescriptions ??= new HashSet<string>(StringComparer.Ordinal);
         if (_dropDownDescriptions.Add(desc))
             return desc;  // first use — unique
