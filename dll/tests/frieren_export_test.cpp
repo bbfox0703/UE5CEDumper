@@ -165,7 +165,10 @@ bool FxFindAll(EnginePointers& out, ScanProgressFn progress) {
 bool FxValidate(uint32_t v) { Call("validate"); g_validatedFor = v; if (g_onValidate) g_onValidate(); return g_validateOk; }
 uintptr_t FxGEngine(EnginePointers& out) {
     Call("gengine");
-    if (g_gengine) { out.GEngine = g_gengine; out.gengineMethod = "aob"; out.gengineAobPos = 3; out.gengineAobLen = 7; }
+    if (g_gengine) {
+        out.GEngine = g_gengine; out.gengineMethod = "aob"; out.gengineAobPos = 3; out.gengineAobLen = 7;
+        out.genginePatternId = "GENG_X"; out.gengineScanAddr = 0x77; out.gengineAob = "48 8D"; out.gengineExport = "?GEngine";
+    }
     return g_gengine;
 }
 uintptr_t FxStatic(int* stride, bool* cancelled, int* objOff, bool* ue58, bool* licensee) {
@@ -223,8 +226,10 @@ int32_t CallOriginalSEH(uintptr_t i, uintptr_t f, uintptr_t p) {
     return 0;
 }
 static int32_t g_ownRc = 0;
+static std::function<void(uint8_t*)> g_onOwn;   // what the function called directly does with its parameters
 int32_t CallAddressAsOwnSEH(uintptr_t pe, uintptr_t i, uintptr_t f, uintptr_t p) {
     Call("own call %llX %d", (unsigned long long)pe, static_cast<int>(i != 0 && f != 0 && p == 0x77));
+    if (g_onOwn) g_onOwn(reinterpret_cast<uint8_t*>(p));
     return g_ownRc;
 }
 int32_t EnqueueInvoke(uintptr_t i, uintptr_t f, uintptr_t p, size_t n, bool drop, std::shared_future<int32_t>* queued) {
@@ -479,6 +484,17 @@ struct ArrayFx {
         memcpy(header + 0x24, &n, 4);
     }
 };
+
+// An object whose memory nobody can write: the address given is a read-only view of what `at` builds through another.
+static uintptr_t ReadOnlyObj(const std::function<void(uintptr_t)>& build) {
+    const HANDLE section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 0x1000, nullptr);
+    void* rw = section ? MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, 0) : nullptr;
+    void* ro = section ? MapViewOfFile(section, FILE_MAP_READ, 0, 0, 0) : nullptr;
+    if (!rw || !ro) { printf("fixture: no read-only view\n"); exit(2); }
+    build(reinterpret_cast<uintptr_t>(rw));
+    UnmapViewOfFile(rw);
+    return reinterpret_cast<uintptr_t>(ro);
+}
 
 // ── the fixture: code. A function is 0x3000 bytes, so a body read of 0x2000 never meets the next one's bytes ────
 
@@ -751,6 +767,67 @@ int main() {
         g_cachedAutoPending = true;
         UE5_Init();
         check("INIT.11 the version is this scan's: no Auto waits for the next launch", !g_cachedAutoPending);
+        FreshSession(); findsAll();
+        g_gengine = 0x5550;
+        UE5_Init();
+        const auto same = [](const char* a, const char* b) { return a && std::string(a) == b; };
+        check("INIT.12 what found &GEngine is published with it", same(g_cachedGEngineMethod, "aob") && same(g_cachedGEnginePatternId, "GENG_X")
+              && g_cachedGEngineScanAddr == 0x77 && same(g_cachedGEngineAob, "48 8D") && g_cachedGEngineAobPos == 3
+              && same(g_cachedGEngineExport, "?GEngine"));
+        // Neither pointer found, so nothing after the scan touches a fact: each is what the scan said, under its own name.
+        FreshSession();
+        g_found = {};
+        g_found.GWorld = gworld; g_found.GEngine = 0x5551; g_found.SparseDelegates = 0x5552; g_found.UEVersion = 427;
+        g_found.bVersionDetected = false; g_found.bUserOverride = g_found.bLowConfidence = g_found.bVersionTooOld = g_found.bUObjectHeadShifted = true;
+        g_found.publisherThumbprint = "PUB";
+        g_found.gobjectsMethod = "m1"; g_found.gnamesMethod = "m2"; g_found.gworldMethod = "m3"; g_found.sparseDelegatesMethod = "m4"; g_found.gengineMethod = "m5";
+        g_found.gobjectsPatternId = "p1"; g_found.gnamesPatternId = "p2"; g_found.gworldPatternId = "p3"; g_found.sparseDelegatesPatternId = "p4"; g_found.genginePatternId = "p5";
+        g_found.gobjectsExport = "e1"; g_found.gworldExport = "e3"; g_found.gengineExport = "e5";
+        g_found.gobjectsAdjustment = 21; g_found.gnamesAdjustment = 22;
+        g_found.gobjectsScanAddr = 31; g_found.gnamesScanAddr = 32; g_found.gworldScanAddr = 33; g_found.sparseDelegatesScanAddr = 34; g_found.gengineScanAddr = 35;
+        g_found.gobjectsPatternsTried = 41; g_found.gobjectsPatternsHit = 42; g_found.gnamesPatternsTried = 43; g_found.gnamesPatternsHit = 44;
+        g_found.gworldPatternsTried = 45; g_found.gworldPatternsHit = 46;
+        g_found.gworldAob = "a3"; g_found.gworldAobPos = 51; g_found.gworldAobLen = 52;
+        g_found.gengineAob = "a5"; g_found.gengineAobPos = 53; g_found.gengineAobLen = 54;
+        UE5_Init();
+        std::string wrong;
+        const auto is = [&](const char* what, bool good_) { if (!good_) wrong += std::string(" ") + what; };
+        is("GObjects", !g_cachedGObjects); is("GNames", !g_cachedGNames); is("GWorld", g_cachedGWorld == gworld);
+        is("GEngine", g_cachedGEngine == 0x5551); is("Sparse", g_cachedSparseDelegates == 0x5552); is("Version", g_cachedUEVersion == 427);
+        is("detected", !g_cachedVersionDetected); is("override", g_cachedIsUserOverride); is("low", g_cachedIsLowConfidence);
+        is("pre version", g_cachedPreLadderUEVersion == 427); is("pre low", g_cachedPreLadderLowConfidence); is("old", g_cachedVersionTooOld);
+        is("shifted", g_cachedUObjectHeadShifted); is("publisher", same(g_cachedPublisherThumbprint, "PUB"));
+        is("methods", same(g_cachedGObjectsMethod, "m1") && same(g_cachedGNamesMethod, "m2") && same(g_cachedGWorldMethod, "m3")
+           && same(g_cachedSparseDelegatesMethod, "m4") && same(g_cachedGEngineMethod, "m5"));
+        is("patterns", same(g_cachedGObjectsPatternId, "p1") && same(g_cachedGNamesPatternId, "p2") && same(g_cachedGWorldPatternId, "p3")
+           && same(g_cachedSparseDelegatesPatternId, "p4") && same(g_cachedGEnginePatternId, "p5"));
+        is("exports", same(g_cachedGObjectsExport, "e1") && same(g_cachedGWorldExport, "e3") && same(g_cachedGEngineExport, "e5"));
+        is("adjustments", g_cachedGObjectsAdjustment == 21 && g_cachedGNamesAdjustment == 22);
+        is("sites", g_cachedGObjectsScanAddr == 31 && g_cachedGNamesScanAddr == 32 && g_cachedGWorldScanAddr == 33
+           && g_cachedSparseDelegatesScanAddr == 34 && g_cachedGEngineScanAddr == 35);
+        is("counts", g_cachedGObjectsTried == 41 && g_cachedGObjectsHit == 42 && g_cachedGNamesTried == 43 && g_cachedGNamesHit == 44
+           && g_cachedGWorldTried == 45 && g_cachedGWorldHit == 46);
+        is("GWorld AOB", same(g_cachedGWorldAob, "a3") && g_cachedGWorldAobPos == 51 && g_cachedGWorldAobLen == 52);
+        is("GEngine AOB", same(g_cachedGEngineAob, "a5") && g_cachedGEngineAobPos == 53 && g_cachedGEngineAobLen == 54);
+        check("INIT.13 every fact of the scan is published under its own name", wrong.empty(), wrong);
+        // The two ways names are kept: UE4's array, and the pool, whose entries may have a header further in.
+        static uint8_t block0[0x20000] = {};
+        static uintptr_t pool[0x40] = {};
+        const auto entry = [&](size_t at, const char* s) {
+            const uint16_t head = static_cast<uint16_t>(strlen(s) << 6);
+            memcpy(block0 + at + 4, &head, 2);
+            memcpy(block0 + at + 6, s, strlen(s));
+        };
+        entry(0, "None"); entry(12, "ByteProperty"); entry(32, "HeroName");
+        pool[2] = reinterpret_cast<uintptr_t>(block0);
+        FreshSession(); findsAll();
+        g_found.GObjects = 0; g_found.GNames = reinterpret_cast<uintptr_t>(pool);
+        g_found.bUE4NameArray = false; g_found.fnameEntryHeaderOffset = 4;
+        UE5_Init();
+        check("INIT.14 names from the pool, by the header offset the scan measured", !Serie::IsUE4Mode() && Serie::GetString(8) == "HeroName", Serie::GetString(8));
+        FreshSession(); findsAll();
+        UE5_Init();
+        check("INIT.15 names from UE4's array", Serie::IsUE4Mode() && UE5_GetObjectCount() > 0 && Ubel::GetName(hero) == "BP_Hero_C_0", Ubel::GetName(hero));
     }
 
     // What a scan cut short must leave: nothing a reader takes for a finished one.
@@ -843,20 +920,24 @@ int main() {
         real.Fill(all, 40, false);
         FreshSession(); findsAll();
         g_found.GObjects = decoy.Addr();
+        g_found.gobjectsExport = "?Decoy";
         g_static = real.Addr();
         const bool tookStatic = UE5_Init();
         check("DECOY.01 the static array is taken", tookStatic && g_cachedGObjects == real.Addr()
               && UE5_GetObjectCount() == static_cast<int32_t>(all.size()) + 40, num(UE5_GetObjectCount()));
         check("DECOY.02 ...with nothing left of the decoy's pattern", std::string(g_cachedGObjectsMethod) == "static_struct_recovery"
-              && !g_cachedGObjectsPatternId && g_cachedGObjectsAdjustment == 0 && g_cachedGObjectsScanAddr == 0
+              && !g_cachedGObjectsPatternId && !g_cachedGObjectsExport && g_cachedGObjectsAdjustment == 0 && g_cachedGObjectsScanAddr == 0
               && Called("hint cache static_struct_recovery") == 1 && !Aura::PoolInFlux());
         FreshSession(); findsAll();
         g_found.GObjects = decoy.Addr();
-        g_candidates = { small.Addr(), unnamed.Addr(), real.Addr() };
+        g_candidates = { small.Addr(), real.Addr(), small.Addr(), unnamed.Addr() };
+        g_found.gobjectsExport = "?Decoy";
         check("DECOY.03 of the heap's candidates, the largest whose objects have names", UE5_Init() && g_cachedGObjects == real.Addr()
               && std::string(g_cachedGObjectsMethod) == "data_scan_recovery" && Called("hint cache data_scan_recovery") == 1,
               g_cachedGObjectsMethod);
         check("DECOY.04 ...and it is the array that is read", UE5_GetObjectByIndex(14) == hero && !Aura::PoolInFlux());
+        check("DECOY.06 ...with nothing left of the decoy's pattern", !g_cachedGObjectsPatternId && !g_cachedGObjectsExport
+              && g_cachedGObjectsAdjustment == 0 && g_cachedGObjectsScanAddr == 0);
         FreshSession(); findsAll();
         g_found.GObjects = decoy.Addr();
         g_candidates = { unnamed.Addr() };
@@ -1482,7 +1563,159 @@ int main() {
         check("CAMQ.10 a toggle that faulted: -1", UE5_SetDebugCamera(1) == -1 && !FrierenDebugCamera::ToggleOutstanding());
         g_onEnqueue = [&](const Enqueued&, std::shared_future<int32_t>*) { return Stark::kInvokeHeldByOther; };
         check("CAMQ.11 a refusal passes through", UE5_SetDebugCamera(1) == Stark::kInvokeHeldByOther);
+        freshCam();
+        g_owner = 3;
+        s_dbgCamSentBy = 3; s_dbgCamJoinedBy = 8;   // what an earlier toggle left: a join nobody asked about
+        joined = 9;
+        check("CAMQ.12 a new toggle has no joiner yet", UE5_SetDebugCamera(1) == 1 && !FrierenDebugCamera::ConsumeJoin(3, joined) && joined == 0);
         g_owner = 0;
+    }
+    {   blk("CAMBACK - the view given back by hand, when something in the way cannot be written");
+        const auto on = [&](uintptr_t player, uintptr_t original, uintptr_t camera) {   // an active camera, and no CheatManager
+            freshCam();
+            std::vector<uintptr_t> objs;
+            for (uintptr_t o : all) if (o != cheat && o != dcc) objs.push_back(o);
+            objs.push_back(camera);
+            main_.Fill(objs, 0, false);
+            if (camera == dcc) { PutP(dcc, kOrigPc, original); PutP(dcc, kOrigPl, player); PutP(dcc, kPlayer, player); }
+        };
+        const uintptr_t lpRo = ReadOnlyObj([&](uintptr_t o) { InitObj(o, cLp, "LocalPlayer_1"); PutP(o, kLpPc, dcc); });
+        on(lpRo, pc, dcc);
+        check("CAMBACK.01 the view cannot be moved: nothing else is, and the camera still reads on", UE5_SetDebugCamera(0) == 1
+              && GetP(dcc, kOrigPc) == pc && GetP(dcc, kPlayer) == lpRo && Logged("the view write FAILED") == 1);
+        const uintptr_t pcRo = ReadOnlyObj([&](uintptr_t o) { InitObj(o, cPc, "PlayerController_1"); });
+        on(lp, pcRo, dcc);
+        check("CAMBACK.02 the player's own controller cannot be written: the rest is, and it is said", UE5_SetDebugCamera(0) == 0
+              && GetP(lp, kLpPc) == pcRo && GetP(dcc, kOrigPc) == 0 && GetP(dcc, kPlayer) == 0 && GetP(dcc, kOrigPl) == 0
+              && Logged("FAILED (mask 0x1:") == 1);
+        const uintptr_t dccRo = ReadOnlyObj([&](uintptr_t o) {
+            InitObj(o, cDcc, "DebugCameraController_1"); PutP(o, kOrigPc, pc); PutP(o, kOrigPl, lp); PutP(o, kPlayer, lp); });
+        on(lp, pc, dccRo);
+        PutP(pc, kPlayer, 0);
+        check("CAMBACK.03 the camera's cannot: the view is back, and it is said", UE5_SetDebugCamera(0) == 1 && GetP(lp, kLpPc) == pc
+              && GetP(pc, kPlayer) == lp && Logged("FAILED (mask 0xE:") == 1);
+        on(0, pc, dcc);
+        PutP(lp, kLpPc, dcc);
+        check("CAMBACK.04 a camera with no player gives nothing back", UE5_SetDebugCamera(0) == 1 && GetP(lp, kLpPc) == dcc && GetP(dcc, kOrigPc) == pc);
+        main_.Fill(all);
+        freshCam();
+    }
+    {   blk("OBJ - a picked object handed to a weak, soft or interface parameter");
+        FreshPe();
+        s_processEventOffset = 0x268;
+        g_hookActive = true;
+        constexpr uint64_t kParm = 0x80, kRet = 0x580;
+        const uintptr_t cKsl = Class("KismetSystemLibrary", cObject, 0, 0x28, pkgEngine);
+        const uintptr_t ksl = Obj(cKsl, "Default__KismetSystemLibrary", 0, Grimoire::RF_CLASS_DEFAULT_OBJECT);
+        PutP(ksl, 0, vtBase);
+        const uintptr_t cUsable = Class("Usable", cObject, 0, 0x28, pkgEngine), cOther = Class("Other", cObject, 0, 0x28, pkgEngine);
+        const uintptr_t fnTake = Func("Take", cHero, 0x401, Props({ { "WeakObjectProperty", "Weak", 0, 8, kParm }, { "SoftObjectProperty", "Soft", 8, 0x28, kParm } }), 2, 0x30);
+        const uintptr_t fnUse = Func("Use", cHero, 0x401, Props({ { "InterfaceProperty", "What", 0, 16, kParm } }), 1, 16);
+        PutP(g_field["What"], DynOff::FSTRUCTPROP_STRUCT, cUsable);
+        const uintptr_t fnUseOther = Func("UseOther", cHero, 0x401, Props({ { "InterfaceProperty", "Else", 0, 16, kParm } }), 1, 16);
+        PutP(g_field["Else"], DynOff::FSTRUCTPROP_STRUCT, cOther);
+        std::vector<uintptr_t> objs = all;
+        main_.Fill(objs);
+        std::string why;
+        uint8_t a[0x30] = {};
+        const auto pick = [&] { memset(a, 0, sizeof a); memcpy(a, &hero, 8); memcpy(a + 8, &hero, 8); why.clear(); };
+        const auto ask = [&](uintptr_t fn, bool direct = false) { return FrierenInvoke::PrepareObjectParams(fn, a, sizeof a, direct, why); };
+        pick();
+        check("OBJ.01 no library to make the pointer: refused, and said", !ask(fnTake) && why.find("KismetSystemLibrary not found") != std::string::npos
+              && Logged("Take refused") == 1, why);
+        objs.push_back(ksl);
+        main_.Fill(objs);
+        pick();
+        check("OBJ.02 nor its function", !ask(fnTake) && why.find("Conv_ObjectToSoftObjectReference not found") != std::string::npos, why);
+        uintptr_t fnConv = Func("Conv_ObjectToSoftObjectReference", cKsl, 0x2401);
+        pick();
+        check("OBJ.03 one with no parameters is not it", !ask(fnTake) && why.find("'s parameters: no parameters") != std::string::npos, why);
+        const auto shape = [&](std::initializer_list<Prop> list) { PutP(fnConv, DynOff::USTRUCT_CHILDPROPS, Props(list)); };
+        bool odd = true;
+        for (int i = 0; i < 4; ++i) {
+            if (i == 0) shape({ { "NameProperty", "Object", 0, 8, kParm }, { "SoftObjectProperty", "ReturnValue", 8, 0x28, kRet } });
+            if (i == 1) shape({ { "ObjectProperty", "Object", 0, 8, kParm } });
+            if (i == 2) shape({ { "ObjectProperty", "Object", 0, 8, kParm }, { "SoftObjectProperty", "ReturnValue", 8, 4, kRet } });
+            if (i == 3) shape({ { "ObjectProperty", "Object", 0, 4, kParm }, { "SoftObjectProperty", "ReturnValue", 8, 0x28, kRet } });
+            pick();
+            odd = !ask(fnTake) && why.find("reads as an unexpected shape") != std::string::npos && odd;
+        }
+        check("OBJ.04 nor one that takes or gives something else", odd && g_enqueued.empty(), why);
+        shape({ { "ObjectProperty", "Object", 0, 8, kParm }, { "SoftObjectProperty", "ReturnValue", 8, 0x28, kRet } });
+        const int32_t heroAt = Ubel::GetIndex(hero), serial = 5;
+        memcpy(main_.items.get() + static_cast<size_t>(heroAt) * 24 + 16, &serial, 4);
+        const auto convert = [&](uint8_t* p) {   // what the engine's function writes: the weak pair, then the path
+            uintptr_t given = 0;
+            memcpy(&given, p, 8);
+            const int32_t at = given ? Ubel::GetIndex(given) : -1;
+            memcpy(p + 8, &at, 4); memcpy(p + 12, &serial, 4); memset(p + 16, 0x5A, 0x20);
+        };
+        int32_t rc = 0;
+        g_onEnqueue = [&](const Enqueued& e, std::shared_future<int32_t>*) { if (rc == 0) convert(B(e.params)); return rc; };
+        pick();
+        int32_t weak[2] = {}, soft[2] = {};
+        const bool sent = ask(fnTake);
+        memcpy(weak, a, 8); memcpy(soft, a + 8, 8);
+        check("OBJ.05 each becomes the engine's own pointer to it", sent && weak[0] == heroAt && weak[1] == 5 && soft[0] == heroAt && soft[1] == 5
+              && a[16] == 0x5A && a[0x2F] == 0x5A && Logged("Take passes 2 picked object(s)") == 1, why);
+        check("OBJ.06 made on the game thread, and dropped if nobody waits for it any more", g_enqueued.size() == 2 && g_enqueued[0].inst == ksl
+              && g_enqueued[0].func == fnConv && g_enqueued[0].size == 0x30 && g_enqueued[0].drop, num(static_cast<double>(g_enqueued.size())));
+        g_enqueued.clear();
+        Forget();
+        Stark::g_onOwn = convert;
+        pick();
+        const bool here = ask(fnTake, true);
+        Stark::g_onOwn = nullptr;
+        memcpy(weak, a, 8);
+        check("OBJ.07 a direct call makes them directly too", here && weak[0] == heroAt && g_enqueued.empty()
+              && Called(("own call " + hex(g_peFn).substr(2) + " 0").c_str()) == 2, why);
+        rc = -5;
+        pick();
+        check("OBJ.08 one that did not run: refused, with its code", !ask(fnTake) && why.find("ProcessEvent returned -5") != std::string::npos, why);
+        rc = 0;
+        // The library went and another came: the address kept now names something else.
+        const uintptr_t old = fnConv;
+        Put32(old, Grimoire::OFF_UOBJECT_NAME, FName("Gone"));
+        Ubel::ClearNameCache();
+        fnConv = Func("Conv_ObjectToSoftObjectReference", cKsl, 0x2401, GetP(old, DynOff::USTRUCT_CHILDPROPS), 2, 0x30, 8);
+        g_enqueued.clear();
+        pick();
+        check("OBJ.09 a function that is no longer there is looked up again", ask(fnTake) && !g_enqueued.empty() && g_enqueued[0].func == fnConv, why);
+        memset(a, 0, sizeof a);
+        const uint64_t number = 0x1122334455667788ull;
+        memcpy(a, &number, 8);
+        g_enqueued.clear();
+        Forget();
+        check("OBJ.10 what is no object goes as written", ask(fnTake) && memcmp(a, &number, 8) == 0 && g_enqueued.empty() && !Logged("passes"), why);
+        check("OBJ.11 nothing to look at: nothing to refuse", FrierenInvoke::PrepareObjectParams(0, a, sizeof a, false, why)
+              && FrierenInvoke::PrepareObjectParams(fnTake, nullptr, 0, false, why));
+        Forget();
+        check("OBJ.12 no parameters: not worth a word", ask(fnJump) && !Logged("were not read"));
+        const uintptr_t fnOdd = Func("Odd", cHero, 0x401, Props({ { "WeakObjectProperty", "Far", 0x20000, 8, kParm } }), 1, 8);
+        check("OBJ.13 parameters that cannot be read: sent, and said", ask(fnOdd) && Logged("were not read (implausible parameter 'Far')") == 1);
+        const uintptr_t fnPart = Func("Part", cHero, 0x401, Props({ { "StructProperty", "Blind", 0, 8, kParm } }), 1, 8);
+        check("OBJ.14 ...or only in part", ask(fnPart) && Logged("Part's struct parameters were read only in part") == 1);
+        // Interfaces: { class, offset of its part in the object, by a Blueprint }, on the class.
+        static uint8_t implemented[16] = {};
+        const int32_t part = 0x40, one = 1;
+        memcpy(implemented, &cUsable, 8); memcpy(implemented + 8, &part, 4);
+        PutP(cHero, 0xC0, reinterpret_cast<uintptr_t>(implemented)); Put32(cHero, 0xC8, one); Put32(cHero, 0xCC, one);
+        pick(); memset(a + 8, 0, 8);
+        uintptr_t half = 0;
+        const bool used = ask(fnUse);
+        memcpy(&half, a + 8, 8);
+        check("OBJ.15 an interface gets the object's own part of it", used && half == hero + 0x40, hex(half));
+        pick(); memset(a + 8, 0, 8);
+        check("OBJ.16 one its class does not have: refused by name", !ask(fnUseOther) && why.find("its class implements no Other") != std::string::npos, why);
+        DynOff::UCLASS_INTERFACES.store(-1);
+        pick(); memset(a + 8, 0, 8);
+        const bool blind = ask(fnUseOther);
+        DynOff::UCLASS_INTERFACES.store(0xC0);
+        memcpy(&half, a + 8, 8);
+        check("OBJ.17 where interfaces cannot be read it goes as written", blind && half == 0, why);
+        PutP(cHero, 0xC0, 0); Put32(cHero, 0xC8, 0);
+        main_.Fill(all);
+        FreshPe();
     }
 
     // ══ the exports ════════════════════════════════════════════════════════════════════════════════════════════════
@@ -1576,6 +1809,17 @@ int main() {
         check("TP.05 its flag, and the last pose's", UE5_TeleportGetMarkerEx(1, p, buf, sizeof buf, &rel) == 0 && rel == 1
               && (rel = 0, UE5_TeleportGetLastEx(p, buf, sizeof buf, &rel)) == 0 && rel == 1);
         check("TP.06 the last pose", (p[0] = 0, UE5_TeleportGetLast(p, nullptr, 0)) == 0 && p[0] == 7);
+        const auto whole = [&](auto&& ask) {
+            double q[6] = {};
+            char map[64] = "x";
+            return ask(q, map, 64) == 0 && q[0] == 7 && q[1] == 8 && q[2] == 9 && q[3] == 10 && q[4] == 11 && q[5] == 12
+                && std::string(map) == g_marker.MapName && ask(q, nullptr, 64) == 0 && (map[0] = 'x', ask(q, map, 0)) == 0 && map[0] == 'x';
+        };
+        check("TP.14 each marker reader fills the pose and the map, or neither where none is asked for",
+              whole([](double* q, char* m, int32_t n) { return UE5_TeleportGetMarker(1, q, m, n); })
+              && whole([](double* q, char* m, int32_t n) { return UE5_TeleportGetLast(q, m, n); })
+              && whole([](double* q, char* m, int32_t n) { return UE5_TeleportGetMarkerEx(1, q, m, n, nullptr); })
+              && whole([](double* q, char* m, int32_t n) { return UE5_TeleportGetLastEx(q, m, n, nullptr); }));
         g_rc = -3;
         p[0] = 99; rel = 7;
         check("TP.07 a failure leaves the pose and says 0", UE5_TeleportGetPoseEx(p, nullptr, 0, &rel) == -3 && p[0] == 99 && rel == 0
