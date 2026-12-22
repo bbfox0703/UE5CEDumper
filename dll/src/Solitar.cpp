@@ -47,7 +47,7 @@ namespace {
 using namespace Solitar;  // ProtectResult codes
 
 // Desired toggle — the source of truth, survives UI reconnects (markers/state
-// live in the DLL while the game process lives). Atomic so the badge getters can
+// live in the DLL), and ends with an OFF or the DLL's shutdown. Atomic so the badge getters can
 // read it without contending on s_mutex.
 std::atomic<bool> s_wantGod{false};
 
@@ -297,6 +297,13 @@ int32_t ApplyGodNowLocked(bool verbose, bool* outDrifted = nullptr) {
     return observed;
 }
 
+// God mode is no longer wanted: puts the pawn's own bits back. Answers as ApplyGodNowLocked.
+int32_t ReleaseGodLocked() {
+    s_wantGod.store(false);
+    const Tot::CancelContextScope restoring(Routine::RestoreContext());
+    return ApplyGodNowLocked(/*verbose=*/true);
+}
+
 // ---- re-assert worker ----
 
 void WorkerLoop() {
@@ -375,12 +382,16 @@ int32_t SetGodMode(bool on) {
     // released before the start/stop — the worker locks s_mutex per tick, so joining
     // under it would deadlock.
     std::lock_guard<std::mutex> wlk(s_workerMutex);
-    if (on && Tot::ShutdownRequested()) return PR_ERR_NOT_INIT;   // nothing would hold it, nor put it back
+    if (on && Routine::RefusedByShutdown("GodMode")) return PR_ERR_NOT_INIT;
     int32_t rc;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
-        s_wantGod.store(on);
-        rc = ApplyGodNowLocked(/*verbose=*/true);
+        if (on) {
+            s_wantGod.store(true);
+            rc = ApplyGodNowLocked(/*verbose=*/true);
+        } else {
+            rc = ReleaseGodLocked();
+        }
     }
     if (s_wantGod.load()) StartWorkerLocked();
     else                  StopWorkerLocked();
@@ -460,10 +471,11 @@ void Shutdown() {
     StopWorkerLocked();
     std::lock_guard<std::mutex> lk(s_mutex);
     if (!s_wantGod.load()) return;
-    s_wantGod.store(false);
-    const Tot::CancelContextScope restoring(Routine::RestoreAtShutdown());
-    if (!Routine::MayRestoreAtShutdown("GodMode")) return;
-    const int32_t rc = ApplyGodNowLocked(/*verbose=*/true);
+    if (!Routine::MayRestoreAtShutdown("GodMode")) {
+        s_wantGod.store(false);
+        return;
+    }
+    const int32_t rc = ReleaseGodLocked();
     LOG_INFO("GodMode: OFF for the shutdown -> rc=%d", rc);
 }
 

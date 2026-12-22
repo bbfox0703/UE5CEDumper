@@ -48,8 +48,8 @@ const KnobDef kKnobs[KNOB_COUNT] = {
     { "JumpZVelocity", "JumpZVelocity" },  // KNOB_JUMP
 };
 
-// Per-knob desired state — survives UI reconnects (the override lives in the
-// DLL while the game process lives). Guarded by s_mutex.
+// Per-knob desired state — survives UI reconnects, and ends with a reset
+// or the DLL's shutdown. Guarded by s_mutex.
 struct KnobState {
     bool      active       = false;  // override engaged (worker holding it)
     double    multiplier   = 1.0;    // desired multiplier of base
@@ -329,6 +329,7 @@ void ApplyGravDirLocked(const Ctx& c, bool* drifted) {
 // Ends one knob's hold, whether or not it could be put back; `restore` false writes nothing (caller holds s_mutex).
 void ReleaseKnobLocked(int knobId, bool restore) {
     KnobState& k = s_knobs[knobId];
+    const Tot::CancelContextScope restoring(Routine::RestoreContext());
     Ctx c;
     if (k.active && restore && ResolveCtx(c) == MR_OK) {
         FieldLoc f;
@@ -353,6 +354,7 @@ void ReleaseKnobLocked(int knobId, bool restore) {
 
 // The same for the gravity direction.
 void ReleaseGravDirLocked(bool restore) {
+    const Tot::CancelContextScope restoring(Routine::RestoreContext());
     Ctx c;
     if (s_gravDir.active && restore && ResolveCtx(c) == MR_OK) {
         uintptr_t addr = 0; int32_t size = 0;
@@ -502,7 +504,7 @@ int32_t SetMultiplier(int32_t knobId, double multiplier) {
     // Hold s_workerMutex across the whole mutate+StartWorker decision:
     // lock order s_workerMutex (outer) → s_mutex (inner).
     std::lock_guard<std::mutex> wlk(s_workerMutex);
-    if (Tot::ShutdownRequested()) return MR_ERR_NOT_INIT;   // nothing would hold it, nor put it back
+    if (Routine::RefusedByShutdown("Movement")) return MR_ERR_NOT_INIT;
     int32_t rc = MR_OK;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
@@ -591,7 +593,7 @@ int32_t SetGravityDirection(double x, double y, double z) {
     // Hold s_workerMutex across the mutate+StartWorker decision:
     // lock order s_workerMutex (outer) → s_mutex (inner).
     std::lock_guard<std::mutex> wlk(s_workerMutex);
-    if (Tot::ShutdownRequested()) return MR_ERR_NOT_INIT;   // as SetMultiplier
+    if (Routine::RefusedByShutdown("Movement gravity direction")) return MR_ERR_NOT_INIT;
     int32_t rc = MR_OK;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
@@ -664,7 +666,6 @@ void Shutdown() {
     StopWorkerLocked();
     std::lock_guard<std::mutex> lk(s_mutex);
     if (!AnyActiveLocked()) return;
-    const Tot::CancelContextScope restoring(Routine::RestoreAtShutdown());
     const bool restore = Routine::MayRestoreAtShutdown("Movement");
     for (int i = 0; i < KNOB_COUNT; ++i) ReleaseKnobLocked(i, restore);
     ReleaseGravDirLocked(restore);

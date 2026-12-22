@@ -2130,7 +2130,7 @@ namespace Grimoire {
 // shortest period (PROTECT/MOVE/TIME/SOLIDE) —
 // a slice longer than a period would turn the sliced sleep into a single long one.
 constexpr int     WORKER_SLEEP_SLICE_MS = 25;
-// How long a shutdown's restore waits for a running init or apply_rescan, which moves the object array and the offsets
+// How long after it began a shutdown still waits for a running init or apply_rescan, which moves the object array and the offsets
 // a restore resolves with. Most of their loops end early under the shutdown flag; one that does not must not hold a
 // Cheat Engine Disable up.
 constexpr int     SHUTDOWN_SETTLE_WAIT_MS = 1000;

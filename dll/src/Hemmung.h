@@ -46,7 +46,7 @@ namespace Hemmung {
 // inactive); negative values are errors.
 enum TimeResult : int32_t {
     TR_OK           = 0,
-    TR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable
+    TR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable, or an ON during the DLL's shutdown
     TR_ERR_NO_TARGET= -6,   // WorldSettings / local pawn not found this instant
     TR_ERR_REFLECT  = -4,   // TimeDilation / CustomTimeDilation float not reflected
     TR_ERR_WRITE    = -10,  // raw float write failed

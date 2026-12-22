@@ -33,7 +33,7 @@ struct ProtectBit {
 // Non-negative SetGodMode/GetGodMode returns are the OBSERVED live state (1/0).
 enum ProtectResult : int32_t {
     PR_OK            = 0,
-    PR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable
+    PR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable, or an ON during the DLL's shutdown
     PR_ERR_NO_PAWN   = -3,   // local pawn null (menu/cutscene/spectator)
     PR_ERR_REFLECT   = -4,   // bCanBeDamaged FBoolProperty not resolved
     PR_ERR_WRITE     = -10,  // raw bit write failed

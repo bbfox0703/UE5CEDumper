@@ -60,7 +60,7 @@ namespace Routine {
 // Detaching is the correct action at exit, not a cop-out: on process exit Windows has
 // already terminated every other thread before DETACH runs, so there is nothing left to
 // wait for — only a handle to release. Deliberate teardown still goes through each
-// module's StopWorker(), which joins properly while the loader lock is free.
+// module's own OFF or Shutdown(), which joins properly while the loader lock is free.
 class SafeThread {
 public:
     SafeThread() = default;
@@ -167,17 +167,26 @@ inline void ReassertLoop(const char* tag, int periodMs,
 }
 
 // ============================================================
-// What a shutdown's restore of a hold runs under. [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+// Ending a hold. [REENABLE-HOLDS-NO-WORKER-2026-12-22]
 // ============================================================
 
-// The cancel context of a shutdown's restore: its reads are cut neither by a client that left nor by the shutdown.
-inline Tot::CancelContext RestoreAtShutdown() { return Tot::CancelContext{ nullptr, true, true }; }
+// The cancel context a hold's restore runs under: neither a client that left nor a shutdown cuts its reads, since the
+// hold ends whether or not they find anything.
+inline Tot::CancelContext RestoreContext() { return Tot::CancelContext{ nullptr, true, true }; }
 
-// May a shutdown's restore resolve and write now? Waits up to SHUTDOWN_SETTLE_WAIT_MS for an init or an apply_rescan to
-// end, for the reason ReassertLoop skips its ticks during one. False: write nothing, and end the hold all the same.
+// An ON that lands during a shutdown is refused: nothing would re-assert it, and nothing would put it back.
+inline bool RefusedByShutdown(const char* tag) {
+    if (!Tot::ShutdownRequested()) return false;
+    LOG_INFO("%s: ON refused -- the DLL is shutting down, or its pipe server is stopped; nothing was changed", tag);
+    return true;
+}
+
+// May a shutdown's restore resolve and write now? Waits for an init or an apply_rescan to end, for the reason
+// ReassertLoop skips its ticks during one, until SHUTDOWN_SETTLE_WAIT_MS after the shutdown was requested -- one wait
+// however many holds ask. False: write nothing, and end the hold all the same.
 inline bool MayRestoreAtShutdown(const char* tag) {
-    for (int waited = 0; ::g_initInProgress.load(std::memory_order_acquire); waited += Grimoire::WORKER_SLEEP_SLICE_MS) {
-        if (waited >= Grimoire::SHUTDOWN_SETTLE_WAIT_MS) {
+    while (::g_initInProgress.load(std::memory_order_acquire)) {
+        if (Tot::MsSinceShutdownRequested() >= Grimoire::SHUTDOWN_SETTLE_WAIT_MS) {
             LOG_WARN("%s: shutdown while a scan is still moving the offsets -- what is held ends, but its values are not "
                      "restored in the game", tag);
             return false;

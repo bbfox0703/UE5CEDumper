@@ -51,7 +51,7 @@ struct Place {
     bool operator==(const Place&) const = default;
 };
 
-// ---- active hold-jobs (survive UI reconnect; live for the game process) ----
+// ---- active hold-jobs (survive UI reconnect; end with a release or the DLL's shutdown) ----
 struct Job {
     std::string className;
     std::string fieldName;
@@ -522,7 +522,7 @@ int32_t AddForce(const char* className, const char* fieldName, int32_t kind, dou
     if (!g_cachedGWorld) return FR_ERR_NOT_INIT;
 
     std::lock_guard<std::mutex> wlk(s_workerMutex);   // outer: s_mutex nests inside, released before the worker starts
-    if (Tot::ShutdownRequested()) return FR_ERR_NOT_INIT;   // nothing would hold it, nor put it back
+    if (Routine::RefusedByShutdown("Solide")) return FR_ERR_NOT_INIT;
     int32_t held = 0;
     int32_t refusal = 0;      // non-zero: resolved instances, refused on every one
     bool    keepArmed = true; // false only when a NEW job is dropped again below
@@ -682,7 +682,6 @@ void Shutdown() {
     StopWorkerLocked();
     std::lock_guard<std::mutex> lk(s_mutex);
     if (!AnyJobLocked()) return;
-    const Tot::CancelContextScope restoring(Routine::RestoreAtShutdown());
     ReleaseEveryJobLocked(Routine::MayRestoreAtShutdown("Solide"));
     LOG_INFO("Solide: every hold ended for the shutdown");
 }

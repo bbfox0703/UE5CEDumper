@@ -35,7 +35,7 @@ namespace Solide {
 // signal); negative values are errors.
 enum ForceResult : int32_t {
     FR_OK            = 0,
-    FR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable
+    FR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable, or an ON during the DLL's shutdown
     FR_ERR_NO_TARGET = -6,   // FindStealthMeter: no local controller or pawn (a menu, a load). A hold with no instance yet is not an error
     FR_ERR_REFLECT   = -4,   // the field is there but of the wrong type for the kind, or a bool whose bit cannot be told (a field not found: 0 held)
     FR_ERR_WRITE     = -10,  // no instance could be written: the raw write failed, or the value does not fit the field

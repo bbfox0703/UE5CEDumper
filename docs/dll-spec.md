@@ -516,7 +516,9 @@ extern "C" {
     __declspec(dllexport) bool     UE5_AutoStart();     // Init + StartPipeServer (called by AutoStartThreadProc)
     // Stops the pipe server and every worker, and ends every hold first: each value the DLL was holding in the game
     // (god mode, movement, time dilation, Force, Fly, See-through, Keep Foreground) is put back as its own OFF does.
-    // After it nothing is held; a restart (UE5_AutoStart) starts with none. [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+    // After it nothing is held; a restart (UE5_AutoStart) starts with none. Not put back, and said in the log: any value
+    // while a scan is still moving the offsets, and what needs a game thread that is stalled (See-through's hidden
+    // actors, Noclip's collision: that pawn is left hovering). [REENABLE-HOLDS-NO-WORKER-2026-12-22]
     __declspec(dllexport) void     UE5_Shutdown();
     // Called by a LATER copy of the dumper in the same process as it takes over (Land): this copy shuts down, starts
     // nothing again, and passes its export calls to `successor` from then on (UE5_Shutdown / UE5_StopPipeServer do

@@ -80,6 +80,7 @@ struct FlyState {
     uintptr_t capturedPawn = 0;      // pawn the base mode was captured from (respawn re-capture)
     bool      collisionOff = false;  // WE disabled the actor's collision (noclip)
     uintptr_t collisionPawn = 0;     // pawn the collision was disabled on (respawn re-apply)
+    bool      collisionStale = false; // collisionOff is from before this ON: a restore queued since may have undone it
     uint64_t  tick         = 0;      // worker tick counter (sampled diagnostics)
     int       driftCount   = 0;      // times we re-asserted MOVE_Flying (game fought us)
 };
@@ -476,10 +477,11 @@ void FlyTickLocked(const Ctx& c, double dtSec, uintptr_t& outCollPawn, int& outC
 
     // Collision should be OFF iff noclip is on. Emit an invoke request when the
     // desired state differs, or when the pawn changed while it should stay off
-    // (respawn → the fresh pawn has collision on again).
+    // (respawn → the fresh pawn has collision on again), or once when the record is
+    // from before this ON.
     bool wantOff = s_state.noclip;
     if (wantOff != s_state.collisionOff ||
-        (wantOff && c.pawn != s_state.collisionPawn)) {
+        (wantOff && (c.pawn != s_state.collisionPawn || s_state.collisionStale))) {
         outCollPawn   = c.pawn;
         outCollEnable = wantOff ? 0 : 1;      // 0 = disable collision, 1 = restore
         // The state is committed by the WORKER, from the invoke's actual result — not
@@ -580,6 +582,7 @@ void WorkerLoop() {
                         std::lock_guard<std::mutex> lk(s_mutex);
                         s_state.collisionOff  = wantOff;
                         s_state.collisionPawn = wantOff ? collPawn : 0;
+                        s_state.collisionStale = false;
                     }
                 }
             }
@@ -765,7 +768,7 @@ int32_t SetEnabled(bool enable) {
     // Hold s_workerMutex across the whole mutate + start/stop decision. Lock
     // order: s_workerMutex (outer) → s_mutex (inner).
     std::lock_guard<std::mutex> wlk(s_workerMutex);
-    if (enable && Tot::ShutdownRequested()) return FR_ERR_NOT_INIT;   // nothing would fly it, nor put it back
+    if (enable && Routine::RefusedByShutdown("Fly")) return FR_ERR_NOT_INIT;
     // Either direction supersedes a deferred collision restore: enable takes the pawn
     // over itself, and a fresh disable re-decides. Joined here so exactly one path ever
     // owns collisionOff/collisionPawn (Schlacht's shape).
@@ -805,6 +808,15 @@ int32_t SetEnabled(bool enable) {
                          (unsigned long long)(c.cmc + static_cast<uintptr_t>(c.modeOff)));
                 return RefusedEnable(FR_ERR_WRITE);   // before StartWorkerLocked(): no fly worker is armed
             }
+            // A pawn already flying with no collision, and no record of who took it, is what a dumper left when it could
+            // not give the collision back (Shutdown): own it, or this Fly's OFF would drop it through the level. A
+            // walking pawn without collision is the game's own.
+            if (liveMode == Grimoire::MOVE_FLYING && !s_state.collisionOff
+                && Solitar::GetActorBool(c.pawn, Ubel::GetClass(c.pawn), "bActorEnableCollision") == 0) {
+                s_state.collisionOff  = true;
+                s_state.collisionPawn = c.pawn;
+            }
+            s_state.collisionStale = s_state.collisionOff;
             LOG_INFO("Fly: ENABLED (baseMode=%u, speed=%.0f, preset=%d)",
                      s_state.baseMode, s_state.speed, s_state.preset);
         }
@@ -910,9 +922,6 @@ bool IsActive() {
 void StopWorker() {
     std::lock_guard<std::mutex> lk(s_workerMutex);
     StopWorkerLocked();
-    // UE5_Shutdown joins every worker before unload; a still-waiting deferred restore
-    // would outlive the DLL. Tot::RequestShutdown() is already latched by then, so the
-    // loop is on its way out anyway — this just makes the join deterministic.
     StopPendingLocked();
 }
 
@@ -926,7 +935,6 @@ void Shutdown() {
         active = s_state.active;
         if (!active && !s_state.collisionOff) return;
     }
-    const Tot::CancelContextScope restoring(Routine::RestoreAtShutdown());
     if (!Routine::MayRestoreAtShutdown("Fly")) {
         std::lock_guard<std::mutex> lk(s_mutex);
         ForgetHoldLocked();
@@ -934,7 +942,7 @@ void Shutdown() {
     }
     // The collision first, unlike an OFF: nothing polls for the game thread after this, and a pawn put back on its feet
     // without collision falls out of the level. One whose collision cannot come back is left hovering where it is; the
-    // record is kept, and the next Fly ON and OFF put both back.
+    // next Fly ON and OFF put both back, a later copy's too (SetEnabled).
     const char* why = "";
     const bool collides = RestoreCollision(why);
     if (!collides)

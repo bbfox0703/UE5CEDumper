@@ -40,7 +40,7 @@ namespace Dunste {
 // are errors.
 enum FlyResult : int32_t {
     FR_OK           = 0,
-    FR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable
+    FR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable, or an ON during the DLL's shutdown
     FR_ERR_NO_PAWN  = -3,   // local pawn null (menu / cutscene / spectator)
     FR_ERR_REFLECT  = -4,   // MovementMode / Velocity not resolved on the CMC
     FR_ERR_NO_CMC   = -5,   // pawn has no CharacterMovement (vehicle / custom framework)

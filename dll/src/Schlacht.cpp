@@ -738,8 +738,8 @@ void PendingRestoreLoop() {
             }
         });
     }
-    // A shutdown ended the wait with actors still hidden. UE5_Shutdown's own OFF re-decides after this; a bare
-    // UE5_StopPipeServer does not, so say here that no restore is waiting. A stop from ApplyLocked re-decides itself.
+    // A shutdown ended the wait with actors still hidden. The teardown's own OFF re-decides, but only once it gets
+    // here: until then, say that no restore is waiting. A stop from ApplyLocked re-decides itself.
     // [SHUTDOWN-SEETHRU-WAIT]
     if (!s_pendingStop.load() && Tot::ShutdownRequested()) {
         size_t left;
@@ -946,7 +946,7 @@ int32_t SetEnabled(bool enable, uint64_t owner) {
     std::lock_guard<std::mutex> wlk(s_workerMutex);
     // No worker starts during a shutdown: an ON would be listed, hide nothing, and answer "already on" to every ON after
     // a restart. [REENABLE-HOLDS-NO-WORKER-2026-12-22]
-    if (enable && Tot::ShutdownRequested()) return STR_ERR_NOT_INIT;
+    if (enable && Routine::RefusedByShutdown("SeeThrough")) return STR_ERR_NOT_INIT;
     if (!enable) {
         std::lock_guard<std::mutex> lk(s_mutex);
         s_state.owners.clear();   // an explicit OFF means off, whoever else had turned it on

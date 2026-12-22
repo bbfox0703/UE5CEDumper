@@ -864,9 +864,6 @@ bool UE5_Init() {
     return true;
 }
 
-// handingOver: a later copy of the dumper is taking over (UE5_YieldToLaterCopy). The mailbox is then left whole, since
-// that copy serves it next and a command a script wrote meanwhile must reach it intact, and says SKIPPED -- "another copy
-// serves this process" -- until that copy's state replaces it, rather than IDLE, which a CE inject script reads as parked.
 // Ends every hold that needs a worker and puts back what each wrote: none can go on without its worker, and one left
 // listed would read as held after a restart, with the forced value as the next hold's base. Tot's shutdown flag must be
 // up, so that no new one starts behind this. Each on its own: a throw while one resolves must not keep the next.
@@ -879,6 +876,9 @@ static void ReleaseWorkerHolds() {
     Routine::RunThreadGuarded("Shutdown: fly",           [] { Dunste::Shutdown(); });
 }
 
+// handingOver: a later copy of the dumper is taking over (UE5_YieldToLaterCopy). The mailbox is then left whole, since
+// that copy serves it next and a command a script wrote meanwhile must reach it intact, and says SKIPPED -- "another copy
+// serves this process" -- until that copy's state replaces it, rather than IDLE, which a CE inject script reads as parked.
 static void ShutdownBody(bool handingOver) {
     LOG_INFO("UE5_Shutdown: Cleaning up...");
     // Enter the shutdown window up-front: (a) in-flight scans bail so the worker

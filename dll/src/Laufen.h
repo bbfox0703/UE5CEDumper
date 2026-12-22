@@ -36,7 +36,7 @@ namespace Laufen {
 // 0 = inactive); negative values are errors.
 enum MoveResult : int32_t {
     MR_OK           = 0,
-    MR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable
+    MR_ERR_NOT_INIT = -1,   // DLL not initialized / GWorld unavailable, or an ON during the DLL's shutdown
     MR_ERR_REFLECT  = -4,   // target float property not resolved on the CMC
     MR_ERR_NO_PAWN  = -3,   // local pawn null (menu / cutscene / spectator)
     MR_ERR_NO_CMC   = -5,   // pawn has no CharacterMovement (vehicle / custom framework)

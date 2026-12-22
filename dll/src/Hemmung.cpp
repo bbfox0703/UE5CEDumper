@@ -35,8 +35,8 @@ namespace {
 
 using namespace Hemmung;  // TimeResult / DilTarget
 
-// Per-target desired state — survives UI reconnects (the override lives in the
-// DLL while the game process lives). Guarded by s_mutex.
+// Per-target desired state — survives UI reconnects, and ends with a reset
+// or the DLL's shutdown. Guarded by s_mutex.
 struct DilState {
     bool      active        = false; // override engaged (worker holding it)
     double    value         = 1.0;   // desired ABSOLUTE dilation (1.0 = normal)
@@ -263,6 +263,7 @@ void ApplyDilLocked(int32_t target, bool* drifted) {
 void ReleaseDilLocked(int32_t target, bool restore) {
     DilState& d = s_dils[target];
     if (d.active && restore) {
+        const Tot::CancelContextScope restoring(Routine::RestoreContext());
         DilLoc f;
         // Best-effort restore. A failed write still ends the hold, and the reset still answers TR_OK: TR_ERR_WRITE
         // (-10) means "the override is held" to every caller, and after a reset it is not. The reply's dilation
@@ -391,7 +392,7 @@ int32_t SetDilation(int32_t target, double value) {
     // Hold s_workerMutex across the whole mutate+StartWorker decision (the same
     // discipline as Laufen): lock order s_workerMutex (outer) → s_mutex (inner).
     std::lock_guard<std::mutex> wlk(s_workerMutex);
-    if (Tot::ShutdownRequested()) return TR_ERR_NOT_INIT;   // nothing would hold it, nor put it back
+    if (Routine::RefusedByShutdown("Time")) return TR_ERR_NOT_INIT;
     int32_t rc = TR_OK;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
@@ -460,7 +461,6 @@ void Shutdown() {
     StopWorkerLocked();
     std::lock_guard<std::mutex> lk(s_mutex);
     if (!AnyActiveLocked()) return;
-    const Tot::CancelContextScope restoring(Routine::RestoreAtShutdown());
     const bool restore = Routine::MayRestoreAtShutdown("Time");
     for (int i = 0; i < DIL_COUNT; ++i) ReleaseDilLocked(i, restore);
     LOG_INFO("Time: every hold ended for the shutdown");

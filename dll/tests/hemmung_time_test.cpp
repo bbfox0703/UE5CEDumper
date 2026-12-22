@@ -1034,6 +1034,7 @@ int main() {
         const auto t0 = std::chrono::steady_clock::now();
         Shutdown();
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        const size_t warned = warnsSince(w0, "not restored");
         const auto t1 = std::chrono::steady_clock::now();
         const bool may = Routine::MayRestoreAtShutdown("Second");
         const auto ms2 = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
@@ -1042,7 +1043,7 @@ int main() {
         g_initInProgress.store(false);
         GetSnapshot(s);
         check("RELEASE ⭐: one that does not end is not waited for long; nothing is written, the hold ends, and the log says so",
-              GetF(ws, kTimeDil) == 0.25f && !s.dils[G].active && warnsSince(w0, "not restored") == 1 && ms < 3000, num(static_cast<double>(ms)));
+              GetF(ws, kTimeDil) == 0.25f && !s.dils[G].active && warned == 1 && ms < 3000, num(static_cast<double>(ms)));
         Tot::ResetShutdown();
         PutF(ws, kTimeDil, 1.0f);
     }

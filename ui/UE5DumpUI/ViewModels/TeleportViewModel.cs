@@ -1047,7 +1047,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             _ = RefreshMarkersAsync();
             // Reflect whatever the DLL is ALREADY holding — a dilation, a god-mode
             // `want`, a Fly or Move Speed hold from a previous UI session or a CE
-            // record. All of it survives a UI reconnect as long as the game lives, so
+            // record. All of it survives a UI reconnect until the DLL shuts down, so
             // the badges must show it without the user pressing ↻ on each card.
             //
             // ⚠ The prime must cover every badge the disconnect branch below resets, or
@@ -2648,8 +2648,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>Quiet read-back of both held levers (used on connect): the DLL's
-    /// re-assert worker keeps holding each dilation as long as the game process
-    /// lives, so on a UI reconnect the card should reflect whatever is engaged (a
+    /// re-assert worker keeps holding each dilation until a reset or the DLL's
+    /// shutdown, so on a UI reconnect the card should reflect whatever is engaged (a
     /// value set by a prior session or a CE .CT record) — the same "state lives in
     /// the DLL" model as teleport markers. Syncs each slider to its engaged value so
     /// the card shows the true override; leaves a slider at the persisted preference
@@ -2692,8 +2692,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     /// badges back to Unknown, and a badge the connect branch does not prime sits at
     /// "Unknown" while the DLL holds a definite answer for it. [BADGEPRIME].</para>
     ///
-    /// <para>It is not cosmetic: a DLL hold SURVIVES a UI reconnect for as long as the game
-    /// lives (that is the whole premise of <c>RefreshHeldProtectStateAsync</c>). So after
+    /// <para>It is not cosmetic: a DLL hold SURVIVES a UI reconnect, until the DLL itself
+    /// shuts down (that is the whole premise of <c>RefreshHeldProtectStateAsync</c>). So after
     /// a UI restart an unprimed but still-active Fly, Move Speed or Gravity
     /// hold would show "Unknown", and the user would have no sign the game was still
     /// modified.</para>
@@ -2808,8 +2808,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>Quiet read-back of the God Mode hold (used on connect). The DLL's
-    /// re-assert worker keeps driving <c>want</c> for as long as the game process
-    /// lives, so a UI reconnect should show the badge that is actually in force
+    /// re-assert worker keeps driving <c>want</c> until an OFF or the DLL's
+    /// shutdown, so a UI reconnect should show the badge that is actually in force
     /// rather than "Unknown" until the user presses ↻. Log-only on failure, and it
     /// never touches IsBusy or StatusText — see the call site for why.</summary>
     private async Task RefreshHeldProtectStateAsync()
