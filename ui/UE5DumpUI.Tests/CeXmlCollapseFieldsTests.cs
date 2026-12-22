@@ -147,9 +147,27 @@ public class CeXmlCollapseFieldsTests
         Assert.Equal(1, CeXmlExportService.LastSystemFieldsSkipped);
     }
 
-    [Fact]
-    public void An_object_of_one_guessed_field_does_not_put_the_guess_in_the_table() =>
-        Assert.DoesNotContain("Float?", Export(new[] { Pointer() }, To(Int("Float?", 0x30, guessed: true)), 1));
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_object_that_shows_no_field_keeps_its_folder(bool asset)
+    {
+        var xml = Export(new[] { Pointer() }, To(asset ? Asset("Hit", 0x30) : Int("Float?", 0x30, guessed: true)), 1, hideSystem: true);
+        Assert.Equal(new[] { "Owner" }, Names(Rows(xml)));   // the pointer itself must not go with its fields
+        Assert.DoesNotContain("Float?", xml);
+        Assert.DoesNotContain("Hit", xml);
+    }
+
+    [Theory]
+    [InlineData("StrProperty", "1", "0")]
+    [InlineData("Utf8StrProperty", "0", "1")]
+    [InlineData("AnsiStrProperty", "0", "0")]
+    public void A_string_keeps_its_encoding(string type, string unicode, string codePage)
+    {
+        var text = new LiveFieldValue { Name = "Title", TypeName = type, Offset = 0x30, Size = 16 };
+        var row = Rows(Export(new[] { Pointer() }, To(text))).Single();
+        Assert.Equal((unicode, codePage), ((string?)row.Element("Unicode"), (string?)row.Element("CodePage")));
+    }
 
     [Theory]
     [InlineData(1)]
@@ -163,6 +181,45 @@ public class CeXmlCollapseFieldsTests
         Assert.Equal(new[] { "Owner ▸ State", "Rival ▸ State" }, Names(rows));
         Assert.Contains("1:Busy", (string?)rows[0].Element("DropDownList") ?? "");
         Assert.Equal(Desc(rows[0]), ((string?)rows[1].Element("DropDownListLink") ?? "").Trim('"'));
+    }
+
+    private static string Link(XElement e) => ((string?)e.Element("DropDownListLink") ?? "").Trim('"');
+
+    /// <summary>
+    /// Cheat Engine finds a link's list by Description, and of several records with one Description the last in the table
+    /// answers. So no row may be written under the name of a list it does not hold: it would take every link to it.
+    /// </summary>
+    [Fact]
+    public void Rows_of_one_name_do_not_take_the_first_ones_list()
+    {
+        // Two arrays, each with a "[0] ▸ State": the second is an enum of its own, the third a number.
+        LiveFieldValue Items(string name, int offset, string target) => new()
+        {
+            Name = name, TypeName = "ArrayProperty", ArrayInnerType = "ObjectProperty", ArrayCount = 1, ArrayElemSize = 8,
+            Offset = offset, ArrayDataAddr = "0x2000",
+            ArrayElements = new() { new() { Index = 0, PtrAddress = target, PtrClassName = "UHolder" } },
+        };
+        var other = new LiveFieldValue
+        {
+            Name = "State", TypeName = "EnumProperty", Offset = 0x30, Size = 1, EnumAddr = "0xE100",
+            EnumEntries = new() { new() { Value = 0, Name = "Red" } },
+        };
+        var targets = new Dictionary<string, List<LiveFieldValue>>
+        {
+            ["0xA0000"] = new() { Enum("State", 0x30) }, ["0xA0100"] = new() { Enum("State", 0x30) },
+            ["0xA0200"] = new() { other }, ["0xA0300"] = new() { Int("State", 0x30) }, ["0xA0400"] = new() { Str("State", 0x30) },
+        };
+        var fields = targets.Keys.Select((t, i) => Items($"Items{i}", 0x20 + i * 0x10, t)).Append(Enum("Mode", 0x100)).ToArray();
+        var records = XDocument.Parse(Export(fields, targets, 1)).Descendants("CheatEntry").ToList();
+        Assert.Equal("[0] ▸ State", Desc(records.First(e => e.Element("DropDownList") != null)));
+        var linking = records.Where(e => e.Element("DropDownListLink") != null).ToList();
+        Assert.Equal(2, linking.Count);   // the second State and Mode
+        Assert.All(linking, e =>
+        {
+            var answers = records.Last(r => Desc(r) == Link(e));
+            Assert.Contains("1:Busy", (string?)answers.Element("DropDownList") ?? "");
+        });
+        Assert.Single(records, r => ((string?)r.Element("DropDownList") ?? "").Contains("0:Red"));
     }
 
     [Fact]
@@ -200,9 +257,15 @@ public class CeXmlCollapseFieldsTests
     [Fact]
     public void A_padded_slot_is_collapsed_as_its_items_are_and_coloured()
     {
-        var rows = Rows(Export(new[] { PointerArray("0xA0000") }, To(Int("A", 0x30), Enum("State", 0x34)), 2, color: true, pad: 2, dedup: true), "Items");
-        Assert.Equal(new[] { "+0|30", "+0|34", "+8|30", "+8|34" }, rows.Select(Where));
-        Assert.Equal(new[] { "FF8000", "FF8000", "0000FF", "0000FF" }, rows.Select(r => (string?)r.Element("Color")));
+        var xml = Export(new[] { PointerArray("0xA0000"), Int("After", 0x100) }, To(Int("A", 0x30), Enum("State", 0x34)), 2,
+            color: true, pad: 4, dedup: true);
+        var rows = Rows(xml, "Items");
+        Assert.Equal(new[] { "+0|30", "+0|34", "+8|30", "+8|34", "+10|30", "+10|34", "+18|30", "+18|34" }, rows.Select(Where));
+        Assert.Equal(new[] { "FF8000", "FF8000", "0000FF", "0000FF", "FF8000", "FF8000", "0000FF", "0000FF" },
+            rows.Select(r => (string?)r.Element("Color")));
+        Assert.Null(Rows(xml).Single(r => Desc(r) == "After").Element("Color"));
+        Assert.Equal(Desc(rows[3]), Link(rows[5]));
+        Assert.Equal(Desc(rows[3]), Link(rows[7]));
         Assert.StartsWith("[1] ▸ State", Desc(rows[3]));
         Assert.Contains("1:Busy", (string?)rows[3].Element("DropDownList") ?? "");   // the padded rows' own list
     }
@@ -215,6 +278,18 @@ public class CeXmlCollapseFieldsTests
         var rows = Rows(Export(new[] { Pointer() }, target, 8));
         Assert.InRange(rows.Count, 1, 7);
         Assert.True(CeXmlExportService.LastExportTruncated);
+    }
+
+    [Fact]
+    public void A_table_rooted_on_a_game_symbol_takes_the_count()
+    {
+        var crumbs = new List<BreadcrumbItem> { new() { Address = "0x1000", Label = "World" } };
+        string[] Collapsed(int max) => XDocument.Parse(CeXmlExportService.GenerateAobWrappedXml("World", crumbs,
+                new[] { Pointer() }, "48 8B 05 ?? ?? ?? ??", 3, 7, "Game.exe", resolvedInstances: To(Int("A", 0x30), Int("B", 0x34)),
+                collapseLeafPointers: true, collapseLeafMaxFields: max))
+            .Descendants("CheatEntry").Select(Desc).Where(d => d.Contains('▸')).ToArray();
+        Assert.Empty(Collapsed(1));
+        Assert.Equal(new[] { "Owner ▸ A", "Owner ▸ B" }, Collapsed(2));
     }
 
     // ----- The options ------------------------------------------------------------------------------------------------
@@ -301,6 +376,15 @@ public class CeXmlCollapseFieldsTests
             window.FlushOptions();
             Assert.Equal(3, new UiOptionsStore(platform).Load().LiveWalker.CollapseLeafMaxFields);
             Assert.Equal(3, Start(out _).CollapseLeafMaxFields);
+
+            // A count edited into the file: the name must not promise more than the export does.
+            var file = new UiOptionsStore(platform).Load();
+            foreach (var (written, used) in new[] { (99, 8), (0, 1) })
+            {
+                file.LiveWalker.CollapseLeafMaxFields = written;
+                new UiOptionsStore(platform).Save(file);
+                Assert.Equal(used, Start(out _).CollapseLeafMaxFields);
+            }
         }
         finally { try { Directory.Delete(dir, recursive: true); } catch { /* best effort */ } }
     }
