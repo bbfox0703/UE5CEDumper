@@ -787,6 +787,42 @@ static void Lines() {
     check("LINE.11 the longest request that fits is answered", Ok(r) && r.value("id", 0) == 13, r.dump());
 }
 
+// A number that does not fit is no other number: cut to 32 bits, a slot of 2^32 is marker 0.
+static void Numbers() {
+    blk("NUM: a number that does not fit is refused, never cut");
+    Serve();
+    Client c;
+    const int64_t wide = 4294967296;
+    struct Case { const char* cmd; const char* key; int64_t value; json rest; const char* never; };
+    for (const Case& t : { Case{ "teleport_clear_marker", "slot", wide, json::object(), "clear 0" }, Case{ "teleport_save_marker", "slot", wide, json::object(), "save 0" },
+                           Case{ "teleport_save_marker", "slot", -wide, json::object(), "save 0" }, Case{ "teleport_save_marker", "slot", 2147483648, json::object(), "save -2147483648" },
+                           Case{ "set_ue_version_override", "version", wide + 502, json::object(), "save override" }, Case{ "set_ue_version_override", "version", wide, json::object(), "save override" },
+                           Case{ "seethrough_set", "count", wide + 3, json::object(), "pierce 3" } }) {
+        json args = t.rest;
+        args[t.key] = t.value;
+        Forget();
+        const json r = c.Ask(t.cmd, args);
+        check("NUM.01 a number wider than its field is named and changes nothing", Err(r).find(t.key) != std::string::npos && Err(r).find(std::to_string(t.value)) != std::string::npos
+              && Joined().find(t.never) == std::string::npos, std::string(t.cmd) + ": " + r.dump() + Joined());
+    }
+    check("NUM.02 a size too", Err(c.Ask("read_mem", { { "addr", Renge::AddrToStr(reinterpret_cast<uintptr_t>(&wide)) }, { "size", wide + 1 } })).find("size") != std::string::npos);
+    Forget();
+    json r = c.Ask("teleport_save_marker", { { "slot", 1.5 } });
+    check("NUM.03 a fraction is no slot", Err(r).find("slot") != std::string::npos && Called("save 1") == 0, r.dump());
+    r = c.Ask("teleport_save_marker", { { "slot", 2.0 } });
+    check("NUM.04 a whole number written with a point is", Ok(r) && Called("save 2") == 1, r.dump() + Joined());
+    for (int32_t v : { INT32_MAX, INT32_MIN }) {
+        Forget();
+        c.Ask("teleport_save_marker", { { "slot", v } });
+        check("NUM.05 the widest that fit arrive as they are", Called("save " + std::to_string(v)) == 1, Joined());
+    }
+    for (const char* line : { "{\"id\":4294967303,\"cmd\":\"get_god_mode\"}\n", "{\"id\":15.5,\"cmd\":\"get_god_mode\"}\n", "{\"id\":1e300,\"cmd\":\"get_god_mode\"}\n" }) {
+        c.Send(line);
+        r = c.Reply(5000);
+        check("NUM.06 a request whose id cannot be echoed is refused, under none", !Ok(r) && r.value("id", -1) == 0 && Err(r).find("id") != std::string::npos, r.dump());
+    }
+}
+
 static void Throws() {
     blk("THROW: a command that throws costs its reply, not the connection");
     Serve();
@@ -1123,6 +1159,32 @@ static void Owners() {
         check("OWN.09 the user's own outlives the connection", Called(h.offCall) == 0 && HoldRow(b.Ask("get_holds"), h.hold).value("active", false), at + Joined());
     }
 
+    for (const HoldCase& h : HoldCases()) {
+        const std::string hold = h.hold, at = hold + ": ";
+        const bool job = hold.rfind("force_field:", 0) == 0;
+        if (!job && hold.rfind("movement:", 0) != 0 && hold.rfind("time:", 0) != 0 && hold != "gravity_direction") continue;
+        Serve();
+        Client a(8001), ai(8003);
+        a.Ask(h.on, h.onArgs);
+        json args = h.onArgs;
+        args["background"] = true;
+        g_rc = -4;
+        ai.Ask(h.on, args);
+        json row = HoldRow(a.Ask("get_holds"), h.hold);
+        check("OWN.10 one that was refused changed nothing: the hold is still its holder's", Get(row, "/holder/pid", 0u) == 8001, at + row.dump());
+        g_rc = -10;
+        ai.Ask(h.on, args);
+        row = HoldRow(a.Ask("get_holds"), h.hold);
+        // A forced field nobody could write goes back to what it was; the others keep the new value and try again.
+        check("OWN.11 ...and one whose first write failed is the asker's only where its value stays asked for",
+              Get(row, "/holder/pid", 0u) == (job ? 8001u : 8003u), at + row.dump());
+        g_rc = 0;
+        Forget();
+        ai.Close();
+        waitFor([] { return Logged("Client disconnected") == 1; }, 2000);
+        check("OWN.12 so the user's stays when the refused one leaves", Called(h.offCall) == (job ? 0 : 1), at + Joined());
+    }
+
     blk("LANE: one owner is a process, not a connection");
     Serve();
     {
@@ -1199,6 +1261,24 @@ static void Owners() {
         r = b.Ask("set_foreground_lock", { { "enable", 1 } });
         check("HOLD.12 ...and makes nobody the holder of what is off", !Ok(r)
               && Str(HoldRow(b.Ask("get_holds"), "foreground_lock"), "/holder/kind") == "none", r.dump());
+        for (const json& odd : { json{ { "count", 4 }, { "enable", "yes" } }, json{ { "count", "many" }, { "enable", true } } }) {
+            Forget();
+            r = b.Ask("seethrough_set", odd);
+            check("HOLD.13 ...nor does one of See-through's change half of it", !Ok(r) && Called("pierce 4") == 0 && Joined().find("see-through 1") == std::string::npos, r.dump() + Joined());
+        }
+        {
+            // On, and nobody's: the user turned it on in the game itself.
+            Client ai(8003);
+            g_camera = 1;
+            r = ai.Ask("set_debug_camera", { { "enable", "yes" }, { "background", true } });
+            json row = HoldRow(b.Ask("get_holds"), "debug_camera");
+            check("HOLD.14 a request that throws does not take what is on and nobody's", !Ok(r) && row.value("active", false) && Str(row, "/holder/kind") != "client", row.dump());
+            Forget();
+            ai.Close();
+            waitFor([] { return Logged("Client disconnected") == 1; }, 2000);
+            check("HOLD.15 ...so it stays on when that client leaves", Called("camera 0") == 0, Joined());
+            g_camera = 0;
+        }
         g_flyPreset = 0;
         for (const json& odd : { json{ { "preset", 1 }, { "speed", "fast" } }, json{ { "preset", 1 }, { "noclip", 3 } }, json{ { "speed", 7 }, { "enable", "yes" } } }) {
             Forget();
@@ -3420,7 +3500,7 @@ int main(int argc, char** argv) {
     }
 #endif
     const std::pair<const char*, void (*)()> blocks[] = {
-        { "lines", Lines }, { "throws", Throws }, { "connections", Connections }, { "leaves", Leaves }, { "stops", Stops },
+        { "lines", Lines }, { "numbers", Numbers }, { "throws", Throws }, { "connections", Connections }, { "leaves", Leaves }, { "stops", Stops },
         { "owners", Owners }, { "camera", Camera }, { "watches", Watches }, { "scans", Scans }, { "version", Version },
         { "state", State }, { "features", Features },
         { "objects", Objects }, { "classes", Classes }, { "properties", Properties }, { "memory", Memory }, { "instances", Instances },
