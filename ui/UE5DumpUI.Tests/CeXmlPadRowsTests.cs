@@ -711,15 +711,27 @@ public class CeXmlPadRowsTests
             ArrayElements = new() { new() { Index = 0, Value = "/Game/A", RawIntValue = 5 }, new() { Index = 1, Value = "/Game/B", RawIntValue = 6 } },
         };
         using var scope = CeXmlExportService.OverrideEmitCharBudgetForTest(60_000);
-        var doc = XDocument.Parse(CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj",
-            new[] { field, Int("After", 0x300) }, fabricateArrayCount: 4096));
+        string Padded() => CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj",
+            new[] { field, Int("After", 0x300) }, fabricateArrayCount: 4096);
+        var doc = XDocument.Parse(Padded());
         Assert.False(CeXmlExportService.LastExportTruncated);
         Assert.True(CeXmlExportService.LastExportLeftOutPads);
         Assert.InRange(Rows(doc, "Items").Count, 3, 4095);
         Assert.Single(doc.Descendants("CheatEntry"), e => Desc(e) == "After");
-        // The next export starts clean.
-        CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", new[] { field });
-        Assert.False(CeXmlExportService.LastExportLeftOutPads);
+        // The next export starts clean, whichever kind it is.
+        var spine = new List<BreadcrumbItem> { new() { Address = "0x1000", Label = "GWorld", FieldName = "GWorld", IsPointerDeref = true } };
+        foreach (var next in new System.Action[]
+        {
+            () => CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", new[] { field }),
+            () => CeXmlExportService.GenerateHierarchicalXml("\"Game.exe\"+1000", "GWorld", spine, new[] { field }),
+            () => CeXmlExportService.GenerateAobWrappedXml("GWorld", spine, new[] { field }, "48 8B 05 ?? ?? ?? ??", 3, 7, "Game.exe"),
+        })
+        {
+            Padded();
+            Assert.True(CeXmlExportService.LastExportLeftOutPads);
+            next();
+            Assert.False(CeXmlExportService.LastExportLeftOutPads);
+        }
     }
 
     // ----- every kind of TArray pads ------------------------------------------------------------------------------
