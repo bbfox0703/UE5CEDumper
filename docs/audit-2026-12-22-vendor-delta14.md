@@ -21,35 +21,50 @@ Apart from zydis, which the rig compiles, no vendor code was built or run.
 ## BOTTOM LINE
 
 - **Nothing upstream breaks us, and no pin needs to move.**
-- **One small gap of our own turned up** (`VND14-A1`, LOW, open): a vector or rotator Value Search skips four engine
-  struct types.
+- **One small gap of our own turned up** (`VND14-A1`, LOW, fixed in build 3808): a vector or rotator Value Search skipped
+  six engine struct types.
 - **The engine has no news.** Branch `5.9` adds a localization run, a licence file and readme edits to the release.
 - **Existing `.usmap` files stay valid.** CUE4Parse's mappings reader did not change.
 - **zydis `4dccded` and minhook `6c159f4`: HOLD.** Records: [vendor-pin-reviews.md](vendor-pin-reviews.md).
 
 ## ACTION REGISTER
 
-### VND14-A1 · 🆕 **OPEN** · LOW · S — a vector / rotator Value Search skips four struct types
+### VND14-A1 · ✅ **FIXED (build 3808)** · LOW · S — a vector / rotator Value Search skipped six struct types
 
-`Radar::VectorStructNames` lists the struct names a scan accepts by exact match: `Vector`, `Vector3f`,
-`Vector_NetQuantize`, `Vector_NetQuantizeNormal`, and `Rotator`, `Rotator3f`. Four more engine structs hold the same
-three numbers and are not in it:
+`Radar::VectorStructNames` listed the struct names a scan accepts by exact match: `Vector`, `Vector3f`,
+`Vector_NetQuantize`, `Vector_NetQuantizeNormal`, and `Rotator`, `Rotator3f`. Six more engine structs hold the same
+three numbers and were not in it:
 
 | struct | evidence (5.9.0-release) |
 |---|---|
 | `Vector_NetQuantize10`, `Vector_NetQuantize100` | `NetSerialization.h`: subclasses of `FVector` beside the two we accept |
 | `Vector3d`, `Rotator3d` | `NoExportTypes.h`: three doubles each, also in 5.0.3; `Property.cpp` registers each as its own struct |
+| `NiagaraPosition` | `NiagaraTypes.h`, UE5: a subclass of `FVector3f`; `UNiagaraDataInterfaceArrayPosition` holds an array of them |
+| `DoubleVector` | `LidarPointCloudShared.h`, late UE4: three doubles, held directly by the point cloud asset |
 
-**Outcome:** a search of type FVector or FRotator returns nothing, with no message, for a property declared with one
+**Outcome:** a search of type FVector or FRotator returned nothing, with no message, for a property declared with one
 of them, or for an array, set, map or optional of them. The walker shows such a field correctly, and a Double or
-Numeric search still finds the components of a direct field.
+Numeric search found the components of a direct field either way.
 
 **Why only LOW:** most engine uses sit inside another struct, and a vector search does not descend into structs by
 design. The gain is fields a game class declares directly.
 
-**Proposed fix:** add the four names in `Radar.cpp`, and extend `Test_ValueScan_VectorStructNames`, red first. The width
-check on the reflected size already refuses a struct that is not 12 or 24 bytes. Found by reading; not reproduced on a
-running game.
+**What shipped.** The names are in the list: the first four with red `8879b1c5` and green `be3ddffd`, and the last two,
+which an independent review of that fix found, with red `7e724ac2` and green `3d0abe6d`. Every reader of the list also checks
+the reflected size, so a struct that is not 12 or 24 bytes is still refused.
+
+**Measured live** on DumperTest58 Shipping (UE 5.8) with `tools/verify/vector_struct_names_live.py`, which takes the
+declared fields from the game's own reflection:
+
+| struct | fields declared | reached, build 3806 | reached, build 3808 |
+|---|---|---|---|
+| `Vector3d` (`Vector3dCameraVariable.DefaultValue`) | 1 | 0 | 1 |
+| `Rotator3d` (`Rotator3dCameraVariable.DefaultValue`) | 1 | 0 | 1 |
+| `Vector` / `Vector3f` / `Vector_NetQuantizeNormal` | 299 / 5 / 1 | all | all |
+| `Rotator` / `Rotator3f` | 38 / 1 | all | all |
+
+No class of that fixture declares one of the other four directly, so those rest on the unit test and on the shared path.
+The check also lists every other struct of 12 or 24 bytes the game declares; by their names, none is another triple.
 
 ## Reviewed, no action
 

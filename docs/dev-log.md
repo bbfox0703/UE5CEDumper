@@ -29,6 +29,17 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (build 3808) — A vector or rotator Value Search finds six more field types `[VND14-A1]`
+
+- **Value Search with type FVector or FRotator skipped fields declared as `Vector3d`, `Vector_NetQuantize10`,
+  `Vector_NetQuantize100`, `Rotator3d`, `NiagaraPosition` (Niagara) or `DoubleVector` (point clouds)**, and arrays, sets, maps and optionals of them, without a message. It finds
+  them now. `Vector`, `Vector3f`, `Rotator` and `Rotator3f` were never affected.
+- A vector that sits inside another struct is still not searched; a Numeric search finds its components.
+- Checked live on DumperTest58 Shipping (UE 5.8), before and after: `Vector3d` and `Rotator3d` fields went from not found
+  to found, and the counts of every other type stayed the same. That fixture declares none of the other four
+  directly, so those rest on the unit test.
+- Tests: 14 C++ test programs and 8,876 C# (1 skipped), 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
 ## 2026-12-22 (no build change) — Vendor audit #14: nothing upstream breaks us `[VENDOR-AUDIT14-2026-12-22]`
 
 - No new engine release. RE-UE4SS, UEPseudo and CUE4Parse moved, and none of it changes what our DLL or exports do.
