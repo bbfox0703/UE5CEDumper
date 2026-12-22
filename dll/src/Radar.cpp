@@ -329,8 +329,14 @@ const std::vector<std::string>& VectorStructNames(DataType dt) {
     // "Vector" is correct to accept on BOTH engines — 12 bytes on UE4, 24 on
     // an LWC UE5 build — and a struct here whose size is neither is refused
     // by the index builder instead of being read at a guessed width.
-    static const std::vector<std::string> kVec  = { "Vector", "Vector3f", "Vector_NetQuantize", "Vector_NetQuantizeNormal" };
-    static const std::vector<std::string> kRot  = { "Rotator", "Rotator3f" };
+    //
+    // The match is exact, and a subclass or explicit-width variant is a UScriptStruct of its own, so each one needs its
+    // own entry: a name left out is a field the scan skips without a word.
+    static const std::vector<std::string> kVec  = {
+        "Vector", "Vector3f", "Vector3d",
+        "Vector_NetQuantize", "Vector_NetQuantize10", "Vector_NetQuantize100", "Vector_NetQuantizeNormal",
+    };
+    static const std::vector<std::string> kRot  = { "Rotator", "Rotator3f", "Rotator3d" };
     // FTransform unsupported: layout starts with FQuat Rotation (16B UE4 /
     // 32B UE5 LWC), so reading 12 bytes from struct start would grab
     // the Rotation quat's first three floats, not Translation. Proper
