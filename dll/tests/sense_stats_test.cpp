@@ -28,7 +28,7 @@ static LONGLONG g_freq = 10000000;
 static ULONGLONG g_tick = 1000;
 static uint64_t g_kernel = 0, g_user = 0;   // 100 ns units
 static bool g_timesFail = false;
-static DWORD g_group = 16, g_all = 16;      // logical processors: this process's group, and every group
+static DWORD g_all = 16;                    // logical processors, every group's
 static BOOL WINAPI FxFreq(LARGE_INTEGER* f) { f->QuadPart = g_freq; return TRUE; }
 static ULONGLONG WINAPI FxTick() { return g_tick; }
 static BOOL WINAPI FxTimes(HANDLE, FILETIME* c, FILETIME* e, FILETIME* k, FILETIME* u) {
@@ -38,19 +38,16 @@ static BOOL WINAPI FxTimes(HANDLE, FILETIME* c, FILETIME* e, FILETIME* k, FILETI
     *u = {static_cast<DWORD>(g_user), static_cast<DWORD>(g_user >> 32)};
     return TRUE;
 }
-static void WINAPI FxSystemInfo(SYSTEM_INFO* si) { *si = {}; si->dwNumberOfProcessors = g_group; }
-[[maybe_unused]] static DWORD WINAPI FxActive(WORD group) { return group == ALL_PROCESSOR_GROUPS ? g_all : g_group; }
+static DWORD WINAPI FxActive(WORD group) { return group == ALL_PROCESSOR_GROUPS ? g_all : (g_all > 64 ? 64 : g_all); }
 
 #define QueryPerformanceFrequency FxFreq
 #define GetTickCount64 FxTick
 #define GetProcessTimes FxTimes
-#define GetSystemInfo FxSystemInfo
 #define GetActiveProcessorCount FxActive
 #include "../src/Sense.cpp"  // NOLINT -- see "WHY IT #includes THE .cpp" above
 #undef QueryPerformanceFrequency
 #undef GetTickCount64
 #undef GetProcessTimes
-#undef GetSystemInfo
 #undef GetActiveProcessorCount
 #include "../src/BuildStamp.cpp"  // NOLINT
 
@@ -80,11 +77,11 @@ static void Blocks_Dispatch() {
     check("DISP.02 a command's count, sum, worst and last", one.size() == 1 && one[0].cmd == "walk" && one[0].count == 3 && one[0].totalUs == 52
           && one[0].maxUs == 40 && one[0].lastUs == 7);
     RecordDispatch("scan", 60);
-    RecordDispatch("a", 52);      // walk's total, a worse single one
+    RecordDispatch("zoom", 52);   // walk's total, a worse single one
     RecordDispatch("zz", 26); RecordDispatch("zz", 26);
     RecordDispatch("yy", 26); RecordDispatch("yy", 26);
-    check("DISP.03 the heaviest total first, then the worst single one, then the name", names(0) == "scan a walk yy zz ", names(0));
-    check("DISP.04 a limit cuts from the light end", names(2) == "scan a " && names(99) == "scan a walk yy zz ", names(2));
+    check("DISP.03 the heaviest total first, then the worst single one, then the name", names(0) == "scan zoom walk yy zz ", names(0));
+    check("DISP.04 a limit cuts from the light end", names(2) == "scan zoom " && names(99) == "scan zoom walk yy zz ", names(2));
     check("DISP.05 the totals are every command's", TotalDispatches() == 9 && TotalBusyUs() == 268, num(double(TotalBusyUs())));
     std::vector<std::thread> t;
     for (int i = 0; i < 4; ++i) t.emplace_back([i] { for (int k = 0; k < 5000; ++k) RecordDispatch("t" + std::to_string(i % 2), 1); });
@@ -119,7 +116,7 @@ static void Blocks_Process() {
     using namespace Sense;
     auto near1 = [](double v, double want) { return std::fabs(v - want) < 0.001; };
     Reset();
-    g_kernel = 5ULL << 32; g_user = 7;
+    g_kernel = (5ULL << 32) - 10; g_user = 7;
     ProcessStat p = SampleProcess();
     check("PROC.01 the first sample has no CPU figure", p.cpuPercent == -1.0, num(p.cpuPercent));
     PROCESS_MEMORY_COUNTERS_EX m{};
@@ -144,22 +141,30 @@ static void Blocks_Process() {
           num(q.handleCount) + " " + num(q.threadCount));
     check("PROC.04 CPU is of the whole machine, since the last sample", near1(q.cpuPercent, 25.0), num(q.cpuPercent));
     g_tick += 500;
-    g_kernel += 16 * 500 * 10000ULL;      // every processor, kernel time only
+    g_kernel += 16 * 500 * 10000ULL;      // every processor, kernel time only; it passes 5 << 32
     check("PROC.05 kernel time counts, and the span is from the last sample", near1(SampleProcess().cpuPercent, 100.0));
     check("PROC.06 two samples in one clock tick have no figure", SampleProcess().cpuPercent == -1.0);
     g_tick += 100;
     check("PROC.07 an idle process is at zero", near1(SampleProcess().cpuPercent, 0.0));
-    g_all = 128; g_group = 64;
+    g_tick += 100;
+    g_user -= 5000;                       // read before another thread's later sample, compared after it
+    check("PROC.12 a CPU time older than the last sample's has no figure", SampleProcess().cpuPercent == -1.0);
+    DWORD before = 0, after = 0;
+    GetProcessHandleCount(GetCurrentProcess(), &before);
+    for (int i = 0; i < 20; ++i) SampleProcess();
+    GetProcessHandleCount(GetCurrentProcess(), &after);
+    check("PROC.13 sampling leaves no handle behind", after < before + 10, num(before) + " " + num(after));
+    g_all = 128;
     g_tick += 1000;
     g_user += 128 * 1000 * 10000ULL;
     double c = SampleProcess().cpuPercent;
     check("PROC.08 past 64 processors the whole machine is still 100", near1(c, 100.0), num(c));
-    g_all = g_group = 0;                  // a count that cannot be read
+    g_all = 0;                  // a count that cannot be read
     g_tick += 1000;
     g_user += 1000 * 10000ULL;
     c = SampleProcess().cpuPercent;
     check("PROC.09 an unknown processor count is taken as one", near1(c, 100.0), num(c));
-    g_all = g_group = 16;
+    g_all = 16;
     g_timesFail = true;
     g_tick += 1000;
     c = SampleProcess().cpuPercent;

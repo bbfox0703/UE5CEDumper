@@ -82,8 +82,9 @@ uint64_t NowTicks() {
 uint64_t TicksToUs(uint64_t deltaTicks) {
     const uint64_t f = static_cast<uint64_t>(QpcFreq().QuadPart);
     if (f == 0) return 0;
-    // Scale before dividing: dividing first would floor every sub-second delta to zero.
-    return (deltaTicks * 1000000ULL) / f;
+    // Whole seconds apart from the rest: scaling the whole delta first would wrap, dividing it first would floor every
+    // sub-second one to zero.
+    return deltaTicks / f * 1000000ULL + deltaTicks % f * 1000000ULL / f;
 }
 
 void RecordDispatch(const std::string& cmd, uint64_t elapsedUs) {
@@ -178,11 +179,10 @@ ProcessStat SampleProcess() {
             const double wallMs = double(nowTick - g_lastCpuSampleTick);
             const double cpuMs  = double(cpu100ns - g_lastCpu100ns) / 10000.0;
             // Normalise by core count so 100% means "the whole machine", which is
-            // what a user comparing against Task Manager expects.
-            DWORD cores = 0;
-            SYSTEM_INFO si{};
-            GetSystemInfo(&si);
-            cores = si.dwNumberOfProcessors ? si.dwNumberOfProcessors : 1;
+            // what a user comparing against Task Manager expects. Every processor group:
+            // GetSystemInfo counts one group's, 64 at most.
+            DWORD cores = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+            if (cores == 0) cores = 1;
             st.cpuPercent = (cpuMs / (wallMs * double(cores))) * 100.0;
             if (st.cpuPercent < 0.0) st.cpuPercent = 0.0;
         }
