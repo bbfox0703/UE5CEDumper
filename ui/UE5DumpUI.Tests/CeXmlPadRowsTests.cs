@@ -364,6 +364,202 @@ public class CeXmlPadRowsTests
         Assert.True(HasFind(Export(Set("IntProperty", 4, 0, 1, 2, 3, 4), byLive: true, find: true, skip: 8)));
     }
 
+    // ----- a padded row and the objects its layout points at -------------------------------------------------------
+
+    /// <summary>A row with everything under it, as text without the record IDs.</summary>
+    private static string Shape(XElement row)
+    {
+        var copy = new XElement(row);
+        copy.DescendantsAndSelf("ID").Remove();
+        return copy.ToString();
+    }
+
+    private static LiveFieldValue Ptr(string name, int offset, string to) =>
+        new() { Name = name, TypeName = "ObjectProperty", Offset = offset, Size = 8, PtrAddress = to, PtrClassName = "Item" };
+
+    [Theory]
+    [InlineData("map of structs")]
+    [InlineData("map of objects")]
+    [InlineData("set of structs")]
+    [InlineData("object array")]
+    public void An_item_reads_the_same_whether_a_padded_row_stands_before_it_or_not(string kind)
+    {
+        // Slot 0 is free (or null), so its padded row is written before the items'. An object is written in full once
+        // per export, and that has to be under the item that points at it.
+        var part = new List<LiveFieldValue> { Int("Level", 0x58), Int("Exp", 0x5C) };
+        var structs = new Dictionary<string, List<LiveFieldValue>>();
+        var instances = new Dictionary<string, List<LiveFieldValue>> { ["0xAAA"] = part, ["0xBBB"] = part };
+        LiveFieldValue field;
+        switch (kind)
+        {
+            case "map of structs":
+                field = Map("StructProperty", 0x10, 1, 2);
+                structs["0x9020"] = new() { Ptr("Item", 0, "0xAAA"), Int("Count", 8) };
+                structs["0x9038"] = new() { Ptr("Item", 0, "0xBBB"), Int("Count", 8) };
+                break;
+            case "set of structs":
+                field = Set("StructProperty", 0x10, 1, 2);
+                structs["0x9018"] = new() { Ptr("Item", 0, "0xAAA"), Int("Count", 8) };
+                structs["0x9030"] = new() { Ptr("Item", 0, "0xBBB"), Int("Count", 8) };
+                break;
+            case "map of objects":
+                field = Map("ObjectProperty", 8, 1, 2);
+                // The part points back at its owner: expanded under a padded row, the item itself would read as shared.
+                instances["0xAAA"] = new() { Int("Level", 0x58), Ptr("Owner", 0x60, "0xB0100") };
+                instances["0xB0100"] = new() { Ptr("Part", 0x30, "0xAAA"), Int("Count", 8) };
+                instances["0xB0200"] = new() { Ptr("Part", 0x30, "0xBBB"), Int("Count", 8) };
+                break;
+            default:
+                field = ObjectArray(3);
+                field.ArrayElements![0] = new ArrayElementValue { Index = 0, PtrAddress = "0x0" };
+                instances["0xA0100"] = new() { Ptr("Part", 0x30, "0xAAA"), Int("Count", 8) };
+                instances["0xA0200"] = new() { Ptr("Part", 0x30, "0xBBB"), Int("Count", 8) };
+                break;
+        }
+        var plain = Export(field, structs: structs, instances: instances, dedup: true);
+        var padded = Export(field, pad: 4, structs: structs, instances: instances, dedup: true);
+        Assert.Equal(Enumerable.Range(0, 4), Slots(padded, field.Name));
+        foreach (int slot in new[] { 1, 2 })
+        {
+            Assert.Contains("\"Level\"", Shape(Slot(plain, field.Name, slot)));
+            Assert.Equal(Shape(Slot(plain, field.Name, slot)), Shape(Slot(padded, field.Name, slot)));
+        }
+        // The padded rows, before the items and after them, name the pointer and say why it is not opened. It is not
+        // "shared": what a later save puts there is an object of its own.
+        foreach (int slot in new[] { 0, 3 })
+        {
+            var row = Shape(Slot(padded, field.Name, slot));
+            Assert.Contains("(padded row, not opened)", row);
+            Assert.DoesNotContain("(shared)", row);
+            Assert.DoesNotContain("Level", row);
+            Assert.Contains("Count", row);
+        }
+        // Without the shared-object rule nothing is written once only, so a padded row opens like an item.
+        var open = Export(field, pad: 4, structs: structs, instances: instances);
+        foreach (int slot in new[] { 0, 3 })
+            Assert.Contains("Level", Shape(Slot(open, field.Name, slot)));
+    }
+
+    [Fact]
+    public void A_padded_row_takes_the_layout_of_the_first_item_that_has_one()
+    {
+        // A null first value is common, so the first item is not always the one to copy.
+        var map = Map("ObjectProperty", 8, 0, 1, 2);
+        map.MapElements![0] = new ContainerElementValue { Index = 0, Key = "none" };
+        var body = new List<LiveFieldValue> { Int("Level", 0x58), Int("Exp", 0x5C) };
+        var doc = Export(map, pad: 4, instances: new() { ["0xB0200"] = body });
+        Assert.Contains("Level", Shape(Slot(doc, "Stock", 3)));
+
+        doc = Export(Map("StructProperty", 8, 0, 1), pad: 3, structs: new() { ["0x9020"] = body });
+        Assert.Contains("Level", Shape(Slot(doc, "Stock", 2)));
+
+        doc = Export(StructArray(2), pad: 3, structs: new() { ["0x2020"] = body });
+        Assert.Contains("Level", Shape(Slot(doc, "Items", 2)));
+
+        // An asset the export leaves out is passed over for an item it shows.
+        map.MapElements[1] = new ContainerElementValue { Index = 1, Key = "icon", ValuePtrAddress = "0xCC", ValuePtrClassName = "Texture2D" };
+        var xml = CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", new[] { map },
+            resolvedInstances: new() { ["0xCC"] = new() { Int("SizeX", 0), Int("SizeY", 4) }, ["0xB0200"] = body },
+            excludeSystemComponents: true, fabricateArrayCount: 4);
+        Assert.Contains("Level", Shape(Slot(XDocument.Parse(xml), "Stock", 3)));
+        Assert.DoesNotContain("SizeX", xml);
+    }
+
+    [Theory]
+    [InlineData("WeakObjectProperty", false)]
+    [InlineData("SoftObjectProperty", false)]
+    [InlineData("InterfaceProperty", true)]
+    public void Only_a_padded_value_that_holds_an_address_is_dereferenced(string type, bool opens)
+    {
+        // A weak pointer holds an index and a serial number: following it as an address reads nonsense.
+        var map = Map(type, 16, 0);
+        map.MapElements![0] = new ContainerElementValue { Index = 0, Key = "k", ValuePtrAddress = "0xB0000", ValuePtrClassName = "Item" };
+        var doc = Export(map, pad: 2, instances: new() { ["0xB0000"] = new() { Int("Level", 0x58), Int("Exp", 0x5C) } });
+        foreach (int slot in new[] { 0, 1 })
+        {
+            var value = Rows(Slot(doc, "Stock", slot)).Single(r => Desc(r) == "Value");
+            Assert.Equal(opens, value.Element("Offsets") is not null);
+            Assert.Equal(opens, value.Element("CheatEntries") is not null);
+        }
+    }
+
+    // ----- every kind of TArray pads ------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_struct_array_pads_at_Drill_Depth_0_from_the_fields_its_items_show()
+    {
+        // Drill Depth 0, the default, resolves no item struct: an item's rows come from the walk's own sub-fields.
+        var doc = Export(StructArray(2), pad: 4);
+        Assert.Equal(Enumerable.Range(0, 4), Slots(doc, "Items"));
+        Assert.Equal("+60", (string?)Slot(doc, "Items", 3).Element("Address"));
+        Assert.All(Rows(doc, "Items"), r => Assert.Equal(new[] { "Amount" }, Rows(r).Select(Desc)));
+
+        // A struct whose fields the walk could not list: an empty group per item, for the user to fill in.
+        var bare = new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "StructProperty", ArrayStructType = "FItem",
+            ArrayCount = 2, ArrayElemSize = 0x20, Offset = 0x20, ArrayDataAddr = "0x2000",
+            ArrayElements = new() { new() { Index = 0 }, new() { Index = 1 } },
+        };
+        doc = Export(bare, pad: 4);
+        Assert.Equal(Enumerable.Range(0, 4), Slots(doc, "Items"));
+        Assert.Equal("+60", (string?)Slot(doc, "Items", 3).Element("Address"));
+    }
+
+    [Theory]
+    [InlineData("SoftObjectProperty")]
+    [InlineData("AssetObjectProperty")]
+    public void A_soft_pointer_array_pads(string inner)
+    {
+        var field = new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = inner, ArrayCount = 2, ArrayElemSize = 0x20,
+            Offset = 0x20, ArrayDataAddr = "0x2000", SoftArrayFNameSize = 8, SoftArrayPathOffset = 8,
+            SoftArrayIsTopLevelAssetPath = true,
+            ArrayElements = new() { new() { Index = 0, Value = "/Game/A", RawIntValue = 5 }, new() { Index = 1, Value = "/Game/B", RawIntValue = 6 } },
+        };
+        var doc = Export(field, byLive: true);
+        Assert.Equal(Enumerable.Range(0, 4), Slots(doc, "Items"));
+        Assert.Equal("[3]", Desc(Slot(doc, "Items", 3)));
+        Assert.Equal("+60", (string?)Slot(doc, "Items", 3).Element("Address"));
+        Assert.Equal(Rows(Slot(doc, "Items", 0)).Select(r => (Desc(r), (string)r.Element("Address")!)),
+            Rows(Slot(doc, "Items", 3)).Select(r => (Desc(r), (string)r.Element("Address")!)));
+    }
+
+    [Fact]
+    public void Padded_rows_carry_on_the_alternating_colours()
+    {
+        var body = new List<LiveFieldValue> { Int("Amount", 0), Int("Kind", 4) };
+        foreach (var (field, structs) in new[]
+        {
+            (StructArray(1), new Dictionary<string, List<LiveFieldValue>> { ["0x2000"] = body }),
+            (Map("StructProperty", 8, 0), new Dictionary<string, List<LiveFieldValue>> { ["0x9008"] = body }),
+        })
+        {
+            var doc = XDocument.Parse(CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", new[] { field },
+                resolvedStructs: structs, flattenLeafStructs: true, altColorEnabled: true,
+                altRowColorEvenRgb: "112233", altRowColorOddRgb: "445566", fabricateArrayCount: 4));
+            var colours = Rows(doc, field.Name).GroupBy(r => Desc(r)[..3])
+                .Select(g => (string?)g.Select(r => (string?)r.Element("Color")).Distinct().Single()).ToList();
+            Assert.Equal(4, colours.Count);
+            Assert.NotNull(colours[0]);
+            Assert.NotNull(colours[1]);
+            Assert.NotEqual(colours[0], colours[1]);
+            Assert.Equal(colours[0], colours[2]);
+            Assert.Equal(colours[1], colours[3]);
+        }
+    }
+
+    [Fact]
+    public void A_table_rooted_at_an_AOB_symbol_pads_by_the_live_count_too()
+    {
+        var spine = new List<BreadcrumbItem> { new() { Address = "0x1000", Label = "GWorld", FieldName = "GWorld", IsPointerDeref = true } };
+        string Xml(bool byLive) => CeXmlExportService.GenerateAobWrappedXml("GWorld", spine, new[] { Array("IntProperty", 4, 3) },
+            "48 8B 05 ?? ?? ?? ??", 3, 7, "Game.exe", fabricateByLiveCount: byLive);
+        Assert.Equal(Enumerable.Range(0, 8), Slots(XDocument.Parse(Xml(true)), "Items"));
+        Assert.Equal(Enumerable.Range(0, 3), Slots(XDocument.Parse(Xml(false)), "Items"));
+    }
+
     // ----- only the selected container pads -------------------------------------------------------------------------
 
     private static LiveFieldValue Inner(string kind) => kind switch
@@ -416,24 +612,28 @@ public class CeXmlPadRowsTests
     public void The_container_after_a_padded_one_pads_too()
     {
         var xml = CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj",
-            new[] { Array("IntProperty", 4, 1), Map("IntProperty", 4, 0), Set("IntProperty", 4, 0), Inner("array") },
+            new[] { StructArray(1), Table(Int("Damage", 0)), Map("IntProperty", 4, 0), Set("IntProperty", 4, 0), Inner("array") },
             fabricateArrayCount: 4);
         var doc = XDocument.Parse(xml);
         foreach (var name in new[] { "Items", "Stock", "Seen", "Inner" })
             Assert.Equal(Enumerable.Range(0, 4), Slots(doc, name));
+        foreach (var first in new[] { StructArray(1), Table(Int("Damage", 0)), Map("IntProperty", 4, 0), Set("IntProperty", 4, 0) })
+            Assert.Equal(Enumerable.Range(0, 4), Slots(XDocument.Parse(CeXmlExportService.GenerateInstanceXml(
+                "\"Game.exe\"+1000", "Obj", "UObj", new[] { first, Inner("array") }, fabricateArrayCount: 4)), "Inner"));
     }
+
+    private static LiveFieldValue Table(params LiveFieldValue[] rowFields) => new()
+    {
+        Name = "RowMap", TypeName = "DataTableRows", Offset = 0xB0, Size = 0,
+        DataTableRowCount = 1, DataTableStructName = "RecipeRow", DataTableFNameSize = 8, DataTableStride = 24,
+        DataTableRowStructAddr = "0xABC",
+        DataTableRowData = new() { new() { SparseIndex = 0, RowName = "Sword", DataAddr = "0x1000", Fields = rowFields.ToList() } },
+    };
 
     [Fact]
     public void DataTable_rows_and_what_they_hold_are_not_padded()
     {
-        var table = new LiveFieldValue
-        {
-            Name = "RowMap", TypeName = "DataTableRows", Offset = 0xB0, Size = 0,
-            DataTableRowCount = 1, DataTableStructName = "RecipeRow", DataTableFNameSize = 8, DataTableStride = 24,
-            DataTableRowStructAddr = "0xABC",
-            DataTableRowData = new() { new() { SparseIndex = 0, RowName = "Sword", DataAddr = "0x1000", Fields = new() { Inner("array") } } },
-        };
-        var doc = Export(table, pad: 4, byLive: true);
+        var doc = Export(Table(Inner("array")), pad: 4, byLive: true);
         Assert.Single(Rows(doc, "RowMap"));
         Assert.Single(Rows(doc, "Inner"));
     }
@@ -529,6 +729,57 @@ public class CeXmlPadRowsTests
             Assert.Equal(new[] { 1, 5 }, Slots(doc, name));
             Assert.Equal(drillDepth > 0 ? 2 : 0, doc.Descendants("CheatEntry").Count(e => Desc(e) == "Level"));
         }
+    }
+
+    [Fact]
+    public async Task Struct_items_chosen_in_a_container_view_are_copied_without_padding_what_they_hold()
+    {
+        // These rows are written as structs of their own, not as an array's items, yet each is still an item.
+        var dump = new StubDumpService();
+        dump.RegisterStruct("0x1000", new InstanceWalkResult
+        {
+            Address = "0x1000", Name = "Obj_0", ClassName = "BP_Obj_C", ClassAddr = "0xC000", Fields = new() { StructArray(3) },
+        });
+        for (int i = 0; i < 3; i++)
+            dump.RegisterStruct($"0x{0x2000 + i * 0x20:X}", new InstanceWalkResult
+            {
+                Address = $"0x{0x2000 + i * 0x20:X}", Name = "FItem", ClassName = "FItem", ClassAddr = "0x500",
+                Fields = new() { Int("Amount", 0), Inner("array") },
+            });
+        foreach (bool byLive in new[] { false, true })
+        {
+            var platform = new MockPlatformService(Path.GetTempPath());
+            var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), platform)
+                { FabricateArrayCount = 4, FabricateByLiveCount = byLive };
+            await vm.NavigateToAddressCommand.ExecuteAsync("0x1000");
+            await vm.NavigateToContainerCommand.ExecuteAsync(vm.Fields.Single());
+            vm.UpdateSelectedFields(vm.Fields.Take(2).ToList());
+            await vm.ExportCeFieldXmlCommand.ExecuteAsync(null);
+            var inner = XDocument.Parse(platform.LastClipboard!).Descendants("CheatEntry").Where(e => Desc(e) == "Inner").ToList();
+            Assert.Equal(2, inner.Count);
+            Assert.All(inner, e => Assert.Single(Rows(e)));
+        }
+    }
+
+    [Fact]
+    public async Task A_delegate_chosen_in_a_container_view_keeps_the_address_the_whole_array_gives_it()
+    {
+        // A checked build puts an 8-byte access detector ahead of each element's own data.
+        var field = new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "DelegateProperty", ArrayCount = 2, ArrayElemSize = 24,
+            ArrayElemDelegatePad = 8, Offset = 0x20, ArrayDataAddr = "0x2000",
+            ArrayElements = new() { new() { Index = 0, Value = "a" }, new() { Index = 1, Value = "b" } },
+        };
+        var (vm, platform) = await OpenAsync(field);
+        vm.UpdateSelectedFields(vm.Fields.ToList());
+        await vm.ExportCeFieldXmlCommand.ExecuteAsync(null);
+        var whole = (string?)Slot(XDocument.Parse(platform.LastClipboard!), "Items", 1).Element("Address");
+        Assert.Equal("+20", whole);
+        await vm.NavigateToContainerCommand.ExecuteAsync(vm.Fields.Single());
+        vm.UpdateSelectedFields(vm.Fields.Where(f => f.Name.StartsWith("[1]", System.StringComparison.Ordinal)).ToList());
+        await vm.ExportCeFieldXmlCommand.ExecuteAsync(null);
+        Assert.Equal(whole, (string?)Slot(XDocument.Parse(platform.LastClipboard!), "Items", 1).Element("Address"));
     }
 
     [Fact]
