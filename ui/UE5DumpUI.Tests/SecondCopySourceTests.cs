@@ -7,8 +7,8 @@ namespace UE5DumpUI.Tests;
 /// [DUMPER-SECOND-COPY-AUTOSTART] Two copies of the dumper in one game process: the later copy takes over. Which copy
 /// is retired, when a mailbox is served, what it says afterwards, and where an export call goes
 /// are unit-tested in dll_helpers_test (Land.h), and Land.cpp's hand-off, its waits, its locks and the mailbox it takes
-/// are land_handoff_test's. The wiring in Frieren.cpp and Heiter.cpp reaches no C++ test target yet, so it is pinned
-/// here from the source; Mimic.cpp's -- the mailboxes the poller serves, what a stop
+/// are land_handoff_test's; what the entry point's own start does about another copy is heiter_entry_test's. The wiring
+/// in Frieren.cpp reaches no C++ test target yet, so it is pinned here from the source; Mimic.cpp's -- the mailboxes the poller serves, what a stop
 /// leaves in them -- is mimic_mailbox_test's LIFECYCLE and BOX blocks.
 /// </summary>
 public sealed class SecondCopySourceTests
@@ -165,9 +165,6 @@ public sealed class SecondCopySourceTests
                        @"const bool cutShort = Tot::ShutdownRequested\(\);\s*if \(cutShort\) LOG_WARN\([^;]*;\s*" +
                        @"const bool ok = !cutShort && UE5_StartPipeServer\(\)",
                        FunctionBody(frieren, "static bool AutoStartWork() {"));
-        Assert.Matches(@"bool ok = UE5_StartPipeServer\(\);\s*\{\s*const auto publishLock = Land::LockStart\(\);\s*" +
-                       @"if \(Land::RefusesStart\(Land::State\(\)\)\)[^}]*return;\s*\}\s*g_invokeMailbox\.initState",
-                       CodeOnly(DllSrc("Heiter.cpp")));
         string watcher = FunctionBody(frieren, "static void WatchForPipeAndClaim(DWORD holderPid) {");
         Assert.Contains("StartServerUnlessHandedOver(", watcher);
         Assert.DoesNotContain("s_pipeServer.Start()", watcher);
@@ -190,16 +187,6 @@ public sealed class SecondCopySourceTests
                        FunctionBody(frieren, "bool UE5_AutoStartBlocking() {"));
         InOrder(FunctionBody(frieren, "static bool AutoStartWork() {"), "the publish",
                 "if (!(ok && inited) && s_autoStart.RestartPending()) {", "return false;", "g_invokeMailbox.initState = (ok && inited)");
-    }
-
-    /// <summary>A busy pipe held by another copy of the dumper here is not waited on: the later copy scans and
-    /// takes over. Deferring stays for a busy pipe that is not ours.</summary>
-    [Fact]
-    public void TheInjectPathDoesNotDeferToAnEarlierCopy()
-    {
-        string heiter = CodeOnly(DllSrc("Heiter.cpp"));
-        Assert.Matches(@"deferToHolder\s*&&\s*Land::AnyCopyToRetire\(\)", heiter);
-        Assert.Matches(@"else\s+if\s*\(\s*deferToHolder\s*\)", heiter);
     }
 
     /// <summary>Every mailbox handler answers in the mailbox its command came from: mimic_mailbox_test's BOX sends

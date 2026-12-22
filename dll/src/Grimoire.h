@@ -2097,10 +2097,8 @@ inline bool IsCheatEngineExeName(const wchar_t* exeLeafName) {
 /// May this DLL create BACKGROUND THREADS in the given host process?
 ///
 /// Takes the full host-executable path (what `GetModuleFileNameW(nullptr, …)` returns) and
-/// answers the one question `DllMain` has to settle *before* any thread exists. It is a
-/// separate function from `IsCheatEngineExeName` because
-/// `DllMain` cannot be reached from a test, so the decision it makes has to live somewhere
-/// a test CAN reach, taking exactly the value Windows hands us.
+/// answers the one question `DllMain` has to settle *before* any thread exists, taking
+/// exactly the value Windows hands us.
 ///
 /// **False for Cheat Engine, and only for Cheat Engine.** CE loads a plugin DLL and then
 /// unloads it — `Settings → Plugins → Add` does LoadLibrary → `CEPlugin_GetVersion` →

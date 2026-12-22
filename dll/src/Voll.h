@@ -27,6 +27,7 @@
 #include <json.hpp>    // the holders list (pipe_clients, the at-capacity line)
 
 #include "Grimoire.h"  // PIPE_NAME_PREFIX
+#include "Tot.h"       // ShutdownRequested -- WatchPipe gives up on it
 
 namespace Voll {
 
@@ -639,9 +640,7 @@ inline std::string InvokeParamIndirection(const std::vector<Field>& params, bool
 // [PIPE-PER-PROCESS-2026-11-06] The name carries the pid, so a relaunched title's new process has a name of its
 // own and never meets the dying one's server. The holder a probe finds can only be this process (a second copy of the
 // DLL) or a process that created this process's name.
-// How long a deferring instance keeps watching, and how often it looks. Shared by BOTH
-// watchers — Frieren's (claims the pipe) and Heiter's (re-runs the whole auto-start) — so the
-// two cannot drift apart.
+// How long a deferring instance keeps watching, and how often it looks (WatchPipe).
 //
 // The case they exist for, a self-relaunching title, frees the pipe within SECONDS, so this is
 // generous rather than tuned. BOUNDED rather than endless, so an instance deferring to a
@@ -668,6 +667,29 @@ inline StartAction DecideStart(bool pipeExists, DWORD holderPid, DWORD selfPid) 
     if (!pipeExists) return StartAction::StartNow;
     if (holderPid != 0 && holderPid == selfPid) return StartAction::AlreadyOurs;
     return StartAction::DeferAndWatch;
+}
+
+enum class WatchEnd {
+    Freed,      // nobody serves the name any more
+    ShutDown,   // this copy was shut down while it watched: it must start nothing
+    GaveUp,     // still served after kClaimWatchMaxTries looks
+};
+
+// Waits, on the calling thread, until nobody serves this process's pipe. `waitedMs` = how long it slept.
+//
+// The shutdown is asked for after each wait, not before it: a start clears the shutdown flag, so one that landed during
+// the wait would be undone by the start that follows. [START-UNDOES-SHUTDOWN-2026-12-22]
+inline WatchEnd WatchPipe(int& waitedMs) {
+    waitedMs = 0;
+    for (int i = 0; i < kClaimWatchMaxTries; ++i) {
+        Sleep(kClaimWatchPollMs);
+        waitedMs += kClaimWatchPollMs;
+        const BOOL waited = WaitNamedPipeW(OwnPipeName().c_str(), kWatchWaitMs);
+        const DWORD err = waited ? 0 : GetLastError();
+        if (Tot::ShutdownRequested()) return WatchEnd::ShutDown;
+        if (!WaitSaysServed(waited != FALSE, err)) return WatchEnd::Freed;
+    }
+    return WatchEnd::GaveUp;
 }
 
 } // namespace Voll

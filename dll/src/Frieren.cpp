@@ -3020,8 +3020,9 @@ static bool StartServerUnlessHandedOver(const char* who) {
     return s_pipeServer.Start();
 }
 
-// One watcher per process, ever. Re-entering UE5_StartPipeServer (CE Lua can call it by hand)
-// must not stack threads that all race to Start() the same server.
+// One watcher at a time. Re-entering UE5_StartPipeServer (CE Lua can call it by hand)
+// must not stack threads that all race to Start() the same server; a start that defers after the
+// watcher ended needs one of its own.
 static std::atomic<bool> s_claimWatcherStarted{false};
 
 // Detach-on-destroy per Routine's contract: at process exit Windows has already stopped
@@ -3031,33 +3032,28 @@ static Routine::SafeThread s_claimWatcher;
 // Wait for whoever holds the pipe to let go, then take it.
 static void WatchForPipeAndClaim(DWORD holderPid) {
     s_claimWatcher = std::thread([holderPid]() {
-        for (int i = 0; i < Voll::kClaimWatchMaxTries; ++i) {
-            // Shutdown wins over claiming: Tot is how the DLL is told to stop, and a thread
-            // that ignored it would start a server nobody is left to serve.
-            if (Tot::ShutdownRequested()) {
-                LOG_INFO("PipeClaimWatcher: shutdown requested — stopping without claiming");
-                return;
+        Routine::RunThreadGuarded("PipeClaimWatcher", [holderPid] {
+            int waitedMs = 0;
+            switch (Voll::WatchPipe(waitedMs)) {
+                case Voll::WatchEnd::ShutDown:
+                    LOG_INFO("PipeClaimWatcher: shutdown requested — stopping without claiming");
+                    break;
+                case Voll::WatchEnd::Freed: {
+                    const bool ok = StartServerUnlessHandedOver("PipeClaimWatcher");
+                    if (!ok && Land::RefusesStart(Land::State())) break;
+                    LOG_WARN("PipeClaimWatcher: pipe freed by PID %lu after %d ms — claimed it: %s",
+                             static_cast<unsigned long>(holderPid), waitedMs,
+                             ok ? "server started" : "Start() FAILED");
+                    break;
+                }
+                case Voll::WatchEnd::GaveUp:
+                    LOG_WARN("PipeClaimWatcher: PID %lu still holds the pipe after %d s — giving up. "
+                             "This process has NO pipe server; nothing can connect to it.",
+                             static_cast<unsigned long>(holderPid), waitedMs / 1000);
+                    break;
             }
-            Sleep(Voll::kClaimWatchPollMs);
-
-            // Asked without connecting (Voll::WaitSaysServed): an open would be a client arriving
-            // at the holder's server and leaving, twice a second. A busy pipe is the holder alive
-            // with every instance in use — still theirs. Only "not found" means it is gone.
-            const BOOL waited = WaitNamedPipeW(Voll::OwnPipeName().c_str(), Voll::kWatchWaitMs);
-            const DWORD err = waited ? 0 : GetLastError();
-            if (Voll::WaitSaysServed(waited != FALSE, err)) continue;
-
-            const bool ok = StartServerUnlessHandedOver("PipeClaimWatcher");
-            if (!ok && Land::RefusesStart(Land::State())) return;
-            LOG_WARN("PipeClaimWatcher: pipe freed by PID %lu after %d ms — claimed it: %s",
-                     static_cast<unsigned long>(holderPid), (i + 1) * Voll::kClaimWatchPollMs,
-                     ok ? "server started" : "Start() FAILED");
-            return;
-        }
-        LOG_WARN("PipeClaimWatcher: PID %lu still holds the pipe after %d s — giving up. "
-                 "This process has NO pipe server; nothing can connect to it.",
-                 static_cast<unsigned long>(holderPid),
-                 (Voll::kClaimWatchMaxTries * Voll::kClaimWatchPollMs) / 1000);
+        });
+        s_claimWatcherStarted.store(false);
     });
 }
 

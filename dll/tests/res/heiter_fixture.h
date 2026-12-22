@@ -22,6 +22,7 @@ struct HeiterFx {
     void (*lockStart)();
     int32_t landState;                                // Land::YieldState
     bool anyCopyToRetire;
+    bool throwInStart, throwInSweep;
     // ── of the DLL ──
     std::atomic<bool>* shutdown;                      // Tot::g_shutdown
     std::atomic<bool>* isPlugin;                      // g_isCEPlugin

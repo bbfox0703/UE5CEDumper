@@ -3192,7 +3192,8 @@ public class InvokeScriptTests
     }
 
     // [MH-PRERESERVE-PROXY] The MinHook glue. Stark's -- the install, the held block, the header read, the window walk --
-    // is stark_dispatch_test's HOOK blocks, with real hooks. What these read is Frieren.cpp, Heiter.cpp and Grausam.cpp,
+    // is stark_dispatch_test's HOOK blocks, with real hooks, and when each flavour's start takes the held block is
+    // heiter_entry_test's INJ and PRX blocks. What these read is Frieren.cpp and Grausam.cpp,
     // which reach no test target yet, and rules over every MinHook call site in dll/src, which a behaviour test of one
     // file cannot hold; the rules the glue calls are dll_helpers_test's (Test_Lager_*).
     private static string MinHookGlue(string file) => string.Join('\n', DllSource(file).Split('\n').Select(l =>
@@ -3240,30 +3241,6 @@ public class InvokeScriptTests
         Assert.Contains("s_lastInstallFailed.exchange(false", body, StringComparison.Ordinal);  // gates RECOVERED, clears it
         Assert.Contains("hook RECOVERED on %s", body, StringComparison.Ordinal);
         Assert.DoesNotContain("if (attempts > 1)", body, StringComparison.Ordinal);             // the automatic-counter gate is gone
-    }
-
-    [Fact]
-    public void HeldBlock_IsTakenAtAutoStart_AndNeverEnabled()
-    {
-        // The holder: a MinHook hook created early on a target inside the main image and never enabled, so its block
-        // stays next to the image for the process lifetime and the ProcessEvent hook can land in it later. Taken on the
-        // auto-start thread of both DLL flavours (the proxy's runs at process start, while the window is still empty),
-        // never in DllMain, where MinHook would run under the loader lock. The holder itself -- under MinHook's lock, each
-        // candidate read first, never enabled -- is stark_dispatch_test's HOOK HOLD; Heiter.cpp reaches no test target.
-        var heiter = MinHookGlue("Heiter.cpp");
-        Assert.Equal(2, MinHookCount(heiter, "Stark::HoldTrampolineBlock();"));
-        int proxy = heiter.IndexOf("LOG_INFO(\"DllMain ProxyStart: proxy DLL mode", StringComparison.Ordinal);
-        int proxyHold = heiter.IndexOf("Stark::HoldTrampolineBlock();", Math.Max(proxy, 0), StringComparison.Ordinal);
-        int proxySleep = heiter.IndexOf("Sleep(500);", Math.Max(proxy, 0), StringComparison.Ordinal);
-        Assert.True(proxy >= 0 && proxyHold > proxy && proxySleep > proxyHold,
-            "the proxy flavour must hold the block first thing, before its start-up delay and the pipe server");
-        int ceGuard = heiter.IndexOf("if (IsCheatEngineExeName(leaf)) {", StringComparison.Ordinal);
-        int injectHold = heiter.IndexOf("Stark::HoldTrampolineBlock();", Math.Max(ceGuard, 0), StringComparison.Ordinal);
-        int pipeProbe = heiter.IndexOf("HANDLE testPipe = CreateFileW(", Math.Max(ceGuard, 0), StringComparison.Ordinal);
-        Assert.True(ceGuard >= 0 && injectHold > ceGuard && pipeProbe > injectHold,
-            "the injected flavour must hold the block after the Cheat Engine guard and before the pipe probe");
-        var dllMain = MinHookGlueBody(heiter, "BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID /*reserved*/) {");
-        Assert.DoesNotContain("HoldTrampolineBlock", dllMain, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -3434,13 +3411,6 @@ public class InvokeScriptTests
         int pass = vetFor.IndexOf("if (r.verdict != Falsch::Verdict::Unsafe) return true;", StringComparison.Ordinal);
         Assert.True(pass >= 0 && vetFor.IndexOf("return false;", pass, StringComparison.Ordinal) > pass,
             "VetForHook must return true for every verdict but Unsafe, and false for Unsafe");
-    }
-
-    private static int MinHookCount(string s, string what)
-    {
-        int n = 0;
-        for (int i = s.IndexOf(what, StringComparison.Ordinal); i >= 0; i = s.IndexOf(what, i + what.Length, StringComparison.Ordinal)) n++;
-        return n;
     }
 
     [Fact]

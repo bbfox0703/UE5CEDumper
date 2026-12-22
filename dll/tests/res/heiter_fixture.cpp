@@ -6,10 +6,12 @@
 //   the test reads in order. The Win32 calls whose answer a block chooses: the host's path, the pipe probe and watch, a
 //   thread, mutex or pin that fails. Sleep, so a wait of a second or of five minutes takes no time.
 #include "heiter_fixture.h"
+#include "../../src/Utf8Helpers.h"
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <mutex>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -27,6 +29,7 @@ static DWORD WINAPI FxGetModuleFileNameW(HMODULE m, LPWSTR out, DWORD cch) {
     wcsncpy_s(out, cch, p, _TRUNCATE);
     return static_cast<DWORD>(wcslen(out));
 }
+// The unused ones: one flavour asks for the mutex, the other for the pipe.
 static HANDLE WINAPI FxCreateThread(LPSECURITY_ATTRIBUTES a, SIZE_T s, LPTHREAD_START_ROUTINE f, LPVOID p, DWORD fl, LPDWORD id) {
     static LONG nth = 0;
     const LONG n = InterlockedIncrement(&nth) - 1;
@@ -34,9 +37,9 @@ static HANDLE WINAPI FxCreateThread(LPSECURITY_ATTRIBUTES a, SIZE_T s, LPTHREAD_
     if (g_fxHeiter.failThreads & (1 << n)) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); return nullptr; }
     return CreateThread(a, s, f, p, fl, id);
 }
-static HANDLE WINAPI FxCreateMutexW(LPSECURITY_ATTRIBUTES a, BOOL own, LPCWSTR name) {
+[[maybe_unused]] static HANDLE WINAPI FxCreateMutexW(LPSECURITY_ATTRIBUTES a, BOOL own, LPCWSTR name) {
     std::wstring n(name);
-    Ev("mutex " + std::string(n.begin(), n.end()));
+    Ev("mutex " + Utf8Helpers::EncodeUtf16(n.c_str(), n.size()));
     if (g_fxHeiter.failMutex) { SetLastError(ERROR_ACCESS_DENIED); return nullptr; }
     if (g_fxHeiter.mutexSuffix) n += g_fxHeiter.mutexSuffix;
     return CreateMutexW(a, own, n.c_str());
@@ -46,7 +49,7 @@ static BOOL WINAPI FxGetModuleHandleExW(DWORD flags, LPCWSTR name, HMODULE* out)
     if (g_fxHeiter.failPin) { SetLastError(ERROR_MOD_NOT_FOUND); return FALSE; }
     return GetModuleHandleExW(flags, name, out);
 }
-static HANDLE WINAPI FxCreateFileW(LPCWSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD fl, HANDLE t) {
+[[maybe_unused]] static HANDLE WINAPI FxCreateFileW(LPCWSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD fl, HANDLE t) {
     Ev("open");
     if (!g_fxHeiter.open) return CreateFileW(name, acc, share, sa, disp, fl, t);
     const DWORD err = g_fxHeiter.open();
@@ -54,12 +57,12 @@ static HANDLE WINAPI FxCreateFileW(LPCWSTR name, DWORD acc, DWORD share, LPSECUR
     SetLastError(err);
     return INVALID_HANDLE_VALUE;
 }
-static BOOL WINAPI FxGetNamedPipeServerProcessId(HANDLE h, PULONG pid) {
+[[maybe_unused]] static BOOL WINAPI FxGetNamedPipeServerProcessId(HANDLE h, PULONG pid) {
     if (!g_fxHeiter.open) return GetNamedPipeServerProcessId(h, pid);
     *pid = g_fxHeiter.holderPid;
     return g_fxHeiter.holderPid != 0;
 }
-static BOOL WINAPI FxWaitNamedPipeW(LPCWSTR name, DWORD ms) {
+[[maybe_unused]] static BOOL WINAPI FxWaitNamedPipeW(LPCWSTR name, DWORD ms) {
     if (!g_fxHeiter.wait) return WaitNamedPipeW(name, ms);
     const DWORD err = g_fxHeiter.wait();
     SetLastError(err);
@@ -90,7 +93,7 @@ static VOID WINAPI FxSleep(DWORD ms) {
 
 extern "C" __declspec(dllexport) Mimic::MailboxData g_invokeMailbox = {};
 HeiterFx g_fxHeiter = {
-    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, 0, false,
+    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, 0, 0, 0, 0, 0, nullptr, nullptr, nullptr, nullptr, 0, false, false, false,
     &Tot::g_shutdown, &g_isCEPlugin, &g_hDllModule,
 #ifdef UE5_PROXY_BUILD
     &Lugner::g_crtReady, &Lugner::g_preCrtCalls,
@@ -112,7 +115,10 @@ void Warn(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Lo
 void Debug(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); LogV('D', fmt, ap); va_end(ap); }
 bool Init() { Ev("log opened"); return true; }
 void InitProcessMirror(const std::wstring& n) { Ev("mirror " + Utf8Helpers::EncodeUtf16(n.c_str(), n.size())); }
-void RunRetentionSweep() { Ev("sweep"); }
+void RunRetentionSweep() {
+    Ev("sweep");
+    if (g_fxHeiter.throwInSweep) throw std::runtime_error("a folder went away");
+}
 }  // namespace Sein
 namespace BuildStamp { const char* VersionString() { return "9.9.9.9 test"; } }
 namespace Mimic { void StartThread() { Ev("poller"); } }
@@ -127,5 +133,10 @@ std::unique_lock<std::mutex> LockStart() {
     return std::unique_lock<std::mutex>(m);
 }
 }  // namespace Land
-extern "C" bool UE5_StartPipeServer() { Ev("start pipe"); return !g_fxHeiter.startPipe || g_fxHeiter.startPipe(); }
-extern "C" bool UE5_AutoStartBlocking() { Ev("auto-start"); return !g_fxHeiter.autoStart || g_fxHeiter.autoStart(); }
+static bool Start(const char* what, bool (*answer)()) {
+    Ev(what);
+    if (g_fxHeiter.throwInStart) throw std::runtime_error("out of memory");
+    return !answer || answer();
+}
+bool UE5_StartPipeServer() { return Start("start pipe", g_fxHeiter.startPipe); }
+bool UE5_AutoStartBlocking() { return Start("auto-start", g_fxHeiter.autoStart); }

@@ -156,7 +156,7 @@ static void Blocks_Inject() {
               inOrder({"log opened", "pin", "poller", "thread 0", "thread 1"}) && find("pin").tid == me && find("poller").tid == me, story());
         check("INJ.03 the wait for Cheat Engine comes first, then the held block, the pipe probe, the start",
               inOrder({"sleep 1000", "hold", "open", "auto-start"}) && count("sleep 1000") == 1, story());
-        check("INJ.04 neither the start nor the sweep runs on the loader's thread",
+        check("INJ.04 no block is held, nothing started and nothing swept on the loader's thread", find("hold").tid != me &&
               find("auto-start").tid && find("auto-start").tid != me && find("sweep").tid && find("sweep").tid != me);
         check("INJ.05 the scan starts the pipe, not the entry point", count("start pipe") == 0);
         check("INJ.06 the DLL knows its own handle", *g_fx->self == h);
@@ -209,6 +209,17 @@ static void Blocks_Inject() {
     }
 }
 
+// ══ a throw in a thread ══════════════════════════════════════════════════════════════════════════════════════════
+static void Blocks_Throw() {
+    for (const bool proxy : {false, true}) {
+        fresh();
+        g_setup = [](HeiterFx& f) { f.throwInStart = true; f.throwInSweep = true; };
+        load(proxy);
+        check("THROW.01 a throw in the start or the sweep ends that thread, not the game",
+              waitFor([] { return logged("(out of memory)", 'E') == 1 && logged("(a folder went away)", 'E') == 1; }), lines());
+    }
+}
+
 // ══ Cheat Engine as the host ═════════════════════════════════════════════════════════════════════════════════════
 static void Blocks_CheatEngine() {
     const DWORD me = GetCurrentThreadId();
@@ -222,7 +233,7 @@ static void Blocks_CheatEngine() {
         check("CE.04 the reason is in the log", logged("host is Cheat Engine", 'W') == 1, lines());
         const fs::path p = g_lastPath;
         FreeLibrary(h);
-        check("CE.05 Cheat Engine can unload it", count("pin") == 0 && !mapped(p), story());
+        check("CE.05 Cheat Engine can unload it, and unloading does nothing", count("pin") == 0 && !mapped(p) && count("sweep") == 1, story());
     }
     {
         fresh();
@@ -296,6 +307,17 @@ static void Blocks_HeldPipe() {
         check("PIPE.09 without starting", count("auto-start") == 0 && *g_fx->state == Mimic::INIT_SKIPPED);
     }
     {
+        // The real pipe, with a free instance: the probe connects, and must leave.
+        fresh();
+        HANDLE server = CreateNamedPipeW(Voll::OwnPipeName().c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE, 1, 64, 64, 0, nullptr);
+        g_setup = [](HeiterFx& f) { f.open = nullptr; };
+        load(false);
+        check("PIPE.13 this process's own real pipe is known as such", waitFor([] { return count("auto-start") == 1; }) && count("sleep 500") == 0, story() + lines());
+        const BOOL connected = PeekNamedPipe(server, nullptr, 0, nullptr, nullptr, nullptr);
+        check("PIPE.14 and the probe has hung up", !connected && GetLastError() == ERROR_BROKEN_PIPE, num(connected) + "/" + num(GetLastError()));
+        CloseHandle(server);
+    }
+    {
         // The real pipe: this process serves its own name, then stops.
         fresh();
         HANDLE server = CreateNamedPipeW(Voll::OwnPipeName().c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_READMODE_BYTE, 1, 64, 64, 0, nullptr);
@@ -313,13 +335,16 @@ static void Blocks_HeldPipe() {
 
 // ══ shut down before it started ══════════════════════════════════════════════════════════════════════════════════
 static void Blocks_ShutDown() {
-    {
+    for (const bool held : {false, true}) {
+        // During the first second, or during the pipe's probe -- which finds another process serving it.
         fresh();
-        g_onSleep = [](DWORD) { g_fx->shutdown->store(true); };
+        if (held) g_onOpen = [] { g_fx->shutdown->store(true); return DWORD{0}; };
+        else g_onSleep = [](DWORD) { g_fx->shutdown->store(true); };
+        g_setup = [](HeiterFx& f) { f.holderPid = 4242; };
         load(false);
-        waitFor([] { return count("sleep 1000") == 1; });
+        waitFor([] { return logged("shut down before", 'W') == 1; }, 3000);
         settle();
-        check("STOP.01 a shutdown in the first second is not undone by the auto-start", count("auto-start") == 0 && count("open") == 0, story());
+        check("STOP.01 a shutdown before the auto-start is not undone by it", count("auto-start") == 0 && count("sleep 500") == 0, story());
         check("STOP.02 and the state it left stays", *g_fx->state == Mimic::INIT_IDLE && logged("shut down before", 'W') == 1, num(*g_fx->state) + lines());
     }
     for (int when : {1, 3}) {
@@ -344,6 +369,18 @@ static void Blocks_ShutDown() {
         settle();
         check("STOP.06 a proxy shut down during its delay serves no pipe", count("start pipe") == 0, story());
         check("STOP.07 and publishes nothing", logged("shut down before", 'W') == 1 && count("start lock") == 0, lines());
+    }
+    struct Late { const char* name; bool ok; int32_t left, want; };
+    for (const Late& c : {Late{"a shutdown, before the pipe is up", false, Mimic::INIT_IDLE, Mimic::INIT_IDLE},
+                          Late{"a shutdown, once the pipe is up", true, Mimic::INIT_IDLE, Mimic::INIT_IDLE},
+                          Late{"a stop of the server alone", true, Mimic::INIT_RUNNING, Mimic::INIT_IDLE}}) {
+        fresh();
+        g_onStartPipe = [&c] { g_fx->shutdown->store(true); *g_fx->state = c.left; return c.ok; };
+        load(true);
+        waitFor([] { return logged("pipe server ", 'W') == 1 || logged("pipe server ", 'I') == 2; }, 3000);
+        settle();
+        check((std::string("STOP.08 a proxy stopped while its pipe started says so: ") + c.name).c_str(),
+              *g_fx->state == c.want && logged("shut down while", 'W') == 1, num(*g_fx->state) + lines());
     }
 }
 
@@ -443,6 +480,7 @@ int main() {
     void* cookie = nullptr;
     if (!reg || reg(0, onLdr, nullptr, &cookie)) { printf("  FAIL  FIXTURE: no loader notification\n"); return 2; }
     Blocks_Inject();
+    Blocks_Throw();
     Blocks_CheatEngine();
     Blocks_HeldPipe();
     Blocks_ShutDown();

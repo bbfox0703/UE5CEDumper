@@ -5,7 +5,7 @@ namespace UE5DumpUI.Tests;
 
 /// <summary>
 /// [PIPE-PER-PROCESS-2026-11-06] The DLL serves \\.\pipe\UE5DumpBfx_&lt;pid&gt;, one name per game process, so a client
-/// names the game it wants instead of landing on whichever game listened first. Fern.cpp, Frieren.cpp and Heiter.cpp
+/// names the game it wants instead of landing on whichever game listened first. Fern.cpp and Frieren.cpp
 /// reach no C++ test target, so their use of the name is pinned here from the source; the name, the probe reading and
 /// the first-instance classification themselves are unit-tested in dll_helpers_test (Voll.h).
 /// </summary>
@@ -65,14 +65,13 @@ public sealed class PipePerProcessSourceTests
     }
 
     /// <summary>A startup probe that reads ERROR_PIPE_BUSY as "no pipe" starts a second server on this process's
-    /// name whenever every instance is taken -- a stale proxy and a fresh injection then both serve. Every probe of
-    /// the pipe in the two startup paths goes through Voll::ProbeFoundServer, which reads 231 as "a server is
+    /// name whenever every instance is taken -- a stale proxy and a fresh injection then both serve. The pipe start's
+    /// probe goes through Voll::ProbeFoundServer, which reads 231 as "a server is
     /// there".</summary>
-    [Theory]
-    [InlineData("Frieren.cpp")]   // UE5_StartPipeServer
-    [InlineData("Heiter.cpp")]    // the auto-start
-    public void EveryStartupProbeReadsBusyAsAServer(string file)
+    [Fact]
+    public void TheStartupProbeReadsBusyAsAServer()
     {
+        const string file = "Frieren.cpp";   // the auto-start's own probe is heiter_entry_test's PIPE blocks
         var code = CodeOnly(DllSrc(file));
         int opens = Regex.Matches(code, @"\bCreateFileW\s*\(\s*Voll::OwnPipeName\(\)\.c_str\(\)").Count;
         int reads = Regex.Matches(code, @"\bVoll::ProbeFoundServer\s*\(").Count;
@@ -80,20 +79,19 @@ public sealed class PipePerProcessSourceTests
         Assert.True(reads == opens, $"{file}: {opens} probe(s) but {reads} Voll::ProbeFoundServer reading(s)");
     }
 
-    /// <summary>A deferring watcher asks whether the name is still served every 500 ms for up to five minutes.
-    /// Opening the pipe to ask connects to the server each time, and a server with no other client tears its
-    /// session down for each one; WaitNamedPipeW answers without connecting, and Voll::WaitSaysServed reads its busy
-    /// answer as "still served".</summary>
-    [Theory]
-    [InlineData("Frieren.cpp")]   // WatchForPipeAndClaim
-    [InlineData("Heiter.cpp")]    // the auto-start watcher
-    public void EveryWatcherAsksWithoutConnecting(string file)
+    /// <summary>A deferring start watches the pipe through Voll::WatchPipe, which asks without connecting and ends on a
+    /// shutdown: heiter_entry_test's PIPE and STOP blocks drive it, a real pipe included. The claim watcher is in
+    /// Frieren.cpp, which reaches no C++ test target: what it does with each end is read here. A start that defers after
+    /// the watcher ended gets one of its own.</summary>
+    [Fact]
+    public void TheClaimWatcherWatchesThroughWatchPipe()
     {
-        var code = CodeOnly(DllSrc(file));
-        int waits = Regex.Matches(code, @"\bWaitNamedPipeW\s*\(\s*Voll::OwnPipeName\(\)\.c_str\(\)\s*,\s*Voll::kWatchWaitMs\s*\)").Count;
-        int reads = Regex.Matches(code, @"\bVoll::WaitSaysServed\s*\(").Count;
-        Assert.True(waits == 1, $"{file}: {waits} WaitNamedPipeW(Voll::OwnPipeName(), Voll::kWatchWaitMs), expected 1");
-        Assert.True(reads == waits, $"{file}: {waits} wait(s) but {reads} Voll::WaitSaysServed reading(s)");
+        var code = CodeOnly(DllSrc("Frieren.cpp"));
+        Assert.Single(Regex.Matches(code, @"\bVoll::WatchPipe\s*\("));
+        Assert.DoesNotContain("WaitNamedPipeW", code);
+        Assert.Matches(@"case Voll::WatchEnd::ShutDown:\s*LOG_INFO\([^;]*;\s*break;", code);
+        Assert.Matches(@"case Voll::WatchEnd::Freed: \{\s*const bool ok = StartServerUnlessHandedOver\(", code);
+        Assert.Matches(@"\}\);\s*s_claimWatcherStarted\.store\(false\);\s*\}\);", code);
     }
 
     /// <summary>The connection thread names every request through Voll::ExtractCmdName, which tolerates the space
