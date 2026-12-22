@@ -933,6 +933,42 @@ static void ProbeBoolLayout(uintptr_t prop, FieldInfo& fi) {
     }
 }
 
+// A bool property's { FieldSize, ByteOffset, ByteMask, FieldMask } into the field: a packed one's bit, or that it is a
+// whole byte. Neither is set when the layout is not recognised. A row of a table and an object's field both read it here.
+static void ReadBoolLayout(uintptr_t prop, LiveFieldValue& fv) {
+    const int baseOff = DynOff::bUseFProperty ? DynOff::FBOOLPROP_FIELDSIZE : DynOff::UBOOLPROP_FIELDSIZE;
+    for (int tryOff : { baseOff, baseOff - 4, baseOff + 4, baseOff + 8, baseOff - 8 }) {
+        uint8_t b[4] = {};
+        if (tryOff < 0 || !Macht::ReadBytesSafe(prop + tryOff, b, 4)) continue;
+        const uint8_t fieldSize = b[0], byteOff = b[1], byteMask = b[2], fieldMask = b[3];
+        auto oneBit = [](uint8_t m) { return m != 0 && (m & (m - 1)) == 0; };
+        if (fieldSize == 1 && oneBit(fieldMask) && byteOff <= 7 && oneBit(byteMask)) {
+            fv.boolFieldMask  = fieldMask;
+            fv.boolByteOffset = byteOff;
+            fv.boolBitIndex   = 0;
+            for (uint8_t m = fieldMask; m > 1; m >>= 1) ++fv.boolBitIndex;
+            return;
+        }
+        // [A3-BOOL-NATIVE-NOWRITE] Said explicitly: unsaid, it is indistinguishable from a missed probe, so the UI
+        // sees mask 0 and its write is a no-op. Fern publishes `bool_native`.
+        if (ClassifyBoolLayout(fieldSize, byteOff, byteMask, fieldMask) == BoolLayout::Native) {
+            fv.boolNative = true;
+            return;
+        }
+    }
+}
+
+// The value of the bool whose layout ReadBoolLayout read, from its byte.
+static void PutBoolValue(uint8_t raw, LiveFieldValue& fv) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%02X", raw);
+    fv.hexValue = buf;
+    if (fv.boolBitIndex < 0) { fv.typedValue = raw ? "true" : "false"; return; }
+    snprintf(buf, sizeof(buf), "%s (bit %d, mask 0x%02X)", (raw & fv.boolFieldMask) ? "true" : "false",
+             fv.boolBitIndex, fv.boolFieldMask);
+    fv.typedValue = buf;
+}
+
 static void WalkFFieldChain(uintptr_t firstField, std::vector<FieldInfo>& fields) {
     // UE5.3+: ChildProperties may come from an FFieldVariant read — strip tag bit defensively
     uintptr_t current = DynOff::StripFFieldTag(firstField);
@@ -7827,67 +7863,9 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
 
         // BoolProperty: extract FieldMask/ByteOffset for bitfield display
         if (fi.TypeName == "BoolProperty") {
-            // FBoolProperty/UBoolProperty layout:
-            //   uint8 FieldSize, ByteOffset, ByteMask, FieldMask
-            // FProperty (UE4.25+/UE5): at FBOOLPROP_FIELDSIZE (~0x78)
-            // UProperty (UE4 <4.25):   at UBOOLPROP_FIELDSIZE (~0x70)
-            uint8_t boolBytes[4] = {};
-            bool boolInfoRead = false;
-
-            // Build probe list: try version-specific offset first, then nearby
-            int baseOff = DynOff::bUseFProperty ? DynOff::FBOOLPROP_FIELDSIZE : DynOff::UBOOLPROP_FIELDSIZE;
-            for (int tryOff : { baseOff, baseOff - 4, baseOff + 4, baseOff + 8, baseOff - 8 }) {
-                if (tryOff < 0) continue;
-                if (!Macht::ReadBytesSafe(fi.Address + tryOff, boolBytes, 4)) continue;
-
-                uint8_t fieldSize  = boolBytes[0];
-                uint8_t byteOff    = boolBytes[1];
-                uint8_t byteMask   = boolBytes[2];
-                uint8_t fieldMask  = boolBytes[3];
-
-                // Validate: FieldSize should be 1 (single byte), ByteOffset typically 0-7,
-                // FieldMask should be a single bit (power of 2) and non-zero
-                if (fieldSize == 1 && fieldMask != 0 && (fieldMask & (fieldMask - 1)) == 0 &&
-                    byteOff <= 7 && byteMask != 0 && (byteMask & (byteMask - 1)) == 0) {
-                    fv.boolFieldMask = fieldMask;
-                    fv.boolByteOffset = byteOff;
-
-                    // Compute bit index from FieldMask
-                    int bitIdx = 0;
-                    uint8_t mask = fieldMask;
-                    while (mask > 1) { mask >>= 1; ++bitIdx; }
-                    fv.boolBitIndex = bitIdx;
-
-                    boolInfoRead = true;
-                    break;
-                }
-                // [A3-BOOL-NATIVE-NOWRITE] Record the native layout (FieldMask 0xFF) explicitly:
-                // unrecorded it is indistinguishable from a missed probe, so the UI sees mask 0 and
-                // its write is a no-op. Fern publishes `bool_native`.
-                if (ClassifyBoolLayout(fieldSize, byteOff, byteMask, fieldMask) == BoolLayout::Native) {
-                    fv.boolNative = true;
-                    break;
-                }
-            }
-
-            // Read actual value using FieldMask
+            ReadBoolLayout(fi.Address, fv);
             uint8_t rawByte = 0;
-            int readOffset = fi.Offset + fv.boolByteOffset;
-            if (Macht::ReadSafe(instanceAddr + readOffset, rawByte)) {
-                char hexBuf[3];
-                snprintf(hexBuf, sizeof(hexBuf), "%02X", rawByte);
-                fv.hexValue = hexBuf;
-
-                if (boolInfoRead) {
-                    bool value = (rawByte & fv.boolFieldMask) != 0;
-                    char desc[64];
-                    snprintf(desc, sizeof(desc), "%s (bit %d, mask 0x%02X)",
-                             value ? "true" : "false", fv.boolBitIndex, fv.boolFieldMask);
-                    fv.typedValue = desc;
-                } else {
-                    fv.typedValue = rawByte ? "true" : "false";
-                }
-            }
+            if (Macht::ReadSafe(instanceAddr + fi.Offset + fv.boolByteOffset, rawByte)) PutBoolValue(rawByte, fv);
 
             result.fields.push_back(std::move(fv));
             continue;
@@ -9411,6 +9389,12 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
 
                 // Typed value
                 fv.typedValue = InterpretValue(fi.TypeName, p, readSize);
+
+                // A packed bool shares its byte with others: its own bit, not the byte.
+                if (fi.TypeName == "BoolProperty") {
+                    ReadBoolLayout(fi.Address, fv);
+                    if (fi.Offset + fv.boolByteOffset < rowSize) PutBoolValue(p[fv.boolByteOffset], fv);
+                }
 
                 // ObjectProperty: resolve pointer name
                 if ((fi.TypeName == "ObjectProperty" || fi.TypeName == "ClassProperty") && readSize >= 8) {
