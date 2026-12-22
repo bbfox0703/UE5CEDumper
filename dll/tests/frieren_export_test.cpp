@@ -1114,6 +1114,16 @@ int main() {
             s_pipeServer.Stop();
         }
         FreshSession();
+        Tot::RequestShutdown();   // what the last stop left up
+        srv = pipeInstance(1); cli = client();
+        UE5_StartPipeServer();
+        Sleep(1200);              // past two looks of the wait
+        CloseHandle(cli); CloseHandle(srv);
+        check("WAIT.10 ⭐ a start after a stop waits too: that stop's flag does not end it",
+              waitFor([] { return Called("server start") == 1; }, 3000), Joined());
+        waitFor([] { return !s_claimWatcherStarted.load(); }, 5000);
+        s_pipeServer.Stop();
+        FreshSession();
         srv = pipeInstance(1); cli = client();
         g_stopLeavesStraggler = true;
         s_pipeServer.Stop();

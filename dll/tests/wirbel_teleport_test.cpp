@@ -4083,6 +4083,23 @@ static void Blocks_G1() {
                   r.rc == Wirbel::TP_OK && allL, FxS(static_cast<long long>(len)) + " " + G1::OutStr(r));
             check("POSE.06 a 140-character map at cap 128: nothing written past the cap", guardIntact, G1::OutStr(r));
         }
+        FxReset();
+        {
+            const uintptr_t cjk = FxObj(g_cWorld, "Placeholder", 0);
+            FxPut32(cjk, Grimoire::OFF_UOBJECT_NAME, static_cast<uint32_t>(FxFNameWide(L"Ma\u89D2", "map")));   // two letters, then 3 bytes in UTF-8
+            FxWorld(cjk);
+        }
+        FxClearRecorders();
+        {
+            const G1::PoseRead r = G1::ReadPose(5);
+            check("POSE.06 ⭐ a map name cut inside a character ends before it: the reply's JSON takes no half of one",
+                  r.rc == Wirbel::TP_OK && G1::MapIs(r.map, sizeof r.map, "Ma"), G1::OutStr(r));
+            Wirbel::Pose p = FxSentinelPose();
+            char map[8];
+            memset(map, kMapFill, sizeof map);
+            const int32_t rc = Wirbel::BugItSave(p, map, 5, nullptr, nullptr);
+            check("POSE.06 ⭐ ...and BugIt's copy of it too", rc == Wirbel::TP_OK && G1::MapIs(map, sizeof map, "Ma"), FxS(rc));
+        }
 
         // POSE.07: a failed resolution writes none of the outputs.
         FxReset();

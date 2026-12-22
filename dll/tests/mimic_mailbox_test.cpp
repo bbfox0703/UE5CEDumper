@@ -368,8 +368,9 @@ enum {
 constexpr int kFlood = 2000;   // archetypes met before the live HeroComps: more than either LIST_INSTANCES cap
 constexpr int kSwarm = 2100;   // live Swarm_C objects: past the exact-scope cap
 
-static const std::string kLong = "LongFunctionName_" + std::string(43, 'x');   // 60 characters
-static uint8_t s_entry[nNames][0x80];
+// 60 bytes; the 3-byte character at 45 crosses the 47 a LIST_FUNCTIONS row holds. Stored wide, as the engine does.
+static const std::string kLong = "LongFunctionName_" + std::string(28, 'x') + "\xE8\xA7\x92" + std::string(12, 'x');
+static uint8_t s_entry[nNames][0x90];
 static uintptr_t s_chunk[nNames + 1];
 static uintptr_t s_chunks[2];
 alignas(16) static uint8_t s_b[kBlobs][0x200];
@@ -464,7 +465,15 @@ static void Build() {
         nm[nFn00 + i] = b;
     }
     for (int i = 1; i < nNames; ++i) {
-        memcpy(s_entry[i] + 0x10, nm[i].c_str(), nm[i].size() + 1);
+        if (i == nLong) {
+            const int32_t word = (i << 1) | 1;   // the wide bit, and the entry's own index
+            memcpy(s_entry[i], &word, sizeof word);
+            wchar_t w[64] = {};
+            MultiByteToWideChar(CP_UTF8, 0, nm[i].c_str(), -1, w, 64);
+            static_assert(sizeof s_entry[0] - 0x10 <= sizeof w, "the wide text is cut by its entry");
+            memcpy(s_entry[i] + 0x10, w, sizeof s_entry[i] - 0x10);
+        } else
+            memcpy(s_entry[i] + 0x10, nm[i].c_str(), nm[i].size() + 1);
         s_chunk[i] = reinterpret_cast<uintptr_t>(s_entry[i]);
     }
     s_chunks[0] = reinterpret_cast<uintptr_t>(s_chunk);
@@ -560,6 +569,37 @@ static void Build() {
 }
 }  // namespace Fx
 
+// What another thread does between two reads of this one: a read breakpoint on g_cachedGNames, armed on the calling
+// thread, runs `g_onNamesRead` once, right after the first read of it. The breakpoint is still armed while it runs, so it
+// must not touch g_cachedGNames.
+static void (*g_onNamesRead)() = nullptr;
+static int g_namesReads = 0;
+static LONG CALLBACK OnNamesRead(EXCEPTION_POINTERS* e) {
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(e->ContextRecord->Dr6 & 1)) return EXCEPTION_CONTINUE_SEARCH;
+    e->ContextRecord->Dr6 = 0;
+    e->ContextRecord->Dr7 = 0;
+    ++g_namesReads;
+    g_onNamesRead();
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static void WatchNames(bool on) {
+    HANDLE me = nullptr;
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    std::thread([&] {
+        SuspendThread(me);
+        CONTEXT c{};
+        c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+        if (GetThreadContext(me, &c)) {
+            c.Dr0 = reinterpret_cast<DWORD64>(&g_cachedGNames);
+            c.Dr6 = 0;
+            c.Dr7 = on ? (1ull | (3ull << 16) | (2ull << 18)) : 0;   // enabled, on a read or a write, 8 bytes
+            SetThreadContext(me, &c);
+        }
+        ResumeThread(me);
+    }).join();
+    CloseHandle(me);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("mimic_mailbox_test — the Cheat Engine mailbox, one command at a time against fake modules\n");
@@ -639,6 +679,22 @@ int main() {
               g_initCalls == 5 && mb.result == -10 && g_godModeCalls.empty(), num(g_initCalls));
         g_onInit = nullptr;
         g_initInProgress.store(false);
+
+        // A scan that is refused withdraws its globals, then lowers the fence: a gate that read them before that and
+        // the fence after it must not take the two for a finished init.
+        g_cachedGObjects = g_cachedGNames = 1;
+        g_initInProgress.store(true);
+        g_initCalls = 0;
+        g_godModeCalls.clear();
+        g_onNamesRead = [] { g_cachedGObjects = 0; g_initInProgress.store(false); };
+        void* veh = AddVectoredExceptionHandler(1, &OnNamesRead);
+        WatchNames(true);
+        Send(mb, Mimic::CMD_PROTECT, Mimic::PROTECT_OP_SET_GODMODE, 1);
+        WatchNames(false);
+        RemoveVectoredExceptionHandler(veh);
+        check("INITGATE: (fixture) the scan was refused between the gate's two reads", g_namesReads == 1, num(g_namesReads));
+        check("INITGATE ⭐: globals withdrawn between the two reads are not an init -- asked, then refused -10",
+              g_initCalls >= 1 && mb.result == -10 && g_godModeCalls.empty(), num(g_initCalls));
     }
 
     g_cachedGObjects = g_cachedGNames = 1;
@@ -1058,7 +1114,7 @@ int main() {
         named(Mimic::CMD_LIST_FUNCTIONS, "", "", A(bMany0), 0, 1);
         check("LIST_FUNCTIONS page 1: the rest, a long name cut to 47 characters, and nothing after it",
               mb.numParms == 1 && mb.parmsSize == 16 && mb.functionFlags == 2 && q(0) == A(bLong)
-              && str(16) == kLong.substr(0, 47) && zeroFrom(64), str(16).c_str());
+              && str(16) == kLong.substr(0, 45) && zeroFrom(64), str(16).c_str());
         named(Mimic::CMD_LIST_FUNCTIONS, "", "", A(bMany0), 0, 2);
         check("LIST_FUNCTIONS past the end: no entries and a cleared buffer", Answered(mb) && mb.result == 0
               && mb.numParms == 0 && mb.parmsSize == 16 && mb.functionFlags == 2 && zeroFrom(0));
