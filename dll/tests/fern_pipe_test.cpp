@@ -3480,6 +3480,55 @@ static void Traces() {
     r = c.Ask("pe_snap_get", { { "ring", 0 }, { "from", 1 }, { "max", 1 } });
     check("TRACE.21 a page of them", Get(r, "/count", 0) == 1 && Get(r, "/next", 0) == 2 && Str(r, "/items/0/phase") == "return", Body(r).dump());
     check("TRACE.22 a ring that is not there", Get(c.Ask("pe_snap_get", { { "ring", 7 } }), "/count", -1) == 0 && Get(c.Ask("pe_snap_get"), "/count", -1) == 0);
+    for (const char* kind : { "params", "stack" })
+        check("TRACE.23 ...nor is one whose number does not fit", Get(c.Ask("pe_snap_get", { { "ring", 4294967296 }, { "kind", kind } }, 20000), "/count", -1) == 0, kind);
+    c.Ask("pe_trace_release");
+
+    // What refuses, or releases another recording, leaves this one whole: what its function takes is still read.
+    const json chosen = { { "bytes", 32 * kMB }, { "snapshots", { { "bytes", 8 * kMB }, { "funcs", { give } } } } };
+    const std::pair<const char*, std::function<json(uint64_t)>> others[] = {
+        { "a release of another", [&](uint64_t gen) { return c.Ask("pe_trace_release", { { "gen", gen - 1 } }); } },
+        { "a release of this one, still running", [&](uint64_t gen) { return c.Ask("pe_trace_release", { { "gen", gen } }); } },
+        { "a Start with a size that is none", [&](uint64_t) { return start({ { "bytes", 1 } }); } },
+        { "a Start with a size of another kind", [&](uint64_t) { return start({ { "bytes", "big" } }); } },
+        { "a Start whose ticked functions are all gone", [&](uint64_t) { return start({ { "bytes", 32 * kMB }, { "ticked", { "0x10" } } }); } },
+    };
+    for (const auto& [what, other] : others) {
+        r = start(chosen);
+        const json said = other(Get<uint64_t>(r, "/trace/gen", 0));
+        Fire(g["GiveGold"], g["Hero1"], 1000, params);
+        r = c.Ask("pe_profile_stop", json::object(), 20000);
+        const json layouts = c.Ask("pe_snap_layouts");
+        check("TRACE.24 one that was refused, or is of another recording, leaves this one whole", !Get(said, "/released", false) && !Get(said, "/recording", false)
+              && Get(r, "/trace/written", 0) == 2 && Str(layouts, "/arms/0/state") == "read" && Str(c.Ask("pe_snap_get", { { "ring", 0 } }), "/items/0/values/0/0") == "5",
+              std::string(what) + ": " + said.dump() + Body(layouts).dump());
+        c.Ask("pe_trace_release");
+    }
+
+    // Calls that outlived the trace's own ring, over several pages: each is counted on the page it is on.
+    std::vector<uint8_t> large(2000);
+    Put16(g["GiveGold"], 0xB6, 2000);
+    json big = give;
+    big["parms_size"] = 2000;
+    const json tick = { { "class", "BP_Hero_C" }, { "func", "Rename" }, { "keys", key("Rename", "BP_Hero_C") } };
+    const json many = { { "bytes", 8 * kMB }, { "per_ring_per_s", 1000000 }, { "total_per_s", 1000000 }, { "funcs", { big } } };
+    r = start({ { "bytes", 32 * kMB }, { "ticked_names", { tick } }, { "snapshots", many } });
+    Fire(g["GiveGold"], g["Hero1"], 1000, large.data(), [&] {
+        for (int i = 0; i < 420000; ++i) Fire(g["Rename"], g["Hero2"], 1001);
+        for (int i = 0; i < 600; ++i) Fire(g["GiveGold"], g["Hero2"], 1002, large.data());
+    });
+    c.Ask("pe_profile_stop", json::object(), 20000);
+    int pages = 0, orphans = 0, got = 0;
+    for (uint64_t from = 0; pages < 20; ++pages) {
+        r = c.Ask("pe_snap_get", { { "ring", 0 }, { "from", from }, { "max", 4096 } }, 20000);
+        orphans += Get(r, "/orphans", 0); got += Get(r, "/count", 0);
+        const uint64_t next = Get<uint64_t>(r, "/next", 0);
+        if (next <= from) break;
+        from = next;
+    }
+    check("TRACE.25 a call the trace no longer has is counted once, whatever page it is on", pages >= 3 && got == 1200 && orphans == 2,
+          std::to_string(pages) + " pages, " + std::to_string(got) + ", " + std::to_string(orphans) + Body(r).dump().substr(0, 600));
+    Put16(g["GiveGold"], 0xB6, 20);
     c.Ask("pe_trace_release");
 }
 
