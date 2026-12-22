@@ -121,6 +121,10 @@ public sealed class SecondCopySourceTests
         string body = FunctionBody(frieren, "static void ShutdownBody(bool handingOver) {");
         Assert.Contains("Mimic::StopThread(!handingOver)", body);
         Assert.Matches(@"initState\s*=\s*handingOver\s*\?\s*Mimic::INIT_SKIPPED\s*:\s*Mimic::INIT_IDLE", body);
+        // Fly's pawn the earlier copy could not put back becomes the later copy's, by either way of stopping it. What
+        // that does is dunste_fly_test's TAKEOVER; Land.cpp reaches no test target.
+        InOrder(FunctionBody(CodeOnly(DllSrc("Land.cpp")), "DWORD WINAPI RetireThread(LPVOID param) {"), "the take-over",
+                "call->yield)(call->self)", "call->shutdown)()", "Dunste::ExpectLeftover()", "RefusesStart(State())");
     }
 
     /// <summary>The later copy takes over inside its pipe start, after its own scan and before it asks who holds the

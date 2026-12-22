@@ -80,6 +80,7 @@ struct FlyState {
     uintptr_t capturedPawn = 0;      // pawn the base mode was captured from (respawn re-capture)
     bool      collisionOff = false;  // WE disabled the actor's collision (noclip)
     uintptr_t collisionPawn = 0;     // pawn the collision was disabled on (respawn re-apply)
+    bool      landingOwed = false;   // a shutdown left capturedPawn hovering: the next OFF lands it on baseMode
     bool      collisionStale = false; // collisionOff is from before this ON: a restore queued since may have undone it
     uint64_t  tick         = 0;      // worker tick counter (sampled diagnostics)
     int       driftCount   = 0;      // times we re-asserted MOVE_Flying (game fought us)
@@ -702,11 +703,40 @@ void StopPendingLocked() {    // s_workerMutex held; never called FROM the worke
     s_pendingWorker.join();
 }
 
+// Set by a take-over: an earlier copy may have left the pawn hovering, with a record only it has. Good for one ON or OFF.
+bool s_expectLeftover = false;   // guarded by s_mutex
+
+// After a take-over, a pawn found flying with no collision and no record is what the earlier copy could not put back
+// (Shutdown): owe it the landing and the collision here. Without one it is the game's own -- a ghost cheat, a spectator
+// -- and is left alone. s_mutex held.
+void AdoptLeftoverLocked(const Ctx& c) {
+    if (!s_expectLeftover) return;
+    s_expectLeftover = false;
+    uint8_t mode = 0;
+    if (s_state.collisionOff || c.modeOff < 0
+        || !Macht::ReadSafe(c.cmc + static_cast<uintptr_t>(c.modeOff), mode) || mode != Grimoire::MOVE_FLYING
+        || Solitar::GetActorBool(c.pawn, Ubel::GetClass(c.pawn), "bActorEnableCollision") != 0) return;
+    LOG_INFO("Fly: the pawn was left hovering by the copy of the dumper this one took over from -- it is put back here");
+    s_state.collisionOff  = true;
+    s_state.collisionPawn = c.pawn;
+    s_state.landingOwed   = true;
+    s_state.baseMode      = 1;   // the earlier copy's captured mode is not known: walking, as for any pawn found flying
+    s_state.baseCaptured  = true;
+    s_state.capturedPawn  = c.pawn;
+}
+
 // Puts the pawn back on its captured MovementMode and stops it. False: the mode write failed, so the pawn may still be
 // flying -- the feature reported off over a pawn nothing tracks, unless the caller says so. s_mutex held.
 bool LandPawnLocked(bool restoreMode) {
     Ctx c;
     if (ResolveCtx(c, false) != FR_OK) return true;
+    if (!s_state.active) {
+        // Owed since a shutdown: another pawn, or one the game has put on another mode since, is the game's.
+        uint8_t mode = 0;
+        if (c.pawn != s_state.capturedPawn || c.modeOff < 0
+            || !Macht::ReadSafe(c.cmc + static_cast<uintptr_t>(c.modeOff), mode) || mode != Grimoire::MOVE_FLYING)
+            return true;
+    }
     bool landed = true;
     if (restoreMode && c.modeOff >= 0 && s_state.baseCaptured) {
         const uintptr_t at = c.cmc + static_cast<uintptr_t>(c.modeOff);
@@ -747,8 +777,15 @@ bool RestoreCollision(const char*& why) {
 // The hold is over. The collision record is not the hold's: it stays until the collision is back. s_mutex held.
 void ForgetHoldLocked() {
     s_state.active = false;
+    s_state.landingOwed = false;
     s_state.baseCaptured = false;
     s_state.capturedPawn = 0;
+}
+
+// The hold is over with the pawn still flying: what it takes to land it is kept for the next OFF. s_mutex held.
+void OweLandingLocked() {
+    s_state.landingOwed = s_state.active || s_state.landingOwed;
+    s_state.active = false;
 }
 
 // SetEnabled(true) stops the deferred collision restore before it knows the enable will work. A refused enable never
@@ -780,10 +817,14 @@ int32_t SetEnabled(bool enable) {
             Ctx c;
             rc = ResolveCtx(c, true);   // one-shot: allow the scan fallback
             if (rc != FR_OK) return RefusedEnable(rc);
+            AdoptLeftoverLocked(c);
             uint8_t liveMode = 0;
             if (c.modeOff >= 0 &&
                 Macht::ReadSafe(c.cmc + static_cast<uintptr_t>(c.modeOff), liveMode)) {
-                s_state.baseMode = (liveMode == Grimoire::MOVE_FLYING) ? 1 : liveMode;
+                // Still flying from a hold a shutdown ended: the mode captured then is the pawn's own.
+                const bool keepBase = s_state.landingOwed && s_state.baseCaptured && c.pawn == s_state.capturedPawn;
+                if (liveMode != Grimoire::MOVE_FLYING) s_state.baseMode = liveMode;
+                else if (!keepBase)                    s_state.baseMode = 1;
                 s_state.baseCaptured = true;
             }
             s_state.capturedPawn = c.pawn;
@@ -808,14 +849,7 @@ int32_t SetEnabled(bool enable) {
                          (unsigned long long)(c.cmc + static_cast<uintptr_t>(c.modeOff)));
                 return RefusedEnable(FR_ERR_WRITE);   // before StartWorkerLocked(): no fly worker is armed
             }
-            // A pawn already flying with no collision, and no record of who took it, is what a dumper left when it could
-            // not give the collision back (Shutdown): own it, or this Fly's OFF would drop it through the level. A
-            // walking pawn without collision is the game's own.
-            if (liveMode == Grimoire::MOVE_FLYING && !s_state.collisionOff
-                && Solitar::GetActorBool(c.pawn, Ubel::GetClass(c.pawn), "bActorEnableCollision") == 0) {
-                s_state.collisionOff  = true;
-                s_state.collisionPawn = c.pawn;
-            }
+            s_state.landingOwed = false;   // this Fly's OFF lands it
             s_state.collisionStale = s_state.collisionOff;
             LOG_INFO("Fly: ENABLED (baseMode=%u, speed=%.0f, preset=%d)",
                      s_state.baseMode, s_state.speed, s_state.preset);
@@ -835,7 +869,9 @@ int32_t SetEnabled(bool enable) {
     bool modeRestoreFailed = false;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
-        if (s_state.active) modeRestoreFailed = !LandPawnLocked(/*restoreMode=*/true);
+        Ctx c;
+        if (s_expectLeftover && ResolveCtx(c, false) == FR_OK) AdoptLeftoverLocked(c);
+        if (s_state.active || s_state.landingOwed) modeRestoreFailed = !LandPawnLocked(/*restoreMode=*/true);
         ForgetHoldLocked();
     }
     StopWorkerLocked();   // join with s_mutex released — no tick can race the restore
@@ -925,34 +961,38 @@ void StopWorker() {
     StopPendingLocked();
 }
 
-void ExpectLeftover() {}
+void ExpectLeftover() {
+    std::lock_guard<std::mutex> lk(s_mutex);
+    s_expectLeftover = true;
+}
 
 void Shutdown() {
     std::lock_guard<std::mutex> wlk(s_workerMutex);
     StopPendingLocked();
     StopWorkerLocked();
-    bool active;
+    bool flying;
     {
         std::lock_guard<std::mutex> lk(s_mutex);
-        active = s_state.active;
-        if (!active && !s_state.collisionOff) return;
+        flying = s_state.active || s_state.landingOwed;
+        if (!flying && !s_state.collisionOff) return;
     }
     if (!Routine::MayRestoreAtShutdown("Fly")) {
         std::lock_guard<std::mutex> lk(s_mutex);
-        ForgetHoldLocked();
+        OweLandingLocked();
         return;
     }
     // The collision first, unlike an OFF: nothing polls for the game thread after this, and a pawn put back on its feet
     // without collision falls out of the level. One whose collision cannot come back is left hovering where it is; the
-    // next Fly ON and OFF put both back, a later copy's too (SetEnabled).
+    // next OFF puts both back, a later copy's too (ExpectLeftover).
     const char* why = "";
     const bool collides = RestoreCollision(why);
     if (!collides)
-        LOG_WARN("Fly: a shutdown could not give the pawn its collision back (%s)%s; Fly ON and OFF again puts it back",
-                 why, active ? " -- it is left hovering" : "");
+        LOG_WARN("Fly: a shutdown could not give the pawn its collision back (%s)%s; the next Fly OFF puts it back",
+                 why, flying ? " -- it is left hovering" : "");
     std::lock_guard<std::mutex> lk(s_mutex);
-    if (active) std::ignore = LandPawnLocked(/*restoreMode=*/collides);   // its failure is in the log
-    ForgetHoldLocked();
+    if (flying) std::ignore = LandPawnLocked(/*restoreMode=*/collides);   // its failure is in the log
+    if (collides) ForgetHoldLocked();
+    else          OweLandingLocked();
     LOG_INFO("Fly: OFF for the shutdown");
 }
 

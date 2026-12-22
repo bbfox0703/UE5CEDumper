@@ -3213,7 +3213,7 @@ Turns GodMode on or off. ON forces the local player pawn's `AActor::bCanBeDamage
 
 **Errors and notes**
 - `code` values: -1 DLL not initialized / GWorld unavailable (or the DLL is shutting down and refused the ON: nothing was changed); -3 no local pawn (menu, loading, cutscene, spectator); -4 `bCanBeDamaged` could not be resolved on the pawn's class; -10 the bit write failed.
-- The wanted state is stored even when `code` is -3, -4 or -10: after an ON that answered -3, the worker keeps trying and applies GodMode as soon as a pawn exists. Send `enable: false` to disarm.
+- The wanted state is stored even when `code` is negative, -1 for an unavailable GWorld included; only an ON refused by a shutdown stores nothing (`want` in `get_protect_state` tells which): after an ON that answered -3, the worker keeps trying and applies GodMode as soon as a pawn exists. Send `enable: false` to disarm.
 - Only flag-based damage gates are affected. A game that keeps re-setting the flag every tick most likely uses value-based health; GodMode then has no visible effect.
 - Read the state back with `get_god_mode` or `get_protect_state`.
 
@@ -3791,7 +3791,7 @@ The fly status object (shared with `fly_get_state`), plus `state`.
 
 **Errors and notes**
 - A `preset` other than 0, 1 or 2 fails with `error` `"fly_set: preset must be 0 (WASD), 1 (numpad) or 2 (arrows); nothing was changed"`, and no other key is applied.
-- Negative `state` on enable: -1 not initialized (or the DLL is shutting down and refused the ON: nothing was changed); -3 no local pawn; -4 `MovementMode` / `Velocity` not resolved; -5 no `CharacterMovement`; -10 the movement-mode write failed (Fly is not engaged).
+- Negative `state` on enable: -1 not initialized (or the DLL is shutting down and refused the ON: the game was not changed, but other keys sent with it are stored); -3 no local pawn; -4 `MovementMode` / `Velocity` not resolved; -5 no `CharacterMovement`; -10 the movement-mode write failed (Fly is not engaged).
 - `speed`, `preset` and `noclip` take effect on the worker's next tick. A noclip change is applied after the reply, so `collision` in the `fly_set` reply still shows the old state; poll `fly_get_state` to see the result.
 - Single-player only. A game that zeroes velocity every frame cannot be flown.
 
@@ -3853,7 +3853,7 @@ The See-through status object (shared with `seethrough_get_state`), plus:
 | `released` | string | Only on an `own_claim` OFF: `not_held` (the caller had no claim; nothing changed), `off` (it was the last claim; See-through is now off), `still_held` (another claim keeps it on). |
 
 **Errors and notes**
-- Negative `state` on enable: -1 GWorld not resolved (or the DLL is shutting down and refused the ON: nothing was changed); -2 no local pawn; -3 `LineTraceSingle` or `SetActorHiddenInGame` is not available in this game; -4 camera manager / camera location unavailable; -5 the game-thread hook is not active, so See-through refuses to run (`hook_active` in the reply shows the live hook state; a later enable retries the hook).
+- Negative `state` on enable: -1 GWorld not resolved (or the DLL is shutting down and refused the ON: the game was not changed, but other keys sent with it are stored); -2 no local pawn; -3 `LineTraceSingle` or `SetActorHiddenInGame` is not available in this game; -4 camera manager / camera location unavailable; -5 the game-thread hook is not active, so See-through refuses to run (`hook_active` in the reply shows the live hook state; a later enable retries the hook).
 - Single-player only.
 
 **Example**
