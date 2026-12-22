@@ -472,6 +472,12 @@ offsets folded into the row instead of spread across parent folders.
   pointer, an `FText` or a container keeps its group. Fields the export hides,
   such as skipped system components, are not counted.
 
+An enum field's row shows its value's name, in a flattened row too (a struct array's
+items need Drill Depth 1 or more for it). Rows of one enum share
+one list, which CE finds by a row's name, so a row that would repeat that name gets a
+number: the second item's `State` is written `State.001`. The number means nothing
+else, and the **Find** entry does not search it.
+
 All three are **off by default** and persist across sessions. The `▸` segment
 names honour the **Append +Offset** option; the struct / class type (if you turn
 on **Append +Type**) is shown once at the end of the row.

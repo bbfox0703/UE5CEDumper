@@ -29,6 +29,22 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (build 3806) — Every item's enum in a Copy CE XML / Copy CE Field table shows its name, not only the first item's `[CEXML-DROPDOWN-SELF-LINK]` `[CEXML-FLATTEN-ENUM-NAMES]`
+
+- **In a container of structs or objects, only the first item's enum showed a name; the others showed a number.** Cheat
+  Engine finds a shared drop-down list by the row's name, and the later rows had that same name. A row that would repeat
+  a list's name now gets a number: `State`, `State.001`, `State.002`. Any other row of that name does too, whatever its
+  type. Tables saved earlier are not changed: copy them again.
+- **A flattened struct's enum shows its name** ("Flatten primitive-leaf structs", "Flatten leaf records"); it was a bare
+  number.
+- An enum field called like a Cheat Engine type (`Short`, `Float`, `Byte`, ...) no longer loses its list: Cheat Engine
+  does not look those names up, so the row is written `Short.001`.
+- The Find entry does not search the added number, so 15 still finds a value, not the fifteenth item. Typed whole,
+  `State.015` is found.
+- Unchanged: at Drill Depth 0 the items of a struct array show an enum as a number, as their enum is not read then.
+- Checked in Cheat Engine 7.7, before and after, with the collapsed rows of build 3805 and the padded rows of build 3804.
+- Tests: 8,876 C# (1 skipped) and 74 headless, 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
 ## 2026-12-22 (build 3805) — Copy CE XML / Copy CE Field can collapse a small object into rows, not only a single value `[CEXML-COLLAPSE-FIELDS]`
 
 - **"Collapse single-leaf pointers" takes a count**, "Fields at most", 1 to 8, in the main window's Options. A pointer to
