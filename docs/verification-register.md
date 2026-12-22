@@ -1032,6 +1032,18 @@ named in each step. On PUKEY GODDESS SHOT TRICK, in the drinking contest:
    and step shapes are as before. Locate an engine subsystem: a collection step, or a logged refusal; never a wrong
    offset.
 
+### ⬜ Copy CE Field pads by the live count, and maps and sets too (build 3804) — `[CEXML-PAD-ROWS]`
+
+Unit-tested only; no padded table was opened in Cheat Engine. Any host with a TMap whose items can be removed and added.
+
+1. ⬜ **Rows by the live count.** Options, "Pad by the live count" on; Copy CE Field on a TArray of N items and paste.
+   Pass: twice the smallest power of two that holds N, and rows `[0]` to `[N-1]` read what Live Walker shows.
+2. ⬜ **A free slot is the next item's.** Remove an item from a TMap that is not its last, copy the map, paste, then add
+   an item in the game. Pass: the row at the removed item's slot now reads the new item.
+3. ⬜ **Lists stay apart.** A map or array whose item struct has an enum, padded. Pass: the first item's enum shows its
+   name, and a padded row's does once an item is there. Look at the SECOND item's enum too: that settles
+   `[CEXML-DROPDOWN-SELF-LINK]` (todo.md).
+
 ### ⬜ Phantom Blade Zero's layout (build 3773) — `[VND10-A1]`
 
 The layout is RE-UE4SS's `MemberVariableLayout.ini` for the game, which nobody here owns: every part is tested on

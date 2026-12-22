@@ -695,8 +695,12 @@ Flatten a struct-heavy record (Live Walker -&gt; Options):
 
 Other export knobs:
   String Len   how many bytes a CE String leaf reads (16 - 4096).
-  Fabricate    pad a selected top-level TArray with template rows up to 4096 on
-               Copy CE Field, so future-grown arrays are already covered.
+  Fabricate    pad a selected array, map or set on Copy CE Field with rows for
+               items a later save will hold (up to 4096). Do not edit or freeze
+               a padded row before the game puts an item there.
+  Pad by the live count (Options)
+               pad each container by its own size instead: 5 items make 16
+               rows, 46 make 128, never past 512.
 
 Long exports are cancellable.
 

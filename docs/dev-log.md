@@ -29,6 +29,34 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (build 3804) — Copy CE Field leaves room for future items in maps and sets too, and by each container's own size `[CEXML-PAD-ROWS]` `[COPYFIELD-CHOSEN-ITEMS]`
+
+- **New Options switch, "Pad by the live count (up to 512)"**, off by default. Fabricate pads every container to one
+  count; with the switch on each gets twice the smallest power of two that holds its items: 5 items make 16 rows, 46
+  make 128, 200 make 512. The slider is then disabled and its readout says so.
+- **Maps and sets are padded too**, with either count. A removed item leaves a free slot, and the game's next Add takes
+  a free slot before it grows the container, so a free slot below the row count gets a row as well as the slots past
+  the end. Arrays of structs now pad at Drill Depth 0, and arrays of soft pointers pad.
+- **Padding does not change how an item reads.** With padding on, an item's records are the same as with it off: a
+  padded row does not open the objects its layout points at while "dedup shared objects" is on ("(padded row, not
+  opened)"), and it has drop-down lists and names of its own ("State (padded 3)"), since Cheat Engine finds a linked list
+  by its description. Padded rows stop at half of the size guard, and the status line says when some were left out.
+- **Not padded:** a container inside an item, an empty container, a DataTable, and items chosen in a container's own
+  view, unless all of them are chosen.
+- **Fixed on the way.** Items chosen in the view of an array of objects were written at the wrong slots (`[1]` and `[5]`
+  as `[0]` and `[1]`), padding or not. With Fabricate on, items past slot 4096 of an object array were dropped, and an
+  item the export does not open, such as a class, was given another item's fields. Delegates chosen in a container view
+  were written 8 bytes low on builds that carry the access detector.
+- **Do not edit or freeze a padded row** before the game puts an item there: it reads whatever is in that memory. Both
+  tooltips say so.
+- **Tests:** red, then green, 88 cases in `CeXmlPadRowsTests`. 51 mutants of the change, all detected (run before the
+  last edit, which only made the status line name both causes). Four review rounds; each confirmed finding was fixed or,
+  for one naming case in single-item containers, documented. C# 8814 + 74 headless, 0 failed, 1 skipped. **Not yet
+  checked in a live Cheat Engine table.**
+- **Build:** `dist\UE5DumpUI.exe` AOT-trimmed, 63.9 MB (66,972,672 bytes). The DLL's only change is a comment.
+
+-----
+
 ## 2026-12-20 (build 3803) — Every release carries the pipe command reference, written for an AI client `[PIPE-REFERENCE-2026-12-20]`
 
 - **New in the release folder: `Pipe-Commands.md`** (the maintainer: the pipe commands as a document that ships with
