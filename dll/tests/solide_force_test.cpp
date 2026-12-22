@@ -666,6 +666,38 @@ int main() {
         clear();
         check("REUSE: a release writes nothing into an enemy it never held", GetF(stranger, kHealth) == 44.0f);
         fresh();
+        // The engine hands out the last freed index first, so a new object can take the dead one's address AND index
+        // between two ticks. `tick`: does the hold meet it before the release?
+        const auto numberAt = Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER;
+        for (int tick = 0; tick < 2; ++tick) {
+            const std::string when = tick ? ", met by a tick" : ", released before a tick";
+            check("REUSE: held once more", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+            StopWorker();
+            Put32(e2, numberAt, 8);          // BP_Enemy_C_2 is dead; this is BP_Enemy_C_7, in its place
+            PutF(e2, kHealth, 55.0f);
+            if (tick) check("REUSE: the new enemy is held", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3 && GetF(e2, kHealth) == 9.0f);
+            clear();
+            check(("REUSE ⭐: a new enemy in a dead one's place and index gets its own value" + when).c_str(), GetF(e2, kHealth) == 55.0f, num(GetF(e2, kHealth)));
+            Put32(e2, numberAt, 0);
+            fresh();
+            check("REUSE: and held again", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+            StopWorker();
+            PutP(e2, Grimoire::OFF_UOBJECT_CLASS, cProjectile);   // the same, but no enemy at all
+            PutF(e2, kHealth, 5.0f);
+            if (tick) check("REUSE: it is not held", AddForce("Enemy", "Health", K_NUMERIC, 9) == 2);
+            clear();
+            check(("REUSE ⭐: an object of another class there is left alone" + when).c_str(), GetF(e2, kHealth) == 5.0f, num(GetF(e2, kHealth)));
+            PutP(e2, Grimoire::OFF_UOBJECT_CLASS, cBpEnemy);
+            fresh();
+            check("REUSE: held, then renamed", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+            StopWorker();
+            Put32(e2, numberAt, 8);
+            if (tick) check("REUSE: still held under its new name", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+            clear();
+            check(("REUSE ⭐: a held enemy that was only renamed gets its value back" + when).c_str(), GetF(e2, kHealth) == 80.0f, num(GetF(e2, kHealth)));
+            Put32(e2, numberAt, 0);
+            fresh();
+        }
     }
 
     {   blk("REARM - a second Set replaces the value and keeps the first original");
@@ -848,6 +880,40 @@ int main() {
             PutF(boss, kHealth, 500.0f);
             fresh();
         }
+        // An enemy both hold dies, and one that only the first covers takes its address.
+        for (int sameIndex = 0; sameIndex < 2; ++sameIndex) {
+            two("BP_Enemy_C", "Health");
+            StopWorker();
+            if (!sameIndex) { Slot(2, 0); Slot(6, e1); Count(7); }
+            PutP(e1, Grimoire::OFF_UOBJECT_CLASS, cEnemy);
+            PutF(e1, kHealth, 55.0f);
+            check("OVERLAP: the first meets it", AddForce("Enemy", "Health", K_NUMERIC, 10) == 3 && GetF(e1, kHealth) == 10.0f);
+            settle();
+            release("Enemy", "Health");
+            check((std::string("OVERLAP ⭐: the hold that never covered the new enemy does not keep it forced, ") + (sameIndex ? "same index" : "another index")).c_str(),
+                  GetF(e1, kHealth) == 55.0f, num(GetF(e1, kHealth)));
+            clear();
+            PutP(e1, Grimoire::OFF_UOBJECT_CLASS, cBpEnemy);
+            fresh();
+        }
+        {   // The first hold's pool no longer reaches the boss: it cannot take over when the second goes.
+            constexpr int kMore = Grimoire::SOLIDE_MAX_INSTANCES;
+            for (int i = 0; i < 6; ++i) Slot(i, 0);
+            Slot(kMore, boss); Count(kMore + 1);
+            check("OVERLAP: the boss under both", AddForce("Enemy", "Health", K_NUMERIC, 10) == 1 && AddForce("BP_Boss_C", "Health", K_NUMERIC, 20) == 1);
+            for (int i = 0; i < kMore; ++i) Slot(i, mkEnemy("BP_Enemy_C_more", 1.0f, cBpEnemy));
+            ForcedFieldInfo f;
+            check("OVERLAP: the first is full without it", waitFor([&] { return state("Enemy", "Health", f) && f.held == kMore; }, 3000));
+            settle();
+            release("BP_Boss_C", "Health");
+            check("OVERLAP ⭐: the boss gets its value back though the first hold once had it", GetF(boss, kHealth) == 500.0f, num(GetF(boss, kHealth)));
+            PutF(boss, kHealth, 480.0f);
+            settle();
+            release("Enemy", "Health");
+            check("OVERLAP: ...once: the first hold's release leaves what the game did since", GetF(boss, kHealth) == 480.0f, num(GetF(boss, kHealth)));
+            for (int i = 0; i <= kMore; ++i) Slot(i, 0);
+            fresh();
+        }
         check("OVERLAP: two fields of one class", AddForce("Enemy", "Health", K_NUMERIC, 10) == 3 && AddForce("Enemy", "Shield", K_NUMERIC, 20) == 3);
         release("Enemy", "Health");
         release("Enemy", "Shield");
@@ -867,6 +933,22 @@ int main() {
               && warnsSince(w0, "re-asserted") == 5, num(static_cast<double>(warnsSince(w0, "re-asserted"))));
         clear();
         fresh();
+        // The line says the GAME re-writes the field: neither a first write nor another hold's value is that.
+        for (int kind : { K_NUMERIC, K_BOOL }) {
+            const char* field = kind == K_NUMERIC ? "Health" : "bCanSeePlayer";
+            const size_t w1 = warnCount();
+            check("DRIFTLOG: two holds that disagree", AddForce("Enemy", field, kind, 1) == 3 && AddForce("BP_Enemy_C", field, kind, 0) == 2);
+            const uintptr_t late = mkEnemy("BP_Enemy_C_late", 45.0f, cBpEnemy);
+            Slot(6, late); Count(7);
+            ForcedFieldInfo f;
+            check("DRIFTLOG: ...and a spawn", waitFor([&] { return state("BP_Enemy_C", field, f) && f.held == 3; }, 3000));
+            settle();
+            check("DRIFTLOG ⭐: are not the game", warnsSince(w1, "re-asserted") == 0, num(static_cast<double>(warnsSince(w1, "re-asserted"))));
+            if (kind == K_NUMERIC) PutF(base, kHealth, 50.0f); else B(base)[kSee] = 0x52;
+            check("DRIFTLOG: ...what the game writes still is", waitFor([&] { return warnsSince(w1, "re-asserted") == 1; }, 3000));
+            clear();
+            fresh();
+        }
     }
 
     {   blk("LIFETIME - one worker for every hold; the last release ends it");
