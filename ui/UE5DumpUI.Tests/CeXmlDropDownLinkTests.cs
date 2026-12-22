@@ -68,8 +68,8 @@ public class CeXmlDropDownLinkTests
     public void Every_item_of_an_array_of_structs_shows_the_enums_names()
     {
         var (items, structs) = StructArray(3, Enum("State", 0x77));
-        var doc = Export(new[] { items, Enum("Mode", 0x200) }, structs);
-        AssertNamed(doc, "Busy", 4, "+77", "+200");   // and so does a later field of the enum
+        var doc = Export(new[] { items, Enum("Mode", 0x930) }, structs);
+        AssertNamed(doc, "Busy", 4, "+77", "+930");   // and so does a later field of the enum
         Assert.Equal(new[] { "State", "State.001", "State.002" },
             Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(Desc));
     }

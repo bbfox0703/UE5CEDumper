@@ -156,12 +156,17 @@ public static class CeXmlExportService
     private static Dictionary<string, string>? _dropDownOwners;
 
     /// <summary>
-    /// Tracks emitted DropDownList parent descriptions to ensure uniqueness.
-    /// CE uses Description text as DropDownListLink key, so duplicates cause ambiguity.
-    /// If a duplicate is found, ".001", ".002" etc. suffix is appended.
+    /// The Descriptions no further record may take: those of the drop-down list owners, and the ".001" names given to
+    /// records that would have repeated one (<see cref="RowDescription"/>). Letter case is ignored, as Cheat Engine's
+    /// lookup of a <c>DropDownListLink</c> ignores it.
     /// </summary>
     [ThreadStatic]
     private static HashSet<string>? _dropDownDescriptions;
+
+    /// <summary>The last suffix number given to each name in <see cref="_dropDownDescriptions"/>, so that the
+    /// thousandth item's name is found without trying the ones before it.</summary>
+    [ThreadStatic]
+    private static Dictionary<string, int>? _dropDownSuffixes;
 
     /// <summary>
     /// [CEXML-PAD-ROWS] The padded rows' own <see cref="_dropDownOwners"/>. A padded record in a list that others link to
@@ -1335,7 +1340,8 @@ public static class CeXmlExportService
         _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
-        _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
+        _dropDownDescriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         _padDropDownOwners = null;
         _padDropDownNames = 0;
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
@@ -1488,7 +1494,8 @@ public static class CeXmlExportService
         _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
-        _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
+        _dropDownDescriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         _padDropDownOwners = null;
         _padDropDownNames = 0;
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
@@ -1652,7 +1659,8 @@ public static class CeXmlExportService
         _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
         _dropDownOwners = new Dictionary<string, string>();
-        _dropDownDescriptions = new HashSet<string>(StringComparer.Ordinal);
+        _dropDownDescriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         _padDropDownOwners = null;
         _padDropDownNames = 0;
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
@@ -2899,7 +2907,9 @@ public static class CeXmlExportService
             // Scalar / enum / FName: a direct value at the combined offset, no dereference.
             // The primitive-only gates guarantee MapCeField != null; stay defensive anyway.
             var ceField = MapCeField(child) ?? new CeFieldInfo("8 Bytes", ShowAsHex: true);
-            EmitLeaf(sb, indent, desc, ceField, $"+{combinedOffset:X}", null);
+            var names = TryGetEnumDropDown(child, desc);
+            EmitLeaf(sb, indent, names.desc ?? desc, ceField, $"+{combinedOffset:X}", null,
+                dropDownContent: names.content, dropDownListLink: names.link);
         }
     }
 
@@ -2949,12 +2959,7 @@ public static class CeXmlExportService
 
             var desc = $"{pointerName} ▸ {DecorateDesc(child.Name, child.Offset, null, allowType: false)}{typeSuffix}";
             var names = TryGetEnumDropDown(child, desc);
-            if (names.desc != null)
-                desc = names.desc;
-            else if (_dropDownDescriptions?.Contains(desc) == true)
-                // Another row holds a list under this name. CE finds a list by Description and the last record of that
-                // name answers, so this row would take every link to it, its own included.
-                desc = EnsureUniqueDropDownDesc(desc);
+            desc = names.desc ?? desc;
 
             if (IsStringProperty(child.TypeName))
             {
@@ -4154,7 +4159,7 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(description)}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description, ownsList: dropDownContent != null))}\"</Description>");
         // CE DropDownList: inline list on this group, or link to another group's list
         if (dropDownContent != null)
             sb.AppendLine($"{indent}  <DropDownList DisplayValueAsItem=\"1\">{dropDownContent}</DropDownList>");
@@ -4306,7 +4311,7 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(description)}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description))}\"</Description>");
         if (showAsHex)
             sb.AppendLine($"{indent}  <ShowAsHex>1</ShowAsHex>");
         sb.AppendLine($"{indent}  <ShowAsSigned>0</ShowAsSigned>");
@@ -4330,7 +4335,7 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(description)}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description, ownsList: dropDownContent != null))}\"</Description>");
         // CE DropDownList: inline list content (first occurrence of this enum)
         if (dropDownContent != null)
             sb.AppendLine($"{indent}  <DropDownList DisplayValueAsItem=\"1\">{dropDownContent}</DropDownList>");
@@ -4399,7 +4404,7 @@ public static class CeXmlExportService
         int length = _ceStringLength > 0 ? _ceStringLength : 256;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(description)}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description))}\"</Description>");
         sb.AppendLine($"{indent}  <ShowAsSigned>0</ShowAsSigned>");
         EmitRowColor(sb, indent);
         sb.AppendLine($"{indent}  <VariableType>String</VariableType>");
@@ -4609,25 +4614,33 @@ public static class CeXmlExportService
     /// <summary>
     /// Ensure a DropDownList parent Description is unique.
     /// CE uses Description text as DropDownListLink key, so duplicates cause ambiguity.
-    /// Appends ".001", ".002" etc. suffix if the description was already used. A padded row's
+    /// Appends ".001", ".002" etc. suffix if the description was already used, in any letter case. A padded row's
     /// record gets a numbered name no item has, and leaves the items' names free.
     /// </summary>
     private static string EnsureUniqueDropDownDesc(string desc)
     {
         if (_inPadRow) return $"{desc} (padded {++_padDropDownNames})";
-        _dropDownDescriptions ??= new HashSet<string>(StringComparer.Ordinal);
+        _dropDownDescriptions ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (_dropDownDescriptions.Add(desc))
             return desc;  // first use — unique
 
         // Collision: append suffix .001, .002, ...
-        for (int i = 1; i < 1000; i++)
-        {
-            var suffixed = $"{desc}.{i:D3}";
-            if (_dropDownDescriptions.Add(suffixed))
-                return suffixed;
-        }
-        return desc;  // fallback (should never happen)
+        _dropDownSuffixes ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        _dropDownSuffixes.TryGetValue(desc, out int last);
+        string suffixed;
+        do suffixed = $"{desc}.{++last:D3}"; while (!_dropDownDescriptions.Add(suffixed));
+        _dropDownSuffixes[desc] = last;
+        return suffixed;
     }
+
+    /// <summary>
+    /// [CEXML-DROPDOWN-SELF-LINK] The Description a record is written with: its own, or one with a suffix when a
+    /// drop-down list owner has it. Cheat Engine finds a link's target by Description and the last record of a name
+    /// answers, so a record that repeats an owner's name takes every link to that list, its own included, and the
+    /// values show as numbers. An owner's name is already unique: whoever writes its list reserved it.
+    /// </summary>
+    private static string RowDescription(string desc, bool ownsList = false) =>
+        !ownsList && _dropDownDescriptions?.Contains(desc) == true ? EnsureUniqueDropDownDesc(desc) : desc;
 
     /// <summary>
     /// Emit a navigable field as a group placeholder (no resolved children available).
