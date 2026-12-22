@@ -1393,6 +1393,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # frieren_export_test drives the C ABI and the session's life (Frieren.cpp): the scan's ends, the start and the stop,
+    # the pipe's start, the ProcessEvent search and its routes, the debug camera, and every export's forwarding.
+    if (-not (Invoke-CppSelfTest -TargetName "frieren_export_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # sense_stats_test drives the numbers the UI's diagnostics show (Sense.cpp): the per-command table, the clock
     # conversion, the process sample; and reads what the DLL says it is (BuildStamp.cpp).
     if (-not (Invoke-CppSelfTest -TargetName "sense_stats_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {

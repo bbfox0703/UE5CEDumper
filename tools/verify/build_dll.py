@@ -137,7 +137,7 @@ ASAN_TEST_TARGETS = ["utf8_helpers_test", "dll_helpers_test", "grausam_window_te
                      "methode_plugin_test", "dunste_fly_test", "hemmung_time_test", "laufen_movement_test", "solide_force_test",
                      "mimic_mailbox_test", "stark_dispatch_test",
                      "schlacht_seethrough_test", "wirbel_teleport_test",
-                     "edel_target_test", "land_handoff_test", "proxy_forward_test", "heiter_entry_test", "sense_stats_test",
+                     "edel_target_test", "land_handoff_test", "proxy_forward_test", "heiter_entry_test", "sense_stats_test", "frieren_export_test",
                      "dll_core_test"]
 
 

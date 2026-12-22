@@ -1,0 +1,1646 @@
+// frieren_export_test.cpp
+// UE5CEDumper — the C ABI and the session's life (Frieren.cpp) over a fake world, a fake scan and fake modules.
+//
+// WHAT IT DRIVES
+//   UE5_Init and what each end of a scan leaves behind; the two GObjects recoveries, the GWorld recovery and the version
+//   ladder's live half; UE5_AutoStart, UE5_Shutdown and the hand-off to a later copy; the pipe's start, deferral and
+//   stop, against real named pipes; the ProcessEvent slot search over vtables and function bodies built here, its
+//   budgets, the post-install verdict and every route a call can take; the debug camera's Set; and each export: its
+//   forwarding, its refusal and its out-parameters.
+//
+// WHAT IS FAKED
+//   * Genau's scans and probes, which would search this process: each is a function the block arms (Fx...).
+//   * Stark (the hook and the queue), Fern (the server), Mimic's poller, Land's routing and every feature module: each
+//     records what it was asked and answers what the block chose.
+//   * The game: classes, objects, vtables and functions in this process's own memory. Aura, Ubel, Serie and Macht, which
+//     read them, are the real ones (ue5_testcore).
+//
+// WHY IT #includes THE .cpp
+//   The init latch, the ProcessEvent state and the camera's queued toggle are file statics, and a block must be able to
+//   start from none of them set.
+
+#include <windows.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>   // getenv_s: the AddressSanitizer build's negative control
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <future>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <type_traits>
+#include <vector>
+
+#include "Aura.h"
+#include "Fern.h"
+#include "Flamme.h"
+#include "Genau.h"
+#include "Grausam.h"
+#include "Grimoire.h"
+#include "Land.h"
+#include "Macht.h"
+#include "Mimic.h"
+#include "Serie.h"
+#include "Stark.h"
+#include "Tot.h"
+#include "Ubel.h"
+
+// ── what the fakes record. Declared before Frieren.cpp, whose static server is destroyed first ──────────────────
+
+static std::mutex g_mu;
+static std::vector<std::string> g_log;     // every line logged, formatted
+static std::vector<std::string> g_calls;   // what the modules were asked, in order
+static void Line(std::vector<std::string>& into, const char* fmt, va_list ap) {
+    char b[1024];
+    vsnprintf(b, sizeof b, fmt, ap);
+    std::lock_guard<std::mutex> lk(g_mu);
+    into.emplace_back(b);
+}
+static void Call(const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_calls, fmt, ap); va_end(ap); }
+namespace Sein {
+void Info(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); }
+void Warn(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); }
+void Error(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); }
+void Debug(const char*, const char*, ...) {}
+void Summary(const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); }
+void SetChannel(LogChannel) {}
+}  // namespace Sein
+
+// ── the seams into the scan: Genau searches the process, and Flamme writes the user's hint cache ────────────────
+
+namespace Genau {
+bool FxFindAll(EnginePointers& out, ScanProgressFn progress);
+bool FxValidate(uint32_t ueVersion);
+uintptr_t FxGEngine(EnginePointers& out);
+uintptr_t FxStatic(int* stride, bool* cancelled, int* objOff, bool* ue58, bool* licensee);
+size_t FxCandidates(std::vector<uintptr_t>& out, uintptr_t avoid, size_t max, bool* cancelled);
+uintptr_t FxExtraGWorld();
+uintptr_t FxEngineGWorld();
+}  // namespace Genau
+namespace Flamme { void FxMethod(const char* peHash, const char* method); }
+
+#define FindAll FxFindAll
+#define ValidateAndFixOffsets FxValidate
+#define ResolveGEngineDeferred FxGEngine
+#define FindGObjectsStaticStruct FxStatic
+#define CollectGObjectsCandidates FxCandidates
+#define ExtraScanGWorld FxExtraGWorld
+#define RecoverGWorldViaEngine FxEngineGWorld
+#define UpdateGObjectsMethod FxMethod
+#undef LOG_CAT   // Routine.h brought Sein.h's empty default in; Frieren.cpp names its own
+#include "../src/Frieren.cpp"  // NOLINT -- see "WHY IT #includes THE .cpp" above
+#undef FindAll
+#undef ValidateAndFixOffsets
+#undef ResolveGEngineDeferred
+#undef FindGObjectsStaticStruct
+#undef CollectGObjectsCandidates
+#undef ExtraScanGWorld
+#undef RecoverGWorldViaEngine
+#undef UpdateGObjectsMethod
+
+// ── harness ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+static int g_pass = 0, g_fail = 0;
+static void check(const char* label, bool cond, const std::string& got = {}) {
+    if (cond) { ++g_pass; return; }
+    ++g_fail;
+    printf("  FAIL  %s%s%s\n", label, got.empty() ? "" : "   got: ", got.c_str());
+}
+static void blk(const char* name) { printf("- %s\n", name); }
+static std::string num(double v) { char b[64]; snprintf(b, sizeof b, "%.9g", v); return b; }
+static std::string hex(uintptr_t v) { char b[32]; snprintf(b, sizeof b, "0x%llX", (unsigned long long)v); return b; }
+static bool waitFor(const std::function<bool()>& cond, int ms) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (std::chrono::steady_clock::now() < end) {
+        if (cond()) return true;
+        Sleep(2);
+    }
+    return cond();
+}
+static size_t Logged(const char* needle) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    size_t n = 0;
+    for (const auto& l : g_log) n += l.find(needle) != std::string::npos;
+    return n;
+}
+static std::vector<std::string> Calls() { std::lock_guard<std::mutex> lk(g_mu); return g_calls; }
+static size_t Called(const char* what) {
+    size_t n = 0;
+    for (const auto& c : Calls()) n += c == what;
+    return n;
+}
+static std::string Joined() {
+    std::string s;
+    for (const auto& c : Calls()) s += (s.empty() ? "" : " | ") + c;
+    return s;
+}
+static void Forget() { std::lock_guard<std::mutex> lk(g_mu); g_log.clear(); g_calls.clear(); }
+
+// ── the fakes: the scan ─────────────────────────────────────────────────────────────────────────────────────────
+
+static Genau::EnginePointers g_found;                 // what the scan finds
+static std::function<void()> g_onScan, g_onValidate;  // what happens during it, and during the offsets probe
+static bool g_validateOk = true;
+static uintptr_t g_static = 0, g_extraGWorld = 0, g_engineGWorld = 0, g_gengine = 0;
+static bool g_staticCancelled = false, g_candidatesCancelled = false;
+static std::vector<uintptr_t> g_candidates;
+static uint32_t g_validatedFor = 0;
+namespace Genau {
+bool FxFindAll(EnginePointers& out, ScanProgressFn progress) {
+    Call("scan");
+    if (progress) progress(3, "scanning");
+    out = g_found;
+    if (g_onScan) g_onScan();
+    return true;
+}
+bool FxValidate(uint32_t v) { Call("validate"); g_validatedFor = v; if (g_onValidate) g_onValidate(); return g_validateOk; }
+uintptr_t FxGEngine(EnginePointers& out) {
+    Call("gengine");
+    if (g_gengine) { out.GEngine = g_gengine; out.gengineMethod = "aob"; out.gengineAobPos = 3; out.gengineAobLen = 7; }
+    return g_gengine;
+}
+uintptr_t FxStatic(int* stride, bool* cancelled, int* objOff, bool* ue58, bool* licensee) {
+    Call("static struct");
+    *stride = 24; *objOff = 0; *ue58 = false; *licensee = false; *cancelled = g_staticCancelled;
+    return g_static;
+}
+size_t FxCandidates(std::vector<uintptr_t>& out, uintptr_t avoid, size_t, bool* cancelled) {
+    Call("candidates avoiding %llX", (unsigned long long)avoid);
+    out = g_candidates;
+    *cancelled = g_candidatesCancelled;
+    return out.size();
+}
+uintptr_t FxExtraGWorld() { Call("extra gworld"); return g_extraGWorld; }
+uintptr_t FxEngineGWorld() { Call("engine gworld"); return g_engineGWorld; }
+}  // namespace Genau
+namespace Flamme { void FxMethod(const char*, const char* method) { Call("hint cache %s", method); } }
+
+// ── the fakes: Stark ────────────────────────────────────────────────────────────────────────────────────────────
+
+static std::atomic<bool> g_hookActive{false};
+static bool g_installOk = true, g_hasOriginal = false;
+static uintptr_t g_hookedAt = 0;
+static std::atomic<uint64_t> g_fires{0};
+static uint64_t g_owner = 0;
+static bool g_ifFree = false;
+static uint64_t g_lastQueuedId = 0;
+struct Enqueued { uintptr_t inst, func, params; size_t size; bool drop; };
+static std::vector<Enqueued> g_enqueued;
+static std::function<int32_t(const Enqueued&, std::shared_future<int32_t>*)> g_onEnqueue;
+namespace Stark {
+bool InstallHook(uintptr_t at) {
+    Call("install %llX", (unsigned long long)at);
+    if (!g_installOk) return false;
+    g_hookedAt = at;
+    g_hookActive = true;
+    return true;
+}
+void RemoveHook() { Call("remove hook"); g_hookActive = false; }
+void Shutdown() { Call("stark shutdown"); g_hookActive = false; }
+bool IsHookActive() { return g_hookActive; }
+void SetInvokeTimeoutMs(int32_t) {}
+bool CurrentInvokeIfFree() { return g_ifFree; }
+uint64_t CurrentInvokeOwner() { return g_owner; }
+uint64_t LastEnqueuedId() { return g_lastQueuedId; }
+bool RetagQueued(uint64_t id, uint64_t owner) { Call("retag %llu -> %llu", (unsigned long long)id, (unsigned long long)owner); return true; }
+uint64_t GetHookFireCount() { return g_fires; }
+uint64_t GetGameThreadFireCount() { return g_fires; }
+uint64_t GetOtherThreadFireCount() { return 0; }
+void ApplyGameThreadValidation(uint64_t game, uint64_t other) { Call("game thread %llu/%llu", (unsigned long long)game, (unsigned long long)other); }
+uintptr_t HookedAddress() { return g_hookedAt; }
+bool HasOriginal() { return g_hasOriginal; }
+int32_t CallOriginalSEH(uintptr_t i, uintptr_t f, uintptr_t p) {
+    Call("trampoline %d", static_cast<int>(i != 0 && f != 0 && p == 0x77));
+    return 0;
+}
+static int32_t g_ownRc = 0;
+int32_t CallAddressAsOwnSEH(uintptr_t pe, uintptr_t i, uintptr_t f, uintptr_t p) {
+    Call("own call %llX %d", (unsigned long long)pe, static_cast<int>(i != 0 && f != 0 && p == 0x77));
+    return g_ownRc;
+}
+int32_t EnqueueInvoke(uintptr_t i, uintptr_t f, uintptr_t p, size_t n, bool drop, std::shared_future<int32_t>* queued) {
+    g_enqueued.push_back({ i, f, p, n, drop });
+    return g_onEnqueue ? g_onEnqueue(g_enqueued.back(), queued) : 0;
+}
+}  // namespace Stark
+
+// ── the fakes: the pipe server, the mailbox and the later copy ──────────────────────────────────────────────────
+
+static bool g_serverStarts = true, g_stopLeavesStraggler = false;
+bool Fern::Start() {
+    Call("server start");
+    if (!g_serverStarts) return false;
+    m_running = true;
+    Tot::ResetShutdown();
+    return true;
+}
+void Fern::Stop(bool) {
+    Call("server stop");
+    m_running = false;
+    m_conns.clear();
+    if (g_stopLeavesStraggler) m_conns.push_back(std::make_shared<Connection>());
+}
+
+extern "C" __declspec(dllexport) Mimic::MailboxData g_invokeMailbox{};
+static std::function<void()> g_onPollerStart;
+namespace Mimic {
+void StartThread() { Call("poller start"); if (g_onPollerStart) g_onPollerStart(); }
+void StopThread(bool clearMailbox) { Call("poller stop %d", clearMailbox ? 1 : 0); }
+uintptr_t GetAddress() { return reinterpret_cast<uintptr_t>(&g_invokeMailbox); }
+}  // namespace Mimic
+
+static std::atomic<Land::YieldState> g_yield{Land::YieldState::None};
+static std::mutex g_startMu;
+static bool g_retireInFlight = false;
+static std::function<void()> g_onRetire;
+static Land::YieldReply g_beginYield = Land::YIELD_DONE;
+static Land::Routing g_route{};
+static std::string g_routed;   // the export RouteExport was asked for last
+static bool g_routing = false;
+namespace Land {
+YieldState State() { return g_yield; }
+void RetireEarlierCopies() { Call("retire earlier copies"); if (g_onRetire) g_onRetire(); }
+bool RetireInFlight() { return g_retireInFlight; }
+YieldReply BeginYield(HMODULE) {
+    if (g_beginYield == YIELD_DONE) g_yield = YieldState::Yielding;
+    return g_beginYield;
+}
+void FinishYield() { Call("yield finished"); g_yield = YieldState::Yielded; }
+std::unique_lock<std::mutex> LockStart() { return std::unique_lock<std::mutex>(g_startMu); }
+Routing RouteExport(const char* name) {
+    if (!g_routing) return {};
+    g_routed = name;
+    return g_route;
+}
+HopScope::HopScope() {}
+HopScope::~HopScope() {}
+}  // namespace Land
+
+// ── the fakes: the features. Each answers what it was asked, so an argument lost on the way shows ───────────────
+
+static const char* g_throwIn = "";
+static void Ask(const char* what) {
+    Call("%s", what);
+    if (strcmp(g_throwIn, what) == 0) throw std::runtime_error(what);
+}
+static int32_t g_rc = 0;
+static Wirbel::Pose g_pose{};
+static Wirbel::Marker g_marker{};
+static Wirbel::Pov g_pov{};
+static bool g_parentRel = false, g_landingKnown = true, g_cursor = false;
+namespace Wirbel {
+int32_t GetPose(Pose& out, char* map, int32_t cap, uint8_t*, bool* rel) {
+    Call("GetPose");
+    out = g_pose;
+    if (map && cap > 0) snprintf(map, static_cast<size_t>(cap), "%s", g_marker.MapName);
+    if (rel) *rel = g_parentRel;
+    return g_rc;
+}
+int32_t GetPov(Pov& out) { out = g_pov; return g_rc; }
+int32_t SaveMarker(int32_t slot) { Call("SaveMarker %d", slot); return g_rc; }
+int32_t RecallMarker(int32_t slot, bool force, uint8_t*) { Call("RecallMarker %d %d", slot, force ? 1 : 0); return g_rc; }
+int32_t RecallExplicit(const Pose& p, bool rot, uint8_t*, bool keep) {
+    Call("RecallExplicit %g %g %g %g %g %g %d %d", p.X, p.Y, p.Z, p.Pitch, p.Yaw, p.Roll, rot ? 1 : 0, keep ? 1 : 0);
+    return g_rc;
+}
+int32_t TeleportToCursor(double z, int32_t channel, bool center, Pose*, uint8_t*, bool*) {
+    Call("TeleportToCursor %g %d %d", z, channel, center ? 1 : 0);
+    return g_rc;
+}
+int32_t GetMarker(int32_t slot, Marker& out) { Call("GetMarker %d", slot); out = g_marker; return g_rc; }
+int32_t ClearMarker(int32_t slot) { Call("ClearMarker %d", slot); return g_rc; }
+int32_t RecallLast(uint8_t*) { Call("RecallLast"); return g_rc; }
+int32_t GetLast(Marker& out) { Call("GetLast"); out = g_marker; return g_rc; }
+int32_t TeleportRelative(double d, bool horizontal, Pose& out, uint8_t*, bool* known) {
+    Call("TeleportRelative %g %d", d, horizontal ? 1 : 0);
+    if (g_landingKnown) out = g_pose;
+    if (known) *known = g_landingKnown;
+    return g_rc;
+}
+int32_t SetMouseCursor(bool show, bool* state) { Call("SetMouseCursor %d", show ? 1 : 0); *state = g_cursor; return g_rc; }
+int32_t GetMouseCursor(bool* state) { *state = g_cursor; return g_rc; }
+}  // namespace Wirbel
+namespace Solitar {
+int32_t SetGodMode(bool on) { Call("SetGodMode %d", on ? 1 : 0); return g_rc; }
+int32_t GetGodMode() { return g_rc; }
+int32_t GetState(State& out) { out.want = 1; out.live = -1; out.resolvable = g_cursor; return g_rc; }
+void Shutdown() { Ask("god mode ends"); }
+}  // namespace Solitar
+namespace Laufen {
+int32_t SetKnobPercent(int32_t knob, double pct) { Call("SetKnobPercent %d %g", knob, pct); return g_rc; }
+int32_t SetGravityDirection(double x, double y, double z) { Call("SetGravityDirection %g %g %g", x, y, z); return g_rc; }
+void Shutdown() { Ask("movement ends"); }
+}  // namespace Laufen
+namespace Hemmung {
+int32_t SetDilation(int32_t target, double v) { Call("SetDilation %d %g", target, v); return g_rc; }
+int32_t ResetDilation(int32_t target) { Call("ResetDilation %d", target); return g_rc; }
+void Shutdown() { Ask("time ends"); }
+}  // namespace Hemmung
+namespace Solide { void Shutdown() { Ask("force ends"); } }
+namespace Dunste {
+int32_t SetEnabled(bool on) { Call("SetFly %d", on ? 1 : 0); return g_rc; }
+int32_t SetSpeed(double v) { Call("SetFlySpeed %g", v); return g_rc; }
+int32_t SetPreset(int32_t p) { Call("SetFlyPreset %d", p); return g_rc; }
+int32_t SetNoclip(bool on) { Call("SetFlyNoclip %d", on ? 1 : 0); return g_rc; }
+void Shutdown() { Ask("fly ends"); }
+}  // namespace Dunste
+namespace Schlacht {
+int32_t SetEnabled(bool on, uint64_t owner) { Call("see-through %d owner %llu", on ? 1 : 0, (unsigned long long)owner); return 0; }
+int32_t TakeLeftovers(uint64_t* out, int32_t cap) { if (out && cap > 0) out[0] = 0xABC; return 1; }
+}  // namespace Schlacht
+namespace Grausam { int SetForegroundLock(bool on) { Call("foreground lock %d", on ? 1 : 0); return 0; } }
+
+// ── the fixture: names, memory and reflection ───────────────────────────────────────────────────────────────────
+
+static uint8_t g_names[256][0x60];
+static uintptr_t g_nameChunk[256];
+static uintptr_t g_nameChunks[2];
+static std::map<std::string, int32_t> g_nameIdx;
+static int32_t FName(const char* s) {
+    auto it = g_nameIdx.find(s);
+    if (it != g_nameIdx.end()) return it->second;
+    const int32_t i = static_cast<int32_t>(g_nameIdx.size()) + 1;   // index 0 is None
+    if (i >= 256 || strlen(s) + 1 > sizeof g_names[0] - 0x10) { printf("fixture: name table full\n"); exit(2); }
+    memcpy(g_names[i] + 0x10, s, strlen(s) + 1);
+    g_nameChunk[i] = reinterpret_cast<uintptr_t>(g_names[i]);
+    g_nameIdx.emplace(s, i);
+    return i;
+}
+static std::vector<std::unique_ptr<uint8_t[]>> g_arena;
+static uintptr_t Blob(size_t n = 0x200) {
+    g_arena.emplace_back(new uint8_t[n]());
+    return reinterpret_cast<uintptr_t>(g_arena.back().get());
+}
+static uint8_t* B(uintptr_t a) { return reinterpret_cast<uint8_t*>(a); }
+static void PutP(uintptr_t at, int off, uintptr_t v) { memcpy(B(at) + off, &v, sizeof v); }
+static void Put32(uintptr_t at, int off, int32_t v) { memcpy(B(at) + off, &v, sizeof v); }
+static void Put16(uintptr_t at, int off, uint16_t v) { memcpy(B(at) + off, &v, sizeof v); }
+static uintptr_t GetP(uintptr_t at, int off) { uintptr_t v = 0; memcpy(&v, B(at) + off, sizeof v); return v; }
+
+static uintptr_t g_metaClass = 0, g_metaFunction = 0, g_metaPackage = 0, g_metaStruct = 0;
+static void InitObj(uintptr_t o, uintptr_t cls, const char* name, uintptr_t outer = 0, uint32_t flags = 0) {
+    PutP(o, Grimoire::OFF_UOBJECT_CLASS, cls);
+    Put32(o, Grimoire::OFF_UOBJECT_NAME, FName(name));
+    PutP(o, DynOff::UOBJECT_OUTER, outer);
+    Put32(o, Grimoire::OFF_UOBJECT_FLAGS, static_cast<int32_t>(flags));
+}
+static uintptr_t Obj(uintptr_t cls, const char* name, uintptr_t outer = 0, uint32_t flags = 0) {
+    const uintptr_t o = Blob();
+    InitObj(o, cls, name, outer, flags);
+    return o;
+}
+static std::map<std::string, uintptr_t> g_fieldClass;
+static uintptr_t FieldClass(const char* type) {
+    auto it = g_fieldClass.find(type);
+    if (it != g_fieldClass.end()) return it->second;
+    const uintptr_t fc = Blob(0x40);
+    Put32(fc, DynOff::FFIELDCLASS_NAME, FName(type));
+    g_fieldClass.emplace(type, fc);
+    return fc;
+}
+struct Prop { const char* type; const char* name; int32_t off; int32_t size; uint64_t flags = 0; };
+static std::map<std::string, uintptr_t> g_field;   // the last property built under each name
+static uintptr_t Props(std::initializer_list<Prop> list) {
+    uintptr_t first = 0, prev = 0;
+    for (const Prop& p : list) {
+        const uintptr_t f = Blob();
+        PutP(f, DynOff::FFIELD_CLASS, FieldClass(p.type));
+        Put32(f, DynOff::FFIELD_NAME, FName(p.name));
+        Put32(f, DynOff::FPROPERTY_OFFSET, p.off);
+        Put32(f, DynOff::FPROPERTY_ELEMSIZE, p.size);
+        Put32(f, DynOff::FPROPERTY_ELEMSIZE - 4, 1);   // ArrayDim
+        PutP(f, DynOff::FPROPERTY_FLAGS, p.flags);
+        g_field[p.name] = f;
+        if (prev) PutP(prev, DynOff::FFIELD_NEXT, f); else first = f;
+        prev = f;
+    }
+    return first;
+}
+static uintptr_t Class(const char* name, uintptr_t super, uintptr_t props, int32_t size, uintptr_t outer = 0) {
+    const uintptr_t c = Obj(g_metaClass, name, outer);
+    PutP(c, DynOff::USTRUCT_SUPER, super);
+    PutP(c, DynOff::USTRUCT_CHILDPROPS, props);
+    Put32(c, DynOff::USTRUCT_PROPSSIZE, size);
+    return c;
+}
+// A native UFunction, added in front of its class's others.
+static uintptr_t Func(const char* name, uintptr_t cls, uint32_t flags = 0x401, uintptr_t params = 0, int nParms = 0,
+                      int parmsSize = 0, int ret = 0xFFFF) {
+    const uintptr_t f = Obj(g_metaFunction, name, cls);
+    PutP(f, DynOff::USTRUCT_CHILDPROPS, params);
+    Put32(f, 0xB0, static_cast<int32_t>(flags));
+    B(f)[0xB4] = static_cast<uint8_t>(nParms);
+    Put16(f, 0xB6, static_cast<uint16_t>(parmsSize));
+    Put16(f, 0xB8, static_cast<uint16_t>(ret));
+    PutP(f, DynOff::UFIELD_NEXT, GetP(cls, DynOff::USTRUCT_CHILDREN));
+    PutP(cls, DynOff::USTRUCT_CHILDREN, f);
+    return f;
+}
+
+// ── the fixture: object arrays (the UE5 chunked FUObjectArray, 24-byte items) ───────────────────────────────────
+
+struct ArrayFx {
+    std::unique_ptr<uint8_t[]> items{ new uint8_t[Grimoire::OBJECTS_PER_CHUNK * 24]() };
+    uintptr_t table[1];
+    alignas(16) uint8_t header[0x80] = {};
+    ArrayFx() {
+        table[0] = reinterpret_cast<uintptr_t>(items.get());
+        const uintptr_t t = reinterpret_cast<uintptr_t>(table);
+        const int32_t maxElements = Grimoire::OBJECTS_PER_CHUNK, one = 1;
+        memcpy(header + 0x10, &t, sizeof t);
+        memcpy(header + 0x20, &maxElements, 4);
+        memcpy(header + 0x28, &one, 4);
+        memcpy(header + 0x2C, &one, 4);
+    }
+    uintptr_t Addr() const { return reinterpret_cast<uintptr_t>(header); }
+    // What a decoy match is: a readable structure that is no object array at any layout's offsets.
+    void Blank() { memset(header, 0, sizeof header); }
+    // The objects, then `pad` more slots repeating the last one: a longer array of the same content.
+    void Fill(const std::vector<uintptr_t>& objs, int32_t pad = 0, bool own = true) {
+        const int32_t n = static_cast<int32_t>(objs.size()) + pad;
+        for (int32_t i = 0; i < n; ++i) {
+            const uintptr_t o = objs.empty() ? 0 : objs[std::min<size_t>(static_cast<size_t>(i), objs.size() - 1)];
+            memcpy(items.get() + static_cast<size_t>(i) * 24, &o, sizeof o);
+            memcpy(items.get() + static_cast<size_t>(i) * 24 + 12, &i, 4);
+            if (own && i < static_cast<int32_t>(objs.size()) && o) Put32(o, Grimoire::OFF_UOBJECT_INDEX, i);
+        }
+        memcpy(header + 0x24, &n, 4);
+    }
+};
+
+// ── the fixture: code. A function is 0x3000 bytes, so a body read of 0x2000 never meets the next one's bytes ────
+
+static void* g_peInst = nullptr;
+static void* g_peFunc = nullptr;
+static void* g_peParams = nullptr;
+static int g_peCalls = 0;
+static bool g_peFaults = false;
+static void PeBody(void* i, void* f, void* p) {
+    ++g_peCalls;
+    g_peInst = i; g_peFunc = f; g_peParams = p;
+    if (g_peFaults) *reinterpret_cast<volatile int*>(static_cast<uintptr_t>(8)) = 1;
+}
+static uintptr_t Code(std::vector<uint8_t> early, std::vector<uint8_t> late = {}) {
+    static uint8_t* mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x3000 * 40, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    static int used = 0;
+    if (!mem || used >= 39) { printf("fixture: no code memory\n"); exit(2); }
+    uint8_t* f = mem + 0x3000 * used++;
+    memset(f, 0xCC, 0x3000);
+    size_t n = 0;
+    f[n++] = 0xEB; f[n++] = static_cast<uint8_t>(early.size());   // jmp over the bytes the search reads
+    memcpy(f + n, early.data(), early.size());
+    n += early.size();
+    const uintptr_t target = reinterpret_cast<uintptr_t>(&PeBody);
+    f[n++] = 0x48; f[n++] = 0xB8; memcpy(f + n, &target, 8); n += 8;   // mov rax, PeBody
+    f[n++] = 0xFF; f[n++] = 0xE0;                                      // jmp rax
+    if (!late.empty()) memcpy(f + 0x1000, late.data(), late.size());   // far into the body, past the first test's window
+    return reinterpret_cast<uintptr_t>(f);
+}
+static const std::vector<uint8_t> kNativeTest = { 0xF7, 0x82, 0xB0, 0, 0, 0, 0x00, 0x04, 0x00, 0x00 };       // [rdx+B0h], FUNC_Native
+static const std::vector<uint8_t> kOutTest    = { 0xF7, 0x82, 0xB0, 0, 0, 0, 0x00, 0x00, 0x40, 0x00 };       // FUNC_HasOutParms
+static const std::vector<uint8_t> kNativeSib  = { 0xF7, 0x84, 0x24, 0xB0, 0, 0, 0, 0x00, 0x04, 0x00, 0x00 }; // [r12+B0h]
+static const std::vector<uint8_t> kOutSib     = { 0xF7, 0x84, 0x24, 0xB0, 0, 0, 0, 0x00, 0x00, 0x40, 0x00 };
+static uintptr_t g_plainFn = 0, g_peFn = 0, g_actorFn = 0;
+static uintptr_t VTable(std::map<int, uintptr_t> slots) {
+    const uintptr_t vt = Blob(0x400);
+    for (int off = 0; off < 0x400; off += 8) PutP(vt, off, g_plainFn);
+    for (const auto& s : slots) PutP(vt, s.first, s.second);
+    return vt;
+}
+
+// ── the exports' two other ways: forwarded to a later copy, or refused ──────────────────────────────────────────
+
+template <class F> struct Later;
+template <class R, class... A> struct Later<R (*)(A...)> {
+    static inline std::tuple<std::decay_t<A>...> seen{};
+    static inline int calls = 0;
+    static R Fn(A... a) {
+        ++calls;
+        seen = std::make_tuple(a...);
+        if constexpr (!std::is_void_v<R>) return static_cast<R>(41);
+    }
+};
+template <class F, class... A> static void Forwarded(const char* name, F fn, A... args) {
+    g_yield = Land::YieldState::Yielded;
+    g_routing = true;
+    g_route = {};
+    g_route.target = reinterpret_cast<FARPROC>(&Later<F>::Fn);
+    Later<F>::calls = 0;
+    Forget();
+    using R = decltype(fn(args...));
+    bool ok = false;
+    if constexpr (std::is_void_v<R>) { fn(args...); ok = true; }
+    else ok = fn(args...) == static_cast<R>(41);
+    const decltype(Later<F>::seen) given(args...);
+    check((std::string("FWD ") + name + ": passed on under its own name, with its arguments, and its answer comes back").c_str(),
+          ok && g_routed == name && Later<F>::calls == 1 && Later<F>::seen == given, g_routed);
+    g_route = {};
+    g_route.refuse = true;
+    ok = true;
+    if constexpr (std::is_void_v<R>) fn(args...);
+    else ok = fn(args...) == Land::RefusalValue<R>();
+    check((std::string("FWD ") + name + ": refused when no later copy can take it, and nothing here was asked").c_str(),
+          ok && Later<F>::calls == 1 && Calls().empty(), Joined());
+    g_routing = false;
+    g_route = {};
+    g_yield = Land::YieldState::None;
+}
+#define FORWARDED(fn, ...) Forwarded(#fn, &fn, ##__VA_ARGS__)
+
+// ── starting a block from nothing ───────────────────────────────────────────────────────────────────────────────
+
+static void FreshSession() {
+    s_initialized = false;
+    g_initInProgress = false;
+    g_cachedGObjects = g_cachedGNames = g_cachedGWorld = g_cachedGEngine = g_cachedSparseDelegates = 0;
+    g_cachedUEVersion = 0;
+    g_cachedIsLowConfidence = false;
+    g_cachedGWorldMethod = "not_found";
+    g_onScan = g_onValidate = nullptr;
+    g_validateOk = true;
+    g_static = g_extraGWorld = g_engineGWorld = g_gengine = 0;
+    g_staticCancelled = g_candidatesCancelled = false;
+    g_candidates.clear();
+    g_yield = Land::YieldState::None;
+    g_invokeMailbox.initState = Mimic::INIT_IDLE;
+    DynOff::ResetOffsetsVerdict();
+    Tot::ResetShutdown();
+    Tot::ResetPerCommand();
+    Forget();
+}
+static void FreshPe() {
+    s_processEventOffset = Stark::kPeOffsetNotDetected;
+    s_peOffsetFromVersionTable = false;
+    s_hookAttempts = 0; s_lastHookAttemptMs = 0; s_lastInstallFailed = false;
+    s_peDetectAttempts = 0; s_lastPeDetectMs = 0; s_peValidationFailures = 0; s_peOffsetDistrusted = false;
+    s_reportedHookState = -1; s_unsafeCallsSinceDown = 0;
+    g_hookActive = false; g_installOk = true; g_hasOriginal = false; g_hookedAt = 0;
+    g_owner = 0; g_ifFree = false;
+    g_enqueued.clear();
+    g_onEnqueue = nullptr;
+    g_peCalls = 0; g_peFaults = false;
+    Forget();
+}
+
+// Whether the start lock is held at the moment g_invokeMailbox.initState is first written, seen by the processor: a
+// write breakpoint on the field, set on the calling thread, and another thread that asks the lock.
+namespace WriteWatch {
+static std::atomic<int> s_state{0};      // 0 none seen, 1 seen
+static std::atomic<int> s_held{-1};      // -1 not asked, 0 the lock was free, 1 it was held
+static int32_t s_value = -1;
+static LONG CALLBACK OnException(EXCEPTION_POINTERS* e) {
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(e->ContextRecord->Dr6 & 1)) return EXCEPTION_CONTINUE_SEARCH;
+    e->ContextRecord->Dr6 = 0;
+    e->ContextRecord->Dr7 = 0;   // once
+    s_value = g_invokeMailbox.initState;
+    s_state = 1;
+    while (s_held.load() < 0) YieldProcessor();
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static bool Arm(HANDLE thread, bool on) {
+    std::thread([&] {
+        SuspendThread(thread);
+        CONTEXT c{};
+        c.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+        if (GetThreadContext(thread, &c)) {
+            c.Dr0 = reinterpret_cast<DWORD64>(&g_invokeMailbox.initState);
+            c.Dr6 = 0;
+            c.Dr7 = on ? (1ull | (1ull << 16) | (3ull << 18)) : 0;   // enabled, on a write, 4 bytes
+            SetThreadContext(thread, &c);
+        }
+        ResumeThread(thread);
+    }).join();
+    return true;
+}
+}  // namespace WriteWatch
+
+int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    printf("frieren_export_test — the C ABI and the session's life over a fake world\n");
+#ifdef __SANITIZE_ADDRESS__
+    // [CPP-HARDENING-2026-11-14] The AddressSanitizer build only: the banner and negative control
+    // build_dll.py --asan --run needs (a deliberate heap overflow that must be reported).
+    printf("asan: on\n");
+    {
+        size_t negLen = 0;
+        if (getenv_s(&negLen, nullptr, 0, "UE5_ASAN_NEGATIVE_CONTROL") == 0 && negLen > 0) {
+            char* volatile p = new char[16];
+            p[16] = 1;   // heap-buffer-overflow: ASan ends the process here
+            delete[] p;
+        }
+    }
+#endif
+
+    // ── the world ───────────────────────────────────────────────────────────────────────────────────────────────
+    g_nameChunks[0] = reinterpret_cast<uintptr_t>(g_nameChunk);
+    const uintptr_t gnames = reinterpret_cast<uintptr_t>(g_nameChunks);
+    Serie::InitUE4(gnames, 0x10);
+    DynOff::bUseFProperty = true;
+    DynOff::bCasePreservingName = false;
+    DynOff::UFUNCTION_FLAGS = 0xB0;
+    DynOff::UFUNCTION_TAIL_EXTRA = 0;
+    DynOff::UFUNCTION_TAIL_MEASURED.store(-1);
+    DynOff::bUFunctionFlagsDetected.store(true);
+    DynOff::UCLASS_INTERFACES.store(0xC0);
+    DynOff::bUEnumNamesDetected.store(true);
+
+    g_metaClass = Blob();
+    InitObj(g_metaClass, g_metaClass, "Class");
+    g_metaFunction = Obj(g_metaClass, "Function");
+    g_metaPackage = Obj(g_metaClass, "Package");
+    g_metaStruct = Obj(g_metaClass, "ScriptStruct");
+    const uintptr_t pkgEngine = Obj(g_metaPackage, "/Script/Engine");
+    const uintptr_t cObject = Class("Object", 0, 0, 0x28, pkgEngine);
+    const uintptr_t sHealth = Obj(g_metaStruct, "HealthSet", pkgEngine);
+    const uintptr_t cActor = Class("Actor", cObject, Props({ { "FloatProperty", "Health", 0x30, 4 },
+                                                             { "StructProperty", "Stats", 0x38, 8 },
+                                                             { "ObjectProperty", "Owner", 0x40, 8 },
+                                                             { "BoolProperty", "bHidden", 0x48, 1 } }), 0x50, pkgEngine);
+    PutP(g_field["Stats"], DynOff::FSTRUCTPROP_STRUCT, sHealth);
+    PutP(g_field["Owner"], DynOff::FSTRUCTPROP_STRUCT, cActor);
+    const uint8_t boolLayout[4] = { 1, 0, 0x04, 0x04 };
+    memcpy(B(g_field["bHidden"]) + DynOff::FBOOLPROP_FIELDSIZE, boolLayout, 4);
+    const uintptr_t fnHide = Func("SetActorHiddenInGame", cActor);
+    const uintptr_t cHero = Class("BP_Hero_C", cActor, 0, 0x60);
+    const uintptr_t fnJump = Func("Jump", cHero);
+    const uintptr_t cWorld = Class("World", cObject, 0, 0x40, pkgEngine);
+    const uintptr_t world = Obj(cWorld, "Level01");
+    const uintptr_t hero = Obj(cHero, "BP_Hero_C_0", world);
+    const uintptr_t heroCdo = Obj(cHero, "Default__BP_Hero_C", 0, Grimoire::RF_CLASS_DEFAULT_OBJECT);
+
+    // The debug camera's world: the player's controller and local player, the CheatManager, and the camera's own.
+    constexpr int kRef = 0x30, kRefClass = 0x38, kPlayer = 0x30, kOrigPc = 0x40, kOrigPl = 0x48, kLpPc = 0x30;
+    const uintptr_t cCheat = Class("CheatManager", cObject, Props({ { "ClassProperty", "DebugCameraControllerClass", kRefClass, 8 },
+                                                                    { "ObjectProperty", "DebugCameraControllerRef", kRef, 8 } }), 0x40);
+    const uintptr_t fnToggle = Func("ToggleDebugCamera", cCheat);
+    const uintptr_t cPc = Class("PlayerController", cObject, Props({ { "ObjectProperty", "Player", kPlayer, 8 } }), 0x40);
+    const uintptr_t cDcc = Class("DebugCameraController", cPc, Props({ { "ObjectProperty", "OriginalControllerRef", kOrigPc, 8 },
+                                                                       { "ObjectProperty", "OriginalPlayer", kOrigPl, 8 } }), 0x50);
+    const uintptr_t cLp = Class("LocalPlayer", cObject, Props({ { "ObjectProperty", "PlayerController", kLpPc, 8 } }), 0x38);
+    const uintptr_t pc = Obj(cPc, "PlayerController_0"), lp = Obj(cLp, "LocalPlayer_0"), dcc = Obj(cDcc, "DebugCameraController_0");
+    const uintptr_t cheat = Obj(cCheat, "CheatManager_0", pc);
+    const uintptr_t cheatCdo = Obj(cCheat, "Default__CheatManager", 0, Grimoire::RF_CLASS_DEFAULT_OBJECT);
+
+    const std::vector<uintptr_t> all = { g_metaClass, g_metaFunction, g_metaPackage, g_metaStruct, pkgEngine, cObject, sHealth,
+                                         cActor, fnHide, cHero, fnJump, cWorld, heroCdo, world, hero, cCheat, fnToggle, cPc,
+                                         cDcc, cLp, cheatCdo, pc, lp, cheat, dcc };
+    ArrayFx main_;
+    main_.Fill(all);
+    const uintptr_t gobjects = main_.Addr();
+    static uintptr_t worldSlot = 0;
+    worldSlot = world;
+    const uintptr_t gworld = reinterpret_cast<uintptr_t>(&worldSlot);
+
+    auto findsAll = [&] {
+        g_found = {};
+        g_found.GObjects = gobjects; g_found.GNames = gnames; g_found.GWorld = gworld;
+        g_found.bUE4NameArray = true; g_found.ue4StringOffset = 0x10;
+        g_found.UEVersion = 505;
+        g_found.gobjectsMethod = g_found.gnamesMethod = g_found.gworldMethod = "aob";
+        g_found.gobjectsPatternId = "GOBJ_X"; g_found.gobjectsAdjustment = -16; g_found.gobjectsScanAddr = 0x1234;
+        g_found.gworldAob = "48 8B"; g_found.gworldAobPos = 3; g_found.gworldAobLen = 7; g_found.gworldScanAddr = 0x99;
+        g_found.gworldPatternId = "GWLD_X"; g_found.gworldExport = "?GWorld";
+        snprintf(g_found.peHash, sizeof g_found.peHash, "%s", "0123456789ABCDEF");
+        g_onValidate = [] { DynOff::bOffsetsProbeRan = true; DynOff::bOffsetsValidated = true; };
+    };
+
+    // ══ the scan ═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+    {   blk("INIT - a scan that finds everything");
+        FreshSession(); findsAll();
+        bool flagInScan = false, flagInProbe = false;
+        const uint32_t run = g_initRun;
+        g_onScan = [&] { flagInScan = g_initInProgress; };
+        g_onValidate = [&] { flagInProbe = g_initInProgress && g_cachedGObjects == gobjects;
+                             DynOff::bOffsetsProbeRan = true; DynOff::bOffsetsValidated = true; };
+        g_gengine = 0x5550;
+        const bool ok = UE5_Init();
+        check("INIT.01 it answers true and publishes what the scan found", ok && UE5_GetGObjectsAddr() == gobjects
+              && UE5_GetGNamesAddr() == gnames && g_cachedGWorld == gworld && UE5_GetVersion() == 505, num(UE5_GetVersion()));
+        check("INIT.02 the objects are read", UE5_GetObjectCount() == static_cast<int32_t>(all.size())
+              && UE5_GetObjectByIndex(14) == hero, num(UE5_GetObjectCount()));
+        check("INIT.03 the in-progress flag is up through the scan and the probe, and down after", flagInScan && flagInProbe
+              && !g_initInProgress && g_initRun == run + 1);
+        check("INIT.04 a readable GWorld is left as the scan found it", std::string(g_cachedGWorldMethod) == "aob"
+              && std::string(g_cachedGWorldAob) == "48 8B" && !Called("extra gworld"));
+        check("INIT.05 &GEngine comes from the pass after the probe", g_cachedGEngine == 0x5550 && g_cachedGEngineAobLen == 7
+              && Joined() == "scan | validate | gengine", Joined());
+        check("INIT.06 the pattern's data reach the globals", std::string(g_cachedGObjectsPatternId) == "GOBJ_X"
+              && g_cachedGObjectsAdjustment == -16 && g_cachedGObjectsScanAddr == 0x1234 && std::string(g_cachedPeHash) == "0123456789ABCDEF");
+        check("INIT.07 the progress ends at phase 7", ScanProgress::phase == 7 && ScanProgress::GetStatusText() == "Complete");
+        check("INIT.08 a second call scans nothing and answers true", UE5_Init() && Called("scan") == 1);
+        char why[64] = "x";
+        check("INIT.09 the offsets verdict is 'measured'", UE5_GetOffsetsVerdict(why, sizeof why) == 1, why);
+    }
+
+    // What a scan cut short must leave: nothing a reader takes for a finished one.
+    auto nothingLeft = [&](const char* who) {
+        check((std::string(who) + " ⭐: no pointer stays published for the mailbox and the UI to take as scanned").c_str(),
+              g_cachedGObjects == 0 && g_cachedGNames == 0 && g_cachedGWorld == 0 && g_cachedGEngine == 0
+              && std::string(g_cachedGObjectsMethod) == "not_found", hex(g_cachedGObjects) + " " + g_cachedGObjectsMethod);
+        check((std::string(who) + ": the flag is down").c_str(), !g_initInProgress);
+        g_onScan = nullptr;
+        findsAll();
+        check((std::string(who) + ": the next start scans again, whole").c_str(), UE5_Init() && Called("scan") == 2
+              && g_cachedGObjects == gobjects, num(static_cast<double>(Called("scan"))));
+    };
+    {   blk("CUT - a scan that a leaving client or a shutdown cut short is not a finished one");
+        FreshSession(); findsAll(); g_gengine = 0x5550;
+        g_found.bScanCancelled = true;
+        check("CUT.01 a client left: UE5_Init answers false", !UE5_Init());
+        nothingLeft("CUT.01");
+        FreshSession(); findsAll();
+        g_onScan = [] { Tot::RequestShutdown(); };
+        check("CUT.02 a shutdown during the scan: UE5_Init answers false", !UE5_Init());
+        Tot::ResetShutdown();
+        nothingLeft("CUT.02");
+        FreshSession(); findsAll();
+        ArrayFx empty;
+        empty.Blank();
+        g_found.GObjects = empty.Addr(); g_staticCancelled = true;
+        check("CUT.03 the static recovery was cut: false", !UE5_Init());
+        g_staticCancelled = false;
+        nothingLeft("CUT.03");
+        FreshSession(); findsAll();
+        g_found.GObjects = empty.Addr(); g_candidatesCancelled = true;
+        check("CUT.04 the heap recovery was cut: false", !UE5_Init());
+        g_candidatesCancelled = false;
+        nothingLeft("CUT.04");
+        FreshSession(); findsAll();
+        g_onValidate = [] { throw std::runtime_error("the probe threw"); };
+        bool threw = false;
+        try { UE5_Init(); } catch (const std::exception&) { threw = true; }
+        check("CUT.05 a throw in the probe leaves UE5_Init", threw);
+        nothingLeft("CUT.05");
+    }
+
+    {   blk("TWO - a second caller waits for the first and does not scan");
+        FreshSession(); findsAll();
+        std::atomic<bool> inScan{false}, go{false};
+        g_onScan = [&] { inScan = true; while (!go) Sleep(1); };
+        bool a = false, b = false;
+        std::thread first([&] { a = UE5_Init(); });
+        waitFor([&] { return inScan.load(); }, 5000);
+        std::thread second([&] { b = UE5_Init(); });
+        check("TWO.01 (fixture) the second is waiting", waitFor([] { return Logged("is waiting (guard working") == 1; }, 5000));
+        go = true;
+        first.join(); second.join();
+        check("TWO.02 both answer true from one scan", a && b && Called("scan") == 1);
+        // An apply_rescan holds the lock with the flag up: a caller of a session already initialised waits it out.
+        FrierenInit::BeginApply();
+        std::atomic<bool> done{false};
+        std::thread third([&] { b = UE5_Init(); done = true; });
+        Sleep(60);
+        const bool waited = !done;
+        FrierenInit::EndApply();
+        third.join();
+        check("TWO.03 a caller during an apply waits for its end", waited && b && !g_initInProgress);
+        check("TWO.04 the lock is there to try", FrierenInit::TryHoldInit());
+        bool got = true;
+        std::thread([&] { got = FrierenInit::TryHoldInit(); }).join();
+        check("TWO.05 ...and refused while held", !got);
+        FrierenInit::ReleaseInitHold();
+    }
+
+    {   blk("PARTIAL - no GNames: the offsets are not probed, and the session is what it could be");
+        FreshSession(); findsAll();
+        g_found.GNames = 0;
+        check("PARTIAL.01 UE5_Init answers true without a probe", UE5_Init() && !Called("validate") && g_cachedGObjects == gobjects);
+        check("PARTIAL.02 a copy that handed over does not scan", [&] {
+            FreshSession(); findsAll();
+            g_yield = Land::YieldState::Yielding;
+            const bool r = UE5_Init();
+            g_yield = Land::YieldState::None;
+            return !r && !Called("scan"); }());
+    }
+
+    {   blk("DECOY - a GObjects that reads no objects is replaced by the array that does");
+        ArrayFx decoy, small, unnamed, real;
+        decoy.Blank();
+        small.Fill({ hero, world, heroCdo }, 0, false);
+        const uintptr_t nameless = Blob();
+        unnamed.Fill(std::vector<uintptr_t>(200, nameless), 0, false);
+        real.Fill(all, 40, false);
+        FreshSession(); findsAll();
+        g_found.GObjects = decoy.Addr();
+        g_static = real.Addr();
+        const bool tookStatic = UE5_Init();
+        check("DECOY.01 the static array is taken", tookStatic && g_cachedGObjects == real.Addr()
+              && UE5_GetObjectCount() == static_cast<int32_t>(all.size()) + 40, num(UE5_GetObjectCount()));
+        check("DECOY.02 ...with nothing left of the decoy's pattern", std::string(g_cachedGObjectsMethod) == "static_struct_recovery"
+              && !g_cachedGObjectsPatternId && g_cachedGObjectsAdjustment == 0 && g_cachedGObjectsScanAddr == 0
+              && Called("hint cache static_struct_recovery") == 1 && !Aura::PoolInFlux());
+        FreshSession(); findsAll();
+        g_found.GObjects = decoy.Addr();
+        g_candidates = { small.Addr(), unnamed.Addr(), real.Addr() };
+        check("DECOY.03 of the heap's candidates, the largest whose objects have names", UE5_Init() && g_cachedGObjects == real.Addr()
+              && std::string(g_cachedGObjectsMethod) == "data_scan_recovery" && Called("hint cache data_scan_recovery") == 1,
+              g_cachedGObjectsMethod);
+        check("DECOY.04 ...and it is the array that is read", UE5_GetObjectByIndex(14) == hero && !Aura::PoolInFlux());
+        FreshSession(); findsAll();
+        g_found.GObjects = decoy.Addr();
+        g_candidates = { unnamed.Addr() };
+        check("DECOY.05 none qualifies: the decoy stays, and reads none", UE5_Init() && g_cachedGObjects == decoy.Addr()
+              && UE5_GetObjectCount() == 0 && std::string(g_cachedGObjectsMethod) == "aob");
+    }
+
+    {   blk("GWORLD - a slot that holds no World is recovered, and its pattern's data go with it");
+        static uintptr_t notAWorld = 0, good = 0;
+        notAWorld = hero; good = world;
+        FreshSession(); findsAll();
+        g_found.GWorld = reinterpret_cast<uintptr_t>(&notAWorld);
+        g_extraGWorld = reinterpret_cast<uintptr_t>(&good);
+        UE5_Init();
+        check("GWORLD.01 the static slot", g_cachedGWorld == reinterpret_cast<uintptr_t>(&good)
+              && std::string(g_cachedGWorldMethod) == "instance_scan_recovery" && !Called("engine gworld"));
+        check("GWORLD.02 no pattern data is left to point at the decoy", !g_cachedGWorldAob && !g_cachedGWorldAobPos && !g_cachedGWorldAobLen
+              && !g_cachedGWorldPatternId && !g_cachedGWorldExport && !g_cachedGWorldScanAddr);
+        FreshSession(); findsAll();
+        g_found.GWorld = 0;
+        g_engineGWorld = reinterpret_cast<uintptr_t>(&good);
+        UE5_Init();
+        check("GWORLD.03 no slot at all: the engine's own field", g_cachedGWorld == reinterpret_cast<uintptr_t>(&good)
+              && std::string(g_cachedGWorldMethod) == "engine_recovery");
+        FreshSession(); findsAll();
+        g_found.GWorld = reinterpret_cast<uintptr_t>(&notAWorld);
+        UE5_Init();
+        check("GWORLD.04 neither: what the scan found stays", g_cachedGWorld == reinterpret_cast<uintptr_t>(&notAWorld)
+              && std::string(g_cachedGWorldMethod) == "aob" && Logged("GWorld recovery failed") == 1);
+        SetEnvironmentVariableA("UE5DUMP_FORCE_GWORLD_RECOVERY", "engine");
+        FreshSession(); findsAll();
+        g_extraGWorld = 0x10; g_engineGWorld = reinterpret_cast<uintptr_t>(&good);
+        UE5_Init();
+        SetEnvironmentVariableA("UE5DUMP_FORCE_GWORLD_RECOVERY", nullptr);
+        check("GWORLD.05 the test hook sends a good one down the engine's path", !Called("extra gworld")
+              && std::string(g_cachedGWorldMethod) == "engine_recovery");
+    }
+
+    {   blk("LADDER - the layout overrules the version the scan read");
+        auto init = [&](uint32_t v, bool user = false) {
+            findsAll();
+            g_found.UEVersion = v; g_found.bUserOverride = user;
+            UE5_Init();
+            return g_cachedUEVersion;
+        };
+        FreshSession();
+        DynOff::bUseFProperty = false;
+        uint32_t v = init(505);
+        DynOff::bUseFProperty = true;
+        check("LADDER.01 UProperty mode: 4.24, and low confidence", v == 424 && g_cachedIsLowConfidence
+              && g_cachedPreLadderUEVersion == 505 && !g_cachedPreLadderLowConfidence, num(v));
+        FreshSession();
+        DynOff::bTaggedFFieldVariant = true;
+        v = init(427);
+        DynOff::bTaggedFFieldVariant = false;
+        check("LADDER.02 a tagged FFieldVariant: 5.3", v == 503 && !g_cachedIsLowConfidence, num(v));
+        const uintptr_t cCmc = Class("CharacterMovementComponent", cObject, Props({ { "StructProperty", "GravityDirection", 0x60, 24 } }), 0x80, pkgEngine);
+        std::vector<uintptr_t> with = all;
+        with.push_back(cCmc);
+        main_.Fill(with);
+        FreshSession();
+        v = init(500);
+        check("LADDER.03 the movement component's GravityDirection: 5.3", v == 503, num(v));
+        Func("SetGravityDirection", cCmc);
+        Ubel::ClearNameCache();
+        FreshSession();
+        v = init(503, true);
+        check("LADDER.04 ...and SetGravityDirection: 5.4, over the user's own 5.3, which the log names", v == 504
+              && Logged("User override = 503 overruled") == 1, num(v));
+        main_.Fill(all);
+        FreshSession();
+        g_onValidate = nullptr;
+        findsAll();
+        g_onValidate = nullptr;   // the probe did not run
+        DynOff::bUseFProperty = false;
+        UE5_Init();
+        DynOff::bUseFProperty = true;
+        check("LADDER.05 nothing measured: the version stands", g_cachedUEVersion == 505, num(g_cachedUEVersion));
+        FreshSession(); findsAll(); g_found.UEVersion = 505;
+        UE5_Init();
+        DynOff::bEnumNamesNewContainer = true;
+        check("LADDER.06 the 5.7 enum container, met later, raises the version it answers and keeps", UE5_GetVersion() == 507
+              && g_cachedUEVersion == 507, num(g_cachedUEVersion));
+        g_cachedUEVersion = 505;
+        FrierenInit::BeginApply();
+        uint32_t seen = 0;
+        std::thread([&] { seen = UE5_GetVersion(); }).join();
+        const uint32_t kept = g_cachedUEVersion;
+        FrierenInit::EndApply();
+        DynOff::bEnumNamesNewContainer = false;
+        check("LADDER.07 ...but writes nothing while an apply settles it", seen == 507 && kept == 505, num(kept));
+    }
+
+    // ══ the start and the stop ═════════════════════════════════════════════════════════════════════════════════════
+
+    auto state = [] { return static_cast<int>(g_invokeMailbox.initState); };
+    {   blk("START - UE5_AutoStart scans, serves and says so");
+        FreshSession(); findsAll();
+        int during = -1;
+        g_onScan = [&] { during = state(); };
+        Tot::RequestShutdown(); Tot::RequestPerCommand();   // left by the last stop and the last client
+        check("START.01 the caller gets its answer at once", UE5_AutoStart());
+        check("START.02 READY once the pipe is up", waitFor([&] { return state() == Mimic::INIT_READY; }, 5000)
+              && s_pipeServer.IsRunning() && during == Mimic::INIT_RUNNING, num(state()));
+        check("START.03 the flags of the last stop are down before the scan", !Tot::ShutdownRequested() && !Tot::Requested());
+        check("START.04 the poller, the scan, the earlier copies, the pipe", Joined().find("poller start | scan | ") == 0
+              && Joined().find("retire earlier copies | server start") != std::string::npos, Joined());
+        Forget();
+        UE5_Shutdown();
+        check("STOP.01 every hold ends before the hook goes, and the pipe last", Joined() == "poller stop 1 | god mode ends | "
+              "movement ends | time ends | force ends | fly ends | see-through 0 owner 0 | foreground lock 0 | stark shutdown | "
+              "server stop", Joined());
+        check("STOP.02 IDLE, the verdict forgotten, the shutdown flag up", state() == Mimic::INIT_IDLE && !DynOff::bOffsetsProbeRan
+              && Tot::ShutdownRequested() && !s_initialized);
+        Forget();
+        g_throwIn = "movement ends";
+        UE5_Shutdown();
+        g_throwIn = "";
+        check("STOP.03 one hold that throws does not keep the others", Called("fly ends") == 1 && Called("server stop") == 1, Joined());
+    }
+
+    {   blk("CUTSTART - a start that did not finish");
+        FreshSession(); findsAll();
+        g_onScan = [] { Tot::RequestShutdown(); };
+        check("CUTSTART.01 shut down during its scan: FAILED, no pipe, nobody taken over", !UE5_AutoStartBlocking()
+              && state() == Mimic::INIT_FAILED && !s_pipeServer.IsRunning() && !Called("retire earlier copies"), Joined());
+        check("CUTSTART.02 ...and its poller is not raised again", Called("poller start") == 1);
+        FreshSession(); findsAll();
+        g_found.bScanCancelled = true;
+        check("CUTSTART.03 a client left during it: the pipe is up, FAILED, and the poller is there", !UE5_AutoStartBlocking()
+              && state() == Mimic::INIT_FAILED && s_pipeServer.IsRunning() && Called("poller start") == 2, Joined());
+        s_pipeServer.Stop();
+        FreshSession(); findsAll();
+        g_serverStarts = false;
+        check("CUTSTART.04 the pipe did not start: FAILED", !UE5_AutoStartBlocking() && state() == Mimic::INIT_FAILED);
+        g_serverStarts = true;
+        FreshSession(); findsAll();
+        g_onScan = [] { throw std::runtime_error("the scan threw"); };
+        const bool startedAfterThrow = UE5_AutoStartBlocking();
+        check("CUTSTART.05 ⭐ a throw in the scan: FAILED, not RUNNING for good", !startedAfterThrow && state() == Mimic::INIT_FAILED,
+              num(state()));
+        FreshSession(); findsAll();
+        g_onScan = [] { g_yield = Land::YieldState::Yielding; g_invokeMailbox.initState = Mimic::INIT_SKIPPED; };
+        check("CUTSTART.06 taken over during its scan: it publishes nothing and serves nothing", !UE5_AutoStartBlocking()
+              && state() == Mimic::INIT_SKIPPED && !s_pipeServer.IsRunning());
+        FreshSession(); findsAll();
+        g_onRetire = [] { g_yield = Land::YieldState::Yielding; g_invokeMailbox.initState = Mimic::INIT_SKIPPED; };
+        check("CUTSTART.07 ...or while its pipe starts", !UE5_AutoStartBlocking() && state() == Mimic::INIT_SKIPPED
+              && !s_pipeServer.IsRunning());
+        g_onRetire = nullptr;
+        FreshSession(); findsAll();
+        g_yield = Land::YieldState::Yielded;
+        check("CUTSTART.08 a copy that handed over starts nothing", !UE5_AutoStartBlocking() && Calls().empty());
+        FreshSession(); findsAll();
+        // A re-tick while the unticked start still unwinds: one more scan after it, and that one's end is published.
+        g_onScan = [] {
+            if (Called("scan") > 1) return;
+            Tot::RequestShutdown();
+            std::thread([] { UE5_AutoStartBlocking(); }).join();
+        };
+        const bool restarted = UE5_AutoStartBlocking();
+        check("CUTSTART.09 asked again meanwhile: it runs once more and is READY", restarted && Called("scan") == 2
+              && state() == Mimic::INIT_READY, num(static_cast<double>(Called("scan"))));
+        s_pipeServer.Stop();
+    }
+
+    {   blk("RUNNING - the start says RUNNING before a later copy can take the process over");
+        FreshSession(); findsAll();
+        g_yield = Land::YieldState::None;
+        HANDLE me = nullptr;
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, FALSE, DUPLICATE_SAME_ACCESS);
+        void* veh = AddVectoredExceptionHandler(1, &WriteWatch::OnException);
+        std::atomic<bool> quit{false};
+        std::thread asker([&] {
+            while (!WriteWatch::s_state && !quit) YieldProcessor();
+            if (quit) return;
+            const bool free = g_startMu.try_lock();
+            if (free) g_startMu.unlock();
+            WriteWatch::s_held = free ? 0 : 1;
+        });
+        g_onPollerStart = [&] { WriteWatch::Arm(me, true); };   // from here the next write of initState is the start's own
+        UE5_AutoStartBlocking();
+        g_onPollerStart = nullptr;
+        WriteWatch::Arm(me, false);
+        quit = true;
+        asker.join();
+        RemoveVectoredExceptionHandler(veh);
+        CloseHandle(me);
+        check("RUNNING.01 (fixture) the first write was seen, and it is RUNNING", WriteWatch::s_state == 1
+              && WriteWatch::s_value == Mimic::INIT_RUNNING, num(WriteWatch::s_value));
+        check("RUNNING.02 ⭐ the start lock is held at that write", WriteWatch::s_held == 1, num(WriteWatch::s_held));
+        s_pipeServer.Stop();
+    }
+
+    {   blk("YIELD - handing the process over");
+        FreshSession(); findsAll(); UE5_AutoStartBlocking(); Forget();
+        g_beginYield = Land::YIELD_NOT_LATER;
+        check("YIELD.01 to a copy that is not later: refused, and nothing stops", UE5_YieldToLaterCopy(nullptr) == Land::YIELD_NOT_LATER
+              && Calls().empty() && state() == Mimic::INIT_READY);
+        g_beginYield = Land::YIELD_ALREADY;
+        check("YIELD.02 twice: nothing to do", UE5_YieldToLaterCopy(nullptr) == Land::YIELD_ALREADY && Calls().empty());
+        g_beginYield = Land::YIELD_DONE;
+        uint64_t hidden[2] = {};
+        check("YIELD.03 a copy that still serves has no leftovers to give", UE5_HandOverHiddenActors(hidden, 2) == -1);
+        check("YIELD.04 to a later one: shut down, the mailbox kept, SKIPPED", UE5_YieldToLaterCopy(nullptr) == Land::YIELD_DONE
+              && Called("poller stop 0") == 1 && Called("server stop") == 1 && state() == Mimic::INIT_SKIPPED, Joined());
+        check("YIELD.05 its hidden actors can be taken now", UE5_HandOverHiddenActors(hidden, 2) == 1 && hidden[0] == 0xABC);
+        Forget();
+        UE5_Shutdown(); UE5_StopPipeServer();
+        check("YIELD.06 an untick that reaches it stops nothing", Calls().empty() && state() == Mimic::INIT_SKIPPED, Joined());
+        check("YIELD.07 it serves nothing", !UE5_StartPipeServer() && !Called("server start"));
+        g_yield = Land::YieldState::None;
+    }
+
+    // ══ the pipe ═══════════════════════════════════════════════════════════════════════════════════════════════════
+
+    auto pipeInstance = [](DWORD max) {
+        return CreateNamedPipeW(Voll::OwnPipeName().c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, max, 256, 256, 0, nullptr);
+    };
+    auto client = [] { return CreateFileW(Voll::OwnPipeName().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr); };
+    {   blk("PIPE - who holds the pipe decides what a start does");
+        FreshSession();
+        check("PIPE.01 nobody: it serves", UE5_StartPipeServer() && s_pipeServer.IsRunning() && Called("server start") == 1);
+        check("PIPE.02 again: nothing to do", UE5_StartPipeServer() && Called("server start") == 1 && Called("retire earlier copies") == 1);
+        UE5_StopPipeServer();
+        check("PIPE.03 a stop ends the holds first, then the server", Joined().find("god mode ends") < Joined().find("server stop")
+              && Called("see-through 0 owner 0") == 1 && Tot::ShutdownRequested() && !s_pipeServer.IsRunning(), Joined());
+        Forget();
+        UE5_StopPipeServer();
+        check("PIPE.04 a stop with no server ends no hold", !Called("god mode ends"));
+        FreshSession();
+        HANDLE other = pipeInstance(1);
+        check("PIPE.05 another copy here listens: no second server", UE5_StartPipeServer() && !Called("server start")
+              && Logged("already serves the pipe") == 1);
+        CloseHandle(other);
+        FreshSession();
+        g_onRetire = [] { Tot::RequestShutdown(); };
+        check("PIPE.06 shut down while the earlier copies retired: it does not serve", !UE5_StartPipeServer() && !Called("server start"));
+        FreshSession();
+        Tot::RequestShutdown();
+        g_onRetire = nullptr;
+        check("PIPE.07 a flag left by the last stop does not refuse a restart", UE5_StartPipeServer() && !Tot::ShutdownRequested());
+        s_pipeServer.Stop();
+    }
+    {   blk("WAIT - every instance busy: the start waits for the pipe, and a stop ends the wait");
+        FreshSession();
+        HANDLE srv = pipeInstance(1), cli = client();
+        check("WAIT.01 (fixture) the pipe is busy", cli != INVALID_HANDLE_VALUE && client() == INVALID_HANDLE_VALUE
+              && GetLastError() == ERROR_PIPE_BUSY);
+        check("WAIT.02 it answers true and waits", UE5_StartPipeServer() && s_claimWatcherStarted && !Called("server start"));
+        check("WAIT.03 a second start adds no second wait", UE5_StartPipeServer() && s_claimWatcherStarted);
+        CloseHandle(cli); CloseHandle(srv);
+        check("WAIT.04 the pipe is freed: it serves", waitFor([] { return Called("server start") == 1 && !s_claimWatcherStarted; }, 5000)
+              && s_pipeServer.IsRunning());
+        s_pipeServer.Stop();
+        for (int how = 0; how < 2; ++how) {
+            FreshSession();
+            srv = pipeInstance(1); cli = client();
+            UE5_StartPipeServer();
+            if (how == 0) UE5_Shutdown(); else UE5_StopPipeServer();
+            CloseHandle(cli); CloseHandle(srv);
+            waitFor([] { return !s_claimWatcherStarted.load(); }, 5000);
+            check(how == 0 ? "WAIT.05 a shutdown ends the wait: the freed pipe is not served"
+                           : "WAIT.06 ⭐ a stop ends the wait too: the freed pipe is not served",
+                  !Called("server start") && !s_pipeServer.IsRunning(), Joined());
+            s_pipeServer.Stop();
+        }
+        FreshSession();
+        srv = pipeInstance(1); cli = client();
+        g_stopLeavesStraggler = true;
+        s_pipeServer.Stop();
+        g_stopLeavesStraggler = false;
+        check("WAIT.07 busy with this copy's own last clients: it serves beside them", UE5_StartPipeServer() && Called("server start") == 1);
+        CloseHandle(cli); CloseHandle(srv);
+        s_pipeServer.Stop();
+        FreshSession();
+        srv = pipeInstance(1);
+        g_retireInFlight = true;
+        check("WAIT.08 the copy being taken over still listens: it waits for that one", UE5_StartPipeServer() && s_claimWatcherStarted);
+        g_retireInFlight = false;
+        CloseHandle(srv);
+        check("WAIT.09 ...and serves when it lets go", waitFor([] { return Called("server start") == 1 && !s_claimWatcherStarted; }, 5000));
+        s_pipeServer.Stop();
+    }
+
+    // ══ ProcessEvent ═══════════════════════════════════════════════════════════════════════════════════════════════
+
+    g_plainFn = Code({ 0x90 });
+    g_peFn = Code(kNativeTest, kOutTest);
+    g_actorFn = Code(kNativeTest);   // an override: the first test, not the second
+    const uintptr_t sibFn = Code(kNativeSib, kOutSib);
+    const uintptr_t lateNative = Code({ 0x90 }, kNativeTest);
+    const uintptr_t vtBase = VTable({ { 0x268, g_peFn } }), vtActor = VTable({ { 0x268, g_actorFn } });
+    auto vtables = [&](uintptr_t first, uintptr_t rest) {
+        for (size_t i = 0; i < all.size(); ++i) PutP(all[i], 0, i == 0 ? first : rest);
+    };
+    FreshSession(); findsAll(); UE5_Init();
+
+    {   blk("SLOT - the slot is found by what the function tests, not by its version");
+        ArrayFx none;
+        none.Blank();
+        Aura::Init(none.Addr());
+        FreshPe();
+        RunPeDetection(true);
+        check("SLOT.01 no object yet: not known, and nothing spent", UE5_GetProcessEventOffset() == Stark::kPeOffsetNotDetected
+              && s_peDetectAttempts == 0);
+        RunPeDetection(true);
+        check("SLOT.02 ...said once", Logged("no UObject vtable available yet") == 1);
+        Aura::InitWithExtendedLayout(gobjects, 24);
+        vtables(vtBase, vtBase);
+        RunPeDetection(true);
+        check("SLOT.03 the two tests, the second far into the body", UE5_GetProcessEventOffset() == 0x268 && !s_peOffsetFromVersionTable,
+              hex(static_cast<uintptr_t>(UE5_GetProcessEventOffset())));
+        FreshPe();
+        vtables(vtActor, vtBase);
+        RunPeDetection(true);
+        check("SLOT.04 a class that overrides it does not hide it", UE5_GetProcessEventOffset() == 0x268);
+        FreshPe();
+        const uintptr_t vtSib = VTable({ { 0x1F8, sibFn } });
+        vtables(vtSib, vtSib);
+        RunPeDetection(true);
+        check("SLOT.05 the tests through an extended register", UE5_GetProcessEventOffset() == 0x1F8);
+        FreshPe();
+        const uintptr_t vtLate = VTable({ { 0x1F8, lateNative } });
+        vtables(vtLate, vtLate);
+        g_cachedUEVersion = 505;
+        RunPeDetection(true);
+        check("SLOT.06 the first test only counts early: the version's own slot, marked as a guess",
+              UE5_GetProcessEventOffset() == 0x278 && s_peOffsetFromVersionTable, hex(static_cast<uintptr_t>(UE5_GetProcessEventOffset())));
+        FreshPe();
+        g_cachedUEVersion = 599;
+        RunPeDetection(true);
+        check("SLOT.07 a version nobody measured: the newest one's slot, said to be extrapolated", UE5_GetProcessEventOffset() == 0x250
+              && Logged("EXTRAPOLATED") == 1);
+        FreshPe();
+        g_cachedUEVersion = 505;
+        uint8_t* stub = B(Code({ 0x90 }));
+        stub[0] = 0xC3;
+        const uintptr_t vtStub = VTable({ { 0x278, reinterpret_cast<uintptr_t>(stub) } });
+        vtables(vtStub, vtStub);
+        RunPeDetection(true);
+        check("SLOT.08 an empty virtual there is refused, for good", UE5_GetProcessEventOffset() == Stark::kPeOffsetFailed
+              && Logged("detection FAILED") == 1);
+        vtables(vtBase, vtBase);
+        RunPeDetection(true);
+        check("SLOT.09 ...and not looked for again", UE5_GetProcessEventOffset() == Stark::kPeOffsetFailed);
+        FreshPe();
+        {
+            Aura::PoolInFluxScope moving(true);
+            RunPeDetection(true);
+            TryInstallGameThreadHook(true);
+            check("SLOT.10 not while a recovery moves the array", UE5_GetProcessEventOffset() == Stark::kPeOffsetNotDetected
+                  && s_lastPeDetectMs == 0 && !g_hookActive && s_lastHookAttemptMs == 0);
+        }
+    }
+
+    {   blk("HOOK - installing it, and trying again");
+        FreshPe();
+        vtables(vtBase, vtBase);
+        RunPeDetection(true);
+        g_installOk = false;
+        TryInstallGameThreadHook();
+        check("HOOK.01 it hooks the function the slot holds", Called(("install " + hex(g_peFn).substr(2)).c_str()) == 1, Joined());
+        TryInstallGameThreadHook();
+        check("HOOK.02 a failure waits its cooldown", s_hookAttempts == 1 && Calls().size() == 1);
+        TryInstallGameThreadHook(true);
+        check("HOOK.03 a user's own attempt does not wait, and spends none of the budget", s_hookAttempts == 1 && Calls().size() == 2);
+        for (int i = 0; i < 20; ++i) { s_lastHookAttemptMs = 0; TryInstallGameThreadHook(); }
+        check("HOOK.04 the automatic ones end at the cap", s_hookAttempts == kMaxHookAttempts && Calls().size() == 1 + kMaxHookAttempts,
+              num(static_cast<double>(Calls().size())));
+        g_installOk = true;
+        g_fires = 0;
+        TryInstallGameThreadHook(true);
+        check("HOOK.05 the success after them is reported as a recovery", g_hookActive && Logged("hook RECOVERED") == 1);
+        Sleep(300);   // the validator reads its starting count first
+        g_fires = 12;
+        check("HOOK.06 fired within the window: validated, and the game thread's share passed on",
+              waitFor([] { return Called("game thread 12/0") == 1 && Logged("validation OK") == 1; }, 4000), Joined());
+        // A pattern's slot whose hook never fires is kept: an idle game reads the same.
+        FreshPe();
+        g_fires = 0;
+        RunPeDetection(true);
+        TryInstallGameThreadHook(true);
+        check("HOOK.07 silent, found by pattern: kept", waitFor([] { return Logged("The hook is KEPT") == 1; }, 4000)
+              && g_hookActive && !s_peOffsetDistrusted);
+    }
+
+    {   blk("GUESS - a table's slot whose hook never fires is not ProcessEvent");
+        FreshPe();
+        g_fires = 0;
+        const uintptr_t vtNone = VTable({});
+        vtables(vtNone, vtNone);
+        RunPeDetection(true);
+        TryInstallGameThreadHook(true);
+        check("GUESS.01 the hook goes, the slot is looked for again", waitFor([] { return Called("remove hook") == 1; }, 4000)
+              && UE5_GetProcessEventOffset() == Stark::kPeOffsetNotDetected && s_peOffsetDistrusted && s_peValidationFailures == 1);
+        g_installOk = false;
+        s_lastHookAttemptMs = 0;
+        RunPeDetection(true);
+        check("GUESS.02 meanwhile neither route calls the slot", UE5_CallProcessEventEx(hero, fnJump, 0, 0) == -3
+              && UE5_CallProcessEventDirect(hero, fnJump, 0) == -3 && g_peCalls == 0 && Stark::PeOffsetUsable(UE5_GetProcessEventOffset()));
+        g_installOk = true;
+        TryInstallGameThreadHook(true);
+        Sleep(300);
+        g_fires = 5;
+        check("GUESS.03 it fires after all: trusted again, the count forgotten", waitFor([] { return Logged("TRUSTED again") == 1; }, 4000)
+              && !s_peOffsetDistrusted && s_peValidationFailures == 0);
+        FreshPe();
+        g_fires = 0;
+        s_peValidationFailures = Stark::kMaxPeValidationFailures - 1;
+        RunPeDetection(true);
+        TryInstallGameThreadHook(true);
+        check("GUESS.04 the last failure in a row ends it for the process", waitFor([] { return Called("remove hook") == 1; }, 4000)
+              && UE5_GetProcessEventOffset() == Stark::kPeOffsetFailed);
+        FreshPe();
+        RunPeDetection(true);
+        TryInstallGameThreadHook(true);
+        s_processEventOffset = 0x268;   // a newer search replaced it
+        check("GUESS.05 a verdict on a slot already replaced touches nothing", waitFor([] { return Logged("already been replaced") == 1; }, 4000)
+              && g_hookActive && s_processEventOffset == 0x268 && !s_peOffsetDistrusted);
+    }
+
+    {   blk("CALL - the way a ProcessEvent call takes");
+        FreshPe();
+        vtables(vtBase, vtBase);
+        check("CALL.01 nothing to call", UE5_CallProcessEventEx(0, fnJump, 0, 0) == -1 && UE5_CallProcessEventEx(hero, 0, 0, 0) == -1
+              && UE5_CallProcessEventDirect(0, fnJump, 0) == -1 && UE5_CallProcessEventDirect(hero, 0, 0) == -1);
+        g_fires = 1;
+        check("CALL.02 the first call finds the slot and hooks it, then queues", UE5_CallProcessEventEx(hero, fnJump, 0x77, 16) == 0
+              && g_enqueued.size() == 1 && g_enqueued[0].inst == hero && g_enqueued[0].func == fnJump && g_enqueued[0].params == 0x77
+              && g_enqueued[0].size == 16 && !g_enqueued[0].drop && UE5_IsGameThreadHookActive(), num(static_cast<double>(g_enqueued.size())));
+        check("CALL.03 the queue's answer comes back; the 3-argument export copies nothing", [&] {
+            g_onEnqueue = [](const Enqueued&, std::shared_future<int32_t>*) { return -5; };
+            const bool r = UE5_CallProcessEvent(hero, fnJump, 0x77) == -5 && g_enqueued.back().size == 0;
+            g_onEnqueue = nullptr;
+            return r; }());
+        // With the hook down the call is made here, on this thread.
+        g_hookActive = false; g_installOk = false;
+        s_hookAttempts = kMaxHookAttempts;
+        g_peCalls = 0;
+        check("CALL.04 no hook: called here, with its arguments", UE5_CallProcessEventEx(hero, fnJump, 0x77, 16) == 0 && g_peCalls == 1
+              && g_peInst == reinterpret_cast<void*>(hero) && g_peFunc == reinterpret_cast<void*>(fnJump)
+              && g_peParams == reinterpret_cast<void*>(0x77));
+        UE5_CallProcessEventEx(hero, fnJump, 0, 0);
+        check("CALL.05 ...said once per change", Logged("game-thread hook NOT active") == 1);
+        g_ifFree = true;
+        check("CALL.06 an if_free caller is refused", UE5_CallProcessEventEx(hero, fnJump, 0, 0) == Stark::kInvokeNeedsGameThread && g_peCalls == 2);
+        g_ifFree = false;
+        int32_t rc = 0;
+        std::thread([&] { Tot::MarkBackgroundWorker(); rc = UE5_CallProcessEventEx(hero, fnJump, 0, 0); }).join();
+        check("CALL.07 a worker is refused", rc == -8 && g_peCalls == 2, num(rc));
+        const uintptr_t broken = Blob();
+        check("CALL.08 an instance with no vtable", UE5_CallProcessEventEx(broken, fnJump, 0, 0) == -2);
+        PutP(broken, 0, Blob(0x400));
+        check("CALL.09 an empty slot", UE5_CallProcessEventEx(broken, fnJump, 0, 0) == -3 && UE5_CallProcessEventDirect(broken, fnJump, 0) == -3);
+        g_peFaults = true;
+        check("CALL.10 a fault inside it is answered", UE5_CallProcessEventEx(hero, fnJump, 0, 0) == -4);
+        g_peFaults = false;
+        g_hookActive = true;
+        UE5_CallProcessEventEx(hero, fnJump, 0, 0);
+        check("CALL.11 back up: said once, with how many went around it", Logged("ACTIVE again") == 1 && Logged("(7 invoke(s)") == 1);
+        Forget();
+        g_hookedAt = g_peFn; g_hasOriginal = true;
+        check("CALL.12 direct, at the hooked function: through the trampoline", UE5_CallProcessEventDirect(hero, fnJump, 0x77) == 0
+              && Joined() == "trampoline 1", Joined());
+        Forget();
+        const uintptr_t actor = Obj(cHero, "Overrides");
+        PutP(actor, 0, vtActor);
+        Stark::g_ownRc = -4;
+        check("CALL.13 direct, on a class that overrides it: the override, marked as our own call",
+              UE5_CallProcessEventDirect(actor, fnJump, 0x77) == -4 && Joined() == "own call " + hex(g_actorFn).substr(2) + " 1", Joined());
+        Stark::g_ownRc = 0;
+        FreshPe();
+        check("CALL.14 the hook on request", UE5_EnsureGameThreadHook() && g_hookActive && s_hookAttempts == 1);
+        FreshPe();
+        s_processEventOffset = Stark::kPeOffsetFailed;
+        check("CALL.15 ...refused where the slot is unknown for good", !UE5_EnsureGameThreadHook() && !Called("install"));
+    }
+
+    // ══ the debug camera ═══════════════════════════════════════════════════════════════════════════════════════════
+
+    // What the engine's ToggleDebugCamera does, run by the fake queue.
+    auto camOn = [&] { return GetP(dcc, kOrigPc) != 0; };
+    bool canDisable = true;
+    auto toggle = [&] {
+        if (!camOn()) {
+            PutP(dcc, kOrigPc, pc); PutP(dcc, kOrigPl, lp); PutP(dcc, kPlayer, lp); PutP(pc, kPlayer, 0); PutP(lp, kLpPc, dcc);
+            PutP(cheat, kRef, dcc);
+        } else if (canDisable) {
+            PutP(dcc, kOrigPc, 0); PutP(dcc, kOrigPl, 0); PutP(dcc, kPlayer, 0); PutP(pc, kPlayer, lp); PutP(lp, kLpPc, pc);
+        }
+    };
+    int toggles = 0;
+    auto freshCam = [&] {
+        FreshPe();
+        vtables(vtBase, vtBase);
+        s_processEventOffset = 0x268;
+        g_hookActive = true;
+        canDisable = true;
+        toggles = 0;
+        s_dbgCamInFlight = -1; s_dbgCamOwner = s_dbgCamSentBy = s_dbgCamJoinedBy = s_dbgCamQueuedId = 0;
+        s_dbgCamQueued = Stark::QueuedInvoke();
+        for (int o : { kOrigPc, kOrigPl, kPlayer }) PutP(dcc, o, 0);
+        PutP(cheat, kRef, 0); PutP(cheat, kRefClass, cDcc); PutP(pc, kPlayer, lp); PutP(lp, kLpPc, pc);
+        main_.Fill(all);
+        g_onEnqueue = [&](const Enqueued& e, std::shared_future<int32_t>*) {
+            if (e.inst == cheat && e.func == fnToggle) { ++toggles; toggle(); }
+            return 0;
+        };
+    };
+    {   blk("CAM - the debug camera is set, not toggled");
+        freshCam();
+        check("CAM.01 off", UE5_GetDebugCameraState() == 0);
+        check("CAM.02 on", UE5_SetDebugCamera(1) == 1 && toggles == 1 && GetP(lp, kLpPc) == dcc && UE5_GetDebugCameraState() == 1);
+        check("CAM.03 on again sends nothing", UE5_SetDebugCamera(5) == 1 && toggles == 1);
+        check("CAM.04 off", UE5_SetDebugCamera(0) == 0 && toggles == 2 && GetP(lp, kLpPc) == pc);
+        check("CAM.05 off again sends nothing", UE5_SetDebugCamera(0) == 0 && toggles == 2);
+        UE5_SetDebugCamera(1);
+        PutP(cheat, kRef, 0);
+        check("CAM.06 the CheatManager does not name the camera: found among the objects", UE5_GetDebugCameraState() == 1);
+        canDisable = false;
+        check("CAM.07 a toggle that cannot turn it off: the view is given back by hand", UE5_SetDebugCamera(0) == 0
+              && GetP(lp, kLpPc) == pc && GetP(pc, kPlayer) == lp && GetP(dcc, kPlayer) == 0 && GetP(dcc, kOrigPl) == 0);
+    }
+    {   blk("CAMNO - no live CheatManager");
+        freshCam();
+        std::vector<uintptr_t> without;
+        for (uintptr_t o : all) if (o != cheat) without.push_back(o);
+        main_.Fill(without);
+        check("CAMNO.01 on: refused, nothing is sent to the class default object",
+              UE5_SetDebugCamera(1) == Mimic::DBGCAM_ERR_NO_LIVE_CHEATMANAGER && g_enqueued.empty());
+        toggle();
+        check("CAMNO.02 off: given back by hand", UE5_SetDebugCamera(0) == 0 && g_enqueued.empty() && GetP(lp, kLpPc) == pc);
+        without.clear();
+        for (uintptr_t o : all) if (o != cheat && o != cheatCdo && o != dcc) without.push_back(o);
+        main_.Fill(without);
+        check("CAMNO.03 neither a CheatManager nor a camera: unknown", UE5_GetDebugCameraState() == -1 && UE5_SetDebugCamera(1) == -1
+              && UE5_SetDebugCamera(0) == -1);
+        freshCam();
+        PutP(cCheat, DynOff::USTRUCT_CHILDREN, 0);
+        const int32_t rc = UE5_SetDebugCamera(1);
+        PutP(cCheat, DynOff::USTRUCT_CHILDREN, fnToggle);
+        check("CAMNO.04 no toggle function: -1, and the next Set is not blocked", rc == -1 && UE5_SetDebugCamera(1) == 1, num(rc));
+    }
+    {   blk("CAMQ - a toggle that has not run yet");
+        freshCam();
+        std::promise<int32_t> ran;
+        g_lastQueuedId = 77;
+        g_owner = 3;
+        g_onEnqueue = [&](const Enqueued&, std::shared_future<int32_t>* q) { *q = ran.get_future().share(); return -5; };
+        uint64_t who = 9;
+        check("CAMQ.01 the wait timed out: -5, and it is still to run", UE5_SetDebugCamera(1) == -5
+              && FrierenDebugCamera::ToggleOutstanding() && FrierenDebugCamera::PendingOn(who) && who == 3, num(static_cast<double>(who)));
+        check("CAMQ.02 off meanwhile: refused, nothing sent", UE5_SetDebugCamera(0) == Stark::kToggleBlockedByQueued && g_enqueued.size() == 1);
+        uint64_t joined = 0;
+        check("CAMQ.03 nobody joined yet", !FrierenDebugCamera::ConsumeJoin(3, joined));
+        g_owner = 8; g_ifFree = true;
+        check("CAMQ.04 an if_free caller does not join it", UE5_SetDebugCamera(1) == -5 && s_dbgCamOwner == 3);
+        g_ifFree = false;
+        Forget();
+        check("CAMQ.05 another client asks for the same: it is that client's now", UE5_SetDebugCamera(1) == -5
+              && FrierenDebugCamera::PendingOn(who) && who == 8 && Joined() == "retag 77 -> 8" && g_enqueued.size() == 1, Joined());
+        toggle();
+        ran.set_value(0);
+        check("CAMQ.06 it ran: nothing is outstanding, and the camera is on", !FrierenDebugCamera::ToggleOutstanding()
+              && !FrierenDebugCamera::PendingOn(who) && who == 0 && UE5_GetDebugCameraState() == 1);
+        check("CAMQ.07 the sender is told once who joined", !FrierenDebugCamera::ConsumeJoin(4, joined)
+              && FrierenDebugCamera::ConsumeJoin(3, joined) && joined == 8 && !FrierenDebugCamera::ConsumeJoin(3, joined));
+        // During the dispatch itself.
+        freshCam();
+        g_owner = 3;
+        int32_t same = 0, opposite = 0;
+        bool pending = false;
+        std::promise<int32_t> later;
+        g_onEnqueue = [&](const Enqueued&, std::shared_future<int32_t>* q) {
+            std::thread([&] {
+                opposite = UE5_SetDebugCamera(0);
+                g_owner = 8;
+                same = UE5_SetDebugCamera(1);
+                pending = FrierenDebugCamera::PendingOn(who) && FrierenDebugCamera::ToggleOutstanding();
+            }).join();
+            *q = later.get_future().share();
+            return -5;
+        };
+        Forget();
+        UE5_SetDebugCamera(1);
+        check("CAMQ.08 while it is dispatched: the same direction joins, the other is refused", same == -5
+              && opposite == Stark::kToggleBlockedByQueued && pending && who == 8, num(same) + " " + num(opposite));
+        check("CAMQ.09 ...and what is left queued is the joiner's", Called("retag 77 -> 8") == 1, Joined());
+        later.set_value(-7);
+        freshCam();
+        g_onEnqueue = [&](const Enqueued&, std::shared_future<int32_t>*) { return -4; };
+        check("CAMQ.10 a toggle that faulted: -1", UE5_SetDebugCamera(1) == -1 && !FrierenDebugCamera::ToggleOutstanding());
+        g_onEnqueue = [&](const Enqueued&, std::shared_future<int32_t>*) { return Stark::kInvokeHeldByOther; };
+        check("CAMQ.11 a refusal passes through", UE5_SetDebugCamera(1) == Stark::kInvokeHeldByOther);
+        g_owner = 0;
+    }
+
+    // ══ the exports ════════════════════════════════════════════════════════════════════════════════════════════════
+
+    FreshSession(); findsAll(); UE5_Init(); FreshPe();
+    char buf[64];
+    {   blk("READ - objects, classes and fields");
+        check("READ.01 a name", UE5_GetObjectName(hero, buf, sizeof buf) && std::string(buf) == "BP_Hero_C_0", buf);
+        check("READ.02 a full name", UE5_GetObjectFullName(hero, buf, sizeof buf) && std::string(buf).find("Level01") != std::string::npos
+              && std::string(buf).find("BP_Hero_C_0") != std::string::npos, buf);
+        check("READ.03 class and outer", UE5_GetObjectClass(hero) == cHero && UE5_GetObjectOuter(hero) == world);
+        check("READ.04 no buffer: false", !UE5_GetObjectName(hero, nullptr, 9) && !UE5_GetObjectName(hero, buf, 0));
+        memset(buf, 'x', sizeof buf);
+        check("READ.05 a short buffer is cut and ended", UE5_GetObjectName(hero, buf, 5) && !memcmp(buf, "BP_H\0x", 6), std::string(buf, 6));
+        check("READ.06 by name, by path, by nothing", UE5_FindObject("Level01") == world && UE5_FindObject("/Script/Engine.Actor") == cActor
+              && UE5_FindObject(nullptr) == 0 && UE5_FindObject("Nobody") == 0);
+        check("READ.07 a class, never an object of that name", UE5_FindClass("Actor") == cActor && UE5_FindClass("BP_Hero_C_0") == 0
+              && UE5_FindClass(nullptr) == 0);
+        check("READ.08 an instance, never the class default object", UE5_FindInstanceOfClass("Actor") == hero
+              && UE5_FindInstanceOfClass("") == 0 && UE5_FindInstanceOfClass(nullptr) == 0);
+        check("READ.09 a function, its own and its base's", UE5_FindFunctionByName(cHero, "Jump") == fnJump
+              && UE5_FindFunctionByName(cHero, "SetActorHiddenInGame") == fnHide && UE5_FindFunctionByName(cActor, "Jump") == 0
+              && UE5_FindFunctionByName(0, "Jump") == 0 && UE5_FindFunctionByName(cHero, "") == 0);
+        check("READ.10 an FName, with its number", UE5_ResolveFName(static_cast<uint64_t>(FName("Level01")), buf, sizeof buf)
+              && std::string(buf) == "Level01" && UE5_ResolveFName(static_cast<uint64_t>(FName("Level01")) | (3ull << 32), buf, sizeof buf)
+              && std::string(buf) == "Level01_2", buf);
+        const int numberAt = DynOff::FNAME_NUMBER;
+        DynOff::FNAME_NUMBER = 8;
+        check("READ.11 ...and without it where the second half is no number", UE5_ResolveFName(static_cast<uint64_t>(FName("Level01")) | (3ull << 32), buf, sizeof buf)
+              && std::string(buf) == "Level01", buf);
+        DynOff::FNAME_NUMBER = numberAt;
+        check("READ.12 a class's size", UE5_GetClassPropsSize(cActor) == 0x50 && UE5_GetClassPropsSize(0) == 0);
+        check("READ.13 a bool's bit, and none for a float", UE5_GetFieldBoolMask(g_field["bHidden"]) == 4
+              && UE5_GetFieldBoolMask(g_field["Health"]) == 0 && UE5_GetFieldBoolMask(0) == 0);
+        check("READ.14 a field's struct and a field's class", UE5_GetFieldStructClass(g_field["Stats"]) == sHealth
+              && UE5_GetFieldPropertyClass(g_field["Owner"]) == cActor && UE5_GetFieldPropertyClass(g_field["Stats"]) == 0);
+        check("READ.15 the mailbox's address", UE5_GetMailboxAddr() == reinterpret_cast<uintptr_t>(&g_invokeMailbox)
+              && !UE5_IsPipeConnected());
+        UE5_SetObjectDecryption([](uintptr_t p) { return p ? p ^ 0 : p; });
+        check("READ.16 a decryptor set and cleared", Logged("Custom decryption set") == 1 && [] { UE5_SetObjectDecryption(nullptr);
+              return Logged("Decryption cleared") == 1; }());
+    }
+    {   blk("WALK - a class's fields, one by one");
+        const int32_t n = UE5_WalkClassBegin(cActor);
+        check("WALK.01 how many", n == 4, num(n));
+        uintptr_t at = 0;
+        char type[32];
+        int32_t off = 0, size = 0;
+        check("WALK.02 the first", UE5_WalkClassGetField(0, &at, buf, sizeof buf, type, sizeof type, &off, &size) && at == g_field["Health"]
+              && std::string(buf) == "Health" && std::string(type) == "FloatProperty" && off == 0x30 && size == 4, buf);
+        check("WALK.03 every output may be left out", UE5_WalkClassGetField(1, nullptr, nullptr, 0, nullptr, 0, nullptr, nullptr));
+        check("WALK.04 none past the end", !UE5_WalkClassGetField(4, &at, buf, 9, type, 9, &off, &size)
+              && !UE5_WalkClassGetField(-1, &at, buf, 9, type, 9, &off, &size));
+        g_yield = Land::YieldState::Yielded;
+        g_routing = true;
+        g_route.refuse = true;
+        check("WALK.05 a walk begun here is read and ended here after a hand-over", UE5_WalkClassGetField(3, &at, buf, sizeof buf, type, sizeof type, &off, &size)
+              && std::string(buf) == "bHidden");
+        UE5_WalkClassEnd();
+        check("WALK.06 ...and after its end it is the later copy's", !UE5_WalkClassGetField(0, &at, buf, 9, type, 9, &off, &size)
+              && g_routed == "UE5_WalkClassGetField");
+        s_walkOpenHere = true;
+        check("WALK.07 a new walk there closes the one open here", UE5_WalkClassBegin(cActor) == -1 && !s_walkOpenHere);
+        g_routing = false; g_route = {}; g_yield = Land::YieldState::None;
+        UE5_WalkClassBegin(cActor); UE5_WalkClassEnd();
+        check("WALK.08 ended: no fields", !UE5_WalkClassGetField(0, &at, buf, 9, type, 9, &off, &size));
+    }
+    {   blk("TP - teleport's outputs");
+        g_pose = { 1, 2, 3, 4, 5, 6 };
+        g_marker = {};
+        g_marker.P = { 7, 8, 9, 10, 11, 12 };
+        snprintf(g_marker.MapName, sizeof g_marker.MapName, "%s", "\xE8\xA7\x92\xE8\x89\xB2\xE5\xBA\xA7");   // three characters, 9 bytes
+        double p[6] = {};
+        int32_t rel = 7;
+        g_parentRel = true;
+        check("TP.01 the pose, and that it is relative", UE5_TeleportGetPoseEx(p, buf, sizeof buf, &rel) == 0 && p[0] == 1 && p[5] == 6 && rel == 1);
+        check("TP.02 the short form", UE5_TeleportGetPose(p, buf, sizeof buf) == 0 && p[3] == 4);
+        check("TP.03 a marker", UE5_TeleportGetMarker(2, p, buf, sizeof buf) == 0 && p[0] == 7 && p[1] == 8 && p[2] == 9 && p[3] == 10
+              && p[4] == 11 && p[5] == 12 && std::string(buf) == g_marker.MapName && Called("GetMarker 2") == 1);
+        memset(buf, 'x', sizeof buf);
+        UE5_TeleportGetMarker(2, p, buf, 9);
+        check("TP.04 ⭐ a name cut to the buffer ends at a whole character", std::string(buf) == "\xE8\xA7\x92\xE8\x89\xB2",
+              num(static_cast<double>(strlen(buf))));
+        g_marker.ParentRelative = true;
+        check("TP.05 its flag, and the last pose's", UE5_TeleportGetMarkerEx(1, p, buf, sizeof buf, &rel) == 0 && rel == 1
+              && (rel = 0, UE5_TeleportGetLastEx(p, buf, sizeof buf, &rel)) == 0 && rel == 1);
+        check("TP.06 the last pose", (p[0] = 0, UE5_TeleportGetLast(p, nullptr, 0)) == 0 && p[0] == 7);
+        g_rc = -3;
+        p[0] = 99; rel = 7;
+        check("TP.07 a failure leaves the pose and says 0", UE5_TeleportGetPoseEx(p, nullptr, 0, &rel) == -3 && p[0] == 99 && rel == 0
+              && (rel = 7, UE5_TeleportGetMarkerEx(0, p, nullptr, 0, &rel)) == -3 && rel == 0
+              && (rel = 7, UE5_TeleportGetLastEx(p, nullptr, 0, &rel)) == -3 && rel == 0 && p[0] == 99
+              && UE5_TeleportGetMarker(0, p, buf, 9) == -3 && UE5_TeleportGetLast(p, buf, 9) == -3 && p[0] == 99);
+        check("TP.08 no output asked for", UE5_TeleportGetPoseEx(nullptr, nullptr, 0, nullptr) == -3 && UE5_TeleportGetPov(nullptr) == -3);
+        g_rc = 0;
+        g_pov = {};
+        g_pov.Cam = { 1, 2, 3, 4, 5, 6 }; g_pov.Fov = 90; g_pov.Pawn = { 7, 8, 9 }; g_pov.HasPawn = true;
+        double v[11] = {};
+        bool order = UE5_TeleportGetPov(v) == 0;
+        const double want[11] = { 1, 2, 3, 4, 5, 6, 90, 7, 8, 9, 1 };
+        for (int i = 0; i < 11; ++i) order = order && v[i] == want[i];
+        check("TP.09 the camera's view, in order", order);
+        check("TP.10 a relative move", UE5_TeleportRelative(500, 1, p) == 0 && p[0] == 1 && p[5] == 6 && Called("TeleportRelative 500 1") == 1);
+        g_landingKnown = false;
+        check("TP.11 ...whose landing nobody read: no number", UE5_TeleportRelative(500, 0, p) == 0 && std::isnan(p[0]) && std::isnan(p[5]));
+        g_landingKnown = true;
+        Forget();
+        UE5_TeleportSaveMarker(1); UE5_TeleportRecallMarker(2, 9); UE5_TeleportClearMarker(0); UE5_TeleportRecallLast();
+        UE5_TeleportToCursor(50.5, 3, 1); UE5_TeleportRecallExplicit(1, 2, 3, 4, 5, 6, 2);
+        check("TP.12 the arguments arrive", Joined() == "SaveMarker 1 | RecallMarker 2 1 | ClearMarker 0 | RecallLast | "
+              "TeleportToCursor 50.5 3 1 | RecallExplicit 1 2 3 4 5 6 1 0", Joined());
+        int32_t s = 5;
+        g_cursor = true;
+        check("TP.13 the mouse cursor", UE5_SetMouseCursor(1, &s) == 0 && s == 1 && UE5_GetMouseCursor(&s) == 0 && s == 1
+              && UE5_SetMouseCursor(0, nullptr) == 0 && UE5_GetMouseCursor(nullptr) == 0);
+    }
+    {   blk("FEAT - the features' setters");
+        Forget();
+        g_rc = 4;
+        int32_t w = 0, l = 0, r = 0;
+        const bool rc = UE5_SetGodMode(2) == 4 && UE5_SetMovementPercent(3, 150) == 4 && UE5_SetGravityDirection(1, 2, 3) == 4
+                        && UE5_SetTimeDilation(1, 0.5) == 4 && UE5_ResetTimeDilation(2) == 4 && UE5_SetFly(1) == 4 && UE5_SetFlySpeed(900) == 4
+                        && UE5_SetFlyPreset(2) == 4 && UE5_SetFlyNoclip(1) == 4 && UE5_GetGodMode() == 4;
+        check("FEAT.01 the arguments arrive and the answers come back", rc && Joined() == "SetGodMode 1 | SetKnobPercent 3 150 | "
+              "SetGravityDirection 1 2 3 | SetDilation 1 0.5 | ResetDilation 2 | SetFly 1 | SetFlySpeed 900 | SetFlyPreset 2 | SetFlyNoclip 1", Joined());
+        check("FEAT.02 the protection's state", UE5_GetProtectState(&w, &l, &r) == 4 && w == 1 && l == -1 && r == 1
+              && UE5_GetProtectState(nullptr, nullptr, nullptr) == 4);
+        g_rc = 0;
+    }
+
+    {   blk("FWD - every export of a copy that handed over");
+        double* dp = reinterpret_cast<double*>(0x1000);
+        char* cp = reinterpret_cast<char*>(0x2000);
+        int32_t* ip = reinterpret_cast<int32_t*>(0x3000);
+        const char* name = "x";
+        const uintptr_t a1 = 0x4000, a2 = 0x5000, a3 = 0x6000;
+        FORWARDED(UE5_Init);
+        FORWARDED(UE5_GetVersion);
+        FORWARDED(UE5_GetOffsetsVerdict, cp, 5);
+        FORWARDED(UE5_GetGObjectsAddr);
+        FORWARDED(UE5_GetGNamesAddr);
+        FORWARDED(UE5_GetObjectCount);
+        FORWARDED(UE5_GetObjectByIndex, 12);
+        FORWARDED(UE5_GetObjectName, a1, cp, 5);
+        FORWARDED(UE5_GetObjectFullName, a1, cp, 5);
+        FORWARDED(UE5_GetObjectClass, a1);
+        FORWARDED(UE5_GetObjectOuter, a1);
+        FORWARDED(UE5_FindObject, name);
+        FORWARDED(UE5_FindClass, name);
+        FORWARDED(UE5_WalkClassBegin, a1);
+        FORWARDED(UE5_WalkClassGetField, 3, reinterpret_cast<uintptr_t*>(a1), cp, 5, cp + 9, 6, ip, ip + 1);
+        FORWARDED(UE5_WalkClassEnd);
+        FORWARDED(UE5_ResolveFName, 77ull, cp, 5);
+        FORWARDED(UE5_AutoStart);
+        FORWARDED(UE5_GetFieldBoolMask, a1);
+        FORWARDED(UE5_GetFieldStructClass, a1);
+        FORWARDED(UE5_GetFieldPropertyClass, a1);
+        FORWARDED(UE5_GetClassPropsSize, a1);
+        FORWARDED(UE5_FindInstanceOfClass, name);
+        FORWARDED(UE5_FindFunctionByName, a1, name);
+        FORWARDED(UE5_GetDebugCameraState);
+        FORWARDED(UE5_SetDebugCamera, 1);
+        FORWARDED(UE5_TeleportGetPose, dp, cp, 5);
+        FORWARDED(UE5_TeleportSaveMarker, 2);
+        FORWARDED(UE5_TeleportRecallMarker, 2, 1);
+        FORWARDED(UE5_TeleportToCursor, 1.5, 3, 1);
+        FORWARDED(UE5_TeleportGetMarker, 2, dp, cp, 5);
+        FORWARDED(UE5_TeleportClearMarker, 2);
+        FORWARDED(UE5_TeleportRecallLast);
+        FORWARDED(UE5_TeleportGetLast, dp, cp, 5);
+        FORWARDED(UE5_TeleportGetPoseEx, dp, cp, 5, ip);
+        FORWARDED(UE5_TeleportGetMarkerEx, 2, dp, cp, 5, ip);
+        FORWARDED(UE5_TeleportGetLastEx, dp, cp, 5, ip);
+        FORWARDED(UE5_TeleportGetPov, dp);
+        FORWARDED(UE5_TeleportRelative, 1.5, 1, dp);
+        FORWARDED(UE5_TeleportRecallExplicit, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 1);
+        FORWARDED(UE5_SetMouseCursor, 1, ip);
+        FORWARDED(UE5_GetMouseCursor, ip);
+        FORWARDED(UE5_SetGodMode, 1);
+        FORWARDED(UE5_GetGodMode);
+        FORWARDED(UE5_GetProtectState, ip, ip + 1, ip + 2);
+        FORWARDED(UE5_SetMovementPercent, 2, 1.5);
+        FORWARDED(UE5_SetGravityDirection, 1.0, 2.0, 3.0);
+        FORWARDED(UE5_SetTimeDilation, 2, 1.5);
+        FORWARDED(UE5_ResetTimeDilation, 2);
+        FORWARDED(UE5_SetFly, 1);
+        FORWARDED(UE5_SetFlySpeed, 1.5);
+        FORWARDED(UE5_SetFlyPreset, 2);
+        FORWARDED(UE5_SetFlyNoclip, 1);
+        FORWARDED(UE5_CallProcessEvent, a1, a2, a3);
+        FORWARDED(UE5_CallProcessEventDirect, a1, a2, a3);
+        FORWARDED(UE5_EnsureGameThreadHook);
+        FORWARDED(UE5_GetProcessEventOffset);
+        FORWARDED(UE5_GetMailboxAddr);
+        FORWARDED(UE5_StartPipeServer);
+        FORWARDED(UE5_IsPipeConnected);
+        FORWARDED(UE5_SetObjectDecryption, reinterpret_cast<uintptr_t (*)(uintptr_t)>(a1));
+    }
+
+    printf("\n%d checks, %d failure(s)\n", g_pass + g_fail, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}
