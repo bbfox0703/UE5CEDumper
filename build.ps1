@@ -1393,6 +1393,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # heiter_entry_test loads a DLL whose DllMain is Heiter.cpp's, injected and proxy flavour, and reads what it starts:
+    # the poller, the auto-start and its waits, the watch on a held pipe, the refusals in Cheat Engine and in the UI.
+    if (-not (Invoke-CppSelfTest -TargetName "heiter_entry_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # dll_core_test is the heavyweight sibling of dll_helpers_test: it #includes Macht /
     # Serie / Ubel / Radar / Denken / Flamme / Aura / Genau -- ~23,000 lines that NO test
     # target compiled before -- and drives them against a fake FUObjectArray built in the

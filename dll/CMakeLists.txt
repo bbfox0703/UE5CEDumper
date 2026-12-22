@@ -957,6 +957,27 @@ if(BUILD_DLL_TESTS)
         ue5_apply_asan(proxy_forward_test)
     endif()
 
+    # ---- heiter_entry_test: the DLL's entry point and auto-start (Heiter.cpp), injected and proxy flavour -------------
+    # Each flavour is a DLL whose DllMain is Heiter's own, so the loader runs it, under its lock, as in a game. What it
+    # starts is faked in the fixture and recorded by the test. /EHa as the DLL compiles Heiter.cpp.
+    if(MSVC)
+        add_executable(heiter_entry_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/heiter_entry_test.cpp)
+        set_property(TARGET heiter_entry_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_include_directories(heiter_entry_test PRIVATE ${UE5_COMMON_INCLUDE_DIRS})
+        target_compile_options(heiter_entry_test PRIVATE /utf-8 /W3 /EHsc)
+        ue5_apply_asan(heiter_entry_test)
+        foreach(_f inject proxy)
+            add_library(heiter_fixture_${_f} MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/heiter_fixture.cpp)
+            set_property(TARGET heiter_fixture_${_f} PROPERTY
+                MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+            target_include_directories(heiter_fixture_${_f} PRIVATE ${UE5_COMMON_INCLUDE_DIRS})
+            target_compile_options(heiter_fixture_${_f} PRIVATE /utf-8 /W4 /EHa ${UE5_NODISCARD_ERROR_FLAGS})
+            add_dependencies(heiter_entry_test heiter_fixture_${_f})
+        endforeach()
+        target_compile_definitions(heiter_fixture_proxy PRIVATE UE5_PROXY_BUILD)
+    endif()
+
     # ---- dll_core_test: the FIRST test target that compiles the DLL's core --------------
     #
     # ⭐ WHY THIS EXISTS. Until now NO test target compiled Aura.cpp, Ubel.cpp, Genau.cpp,

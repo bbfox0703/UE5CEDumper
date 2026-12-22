@@ -451,6 +451,16 @@ static DWORD WINAPI watchdog(LPVOID) {
 }
 
 int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+#ifdef __SANITIZE_ADDRESS__
+    printf("asan: on\n");
+    size_t negLen = 0;
+    if (getenv_s(&negLen, nullptr, 0, "UE5_ASAN_NEGATIVE_CONTROL") == 0 && negLen > 0) {
+        char* volatile p = new char[16];
+        p[16] = 1;   // heap-buffer-overflow: ASan ends the process here
+        delete[] p;
+    }
+#endif
     SetConsoleOutputCP(CP_UTF8);
     wchar_t exe[MAX_PATH];
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
