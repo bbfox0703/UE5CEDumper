@@ -335,6 +335,8 @@ const std::vector<std::string>& VectorStructNames(DataType dt) {
     static const std::vector<std::string> kVec  = {
         "Vector", "Vector3f", "Vector3d",
         "Vector_NetQuantize", "Vector_NetQuantize10", "Vector_NetQuantize100", "Vector_NetQuantizeNormal",
+        "NiagaraPosition",   // Niagara plugin, UE5: a subclass of FVector3f
+        "DoubleVector",      // LidarPointCloud plugin, late UE4: three doubles
     };
     static const std::vector<std::string> kRot  = { "Rotator", "Rotator3f", "Rotator3d" };
     // FTransform unsupported: layout starts with FQuat Rotation (16B UE4 /
