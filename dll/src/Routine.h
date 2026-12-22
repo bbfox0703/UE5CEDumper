@@ -24,6 +24,8 @@
 #include "Grimoire.h"
 #include "Tot.h"
 
+#include <Windows.h>
+
 #include <atomic>
 #include <chrono>
 #include <exception>
