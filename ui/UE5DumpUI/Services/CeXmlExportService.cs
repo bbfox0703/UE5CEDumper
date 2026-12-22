@@ -164,7 +164,7 @@ public static class CeXmlExportService
     private static HashSet<string>? _dropDownDescriptions;
 
     /// <summary>
-    /// [CEXML-PAD-ROWS] The padded rows' own <see cref="_dropDownOwners"/>. A padded record that has or links to a list
+    /// [CEXML-PAD-ROWS] The padded rows' own <see cref="_dropDownOwners"/>. A padded record in a list that others link to
     /// neither shares an item's list nor uses its description: Cheat Engine finds a linked list by description and keeps
     /// the later of two records with the same one, so it would take the item's list away.
     /// </summary>
@@ -304,7 +304,7 @@ public static class CeXmlExportService
 
     /// <summary>[CEXML-PAD-ROWS] The export has used half of the guard, so this padded row is left out, and
     /// <see cref="LastExportLeftOutPads"/> says so. A map's free slots come before its items, and other fields after the
-    /// container: what was read must not be cut to make room for padding.</summary>
+    /// container: half of the guard is kept for what was read.</summary>
     private static bool PadShareUsed()
     {
         if (_emitChars < _emitCharBudget / 2) return false;

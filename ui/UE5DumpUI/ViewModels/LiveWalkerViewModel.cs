@@ -6083,11 +6083,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             int objCount = resolvedStructs.Count + resolvedInstances.Count;
             int lineCount = xml.Count(c => c == '\n') + 1;
             var statusExtra = ExportStatusExtra(aobFallbackWarn, limitWarn);
-            var truncWarn = CeXmlExportService.LastExportTruncated
-                ? " " + Res.Get("str.LiveWalker.FieldExportTruncated")
-                : CeXmlExportService.LastExportLeftOutPads
-                    ? " " + Res.Get("str.LiveWalker.FieldExportPadsLeftOut")
-                    : "";
+            // Both can hold: padding up to its half of the guard can leave too little for what comes after it.
+            var truncWarn = (CeXmlExportService.LastExportTruncated ? " " + Res.Get("str.LiveWalker.FieldExportTruncated") : "")
+                + (CeXmlExportService.LastExportLeftOutPads ? " " + Res.Get("str.LiveWalker.FieldExportPadsLeftOut") : "");
             var sysWarn = CeXmlExportService.LastSystemFieldsSkipped > 0
                 ? $" {CeXmlExportService.LastSystemFieldsSkipped} system fields hidden"
                 : "";
