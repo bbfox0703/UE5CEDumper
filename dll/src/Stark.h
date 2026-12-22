@@ -650,8 +650,7 @@ InvokeWaitEnd WaitQueuedInvoke(int32_t timeoutMs, WaitSlice&& waitSlice, NowMs&&
 // ============================================================
 //
 // The detector itself lives in Frieren.cpp (it needs Aura + Macht). Only the
-// DECISIONS live here, header-inline, for one reason: no test target compiles
-// Frieren.cpp, and this header is already in dll_helpers_test's include list.
+// DECISIONS live here, header-inline, so dll_helpers_test can ask each one alone.
 // Moving a rule into a header is how this repo pins one (working-lessons §2.2).
 //
 // THREE failure classes, deliberately NOT merged — each has a different remedy:

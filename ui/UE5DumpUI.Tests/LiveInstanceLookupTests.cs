@@ -17,8 +17,8 @@ namespace UE5DumpUI.Tests;
 /// object's default subobject -- passes the skip, so Live Walker would open on a template and the path search start
 /// from one.</para>
 ///
-/// <para>MainWindowViewModel's handlers are lambdas subscribed in its constructor, and the DLL's handler sits in a file
-/// no test target compiles, so these pin the source.</para>
+/// <para>MainWindowViewModel's handlers are lambdas subscribed in its constructor, and fern_pipe_test does not drive the DLL's
+/// handler yet, so these pin the source.</para>
 /// </summary>
 public class LiveInstanceLookupTests
 {

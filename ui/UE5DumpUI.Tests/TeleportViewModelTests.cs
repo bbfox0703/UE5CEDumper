@@ -2401,18 +2401,6 @@ public class TeleportViewModelTests
     }
 
     [Fact]
-    public void Fern_PublishesTheObservedCollision()
-    {
-        // Dunste's half -- GetStatus reads the pawn's bActorEnableCollision -- is dunste_fly_test's NOCLIP. Fern.cpp
-        // reaches no C++ test target yet, so its reply is read as source.
-        var fern = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp"));
-        int f = fern.IndexOf("auto flyStatusJson = ", StringComparison.Ordinal);
-        int end = fern.IndexOf("return data;", f, StringComparison.Ordinal);
-        int col = fern.IndexOf("data[\"collision\"]", f, StringComparison.Ordinal);
-        Assert.True(col > f && col < end, "the fly reply must carry the observed collision");
-    }
-
-    [Fact]
     public async Task Fly_enable_that_the_DLL_REFUSED_is_not_reported_as_ON()
     {
         var fake = new FakeDumpService();

@@ -6,8 +6,8 @@ namespace UE5DumpUI.Tests;
 /// <summary>
 /// [RESCAN-DECOY-REINIT] Extra Scan replaces a published GObjects that reads no objects. The choice and the re-init's
 /// order are unit-tested in dll_core_test / dll_helpers_test (Genau::PlanRescan, PlanRescanApply,
-/// ChooseGObjectsCandidate, ReplaceGObjectsAndReprobe); Fern.cpp reaches no C++ test target yet, so its
-/// wiring is pinned here from the source; so is a worker's init skip where its test target does not raise the
+/// ChooseGObjectsCandidate, ReplaceGObjectsAndReprobe); the commands themselves are fern_pipe_test's RESCAN, and
+/// the order of their steps, which one client cannot see, is pinned here from the source; so is a worker's init skip where its test target does not raise the
 /// init flag yet. Solitar's God Mode targets are dll_core_test's (GODMODE), and
 /// UE5_Init's own recoveries, version and GWorld check are frieren_export_test's DECOY, LADDER and GWORLD.
 /// </summary>

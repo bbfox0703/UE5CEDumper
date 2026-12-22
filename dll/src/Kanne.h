@@ -12,8 +12,8 @@
 // nothing. With each handle touched by one thread, a join is bounded by one interval wake plus one
 // read of at most 64 KB.
 //
-// Header-only and std-only, so dll_helpers_test exercises it; Fern.cpp, which uses it, is
-// compiled by no test target.
+// Header-only and std-only, so dll_helpers_test exercises it alone; fern_pipe_test drives it
+// through the server.
 // ============================================================
 #pragma once
 

@@ -153,7 +153,7 @@ public class Vnd584InvokeObjectParamTests
         Assert.Equal("0", BakedScriptGenerator.RenderLiteral(type, "0"));       // an empty slot renders as 0
     }
 
-    // ---- the DLL wiring no test target compiles, pinned by its source order ----
+    // ---- the DLL wiring no behaviour test drives, pinned by its source order ----
 
     private static string Src(string rel) => File.ReadAllText(NumericInputCoercionTests.RepoFile(rel));
 

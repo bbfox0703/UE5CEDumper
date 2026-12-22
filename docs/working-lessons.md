@@ -1232,7 +1232,7 @@ All eleven HIGHs are fixed. These are what generalised out of doing them.
   `IsGWorldAvailable` means "GWorld is resolved"; its own definition is "the AOB scan produced a
   slot address", which is not the same claim.)
 - **When no test target compiles the file, measure the behaviour instead of arguing about it.**
-  Nothing compiles `Frieren.cpp`, so AB2's async property was measured: 2.3 ms to return with the fix
+  Nothing compiled `Frieren.cpp` then, so AB2's async property was measured: 2.3 ms to return with the fix
   versus 3486 ms with the spawn reverted (`tools/probe_autostart_async.py`). Two reusable pieces —
   a Lua interpreter can execute the CE helpers against stubbed globals
   (`scripts/tests/freeze_helper_test.lua`), and Python `ctypes` can load the shipped DLL, time an

@@ -1576,6 +1576,7 @@ static void State() {
     Client a(8001);
     g_cachedGObjects = 0x1234;
     g_cachedGWorldAob = "48 8B";
+    g_cachedGEngineScanAddr = 0xA4;   // an applied rescan of an earlier block looked GEngine up again
     json r = a.Ask("get_pointers");
     check("STATE.01 the pointers and how they were found", Str(r, "/gobjects") == "0x1234" && Str(r, "/gobjects_method") == "aob" && Str(r, "/gworld_aob") == "48 8B"
           && Get(r, "/gworld_aob_pos", 0) == 3 && Get(r, "/gworld_aob_len", 0) == 7 && Str(r, "/gobjects_scan_addr") == "0xA1" && Str(r, "/gnames_scan_addr") == "0xA2"

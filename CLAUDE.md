@@ -107,16 +107,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build
 powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build.ps1" -Target UI
 
 # Run tests only
-# ⚠ -Target Test does NOT compile the whole DLL. It builds 19 test executables, and
-#   **31 of the 33** dll/src .cpp files reach a test target so far: dll_core_test #includes
+# ⚠ -Target Test does NOT compile the whole DLL. It builds 21 test executables, and
+#   **33 of the 33** dll/src .cpp files reach a test target: dll_core_test #includes
 #   Aura / Genau / Macht / Radar / Serie / Ubel / Denken / Flamme / Linie / Solitar into one TU,
 #   dll_helpers_test compiles Falsch, and grausam_window_test / sein_retention_test /
 #   methode_plugin_test / mimic_mailbox_test / stark_dispatch_test / schlacht_seethrough_test /
 #   wirbel_teleport_test / edel_target_test /
-#   land_handoff_test / heiter_entry_test take one each, proxy_forward_test the four Lugner files, sense_stats_test Sense and BuildStamp, and dunste_fly_test / hemmung_time_test /
-#   laufen_movement_test / solide_force_test compile Dunste / Hemmung / Laufen / Solide against ue5_testcore
-#   (those core files as a library). A green -Target Test says nothing about the other 2 (Fern.cpp and Frieren.cpp). That is a gap to close, not a kind of file that cannot be
-#   tested: see "Everything testable is tested" under ## Code Changes. Build the
+#   land_handoff_test / heiter_entry_test take one each, proxy_forward_test the four Lugner files, sense_stats_test Sense and BuildStamp, fern_pipe_test Fern, and dunste_fly_test / hemmung_time_test /
+#   laufen_movement_test / solide_force_test and frieren_export_test compile Dunste / Hemmung / Laufen / Solide / Frieren against ue5_testcore
+#   (those core files as a library). Reached is not covered: fern_pipe_test drives only part of Fern.cpp's commands
+#   (todo.md `[CPP-TEST-TARGET-GAP-2026-11-23]`), and no test links the DLL itself. Build the
 #   DLL target (build_dll.py --targets UE5Dumper, or -Target DLL) before claiming a C++ change
 #   builds. Both counts are pinned by `check_derived_counts`; do not hand-edit them.
 # ⚠⚠ It is ALSO NOT READ-ONLY: the C++ narrowness above is about the C++ side ONLY —

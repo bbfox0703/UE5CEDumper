@@ -5,9 +5,9 @@ namespace UE5DumpUI.Tests;
 
 /// <summary>
 /// [PIPE-PER-PROCESS-2026-11-06] The DLL serves \\.\pipe\UE5DumpBfx_&lt;pid&gt;, one name per game process, so a client
-/// names the game it wants instead of landing on whichever game listened first. Fern.cpp
-/// reaches no C++ test target, so its use of the name is pinned here from the source; the pipe start's and the claim
-/// watcher's is frieren_export_test's PIPE and WAIT blocks, on real pipes, and the name, the probe reading and
+/// names the game it wants instead of landing on whichever game listened first. The server itself -- its name, its clients,
+/// its stop, who owns what -- is fern_pipe_test's, the pipe start's and the claim watcher's frieren_export_test's PIPE and
+/// WAIT blocks, all on real pipes, and the name, the probe reading and
 /// the first-instance classification themselves are unit-tested in dll_helpers_test (Voll.h).
 /// </summary>
 public sealed class PipePerProcessSourceTests
@@ -81,26 +81,6 @@ public sealed class PipePerProcessSourceTests
             "HandleConnection must write cmdName before it raises inFlight");
     }
 
-    /// <summary>No client is disconnected for idling, but who holds the connections
-    /// can be seen. The accept thread reads the client's pid BEFORE the connection is registered (so every reader
-    /// that finds it in m_conns sees it), pipe_clients answers, and the at-capacity line -- what a client that
-    /// cannot connect reads from the log -- carries the holders.</summary>
-    [Fact]
-    public void WhoHoldsThePipeIsRecordedAndShown()
-    {
-        var code = CodeOnly(DllSrc("Fern.cpp"));
-        int id = code.IndexOf("GetNamedPipeClientProcessId(", StringComparison.Ordinal);
-        int reg = code.IndexOf("m_conns.push_back(conn)", StringComparison.Ordinal);
-        Assert.True(id >= 0 && reg >= 0 && id < reg, "AcceptLoop must read the client's pid before registering it");
-        Assert.Matches(@"\bcmd\s*==\s*Renge::CMD_PIPE_CLIENTS\b", code);
-        int enter = code.IndexOf("case Voll::AcceptLog::EnterCapacity:", StringComparison.Ordinal);
-        Assert.True(enter >= 0, "Fern.cpp: the EnterCapacity case is gone -- re-point this pin");
-        int end = code.IndexOf("break;", enter, StringComparison.Ordinal);
-        var branch = code[enter..end];
-        Assert.Contains("SnapshotHolders(", branch);
-        Assert.Contains("Grimoire::PIPE_HOLDERS_TOKEN", branch);
-    }
-
     /// <summary>[MCP-WRITE-GRANTS-2026-11-14] The hold names the window labels its cards by, and the server judges
     /// releases by, are the DLL's (Grimoire.h): a name that drifts matches nothing, silently.</summary>
     [Theory]
@@ -135,34 +115,6 @@ public sealed class PipePerProcessSourceTests
                              $@"(?m)^{python}\s*=\s*""([^""]*)""");
         Assert.True(py.Success, $"pipe_client.py: {python} not found");
         Assert.Equal(dll.Groups[1].Value, py.Groups[1].Value);
-    }
-
-    /// <summary>Six clients at once -- the UI's two lanes, a rig, an MCP client, and two more for a lane reconnect
-    /// whose old instances are still unwinding. Windows takes 1..254 (255 is PIPE_UNLIMITED_INSTANCES). A name another
-    /// copy created first keeps that copy's limit (a second create asking for 6 succeeds and GetNamedPipeInfo still
-    /// reports 3), so the log states the limit in force, read from the handle.</summary>
-    [Fact]
-    public void TheDllTakesSixClientsAndLogsTheLimitInForce()
-    {
-        var h = CodeOnly(DllSrc("Fern.h"));
-        Assert.Matches(@"\bstatic\s+constexpr\s+DWORD\s+kMaxPipeInstances\s*=\s*6\s*;", h);
-        Assert.Matches(@"\bstatic_assert\s*\(\s*kMaxPipeInstances\s*>=\s*1\s*&&\s*kMaxPipeInstances\s*<\s*PIPE_UNLIMITED_INSTANCES\b", h);
-        Assert.Matches(@"\bGetNamedPipeInfo\s*\(\s*pipe\s*,", CodeOnly(DllSrc("Fern.cpp")));
-    }
-
-    /// <summary>Fern serves this process's name and checks its first instance: another process that created the
-    /// name first gets no server beside it, and a second copy of the DLL in this process is logged.</summary>
-    [Fact]
-    public void FernServesItsOwnNameAndChecksItsFirstInstance()
-    {
-        var code = CodeOnly(DllSrc("Fern.cpp"));
-        var create = Regex.Match(code, @"\bCreateNamedPipeW\s*\(\s*([^,]+),");
-        Assert.True(create.Success, "Fern.cpp: no CreateNamedPipeW call -- re-point this pin");
-        Assert.Equal("Voll::OwnPipeName().c_str()", create.Groups[1].Value.Trim());
-        Assert.Matches(@"\bVoll::ClassifyFirstInstance\s*\(", code);
-        Assert.Matches(@"\bGetNamedPipeServerProcessId\s*\(", code);
-        // The Stop wake-poke must dial this process's name: dialling anything else wakes nobody, and Stop waits.
-        Assert.DoesNotMatch(@"\bGrimoire::PIPE_NAME\b", code);
     }
 
     /// <summary>The cleanup a connection runs after its handler returns: from its unregistering to the notify that
@@ -217,19 +169,6 @@ public sealed class PipePerProcessSourceTests
         int reset = body.IndexOf("Linie::Reset()", StringComparison.Ordinal);
         Assert.True(lk >= 0 && own > lk && reset > own,
             "ReleaseOwnedBy must take m_profileMu, check m_profileOwner == owner, then Linie::Reset");
-    }
-
-    /// <summary>The owner key is the client process, read before the connection is registered, and the pipe's
-    /// See-through says who asked. CE is one more owner: the mailbox's See-through is mimic_mailbox_test's
-    /// SEETHROUGH.</summary>
-    [Fact]
-    public void EveryEnableNamesItsOwner()
-    {
-        var code = CodeOnly(DllSrc("Fern.cpp"));
-        int key = code.IndexOf("conn->ownerKey = Voll::ClientOwnerKey(", StringComparison.Ordinal);
-        int reg = code.IndexOf("m_conns.push_back(conn)", StringComparison.Ordinal);
-        Assert.True(key >= 0 && reg >= 0 && key < reg, "AcceptLoop must set conn->ownerKey before registering it");
-        Assert.Matches(@"\bSchlacht::SetEnabled\s*\([^;]*,\s*conn->ownerKey\s*\)", CommandBranch(code, "CMD_SEE_THROUGH_SET"));
     }
 
     /// <summary>Starting a recording joins the old arm worker and installs a new one, and the pair is not atomic:
@@ -309,88 +248,12 @@ public sealed class PipePerProcessSourceTests
         return code[open..(close + 1)];
     }
 
-    /// <summary>A watch is its connection's. Were watches keyed by address alone, another client's unwatch would stop
-    /// this one's and its watch would replace it -- and a replace racing a re-watch could free an entry whose thread
-    /// still runs.</summary>
-    [Fact]
-    public void AWatchIsItsConnections()
-    {
-        Assert.Matches(@"std::unordered_map<\s*Kanne::WatchKey\s*,", CodeOnly(DllSrc("Fern.h")));
-        var code = CodeOnly(DllSrc("Fern.cpp"));
-        Assert.Matches(@"\bStopWatch\s*\(\s*conn->seq\s*,", CommandBranch(code, "CMD_UNWATCH"));
-        Assert.Matches(@"\bStopWatchesForConnection\s*\(\s*conn->seq\s*\)", ConnectionCleanupWhole(code));
-        var start = FunctionBody(code, "Fern::StartWatch(");
-        Assert.DoesNotMatch(@"\bStopWatch\s*\(", start);            // no stop-then-relock: one lock replaces
-        Assert.Matches(@"\bm_running\b", start);                     // a watch after StopAllWatches is refused
-        Assert.Matches(@"Grimoire::PIPE_WATCH_MAX_PER_CONNECTION", start);
-        Assert.Matches(@"Grimoire::PIPE_WATCH_MAX_TOTAL", start);
-    }
-
-    /// <summary>The watch thread does no pipe I/O. It reads memory and leaves the latest sample in its
-    /// Kanne::WatchSlot; the owner's handler sends it after each command, on its own thread, so no join can wait
-    /// behind a write blocked by the owner's parked read, and an interval cannot make a join wait (an uninterruptible
-    /// sleep would).</summary>
-    [Fact]
-    public void AWatchThreadNeverTouchesThePipe()
-    {
-        var code = CodeOnly(DllSrc("Fern.cpp"));
-        var start = FunctionBody(code, "Fern::StartWatch(");
-        Assert.DoesNotMatch(@"\bWriteLine\s*\(", start);
-        Assert.DoesNotMatch(@"\bsleep_for\s*\(", start);
-        Assert.Matches(@"\bWaitInterval\s*\(", start);
-        int dispatch = code.IndexOf("std::string response = DispatchCommand(conn, line);", StringComparison.Ordinal);
-        int flush = code.IndexOf("FlushWatchEvents(*conn)", StringComparison.Ordinal);
-        int reply = code.IndexOf("WriteLine(*conn, response)", StringComparison.Ordinal);
-        Assert.True(dispatch >= 0 && flush > dispatch && reply > flush,
-            "HandleConnection must send its watch samples after DispatchCommand and before the reply");
-        // The floor is Grimoire's. No ceiling: one would only bound how long a stop waits out the interval, and the
-        // wait is interruptible.
-        var watch = CommandBranch(code, "CMD_WATCH");
-        Assert.Matches(@"Grimoire::PIPE_WATCH_INTERVAL_MIN_MS", watch);
-    }
-
-    private static string ConnectionCleanupWhole(string code)
-    {
-        int start = code.IndexOf("SetPhase(*conn, Connection::Phase::StoppingWatches)", StringComparison.Ordinal);
-        Assert.True(start >= 0, "Fern.cpp: the StoppingWatches phase is gone -- re-point this pin");
-        return code[start..CleanupEnd(code, start)];
-    }
-
     /// <summary>Where a connection's cleanup ends: its teardown count's release, or, without that guard, the notify.</summary>
     private static int CleanupEnd(string code, int start)
     {
         int reset = code.IndexOf("teardown.reset()", start, StringComparison.Ordinal);
         int notify = code.IndexOf("m_connCv.notify_all()", start, StringComparison.Ordinal);
         return reset >= 0 && (notify < 0 || reset < notify) ? reset : notify;
-    }
-
-    /// <summary>trigger_scan and rescan start one job at a time. A start that read `running`, cleared caches and reset
-    /// results, then set it, would let two clients both pass, race join/assign on one thread (the loser's thread
-    /// detached and never joined by Stop), and rescan's second reset wipe the first's results. The job owns its
-    /// cancel: unbound, ANY client dying with a command in flight would cancel it.</summary>
-    [Theory]
-    [InlineData("CMD_TRIGGER_SCAN", "m_scan")]
-    [InlineData("CMD_RESCAN", "m_rescan")]
-    public void AScanJobStartsOnceAndOwnsItsCancel(string renge, string state)
-    {
-        var code = CodeOnly(DllSrc("Fern.cpp"));
-        var branch = CommandBranch(code, renge);
-        Assert.Matches($@"\b{state}\.job\.TryStart\s*\(\s*m_running\s*,", branch);
-        Assert.DoesNotMatch($@"\b{state}\.running\b", branch);
-        // A scan another client started is in progress, not a failure.
-        Assert.Contains("data[\"in_progress\"]", NoComments(DllSrc("Fern.cpp")));
-        Assert.Matches(@"Start::AlreadyRunning", branch);
-    }
-
-    /// <summary>Stop cancels each job through its own token and joins it -- and does not clear `running` first, which
-    /// would let a connection still dispatching during Stop start a job and join the same thread beside Stop.</summary>
-    [Fact]
-    public void StopCancelsAndJoinsEachJob()
-    {
-        var code = CodeOnly(DllSrc("Fern.cpp"));
-        Assert.Matches(@"\bm_scan\.job\.StopAndJoin\s*\(\s*\)", code);
-        Assert.Matches(@"\bm_rescan\.job\.StopAndJoin\s*\(\s*\)", code);
-        Assert.DoesNotMatch(@"\bm_(?:re)?scan\.running\.store\s*\(", code);
     }
 
     /// <summary>apply_rescan read each result twice from fields a running rescan writes, and could publish 0 and call
@@ -532,8 +395,8 @@ public sealed class PipePerProcessSourceTests
 
     // ── who holds each gameplay hold ────────────────────────────────────────────────────────────────────────────────
     // The ledger and its rules are dll_helpers_test's Test_Voll_HoldLedger, and the mailbox's hold changes are
-    // mimic_mailbox_test's HOLDS. Fern.cpp reaches no test target yet and CMD_INVOKE is not driven there, so those uses
-    // are pinned here.
+    // mimic_mailbox_test's HOLDS, the pipe's fern_pipe_test's OWN, LANE, HOLD and CAM. What is left here is an order no
+    // single client can show, and an invoke's part, which fern_pipe_test does not drive yet.
 
     /// <summary>Every pipe command that changes a hold runs under the hold's lock, and an if_free refusal is decided
     /// under it, before the first command branch: a check made anywhere else would race the other writers.</summary>
@@ -586,20 +449,6 @@ public sealed class PipePerProcessSourceTests
         Assert.Matches(@"SetOwner\(h,\s*invoke\s*\?\s*caller\s*:\s*Voll::kHoldOwnerNone\)", recorder);
     }
 
-    /// <summary>What a background client turned on ends with it; a foreground client's holds outlive it.</summary>
-    [Fact]
-    public void ABackgroundClientsHolds_AreReleasedWhenItsProcessLeaves()
-    {
-        string fern = CodeOnly(DllSrc("Fern.cpp"));
-        int start = fern.IndexOf("void Fern::ReleaseOwnedBy(", StringComparison.Ordinal);
-        string body = fern[start..fern.IndexOf("void Fern::MonitorLoop(", start, StringComparison.Ordinal)];
-        int gate = body.IndexOf("IsBackgroundOwner(owner)", StringComparison.Ordinal);
-        int owned = body.IndexOf("Voll::Holds().OwnedBy(owner)", StringComparison.Ordinal);
-        Assert.True(gate > 0 && owned > gate, "only a background owner's holds are released");
-        Assert.Contains("ReleaseHold(hold)", body[owned..]);
-        Assert.Contains("Voll::Holds().Owner(hold) != owner", body[owned..]);   // a hold taken over meanwhile stays
-    }
-
     /// <summary>Every pipe command that turns a hold on, off or changes it names that hold: one the ledger missed
     /// would let an if_free request through and never be released.</summary>
     [Fact]
@@ -625,7 +474,7 @@ public sealed class PipePerProcessSourceTests
     // ── write_mem data only; invoke owners; the AI's deny list ──────────────────────────────────────────────────────
     // The pure rules are dll_helpers_test's (Lager::ClassifyWriteRegion, Stark::InvokeBlocks,
     // Voll::InvokeRefusedForBackground) and dll_core_test's (Macht::ClassifyWriteRange / WriteDataBytes on real pages).
-    // Fern reaches no test target yet, so where it uses them, and in what order, is pinned here; the
+    // fern_pipe_test does not drive write_mem or an invoke yet, so how Fern.cpp uses them, and in what order, is pinned here; the
     // mailbox's invoke path is mimic_mailbox_test's INVOKE, INVOKEHELD and INVOKEOWNER blocks, the C ABI's
     // frieren_export_test's CALL and CAMQ.
 
@@ -767,23 +616,6 @@ public sealed class PipePerProcessSourceTests
 
     private static string Flat(string s) => Regex.Replace(s, @"\s+", " ");
 
-    /// <summary>Every command's invokes belong to its client; a departed AI's queued ones go before its holds.</summary>
-    [Fact]
-    public void Fern_SetsTheInvokeOwner_AndDropsADepartedAisQueue()
-    {
-        string fern = CodeOnly(DllSrc("Fern.cpp"));
-        string head = Between(fern, "std::string Fern::DispatchCommand(", "if (cmd == Renge::CMD_INIT) {");
-        Assert.Contains("const Stark::InvokeOwnerScope invokeOwner(conn->ownerKey, request.value(", head);
-
-        string release = Between(fern, "void Fern::ReleaseOwnedBy(", "void Fern::MonitorLoop(");
-        int gate = release.IndexOf("if (!IsBackgroundOwner(owner) || OwnerStillConnected(owner)) return;",
-            StringComparison.Ordinal);
-        int drop = release.IndexOf("Stark::DropQueuedInvokesOf(owner)", StringComparison.Ordinal);
-        int holds = release.IndexOf("Voll::Holds().OwnedBy(owner)", StringComparison.Ordinal);
-        Assert.True(gate > 0 && drop > gate && holds > drop, "only a background owner's, and before its holds");
-        // The mailbox's poller runs its invokes as CE's: mimic_mailbox_test's INVOKEOWNER.
-    }
-
     /// <summary>[MCP-WRITE-GRANTS-2026-11-14] An invoke under a grant (`grant`, background clients only)
     /// is checked against the function the grant names (`expect_func_full`, the resolved full name), its parameters
     /// (Voll::InvokeParamIndirection under a grant, failing closed on a layout it cannot read) and a template, all
@@ -864,27 +696,6 @@ public sealed class PipePerProcessSourceTests
             $"{named} of {raises} raises in Frieren.cpp name a new run; {raisesElsewhere} raise(s) elsewhere");
     }
 
-    /// <summary>[CPP-HARDENING-2026-11-14] fly_set applies the preset first, the one setting that can be refused, and a
-    /// refused preset answers an error with nothing else changed -- its [[nodiscard]] result, discarded, would make the
-    /// reply read as applied.</summary>
-    [Fact]
-    public void FlySet_ARefusedPreset_AnswersAnError_BeforeAnythingElseChanges()
-    {
-        string body = Between(NoComments(DllSrc("Fern.cpp")), "if (cmd == Renge::CMD_FLY_SET) {", "if (cmd == Renge::CMD_");
-        int preset = body.IndexOf("Dunste::SetPreset(", StringComparison.Ordinal);
-        int speed = body.IndexOf("Dunste::SetSpeed(", StringComparison.Ordinal);
-        int noclip = body.IndexOf("Dunste::SetNoclip(", StringComparison.Ordinal);
-        int enable = body.IndexOf("Dunste::SetEnabled(", StringComparison.Ordinal);
-        Assert.True(preset > 0 && preset < speed && preset < noclip && preset < enable,
-            "the preset is applied before speed, noclip and enable");
-        int error = body.IndexOf("Renge::MakeError(", preset, StringComparison.Ordinal);
-        Assert.True(error > preset && error < speed, "a refused preset answers an error before speed is set");
-        // "Nothing was changed" holds for the ledger too: the hold recorder reads `holds` as the command returns, and
-        // would name the refused caller as Fly's holder.
-        int clear = body.IndexOf("holds.clear();", preset, StringComparison.Ordinal);
-        Assert.True(clear > preset && clear < error, "the refused preset clears the holds it would record");
-    }
-
     /// <summary>[MCP-WRITE-GRANTS-2026-11-14] get_object names the DLL's template verdict, which write_field
     /// refuses a class default and an archetype by (Constants.McpMinDllBuildForFieldWrites).</summary>
     [Fact]
@@ -923,17 +734,6 @@ public sealed class PipePerProcessSourceTests
     }
 
     // ── an AI's teleport leaves the user's undo point ───────────────────────────────────────────────────────────────
-
-    /// <summary>The "last" slot is one for the whole process: an explicit-pose recall sent with keep_undo must reach
-    /// Wirbel, and Wirbel must then skip the save, or an AI's jump overwrites where the user's Recall last returns.
-    /// Wirbel's skip is wirbel_teleport_test's EXP.01. Fern.cpp reaches no test target, so its passing keep_undo on
-    /// is pinned here.</summary>
-    [Fact]
-    public void AnExplicitTeleport_WithKeepUndo_LeavesTheLastSlot()
-    {
-        string fern = NoComments(DllSrc("Fern.cpp"));   // the key is a string literal, which CodeOnly blanks
-        Assert.Contains("Wirbel::RecallExplicit(p, hasRot, &tier, request.value(\"keep_undo\", false))", fern);
-    }
 
     /// <summary>[SHUTDOWN-SEETHRU-WAIT] Fly/Noclip commits its collision record on a Queued request, which runs later --
     /// unless Stark::Shutdown answers it unrun. Every commit site passes the direction and the shutdown flag, so a restore

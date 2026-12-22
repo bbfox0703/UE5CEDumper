@@ -177,7 +177,7 @@ uintptr_t FindLiveOrDefaultOf(const std::string& className, const std::string& s
 
 // [FINDINSTANCE-SUBSTRING-USERFACING] What a USER-facing "an instance of class X" lookup took, and why. Every such
 // lookup resolves through ResolveUserInstance; a source pin in InvokeScriptTests
-// (UserFacingClassLookups_AllResolveThroughOneDerivationResolver) covers the ones no test target compiles.
+// (UserFacingClassLookups_AllResolveThroughOneDerivationResolver) covers the ones no behaviour test drives.
 enum class UserPick : uint8_t {
     None,              // nothing usable; obj 0
     Cancelled,         // the walk was cut short; obj 0, never a candidate met on the way
@@ -1269,8 +1269,7 @@ inline bool IsCleanFName(const std::string& s) {
 // .usmap that names an enum it does not define leaves that member unreadable.
 // The class test is its own function so list_enums can run it BEFORE resolving the
 // object's name: a loaded save holds over a million objects and a few thousand enums.
-// Pure / string-only so dll_helpers_test can pin it; list_enums itself lives in Fern.cpp,
-// which no test target compiles.
+// Pure / string-only so dll_helpers_test can pin it; list_enums itself lives in Fern.cpp.
 inline bool IsListedEnumClass(const std::string& className) {
     return className == "Enum" || className == "UserDefinedEnum";
 }

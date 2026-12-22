@@ -835,7 +835,7 @@ log: "1 queued invoke(s) of it dropped, never run"). Not reached:
     **Not reachable by any shipped client:** Frieren's join while a toggle is still being dispatched, and the retag
     when that dispatch returns. The pipe and the CE mailbox both change the camera under the hold's lock, so a second
     request waits for the first to finish. Only a direct call to the `UE5_SetDebugCamera` export reaches that path, and
-    no shipped script makes one. It stays source-pinned (`APendingDebugCameraOn_IsItsSendersAlone`).
+    no shipped script makes one. `frieren_export_test` drives it (CAMQ.08, CAMQ.09).
 27. ✅ **CLOSED 2026-11-12** (DumperTest Shipping, DLL and AOT exe 3707, `mcp_client.py invokeparams` 26/26).
     - **A struct parameter.** `write_invoke` of `K2_SetActorLocation` on the pawn with `NewLocation` {X, Y, Z} (a
       Vector struct, 24 bytes) moved it about 100 uu ahead and back, returning true, with `SweepHitResult` among the

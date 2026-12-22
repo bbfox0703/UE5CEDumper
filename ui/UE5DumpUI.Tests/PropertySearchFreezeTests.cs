@@ -448,7 +448,7 @@ public class PropertySearchFreezeTests
         Assert.Contains("boolMask           = 0x04,", bridge.LastScript);
     }
 
-    /// <summary>The DLL half, pinned by source: Fern.cpp is compiled by no test target and
+    /// <summary>The DLL half, pinned by source: fern_pipe_test does not drive a search yet and
     /// SearchProperties needs a live GObjects. Both matchers must carry WalkClassEx's verdict into
     /// the match, and both search encoders must publish it -- the batch one feeds Interesting
     /// Properties' "Generate Cheat Table", the single one feeds Property Search's Freeze.</summary>

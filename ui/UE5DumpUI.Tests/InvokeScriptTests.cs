@@ -2012,7 +2012,7 @@ public class InvokeScriptTests
     [Fact]
     public void BetweenScans_BuildBothBoundsJointly()
     {
-        // [A4-AB4-BETWEEN] Fern.cpp reaches no test target, so its four Between sites (single-value first scan and refine,
+        // [A4-AB4-BETWEEN] fern_pipe_test does not drive a value scan yet, so Fern.cpp's four Between sites (single-value first scan and refine,
         // group first scan and refine) are pinned from source: each builds its bounds with the joint builder, which
         // dll_helpers_test's BETWEEN block pins behaviourally.
         string fern = DllSource("Fern.cpp");
@@ -2130,7 +2130,7 @@ public class InvokeScriptTests
         // [W1-WINMM-LOADMODE] Fern's load_mode classifier names winmm.dll too: without it a winmm proxy load would report
         // "loaded:winmm.dll" and never earn the per-game confirmed-proxy record the other three do. Methode's
         // kProxyDllNames is the list of proxy file names we ship (itself kept in sync with the .CT and ProxyType.cs), so
-        // the classifier must name every one. Fern.cpp reaches no test target yet, so both sides are read as source;
+        // the classifier must name every one. A test runs under one file name, so both sides are read as source;
         // methode_plugin_test checks the four names Methode's pre-filter accepts.
         var methode = DllSource("Methode.cpp");
         int list = methode.IndexOf("kProxyDllNames[] = {", StringComparison.Ordinal);
@@ -2214,8 +2214,8 @@ public class InvokeScriptTests
     [Fact]
     public void FindRefsReply_CarriesSparseUnlocated()
     {
-        // [P1-SPARSEDELEGATE-REFS] The count rides the scan object every Find References reply already sends. Fern.cpp
-        // reaches no test target.
+        // [P1-SPARSEDELEGATE-REFS] The count rides the scan object every Find References reply already sends.
+        // fern_pipe_test does not drive that command yet.
         Assert.Contains("scanInfo[\"sparse_unlocated\"] = stats.sparseUnlocated;", DllSource("Fern.cpp"),
                         StringComparison.Ordinal);
     }
@@ -2240,8 +2240,8 @@ public class InvokeScriptTests
     {
         // [R7-C-05] apply_rescan publishes g_cachedGObjects, then runs Aura::Init and (first time) ValidateAndFixOffsets.
         // With no fence the mailbox fast path (GObjects && GNames && !g_initInProgress) would run a CE command on the
-        // half-applied pool -- the window [A3-MIMIC-INIT-FASTPATH] closes for UE5_Init. Fern.cpp reaches no test
-        // target, so where it raises the fence is pinned in source; a caller waiting for its end is frieren_export_test's
+        // half-applied pool -- the window [A3-MIMIC-INIT-FASTPATH] closes for UE5_Init. That
+        // the fence goes up before the publish is an order one thread cannot show, so it is pinned in source; a caller waiting for its end is frieren_export_test's
         // TWO.03.
         var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
         int apply = fern.IndexOf("if (cmd == Renge::CMD_APPLY_RESCAN)", StringComparison.Ordinal);
@@ -2281,50 +2281,11 @@ public class InvokeScriptTests
     }
 
     [Fact]
-    public void AutoOverAnOverride_HandsBackTheDetection_OrSaysItWaitsForTheNextLaunch()
-    {
-        // [UE-OVERRIDE-HINT-AUTO] set_ue_version_override(0) must not clear only the override flag, or the session keeps
-        // the overridden version unbadged, as if detected. The decision is Flamme::PlanAutoRestore and the ladder
-        // DynOff::ApplyVersionLadder (both pinned in dll_helpers_test); Fern.cpp reaches no test target, so its wiring is
-        // pinned in source. A fresh init ends a pending Auto: frieren_export_test's INIT.11.
-        var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
-        int handler = fern.IndexOf("if (cmd == Renge::CMD_SET_UE_VERSION_OVERRIDE)", StringComparison.Ordinal);
-        Assert.True(handler >= 0, "the set_ue_version_override handler was not found");
-        int next = fern.IndexOf("if (cmd == Renge::CMD_SET_INVOKE_TIMEOUT)", handler, StringComparison.Ordinal);
-        Assert.True(next > handler, "the handler's end was not found");
-        var body = fern[handler..next];
-        int autoArm = body.IndexOf("if (newVersion == 0) {\n", StringComparison.Ordinal);
-        int setArm = body.IndexOf("} else {\n                g_cachedUEVersion       = static_cast<uint32_t>(newVersion);",
-                                  StringComparison.Ordinal);
-        Assert.True(autoArm >= 0 && setArm > autoArm, "the Auto arm must come before the set arm");
-        var auto = body[autoArm..setArm];
-        // Auto plans from the hint cache, climbs init's ladder, and drops the envelopes as an override does.
-        Assert.Contains("Flamme::LoadHints(g_cachedPeHash)", auto);
-        Assert.Contains("Flamme::PlanAutoRestore(", auto);
-        Assert.Contains("FrierenInit::CorrectVersionStructurally(", auto);
-        Assert.Contains("dropVersionDerivedEnvelopes();", auto);
-        Assert.Contains("g_cachedAutoPending = Flamme::AutoPendsUntilNextLaunch(", auto);
-        Assert.DoesNotContain("just clear the override flag", body);   // no flag-only arm at all
-        // The set arm drops the envelopes too, and ends a pending Auto.
-        var set = body[setArm..];
-        Assert.Contains("dropVersionDerivedEnvelopes();", set);
-        Assert.Contains("g_cachedAutoPending     = false;", set);
-        // The reply says what happened, and every snapshot says whether Auto waits for the next launch.
-        Assert.Contains("data[\"auto_pending\"]      = g_cachedAutoPending;", body);
-        Assert.Contains("data[\"auto_restore\"]  = Flamme::AutoRestoreName(autoRestore);", body);
-        int snapshot = fern.IndexOf("static void FillPointerSnapshot(json& data) {", StringComparison.Ordinal);
-        Assert.True(snapshot >= 0, "FillPointerSnapshot was not found");
-        Assert.True(fern.IndexOf("data[\"auto_pending\"]         = g_cachedAutoPending;", snapshot,
-                                 StringComparison.Ordinal) > snapshot, "get_pointers does not carry auto_pending");
-    }
-
-    [Fact]
     public void AutoOverAnOverride_PutsTheClimbedVersionInForce()
     {
         // [OVERRIDE-REVIEW2-LOWS] The record holds the version from BEFORE init's structural ladder, so the version Auto
         // hands back is the one the ladder climbs it to -- Elliot's cached 4.27 fallback is a UE5 title. The pin above
-        // checks only that the ladder is CALLED; a Restored arm that climbed and then put the record's own version in
-        // force would keep it green. Fern.cpp reaches no test target, so the value is pinned here:
+        // and fern_pipe_test's VERSION.09 drives the climb, not a ladder that lowers the label, so that arm is pinned here:
         // the record's version goes into the ladder, the ladder's result is the one refined and put in force, nothing
         // else in the arm assigns the version, and a ladder that lowered the label to UE4 leaves it low-confidence.
         var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
@@ -2353,8 +2314,8 @@ public class InvokeScriptTests
     public void PointerSnapshot_SaysWhenTheOverrideInForceIsContradicted()
     {
         // [OVERRIDE-REVIEW2-LOWS] The verdict is DynOff::OverrideContradictsTail and its live half
-        // Ubel::OverrideInForceContradicted (pinned in dll_helpers_test / dll_core_test). Fern.cpp reaches no test
-        // target, so the wiring is pinned here: every pointer snapshot judges the version in force, and whether it is
+        // Ubel::OverrideInForceContradicted (pinned in dll_helpers_test / dll_core_test). fern_pipe_test's
+        // world has no function list to contradict one, so the wiring is pinned here: every pointer snapshot judges the version in force, and whether it is
         // the user's, at the moment it is published.
         var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
         int snapshot = fern.IndexOf("static void FillPointerSnapshot(json& data) {", StringComparison.Ordinal);
@@ -2371,8 +2332,8 @@ public class InvokeScriptTests
         // [VER-MARKERS-PAST-504] Init climbs its version ladder right after the offsets probe, and skips both when
         // GObjects is missing. apply_rescan then runs that first probe -- and without the climb, a stripped UE5 title
         // revived by a rescan would keep its raw label (a 4.27 publisher fallback, say) for the whole session, with
-        // every version gate reading it. The ladder is DynOff::ApplyVersionLadder (pinned in dll_helpers_test); Fern.cpp
-        // reaches no test target, so the wiring is pinned here: the first-probe block climbs it, as the user's
+        // every version gate reading it. The ladder is DynOff::ApplyVersionLadder (pinned in dll_helpers_test), and
+        // fern_pipe_test's RESCAN.08 drives the climb; that a lowered label is doubted is pinned here: the first-probe block climbs it, as the user's
         // override if it is one, and applies the result as UE5_Init does.
         var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
         int handler = fern.IndexOf("if (cmd == Renge::CMD_APPLY_RESCAN) {", StringComparison.Ordinal);
@@ -2445,25 +2406,12 @@ public class InvokeScriptTests
     public void WalkInstanceReply_CarriesUnreadable_InLeanAndFull()
     {
         // [P1-WALK-UNREADABLE] Like `stale`, the freed-object signal must survive the LEAN contract: a batch export reads
-        // lean replies. Fern.cpp reaches no test target.
+        // lean replies. fern_pipe_test does not drive a walk yet.
         var fern = DllSource("Fern.cpp");
         int at = fern.IndexOf("data[\"unreadable\"] = true;", StringComparison.Ordinal);
         Assert.True(at >= 0, "walk_instance must publish unreadable");
         int guard = fern.LastIndexOf("if (", at, StringComparison.Ordinal);
         Assert.DoesNotContain("lean", fern[guard..at], StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SaveMarkerReply_AlwaysCarriesTheParentRelativeFlag()
-    {
-        // Sent whether true or false: sent only when true, its absence would mean both "healthy" and "an older DLL",
-        // and the pose card -- which trusts a reply's read metadata by its keys -- could not use it. Fern.cpp reaches
-        // no test target.
-        var fern = DllSource("Fern.cpp");
-        int save = fern.IndexOf("if (cmd == Renge::CMD_TELEPORT_SAVE_MARKER)", StringComparison.Ordinal);
-        Assert.True(save >= 0, "teleport_save_marker's handler not found");
-        int end = fern.IndexOf("return Renge::MakeResponse(id, data).dump();", save, StringComparison.Ordinal);
-        Assert.Contains("data[\"parent_relative\"] = m.ParentRelative;", fern[save..end], StringComparison.Ordinal);
     }
 
     // ---- [P1-SEETHRU-NOPRODUCER] / [P1-SEETHRU-GIVEUP]: behaviour in schlacht_seethrough_test (REF, PATH, GU) ----
@@ -2508,7 +2456,7 @@ public class InvokeScriptTests
         // FIND_INSTANCE / LIST_FUNCTIONS each matched a class-name SUBSTRING and took the first non-CDO match, else the
         // first match. dll_core_test's USERPICK block pins Aura::ResolveUserInstance, and mimic_mailbox_test's FINDLIST
         // shows the mailbox's FIND_INSTANCE and LIST_FUNCTIONS picking by derivation, and frieren_export_test's
-        // READ.08 the export. Fern reaches no test target yet, so this pins that it USES it. Comments are stripped: the source's comments name the call it
+        // READ.08 the export. fern_pipe_test does not drive an invoke yet, so this pins that Fern.cpp USES it. Comments are stripped: the source's comments name the call it
         // must not make.
         static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
         {
@@ -2775,7 +2723,7 @@ public class InvokeScriptTests
         // [INVOKE-NONSTATIC-ON-CDO] Warn, never refuse. The DLL decides from the flags it read itself (never the caller's
         // direct_call claim) and publishes the verdict on the pipe and, for CE, in cmdOutFlags. The mailbox half --
         // taken after the last refusal, published before the call, cleared before the next command -- is
-        // mimic_mailbox_test's INVOKE block. Fern.cpp reaches no test target yet, so its source is pinned here;
+        // mimic_mailbox_test's INVOKE block. fern_pipe_test does not drive an invoke yet, so Fern.cpp's source is pinned here;
         // dll_helpers_test pins the rule and dll_core_test TemplateOf.
         static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
         {
@@ -2986,18 +2934,6 @@ public class InvokeScriptTests
         Assert.Contains("-17 is taken", mimicH, StringComparison.Ordinal);
         Assert.Contains("The next mailbox-wide code takes -18.", mimicH, StringComparison.Ordinal);
         Assert.DoesNotContain("The next mailbox-wide code takes -17.", mimicH, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SeeThrough_PublishesARestoreThatGaveUp()
-    {
-        // [P1-SEETHRU-GIVEUP] See-through's status reply carries both restore flags, so the card can tell a restore
-        // that still waits from one that gave up. Schlacht's half -- the give-up recorded, GetStatus publishing both
-        // flags -- is schlacht_seethrough_test's GU and DF blocks. Fern.cpp reaches no test target, so the reply's
-        // keys are read here.
-        var fern = DllSource("Fern.cpp");
-        Assert.Contains("data[\"restore_pending\"]", fern);
-        Assert.Contains("data[\"restore_abandoned\"]", fern);
     }
 
     // [MH-PRERESERVE-PROXY] The MinHook glue. Stark's -- the install, the held block, the header read, the window walk --
@@ -3247,7 +3183,7 @@ public class InvokeScriptTests
         // [PIPE-REJECT-REMOTE] Without PIPE_REJECT_REMOTE_CLIENTS, a client holding the same user's (or an admin's)
         // credentials on ANOTHER machine opens \\host\pipe\UE5DumpBfx over SMB and drives the DLL, which writes game
         // memory and invokes UFunctions. Every client we ship opens the pipe locally, so the flag costs them nothing.
-        // Fern.cpp reaches no test target, so the source is pinned here -- every CreateNamedPipe call under dll/src,
+        // A client on another machine is not something a test has, so the source is pinned here -- every CreateNamedPipe call under dll/src,
         // so a pipe server added anywhere else in the DLL must carry the flag too.
         // Comments and string / char literals are not code: a log line naming the call, a commented-out call, or the
         // flag's name inside a comment must neither count as a site nor satisfy the pin.

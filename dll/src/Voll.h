@@ -6,8 +6,8 @@
 // behaviour when the pool is FULL, not a fault.
 //
 // Extracted (Scharf pattern) so the accept loop's once-not-per-second logging
-// can be unit-tested without a running pipe server; no test target compiles
-// Fern.cpp. Logging ERROR_PIPE_BUSY at ERROR once a second would evict real
+// can be unit-tested without a running pipe server.
+// Logging ERROR_PIPE_BUSY at ERROR once a second would evict real
 // diagnostics as the 8 MB pipe log rotates, and name the wrong thing —
 // "CreateNamedPipe failed" reads like a broken server [PIPEBUSY-2026-08-18].
 // This turns the at-capacity state into one INFO on entry + one on recovery,
@@ -217,7 +217,7 @@ inline int RequestIdOfCut(std::string_view head, std::string_view tail) {
 // Its answer is not refused; this decides which commands leave the trace a wrong answer from that window needs: each
 // name once per run. A run is named by the serial its producer raised the flag with (g_initRun, Frieren.cpp), so two
 // runs with no command read between them still log apart. Self-locking, as the connection threads call it
-// concurrently; pure, so dll_helpers_test pins it -- no test target compiles Fern.cpp.
+// concurrently; pure, so dll_helpers_test pins it.
 inline constexpr size_t kMaxDuringInitNames = 256;   // a run's ceiling: the names come from the client
 
 class DuringInitNotes {
