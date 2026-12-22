@@ -112,6 +112,7 @@ public sealed class LiveWalkerUiOptions
     public bool FlattenLeafStructs { get; set; }
     public bool FlattenLeafRecords { get; set; }
     public bool CollapseLeafPointers { get; set; }
+    public int CollapseLeafMaxFields { get; set; } = 1;   // the most fields a collapsed pointer's object may have
     // Alternating record-row colours (RGB hex "RRGGBB"; null = unset). Default: on, Even = azure.
     public bool FlattenColorEnabled { get; set; } = true;
     public string? FlattenColorEven { get; set; } = "0080FF";

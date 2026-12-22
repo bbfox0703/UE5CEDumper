@@ -570,6 +570,30 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     // scalar/name → +ptrOff, Offsets=[childOff]; FString → +ptrOff, Offsets=[0, childOff]. Default OFF.
     [ObservableProperty] private bool _collapseLeafPointers;
 
+    /// <summary>[CEXML-COLLAPSE-FIELDS] The most fields an object may have for <see cref="CollapseLeafPointers"/> to
+    /// collapse its pointer. Set in the main window's Options.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CollapseLeafMaxFieldsValue))]
+    [NotifyPropertyChangedFor(nameof(CollapseLeafPointersLabel))]
+    private int _collapseLeafMaxFields = 1;
+
+    /// <summary>The Options box's view of <see cref="CollapseLeafMaxFields"/>: an emptied box keeps the value in force
+    /// (Helpers/NumericInput.cs).</summary>
+    public decimal? CollapseLeafMaxFieldsValue
+    {
+        get => CollapseLeafMaxFields;
+        set
+        {
+            CollapseLeafMaxFields = NumericInput.Coerce(value, CollapseLeafMaxFields, 1, CeXmlExportService.CollapseLeafMaxFieldsMax);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The switch's name in both menus. It carries the count, which only one of them can change.</summary>
+    public string CollapseLeafPointersLabel => CollapseLeafMaxFields <= 1
+        ? Res.Get("str.LiveWalker.CollapseLeafPointers")
+        : Res.Format("str.LiveWalker.CollapseLeafPointersUpTo", CollapseLeafMaxFields);
+
     // Alternating row colours for flattened container records (Copy CE XML / Copy CE Field): when
     // a TMap/TArray of records is flattened, each element's rows are tinted by index parity so the
     // records stay separable in CE. Even = struct[0],[2],…; Odd = struct[1],[3],…. Colours are RGB
@@ -5549,6 +5573,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     altRowColorEvenRgb: FlattenColorEven,
                     altRowColorOddRgb: FlattenColorOdd,
                     collapseLeafPointers: CollapseLeafPointers,
+                    collapseLeafMaxFields: CollapseLeafMaxFields,
                     headerNotes: exportNotes);
             }
             else
@@ -5576,6 +5601,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     altRowColorEvenRgb: FlattenColorEven,
                     altRowColorOddRgb: FlattenColorOdd,
                     collapseLeafPointers: CollapseLeafPointers,
+                    collapseLeafMaxFields: CollapseLeafMaxFields,
                     headerNotes: exportNotes);
             }
 
@@ -6032,6 +6058,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     altRowColorEvenRgb: FlattenColorEven,
                     altRowColorOddRgb: FlattenColorOdd,
                     collapseLeafPointers: CollapseLeafPointers,
+                    collapseLeafMaxFields: CollapseLeafMaxFields,
                     headerNotes: exportNotes);
             }
             else
@@ -6062,6 +6089,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     altRowColorEvenRgb: FlattenColorEven,
                     altRowColorOddRgb: FlattenColorOdd,
                     collapseLeafPointers: CollapseLeafPointers,
+                    collapseLeafMaxFields: CollapseLeafMaxFields,
                     headerNotes: exportNotes);
             }
 

@@ -2562,7 +2562,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         nameof(LiveWalkerViewModel.AobSymbolPreference),
         nameof(LiveWalkerViewModel.FlattenGasAttributes),
         nameof(LiveWalkerViewModel.FlattenLeafStructs), nameof(LiveWalkerViewModel.FlattenLeafRecords),
-        nameof(LiveWalkerViewModel.CollapseLeafPointers),
+        nameof(LiveWalkerViewModel.CollapseLeafPointers), nameof(LiveWalkerViewModel.CollapseLeafMaxFields),
         nameof(LiveWalkerViewModel.FlattenColorEnabled), nameof(LiveWalkerViewModel.FlattenColorEven),
         nameof(LiveWalkerViewModel.FlattenColorOdd),
         nameof(LiveWalkerViewModel.DedupSharedObjects),
@@ -2704,6 +2704,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         LiveWalker.FlattenLeafStructs = lw.FlattenLeafStructs;
         LiveWalker.FlattenLeafRecords = lw.FlattenLeafRecords;
         LiveWalker.CollapseLeafPointers = lw.CollapseLeafPointers;
+        LiveWalker.CollapseLeafMaxFields = Math.Clamp(lw.CollapseLeafMaxFields, 1, CeXmlExportService.CollapseLeafMaxFieldsMax);
         LiveWalker.FlattenColorEnabled = lw.FlattenColorEnabled;
         LiveWalker.FlattenColorEven = lw.FlattenColorEven;
         LiveWalker.FlattenColorOdd = lw.FlattenColorOdd;
@@ -2875,6 +2876,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         o.LiveWalker.FlattenLeafStructs = LiveWalker.FlattenLeafStructs;
         o.LiveWalker.FlattenLeafRecords = LiveWalker.FlattenLeafRecords;
         o.LiveWalker.CollapseLeafPointers = LiveWalker.CollapseLeafPointers;
+        o.LiveWalker.CollapseLeafMaxFields = LiveWalker.CollapseLeafMaxFields;
         o.LiveWalker.FlattenColorEnabled = LiveWalker.FlattenColorEnabled;
         o.LiveWalker.FlattenColorEven = LiveWalker.FlattenColorEven;
         o.LiveWalker.FlattenColorOdd = LiveWalker.FlattenColorOdd;

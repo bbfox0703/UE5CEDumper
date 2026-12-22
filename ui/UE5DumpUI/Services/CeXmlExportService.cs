@@ -414,7 +414,11 @@ public static class CeXmlExportService
     /// (its object identity is worth a boundary). Honoured in <see cref="EmitDrilledPointer"/>.
     /// </summary>
     [ThreadStatic]
-    private static bool _collapseLeafPointers;
+    private static int _collapseLeafMaxFields;
+
+    /// <summary>The most fields <see cref="_collapseLeafMaxFields"/> may allow: past a handful, an object's rows are
+    /// easier to read inside its own group.</summary>
+    public const int CollapseLeafMaxFieldsMax = 8;
 
     /// <summary>
     /// Current <see cref="EmitFields"/> nesting depth (1 = the top-level user-selected
@@ -1297,6 +1301,7 @@ public static class CeXmlExportService
         string? altRowColorEvenRgb = null,
         string? altRowColorOddRgb = null,
         bool collapseLeafPointers = false,
+        int collapseLeafMaxFields = 1,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
         bool ceFindEntries = false,
@@ -1325,7 +1330,7 @@ public static class CeXmlExportService
         _altColorEven = RgbToCeColor(altRowColorEvenRgb);
         _altColorOdd = RgbToCeColor(altRowColorOddRgb);
         _curRowColor = null;
-        _collapseLeafPointers = collapseLeafPointers;
+        _collapseLeafMaxFields = collapseLeafPointers ? Math.Clamp(collapseLeafMaxFields, 1, CollapseLeafMaxFieldsMax) : 0;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
         _ceFindEntries = ceFindEntries;
@@ -1453,6 +1458,7 @@ public static class CeXmlExportService
         string? altRowColorEvenRgb = null,
         string? altRowColorOddRgb = null,
         bool collapseLeafPointers = false,
+        int collapseLeafMaxFields = 1,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
         bool ceFindEntries = false,
@@ -1477,7 +1483,7 @@ public static class CeXmlExportService
         _altColorEven = RgbToCeColor(altRowColorEvenRgb);
         _altColorOdd = RgbToCeColor(altRowColorOddRgb);
         _curRowColor = null;
-        _collapseLeafPointers = collapseLeafPointers;
+        _collapseLeafMaxFields = collapseLeafPointers ? Math.Clamp(collapseLeafMaxFields, 1, CollapseLeafMaxFieldsMax) : 0;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
         _ceFindEntries = ceFindEntries;
@@ -1614,6 +1620,7 @@ public static class CeXmlExportService
         string? altRowColorEvenRgb = null,
         string? altRowColorOddRgb = null,
         bool collapseLeafPointers = false,
+        int collapseLeafMaxFields = 1,
         int ceStringLength = 256,
         bool ceEditableStrings = false,
         bool ceFindEntries = false,
@@ -1640,7 +1647,7 @@ public static class CeXmlExportService
         _altColorEven = RgbToCeColor(altRowColorEvenRgb);
         _altColorOdd = RgbToCeColor(altRowColorOddRgb);
         _curRowColor = null;
-        _collapseLeafPointers = collapseLeafPointers;
+        _collapseLeafMaxFields = collapseLeafPointers ? Math.Clamp(collapseLeafMaxFields, 1, CollapseLeafMaxFieldsMax) : 0;
         _ceStringLength = ceStringLength;
         _ceEditableStrings = ceEditableStrings;
         _ceFindEntries = ceFindEntries;
@@ -2716,7 +2723,7 @@ public static class CeXmlExportService
         // value. Collapse to ONE record at the pointer field with a deref chain (no group). We do
         // NOT mark the pointer emitted (dedup) or push the cycle path: a leaf has no subtree, so
         // later references may collapse independently and there is nothing to recurse into.
-        if (_collapseLeafPointers && children.Count == 1 && IsTerminalLeafField(children[0]))
+        if (_collapseLeafMaxFields > 0 && children.Count == 1 && IsTerminalLeafField(children[0]))
         {
             EmitOneDerefLeaf(sb, indent, field, children[0]);
             return;

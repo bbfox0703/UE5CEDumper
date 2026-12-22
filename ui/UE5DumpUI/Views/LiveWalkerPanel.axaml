@@ -252,7 +252,7 @@
             <MenuItem Header="{StaticResource str.LiveWalker.RecordColors}"
                       Command="{Binding OpenFlattenColorsCommand}"
                       ToolTip.Tip="{StaticResource str.Tip.LiveWalker.RecordColors}"/>
-            <MenuItem Header="{StaticResource str.LiveWalker.CollapseLeafPointers}"
+            <MenuItem Header="{Binding CollapseLeafPointersLabel}"
                       ToggleType="CheckBox" IsChecked="{Binding CollapseLeafPointers, Mode=TwoWay}"
                       ToolTip.Tip="{StaticResource str.Tip.LiveWalker.CollapseLeafPointers}"/>
             <MenuItem Header="{StaticResource str.LiveWalker.DedupShared}"
