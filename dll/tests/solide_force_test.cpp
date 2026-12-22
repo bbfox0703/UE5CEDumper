@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>   // getenv_s: the AddressSanitizer build's negative control
 #include <algorithm>
+#include <cfloat>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -435,6 +436,8 @@ int main() {
                   rc == FR_ERR_WRITE && jobs() == 0, num(rc));
             if (jobs()) clear();
         }
+        check("RANGE: a float's own largest value fits it", AddForce("Enemy", "Shield", K_NUMERIC, FLT_MAX) == 3 && GetF(e1, kShield) == FLT_MAX);
+        clear();
         check("RANGE: nothing was written", GetF(e1, kHealth) == 100.0f && B(e1)[kMood] == 3 && B(e1)[kRank] == 4
               && Get32(e1, kLevel) == 12 && Get64(e1, kTicks) == 5000, num(GetF(e1, kHealth)));
         fresh();
@@ -538,10 +541,14 @@ int main() {
 
     {   blk("NULL - a strong pointer to 0, a stock weak pointer to the engine's own null, the rest refused");
         check("NULL: a strong pointer", AddForce("Enemy", "TargetActor", K_OBJECT_NULL, 5) == 3 && Get64(e1, kTarget) == 0 && Get64(base, kTarget) == 0);
+        size_t w1 = warnCount();
         PutP(e1, kTarget, 0xBEEF0000ull);
         check("NULL: ...held against the game", waitFor([&] { return Get64(e1, kTarget) == 0; }, 3000));
+        check("NULL: ...and the drift is logged", waitFor([&] { return warnsSince(w1, "re-asserted") == 1; }, 1000));
+        StopWorker();
+        PutP(e2, kTarget, 0xBEEF0000ull);
         release("Enemy", "TargetActor");
-        check("NULL: ...and not given back on release", Get64(e1, kTarget) == 0);
+        check("NULL: ...not given back on release, and nothing more is written", Get64(e1, kTarget) == 0 && Get64(e2, kTarget) == 0xBEEF0000ll);
         check("NULL ⭐: a weak pointer on 5.5 -- index 0, serial 0", AddForce("Enemy", "WeakTarget", K_OBJECT_NULL, 0) == 3
               && Get32(e1, kWeak) == 0 && Get32(e1, kWeak + 4) == 0 && Get32(e1, kRemoteWeak) == 78);
         ForcedFieldInfo f;
@@ -549,6 +556,9 @@ int main() {
         size_t w0 = warnCount();
         settle();
         check("NULL: a pointer already null is not re-written", warnsSince(w0, "re-asserted") == 0);
+        Put32(e1, kWeak + 4, 4321);
+        check("NULL: a weak pointer the game sets again is cleared, and logged", waitFor([&] { return Get32(e1, kWeak + 4) == 0; }, 3000)
+              && waitFor([&] { return warnsSince(w0, "re-asserted") == 1; }, 1000));
         clear();
         fresh();
         g_cachedUEVersion = 427;
@@ -682,6 +692,12 @@ int main() {
         clear();
         check("REFUSED ⭐: ...and the release still puts 3 back", B(e1)[kMood] == 3 && B(base)[kMood] == 3, num(B(e1)[kMood]));
         fresh();
+        check("REFUSED: Mood held at 5 again", AddForce("Enemy", "Mood", K_NUMERIC, 5) == 3);
+        rc = AddForce("Enemy", "Mood", K_NUMERIC, 200);
+        check("REFUSED ⭐: right after a refused Set the state still counts what is held, and where", rc == FR_ERR_WRITE
+              && state("Enemy", "Mood", f) && f.held == 3 && f.sampleOwner == e1 && f.sampleOffset == kMood, num(f.held) + " " + hex(f.sampleOwner));
+        clear();
+        fresh();
         // Armed while no instance exists, so only the second Set can be refused.
         Pool({});
         check("REFUSED: a hold armed on nothing", AddForce("Enemy", "SoftTarget", K_OBJECT_NULL, 0) == 0);
@@ -712,7 +728,21 @@ int main() {
         for (int i = 0; i < kNew; ++i) { const float v = GetF(news[i], kHealth); if (v == 9.0f) ++stuck; else if (v != 3000.0f + i) ++wrong; }
         check("CAP ⭐: no enemy keeps the forced value, the ones pushed past the cap included", stuck == 0 && wrong == 0,
               num(stuck) + " forced, " + num(wrong) + " wrong");
-        for (int i = 0; i < kLow + kOld; ++i) Slot(i, 0);
+        // An enemy held under the cap dies while the pool is over it, and a new one takes its address.
+        for (int i = 0; i < kLow; ++i) Slot(i, 0);
+        check("CAP: 200 held again", AddForce("Enemy", "Health", K_NUMERIC, 9) == kOld);
+        for (int i = 0; i < kNew; ++i) Slot(i, news[i]);
+        check("CAP: over the cap again", waitFor([&] { return state("Enemy", "Health", f) && f.poolTruncated; }, 3000));
+        const uintptr_t last = olds[kOld - 1];
+        Slot(kLow + kOld - 1, 0);
+        settle();
+        PutF(last, kHealth, 55.0f);
+        Slot(kLow + kOld, last); Count(kLow + kOld + 1);
+        settle();
+        clear();
+        check("CAP ⭐: a new enemy at a dead one's address, never held, is not given the dead one's value", GetF(last, kHealth) == 55.0f, num(GetF(last, kHealth)));
+        check("CAP: ...while the held ones past the cap still get theirs", GetF(olds[kOld - 2], kHealth) == 1000.0f + kOld - 2, num(GetF(olds[kOld - 2], kHealth)));
+        for (int i = 0; i <= kLow + kOld; ++i) Slot(i, 0);
         fresh();
     }
 
@@ -738,6 +768,16 @@ int main() {
         clear();
         check("CANCEL: ...and so does a release of everything", GetF(e1, kHealth) == 100.0f, num(GetF(e1, kHealth)));
         check("CANCEL: the cancel is the thread's own again afterwards", Tot::Requested());
+        Tot::ResetPerCommand();
+        fresh();
+        check("CANCEL: Mood held at 5", AddForce("Enemy", "Mood", K_NUMERIC, 5) == 3);
+        Tot::RequestPerCommand();
+        const int32_t rc2 = AddForce("Enemy", "Mood", K_NUMERIC, 200), rc3 = AddForce("Enemy", "Mood", K_BOOL, 1);
+        check("CANCEL ⭐: a Set the field refuses is refused though its client left", rc2 == FR_ERR_WRITE && rc3 == FR_ERR_REFLECT, num(rc2) + " " + num(rc3));
+        B(e1)[kMood] = 9;
+        check("CANCEL ⭐: ...and the worker holds on under the latched cancel", waitFor([&] { return B(e1)[kMood] == 5; }, 3000), num(B(e1)[kMood]));
+        clear();
+        check("CANCEL: ...to the original", B(e1)[kMood] == 3, num(B(e1)[kMood]));
         Tot::ResetPerCommand();
         fresh();
     }
@@ -769,6 +809,45 @@ int main() {
         clear();
         check("OVERLAP ⭐: all at once", GetF(e1, kHealth) == 100.0f && GetF(e2, kHealth) == 80.0f && jobs() == 0, num(GetF(e1, kHealth)));
         fresh();
+        two("BP_Enemy_C", "Health");
+        settle();
+        StopWorker();
+        check("OVERLAP: while both are armed the later one's value stands", GetF(e1, kHealth) == 20.0f && GetF(base, kHealth) == 10.0f, num(GetF(e1, kHealth)));
+        clear();
+        fresh();
+        // A spawn the second hold meets first: its Set comes before the first hold's next tick.
+        for (int order = 0; order < 3; ++order) {
+            const uintptr_t late = mkEnemy("BP_Enemy_C_late", 100.0f, cBpEnemy);
+            check("OVERLAP: the first held", AddForce("Enemy", "Health", K_NUMERIC, 10) == 3);
+            StopWorker();
+            Slot(6, late); Count(7);
+            check("OVERLAP: the second meets the spawn first", AddForce("BP_Enemy_C", "Health", K_NUMERIC, 20) == 3 && GetF(late, kHealth) == 20.0f);
+            settle();
+            if (order == 0) { release("Enemy", "Health"); release("BP_Enemy_C", "Health"); }
+            else if (order == 1) { release("BP_Enemy_C", "Health"); release("Enemy", "Health"); }
+            else clear();
+            check((std::string("OVERLAP ⭐: ...and the spawn gets its own value back, ") + (order == 0 ? "first in first out" : order == 1 ? "last in first out" : "all at once")).c_str(),
+                  GetF(late, kHealth) == 100.0f && GetF(e1, kHealth) == 100.0f, num(GetF(late, kHealth)));
+            fresh();
+        }
+        // Three on one field, the middle one not covering every enemy, and one on another field between them.
+        const uintptr_t cBoss = Class("BP_Boss_C", cEnemy, 0, kEnemySize);
+        const uintptr_t boss = mkEnemy("BP_Boss_C_1", 500.0f, cBoss);
+        const char* three[] = { "Enemy", "BP_Boss_C", "BP_Enemy_C" };
+        for (int first = 0; first < 3; ++first) {
+            Slot(6, boss); Count(7);
+            check("OVERLAP: three holds and a fourth on another field", AddForce("Enemy", "Health", K_NUMERIC, 10) == 4
+                  && AddForce("Enemy", "Shield", K_NUMERIC, 30) == 4 && AddForce("BP_Boss_C", "Health", K_NUMERIC, 20) == 1
+                  && AddForce("BP_Enemy_C", "Health", K_NUMERIC, 40) == 2);
+            for (int i = 0; i < 3; ++i) release(three[(first + i) % 3], "Health");
+            check((std::string("OVERLAP ⭐: released from ") + three[first] + " on, each enemy is back").c_str(), GetF(e1, kHealth) == 100.0f
+                  && GetF(base, kHealth) == 60.0f && GetF(boss, kHealth) == 500.0f, num(GetF(e1, kHealth)) + " " + num(GetF(boss, kHealth)));
+            check("OVERLAP: ...and the other field is still held", GetF(e1, kShield) == 30.0f);
+            clear();
+            check("OVERLAP: ...until its own release", GetF(e1, kShield) == 7.0f && GetF(boss, kShield) == 7.0f);
+            PutF(boss, kHealth, 500.0f);
+            fresh();
+        }
         check("OVERLAP: two fields of one class", AddForce("Enemy", "Health", K_NUMERIC, 10) == 3 && AddForce("Enemy", "Shield", K_NUMERIC, 20) == 3);
         release("Enemy", "Health");
         release("Enemy", "Shield");
@@ -776,7 +855,7 @@ int main() {
         fresh();
     }
 
-    {   blk("DRIFTLOG - the first five drifts of a worker are logged, then every hundredth");
+    {   blk("DRIFTLOG - the first five drifts of a worker are logged, the next are not");
         const size_t w0 = warnCount();
         check("DRIFTLOG: held", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
         for (int i = 1; i <= 7; ++i) {
@@ -835,6 +914,9 @@ int main() {
             int32_t rc = AddForce("Enemy", "Health", K_NUMERIC, 9);
             check("WRITEFAIL: beside one that can be written, 1 held", rc == 1 && GetF(e2, kHealth) == 9.0f && state("Enemy", "Health", f)
                   && f.sampleOwner == e2, num(rc));
+            const size_t w1 = warnCount();
+            settle();
+            check("WRITEFAIL: ...a hold still running does not speak of a restore", warnsSince(w1, "could not be restored") == 0);
             clear();
             check("WRITEFAIL: ...and that one is restored", GetF(e2, kHealth) == 80.0f);
 
@@ -855,6 +937,31 @@ int main() {
         if (rw) UnmapViewOfFile(reinterpret_cast<void*>(rw));
         if (sec) CloseHandle(sec);
         for (int i = 0; i < 8; ++i) Slot(i, 0);
+        fresh();
+    }
+
+    {   blk("UNREADABLE - an enemy whose fields cannot be read is passed over, not refused");
+        SYSTEM_INFO si{};
+        GetSystemInfo(&si);
+        const uintptr_t two = reinterpret_cast<uintptr_t>(VirtualAlloc(nullptr, 2 * si.dwPageSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        const uintptr_t gone = two + si.dwPageSize - kHidden;   // the header on the first page, every field on the second
+        DWORD old = 0;
+        if (two) InitObj(gone, cBpEnemy, "BP_Enemy_C_gone");
+        check("UNREADABLE: (fixture)", two && VirtualProtect(reinterpret_cast<void*>(two + si.dwPageSize), si.dwPageSize, PAGE_NOACCESS, &old));
+        if (two) {
+            Slot(0, 0);
+            Pool({ gone });
+            for (int i = 1; i < 8; ++i) Slot(i, 0);
+            struct { const char* field; int32_t kind; } tries[] = { { "Health", K_NUMERIC }, { "bCanSeePlayer", K_BOOL }, { "TargetActor", K_OBJECT_NULL }, { "WeakTarget", K_OBJECT_NULL } };
+            for (const auto& t : tries) {
+                const int32_t rc = AddForce("Enemy", t.field, t.kind, 1);
+                check((std::string("UNREADABLE: ") + t.field + " -- 0 held, armed").c_str(), rc == 0 && jobs() == 1, num(rc));
+                clear();
+            }
+        }
+        Pool({});
+        Slot(0, 0);
+        if (two) VirtualFree(reinterpret_cast<void*>(two), 0, MEM_RELEASE);
         fresh();
     }
 
@@ -967,6 +1074,9 @@ int main() {
         PutP(pcScanned, kPlayer + 8, lp); PutP(pcScanned, kPawnPtr + 8, heroScanned);
         for (int i = 0; i < 8; ++i) Slot(i, 0);
         Pool({ pcCdo, pcScanned });
+        PutP(lp, kPcPtr, 0);
+        check("SCAN: ...also when the local player has no controller yet", FindStealthMeter(c) == FR_OK && c.size() == 5 && c[1].ownerAddr == heroScanned);
+        PutP(lp, kPcPtr, pc);
         PutP(world, kOgi, 0);
         check("SCAN ⭐: the live controller's pawn, not the class default's", FindStealthMeter(c) == FR_OK && c.size() == 5 && c[1].ownerAddr == heroScanned);
         const uintptr_t camScanned = Obj(cDcc, "BP_FreeCam_C_7");
