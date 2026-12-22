@@ -882,6 +882,30 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(edel_target_test)
     target_link_libraries(edel_target_test PRIVATE ue5_testcore)
 
+    # ---- land_handoff_test: one copy of the dumper taking over from another (Land.cpp) -----------------------------
+    # The test #includes Land.cpp: the hand-off state, the copies taken over and the start lock are file statics. The
+    # other copies are landcopy_fixture.dll loaded under several names; it stays uninstrumented under ASan. /EHa as the
+    # DLL compiles Land.cpp.
+    add_executable(land_handoff_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/land_handoff_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET land_handoff_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(land_handoff_test PRIVATE /utf-8 /W3 /EHa /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(land_handoff_test)
+    target_link_libraries(land_handoff_test PRIVATE ue5_testcore)
+    add_library(landcopy_fixture MODULE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/landcopy_fixture.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/landcopy_fixture.rc)
+    if(MSVC)
+        target_compile_options(landcopy_fixture PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8 /GS->)
+        target_link_options(landcopy_fixture PRIVATE /NOENTRY)
+    endif()
+    add_dependencies(land_handoff_test landcopy_fixture)
+
     # ---- dll_core_test: the FIRST test target that compiles the DLL's core --------------
     #
     # ⭐ WHY THIS EXISTS. Until now NO test target compiled Aura.cpp, Ubel.cpp, Genau.cpp,

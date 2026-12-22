@@ -1381,6 +1381,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # land_handoff_test #includes Land.cpp and lets one copy of the dumper take over from others in this process: small
+    # DLLs that stand in for them, loaded under several names.
+    if (-not (Invoke-CppSelfTest -TargetName "land_handoff_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # dll_core_test is the heavyweight sibling of dll_helpers_test: it #includes Macht /
     # Serie / Ubel / Radar / Denken / Flamme / Aura / Genau -- ~23,000 lines that NO test
     # target compiled before -- and drives them against a fake FUObjectArray built in the
