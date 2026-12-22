@@ -47,11 +47,13 @@
 #include <json.hpp>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>   // [LIVEFUNCS-STEP2] the arm-capture worker
 #include <cstdlib>   // malloc/free for by-value FString INPUT-param buffers
 #include <cstring>
 #include <optional>   // TeardownCount, held across the cleanup
 #include <sstream>
+#include <stdexcept>
 #include <unordered_set>   // widget-base set for pe_profile_get is_widget classification
 #include <vector>
 
@@ -2446,6 +2448,20 @@ Ubel::SnapDecodeCtx LiveSnapDecodeCtx() {
     return c;
 }
 
+// A request asked for something its own words rule out; the text is the reply's.
+struct BadRequest : std::runtime_error { using std::runtime_error::runtime_error; };
+
+// The whole number under `key`, or `def` without one. json::value cuts a number to the type it is read as, so 2^32
+// would be slot 0: one that is not a whole number, or does not fit, is refused by name instead.
+int32_t IntOf(const json& j, const char* key, int32_t def) {
+    const auto it = j.find(key);
+    if (it == j.end() || !it->is_number()) return j.value(key, def);   // of another kind: json's own refusal
+    const double d = it->get<double>();   // exact for every int32, and far outside for what does not fit
+    if (d < INT32_MIN || d > INT32_MAX || d != std::floor(d))
+        throw BadRequest(std::string(key) + ": " + it->dump() + " is not a whole number that fits in 32 bits");
+    return static_cast<int32_t>(d);
+}
+
 constexpr size_t kSnapPageBytes = 1u << 20;   // a reply line stays small enough to pool no buffers
 
 }  // namespace
@@ -2468,7 +2484,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
     std::string cmd;
 
     try {
-        id  = request.value("id", 0);
+        id  = IntOf(request, "id", 0);
         cmd = request.value("cmd", "");
         // [PIPE-PER-PROCESS-2026-11-06] A request a client marks "background" (the MCP server marks every
         // one) walks GObjects on at most half of the free worker budget, so the user's own walk in the UI is never
@@ -2507,17 +2523,18 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             const std::vector<std::string>& holds;
             uint64_t caller;
             bool invoke;   // an invoke_function of the debug camera's own functions (Voll::HoldsChangedBy)
+            std::vector<bool> before;   // what was on when the command came; one that cannot be read counts as on
             int  throwing = std::uncaught_exceptions();
             ~HoldRecorder() {
-                for (const auto& h : holds) {
+                for (size_t i = 0; i < holds.size(); ++i) {
+                    const std::string& h = holds[i];
                     try {
                         uint64_t sender = 0;
                         uint64_t joinedBy = 0;
                         if (HoldActive(h)) {
                             // A command that threw -- a value of the wrong kind, before it changed anything -- takes
-                            // nothing from the holder.
-                            if (std::uncaught_exceptions() > throwing
-                                && Voll::Holds().Owner(h) != Voll::kHoldOwnerNone) continue;
+                            // nothing from the holder, nor what was on and nobody's: the user's, turned on in the game.
+                            if (std::uncaught_exceptions() > throwing && before[i]) continue;
                             // [D2-3-INVOKE] The camera came on by this command's toggle, which a foreground client
                             // joined while it was pending: the joiner was told it was its own, so it holds it. Only
                             // set_debug_camera's toggles carry a join: an invoke sends none, and consuming one left
@@ -2540,7 +2557,20 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     }
                 }
             }
-        } holdRecorder{holds, conn->ownerKey, cmd == Renge::CMD_INVOKE_FUNCTION};
+        };
+        std::vector<bool> onBefore;
+        for (const auto& h : holds) {
+            bool on = true;
+            try { on = HoldActive(h); } catch (...) {}
+            onBefore.push_back(on);
+        }
+        const HoldRecorder holdRecorder{holds, conn->ownerKey, cmd == Renge::CMD_INVOKE_FUNCTION, std::move(onBefore)};
+        // [REFUSED-FORCE-TAKES-OWNER-2026-12-22] A setter that refused left the hold as it was, so its holder stays:
+        // recorded as the caller's, the user's hold would go when that caller leaves. A failed first write
+        // (`kept`, where the setter has one) keeps the new value and tries again, so that hold is the caller's.
+        auto refusedChangesNothing = [&holds](int32_t code, int32_t kept = 0) {
+            if (code < 0 && code != kept) holds.clear();
+        };
 
         if (cmd == Renge::CMD_INIT) {
             extern uint32_t g_cachedUEVersion;
@@ -2592,7 +2622,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             extern const char* g_cachedPublisherThumbprint;
             extern char        g_cachedPeHash[17];
 
-            int     newVersion = request.value("version", 0);
+            int     newVersion = IntOf(request, "version", 0);
             bool    persist    = request.value("persist", true);
 
             // Defensive bounds, plus 0 (clear) — Grimoire::UeVersionOverrideAccepted says why.
@@ -2758,7 +2788,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         if (cmd == Renge::CMD_SET_INVOKE_TIMEOUT) {
             extern char g_cachedPeHash[17];
 
-            int  timeoutMs = request.value("timeout_ms", 0);
+            int  timeoutMs = IntOf(request, "timeout_ms", 0);
             bool persist   = request.value("persist", true);
 
             // Defensive bounds — match Stark's clamp band, but allow 0 to clear.
@@ -2809,8 +2839,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_GET_OBJECT_LIST) {
-            int offset = request.value("offset", 0);
-            int limit  = request.value("limit", 200);
+            int offset = IntOf(request, "offset", 0);
+            int limit  = IntOf(request, "limit", 200);
             int total  = Aura::GetCount();
             if (offset < 0) offset = 0;
             // Opt-in per-object full path (Ubel::GetFullName). Gated behind
@@ -2878,9 +2908,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_SNAPSHOT_CHUNK) {
-            int  offset   = request.value("offset", 0);
-            int  limit    = request.value("limit", 100);
-            int  arrayCap = request.value("array_cap", 256);
+            int  offset   = IntOf(request, "offset", 0);
+            int  limit    = IntOf(request, "limit", 100);
+            int  arrayCap = IntOf(request, "array_cap", 256);
             bool gameOnly = request.value("game_only", true);
             // Native-C (opt-in): also capture each object's unmanaged-hole
             // guesses as synthetic "<raw@0xNN>" fields (normalized canonical type).
@@ -3016,7 +3046,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_SEARCH_OBJECTS) {
             std::string query = request.value("query", "");
-            int limit = request.value("limit", 200);
+            int limit = IntOf(request, "limit", 200);
             // Opt-in: hide the reflection/type layer so a global keyword search returns
             // only live gameplay instances (mirrors the Object Tree "Instances only" toggle).
             bool instancesOnly = request.value("instances_only", false);
@@ -3380,7 +3410,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_READ_MEM) {
             std::string addrStr = request.value("addr", "");
-            int size = request.value("size", 256);
+            int size = IntOf(request, "size", 256);
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
             if (size <= 0 || size > 65536) return Renge::MakeError(id, "Invalid size").dump();
 
@@ -3495,8 +3525,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             uintptr_t classAddr = 0;
             if (!classAddrStr.empty() && !Renge::TryStrToAddr(classAddrStr, classAddr))
                 return Renge::MakeError(id, "Invalid class_addr (not a hex number): " + classAddrStr).dump();
-            int32_t arrayLimit = request.value("array_limit", 64);
-            int32_t previewLimit = request.value("preview_limit", 2);
+            int32_t arrayLimit = IntOf(request, "array_limit", 64);
+            int32_t previewLimit = IntOf(request, "preview_limit", 2);
             bool fillGaps = request.value("fill_gaps", false);
             bool lean = request.value("lean", false);
 
@@ -3522,8 +3552,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 return Renge::MakeError(id, "Missing or non-array 'items'").dump();
             }
             // Per-batch defaults; each item may override.
-            int32_t defArrayLimit   = request.value("array_limit", 64);
-            int32_t defPreviewLimit = request.value("preview_limit", 2);
+            int32_t defArrayLimit   = IntOf(request, "array_limit", 64);
+            int32_t defPreviewLimit = IntOf(request, "preview_limit", 2);
             bool    defFillGaps     = request.value("fill_gaps", false);
             bool    defLean         = request.value("lean", false);
 
@@ -3575,13 +3605,13 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 return Renge::MakeError(id, "missing 'addr'").dump();
             uintptr_t addr = Renge::StrToAddr(addrStr);
 
-            int32_t fieldOffset = request.value("field_offset", 0);
+            int32_t fieldOffset = IntOf(request, "field_offset", 0);
             std::string innerAddrStr = request.value("inner_addr", "");
             uintptr_t innerAddr = innerAddrStr.empty() ? 0 : Renge::StrToAddr(innerAddrStr);
             std::string innerType = request.value("inner_type", "");
-            int32_t elemSize = request.value("elem_size", 0);
-            int32_t offset = request.value("offset", 0);
-            int32_t limit = request.value("limit", 64);
+            int32_t elemSize = IntOf(request, "elem_size", 0);
+            int32_t offset = IntOf(request, "offset", 0);
+            int32_t limit = IntOf(request, "limit", 64);
 
             // [W5-STRARRAY-ELEMENTS] A string inner is a 16-byte header per element, not a scalar:
             // ReadArrayElements would publish the header's bytes as the value. The Live Walker fetches
@@ -3784,7 +3814,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["level_offset"] = persistentLevelOffset;
 
             json actors = json::array();
-            int actorLimit = request.value("limit", 200);
+            int actorLimit = IntOf(request, "limit", 200);
 
             // === The actor list is DERIVED from Outer, not read from ULevel::Actors ===
             //
@@ -3873,7 +3903,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string className = request.value("class_name", "");
             std::string nameFilter = request.value("name_filter", "");
             bool exactMatch = request.value("exact_match", false);
-            int limit = request.value("limit", 500);
+            int limit = IntOf(request, "limit", 500);
             // Clamp the configurable cap: <1 would return nothing; the 50000 ceiling
             // bounds a pathological broad search to a ~6-9MB single payload (the scan
             // walks all of GObjects either way; this only bounds the returned list).
@@ -3970,7 +4000,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         if (cmd == Renge::CMD_SEARCH_PROPERTIES) {
             std::string query = request.value("query", "");
             bool gameOnly = request.value("game_only", true);
-            int limit = request.value("limit", 200);
+            int limit = IntOf(request, "limit", 200);
             // Clamp the configurable cap, same ceiling and same reason as
             // CMD_FIND_INSTANCES above: <1 would return nothing, and 50000 bounds a
             // pathological broad query to one sane payload. The class walk is exhaustive
@@ -4103,7 +4133,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             }
 
             bool gameOnly = request.value("game_only", true);
-            int limit = std::clamp(request.value("limit", 200), 1, 50000);   // per query; search_properties' own range
+            int limit = std::clamp(IntOf(request, "limit", 200), 1, 50000);   // per query; search_properties' own range
 
             std::vector<std::string> typeFilter;
             if (request.contains("types") && request["types"].is_array()) {
@@ -4193,7 +4223,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string valStr = request.value("value", "");
             std::string val2Str = request.value("value2", "");
             bool gameOnly = request.value("game_only", true);
-            int  maxResults = (std::max)(1, request.value("max_results", 50000));
+            int  maxResults = (std::max)(1, IntOf(request, "max_results", 50000));
             // Displayed-integer rounding mode: Float/Double values are reduced to
             // the integer the game shows before comparing; integer types only
             // consult it to coerce a fractional target/bound. Default Round
@@ -4220,12 +4250,12 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // first so truncated results keep the newest instances (the UI couples
             // newest_first on by default with native_c).
             bool nativeC     = request.value("native_c", false);
-            int32_t nativeAlign = request.value("native_align", 4);
+            int32_t nativeAlign = IntOf(request, "native_align", 4);
             bool newestFirst = request.value("newest_first", false);
             // User-adjustable scan deadline (Value Search "Timeout" slider, 10-60s).
             // Default 15000ms. Clamp to a sane band so a malformed request can't
             // hang the scan thread forever or starve it below a useful budget.
-            int32_t deadlineMs = request.value("deadline_ms", 15000);
+            int32_t deadlineMs = IntOf(request, "deadline_ms", 15000);
             if (deadlineMs < 1000)   deadlineMs = 1000;
             if (deadlineMs > 300000) deadlineMs = 300000;
             // "Auto detect Engine/System noise" pre-filter (opt-in, default off):
@@ -4330,7 +4360,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // in scan order. The UI pages / filters / sorts via the separate
             // query_candidates command (server-side over the full set), so the
             // reply's size follows page_size, not the candidate count.
-            int pageSize = request.value("page_size", 1000);
+            int pageSize = IntOf(request, "page_size", 1000);
             if (pageSize < 0) pageSize = 0;
             json candidates = json::array();
             int totalCount = 0;
@@ -4395,7 +4425,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Like begin, refine returns `total` (surviving count) + only
             // the FIRST PAGE in scan order; the UI re-pages/filters/sorts via
             // query_candidates over the pruned set.
-            int pageSize = request.value("page_size", 1000);
+            int pageSize = IntOf(request, "page_size", 1000);
             if (pageSize < 0) pageSize = 0;
             int totalCount = 0;
             Radar::DataType dtCaptured = Radar::DataType::Int32;
@@ -4548,8 +4578,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (sessionId == 0) {
                 return Renge::MakeError(id, "Missing or zero session_id").dump();
             }
-            int offset = request.value("offset", 0);
-            int limit  = request.value("limit", 1000);
+            int offset = IntOf(request, "offset", 0);
+            int limit  = IntOf(request, "limit", 1000);
             std::string filter     = request.value("filter", "");
             std::string sortKeyStr = request.value("sort_key", "");
             bool sortDesc = request.value("sort_desc", false);
@@ -4602,8 +4632,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // of OBJECT-level candidates (nested per-slot matches). ===
         if (cmd == Renge::CMD_BEGIN_GROUP_SCAN) {
             bool gameOnly  = request.value("game_only", true);
-            int  maxResults = (std::max)(1, request.value("max_results", 50000));
-            int  pageSize   = request.value("page_size", 1000);
+            int  maxResults = (std::max)(1, IntOf(request, "max_results", 50000));
+            int  pageSize   = IntOf(request, "page_size", 1000);
             // Opt-in deep mode: also treat each numeric container / struct-array
             // element as its own block so a group hidden in a deeply-nested array
             // (e.g. ...WeaponTuneList[0].Tunes[N]) is found.
@@ -4620,7 +4650,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             bool newestFirst = request.value("newest_first", false);
             // User-adjustable scan deadline (Value Search "Timeout" slider, 10-60s).
             // Default 15000ms; clamped to the same band as begin_value_scan.
-            int32_t deadlineMs = request.value("deadline_ms", 15000);
+            int32_t deadlineMs = IntOf(request, "deadline_ms", 15000);
             if (deadlineMs < 1000)   deadlineMs = 1000;
             if (deadlineMs > 300000) deadlineMs = 300000;
             if (pageSize < 0) pageSize = 0;
@@ -4692,7 +4722,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Opt-in leaf budget per slot. Clamped, not trusted: too small silently hides
             // a derived class's own fields (a fixed 8 does exactly that), too large
             // is a memory footgun on a 500-field object x 4 slots x every candidate.
-            int perSlotCap = request.value("per_slot_cap", Orden::kDefaultPerSlotCap);
+            int perSlotCap = IntOf(request, "per_slot_cap", Orden::kDefaultPerSlotCap);
             if (perSlotCap < 8)    perSlotCap = 8;
             if (perSlotCap > 4096) perSlotCap = 4096;
             auto scanResult = Aura::ScanForValueGroup(slots, gameOnly, maxResults, deep, crossObject, nativeC, newestFirst, deadlineMs, autoSkipNoise, perSlotCap);
@@ -4763,7 +4793,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 return Renge::MakeError(id, "refine_group_scan requires a 'values' array").dump();
             }
             const auto& valuesJson = request["values"];
-            int pageSize = request.value("page_size", 1000);
+            int pageSize = IntOf(request, "page_size", 1000);
             if (pageSize < 0) pageSize = 0;
 
             json candidates = json::array();
@@ -4893,8 +4923,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (sessionId == 0) {
                 return Renge::MakeError(id, "Missing or zero session_id").dump();
             }
-            int offset = request.value("offset", 0);
-            int limit  = request.value("limit", 1000);
+            int offset = IntOf(request, "offset", 0);
+            int limit  = IntOf(request, "limit", 1000);
             std::string filter     = request.value("filter", "");
             std::string sortKeyStr = request.value("sort_key", "");
             bool sortDesc = request.value("sort_desc", false);
@@ -4964,12 +4994,12 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 || instanceAddr == 0) {
                 return Renge::MakeError(id, "Missing or malformed instance_addr").dump();
             }
-            const int slotIndex = request.value("slot_index", -1);
+            const int slotIndex = IntOf(request, "slot_index", -1);
             if (slotIndex < 0) {
                 return Renge::MakeError(id, "Missing or negative slot_index").dump();
             }
-            int offset = request.value("offset", 0);
-            int limit  = request.value("limit", kGroupSlotLeafMaxRows);
+            int offset = IntOf(request, "offset", 0);
+            int limit  = IntOf(request, "limit", kGroupSlotLeafMaxRows);
             if (offset < 0) offset = 0;
             if (limit  < 0) limit  = 0;
             if (limit > kGroupSlotLeafMaxRows) limit = kGroupSlotLeafMaxRows;
@@ -5085,7 +5115,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // === list_classes: List all UClass objects (optionally game-only) ===
         if (cmd == Renge::CMD_LIST_CLASSES) {
             bool gameOnly = request.value("game_only", true);
-            int limit = request.value("limit", 5000);
+            int limit = IntOf(request, "limit", 5000);
             // Same clamp and ceiling as CMD_FIND_INSTANCES / CMD_SEARCH_PROPERTIES: <1 returns
             // nothing, 50000 bounds one payload. The walk runs to the end of GObjects either way
             // (CLASSTOTAL) — this bounds only row materialization. [CLASSCAP]
@@ -5131,7 +5161,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // full param data on demand. ===
         if (cmd == Renge::CMD_LIST_ALL_FUNCTIONS) {
             bool gameOnly = request.value("game_only", true);
-            int limit = (std::max)(1, request.value("limit", 100000));
+            int limit = (std::max)(1, IntOf(request, "limit", 100000));
 
             auto enumResult = Aura::EnumerateAllFunctions(gameOnly, limit);
 
@@ -5580,7 +5610,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // Tier 1 (our own dispatch cost) + Tier 2 (Win32 process facts). Read
         // only; safe to poll. See Sense.h for why this exists.
         if (cmd == Renge::CMD_GET_DIAGNOSTICS) {
-            int limit = request.value("limit", 25);
+            int limit = IntOf(request, "limit", 25);
             if (limit < 0) limit = 0;
 
             json data;
@@ -5687,7 +5717,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_PE_PROFILE_GET) {
-            int limit = request.value("limit", 200);
+            int limit = IntOf(request, "limit", 200);
             // [LIVEFUNCS-HIDE-PERFRAME] Opt-in: leave out the functions that fire every frame through the recording,
             // BEFORE the limit, so their rows go to the low-count functions instead of being cut after them.
             bool skipPerFrame = request.value("skip_per_frame", false);
@@ -6294,8 +6324,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // recursive descent. Only run it when the shallow scan found
                 // nothing AND the caller opted in via container_depth > 1, so
                 // the common (fast) case is never slowed.
-                int containerDepth = request.value("container_depth", 1);
-                int containerElemCap = request.value("container_elem_cap", 256);
+                int containerDepth = IntOf(request, "container_depth", 1);
+                int containerElemCap = IntOf(request, "container_elem_cap", 256);
                 bool deepRan = false;
                 if (containerMatches.empty() && containerDepth > 1) {
                     Aura::ContainerScanStats deepStats;
@@ -6390,7 +6420,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string addrStr = request.value("addr", "");
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
             uintptr_t target = Renge::StrToAddr(addrStr);
-            int32_t maxResults = request.value("max_results", 32);
+            int32_t maxResults = IntOf(request, "max_results", 32);
 
             Aura::ContainerScanStats stats;
             auto refs = Aura::FindReferencesToUObject(target, maxResults, &stats);
@@ -6442,7 +6472,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             uintptr_t target = 0;
             if (!Renge::TryStrToAddr(addrStr, target) || !target)
                 return Renge::MakeError(id, "Invalid addr").dump();
-            int32_t maxResults = request.value("max_results", 128);
+            int32_t maxResults = IntOf(request, "max_results", 128);
 
             Aura::RelatedObjectsStats stops;   // [W4-RELATED-STOPS]
             auto rels = Aura::GetRelatedObjects(target, maxResults, &stops);
@@ -6473,7 +6503,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // Pawn, score the player's outgoing object-pointer fields, and return a
         // ranked candidate list (best-first) the UI feeds into the Related panel.
         if (cmd == Renge::CMD_GET_CURRENT_TARGET) {
-            int32_t maxCandidates = request.value("max_candidates", 8);
+            int32_t maxCandidates = IntOf(request, "max_candidates", 8);
             Edel::CurrentTargetResult tr = Edel::DetectCurrentTarget(maxCandidates);
 
             json arr = json::array();
@@ -6533,7 +6563,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (!Renge::TryStrToAddr(targetStr, targetAddr) || !targetAddr)
                 return Renge::MakeError(id, "Invalid target address").dump();
 
-            int32_t maxDepth = request.value("max_depth", 5);
+            int32_t maxDepth = IntOf(request, "max_depth", 5);
 
             // --- Resolve the BFS root. Default is the live UWorld (GWorld);
             //     root_kind="engine" roots the SAME forward BFS at the live
@@ -6612,8 +6642,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                         // caller opted in via container_depth > 1, so the common
                         // (fast) path is never slowed. Attributes the value to its
                         // owning UObject so the path search has a reachable target.
-                        int containerDepth   = request.value("container_depth", 1);
-                        int containerElemCap = request.value("container_elem_cap", 256);
+                        int containerDepth   = IntOf(request, "container_depth", 1);
+                        int containerElemCap = IntOf(request, "container_elem_cap", 256);
                         if (containerDepth > 1) {
                             Aura::ContainerScanStats dstats;
                             auto dms = Aura::FindInContainersDeep(targetAddr, 1, containerDepth,
@@ -6685,7 +6715,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (addrStr.empty()) return Renge::MakeError(id, "Missing prop_addr").dump();
             uintptr_t propAddr = Renge::StrToAddr(addrStr);
             bool    gameOnly   = request.value("game_only", true);
-            int32_t maxResults = request.value("max_results", 200);
+            int32_t maxResults = IntOf(request, "max_results", 200);
 
             auto res = Aura::FindPropertyXrefs(propAddr, gameOnly, maxResults);
 
@@ -6732,7 +6762,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (addrStr.empty()) return Renge::MakeError(id, "Missing class_addr").dump();
             uintptr_t classAddr = Renge::StrToAddr(addrStr);
             bool    gameOnly   = request.value("game_only", true);
-            int32_t maxResults = request.value("max_results", 200);
+            int32_t maxResults = IntOf(request, "max_results", 200);
 
             auto res = Aura::FindFunctionsByClassParam(classAddr, gameOnly, maxResults);
 
@@ -6836,7 +6866,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
 
             uintptr_t addr = Renge::StrToAddr(addrStr);
-            int fieldOffset = request.value("field_offset", 0);
+            int fieldOffset = IntOf(request, "field_offset", 0);
 
             extern uintptr_t g_cachedGObjects;
             uintptr_t moduleBase = Macht::GetModuleBase(nullptr);
@@ -6949,8 +6979,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         //     reconstructed samples resolve real UObject names; force:true dry-runs packed
         //     mode against a game even when normal detection chose a direct layout. ===
         if (cmd == Renge::CMD_SET_PACKED_CONSTS) {
-            int  alignBits = request.value("align_bits", 0);   // <=0 => leave unchanged
-            int  serialOff = request.value("serial_off", -1);  // <0  => leave unchanged
+            int  alignBits = IntOf(request, "align_bits", 0);   // <=0 => leave unchanged
+            int  serialOff = IntOf(request, "serial_off", -1);  // <0  => leave unchanged
             bool force     = request.value("force", false);
 
             // ptr_mask_bits may arrive as a hex string ("0x3FFF") or a number; 0 => unchanged.
@@ -7046,8 +7076,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_WATCH) {
             std::string addrStr = request.value("addr", "");
-            int size = request.value("size", 4);
-            int interval = request.value("interval_ms", 500);
+            int size = IntOf(request, "size", 4);
+            int interval = IntOf(request, "interval_ms", 500);
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
             if (size <= 0 || size > 65536) return Renge::MakeError(id, "Invalid size (1-65536)").dump();
             if (interval < Grimoire::PIPE_WATCH_INTERVAL_MIN_MS) interval = Grimoire::PIPE_WATCH_INTERVAL_MIN_MS;
@@ -7443,8 +7473,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
 
             uintptr_t addr = Renge::StrToAddr(addrStr);
-            int32_t offset = request.value("offset", 0);
-            int32_t limit  = request.value("limit", 64);
+            int32_t offset = IntOf(request, "offset", 0);
+            int32_t limit  = IntOf(request, "limit", 64);
 
             auto result = Ubel::WalkDataTableRows(addr, offset, limit);
 
@@ -7486,7 +7516,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string funcName    = request.value("func_name", "");
             std::string instAddrStr = request.value("instance_addr", "");
             std::string paramsHex   = request.value("params_hex", "");
-            int parmsSize           = request.value("parms_size", 0);
+            int parmsSize           = IntOf(request, "parms_size", 0);
             // direct_call: caller has asserted the function is safe to invoke
             // off-thread (FUNC_Native|FUNC_Static — e.g. KismetMathLibrary
             // helpers). Bypasses GameThreadDispatch so the call works on idle
@@ -7710,7 +7740,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             try {
             if (request.contains("str_params") && request["str_params"].is_array()) {
                 for (const auto& sp : request["str_params"]) {
-                    int off  = sp.value("off", -1);
+                    int off  = IntOf(sp, "off", -1);
                     bool wide = sp.value("wide", true);
                     std::string text = sp.value("text", "");
                     // Bounds: the whole 16-byte FString struct must fit.
@@ -8024,6 +8054,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             double z = request.value("z", 0.0);
             Sein::Info("PIPE:cmd", "set_gravity_direction: (%.3f, %.3f, %.3f)", x, y, z);
             int32_t state = Laufen::SetGravityDirection(x, y, z);   // (0,0,0) = off
+            refusedChangesNothing(state, Laufen::MR_ERR_WRITE);
             Laufen::GravDirInfo info{};
             Laufen::GetGravityDirection(info);
             json data;
@@ -8061,6 +8092,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             Sein::Info("PIPE:cmd", "set_movement_multiplier: knob=%s mult=%.3f",
                        knob.c_str(), mult);
             int32_t state = Laufen::SetMultiplier(kid, mult);
+            refusedChangesNothing(state, Laufen::MR_ERR_WRITE);
             Laufen::KnobInfo info{};
             Laufen::GetKnob(kid, info);
             json data;
@@ -8131,6 +8163,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 Sein::Info("PIPE:cmd", "set_time_dilation: target=%s value=%.4f",
                            target.c_str(), value);
                 int32_t state = Hemmung::SetDilation(tid, value);
+                refusedChangesNothing(state, Hemmung::TR_ERR_WRITE);
                 Hemmung::DilationInfo info{};
                 Hemmung::GetDilation(tid, info);
                 json data;
@@ -8194,6 +8227,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 Sein::Info("PIPE:cmd", "force_field: class=%s field=%s kind=%s value=%.4f",
                            className.c_str(), fieldName.c_str(), kind.c_str(), value);
                 int32_t held = Solide::AddForce(className.c_str(), fieldName.c_str(), k, value);
+                refusedChangesNothing(held);
                 json data;
                 data["held"]     = (held < 0) ? 0 : held;   // live "N held" count
                 data["resolved"] = (held > 0);
@@ -8257,7 +8291,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 return Renge::MakeResponse(id, data).dump();
             }
             if (cmd == Renge::CMD_FIND_STEALTH_METER) {
-                int maxResults = request.value("max", 8);
+                int maxResults = IntOf(request, "max", 8);
                 std::vector<Solide::StealthCandidate> cands;
                 Aura::RelatedObjectsStats stops;   // [SOLIDE-RELATED-STOPS]
                 int32_t code = Solide::FindStealthMeter(cands, maxResults, &stops);
@@ -8306,7 +8340,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Nothing changed, so nothing is recorded either: the hold recorder reads `holds` as this returns, and
             // would name the refused caller as Fly's holder.
             // Read whole before anything is applied: a value of the wrong kind throws, and must change nothing either.
-            const int    preset = request.value("preset", 0);
+            const int    preset = IntOf(request, "preset", 0);
             const double speed  = request.value("speed", 0.0);
             const bool   noclip = request.value("noclip", false), enable = request.value("enable", false);
             if (request.contains("preset") && Dunste::SetPreset(preset) < 0) {
@@ -8388,15 +8422,16 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                                  : r == Schlacht::OwnerRelease::TurnOff ? "off" : "still_held";
                 return Renge::MakeResponse(id, data).dump();
             }
+            // Read whole before anything is applied: a value of the wrong kind throws, and must change nothing.
+            const int32_t count = IntOf(request, "count", 1);
+            const bool    enable = request.value("enable", false), haveEnable = request.contains("enable");
             if (request.contains("count"))
-                Schlacht::SetPierceCount(request.value("count", 1));
+                Schlacht::SetPierceCount(count);
             int32_t state = -1;
-            const bool haveEnable = request.contains("enable");
             if (haveEnable)
-                state = Schlacht::SetEnabled(request.value("enable", false), conn->ownerKey);
+                state = Schlacht::SetEnabled(enable, conn->ownerKey);
             Sein::Info("PIPE:cmd", "seethrough_set: enable=%s count=%d",
-                       haveEnable ? (request.value("enable", false) ? "1" : "0") : "-",
-                       request.contains("count") ? request.value("count", 1) : -1);
+                       haveEnable ? (enable ? "1" : "0") : "-", request.contains("count") ? count : -1);
             Schlacht::SeeThroughStatus st{};
             Schlacht::GetStatus(st, conn->ownerKey);
             json data = seeThroughStatusJson(st);
@@ -8531,7 +8566,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_TELEPORT_SAVE_MARKER) {
-            int slot = request.value("slot", -1);
+            int slot = IntOf(request, "slot", -1);
             int32_t code = Wirbel::SaveMarker(slot);
             Sein::Info("PIPE:cmd", "teleport_save_marker: slot=%d -> %d", slot, code);
             json data;
@@ -8571,7 +8606,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 code = Wirbel::RecallExplicit(p, hasRot, &tier, request.value("keep_undo", false));
                 Sein::Info("PIPE:cmd", "teleport_recall_marker: explicit -> %d", code);
             } else {
-                int slot = request.value("slot", -1);
+                int slot = IntOf(request, "slot", -1);
                 bool force = request.value("force", false);
                 code = Wirbel::RecallMarker(slot, force, &tier);
                 Sein::Info("PIPE:cmd", "teleport_recall_marker: slot=%d force=%d -> %d",
@@ -8592,7 +8627,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_TELEPORT_TO_CURSOR) {
             double zOffset = request.value("zOffset", Grimoire::TELEPORT_DEFAULT_ZOFFSET);
-            int channel = request.value("channel", 0);
+            int channel = IntOf(request, "channel", 0);
             bool fallbackCenter = request.value("fallbackCenter", true);
             Wirbel::Pose hit{};
             uint8_t tier = 0;
@@ -8666,7 +8701,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_TELEPORT_CLEAR_MARKER) {
-            int slot = request.value("slot", -1);
+            int slot = IntOf(request, "slot", -1);
             int32_t code = Wirbel::ClearMarker(slot);
             json data;
             data["code"] = code;
@@ -8759,6 +8794,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         return Renge::MakeError(id, "Unknown command: " + cmd).dump();
 
+    } catch (const BadRequest& e) {
+        return Renge::MakeError(id, e.what()).dump(-1, ' ', false, json::error_handler_t::replace);
     } catch (const std::exception& e) {
         Sein::Error("PIPE:cmd", "PipeServer: Exception in command '%s': %s", cmd.c_str(), e.what());
         // Replaced where it is not UTF-8: a Windows error's text is in the PC's own code page, and a throw from here
