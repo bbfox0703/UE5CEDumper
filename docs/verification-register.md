@@ -1251,6 +1251,19 @@ earlier copy whose mailbox cannot be served (contract 1-2, or newer than the lat
 SKIPPED and cleared magic and the CE take-over message (pinned by the same tests); three or more copies; a revival of
 the earlier copy by CE.
 
+### ✅ Copies of the dumper taking over from each other: cut short, asked again (build 3813) — closed 2026-12-22 `[LAND-HANDOFF-GAPS-2026-12-22]`
+
+DumperTest Shipping (UE 5.4), three copies injected one after the other under names of their own: 3812, 3813, 3813.
+Every check passed:
+- the second took over from the first (`second_copy_live.py --yields`, 14/14; 24,552 objects);
+- the third was shut down through `UE5_Shutdown` in the middle of its scan: it said FAILED and took nothing over, the
+  second still answered on the pipe, and the first one's mailbox was still served;
+- the third was started, shut down in its scan and started again at once: the second start joined the first, ran after
+  it, and read READY 0.98 s later; it then took over from the second, and all three mailboxes answered.
+
+**Not reached live** (land_handoff_test's): a refused hand-off, one that crashes or cannot start its thread, an old build
+whose shutdown outlasts the pass, and a copy revived beside a later one.
+
 ### 🟡 Live Funcs step 2 — what its live checks did not reach `[LIVEFUNCS-STEP2]` (items 1, 3, 4 done 2026-11-18; item 2's re-weigh on a busier game stays)
 
 Built in builds 3639-3640 (2026-10-08) and proven live on DumperTest58 (the rig 33/33, the UI walkthrough on the AOT

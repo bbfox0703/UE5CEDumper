@@ -29,6 +29,23 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (build 3813) — Several copies of the dumper in one game: fewer ways to end up with none `[LAND-HANDOFF-GAPS-2026-12-22]`
+
+A game can hold more than one copy of the DLL, a proxy in its folder and one injected later, say; the later copy takes over.
+
+- **Unticking a copy while it is still scanning no longer costs you the copy that works.** It used to go on, shut the
+  other one down, and then say READY without answering any script.
+- **Ticking it again right away works.** The new start runs as soon as the cancelled scan has ended.
+- A take-over that failed to start, or that the other copy refused, is tried again the next time the script is ticked.
+- If a copy crashes while it hands over, scripts bound to it are refused at once instead of waiting for an answer.
+- With three copies, one of them an old build: that build's scripts are no longer left without an answer when the last copy
+  takes over from the middle one, and two copies no longer answer the same script.
+- Checked live on DumperTest Shipping (UE 5.4) with three copies: all checks pass (register row of the same tag). The
+  refused, crashed and three-copy old-build cases rest on the tests.
+- Tests: `Land.cpp` has its first, `land_handoff_test`, 121 checks, also under ASan; 114 mutants, 113 detected, the last
+  changes nothing. All 16 C++ test programs and 8,875 C# (1 skipped), 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes
+  (63.9 MB, AOT).
+
 ## 2026-12-22 (build 3812) — Unticking the CE script puts the game's values back `[REENABLE-HOLDS-NO-WORKER-2026-12-22]`
 
 - **Unticking the CE script (`UE5_Shutdown`), a hand-off to a later copy of the dumper, and `UE5_StopPipeServer` now end
