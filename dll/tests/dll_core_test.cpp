@@ -4598,6 +4598,34 @@ int main() {
         gmPawn[0x44] = 0xFF;
         gmPawn[0x48] = 0x00;
 
+        // The same with the engine's own chain broken: the pawn comes from a walk of the object array, which the
+        // shutdown flag cuts for a client's scan.
+        {
+            static FakePool gmPool;
+            gmPool.Build(4);
+            const uintptr_t gmPcAt = A(gmPc);
+            memcpy(gmPool.chunks[0].data(), &gmPcAt, sizeof(gmPcAt));
+            Aura::InitWithExtendedLayout(gmPool.Addr(), FakePool::kItemSize);
+            put32(gmPcCls, Grimoire::OFF_UOBJECT_NAME, 6);       // named PlayerController, which the walk looks for
+            putP(gmWorld, 0x30, 0);
+            check("GODMODE setup: ON over a pawn only the object array gives", Solitar::SetGodMode(true) == 1 && gmPawn[0x44] == 0xFB,
+                  hex(gmPawn[0x44]));
+            Tot::RequestShutdown();
+            Solitar::Shutdown();
+            check("GODMODE ⭐: the shutdown flag does not cut the walk that finds it", gmPawn[0x44] == 0xFF, hex(gmPawn[0x44]));
+            Tot::ResetShutdown();
+            check("GODMODE setup: ON again", Solitar::SetGodMode(true) == 1);
+            Tot::RequestShutdown();
+            rc = Solitar::SetGodMode(false);
+            check("GODMODE ⭐: an OFF that lands during a shutdown puts it back too", rc == 0 && gmPawn[0x44] == 0xFF, hex(gmPawn[0x44]));
+            Tot::ResetShutdown();
+            putP(gmWorld, 0x30, A(gmGi));
+            put32(gmPcCls, Grimoire::OFF_UOBJECT_NAME, 13);
+            Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
+            gmPawn[0x44] = 0xFF;
+            gmPawn[0x48] = 0x00;
+        }
+
         std::vector<Solitar::ProtectBit> bits;
         check("GODMODE: the trainer's bits resolve", Solitar::ResolveProtectBits(bits) == Solitar::PR_OK);
         check("GODMODE: two protection bools", bits.size() == 2, std::to_string(bits.size()).c_str());

@@ -432,6 +432,63 @@ int main() {
               && mode() == 1 && collisionOn(), num(mode()));
     }
 
+    {   blk("SHUTOWED - an earlier OFF still owes the pawn its collision when the shutdown comes");
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1);
+        check("setup: collision off", waitFor([&] { return !collisionOn(); }, 40 * tick));
+        g_responsive.store(false);
+        check("setup: the disable defers its restore", Dunste::SetEnabled(false) == 0 && !collisionOn());
+        cmc[0x30] = 3;
+        Tot::RequestShutdown();              // up first, so the waiting restore ends instead of landing by itself
+        Sleep(static_cast<DWORD>(3 * pendingTick));
+        g_responsive.store(true);
+        Dunste::Shutdown();
+        check("SHUTOWED ⭐: the shutdown gives it back, and leaves the game's own mode", collisionOn() && mode() == 3, num(mode()));
+        Tot::ResetShutdown();
+        cmc[0x30] = 1;
+    }
+
+    // A queued restore stays queued when only the pipe server stops: it runs later, under a record that still says off.
+    {   blk("STALEREC - a record kept from a cut restore does not stop Noclip from taking the collision again");
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1);
+        check("setup: collision off", waitFor([&] { return !collisionOn(); }, 40 * tick));
+        g_invokeRc.store(-5);                // queued: the wait was cut
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        check("setup: left hovering, the restore queued", mode() == Grimoire::MOVE_FLYING && !collisionOn());
+        g_invokeRc.store(0);
+        Tot::ResetShutdown();
+        pawn[0x40] = static_cast<uint8_t>(pawn[0x40] | kCollisionBit);   // the queued restore ran
+        check("setup: Fly on again, still Noclip", Dunste::SetEnabled(true) == 1);
+        check("STALEREC ⭐: the pawn passes through walls again", waitFor([&] { return !collisionOn(); }, 40 * tick));
+        const size_t n = invokeCount();
+        Sleep(static_cast<DWORD>(20 * tick));
+        check("STALEREC: ...asked for once", invokeCount() == n, num(static_cast<long long>(invokeCount() - n)));
+        check("STALEREC: OFF puts it back", Dunste::SetEnabled(false) == 0 && collisionOn() && mode() == 1);
+    }
+
+    // What a hand-off leaves when the collision could not come back: the later copy finds the pawn hovering, and has no
+    // record of it.
+    {   blk("TAKEOVER - a pawn found flying with no collision, and no record, is one a dumper left: it gets both back");
+        Dunste::SetNoclip(false);
+        cmc[0x30] = Grimoire::MOVE_FLYING;
+        pawn[0x40] = static_cast<uint8_t>(pawn[0x40] & ~kCollisionBit);
+        g_responsive.store(false);           // so that only the OFF can be what restores it
+        check("setup: Fly on, Noclip off", Dunste::SetEnabled(true) == 1);
+        Sleep(static_cast<DWORD>(5 * tick));
+        g_responsive.store(true);
+        check("TAKEOVER ⭐: OFF does not drop it through the level", Dunste::SetEnabled(false) == 0 && mode() == 1 && collisionOn(),
+              num(mode()));
+        // Control: a walking pawn the game itself gave no collision is the game's own.
+        pawn[0x40] = static_cast<uint8_t>(pawn[0x40] & ~kCollisionBit);
+        const size_t n = invokeCount();
+        check("TAKEOVER control: Fly on and off over a walking pawn without collision", Dunste::SetEnabled(true) == 1);
+        Sleep(static_cast<DWORD>(20 * tick));
+        check("TAKEOVER control ⭐: ...leaves its collision as the game had it", Dunste::SetEnabled(false) == 0 && !collisionOn()
+              && invokeCount() == n);
+        pawn[0x40] = 0xFF;
+        Dunste::SetNoclip(true);
+    }
+
     Dunste::StopWorker();
     printf("\n%d checks, %d failure(s)\n", g_pass + g_fail, g_fail);
     return g_fail == 0 ? 0 : 1;

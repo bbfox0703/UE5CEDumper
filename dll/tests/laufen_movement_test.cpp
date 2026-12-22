@@ -1159,6 +1159,13 @@ int main() {
         check("RELEASE ⭐: the shutdown flag does not cut the walk that finds it", GetF(cmcScanned, kWalk) == 700.0f,
               num(GetF(cmcScanned, kWalk)));
         Tot::ResetShutdown();
+        check("setup: held again", SetMultiplier(W, 2.0) == 1 && SetGravityDirection(1, 0, 0) == 1);
+        Tot::RequestShutdown();
+        check("RELEASE ⭐: a Reset that lands during a shutdown puts it back too",
+              ResetKnob(W) == MR_OK && GetF(cmcScanned, kWalk) == 700.0f, num(GetF(cmcScanned, kWalk)));
+        check("RELEASE ⭐: ...the gravity direction as well", ResetGravityDirection() == MR_OK && dirIs(cmcScanned, 0, 0, -1),
+              dirStr(cmcScanned));
+        Tot::ResetShutdown();
         PutP(world, kOgi, gi);
 
         check("setup: held", SetMultiplier(W, 2.0) == 1);

@@ -1008,6 +1008,11 @@ int main() {
               GetF(wsScanned, kTimeDil) == 1.0f && GetF(heroScanned, kCustomTd) == 1.0f,
               num(GetF(wsScanned, kTimeDil)) + " / " + num(GetF(heroScanned, kCustomTd)));
         Tot::ResetShutdown();
+        check("setup: held again", SetDilation(G, 0.25) == 1);
+        Tot::RequestShutdown();
+        check("RELEASE ⭐: a Reset that lands during a shutdown puts it back too",
+              ResetDilation(G) == TR_OK && GetF(wsScanned, kTimeDil) == 1.0f, num(GetF(wsScanned, kTimeDil)));
+        Tot::ResetShutdown();
         PutP(level, kWsPtr, ws);
         PutP(world, kOgi, gi);
 
@@ -1028,6 +1033,11 @@ int main() {
         const auto t0 = std::chrono::steady_clock::now();
         Shutdown();
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        const auto t1 = std::chrono::steady_clock::now();
+        const bool may = Routine::MayRestoreAtShutdown("Second");
+        const auto ms2 = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
+        check("RELEASE ⭐: the wait is the shutdown's, not each module's: the next one is answered at once", !may && ms2 < 200,
+              num(static_cast<double>(ms2)));
         g_initInProgress.store(false);
         GetSnapshot(s);
         check("RELEASE ⭐: one that does not end is not waited for long; nothing is written, the hold ends, and the log says so",
