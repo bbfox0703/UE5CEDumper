@@ -445,6 +445,19 @@ int main() {
         check("SHUTOWED ⭐: the shutdown gives it back, and leaves the game's own mode", collisionOn() && mode() == 3, num(mode()));
         Tot::ResetShutdown();
         cmc[0x30] = 1;
+
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1);
+        check("setup: collision off", waitFor([&] { return !collisionOn(); }, 40 * tick));
+        g_responsive.store(false);
+        check("setup: the disable defers its restore", Dunste::SetEnabled(false) == 0 && !collisionOn());
+        Tot::RequestShutdown();
+        Dunste::Shutdown();                  // at once: the waiting restore has not seen the flag
+        Tot::ResetShutdown();
+        g_responsive.store(true);
+        const size_t n = invokeCount();
+        Sleep(static_cast<DWORD>(4 * pendingTick));
+        check("SHUTOWED ⭐: the waiting restore is joined, not left running past the shutdown", invokeCount() == n && !collisionOn());
+        check("SHUTOWED: the next OFF gives the collision back", Dunste::SetEnabled(false) == 0 && collisionOn());
     }
 
     // A queued restore stays queued when only the pipe server stops: it runs later, under a record that still says off.
@@ -544,6 +557,12 @@ int main() {
         Sleep(static_cast<DWORD>(20 * tick));
         check("TAKEOVER control ⭐: ...leaves its collision as the game had it", !collisionOn() && invokeCount() == n);
         check("TAKEOVER control: off", Dunste::SetEnabled(false) == 0 && !collisionOn());
+        cmc[0x30] = Grimoire::MOVE_FLYING;   // flying with its collision: a bird
+        pawn[0x40] = 0xFF;
+        Dunste::ExpectLeftover();
+        check("TAKEOVER control ⭐: a pawn that flies and collides is left flying", Dunste::SetEnabled(false) == 0
+              && mode() == Grimoire::MOVE_FLYING, num(mode()));
+        pawn[0x40] = static_cast<uint8_t>(pawn[0x40] & ~kCollisionBit);
         cmc[0x30] = 1;                       // walking, and without collision by the game's own doing
         Dunste::ExpectLeftover();
         check("TAKEOVER control: Fly on over a walking one, twice", Dunste::SetEnabled(true) == 1 && Dunste::SetEnabled(true) == 1);

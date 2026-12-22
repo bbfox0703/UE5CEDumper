@@ -990,6 +990,7 @@ int main() {
         check("RELEASE ⭐: nothing is listed as held", !s.dils[G].active && !s.dils[P].active && s.dils[G].value == 1.0);
         Shutdown();
         check("RELEASE: a second call is harmless", GetF(ws, kTimeDil) == 0.8f);
+        Sleep(3 * Grimoire::TIME_REASSERT_MS);   // long enough for a worker nobody joined to end by itself
         Tot::ResetShutdown();
         check("RELEASE ⭐: after a restart a Set takes the natural value as its base, not the forced one",
               SetDilation(G, 0.25) == 1 && (GetSnapshot(s), std::fabs(s.dils[G].base - 0.8) < 1e-6), num(s.dils[G].base));

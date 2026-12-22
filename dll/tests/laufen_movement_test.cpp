@@ -1145,6 +1145,7 @@ int main() {
               !s.knobs[W].active && !s.knobs[GR].active && !s.knobs[J].active && !s.gravDir.active && s.knobs[W].multiplier == 1.0);
         Shutdown();
         check("RELEASE: a second call is harmless", GetF(cmc, kWalk) == 600.0f);
+        Sleep(3 * Grimoire::MOVE_REASSERT_MS);   // long enough for a worker nobody joined to end by itself
         Tot::ResetShutdown();
         check("RELEASE ⭐: after a restart 2x is twice the natural speed, not twice the forced one",
               SetMultiplier(W, 2.0) == 1 && GetF(cmc, kWalk) == 1200.0f, num(GetF(cmc, kWalk)));
