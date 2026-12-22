@@ -149,7 +149,12 @@ bool IsActive();
 void StopWorker();
 
 // The DLL is shutting down, or its pipe server is: ends Fly as its own OFF would, puts back what it wrote, and joins
-// the worker. A pawn whose collision cannot come back is left hovering rather than dropped through the level. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+// the worker. A pawn whose collision cannot come back is left hovering rather than dropped through the level, and the
+// next OFF lands it. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
 void Shutdown();
+
+// This copy of the dumper took over from another, which may have left the pawn hovering (Shutdown) with a record only
+// that copy has. The next ON or OFF takes such a pawn as its own; without this call one is taken for the game's.
+void ExpectLeftover();
 
 } // namespace Dunste

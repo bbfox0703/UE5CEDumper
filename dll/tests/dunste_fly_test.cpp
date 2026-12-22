@@ -466,25 +466,90 @@ int main() {
         check("STALEREC: OFF puts it back", Dunste::SetEnabled(false) == 0 && collisionOn() && mode() == 1);
     }
 
+    {   blk("HOVEROFF - a pawn a shutdown left hovering is landed by the next OFF alone, on the mode it had");
+        cmc[0x30] = 3;                       // MOVE_Falling: a base of its own, not the walking one a new ON assumes
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1);
+        check("setup: collision off", waitFor([&] { return !collisionOn(); }, 40 * tick));
+        g_responsive.store(false);
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        check("setup: left hovering", mode() == Grimoire::MOVE_FLYING && !collisionOn() && !Dunste::IsActive());
+        Tot::ResetShutdown();
+        g_responsive.store(true);
+        int32_t rc = Dunste::SetEnabled(false);
+        check("HOVEROFF ⭐: OFF lands it and gives the collision back", rc == 0 && mode() == 3 && collisionOn(), num(mode()));
+
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1);
+        check("setup: collision off", waitFor([&] { return !collisionOn(); }, 40 * tick));
+        g_responsive.store(false);
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        g_responsive.store(true);
+        Dunste::Shutdown();
+        check("HOVEROFF ⭐: a second shutdown that finds the game thread back lands it itself", mode() == 3 && collisionOn(), num(mode()));
+        Tot::ResetShutdown();
+
+        Dunste::SetNoclip(false);
+        check("setup: Fly on, Noclip off", Dunste::SetEnabled(true) == 1);
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        g_initInProgress.store(false);
+        Tot::ResetShutdown();
+        check("setup: left flying by a shutdown under a scan", mode() == Grimoire::MOVE_FLYING);
+        check("HOVEROFF ⭐: OFF lands that one too", Dunste::SetEnabled(false) == 0 && mode() == 3, num(mode()));
+
+        check("setup: Fly on", Dunste::SetEnabled(true) == 1);
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        g_initInProgress.store(false);
+        Tot::ResetShutdown();
+        check("HOVEROFF ⭐: ON and OFF over it land it on the mode it had, not on walking",
+              Dunste::SetEnabled(true) == 1 && Dunste::SetEnabled(false) == 0 && mode() == 3, num(mode()));
+
+        check("setup: Fly on", Dunste::SetEnabled(true) == 1);
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        g_initInProgress.store(false);
+        Tot::ResetShutdown();
+        cmc[0x30] = 1;                       // the game put it down meanwhile
+        check("HOVEROFF ⭐: one that no longer flies is the game's: OFF writes no mode", Dunste::SetEnabled(false) == 0 && mode() == 1,
+              num(mode()));
+        Dunste::SetNoclip(true);
+    }
+
     // What a hand-off leaves when the collision could not come back: the later copy finds the pawn hovering, and has no
     // record of it.
-    {   blk("TAKEOVER - a pawn found flying with no collision, and no record, is one a dumper left: it gets both back");
+    {   blk("TAKEOVER - after a take-over, a pawn found flying with no collision is the earlier copy's: it gets both back");
+        auto leftover = [&] {
+            cmc[0x30] = Grimoire::MOVE_FLYING;
+            pawn[0x40] = static_cast<uint8_t>(pawn[0x40] & ~kCollisionBit);
+        };
         Dunste::SetNoclip(false);
-        cmc[0x30] = Grimoire::MOVE_FLYING;
-        pawn[0x40] = static_cast<uint8_t>(pawn[0x40] & ~kCollisionBit);
-        g_responsive.store(false);           // so that only the OFF can be what restores it
+        leftover();
+        Dunste::ExpectLeftover();
+        check("TAKEOVER ⭐: OFF alone lands it", Dunste::SetEnabled(false) == 0 && mode() == 1 && collisionOn(), num(mode()));
+        leftover();
+        Dunste::ExpectLeftover();
         check("setup: Fly on, Noclip off", Dunste::SetEnabled(true) == 1);
-        Sleep(static_cast<DWORD>(5 * tick));
-        g_responsive.store(true);
-        check("TAKEOVER ⭐: OFF does not drop it through the level", Dunste::SetEnabled(false) == 0 && mode() == 1 && collisionOn(),
-              num(mode()));
-        // Control: a walking pawn the game itself gave no collision is the game's own.
-        pawn[0x40] = static_cast<uint8_t>(pawn[0x40] & ~kCollisionBit);
-        const size_t n = invokeCount();
-        check("TAKEOVER control: Fly on and off over a walking pawn without collision", Dunste::SetEnabled(true) == 1);
+        check("TAKEOVER ⭐: ON with Noclip off gives the collision back", waitFor([&] { return collisionOn(); }, 40 * tick));
+        check("TAKEOVER: ...and OFF lands it", Dunste::SetEnabled(false) == 0 && mode() == 1 && collisionOn(), num(mode()));
+
+        // Without a take-over it is the game's own: a ghost cheat, a spectator pawn. The one above was taken once.
+        leftover();
+        size_t n = invokeCount();
+        check("TAKEOVER control: Fly on over it", Dunste::SetEnabled(true) == 1);
+        Sleep(static_cast<DWORD>(20 * tick));
+        check("TAKEOVER control ⭐: ...leaves its collision as the game had it", !collisionOn() && invokeCount() == n);
+        check("TAKEOVER control: off", Dunste::SetEnabled(false) == 0 && !collisionOn());
+        cmc[0x30] = 1;                       // walking, and without collision by the game's own doing
+        Dunste::ExpectLeftover();
+        check("TAKEOVER control: Fly on over a walking one, twice", Dunste::SetEnabled(true) == 1 && Dunste::SetEnabled(true) == 1);
         Sleep(static_cast<DWORD>(20 * tick));
         check("TAKEOVER control ⭐: ...leaves its collision as the game had it", Dunste::SetEnabled(false) == 0 && !collisionOn()
-              && invokeCount() == n);
+              && invokeCount() == n && mode() == 1, num(mode()));
         pawn[0x40] = 0xFF;
         Dunste::SetNoclip(true);
     }

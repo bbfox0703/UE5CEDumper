@@ -925,6 +925,8 @@ void StopWorker() {
     StopPendingLocked();
 }
 
+void ExpectLeftover() {}
+
 void Shutdown() {
     std::lock_guard<std::mutex> wlk(s_workerMutex);
     StopPendingLocked();
