@@ -213,8 +213,7 @@ void ForgetGoneLocked(Job& job) {
     for (auto it = job.owners.begin(); it != job.owners.end(); ) {
         const auto o = originals.find(it->first);
         const bool known = o != originals.end();
-        const bool kept = known ? o->second.place == it->second.place : job.kind == K_OBJECT_NULL;
-        if (kept && StillThere(it->first, it->second.place)) { ++it; continue; }
+        if ((known || job.kind == K_OBJECT_NULL) && StillThere(it->first, it->second.place)) { ++it; continue; }
         if (known && !StillThere(it->first, o->second.place)) originals.erase(o);
         it = job.owners.erase(it);
     }

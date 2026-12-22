@@ -550,6 +550,18 @@ int main() {
         check("NULL: ...and the drift is logged", waitFor([&] { return warnsSince(w1, "re-asserted") == 1; }, 1000));
         StopWorker();
         PutP(e2, kTarget, 0xBEEF0000ull);
+        Slot(2, 0); Slot(6, e1); Count(7);   // e1 is dead; a new enemy has its address, under another index
+        PutP(e1, kTarget, 0xBEEF0000ull);
+        w1 = warnCount();
+        check("NULL: (another hold starts the worker)", AddForce("Enemy", "Shield", K_NUMERIC, 30) == 3);
+        check("NULL: the new enemy's pointer is cleared", waitFor([&] { return Get64(e1, kTarget) == 0; }, 3000));
+        settle();
+        check("NULL: ...a first write, not the game's doing", warnsSince(w1, "re-asserted") == 0);
+        release("Enemy", "Shield");
+        StopWorker();
+        Slot(6, 0);
+        Pool(all);
+        PutP(e2, kTarget, 0xBEEF0000ull);
         release("Enemy", "TargetActor");
         check("NULL: ...not given back on release, and nothing more is written", Get64(e1, kTarget) == 0 && Get64(e2, kTarget) == 0xBEEF0000ll);
         check("NULL ⭐: a weak pointer on 5.5 -- index 0, serial 0", AddForce("Enemy", "WeakTarget", K_OBJECT_NULL, 0) == 3
@@ -1087,6 +1099,13 @@ int main() {
             check("WRITEFAIL: ...a hold still running does not speak of a restore", warnsSince(w1, "could not be restored") == 0);
             clear();
             check("WRITEFAIL: ...and that one is restored", GetF(e2, kHealth) == 80.0f);
+            Pool({ cdo, e2 });
+            const size_t w4 = warnCount();
+            check("WRITEFAIL: one held", AddForce("Enemy", "Health", K_NUMERIC, 9) == 1);
+            Slot(2, ro); Count(3);
+            settle();
+            check("WRITEFAIL: a spawn that refuses beside it does not make it a hold on none", warnsSince(w4, "held on no instance") == 0);
+            clear();
 
             // Held while writable, then read-only: the restore cannot be written, and the log says so.
             PutF(rw, kHealth, 100.0f);
