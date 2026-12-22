@@ -4786,6 +4786,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         scanned       += tr.scanned;
         classesPrimed += tr.classesPrimed;
     }
+    const bool capped = MergedScanCapHit(scan.perThread, &ThreadResult::matches, maxResults);
     matches = ConcatTruncate(scan.perThread, &ThreadResult::matches, maxResults);
 
     // Carry the parallel phase's deadline state into the serial sparse pass as a
@@ -4961,6 +4962,9 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         stats->deadlineHit    = deadlineHit;
         stats->sparseUnlocated = sparseUnlocated;
         stats->sparseSkipped   = sparseSkipped;
+        // The sparse pass stops at the cap as well, and is not begun once the walk has filled it.
+        stats->capHit          = capped || static_cast<int>(matches.size()) >= maxResults;
+        stats->cap             = maxResults;
     }
     if (sparseSkipped && DynOff::bCompactSets.load(std::memory_order_relaxed))
         LOG_WARN("FindReferencesToUObject: this build uses compact sets -- the sparse-delegate storage was NOT read, "
@@ -7917,6 +7921,16 @@ static bool ContainerInnerAccepted(
 // all three surfaces apply the SAME engine/system skip + gameplay guardrail.
 static bool IsSnapshotNoiseClass(uintptr_t cls, const std::string& classPath);
 
+// The text of the string value of property type `typeName` at `addr`. False when it cannot be read, which is not the
+// same as an empty one.
+static bool ReadScanString(const std::string& typeName, uintptr_t addr, std::string& out) {
+    if (Ubel::StringPropertyWidth(typeName)) out = Ubel::ReadStringPropertyAt(typeName, addr, 0);   // [VND9-04] its width
+    else if (typeName == "NameProperty")     out = Ubel::ReadFNameAt(addr, 0);
+    else if (typeName == "TextProperty")     out = Ubel::ReadFTextStringAt(addr, 0);
+    else return false;
+    return !out.empty() || Ubel::StringValueReadable(typeName, addr);
+}
+
 ValueScanResult ScanForValue(
     Radar::DataType dt,
     Radar::ScanType st,
@@ -8931,13 +8945,7 @@ ValueScanResult ScanForValue(
             uint8_t     readBuf[Radar::VECTOR_CANON_BYTES] = {};
             std::string readStr;
             if (isString) {
-                if (dt == Radar::DataType::FString) {
-                    readStr = Ubel::ReadStringPropertyAt(sf.elemTypeName, elemAddr, 0);   // [VND9-04] its width
-                } else if (dt == Radar::DataType::FName) {
-                    readStr = Ubel::ReadFNameAt(elemAddr, 0);
-                } else {
-                    readStr = Ubel::ReadFTextStringAt(elemAddr, 0);
-                }
+                if (!ReadScanString(sf.elemTypeName, elemAddr, readStr)) return;
                 if (!Radar::CompareStringPredicate(st, readStr, targetString, caseSensitive)) return;
                 emitCandidate(elemAddr, ensureDescriptor(sf), elemIndex, containerNum, nullptr, 0, &readStr);
             } else if (isVector) {
@@ -9031,9 +9039,7 @@ ValueScanResult ScanForValue(
             if (isString) {
                 if (!typeOk) return;
                 std::string readStr;
-                if (dt == Radar::DataType::FString)      readStr = Ubel::ReadStringPropertyAt(lf.leafType, lf.leafAddr, 0);
-                else if (dt == Radar::DataType::FName)    readStr = Ubel::ReadFNameAt(lf.leafAddr, 0);
-                else                                          readStr = Ubel::ReadFTextStringAt(lf.leafAddr, 0);
+                if (!ReadScanString(lf.leafType, lf.leafAddr, readStr)) return;
                 if (!Radar::CompareStringPredicate(st, readStr, targetString, caseSensitive)) return;
                 emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask), -1, /*containerNum=*/-1, nullptr, 0, &readStr);
             } else if (isMulti) {
@@ -9225,16 +9231,8 @@ ValueScanResult ScanForValue(
             std::string readStr;
 
             if (isString) {
-                // FString / FName / FText -- resolve to UTF-8 via Ubel
-                // helpers. Empty resolution returns "" and we still test
-                // it (target may be "" for Exact-empty searches).
-                if (dt == Radar::DataType::FString) {
-                    readStr = Ubel::ReadStringPropertyAt(sf.typeName, obj, sf.offset);   // [VND9-04] its width
-                } else if (dt == Radar::DataType::FName) {
-                    readStr = Ubel::ReadFNameAt(obj, sf.offset);
-                } else {
-                    readStr = Ubel::ReadFTextStringAt(obj, sf.offset);
-                }
+                // An empty string is tested too: the target may be "" (an Exact search for empty).
+                if (!ReadScanString(sf.typeName, obj + sf.offset, readStr)) continue;
                 if (!Radar::CompareStringPredicate(st, readStr, targetString, caseSensitive)) continue;
                 emitCandidate(valueAddr, ensureDescriptor(sf), -1, /*containerNum=*/-1, nullptr, 0, &readStr);
                 continue;
@@ -9790,23 +9788,11 @@ ValueScanStats RefineCandidates(
             //
             // Array reallocation caveat: if the underlying TArray
             // resized between scans, c.addr is stale and the read may
-            // fail or return garbage. Macht's SEH-wrapped reads turn
-            // bad accesses into safe failures (continue), so we drop
-            // the candidate quietly; the user can First-Scan again
-            // to refresh.
+            // fail or return garbage. A value that cannot be read is
+            // dropped quietly, never taken as "" (a Changed scan would
+            // keep it); the user can First-Scan again to refresh.
             std::string cur;
-            if (Ubel::StringPropertyWidth(desc.fieldType)) {
-                cur = Ubel::ReadStringPropertyAt(desc.fieldType, c.addr, 0);   // [VND9-04] its width
-            } else if (desc.fieldType == "NameProperty") {
-                cur = Ubel::ReadFNameAt(c.addr, 0);
-            } else if (desc.fieldType == "TextProperty") {
-                cur = Ubel::ReadFTextStringAt(c.addr, 0);
-            } else {
-                // Shouldn't happen for a string-typed session, but be
-                // defensive: a candidate with the wrong fieldType
-                // can't be re-read, so drop it.
-                continue;
-            }
+            if (!ReadScanString(desc.fieldType, c.addr, cur)) continue;
 
             const std::string& cmpTarget = usePrev ? c.prevStr : targetString;
             if (!Radar::CompareStringPredicate(st, cur, cmpTarget, caseSensitive)) continue;
@@ -10222,6 +10208,7 @@ void CollectGroupLeaves(uintptr_t obj, const std::string& ownerClassName,
             lf.position     = baseOffset + f.Offset;
             lf.width        = dt;
             lf.elementIndex = -1;
+            lf.storage      = obj + lf.position;
             std::memcpy(lf.bytes, buf, sz);
             leaves.push_back(lf);
             GroupLeafMeta m;
@@ -10588,6 +10575,7 @@ void AppendRawHoleLeaves(uintptr_t obj, uintptr_t cls, const std::string& classN
                 lf.position     = off;
                 lf.width        = w;
                 lf.elementIndex = -1;
+                lf.storage      = obj + off;
                 std::memcpy(lf.bytes, p, sz);
                 leaves.push_back(lf);
                 GroupLeafMeta m;
@@ -10770,6 +10758,7 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
         ol.position     = lf.elemIndex;
         ol.width        = dt;
         ol.elementIndex = lf.elemIndex;
+        ol.storage      = lf.leafAddr;
         std::memcpy(ol.bytes, buf, sz);
         blk.leaves.push_back(ol);
         GroupLeafMeta m = DeepGroupLeafMeta(lf.arrayPath, lf.elemIndex, lf.leafName, lf.leafType);

@@ -1175,10 +1175,8 @@ struct GroupSession {
     std::vector<FieldDescriptor>          descriptors;  // shared via GroupSlotMatch::descriptorIdx
     std::vector<InstanceRecord>           instances;    // shared via GroupCandidate::instanceIdx
     std::chrono::steady_clock::time_point lastUse;
-    // Candidates the memory backstop dropped at Begin. Non-zero only
-    // when a session exceeded kMaxGroupSessionLeaves total leaves — normally 0. Set
-    // by GroupSessionManager::Begin; a future Fern change can surface it on the wire
-    // beside `total` so the trim is never fully silent.
+    // Candidates the memory backstop dropped at Begin: `total` is without them. Normally 0
+    // (kMaxGroupSessionLeaves). Carried for the commands that read the session later.
     size_t                                candidatesDroppedForMemory = 0;
 
     // The Begin scan dropped leaves past the per-slot cap. Persisted on

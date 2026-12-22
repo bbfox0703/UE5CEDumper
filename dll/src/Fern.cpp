@@ -4736,6 +4736,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // `total` + only the first page (scan order) — the UI pages/filters/
             // sorts via query_group_candidates.
             json candidates = json::array();
+            size_t dropped = 0;   // objects that matched and were let go to save the game's memory
             int totalCount = 0;
             json histogram = json::array();
             int classDistinct = 0;
@@ -4743,6 +4744,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 conn->seq, sessionId, "", Radar::SortKey::ScanOrder, false, std::vector<std::string>{},
                 [&](const Radar::GroupSession& sess, const std::vector<uint32_t>& order) {
                     totalCount = static_cast<int>(sess.candidates.size());
+                    dropped    = sess.candidatesDroppedForMemory;
                     const int n = (std::min)(pageSize, static_cast<int>(order.size()));
                     for (int i = 0; i < n; ++i)
                         candidates.push_back(GroupCandidateToJson(
@@ -4774,6 +4776,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // when it equals its own default).
             data["per_slot_cap_hit"] = scanResult.perSlotCapHit;
             data["per_slot_cap"]     = perSlotCap;
+            data["candidates_dropped"] = dropped;
             data["candidates"]      = candidates;
             data["class_histogram"] = histogram;
             data["class_distinct"]  = classDistinct;
@@ -4807,6 +4810,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // pool and never re-runs Orden::MatchGroup, so it cannot recompute this.
             bool perSlotCapHit = false;
             int  perSlotCapEff = 0;
+            size_t dropped = 0;
             bool found = Radar::GroupSessionManager::Instance().RefineWith(conn->seq, sessionId,
                 [&](Radar::GroupSession& sess) {
                     if (valuesJson.size() != sess.slots.size()) { countMismatch = true; return; }
@@ -4881,6 +4885,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     histogram = HistogramToJson(hist, kClassHistogramMaxRows);
                     perSlotCapHit = sess.perSlotCapHit;
                     perSlotCapEff = sess.perSlotCap;
+                    dropped       = sess.candidatesDroppedForMemory;
                 });
 
             if (!found)             return Renge::MakeError(id, "session_not_found").dump();
@@ -4897,6 +4902,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // witness lists were already capped.
             data["per_slot_cap_hit"] = perSlotCapHit;
             data["per_slot_cap"]     = perSlotCapEff;
+            data["candidates_dropped"] = dropped;
             data["candidates"]  = candidates;
             data["class_histogram"] = histogram;
             data["class_distinct"]  = classDistinct;
@@ -4942,6 +4948,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             int filteredCount = 0;
             bool perSlotCapHit = false;   // carried from Begin
             int  perSlotCapEff = 0;
+            size_t dropped = 0;
             bool found = Radar::GroupSessionManager::Instance().QueryWith(
                 conn->seq, sessionId, filter, sortKey, sortDesc, excludeClasses,
                 [&](const Radar::GroupSession& sess, const std::vector<uint32_t>& order) {
@@ -4949,6 +4956,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     filteredCount = static_cast<int>(order.size());
                     perSlotCapHit = sess.perSlotCapHit;
                     perSlotCapEff = sess.perSlotCap;
+                    dropped       = sess.candidatesDroppedForMemory;
                     const int begin = (std::min)(offset, filteredCount);
                     const int end   = Grimoire::PageEnd(begin, limit, filteredCount);
                     for (int i = begin; i < end; ++i)
@@ -4970,6 +4978,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // panel, a sort change) still learns the set was capped.
             data["per_slot_cap_hit"] = perSlotCapHit;
             data["per_slot_cap"]     = perSlotCapEff;
+            data["candidates_dropped"] = dropped;
             data["candidates"]     = candidates;
             return Renge::MakeResponse(id, data).dump();
         }
@@ -6447,6 +6456,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             scanInfo["deadline_hit"]    = stats.deadlineHit;
             scanInfo["sparse_unlocated"] = stats.sparseUnlocated;   // [P1-SPARSEDELEGATE-REFS]
             scanInfo["sparse_skipped"] = stats.sparseSkipped;       // [R7-A-01]
+            scanInfo["cap_hit"]         = stats.capHit;
+            scanInfo["cap"]             = stats.cap;
             data["scan"] = scanInfo;
 
             json arr = json::array();
@@ -6633,9 +6644,12 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (targetObj && targetAddr >= targetObj && (targetAddr - targetObj) < 0x10000000)
                     intraOffset = static_cast<int32_t>(targetAddr - targetObj);
             }
+            bool ownerCut = false;   // a look for the owner stopped early: finding none is then no answer
             if (!targetObj) {
                 auto la = Aura::FindByAddress(targetAddr);
-                if (la.found) {
+                // "nearest" is the object closest in memory, which does not hold the address: a path to it is a path
+                // to something else.
+                if (la.found && la.matchKind != "nearest") {
                     targetObj   = la.objectAddr;
                     intraOffset = la.offsetFromBase;
                 } else {
@@ -6646,6 +6660,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                         targetObj   = cms[0].ownerObj;
                         intraOffset = 0;  // value is in a heap buffer, not inside the object
                     } else {
+                        ownerCut = cstats.deadlineHit;
                         // Deep fallback (mirrors find_by_address): a value in a
                         // SEPARATELY-allocated nested container (a TArray inside a
                         // struct element of a TMap value inside a struct element of
@@ -6663,6 +6678,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                                 targetObj   = dms[0].ownerObj;
                                 intraOffset = 0;
                             }
+                            ownerCut = ownerCut || dstats.deadlineHit;
                         }
                     }
                 }
@@ -6670,7 +6686,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (!targetObj) {
                 json data;
                 data["found"]  = false;
-                data["status"] = "invalid_target";
+                data["status"] = Tot::Requested() ? "cancelled" : ownerCut ? "owner_deadline" : "invalid_target";
                 return Renge::MakeResponse(id, data).dump();
             }
 
@@ -6890,6 +6906,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (internalIndex < 0) {
                 return Renge::MakeError(id, "Cannot read InternalIndex").dump();
             }
+            // The pointer goes through the array's slot, so it reaches whatever that slot holds.
+            if (!IsLiveObject(addr))
+                return Renge::MakeError(id, "Not an object in the object array: a pointer through its index would reach another").dump();
 
             int32_t chunkIndex  = internalIndex / Grimoire::OBJECTS_PER_CHUNK;
             int32_t withinChunk = internalIndex % Grimoire::OBJECTS_PER_CHUNK;

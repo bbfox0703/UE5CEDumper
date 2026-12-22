@@ -808,6 +808,31 @@ std::string ReadStringPropertyAt(const std::string& typeName, uintptr_t instance
     }
 }
 
+bool StringValueReadable(const std::string& typeName, uintptr_t addr) {
+    if (!addr) return false;
+    if (const int width = StringPropertyWidth(typeName)) {
+        uint8_t hdr[12];
+        if (!Macht::ReadBytesSafe(addr, hdr, sizeof(hdr))) return false;
+        uintptr_t data = 0;
+        int32_t num = 0;
+        std::memcpy(&data, hdr, sizeof(data));
+        std::memcpy(&num, hdr + 8, sizeof(num));
+        if (num == 0) return true;
+        if (!data || !IsPlausibleStringCount(num)) return false;
+        std::vector<uint8_t> text(static_cast<size_t>(num) * width);
+        return Macht::ReadBytesSafe(data, text.data(), text.size());
+    }
+    if (typeName == "NameProperty") {
+        int32_t index = 0;
+        return Macht::ReadSafe(addr, index);
+    }
+    if (typeName == "TextProperty") {
+        uintptr_t data = 0, vtable = 0;
+        return Macht::ReadSafe(addr, data) && (!data || Macht::ReadSafe(data, vtable));
+    }
+    return false;
+}
+
 std::vector<StringResult> ReadStringResults(const std::vector<FunctionParam>& params, const uint8_t* buf, size_t size,
                                             const std::vector<int32_t>& ownOffsets) {
     std::vector<StringResult> out;

@@ -925,6 +925,11 @@ std::string ReadFNameAt(uintptr_t instanceAddr, int32_t offset);
 // for a valid FString header. Returns "" if nothing resolvable.
 std::string ReadFTextStringAt(uintptr_t instanceAddr, int32_t offset);
 
+// Whether the value a string reader above answered "" for is there to be read: false when the memory of the value, or
+// of its text, is not, so that nothing is known of it; true for a value that is empty. For the three string types,
+// NameProperty and TextProperty; false for any other.
+bool StringValueReadable(const std::string& typeName, uintptr_t addr);
+
 // --- Live Instance Walking ---
 
 // A single field value read from a live instance

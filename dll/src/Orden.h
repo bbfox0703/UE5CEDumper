@@ -42,6 +42,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 namespace Orden {
@@ -49,8 +50,8 @@ namespace Orden {
 // One numeric leaf within a block (source-agnostic). `position` is an
 // offset-within-object (direct field) or a container element index; Orden does
 // not interpret it — it is carried through so the caller can report WHERE each
-// value matched. `width` selects which NumericTargetSet entry to compare
-// against; `bytes` holds the little-endian value (only SizeOf(width) bytes are
+// value matched. `storage` it does read: two leaves of one address are one value.
+// `width` selects which NumericTargetSet entry to compare against; `bytes` holds the little-endian value (only SizeOf(width) bytes are
 // significant). `descriptorIdx` / `elementIndex` are opaque caller handles
 // (e.g. an index into Radar's FieldDescriptor pool) echoed back in the match so
 // the caller can rebuild display metadata without a second lookup.
@@ -196,7 +197,14 @@ inline bool MatchGroup(const std::vector<Leaf>& leaves,
         if (satisfying > perSlotCap && outTruncated) *outTruncated = true;
         if (out[s].leafIdx.empty()) return false;
     }
-    return HasDistinctAssignment(out, static_cast<int>(leaves.size()));
+    // Distinct VALUES, not distinct leaves: each leaf stands for the first one of its storage.
+    std::vector<SlotMatches> values = out;
+    std::unordered_map<uint64_t, int> firstOf;
+    for (auto& slot : values)
+        for (int& leaf : slot.leafIdx)
+            if (const uint64_t at = leaves[static_cast<size_t>(leaf)].storage)
+                leaf = firstOf.emplace(at, leaf).first->second;
+    return HasDistinctAssignment(values, static_cast<int>(leaves.size()));
 }
 
 } // namespace Orden

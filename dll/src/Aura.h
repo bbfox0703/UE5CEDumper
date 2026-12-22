@@ -546,6 +546,9 @@ struct ContainerScanStats {
     // is not decoded here -- compact sets (DynOff::bCompactSets), or an outer key that is not a raw pointer (an
     // FObjectKey-keyed build). A "none found" is then not a negative.
     bool    sparseSkipped    = false;
+    // Find References only: the search stopped at `cap` results, so more may exist.
+    bool    capHit           = false;
+    int32_t cap              = 0;
 };
 
 // Scan all UObjects' container fields for `addr`. Returns matches where
