@@ -32,6 +32,8 @@ struct FxProxyCtl {
     volatile LONG dirAsks;        // how often the proxy asked
     volatile LONG badStack;       // it asked with a misaligned stack
     volatile LONG attached;       // our DllMain ran
+    void (*onAttach)();           // called from it, under the loader lock; set while the DLL is being mapped
+    void (*onDirAsk)();           // called while the proxy asks for the System32 folder
     volatile LONG* crtReady;      // Lugner::g_crtReady, g_preCrtCalls, g_resolvingTid
     volatile LONG* preCrtCalls;
     volatile LONG* resolvingTid;

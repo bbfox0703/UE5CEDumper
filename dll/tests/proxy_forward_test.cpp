@@ -342,6 +342,39 @@ static void testManyThreads(const Flavour& f) {
     if (p.ctl->slots) check(tag(f, "and the race is one line in the log"), p.ctl->logCount(0, "") == 1, p.ctl->logText());
 }
 
+// A thread in some other DLL's entry point holds the loader lock and calls the proxy, while the first caller is on its
+// way to loading the real DLL and so to that lock: a lock of the proxy's own would leave each waiting for the other.
+static std::atomic<int> g_first{0}, g_inEntry{0};
+static void* g_probeFn = nullptr;
+static Result g_fromEntry;
+static void meetThere(std::atomic<int>& mine, std::atomic<int>& other) {
+    mine = 1;
+    for (int i = 0; i < 10000 && !other.load(); ++i) Sleep(1);
+}
+static void testFromAnEntryPoint(const Flavour& f, const Flavour& other) {
+    Proxy p(f);
+    const fs::path host = g_dir / "ours" / (std::string(other.name) + ".dll");
+    g_first = g_inEntry = 0;
+    g_probeFn = p.fn();
+    g_fromEntry = {};
+    p.ctl->onDirAsk = [] { if (!g_first.load()) meetThere(g_first, g_inEntry); };
+    hookMap([&](const std::wstring& path, HMODULE m) {
+        if (!_wcsicmp(path.c_str(), p.realPath.c_str())) static_cast<FxRealCall*>(exportAt(m, "g_fxReal"))->answer = kAnswer;
+        if (!_wcsicmp(path.c_str(), host.c_str()))
+            static_cast<FxProxyCtl*>(exportAt(m, "g_fxProxy"))->onAttach = [] { meetThere(g_inEntry, g_first); g_fromEntry = call(g_probeFn); };
+    });
+    Result first;
+    std::thread a([&] { first = call(g_probeFn); });
+    std::thread b([&] { LoadLibraryW(host.c_str()); });
+    a.join();
+    b.join();
+    hookMap(nullptr);
+    check(tag(f, "setup: both were under way at once"), g_first.load() == 1 && g_inEntry.load() == 1);
+    check(tag(f, "a call from another DLL's entry point does not wait for the first caller"),
+          p.got(first) == p.width(kAnswer) && p.got(g_fromEntry) == p.width(kAnswer) && p.calls() == 2, show(first) + " / " + show(g_fromEntry));
+    unload(host);
+}
+
 // ══ the real DLL cannot be had ═══════════════════════════════════════════════════════════════════════════════════
 // A C forwarder answers its failure value; a thunk jumps to 0, on purpose: a function with no known prototype has no
 // failure value, and a made-up one would be believed.
@@ -433,6 +466,7 @@ int main() {
         testReentry(f);
         testReentryOfTwo(f);
         testManyThreads(f);
+        testFromAnEntryPoint(f, &f == kFlavours ? kFlavours[1] : kFlavours[0]);
         testNoSystemDirectory(f);
         testNoRealDll(f);
         testAbsentExport(f);

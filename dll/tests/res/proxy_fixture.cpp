@@ -14,6 +14,7 @@ extern "C" __declspec(dllexport) FxProxyCtl g_fxProxy = {};
 
 static UINT WINAPI FxGetSystemDirectoryW(LPWSTR out, UINT cch) {
     InterlockedIncrement(&g_fxProxy.dirAsks);
+    if (g_fxProxy.onDirAsk) g_fxProxy.onDirAsk();
     const UINT n = static_cast<UINT>(wcslen(g_fxProxy.systemDir));
     if (n && n < cch) wmemcpy(out, g_fxProxy.systemDir, n + 1);
     if (!n) SetLastError(ERROR_ACCESS_DENIED);
@@ -86,6 +87,7 @@ BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
         g_fxProxy.resolveAttempted = &mResolveAttempted;
 #endif
         InterlockedExchange(&g_fxProxy.attached, 1);
+        if (g_fxProxy.onAttach) g_fxProxy.onAttach();
     }
     return TRUE;
 }
