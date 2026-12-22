@@ -929,9 +929,11 @@ public class CeXmlPadRowsTests
     [Fact]
     public async Task Copy_CE_Field_says_when_padded_rows_were_left_out_and_when_the_table_was_cut()
     {
-        async Task<string> StatusAsync(int guard, int pad)
+        async Task<string> StatusAsync(int guard, int pad, int itemsAfter = 0)
         {
-            var (vm, _) = await OpenAsync(Array("IntProperty", 4, 100));
+            var (vm, _) = await OpenAsync(itemsAfter == 0
+                ? new[] { Array("IntProperty", 4, 100) }
+                : new[] { Array("IntProperty", 4, 100), Array("IntProperty", 4, itemsAfter) });
             vm.FabricateArrayCount = pad;
             vm.UpdateSelectedFields(vm.Fields.ToList());
             using var scope = CeXmlExportService.OverrideEmitCharBudgetForTest(guard);
@@ -949,6 +951,10 @@ public class CeXmlPadRowsTests
         Assert.Contains(cut, short_);
         Assert.DoesNotContain(left, short_);
         Assert.DoesNotContain("use Copy CE Field", short_);   // the command that was just run
+        // Padding took its half and what was read after it did not fit: both are said, for less padding may be enough.
+        var both = await StatusAsync(100_000, 4096, itemsAfter: 1000);
+        Assert.Contains(cut, both);
+        Assert.Contains(left, both);
     }
 
     [Fact]
