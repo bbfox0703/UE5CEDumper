@@ -369,6 +369,7 @@ bool SnapRings(std::vector<SnapRingInfo>& out, uint64_t* gen = nullptr);
 struct SnapCopy {
     uint64_t             index    = 0;   // its number in its ring
     uint64_t             entrySeq = 0;
+    uint64_t             orphansBefore = 0;   // of the window's orphans, how many are ahead of it: a page cut here has these
     bool                 after    = false;
     uint16_t             len      = 0;
     uint16_t             flags    = 0;
@@ -385,6 +386,7 @@ bool CopySnaps(uint32_t ring, uint64_t from, size_t maxSlots, std::vector<SnapCo
 struct StackCopy {
     uint64_t              index    = 0;
     uint64_t              entrySeq = 0;
+    uint64_t              orphansBefore = 0;   // as SnapCopy's
     uint16_t              len      = 0;
     uint16_t              flags    = 0;
     uint32_t              ticks    = 0;   // what the capture cost

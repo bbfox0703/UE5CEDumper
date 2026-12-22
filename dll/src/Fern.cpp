@@ -5220,8 +5220,6 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // [LIVEFUNCS-TIMELINE-2026-10-04] The call trace rides on this recording. Asked for: the ring is
             // allocated BEFORE the table starts, and a failed allocation refuses the whole Start, so the user picks
             // a smaller buffer instead of getting a recording without the trace they asked for.
-            // [LIVEFUNCS-STEP2] A worker the last Stop left past its deadline belongs to the trace this Start replaces.
-            JoinArmWorker();
             json traceReply;
             json namesReply;                          // [LIVEFUNCS-STEP2] what became of the names asked for
             std::shared_ptr<Linie::ArmState> arms;    // the names this recording follows, installed with it
@@ -5241,6 +5239,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 const bool namesTicked = t.contains("ticked_names") && t["ticked_names"].is_array();
                 const bool snapsAsked  = t.contains("snapshots") && t["snapshots"].is_object();
                 if (namesTicked || snapsAsked) {
+                    JoinArmWorker();   // with the trace whose layouts it reads
                     Linie::FreeTrace();
                     std::vector<Linie::ArmSpec> specs;
                     json refused = json::array();
@@ -5413,6 +5412,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // records only the chosen calls.
                 cfg.snapOnly = (!cfg.snapRingCaps.empty() || cfg.stackRings != 0) && cfg.tickedNames == 0 &&
                                cfg.ticked.empty();
+                // [LIVEFUNCS-STEP2] Only here, past the refusals that leave the running recording as it is: its layout
+                // worker is part of it, and nothing starts it again.
+                JoinArmWorker();
                 const Linie::TraceStartStatus st = Linie::StartTrace(cfg);
                 if (st == Linie::TraceStartStatus::SnapTooSmall || st == Linie::TraceStartStatus::SnapNoMemory) {
                     const size_t nRings = cfg.snapRingCaps.size() + cfg.stackRings;   // [LIVEFUNCS-STEP3]
@@ -5449,6 +5451,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 arms = cfg.arms;
             } else {
                 // A recording without the trace leaves no earlier trace's buffer behind in the game.
+                JoinArmWorker();
                 Linie::FreeTrace();
             }
 
@@ -6096,6 +6099,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             const std::shared_ptr<Linie::ArmState> arms = Linie::TraceArms(&gen);
             json data = TraceInfoToJson(Linie::GetTraceInfo());
             data["ring"] = ringIn;
+            const uint32_t ring = ringIn < 0 || ringIn > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(ringIn);   // no such ring
             const bool stale = request.contains("gen") && request.value("gen", uint64_t(0)) != gen;
             // [LIVEFUNCS-STEP3] kind "stack": one page of one stack ring (numbered among the stack rings), same
             // refusals. The frames are integers copied under the trace's lock; each distinct address of the page is
@@ -6116,8 +6120,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (stale) data["stale"] = true;
                 std::vector<Linie::StackCopy> stacks;
                 uint64_t snext = from, sorphans = 0;
-                const bool got = !stale && ringIn >= 0 &&
-                    Linie::CopyStacks(static_cast<uint32_t>(ringIn), from, static_cast<size_t>(maxSlots), stacks, &snext,
+                const bool got = !stale &&
+                    Linie::CopyStacks(ring, from, static_cast<size_t>(maxSlots), stacks, &snext,
                                       &sorphans);
                 if (!got) {
                     data["count"] = 0;
@@ -6147,7 +6151,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 for (size_t k = 0; k < stacks.size(); ++k) {
                     const Linie::StackCopy& s = stacks[k];
                     if (bytes > kSnapPageBytes || ((k & 0xFF) == 0 && k && Tot::Requested())) {
-                        pageNext = s.index;   // the rest on the next page
+                        pageNext = s.index;   // the rest on the next page, its orphans too
+                        sorphans = s.orphansBefore;
                         break;
                     }
                     json frames = json::array();
@@ -6208,8 +6213,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             }
             std::vector<Linie::SnapCopy> slots;
             uint64_t next = from, orphans = 0;
-            const bool copied = !stale && ringIn >= 0 &&
-                Linie::CopySnaps(static_cast<uint32_t>(ringIn), from, static_cast<size_t>(maxSlots), slots, &next,
+            const bool copied = !stale &&
+                Linie::CopySnaps(ring, from, static_cast<size_t>(maxSlots), slots, &next,
                                  &orphans);
             if (stale) data["stale"] = true;
             if (!copied) {
@@ -6227,7 +6232,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             for (size_t k = 0; k < slots.size(); ++k) {
                 const Linie::SnapCopy& s = slots[k];
                 if (bytes > kSnapPageBytes || ((k & 0xFF) == 0 && k && Tot::Requested())) {
-                    pageNext = s.index;   // the rest on the next page
+                    pageNext = s.index;   // the rest on the next page, its orphans too
+                    orphans = s.orphansBefore;
                     break;
                 }
                 json it;
@@ -6259,11 +6265,16 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_PE_TRACE_RELEASE) {
             std::lock_guard<std::mutex> profileLock(m_profileMu);   // one writer at a time (Fern.h)
-            JoinArmWorker();   // [LIVEFUNCS-STEP2] its arms go with the trace
             bool released;
             if (request.contains("gen")) {
-                released = Linie::FreeTraceIfGen(request.value("gen", uint64_t(0)));
+                // [LIVEFUNCS-STEP2] The layout worker goes with its own trace only: a release of an older recording,
+                // which the UI sends once a new one runs, must not end the running one's.
+                const uint64_t gen = request.value("gen", uint64_t(0));
+                const Linie::TraceInfo now = Linie::GetTraceInfo();
+                if (now.gen == gen && !now.tracing) JoinArmWorker();
+                released = Linie::FreeTraceIfGen(gen);
             } else {
+                JoinArmWorker();
                 Linie::FreeTrace();
                 released = !Linie::GetTraceInfo().allocated;
             }
