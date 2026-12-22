@@ -549,7 +549,6 @@ int main() {
         check("NULL: ...held against the game", waitFor([&] { return Get64(e1, kTarget) == 0; }, 3000));
         check("NULL: ...and the drift is logged", waitFor([&] { return warnsSince(w1, "re-asserted") == 1; }, 1000));
         StopWorker();
-        PutP(e2, kTarget, 0xBEEF0000ull);
         Slot(2, 0); Slot(6, e1); Count(7);   // e1 is dead; a new enemy has its address, under another index
         PutP(e1, kTarget, 0xBEEF0000ull);
         w1 = warnCount();
