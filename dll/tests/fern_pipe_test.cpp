@@ -213,11 +213,29 @@ extern "C" bool UE5_Init() {
     ScanProgress::phase = 7;
     return g_scanOk;
 }
-extern "C" uintptr_t UE5_GetObjectClass(uintptr_t) { return 0; }
-extern "C" uintptr_t UE5_FindFunctionByName(uintptr_t, const char*) { return 0; }
-extern "C" int32_t UE5_CallProcessEventDirect(uintptr_t, uintptr_t, uintptr_t) { return 0; }
+// An invoke: what ran, over which buffer, and what the game does with it.
+static int32_t g_invokeRc = 0;
+static std::string g_paramRefusal;
+static std::function<void(uint8_t* params, uint32_t size)> g_onInvoke;
+static uint32_t g_invokeSize = 0;
+extern "C" uintptr_t UE5_GetObjectClass(uintptr_t obj) { return Ubel::GetClass(obj); }
+extern "C" uintptr_t UE5_FindFunctionByName(uintptr_t cls, const char* name) {
+    for (; cls; cls = Ubel::WalkClassEx(cls).SuperClass)
+        for (const auto& f : Ubel::WalkFunctions(cls)) if (f.name == name) return f.address;
+    return 0;
+}
+extern "C" int32_t UE5_CallProcessEventDirect(uintptr_t obj, uintptr_t fn, uintptr_t params) {
+    Call("direct %s on %s", Ubel::GetName(fn).c_str(), Ubel::GetName(obj).c_str());
+    if (g_onInvoke) g_onInvoke(reinterpret_cast<uint8_t*>(params), 0);
+    return g_invokeRc;
+}
 extern "C" int32_t UE5_CallProcessEvent(uintptr_t, uintptr_t, uintptr_t) { return 0; }
-extern "C" int32_t UE5_CallProcessEventEx(uintptr_t, uintptr_t, uintptr_t, uint32_t) { return 0; }
+extern "C" int32_t UE5_CallProcessEventEx(uintptr_t obj, uintptr_t fn, uintptr_t params, uint32_t size) {
+    Call("queued %s on %s", Ubel::GetName(fn).c_str(), Ubel::GetName(obj).c_str());
+    g_invokeSize = size;
+    if (g_onInvoke) g_onInvoke(reinterpret_cast<uint8_t*>(params), size);
+    return g_invokeRc;
+}
 static std::atomic<bool> g_hookActive{true}, g_hookInstalls{true};
 extern "C" bool UE5_EnsureGameThreadHook() {
     Call("ensure hook");
@@ -225,7 +243,8 @@ extern "C" bool UE5_EnsureGameThreadHook() {
     return g_hookActive;
 }
 extern "C" bool UE5_IsGameThreadHookActive() { return g_hookActive; }
-extern "C" int UE5_GetProcessEventOffset() { return 0x260; }
+static int g_peOffset = 0x260;
+extern "C" int UE5_GetProcessEventOffset() { return g_peOffset; }
 
 // What is on now. A feature that is asked on is on; `g_rc` below 0 refuses and changes nothing.
 static std::atomic<int32_t> g_rc{0};
@@ -288,7 +307,9 @@ Genau::ReplaceResult ReplaceDecoyGObjects(uintptr_t published, const std::vector
 }
 bool CheckAndRecoverGWorld(const char* who) { Call("gworld check %s", who); return true; }
 }  // namespace FrierenInit
-namespace FrierenInvoke { bool PrepareObjectParams(uintptr_t, uint8_t*, size_t, bool, std::string&) { return true; } }
+namespace FrierenInvoke {
+bool PrepareObjectParams(uintptr_t, uint8_t*, size_t, bool, std::string& why) { why = g_paramRefusal; return why.empty(); }
+}  // namespace FrierenInvoke
 
 // ── the fakes: Stark ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -297,7 +318,7 @@ static std::atomic<uint64_t> g_sinceFire{10};
 static std::atomic<int32_t> g_timeoutMs{5000};
 static std::vector<std::pair<uint64_t, int32_t>> g_outstanding;
 static int32_t g_dropped = 0;
-static uint64_t g_blocker = 0;
+static uint64_t g_blocker = 0, g_ifFreeBlocker = 0;
 static thread_local uint64_t t_owner = 0;
 static thread_local bool t_ifFree = false;
 namespace Stark {
@@ -312,7 +333,7 @@ void SetInvokeTimeoutMs(int32_t ms) { g_timeoutMs = ms ? ms : kDefaultInvokeTime
 int32_t GetInvokeTimeoutMs() { return g_timeoutMs; }
 uintptr_t HookedAddress() { return 0; }
 uint64_t LastInvokeBlocker() { return g_blocker; }
-uint64_t IfFreeBlocker(uint64_t) { return 0; }
+uint64_t IfFreeBlocker(uint64_t) { return g_ifFreeBlocker; }
 std::vector<std::pair<uint64_t, int32_t>> OutstandingInvokes() { return g_outstanding; }
 int32_t DropQueuedInvokesOf(uint64_t owner) { Call("drop invokes of %llu", (unsigned long long)owner); return g_dropped; }
 InvokeOwnerScope::InvokeOwnerScope(uint64_t owner, bool ifFree) : m_prevOwner(t_owner), m_prevIfFree(t_ifFree) {
@@ -655,11 +676,12 @@ static void Fresh() {
     { std::lock_guard<std::mutex> lk(g_seeMu); g_seeThrough.clear(); }
     for (const auto& [hold, owner] : Voll::Holds().Snapshot()) Voll::Holds().SetOwner(hold, 0);
     g_rc = 0; g_camera = 0; g_cameraOffAnswer = 0; g_cameraPendingBy = 0; g_cameraJoinedBy = 0; g_cameraOutstanding = false;
-    g_hookActive = true; g_hookInstalls = true; g_hasOriginal = true; g_sinceFire = 10; g_outstanding.clear(); g_dropped = 0;
+    g_peOffset = 0x260; g_hookActive = true; g_hookInstalls = true; g_hasOriginal = true; g_sinceFire = 10; g_outstanding.clear(); g_dropped = 0;
     g_heldCount = 3; g_forceState = 0; g_throwText.clear(); g_throwOdd = false; g_parentRel = false; g_landingKnown = true;
     g_moves = true; g_resolved = true; g_hasPawn = true; g_marker = {}; g_initHeld = false; g_climb = {}; g_replace = {};
     g_sweepGObjects = 0; g_sweepGWorld = 0; g_sweepMany.clear(); g_validateOk = true; g_gengine = 0; g_hints = {};
-    g_saveOk = true; g_scanOk = true; g_pidUnreadable = false; g_blocker = 0;
+    g_saveOk = true; g_scanOk = true; g_pidUnreadable = false; g_blocker = 0; g_ifFreeBlocker = 0;
+    g_invokeRc = 0; g_paramRefusal.clear(); g_onInvoke = nullptr; g_invokeSize = 0;
     g_cachedGObjects = g_cachedGNames = g_cachedGWorld = g_cachedGEngine = 0;
     g_cachedGObjectsMethod = g_cachedGWorldMethod = "aob"; g_cachedGEngineMethod = nullptr; g_cachedVersionTooOld = false;
     g_cachedUEVersion = g_cachedPreLadderUEVersion = 504; g_cachedIsUserOverride = false; g_cachedIsLowConfidence = false;
@@ -1820,6 +1842,1239 @@ static void Features() {
     check("PLAY.45 no world: no bits, and that is no error", r["god_bits"].is_array() && r["god_bits"].empty(), r["god_bits"].dump());
 }
 
+// ── a game: names, memory and reflection for the commands that read one ─────────────────────────────────────────────
+
+static uint8_t g_names[512][0x60];
+static uintptr_t g_nameChunk[512];
+static uintptr_t g_nameChunks[2];
+static std::map<std::string, int32_t> g_nameIdx;
+static int32_t FName(const char* s) {
+    auto it = g_nameIdx.find(s);
+    if (it != g_nameIdx.end()) return it->second;
+    const int32_t i = static_cast<int32_t>(g_nameIdx.size()) + 1;   // index 0 is None
+    if (i >= 512 || strlen(s) + 1 > sizeof g_names[0] - 0x10) { printf("fixture: name table full\n"); exit(2); }
+    memcpy(g_names[i] + 0x10, s, strlen(s) + 1);
+    g_nameChunk[i] = reinterpret_cast<uintptr_t>(g_names[i]);
+    g_nameIdx.emplace(s, i);
+    return i;
+}
+static std::vector<std::unique_ptr<uint8_t[]>> g_arena;
+static uintptr_t Blob(size_t n = 0x200) {
+    g_arena.emplace_back(new uint8_t[n]());
+    return reinterpret_cast<uintptr_t>(g_arena.back().get());
+}
+static uint8_t* B(uintptr_t a) { return reinterpret_cast<uint8_t*>(a); }
+static void PutP(uintptr_t at, int off, uintptr_t v) { memcpy(B(at) + off, &v, sizeof v); }
+static void Put32(uintptr_t at, int off, int32_t v) { memcpy(B(at) + off, &v, sizeof v); }
+static void Put16(uintptr_t at, int off, uint16_t v) { memcpy(B(at) + off, &v, sizeof v); }
+static uintptr_t GetP(uintptr_t at, int off) { uintptr_t v = 0; memcpy(&v, B(at) + off, sizeof v); return v; }
+
+static uintptr_t g_metaClass = 0, g_metaFunction = 0, g_metaPackage = 0, g_metaStruct = 0;
+static void InitObj(uintptr_t o, uintptr_t cls, const char* name, uintptr_t outer = 0, uint32_t flags = 0) {
+    PutP(o, Grimoire::OFF_UOBJECT_CLASS, cls);
+    Put32(o, Grimoire::OFF_UOBJECT_NAME, FName(name));
+    PutP(o, DynOff::UOBJECT_OUTER, outer);
+    Put32(o, Grimoire::OFF_UOBJECT_FLAGS, static_cast<int32_t>(flags));
+}
+static uintptr_t Obj(uintptr_t cls, const char* name, uintptr_t outer = 0, uint32_t flags = 0) {
+    const uintptr_t o = Blob();
+    InitObj(o, cls, name, outer, flags);
+    return o;
+}
+static std::map<std::string, uintptr_t> g_fieldClass;
+static uintptr_t FieldClass(const char* type) {
+    auto it = g_fieldClass.find(type);
+    if (it != g_fieldClass.end()) return it->second;
+    const uintptr_t fc = Blob(0x40);
+    Put32(fc, DynOff::FFIELDCLASS_NAME, FName(type));
+    g_fieldClass.emplace(type, fc);
+    return fc;
+}
+struct Prop { const char* type; const char* name; int32_t off; int32_t size; uint64_t flags = 0; };
+static std::map<std::string, uintptr_t> g_field;   // the last property built under each name
+static uintptr_t Props(std::initializer_list<Prop> list) {
+    uintptr_t first = 0, prev = 0;
+    for (const Prop& p : list) {
+        const uintptr_t f = Blob();
+        PutP(f, DynOff::FFIELD_CLASS, FieldClass(p.type));
+        Put32(f, DynOff::FFIELD_NAME, FName(p.name));
+        Put32(f, DynOff::FPROPERTY_OFFSET, p.off);
+        Put32(f, DynOff::FPROPERTY_ELEMSIZE, p.size);
+        Put32(f, DynOff::FPROPERTY_ELEMSIZE - 4, 1);   // ArrayDim
+        PutP(f, DynOff::FPROPERTY_FLAGS, p.flags);
+        g_field[p.name] = f;
+        if (prev) PutP(prev, DynOff::FFIELD_NEXT, f); else first = f;
+        prev = f;
+    }
+    return first;
+}
+static uintptr_t Class(const char* name, uintptr_t super, uintptr_t props, int32_t size, uintptr_t outer = 0) {
+    const uintptr_t c = Obj(g_metaClass, name, outer);
+    PutP(c, DynOff::USTRUCT_SUPER, super);
+    PutP(c, DynOff::USTRUCT_CHILDPROPS, props);
+    Put32(c, DynOff::USTRUCT_PROPSSIZE, size);
+    return c;
+}
+// A native UFunction, added in front of its class's others.
+static uintptr_t Func(const char* name, uintptr_t cls, uint32_t flags = 0x401, uintptr_t params = 0, int nParms = 0,
+                      int parmsSize = 0, int ret = 0xFFFF) {
+    const uintptr_t f = Obj(g_metaFunction, name, cls);
+    PutP(f, DynOff::USTRUCT_CHILDPROPS, params);
+    Put32(f, 0xB0, static_cast<int32_t>(flags));
+    B(f)[0xB4] = static_cast<uint8_t>(nParms);
+    Put16(f, 0xB6, static_cast<uint16_t>(parmsSize));
+    Put16(f, 0xB8, static_cast<uint16_t>(ret));
+    PutP(f, DynOff::UFIELD_NEXT, GetP(cls, DynOff::USTRUCT_CHILDREN));
+    PutP(cls, DynOff::USTRUCT_CHILDREN, f);
+    return f;
+}
+
+struct ArrayFx {
+    std::unique_ptr<uint8_t[]> items{ new uint8_t[Grimoire::OBJECTS_PER_CHUNK * 24]() };
+    uintptr_t table[1];
+    alignas(16) uint8_t header[0x80] = {};
+    ArrayFx() {
+        table[0] = reinterpret_cast<uintptr_t>(items.get());
+        const uintptr_t t = reinterpret_cast<uintptr_t>(table);
+        const int32_t maxElements = Grimoire::OBJECTS_PER_CHUNK, one = 1;
+        memcpy(header + 0x10, &t, sizeof t);
+        memcpy(header + 0x20, &maxElements, 4);
+        memcpy(header + 0x28, &one, 4);
+        memcpy(header + 0x2C, &one, 4);
+    }
+    uintptr_t Addr() const { return reinterpret_cast<uintptr_t>(header); }
+    // The objects, then `pad` more slots repeating the last one: a longer array of the same content.
+    void Fill(const std::vector<uintptr_t>& objs, int32_t pad = 0, bool own = true) {
+        const int32_t n = static_cast<int32_t>(objs.size()) + pad;
+        for (int32_t i = 0; i < n; ++i) {
+            const uintptr_t o = objs.empty() ? 0 : objs[std::min<size_t>(static_cast<size_t>(i), objs.size() - 1)];
+            memcpy(items.get() + static_cast<size_t>(i) * 24, &o, sizeof o);
+            memcpy(items.get() + static_cast<size_t>(i) * 24 + 12, &i, 4);
+            if (own && i < static_cast<int32_t>(objs.size()) && o) Put32(o, Grimoire::OFF_UOBJECT_INDEX, i);
+        }
+        memcpy(header + 0x24, &n, 4);
+    }
+};
+
+
+// What each part of the game is, by name. Built once: what the modules remember about an address stays true.
+struct Game {
+    std::map<std::string, uintptr_t> at;
+    std::vector<uintptr_t> all;
+    ArrayFx objects;
+    uintptr_t worldSlot = 0;
+    uintptr_t operator[](const char* n) const { auto it = at.find(n); return it == at.end() ? 0 : it->second; }
+    uintptr_t Add(const char* n, uintptr_t o) { at[n] = o; all.push_back(o); return o; }
+};
+static std::unique_ptr<Game> g_game;
+static std::string Hex(uintptr_t a) { return Renge::AddrToStr(a); }
+static void PutF(uintptr_t at, int off, float v) { memcpy(B(at) + off, &v, sizeof v); }
+static void Build() {
+    g_game = std::make_unique<Game>();
+    Game& g = *g_game;
+    g_nameChunks[0] = reinterpret_cast<uintptr_t>(g_nameChunk);
+    Serie::InitUE4(reinterpret_cast<uintptr_t>(g_nameChunks), 0x10);
+    DynOff::bUseFProperty = true;
+    DynOff::bCasePreservingName = false;
+    DynOff::UFUNCTION_FLAGS = 0xB0;
+    DynOff::UFUNCTION_TAIL_EXTRA = 0;
+    DynOff::UFUNCTION_TAIL_MEASURED.store(-1);
+    DynOff::bUFunctionFlagsDetected.store(true);
+    DynOff::UCLASS_INTERFACES.store(0xC0);
+    DynOff::bUEnumNamesDetected.store(true);
+
+    g_metaClass = g.Add("Class", Blob());
+    InitObj(g_metaClass, g_metaClass, "Class");
+    g_metaFunction = g.Add("Function", Obj(g_metaClass, "Function"));
+    g_metaPackage = g.Add("Package", Obj(g_metaClass, "Package"));
+    g_metaStruct = g.Add("ScriptStruct", Obj(g_metaClass, "ScriptStruct"));
+    const uintptr_t metaEnum = g.Add("Enum", Obj(g_metaClass, "Enum"));
+    const uintptr_t engine = g.Add("/Script/Engine", Obj(g_metaPackage, "/Script/Engine"));
+    const uintptr_t game = g.Add("/Game/Hero", Obj(g_metaPackage, "/Game/Hero"));
+    const uintptr_t map = g.Add("/Game/Map", Obj(g_metaPackage, "/Game/Map"));
+    const uintptr_t cObject = g.Add("Object", Class("Object", 0, 0, 0x28, engine));
+
+    // EColor { Red = 0, Green = 5 }
+    const uintptr_t eColor = g.Add("EColor", Obj(metaEnum, "EColor", game));
+    const uintptr_t pairs = Blob(0x20);
+    Put32(pairs, 0, FName("EColor::Red"));   PutP(pairs, 8, 0);
+    Put32(pairs, 16, FName("EColor::Green")); PutP(pairs, 24, 5);
+    PutP(eColor, DynOff::UENUM_NAMES, pairs); Put32(eColor, DynOff::UENUM_NAMES + 8, 2); Put32(eColor, DynOff::UENUM_NAMES + 12, 2);
+
+    const uintptr_t sStats = g.Add("StatSet", Obj(g_metaStruct, "StatSet", game));
+    PutP(sStats, DynOff::USTRUCT_CHILDPROPS, Props({ { "FloatProperty", "Mana", 0, 4 }, { "IntProperty", "Rank", 4, 4 } }));
+    Put32(sStats, DynOff::USTRUCT_PROPSSIZE, 8);
+
+    const uintptr_t cComp = g.Add("ActorComponent", Class("ActorComponent", cObject, 0, 0x30, engine));
+    const uintptr_t cActor = g.Add("Actor", Class("Actor", cObject, Props({ { "FloatProperty", "Health", 0x30, 4, 5 },
+                                                                            { "BoolProperty", "bHidden", 0x34, 1 },
+                                                                            { "ObjectProperty", "Owner", 0x38, 8 } }), 0x40, engine));
+    PutP(g_field["Owner"], DynOff::FSTRUCTPROP_STRUCT, cActor);
+    const uint8_t packed[4] = { 1, 0, 0x04, 0x04 };
+    memcpy(B(g_field["bHidden"]) + DynOff::FBOOLPROP_FIELDSIZE, packed, 4);
+    const uintptr_t cHero = g.Add("BP_Hero_C", Class("BP_Hero_C", cActor, Props({
+        { "IntProperty", "Gold", 0x40, 4 }, { "UInt32Property", "Gems", 0x44, 4 }, { "StructProperty", "Stats", 0x48, 8 },
+        { "ObjectProperty", "Mover", 0x50, 8 }, { "ArrayProperty", "Bag", 0x58, 16 }, { "EnumProperty", "Colour", 0x68, 1 },
+        { "StrProperty", "Title", 0x70, 16 }, { "StructProperty", "Spot", 0x80, 12 } }), 0x90, game));
+    g.at["Hero.Gold"] = g_field["Gold"];
+    PutP(g_field["Stats"], DynOff::FSTRUCTPROP_STRUCT, sStats);
+    PutP(g_field["Mover"], DynOff::FSTRUCTPROP_STRUCT, cComp);
+    const uintptr_t inner = Props({ { "IntProperty", "BagItem", 0, 4 } });
+    g.at["Bag.Inner"] = inner;
+    PutP(g_field["Bag"], DynOff::FARRAYPROP_INNER, inner);
+    PutP(g_field["Colour"], DynOff::FENUMPROP_ENUM, eColor);
+    PutP(g_field["Colour"], DynOff::FENUMPROP_ENUM - 8, Props({ { "ByteProperty", "UnderlyingType", 0, 1 } }));
+    const uintptr_t sVector = g.Add("Vector", Obj(g_metaStruct, "Vector", g.Add("/Script/CoreUObject", Obj(g_metaPackage, "/Script/CoreUObject"))));
+    PutP(sVector, DynOff::USTRUCT_CHILDPROPS, Props({ { "FloatProperty", "X", 0, 4 }, { "FloatProperty", "Y", 4, 4 }, { "FloatProperty", "Z", 8, 4 } }));
+    Put32(sVector, DynOff::USTRUCT_PROPSSIZE, 12);
+    PutP(g_field["Spot"], DynOff::FSTRUCTPROP_STRUCT, sVector);
+
+    // CPF_Parm 0x80, CPF_OutParm 0x100, CPF_ReturnParm 0x400
+    g.Add("SetActorHiddenInGame", Func("SetActorHiddenInGame", cActor, 0x401, Props({ { "BoolProperty", "bNewHidden", 0, 1, 0x80 } }), 1, 1));
+    g.Add("GiveGold", Func("GiveGold", cHero, 0x04000401, Props({ { "IntProperty", "Amount", 0, 4, 0x80 }, { "ObjectProperty", "Giver", 8, 8, 0x80 },
+                                                                 { "IntProperty", "ReturnValue", 16, 4, 0x580 } }), 3, 20, 16));
+    PutP(g_field["Giver"], DynOff::FSTRUCTPROP_STRUCT, cActor);
+    g.Add("Rename", Func("Rename", cHero, 0x04000401, Props({ { "StrProperty", "NewTitle", 0, 16, 0x80 }, { "StrProperty", "OldTitle", 16, 16, 0x180 } }), 2, 32));
+    g.Add("Helper", Func("Helper", cHero, 0x04002401));
+
+    const uintptr_t cLevel = g.Add("Level", Class("Level", cObject, 0, 0x40, engine));
+    const uintptr_t cWorld = g.Add("World", Class("World", cObject, Props({ { "ObjectProperty", "PersistentLevel", 0x30, 8 } }), 0x40, engine));
+    PutP(g_field["PersistentLevel"], DynOff::FSTRUCTPROP_STRUCT, cLevel);
+    const uintptr_t world = g.Add("Map", Obj(cWorld, "Map", map));
+    const uintptr_t level = g.Add("PersistentLevel", Obj(cLevel, "PersistentLevel", world));
+    PutP(world, 0x30, level);
+    g.Add("Default__BP_Hero_C", Obj(cHero, "Default__BP_Hero_C", game, Grimoire::RF_CLASS_DEFAULT_OBJECT));
+    const uintptr_t mover = g.Add("Mover0", Obj(cComp, "Mover0"));
+    static int32_t bag[3] = { 11, 22, 33 };
+    static const wchar_t title[] = L"Knight";
+    for (int i = 0; i < 3; ++i) {
+        const std::string n = "Hero" + std::to_string(i);
+        const uintptr_t h = g.Add(n.c_str(), Obj(cHero, n.c_str(), level));
+        PutF(h, 0x30, 100.0f + i); B(h)[0x34] = i == 1 ? 0x04 : 0xFB;
+        Put32(h, 0x40, 10 + i); Put32(h, 0x44, 4000000000u + i); PutF(h, 0x48, 7.5f); Put32(h, 0x4C, 3 + i);
+        PutP(h, 0x58, reinterpret_cast<uintptr_t>(bag)); Put32(h, 0x60, 3); Put32(h, 0x64, 3);
+        B(h)[0x68] = 5;
+        PutP(h, 0x70, reinterpret_cast<uintptr_t>(title)); Put32(h, 0x78, 7); Put32(h, 0x7C, 7);
+        PutF(h, 0x80, 1.0f); PutF(h, 0x84, 2.0f); PutF(h, 0x88, 3.0f + i);
+    }
+    PutP(g["Hero0"], 0x50, mover);
+    PutP(mover, DynOff::UOBJECT_OUTER, g["Hero0"]);
+    PutP(g["Hero1"], 0x38, g["Hero0"]);
+    // A data table: { Price int, Label string, Icon object, Tint EColor } a row; row 1 was removed, "Key" has no data.
+    const uintptr_t sRow = g.Add("ItemRow", Obj(g_metaStruct, "ItemRow", game));
+    PutP(sRow, DynOff::USTRUCT_CHILDPROPS, Props({ { "IntProperty", "Price", 0, 4 }, { "StrProperty", "Label", 8, 16 },
+                                                   { "ObjectProperty", "Icon", 0x18, 8 }, { "EnumProperty", "Tint", 0x20, 1 } }));
+    PutP(g_field["Tint"], DynOff::FENUMPROP_ENUM, eColor);
+    PutP(g_field["Icon"], DynOff::FSTRUCTPROP_STRUCT, cActor);
+    Put32(sRow, DynOff::USTRUCT_PROPSSIZE, 0x28);
+    const uintptr_t cTable = g.Add("DataTable", Class("DataTable", cObject, Props({ { "ObjectProperty", "RowStruct", 0x28, 8 } }), 0xA0, engine));
+    const uintptr_t shop = g.Add("Shop", Obj(cTable, "Shop", game));
+    PutP(shop, 0x28, sRow);
+    const uintptr_t elements = Blob(24 * 4);
+    PutP(shop, 0x30, elements); Put32(shop, 0x38, 4); Put32(shop, 0x3C, 4); Put32(shop, 0x40, 0xD);
+    Put32(shop, 0x58, 4); Put32(shop, 0x5C, 128); Put32(shop, 0x60, 1); Put32(shop, 0x64, 1);
+    const char* rowNames[4] = { "Sword", "", "Bow", "Key" };
+    for (int i = 0; i < 3; ++i) {
+        if (i == 1) continue;
+        const uintptr_t row = Blob(0x28);
+        Put32(row, 0, 100 + i); PutP(row, 8, reinterpret_cast<uintptr_t>(title)); Put32(row, 16, 7); Put32(row, 20, 7);
+        PutP(row, 0x18, i ? 0 : g["Hero0"]); B(row)[0x20] = 5;
+        PutP(elements, i * 24 + 8, row);
+        g.at[rowNames[i]] = row;
+    }
+    for (int i : { 0, 2, 3 }) Put32(elements, i * 24, FName(rowNames[i]));
+    g.worldSlot = world;
+    g.objects.Fill(g.all);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+}
+// A server in a process that has a game.
+static Game& Play() {
+    if (!g_game) Build();
+    Serve();
+    g_cachedGWorld = reinterpret_cast<uintptr_t>(&g_game->worldSlot);
+    return *g_game;
+}
+
+// The reply without what differs between any two replies.
+static json Body(json r) { r.erase("id"); r.erase("game_thread_stalled"); return r; }
+static json RowOf(const json& rows, const char* key, const std::string& value) {
+    if (rows.is_array()) for (const auto& r : rows) if (r.is_object() && r.contains(key) && r[key] == value) return r;
+    return json::object();
+}
+static size_t Len(const json& r, const char* key) { return r.is_object() && r.contains(key) ? r[key].size() : 9999; }
+static constexpr int kBig = 0x7FFFFFFF;
+
+static void Objects() {
+    blk("OBJ: the object list, one object, and the two searches");
+    Game& g = Play();
+    Client c;
+    const int n = static_cast<int>(g.all.size());
+    json r = c.Ask("get_object_list");
+    check("OBJ.01 every named object, and how far the page went", Ok(r) && Get(r, "/total", -1) == n && Get(r, "/scanned", -1) == n
+          && Len(r, "objects") == static_cast<size_t>(n), Body(r).dump());
+    json row = RowOf(r["objects"], "name", "Hero0");
+    check("OBJ.02 its address, class and outer, and nothing that was not asked for", row.value("addr", "") == Hex(g["Hero0"])
+          && row.value("class", "") == "BP_Hero_C" && row.value("outer", "") == Hex(g["PersistentLevel"]) && !Has(row, "index") && !Has(row, "full_path"),
+          row.dump());
+    check("OBJ.03 no outer is an empty one", RowOf(r["objects"], "name", "Class").value("outer", "?").empty());
+    const int hero0 = Ubel::GetIndex(g["Hero0"]);
+    r = c.Ask("get_object_list", { { "offset", hero0 }, { "limit", 2 }, { "include_path", true }, { "include_index", true } });
+    check("OBJ.04 a page: its rows, their slots and paths", Len(r, "objects") == 2 && Get(r, "/scanned", -1) == 2 && Get(r, "/objects/0/index", -1) == hero0
+          && Str(r, "/objects/0/full_path") == "//Game/Map/Map/PersistentLevel.Hero0", Body(r).dump());
+    r = c.Ask("get_object_list", { { "offset", 1 }, { "limit", kBig } });
+    check("OBJ.05 a limit past any array reads to the end", Len(r, "objects") == static_cast<size_t>(n - 1) && Get(r, "/scanned", -1) == n - 1, Body(r).dump());
+    r = c.Ask("get_object_list", { { "offset", n + 50 }, { "limit", 10 } });
+    check("OBJ.06 a page past the end scanned nothing", Ok(r) && Len(r, "objects") == 0 && Get(r, "/scanned", -1) == 0, Body(r).dump());
+    r = c.Ask("get_object_list", { { "offset", -4 }, { "limit", 6 } });
+    check("OBJ.07 a page before the start starts at the start", Len(r, "objects") == 6 && Get(r, "/scanned", -1) == 6, Body(r).dump());
+    r = c.Ask("get_object_list", { { "offset", 2 }, { "limit", -6 } });
+    check("OBJ.08 a negative limit is an empty page", Ok(r) && Len(r, "objects") == 0 && Get(r, "/scanned", -1) == 0, Body(r).dump());
+
+    r = c.Ask("get_object", { { "addr", Hex(g["Hero0"]) } });
+    check("OBJ.10 one object", Str(r, "/name") == "Hero0" && Str(r, "/class") == "BP_Hero_C" && Str(r, "/class_addr") == Hex(g["BP_Hero_C"])
+          && Str(r, "/outer") == "PersistentLevel" && Str(r, "/outer_addr") == Hex(g["PersistentLevel"]) && Str(r, "/template") == ""
+          && Str(r, "/full_name") == "//Game/Map/Map/PersistentLevel.Hero0", Body(r).dump());
+    r = c.Ask("get_object", { { "addr", Hex(g["Default__BP_Hero_C"]) } });
+    check("OBJ.11 a class default says so", Str(r, "/template") == "class_default", Body(r).dump());
+    check("OBJ.12 no address is refused", Err(c.Ask("get_object")) == "Missing addr");
+
+    r = c.Ask("find_object", { { "path", "Hero1" } });
+    check("OBJ.13 by name", Str(r, "/addr") == Hex(g["Hero1"]) && Str(r, "/name") == "Hero1", r.dump());
+    r = c.Ask("find_object", { { "path", "/Game/Map.Map:PersistentLevel.Hero2" } });
+    check("OBJ.14 by path", Str(r, "/addr") == Hex(g["Hero2"]), r.dump());
+    check("OBJ.15 no such object, and no name", Err(c.Ask("find_object", { { "path", "Hero9" } })) == "Object not found"
+          && Err(c.Ask("find_object")) == "Missing path");
+
+    r = c.Ask("search_objects", { { "query", "hErO" } });
+    check("OBJ.16 a search by part of a name, in any case", Len(r, "objects") == 6 && Get(r, "/total", -1) == 6 && !Get(r, "/truncated", true)
+          && Get(r, "/scanned", -1) == n, Body(r).dump());
+    row = RowOf(r["objects"], "name", "Hero2");
+    check("OBJ.17 ...with what each is", row.value("addr", "") == Hex(g["Hero2"]) && row.value("class", "") == "BP_Hero_C"
+          && row.value("outer", "") == Hex(g["PersistentLevel"]), row.dump());
+    r = c.Ask("search_objects", { { "query", "hero" }, { "instances_only", true } });
+    check("OBJ.18 ...of what lives in the game only", Len(r, "objects") >= 3 && RowOf(r["objects"], "name", "BP_Hero_C").empty()
+          && !RowOf(r["objects"], "name", "Hero0").empty(), Body(r).dump());
+    r = c.Ask("search_objects", { { "query", "hero" }, { "limit", 2 } });
+    check("OBJ.19 a full page says more may exist", Len(r, "objects") == 2 && Get(r, "/truncated", false), Body(r).dump());
+    check("OBJ.20 no query is refused", Err(c.Ask("search_objects")) == "Missing query");
+}
+
+static void Classes() {
+    blk("CLASS: what a class, an enum and a function are made of");
+    Game& g = Play();
+    Client c;
+    const std::string hero = Hex(g["BP_Hero_C"]), actor = Hex(g["Actor"]);
+    json r = c.Ask("walk_class", { { "addr", hero } });
+    const json one = r.value("class", json::object());
+    check("CLASS.01 a class and its parent", Str(one, "/name") == "BP_Hero_C" && Str(one, "/super_name") == "Actor" && Str(one, "/super_addr") == actor
+          && Str(one, "/full_path") == "//Game/Hero/BP_Hero_C" && Get(one, "/props_size", 0) == 0x90 && Get(one, "/super_props_size", 0) == 0x40
+          && Get(one, "/own_props_start", 0) == 0x40 && Len(one, "fields") == 11, one.dump());
+    auto field = [&](const char* name) { return RowOf(one["fields"], "name", name); };
+    check("CLASS.02 a plain field: where, how large, its flags", field("Health").value("offset", 0) == 0x30 && field("Health").value("size", 0) == 4
+          && field("Health").value("type", "") == "FloatProperty" && field("Health").value("prop_flags", "") == "0x5"
+          && !Has(field("Gold"), "prop_flags") && !Has(field("Gold"), "array_dim") && !Has(field("Gold"), "bool_mask")
+          && field("Gold").value("addr", "") == Hex(g["Hero.Gold"]), field("Health").dump() + field("Gold").dump());
+    check("CLASS.03 a packed bool's bit", field("bHidden").value("bool_mask", 0) == 4, field("bHidden").dump());
+    check("CLASS.04 what an object, a struct, an array and an enum field hold", field("Mover").value("obj_class", "") == "ActorComponent"
+          && field("Stats").value("struct_type", "") == "StatSet" && field("Bag").value("inner_type", "") == "IntProperty"
+          && field("Colour").value("enum_name", "") == "EColor" && field("Colour").value("enum_underlying", "") == "ByteProperty", one["fields"].dump());
+    check("CLASS.05 no address", Err(c.Ask("walk_class")) == "Missing addr");
+    r = c.Ask("walk_class", { { "addr", "0xDEAD0000" } });
+    check("CLASS.06 an address that is no object is not walked", Err(r).rfind("Not a live class at 0xDEAD0000", 0) == 0, r.dump());
+    r = c.Ask("walk_class", { { "addr", Hex(g["Hero0"]) } });
+    check("CLASS.07 an object that is no class is named", Err(r).find("it holds Hero0 (BP_Hero_C)") != std::string::npos, r.dump());
+
+    r = c.Ask("walk_class_batch", { { "addrs", { hero, actor } } });
+    check("CLASS.08 several at once, each as it is alone", Get(r, "/count", 0) == 2 && r["classes"][0] == one && Str(r, "/classes/1/name") == "Actor", Body(r).dump());
+    r = c.Ask("walk_class_batch", { { "addrs", { hero, 7, "", "no address", nullptr, actor } } });
+    check("CLASS.09 an entry that is no address keeps its place: the answers are read by position", Get(r, "/count", 0) == 6 && Len(r, "classes") == 6
+          && Str(r, "/classes/0/name") == "BP_Hero_C" && Str(r, "/classes/5/name") == "Actor" && Str(r, "/classes/1/name") == ""
+          && Str(r, "/classes/3/name") == "", Body(r).dump());
+    check("CLASS.10 no list of addresses", Err(c.Ask("walk_class_batch", { { "addrs", hero } })) == "Missing or non-array 'addrs'"
+          && Err(c.Ask("walk_class_batch")) == "Missing or non-array 'addrs'");
+    r = c.Ask("walk_class_batch", { { "addrs", json::array() } });
+    check("CLASS.11 an empty list is an empty answer", Ok(r) && Get(r, "/count", -1) == 0);
+
+    r = c.Ask("list_enums");
+    check("CLASS.12 the enums and their entries", Get(r, "/count", 0) == 1 && Str(r, "/enums/0/name") == "EColor" && Str(r, "/enums/0/addr") == Hex(g["EColor"])
+          && Str(r, "/enums/0/full_path") == "//Game/Hero/EColor" && Str(r, "/enums/0/entries/1/n") == "EColor::Green" && Get(r, "/enums/0/entries/1/v", 0) == 5
+          && !Has(r, "truncated") && !Has(r, "enum_names_failed"), Body(r).dump());
+    DynOff::bUEnumNamesFailed.store(true);
+    check("CLASS.13 ...and why they are empty when their names were never found", Get(c.Ask("list_enums"), "/enum_names_failed", false)
+          && Get(c.Ask("walk_instance", { { "addr", Hex(g["Hero0"]) } }), "/enum_names_failed", false));
+    DynOff::bUEnumNamesFailed.store(false);
+
+    r = c.Ask("walk_functions", { { "addr", hero } });
+    check("CLASS.14 a class's own functions", Get(r, "/count", 0) == 3 && Len(r, "functions") == 3, Body(r).dump());
+    json fn = RowOf(r["functions"], "name", "GiveGold");
+    check("CLASS.15 one: where, its flags and sizes", fn.value("addr", "") == Hex(g["GiveGold"]) && fn.value("full", "") == "//Game/Hero/BP_Hero_C.GiveGold"
+          && fn.value("flags", 0u) == 0x04000401u && fn.value("num_parms", 0) == 3 && fn.value("parms_size", 0) == 20 && fn.value("ret_offset", 0) == 16
+          && fn.value("ret", "") == "IntProperty" && !Has(fn, "interface"), fn.dump());
+    json p = fn["params"][1];
+    check("CLASS.16 a parameter", p.value("name", "") == "Giver" && p.value("type", "") == "ObjectProperty" && p.value("size", 0) == 8 && p.value("offset", 0) == 8
+          && !p.value("out", true) && !p.value("ret", true) && p.value("parm", false) && p.value("obj_class", "") == "Actor", p.dump());
+    p = fn["params"][2];
+    check("CLASS.17 ...and what comes back", p.value("out", false) && p.value("ret", false) && p.value("offset", 0) == 16, p.dump());
+    check("CLASS.18 no address", Err(c.Ask("walk_functions")) == "Missing addr");
+
+    r = c.Ask("list_classes", { { "game_only", true } });
+    json row = RowOf(r["classes"], "class_name", "BP_Hero_C");
+    check("CLASS.19 the game's classes", row.value("class_addr", "") == hero && row.value("super_name", "") == "Actor" && row.value("property_count", 0) == 11
+          && row.value("properties_size", 0) == 0x90 && row.value("class_path", "") == "//Game/Hero/BP_Hero_C" && row.value("score", -1) > 0
+          && RowOf(r["classes"], "class_name", "Actor").empty() && !Get(r, "/truncated", true) && Get(r, "/total", -1) == static_cast<int>(Len(r, "classes")), Body(r).dump());
+    const int mine = Get(r, "/total_classes", 0);
+    r = c.Ask("list_classes", { { "game_only", false } });
+    check("CLASS.20 ...and the engine's when asked", !RowOf(r["classes"], "class_name", "Actor").empty() && Get(r, "/total_classes", 0) > mine, Body(r).dump());
+    const int allClasses = Get(r, "/total_classes", 0);
+    r = c.Ask("list_classes", { { "game_only", false }, { "limit", -3 } });
+    check("CLASS.21 a page of them says it is one, and how many there are", Len(r, "classes") == 1 && Get(r, "/truncated", false)
+          && Get(r, "/total_classes", 0) == allClasses, Body(r).dump());
+
+    r = c.Ask("list_all_functions");
+    fn = RowOf(r["functions"], "func_name", "Rename");
+    check("CLASS.22 every function of the game's classes", Get(r, "/total", 0) == 3 && Get(r, "/total_functions", 0) == 3 && !Get(r, "/truncated", true)
+          && !Get(r, "/aborted", true) && fn.value("class_name", "") == "BP_Hero_C" && fn.value("class_addr", "") == hero
+          && fn.value("func_addr", "") == Hex(g["Rename"]) && fn.value("num_parms", 0) == 2 && fn.value("parms_size", 0) == 32
+          && fn.value("buffer_bytes", 0) == 32 && fn.value("function_flags", 0u) == 0x04000401u && fn.value("super_name", "") == "Actor", Body(r).dump());
+    r = c.Ask("list_all_functions", { { "game_only", false }, { "limit", 1 } });
+    check("CLASS.23 a page of them says it is one", Len(r, "functions") >= 1 && Get(r, "/truncated", false) && Get(r, "/limit", 0) == 1, Body(r).dump());
+    r = c.Ask("list_all_functions", { { "limit", -5 } });
+    check("CLASS.24 a limit below one is one, as in every other list", Len(r, "functions") >= 1 && Get(r, "/limit", 0) == 1, Body(r).dump());
+
+    r = c.Ask("detect_noise_classes", { { "class_names", { "Actor", 5, "BP_Hero_C", "Nope" } } });
+    check("CLASS.25 which class names are the engine's", Len(r, "classes") == 3 && Str(r, "/classes/0/class_name") == "Actor" && Get(r, "/classes/0/is_noise", false)
+          && Str(r, "/classes/0/reason") == "engine package" && !Get(r, "/classes/1/is_noise", true) && Str(r, "/classes/2/class_name") == "Nope"
+          && !Get(r, "/classes/2/is_noise", true), Body(r).dump());
+    r = c.Ask("detect_noise_classes");
+    check("CLASS.26 no names, no verdicts", Ok(r) && Len(r, "classes") == 0);
+}
+
+static void Properties() {
+    blk("PROP: fields by name, one keyword or many");
+    Game& g = Play();
+    Client c;
+    json r = c.Ask("search_properties", { { "query", "GOLD" } });
+    json row = r["results"][0];
+    check("PROP.01 a field by part of its name", Get(r, "/total", 0) == 1 && row.value("prop_name", "") == "Gold" && row.value("class_name", "") == "BP_Hero_C"
+          && row.value("class_addr", "") == Hex(g["BP_Hero_C"]) && row.value("prop_type", "") == "IntProperty" && row.value("prop_offset", 0) == 0x40
+          && row.value("prop_size", 0) == 4 && row.value("super_name", "") == "Actor" && row.value("defining_class_name", "") == "BP_Hero_C"
+          && row.value("defining_class_addr", "") == Hex(g["BP_Hero_C"]) && row.value("defining_class_path", "") == "//Game/Hero/BP_Hero_C"
+          && row.value("class_path", "") == "//Game/Hero/BP_Hero_C" && row.value("field_addr", "") == Hex(g["Hero.Gold"])
+          && row.value("preview", "") == "10" && !Has(row, "bool_mask") && !Has(row, "bool_native") && !Has(row, "is_nested") && !Has(row, "prop_flags")
+          && !Get(r, "/truncated", true) && !Get(r, "/aborted", true), Body(r).dump());
+    r = c.Ask("search_properties", { { "query", "h" }, { "game_only", false } });
+    row = RowOf(r["results"], "prop_name", "Health");
+    check("PROP.02 an inherited field once, under the class that has it", row.value("class_name", "") == "Actor" && row.value("inherited_by_count", 0) == 1
+          && row.value("prop_flags", "") == "0x5", row.dump());
+    row = RowOf(r["results"], "prop_name", "bHidden");
+    check("PROP.03 a packed bool's bit", row.value("bool_mask", 0) == 4 && !Has(row, "bool_native"), row.dump());
+    r = c.Ask("search_properties", { { "types", { "ArrayProperty", 3 } }, { "game_only", false } });
+    check("PROP.04 by type alone", Get(r, "/total", 0) == 1 && Str(r, "/results/0/prop_name") == "Bag" && Str(r, "/results/0/inner_type") == "IntProperty", Body(r).dump());
+    check("PROP.05 neither a name nor a type", Err(c.Ask("search_properties")) == "Missing query or type filter");
+    r = c.Ask("search_properties", { { "query", "e" }, { "game_only", false }, { "limit", 0 } });
+    check("PROP.06 a limit below one is one, and the page says so", Len(r, "results") == 1 && Get(r, "/truncated", false), Body(r).dump());
+    r = c.Ask("search_properties", { { "query", "mana" }, { "deep", true } });
+    row = r["results"][0];
+    check("PROP.07 a field of a struct inside, when asked", row.value("prop_name", "") == "Stats.Mana" && row.value("is_nested", false), Body(r).dump());
+
+    r = c.Ask("search_properties_batch", { { "queries", { "gold", "", 4, "heal" } }, { "game_only", false } });
+    check("PROP.08 several names in one pass, each with its own rows", Get(r, "/query_count", 0) == 2 && Get(r, "/total", 0) == 2
+          && Str(r, "/per_query/0/query") == "gold" && Str(r, "/per_query/0/results/0/prop_name") == "Gold" && Get(r, "/per_query/0/match_count", 0) == 1
+          && Str(r, "/per_query/1/query") == "heal" && Str(r, "/per_query/1/results/0/prop_name") == "Health" && !Get(r, "/per_query/1/truncated", true)
+          && !Get(r, "/aborted", true), Body(r).dump());
+    json single = c.Ask("search_properties", { { "query", "heal" }, { "game_only", false } })["results"][0];
+    single.erase("preview");
+    check("PROP.09 ...the same rows one search gives, without the preview", r["per_query"][1]["results"][0] == single, r["per_query"][1].dump() + single.dump());
+    r = c.Ask("search_properties_batch", { { "queries", { "e" } }, { "game_only", false }, { "limit", 1 } });
+    check("PROP.10 a full one says so", Get(r, "/per_query/0/match_count", 0) == 1 && Get(r, "/per_query/0/truncated", false), Body(r).dump());
+    r = c.Ask("search_properties_batch", { { "queries", { "e" } }, { "game_only", false }, { "limit", 0 } });
+    check("PROP.11 a limit below one is one here too", Get(r, "/per_query/0/match_count", 0) == 1, Body(r).dump());
+    r = c.Ask("search_properties_batch", { { "queries", { "o" } }, { "types", { "StrProperty" } } });
+    check("PROP.12 ...of one type", Get(r, "/total", -1) == 0, Body(r).dump());
+    check("PROP.13 no names", Err(c.Ask("search_properties_batch")) == "Missing or empty 'queries' array"
+          && Err(c.Ask("search_properties_batch", { { "queries", json::array() } })) == "Missing or empty 'queries' array"
+          && Err(c.Ask("search_properties_batch", { { "queries", { "", 3 } } })) == "All queries empty after filtering");
+}
+
+static void Memory() {
+    blk("MEM: bytes read and written, and what is never written");
+    Game& g = Play();
+    Client c;
+    uint8_t* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    const uintptr_t at = reinterpret_cast<uintptr_t>(page);
+    for (int i = 0; i < 16; ++i) page[i] = static_cast<uint8_t>(i);
+    json r = c.Ask("read_mem", { { "addr", Hex(at + 1) }, { "size", 3 } });
+    check("MEM.01 bytes, in order", Str(r, "/bytes") == "010203", r.dump());
+    check("MEM.02 256 of them when nothing is said", Str(c.Ask("read_mem", { { "addr", Hex(at) } }), "/bytes").size() == 512);
+    check("MEM.03 no address, or no size that can be", Err(c.Ask("read_mem")) == "Missing addr" && Err(c.Ask("read_mem", { { "addr", Hex(at) }, { "size", 0 } })) == "Invalid size"
+          && Err(c.Ask("read_mem", { { "addr", Hex(at) }, { "size", 65537 } })) == "Invalid size");
+    check("MEM.04 what cannot be read says so", Err(c.Ask("read_mem", { { "addr", "0x10" } })) == "Read failed");
+
+    r = c.Ask("write_mem", { { "addr", Hex(at) }, { "bytes", "AABB" } });
+    check("MEM.05 a write, and what was there before", Ok(r) && Str(r, "/before") == "0001" && page[0] == 0xAA && page[1] == 0xBB && page[2] == 2, r.dump());
+    check("MEM.06 half a request", Err(c.Ask("write_mem", { { "addr", Hex(at) } })) == "Missing addr or bytes" && Err(c.Ask("write_mem", { { "bytes", "00" } })) == "Missing addr or bytes");
+    r = c.Ask("write_mem", { { "addr", "0x[ply_base]" }, { "bytes", "00" } });
+    check("MEM.07 an address that is none is named", Err(r).find("0x[ply_base]") != std::string::npos, r.dump());
+    for (const char* bad : { "A", "0G", "AA BB" })
+        check("MEM.08 bytes that are none are named, and nothing is written", Err(c.Ask("write_mem", { { "addr", Hex(at) }, { "bytes", bad } })).rfind("Invalid bytes", 0) == 0
+              && page[0] == 0xAA, bad);
+    r = c.Ask("write_mem", { { "addr", Hex(at) }, { "bytes", std::string(65537 * 2, '0') } });
+    check("MEM.09 more than one request holds", !Ok(r) && Err(r).rfind("Request too long", 0) == 0 && page[0] == 0xAA, r.dump().substr(0, 200));
+    DWORD old = 0;
+    VirtualProtect(page + 0x1000, 0x1000, PAGE_READONLY, &old);
+    VirtualProtect(page + 0x2000, 0x1000, PAGE_EXECUTE_READWRITE, &old);
+    r = c.Ask("write_mem", { { "addr", Hex(at + 0x1000) }, { "bytes", "11" } });
+    check("MEM.10 a read-only page stays as it is", Get(r, "/code", 0) == Grimoire::WRITE_MEM_NOT_WRITABLE && Err(r).find("never changes page protection") != std::string::npos && page[0x1000] == 0, r.dump());
+    r = c.Ask("write_mem", { { "addr", Hex(at + 0xFFF) }, { "bytes", "1122" } });
+    check("MEM.11 ...also when the write only ends in it", Get(r, "/code", 0) == Grimoire::WRITE_MEM_NOT_WRITABLE && page[0xFFF] == 0, r.dump());
+    r = c.Ask("write_mem", { { "addr", Hex(at + 0x2000) }, { "bytes", "11" } });
+    check("MEM.12 code is never written", Get(r, "/code", 0) == Grimoire::WRITE_MEM_EXECUTABLE && page[0x2000] == 0, r.dump());
+    r = c.Ask("write_mem", { { "addr", "0x10" }, { "bytes", "11" } });
+    check("MEM.13 nor what is no memory", Get(r, "/code", 0) == Grimoire::WRITE_MEM_NOT_WRITABLE && Err(r).find("not committed") != std::string::npos, r.dump());
+
+    r = c.Ask("write_mem", { { "addr", Hex(at + 2) }, { "bytes", "0405" }, { "expect", "0203" } });
+    check("MEM.14 a write over what the caller saw", Ok(r) && page[2] == 4 && page[3] == 5, r.dump());
+    r = c.Ask("write_mem", { { "addr", Hex(at + 2) }, { "bytes", "0607" }, { "expect", "0203" } });
+    check("MEM.15 ...never over what changed since, which is told", Get(r, "/code", 0) == Grimoire::WRITE_MEM_CHANGED && Str(r, "/current") == "0405" && page[2] == 4, r.dump());
+    for (const json& e : { json("02"), json(5), json("zz11") })
+        check("MEM.16 an expectation that cannot be compared refuses", Err(c.Ask("write_mem", { { "addr", Hex(at + 2) }, { "bytes", "0607" }, { "expect", e } })).rfind("Invalid expect", 0) == 0
+              && page[2] == 4, e.dump());
+    static uint8_t own[2] = { 1, 2 };   // in this program's own image, as the DLL's state is in the DLL's
+    r = c.Ask("write_mem", { { "addr", Hex(reinterpret_cast<uintptr_t>(own)) }, { "bytes", "09" } });
+    check("MEM.17 the user's client may write the dumper's own data", Ok(r) && own[0] == 9, r.dump());
+    Client bg;
+    r = bg.Ask("write_mem", { { "addr", Hex(at) }, { "bytes", "01" }, { "background", true } });
+    check("MEM.18 a background client writes the game's", Ok(r) && page[0] == 1, r.dump());
+    r = bg.Ask("write_mem", { { "addr", Hex(reinterpret_cast<uintptr_t>(own)) }, { "bytes", "07" }, { "background", true } });
+    check("MEM.19 ...never the dumper's", Get(r, "/code", 0) == Grimoire::WRITE_MEM_OWN_IMAGE && own[0] == 9, r.dump());
+    VirtualFree(page, 0, MEM_RELEASE);
+    (void)g;
+}
+
+static void Instances() {
+    blk("INST: an object's live values, one object or many, and where objects are");
+    Game& g = Play();
+    Client c;
+    const std::string h0 = Hex(g["Hero0"]), h1 = Hex(g["Hero1"]), cls = Hex(g["BP_Hero_C"]);
+    json r = c.Ask("walk_instance", { { "addr", h0 } });
+    const json full = Body(r);
+    check("INST.01 what it is", Str(r, "/name") == "Hero0" && Str(r, "/class") == "BP_Hero_C" && Str(r, "/class_addr") == cls && Str(r, "/outer") == Hex(g["PersistentLevel"])
+          && Str(r, "/outer_name") == "PersistentLevel" && Str(r, "/outer_class") == "Level" && Get(r, "/props_size", 0) == 0x90 && Len(r, "fields") == 11
+          && !Has(r, "is_definition") && !Has(r, "stale") && !Has(r, "unreadable") && !Has(r, "no_header") && !Has(r, "gap_fill_skipped"), full.dump());
+    auto field = [&](const char* name) { return RowOf(full["fields"], "name", name); };
+    check("INST.02 numbers, text and an enum's name", field("Health").value("value", "") == "100" && field("Health").value("hex", "") == "0000C842"
+          && field("Gold").value("value", "") == "10" && field("Gems").value("value", "") == "4000000000" && field("Title").value("str_value", "") == "Knight"
+          && field("Colour").value("enum_name", "") == "EColor::Green", full["fields"].dump());
+    check("INST.03 a bool's bit", field("bHidden").value("bool_bit", -1) == 2 && field("bHidden").value("bool_mask", 0) == 4 && field("bHidden").value("bool_byte_offset", -1) == 0
+          && !Has(field("bHidden"), "bool_native") && field("bHidden").value("value", "").rfind("false", 0) == 0, field("bHidden").dump());
+    check("INST.04 what a pointer leads to", field("Mover").value("ptr", "") == Hex(g["Mover0"]) && field("Mover").value("ptr_name", "") == "Mover0"
+          && field("Mover").value("ptr_class", "") == "ActorComponent" && field("Mover").value("ptr_class_addr", "") == Hex(g["ActorComponent"])
+          && !Has(field("Owner"), "ptr"), field("Mover").dump());
+    check("INST.05 a struct and an array", field("Stats").value("struct_type", "") == "StatSet" && field("Stats").value("struct_data_addr", "") == Hex(g["Hero0"] + 0x48)
+          && field("Bag").value("count", 0) == 3 && field("Bag").value("array_inner_type", "") == "IntProperty" && field("Bag").value("array_elem_size", 0) == 4
+          && Str(field("Bag"), "/elements/2/v") == "33" && Get(field("Bag"), "/elements/2/i", 0) == 2, field("Stats").dump() + field("Bag").dump());
+    r = c.Ask("walk_instance", { { "addr", h0 }, { "array_limit", 2 } });
+    check("INST.06 as many elements as were asked for", Len(RowOf(r["fields"], "name", "Bag"), "elements") == 2 && RowOf(r["fields"], "name", "Bag").value("count", 0) == 3, Body(r).dump());
+
+    const json lean = Body(c.Ask("walk_instance", { { "addr", h0 }, { "lean", true } }));
+    bool subset = Len(lean, "fields") == 11 && !Has(lean, "name") && !Has(lean, "props_size");
+    std::string odd;
+    for (size_t i = 0; subset && i < 11; ++i)
+        for (const auto& [k, v] : lean["fields"][i].items()) {
+            const json& was = full["fields"][i];
+            if (!was.contains(k) || (k != "elements" && was[k] != v)) { subset = false; odd = k; }
+        }
+    check("INST.07 the short form is the long one with keys left out, and nothing else", subset && !Has(lean["fields"][3], "value") && !Has(lean["fields"][3], "hex")
+          && !Has(RowOf(lean["fields"], "name", "Mover"), "ptr_name"), odd + lean.dump());
+
+    r = c.Ask("walk_instance_batch", { { "items", { { { "addr", h0 } }, 5, { { "addr", "junk" } }, { { "addr", h1 }, { "lean", true } } } } });
+    check("INST.08 several at once, by position, each as it is alone", Get(r, "/count", 0) == 4 && r["instances"][0] == [&] { json f = full; f.erase("ok"); return f; }()
+          && r["instances"][1].empty() && r["instances"][2].empty() && Str(r, "/instances/3/addr") == h1 && !Has(r["instances"][3], "name") && !Has(r, "truncated"), Body(r).dump());
+    r = c.Ask("walk_instance_batch", { { "items", { { { "addr", h0 }, { "class_addr", "junk" } } } } });
+    check("INST.09 a class that is no address is refused there too, not walked as another", r["instances"][0].empty(), Body(r).dump());
+    r = c.Ask("walk_instance_batch", { { "items", { { { "addr", h0 } } } }, { "lean", true }, { "array_limit", 1 } });
+    check("INST.10 what the batch says holds for each", !Has(r["instances"][0], "name") && Len(RowOf(r["instances"][0]["fields"], "name", "Bag"), "elements") == 1, Body(r).dump());
+    check("INST.11 no list", Err(c.Ask("walk_instance_batch", { { "items", 4 } })) == "Missing or non-array 'items'");
+    check("INST.12 no address, or one that is none", Err(c.Ask("walk_instance")) == "Missing addr" && Err(c.Ask("walk_instance", { { "addr", "junk" } })) == "Invalid addr (not a hex number): junk"
+          && Err(c.Ask("walk_instance", { { "addr", h0 }, { "class_addr", "junk" } })) == "Invalid class_addr (not a hex number): junk");
+    r = c.Ask("walk_instance", { { "addr", cls } });
+    check("INST.13 a class looked at as an object is a definition", Get(r, "/is_definition", false), Body(r).dump().substr(0, 400));
+    r = c.Ask("walk_instance", { { "addr", "0x10" } });
+    check("INST.14 memory that cannot be read says so", Get(r, "/unreadable", false), Body(r).dump());
+
+    json args = { { "addr", h0 }, { "field_offset", 0x58 }, { "inner_type", "IntProperty" }, { "elem_size", 4 }, { "inner_addr", Hex(g["Bag.Inner"]) } };
+    r = c.Ask("read_array_elements", args);
+    check("INST.15 an array's elements", Get(r, "/total", 0) == 3 && Get(r, "/read", 0) == 3 && Str(r, "/elements/0/v") == "11" && Str(r, "/elements/0/h") == "0B000000"
+          && Str(r, "/inner_type") == "IntProperty" && Get(r, "/elem_size", 0) == 4, Body(r).dump());
+    args["offset"] = 1; args["limit"] = 1;
+    r = c.Ask("read_array_elements", args);
+    check("INST.16 ...a page of them, under their own numbers", Get(r, "/total", 0) == 3 && Get(r, "/read", 0) == 1 && Get(r, "/elements/0/i", 0) == 1 && Str(r, "/elements/0/v") == "22", Body(r).dump());
+    args["limit"] = kBig;
+    r = c.Ask("read_array_elements", args);
+    check("INST.17 ...to the end, whatever the limit", Get(r, "/read", 0) == 2, Body(r).dump());
+    args["elem_size"] = 257;
+    check("INST.18 a size no scalar has", Err(c.Ask("read_array_elements", args)) == "elem_size too large (max 256)");
+    args["elem_size"] = 0;
+    check("INST.19 no size, no type, no address", Err(c.Ask("read_array_elements", args)) == "missing inner_type or invalid elem_size"
+          && Err(c.Ask("read_array_elements", { { "addr", h0 }, { "elem_size", 4 } })) == "missing inner_type or invalid elem_size" && Err(c.Ask("read_array_elements")) == "missing 'addr'");
+
+    r = c.Ask("find_instances", { { "class_name", "BP_Hero_C" } });
+    json row = RowOf(r["instances"], "name", "Hero1");
+    check("INST.20 the instances of a class", Get(r, "/total", 0) == 4 && row.value("addr", "") == h1 && row.value("class", "") == "BP_Hero_C" && row.value("class_addr", "") == cls
+          && row.value("outer", "") == Hex(g["PersistentLevel"]) && row.value("index", -1) == Ubel::GetIndex(g["Hero1"]) && !Get(r, "/truncated", true)
+          && Get(r, "/class_distinct", 0) == 1 && Get(r, "/class_histogram/0/count", 0) == 4 && Get(r, "/scanned", 0) == static_cast<int>(g.all.size()), Body(r).dump());
+    r = c.Ask("find_instances", { { "class_name", "BP_Hero_C" }, { "limit", 0 }, { "newest_first", true } });
+    check("INST.21 one page, the newest first; the count is of them all", Len(r, "instances") == 1 && Str(r, "/instances/0/name") == "Hero2" && Get(r, "/truncated", false)
+          && Get(r, "/class_histogram/0/count", 0) == 4, Body(r).dump());
+    r = c.Ask("find_instances", { { "name_filter", "hero" }, { "exclude_classes", { "BP_Hero_C", 3 } } });
+    check("INST.22 by name, without a class named as noise", RowOf(r["instances"], "class", "BP_Hero_C").empty() && Len(r, "instances") >= 1, Body(r).dump());
+    check("INST.23 neither class nor name", Err(c.Ask("find_instances")) == "Missing class_name or name_filter");
+    r = c.Ask("find_live_instance", { { "class_name", "Actor" } });
+    check("INST.24 a live one of a class or of what derives from it", Str(r, "/pick") == "live" && Str(r, "/addr") == h0 && Str(r, "/name") == "Hero0" && Str(r, "/class") == "BP_Hero_C"
+          && Str(r, "/class_addr") == cls, Body(r).dump());
+    r = c.Ask("find_live_instance", { { "class_name", "StatSet" } });
+    check("INST.25 none is an answer", Ok(r) && Str(r, "/pick") == "none" && !Has(r, "addr") && Has(r, "scanned") && Err(c.Ask("find_live_instance")) == "Missing class_name", Body(r).dump());
+    r = c.Ask("find_objects_with_outer", { { "addr", Hex(g["PersistentLevel"]) } });
+    check("INST.26 what an object owns", Get(r, "/total", 0) == 3 && Str(r, "/objects/0/name") == "Hero0" && Err(c.Ask("find_objects_with_outer")) == "Missing or invalid addr", Body(r).dump());
+}
+
+static void Worlds() {
+    blk("WORLD: the level and its actors");
+    Game& g = Play();
+    Client c;
+    json r = c.Ask("walk_world");
+    const json whole = Body(r);
+    check("WORLD.01 the world, its level and its actors", Str(r, "/world_addr") == Hex(g["Map"]) && Str(r, "/world_name") == "Map" && Str(r, "/level_addr") == Hex(g["PersistentLevel"])
+          && Str(r, "/level_name") == "PersistentLevel" && Get(r, "/level_offset", 0) == 0x30 && Get(r, "/actor_count", 0) == 3 && Get(r, "/actor_total", 0) == 3
+          && !Get(r, "/truncated", true) && !Has(r, "error"), whole.dump());
+    check("WORLD.02 an actor and what it is made of", Str(r, "/actors/0/addr") == Hex(g["Hero0"]) && Str(r, "/actors/0/class") == "BP_Hero_C"
+          && Get(r, "/actors/0/index", -1) == Ubel::GetIndex(g["Hero0"]) && Len(r["actors"][0], "components") == 1 && Str(r, "/actors/0/components/0/name") == "Mover0"
+          && Str(r, "/actors/0/components/0/class") == "ActorComponent" && Str(r, "/actors/0/components/0/addr") == Hex(g["Mover0"]) && Len(r["actors"][1], "components") == 0, whole.dump());
+    r = c.Ask("walk_world", { { "limit", 2 } });
+    check("WORLD.03 a page of them counts them all", Get(r, "/actor_count", 0) == 2 && Get(r, "/actor_total", 0) == 3 && Get(r, "/truncated", false), Body(r).dump());
+    r = c.Ask("walk_world", { { "addr", Hex(g["Map"]) } });
+    check("WORLD.04 a world by its address", Body(r) == whole, Body(r).dump());
+    r = c.Ask("walk_world", { { "addr", "0x[world]" } });
+    check("WORLD.05 an address that is none is named, not looked past", Err(r).find("0x[world]") != std::string::npos, r.dump());
+    const uintptr_t slot = g.worldSlot;
+    g.worldSlot = 0;
+    check("WORLD.06 a null GWorld: the world is found among the objects", Body(c.Ask("walk_world")) == whole);
+    g.worldSlot = slot;
+    g_cachedGWorld = 0;
+    check("WORLD.07 ...as with no GWorld at all", Body(c.Ask("walk_world")) == whole);
+    PutP(g["Map"], 0x30, 0);
+    r = c.Ask("walk_world");
+    check("WORLD.08 a world with no level yet says so", Ok(r) && Str(r, "/error").rfind("PersistentLevel is null", 0) == 0 && Str(r, "/world_name") == "Map" && !Has(r, "actors"), Body(r).dump());
+    PutP(g["Map"], 0x30, g["PersistentLevel"]);
+    r = c.Ask("walk_world", { { "addr", Hex(g["Hero0"]) } });
+    check("WORLD.09 what is no world has no level", Ok(r) && Str(r, "/error").rfind("PersistentLevel field not found", 0) == 0, Body(r).dump());
+    const uintptr_t empty = Obj(g["Level"], "PersistentLevel", g["Map"]);
+    PutP(g["Map"], 0x30, empty);
+    r = c.Ask("walk_world");
+    check("WORLD.10 a level with no actor is not counted as an empty one", Get(r, "/actor_total", 0) == -1 && Get(r, "/actor_count", -1) == 0 && Has(r, "error"), Body(r).dump());
+    PutP(g["Map"], 0x30, g["PersistentLevel"]);
+    r = c.Ask("resolve_game_engine");
+    check("WORLD.11 no engine object is an answer", Ok(r) && !Get(r, "/found", true) && !Has(r, "addr"), Body(r).dump());
+    r = c.Ask("get_current_target");
+    check("WORLD.12 no target", Ok(r) && !Get(r, "/resolved", true) && Len(r, "candidates") == 0 && Str(r, "/world") == "0x0", Body(r).dump());
+}
+
+static void Values() {
+    blk("VAL: a value scan, its refines, and the view over it");
+    Game& g = Play();
+    Client c;
+    json r = c.Ask("begin_value_scan", { { "data_type", "Int32" }, { "value", "11" } });
+    uint64_t s = Get<uint64_t>(r, "/session_id", 0);
+    json row = RowOf(r["candidates"], "field_name", "Gold");
+    check("VAL.01 the fields that hold it", s != 0 && Get(r, "/total", 0) == 4 && Len(r, "candidates") == 4 && Str(r, "/data_type") == "Int32"
+          && row.value("instance_name", "") == "Hero1" && row.value("instance_addr", "") == Hex(g["Hero1"]) && row.value("addr", "") == Hex(g["Hero1"] + 0x40)
+          && row.value("field_offset", 0) == 0x40 && row.value("class_name", "") == "BP_Hero_C" && row.value("defining_class_name", "") == "BP_Hero_C"
+          && row.value("field_type", "") == "IntProperty" && row.value("value", "") == "11" && row.value("instance_index", -1) == Ubel::GetIndex(g["Hero1"])
+          && !Has(row, "is_native_c") && !Get(r, "/deadline_hit", true) && Get(r, "/class_distinct", 0) == 1 && Get(r, "/class_histogram/0/count", 0) == 4, Body(r).dump());
+
+    json q = { { "session_id", s }, { "sort_key", "field" }, { "sort_desc", true } };
+    r = c.Ask("query_candidates", q);
+    check("VAL.02 the view, sorted", Get(r, "/total", 0) == 4 && Get(r, "/filtered_total", 0) == 4 && Get(r, "/count", 0) == 4 && Str(r, "/candidates/0/field_name") == "Gold"
+          && Str(r, "/data_type") == "Int32", Body(r).dump());
+    q["offset"] = 1; q["limit"] = 2;
+    r = c.Ask("query_candidates", q);
+    check("VAL.03 a page of it", Get(r, "/count", 0) == 2 && Get(r, "/offset", 0) == 1 && Str(r, "/candidates/0/field_name") == "Bag[0]", Body(r).dump());
+    q["limit"] = kBig;
+    r = c.Ask("query_candidates", q);
+    check("VAL.04 ...to the end, whatever the limit", Get(r, "/count", 0) == 3, Body(r).dump());
+    q["offset"] = -2; q["limit"] = -2;
+    r = c.Ask("query_candidates", q);
+    check("VAL.05 ...and below zero is zero", Ok(r) && Get(r, "/count", -1) == 0 && Get(r, "/offset", -1) == 0, Body(r).dump());
+    r = c.Ask("query_candidates", { { "session_id", s }, { "filter", "GOLD" } });
+    check("VAL.06 a filter counts what it left", Get(r, "/total", 0) == 4 && Get(r, "/filtered_total", 0) == 1 && Get(r, "/count", 0) == 1, Body(r).dump());
+    r = c.Ask("query_candidates", { { "session_id", s }, { "exclude_classes", { "BP_Hero_C" } } });
+    check("VAL.07 a class left out", Get(r, "/filtered_total", -1) == 0 && Get(r, "/total", 0) == 4, Body(r).dump());
+    check("VAL.08 a sort nobody knows", Err(c.Ask("query_candidates", { { "session_id", s }, { "sort_key", "luck" } })) == "Unknown sort_key: luck");
+
+    Put32(g["Hero1"], 0x40, 12);
+    for (const auto& [args, want] : std::vector<std::pair<json, std::string>>{
+             { { { "scan_type", "Exact" }, { "value", "x" } }, "Invalid 'value' or 'value2' for session's data_type" },
+             { { { "scan_type", "Between" }, { "value", "1" } }, "Invalid 'value' or 'value2' for session's data_type" },
+             { { { "scan_type", "Contains" }, { "value", "1" } }, "scan_type 'Contains' is not valid for session's data_type" },
+             { { { "scan_type", "Guess" } }, "Unknown scan_type: Guess" } }) {
+        json a = args;
+        a["session_id"] = s;
+        r = c.Ask("refine_value_scan", a);
+        check("VAL.09 a refine that cannot be done is refused, and the session stays as it was", Err(r) == want && Get(c.Ask("query_candidates", { { "session_id", s } }), "/total", 0) == 4, r.dump());
+    }
+    r = c.Ask("refine_value_scan", { { "session_id", s }, { "scan_type", "Increased" }, { "page_size", 0 } });
+    check("VAL.10 a refine keeps what rose; no page, still the count", Get(r, "/total", 0) == 1 && Len(r, "candidates") == 0 && Get(r, "/page_size", -1) == 0 && Str(r, "/scan_type") == "Increased", Body(r).dump());
+    r = c.Ask("refine_value_scan", { { "session_id", s }, { "scan_type", "Between" }, { "value", "12" }, { "value2", "13" } });
+    check("VAL.11 ...and what is between two values", Get(r, "/total", 0) == 1 && Str(r, "/candidates/0/value") == "12" && Get(r, "/class_histogram/0/count", 0) == 1, Body(r).dump());
+    Put32(g["Hero1"], 0x40, 11);
+
+    Client other;
+    check("VAL.12 another connection does not see it", Err(other.Ask("query_candidates", { { "session_id", s } })) == "session_not_found"
+          && !Get(other.Ask("end_value_scan", { { "session_id", s } }), "/ended", true));
+    check("VAL.13 it ends once", Get(c.Ask("end_value_scan", { { "session_id", s } }), "/ended", false) && !Get(c.Ask("end_value_scan", { { "session_id", s } }), "/ended", true)
+          && Err(c.Ask("query_candidates", { { "session_id", s } })) == "session_not_found" && Err(c.Ask("refine_value_scan", { { "session_id", s }, { "scan_type", "Changed" } })) == "session_not_found");
+    for (const char* cmd : { "query_candidates", "refine_value_scan", "end_value_scan", "query_group_candidates", "refine_group_scan", "end_group_scan", "query_group_slot_leaves" })
+        check("VAL.14 no session named", Err(c.Ask(cmd)) == "Missing or zero session_id", cmd);
+
+    auto total = [&](const char* type, const char* value, const char* scan = "Exact", const char* v2 = "") {
+        const json a = c.Ask("begin_value_scan", { { "data_type", type }, { "value", value }, { "scan_type", scan }, { "value2", v2 }, { "deadline_ms", 1 } });
+        return Ok(a) ? Get(a, "/total", -1) : -1;
+    };
+    check("VAL.15 each kind of number", total("Float", "7.5") == 3 && total("UInt32", "4000000001") == 1 && total("UInt32", "0xEE6B2801") == 1 && total("Int32", "0xA") == 1
+          && total("Int32", "10.6") == 4 && total("NumericNoByte", "11") == 4 && total("Double", "7.5") == 0);
+    check("VAL.16 a range, and more or less", total("Int32", "10", "Between", "12") == 6 && total("Int32", "32", "Bigger") == 3 && total("Float", "1.5", "Smaller") >= 3
+          && total("NumericNoByte", "10", "Between", "12") >= 6);
+    check("VAL.17 a string, whole or in part", total("FString", "Knight") == 3 && total("FString", "nigh", "Contains") == 3 && total("FString", "zz", "Contains") == 0);
+    check("VAL.18 three numbers at once", total("FVector", "1, 2, 4") == 1 && total("FVector", "1,2") == -1 && total("FVector", "1,2,3", "Between", "1,2,x") == -1
+          && total("FVector", "1,2,3", "Between", "1,2,4") >= 2);
+    check("VAL.19 a bool", total("Bool", "true") >= 1 && total("Bool", "maybe") == -1);
+    // The same words mean the same number, whatever the width asked for.
+    check("VAL.20 a leading zero is not another base", total("Int32", "011") == total("NumericNoByte", "011") && total("UInt32", "04000000001") == 1,
+          std::to_string(total("Int32", "011")) + " " + std::to_string(total("UInt32", "04000000001")));
+    for (const char* bad : { "11,000", "11 000", "11abc", "11-", "0x", "0xBZ" })
+        for (const char* type : { "Int32", "UInt32", "Int64", "UInt64", "NumericNoByte" })
+            check("VAL.21 what is no number is not searched for as the number it starts with", total(type, bad) == -1, std::string(type) + " " + bad);
+    check("VAL.22 ...nor as a fraction or a triple", total("Float", "7.5f?") == -1 && total("Double", "7,5") == -1 && total("FVector", "1,2,4z") == -1);
+    check("VAL.23 below zero is no unsigned number", total("UInt64", "-5") == -1 && total("UInt32", "-5") == -1 && total("UInt64", "-0") >= 0);
+    check("VAL.24 too large for its width", total("Int32", "2147483648") == -1 && total("Int8", "128") == -1 && total("UInt8", "256") == -1 && total("Int16", "-32769") == -1
+          && total("UInt16", "65536") == -1 && total("UInt32", "4294967296") == -1 && total("Int64", "9223372036854775808") == -1);
+    for (const auto& [args, want] : std::vector<std::pair<json, std::string>>{
+             { json::object(), "Unknown data_type: " }, { { { "data_type", "Int32" }, { "scan_type", "Hm" } }, "Unknown scan_type: Hm" },
+             { { { "data_type", "Int32" }, { "scan_type", "Changed" } }, "scan_type 'Changed' is only valid for refine (no prevValue on first scan)" },
+             { { { "data_type", "Int32" }, { "scan_type", "Contains" }, { "value", "1" } }, "scan_type 'Contains' is not valid for data_type 'Int32'" },
+             { { { "data_type", "Int32" } }, "Invalid 'value' for data_type Int32" },
+             { { { "data_type", "Int32" }, { "value", "1" }, { "scan_type", "Between" } }, "Between requires 'value2' for data_type Int32" },
+             { { { "data_type", "NumericAll" }, { "value", "" } }, "Invalid 'value' for data_type NumericAll (does not fit any numeric width)" },
+             { { { "data_type", "NumericAll" }, { "value", "1" }, { "scan_type", "Between" } }, "Between requires a valid 'value2' for data_type NumericAll" } }) {
+        r = c.Ask("begin_value_scan", args);
+        check("VAL.25 a scan that cannot be done says why", Err(r) == want, r.dump());
+    }
+    r = c.Ask("begin_value_scan", { { "data_type", "Int32" }, { "value", "0" }, { "scan_type", "Bigger" }, { "page_size", 2 } });
+    check("VAL.26 the first page only, and the whole count", Len(r, "candidates") == 2 && Get(r, "/total", 0) > 2 && Get(r, "/page_size", 0) == 2, Body(r).dump());
+    r = c.Ask("begin_value_scan", { { "data_type", "Int32" }, { "value", "0" }, { "scan_type", "Bigger" }, { "max_results", 0 } });
+    check("VAL.27 a cap below one is one", Ok(r) && Get(r, "/total", -1) == 1, Body(r).dump());
+}
+
+static void Groups() {
+    blk("GRP: several values in one object");
+    Game& g = Play();
+    Client c;
+    auto two = [](const char* a, const char* b) { return json{ { { "value", a } }, { { "value", b } } }; };
+    json r = c.Ask("begin_group_scan", { { "values", two("10", "100") } });
+    const uint64_t s = Get<uint64_t>(r, "/session_id", 0);
+    check("GRP.01 the object that holds them all, and where", s != 0 && Get(r, "/total", 0) == 1 && Get(r, "/slot_count", 0) == 2 && Str(r, "/candidates/0/instance_name") == "Hero0"
+          && Str(r, "/candidates/0/class_name") == "BP_Hero_C" && Str(r, "/candidates/0/slots/0/field_name") == "Gold" && Str(r, "/candidates/0/slots/1/field_name") == "Health"
+          && Str(r, "/candidates/0/slots/0/value") == "10" && Str(r, "/candidates/0/slots/0/leaf_value") == "10" && Get(r, "/candidates/0/slots/0/locked", false)
+          && Str(r, "/candidates/0/slots/0/addr") == Hex(g["Hero0"] + 0x40) && Str(r, "/candidates/0/slots/0/owner_addr") == Hex(g["Hero0"])
+          && Get(r, "/per_slot_cap", 0) == Orden::kDefaultPerSlotCap && !Get(r, "/per_slot_cap_hit", true) && Get(r, "/class_histogram/0/count", 0) == 1, Body(r).dump());
+    auto slots = [&] {
+        const json v = c.Ask("query_group_candidates", { { "session_id", s } });
+        return Str(v, "/candidates/0/slots/0/value") + " " + Str(v, "/candidates/0/slots/0/scan_type") + ", " + Str(v, "/candidates/0/slots/1/value") + " " + Str(v, "/candidates/0/slots/1/scan_type");
+    };
+    check("GRP.02 the view over it", slots() == "10 Exact, 100 Exact", slots());
+    for (const auto& [values, want] : std::vector<std::pair<json, std::string>>{
+             { two("20", "x"), "Invalid refine value (fits no numeric width)" },
+             { { { { "value", "20" }, { "scan_type", "Bigger" } }, { { "value", "20" }, { "scan_type", "Hm" } } }, "group refine scan_type must be" },
+             { { { { "value", "20" }, { "scan_type", "Changed" } }, { { "value", "1" }, { "value2", "x" }, { "scan_type", "Between" } } }, "Invalid refine value (fits no numeric width)" },
+             { { { { "value", "20" } }, 7 }, "Internal error" },
+             { { { { "value", "20" } } }, "refine value count must match the first scan" } }) {
+        r = c.Ask("refine_group_scan", { { "session_id", s }, { "values", values } });
+        check("GRP.03 a refine that is refused leaves the session as it was", Err(r).rfind(want, 0) == 0 && slots() == "10 Exact, 100 Exact", r.dump() + slots());
+    }
+    check("GRP.04 no values", Err(c.Ask("refine_group_scan", { { "session_id", s } })) == "refine_group_scan requires a 'values' array");
+    Put32(g["Hero0"], 0x40, 15);
+    r = c.Ask("refine_group_scan", { { "session_id", s }, { "values", { { { "value", "" }, { "scan_type", "Increased" } }, { { "value", "99" }, { "value2", "101" }, { "scan_type", "Between" } } } } });
+    check("GRP.05 a refine: what rose, and what is between", Get(r, "/total", 0) == 1 && Str(r, "/candidates/0/slots/0/leaf_value") == "15" && Str(r, "/candidates/0/slots/1/value2") == "101"
+          && slots() == " Increased, 99 Between" && Get(r, "/per_slot_cap", 0) == Orden::kDefaultPerSlotCap, Body(r).dump() + slots());
+    Put32(g["Hero0"], 0x40, 10);
+    r = c.Ask("refine_group_scan", { { "session_id", s }, { "values", two("10", "7") } });
+    check("GRP.06 one value gone, the object gone", Get(r, "/total", -1) == 0 && Len(r, "candidates") == 0, Body(r).dump());
+
+    r = c.Ask("begin_group_scan", { { "values", { { { "value", "0" }, { "scan_type", "Bigger" } }, { { "value", "0" }, { "scan_type", "Bigger" } } } }, { "page_size", 1 } });
+    const uint64_t s2 = Get<uint64_t>(r, "/session_id", 0);
+    check("GRP.07 the first page only, and the whole count", Len(r, "candidates") == 1 && Get(r, "/total", 0) == 3, Body(r).dump());
+    r = c.Ask("query_group_candidates", { { "session_id", s2 }, { "offset", 1 }, { "limit", kBig } });
+    check("GRP.08 a page to the end, whatever the limit", Get(r, "/count", 0) == 2 && Get(r, "/total", 0) == 3 && Get(r, "/filtered_total", 0) == 3 && Get(r, "/offset", 0) == 1, Body(r).dump());
+    r = c.Ask("query_group_candidates", { { "session_id", s2 }, { "filter", "Hero2" } });
+    check("GRP.09 a filter", Get(r, "/filtered_total", -1) == 1 && Str(r, "/candidates/0/instance_name") == "Hero2", Body(r).dump());
+    r = c.Ask("query_group_candidates", { { "session_id", s2 }, { "filter", "Rank" } });
+    check("GRP.10 a filter by field shows the field it found", Str(r, "/candidates/0/slots/0/field_name").find("Rank") != std::string::npos
+          || Str(r, "/candidates/0/slots/1/field_name").find("Rank") != std::string::npos, Body(r).dump());
+    check("GRP.11 a sort nobody knows", Err(c.Ask("query_group_candidates", { { "session_id", s2 }, { "sort_key", "luck" } })) == "Unknown sort_key: luck");
+
+    json q = { { "session_id", s2 }, { "instance_addr", Hex(g["Hero1"]) }, { "slot_index", 0 } };
+    r = c.Ask("query_group_slot_leaves", q);
+    const int leaves = Get(r, "/total", 0);
+    check("GRP.12 every field one value was found in", leaves >= 4 && Get(r, "/count", 0) == leaves && !RowOf(r["leaves"], "field_name", "Gold").empty()
+          && !RowOf(r["leaves"], "field_name", "Health").empty() && Str(r, "/instance_addr") == Hex(g["Hero1"]) && Str(r, "/leaves/0/owner_class") == "BP_Hero_C", Body(r).dump());
+    q["offset"] = kBig; q["limit"] = kBig;
+    check("GRP.13 ...past the end is empty", Get(c.Ask("query_group_slot_leaves", q), "/count", -1) == 0);
+    q["offset"] = 1; q["limit"] = 2;
+    check("GRP.14 ...a page of them", Get(c.Ask("query_group_slot_leaves", q), "/count", -1) == 2);
+    for (const auto& [key, value, want] : std::vector<std::tuple<const char*, json, std::string>>{
+             { "slot_index", 5, "slot_index out of range" }, { "slot_index", -1, "Missing or negative slot_index" },
+             { "instance_addr", "junk", "Missing or malformed instance_addr" }, { "instance_addr", Hex(g["Mover0"]), "candidate_not_found" },
+             { "session_id", 999999, "session_not_found" } }) {
+        json bad = q;
+        bad[key] = value;
+        check("GRP.15 a slot that is not there", Err(c.Ask("query_group_slot_leaves", bad)) == want, want);
+    }
+    check("GRP.16 it ends once", Get(c.Ask("end_group_scan", { { "session_id", s2 } }), "/ended", false) && !Get(c.Ask("end_group_scan", { { "session_id", s2 } }), "/ended", true)
+          && Err(c.Ask("query_group_candidates", { { "session_id", s2 } })) == "session_not_found" && Err(c.Ask("refine_group_scan", { { "session_id", s2 }, { "values", two("1", "2") } })) == "session_not_found");
+    for (const auto& [values, want] : std::vector<std::pair<json, std::string>>{
+             { json(5), "begin_group_scan requires a 'values' array" }, { { { { "value", "1" } } }, "group scan requires 2..4 values" },
+             { { { { "value", "1" }, { "data_type", "Zz" } }, { { "value", "1" } } }, "Unknown data_type in values: Zz" },
+             { { { { "value", "1" }, { "data_type", "Int32" } }, { { "value", "1" } } }, "group slot data_type must be NumericNoByte or NumericAll: Int32" },
+             { { { { "value", "1" }, { "scan_type", "Zz" } }, { { "value", "1" } } }, "Unknown scan_type in values: Zz" },
+             { { { { "value", "1" }, { "scan_type", "Changed" } }, { { "value", "1" } } }, "group first-scan scan_type must be" },
+             { two("1", "x"), "Invalid group value 'x' (fits no numeric width)" },
+             { { { { "value", "1" }, { "scan_type", "Between" } }, { { "value", "1" } } }, "Invalid group Between upper value ''" } }) {
+        r = c.Ask("begin_group_scan", { { "values", values } });
+        check("GRP.17 a group scan that cannot be done says why", Err(r).rfind(want, 0) == 0, r.dump());
+    }
+    r = c.Ask("begin_group_scan", { { "values", two("10", "100") }, { "per_slot_cap", 1 } });
+    check("GRP.18 a leaf cap too small to be useful is raised, and said", Get(r, "/per_slot_cap", 0) == 8, Body(r).dump());
+}
+
+static void Lookups() {
+    blk("LOOK: from an address to what it is, and to what points at it");
+    Game& g = Play();
+    Client c;
+    const std::string h0 = Hex(g["Hero0"]);
+    json r = c.Ask("find_by_address", { { "addr", Hex(g["Hero0"] + 0x44) } });
+    check("LOOK.01 inside an object", Get(r, "/found", false) && Str(r, "/addr") == h0 && Str(r, "/match_kind") == "contains" && Str(r, "/match_type") == "contains"
+          && Get(r, "/offset_from_base", 0) == 0x44 && Str(r, "/name") == "Hero0" && Str(r, "/class") == "BP_Hero_C" && Get(r, "/index", -1) == Ubel::GetIndex(g["Hero0"])
+          && !Has(r, "container_scan"), Body(r).dump());
+    check("LOOK.02 the object itself", Str(c.Ask("find_by_address", { { "addr", h0 } }), "/match_kind") == "exact");
+    const uintptr_t bag = GetP(g["Hero0"], 0x58);
+    r = c.Ask("find_by_address", { { "addr", Hex(bag + 4) }, { "scan_containers", true } });
+    check("LOOK.03 inside an array: whose, which element", Str(r, "/container_matches/0/owner_name") == "Hero0" && Str(r, "/container_matches/0/field_name") == "Bag"
+          && Get(r, "/container_matches/0/element_index", 0) == 1 && Str(r, "/container_matches/0/inner_type") == "IntProperty" && Get(r, "/container_matches/0/count", 0) == 3
+          && Get(r, "/container_scan/objects_total", 0) == static_cast<int>(g.all.size()) && !Get(r, "/container_scan/deep_scan", true), Body(r).dump());
+    r = c.Ask("find_by_address", { { "addr", "0x7" }, { "container_depth", 3 } });
+    check("LOOK.04 nowhere: said, after looking in the containers too", Ok(r) && !Get(r, "/found", true) && Len(r, "container_matches") == 0 && Get(r, "/container_scan/deep_scan", false), Body(r).dump());
+
+    r = c.Ask("find_refs_to_uobject", { { "addr", h0 } });
+    check("LOOK.05 who points at it", Len(r, "references") == 1 && Str(r, "/references/0/owner_name") == "Hero1" && Str(r, "/references/0/field_name") == "Owner"
+          && Get(r, "/references/0/field_offset", 0) == 0x38 && Str(r, "/references/0/owner_class") == "BP_Hero_C" && !Has(r["references"][0], "inner_type")
+          && Get(r, "/scan/objects_scanned", 0) == static_cast<int>(g.all.size()), Body(r).dump());
+    r = c.Ask("get_related_objects", { { "addr", h0 } });
+    json row = RowOf(r["related"], "name", "Mover0");
+    check("LOOK.06 what it is made of", row.value("relation", "") == "Owned Component" && row.value("field_name", "") == "Mover" && row.value("field_offset", 0) == 0x50
+          && row.value("depth", 0) == 1 && row.value("parent_addr", "") == h0 && row.value("addr", "") == Hex(g["Mover0"]) && !Get(r, "/stops/deadline_hit", true)
+          && Get(r, "/stops/max_results", 0) == 128, Body(r).dump());
+    check("LOOK.07 ...one, and that there was more", Get(c.Ask("get_related_objects", { { "addr", h0 }, { "max_results", 1 } }), "/stops/result_cap_hit", false));
+
+    r = c.Ask("find_path_from_gworld", { { "target", Hex(g["Hero0"] + 0x44) }, { "object_addr", h0 } });
+    check("LOOK.08 the way from the world to a field", Get(r, "/found", false) && Str(r, "/root_name") == "Map" && Str(r, "/root_kind") == "gworld" && Str(r, "/target_obj") == h0
+          && Get(r, "/target_intra_offset", 0) == 0x44 && Str(r, "/target_class") == "BP_Hero_C" && Str(r, "/target_name") == "Hero0" && Len(r, "steps") == 2, Body(r).dump());
+    const json known = r["steps"];
+    r = c.Ask("find_path_from_gworld", { { "target", Hex(g["Hero0"] + 0x44) } });
+    check("LOOK.09 ...the same without being told whose it is", r["steps"] == known && Get(r, "/target_intra_offset", 0) == 0x44, Body(r).dump());
+    r = c.Ask("find_path_from_gworld", { { "target", Hex(bag) } });
+    check("LOOK.10 ...and to an array's element, by its owner", Get(r, "/found", false) && Str(r, "/target_obj") == h0 && Get(r, "/target_intra_offset", -1) == 0, Body(r).dump());
+    r = c.Ask("find_path_from_gworld", { { "target", "0x7" } });
+    check("LOOK.11 no object there", Ok(r) && !Get(r, "/found", true) && Str(r, "/status") == "invalid_target", Body(r).dump());
+    r = c.Ask("find_path_from_gworld", { { "target", h0 }, { "root_kind", "engine" } });
+    check("LOOK.12 no engine to start from", Str(r, "/status") == "no_engine" && Str(r, "/root_kind") == "engine", Body(r).dump());
+    const uintptr_t slot = g.worldSlot;
+    g.worldSlot = 0;
+    check("LOOK.13 a null GWorld: the world is found among the objects", c.Ask("find_path_from_gworld", { { "target", h0 } })["steps"] == known);
+    g.worldSlot = slot;
+    r = c.Ask("find_path_from_gworld", { { "target", h0 }, { "object_addr", "junk" } });
+    check("LOOK.14 an owner that is no address is looked up instead", r["steps"] == known, Body(r).dump());
+
+    r = c.Ask("find_functions_by_class", { { "class_addr", Hex(g["Actor"]) } });
+    check("LOOK.15 the functions that take a class", Len(r, "xrefs") == 1 && Str(r, "/xrefs/0/func_name") == "GiveGold" && Str(r, "/xrefs/0/kind") == "param"
+          && Str(r, "/xrefs/0/func_addr") == Hex(g["GiveGold"]) && Str(r, "/xrefs/0/owner_class") == "BP_Hero_C" && !Get(r, "/scan/cap_hit", true) && Get(r, "/scan/cap", 0) == 200, Body(r).dump());
+    r = c.Ask("find_property_xrefs", { { "prop_addr", Hex(g["Hero.Gold"]) } });
+    check("LOOK.16 no script names the field", Ok(r) && Len(r, "xrefs") == 0 && Get(r, "/scan/functions_with_script", -1) == 0 && Get(r, "/scan/functions_scanned", 0) == 4, Body(r).dump());
+    r = c.Ask("get_function_code_addr", { { "func_addr", Hex(g["GiveGold"]) } });
+    check("LOOK.17 a function with no code to show", Ok(r) && Str(r, "/code_addr") == "" && Str(r, "/func_addr") == Hex(g["GiveGold"]), Body(r).dump());
+    r = c.Ask("walk_function_props", { { "func_addr", Hex(g["GiveGold"]) } });
+    check("LOOK.18 what a function touches, and how that was read", Ok(r) && Len(r, "props") == 0 && Str(r, "/method") != "?" && Get(r, "/script_bytes", -1) == 0, Body(r).dump());
+
+    g_cachedGObjects = g.objects.Addr();
+    r = c.Ask("get_ce_pointer_info", { { "addr", h0 }, { "field_offset", 0x40 } });
+    const int idx = Ubel::GetIndex(g["Hero0"]);
+    // CE reads offsets last to first: [[[base] + chunk] + item] + field.
+    uintptr_t at = g_cachedGObjects + 0x10;
+    for (size_t i = r.contains("ce_offsets") ? r["ce_offsets"].size() : 0; i-- > 0;) at = GetP(at, 0) + r["ce_offsets"][i].get<int>();
+    check("LOOK.19 a pointer chain for Cheat Engine that leads to the field", at == g["Hero0"] + 0x40 && Get(r, "/internal_index", -1) == idx && Get(r, "/chunk_index", -1) == 0
+          && Get(r, "/within_chunk", -1) == idx && Get(r, "/field_offset", 0) == 0x40 && !Get(r, "/packed_layout", true) && Str(r, "/ce_base").rfind("\"" + Self() + "\"+", 0) == 0
+          && Str(r, "/module") + ".exe" == Self(), Body(r).dump());
+    for (const char* cmd : { "find_by_address", "find_refs_to_uobject", "get_related_objects", "get_ce_pointer_info", "walk_datatable_rows" })
+        check("LOOK.20 no address", Err(c.Ask(cmd)) == "Missing addr", cmd);
+    check("LOOK.21 ...under any name", Err(c.Ask("find_path_from_gworld")) == "Missing target" && Err(c.Ask("find_property_xrefs")) == "Missing prop_addr"
+          && Err(c.Ask("find_functions_by_class")) == "Missing class_addr" && Err(c.Ask("get_function_code_addr")) == "Missing func_addr" && Err(c.Ask("walk_function_props")) == "Missing func_addr"
+          && Err(c.Ask("find_path_from_gworld", { { "target", "junk" } })) == "Invalid target address" && Err(c.Ask("get_related_objects", { { "addr", "junk" } })) == "Invalid addr");
+}
+
+static void Invokes() {
+    blk("INV: a call: which object, which function, over which buffer");
+    Game& g = Play();
+    Client c;
+    const std::string h1 = Hex(g["Hero1"]);
+    std::vector<uint8_t> seen;
+    g_onInvoke = [&](uint8_t* p, uint32_t n) { if (p) seen.assign(p, p + n); if (p && n == 20) { const int32_t v = 77; memcpy(p + 16, &v, 4); } };
+    json r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "GiveGold" }, { "params_hex", "05000000" } });
+    check("INV.01 a call on an object, its parameters and what came back", Ok(r) && Get(r, "/result", -9) == 0 && Str(r, "/message") == "ProcessEvent OK" && Called("queued GiveGold on Hero1") == 1
+          && seen.size() == 20 && seen[0] == 5 && g_invokeSize == 20 && Get(r, "/parms_size", 0) == 20 && Str(r, "/result_hex") == "050000000000000000000000000000004D000000"
+          && Str(r, "/instance_pick") == "address" && Str(r, "/instance_name") == "Hero1" && Str(r, "/instance_class_name") == "BP_Hero_C" && Str(r, "/instance_class_addr") == Hex(g["BP_Hero_C"])
+          && Str(r, "/func_addr") == Hex(g["GiveGold"]) && Str(r, "/func_full") == "//Game/Hero/BP_Hero_C.GiveGold" && !Get(r, "/nonstatic_on_template", true) && !Has(r, "str_results"), Body(r).dump());
+    r = c.Ask("invoke_function", { { "class_name", "Actor" }, { "func_name", "SetActorHiddenInGame" }, { "parms_size", 40 }, { "params_hex", "01" } });
+    check("INV.02 on a class: a live object of it; more room is given when asked, never less", Str(r, "/instance_pick") == "live" && Str(r, "/instance_name") == "Hero0" && Get(r, "/parms_size", 0) == 40
+          && Get(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "GiveGold" }, { "parms_size", 4 } }), "/parms_size", 0) == 20, Body(r).dump());
+    r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "direct_call", true } });
+    check("INV.03 a call that needs no game thread, and no parameters", Ok(r) && Called("direct Helper on Hero1") == 1 && Get(r, "/parms_size", -1) == 0 && !Has(r, "result_hex"), Body(r).dump());
+
+    Forget();
+    for (const auto& [args, want] : std::vector<std::pair<json, std::string>>{
+             { { { "instance_addr", h1 } }, "func_name is required" }, { { { "func_name", "Rename" } }, "Either instance_addr or class_name is required" },
+             { { { "instance_addr", "junk" }, { "func_name", "Rename" } }, "Invalid instance_addr" }, { { { "class_name", "Nope" }, { "func_name", "Rename" } }, Renge::InstanceNotFoundText("Nope") },
+             { { { "instance_addr", "0x10" }, { "func_name", "Rename" } }, "Failed to read class from instance 0x10" },
+             { { { "instance_addr", h1 }, { "func_name", "Fly" } }, Renge::FunctionNotFoundText("Fly", "Hero1", "BP_Hero_C") },
+             { { { "instance_addr", h1 }, { "func_name", "Rename" }, { "expect_class_addr", "junk" } }, "Invalid expect_class_addr" },
+             { { { "instance_addr", h1 }, { "func_name", "Rename" }, { "expect_class_addr", Hex(g["Level"]) } }, Renge::InvokeTargetRefusalText(h1, "Level") },
+             { { { "instance_addr", h1 }, { "func_name", "GiveGold" }, { "params_hex", "0" } }, "Invalid params hex (need an even-length hex string): 0" } }) {
+        r = c.Ask("invoke_function", args);
+        check("INV.04 a call that cannot be made says why, and is not made", Err(r) == want && Joined().find("queued") == std::string::npos, r.dump() + Joined());
+    }
+    check("INV.05 the class that was expected", Ok(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "expect_class_addr", Hex(g["BP_Hero_C"]) } })));
+    g_paramRefusal = "Giver is no actor";
+    check("INV.06 an object parameter that cannot be passed", Err(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "GiveGold" } })) == "Not invoked: Giver is no actor");
+    g_paramRefusal.clear();
+
+    // A string: the game reads what was written, and what it writes back comes as text.
+    std::wstring wide;
+    std::string narrow;
+    int32_t num = 0, max = 0;
+    static wchar_t old[] = L"Squire";
+    const wchar_t* kept = nullptr;
+    g_onInvoke = [&](uint8_t* p, uint32_t n) {
+        if (!p || n < 32) return;
+        uintptr_t d = 0;
+        memcpy(&d, p, 8); memcpy(&num, p + 8, 4); memcpy(&max, p + 12, 4);
+        kept = reinterpret_cast<const wchar_t*>(d);
+        if (d) { wide = kept; narrow = reinterpret_cast<const char*>(d); }
+        const uintptr_t o = reinterpret_cast<uintptr_t>(old);
+        const int32_t len = 7;
+        memcpy(p + 16, &o, 8); memcpy(p + 24, &len, 4); memcpy(p + 28, &len, 4);
+    };
+    json call = { { "instance_addr", h1 }, { "func_name", "Rename" }, { "str_params", { { { "off", 0 }, { "text", "S\xC3\xAFr" } } } } };
+    r = c.Ask("invoke_function", call);
+    check("INV.07 a string goes in as the game's own kind and the one that comes out is read", wide == L"S\u00EFr" && num == 4 && max == 4 && Len(r, "str_results") == 1
+          && Str(r, "/str_results/0/name") == "OldTitle" && Get(r, "/str_results/0/off", 0) == 16 && Str(r, "/str_results/0/text") == "Squire" && Get(r, "/str_results/0/read", false), Body(r).dump());
+    call["str_params"] = { { { "off", 0 }, { "text", "Sir" }, { "wide", false } }, { { "off", 20 }, { "text", "past the end" } }, { { "off", -1 }, { "text", "before it" } } };
+    r = c.Ask("invoke_function", call);
+    check("INV.08 a narrow one; one that does not fit is left out", narrow == "Sir" && num == 4 && Ok(r) && Logged("out of range") == 2, Body(r).dump());
+    call["str_params"] = { { { "off", 0 }, { "text", "Sir" } }, 9 };
+    Forget();
+    check("INV.09 a string that is none refuses the call", Err(c.Ask("invoke_function", call)).rfind("Internal error", 0) == 0 && Joined().find("queued") == std::string::npos);
+    call["str_params"] = { { { "off", 0 }, { "text", "Later" } } };
+    g_invokeRc = -5;
+    r = c.Ask("invoke_function", call);
+    check("INV.10 a call the game has not made yet: its string stays, nothing is read back", Ok(r) && Get(r, "/result", 0) == -5 && Str(r, "/error").find("game-thread dispatch timeout") != std::string::npos
+          && !Has(r, "message") && !Has(r, "str_results") && kept && std::wstring(kept) == L"Later", Body(r).dump());
+    for (const auto& [rc, text] : std::vector<std::pair<int, const char*>>{ { -1, "invalid args" }, { -2, "vtable read failed" }, { -3, "ProcessEvent offset not found" }, { -4, "exception during call" },
+                                                                            { -7, "never dispatched" }, { -8, "repeating worker invoke refused" }, { -99, "error code -99" } }) {
+        g_invokeRc = rc;
+        r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" } });
+        check("INV.11 a call that failed says how", Ok(r) && Get(r, "/result", 0) == rc && Str(r, "/error").find(text) != std::string::npos && !Has(r, "message"), r.dump());
+    }
+    for (const int rc : { Stark::kInvokeHeldByOther, Stark::kInvokeNeedsGameThread, Stark::kInvokeDroppedOwnerLeft }) {
+        g_invokeRc = rc;
+        r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" } });
+        check("INV.12 a call that never ran is no answer", Err(r).rfind("Not invoked", 0) == 0 && Get(r, "/code", 0) == (rc == Stark::kInvokeHeldByOther ? Grimoire::HOLD_HELD_BY_OTHER : rc), r.dump());
+    }
+    g_invokeRc = 0;
+    g_ifFreeBlocker = 4242;
+    Forget();
+    r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "if_free", true } });
+    check("INV.13 only if nobody else's is waiting", Get(r, "/code", 0) == Grimoire::HOLD_HELD_BY_OTHER && Str(r, "/hold") == Grimoire::HOLD_INVOKE_QUEUE && Has(r, "holder") && Joined().find("queued") == std::string::npos, r.dump());
+    check("INV.14 ...and without that it does not ask", Ok(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" } })));
+    g_ifFreeBlocker = 0;
+
+    const std::string cdo = Hex(g["Default__BP_Hero_C"]);
+    r = c.Ask("invoke_function", { { "instance_addr", cdo }, { "func_name", "GiveGold" } });
+    check("INV.15 a call on a class default that is not static runs, and is warned of", Ok(r) && Get(r, "/nonstatic_on_template", false) && Str(r, "/instance_template") == "class_default", Body(r).dump());
+    r = c.Ask("invoke_function", { { "instance_addr", cdo }, { "func_name", "Helper" } });
+    check("INV.16 ...a static one is what they are for", !Get(r, "/nonstatic_on_template", true) && Str(r, "/instance_template") == "class_default", Body(r).dump());
+
+    Client bg;
+    auto ask = [&](json a) { a["background"] = true; Forget(); return bg.Ask("invoke_function", a); };
+    r = ask({ { "instance_addr", h1 }, { "func_name", "Helper" } });
+    check("INV.17 a background client's plain call", Ok(r), r.dump());
+    r = ask({ { "instance_addr", h1 }, { "func_name", "Helper" }, { "direct_call", true } });
+    check("INV.18 ...never off the game thread", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_FOR_BACKGROUND && Err(r).find("direct_call") != std::string::npos && Joined().find("direct") == std::string::npos, r.dump());
+    Put32(g["Helper"], 0xB0, 0x04002401 | 0x40);
+    r = ask({ { "instance_addr", h1 }, { "func_name", "Helper" } });
+    check("INV.19 ...never a network call", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_FOR_BACKGROUND && Err(r).find("network RPC") != std::string::npos && Joined().find("queued") == std::string::npos, r.dump());
+    Put32(g["Helper"], 0xB0, 0x04002401);
+    json grant = { { "instance_addr", h1 }, { "func_name", "Helper" }, { "grant", true }, { "expect_func_full", "//Game/Hero/BP_Hero_C.Helper" } };
+    check("INV.20 under a grant: the function it names", Ok(ask(grant)));
+    grant["expect_func_full"] = "//Game/Hero/BP_Hero_C.Rename";
+    r = ask(grant);
+    check("INV.21 ...and no other", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT && Str(r, "/func_full") == "//Game/Hero/BP_Hero_C.Helper" && Joined().find("queued") == std::string::npos, r.dump());
+    grant = { { "instance_addr", h1 }, { "func_name", "GiveGold" }, { "grant", true }, { "expect_func_full", "//Game/Hero/BP_Hero_C.GiveGold" } };
+    grant["instance_addr"] = cdo;
+    r = ask(grant);
+    check("INV.22 ...nor on a class default, unless it is static", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT && Err(r).find("class default") != std::string::npos, r.dump());
+    grant["func_name"] = "Helper"; grant["expect_func_full"] = "//Game/Hero/BP_Hero_C.Helper";
+    check("INV.23 ...a static one there is called", Ok(ask(grant)));
+    check("INV.24 a grant is nothing to the user's own client", Ok(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "grant", true }, { "expect_func_full", "x" } })));
+}
+
+static void Tables() {
+    blk("TABLE: a data table's rows");
+    Game& g = Play();
+    Client c;
+    const std::string shop = Hex(g["Shop"]);
+    json r = c.Ask("walk_datatable_rows", { { "addr", shop } });
+    check("TABLE.01 its rows, their struct and where they are", Ok(r) && Get(r, "/row_count", 0) == 3 && Len(r, "rows") == 3 && Str(r, "/row_struct_name") == "ItemRow"
+          && Str(r, "/row_struct_addr") == Hex(g["ItemRow"]) && Get(r, "/row_map_offset", 0) == 0x30 && Get(r, "/fname_size", 0) == 8 && Get(r, "/stride", 0) == 24
+          && !Has(r, "enum_names_failed"), Body(r).dump());
+    json row = RowOf(r["rows"], "row_name", "Sword");
+    check("TABLE.02 a row's values, as an object's are", row.value("data_addr", "") == Hex(g["Sword"]) && row.value("sparse_index", -1) == 0 && Len(row, "fields") == 4
+          && RowOf(row["fields"], "name", "Price").value("value", "") == "100" && RowOf(row["fields"], "name", "Label").value("str_value", "") == "Knight"
+          && RowOf(row["fields"], "name", "Icon").value("ptr_name", "") == "Hero0" && RowOf(row["fields"], "name", "Tint").value("enum_name", "") == "EColor::Green", row.dump());
+    check("TABLE.03 a removed row is not one, and the next keeps its own number", RowOf(r["rows"], "row_name", "Bow").value("sparse_index", -1) == 2);
+    check("TABLE.04 a row without data says so", Str(r, "/rows/2/row_name") == "Key (null)" && Str(r, "/rows/2/data_addr") == "0x0" && Len(r["rows"][2], "fields") == 0, Body(r).dump());
+    r = c.Ask("walk_datatable_rows", { { "addr", shop }, { "offset", 1 }, { "limit", 1 } });
+    check("TABLE.05 a page of them; the count is of them all", Len(r, "rows") == 1 && Str(r, "/rows/0/row_name") == "Bow" && Get(r, "/row_count", 0) == 3, Body(r).dump());
+    r = c.Ask("walk_datatable_rows", { { "addr", shop }, { "offset", 1 }, { "limit", kBig } });
+    check("TABLE.06 ...to the end, whatever the limit", Len(r, "rows") == 2, Body(r).dump());
+    check("TABLE.07 what is no table", Err(c.Ask("walk_datatable_rows", { { "addr", Hex(g["Hero0"]) } })) == "not a DataTable (class=BP_Hero_C)");
+    PutP(g["Shop"], 0x28, 0);
+    check("TABLE.08 a table with no row struct", Err(c.Ask("walk_datatable_rows", { { "addr", shop } })) == "RowStruct not found or null");
+    PutP(g["Shop"], 0x28, g["ItemRow"]);
+}
+
+static void Snapshots() {
+    blk("SNAP: every number in the game, a page at a time");
+    Game& g = Play();
+    Client c;
+    const int n = static_cast<int>(g.all.size());
+    json r = c.Ask("begin_snapshot");
+    check("SNAP.01 how many objects there are to read", Get(r, "/total", 0) == n, r.dump());
+    r = c.Ask("snapshot_chunk", { { "limit", n } });
+    json hero = RowOf(r["objects"], "name", "Hero1");
+    check("SNAP.02 an object: what it is and its numbers", Get(r, "/total", 0) == n && Get(r, "/scanned", 0) == n && !Get(r, "/worker_faulted", true)
+          && hero.value("index", -1) == Ubel::GetIndex(g["Hero1"]) && hero.value("addr", "") == Hex(g["Hero1"]) && hero.value("class", "") == "BP_Hero_C"
+          && hero.value("outer_class", "") == "Level" && hero.value("path", "") == "//Game/Map/Map/PersistentLevel.Hero1", Body(r).dump());
+    json f = RowOf(hero["fields"], "name", "Gold");
+    check("SNAP.03 a number: where, its type, its bytes", f.value("off", 0) == 0x40 && f.value("type", "") == "IntProperty" && f.value("hex", "") == "0B000000"
+          && !RowOf(hero["fields"], "name", "Health").empty() && RowOf(hero["fields"], "name", "Title").empty(), hero.dump());
+    r = c.Ask("snapshot_chunk", { { "limit", n }, { "numeric_family", "FloatsOnly" } });
+    hero = RowOf(r["objects"], "name", "Hero1");
+    check("SNAP.04 one family of numbers", RowOf(hero["fields"], "name", "Gold").empty() && !RowOf(hero["fields"], "name", "Health").empty(), hero.dump());
+    // What a page covers is what the next one starts after: together they cover everything once.
+    std::map<int, int> seen;
+    int at = 0, pages = 0;
+    while (at < n && pages < 99) {
+        r = c.Ask("snapshot_chunk", { { "offset", at }, { "limit", 7 } });
+        for (const auto& o : r["objects"]) ++seen[o["index"].get<int>()];
+        const int step = Get(r, "/scanned", 0);
+        if (step <= 0) break;
+        at += step;
+        ++pages;
+    }
+    bool once = seen.count(Ubel::GetIndex(g["Hero0"])) && seen.count(Ubel::GetIndex(g["Hero2"]));
+    for (const auto& [i, times] : seen) once = once && times == 1;
+    check("SNAP.05 page after page, each object once", at == n && once, std::to_string(at) + " in " + std::to_string(pages));
+    r = c.Ask("snapshot_chunk", { { "offset", 3 }, { "limit", kBig } });
+    check("SNAP.06 ...to the end, whatever the limit", Get(r, "/scanned", 0) == n - 3 && !RowOf(r["objects"], "name", "Hero2").empty(), Body(r).dump().substr(0, 200));
+    r = c.Ask("snapshot_chunk", { { "offset", n }, { "limit", 7 } });
+    check("SNAP.07 past the end there is nothing", Ok(r) && Get(r, "/scanned", -1) == 0 && Len(r, "objects") == 0, Body(r).dump());
+    for (const char* cmd : { "begin_snapshot", "snapshot_chunk" })
+        for (const char* bad : { "Int32", "Zz" })
+            check("SNAP.08 a scope that is none", Err(c.Ask(cmd, { { "data_type", bad } })) == "snapshot data_type must be NumericNoByte or NumericAll", cmd);
+}
+
+// A call the game makes, as the ProcessEvent hook sees it: counted, traced on entry, then run, then traced on return.
+__declspec(noinline) static void Fire(uintptr_t fn, uintptr_t obj, uint64_t ms, void* params = nullptr, const std::function<void()>& body = {}) {
+    Linie::ArmHint hint;
+    Linie::TraceToken tok;
+    const uintptr_t sp = reinterpret_cast<uintptr_t>(_AddressOfReturnAddress()), p = reinterpret_cast<uintptr_t>(params);
+    if (Linie::IsRecording()) Linie::RecordCall(fn, ms, &hint);
+    if (Linie::IsTracing()) Linie::TraceEnter(fn, obj, sp, GetCurrentThreadId(), tok, p, hint);
+    if (body) body();
+    if (tok.traced) Linie::TraceReturn(tok, GetCurrentThreadId(), p);
+}
+static std::vector<uint8_t> Unbase64(const std::string& s) {
+    std::vector<uint8_t> out;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (char ch : s) {
+        const char* at = strchr("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", ch);
+        if (ch == '=' || !at) break;
+        acc = acc << 6 | static_cast<uint32_t>(at - "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+        if ((bits += 6) >= 8) out.push_back(static_cast<uint8_t>(acc >> (bits -= 8)));
+    }
+    return out;
+}
+
+static void Profiles() {
+    blk("PROF: which functions the game called");
+    Game& g = Play();
+    Client c;
+    json r = c.Ask("pe_profile_start");
+    check("PROF.01 a recording starts, with the hook in", Get(r, "/recording", false) && Get(r, "/hook_active", false) && !Has(r, "hook_detail") && !Has(r, "trace")
+          && Called("ensure hook") == 1, Body(r).dump());
+    for (int i = 0; i < 20; ++i) Fire(g["SetActorHiddenInGame"], g["Hero0"], 1000 + 16 * i);
+    Fire(g["GiveGold"], g["Hero1"], 1100);
+    Fire(g["GiveGold"], g["Hero2"], 1900);
+    Fire(g["Rename"], g["Hero2"], 1300);
+    r = c.Ask("pe_profile_get");
+    json row = r["functions"][0];
+    check("PROF.02 the functions, the most called first", Get(r, "/recording", false) && Get(r, "/distinct_funcs", 0) == 3 && Get(r, "/total_calls", 0) == 23 && Len(r, "functions") == 3
+          && row.value("func_name", "") == "SetActorHiddenInGame" && row.value("class_name", "") == "Actor" && row.value("func_addr", "") == Hex(g["SetActorHiddenInGame"])
+          && row.value("count", 0) == 20 && row.value("num_parms", 0) == 1 && row.value("parms_size", 0) == 1 && row.value("function_flags", 0) == 0x401
+          && row.value("mean_period_ms", 0.0) == 16.0 && row.value("gap_samples", 0) == 19 && row.value("cv", 1.0) == 0.0 && !row.value("is_widget", true)
+          && Str(r, "/functions/1/func_name") == "GiveGold" && Get(r, "/unloaded_funcs", -1) == 0 && Get(r, "/unnamed_funcs", -1) == 0 && !Has(r, "per_frame_hidden"), Body(r).dump());
+    const json give = RowOf(r["functions"], "func_name", "GiveGold");
+    check("PROF.03 which was called first", Get(give, "/first_seq", 0) > Get(row, "/first_seq", 99) && give.value("count", 0) == 2, give.dump());
+    r = c.Ask("pe_profile_get", { { "limit", 1 } });
+    check("PROF.04 a page; the counts are of them all", Len(r, "functions") == 1 && Get(r, "/distinct_funcs", 0) == 3 && Get(r, "/total_calls", 0) == 23, Body(r).dump());
+
+    // The class of one function is gone: its first call named it.
+    const uintptr_t give0 = g["GiveGold"];
+    const int32_t slot = Ubel::GetIndex(give0);
+    memset(g.objects.items.get() + slot * 24, 0, 8);
+    r = c.Ask("pe_profile_get");
+    check("PROF.05 a function the game unloaded is counted, and not offered", Get(r, "/unloaded_funcs", 0) == 1 && Get(r, "/unloaded_calls", 0) == 2 && RowOf(r["functions"], "func_name", "GiveGold").empty(), Body(r).dump());
+    r = c.Ask("pe_profile_get", { { "include_unloaded", true } });
+    row = RowOf(r["functions"], "func_name", "GiveGold");
+    check("PROF.06 ...unless asked for, and then marked", row.value("unloaded", false) && row.value("class_name", "") == "BP_Hero_C" && row.value("count", 0) == 2, Body(r).dump());
+    memcpy(g.objects.items.get() + slot * 24, &give0, 8);
+
+    r = c.Ask("pe_profile_stop");
+    check("PROF.07 it stops, and its counts stay", !Get(r, "/recording", true) && !Has(r, "trace") && Get(c.Ask("pe_profile_get"), "/total_calls", 0) == 23
+          && !Get(c.Ask("pe_profile_get"), "/recording", true), Body(r).dump());
+    Fire(g["Rename"], g["Hero2"], 5000);
+    check("PROF.08 what is called after it is not counted", Get(c.Ask("pe_profile_get"), "/total_calls", 0) == 23);
+    r = c.Ask("pe_profile_start");
+    check("PROF.09 a new one starts empty", Get(c.Ask("pe_profile_get"), "/distinct_funcs", -1) == 0);
+    for (int i = 0; i < 20; ++i) Fire(g["SetActorHiddenInGame"], g["Hero0"], 1000 + 16 * i);
+    Fire(g["GiveGold"], g["Hero1"], 1010);
+    r = c.Ask("pe_profile_get", { { "skip_per_frame", true } });
+    check("PROF.10 what runs every frame left out, and said", Get(r, "/per_frame_hidden", 0) == 1 && r["per_frame_funcs"] == json::array({ Hex(g["SetActorHiddenInGame"]) })
+          && Len(r, "functions") == 1 && Str(r, "/functions/0/func_name") == "GiveGold" && Get(r, "/total_calls", 0) == 21, Body(r).dump());
+    check("PROF.11 ...and marked when it is not", Get(c.Ask("pe_profile_get"), "/functions/0/per_frame", false));
+    c.Ask("pe_profile_stop");
+
+    g_hookActive = false; g_hookInstalls = false;
+    for (const auto& [offset, says] : std::vector<std::pair<int, const char*>>{ { 0x260, "the hook is not installed" }, { Stark::kPeOffsetNotDetected, "detection is still ARMED" }, { Stark::kPeOffsetFailed, "detection FAILED" } }) {
+        g_peOffset = offset;
+        r = c.Ask("pe_profile_start");
+        check("PROF.12 a hook that is not in, and why nothing will be counted", Get(r, "/recording", false) && !Get(r, "/hook_active", true) && Str(r, "/hook_detail").find(says) != std::string::npos, r.dump());
+    }
+    g_hookActive = true; g_hookInstalls = true; g_peOffset = 0x260;
+    c.Ask("pe_profile_stop");
+}
+
+static void Traces() {
+    blk("TRACE: the calls themselves, what they were given, and who made them");
+    Game& g = Play();
+    Client c;
+    json r;
+    auto start = [&](json trace) { return c.Ask("pe_profile_start", { { "trace", trace } }, 20000); };
+    constexpr uint64_t kMB = 1ull << 20;
+    for (uint64_t bad : { uint64_t(0), 16 * kMB, 33 * kMB, 1024 * kMB })
+        check("TRACE.01 a buffer of a size that is none", Err(start({ { "bytes", bad } })) == "trace.bytes must be a power of two from 32 MB to 512 MB", std::to_string(bad));
+    r = start({ { "bytes", 32 * kMB } });
+    check("TRACE.02 a trace of every call", Get(r, "/trace/allocated", false) && Get(r, "/trace/tracing", false) && Get<uint64_t>(r, "/trace/bytes", 0) == 32 * kMB / 40 * 40
+          && !Get(r, "/trace/scoped", true) && Get(r, "/trace/record_size", 0) == 40, Body(r).dump());
+    const uint64_t gen = Get<uint64_t>(r, "/trace/gen", 0);
+    r = c.Ask("pe_trace_get");
+    check("TRACE.03 nothing is read from one still running", Get(r, "/count", -1) == 0 && Str(r, "/data").empty() && Get(r, "/tracing", false), Body(r).dump());
+    Fire(g["GiveGold"], g["Hero1"], 1000, nullptr, [&] { Fire(g["Rename"], g["Hero2"], 1001); });
+    r = c.Ask("pe_profile_stop");
+    check("TRACE.04 stopped: each call in and out", Get(r, "/trace/written", 0) == 4 && !Get(r, "/trace/tracing", true) && Get(r, "/trace/quiesced", false), Body(r).dump());
+    r = c.Ask("pe_trace_get");
+    std::vector<uint8_t> raw = Unbase64(Str(r, "/data"));
+    std::vector<Linie::TraceRecord> recs(raw.size() / sizeof(Linie::TraceRecord));
+    memcpy(recs.data(), raw.data(), recs.size() * sizeof(Linie::TraceRecord));
+    check("TRACE.05 its records, in order", Get(r, "/count", 0) == 4 && recs.size() == 4 && Get(r, "/next", 0) == 4 && recs[0].a == g["GiveGold"] && recs[0].b == g["Hero1"]
+          && recs[1].a == g["Rename"] && recs[1].b == g["Hero2"], Body(r).dump());
+    r = c.Ask("pe_trace_get", { { "from", 1 }, { "max", 2 } });
+    check("TRACE.06 a page of them", Get(r, "/count", 0) == 2 && Get(r, "/next", 0) == 3 && Unbase64(Str(r, "/data")) == std::vector<uint8_t>(raw.begin() + 40, raw.begin() + 120), Body(r).dump());
+    r = c.Ask("pe_trace_names");
+    json row = RowOf(r["items"], "func_name", "GiveGold");
+    check("TRACE.07 the functions it names", Get(r, "/total", 0) == 2 && Len(r, "items") == 2 && row.value("live", false) && row.value("class_name", "") == "BP_Hero_C"
+          && row.value("addr", "") == Hex(g["GiveGold"]) && row.value("parms_size", 0) == 20 && Has(row, "code_addr") && !Has(row, "unloaded") && Get<uint64_t>(r, "/gen", 0) == gen, Body(r).dump());
+    r = c.Ask("pe_trace_names", { { "kind", "objs" }, { "gen", gen } });
+    row = RowOf(r["items"], "name", "Hero2");
+    check("TRACE.08 ...and the objects", Get(r, "/total", 0) == 2 && row.value("live", false) && row.value("class_name", "") == "BP_Hero_C" && !Has(r, "stale"), Body(r).dump());
+    r = c.Ask("pe_trace_names", { { "kind", "objs" }, { "offset", 1 }, { "limit", 9 } });
+    check("TRACE.09 a page of them", Len(r, "items") == 1 && Get(r, "/total", 0) == 2 && Get(r, "/offset", 0) == 1, Body(r).dump());
+    check("TRACE.10 another recording's names are not given as this one's", Get(c.Ask("pe_trace_names", { { "gen", gen + 1 } }), "/stale", false)
+          && Err(c.Ask("pe_trace_names", { { "kind", "zz" } })) == "kind must be \"funcs\" or \"objs\"");
+    r = c.Ask("pe_trace_release", { { "gen", gen + 1 } });
+    check("TRACE.11 a release of another recording releases nothing", !Get(r, "/released", true) && Get(c.Ask("pe_trace_get"), "/count", 0) == 4);
+    check("TRACE.12 ...of this one, its memory", Get(c.Ask("pe_trace_release", { { "gen", gen } }), "/released", false) && Get(c.Ask("pe_trace_get"), "/count", -1) == 0
+          && !Get(c.Ask("pe_trace_get"), "/allocated", true) && Get(c.Ask("pe_trace_names"), "/total", -1) == 0);
+
+    // Chosen by name: what one function was given, and who called it.
+    auto key = [&](const char* fn, const char* cls) { return json::array({ json::array({ FName(fn), 0, FName(cls), 0 }) }); };
+    const json give = { { "class", "BP_Hero_C" }, { "func", "GiveGold" }, { "keys", key("GiveGold", "BP_Hero_C") }, { "parms_size", 20 } };
+    const json renamed = { { "class", "BP_Hero_C" }, { "func", "Rename" }, { "keys", key("Helper", "BP_Hero_C") } };
+    check("TRACE.13 a snapshot buffer of a size that is none", Err(start({ { "bytes", 32 * kMB }, { "snapshots", { { "bytes", 3 * kMB }, { "funcs", { give } } } } }))
+          == "trace.snapshots.bytes must be a power of two from 8 MB to 128 MB");
+    r = start({ { "bytes", 32 * kMB }, { "ticked_names", { renamed } } });
+    check("TRACE.14 a name no key stands for any more: no trace of every call instead", Err(r).rfind("None of the ticked functions", 0) == 0 && !Get(c.Ask("pe_trace_get"), "/allocated", true), r.dump());
+    r = start({ { "bytes", 32 * kMB }, { "snapshots", { { "bytes", 8 * kMB }, { "funcs", { give, renamed } }, { "stacks", { { "depth", 4 }, { "funcs", { give } } } } } } });
+    check("TRACE.15 the calls of one function, with what it is given and who calls", Get(r, "/trace/snap_only", false) && Get(r, "/trace/names/chosen", 0) == 1 && Get(r, "/trace/names/stacks", 0) == 1
+          && Str(r, "/trace/names/refused/0/func") == "Rename" && Get(r, "/trace/snap/rings", 0) == 1 && Get(r, "/trace/stack/depth", 0) == 4, Body(r).dump());
+    const uint64_t gen2 = Get<uint64_t>(r, "/trace/gen", 0);
+    alignas(8) uint8_t params[20] = {};
+    const int32_t amount = 5;
+    const uintptr_t giver = g["Hero0"];
+    memcpy(params, &amount, 4); memcpy(params + 8, &giver, 8);
+    Fire(g["GiveGold"], g["Hero1"], 1000, params, [&] { const int32_t back = 77; memcpy(params + 16, &back, 4); });
+    Fire(g["Rename"], g["Hero1"], 1001);
+    r = c.Ask("pe_profile_stop", json::object(), 20000);
+    check("TRACE.16 only those calls are in it", Get(r, "/trace/written", 0) == 2 && Get(r, "/trace/snap_rings/0/written", 0) == 2 && Len(r, "names") == 1, Body(r).dump());
+    r = c.Ask("pe_snap_layouts", { { "gen", gen2 } });
+    check("TRACE.17 what its parameters are", Get(r, "/total", 0) == 1 && Str(r, "/arms/0/func_name") == "GiveGold" && Str(r, "/arms/0/class_name") == "BP_Hero_C" && Get(r, "/arms/0/layout", -1) == 0 && Str(r, "/arms/0/state") == "read"
+          && Str(r, "/layouts/0/params/1/name") == "Giver" && Str(r, "/layouts/0/params/2/kind") == "return" && Len(r, "layouts") == 1 && Get(r, "/next", 0) == 1, Body(r).dump());
+    r = c.Ask("pe_snap_get", { { "ring", 0 }, { "gen", gen2 } });
+    check("TRACE.18 what it was given, and what it gave back", Get(r, "/count", 0) == 2 && Str(r, "/items/0/phase") == "entry" && Str(r, "/items/1/phase") == "return" && Get(r, "/items/0/len", 0) == 20
+          && Str(r, "/items/0/values/0/0") == "5" && Str(r, "/items/0/values/1/0") == "Hero0 (BP_Hero_C)" && Str(r, "/items/1/values/2/0") == "77"
+          && Unbase64(Str(r, "/items/1/data")) == std::vector<uint8_t>(params, params + 20), Body(r).dump());
+    r = c.Ask("pe_snap_get", { { "ring", 0 }, { "kind", "stack" }, { "gen", gen2 } }, 20000);
+    check("TRACE.19 who called it", Str(r, "/kind") == "stack" && Get(r, "/count", 0) == 1 && Len(r["items"][0], "frames") >= 2 && Str(r, "/sites/0/module") == Self() && Get(r, "/sites/0/unwind", false)
+          && Str(r, "/sites/0/fn") != "?" && Get(r, "/rings/0/depth", 0) == 4, Body(r).dump());
+    for (const char* cmd : { "pe_snap_layouts", "pe_snap_get" }) {
+        r = c.Ask(cmd, { { "gen", gen2 + 1 }, { "ring", 0 } });
+        check("TRACE.20 another recording's are not given as this one's", Get(r, "/stale", false) && Get(r, "/count", -1) == 0, r.dump());
+    }
+    r = c.Ask("pe_snap_get", { { "ring", 0 }, { "from", 1 }, { "max", 1 } });
+    check("TRACE.21 a page of them", Get(r, "/count", 0) == 1 && Get(r, "/next", 0) == 2 && Str(r, "/items/0/phase") == "return", Body(r).dump());
+    check("TRACE.22 a ring that is not there", Get(c.Ask("pe_snap_get", { { "ring", 7 } }), "/count", -1) == 0 && Get(c.Ask("pe_snap_get"), "/count", -1) == 0);
+    c.Ask("pe_trace_release");
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("fern_pipe_test — the pipe server over real pipes\n");
@@ -1840,6 +3095,8 @@ int main(int argc, char** argv) {
         { "lines", Lines }, { "throws", Throws }, { "connections", Connections }, { "leaves", Leaves }, { "stops", Stops },
         { "owners", Owners }, { "camera", Camera }, { "watches", Watches }, { "scans", Scans }, { "version", Version },
         { "state", State }, { "features", Features },
+        { "objects", Objects }, { "classes", Classes }, { "properties", Properties }, { "memory", Memory }, { "instances", Instances },
+        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces },
     };
     for (const auto& [name, run] : blocks)
         if (argc < 2 || strcmp(argv[1], name) == 0) run();
