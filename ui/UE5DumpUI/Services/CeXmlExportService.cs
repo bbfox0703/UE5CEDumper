@@ -3527,11 +3527,13 @@ public static class CeXmlExportService
             ? ResolvedStructTemplate(field.ArrayElements!.Select(e => e.Index), arrDataBase, field.ArrayElemSize, 0) : "";
         var padFields = field.ArrayElements!.Select(e => e.StructFields).FirstOrDefault(f => f is { Count: > 0 });
 
+        bool outerPad = _inPadRow;   // this container may itself be inside a padded row
         _containerItemDepth++;
         foreach (var elem in WithPads(field.ArrayElements!, pads))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
-            _inPadRow = padSet.Contains(elem.Index);
+            bool isPad = padSet.Contains(elem.Index);
+            _inPadRow = outerPad || isPad;
 
             int elemByteOffset = elem.Index * field.ArrayElemSize;
             // Bare index for the synth field (EmitResolvedStruct re-decorates it via
@@ -3544,7 +3546,7 @@ public static class CeXmlExportService
             // A padded row's address only keys the layout it copies: it is never written, and the
             // row's own place is its Offset.
             string elemStructAddr = !canResolveElem ? ""
-                : _inPadRow && padStruct.Length > 0 ? padStruct
+                : isPad && padStruct.Length > 0 ? padStruct
                 : AbsAddr(arrDataBase, (long)elem.Index * field.ArrayElemSize);
             if (canResolveElem
                 && _resolvedStructsState!.TryGetValue(elemStructAddr, out var rs) && rs.Count > 0)
@@ -3563,7 +3565,7 @@ public static class CeXmlExportService
                 continue;
             }
 
-            if ((_inPadRow ? padFields : elem.StructFields) is { Count: > 0 } subFields)
+            if ((isPad ? padFields : elem.StructFields) is { Count: > 0 } subFields)
             {
                 // Element group: inline offset from Data pointer
                 EmitGroupOpen(sb, elemIndent, elemDesc, $"+{elemByteOffset:X}", null);
@@ -3612,7 +3614,7 @@ public static class CeXmlExportService
             }
         }
 
-        _inPadRow = false;
+        _inPadRow = outerPad;
         _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
@@ -3710,10 +3712,12 @@ public static class CeXmlExportService
                 { padObject = t; padObjectClass = e.ValuePtrClassName; break; }
             }
 
+        bool outerPad = _inPadRow;   // this container may itself be inside a padded row
         _containerItemDepth++;
         foreach (var elem in WithPads(field.MapElements, pads))
         {
-            _inPadRow = padSet.Contains(elem.Index);
+            bool isPad = padSet.Contains(elem.Index);
+            _inPadRow = outerPad || isPad;
             // [R7-X6] The budget is checked per element here too: EmitFields only checks BETWEEN fields, so a big
             // map emitted last would otherwise run past the ceiling unflagged.
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
@@ -3728,7 +3732,7 @@ public static class CeXmlExportService
             // already derefs Data (Offsets=[0]), so the combined offset is the live field address.
             // Gate matches the StructProperty branch in EmitFields (leaf / record), minus GAS.
             string valStructAddr = !valStruct ? ""
-                : _inPadRow && padStruct.Length > 0 ? padStruct : AbsAddr(dataBase, elemByteOffset + valOffset);
+                : isPad && padStruct.Length > 0 ? padStruct : AbsAddr(dataBase, elemByteOffset + valOffset);
             if (valStruct && _resolvedStructsState != null
                 && _resolvedStructsState.TryGetValue(valStructAddr, out var valFlatChildren)
                 && WouldFlattenLeafStruct(valFlatChildren))
@@ -3785,7 +3789,7 @@ public static class CeXmlExportService
                 EmitContainerStringLeaf(sb, fieldIndent, DecorateDesc("Key", 0, null), "+0", field.MapKeyType);
 
             // Value at +valOffset.
-            if (_inPadRow && padObject != null)
+            if (isPad && padObject != null)
             {
                 EmitDrilledPointer(sb, fieldIndent, new LiveFieldValue
                 {
@@ -3818,7 +3822,7 @@ public static class CeXmlExportService
 
             EmitGroupClose(sb, elemIndent);
         }
-        _inPadRow = false;
+        _inPadRow = outerPad;
         _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
@@ -3896,11 +3900,13 @@ public static class CeXmlExportService
             !IsAssetPtrType(field.SetElemType) && (ceElem != null || IsStringProperty(field.SetElemType))
                 ? field.SetElements.Count + pads.Count : null);
 
+        bool outerPad = _inPadRow;   // this container may itself be inside a padded row
         _containerItemDepth++;
         foreach (var elem in WithPads(field.SetElements, pads))
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6], as the map loop
-            _inPadRow = padSet.Contains(elem.Index);
+            bool isPad = padSet.Contains(elem.Index);
+            _inPadRow = outerPad || isPad;
 
             int elemByteOffset = elem.Index * stride;
             // An object element's instance name is dropped (its class returns via +Type
@@ -3927,14 +3933,14 @@ public static class CeXmlExportService
                 // Struct / object element → expand via the shared EmitFields dispatch,
                 // which re-decorates bareName with the struct/class type + offset.
                 var ev = BuildElementValue(bareName, field.SetElemType, elemByteOffset, field.SetElemSize,
-                    elemStruct, _inPadRow && padStruct.Length > 0
+                    elemStruct, isPad && padStruct.Length > 0
                         ? padStruct : AbsAddr(dataBase, elemByteOffset),
                     field.SetElemStructAddr, field.SetElemStructType,
                     elem.KeyPtrAddress, elem.KeyPtrName, elem.KeyPtrClassName);
                 EmitFields(sb, childIndent, new[] { ev }, _resolvedStructsState, _resolvedInstancesState);
             }
         }
-        _inPadRow = false;
+        _inPadRow = outerPad;
         _containerItemDepth--;
 
         EmitGroupClose(sb, indent);
