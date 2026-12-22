@@ -125,6 +125,7 @@ inline void UnbindConnectionCancel() { t_connCancel = nullptr; }
 struct CancelContext {
     std::atomic<bool>* connCancel = nullptr;
     bool               immune     = false;
+    bool               pastShutdown = false;
 };
 inline CancelContext CaptureCancelContext() { return CancelContext{t_connCancel, t_cancelImmune}; }
 

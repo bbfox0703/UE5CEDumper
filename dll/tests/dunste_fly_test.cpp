@@ -31,6 +31,7 @@
 #include "Dunste.h"
 #include "Grimoire.h"
 #include "Serie.h"
+#include "Tot.h"
 #include "Ubel.h"
 
 // ── the externals ue5_testcore and Dunste.cpp leave to the test ─────────────────────────────────────────────────
@@ -369,6 +370,66 @@ int main() {
         check("KNOBS: a speed above the ceiling is the ceiling", st.speed == Grimoire::FLY_SPEED_MAX);
         check("KNOBS: a preset that does not exist is refused", Dunste::SetPreset(99) == Dunste::FR_ERR_REFLECT);
         check("KNOBS: an existing one is taken", Dunste::SetPreset(Dunste::PRESET_NUMPAD) == Dunste::FR_OK);
+    }
+
+    // [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+    {   blk("SHUTDOWN - a shutdown lands the pawn, and an ON during it is refused; a restart flies again");
+        g_responsive.store(true);
+        g_invokeRc.store(0);
+        cmc[0x30] = 1;
+        setVelocity(5.0f, 5.0f, 5.0f);
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1);
+        check("setup: collision off", waitFor([&] { return !collisionOn(); }, 40 * tick));
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        check("SHUTDOWN ⭐: the pawn walks, stands still and collides again",
+              mode() == 1 && velocity(0) == 0 && collisionOn(), num(mode()));
+        check("SHUTDOWN ⭐: ...and Fly is not active", !Dunste::IsActive());
+        const int32_t rc = Dunste::SetEnabled(true);
+        check("SHUTDOWN ⭐: an ON during it is refused and writes nothing",
+              rc == Dunste::FR_ERR_NOT_INIT && mode() == 1 && !Dunste::IsActive(), num(rc));
+        cmc[0x30] = 3;                       // MOVE_Falling: the game's, with Fly off
+        Dunste::Shutdown();
+        check("SHUTDOWN: with Fly off a shutdown writes nothing", mode() == 3, num(mode()));
+        cmc[0x30] = 1;
+        Tot::ResetShutdown();
+        check("SHUTDOWN: after a restart Fly goes on", Dunste::SetEnabled(true) == 1);
+        cmc[0x30] = 1;
+        check("SHUTDOWN ⭐: ...and is re-asserted", waitFor([&] { return mode() == Grimoire::MOVE_FLYING; }, 40 * tick), num(mode()));
+        check("setup: off", Dunste::SetEnabled(false) == 0 && collisionOn());
+    }
+
+    {   blk("SHUTSTALL - the collision cannot come back during a shutdown: the pawn is left hovering, not dropped");
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1);
+        check("setup: collision off", waitFor([&] { return !collisionOn(); }, 40 * tick));
+        g_responsive.store(false);
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        check("SHUTSTALL ⭐: with no collision and nothing left to restore it, a walking pawn would fall out of the level",
+              mode() == Grimoire::MOVE_FLYING && !collisionOn() && velocity(2) == 0, num(mode()));
+        check("SHUTSTALL: Fly is not active", !Dunste::IsActive());
+        Tot::ResetShutdown();
+        g_responsive.store(true);
+        Dunste::SetNoclip(false);
+        check("SHUTSTALL ⭐: after a restart, Fly ON gives the collision back", Dunste::SetEnabled(true) == 1
+              && waitFor([&] { return collisionOn(); }, 40 * tick));
+        check("SHUTSTALL ⭐: ...and OFF lands the pawn", Dunste::SetEnabled(false) == 0 && mode() == 1 && collisionOn(), num(mode()));
+        Dunste::SetNoclip(true);
+    }
+
+    {   blk("SHUTINIT - a scan is moving the offsets: nothing is written, and Fly ends all the same");
+        check("setup: Fly on", Dunste::SetEnabled(true) == 1);
+        check("setup: collision off", waitFor([&] { return !collisionOn(); }, 40 * tick));
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        const size_t n = invokeCount();
+        Dunste::Shutdown();
+        g_initInProgress.store(false);
+        check("SHUTINIT ⭐: no mode write, no call", mode() == Grimoire::MOVE_FLYING && invokeCount() == n, num(mode()));
+        check("SHUTINIT ⭐: Fly is not active", !Dunste::IsActive());
+        Tot::ResetShutdown();
+        check("SHUTINIT: the next ON and OFF put the pawn back", Dunste::SetEnabled(true) == 1 && Dunste::SetEnabled(false) == 0
+              && mode() == 1 && collisionOn(), num(mode()));
     }
 
     Dunste::StopWorker();

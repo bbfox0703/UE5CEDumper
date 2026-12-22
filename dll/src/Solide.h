@@ -228,4 +228,8 @@ int32_t FindStealthMeter(std::vector<StealthCandidate>& out, int32_t maxResults 
 // (when nothing remains) and from UE5_Shutdown() before the DLL unloads.
 void StopWorker();
 
+// The DLL is shutting down, or its pipe server is: ends every hold as its own OFF would, puts back what it wrote, and joins
+// the worker. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+void Shutdown();
+
 } // namespace Solide

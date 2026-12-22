@@ -1185,11 +1185,39 @@ int main() {
         Tot::RequestShutdown();
         const std::vector<DWORD> before = threadIds();
         const int32_t rc = AddForce("Enemy", "Health", K_NUMERIC, 9);
-        check("SHUTDOWN ⭐: a Set during teardown starts no worker", rc >= 0 && newThreads(before).empty(), num(rc));
+        check("SHUTDOWN ⭐: a Set during teardown is refused and starts no worker", rc == FR_ERR_NOT_INIT && newThreads(before).empty(), num(rc));
+        check("SHUTDOWN: ...a new one too, and is not listed", AddForce("Enemy", "Armor", K_NUMERIC, 9) == FR_ERR_NOT_INIT && jobs() == 1);
         Tot::ResetShutdown();
         check("SHUTDOWN: the same Set after it does", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3 && newThreads(before).size() == 1);
         clear();
         check("SHUTDOWN ⭐: ...and the original is still known", GetF(e1, kHealth) == 100.0f, num(GetF(e1, kHealth)));
+        fresh();
+    }
+
+    // [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+    {   blk("RELEASE - a shutdown puts every original back and leaves nothing listed; a restart holds again");
+        check("setup: two holds", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3 && AddForce("BP_Enemy_C", "Health", K_NUMERIC, 7) > 0);
+        Tot::RequestShutdown();
+        Shutdown();
+        check("RELEASE ⭐: every original is back", GetF(e1, kHealth) == 100.0f && GetF(e2, kHealth) == 80.0f && GetF(base, kHealth) == 60.0f,
+              num(GetF(e1, kHealth)) + " / " + num(GetF(e2, kHealth)) + " / " + num(GetF(base, kHealth)));
+        check("RELEASE ⭐: nothing is listed as held", jobs() == 0, num(jobs()));
+        Shutdown();
+        Tot::ResetShutdown();
+        check("RELEASE: after a restart the same Set holds", AddForce("Enemy", "Health", K_NUMERIC, 9) == 3);
+        PutF(e1, kHealth, 50.0f);
+        settle();
+        check("RELEASE ⭐: ...and is re-asserted", GetF(e1, kHealth) == 9.0f, num(GetF(e1, kHealth)));
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        Shutdown();
+        g_initInProgress.store(false);
+        check("RELEASE ⭐: while a scan moves the offsets nothing is written, and the holds end all the same",
+              GetF(e1, kHealth) == 9.0f && jobs() == 0, num(GetF(e1, kHealth)));
+        Tot::ResetShutdown();
+        fresh();
+        check("RELEASE ⭐: ...and what they found is forgotten with them: a later hold takes its own originals",
+              AddForce("Enemy", "Health", K_NUMERIC, 9) == 3 && (clear(), GetF(e1, kHealth) == 100.0f), num(GetF(e1, kHealth)));
         fresh();
     }
 

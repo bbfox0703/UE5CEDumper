@@ -105,4 +105,8 @@ int32_t GetDilation(int32_t target, DilationInfo& out);
 // before unload; ResetDilation stops the worker on its own once no lever is active.
 void StopWorker();
 
+// The DLL is shutting down, or its pipe server is: ends every held lever as its own OFF would, puts back what it wrote, and joins
+// the worker. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+void Shutdown();
+
 } // namespace Hemmung

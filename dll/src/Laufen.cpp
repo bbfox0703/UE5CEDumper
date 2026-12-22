@@ -652,4 +652,6 @@ void StopWorker() {
     StopWorkerLocked();
 }
 
+void Shutdown() { StopWorker(); }
+
 } // namespace Laufen

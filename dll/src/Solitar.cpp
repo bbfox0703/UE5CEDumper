@@ -454,4 +454,6 @@ void StopWorker() {
     StopWorkerLocked();
 }
 
+void Shutdown() { StopWorker(); }
+
 } // namespace Solitar

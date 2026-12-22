@@ -4570,6 +4570,34 @@ int main() {
         check("GODMODE: OFF stops the worker -- nothing is re-asserted", gmPawn[0x44] == 0xFB, hex(gmPawn[0x44]));
         gmPawn[0x44] = 0xFF;
 
+        // [REENABLE-HOLDS-NO-WORKER-2026-12-22] A shutdown is an OFF; during it an ON is refused; a restart holds again.
+        check("GODMODE setup: ON", Solitar::SetGodMode(true) == 1 && gmPawn[0x44] == 0xFB);
+        Tot::RequestShutdown();
+        Solitar::Shutdown();
+        check("GODMODE ⭐: a shutdown puts the pawn back", gmPawn[0x44] == 0xFF && gmPawn[0x48] == 0x00, hex(gmPawn[0x44]));
+        check("GODMODE ⭐: ...and it no longer reads as wanted", !Solitar::IsGodModeWanted());
+        rc = Solitar::SetGodMode(true);
+        check("GODMODE ⭐: an ON during the shutdown is refused and writes nothing",
+              rc == Solitar::PR_ERR_NOT_INIT && gmPawn[0x44] == 0xFF && !Solitar::IsGodModeWanted(), std::to_string(rc).c_str());
+        gmPawn[0x44] = 0xFB;                        // the game's own choice, with god mode off
+        Solitar::Shutdown();
+        check("GODMODE ⭐: a shutdown with god mode off writes nothing", gmPawn[0x44] == 0xFB, hex(gmPawn[0x44]));
+        gmPawn[0x44] = 0xFF;
+        Tot::ResetShutdown();
+        check("GODMODE: after a restart ON holds", Solitar::SetGodMode(true) == 1);
+        gmPawn[0x44] = 0xFF;
+        waitTicks(3);
+        check("GODMODE ⭐: ...and is re-asserted", gmPawn[0x44] == 0xFB, hex(gmPawn[0x44]));
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        Solitar::Shutdown();
+        g_initInProgress.store(false);
+        Tot::ResetShutdown();
+        check("GODMODE ⭐: while a scan moves the offsets a shutdown writes nothing, and god mode ends all the same",
+              gmPawn[0x44] == 0xFB && !Solitar::IsGodModeWanted(), hex(gmPawn[0x44]));
+        gmPawn[0x44] = 0xFF;
+        gmPawn[0x48] = 0x00;
+
         std::vector<Solitar::ProtectBit> bits;
         check("GODMODE: the trainer's bits resolve", Solitar::ResolveProtectBits(bits) == Solitar::PR_OK);
         check("GODMODE: two protection bools", bits.size() == 2, std::to_string(bits.size()).c_str());

@@ -145,4 +145,8 @@ int32_t GetGravityDirection(GravDirInfo& out);
 // the DLL.
 void StopWorker();
 
+// The DLL is shutting down, or its pipe server is: ends every held override as its own OFF would, puts back what it wrote, and joins
+// the worker. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+void Shutdown();
+
 } // namespace Laufen

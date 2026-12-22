@@ -184,4 +184,8 @@ int32_t ResolveProtectBits(std::vector<ProtectBit>& out);
 // and from UE5_Shutdown() before the DLL unloads.
 void StopWorker();
 
+// The DLL is shutting down, or its pipe server is: ends god mode as its own OFF would, puts back what it wrote, and joins
+// the worker. Call it with Tot's shutdown flag up, so that no new ON is taken after it.
+void Shutdown();
+
 } // namespace Solitar

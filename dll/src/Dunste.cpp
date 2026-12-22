@@ -915,4 +915,6 @@ void StopWorker() {
     StopPendingLocked();
 }
 
+void Shutdown() { StopWorker(); }
+
 } // namespace Dunste

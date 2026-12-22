@@ -11174,6 +11174,25 @@ static void Test_Tot_PerConnectionCancelAndContextPropagation() {
         }).join();
     }).join();
 
+    // [REENABLE-HOLDS-NO-WORKER-2026-12-22] A shutdown's own restore reads the game with the flag up: its reads must
+    // not be cut, on its thread and on the workers it spawns and joins, and nobody else's may be let through.
+    Tot::RequestShutdown();
+    std::thread([] {
+        {
+            const Tot::CancelContextScope restoring(Tot::CancelContext{ nullptr, true, true });
+            EXPECT("a shutdown's own restore: its reads are not cut", !Tot::Requested());
+            EXPECT("...and it still knows a shutdown is under way", Tot::ShutdownRequested());
+            const Tot::CancelContext ctx = Tot::CaptureCancelContext();
+            std::thread([ctx] {
+                EXPECT("...a worker without its context is cut", Tot::Requested());
+                const Tot::CancelContextScope adopt(ctx);
+                EXPECT("...a worker with it is not", !Tot::Requested());
+            }).join();
+        }
+        EXPECT("...and the scope's end puts the thread back", Tot::Requested());
+    }).join();
+    Tot::ResetShutdown();
+
     // The scope RESTORES rather than clearing — nesting must not strand a thread unbound.
     std::thread([&] {
         Tot::ConnectionCancelScope bind(&connA);

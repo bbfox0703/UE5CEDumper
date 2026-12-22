@@ -4809,6 +4809,22 @@ static void Blocks_G4() {
                   !st.restoreAbandoned && !st.restorePending && FxRecordNow() == FxSet({A}),
               FxStatusStr(st) + FxLogDump(log0));
     }
+    // [REENABLE-HOLDS-NO-WORKER-2026-12-22] ON during a shutdown would be a See-through that is on with no worker: listed,
+    // hiding nothing, and answering "already on" to every ON after a restart.
+    {
+        Tot::ResetShutdown();
+        FxReset();
+        g_responsive.store(true);
+        Tot::RequestShutdown();
+        const int32_t on = Schlacht::SetEnabled(true, Schlacht::kOwnerCe);
+        const auto st = FxStatus();
+        check("SD.06 ⭐ an ON during a shutdown is refused: STR_ERR_NOT_INIT, off, claimed by nobody",
+              on == Schlacht::STR_ERR_NOT_INIT && !st.active && st.claims == 0, FxStatusStr(st));
+        Tot::ResetShutdown();
+        const int32_t again = FxEnableSync();
+        check("SD.06 after a restart the same ON works", again == 1 && FxStatus().active, FxStatusStr(FxStatus()));
+        FxReset();
+    }
     Tot::ResetShutdown();
 }
 

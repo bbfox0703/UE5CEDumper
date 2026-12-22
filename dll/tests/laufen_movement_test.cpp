@@ -1105,10 +1105,13 @@ int main() {
     {   blk("SHUTDOWN - no worker is started once teardown has begun; StopWorker is safe to repeat");
         Tot::RequestShutdown();
         int32_t rc = SetMultiplier(W, 2.0);
-        check("SHUTDOWN: the Set itself still writes and answers held", rc == 1 && GetF(cmc, kWalk) == 1200.0f);
-        PutF(cmc, kWalk, 600.0f);
-        settle();
-        check("SHUTDOWN ⭐: ...but no worker re-asserts it", GetF(cmc, kWalk) == 600.0f, num(GetF(cmc, kWalk)));
+        const int32_t rcDir = SetGravityDirection(1, 0, 0);
+        Snapshot s;
+        GetSnapshot(s);
+        check("SHUTDOWN ⭐: a Set is refused, writes nothing and holds nothing -- nothing would re-assert it",
+              rc == MR_ERR_NOT_INIT && GetF(cmc, kWalk) == 600.0f && !s.knobs[W].active, num(rc) + " / " + num(GetF(cmc, kWalk)));
+        check("SHUTDOWN ⭐: ...the gravity direction too",
+              rcDir == MR_ERR_NOT_INIT && dirIs(cmc, 0, 0, -1) && !s.gravDir.active, num(rcDir) + " / " + dirStr(cmc));
         Tot::ResetShutdown();
         const std::vector<DWORD> before = threadIds();
         check("SHUTDOWN: the shutdown called off, the same hold set again", SetMultiplier(W, 2.0) == 1);
@@ -1124,6 +1127,50 @@ int main() {
         settle();
         check("SHUTDOWN: StopWorker stops the re-assert, and a second call is harmless", GetF(cmc, kWalk) == 600.0f);
         reset(W);
+    }
+
+    // [REENABLE-HOLDS-NO-WORKER-2026-12-22]
+    {   blk("RELEASE - a shutdown puts every override back and leaves nothing listed; a restart holds again");
+        resetCmc(cmc, 600.0f, 1.0f, 420.0f);
+        check("setup: every override held", SetMultiplier(W, 2.0) == 1 && SetMultiplier(GR, 0.5) == 1 && SetMultiplier(J, 3.0) == 1
+              && SetGravityDirection(1, 0, 0) == 1);
+        Tot::RequestShutdown();
+        Shutdown();
+        check("RELEASE ⭐: every value the pawn had is back",
+              GetF(cmc, kWalk) == 600.0f && GetF(cmc, kGrav) == 1.0f && GetF(cmc, kJump) == 420.0f && dirIs(cmc, 0, 0, -1),
+              num(GetF(cmc, kWalk)) + " / " + num(GetF(cmc, kGrav)) + " / " + num(GetF(cmc, kJump)) + " / " + dirStr(cmc));
+        Snapshot s;
+        GetSnapshot(s);
+        check("RELEASE ⭐: nothing is listed as held",
+              !s.knobs[W].active && !s.knobs[GR].active && !s.knobs[J].active && !s.gravDir.active && s.knobs[W].multiplier == 1.0);
+        Shutdown();
+        check("RELEASE: a second call is harmless", GetF(cmc, kWalk) == 600.0f);
+        Tot::ResetShutdown();
+        check("RELEASE ⭐: after a restart 2x is twice the natural speed, not twice the forced one",
+              SetMultiplier(W, 2.0) == 1 && GetF(cmc, kWalk) == 1200.0f, num(GetF(cmc, kWalk)));
+        PutF(cmc, kWalk, 600.0f);
+        check("RELEASE ⭐: ...and is re-asserted", waitFor([&] { return GetF(cmc, kWalk) == 1200.0f; }, 3000));
+        reset(W);
+
+        PutP(world, kOgi, 0);
+        check("setup: held on a pawn only the object array gives", SetMultiplier(W, 2.0) == 1 && GetF(cmcScanned, kWalk) == 1400.0f);
+        Tot::RequestShutdown();
+        Shutdown();
+        check("RELEASE ⭐: the shutdown flag does not cut the walk that finds it", GetF(cmcScanned, kWalk) == 700.0f,
+              num(GetF(cmcScanned, kWalk)));
+        Tot::ResetShutdown();
+        PutP(world, kOgi, gi);
+
+        check("setup: held", SetMultiplier(W, 2.0) == 1);
+        g_initInProgress.store(true);
+        Tot::RequestShutdown();
+        Shutdown();
+        g_initInProgress.store(false);
+        GetSnapshot(s);
+        check("RELEASE ⭐: while a scan moves the offsets nothing is written, and the hold ends all the same",
+              GetF(cmc, kWalk) == 1200.0f && !s.knobs[W].active, num(GetF(cmc, kWalk)));
+        Tot::ResetShutdown();
+        PutF(cmc, kWalk, 600.0f);
     }
 
     StopWorker();
