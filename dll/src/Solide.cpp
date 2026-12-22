@@ -34,7 +34,6 @@ extern uint32_t g_cachedUEVersion;   // [VND583-DOC D7-04] a weak null's ObjectI
 #include <thread>
 #include <vector>
 #include <unordered_map>
-#include <unordered_set>
 
 // &GWorld — deref once for UWorld* (defined in Frieren.cpp; same as Hemmung/Solitar).
 extern uintptr_t g_cachedGWorld;
@@ -42,6 +41,14 @@ extern uintptr_t g_cachedGWorld;
 namespace {
 
 using namespace Solide;
+
+// Which object an address stood for. An address alone does not say: the block, and the GObjects index with it, goes to
+// another object once this one is destroyed.
+struct Place {
+    int32_t   index = -1;
+    uintptr_t cls   = 0;
+    bool operator==(const Place&) const = default;
+};
 
 // ---- active hold-jobs (survive UI reconnect; live for the game process) ----
 struct Job {
@@ -52,7 +59,11 @@ struct Job {
     std::string fieldKey;          // fieldName lower-cased: Ubel::FindField ignores case, so two spellings are one field
     // The objects this job holds and will put back. Their original values are s_originals'. An object-null hold keeps
     // none: the old pointer may be stale by then.
-    std::unordered_set<uintptr_t> owners;
+    struct Owner {
+        Place place;
+        bool  reached = false;   // written or found right on the last tick; false once the pool's cap leaves it out
+    };
+    std::unordered_map<uintptr_t, Owner> owners;
     // Why an instance that has the field was not held on the last tick (0 = none was refused): a wrong type, a pointer
     // ObjectNullShapeFor refuses, a value the field cannot hold, a failed write.
     int32_t     lastRefusal = 0;
@@ -70,8 +81,10 @@ std::vector<Job> s_jobs;
 // per job: two holds can cover the same field ("Enemy" and "BP_Enemy_C"), either can meet a new spawn first, and the
 // second to do so would take the first one's forced value for the original.
 struct Original {
-    int32_t  index = -1;   // the object's GObjects index: still there = the object is alive, and not another at its address
-    uint64_t raw   = 0;    // a bool's value (1 / 0), or a numeric field's own BYTES: an int64 past 2^53 does not survive a double
+    Place    place;
+    uint64_t name    = 0;   // FName, raw. A new object of the same class in the same place has another; so has a renamed one
+    uint64_t raw     = 0;   // a bool's value (1 / 0), or a numeric field's own BYTES: an int64 past 2^53 does not survive a double
+    uint64_t written = 0;   // what a job last left in the field, in the same form
 };
 std::unordered_map<std::string, std::unordered_map<uintptr_t, Original>> s_originals;
 
@@ -144,25 +157,62 @@ bool EncodeNumeric(const std::string& t, double value, uint64_t& raw) {
 
 // ---- originals (caller holds s_mutex) ----
 
-void RememberLocked(Job& job, uintptr_t obj, int32_t index, uint64_t raw) {
-    const auto [it, isNew] = s_originals[job.fieldKey].try_emplace(obj, Original{ index, raw });
-    if (!isNew && it->second.index != index) it->second = Original{ index, raw };   // another object at that address
-    job.owners.insert(obj);
+uint64_t RawNameOf(uintptr_t obj) {
+    uint32_t comparison = 0, number = 0;
+    (void)Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, comparison);
+    (void)Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, number);
+    return (static_cast<uint64_t>(number) << 32) | comparison;
 }
 
-bool HeldByAnotherLocked(const Job& job, uintptr_t obj) {
+bool StillThere(uintptr_t obj, const Place& place) {
+    return Aura::GetByIndex(place.index) == obj && Ubel::GetClass(obj) == place.cls;
+}
+
+// Is `o` this object's, whose field reads `cur`? With the place the same, another name is another object -- unless the
+// field still reads what a job wrote: then the held object was renamed, and taking `cur` for its original would keep
+// it forced for good.
+bool IsOriginalOf(const Original& o, uintptr_t obj, const Place& place, uint64_t cur) {
+    return o.place == place && (o.name == RawNameOf(obj) || o.written == cur);
+}
+
+// The field reads `cur` and not what a job left there: the game wrote it. A first write is no such thing, nor is the
+// value of another hold on the same field.
+bool GameWroteLocked(const Job& job, uintptr_t obj, const Place& place, uint64_t cur) {
+    const auto field = s_originals.find(job.fieldKey);
+    if (field == s_originals.end()) return false;
+    const auto o = field->second.find(obj);
+    return o != field->second.end() && IsOriginalOf(o->second, obj, place, cur) && o->second.written != cur;
+}
+
+// The field read `cur` and now reads `written`: this job holds the object.
+void RememberLocked(Job& job, uintptr_t obj, const Place& place, uint64_t cur, uint64_t written) {
+    const auto [it, isNew] = s_originals[job.fieldKey].try_emplace(obj);
+    Original& o = it->second;
+    if (isNew || !IsOriginalOf(o, obj, place, cur)) { o.place = place; o.raw = cur; }
+    o.name = RawNameOf(obj);
+    o.written = written;
+    job.owners[obj] = Job::Owner{ place, true };
+}
+
+// Another job writes this object's field on every tick. One whose pool no longer reaches it does not count: nothing
+// would ever put that job's value in place of the one being released.
+bool HeldByAnotherLocked(const Job& job, uintptr_t obj, const Place& place) {
     return std::any_of(s_jobs.begin(), s_jobs.end(), [&](const Job& j) {
-        return &j != &job && j.fieldKey == job.fieldKey && j.owners.count(obj) != 0;
+        if (&j == &job || j.fieldKey != job.fieldKey) return false;
+        const auto o = j.owners.find(obj);
+        return o != j.owners.end() && o->second.reached && o->second.place == place;
     });
 }
 
-// Drops the originals of objects that are gone, so none is written into whatever takes the address next.
+// Drops the objects that are gone, and those another release already put back, so that no original is written into
+// whatever takes the address next.
 void ForgetGoneLocked(Job& job) {
     auto& originals = s_originals[job.fieldKey];
     for (auto it = job.owners.begin(); it != job.owners.end(); ) {
-        const auto o = originals.find(*it);
-        if (o != originals.end() && Aura::GetByIndex(o->second.index) == *it) { ++it; continue; }
-        if (o != originals.end() && !HeldByAnotherLocked(job, *it)) originals.erase(o);
+        const auto o = originals.find(it->first);
+        const bool known = o != originals.end();
+        if (known && o->second.place == it->second.place && StillThere(it->first, it->second.place)) { ++it; continue; }
+        if (known && !StillThere(it->first, o->second.place)) originals.erase(o);
         it = job.owners.erase(it);
     }
 }
@@ -221,10 +271,11 @@ uintptr_t ResolvePawn(uintptr_t pc) {
 // resolved on this object and every write it needed succeeded (counts toward
 // "N held"); fills sample owner/offset. `refusal` says why a field that IS there is not held.
 // The original is remembered only then: a field this job never wrote is the game's, and goes on changing.
-bool ApplyToInstance(Job& job, uintptr_t obj, int32_t index, uintptr_t cls,
+bool ApplyToInstance(Job& job, uintptr_t obj, const Place& place,
                      bool* drifted, uintptr_t& sampleOwner, int32_t& sampleOffset,
                      int32_t& refusal) {
     sampleOwner = 0; sampleOffset = -1; refusal = 0;
+    const uintptr_t cls = place.cls;
 
     // Exact field name only — the forced name comes from Property Search / the stealth
     // finder as an exact leaf name, so the fuzzy "contains" fallback (which could hit a
@@ -250,13 +301,14 @@ bool ApplyToInstance(Job& job, uintptr_t obj, int32_t index, uintptr_t cls,
         // Report drift (the game re-wrote the bit off our target) for telemetry
         // parity with the numeric/object-null branches — the "game keeps
         // re-writing it" LOG_WARN is the in-field "this lever is a no-op" signal.
-        if (((cur != 0) != desired) && drifted) *drifted = true;
+        const bool gameWrote = GameWroteLocked(job, obj, place, static_cast<uint64_t>(cur));
+        if (((cur != 0) != desired) && gameWrote && drifted) *drifted = true;
         int32_t rc = Solitar::SetActorBool(obj, cls, job.fieldName.c_str(), desired);
         if (rc < 0) {
             if (rc == Solitar::PR_ERR_WRITE) refusal = FR_ERR_WRITE;
             return false;
         }
-        RememberLocked(job, obj, index, static_cast<uint64_t>(cur));
+        RememberLocked(job, obj, place, static_cast<uint64_t>(cur), static_cast<uint64_t>(desired));
         sampleOwner = obj; sampleOffset = fi.Offset;
         return true;
     }
@@ -307,38 +359,41 @@ bool ApplyToInstance(Job& job, uintptr_t obj, int32_t index, uintptr_t cls,
     if (!EncodeNumeric(fi.TypeName, job.value, target)) { refusal = FR_ERR_WRITE; return false; }
     if (cur != target) {
         if (!Macht::WriteBytes(addr, &target, static_cast<size_t>(width))) { refusal = FR_ERR_WRITE; return false; }
-        if (drifted) *drifted = true;
+        if (drifted && GameWroteLocked(job, obj, place, cur)) *drifted = true;
     }
-    RememberLocked(job, obj, index, cur);
+    RememberLocked(job, obj, place, cur, target);
     sampleOwner = obj; sampleOffset = fi.Offset;
     return true;
 }
 
 // Puts one object's original back. By the field's own type, not the job's kind. False = the write failed.
-bool RestoreInstance(const Job& job, uintptr_t obj, uint64_t raw) {
-    const uintptr_t cls = Ubel::GetClass(obj);
+bool RestoreInstance(const Job& job, uintptr_t obj, const Original& o) {
+    const uintptr_t cls = o.place.cls;
     FieldInfo fi{};
-    if (!cls || !Ubel::FindField(cls, job.fieldName.c_str(), nullptr, nullptr, nullptr, fi) || fi.Offset < 0) return true;
-    if (fi.TypeName == "BoolProperty")
-        return Solitar::SetActorBool(obj, cls, job.fieldName.c_str(), raw != 0) != Solitar::PR_ERR_WRITE;
+    if (!Ubel::FindField(cls, job.fieldName.c_str(), nullptr, nullptr, nullptr, fi) || fi.Offset < 0) return true;
+    if (fi.TypeName == "BoolProperty") {
+        const int32_t cur = Solitar::GetActorBool(obj, cls, job.fieldName.c_str());
+        if (cur < 0 || !IsOriginalOf(o, obj, o.place, static_cast<uint64_t>(cur))) return true;
+        return Solitar::SetActorBool(obj, cls, job.fieldName.c_str(), o.raw != 0) != Solitar::PR_ERR_WRITE;
+    }
     const size_t width = static_cast<size_t>(NumericWidthOf(fi.TypeName));
     const uintptr_t addr = obj + static_cast<uintptr_t>(fi.Offset);
     uint64_t cur = 0;
-    if (width == 0 || !Macht::ReadBytesSafe(addr, &cur, width) || cur == raw) return true;
-    return Macht::WriteBytes(addr, &raw, width);
+    if (width == 0 || !Macht::ReadBytesSafe(addr, &cur, width) || cur == o.raw || !IsOriginalOf(o, obj, o.place, cur)) return true;
+    return Macht::WriteBytes(addr, &o.raw, width);
 }
 
-// Ends one job's hold: every live object it holds gets its original back, unless another job holds that field of it too
-// -- then the last of them to end writes it. By the job's own list, not a pool walk: spawns that took lower GObjects
-// indices since can have pushed an object it held out of the pool's first N, and one missed here keeps the forced
-// value for good. The caller removes the job.
+// Ends one job's hold: every live object it holds gets its original back, unless another job goes on writing that
+// field of it -- then the last of them to end does it. By the job's own list, not a pool walk: spawns that took lower
+// GObjects indices since can have pushed an object it held out of the pool's first N, and one missed here keeps the
+// forced value for good. The caller removes the job.
 void ReleaseJobLocked(Job& job) {
     auto& originals = s_originals[job.fieldKey];
     int32_t failed = 0;
-    for (const uintptr_t obj : job.owners) {
+    for (const auto& [obj, owner] : job.owners) {
         const auto o = originals.find(obj);
-        if (o == originals.end() || HeldByAnotherLocked(job, obj)) continue;
-        if (Aura::GetByIndex(o->second.index) == obj && !RestoreInstance(job, obj, o->second.raw)) ++failed;
+        if (o == originals.end() || !(o->second.place == owner.place) || HeldByAnotherLocked(job, obj, owner.place)) continue;
+        if (StillThere(obj, owner.place) && !RestoreInstance(job, obj, o->second)) ++failed;
         originals.erase(o);
     }
     job.owners.clear();
@@ -352,6 +407,7 @@ void ReleaseJobLocked(Job& job) {
 void ApplyJobLocked(Job& job, bool* drifted) {
     int32_t held = 0, refusal = 0;
     uintptr_t sampleOwner = 0; int32_t sampleOffset = -1;
+    for (auto& owner : job.owners) owner.second.reached = false;
     // The class AND every subclass of it. A Property Search row for an
     // INHERITED field is keyed to the class that DECLARES it — `Aura` sets
     // match.className = definingName so the row can say "inherited by 4822"
@@ -374,10 +430,10 @@ void ApplyJobLocked(Job& job, bool* drifted) {
         // local invariant: ApplyToInstance must never write a template, whose value every
         // later spawn copies. [LISTINSTANCES-KEEPS-TEMPLATES]
         if (!r.addr || Aura::TemplateOf(r.addr, outerMemo).kind != Aura::TemplateKind::None) continue;
-        uintptr_t cls = r.classAddr ? r.classAddr : Ubel::GetClass(r.addr);
-        if (!cls) continue;
+        const Place place{ r.index, Ubel::GetClass(r.addr) };
+        if (!place.cls) continue;
         uintptr_t so = 0; int32_t soff = -1, ref = 0;
-        if (ApplyToInstance(job, r.addr, r.index, cls, drifted, so, soff, ref)) {
+        if (ApplyToInstance(job, r.addr, place, drifted, so, soff, ref)) {
             ++held;
             if (!sampleOwner && so) { sampleOwner = so; sampleOffset = soff; }
         } else if (ref != 0) {
@@ -487,13 +543,9 @@ int32_t AddForce(const char* className, const char* fieldName, int32_t kind, dou
         if (held == 0 && it->lastRefusal != 0) {
             refusal = it->lastRefusal;
             // A job that was never persisted is dropped; a PRE-EXISTING hold is left
-            // alone -- the caller asked to re-arm it, not to remove it: its value, its kind and what it reports. Only
-            // the objects found gone meanwhile stay dropped.
+            // alone -- the caller asked to re-arm it, not to remove it: its value, its kind and what it reports.
             if (newlyAdded) { s_jobs.erase(it); keepArmed = false; }
-            else {
-                before.owners = std::move(it->owners);
-                *it = std::move(before);
-            }
+            else *it = std::move(before);
         }
     }
     // The worker still runs for a hold we kept; only a dropped new job skips it.

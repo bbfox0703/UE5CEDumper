@@ -36,7 +36,7 @@ namespace Solide {
 enum ForceResult : int32_t {
     FR_OK            = 0,
     FR_ERR_NOT_INIT  = -1,   // DLL not initialized / GWorld unavailable
-    FR_ERR_NO_TARGET = -6,   // no live instance of the class resolved
+    FR_ERR_NO_TARGET = -6,   // FindStealthMeter: no local controller or pawn (a menu, a load). A hold with no instance yet is not an error
     FR_ERR_REFLECT   = -4,   // field not reflected on the class / wrong type
     FR_ERR_WRITE     = -10,  // no instance could be written: the raw write failed, or the value does not fit the field
     FR_ERR_BAD_KIND  = -11,  // unknown ForceKind
@@ -58,14 +58,15 @@ struct ForcedFieldInfo {
     std::string fieldName;    // reflected property being forced
     int32_t     kind = K_BOOL;
     double      value = 0.0;  // desired value (bool: 1/0; numeric: absolute)
-    int32_t     held = 0;     // live instance count the field resolved on last tick
+    int32_t     held = 0;     // live instances whose field had the value after the last tick
     uintptr_t   sampleOwner = 0; // one live owner addr (Locate-in-GWorld handoff); 0 = none
     int32_t     sampleOffset = -1; // field offset within the owner
     // Last tick's instance pool hit SOLIDE_MAX_INSTANCES, so `held` is a floor, not a
     // total: more live instances of this class exist and are NOT being held. Without
     // this the UI cannot tell "found nothing" from "found more than the cap and threw
     // the rest away" — the pool is walked in ascending GObjects order, so the ones
-    // dropped are the most recently spawned. Never report a true total here: the cheap
+    // dropped have the highest indices. Not the newest: a freed index is reused, so a spawn can
+    // push out an object held until then. Never report a true total here: the cheap
     // scan path breaks at the cap (Aura.cpp), and counting past it would cost a full
     // GObjects walk on every 300 ms re-assert tick.
     bool        poolTruncated = false;

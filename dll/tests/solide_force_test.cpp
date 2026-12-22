@@ -542,6 +542,8 @@ int main() {
     {   blk("NULL - a strong pointer to 0, a stock weak pointer to the engine's own null, the rest refused");
         check("NULL: a strong pointer", AddForce("Enemy", "TargetActor", K_OBJECT_NULL, 5) == 3 && Get64(e1, kTarget) == 0 && Get64(base, kTarget) == 0);
         size_t w1 = warnCount();
+        settle();
+        check("NULL: ...left alone while it is null", warnsSince(w1, "re-asserted") == 0);
         PutP(e1, kTarget, 0xBEEF0000ull);
         check("NULL: ...held against the game", waitFor([&] { return Get64(e1, kTarget) == 0; }, 3000));
         check("NULL: ...and the drift is logged", waitFor([&] { return warnsSince(w1, "re-asserted") == 1; }, 1000));
@@ -819,6 +821,15 @@ int main() {
             check("OVERLAP: the first held at 10", AddForce("Enemy", "Health", K_NUMERIC, 10) == 3);
             check("OVERLAP: the second held at 20", AddForce(second, field, K_NUMERIC, 20) >= 2 && jobs() == 2);
         };
+        for (int second = 0; second < 2; ++second) {   // with the worker stopped, what the release itself leaves
+            two("BP_Enemy_C", "Health");
+            StopWorker();
+            release(second ? "BP_Enemy_C" : "Enemy", "Health");
+            check("OVERLAP ⭐: a release never uncovers an enemy the other hold is on", GetF(e1, kHealth) == 20.0f, num(GetF(e1, kHealth)));
+            clear();
+            check("OVERLAP: ...until that one goes", GetF(e1, kHealth) == 100.0f, num(GetF(e1, kHealth)));
+            fresh();
+        }
         two("BP_Enemy_C", "Health");
         release("BP_Enemy_C", "Health");
         check("OVERLAP: the second gone, the first still holds", waitFor([&] { return GetF(e1, kHealth) == 10.0f; }, 3000));
@@ -898,7 +909,7 @@ int main() {
         }
         {   // The first hold's pool no longer reaches the boss: it cannot take over when the second goes.
             constexpr int kMore = Grimoire::SOLIDE_MAX_INSTANCES;
-            for (int i = 0; i < 6; ++i) Slot(i, 0);
+            for (int i = 0; i < 7; ++i) Slot(i, 0);
             Slot(kMore, boss); Count(kMore + 1);
             check("OVERLAP: the boss under both", AddForce("Enemy", "Health", K_NUMERIC, 10) == 1 && AddForce("BP_Boss_C", "Health", K_NUMERIC, 20) == 1);
             for (int i = 0; i < kMore; ++i) Slot(i, mkEnemy("BP_Enemy_C_more", 1.0f, cBpEnemy));
@@ -990,7 +1001,9 @@ int main() {
                 if (jobs()) clear();
             }
             check("WRITEFAIL: a value it already has needs no write, so it is held", AddForce("Enemy", "Health", K_NUMERIC, 100) == 1);
+            const size_t w2 = warnCount();
             clear();
+            check("WRITEFAIL: ...nor does its release", warnsSince(w2, "could not be restored") == 0);
             Pool({ cdo, ro, e2 });
             ForcedFieldInfo f;
             int32_t rc = AddForce("Enemy", "Health", K_NUMERIC, 9);
@@ -1005,14 +1018,17 @@ int main() {
             // Held while writable, then read-only: the restore cannot be written, and the log says so.
             PutF(rw, kHealth, 100.0f);
             Pool({ cdo, rw });
-            check("WRITEFAIL: held through the writable view", AddForce("Enemy", "Health", K_NUMERIC, 9) == 1 && GetF(rw, kHealth) == 9.0f);
+            check("WRITEFAIL: held through the writable view", AddForce("Enemy", "Health", K_NUMERIC, 9) == 1 && GetF(rw, kHealth) == 9.0f
+                  && AddForce("Enemy", "bCanSeePlayer", K_BOOL, 1) == 1);
             StopWorker();
             check("WRITEFAIL: (fixture) the page made read-only",
                   UnmapViewOfFile(reinterpret_cast<void*>(rw)) && MapViewOfFileEx(sec, FILE_MAP_READ, 0, 0, kBytes, reinterpret_cast<void*>(rw)) == reinterpret_cast<void*>(rw));
             const size_t w0 = warnCount();
             rc = RemoveForce("Enemy", "Health");
-            check("WRITEFAIL ⭐: a restore that fails -- FR_OK, and said", rc == FR_OK && jobs() == 0 && warnsSince(w0, "could not be restored") == 1,
+            check("WRITEFAIL ⭐: a restore that fails -- FR_OK, and said", rc == FR_OK && jobs() == 1 && warnsSince(w0, "could not be restored") == 1,
                   num(static_cast<double>(warnsSince(w0, "could not be restored"))));
+            clear();
+            check("WRITEFAIL: ...a bool's too", warnsSince(w0, "bCanSeePlayer released, but 1 ") == 1);
         }
         Pool({});
         if (ro) UnmapViewOfFile(reinterpret_cast<void*>(ro));
@@ -1121,6 +1137,10 @@ int main() {
         check("STEALTH: the walk's bounds reach the caller", st.maxResults == 128 && !st.resultCapHit, num(st.maxResults));
         check("STEALTH: at most what was asked for, the best", FindStealthMeter(c, 2) == FR_OK && names(c) == "Visibility:9 NoiseLevel:8 ", names(c));
         check("STEALTH: 0 asks for all", FindStealthMeter(c, 0) == FR_OK && c.size() == 5);
+        const uintptr_t level = Obj(Class("Level", 0, Props({ { "FloatProperty", "NoiseLevel", kNoise, 4 } }), 0x200), "PersistentLevel");
+        PutP(hero, DynOff::UOBJECT_OUTER, level);
+        check("STEALTH: the level the pawn is in is no meter's owner", FindStealthMeter(c, 0) == FR_OK && c.size() == 5, names(c));
+        PutP(hero, DynOff::UOBJECT_OUTER, 0);
         // The field found is the field held.
         check("STEALTH: the found field can be held", AddForce(c[1].className.c_str(), c[1].fieldName.c_str(), K_NUMERIC, 0) == 1 && GetF(hero, kNoise) == 0.0f);
         clear();
