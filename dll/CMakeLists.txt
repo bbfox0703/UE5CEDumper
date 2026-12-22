@@ -906,6 +906,57 @@ if(BUILD_DLL_TESTS)
     endif()
     add_dependencies(land_handoff_test landcopy_fixture)
 
+    # ---- proxy_forward_test: the four proxy DLLs' forwarding (Lugner*.cpp / .asm / Proxy*.def) -----------------------
+    # Each proxy is built as a DLL of its own from the product's forwarder source, thunks and export map (less the
+    # dumper's exports), under the name it ships with, and forwards to a stand-in for the System32 DLL built from the same
+    # map. Both sit in folders of their own: a version.dll beside a test would be loaded by it.
+    if(MSVC)
+        enable_language(ASM_MASM)
+        set(_pfx ${CMAKE_CURRENT_BINARY_DIR}/proxyfx)
+        add_library(proxyfx_asm OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxyfx.asm)
+        add_library(proxyfx_trash_asm OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxyfx_trash.asm)
+        add_library(proxyfx_real_asm OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxyfx_real.asm)
+        add_library(proxyfx_dxgi_thunks OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/src/Lugner_Dxgi.asm)
+        add_library(proxyfx_winmm_thunks OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/src/Lugner_Winmm.asm)
+        add_executable(proxy_forward_test
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/proxy_forward_test.cpp $<TARGET_OBJECTS:proxyfx_asm>)
+        set_property(TARGET proxy_forward_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(proxy_forward_test PRIVATE
+            $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/W3> $<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
+        foreach(_p version dinput8 dxgi winmm)
+            string(TOUPPER ${_p} _P)
+            string(SUBSTRING ${_P} 0 1 _first)
+            string(SUBSTRING ${_p} 1 -1 _rest)
+            set(_def ${CMAKE_CURRENT_SOURCE_DIR}/src/Proxy${_first}${_rest}.def)
+            set(_strip ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/strip_ue5_exports.cmake)
+            add_custom_command(OUTPUT ${_pfx}/${_p}.def
+                COMMAND ${CMAKE_COMMAND} -DIN=${_def} -DOUT=${_pfx}/${_p}.def -P ${_strip}
+                DEPENDS ${_def} ${_strip} VERBATIM)
+            add_library(proxyfx_${_p} MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxy_fixture.cpp
+                ${_pfx}/${_p}.def $<TARGET_OBJECTS:proxyfx_trash_asm>)
+            if(TARGET proxyfx_${_p}_thunks)
+                target_sources(proxyfx_${_p} PRIVATE $<TARGET_OBJECTS:proxyfx_${_p}_thunks>)
+            endif()
+            target_compile_definitions(proxyfx_${_p} PRIVATE UE5_PROXY_BUILD UE5_PROXY_${_P}_BUILD)
+            add_library(proxyfx_real_${_p} MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxy_real_fixture.cpp
+                ${_pfx}/${_p}.def $<TARGET_OBJECTS:proxyfx_real_asm>)
+            foreach(_t proxyfx_${_p} proxyfx_real_${_p})
+                set_target_properties(${_t} PROPERTIES PREFIX "" OUTPUT_NAME ${_p}
+                    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+                target_compile_options(${_t} PRIVATE
+                    $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/EHa>)
+                target_link_options(${_t} PRIVATE /INCREMENTAL:NO)
+            endforeach()
+            set_target_properties(proxyfx_${_p} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${_pfx}/ours)
+            set_target_properties(proxyfx_real_${_p} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${_pfx}/system32)
+            target_compile_options(proxyfx_real_${_p} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/GS->)
+            target_link_options(proxyfx_real_${_p} PRIVATE /NOENTRY)
+            add_dependencies(proxy_forward_test proxyfx_${_p} proxyfx_real_${_p})
+        endforeach()
+        ue5_apply_asan(proxy_forward_test)
+    endif()
+
     # ---- dll_core_test: the FIRST test target that compiles the DLL's core --------------
     #
     # ⭐ WHY THIS EXISTS. Until now NO test target compiled Aura.cpp, Ubel.cpp, Genau.cpp,

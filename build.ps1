@@ -1387,6 +1387,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # proxy_forward_test calls every export of the four proxy DLLs (Lugner*.cpp, .asm, .def) and reads what arrives in a
+    # stand-in for the System32 DLL, also before the proxy's C runtime is up and from inside the load of the real DLL.
+    if (-not (Invoke-CppSelfTest -TargetName "proxy_forward_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # dll_core_test is the heavyweight sibling of dll_helpers_test: it #includes Macht /
     # Serie / Ubel / Radar / Denken / Flamme / Aura / Genau -- ~23,000 lines that NO test
     # target compiled before -- and drives them against a fake FUObjectArray built in the
