@@ -451,9 +451,10 @@ static void Blocks_Pass() {
     reset();
     started(1);
     hide(1, {"UE5_HandOverHiddenActors"});
+    const ULONGLONG began = GetTickCount64();
     Land::RetireEarlierCopies();
-    check("PASS.10 a build that yields but cannot hand actors over is not asked for them",
-          events() == "yield c1 to c3 | expect | adopt c1 forwards", events());
+    check("PASS.10 a build that yields but cannot hand actors over is not asked for them, nor waited for",
+          events() == "yield c1 to c3 | expect | adopt c1 forwards" && GetTickCount64() - began < kLongWaitMs / 2, events());
 
     reset();
     started(1); started(2);
@@ -497,10 +498,11 @@ static void Blocks_Pass() {
     check("PASS.14 this copy shut down during its pass takes over from no further copy",
           countEv("yield c2 to c3") == 1 && countEv("yield c1 to c3") == 0, events());
     reset();
-    started(1);
+    started(1); started(2);
     Tot::RequestShutdown();
     Land::RetireEarlierCopies();
-    check("PASS.15 a flag an earlier stop left up is not this start's: the pass runs", countEv("adopt c1 forwards") == 1, events());
+    check("PASS.15 a flag an earlier stop left up is not this start's: the pass runs to its end",
+          countEv("adopt c2 forwards") == 1 && countEv("adopt c1 forwards") == 1, events());
 }
 
 // ══ the waits, the locks, a thread that cannot start ═════════════════════════════════════════════════════════════
