@@ -3100,8 +3100,14 @@ public class InvokeScriptTests
             int c = l.IndexOf("//", StringComparison.Ordinal);
             return c >= 0 ? l[..c] : l;
         }));
+        static string Body(string src, string signature)
+        {
+            int at = src.IndexOf(signature, StringComparison.Ordinal);
+            Assert.True(at >= 0, signature + " not found -- re-point this pin");
+            return src[at..src.IndexOf("\n}\n", at, StringComparison.Ordinal)];
+        }
 
-        // A working copy may hold CRLF (git config is per machine).
+        // A working copy may hold CRLF (git config is per machine); Body looks for "\n}\n".
         static string Lf(string s) => s.Replace("\r\n", "\n");
 
         // The Property Search preview samples what Force / Freeze would hold [CDOSCOPE-2026-08-20], so it skips the
@@ -3126,12 +3132,13 @@ public class InvokeScriptTests
 
         // The Force reply and the forced-fields list say how many templates the pool passed over, so a hold
         // armed on nothing can say why; the walks' post-filters share a memo, as the walks do. The memo is a cache
-        // and changes no answer, so no behaviour test can see it: its use in the freeze pool is read here too.
+        // and changes no answer, so no behaviour test can see it: its use in both write pools is read here too.
         var fern = CodeOnly(Lf(DllSource("Fern.cpp")));
         Assert.Contains("data[\"templates_skipped\"]", fern, StringComparison.Ordinal);
         Assert.Contains("j[\"templates_skipped\"]", fern, StringComparison.Ordinal);
         var list = Body(CodeOnly(Lf(DllSource("Mimic.cpp"))), "static void HandleListInstances() {");
         Assert.Contains("Aura::TemplateOf(r.addr, outerMemo)", list, StringComparison.Ordinal);
+        var solide = Body(CodeOnly(Lf(DllSource("Solide.cpp"))), "void ApplyJobLocked(");
         Assert.Contains("Aura::TemplateOf(r.addr, outerMemo)", solide, StringComparison.Ordinal);
         var dumpSvc = File.ReadAllText(NumericInputCoercionTests.RepoFile("ui/UE5DumpUI/Services/DumpService.cs"));
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(dumpSvc, @"TemplatesSkipped\s*=\s*\w+\[""templates_skipped""\]").Count);
