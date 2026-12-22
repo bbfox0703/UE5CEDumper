@@ -564,10 +564,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     // all-terminal-leaf requirement is the safety gate (CeXmlExportService.IsTerminalLeafField).
     [ObservableProperty] private bool _flattenLeafRecords;
 
-    // Collapse a drilled pointer whose target is a SINGLE terminal leaf (scalar / FName / FString)
-    // into one CE record at the pointer field (Copy CE XML / Copy CE Field). The "pointer to a
-    // string" case: avoids the extra group layer when the pointee holds a single watchable value.
-    // scalar/name → +ptrOff, Offsets=[childOff]; FString → +ptrOff, Offsets=[0, childOff]. Default OFF.
+    // Leave out the folder of a drilled object that has only a few simple fields (Copy CE XML / Copy CE Field): each
+    // field is written in the pointer's place. How many is CollapseLeafMaxFields. Default OFF.
     [ObservableProperty] private bool _collapseLeafPointers;
 
     /// <summary>[CEXML-COLLAPSE-FIELDS] The most fields an object may have for <see cref="CollapseLeafPointers"/> to

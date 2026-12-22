@@ -403,15 +403,9 @@ public static class CeXmlExportService
     private static string? _curRowColor;
 
     /// <summary>
-    /// Opt-in (Live Walker "Collapse single-leaf pointers" toggle, default off): when a drilled
-    /// pointer (Object/Class/Weak/Soft/Lazy/Interface) resolves to a target with EXACTLY ONE
-    /// terminal-leaf field (a scalar / FName / FString), collapse the group + lone child into ONE
-    /// CE record at the pointer field with a deref chain instead of a folder. The
-    /// "pointer-to-string" case: a pointer whose only payload is a single string is two CE nodes for
-    /// one value. Encodings (<see cref="EmitOneDerefLeaf"/>): scalar/name child → Address=+ptrOff,
-    /// Offsets=[childOff] (1 deref); FString child → Address=+ptrOff, Offsets=[0, childOff]
-    /// (2 derefs: the pointer, then the FString.Data buffer). A multi-field pointee keeps its group
-    /// (its object identity is worth a boundary). Honoured in <see cref="EmitDrilledPointer"/>.
+    /// [CEXML-COLLAPSE-FIELDS] The most fields a drilled pointer's object may have to lose its folder: each field is then
+    /// written in the pointer's place, reached through the pointer. 0 = every object keeps its folder. Which objects
+    /// qualify is <see cref="WouldCollapsePointer"/>'s to say, and the row's encoding <see cref="EmitCollapsedPointer"/>'s.
     /// </summary>
     [ThreadStatic]
     private static int _collapseLeafMaxFields;
@@ -2423,7 +2417,7 @@ public static class CeXmlExportService
             // bulk/container/drilldown context (_includeGuessed=false, incl. all recursive
             // calls) drop them, so a struct/pointer export never silently dumps a pile of
             // speculative guessed rows the user didn't ask for.
-            if (field.IsGuessed && !_includeGuessed) continue;
+            if (IsHiddenGuess(field)) continue;
 
             // System/engine asset noise filter (default on at the Live Walker call sites):
             // skip a pointer field whose pointee class is a known engine asset
@@ -2432,8 +2426,7 @@ public static class CeXmlExportService
             // fields the user explicitly selected (depth == 1) are never dropped. Tests
             // PtrClassName only, so a plain struct member (e.g. a GAS FGameplayAttributeData,
             // whose StructTypeName we deliberately ignore) is never affected by this.
-            if (_excludeSystemComponents && _emitDepth > 1
-                && CeExportNoiseFilter.IsSystemComponent(field.PtrClassName))
+            if (_emitDepth > 1 && IsHiddenSystemField(field))
             {
                 _systemFieldsSkipped++;
                 continue;
@@ -2718,14 +2711,11 @@ public static class CeXmlExportService
             return;
         }
 
-        // Feature B (Collapse single-leaf pointers): the resolved target is a SINGLE terminal leaf
-        // (scalar / FName / FString) — the pointer node + its lone child are two CE rows for one
-        // value. Collapse to ONE record at the pointer field with a deref chain (no group). We do
-        // NOT mark the pointer emitted (dedup) or push the cycle path: a leaf has no subtree, so
-        // later references may collapse independently and there is nothing to recurse into.
-        if (_collapseLeafMaxFields > 0 && children.Count == 1 && IsTerminalLeafField(children[0]))
+        // Neither marked emitted nor put on the path: its fields hold nothing that recurses, so every pointer to the
+        // object can show them.
+        if (WouldCollapsePointer(children))
         {
-            EmitOneDerefLeaf(sb, indent, field, children[0]);
+            EmitCollapsedPointer(sb, indent, field, children);
             return;
         }
 
@@ -2911,41 +2901,70 @@ public static class CeXmlExportService
         }
     }
 
-    /// <summary>
-    /// Collapse a drilled pointer whose target is a SINGLE terminal leaf into ONE CE record at the
-    /// pointer field (Feature B — the "pointer-to-string" case). The pointer is dereferenced through the
-    /// leaf's Offsets, so the watched address is the SAME value CE would reach through the uncollapsed
-    /// group + child; only the tree is flatter. Description = "{ptr} ▸ {child}" (per-segment +Offset;
-    /// the pointer class type appended once via +Type). CE pointer model (CeXmlExportService.cs
-    /// header math): Address is dereferenced first, then offsets apply with O[0] outermost.
-    ///   • FString-family child → CE String leaf, Address=+ptrOff, Offsets=[0, childOff] — TWO
-    ///     derefs: follow the pointer, then the inline FString.Data buffer at +childOff.
-    ///   • scalar / FName child → Address=+ptrOff, Offsets=[childOff] — ONE deref: follow the
-    ///     pointer; the value sits inline at +childOff within the target.
-    /// </summary>
-    private static void EmitOneDerefLeaf(StringBuilder sb, string indent,
-        LiveFieldValue ptrField, LiveFieldValue child)
+    /// <summary>A speculative "Guess What" field, in an export that did not ask for them.</summary>
+    private static bool IsHiddenGuess(LiveFieldValue field) => field.IsGuessed && !_includeGuessed;
+
+    /// <summary>An engine asset the noise filter leaves out of an opened object; a field the user chose is never one,
+    /// so the caller says which it is.</summary>
+    private static bool IsHiddenSystemField(LiveFieldValue field) =>
+        _excludeSystemComponents && CeExportNoiseFilter.IsSystemComponent(field.PtrClassName);
+
+    /// <summary>[CEXML-COLLAPSE-FIELDS] Whether a drilled object's folder is left out: the fields it would show are at
+    /// least one, at most <see cref="_collapseLeafMaxFields"/>, and all terminal leaves. A field the folder would hide
+    /// does not count against the object.</summary>
+    private static bool WouldCollapsePointer(List<LiveFieldValue> children)
     {
-        var seg1 = DecorateDesc(ptrField.Name, ptrField.Offset, null, allowType: false);
-        var seg2 = DecorateDesc(child.Name, child.Offset, null, allowType: false);
+        if (_collapseLeafMaxFields == 0) return false;
+        int shown = 0;
+        foreach (var child in children)
+        {
+            if (IsHiddenGuess(child) || IsHiddenSystemField(child)) continue;
+            if (!IsTerminalLeafField(child) || ++shown > _collapseLeafMaxFields) return false;
+        }
+        return shown > 0;
+    }
+
+    /// <summary>
+    /// [CEXML-COLLAPSE-FIELDS] Write a drilled object's fields in its pointer's place, one record each, named
+    /// "{pointer} ▸ {field}" with the pointer's class once at the end (+Type). Every record reads the address the
+    /// folder's child would. CE dereferences Address first, then applies the Offsets from the last to the first:
+    ///   • FString family → Address=+ptrOff, Offsets=[0, fieldOff]: the pointer, then the inline FString's Data.
+    ///   • anything else → Address=+ptrOff, Offsets=[fieldOff]: the pointer; the value is inline in the object.
+    /// </summary>
+    private static void EmitCollapsedPointer(StringBuilder sb, string indent,
+        LiveFieldValue ptrField, List<LiveFieldValue> children)
+    {
+        var pointerName = DecorateDesc(ptrField.Name, ptrField.Offset, null, allowType: false);
         var typeSuffix = (_descShowType && !string.IsNullOrEmpty(ptrField.PtrClassName))
             ? $" ({ptrField.PtrClassName})"
             : "";
-        var desc = $"{seg1} ▸ {seg2}{typeSuffix}";
-        var address = $"+{ptrField.Offset:X}";
+        var address = $"+{CeOffset(ptrField):X}";
 
-        if (IsStringProperty(child.TypeName))
+        foreach (var child in children)
         {
-            EmitStringLeaf(sb, indent, desc, address,
-                offsets: [0, child.Offset], unicode: child.TypeName == "StrProperty",
-                codepage: child.TypeName == "Utf8StrProperty");
-        }
-        else
-        {
+            if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }
+            if (IsHiddenGuess(child)) continue;
+            if (IsHiddenSystemField(child)) { _systemFieldsSkipped++; continue; }
+
+            var desc = $"{pointerName} ▸ {DecorateDesc(child.Name, child.Offset, null, allowType: false)}{typeSuffix}";
+            if (IsStringProperty(child.TypeName))
+            {
+                EmitStringLeaf(sb, indent, desc, address,
+                    offsets: [0, child.Offset], unicode: child.TypeName == "StrProperty",
+                    codepage: child.TypeName == "Utf8StrProperty");
+                continue;
+            }
             var ceField = MapCeField(child) ?? new CeFieldInfo("8 Bytes", ShowAsHex: true);
-            EmitLeaf(sb, indent, desc, ceField, address, offsets: [child.Offset]);
+            var names = TryGetEnumDropDown(child, desc);
+            EmitLeaf(sb, indent, names.desc ?? desc, ceField, address, offsets: [child.Offset],
+                dropDownContent: names.content, dropDownListLink: names.link);
         }
     }
+
+    /// <summary>[CEXML-COLLAPSE-FIELDS] The colour of an array item whose folder is left out, so that the rows of one
+    /// item can be told from the next one's. None while the limit is one field: an item is then one row.</summary>
+    private static string? CollapsedItemColor(List<LiveFieldValue> children, int index) =>
+        _collapseLeafMaxFields > 1 && WouldCollapsePointer(children) ? AltRowColor(index) : null;
 
     /// <summary>[CEXML-COUNT-RECORDS] 2026-12-13 What a count record's Description says after its name. Writing a
     /// <c>Num</c> past the array's capacity crashes the game; a label was chosen over a read-only mechanism.</summary>
@@ -3355,8 +3374,10 @@ public static class CeXmlExportService
                     PtrName = elem.PtrName,
                     PtrClassName = elem.PtrClassName,
                 };
+                _curRowColor = CollapsedItemColor(children, i);
                 EmitDrilledPointer(sb, elemIndent, synth, children,
                     _resolvedStructsState, _resolvedInstancesState!);
+                _curRowColor = null;
                 continue;
             }
 
@@ -3377,8 +3398,10 @@ public static class CeXmlExportService
                     PtrClassName = templateClass ?? elem?.PtrClassName ?? "",
                 };
                 _inPadRow = true;
+                _curRowColor = CollapsedItemColor(template, i);
                 EmitDrilledPointer(sb, elemIndent, synth, template,
                     _resolvedStructsState, _resolvedInstancesState!);
+                _curRowColor = null;
                 _inPadRow = false;
                 continue;
             }
