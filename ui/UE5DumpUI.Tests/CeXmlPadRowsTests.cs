@@ -238,7 +238,8 @@ public class CeXmlPadRowsTests
     [Fact]
     public void Two_maps_padded_in_one_export_do_not_share_their_padded_slots()
     {
-        // The dedup set lives for the whole export, so a padded slot needs a key of its own per map.
+        // The dedup set lives for the whole export, so a padded slot needs a key of its own per map. A map's offset is
+        // relative to the struct that holds it, so two structs of one type put their maps at the same one.
         LiveFieldValue At(string name, int offset, string data)
         {
             var m = Map("ObjectProperty", 8, 0);
@@ -250,16 +251,43 @@ public class CeXmlPadRowsTests
                 MapElements = new() { new() { Index = 0, Key = "k", ValuePtrAddress = "0x" + name, ValuePtrClassName = "Item" } },
             };
         }
-        var fields = new[] { At("AA", 0x50, "0x9000"), At("BB", 0xA0, "0xA000") };
+        LiveFieldValue Bag(string name, int offset, string at) =>
+            new() { Name = name, TypeName = "StructProperty", Offset = offset, StructDataAddr = at, StructTypeName = "FBag" };
+        var fields = new[] { Bag("First", 0x100, "0x7000"), Bag("Second", 0x200, "0x7100") };
+        var structs = new Dictionary<string, List<LiveFieldValue>>
+        {
+            ["0x7000"] = new() { At("AA", 0x50, "0x9000") },
+            ["0x7100"] = new() { At("BB", 0x50, "0xA000") },
+        };
         var targets = new Dictionary<string, List<LiveFieldValue>>
         {
             ["0xAA"] = new() { Int("Level", 0x58), Int("Exp", 0x5C) },
             ["0xBB"] = new() { Int("Level", 0x58), Int("Exp", 0x5C) },
         };
         var xml = CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", fields,
-            resolvedInstances: targets, dedupShared: true, fabricateArrayCount: 3);
+            resolvedStructs: structs, resolvedInstances: targets, dedupShared: true, fabricateArrayCount: 3);
         Assert.DoesNotContain("(shared)", xml);
         Assert.Equal(6, XDocument.Parse(xml).Descendants("CheatEntry").Count(e => Desc(e) == "Level"));
+    }
+
+    [Fact]
+    public void A_padded_map_slot_does_not_open_an_asset_the_export_leaves_out()
+    {
+        // Values 0 and 1 are engine assets, which "exclude system components" keeps out of the items' rows.
+        var map = Map("ObjectProperty", 8, 0, 1);
+        var assets = new LiveFieldValue
+        {
+            Name = "Stock", TypeName = "MapProperty", Offset = 0x50, Size = 80, MapCount = 2,
+            MapKeyType = map.MapKeyType, MapValueType = map.MapValueType, MapKeySize = 4, MapValueSize = 8,
+            MapValueOffset = 8, MapStride = 0x18, MapDataAddr = "0x9000",
+            MapElements = map.MapElements!.Select(e => new ContainerElementValue
+                { Index = e.Index, Key = e.Key, ValuePtrAddress = e.ValuePtrAddress, ValuePtrClassName = "Texture2D" }).ToList(),
+        };
+        var targets = map.MapElements!.ToDictionary(e => e.ValuePtrAddress, _ => new List<LiveFieldValue> { Int("SizeX", 0x58), Int("SizeY", 0x5C) });
+        string Xml(bool exclude) => CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", new[] { assets },
+            resolvedInstances: targets, excludeSystemComponents: exclude, fabricateArrayCount: 4);
+        Assert.DoesNotContain("SizeX", Xml(exclude: true));
+        Assert.Equal(4, XDocument.Parse(Xml(exclude: false)).Descendants("CheatEntry").Count(e => Desc(e) == "SizeX"));
     }
 
     [Theory]

@@ -202,7 +202,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     public int CeStringLength => 1 << CeStringLengthExponent;
 
     /// <summary>Computed Copy CE Field array fabricate count: 0 (off) or 2^FabricateArrayCountExponent, the exponent
-    /// bounded by the Options slider. When &gt; 0, Copy CE Field on a TArray pads it to this many element rows.</summary>
+    /// bounded by the Options slider. When &gt; 0, Copy CE Field pads a selected container to this many rows, unless
+    /// <see cref="FabricateByLiveCount"/> takes its place.</summary>
     public int FabricateArrayCount => FabricateArrayCountExponent <= 0 ? 0 : (1 << FabricateArrayCountExponent);
 
     /// <summary>Toolbar readout for the fabricate slider — "Off" at 0, the count otherwise,
