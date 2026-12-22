@@ -8893,6 +8893,17 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
 // ResolvePropertyPreviews — fill PropertyMatch.preview with
 // live values from representative instances (Phase 2 of search).
 // ============================================================
+// How many entries the set or map at `addr` holds, or -1 when that cannot be read. A sparse one keeps its removed
+// entries' slots, so they are taken off; a compact one has none.
+static int32_t LiveSetCount(uintptr_t addr) {
+    if (DynOff::bCompactSets.load(std::memory_order_relaxed)) {
+        int32_t num = -1;
+        return Macht::ReadSafe(addr + 8, num) && num <= Grimoire::SANITY_MAX_CONTAINER_NUM ? num : -1;
+    }
+    Macht::TSparseArrayView sa;
+    return Macht::ReadTSparseArray(addr, sa) ? sa.MaxIndex - sa.NumFreeIndices : -1;
+}
+
 void ResolvePropertyPreviews(
     std::vector<Aura::PropertyMatch>& matches,
     const std::unordered_map<uintptr_t, uintptr_t>& instanceMap)
@@ -9099,11 +9110,8 @@ void ResolvePropertyPreviews(
 
         // --- MapProperty: read FScriptMap count ---
         if (t == "MapProperty") {
-            // FScriptMap layout: FScriptSet { FHashAllocator {SparseArray {Data(8) Count(4) ...}}}
-            // The count is at offset +8 within the FScriptMap (FScriptSet.Elements.Count)
-            int32_t count = 0;
-            Macht::ReadSafe(inst + off + 8, count);
-            if (count >= 0 && count < 1000000) {
+            const int32_t count = LiveSetCount(inst + off);
+            if (count >= 0) {
                 std::string keyStr = m.keyType.empty() ? "?" : m.keyType;
                 std::string valStr = m.valueType.empty() ? "?" : m.valueType;
                 // Shorten type names: remove "Property" suffix
@@ -9122,9 +9130,8 @@ void ResolvePropertyPreviews(
 
         // --- SetProperty: read count ---
         if (t == "SetProperty") {
-            int32_t count = 0;
-            Macht::ReadSafe(inst + off + 8, count);
-            if (count >= 0 && count < 1000000) {
+            const int32_t count = LiveSetCount(inst + off);
+            if (count >= 0) {
                 m.preview = "{Set: " + std::to_string(count) + "}";
             }
             continue;
@@ -9467,10 +9474,7 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
 
                 // EnumProperty: resolve enum name
                 if (fi.TypeName == "EnumProperty" || (fi.TypeName == "ByteProperty" && !fi.enumName.empty())) {
-                    int64_t rawVal = 0;
-                    if (readSize == 1) { uint8_t v = 0; memcpy(&v, p, 1); rawVal = v; }
-                    else if (readSize == 4) { int32_t v = 0; memcpy(&v, p, 4); rawVal = v; }
-                    else if (readSize == 8) { int64_t v = 0; memcpy(&v, p, 8); rawVal = v; }
+                    const int64_t rawVal = ReadEnumRawValue(p, readSize);
                     fv.enumValue = rawVal;
                     // Resolve enum address and name
                     // [ENUMSLOT-ANY-NAME] The TYPE's slot: a TEnumAsByte column is never read at FENUMPROP_ENUM,

@@ -125,17 +125,18 @@ bool ForEach(std::function<bool(int32_t idx, uintptr_t obj)> cb);
 
 // Find the object named `name` (linear scan). The name is compared FName number included ("Foo_2"), as the walker
 // shows it; with no such object, the first whose name without its number is `name`.
-uintptr_t FindByName(const std::string& name);
+uintptr_t FindByName(const std::string& name, bool* aborted = nullptr);
 
 // Find first object matching full path (linear scan); the leaf carries its FName number, as GetFullName writes it.
-uintptr_t FindByFullName(const std::string& fullName);
+uintptr_t FindByFullName(const std::string& fullName, bool* aborted = nullptr);
 
 // Resolve a query that may be EITHER a bare FName ("Actor") or a path
 // ("/Script/Engine.Actor" / "Class /Script/Engine.Actor" / "//Script/Engine/Actor").
 // Path first when the query carries a separator, then bare-name fallback. This is
 // what `UE5_FindObject` and the pipe's `find_object` call; prefer it over calling
 // FindByName directly, or path-shaped input silently resolves to nothing.
-uintptr_t FindByNameOrPath(const std::string& query);
+// `aborted`, when given, is set by a look that was cut short before it could tell: its answer is not "no such object".
+uintptr_t FindByNameOrPath(const std::string& query, bool* aborted = nullptr);
 
 // The UClass at a full object path ("/Script/Engine.Actor"), or 0 when nothing lives there or the object
 // that does is not a class. For a caller that needs a CLASS -- to ask what UFunctions it has -- and must
@@ -2166,6 +2167,7 @@ struct SnapshotObject {
     std::string path;              // Ubel::GetFullName (cross-session identity)
     std::vector<SnapshotField> fields;
     std::vector<SnapshotArray>  arrays;   // struct-array inner-key capture
+    bool        arraysCut = false; // the walk over its containers met its budget: more elements exist than `arrays` holds
 };
 
 struct SnapshotChunkResult {
@@ -2178,6 +2180,7 @@ struct SnapshotChunkResult {
     // would be stored and the snapshot finalised as complete and usable. [W1-SNAP-FAULT]
     // Published as snapshot_chunk's `worker_faulted`; the UI finalises the snapshot UNUSABLE.
     bool    workerFaulted = false;
+    int32_t arraysCut     = 0;   // how many of this chunk's objects have containers that were not read to the end
     std::vector<SnapshotObject> objects;  // only objects with >=1 numeric field
 };
 

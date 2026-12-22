@@ -1841,12 +1841,12 @@ bool ForEach(std::function<bool(int32_t idx, uintptr_t obj)> cb) {
     return true;   // walked to the end, or the callback stopped it on purpose
 }
 
-uintptr_t FindByName(const std::string& name) {
+uintptr_t FindByName(const std::string& name, bool* aborted) {
     // The object whose name, FName number included, is `name` wins: that is how the walker and every search row name
     // it. Failing that, the first object whose name WITHOUT its number is `name`, so a bare name typed by hand or kept
     // in a script still finds a numbered object.
     uintptr_t exact = 0, byBase = 0;
-    ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
+    const bool whole = ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
         int32_t comp = 0, number = 0;
         if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, comp)) return true;
         Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, number);
@@ -1866,10 +1866,11 @@ uintptr_t FindByName(const std::string& name) {
         }
         return true;
     });
+    if (!whole && aborted) *aborted = true;
     return exact ? exact : byBase;
 }
 
-uintptr_t FindByFullName(const std::string& fullName) {
+uintptr_t FindByFullName(const std::string& fullName, bool* aborted) {
     // Resolve an object written as a PATH ("/Script/Engine.Actor"), as opposed to
     // FindByName's bare-FName match ("Actor"). `ue5_dissect.lua`'s `createFromPath`
     // (whose interactive dialog is PRE-FILLED with "/Script/Engine.Actor") reaches it
@@ -1885,7 +1886,7 @@ uintptr_t FindByFullName(const std::string& fullName) {
     if (wantLeaf.empty()) return 0;
 
     uintptr_t result = 0;
-    ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
+    const bool whole = ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
         // Cheap gate first — see above. The leaf of a full name carries the FName number, so this one does too.
         if (Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME) != wantLeaf) return true;
 
@@ -1895,10 +1896,11 @@ uintptr_t FindByFullName(const std::string& fullName) {
         }
         return true;
     });
+    if (!whole && aborted) *aborted = true;
     return result;
 }
 
-uintptr_t FindByNameOrPath(const std::string& query) {
+uintptr_t FindByNameOrPath(const std::string& query, bool* aborted) {
     // The single entry point every "find me this object" caller should use.
     //
     // A path is tried FIRST when the query carries a separator, because a path is
@@ -1908,12 +1910,11 @@ uintptr_t FindByNameOrPath(const std::string& query) {
     // Bare names cost a single pass — LooksLikeObjectPath is false, so FindByName
     // runs directly.
     if (LooksLikeObjectPath(query)) {
-        if (uintptr_t byPath = FindByFullName(query)) return byPath;
+        if (uintptr_t byPath = FindByFullName(query, aborted)) return byPath;
         // Deliberate fallback: an object whose FName legitimately contains a '.'
         // (asset names do) would otherwise become unreachable through this path.
-        return FindByName(query);
     }
-    return FindByName(query);
+    return FindByName(query, aborted);
 }
 
 SearchResultSet SearchByName(const std::string& query, int maxResults, bool instancesOnly) {
@@ -1930,6 +1931,7 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
     for (int32_t i = 0; i < count && static_cast<int>(rset.results.size()) < maxResults; ++i) {
         if ((i & 0xFFF) == 0 && Tot::Requested()) {
             Sein::Warn("PIPE:search", "SearchByName: aborted (client gone / shutdown)");
+            rset.aborted = true;
             break;  // return partial result
         }
         uintptr_t obj = GetByIndex(i);
@@ -3326,7 +3328,8 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
     // Total-element budget exceeded — bail this (and, via the per-element check
     // below, every in-flight) frame fast. `visited` is shared across the whole
     // top-level walk by passing the same pointer down the recursion.
-    if (visited && lim.maxTotalElems > 0 && *visited >= lim.maxTotalElems) return;
+    // Only PAST it: a walk that ends exactly on its budget has read everything, and one that did not says so by going over.
+    if (visited && lim.maxTotalElems > 0 && *visited > lim.maxTotalElems) return;
 
     const auto& containers = GetClassContainers(structAddr);
     for (const auto& cfe : containers) {
@@ -5815,6 +5818,12 @@ static void CollectSchemaLeaves(
 // Reset implicitly per SearchProperties call (keyed by a thread-local
 // epoch would be over-engineering; the cost is one map per call).
 
+// The class above `classAddr`, by name; "" for a root.
+static std::string SuperNameOf(uintptr_t classAddr) {
+    uintptr_t super = 0;
+    return Macht::ReadSafe(classAddr + DynOff::USTRUCT_SUPER, super) && super ? Ubel::GetName(super) : std::string();
+}
+
 PropertySearchResult SearchProperties(
     const std::string& query,
     const std::vector<std::string>& typeFilter,
@@ -5990,11 +5999,7 @@ PropertySearchResult SearchProperties(
             match.className   = definingName;
             match.classAddr   = definingAddr;
             match.classPath   = definingPath;
-            // SuperName is the defining class's super (if we can read it
-            // cheaply). For non-iterated defining-classes we'd need to
-            // read it via DynOff::USTRUCT_SUPER -> name; skipped,
-            // since it's not load-bearing for the dedup.
-            match.superName   = (definingAddr == obj) ? ci.SuperName : "";
+            match.superName   = SuperNameOf(definingAddr);
             match.propName    = field.Name;
             match.propType    = field.TypeName;
             match.propOffset  = field.Offset;
@@ -6045,9 +6050,9 @@ PropertySearchResult SearchProperties(
                 if (static_cast<int>(result.results.size()) >= maxResults) break;
 
                 // Match keyword against the LEAF name (last path segment) —
-                // same "property named X" semantics as the shallow search.
-                if (lowerQuery.empty()
-                    || ToLower(lf.leafName).find(lowerQuery) == std::string::npos)
+                // same "property named X" semantics as the shallow search, an
+                // empty keyword (a search by type alone) matching every name.
+                if (ToLower(lf.leafName).find(lowerQuery) == std::string::npos)
                     continue;
                 if (!typeSet.empty()
                     && typeSet.find(ToLower(lf.leafType)) == typeSet.end())
@@ -6092,7 +6097,7 @@ PropertySearchResult SearchProperties(
                 match.className   = definingName;
                 match.classAddr   = definingAddr;
                 match.classPath   = definingPath;
-                match.superName   = "";
+                match.superName   = SuperNameOf(definingAddr);
                 match.propName    = lf.path;        // synthetic dotted path
                 match.propType    = lf.leafType;
                 match.propOffset  = lf.leafOffset;  // informational only (see isNested)
@@ -6488,7 +6493,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
                 match.className   = definingName;
                 match.classAddr   = definingAddr;
                 match.classPath   = definingPath;
-                match.superName   = (definingAddr == obj) ? ci.SuperName : "";
+                match.superName   = SuperNameOf(definingAddr);
                 match.propName    = field.Name;
                 match.propType    = field.TypeName;
                 match.propOffset  = field.Offset;
@@ -9920,16 +9925,17 @@ std::string RenderInnerKey(const FieldInfo& kf, uintptr_t elemAddr) {
 // "SaveSlotList[1].MsTuneData.MsTunes[0].WeaponTuneList[0].Tunes") so SPC/Diff,
 // which key on array_field + elem_index, get deep support with no schema change.
 // Leaf-container elements (TArray<int> etc.) are captured too (leaf name "").
-void CaptureStructArrays(uintptr_t obj, uintptr_t cls,
+// Returns false when the walk stopped at its budget, so `out` lacks elements that exist.
+bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
                          Radar::DataType numericScope, int32_t arrayCap,
                          std::vector<Aura::SnapshotArray>& out,
                          Aura::NumericFamily family = Aura::NumericFamily::Any,
                          bool captureTopLevelScalarArrays = false) {
-    if (!obj || !cls) return;
+    if (!obj || !cls) return true;
     if (arrayCap <= 0) arrayCap = 256;
 
     const auto& members = Radar::MultiNumericMembers(numericScope);
-    if (members.empty()) return;   // not a meta scope -> capture nothing
+    if (members.empty()) return true;   // not a meta scope -> capture nothing
 
     // Regroup the flat leaf stream back into SnapshotArray{field, elements[]}.
     std::unordered_map<std::string, size_t> arrPos;    // arrayPath -> out[] index
@@ -9949,9 +9955,10 @@ void CaptureStructArrays(uintptr_t obj, uintptr_t cls,
     lim.maxTotalElems = kDeepWalkMaxTotalElems;
     const auto t0 = std::chrono::steady_clock::now();
     constexpr auto kPerObjBackstop = std::chrono::milliseconds(750);
-    lim.aborted  = [t0] {
-        return Tot::Requested()
-            || (std::chrono::steady_clock::now() - t0) > kPerObjBackstop;
+    bool outOfTime = false;
+    lim.aborted  = [t0, &outOfTime] {
+        if (!outOfTime) outOfTime = (std::chrono::steady_clock::now() - t0) > kPerObjBackstop;
+        return outOfTime || Tot::Requested();
     };
 
     WalkContainerLeaves(obj, cls, /*pathPrefix*/ "", /*depth*/ 0, lim,
@@ -10018,6 +10025,7 @@ void CaptureStructArrays(uintptr_t obj, uintptr_t cls,
             f2.hex  = SnapshotBytesToHex(buf, sz);
             out[aPos].elements[ePos].fields.push_back(std::move(f2));
         }, &visited);
+    return !outOfTime && visited <= lim.maxTotalElems;
 }
 
 // Capture the inner numeric leaves of the object's PLAIN (non-container)
@@ -11280,8 +11288,8 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
             // (Actor/Pawn/component/... — the value carriers) additionally capture
             // their TOP-LEVEL numeric scalar arrays (e.g. a Pawn's stat-bank
             // TArray<float>); non-gameplay classes skip those to keep the DB small.
-            CaptureStructArrays(obj, cls, numericScope, arrayCap, so.arrays, family,
-                                /*captureTopLevelScalarArrays*/ IsSnapshotGameplayClass(cls));
+            so.arraysCut = !CaptureStructArrays(obj, cls, numericScope, arrayCap, so.arrays, family,
+                                                /*captureTopLevelScalarArrays*/ IsSnapshotGameplayClass(cls));
 
             // Native-C (opt-in): append this object's unmanaged-hole guesses as
             // synthetic "<raw@0xNN>" fields so the snapshot also carries native
@@ -11290,7 +11298,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
                 AppendRawHoleFields(obj, cls, numericScope, so.fields, family);
 
             // Keep objects with any captured scalar field OR array element.
-            if (so.fields.empty() && so.arrays.empty()) continue;
+            if (so.fields.empty() && so.arrays.empty() && !so.arraysCut) continue;
             tr.objects.push_back(std::move(so));
         }
     });
@@ -11301,7 +11309,13 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
     for (auto& tr : scan.perThread) totalObjs += tr.objects.size();
     result.objects.reserve(totalObjs);
     for (auto& tr : scan.perThread)
-        for (auto& so : tr.objects) result.objects.push_back(std::move(so));
+        for (auto& so : tr.objects) {
+            if (so.arraysCut) ++result.arraysCut;
+            result.objects.push_back(std::move(so));
+        }
+    if (result.arraysCut)
+        Sein::Warn("PIPE:snapshot", "CaptureSnapshotChunk: %d object(s) hold more container elements than one object's "
+                                    "budget; the elements past it are not in this snapshot", result.arraysCut);
 
     result.walkMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - walkT0).count();

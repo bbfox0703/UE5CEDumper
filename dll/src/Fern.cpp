@@ -2982,6 +2982,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     }
                     item["arrays"] = std::move(arrays);
                 }
+                if (o.arraysCut) item["arrays_cut"] = true;
                 objects.push_back(std::move(item));
             }
 
@@ -2994,6 +2995,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // it. Its own key, never `deadline_hit` wording -- a fault is not a timeout, and
             // one flag must not carry several causes. [W1-SNAP-FAULT]
             data["worker_faulted"] = chunk.workerFaulted;
+            data["arrays_cut"]   = chunk.arraysCut;   // objects whose containers were not read to the end
             data["serialize_ms"] = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - serT0).count();
             data["objects"]      = std::move(objects);
@@ -3035,7 +3037,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
             // The field is named "path" and clients send real UE paths; FindByName
             // alone matches only a bare FName, so every path-shaped request would fail.
-            uintptr_t obj = Aura::FindByNameOrPath(path);
+            bool cut = false;
+            uintptr_t obj = Aura::FindByNameOrPath(path, &cut);
+            if (cut) return Renge::MakeError(id, Renge::ObjectLookupCancelledText(path)).dump();
             if (!obj) return Renge::MakeError(id, "Object not found").dump();
 
             json data;
@@ -3069,6 +3073,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["scanned"]   = rset.scanned;
             // True when the cap was hit — the UI flags "more exist; narrow, or Reload + filter".
             data["truncated"] = rset.truncated;
+            data["aborted"]   = rset.aborted;   // cut short: a match may lie past what was read
             data["objects"]   = objects;
             return Renge::MakeResponse(id, data).dump();
         }
@@ -3560,29 +3565,30 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             json arr = json::array();
             bool batchTruncated = false;
             for (const auto& item : request["items"]) {
-                // A malformed element must not abort the batch — the UI's fallback
-                // replays a failed chunk as single calls, and losing the whole
-                // chunk's good entries would defeat that.
-                if (!item.is_object()) { arr.push_back(json::object()); continue; }
+                uintptr_t a = 0, ca = 0;
+                int32_t arrayLimit = defArrayLimit, previewLimit = defPreviewLimit;
+                bool fillGaps = defFillGaps, lean = defLean;
+                // What walk_instance would refuse. A malformed element must not abort the batch — the UI's fallback
+                // replays a failed chunk as single calls, and losing the whole chunk's good entries would defeat that.
+                auto readItem = [&]() -> bool {
+                    if (!item.is_object()) return false;
+                    try {
+                        const std::string as = item.value("addr", ""), cas = item.value("class_addr", "");
+                        arrayLimit   = IntOf(item, "array_limit", defArrayLimit);
+                        previewLimit = IntOf(item, "preview_limit", defPreviewLimit);
+                        fillGaps     = item.value("fill_gaps", defFillGaps);
+                        lean         = item.value("lean", defLean);
+                        return !as.empty() && Renge::TryStrToAddr(as, a) && (cas.empty() || Renge::TryStrToAddr(cas, ca));
+                    } catch (const json::exception&) {
+                        return false;
+                    } catch (const BadRequest&) {
+                        return false;
+                    }
+                };
+                if (!readItem()) { arr.push_back(json::object()); continue; }
 
-                uintptr_t a = 0;
-                std::string as = item.value("addr", "");
-                if (as.empty() || !Renge::TryStrToAddr(as, a)) {
-                    arr.push_back(json::object());
-                    continue;
-                }
-                uintptr_t ca = 0;
-                std::string cas = item.value("class_addr", "");
-                if (!cas.empty() && !Renge::TryStrToAddr(cas, ca)) {   // refused, as walk_instance refuses it
-                    arr.push_back(json::object());
-                    continue;
-                }
-
-                auto r = Ubel::WalkInstance(a, ca,
-                                            item.value("array_limit",   defArrayLimit),
-                                            item.value("preview_limit", defPreviewLimit),
-                                            item.value("fill_gaps",     defFillGaps));
-                arr.push_back(EncodeInstanceWalkToJson(r, item.value("lean", defLean)));
+                auto r = Ubel::WalkInstance(a, ca, arrayLimit, previewLimit, fillGaps);
+                arr.push_back(EncodeInstanceWalkToJson(r, lean));
 
                 // Same cooperative-cancel contract as every other bulk loop: a
                 // disconnect mid-batch returns what is done rather than walking on.
@@ -3695,6 +3701,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Allow overriding with a custom address
             std::string addrStr = request.value("addr", "");
             uintptr_t worldAddr = 0;
+            bool worldLookWhole = true;
             if (!addrStr.empty()) {
                 if (!Renge::TryStrToAddr(addrStr, worldAddr))
                     return Renge::MakeError(id, "Invalid addr (not a hex number): " + addrStr).dump();
@@ -3713,7 +3720,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // This handles games where the AOB pattern matched the wrong global variable.
                 if (!worldAddr) {
                     Sein::Info("PIPE:world", "GWorld pointer is null, searching GObjects for UWorld...");
-                    Aura::ForEach([&](int32_t idx, uintptr_t obj) -> bool {
+                    worldLookWhole = Aura::ForEach([&](int32_t idx, uintptr_t obj) -> bool {
                         uintptr_t cls = Ubel::GetClass(obj);
                         if (!cls) return true; // continue
                         std::string clsName = Ubel::GetName(cls);
@@ -3735,6 +3742,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 }
             }
 
+            if (!worldAddr && !worldLookWhole)
+                return Renge::MakeError(id, Renge::ObjectLookupCancelledText("the world")).dump();
             if (!worldAddr) return Renge::MakeError(id, "GWorld not found — no UWorld instance in GObjects").dump();
 
             json data;
@@ -3814,7 +3823,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["level_offset"] = persistentLevelOffset;
 
             json actors = json::array();
-            int actorLimit = IntOf(request, "limit", 200);
+            int actorLimit = (std::max)(1, IntOf(request, "limit", 200));   // below one the pass counts nothing
 
             // === The actor list is DERIVED from Outer, not read from ULevel::Actors ===
             //
@@ -3859,8 +3868,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // (GameFramework/Actor.h:4331), so a reflection lookup cannot find it:
                 // the field is not reflected, and it is a TSet, not an ArrayProperty.
                 // Same shape Edel uses for "owned components of the PC/Pawn".
+                // The pointer cap only bounds the work: components are sorted out below, and may lie behind a long list.
                 std::vector<Aura::OutgoingPtr> edges;
-                Aura::CollectOutgoingObjectPtrs(sr.addr, edges, /*cap=*/64);
+                Aura::CollectOutgoingObjectPtrs(sr.addr, edges, /*cap=*/4096);
                 json comps = json::array();
                 std::unordered_set<uintptr_t> seenComps;
                 for (const auto& e : edges) {
@@ -6612,8 +6622,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // UWorld instance scan.
                 if (g_cachedGWorld)
                     Macht::ReadSafe(g_cachedGWorld, rootObj);
+                bool whole = true;
                 if (!rootObj) {
-                    Aura::ForEach([&](int32_t, uintptr_t obj) -> bool {
+                    whole = Aura::ForEach([&](int32_t, uintptr_t obj) -> bool {
                         uintptr_t cls = Ubel::GetClass(obj);
                         if (!cls) return true;
                         if (Ubel::GetName(cls) == "World") {
@@ -6627,7 +6638,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (!rootObj) {
                     json data;
                     data["found"]     = false;
-                    data["status"]    = "no_gworld";
+                    data["status"]    = whole ? "no_gworld" : "cancelled";
                     data["root_kind"] = rootKind;
                     return Renge::MakeResponse(id, data).dump();
                 }
