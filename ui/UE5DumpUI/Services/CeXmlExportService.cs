@@ -164,9 +164,9 @@ public static class CeXmlExportService
     private static HashSet<string>? _dropDownDescriptions;
 
     /// <summary>
-    /// [CEXML-PAD-ROWS] The padded rows' own <see cref="_dropDownOwners"/>. A padded row neither shares an item's list
-    /// nor uses its description: Cheat Engine finds a linked list by description and keeps the later of two records with
-    /// the same one, so a padded row before or after an item would take the item's list away.
+    /// [CEXML-PAD-ROWS] The padded rows' own <see cref="_dropDownOwners"/>. A padded record that has or links to a list
+    /// neither shares an item's list nor uses its description: Cheat Engine finds a linked list by description and keeps
+    /// the later of two records with the same one, so it would take the item's list away.
     /// </summary>
     [ThreadStatic]
     private static Dictionary<string, string>? _padDropDownOwners;
@@ -302,13 +302,13 @@ public static class CeXmlExportService
     [ThreadStatic]
     private static bool _emitTruncated;
 
-    /// <summary>[CEXML-PAD-ROWS] Padded rows have used their half of the guard, so this one is left out and the export
-    /// says it is not whole. A map's free slots come before its items, and other fields after the container: what was
-    /// read must not be cut to make room for padding.</summary>
+    /// <summary>[CEXML-PAD-ROWS] The export has used half of the guard, so this padded row is left out, and
+    /// <see cref="LastExportLeftOutPads"/> says so. A map's free slots come before its items, and other fields after the
+    /// container: what was read must not be cut to make room for padding.</summary>
     private static bool PadShareUsed()
     {
         if (_emitChars < _emitCharBudget / 2) return false;
-        _emitTruncated = true;
+        _padsLeftOut = true;
         return true;
     }
 
@@ -3579,7 +3579,6 @@ public static class CeXmlExportService
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6]
             bool isPad = padSet.Contains(elem.Index);
-            if (isPad && PadShareUsed()) continue;
             _inPadRow = outerPad || isPad;
 
             int elemByteOffset = elem.Index * field.ArrayElemSize;
@@ -3764,7 +3763,6 @@ public static class CeXmlExportService
         foreach (var elem in WithPads(field.MapElements, pads))
         {
             bool isPad = padSet.Contains(elem.Index);
-            if (isPad && PadShareUsed()) continue;
             _inPadRow = outerPad || isPad;
             // [R7-X6] The budget is checked per element here too: EmitFields only checks BETWEEN fields, so a big
             // map emitted last would otherwise run past the ceiling unflagged.
@@ -3954,7 +3952,6 @@ public static class CeXmlExportService
         {
             if (_emitChars >= _emitCharBudget) { _emitTruncated = true; break; }   // [R7-X6], as the map loop
             bool isPad = padSet.Contains(elem.Index);
-            if (isPad && PadShareUsed()) continue;
             _inPadRow = outerPad || isPad;
 
             int elemByteOffset = elem.Index * stride;
@@ -4213,13 +4210,21 @@ public static class CeXmlExportService
         return pads;
     }
 
-    /// <summary>A map's or set's items with an empty one for each padded slot, in slot order.</summary>
+    /// <summary>A map's or set's items with an empty one for each padded slot there is room for, in slot order.</summary>
     private static IEnumerable<ContainerElementValue> WithPads(List<ContainerElementValue> items, List<int> pads) =>
-        pads.Count == 0 ? items : items.Concat(pads.Select(i => new ContainerElementValue { Index = i })).OrderBy(e => e.Index);
+        pads.Count == 0 ? items : WithPads(items, pads, e => e.Index, i => new ContainerElementValue { Index = i });
 
-    /// <summary>An array's items with an empty one for each padded slot, in slot order.</summary>
+    /// <summary>An array's items with an empty one for each padded slot there is room for, in slot order.</summary>
     private static IEnumerable<ArrayElementValue> WithPads(List<ArrayElementValue> items, List<int> pads) =>
-        pads.Count == 0 ? items : items.Concat(pads.Select(i => new ArrayElementValue { Index = i })).OrderBy(e => e.Index);
+        pads.Count == 0 ? items : WithPads(items, pads, e => e.Index, i => new ArrayElementValue { Index = i });
+
+    /// <summary>Lazy on purpose: whether there is room for a padded row depends on what was written before it.</summary>
+    private static IEnumerable<T> WithPads<T>(List<T> items, List<int> pads, Func<T, int> slotOf, Func<int, T> empty)
+    {
+        foreach (var (row, slot, isPad) in items.Select(e => (Row: e, Slot: slotOf(e), IsPad: false))
+                     .Concat(pads.Select(i => (Row: empty(i), Slot: i, IsPad: true))).OrderBy(r => r.Slot))
+            if (!isPad || !PadShareUsed()) yield return row;
+    }
 
     /// <summary>The address, as the resolver keyed it, of the first item whose struct was resolved: a padded slot takes
     /// its layout. Empty when none was.</summary>

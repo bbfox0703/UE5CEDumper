@@ -359,6 +359,8 @@
     <sys:String x:Key="str.LiveWalker.Parent">Parent &#x2191;</sys:String>
     <sys:String x:Key="str.LiveWalker.FindRefs">Find Refs</sys:String>
     <!-- [LW-OWNED-OBJECTS] The objects whose Outer is the current one. -->
+    <sys:String x:Key="str.LiveWalker.FieldExportTruncated">⚠ Truncated (the table is too large) — lower Drill Depth or select fewer fields</sys:String>
+    <sys:String x:Key="str.LiveWalker.FieldExportPadsLeftOut">⚠ Some padded rows were left out (the table is too large) — lower Fabricate or Drill Depth</sys:String>
     <sys:String x:Key="str.LiveWalker.Owned">Owned</sys:String>
     <sys:String x:Key="str.LiveWalker.OwnedSearching">Listing the objects this one owns…</sys:String>
     <sys:String x:Key="str.LiveWalker.OwnedHeader">Owned by {0} ({1})</sys:String>

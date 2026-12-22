@@ -6084,8 +6084,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             int lineCount = xml.Count(c => c == '\n') + 1;
             var statusExtra = ExportStatusExtra(aobFallbackWarn, limitWarn);
             var truncWarn = CeXmlExportService.LastExportTruncated
-                ? " ⚠ Truncated (object graph too large) — lower Drill Depth or use Copy CE Field"
-                : "";
+                ? " " + Res.Get("str.LiveWalker.FieldExportTruncated")
+                : CeXmlExportService.LastExportLeftOutPads
+                    ? " " + Res.Get("str.LiveWalker.FieldExportPadsLeftOut")
+                    : "";
             var sysWarn = CeXmlExportService.LastSystemFieldsSkipped > 0
                 ? $" {CeXmlExportService.LastSystemFieldsSkipped} system fields hidden"
                 : "";
