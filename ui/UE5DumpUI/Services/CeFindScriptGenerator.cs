@@ -19,6 +19,10 @@ namespace UE5DumpUI.Services;
 /// <c>(FItem)</c>, cannot be told from a name and stays searchable; a name's own all-hex part in parentheses, such
 /// as <c>(10)</c>, is dropped with the labels.</para>
 ///
+/// <para>Nor is the number an export adds to keep two records' names apart, <c>.001</c> or <c>(padded 1)</c>: in a
+/// container it follows the item's index. It is searched only when the text typed ends the same way, and it stays in
+/// an index-labelled name such as <c>[3] Quest.001</c>, where it is the map key's own.</para>
+///
 /// <para>A record at <c>+X</c> is read through its parent's address as CE last computed it, and CE recomputes a
 /// group's address only when it draws the row or on its periodic pass. A collapsed or off-screen group of a list the
 /// game has just reallocated would be read at the old buffer, so the script reads <c>CurrentAddress</c> (which
@@ -80,10 +84,16 @@ public static class CeFindScriptGenerator
             end
             return v
           end
-          -- The name without CE's quotes, a leading [N] index label or any offset label.
-          local function name(r)
+          -- The name without CE's quotes, a leading [N] index label, any offset label, or (unless whole) the number
+          -- that keeps two names apart. In "[3] Quest.001" that number is the map key's own; after a UTF-8 triangle
+          -- it is a field's.
+          local function name(r, whole)
             local d = tostring(r.Description or '')
-            d = d:gsub('^"', ''):gsub('"$', ''):gsub('^%[%d+%]%s*', '')
+            d = d:gsub('^"', ''):gsub('"$', '')
+            if not whole and (not d:match('^%[%d+%]') or d:find('\xE2\x96\xB8', 1, true)) then
+              d = d:gsub('%.%d%d%d+$', ''):gsub('%s*%(padded %d+%)$', '')
+            end
+            d = d:gsub('^%[%d+%]%s*', '')
             d = d:gsub('%s*%([0-9A-F]+%)', ''):gsub('%s*%([0-9A-F]+, [^()]*%)', '')
             return d
           end
@@ -93,11 +103,12 @@ public static class CeFindScriptGenerator
           local started = false
           -- The first record after this entry, in list order, whose name or value holds the needle.
           local function first(rec, needle)
+            local whole = needle:match('%.%d%d%d+$') ~= nil or needle:match('%(padded %d+%)$') ~= nil
             for i = 0, (rec.Count or 0) - 1 do
               local c = rec.Child[i]
               if c ~= nil and c.Type ~= vtAutoAssembler then
                 if started then
-                  if holds(name(c), needle) then return c end
+                  if holds(name(c, whole), needle) then return c end
                   if not c.IsGroupHeader and holds(shown(c), needle) then return c end
                 end
                 if (c.Count or 0) > 0 then

@@ -176,9 +176,27 @@ public static class CeXmlExportService
     [ThreadStatic]
     private static Dictionary<string, string>? _padDropDownOwners;
 
-    /// <summary>How many padded records took part in a drop-down list: the number that keeps their names apart.</summary>
+    /// <summary>How many padded records were given a numbered name: the number that keeps those names apart.</summary>
     [ThreadStatic]
     private static int _padDropDownNames;
+
+    /// <summary>Forget the lists and names of the export before: every table starts with its own.</summary>
+    private static void ResetDropDownNames()
+    {
+        _dropDownOwners = new Dictionary<string, string>();
+        _dropDownDescriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        _padDropDownOwners = null;
+        _padDropDownNames = 0;
+    }
+
+    /// <summary>The Descriptions Cheat Engine keeps out of its lookup, in any letter case, as they read as type names
+    /// (<c>ForbiddenSearchDescriptions</c> in its addresslist.pas): a <c>DropDownListLink</c> to one finds nothing.</summary>
+    private static readonly HashSet<string> CeNamesNotLookedUp = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "BYTE", "WORD", "DWORD", "QWORD", "UINT64", "CHAR", "SHORT", "LONG", "LONGLONG", "INT64", "INT", "FLOAT",
+        "DOUBLE", "DOUBLE32L", "DOUBLE32H",
+    };
 
     /// <summary>The list owners the row being written may link to.</summary>
     private static Dictionary<string, string> DropDownOwners => _inPadRow
@@ -1339,11 +1357,7 @@ public static class CeXmlExportService
         _containerItemDepth = 0;
         _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
-        _dropDownOwners = new Dictionary<string, string>();
-        _dropDownDescriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        _padDropDownOwners = null;
-        _padDropDownNames = 0;
+        ResetDropDownNames();
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
         _emitPointerDepth = 0;
         _emitDepth = 0;
@@ -1493,11 +1507,7 @@ public static class CeXmlExportService
         _containerItemDepth = 0;
         _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
-        _dropDownOwners = new Dictionary<string, string>();
-        _dropDownDescriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        _padDropDownOwners = null;
-        _padDropDownNames = 0;
+        ResetDropDownNames();
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
         _emitPointerDepth = 0;
         _emitDepth = 0;
@@ -1658,11 +1668,7 @@ public static class CeXmlExportService
         _containerItemDepth = 0;
         _inPadRow = false;
         _maxDropDownEntries = maxDropDownEntries;
-        _dropDownOwners = new Dictionary<string, string>();
-        _dropDownDescriptions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        _padDropDownOwners = null;
-        _padDropDownNames = 0;
+        ResetDropDownNames();
         _emitPath = new HashSet<string>(StringComparer.Ordinal);
         _emitPointerDepth = 0;
         _emitDepth = 0;
@@ -3517,7 +3523,9 @@ public static class CeXmlExportService
                 : "AssetPath";
             if (sharedDropDown != null)
             {
-                EmitLeaf(sb, fieldIndent, DecorateDesc(firstFNameLabel, pathOffset, null), ceFNameIdx,
+                // Every item holds the list and nothing links to it, so the name is not reserved, only kept off a list
+                // that others do link to.
+                EmitLeaf(sb, fieldIndent, RowDescription(DecorateDesc(firstFNameLabel, pathOffset, null)), ceFNameIdx,
                     $"+{pathOffset:X}", null, dropDownContent: sharedDropDown);
             }
             else
@@ -4612,19 +4620,17 @@ public static class CeXmlExportService
         => CeTextSafety.MakeXmlSafe(s).Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     /// <summary>
-    /// Ensure a DropDownList parent Description is unique.
-    /// CE uses Description text as DropDownListLink key, so duplicates cause ambiguity.
-    /// Appends ".001", ".002" etc. suffix if the description was already used, in any letter case. A padded row's
+    /// A Description no drop-down list owner has: this one, which is then reserved, or this one with a ".001", ".002"
+    /// etc. suffix when it is taken, in any letter case, or is a name Cheat Engine does not look up. A padded row's
     /// record gets a numbered name no item has, and leaves the items' names free.
     /// </summary>
     private static string EnsureUniqueDropDownDesc(string desc)
     {
         if (_inPadRow) return $"{desc} (padded {++_padDropDownNames})";
         _dropDownDescriptions ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (_dropDownDescriptions.Add(desc))
-            return desc;  // first use — unique
+        if (!CeNamesNotLookedUp.Contains(desc) && _dropDownDescriptions.Add(desc))
+            return desc;
 
-        // Collision: append suffix .001, .002, ...
         _dropDownSuffixes ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         _dropDownSuffixes.TryGetValue(desc, out int last);
         string suffixed;
@@ -4637,7 +4643,8 @@ public static class CeXmlExportService
     /// [CEXML-DROPDOWN-SELF-LINK] The Description a record is written with: its own, or one with a suffix when a
     /// drop-down list owner has it. Cheat Engine finds a link's target by Description and the last record of a name
     /// answers, so a record that repeats an owner's name takes every link to that list, its own included, and the
-    /// values show as numbers. An owner's name is already unique: whoever writes its list reserved it.
+    /// values show as numbers. A record written with a list of its own keeps the name it is given: the caller has
+    /// settled that one.
     /// </summary>
     private static string RowDescription(string desc, bool ownsList = false) =>
         !ownsList && _dropDownDescriptions?.Contains(desc) == true ? EnsureUniqueDropDownDesc(desc) : desc;
