@@ -440,6 +440,57 @@ public class CeXmlPadRowsTests
             Assert.Contains("Level", Shape(Slot(open, field.Name, slot)));
     }
 
+    [Theory]
+    [InlineData("object array")]
+    [InlineData("struct array")]
+    [InlineData("map")]
+    [InlineData("set")]
+    public void A_container_inside_a_padded_row_does_not_take_an_items_objects_either(string kind)
+    {
+        // The row holds a container and then a pointer: neither what the container points at nor the pointer after it
+        // may count as written before the item itself is.
+        LiveFieldValue Nested(string at, string to) => kind switch
+        {
+            "object array" => new()
+            {
+                Name = "Inner", TypeName = "ArrayProperty", ArrayInnerType = "ObjectProperty", ArrayCount = 1, ArrayElemSize = 8,
+                Offset = 0x10, ArrayDataAddr = at, ArrayElements = new() { new() { Index = 0, PtrAddress = to, PtrClassName = "Item" } },
+            },
+            "struct array" => new()
+            {
+                Name = "Inner", TypeName = "ArrayProperty", ArrayInnerType = "StructProperty", ArrayStructType = "FIn", ArrayCount = 1,
+                ArrayElemSize = 8, Offset = 0x10, ArrayDataAddr = at, ArrayStructClassAddr = "0x500",
+                ArrayElements = new() { new() { Index = 0, StructFields = new() { new() { Name = "To", TypeName = "ObjectProperty", Offset = 0, Size = 8 } } } },
+            },
+            "map" => new()
+            {
+                Name = "Inner", TypeName = "MapProperty", Offset = 0x10, Size = 80, MapCount = 1, MapKeyType = "IntProperty",
+                MapValueType = "ObjectProperty", MapKeySize = 4, MapValueSize = 8, MapValueOffset = 8, MapStride = 0x18, MapDataAddr = at,
+                MapElements = new() { new() { Index = 0, Key = "k", ValuePtrAddress = to, ValuePtrClassName = "Item" } },
+            },
+            _ => new()
+            {
+                Name = "Inner", TypeName = "SetProperty", Offset = 0x10, Size = 80, SetCount = 1, SetElemType = "StructProperty",
+                SetElemSize = 8, SetStride = 0x10, SetDataAddr = at, SetElemStructAddr = "0x500", SetElemStructType = "FIn",
+                SetElements = new() { new() { Index = 0, Key = "k" } },
+            },
+        };
+        var part = new List<LiveFieldValue> { Int("Level", 0x58), Int("Exp", 0x5C) };
+        var structs = new Dictionary<string, List<LiveFieldValue>>
+        {
+            ["0x9020"] = new() { Nested("0xE000", "0xAAA"), Ptr("Item", 0x60, "0xBBB") },
+            ["0xE000"] = new() { Ptr("To", 0, "0xAAA") },
+        };
+        var instances = new Dictionary<string, List<LiveFieldValue>> { ["0xAAA"] = part, ["0xBBB"] = part };
+        var map = Map("StructProperty", 0x68, 1);
+        var plain = Shape(Slot(Export(map, structs: structs, instances: instances, dedup: true), "Stock", 1));
+        var padded = Export(map, pad: 3, structs: structs, instances: instances, dedup: true);
+        Assert.Equal(2, plain.Split("\"Level\"").Length - 1);
+        Assert.Equal(plain, Shape(Slot(padded, "Stock", 1)));
+        foreach (int slot in new[] { 0, 2 })
+            Assert.Equal(2, Shape(Slot(padded, "Stock", slot)).Split("(padded row, not opened)").Length - 1);
+    }
+
     [Fact]
     public void A_padded_row_takes_the_layout_of_the_first_item_that_has_one()
     {
