@@ -2179,12 +2179,14 @@ static void Build() {
     const uintptr_t sRow = g.Add("ItemRow", Obj(g_metaStruct, "ItemRow", game));
     PutP(sRow, DynOff::USTRUCT_CHILDPROPS, Props({ { "IntProperty", "Price", 0, 4 }, { "StrProperty", "Label", 8, 16 },
                                                    { "ObjectProperty", "Icon", 0x18, 8 }, { "EnumProperty", "Tint", 0x20, 1 },
-                                                   { "EnumProperty", "Kind", 0x21, 1 }, { "BoolProperty", "bRare", 0x22, 1 }, { "BoolProperty", "bSold", 0x23, 1 } }));
+                                                   { "EnumProperty", "Kind", 0x21, 1 }, { "BoolProperty", "bRare", 0x22, 1 }, { "BoolProperty", "bSold", 0x23, 1 },
+                                                   { "EnumProperty", "Grade", 0x24, 2 } }));
     const uint8_t second[4] = { 1, 0, 2, 2 };
     memcpy(B(g_field["bRare"]) + DynOff::FBOOLPROP_FIELDSIZE, second, 4);
     memcpy(B(g_field["bSold"]) + DynOff::FBOOLPROP_FIELDSIZE, native, 4);
     PutP(g_field["Kind"], DynOff::FENUMPROP_ENUM, eEmpty);
     PutP(g_field["Tint"], DynOff::FENUMPROP_ENUM, eColor);
+    PutP(g_field["Grade"], DynOff::FENUMPROP_ENUM, eColor);
     PutP(g_field["Icon"], DynOff::FSTRUCTPROP_STRUCT, cActor);
     Put32(sRow, DynOff::USTRUCT_PROPSSIZE, 0x28);
     const uintptr_t cTable = g.Add("DataTable", Class("DataTable", cObject, Props({ { "ObjectProperty", "RowStruct", 0x28, 8 } }), 0xA0, engine));
@@ -2199,6 +2201,7 @@ static void Build() {
         const uintptr_t row = Blob(0x28);
         Put32(row, 0, 100 + i); PutP(row, 8, reinterpret_cast<uintptr_t>(title)); Put32(row, 16, 7); Put32(row, 20, 7);
         PutP(row, 0x18, i ? 0 : g["Hero0"]); B(row)[0x20] = 5;
+        Put16(row, 0x24, 5);
         B(row)[0x22] = 4; B(row)[0x23] = 1;   // 4: another field's bit beside bRare's
         PutP(elements, i * 24 + 8, row);
         g.at[rowNames[i]] = row;
@@ -2278,6 +2281,16 @@ static void Objects() {
     r = c.Ask("search_objects", { { "query", "hero" }, { "limit", 2 } });
     check("OBJ.19 a full page says more may exist", Len(r, "objects") == 2 && Get(r, "/truncated", false), Body(r).dump());
     check("OBJ.20 no query is refused", Err(c.Ask("search_objects")) == "Missing query");
+    check("OBJ.21 a search that was not cut short says so", c.Ask("search_objects", { { "query", "hero" } }).contains("aborted") && !Get(c.Ask("search_objects", { { "query", "hero" } }), "/aborted", true));
+    {
+        Tot::RequestShutdown();
+        const json cut = c.Ask("search_objects", { { "query", "hero" } }), name = c.Ask("find_object", { { "path", "Hero1" } }),
+                   path = c.Ask("find_object", { { "path", "/Game/Map.Map:PersistentLevel.Hero1" } });
+        Tot::ResetShutdown();
+        check("OBJ.22 ...and one that was, says that", Get(cut, "/aborted", false), cut.dump());
+        check("OBJ.23 an object not found because the look was cut short is not 'not found'", Err(name) == Renge::ObjectLookupCancelledText("Hero1")
+              && Err(path) == Renge::ObjectLookupCancelledText("/Game/Map.Map:PersistentLevel.Hero1"), name.dump() + path.dump());
+    }
 }
 
 static void Classes() {
@@ -2417,6 +2430,13 @@ static void Properties() {
     row = r["results"][0];
     check("PROP.07 a field of a struct inside, when asked", row.value("prop_name", "") == "Stats.Mana" && row.value("is_nested", false), Body(r).dump());
 
+    r = c.Ask("search_properties", { { "types", { "FloatProperty" } }, { "deep", true } });
+    row = RowOf(r["results"], "prop_name", "Stats.Mana");
+    check("PROP.15 ...by its type alone too", row.value("is_nested", false) && row.value("prop_type", "") == "FloatProperty", Body(r).dump());
+    check("PROP.16 the class above the one that has it, whichever class was read first", RowOf(c.Ask("search_properties", { { "query", "health" }, { "game_only", true } })["results"], "prop_name", "Health").value("super_name", "") == "Object"
+          && Str(c.Ask("search_properties_batch", { { "queries", { "health" } }, { "game_only", true } }), "/per_query/0/results/0/super_name") == "Object"
+          && row.value("super_name", "") == "Actor", row.dump());
+
     r = c.Ask("search_properties_batch", { { "queries", { "gold", "", 4, "heal" } }, { "game_only", false } });
     check("PROP.08 several names in one pass, each with its own rows", Get(r, "/query_count", 0) == 2 && Get(r, "/total", 0) == 2
           && Str(r, "/per_query/0/query") == "gold" && Str(r, "/per_query/0/results/0/prop_name") == "Gold" && Get(r, "/per_query/0/match_count", 0) == 1
@@ -2542,6 +2562,11 @@ static void Instances() {
     check("INST.09 a class that is no address is refused there too, not walked as another", r["instances"][0].empty(), Body(r).dump());
     r = c.Ask("walk_instance_batch", { { "items", { { { "addr", h0 } } } }, { "lean", true }, { "array_limit", 1 } });
     check("INST.10 what the batch says holds for each", !Has(r["instances"][0], "name") && Len(RowOf(r["instances"][0]["fields"], "name", "Bag"), "elements") == 1, Body(r).dump());
+    r = c.Ask("walk_instance_batch", { { "items", { { { "addr", 5 } }, { { "addr", h0 }, { "class_addr", 5 } }, { { "addr", h0 }, { "array_limit", "x" } },
+                                                    { { "addr", h0 }, { "array_limit", 4294967296ll } }, { { "addr", h0 }, { "fill_gaps", "x" } }, { { "addr", h0 }, { "lean", 7 } }, { { "addr", h1 } } } } });
+    bool others = Get(r, "/count", 0) == 7;
+    for (int i = 0; others && i < 6; ++i) others = r["instances"][i].empty();
+    check("INST.31 one whose words are of the wrong kind costs its own place, not the others'", others && Str(r, "/instances/6/addr") == h1, Body(r).dump().substr(0, 600));
     check("INST.11 no list", Err(c.Ask("walk_instance_batch", { { "items", 4 } })) == "Missing or non-array 'items'");
     check("INST.12 no address, or one that is none", Err(c.Ask("walk_instance")) == "Missing addr" && Err(c.Ask("walk_instance", { { "addr", "junk" } })) == "Invalid addr (not a hex number): junk"
           && Err(c.Ask("walk_instance", { { "addr", h0 }, { "class_addr", "junk" } })) == "Invalid class_addr (not a hex number): junk");
@@ -2613,6 +2638,11 @@ static void Worlds() {
           && Str(r, "/actors/0/components/0/class") == "ActorComponent" && Str(r, "/actors/0/components/0/addr") == Hex(g["Mover0"]) && Len(r["actors"][1], "components") == 0, whole.dump());
     r = c.Ask("walk_world", { { "limit", 2 } });
     check("WORLD.03 a page of them counts them all", Get(r, "/actor_count", 0) == 2 && Get(r, "/actor_total", 0) == 3 && Get(r, "/truncated", false), Body(r).dump());
+    for (int none : { 0, -5 }) {
+        r = c.Ask("walk_world", { { "limit", none } });
+        check("WORLD.13 a limit below one is one: a level with actors is never counted as empty", Get(r, "/actor_count", 0) == 1 && Get(r, "/actor_total", 0) == 3
+              && Get(r, "/truncated", false) && !Has(r, "error"), Body(r).dump());
+    }
     r = c.Ask("walk_world", { { "addr", Hex(g["Map"]) } });
     check("WORLD.04 a world by its address", Body(r) == whole, Body(r).dump());
     r = c.Ask("walk_world", { { "addr", "0x[world]" } });
@@ -2623,6 +2653,33 @@ static void Worlds() {
     g.worldSlot = slot;
     g_cachedGWorld = 0;
     check("WORLD.07 ...as with no GWorld at all", Body(c.Ask("walk_world")) == whole);
+    {
+        Tot::RequestShutdown();
+        const json cut = c.Ask("walk_world"), path = c.Ask("find_path_from_gworld", { { "target", Hex(g["Hero0"]) } });
+        Tot::ResetShutdown();
+        check("WORLD.14 a look for the world that was cut short is not 'no world'", Err(cut).find("cut short") != std::string::npos, cut.dump());
+        check("WORLD.15 ...nor for a path from it", Str(path, "/status") == "cancelled" && !Get(path, "/found", true), path.dump());
+    }
+    g_cachedGWorld = reinterpret_cast<uintptr_t>(&g.worldSlot);
+    {
+        // An actor whose one component is in a list behind a longer list of other objects.
+        const std::vector<uintptr_t> was = g.all;
+        const uintptr_t cCrate = Class("BP_Crate_C", g["Actor"], Props({ { "ArrayProperty", "Stock", 0x40, 16 }, { "ArrayProperty", "Parts", 0x50, 16 } }), 0x60, g["/Game/Hero"]);
+        for (const char* list : { "Stock", "Parts" }) PutP(g_field[list], DynOff::FARRAYPROP_INNER, Props({ { "ObjectProperty", "Item", 0, 8 } }));
+        const uintptr_t crate = Obj(cCrate, "Crate", g["PersistentLevel"]), lid = Obj(g["ActorComponent"], "Lid", crate), stock = Blob(8 * 70), parts = Blob(8);
+        for (int i = 0; i < 70; ++i) PutP(stock, i * 8, g["Hero0"]);
+        PutP(crate, 0x40, stock); Put32(crate, 0x48, 70); Put32(crate, 0x4C, 70);
+        PutP(parts, 0, lid);
+        PutP(crate, 0x50, parts); Put32(crate, 0x58, 1); Put32(crate, 0x5C, 1);
+        for (uintptr_t o : { cCrate, crate, lid }) g.all.push_back(o);
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        const json row = RowOf(c.Ask("walk_world")["actors"], "name", "Crate");
+        g.all = was;
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        check("WORLD.16 a component behind many other pointers is still one", Len(row, "components") == 1 && Str(row, "/components/0/name") == "Lid", row.dump());
+    }
     PutP(g["Map"], 0x30, 0);
     r = c.Ask("walk_world");
     check("WORLD.08 a world with no level yet says so", Ok(r) && Str(r, "/error").rfind("PersistentLevel is null", 0) == 0 && Str(r, "/world_name") == "Map" && !Has(r, "actors"), Body(r).dump());
@@ -2839,11 +2896,12 @@ static void Groups() {
     check("GRP.18 a leaf cap too small to be useful is raised, and said", Get(r, "/per_slot_cap", 0) == 8, Body(r).dump());
 
     // Bytes no property covers are read at every width: one number there is a 16-bit and a 32-bit find, and still one.
-    Put32(g["Hero0"], 0x6C, 77);
-    const json twice = { { "values", two("77", "77") }, { "native_c", true } };
+    // A number no stray memory holds: a class object here has no size, so the look at one goes past its end.
+    Put32(g["Hero0"], 0x6C, 31777);
+    const json twice = { { "values", two("31777", "31777") }, { "native_c", true } };
     r = c.Ask("begin_group_scan", twice);
     check("GRP.19 one number is not two, however many ways it is read", Get(r, "/total", -1) == 0, Body(r).dump());
-    Put32(g["Hero0"], 0x8C, 77);
+    Put32(g["Hero0"], 0x8C, 31777);
     r = c.Ask("begin_group_scan", twice);
     check("GRP.20 ...two are", Get(r, "/total", -1) == 1 && Str(r, "/candidates/0/instance_name") == "Hero0"
           && Str(r, "/candidates/0/slots/0/addr") != Str(r, "/candidates/0/slots/1/addr"), Body(r).dump());
@@ -3136,13 +3194,15 @@ static void Tables() {
           && Str(r, "/row_struct_addr") == Hex(g["ItemRow"]) && Get(r, "/row_map_offset", 0) == 0x30 && Get(r, "/fname_size", 0) == 8 && Get(r, "/stride", 0) == 24
           && !Has(r, "enum_names_failed"), Body(r).dump());
     json row = RowOf(r["rows"], "row_name", "Sword");
-    check("TABLE.02 a row's values, as an object's are", row.value("data_addr", "") == Hex(g["Sword"]) && row.value("sparse_index", -1) == 0 && Len(row, "fields") == 7
+    check("TABLE.02 a row's values, as an object's are", row.value("data_addr", "") == Hex(g["Sword"]) && row.value("sparse_index", -1) == 0 && Len(row, "fields") == 8
           && RowOf(row["fields"], "name", "Price").value("value", "") == "100" && RowOf(row["fields"], "name", "Label").value("str_value", "") == "Knight"
           && RowOf(row["fields"], "name", "Icon").value("ptr_name", "") == "Hero0" && RowOf(row["fields"], "name", "Tint").value("enum_name", "") == "EColor::Green", row.dump());
     check("TABLE.03 a removed row is not one, and the next keeps its own number", RowOf(r["rows"], "row_name", "Bow").value("sparse_index", -1) == 2);
     check("TABLE.04 a row without data says so", Str(r, "/rows/2/row_name") == "Key (null)" && Str(r, "/rows/2/data_addr") == "0x0" && Len(r["rows"][2], "fields") == 0, Body(r).dump());
     const json kind = RowOf(row["fields"], "name", "Kind");
     check("TABLE.09 an enum whose names are not known is still said to be one", kind.value("enum_addr", "") == Hex(g["EEmpty"]), row.dump());
+    const json grade = RowOf(row["fields"], "name", "Grade");
+    check("TABLE.10 an enum two bytes wide", grade.value("enum_name", "") == "EColor::Green" && grade.value("enum_value", -1) == 5, grade.dump());
     r = c.Ask("walk_datatable_rows", { { "addr", shop }, { "offset", 1 }, { "limit", 1 } });
     check("TABLE.05 a page of them; the count is of them all", Len(r, "rows") == 1 && Str(r, "/rows/0/row_name") == "Bow" && Get(r, "/row_count", 0) == 3, Body(r).dump());
     r = c.Ask("walk_datatable_rows", { { "addr", shop }, { "offset", 1 }, { "limit", kBig } });
@@ -3246,7 +3306,11 @@ static void Fields() {
     PutF(bonds, 0, 1.0f); PutP(bonds, 8, h1);
     PutSparse(chest, 0x210, bonds);
 
-    json r = c.Ask("walk_instance", { { "addr", Hex(chest) } });
+    json r = c.Ask("search_properties", { { "query", "Prices" } });
+    check("FIELD.00 a map with a removed entry counts what is in it", Str(r, "/results/0/preview") == "{Map: 2, Name\xe2\x86\x92Int}", Body(r).dump());
+    r = c.Ask("search_properties", { { "query", "Keys" } });
+    check("FIELD.00b ...and a set", Str(r, "/results/0/preview") == "{Set: 2}", Body(r).dump());
+    r = c.Ask("walk_instance", { { "addr", Hex(chest) } });
     const json rows = r["fields"];
     auto field = [&](const char* name) { return RowOf(rows, "name", name); };
     // `want` is all of `got`, but for the keys every field has.
@@ -3384,6 +3448,30 @@ static void Snapshots() {
     check("SNAP.06 ...to the end, whatever the limit", Get(r, "/scanned", 0) == n - 3 && !RowOf(r["objects"], "name", "Hero2").empty(), Body(r).dump().substr(0, 200));
     r = c.Ask("snapshot_chunk", { { "offset", n }, { "limit", 7 } });
     check("SNAP.07 past the end there is nothing", Ok(r) && Get(r, "/scanned", -1) == 0 && Len(r, "objects") == 0, Body(r).dump());
+    {
+        // More elements than one object's share of a capture.
+        const std::vector<uintptr_t> was = g.all;
+        const uintptr_t cVault = Class("BP_Vault_C", g["Actor"], Props({ { "ArrayProperty", "Coins", 0x40, 16 } }), 0x50, g["/Game/Hero"]);
+        PutP(g_field["Coins"], DynOff::FARRAYPROP_INNER, Props({ { "IntProperty", "CoinsItem", 0, 4 } }));
+        const uintptr_t vault = Obj(cVault, "Vault", g["PersistentLevel"]), coins = Blob(4 * 50001);
+        PutP(vault, 0x40, coins);
+        g.all.push_back(cVault); g.all.push_back(vault);
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        json got[2];
+        for (int over : { 0, 1 }) {
+            Put32(vault, 0x48, 50000 + over); Put32(vault, 0x4C, 50000 + over);
+            got[over] = c.Ask("snapshot_chunk", { { "limit", n + 2 }, { "array_cap", 60000 } }, 60000);
+        }
+        g.all = was;
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        const json all = RowOf(got[0]["objects"], "name", "Vault"), cut = RowOf(got[1]["objects"], "name", "Vault");
+        check("SNAP.09 an object with too many elements to read is marked, and counted", cut.value("arrays_cut", false) && Get(got[1], "/arrays_cut", 0) == 1
+              && Len(cut["arrays"][0], "elements") == 50000, cut.dump().substr(0, 200) + " cut " + std::to_string(Get(got[1], "/arrays_cut", -1)));
+        check("SNAP.10 ...and one that was read whole is not", !Has(all, "arrays_cut") && Get(got[0], "/arrays_cut", -1) == 0 && Len(all["arrays"][0], "elements") == 50000,
+              all.dump().substr(0, 200) + " cut " + std::to_string(Get(got[0], "/arrays_cut", -1)));
+    }
     for (const char* cmd : { "begin_snapshot", "snapshot_chunk" })
         for (const char* bad : { "Int32", "Zz" })
             check("SNAP.08 a scope that is none", Err(c.Ask(cmd, { { "data_type", bad } })) == "snapshot data_type must be NumericNoByte or NumericAll", cmd);
