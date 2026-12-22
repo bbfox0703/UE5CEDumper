@@ -479,7 +479,8 @@ public partial class ObjectTreeViewModel : ViewModelBase, IDisposable
             StatusText = result.Truncated
                 ? $"Found {result.Total:N0}+ results (capped — narrow the search, or Reload + filter for all)"
                 : $"Found {result.Total:N0} results";
-            _log.Info($"Search '{SearchText}' (instancesOnly={InstancesOnly}): {result.Total:N0} results{(result.Truncated ? " (capped)" : "")}");
+            if (result.Aborted) StatusText += PartialResultNotice.Cancelled();
+            _log.Info($"Search '{SearchText}' (instancesOnly={InstancesOnly}): {result.Total:N0} results{(result.Truncated ? " (capped)" : "")}{(result.Aborted ? " (cut short)" : "")}");
         }
         catch (OperationCanceledException)
         {

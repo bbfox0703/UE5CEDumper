@@ -77,6 +77,11 @@ public static class PartialResultNotice
     /// </summary>
     public const string CellMarker = " ⚠ partial";
 
+    /// <summary>[FERN-REVIEW-REST-2026-12-23] Objects that matched a group scan and were let go so the session fits the
+    /// game's memory. Not a deadline or a row cap, and nothing a refine can undo. Empty when none were.</summary>
+    public static string GroupObjectsDropped(long dropped)
+        => dropped > 0 ? "  " + Res.Format("str.ValueSearch.GroupDropped", dropped) : "";
+
     /// <summary>
     /// Roll-up clause for a batch that produced <paramref name="partialUnits"/> partial
     /// results out of <paramref name="totalUnits"/>. Empty when nothing was partial, so a

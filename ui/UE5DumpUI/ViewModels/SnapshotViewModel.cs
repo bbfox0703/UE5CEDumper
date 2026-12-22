@@ -907,6 +907,7 @@ public partial class SnapshotViewModel : ViewModelBase
             // WhenAll): a DLL scan worker FAULTED on a chunk, so that chunk is missing an index
             // range the DLL still reports as scanned.
             bool faultDetected = false;
+            int arraysCut = 0;   // the producer's too: objects whose containers were not read to the end
             await using (var session = await _store.BeginCaptureSessionAsync(ct))
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
@@ -932,6 +933,7 @@ public partial class SnapshotViewModel : ViewModelBase
                             // + the C#-side parse+pipe breakdown (read / RX-log / parse / build).
                             _capFetchMs += fetchSw.ElapsedMilliseconds;
                             _capWalkMs  += chunk.WalkMs;
+                            arraysCut   += chunk.ArraysCut;
                             _capSerMs   += chunk.SerializeMs;
                             _capReadMs  += chunk.ReadMs;
                             _capRxLogMs += chunk.RxLogMs;
@@ -1118,8 +1120,11 @@ public partial class SnapshotViewModel : ViewModelBase
             if (faultDetected)
                 _log.Warn(Constants.LogCatView,
                     "Capture: a DLL scan worker faulted on a snapshot chunk; the snapshot was finalised UNUSABLE [W1-SNAP-FAULT]");
+            var arraysCutNote = arraysCut > 0 ? " — " + Res.Format("str.Snapshot.ArraysCut", arraysCut) : "";
+            if (arraysCut > 0)
+                _log.Warn(Constants.LogCatView, $"Capture: {arraysCut:N0} object(s) hold more container elements than one object's budget");
             outcome = (wasCapped || wasDiskLow) ? CaptureOutcome.Partial : CaptureOutcome.Success;
-            StatusText = $"Captured {objectCount:N0} objects, {fieldCount:N0} fields{driftNote}{faultNote}{cappedNote}{diskLowNote}{evicted}";
+            StatusText = $"Captured {objectCount:N0} objects, {fieldCount:N0} fields{driftNote}{faultNote}{arraysCutNote}{cappedNote}{diskLowNote}{evicted}";
             Label = "";
             await RefreshAsync();
         }

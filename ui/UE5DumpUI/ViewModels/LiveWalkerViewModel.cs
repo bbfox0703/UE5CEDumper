@@ -3503,6 +3503,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
 
             if (HasReferences)
             {
+                if (result.Scan is { CapHit: true } full)
+                    scanSuffix += "  " + Res.Format("str.LiveWalker.RefsListFull", full.Cap);
                 if (result.Scan is { SparseUnlocated: > 0 } su)   // [P1-SPARSEDELEGATE-REFS] these may not be all
                     scanSuffix += $"  [{su.SparseUnlocated} sparse delegate(s) unreadable — their bindings are missing]";
                 if (result.Scan is { SparseSkipped: true })        // [R7-A-01]
@@ -3940,6 +3942,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         "cancelled"      => $"{rootLabel} path search cancelled.",
         "no_gworld"      => "GWorld is not available (AOB scan found no UWorld).",
         "no_engine"      => "The live UGameEngine could not be resolved (no active engine with GameViewport / GameInstance).",
+        "owner_deadline" => Res.Get("str.LiveWalker.LocateOwnerDeadline"),
         "invalid_target" => "Could not resolve the target object in GObjects.",
         _                => $"No {rootLabel} path found ({path.Status}).",
     };

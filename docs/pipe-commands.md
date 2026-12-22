@@ -887,7 +887,7 @@ games.
 | `name` | string | Its object name. |
 
 **Errors and notes**
-- `"Missing path"`; `"Object not found"`.
+- `"Missing path"`; `"Object not found"`; `"The lookup of <path> was cut short (...)"` when the search did not finish, which is not "not found".
 - A path-shaped query is matched as a full path first, then as a bare name. A bare name is matched with its FName number first (`"Foo_2"`), then without it. With several matches, the first in object-array order wins.
 
 **Example**
@@ -915,6 +915,7 @@ matches.
 | `total` | int | Number of results returned (the length of `objects`, not a pool size). |
 | `scanned` | int | Object-array slot count at the time of the search. |
 | `truncated` | bool | `true` when the result cap was reached: more matches may exist. |
+| `aborted` | bool | `true` when the search was cut short (the DLL is shutting down): a match may lie past what was read. |
 | `objects[].addr` | hex string | Object address. |
 | `objects[].name` | string | Object name, with its FName number. |
 | `objects[].class` | string | Class name. |
@@ -1221,7 +1222,7 @@ by breadth-first search over reflected object-pointer fields. Read-only; can tak
 | Key | Type | Meaning |
 |---|---|---|
 | `found` | bool | A path was found. |
-| `status` | string | `ok`, `ok_via_level`, `not_reachable`, `visited_cap`, `deadline`, `cancelled`, `invalid`, `reconstruct_error`, or the early answers `no_engine`, `no_gworld`, `invalid_target` (no object holds the address) and `owner_deadline` (the search for the object that holds it ran out of time). |
+| `status` | string | `ok`, `ok_via_level`, `not_reachable`, `visited_cap`, `deadline`, `cancelled`, `invalid`, `reconstruct_error`, or the early answers `no_engine`, `no_gworld`, `invalid_target` (no object holds the address) and `owner_deadline` (the search for the object that holds it ran out of time). `cancelled` also when the search for the world or for that object was cut short. |
 | `root_kind` | string | Echo (absent when the owner was not found). |
 | `root_addr` / `root_name` | hex string / string | The search root. |
 | `target_obj` | hex string | The object searched for. |
@@ -1348,6 +1349,8 @@ worker threads, so a big `limit` is a long call.
 | `walk_ms` | int | Time spent walking objects, in ms. |
 | `serialize_ms` | int | Time spent building the reply, in ms. |
 | `worker_faulted` | bool | `true` when a worker thread faulted: part of this window was not captured even though `scanned` covers it. Treat the whole capture as unusable. |
+| `arrays_cut` | int | How many of this chunk's objects hold more container elements than the capture reads from one object (50,000 elements, or 750 ms). |
+| `objects[].arrays_cut` | bool | Present (`true`) only on such an object: elements past that limit are not in `arrays`. |
 | `objects[].index` | int | Object-array slot (stable within the session). |
 | `objects[].addr` | hex string | Object address. |
 | `objects[].name` | string | Object name. |
@@ -1765,7 +1768,7 @@ Searches the reflected properties of every class by property name and/or propert
 | `types` | array of string | one of `query` / `types` | Property type names to keep, e.g. `"FloatProperty"`, `"IntProperty"` (case-insensitive equality). Non-string elements are ignored. Empty or absent = all types. |
 | `game_only` | bool | no (default true) | Skip classes in engine packages (`/Script/Engine`, `/Script/CoreUObject`, ...). |
 | `limit` | int | no (default 200, clamped 1-50000) | Most rows returned. |
-| `deep` | bool | no (default false) | Also descend into struct members and struct-typed container elements; such rows have `is_nested: true` and a dotted path in `prop_name` (e.g. `SaveSlotList[].MsTuneData.GP`). |
+| `deep` | bool | no (default false) | Also descend into struct members and struct-typed container elements; such rows have `is_nested: true` and a dotted path in `prop_name` (e.g. `SaveSlotList[].MsTuneData.GP`). Works with `types` alone too. |
 
 **Response**
 
@@ -2010,7 +2013,7 @@ single `walk_instance` would return for that item.
 
 **Errors and notes**
 - `"Missing or non-array 'items'"`.
-- An item that is not an object, or has a missing / malformed `addr`, gives an empty object `{}` in its slot; the batch continues. A malformed per-item `class_addr` is ignored (the object's own class is used).
+- An item `walk_instance` would refuse gives an empty object `{}` in its slot, and the batch continues: one that is not an object, has a missing / malformed `addr` or a malformed `class_addr`, or holds a value of the wrong type.
 - Results are positional: check `count` against the number of items before pairing them.
 
 **Example**
@@ -2027,7 +2030,7 @@ Lists the actors of the current world's persistent level, each with the actor co
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `addr` | hex string | no | A `UWorld` address to walk instead of the game's world. Not validated: an address that is not a `UWorld` gives an error or meaningless output. |
-| `limit` | int | no (default 200, not clamped) | Most actors returned. Send a positive value. |
+| `limit` | int | no (default 200) | Most actors returned. Below 1 it is 1. |
 
 When `addr` is absent the DLL reads the global `GWorld` pointer. If that pointer is null it takes the first object whose class is named exactly `World` and whose name does not start with `Default__`.
 
@@ -2055,7 +2058,7 @@ When `addr` is absent the DLL reads the global `GWorld` pointer. If that pointer
 | `error` | string | Present only when something went wrong. Note: these cases still answer `ok: true`. |
 
 **Errors and notes**
-- Answered with `ok: false`: `"GWorld not found — no UWorld instance in GObjects"` (no world, or `addr` failed to parse), and `"Cannot read UWorld class"`.
+- Answered with `ok: false`: `"GWorld not found — no UWorld instance in GObjects"` (no world), `"The lookup of the world was cut short (...)"` (the search for one did not finish), `"Invalid addr (not a hex number): ..."` and `"Cannot read UWorld class"`.
 - Answered with `ok: true` plus `error`, and only `world_addr`, `world_name` and `error`: the `UWorld` class has no `PersistentLevel` field (`error` starts with `"PersistentLevel field not found in UWorld class"`), or the field is null (`"PersistentLevel is null (CDO or uninitialized world instance)"`).
 - Answered with `ok: true` plus `error` and the full key set, `actor_total` = -1: the walk was cancelled (client disconnected, DLL shutting down) so `actors` is partial; or no live actor is outered to the level.
 - The actor list is rebuilt from each actor's Outer, not read from the engine's actor array: it may include actors already destroyed but not yet garbage-collected, and its order is not the engine's order.

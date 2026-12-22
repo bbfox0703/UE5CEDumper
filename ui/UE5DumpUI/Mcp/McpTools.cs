@@ -210,7 +210,7 @@ internal static class McpTools
             Pipe(game, "read_find_refs", "Who points at an object",
                 "Objects that hold a pointer to the given object (object, weak, soft, lazy, interface and delegate "
                 + "fields, and arrays, maps and sets of them), with the field and its offset. Stops at 30 s; "
-                + "deadline_hit then says the list may be incomplete.",
+                + "deadline_hit then says the list may be incomplete, and cap_hit that it is full at max_results.",
                 [("addr", McpSchema.Addr("The object pointed at."), true),
                  ("max_results", McpSchema.Int("Most references returned.", 1, 256, 32), false)],
                 "find_refs_to_uobject", (a, r) =>

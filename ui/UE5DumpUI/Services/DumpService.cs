@@ -391,6 +391,7 @@ public sealed class DumpService : IDumpService
         {
             Total = res["total"]?.GetValue<int>() ?? 0,
             Truncated = res["truncated"]?.GetValue<bool>() ?? false,
+            Aborted = res["aborted"]?.GetValue<bool>() ?? false,
         };
 
         if (res["objects"] is JsonArray arr)
@@ -1149,6 +1150,8 @@ public sealed class DumpService : IDumpService
                 DeadlineHit    = scanNode["deadline_hit"]?.GetValue<bool>() ?? false,
                 SparseUnlocated = scanNode["sparse_unlocated"]?.GetValue<int>() ?? 0,   // [P1-SPARSEDELEGATE-REFS]
                 SparseSkipped   = scanNode["sparse_skipped"]?.GetValue<bool>() ?? false,   // [R7-A-01]
+                CapHit          = scanNode["cap_hit"]?.GetValue<bool>() ?? false,
+                Cap             = scanNode["cap"]?.GetValue<int>() ?? 0,
             };
         }
 
@@ -2535,6 +2538,7 @@ public sealed class DumpService : IDumpService
             // the only honest default: the UI must not claim a cap it was not told about.
             PerSlotCapHit  = res["per_slot_cap_hit"]?.GetValue<bool>() ?? false,
             PerSlotCap     = res["per_slot_cap"]?.GetValue<int>() ?? 0,
+            CandidatesDropped = res["candidates_dropped"]?.GetValue<long>() ?? 0,
             ClassHistogram = ParseClassHistogram(res),
             ClassDistinct  = res["class_distinct"]?.GetValue<int>() ?? 0,
         };
@@ -2589,6 +2593,7 @@ public sealed class DumpService : IDumpService
             DurationMs = res["duration_ms"]?.GetValue<long>() ?? 0,
             PerSlotCapHit  = res["per_slot_cap_hit"]?.GetValue<bool>() ?? false,
             PerSlotCap     = res["per_slot_cap"]?.GetValue<int>() ?? 0,
+            CandidatesDropped = res["candidates_dropped"]?.GetValue<long>() ?? 0,
             ClassHistogram = ParseClassHistogram(res),
             ClassDistinct  = res["class_distinct"]?.GetValue<int>() ?? 0,
         };
@@ -2759,6 +2764,7 @@ public sealed class DumpService : IDumpService
             // [W1-SNAP-FAULT] A DLL scan worker faulted on this chunk. Absent on an older DLL
             // = false (the fault then stays invisible).
             WorkerFaulted = res["worker_faulted"]?.GetValue<bool>() ?? false,
+            ArraysCut     = res["arrays_cut"]?.GetValue<int>() ?? 0,
         };
 
         var buildSw = System.Diagnostics.Stopwatch.StartNew();

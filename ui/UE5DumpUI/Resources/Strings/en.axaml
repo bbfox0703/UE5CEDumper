@@ -303,6 +303,8 @@
     <!-- [AOBM-LIVEWALKER-HEX-SILENT] What the HEX status line calls a pointer field's target ({0} = the field). -->
     <sys:String x:Key="str.LiveWalker.PtrTargetLabel">{0} target</sys:String>
     <!-- [CEXML-HANDLE-HOP] Copy CE XML / Copy CE Field re-rooted its chain at an object reached through a handle. {0} = that object, {1} = the field holding the handle -->
+    <sys:String x:Key="str.LiveWalker.RefsListFull">[the list is full at its limit of {0:N0} — more may point here]</sys:String>
+    <sys:String x:Key="str.LiveWalker.LocateOwnerDeadline">The look for the object that owns this address ran out of time, so its path was not searched. That is not evidence that no object owns it — try again.</sys:String>
     <sys:String x:Key="str.LiveWalker.LocateRawReplaced">(raw pointers only: a {0}-hop path through a weak pointer or delegate binding was skipped, as Cheat Engine cannot follow it)</sys:String>
     <sys:String x:Key="str.LiveWalker.LocateRawCutShort">(through a weak pointer or delegate binding: the search for a raw-pointer path ran out of time or room, so one may still exist)</sys:String>
     <sys:String x:Key="str.LiveWalker.CeReanchoredAtHandle">⚠ Chain re-rooted at {0} (absolute address, session-only): {1} is a weak pointer or delegate binding, which holds an object index rather than an address, so Cheat Engine cannot follow it.</sys:String>
@@ -747,6 +749,7 @@
 
     <!-- Snapshot tab (experimental) -->
     <sys:String x:Key="str.Snapshot.Intro">Capture every numeric UPROPERTY of every (scoped) object into a persisted snapshot. Snapshots feed SPC Query and Class Pivot. Enable "Native-C" to also capture unmanaged (non-UPROPERTY) raw values.</sys:String>
+    <sys:String x:Key="str.Snapshot.ArraysCut">⚠ {0:N0} object(s) hold more array, map or set elements than a snapshot reads from one object; the elements past that limit are not in it</sys:String>
     <sys:String x:Key="str.Snapshot.NativeC">Native-C (raw)</sys:String>
     <sys:String x:Key="str.Tip.Snapshot.NativeC">Opt-in (default off). In addition to reflected UPROPERTY fields, captures each object's UNMANAGED holes (non-UPROPERTY raw bytes) as synthetic "&lt;raw@0xNN&gt;" fields — the bytes are interpreted via the Guess-What heuristic and normalized to a numeric type (pointer/padding guesses are dropped). Lets SPC Query diff and Class Pivot track native values (HP/MP) that reflection can't see. Slower and larger per capture. Raw fields join across snapshots by offset; a guess that flips type between captures (rare for stable values) simply won't join.</sys:String>
     <sys:String x:Key="str.Snapshot.CaptureHeader">Capture snapshot</sys:String>
@@ -2183,6 +2186,7 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.TP.StealthStopsLead"> ⚠ Not every object the player owns was searched, so a meter may have been missed: {0}.</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOn">, collision on</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOff">, collision off</sys:String>
+    <sys:String x:Key="str.ValueSearch.GroupDropped">⚠ {0:N0} more matching object(s) were let go to save the game's memory and are not in this list — use more distinctive values, or tick "Game classes only"</sys:String>
     <sys:String x:Key="str.ValueSearch.NonFiniteTarget">⚠ "{0}" is not a finite number: a scan target must be one.</sys:String>
     <sys:String x:Key="str.Export.EnumNamesUnavailable">Enum member names could not be read on this build (UEnum::Names was not found): enum fields have no dropdown and show as plain numbers</sys:String>
     <sys:String x:Key="str.LiveWalker.TablePageCut">⚠ Only the first page of a table's rows is read: {0}</sys:String>

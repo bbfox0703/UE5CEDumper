@@ -1505,7 +1505,7 @@ public partial class ValueSearchViewModel : ViewModelBase
             _groupScanTruncated = result.DeadlineHit;   // latched for the whole session, as in First Scan
             GroupClassFilter.RebuildFromCounts(
                 result.ClassHistogram.Select(c => (c.ClassName, c.Count)),
-                result.ClassDistinct, countsPartial: result.DeadlineHit);
+                result.ClassDistinct, countsPartial: result.DeadlineHit || result.CandidatesDropped > 0);
             await ApplyGroupScanResultAsync(result.Total, result.Candidates);
 
             var summary = $"Group First Scan: {result.Total} matching objects in {result.DurationMs} ms " +
@@ -1520,6 +1520,7 @@ public partial class ValueSearchViewModel : ViewModelBase
             _groupCapApplied    = result.PerSlotCap;
             if (result.PerSlotCapHit)
                 summary += PartialResultNotice.PerSlotWitnessCap(result.PerSlotCap);
+            summary += PartialResultNotice.GroupObjectsDropped(result.CandidatesDropped);
             StatusText = summary;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -1556,7 +1557,7 @@ public partial class ValueSearchViewModel : ViewModelBase
             // truncated first scan prunes a partial set, the same as the single side.
             GroupClassFilter.RebuildFromCounts(
                 result.ClassHistogram.Select(c => (c.ClassName, c.Count)),
-                result.ClassDistinct, countsPartial: _groupScanTruncated);
+                result.ClassDistinct, countsPartial: _groupScanTruncated || result.CandidatesDropped > 0);
             await ApplyGroupScanResultAsync(result.Total, result.Candidates);
             // The DLL carries the Begin scan's cap verdict on the session, so a refine
             // reports it too rather than looking like the problem went away.
@@ -1566,7 +1567,8 @@ public partial class ValueSearchViewModel : ViewModelBase
                        + (_groupScanTruncated
                           ? PartialResultNotice.InheritedTruncation("Group First Scan") : "")
                        + (_groupPerSlotCapHit
-                          ? PartialResultNotice.PerSlotWitnessCap(_groupCapApplied) : "");
+                          ? PartialResultNotice.PerSlotWitnessCap(_groupCapApplied) : "")
+                       + PartialResultNotice.GroupObjectsDropped(result.CandidatesDropped);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         { StatusText = "Group Next Scan cancelled."; }

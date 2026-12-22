@@ -1985,7 +1985,7 @@ public class DumpServiceTests
         bool sent = true;
         _pipe.SetHandler(_ => new JsonObject
         {
-            ["ok"] = true, ["aborted"] = sent, ["arrays_cut"] = sent ? 3 : 0, ["candidates_dropped"] = sent ? 12 : 0,
+            ["ok"] = true, ["aborted"] = sent, ["arrays_cut"] = sent ? 3 : 0, ["candidates_dropped"] = sent ? 12L : 0L,
             ["scan"] = new JsonObject { ["objects_scanned"] = 5, ["objects_total"] = 5, ["cap_hit"] = sent, ["cap"] = 32 },
         });
         var svc = CreateService();
