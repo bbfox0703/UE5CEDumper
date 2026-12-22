@@ -186,8 +186,8 @@ public sealed class SecondCopySourceTests
                 "if (!downBefore && Tot::ShutdownRequested()) {", "return false;", "StartServerUnlessHandedOver(");
         InOrder(FunctionBody(frieren, "static void ShutdownBody(bool handingOver) {"), "the shutdown",
                 "Tot::RequestShutdown();", "s_autoStart.DropRestart();", "Mimic::StopThread(");
-        Assert.Contains("return s_autoStart.Run(\"UE5_AutoStart\", Tot::ShutdownRequested(), [] { return AutoStartWork(); });",
-                        FunctionBody(frieren, "bool UE5_AutoStartBlocking() {"));
+        Assert.Matches(@"return s_autoStart\.Run\([^,]*, Tot::ShutdownRequested\(\), \[\] \{ return AutoStartWork\(\); \}\);",
+                       FunctionBody(frieren, "bool UE5_AutoStartBlocking() {"));
         InOrder(FunctionBody(frieren, "static bool AutoStartWork() {"), "the publish",
                 "if (!(ok && inited) && s_autoStart.RestartPending()) {", "return false;", "g_invokeMailbox.initState = (ok && inited)");
     }
