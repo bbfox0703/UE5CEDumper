@@ -534,6 +534,165 @@ public class CeXmlPadRowsTests
         }
     }
 
+    // ----- a padded row and the items' drop-down lists --------------------------------------------------------------
+
+    private static readonly List<EnumEntryValue> States = new() { new() { Value = 0, Name = "Bag" }, new() { Value = 1, Name = "Worn" } };
+
+    /// <summary>An item's drop-down field, by the ways the export has to name a value.</summary>
+    private static LiveFieldValue Named(string kind) => kind switch
+    {
+        "enum" => new() { Name = "State", TypeName = "EnumProperty", Offset = 0, Size = 1, EnumAddr = "0xE0", EnumEntries = States },
+        "enum array" => new()
+        {
+            Name = "State", TypeName = "ArrayProperty", ArrayInnerType = "EnumProperty", ArrayCount = 1, ArrayElemSize = 1, Offset = 0,
+            ArrayDataAddr = "0xD000", ArrayEnumAddr = "0xE0", ArrayEnumEntries = States, ArrayElements = new() { new() { Index = 0, RawIntValue = 1 } },
+        },
+        "enum array without its enum" => new()
+        {
+            Name = "State", TypeName = "ArrayProperty", ArrayInnerType = "EnumProperty", ArrayCount = 1, ArrayElemSize = 1, Offset = 0,
+            ArrayDataAddr = "0xD000", ArrayElements = new() { new() { Index = 0, RawIntValue = 1, EnumName = "Worn" } },
+        },
+        "name array" => new()
+        {
+            Name = "State", TypeName = "ArrayProperty", ArrayInnerType = "NameProperty", ArrayCount = 1, ArrayElemSize = 8, Offset = 0,
+            ArrayDataAddr = "0xD000", ArrayElements = new() { new() { Index = 0, RawIntValue = 7, Value = "Worn" } },
+        },
+        _ => new()
+        {
+            Name = "State", TypeName = "MapProperty", Offset = 0, Size = 80, MapCount = 1, MapKeyType = "IntProperty", MapValueType = "NameProperty",
+            MapKeySize = 4, MapValueSize = 8, MapValueOffset = 8, MapStride = 0x18, MapDataAddr = "0xD000",
+            MapElements = new() { new() { Index = 0, Key = "k", Value = "Worn", ValueHex = "07000000" } },
+        },
+    };
+
+    [Theory]
+    [InlineData("enum", "map")]
+    [InlineData("enum", "objects")]
+    [InlineData("enum array", "map")]
+    [InlineData("enum array", "objects")]
+    [InlineData("enum array without its enum", "map")]
+    [InlineData("name array", "map")]
+    [InlineData("name array", "objects")]
+    [InlineData("map of names", "map")]
+    public void A_padded_row_keeps_its_drop_down_lists_apart_from_the_items(string kind, string container)
+    {
+        // Cheat Engine finds a linked list by the record's description, and of two records with one description it keeps
+        // the later. A padded row with an item's description, before or after it, would take the item's list away.
+        LiveFieldValue field;
+        var structs = new Dictionary<string, List<LiveFieldValue>>();
+        var instances = new Dictionary<string, List<LiveFieldValue>>();
+        var body = new List<LiveFieldValue> { Named(kind), Int("Count", 0x58) };
+        if (container == "map")
+        {
+            field = Map("StructProperty", 0x60, 1);
+            structs["0x9020"] = body;
+        }
+        else
+        {
+            field = ObjectArray(2);
+            field.ArrayElements![0] = new ArrayElementValue { Index = 0, PtrAddress = "0x0" };
+            instances["0xA0100"] = body;
+        }
+        // A field after the container, of the same enum: its record links to the item's list.
+        var after = new LiveFieldValue { Name = "Best", TypeName = "EnumProperty", Offset = 0x200, Size = 1, EnumAddr = "0xE0", EnumEntries = States };
+        XDocument Make(int pad) => XDocument.Parse(CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj",
+            new[] { field, after }, resolvedStructs: structs, resolvedInstances: instances, fabricateArrayCount: pad));
+        var plain = Make(0);
+        var padded = Make(4);
+        Assert.Equal(Enumerable.Range(0, 4), Slots(padded, field.Name));
+        Assert.Contains("Worn", Shape(Slot(plain, field.Name, 1)));
+        Assert.Equal(Shape(Slot(plain, field.Name, 1)), Shape(Slot(padded, field.Name, 1)));
+        Assert.Equal(Shape(Entry(plain, "Best")), Shape(Entry(padded, "Best")));
+
+        var last = new Dictionary<string, XElement>();
+        foreach (var e in padded.Descendants("CheatEntry")) last[Desc(e)] = e;
+        var real = Slot(padded, field.Name, 1).DescendantsAndSelf("CheatEntry").Append(Entry(padded, "Best")).ToHashSet();
+        foreach (var e in padded.Descendants("CheatEntry").Where(e => e.Element("DropDownListLink") is not null))
+        {
+            var target = last[(string)e.Element("DropDownListLink")!];
+            Assert.NotNull(target.Element("DropDownList"));
+            Assert.Equal(real.Contains(e), real.Contains(target));
+        }
+        // A padded row still names its values, once an item is there.
+        foreach (int slot in new[] { 0, 2, 3 })
+            Assert.Contains(Slot(padded, field.Name, slot).Descendants("CheatEntry"),
+                e => e.Element("DropDownList") is not null || e.Element("DropDownListLink") is not null);
+    }
+
+    [Fact]
+    public void However_many_padded_rows_come_first_an_item_keeps_its_own_name_for_its_list()
+    {
+        var map = Map("StructProperty", 0x60, 1500);
+        var structs = new Dictionary<string, List<LiveFieldValue>>
+            { [$"0x{0x9000 + 1500 * 0x18 + 8:X}"] = new() { Named("name array"), Int("Count", 0x58) } };
+        var plain = Shape(Slot(Export(map, structs: structs), "Stock", 1500));
+        var padded = Export(map, pad: 2048, structs: structs);
+        Assert.Equal(plain, Shape(Slot(padded, "Stock", 1500)));
+        var owners = padded.Descendants("CheatEntry").Where(e => e.Element("DropDownList") is not null).Select(Desc).ToList();
+        Assert.Equal(2048, owners.Count);
+        Assert.Equal(owners.Count, owners.Distinct().Count());
+    }
+
+    [Fact]
+    public void An_item_the_export_does_not_open_is_not_given_another_items_layout()
+    {
+        // A class in an object array is a type, not data, and a walk can fail: such an item is a flat pointer. Another
+        // item's fields laid over it would be wrong, and writing one would write into it.
+        var field = ObjectArray(3);
+        field.ArrayElements![1] = new ArrayElementValue { Index = 1, PtrAddress = "0xC1A55", PtrClassName = "BlueprintGeneratedClass" };
+        field.ArrayElements[2] = new ArrayElementValue { Index = 2, PtrAddress = "0x0" };
+        var instances = new Dictionary<string, List<LiveFieldValue>> { ["0xA0000"] = new() { Int("Level", 0x58), Int("Exp", 0x5C) } };
+        var plain = Shape(Slot(Export(field, instances: instances), "Items", 1));
+        var padded = Export(field, pad: 4, instances: instances);
+        Assert.DoesNotContain("Level", plain);
+        Assert.Equal(plain, Shape(Slot(padded, "Items", 1)));
+        foreach (int slot in new[] { 0, 2, 3 })
+            Assert.Contains("Level", Shape(Slot(padded, "Items", slot)));
+    }
+
+    [Theory]
+    [InlineData("map of structs")]
+    [InlineData("map of objects")]
+    [InlineData("set of structs")]
+    [InlineData("object array")]
+    [InlineData("struct array")]
+    public void Padded_rows_leave_room_for_the_items_and_the_fields_after_them(string kind)
+    {
+        // The size guard stops an export that outgrows it. What it cuts must be padding before it is anything read.
+        const int guard = 60_000;
+        var body = Enumerable.Range(0, 16).Select(i => Int($"Field{i}", i * 4)).ToList();
+        var structs = new Dictionary<string, List<LiveFieldValue>>
+        {
+            [$"0x{0x9000 + 40 * 0x18 + 8:X}"] = body, [$"0x{0x9000 + 41 * 0x18 + 8:X}"] = body,
+            [$"0x{0x9000 + 40 * 0x18:X}"] = body, [$"0x{0x9000 + 41 * 0x18:X}"] = body,
+            ["0x2000"] = body, ["0x2020"] = body,
+        };
+        var instances = new Dictionary<string, List<LiveFieldValue>> { ["0xB2800"] = body, ["0xB2900"] = body, ["0xA2800"] = body, ["0xA2900"] = body };
+        var field = kind switch
+        {
+            "map of structs" => Map("StructProperty", 0x10, 40, 41),
+            "map of objects" => Map("ObjectProperty", 8, 40, 41),
+            "set of structs" => Set("StructProperty", 0x10, 40, 41),
+            "object array" => ObjectArray(42),
+            _ => StructArray(2),
+        };
+        if (kind == "object array")
+            for (int i = 0; i < 40; i++) field.ArrayElements![i] = new ArrayElementValue { Index = i, PtrAddress = "0x0" };
+        int[] items = kind == "struct array" ? new[] { 0, 1 } : new[] { 40, 41 };
+
+        using var scope = CeXmlExportService.OverrideEmitCharBudgetForTest(guard);
+        string Make(int pad) => CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj",
+            new[] { field, Int("After", 0x300) }, resolvedStructs: structs, resolvedInstances: instances, fabricateArrayCount: pad);
+        var plain = XDocument.Parse(Make(0));
+        Assert.False(CeXmlExportService.LastExportTruncated);
+        var padded = XDocument.Parse(Make(64));
+        Assert.True(CeXmlExportService.LastExportTruncated);   // rows were left out, and the user is told
+        foreach (int slot in items)
+            Assert.Equal(Shape(Slot(plain, field.Name, slot)), Shape(Slot(padded, field.Name, slot)));
+        Assert.Single(padded.Descendants("CheatEntry"), e => Desc(e) == "After");
+        Assert.True(Rows(padded, field.Name).Count > (kind == "object array" ? 0 : items.Length));
+    }
+
     // ----- every kind of TArray pads ------------------------------------------------------------------------------
 
     [Fact]
