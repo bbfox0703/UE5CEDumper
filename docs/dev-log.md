@@ -29,6 +29,14 @@ builds ≤696 in
 
 -----
 
+## 2026-12-22 (no build change) — Vendor audit #14: nothing upstream breaks us `[VENDOR-AUDIT14-2026-12-22]`
+
+- No new engine release. RE-UE4SS, UEPseudo and CUE4Parse moved, and none of it changes what our DLL or exports do.
+- zydis `4dccded` (12 new commits) and minhook `6c159f4` stay on HOLD: identical output on five binaries for zydis, no
+  code change in minhook. The zydis rig now compiles each revision against the zycore it pins.
+- One open item, `VND14-A1` (LOW): a vector / rotator Value Search skips four struct types. The record is
+  [audit-2026-12-22-vendor-delta14.md](audit-2026-12-22-vendor-delta14.md).
+
 ## 2026-12-22 (build 3806) — Every item's enum in a Copy CE XML / Copy CE Field table shows its name, not only the first item's `[CEXML-DROPDOWN-SELF-LINK]` `[CEXML-FLATTEN-ENUM-NAMES]`
 
 - **In a container of structs or objects, only the first item's enum showed a name; the others showed a number.** Cheat
