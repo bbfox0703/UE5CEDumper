@@ -171,6 +171,45 @@ inline std::string ExtractCmdName(std::string_view line) {
     return name;
 }
 
+// The id of a request too long to keep, from its first bytes and its last ones: the first key of the line, or its last.
+// Only there is it surely the request's own and not a key inside one of its values; anywhere else the answer is 0, the
+// id of a reply that belongs to no request.
+inline int RequestIdOfCut(std::string_view head, std::string_view tail) {
+    auto digits = [](std::string_view s, size_t i, size_t& end) {
+        int v = 0;
+        const size_t from = i;
+        while (i < s.size() && s[i] >= '0' && s[i] <= '9' && i - from < 9) v = v * 10 + (s[i++] - '0');
+        end = i;
+        return i == from ? 0 : v;
+    };
+    auto skip = [](std::string_view s, size_t i) {
+        while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r')) ++i;
+        return i;
+    };
+    constexpr std::string_view key = "\"id\"";
+    size_t end = 0;
+    size_t i = skip(head, 0);
+    if (i < head.size() && head[i] == '{') {
+        i = skip(head, i + 1);
+        if (head.substr(i, key.size()) == key) {
+            i = skip(head, i + key.size());
+            if (i < head.size() && head[i] == ':') {
+                const int v = digits(head, skip(head, i + 1), end);
+                end = skip(head, end);
+                if (v && end < head.size() && head[end] == ',') return v;
+            }
+        }
+    }
+    const size_t last = tail.rfind(key);
+    if (last == std::string_view::npos) return 0;
+    i = skip(tail, last + key.size());
+    if (i >= tail.size() || tail[i] != ':') return 0;
+    const int v = digits(tail, skip(tail, i + 1), end);
+    end = skip(tail, end);
+    // One closing brace and then the end: the key belongs to the request itself.
+    return end < tail.size() && tail[end] == '}' && skip(tail, end + 1) == tail.size() ? v : 0;
+}
+
 // ── What the pipe read while an init was publishing ─────────────────────────
 // [PIPE-WALK-DURING-INIT] Refuse nothing; log it. The read loop dispatches what it reads while
 // an init or an apply_rescan holds g_initInProgress -- in proxy mode trigger_scan runs UE5_Init on a job thread while

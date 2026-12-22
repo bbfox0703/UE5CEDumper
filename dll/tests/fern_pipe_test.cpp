@@ -51,8 +51,15 @@ static void Line(std::vector<std::string>& into, const char* fmt, va_list ap) {
 }
 static std::string g_throwAtLog;            // logging a line with this in it throws, as running out of memory does
 static void Call(const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_calls, fmt, ap); va_end(ap); }
+static void Throwing() {
+    std::lock_guard<std::mutex> lk(g_mu);
+    if (g_throwAtLog.empty() || g_log.empty() || g_log.back().find(g_throwAtLog) == std::string::npos) return;
+    g_throwAtLog.clear();   // once
+    throw std::bad_alloc();
+}
+static void ThrowAtLog(const char* text) { std::lock_guard<std::mutex> lk(g_mu); g_throwAtLog = text; }
 namespace Sein {
-void Info(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); }
+void Info(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); Throwing(); }
 void Warn(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); }
 void Error(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); }
 void Debug(const char*, const char* fmt, ...) {
@@ -60,8 +67,7 @@ void Debug(const char*, const char* fmt, ...) {
     va_start(ap, fmt);
     Line(g_log, fmt, ap);
     va_end(ap);
-    std::lock_guard<std::mutex> lk(g_mu);
-    if (!g_throwAtLog.empty() && g_log.back().find(g_throwAtLog) != std::string::npos) throw std::bad_alloc();
+    Throwing();
 }
 }  // namespace Sein
 
@@ -735,7 +741,11 @@ static void Lines() {
           && r.value("id", 0) == 12, r.dump());
     big.Send("{\"pad\":\"" + std::string(Grimoire::PIPE_BUF_SIZE * 3, 'x') + "\",\"id\":14}\n");
     r = big.Reply();
-    check("LINE.12 ...one whose id lies past what was read is refused too", Err(r).find("too long") != std::string::npos
+    check("LINE.12 ...also when its id comes last", Err(r).find("too long") != std::string::npos
+          && r.value("id", -1) == 14, r.dump());
+    big.Send("{\"id\":15.5,\"pad\":\"" + std::string(Grimoire::PIPE_BUF_SIZE, 'x') + "\",\"args\":{\"id\":16}}\n");
+    r = big.Reply();
+    check("LINE.13 ...and an id that is another's, or none, is not guessed at", Err(r).find("too long") != std::string::npos
           && r.value("id", -1) == 0, r.dump());
     r = big.Ask("get_god_mode");
     check("LINE.10 ...and the next one on that connection is answered", Ok(r), r.dump());
@@ -767,9 +777,8 @@ static void Throws() {
     check("THROW.05 ...and is given back when its client leaves", waitFor([] { return !g_server->IsClientConnected(); }, 1000));
     Client d(9001);
     d.Ask("set_god_mode", { { "enable", true }, { "background", true } });
-    { std::lock_guard<std::mutex> lk(g_mu); g_throwAtLog = "Received: {\"cmd\":\"get_mouse_cursor\""; }
+    ThrowAtLog("Received: {\"cmd\":\"get_mouse_cursor\"");
     d.Ask("get_mouse_cursor", json::object(), 1500);
-    { std::lock_guard<std::mutex> lk(g_mu); g_throwAtLog.clear(); }
     check("THROW.06 a throw outside any command ends that connection the way a goodbye does", d.gone
           && waitFor([] { return !g_server->IsClientConnected() && Called("god mode 0") == 1; }, 1000), Joined());
 }
@@ -823,6 +832,20 @@ static void Connections() {
         Client c;
         check("CONN.11 a client that left before it was taken is no error", Ok(c.Ask("get_god_mode")) && Logged("ConnectNamedPipe failed") == 0);
         OnCreated(nullptr);
+    }
+
+    Fresh();
+    ThrowAtLog("Waiting for client connection");
+    g_server->Start();
+    {
+        Client c(4244);
+        check("CONN.12 a throw before a client came costs nobody the server", Ok(c.Ask("get_god_mode")));
+        ThrowAtLog("Client connected (conns=2)");
+        Client lost(4245, 500);
+        lost.Read(1500);
+        check("CONN.13 one while a client is taken in hangs up on that client", lost.gone && c.Ask("pipe_clients")["clients"].size() == 1);
+        Client next(4246);
+        check("CONN.14 ...and the next is served", Ok(next.Ask("get_god_mode")));
     }
 
     blk("FULL: every instance taken");
@@ -931,7 +954,7 @@ static void Stops() {
         OnCreated([&] { made = true; waitFor([&] { return go.load(); }, 3000); });
         g_server->Start();
         waitFor([&] { return made.load(); }, 2000);
-        std::thread letGo([&] { waitFor([] { return Logged("Stop cancels+wake done") == 1; }, 2000); go = true; });
+        std::thread letGo([&] { waitFor([] { return Logged("Stop entry") == 1; }, 2000); Sleep(100); go = true; });
         ms = StopIt(*g_server, 2500);
         letGo.join();
         check("STOP.12 one that comes between making an instance and listening on it ends", ms >= 0, std::to_string(ms));
@@ -984,6 +1007,7 @@ static void Stops() {
         waitFor([&] { return g.inside == 0; }, 1000);
         Sleep(50);
         g_inGodRead = nullptr;
+        c.Reply();
         const json again = c.Ask("get_god_mode", json::object(), 1500);
         check("LEFT.06 the old connection ends with its command: the new server does not list it, so it does not serve it",
               !Ok(again) && c.gone, again.dump());
@@ -1136,6 +1160,13 @@ static void Owners() {
         json r = b.Ask("fly_set", { { "preset", 9 }, { "speed", 5.0 }, { "enable", false } });
         check("HOLD.02 a preset that is none changes nothing", Err(r).find("nothing was changed") != std::string::npos && Called("fly speed 5") == 0
               && Called("fly 0") == 0 && Get(HoldRow(b.Ask("get_holds"), "fly"), "/holder/pid", 0u) == 8001, r.dump());
+        a.Ask("set_god_mode", { { "enable", true } });
+        r = b.Ask("set_god_mode", { { "enable", "yes" } });
+        check("HOLD.11 a request that throws takes nothing from its holder", !Ok(r)
+              && Get(HoldRow(b.Ask("get_holds"), "god_mode"), "/holder/pid", 0u) == 8001, r.dump());
+        r = b.Ask("set_foreground_lock", { { "enable", 1 } });
+        check("HOLD.12 ...and makes nobody the holder of what is off", !Ok(r)
+              && Str(HoldRow(b.Ask("get_holds"), "foreground_lock"), "/holder/kind") == "none", r.dump());
         g_flyPreset = 0;
         for (const json& odd : { json{ { "preset", 1 }, { "speed", "fast" } }, json{ { "preset", 1 }, { "noclip", 3 } }, json{ { "speed", 7 }, { "enable", "yes" } } }) {
             Forget();

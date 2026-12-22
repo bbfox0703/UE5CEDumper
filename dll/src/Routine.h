@@ -81,6 +81,16 @@ public:
     void join()   { m_t.join(); }
     void detach() { m_t.detach(); }
 
+    /// Join a thread that may be parked in a synchronous I/O call, cancelling that call until the thread has ended.
+    /// Repeated, because a cancel that lands just before the call finds nothing to cancel. The thread must leave when
+    /// its I/O fails.
+    void JoinCancellingIo(unsigned long everyMs) {
+        if (!m_t.joinable()) return;
+        const HANDLE h = static_cast<HANDLE>(m_t.native_handle());
+        do CancelSynchronousIo(h); while (WaitForSingleObject(h, everyMs) == WAIT_TIMEOUT);
+        m_t.join();
+    }
+
 private:
     std::thread m_t;
 };

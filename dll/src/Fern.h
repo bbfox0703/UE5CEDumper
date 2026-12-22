@@ -114,6 +114,9 @@ private:
         // the registry erase is free because the handler thread owns the shared_ptr.
         std::atomic<bool>  cancel{false};
         std::atomic<bool>  closed{false};     // CloseHandle done exactly once
+        // A stop gave up waiting for this connection and the server started again without it: it is in no registry, so
+        // it serves nothing more and leaves when its command ends.
+        std::atomic<bool>  retired{false};
         // A duplicate of the SERVING thread's own handle, so Stop can call
         // CancelSynchronousIo on it. CancelIoEx cancels ASYNCHRONOUS requests; these
         // pipe instances are created without FILE_FLAG_OVERLAPPED, so a thread parked in
@@ -153,13 +156,10 @@ private:
     std::atomic<bool>  m_stopping{false};
     std::atomic<bool>  m_clientConnected{false};   // mirror of (!m_conns.empty())
 
-    // Registry of live connections + the instance currently parked in
-    // ConnectNamedPipe. Stop() reads it only to decide whether to send a
-    // wake-connect; it must NOT close that handle (a synchronous listen instance
-    // blocks the close until somebody connects — see Fern::Stop).
+    // Registry of live connections. The instance being listened on is the accept thread's own and is in no member:
+    // only that thread may close it (closing a synchronous instance from elsewhere blocks until somebody connects).
     std::vector<std::shared_ptr<Connection>> m_conns;
-    HANDLE                  m_listenPipe{INVALID_HANDLE_VALUE};
-    std::mutex              m_connMutex;     // guards m_conns + m_listenPipe + m_clientConnected
+    std::mutex              m_connMutex;     // guards m_conns + m_clientConnected
                                              // + m_cancelOwners + m_connSeq + m_tearingDown
     // Which connections raised the per-command cancel. Cleared when none of them is
     // still registered — NOT when the registry merely goes empty, which a lane dropping
@@ -296,5 +296,14 @@ private:
     void FlushWatchEvents(Connection& conn);
     void CloseConnOnce(Connection& conn);
     bool WriteLine(Connection& conn, const std::string& line);
-    std::string ReadLine(HANDLE pipe);
+    // What ReadLine brought: a line; the start of one that is over the limit, the rest of it read and thrown away; or
+    // the end of the connection.
+    // `line` holds the request; for TooLong, its id in decimal (0 when it could not be told).
+    enum class ReadResult { Line, TooLong, Ended };
+    static constexpr size_t kCutTailBytes = 128;   // enough for a last key and its number
+    ReadResult ReadLine(const Connection& conn, std::string& line);
+    // Read, dispatch and answer until the client leaves, the server stops, or a new one started without this connection.
+    void ServeRequests(const std::shared_ptr<Connection>& conn);
+    // Whether requests are still read from it.
+    bool Serving(const Connection& conn) const { return m_running.load() && !conn.retired.load(); }
 };

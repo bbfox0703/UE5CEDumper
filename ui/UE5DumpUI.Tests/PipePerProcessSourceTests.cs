@@ -958,7 +958,7 @@ public sealed class PipePerProcessSourceTests
         var stop = FunctionBody(CodeOnly(DllSrc("Fern.cpp")), "void Fern::Stop(");
         int stopLatch = stop.IndexOf("Tot::RequestShutdown()", StringComparison.Ordinal);
         Assert.True(stopLatch >= 0, "Fern::Stop no longer raises the shutdown flag");
-        foreach (var later in new[] { "m_connCv.wait_for(", "m_acceptThread.join(", "m_monitorThread.join(" })
+        foreach (var later in new[] { "m_connCv.wait_for(", "m_acceptThread.JoinCancellingIo(", "m_monitorThread.join(" })
         {
             int at = stop.IndexOf(later, StringComparison.Ordinal);
             Assert.True(at > stopLatch, $"Fern::Stop: {later} is not after the shutdown flag goes up");

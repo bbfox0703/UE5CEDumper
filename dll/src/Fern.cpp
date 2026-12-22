@@ -523,15 +523,21 @@ bool Fern::Start() {
     // Without this, re-enabling the CE script in the same game process leaves
     // g_shutdown set, so every long-running op (value scan, instance find,
     // snapshot capture, SDK dump) aborts on its first Tot::Requested() poll.
-    Tot::ResetShutdown();
-    Tot::ResetPerCommand();
-
     {
         std::lock_guard<std::mutex> lock(m_connMutex);
+        // Whatever the last stop gave up on leaves with its command: this server never lists it, so it must not serve it,
+        // and the flags cleared below were what asked that command to end.
+        for (const auto& c : m_conns) {
+            c->cancel.store(true, std::memory_order_relaxed);
+            c->retired.store(true);
+            if (HANDLE th = c->servingThread.load(std::memory_order_acquire)) CancelSynchronousIo(th);
+        }
         m_conns.clear();
-        m_listenPipe = INVALID_HANDLE_VALUE;
         m_clientConnected = false;
     }
+
+    Tot::ResetShutdown();
+    Tot::ResetPerCommand();
 
     m_running = true;
     m_acceptThread = std::thread(&Fern::AcceptLoop, this);
@@ -619,12 +625,10 @@ void Fern::Stop(bool graceful) {
     // DispatchCommand exits via the m_running loop check after it returns;
     // Tot::RequestShutdown above makes a long scan bail first.
     //
-    // The listen instance is NOT closed here, and that is the whole point. It is a
-    // SYNCHRONOUS handle (AcceptLoop's CreateNamedPipeW passes no
-    // FILE_FLAG_OVERLAPPED), so closing it does not abort the accept thread's parked
-    // ConnectNamedPipe — it BLOCKS until that call completes, i.e. until somebody
-    // connects. Under m_connMutex, which every connection thread needs to unregister
-    // itself, that would wedge the teardown "until a client shows up".
+    // The instance being listened on is NOT closed here: it is a SYNCHRONOUS handle, so closing it does not abort the
+    // accept thread's parked ConnectNamedPipe -- the close BLOCKS until somebody connects. The accept thread's own I/O
+    // is cancelled below instead, and it closes what it made.
+    //
     // Cancel every live connection's I/O. MUST be called with m_connMutex held:
     // a connection thread erases itself from m_conns (under this lock) BEFORE it
     // calls CloseConnOnce, so anything still in the registry has an open handle.
@@ -653,11 +657,9 @@ void Fern::Stop(bool graceful) {
         }
     };
 
-    bool listenerParked;
     int cancelAccepted = 0, cancelNotFound = 0;
     {
         std::lock_guard<std::mutex> lock(m_connMutex);
-        listenerParked = (m_listenPipe != INVALID_HANDLE_VALUE);
         cancelLiveConns(cancelAccepted, cancelNotFound);
     }
     // One line per Stop — cold. A drain timeout can say the threads were "idle in
@@ -668,28 +670,10 @@ void Fern::Stop(bool graceful) {
                  cancelAccepted, cancelNotFound);
     }
 
-    // Wake the accept thread by COMPLETING its ConnectNamedPipe instead of closing
-    // its handle: connect to our own pipe and immediately drop it. m_running is
-    // already false, so AcceptLoop takes its !m_running branch, closes its OWN
-    // handle and breaks. Nulling m_listenPipe here instead would make AcceptLoop's
-    // `if (m_listenPipe == pipe)` guard fail and leave the instance closed by no one.
-    //
-    // Outside the lock on purpose: the connect can block briefly, and AcceptLoop
-    // needs m_connMutex to finish. Gated on listenerParked so we do not poke a server
-    // that is not ours: the name is this process's, but a second copy of the DLL in
-    // this process can serve it too, and would see a phantom connect.
-    if (listenerParked) {
-        HANDLE poke = CreateFileW(Voll::OwnPipeName().c_str(), GENERIC_READ, 0, nullptr,
-                                  OPEN_EXISTING, 0, nullptr);
-        if (poke != INVALID_HANDLE_VALUE) {
-            CloseHandle(poke);
-        } else {
-            // ERROR_FILE_NOT_FOUND: the instance is already gone. ERROR_PIPE_BUSY:
-            // every instance is taken, so nothing is parked in ConnectNamedPipe.
-            // Both mean there is nothing to wake — not a failure.
-            LOG_INFO("PipeServer: Stop wake-poke found no parked listener (err=%lu)", GetLastError());
-        }
-    }
+    // The accept thread, wherever it is: parked waiting for a client, about to be, or making the next instance. Not a
+    // connect to our own name: a client is handed the oldest listening instance, which can be a second copy's, and one
+    // sent before the thread listens wakes nobody. Joined before the drain below, so no connection is added behind it.
+    m_acceptThread.JoinCancellingIo(Grimoire::PIPE_STOP_CANCEL_REASSERT_MS);
 
     LOG_INFO("PipeServer: Stop cancels+wake done (%lld ms)", elapsedMs());
 
@@ -779,17 +763,14 @@ void Fern::Stop(bool graceful) {
              drained ? "satisfied" : "TIMEOUT", connsLeft, tearingLeft, elapsedMs(),
              reasserts, reasserts == 1 ? "" : "s");
 
-    if (m_acceptThread.joinable()) {
-        m_acceptThread.join();
-    }
-    LOG_INFO("PipeServer: Stop accept join done (%lld ms)", elapsedMs());
     if (m_monitorThread.joinable()) {
         m_monitorThread.join();
     }
     LOG_INFO("PipeServer: Stop monitor join done (%lld ms)", elapsedMs());
     DropOwedCameraRelease();   // [DBGCAM-RELEASE-STALLED] nothing owed crosses a stop
 
-    // No handler thread is running now — free every remaining value-scan session.
+    // No handler thread is running now, but for one the drain gave up on, whose sessions go here too: the resets below
+    // take the locks it does.
     Radar::SessionManager::Instance().DropAll();
     Radar::GroupSessionManager::Instance().DropAll();
     {
@@ -1293,7 +1274,8 @@ void Fern::AcceptLoop() {
     // name (Voll::ClassifyFirstInstance). Accept-thread-local, like the latch above.
     bool firstInstance = true;
     bool foreignLogged = false;
-    while (m_running.load()) {
+    // One instance made, waited on and handed over. False: the server stops.
+    auto acceptOne = [&]() -> bool {
         // Create a new pipe instance (multi-instance: up to kMaxPipeInstances
         // concurrent clients, so the UI's interactive + bulk lanes can connect
         // at once). Synchronous handle (no FILE_FLAG_OVERLAPPED) — safe here
@@ -1340,8 +1322,14 @@ void Fern::AcceptLoop() {
                     break;  // None: already at capacity and announced — stay quiet
             }
             std::this_thread::sleep_for(std::chrono::seconds(1));
-            continue;
+            return true;
         }
+        // Closed on every way out until a connection takes it: an instance left open is one a client can reach and
+        // nobody answers.
+        struct Instance {
+            HANDLE h;
+            ~Instance() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }
+        } instance{pipe};
 
         // [PIPE-PER-PROCESS-2026-11-06] Who else serves this process's name? The startup probe defers to a server it
         // can see; this catches two copies of the DLL probing in the same moment, and a name another process created.
@@ -1360,9 +1348,9 @@ void Fern::AcceptLoop() {
                                   static_cast<unsigned long>(creator), name.c_str());
                         foreignLogged = true;
                     }
-                    CloseHandle(pipe);
+                    CloseHandle(std::exchange(instance.h, INVALID_HANDLE_VALUE));   // before the wait: it would keep the name in use
                     std::this_thread::sleep_for(std::chrono::seconds(1));
-                    continue;
+                    return true;
                 case Voll::FirstInstance::SharedInProcess:
                     LOG_WARN("PipeServer: %s already had instances in this process when this server started: a second "
                              "copy of UE5Dumper serves it, or this server's connections from before a restart are "
@@ -1396,27 +1384,19 @@ void Fern::AcceptLoop() {
                      Utf8Helpers::EncodeUtf16(Voll::OwnPipeName().c_str(), Voll::OwnPipeName().size()).c_str());
         }
 
-        {
-            std::lock_guard<std::mutex> lock(m_connMutex);
-            m_listenPipe = pipe;
-        }
         LOG_INFO("PipeServer: Waiting for client connection...");
 
         // Wait for a client to connect on this instance.
-        BOOL connected = ConnectNamedPipe(pipe, nullptr);
-        if (!connected && GetLastError() != ERROR_PIPE_CONNECTED) {
-            // Stop() closed m_listenPipe to unblock us, or a real error.
-            std::lock_guard<std::mutex> lock(m_connMutex);
-            if (m_listenPipe == pipe) { CloseHandle(pipe); m_listenPipe = INVALID_HANDLE_VALUE; }
-            if (!m_running.load()) break;
-            LOG_ERROR("PipeServer: ConnectNamedPipe failed (err=%lu)", GetLastError());
-            continue;
+        const BOOL connected = ConnectNamedPipe(pipe, nullptr);
+        const DWORD connectErr = connected ? ERROR_SUCCESS : GetLastError();
+        if (!m_running.load()) return false;   // Stop cancelled the wait, or a client came as it stopped
+        if (!connected && connectErr == ERROR_NO_DATA) {
+            LOG_INFO("PipeServer: a client left before it was served");
+            return true;
         }
-
-        if (!m_running.load()) {
-            std::lock_guard<std::mutex> lock(m_connMutex);
-            if (m_listenPipe == pipe) { CloseHandle(pipe); m_listenPipe = INVALID_HANDLE_VALUE; }
-            break;
+        if (!connected && connectErr != ERROR_PIPE_CONNECTED) {
+            LOG_ERROR("PipeServer: ConnectNamedPipe failed (err=%lu)", connectErr);
+            return true;
         }
 
         // Hand this connected instance to a Connection served on its own thread.
@@ -1430,12 +1410,9 @@ void Fern::AcceptLoop() {
             conn->clientExe = ClientExeName(conn->clientPid);
             conn->connectedMs = SteadyNowMs();
         }
-        bool firstConn;
         size_t connCount;
         {
             std::lock_guard<std::mutex> lock(m_connMutex);
-            m_listenPipe = INVALID_HANDLE_VALUE;   // consumed by this connection
-            firstConn = m_conns.empty();
             // Assign the id HERE, under the lock — never on the connection thread,
             // or two accepts race to the same value.
             conn->seq = ++m_connSeq;
@@ -1443,23 +1420,37 @@ void Fern::AcceptLoop() {
             m_conns.push_back(conn);
             connCount = m_conns.size();
             m_clientConnected = true;
+            // On every connect, not only into an empty registry: a lane that dropped while its sibling stays connected
+            // would leave the latch set for the life of the process.
             ReevaluatePerCommandCancel();
         }
-        // Not `if (firstConn) Tot::ResetPerCommand();` — clearing only when a session
-        // connects into an EMPTY registry. ReevaluatePerCommandCancel above covers that
-        // case (an empty registry trivially has no live owner) plus the one it cannot —
-        // a lane dropping while its sibling stays connected, the ordinary shape with two
-        // lanes, which would leave the latch set for the life of the process.
-        (void)firstConn;
+        // Registered with no thread to serve it, the connection would stay for the life of the process.
+        struct Unserved {
+            Fern& f;
+            const std::shared_ptr<Connection>& conn;
+            bool served = false;
+            ~Unserved() {
+                if (served) return;
+                std::lock_guard<std::mutex> lock(f.m_connMutex);
+                f.m_conns.erase(std::remove(f.m_conns.begin(), f.m_conns.end(), conn), f.m_conns.end());
+                f.m_clientConnected = !f.m_conns.empty();
+            }
+        } unserved{*this, conn};
 
         LOG_INFO("PipeServer: Client connected (conns=%zu)", connCount);
-        // Guarded: a throw from ReadLine / the JSON pre-parse / WriteLine, outside
-        // DispatchCommand's own handler, would escape a DETACHED thread —
-        // std::terminate, i.e. the game dies.
         std::thread([this, conn]() {
             Routine::RunThreadGuarded("PipeServer: connection",
                                       [&] { HandleConnection(conn); });
         }).detach();
+        unserved.served = true;
+        instance.h = INVALID_HANDLE_VALUE;   // the connection's own from here
+        return true;
+    };
+    bool more = true;
+    while (more && m_running.load()) {
+        // A throw (memory running out, no thread to be had) costs one client its connection, not the game its server.
+        if (!Routine::RunThreadGuarded("PipeServer: accept", [&] { more = acceptOne(); }))
+            std::this_thread::sleep_for(std::chrono::seconds(1));
     }
     LOG_INFO("PipeServer: AcceptLoop exiting");
   });
@@ -1496,31 +1487,31 @@ void Fern::SetPhase(Connection& conn, Connection::Phase p) {
         std::memory_order_relaxed);
 }
 
-std::string Fern::ReadLine(HANDLE pipe) {
-    std::string line;
+Fern::ReadResult Fern::ReadLine(const Connection& conn, std::string& line) {
+    line.clear();
+    std::string tail;       // the end of a request over the limit, which may name its id
+    bool tooLong = false;
     char ch;
     DWORD bytesRead;
-
-    while (m_running.load()) {
-        if (!ReadFile(pipe, &ch, 1, &bytesRead, nullptr) || bytesRead == 0) {
-            return ""; // Disconnected or error
-        }
+    while (Serving(conn)) {
+        if (!ReadFile(conn.pipe, &ch, 1, &bytesRead, nullptr) || bytesRead == 0)
+            return ReadResult::Ended;   // disconnected, or cancelled
         if (ch == '\n') {
-            // Strip trailing \r if present
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
+            if (tooLong) {
+                line = std::to_string(Voll::RequestIdOfCut(line, tail));
+                return ReadResult::TooLong;
             }
-            return line;
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.empty()) continue;   // an empty line asks for nothing
+            return ReadResult::Line;
         }
-        line += ch;
-
-        // Safety: don't let a line grow unbounded
-        if (line.size() > Grimoire::PIPE_BUF_SIZE) {
-            Sein::Warn("PIPE:cmd", "PipeServer: Line too long, dropping");
-            return "";
-        }
+        if (!tooLong && line.size() < Grimoire::PIPE_BUF_SIZE) { line += ch; continue; }
+        // Over the limit: what is left is read and thrown away, so the next request starts where a request starts.
+        tooLong = true;
+        if (tail.size() >= 2 * kCutTailBytes) tail.erase(0, kCutTailBytes);
+        tail += ch;
     }
-    return "";
+    return ReadResult::Ended;
 }
 
 bool Fern::WriteLine(Connection& conn, const std::string& line) {
@@ -1579,33 +1570,7 @@ extern std::atomic<bool> g_initInProgress;
 extern std::atomic<uint32_t> g_initRun;
 static Voll::DuringInitNotes s_duringInit;
 
-void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
-    // Bind THIS thread to THIS connection's cancel flag for the whole handler, teardown
-    // included. Safe by ownership: `conn` is a by-value shared_ptr (the accept thread
-    // passes it that way at Fern.cpp `Fern::AcceptLoop`), so &conn->cancel cannot dangle while bound.
-    // From here on Tot::Requested() on this thread answers for this connection ALONE --
-    // a foreign client's death does not truncate this one's scans.
-    Tot::ConnectionCancelScope cancelScope(&conn->cancel);
-
-    HANDLE pipe = conn->pipe;
-
-    // Publish a real handle to THIS thread so Stop can cancel the synchronous ReadFile
-    // it will spend almost all its life parked in. GetCurrentThread() is a pseudo-handle
-    // that always means "the calling thread", so it is useless to anyone else -- it has
-    // to be duplicated into a genuine one. Closed in the cleanup below.
-    {
-        HANDLE dup = nullptr;
-        if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(),
-                            GetCurrentProcess(), &dup,
-                            THREAD_TERMINATE, FALSE, DUPLICATE_SAME_ACCESS)) {
-            conn->servingThread.store(dup, std::memory_order_release);
-        } else {
-            Sein::Warn("PIPE:cmd", "PipeServer: could not duplicate serving-thread handle "
-                       "(err=%lu) — this connection cannot be woken out of ReadFile on Stop",
-                       GetLastError());
-        }
-    }
-
+void Fern::ServeRequests(const std::shared_ptr<Connection>& conn) {
     // Batch-suppress repetitive command logging (e.g. 244 x get_object_list)
     std::string lastCmd;
     int repeatCount = 0;
@@ -1618,10 +1583,19 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
         lastCmd.clear();
     };
 
-    while (m_running.load()) {
+    std::string line;
+    while (Serving(*conn)) {
         SetPhase(*conn, Connection::Phase::Reading);
-        std::string line = ReadLine(pipe);
-        if (line.empty()) { flushRepeat(); break; } // Disconnected / I/O cancelled
+        const ReadResult read = ReadLine(*conn, line);
+        if (read == ReadResult::Ended) { flushRepeat(); break; }
+        if (read == ReadResult::TooLong) {
+            Sein::Warn("PIPE:cmd", "PipeServer: a request over %lu bytes was refused", Grimoire::PIPE_BUF_SIZE);
+            SetPhase(*conn, Connection::Phase::Writing);
+            if (!WriteLine(*conn, Renge::MakeError(std::stoi(line), "Request too long (at most "
+                                                   + std::to_string(Grimoire::PIPE_BUF_SIZE) + " bytes)").dump()))
+                break;
+            continue;
+        }
 
         // The command's name, for the repeat-suppressed log, the diagnostics and pipe_clients. Whatever the client's JSON
         // spacing (Voll::ExtractCmdName).
@@ -1690,6 +1664,36 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
             }
         }
     }
+}
+
+void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
+    // Bind THIS thread to THIS connection's cancel flag for the whole handler, teardown
+    // included. Safe by ownership: `conn` is a by-value shared_ptr (the accept thread
+    // passes it that way at Fern.cpp `Fern::AcceptLoop`), so &conn->cancel cannot dangle while bound.
+    // From here on Tot::Requested() on this thread answers for this connection ALONE --
+    // a foreign client's death does not truncate this one's scans.
+    Tot::ConnectionCancelScope cancelScope(&conn->cancel);
+
+    // Publish a real handle to THIS thread so Stop can cancel the synchronous ReadFile
+    // it will spend almost all its life parked in. GetCurrentThread() is a pseudo-handle
+    // that always means "the calling thread", so it is useless to anyone else -- it has
+    // to be duplicated into a genuine one. Closed in the cleanup below.
+    {
+        HANDLE dup = nullptr;
+        if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(),
+                            GetCurrentProcess(), &dup,
+                            THREAD_TERMINATE, FALSE, DUPLICATE_SAME_ACCESS)) {
+            conn->servingThread.store(dup, std::memory_order_release);
+        } else {
+            Sein::Warn("PIPE:cmd", "PipeServer: could not duplicate serving-thread handle "
+                       "(err=%lu) — this connection cannot be woken out of ReadFile on Stop",
+                       GetLastError());
+        }
+    }
+
+    // Guarded here, not only around the thread: whatever ends the requests, the cleanup below runs. Without it the
+    // connection would stay registered, its pipe open and what its client holds on.
+    Routine::RunThreadGuarded("PipeServer: requests", [&] { ServeRequests(conn); });
     conn->inFlight.store(false, std::memory_order_relaxed);
 
     // Connection cleanup. Stop THIS connection's watches first (their threads
@@ -2624,12 +2628,17 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             const std::vector<std::string>& holds;
             uint64_t caller;
             bool invoke;   // an invoke_function of the debug camera's own functions (Voll::HoldsChangedBy)
+            int  throwing = std::uncaught_exceptions();
             ~HoldRecorder() {
                 for (const auto& h : holds) {
                     try {
                         uint64_t sender = 0;
                         uint64_t joinedBy = 0;
                         if (HoldActive(h)) {
+                            // A command that threw -- a value of the wrong kind, before it changed anything -- takes
+                            // nothing from the holder.
+                            if (std::uncaught_exceptions() > throwing
+                                && Voll::Holds().Owner(h) != Voll::kHoldOwnerNone) continue;
                             // [D2-3-INVOKE] The camera came on by this command's toggle, which a foreground client
                             // joined while it was pending: the joiner was told it was its own, so it holds it. Only
                             // set_debug_camera's toggles carry a join: an invoke sends none, and consuming one left
@@ -5637,9 +5646,6 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             return Renge::MakeResponse(id, data).dump();
         }
 
-        // === pipe_clients: who holds this pipe's connections ===
-        // [PIPE-PER-PROCESS-2026-11-06] No client is disconnected for
-        // idling, but who holds the connections can be seen. The asking connection is marked self.
         // [PIPE-PER-PROCESS-2026-11-06] get_holds: every hold, whether it is in force, and who holds it. "you" marks
         // the asker's own, so a client can release only what it set.
         if (cmd == Renge::CMD_GET_HOLDS) {
@@ -5675,6 +5681,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             return Renge::MakeResponse(id, data).dump();
         }
 
+        // === pipe_clients: who holds this pipe's connections ===
+        // [PIPE-PER-PROCESS-2026-11-06] No client is disconnected for
+        // idling, but who holds the connections can be seen. The asking connection is marked self.
         if (cmd == Renge::CMD_PIPE_CLIENTS) {
             json data;
             data["pipe"]         = Utf8Helpers::EncodeUtf16(Voll::OwnPipeName().c_str(), Voll::OwnPipeName().size());
@@ -7162,7 +7171,13 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (size <= 0 || size > 65536) return Renge::MakeError(id, "Invalid size (1-65536)").dump();
             if (interval < Grimoire::PIPE_WATCH_INTERVAL_MIN_MS) interval = Grimoire::PIPE_WATCH_INTERVAL_MIN_MS;
 
-            uintptr_t addr = Renge::StrToAddr(addrStr);
+            uintptr_t addr = 0;
+            if (!Renge::TryStrToAddr(addrStr, addr)) return Renge::MakeError(id, "Invalid addr: " + addrStr).dump();
+            // A watch sends only what it read: on memory nobody can read it would say nothing, for good. Memory that
+            // goes later keeps its watch, which sends again when it is back.
+            std::vector<uint8_t> first(static_cast<size_t>(size));
+            if (!Macht::ReadBytesSafe(addr, first.data(), first.size()))
+                return Renge::MakeError(id, "the memory at " + Renge::AddrToStr(addr) + " cannot be read").dump();
             const std::string refused = StartWatch(conn, addr, size, interval);
             if (!refused.empty()) return Renge::MakeError(id, refused).dump();
             json data;
@@ -7174,7 +7189,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string addrStr = request.value("addr", "");
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
 
-            uintptr_t addr = Renge::StrToAddr(addrStr);
+            uintptr_t addr = 0;
+            if (!Renge::TryStrToAddr(addrStr, addr)) return Renge::MakeError(id, "Invalid addr: " + addrStr).dump();
             json data;
             data["stopped"] = StopWatch(conn->seq, addr);   // additive: false when this connection watched nothing there
             return Renge::MakeResponse(id, data).dump();
@@ -7237,7 +7253,13 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 [this, plan] {
                     // Phase 3 on every way out, a throw included, so rescan_status reports the run as over.
                     struct Done { std::atomic<int>& phase; ~Done() { phase.store(3); } } done{m_rescan.phase};
-                    RunRescanBody(plan.seekGObjects, plan.seekGWorld, plan.replace, plan.avoid, plan.maxCandidates);
+                    try {
+                        RunRescanBody(plan.seekGObjects, plan.seekGWorld, plan.replace, plan.avoid, plan.maxCandidates);
+                    } catch (...) {
+                        std::lock_guard<std::mutex> lock(m_rescan.statusMutex);
+                        m_rescan.statusText = "Failed";
+                        throw;
+                    }
                     return true;
                 });
             if (started == Start::Stopping) return Renge::MakeError(id, "the pipe server is stopping").dump();
@@ -7279,7 +7301,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 data["gworld_addr"]      = Renge::AddrToStr(found.gworld);
                 data["gobjects_method"]  = found.gobjectsMethod;
                 data["gworld_method"]    = found.gworldMethod;
-                data["cancelled"]        = found.cancelled;   // additive: cut short by Stop, so "not found" is unknown
+                data["cancelled"]        = found.cancelled;   // additive: cut short by Stop or a failure, so "not found" is unknown
                 // [RESCAN-DECOY-REINIT] additive: how many GObjects candidates apply_rescan will choose among (one for a
                 // fill); `gobjects_addr` is the first, which a replace need not keep.
                 data["gobjects_candidates"] = found.gobjectsCandidates.size();
@@ -8402,24 +8424,28 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // error with nothing else changed, never a reply that reads as applied.
             // Nothing changed, so nothing is recorded either: the hold recorder reads `holds` as this returns, and
             // would name the refused caller as Fly's holder.
-            if (request.contains("preset") && Dunste::SetPreset(request.value("preset", 0)) < 0) {
+            // Read whole before anything is applied: a value of the wrong kind throws, and must change nothing either.
+            const int    preset = request.value("preset", 0);
+            const double speed  = request.value("speed", 0.0);
+            const bool   noclip = request.value("noclip", false), enable = request.value("enable", false);
+            if (request.contains("preset") && Dunste::SetPreset(preset) < 0) {
                 holds.clear();
                 return Renge::MakeError(id, "fly_set: preset must be 0 (WASD), 1 (numpad) or 2 (arrows); nothing was "
                                             "changed").dump();
             }
             if (request.contains("speed"))
-                Dunste::SetSpeed(request.value("speed", 0.0));
+                Dunste::SetSpeed(speed);
             if (request.contains("noclip"))
-                Dunste::SetNoclip(request.value("noclip", false));
+                Dunste::SetNoclip(noclip);
             int32_t state = -1;
             const bool haveEnable = request.contains("enable");
             if (haveEnable)
-                state = Dunste::SetEnabled(request.value("enable", false));
+                state = Dunste::SetEnabled(enable);
             Sein::Info("PIPE:cmd", "fly_set: enable=%s speed=%s preset=%s noclip=%s",
-                       haveEnable ? (request.value("enable", false) ? "1" : "0") : "-",
+                       haveEnable ? (enable ? "1" : "0") : "-",
                        request.contains("speed") ? "y" : "-",
                        request.contains("preset") ? "y" : "-",
-                       request.contains("noclip") ? (request.value("noclip", false) ? "1" : "0") : "-");
+                       request.contains("noclip") ? (noclip ? "1" : "0") : "-");
             Dunste::FlyStatus st{};
             Dunste::GetStatus(st);
             json data = flyStatusJson(st);
@@ -8854,7 +8880,10 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
     } catch (const std::exception& e) {
         Sein::Error("PIPE:cmd", "PipeServer: Exception in command '%s': %s", cmd.c_str(), e.what());
-        return Renge::MakeError(id, std::string("Internal error: ") + e.what()).dump();
+        // Replaced where it is not UTF-8: a Windows error's text is in the PC's own code page, and a throw from here
+        // would end the connection.
+        return Renge::MakeError(id, std::string("Internal error: ") + e.what())
+            .dump(-1, ' ', false, json::error_handler_t::replace);
     } catch (...) {
         // Non-std::exception throw would otherwise escape to AcceptLoop ->
         // std::terminate. Cheap insurance against a game crash.
@@ -8886,6 +8915,7 @@ void Fern::RunRescanBody(bool scanGObjects, bool scanGWorld, bool replace, uintp
         std::lock_guard<std::mutex> lock(m_rescan.statusMutex);
         m_rescan.result.replace       = replace;
         m_rescan.result.gobjectsAvoid = avoid;
+        m_rescan.result.cancelled     = true;   // until it has looked everywhere: a throw leaves it so
     }
 
     if (scanGObjects) {
