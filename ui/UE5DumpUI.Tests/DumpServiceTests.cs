@@ -1547,6 +1547,35 @@ public class DumpServiceTests
         Assert.True(sentNewestFirst);   // default path (false) is covered by every other find_instances test
     }
 
+    /// <summary>A search the DLL cut short has read part of the objects: the Instance Finder must not show what it found
+    /// as all there is. A DLL that does not say is one that never cut short.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task FindInstances_CutShort_IsSaidOnTheInstanceFindersStatus(bool? aborted)
+    {
+        _pipe.SetHandler(_ =>
+        {
+            var r = new JsonObject
+            {
+                ["ok"] = true, ["scanned"] = 100, ["non_null"] = 90, ["named"] = 90,
+                ["instances"] = new JsonArray(new JsonObject { ["addr"] = "0x10", ["name"] = "A_0", ["class"] = "A" }),
+            };
+            if (aborted is { } a) r["aborted"] = a;
+            return r;
+        });
+        var vm = new UE5DumpUI.ViewModels.InstanceFinderViewModel(CreateService(), new MockLoggingService(), new MockPlatformService(Path.GetTempPath()))
+        {
+            SearchClassName = "A",
+        };
+
+        await vm.SearchCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("Found 1 instances", vm.StatusText);
+        Assert.Equal(aborted == true, vm.StatusText.Contains(UE5DumpUI.Core.PartialResultNotice.Cancelled()));
+    }
+
     [Fact]
     public async Task FindInstancesAsync_SendsClassAndNameFilter()
     {
