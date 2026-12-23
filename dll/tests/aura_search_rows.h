@@ -1499,6 +1499,132 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(
   detected 100 of 200: every 24 at +0 right=1 other flags serial=0
   tentative 100 of 200: every 24 at +0 right=1 other flags serial=0)~~" },
+    { "names.class-at",
+      R"~~(
+  '/Game/Maps.Coin': Coin#23
+  '/Game/Maps.Coin_2': none
+  'Coin': none
+  '/Game/Other.Coin': none
+  '': none)~~" },
+    { "names.derived",
+      R"~~(
+  THING: 5 of 40/22/8, 3 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag (5)
+  coin: 5 of 40/22/8, 3 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag (5)
+  GoldCoin: 2 of 40/22/2: Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other (2)
+  Bag: 1 of 40/22/1: Bag#34:Bag</Game/Maps (1)
+  Package: 3 of 40/22/3: /Script/CoreUObject#0:Package /Game/Maps#20:Package /Game/Other#21:Package (3)
+  Coi: 0 of 40/22/0: (0)
+  : 0 of 0/0/0: (0)
+  at most 5: 5 of 40/22/8, 3 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag (5)
+    not counted: 5 of 40/19/8, more, 3 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag
+  at most 4: 4 of 40/22/8, more, 3 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other (5)
+    not counted: 4 of 40/17/7, more, 3 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other
+  at most 2: 2 of 40/22/8, more, 3 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps (5)
+    not counted: 2 of 40/15/5, more, 3 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps
+  at most 0: 0 of 0/0/0: (0)
+  at most -1: 0 of 0/0/0: (0)
+  in the map: 2 of 40/22/3, 1 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps (2)
+  one in the map: 1 of 40/22/3, more, 1 templates: Coin_2#30:Coin</Game/Maps (2)
+    not counted: 1 of 40/14/2, more, 1 templates: Coin_2#30:Coin</Game/Maps
+  under a default: 1 of 40/22/1: Part#27:Coin<Default__Coin (1)
+  in no level: 0 of 0/0/0: (0)
+  gone: 0 of 40/0/0, cut short:
+  a ring: 0 of 40/22/0: (0)
+  far below: 2 of 43/25/2: At62#40:Step62 At63#41:Step63 (2))~~" },
+    { "names.instances",
+      R"~~(
+  part of the name: 9 of 40/22/20: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag #39:Coin</Game/Maps
+  the whole name: 7 of 40/22/20: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin_2#35:Coin<Bag #39:Coin</Game/Maps
+  newest: 9 of 40/22/20: #39:Coin</Game/Maps Coin_2#35:Coin<Bag Coin.Twin_1#33:GoldCoin</Game/Other Coin#32:GoldCoin</Game/Other Coin_0#31:Coin</Game/Maps Coin_2#30:Coin</Game/Maps Coin_GEN#28:Coin<Bag Part#27:Coin<Default__Coin Default__Coin#26:Coin</Game/Maps
+  two: 2 of 40/12/12, more: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin
+  two newest: 2 of 40/4/2, more: #39:Coin</Game/Maps Coin_2#35:Coin<Bag
+  two, all counted: 2 of 40/22/20, more: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin
+     of 2: Coin=7 GoldCoin=2
+  six, all counted: 6 of 40/22/20, more: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other
+     of 2: Coin=7 GoldCoin=2
+  eight, all counted: 8 of 40/22/20, more: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag
+     of 2: Coin=7 GoldCoin=2
+  live: 6 of 40/22/20, 3 templates: Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag #39:Coin</Game/Maps
+     of 2: Coin=4 GoldCoin=2
+  one live: 1 of 40/14/14, more, 3 templates: Coin_2#30:Coin</Game/Maps
+  named: 2 of 40/22/20: Coin_2#30:Coin</Game/Maps Coin_2#35:Coin<Bag
+     of 1: Coin=2
+  by name alone: 9 of 40/22/20: Coin#23:Class GoldCoin#24:Class Default__Coin#26:Coin</Game/Maps Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag
+     of 3: Coin=5 Class=2 GoldCoin=2
+  by name alone, exactly: 9 of 40/22/20: Coin#23:Class GoldCoin#24:Class Default__Coin#26:Coin</Game/Maps Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag
+     of 3: Coin=5 Class=2 GoldCoin=2
+  without gold: 7 of 40/22/20: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin_2#35:Coin<Bag #39:Coin</Game/Maps
+     of 2: Coin=7 GoldCoin=2
+  without gold, no count: 7 of 40/22/20: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin_2#35:Coin<Bag #39:Coin</Game/Maps
+  without gold, two: 2 of 40/22/20, more: #39:Coin</Game/Maps Coin_2#35:Coin<Bag
+     of 2: Coin=7 GoldCoin=2
+  without goldcoin: 9 of 40/22/20: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag #39:Coin</Game/Maps
+     of 2: Coin=7 GoldCoin=2
+  everything: 3 of 40/22/20, more: /Script/CoreUObject#0:Package Hero#7:BP_Hero_C</Game/Map Dying#8:BP_Hero_C
+     of 6: Coin=7 Class=4 BP_Hero_C=3 Package=3 GoldCoin=2 Bag=1
+  nothing: 0 of 40/22/20:
+  none: 0 of 40/0/0, more:
+  gone: 0 of 40/0/0, cut short:)~~" },
+    { "names.one",
+      R"~~(
+  'Coin': Coin#23 | path Coin#23 | either Coin#23
+  'Coin_2': Coin_2#30 | path none | either Coin_2#30
+  'Coin_0': Coin_0#31 | path none | either Coin_0#31
+  'Coin_1': none | path none | either none
+  'Coin_': none | path none | either none
+  'Coi': none | path none | either none
+  'coin': none | path none | either none
+  'Part': Part#27 | path none | either Part#27
+  'Coin.Twin': Coin.Twin_1#33 | path none | either Coin.Twin_1#33
+  'Coin.Twin_1': Coin.Twin_1#33 | path none | either Coin.Twin_1#33
+  'Nothing': none | path none | either none
+  '': none | path none | either none
+  '/Game/Maps.Coin_2': none | path Coin_2#30 | either Coin_2#30
+  '/Game/Maps.Coin': none | path none | either none
+  '/Game/Other.Coin': none | path Coin#32 | either Coin#32
+  '/Game/Other.Coin_2': none | path none | either none
+  '/Game/Maps.Bag.Coin_2': none | path Coin_2#35 | either Coin_2#35
+  '/Game/Maps/Bag.Coin_2': none | path Coin_2#35 | either Coin_2#35
+  '/Game/Maps.Bag:Coin_2': none | path Coin_2#35 | either Coin_2#35
+  'Package /Game/Maps': none | path none | either none
+  '/Game/Maps': /Game/Maps#20 | path none | either /Game/Maps#20
+  'Coin /Game/Maps.Coin_2': none | path Coin_2#30 | either Coin_2#30
+  '/Game/None.Coin_2': none | path none | either none
+  '.': none | path none | either none
+  '/': none | path none | either none
+  gone: none cut none cut none cut; and nobody asks: none none)~~" },
+    { "names.outer",
+      R"~~(6 of 40/22/5: Default__Coin#26:Coin</Game/Maps Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Bag#34:Bag</Game/Maps Classless#38:</Game/Maps #39:Coin</Game/Maps
+  other: 2 of 40/22/2: Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other
+  at most 6: 6 of 40/22/5: Default__Coin#26:Coin</Game/Maps Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Bag#34:Bag</Game/Maps Classless#38:</Game/Maps #39:Coin</Game/Maps
+  at most 2: 2 of 40/22/2, more: Default__Coin#26:Coin</Game/Maps Coin_2#30:Coin</Game/Maps
+  at most 1: 1 of 40/22/1, more: Default__Coin#26:Coin</Game/Maps
+  at most 0: 1 of 40/22/1, more: Default__Coin#26:Coin</Game/Maps
+  at most -1: 1 of 40/22/1, more: Default__Coin#26:Coin</Game/Maps
+  nobody: 0 of 0/0/0:
+  gone: 0 of 40/0/0, cut short:)~~" },
+    { "names.search",
+      R"~~(
+  'coin': 10 of 40/22/20: Coin#23:Class GoldCoin#24:Class Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag
+    things only: 8 of 40/22/20: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin Coin_GEN#28:Coin<Bag Coin_2#30:Coin</Game/Maps Coin_0#31:Coin</Game/Maps Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other Coin_2#35:Coin<Bag
+  'COIN_2': 2 of 40/22/20: Coin_2#30:Coin</Game/Maps Coin_2#35:Coin<Bag
+    things only: 2 of 40/22/20: Coin_2#30:Coin</Game/Maps Coin_2#35:Coin<Bag
+  'coin gold': 3 of 40/22/20: GoldCoin#24:Class Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other
+    things only: 2 of 40/22/20: Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other
+  'gold twin': 1 of 40/22/20: Coin.Twin_1#33:GoldCoin</Game/Other
+    things only: 1 of 40/22/20: Coin.Twin_1#33:GoldCoin</Game/Other
+  '  gold   coin ': 3 of 40/22/20: GoldCoin#24:Class Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other
+    things only: 2 of 40/22/20: Coin#32:GoldCoin</Game/Other Coin.Twin_1#33:GoldCoin</Game/Other
+  'class': 5 of 40/22/20: Thing#22:Class Coin#23:Class GoldCoin#24:Class Bag#25:Class Classless#38:</Game/Maps
+    things only: 1 of 40/22/20: Classless#38:</Game/Maps
+  'nothing': 0 of 40/22/20:
+    things only: 0 of 40/22/20:
+  'package game': 2 of 40/22/20: /Game/Maps#20:Package /Game/Other#21:Package
+    things only: 0 of 40/22/20:
+  at most 2: 2 of 40/12/12, more: Default__Coin#26:Coin</Game/Maps Part#27:Coin<Default__Coin
+  at most 1: 1 of 40/11/11, more: Default__Coin#26:Coin</Game/Maps
+  at most 0: 0 of 40/0/0, more:
+  gone: 0 of 40/0/0, cut short:)~~" },
     { "native.align.1",
       R"~~(found 4 in 5 objects of 3 classes
     Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 16909060 of='nobody' at=<Bare+30> native guess='Int32'
@@ -2535,6 +2661,258 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(ok_via_level, 2 steps, 1 seen
     <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
     <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C)~~" },
+    { "picks.camera",
+      R"~~(
+ only the camera's:
+  'PlayerController'
+    invoke: DebugCameraOwned Cam#20 of MyCamera
+    exact first: DebugCameraOwned Cam#20 of MyCamera
+    state: Cam#20, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'PlayerController' -> objects of a subclass exist, but none live and no default object of its own
+    ! FindLiveInstanceOf 'PlayerController' -> <Cam> (Cam): only objects of or owned by a DebugCameraController were live
+    ! ResolveUserInstance 'PlayerController' -> <Cam> (Cam): only objects of or owned by a DebugCameraController were live
+  'DebugCameraController'
+    invoke: Live Cam#20 of MyCamera
+    exact first: Live Cam#20 of MyCamera
+    state: Cam#20, not a debug camera's: Cam#20
+  'MyCamera'
+    invoke: Live Cam#20 of MyCamera
+    exact first: Live Cam#20 of MyCamera
+    state: Cam#20, not a debug camera's: Cam#20
+  'HUD'
+    invoke: DebugCameraOwned CamHud#21 of HUD
+    exact first: DebugCameraOwned CamHud#21 of HUD
+    state: CamHud#21, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'HUD' -> objects of a subclass exist, but none live and no default object of its own
+    ! FindLiveInstanceOf 'HUD' -> <CamHud> (CamHud): only objects of or owned by a DebugCameraController were live
+    ! ResolveUserInstance 'HUD' -> <CamHud> (CamHud): only objects of or owned by a DebugCameraController were live
+  'CheatManager'
+    invoke: DebugCameraOwned CamCheat#22 of CheatManager
+    exact first: DebugCameraOwned CamCheat#22 of CheatManager
+    state: CamCheat#22, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'CheatManager' -> objects of a subclass exist, but none live and no default object of its own
+    ! FindLiveInstanceOf 'CheatManager' -> <CamCheat> (CamCheat): only objects of or owned by a DebugCameraController were live
+    ! ResolveUserInstance 'CheatManager' -> <CamCheat> (CamCheat): only objects of or owned by a DebugCameraController were live
+  'OddHUD'
+    invoke: Live Odd#25 of OddHUD
+    exact first: Live Odd#25 of OddHUD
+    state: Odd#25, not a debug camera's: Odd#25
+  'Actor'
+    invoke: DebugCameraOwned Cam#20 of MyCamera
+    exact first: DebugCameraOwned Cam#20 of MyCamera
+    state: Cam#20, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'Actor' -> objects of a subclass exist, but none live and no default object of its own
+    ! FindLiveInstanceOf 'Actor' -> <Cam> (Cam): only objects of or owned by a DebugCameraController were live
+    ! ResolveUserInstance 'Actor' -> <Cam> (Cam): only objects of or owned by a DebugCameraController were live
+ and the player's:
+  'PlayerController'
+    invoke: Live Player#26 of PlayerController
+    exact first: Live Player#26 of PlayerController
+    state: Cam#20, not a debug camera's: Player#26
+  'DebugCameraController'
+    invoke: Live Cam#20 of MyCamera
+    exact first: Live Cam#20 of MyCamera
+    state: Cam#20, not a debug camera's: Cam#20
+  'MyCamera'
+    invoke: Live Cam#20 of MyCamera
+    exact first: Live Cam#20 of MyCamera
+    state: Cam#20, not a debug camera's: Cam#20
+  'HUD'
+    invoke: Live PlayerHud#27 of HUD
+    exact first: Live PlayerHud#27 of HUD
+    state: CamHud#21, not a debug camera's: PlayerHud#27
+  'CheatManager'
+    invoke: Live PlayerCheat#28 of CheatManager
+    exact first: Live PlayerCheat#28 of CheatManager
+    state: CamCheat#22, not a debug camera's: PlayerCheat#28
+  'OddHUD'
+    invoke: Live Odd#25 of OddHUD
+    exact first: Live Odd#25 of OddHUD
+    state: Odd#25, not a debug camera's: Odd#25
+  'Actor'
+    invoke: Live Player#26 of PlayerController
+    exact first: Live Player#26 of PlayerController
+    state: Cam#20, not a debug camera's: Player#26
+ far up: 15 outers DebugCameraOwned Deep#29 of Deep; 16 outers DebugCameraOwned Deep#29 of Deep; 17 outers Live Deep#29 of Deep; 15 owners DebugCameraOwned Deep#29 of Deep; 16 owners DebugCameraOwned Deep#29 of Deep; 17 owners Live Deep#29 of Deep;
+ its own owner: Live Loop#29 of Loop
+ nobody's: Live Loop#29 of Loop
+ of something without a class: Live Loop#29 of Loop)~~" },
+    { "picks.less",
+      R"~~(
+ the coins are dying:
+  'Coin'
+    invoke: Live Coin#32 of GoldCoin
+    exact first: Live Coin#32 of GoldCoin
+    state: Coin#32, not a debug camera's: Coin#32
+  'Thing'
+    invoke: Live Coin#32 of GoldCoin
+    exact first: Live Coin#32 of GoldCoin
+    state: Coin#32, not a debug camera's: Coin#32
+  'Coi'
+    invoke: PartialLive Coin#32 of GoldCoin
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'Coi' -> not found (scanned=40)
+    ! FindLiveOrDefaultOf 'Coi' -> not found (scanned=40)
+    ! FindLiveInstanceOf 'Coi' -> not found (scanned=40)
+    ! ResolveUserInstance 'Coi' -> no class of that name has objects; matched as part of a class name: <Coin> (Coin, class GoldCoin) (passed over 3 destroyed)
+ the gold ones too:
+  'Coin'
+    invoke: ClassDefault Default__Coin#26 of Coin
+    exact first: ClassDefault Default__Coin#26 of Coin
+    state: Default__Coin#26, not a debug camera's: Default__Coin#26
+    ! FindLiveOrDefaultOf 'Coin' -> only its CDO: <Default__Coin> (passed over 5 destroyed)
+    ! FindLiveOrDefaultOf 'Coin' -> only its CDO: <Default__Coin> (passed over 5 destroyed)
+    ! FindLiveInstanceOf 'Coin' -> only its CDO: <Default__Coin> (passed over 5 destroyed)
+    ! ResolveUserInstance 'Coin' -> only its CDO: <Default__Coin> (passed over 5 destroyed)
+  'Thing'
+    invoke: None none
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'Thing' -> objects of a subclass exist, but none live and no default object of its own (passed over 5 destroyed)
+    ! FindLiveOrDefaultOf 'Thing' -> objects of a subclass exist, but none live and no default object of its own (passed over 5 destroyed)
+    ! FindLiveInstanceOf 'Thing' -> objects of a subclass exist, but none live and no default object of its own (passed over 5 destroyed)
+    ! ResolveUserInstance 'Thing' -> objects of a subclass exist, but none live and no default object of its own (passed over 5 destroyed)
+  'Coi'
+    invoke: PartialDefault Default__Coin#26 of Coin
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! ResolveUserInstance 'Coi' -> no class of that name has objects; matched as part of a class name: <Default__Coin> (Default__Coin, class Coin) (passed over 5 destroyed)
+ none is left:
+  'Coin'
+    invoke: ClassDefault Default__Coin#26 of Coin
+    exact first: ClassDefault Default__Coin#26 of Coin
+    state: Default__Coin#26, not a debug camera's: Default__Coin#26
+  'Thing'
+    invoke: None none
+    exact first: None none
+    state: none, not a debug camera's: none
+  'Coi'
+    invoke: PartialDefault Default__Coin#26 of Coin
+    exact first: None none
+    state: none, not a debug camera's: none
+ nor a default object:
+  'Coin'
+    invoke: None none
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'Coin' -> objects of a subclass exist, but none live and no default object of its own
+    ! FindLiveOrDefaultOf 'Coin' -> objects of a subclass exist, but none live and no default object of its own
+    ! FindLiveInstanceOf 'Coin' -> objects of a subclass exist, but none live and no default object of its own
+    ! ResolveUserInstance 'Coin' -> objects of a subclass exist, but none live and no default object of its own
+  'Thing'
+    invoke: None none
+    exact first: None none
+    state: none, not a debug camera's: none
+  'Coi'
+    invoke: PartialDefault Part#27 of Coin
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! ResolveUserInstance 'Coi' -> no class of that name has objects; matched as part of a class name: <Part> (Part, class Coin)
+ nor its parts:
+  'Coin'
+    invoke: None none
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'Coin' -> not found (scanned=40)
+    ! FindLiveOrDefaultOf 'Coin' -> not found (scanned=40)
+    ! FindLiveInstanceOf 'Coin' -> not found (scanned=40)
+    ! ResolveUserInstance 'Coin' -> not found (scanned=40)
+  'Thing'
+    invoke: None none
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'Thing' -> not found (scanned=40)
+    ! FindLiveOrDefaultOf 'Thing' -> not found (scanned=40)
+    ! FindLiveInstanceOf 'Thing' -> not found (scanned=40)
+    ! ResolveUserInstance 'Thing' -> not found (scanned=40)
+  'Coi'
+    invoke: None none
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! ResolveUserInstance 'Coi' -> not found (scanned=40))~~" },
+    { "picks.player",
+      R"~~(
+  none: None none
+  a camera with no player: None none
+  one with no player: NoPlayer Idle#21
+  another's: OtherPlayer Remote#23
+  a dying one of mine: OtherPlayer Remote#23
+  mine: LocalPlayer Mine#26
+  the camera is mine: LocalPlayer Cam#20
+  gone: Cancelled none)~~" },
+    { "picks.template",
+      R"~~(
+  default: class_default of <Default__Coin>
+  part: template of <Default__Coin>
+  blueprint: template of <Bag>
+  coin: no
+  nothing: no
+  default by name: class_default of <Default__Coin>
+  part of it: template of <Default__Coin>
+  default by flag: class_default of <Odd>
+  template of nobody: template
+  template of itself: template
+  15 under a default: template of <Default__Coin>
+  16 under a default: template of <Default__Coin>
+  17 under a default: no
+  in a ring: no
+  under what does not read: no)~~" },
+    { "picks.town",
+      R"~~(
+  'Thing'
+    invoke: Live Coin_2#30 of Coin
+    exact first: Live Coin_2#30 of Coin
+    state: Coin_2#30, not a debug camera's: Coin_2#30
+  'coin'
+    invoke: Live Coin_2#30 of Coin
+    exact first: Live Coin_2#30 of Coin
+    state: Coin_2#30, not a debug camera's: Coin_2#30
+  'GoldCoin'
+    invoke: Live Coin#32 of GoldCoin
+    exact first: Live Coin#32 of GoldCoin
+    state: Coin#32, not a debug camera's: Coin#32
+  'Bag'
+    invoke: Live Bag#34 of Bag
+    exact first: Live Bag#34 of Bag
+    state: Bag#34, not a debug camera's: Bag#34
+  'Coi'
+    invoke: PartialLive Coin_2#30 of Coin
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'Coi' -> not found (scanned=40)
+    ! FindLiveOrDefaultOf 'Coi' -> not found (scanned=40)
+    ! FindLiveInstanceOf 'Coi' -> not found (scanned=40)
+    ! ResolveUserInstance 'Coi' -> no class of that name has objects; matched as part of a class name: <Coin> (Coin_2, class Coin)
+  'old'
+    invoke: PartialLive Coin#32 of GoldCoin
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'old' -> not found (scanned=40)
+    ! FindLiveOrDefaultOf 'old' -> not found (scanned=40)
+    ! FindLiveInstanceOf 'old' -> not found (scanned=40)
+    ! ResolveUserInstance 'old' -> no class of that name has objects; matched as part of a class name: <Coin> (Coin, class GoldCoin)
+  'ag'
+    invoke: PartialLive /Script/CoreUObject#0 of Package
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'ag' -> not found (scanned=40)
+    ! FindLiveOrDefaultOf 'ag' -> not found (scanned=40)
+    ! FindLiveInstanceOf 'ag' -> not found (scanned=40)
+    ! ResolveUserInstance 'ag' -> no class of that name has objects; matched as part of a class name: </Script/CoreUObject> (/Script/CoreUObject, class Package)
+  'Nothing'
+    invoke: None none
+    exact first: None none
+    state: none, not a debug camera's: none
+    ! FindLiveOrDefaultOf 'Nothing' -> not found (scanned=40)
+    ! FindLiveOrDefaultOf 'Nothing' -> not found (scanned=40)
+    ! FindLiveInstanceOf 'Nothing' -> not found (scanned=40)
+    ! ResolveUserInstance 'Nothing' -> not found (scanned=40)
+  ''
+    invoke: None none of 0
+    exact first: None none of 0
+    state: none, not a debug camera's: none
+  gone: Cancelled none none)~~" },
     { "previews.child-before-own",
       R"~~(1 in 33 objects of 2 classes
     /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold> shows='500')~~" },

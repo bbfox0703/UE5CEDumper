@@ -301,12 +301,12 @@ int GetItemDetectProbes();
 
 // Search objects by partial name (case-insensitive), returns up to maxResults
 struct SearchResult {
-    uintptr_t addr;
-    int32_t   index;       // InternalIndex in GObjects
+    uintptr_t addr = 0;
+    int32_t   index = -1;  // InternalIndex in GObjects
     std::string name;
     std::string className;
     uintptr_t classAddr = 0;   // UClass* — key for find_functions_by_class
-    uintptr_t outer;
+    uintptr_t outer = 0;
 };
 
 // Search results with diagnostic counters for debugging

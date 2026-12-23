@@ -2213,9 +2213,260 @@ static void Items() {
     });
 }
 
+// ── an object by its name, its class, its path or its owner ──────────────────────────────────────────
+
+constexpr uint32_t kGone = 1u << 21;   // the pool's mark of a destroyed object on UE5
+static uintptr_t Put20(int slot, uintptr_t obj, int32_t number = 0, uint32_t flags = 0, uint32_t item = 0) {
+    Put<int32_t>(obj + Grimoire::OFF_UOBJECT_NAME + 4, number);
+    Put<uint32_t>(obj + Grimoire::OFF_UOBJECT_FLAGS, flags);
+    Slot(slot, obj, 0, item);
+    return obj;
+}
+// A game of two maps: classes above and below each other, their default objects, parts of those, and coins that share
+// a name but for its number.
+struct Town { uintptr_t maps, other, thing, coin, gold, bag, d, part, tpl, c0, c1, c2, twin, bagged, inner; };
+static Town MakeTown() {
+    Town t{};
+    t.maps = Put20(20, Obj(Meta("Package"), "/Game/Maps"));
+    t.other = Put20(21, Obj(Meta("Package"), "/Game/Other"));
+    t.thing = Put20(22, Class("Thing", 0x60));
+    t.coin = Put20(23, Class("Coin", 0x60, {}, t.thing));
+    t.gold = Put20(24, Class("GoldCoin", 0x60, {}, t.coin));
+    t.bag = Put20(25, Class("Bag", 0x60));
+    t.d = Put20(26, Obj(t.coin, "Default__Coin", t.maps), 0, 0x10);
+    t.part = Put20(27, Obj(t.coin, "Part", t.d));
+    t.tpl = Put20(28, Obj(t.coin, "Coin_GEN", t.bag), 0, 0x20);
+    t.c0 = Put20(30, Obj(t.coin, "Coin", t.maps), 3);
+    t.c1 = Put20(31, Obj(t.coin, "Coin", t.maps), 1);
+    t.c2 = Put20(32, Obj(t.gold, "Coin", t.other));
+    t.twin = Put20(33, Obj(t.gold, "Coin.Twin", t.other), 2);
+    t.bagged = Put20(34, Obj(t.bag, "Bag", t.maps));
+    t.inner = Put20(35, Obj(t.coin, "Coin", t.bagged), 3);
+    Slot(36, 0, 0);
+    Slot(37, Edge(0, 0x10, "torn"), 0);
+    { const uintptr_t odd = Obj(0, "Classless", t.maps); Put20(38, odd); }
+    { const uintptr_t odd = Obj(t.coin, "Odd", t.maps); Put<int32_t>(odd + Grimoire::OFF_UOBJECT_NAME, kNoText); Put20(39, odd); }
+    return t;
+}
+static std::string Which(uintptr_t obj) {
+    if (!obj) return "none";
+    for (int i = 0; i < Aura::GetCount(); ++i) if (Aura::GetByIndex(i) == obj) return Ubel::GetName(obj) + "#" + N(i);
+    return "not in the pool";
+}
+static std::string Set(const Aura::SearchResultSet& r) {
+    std::string s = N(static_cast<int64_t>(r.results.size())) + " of " + N(r.scanned) + "/" + N(r.nonNull) + "/" + N(r.named) + (r.truncated ? ", more" : "") + (r.aborted ? ", cut short" : "") + (r.templatesSkipped ? ", " + N(r.templatesSkipped) + " templates" : "") + ":";
+    for (const auto& x : r.results)
+        s += " " + x.name + "#" + N(x.index) + (Aura::GetByIndex(x.index) == x.addr ? "" : "(another)") + ":" + x.className + (x.classAddr && Ubel::GetName(x.classAddr) != x.className ? "(another)" : "") + (x.outer ? "<" + Ubel::GetName(x.outer) : "");
+    if (!r.classHistogram.empty()) { s += "\n     of " + N(r.classDistinct) + ":"; for (const auto& h : r.classHistogram) s += " " + h.first + "=" + N(h.second); }
+    return s;
+}
+static std::string Cut(const std::function<std::string()>& f) {   // the client has gone
+    Tot::g_perCommand.store(true);
+    const std::string s = f();
+    Tot::g_perCommand.store(false);
+    return s;
+}
+static void Names() {
+    blk("NAMES: an object by its name, its class, its path or its owner");
+    Row("names.one", F, [] {
+        MakeTown();
+        std::string s;
+        const auto say = [&](const char* q) {
+            bool a = false, b = false, c = false;
+            const std::string plain = Which(Aura::FindByName(q, &a)), path = Which(Aura::FindByFullName(q, &b)), either = Which(Aura::FindByNameOrPath(q, &c));
+            s += "\n  '" + std::string(q) + "': " + plain + " | path " + path + " | either " + either + (a || b || c ? " cut short" : "");
+        };
+        for (const char* q : { "Coin", "Coin_2", "Coin_0", "Coin_1", "Coin_", "Coi", "coin", "Part", "Coin.Twin", "Coin.Twin_1", "Nothing", "", "/Game/Maps.Coin_2", "/Game/Maps.Coin", "/Game/Other.Coin", "/Game/Other.Coin_2",
+                                "/Game/Maps.Bag.Coin_2", "/Game/Maps/Bag.Coin_2", "/Game/Maps.Bag:Coin_2", "Package /Game/Maps", "/Game/Maps", "Coin /Game/Maps.Coin_2", "/Game/None.Coin_2", ".", "/" }) say(q);
+        s += "\n  gone: " + Cut([&] { bool a = false; const std::string w = Which(Aura::FindByName("Coin", &a)); bool b = false; const std::string p = Which(Aura::FindByFullName("/Game/Maps.Coin_2", &b)); bool c = false; const std::string e = Which(Aura::FindByNameOrPath("/Game/Maps.Coin_2", &c)); return w + (a ? " cut " : " ") + p + (b ? " cut " : " ") + e + (c ? " cut" : "") + "; and nobody asks: " + Which(Aura::FindByName("Coin")) + " " + Which(Aura::FindByFullName("/Game/Maps.Coin_2")); });
+        return s;
+    });
+    Row("names.search", F, [] {
+        MakeTown();
+        std::string s;
+        for (const char* q : { "coin", "COIN_2", "coin gold", "gold twin", "  gold   coin ", "class", "nothing", "package game" }) {
+            s += "\n  '" + std::string(q) + "': " + Set(Aura::SearchByName(q, 100, false));
+            s += "\n    things only: " + Set(Aura::SearchByName(q, 100, true));
+        }
+        for (const int most : { 2, 1, 0 }) s += "\n  at most " + N(most) + ": " + Set(Aura::SearchByName("coin", most, true));
+        return s + "\n  gone: " + Cut([] { return Set(Aura::SearchByName("coin", 5)); });
+    });
+    Row("names.outer", F, [] {
+        const Town t = MakeTown();
+        std::string s = Set(Aura::FindObjectsWithOuter(t.maps)) + "\n  other: " + Set(Aura::FindObjectsWithOuter(t.other));
+        for (const int most : { 6, 2, 1, 0, -1 }) s += "\n  at most " + N(most) + ": " + Set(Aura::FindObjectsWithOuter(t.maps, most));
+        return s + "\n  nobody: " + Set(Aura::FindObjectsWithOuter(0)) + "\n  gone: " + Cut([&] { return Set(Aura::FindObjectsWithOuter(t.maps)); });
+    });
+    Row("names.instances", F, [] {
+        MakeTown();
+        std::string s;
+        struct Ask { const char* label; const char* cls; bool exact; int most; bool newest; const char* name; std::vector<std::string> without; bool count; bool live; };
+        const std::vector<Ask> asks = {
+            { "part of the name", "coin", false, 50, false, "", {}, false, false }, { "the whole name", "COIN", true, 50, false, "", {}, false, false }, { "newest", "coin", false, 50, true, "", {}, false, false },
+            { "two", "coin", false, 2, false, "", {}, false, false }, { "two newest", "coin", false, 2, true, "", {}, false, false }, { "two, all counted", "coin", false, 2, false, "", {}, true, false },
+            { "six, all counted", "coin", false, 6, false, "", {}, true, false }, { "eight, all counted", "coin", false, 8, false, "", {}, true, false }, { "live", "coin", false, 50, false, "", {}, true, true }, { "one live", "coin", false, 1, false, "", {}, false, true },
+            { "named", "coin", false, 50, false, "COIN_2", {}, true, false }, { "by name alone", "", false, 50, false, "coin", {}, true, false }, { "by name alone, exactly", "", true, 50, false, "coin", {}, true, false },
+            { "without gold", "coin", false, 50, false, "", { "GoldCoin" }, true, false }, { "without gold, no count", "coin", false, 50, false, "", { "GoldCoin", "None" }, false, false }, { "without gold, two", "coin", false, 2, true, "", { "GoldCoin" }, true, false },
+            { "without goldcoin", "coin", false, 50, false, "", { "goldcoin" }, true, false }, { "everything", "", false, 3, false, "", {}, true, false }, { "nothing", "nothing", false, 50, false, "", {}, true, false }, { "none", "coin", false, 0, false, "", {}, false, false },
+        };
+        for (const Ask& a : asks) s += "\n  " + std::string(a.label) + ": " + Set(Aura::FindInstancesByClass(a.cls, a.exact, a.most, a.newest, a.name, a.without, a.count, a.live));
+        return s + "\n  gone: " + Cut([] { return Set(Aura::FindInstancesByClass("coin")); });
+    });
+    Row("names.derived", F, [] {
+        const Town t = MakeTown();
+        std::string s;
+        const auto say = [&](const std::string& what, const std::function<Aura::SearchResultSet(int32_t*)>& f) {
+            int32_t total = -7;
+            const std::string counted = Set(f(&total)), plain = Set(f(nullptr));
+            s += "\n  " + what + ": " + counted + (total == -7 ? "" : " (" + N(total) + ")") + (plain != counted ? "\n    not counted: " + plain : "");
+        };
+        for (const char* q : { "THING", "coin", "GoldCoin", "Bag", "Package", "Coi", "" }) say(q, [&](int32_t* n) { return Aura::FindInstancesDerivedFrom(q, 50, 0, n); });
+        for (const int most : { 5, 4, 2, 0, -1 }) say("at most " + N(most), [&](int32_t* n) { return Aura::FindInstancesDerivedFrom("Thing", most, 0, n); });
+        say("in the map", [&](int32_t* n) { return Aura::FindInstancesDerivedFrom("Thing", 50, t.maps, n); });
+        say("one in the map", [&](int32_t* n) { return Aura::FindInstancesDerivedFrom("Thing", 1, t.maps, n); });
+        say("under a default", [&](int32_t* n) { return Aura::FindInstancesDerivedFrom("Thing", 50, t.d, n); });
+        say("in no level", [&](int32_t* n) { return Aura::FindActorsInLevel(0, 50, n); });
+        s += "\n  gone: " + Cut([] { return Set(Aura::FindInstancesDerivedFrom("Thing")); });
+        // A class that is its own parent, and a line of 70.
+        Put(t.thing + DynOff::USTRUCT_SUPER, t.thing);
+        say("a ring", [&](int32_t* n) { return Aura::FindInstancesDerivedFrom("Bag2", 50, 0, n); });
+        uintptr_t c = Class("Root", 0x60);
+        for (int i = 1; i < 70; ++i) { c = Class("Step" + N(i), 0x60, {}, c); if (i == 62 || i == 63 || i == 64) Put20(40 + i - 62, Obj(c, "At" + N(i))); }
+        say("far below", [&](int32_t* n) { return Aura::FindInstancesDerivedFrom("Root", 50, 0, n); });
+        return s;
+    });
+    Row("names.class-at", F, [] {
+        const Town t = MakeTown();
+        Put(t.coin + DynOff::UOBJECT_OUTER, t.maps);
+        std::string s;
+        for (const char* q : { "/Game/Maps.Coin", "/Game/Maps.Coin_2", "Coin", "/Game/Other.Coin", "" }) s += "\n  '" + std::string(q) + "': " + Which(Aura::FindClassByPath(q));
+        return s;
+    });
+}
+
+// ── the one object a class name stands for ───────────────────────────────────────────────────────────
+
+static std::string Pick(const Aura::UserInstance& u) {
+    static const char* const kinds[] = { "None", "Cancelled", "Live", "DebugCameraOwned", "ClassDefault", "PartialLive", "PartialDefault" };
+    return std::string(kinds[static_cast<int>(u.pick)]) + " " + Which(u.obj) + (u.cls ? " of " + Ubel::GetName(u.cls) + (u.cls == Ubel::GetClass(u.obj) ? "" : " (another)") : "") + (u.scanned == Aura::GetCount() ? "" : " of " + N(u.scanned));
+}
+static std::string Picks(const char* q) {
+    // The words of the log, once: the same question asked again must answer the same.
+    const size_t before = g_warns.size();
+    std::string s = "\n  '" + std::string(q) + "'\n    invoke: " + Pick(Aura::ResolveUserInstance(q)) + "\n    exact first: " + Pick(Aura::FindLiveInstanceOf(q))
+        + "\n    state: " + Which(Aura::FindLiveOrDefaultOf(q)) + ", not a debug camera's: " + Which(Aura::FindLiveOrDefaultOf(q, "DebugCameraController"));
+    for (size_t i = before; i < g_warns.size(); ++i) s += "\n    ! " + Tidy(g_warns[i]);
+    const size_t again = g_warns.size();
+    std::ignore = Aura::ResolveUserInstance(q); std::ignore = Aura::FindLiveInstanceOf(q); std::ignore = Aura::FindLiveOrDefaultOf(q); std::ignore = Aura::FindLiveOrDefaultOf(q, "DebugCameraController");
+    if (g_warns.size() != again) s += "\n    and said again";
+    return s;
+}
+static void PicksOf() {
+    blk("PICKS: the one object a class name stands for");
+    const auto forget = [] { Aura::s_lastPickAnswer.clear(); };
+    Row("picks.town", F, [&] {
+        forget(); MakeTown();
+        std::string s;
+        for (const char* q : { "Thing", "coin", "GoldCoin", "Bag", "Coi", "old", "ag", "Nothing", "" }) s += Picks(q);
+        return s + "\n  gone: " + Cut([] { return Pick(Aura::ResolveUserInstance("Coin")) + " " + Which(Aura::FindLiveOrDefaultOf("Coin")); });
+    });
+    // One kind of object after the other taken away, and what stands in for it.
+    Row("picks.less", F, [&] {
+        forget();
+        const Town t = MakeTown();
+        std::string s;
+        const auto say = [&](const char* what) { s += "\n " + std::string(what) + Picks("Coin") + Picks("Thing") + Picks("Coi"); };
+        for (const int i : { 30, 31, 35 }) Slot(i, Aura::GetByIndex(i), 0, kGone);
+        say("the coins are dying:");
+        for (const int i : { 32, 33 }) Slot(i, Aura::GetByIndex(i), 0, kGone);
+        say("the gold ones too:");
+        for (const int i : { 30, 31, 32, 33, 35 }) Slot(i, 0, 0);
+        say("none is left:");
+        Slot(26, 0, 0);
+        say("nor a default object:");
+        for (const int i : { 27, 28, 39 }) Slot(i, 0, 0);
+        say("nor its parts:");
+        std::ignore = t;
+        return s;
+    });
+    // What belongs to a debug camera: the thing itself, by outer, by owner; near and far.
+    Row("picks.camera", F, [&] {
+        forget();
+        const uintptr_t actor = Class("Actor", 0x80, { P("ObjectProperty", "Owner", 0x40, 8) }), pc = Class("PlayerController", 0x80, {}, actor), cam = Class("DebugCameraController", 0x80, {}, pc), fly = Class("MyCamera", 0x80, {}, cam), cheat = Class("CheatManager", 0x40), hud = Class("HUD", 0x80, {}, actor), odd = Class("OddHUD", 0x80, { P("IntProperty", "Owner", 0x40, 4) });
+        const uintptr_t c = Put20(20, Obj(fly, "Cam")), h = Put20(21, Obj(hud, "CamHud")), m = Put20(22, Obj(cheat, "CamCheat", c)), part = Put20(23, Obj(cheat, "CamExtension", m)), menu = Put20(24, Obj(hud, "CamMenu")), o = Put20(25, Obj(odd, "Odd"));
+        Put(h + 0x40, c); Put(menu + 0x40, h); Put(o + 0x40, c);
+        std::string s;
+        const auto say = [&](const char* what) { s += "\n " + std::string(what); for (const char* q : { "PlayerController", "DebugCameraController", "MyCamera", "HUD", "CheatManager", "OddHUD", "Actor" }) s += Picks(q); };
+        say("only the camera's:");
+        const uintptr_t p = Put20(26, Obj(pc, "Player")), ph = Put20(27, Obj(hud, "PlayerHud"));
+        Put20(28, Obj(cheat, "PlayerCheat", p));
+        Put(ph + 0x40, p);
+        say("and the player's:");
+        std::ignore = part;
+        // How far up an owner may be: 16 steps.
+        s += "\n far up:";
+        for (const bool outer : { true, false }) for (const int steps : { 15, 16, 17 }) {
+            uintptr_t top = c;
+            for (int i = 1; i < steps; ++i) { const uintptr_t n = Obj(outer ? cheat : hud, "Step", outer ? top : 0); if (!outer) Put(n + 0x40, top); top = n; }
+            const uintptr_t deep = Class("Deep", 0x80, {}, hud), d = Obj(deep, "Deep", outer ? top : 0);
+            if (!outer) Put(d + 0x40, top);
+            Slot(29, d, 0);
+            s += " " + N(steps) + (outer ? " outers " : " owners ") + Pick(Aura::ResolveUserInstance("Deep")) + ";";
+        }
+        // Rings, and links that do not read.
+        const uintptr_t deep = Class("Loop", 0x80, {}, hud), d = Obj(deep, "Loop");
+        Slot(29, d, 0);
+        Put(d + 0x40, d); Put(d + DynOff::UOBJECT_OUTER, d);
+        s += "\n its own owner: " + Pick(Aura::ResolveUserInstance("Loop"));
+        Put<uintptr_t>(d + 0x40, 0x10); Put<uintptr_t>(d + DynOff::UOBJECT_OUTER, 0x10);
+        s += "\n nobody's: " + Pick(Aura::ResolveUserInstance("Loop"));
+        const uintptr_t bare = Obj(0, "Bare");
+        Put(d + 0x40, bare); Put(d + DynOff::UOBJECT_OUTER, bare);
+        s += "\n of something without a class: " + Pick(Aura::ResolveUserInstance("Loop"));
+        return s;
+    });
+    Row("picks.template", F, [&] {   // what is a template, and whose
+        const Town t = MakeTown();
+        std::string s;
+        const auto say = [&](const char* what, uintptr_t obj) {
+            const Aura::TemplateInfo i = Aura::TemplateOf(obj);
+            Aura::TemplateOuterMemo memo;
+            const Aura::TemplateInfo j = Aura::TemplateOf(obj, memo), k = Aura::TemplateOf(obj, memo);
+            s += "\n  " + std::string(what) + ": " + (i.kind == Aura::TemplateKind::None ? "no" : Aura::TemplateKindWire(i.kind)) + (i.owner ? " of " + At(i.owner) : "") + (j.kind == i.kind && k.kind == i.kind && j.owner == i.owner && k.owner == i.owner ? "" : " or not");
+        };
+        say("default", t.d); say("part", t.part); say("blueprint", t.tpl); say("coin", t.c0); say("nothing", 0);
+        Put<uint32_t>(t.d + 8, 0); say("default by name", t.d); say("part of it", t.part);
+        const uintptr_t flagged = Obj(t.coin, "Odd", t.maps); Put<uint32_t>(flagged + 8, 0x10); say("default by flag", flagged);
+        const uintptr_t lone = Obj(t.coin, "Lone"); Put<uint32_t>(lone + 8, 0x20); say("template of nobody", lone);
+        Put(lone + DynOff::UOBJECT_OUTER, lone); say("template of itself", lone);
+        for (const int steps : { 15, 16, 17 }) { uintptr_t o = t.d; for (int i = 1; i < steps; ++i) o = Obj(t.bag, "Step", o); say((N(steps) + " under a default").c_str(), Obj(t.coin, "Deep", o)); }
+        { const uintptr_t a = Obj(t.bag, "A"); Put(a + DynOff::UOBJECT_OUTER, a); say("in a ring", Obj(t.coin, "Deep", a)); }
+        say("under what does not read", Obj(t.coin, "Deep", 0x10));
+        return s;
+    });
+    // The player's own controller, when no chain leads to it.
+    Row("picks.player", F, [&] {
+        const uintptr_t actor = Class("Actor", 0x80), pc = Class("PlayerController", 0x80, { P("ObjectProperty", "Player", 0x40, 8) }, actor), cam = Class("DebugCameraController", 0x80, {}, pc), local = Class("LocalPlayer", 0x40), net = Class("NetConnection", 0x40);
+        const uintptr_t me = Obj(Class("MyLocalPlayer", 0x40, {}, local), "Me"), you = Obj(net, "You");
+        static const char* const kinds[] = { "None", "Cancelled", "LocalPlayer", "OtherPlayer", "NoPlayer" };
+        std::string s;
+        const auto say = [&](const char* what) { const auto r = Aura::ScanForLocalPlayerController(); s += "\n  " + std::string(what) + ": " + kinds[static_cast<int>(r.pick)] + " " + Which(r.pc); };
+        say("none");
+        const uintptr_t c = Put20(20, Obj(cam, "Cam")); say("a camera with no player");
+        const uintptr_t idle = Put20(21, Obj(pc, "Idle")); Put20(22, Obj(pc, "Idle2")); say("one with no player");
+        const uintptr_t far1 = Put20(23, Obj(pc, "Remote")); Put(far1 + 0x40, you); const uintptr_t far2 = Put20(24, Obj(pc, "Remote2")); Put(far2 + 0x40, you); say("another's");
+        const uintptr_t old = Put20(25, Obj(pc, "Old"), 0, 0, kGone); Put(old + 0x40, me); say("a dying one of mine");
+        const uintptr_t mine = Put20(26, Obj(pc, "Mine")); Put(mine + 0x40, me); say("mine");
+        Put(c + 0x40, me); say("the camera is mine");
+        s += "\n  gone: " + Cut([&] { const auto r = Aura::ScanForLocalPlayerController(); return std::string(kinds[static_cast<int>(r.pick)]) + " " + Which(r.pc); });
+        std::ignore = idle;
+        return s;
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References }, { "containers", Containers }, { "addresses", Addresses },
-                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "groups", Groups }, { "next", Next }, { "refined", Refined }, { "threads", Threads }, { "items", Items } };
+                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "names", Names }, { "picks", PicksOf }, { "groups", Groups }, { "next", Next }, { "refined", Refined }, { "threads", Threads }, { "items", Items } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

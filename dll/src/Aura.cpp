@@ -1941,6 +1941,7 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
 
         SearchResult sr;
         sr.addr = obj;
+        sr.index = i;
         sr.name = objName;
         sr.className = clsName;
         sr.classAddr = cls;
