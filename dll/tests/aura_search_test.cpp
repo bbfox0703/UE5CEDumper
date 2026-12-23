@@ -2186,6 +2186,80 @@ static void Held() {
         for (const bool deep : { false, true }) { Search q; q.st = ScanType::Between; q.text = "4242"; q.text2 = "4243"; q.deep = deep; s += "\n  " + Found(q); }
         return s + "\n  together: " + Together({ { { "4242", "" }, { "4243", "" } } }) + "\n  " + Taken();
     });
+    // Values further in: past an optional in an optional, and an optional in an element of an array; each optional is let
+    // go in turn, and the array's buffer moves. BP_Rack_C { TOptional<{ TOptional<{ TMap<int64, FItem>; TArray<int> }> }>;
+    // TArray<{ TOptional<{ TArray<int>, TArray<FItem> }> }> }, FItem { int Count; four bytes no property names }.
+    struct Rack { uintptr_t obj, slots; std::vector<std::pair<const char*, uintptr_t>> flags; };
+    const auto rack = [](int slot, int32_t shift) {
+        const auto of = [](const char* type, const char* name, int32_t off, int32_t size, uintptr_t s) { return P(type, name, off, size, P("StructProperty", name, 0, size > 16 ? size - 8 : size, s)); };
+        const uintptr_t item = Struct("Item", 8, 4, { P("IntProperty", "Count", 0, 4) });
+        const auto list = [](const char* name, int32_t off, uintptr_t in) { return P("ArrayProperty", name, off, 16, in); };
+        const auto numbers = [&](int32_t off) { return list("Numbers", off, P("IntProperty", "Numbers", 0, 4)); };
+        const auto items = [&](int32_t off) { return list("Items", off, P("StructProperty", "Items", 0, 8, item)); };
+        const uintptr_t inner = Struct("Inner", 96, 8, { P("MapProperty", "ByNumber", 0, 80, P("Int64Property", "ByNumber_Key", 0, 8), P("StructProperty", "ByNumber", 0, 8, item)), numbers(80) });
+        const uintptr_t outer = Struct("Outer", 104, 8, { of("OptionalProperty", "In", 0, 104, inner) });
+        const uintptr_t bag = Struct("Bag", 32, 8, { numbers(0), items(16) });
+        const uintptr_t place = Struct("Place", 40, 8, { of("OptionalProperty", "Bag", 0, 40, bag) });
+        const uintptr_t o = Obj(Class("BP_Rack_C", 0x130, { of("OptionalProperty", "Out", 0x30 + shift, 112, outer), list("Places", 0xB0 + shift, P("StructProperty", "Places", 0, 40, place)), of("OptionalProperty", "Bag", 0xC8 + shift, 40, bag) }), "Rack", 0, 0x130);
+        const uintptr_t at = o + 0x30 + static_cast<uintptr_t>(shift), map = Data(48), n1 = Data(8), places = Data(80), n2 = Data(8), i2 = Data(16), n3 = Data(8), i3 = Data(16);
+        for (const uintptr_t v : { map + 24 + 8, map + 24 + 12, n1 + 4, n2 + 4, i2 + 8, i2 + 12, n3 + 4, i3 + 8, i3 + 12 }) Put<int32_t>(v, 4242);
+        Sparse(at, map, 2); Head(at + 80, n1, 2, 2);
+        Head(at + 0x80, places, 2, 2); Head(places + 40, n2, 2, 2); Head(places + 56, i2, 2, 2);
+        Head(at + 0x98, n3, 2, 2); Head(at + 0xA8, i3, 2, 2);
+        Rack r{ o, places, { { "Out", at + 104 }, { "Out.In", at + 96 }, { "Places[1].Bag", places + 40 + 32 }, { "Bag", at + 0xB8 } } };
+        for (const auto& f : r.flags) B(f.second)[0] = 1;
+        Slot(slot, o, 0);
+        return r;
+    };
+    const auto each = [&](const std::function<std::string(const Rack&, const std::function<void()>&)>& look) {
+        std::string s;
+        for (size_t i = 0; i < 5; ++i) {
+            const Rack r = rack(20, 0);
+            s += std::string("\n  ") + (i < 4 ? std::string("without ") + r.flags[i].first : "after the array moved") + ": ";
+            s += look(r, [&] {
+                if (i < 4) { B(r.flags[i].second)[0] = 0; return; }
+                const uintptr_t to = Data(80);
+                memcpy(B(to), B(r.slots), 80); memset(B(r.slots), 0, 80);
+                Put(r.obj + 0xB0, to);
+            });
+        }
+        return s;
+    };
+    for (const bool native : { false, true })
+        Row(std::string("held.further") + (native ? ".native" : ""), F, [&] {
+            return each([&](const Rack&, const std::function<void()>& change) {
+                Search q; q.dt = DataType::Int32; q.text = "4242"; q.deep = true; q.native = native;
+                auto r = Look(q);
+                std::string s = Shown(r, q.dt);
+                change();
+                q.st = ScanType::Unchanged;
+                return s + Again(r, q);
+            });
+        });
+    Row("held.further.group", F, [&] {
+        return each([&](const Rack& k, const std::function<void()>& change) {
+            for (const uintptr_t at : { k.obj + 0x80, k.slots + 40, k.obj + 0xC8 }) { uintptr_t d = 0; memcpy(&d, B(at), 8); Put<int32_t>(d, 17); }
+            Group q{ { { "17", "" }, { "4242", "" } } }; q.deep = true;
+            auto r = Seek(q);
+            std::string s = Shown(r);
+            change();
+            const auto st = Aura::RefineGroupCandidates(Slots({ { "", "", ScanType::Unchanged }, { "", "", ScanType::Unchanged } }), r.candidates, r.descriptors, r.instances);
+            r.stats.scannedObjects = st.scannedObjects;
+            return s + "\n  then " + Shown(r);
+        });
+    });
+    // Two classes of one short name with the flags in other places: each is looked at again by its own.
+    for (const bool native : { false, true })
+        Row(std::string("held.of-one-name") + (native ? ".native" : ""), F, [&] {
+            const Rack a = rack(20, 0), b = rack(21, 8);
+            for (const Rack* r : { &a, &b }) B(r->flags[2].second)[0] = 0;
+            Search q; q.dt = DataType::Int32; q.text = "4242"; q.deep = true; q.native = native;
+            auto r = Look(q);
+            std::string s = Shown(r, q.dt);
+            for (const int i : { 0, 3 }) B(b.flags[static_cast<size_t>(i)].second)[0] = 0;
+            q.st = ScanType::Unchanged;
+            return s + Again(r, q);
+        });
     Row("held.snapshot", F, [] {
         const Kits k = Packed();
         std::string s = Taken();

@@ -2141,6 +2141,241 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
   one by one: found 1 in 5 objects of 1 classes
     Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4)~~" },
+    { "held.further",
+      R"~~(
+  without Out: found 6 in 5 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#2+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#1+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#4+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#5+8> mask=0
+  then found 4 in 6 objects of 1 classes
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#4+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#5+8> mask=0
+  without Out.In: found 6 in 5 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#9+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#8+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#11+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#12+8> mask=0
+  then found 4 in 6 objects of 1 classes
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#11+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#12+8> mask=0
+  without Places[1].Bag: found 6 in 5 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#16+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#20+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#21+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#15+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#18+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#19+8> mask=0
+  then found 4 in 6 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#16+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#20+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#21+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#15+20> mask=0
+  without Bag: found 6 in 5 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#23+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#27+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#28+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#22+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#25+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#26+8> mask=0
+  then found 4 in 6 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#23+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#22+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#25+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#26+8> mask=0
+  after the array moved: found 6 in 5 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#35+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#29+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#32+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#33+8> mask=0
+  then found 6 in 6 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#35+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#29+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#32+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#33+8> mask=0)~~" },
+    { "held.further.group",
+      R"~~(
+  without Out: 3 in 5 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Out.In.Numbers[0]:IntProperty@0=11000000 at=<#2> anchor=2 num=2
+      - BP_Rack_C.Out.In.Numbers[1]:IntProperty@0=92100000 at=<#2+4> anchor=2 num=2
+    Rack#20
+      - BP_Rack_C.Places[1].Bag.Numbers[0]:IntProperty@0=11000000 at=<#4> anchor=4 num=2
+      - BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0=92100000 at=<#4+4> anchor=4 num=2
+    Rack#20
+      - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#6> anchor=2 num=2
+      - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#6+4> anchor=2 num=2
+  then 2 in 2 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Places[1].Bag.Numbers[0]:IntProperty@0=11000000 at=<#4> anchor=4 num=2
+      - BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0=92100000 at=<#4+4> anchor=4 num=2
+    Rack#20
+      - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#6> anchor=2 num=2
+      - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#6+4> anchor=2 num=2
+  without Out.In: 3 in 5 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Out.In.Numbers[0]:IntProperty@0=11000000 at=<#9> anchor=2 num=2
+      - BP_Rack_C.Out.In.Numbers[1]:IntProperty@0=92100000 at=<#9+4> anchor=2 num=2
+    Rack#20
+      - BP_Rack_C.Places[1].Bag.Numbers[0]:IntProperty@0=11000000 at=<#11> anchor=4 num=2
+      - BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0=92100000 at=<#11+4> anchor=4 num=2
+    Rack#20
+      - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#13> anchor=2 num=2
+      - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#13+4> anchor=2 num=2
+  then 2 in 2 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Places[1].Bag.Numbers[0]:IntProperty@0=11000000 at=<#11> anchor=4 num=2
+      - BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0=92100000 at=<#11+4> anchor=4 num=2
+    Rack#20
+      - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#13> anchor=2 num=2
+      - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#13+4> anchor=2 num=2
+  without Places[1].Bag: 3 in 5 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Out.In.Numbers[0]:IntProperty@0=11000000 at=<#16> anchor=2 num=2
+      - BP_Rack_C.Out.In.Numbers[1]:IntProperty@0=92100000 at=<#16+4> anchor=2 num=2
+    Rack#20
+      - BP_Rack_C.Places[1].Bag.Numbers[0]:IntProperty@0=11000000 at=<#18> anchor=4 num=2
+      - BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0=92100000 at=<#18+4> anchor=4 num=2
+    Rack#20
+      - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#20> anchor=2 num=2
+      - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#20+4> anchor=2 num=2
+  then 2 in 2 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Out.In.Numbers[0]:IntProperty@0=11000000 at=<#16> anchor=2 num=2
+      - BP_Rack_C.Out.In.Numbers[1]:IntProperty@0=92100000 at=<#16+4> anchor=2 num=2
+    Rack#20
+      - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#20> anchor=2 num=2
+      - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#20+4> anchor=2 num=2
+  without Bag: 3 in 5 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Out.In.Numbers[0]:IntProperty@0=11000000 at=<#23> anchor=2 num=2
+      - BP_Rack_C.Out.In.Numbers[1]:IntProperty@0=92100000 at=<#23+4> anchor=2 num=2
+    Rack#20
+      - BP_Rack_C.Places[1].Bag.Numbers[0]:IntProperty@0=11000000 at=<#25> anchor=4 num=2
+      - BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0=92100000 at=<#25+4> anchor=4 num=2
+    Rack#20
+      - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#27> anchor=2 num=2
+      - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#27+4> anchor=2 num=2
+  then 2 in 2 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Out.In.Numbers[0]:IntProperty@0=11000000 at=<#23> anchor=2 num=2
+      - BP_Rack_C.Out.In.Numbers[1]:IntProperty@0=92100000 at=<#23+4> anchor=2 num=2
+    Rack#20
+      - BP_Rack_C.Places[1].Bag.Numbers[0]:IntProperty@0=11000000 at=<#25> anchor=4 num=2
+      - BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0=92100000 at=<#25+4> anchor=4 num=2
+  after the array moved: 3 in 5 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Out.In.Numbers[0]:IntProperty@0=11000000 at=<#30> anchor=2 num=2
+      - BP_Rack_C.Out.In.Numbers[1]:IntProperty@0=92100000 at=<#30+4> anchor=2 num=2
+    Rack#20
+      - BP_Rack_C.Places[1].Bag.Numbers[0]:IntProperty@0=11000000 at=<#32> anchor=4 num=2
+      - BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0=92100000 at=<#32+4> anchor=4 num=2
+    Rack#20
+      - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#34> anchor=2 num=2
+      - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#34+4> anchor=2 num=2
+  then 3 in 3 objects of 3 classes
+    Rack#20
+      - BP_Rack_C.Out.In.Numbers[0]:IntProperty@0=11000000 at=<#30> anchor=2 num=2
+      - BP_Rack_C.Out.In.Numbers[1]:IntProperty@0=92100000 at=<#30+4> anchor=2 num=2
+    Rack#20
+      - BP_Rack_C.Places[1].Bag.Numbers[0]:IntProperty@0=11000000 at=<#32> anchor=4 num=2
+      - BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0=92100000 at=<#32+4> anchor=4 num=2
+    Rack#20
+      - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#34> anchor=2 num=2
+      - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#34+4> anchor=2 num=2)~~" },
+    { "held.further.native",
+      R"~~(
+  without Out: found 8 in 5 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#2+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#1+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#4+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#5+8> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#1+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#7+C> native guess='Int32'
+  then found 5 in 8 objects of 3 classes
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#4+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#5+8> mask=0
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#7+C> native guess='Int32'
+  without Out.In: found 8 in 5 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#9+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#8+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#11+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#12+8> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#8+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#14+C> native guess='Int32'
+  then found 5 in 8 objects of 3 classes
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#11+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#12+8> mask=0
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#14+C> native guess='Int32'
+  without Places[1].Bag: found 8 in 5 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#16+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#20+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#21+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#15+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#18+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#19+8> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#15+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#21+C> native guess='Int32'
+  then found 6 in 8 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#16+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#20+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#21+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#15+20> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#15+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#21+C> native guess='Int32'
+  without Bag: found 8 in 5 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#23+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#27+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#28+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#22+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#25+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#26+8> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#22+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#28+C> native guess='Int32'
+  then found 5 in 8 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#23+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#22+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#25+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#26+8> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#22+24> native guess='Int32'
+  after the array moved: found 8 in 5 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#35+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#29+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#32+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#33+8> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#29+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#35+C> native guess='Int32'
+  then found 8 in 8 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#35+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#29+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#32+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#33+8> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#29+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#35+C> native guess='Int32')~~" },
     { "held.group",
       R"~~(1 in 5 objects of 3 classes
     Packed#20
@@ -2391,6 +2626,42 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#2+3C> num=2 anchor=2 stride=56 intra=4 mask=0
     Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#2+44> num=2 anchor=2 stride=56 intra=12
     Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#3+8> mask=0)~~" },
+    { "held.of-one-name",
+      R"~~(found 8 in 6 objects of 2 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#2+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#1+20> mask=0
+    Rack#21 BP_Rack_C.Out.In.Numbers[1]:IntProperty@136 = 4242 at=<#9+4> num=2 anchor=2 stride=4
+    Rack#21 BP_Rack_C.Bag.Numbers[1]:IntProperty@208 = 4242 at=<#13+4> num=2 anchor=2 stride=4
+    Rack#21 BP_Rack_C.Bag.Items[1].Count:IntProperty@224 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
+    Rack#21 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#8+20> mask=0
+  then found 4 in 8 objects of 2 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#2+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#1+20> mask=0)~~" },
+    { "held.of-one-name.native",
+      R"~~(found 12 in 6 objects of 4 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#2+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#1+20> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#1+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#7+C> native guess='Int32'
+    Rack#21 BP_Rack_C.Out.In.Numbers[1]:IntProperty@136 = 4242 at=<#9+4> num=2 anchor=2 stride=4
+    Rack#21 BP_Rack_C.Bag.Numbers[1]:IntProperty@208 = 4242 at=<#13+4> num=2 anchor=2 stride=4
+    Rack#21 BP_Rack_C.Bag.Items[1].Count:IntProperty@224 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
+    Rack#21 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#8+20> mask=0
+    Rack#21 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#8+24> native guess='Int32'
+    Rack#21 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#14+C> native guess='Int32'
+  then found 6 in 12 objects of 4 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#2+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#1+20> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#1+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#7+C> native guess='Int32')~~" },
     { "held.snapshot",
       R"~~(took 21 of 21
     #20 BP_Packed_C Packed in  /Packed at=<Packed>
