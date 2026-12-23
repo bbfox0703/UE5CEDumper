@@ -3260,7 +3260,14 @@ struct WalkLeafLimits {
     // diff stays consistent, unlike a wall-clock deadline.
     int64_t maxTotalElems = 0;
     std::function<bool()> aborted;   // cancel + wall-clock backstop poll (may be null)
+    // Structs that are one value to the visitor (a vector scan's Radar::VectorStructNames), by name: each is a leaf of
+    // type StructProperty and its own size, and its members are not visited. Null = every struct is gone into.
+    const std::vector<std::string>* wholeStructs = nullptr;
 };
+
+static bool IsWholeStruct(const std::vector<std::string>* names, const std::string& name) {
+    return names && std::find(names->begin(), names->end(), name) != names->end();
+}
 
 // True for a scalar leaf field (not a container / struct / optional — those are
 // recursed). Such fields are emitted as leaves; the visitor filters by type.
@@ -3287,6 +3294,7 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
                                    int depth, int structDepth,
                                    const ContainerLeafVisitor& visit,
                                    bool inOptional = false,
+                                   const std::vector<std::string>* wholeStructs = nullptr,
                                    bool pastFirst = false, int32_t* pastLeft = nullptr) {
     constexpr int kMaxStructDepth = 4;
     if (structDepth > kMaxStructDepth || !structAddr) return;
@@ -3298,7 +3306,8 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
         const bool past = pastFirst || pl.Past();
         if (past && *pastLeft <= 0) continue;
         std::string leafName = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
-        if (IsScalarLeafType(f.TypeName)) {
+        if (IsScalarLeafType(f.TypeName)
+            || (f.TypeName == "StructProperty" && IsWholeStruct(wholeStructs, f.structType))) {
             ContainerLeaf lf{ arrayPath, elemIndex, elemStructAddr, elemBaseAddr,
                               leafName, base + pl.offset, f.TypeName, f.Size, f.boolFieldMask,
                               kind, anchor, depth, inOptional, past };
@@ -3309,7 +3318,7 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
             if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested)
                 EmitStructDirectLeaves(nested, base + pl.offset, arrayPath, elemIndex,
                                        elemStructAddr, elemBaseAddr, leafName, kind, anchor,
-                                       depth, structDepth + 1, visit, inOptional, past, pastLeft);
+                                       depth, structDepth + 1, visit, inOptional, wholeStructs, past, pastLeft);
         }
     }
 }
@@ -3371,7 +3380,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
         // Sides to handle: Array/Set element; Map value (+ key). For a struct
         // side recurse + emit its direct leaves; for a leaf side the element IS
         // the value.
-        struct Side { uintptr_t structAddr; int32_t regionOff; const char* tag; };
+        struct Side { uintptr_t structAddr; int32_t regionOff; const char* tag; int32_t wholeSize = 0; };
         Side sides[2];
         int nSides = 0;
         if (cfe.kind == ContainerKind::Map) {
@@ -3380,6 +3389,10 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
         } else {
             sides[nSides++] = { cfe.elemStruct, 0, "" };
         }
+        if (lim.wholeStructs)
+            for (int s = 0; s < nSides; ++s)
+                if (sides[s].structAddr && IsWholeStruct(lim.wholeStructs, Ubel::GetName(sides[s].structAddr)))
+                    sides[s].wholeSize = Ubel::WalkClassEx(sides[s].structAddr).PropertiesSize;
 
         const int32_t probe = slots < lim.maxElems ? slots : lim.maxElems;
         for (int32_t e = 0; e < probe; ++e) {
@@ -3399,9 +3412,17 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     std::string sidePath = containerPath;
                     if (cfe.kind == ContainerKind::Map && nSides > 1) sidePath += sides[s].tag;
                     uintptr_t elemBase = slotBase + sides[s].regionOff;
+                    if (sides[s].wholeSize > 0) {
+                        // Named as a scalar side is: a map's always by its side.
+                        const std::string empty, type = "StructProperty";
+                        const std::string wholePath = containerPath + sides[s].tag;
+                        visit(ContainerLeaf{ wholePath, e, 0, slotBase, empty, elemBase, type, sides[s].wholeSize, 0xFF,
+                                             cfe.kind, leafAnchor, depth + 1, inOptional });
+                        continue;
+                    }
                     EmitStructDirectLeaves(sides[s].structAddr, elemBase, sidePath, e,
                                            sides[s].structAddr, elemBase, "", cfe.kind,
-                                           leafAnchor, depth + 1, 0, visit, inOptional);
+                                           leafAnchor, depth + 1, 0, visit, inOptional, lim.wholeStructs);
                     WalkContainerLeaves(elemBase, sides[s].structAddr,
                                         sidePath + "[" + std::to_string(e) + "]", depth + 1, lim, visit, visited, inOptional);
                 } else if (s == 0 && cfe.kind != ContainerKind::Map
@@ -8257,10 +8278,8 @@ ValueScanResult ScanForValue(
             const bool past = pastFirst || pl.Past();
             if (past && pastCount >= kMaxPastFirst) { fieldCapHit = true; continue; }
             if (pl.count > Ubel::kMaxFixedPlaces) longArray = true;
-            bool accepted = false;
-            for (const auto& t : acceptedTypes) {
-                if (f.TypeName == t) { accepted = true; break; }
-            }
+            const bool accepted = ContainerInnerAccepted(f.TypeName, f.structType, acceptedTypes, acceptedStructNames)
+                && (acceptedStructNames.empty() || Radar::IsSupportedVectorWidth(f.Size));
             if (accepted) {
                 ScanField sf;
                 sf.offset           = arrayFieldOffset;        // TArray header within the object
@@ -8272,6 +8291,7 @@ ValueScanResult ScanForValue(
                 sf.elemStride       = elemStride;
                 sf.structInnerOffset = elemRelOffset + pl.offset;
                 sf.elemTypeName     = f.TypeName;              // descriptor type + multiResolve
+                sf.vectorWidth      = acceptedStructNames.empty() ? 0 : f.Size;
                 out.push_back(std::move(sf));
                 if (past) ++pastCount;
                 continue;
@@ -8422,9 +8442,8 @@ ValueScanResult ScanForValue(
 
                 // TArray<FStruct>: descend into the element struct's leaf fields
                 // so a value inside an element (SaveSlotList[1].GP) is found by
-                // value. Non-vector scans only (vectors want whole-struct matches,
-                // handled by the inner-name check above).
-                if (acceptedStructNames.empty() && f.innerType == "StructProperty") {
+                // value. An array of the vectors a scan is for was taken above.
+                if (f.innerType == "StructProperty") {
                     uintptr_t innerStruct = Ubel::GetContainerInnerStructAddr(f.Address);
                     int32_t   stride      = Ubel::GetArrayInnerElemSize(f.Address);
                     if (innerStruct && stride > 0) {
@@ -8601,13 +8620,9 @@ ValueScanResult ScanForValue(
             // optional's wrapped struct for nested leaves is intentionally not
             // recursed here.
             //
-            // For vector data types, skip recursion -- we only want
-            // leaves whose own type IS the vector struct, not nested
-            // structs that happen to contain a vector. This matches the
-            // CE-style cheat workflow (find an FVector at a known
-            // location, not all FVectors-anywhere-inside).
-            if (acceptedStructNames.empty()
-                && f.TypeName == "StructProperty" && f.Address) {
+            // A vector scan goes in as well: a struct that is a vector was taken above, and one that holds a vector
+            // (ReplicatedMovement.Location) has it as a member. [VECTOR-IN-STRUCT-NOT-SCANNED-2026-12-23]
+            if (f.TypeName == "StructProperty" && f.Address) {
                 uintptr_t nested = 0;
                 if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
                     std::string childPrefix = namePrefix.empty()
@@ -8703,12 +8718,12 @@ ValueScanResult ScanForValue(
         for (const auto& cfe : GetClassContainers(classAddr)) {
             uintptr_t es = cfe.elemStruct ? cfe.elemStruct
                          : cfe.valueStruct ? cfe.valueStruct : cfe.keyStruct;
-            if (es && !GetClassContainers(es).empty()) { sci.needsDeepWalk = !isVector; break; }   // that walk yields no vectors
+            if (es && !GetClassContainers(es).empty()) { sci.needsDeepWalk = true; break; }
         }
         // Opt-in "Deep": force the recursive container pass on every class (not just
         // the auto-detected struct-element-container nesting), so a value buried in
         // a container the heuristic doesn't flag is still reached.
-        if (deep && !isVector && !GetClassContainers(classAddr).empty()) sci.needsDeepWalk = true;
+        if (deep && !GetClassContainers(classAddr).empty()) sci.needsDeepWalk = true;
 
         // Native-C: this class's unmanaged holes, once. The window ends where the reflected region does.
         if (nativeEligible) {
@@ -9043,11 +9058,10 @@ ValueScanResult ScanForValue(
         // recursive WalkContainerLeaves at container depth >= 2 (the static
         // StructArrayInner path covers depth 1; the TArray<leaf> branch covers
         // top-level leaf-containers), build a per-path descriptor and emit a
-        // candidate if the value matches. Vectors are skipped (the walker emits
-        // scalar leaves, not whole vector structs).
+        // candidate if the value matches. A vector is a leaf of its own there (WalkLeafLimits::wholeStructs).
         auto ensureDeepDescriptor = [&](const std::string& displayName,
                                         const std::string& fieldType,
-                                        uint8_t boolMask) -> uint32_t {
+                                        uint8_t boolMask, int32_t vectorWidth = 0) -> uint32_t {
             std::string key = sci->className; key += '\x01'; key += displayName;
             auto it = deepDescriptors.find(key);
             if (it != deepDescriptors.end()) return it->second;
@@ -9062,6 +9076,7 @@ ValueScanResult ScanForValue(
                                                  // whole-byte mask compares all of them.
                                                  // Struct-sided Set/Map leaves reach
                                                  // this too.
+            d.vectorWidth       = vectorWidth;
             uint32_t idx = static_cast<uint32_t>(tr.descriptors.size());
             tr.descriptors.push_back(std::move(d));
             deepDescriptors.emplace(std::move(key), idx);
@@ -9085,7 +9100,8 @@ ValueScanResult ScanForValue(
             // `!lf.inOptional`: that index does not go into a struct optional.
             if (!sci->fieldCapHit && !lf.inOptional
                 && DeepLeafCoveredByStaticScanIndex(lf.depth, lf.kind, lf.leafName.empty())) return;
-            if (isVector) return;       // walker yields scalar leaves, not vector structs
+            // A vector scan is for the whole structs alone, each read at its own width.
+            if (isVector && (lf.leafType != "StructProperty" || !Radar::IsSupportedVectorWidth(lf.leafSize))) return;
 
             bool typeOk = false;
             for (const auto& t : acceptedTypes) if (lf.leafType == t) { typeOk = true; break; }
@@ -9094,8 +9110,16 @@ ValueScanResult ScanForValue(
             disp += '['; disp += std::to_string(lf.elemIndex); disp += ']';
             if (!lf.leafName.empty()) { disp += '.'; disp += lf.leafName; }
 
-            uint8_t readBuf[16] = {};
-            if (isString) {
+            uint8_t readBuf[Radar::VECTOR_CANON_BYTES] = {};
+            if (isVector) {
+                double cur[3];
+                if (!Macht::ReadBytesSafe(lf.leafAddr, readBuf, static_cast<size_t>(lf.leafSize))) return;
+                if (!Radar::DecodeVectorBytes(readBuf, lf.leafSize, cur)) return;
+                if (!Radar::CompareVectorPredicate(st, cur, targetVec, targetVec2Ptr, roundMode)) return;
+                uint8_t canon[Radar::VECTOR_CANON_BYTES];
+                Radar::StoreVectorCanonical(cur, canon);
+                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask, lf.leafSize), -1, /*containerNum=*/-1, canon, sizeof(canon), nullptr);
+            } else if (isString) {
                 if (!typeOk) return;
                 std::string readStr;
                 if (!ReadScanString(lf.leafType, lf.leafAddr, readStr)) return;
@@ -9355,6 +9379,7 @@ ValueScanResult ScanForValue(
             // scan budget. The 15s wall-clock deadline below remains the global
             // backstop across all objects.
             dlim.maxTotalElems = kDeepWalkMaxTotalElems;
+            if (isVector) dlim.wholeStructs = &acceptedStructNames;
             int64_t deepVisited = 0;
             dlim.aborted  = [&] {
                 if (deadlineHit.load(std::memory_order_relaxed)) return true;
