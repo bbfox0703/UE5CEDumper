@@ -8107,7 +8107,7 @@ ValueScanResult ScanForValue(
         int32_t                 nativeWinStart = 0;
         int32_t                 nativeWinEnd   = 0;
 
-        bool                    searched       = false;   // an object of it was, for the count of classes
+        bool                    searched       = false;   // an object of it was, and the class is counted
 
         // [SCAN-NO-FIELD-CLASS-SKIPPED-2026-12-23] Is there anything of this class to search? A value deeper in a
         // container, and one no property names, stand for no field of the index.
@@ -8775,7 +8775,8 @@ ValueScanResult ScanForValue(
         // preFilterNoise was on (guarded in buildClassIndex), and the guardrail
         // inside IsSnapshotNoiseClass keeps player Pawn / components / AttributeSets.
         if (sci->noiseClass) continue;
-        sci->searched = true;
+        // Counted here and not at the end of the walk, which a limit or a cancelled scan leaves early.
+        if (!sci->searched) { sci->searched = true; tr.classesSearched.insert(cls); }
 
         // Per-object batch body read (default on via `batchRead`).
         // Read the object's fixed-width-leaf span ONCE into the reused thread-
@@ -9530,14 +9531,9 @@ ValueScanResult ScanForValue(
             }
         }
     }
-
-        // Each class once, however many threads met it.
-        for (const auto& kv : classCache) {
-            if (kv.second.searched) tr.classesSearched.insert(kv.first);
-        }
     }, /*maxThreads=*/ parallel ? 0 : 1);  // ParallelGObjectsScan (1 = serial when toggle off)
 
-    // Fold per-thread stats.
+    // Fold per-thread stats: each class once, however many threads met it.
     std::unordered_set<uintptr_t> classesSearched;
     for (auto& tr : scan.perThread) {
         result.stats.scannedObjects += tr.scannedObjects;
