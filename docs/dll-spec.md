@@ -105,7 +105,7 @@ namespace Genau {  // legacy alias: OffsetFinder
     // Dynamic offset detection — MUST be called after FNamePool + ObjectArray are initialized.
     // Probes known UE structs (Guid: A/B/C/D at 0/4/8/12, Vector: X/Y/Z at 0/4/8) to discover
     // correct FField::Name, FField::Next, FProperty::Offset_Internal, UStruct::ChildProperties.
-    // Populates DynOff namespace and detects CasePreservingName (+0x8 shift for UE5.5+/5.7).
+    // Populates DynOff namespace and detects CasePreservingName (+0x8 shift; a build option, on no particular version).
     bool ValidateAndFixOffsets(uint32_t ueVersion);
 
     // UEnum::Names offset detection — run on first use, and at init by the version ladder's 5.5 rung when the
@@ -157,7 +157,7 @@ namespace DynOff {
     inline int FFIELD_NAME     = 0x28; // FName — key diagnostic: "rty" = this is wrong
 
     // FProperty offsets (also shift with CasePreservingName)
-    inline int FPROPERTY_ELEMSIZE  = 0x38; // int32 ElementSize
+    inline int FPROPERTY_ELEMSIZE  = 0x3C; // int32 ElementSize
     inline int FPROPERTY_FLAGS     = 0x40; // uint64 PropertyFlags
     inline int FPROPERTY_OFFSET    = 0x4C; // int32 Offset_Internal
 
@@ -177,7 +177,7 @@ namespace DynOff {
 }
 ```
 
-**CasePreservingName (UE5.5+/5.7):** When detected, `FField::Name` shifts from +0x28 to +0x30 and all subsequent FProperty fields shift by +0x8. Diagnostic clue: field names displaying as "rty" (tail of "Property") = `FFIELD_NAME` is reading FFieldClass data.
+**CasePreservingName (a build option: editor builds have it, a few shipped games too):** When detected, `FField::Name` shifts from +0x28 to +0x30 and all subsequent FProperty fields shift by +0x8. Diagnostic clue: field names displaying as "rty" (tail of "Property") = `FFIELD_NAME` is reading FFieldClass data.
 
 **UE4 <4.25 FProperty-to-UProperty fallback:** When `ValidateAndFixOffsets` cannot find `ChildProperties` in FProperty mode, it retries scanning for UObject-derived property chains and switches `bUseFProperty = false`.
 
@@ -193,8 +193,8 @@ namespace DynOff {
 #include <vector>
 
 // FUObjectItem size varies by game/UE version:
-//   16B = UE5 standard, some UE4 without GC clustering
-//   24B = most UE4 (Object* + Flags + ClusterRootIndex + SerialNumber + pad)
+//   24B = UE5 and most UE4 (Object* + Flags + ClusterRootIndex + SerialNumber, then RefCount or pad)
+//   16B = UE4 before GC clustering, some licensees
 //   20B = rare variants
 // GetItemSize() returns the detected stride.
 
@@ -204,7 +204,7 @@ namespace Aura {  // legacy alias: ObjectArray
     int32_t   GetCount();
     int32_t   GetMax();
     int32_t   GetItemSize();        // detected stride: 16, 20, or 24
-    bool      IsFlat();             // true = FFixedUObjectArray (UE4.11–4.20)
+    bool      IsFlat();             // true = FFixedUObjectArray (UE4.11–4.19)
 
     // --- FUObjectItem within-item layout (Classic / Unpacked57 / Packed57) ---
     int       GetItemObjOffset();   // UObject* offset for direct layouts (0x00 / 0x08); 0 under packed

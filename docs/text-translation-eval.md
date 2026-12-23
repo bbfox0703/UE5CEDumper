@@ -150,7 +150,7 @@ OpenCC `STCharacters` 的 4,012 條裡有 **~21% UTF-16 長度會變**（目標�
 
 - 新增純函式 `Utf8Helpers::DecodeFStringBuffer`（[Utf8Helpers.h](../dll/src/Utf8Helpers.h)）：用 **null 終止符位置 + interior-null 閘門**自動判別 UTF-16 vs UTF-8 寬度。UTF-8 CJK 的 null 落在 byte `[n-1]`、內部無 0x00；UTF-16 ASCII 高位 byte 全是 0x00 → 兩者可靠區分。header-only、可單元測試（8 組新測試含 STVoyager 確切 dump，全過）。
 - 新增 `Ubel::TryDecodeFStringAt`：cap 提高到 8192（對話長），但**不動** `ReadFString` 的 256 cap（保護 value scan / snapshot / walk 熱路徑）。
-- `ReadFTextString` 改兩段掃描：Pass 1 inline（維持舊順序，已能解的遊戲零回歸）、Pass 2 **UE5.4+ 指標間接層**（`TSharedPtr<FString>` @+0 / `FRefCountedDisplayString` @+8）。
+- （build 3824 起由 `[FTEXT-DISPLAYED-2026-12-23]` 取代：有譯文時讀譯文；當時的兩段掃描會先讀到英文原文）`ReadFTextString` 改兩段掃描：Pass 1 inline（維持舊順序，已能解的遊戲零回歸）、Pass 2 **UE5.4+ 指標間接層**（`TSharedPtr<FString>` @+0 / `FRefCountedDisplayString` @+8）。
 - torn-read 修正：`ReadFString` / `ReadFUtf8String` 把 `Data`+`Count` 併成單次 12-byte `ReadBytesSafe`，避免 realloc 間隙配錯長度——對所有字串讀取者是淨收益。
 
 > ⚠️ **build 2372**：offset 掃描已改為佈局無關的有界掃描（inline `+0x08…+0x90` + 一層指標間接 inner `+0x00…+0x18`，放寬 Max 閘門）。

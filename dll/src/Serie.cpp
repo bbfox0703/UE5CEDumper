@@ -34,9 +34,9 @@ static constexpr int32_t UE5_NAME_MAX_CHUNKS = 8192;  // UE5 FNamePool max chunk
 static constexpr int     FNAME_MAX_LEN       = 1024;  // Max plausible decoded FName length (sanity ceiling)
 
 // Header format detection
-// UE has changed the FNameEntry header format between versions:
-// Format A (older UE4/early UE5): bit 0 = wide flag, bits 6..15 = length
-// Format B (newer UE5):           bit 0 = wide flag, bits 1..11 = length
+// FNameEntryHeader has two shapes, by WITH_CASE_PRESERVING_NAME, not by version:
+// Format A (off, nearly every game): bit 0 = wide flag, bits 1..5 = hash bits, bits 6..15 = length
+// Format B (on):                     bit 0 = wide flag, bits 1..15 = length
 static int s_lenShift = 6;     // Default: bits >> 6
 static int s_lenMask  = 0x3FF; // 10 bits of length
 static int s_wideFlag = 0;     // Bit index for wide flag

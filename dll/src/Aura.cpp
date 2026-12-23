@@ -1352,7 +1352,7 @@ static void LogPackedDiagnosticNegative() {
 
 // Auto-detect FUObjectItem size AND the within-item object-pointer offset by probing
 // consecutive items in chunks.
-//   stride:  UE5 (most) 16 bytes, UE4 / some UE5 with clustering 24 bytes.
+//   stride:  24 bytes on UE5 and most UE4, 16 on UE4 before GC clustering and some licensees.
 //   objOff:  +0x00 classic (UE4.x..UE5.6), +0x08 UE5.7+ (FlagsAndRefCount moved to front).
 //
 // Strategy: For each candidate stride, walk chunk at stride-aligned offsets counting

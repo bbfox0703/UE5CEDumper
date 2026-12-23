@@ -59,7 +59,7 @@ narrative identity resonates with what the module *does*.
 | **Schlacht.cpp** | 沙拉赫特 | シュラハト | — ("battle") | — | SeeThrough: hide the occluders between the camera and the view target | Clears the battlefield of what blocks the line of sight |
 | **Solide.cpp** | 佐利德 | ゾリーデ | Blindfold swordsman ("solid") | — | ForceField: hold a discovered reflected field at a value across every live instance of a class | Holds a stance no matter what pushes back — the multi-instance sibling of Hemmung |
 | **Sense.cpp** | 森瑟 | ゼンセ | Second-exam proctor, tea ceremony ("scythe") | #14 | Diagnostics: per-command dispatcher timing + process counters | Measures with a steady hand — the numbers every perf claim is checked against |
-| **Neu.h** | 諾伊 | ノイ | — ("new") | — | `UEnum::Names` layout parse (legacy `TArray` vs UE5.6+ `FNameData`) | The NEW enum container — reads the struct-of-arrays UE 5.6 introduced |
+| **Neu.h** | 諾伊 | ノイ | — ("new") | — | `UEnum::Names` layout parse (legacy `TArray` vs UE5.7+ `FNameData`) | The NEW enum container — reads the struct-of-arrays UE 5.7 introduced |
 | **Routine.h** | 路蒂涅 | ルティーネ | Shadow Warrior librarian | — | Periodic-worker scaffolding shared by the six re-assert / hold modules | Scheduled, repeating work — the librarian's rounds (header-only) |
 | **Kanne.h** | 卡妮 | カンネ | Water mage ("watering can") | #26 | WatchSample: a pipe watch's key (connection + address) and the slot its sampling thread leaves samples in, sent by the connection's own handler | Carries the flow from game memory to the pipe without spilling into it — the thread never touches the pipe (header-only, [PIPE-PER-PROCESS-2026-11-06] Stage C) |
 | **Lager.h** | 拉格 | ラーガー | Special Forces trooper ("storage / depot") | — | TrampolineDepot: pure model of MinHook's trampoline-block search + the main image's PE layout ([MH-PRERESERVE-PROXY]) | The depot — knows where MinHook's block of trampolines can be stored, and why it could not (header-only) |
@@ -134,7 +134,7 @@ Schlacht::                  // SeeThrough — hide the occluders between camera 
 Linie::                     // LivePEProfiler — per-UFunction fire counts from the ProcessEvent hook
 Denken::                    // NativeDisasm — Zydis x64 decode: native UFunction → [this+off] property xref
 Sense::                     // Diagnostics — per-command dispatcher timing + process counters
-Neu::                       // UEnum::Names layout parse (legacy TArray vs UE5.6+ FNameData; header-only)
+Neu::                       // UEnum::Names layout parse (legacy TArray vs UE5.7+ FNameData; header-only)
 Routine::                   // Periodic-worker scaffolding for the six re-assert workers (header-only)
 Lager::                     // TrampolineDepot — pure model of MinHook's trampoline-block search + PE layout (header-only)
 BuildStamp::                // Build number / git hash / config (generic leaf utility, English by design)
@@ -345,7 +345,7 @@ German spelling.
 |---|---|---|---|---|---|
 | Phrase | フラーゼ | Phrase | Special Forces captain | ⬜ | Parsing / syntax / expression eval |
 | Kanone | カノーネ | Kanone | Special Forces ("cannon") | ⬜ | Bulk / heavy blast scan |
-| Neu | ノイ | Neu | Discovers undercover ("new") | 🟢 EnumNames | UEnum::Names parse — legacy `TArray<TPair<FName,int64>>` vs the UE5.6+ FNameData struct-of-arrays disguised at the same offset (`Neu.h`, build 1266) |
+| Neu | ノイ | Neu | Discovers undercover ("new") | 🟢 EnumNames | UEnum::Names parse — legacy `TArray<TPair<FName,int64>>` vs the UE5.7+ FNameData struct-of-arrays disguised at the same offset (`Neu.h`, build 1266) |
 | Weg | ヴェーク | Weg | Magic Special Forces trooper ("way/path") | ⬜ | Routing / path resolution / address-path walk |
 | Grau | グラウ | Grau | Straight-laced trooper ("gray") | ⬜ | Neutral baseline |
 | Lager | ラーガー | Lager | Special Forces trooper ("storage/depot") | 🟢 TrampolineDepot | Pure model of where MinHook puts a hook's trampoline block (`vendor/minhook/src/buffer.c`'s window and free-region walks) + the main image's PE layout: summarises the window when MH_CreateHook fails with MH_ERROR_MEMORY_ALLOC, and names where a held trampoline block goes, whom it serves and which target may hold it (ChooseHolderTargets / OriginsServedBy / SpanCovers) (`Lager.h`, header-only, [MH-PRERESERVE-PROXY]) |

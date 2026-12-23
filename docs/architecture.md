@@ -34,7 +34,7 @@ UE5CEDumper/
 │       │                              FindByAddress / FindInContainers / FindReferencesToUObject (Find Refs v3),
 │       │                              ScanForValue / FindObjectGraphPath / GetRelatedObjects
 │       ├── Serie.cpp / .h          ← FNamePool — UE5 FNamePool + UE4 TNameEntryArray + hash-prefixed mode
-│       ├── Neu.h                   ← UE5.6+ enum FNameData (UEnum::Names struct-of-arrays)
+│       ├── Neu.h                   ← UE5.7+ enum FNameData (UEnum::Names struct-of-arrays)
 │       ├── Ubel.cpp / .h           ← UStructWalker — FField/UProperty chain, WalkInstance, array Phases B-K,
 │       │                              OptionalProperty (intrusive + non-intrusive)
 │       ├── Scharf.h                ← Alignment/validation helpers for the walker
@@ -252,7 +252,7 @@ Game Process
   └── UE5Dumper.dll (injected via CE Lua injectDLL(), version/dinput8/dxgi proxy, or CreateRemoteThread inject)
         ├── AutoStartThreadProc — 1s delay, detects CE plugin vs game
         ├── Genau (OffsetFinder)    — 160 signature entries, GObjects / GNames / GWorld / SparseDelegates / GEngine
-        ├── Serie (FNamePool)       — string resolution (3 modes; + Neu UE5.6+ enum FNameData)
+        ├── Serie (FNamePool)       — string resolution (3 modes; + Neu UE5.7+ enum FNameData)
         ├── Aura (ObjectArray)      — UObject enumeration (chunked + flat + packed) + Find Refs / FindInContainers /
         │                             FindByAddress / ScanForValue (Radar/Orden) / FindObjectGraphPath / GetRelatedObjects (Edel)
         ├── Ubel (UStructWalker)    — FField chain traversal + live reads (Phases B-K, OptionalProperty, MulticastDelegate)

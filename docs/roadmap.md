@@ -623,7 +623,7 @@ GWorld success ratio: **100% of all tested games** — see the
 — **the count is deliberately not restated here**, because two copies of a
 tally drift and this one was 2 behind by 2026-08-06);
 the list above itemises only a subset and is otherwise last-verified 2026-06-11.
-Satisfactory (modular DLL build): scan side OK — `Macht::AOBScanAllModules`
+Satisfactory (modular DLL build): scan side OK — `Macht::AOBScanOtherModules`
 falls through to `FactoryGameSteam-CoreUObject-Win64-Shipping.dll`
 under `Engine\Binaries\Win64\` and the 15-game dump corpus includes
 its 4,868 BPGCs cleanly. Proxy deploy was previously broken because

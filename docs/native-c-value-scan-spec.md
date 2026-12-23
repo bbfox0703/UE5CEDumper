@@ -462,6 +462,9 @@ rows with synthetic names and **canonical** `declared_type` (§4.3).
 post-filter by `numericScope` after normalization for consistency with
 [`SelectSnapshotNumericFields` Aura.cpp:7106](../dll/src/Aura.cpp)).
 
+**A raw field that holds zero is not captured.** Zeros are guessed as padding and padding is dropped, so a counter that
+goes from 0 to 5 appears in the later snapshot alone. Take the first snapshot while the value is not zero.
+
 **Synthetic name `"<raw@0xNN>"`** cannot collide with UE property names (no `<`/`@` in
 them), is deterministic per `(class, offset)`, and is the **discriminator** for SPC/Pivot
 UI badging (snapshot rows lose any in-memory flag through SQLite — the name prefix is what
