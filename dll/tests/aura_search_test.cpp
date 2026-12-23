@@ -264,16 +264,20 @@ static void Values() {
             const uintptr_t vec = Triple<float>("Vector"), odd = Struct("Vector_NetQuantize", 16, 4, { P("FloatProperty", "X", 0, 4), P("FloatProperty", "Y", 4, 4), P("FloatProperty", "Z", 8, 4) });
             const auto at = [&](const char* name, int32_t off) { return P("StructProperty", name, off, 12, vec); };
             const uintptr_t place = Struct("Transform", 32, 4, { P("FloatProperty", "Turn", 0, 4), at("Translation", 16) });
+            // An element with three numbers in a place that is no vector: an FText of the size of one, a vector of a size none has.
+            const uintptr_t wide = Struct("Vector3d", 64, 8, { P("FloatProperty", "X", 0, 4) });
+            const uintptr_t leg = Struct("Leg", 0x80, 8, { P("StructProperty", "Place", 0, 32, place), P("TextProperty", "Title", 0x20, 24), P("StructProperty", "Wide", 0x40, 64, wide) });
             const uintptr_t route = Struct("Route", 0x90, 8, { at("Start", 0), P("ArrayProperty", "Stops", 0x10, 16, at("Stops", 0)), P("MapProperty", "ByNumber", 0x20, 80, P("Int64Property", "ByNumber_Key", 0, 8), at("ByNumber", 0)),
-                P("ArrayProperty", "Bends", 0x70, 16, P("StructProperty", "Bends", 0, 32, place)) });
+                P("ArrayProperty", "Bends", 0x70, 16, P("StructProperty", "Bends", 0, 0x80, leg)), P("ArrayProperty", "Wide", 0x80, 16, P("StructProperty", "Wide", 0, 64, wide)) });
             const uintptr_t o = Obj(Class("BP_Trip_C", 0xE0, { Many(P("StructProperty", "Places", 0x30, 32, place), 2), P("ArrayProperty", "Seen", 0x70, 16, P("StructProperty", "Seen", 0, 32, place)),
                 P("ArrayProperty", "Routes", 0x80, 16, P("StructProperty", "Routes", 0, 0x90, route)), P("StructProperty", "Odd", 0x90, 16, odd), P("StructProperty", "Holds", 0xA0, 16, Struct("Holds", 16, 4, { P("StructProperty", "Odd", 0, 16, odd) })) }), "Trip", 0, 0xE0);
-            const uintptr_t seen = Data(64), routes = Data(0x120), stops = Data(24), map = Data(64), bends = Data(64), one = routes + 0x90;
+            const uintptr_t seen = Data(64), routes = Data(0x120), stops = Data(24), map = Data(64), bends = Data(0x100), odds = Data(128), one = routes + 0x90;
             const auto put = Three(1.0f, 2.0f, 3.0f);
-            const uintptr_t all[] = { o + 0x40, o + 0x60, seen + 0x30, one, stops + 12, map + 8, bends + 0x30 };
+            const uintptr_t all[] = { o + 0x40, o + 0x60, seen + 0x30, one, stops + 12, map + 8, bends + 0x90 };
             for (const uintptr_t a : all) put(a);
-            put(o + 0x90); put(o + 0xA0);   // of a size no vector has
-            Head(o + 0x70, seen, 2, 2); Head(o + 0x80, routes, 2, 2); Head(one + 0x10, stops, 2, 2); Head(one + 0x70, bends, 2, 2);
+            put(o + 0x90); put(o + 0xA0); put(bends + 0xC0); put(odds + 64);   // of a size no vector has
+            Three(1.0, 2.0, 3.0)(bends + 0xA0);
+            Head(o + 0x70, seen, 2, 2); Head(o + 0x80, routes, 2, 2); Head(one + 0x10, stops, 2, 2); Head(one + 0x70, bends, 2, 2); Head(one + 0x80, odds, 2, 2);
             Sparse(one + 0x20, map, 1, {});
             Slot(20, o, 0);
             Search q; q.dt = DataType::FVector; q.text = "1,2,3"; q.deep = deep;

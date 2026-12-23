@@ -7029,7 +7029,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Trip#20 BP_Trip_C.Routes[1].Start:StructProperty@128 = 1, 2, 3 at=<#2+90> num=2 anchor=2 stride=144 mask=0 width=12
     Trip#20 BP_Trip_C.Routes[1].Stops[1]:StructProperty@0 = 1, 2, 3 at=<#3+C> width=12
     Trip#20 BP_Trip_C.Routes[1].ByNumber.Value[0]:StructProperty@0 = 1, 2, 3 at=<#4+8> width=12
-    Trip#20 BP_Trip_C.Routes[1].Bends[1].Translation:StructProperty@0 = 1, 2, 3 at=<#5+30> mask=0 width=12
+    Trip#20 BP_Trip_C.Routes[1].Bends[1].Place.Translation:StructProperty@0 = 1, 2, 3 at=<#5+90> mask=0 width=12
   then found 7 in 7 objects of 1 classes
     Trip#20 BP_Trip_C.Places[0].Translation:StructProperty@64 = 1, 2, 4 at=<Trip+40> anchor=1 mask=0 width=12
     Trip#20 BP_Trip_C.Places[1].Translation:StructProperty@96 = 1, 2, 4 at=<Trip+60> anchor=1 mask=0 width=12
@@ -7037,7 +7037,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Trip#20 BP_Trip_C.Routes[1].Start:StructProperty@128 = 1, 2, 4 at=<#2+90> num=2 anchor=2 stride=144 mask=0 width=12
     Trip#20 BP_Trip_C.Routes[1].Stops[1]:StructProperty@0 = 1, 2, 4 at=<#3+C> width=12
     Trip#20 BP_Trip_C.Routes[1].ByNumber.Value[0]:StructProperty@0 = 1, 2, 4 at=<#4+8> width=12
-    Trip#20 BP_Trip_C.Routes[1].Bends[1].Translation:StructProperty@0 = 1, 2, 4 at=<#5+30> mask=0 width=12)~~" },
+    Trip#20 BP_Trip_C.Routes[1].Bends[1].Place.Translation:StructProperty@0 = 1, 2, 4 at=<#5+90> mask=0 width=12)~~" },
     { "values.vector.held.deep",
       R"~~(found 7 in 5 objects of 1 classes
     Trip#20 BP_Trip_C.Places[0].Translation:StructProperty@64 = 1, 2, 3 at=<Trip+40> anchor=1 mask=0 width=12
@@ -7046,7 +7046,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Trip#20 BP_Trip_C.Routes[1].Start:StructProperty@128 = 1, 2, 3 at=<#2+90> num=2 anchor=2 stride=144 mask=0 width=12
     Trip#20 BP_Trip_C.Routes[1].Stops[1]:StructProperty@0 = 1, 2, 3 at=<#3+C> width=12
     Trip#20 BP_Trip_C.Routes[1].ByNumber.Value[0]:StructProperty@0 = 1, 2, 3 at=<#4+8> width=12
-    Trip#20 BP_Trip_C.Routes[1].Bends[1].Translation:StructProperty@0 = 1, 2, 3 at=<#5+30> mask=0 width=12
+    Trip#20 BP_Trip_C.Routes[1].Bends[1].Place.Translation:StructProperty@0 = 1, 2, 3 at=<#5+90> mask=0 width=12
   then found 7 in 7 objects of 1 classes
     Trip#20 BP_Trip_C.Places[0].Translation:StructProperty@64 = 1, 2, 4 at=<Trip+40> anchor=1 mask=0 width=12
     Trip#20 BP_Trip_C.Places[1].Translation:StructProperty@96 = 1, 2, 4 at=<Trip+60> anchor=1 mask=0 width=12
@@ -7054,7 +7054,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Trip#20 BP_Trip_C.Routes[1].Start:StructProperty@128 = 1, 2, 4 at=<#2+90> num=2 anchor=2 stride=144 mask=0 width=12
     Trip#20 BP_Trip_C.Routes[1].Stops[1]:StructProperty@0 = 1, 2, 4 at=<#3+C> width=12
     Trip#20 BP_Trip_C.Routes[1].ByNumber.Value[0]:StructProperty@0 = 1, 2, 4 at=<#4+8> width=12
-    Trip#20 BP_Trip_C.Routes[1].Bends[1].Translation:StructProperty@0 = 1, 2, 4 at=<#5+30> mask=0 width=12)~~" },
+    Trip#20 BP_Trip_C.Routes[1].Bends[1].Place.Translation:StructProperty@0 = 1, 2, 4 at=<#5+90> mask=0 width=12)~~" },
     { "values.wide-vector",
       R"~~(found 8 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 3 at=<Vault+30> anchor=1 mask=0 width=24
