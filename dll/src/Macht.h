@@ -441,20 +441,23 @@ inline bool ReadTSparseArray(uintptr_t addr, TSparseArrayView& out) {
     if (out.MaxIndex < 0 || out.MaxIndex > Grimoire::SANITY_MAX_CONTAINER_NUM) { out = {}; return false; }
     if (out.MaxCapacity < out.MaxIndex) { out = {}; return false; }
     // Allocation flags inline data (4 x uint32 at +0x10)
+    // Every read below counts: a header whose bits or free count did not read says "no element" or "none removed".
+    bool whole = true;
     for (int i = 0; i < 4; ++i)
-        ReadSafe(addr + 0x10 + i * 4, out.inlineBits[i]);
+        whole &= ReadSafe(addr + 0x10 + i * 4, out.inlineBits[i]);
     // Secondary data pointer at +0x20
-    ReadSafe(addr + 0x20, out.secondaryData);
+    whole &= ReadSafe(addr + 0x20, out.secondaryData);
     // NumBits at +0x28
-    ReadSafe(addr + 0x28, out.numBits);
+    whole &= ReadSafe(addr + 0x28, out.numBits);
     // NumFreeIndices at +0x34. It sits immediately after FirstFreeIndex (+0x30),
     // which ends the 0x38-byte TSparseArray. Reading it at +0x3C lands past the
     // end — in the enclosing TSet's Hash allocator padding, which is zeroed with
     // the UObject and never written — so it would always read 0 and every caller
     // computing `MaxIndex - NumFreeIndices` would OVER-report the element count of
     // any container that had ever had an entry removed.
-    ReadSafe(addr + 0x34, out.NumFreeIndices);
-    return true;
+    whole &= ReadSafe(addr + 0x34, out.NumFreeIndices);
+    if (!whole) out = {};
+    return whole;
 }
 
 // Check if a sparse array index is allocated (bit set in AllocationFlags).
@@ -506,9 +509,9 @@ inline int32_t SanitizeAlign(int32_t align) noexcept {
 // a one-argument call returns 20 where the engine strides 24 (and
 // TMap<FString,int32> 28 vs 32, TMap<UObject*,uint8> 20 vs 24).
 //
-// TSet<T> is unaffected: a bare elemSize is already a multiple of alignof(T),
-// so the default of 4 gives the engine's stride and a TSet call site need not
-// pass one.
+// TSet<T> needs it for one case: an elemSize that is a multiple of 16 or more is
+// followed by 8 bytes of hash fields, and only alignof(T) says whether the slot
+// is then padded out to the next 16 (TSet<FVector4>).
 inline int32_t ComputeSetElementStride(int32_t elemSize, int32_t elemAlign = 0) {
     int32_t a = SanitizeAlign(elemAlign);
     if (a < 4) a = 4;                                  // hash fields are int32-aligned
