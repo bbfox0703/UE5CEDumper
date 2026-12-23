@@ -346,7 +346,8 @@ static std::atomic<GameThreadLiveness> g_live{GameThreadLiveness::Responsive};
 GameThreadLiveness GetGameThreadLiveness(int32_t) { return g_live; }
 void SetInvokeTimeoutMs(int32_t ms) { g_timeoutMs = ms ? ms : kDefaultInvokeTimeoutMs; }
 int32_t GetInvokeTimeoutMs() { return g_timeoutMs; }
-uintptr_t HookedAddress() { return 0; }
+static uintptr_t g_hooked = 0;
+uintptr_t HookedAddress() { return g_hooked; }
 uint64_t LastInvokeBlocker() { return g_blocker; }
 uint64_t IfFreeBlocker(uint64_t) { return g_ifFreeBlocker; }
 std::vector<std::pair<uint64_t, int32_t>> OutstandingInvokes() { return g_outstanding; }
@@ -3807,8 +3808,14 @@ struct Named {
     }
     void In(json& j, const std::string& key = {}) {
         if (j.is_object()) { for (auto& [k, v] : j.items()) In(v, k); return; }
+        // A name's key: which numbers it has depends on what was named before it.
+        if ((key == "key" || key == "fname_key") && j.is_array() && j.size() == 4) {
+            j = Serie::GetString(j[2].get<int32_t>(), j[3].get<int32_t>()) + "::" + Serie::GetString(j[0].get<int32_t>(), j[1].get<int32_t>());
+            return;
+        }
         if (j.is_array()) { for (auto& v : j) In(v, key); return; }
-        const bool time = key == "duration_ms" || key == "walk_ms" || key == "serialize_ms" || key == "total_ms" || key == "arm_ms";
+        const bool time = key == "duration_ms" || key == "walk_ms" || key == "serialize_ms" || key == "total_ms" || key == "arm_ms" || key == "read_ms"
+            || key == "spent_ticks" || key == "max_ticks" || key == "qpc_freq" || key == "gen";
         if ((j.is_number() && time) || key == "build_info" || key == "session_id") { j = "~"; return; }
         if (!j.is_string()) return;
         const std::string s = j.get<std::string>();
@@ -4473,8 +4480,326 @@ static void Facts() {
     whole("FACT.36 classes that are noise", c.Ask("detect_noise_classes", { { "class_names", { "BP_Hero_C", 4, "PlayerCameraManager" } } }));
     check("FACT.37 a count that starts below none", Get(c.Ask("get_object_list", { { "offset", -1 }, { "limit", 1 }, { "include_index", true } }), "/objects/0/index", -1) == 0);
     for (int ms : { 99, 600001, -1 }) check("FACT.38 a wait too short or long", Err(c.Ask("set_invoke_timeout", { { "timeout_ms", ms } })).rfind("timeout_ms out of supported range", 0) == 0);
-    for (int ms : { 100, 600000, 0 }) whole(("FACT.39 a wait of " + std::to_string(ms)).c_str(), c.Ask("set_invoke_timeout", { { "timeout_ms", ms }, { "persist", false } }));
+    for (int ms : { 100, 600000, 0 }) {
+        const json r = c.Ask("set_invoke_timeout", { { "timeout_ms", ms }, { "persist", false } });
+        check("FACT.39 the shortest wait, the longest, and the usual one", Ok(r) && Get(r, "/invoke_timeout_ms", 0) == (ms ? ms : Stark::kDefaultInvokeTimeoutMs) && !Get(r, "/persisted", true), r.dump());
+    }
     whole("FACT.40 who holds what", c.Ask("get_holds"));
+}
+
+// Calls `body` from `depth` calls down.
+#pragma optimize("", off)
+__declspec(noinline) static int Down(int depth, const std::function<void()>& body) {
+    int below = 1;
+    if (depth > 0) below += Down(depth - 1, body);
+    else body();
+    return below;
+}
+// The one place in the game that calls it, so who called is the same function each time.
+__declspec(noinline) static void Dispatch(uintptr_t fn, uintptr_t obj, uint64_t ms, void* params) { Fire(fn, obj, ms, params); }
+#pragma optimize("", on)
+
+static void Rolls() {
+    blk("ROLL: whole replies: recordings, their traces, and what was snapped");
+    Game& g = Play();
+    Client c;
+    json r;
+    const std::vector<uintptr_t> was = g.all;
+    const auto names = g.at;
+    const uintptr_t umg = g.Add("/Script/UMG", Obj(g_metaPackage, "/Script/UMG"));
+    const uintptr_t cWidget = g.Add("UserWidget", Class("UserWidget", g["Object"], 0, 0x28, umg)), cMenu = g.Add("Menu_C", Class("Menu_C", cWidget, 0, 0x28, g["/Game/Hero"]));
+    const uintptr_t onOpen = g.Add("OnOpen", Func("OnOpen", cMenu, 0x04000800)), onShut = g.Add("OnShut", Func("OnShut", cMenu, 0x04000800));
+    auto renew = [&] { g.objects.Fill(g.all); Aura::InitWithExtendedLayout(g.objects.Addr(), 24); };
+    renew();
+    auto unload = [&](uintptr_t obj) { memset(g.objects.items.get() + Ubel::GetIndex(obj) * 24, 0, 8); };
+    auto lines = [&](const char* what) { std::lock_guard<std::mutex> lk(g_mu); int n = 0; for (const auto& l : g_log) n += l.find(what) != std::string::npos; return n; };
+    auto every = [&](uintptr_t fn, uint64_t from, uint64_t gap, int calls) { for (int i = 0; i < calls; ++i) Fire(fn, g["Hero0"], from + gap * i); };
+
+    // What the table says of each function that fired.
+    c.Ask("pe_profile_start");
+    every(g["SetActorHiddenInGame"], 1000, 16, 60);
+    every(g["Delay"], 1000, 500, 4);
+    every(g["CallByName"], 1000, 40, 4);
+    every(onOpen, 1100, 0, 1);
+    every(onShut, 1101, 0, 2);
+    every(g["GiveGold"], 1200, 7, 9);
+    every(g["Rename"], 1210, 7, 8);
+    every(g["Helper"], 1300, 5, 7);
+    every(g["Opaque"], 1400, 5, 6);
+    every(g["EColor"], 1450, 5, 5);   // an object the engine called as a function, of a class that is not Function itself
+    for (int i = 0; i < 3; ++i) Fire(0x10, g["Hero0"], 1500);
+    unload(g["GiveGold"]); unload(onShut);
+    Put32(g["Rename"], Grimoire::OFF_UOBJECT_NAME, FName("Taken"));
+    Put32(g["Helper"], Grimoire::OFF_UOBJECT_NAME, FName("Helper2"));
+    every(g["Helper"], 1600, 5, 2);
+    whole("ROLL.01 every function that fired", c.Ask("pe_profile_get", { { "include_unloaded", true } }));
+    whole("ROLL.02 ...the ones of every frame left out, and those that are gone", c.Ask("pe_profile_get", { { "skip_per_frame", true }, { "limit", 3 } }));
+    {
+        Tot::RequestShutdown();
+        r = c.Ask("pe_profile_get");
+        Tot::ResetShutdown();
+        check("ROLL.03 a table cut short says so", Get(r, "/truncated", false) && Len(r, "functions") == 0 && Get(r, "/distinct_funcs", 0) == 11, r.dump());
+    }
+    // What was ticked by address: only what is still what it was.
+    auto start = [&](json trace) { return c.Ask("pe_profile_start", { { "trace", trace } }, 20000); };
+    constexpr uint64_t kMB = 1ull << 20;
+    whole("ROLL.04 a trace of ticked functions, without those of every frame", start({ { "bytes", 64 * kMB }, { "exclude_per_frame", true },
+          { "ticked", { Hex(g["Delay"]), 5, "zz", "0x0", Hex(g["Rename"]), Hex(g["GiveGold"]) } } }));
+    Put32(g["Rename"], Grimoire::OFF_UOBJECT_NAME, FName("Rename"));
+    Put32(g["Helper"], Grimoire::OFF_UOBJECT_NAME, FName("Helper"));
+    renew();
+    Fire(g["Delay"], g["Hero0"], 1000, nullptr, [&] { Fire(g["Opaque"], g["Hero0"], 1001); Fire(g["SetActorHiddenInGame"], g["Hero0"], 1001); });
+    every(g["Helper"], 1000, 1, 2);
+    whole("ROLL.05 ...stopped", c.Ask("pe_profile_stop"));
+    r = c.Ask("pe_trace_names");
+    check("ROLL.06 ...holds them and what they call", Get(r, "/total", 0) == 2 && !RowOf(r["items"], "func_name", "Delay").empty() && !RowOf(r["items"], "func_name", "Opaque").empty(), Body(r).dump());
+    r = start({ { "bytes", 512 * kMB }, { "ticked", 5 }, { "exclude_per_frame", false } });
+    check("ROLL.07 the largest trace, of every call", Get<uint64_t>(r, "/trace/bytes", 0) == 512 * kMB / 40 * 40 && !Get(r, "/trace/scoped", true) && Get(r, "/trace/excluded", -1) == 0
+          && !Has(r["trace"], "ticked_dropped") && !Has(r["trace"], "names"), Body(r).dump());
+    c.Ask("pe_profile_start");
+    check("ROLL.08 a recording without a trace leaves none behind", !Get(c.Ask("pe_trace_get"), "/allocated", true));
+    r = start(5);
+    check("ROLL.09 ...nor asks for one with what is no trace", Get(r, "/recording", false) && !Has(r, "trace"), r.dump());
+
+    // What the log says of functions that look like timers: twelve by name, however many there are.
+    std::vector<uintptr_t> timers;
+    for (int i = 0; i < 14; ++i) timers.push_back(g.Add(("Timer" + std::to_string(i)).c_str(), Func(("Timer" + std::to_string(i)).c_str(), g["Actor"])));
+    renew();
+    for (uintptr_t t : timers) every(t, 1000, 30000, 4);
+    every(g["Delay"], 1000, 30001, 4);
+    every(g["CallByName"], 1000, 30000, 3);
+    every(g["Helper"], 1000, 40, 4);
+    { std::lock_guard<std::mutex> lk(g_mu); g_log.clear(); }
+    c.Ask("pe_profile_get");
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        std::string line;
+        int named = 0;
+        for (const auto& l : g_log) if (l.find("periodic-looking") != std::string::npos) line = l;
+        for (size_t at = line.find("~30000ms cv=0.00 x3"); at != std::string::npos; at = line.find("~30000ms cv=0.00 x3", at + 1)) ++named;
+        check("ROLL.10 timers in the log", line.find("; 14 periodic-looking [") != std::string::npos && named == 12 && line.find("Actor::Timer") != std::string::npos, line);
+    }
+
+    // By name: what no key names, and what each limit was.
+    auto keys = [&](const char* fn, const char* cls) { return json::array({ FName(fn), 0, FName(cls), 0 }); };
+    auto item = [&](const char* fn, const char* cls, int size = 0) { return json{ { "class", cls }, { "func", fn }, { "keys", { keys(fn, cls) } }, { "parms_size", size } }; };
+    const json junk[] = { 5, { { "class", "BP_Hero_C" } }, { { "class", "BP_Hero_C" }, { "func", "NoKeys" } }, { { "class", "BP_Hero_C" }, { "func", "Rename" }, { "keys", 5 } },
+                          { { "class", "BP_Hero_C" }, { "func", "Rename" }, { "keys", { 5, { 1, 2, 3 }, { 1, 2, 3, "x" }, { FName("Rename"), 0, FName("BP_Hero_C"), 0, 0 }, keys("Helper", "BP_Hero_C") } } } };
+    auto among = [&](json good) { json list = json::array(); for (const auto& j : junk) list.push_back(j); list.push_back(std::move(good)); return list; };
+    json two = item("GiveGold", "BP_Hero_C", 20);
+    two["keys"].push_back(5);
+    whole("ROLL.20 followed by name", start({ { "bytes", 32 * kMB }, { "ticked_names", among(item("Delay", "ActorComponent")) }, { "ticked", { Hex(g["Helper"]) } } }));
+    every(g["Helper"], 1000, 1, 2);
+    whole("ROLL.21 ...and never called", c.Ask("pe_profile_stop"));
+    check("ROLL.22 ...what is empty is given back", !Get(c.Ask("pe_trace_get"), "/allocated", true));
+    whole("ROLL.23 chosen for what it is given, and for who calls it", start({ { "bytes", 32 * kMB }, { "snapshots", { { "bytes", 128 * kMB }, { "per_ring_per_s", 7 }, { "total_per_s", 9 },
+          { "funcs", among(two) }, { "stacks", { { "depth", 100 }, { "per_ring_per_s", 3 }, { "total_per_s", 4 }, { "funcs", among(item("Rename", "BP_Hero_C")) } } } } } }));
+    whole("ROLL.24 a limit that is no number is the usual one", start({ { "bytes", 32 * kMB }, { "ticked_names", { item("Helper", "BP_Hero_C") } }, { "snapshots", { { "bytes", 8 * kMB }, { "per_ring_per_s", "x" }, { "total_per_s", 0 },
+          { "funcs", { item("GiveGold", "BP_Hero_C", 20) } }, { "stacks", { { "depth", 0 }, { "per_ring_per_s", 1.5 }, { "funcs", { item("Rename", "BP_Hero_C"), item("Helper", "BP_Hero_C") } } } } } } }));
+    for (const json& s : { json{ { "bytes", 4 * kMB } }, json{ { "bytes", 256 * kMB } }, json{ { "bytes", 24 * kMB } }, json::object() })
+        check("ROLL.25 a snapshot buffer of a size that is none, and the last trace is gone", Err(start({ { "bytes", 32 * kMB }, { "snapshots", s } })) == "trace.snapshots.bytes must be a power of two from 8 MB to 128 MB"
+              && !Get(c.Ask("pe_trace_get"), "/allocated", true));
+    for (const json& s : { json{ { "bytes", 8 * kMB } }, json{ { "bytes", 8 * kMB }, { "funcs", 5 }, { "stacks", 5 } }, json{ { "bytes", 8 * kMB }, { "stacks", { { "funcs", 5 } } } },
+                           json{ { "bytes", 8 * kMB }, { "funcs", { junk[4] } } } })
+        check("ROLL.26 nothing chosen is named", Err(start({ { "bytes", 32 * kMB }, { "snapshots", s } })).rfind("None of the chosen functions is known", 0) == 0, s.dump());
+    check("ROLL.27 ticks that name nothing are not made good by a choice that does", Err(start({ { "bytes", 32 * kMB }, { "ticked_names", { junk[2] } },
+          { "snapshots", { { "bytes", 8 * kMB }, { "funcs", { two } } } } })).rfind("None of the ticked functions is known", 0) == 0);
+    json crowd = json::array();
+    for (int i = 0; i < 600; ++i) crowd.push_back(item("GiveGold", "BP_Hero_C", 0xFFFF));
+    r = start({ { "bytes", 32 * kMB }, { "snapshots", { { "bytes", 8 * kMB }, { "funcs", crowd }, { "stacks", { { "funcs", { two } } } } } } });
+    check("ROLL.28 more than the buffer has room for", Err(r).rfind("The snapshot buffer of 8 MB cannot keep 8 calls in each of the 601 rings", 0) == 0, r.dump().substr(0, 400));
+
+    // One recording of everything there is to snap.
+    DynOff::bUFunctionFuncDetected.store(true);
+    const int funcWas = DynOff::UFUNCTION_FUNC;
+    DynOff::UFUNCTION_FUNC = 0xD8;
+    json chosen = json::array(), callers = json::array({ item("Rename", "BP_Hero_C") });
+    for (const auto& [fn, cls, size] : std::vector<std::tuple<const char*, const char*, int>>{ { "GiveGold", "BP_Hero_C", 20 }, { "Delay", "ActorComponent", 4 }, { "Broken", "ActorComponent", 4 },
+             { "Opaque", "ActorComponent", 8 }, { "OnShut", "Menu_C", 0 }, { "Helper", "BP_Hero_C", 0 } })
+        chosen.push_back(item(fn, cls, size));
+    r = start({ { "bytes", 32 * kMB }, { "snapshots", { { "bytes", 8 * kMB }, { "funcs", chosen }, { "stacks", { { "depth", 62 }, { "funcs", callers } } } } } });
+    const uint64_t gen = Get<uint64_t>(r, "/trace/gen", 0);
+    check("ROLL.30 setup", gen != 0 && Get(r, "/trace/names/chosen", 0) == 6 && Get(r, "/trace/names/stacks", 0) == 1, r.dump());
+    alignas(8) uint8_t params[24] = {};
+    const int32_t amount = 5;
+    const uintptr_t giver = g["Hero0"];
+    memcpy(params, &amount, 4); memcpy(params + 8, &giver, 8);
+    Fire(g["GiveGold"], g["Hero1"], 1000, params, [&] { const int32_t back = 77; memcpy(params + 16, &back, 4); });
+    auto arm = [&](int i) { return waitFor([&] { return Get<std::string>(c.Ask("pe_snap_layouts"), ("/arms/" + std::to_string(i) + "/state").c_str(), "pending") != "pending"; }, 5000); };
+    const bool first = arm(0);
+    // Its class loaded again: another object with the same names. What it takes is the same.
+    const uintptr_t twin = Obj(g_metaClass, "BP_Hero_C", g["/Game/Hero"]), hero = GetP(g["GiveGold"], DynOff::UOBJECT_OUTER);
+    PutP(g["GiveGold"], DynOff::UOBJECT_OUTER, twin);
+    Fire(g["GiveGold"], g["Hero1"], 1001, params);
+    const bool again = arm(1);
+    PutP(g["GiveGold"], DynOff::UOBJECT_OUTER, hero);
+    for (const char* fn : { "Delay", "Broken", "Opaque" }) Fire(g[fn], g["Mover0"], 1002, params);
+    unload(onShut);
+    Fire(onShut, g["Hero2"], 1003);
+    Down(70, [&] { Dispatch(g["Rename"], g["Hero2"], 1004, params); });
+    check("ROLL.31 setup", first && again && arm(5));
+    whole("ROLL.32 stopped", c.Ask("pe_profile_stop", json::object(), 20000));
+    whole("ROLL.33 what each takes, as it was read", c.Ask("pe_snap_layouts", { { "gen", gen } }));
+    whole("ROLL.34 ...some of them", c.Ask("pe_snap_layouts", { { "offset", 1 }, { "limit", 2 } }));
+    whole("ROLL.35 ...none, past the last", c.Ask("pe_snap_layouts", { { "offset", 99 } }));
+    whole("ROLL.36 ...at least one, from the first", c.Ask("pe_snap_layouts", { { "offset", -1 }, { "limit", 0 } }));
+    whole("ROLL.37 ...of another recording", c.Ask("pe_snap_layouts", { { "gen", gen + 1 }, { "offset", 3 } }));
+    // The bytes as the hex a reader can follow, the state of the trace left out: ROLL.43 and .46 hold it.
+    auto snap = [&](json args) {
+        const json all = c.Ask("pe_snap_get", std::move(args));
+        json some = { { "ok", all["ok"] }, { "ring", all["ring"] }, { "count", all["count"] }, { "next", all["next"] }, { "orphans", all["orphans"] }, { "items", all["items"] } };
+        for (auto& i : some["items"]) {
+            std::string hex;
+            for (uint8_t b : Unbase64(i.value("data", "?"))) { char two[3]; snprintf(two, sizeof two, "%02X", b); hex += two; }
+            i["h"] = hex;
+            i.erase("data");
+        }
+        return some;
+    };
+    whole("ROLL.40 what one was given, and gave back", snap({ { "ring", 0 }, { "gen", gen } }));
+    json others = { { "ok", true } };
+    for (int ring : { 1, 2, 3, 4, 5 }) others[std::to_string(ring)] = snap({ { "ring", ring } });
+    whole("ROLL.41 what the others were given, where it could be told", others);
+    whole("ROLL.42 at least one, from where it was asked", snap({ { "ring", 0 }, { "from", 2 }, { "max", 0 } }));
+    whole("ROLL.43 no such ring", c.Ask("pe_snap_get", { { "ring", -1 }, { "from", 3 } }));
+    whole("ROLL.44 ...of another recording", c.Ask("pe_snap_get", { { "ring", 0 }, { "gen", gen + 1 }, { "from", 3 }, { "kind", 5 } }));
+    whole("ROLL.45 no such ring of callers", c.Ask("pe_snap_get", { { "ring", 1 }, { "kind", "stack" }, { "from", 3 } }));
+    whole("ROLL.46 ...of another recording", c.Ask("pe_snap_get", { { "ring", 0 }, { "kind", "stack" }, { "gen", gen + 1 } }));
+    // Listed in no order of their own: sorted here.
+    auto sorted = [&](json args, const char* by) {
+        json all = c.Ask("pe_trace_names", std::move(args));
+        std::vector<json> items = all["items"].get<std::vector<json>>();
+        std::sort(items.begin(), items.end(), [&](const json& a, const json& b) { return a.value(by, "") < b.value(by, ""); });
+        all["items"] = items;
+        return all;
+    };
+    whole("ROLL.47 the functions", sorted({}, "func_name"));
+    whole("ROLL.48 the objects", sorted({ { "kind", "objs" }, { "offset", -1 } }, "name"));
+    r = c.Ask("pe_trace_names", { { "kind", "objs" }, { "limit", 0 } });
+    check("ROLL.52 at least one of them", Get(r, "/count", 0) == 1 && Get(r, "/total", 0) == 3 && Get(r, "/offset", -1) == 0, r.dump());
+    whole("ROLL.49 ...of another recording", c.Ask("pe_trace_names", { { "kind", "objs" }, { "gen", gen + 1 }, { "offset", 2 } }));
+    r = c.Ask("pe_trace_get", { { "max", 0 } });
+    check("ROLL.50 at least one record, and where the next is", Get(r, "/count", 0) == 1 && Get(r, "/next", 0) == 1);
+    {
+        Tot::RequestShutdown();
+        const json a = c.Ask("pe_snap_layouts"), n = c.Ask("pe_trace_names");
+        Tot::ResetShutdown();
+        check("ROLL.51 cut short, and said", Get(a, "/truncated", false) && Get(a, "/count", -1) == 0 && Get(a, "/total", -1) == 6 && Get(n, "/truncated", false) && Get(n, "/count", -1) == 0
+              && Get(n, "/total", 0) == 6, a.dump() + n.dump());
+    }
+
+    // Who called: each place once, with the module and the function it is in.
+    auto stack = [&] { return c.Ask("pe_snap_get", { { "ring", 0 }, { "kind", "stack" } }, 20000); };
+    r = stack();
+    bool placed = Len(r, "sites") >= 3;
+    for (const auto& s : r["sites"]) {
+        uintptr_t a = 0, base = 0, fn = 0;
+        Renge::TryStrToAddr(s.value("addr", ""), a); Renge::TryStrToAddr(s.value("module_base", ""), base); Renge::TryStrToAddr(s.value("fn", ""), fn);
+        const bool ours = s.value("module", "") == Self();
+        placed = placed && a && base && fn && a == base + s.value("rva", 0ull) && fn == base + s.value("fn_rva", 0ull) && fn < a && s.value("own", false) == ours && s.value("unwind", false) && !s.contains("known") && !s.contains("ufunc");
+    }
+    const json call = r["items"][0];
+    size_t repeated = 0;
+    for (const auto& f : call["frames"]) repeated += f == call["frames"][2];
+    check("ROLL.60 who called, sixty-two deep", placed && Get(r, "/count", 0) == 1 && Get(r, "/next", 0) == 1 && Get(r, "/orphans", -1) == 0 && call.value("index", -1) == 0 && call.value("len", 0) == 62 * 8
+          && call["frames"].size() == 62 && call["frames"][0] == 0 && repeated > 40 && Len(r, "sites") < 25 && call.value("flags", 0) == Macht::kStackMore && call.value("ticks", 0) > 0
+          && call.value("entry_seq", 0) == 12 && !Has(r, "stale"), Body(r).dump().substr(0, 3000));
+    json rings = r;
+    for (const char* k : { "items", "sites" }) rings.erase(k);
+    whole("ROLL.61 ...and its ring", rings);
+    // The function this one is in, as the engine's own ProcessEvent, then as what functions of the game run.
+    uintptr_t here = 0;
+    Renge::TryStrToAddr(Str(r, "/sites/0/fn"), here);
+    Stark::g_hooked = here;
+    r = stack();
+    int known = 0;
+    for (const auto& s : r["sites"]) known += s.value("known", "") == "process_event";
+    check("ROLL.62 the engine's own dispatcher is told", known >= 1 && Str(r, "/sites/0/known") == "process_event" && known < static_cast<int>(r["sites"].size()), r["sites"].dump());
+    Stark::g_hooked = 0;
+    const auto native = [&](std::vector<const char*> fns) {
+        for (const char* fn : { "GiveGold", "Helper", "Talk", "Rename" }) PutP(g[fn], 0xD8, 0);
+        for (const char* fn : fns) PutP(g[fn], 0xD8, here);
+        start({ { "bytes", 32 * kMB }, { "snapshots", { { "bytes", 8 * kMB }, { "stacks", { { "funcs", { item("Rename", "BP_Hero_C") } } } } } } });
+        Down(3, [&] { Dispatch(g["Rename"], g["Hero2"], 1004, params); });
+        c.Ask("pe_profile_stop", json::object(), 20000);
+        return stack()["sites"][0];
+    };
+    json site = native({ "GiveGold" });
+    check("ROLL.63 the game's function that runs there", site.value("ufunc", "") == Hex(g["GiveGold"]) && site.value("func", "") == "GiveGold" && site.value("class", "") == "BP_Hero_C" && !site.contains("shared")
+          && !site.contains("script"), site.dump());
+    site = native({ "GiveGold", "Talk" });
+    check("ROLL.64 ...shared by two", site.value("shared", 0) == 2 && !site.contains("script"), site.dump());
+    Put32(g["Talk"], 0xB0, 0x04000001);
+    site = native({ "Talk" });
+    check("ROLL.65 ...the interpreter's", site.value("func", "") == "Talk" && site.value("class", "") == "Talker" && site.value("script", false), site.dump());
+    PutP(g["Talk"], 0xD8, 0);
+    check("ROLL.66 ...looked for once a recording", stack()["sites"][0].value("func", "") == "Talk");
+    Put32(g["Talk"], 0xB0, 0x04000401);
+    DynOff::UFUNCTION_FUNC = funcWas;
+
+    // Functions that were not, by the end, what they were when they were called.
+    DynOff::UFUNCTION_FUNC = 0xD8;
+    for (const char* fn : { "GiveGold", "Helper" }) PutP(g[fn], 0xD8, here);
+    Put32(g["Helper"], 0xB0, 0x04000001);
+    start({ { "bytes", 32 * kMB } });
+    for (const char* fn : { "Rename", "Helper", "GiveGold", "EColor", "Delay" }) Fire(g[fn], g["Hero0"], 1000);
+    Fire(0x10, 0x20, 1000);
+    Put32(g["Rename"], Grimoire::OFF_UOBJECT_NAME, FName("Taken"));
+    Put32(g["Delay"], Grimoire::OFF_UOBJECT_NAME, FName("Delay2"));
+    Fire(g["Delay"], g["Hero0"], 1001);
+    c.Ask("pe_profile_stop");
+    r = sorted({}, "func_name");
+    check("ROLL.53 where a native function's code is", Str(RowOf(r["items"], "func_name", "GiveGold"), "/code_addr") == Hex(here) && Str(RowOf(r["items"], "func_name", "Helper"), "/code_addr").empty(), r.dump());
+    for (auto& i : r["items"]) i.erase("code_addr");
+    whole("ROLL.54 functions that are not what they were", r);
+    whole("ROLL.55 an object that is none", c.Ask("pe_trace_names", { { "kind", "objs" }, { "gen", r["gen"] } })["items"].size() == 2 ? sorted({ { "kind", "objs" } }, "name") : json::object());
+    Put32(g["Rename"], Grimoire::OFF_UOBJECT_NAME, FName("Rename"));
+    Put32(g["Delay"], Grimoire::OFF_UOBJECT_NAME, FName("Delay"));
+    Put32(g["Helper"], 0xB0, 0x04002401);
+    for (const char* fn : { "GiveGold", "Helper" }) PutP(g[fn], 0xD8, 0);
+    DynOff::UFUNCTION_FUNC = funcWas;
+
+    // Pages of callers, some of whose calls the trace no longer has.
+    r = start({ { "bytes", 32 * kMB }, { "ticked_names", { item("Helper", "BP_Hero_C") } }, { "snapshots", { { "bytes", 16 * kMB }, { "stacks", { { "depth", 62 }, { "per_ring_per_s", 1000000 },
+          { "total_per_s", 1000000 }, { "funcs", { item("Rename", "BP_Hero_C") } } } } } } });
+    Down(70, [&] {
+        for (int i = 0; i < 3; ++i) Fire(g["Rename"], g["Hero2"], 1000, params);
+        for (int i = 0; i < 420000; ++i) Fire(g["Helper"], g["Hero2"], 1001);
+        for (int i = 0; i < 5000; ++i) Fire(g["Rename"], g["Hero2"], 1002, params);
+    });
+    c.Ask("pe_profile_stop", json::object(), 20000);
+    int got = 0, orphans = 0, pages = 0;
+    std::string sizes;
+    for (uint64_t from = 0; pages < 20; ++pages) {
+        r = c.Ask("pe_snap_get", { { "ring", 0 }, { "kind", "stack" }, { "from", from }, { "max", 9999 } }, 20000);
+        const uint64_t next = Get<uint64_t>(r, "/next", 0);
+        got += Get(r, "/count", 0); orphans += Get(r, "/orphans", 0);
+        sizes += " " + std::to_string(from) + "-" + std::to_string(next);
+        if (next <= from) break;
+        from = next;
+    }
+    check("ROLL.70 no page is larger than a megabyte or so, and none is lost between two", got == 5000 && orphans == 3 && pages >= 2, sizes + " " + std::to_string(got) + " " + std::to_string(orphans));
+    r = c.Ask("pe_trace_get", { { "from", Get<uint64_t>(r, "/first_valid", 0) }, { "max", 300000 } }, 20000);
+    check("ROLL.71 no more than a quarter of a million records at once", Get(r, "/count", 0) == 262144 && Get<uint64_t>(r, "/next", 0) == Get<uint64_t>(r, "/first_valid", 1) + 262144, std::to_string(Get(r, "/count", 0)) + " " + std::to_string(Get<uint64_t>(r, "/next", 0)));
+    {
+        Tot::RequestShutdown();
+        r = c.Ask("pe_snap_get", { { "ring", 0 }, { "kind", "stack" }, { "from", 100 }, { "max", 1000 } }, 20000);
+        Tot::ResetShutdown();
+        check("ROLL.72 a page cut short ends where it was cut", Get(r, "/count", 0) == 256 && Get(r, "/next", 0) == 356, r.dump().substr(0, 300));
+    }
+    c.Ask("pe_trace_release");
+    whole("ROLL.73 released: nothing", c.Ask("pe_trace_get", { { "from", 7 } }));
+    whole("ROLL.74 ...no names", c.Ask("pe_trace_names", { { "offset", 7 } }));
+    whole("ROLL.75 ...no snapshots", c.Ask("pe_snap_layouts", { { "offset", 7 } }));
+    c.Ask("pe_profile_start");
+    c.Ask("pe_profile_stop");
+    for (const auto& [state, name] : std::vector<std::pair<Linie::ArmLayoutState, std::string>>{ { Linie::ArmLayoutState::Pending, "pending" }, { Linie::ArmLayoutState::Read, "read" },
+             { Linie::ArmLayoutState::UnloadedBeforeRead, "unloaded_before_read" }, { Linie::ArmLayoutState::ReplacedBeforeRead, "replaced_before_read" }, { Linie::ArmLayoutState::Doubtful, "doubtful" },
+             { Linie::ArmLayoutState::Failed, "failed" }, { Linie::ArmLayoutState::NotReadBeforeStop, "not_read_before_stop" } })
+        check("ROLL.76 each state by its own name", ArmStateName(state) == name, name);
+    g.all = was;
+    g.at = names;
+    renew();
 }
 
 int main(int argc, char** argv) {
@@ -4498,7 +4823,7 @@ int main(int argc, char** argv) {
         { "owners", Owners }, { "camera", Camera }, { "watches", Watches }, { "scans", Scans }, { "version", Version },
         { "state", State }, { "features", Features },
         { "objects", Objects }, { "classes", Classes }, { "properties", Properties }, { "memory", Memory }, { "instances", Instances },
-        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "hunts", Hunts }, { "facts", Facts }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
+        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "hunts", Hunts }, { "facts", Facts }, { "rolls", Rolls }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
     };
     for (const auto& [name, run] : blocks)
         if (argc < 2 || strcmp(argv[1], name) == 0) run();
