@@ -380,21 +380,27 @@ def main() -> int:
     # A clause's two mutants share the id of the first.
     reach = {i: [(t, b) for b, _, t, h in base if i in h or (i - 1 in h and mutants[i][1].startswith("false"))] for i in mutants}
 
+    caught: dict[str, list[int]] = {}   # block -> lines whose mutants it noticed
+
     def one(i: int) -> tuple[int, str]:
-        for took, b in sorted(reach[i]):
+        # The block that noticed something near this line goes first, then the quick ones.
+        near = lambda b: min((abs(n - mutants[i][0]) for n in caught.get(b, [])), default=10**9)
+        for took, b in sorted(reach[i], key=lambda x: (near(x[1]) > 40, near(x[1]) if near(x[1]) <= 40 else 0, x[0])):
             seen, _ = r.run(b, i, limit=took * 5 + 20)
             if seen:
+                caught.setdefault(b, []).append(mutants[i][0])
                 return i, seen
         return i, "SURVIVED" if reach[i] else "UNREACHED"
 
     out: dict[int, str] = {}
     with cf.ThreadPoolExecutor(a.workers) as ex:
-        for i, what in ex.map(one, mutants):
+        for job in cf.as_completed([ex.submit(one, i) for i in mutants]):
+            i, what = job.result()
             out[i] = what
             if len(out) % 250 == 0:
                 print(f"  {len(out)} done, {time.time() - t0:.0f}s", flush=True)
     for kind in ("UNREACHED", "SURVIVED"):
-        for i, what in out.items():
+        for i, what in sorted(out.items()):
             if what == kind:
                 print(f"{kind:9} {mutants[i][0]:5} {mutants[i][1]}")
     count = {k: sum(v == k for v in out.values()) for k in ("SURVIVED", "UNREACHED")}
