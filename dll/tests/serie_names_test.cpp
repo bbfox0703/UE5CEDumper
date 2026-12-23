@@ -322,6 +322,11 @@ static void Keyed() {
     k.Key(0x0101, 0x5A);
     k.Key(0x0111, 0xC3);   // the same bucket: a chain of two
     k.Add("None", 0x0101, 0x5A);
+    // What the two pools before it left behind is of no use to it.
+    Pool odd(0x20, 4, Bits::LengthFromOne);
+    odd.Add("None");
+    Serie::Init(odd.At(), 4);
+    Serie::InitUE4(reinterpret_cast<uintptr_t>(Edge(8)));
     const int32_t a = k.Add("ByteProperty", 0x0111, 0xC3), b = k.Add("Object", 0x0101, 0x5A), plain = k.Add("Plain", 0x0222, 0);
     g_log.clear();
     k.Init();
@@ -349,11 +354,26 @@ static void Keyed() {
     check("KEYED.06 a tag never asked for, and no table to ask", Serie::GetString(unknown).empty(), Serie::GetString(unknown));
     Serie::s_keyTableCtx = reinterpret_cast<uintptr_t>(k.ctx);
 
+    // A small table keeps its buckets inside itself and its bucket pointer empty.
+    KeyedPool small;
+    small.Key(0x0441, 0x21);
+    const int32_t two = 2, none = -1, first = 0;
+    memcpy(small.ctx + 0x58, &two, 4);
+    Ptr(small.ctx + 0x50, nullptr);
+    memcpy(small.ctx + 0x48, &none, 4);
+    memcpy(small.ctx + 0x4C, &first, 4);
+    small.Add("None", 0x0441, 0x21);
+    const int32_t inlined = small.Add("Inline", 0x0441, 0x21);
+    small.Init();
+    check("KEYED.09 a table whose buckets are inside it", Serie::GetString(inlined) == "Inline", Serie::GetString(inlined));
+    k.Init();
+
     g_log.clear();
     for (int i = 0; i < 40; ++i) std::ignore = Serie::GetString(a);
     check("KEYED.07 the sample of decodes in the log ends", Said("obf idx=") > 0 && Said("obf idx=") < 24, std::to_string(Said("obf idx=")));
 
-    // A pool stored plainly after it: neither the gap nor the keys stay.
+    // A pool stored plainly after it: neither the gap nor the keys stay, whatever its letters would be a tag for.
+    k.Key(uint16_t{ 'H' | ('e' << 8) }, 0x33);
     Pool p(0x10, 0, Bits::LengthFromSix);
     p.Add("None");
     const int32_t hero = p.Add("Hero");
@@ -366,10 +386,10 @@ static void OlderEngines() {
     uint8_t* table = Edge(8 * 2);
     uint8_t* chunk = Edge(8 * 4);
     auto entry = [&](int32_t index, const void* text, size_t bytes, bool wide) {
-        uint8_t* e = Edge(0x10 + bytes);
+        uint8_t* e = Edge(0x0C + bytes);
         const int32_t word = (index << 1) | (wide ? 1 : 0);
         memcpy(e, &word, 4);
-        memcpy(e + 0x10, text, bytes);
+        memcpy(e + 0x0C, text, bytes);
         Ptr(chunk + 8 * index, e);
     };
     Ptr(table, chunk);
@@ -377,7 +397,7 @@ static void OlderEngines() {
     entry(1, "Actor", 6, false);
     entry(2, L"Caf\u00E9", 10, true);
     g_log.clear();
-    Serie::InitUE4(reinterpret_cast<uintptr_t>(table), 0x10);
+    Serie::InitUE4(reinterpret_cast<uintptr_t>(table), 0x0C);
     const std::string got = Serie::GetString(1, 2) + "," + Serie::GetString(2) + ",[" + Serie::GetString(3) + "],[" + Serie::GetString(0x4000) + "]";
     check("OLDER.01 narrow, wide, an empty slot, a chunk that is not there", got == "Actor_1,Caf\xC3\xA9,[],[]" && Serie::IsUE4Mode(), got);
     check("OLDER.02 the log names the first two", Said("FName[0]='None', FName[1]='Actor'") == 1);
@@ -427,8 +447,8 @@ static void Diagnosis() {
     check("DIAGNOSIS.02 the blocks", Said("Chunk scan: 6 valid chunks, max index=6") == 1, line("Chunk scan"));
     check("DIAGNOSIS.03 what became of each entry tried", Said("Probe results (35 tested): success=8, entryNull=5, headerFail=5, lenZero=5, "
           "lenOverflow=6, stringFail=1, empty=5") == 1, line("Probe results"));
-    check("DIAGNOSIS.04 the first five failures one by one, no more", Said("  FAIL idx=") == 5 && Said("FAIL idx=0x00010001 chunk=1 off=1 ") == 1,
-          std::to_string(Said("  FAIL idx=")));
+    check("DIAGNOSIS.04 the first five failures one by one, no more", Said("  FAIL idx=") == 5 && Said("FAIL idx=0x00010001 chunk=1 off=1 ") == 1
+          && Said("(overflow)") == 1, std::to_string(Said("  FAIL idx=")));
     check("DIAGNOSIS.05 the first two blocks' bytes, and the layout", Said("Chunk[0] @") == 1 && Said("Chunk[1] @") == 1
           && Said(": 08 00 4E 6F 6E 65") == 1 && Said("chunksOffset=0x10, stride=2") == 1, line("Chunk[0]"));
     g_log.clear();
