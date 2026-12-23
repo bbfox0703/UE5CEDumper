@@ -605,9 +605,10 @@ static std::string TryDecodeFStringAt(uintptr_t addr) {
 
     // Plausibility gate for a real FString header (steps the probe over
     // garbage): non-null Data, Num in [2, 8192] (includes the trailing null
-    // unit), Max in [Num, 4*Num+256]. The Max window is generous — a localized
-    // dialogue FString can carry reserved capacity, and FString::Reserve sets Max
-    // with no relation to Num — so Max is deliberately NOT the discriminator.
+    // unit), Max in [Num, 4*Num+4096]. The Max window is generous: FString::Reserve
+    // sets Max with no relation to Num, and FText::Format reserves room for all of its
+    // arguments, so a one-line result can hold hundreds of spare characters. Max is
+    // deliberately NOT the discriminator.
     // Data must also look like a user-space heap pointer, which rejects most
     // non-FString 16-byte regions cheaply.
     //
@@ -617,7 +618,7 @@ static std::string TryDecodeFStringAt(uintptr_t addr) {
     // DecodedLengthMatchesFString in Ubel.h for what does discriminate, and why it lives
     // there and not in Utf8Helpers.
     if (!data || num < 2 || num > 8192) return "";
-    if (cap < num || cap > num * 4 + 256) return "";
+    if (cap < num || cap > num * 4 + 4096) return "";
     if (data < 0x10000 || data >= 0x7FFFFFFFFFFFull) return "";
 
     // Read up to Num*2 bytes so the UTF-16 hypothesis can be tested; fall back
@@ -631,6 +632,13 @@ static std::string TryDecodeFStringAt(uintptr_t addr) {
         got = static_cast<size_t>(num);
     } else {
         return "";
+    }
+    // [FTEXT-NEIGHBOR-GARBAGE] A buffer that starts with a pointer into a module is an object (its vtable) or a table of
+    // functions, not text. Only a wide string of three characters or fewer can look like one, and only then is Windows asked.
+    if (got >= sizeof(uintptr_t)) {
+        uintptr_t first = 0;
+        std::memcpy(&first, buf.data(), sizeof(first));
+        if (Grimoire::IsUserspacePointer(first) && Macht::LooksLikeImagePointer(first)) return "";
     }
     std::string decoded = Utf8Helpers::DecodeFStringBuffer(buf.data(), got, num);
 
@@ -657,18 +665,86 @@ static std::string TryDecodeFStringAt(uintptr_t addr) {
 // + uint32 Flags@+0x10 (sizeof 0x18); UE5.4-5.8 is TRefCountPtr<ITextData>
 // {obj ptr} + uint32 Flags@+0x08 (sizeof 0x10), the refcount having moved into
 // ITextData itself (it now derives from IRefCountedObject). Neither tail is read.
-// The display FString lives at a version/fork-dependent spot inside ITextData,
-// in one of two shapes:
-//   (a) INLINE   — the FString sits by value at ITextData+offset (UE4 / UE5.0
-//                  FTextHistory_Base source string / by-value display string).
-//   (b) INDIRECT — ITextData+offset holds a POINTER to a ref-counted block
-//                  carrying the FString: TSharedPtr<FString> (UE<=5.3) has it
-//                  at +0x00; FRefCountedDisplayString {atomic refcount; FString}
-//                  (UE5.4+) has it at +0x08.
+//
+// [FTEXT-DISPLAYED-2026-12-23] What the engine DISPLAYS is the translation when there is one, and the source string
+// otherwise (FTextHistory_Base::GetDisplayString); both are in the object, so the order decides. The object is one of
+// three shapes, told apart by where a second vtable sits:
+//   * UE5 (none): the source, or a generated text's string, is inline at +0x10 to +0x20, and a translation is behind the
+//     pointer right after the source. A string table entry has neither, only a pointer to its reference data.
+//   * UE4 TTextData (+0x18, the history held by value): the translation is behind the pointer at +0x08, the source is at
+//     +0x28, and a generated text's string comes after the whole history.
+//   * UE4 TIndirectTextData (+0x08): a string table entry.
+// An object none of those answers for (a licensee fork) falls to a scan of what follows its vtable.
+//
+// A string behind a pointer is in a shared block: TSharedPtr<FString> (UE<=5.3) has it at +0x00,
+// FRefCountedDisplayString {atomic refcount; FString} (UE5.4+) at +0x08.
 // Each candidate FString is decoded width-agnostically (UTF-16 OR UTF-8 — some
-// cooked builds, e.g. stock UE5.6, store the display string as UTF-8, which a
-// blind UTF-16 decode turned into 亂碼 / an empty result before).
+// cooked builds, e.g. stock UE5.6, store the display string as UTF-8).
 // ============================================================
+
+static uintptr_t PtrAt(uintptr_t addr) {
+    uintptr_t p = 0;
+    return Macht::ReadSafe(addr, p) && Grimoire::IsUserspacePointer(p) ? p : 0;
+}
+
+static bool HoldsImagePointer(uintptr_t addr) {
+    const uintptr_t p = PtrAt(addr);
+    return p && Macht::LooksLikeImagePointer(p);
+}
+
+// The string of the shared block at `block`, "" when it is not one.
+static std::string TextOfDisplayBlock(uintptr_t block) {
+    if (!block) return "";
+    std::string s = TryDecodeFStringAt(block);
+    if (!s.empty()) return s;
+    int32_t refs = 0;
+    if (!Macht::ReadSafe(block, refs) || refs <= 0 || refs > 0xFFFFFF) return "";
+    return TryDecodeFStringAt(block + 0x08);
+}
+
+// An FStringTableEntry: its owner (a weak pointer), the source string and, on UE4, the translation.
+static std::string TextOfTableEntry(uintptr_t entry) {
+    if (!entry) return "";
+    std::string s = TextOfDisplayBlock(PtrAt(entry + 0x20));
+    return s.empty() ? TryDecodeFStringAt(entry + 0x10) : s;
+}
+
+// The reference data a string table text shares: UE5 keeps the translation in it once the text has been shown, and every
+// version keeps the entry. The pointer to the translation comes after the one to the entry, so all are tried for the first.
+static std::string TextOfTableReference(uintptr_t ref) {
+    if (!ref) return "";
+    constexpr int kFirst = 0x20, kLast = 0x40;
+    for (int off = kFirst; off <= kLast; off += 8) {
+        std::string s = TextOfDisplayBlock(PtrAt(ref + off));
+        if (!s.empty()) return s;
+    }
+    for (int off = kFirst; off <= kLast; off += 8) {
+        std::string s = TextOfTableEntry(PtrAt(ref + off));
+        if (!s.empty()) return s;
+    }
+    return "";
+}
+
+// UE4's TTextData<history> at `data`.
+static std::string TextOfValueHistory(uintptr_t data) {
+    std::string s = TextOfDisplayBlock(PtrAt(data + 0x08));
+    if (!s.empty()) return s;
+    s = TryDecodeFStringAt(data + 0x28);
+    if (!s.empty()) return s;
+    // A generated text's own string is the one a CRITICAL_SECTION follows ({debug info, LockCount -1, RecursionCount 0}
+    // when nobody holds it): a date's time zone and a price's currency code come earlier in the object.
+    std::string first;
+    for (int off = 0x30; off <= 0x98; off += 8) {
+        if (HoldsImagePointer(data + off)) break;
+        s = TryDecodeFStringAt(data + off);
+        if (s.empty()) continue;
+        int32_t lock[2] = {};
+        if (Macht::ReadBytesSafe(data + off + 0x18, lock, sizeof(lock)) && lock[0] == -1 && lock[1] == 0) return s;
+        if (first.empty()) first = s;
+    }
+    return first;
+}
+
 static std::string ReadFTextString(uintptr_t ftextAddr) {
     if (!ftextAddr) return "";
 
@@ -676,19 +752,39 @@ static std::string ReadFTextString(uintptr_t ftextAddr) {
     uintptr_t textDataPtr = 0;
     if (!Macht::ReadSafe(ftextAddr, textDataPtr) || !textDataPtr) return "";
 
-    // Bounded, layout-agnostic scan of the FTextData object. We don't hardcode
-    // per-version offsets because the display FString lands in different spots
-    // across UE4 / UE5.0 inline histories, the UE5.4+ ref-counted pointer, and
-    // licensee forks. FTextData is small, so an 8-byte-strided window from just
-    // past the vtable to 0x90 covers every observed layout; the strict header
-    // gate in TryDecodeFStringAt keeps false positives negligible.
-    const int kScanBegin = 0x08;   // skip the vtable at +0x00
-    const int kScanEnd   = 0x90;
+    const bool indirect = HoldsImagePointer(textDataPtr + 0x08);
+    const bool byValue  = !indirect && HoldsImagePointer(textDataPtr + 0x18);
+    if (indirect) {
+        // 4.22 on shares the reference data; before it the entry is in the history itself, after the key.
+        std::string s = TextOfTableReference(PtrAt(textDataPtr + 0x18));
+        for (int off = 0x30; s.empty() && off <= 0x38; off += 8) s = TextOfTableEntry(PtrAt(textDataPtr + off));
+        return s;   // the key is not the text
+    }
+    if (byValue) {
+        std::string s = TextOfValueHistory(textDataPtr);
+        if (!s.empty()) return s;
+    } else {
+        for (int off = 0x10; off <= 0x28; off += 8) {
+            if (HoldsImagePointer(textDataPtr + off)) break;   // the next object
+            std::string s = TryDecodeFStringAt(textDataPtr + off);
+            if (s.empty()) continue;
+            std::string translated = TextOfDisplayBlock(PtrAt(textDataPtr + off + 0x10));
+            return translated.empty() ? s : translated;
+        }
+        for (int off = 0x10; off <= 0x18; off += 8) {
+            std::string s = TextOfTableReference(PtrAt(textDataPtr + off));
+            if (!s.empty()) return s;
+        }
+    }
 
-    // Pass 1: FString stored INLINE at FTextData+offset (UE4 / UE5.0 by-value
-    // display or source string). Ascending order → the earliest real header
-    // wins, matching how a by-value display string precedes trailing fields.
-    for (int off = kScanBegin; off <= kScanEnd; off += 8) {
+    // Bounded, layout-agnostic scan, for the forks. It ends where the next heap object's vtable is.
+    const int kScanBegin = 0x08;   // skip the vtable at +0x00
+    int       scanEnd    = 0x90;
+    for (int off = byValue ? 0x20 : 0x10; off <= scanEnd; off += 8)
+        if (HoldsImagePointer(textDataPtr + off)) scanEnd = off - 8;
+
+    // Pass 1: FString stored INLINE at FTextData+offset. Ascending order → the earliest real header wins.
+    for (int off = kScanBegin; off <= scanEnd; off += 8) {
         std::string s = TryDecodeFStringAt(textDataPtr + off);
         if (!s.empty()) return s;
     }
@@ -696,7 +792,7 @@ static std::string ReadFTextString(uintptr_t ftextAddr) {
     // Pass 2: pointer INDIRECTION (UE<=5.3 TSharedPtr<FString> at inner +0x00;
     // UE5.4+ FRefCountedDisplayString {atomic refcount; FString} at inner +0x08).
     // Only reached when no inline FString resolved.
-    for (int off = kScanBegin; off <= kScanEnd; off += 8) {
+    for (int off = kScanBegin; off <= scanEnd; off += 8) {
         uintptr_t inner = 0;
         if (!Macht::ReadSafe(textDataPtr + off, inner) || !inner) continue;
         for (int io = 0x00; io <= 0x18; io += 8) {
