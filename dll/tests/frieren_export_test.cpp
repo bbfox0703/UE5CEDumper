@@ -88,6 +88,18 @@ uintptr_t FxEngineGWorld();
 }  // namespace Genau
 namespace Flamme { void FxMethod(const char* peHash, const char* method); }
 
+// The process a start finds itself in, and whether it gets a thread.
+static const wchar_t* g_hostExe = nullptr;
+static bool g_noThread = false;
+static DWORD WINAPI FxHostName(HMODULE m, wchar_t* out, DWORD cap) {
+    if (!g_hostExe) return GetModuleFileNameW(m, out, cap);
+    wcscpy_s(out, cap, g_hostExe);
+    return static_cast<DWORD>(wcslen(g_hostExe));
+}
+static HANDLE WINAPI FxThread(LPSECURITY_ATTRIBUTES sa, SIZE_T stack, LPTHREAD_START_ROUTINE fn, LPVOID arg, DWORD flags, LPDWORD id) {
+    return g_noThread ? nullptr : CreateThread(sa, stack, fn, arg, flags, id);
+}
+
 #define FindAll FxFindAll
 #define ValidateAndFixOffsets FxValidate
 #define ResolveGEngineDeferred FxGEngine
@@ -96,6 +108,8 @@ namespace Flamme { void FxMethod(const char* peHash, const char* method); }
 #define ExtraScanGWorld FxExtraGWorld
 #define RecoverGWorldViaEngine FxEngineGWorld
 #define UpdateGObjectsMethod FxMethod
+#define GetModuleFileNameW FxHostName
+#define CreateThread FxThread
 #undef LOG_CAT   // Routine.h brought Sein.h's empty default in; Frieren.cpp names its own
 #include "../src/Frieren.cpp"  // NOLINT -- see "WHY IT #includes THE .cpp" above
 #undef FindAll
@@ -106,6 +120,8 @@ namespace Flamme { void FxMethod(const char* peHash, const char* method); }
 #undef ExtraScanGWorld
 #undef RecoverGWorldViaEngine
 #undef UpdateGObjectsMethod
+#undef GetModuleFileNameW
+#undef CreateThread
 
 // ── harness ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1903,6 +1919,371 @@ int main() {
         check("REPLACE.07 the published one reads objects now: its pattern stands", r.outcome == Genau::ReplaceOutcome::ReinitInPlace
               && g_cachedGObjects == gobjects && std::string(g_cachedGObjectsPatternId) == "GOBJ_X" && g_cachedGObjectsScanAddr == 0x1234
               && g_cachedIsLowConfidence, Genau::ReplaceOutcomeName(r.outcome));
+    }
+
+    // ══ what a scan says and what it chooses among ════════════════════════════════════════════════════════════════
+
+    // An apply_rescan's probe is the real one, and leaves what it read of this small world behind.
+    auto asBefore = [&] {
+        DynOff::bUseFProperty = true;
+        DynOff::bTaggedFFieldVariant = false;
+        DynOff::UCLASS_INTERFACES.store(0xC0);
+        DynOff::bUEnumNamesDetected.store(true);
+        main_.Fill(all);
+        Aura::InitWithExtendedLayout(gobjects, 24);
+        Ubel::ClearNameCache();
+    };
+    asBefore();
+
+    {   blk("SAID - the scan's own report, and the ways its parts are read");
+        FreshSession(); findsAll();
+        int scanAt = -1, probeAt = -1;
+        std::string scanText;
+        g_onScan = [&] { scanAt = ScanProgress::phase; scanText = ScanProgress::GetStatusText(); };
+        g_onValidate = [&] { probeAt = ScanProgress::phase; DynOff::bOffsetsProbeRan = true; DynOff::bOffsetsValidated = true; };
+        UE5_Init();
+        check("SAID.01 the progress is the scan's own words, then the probe's", scanAt == 3 && scanText == "scanning" && probeAt == 6,
+              num(scanAt) + " " + scanText + " " + num(probeAt));
+        check("SAID.02 ten objects are asked for their names, three are quoted", Logged("Name sanity: 10/10 objects resolved") == 1
+              && Logged("Sanity obj[") == 3 && Logged("Sanity obj[0] name='Class'") == 1 && !Logged("No objects resolved names"));
+        check("SAID.03 the summary shows the fields' own layout", Logged("  FField: Next=") == 1 && !Logged("  UProperty: Next=")
+              && Logged("validated=yes") == 1 && !Logged("Offset validation failed"));
+        FreshSession(); findsAll();
+        g_validateOk = false;
+        g_onValidate = [] { DynOff::bOffsetsProbeRan = true; };
+        DynOff::bUseFProperty = false;
+        UE5_Init();
+        DynOff::bUseFProperty = true;
+        check("SAID.04 ...or UProperty's, and that nothing was measured", Logged("  UProperty: Next=") == 1 && !Logged("  FField: Next=")
+              && Logged("validated=NO (DEFAULTS) reason=") == 1 && Logged("Offset validation failed") == 1);
+        const auto nameless = [&](size_t n) {   // the last ones have names, past the ten that are asked
+            std::vector<uintptr_t> v(n, Obj(cActor, "None"));
+            for (size_t i = 0; i < n; ++i) Put32(v[i], Grimoire::OFF_UOBJECT_NAME, 0);
+            ArrayFx a;
+            a.Fill(v, 0, false);
+            FreshSession(); findsAll();
+            g_found.GObjects = a.Addr();
+            UE5_Init();
+            return Logged("No objects resolved names");
+        };
+        check("SAID.05 five objects without a name are a warning, four are too few to tell", nameless(5) == 1 && nameless(4) == 0);
+        {
+            std::vector<uintptr_t> gaps(6, 0);
+            gaps.insert(gaps.end(), all.begin(), all.begin() + 3);
+            ArrayFx a;
+            a.Fill(gaps);
+            FreshSession(); findsAll();
+            g_found.GObjects = a.Addr();
+            UE5_Init();
+            check("SAID.06 an empty slot is not an object without a name", Logged("Name sanity: 3/3 objects resolved") == 1);
+        }
+        // A licensee's pool whose characters stand behind an extra field: what Genau proved is taken as it is.
+        static uint8_t block0[0x20000] = {};
+        static uintptr_t pool[0x40] = {};
+        pool[2] = reinterpret_cast<uintptr_t>(block0);
+        FreshSession(); findsAll();
+        g_found.GObjects = 0; g_found.GNames = reinterpret_cast<uintptr_t>(pool);
+        g_found.bUE4NameArray = false; g_found.namePayloadGap = 2; g_found.nameChunksOffset = 0x10; g_found.nameKeyTableCtx = 0x1000;
+        UE5_Init();
+        check("SAID.07 names kept behind a key", Logged("Initialized OBFUSCATED") == 1 && !Serie::IsUE4Mode());
+        FreshSession(); findsAll();
+        UE5_Init();
+        main_.Fill(all);
+    }
+
+    {   blk("CHOICE - which array a recovery takes");
+        ArrayFx decoy, blank, one, two, first, second;
+        decoy.Blank(); blank.Blank();
+        const uintptr_t nobody = Obj(cActor, "None");
+        Put32(nobody, Grimoire::OFF_UOBJECT_NAME, 0);
+        const auto some = [&](int named, int total) {
+            std::vector<uintptr_t> v(static_cast<size_t>(total), nobody);
+            for (int i = 0; i < named; ++i) v[static_cast<size_t>(i)] = all[static_cast<size_t>(i)];
+            return v;
+        };
+        one.Fill(some(1, 60), 0, false);
+        two.Fill(some(2, 30), 0, false);
+        first.Fill(all, 5, false);
+        second.Fill(all, 5, false);
+        const auto recover = [&](uintptr_t still, std::vector<uintptr_t> candidates) {
+            FreshSession(); findsAll();
+            g_found.GObjects = decoy.Addr();
+            g_static = still;
+            g_candidates = std::move(candidates);
+            UE5_Init();
+            return g_cachedGObjects;
+        };
+        check("CHOICE.01 a static array that reads nothing is passed over for the heap's", recover(blank.Addr(), { first.Addr() }) == first.Addr()
+              && std::string(g_cachedGObjectsMethod) == "data_scan_recovery" && !Called("hint cache static_struct_recovery"), g_cachedGObjectsMethod);
+        check("CHOICE.02 one name is a coincidence, two are an array", recover(0, { one.Addr() }) == decoy.Addr() && recover(0, { two.Addr() }) == two.Addr());
+        check("CHOICE.03 of two alike, the first", recover(0, { first.Addr(), second.Addr() }) == first.Addr());
+        check("CHOICE.04 a count alone does not win", recover(0, { one.Addr(), two.Addr(), blank.Addr() }) == two.Addr());
+        const uint32_t run = g_initRun;
+        FrierenInit::BeginApply();
+        FrierenInit::EndApply();
+        check("CHOICE.05 an apply is a run of its own", g_initRun == run + 1);
+        // The decoy's place taken by apply_rescan: the version climbs again, and what found &GEngine is published with it.
+        FreshSession(); findsAll();
+        g_found.GObjects = decoy.Addr();
+        UE5_Init();
+        g_cachedPreLadderUEVersion = 505; g_cachedPreLadderLowConfidence = false; g_cachedGEngine = 0; g_gengine = 0x7770;
+        const std::vector<uintptr_t> linked = { cObject, cActor, cHero, cWorld, cPc, cDcc };
+        for (uintptr_t c : linked) { Put16(c, DynOff::USTRUCT_PROPSSIZE + 4, 8); Put16(c, DynOff::USTRUCT_PROPSSIZE + 6, 1); }
+        Forget();
+        const Genau::ReplaceResult r = FrierenInit::ReplaceDecoyGObjects(decoy.Addr(), { first.Addr() });
+        for (uintptr_t c : linked) { Put16(c, DynOff::USTRUCT_PROPSSIZE + 4, 0); Put16(c, DynOff::USTRUCT_PROPSSIZE + 6, 0); }
+        const auto same = [](const char* a, const char* b) { return a && std::string(a) == b; };
+        check("CHOICE.06 a replacement climbs the versions again: 5.6 by its structs", r.outcome == Genau::ReplaceOutcome::Replaced
+              && g_cachedUEVersion == 506 && !g_cachedIsLowConfidence && Logged("apply_rescan: structural marker (UStruct::StructStateFlags") == 1,
+              num(g_cachedUEVersion));
+        check("CHOICE.07 ...and says what it is now", Logged("apply_rescan: GObjects=0x") == 1 && Logged("(data_heuristic)") == 1);
+        check("CHOICE.08 every fact of &GEngine comes with it", same(g_cachedGEngineMethod, "aob") && same(g_cachedGEnginePatternId, "GENG_X")
+              && g_cachedGEngineScanAddr == 0x77 && same(g_cachedGEngineAob, "48 8D") && g_cachedGEngineAobPos == 3
+              && same(g_cachedGEngineExport, "?GEngine"));
+        g_cachedGEngine = 0; g_gengine = 0;
+        Forget();
+        FrierenInit::ReplaceDecoyGObjects(decoy.Addr(), {});
+        check("CHOICE.09 nothing replaced, nothing reported", !Logged("apply_rescan: GObjects=0x") && !Logged("Applied GEngine"));
+        asBefore();
+        FreshSession(); findsAll();
+        UE5_Init();
+        main_.Fill(all);
+    }
+
+    {   blk("RUNGS - each proof of a later version, alone");
+        const auto climb = [&](uint32_t from, bool user = false) {
+            Forget();
+            DynOff::bOffsetsProbeRan = true;
+            return FrierenInit::CorrectVersionStructurally(from, user, "TEST");
+        };
+        Ubel::ClearNameCache();
+        Aura::InitWithExtendedLayout(gobjects, 24);
+        check("RUNGS.01 (control) nothing in this world is later than 5.0", climb(500).version == 500);
+        check("RUNGS.02 ...and what was looked at is said", Logged("EnumPackage probe -- 0 enum(s) sampled") == 1
+              && Logged("StructStateFlags probe -- 0 struct(s) sampled") == 1);
+        DynOff::bUseFProperty = false;
+        const DynOff::StructuralVersion low = climb(505, true);
+        check("RUNGS.03 UProperty over the user's own version: 4.24, said as an override that lost", low.version == 424 && low.loweredToUE4
+              && !low.overrideRaised && Logged("User override = 505 but UProperty mode") == 1 && !Logged("overruled"));
+        climb(505);
+        check("RUNGS.04 ...and over a detection, as a detection", Logged("UProperty mode detected (no FProperty) but version=505") == 1
+              && !Logged("User override"));
+        DynOff::bUseFProperty = true;
+        // An item whose object stands behind its flags.
+        std::vector<uint8_t> moved(Grimoire::OBJECTS_PER_CHUNK * 24);
+        const uint64_t flagsAndRefs = 0x4000000000000001ull, serials = 0x0000000700000003ull;
+        for (size_t i = 0; i < all.size(); ++i) {
+            memcpy(moved.data() + i * 24, &flagsAndRefs, 8);
+            memcpy(moved.data() + i * 24 + 8, &all[i], 8);
+            memcpy(moved.data() + i * 24 + 16, &serials, 8);
+        }
+        ArrayFx later;
+        const uintptr_t items = reinterpret_cast<uintptr_t>(moved.data());
+        const int32_t n = static_cast<int32_t>(all.size());
+        later.table[0] = items;
+        memcpy(later.header + 0x24, &n, 4);
+        Aura::InitRecoveredStaticArray(later.Addr(), 24, 8, false, false);
+        check("RUNGS.05 the object behind its flags: 5.7", UE5_GetObjectByIndex(14) == hero && climb(500).version == 507
+              && Logged("Object@+0x08, 24B") == 1, num(climb(500).version));
+        Aura::InitWithExtendedLayout(gobjects, 24);
+        const int nameAt = DynOff::FFIELDCLASS_NAME;
+        DynOff::FFIELDCLASS_NAME = 8;
+        const unsigned v58 = climb(500).version;
+        DynOff::FFIELDCLASS_NAME = nameAt;
+        check("RUNGS.06 a field class with a virtual destructor: 5.8", v58 == 508 && Logged("raising floor to 508") == 1, num(v58));
+        const uintptr_t cCmc = Class("CharacterMovementComponent", cObject, Props({ { "StructProperty", "GravityDirection", 0x60, 24 } }), 0x80, pkgEngine);
+        std::vector<uintptr_t> with = all;
+        with.push_back(cCmc);
+        main_.Fill(with);
+        Aura::InitWithExtendedLayout(gobjects, 24);
+        climb(500);
+        check("RUNGS.07 which of the movement component's marks was seen", Logged("property=yes, SetGravityDirection function=no) -- raising version 500 -> 503") == 1);
+        // Enums: the package's name behind Names, at 5.5's place on six and at 5.1's on one.
+        const uintptr_t metaEnum = Obj(g_metaClass, "Enum");
+        with = all;
+        with.push_back(metaEnum);
+        const int32_t engineName = FName("/Script/Engine"), oneName = 1;
+        for (int i = 0; i < 7; ++i) {
+            const uintptr_t e = Obj(metaEnum, "EKind", pkgEngine);
+            memcpy(B(e) + DynOff::UENUM_NAMES + 8, &oneName, 4);
+            memcpy(B(e) + DynOff::UENUM_NAMES + (i < 6 ? 0x14 : 0x20), &engineName, 4);
+            with.push_back(e);
+        }
+        main_.Fill(with);
+        Aura::InitWithExtendedLayout(gobjects, 24);
+        const unsigned v55 = climb(500).version;
+        check("RUNGS.08 the enums' package ahead of their display names: 5.5", v55 == 505 && Logged("7 enum(s) sampled; the package name at Names+0x14 (UE5.5+) on 6, at Names+0x20 (UE5.1-5.4) on 1") == 1
+              && Logged("on 6 of 7 sampled enums") == 1, num(v55));
+        DynOff::bEnumNamesNewContainer = true;
+        climb(500);
+        DynOff::bEnumNamesNewContainer = false;
+        check("RUNGS.09 not asked where names are kept in 5.7's container", Logged("probe skipped -- UEnum::Names is the UE5.7+ FNameData") == 1);
+        const bool wasFailed = DynOff::bUEnumNamesFailed;
+        DynOff::bUEnumNamesFailed = true;
+        const unsigned vBlind = climb(500).version;
+        DynOff::bUEnumNamesFailed = wasFailed;
+        check("RUNGS.10 ...nor where they were never found", vBlind == 500 && Logged("probe skipped -- UEnum::Names not located") == 1, num(vBlind));
+        // Structs: the state beside the alignment, on classes.
+        const std::vector<uintptr_t> linked = { cObject, cActor, cHero, cWorld, cPc, cDcc };
+        for (uintptr_t c : linked) { Put16(c, DynOff::USTRUCT_PROPSSIZE + 4, 8); Put16(c, DynOff::USTRUCT_PROPSSIZE + 6, 1); }
+        main_.Fill(all);
+        Aura::InitWithExtendedLayout(gobjects, 24);
+        const unsigned v56 = climb(500, true).version;
+        check("RUNGS.11 structs that say their data is there: 5.6, over the user's own 5.0", v56 == 506
+              && Logged("StructStateFlags probe -- 6 struct(s) sampled; PropertyDataAvailable at PropertiesSize+6 (UE5.6+) on 6") == 1
+              && Logged("User override = 500 overruled") == 1, num(v56));
+        climb(500);
+        check("RUNGS.12 a detection raised is not an override overruled", !Logged("overruled"));
+        for (uintptr_t c : linked) { Put16(c, DynOff::USTRUCT_PROPSSIZE + 4, 0); Put16(c, DynOff::USTRUCT_PROPSSIZE + 6, 0); }
+        Ubel::ClearNameCache();
+    }
+
+    {   blk("PASSES - the three searches for the slot, in their order");
+        const auto found = [&](std::initializer_list<uintptr_t> tables) {
+            FreshPe();
+            g_cachedUEVersion = 505;
+            std::vector<uintptr_t> v(tables);
+            vtables(v.front(), v.back());
+            RunPeDetection(true);
+            return UE5_GetProcessEventOffset();
+        };
+        const std::vector<uint8_t> narrowNative = { 0xF6, 0x82, 0xB1, 0, 0, 0, 0x04 }, narrowOut = { 0xF6, 0x82, 0xB2, 0, 0, 0, 0x40 };
+        const std::vector<uint8_t> wideNative = { 0xF7, 0x82, 0x00, 0x01, 0, 0, 0x00, 0x04, 0x00, 0x00 };
+        const std::vector<uint8_t> wideOut = { 0xF7, 0x82, 0x00, 0x01, 0, 0, 0x00, 0x00, 0x40, 0x00 };
+        const uintptr_t narrowFn = Code(narrowNative, narrowOut), wideFn = Code(wideNative, wideOut);
+        const uintptr_t onlyOut = Code({ 0x90 }, kOutTest), sibThenPlain = Code(kNativeSib, kOutTest), plainThenSib = Code(kNativeTest, kOutSib);
+        const auto unreadable = reinterpret_cast<uintptr_t>(VirtualAlloc(nullptr, 0x3000, MEM_RESERVE, PAGE_NOACCESS));
+        check("PASSES.01 dword tests before byte tests, wherever each stands", found({ VTable({ { 0x110, narrowFn }, { 0x2A0, g_peFn } }) }) == 0x2A0
+              && !Logged("byte tests"));
+        check("PASSES.02 byte tests alone", found({ VTable({ { 0x110, narrowFn } }) }) == 0x110 && Logged("byte tests): match at vtable+0x110") == 1
+              && Logged("(FunctionFlags +0xB0)") == 1 && !s_peOffsetFromVersionTable);
+        check("PASSES.03 flags past the first page of them: only when nothing else is there", found({ VTable({ { 0x110, wideFn }, { 0x2A0, narrowFn } }) }) == 0x2A0);
+        check("PASSES.04 ...and then they are taken", found({ VTable({ { 0x110, wideFn } }) }) == 0x110 && Logged("past +0xFF): match") == 1
+              && Logged("(FunctionFlags +0x100)") == 1 && !s_peOffsetFromVersionTable);
+        for (const uintptr_t fn : { g_peFn, narrowFn, wideFn }) {
+            check("PASSES.05 the first and the last slot of the window count", found({ VTable({ { 0x100, fn } }) }) == 0x100 && found({ VTable({ { 0x300, fn } }) }) == 0x300);
+            check("PASSES.06 ...and the ones beside it do not", found({ VTable({ { 0xF8, fn }, { 0x308, fn } }) }) == 0x278 && s_peOffsetFromVersionTable);
+            check("PASSES.07 an empty slot and one nobody can read are passed over", found({ VTable({ { 0x100, 0 }, { 0x108, unreadable }, { 0x1F0, fn } }) }) == 0x1F0);
+        }
+        check("PASSES.08 one test without the other is not ProcessEvent", found({ VTable({ { 0x110, onlyOut }, { 0x118, g_actorFn }, { 0x1F0, g_peFn } }) }) == 0x1F0);
+        check("PASSES.09 the two tests may name different registers", found({ VTable({ { 0x110, sibThenPlain } }) }) == 0x110
+              && found({ VTable({ { 0x118, plainThenSib } }) }) == 0x118);
+        found({ VTable({}), VTable({ { 0x1F0, g_peFn } }) });
+        check("PASSES.10 which table named it is said, when it was not the first", UE5_GetProcessEventOffset() == 0x1F0 && Logged("candidate vtable #1") == 1);
+        found({ VTable({ { 0x1F0, g_peFn } }) });
+        check("PASSES.11 ...and not when it was", Logged("pattern matched on candidate") == 0 && Logged("via the pattern scan") == 1);
+        found({ VTable({}) });
+        check("PASSES.12 a guess is called one, with the slots around it", Logged("version TABLE (a guess") == 1 && Logged("  vtable+0x") == 5
+              && Logged("  <-- primary") == 1);
+        if (unreadable) VirtualFree(reinterpret_cast<void*>(unreadable), 0, MEM_RELEASE);
+    }
+
+    {   blk("AGAIN - what is said, and spent, when nothing is wrong");
+        FreshPe();
+        vtables(vtBase, vtBase);
+        RunPeDetection(true);
+        g_fires = 0;
+        TryInstallGameThreadHook();
+        check("AGAIN.01 a first install is no recovery", g_hookActive && !Logged("RECOVERED") && s_hookAttempts == 1);
+        g_hookActive = false; g_installOk = false;
+        s_lastHookAttemptMs = 0;
+        TryInstallGameThreadHook();
+        check("AGAIN.02 the second automatic attempt is called the second", Logged(Stark::DescribeHookAttempt(false, 2, kMaxHookAttempts).c_str()) == 1);
+        g_installOk = true;
+        FreshPe();
+        RunPeDetection(true);
+        g_fires = 0;
+        TryInstallGameThreadHook();
+        Sleep(300);
+        g_fires = 3;
+        check("AGAIN.03 validated with nothing behind it: trust was never lost", waitFor([] { return Logged("validation OK") >= 1; }, 4000)
+              && !Logged("TRUSTED again"));
+        FreshPe();
+        RunPeDetection(true);
+        g_fires = 0;
+        s_peValidationFailures = 1;
+        TryInstallGameThreadHook();
+        Sleep(200);
+        g_fires = 4;
+        check("AGAIN.04 a failure before it is forgotten, and said", waitFor([] { return Logged("TRUSTED again") == 1; }, 4000) && s_peValidationFailures == 0);
+        FreshPe();
+        s_processEventOffset = Stark::kPeOffsetFailed;
+        check("AGAIN.05 where the slot is unknown for good no call tries to hook it", UE5_CallProcessEventEx(hero, fnJump, 0, 0) == -3
+              && s_hookAttempts == 0 && !Logged("cannot resolve ProcessEvent"));
+        check("AGAIN.06 a call long after the first is no race", !Logged("concurrent first-invoke"));
+        // The array lost its objects between the search and the hook.
+        FreshPe();
+        s_processEventOffset = 0x268;
+        ArrayFx none;
+        none.Blank();
+        Aura::Init(none.Addr());
+        TryInstallGameThreadHook();
+        check("AGAIN.07 nothing to read the function from: said, and nothing hooked", Logged("cannot resolve ProcessEvent") == 1 && !Called("install"));
+        std::vector<uintptr_t> hollow = { 0, 0, Blob(), hero };
+        main_.Fill(hollow, 0, false);
+        Aura::InitWithExtendedLayout(gobjects, 24);
+        check("AGAIN.08 an object without a vtable names no function", ResolveProcessEventAddr() == 0);
+        main_.Fill(all);
+        Aura::InitWithExtendedLayout(gobjects, 24);
+        FreshPe();
+    }
+
+    {   blk("BOOL - where a bool keeps its bit");
+        const auto at = [&](int off, uint8_t size, uint8_t mask) {
+            const uintptr_t f = Blob();
+            const uint8_t b[4] = { size, 0, 1, mask };
+            memcpy(B(f) + off, b, 4);
+            return UE5_GetFieldBoolMask(f);
+        };
+        const int base = DynOff::FBOOLPROP_FIELDSIZE;
+        check("BOOL.01 at its place, or four or eight bytes beside it", at(base, 1, 0x10) == 0x10 && at(base - 4, 1, 0x20) == 0x20 && at(base + 4, 1, 0x40) == 0x40
+              && at(base + 8, 1, 0x80) == 0x80 && at(base - 8, 1, 2) == 2);
+        check("BOOL.02 not two bits, not none, not a field of two bytes", at(base, 1, 6) == 0 && at(base, 1, 0) == 0 && at(base, 2, 4) == 0);
+        DynOff::bUseFProperty = false;
+        const int32_t old = at(DynOff::UBOOLPROP_FIELDSIZE, 1, 8);
+        DynOff::bUseFProperty = true;
+        check("BOOL.03 UProperty's own place", old == 8, num(old));
+    }
+
+    {   blk("HOST - a start on its own thread, and in Cheat Engine on the caller's");
+        const auto stop = [&] { UE5_Shutdown(); Tot::ResetShutdown(); };
+        FreshSession(); findsAll();
+        std::atomic<bool> go{ false }, slow{ false };
+        std::atomic<DWORD> scanner{ 0 };
+        g_onScan = [&] { scanner = GetCurrentThreadId(); slow = !waitFor([&] { return go.load(); }, 3000); };
+        const bool answered = UE5_AutoStart();
+        go = true;
+        check("HOST.01 the caller does not wait for the scan", answered && waitFor([&] { return state() == Mimic::INIT_READY; }, 5000)
+              && !slow && scanner != GetCurrentThreadId());
+        stop();
+        g_hostExe = L"C:\\Tools\\cheatengine-x86_64-SSE4-AVX2.exe";
+        FreshSession(); findsAll();
+        g_onScan = [&] { scanner = GetCurrentThreadId(); };
+        check("HOST.02 in Cheat Engine it does, and no thread is left in it", UE5_AutoStart() && scanner == GetCurrentThreadId()
+              && state() == Mimic::INIT_READY && Logged("host is Cheat Engine") == 1);
+        g_hostExe = nullptr;
+        stop();
+        g_noThread = true;
+        FreshSession(); findsAll();
+        g_onScan = [&] { scanner = GetCurrentThreadId(); };
+        check("HOST.03 no thread to be had: here rather than not at all", UE5_AutoStart() && scanner == GetCurrentThreadId()
+              && state() == Mimic::INIT_READY && Logged("CreateThread failed") == 1);
+        g_noThread = false;
+        stop();
+        // Neither a start nor the pipe's probe keeps a handle.
+        FreshSession(); findsAll();
+        UE5_AutoStartBlocking();
+        DWORD before = 0, after = 0;
+        GetProcessHandleCount(GetCurrentProcess(), &before);
+        for (int i = 0; i < 30; ++i) {
+            UE5_AutoStart();
+            waitFor([&] { return Logged("initState=") >= static_cast<size_t>(i + 2); }, 5000);
+        }
+        Sleep(50);
+        GetProcessHandleCount(GetCurrentProcess(), &after);
+        check("HOST.04 thirty starts leave no handle behind", after < before + 20, num(before) + " " + num(after));
+        stop();
+        FreshSession(); findsAll(); UE5_Init(); FreshPe();
     }
 
     {   blk("FWD - every export of a copy that handed over");
