@@ -2155,6 +2155,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
     Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#4+4>
     Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#5+8> mask=0
+  a new one: found 4 in 5 objects of 1 classes
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#4+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#5+8> mask=0
   without Out.In: found 6 in 5 objects of 1 classes
     Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#9+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
@@ -2163,6 +2168,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#11+4>
     Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#12+8> mask=0
   then found 4 in 6 objects of 1 classes
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#11+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#12+8> mask=0
+  a new one: found 4 in 5 objects of 1 classes
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
     Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#11+4>
@@ -2179,6 +2189,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#20+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#21+8> num=2 anchor=2 stride=8 mask=0
     Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#15+20> mask=0
+  a new one: found 4 in 5 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#16+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#20+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#21+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#15+20> mask=0
   without Bag: found 6 in 5 objects of 1 classes
     Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#23+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#27+4> num=2 anchor=2 stride=4
@@ -2191,6 +2206,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#22+20> mask=0
     Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#25+4>
     Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#26+8> mask=0
+  a new one: found 4 in 5 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#23+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#22+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#25+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#26+8> mask=0
   after the array moved: found 6 in 5 objects of 1 classes
     Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 stride=4
@@ -2199,6 +2219,13 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#32+4>
     Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#33+8> mask=0
   then found 6 in 6 objects of 1 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#35+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#29+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#32+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#33+8> mask=0
+  a new one: found 6 in 5 objects of 1 classes
     Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#35+8> num=2 anchor=2 stride=8 mask=0
@@ -2295,6 +2322,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20
       - BP_Rack_C.Bag.Numbers[0]:IntProperty@0=11000000 at=<#34> anchor=2 num=2
       - BP_Rack_C.Bag.Numbers[1]:IntProperty@0=92100000 at=<#34+4> anchor=2 num=2)~~" },
+    { "held.further.map",
+      R"~~(found 2 in 5 objects of 1 classes
+    Shop#20 BP_Shop_C.Shelves[1].Prices.ByNumber.Value[1]:IntProperty@0 = 4242 at=<#2+14>
+    Shop#20 BP_Shop_C.Shelves[1].Prices.ByNumber.Key[1]:IntProperty@0 = 4242 at=<#2+10>
+  then found 0 in 2 objects of 1 classes)~~" },
     { "held.further.native",
       R"~~(
   without Out: found 8 in 5 objects of 3 classes
@@ -2312,6 +2344,12 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#4+4>
     Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#5+8> mask=0
     Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#7+C> native guess='Int32'
+  a new one: found 5 in 5 objects of 3 classes
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#6+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#7+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#4+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#5+8> mask=0
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#7+C> native guess='Int32'
   without Out.In: found 8 in 5 objects of 3 classes
     Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#9+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
@@ -2322,6 +2360,12 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#8+24> native guess='Int32'
     Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#14+C> native guess='Int32'
   then found 5 in 8 objects of 3 classes
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#11+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#12+8> mask=0
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#14+C> native guess='Int32'
+  a new one: found 5 in 5 objects of 3 classes
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#13+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#14+8> num=2 anchor=2 stride=8 mask=0
     Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#11+4>
@@ -2343,6 +2387,13 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#15+20> mask=0
     Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#15+24> native guess='Int32'
     Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#21+C> native guess='Int32'
+  a new one: found 6 in 5 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#16+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#20+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#21+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#15+20> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#15+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#21+C> native guess='Int32'
   without Bag: found 8 in 5 objects of 3 classes
     Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#23+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#27+4> num=2 anchor=2 stride=4
@@ -2358,7 +2409,23 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#25+4>
     Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#26+8> mask=0
     Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#22+24> native guess='Int32'
+  a new one: found 5 in 5 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#23+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#22+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#25+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#26+8> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#22+24> native guess='Int32'
   after the array moved: found 8 in 5 objects of 3 classes
+    Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
+    Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 )~~"
+      R"~~(stride=4
+    Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#35+8> num=2 anchor=2 stride=8 mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].Count:IntProperty@0 = 4242 at=<#29+20> mask=0
+    Rack#20 BP_Rack_C.Places[1].Bag.Numbers[1]:IntProperty@0 = 4242 at=<#32+4>
+    Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#33+8> mask=0
+    Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#29+24> native guess='Int32'
+    Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#35+C> native guess='Int32'
+  then found 8 in 8 objects of 3 classes
     Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#35+8> num=2 anchor=2 stride=8 mask=0
@@ -2367,7 +2434,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Rack#20 BP_Rack_C.Places[1].Bag.Items[1].Count:IntProperty@0 = 4242 at=<#33+8> mask=0
     Rack#20 BP_Rack_C.Out.In.ByNumber[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#29+24> native guess='Int32'
     Rack#20 BP_Rack_C.Bag.Items[1].<raw@0x4>:IntProperty@0 = 4242 of='nobody' at=<#35+C> native guess='Int32'
-  then found 8 in 8 objects of 3 classes
+  a new one: found 8 in 5 objects of 3 classes
     Rack#20 BP_Rack_C.Out.In.Numbers[1]:IntProperty@128 = 4242 at=<#30+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Numbers[1]:IntProperty@200 = 4242 at=<#34+4> num=2 anchor=2 stride=4
     Rack#20 BP_Rack_C.Bag.Items[1].Count:IntProperty@216 = 4242 at=<#35+8> num=2 anchor=2 stride=8 mask=0

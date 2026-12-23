@@ -2177,10 +2177,11 @@ static void Held() {
         });
     // Three of a kind, the middle one not set; and one whose unset state only its own type can tell.
     Row("held.fixed-array", F, [] {
-        const uintptr_t pocket = Struct("Pocket", 4, 4, { P("IntProperty", "Count", 0, 4) });
-        const uintptr_t o = Obj(Class("BP_Row_C", 0x60, { Many(P("OptionalProperty", "Slots", 0x30, 8, P("StructProperty", "Slots", 0, 4, pocket)), 3), P("OptionalProperty", "Own", 0x50, 4, P("StructProperty", "Own", 0, 4, pocket)) }), "Row");
+        const uintptr_t pocket = Struct("Pocket", 4, 4, { P("IntProperty", "Count", 0, 4) }), own = Struct("Own", 16, 8, { P("ArrayProperty", "Numbers", 0, 16, P("IntProperty", "Numbers", 0, 4)) });
+        const uintptr_t o = Obj(Class("BP_Row_C", 0x60, { Many(P("OptionalProperty", "Slots", 0x30, 8, P("StructProperty", "Slots", 0, 4, pocket)), 3), P("OptionalProperty", "Own", 0x48, 16, P("StructProperty", "Own", 0, 16, own)) }), "Row");
         for (int i = 0; i < 3; ++i) { Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i) * 8, 4242 + i / 2); B(o)[0x34 + i * 8] = i != 1; }
-        Put<int32_t>(o + 0x50, 4242); B(o)[0x54] = 1;
+        const uintptr_t numbers = Data(8);
+        Put<int32_t>(numbers + 4, 4242); Head(o + 0x48, numbers, 2, 2); B(o)[0x58] = 1;
         Slot(20, o, 0);
         std::string s;
         for (const bool deep : { false, true }) { Search q; q.st = ScanType::Between; q.text = "4242"; q.text2 = "4243"; q.deep = deep; s += "\n  " + Found(q); }
@@ -2233,7 +2234,9 @@ static void Held() {
                 std::string s = Shown(r, q.dt);
                 change();
                 q.st = ScanType::Unchanged;
-                return s + Again(r, q);
+                s += Again(r, q);
+                q.st = ScanType::Exact;
+                return s + "\n  a new one: " + Found(q);
             });
         });
     Row("held.further.group", F, [&] {
@@ -2247,6 +2250,19 @@ static void Held() {
             r.stats.scannedObjects = st.scannedObjects;
             return s + "\n  then " + Shown(r);
         });
+    });
+    Row("held.further.map", F, [&] {   // a map of plain values in an element: its key and its value
+        const uintptr_t shelf = Struct("Shelf", 88, 8, { P("OptionalProperty", "Prices", 0, 88, P("StructProperty", "Prices", 0, 80, Struct("Prices", 80, 8, { P("MapProperty", "ByNumber", 0, 80, P("IntProperty", "ByNumber_Key", 0, 4), P("IntProperty", "ByNumber", 0, 4)) }))) });
+        const uintptr_t o = Obj(Class("BP_Shop_C", 0x40, { P("ArrayProperty", "Shelves", 0x30, 16, P("StructProperty", "Shelves", 0, 88, shelf)) }), "Shop"), shelves = Data(176), map = Data(32);
+        Head(o + 0x30, shelves, 2, 2); Sparse(shelves + 88, map, 2); B(shelves)[88 + 80] = 1;
+        Put<int32_t>(map + 16, 4242); Put<int32_t>(map + 20, 4242);
+        Slot(20, o, 0);
+        Search q; q.dt = DataType::Int32; q.text = "4242"; q.deep = true;
+        auto r = Look(q);
+        std::string s = Shown(r, q.dt);
+        B(shelves)[88 + 80] = 0;
+        q.st = ScanType::Unchanged;
+        return s + Again(r, q);
     });
     // Two classes of one short name with the flags in other places: each is looked at again by its own.
     for (const bool native : { false, true })

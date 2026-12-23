@@ -17298,6 +17298,12 @@ int main(int argc, char** argv) {
         held.valueFlags = { 4 };
         check("a field in an optional interns apart from one that is not",
               Aura::GroupDescInternKey("BP_Hero_C", i16) != Aura::GroupDescInternKey("BP_Hero_C", held));
+        Aura::GroupLeafMeta under = i16, further = i16;
+        under.objectFlags   = { { 4 } };
+        further.objectFlags = { { 0, 4 } };
+        const std::string keys[] = { Aura::GroupDescInternKey("BP_Hero_C", held), Aura::GroupDescInternKey("BP_Hero_C", under), Aura::GroupDescInternKey("BP_Hero_C", further) };
+        check("...and by whether the flag is counted from the value, the object or a buffer of it",
+              keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2]);
     }
 
     // [SCAN-LINKER-LOG-2026-11-19]: the linker verdict from a PE's headers and debug directory, on built headers, then
