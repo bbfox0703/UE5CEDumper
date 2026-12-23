@@ -1341,6 +1341,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # aura_search_test #includes Aura.cpp (the searches over the object pool) and compares what they find in the same
+    # laid-out world with the rows in aura_search_rows.h.
+    if (-not (Invoke-CppSelfTest -TargetName "aura_search_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # ubel_walk_test #includes Ubel.cpp (the field walk) and compares what it reads out of laid-out objects with the
     # rows in ubel_walk_rows.h.
     if (-not (Invoke-CppSelfTest -TargetName "ubel_walk_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {

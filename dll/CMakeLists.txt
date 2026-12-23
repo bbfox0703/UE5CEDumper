@@ -794,6 +794,20 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(ubel_walk_test)
     target_link_libraries(ubel_walk_test PRIVATE ue5_testcore)
 
+    # ---- aura_search_test: what the searches over the object pool find (Aura.cpp), in the same laid-out world ----------
+    # #includes Aura.cpp, for its file-local parts. aura_search_rows.h holds the texts, written by the test itself.
+    add_executable(aura_search_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/aura_search_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET aura_search_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(aura_search_test PRIVATE /utf-8 /W3 /EHsc /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(aura_search_test)
+    target_link_libraries(aura_search_test PRIVATE ue5_testcore)
+
     # ---- dunste_fly_test: Fly / Noclip (Dunste.cpp) over a fake world, with a fake game-thread dispatcher --------
     # #includes Dunste.cpp, for the keyboard and the window it asks.
     add_executable(dunste_fly_test
