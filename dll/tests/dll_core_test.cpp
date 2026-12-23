@@ -12080,6 +12080,171 @@ int main(int argc, char** argv) {
         check("PerFrameFuncs of an empty table is empty", Linie::PerFrameFuncs().empty());
     }
 
+    {
+        blk("LINIEREADS: what the readers of a recording give, page by page, and when they refuse");
+        const auto eq = [](const char* what, const std::string& got, const std::string& want) { check(what, got == want, got.c_str()); };
+        const auto n = [](uint64_t v) { return std::to_string(v); };
+        const auto line = [&](const Linie::FuncStat& s) {
+            char num[64] = {};
+            snprintf(num, sizeof num, " mean %.3f cv %.4f", s.meanPeriodMs, s.cv);
+            return n(s.func) + ": " + n(s.count) + " from call " + n(s.firstSeq) + num + " over " + n(s.gapSamples) + " gaps, " + n(s.firstMs) + ".." + n(s.lastMs) + ", " + n(s.activeMs) + " active; ";
+        };
+        const auto table = [&] {
+            std::vector<Linie::FuncStat> all;
+            uint64_t window = 0;
+            Linie::Snapshot(all, window);
+            std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.func < b.func; });
+            std::string s;
+            for (const auto& f : all) s += line(f);
+            return s + "window " + n(window);
+        };
+        for (int round = 0; round < 2; ++round) {   // the second starts from nothing, as the first did
+            Linie::StartRecording();
+            Linie::RecordCall(3, 700);
+            for (const uint64_t at : { 1000, 1010, 1030, 1060 }) Linie::RecordCall(1, at);   // gaps of 10, 20 and 30
+            for (const uint64_t at : { 900, 900, 900 }) Linie::RecordCall(2, at);            // all at once
+            Linie::RecordCall(1, 1050);                                                      // late: no gap
+            Linie::StopRecording();
+            eq((std::string("LINIEREADS.0") + (round ? "2 again" : "1") + " how often and how evenly").c_str(), table(),
+               "1: 5 from call 2 mean 20.000 cv 0.4082 over 3 gaps, 1000..1060, 60 active; "
+               "2: 3 from call 6 mean 0.000 cv 0.0000 over 2 gaps, 900..900, 0 active; "
+               "3: 1 from call 1 mean 0.000 cv 0.0000 over 0 gaps, 700..700, 0 active; window 360");
+        }
+        Linie::Reset();
+        eq("LINIEREADS.03 nothing after a reset", table(), "window 0");
+
+        // A trace with one ring of parameters and one of stacks, each of `slots` calls.
+        static uint64_t s_ticks = 0, s_step = 0;
+        s_ticks = 0; s_step = 10;
+        Linie::SetTraceClockForTest([]() -> uint64_t { return s_ticks += s_step; });
+        static uint32_t s_frames = 2;
+        const auto start = [](uint64_t records, uint64_t slots) {
+            Linie::TraceConfig c;
+            c.bytes = records * sizeof(Linie::TraceRecord) + 7;   // (a part of a record is not used)
+            c.snapRingCaps = { 16 };
+            c.stackRings = 1; c.stackDepth = 4;
+            c.snapBytes = 2 * 64 + slots * (24 + 16 + 24 + 32);
+            c.copier = [](uintptr_t src, void* dst, size_t size) { memcpy(dst, reinterpret_cast<const void*>(src), size); return true; };
+            c.stackCapturer = [](uintptr_t at, uint64_t* out, uint32_t max, uint16_t& flags) -> uint32_t {
+                for (uint32_t i = 0; i < s_frames && i < max; ++i) out[i] = at + i;
+                flags = 3;
+                return s_frames;
+            };
+            c.snapPerRingPerSec = c.snapTotalPerSec = c.stackPerRingPerSec = c.stackTotalPerSec = 1000;
+            return Linie::StartTrace(c);
+        };
+        static const uint8_t params[16] = { 1, 2, 3, 4 };
+        const auto call = [](uint64_t i, bool params_, bool stack) {
+            Linie::ArmHint h;
+            h.gen = Linie::GetTraceInfo().gen; h.arm = static_cast<uint32_t>(i); h.copy = 4;
+            h.ring = params_ ? 0 : -1; h.stackRing = stack ? 0 : -1;
+            Linie::TraceToken t;
+            Linie::TraceEnter(0xF0 + i, 0xB0, 1000 * (i + 1), 1, t, reinterpret_cast<uintptr_t>(params), h);
+            Linie::TraceReturn(t, 1, reinterpret_cast<uintptr_t>(params));
+        };
+        const auto page = [&](bool stacks, uint32_t ring, uint64_t from, size_t most) {
+            uint64_t next = 777, orphans = 777;
+            std::string s;
+            if (stacks) {
+                std::vector<Linie::StackCopy> got;
+                if (!Linie::CopyStacks(ring, from, most, got, &next, &orphans)) return "refused, " + n(orphans) + " lost";
+                for (const auto& c : got) { s += n(c.index) + "=call " + n(c.entrySeq) + " after " + n(c.orphansBefore) + " lost, flags " + n(c.flags) + " cost " + n(c.ticks) + ":"; for (const auto f : c.frames) s += " " + n(f); s += "; "; }
+            } else {
+                std::vector<Linie::SnapCopy> got;
+                if (!Linie::CopySnaps(ring, from, most, got, &next, &orphans)) return "refused, " + n(orphans) + " lost";
+                for (const auto& c : got) { s += n(c.index) + "=call " + n(c.entrySeq) + " after " + n(c.orphansBefore) + " lost, arm " + n(c.arm) + ":"; for (const auto b : c.bytes) s += " " + n(b); s += "; "; }
+            }
+            return s + "next " + n(next) + ", " + n(orphans) + " lost";
+        };
+        const auto rings = [&](bool stacks) {
+            std::vector<Linie::SnapRingInfo> all(3);
+            uint64_t gen = 0;
+            const bool ok = stacks ? Linie::StackRings(all, &gen) : Linie::SnapRings(all, &gen);
+            std::string s = ok ? "" : "refused ";
+            for (const auto& r : all) s += "#" + n(r.index) + " cap " + n(r.cap) + " " + n(r.firstValid) + ".." + n(r.written) + " spent " + n(r.spentTicks) + "; ";
+            return s + (gen == Linie::GetTraceInfo().gen ? "of this recording" : "of another");
+        };
+        check("LINIEREADS.10 a trace with both kinds of ring", start(64, 8) == Linie::TraceStartStatus::Ok);
+        eq("LINIEREADS.11 its size is the records', whole ones only", n(Linie::GetTraceInfo().bytes), n(64 * sizeof(Linie::TraceRecord)));
+        for (uint64_t i = 0; i < 10; ++i) call(i, true, true);
+        eq("LINIEREADS.12 while it runs no ring is read", page(false, 0, 0, 9) + " / " + page(true, 0, 0, 9) + " / " + rings(false) + " / " + rings(true),
+           "refused, 0 lost / refused, 0 lost / refused of this recording / refused of this recording");
+        Linie::StopTrace();
+        eq("LINIEREADS.13 the rings", rings(false) + " / " + rings(true), "#0 cap 16 2..10 spent 0; of this recording / #0 cap 32 2..10 spent 100; of this recording");
+        eq("LINIEREADS.14 a page of stacks", page(true, 0, 3, 2), "3=call 6 after 0 lost, flags 3 cost 10: 4000 4001; 4=call 8 after 0 lost, flags 3 cost 10: 5000 5001; next 5, 0 lost");
+        eq("LINIEREADS.15 a page of parameters", page(false, 0, 3, 2), "3=call 6 after 0 lost, arm 3: 1 2 3 4; 4=call 8 after 0 lost, arm 4: 1 2 3 4; next 5, 0 lost");
+        for (const bool stacks : { false, true }) {
+            const std::string kind = stacks ? "stacks" : "parameters";
+            eq(("LINIEREADS.16 a page ahead of what was kept: " + kind).c_str(), page(stacks, 0, 0, 1) + " / " + page(stacks, 0, 0, 2), "next 2, 0 lost / next 2, 0 lost");
+            eq(("LINIEREADS.17 a page after the last: " + kind).c_str(), page(stacks, 0, 10, 4) + " / " + page(stacks, 0, 12, 4), "next 10, 0 lost / next 12, 0 lost");
+            eq(("LINIEREADS.18 a page of nothing: " + kind).c_str(), page(stacks, 0, 4, 0), "next 4, 0 lost");
+            check(("LINIEREADS.19 as many as there are: " + kind).c_str(), page(stacks, 0, 9, SIZE_MAX).find("9=call 18 ") == 0 && page(stacks, 0, 9, SIZE_MAX).find("; next 10, 0 lost") != std::string::npos, page(stacks, 0, 9, SIZE_MAX).c_str());
+            eq(("LINIEREADS.20 a ring there is not: " + kind).c_str(), page(stacks, 1, 0, 9), "refused, 0 lost");
+        }
+        const auto costs = [&] { const auto i = Linie::GetTraceInfo(); return n(i.stack.captures) + " taken, " + n(i.stack.spentTicks) + " spent, " + n(i.stack.maxTicks) + " the dearest"; };
+        eq("LINIEREADS.21 what the stacks cost", costs(), "10 taken, 100 spent, 10 the dearest");
+
+        // The trace keeps two calls, the rings eight: the calls of the first slots are gone.
+        s_step = 1;
+        check("LINIEREADS.30 a trace smaller than its rings", start(4, 8) == Linie::TraceStartStatus::Ok);
+        eq("LINIEREADS.31 the costs start from nothing", costs(), "0 taken, 0 spent, 0 the dearest");
+        for (uint64_t i = 0; i < 5; ++i) call(i, true, true);
+        s_step = 5;
+        s_frames = 9;   // more than a slot holds
+        call(5, true, true);
+        s_step = 1;
+        s_frames = 2;
+        Linie::StopTrace();
+        eq("LINIEREADS.32 a stack whose call is gone is counted and left out", page(true, 0, 0, 99), "4=call 8 after 4 lost, flags 3 cost 1: 5000 5001; 5=call 10 after 4 lost, flags 3 cost 5: 6000 6001 6002 6003; next 6, 4 lost");
+        eq("LINIEREADS.33 ...and so are parameters", page(false, 0, 2, 99), "4=call 8 after 2 lost, arm 4: 1 2 3 4; 5=call 10 after 2 lost, arm 5: 1 2 3 4; next 6, 2 lost");
+        eq("LINIEREADS.34 the dearest", costs(), "6 taken, 10 spent, 5 the dearest");
+        {
+            std::vector<uintptr_t> funcs, objs;
+            std::vector<Linie::FuncIdentity> who;
+            uint64_t gen = 0;
+            check("LINIEREADS.35 the functions the trace kept", Linie::TraceDistinct(funcs, objs, &gen, &who) && funcs == std::vector<uintptr_t>{ 0xF4, 0xF5 } && objs == std::vector<uintptr_t>{ 0xB0 } && who.size() == 2 && !who[0].captured && gen == Linie::GetTraceInfo().gen);
+        }
+        check("LINIEREADS.40 the smallest trace", start(2, 8) == Linie::TraceStartStatus::Ok);
+        call(1, false, false);
+        Linie::StopTrace();
+        {
+            std::vector<uintptr_t> funcs, objs;
+            check("LINIEREADS.41 a new trace has functions of its own", Linie::TraceDistinct(funcs, objs, nullptr, nullptr) && funcs == std::vector<uintptr_t>{ 0xF1 });
+        }
+        check("LINIEREADS.42 ...and one record is too few", start(1, 8) == Linie::TraceStartStatus::TooSmall && !Linie::GetTraceInfo().allocated);
+        eq("LINIEREADS.43 with no trace nothing is read", page(false, 0, 0, 9) + " / " + page(true, 0, 0, 9) + " / " + rings(false) + " / " + rings(true),
+           "refused, 0 lost / refused, 0 lost / refused of this recording / refused of this recording");
+        {
+            std::vector<uintptr_t> funcs, objs;
+            std::vector<Linie::TraceRecord> recs;
+            check("LINIEREADS.44 ...the trace and its functions neither", !Linie::TraceDistinct(funcs, objs, nullptr, nullptr) && !Linie::CopyTrace(0, 9, recs) && !Linie::ReleaseIfEmpty());
+            const auto i = Linie::GetTraceInfo();
+            check("LINIEREADS.45 ...and nothing is left in what is said of it", !i.allocated && !i.tracing && i.quiesced && i.bytes == 0 && i.capacity == 0 && i.written == 0 && !i.snap.allocated && i.snap.bytes == 0 && i.snap.slotsPerRing == 0 && i.snap.rings == 0 && i.stack.rings == 0 && i.stack.captures == 0);
+        }
+        {   // the trace's own clock is the computer's
+            Linie::SetTraceClockForTest(nullptr);
+            LARGE_INTEGER before{}, after{};
+            QueryPerformanceCounter(&before);
+            start(8, 8);
+            call(1, false, false);
+            Linie::StopTrace();
+            QueryPerformanceCounter(&after);
+            std::vector<Linie::TraceRecord> recs;
+            check("LINIEREADS.50 the time of a call", Linie::CopyTrace(0, 9, recs) && recs.size() == 2 && recs[0].ticks >= static_cast<uint64_t>(before.QuadPart) && recs[1].ticks >= recs[0].ticks && recs[1].ticks <= static_cast<uint64_t>(after.QuadPart));
+        }
+        {   // one name asked for twice, for two things
+            const Linie::NameKey k{ 5, 0, 7, 0 };
+            for (const bool swap : { false, true }) {
+                std::vector<Linie::ArmSpec> specs = { Linie::ArmSpec{ k, true, -1, 0 }, Linie::ArmSpec{ k, false, 2, 64 } };
+                specs[0].stackRing = -1; specs[1].stackRing = 3;
+                if (swap) std::swap(specs[0], specs[1]);
+                const auto st = Linie::BuildArmState(specs, 4);
+                check((std::string("LINIEREADS.51 one name for two things") + (swap ? ", the other way round" : "")).c_str(), st->specs.size() == 1 && st->specs[0].tick && st->specs[0].ring == 2 && st->specs[0].ringCap == 64 && st->specs[0].stackRing == 3);
+            }
+        }
+        Linie::FreeTrace();
+    }
+
     if (!quick) {
         blk("LIVEFUNCS-TIMELINE: Linie's call trace -- the ring, the ticked scope, what Stop leaves behind");
         // A clock that counts, so the ticks of every record are known.
