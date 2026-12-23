@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "../src/Ubel.cpp"
+#include "../src/Himmel.h"
 #include "ubel_walk_rows.h"
 
 using namespace Ubel;
@@ -769,6 +770,10 @@ static void Arrays() {
         path(d + 48, { "a", "b", "c", "d", "e", "f", "g", "h", "i", "j" });
         Head(d + 112, Edge(0, 8, "gone"), 2, 2);
         Name(Get(d + 112), "Stamina"); }); });
+    Row("array.fieldpath.no-path", FU, [&] { return Arr("FieldPathProperty", 32, 3, [&](uintptr_t d) {
+        Head(d + 16, Data(16), Grimoire::SANITY_MAX_CONTAINER_NUM + 1, Grimoire::SANITY_MAX_CONTAINER_NUM + 1);   // no count
+        Head(d + 48, Edge(0, 4, "gone"), 1, 1);
+        const uintptr_t half = Edge(0, 12, "half"); Name(half, "Health"); Head(d + 80, half, 2, 2); }); });
     Row("array.fieldpath.small", FU, [] { return Arr("FieldPathProperty", 16, 1, {}); });
     Row("array.fieldpath.gone", FU, [] { return ArrGone("FieldPathProperty", 32, 2, 40); });
 
@@ -948,6 +953,13 @@ static void Containers() {
         const uintptr_t q = Struct("Quat", 32, 16, { Prop("DoubleProperty", "X", 0, 8), Prop("DoubleProperty", "W", 24, 8) });
         return SetOf(Prop("StructProperty", "E", 0, 32, q), 2, 48, [](uintptr_t d) { Put(d, 1.5); Put(d + 48, 2.5); Put(d + 72, 3.5); }); });
     Row("set.struct-unread", FU, [] { return SetOf(Prop("StructProperty", "E", 0, 12), 1, 32, {}); });
+    // An element whose size is not there has its struct's, if that is a size.
+    for (int32_t n : { 12, 65536, 65537, 0, -4 })
+        Row("set.struct-no-size." + std::to_string(n), FU, [n] {
+            return SetOf(Prop("StructProperty", "E", 0, 0, Struct("Vector", n, 4, { Prop("FloatProperty", "X", 0, 4) })), 2, 20, [](uintptr_t d) { Put(d, 1.0f); Put(d + 20, 2.0f); }); });
+    Row("set.struct-no-size.gone", FU, [] {
+        const uintptr_t s = Edge(static_cast<size_t>(DynOff::USTRUCT_PROPSSIZE), 2, "gone") - static_cast<uintptr_t>(DynOff::USTRUCT_PROPSSIZE);
+        return SetOf(Prop("StructProperty", "E", 0, 0, s), 2, 20, {}); });
     Row("set.no-size", FU, [] { return SetOf(Prop("OddProperty", "E", 0, 0), 1, 32, {}); });
     Row("set.odd", FU, [] { return SetOf(Prop("OddProperty", "E", 0, 24), 1, 32, [](uintptr_t d) { B(d)[0] = 1; B(d)[15] = 2; B(d)[16] = 3; }); });
     Row("set.compact", F, [] { DynOff::bCompactSets = true; return One("SetProperty", 0x20, [](uintptr_t at) { Head(at, Data(64), 3, 4); }, Prop("IntProperty", "E", 0, 4)); });
@@ -955,6 +967,50 @@ static void Containers() {
 }
 
 // ── delegates ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+// The engine's one map of every bound sparse delegate, object -> { delegate name -> its listeners }, and the code of
+// this image that leads to it. It is looked for once in a run, and is empty then.
+#pragma section(".fxcode", read, execute)
+__declspec(allocate(".fxcode")) extern const uint8_t kCode[0x100] = { 0xCC };
+alignas(16) static uint8_t g_sparse[0x50] = { 0 };
+static void PlantSparse() {
+    const AobSignature& sig = Sig::SPARSE_PATTERNS[0];
+    uint8_t* const code = const_cast<uint8_t*>(kCode) + 0x40;
+    DWORD old = 0;
+    if (!VirtualProtect(code, 0x80, PAGE_EXECUTE_READWRITE, &old)) return;
+    size_t n = 0;
+    for (const char* p = sig.pattern; *p; ) {
+        if (*p == ' ') { ++p; continue; }
+        code[n++] = *p == '?' ? 0 : static_cast<uint8_t>(strtoul(std::string(p, 2).c_str(), nullptr, 16));
+        while (*p && *p != ' ') ++p;
+    }
+    const int32_t disp = static_cast<int32_t>(reinterpret_cast<intptr_t>(g_sparse) - reinterpret_cast<intptr_t>(code + 7));
+    memcpy(code + 3, &disp, 4);
+}
+// The delegate "It" of `owner`, with `listeners` of them; `pad`: what a checked build has ahead of the list.
+struct SparseKit { int listeners = 1, pad = 0; int32_t num = -1; bool listGone = false, noList = false; const char* field = "It"; int32_t number = 0; bool otherOwner = false; int32_t entries = 1; };
+static void SparseMap(uintptr_t owner, const SparseKit& k) {
+    const uintptr_t map = reinterpret_cast<uintptr_t>(g_sparse), slot = static_cast<uintptr_t>(DynOff::FNameSlotIn8Aligned());
+    const uintptr_t outer = Data(0x60 * 3), inner = Data((slot + 0x18) * 3), call = Data(0x20), one = 8 + static_cast<uintptr_t>(DynOff::SizeofFName());
+    // The first entry of each map is free, though what it held is still there.
+    Put(outer, owner); Put(outer + 0x60, k.otherOwner ? g_dying : g_hero); Put(outer + 0xC0, k.otherOwner ? g_hero : owner);
+    Sparse(map, outer, k.entries ? 3 : 0, { 0 });
+    if (k.entries > 0) Sparse(outer + 0xC8, inner, 3, { 0 });
+    const auto entry = [&](int i, const char* name, int32_t number) { const uintptr_t at = inner + static_cast<uintptr_t>(i) * (slot + 0x18); Name(at, name, number); return at + slot; };
+    Put(entry(0, k.field, k.number), g_hero);
+    Put(entry(1, "Other", 0), g_hero);
+    Put(entry(2, k.field, k.number), k.noList ? 0 : call);
+    const uintptr_t list = k.listGone ? Edge(0, one, "gone") : Data(static_cast<size_t>(k.listeners) * one + 8);
+    for (int i = 0; i < (k.listGone ? 1 : k.listeners); ++i)
+        Bound(list + static_cast<uintptr_t>(i) * one, i == 1 ? kDying : i == 3 ? kNoName : kHero, i == 1 ? kDyingSerial : i == 2 ? 71 : i == 3 ? kNoNameSerial : kHeroSerial, ("On" + std::to_string(i)).c_str());
+    const int32_t num = k.num < 0 ? k.listeners : k.num;
+    Head(call + static_cast<uintptr_t>(k.pad), list, num, num);
+}
+static std::string SparseOne(const SparseKit& k) {
+    const std::string s = One("MulticastSparseDelegateProperty", 1, [&](uintptr_t at) { B(at)[0] = 1; SparseMap(at - kAt, k); });
+    memset(g_sparse, 0, sizeof g_sparse);
+    return s;
+}
 
 static void Delegates() {
     blk("DELEGATE: single, multicast, sparse");
@@ -989,7 +1045,37 @@ static void Delegates() {
         Row(t + ".list-gone", FU, [&] { return One(type, 16, [&](uintptr_t at) { Head(at, Edge(0, 16, "gone"), 3, 3); }); });
     }
     Row("multicast.sparse.unbound", FU, [] { return One("MulticastSparseDelegateProperty", 1); });
+    // The search for the map stopped half way: this time there is none, and the next time looks again.
+    Tot::RequestPerCommand();
     Row("multicast.sparse.bound", FU, [] { return One("MulticastSparseDelegateProperty", 1, [](uintptr_t at) { B(at)[0] = 1; }); });
+    Tot::ResetPerCommand();
+    PlantSparse();
+    check("multicast.sparse: the map is found", Genau::FindSparseDelegateStorage() == reinterpret_cast<uintptr_t>(g_sparse));
+    const auto sparse = [](const char* label, const SparseKit& k) { Row(std::string("multicast.sparse.") + label, FU, [&] { return SparseOne(k); }); };
+    sparse("1", {});
+    { SparseKit k; k.listeners = 5; sparse("5", k); }
+    { SparseKit k; k.listeners = 10; sparse("10", k); }
+    { SparseKit k; k.listeners = 9; k.pad = 8; sparse("checked", k); }
+    Row("multicast.sparse.limited", FU, [] { g_limit = 2; SparseKit k; k.listeners = 5; return SparseOne(k); });
+    Row("multicast.sparse.limit.0", FU, [] { g_limit = 0; SparseKit k; k.listeners = 2; return SparseOne(k); });
+    { SparseKit k; k.num = 0; sparse("no-listeners", k); }
+    { SparseKit k; k.num = Aura::kMaxPlausibleInvocationListNum + 1; sparse("nonsense", k); }
+    { SparseKit k; k.listeners = 3; k.listGone = true; sparse("list-half-gone", k); }
+    { SparseKit k; k.noList = true; sparse("no-list", k); }
+    { SparseKit k; k.field = "Else"; sparse("other-name", k); }
+    { SparseKit k; k.number = 3; sparse("other-number", k); }
+    { SparseKit k; k.otherOwner = true; sparse("other-owner", k); }
+    { SparseKit k; k.entries = 0; sparse("empty-map", k); }
+    Row("multicast.sparse.twelve", F, [] { DynOff::bCasePreservingName = true; SparseKit k; k.listeners = 2; return SparseOne(k); });
+    Row("multicast.sparse.compact", F, [] { DynOff::bCompactSets = true; return SparseOne({}); });
+    Row("multicast.sparse.keys-no-objects", FU, [] {
+        const std::string s = One("MulticastSparseDelegateProperty", 1, [](uintptr_t at) {
+            B(at)[0] = 1;
+            const uintptr_t outer = Data(0x60 * 2);
+            Put(outer, uint64_t(0x0000000500000003)); Put(outer + 0x60, uint64_t(0x0000000600000008));
+            Sparse(reinterpret_cast<uintptr_t>(g_sparse), outer, 2); });
+        memset(g_sparse, 0, sizeof g_sparse);
+        return s; });
     Row("multicast.sparse.gone", FU, [] { return Gone("MulticastSparseDelegateProperty", 1); });
 }
 
@@ -1044,6 +1130,14 @@ static void Optionals() {
     Row("optional.no-inner", F, [] { return One("OptionalProperty", 8, [](uintptr_t at) { Put(at, 5); }); });
     Row("optional.big-struct", F, [] { return One("OptionalProperty", 0x140, [](uintptr_t at) { B(at)[0xFF] = 1; B(at)[0x100] = 2; B(at)[0x138] = 1; },
         Prop("StructProperty", "V", 0, 0x138, Struct("Wide", 0x138, 8, { Prop("Int64Property", "First", 0, 8) }))); });
+    Row("optional.weak.no-name", F, [] { return One("OptionalProperty", 12, [](uintptr_t at) { Weak(at, kNoName, kNoNameSerial); B(at)[8] = 1; }, Prop("WeakObjectProperty", "V", 0, 8)); });
+    Row("optional.struct.nothing-to-show", F, [] { return One("OptionalProperty", 16, [](uintptr_t at) { B(at)[12] = 1; }, Prop("StructProperty", "V", 0, 12, Struct("Bare", 12, 4, {}))); });
+    // The bytes of the struct that are read for its preview: as many as the property says, else as the struct does.
+    for (auto [inner, own] : { std::pair{ 1024, 1024 }, { 1032, 16 }, { 1032, 1032 }, { 0, 16 }, { 0, 0 } })
+        Row("optional.struct.size." + std::to_string(inner) + "." + std::to_string(own), F, [inner, own] {
+            return One("OptionalProperty", (inner ? inner : 16) + 8, [inner](uintptr_t at) { Put(at, int64_t(77)); B(at)[inner ? inner : 16] = 1; },
+                Prop("StructProperty", "V", 0, inner, Struct("Wide", own, 8, { Prop("Int64Property", "First", 0, 8) }))); });
+    Row("optional.unsized", F, [] { return One("OptionalProperty", 8, [](uintptr_t at) { Put(at, ~uint64_t(0)); }, Prop("OddProperty", "V", 0, 0)); });
     for (int moved : { -8, 8 })
         Row("optional.struct.moved." + std::to_string(moved), F, [&] {
             const uintptr_t v = Prop("StructProperty", "V", 0, 12);
@@ -1343,6 +1437,7 @@ struct TableKit {
     std::vector<uintptr_t> tableProps;
     size_t rowBytes = 0;   // 0: as large as the struct says
     int32_t tableSize = 0xA0;
+    const char* structType = "ObjectProperty";
 };
 static std::string Rows(const DataTableWalkResult& r) {
     Line l;
@@ -1358,7 +1453,7 @@ static std::string Rows(const DataTableWalkResult& r) {
 static uintptr_t TableOf(uintptr_t rowStruct, const TableKit& k) {
     const uintptr_t base = Class("Object", 0x28);
     std::vector<uintptr_t> props = k.tableProps;
-    props.insert(props.begin(), Prop("ObjectProperty", "RowStruct", 0x28, 8, g_heroClass));
+    props.insert(props.begin(), Prop(k.structType, "RowStruct", 0x28, 8, g_heroClass));
     const uintptr_t t = Obj(Class("DataTable", k.tableSize, props, base), "DT_Items", 0, static_cast<size_t>(k.tableSize) + 0x100);
     Put(t + 0x28, rowStruct);
     const int32_t rowSize = rowStruct && k.rowBytes == 0 ? [&] { int32_t n = 0; memcpy(&n, B(rowStruct + DynOff::USTRUCT_PROPSSIZE), 4); return n; }() : static_cast<int32_t>(k.rowBytes);
@@ -1413,6 +1508,8 @@ static void Tables() {
     table("negative-free", [](TableKit& k) { k.spoil = [](uintptr_t t, uintptr_t) { Put(t + 0x30 + 0x34, -1); }; });
     table("tiny", [](TableKit& k) { k.tableSize = 0x58; });
 
+    table("struct-as-a-class", [](TableKit& k) { k.structType = "ClassProperty"; });
+    table("struct-as-a-number", [](TableKit& k) { k.structType = "Int64Property"; });
     Row("table.address-0", FU, [] { return Rows(WalkDataTableRows(0)); });
     Row("table.other-class", FU, [] { return Rows(WalkDataTableRows(g_hero)); });
     Row("table.fieldless", FU, [] { return Rows(WalkDataTableRows(Obj(Class("DataTable", 0xA0), "DT_Items"))); });

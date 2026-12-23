@@ -301,6 +301,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(It:ArrayProperty@30/16 hex='<gone> 00000002 00000002' count=2 inner='FieldPathProperty' elemSize=32 innerProp=<prop It> data=<gone>
     el[0] value='(unset)' hex='0000000000000000000000000000000000000000000000000000000000000000'
     el[1] value='???')~~" },
+    { "array.fieldpath.no-path",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000003 00000005' count=3 inner='FieldPathProperty' elemSize=32 innerProp=<prop It> data=<#1>
+    el[0] value='???' hex='00000000000000000000000000000000<#2>0100100001001000'
+    el[1] value='???' hex='00000000000000000000000000000000<gone>0100000001000000'
+    el[2] value='Health.???' hex='00000000000000000000000000000000<half>0200000002000000')~~" },
     { "array.fieldpath.small",
       R"~~(It:ArrayProperty@30/16 typed='(field-path array — FieldPath ElementSize 16 is too small to hold a path, not read)' hex='<#1> 00000001 00000003' count=1 inner='FieldPathProperty' elemSize=16 innerProp=<prop It> data=<#1>)~~" },
     { "array.gone",
@@ -1797,10 +1802,77 @@ of a struct: 0, of nothing: 0)~~" },
       R"~~(It:MulticastInlineDelegateProperty@30/16 typed='(multicast — implausible InvocationList Num, not read)')~~" },
     { "multicast.MulticastInlineDelegateProperty.odd-size",
       R"~~(It:MulticastInlineDelegateProperty@30/20 typed='(multicast — unexpected ElementSize 20, not read)')~~" },
+    { "multicast.sparse.1",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(1 sparse binding) [Hero::On0]' hex='01' count=1 inner='DelegateProperty' elemSize=16
+    el[0] value='Hero::On0' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "multicast.sparse.10",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(10 sparse bindings) [Hero::On0, Dying::On1 [garbage], (stale)::On2, None::On3, Hero::On4, Hero::On5, Hero::On6, Hero::On7, ...]' hex='01' count=10 inner='DelegateProperty' elemSize=16
+    el[0] value='Hero::On0' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[1] value='Dying::On1 [garbage]' ptr=<Dying> ptrName='Dying' ptrClass='BP_Hero_C'
+    el[2] value='(stale)::On2'
+    el[3] value='None::On3' ptr=<None> ptrName='None' ptrClass='BP_Hero_C'
+    el[4] value='Hero::On4' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[5] value='Hero::On5' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[6] value='Hero::On6' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[7] value='Hero::On7' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[8] value='Hero::On8' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[9] value='Hero::On9' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "multicast.sparse.5",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(5 sparse bindings) [Hero::On0, Dying::On1 [garbage], (stale)::On2, None::On3, Hero::On4]' hex='01' count=5 inner='DelegateProperty' elemSize=16
+    el[0] value='Hero::On0' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[1] value='Dying::On1 [garbage]' ptr=<Dying> ptrName='Dying' ptrClass='BP_Hero_C'
+    el[2] value='(stale)::On2'
+    el[3] value='None::On3' ptr=<None> ptrName='None' ptrClass='BP_Hero_C'
+    el[4] value='Hero::On4' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
     { "multicast.sparse.bound",
       R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — FSparseDelegateStorage AOB not found)' hex='01')~~" },
+    { "multicast.sparse.checked",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(9 sparse bindings) [Hero::On0, Dying::On1 [garbage], (stale)::On2, None::On3, Hero::On4, Hero::On5, Hero::On6, Hero::On7, ...]' hex='01' count=9 inner='DelegateProperty' elemSize=16
+    el[0] value='Hero::On0' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[1] value='Dying::On1 [garbage]' ptr=<Dying> ptrName='Dying' ptrClass='BP_Hero_C'
+    el[2] value='(stale)::On2'
+    el[3] value='None::On3' ptr=<None> ptrName='None' ptrClass='BP_Hero_C'
+    el[4] value='Hero::On4' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[5] value='Hero::On5' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[6] value='Hero::On6' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[7] value='Hero::On7' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[8] value='Hero::On8' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "multicast.sparse.compact",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — storage layout not decoded on this build)' hex='01')~~" },
+    { "multicast.sparse.empty-map",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — owner not in storage)' hex='01')~~" },
     { "multicast.sparse.gone",
       R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse delegate — unreadable at +0x30, not read)')~~" },
+    { "multicast.sparse.keys-no-objects",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — storage layout not decoded on this build)' hex='01')~~" },
+    { "multicast.sparse.limit.0",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(2 sparse bindings) [Hero::On0, ...]' hex='01' count=2 inner='DelegateProperty' elemSize=16
+    el[0] value='Hero::On0' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "multicast.sparse.limited",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(5 sparse bindings) [Hero::On0, Dying::On1 [garbage], ...]' hex='01' count=5 inner='DelegateProperty' elemSize=16
+    el[0] value='Hero::On0' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[1] value='Dying::On1 [garbage]' ptr=<Dying> ptrName='Dying' ptrClass='BP_Hero_C')~~" },
+    { "multicast.sparse.list-half-gone",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(3 sparse bindings) [Hero::On0, ...]' hex='01' count=3 inner='DelegateProperty' elemSize=16
+    el[0] value='Hero::On0' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[1] value='???'
+    el[2] value='???')~~" },
+    { "multicast.sparse.no-list",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — invocation list unreadable)' hex='01' count=0 inner='DelegateProperty' elemSize=16)~~" },
+    { "multicast.sparse.no-listeners",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — invocation list unreadable)' hex='01' count=0 inner='DelegateProperty' elemSize=16)~~" },
+    { "multicast.sparse.nonsense",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — invocation list unreadable)' hex='01' count=0 inner='DelegateProperty' elemSize=16)~~" },
+    { "multicast.sparse.other-name",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — function name not in storage)' hex='01')~~" },
+    { "multicast.sparse.other-number",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — function name not in storage)' hex='01')~~" },
+    { "multicast.sparse.other-owner",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, bound — owner not in storage)' hex='01')~~" },
+    { "multicast.sparse.twelve",
+      R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(2 sparse bindings) [Hero::On0, Dying::On1 [garbage]]' hex='01' count=2 inner='DelegateProperty' elemSize=20
+    el[0] value='Hero::On0' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[1] value='Dying::On1 [garbage]' ptr=<Dying> ptrName='Dying' ptrClass='BP_Hero_C')~~" },
     { "multicast.sparse.unbound",
       R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, unbound)' hex='00')~~" },
     { "name.four-byte-names",
@@ -2118,8 +2190,20 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
       R"~~(It:OptionalProperty@30/16 typed='(optional layout not recognised: size 16, value 12)' hex='0000C03F000000000000000001000000')~~" },
     { "optional.struct.not-a-struct.unset",
       R"~~(It:OptionalProperty@30/16 typed='(optional layout not recognised: size 16, value 12)' hex='0000C03F000000000000000000000000')~~" },
+    { "optional.struct.nothing-to-show",
+      R"~~(It:OptionalProperty@30/16 typed='{Bare}' hex='00000000000000000000000001000000' structAt=<Thing+30> structClass=<Bare> struct='Bare')~~" },
     { "optional.struct.set",
       R"~~(It:OptionalProperty@30/16 typed='{X=1.5, Y=0, ...}' hex='0000C03F000000000000204001000000' structAt=<Thing+30> structClass=<Vector> struct='Vector')~~" },
+    { "optional.struct.size.0.0",
+      R"~~(It:OptionalProperty@30/24 typed='(optional layout not recognised: size 24, value 0)' hex='4D0000000000000000000000000000000100000000000000')~~" },
+    { "optional.struct.size.0.16",
+      R"~~(It:OptionalProperty@30/24 typed='{First=77}' hex='4D0000000000000000000000000000000100000000000000' structAt=<Thing+30> structClass=<Wide> struct='Wide')~~" },
+    { "optional.struct.size.1024.1024",
+      R"~~(It:OptionalProperty@30/1032 typed='{First=77}' structAt=<Thing+30> structClass=<Wide> struct='Wide')~~" },
+    { "optional.struct.size.1032.1032",
+      R"~~(It:OptionalProperty@30/1040 typed='{Wide}' structAt=<Thing+30> structClass=<Wide> struct='Wide')~~" },
+    { "optional.struct.size.1032.16",
+      R"~~(It:OptionalProperty@30/1040 typed='{First=77}' structAt=<Thing+30> structClass=<Wide> struct='Wide')~~" },
     { "optional.struct.unset",
       R"~~(It:OptionalProperty@30/16 typed='(unset)' hex='0000C03F000000000000204000000000')~~" },
     { "optional.text.blank",
@@ -2134,6 +2218,8 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
       R"~~(It:OptionalProperty@30/24 typed='"hello"' hex='<#1>00000000000000000100000000000000' str='hello')~~" },
     { "optional.text.unset",
       R"~~(It:OptionalProperty@30/24 typed='(unset)' hex='<#1>00000000000000000000000000000000')~~" },
+    { "optional.unsized",
+      R"~~(It:OptionalProperty@30/8 typed='(optional layout not recognised: size 8, value 0)' hex='FFFFFFFFFFFFFFFF')~~" },
     { "optional.utf8.blank",
       R"~~(It:OptionalProperty@30/24 typed='""' hex='000000000000000000000000000000000100000000000000')~~" },
     { "optional.utf8.gone",
@@ -2166,6 +2252,8 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
       R"~~(It:OptionalProperty@30/8 typed='(optional: the unset state of an intrusive WeakObjectProperty is not decoded)' hex='0700000046000000')~~" },
     { "optional.weak.intrusive.blank",
       R"~~(It:OptionalProperty@30/8 typed='(optional: the unset state of an intrusive WeakObjectProperty is not decoded)' hex='0000000000000000')~~" },
+    { "optional.weak.no-name",
+      R"~~(It:OptionalProperty@30/12 typed='None (BP_Hero_C)' hex='090000005A00000001000000' ptr=<None> ptrName='None' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C> viaHandle)~~" },
     { "optional.weak.set",
       R"~~(It:OptionalProperty@30/12 typed='Hero (BP_Hero_C)' hex='070000004600000001000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C> viaHandle)~~" },
     { "optional.weak.stale.blank",
@@ -3034,6 +3122,22 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StructProperty' setElemSize=12 setStride=20 setData=<#1> elemStructAt=<Vector> elemStruct='Vector'
     pair[0] key='{X=1, Y=0, Z=0}' keyHex='0000803F0000000000000000'
     pair[1] key='{X=2, Y=0, Z=0}' keyHex='000000400000000000000000')~~" },
+    { "set.struct-no-size.-4",
+      R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StructProperty' setData=<#1> elemStructAt=<Vector> elemStruct='Vector')~~" },
+    { "set.struct-no-size.0",
+      R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StructProperty' setData=<#1> elemStructAt=<Vector> elemStruct='Vector')~~" },
+    { "set.struct-no-size.12",
+      R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StructProperty' setElemSize=12 setStride=20 setData=<#1> elemStructAt=<Vector> elemStruct='Vector'
+    pair[0] key='{X=1}' keyHex='0000803F0000000000000000'
+    pair[1] key='{X=2}' keyHex='000000400000000000000000')~~" },
+    { "set.struct-no-size.65536",
+      R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StructProperty' setElemSize=65536 setStride=65544 setData=<#1> elemStructAt=<Vector> elemStruct='Vector'
+    pair[0] key='{X=1}' keyHex='0000803F000000000000000000000000'
+    pair[1] key='{X=0}' keyHex='00000000000000000000000000000000')~~" },
+    { "set.struct-no-size.65537",
+      R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StructProperty' setData=<#1> elemStructAt=<Vector> elemStruct='Vector')~~" },
+    { "set.struct-no-size.gone",
+      R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StructProperty' setData=<#1> elemStructAt=<gone> elemStruct='None')~~" },
     { "set.struct-unread",
       R"~~(It:SetProperty@30/80 typed='(TSet - FStructProperty::Struct unread, elements not read)' hex='<#1> 00000001 00000000' setCount=1 elem='StructProperty' setElemSize=12 setData=<#1>)~~" },
     { "set.struct16",
@@ -3866,6 +3970,19 @@ Weight:FloatProperty@4/4 typed='10' hex='00002041'
   row[2] 'Potion' at <#4>
 Price:IntProperty@0/4 typed='30' hex='1E000000'
 Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.struct-as-a-class",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.struct-as-a-number",
+      R"~~(table error='RowStruct not found or null')~~" },
     { "table.tiny",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "text",
