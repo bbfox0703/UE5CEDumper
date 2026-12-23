@@ -12,6 +12,7 @@ it, and one that no block reaches is reported as such: that code is not tested a
 
     uv run python tools/verify/mutate_cpp.py Fern.cpp fern_pipe_test
     uv run python tools/verify/mutate_cpp.py Fern.cpp fern_pipe_test --lines 2575-3200 --workers 8
+    uv run python tools/verify/mutate_cpp.py Aura.cpp dll_core_test --again round.log   # what an earlier round left
 
 The test may #include the file, compile it, or take it from a library. When its main() runs one block for a name given
 as its first argument and lists them as `{ "name", Function }`, the blocks are run apart; otherwise it is one block.
@@ -359,12 +360,19 @@ def main() -> int:
     ap.add_argument("--lines", default="", help="only mutants on these lines, e.g. 100-250")
     ap.add_argument("--workers", type=int, default=max(2, (os.cpu_count() or 4) // 3))
     ap.add_argument("--blocks", default="", help="only these test blocks, comma separated")
+    ap.add_argument("--again", default="", help="only the mutants this output of an earlier round, of the same source, "
+                    "lists as not noticed: after new checks, or by another test")
     a = ap.parse_args()
+    left = {(int(m.group(1)), m.group(2)) for m in re.finditer(r"(?m)^(?:SURVIVED|UNREACHED)\s+(\d+) (.*?)\r?$",
+            pathlib.Path(a.again).read_text(encoding="utf-8", errors="replace"))} if a.again else None
     r = Round(a)
     t0 = time.time()
     r.build_all()
     mutants = r.sites.mutants
     print(f"{len(mutants)} mutants in one program, built in {time.time() - t0:.0f}s", flush=True)
+    only = [i for i in mutants if left is None or mutants[i] in left]
+    if left is not None:
+        print(f"{len(only)} of the {len(left)} an earlier round left are tried", flush=True)
 
     test = (ROOT / "dll/tests" / (a.target + ".cpp")).read_text(encoding="utf-8-sig")
     named = re.findall(r'\{\s*"([a-z0-9_]+)",\s*[A-Z]\w*\s*\}', test) if "argv[1]" in test else []
@@ -399,7 +407,7 @@ def main() -> int:
 
     out: dict[int, str] = {}
     with cf.ThreadPoolExecutor(a.workers) as ex:
-        for job in cf.as_completed([ex.submit(one, i) for i in mutants]):
+        for job in cf.as_completed([ex.submit(one, i) for i in only]):
             i, what = job.result()
             out[i] = what
             if len(out) % 250 == 0:
