@@ -709,6 +709,32 @@ int main() {
         s_state = FlyState{};
         pawn[0x40] = 0xFF;
         g_responsive.store(true);
+        g_invokeRc.store(0);
+        // Another ON is another Fly: its counts start over, and what the last one owed is not owed twice.
+        Dunste::SetNoclip(false);
+        cmc[0x30] = 1;
+        s_state.tick = 50; s_state.driftCount = 9;
+        std::ignore = Dunste::SetEnabled(true);
+        check("AFTER: a new ON counts from the start", waitFor([&] { return s_state.tick > 0; }, 40 * tick) && s_state.tick < 40 && s_state.driftCount == 0,
+              num(s_state.driftCount));
+        g_initInProgress = true;                 // a shutdown under a scan leaves the pawn hovering, its landing owed
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        Tot::ResetShutdown();
+        g_initInProgress = false;
+        check("setup: left hovering", mode() == Grimoire::MOVE_FLYING && s_state.landingOwed);
+        std::ignore = Dunste::SetEnabled(false);
+        check("AFTER: OFF lands it", mode() == 1 && !s_state.landingOwed, num(mode()));
+        cmc[0x30] = Grimoire::MOVE_FLYING;       // the game's own flight
+        std::ignore = Dunste::SetEnabled(false);
+        check("AFTER ⭐: ...once: a flight the game starts later is the game's", mode() == Grimoire::MOVE_FLYING, num(mode()));
+        cmc[0x30] = 1;
+        Dunste::FlyStatus dirty;
+        dirty.hasCmc = true; dirty.cmcAddr = 7; dirty.modeResolved = true;
+        g_cachedGWorld = 0;
+        check("AFTER: a status with no world keeps nothing of the caller's", Dunste::GetStatus(dirty) == Dunste::FR_ERR_NOT_INIT && !dirty.hasCmc
+              && dirty.cmcAddr == 0 && !dirty.modeResolved && dirty.collision == -1, num(dirty.collision));
+        g_cachedGWorld = A(&gworldSlot);
         std::ignore = Dunste::SetPreset(Dunste::PRESET_NUMPAD);
         Dunste::SetNoclip(true);
         g_front = nullptr;
