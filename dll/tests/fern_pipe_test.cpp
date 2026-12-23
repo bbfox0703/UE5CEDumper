@@ -1627,6 +1627,12 @@ static void Version() {
     check("VERSION.01 what is known", Get(r, "/ue_version", 0) == 504 && Get(r, "/version_detected", false) && !Get(r, "/is_user_override", true)
           && Get(r, "/build_number", -1) == BuildStamp::BuildNumber() && Str(r, "/build_git") == BuildStamp::GitShort()
           && Str(r, "/publisher_thumbprint").empty(), r.dump());
+    g_cachedIsLowConfidence = true;
+    r = a.Ask("init");
+    g_cachedIsLowConfidence = false;
+    check("VERSION.16 a version the scan is not sure of says so, and the build is named whole", Get(r, "/is_low_confidence", false)
+          && !Get(a.Ask("init"), "/is_low_confidence", true) && Str(r, "/build_hash") == BuildStamp::GitHash()
+          && Str(r, "/build_time") == BuildStamp::Timestamp() && Str(r, "/build_info") == BuildStamp::VersionString(), r.dump());
     for (int v : { 1, 399, 410, 599, -5 })
         check("VERSION.02 a version that is none is refused", Err(a.Ask("set_ue_version_override", { { "version", v } })).rfind("version out of supported range", 0) == 0);
     g_initHeld = true;
@@ -1638,8 +1644,11 @@ static void Version() {
           && Err(scanning).rfind("A scan is still running", 0) == 0 && g_cachedUEVersion == 504, r.dump());
     DynOff::SOFTPTR_PATH = 0x18;
     DynOff::LAZYPTR_GUID = 0x0C;
-    g_cachedIsLowConfidence = true;
+    g_cachedIsLowConfidence = g_cachedPreLadderLowConfidence = g_cachedAutoPending = true;
+    g_cachedVersionDetected = false;
     r = a.Ask("set_ue_version_override", { { "version", 502 } });
+    check("VERSION.17 ...as a version known for certain", Get(r, "/version_detected", false) && !Get(r, "/auto_pending", true) && !g_cachedPreLadderLowConfidence,
+          r.dump());
     check("VERSION.04 it is in force, saved, and what follows from the old one is measured again", Get(r, "/ue_version", 0) == 502
           && Get(r, "/is_user_override", false) && !Get(r, "/is_low_confidence", true) && Get(r, "/persisted", false) && !Has(r, "auto_restore")
           && Called("save override 00112233AABBCCDD 502 " + Self()) == 1 && DynOff::SOFTPTR_PATH == -1 && DynOff::LAZYPTR_GUID == -1
@@ -1663,6 +1672,19 @@ static void Version() {
     check("VERSION.09 with one it is back, climbed as a start climbs it", Str(r, "/auto_restore") == "restored" && Get(r, "/ue_version", 0) == 505
           && !Get(r, "/is_user_override", true) && !Get(r, "/auto_pending", true) && Called("climb 505 0 set_ue_version_override") == 1
           && g_cachedPreLadderUEVersion == 505, r.dump() + Joined());
+    a.Ask("set_ue_version_override", { { "version", 502 } });
+    g_hints.versionDetected = false;
+    g_hints.lowConfidence = true;
+    DynOff::SOFTPTR_PATH = 0x18;
+    DynOff::LAZYPTR_GUID = 0x0C;
+    r = a.Ask("set_ue_version_override", { { "version", 0 } });
+    check("VERSION.18 ...as sure as it was then, and what followed from the override is measured again", Str(r, "/auto_restore") == "restored"
+          && !Get(r, "/version_detected", true) && Get(r, "/is_low_confidence", false) && g_cachedPreLadderLowConfidence
+          && DynOff::SOFTPTR_PATH == -1 && DynOff::LAZYPTR_GUID == -1, r.dump());
+    a.Ask("set_ue_version_override", { { "version", 502 } });
+    g_hints.versionDetected = true;
+    g_hints.lowConfidence = false;
+    r = a.Ask("set_ue_version_override", { { "version", 0 } });
     r = a.Ask("set_ue_version_override", { { "version", 0 } });
     check("VERSION.10 Auto without an override changes nothing", Str(r, "/auto_restore") == "not_overridden" && Get(r, "/ue_version", 0) == 505);
     // This game's UFunctions keep their counters where 4.18 and later keep them.
@@ -1678,6 +1700,8 @@ static void Version() {
     r = a.Ask("set_invoke_timeout", { { "timeout_ms", 250 } });
     check("VERSION.14 one that is, is in force and saved", Get(r, "/invoke_timeout_ms", 0) == 250 && Get(r, "/persisted", false)
           && Called("save timeout 00112233AABBCCDD 250 " + Self()) == 1, r.dump());
+    for (int ms : { 100, 600000 })
+        check("VERSION.19 ...at either end of the range", Get(a.Ask("set_invoke_timeout", { { "timeout_ms", ms } }), "/invoke_timeout_ms", 0) == ms);
     r = a.Ask("set_invoke_timeout", { { "timeout_ms", 0 }, { "persist", false } });
     check("VERSION.15 0 is the default again", Get(r, "/invoke_timeout_ms", 0) == 5000 && !Get(r, "/persisted", true), r.dump());
 }
@@ -2254,8 +2278,25 @@ static void Objects() {
     r = c.Ask("get_object_list", { { "offset", 2 }, { "limit", -6 } });
     check("OBJ.08 a negative limit is an empty page", Ok(r) && Len(r, "objects") == 0 && Get(r, "/scanned", -1) == 0, Body(r).dump());
 
+    {
+        // A slot whose object is gone, and an object with no name.
+        const int32_t none = 0x00FFFFFF, was = Ubel::GetIndex(g["Hero2"]);
+        const uintptr_t zero = 0, hero2 = g["Hero2"];
+        const uintptr_t anon = Blob();
+        InitObj(anon, g["BP_Hero_C"], "Hero1");
+        Put32(anon, Grimoire::OFF_UOBJECT_NAME, none);
+        memcpy(g.objects.items.get() + was * 24, &zero, 8);
+        json gap = c.Ask("get_object_list", { { "offset", was }, { "limit", 1 } });
+        memcpy(g.objects.items.get() + was * 24, &anon, 8);
+        json unnamed = c.Ask("get_object_list", { { "offset", was }, { "limit", 1 } });
+        memcpy(g.objects.items.get() + was * 24, &hero2, 8);
+        check("OBJ.24 an empty slot and an object with no name are no rows, and are counted as read", Len(gap, "objects") == 0 && Get(gap, "/scanned", 0) == 1
+              && Len(unnamed, "objects") == 0 && Get(unnamed, "/scanned", 0) == 1, gap.dump() + unnamed.dump());
+        check("OBJ.25 how many there are", Get(c.Ask("get_object_count"), "/count", -1) == n);
+    }
+
     r = c.Ask("get_object", { { "addr", Hex(g["Hero0"]) } });
-    check("OBJ.10 one object", Str(r, "/name") == "Hero0" && Str(r, "/class") == "BP_Hero_C" && Str(r, "/class_addr") == Hex(g["BP_Hero_C"])
+    check("OBJ.10 one object", Str(r, "/addr") == Hex(g["Hero0"]) && Str(r, "/name") == "Hero0" && Str(r, "/class") == "BP_Hero_C" && Str(r, "/class_addr") == Hex(g["BP_Hero_C"])
           && Str(r, "/outer") == "PersistentLevel" && Str(r, "/outer_addr") == Hex(g["PersistentLevel"]) && Str(r, "/template") == ""
           && Str(r, "/full_name") == "//Game/Map/Map/PersistentLevel.Hero0", Body(r).dump());
     r = c.Ask("get_object", { { "addr", Hex(g["Default__BP_Hero_C"]) } });
@@ -3471,6 +3512,46 @@ static void Snapshots() {
               && Len(cut["arrays"][0], "elements") == 50000, cut.dump().substr(0, 200) + " cut " + std::to_string(Get(got[1], "/arrays_cut", -1)));
         check("SNAP.10 ...and one that was read whole is not", !Has(all, "arrays_cut") && Get(got[0], "/arrays_cut", -1) == 0 && Len(all["arrays"][0], "elements") == 50000,
               all.dump().substr(0, 200) + " cut " + std::to_string(Get(got[0], "/arrays_cut", -1)));
+    }
+    {
+        // Items: an array of { ItemID name, Count }, and one of plain { X, Y, Z }.
+        const std::vector<uintptr_t> was = g.all;
+        const uintptr_t sSlot = Obj(g_metaStruct, "BagSlot", g["/Game/Hero"]);
+        PutP(sSlot, DynOff::USTRUCT_CHILDPROPS, Props({ { "NameProperty", "ItemID", 0, 8 }, { "IntProperty", "Count", 8, 4 } }));
+        Put32(sSlot, DynOff::USTRUCT_PROPSSIZE, 12);
+        const uintptr_t cBag = Class("BP_Chest_C", g["Actor"], Props({ { "ArrayProperty", "Slots", 0x40, 16 }, { "ArrayProperty", "Points", 0x50, 16 } }), 0x60, g["/Game/Hero"]);
+        const uintptr_t slotItem = Props({ { "StructProperty", "SlotsItem", 0, 12 } }), pointItem = Props({ { "StructProperty", "PointsItem", 0, 12 } });
+        PutP(slotItem, DynOff::FSTRUCTPROP_STRUCT, sSlot);
+        PutP(pointItem, DynOff::FSTRUCTPROP_STRUCT, g["Vector"]);
+        PutP(g_field["Slots"], DynOff::FARRAYPROP_INNER, slotItem);
+        PutP(g_field["Points"], DynOff::FARRAYPROP_INNER, pointItem);
+        const uintptr_t chest = Obj(cBag, "Chest", g["PersistentLevel"]), slots = Blob(24), points = Blob(12);
+        const uintptr_t stone = Obj(Class("BP_Stone_C", g["Actor"], 0, 0x40, g["/Game/Hero"]), "Stone", g["PersistentLevel"]);
+        Put32(slots, 0, FName("Potion")); Put32(slots, 8, 5); Put32(slots, 12, FName("Arrow")); Put32(slots, 20, 60);
+        PutF(points, 0, 1.0f); PutF(points, 4, 2.0f); PutF(points, 8, 3.0f);
+        PutP(chest, 0x40, slots); Put32(chest, 0x48, 2); Put32(chest, 0x4C, 2);
+        PutP(chest, 0x50, points); Put32(chest, 0x58, 1); Put32(chest, 0x5C, 1);
+        g.all.push_back(cBag); g.all.push_back(chest); g.all.push_back(stone);
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        c.Ask("begin_snapshot");
+        r = c.Ask("snapshot_chunk", { { "limit", n + 3 } });
+        Put32(chest, Grimoire::OFF_UOBJECT_NAME, FName("ChestB"));   // the address now holds another object
+        c.Ask("begin_snapshot");
+        const json again = c.Ask("snapshot_chunk", { { "limit", n + 2 } });
+        g.all = was;
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        const json box = RowOf(r["objects"], "name", "Chest"), slotsRow = RowOf(box["arrays"], "field", "Slots"), pointsRow = RowOf(box["arrays"], "field", "Points");
+        check("SNAP.11 the elements of an array of structs: which, by what key, with what numbers", Len(slotsRow, "elements") == 2
+              && Get(slotsRow, "/elements/1/i", -1) == 1 && Str(slotsRow, "/elements/1/key_name") == "ItemID" && Str(slotsRow, "/elements/1/key_value") == "Arrow"
+              && Str(slotsRow, "/elements/1/fields/0/name") == "Count" && Str(slotsRow, "/elements/1/fields/0/hex") == "3C000000", box.dump());
+        check("SNAP.12 ...and one with no key says none", Len(pointsRow, "elements") == 1 && !Has(pointsRow["elements"][0], "key_name")
+              && !Has(pointsRow["elements"][0], "key_value") && Str(pointsRow, "/elements/0/fields/2/name") == "Z", box.dump());
+        check("SNAP.13 an object with no such array has no list", !Has(RowOf(r["objects"], "name", "Stone"), "arrays")
+              && !RowOf(r["objects"], "name", "Stone").empty());
+        check("SNAP.14 a new capture reads the names again", !RowOf(again["objects"], "name", "ChestB").empty() && RowOf(again["objects"], "name", "Chest").empty());
+        check("SNAP.15 what it cost", Get(r, "/walk_ms", -1) >= 0 && Get(r, "/serialize_ms", -1) >= 0);
     }
     for (const char* cmd : { "begin_snapshot", "snapshot_chunk" })
         for (const char* bad : { "Int32", "Zz" })
