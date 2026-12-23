@@ -481,7 +481,7 @@ static bool ValidateGObjects(uintptr_t addr) {
     }
 
     // Log failure with diagnostic info (throttled — data scan can produce 20K+ failures)
-    if (g_validationDbgCount < kMaxValidationDbgLogs) {
+    if (g_validationDbgCount++ < kMaxValidationDbgLogs) {
         int32_t numA = 0, numB = 0, numD = 0;
         Macht::ReadSafe(addr + 0x14, numA);
         Macht::ReadSafe(addr + 0x04, numB);
@@ -698,12 +698,9 @@ static void DataScanGObjectsCandidates(std::vector<uintptr_t>& out, uintptr_t av
 
     Sein::Info("SCAN:GObj", "DataScanGObjectsCandidates: Found %zu static pointers in data section", bag.size());
 
-    // Try each candidate with GObjects validation
-    // Throttle validation failure logging: data scan can produce 20K+ candidates,
-    // each logging a WARN line on failure — causing log rotation overflow.
+    // Try each candidate with GObjects validation. The validator's own throttle keeps 20K+ failures out of the log.
     int dataScanFailCount = 0;
-    constexpr int kMaxDataScanFailLogs = 20;
-    g_validationDbgCount = 0;  // Reset throttle for validators
+    g_validationDbgCount = 0;
     for (auto& sp : bag) {
         if (out.size() >= maxWanted) break;
         uintptr_t candidate = 0;
@@ -719,15 +716,10 @@ static void DataScanGObjectsCandidates(std::vector<uintptr_t>& out, uintptr_t av
             continue;
         }
         dataScanFailCount++;
-        if (dataScanFailCount == kMaxDataScanFailLogs) {
-            Sein::Info("SCAN:GObj", "DataScanGObjectsCandidates: Throttling validation failure logs (showed first %d)",
-                     kMaxDataScanFailLogs);
-            g_validationDbgCount = kMaxValidationDbgLogs;  // Suppress further validator debug output
-        }
     }
-    if (dataScanFailCount > kMaxDataScanFailLogs) {
+    if (dataScanFailCount > kMaxValidationDbgLogs) {
         Sein::Info("SCAN:GObj", "DataScanGObjectsCandidates: (%d validation failures were suppressed)",
-                 dataScanFailCount - kMaxDataScanFailLogs);
+                 dataScanFailCount - kMaxValidationDbgLogs);
     }
     if (out.empty()) {
         Sein::Warn("SCAN:GObj", "DataScanGObjectsCandidates: No valid GObjects found among %zu candidates", bag.size());
@@ -5147,9 +5139,6 @@ size_t CollectExtraScanCandidates(const std::vector<ScanRange>& ranges, uintptr_
             }
 
             candidatesTested++;
-            // Suppress excessive debug logging after first 50 failures
-            if (candidatesTested == 50)
-                g_validationDbgCount = kMaxValidationDbgLogs;
         }
     }
 
