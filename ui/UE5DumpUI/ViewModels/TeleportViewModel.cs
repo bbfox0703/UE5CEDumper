@@ -1967,6 +1967,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             {
                 1 when wantOn  => "✓ God Mode forced ON (bCanBeDamaged = false).",
                 0 when !wantOn => "✓ God Mode forced OFF.",
+                Constants.OverrideHeldWriteFailedResult => Res.Format("str.TP.StGodModeNotWritten", want, state),
                 < 0 => $"Force {want}: no pawn / unreadable (enter gameplay first) — " +
                        "the flag will apply once a pawn exists.",
                 _  => $"⚠ Force {want}: state is now {(state == 1 ? "ON" : "OFF")}.",

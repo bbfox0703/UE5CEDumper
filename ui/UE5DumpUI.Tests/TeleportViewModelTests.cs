@@ -2904,6 +2904,22 @@ public class TeleportViewModelTests
         Assert.Equal("ON (pending)", vm.GodModeState);
     }
 
+    /// <summary>A pawn that is there but takes no write is not "no pawn": the text says which.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ForceGodMode_whose_write_is_refused_says_so(bool on)
+    {
+        var fake = new FakeDumpService { NextGodModeState = -10 };
+        var vm = CreateVm(fake, out _);
+        vm.SetConnected(true);
+
+        await (on ? vm.ForceGodModeOnCommand : vm.ForceGodModeOffCommand).ExecuteAsync(null);
+
+        Assert.Contains("could not be written", vm.StatusText);
+        Assert.DoesNotContain("no pawn", vm.StatusText);
+    }
+
     // ── Movement tuning (Laufen): Move Speed / Gravity / Super Jump ─────
 
     [Fact]
