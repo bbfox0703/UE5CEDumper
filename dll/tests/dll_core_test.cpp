@@ -6058,6 +6058,33 @@ int main(int argc, char** argv) {
         Genau::s_sparseDelegatesCache.store(reinterpret_cast<uintptr_t>(spOuter));
         g_cachedUEVersion = 505;
 
+        // [NAME-NUMBER-DROPPED-2026-12-23] A delegate named OnHit_2 and a bound function named OnHit_4: both are the
+        // name "OnHit" with a number beside it. The owner has an OnHit too, which is not OnHit_2.
+        spPut32(spInner[2], 0x04, 3);
+        spPut32(spBinding, 0x0C, 5);
+        const auto spOwnerAt = reinterpret_cast<uintptr_t>(spOwner);
+        const Aura::SparseDelegateResult numbered = Aura::WalkSparseDelegateBindings(spOwnerAt, "OnHit_2", 8);
+        check("NAMENUM \xE2\xAD\x90: a sparse delegate is found by its name with the number",
+              numbered.nameFound && numbered.bindings.size() == 1, std::to_string(numbered.bindings.size()).c_str());
+        check("NAMENUM \xE2\xAD\x90: ...and the function bound to it is named with its number",
+              numbered.bindings.size() == 1 && numbered.bindings[0].functionName == "OnHit_4",
+              numbered.bindings.empty() ? "(none)" : numbered.bindings[0].functionName.c_str());
+        uint8_t* const spItem = pool.chunks[0].data() + 3 * static_cast<size_t>(FakePool::kItemSize);
+        uintptr_t spBound = 0;
+        memcpy(&spBound, spItem, 8);
+        spPut32(spItem, 0x10, 77);            // its serial number
+        spPut32(spBinding, 0x00, 3);
+        spPut32(spBinding, 0x04, 77);
+        Aura::ContainerScanStats stN;
+        const auto spNamed = Aura::FindReferencesToUObject(spBound, 32, &stN);
+        check("NAMENUM \xE2\xAD\x90: Find References names the delegate that holds the binding with its number",
+              spNamed.size() == 1 && spNamed[0].fieldName == "OnHit_2", spNamed.empty() ? "(none)" : spNamed[0].fieldName.c_str());
+        spPut32(spItem, 0x10, 0);
+        spPut32(spBinding, 0x00, -1);
+        spPut32(spBinding, 0x04, 0);
+        spPut32(spInner[2], 0x04, 0);
+        spPut32(spBinding, 0x0C, 0);
+
         Genau::s_sparseDelegatesCache.store(savedStoreSp);
         Genau::s_sparseDelegatesScanned.store(savedScannedSp);
         DynOff::bCasePreservingName = savedCpnSp;
@@ -6577,6 +6604,22 @@ int main(int argc, char** argv) {
                   inst.results.size() == 1 && inst.results[0].addr == A(bChan0)
                       && inst.results[0].name == "ActorChannel_0_2",
                   inst.results.empty() ? "(none)" : inst.results[0].name.c_str());
+            // [NAME-NUMBER-DROPPED-2026-12-23] A C++ class can be numbered as well: UActorChannel_3.
+            put32(pcB[bActorChannel], numAt, 4);
+            inst = Aura::SearchByName("ActorChannel_0_2", 10);
+            check("NAMENUM \xE2\xAD\x90: search_objects names the class with its number",
+                  inst.results.size() == 1 && inst.results[0].className == "ActorChannel_3",
+                  inst.results.empty() ? "(none)" : inst.results[0].className.c_str());
+            inst = Aura::FindInstancesByClass("ActorChannel_3", true, 10);
+            check("NAMENUM \xE2\xAD\x90: find_instances takes the class name the walker shows, and answers with it",
+                  inst.results.size() == 2 && inst.results[0].className == "ActorChannel_3",
+                  inst.results.empty() ? "(none)" : inst.results[0].className.c_str());
+            inst = Aura::FindInstancesByClass("ActorChannel", true, 10);
+            check("NAMENUM: ...and the name without its number is another class's", inst.results.empty(), names(inst).c_str());
+            const auto numberedClass = Aura::FindByAddress(A(bChan0));
+            check("NAMENUM \xE2\xAD\x90: find_by_address names the class with its number",
+                  numberedClass.className == "ActorChannel_3", numberedClass.className.c_str());
+            put32(pcB[bActorChannel], numAt, 0);
             const auto lookup = Aura::FindByAddress(A(bChan0));
             check("FINDINST ⭐: find_by_address names the object with its number",
                   lookup.found && lookup.name == "ActorChannel_0_2", lookup.name.c_str());

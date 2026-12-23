@@ -634,6 +634,376 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     entry EColor::Red=0
     entry EColor::Green=1
     entry EColor::MAX=255)~~" },
+    { "call.buffer",
+      R"~~(49/49 49/49 256/256 8/8 8/8 8/8 8/8 8/8 28/28 )~~" },
+    { "call.fired",
+      R"~~(live name='Open' class='BP_Door_C' flags=1024 parms=2 size=24 | ret=16 outer=<BP_Door_C>)~~" },
+    { "call.fired.classless",
+      R"~~(live name='Open' flags=1024 parms=2 size=24 | ret=16 outer=<BP_Door_C>)~~" },
+    { "call.fired.never-read",
+      R"~~(live name='Open' class='BP_Door_C' flags=1024 parms=2 size=24 |)~~" },
+    { "call.fired.not-a-function",
+      R"~~(live name='Open' class='BP_Door_C' flags=1024 parms=2 size=24 widget-known | ret=16 outer=<BP_Door_C>)~~" },
+    { "call.fired.not-a-function.never-read",
+      R"~~(unnamed |)~~" },
+    { "call.fired.other-class",
+      R"~~(recycled name='Open' class='BP_Door_C' flags=1024 parms=2 size=24 widget-known | ret=16 outer=<BP_Door_C>)~~" },
+    { "call.fired.other-class-number",
+      R"~~(recycled name='Open' class='BP_Door_C' flags=1024 parms=2 size=24 widget-known | ret=16 outer=<BP_Door_C>)~~" },
+    { "call.fired.renamed",
+      R"~~(recycled name='Open' class='BP_Door_C' flags=1024 parms=2 size=24 widget-known | ret=16 outer=<BP_Door_C>)~~" },
+    { "call.fired.renumbered",
+      R"~~(recycled name='Open' class='BP_Door_C' flags=1024 parms=2 size=24 widget-known | ret=16 outer=<BP_Door_C>)~~" },
+    { "call.fired.unloaded",
+      R"~~(unloaded name='Open' class='BP_Door_C' flags=1024 parms=2 size=24 widget-known | ret=16 outer=<BP_Door_C>)~~" },
+    { "call.fired.unloaded.never-read",
+      R"~~(unnamed |)~~" },
+    { "call.fired.unloaded.widget",
+      R"~~(unloaded name='Open' class='WBP_Menu_C' flags=1024 parms=2 size=24 widget-known widget | ret=16 outer=<WBP_Menu_C>)~~" },
+    { "call.kept",
+      R"~~(layout ok at=<Deal> name='Deal' class='BP_Door_C' flags=67240960 size=49 parms=5 end=49
+    in Amount:IntProperty@0/4 flags=128
+    const-ref Where:StructProperty@4/12 flags=134218114 struct='Vector'
+      in X:FloatProperty@0/4
+      in Y:FloatProperty@4/4
+      in Z:FloatProperty@8/4
+    in Who:ObjectProperty@16/8 flags=128 class='BP_Hero_C'
+    in-out Push:StructProperty@24/12 flags=134218112 struct='Vector'
+      in X:FloatProperty@0/4
+      in Y:FloatProperty@4/4
+      in Z:FloatProperty@8/4
+    return ReturnValue:BoolProperty@48/1 flags=1408 native)~~" },
+    { "call.kept.edge",
+      R"~~(layout ok at=<Ask> name='Ask' flags=1 size=8 parms=1 end=65540
+    in Amount:IntProperty@65536/4 flags=128)~~" },
+    { "call.kept.far",
+      R"~~(layout why='implausible parameter 'Amount'' at=<Ask> name='Ask' flags=1 size=8 parms=1)~~" },
+    { "call.kept.huge",
+      R"~~(layout why='implausible parameter 'Amount'' at=<Ask> name='Ask' flags=1 size=8 parms=1)~~" },
+    { "call.kept.kinds",
+      R"~~(layout ok at=<Take> name='Take' class='BP_Hero_C' flags=1 size=104 parms=7 end=56 cut
+    in Sack:StructProperty@0/12 flags=128 struct='Sack'
+      in Weave:IntProperty@0/4
+      in Bag:StructProperty@4/8 struct='Bag'
+        in Open:BoolProperty@0/1 mask=2
+        in Amount:IntProperty@4/4
+    in Hue:EnumProperty@12/1 flags=128 enum='EColor' EColor::Red=0 EColor::Green=1 EColor::MAX=255
+    in Tint:ByteProperty@13/1 flags=128 enum='EColor' EColor::Red=0 EColor::Green=1 EColor::MAX=255
+    in Plain:ByteProperty@14/1 flags=128
+    in Face:InterfaceProperty@16/16 flags=128 class='BP_Hero_C' interface=<BP_Hero_C>
+    in Who:ObjectProperty@32/8 flags=128 class='BP_Hero_C'
+    in NotAClass:ObjectProperty@40/8 flags=128
+    in NotAStruct:StructProperty@48/8 flags=128)~~" },
+    { "call.kept.locals-only",
+      R"~~(layout why='no parameters' at=<Open> name='Open' class='BP_Hero_C' flags=1)~~" },
+    { "call.kept.members.255",
+      R"~~(layout ok at=<Ask> name='Ask' flags=1 size=8 parms=1 end=1020 x256)~~" },
+    { "call.kept.members.256",
+      R"~~(layout ok at=<Ask> name='Ask' flags=1 size=8 parms=1 end=1024 cut x257)~~" },
+    { "call.kept.members.300",
+      R"~~(layout ok at=<Ask> name='Ask' flags=1 size=8 parms=1 end=1200 cut x257)~~" },
+    { "call.kept.negative",
+      R"~~(layout why='implausible parameter 'Amount'' at=<Ask> name='Ask' flags=1 size=8 parms=1)~~" },
+    { "call.kept.nested",
+      R"~~(layout ok at=<Ask> name='Ask' flags=1 size=8 parms=1 end=4 cut
+    in Deep:StructProperty@0/4 flags=128 struct='S5'
+      in In:StructProperty@0/4 struct='S4'
+        in In:StructProperty@0/4 struct='S3'
+          in In:StructProperty@0/4 struct='S2'
+            in In:StructProperty@0/4 struct='S1')~~" },
+    { "call.kept.nested.just",
+      R"~~(layout ok at=<Ask> name='Ask' flags=1 size=8 parms=1 end=4
+    in Deep:StructProperty@0/4 flags=128 struct='S3'
+      in In:StructProperty@0/4 struct='S2'
+        in In:StructProperty@0/4 struct='S1'
+          in In:StructProperty@0/4 struct='S0'
+            in V:IntProperty@0/4)~~" },
+    { "call.kept.no-size",
+      R"~~(layout why='implausible parameter 'Amount'' at=<Ask> name='Ask' flags=1 size=8 parms=1)~~" },
+    { "call.kept.none",
+      R"~~(layout why='no parameters' at=<Open> name='Open' class='BP_Hero_C' flags=1)~~" },
+    { "call.kept.not-a-function",
+      R"~~(layout why='not a UFunction')~~" },
+    { "call.kept.optional",
+      R"~~(layout ok at=<Take> name='Take' class='BP_Hero_C' flags=1 size=8 parms=1 end=8
+    in Maybe:OptionalProperty@0/8 flags=128 optional=2 optInner='IntProperty' optSize=4)~~" },
+    { "call.kept.static-array",
+      R"~~(layout ok at=<Take> name='Take' class='BP_Hero_C' flags=1 size=24 parms=1 end=24
+    in Four:IntProperty@8/4 dim=4 flags=128)~~" },
+    { "call.key",
+      R"~~(yes yes 2 <BP_Door_C> 2 its another's another's captured
+yes yes 0 0x0 0 another's another's another's captured
+yes yes 0 <gone> 0 another's another's another's captured
+no no -1 0x1 0 another's another's another's not
+no no -1 0x1 0 another's another's another's not
+)~~" },
+    { "call.list",
+      R"~~(function Deal flags=4020400 full='/BP_Door_C/Deal' at=<Deal> parms=5 size=49 ret=48 returns='BoolProperty'
+    Amount:IntProperty@0/4 parm
+    Where:StructProperty@4/12 parm out struct='Vector' .X:FloatProperty@0/4 .Y:FloatProperty@4/4 .Z:FloatProperty@8/4
+    Who:ObjectProperty@16/8 parm class='BP_Hero_C'
+    Push:StructProperty@24/12 parm out struct='Vector' .X:FloatProperty@0/4 .Y:FloatProperty@4/4 .Z:FloatProperty@8/4
+    ReturnValue:BoolProperty@48/1 parm out return
+    Local:IntProperty@52/4
+function Open flags=400 full='/BP_Door_C/Open' at=<Open>)~~" },
+    { "call.list.4.15 [U]",
+      R"~~(function Open flags=400 full='/BP_Door_C/Open' at=<Open> parms=2 size=16 ret=8)~~" },
+    { "call.list.cycle",
+      R"~~(function Open flags=1 full='/Loop/Open' at=<Open> said 0)~~" },
+    { "call.list.gone",
+      R"~~(no functions)~~" },
+    { "call.list.kinds",
+      R"~~(function Take flags=1 full='/Kinds/Take' at=<Take> parms=6 size=96
+    Bag:StructProperty@0/8 parm struct='Bag' .Open:BoolProperty@0/1&2 .Amount:IntProperty@4/4
+    Odd:StructProperty@8/8 parm
+    Path:SoftObjectProperty@16/40 parm class='BP_Hero_C'
+    Face:InterfaceProperty@56/16 parm class='BP_Hero_C'
+    NotAClass:ObjectProperty@72/8 parm
+    Tag:NameProperty@80/8 parm)~~" },
+    { "call.list.next-gone",
+      R"~~(function Open flags=1 full='/Loop/Open' at=<Open>)~~" },
+    { "call.list.no-flags",
+      R"~~(function Open flags=0 full='/BP_Door_C/Open' at=<Open>)~~" },
+    { "call.list.none",
+      R"~~(no functions)~~" },
+    { "call.list.other-place",
+      R"~~(function Open flags=400 full='/BP_Door_C/Open' at=<Open> parms=3 size=24 ret=16)~~" },
+    { "call.list.param-cycle",
+      R"~~(function Open flags=1 full='/Loop/Open' at=<Open> parms=1 size=4
+    Amount:IntProperty@0/4 parm said 0)~~" },
+    { "call.list.zero",
+      R"~~(no functions)~~" },
+    { "call.one",
+      R"~~(function Deal flags=4020400 full='/BP_Door_C/Deal' at=<Deal> parms=5 size=49 ret=48 ok)~~" },
+    { "call.one.classless",
+      R"~~(no)~~" },
+    { "call.one.gone",
+      R"~~(no)~~" },
+    { "call.one.object",
+      R"~~(no)~~" },
+    { "call.one.zero",
+      R"~~(no)~~" },
+    { "call.return",
+      R"~~(ok 48/1)~~" },
+    { "call.return.chain-gone",
+      R"~~(no -7/-7)~~" },
+    { "call.return.first",
+      R"~~(ok 0/4)~~" },
+    { "call.return.gone",
+      R"~~(no -7/-7)~~" },
+    { "call.return.negative",
+      R"~~(no -7/-7)~~" },
+    { "call.return.no-size",
+      R"~~(no -7/-7)~~" },
+    { "call.return.none",
+      R"~~(no -7/-7)~~" },
+    { "call.return.zero",
+      R"~~(no -7/-7)~~" },
+    { "call.text",
+      R"~~(strings
+    Filled@16 'out'
+    Narrow@32 'narrow'
+    ReturnValue@80 'back')~~" },
+    { "call.text.empty",
+      R"~~(strings
+    Filled@16 ''
+    Narrow@32 ''
+    ReturnValue@80 '')~~" },
+    { "call.text.freed",
+      R"~~(strings
+    Filled@16 ''
+    Narrow@32 ''
+    ReturnValue@80 '' not read)~~" },
+    { "call.text.own",
+      R"~~(strings
+    Narrow@32 'narrow')~~" },
+    { "call.text.short-buffer",
+      R"~~(strings
+    Filled@16 'out'
+    Narrow@32 'narrow')~~" },
+    { "call.text.terminator",
+      R"~~(strings
+    Filled@16 ''
+    Narrow@32 ''
+    ReturnValue@80 '')~~" },
+    { "class.ArrayProperty.byte-enum",
+      R"~~(    It:ArrayProperty@48/16 inner='ByteProperty' innerEnum='EColor')~~" },
+    { "class.ArrayProperty.class",
+      R"~~(    It:ArrayProperty@48/16 inner='ClassProperty' innerClass='Class' innerMeta='BP_Hero_C')~~" },
+    { "class.ArrayProperty.enum",
+      R"~~(    It:ArrayProperty@48/16 inner='EnumProperty' innerEnum='EColor')~~" },
+    { "class.ArrayProperty.int",
+      R"~~(    It:ArrayProperty@48/16 inner='IntProperty')~~" },
+    { "class.ArrayProperty.none",
+      R"~~(    It:ArrayProperty@48/16)~~" },
+    { "class.ArrayProperty.object",
+      R"~~(    It:ArrayProperty@48/16 inner='ObjectProperty' innerClass='BP_Hero_C')~~" },
+    { "class.ArrayProperty.struct",
+      R"~~(    It:ArrayProperty@48/16 inner='StructProperty' innerStruct='Vector')~~" },
+    { "class.AssetClassProperty [U]",
+      R"~~(    It:AssetClassProperty@48/32 class='Class' meta='BP_Hero_C')~~" },
+    { "class.AssetObjectProperty [U]",
+      R"~~(    It:AssetObjectProperty@48/32 class='Class')~~" },
+    { "class.ClassProperty",
+      R"~~(    It:ClassProperty@48/8 class='Class' meta='BP_Hero_C')~~" },
+    { "class.ClassProperty.any",
+      R"~~(    It:ClassProperty@48/8 class='Class')~~" },
+    { "class.ClassProperty.meta-not-a-class",
+      R"~~(    It:ClassProperty@48/8 class='Class')~~" },
+    { "class.ClassProperty.no-class",
+      R"~~(    It:ClassProperty@48/8)~~" },
+    { "class.ClassProperty.of-objects",
+      R"~~(    It:ClassProperty@48/8 class='BP_Hero_C')~~" },
+    { "class.InterfaceProperty",
+      R"~~(    It:InterfaceProperty@48/8 class='BP_Hero_C')~~" },
+    { "class.LazyObjectProperty",
+      R"~~(    It:LazyObjectProperty@48/8 class='BP_Hero_C')~~" },
+    { "class.ObjectProperty",
+      R"~~(    It:ObjectProperty@48/8 class='BP_Hero_C')~~" },
+    { "class.OptionalProperty.byte-enum",
+      R"~~(    It:OptionalProperty@48/16 inner='ByteProperty' innerEnum='EColor')~~" },
+    { "class.OptionalProperty.class",
+      R"~~(    It:OptionalProperty@48/16 inner='ClassProperty' innerClass='Class' innerMeta='BP_Hero_C')~~" },
+    { "class.OptionalProperty.enum",
+      R"~~(    It:OptionalProperty@48/16 inner='EnumProperty' innerEnum='EColor')~~" },
+    { "class.OptionalProperty.int",
+      R"~~(    It:OptionalProperty@48/16 inner='IntProperty')~~" },
+    { "class.OptionalProperty.none",
+      R"~~(    It:OptionalProperty@48/16)~~" },
+    { "class.OptionalProperty.object",
+      R"~~(    It:OptionalProperty@48/16 inner='ObjectProperty' innerClass='BP_Hero_C')~~" },
+    { "class.OptionalProperty.struct",
+      R"~~(    It:OptionalProperty@48/16 inner='StructProperty' innerStruct='Vector')~~" },
+    { "class.SetProperty.byte-enum",
+      R"~~(    It:SetProperty@48/16 elem='ByteProperty' elemEnum='EColor')~~" },
+    { "class.SetProperty.class",
+      R"~~(    It:SetProperty@48/16 elem='ClassProperty' elemClass='Class' elemMeta='BP_Hero_C')~~" },
+    { "class.SetProperty.enum",
+      R"~~(    It:SetProperty@48/16 elem='EnumProperty' elemEnum='EColor')~~" },
+    { "class.SetProperty.int",
+      R"~~(    It:SetProperty@48/16 elem='IntProperty')~~" },
+    { "class.SetProperty.none",
+      R"~~(    It:SetProperty@48/16)~~" },
+    { "class.SetProperty.object",
+      R"~~(    It:SetProperty@48/16 elem='ObjectProperty' elemClass='BP_Hero_C')~~" },
+    { "class.SetProperty.struct",
+      R"~~(    It:SetProperty@48/16 elem='StructProperty' elemStruct='Vector')~~" },
+    { "class.SoftClassProperty",
+      R"~~(    It:SoftClassProperty@48/8 class='Class' meta='BP_Hero_C')~~" },
+    { "class.SoftClassProperty.any",
+      R"~~(    It:SoftClassProperty@48/8 class='Class')~~" },
+    { "class.SoftClassProperty.meta-not-a-class",
+      R"~~(    It:SoftClassProperty@48/8 class='Class')~~" },
+    { "class.SoftClassProperty.no-class",
+      R"~~(    It:SoftClassProperty@48/8)~~" },
+    { "class.SoftClassProperty.of-objects",
+      R"~~(    It:SoftClassProperty@48/8 class='BP_Hero_C')~~" },
+    { "class.SoftObjectProperty",
+      R"~~(    It:SoftObjectProperty@48/8 class='BP_Hero_C')~~" },
+    { "class.WeakObjectProperty",
+      R"~~(    It:WeakObjectProperty@48/8 class='BP_Hero_C')~~" },
+    { "class.bare",
+      R"~~(class name='Bare' path='/Bare' at=<Bare> size=40)~~" },
+    { "class.bool.native",
+      R"~~(    It:BoolProperty@48/1 native)~~" },
+    { "class.bool.packed",
+      R"~~(    It:BoolProperty@48/1 mask=8)~~" },
+    { "class.bool.unknown",
+      R"~~(    It:BoolProperty@48/1)~~" },
+    { "class.byte",
+      R"~~(    It:ByteProperty@48/1)~~" },
+    { "class.byte.enum",
+      R"~~(    It:ByteProperty@48/1 enum='EColor')~~" },
+    { "class.cycle",
+      R"~~(    It:IntProperty@48/4)~~" },
+    { "class.engine-struct.DateTime",
+      R"~~(class name='DateTime' path='/DateTime' at=<DateTime> size=8
+    Ticks:Int64Property@0/8)~~" },
+    { "class.engine-struct.Moment",
+      R"~~(class name='Moment' path='/Moment' at=<Moment> size=8)~~" },
+    { "class.engine-struct.Timespan",
+      R"~~(class name='Timespan' path='/Timespan' at=<Timespan> size=8
+    Ticks:Int64Property@0/8)~~" },
+    { "class.enum",
+      R"~~(    It:EnumProperty@48/1 enum='EColor' under='ByteProperty')~~" },
+    { "class.enum.no-under",
+      R"~~(    It:EnumProperty@48/1 enum='EColor')~~" },
+    { "class.enum.none",
+      R"~~(    It:EnumProperty@48/1)~~" },
+    { "class.enum.odd-under",
+      R"~~(    It:EnumProperty@48/1 enum='EColor')~~" },
+    { "class.enum.signed",
+      R"~~(    It:EnumProperty@48/1 enum='EColor' under='Int8Property')~~" },
+    { "class.enum.unnamed",
+      R"~~(    It:EnumProperty@48/1)~~" },
+    { "class.find",
+      R"~~(Width@72/72 Width@72/72 -/-1 Height@64/64 -/-1 -/-1 -/-1 Team@48/48 -/-1 Id@40/40 -/-1 Id@40/40 )~~" },
+    { "class.gone",
+      R"~~(classclass name='None' path='/None' at=<gone>)~~" },
+    { "class.inherited",
+      R"~~(class name='BP_Door_C' path='/BP_Door_C' at=<BP_Door_C> super=<Actor> superName='Actor' size=96 superSize=64 ownFrom=64
+    Id:IntProperty@40/4
+    Team:IntProperty@48/4 flags=5
+    Height:FloatProperty@64/4
+    Width:FloatProperty@72/4)~~" },
+    { "class.inherited.plain",
+      R"~~(class name='BP_Door_C' path='/BP_Door_C' at=<BP_Door_C> super=<Actor> superName='Actor' size=96 superSize=64 ownFrom=64
+    Id:IntProperty@40/4
+    Team:IntProperty@48/4 flags=5
+    Height:FloatProperty@64/4
+    Width:FloatProperty@72/4)~~" },
+    { "class.inherited.super-first",
+      R"~~(class name='BP_Door_C' path='/BP_Door_C' at=<BP_Door_C> super=<Actor> superName='Actor' size=96 superSize=64 ownFrom=64
+    Id:IntProperty@40/4
+    Team:IntProperty@48/4 flags=5
+    Height:FloatProperty@64/4
+    Width:FloatProperty@72/4)~~" },
+    { "class.map.class-byte",
+      R"~~(    It:MapProperty@48/80 key='ClassProperty' keyClass='Class' keyMeta='BP_Hero_C' value='ByteProperty' valueEnum='EColor')~~" },
+    { "class.map.enum-object",
+      R"~~(    It:MapProperty@48/80 key='EnumProperty' keyEnum='EColor' value='ObjectProperty' valueClass='BP_Hero_C')~~" },
+    { "class.map.name-int",
+      R"~~(    It:MapProperty@48/80 key='NameProperty' value='IntProperty')~~" },
+    { "class.map.no-value",
+      R"~~(    It:MapProperty@48/80)~~" },
+    { "class.map.object-class",
+      R"~~(    It:MapProperty@48/80 key='ObjectProperty' keyClass='BP_Hero_C' value='ClassProperty' valueClass='Class' valueMeta='BP_Hero_C')~~" },
+    { "class.map.struct-struct",
+      R"~~(    It:MapProperty@48/80 key='StructProperty' keyStruct='Vector' value='StructProperty' valueStruct='Vector')~~" },
+    { "class.map.value-not-a-property",
+      R"~~(    It:MapProperty@48/80)~~" },
+    { "class.negative-size",
+      R"~~(class
+class name='Odd' path='/Odd' at=<Odd> size=-4 ownFrom=48
+    It:IntProperty@48/4)~~" },
+    { "class.object.not-a-class",
+      R"~~(    It:ObjectProperty@48/8)~~" },
+    { "class.outer",
+      R"~~(class name='BP_Door_C' path='//Game/Door/BP_Door_C' at=<BP_Door_C> super=<Actor> superName='Actor' size=96 superSize=64 ownFrom=64
+    Id:IntProperty@40/4
+    Team:IntProperty@48/4 flags=5
+    Height:FloatProperty@64/4
+    Width:FloatProperty@72/4)~~" },
+    { "class.replaced",
+      R"~~(class name='BP_Gate_C' path='/BP_Gate_C' at=<BP_Door_C> super=<Actor> superName='Actor' size=96 superSize=64 ownFrom=48
+    Id:IntProperty@40/4
+    Team:IntProperty@48/4 flags=5
+    It:IntProperty@48/4)~~" },
+    { "class.replaced.plain",
+      R"~~(class name='BP_Gate_C' path='/BP_Gate_C' at=<BP_Door_C> super=<Actor> superName='Actor' size=96 superSize=64 ownFrom=48
+    Id:IntProperty@40/4
+    Team:IntProperty@48/4 flags=5
+    It:IntProperty@48/4)~~" },
+    { "class.static-array",
+      R"~~(    It:IntProperty@48/4 dim=5)~~" },
+    { "class.struct",
+      R"~~(    It:StructProperty@48/12 struct='Vector')~~" },
+    { "class.struct.not-a-struct",
+      R"~~(    It:StructProperty@48/12)~~" },
+    { "class.unnamed-property",
+      R"~~(class name='BP_Thing_C' path='/BP_Thing_C' at=<BP_Thing_C> size=256)~~" },
+    { "class.zero",
+      R"~~(classclass)~~" },
     { "definition.AnimBlueprintGeneratedClass",
       R"~~(object at=<Def> name='Def' class='AnimBlueprintGeneratedClass' classAt=<AnimBlueprintGeneratedClass> definition
 Where:StructProperty@0/12 typed='Vector'
@@ -739,6 +1109,61 @@ Num:IntProperty@1C/4)~~" },
     entry EColor::MAX=255)~~" },
     { "enum.not-an-enum",
       R"~~(It:EnumProperty@30/1 typed='1' hex='01' enum=1)~~" },
+    { "enum.numbered.1",
+      R"~~(It:EnumProperty@30/1 typed='ETier::Tier_1' hex='01' enum=1 enumName='ETier::Tier_1' enumAt=<ETier>
+    entry ETier::Tier_1=1
+    entry ETier::Tier_2=2
+    entry ETier::Tier_0=3
+    entry ETier::Tier=4
+    entry ETier::ETier_MAX=5)~~" },
+    { "enum.numbered.2",
+      R"~~(It:EnumProperty@30/1 typed='ETier::Tier_2' hex='02' enum=2 enumName='ETier::Tier_2' enumAt=<ETier>
+    entry ETier::Tier_1=1
+    entry ETier::Tier_2=2
+    entry ETier::Tier_0=3
+    entry ETier::Tier=4
+    entry ETier::ETier_MAX=5)~~" },
+    { "enum.numbered.3",
+      R"~~(It:EnumProperty@30/1 typed='ETier::Tier_0' hex='03' enum=3 enumName='ETier::Tier_0' enumAt=<ETier>
+    entry ETier::Tier_1=1
+    entry ETier::Tier_2=2
+    entry ETier::Tier_0=3
+    entry ETier::Tier=4
+    entry ETier::ETier_MAX=5)~~" },
+    { "enum.numbered.4",
+      R"~~(It:EnumProperty@30/1 typed='ETier::Tier' hex='04' enum=4 enumName='ETier::Tier' enumAt=<ETier>
+    entry ETier::Tier_1=1
+    entry ETier::Tier_2=2
+    entry ETier::Tier_0=3
+    entry ETier::Tier=4
+    entry ETier::ETier_MAX=5)~~" },
+    { "enum.numbered.5",
+      R"~~(It:EnumProperty@30/1 typed='ETier::ETier_MAX' hex='05' enum=5 enumName='ETier::ETier_MAX' enumAt=<ETier>
+    entry ETier::Tier_1=1
+    entry ETier::Tier_2=2
+    entry ETier::Tier_0=3
+    entry ETier::Tier=4
+    entry ETier::ETier_MAX=5)~~" },
+    { "enum.numbered.6",
+      R"~~(It:EnumProperty@30/1 typed='6' hex='06' enum=6 enumAt=<ETier>
+    entry ETier::Tier_1=1
+    entry ETier::Tier_2=2
+    entry ETier::Tier_0=3
+    entry ETier::Tier=4
+    entry ETier::ETier_MAX=5)~~" },
+    { "enum.numbered.four-byte-names",
+      R"~~(It:EnumProperty@30/1 typed='ETier::Tier' hex='01' enum=1 enumName='ETier::Tier' enumAt=<ETier>
+    entry ETier::Tier=1
+    entry ETier::Tier=2
+    entry ETier::Tier=3
+    entry ETier::Tier=4
+    entry ETier::ETier_MAX=5)~~" },
+    { "enum.numbered.kept",
+      R"~~(layout ok at=<Take> name='Take' class='BP_Hero_C' flags=1 size=1 parms=1 end=1
+    in Tier:EnumProperty@0/1 flags=128 enum='ETier' ETier::Tier_1=1 ETier::Tier_2=2 ETier::Tier_0=3 ETier::Tier=4 ETier::ETier_MAX=5)~~" },
+    { "enum.numbered.preserving",
+      R"~~(It:EnumProperty@30/1 typed='ETier::Tier_1' hex='00' enumName='ETier::Tier_1' enumAt=<ETier>
+    entry ETier::Tier_1=0)~~" },
     { "gap.doubles",
       R"~~(?0x0_double:Double@0/8 typed='100' hex='0000000000005940' guessed
 ?0x8_double:Double@8/8 typed='12.5' hex='0000000000002940' guessed
@@ -1091,6 +1516,189 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
     { "map.wrong-sizes",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000001 00000000' mapCount=1 key='IntProperty' val='ObjectProperty' keySize=4 valSize=8 mapData=<#1> valAt=8 stride=24
     pair[0] key='5' keyHex='05000000' valueHex='<Hero>' valuePtr=<Hero> valuePtrName='Hero' valuePtrClass='BP_Hero_C')~~" },
+    { "measure.faces",
+      R"~~(measured 208 <Interface_Other>+0 by a Blueprint <Interface_AssetUserData>+40)~~" },
+    { "measure.faces.data-gone",
+      R"~~(not measured -1)~~" },
+    { "measure.faces.far-pointer",
+      R"~~(measured 208 <Interface_AssetUserData>+65536)~~" },
+    { "measure.faces.functions",
+      R"~~(measured 208 <Interface_AssetUserData>+0
+function Pull flags=1 full='/Interface_Pull/Pull' at=<Pull> via=<Interface_Pull>
+function Use flags=1 full='/Interface_Use/Use' at=<Use> via=<Interface_Use>
+of a struct: 0, of nothing: 0)~~" },
+    { "measure.faces.later-loaded",
+      R"~~(open measured 208 <Interface_AssetUserData>+0)~~" },
+    { "measure.faces.max-below-num",
+      R"~~(not measured -1)~~" },
+    { "measure.faces.max-huge",
+      R"~~(not measured -1)~~" },
+    { "measure.faces.negative-pointer",
+      R"~~(not measured -1)~~" },
+    { "measure.faces.none",
+      R"~~(not measured -1)~~" },
+    { "measure.faces.not-it",
+      R"~~(not measured -1)~~" },
+    { "measure.faces.odd-flag",
+      R"~~(not measured -1)~~" },
+    { "measure.faces.one-odd",
+      R"~~(not measured -1)~~" },
+    { "measure.faces.too-far-pointer",
+      R"~~(not measured -1)~~" },
+    { "measure.name-align.CollisionProfileName",
+      R"~~(8, kept 8)~~" },
+    { "measure.name-align.GameplayTag",
+      R"~~(8, kept 8)~~" },
+    { "measure.name-align.PrimaryAssetType",
+      R"~~(8, kept 8)~~" },
+    { "measure.name-align.a-class",
+      R"~~(4, kept 0 warned)~~" },
+    { "measure.name-align.a-second-one",
+      R"~~(8, kept 8)~~" },
+    { "measure.name-align.first-wins",
+      R"~~(8, kept 8)~~" },
+    { "measure.name-align.next-best",
+      R"~~(4, kept 4)~~" },
+    { "measure.name-align.none",
+      R"~~(4, kept 0 warned)~~" },
+    { "measure.name-size.4",
+      R"~~(8 then 8, kept 0 probed warned)~~" },
+    { "measure.name-size.5",
+      R"~~(8 then 4, kept 4 probed)~~" },
+    { "measure.name-size.8",
+      R"~~(8 then 8, kept 8 probed)~~" },
+    { "measure.name-size.most",
+      R"~~(8 then 4, kept 4 probed)~~" },
+    { "measure.name-size.none",
+      R"~~(8 then 8, kept 0 probed warned)~~" },
+    { "measure.name-size.odd",
+      R"~~(8 then 8, kept 0 probed warned)~~" },
+    { "measure.name-size.on-structs",
+      R"~~(4)~~" },
+    { "measure.name-size.preserving",
+      R"~~(12 then 12, kept 12 probed)~~" },
+    { "measure.name-size.split",
+      R"~~(8 then 8, kept 0 probed warned)~~" },
+    { "measure.name-size.unready",
+      R"~~(8 not probed)~~" },
+    { "measure.override",
+      R"~~(415 contradicts 178/176 noted; 417 contradicts 178/176 noted; 418 fits 176/176; 422 fits 176/176; 427 fits 176/176; 500 fits 176/176; 504 fits 176/176; )~~" },
+    { "measure.override [U]",
+      R"~~(415 contradicts 154/152 noted; 417 contradicts 154/152 noted; 418 fits 152/152; 422 fits 152/152; 427 fits 152/152; 500 fits 152/152; 504 fits 152/152; )~~" },
+    { "measure.override.4.15 [U]",
+      R"~~(415 fits 138/138; 418 contradicts 136/138 noted; 422 contradicts 136/138 noted; 504 contradicts 136/138 noted; )~~" },
+    { "measure.override.held",
+      R"~~(415 contradicts 178/176 noted; 504 fits 176/176; )~~" },
+    { "measure.override.held [U]",
+      R"~~(415 contradicts 154/152 noted; 504 fits 152/152; )~~" },
+    { "measure.override.loaded-later",
+      R"~~(-1 decided 415 contradicts 138/176 noted; 504 fits 176/176; )~~" },
+    { "measure.override.loaded-later [U]",
+      R"~~(-1 decided 415 contradicts 138/152 noted; 504 contradicts 176/152 noted; )~~" },
+    { "measure.override.measured",
+      R"~~(415 contradicts 178/176 noted; 417 contradicts 178/176 noted; 418 fits 176/176; 422 fits 176/176; 427 fits 176/176; 500 fits 176/176; 504 fits 176/176; )~~" },
+    { "measure.override.measured [U]",
+      R"~~(415 contradicts 154/152 noted; 417 contradicts 154/152 noted; 418 fits 152/152; 422 fits 152/152; 427 fits 152/152; 500 fits 152/152; 504 fits 152/152; )~~" },
+    { "measure.override.too-few",
+      R"~~(415 unmeasured 138/-1; 504 unmeasured 176/-1; )~~" },
+    { "measure.override.unready",
+      R"~~(415 unmeasured -1/-1; 504 unmeasured -1/-1; )~~" },
+    { "measure.path.a-class",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:Sub' hex='000000000000000004000000000000000A00000000000000<#2>...' str='/Game/Map.Map:Sub'
+    top -1 size 0 sub -1/-1 probed warned)~~" },
+    { "measure.path.after-eight",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:Sub' hex='000000000000000004000000000000000C00000000000000<#2>...' str='/Game/Map.Map:Sub'
+    top -1 size 0 sub -1/-1 probed warned)~~" },
+    { "measure.path.eighth",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map' hex='000000000000000004000000000000000C00000000000000<#2>...' str='/Game/Map'
+    top 0 size 32 sub -1/-1 probed)~~" },
+    { "measure.path.first-one",
+      R"~~(It:SoftObjectProperty@30/40 typed='Map:Sub' hex='000000000000000004000000000000000C00000000000000<#2>...' str='Map:Sub'
+    top 0 size 24 sub -1/-1 probed)~~" },
+    { "measure.path.flat",
+      R"~~(It:SoftObjectProperty@30/32 typed='/Game/Map' hex='000000000000000004000000000000000C00000000000000<#2>' str='/Game/Map'
+    top 0 size 24 sub 8/2 probed)~~" },
+    { "measure.path.flat-by-version",
+      R"~~(It:SoftObjectProperty@30/32 typed='/Game/Map' hex='000000000000000004000000000000000A00000000000000<#2>' str='/Game/Map'
+    top -1 size 0 sub -1/-1 probed warned)~~" },
+    { "measure.path.no-members",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:Sub' hex='000000000000000004000000000000000A00000000000000<#2>...' str='/Game/Map.Map:Sub'
+    top -1 size 0 sub -1/-1 probed warned)~~" },
+    { "measure.path.no-sub",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:Sub' hex='000000000000000004000000000000000B00000000000000<#2>...' str='/Game/Map.Map:Sub'
+    top 1 size 32 sub -1/-1 probed)~~" },
+    { "measure.path.sub-at.0",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:Sub' hex='000000000000000004000000000000000C00000000000000<#2>...' str='/Game/Map.Map:Sub'
+    top 1 size 32 sub -1/2 probed)~~" },
+    { "measure.path.sub-at.17",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:Sub' hex='000000000000000004000000000000000C00000000000000<#2>...' str='/Game/Map.Map:Sub'
+    top 1 size 32 sub -1/2 probed)~~" },
+    { "measure.path.sub-at.48",
+      R"~~(It:SoftObjectProperty@30/88 typed='/Game/Map.Map' str='/Game/Map.Map'
+    top 1 size 80 sub 48/2 probed)~~" },
+    { "measure.path.sub-at.49",
+      R"~~(It:SoftObjectProperty@30/88 typed='/Game/Map.Map:Sub' str='/Game/Map.Map:Sub'
+    top 1 size 80 sub -1/2 probed)~~" },
+    { "measure.path.sub-first",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:Sub' hex='000000000000000004000000000000000C00000000000000<#2>...' str='/Game/Map.Map:Sub'
+    top 1 size 32 sub 16/2 probed)~~" },
+    { "measure.path.top",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:Sub' hex='000000000000000004000000000000000C00000000000000<#2>...' str='/Game/Map.Map:Sub'
+    top 1 size 32 sub 16/2 probed)~~" },
+    { "measure.path.unready",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:Sub' hex='000000000000000004000000000000000B00000000000000<#2>...' str='/Game/Map.Map:Sub'
+    top -1 size 0 sub -1/-1)~~" },
+    { "measure.path.utf8",
+      R"~~(It:SoftObjectProperty@30/40 typed='/Game/Map.Map:S' hex='000000000000000004000000000000000C00000000000000<#2>...' str='/Game/Map.Map:S'
+    top 1 size 32 sub 16/1 probed)~~" },
+    { "measure.shapes",
+      R"~~(<F40> 3 to 16; <F45> 1 to 131072; of one: 1)~~" },
+    { "measure.tail.4.15 [U]",
+      R"~~(flags +88 extra 0 tail 138 decided)~~" },
+    { "measure.tail.4.15-is-4.22 [U]",
+      R"~~(flags +0 extra 0 tail 152 decided inconclusive)~~" },
+    { "measure.tail.eight",
+      R"~~(flags +B0 extra 0 tail 176 decided)~~" },
+    { "measure.tail.eight [U]",
+      R"~~(flags +98 extra 0 tail 152 decided)~~" },
+    { "measure.tail.eight.measured",
+      R"~~(flags +B0 extra 0 tail 176 decided)~~" },
+    { "measure.tail.eight.measured [U]",
+      R"~~(flags +98 extra 0 tail 152 decided)~~" },
+    { "measure.tail.extra",
+      R"~~(flags +B0 extra 4 tail 180 decided)~~" },
+    { "measure.tail.extra [U]",
+      R"~~(flags +98 extra 4 tail 156 decided)~~" },
+    { "measure.tail.later",
+      R"~~(flags +B8 extra 0 tail 184 decided)~~" },
+    { "measure.tail.later [U]",
+      R"~~(flags +A0 extra 0 tail 160 decided)~~" },
+    { "measure.tail.no-functions",
+      R"~~(flags +0 extra 0 tail -1 decided inconclusive)~~" },
+    { "measure.tail.no-functions.measured",
+      R"~~(flags +B0 extra 0 tail -1 decided inconclusive)~~" },
+    { "measure.tail.no-functions.measured [U]",
+      R"~~(flags +98 extra 0 tail -1 decided inconclusive)~~" },
+    { "measure.tail.of-twenty.eight-lie",
+      R"~~(flags +B0 extra 0 tail 176 decided)~~" },
+    { "measure.tail.of-twenty.eight-lie [U]",
+      R"~~(flags +98 extra 0 tail 152 decided)~~" },
+    { "measure.tail.of-twenty.nine-lie",
+      R"~~(flags +0 extra 0 tail -1 decided inconclusive)~~" },
+    { "measure.tail.reset",
+      R"~~(flags +B0 extra 0 tail 176 decided then 0/0/-1 open)~~" },
+    { "measure.tail.reset [U]",
+      R"~~(flags +98 extra 0 tail 152 decided then 0/0/-1 open)~~" },
+    { "measure.tail.seven",
+      R"~~(flags +0 extra 0 tail -1 decided inconclusive)~~" },
+    { "measure.tail.three-lie",
+      R"~~(flags +0 extra 0 tail -1 decided inconclusive)~~" },
+    { "measure.tail.two-lie",
+      R"~~(flags +B0 extra 0 tail 176 decided)~~" },
+    { "measure.tail.two-lie [U]",
+      R"~~(flags +98 extra 0 tail 152 decided)~~" },
+    { "measure.tail.unready",
+      R"~~(0 open)~~" },
     { "multicast.MulticastDelegateProperty",
       R"~~(It:MulticastDelegateProperty@30/16 typed='(1 binding) [Hero::On0]' hex='<#1> 00000001' count=1 inner='DelegateProperty' elemSize=16 data=<#1>
     el[0] value='Hero::On0' hex='07000000460000000B00000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
@@ -1195,6 +1803,9 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
       R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse delegate — unreadable at +0x30, not read)')~~" },
     { "multicast.sparse.unbound",
       R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, unbound)' hex='00')~~" },
+    { "name.four-byte-names",
+      R"~~(Tag:NameProperty@30/4 typed='Sword' hex='0C000000'
+Kind:NameProperty@34/4 typed='Blade' hex='0D000000')~~" },
     { "object",
       R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> outer=<Hero> outerName='Hero' outerClass='BP_Hero_C' size=64
 Old:IntProperty@30/4 typed='3' hex='03000000'
@@ -1571,6 +2182,562 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
       R"~~(It:OptionalProperty@30/12 typed='(unset)' hex='070000004700000000000000')~~" },
     { "optional.weak.unset",
       R"~~(It:OptionalProperty@30/12 typed='(unset)' hex='070000004600000000000000')~~" },
+    { "page.delegate.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='(unbound)' hex='00000000000000000000000000000000'
+    el[1] value='Hero::OnHit' hex='07000000460000000800000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.delegate.empty",
+      R"~~(read ok)~~" },
+    { "page.delegate.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='(unbound)' hex='00000000000000000000000000000000'
+    el[1] value='Hero::OnHit' hex='07000000460000000800000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.delegate.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='(unbound)' hex='00000000000000000000000000000000'
+    el[1] value='???'
+    el[2] value='???')~~" },
+    { "page.delegate.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.delegate.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='(unbound)' hex='00000000000000000000000000000000')~~" },
+    { "page.delegate.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='(unbound)' hex='00000000000000000000000000000000'
+    el[3] value='Hero::OnHit' hex='07000000460000000800000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.delegate.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.delegate.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.delegate.null",
+      R"~~(read ok total=3)~~" },
+    { "page.delegate.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.delegate.size-huge",
+      R"~~(read error='unexpected FScriptDelegate element size 70000')~~" },
+    { "page.delegate.size-negative",
+      R"~~(read error='unexpected FScriptDelegate element size -1')~~" },
+    { "page.fieldpath.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='(unset)' hex='0000000000000000000000000000000000000000000000000000000000000000'
+    el[1] value='Health.Hero' hex='00000000000000000000000000000000<#3>0200000002000000')~~" },
+    { "page.fieldpath.empty",
+      R"~~(read ok)~~" },
+    { "page.fieldpath.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='(unset)' hex='0000000000000000000000000000000000000000000000000000000000000000'
+    el[1] value='Health.Hero' hex='00000000000000000000000000000000<#3>0200000002000000')~~" },
+    { "page.fieldpath.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='(unset)' hex='0000000000000000000000000000000000000000000000000000000000000000'
+    el[1] value='???'
+    el[2] value='???')~~" },
+    { "page.fieldpath.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.fieldpath.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='(unset)' hex='0000000000000000000000000000000000000000000000000000000000000000')~~" },
+    { "page.fieldpath.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='(unset)' hex='0000000000000000000000000000000000000000000000000000000000000000'
+    el[3] value='Health.Hero' hex='00000000000000000000000000000000<#4>0200000002000000')~~" },
+    { "page.fieldpath.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.fieldpath.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.fieldpath.null",
+      R"~~(read ok total=3)~~" },
+    { "page.fieldpath.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.fieldpath.size-negative",
+      R"~~(read error='FieldPath ElementSize -1 is too small to hold a path')~~" },
+    { "page.interface.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='null' hex='00000000000000000000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='<Hero>0000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.interface.empty",
+      R"~~(read ok)~~" },
+    { "page.interface.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='null' hex='00000000000000000000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='<Hero>0000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.interface.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='null' hex='00000000000000000000000000000000'
+    el[1] value='???' hex='????????????????????????????????'
+    el[2] value='???' hex='????????????????????????????????')~~" },
+    { "page.interface.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.interface.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='null' hex='00000000000000000000000000000000')~~" },
+    { "page.interface.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='null' hex='00000000000000000000000000000000'
+    el[3] value='Hero (BP_Hero_C)' hex='<Hero>0000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.interface.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.interface.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.interface.null",
+      R"~~(read ok total=3)~~" },
+    { "page.interface.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.interface.size-huge",
+      R"~~(read ok total=3 read=3
+    el[0] value='null' hex='00000000000000000000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='<Hero>0000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[2] value='null' hex='00000000000000000000000000000000')~~" },
+    { "page.interface.size-negative",
+      R"~~(read ok total=3 read=3
+    el[0] value='null' hex='00000000000000000000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='<Hero>0000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[2] value='null' hex='00000000000000000000000000000000')~~" },
+    { "page.lazy.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000'
+    el[1] value='{00000000-00000000-00000000-00000000} Hero (BP_Hero_C)' hex='07000000460000000000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.lazy.empty",
+      R"~~(read ok)~~" },
+    { "page.lazy.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000'
+    el[1] value='{00000000-00000000-00000000-00000000} Hero (BP_Hero_C)' hex='07000000460000000000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.lazy.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000'
+    el[1] value='???' hex='????????????????????????????????'
+    el[2] value='???' hex='????????????????????????????????')~~" },
+    { "page.lazy.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.lazy.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000')~~" },
+    { "page.lazy.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000'
+    el[3] value='{00000000-00000000-00000000-00000000} Hero (BP_Hero_C)' hex='07000000460000000000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.lazy.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.lazy.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.lazy.null",
+      R"~~(read ok total=3)~~" },
+    { "page.lazy.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.lazy.size-huge",
+      R"~~(read ok total=3 read=3
+    el[0] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000'
+    el[1] value='{00000000-00000000-00000000-00000000} Hero (BP_Hero_C)' hex='07000000460000000000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[2] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000')~~" },
+    { "page.lazy.size-huge [U]",
+      R"~~(read ok total=3 read=3
+    el[0] value='{00000000-00000000-00000000-00000007}' hex='00000000000000000000000000000000'
+    el[1] value='{00000000-00000000-00000000-00000000}' hex='46000000000000000000000000000000'
+    el[2] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000')~~" },
+    { "page.lazy.size-negative",
+      R"~~(read ok total=3 read=3
+    el[0] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000'
+    el[1] value='{00000000-00000000-00000000-00000000} Hero (BP_Hero_C)' hex='07000000460000000000000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[2] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000')~~" },
+    { "page.lazy.size-negative [U]",
+      R"~~(read ok total=3 read=3
+    el[0] value='{00000000-00000000-00000000-00000007}' hex='00000000000000000000000000000000'
+    el[1] value='{00000000-00000000-00000000-00000000}' hex='46000000000000000000000000000000'
+    el[2] value='{00000000-00000000-00000000-00000000}' hex='00000000000000000000000000000000')~~" },
+    { "page.multicast.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='(0 bindings)' hex='00000000000000000000000000000000'
+    el[1] value='(1 binding) [Hero::OnHit]' hex='<#3>0100000001000000')~~" },
+    { "page.multicast.empty",
+      R"~~(read ok)~~" },
+    { "page.multicast.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='(0 bindings)' hex='00000000000000000000000000000000'
+    el[1] value='(1 binding) [Hero::OnHit]' hex='<#3>0100000001000000')~~" },
+    { "page.multicast.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='(0 bindings)' hex='00000000000000000000000000000000'
+    el[1] value='???' hex='????????????????????????????????'
+    el[2] value='???' hex='????????????????????????????????')~~" },
+    { "page.multicast.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.multicast.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='(0 bindings)' hex='00000000000000000000000000000000')~~" },
+    { "page.multicast.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='(0 bindings)' hex='00000000000000000000000000000000'
+    el[3] value='(1 binding) [Hero::OnHit]' hex='<#4>0100000001000000')~~" },
+    { "page.multicast.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.multicast.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.multicast.null",
+      R"~~(read ok total=3)~~" },
+    { "page.multicast.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.multicast.size-huge",
+      R"~~(read error='unexpected multicast element size 70000')~~" },
+    { "page.multicast.size-negative",
+      R"~~(read error='unexpected multicast element size -1')~~" },
+    { "page.name.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='Sword' hex='0800000000000000' raw=8
+    el[1] value='Sword_0' hex='0800000001000000' raw=8)~~" },
+    { "page.name.empty",
+      R"~~(read ok)~~" },
+    { "page.name.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='Sword' hex='0800000000000000' raw=8
+    el[1] value='Sword_0' hex='0800000001000000' raw=8)~~" },
+    { "page.name.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='Sword' hex='0800000000000000' raw=8
+    el[1] value='???' hex='??'
+    el[2] value='???' hex='??')~~" },
+    { "page.name.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.name.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='Sword_3' hex='0800000004000000' raw=8)~~" },
+    { "page.name.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='Sword_1' hex='0800000002000000' raw=8
+    el[3] value='Sword_2' hex='0800000003000000' raw=8)~~" },
+    { "page.name.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.name.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.name.null",
+      R"~~(read ok total=3)~~" },
+    { "page.name.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.name.size-huge",
+      R"~~(read error='Invalid element size')~~" },
+    { "page.name.size-negative",
+      R"~~(read error='Invalid element size')~~" },
+    { "page.number.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='100' hex='64000000'
+    el[1] value='101' hex='65000000')~~" },
+    { "page.number.empty",
+      R"~~(read ok)~~" },
+    { "page.number.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='100' hex='64000000'
+    el[1] value='101' hex='65000000')~~" },
+    { "page.number.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='100' hex='64000000'
+    el[1] value='???' hex='??'
+    el[2] value='???' hex='??')~~" },
+    { "page.number.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.number.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='104' hex='68000000')~~" },
+    { "page.number.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='102' hex='66000000'
+    el[3] value='103' hex='67000000')~~" },
+    { "page.number.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.number.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.number.null",
+      R"~~(read ok total=3)~~" },
+    { "page.number.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.number.size-huge",
+      R"~~(read error='Invalid element size')~~" },
+    { "page.number.size-negative",
+      R"~~(read error='Invalid element size')~~" },
+    { "page.object.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.object.empty",
+      R"~~(read ok)~~" },
+    { "page.object.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.object.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='???' hex='????????????????'
+    el[2] value='???' hex='????????????????')~~" },
+    { "page.object.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.object.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='null' hex='0000000000000000')~~" },
+    { "page.object.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='null' hex='0000000000000000'
+    el[3] value='Hero (BP_Hero_C)' hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.object.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.object.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.object.null",
+      R"~~(read ok total=3)~~" },
+    { "page.object.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.object.size-huge",
+      R"~~(read ok total=3 read=3
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[2] value='null' hex='0000000000000000')~~" },
+    { "page.object.size-negative",
+      R"~~(read ok total=3 read=3
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[2] value='null' hex='0000000000000000')~~" },
+    { "page.soft.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='(none)' hex='00000000000000000000000000000000'
+    el[1] value='/Game/Map' hex='00000000000000000400000000000000' raw=4)~~" },
+    { "page.soft.before-the-start [U]",
+      R"~~(read ok total=5 read=2
+    el[0] value='(none)' hex='00000000000000000000000000000000'
+    el[1] value='/Game/Map' hex='00000000000000000000000000000000' raw=4)~~" },
+    { "page.soft.empty",
+      R"~~(read ok)~~" },
+    { "page.soft.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='(none)' hex='00000000000000000000000000000000'
+    el[1] value='/Game/Map' hex='00000000000000000400000000000000' raw=4)~~" },
+    { "page.soft.first-two [U]",
+      R"~~(read ok total=5 read=2
+    el[0] value='(none)' hex='00000000000000000000000000000000'
+    el[1] value='/Game/Map' hex='00000000000000000000000000000000' raw=4)~~" },
+    { "page.soft.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='(none)' hex='00000000000000000000000000000000'
+    el[1] value='???'
+    el[2] value='???')~~" },
+    { "page.soft.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.soft.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='(none)' hex='00000000000000000000000000000000')~~" },
+    { "page.soft.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='(none)' hex='00000000000000000000000000000000'
+    el[3] value='/Game/Map' hex='00000000000000000400000000000000' raw=4)~~" },
+    { "page.soft.middle [U]",
+      R"~~(read ok total=5 read=2
+    el[2] value='(none)' hex='00000000000000000000000000000000'
+    el[3] value='/Game/Map' hex='00000000000000000000000000000000' raw=4)~~" },
+    { "page.soft.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.soft.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.soft.null",
+      R"~~(read ok total=3)~~" },
+    { "page.soft.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.soft.size-huge",
+      R"~~(read ok total=3 read=3
+    el[0] value='(none)' hex='00000000000000000000000000000000'
+    el[1] value='/Game/Map' hex='00000000000000000400000000000000' raw=4
+    el[2] value='(none)' hex='00000000000000000000000000000000')~~" },
+    { "page.soft.size-huge [U]",
+      R"~~(read ok total=3 read=3
+    el[0] value='(none)' hex='00000000000000000000000000000000'
+    el[1] value='/Game/Map' hex='00000000000000000000000000000000' raw=4
+    el[2] value='(none)' hex='00000000000000000000000000000000')~~" },
+    { "page.soft.size-negative",
+      R"~~(read ok total=3 read=3
+    el[0] value='(none)' hex='00000000000000000000000000000000'
+    el[1] value='/Game/Map' hex='00000000000000000400000000000000' raw=4
+    el[2] value='(none)' hex='00000000000000000000000000000000')~~" },
+    { "page.soft.size-negative [U]",
+      R"~~(read ok total=3 read=3
+    el[0] value='(none)' hex='00000000000000000000000000000000'
+    el[1] value='/Game/Map' hex='00000000000000000000000000000000' raw=4
+    el[2] value='(none)' hex='00000000000000000000000000000000')~~" },
+    { "page.string.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='Hello' hex='<#3>0600000006000000')~~" },
+    { "page.string.empty",
+      R"~~(read ok)~~" },
+    { "page.string.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='Hello' hex='<#3>0600000006000000')~~" },
+    { "page.string.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='???'
+    el[2] value='???')~~" },
+    { "page.string.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.string.last",
+      R"~~(read ok total=5 read=1
+    el[4] hex='00000000000000000000000000000000')~~" },
+    { "page.string.middle",
+      R"~~(read ok total=5 read=2
+    el[2] hex='00000000000000000000000000000000'
+    el[3] value='Hello' hex='<#4>0600000006000000')~~" },
+    { "page.string.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.string.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.string.null",
+      R"~~(read ok total=3)~~" },
+    { "page.string.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.string.size-huge",
+      R"~~(read ok total=3 read=3
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='Hello' hex='<#3>0600000006000000'
+    el[2] hex='00000000000000000000000000000000')~~" },
+    { "page.string.size-negative",
+      R"~~(read ok total=3 read=3
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='Hello' hex='<#3>0600000006000000'
+    el[2] hex='00000000000000000000000000000000')~~" },
+    { "page.struct.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='{Kind=0, Amount=100}' hex='0000000064000000'
+      .Kind:IntProperty@0/4 value='0'
+      .Amount:IntProperty@4/4 value='100'
+    el[1] value='{Kind=0, Amount=101}' hex='0000000065000000'
+      .Kind:IntProperty@0/4 value='0'
+      .Amount:IntProperty@4/4 value='101')~~" },
+    { "page.struct.empty",
+      R"~~(read ok)~~" },
+    { "page.struct.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='{Kind=0, Amount=100}' hex='0000000064000000'
+      .Kind:IntProperty@0/4 value='0'
+      .Amount:IntProperty@4/4 value='100'
+    el[1] value='{Kind=0, Amount=101}' hex='0000000065000000'
+      .Kind:IntProperty@0/4 value='0'
+      .Amount:IntProperty@4/4 value='101')~~" },
+    { "page.struct.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='{Kind=0, Amount=100}' hex='0000000064000000'
+      .Kind:IntProperty@0/4 value='0'
+      .Amount:IntProperty@4/4 value='100'
+    el[1] value='???'
+    el[2] value='???')~~" },
+    { "page.struct.header-gone",
+      R"~~(read error='Failed to read TArray header')~~" },
+    { "page.struct.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='{Kind=0, Amount=104}' hex='0000000068000000'
+      .Kind:IntProperty@0/4 value='0'
+      .Amount:IntProperty@4/4 value='104')~~" },
+    { "page.struct.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='{Kind=0, Amount=102}' hex='0000000066000000'
+      .Kind:IntProperty@0/4 value='0'
+      .Amount:IntProperty@4/4 value='102'
+    el[3] value='{Kind=0, Amount=103}' hex='0000000067000000'
+      .Kind:IntProperty@0/4 value='0'
+      .Amount:IntProperty@4/4 value='103')~~" },
+    { "page.struct.most",
+      R"~~(read ok total=5000 read=4900)~~" },
+    { "page.struct.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.struct.null",
+      R"~~(read ok total=3)~~" },
+    { "page.struct.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.struct.size-huge",
+      R"~~(read error='Invalid struct element size' total=3)~~" },
+    { "page.struct.size-negative",
+      R"~~(read error='Invalid struct element size' total=3)~~" },
+    { "page.utf8.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='Hello' hex='<#3>0600000006000000')~~" },
+    { "page.utf8.empty",
+      R"~~(read ok)~~" },
+    { "page.utf8.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='Hello' hex='<#3>0600000006000000')~~" },
+    { "page.utf8.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='???'
+    el[2] value='???')~~" },
+    { "page.utf8.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.utf8.last",
+      R"~~(read ok total=5 read=1
+    el[4] hex='00000000000000000000000000000000')~~" },
+    { "page.utf8.middle",
+      R"~~(read ok total=5 read=2
+    el[2] hex='00000000000000000000000000000000'
+    el[3] value='Hello' hex='<#4>0600000006000000')~~" },
+    { "page.utf8.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.utf8.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.utf8.null",
+      R"~~(read ok total=3)~~" },
+    { "page.utf8.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.utf8.size-huge",
+      R"~~(read ok total=3 read=3
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='Hello' hex='<#3>0600000006000000'
+    el[2] hex='00000000000000000000000000000000')~~" },
+    { "page.utf8.size-negative",
+      R"~~(read ok total=3 read=3
+    el[0] hex='00000000000000000000000000000000'
+    el[1] value='Hello' hex='<#3>0600000006000000'
+    el[2] hex='00000000000000000000000000000000')~~" },
+    { "page.weak.before-the-start",
+      R"~~(read ok total=5 read=2
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='0000000700000046' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.weak.empty",
+      R"~~(read ok)~~" },
+    { "page.weak.first-two",
+      R"~~(read ok total=5 read=2
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='0000000700000046' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.weak.gone-from-one",
+      R"~~(read ok total=3 read=3
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='???' hex='????????????????'
+    el[2] value='???' hex='????????????????')~~" },
+    { "page.weak.header-gone",
+      R"~~(read error='TArray read failed')~~" },
+    { "page.weak.last",
+      R"~~(read ok total=5 read=1
+    el[4] value='null' hex='0000000000000000')~~" },
+    { "page.weak.middle",
+      R"~~(read ok total=5 read=2
+    el[2] value='null' hex='0000000000000000'
+    el[3] value='Hero (BP_Hero_C)' hex='0000000700000046' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
+    { "page.weak.most",
+      R"~~(read ok total=5000 read=4096)~~" },
+    { "page.weak.none-asked",
+      R"~~(read ok total=5)~~" },
+    { "page.weak.null",
+      R"~~(read ok total=3)~~" },
+    { "page.weak.past-the-end",
+      R"~~(read ok total=5)~~" },
+    { "page.weak.size-huge",
+      R"~~(read ok total=3 read=3
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='0000000700000046' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[2] value='null' hex='0000000000000000')~~" },
+    { "page.weak.size-negative",
+      R"~~(read ok total=3 read=3
+    el[0] value='null' hex='0000000000000000'
+    el[1] value='Hero (BP_Hero_C)' hex='0000000700000046' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
+    el[2] value='null' hex='0000000000000000')~~" },
     { "preview.-1",
       R"~~(It:StructProperty@30/32 typed='f:[0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]' hex='0100000002000000030000000400000005000000060000000700000008000000' structAt=<Thing+30> structClass=<Eight> struct='Eight')~~" },
     { "preview.0",
@@ -2093,6 +3260,293 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~('4294967295')~~" },
     { "shown.uint64",
       R"~~('18446744073709551615')~~" },
+    { "snap.AnsiStrProperty",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.AnsiStrProperty.empty",
+      R"~~('Num=0 (Data 0x0)' (header))~~" },
+    { "snap.ArrayProperty",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.ArrayProperty.empty",
+      R"~~('Num=0 (Data 0x0)' (header))~~" },
+    { "snap.AssetClassProperty [U]",
+      R"~~('<asset path, 19 chars, not copied>' (header))~~" },
+    { "snap.AssetClassProperty.no-data [U]",
+      R"~~('null')~~" },
+    { "snap.AssetClassProperty.null [U]",
+      R"~~('null')~~" },
+    { "snap.AssetClassProperty.terminator-only [U]",
+      R"~~('null')~~" },
+    { "snap.AssetObjectProperty [U]",
+      R"~~('<asset path, 19 chars, not copied>' (header))~~" },
+    { "snap.AssetObjectProperty.no-data [U]",
+      R"~~('null')~~" },
+    { "snap.AssetObjectProperty.null [U]",
+      R"~~('null')~~" },
+    { "snap.AssetObjectProperty.terminator-only [U]",
+      R"~~('null')~~" },
+    { "snap.ByteProperty.1.-1",
+      R"~~('MAX (255)')~~" },
+    { "snap.ByteProperty.1.1",
+      R"~~('Green (1)')~~" },
+    { "snap.ByteProperty.1.7",
+      R"~~('7 (not in EColor)')~~" },
+    { "snap.ByteProperty.2.-1",
+      R"~~('Less (-1)')~~" },
+    { "snap.ByteProperty.2.1",
+      R"~~('Green (1)')~~" },
+    { "snap.ByteProperty.2.7",
+      R"~~('7 (not in EColor)')~~" },
+    { "snap.ByteProperty.8.-1",
+      R"~~('Less (-1)')~~" },
+    { "snap.ByteProperty.8.1",
+      R"~~('Green (1)')~~" },
+    { "snap.ByteProperty.8.7",
+      R"~~('7 (not in EColor)')~~" },
+    { "snap.ByteProperty.unnamed",
+      R"~~('7')~~" },
+    { "snap.ClassProperty",
+      R"~~('Hero (BP_Hero_C)' (now))~~" },
+    { "snap.ClassProperty.gone",
+      R"~~('0x123456789A0 (no longer a live object)' (gone))~~" },
+    { "snap.ClassProperty.null",
+      R"~~('null')~~" },
+    { "snap.ClassProperty.unasked",
+      R"~~('<Hero> (no longer a live object)' (gone))~~" },
+    { "snap.EnumProperty.1.-1",
+      R"~~('MAX (255)')~~" },
+    { "snap.EnumProperty.1.1",
+      R"~~('Green (1)')~~" },
+    { "snap.EnumProperty.1.7",
+      R"~~('7 (not in EColor)')~~" },
+    { "snap.EnumProperty.2.-1",
+      R"~~('Less (-1)')~~" },
+    { "snap.EnumProperty.2.1",
+      R"~~('Green (1)')~~" },
+    { "snap.EnumProperty.2.7",
+      R"~~('7 (not in EColor)')~~" },
+    { "snap.EnumProperty.8.-1",
+      R"~~('Less (-1)')~~" },
+    { "snap.EnumProperty.8.1",
+      R"~~('Green (1)')~~" },
+    { "snap.EnumProperty.8.7",
+      R"~~('7 (not in EColor)')~~" },
+    { "snap.EnumProperty.unnamed",
+      R"~~('07' (raw))~~" },
+    { "snap.InterfaceProperty",
+      R"~~('Hero (BP_Hero_C)' (now))~~" },
+    { "snap.InterfaceProperty.gone",
+      R"~~('0x123456789A0 (no longer a live object)' (gone))~~" },
+    { "snap.InterfaceProperty.null",
+      R"~~('null')~~" },
+    { "snap.InterfaceProperty.unasked",
+      R"~~('<Hero> (no longer a live object)' (gone))~~" },
+    { "snap.MapProperty",
+      R"~~('Num=3 (Data 0x1000)' (header))~~" },
+    { "snap.MapProperty.compact",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.MapProperty.small",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.MulticastDelegateProperty",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.MulticastDelegateProperty.checked",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.MulticastDelegateProperty.empty",
+      R"~~('Num=0 (Data 0x0)' (header))~~" },
+    { "snap.MulticastDelegateProperty.odd-size",
+      R"~~('(multicast — unexpected ElementSize 20, not read) 00 10 00 00 00 00 00 00 05 00 00 00 08 00 00 00 00 00 00 00' (raw))~~" },
+    { "snap.MulticastInlineDelegateProperty",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.MulticastInlineDelegateProperty.checked",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.MulticastInlineDelegateProperty.empty",
+      R"~~('Num=0 (Data 0x0)' (header))~~" },
+    { "snap.MulticastInlineDelegateProperty.odd-size",
+      R"~~('(multicast — unexpected ElementSize 20, not read) 00 10 00 00 00 00 00 00 05 00 00 00 08 00 00 00 00 00 00 00' (raw))~~" },
+    { "snap.ObjectProperty",
+      R"~~('Hero (BP_Hero_C)' (now))~~" },
+    { "snap.ObjectProperty.gone",
+      R"~~('0x123456789A0 (no longer a live object)' (gone))~~" },
+    { "snap.ObjectProperty.null",
+      R"~~('null')~~" },
+    { "snap.ObjectProperty.unasked",
+      R"~~('<Hero> (no longer a live object)' (gone))~~" },
+    { "snap.SetProperty",
+      R"~~('Num=3 (Data 0x1000)' (header))~~" },
+    { "snap.SetProperty.compact",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.SetProperty.small",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.SoftClassProperty",
+      R"~~('/Game/Map.Map')~~" },
+    { "snap.SoftClassProperty.4.22 [U]",
+      R"~~('/Game/Map.Map:<sub-path, 24 chars, not copied>' (header))~~" },
+    { "snap.SoftClassProperty.no-asset",
+      R"~~('/Game/Map')~~" },
+    { "snap.SoftClassProperty.null",
+      R"~~('null')~~" },
+    { "snap.SoftClassProperty.one-name",
+      R"~~('/Game/Map.Map:<sub-path, 24 chars, not copied>' (header))~~" },
+    { "snap.SoftClassProperty.sub-path",
+      R"~~('/Game/Map.Map:<sub-path, 24 chars, not copied>' (header))~~" },
+    { "snap.SoftClassProperty.terminator-only",
+      R"~~('/Game/Map.Map')~~" },
+    { "snap.SoftClassProperty.too-small-for-a-sub-path",
+      R"~~('/Game/Map.Map')~~" },
+    { "snap.SoftClassProperty.unasked",
+      R"~~('4.8')~~" },
+    { "snap.SoftClassProperty.wider-names",
+      R"~~('/Game/Map.Map:<sub-path, 8 chars, not copied>' (header))~~" },
+    { "snap.SoftObjectProperty",
+      R"~~('/Game/Map.Map')~~" },
+    { "snap.SoftObjectProperty.4.22 [U]",
+      R"~~('/Game/Map.Map:<sub-path, 24 chars, not copied>' (header))~~" },
+    { "snap.SoftObjectProperty.no-asset",
+      R"~~('/Game/Map')~~" },
+    { "snap.SoftObjectProperty.null",
+      R"~~('null')~~" },
+    { "snap.SoftObjectProperty.one-name",
+      R"~~('/Game/Map.Map:<sub-path, 24 chars, not copied>' (header))~~" },
+    { "snap.SoftObjectProperty.sub-path",
+      R"~~('/Game/Map.Map:<sub-path, 24 chars, not copied>' (header))~~" },
+    { "snap.SoftObjectProperty.terminator-only",
+      R"~~('/Game/Map.Map')~~" },
+    { "snap.SoftObjectProperty.too-small-for-a-sub-path",
+      R"~~('/Game/Map.Map')~~" },
+    { "snap.SoftObjectProperty.unasked",
+      R"~~('4.8')~~" },
+    { "snap.SoftObjectProperty.wider-names",
+      R"~~('/Game/Map.Map:<sub-path, 8 chars, not copied>' (header))~~" },
+    { "snap.StrProperty",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.StrProperty.empty",
+      R"~~('Num=0 (Data 0x0)' (header))~~" },
+    { "snap.Utf8StrProperty",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.Utf8StrProperty.empty",
+      R"~~('Num=0 (Data 0x0)' (header))~~" },
+    { "snap.arm",
+      R"~~(0: state 1 '' its layout '9'
+1: state 4 '' its layout '9'
+2: state 0 'no such arm' none
+5: state 5 'no parameters' none
+9: state 0 'no such arm' none
+)~~" },
+    { "snap.array",
+      R"~~('[0, 1, 2, 3, 4, 5, 6, 7]' <'0'> <'1'> <'2'> <'3'> <'4'> <'5'> <'6'> <'7'>)~~" },
+    { "snap.array.cut",
+      R"~~('' (missing))~~" },
+    { "snap.array.nine",
+      R"~~('[0, 1, 2, 3, 4, 5, 6, 7, ...]' <'0'> <'1'> <'2'> <'3'> <'4'> <'5'> <'6'> <'7'>)~~" },
+    { "snap.array.no-size",
+      R"~~('' (missing))~~" },
+    { "snap.array.of-structs",
+      R"~~('[{Amount=7, Who=null, Far=?, Before=?, Across=524288}, {Amount=8, Who=Hero (BP_Hero_C), Far=?, Before=?, Across=?}]' <'{Amount=7, Who=null, Far=?, Before=?, Across=524288}' <'7'> <'null'> <'' (missing)> <'' (missing)> <'524288'>> <'{Amount=8, Who=Hero (BP_Hero_C), Far=?, Before=?, Across=?}' <'8'> <'Hero (BP_Hero_C)' (now)> <'' (missing)> <'' (missing)> <'' (missing)>>)~~" },
+    { "snap.array.whole",
+      R"~~('[0, 0, 0, 0, 0, 0, 0, 0, ...]' <'0'> <'0'> <'0'> <'0'> <'0'> <'0'> <'0'> <'0'>)~~" },
+    { "snap.bool.native.0",
+      R"~~('false')~~" },
+    { "snap.bool.native.2",
+      R"~~('true')~~" },
+    { "snap.bool.native.4",
+      R"~~('true')~~" },
+    { "snap.bool.packed.0",
+      R"~~('false')~~" },
+    { "snap.bool.packed.2",
+      R"~~('false')~~" },
+    { "snap.bool.packed.4",
+      R"~~('true')~~" },
+    { "snap.bool.unknown.0",
+      R"~~('false (layout unresolved)')~~" },
+    { "snap.bool.unknown.2",
+      R"~~('true (layout unresolved)')~~" },
+    { "snap.bool.unknown.4",
+      R"~~('true (layout unresolved)')~~" },
+    { "snap.cut",
+      R"~~('' (missing))~~" },
+    { "snap.delegate",
+      R"~~('Hero::OnHit' (now))~~" },
+    { "snap.delegate.checked",
+      R"~~('Hero::OnHit' (now))~~" },
+    { "snap.delegate.dying",
+      R"~~('Dying::OnHit [garbage]' (now))~~" },
+    { "snap.delegate.odd-size",
+      R"~~('(delegate — unexpected ElementSize 20, not read) 07 00 00 00 46 00 00 00 08 00 00 00 00 00 00 00 00 00 00 00' (raw))~~" },
+    { "snap.delegate.stale",
+      R"~~('(stale)::OnHit' (gone))~~" },
+    { "snap.delegate.unasked",
+      R"~~('(stale)::OnHit' (gone))~~" },
+    { "snap.delegate.unbound",
+      R"~~('(unbound)')~~" },
+    { "snap.lazy",
+      R"~~('{00000001-00000002-00000003-00000004}')~~" },
+    { "snap.lazy.asked",
+      R"~~('{00000001-00000002-00000003-00000004}')~~" },
+    { "snap.name",
+      R"~~('Sword_2')~~" },
+    { "snap.name.number-at-8",
+      R"~~('Sword_2')~~" },
+    { "snap.name.unasked",
+      R"~~('8_3')~~" },
+    { "snap.name.unnumbered",
+      R"~~('Sword')~~" },
+    { "snap.negative",
+      R"~~('' (missing))~~" },
+    { "snap.no-copy",
+      R"~~('' (missing))~~" },
+    { "snap.no-size",
+      R"~~('' (missing))~~" },
+    { "snap.optional.int",
+      R"~~('7')~~" },
+    { "snap.optional.int.unset",
+      R"~~('unset')~~" },
+    { "snap.optional.name",
+      R"~~('Sword')~~" },
+    { "snap.optional.name.unset",
+      R"~~('unset')~~" },
+    { "snap.optional.object",
+      R"~~('Hero (BP_Hero_C)' (now))~~" },
+    { "snap.optional.odd",
+      R"~~('07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00' (raw))~~" },
+    { "snap.optional.string",
+      R"~~('Num=5 (Data 0x1000)' (header))~~" },
+    { "snap.optional.string.unset",
+      R"~~('unset')~~" },
+    { "snap.optional.text",
+      R"~~('TextData 0x1000' (header))~~" },
+    { "snap.optional.text.unset",
+      R"~~('unset')~~" },
+    { "snap.sparse",
+      R"~~('sparse (1)')~~" },
+    { "snap.starts-past",
+      R"~~('' (missing))~~" },
+    { "snap.struct",
+      R"~~('{Amount=7, Who=Hero (BP_Hero_C), Far=?, Before=?, Across=?}' <'7'> <'Hero (BP_Hero_C)' (now)> <'' (missing)> <'' (missing)> <'' (missing)>)~~" },
+    { "snap.struct.bare",
+      R"~~('07 00 00 00' (raw))~~" },
+    { "snap.text",
+      R"~~('TextData 0x1000' (header))~~" },
+    { "snap.text.empty",
+      R"~~('(empty)' (header))~~" },
+    { "snap.unknown",
+      R"~~('01 02 03 04' (raw))~~" },
+    { "snap.unknown.32",
+      R"~~('00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 AB' (raw))~~" },
+    { "snap.unknown.33",
+      R"~~('00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 AB ...' (raw))~~" },
+    { "snap.weak",
+      R"~~('Hero (BP_Hero_C)' (now))~~" },
+    { "snap.weak.dying",
+      R"~~('Dying (BP_Hero_C)' (now))~~" },
+    { "snap.weak.null",
+      R"~~('null')~~" },
+    { "snap.weak.stale",
+      R"~~('null (stale)' (gone))~~" },
+    { "snap.weak.unasked",
+      R"~~('null (stale)' (gone))~~" },
+    { "snap.which-way.after",
+      R"~~('' (missing) '' (missing) '9' '9' '9' )~~" },
+    { "snap.which-way.before",
+      R"~~('9' '9' '9' '9' '—' (missing) )~~" },
     { "string.AnsiStrProperty",
       R"~~(It:AnsiStrProperty@30/16 typed='Plain ü' hex='<#1> 00000009' str='Plain ü')~~" },
     { "string.AnsiStrProperty.gone",

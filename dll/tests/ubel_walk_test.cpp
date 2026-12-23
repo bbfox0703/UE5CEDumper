@@ -256,10 +256,18 @@ static uintptr_t Class(const std::string& name, int32_t size, const std::vector<
     return Record("Class", name, size, props, super, 8);
 }
 static uintptr_t Enum(const char* name, const std::vector<std::pair<const char*, int64_t>>& values) {
-    const uintptr_t e = Obj(Meta("Enum"), name), t = Mem(values.size() * 16 + 16, std::string(name) + " table");
+    const uintptr_t e = Obj(Meta("Enum"), name), t = Mem(values.size() * 24 + 24, std::string(name) + " table");
+    const size_t slot = static_cast<size_t>(DynOff::FNameSlotIn8Aligned()), stride = slot + 8;
     for (size_t i = 0; i < values.size(); ++i) {
-        Put<int32_t>(t + i * 16, FName(values[i].first));
-        Put<int64_t>(t + i * 16 + 8, values[i].second);
+        // The engine makes an FName of it, which keeps a trailing "_7" as a number (8), apart from the text.
+        std::string text = values[i].first;
+        const size_t cut = text.find_last_not_of("0123456789");
+        if (cut != std::string::npos && cut + 1 < text.size() && text[cut] == '_') {
+            Put<int32_t>(t + i * stride + DynOff::FNAME_NUMBER, atoi(text.c_str() + cut + 1) + 1);
+            text.resize(cut);
+        }
+        Put<int32_t>(t + i * stride, FName(text));
+        Put<int64_t>(t + i * stride + slot, values[i].second);
     }
     Put<uintptr_t>(e + DynOff::UENUM_NAMES, t);
     Put<int32_t>(e + DynOff::UENUM_NAMES + 8, static_cast<int32_t>(values.size()));
@@ -411,6 +419,12 @@ static void Reset(bool fprop) {
     DynOff::bCompactSets = false;
     DynOff::bCasePreservingName = false;
     DynOff::bOffsetsValidated = false;
+    DynOff::bOffsetsProbeRan = false;
+    DynOff::FNAME_NUMBER = 4;
+    DynOff::USTRUCT_PROPSSIZE = fprop ? 0x58 : 0x50;   // before 4.25 there is no ChildProperties ahead of it
+    DynOff::UCLASS_INTERFACES = 0;
+    ResetFunctionFlagsVote();
+    ResetValidatedLayoutProbes();
     DynOff::bUEnumNamesDetected = true;
     DynOff::SOFTPTR_PATH = -1;
     DynOff::LAZYPTR_GUID = -1;
@@ -1586,12 +1600,825 @@ static void Searches() {
         });
 }
 
+// ── one page of an array, for a list that is scrolled ────────────────────────────────────
+
+static void Pages() {
+    blk("PAGE: a part of an array, by each of the readers");
+    struct Reader { const char* name; int32_t size; std::function<void(uintptr_t at, int i)> fill; std::function<ReadArrayResult(uintptr_t obj, int32_t off, int32_t size, int32_t from, int32_t limit)> read; };
+    const std::vector<Reader> readers = {
+        { "number", 4, [](uintptr_t at, int i) { Put(at, 100 + i); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadArrayElements(o, f, 0, "IntProperty", s, a, n); } },
+        { "name", 8, [](uintptr_t at, int i) { Name(at, "Sword", i); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadArrayElements(o, f, 0, "NameProperty", s, a, n); } },
+        { "object", 8, [](uintptr_t at, int i) { if (i % 2) Put(at, g_hero); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadPointerArrayElements(o, f, s, a, n); } },
+        { "weak", 8, [](uintptr_t at, int i) { if (i % 2) Weak(at, kHero, kHeroSerial); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadWeakObjectArrayElements(o, f, s, a, n); } },
+        { "string", 16, [](uintptr_t at, int i) { if (i % 2) Wide(at, L"Hello"); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadStringArrayElements(o, f, "StrProperty", s, a, n); } },
+        { "utf8", 16, [](uintptr_t at, int i) { if (i % 2) Narrow(at, "Hello"); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadStringArrayElements(o, f, "Utf8StrProperty", s, a, n); } },
+        { "soft", 0x28, [](uintptr_t at, int i) { if (i % 2) Name(at + (DynOff::bUseFProperty ? 8 : 0x10), "/Game/Map"); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadSoftObjectArrayElements(o, f, s, a, n, false); } },
+        { "lazy", 0x18, [](uintptr_t at, int i) { if (i % 2) Weak(at, kHero, kHeroSerial); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadLazyObjectArrayElements(o, f, s, a, n); } },
+        { "interface", 16, [](uintptr_t at, int i) { if (i % 2) Put(at, g_hero); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadInterfaceArrayElements(o, f, s, a, n); } },
+        { "fieldpath", 32, [](uintptr_t at, int i) { if (i % 2) { const uintptr_t p = Data(16); Name(p, "Health"); Name(p + 8, "Hero"); Head(at + 16, p, 2, 2); } }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadFieldPathArrayElements(o, f, s, a, n); } },
+        { "delegate", 16, [](uintptr_t at, int i) { if (i % 2) Bound(at, kHero, kHeroSerial, "OnHit"); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadDelegateArrayElements(o, f, s, a, n); } },
+        { "multicast", 16, [](uintptr_t at, int i) { if (i % 2) { const uintptr_t b = Data(16); Bound(b, kHero, kHeroSerial, "OnHit"); Head(at, b, 1, 1); } }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) { return ReadMulticastDelegateArrayElements(o, f, s, a, n); } },
+        { "struct", 8, [](uintptr_t at, int i) { Put(at + 4, 100 + i); }, [](uintptr_t o, int32_t f, int32_t s, int32_t a, int32_t n) {
+            return ReadStructArrayElements(o, f, Struct("Bag", 8, 4, { Prop("IntProperty", "Kind", 0, 4), Prop("IntProperty", "Amount", 4, 4) }), s, a, n); } },
+    };
+    for (const Reader& r : readers) {
+        const std::string t = std::string("page.") + r.name;
+        // An array of `count` elements, the elements from `whole` on in memory that is gone.
+        const auto page = [&](int count, int32_t from, int32_t limit, int whole = -1, int32_t size = 0) {
+            const size_t bytes = static_cast<size_t>(r.size) * static_cast<size_t>(whole < 0 ? count : whole);
+            const uintptr_t data = whole < 0 ? Data(bytes) : Edge(0, bytes, "gone"), o = Data(0x40);
+            for (int i = 0; i < (whole < 0 ? count : whole); ++i) r.fill(data + static_cast<uintptr_t>(i) * r.size, i);
+            Head(o + 0x20, data, count, count);
+            return Read(r.read(o, 0x20, size ? size : r.size, from, limit));
+        };
+        Row(t + ".first-two", FU, [&] { return page(5, 0, 2); });
+        Row(t + ".middle", FU, [&] { return page(5, 2, 2); });
+        Row(t + ".last", FU, [&] { return page(5, 4, 2); });
+        Row(t + ".past-the-end", FU, [&] { return page(5, 5, 2); });
+        Row(t + ".before-the-start", FU, [&] { return page(5, -3, 2); });
+        Row(t + ".none-asked", FU, [&] { return page(5, 0, 0); });
+        Row(t + ".empty", FU, [&] { return page(0, 0, 8); });
+        Row(t + ".gone-from-one", FU, [&] { return page(3, 0, 8, 1); });
+        Row(t + ".size-negative", FU, [&] { return page(3, 0, 8, -1, -1); });
+        if (t != "page.fieldpath") Row(t + ".size-huge", FU, [&] { return page(3, 0, 8, -1, 70000); });   // the pipe refuses it for that one
+        Row(t + ".header-gone", FU, [&] { return Read(r.read(Edge(0, 8, "gone"), 0, r.size, 0, 8)); });
+        Row(t + ".null", FU, [&] { const uintptr_t o = Data(0x40); Head(o, 0, 3, 3); return Read(r.read(o, 0, r.size, 0, 8)); });
+        Row(t + ".most", FU, [&] { std::string s = page(5000, 100, 5000); return s.substr(0, s.find('\n')); });
+    }
+}
+
+// ── a class or a struct as it is described ─────────────────────────────────────────────
+
+static std::string Described(const ClassInfo& c) {
+    Line l;
+    l.Str("name", c.Name); l.Str("path", c.FullPath); l.Ptr("at", c.Address); l.Ptr("super", c.SuperClass); l.Str("superName", c.SuperName);
+    l.Int("size", c.PropertiesSize); l.Int("superSize", c.SuperPropertiesSize); l.Int("ownFrom", c.OwnPropertiesStart, -1);
+    Each(l.s, "", c.Fields, [](Line& f, const FieldInfo& i) {
+        f.s += i.Name + ":" + i.TypeName + "@" + std::to_string(i.Offset) + "/" + std::to_string(i.Size);
+        f.Int("dim", i.ArrayDim, 1); f.Int("flags", static_cast<int64_t>(i.PropertyFlags)); f.Str("struct", i.structType); f.Str("class", i.objClassName); f.Str("meta", i.metaClassName);
+        f.Str("inner", i.innerType); f.Str("innerStruct", i.innerStructType); f.Str("innerClass", i.innerObjClass); f.Str("innerMeta", i.innerMetaClass); f.Str("innerEnum", i.innerEnumName);
+        f.Str("elem", i.elemType); f.Str("elemStruct", i.elemStructType); f.Str("elemClass", i.elemObjClass); f.Str("elemMeta", i.elemMetaClass); f.Str("elemEnum", i.elemEnumName);
+        f.Str("key", i.keyType); f.Str("keyStruct", i.keyStructType); f.Str("keyClass", i.keyObjClass); f.Str("keyMeta", i.keyMetaClass); f.Str("keyEnum", i.keyEnumName);
+        f.Str("value", i.valueType); f.Str("valueStruct", i.valueStructType); f.Str("valueClass", i.valueObjClass); f.Str("valueMeta", i.valueMetaClass); f.Str("valueEnum", i.valueEnumName);
+        f.Str("enum", i.enumName); f.Str("under", i.enumUnderlyingType); f.Int("mask", i.boolFieldMask); f.Yes("native", i.boolNative);
+    });
+    return "class" + l.s;
+}
+static uintptr_t Flags(uintptr_t prop, uint64_t flags) { Put(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_FLAGS : DynOff::UPROPERTY_FLAGS), flags); return prop; }
+
+static void Classes() {
+    blk("CLASS: a class or struct, and what each property adds to its line");
+    const auto p = [](const char* type, int32_t size, uintptr_t a = 0, uintptr_t b = 0) { return Prop(type, "It", kAt, size, a, b); };
+    const auto one = [](uintptr_t prop) { const ClassInfo& c = WalkClassEx(Class("BP_Thing_C", 0x100, { prop })); return c.Fields.size() == 1 ? Described(c).substr(Described(c).find('\n') + 1) : Described(c); };
+    // The class an object is of, which is what a class-valued property points at.
+    const auto classes = [] { const uintptr_t c = Meta("Class"); return c; };
+
+    for (const char* type : { "ObjectProperty", "WeakObjectProperty", "SoftObjectProperty", "LazyObjectProperty", "InterfaceProperty" })
+        Row(std::string("class.") + type, FU, [&] { return one(p(type, 8, g_heroClass)); });
+    for (const char* type : { "ClassProperty", "SoftClassProperty" }) {
+        const std::string t = std::string("class.") + type;
+        Row(t, FU, [&] { return one(p(type, 8, classes(), g_heroClass)); });
+        Row(t + ".any", FU, [&] { return one(p(type, 8, classes())); });
+        Row(t + ".meta-not-a-class", FU, [&] { return one(p(type, 8, classes(), g_hero)); });
+        Row(t + ".no-class", FU, [&] { return one(p(type, 8, 0, g_heroClass)); });
+        Row(t + ".of-objects", FU, [&] { return one(p(type, 8, g_heroClass, g_heroClass)); });
+    }
+    for (const char* type : { "AssetObjectProperty", "AssetClassProperty" }) Row(std::string("class.") + type, U, [&] { return one(p(type, 0x20, classes(), g_heroClass)); });
+    Row("class.object.not-a-class", FU, [&] { return one(p("ObjectProperty", 8, g_hero)); });
+    Row("class.struct", FU, [&] { return one(p("StructProperty", 12, Vec())); });
+    Row("class.struct.not-a-struct", FU, [&] { return one(p("StructProperty", 12, g_heroClass)); });
+    Row("class.enum", FU, [&] { return one(p("EnumProperty", 1, Prop("ByteProperty", "Under", 0, 1), Color())); });
+    Row("class.enum.signed", FU, [&] { return one(p("EnumProperty", 1, Prop("Int8Property", "Under", 0, 1), Color())); });
+    Row("class.enum.odd-under", FU, [&] { return one(p("EnumProperty", 1, Prop("FloatProperty", "Under", 0, 4), Color())); });
+    Row("class.enum.no-under", FU, [&] { return one(p("EnumProperty", 1, 0, Color())); });
+    Row("class.enum.none", FU, [&] { return one(p("EnumProperty", 1)); });
+    Row("class.enum.unnamed", FU, [&] { const uintptr_t e = Color(); Put(e + Grimoire::OFF_UOBJECT_NAME, kNoText); return one(p("EnumProperty", 1, 0, e)); });
+    Row("class.byte", FU, [&] { return one(p("ByteProperty", 1)); });
+    Row("class.byte.enum", FU, [&] { return one(p("ByteProperty", 1, Color())); });
+    Row("class.bool.packed", FU, [&] { return one(Bits(p("BoolProperty", 1), 1, 0, 8, 8)); });
+    Row("class.bool.native", FU, [&] { return one(Bits(p("BoolProperty", 1), 1, 0, 1, 0xFF)); });
+    Row("class.bool.unknown", FU, [&] { return one(Bits(p("BoolProperty", 1), 9, 9, 9, 9)); });
+    for (const char* type : { "ArrayProperty", "SetProperty", "OptionalProperty" }) {
+        const std::string t = std::string("class.") + type;
+        const int engines = type[0] == 'O' ? F : FU;
+        const auto in = [&](const char* inner, int32_t size, uintptr_t a = 0, uintptr_t b = 0) { return one(p(type, 16, Prop(inner, "It", 0, size, a, b))); };
+        Row(t + ".int", engines, [&] { return in("IntProperty", 4); });
+        Row(t + ".struct", engines, [&] { return in("StructProperty", 12, Vec()); });
+        Row(t + ".object", engines, [&] { return in("ObjectProperty", 8, g_heroClass); });
+        Row(t + ".class", engines, [&] { return in("ClassProperty", 8, classes(), g_heroClass); });
+        Row(t + ".byte-enum", engines, [&] { return in("ByteProperty", 1, Color()); });
+        Row(t + ".enum", engines, [&] { return in("EnumProperty", 1, 0, Color()); });
+        Row(t + ".none", engines, [&] { return one(p(type, 16)); });
+    }
+    const auto map = [&](uintptr_t k, uintptr_t v) { return one(p("MapProperty", 80, k, v)); };
+    Row("class.map.name-int", FU, [&] { return map(Prop("NameProperty", "K", 0, 8), Prop("IntProperty", "V", 0, 4)); });
+    Row("class.map.struct-struct", FU, [&] { return map(Prop("StructProperty", "K", 0, 12, Vec()), Prop("StructProperty", "V", 0, 12, Vec())); });
+    Row("class.map.enum-object", FU, [&] { return map(Prop("EnumProperty", "K", 0, 1, 0, Color()), Prop("ObjectProperty", "V", 0, 8, g_heroClass)); });
+    Row("class.map.class-byte", FU, [&] { return map(Prop("ClassProperty", "K", 0, 8, classes(), g_heroClass), Prop("ByteProperty", "V", 0, 1, Color())); });
+    Row("class.map.object-class", FU, [&] { return map(Prop("ObjectProperty", "K", 0, 8, g_heroClass), Prop("ClassProperty", "V", 0, 8, classes(), g_heroClass)); });
+    Row("class.map.no-value", FU, [&] { return map(Prop("NameProperty", "K", 0, 8), 0); });
+    Row("class.map.value-not-a-property", FU, [&] { return map(Prop("NameProperty", "K", 0, 8), g_hero); });
+
+    // The class itself: whose members, in what order, from where.
+    const auto line = [] {
+        const uintptr_t object = Class("Object", 0x28), actor = Class("Actor", 0x40, { Flags(Prop("IntProperty", "Team", 0x30, 4), 0x5), Prop("IntProperty", "Id", 0x28, 4) }, object);
+        return Class("BP_Door_C", 0x60, { Prop("FloatProperty", "Width", 0x48, 4), Prop("FloatProperty", "Height", 0x40, 4) }, actor);
+    };
+    Row("class.inherited", FU, [&] { return Described(WalkClassEx(line())); });
+    Row("class.inherited.plain", FU, [&] { return Described(WalkClass(line())); });
+    Row("class.inherited.super-first", FU, [&] { const uintptr_t c = line(); std::ignore = WalkClass(Get(c + DynOff::USTRUCT_SUPER)); return Described(WalkClass(c)); });
+    Row("class.outer", FU, [&] { const uintptr_t c = line(); Put(c + DynOff::UOBJECT_OUTER, Obj(Meta("Package"), "/Game/Door")); return Described(WalkClassEx(c)); });
+    Row("class.static-array", FU, [&] { const uintptr_t f = p("IntProperty", 4); Put(f + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, 5); return one(f); });
+    Row("class.unnamed-property", FU, [&] { const uintptr_t f = p("IntProperty", 4); Put(f + (DynOff::bUseFProperty ? DynOff::FFIELD_NAME : Grimoire::OFF_UOBJECT_NAME), kNoText); return one(f); });
+    Row("class.cycle", FU, [&] { const uintptr_t f = p("IntProperty", 4); Put(f + (DynOff::bUseFProperty ? DynOff::FFIELD_NEXT : DynOff::UFIELD_NEXT), f); return one(f); });
+    Row("class.bare", FU, [&] { return Described(WalkClassEx(Class("Bare", 0x28))); });
+    Row("class.zero", FU, [&] { return Described(WalkClassEx(0)) + Described(WalkClass(0)); });
+    Row("class.gone", FU, [&] { const uintptr_t g = Edge(0, 0x20, "gone"); return Described(WalkClassEx(g)) + Described(WalkClass(g)); });
+    Row("class.negative-size", FU, [&] { const uintptr_t c = Class("Odd", -4, { p("IntProperty", 4) }); return Described(WalkClassEx(c)) + "\n" + Described(WalkClass(c)); });
+    for (const char* name : { "DateTime", "Timespan", "Moment" }) Row(std::string("class.engine-struct.") + name, FU, [&] { return Described(WalkClassEx(Struct(name, 8, 8, {}))); });
+
+    // Another class at the address: what is there now.
+    for (const bool plain : { false, true })
+        Row(std::string("class.replaced") + (plain ? ".plain" : ""), FU, [&] {
+            const uintptr_t c = line();
+            const auto look = [&] { return plain ? Described(WalkClass(c)) : Described(WalkClassEx(c)); };
+            const std::string was = look();
+            Put(c + Grimoire::OFF_UOBJECT_NAME, FName("BP_Gate_C"));
+            Members(c, { p("IntProperty", 4) });
+            return look() == was ? "the old one" : look();
+        });
+
+    // A member by its name.
+    Row("class.find", FU, [&] {
+        const uintptr_t c = line();
+        std::string s;
+        const auto find = [&](const char* exact, const char* contains, const char* excluding, const char* type) {
+            FieldInfo f;
+            const bool ok = FindField(c, exact, contains, excluding, type, f);
+            s += (ok ? f.Name + "@" + std::to_string(f.Offset) : std::string("-")) + "/" + std::to_string(FindFieldOffset(c, exact, contains, excluding, type)) + " ";
+        };
+        find("Width", nullptr, nullptr, nullptr); find("width", nullptr, nullptr, nullptr); find("Wid", nullptr, nullptr, nullptr); find("Wid", "eig", nullptr, nullptr);
+        find(nullptr, "I", nullptr, nullptr); find(nullptr, "i", "id", nullptr); find(nullptr, "i", nullptr, "FloatProperty"); find("Team", nullptr, nullptr, "FloatProperty");
+        find("Nope", "nope", nullptr, nullptr); find("", "", nullptr, nullptr); find(nullptr, nullptr, nullptr, nullptr); find("Id", "eam", nullptr, nullptr);
+        return s;
+    });
+}
+
+// ── a class's functions and their parameters ──────────────────────────────────────────
+
+constexpr uint64_t kConst = 0x2, kParm = 0x80, kOut = 0x100, kReturn = 0x400, kReference = 0x08000000;
+static int FlagsAt() { return DynOff::FunctionFlagsOffsetFor(g_cachedUEVersion, DynOff::bCasePreservingName); }
+struct Tail { uint32_t flags; uint8_t parms; uint16_t size; uint16_t ret; };
+static uintptr_t Func(const std::string& name, uintptr_t cls, const Tail& t, const std::vector<uintptr_t>& chain = {}) {
+    const uintptr_t f = Obj(Meta("Function"), name, cls, 0x180), at = f + FlagsAt() + DynOff::FunctionTailShiftFor(g_cachedUEVersion);
+    Put(f + FlagsAt(), t.flags); Put(at + 4, t.parms); Put(at + 6, t.size); Put(at + 8, t.ret);
+    Members(f, chain);
+    return f;
+}
+// The functions of a class, hung on the chain its fields share.
+static void Functions(uintptr_t cls, const std::vector<uintptr_t>& list) {
+    uintptr_t at = cls + DynOff::USTRUCT_CHILDREN;
+    while (Get(at)) at = Get(at) + DynOff::UFIELD_NEXT;
+    for (uintptr_t f : list) { Put(at, f); at = f + DynOff::UFIELD_NEXT; }
+}
+static std::string FuncText(const FunctionInfo& f) {
+    Line l;
+    char flags[24];
+    snprintf(flags, sizeof flags, " flags=%X", f.functionFlags);
+    l.s = " " + f.name + flags;
+    l.Str("full", f.fullName); l.Ptr("at", f.address); l.Int("parms", f.numParms); l.Int("size", f.parmsSize); l.Int("ret", f.returnValueOffset, 0xFFFF); l.Str("returns", f.returnType); l.Ptr("via", f.viaInterface);
+    Each(l.s, "", f.params, [](Line& p, const FunctionParam& i) {
+        p.s += i.name + ":" + i.typeName + "@" + std::to_string(i.offset) + "/" + std::to_string(i.size);
+        p.Yes("parm", i.isParm); p.Yes("out", i.isOut); p.Yes("return", i.isReturn); p.Str("struct", i.structType); p.Str("class", i.objClassName);
+        for (const auto& m : i.structFields) p.s += " ." + m.name + ":" + m.typeName + "@" + std::to_string(m.offset) + "/" + std::to_string(m.size) + (m.boolFieldMask ? "&" + std::to_string(m.boolFieldMask) : "");
+    });
+    return "function" + l.s;
+}
+static std::string Listed(uintptr_t cls) {
+    std::string s;
+    for (const FunctionInfo& f : WalkFunctions(cls)) s += (s.empty() ? "" : "\n") + FuncText(f);
+    return s.empty() ? "no functions" : s;
+}
+static std::string Kept(const std::vector<ParamField>& list, const std::string& pad = "\n    ") {
+    static const char* const kKinds[] = { "in", "const-ref", "out", "in-out", "return" };
+    std::string s;
+    for (const ParamField& p : list) {
+        Line l;
+        l.s = pad + kKinds[static_cast<int>(p.kind)] + " " + p.name + ":" + p.typeName + "@" + std::to_string(p.offset) + "/" + std::to_string(p.size);
+        l.Int("dim", p.arrayDim, 1); l.Int("flags", static_cast<int64_t>(p.flags)); l.Int("mask", p.boolMask); l.Yes("native", p.boolNative); l.Str("struct", p.structType); l.Str("class", p.objClass);
+        l.Ptr("interface", p.interfaceClass); l.Str("enum", p.enumName); l.Int("optional", p.optLayout); l.Str("optInner", p.optInnerType); l.Int("optSize", p.optInnerSize);
+        for (const auto& [value, name] : p.enumEntries) l.s += " " + name + "=" + std::to_string(value);
+        s += l.s + Kept(p.sub, pad + "  ");
+    }
+    return s;
+}
+static std::string Layed(uintptr_t func) {
+    ParamLayout p;
+    std::string why;
+    Line l;
+    l.Yes("ok", CaptureParamLayout(func, p, why)); l.Str("why", why); l.Ptr("at", p.func); l.Str("name", p.funcName); l.Str("class", p.className); l.Int("flags", p.functionFlags);
+    l.Int("size", p.parmsSize); l.Int("parms", p.numParms); l.Int("end", p.layoutEnd); l.Yes("cut", p.truncated);
+    return "layout" + l.s + Kept(p.params);
+}
+
+static void Calls() {
+    blk("CALL: a class's functions, their parameters, and one kept for later");
+    const auto in = [](const char* type, const char* name, int32_t off, int32_t size, uint64_t flags, uintptr_t a = 0, uintptr_t b = 0) { return Flags(Prop(type, name, off, size, a, b), flags); };
+    // bool Deal(int Amount, const FVector& Where, AHero* Who, FVector& Push), with a local behind them.
+    const auto deal = [&](uintptr_t cls) {
+        return Func("Deal", cls, { 0x04020400, 5, 0x31, 0x30 }, {
+            in("IntProperty", "Amount", 0, 4, kParm), in("StructProperty", "Where", 4, 12, kParm | kOut | kConst | kReference, Vec()), in("ObjectProperty", "Who", 0x10, 8, kParm, g_heroClass),
+            in("StructProperty", "Push", 0x18, 12, kParm | kOut | kReference, Vec()), Bits(in("BoolProperty", "ReturnValue", 0x30, 1, kParm | kOut | kReturn), 1, 0, 1, 0xFF), in("IntProperty", "Local", 0x34, 4, 0) });
+    };
+    Row("call.list", FU, [&] {
+        const uintptr_t c = Class("BP_Door_C", 0x60, { Prop("FloatProperty", "Width", 0x48, 4) });
+        Functions(c, { deal(c), Func("Open", c, { 0x400, 0, 0, 0xFFFF }) });
+        return Listed(c);
+    });
+    Row("call.list.none", FU, [&] { return Listed(Class("Bare", 0x28)); });
+    Row("call.list.zero", FU, [&] { return Listed(0); });
+    Row("call.list.gone", FU, [&] { return Listed(Edge(0, 0x20, "gone")); });
+    Row("call.list.cycle", FU, [&] { const uintptr_t c = Class("Loop", 0x28), f = Func("Open", c, { 1, 0, 0, 0xFFFF }); Functions(c, { f }); Put(f + DynOff::UFIELD_NEXT, f); return Listed(c) + " said " + std::to_string(Said("cycle")); });
+    Row("call.list.next-gone", FU, [&] {
+        const uintptr_t c = Class("Loop", 0x28), f = Func("Open", c, { 1, 0, 0, 0xFFFF }), g = Edge(0, 0, "gone");
+        Functions(c, { f, }); Put(f + DynOff::UFIELD_NEXT, g);
+        return Listed(c);
+    });
+    Row("call.list.param-cycle", FU, [&] {
+        const uintptr_t c = Class("Loop", 0x28), p = in("IntProperty", "Amount", 0, 4, kParm);
+        Functions(c, { Func("Open", c, { 1, 1, 4, 0xFFFF }, { p }) });
+        Put(p + (DynOff::bUseFProperty ? DynOff::FFIELD_NEXT : DynOff::UFIELD_NEXT), p);
+        return Listed(c) + " said " + std::to_string(Said("cycle"));
+    });
+    Row("call.list.kinds", FU, [&] {
+        const uintptr_t c = Class("Kinds", 0x28), s = Struct("Bag", 8, 4, { Bits(Prop("BoolProperty", "Open", 0, 1), 1, 0, 2, 2), Prop("IntProperty", "Amount", 4, 4) });
+        Functions(c, { Func("Take", c, { 1, 6, 0x60, 0xFFFF }, { in("StructProperty", "Bag", 0, 8, kParm, s), in("StructProperty", "Odd", 8, 8, kParm, g_heroClass), in("SoftObjectProperty", "Path", 0x10, 0x28, kParm, g_heroClass),
+            in("InterfaceProperty", "Face", 0x38, 16, kParm, g_heroClass), in("ObjectProperty", "NotAClass", 0x48, 8, kParm, g_hero), in("NameProperty", "Tag", 0x50, 8, kParm) }) });
+        return Listed(c);
+    });
+    // FunctionFlags elsewhere than the version says, found by looking at the other places it has been.
+    Row("call.list.other-place", FU, [&] {
+        const uintptr_t c = Class("BP_Door_C", 0x60), f = Func("Open", c, { 0, 0, 0, 0 });
+        const int at = DynOff::bUseFProperty ? 0x98 : 0xB0;
+        Put(f + at, 0x400u); Put(f + at + 4, uint8_t(3)); Put(f + at + 6, uint16_t(24)); Put(f + at + 8, uint16_t(16));
+        Functions(c, { f });
+        return Listed(c);
+    });
+    Row("call.list.no-flags", FU, [&] { const uintptr_t c = Class("BP_Door_C", 0x60); Functions(c, { Func("Open", c, { 0, 0, 0, 0 }) }); return Listed(c); });
+    Row("call.list.4.15", U, [&] { g_cachedUEVersion = 415; const uintptr_t c = Class("BP_Door_C", 0x60); Functions(c, { Func("Open", c, { 0x400, 2, 16, 8 }) }); return Listed(c); });
+
+    // One function by its address.
+    Row("call.one", FU, [&] { const uintptr_t c = Class("BP_Door_C", 0x60); FunctionInfo f; const bool ok = ResolveFunctionInfo(deal(c), f); return FuncText(f) + (ok ? " ok" : " no"); });
+    for (const char* what : { "zero", "object", "gone", "classless" })
+        Row(std::string("call.one.") + what, FU, [&] {
+            FunctionInfo f;
+            const uintptr_t at = what[0] == 'z' ? 0 : what[0] == 'o' ? g_hero : what[0] == 'g' ? Edge(0, 0, "gone") : Obj(0, "Orphan");
+            return std::string(ResolveFunctionInfo(at, f) ? "ok" : "no");
+        });
+    const auto ret = [](uintptr_t f) { int32_t o = -7, s = -7; const bool ok = ReadReturnSlot(f, o, s); return std::string(ok ? "ok " : "no ") + std::to_string(o) + "/" + std::to_string(s); };
+    const auto lone = [&](uintptr_t prop) { return Func("Ask", 0, { 1, 1, 8, 0 }, { prop }); };
+    Row("call.return", FU, [&] { return ret(deal(0)); });
+    Row("call.return.none", FU, [&] { return ret(lone(in("IntProperty", "Amount", 0, 4, kParm))); });
+    Row("call.return.first", FU, [&] { return ret(lone(in("IntProperty", "ReturnValue", 0, 4, kParm | kOut | kReturn))); });
+    Row("call.return.negative", FU, [&] { return ret(lone(in("IntProperty", "ReturnValue", -1, 4, kParm | kOut | kReturn))); });
+    Row("call.return.no-size", FU, [&] { return ret(lone(in("IntProperty", "ReturnValue", 0, 0, kParm | kOut | kReturn))); });
+    Row("call.return.zero", FU, [&] { return ret(0); });
+    Row("call.return.gone", FU, [&] { return ret(Edge(0, 0, "gone")); });
+    Row("call.return.chain-gone", FU, [&] { const uintptr_t f = Func("Ask", 0, { 1, 1, 8, 0 }); Members(f, { }); Put(f + (DynOff::bUseFProperty ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN), Edge(0, 0, "gone")); return ret(f); });
+    Row("call.buffer", FU, [&] {
+        std::string s;
+        const auto both = [&](uintptr_t f, uint16_t size) {
+            const uintptr_t c = Class("BP_Door_C", 0x60);
+            Functions(c, { f });
+            auto list = WalkFunctions(c);
+            list.at(0).parmsSize = size;
+            s += std::to_string(ParamBufferSize(list.at(0))) + "/" + std::to_string(ParamBufferSize(f, size)) + " ";
+        };
+        both(deal(0), 0x31); both(deal(0), 8); both(deal(0), 0x100);
+        both(lone(in("IntProperty", "Amount", -1, 4, kParm)), 8); both(lone(in("IntProperty", "Amount", 8, 0, kParm)), 8); both(lone(in("IntProperty", "Local", 64, 4, 0)), 8);
+        both(lone(in("IntProperty", "Amount", 0x10001, 4, kParm)), 8); both(lone(in("IntProperty", "Amount", 0, 0x10001, kParm)), 8);
+        both(Func("Ask", 0, { 1, 2, 8, 0 }, { in("IntProperty", "Amount", -1, 4, kParm), in("IntProperty", "ReturnValue", 24, 4, kParm | kOut | kReturn) }), 8);
+        return s;
+    });
+
+    // Its parameters kept by value, for a call that is read after the function is gone.
+    Row("call.kept", FU, [&] { return Layed(deal(Class("BP_Door_C", 0x60))); });
+    Row("call.kept.kinds", FU, [&] {
+        const uintptr_t bag = Struct("Bag", 8, 4, { Bits(Prop("BoolProperty", "Open", 0, 1), 1, 0, 2, 2), Prop("IntProperty", "Amount", 4, 4) });
+        const uintptr_t sack = Struct("Sack", 12, 4, { Prop("StructProperty", "Bag", 4, 8, bag) });
+        Put(sack + DynOff::USTRUCT_SUPER, Struct("Cloth", 4, 4, { Prop("IntProperty", "Weave", 0, 4) }));
+        return Layed(Func("Take", g_heroClass, { 1, 7, 0x68, 0xFFFF }, { in("StructProperty", "Sack", 0, 12, kParm, sack), in("EnumProperty", "Hue", 12, 1, kParm, Prop("ByteProperty", "Under", 0, 1), Color()),
+            in("ByteProperty", "Tint", 13, 1, kParm, Color()), in("ByteProperty", "Plain", 14, 1, kParm), in("InterfaceProperty", "Face", 16, 16, kParm, g_heroClass),
+            in("ObjectProperty", "Who", 32, 8, kParm, g_heroClass), in("ObjectProperty", "NotAClass", 40, 8, kParm, g_hero), in("StructProperty", "NotAStruct", 48, 8, kParm, g_heroClass) }));
+    });
+    Row("call.kept.optional", F, [&] { return Layed(Func("Take", g_heroClass, { 1, 1, 8, 0xFFFF }, { in("OptionalProperty", "Maybe", 0, 8, kParm, Prop("IntProperty", "Maybe", 0, 4)) })); });
+    Row("call.kept.static-array", FU, [&] { const uintptr_t p = in("IntProperty", "Four", 8, 4, kParm); Put(p + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, 4); return Layed(Func("Take", g_heroClass, { 1, 1, 24, 0xFFFF }, { p })); });
+    Row("call.kept.none", FU, [&] { return Layed(Func("Open", g_heroClass, { 1, 0, 0, 0xFFFF })); });
+    Row("call.kept.locals-only", FU, [&] { return Layed(Func("Open", g_heroClass, { 1, 0, 0, 0xFFFF }, { in("IntProperty", "Local", 0, 4, 0) })); });
+    Row("call.kept.not-a-function", FU, [&] { return Layed(g_hero); });
+    for (const auto& [name, off, size] : { std::tuple{ "negative", -1, 4 }, { "far", 0x10001, 4 }, { "edge", 0x10000, 4 }, { "no-size", 0, 0 }, { "huge", 0, 0x10001 } })
+        Row(std::string("call.kept.") + name, FU, [&, o = off, z = size] { return Layed(lone(in("IntProperty", "Amount", o, z, kParm))); });
+    Row("call.kept.nested", FU, [&] {   // deeper than is kept
+        uintptr_t s = Struct("S0", 4, 4, { Prop("IntProperty", "V", 0, 4) });
+        for (int i = 1; i <= 5; ++i) s = Struct("S" + std::to_string(i), 4, 4, { Prop("StructProperty", "In", 0, 4, s) });
+        return Layed(lone(in("StructProperty", "Deep", 0, 4, kParm, s)));
+    });
+    Row("call.kept.nested.just", FU, [&] {
+        uintptr_t s = Struct("S0", 4, 4, { Prop("IntProperty", "V", 0, 4) });
+        for (int i = 1; i <= 3; ++i) s = Struct("S" + std::to_string(i), 4, 4, { Prop("StructProperty", "In", 0, 4, s) });
+        return Layed(lone(in("StructProperty", "Deep", 0, 4, kParm, s)));
+    });
+    for (const int members : { 255, 256, 300 })
+        Row("call.kept.members." + std::to_string(members), FU, [&] {
+            std::vector<uintptr_t> m;
+            for (int i = 0; i < members; ++i) m.push_back(Prop("IntProperty", "V", i * 4, 4));
+            const std::string s = Layed(lone(in("StructProperty", "Wide", 0, members * 4, kParm, Struct("Wide", members * 4, 4, m))));
+            return s.substr(0, s.find('\n')) + " x" + std::to_string(std::count(s.begin(), s.end(), '\n'));
+        });
+
+    // The text of a string a call gave back.
+    const auto strings = [&](const std::vector<int32_t>& own, const std::function<void(uintptr_t)>& fill, size_t size = 0x60) {
+        const uintptr_t f = Func("Say", 0, { 1, 6, 0x60, 0x50 }, { in("StrProperty", "Given", 0, 16, kParm), in("StrProperty", "Filled", 16, 16, kParm | kOut), in("Utf8StrProperty", "Narrow", 32, 16, kParm | kOut),
+            in("IntProperty", "Count", 48, 4, kParm | kOut), in("StrProperty", "Local", 56, 16, kOut), in("StrProperty", "ReturnValue", 80, 16, kParm | kOut | kReturn) });
+        const uintptr_t b = Data(0x60);
+        if (fill) fill(b);
+        std::string s = "strings";
+        for (const StringResult& r : ReadStringResultsFor(f, B(b), size, own)) s += "\n    " + r.name + "@" + std::to_string(r.offset) + " '" + r.text + "'" + (r.read ? "" : " not read");
+        return s;
+    };
+    const auto said = [](uintptr_t b) { Wide(b, L"in"); Wide(b + 16, L"out"); Narrow(b + 32, "narrow"); Wide(b + 56, L"local"); Wide(b + 80, L"back"); };
+    Row("call.text", FU, [&] { return strings({}, said); });
+    Row("call.text.own", FU, [&] { return strings({ 16, 80 }, said); });
+    Row("call.text.empty", FU, [&] { return strings({}, {}); });
+    Row("call.text.terminator", FU, [&] { return strings({}, [](uintptr_t b) { Wide(b + 80, L""); }); });
+    Row("call.text.freed", FU, [&] { return strings({}, [](uintptr_t b) { Head(b + 80, Edge(0, 0, "gone"), 5, 5); }); });
+    Row("call.text.short-buffer", FU, [&] { return strings({}, said, 0x5F); });
+    check("call.text: no buffer, no strings", ReadStringResultsFor(g_hero, nullptr, 0x60, {}).empty());
+
+    // Who a recorded function is, now and when it fired.
+    const auto who = [](const FunctionDescription& d) {
+        static const char* const kStates[] = { "live", "unloaded", "recycled", "unnamed" };
+        Line l;
+        l.s = kStates[static_cast<int>(d.state)];
+        l.Str("name", d.name); l.Str("class", d.className); l.Int("flags", d.functionFlags); l.Int("parms", d.numParms); l.Int("size", d.parmsSize); l.Yes("widget-known", d.widgetKnown); l.Yes("widget", d.isWidget);
+        return l.s;
+    };
+    const auto fired = [&](const std::function<void(uintptr_t f, uintptr_t cls)>& after, bool captured = true, const char* cls = "BP_Door_C", bool widget = false) {
+        const uintptr_t base = Class("UserWidget", 0x30), mid = Class("Menu", 0x30, {}, base), c = Class(cls, 0x60, {}, widget ? mid : 0), f = Func("Open", c, { 0x400, 2, 24, 16 });
+        Slot(30, f, 0);
+        FunctionCaptureSetup setup;
+        setup.flagsOffset = setup.tailOffset = FlagsAt();
+        setup.widgetBases = { base };
+        SetFunctionCapture(setup);
+        Linie::FuncIdentity id;
+        if (captured) id.captured = CaptureFunctionIdentity(f, id);
+        Line l;
+        l.Int("ret", id.returnValueOffset, 0xFFFF); l.Ptr("outer", static_cast<uintptr_t>(id.outer));
+        if (after) after(f, c);
+        return who(DescribeFunction(f, id)) + " |" + l.s;
+    };
+    const auto unload = [](uintptr_t, uintptr_t) { Slot(30, 0, 0); };
+    Row("call.fired", FU, [&] { return fired({}); });
+    Row("call.fired.never-read", FU, [&] { return fired({}, false); });
+    Row("call.fired.unloaded", FU, [&] { return fired(unload); });
+    Row("call.fired.unloaded.widget", FU, [&] { return fired(unload, true, "WBP_Menu_C", true); });
+    Row("call.fired.unloaded.never-read", FU, [&] { return fired(unload, false); });
+    Row("call.fired.renamed", FU, [&] { return fired([](uintptr_t f, uintptr_t) { Name(f + Grimoire::OFF_UOBJECT_NAME, "Close"); }); });
+    Row("call.fired.renumbered", FU, [&] { return fired([](uintptr_t f, uintptr_t) { Name(f + Grimoire::OFF_UOBJECT_NAME, "Open", 3); }); });
+    Row("call.fired.other-class", FU, [&] { return fired([](uintptr_t f, uintptr_t) { Put(f + DynOff::UOBJECT_OUTER, g_heroClass); }); });
+    Row("call.fired.other-class-number", FU, [&] { return fired([](uintptr_t, uintptr_t c) { Name(c + Grimoire::OFF_UOBJECT_NAME, "BP_Door_C", 5); }); });
+    Row("call.fired.classless", FU, [&] { return fired([](uintptr_t f, uintptr_t) { Put(f + DynOff::UOBJECT_OUTER, uintptr_t(0)); }); });
+    Row("call.fired.not-a-function", FU, [&] { return fired([](uintptr_t f, uintptr_t) { Put(f + Grimoire::OFF_UOBJECT_CLASS, Meta("DelegateFunction")); }); });
+    Row("call.fired.not-a-function.never-read", FU, [&] { return fired([](uintptr_t f, uintptr_t) { Put(f + Grimoire::OFF_UOBJECT_CLASS, Meta("DelegateFunction")); }, false); });
+    // Enumerators told apart by a number at the end.
+    const auto tier = [] { return Enum("ETier", { { "ETier::Tier_1", 1 }, { "ETier::Tier_2", 2 }, { "ETier::Tier_0", 3 }, { "ETier::Tier", 4 }, { "ETier::ETier_MAX", 5 } }); };
+    for (const int value : { 1, 2, 3, 4, 5, 6 })
+        Row("enum.numbered." + std::to_string(value), FU, [&] { return One("EnumProperty", 1, [=](uintptr_t at) { *B(at) = static_cast<uint8_t>(value); }, Prop("ByteProperty", "Under", 0, 1), tier()); });
+    Row("enum.numbered.kept", FU, [&] { return Layed(Func("Take", g_heroClass, { 1, 1, 1, 0xFFFF }, { in("EnumProperty", "Tier", 0, 1, kParm, Prop("ByteProperty", "Under", 0, 1), tier()) })); });
+    Row("enum.numbered.preserving", FU, [&] { DynOff::bCasePreservingName = true; DynOff::FNAME_NUMBER = 8; return One("EnumProperty", 1, [=](uintptr_t at) { *B(at) = 0; }, Prop("ByteProperty", "Under", 0, 1), Enum("ETier", { { "ETier::Tier_1", 0 } })); });
+    Row("enum.numbered.four-byte-names", F, [&] {   // a name of 4 bytes has no number beside it
+        DynOff::FNAME_SIZE_MEASURED = 4; DynOff::bFNameSizeProbed = true;
+        return One("EnumProperty", 1, [=](uintptr_t at) { *B(at) = 1; }, Prop("ByteProperty", "Under", 0, 1), tier());
+    });
+    Row("name.four-byte-names", F, [&] {   // ...nor has a field's own name, or a value: another field follows each
+        DynOff::FNAME_SIZE_MEASURED = 4; DynOff::bFNameSizeProbed = true;
+        const uintptr_t a = Prop("NameProperty", "Tag", kAt, 4), b = Prop("NameProperty", "Kind", kAt + 4, 4);
+        for (uintptr_t p : { a, b }) Put(p + DynOff::FFIELD_NAME + 4, 0x41);
+        const uintptr_t obj = Obj(Class("BP_Thing_C", 0x60, { a, b }), "Thing");
+        Put(obj + kAt, FName("Sword")); Put(obj + kAt + 4, FName("Blade"));
+        return Walk(obj);
+    });
+    Row("call.key", FU, [&] {
+        const uintptr_t c = Class("BP_Door_C", 0x60), f = Func("Open", c, { 1, 0, 0, 0 });
+        Name(f + Grimoire::OFF_UOBJECT_NAME, "Open", 2);
+        const auto key = [&](uintptr_t at) {
+            int32_t i = -1, n = -1;
+            uint64_t o = 1;
+            Linie::NameKey k;
+            const bool one = ReadFunctionKey(at, i, n, o), two = ReadNameKey(at, k);
+            Linie::FuncIdentity id;
+            return std::string(one ? "yes " : "no ") + (two ? "yes " : "no ") + std::to_string(n) + " " + At(static_cast<uintptr_t>(o)) + " " + std::to_string(k.fnNum) + (NameKeyMatches(k, "BP_Door_C", "Open_1") ? " its" : " another's") +
+                   (NameKeyMatches(k, "BP_Door_C", "Open") ? " its" : " another's") + (NameKeyMatches(k, "BP_Gate_C", "Open_1") ? " its" : " another's") + (CaptureFunctionIdentity(at, id) ? " captured" : " not") + "\n";
+        };
+        const uintptr_t orphan = Func("Open", 0, { 1, 0, 0, 0 }), lost = Func("Open", Edge(0, 0, "gone"), { 1, 0, 0, 0 });
+        return key(f) + key(orphan) + key(lost) + key(0) + key(Edge(0, 0, "gone too"));
+    });
+}
+
+// ── a kept parameter block, decoded ─────────────────────────────────────────────────────
+
+static const char* MarkText(SnapMark m) {
+    static const char* const k[] = { "", " (now)", " (gone)", " (missing)", " (header)", " (raw)" };
+    return k[static_cast<int>(m)];
+}
+static std::string Shown(const SnapValue& v) {
+    std::string s = "'" + v.text + "'" + MarkText(v.mark);
+    for (const SnapValue& m : v.sub) s += " <" + Shown(m) + ">";
+    return s;
+}
+static SnapDecodeCtx LiveCtx() {
+    SnapDecodeCtx c;
+    c.fname = [](int32_t i, int32_t n) { return i == kNoText ? std::string() : Serie::GetString(i, n); };
+    c.object = [](uintptr_t p, std::string& n, std::string& cls) {
+        if (p != g_hero && p != g_dying) return false;
+        n = GetName(p); cls = GetName(GetClass(p));
+        return true;
+    };
+    c.weak = [](int32_t i, int32_t s) { return ResolveWeakObjectPtr(i, s); };
+    c.garbageTag = [](uintptr_t t, int32_t i) { return WeakTargetGarbageTag(t, i); };
+    return c;
+}
+
+static void Snapshots() {
+    blk("SNAP: each type, out of a copy of the parameter block");
+    using More = std::function<void(ParamField& f)>;
+    using Ctx = std::function<void(SnapDecodeCtx& c)>;
+    const auto snap = [](const char* type, int32_t size, const Fill& fill = {}, const More& more = {}, const Ctx& ctx = {}, int32_t len = -1) {
+        ParamLayout l;
+        ParamField f;
+        f.name = "It"; f.typeName = type; f.offset = 8; f.size = size;
+        if (more) more(f);
+        l.params.push_back(f);
+        const int32_t whole = 8 + std::max(size, 1) * std::max(f.arrayDim, 1);
+        const uintptr_t b = Data(static_cast<size_t>(whole) + 8);
+        memset(B(b), 0xEE, 8);   // what lies around the value is not it
+        memset(B(b) + whole, 0xEE, 8);
+        if (fill) fill(b + 8);
+        SnapDecodeCtx c = LiveCtx();
+        if (ctx) ctx(c);
+        const auto v = DecodeParamSnapshot(l, B(b), static_cast<uint32_t>(len < 0 ? whole : len), false, c);
+        return v.size() == 1 ? Shown(v[0]) : "values: " + std::to_string(v.size());
+    };
+    const auto hero = [](uintptr_t at) { Put(at, g_hero); };
+    for (const char* type : { "ObjectProperty", "ClassProperty", "InterfaceProperty" }) {
+        const std::string t = std::string("snap.") + type;
+        const int32_t size = type[0] == 'I' ? 16 : 8;
+        Row(t, F, [&] { return snap(type, size, hero); });
+        Row(t + ".null", F, [&] { return snap(type, size); });
+        Row(t + ".gone", F, [&] { return snap(type, size, [](uintptr_t at) { Put(at, uintptr_t(0x123456789A0)); }); });
+        Row(t + ".unasked", F, [&] { return snap(type, size, hero, {}, [](SnapDecodeCtx& c) { c.object = nullptr; }); });
+    }
+    Row("snap.weak", F, [&] { return snap("WeakObjectProperty", 8, [](uintptr_t at) { Weak(at, kHero, kHeroSerial); }); });
+    Row("snap.weak.null", F, [&] { return snap("WeakObjectProperty", 8); });
+    Row("snap.weak.stale", F, [&] { return snap("WeakObjectProperty", 8, [](uintptr_t at) { Weak(at, kHero, 5); }); });
+    Row("snap.weak.dying", F, [&] { return snap("WeakObjectProperty", 8, [](uintptr_t at) { Weak(at, kDying, kDyingSerial); }); });
+    Row("snap.weak.unasked", F, [&] { return snap("WeakObjectProperty", 8, [](uintptr_t at) { Weak(at, kHero, kHeroSerial); }, {}, [](SnapDecodeCtx& c) { c.weak = nullptr; }); });
+    Row("snap.name", F, [&] { return snap("NameProperty", 8, [](uintptr_t at) { Name(at, "Sword", 3); }); });
+    Row("snap.name.unnumbered", F, [&] { return snap("NameProperty", 4, [](uintptr_t at) { Put(at, FName("Sword")); }); });
+    Row("snap.name.unasked", F, [&] { return snap("NameProperty", 8, [](uintptr_t at) { Name(at, "Sword", 3); }, {}, [](SnapDecodeCtx& c) { c.fname = nullptr; }); });
+    Row("snap.name.number-at-8", F, [&] { DynOff::FNAME_NUMBER = 8; return snap("NameProperty", 12, [](uintptr_t at) { Name(at, "Sword", 77); Put(at + 8, 3); }); });
+    for (const char* type : { "SoftObjectProperty", "SoftClassProperty" }) {
+        const std::string t = std::string("snap.") + type;
+        const auto path = [](const char* pkg, const char* asset, int32_t sub) { return [=](uintptr_t at) { Name(at + 8, pkg); Name(at + 16, asset); Head(at + 24, sub ? 0x1000 : 0, sub, sub); }; };
+        Row(t, F, [&] { return snap(type, 0x28, path("/Game/Map", "Map", 0)); });
+        Row(t + ".sub-path", F, [&] { return snap(type, 0x28, path("/Game/Map", "Map", 25)); });
+        Row(t + ".terminator-only", F, [&] { return snap(type, 0x28, path("/Game/Map", "Map", 1)); });
+        Row(t + ".no-asset", F, [&] { return snap(type, 0x28, path("/Game/Map", "None", 0)); });
+        Row(t + ".null", F, [&] { return snap(type, 0x28, path("None", "None", 25)); });
+        Row(t + ".one-name", F, [&] { return snap(type, 0x28, [](uintptr_t at) { Name(at + 0x10, "/Game/Map.Map"); Head(at + 0x18, 0x1000, 25, 25); }, {}, [](SnapDecodeCtx& c) { c.softTopLevel = 0; c.softPathOffset = 0x10; }); });
+        Row(t + ".wider-names", F, [&] { return snap(type, 0x30, [](uintptr_t at) { Name(at + 8, "/Game/Map"); Name(at + 20, "Map"); Head(at + 32, 0x1000, 9, 9); }, {}, [](SnapDecodeCtx& c) { c.fnameSize = 12; c.softPathOffset = 8; }); });
+        Row(t + ".too-small-for-a-sub-path", F, [&] { return snap(type, 0x20, [](uintptr_t at) { Name(at + 8, "/Game/Map"); Name(at + 16, "Map"); }, {}, [](SnapDecodeCtx& c) { c.softPathOffset = 8; }); });
+        Row(t + ".unasked", F, [&] { return snap(type, 0x28, path("/Game/Map", "Map", 0), {}, [](SnapDecodeCtx& c) { c.fname = nullptr; }); });
+        Row(t + ".4.22", U, [&] { return snap(type, 0x28, [](uintptr_t at) { Name(at + 0x10, "/Game/Map.Map"); Head(at + 0x18, 0x1000, 25, 25); }); });
+    }
+    for (const char* type : { "AssetObjectProperty", "AssetClassProperty" }) {
+        const std::string t = std::string("snap.") + type;
+        Row(t, U, [&] { return snap(type, 0x20, [](uintptr_t at) { Head(at + 0x10, 0x1000, 20, 20); }); });
+        Row(t + ".null", U, [&] { return snap(type, 0x20); });
+        Row(t + ".terminator-only", U, [&] { return snap(type, 0x20, [](uintptr_t at) { Head(at + 0x10, 0x1000, 1, 1); }); });
+        Row(t + ".no-data", U, [&] { return snap(type, 0x20, [](uintptr_t at) { Head(at + 0x10, 0, 20, 20); }); });
+    }
+    Row("snap.lazy", F, [&] { return snap("LazyObjectProperty", 0x1C, [](uintptr_t at) { Guid(at + 0xC, 1, 2, 3, 4); }, {}, [](SnapDecodeCtx& c) { c.lazyGuidOffset = 0xC; }); });
+    Row("snap.lazy.asked", FU, [&] { return snap("LazyObjectProperty", 0x18, [](uintptr_t at) { Guid(at + 8, 1, 2, 3, 4); }); });
+    for (const char* type : { "StrProperty", "Utf8StrProperty", "AnsiStrProperty", "ArrayProperty", "MulticastInlineDelegateProperty", "MulticastDelegateProperty" }) {
+        Row(std::string("snap.") + type, F, [&] { return snap(type, 16, [](uintptr_t at) { Head(at, 0x1000, 5, 8); }); });
+        Row(std::string("snap.") + type + ".empty", F, [&] { return snap(type, 16); });
+    }
+    for (const char* type : { "MulticastInlineDelegateProperty", "MulticastDelegateProperty" }) {
+        Row(std::string("snap.") + type + ".checked", F, [&] { return snap(type, 24, [](uintptr_t at) { Head(at, 0x77, 7, 7); Head(at + 8, 0x1000, 5, 8); }); });
+        Row(std::string("snap.") + type + ".odd-size", F, [&] { return snap(type, 20, [](uintptr_t at) { Head(at, 0x1000, 5, 8); }); });
+    }
+    for (const char* type : { "SetProperty", "MapProperty" }) {
+        Row(std::string("snap.") + type, F, [&] { return snap(type, 80, [](uintptr_t at) { Sparse(at, 0x1000, 5, { 1, 2 }); }); });
+        Row(std::string("snap.") + type + ".compact", F, [&] { DynOff::bCompactSets = true; return snap(type, 48, [](uintptr_t at) { Head(at, 0x1000, 5, 8); }); });
+        Row(std::string("snap.") + type + ".small", F, [&] { return snap(type, 0x30, [](uintptr_t at) { Head(at, 0x1000, 5, 8); }); });
+    }
+    Row("snap.text", F, [&] { return snap("TextProperty", 16, [](uintptr_t at) { Put(at, uintptr_t(0x1000)); }); });
+    Row("snap.text.empty", F, [&] { return snap("TextProperty", 16); });
+    Row("snap.delegate", F, [&] { return snap("DelegateProperty", 16, [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); }); });
+    Row("snap.delegate.checked", F, [&] { return snap("DelegateProperty", 24, [](uintptr_t at) { Put(at, uint64_t(0x4500000009)); Bound(at + 8, kHero, kHeroSerial, "OnHit"); }); });
+    Row("snap.delegate.unbound", F, [&] { return snap("DelegateProperty", 16); });
+    Row("snap.delegate.stale", F, [&] { return snap("DelegateProperty", 16, [](uintptr_t at) { Bound(at, kHero, 5, "OnHit"); }); });
+    Row("snap.delegate.dying", F, [&] { return snap("DelegateProperty", 16, [](uintptr_t at) { Bound(at, kDying, kDyingSerial, "OnHit"); }); });
+    Row("snap.delegate.odd-size", F, [&] { return snap("DelegateProperty", 20, [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); }); });
+    Row("snap.delegate.unasked", F, [&] { return snap("DelegateProperty", 16, [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); }, {}, [](SnapDecodeCtx& c) { c.object = nullptr; c.weak = nullptr; }); });
+    Row("snap.sparse", F, [&] { return snap("MulticastSparseDelegateProperty", 1, [](uintptr_t at) { *B(at) = 1; }); });
+
+    const auto bits = [](uint8_t mask, bool native) { return [=](ParamField& f) { f.boolMask = mask; f.boolNative = native; }; };
+    for (const int value : { 0, 4, 2 }) {
+        const auto put = [=](uintptr_t at) { *B(at) = static_cast<uint8_t>(value); };
+        Row("snap.bool.packed." + std::to_string(value), F, [&] { return snap("BoolProperty", 1, put, bits(4, false)); });
+        Row("snap.bool.native." + std::to_string(value), F, [&] { return snap("BoolProperty", 1, put, bits(0, true)); });
+        Row("snap.bool.unknown." + std::to_string(value), F, [&] { return snap("BoolProperty", 1, put, bits(0, false)); });
+    }
+    const auto color = [](ParamField& f) { f.enumName = "EColor"; f.enumEntries = { { 0, "Red" }, { 1, "Green" }, { 255, "MAX" }, { -1, "Less" } }; };
+    for (const char* type : { "EnumProperty", "ByteProperty" })
+        for (const int size : { 1, 2, 8 })
+            for (const int value : { 1, 7, -1 })
+                Row(std::string("snap.") + type + "." + std::to_string(size) + "." + std::to_string(value), F, [&] { return snap(type, size, [=](uintptr_t at) { const int64_t v = value; memcpy(B(at), &v, static_cast<size_t>(size)); }, color); });
+    for (const char* type : { "EnumProperty", "ByteProperty" }) Row(std::string("snap.") + type + ".unnamed", F, [&] { return snap(type, 1, [](uintptr_t at) { *B(at) = 7; }); });
+
+    const auto part = [](const char* name, const char* type, int32_t off, int32_t size) { ParamField f; f.name = name; f.typeName = type; f.offset = off; f.size = size; return f; };
+    const auto bag = [&](ParamField& f) { f.structType = "Bag"; f.sub = { part("Amount", "IntProperty", 0, 4), part("Who", "ObjectProperty", 8, 8), part("Far", "IntProperty", 40, 4), part("Before", "IntProperty", -4, 4), part("Across", "IntProperty", 14, 4) }; };
+    Row("snap.struct", F, [&] { return snap("StructProperty", 16, [](uintptr_t at) { Put(at, 7); Put(at + 8, g_hero); }, bag); });
+    Row("snap.struct.bare", F, [&] { return snap("StructProperty", 4, [](uintptr_t at) { Put(at, 7); }); });
+    Row("snap.array", F, [&] { return snap("IntProperty", 4, [](uintptr_t at) { for (int i = 0; i < 8; ++i) Put(at + i * 4, i); }, [](ParamField& f) { f.arrayDim = 8; }); });
+    Row("snap.array.nine", F, [&] { return snap("IntProperty", 4, [](uintptr_t at) { for (int i = 0; i < 9; ++i) Put(at + i * 4, i); }, [](ParamField& f) { f.arrayDim = 9; }); });
+    Row("snap.array.cut", F, [&] { return snap("IntProperty", 4, {}, [](ParamField& f) { f.arrayDim = 9; }, {}, 8 + 35); });
+    Row("snap.array.whole", F, [&] { return snap("IntProperty", 4, {}, [](ParamField& f) { f.arrayDim = 9; }, {}, 8 + 36); });
+    Row("snap.array.of-structs", F, [&] { return snap("StructProperty", 16, [](uintptr_t at) { Put(at, 7); Put(at + 16, 8); Put(at + 24, g_hero); }, [&](ParamField& f) { bag(f); f.arrayDim = 2; }); });
+    Row("snap.array.no-size", F, [&] { return snap("IntProperty", 0, {}, [](ParamField& f) { f.arrayDim = 2; }); });
+    Row("snap.no-size", F, [&] { return snap("IntProperty", 0); });
+    Row("snap.cut", F, [&] { return snap("IntProperty", 4, {}, {}, {}, 11); });
+    Row("snap.starts-past", F, [&] { return snap("IntProperty", 4, {}, {}, {}, 8); });
+    Row("snap.negative", F, [&] { return snap("IntProperty", 4, {}, [](ParamField& f) { f.offset = -4; }); });
+    Row("snap.unknown", F, [&] { return snap("OddProperty", 4, [](uintptr_t at) { Put(at, 0x04030201); }); });
+    Row("snap.unknown.32", F, [&] { return snap("OddProperty", 32, [](uintptr_t at) { *B(at + 31) = 0xAB; }); });
+    Row("snap.unknown.33", F, [&] { return snap("OddProperty", 33, [](uintptr_t at) { *B(at + 31) = 0xAB; }); });
+    Row("snap.no-copy", F, [&] { ParamLayout l; l.params.push_back(part("It", "IntProperty", 0, 4)); return Shown(DecodeParamSnapshot(l, nullptr, 8, false, LiveCtx())[0]); });
+    for (const bool after : { false, true })
+        Row(std::string("snap.which-way.") + (after ? "after" : "before"), F, [&] {
+            ParamLayout l;
+            for (const ParamKind k : { ParamKind::In, ParamKind::ConstRef, ParamKind::Out, ParamKind::InOut, ParamKind::Return }) { l.params.push_back(part("It", "IntProperty", 0, 4)); l.params.back().kind = k; }
+            const uintptr_t b = Data(4);
+            Put(b, 9);
+            std::string s;
+            for (const SnapValue& v : DecodeParamSnapshot(l, B(b), 4, after, LiveCtx())) s += Shown(v) + " ";
+            return s;
+        });
+
+    // A TOptional: whether it is set, by each of the ways there are to say so.
+    const auto maybe = [&](const char* inner, int32_t innerSize, int32_t size, const Fill& fill) {
+        const OptionalLayoutInfo r = ResolveOptionalLayout(Prop("OptionalProperty", "It", 0, size, Prop(inner, "It", 0, innerSize)), size, "");
+        return snap("OptionalProperty", size, fill, [&](ParamField& f) { f.optLayout = static_cast<uint8_t>(r.layout); f.optInnerType = r.innerType; f.optInnerSize = r.innerSize; });
+    };
+    Row("snap.optional.int", F, [&] { return maybe("IntProperty", 4, 8, [](uintptr_t at) { Put(at, 7); *B(at + 4) = 1; }); });
+    Row("snap.optional.int.unset", F, [&] { return maybe("IntProperty", 4, 8, [](uintptr_t at) { Put(at, 7); }); });
+    Row("snap.optional.name", F, [&] { return maybe("NameProperty", 8, 8, [](uintptr_t at) { Name(at, "Sword"); }); });
+    Row("snap.optional.name.unset", F, [&] { return maybe("NameProperty", 8, 8, [](uintptr_t at) { Put(at, -1); }); });
+    Row("snap.optional.string", F, [&] { return maybe("StrProperty", 16, 16, [](uintptr_t at) { Head(at, 0x1000, 5, 8); }); });
+    Row("snap.optional.string.unset", F, [&] { return maybe("StrProperty", 16, 16, [](uintptr_t at) { Head(at, 0, 0, -1); }); });
+    Row("snap.optional.text", F, [&] { return maybe("TextProperty", 16, 16, [](uintptr_t at) { Put(at, uintptr_t(0x1000)); }); });
+    Row("snap.optional.text.unset", F, [&] { return maybe("TextProperty", 16, 16, {}); });
+    Row("snap.optional.object", F, [&] { return maybe("ObjectProperty", 8, 16, [](uintptr_t at) { Put(at, g_hero); *B(at + 8) = 1; }); });
+    Row("snap.optional.odd", F, [&] { return maybe("IntProperty", 4, 32, [](uintptr_t at) { Put(at, 7); }); });
+
+    // Which load of a function a copy is of.
+    Row("snap.arm", F, [&] {
+        const auto layout = std::make_shared<ParamLayout>();
+        layout->params.push_back(part("It", "IntProperty", 0, 4));
+        std::vector<Linie::ArmView> arms(3);
+        arms[0].index = 0; arms[0].state = Linie::ArmLayoutState::Read; arms[0].layout = layout;
+        arms[1].index = 5; arms[1].state = Linie::ArmLayoutState::Failed; arms[1].why = "no parameters";
+        arms[2].index = 1; arms[2].state = Linie::ArmLayoutState::Doubtful; arms[2].layout = layout;
+        const uintptr_t b = Data(4);
+        Put(b, 9);
+        std::string s;
+        for (const uint32_t arm : { 0u, 1u, 2u, 5u, 9u }) {
+            const SlotDecode d = DecodeSlot(arms, arm, B(b), 4, false, LiveCtx());
+            s += std::to_string(arm) + ": state " + std::to_string(static_cast<int>(d.state)) + " '" + d.why + "' " + (d.layout == layout.get() ? "its layout" : d.layout ? "another" : "none");
+            for (const SnapValue& v : d.values) s += " " + Shown(v);
+            s += "\n";
+        }
+        return s;
+    });
+}
+
+// ── what is measured once, on the game's own classes ─────────────────────────────────────────────────
+
+static void Measures() {
+    blk("MEASURE: a name's size, a soft path's shape, a function's tail, and a class's interfaces");
+    int at = 0;
+    const auto put = [&](uintptr_t obj) { Slot(at++, obj, 0); return obj; };
+    const auto ready = [&] { at = 40; DynOff::bOffsetsProbeRan = true; DynOff::bOffsetsValidated = true; };
+
+    // A name's size, on NameProperty fields.
+    const auto names = [&](const std::vector<int32_t>& sizes, bool preserving = false) {
+        ready();
+        DynOff::bCasePreservingName = preserving;
+        std::vector<uintptr_t> props;
+        for (int32_t s : sizes) { props.push_back(Prop("NameProperty", "Tag", 0, s)); props.push_back(Prop("IntProperty", "Id", 0, 4)); }
+        if (DynOff::bUseFProperty) put(Class("Tagged", 0x40, props));
+        else for (uintptr_t p : props) put(p);
+        const int one = DynOff::SizeofFName();
+        const int asked = FNameSize();
+        return std::to_string(one) + " then " + std::to_string(asked) + ", kept " + std::to_string(DynOff::FNAME_SIZE_MEASURED.load()) + (DynOff::bFNameSizeProbed ? " probed" : "") + (Said("no agreed NameProperty") ? " warned" : "");
+    };
+    Row("measure.name-size.none", FU, [&] { return names({}); });
+    Row("measure.name-size.4", FU, [&] { return names({ 4, 4, 4, 4 }); });
+    Row("measure.name-size.5", FU, [&] { return names({ 4, 4, 4, 4, 4 }); });
+    Row("measure.name-size.8", FU, [&] { return names({ 8, 8, 8, 8, 8, 8 }); });
+    Row("measure.name-size.odd", FU, [&] { return names({ 9, 9, 9, 9, 9, 9 }); });
+    Row("measure.name-size.most", FU, [&] { return names({ 8, 4, 4, 4, 4, 4, 4 }); });
+    Row("measure.name-size.split", FU, [&] { return names({ 8, 8, 8, 4, 4, 4, 4, 4, 4 }); });
+    Row("measure.name-size.preserving", FU, [&] { return names({ 12, 12, 12, 12, 12 }, true); });
+    Row("measure.name-size.unready", FU, [&] { const int s = FNameSize(); return std::to_string(s) + (DynOff::bFNameSizeProbed ? " probed" : " not probed"); });
+    Row("measure.name-size.on-structs", F, [&] {
+        ready();
+        std::vector<uintptr_t> p;
+        for (int i = 0; i < 6; ++i) p.push_back(Prop("NameProperty", "Tag", 0, 4));
+        put(Struct("Tagged", 4, 4, p)); put(Obj(Meta("Package"), "Other"));
+        return std::to_string(FNameSize());
+    });
+
+    // How a name is aligned, on a struct that is one name.
+    const auto align = [&](const std::vector<std::tuple<const char*, int32_t, int32_t>>& list, const char* meta = "ScriptStruct") {
+        ready();
+        for (const auto& [name, size, a] : list) put(Record(meta, name, size, {}, 0, a));
+        const int got = FNameAlignment();
+        return std::to_string(got) + ", kept " + std::to_string(DynOff::FNAME_ALIGN_MEASURED.load()) + (Said("no single-FName") ? " warned" : "");
+    };
+    Row("measure.name-align.none", FU, [&] { return align({}); });
+    for (const char* s : { "CollisionProfileName", "PrimaryAssetType", "GameplayTag" }) Row(std::string("measure.name-align.") + s, FU, [&] { return align({ { s, 8, 8 } }); });
+    Row("measure.name-align.first-wins", FU, [&] { return align({ { "GameplayTag", 8, 4 }, { "CollisionProfileName", 8, 8 } }); });
+    Row("measure.name-align.next-best", FU, [&] { return align({ { "CollisionProfileName", 16, 8 }, { "GameplayTag", 8, 8 }, { "PrimaryAssetType", 8, 4 } }); });
+    Row("measure.name-align.a-second-one", FU, [&] { return align({ { "GameplayTag", 8, 8 }, { "GameplayTag", 8, 4 } }); });
+    Row("measure.name-align.a-class", FU, [&] { return align({ { "GameplayTag", 8, 8 } }, "Class"); });
+
+    // A soft path, on its own struct.
+    const auto path = [&](const std::vector<uintptr_t>& props, int32_t size, const char* meta = "ScriptStruct") {
+        put(Record(meta, "SoftObjectPath", size, props, 0, 8));
+        const uintptr_t v = Data(0x40);
+        Name(v + 8, "/Game/Map"); Name(v + 16, "Map"); Wide(v + 24, L"Sub");
+        const uintptr_t cls = Class("BP_Thing_C", 0x60, { Prop("SoftObjectProperty", "It", kAt, 8 + size, g_heroClass) }), obj = Obj(cls, "Thing");
+        memcpy(B(obj + kAt), B(v), 0x38);
+        const std::string shown = Walk(obj);
+        return shown + "\n    top " + std::to_string(DynOff::SOFTPATH_TOPLEVEL_MEASURED.load()) + " size " + std::to_string(DynOff::SOFTPATH_SIZE_MEASURED.load()) + " sub " + std::to_string(DynOff::SOFTPATH_SUBPATH_OFFSET.load()) + "/" +
+               std::to_string(DynOff::SOFTPATH_SUBPATH_WIDTH.load()) + (DynOff::bSoftPathProbed ? " probed" : "") + (Said("not measured") ? " warned" : "");
+    };
+    const auto sub = [](const char* type, int32_t off) { return Prop(type, "SubPathString", off, 16); };
+    const auto top = [] { return Prop("StructProperty", "AssetPath", 0, 16); };
+    const auto flat = [] { return Prop("NameProperty", "AssetPathName", 0, 8); };
+    Row("measure.path.top", F, [&] { ready(); return path({ top(), sub("StrProperty", 16) }, 0x20); });
+    Row("measure.path.sub-first", F, [&] { ready(); return path({ sub("StrProperty", 16), top() }, 0x20); });
+    Row("measure.path.utf8", F, [&] { ready(); return path({ top(), sub("Utf8StrProperty", 16) }, 0x20); });
+    Row("measure.path.flat", F, [&] { ready(); return path({ flat(), sub("StrProperty", 8) }, 0x18); });
+    Row("measure.path.flat-by-version", F, [&] { ready(); g_cachedUEVersion = 427; return path({}, 0x18); });
+    Row("measure.path.no-members", F, [&] { ready(); return path({}, 0x20); });
+    Row("measure.path.no-sub", F, [&] { ready(); return path({ top() }, 0x20); });
+    for (const int32_t off : { 0, 0x30, 0x31, 17 }) Row("measure.path.sub-at." + std::to_string(off), F, [&] { ready(); return path({ top(), sub("StrProperty", off) }, off == 0x30 || off == 0x31 ? 0x50 : 0x20); });
+    Row("measure.path.after-eight", F, [&] { ready(); std::vector<uintptr_t> p; for (int i = 0; i < 8; ++i) p.push_back(Prop("IntProperty", "Pad", 0, 4)); p.push_back(top()); return path(p, 0x20); });
+    Row("measure.path.eighth", F, [&] { ready(); std::vector<uintptr_t> p; for (int i = 0; i < 7; ++i) p.push_back(Prop("IntProperty", "Pad", 0, 4)); p.push_back(flat()); return path(p, 0x20); });
+    Row("measure.path.a-class", F, [&] { ready(); return path({ flat() }, 0x20, "Class"); });
+    Row("measure.path.first-one", F, [&] { ready(); put(Struct("SoftObjectPath", 0x18, 8, { flat() })); return path({ top() }, 0x20); });
+    Row("measure.path.unready", F, [&] { at = 40; return path({ flat() }, 0x20); });
+
+    // Where a function keeps its flags and its parameter count.
+    const auto vote = [&](int count, int flagsAt, int tailAt, int liars = 0, bool measured = false) {
+        ready();
+        DynOff::bOffsetsValidated = measured;
+        const uintptr_t c = Class("BP_Door_C", 0x60);
+        for (int i = 0; i < count; ++i) {
+            const uintptr_t f = Obj(Meta("Function"), "F" + std::to_string(i), c, 0x180);
+            std::vector<uintptr_t> p;
+            for (int k = 0; k <= i % 3; ++k) p.push_back(Flags(Prop("IntProperty", "P", k * 4, 4), kParm));
+            Members(f, p);
+            Put(f + flagsAt, 0x400u); Put(f + tailAt + 4, static_cast<uint8_t>(i < liars ? 99 : i % 3 + 1)); Put(f + tailAt + 6, static_cast<uint16_t>((i % 3 + 1) * 4));
+            put(f);
+        }
+        const int got = FunctionFlagsOffset();
+        char b[160];
+        snprintf(b, sizeof b, "flags +%X extra %d tail %d%s%s%s", got, static_cast<int>(DynOff::UFUNCTION_TAIL_EXTRA), DynOff::UFUNCTION_TAIL_MEASURED.load(), DynOff::bUFunctionFlagsDetected ? " decided" : "", Said("inconclusive") ? " inconclusive" : "", Said("does not fit") ? " does not fit" : "");
+        return std::string(b);
+    };
+    const auto here = []() -> int { return FlagsAt(); };
+    Row("measure.tail.no-functions", FU, [&] { return vote(0, 0xB0, 0xB0); });
+    Row("measure.tail.no-functions.measured", FU, [&] { return vote(0, 0xB0, 0xB0, 0, true); });
+    Row("measure.tail.seven", FU, [&] { return vote(7, here(), here()); });
+    Row("measure.tail.eight", FU, [&] { return vote(8, here(), here()); });
+    Row("measure.tail.eight.measured", FU, [&] { return vote(8, here(), here(), 0, true); });
+    Row("measure.tail.two-lie", FU, [&] { return vote(8, here(), here(), 2); });
+    Row("measure.tail.three-lie", FU, [&] { return vote(8, here(), here(), 3); });
+    Row("measure.tail.of-twenty.eight-lie", FU, [&] { return vote(20, here(), here(), 8); });
+    Row("measure.tail.of-twenty.nine-lie", FU, [&] { return vote(20, here(), here(), 9); });
+    Row("measure.tail.later", FU, [&] { return vote(12, here() + 8, here() + 8); });
+    Row("measure.tail.extra", FU, [&] { return vote(12, here(), here() + 4); });
+    Row("measure.tail.4.15", U, [&] { g_cachedUEVersion = 415; return vote(12, here(), here() + 2); });
+    Row("measure.tail.4.15-is-4.22", U, [&] { g_cachedUEVersion = 415; return vote(12, 0x98, 0x98); });
+    Row("measure.tail.unready", FU, [&] { const int f = FunctionFlagsOffset(); return std::to_string(f) + (DynOff::bUFunctionFlagsDetected ? " decided" : " open"); });
+    Row("measure.tail.reset", FU, [&] { std::string s = vote(8, here(), here()); ResetFunctionFlagsVote(); return s + " then " + std::to_string(static_cast<int>(DynOff::UFUNCTION_FLAGS)) + "/" + std::to_string(static_cast<int>(DynOff::UFUNCTION_TAIL_EXTRA)) + "/" + std::to_string(DynOff::UFUNCTION_TAIL_MEASURED.load()) + (DynOff::bUFunctionFlagsDetected ? " decided" : " open"); });
+
+    // A version somebody asks for, against that tail.
+    const auto fits = [&](unsigned version) {
+        static const char* const k[] = { "fits", "contradicts", "unmeasured" };
+        const OverrideTailCheck r = CheckVersionOverrideTail(version);
+        return std::to_string(version) + " " + (static_cast<size_t>(r.verdict) < 3 ? k[static_cast<size_t>(r.verdict)] : "?") + " " + std::to_string(r.versionBase) + "/" + std::to_string(r.measuredBase) + (OverrideInForceContradicted(version, true) ? " noted" : "") + (OverrideInForceContradicted(version, false) ? " noted without one" : "") + "; ";
+    };
+    for (const bool measured : { false, true })
+        Row(std::string("measure.override") + (measured ? ".measured" : ""), FU, [&] { vote(12, here(), here(), 0, measured); return fits(415) + fits(417) + fits(418) + fits(422) + fits(427) + fits(500) + fits(504); });
+    Row("measure.override.4.15", U, [&] { g_cachedUEVersion = 415; vote(12, here(), here() + 2); return fits(415) + fits(418) + fits(422) + fits(504); });
+    Row("measure.override.unready", FU, [&] { return fits(415) + fits(504); });
+    Row("measure.override.too-few", FU, [&] { vote(4, here(), here()); return fits(415) + fits(504); });
+    Row("measure.override.loaded-later", FU, [&] {
+        vote(4, here(), here());
+        const int kept = DynOff::UFUNCTION_TAIL_MEASURED;
+        const bool was = DynOff::bUFunctionFlagsDetected;
+        const uintptr_t c = Class("BP_More_C", 0x60);
+        for (int i = 0; i < 8; ++i) put(Func("G" + std::to_string(i), c, { 0x400, 1, 4, 0xFFFF }, { Flags(Prop("IntProperty", "P", 0, 4), kParm) }));
+        return std::to_string(kept) + (was ? " decided " : " open ") + fits(415) + fits(504);
+    });
+    Row("measure.override.held", FU, [&] { vote(12, here(), here()); DynOff::bOffsetsProbeRan = false; return fits(415) + fits(504); });
+
+    // The parameter shapes the vote is taken on.
+    Row("measure.shapes", FU, [&] {
+        ready();
+        const uintptr_t c = Class("BP_Door_C", 0x60);
+        const auto p = [](int32_t off, int32_t size, uint64_t flags) { return Flags(Prop("IntProperty", "P", off, size), flags); };
+        for (const auto& chain : std::vector<std::vector<uintptr_t>>{ { p(0, 4, kParm), p(8, 8, kParm | kOut), p(4, 4, kParm), p(32, 4, 0) }, {}, { p(0, 4, 0) }, { p(-1, 4, kParm) }, { p(0, 0, kParm) }, { p(0x10000, 0x10000, kParm) }, { p(0x10001, 4, kParm) }, { p(0, 0x10001, kParm) } })
+            put(Func("F" + std::to_string(at), c, { 1, 0, 0, 0 }, chain));
+        put(g_hero); put(Obj(0, "Orphan"));
+        std::string s;
+        for (const auto& shape : SampleParamShapes(64)) s += At(shape.f) + " " + std::to_string(shape.count) + " to " + std::to_string(shape.end) + "; ";
+        return s + "of one: " + std::to_string(SampleParamShapes(1).size());
+    });
+
+    // The interfaces of a class, and the functions it has through them.
+    const auto faces = [](uintptr_t cls, int32_t where, const std::vector<std::tuple<uintptr_t, int32_t, uint8_t>>& list, int32_t num = -1, int32_t max = -1) {
+        const uintptr_t t = Data(list.size() * 16 + 16);
+        for (size_t i = 0; i < list.size(); ++i) { Put(t + i * 16, std::get<0>(list[i])); Put(t + i * 16 + 8, std::get<1>(list[i])); Put(t + i * 16 + 12, std::get<2>(list[i])); }
+        const int32_t n = num < 0 ? static_cast<int32_t>(list.size()) : num;
+        Head(cls + where, t, n, max < 0 ? n : max);
+    };
+    const auto world = [&](const std::function<void(uintptr_t comp, uintptr_t face)>& fill) {
+        ready();
+        const uintptr_t pkg = put(Obj(Meta("Package"), "/Script/Engine"));
+        const uintptr_t comp = put(Class("ActorComponent", 0x40)), face = put(Class("Interface_AssetUserData", 0x28));
+        Put(comp + DynOff::UOBJECT_OUTER, pkg); Put(face + DynOff::UOBJECT_OUTER, pkg);
+        if (fill) fill(comp, face);
+        const bool ok = ClassInterfacesMeasured();
+        std::string s = std::string(ok ? "measured " : "not measured ") + std::to_string(DynOff::UCLASS_INTERFACES.load());
+        for (const ImplementedInterface& i : ClassInterfaces(comp)) s += " " + At(i.cls) + "+" + std::to_string(i.pointerOffset) + (i.byK2 ? " by a Blueprint" : "");
+        return s;
+    };
+    const auto someFace = [] { return Class("Interface_Other", 0x28); };
+    Row("measure.faces", FU, [&] { return world([&](uintptr_t c, uintptr_t f) { faces(c, 0xD0, { { someFace(), 0, 1 }, { f, 0x28, 0 } }); }); });
+    Row("measure.faces.none", FU, [&] { return world({}); });
+    Row("measure.faces.not-it", FU, [&] { return world([&](uintptr_t c, uintptr_t) { faces(c, 0xD0, { { someFace(), 0, 0 } }); }); });
+    Row("measure.faces.far-pointer", FU, [&] { return world([&](uintptr_t c, uintptr_t f) { faces(c, 0xD0, { { f, 0x10000, 0 } }); }); });
+    Row("measure.faces.too-far-pointer", FU, [&] { return world([&](uintptr_t c, uintptr_t f) { faces(c, 0xD0, { { f, 0x10001, 0 } }); }); });
+    Row("measure.faces.negative-pointer", FU, [&] { return world([&](uintptr_t c, uintptr_t f) { faces(c, 0xD0, { { f, -8, 0 } }); }); });
+    Row("measure.faces.odd-flag", FU, [&] { return world([&](uintptr_t c, uintptr_t f) { faces(c, 0xD0, { { f, 0, 2 } }); }); });
+    Row("measure.faces.one-odd", FU, [&] { return world([&](uintptr_t c, uintptr_t f) { faces(c, 0xD0, { { f, 0, 0 }, { 0, 0, 0 } }); }); });
+    Row("measure.faces.max-below-num", FU, [&] { return world([&](uintptr_t c, uintptr_t f) { faces(c, 0xD0, { { f, 0, 0 }, { f, 0, 0 } }, 2, 1); }); });
+    Row("measure.faces.max-huge", FU, [&] { return world([&](uintptr_t c, uintptr_t f) { faces(c, 0xD0, { { f, 0, 0 } }, 1, 100000); }); });
+    Row("measure.faces.data-gone", FU, [&] { return world([&](uintptr_t c, uintptr_t) { Head(c + 0xD0, Edge(0, 0, "gone"), 1, 1); }); });
+    Row("measure.faces.later-loaded", FU, [&] { ready(); const bool a = ClassInterfacesMeasured(); return std::string(a ? "measured" : "open") + " " + world([&](uintptr_t c, uintptr_t f) { faces(c, 0xD0, { { f, 0, 0 } }); }); });
+    Row("measure.faces.functions", FU, [&] {
+        uintptr_t door = 0, bag = 0;
+        const std::string s = world([&](uintptr_t c, uintptr_t f) {
+            faces(c, 0xD0, { { f, 0, 0 } });
+            const uintptr_t root = Class("Interface", 0x28), use = Class("Interface_Use", 0x28, {}, root), pull = Class("Interface_Pull", 0x28, {}, use), base = Class("Prop", 0x40);
+            Functions(root, { Func("ExecuteUbergraph", root, { 1, 0, 0, 0xFFFF }) });
+            Functions(use, { Func("Use", use, { 1, 0, 0, 0xFFFF }), Func("Open", use, { 2, 0, 0, 0xFFFF }) });
+            Functions(pull, { Func("Pull", pull, { 1, 0, 0, 0xFFFF }) });
+            Functions(base, { Func("Open", base, { 1, 0, 0, 0xFFFF }) });
+            door = Class("BP_Door_C", 0x60, {}, base);
+            faces(door, 0xD0, { { pull, 0x20, 0 } });
+            bag = Struct("Bag", 8, 4, {});
+            faces(bag, 0xD0, { { use, 0, 0 } });
+        });
+        std::string t = s;
+        for (const FunctionInfo& f : WalkInterfaceFunctions(door)) t += "\n" + FuncText(f);
+        return t + "\nof a struct: " + std::to_string(WalkInterfaceFunctions(bag).size()) + ", of nothing: " + std::to_string(WalkInterfaceFunctions(0).size());
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = {
     { "scalars", Scalars }, { "refs", Refs }, { "strings", Strings }, { "arrays", Arrays }, { "structs", Structs }, { "containers", Containers },
     { "delegates", Delegates }, { "optionals", Optionals },
     { "objects", Objects }, { "gaps", Gaps }, { "previews", Previews }, { "tables", Tables }, { "subsystems", Subsystems },
-    { "layouts", Layouts }, { "searches", Searches },
+    { "layouts", Layouts }, { "searches", Searches }, { "pages", Pages }, { "classes", Classes }, { "calls", Calls }, { "snapshots", Snapshots }, { "measures", Measures },
 };
 
 int main(int argc, char** argv) {
