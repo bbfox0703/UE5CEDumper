@@ -4043,6 +4043,15 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     <Holder>.Packs[2]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32
    none: not_reachable, none, 0 steps, 1 seen
    gone: not_reachable, none, 0 steps, 1 seen)~~" },
+    { "paths.deep.in-two-optionals",
+      R"~~(ok, 1 steps, 2 seen
+    <Row>.Places[1]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32
+   inner gone: not_reachable, none, 0 steps, 1 seen
+   outer gone: not_reachable, none, 0 steps, 1 seen
+   by handle: ok, 1 steps, 3 seen, raw not_reachable
+    <Row>.Places[1]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32 +8 by handle
+   inner gone: not_reachable, none, 0 steps, 1 seen
+   outer gone: not_reachable, none, 0 steps, 1 seen)~~" },
     { "paths.deep.of.256",
       R"~~(ok, 1 steps, 2 seen
     <Long>.Pairs[255]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16 +8)~~" },
@@ -5311,6 +5320,188 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Holder#20 BP_Holder_C.There.Weaks[2]@48:ArrayProperty<WeakObjectProperty>
     out: 1
     There.Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.class",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Kind@48:ClassProperty
+    out: 1
+    Both.In.Kind@48:ClassProperty -> <Hero>)~~" },
+    { "references.in-two-optionals.classes",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Kinds[2]@48:ArrayProperty<ClassProperty>
+    out: 1
+    Both.In.Kinds[2]@48:ArrayProperty<ClassProperty> -> <Hero>)~~" },
+    { "references.in-two-optionals.delegate",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Call@48:DelegateProperty
+    out: 1
+    Both.In.Call@48:DelegateProperty -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.delegate-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.CallChecked@48:DelegateProperty
+    out: 1
+    Both.In.CallChecked@48:DelegateProperty -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.delegate-odd",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.CallOdd@48:DelegateProperty
+    out: 1
+    Both.In.CallOdd@48:DelegateProperty -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.delegates",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Bindings[2]@48:ArrayProperty<DelegateProperty>
+    out: 1
+    Both.In.Bindings[2]@48:ArrayProperty<DelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.delegates-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.BindingsChecked[2]@48:ArrayProperty<DelegateProperty>
+    out: 1
+    Both.In.BindingsChecked[2]@48:ArrayProperty<DelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.delegates-odd",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.BindingsOdd[2]@48:ArrayProperty<DelegateProperty>
+    out: 1
+    Both.In.BindingsOdd[2]@48:ArrayProperty<DelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.interface",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Face@48:InterfaceProperty
+    out: 1
+    Both.In.Face@48:InterfaceProperty -> <Hero>)~~" },
+    { "references.in-two-optionals.interfaces",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Faces[2]@48:ArrayProperty<InterfaceProperty>
+    out: 1
+    Both.In.Faces[2]@48:ArrayProperty<InterfaceProperty> -> <Hero> pitch 16)~~" },
+    { "references.in-two-optionals.lazies",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Lazies[2]@48:ArrayProperty<LazyObjectProperty>
+    out: 1
+    Both.In.Lazies[2]@48:ArrayProperty<LazyObjectProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.lazy",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Lazy@48:LazyObjectProperty
+    out: 1
+    Both.In.Lazy@48:LazyObjectProperty -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.map-both",
+      R"~~(2 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.Both.In.Pairs.Value[2]@48:MapProperty<ObjectProperty → ObjectProperty>
+    out: 2
+    Both.In.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24
+    Both.In.Pairs.Value[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.in-two-optionals.map-key",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty>
+    out: 1
+    Both.In.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty> -> <Hero> pitch 24)~~" },
+    { "references.in-two-optionals.map-of-structs",
+      R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-two-optionals.map-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty>
+    out: 1
+    Both.In.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.in-two-optionals.maybe-interface",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.MaybeFace@48:OptionalProperty
+    out: 1
+    Both.In.MaybeFace@48:OptionalProperty -> <Hero>)~~" },
+    { "references.in-two-optionals.maybe-interface-unset",
+      R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-two-optionals.maybe-object",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.MaybeObject@48:OptionalProperty
+    out: 1
+    Both.In.MaybeObject@48:OptionalProperty -> <Hero>)~~" },
+    { "references.in-two-optionals.maybe-struct",
+      R"~~(3 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.MaybePack.Item@48:ObjectProperty
+    Holder#20 BP_Holder_C.Both.In.MaybePack.Mark@56:WeakObjectProperty
+    Holder#20 BP_Holder_C.Both.In.MaybePack.Row[2]@64:ArrayProperty<ObjectProperty>
+    out: 3
+    Both.In.MaybePack.Item@48:ObjectProperty -> <Hero>
+    Both.In.MaybePack.Mark@56:WeakObjectProperty -> <Hero> by handle
+    Both.In.MaybePack.Row[2]@64:ArrayProperty<ObjectProperty> -> <Hero>)~~" },
+    { "references.in-two-optionals.maybe-struct-unset",
+      R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-two-optionals.maybe-weak",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.MaybeWeak@48:OptionalProperty
+    out: 1
+    Both.In.MaybeWeak@48:OptionalProperty -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.maybe-weak-unset",
+      R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-two-optionals.multicast",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty>
+    out: 1
+    Both.In.Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.multicast-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.CallsChecked[2]@48:ArrayProperty<MulticastInlineDelegateProperty>
+    out: 1
+    Both.In.CallsChecked[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.multicast-odd",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.CallsOdd[2]@48:ArrayProperty<MulticastInlineDelegateProperty>
+    out: 1
+    Both.In.CallsOdd[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.multicast-old",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.OldCalls[2]@48:ArrayProperty<MulticastDelegateProperty>
+    out: 1
+    Both.In.OldCalls[2]@48:ArrayProperty<MulticastDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.object",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Object@48:ObjectProperty
+    out: 1
+    Both.In.Object@48:ObjectProperty -> <Hero>)~~" },
+    { "references.in-two-optionals.objects",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Objects[2]@48:ArrayProperty<ObjectProperty>
+    out: 1
+    Both.In.Objects[2]@48:ArrayProperty<ObjectProperty> -> <Hero>)~~" },
+    { "references.in-two-optionals.set",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Bag[2]@48:SetProperty<ObjectProperty>
+    out: 1
+    Both.In.Bag[2]@48:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    { "references.in-two-optionals.set-of-structs",
+      R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-two-optionals.soft",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Soft@48:SoftObjectProperty
+    out: 1
+    Both.In.Soft@48:SoftObjectProperty -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.soft-class",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.SoftKind@48:SoftClassProperty
+    out: 1
+    Both.In.SoftKind@48:SoftClassProperty -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.softs",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Softs[2]@48:ArrayProperty<SoftObjectProperty>
+    out: 1
+    Both.In.Softs[2]@48:ArrayProperty<SoftObjectProperty> -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.struct",
+      R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-two-optionals.structs",
+      R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-two-optionals.weak",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Weak@48:WeakObjectProperty
+    out: 1
+    Both.In.Weak@48:WeakObjectProperty -> <Hero> by handle)~~" },
+    { "references.in-two-optionals.weaks",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.Weaks[2]@48:ArrayProperty<WeakObjectProperty>
+    out: 1
+    Both.In.Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> by handle)~~" },
     { "references.itself",
       R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
     out: 1

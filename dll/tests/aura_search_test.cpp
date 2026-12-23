@@ -1049,6 +1049,30 @@ static void References() {
             return Pointing(g_hero) + "\n    out: " + Pointed(obj);
         });
     }
+    // Each in a struct an optional holds in a struct another one holds: both there, and one or the other gone.
+    // [REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]
+    for (const Tie& t : Ties()) {
+        const std::string label = t.label;
+        Row("references.in-two-optionals." + label, F, [&] {
+            const std::vector<Tie> ties = Ties();
+            const Tie tie = *std::find_if(ties.begin(), ties.end(), [&](const Tie& x) { return label == x.label; });
+            const int32_t whole = (tie.size + 7) & ~7, step = whole + 16;
+            struct Way2 { const char* name; bool outer, inner; };
+            const std::vector<Way2> ways = { { "Both", true, true }, { "InnerGone", true, false }, { "OuterGone", false, true } };
+            const uintptr_t inner = Struct("Inner", whole, 8, { tie.prop(0) });
+            const uintptr_t outer = Struct("Outer2", whole + 8, 8, { P("OptionalProperty", "In", 0, whole + 8, P("StructProperty", "In", 0, whole, inner)) });
+            std::vector<uintptr_t> f;
+            for (size_t i = 0; i < ways.size(); ++i) f.push_back(P("OptionalProperty", ways[i].name, 0x30 + static_cast<int32_t>(i) * step, step, P("StructProperty", "Out", 0, whole + 8, outer)));
+            const uintptr_t obj = Obj(Class("BP_Holder_C", 0x30 + 3 * step, f), "Holder", 0, 0x40 + 3 * static_cast<size_t>(step));
+            for (size_t i = 0; i < ways.size(); ++i) {
+                const uintptr_t at = obj + 0x30 + i * static_cast<size_t>(step);
+                tie.put(at);
+                B(at)[whole] = ways[i].inner; B(at)[whole + 8] = ways[i].outer;
+            }
+            Slot(20, obj, 0);
+            return Pointing(g_hero) + "\n    out: " + Pointed(obj);
+        });
+    }
     // A header that lost its data, or says there is none.
     for (const char* label : { "objects", "interfaces", "weaks", "softs", "delegates", "set", "map-key", "map-value", "structs", "set-of-structs", "map-of-structs" })
         Row(std::string("references.broken.") + label, F, [&] {
@@ -1342,6 +1366,19 @@ static void Paths() {
         });
     for (const char* label : { "structs", "set-of-structs", "map-of-structs" })
         Row(std::string("paths.deep.gone.") + label, F, [&] { const uintptr_t h = Holder(label); const std::string s = Way(h, g_hero, 1, true); Put<uintptr_t>(h + 0x30, 0); const std::string t = Way(h, g_hero, 1, true); Put<uintptr_t>(h + 0x30, 0x10); return s + "\n   none: " + t + "\n   gone: " + Way(h, g_hero, 1, true); });
+    Row("paths.deep.in-two-optionals", F, [] {   // in the last struct of a list; then with one optional gone, and the other
+        const uintptr_t in = Struct("Inner", 16, 8, { P("ObjectProperty", "Item", 0, 8), P("WeakObjectProperty", "Mark", 8, 8) });
+        const uintptr_t out = Struct("Outer2", 24, 8, { P("OptionalProperty", "In", 0, 24, P("StructProperty", "In", 0, 16, in)) });
+        const uintptr_t slot = Struct("Place", 32, 8, { P("OptionalProperty", "Out", 0, 32, P("StructProperty", "Out", 0, 24, out)) });
+        const uintptr_t o = Obj(Class("BP_Row_C", 0x40, { P("ArrayProperty", "Places", 0x30, 16, P("StructProperty", "Places", 0, 32, slot)) }), "Row"), d = Data(64), last = d + 32;
+        Head(o + 0x30, d, 2, 2);
+        Put(last, g_hero); Weak(last + 8, kHero, kHeroSerial);
+        Slot(20, o, 0);
+        const auto say = [&](bool inner, bool outer) { B(last)[16] = inner; B(last)[24] = outer; return Way(o, g_hero, 1, true); };
+        std::string s = say(true, true) + "\n   inner gone: " + say(false, true) + "\n   outer gone: " + say(true, false);
+        Put<uintptr_t>(last, 0);
+        return s + "\n   by handle: " + say(true, true) + "\n   inner gone: " + say(false, true) + "\n   outer gone: " + say(true, false);
+    });
     // An actor of a level the world does not point at: the level says whose it is.
     struct Stage { uintptr_t world, level, actor, part; };
     const auto stage = [](bool owning, const char* parts = "o") {
