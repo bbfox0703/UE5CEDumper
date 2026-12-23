@@ -1914,13 +1914,15 @@ int main(int argc, char** argv) {
 
         // The first save, with what earlier ones left behind: only this file's own, and only when old, is cleared away.
         fs::create_directories(dir, ec);
-        const std::wstring own = file.filename().wstring() + L".tmp.", left[] = { own + L"11", own + L"12", L"UE5CEDumper.OTHER.json.tmp.13", own };
+        const std::wstring own = file.filename().wstring() + L".tmp.", left[] = { own + L"11", own + L"12", L"UE5CEDumper.OTHER.json.tmp.13", own,
+                                                                             L"UE5CEDumper.ANOTHER_COMPUTER_WITH_A_LONG_NAME.json.tmp.13" };
         for (const auto& n : left) put(dir / n, "x");
-        for (int i : { 0, 2, 3 }) fs::last_write_time(dir / left[i], fs::file_time_type::clock::now() - std::chrono::hours(2), ec);
+        for (int i : { 0, 2, 3, 4 }) fs::last_write_time(dir / left[i], fs::file_time_type::clock::now() - std::chrono::hours(2), ec);
         Flamme::SaveResults("HASH", ptrs, "Game.exe");
         check("HINTCACHE.07 the old copy of a save that failed is cleared away", !fs::exists(dir / left[0]));
         check("HINTCACHE.08 ...one that may be another's save now is not, nor another file's, nor one with no number",
-              fs::exists(dir / left[1]) && fs::exists(dir / left[2]) && fs::exists(dir / left[3]) && count() == 4, std::to_string(count()).c_str());
+              fs::exists(dir / left[1]) && fs::exists(dir / left[2]) && fs::exists(dir / left[3]) && fs::exists(dir / left[4]) && count() == 5, std::to_string(count()).c_str());
+        fs::remove(dir / left[4], ec);
         const std::string first = R"({"gNames":{"method":"call_follow","patternId":"GNAM_Y","patternsHit":1,"patternsTried":3},)"
             R"("gObjects":{"method":"aob","patternId":"GOBJ_X","patternsHit":2,"patternsTried":5},"gWorld":{"method":"not_found","patternId":"","patternsHit":0,"patternsTried":9},)"
             R"("gameName":"Game.exe","lastScanUtc":"T","lowConfidence":true,"peHash":"HASH","scanCount":1,"ueVersion":504,"versionDetectRev":)" + rev + R"(,"versionDetected":true})";
@@ -1988,8 +1990,11 @@ int main(int argc, char** argv) {
         const std::wstring stem = file.filename().wstring() + L".corrupt-";
         for (int i = 1; i <= 6; ++i) put(dir / (stem + L"20200101-00000000" + std::to_wstring(i)), "old");
         put(dir / L"UE5CEDumper.OTHER.json.corrupt-20200101-000000001", "another's");
+        const std::wstring longer = L"UE5CEDumper.ANOTHER_COMPUTER_WITH_A_LONG_NAME.json.corrupt-20200101-000000001";
+        put(dir / longer, "another's");
         put(file, "{ half of what every game had");
         check("HINTCACHE.29c saved, with a new file", Flamme::SaveUserOverride("HASH", 504, "G") && Flamme::LoadHints("HASH").userOverrideVersion == 504);
+        check("HINTCACHE.29c2 ...the older of another file with a longer name are left alone", fs::remove(dir / longer, ec));
         auto kept = aside();
         std::string moved;
         if (!kept.empty()) { std::ifstream f(dir / kept.back(), std::ios::binary); moved.assign(std::istreambuf_iterator<char>(f), {}); }
@@ -2008,6 +2013,10 @@ int main(int argc, char** argv) {
         eq("HINTCACHE.31 a correction of a record without the part it corrects, and all else kept", json::parse(text(), nullptr, false).dump(),
            R"({"games":{"B":{"x":1},"HASH":{"gObjects":{"method":"data_scan","patternId":""},"ueVersion":504}},"mine":[1],"version":2})");
         eq("HINTCACHE.32 a version with nothing said of it", hintText(Flamme::LoadHints("HASH")), "|| v504H r0 o0 i0");
+
+        check("HINTCACHE.32a a file of a later version keeps its version", Flamme::SaveUserOverride("HASH", 504, "G") && json::parse(text(), nullptr, false)["version"] == 2);
+        check("HINTCACHE.32b a version chosen for a game never seen names the game", Flamme::SaveUserOverride("FIRST", 505, "First.exe")
+              && cut(saved("FIRST"), { "ueVersionUserOverrideAt" }) == R"({"gameName":"First.exe","peHash":"FIRST","ueVersionUserOverride":505,"ueVersionUserOverrideAt":"T"})", saved("FIRST").dump().c_str());
 
         // The file held by another program.
         before = text();
@@ -2030,6 +2039,9 @@ int main(int argc, char** argv) {
         fs::create_directories(staging, ec);
         check("HINTCACHE.38 no place for the copy: not saved", !Flamme::SaveInvokeTimeout("HASH", 100, "G") && text() == before);
         fs::remove_all(staging, ec);
+        g_fxCacheRoot = (root / L"never" / L"made").wstring();
+        check("HINTCACHE.38b the folder is made when there is none", Flamme::SaveUserOverride("HASH", 504, "G") && Flamme::LoadHints("HASH").userOverrideVersion == 504);
+        g_fxCacheRoot = root.wstring();
 
         // The lock: held by one that ended is free; held by one at work is waited for, and then given up.
         const std::wstring lockName = std::wstring(Grimoire::HINTCACHE_LOCK_PREFIX) + file.filename().wstring();
@@ -9412,7 +9424,13 @@ int main(int argc, char** argv) {
                   !Macht::IsDumperModule(GetModuleHandleW(nullptr)));
             check("AOB-SKIP-OWN-DLL identity: no module is not", !Macht::IsDumperModule(nullptr));
 
+            SeinCapture::Start();
             const std::vector<uintptr_t> walk = Macht::AOBScanAllModules(marker);
+            std::ignore = Macht::AOBScanAllModules(marker);
+            SeinCapture::Stop();
+            check("AOB-SKIP-OWN-DLL each image left out is named, and why", SeinCapture::Count('I', "owncopy_dumper.dll' at") >= 1
+                  && SeinCapture::Count('I', "owncopy_legacy.dll' at") >= 1 && SeinCapture::Count('I', "owncopy_impostor") == 0
+                  && SeinCapture::Count('I', "another build of the dumper in this process") >= 2, std::to_string(SeinCapture::Count('I', "not scanning")).c_str());
             size_t inDumper = 0, inImpostor = 0, inLegacy = 0;
             for (uintptr_t a : walk) {
                 if (inImage(a, db, dmi)) ++inDumper;
@@ -9427,6 +9445,12 @@ int main(int argc, char** argv) {
                   inImpostor == 1, std::to_string(inImpostor).c_str());
             check("AOB-SKIP-OWN-DLL ...and nothing else", walk.size() == 1, std::to_string(walk.size()).c_str());
 
+            FreeLibrary(legacy);
+            legacy = nullptr;
+            SeinCapture::Start();
+            for (int i = 0; i < 3; ++i) std::ignore = Macht::AOBScanAllModules(marker);
+            SeinCapture::Stop();
+            check("AOB-SKIP-OWN-DLL ...once, however many patterns are looked for", SeinCapture::Count('I', "not scanning") <= 1, std::to_string(SeinCapture::Count('I', "not scanning")).c_str());
             const std::vector<uintptr_t> walkOwn = Macht::ScanAllModulesExcept(marker, ib);
             check("AOB-SKIP-OWN-DLL ⭐ the walk leaves out the image it holds as its own", walkOwn.empty(),
                   std::to_string(walkOwn.size()).c_str());

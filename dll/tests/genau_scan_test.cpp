@@ -274,6 +274,22 @@ static void Rows() {
     g_accept.clear();
 }
 
+// Where a pattern is looked for at all.
+static void Sections() {
+    blk("SECTIONS - in what can be executed, in every module the walk looks into");
+    Wipe();
+    const char* const text = "D3 5A 91 0C 77 E2 48 1F B6 05 9D 33";
+    const std::vector<uint8_t> b = BytesOf(text);
+    memcpy(g_data + 0x40, b.data(), b.size());
+    check("SECTIONS.01 not in data", Macht::AOBScanAll(text, 0).empty() && Macht::AOBScanAllModules(text).empty());
+    memcpy(g_code + 0x40, b.data(), b.size());
+    memcpy(g_code + sizeof kCode - b.size(), b.data(), b.size());
+    const std::vector<uintptr_t> want = { Addr(g_code + 0x40), Addr(g_code + sizeof kCode - b.size()) };
+    check("SECTIONS.02 in code, to its very end", Macht::AOBScanAll(text, 0) == want);
+    check("SECTIONS.03 the exe is part of the walk over every module, once", Macht::AOBScanAllModules(text) == want);
+    Wipe();
+}
+
 // ── the order candidates are asked in ───────────────────────────────────────────────────────────────────────────
 
 static const char* const P1 = "48 8D 0D ?? ?? ?? ?? 5A A5 3C C3 11";
@@ -1626,7 +1642,7 @@ int main(int argc, char** argv) {
     Wipe();
     struct Block { const char* name; void (*run)(); };
     static const Block kBlocks[] = {
-        { "rows", Rows }, { "order", Order }, { "hints", Hints }, { "cap", Cap }, { "throttle", Throttle }, { "modules", Modules },
+        { "rows", Rows }, { "sections", Sections }, { "order", Order }, { "hints", Hints }, { "cap", Cap }, { "throttle", Throttle }, { "modules", Modules },
         { "exports", Exports }, { "reports", Reports }, { "host", Host }, { "names", Names }, { "findnames", FindNames },
         { "encrypted", Encrypted }, { "findobjects", FindObjects }, { "worlds", Worlds }, { "properties", PropertyLookup },
         { "engine", Engine }, { "sparse", Sparse }, { "version", Version }, { "everything", Everything }, { "published", Published },
