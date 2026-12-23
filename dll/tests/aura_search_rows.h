@@ -1141,13 +1141,15 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
         Kit#20 BP_Kit_C.Kit.ByValue[1]+16 @224:MapProperty<Int64Property → StructProperty> of 2x32 at <#4> value
     <#5+4> (21/21, 1 with containers):
         Kit#20 BP_Kit_C.Kit.Numbers[1]+0 @304:ArrayProperty<IntProperty> of 2x4 at <#5>
-  a value: found 0 in 5 objects of 0 classes
+  a value: found 2 in 5 objects of 1 classes
+    Kit#20 BP_Kit_C.Kit.List[1].Count:IntProperty@48 = 4242 at=<#1+18> num=2 anchor=2 stride=16 intra=8 mask=0
+    Kit#20 BP_Kit_C.Kit.Numbers[1]:IntProperty@304 = 4242 at=<#5+4> num=2 anchor=2 stride=4
   deep: found 5 in 5 objects of 1 classes
-    Kit#20 BP_Kit_C.Kit.List[1].Count:IntProperty@0 = 4242 at=<#1+18> mask=0
+    Kit#20 BP_Kit_C.Kit.List[1].Count:IntProperty@48 = 4242 at=<#1+18> num=2 anchor=2 stride=16 intra=8 mask=0
+    Kit#20 BP_Kit_C.Kit.Numbers[1]:IntProperty@304 = 4242 at=<#5+4> num=2 anchor=2 stride=4
     Kit#20 BP_Kit_C.Kit.Bag[1].Count:IntProperty@0 = 4242 at=<#2+20> mask=0
     Kit#20 BP_Kit_C.Kit.ByKey.Key[1].Count:IntProperty@0 = 4242 at=<#3+28> mask=0
     Kit#20 BP_Kit_C.Kit.ByValue[1].Count:IntProperty@0 = 4242 at=<#4+30> mask=0
-    Kit#20 BP_Kit_C.Kit.Numbers[1]:IntProperty@0 = 4242 at=<#5+4>
   a way: not_reachable, none, 0 steps, 1 seen
   a way further in: ok, 1 steps, 2 seen
     <Kit>.Kit.List[1]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16)~~" },
@@ -1158,7 +1160,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     <#3+28> (21/21, 1 with containers): nowhere
     <#4+30> (21/21, 1 with containers): nowhere
     <#5+4> (21/21, 1 with containers): nowhere
-  a value: found 0 in 5 objects of 0 classes
+  a value: found 0 in 5 objects of 1 classes
   deep: found 0 in 5 objects of 1 classes
   a way: not_reachable, none, 0 steps, 1 seen
   a way further in: not_reachable, none, 0 steps, 1 seen)~~" },
@@ -1897,6 +1899,647 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
   300 and 55: 0 in 11 objects of 9 classes
   700 and 12: 0 in 11 objects of 9 classes
   700 and 9: 0 in 11 objects of 9 classes)~~" },
+    { "held.any",
+      R"~~(found 9 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#1+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#2+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#2+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#2+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#3+8> mask=0
+  one by one: found 9 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#1+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#2+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#2+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#2+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#3+8> mask=0)~~" },
+    { "held.any.again",
+      R"~~(
+  without Kit
+  then found 0 in 9 objects of 1 classes
+  without Extra
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#9+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#10+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#10+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#10+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#11+8> mask=0
+  without Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#17+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#18+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#18+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#18+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#19+8> mask=0
+  without List[1].Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#25+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#26+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#26+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#27+8> mask=0
+  without List[1].Extra
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#33+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#34+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#34+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#35+8> mask=0
+  without List[1].Spot
+  then found 9 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#41+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#42+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#42+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#42+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#43+8> mask=0
+  without List[1].Row[1].Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#49+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#50+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#50+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#50+44> num=2 anchor=2 stride=56 intra=12)~~" },
+    { "held.any.again.deep",
+      R"~~(
+  without Kit
+  then found 0 in 9 objects of 1 classes
+  without Extra
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#9+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#10+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#10+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#10+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#11+8> mask=0
+  without Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#17+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#18+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#18+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#18+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#19+8> mask=0
+  without List[1].Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#25+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#26+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#26+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#27+8> mask=0
+  without List[1].Extra
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#33+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#34+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#34+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#35+8> mask=0
+  without List[1].Spot
+  then found 9 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#41+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#42+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#42+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#42+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#43+8> mask=0
+  without List[1].Row[1].Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#49+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#50+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#50+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#50+44> num=2 anchor=2 stride=56 intra=12)~~" },
+    { "held.any.deep",
+      R"~~(found 9 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#1+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#2+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#2+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#2+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#3+8> mask=0
+  one by one: found 9 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#1+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#2+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#2+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#2+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#3+8> mask=0)~~" },
+    { "held.fixed-array",
+      R"~~(
+  found 2 in 5 objects of 1 classes
+    Row#20 BP_Row_C.Slots[0].Count:IntProperty@48 = 4242 at=<Row+30> anchor=1 mask=0
+    Row#20 BP_Row_C.Slots[2].Count:IntProperty@64 = 4243 at=<Row+40> anchor=1 mask=0
+  found 2 in 5 objects of 1 classes
+    Row#20 BP_Row_C.Slots[0].Count:IntProperty@48 = 4242 at=<Row+30> anchor=1 mask=0
+    Row#20 BP_Row_C.Slots[2].Count:IntProperty@64 = 4243 at=<Row+40> anchor=1 mask=0
+  together: 1 in 5 objects of 3 classes
+    Row#20
+      - BP_Row_C.Slots[0].Count:IntProperty@48=92100000 of='Pocket' at=<Row+30> anchor=1 mask=0
+      - BP_Row_C.Slots[2].Count:IntProperty@64=93100000 of='Pocket' at=<Row+40> anchor=1 mask=0
+  took 21 of 21
+    #20 BP_Row_C Row in  /Row at=<Row>
+        Slots[0].Count:IntProperty@48=92100000
+        Slots[2].Count:IntProperty@64=93100000)~~" },
+    { "held.flag",
+      R"~~(found 1 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  one by one: found 1 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4)~~" },
+    { "held.flag.again",
+      R"~~(
+  without Kit
+  then found 0 in 1 objects of 1 classes
+  without Extra
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without List[1].Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without List[1].Extra
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without List[1].Spot
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without List[1].Row[1].Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4)~~" },
+    { "held.flag.again.deep",
+      R"~~(
+  without Kit
+  then found 0 in 1 objects of 1 classes
+  without Extra
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without List[1].Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without List[1].Extra
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without List[1].Spot
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  without List[1].Row[1].Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4)~~" },
+    { "held.flag.deep",
+      R"~~(found 1 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4
+  one by one: found 1 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Ready:BoolProperty@60 = true at=<Packed+3C> anchor=1 mask=4)~~" },
+    { "held.group",
+      R"~~(1 in 5 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Life:IntProperty@48=64000000 at=<Packed+30> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+  without Kit: 0 in 0 objects of 3 classes
+  without Extra: 1 in 1 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Life:IntProperty@48=64000000 at=<Packed+30> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+  without Pouch: 1 in 1 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Life:IntProperty@48=64000000 at=<Packed+30> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1
+  without List[1].Pouch: 1 in 1 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Life:IntProperty@48=64000000 at=<Packed+30> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+  without List[1].Extra: 1 in 1 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Life:IntProperty@48=64000000 at=<Packed+30> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+  without List[1].Spot: 1 in 1 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Life:IntProperty@48=64000000 at=<Packed+30> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+  without List[1].Row[1].Pouch: 1 in 1 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Life:IntProperty@48=64000000 at=<Packed+30> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0)~~" },
+    { "held.group.deep",
+      R"~~(2 in 5 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Kit.Spot.X:FloatProperty@80=0000803F of='Vector' at=<Packed+50> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+    Packed#20
+      - BP_Packed_C.Kit.List[1].Spot.X:FloatProperty@0=0000803F at=<#2+4C> anchor=2 num=2 mask=0
+      - BP_Packed_C.Kit.List[1].Count:IntProperty@0=92100000 at=<#2+38> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@0=92100000 at=<#2+3C> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Extra:IntProperty@0=92100000 at=<#2+44> anchor=2 num=2
+  without Kit: 0 in 0 objects of 3 classes
+  without Extra: 2 in 2 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Kit.Spot.X:FloatProperty@80=0000803F of='Vector' at=<Packed+50> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+    Packed#20
+      - BP_Packed_C.Kit.List[1].Spot.X:FloatProperty@0=0000803F at=<#10+4C> anchor=2 num=2 mask=0
+      - BP_Packed_C.Kit.List[1].Count:IntProperty@0=92100000 at=<#10+38> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@0=92100000 at=<#10+3C> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Extra:IntProperty@0=92100000 at=<#10+44> anchor=2 num=2
+  without Pouch: 2 in 2 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Kit.Spot.X:FloatProperty@80=0000803F of='Vector' at=<Packed+50> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1
+    Packed#20
+      - BP_Packed_C.Kit.List[1].Spot.X:FloatProperty@0=0000803F at=<#18+4C> anchor=2 num=2 mask=0
+      - BP_Packed_C.Kit.List[1].Count:IntProperty@0=92100000 at=<#18+38> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@0=92100000 at=<#18+3C> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Extra:IntProperty@0=92100000 at=<#18+44> anchor=2 num=2
+  without List[1].Pouch: 2 in 2 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Kit.Spot.X:FloatProperty@80=0000803F of='Vector' at=<Packed+50> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+    Packed#20
+      - BP_Packed_C.Kit.List[1].Spot.X:FloatProperty@0=0000803F at=<#26+4C> anchor=2 num=2 mask=0
+      - BP_Packed_C.Kit.List[1].Count:IntProperty@0=92100000 at=<#26+38> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Extra:IntProperty@0=92100000 at=<#26+44> anchor=2 num=2
+  without List[1].Extra: 2 in 2 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Kit.Spot.X:FloatProperty@80=0000803F of='Vector' at=<Packed+50> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+    Packed#20
+      - BP_Packed_C.Kit.List[1].Spot.X:FloatProperty@0=0000803F at=<#34+4C> anchor=2 num=2 mask=0
+      - BP_Packed_C.Kit.List[1].Count:IntProperty@0=92100000 at=<#34+38> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@0=92100000 at=<#34+3C> anchor=2 num=2 mask=0
+  without List[1].Spot: 1 in 1 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Kit.Spot.X:FloatProperty@80=0000803F of='Vector' at=<Packed+50> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+  without List[1].Row[1].Pouch: 2 in 2 objects of 3 classes
+    Packed#20
+      - BP_Packed_C.Kit.Spot.X:FloatProperty@80=0000803F of='Vector' at=<Packed+50> anchor=1 mask=0
+      - BP_Packed_C.Kit.Count:IntProperty@56=92100000 of='Kit' at=<Packed+38> anchor=1 mask=0 BP_Packed_C.Kit.Pocket.Count:IntProperty@92=92100000 of='Pocket' at=<Packed+5C> anchor=1 mask=0 BP_Packed_C.Kit.Extra:IntProperty@96=92100000 of='Kit' at=<Packed+60> anchor=1 BP_Packed_C.Kit.Pouch.Count:IntProperty@104=92100000 of='Pocket' at=<Packed+68> anchor=1 mask=0
+    Packed#20
+      - BP_Packed_C.Kit.List[1].Spot.X:FloatProperty@0=0000803F at=<#50+4C> anchor=2 num=2 mask=0
+      - BP_Packed_C.Kit.List[1].Count:IntProperty@0=92100000 at=<#50+38> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@0=92100000 at=<#50+3C> anchor=2 num=2 mask=0 BP_Packed_C.Kit.List[1].Extra:IntProperty@0=92100000 at=<#50+44> anchor=2 num=2)~~" },
+    { "held.number",
+      R"~~(found 9 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#1+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#2+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#2+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#2+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#3+8> mask=0
+  one by one: found 9 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#1+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#2+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#2+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#2+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#3+8> mask=0)~~" },
+    { "held.number.again",
+      R"~~(
+  without Kit
+  then found 0 in 9 objects of 1 classes
+  without Extra
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#9+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#10+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#10+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#10+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#11+8> mask=0
+  without Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#17+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#18+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#18+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#18+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#19+8> mask=0
+  without List[1].Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#25+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#26+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#26+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#27+8> mask=0
+  without List[1].Extra
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#33+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#34+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#34+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#35+8> mask=0
+  without List[1].Spot
+  then found 9 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#41+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#42+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#42+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#42+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#43+8> mask=0
+  without List[1].Row[1].Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#49+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#50+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#50+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#50+44> num=2 anchor=2 stride=56 intra=12)~~" },
+    { "held.number.again.deep",
+      R"~~(
+  without Kit
+  then found 0 in 9 objects of 1 classes
+  without Extra
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#9+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#10+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#10+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#10+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#11+8> mask=0
+  without Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#17+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#18+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#18+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#18+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#19+8> mask=0
+  without List[1].Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#25+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#26+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#26+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#27+8> mask=0
+  without List[1].Extra
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#33+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#34+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#34+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#35+8> mask=0
+  without List[1].Spot
+  then found 9 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#41+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#42+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#42+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#42+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#43+8> mask=0
+  without List[1].Row[1].Pouch
+  then found 8 in 9 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#49+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#50+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#50+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#50+44> num=2 anchor=2 stride=56 intra=12)~~" },
+    { "held.number.deep",
+      R"~~(found 9 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#1+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#2+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#2+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#2+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#3+8> mask=0
+  one by one: found 9 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Pocket.Count:IntProperty@92 = 4242 at=<Packed+5C> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Extra:IntProperty@96 = 4242 at=<Packed+60> anchor=1 flag=4
+    Packed#20 BP_Packed_C.Kit.Pouch.Count:IntProperty@104 = 4242 at=<Packed+68> anchor=1 mask=0
+    Packed#20 BP_Packed_C.Kit.Numbers[1]:IntProperty@112 = 4242 at=<#1+4> num=2 anchor=2 stride=4
+    Packed#20 BP_Packed_C.Kit.List[1].Count:IntProperty@128 = 4242 at=<#2+38> num=2 anchor=2 stride=56 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Pouch.Count:IntProperty@128 = 4242 at=<#2+3C> num=2 anchor=2 stride=56 intra=4 mask=0
+    Packed#20 BP_Packed_C.Kit.List[1].Extra:IntProperty@128 = 4242 at=<#2+44> num=2 anchor=2 stride=56 intra=12
+    Packed#20 BP_Packed_C.Kit.List[1].Row[1].Pouch.Count:IntProperty@0 = 4242 at=<#3+8> mask=0)~~" },
+    { "held.snapshot",
+      R"~~(took 21 of 21
+    #20 BP_Packed_C Packed in  /Packed at=<Packed>
+        Life:IntProperty@48=64000000
+        Kit.Count:IntProperty@56=92100000
+        Kit.Spot.X:FloatProperty@80=0000803F
+        Kit.Spot.Y:FloatProperty@84=00000040
+        Kit.Spot.Z:FloatProperty@88=00004040
+        Kit.Pocket.Count:IntProperty@92=92100000
+        Kit.Extra:IntProperty@96=92100000
+        Kit.Pouch.Count:IntProperty@104=92100000
+        Kit.List[0] Count=0: Count:IntProperty@0=00000000
+        Kit.List[1] Count=4242: Count:IntProperty@0=92100000 Pouch.Count:IntProperty@0=92100000 Extra:IntProperty@0=92100000 Spot.X:FloatProperty@0=0000803F Spot.Y:FloatProperty@0=00000040 Spot.Z:FloatProperty@0=00004040
+        Kit.List[1].Row[1]: Pouch.Count:IntProperty@0=92100000
+  without what the kit may have: took 21 of 21
+    #20 BP_Packed_C Packed in  /Packed at=<Packed>
+        Life:IntProperty@48=64000000
+        Kit.Count:IntProperty@56=92100000
+        Kit.Spot.X:FloatProperty@80=0000803F
+        Kit.Spot.Y:FloatProperty@84=00000040
+        Kit.Spot.Z:FloatProperty@88=00004040
+        Kit.Pocket.Count:IntProperty@92=92100000
+        Kit.List[0] Count=0: Count:IntProperty@0=00000000
+        Kit.List[1] Count=4242: Count:IntProperty@0=92100000
+  without the kit: took 21 of 21
+    #20 BP_Packed_C Packed in  /Packed at=<Packed>
+        Life:IntProperty@48=64000000)~~" },
+    { "held.text",
+      R"~~(found 1 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  one by one: found 1 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0)~~" },
+    { "held.text.again",
+      R"~~(
+  without Kit
+  then found 0 in 1 objects of 1 classes
+  without Extra
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without List[1].Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without List[1].Extra
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without List[1].Spot
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without List[1].Row[1].Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0)~~" },
+    { "held.text.again.deep",
+      R"~~(
+  without Kit
+  then found 0 in 1 objects of 1 classes
+  without Extra
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without List[1].Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without List[1].Extra
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without List[1].Spot
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  without List[1].Row[1].Pouch
+  then found 1 in 1 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0)~~" },
+    { "held.text.deep",
+      R"~~(found 1 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0
+  one by one: found 1 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Title:StrProperty@64 = 4242 at=<Packed+40> anchor=1 mask=0)~~" },
+    { "held.vector",
+      R"~~(found 2 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#2+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  one by one: found 2 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#2+4C> num=2 anchor=2 stride=56 intra=20 width=12)~~" },
+    { "held.vector.again",
+      R"~~(
+  without Kit
+  then found 0 in 2 objects of 1 classes
+  without Extra
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#10+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  without Pouch
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#18+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  without List[1].Pouch
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#26+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  without List[1].Extra
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#34+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  without List[1].Spot
+  then found 1 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+  without List[1].Row[1].Pouch
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#50+4C> num=2 anchor=2 stride=56 intra=20 width=12)~~" },
+    { "held.vector.again.deep",
+      R"~~(
+  without Kit
+  then found 0 in 2 objects of 1 classes
+  without Extra
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#10+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  without Pouch
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#18+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  without List[1].Pouch
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#26+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  without List[1].Extra
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#34+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  without List[1].Spot
+  then found 1 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+  without List[1].Row[1].Pouch
+  then found 2 in 2 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#50+4C> num=2 anchor=2 stride=56 intra=20 width=12)~~" },
+    { "held.vector.deep",
+      R"~~(found 2 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#2+4C> num=2 anchor=2 stride=56 intra=20 width=12
+  one by one: found 2 in 5 objects of 1 classes
+    Packed#20 BP_Packed_C.Kit.Spot:StructProperty@80 = 1, 2, 3 at=<Packed+50> anchor=1 mask=0 width=12
+    Packed#20 BP_Packed_C.Kit.List[1].Spot:StructProperty@128 = 1, 2, 3 at=<#2+4C> num=2 anchor=2 stride=56 intra=20 width=12)~~" },
     { "holes.deep-only.map-from-struct",
       R"~~(found 1 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Known.Key[2].Inner:IntProperty@0 = 4242 at=<#1+48> mask=0)~~" },
@@ -5820,6 +6463,25 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(took 21 of 21
   said 1)~~" },
     { "snapshot.everything",
+      R"~~(took 21 of 21
+    #20 BP_Vault_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+        Outer.Middle.Other:DoubleProperty@64=0000000000000000
+        Outer.Middle.Inner:IntProperty@72=92100000
+        Maybe:IntProperty@80=92100000
+        Items[0]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Items[1]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=92100000
+        Items[2]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Parts[0] Inner=0: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Parts[2] Inner=4242: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=92100000
+        Stock[0] Inner=0: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Stock[2] Inner=4242: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=92100000
+        Known.Key[0] Inner=0: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Known.Key[2] Inner=4242: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=92100000
+        Slots[1].Held[0]: :IntProperty@0=00000000
+        Slots[1].Held[1]: :IntProperty@0=00000000
+        Slots[1].Held[2]: :IntProperty@0=92100000)~~" },
+    { "snapshot.everything [U]",
       R"~~(took 21 of 21
     #20 BP_Vault_C Vault in  /Vault at=<Vault>
         Direct:IntProperty@48=92100000

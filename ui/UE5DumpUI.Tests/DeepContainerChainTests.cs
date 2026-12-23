@@ -267,6 +267,37 @@ public class DeepContainerChainTests
         Assert.Equal((want, at), (vm.SelectedField?.Name, vm.SelectedField?.Offset ?? -1));
     }
 
+    // [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23] A value in a struct an object may have: the row of the optional
+    // while it is a member of it, the value's own row past a container. BP_Bag_C { TOptional<FKit> Kit; TArray<FItem>
+    // Items }, FKit { int32 Count; TArray<int32> Numbers }, FItem { TOptional<FKit> Pouch }.
+    [Theory]
+    [InlineData("Kit.Count", 0x20, "Kit", 0x20)]
+    [InlineData("Kit.Numbers[1]", 0x28, "[1]", 4)]
+    [InlineData("Items[1].Pouch.Count", 0x60, "Count", 0)]
+    public async Task GoToAValueInAnOptionalStruct_SelectsItsRow(string path, int offset, string want, int at)
+    {
+        static LiveFieldValue Kit(string name, int off, string data) => new()
+        { Name = name, TypeName = "OptionalProperty", Offset = off, Size = 32, StructTypeName = "Kit", StructClassAddr = "0x5300", StructDataAddr = data };
+        var dump = new MapStub();
+        void At(string addr, string cls, params LiveFieldValue[] f) => dump.RegisterStruct(addr, new InstanceWalkResult { Address = addr, Name = cls, ClassName = cls, Fields = f.ToList() });
+        LiveFieldValue Numbers(string data) => new()
+        {
+            Name = "Numbers", TypeName = "ArrayProperty", Offset = 8, Size = 16, ArrayCount = 2, ArrayInnerType = "IntProperty", ArrayElemSize = 4,
+            ArrayDataAddr = data, ArrayElements = new() { new() { Index = 0, Value = "1" }, new() { Index = 1, Value = "2" } },
+        };
+        At(SaveAddr, "BP_Bag_C", Kit("Kit", 0x20, "0x10020"), new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", Offset = 0x60, Size = 16, ArrayCount = 2, ArrayInnerType = "StructProperty", ArrayStructType = "Item",
+            ArrayStructClassAddr = "0x5400", ArrayElemSize = 32, ArrayDataAddr = "0x20000", ArrayElements = new() { new() { Index = 0 }, new() { Index = 1 } },
+        });
+        At("0x10020", "Kit", new LiveFieldValue { Name = "Count", TypeName = "IntProperty", Offset = 0, Size = 4 }, Numbers("0x40000"));
+        At("0x20020", "Item", Kit("Pouch", 0, "0x20020C"));
+        At("0x20020C", "Kit", new LiveFieldValue { Name = "Count", TypeName = "IntProperty", Offset = 0, Size = 4 }, Numbers("0x50000"));
+        var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+        await vm.NavigateToInstanceFieldAsync(SaveAddr, offset, path);
+        Assert.Equal((want, at), (vm.SelectedField?.Name, vm.SelectedField?.Offset ?? -1));
+    }
+
     // --- LiveWalkerViewModel.BuildContainerDrillPath ---
 
     [Fact]

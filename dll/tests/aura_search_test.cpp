@@ -2101,6 +2101,101 @@ static void Next() {
     });
 }
 
+// ── what a struct holds that an object may have ────────────────────────────────────────────────────────────
+// [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]
+
+// Two optionals of one struct, one set and one not, with the same in both; and the bytes that say what is there.
+struct Kits { uintptr_t obj = 0; std::vector<std::pair<const char*, uintptr_t>> flags; };
+static Kits Packed() {
+    const uintptr_t vec = Triple<float>("Vector"), pocket = Struct("Pocket", 4, 4, { P("IntProperty", "Count", 0, 4) });
+    const auto maybe = [](const char* name, int32_t off, int32_t size, uintptr_t in) { return P("OptionalProperty", name, off, size, in); };
+    const auto pouch = [&](const char* name, int32_t off) { return maybe(name, off, 8, P("StructProperty", name, 0, 4, pocket)); };
+    const auto extra = [&](const char* name, int32_t off) { return maybe(name, off, 8, P("IntProperty", name, 0, 4)); };
+    const uintptr_t deep = Struct("Deep", 8, 4, { pouch("Pouch", 0) });
+    const uintptr_t item = Struct("Item", 0x38, 8, { P("IntProperty", "Count", 0, 4), pouch("Pouch", 4), extra("Extra", 12), maybe("Spot", 0x14, 16, P("StructProperty", "Spot", 0, 12, vec)), P("ArrayProperty", "Row", 0x28, 16, P("StructProperty", "Row", 0, 8, deep)) });
+    const uintptr_t bit = Bits(P("BoolProperty", "Ready", 4, 1), 1, 0, 4, 4);
+    const uintptr_t kit = Struct("Kit", 0x60, 8, { P("IntProperty", "Count", 0, 4), bit, P("StrProperty", "Title", 8, 16), P("StructProperty", "Spot", 0x18, 12, vec), P("StructProperty", "Pocket", 0x24, 4, pocket),
+        extra("Extra", 0x28), pouch("Pouch", 0x30), P("ArrayProperty", "Numbers", 0x38, 16, P("IntProperty", "Numbers", 0, 4)), P("ArrayProperty", "List", 0x48, 16, P("StructProperty", "List", 0, 0x38, item)) });
+    const auto of = [&](const char* name, int32_t off) { return maybe(name, off, 0x68, P("StructProperty", name, 0, 0x60, kit)); };
+    const uintptr_t o = Obj(Class("BP_Packed_C", 0x110, { P("IntProperty", "Life", 0x30, 4), of("Kit", 0x38), of("Gone", 0xA0) }), "Packed", 0, 0x110);
+    Kits k;
+    k.obj = o;
+    const auto on = [&](const char* name, uintptr_t at) { B(at)[0] = 1; k.flags.push_back({ name, at }); };
+    Put<int32_t>(o + 0x30, 100);
+    for (const bool set : { true, false }) {
+        const uintptr_t s = o + (set ? 0x38 : 0xA0), numbers = Data(8), list = Data(0x70), row = Data(16);
+        for (const uintptr_t at : { s, s + 0x24, s + 0x28, s + 0x30, numbers + 4, list + 0x38, list + 0x3C, list + 0x44, row + 8, list + 4, list + 12, row }) Put<int32_t>(at, 4242);
+        B(s)[4] = 4;
+        Wide(s + 8, L"4242");
+        for (const uintptr_t at : { s + 0x18, list + 0x38 + 0x14, list + 0x14 }) Three(1.0f, 2.0f, 3.0f)(at);
+        Head(s + 0x38, numbers, 2, 2); Head(s + 0x48, list, 2, 2); Head(list + 0x38 + 0x28, row, 2, 2);
+        if (!set) { for (const uintptr_t at : { s + 0x2C, s + 0x34, list + 0x38 + 8, list + 0x38 + 0x10, list + 0x38 + 0x20, row + 12 }) B(at)[0] = 1; continue; }
+        on("Kit", s + 0x60); on("Extra", s + 0x2C); on("Pouch", s + 0x34);
+        on("List[1].Pouch", list + 0x38 + 8); on("List[1].Extra", list + 0x38 + 0x10); on("List[1].Spot", list + 0x38 + 0x20); on("List[1].Row[1].Pouch", row + 12);
+    }
+    Slot(20, o, 0);
+    return k;
+}
+static void Held() {
+    blk("HELD: values of a struct an object may have");
+    for (const auto& [what, dt, text] : { std::tuple<const char*, DataType, const char*>{ "number", DataType::Int32, "4242" }, { "any", DataType::NumericAll, "4242" }, { "text", DataType::FString, "4242" }, { "flag", DataType::Bool, "1" }, { "vector", DataType::FVector, "1,2,3" } })
+        for (const bool deep : { false, true }) {
+            Row(std::string("held.") + what + (deep ? ".deep" : ""), F, [&] {
+                Packed();
+                Search q; q.dt = dt; q.text = text; q.deep = deep;
+                std::string s = Found(q);
+                q.batch = false;
+                return s + "\n  one by one: " + Found(q);
+            });
+            Row(std::string("held.") + what + ".again" + (deep ? ".deep" : ""), F, [&] {   // each let go in turn
+                std::string s;
+                for (size_t i = 0; i < 7; ++i) {
+                    const Kits k = Packed();
+                    Search q; q.dt = dt; q.text = text; q.deep = deep;
+                    auto r = Look(q);
+                    B(k.flags[i].second)[0] = 0;
+                    q.st = ScanType::Unchanged;
+                    s += std::string("\n  without ") + k.flags[i].first + Again(r, q);
+                }
+                return s;
+            });
+        }
+    for (const bool deep : { false, true })
+        Row(std::string("held.group") + (deep ? ".deep" : ""), F, [&] {
+            std::string s;
+            for (size_t i = 0; i < 7; ++i) {
+                const Kits k = Packed();
+                Group q{ { { deep ? "1" : "100", "" }, { "4242", "" } } }; q.deep = deep; q.perSlot = 64;   // an element is a group of its own
+                auto r = Seek(q);
+                if (i == 0) s = Shown(r);
+                B(k.flags[i].second)[0] = 0;
+                const auto st = Aura::RefineGroupCandidates(Slots({ { "", "", ScanType::Unchanged }, { "", "", ScanType::Unchanged } }), r.candidates, r.descriptors, r.instances);
+                r.stats.scannedObjects = st.scannedObjects; r.perSlotCapHit = false;
+                s += std::string("\n  without ") + k.flags[i].first + ": " + Shown(r);
+            }
+            return s;
+        });
+    // Three of a kind, the middle one not set; and one whose unset state only its own type can tell.
+    Row("held.fixed-array", F, [] {
+        const uintptr_t pocket = Struct("Pocket", 4, 4, { P("IntProperty", "Count", 0, 4) });
+        const uintptr_t o = Obj(Class("BP_Row_C", 0x60, { Many(P("OptionalProperty", "Slots", 0x30, 8, P("StructProperty", "Slots", 0, 4, pocket)), 3), P("OptionalProperty", "Own", 0x50, 4, P("StructProperty", "Own", 0, 4, pocket)) }), "Row");
+        for (int i = 0; i < 3; ++i) { Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i) * 8, 4242 + i / 2); B(o)[0x34 + i * 8] = i != 1; }
+        Put<int32_t>(o + 0x50, 4242); B(o)[0x54] = 1;
+        Slot(20, o, 0);
+        std::string s;
+        for (const bool deep : { false, true }) { Search q; q.st = ScanType::Between; q.text = "4242"; q.text2 = "4243"; q.deep = deep; s += "\n  " + Found(q); }
+        return s + "\n  together: " + Together({ { { "4242", "" }, { "4243", "" } } }) + "\n  " + Taken();
+    });
+    Row("held.snapshot", F, [] {
+        const Kits k = Packed();
+        std::string s = Taken();
+        for (const auto& f : k.flags) if (std::string(f.first) != "Kit") B(f.second)[0] = 0;
+        s += "\n  without what the kit may have: " + Taken();
+        B(k.flags[0].second)[0] = 0;
+        return s + "\n  without the kit: " + Taken();
+    });
+}
+
 // ── a value looked at again ───────────────────────────────────────────────────────────────────────────────────
 
 static void Refined() {
@@ -3086,7 +3181,7 @@ static void Layouts() {
 
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References }, { "containers", Containers }, { "addresses", Addresses },
-                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "names", Names }, { "picks", PicksOf }, { "classes", Classes }, { "functions", Functions }, { "groups", Groups }, { "next", Next }, { "refined", Refined }, { "threads", Threads }, { "layouts", Layouts }, { "items", Items } };
+                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "names", Names }, { "picks", PicksOf }, { "classes", Classes }, { "functions", Functions }, { "groups", Groups }, { "next", Next }, { "held", Held }, { "refined", Refined }, { "threads", Threads }, { "layouts", Layouts }, { "items", Items } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");
