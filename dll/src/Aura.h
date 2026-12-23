@@ -828,9 +828,9 @@ struct PropertyMatch {
     std::string definingClassName;     // Class where the FProperty is first declared
     uintptr_t   definingClassAddr = 0; // Address of that class
     std::string definingClassPath;     // Full path of the defining class (for game-vs-engine UI hint)
-    int32_t     inheritedByCount = 0;  // Number of OTHER classes (excludes defining)
-                                       // that inherit this field. 0 means
-                                       // the property is unique to this class.
+    int32_t     inheritedByCount = 0;  // Number of OTHER classes searched (excludes defining,
+                                       // which a game-only search may not visit) that inherit
+                                       // this field. 0 means it is unique to this class.
 
     // === Internal preview-resolution helper (not serialised) ===
     //

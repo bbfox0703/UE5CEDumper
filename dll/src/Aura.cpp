@@ -5966,7 +5966,7 @@ PropertySearchResult SearchProperties(
                 // This class inherits a field we've already emitted.
                 // Bump the inheritedByCount on the existing match.
                 auto& existing = result.results[dedupIt->second];
-                existing.inheritedByCount++;
+                if (obj != definingAddr) existing.inheritedByCount++;
                 // Update preview-source if THIS subclass is more derived
                 // (bigger PropertiesSize) than the previous best -- bias
                 // toward leaf classes that actually have live instances.
@@ -6014,7 +6014,7 @@ PropertySearchResult SearchProperties(
             match.definingClassName = definingName;
             match.definingClassAddr = definingAddr;
             match.definingClassPath = definingPath;
-            match.inheritedByCount  = 0;  // bumps as we encounter inheritors below
+            match.inheritedByCount  = definingAddr == obj ? 0 : 1;  // [INHERIT-COUNT-GAME-ONLY-2026-12-23]
             // Preview metadata (read from any class -- the defining
             // class CDO would be most "canonical" but the iterated
             // class's preview is still valid since the field is
@@ -6084,7 +6084,7 @@ PropertySearchResult SearchProperties(
                 DedupKey dk{ definingAddr, lf.path, lf.rootFieldOffset };
                 auto dedupIt = dedupIndex.find(dk);
                 if (dedupIt != dedupIndex.end()) {
-                    result.results[dedupIt->second].inheritedByCount++;
+                    if (obj != definingAddr) result.results[dedupIt->second].inheritedByCount++;
                     continue;
                 }
 
@@ -6109,7 +6109,7 @@ PropertySearchResult SearchProperties(
                 match.definingClassName = definingName;
                 match.definingClassAddr = definingAddr;
                 match.definingClassPath = definingPath;
-                match.inheritedByCount  = 0;
+                match.inheritedByCount  = definingAddr == obj ? 0 : 1;
                 match.fieldAddr      = lf.leafFieldAddr;  // leaf FProperty* (xref key)
                 match.boolFieldMask  = lf.boolMask;
                 match.isNested       = true;
@@ -6474,7 +6474,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
                 auto dedupIt = s.dedup.find(dk);
                 if (dedupIt != s.dedup.end()) {
                     auto& existing = s.result.results[dedupIt->second];
-                    existing.inheritedByCount++;
+                    if (obj != definingAddr) existing.inheritedByCount++;
                     if (ci.PropertiesSize > existing.previewPropertiesSize) {
                         existing.previewClassAddr      = obj;
                         existing.previewPropertiesSize = ci.PropertiesSize;
@@ -6507,7 +6507,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
                 match.definingClassName = definingName;
                 match.definingClassAddr = definingAddr;
                 match.definingClassPath = definingPath;
-                match.inheritedByCount  = 0;
+                match.inheritedByCount  = definingAddr == obj ? 0 : 1;
                 match.fieldAddr      = field.Address;
                 match.propertyFlags  = field.PropertyFlags;
                 match.boolFieldMask  = field.boolFieldMask;
@@ -6551,7 +6551,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
     for (const auto& r : out) totalMatches += static_cast<int>(r.results.size());
     Sein::Info("PIPE:search", "SearchPropertiesBatch: %d queries -> %d total matches from %d classes (scanned %d objects)",
                  static_cast<int>(queries.size()), totalMatches,
-                 scannedClasses, count);
+                 scannedClasses, walked);
     return out;
 }
 
