@@ -1093,6 +1093,12 @@ noticed and what no check reached. The first round over files already called don
 - **Leave the checks that wait on the clock out of the round** (`dll_core_test quick`): it runs the program thousands of times.
 - **A test that compares a scanner with the plainest loop there is, over every size, says more than its cases one by one**
   (SCANREGION); put the region's end against a page nobody may read, and one byte too far ends the run.
+- **Compare a whole reply, not the three fields you thought of.** `fern_pipe_test`, `ubel_walk_test`, `aura_search_test` and
+  `solitar_god_test` hold their wanted answers whole, in a header beside each (`fern_pipe_replies.h`, `*_rows.h`). After an
+  intended change: run the program with its variable (`FERN_PIPE_REPLIES`, `UBEL_WALK_ROWS`, `AURA_SEARCH_ROWS`,
+  `SOLITAR_GOD_ROWS`) naming a file in `out/`, READ the difference, copy it over the header, rebuild. A row accepted without
+  reading it pins the fault. An address or a time in a row must be made the same in every run first.
+- **Two programs that reach one file see different halves of it.** Count as unreached only what neither reaches.
 
 ## 2. Audit agents — raw finder output is about half wrong
 
