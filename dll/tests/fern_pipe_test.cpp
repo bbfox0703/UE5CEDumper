@@ -361,21 +361,29 @@ InvokeOwnerScope::~InvokeOwnerScope() { t_owner = m_prevOwner; t_ifFree = m_prev
 
 // ── the fakes: the gameplay modules ─────────────────────────────────────────────────────────────────────────────
 
+// How much of a field's place is known: 0 all of it, 1 not resolved, 2 no owner, 3 no offset, 4 the offset is 0.
+static int g_half = 0;
+template <class I> static I Halved(I i) {
+    if (g_half == 1) i.resolved = false;
+    if (g_half == 2) i.ownerAddr = 0;
+    if (g_half >= 3) i.fieldOffset = g_half == 3 ? -1 : 0;
+    return i;
+}
 namespace Laufen {
 static KnobInfo Knob(int32_t k) {
     KnobInfo i;
     i.resolved = true; i.current = 600 + k; i.base = 300 + k; i.multiplier = 2; i.active = On("knob" + std::to_string(k));
     i.ownerAddr = 0x1000 + k; i.fieldOffset = 0x20 + k; i.fieldName = "Knob" + std::to_string(k);
-    return i;
+    return Halved(i);
 }
 static GravDirInfo Dir() {
     GravDirInfo g;
     g.resolved = true; g.x = 1; g.y = 2; g.z = 3; g.active = On("gravdir");
     g.ownerAddr = 0x1010; g.fieldOffset = 0x30; g.fieldName = "GravityDirection";
-    return g;
+    return Halved(g);
 }
 int32_t GetSnapshot(Snapshot& out) {
-    out.hasCmc = true; out.cmcAddr = 0xCC;
+    out.hasCmc = g_half != 1; out.cmcAddr = g_half == 2 ? 0 : 0xCC;
     for (int k = 0; k < KNOB_COUNT; ++k) out.knobs[k] = Knob(k);
     out.gravDir = Dir();
     return g_rc;
@@ -395,7 +403,7 @@ static DilationInfo Dil(int32_t t) {
     DilationInfo d;
     d.resolved = true; d.current = 0.5 + t; d.base = 1; d.value = 0.25; d.active = On("time" + std::to_string(t));
     d.ownerAddr = 0x2000 + t; d.fieldOffset = 0x40 + t; d.fieldName = "Dilation" + std::to_string(t);
-    return d;
+    return Halved(d);
 }
 int32_t GetSnapshot(Snapshot& out) { out.dils[0] = Dil(0); out.dils[1] = Dil(1); return g_rc; }
 int32_t GetDilation(int32_t t, DilationInfo& out) { out = Dil(t); return 0; }
@@ -411,7 +419,7 @@ int32_t AddForce(const char* cls, const char* field, int32_t kind, double value)
     if (g_rc < 0) return g_rc;
     ForcedFieldInfo f;
     f.className = cls; f.fieldName = field; f.kind = kind; f.value = value; f.held = g_heldCount;
-    f.poolTruncated = true; f.templatesSkipped = 4; f.sampleOwner = 0x3000; f.sampleOffset = 0x50;
+    f.poolTruncated = true; f.templatesSkipped = 4; f.sampleOwner = g_half == 2 ? 0 : 0x3000; f.sampleOffset = g_half >= 3 ? 3 - g_half + (g_half == 3 ? -1 : 1) : 0x50;
     std::lock_guard<std::mutex> lk(g_forceMu);
     for (auto& was : g_forced)
         if (was.className == f.className && was.fieldName == f.fieldName) { was = f; return g_heldCount; }
@@ -446,7 +454,7 @@ int32_t SetSpeed(double v) { Call("fly speed %g", v); g_flySpeed = v; return 0; 
 int32_t SetPreset(int32_t p) { if (p < 0 || p > 2) return -1; Call("fly preset %d", p); g_flyPreset = p; return p; }
 int32_t SetNoclip(bool on) { Call("fly noclip %d", on ? 1 : 0); SetOn("noclip", on); return 0; }
 int32_t GetStatus(FlyStatus& s) {
-    s.code = g_rc; s.active = On("fly"); s.noclip = On("noclip"); s.hasCmc = true; s.cmcAddr = 0xCC; s.preset = g_flyPreset;
+    s.code = g_rc; s.active = On("fly"); s.noclip = On("noclip"); s.hasCmc = g_half != 1; s.cmcAddr = g_half == 2 ? 0 : 0xCC; s.preset = g_flyPreset;
     s.speed = g_flySpeed; s.modeResolved = true; s.currentMode = 5; s.collision = 0;
     return g_rc;
 }
@@ -501,6 +509,8 @@ int32_t GetPoseAndMovement(Pose& p, char* map, int32_t cap, uint8_t* source, Mov
     if (g_resolved) {
         mv.LocOwnerAddr = 0x72; mv.LocFieldOffset = 0x10; mv.RotOwnerAddr = 0x73; mv.RotFieldOffset = 0x11;
         mv.VelOwnerAddr = 0x74; mv.VelFieldOffset = 0x12; mv.AccOwnerAddr = 0x75; mv.AccFieldOffset = 0x13;
+        if (g_half == 2) mv.LocOwnerAddr = mv.RotOwnerAddr = mv.VelOwnerAddr = mv.AccOwnerAddr = 0;
+        if (g_half >= 3) mv.LocFieldOffset = mv.RotFieldOffset = mv.VelFieldOffset = mv.AccFieldOffset = g_half == 3 ? -1 : 0;
     }
     return g_rc;
 }
@@ -518,6 +528,7 @@ int32_t GetTrainerOffsets(TrainerOffsets& t) {
 int32_t GetPov(Pov& v) {
     v.Cam = P(20); v.Fov = 90; v.HasPawn = g_hasPawn; v.Pawn = P(30); v.Source = g_resolved ? 1 : 0;
     if (g_resolved) { v.CamOwnerAddr = 0x81; v.CamLocFieldOffset = 0x21; v.CamRotFieldOffset = 0x22; v.CamFovFieldOffset = 0x23; }
+    if (g_half >= 3) v.CamLocFieldOffset = v.CamRotFieldOffset = v.CamFovFieldOffset = g_half == 3 ? -1 : 0;
     return g_rc;
 }
 int32_t SaveMarker(int32_t s) { Call("save %d", s); return g_rc; }
@@ -574,7 +585,7 @@ uintptr_t FxSweepWorld() { Call("sweep gworld"); if (g_inSweep) g_inSweep(); ret
 bool FxValidate(uint32_t v) { Call("validate %u", v); DynOff::bOffsetsProbeRan = true; return g_validateOk; }
 uintptr_t FxGEngine(EnginePointers& e) {
     Call("gengine");
-    if (g_gengine) { e.GEngine = g_gengine; e.gengineMethod = "aob"; e.gengineAobPos = 5; e.gengineAobLen = 9; }
+    if (g_gengine) { e.GEngine = g_gengine; e.gengineMethod = "found"; e.genginePatternId = "GENG_9"; e.gengineScanAddr = 0xA9; e.gengineAob = "48 8B"; e.gengineExport = "GEngine"; e.gengineAobPos = 5; e.gengineAobLen = 9; }
     return g_gengine;
 }
 }  // namespace Genau
@@ -694,7 +705,7 @@ static void Fresh() {
     for (const auto& [hold, owner] : Voll::Holds().Snapshot()) Voll::Holds().SetOwner(hold, 0);
     g_rc = 0; g_camera = 0; g_cameraOffAnswer = 0; g_cameraPendingBy = 0; g_cameraJoinedBy = 0; g_cameraOutstanding = false;
     g_peOffset = 0x260; g_hookActive = true; g_hookInstalls = true; g_hasOriginal = true; g_sinceFire = 10; g_outstanding.clear(); g_dropped = 0;
-    g_heldCount = 3; g_forceState = 0; g_throwText.clear(); g_throwOdd = false; g_parentRel = false; g_landingKnown = true;
+    g_heldCount = 3; g_forceState = 0; g_half = 0; g_throwText.clear(); g_throwOdd = false; g_parentRel = false; g_landingKnown = true;
     g_moves = true; g_resolved = true; g_hasPawn = true; g_marker = {}; g_initHeld = false; g_climb = {}; g_replace = {};
     g_sweepGObjects = 0; g_sweepGWorld = 0; g_sweepMany.clear(); g_validateOk = true; g_gengine = 0; g_hints = {};
     g_saveOk = true; g_scanOk = true; g_pidUnreadable = false; g_blocker = 0; g_ifFreeBlocker = 0;
@@ -4802,6 +4813,290 @@ static void Rolls() {
     renew();
 }
 
+static void Perks() {
+    blk("PERK: whole replies: the gameplay commands, watches, and the scans' own");
+    Play();
+    Client a(8001);
+    // Each command's reply under its own name, when it does what it was asked and when it cannot.
+    struct Asked { const char* cmd; json args; };
+    const std::vector<Asked> asked = {
+        { "set_god_mode", { { "enable", true } } }, { "get_god_mode", {} }, { "get_protect_state", {} }, { "set_foreground_lock", { { "enable", true } } }, { "get_foreground_lock", {} },
+        { "set_movement_multiplier", { { "knob", "gravity" }, { "multiplier", 2 } } }, { "get_movement_params", {} }, { "reset_movement", { { "knob", "gravity" } } },
+        { "set_gravity_direction", { { "x", 1 }, { "y", 2 }, { "z", 3 } } }, { "reset_gravity_direction", {} },
+        { "set_time_dilation", { { "target", "pawn" }, { "value", 0.25 } } }, { "get_time_state", {} }, { "reset_time_dilation", { { "target", "pawn" } } },
+        { "force_field", { { "class_name", "C" }, { "field_name", "F" }, { "on", true } } }, { "get_forced_fields", {} }, { "reset_field", { { "class_name", "C" }, { "field_name", "F" } } }, { "reset_all_fields", {} },
+        { "find_stealth_meter", {} }, { "fly_set", { { "enable", true } } }, { "fly_get_state", {} }, { "fly_set", { { "preset", 1 } } }, { "seethrough_set", { { "enable", true } } }, { "seethrough_get_state", {} },
+        { "seethrough_set", { { "enable", false } } },
+        { "teleport_get_pose", {} }, { "teleport_get_pov", {} }, { "teleport_save_marker", { { "slot", 1 } } }, { "teleport_recall_marker", { { "slot", 1 } } }, { "teleport_recall_marker", { { "x", 1 }, { "y", 2 }, { "z", 3 } } },
+        { "teleport_to_cursor", {} }, { "teleport_get_markers", {} }, { "teleport_recall_last", {} }, { "teleport_clear_marker", { { "slot", 1 } } }, { "teleport_relative", { { "distance", 1 } } },
+        { "set_mouse_cursor", { { "show", true } } }, { "get_mouse_cursor", {} }, { "get_trainer_offsets", {} },
+        { "set_debug_camera", { { "enable", true } } }, { "get_debug_camera_state", {} }, { "get_holds", {} },
+    };
+    auto all = [&] {
+        json out = { { "ok", true } };
+        int i = 0;
+        for (const Asked& q : asked) {
+            char name[64];
+            snprintf(name, sizeof name, "%02d %s", i++, q.cmd);
+            out[name] = Body(a.Ask(q.cmd, q.args.is_null() ? json::object() : q.args));
+        }
+        return out;
+    };
+    g_marker.Valid = true;
+    g_marker.P = { 1, 2, 3, 4, 5, 6 };
+    snprintf(g_marker.MapName, sizeof g_marker.MapName, "MapC");
+    g_marker.ParentRelative = false;
+    whole("PERK.01 each command, done", all());
+    g_rc = -3;
+    whole("PERK.02 ...and not", all());
+    g_rc = 0;
+    g_parentRel = true; g_moves = g_resolved = g_hasPawn = g_landingKnown = false; g_marker.Valid = false; g_heldCount = 0;
+    whole("PERK.03 ...with nothing found", all());
+    g_parentRel = false; g_moves = g_resolved = g_hasPawn = g_landingKnown = true; g_heldCount = 3;
+
+    // An Extra Scan, step by step.
+    Play();
+    Client b(8001);
+    auto steps = [&](std::initializer_list<const char*> cmds) {
+        json out = { { "ok", true } };
+        int i = 0;
+        for (const char* cmd : cmds) {
+            json r = Body(b.Ask(cmd));
+            if (strcmp(cmd, "rescan") == 0) waitFor([&] { return !Get(b.Ask("rescan_status"), "/running", true); }, 3000);
+            for (const char* k : { "build_number", "build_git", "build_hash", "build_time", "module_base", "module_name", "pid", "process_creation_time", "load_mode" }) if (r.contains(k)) r[k] = "own";
+            out[std::to_string(i++) + " " + cmd] = r;
+        }
+        return out;
+    };
+    whole("PERK.10 no Extra Scan yet", steps({ "rescan_status", "scan_status" }));
+    g_cachedGObjects = 0; g_cachedGWorld = 0; g_cachedGNames = 0x99;
+    g_sweepGObjects = 0xDD00;
+    g_gengine = 0xEE00;
+    whole("PERK.11 GObjects and GWorld sought", steps({ "rescan", "rescan_status", "apply_rescan", "rescan_status" }));
+    Play();
+    Client d(8001);
+    auto ask = [&](const char* cmd) { json r = Body(d.Ask(cmd)); if (strcmp(cmd, "rescan") == 0) waitFor([&] { return !Get(d.Ask("rescan_status"), "/running", true); }, 3000); return r; };
+    g_cachedGObjects = 0xBAD0; g_cachedGNames = 0x99;
+    g_sweepMany = { 0xC1, 0xC2, 0xC3 };
+    g_replace.outcome = Genau::ReplaceOutcome::Replaced;
+    g_replace.scored = 2;
+    json seen = { { "ok", true } };
+    seen["1 rescan"] = ask("rescan"); seen["2 status"] = ask("rescan_status"); seen["3 apply"] = ask("apply_rescan");
+    whole("PERK.12 a GObjects replaced", seen);
+}
+
+static void Rims() {
+    blk("RIM: what is known only in part, and the last value each limit takes");
+    Game& g = Play();
+    Client c(8001);
+    const std::vector<uintptr_t> was = g.all;
+    const auto names = g.at;
+    auto renew = [&] { g.objects.Fill(g.all); Aura::InitWithExtendedLayout(g.objects.Addr(), 24); };
+
+    // A field's place is told whole or not at all; its first byte is a place.
+    json all = { { "ok", true } };
+    for (int half : { 1, 2, 3, 4 }) {
+        g_half = half;
+        for (const auto& [cmd, args] : std::vector<std::pair<const char*, json>>{
+                 { "get_movement_params", json::object() }, { "set_movement_multiplier", { { "knob", "jump" }, { "multiplier", 2 } } }, { "set_gravity_direction", { { "x", 1 } } },
+                 { "get_time_state", json::object() }, { "force_field", { { "class_name", "C" }, { "field_name", "F" }, { "on", true } } }, { "get_forced_fields", json::object() },
+                 { "fly_get_state", json::object() }, { "teleport_get_pose", json::object() }, { "teleport_get_pov", json::object() } })
+            all[std::to_string(half) + " " + cmd] = Body(c.Ask(cmd, args));
+    }
+    g_half = 0;
+    whole("RIM.01 a place known only in part", all);
+
+    // The player, reached from the world: the bits that keep the pawn from harm.
+    {
+        const uintptr_t engine = g["/Script/Engine"], object = g["Object"];
+        const uintptr_t cController = g.Add("PlayerController", Class("PlayerController", g["Actor"], Props({ { "ObjectProperty", "Pawn", 0x40, 8 } }), 0x48, engine));
+        const uintptr_t cPlayer = g.Add("LocalPlayer", Class("LocalPlayer", object, Props({ { "ObjectProperty", "PlayerController", 0x30, 8 } }), 0x38, engine));
+        const uintptr_t cInstance = g.Add("GameInstance", Class("GameInstance", object, Props({ { "ArrayProperty", "LocalPlayers", 0x30, 16 } }), 0x40, engine));
+        PutP(g_field["LocalPlayers"], DynOff::FARRAYPROP_INNER, Props({ { "ObjectProperty", "LocalPlayersItem", 0, 8 } }));
+        const uintptr_t cStage = g.Add("StageWorld", Class("StageWorld", g["World"], Props({ { "ObjectProperty", "OwningGameInstance", 0x40, 8 } }), 0x48, engine));
+        const uintptr_t cPawn = g.Add("BP_Pawn_C", Class("BP_Pawn_C", g["Actor"], Props({ { "BoolProperty", "bCanBeDamaged", 0x40, 1 }, { "BoolProperty", "bInvincible", 0x42, 1 },
+                                                                                             { "BoolProperty", "bWet", 0x43, 1 }, { "IntProperty", "GodModeCount", 0x44, 4 } }), 0x48, g["/Game/Hero"]));
+        const uint8_t damaged[4] = { 1, 1, 0x08, 0x08 }, native[4] = { 1, 0, 1, 0xFF };
+        memcpy(B(g_field["bCanBeDamaged"]) + DynOff::FBOOLPROP_FIELDSIZE, damaged, 4);
+        for (const char* f : { "bInvincible", "bWet" }) memcpy(B(g_field[f]) + DynOff::FBOOLPROP_FIELDSIZE, native, 4);
+        const uintptr_t pawn = g.Add("Pawn0", Obj(cPawn, "Pawn0", g["PersistentLevel"])), pc = g.Add("PC0", Obj(cController, "PC0", g["PersistentLevel"]));
+        const uintptr_t player = g.Add("LP0", Obj(cPlayer, "LP0")), inst = g.Add("GI0", Obj(cInstance, "GI0")), stage = g.Add("Stage", Obj(cStage, "Stage", g["/Game/Map"]));
+        static uintptr_t players[1];
+        players[0] = player;
+        PutP(pc, 0x40, pawn); PutP(player, 0x30, pc); PutArray(inst, 0x30, reinterpret_cast<uintptr_t>(players), 1); PutP(stage, 0x40, inst);
+        renew();
+        static uintptr_t slot;
+        slot = stage;
+        const uintptr_t before = g_cachedGWorld;
+        g_cachedGWorld = reinterpret_cast<uintptr_t>(&slot);
+        whole("RIM.02 the bits that keep the pawn from harm, where a table can write them", { { "ok", true }, { "god_bits", c.Ask("get_trainer_offsets")["god_bits"] } });
+        g_cachedGWorld = before;
+        g.all = was; g.at = names;
+        renew();
+    }
+
+    // Memory: 65536 bytes is the most one read gives.
+    uint8_t* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x11000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    const std::string at = Hex(reinterpret_cast<uintptr_t>(page));
+    page[65535] = 0x7E;
+    json r = c.Ask("read_mem", { { "addr", at }, { "size", 65536 } });
+    check("RIM.03 the most one read gives", Str(r, "/bytes").size() == 131072 && Str(r, "/bytes").substr(131070) == "7E", r.dump().substr(0, 80));
+    r = c.Ask("watch", { { "addr", at }, { "size", 65536 }, { "interval_ms", 51 } });
+    check("RIM.04 ...and one watch, at the interval that was asked", Get(r, "/interval_ms", 0) == 51, r.dump());
+    waitFor([&] { c.events.clear(); c.Ask("get_god_mode"); return c.events.size() == 1; }, 2000);
+    check("RIM.05 what it sends says when", !c.events.empty() && Str(c.events[0], "/bytes").size() == 131072 && Get(c.events[0], "/timestamp", 0ll) > 1700000000000ll);
+    c.Ask("unwatch", { { "addr", at } });
+    // Memory that goes while it is watched: nothing is sent until it is back.
+    c.Ask("watch", { { "addr", at }, { "size", 4 }, { "interval_ms", 50 } });
+    DWORD old = 0;
+    VirtualProtect(page, 0x1000, PAGE_NOACCESS, &old);
+    Sleep(80);
+    c.Ask("get_god_mode");
+    c.events.clear();
+    Sleep(160);
+    c.Ask("get_god_mode");
+    const size_t gone = c.events.size();
+    VirtualProtect(page, 0x1000, PAGE_READWRITE, &old);
+    check("RIM.06 memory that is gone sends nothing, and is watched again when it is back",
+          gone == 0 && waitFor([&] { c.Ask("get_god_mode"); return !c.events.empty(); }, 2000), std::to_string(gone));
+    c.Ask("unwatch", { { "addr", at } });
+    VirtualFree(page, 0, MEM_RELEASE);
+    r = c.Ask("write_mem", { { "addr", Hex(g["Hero0"] + 0x40) }, { "bytes", "0A" }, { "expect", "" } });
+    whole("RIM.07 a write that expects nothing at all", Body(r));
+
+    // A value scan's rounding and its other settings.
+    auto scan = [&](json args) {
+        const json b = c.Ask("begin_value_scan", args);
+        if (Has(b, "session_id")) c.Ask("end_value_scan", { { "session_id", b["session_id"] } });
+        return b;
+    };
+    PutF(g["Hero0"], 0x30, 41.6f);
+    PutF(g["Hero1"], 0x30, 41.2f);
+    for (const auto& [mode, n] : std::vector<std::pair<const char*, int>>{ { "Round", 1 }, { "Ceil", 2 }, { "Trunc", 0 }, { "Sideways", 1 } }) {
+        r = scan({ { "data_type", "Float" }, { "value", "42" }, { "rounding_mode", mode } });
+        check("RIM.08 41.6 and 41.2 looked for as 42, as the game may show them", Get(r, "/total", -1) == n, std::string(mode) + Body(r).dump());
+    }
+    PutF(g["Hero0"], 0x30, 100.0f);
+    PutF(g["Hero1"], 0x30, 101.0f);
+    for (int ms : { -5, 0, 999, 1000, 300000, 300001 })
+        check("RIM.09 a time limit out of its range is brought into it", Ok(scan({ { "data_type", "Int32" }, { "value", "10" }, { "deadline_ms", ms } })), std::to_string(ms));
+    for (int size : { -1, 0, 1 })
+        whole(("RIM.10 a first page of " + std::to_string(size)).c_str(), scan({ { "data_type", "Int32" }, { "value", "9" }, { "scan_type", "Bigger" }, { "page_size", size } }));
+
+    // Calls.
+    const std::string h1 = Hex(g["Hero1"]);
+    g_ifFreeBlocker = 0; g_blocker = (8002ull << 1) | 0;
+    g_invokeRc = Stark::kInvokeHeldByOther;
+    whole("RIM.20 a call another client's is in front of", Body(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" } })));
+    g_invokeRc = 0; g_blocker = 0;
+    whole("RIM.21 a call, whole", Body(c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "GiveGold" }, { "params_hex", "05" } })));
+    Forget();
+    c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" } });
+    const size_t quiet = Logged("is not static and the object is a");
+    c.Ask("invoke_function", { { "instance_addr", Hex(g["Default__BP_Hero_C"]) }, { "func_name", "GiveGold" } });
+    check("RIM.22 the log warns of a call on a class default, and of no other", quiet == 0 && Logged("is not static and the object is a class_default") == 1);
+    {
+        const uintptr_t part = g.Add("Part", Obj(g["ActorComponent"], "Part", g["Default__BP_Hero_C"]));
+        renew();
+        whole("RIM.23 a call on a part of a class default names whose", Body(c.Ask("invoke_function", { { "instance_addr", Hex(part) }, { "func_name", "EventGraph" } })));
+        g.all = was; g.at = names;
+        renew();
+    }
+    // The last place a string fits, and its text is never read back as a result.
+    std::string narrow;
+    int cut = 0;
+    static wchar_t out[] = L"Out";
+    g_onInvoke = [&](uint8_t* p, uint32_t n) {
+        if (!p || n != 32) return;
+        uintptr_t d = 0;
+        memcpy(&d, p + 16, 8);
+        narrow = d ? reinterpret_cast<const char*>(d) : "";
+        if (narrow.size() != 3 && narrow.size() != 14) ++cut;
+        const uintptr_t o = reinterpret_cast<uintptr_t>(out);
+        const int32_t len = 4;
+        memcpy(p, &o, 8); memcpy(p + 8, &len, 4); memcpy(p + 12, &len, 4);
+    };
+    json call = { { "instance_addr", h1 }, { "func_name", "Rename" }, { "str_params", { { { "off", 16 }, { "text", "Sir" }, { "wide", false } } } } };
+    r = c.Ask("invoke_function", call);
+    check("RIM.24 the last place a string fits; what was sent is not told back as a result", narrow == "Sir" && !Has(r, "str_results"), Body(r).dump());
+    for (int i = 0; i < 40; ++i) {   // a block used before holds what was in it: each text ends itself
+        call["str_params"][0]["text"] = i % 2 ? "Sir" : "Sir Lancelot.x";
+        c.Ask("invoke_function", call);
+    }
+    check("RIM.25 a text ends where it ends", cut == 0, std::to_string(cut));
+    call["str_params"][0]["text"] = "";
+    r = c.Ask("invoke_function", call);
+    check("RIM.26 an empty one is one", narrow.empty() && Ok(r));
+    g_onInvoke = nullptr;
+    {
+        Client bg;
+        const json grant = bg.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "background", true }, { "grant", true } });
+        check("RIM.27 a grant that names no function is for none", Get(grant, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT, grant.dump());
+    }
+
+    // An Extra Scan for GWorld: the objects are there, the world is not.
+    auto rescan = [&] { const json s = Body(c.Ask("rescan")); waitFor([&] { return !Get(c.Ask("rescan_status"), "/running", true); }, 3000); return s; };
+    const uintptr_t world = g_cachedGWorld;
+    g_cachedGObjects = g.objects.Addr(); g_cachedGNames = 0x99;
+    json w = { { "ok", true } };
+    w["1 nothing to look for"] = rescan();
+    g_cachedGWorld = 0;
+    w["2 not there"] = rescan();
+    w["3 status"] = Body(c.Ask("rescan_status"));
+    g_sweepGWorld = 0xAB00;
+    json during;
+    std::atomic<bool> hold{true};
+    g_inSweep = [&] { while (hold && !Tot::Requested()) Sleep(1); };
+    const json begun = Body(c.Ask("rescan"));
+    waitFor([] { return Called("sweep gworld") >= 2; }, 2000);
+    w["4 at work"] = Body(c.Ask("rescan_status"));
+    hold = false;
+    waitFor([&] { return !Get(c.Ask("rescan_status"), "/running", true); }, 3000);
+    g_inSweep = nullptr;
+    w["5 found"] = Body(c.Ask("rescan_status"));
+    DynOff::bOffsetsProbeRan = true;
+    g_gengine = 0xEE00;
+    w["6 applied"] = Body(c.Ask("apply_rescan"));
+    whole("RIM.30 a world looked for", w);
+    check("RIM.31 the world and GEngine are the session's; the offsets were probed before", g_cachedGWorld == 0xAB00 && std::string(g_cachedGWorldMethod) == "instance_scan" && Called("validate 504") == 0
+          && g_cachedGEngine == 0xEE00 && std::string(g_cachedGEngineMethod) == "found" && std::string(g_cachedGEnginePatternId) == "GENG_9" && g_cachedGEngineScanAddr == 0xA9
+          && std::string(g_cachedGEngineAob) == "48 8B" && g_cachedGEngineAobPos == 5 && g_cachedGEngineAobLen == 9 && std::string(g_cachedGEngineExport) == "GEngine" && Called("gworld check apply_rescan") == 0, Joined());
+    whole("RIM.32 applied again, there is nothing left", Body(c.Ask("apply_rescan")));
+    g_cachedGWorld = 0; g_gengine = 0;
+    g_inSweep = [] { throw std::runtime_error("sweep"); };
+    rescan();
+    g_inSweep = nullptr;
+    whole("RIM.33 one that failed says so, and what it did not finish is unknown", Body(c.Ask("rescan_status")));
+    // The list was empty and now is not: the world is checked, and the enum names are looked for again.
+    g_cachedGWorld = world; g_cachedGObjects = 0; g_cachedGEngine = 0xEE00;
+    g_sweepGObjects = g.objects.Addr();
+    DynOff::bOffsetsProbeRan = false;
+    g_validateOk = false;
+    rescan();
+    Forget();
+    r = c.Ask("apply_rescan");
+    check("RIM.34 GObjects found: the world is checked too", Str(r, "/gobjects_outcome") == "filled" && Get(r, "/gworld_recovered", false) == (Get(r, "/object_count", 0) > 0)
+          && Called("validate 504") == 1 && Called("gengine") == 0 && !g_cachedIsLowConfidence && Logged("ValidateAndFixOffsets returned false") == 1, Body(r).dump() + Joined());
+    check("RIM.35 ...and its objects are the ones there", Get(r, "/object_count", 0) == static_cast<int>(g.all.size()), std::to_string(Get(r, "/object_count", 0)));
+    DynOff::bUEnumNamesDetected = true;
+    renew();
+    g_cachedGWorld = world;
+
+    // A scan asked for by hand forgets the names read so far.
+    const uintptr_t hero = g["Hero2"];
+    c.Ask("get_object", { { "addr", Hex(hero) } });
+    const int32_t name = FName("Hero2");
+    char* text = reinterpret_cast<char*>(g_names[name] + 0x10);
+    text[0] = 'Z';
+    const std::string cached = Str(c.Ask("get_object", { { "addr", Hex(hero) } }), "/name");
+    c.Ask("trigger_scan");
+    waitFor([&] { return !Get(c.Ask("scan_status"), "/running", true); }, 3000);
+    const std::string fresh = Str(c.Ask("get_object", { { "addr", Hex(hero) } }), "/name");
+    text[0] = 'H';
+    Ubel::ClearNameCache();
+    check("RIM.36 a scan forgets the names that were read before it", fresh == "Zero2", cached + " " + fresh);
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("fern_pipe_test — the pipe server over real pipes\n");
@@ -4823,7 +5118,7 @@ int main(int argc, char** argv) {
         { "owners", Owners }, { "camera", Camera }, { "watches", Watches }, { "scans", Scans }, { "version", Version },
         { "state", State }, { "features", Features },
         { "objects", Objects }, { "classes", Classes }, { "properties", Properties }, { "memory", Memory }, { "instances", Instances },
-        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "hunts", Hunts }, { "facts", Facts }, { "rolls", Rolls }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
+        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "hunts", Hunts }, { "facts", Facts }, { "rolls", Rolls }, { "perks", Perks }, { "rims", Rims }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
     };
     for (const auto& [name, run] : blocks)
         if (argc < 2 || strcmp(argv[1], name) == 0) run();
