@@ -636,9 +636,8 @@ if(BUILD_DLL_TESTS)
     # MinHook dependency it has no business carrying.
     #
     # minhook is MANDATORY, not incidental: Grausam.cpp's SetForegroundLock has external
-    # linkage and references MH_Initialize / MH_StatusToString / MH_CreateHook /
-    # MH_EnableHook / MH_RemoveHook, so the TU does not link without it -- even though the
-    # test never installs a hook. Sein is satisfied by two stub definitions inside the test
+    # linkage and references MH_*, and the test installs its hooks for real, on stand-ins for
+    # the user32 exports. Sein is satisfied by stub definitions inside the test
     # TU rather than by compiling Sein.cpp, which would drag in the whole logging stack.
     add_executable(grausam_window_test
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/grausam_window_test.cpp
@@ -659,7 +658,7 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(grausam_window_test)
 
     # Grausam.cpp vets every hook through Falsch ([MH-TRAMPOLINE-PREFLIGHT]), so the TU needs Falsch.cpp, its
-    # Zydis and MinHook's hde64 header -- the real pre-flight, not a stub, though this test installs no hook.
+    # Zydis and MinHook's hde64 header -- the real pre-flight, not a stub.
     target_sources(grausam_window_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/Falsch.cpp)
     target_include_directories(grausam_window_test PRIVATE ${CMAKE_SOURCE_DIR}/vendor/minhook/src)
     target_link_libraries(grausam_window_test PRIVATE minhook Zydis user32)
