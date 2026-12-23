@@ -1073,6 +1073,15 @@ static void References() {
             return Pointing(g_hero) + "\n    out: " + Pointed(obj);
         });
     }
+    Row("references.odd-optionals", F, [&] {   // no telling whether these are set: a size that fits no layout, and none of a weak one's own
+        const uintptr_t held = Struct("Held", 8, 8, { P("ObjectProperty", "Item", 0, 8) });
+        const uintptr_t obj = Obj(Class("BP_Odd_C", 0xA0, { P("OptionalProperty", "Object", 0x30, 20, P("ObjectProperty", "Object", 0, 8)), P("OptionalProperty", "Weak", 0x48, 8, P("WeakObjectProperty", "Weak", 0, 8)),
+            P("OptionalProperty", "Face", 0x50, 16, P("InterfaceProperty", "Face", 0, 16)), P("OptionalProperty", "Struct", 0x60, 20, P("StructProperty", "Struct", 0, 8, held)), P("OptionalProperty", "Known", 0x78, 16, P("StructProperty", "Known", 0, 8, held)) }), "Odd");
+        for (const int32_t at : { 0x30, 0x50, 0x60, 0x78 }) { Put(obj + static_cast<uintptr_t>(at), g_hero); if (at != 0x50) B(obj)[at + 8] = 1; }
+        Weak(obj + 0x48, kHero, kHeroSerial);
+        Slot(20, obj, 0);
+        return Pointing(g_hero) + "\n    out: " + Pointed(obj);
+    });
     // A header that lost its data, or says there is none.
     for (const char* label : { "objects", "interfaces", "weaks", "softs", "delegates", "set", "map-key", "map-value", "structs", "set-of-structs", "map-of-structs" })
         Row(std::string("references.broken.") + label, F, [&] {

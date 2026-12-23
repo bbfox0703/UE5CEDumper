@@ -5510,6 +5510,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
     none: 0 of 0/0 objects, 0 with ties
     out of none: 0)~~" },
+    { "references.odd-optionals",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Odd#20 BP_Odd_C.Known.Item@120:ObjectProperty
+    out: 1
+    Known.Item@120:ObjectProperty -> <Hero>)~~" },
     { "references.out.every",
       R"~~(37
     Object@48:ObjectProperty -> <Hero>
