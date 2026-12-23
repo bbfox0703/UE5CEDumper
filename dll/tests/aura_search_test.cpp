@@ -776,6 +776,20 @@ static void Native() {
     Row("native.most", F, [&] { bare(0x600, 0x600); Search q; q.text = "0"; q.native = true; q.most = 3; return Found(q); });
     for (const DataType dt : { DataType::Bool, DataType::FString })
         Row(std::string("native.never.") + (dt == DataType::Bool ? "bool" : "string"), F, [&] { const uintptr_t o = bare(0x60, 0x100); B(o)[0x30] = 1; Search q; q.dt = dt; q.text = "1"; q.native = true; return Found(q); });
+    // Bytes that make the number only together with the property behind them: 0x34..0x35 are nobody's, 0x36 has a name.
+    for (const char* where : { "object", "array" })
+        Row(std::string("native.into-the-next.") + where, F, [&] {
+            const std::string w = where;
+            const auto fields = [](int32_t from) { return std::vector<uintptr_t>{ P("Int16Property", "Next", from + 6, 2) }; };
+            const uintptr_t data = Data(32), cls = w == "array" ? Class("BP_Edge_C", 0x40, { P("ArrayProperty", "List", 0x30, 16, P("StructProperty", "List", 0, 8, Struct("Pair", 8, 4, fields(0)))) }) : Class("BP_Edge_C", 0x38, fields(0x30)), obj = Obj(cls, "Edge");
+            const uintptr_t at = w == "array" ? data : obj + 0x30;
+            if (w == "array") Head(obj + 0x30, data, 1, 1);
+            Put<int32_t>(at, 11); Put<int32_t>(at + 4, 0x00020005);
+            Slot(20, obj, 0);
+            std::string s;
+            for (const DataType dt : { DataType::Int32, DataType::NumericNoByte }) for (const char* text : { "131077", "5" }) { Search q; q.dt = dt; q.text = text; q.native = true; q.deep = true; s += "\n " + std::string(text) + ": " + Found(q); }
+            return s;
+        });
     // An element with one property and a value beside it, and one with nothing but the value.
     for (const char* where : { "array", "set", "map" }) for (const bool named : { true, false }) for (const DataType dt : { DataType::Int32, DataType::NumericNoByte })
         Row(std::string("native.in-") + where + (named ? ".beside" : ".alone") + (dt == DataType::Int32 ? "" : ".any"), F, [&] {
@@ -1784,6 +1798,16 @@ static void Groups() {
         std::string s;
         for (const auto& w : { std::vector<Wish>{ { "100", "" }, { "41", "" } }, { { "41", "" }, { "12.5", "" } }, { { "41", "" }, { "12", "13", ScanType::Between } }, { { "40", "", ScanType::Bigger }, { "100", "" } } }) for (const bool native : { true, false }) { Group q{ w }; q.native = native; s += "\n  " + Together(q); }
         return s;
+    });
+    Row("groups.native.into-the-next", F, [&] {
+        const uintptr_t obj = Obj(Class("BP_Edge_C", 0x38, { P("Int16Property", "Next", 0x36, 2) }), "Edge");
+        Put<int32_t>(obj + 0x30, 11); Put<int32_t>(obj + 0x34, 0x00020005);
+        Slot(20, obj, 0);
+        Group q{ { { "11", "" }, { "131077", "" } } };
+        q.native = true;
+        std::string s = Together(q);
+        q.wishes[1].text = "5";
+        return s + "\n   " + Together(q);
     });
     Row("groups.native.many", F, [&] {   // 64 of an object
         const uintptr_t o = Obj(Class("BP_Bare_C", 0x400), "Bare", 0, 0x400);

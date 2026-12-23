@@ -1768,6 +1768,12 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       - BP_Half_C.Life:IntProperty@48=64000000 at=<Half+30> anchor=1 mask=0 BP_Half_C.<raw@0x3C>:Int64Property@60=0000000029000000 of='nobody' at=<Half+3C> anchor=1 native guess='Int64' BP_Half_C.<raw@0x3C>:UInt64Property@60=0000000029000000 of='nobody' at=<Half+3C> anchor=1 native guess='UInt64' BP_Half_C.<raw@0x40>:Int16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='Int16' BP_Half_C.<raw@0x40>:UInt16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='UInt16' BP_Half_C.<raw@0x40>:IntProperty@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='Int32' BP_Half_C.<raw@0x40>:UInt32Property@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt32' BP_Half_C.<raw@0x40>:Int64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='Int64' BP_Half_C.<raw@0x40>:UInt64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt64' BP_Half_C.<raw@0x44>:Int64Property@68=0000000000004841 of='nobody' at=<Half+44> anchor=1 native guess='Int64' BP_Half_C.<raw@0x44>:UInt64Property@68=0000000000004841 of='nobody' at=<Half+44> anchor=1 native guess='UInt64' BP_Half_C.<raw@0x44>:DoubleProperty@68=0000000000004841 of='nobody' at=<Half+44> anchor=1 native guess='Double' BP_Half_C.<raw@0x48>:IntProperty@72=00004841 of='nobody' at=<Half+48> anchor=1 native guess='Int32' BP_Half_C.<raw@0x48>:UInt32Property@72=00004841 of='nobody' at=<Half+48> anchor=1 native guess='UInt32' BP_Half_C.<raw@0x48>:Int64Property@72=0000484100000000 of='nobody' at=<Half+48> anchor=1 native guess='Int64' BP_Half_C.<raw@0x48>:UInt64Property@72=0000484100000000 of='nobody' at=<Half+48> anchor=1 native guess='UInt64'
       - BP_Half_C.Life:IntProperty@48=64000000 at=<Half+30> anchor=1 mask=0
   0 in 5 objects of 3 classes)~~" },
+    { "groups.native.into-the-next",
+      R"~~(0 in 5 objects of 3 classes
+   1 in 5 objects of 3 classes
+    Edge#20
+      - BP_Edge_C.<raw@0x30>:Int16Property@48=0B00 of='nobody' at=<Edge+30> anchor=1 native guess='Int16' BP_Edge_C.<raw@0x30>:UInt16Property@48=0B00 of='nobody' at=<Edge+30> anchor=1 native guess='UInt16' BP_Edge_C.<raw@0x30>:IntProperty@48=0B000000 of='nobody' at=<Edge+30> anchor=1 native guess='Int32' BP_Edge_C.<raw@0x30>:UInt32Property@48=0B000000 of='nobody' at=<Edge+30> anchor=1 native guess='UInt32'
+      - BP_Edge_C.<raw@0x34>:Int16Property@52=0500 of='nobody' at=<Edge+34> anchor=1 native guess='Int16' BP_Edge_C.<raw@0x34>:UInt16Property@52=0500 of='nobody' at=<Edge+34> anchor=1 native guess='UInt16')~~" },
     { "groups.native.many",
       R"~~(1 with 64)~~" },
     { "groups.owned",
@@ -2302,6 +2308,22 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+3C> native guess='UInt16'
     Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+3C> native guess='Int32'
     Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+3C> native guess='UInt32')~~" },
+    { "native.into-the-next.array",
+      R"~~(
+ 131077: found 0 in 5 objects of 3 classes
+ 5: found 0 in 5 objects of 3 classes
+ 131077: found 0 in 5 objects of 3 classes
+ 5: found 2 in 5 objects of 3 classes
+    Edge#20 BP_Edge_C.List[0].<raw@0x4>:Int16Property@0 = 5 of='nobody' at=<#1+4> native guess='Int16'
+    Edge#20 BP_Edge_C.List[0].<raw@0x4>:UInt16Property@0 = 5 of='nobody' at=<#1+4> native guess='UInt16')~~" },
+    { "native.into-the-next.object",
+      R"~~(
+ 131077: found 0 in 5 objects of 3 classes
+ 5: found 0 in 5 objects of 3 classes
+ 131077: found 0 in 5 objects of 3 classes
+ 5: found 2 in 5 objects of 3 classes
+    Edge#20 BP_Edge_C.<raw@0x34>:Int16Property@52 = 5 of='nobody' at=<Edge+34> native guess='Int16'
+    Edge#20 BP_Edge_C.<raw@0x34>:UInt16Property@52 = 5 of='nobody' at=<Edge+34> native guess='UInt16')~~" },
     { "native.many",
       R"~~(472)~~" },
     { "native.most",
