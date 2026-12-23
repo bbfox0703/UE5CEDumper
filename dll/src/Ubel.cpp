@@ -2363,15 +2363,17 @@ static void ReadFuncFlagsAndParams(uintptr_t funcAddr, FunctionInfo& fi) {
                                           DynOff::bUseFProperty, DynOff::bPropsSizeLicensee);
 
     if (decided > 0) {
-        Macht::ReadSafe<uint32_t>(funcAddr + decided, funcFlags);
+        fi.flagsRead = Macht::ReadSafe<uint32_t>(funcAddr + decided, funcFlags);
         funcFlagsOff = decided;
     } else if (Macht::ReadSafe<uint32_t>(funcAddr + primary, funcFlags) && funcFlags != 0) {
+        fi.flagsRead = true;
         funcFlagsOff = primary;
     } else {
         // Fallback: try all known offsets (skip primary, already tried).
         for (int tryOff : DynOff::FUNCTIONFLAGS_SWEEP) {
             if (tryOff == primary) continue;
             if (Macht::ReadSafe<uint32_t>(funcAddr + tryOff, funcFlags) && funcFlags != 0) {
+                fi.flagsRead = true;
                 funcFlagsOff = tryOff;
                 break;
             }

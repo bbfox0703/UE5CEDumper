@@ -6935,7 +6935,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     ptrMask = parsed;
                 }
                 else if (v.is_number_unsigned()) ptrMask = v.get<uint64_t>();
-                else if (v.is_number_integer())  ptrMask = static_cast<uint64_t>(v.get<int64_t>());
+                else return Renge::MakeError(id, "Invalid ptr_mask_bits (need hex, optional 0x prefix): " + v.dump()).dump();
             }
 
             Aura::SetPackedConsts(alignBits, ptrMask, force, serialOff);
@@ -7565,7 +7565,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (directCall)
                     why = "was asked with direct_call, which runs off the game thread: a background client's invoke "
                           "runs only on it";
-                else if (!resolved)
+                else if (!resolved || !fi.flagsRead)
                     why = "has flags that could not be read, so it could be a network RPC";
                 else
                     why = Voll::InvokeRefusedForBackground(fi.name.empty() ? funcName : fi.name, fi.functionFlags,
