@@ -120,6 +120,10 @@ std::atomic<bool> g_initInProgress{false};
 
 // ── harness ──────────────────────────────────────────────────────────
 
+// Code the scanner can find: it looks only in executable sections of a module.
+#pragma section(".fxcode", read, execute)
+__declspec(allocate(".fxcode")) static uint8_t g_callFollowCode[0x600] = { 0xCC };
+
 static int g_pass = 0, g_fail = 0;
 static void check(const char* label, bool cond, const char* got = nullptr) {
     if (cond) { ++g_pass; }
@@ -843,6 +847,47 @@ int main(int argc, char** argv) {
             // address, because its own log line says partial results MUST NOT be published.
             check("cancelled: and returns no address", got == 0);
         }
+    }
+
+    // A pattern that finds a CALL: the function called holds the reference. Several places match it, and the first need
+    // not call the right function.
+    {
+        blk("CALLFOLLOW - every function the matches call is looked into, once");
+        // In an executable section of this image, which is where the scan looks.
+        uint8_t* code = g_callFollowCode;
+        DWORD old = 0;
+        check("CALLFOLLOW fixture: the code can be written", VirtualProtect(code, sizeof g_callFollowCode, PAGE_EXECUTE_READWRITE, &old) != 0);
+        std::memset(code, 0xCC, sizeof g_callFollowCode);
+        auto at = [&](size_t off, std::initializer_list<int> bytes) { for (int b : bytes) code[off++] = static_cast<uint8_t>(b); };
+        auto rel = [&](size_t field, const void* target) {
+            const int32_t d = static_cast<int32_t>(static_cast<const uint8_t*>(target) - (code + field + 4));
+            std::memcpy(code + field, &d, 4); };
+        auto site = [&](size_t off, size_t callee) {
+            at(off, { 0x41, 0xB8, 0x5A, 0xA5, 0x3C, 0xC3, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0xC6, 0x44, 0x24 });
+            rel(off + 12, code + callee); };
+        auto lea = [&](size_t off, const void* target) { at(off, { 0x48, 0x8D, 0x0D, 0, 0, 0, 0, 0xC3 }); rel(off + 3, target); };
+        static uint64_t s_wrong, s_right;
+        static int s_asked;
+        site(0x00, 0x200); site(0x20, 0x200); site(0x40, 0x400);
+        lea(0x200, &s_wrong); lea(0x400, &s_right);
+        const AobSignature sig[] = { { "TEST_CALLFOLLOW", "41 B8 5A A5 3C C3 48 8D 4C 24 ?? E8 ?? ?? ?? ?? C6 44 24",
+                                       AobTarget::GObjects, AobResolve::CallFollow, 0, 0, 0, 0, 50, 11 } };
+        auto isRight = [](uintptr_t p) -> bool { ++s_asked; return p == reinterpret_cast<uintptr_t>(&s_right); };
+        Genau::ScanReport rep;
+        rep.targetName = "CALLFOLLOW";
+        ResetCancel();
+        s_asked = 0;
+        const uintptr_t got = Genau::ScanForTarget(sig, 1, isRight, rep, false, false);
+        check("CALLFOLLOW.01 the third match's function holds it", got == reinterpret_cast<uintptr_t>(&s_right)
+              && rep.scanAddr == reinterpret_cast<uintptr_t>(code + 0x40) && rep.winningId == sig[0].id);
+        check("CALLFOLLOW.02 every match is counted", rep.results.size() == 1 && rep.results[0].hitCount == 3 && rep.results[0].validated,
+              rep.results.empty() ? "none" : std::to_string(rep.results[0].hitCount).c_str());
+        check("CALLFOLLOW.03 a function two matches call is looked into once", s_asked == 2, std::to_string(s_asked).c_str());
+        std::memset(code, 0xCC, sizeof g_callFollowCode);
+        Genau::ScanReport none;
+        none.targetName = "CALLFOLLOW-none";
+        check("CALLFOLLOW.04 with no match there is no answer", Genau::ScanForTarget(sig, 1, isRight, none, false, false) == 0
+              && none.results.size() == 1 && none.results[0].hitCount == 0 && !none.results[0].validated);
     }
 
     // ── [A10-SCOPE-2026-08-24] IS THE RECYCLED-UClass* DEFECT REPRODUCIBLE AT ALL? ──

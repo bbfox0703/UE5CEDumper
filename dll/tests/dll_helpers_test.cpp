@@ -5928,6 +5928,122 @@ static void Test_Denken_TerminatesAndGuards() {
     // Null start / null reader -> not ok.
     auto r2 = Denken::Analyze(0, MakeReader(&ret));
     EXPECT("guard: null addr -> !ok", !r2.ok);
+    EXPECT("guard: no reader -> !ok", !Denken::Analyze(0x140000000ULL, Denken::MemReader()).ok);
+}
+
+// What is found as one line per offset, in order: "10:w1r0s4*" is a write of 4 bytes at +0x10 through a proven this.
+static std::string AccessText(const Denken::NativeAnalysisResult& r) {
+    std::vector<std::string> v;
+    for (const auto& a : r.accesses) {
+        char b[64];
+        std::snprintf(b, sizeof b, "%05X:w%dr%ds%d%s", a.offset, a.writeCount, a.occurrences - a.writeCount, a.accessSize, a.highConfidence ? "*" : "");
+        v.push_back(b);
+    }
+    std::sort(v.begin(), v.end());
+    std::string out;
+    for (const auto& s : v) out += (out.empty() ? "" : " ") + s;
+    return out;
+}
+
+// Code laid out by address, so a jump can be written as the place it goes to.
+struct Asm {
+    uintptr_t at;
+    std::vector<uint8_t> b;
+    Asm& op(std::initializer_list<int> bytes) { for (int x : bytes) b.push_back(static_cast<uint8_t>(x)); return *this; }
+    Asm& rel(int opcode, uintptr_t target) {
+        b.push_back(static_cast<uint8_t>(opcode));
+        const int32_t d = static_cast<int32_t>(target - (at + b.size() + 4));
+        for (int i = 0; i < 4; ++i) b.push_back(static_cast<uint8_t>(d >> (8 * i)));
+        return *this;
+    }
+};
+
+static void Test_Denken_WhatIsAField() {
+    constexpr uintptr_t B0 = 0x140000000ULL, B1 = 0x140010000ULL, B2 = 0x140020000ULL, B3 = 0x140030000ULL;
+    auto of = [](std::vector<DenkenRegion> regions) { return Denken::Analyze(regions[0].base, MakeReader(&regions)); };
+    auto text = [&](std::initializer_list<int> code) { return AccessText(of({ { B0, Asm{ B0, {} }.op(code).b } })); };
+
+    EXPECT_EQ_STR("field: with an index it is an element, not a field", text({ 0x8B, 0x44, 0x91, 0x10, 0xC3 }), "");       // mov eax,[rcx+rdx*4+10]
+    EXPECT_EQ_STR("field: with no displacement it is the object itself", text({ 0x8B, 0x01, 0xC3 }), "");                  // mov eax,[rcx]
+    EXPECT_EQ_STR("field: a global is not one", text({ 0x8B, 0x05, 0x10, 0, 0, 0, 0xC3 }), "");                              // mov eax,[rip+10]
+    EXPECT_EQ_STR("field: a fixed address is not one", text({ 0x8B, 0x04, 0x25, 0x10, 0, 0, 0, 0xC3 }), "");                 // mov eax,[10]
+    EXPECT_EQ_STR("field: a no-op names a place and uses none", text({ 0x0F, 0x1F, 0x40, 0x18, 0x0F, 0x1F, 0x80, 0x20, 0, 0, 0, 0xC3 }), "");
+    EXPECT_EQ_STR("field: before the object there is none", text({ 0x8B, 0x41, 0xF0, 0xC3 }), "");                         // mov eax,[rcx-10]
+    EXPECT_EQ_STR("field: the last place one can be", text({ 0x8B, 0x81, 0xFF, 0xFF, 0x01, 0, 0xC3 }), "1FFFF:w0r1s4*");
+    EXPECT_EQ_STR("field: ...and past it", text({ 0x8B, 0x81, 0, 0, 0x02, 0, 0xC3 }), "");
+    EXPECT_EQ_STR("field: its address taken has no size; the size comes from the use", text({ 0x48, 0x8D, 0x41, 0x18, 0x8A, 0x41, 0x18, 0xC3 }), "00018:w0r2s8*");
+    EXPECT_EQ_STR("field: add to it reads and writes", text({ 0x83, 0x41, 0x18, 0x01, 0xC3 }), "00018:w1r0s4*");
+    EXPECT_EQ_STR("field: the first size stands", text({ 0x8A, 0x41, 0x18, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r2s1*");
+    EXPECT_EQ_STR("field: once through this is enough", text({ 0x8B, 0x41, 0x18, 0x8B, 0x42, 0x18, 0xC3 }), "00018:w0r2s4*");
+    EXPECT_EQ_STR("field: after the return there is nothing", text({ 0xC3, 0x8B, 0x41, 0x18, 0xC3 }), "");
+    EXPECT_EQ_STR("field: a branch not taken goes on", text({ 0x74, 0x03, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r1s4*");
+    EXPECT_EQ_STR("field: bytes that are no code end it", text({ 0x8B, 0x41, 0x18, 0x06, 0x8B, 0x41, 0x20, 0xC3 }), "00018:w0r1s4*");
+
+    // Which registers hold this.
+    EXPECT_EQ_STR("this: half a register loaded is all of it lost", text({ 0x89, 0xD1, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r1s4");          // mov ecx,edx
+    EXPECT_EQ_STR("this: ...a copy of it kept", text({ 0x48, 0x89, 0xCB, 0x31, 0xC9, 0x8B, 0x43, 0x18, 0x8B, 0x41, 0x20, 0xC3 }),
+                  "00018:w0r1s4* 00020:w0r1s4");                                                                                          // mov rbx,rcx; xor ecx,ecx
+    EXPECT_EQ_STR("this: a store of it does not lose it", text({ 0x48, 0x89, 0x4A, 0x08, 0x8B, 0x41, 0x18, 0xC3 }), "00008:w1r0s8 00018:w0r1s4*");
+    EXPECT_EQ_STR("this: a compare does not lose it", text({ 0x48, 0x39, 0xC1, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r1s4*");
+    EXPECT_EQ_STR("this: moved onto itself", text({ 0x48, 0x89, 0xC9, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r1s4*");
+    EXPECT_EQ_STR("this: a call through a pointer loses what a call may change, and no more",
+                  text({ 0x48, 0x89, 0xCB, 0xFF, 0xD0, 0x8B, 0x43, 0x18, 0x8B, 0x41, 0x20, 0xC3 }), "00018:w0r1s4* 00020:w0r1s4");
+
+    // Where a thunk hands over.
+    const Asm impl = Asm{ B1, {} }.op({ 0x8B, 0x41, 0x40, 0xC3 });
+    auto r = of({ { B0, Asm{ B0, {} }.rel(0xE9, B1).b }, { B1, impl.b } });
+    EXPECT_EQ_STR("jump: a thunk that is one jump", AccessText(r), "00040:w0r1s4*");
+    EXPECT("jump: ...is the same function going on, not a call", r.callsFollowed == 0 && r.instrsDecoded == 3 && !r.budgetHit);
+    r = of({ { B0, Asm{ B0, {} }.op({ 0x31, 0xC9 }).rel(0xE9, B1).b }, { B1, impl.b } });
+    EXPECT_EQ_STR("jump: with something else handed over it ends there", AccessText(r), "");
+    EXPECT_EQ_STR("jump: through a pointer it ends there", text({ 0xFF, 0xE0, 0x8B, 0x41, 0x18, 0xC3 }), "");
+    EXPECT_EQ_STR("jump: to itself it ends there", text({ 0xEB, 0xFE, 0x8B, 0x41, 0x18, 0xC3 }), "");
+    r = of({ { B0, Asm{ B0, {} }.rel(0xE8, B1).op({ 0xC3 }).b }, { B1, Asm{ B1, {} }.op({ 0x8B, 0x41, 0x40 }).rel(0xE9, B2).b }, { B2, { 0x8B, 0x41, 0x50, 0xC3 } } });
+    EXPECT_EQ_STR("call: what it calls is followed once, not on", AccessText(r), "00040:w0r1s4*");
+    r = of({ { B0, Asm{ B0, {} }.rel(0xE8, B1).op({ 0xC3 }).b }, { B1, Asm{ B1, {} }.op({ 0x8B, 0x41, 0x40 }).rel(0xE8, B2).op({ 0xC3 }).b }, { B2, { 0x8B, 0x41, 0x50, 0xC3 } } });
+    EXPECT_EQ_STR("call: ...nor a call in it", AccessText(r), "00040:w0r1s4*");
+    EXPECT("call: ...and that is one", r.callsFollowed == 1);
+    r = of({ { B0, Asm{ B0, {} }.rel(0xE8, B3).op({ 0x8B, 0x41, 0x18, 0xC3 }).b } });
+    EXPECT_EQ_STR("call: into nothing readable, and on after it", AccessText(r), "00018:w0r1s4");
+
+    // Seven calls with this restored before each: six are followed.
+    Asm many{ B0, {} };
+    many.op({ 0x48, 0x89, 0xCB });
+    std::vector<DenkenRegion> seven(1);
+    for (int i = 0; i < 7; ++i) {
+        many.op({ 0x48, 0x89, 0xD9 }).rel(0xE8, B1 + i * 0x100);
+        seven.push_back({ B1 + i * 0x100, { 0x8B, 0x41, static_cast<uint8_t>(0x10 + i), 0xC3 } });
+    }
+    many.op({ 0xC3 });
+    seven[0] = { B0, many.b };
+    r = of(seven);
+    EXPECT_EQ_STR("call: six are followed", AccessText(r), "00010:w0r1s4* 00011:w0r1s4* 00012:w0r1s4* 00013:w0r1s4* 00014:w0r1s4* 00015:w0r1s4*");
+}
+
+static void Test_Denken_LongFunctions() {
+    constexpr uintptr_t B0 = 0x140000000ULL, B1 = 0x140100000ULL;
+    // `size` bytes of 7-byte no-ops, so an instruction lies across every window's edge, and then a read and a return.
+    auto body = [](size_t size, int field) {
+        std::vector<uint8_t> b;
+        while (b.size() < size) b.insert(b.end(), { 0x0F, 0x1F, 0x80, 0, 0, 0, 0 });
+        b.insert(b.end(), { 0x8B, 0x41, static_cast<uint8_t>(field), 0xC3 });
+        return b;
+    };
+    auto of = [](const std::vector<DenkenRegion>& regions) { return Denken::Analyze(regions[0].base, MakeReader(&regions)); };
+    auto r = of({ { B0, body(0x1200, 0x18) } });
+    EXPECT("long: a function past 4 KB is read to its end", FindAccess(r, 0x18) != nullptr);
+    EXPECT("long: ...and is not called partial", !r.budgetHit);
+    r = of({ { B0, body(0x3000, 0x18) } });
+    EXPECT("long: ...past three times that too", FindAccess(r, 0x18) != nullptr && !r.budgetHit);
+    r = of({ { B0, body(4100 * 7, 0x18) } });
+    EXPECT("long: one longer than is worth reading is cut, and said to be", FindAccess(r, 0x18) == nullptr && r.budgetHit && r.instrsDecoded == 4096);
+    // Two long callees and the rest of the thunk: the budget is all of them together.
+    Asm thunk{ B0, {} };
+    thunk.op({ 0x48, 0x89, 0xCB }).rel(0xE8, B1).op({ 0x48, 0x89, 0xD9 }).rel(0xE8, B1 + 0x10000).op({ 0x8B, 0x43, 0x20, 0xC3 });
+    r = of({ { B0, thunk.b }, { B1, body(4000 * 7, 0x18) }, { B1 + 0x10000, body(4095 * 7, 0x19) } });
+    EXPECT("long: the budget is for all that is followed", r.instrsDecoded == 8192 && r.budgetHit && FindAccess(r, 0x18) && !FindAccess(r, 0x20));
+    r = of({ { B0, { 0x0F, 0x1F, 0x80, 0, 0, 0, 0, 0x8B, 0x41 } } });
+    EXPECT("long: memory that ends inside an instruction ends the function", r.ok && r.instrsDecoded == 1 && !r.budgetHit && r.accesses.empty());
 }
 
 // ----- Lineal (UE5.7+ packed FUObjectItem reconstruction) ----------------
@@ -13503,6 +13619,7 @@ static void Test_Radar_TextPredicates() {
             EXPECT("text: nothing is in everything", is(st, "abc", "", cs) && is(st, "", "", cs));
             EXPECT("text: a longer one never is", !is(st, "abc", "abcd", cs) && !is(st, "abc", "zabc", cs) && !is(st, "", "a", cs));
         }
+    EXPECT("text: a part of it is not it", !is(ScanType::Exact, "abc", "abcd", false) && !is(ScanType::Exact, "abcd", "abc", false) && is(ScanType::Exact, "abc", "ABC", false));
     const double cur[3] = { 1, 2, 3 }, lo[3] = { 0, 0, 0 };
     EXPECT("vector: between with no upper bound", !CompareVectorPredicate(ScanType::Between, cur, lo, nullptr, RoundMode::Round));
     const uint8_t b[8] = { 5 };
@@ -14585,6 +14702,8 @@ int main() {
     RUN(Test_Denken_FollowedImplOutlivesItsAlias);
     RUN(Test_Denken_DoesNotFollowNonThisCall);
     RUN(Test_Denken_TerminatesAndGuards);
+    RUN(Test_Denken_WhatIsAField);
+    RUN(Test_Denken_LongFunctions);
     RUN(Test_Denken_KeepsWriteSites);
 
     // UE5.7+ packed FUObjectItem reconstruction (math-only; no live game exists)
