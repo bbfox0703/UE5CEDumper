@@ -11594,12 +11594,9 @@ full context + the re-derivation playbook is in [mindseye-fork-notes.md](mindsey
   UTF-16 payload) + let `ObfChainOk` corroborate on wide entries instead of aborting.
   *Parent: MindsEye GNames, dev-log 2026-07-19 (build 2238).*
 
-- **Process-lifetime caches that no rescan clears** — Effort: **S** · Risk: low.
-  (1), the fork's name-key table, is fixed (2026-12-23, `genau_scan_test` ENCRYPTED.04). Left: (2)
-  `Flamme::IsExperimentalEnabled()` caches its answer, so toggling the UI experimental switch after
-  the DLL is loaded has **no effect until re-inject** (arguably correct — but it is undocumented in
-  the UI and reads as a broken toggle): re-read on each query, or surface "re-inject required" next to
-  the toggle.
+- ✅ **Process-lifetime caches that no rescan clears** — done 2026-12-23, red then green (`genau_scan_test`
+  ENCRYPTED.02–04, `dll_core_test` EXPERIMENTAL.06): a new scan forgets the fork's name-key table and
+  reads the UI's experimental switch again, so switching it on needs a rescan and no re-inject.
   *Parent: MindsEye GNames, dev-log 2026-07-19 (build 2238).*
 
 - **`find_anchors.py` from the re-derivation playbook is not committed** — Effort: **S** · Risk: low.

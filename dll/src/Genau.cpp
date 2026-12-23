@@ -2500,6 +2500,7 @@ uintptr_t FindGNames(const char* hintPatternId) {
     g_namePayloadGap = 0;
     g_nameKeyTableCtx = 0;
     ForgetNameKeyTable();
+    Flamme::ForgetExperimentalSwitch();
 
     Sein::Info("SCAN:GNam", "FindGNames: Scanning for GNames (FNamePool / TNameEntryArray)...");
 
