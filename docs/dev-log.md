@@ -29,6 +29,18 @@ builds ≤696 in
 
 -----
 
+## 2026-12-23 (build 3821) — A search for a vector looks inside structs `[VECTOR-IN-STRUCT-NOT-SCANNED-2026-12-23]`
+
+- **Value Search for FVector or FRotator finds a vector wherever it finds a number**: inside a struct
+  (`Transform.Translation`), an array of structs (`Seen[1].Translation`) and, further in, an array or map inside those
+  (`Routes[1].Stops[1]`). Before, only a class's own vectors and arrays, sets and maps of vectors were looked at, and
+  nothing said so. "Deep (nested containers)" now counts for these two types as well. Next Scan follows such a hit, and a
+  jump from one selects the vector's row.
+- A broad search (`Bigger`, `Between`) returns more than it did, so it reaches the result limit sooner.
+- Still left out, as for numbers: a value inside an optional struct. `[OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]`
+- Tests: red then green in `aura_search_test`; five landing cases in `DeepContainerChainTests`. All 26 C++ programs pass (also under AddressSanitizer), and the C# suite (8,924 tests). On DumperTest (UE 5.4, Shipping) a search for any vector returned 5,389 values, 3,275 of them inside structs, each equal to what is in memory and none twice.
+  `dist\UE5DumpUI.exe` 67,110,400 bytes (64.0 MB, AOT).
+
 ## 2026-12-23 (build 3820) — Every value of a fixed-length array is found, shown and exported `[FIXED-ARRAY-PAST-FIRST-2026-12-23]`
 
 A member declared with a fixed number of values (`int32 Stats[4]`, `UObject* Slots[4]`) was handled as its first value alone.
