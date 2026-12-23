@@ -1457,6 +1457,37 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
   Y: 0 from 1/1 functions of 21
   touched: bytecode 20 bytes
       X:IntProperty instance x2)~~" },
+    { "functions.index",
+      R"~~(
+ 28 entries of 32 functions in 38 objects
+   +0 First
+   +8 Second
+   +8 Shares
+   +16 Third
+   at +0: 1 First
+   at +8: 2 Second
+   at +16: 1 Third
+   at +24: 0
+   at +32: 24 Common
+   at +40: 0
+ 28 entries of 0 functions in 0 objects
+   +0 First
+   +8 Second
+   +8 Shares
+   +16 Third
+   at +0: 1 First
+   at +8: 2 Second
+   at +16: 1 Third
+   at +24: 0
+   at +32: 24 Common
+   at +40: 0
+ 0 entries of 0 functions in 0 objects, cut short
+   at +0: 0
+   at +8: 0
+   at +16: 0
+   at +24: 0
+   at +32: 0
+   at +40: 0)~~" },
     { "functions.list",
       R"~~(3/3 from 3 classes of 27
       Actor :  (//Script/Engine/Actor) Destroy flags 1024, 0 parameters, 0 bytes, buffer 0
@@ -6331,6 +6362,9 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.Stock[2].Inner:DoubleProperty@0 = 42.25 at=<#2+50> mask=0
     Vault#20 BP_Vault_C.Known.Key[2].Inner:DoubleProperty@0 = 42.25 at=<#3+48> mask=0
     Vault#20 BP_Vault_C.Slots[1].Held[2]:DoubleProperty@0 = 42.25 at=<#5+10>)~~" },
+    { "values.fixed-array",
+      R"~~(found 1 in 5 objects of 3 classes
+    Row#20 BP_Row_C.Stats:IntProperty@48 = 4242 at=<Row+30> anchor=1 mask=0)~~" },
     { "values.float",
       R"~~(found 8 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 42.5 at=<Vault+30> anchor=1 mask=0
@@ -6461,6 +6495,22 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.Stock[2].Inner:Int8Property@0 = -42 at=<#2+50> mask=0
     Vault#20 BP_Vault_C.Known.Key[2].Inner:Int8Property@0 = -42 at=<#3+48> mask=0
     Vault#20 BP_Vault_C.Slots[1].Held[2]:Int8Property@0 = -42 at=<#5+2>)~~" },
+    { "values.many-fields",
+      R"~~(
+ 3998 ahead: found 2 in 5 objects of 1 classes
+    Many#20 BP_Many_C.Last:IntProperty@52 = 4242 at=<Many+34> anchor=1 mask=0
+    Many#20 BP_Many_C.List[0]:IntProperty@56 = 4242 at=<#1> num=1 anchor=2 stride=4
+ 3999 ahead: found 1 in 5 objects of 1 classes
+    Many#20 BP_Many_C.Last:IntProperty@52 = 4242 at=<Many+34> anchor=1 mask=0
+ 4000 ahead: found 0 in 5 objects of 1 classes)~~" },
+    { "values.many-fields.one-by-one",
+      R"~~(
+ 3998 ahead: found 2 in 5 objects of 1 classes
+    Many#20 BP_Many_C.Last:IntProperty@52 = 4242 at=<Many+34> anchor=1 mask=0
+    Many#20 BP_Many_C.List[0]:IntProperty@56 = 4242 at=<#1> num=1 anchor=2 stride=4
+ 3999 ahead: found 1 in 5 objects of 1 classes
+    Many#20 BP_Many_C.Last:IntProperty@52 = 4242 at=<Many+34> anchor=1 mask=0
+ 4000 ahead: found 0 in 5 objects of 1 classes)~~" },
     { "values.name",
       R"~~(found 8 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:NameProperty@48 = Sword at=<Vault+30> anchor=1 mask=0
@@ -6487,6 +6537,10 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.Stock[2].Inner:NameProperty@0 = Sword at=<#2+50> mask=0
     Vault#20 BP_Vault_C.Known.Key[2].Inner:NameProperty@0 = Sword at=<#3+48> mask=0
     Vault#20 BP_Vault_C.Slots[1].Held[2]:NameProperty@0 = Sword at=<#5+10>)~~" },
+    { "values.no-vector",
+      R"~~(found 0 in 5 objects of 0 classes)~~" },
+    { "values.no-vector.deep",
+      R"~~(found 0 in 5 objects of 0 classes)~~" },
     { "values.rotator",
       R"~~(found 6 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:StructProperty@48 = 10, 20, 30 at=<Vault+30> anchor=1 mask=0 width=12

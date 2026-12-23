@@ -230,6 +230,40 @@ static void Values() {
     // A search for a number of any width.
     for (const Type& t : types) if (Radar::SizeOf(t.dt) > 0)
         Row(std::string("values.any.") + t.label, F, [&] { Keep(t.kind); Search q; q.dt = DataType::NumericAll; q.text = t.text; q.deep = true; return Found(q); });
+    // Three numbers in a struct that is no vector.
+    for (const bool deep : { false, true })
+        Row(std::string("values.no-vector") + (deep ? ".deep" : ""), F, [&] {
+            Keep({ "StructProperty", 12, Three(1.0f, 2.0f, 3.0f), [] { return Triple<float>("Rgb"); }, 4 }, deep ? "set-of-struct map-to-struct map-from-struct nested direct" : "direct struct optional array array-of-struct set map-value map-key");
+            Search q; q.dt = DataType::FVector; q.text = "1,2,3"; q.deep = deep;
+            return Found(q);
+        });
+    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] A member of a fixed number of values: a search looks at the first.
+    Row("values.fixed-array", FU, [] {
+        const uintptr_t p = P("IntProperty", "Stats", 0x30, 4), cls = Class("BP_Row_C", 0x40, { p }), obj = Obj(cls, "Row");
+        Put<int32_t>(p + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, 4);
+        Put<int32_t>(obj + 0x30, 4242); Put<int32_t>(obj + 0x38, 4242);
+        Slot(20, obj, 0);
+        Search q; q.text = "4242"; q.deep = true; q.native = true;
+        return Found(q);
+    });
+    // A class's fields are looked at up to a number of them, its containers' among them.
+    for (const bool batch : { true, false })
+        Row(std::string("values.many-fields") + (batch ? "" : ".one-by-one"), F, [&] {
+            constexpr int kMost = 4000;
+            std::string s;
+            for (const int ahead : { kMost - 2, kMost - 1, kMost }) {
+                std::vector<uintptr_t> props;
+                for (int i = 0; i < ahead; ++i) props.push_back(P("IntProperty", "N", 0x30, 4));
+                props.push_back(P("IntProperty", "Last", 0x34, 4));
+                props.push_back(P("ArrayProperty", "List", 0x38, 16, P("IntProperty", "List", 0, 4)));
+                const uintptr_t obj = Obj(Class("BP_Many_C", 0x50, props), "Many"), list = Data(8);
+                Put<int32_t>(obj + 0x34, 4242); Put<int32_t>(list, 4242); Head(obj + 0x38, list, 1, 1);
+                Slot(20, obj, 0);
+                Search q; q.text = "4242"; q.batch = batch;
+                s += "\n " + N(ahead) + " ahead: " + Found(q);
+            }
+            return s;
+        });
 }
 
 // ── the bits of a byte ────────────────────────────────────────────────────────────────────────────────────────
@@ -2707,6 +2741,38 @@ static void Functions() {
             for (const uintptr_t f : { fn, script, unknown, nobody }) s += "\n  touched: " + Touched(Aura::WalkFunctionPropertyRefs(f));
             Put<uintptr_t>(fn + kFuncAt, 0x10); s += "\n  no code: " + Touched(Aura::WalkFunctionPropertyRefs(fn));
         }
+        Aura::ResetUFunctionFuncDetection();
+        return s;
+    });
+    // Which function a piece of code is: every function's entry, sorted.
+    Row("functions.index", F, [] {
+        const uintptr_t c = Class("BP_Native_C", 0x80), code = reinterpret_cast<uintptr_t>(kNativeBody);
+        std::string s;
+        int at = 20;
+        const auto put = [&](const char* kind, const char* name, uintptr_t entry) {
+            const uintptr_t f = Fn(name, c);
+            Put(f + Grimoire::OFF_UOBJECT_CLASS, Meta(kind)); Put(f + kFuncAt, entry); Slot(at++, f, 0);
+            return f;
+        };
+        std::map<uintptr_t, const char*> who;
+        who[put("Function", "Second", code + 8)] = "Second"; who[put("DelegateFunction", "First", code)] = "First"; who[put("SparseDelegateFunction", "Third", code + 16)] = "Third";
+        who[put("Function", "Shares", code + 8)] = "Shares"; who[put("Function", "NoEntry", 0)] = "NoEntry"; who[put("Function", "InData", reinterpret_cast<uintptr_t>(g_header))] = "InData";
+        who[put("Function", "InHeap", Data(16))] = "InHeap"; who[put("Function", "Low", 0x10)] = "Low"; who[put("Package", "NoFunction", code + 24)] = "NoFunction";
+        for (int i = 0; i < 24; ++i) who[put("Function", "Common", code + 32)] = "Common";
+        const uintptr_t noClass = Obj(Meta("Function"), "NoClass"); Put<uintptr_t>(noClass + Grimoire::OFF_UOBJECT_CLASS, 0); Slot(at++, noClass, 0);
+        std::vector<Aura::CodeEntry> index;
+        Aura::CodeIndexStats st;
+        const auto show = [&](bool whole) {
+            s += "\n " + N(static_cast<int64_t>(index.size())) + " entries of " + N(static_cast<int64_t>(st.functions)) + " functions in " + N(static_cast<int64_t>(st.objects)) + " objects" + (whole ? "" : ", cut short") + (st.totalMicros < st.codeMicros ? ", the part took longer than the whole" : "");
+            for (const auto& e : index) if (std::string(who[e.ufunc]) != "Common") s += "\n   +" + N(static_cast<int64_t>(e.code - code)) + " " + who[e.ufunc];
+            for (const int off : { 0, 8, 16, 24, 32, 40 }) { uintptr_t f = 0; const size_t n = Aura::LookupCodeEntry(index, code + static_cast<uintptr_t>(off), f); s += "\n   at +" + N(off) + ": " + N(static_cast<int64_t>(n)) + (f ? std::string(" ") + who[f] : ""); }
+        };
+        DynOff::UFUNCTION_FUNC = kFuncAt; DynOff::bUFunctionFuncDetected = true;
+        show(Aura::CollectCodeEntries(index, &st));
+        st = {};
+        show(Aura::CollectCodeEntries(index));
+        Tot::g_perCommand.store(true); const bool whole = Aura::CollectCodeEntries(index, &st); Tot::g_perCommand.store(false);
+        show(whole);
         Aura::ResetUFunctionFuncDetection();
         return s;
     });
