@@ -3665,29 +3665,6 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     ej["en"] = e.enumName;
                 if (e.rawIntValue != 0 || !e.enumName.empty())
                     ej["rv"] = e.rawIntValue;
-                // Pointer element fields
-                if (e.ptrAddr != 0) {
-                    ej["pa"] = Renge::AddrToStr(e.ptrAddr);
-                    ej["pn"] = e.ptrName;
-                    ej["pc"] = e.ptrClassName;
-                }
-                // Struct sub-fields
-                if (!e.structFields.empty()) {
-                    json sfs = json::array();
-                    for (const auto& sf : e.structFields) {
-                        json sfj = {{"n", sf.name}, {"t", sf.typeName},
-                                    {"o", sf.offset}, {"s", sf.size}, {"v", sf.value}};
-                        // Pointer resolution for ObjectProperty sub-fields
-                        if (sf.ptrAddr != 0) {
-                            sfj["pa"] = Renge::AddrToStr(sf.ptrAddr);
-                            sfj["pn"] = sf.ptrName;
-                            sfj["pc"] = sf.ptrClassName;
-                            sfj["pca"] = Renge::AddrToStr(sf.ptrClassAddr);
-                        }
-                        sfs.push_back(sfj);
-                    }
-                    ej["sf"] = sfs;
-                }
                 elems.push_back(ej);
             }
             data["elements"] = elems;

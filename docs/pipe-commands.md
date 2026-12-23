@@ -1710,7 +1710,7 @@ bytecode and are never found here. Read-only; scans every function (30 s deadlin
 | `xrefs[].func_addr` | hex string | Function. |
 | `xrefs[].func_name` / `func_full` | string | Short and full name. |
 | `xrefs[].owner_class` / `owner_class_addr` | string / hex string | Owning class. |
-| `xrefs[].occurrences` | int | References in the bytecode. |
+| `xrefs[].occurrences` | int | Accesses in the bytecode. An assignment and a context name their property once more ahead of the access; that is not counted. |
 | `xrefs[].write_count` | int | Of those, assignments (reads = occurrences - write_count; a wrapped assignment counts as a read). |
 | `xrefs[].kind` | string | `"instance"`, `"local"` or `"ref"`. |
 | `xrefs[].event` | string | Present for ubergraph functions: the Blueprint event(s) the reference falls under, comma-separated (best effort). |
@@ -2098,8 +2098,6 @@ past the inline `elements` of `walk_instance`.
 | `elements[].h` | string | Raw bytes, uppercase hex (`"??"` when unreadable). |
 | `elements[].en` | string | Present for an enum element with a known name. |
 | `elements[].rv` | int | Raw integer: enum value, or the FName index of a `NameProperty` element. Present when non-zero or when `en` is present. |
-| `elements[].pa` / `pn` / `pc` | hex string / string / string | Pointer element fields (address, name, class). The reply format allows them, but the readers this command uses do not fill them, so in practice they are absent. |
-| `elements[].sf[]` | array | Struct element members (`n`, `t`, `o`, `s`, `v`, `pa`/`pn`/`pc`/`pca`). Same as above: allowed by the format, not produced by this command's readers. |
 
 **Errors and notes**
 - `"missing 'addr'"`; `"missing inner_type or invalid elem_size"` (no `inner_type`, or `elem_size <= 0` for a non-string type); `"elem_size too large (max 256)"`.
