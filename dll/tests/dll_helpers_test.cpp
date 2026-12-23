@@ -13352,6 +13352,341 @@ static void Test_Lager_BufferCBoundaryRules() {
                   BlockOfSlot(0x13FFF0A40ull), (0x13FFF0A40ull / kMemoryBlockSize) * kMemoryBlockSize);
 }
 
+// The value scan's edges: what a typed number becomes at each width, what the grid shows, filters and sorts by, and
+// which leaf a group row shows. Every column and every name on its own, so that one of them lost is seen.
+static std::string TargetsText(const Radar::NumericTargetSet& lo, const Radar::NumericTargetSet* hi = nullptr) {
+    using namespace Radar;
+    auto text = [](const NumericTargetSet::Entry& e) {
+        if (e.fit == NumericTargetSet::Fit::AlwaysTrue) return std::string("any");
+        Candidate c;
+        std::memcpy(c.prevValue, e.bytes, 8);
+        return FormatCandidateValue(c, e.dt, {});
+    };
+    std::string out;
+    for (size_t i = 0; i < lo.entries.size(); ++i) {
+        out += std::string(out.empty() ? "" : " ") + NameOf(lo.entries[i].dt) + "=" + text(lo.entries[i]);
+        if (hi) out += ".." + (i < hi->entries.size() && hi->entries[i].dt == lo.entries[i].dt ? text(hi->entries[i]) : "?");
+    }
+    return out;
+}
+
+static void Test_Radar_TypedNumberAtEveryWidth() {
+    using namespace Radar;
+    auto one = [](DataType dt, const char* typed, RoundMode m = RoundMode::Round) -> std::string {
+        uint8_t b[8];
+        std::memset(b, 0xEE, sizeof b);
+        if (!BuildNumericTarget(dt, typed, b, m)) {
+            for (uint8_t x : b) if (x != 0) return "refused, and bytes left";
+            return "refused";
+        }
+        Candidate c;
+        std::memcpy(c.prevValue, b, 8);
+        return FormatCandidateValue(c, dt, {});
+    };
+    EXPECT_EQ_STR("typed: white space of every kind around it", one(DataType::Int32, " \t\r\n\f\v7\v\f\n\r\t "), "7");
+    EXPECT_EQ_STR("typed: nothing but white space", one(DataType::Int32, " \n"), "refused");
+    EXPECT_EQ_STR("typed: ...for a float too", one(DataType::Float, ""), "refused");
+    EXPECT_EQ_STR("typed: 1e19 is past Int64 and inside UInt64", one(DataType::UInt64, "1e19"), "10000000000000000000");
+    EXPECT_EQ_STR("typed: ...and no Int64", one(DataType::Int64, "1e19"), "refused");
+    EXPECT_EQ_STR("typed: 2^64 is no UInt64", one(DataType::UInt64, "18446744073709551616.0"), "refused");
+    EXPECT_EQ_STR("typed: -1e19 is no UInt64", one(DataType::UInt64, "-1e19"), "refused");
+    EXPECT_EQ_STR("typed: the lowest Int64, with a fraction", one(DataType::Int64, "-9223372036854775808.0"), "-9223372036854775808");
+    EXPECT_EQ_STR("typed: ...and lower than it", one(DataType::Int64, "-9.3e18"), "refused");
+    EXPECT_EQ_STR("typed: 2^63 is no Int64", one(DataType::Int64, "9223372036854775808.0"), "refused");
+    EXPECT_EQ_STR("typed: -0.4 shows as 0, and is an unsigned 0", one(DataType::UInt8, "-0.4"), "0");
+    EXPECT_EQ_STR("typed: -0.4 rounded down in size is 0 as well", one(DataType::UInt8, "-0.9", RoundMode::Trunc), "0");
+    EXPECT_EQ_STR("typed: hex for a float is its value", one(DataType::Float, "0x10"), "16");
+    EXPECT_EQ_STR("typed: ...negative", one(DataType::Double, "-0x10"), "-16");
+    EXPECT_EQ_STR("typed: ...and past Int64", one(DataType::Double, "0x8000000000000000"), "9223372036854775808");
+    EXPECT_EQ_STR("typed: hex for an integer that is no float", one(DataType::UInt8, "0xFF"), "255");
+    EXPECT_EQ_STR("typed: more than a float holds is not infinity", one(DataType::Float, "1e39"), "refused");
+    EXPECT_EQ_STR("typed: ...and less than it holds is not 0", one(DataType::Float, "1e-46"), "refused");
+    EXPECT_EQ_STR("typed: a float 0 is", one(DataType::Float, "0.0"), "0");
+    EXPECT_EQ_STR("typed: infinity itself can be looked for", one(DataType::Float, "inf"), "inf");
+
+    NumericTargetSet set, hi;
+    EXPECT("targets: a width of its own is no set of widths, and what was there is gone",
+           BuildNumericTargets(DataType::NumericAll, "5", set) && !BuildNumericTargets(DataType::Int32, "5", set) && set.entries.empty());
+    EXPECT("targets: nothing typed", !BuildNumericTargets(DataType::NumericAll, " ", set) && set.entries.empty());
+    BuildNumericTargets(DataType::NumericAll, "300", set, RoundMode::Round, ScanType::Smaller);
+    EXPECT_EQ_STR("targets: smaller than 300: every byte is, and each other width compares", TargetsText(set),
+                  "Int8=any UInt8=any Int16=300 UInt16=300 Int32=300 UInt32=300 Int64=300 UInt64=300 Float=300 "
+                  "Double=300");
+    BuildNumericTargets(DataType::NumericAll, "128", set, RoundMode::Round, ScanType::Bigger);
+    EXPECT_EQ_STR("targets: bigger than 128: no signed byte is", TargetsText(set),
+                  "UInt8=128 Int16=128 UInt16=128 Int32=128 UInt32=128 Int64=128 UInt64=128 Float=128 Double=128");
+    BuildNumericTargets(DataType::NumericAll, "0x10", set, RoundMode::Round, ScanType::Smaller);
+    EXPECT_EQ_STR("targets: hex is an integer's spelling", TargetsText(set),
+                  "Int8=16 UInt8=16 Int16=16 UInt16=16 Int32=16 UInt32=16 Int64=16 UInt64=16");
+
+    auto between = [&](const char* a, const char* b, DataType meta = DataType::NumericAll) {
+        const bool ok = BuildNumericBetweenTargets(meta, a, b, set, hi, RoundMode::Round);
+        return ok ? TargetsText(set, &hi) : std::string("refused") + (set.entries.empty() && hi.entries.empty() ? "" : ", and entries left");
+    };
+    EXPECT_EQ_STR("between: the widths that hold both", between("5", "9"),
+                  "Int8=5..9 UInt8=5..9 Int16=5..9 UInt16=5..9 Int32=5..9 UInt32=5..9 Int64=5..9 UInt64=5..9 "
+                  "Float=5..9 Double=5..9");
+    EXPECT_EQ_STR("between: each width is asked for what it can hold of it", between("-70000", "1e30"),
+                  "Int8=-128..127 UInt8=0..255 Int16=-32768..32767 UInt16=0..65535 Int32=-70000..2147483647 "
+                  "UInt32=0..4294967295 Int64=-70000..9223372036854775807 UInt64=0..18446744073709551615 "
+                  "Float=-70000..1000000015047466219876688855040 Double=-70000..1000000000000000019884624838656");
+    EXPECT_EQ_STR("between: from below every width up to -5: no unsigned one", between("-1e30", "-5"),
+                  "Int8=-128..-5 Int16=-32768..-5 Int32=-2147483648..-5 Int64=-9223372036854775808..-5 "
+                  "Float=-1000000015047466219876688855040..-5 Double=-1000000000000000019884624838656..-5");
+    EXPECT_EQ_STR("between: a range past a width is no entry for it", between("300", "400", DataType::NumericAll),
+                  "Int16=300..400 UInt16=300..400 Int32=300..400 UInt32=300..400 Int64=300..400 UInt64=300..400 "
+                  "Float=300..400 Double=300..400");
+    EXPECT_EQ_STR("between: past every integer", between("1e30", "2e30"),
+                  "Float=1000000015047466219876688855040..2000000030094932439753377710080 "
+                  "Double=1000000000000000019884624838656..2000000000000000039769249677312");
+    EXPECT_EQ_STR("between: two neighbours where a double has one", between("9223372036854775807", "0x8000000000000001"),
+                  "Int64=9223372036854775807..9223372036854775807 UInt64=9223372036854775807..9223372036854775809");
+    EXPECT_EQ_STR("between: hex bounds, the higher one first", between("0x9", "-0x5"),
+                  "Int8=-5..9 UInt8=0..9 Int16=-5..9 UInt16=0..9 Int32=-5..9 UInt32=0..9 Int64=-5..9 UInt64=0..9");
+    EXPECT_EQ_STR("between: one bound hex: no float", between("1", "0x2"),
+                  "Int8=1..2 UInt8=1..2 Int16=1..2 UInt16=1..2 Int32=1..2 UInt32=1..2 Int64=1..2 UInt64=1..2");
+    EXPECT_EQ_STR("between: not a number bounds no integer", between("nan", "5"), "Float=nan..5 Double=nan..5");
+    EXPECT_EQ_STR("between: hex no width holds", between("0x1FFFFFFFFFFFFFFFFFF", "5"), "refused");
+    between("5", "9");
+    EXPECT_EQ_STR("between: no lower bound", between("", "5"), "refused");
+    between("5", "9");
+    EXPECT_EQ_STR("between: no upper bound", between("5", "\n"), "refused");
+    between("5", "9");
+    EXPECT_EQ_STR("between: a width of its own is no set of widths", between("5", "9", DataType::Int32), "refused");
+}
+
+static void Test_Radar_NamesOnTheWire() {
+    using namespace Radar;
+    int types = 0, scans = 0, rounds = 0;
+    for (int i = 0; i <= static_cast<int>(DataType::NumericAll); ++i) {
+        DataType back = i ? DataType::Int8 : DataType::Bool;
+        types += TryParseDataType(NameOf(static_cast<DataType>(i)), back) && back == static_cast<DataType>(i);
+    }
+    for (int i = 0; i <= static_cast<int>(ScanType::EndsWith); ++i) {
+        ScanType back = i ? ScanType::Exact : ScanType::EndsWith;
+        scans += TryParseScanType(NameOf(static_cast<ScanType>(i)), back) && back == static_cast<ScanType>(i);
+    }
+    for (RoundMode m : { RoundMode::Round, RoundMode::Trunc, RoundMode::Ceil }) {
+        RoundMode back = m == RoundMode::Round ? RoundMode::Ceil : RoundMode::Round;
+        rounds += TryParseRoundMode(NameOf(m), back) && back == m;
+    }
+    EXPECT("names: every data type's own", types == static_cast<int>(DataType::NumericAll) + 1);
+    EXPECT("names: every scan type's own", scans == static_cast<int>(ScanType::EndsWith) + 1);
+    EXPECT("names: every rounding's own", rounds == 3);
+    const std::pair<const char*, SortKey> keys[] = {
+        { "", SortKey::ScanOrder }, { "scan", SortKey::ScanOrder }, { "addr", SortKey::Address }, { "address", SortKey::Address },
+        { "value", SortKey::Value }, { "class", SortKey::ClassName }, { "field", SortKey::FieldName },
+        { "instance", SortKey::InstanceName }, { "type", SortKey::FieldType }, { "offset", SortKey::Offset }, { "index", SortKey::InstanceIndex } };
+    for (const auto& [name, key] : keys) {
+        SortKey back = key == SortKey::Value ? SortKey::Offset : SortKey::Value;
+        EXPECT(name, TryParseSortKey(name, back) && back == key);
+    }
+    for (const char* t : { "IntProperty", "Int64Property", "UInt32Property", "UInt64Property", "Int16Property", "UInt16Property", "ByteProperty", "Int8Property" })
+        EXPECT(t, SelectArrayInnerKey({ "FloatProperty", t, "IntProperty" }, { "X", "A", "B" }) == 1);
+    for (const char* f : { "SlotId", "DisplayNAME", "Tag", "KeyOf", "Row" })
+        EXPECT(f, SelectArrayInnerKey({ "IntProperty", "NameProperty", "NameProperty" }, { "Id", "Plain", f }) == 2);
+    EXPECT("key: of several plain names the first", SelectArrayInnerKey({ "NameProperty", "NameProperty" }, { "Foo", "Bar" }) == 0);
+    EXPECT("snapshot: a width of its own captures nothing", SelectSnapshotNumericFields({ "IntProperty" }, DataType::Int32).empty());
+}
+
+static void Test_Radar_TextPredicates() {
+    using namespace Radar;
+    auto is = [](ScanType st, const char* cur, const char* t, bool cs) { return CompareStringPredicate(st, cur, t, cs); };
+    EXPECT("text: starts with, either case", is(ScanType::StartsWith, "SwordOfDawn", "SWORD", false) && !is(ScanType::StartsWith, "SwordOfDawn", "SWORD", true));
+    EXPECT("text: ...its own case", is(ScanType::StartsWith, "SwordOfDawn", "Sword", true) && !is(ScanType::StartsWith, "SwordOfDawn", "ofD", false));
+    EXPECT("text: ends with, either case", is(ScanType::EndsWith, "SwordOfDawn", "DAWN", false) && !is(ScanType::EndsWith, "SwordOfDawn", "DAWN", true));
+    EXPECT("text: ...its own case", is(ScanType::EndsWith, "SwordOfDawn", "Dawn", true) && !is(ScanType::EndsWith, "SwordOfDawn", "Dusk", false));
+    EXPECT("text: holds, either case", is(ScanType::Contains, "SwordOfDawn", "OFD", false) && !is(ScanType::Contains, "SwordOfDawn", "OFD", true));
+    for (bool cs : { false, true })
+        for (ScanType st : { ScanType::StartsWith, ScanType::EndsWith, ScanType::Contains }) {
+            EXPECT("text: the whole of it", is(st, "abc", "abc", cs));
+            EXPECT("text: nothing is in everything", is(st, "abc", "", cs) && is(st, "", "", cs));
+            EXPECT("text: a longer one never is", !is(st, "abc", "abcd", cs) && !is(st, "abc", "zabc", cs) && !is(st, "", "a", cs));
+        }
+    const double cur[3] = { 1, 2, 3 }, lo[3] = { 0, 0, 0 };
+    EXPECT("vector: between with no upper bound", !CompareVectorPredicate(ScanType::Between, cur, lo, nullptr, RoundMode::Round));
+    const uint8_t b[8] = { 5 };
+    EXPECT("number: between with no upper bound", !ComparePredicate(DataType::Int32, ScanType::Between, b, b, nullptr, RoundMode::Round));
+    EXPECT("number: a string has no order as one", !ComparePredicate(DataType::FString, ScanType::Exact, b, b, b, RoundMode::Round));
+}
+
+static void Test_Radar_ValueText() {
+    using namespace Radar;
+    auto number = [](double v) { Candidate c; std::memcpy(c.prevValue, &v, 8); return FormatCandidateValue(c, DataType::Double, {}); };
+    EXPECT_EQ_STR("shown: not a number", number(std::nan("")), "nan");
+    EXPECT_EQ_STR("shown: infinity", number(HUGE_VAL), "inf");
+    EXPECT_EQ_STR("shown: ...below", number(-HUGE_VAL), "-inf");
+    EXPECT_EQ_STR("shown: zero", number(0.0), "0");
+    EXPECT_EQ_STR("shown: a zero with a sign", number(-0.0), "0");
+    EXPECT_EQ_STR("shown: six figures from the first that is one", number(0.000123456789), "0.000123457");
+    EXPECT_EQ_STR("shown: whole numbers past six figures", number(1234567.75), "1234568");
+    EXPECT_EQ_STR("shown: 100 keeps its zeros", number(100.0), "100");
+    EXPECT_EQ_STR("shown: no more places than a double has", number(1.25e-16), "0.00000000000000013");
+    Candidate c;
+    const double v[3] = { 1.5, -2, 1e20 };
+    std::memcpy(c.prevValue, v, sizeof v);
+    EXPECT_EQ_STR("shown: a vector", FormatCandidateValue(c, DataType::FVector, {}), "1.5, -2, 100000000000000000000");
+    c.prevStr = "Excalibur";
+    EXPECT_EQ_STR("shown: a string", FormatCandidateValue(c, DataType::FName, {}), "Excalibur");
+    FieldDescriptor odd;
+    odd.fieldType = "ObjectProperty";
+    EXPECT_EQ_STR("shown: a field that is no number, in a scan over numbers", FormatCandidateValue(c, DataType::NumericAll, odd), "");
+}
+
+static void Test_Radar_GridColumns() {
+    using namespace Radar;
+    auto order = [](const std::vector<uint32_t>& v) { std::string s; for (uint32_t i : v) s += static_cast<char>('0' + i); return s; };
+    std::vector<FieldDescriptor> descs(4);
+    descs[0] = { "ClsAlpha", "DefKilo", "Zulu", "IntProperty", 0x30 };
+    descs[1] = { "ClsBravo", "DefLima", "Mike", "FloatProperty", 0x20 };
+    descs[2] = { "ClsCharlie", "DefNovember", "Yankee[].Oscar", "ByteProperty", 0x10 };
+    descs[3] = { "", "", "Papa", "NoSuchProperty", 0x40 };
+    descs[1].isNativeC = true;
+    descs[1].guessedType = "Quebec";
+    std::vector<InstanceRecord> insts = { { 0x1000, 7, "InstRomeo" }, { 0x2000, 3, "InstSierra" } };
+    std::vector<Candidate> c(4);
+    const int32_t whole = 77;
+    const float real = 5.5f;
+    std::memcpy(c[0].prevValue, &whole, 4);
+    std::memcpy(c[1].prevValue, &real, 4);
+    c[2].prevValue[0] = 66;
+    for (uint32_t i = 0; i < 4; ++i) { c[i].descriptorIdx = i; c[i].instanceIdx = i % 2; c[i].addr = 0xABC000 - i * 0x1000; }
+    c[2].elementIndex = 12;
+    auto view = [&](const char* filter, SortKey k = SortKey::ScanOrder, bool desc = false) {
+        return order(BuildOrderedView(c, descs, insts, DataType::NumericAll, filter, k, desc, {}));
+    };
+    const std::pair<const char*, const char*> filters[] = {
+        { "", "0123" }, { "clsBRAVO", "1" }, { "defnov", "2" }, { "zul", "0" }, { "[12].osc", "2" }, { "[]", "" }, { "byteprop", "2" },
+        { "insts", "13" }, { "5.5", "1" }, { "quebec", "1" }, { "reflected", "023" }, { "0x40", "3" }, { "0xaba", "2" }, { "0x", "0123" } };
+    for (const auto& [filter, want] : filters) EXPECT_EQ_STR((std::string("filter: ") + filter).c_str(), view(filter), want);
+    EXPECT_EQ_STR("sort: by the value of each row's own width", view("", SortKey::Value), "3120");
+    EXPECT_EQ_STR("sort: ...from the top", view("", SortKey::Value, true), "0213");
+    EXPECT_EQ_STR("sort: by type", view("", SortKey::FieldType), "2103");
+    EXPECT_EQ_STR("sort: by field as shown", view("", SortKey::FieldName), "1320");
+    EXPECT_EQ_STR("sort: by instance", view("", SortKey::InstanceName), "0213");
+    EXPECT_EQ_STR("sort: by address", view("", SortKey::Address), "3210");
+    const auto h = BuildClassHistogram({ c[1], c[0], c[1], c[3], c[2] }, descs);
+    EXPECT("histogram: the most first, then by name, and no class is not one", h.size() == 3 && h[0] == std::make_pair(std::string("ClsBravo"), 2)
+           && h[1].first == "ClsAlpha" && h[2].first == "ClsCharlie");
+
+    // Values that text would order wrongly.
+    std::vector<Candidate> v(4);
+    const double places[4][3] = { { 100, 0, 0 }, { 20, 5, 1 }, { 20, 5, -3 }, { -4, 9, 9 } };
+    for (int i = 0; i < 4; ++i) std::memcpy(v[i].prevValue, places[i], sizeof places[i]);
+    EXPECT_EQ_STR("sort: vectors by X, then Y, then Z, as numbers",
+                  order(BuildOrderedView(v, descs, insts, DataType::FVector, "", SortKey::Value, false, {})), "3210");
+    std::vector<Candidate> s(3);
+    s[0].prevStr = "b"; s[1].prevStr = "c"; s[2].prevStr = "a";
+    EXPECT_EQ_STR("sort: strings", order(BuildOrderedView(s, descs, insts, DataType::FString, "", SortKey::Value, false, {})), "201");
+    // A value that is not a number is neither smaller nor bigger than any, which is no order at all: it goes after all.
+    const float nan = std::nanf("");
+    std::vector<Candidate> n(8);
+    const float reals[8] = { 3, nan, 1, nan, 2, 5, nan, 4 };
+    for (int i = 0; i < 8; ++i) std::memcpy(n[i].prevValue, &reals[i], 4);
+    EXPECT_EQ_STR("sort: what is not a number comes last",
+                  order(BuildOrderedView(n, descs, insts, DataType::Float, "", SortKey::Value, false, {})), "24075136");
+}
+
+static void Test_Radar_GroupColumnsAndPicks() {
+    using namespace Radar;
+    auto order = [](const std::vector<uint32_t>& v) { std::string s; for (uint32_t i : v) s += static_cast<char>('0' + i); return s; };
+    std::vector<FieldDescriptor> descs(5);
+    descs[0] = { "ClsAlpha", "DefKilo", "Zulu", "IntProperty", 0x30 };
+    descs[1] = { "ClsBravo", "DefLima", "Mike", "FloatProperty", 0x20 };
+    descs[2] = { "ClsCharlie", "DefKilo", "Yankee[]", "IntProperty", 0x10 };
+    descs[3] = { "ClsBravo", "", "Papa", "IntProperty", 0x40 };
+    descs[4] = { "ClsBravo", "", "Tango", "IntProperty", 0x44 };
+    std::vector<InstanceRecord> insts = { { 0x1000, 7, "InstSierra" }, { 0x2000, 3, "InstRomeo" }, { 0x3000, 5, "InstUniform" } };
+    auto whole = [](uint32_t d, uintptr_t addr, int32_t v, int32_t off = 0, int32_t el = -1) {
+        GroupSlotMatch m; m.descriptorIdx = d; m.leafAddr = addr; m.offset = off; m.elementIndex = el; std::memcpy(m.prevValue, &v, 4); return m; };
+    auto real = [&](uint32_t d, uintptr_t addr, float v, int32_t off = 0) { GroupSlotMatch m = whole(d, addr, 0, off); std::memcpy(m.prevValue, &v, 4); return m; };
+    std::vector<SlotSpec> slots(2);
+    slots[0].dt = DataType::NumericAll;
+    slots[1].dt = DataType::NumericAll;
+    std::vector<GroupCandidate> g(3);
+    g[0].instanceIdx = 0; g[0].slotMatches = { { whole(0, 0x10, 77, 0x30) }, { real(1, 0x14, 1.5f, 0x20) } };
+    g[1].instanceIdx = 1; g[1].slotMatches = { { real(1, 0x20, 5.5f, 0x18) }, { whole(2, 0x24, 66, 0x10, 12) } };
+    g[2].instanceIdx = 2; g[2].slotMatches = { { }, { whole(2, 0x34, 9, 0x10, 4) } };
+    auto view = [&](const char* filter, SortKey k = SortKey::ScanOrder, bool desc = false, const std::unordered_set<std::string>& ex = {}) {
+        return order(BuildGroupOrderedView(g, slots, descs, insts, filter, k, desc, ex)); };
+    const std::pair<const char*, const char*> filters[] = {
+        { "", "012" }, { "clsalpha", "0" }, { "deflima", "01" }, { "ZULU", "0" }, { "yankee[12]", "1" }, { "[]", "" }, { "66", "1" }, { "1.5", "0" },
+        { "romeo", "1" }, { "lima 66", "1" }, { "lima\t77\r\n", "0" }, { "66 77", "" } };
+    for (const auto& [filter, want] : filters) EXPECT_EQ_STR((std::string("group filter: ") + filter).c_str(), view(filter), want);
+    EXPECT_EQ_STR("group: scan order from the end", view("", SortKey::ScanOrder, true), "210");
+    EXPECT_EQ_STR("group sort: value at each row's own width, an empty slot 0", view("", SortKey::Value), "210");
+    EXPECT_EQ_STR("group sort: ...from the top", view("", SortKey::Value, true), "012");
+    EXPECT_EQ_STR("group sort: offset", view("", SortKey::Offset), "210");
+    EXPECT_EQ_STR("group sort: class of the first slot that has one", view("", SortKey::ClassName), "012");
+    EXPECT_EQ_STR("group sort: instance", view("", SortKey::InstanceName), "102");
+    EXPECT_EQ_STR("group sort: index", view("", SortKey::InstanceIndex), "120");
+    EXPECT_EQ_STR("group: a class left out, by the object's own", view("", SortKey::ScanOrder, false, { "ClsBravo" }), "02");
+    std::vector<GroupCandidate> none(1);
+    none[0].slotMatches.resize(2);
+    EXPECT("group histogram: a candidate with no leaf has no class", BuildGroupClassHistogram(none, descs).empty());
+    EXPECT_EQ_STR("group sort: ...and is no reason to fall", order(BuildGroupOrderedView(none, slots, descs, insts, "", SortKey::ClassName, false, {})), "0");
+    std::vector<GroupCandidate> n(6);
+    const float nan = std::nanf(""), reals[6] = { 3, nan, 1, nan, 2, 0.5f };
+    for (int i = 0; i < 6; ++i) n[i].slotMatches = { { real(1, 0x100, reals[i]) }, { } };
+    EXPECT_EQ_STR("group sort: what is not a number comes last", order(BuildGroupOrderedView(n, slots, descs, insts, "", SortKey::Value, false, {})), "542013");
+
+    auto pick = [&](const std::vector<std::vector<GroupSlotMatch>>& m, const char* filter = "") {
+        std::string s;
+        for (size_t p : PickGroupWitnessAssignment(m, slots, descs, SplitFilterTerms(filter))) s += static_cast<char>('0' + p);
+        return s; };
+    EXPECT_EQ_STR("pick: a term's zero gives way to its other leaf", pick({ { whole(0, 1, 0), whole(0, 2, 4) }, { whole(3, 3, 1) } }, "zulu"), "10");
+    EXPECT_EQ_STR("pick: the second slot takes the term the first left", pick({ { whole(0, 1, 1) }, { whole(0, 2, 1), whole(1, 3, 1) } }, "zulu mike"), "01");
+    EXPECT_EQ_STR("pick: ...and a used one again when no other fits", pick({ { whole(0, 1, 1) }, { whole(3, 4, 1), whole(0, 2, 1) } }, "zulu"), "01");
+    EXPECT_EQ_STR("pick: a term's leaf shown above is not shown again", pick({ { whole(0, 1, 1) }, { whole(0, 1, 1), whole(0, 2, 1) } }, "zulu"), "01");
+    EXPECT_EQ_STR("pick: a sibling before the first free leaf, not a zero one", pick({ { whole(0, 1, 1) }, { whole(3, 5, 1), whole(2, 6, 0), whole(2, 7, 1) } }), "02");
+    EXPECT_EQ_STR("pick: ...a zero one when that is all", pick({ { whole(0, 1, 1) }, { whole(3, 5, 1), whole(2, 6, 0) } }), "01");
+    EXPECT_EQ_STR("pick: ...never the one shown", pick({ { whole(0, 1, 1) }, { whole(3, 5, 1), whole(0, 1, 1), whole(2, 6, 1) } }), "02");
+    EXPECT_EQ_STR("pick: two that no class declares are not siblings", pick({ { whole(3, 1, 1) }, { whole(0, 5, 1), whole(4, 6, 1) } }), "00");
+    EXPECT_EQ_STR("pick: a leaf with no field is taken as the first free one", pick({ { whole(0, 1, 1) }, { whole(9, 5, 1), whole(3, 6, 1) } }), "00");
+    EXPECT_EQ_STR("pick: three slots for two leaves: the last shows one again", pick({ { whole(0, 1, 1), whole(3, 2, 1) }, { whole(0, 1, 1) }, { whole(0, 1, 1), whole(3, 2, 1) } }), "101");
+    // Shown last where a list of leaves is ordered, and no reason to fall.
+    const auto leaves = OrderGroupSlotLeaves({ whole(5, 1, 1), whole(0, 2, 1) }, { { "Own", "Own", "A" } });
+    EXPECT("leaves: one with no field is behind the object's own", leaves.size() == 2 && leaves[0] == 1 && leaves[1] == 0);
+    EXPECT_EQ_STR("leaf: no field, no text", GroupSlotValueString(whole(5, 1, 7), slots[0], descs), "");
+    EXPECT("terms: every kind of white space", SplitFilterTerms("a\tb\nc\rd e").size() == 5);
+    EXPECT("zero: a sign and a tab are no digits", IsZeroValueText("+0,\t-0.0"));
+}
+
+static void Test_Radar_SessionsLeftIdle() {
+    using namespace Radar;
+    const uint64_t A = 0xA301;
+    const auto past = std::chrono::steady_clock::now() - kScanSessionIdleExpiry - std::chrono::seconds(5);
+    auto run = [&](auto& mgr, auto begin, auto read) {
+        auto age = [&](uint64_t id) { return read(id, [&](auto& s) { const_cast<std::remove_const_t<std::remove_reference_t<decltype(s)>>&>(s).lastUse = past; }); };
+        auto there = [&](uint64_t id) { return read(id, [](auto&) {}); };
+        const uint64_t a = begin();
+        uint64_t told = 0;
+        std::chrono::steady_clock::time_point used{};
+        read(a, [&](auto& s) { told = s.id; used = s.lastUse; });
+        EXPECT("idle: a session knows its number, and is new", told == a && std::chrono::steady_clock::now() - used < std::chrono::seconds(60));
+        age(a);
+        const uint64_t b = begin();
+        EXPECT("idle: the next one drops the one left", !there(a) && there(b));
+        const uint64_t c = begin();
+        age(b);
+        EXPECT("idle: ending one drops another left", mgr.End(A, c) && !there(b));
+        const uint64_t d = begin(), e = begin();
+        age(d);
+        EXPECT("idle: ...and so does a refine", mgr.RefineWith(A, e, [](auto&) {}) && !there(d) && there(e));
+        std::vector<uint64_t> many;
+        for (size_t i = 0; i <= kMaxSessionsPerOwner; ++i) many.push_back(begin());
+        EXPECT("idle: no more than an owner may have", mgr.DropOwner(A) == kMaxSessionsPerOwner && !there(many.back()));
+        const uint64_t f = begin();
+        mgr.DropAll();
+        EXPECT("idle: all of them", !there(f));
+    };
+    auto& one = SessionManager::Instance();
+    run(one, [&] { return one.Begin(A, DataType::Int32, {}, {}, {}); }, [&](uint64_t id, auto fn) { return one.ViewWith(A, id, fn); });
+    // A group session is used by being read: aged from inside the read, it stays so.
+    auto& many = GroupSessionManager::Instance();
+    run(many, [&] { return many.Begin(A, {}, {}, {}, {}, false, 8); }, [&](uint64_t id, auto fn) { return many.WithSession(A, id, fn); });
+}
+
 #define RUN(fn) do { if (g_trace) std::printf("[run] %s\n", #fn); fn(); } while (0)
 
 // [PATH-MODULE-NAME-UTF8] get_ce_pointer_info's ce_base is never cut: snprintf'd into a char[128], a long stem
@@ -14233,6 +14568,13 @@ int main() {
     RUN(Test_Radar_GroupSessionCarriesPerSlotCap);
     RUN(Test_Radar_GroupSortUsesTheDisplayedLeaf);
     RUN(Test_ValueScan_OrderedViewScale);
+    RUN(Test_Radar_TypedNumberAtEveryWidth);
+    RUN(Test_Radar_NamesOnTheWire);
+    RUN(Test_Radar_TextPredicates);
+    RUN(Test_Radar_ValueText);
+    RUN(Test_Radar_GridColumns);
+    RUN(Test_Radar_GroupColumnsAndPicks);
+    RUN(Test_Radar_SessionsLeftIdle);
     RUN(Test_Macht_IsRipRelativeModRM);
     RUN(Test_ValueScan_SparseContainerGeometry);
 
