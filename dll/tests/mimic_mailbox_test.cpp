@@ -34,13 +34,15 @@
 #include <thread>
 #include <vector>
 
-static std::function<void(const char* fmt)> g_onInfo;   // a test's hook, armed around one command
+static std::function<void(const char* fmt)> g_onInfo, g_onWarn;   // a test's hooks, armed around one command
 namespace Sein {
 void Info(const char*, const char* fmt, ...) {
     if (g_onInfo) g_onInfo(fmt);
 }
 void Error(const char*, const char*, ...) {}
-void Warn(const char*, const char*, ...) {}
+void Warn(const char*, const char* fmt, ...) {
+    if (g_onWarn) g_onWarn(fmt);
+}
 void Debug(const char*, const char*, ...) {}
 void Summary(const char*, ...) {}
 }  // namespace Sein
@@ -1725,6 +1727,156 @@ int main() {
         memset(&mb, 0, sizeof mb);
     }
 
+    {   blk("SAID - what each answer says, and what it leaves alone");
+        using namespace Fx;
+        const uintptr_t objectsWas = g_cachedGObjects, namesWas = g_cachedGNames;
+        const uintptr_t live = A(bInstLive);
+        auto warned = [](const char* part, const std::function<void()>& run) {
+            int n = 0;
+            g_onWarn = [&](const char* fmt) { n += strstr(fmt, part) != nullptr; };
+            run();
+            g_onWarn = nullptr;
+            return n;
+        };
+        g_onInit = nullptr;
+        g_peRc = 0;
+        g_prepareOk = true;
+
+        g_cachedGObjects = g_cachedGNames = 0;
+        std::string refused;
+        for (int32_t cmd : { Mimic::CMD_INVOKE, Mimic::CMD_INVOKE_BY_NAME, Mimic::CMD_FIND_INSTANCE }) {
+            Send(mb, cmd, live, A(bFnPlain));
+            refused += std::to_string(mb.result) + " " + Msg(mb) + "; ";
+        }
+        g_cachedGObjects = objectsWas;
+        g_cachedGNames = namesWas;
+        check("SAID not initialised: an invoke says what was not found", refused == "-10 DLL not initialized (GObjects/GNames not found); "
+              "-10 DLL not initialized (GObjects/GNames not found); -10 DLL not initialized; ", refused.c_str());
+
+        int32_t during = -1;
+        g_onInfo = [&](const char* fmt) { if (strstr(fmt, "received cmd")) during = mb.status; };
+        Send(mb, Mimic::CMD_OFFSETS_VERDICT);
+        g_onInfo = nullptr;
+        check("SAID ⭐: a command under way reads PROCESSING, so another poller leaves it alone", during == Mimic::STATUS_PROCESSING, num(during));
+
+        // A pipe client that died mid-command leaves its cancel latched: said once a latch.
+        const int latched = warned("per-command cancel", [&] {
+            Tot::g_perCommand.store(true);
+            Send(mb, Mimic::CMD_OFFSETS_VERDICT);
+            Send(mb, Mimic::CMD_OFFSETS_VERDICT);
+            Tot::g_perCommand.store(false);
+            Send(mb, Mimic::CMD_OFFSETS_VERDICT);
+            Tot::g_perCommand.store(true);
+            Send(mb, Mimic::CMD_OFFSETS_VERDICT);
+            Tot::g_perCommand.store(false);
+        });
+        check("SAID latched: the log says a client's cancel is latched, once a latch", latched == 2, num(latched));
+
+        // Names that fill their field to the last byte, no terminator: read to the field's end and no further.
+        std::string longest;
+        for (int32_t cmd : { Mimic::CMD_FIND_INSTANCE, Mimic::CMD_LIST_FUNCTIONS, Mimic::CMD_LIST_INSTANCES }) {
+            memset(mb.className, 'A', sizeof mb.className);
+            memset(mb.funcName, 'B', sizeof mb.funcName);
+            memset(mb.paramsData, 0, sizeof mb.paramsData);
+            Send(mb, cmd);
+            longest += std::to_string(Answered(mb)) + std::to_string(Msg(mb).find('B') == std::string::npos);
+        }
+        memset(mb.funcName, 'B', sizeof mb.funcName);
+        Send(mb, Mimic::CMD_FIND_FUNCTION, live);
+        longest += std::to_string(Answered(mb)) + std::to_string(mb.result);
+        memset(mb.className, 0, sizeof mb.className);
+        memset(mb.funcName, 0, sizeof mb.funcName);
+        check("SAID longest: a name with no terminator ends with its field", longest == "1111111-3", longest.c_str());
+
+        Send(mb, Mimic::CMD_INVOKE, live, 0);
+        check("SAID invoke of no function: refused -1", mb.result == -1 && Msg(mb) == "Instance or UFunction address is null", Msg(mb).c_str());
+        const int stale = warned("is STALE", [&] { mb.functionFlags = 0x1234; Send(mb, Mimic::CMD_INVOKE, live, A(bFnPlain)); });
+        const bool quiet = mb.result == 0 && Msg(mb).empty();
+        const int same = warned("is STALE", [&] { mb.functionFlags = 0x401; Send(mb, Mimic::CMD_INVOKE, live, A(bFnPlain)); });
+        check("SAID invoke ⭐: flags that are not the function's own are logged, its own are not; a call that worked says nothing",
+              stale == 1 && same == 0 && quiet, (std::to_string(stale) + std::to_string(same) + Msg(mb)).c_str());
+        g_peRc = -5;
+        const int late = warned("INVOKE timed out", [&] { Send(mb, Mimic::CMD_INVOKE, live, A(bFnPlain)); });
+        check("SAID invoke timed out: its code, and the log says the call is still queued", late == 1 && mb.result == -5 && Msg(mb) == "ProcessEvent returned -5", Msg(mb).c_str());
+        g_peRc = -4;
+        check("SAID invoke failed otherwise: not said to be queued", warned("INVOKE timed out", [&] { Send(mb, Mimic::CMD_INVOKE, live, A(bFnPlain)); }) == 0
+              && Msg(mb) == "ProcessEvent returned -4", Msg(mb).c_str());
+        g_peRc = 0;
+
+        // A command made of several that throws: whoever sees it finished sees that it failed.
+        std::string atThrow;
+        g_onWarn = [&](const char* fmt) { if (strstr(fmt, "tick threw")) atThrow = std::to_string(mb.status) + " " + std::to_string(mb.result) + " " + Msg(mb); };
+        g_peThrows = true;
+        snprintf(mb.className, sizeof mb.className, "%s", "TestActor");
+        snprintf(mb.funcName, sizeof mb.funcName, "%s", "SetHealth");
+        Send(mb, Mimic::CMD_INVOKE_BY_NAME);
+        g_peThrows = false;
+        g_onWarn = nullptr;
+        check("SAID threw ⭐: done and failed are told together", atThrow == std::to_string(Mimic::STATUS_DONE) + " -11 command handler threw — the operation did NOT complete", atThrow.c_str());
+
+        snprintf(mb.className, sizeof mb.className, "%s", "Actor");
+        memset(mb.paramsData, 0, sizeof mb.paramsData);
+        mb.cmdFlags = 0;
+        Tot::RequestShutdown();
+        Send(mb, Mimic::CMD_LIST_INSTANCES);
+        Tot::ResetShutdown();
+        check("SAID a list cut short: not told as the whole", Answered(mb) && (mb.cmdOutFlags & Mimic::LI_OUT_TRUNCATED) != 0, num(mb.cmdOutFlags));
+        memset(mb.paramsData, 0, sizeof mb.paramsData);
+        Send(mb, Mimic::CMD_LIST_FUNCTIONS, A(bGameEngine0));
+        check("SAID no functions: one page of none", mb.result == 0 && mb.parmsSize == 0 && mb.numParms == 0 && mb.functionFlags == 1, num(mb.functionFlags));
+
+        std::string clean;
+        const struct { int32_t cmd; uint64_t inst, ufunc; } worked[] = {
+            { Mimic::CMD_PROTECT, Mimic::PROTECT_OP_SET_GODMODE, 1 }, { Mimic::CMD_MOVEMENT, 0, 0 }, { Mimic::CMD_TIME, Mimic::TIME_OP_SET, 0 },
+            { Mimic::CMD_FLY, Mimic::FLY_OP_SET_ENABLED, 1 }, { Mimic::CMD_SET_DEBUG_CAMERA, 1, 0 } };
+        g_movementRc = g_timeRc = 0;
+        g_godModeRc = 0;   // 0 is an answer, as every code that is not negative
+        for (const auto& w : worked) { Send(mb, w.cmd, w.inst, w.ufunc); clean += Msg(mb); }
+        g_godModeRc = 1;
+        check("SAID worked: an answer of 0 is no failure, and says nothing", clean.empty(), clean.c_str());
+        g_abiCalls.clear();
+        g_movementRc = -3;
+        const double percent = 150;
+        memcpy(mb.paramsData, &percent, sizeof percent);
+        Send(mb, Mimic::CMD_MOVEMENT, 7);
+        g_movementRc = 0;
+        check("SAID a knob there is none of: asked as it is, and its refusal passed on", g_abiCalls == std::vector<std::string>{ "SetMovementPercent(7,150)" }
+              && mb.result == -3 && Msg(mb) == "Movement: knob=7 failed code=-3", Msg(mb).c_str());
+
+        g_pierceCalls.clear();
+        Send(mb, Mimic::CMD_SEETHROUGH, 0, 1);
+        const bool none = g_pierceCalls.empty();
+        Send(mb, Mimic::CMD_SEETHROUGH, 1, 1);
+        check("SAID See-through: a count of 0 keeps the last, 1 is a count", none && g_pierceCalls == std::vector<int32_t>{ 1 });
+
+        g_debugCameraRc = 1;
+        g_debugCameraState = 1;
+        g_pendingOn = true;
+        g_pendingOwner = 0x1234;
+        Voll::Holds().SetOwner(Grimoire::HOLD_DEBUG_CAMERA, 0x1234);
+        Send(mb, Mimic::CMD_SET_DEBUG_CAMERA, 1);
+        const uint64_t on = Voll::Holds().Owner(Grimoire::HOLD_DEBUG_CAMERA);
+        g_debugCameraState = 0;
+        g_pendingOwner = Voll::kHoldOwnerCe;
+        Voll::Holds().SetOwner(Grimoire::HOLD_DEBUG_CAMERA, 0);
+        Send(mb, Mimic::CMD_SET_DEBUG_CAMERA, 1);
+        g_pendingOn = false;
+        check("SAID debug camera ⭐: once it is on, or when the pending ON is CE's own, CE holds it", on == Voll::kHoldOwnerCe
+              && Voll::Holds().Owner(Grimoire::HOLD_DEBUG_CAMERA) == Voll::kHoldOwnerCe);
+
+        g_tpRc = 0;
+        g_tpTier = 2;
+        for (uint64_t op : { Mimic::TP_OP_BUGIT_GO, Mimic::TP_OP_EXPLICIT }) {
+            memset(mb.paramsData, 0xCC, sizeof mb.paramsData);
+            Send(mb, Mimic::CMD_TELEPORT, op);
+            bool zero = true;
+            for (size_t i = 0; i < sizeof mb.paramsData; ++i) zero = zero && mb.paramsData[i] == (i == 177 ? 2 : 0);
+            check("SAID a teleport with no pose to tell: its tier, and nothing left of what was asked", zero && mb.result == 0, num(mb.paramsData[177]));
+        }
+        g_tpTier = 0;
+        memset(&mb, 0, sizeof mb);
+    }
+
     // [DUMPER-SECOND-COPY-AUTOSTART] The real polling thread over this copy's mailbox and the earlier copies' it took
     // over: one that forwards its exports here, and one that cannot. Adoption lasts for the process, so this block is
     // the last. A command is posted as CE posts one -- inputs, then cmd last -- and waited for with a deadline.
@@ -1768,6 +1920,16 @@ int main() {
         check("LIFECYCLE serve ⭐: the polling thread answers this copy's mailbox and each one it took over, in that "
               "mailbox", ownServed && fwdServed && oldServed && g_godModeCalls == std::vector<int32_t>{ 1 }
               && g_foregroundCalls == std::vector<bool>{ true }, num(fwd.result));
+
+        const HANDLE poller = Mimic::s_hThread;
+        Mimic::StartThread();
+        check("LIFECYCLE started twice ⭐: one poller", poller != nullptr && Mimic::s_hThread == poller);
+        Tot::g_perCommand.store(true);
+        snprintf(mb.className, sizeof mb.className, "%s", "Actor");
+        post(mb, Mimic::CMD_FIND_INSTANCE);
+        const bool found = waitFor([&] { return Answered(mb); }) && mb.result == 0 && mb.instanceAddr == Fx::A(Fx::bHero0);
+        Tot::g_perCommand.store(false);
+        check("LIFECYCLE immune ⭐: a pipe client's cancel does not cut CE's lookup short", found, Msg(mb).c_str());
 
         mb.initState = Mimic::INIT_FAILED;
         const bool mirroredFailed = waitFor([&] { return fwd.initState == Mimic::INIT_FAILED; })
