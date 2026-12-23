@@ -1635,6 +1635,32 @@ static void Scans() {
         const long long ms = StopIt(*g_server);
         check("RESCAN.18 a stop ends it", g.cut && ms >= 0 && ms < 1500 && Logged("finished (foundGObj=0xC1") == 1, std::to_string(ms));
     }
+    Serve();
+    {
+        Client a(8001);
+        g_cachedGNames = 0x99;
+        g_gengine = 0;
+        g_sweepMany.clear();
+        g_sweepGObjects = 0xDD00;
+        g_inSweep = {};
+        a.Ask("rescan");
+        rescanned(a);
+        DynOff::bUFunctionFuncDetected.store(true);
+        DynOff::bUEnumNamesFailed.store(true);
+        json r = a.Ask("apply_rescan");
+        check("RESCAN.19 GObjects alone is something applied, and what was not found without it is looked for again", Get(r, "/applied", false) && Str(r, "/gobjects_outcome") == "filled"
+              && g_cachedGEngine == 0 && !DynOff::bUFunctionFuncDetected.load() && !DynOff::bUEnumNamesFailed.load(), r.dump());
+        g_cachedGObjects = 0xBAD0;
+        g_sweepMany = { 0xC1 };
+        a.Ask("rescan");
+        rescanned(a);
+        g_replace.outcome = Genau::ReplaceOutcome::ReinitInPlace;
+        Forget();
+        r = a.Ask("apply_rescan");
+        check("RESCAN.20 the same GObjects read again in place is applied too, and the hint cache keeps its own", Get(r, "/applied", false) && Str(r, "/gobjects_outcome") == "reinit_in_place"
+              && Get(r, "/gworld_recovered", false) && Called("gworld check apply_rescan") == 1 && Called("hint cache data_heuristic") == 0, r.dump() + Joined());
+        g_replace.outcome = Genau::ReplaceOutcome::NoneQualified;
+    }
 }
 
 static void Version() {
@@ -5159,7 +5185,9 @@ static void Rests() {
     const uintptr_t slot = g.worldSlot;
     g.worldSlot = 0;
     r = c.Ask("walk_world");
+    const json path = c.Ask("find_path_from_gworld", { { "target", Hex(g["Hero0"]) } });
     g.worldSlot = slot;
+    check("REST.13 ...nor does a path start at one", Get(path, "/found", false) && path["steps"] == c.Ask("find_path_from_gworld", { { "target", Hex(g["Hero0"]) } })["steps"], Body(path).dump());
     check("REST.10 a world looked for among the objects is no class default object", Str(r, "/world_addr") == Hex(g["Map"]) && Str(r, "/world_name") == "Map", Body(r).dump());
 
     // Each item of a batch by its own limits.

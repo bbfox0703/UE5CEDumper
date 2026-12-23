@@ -8924,10 +8924,8 @@ void Fern::RunRescanBody(bool scanGObjects, bool scanGWorld, bool replace, uintp
 std::string Fern::StartWatch(const std::shared_ptr<Connection>& conn, uintptr_t addr, uint32_t size, uint32_t interval_ms) {
     const Kanne::WatchKey key{conn->seq, addr};
     auto entry = std::make_unique<WatchEntry>();
-    entry->addr        = addr;
-    entry->size        = size;
-    entry->interval_ms = interval_ms;
-    entry->slot        = std::make_shared<Kanne::WatchSlot>();
+    entry->addr = addr;
+    entry->slot = std::make_shared<Kanne::WatchSlot>();
     std::unique_ptr<WatchEntry> replaced;
     {
         // One lock decides and replaces. A StopWatch-then-relock would let a second watch land in between, and the

@@ -235,9 +235,7 @@ private:
     // Watches, keyed by (connection, address): each client's are its own. A watch's thread reads memory into its
     // slot and does nothing else; its connection's handler sends the samples (Kanne.h says why).
     struct WatchEntry {
-        uintptr_t                         addr        = 0;
-        uint32_t                          size        = 0;
-        uint32_t                          interval_ms = 0;
+        uintptr_t                         addr = 0;
         std::shared_ptr<Kanne::WatchSlot> slot;          // shared with the thread, which holds nothing else of ours
         Routine::SafeThread               watchThread;
     };
