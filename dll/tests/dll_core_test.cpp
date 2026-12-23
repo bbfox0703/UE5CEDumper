@@ -2075,7 +2075,7 @@ int main(int argc, char** argv) {
 
     // -- HINTCACHELOCK -- [PIPE-PER-PROCESS-2026-11-06] The hint cache is changed under one lock. On a temp
     // file, never the user's real cache (GetCacheFilePath), so only UpdateCacheRecord is called, never a public Save*.
-    {
+    if (!quick) {
         blk("HINTCACHELOCK - two writers at once both keep their change");
         namespace fs = std::filesystem;
         const fs::path dir = fs::temp_directory_path() / ("flamme_lock_" + std::to_string(GetCurrentProcessId()));
