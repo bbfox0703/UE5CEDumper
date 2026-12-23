@@ -46,6 +46,10 @@ namespace Aura {
 // deep descents so they stay in lockstep (see native-c / snapshot specs).
 static constexpr int64_t kDeepWalkMaxTotalElems = 50000;
 
+// The time one object's containers may take in a snapshot: a backstop for elements that are each slow to read, far past
+// what the count above costs. A variable so a test can have the count decide, or the time.
+static std::chrono::milliseconds g_snapshotObjectBackstop{ 750 };
+
 // Where the search for native members of an object ends: at the end of its class's reflected region, which every one of
 // them lies below. A size past 64 KB is cut there (a packed or damaged layout), and one that does not even cover the
 // UObject header (none was read) gives a window of 1 KB.
@@ -10138,10 +10142,9 @@ bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
     int64_t visited = 0;
     lim.maxTotalElems = kDeepWalkMaxTotalElems;
     const auto t0 = std::chrono::steady_clock::now();
-    constexpr auto kPerObjBackstop = std::chrono::milliseconds(750);
     bool outOfTime = false;
     lim.aborted  = [t0, &outOfTime] {
-        if (!outOfTime) outOfTime = (std::chrono::steady_clock::now() - t0) > kPerObjBackstop;
+        if (!outOfTime) outOfTime = (std::chrono::steady_clock::now() - t0) > g_snapshotObjectBackstop;
         return outOfTime || Tot::Requested();
     };
 

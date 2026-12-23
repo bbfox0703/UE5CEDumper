@@ -7385,10 +7385,10 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
   0 and -1: took 0 of 24
   100 and 5: took 0 of 24)~~" },
     { "snapshot.too-much",
-      R"~~(1 cut
+      R"~~(1 cut, with no time 1 cut of 0 arrays
   BP_Sheet_C: 49950 in 50, cut
   BP_Small_C: 3 in 1
-  said 1)~~" },
+  said 2)~~" },
     { "snapshot.unreadable",
       R"~~(took 1 of 21
     #20 BP_Torn_C Torn in  /Torn at=<torn>
