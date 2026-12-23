@@ -10890,7 +10890,9 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
                  "missing.", perSlotCap);
     }
     result.stats.scannedObjects = scanned;
-    result.stats.scannedClasses = static_cast<int32_t>(eligible.size());
+    // The classes searched: one a filter left out is in `eligible` as a 0.
+    result.stats.scannedClasses = static_cast<int32_t>(
+        std::count_if(eligible.begin(), eligible.end(), [](const auto& c) { return c.second != 0; }));
     result.stats.durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - t0).count();
     return result;
