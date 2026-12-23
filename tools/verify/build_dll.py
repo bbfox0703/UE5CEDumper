@@ -274,7 +274,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--targets", nargs="*", default=None,
-                    help="ninja targets (default: UE5Dumper; with --asan --run, the five ASan self-tests)")
+                    help="ninja targets (default: UE5Dumper; with --asan --run, every C++ self-test)")
     ap.add_argument("--deps-check", action="store_true")
     ap.add_argument("--require-dep", metavar="HEADER",
                     help="hard-fail unless at least one built object records a dependency on "
