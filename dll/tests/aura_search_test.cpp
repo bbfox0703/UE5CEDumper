@@ -1015,6 +1015,7 @@ static uintptr_t Nest(int levels, uintptr_t& obj, int width = 1) {
     return at;
 }
 static const Kind kNumber = { "IntProperty", 4, [](uintptr_t a) { Put(a, 4242); }, nullptr, 4 };
+static std::string Way(uintptr_t from, uintptr_t to, int32_t depth, bool deep);
 static void Containers() {
     blk("CONTAINERS: whose container an address is in");
     for (const char* where : { "array", "array-of-struct", "set", "map-value", "map-key", "set-of-struct", "map-to-struct", "map-from-struct" })
@@ -1075,6 +1076,33 @@ static void Containers() {
             B(obj + 0x40)[0] = set;
             Slot(20, obj, 0);
             return Within(d + 4);
+        });
+    // A list, a set and maps of a struct the object has, or may have: whose the memory is, what a search finds there,
+    // and who holds the object they point at.
+    for (const char* held : { "plain", "set", "unset" })
+        Row(std::string("containers.of-a-struct.") + held, F, [&] {
+            const bool optional = std::string(held) != "plain";
+            const auto item = [](const char* n) { return P("StructProperty", n, 0, 16, Struct("Item", 16, 8, { P("ObjectProperty", "Who", 0, 8), P("IntProperty", "Count", 8, 4) })); };
+            const uintptr_t kit = Struct("Kit", 0x110, 8, { P("ArrayProperty", "List", 0, 16, item("List")), P("SetProperty", "Bag", 16, 80, item("Bag")), P("MapProperty", "ByKey", 96, 80, item("ByKey_Key"), P("Int64Property", "ByKey", 0, 8)),
+                P("MapProperty", "ByValue", 176, 80, P("Int64Property", "ByValue_Key", 0, 8), item("ByValue")), P("ArrayProperty", "Numbers", 256, 16, P("IntProperty", "Numbers", 0, 4)) });
+            const uintptr_t in = P("StructProperty", "Kit", optional ? 0 : 0x30, 0x110, kit);
+            const uintptr_t obj = Obj(Class("BP_Kit_C", 0x150, { optional ? P("OptionalProperty", "Kit", 0x30, 0x118, in) : in }), "Kit", 0, 0x150);
+            B(obj)[0x140] = std::string(held) == "set";
+            Slot(20, obj, 0);
+            std::string s;
+            const auto fill = [&](uintptr_t at, int32_t pitch, uintptr_t from) {
+                const uintptr_t d = Data(static_cast<size_t>(pitch) * 2);
+                Put(d + static_cast<uintptr_t>(pitch) + from, g_hero); Put<int32_t>(d + static_cast<uintptr_t>(pitch) + from + 8, 4242);
+                if (at == 0) Head(obj + 0x30, d, 2, 2); else Sparse(obj + 0x30 + at, d, 2);
+                return d + static_cast<uintptr_t>(pitch) + from + 8;
+            };
+            for (const uintptr_t at : { fill(0, 16, 0), fill(16, 24, 0), fill(96, 32, 0), fill(176, 32, 8) }) s += Within(at);
+            const uintptr_t d = Data(8);
+            Put<int32_t>(d + 4, 4242); Head(obj + 0x30 + 256, d, 2, 2);
+            s += Within(d + 4);
+            for (const bool deep : { false, true }) { Search q; q.text = "4242"; q.deep = deep; s += std::string("\n  ") + (deep ? "deep: " : "a value: ") + Found(q); }
+            for (const bool deep : { false, true }) s += std::string("\n  ") + (deep ? "a way further in: " : "a way: ") + Way(obj, g_hero, 1, deep);
+            return s;
         });
     Row("containers.shared", F, [] {   // two objects with the same list
         const Vault a = Keep(kNumber, "array"), b = Keep(kNumber, "array", "BP_Other_C", 21);

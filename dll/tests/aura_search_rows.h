@@ -1089,6 +1089,63 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     0x0 (0/0, 0 with containers): nowhere
     <Hero> (21/21, 1 with containers): nowhere
     0x10 (21/21, 1 with containers): nowhere)~~" },
+    { "containers.of-a-struct.plain",
+      R"~~(
+    <#1+18> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.List[1]+8 @48:ArrayProperty<StructProperty> of 2x16 at <#1>
+    <#2+20> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.Bag[1]+8 @64:SetProperty<StructProperty> of 2x24 at <#2>
+    <#3+28> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.ByKey[1]+8 @144:MapProperty<StructProperty → Int64Property> of 2x32 at <#3>
+    <#4+30> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.ByValue[1]+16 @224:MapProperty<Int64Property → StructProperty> of 2x32 at <#4> value
+    <#5+4> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.Numbers[1]+0 @304:ArrayProperty<IntProperty> of 2x4 at <#5>
+  a value: found 2 in 5 objects of 1 classes
+    Kit#20 BP_Kit_C.Kit.List[1].Count:IntProperty@48 = 4242 at=<#1+18> num=2 anchor=2 stride=16 intra=8 mask=0
+    Kit#20 BP_Kit_C.Kit.Numbers[1]:IntProperty@304 = 4242 at=<#5+4> num=2 anchor=2 stride=4
+  deep: found 5 in 5 objects of 1 classes
+    Kit#20 BP_Kit_C.Kit.List[1].Count:IntProperty@48 = 4242 at=<#1+18> num=2 anchor=2 stride=16 intra=8 mask=0
+    Kit#20 BP_Kit_C.Kit.Numbers[1]:IntProperty@304 = 4242 at=<#5+4> num=2 anchor=2 stride=4
+    Kit#20 BP_Kit_C.Kit.Bag[1].Count:IntProperty@0 = 4242 at=<#2+20> mask=0
+    Kit#20 BP_Kit_C.Kit.ByKey.Key[1].Count:IntProperty@0 = 4242 at=<#3+28> mask=0
+    Kit#20 BP_Kit_C.Kit.ByValue[1].Count:IntProperty@0 = 4242 at=<#4+30> mask=0
+  a way: not_reachable, none, 0 steps, 1 seen
+  a way further in: ok, 1 steps, 2 seen
+    <Kit>.Kit.List[1]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16)~~" },
+    { "containers.of-a-struct.set",
+      R"~~(
+    <#1+18> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.List[1]+8 @48:ArrayProperty<StructProperty> of 2x16 at <#1>
+    <#2+20> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.Bag[1]+8 @64:SetProperty<StructProperty> of 2x24 at <#2>
+    <#3+28> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.ByKey[1]+8 @144:MapProperty<StructProperty → Int64Property> of 2x32 at <#3>
+    <#4+30> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.ByValue[1]+16 @224:MapProperty<Int64Property → StructProperty> of 2x32 at <#4> value
+    <#5+4> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.Numbers[1]+0 @304:ArrayProperty<IntProperty> of 2x4 at <#5>
+  a value: found 0 in 5 objects of 0 classes
+  deep: found 5 in 5 objects of 1 classes
+    Kit#20 BP_Kit_C.Kit.List[1].Count:IntProperty@0 = 4242 at=<#1+18> mask=0
+    Kit#20 BP_Kit_C.Kit.Bag[1].Count:IntProperty@0 = 4242 at=<#2+20> mask=0
+    Kit#20 BP_Kit_C.Kit.ByKey.Key[1].Count:IntProperty@0 = 4242 at=<#3+28> mask=0
+    Kit#20 BP_Kit_C.Kit.ByValue[1].Count:IntProperty@0 = 4242 at=<#4+30> mask=0
+    Kit#20 BP_Kit_C.Kit.Numbers[1]:IntProperty@0 = 4242 at=<#5+4>
+  a way: not_reachable, none, 0 steps, 1 seen
+  a way further in: ok, 1 steps, 2 seen
+    <Kit>.Kit.List[1]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16)~~" },
+    { "containers.of-a-struct.unset",
+      R"~~(
+    <#1+18> (21/21, 1 with containers): nowhere
+    <#2+20> (21/21, 1 with containers): nowhere
+    <#3+28> (21/21, 1 with containers): nowhere
+    <#4+30> (21/21, 1 with containers): nowhere
+    <#5+4> (21/21, 1 with containers): nowhere
+  a value: found 0 in 5 objects of 0 classes
+  deep: found 0 in 5 objects of 1 classes
+  a way: not_reachable, none, 0 steps, 1 seen
+  a way further in: not_reachable, none, 0 steps, 1 seen)~~" },
     { "containers.optional.set",
       R"~~(
     <#1+4> (21/21, 1 with containers):
