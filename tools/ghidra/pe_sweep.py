@@ -26,6 +26,7 @@ import collections
 import io
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -36,6 +37,36 @@ import pe_scan_patterns                                               # noqa: E4
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SWEEP_SH = os.path.join(REPO, "tools", "ghidra", "sweep.sh")
+
+
+PE_ID = "pe:"
+
+
+def pe_id(path):
+    """TimeDateStamp + SizeOfImage, in hex: which build of a game a file is."""
+    with open(path, "rb") as f:
+        d = f.read(0x1000)
+    pe = struct.unpack_from("<I", d, 0x3C)[0]
+    return "%08X%08X" % (struct.unpack_from("<I", d, pe + 8)[0], struct.unpack_from("<I", d, pe + 24 + 56)[0])
+
+
+def add_exe(spec, rows, map_path):
+    """`TAG=path`: put a program that has no Ghidra project into the map, once its header says it is the build whose
+    addresses the row holds. check_pe_memory.py does the same for the others, by block hash."""
+    tag, _, path = spec.partition("=")
+    glob = next((r[2] for r in rows if r[0] == tag and r[2].startswith(PE_ID)), None)
+    if glob is None:
+        raise SystemExit("%s: no row of that name with a %s identity in sweep.sh" % (tag, PE_ID))
+    if pe_id(path) != glob[len(PE_ID):]:
+        raise SystemExit("%s: %s is another build (%s, the row is %s)" % (tag, path, pe_id(path), glob[len(PE_ID):]))
+    if any(tag == t for t in load_map(map_path)):
+        return
+    base = pe_scan_patterns.PeMemory(path).image_base
+    new = not os.path.exists(map_path)
+    with io.open(map_path, "a", encoding="utf-8", newline="\n") as f:
+        if new:
+            f.write("tag\tprogram\timage_base\tpe_path\n")
+        f.write("%s\t%s\t%x\t%s\n" % (tag, os.path.basename(path), base, path))
 
 
 def parse_rows(path):
@@ -92,6 +123,8 @@ def main():
     ap.add_argument("filters", nargs="*", help="tag substrings, like sweep.sh's positional args")
     ap.add_argument("--out", default=os.path.join(REPO, "out", "pe-sweep"))
     ap.add_argument("--map", default=os.path.join(REPO, "out", "pe-corpus-map.tsv"))
+    ap.add_argument("--exe", action="append", default=[], metavar="TAG=PATH",
+                    help="add the program of a row that has no Ghidra project to the map (needed once)")
     ap.add_argument("--patterns", default=None, help="reuse an existing patterns.tsv")
     ap.add_argument("--jobs", type=int, default=None)
     args = ap.parse_args()
@@ -107,6 +140,8 @@ def main():
             return 1
 
     rows = parse_rows(SWEEP_SH)
+    for spec in args.exe:
+        add_exe(spec, rows, args.map)
     pmap = load_map(args.map)
     if not pmap:
         print("no verified PE map at %s — run check_pe_memory.py --map %s first"

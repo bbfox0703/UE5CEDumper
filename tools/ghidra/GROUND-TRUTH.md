@@ -445,7 +445,10 @@ Each cost at least one headless run to establish. Recorded so nobody spends anot
   type info.** `FFieldClass`, `UObjectBase` and `FUObjectItem` have **no TPI record at all**;
   `FField`/`FProperty`/`UStruct` are forward-references only. Layout recovery here is public
   symbols + capstone, never `LF_FIELDLIST`. Do not burn another session discovering this.
-- **NO version has a usable `NamePoolData` symbol, and the boundary is not where it looks.**
+- **`NamePoolData` is a file-static, so a PDB may or may not carry it.** The three ES2 PDBs from 5.5 on do
+  (RVA `0x09bfe940` on the 2025-06-17 build, `0x09a981c0` on 5.6.1), and it is the only answer on 5.6.1, whose
+  linker dropped `GetBlocks`. `pdb_globals.py` uses `GetBlocks` first, checks it against the symbol when there is one,
+  and falls back on the symbol. Where the symbol is missing:
   Pre-4.23 has no `FNamePool` at all, so go straight to `FName::GetNames`. But **4.23 itself has
   NEITHER** — zero occurrences of `NamePoolData` *and* zero of `?GetNames@FName@@` in all three
   config PDBs — so both halves of this rule fail at exactly the transition version. At 4.23+ the
@@ -587,6 +590,7 @@ All addresses are **image-based VAs** as Ghidra shows them (preferred base, not 
 | UE5.5-Meltopia | `Meltopia_V2` | 5.5 | ✅ full PDB¹ | second symbolised MONOLITHIC 5.5; supersedes `Meltopia.rep` |
 | UE5.5-ManorLords | `Manor Lords` | 5.5 | ❌ none | monolithic noise probe |
 | UE5.6-Satisfactory | `Satisfactory_v1.2.3.1` | 5.6.1 | ✅ full PDB | modular; **also holds a symbolised CrashReportClient.exe** |
+| UE5.6-Everspace2 | none | 5.6.1 | ✅ full PDB + full type stream | monolithic; no Ghidra project, scanned by `pe_sweep.py --exe`. The hardest 4.23+ Shipping row: of the GNames rows above the V-series only `GNAM_ES53_1` hits |
 | UE5.6-TQ2 | `TQ2` | 5.6 | ❌ none | monolithic noise probe |
 | UE5.7-Solarpunk | `Solarpunk` | 5.7 | ✅ full PDB | |
 | UEx-DQ12HD2D | `DQ_I_II_HD2D` | ? | ❌ none | monolithic noise probe |
@@ -905,6 +909,9 @@ GS_TRUE="GObjects=149d87420|149d87430,GNames=149ca3c80,GWorld=149f03d10,SparseDe
 # CrashReportClient.exe in the same project is a bonus MONOLITHIC 5.6 oracle (it links no Engine
 # module, so it legitimately has no GWorld/GEngine).
 GS_TRUE="-CoreUObject-:GObjects=1805a3620|1805a3630,-CoreUObject-:SparseDelegates=1805661a0,-Core-Win64:GNames=18082e8c0,-Engine-:GWorld=18216db68,-Engine-:GEngine=182170748,CrashReportClient:GObjects=141a9d4b0|141a9d4c0,CrashReportClient:GNames=1419c7e80,CrashReportClient:SparseDelegates=1419307f0"
+
+# UE 5.6.1 — Everspace 2 (the 2026-09-29 build). From its PDB alone: all five symbols are in it, NamePoolData included.
+GS_TRUE="GObjects=14992ff50|14992ff60,GNames=149a981c0,GWorld=1499d33f8,SparseDelegates=14992ff00,GEngine=149954980"
 
 # UE 5.7 — Solarpunk.
 GS_TRUE="GObjects=1476ca920|1476ca910,GNames=1478e50c0,GWorld=1478cce58,SparseDelegates=1476ca4b0,GEngine=147a2fc20"

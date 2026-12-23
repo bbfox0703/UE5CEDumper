@@ -15,10 +15,12 @@ WHAT IT EMITS, and the two non-obvious rules baked in:
     both count as correct. DO NOT emit the pair on UE 5.8+ — 5.8 moved ObjObjects to +0x00, so
     base+0x10 is ObjObjects.NumChunks and the alias would score a hit on an int32 as correct.
     Pass --no-gobjects-alias for 5.8+.
-  * GNames has NO usable symbol at ANY version (verified 4.23 through 5.8). It is recovered from
-    `FNameDebugVisualizer::GetBlocks`, which is always `lea rax,[&Pool.Entries.Blocks]; ret` —
-    so the RIP target minus 0x10 is NamePoolData. The script disassembles those 8 bytes itself
-    rather than trusting the shape, and prints what it saw so the -0x10 stays checkable.
+  * GNames is recovered from `FNameDebugVisualizer::GetBlocks`, which is always
+    `lea rax,[&Pool.Entries.Blocks]; ret` — so the RIP target minus 0x10 is NamePoolData. The script
+    disassembles those 8 bytes itself rather than trusting the shape, and prints what it saw so the
+    -0x10 stays checkable. Some PDBs also carry the file-static `NamePoolData` itself (ES2 5.5 and
+    5.6 do, the 4.23 ones do not): it is printed beside the recovered value, and is the answer where
+    a build has no GetBlocks.
 
 Usage:
     uv run python pdb_globals.py <file.pdb> [<file.exe>]        # exe defaults to the pdb's sibling
@@ -251,7 +253,7 @@ def main():
     n, r = find(syms, "?SparseDelegates@FSparseDelegateStorage@@")
     emit("SparseDelegates", n, r, note=(n[:60] + "...") if n else "")
 
-    # GNames: no symbol at any version, so it is always recovered from a function.
+    # GNames: recovered from a function, since few PDBs have the file-static itself.
     #
     # PRE-4.23 comes FIRST because `FNameDebugVisualizer` does not exist yet — there is no
     # FNamePool at all, GNames is the `TNameEntryArray*` that `FName::GetNames` lazily allocates.
@@ -275,8 +277,12 @@ def main():
         n, r = None, None
     else:
         n, r = find(syms, "?GetBlocks@FNameDebugVisualizer@@")
+    pool = syms.get("NamePoolData")
     if n is None and r is None and "GNames" in out:
         pass
+    elif r is None and pool is not None:
+        out["GNames"] = base + pool
+        print(f"  GNames           {base + pool:x}   NamePoolData symbol (no GetBlocks in this build)")
     elif r is None:
         print("  GNames           NOT FOUND (neither FName::GetNames nor "
               "FNameDebugVisualizer::GetBlocks)")
@@ -292,6 +298,11 @@ def main():
         else:
             print(f"  GNames           UNRESOLVED — GetBlocks @{gb:x} is "
                   f"`{code.hex(' ')}`, not `48 8d 05 <disp32> c3`")
+            if pool is not None:
+                out["GNames"] = base + pool
+                print(f"  GNames           {base + pool:x}   NamePoolData symbol instead")
+        if pool is not None and out["GNames"] != base + pool:
+            print(f"  !! the NamePoolData symbol says {base + pool:x}: settle this before using either")
 
     print("\n# sweep.sh GS_TRUE:")
     parts = []

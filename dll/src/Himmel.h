@@ -699,9 +699,13 @@ constexpr const char* AOB_GNAMES_SAT52_1 = "48 8D 15 ?? ?? ?? ?? EB ?? 48 8D 0D 
 
 // --- Everspace 2 UE 5.3 build patterns (ES53 series) ---
 
-// ES53_1: lea rcx,[FNamePool]; call FNamePool::FNamePool; mov rdx,rax; mov byte[],1  — FName::ToString init path
-//   Like V5 but has extra MOV RDX,RAX (48 8B D0) between CALL and MOV byte
-constexpr const char* AOB_GNAMES_ES53_1 = "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B D0 C6 05 ?? ?? ?? ?? 01";
+// ES53_1: lea rcx,[FNamePool]; call FNamePool::FNamePool; mov <any r64>,rax; mov byte[],1  — GetNamePool() init path
+//   Like V5 but has an extra MOV between CALL and MOV byte. The register is the compiler's choice (rdx where the
+//   accessor is a function, a callee-saved one where it is inlined), so it is not part of the pattern: in a heavily
+//   optimised Shipping build the inlined form can be the only site left (ES2 5.6: one hit).
+//   Every hit is truth on the corpus's 4.23+ builds but one of 27 on 5.7.4 DebugGame. Before 4.23 there is no pool,
+//   and the one or two hits are another function-local static's.
+constexpr const char* AOB_GNAMES_ES53_1 = "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 4? 8B ?? C6 05 ?? ?? ?? ?? 01";
 
 // --- Ghidra cross-game analysis patterns (GH series) ---
 
@@ -1563,7 +1567,7 @@ constexpr const char* AOB_GNAMES_XX_1 =
 // BATCHES OF 8 and ScanForTarget returns on the first validated match, so a pattern that wins
 // from batch 1 avoids every later .text pass. Rejecting a few hundred candidates by validation
 // is far cheaper than an extra AVX2 sweep of a 130 MB .text. That is precisely why
-// GOBJ_ES53_1 stays at 100 despite its wasted validations — it is a landing pattern, and buying
+// GOBJ_ES53_1 stays in batch 1 despite its wasted validations — it is a landing pattern, and buying
 // that with one batch is a good trade.
 //
 // A COUNTER-EXAMPLE worth keeping, because it shows literal-byte count is necessary but not
@@ -1571,7 +1575,8 @@ constexpr const char* AOB_GNAMES_XX_1 =
 // ctor; lea rcx,[Y]; add rsp,28; jmp atexit`) is the generic MSVC function-scope-static
 // registration thunk, so it matches once per static with a destructor. It stays at priority
 // 100 regardless: the runtime lands on it across engine versions, and ValidateGObjects rejects
-// its decoys. Judge a band by specificity AND semantics, not byte count alone.
+// its decoys. Only GOBJ_V13, which has none, goes ahead of it. Judge a band by specificity AND
+// semantics, not byte count alone.
 
 // Helper macro to reduce boilerplate for common RipBoth patterns
 #define SIG_RIP(id, pat, tgt, ioff, opc, tot, adj, pri, src, note) \
@@ -1591,6 +1596,10 @@ constexpr AobSignature GOBJECTS_PATTERNS[] = {
     SIG_EXPORT("GOBJ_EXP", EXPORT_GOBJECTARRAY, AobTarget::GObjects, 0, "MSVC mangled symbol"),
 
     // 100–290: Tier 1 — long, specific patterns
+    // V13 is ahead of ES53_1 because it is never wrong on the corpus and is the lander wherever ES53_1's constructor
+    // thunk is laid out differently (ES2 5.5 / 5.6, Light Maze, Solarpunk): there ES53_1 has hundreds of decoys and
+    // no true site, and a lander outside batch 1 costs a second pass and a walk over every other module.
+    SIG_RIP("GOBJ_V13", AOB_GOBJECTS_V13, AobTarget::GObjects, 0, 3, 7, 0, 95, "V", "Palworld extended context"),
     SIG_RIP("GOBJ_ES53_1", AOB_GOBJECTS_ES53_1, AobTarget::GObjects, 4, 3, 7, 0, 100, "ES53", "ES2 UE5.3 FUObjectArray ctor+atexit"),
     { "GOBJ_V10", AOB_GOBJECTS_V10, AobTarget::GObjects, AobResolve::RipBoth,
       0, 3, 7, -0x10, 110, 0, false, "V", "lea+call+call+mov byte (credited to Split Fiction; unverified there)" },
@@ -1609,7 +1618,6 @@ constexpr AobSignature GOBJECTS_PATTERNS[] = {
     { "GOBJ_V11", AOB_GOBJECTS_V11, AobTarget::GObjects, AobResolve::RipBoth,
       0, 3, 7, 0, 190, 0, false, "V", "Little Nightmares 3" },
     SIG_RIP("GOBJ_RE2", AOB_GOBJECTS_RE2, AobTarget::GObjects, 0, 3, 7, -0x10, 200, "RE", "FF7 Remake extended"),
-    SIG_RIP("GOBJ_V13", AOB_GOBJECTS_V13, AobTarget::GObjects, 0, 3, 7, 0, 210, "V", "Palworld extended context"),
     SIG_RIP("GOBJ_ES2_1", AOB_GOBJECTS_ES2_1, AobTarget::GObjects, 0, 3, 7, 0, 220, "ES2", "UE5.5 AllocateUObjectIndex"),
     SIG_RIP("GOBJ_SAT52_1", AOB_GOBJECTS_SAT52_1, AobTarget::GObjects, 0, 3, 7, 0, 230, "SAT52", "Satisfactory UE5.2 TObjectIteratorBase ctor"),
     SIG_RIP("GOBJ_V12", AOB_GOBJECTS_V12, AobTarget::GObjects, 0, 3, 7, -0x10, 240, "V", "FF7 Remake"),
@@ -1727,7 +1735,7 @@ constexpr AobSignature GNAMES_PATTERNS[] = {
             "UE4.27 FName resolve + FNameEntry addr math (stride 2, Blocks at +0x10)"),
     SIG_RIP("GNAM_DI427_1", AOB_GNAMES_DI427_1, AobTarget::GNames, 0, 3, 7, 0, 115, "DI427",
             "UE4.27 FName resolve prologue, 10 sites (replaces the V5/V2/D7_1 decoy family)"),
-    SIG_RIP("GNAM_ES53_1", AOB_GNAMES_ES53_1, AobTarget::GNames, 0, 3, 7, 0, 120, "ES53", "ES2 UE5.3 FNamePool init + MOV RDX,RAX"),
+    SIG_RIP("GNAM_ES53_1", AOB_GNAMES_ES53_1, AobTarget::GNames, 0, 3, 7, 0, 120, "ES53", "GetNamePool init: lea rcx; call; mov r64,rax; mov byte[],1"),
     SIG_RIP("GNAM_GH_1",  AOB_GNAMES_GH_1,   AobTarget::GNames, 12, 3, 7, 0, 130, "GH", "Ghidra ReserveNameBatch 27-fixed cross-game"),
     SIG_RIP("GNAM_SAT52_1", AOB_GNAMES_SAT52_1, AobTarget::GNames, 0, 3, 7, 0, 140, "SAT52", "Satisfactory UE5.2 dual-LEA NamePoolData"),
     SIG_RIP("GNAM_SAT425_1", AOB_GNAMES_SAT425_1, AobTarget::GNames, 18, 3, 7, 0, 150, "SAT425", "Satisfactory UE4.25 FName::AppendString LEA R8"),
@@ -1750,12 +1758,11 @@ constexpr AobSignature GNAMES_PATTERNS[] = {
     SIG_RIP("GNAM_PS2",   AOB_GNAMES_PS2,    AobTarget::GNames, 7, 3, 7, 0, 620, "PS", "sub rsp; shr; lea rbp"),
 
     // 695: UE 5.4+ NON-SHIPPING (Development / DebugGame). Few games ship a non-Shipping build,
-    // so it sits BELOW every band a 4.23+ Shipping build resolves in (all of them resolve by
-    // GNAM_PS2 at 620) and needs only to come before the V-series, whose decoys would cost a
-    // non-Shipping build thousands of validations. Here it changes no other program's winner,
-    // wasted count or Pass-2 count. Not Tier 1: that would also spare a non-Shipping build its
-    // Pass-2 multi-module scans, at the price of every game scanning it. Pre-4.23 titles cross it
-    // at zero hits: there is no FNamePool before 4.23.
+    // so it sits below the bands a 4.23+ Shipping build normally resolves in, and before the
+    // V-series, whose decoys would cost a non-Shipping build thousands of validations. ES53_1
+    // reaches the same site in batch 1 (LLM54_1 is ES53_1 plus the tail), so this is the
+    // decoy-free second chance. Pre-4.23 titles cross it at zero hits: there is no FNamePool
+    // before 4.23.
     SIG_RIP("GNAM_LLM54_1", AOB_GNAMES_LLM54_1, AobTarget::GNames, 0, 3, 7, 0, 695, "LLM54",
             "UE5.4+ non-Shipping GetNamePool init + FLowLevelMemTracker::FinishInitialise"),
 
@@ -1771,17 +1778,17 @@ constexpr AobSignature GNAMES_PATTERNS[] = {
     SIG_RIP("GNAM_CT4",   AOB_GNAMES_CT4,    AobTarget::GNames, 3, 3, 7, 0, 720, "CT", "UE4 pre-FNamePool write pattern"),
     // 725: insurance for a future non-Shipping build whose LLM tail changes shape: the walk
     // would land here after at most the CT3 / G42_1 / CT4 decoys (1-4) instead of the V-series.
-    // Never reached today (LLM54_1 wins first on non-Shipping; Shipping resolves by 620).
+    // Titles with neither hit pass through here at zero hits on their way to the V-series.
     SIG_RIP("GNAM_IWB_1", AOB_GNAMES_IWB_1,  AobTarget::GNames, 0, 2, 6, -0x8, 725, "IWB",
             "FName::IsWithinBounds mov eax,[Pool+8] (CurrentBlock), 4.23-5.8.3"),
 
     // 850–890: last resort — the short V-series.
     //
     // WHY THESE STAY while the equivalent GWorld block (V2/V4/V5/V6) is left out: they are
-    // redundant, not WRONG. They reach the true pool on most GNames oracles, never as the pattern
-    // the runtime lands on and always beside other correct patterns — and "correct yet redundant"
-    // is worth keeping as insurance for an engine build the corpus does not cover, whereas "never
-    // correct" is not. The other half of the argument is the validator: ValidateGNames reads the
+    // short, not WRONG. They reach the true pool on most GNames oracles, usually beside longer
+    // correct patterns, and on Avowed (5.3) V5 is the only row of this table before V2 that hits
+    // at all — so they are what a heavily optimised build falls back on, whereas "never correct"
+    // is not worth keeping. The other half of the argument is the validator: ValidateGNames reads the
     // pool structure and is strong, while ValidateGWorldBasic is deliberately loose and can be
     // fooled. At 850–890 they are only ever reached when everything above has failed.
     SIG_RIP("GNAM_V5",    AOB_GNAMES_V5,     AobTarget::GNames, 0, 3, 7, 0, 850, "V", "lea rcx; call; mov byte[],1 extended"),
@@ -1833,8 +1840,9 @@ constexpr AobSignature GWORLD_PATTERNS[] = {
     SIG_GWORLD_RIP("GWLD_ES2_1", AOB_GWORLD_ES2_1, 0, 3, 7, 0, 110, false, "ES2", "UE5.5 26-byte lea+mov chain"),
     SIG_GWORLD_RIP("GWLD_DI427_2", AOB_GWORLD_DI427_2, 0, 3, 11, 0, 115, true, "DI427", "UE4.27 FSeamlessTravelHandler::Tick GWorld=nullptr (C7-imm store form)"),
     SIG_GWORLD_RIP("GWLD_SP57_2", AOB_GWORLD_SP57_2, 0, 3, 7, 0, 120, false, "SP57", "UE5.7 FMallocLeakReporter::WriteReports (mov rsi,rcx variant)"),
+    // Ahead of ES2_2, for the last place in batch 1: ES2_2 hits only where ES2_1 does, SP57_3 lands ES2 5.6.
+    SIG_GWORLD_RIP("GWLD_SP57_3", AOB_GWORLD_SP57_3, 0, 3, 7, 0, 125, false, "SP57", "UE5.7 UEngine::GetWorldFromContextObject fallback"),
     SIG_GWORLD_RIP("GWLD_ES2_2", AOB_GWORLD_ES2_2, 0, 4, 8, 0, 130, false, "ES2", "UE5.5 CMOVZ r13"),
-    SIG_GWORLD_RIP("GWLD_SP57_3", AOB_GWORLD_SP57_3, 0, 3, 7, 0, 140, false, "SP57", "UE5.7 UEngine::GetWorldFromContextObject fallback"),
     SIG_GWORLD_RIP("GWLD_ES2_3", AOB_GWORLD_ES2_3, 0, 3, 7, 0, 150, false, "ES2", "UE5.5 cmp [rcx+2C0]"),
     SIG_GWORLD_RIP("GWLD_SP57_4", AOB_GWORLD_SP57_4, 0, 3, 7, 0, 160, false, "SP57", "UE5.7 UActorComponent::On*PhysicsState mov [rax+298]"),
     SIG_GWORLD_RIP("GWLD_ES2_4", AOB_GWORLD_ES2_4, 0, 3, 7, 0, 170, false, "ES2", "UE5.5 cmp+and GWorld"),
@@ -1951,19 +1959,21 @@ constexpr AobSignature SPARSE_PATTERNS[] = {
     SIG_RIP_DIRECT("SPARSE_SP57_2", AOB_SPARSE_SP57_2, AobTarget::SparseDelegates,
                    0, 3, 7, 0, 120,
                    "SP57", "UE5.7 TSet::Remove element index (mov r8, unique)"),
-    SIG_RIP_DIRECT("SPARSE_DI427_2", AOB_SPARSE_DI427_2, AobTarget::SparseDelegates,
-                   21, 3, 7, 0, 130,
-                   "DI427", "UE4.27 element addr + inner-TMap fetch tail (tail is load-bearing)"),
     SIG_RIP_DIRECT("SPARSE_ES2_1", AOB_SPARSE_ES2_1, AobTarget::SparseDelegates,
                    16, 3, 7, 0, 140,
                    "ES2", "UE4.27 (DropIn, PDB-verified) + ES2 5.4 + TQ2 5.7 NotifyUObjectDeleted twin-ref"),
-    // 150: placed LAST deliberately. SPARSE_ES2_1 already resolves Palworld, so this is the
-    // second anchor for when that site changes — not a replacement. Ordered after ES2_1, it
+    // 145: the widest second anchor. It hits every corpus title that has sparse delegates but Avowed, Solarpunk and
+    // a 5.7 DebugGame build, never on a decoy, so where ES2_1's one site changes (ES2 5.6) this answers in batch 1.
+    SIG_RIP_DIRECT("SPARSE_X1", AOB_SPARSE_X1, AobTarget::SparseDelegates,
+                   0, 3, 7, 0, 145,
+                   "X+GH51", "Remove/RemoveAll/Clear empty-map epilogue (unregister delete listener)"),
+    // 150: after SPARSE_ES2_1, which already resolves Palworld, so this is the
+    // second anchor for when that site changes — not a replacement, and it
     // cannot change any selection the entries above it make.
     SIG_RIP_DIRECT("SPARSE_PAL51_1", AOB_SPARSE_PAL51_1, AobTarget::SparseDelegates,
                    8, 3, 7, 0, 150,
                    "PAL51", "UE5.1 element addr (add r,[Sparse]) + TSet Num/Max compare"),
-    // 160: last, for the same reason as PAL51_1 — SPARSE_ES2_1 already resolves both binaries
+    // 160: behind ES2_1, for the same reason as PAL51_1 — SPARSE_ES2_1 already resolves both binaries
     // this hits, so ordering it behind everything guarantees it cannot perturb a selection.
     // instrOffset = 8: the pattern opens with `lea rdx,[rsp+d32]` (8 bytes), so the RIP-relative
     // `lea rcx,[SparseDelegates]` starts at byte 8, NOT byte 0. A leading instruction added or
@@ -1972,8 +1982,7 @@ constexpr AobSignature SPARSE_PATTERNS[] = {
     SIG_RIP_DIRECT("SPARSE_MEL55_1", AOB_SPARSE_MEL55_1, AobTarget::SparseDelegates,
                    8, 3, 7, 0, 160,
                    "MEL55", "UE5.5/5.6 twin-ref lea+add of SparseDelegates around the 0x60 stride math"),
-    // 170: last, same reasoning as PAL51_1/MEL55_1 — it hits ONLY Avowed (0 hits on the other
-    // 41 programs), so ordering it behind everything guarantees it cannot perturb a selection.
+    // 170: same reasoning as PAL51_1/MEL55_1 — it hits ONLY Avowed, so its place cannot perturb a selection.
     // Where an entry falls against the kBatchSize boundary (Genau.cpp) decides its cost: one inside
     // an already-paid batch rides that .text pass for free, one that OPENS a batch imposes a further
     // full .text pass on every title that finds nothing in the batches before it. Measure that pass
@@ -1981,14 +1990,13 @@ constexpr AobSignature SPARSE_PATTERNS[] = {
     SIG_RIP_DIRECT("SPARSE_AV53_1", AOB_SPARSE_AV53_1, AobTarget::SparseDelegates,
                    0, 3, 7, 0, 170,
                    "AV53", "UE5.3 (Avowed fork) element addr + pointer-key compare; stock 0x60 stride"),
-    // 180/190 — a pair for the titles the entries above reach through one pattern only. They
+    // 180/190 — second anchors: DI427_2 hits only where DI427_1 does, and X2 where X1 does. They
     // open a second batch (kBatchSize = 8): the first of them pays for its .text pass and the
     // second rides it. That pass runs only on titles where every batch-1 pattern misses -- which
-    // is when it is needed: if the SPARSE_ES2_1 site changes in a patch, batch 1 comes back
-    // empty and batch 2 catches it. Ordered last so they cannot change any earlier selection.
-    SIG_RIP_DIRECT("SPARSE_X1", AOB_SPARSE_X1, AobTarget::SparseDelegates,
-                   0, 3, 7, 0, 180,
-                   "X+GH51", "Remove/RemoveAll/Clear empty-map epilogue (unregister delete listener)"),
+    // is when it is needed.
+    SIG_RIP_DIRECT("SPARSE_DI427_2", AOB_SPARSE_DI427_2, AobTarget::SparseDelegates,
+                   21, 3, 7, 0, 180,
+                   "DI427", "UE4.27 element addr + inner-TMap fetch tail (tail is load-bearing)"),
     SIG_RIP_DIRECT("SPARSE_X2", AOB_SPARSE_X2, AobTarget::SparseDelegates,
                    11, 3, 7, 0, 190,
                    "X+GH51", "inner-TMap emptiness test guarding the same call; reaches ES2 5.5"),
