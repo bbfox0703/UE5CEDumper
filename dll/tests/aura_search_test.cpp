@@ -303,6 +303,180 @@ static void Snapshots() {
         Capture q; q.native = true; q.gameOnly = true;
         return Taken(q);
     });
+    // One number of each type, directly, in a struct, and in an array of structs.
+    const auto numbers = [](const char* name = "BP_Numbers_C", int slot = 20) {
+        static const std::pair<const char*, int32_t> kTypes[] = { { "Int8Property", 1 }, { "ByteProperty", 1 }, { "Int16Property", 2 }, { "UInt16Property", 2 }, { "IntProperty", 4 }, { "UInt32Property", 4 }, { "Int64Property", 8 }, { "UInt64Property", 8 }, { "FloatProperty", 4 }, { "DoubleProperty", 8 }, { "BoolProperty", 1 }, { "NameProperty", 8 }, { "ObjectProperty", 8 } };
+        const auto fields = [](int32_t from) {
+            std::vector<uintptr_t> f;
+            for (const auto& [type, size] : kTypes) { from = (from + size - 1) / size * size; f.push_back(P(type, (std::string("A") + type).substr(0, strlen(type) - 7).c_str(), from, size)); from += size; }
+            return f;
+        };
+        const uintptr_t in = Struct("Numbers", 72, 8, fields(0)), nest = Struct("Nest", 80, 8, { P("StructProperty", "Deep", 8, 72, in) });
+        std::vector<uintptr_t> all = fields(0x30);
+        all.push_back(P("StructProperty", "In", 0x80, 80, nest));
+        all.push_back(P("ArrayProperty", "Rows", 0xD0, 16, P("StructProperty", "Rows", 0, 72, in)));
+        const uintptr_t cls = Class(name, 0xE0, all), obj = Obj(cls, "Numbers"), data = Data(72);
+        for (int i = 0; i < 0xA0; ++i) B(obj)[0x30 + i] = static_cast<uint8_t>(i + 1);
+        for (int i = 0; i < 72; ++i) B(data)[i] = static_cast<uint8_t>(i + 0x81);
+        Head(obj + 0xD0, data, 1, 1);
+        Slot(slot, obj, 0);
+    };
+    for (const auto& [what, family] : { std::pair<const char*, Aura::NumericFamily>{ "any", Aura::NumericFamily::Any }, { "integers", Aura::NumericFamily::IntegersOnly }, { "floats", Aura::NumericFamily::FloatsOnly } })
+        for (const DataType scope : { DataType::NumericAll, DataType::NumericNoByte, DataType::Int32 })
+            Row(std::string("snapshot.numbers.") + what + (scope == DataType::NumericAll ? "" : scope == DataType::NumericNoByte ? ".no-byte" : ".not-a-scope"), F, [&] {
+                numbers();
+                Capture q; q.scope = scope; q.family = family;
+                return Taken(q);
+            });
+    Row("snapshot.native.families", F, [&] {   // an integer and a float no property names, and a byte and a pointer
+        const uintptr_t cls = Class("BP_Bare_C", 0x60), obj = Obj(cls, "Bare");
+        Put<int32_t>(obj + 0x30, 4242);
+        Put<float>(obj + 0x38, 12.5f);
+        Put<uintptr_t>(obj + 0x40, g_hero);
+        B(obj)[0x48] = 7;
+        Slot(20, obj, 0);
+        std::string s;
+        for (const auto family : { Aura::NumericFamily::Any, Aura::NumericFamily::IntegersOnly, Aura::NumericFamily::FloatsOnly }) for (const DataType scope : { DataType::NumericAll, DataType::NumericNoByte, DataType::Int32 }) {
+            Capture q; q.native = true; q.gameOnly = true; q.family = family; q.scope = scope;
+            s += "\n  " + Taken(q);
+        }
+        return s;
+    });
+    Row("snapshot.native.many", F, [&] {   // 256 of an object
+        const uintptr_t cls = Class("BP_Bare_C", 0x700), obj = Obj(cls, "Bare", 0, 0x800);
+        for (int i = 0; i < 400; ++i) Put<int32_t>(obj + 0x30 + static_cast<uintptr_t>(i) * 4, 1000 + i);
+        Slot(20, obj, 0);
+        Capture q; q.native = true; q.from = 20; q.count = 1;
+        const auto r = Aura::CaptureSnapshotChunk(q.from, q.count, false, q.scope, q.cap, true, false, q.family);
+        const auto& f = r.objects.at(0).fields;
+        return N(static_cast<int64_t>(f.size())) + ", the last " + f.back().name + "=" + f.back().hex;
+    });
+    Row("snapshot.range", F, [&] {
+        for (int i = 0; i < 4; ++i) Keep(Int(), "direct", ("BP_V" + N(i) + "_C").c_str(), 20 + i);
+        std::string s;
+        for (const auto& [from, count] : { std::pair<int32_t, int32_t>{ 21, 2 }, { 22, 100 }, { -5, 21 }, { 23, 0 }, { 24, 5 }, { 0, -1 }, { 100, 5 } }) {
+            Capture q; q.from = from; q.count = count; q.gameOnly = true;
+            s += "\n  " + N(from) + " and " + N(count) + ": " + Taken(q);
+        }
+        return s;
+    });
+    Row("snapshot.who", F, [&] {   // no name, no class, an engine's class, one with nothing in it
+        Keep(Int(), "direct", "BP_Good_C", 20);
+        Put<int32_t>(Keep(Int(), "direct", "BP_Nameless_C", 21).obj + Grimoire::OFF_UOBJECT_NAME, kNoText);
+        Slot(22, Obj(0, "Classless"), 0);
+        const Vault e = Keep(Int(), "direct", "Level", 23);
+        Put(e.cls + DynOff::UOBJECT_OUTER, Obj(Meta("Package"), "/Script/Engine"));
+        Slot(24, Obj(Class("BP_Bare_C", 0x40), "Bare"), 0);
+        Capture q;
+        std::string s = Taken(q);
+        q.gameOnly = true;
+        return s + "\n  " + Taken(q);
+    });
+    Row("snapshot.quiet", F, [&] {   // the classes left out as the engine's, and those kept in spite of it
+        const uintptr_t engine = Obj(Meta("Package"), "/Script/Engine"), game = Obj(Meta("Package"), "/Script/MyGame");
+        int slot = 20;
+        const auto kind = [&](const char* name, uintptr_t pkg, uintptr_t super) {
+            const uintptr_t c = Class(name, 0x40, { P("IntProperty", "Size", 0x30, 4) }, super);
+            Put(c + DynOff::UOBJECT_OUTER, pkg);
+            for (int i = 0; i < 2; ++i) Slot(slot++, Obj(c, std::string("A ") + name + N(i)), 0);
+            return c;
+        };
+        const uintptr_t actor = kind("Actor", engine, 0), widget = kind("UserWidget", engine, 0);
+        kind("Light", engine, actor); kind("GameActor", game, actor); kind("GameWidget", game, widget); kind("GameThing", game, 0); kind("World", engine, 0);
+        std::string s;
+        for (const bool quiet : { false, true }) { Capture q; q.noNoise = quiet; q.from = 20; s += "\n  " + Taken(q); }
+        return s;
+    });
+    Row("snapshot.gameplay", F, [&] {   // an array of plain numbers is kept for an actor, and for nobody else
+        std::string s;
+        const uintptr_t actor = Class("Actor", 0x30);
+        for (const bool is : { true, false }) {
+            const uintptr_t c = Class(is ? "BP_Pawn_C" : "BP_Thing_C", 0xA0, { P("ArrayProperty", "Gauge", 0x30, 16, P("FloatProperty", "Gauge", 0, 4)), P("SetProperty", "Ids", 0x40, 80, P("IntProperty", "Ids", 0, 4)) }, is ? actor : 0), o = Obj(c, "It"), d = Data(12), e = Data(36);
+            for (int i = 0; i < 3; ++i) { Put<float>(d + 4u * static_cast<uintptr_t>(i), 1.5f + static_cast<float>(i)); Put<int32_t>(e + 12u * static_cast<uintptr_t>(i), 7 + i); }
+            Head(o + 0x30, d, 3, 3);
+            Sparse(o + 0x40, e, 3, { 1 });
+            Slot(is ? 20 : 21, o, 0);
+        }
+        Capture q; q.from = 20;
+        s = Taken(q);
+        for (const int32_t cap : { 2, 0, -1 }) { q.cap = cap; s += "\n  at most " + N(cap) + ": " + Taken(q); }
+        return s;
+    });
+    // What tells one element of an array from another, whatever its place.
+    const auto keyed = [](const std::vector<std::tuple<const char*, const char*, int32_t>>& key) {
+        std::vector<uintptr_t> in = { P("FloatProperty", "Load", 0, 4) };
+        int32_t at = 8;
+        for (const auto& [type, name, size] : key) { in.push_back(P(type, name, at, size)); at += 8; }
+        const uintptr_t c = Class("BP_Cargo_C", 0x40, { P("ArrayProperty", "Cargo", 0x30, 16, P("StructProperty", "Cargo", 0, at, Struct("Slot", at, 8, in))) }), o = Obj(c, "Hold"), d = Data(static_cast<size_t>(at) * 2);
+        for (int i = 0; i < 2; ++i) {
+            const uintptr_t e = d + static_cast<uintptr_t>(at) * static_cast<uintptr_t>(i);
+            Put<float>(e, 2.0f);
+            int32_t to = 8;
+            for (const auto& k : key) {
+                if (std::string(std::get<0>(k)) == "NameProperty") Name(e + to, i ? "Fuel" : "Ore", i ? 3 : 0);
+                else Put<int64_t>(e + to, i ? -2 : 1);
+                to += 8;
+            }
+        }
+        Head(o + 0x30, d, 2, 2);
+        Slot(20, o, 0);
+        Capture q; q.from = 20; q.family = Aura::NumericFamily::FloatsOnly;
+        return Taken(q);
+    };
+    for (const auto& [type, size] : { std::pair<const char*, int32_t>{ "Int8Property", 1 }, { "ByteProperty", 1 }, { "Int16Property", 2 }, { "UInt16Property", 2 }, { "IntProperty", 4 }, { "UInt32Property", 4 }, { "Int64Property", 8 }, { "UInt64Property", 8 }, { "NameProperty", 8 }, { "BoolProperty", 1 } })
+        Row(std::string("snapshot.key.") + type, F, [&] { return keyed({ { type, "Kind", size } }); });
+    Row("snapshot.key.choice", F, [&] {
+        std::string s = keyed({ { "IntProperty", "Count", 4 }, { "NameProperty", "Colour", 8 }, { "NameProperty", "ItemID", 8 } });
+        s += "\n  " + keyed({ { "IntProperty", "Count", 4 }, { "NameProperty", "Colour", 8 } });
+        return s;
+    });
+    Row("snapshot.key.of-a-map", F, [&] {   // structs on both sides
+        const uintptr_t key = Struct("Key", 8, 4, { P("IntProperty", "Id", 0, 4), P("FloatProperty", "Rank", 4, 4) }), value = Struct("Value", 16, 4, { P("NameProperty", "Tag", 0, 8), P("FloatProperty", "Load", 8, 4) });
+        const uintptr_t c = Class("BP_Book_C", 0x80, { P("MapProperty", "Book", 0x30, 80, P("StructProperty", "Book_Key", 0, 8, key), P("StructProperty", "Book", 0, 16, value)) }), o = Obj(c, "Book"), d = Data(64);
+        for (int i = 0; i < 2; ++i) {
+            const uintptr_t e = d + 32u * static_cast<uintptr_t>(i);
+            Put<int32_t>(e, 70 + i); Put<float>(e + 4, 1.0f); Name(e + 8, i ? "Fuel" : "Ore"); Put<float>(e + 16, 2.0f);
+        }
+        Sparse(o + 0x30, d, 2);
+        Slot(20, o, 0);
+        Capture q; q.from = 20;
+        return Taken(q);
+    });
+    Row("snapshot.too-much", F, [&] {   // more elements than one object may cost, and an object beside it that is whole
+        const uintptr_t row = Struct("Row", 16, 8, { P("ArrayProperty", "Cells", 0, 16, P("IntProperty", "Cells", 0, 4)) });
+        const uintptr_t c = Class("BP_Sheet_C", 0x40, { P("ArrayProperty", "Rows", 0x30, 16, P("StructProperty", "Rows", 0, 16, row)) }), o = Obj(c, "Sheet"), rows = Data(16 * 60), cells = Data(4 * 1000);
+        for (int i = 0; i < 1000; ++i) Put<int32_t>(cells + 4u * static_cast<uintptr_t>(i), i);
+        for (int i = 0; i < 60; ++i) Head(rows + 16u * static_cast<uintptr_t>(i), cells, 1000, 1000);
+        Head(o + 0x30, rows, 60, 60);
+        Slot(20, o, 0);
+        Keep(Int(), "array-of-struct", "BP_Small_C", 21);
+        const auto r = Aura::CaptureSnapshotChunk(20, 2, false, DataType::NumericAll, 1000, false, false, Aura::NumericFamily::Any);
+        std::string s = N(r.arraysCut) + " cut";
+        for (const auto& so : r.objects) { size_t n = 0; for (const auto& a : so.arrays) n += a.elements.size(); s += "\n  " + so.className + ": " + N(static_cast<int64_t>(n)) + " in " + N(static_cast<int64_t>(so.arrays.size())) + (so.arraysCut ? ", cut" : ""); }
+        return s + "\n  said " + N(static_cast<int64_t>(Said("budget")));
+    });
+    Row("snapshot.wide-struct", F, [&] {   // 512 numbers of an object's structs
+        std::vector<uintptr_t> in, out;
+        for (int i = 0; i < 100; ++i) in.push_back(P("IntProperty", ("N" + N(i)).c_str(), i * 4, 4));
+        const uintptr_t s = Struct("Wide", 400, 4, in);
+        for (int i = 0; i < 6; ++i) out.push_back(P("StructProperty", ("S" + N(i)).c_str(), 0x30 + i * 400, 400, s));
+        out.push_back(P("StructProperty", "NoStruct", 0x990, 8));
+        Slot(20, Obj(Class("BP_Wide_C", 0x1000, out), "Wide", 0, 0x1000), 0);
+        const auto r = Aura::CaptureSnapshotChunk(20, 1, false, DataType::NumericAll, 100, false, false, Aura::NumericFamily::Any);
+        const auto& f = r.objects.at(0).fields;
+        return N(static_cast<int64_t>(f.size())) + ", the last " + f.back().name + "@" + N(f.back().offset);
+    });
+    Row("snapshot.unreadable", F, [&] {   // an object that ends before its class does
+        const uintptr_t cls = Class("BP_Torn_C", 0x80, { P("IntProperty", "Here", 0x30, 4), P("IntProperty", "Gone", 0x50, 4), P("StructProperty", "Half", 0x38, 0x20, Struct("Half", 0x20, 4, { P("IntProperty", "In", 0, 4), P("IntProperty", "Out", 0x1C, 4) })) });
+        const uintptr_t o = Edge(0, 0x48, "torn");
+        Put(o + Grimoire::OFF_UOBJECT_CLASS, cls);
+        Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, FName("Torn"));
+        Put<int32_t>(o + 0x30, 5);
+        Slot(20, o, 0);
+        Capture q; q.from = 20;
+        return Taken(q);
+    });
+    Row("snapshot.cancelled", F, [&] { Keep(Int()); Tot::g_perCommand.store(true); const std::string s = Taken(); Tot::g_perCommand.store(false); return s + "\n  said " + N(static_cast<int64_t>(Said("cancelled"))); });
 }
 
 // ── how a search is asked ─────────────────────────────────────────────────────────────────────────────────────

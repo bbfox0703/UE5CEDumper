@@ -2233,6 +2233,9 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
     AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
     Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3)~~" },
+    { "snapshot.cancelled",
+      R"~~(took 21 of 21
+  said 1)~~" },
     { "snapshot.everything",
       R"~~(took 21 of 21
     #20 BP_Vault_C Vault in  /Vault at=<Vault>
@@ -2251,6 +2254,99 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
         Slots[1].Held[0]: :IntProperty@0=00000000
         Slots[1].Held[1]: :IntProperty@0=00000000
         Slots[1].Held[2]: :IntProperty@0=92100000)~~" },
+    { "snapshot.gameplay",
+      R"~~(took 2 of 22
+    #20 BP_Pawn_C It in  /It at=<It>
+        Gauge[0]: :FloatProperty@0=0000C03F
+        Gauge[1]: :FloatProperty@0=00002040
+        Gauge[2]: :FloatProperty@0=00006040
+        Ids[0]: :IntProperty@0=07000000
+        Ids[2]: :IntProperty@0=09000000
+  at most 2: took 2 of 22
+    #20 BP_Pawn_C It in  /It at=<It>
+        Gauge[0]: :FloatProperty@0=0000C03F
+        Gauge[1]: :FloatProperty@0=00002040
+        Ids[0]: :IntProperty@0=07000000
+  at most 0: took 2 of 22
+    #20 BP_Pawn_C It in  /It at=<It>
+        Gauge[0]: :FloatProperty@0=0000C03F
+        Gauge[1]: :FloatProperty@0=00002040
+        Gauge[2]: :FloatProperty@0=00006040
+        Ids[0]: :IntProperty@0=07000000
+        Ids[2]: :IntProperty@0=09000000
+  at most -1: took 2 of 22
+    #20 BP_Pawn_C It in  /It at=<It>
+        Gauge[0]: :FloatProperty@0=0000C03F
+        Gauge[1]: :FloatProperty@0=00002040
+        Gauge[2]: :FloatProperty@0=00006040
+        Ids[0]: :IntProperty@0=07000000
+        Ids[2]: :IntProperty@0=09000000)~~" },
+    { "snapshot.key.BoolProperty",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0]: Load:FloatProperty@0=00000040
+        Cargo[1]: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.ByteProperty",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Kind=1: Load:FloatProperty@0=00000040
+        Cargo[1] Kind=254: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.Int16Property",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Kind=1: Load:FloatProperty@0=00000040
+        Cargo[1] Kind=-2: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.Int64Property",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Kind=1: Load:FloatProperty@0=00000040
+        Cargo[1] Kind=-2: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.Int8Property",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Kind=1: Load:FloatProperty@0=00000040
+        Cargo[1] Kind=-2: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.IntProperty",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Kind=1: Load:FloatProperty@0=00000040
+        Cargo[1] Kind=-2: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.NameProperty",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Kind=Ore: Load:FloatProperty@0=00000040
+        Cargo[1] Kind=Fuel_2: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.UInt16Property",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Kind=1: Load:FloatProperty@0=00000040
+        Cargo[1] Kind=65534: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.UInt32Property",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Kind=1: Load:FloatProperty@0=00000040
+        Cargo[1] Kind=4294967294: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.UInt64Property",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Kind=1: Load:FloatProperty@0=00000040
+        Cargo[1] Kind=18446744073709551614: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.choice",
+      R"~~(took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] ItemID=Ore: Load:FloatProperty@0=00000040
+        Cargo[1] ItemID=Fuel_2: Load:FloatProperty@0=00000040
+  took 1 of 21
+    #20 BP_Cargo_C Hold in  /Hold at=<Hold>
+        Cargo[0] Colour=Ore: Load:FloatProperty@0=00000040
+        Cargo[1] Colour=Fuel_2: Load:FloatProperty@0=00000040)~~" },
+    { "snapshot.key.of-a-map",
+      R"~~(took 1 of 21
+    #20 BP_Book_C Book in  /Book at=<Book>
+        Book.Value[0] Tag=Ore: Load:FloatProperty@0=00000040
+        Book.Value[1] Tag=Fuel: Load:FloatProperty@0=00000040
+        Book.Key[0] Id=70: Id:IntProperty@0=46000000 Rank:FloatProperty@0=0000803F
+        Book.Key[1] Id=71: Id:IntProperty@0=47000000 Rank:FloatProperty@0=0000803F)~~" },
     { "snapshot.native",
       R"~~(took 21 of 21
     #20 BP_Vault_C Vault in  /Vault at=<Vault>
@@ -2276,6 +2372,245 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(took 21 of 21
     #20 BP_Bare_C Bare in  /Bare at=<Bare>
         <raw@0x30>:IntProperty@48=92100000)~~" },
+    { "snapshot.native.families",
+      R"~~(
+  took 21 of 21
+    #20 BP_Bare_C Bare in  /Bare at=<Bare>
+        <raw@0x30>:IntProperty@48=92100000
+        <raw@0x34>:IntProperty@52=00000000
+        <raw@0x38>:FloatProperty@56=00004841
+        <raw@0x3C>:IntProperty@60=00000000
+        <raw@0x48>:IntProperty@72=07000000
+  took 21 of 21
+    #20 BP_Bare_C Bare in  /Bare at=<Bare>
+        <raw@0x30>:IntProperty@48=92100000
+        <raw@0x34>:IntProperty@52=00000000
+        <raw@0x38>:FloatProperty@56=00004841
+        <raw@0x3C>:IntProperty@60=00000000
+        <raw@0x48>:IntProperty@72=07000000
+  took 21 of 21
+  took 21 of 21
+    #20 BP_Bare_C Bare in  /Bare at=<Bare>
+        <raw@0x30>:IntProperty@48=92100000
+        <raw@0x34>:IntProperty@52=00000000
+        <raw@0x3C>:IntProperty@60=00000000
+        <raw@0x48>:IntProperty@72=07000000
+  took 21 of 21
+    #20 BP_Bare_C Bare in  /Bare at=<Bare>
+        <raw@0x30>:IntProperty@48=92100000
+        <raw@0x34>:IntProperty@52=00000000
+        <raw@0x3C>:IntProperty@60=00000000
+        <raw@0x48>:IntProperty@72=07000000
+  took 21 of 21
+  took 21 of 21
+    #20 BP_Bare_C Bare in  /Bare at=<Bare>
+        <raw@0x38>:FloatProperty@56=00004841
+  took 21 of 21
+    #20 BP_Bare_C Bare in  /Bare at=<Bare>
+        <raw@0x38>:FloatProperty@56=00004841
+  took 21 of 21)~~" },
+    { "snapshot.native.many",
+      R"~~(256, the last <raw@0x42C>=E7040000)~~" },
+    { "snapshot.numbers.any",
+      R"~~(took 21 of 21
+    #20 BP_Numbers_C Numbers in  /Numbers at=<Numbers>
+        AInt8:Int8Property@48=01
+        AByte:ByteProperty@49=02
+        AInt16:Int16Property@50=0304
+        AUInt16:UInt16Property@52=0506
+        AInt:IntProperty@56=090A0B0C
+        AUInt32:UInt32Property@60=0D0E0F10
+        AInt64:Int64Property@64=1112131415161718
+        AUInt64:UInt64Property@72=191A1B1C1D1E1F20
+        AFloat:FloatProperty@80=21222324
+        ADouble:DoubleProperty@88=292A2B2C2D2E2F30
+        In.Deep.AInt8:Int8Property@136=59
+        In.Deep.AByte:ByteProperty@137=5A
+        In.Deep.AInt16:Int16Property@138=5B5C
+        In.Deep.AUInt16:UInt16Property@140=5D5E
+        In.Deep.AInt:IntProperty@144=61626364
+        In.Deep.AUInt32:UInt32Property@148=65666768
+        In.Deep.AInt64:Int64Property@152=696A6B6C6D6E6F70
+        In.Deep.AUInt64:UInt64Property@160=7172737475767778
+        In.Deep.AFloat:FloatProperty@168=797A7B7C
+        In.Deep.ADouble:DoubleProperty@176=8182838485868788
+        Rows[0] AName=: AInt8:Int8Property@0=81 AByte:ByteProperty@0=82 AInt16:Int16Property@0=8384 AUInt16:UInt16Property@0=8586 AInt:IntProperty@0=898A8B8C AUInt32:UInt32Property@0=8D8E8F90 AInt64:Int64Property@0=9192939495969798 AUInt64:UInt64Property@0=999A9B9C9D9E9FA0 AFloat:FloatProperty@0=A1A2A3A4 ADouble:DoubleProperty@0=A9AAABACADAEAFB0)~~" },
+    { "snapshot.numbers.any.no-byte",
+      R"~~(took 21 of 21
+    #20 BP_Numbers_C Numbers in  /Numbers at=<Numbers>
+        AInt16:Int16Property@50=0304
+        AUInt16:UInt16Property@52=0506
+        AInt:IntProperty@56=090A0B0C
+        AUInt32:UInt32Property@60=0D0E0F10
+        AInt64:Int64Property@64=1112131415161718
+        AUInt64:UInt64Property@72=191A1B1C1D1E1F20
+        AFloat:FloatProperty@80=21222324
+        ADouble:DoubleProperty@88=292A2B2C2D2E2F30
+        In.Deep.AInt16:Int16Property@138=5B5C
+        In.Deep.AUInt16:UInt16Property@140=5D5E
+        In.Deep.AInt:IntProperty@144=61626364
+        In.Deep.AUInt32:UInt32Property@148=65666768
+        In.Deep.AInt64:Int64Property@152=696A6B6C6D6E6F70
+        In.Deep.AUInt64:UInt64Property@160=7172737475767778
+        In.Deep.AFloat:FloatProperty@168=797A7B7C
+        In.Deep.ADouble:DoubleProperty@176=8182838485868788
+        Rows[0] AName=: AInt16:Int16Property@0=8384 AUInt16:UInt16Property@0=8586 AInt:IntProperty@0=898A8B8C AUInt32:UInt32Property@0=8D8E8F90 AInt64:Int64Property@0=9192939495969798 AUInt64:UInt64Property@0=999A9B9C9D9E9FA0 AFloat:FloatProperty@0=A1A2A3A4 ADouble:DoubleProperty@0=A9AAABACADAEAFB0)~~" },
+    { "snapshot.numbers.any.not-a-scope",
+      R"~~(took 21 of 21)~~" },
+    { "snapshot.numbers.floats",
+      R"~~(took 21 of 21
+    #20 BP_Numbers_C Numbers in  /Numbers at=<Numbers>
+        AFloat:FloatProperty@80=21222324
+        ADouble:DoubleProperty@88=292A2B2C2D2E2F30
+        In.Deep.AFloat:FloatProperty@168=797A7B7C
+        In.Deep.ADouble:DoubleProperty@176=8182838485868788
+        Rows[0] AName=: AFloat:FloatProperty@0=A1A2A3A4 ADouble:DoubleProperty@0=A9AAABACADAEAFB0)~~" },
+    { "snapshot.numbers.floats.no-byte",
+      R"~~(took 21 of 21
+    #20 BP_Numbers_C Numbers in  /Numbers at=<Numbers>
+        AFloat:FloatProperty@80=21222324
+        ADouble:DoubleProperty@88=292A2B2C2D2E2F30
+        In.Deep.AFloat:FloatProperty@168=797A7B7C
+        In.Deep.ADouble:DoubleProperty@176=8182838485868788
+        Rows[0] AName=: AFloat:FloatProperty@0=A1A2A3A4 ADouble:DoubleProperty@0=A9AAABACADAEAFB0)~~" },
+    { "snapshot.numbers.floats.not-a-scope",
+      R"~~(took 21 of 21)~~" },
+    { "snapshot.numbers.integers",
+      R"~~(took 21 of 21
+    #20 BP_Numbers_C Numbers in  /Numbers at=<Numbers>
+        AInt8:Int8Property@48=01
+        AByte:ByteProperty@49=02
+        AInt16:Int16Property@50=0304
+        AUInt16:UInt16Property@52=0506
+        AInt:IntProperty@56=090A0B0C
+        AUInt32:UInt32Property@60=0D0E0F10
+        AInt64:Int64Property@64=1112131415161718
+        AUInt64:UInt64Property@72=191A1B1C1D1E1F20
+        In.Deep.AInt8:Int8Property@136=59
+        In.Deep.AByte:ByteProperty@137=5A
+        In.Deep.AInt16:Int16Property@138=5B5C
+        In.Deep.AUInt16:UInt16Property@140=5D5E
+        In.Deep.AInt:IntProperty@144=61626364
+        In.Deep.AUInt32:UInt32Property@148=65666768
+        In.Deep.AInt64:Int64Property@152=696A6B6C6D6E6F70
+        In.Deep.AUInt64:UInt64Property@160=7172737475767778
+        Rows[0] AName=: AInt8:Int8Property@0=81 AByte:ByteProperty@0=82 AInt16:Int16Property@0=8384 AUInt16:UInt16Property@0=8586 AInt:IntProperty@0=898A8B8C AUInt32:UInt32Property@0=8D8E8F90 AInt64:Int64Property@0=9192939495969798 AUInt64:UInt64Property@0=999A9B9C9D9E9FA0)~~" },
+    { "snapshot.numbers.integers.no-byte",
+      R"~~(took 21 of 21
+    #20 BP_Numbers_C Numbers in  /Numbers at=<Numbers>
+        AInt16:Int16Property@50=0304
+        AUInt16:UInt16Property@52=0506
+        AInt:IntProperty@56=090A0B0C
+        AUInt32:UInt32Property@60=0D0E0F10
+        AInt64:Int64Property@64=1112131415161718
+        AUInt64:UInt64Property@72=191A1B1C1D1E1F20
+        In.Deep.AInt16:Int16Property@138=5B5C
+        In.Deep.AUInt16:UInt16Property@140=5D5E
+        In.Deep.AInt:IntProperty@144=61626364
+        In.Deep.AUInt32:UInt32Property@148=65666768
+        In.Deep.AInt64:Int64Property@152=696A6B6C6D6E6F70
+        In.Deep.AUInt64:UInt64Property@160=7172737475767778
+        Rows[0] AName=: AInt16:Int16Property@0=8384 AUInt16:UInt16Property@0=8586 AInt:IntProperty@0=898A8B8C AUInt32:UInt32Property@0=8D8E8F90 AInt64:Int64Property@0=9192939495969798 AUInt64:UInt64Property@0=999A9B9C9D9E9FA0)~~" },
+    { "snapshot.numbers.integers.not-a-scope",
+      R"~~(took 21 of 21)~~" },
+    { "snapshot.quiet",
+      R"~~(
+  took 14 of 34
+    #20 Actor A Actor0 in  /A Actor0 at=<A Actor0>
+        Size:IntProperty@48=00000000
+    #21 Actor A Actor1 in  /A Actor1 at=<A Actor1>
+        Size:IntProperty@48=00000000
+    #22 UserWidget A UserWidget0 in  /A UserWidget0 at=<A UserWidget0>
+        Size:IntProperty@48=00000000
+    #23 UserWidget A UserWidget1 in  /A UserWidget1 at=<A UserWidget1>
+        Size:IntProperty@48=00000000
+    #24 Light A Light0 in  /A Light0 at=<A Light0>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #25 Light A Light1 in  /A Light1 at=<A Light1>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #26 GameActor A GameActor0 in  /A GameActor0 at=<A GameActor0>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #27 GameActor A GameActor1 in  /A GameActor1 at=<A GameActor1>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #28 GameWidget A GameWidget0 in  /A GameWidget0 at=<A GameWidget0>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #29 GameWidget A GameWidget1 in  /A GameWidget1 at=<A GameWidget1>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #30 GameThing A GameThing0 in  /A GameThing0 at=<A GameThing0>
+        Size:IntProperty@48=00000000
+    #31 GameThing A GameThing1 in  /A GameThing1 at=<A GameThing1>
+        Size:IntProperty@48=00000000
+    #32 World A World0 in  /A World0 at=<A World0>
+        Size:IntProperty@48=00000000
+    #33 World A World1 in  /A World1 at=<A World1>
+        Size:IntProperty@48=00000000
+  took 14 of 34
+    #20 Actor A Actor0 in  /A Actor0 at=<A Actor0>
+        Size:IntProperty@48=00000000
+    #21 Actor A Actor1 in  /A Actor1 at=<A Actor1>
+        Size:IntProperty@48=00000000
+    #24 Light A Light0 in  /A Light0 at=<A Light0>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #25 Light A Light1 in  /A Light1 at=<A Light1>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #26 GameActor A GameActor0 in  /A GameActor0 at=<A GameActor0>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #27 GameActor A GameActor1 in  /A GameActor1 at=<A GameActor1>
+        Size:IntProperty@48=00000000
+        Size:IntProperty@48=00000000
+    #30 GameThing A GameThing0 in  /A GameThing0 at=<A GameThing0>
+        Size:IntProperty@48=00000000
+    #31 GameThing A GameThing1 in  /A GameThing1 at=<A GameThing1>
+        Size:IntProperty@48=00000000)~~" },
+    { "snapshot.range",
+      R"~~(
+  21 and 2: took 2 of 24
+    #21 BP_V1_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+    #22 BP_V2_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+  22 and 100: took 2 of 24
+    #22 BP_V2_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+    #23 BP_V3_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+  -5 and 21: took 21 of 24
+    #20 BP_V0_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+  23 and 0: took 0 of 24
+  24 and 5: took 0 of 24
+  0 and -1: took 0 of 24
+  100 and 5: took 0 of 24)~~" },
+    { "snapshot.too-much",
+      R"~~(1 cut
+  BP_Sheet_C: 49950 in 50, cut
+  BP_Small_C: 3 in 1
+  said 1)~~" },
+    { "snapshot.unreadable",
+      R"~~(took 1 of 21
+    #20 BP_Torn_C Torn in  /Torn at=<torn>
+        Here:IntProperty@48=05000000
+        Half.In:IntProperty@56=00000000)~~" },
+    { "snapshot.who",
+      R"~~(took 25 of 25
+    #20 BP_Good_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+    #23 Level Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+  took 25 of 25
+    #20 BP_Good_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000)~~" },
+    { "snapshot.wide-struct",
+      R"~~(512, the last S5.N11@2092)~~" },
     { "subsystems.all-free",
       R"~~(-1, unasked -1)~~" },
     { "subsystems.at-the-end",
