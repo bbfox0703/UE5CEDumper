@@ -2467,6 +2467,23 @@ static void Words() {
         Put(own, kVt()); Put(own + 8, 1); Put(pointers, kVt()); Head(own + 0x80, pointers, 8, 8);
         return s + " a pointer's bytes " + read(own);
     });
+    Row("word.text.transformed", FU, [=] {   // a text in capitals: its string, then the text it was made from
+        const uintptr_t source = Data(0x50); Put(source, kVt()); Put(source + 8, 4); Put(source + 12, 0x1F3); Wide(source + 0x30, L"Save");
+        const uintptr_t t = Data(0x40); Put(t, kVt()); Wide(t + 0x10, L"SAVE"); Put(t + 0x20, source); Put(t + 0x28, Data(0x18));
+        return read(t);
+    });
+    Row("word.text.formatted.empty", FU, [=] {   // a pattern whose arguments are all empty shows nothing, not an argument's name
+        const uintptr_t argument = Data(0x40), t = Data(0x60), pattern = Data(0x38);
+        Wide(argument, L"PlayerName");
+        Put(pattern, kVt()); Put(pattern + 8, 1);
+        std::string s;
+        for (const int at : { 0x10, 0x18 }) {   // 5.0 to 5.5; 5.6
+            memset(B(t), 0, 0x60);
+            Put(t, kVt()); Put(t + 8, 1); Put(t + at + 0x10, pattern); Head(t + at + 0x18, argument, 1, 4);
+            s += read(t) + " ";
+        }
+        return s;
+    });
     Row("word.text.header", FU, [] {
         const uintptr_t at = Data(8), t = Data(0x100), text = Data(0x5000);
         Put(at, t);
