@@ -363,6 +363,7 @@ static void Reset(bool fprop) {
     g_cachedUEVersion = fprop ? 504 : 422;
     memset(g_items, 0, 24 * 256);
     g_objects = 0;
+    Put<int32_t>(Meta("Package") + DynOff::USTRUCT_PROPSSIZE, 0x100);
     g_heroClass = Class("BP_Hero_C", 0x100);
     g_hero = Obj(g_heroClass, "Hero", Obj(Meta("Package"), "/Game/Map"));
     g_dying = Obj(g_heroClass, "Dying");

@@ -258,7 +258,6 @@ static void Holes() {
         Kind k = Int();
         Vault v = Keep(k, where);
         Fields(v.cls, v.list, P("NameProperty", "Tag", v.Take(8), 8));
-        Put<int32_t>(Meta("Package") + DynOff::USTRUCT_PROPSSIZE, DynOff::UOBJECT_OUTER + 9);   // the world's packages: nothing of their own
         Put<int32_t>(v.cls + DynOff::USTRUCT_PROPSSIZE, (v.at + 15) & ~15);
     };
     for (const char* where : { "map-to-struct", "map-from-struct", "set-of-struct", "nested" })
@@ -306,8 +305,237 @@ static void Snapshots() {
     });
 }
 
+// ── how a search is asked ─────────────────────────────────────────────────────────────────────────────────────
+
+static const char* Of(ScanType st) {
+    switch (st) {
+        case ScanType::Exact: return "exact";            case ScanType::Bigger: return "bigger";
+        case ScanType::Smaller: return "smaller";        case ScanType::Between: return "between";
+        case ScanType::Contains: return "contains";      case ScanType::StartsWith: return "starts";
+        case ScanType::EndsWith: return "ends";          
+        case ScanType::Changed: return "changed";        case ScanType::Unchanged: return "unchanged";
+        case ScanType::Increased: return "increased";    case ScanType::Decreased: return "decreased";
+        default: return "other";
+    }
+}
+// An array of numbers in a class of its own: five values around the one asked about.
+static uintptr_t Ladder(const char* prop, int32_t size, const std::function<void(uintptr_t, int)>& put, const char* name = "BP_Ladder_C", int slot = 20) {
+    const uintptr_t cls = Class(name, 0x40, { P("ArrayProperty", "Steps", 0x30, 16, P(prop, "Steps", 0, size)) }), obj = Obj(cls, "Ladder"), data = Data(static_cast<size_t>(size) * 5);
+    for (int i = 0; i < 5; ++i) put(data + static_cast<uintptr_t>(size) * static_cast<uintptr_t>(i), i);
+    Head(obj + 0x30, data, 5, 8);
+    Slot(slot, obj, 0);
+    return obj;
+}
+static void Asked() {
+    blk("ASKED: every way to compare, and the limits of a search");
+    // 10, 20, 30, 40, 50 (or their negatives, for a type that has them), asked about 30, and 20 to 40.
+    for (const ScanType st : { ScanType::Exact, ScanType::Bigger, ScanType::Smaller, ScanType::Between, ScanType::Changed, ScanType::Unchanged, ScanType::Increased, ScanType::Decreased })
+        for (const DataType dt : { DataType::Int32, DataType::NumericNoByte })
+            Row(std::string("asked.") + Of(st) + (dt == DataType::Int32 ? ".int32" : ".any"), F, [&] {
+                Ladder("IntProperty", 4, [](uintptr_t at, int i) { Put<int32_t>(at, 10 * i + 10); });
+                Search q;
+                q.dt = dt; q.st = st; q.text = st == ScanType::Between ? "20" : "30"; q.text2 = "40";
+                return Found(q);
+            });
+    Row("asked.bigger.negative", F, [&] {   // every unsigned number is above it, and so is one
+        Ladder("UInt32Property", 4, [](uintptr_t at, int i) { Put<uint32_t>(at, static_cast<uint32_t>(i)); });
+        Ladder("IntProperty", 4, [](uintptr_t at, int i) { Put<int32_t>(at, -3 * i); }, "BP_Signed_C", 21);
+        Search q;
+        q.dt = DataType::NumericAll; q.st = ScanType::Bigger; q.text = "-5";
+        return Found(q);
+    });
+    static const wchar_t* const words[] = { L"Iron Sword", L"iron sword", L"Sword", L"Swordfish", L"Bow" };
+    for (const ScanType st : { ScanType::Exact, ScanType::Contains, ScanType::StartsWith, ScanType::EndsWith, ScanType::Bigger, ScanType::Changed }) for (const bool match : { false, true })
+        Row(std::string("asked.") + Of(st) + (match ? ".string.case" : ".string"), F, [&] {
+            Ladder("StrProperty", 16, [](uintptr_t at, int i) { Wide(at, words[i]); });
+            Search q;
+            q.dt = DataType::FString; q.st = st; q.text = "Sword"; q.match = match;
+            return Found(q);
+        });
+    Row("asked.string.nothing", F, [&] {
+        Ladder("StrProperty", 16, [](uintptr_t at, int i) { Wide(at, words[i]); });
+        Search q;
+        q.dt = DataType::FString; q.st = ScanType::Contains;
+        return Found(q);
+    });
+    for (const ScanType st : { ScanType::Exact, ScanType::Bigger, ScanType::Smaller, ScanType::Between })
+        Row(std::string("asked.") + Of(st) + ".vector", F, [&] {
+            const uintptr_t v = Triple<float>("Vector"), cls = Class("BP_Ladder_C", 0x40, { P("ArrayProperty", "Steps", 0x30, 16, P("StructProperty", "Steps", 0, 12, v)) });
+            const uintptr_t obj = Obj(cls, "Ladder"), data = Data(60);
+            for (int i = 0; i < 5; ++i) Three<float>(10.0f * i, 20.0f, 30.0f)(data + 12u * static_cast<uintptr_t>(i));
+            Head(obj + 0x30, data, 5, 5);
+            Slot(20, obj, 0);
+            Search q;
+            q.dt = DataType::FVector; q.st = st; q.text = st == ScanType::Bigger ? "20,10,10" : st == ScanType::Smaller ? "20,30,40" : "20,20,30"; q.text2 = "30,20,30";
+            return Found(q);
+        });
+
+    // Three objects of a game class, one of the engine's and one of an engine's kind of noise.
+    const auto crowd = [] {
+        for (int i = 0; i < 3; ++i) Keep(Int(), "direct", i ? "BP_Vault_C" : "BP_First_C", 20 + i);
+        const uintptr_t pkg = Obj(Meta("Package"), "/Script/Engine"), cls = Class("Texture2D", 0x40, { P("IntProperty", "Size", 0x30, 4) });
+        Put(cls + DynOff::UOBJECT_OUTER, pkg);
+        const uintptr_t obj = Obj(cls, "Grass");
+        Put<int32_t>(obj + 0x30, 4242);
+        Slot(30, obj, 0);
+        const uintptr_t none = Obj(cls, "None");
+        Put<int32_t>(none + 0x30, 4242);
+        Slot(31, none, 0);
+        Slot(32, cls, 0);   // a class is not an instance
+        const uintptr_t lost = Obj(0, "Classless");
+        Slot(33, lost, 0);
+    };
+    Row("asked.crowd", F, [&] { crowd(); Search q; q.text = "4242"; q.gameOnly = false; return Found(q); });
+    Row("asked.crowd.game", F, [&] { crowd(); Search q; q.text = "4242"; return Found(q); });
+    Row("asked.crowd.quiet", F, [&] { crowd(); Search q; q.text = "4242"; q.gameOnly = false; q.noNoise = true; return Found(q); });
+    Row("asked.crowd.newest", F, [&] { crowd(); Search q; q.text = "4242"; q.gameOnly = false; q.newest = true; return Found(q); });
+    Row("asked.crowd.two", F, [&] { crowd(); Search q; q.text = "4242"; q.gameOnly = false; q.most = 2; return Found(q); });
+    Row("asked.crowd.cancelled", F, [&] {
+        crowd();
+        Search q; q.text = "4242";
+        Tot::g_perCommand.store(true);
+        const std::string s = Found(q);
+        Tot::g_perCommand.store(false);
+        return s;
+    });
+    // A limit met inside each kind of container.
+    for (const char* where : { "array", "array-of-struct", "set", "map-value", "map-key", "set-of-struct", "map-to-struct", "nested" })
+        Row(std::string("asked.most.") + where, F, [&] {
+            Kind k = Int();
+            k.put = [](uintptr_t) {};
+            Keep(k, where);   // every element is 0
+            Search q; q.text = "0"; q.most = 1; q.deep = true;
+            return Found(q);
+        });
+    // One read of an object's body, or one of every field: the same answer.
+    for (const bool batch : { true, false })
+        Row(std::string("asked.body.") + (batch ? "once" : "by-field"), F, [&] {
+            std::vector<uintptr_t> f;
+            for (int i = 0; i < 24; ++i) f.push_back(P(i % 3 ? "IntProperty" : "FloatProperty", ("F" + N(i)).c_str(), 0x30 + i * 4, 4));
+            f.push_back(P("OptionalProperty", "Maybe", 0x90, 8, P("IntProperty", "Maybe", 0, 4)));
+            const uintptr_t obj = Obj(Class("BP_Wide_C", 0xA0, f), "Wide");
+            for (int i = 0; i < 24; ++i) { if (i % 3) Put<int32_t>(obj + 0x30 + static_cast<uintptr_t>(i) * 4, i % 2 ? 7 : 8); else Put<float>(obj + 0x30 + static_cast<uintptr_t>(i) * 4, 7.0f); }
+            Put<int32_t>(obj + 0x90, 7);
+            B(obj)[0x94] = 1;
+            Slot(20, obj, 0);
+            Search q; q.dt = DataType::NumericNoByte; q.text = "7"; q.batch = batch;
+            return Found(q);
+        });
+    // An object whose last fields are on a page nobody can read.
+    for (const bool batch : { true, false })
+        Row(std::string("asked.body.torn.") + (batch ? "once" : "by-field"), F, [&] {
+            std::vector<uintptr_t> f;
+            for (int i = 0; i < 24; ++i) f.push_back(P("IntProperty", ("F" + N(i)).c_str(), 0x30 + i * 4, 4));
+            const uintptr_t cls = Class("BP_Torn_C", 0x90, f), obj = Edge(0, 0x40, "Torn");
+            Put(obj + Grimoire::OFF_UOBJECT_CLASS, cls);
+            Put<int32_t>(obj + Grimoire::OFF_UOBJECT_NAME, FName("Torn"));
+            for (int i = 0; i < 4; ++i) Put<int32_t>(obj + 0x30 + static_cast<uintptr_t>(i) * 4, 7);
+            Slot(20, obj, 0);
+            Search q; q.text = "7"; q.batch = batch;
+            return Found(q);
+        });
+    // A class that inherits: each field says who declared it.
+    Row("asked.inherited", F, [&] {
+        const uintptr_t base = Class("BP_Base_C", 0x38, { P("IntProperty", "Old", 0x30, 4) });
+        const uintptr_t obj = Obj(Class("BP_Derived_C", 0x40, { P("IntProperty", "New", 0x38, 4) }, base), "Heir");
+        Put<int32_t>(obj + 0x30, 5); Put<int32_t>(obj + 0x38, 5);
+        Slot(20, obj, 0);
+        Search q; q.text = "5";
+        return Found(q);
+    });
+}
+
+// ── what is not there to be read ──────────────────────────────────────────────────────────────────────────────
+
+static void Broken() {
+    blk("BROKEN: containers that are empty, damaged or gone");
+    struct Bad { const char* label; std::function<void(uintptr_t, uintptr_t)> make; };
+    const std::vector<Bad> bad = {
+        { "empty", [](uintptr_t at, uintptr_t d) { Head(at, d, 0, 4); } },
+        { "negative", [](uintptr_t at, uintptr_t d) { Head(at, d, -1, 4); } },
+        { "huge", [](uintptr_t at, uintptr_t d) { Head(at, d, 10'000'001, 10'000'001); } },
+        { "more-than-room", [](uintptr_t at, uintptr_t d) { Head(at, d, 3, 2); } },
+        { "no-data", [](uintptr_t at, uintptr_t) { Head(at, 0, 3, 3); } },
+        { "gone", [](uintptr_t at, uintptr_t) { Head(at, 0x10, 3, 3); } },
+    };
+    for (const char* where : { "array", "array-of-struct", "set", "map-value", "map-key", "set-of-struct", "map-to-struct", "nested" }) for (const Bad& b : bad)
+        Row(std::string("broken.") + where + "." + b.label, F, [&] {
+            const Vault v = Keep(Int(), where);
+            uintptr_t d = 0;
+            memcpy(&d, B(v.obj) + 0x30, 8);
+            b.make(v.obj + 0x30, d);
+            Search q; q.text = "4242"; q.deep = true;
+            const std::string s = Found(q);
+            return s;
+        });
+    // What an optional without a value of its own to say "set" looks like, when it is and when it is not.
+    struct Slim { const char* label; const char* prop; int32_t size; DataType dt; std::function<void(uintptr_t)> set, unset; };
+    const std::vector<Slim> slim = {
+        { "string", "StrProperty", 16, DataType::FString, [](uintptr_t at) { Wide(at, L"Sword"); }, [](uintptr_t at) { Wide(at, L"Sword"); Put<int32_t>(at + 12, -1); } },
+        { "name", "NameProperty", 8, DataType::FName, [](uintptr_t at) { Name(at, "Sword"); }, [](uintptr_t at) { Put<uint64_t>(at, ~0ull); } },
+        { "text", "TextProperty", 24, DataType::FText, [](uintptr_t at) { Text(at, L"Sword"); }, [](uintptr_t at) { Text(at, L"Sword"); Put<uintptr_t>(at, 0); } },
+        { "int", "IntProperty", 4, DataType::Int32, [](uintptr_t at) { Put<int32_t>(at, 7); }, [](uintptr_t at) { Put<int32_t>(at, 7); } },
+    };
+    for (const Slim& s : slim)
+        Row(std::string("broken.optional.") + s.label, F, [&] {
+            const uintptr_t obj = Obj(Class("BP_Maybe_C", 0x70, { P("OptionalProperty", "Set", 0x30, s.size, P(s.prop, "Set", 0, s.size)), P("OptionalProperty", "Unset", 0x50, s.size, P(s.prop, "Unset", 0, s.size)) }), "Maybe");
+            s.set(obj + 0x30);
+            s.unset(obj + 0x50);
+            Slot(20, obj, 0);
+            Search q; q.dt = s.dt; q.text = s.dt == DataType::Int32 ? "7" : "Sword";
+            return Found(q);
+        });
+}
+
+// ── bytes no property names ───────────────────────────────────────────────────────────────────────────────────
+
+static void Native() {
+    blk("NATIVE: where a value may start, how far the search goes, and the holes of a container's elements");
+    for (const int32_t align : { 1, 2, 4, 8, 3 })
+        Row("native.align." + N(align), F, [&] {
+            const uintptr_t obj = Obj(Class("BP_Bare_C", 0x80), "Bare");
+            for (const int32_t at : { 0x30, 0x3A, 0x45, 0x54, 0x7C, 0x7E }) Put<int32_t>(obj + static_cast<uintptr_t>(at), 0x01020304);
+            Slot(20, obj, 0);
+            Search q; q.text = "16909060"; q.native = true; q.align = align;
+            return Found(q);
+        });
+    const auto bare = [](int32_t size, size_t room) { const uintptr_t obj = Obj(Class("BP_Bare_C", size), "Bare", 0, room); Slot(20, obj, 0); return obj; };
+    Row("native.between", F, [&] { const uintptr_t o = bare(0x60, 0x100); for (int i = 0; i < 5; ++i) Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i) * 8, 10 * i + 10); Search q; q.st = ScanType::Between; q.text = "20"; q.text2 = "40"; q.native = true; return Found(q); });
+    Row("native.between.any", F, [&] { const uintptr_t o = bare(0x60, 0x100); for (int i = 0; i < 5; ++i) Put<float>(o + 0x30 + static_cast<uintptr_t>(i) * 8, 10.5f * i); Search q; q.dt = DataType::NumericNoByte; q.st = ScanType::Between; q.text = "20"; q.text2 = "40"; q.native = true; return Found(q); });
+    Row("native.no-size", F, [&] { const uintptr_t o = bare(0, 0x500); for (const uintptr_t at : { 0x30, 0x424, 0x428 }) Put<int32_t>(o + at, 77); Search q; q.text = "77"; q.native = true; return Found(q); });
+    Row("native.very-large", F, [&] { const uintptr_t o = bare(0x10010, 0x10020); for (const uintptr_t at : { 0x30, 0xFFFC, 0x10000 }) Put<int32_t>(o + at, 77); Search q; q.text = "77"; q.native = true; return Found(q); });
+    Row("native.torn", F, [&] { const uintptr_t cls = Class("BP_Bare_C", 0x80), o = Edge(0, 0x40, "Bare"); Put(o + Grimoire::OFF_UOBJECT_CLASS, cls); Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, FName("Bare")); Put<int32_t>(o + 0x30, 77); Slot(20, o, 0); Search q; q.text = "77"; q.native = true; return Found(q); });
+    Row("native.many", F, [&] { bare(0x600, 0x600); Search q; q.text = "0"; q.native = true; q.most = 1000; const auto r = Look(q); return N(static_cast<int64_t>(r.candidates.size())) + (r.stats.deadlineHit ? " cut short" : ""); });
+    Row("native.most", F, [&] { bare(0x600, 0x600); Search q; q.text = "0"; q.native = true; q.most = 3; return Found(q); });
+    for (const DataType dt : { DataType::Bool, DataType::FString })
+        Row(std::string("native.never.") + (dt == DataType::Bool ? "bool" : "string"), F, [&] { const uintptr_t o = bare(0x60, 0x100); B(o)[0x30] = 1; Search q; q.dt = dt; q.text = "1"; q.native = true; return Found(q); });
+    // An element with one property and a value beside it, and one with nothing but the value.
+    for (const char* where : { "array", "set", "map" }) for (const bool named : { true, false }) for (const DataType dt : { DataType::Int32, DataType::NumericNoByte })
+        Row(std::string("native.in-") + where + (named ? ".beside" : ".alone") + (dt == DataType::Int32 ? "" : ".any"), F, [&] {
+            const std::string w = where;
+            const uintptr_t s = named ? Struct("Timer", 16, 4, { P("NameProperty", "Tag", 0, 8) }) : Struct("Timer", 16, 4, {});
+            const uintptr_t at = P("StructProperty", "Timers", 0, 16, s), data = Data(24 * 4);
+            const uintptr_t prop = w == "array" ? P("ArrayProperty", "Timers", 0x30, 16, at) : w == "set" ? P("SetProperty", "Timers", 0x30, 80, at) : P("MapProperty", "Timers", 0x30, 80, P("IntProperty", "Timers_Key", 0, 4), at);
+            const uintptr_t obj = Obj(Class("BP_Timed_C", 0x80, { prop }), "Timed");
+            const int32_t pitch = w == "array" ? 16 : w == "set" ? 24 : 28, value = w == "map" ? 4 : 0;
+            for (int i = 0; i < 3; ++i) Put<int32_t>(data + static_cast<uintptr_t>(i * pitch + value + 12), 4242);
+            if (w == "array") Head(obj + 0x30, data, 3, 3); else Sparse(obj + 0x30, data, 3, { 1 });
+            Slot(20, obj, 0);
+            Search q; q.dt = dt; q.text = "4242"; q.native = true; q.deep = true;
+            return Found(q);
+        });
+    Row("native.in-array.many", F, [&] {
+        const uintptr_t s = Struct("Timer", 16, 4, {}), data = Data(16 * 200), obj = Obj(Class("BP_Timed_C", 0x40, { P("ArrayProperty", "Timers", 0x30, 16, P("StructProperty", "Timers", 0, 16, s)) }), "Timed");
+        Head(obj + 0x30, data, 200, 200);
+        Slot(20, obj, 0);
+        Search q; q.text = "0"; q.native = true; q.deep = true; q.most = 1000;
+        const auto r = Look(q);
+        return N(static_cast<int64_t>(r.candidates.size())) + (r.stats.deadlineHit ? " cut short" : "");
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
-static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots } };
+static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

@@ -1,6 +1,339 @@
 #pragma once
 // Written by aura_search_test.cpp (see `Is` in reflection_world.h), read by eye. Not by hand.
 static constexpr std::pair<const char*, const char*> kRows[] = {
+    { "asked.between.any",
+      R"~~(found 3 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[1]:IntProperty@48 = 20 at=<#1+4> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[2]:IntProperty@48 = 30 at=<#1+8> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[3]:IntProperty@48 = 40 at=<#1+C> num=5 anchor=2 stride=4)~~" },
+    { "asked.between.int32",
+      R"~~(found 3 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[1]:IntProperty@48 = 20 at=<#1+4> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[2]:IntProperty@48 = 30 at=<#1+8> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[3]:IntProperty@48 = 40 at=<#1+C> num=5 anchor=2 stride=4)~~" },
+    { "asked.between.vector",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[2]:StructProperty@48 = 20, 20, 30 at=<#1+18> num=5 anchor=2 stride=12 width=12
+    Ladder#20 BP_Ladder_C.Steps[3]:StructProperty@48 = 30, 20, 30 at=<#1+24> num=5 anchor=2 stride=12 width=12)~~" },
+    { "asked.bigger.any",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[3]:IntProperty@48 = 40 at=<#1+C> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[4]:IntProperty@48 = 50 at=<#1+10> num=5 anchor=2 stride=4)~~" },
+    { "asked.bigger.int32",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[3]:IntProperty@48 = 40 at=<#1+C> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[4]:IntProperty@48 = 50 at=<#1+10> num=5 anchor=2 stride=4)~~" },
+    { "asked.bigger.negative",
+      R"~~(found 7 in 6 objects of 2 classes
+    Ladder#20 BP_Ladder_C.Steps[0]:UInt32Property@48 = 0 at=<#1> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[1]:UInt32Property@48 = 1 at=<#1+4> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[2]:UInt32Property@48 = 2 at=<#1+8> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[3]:UInt32Property@48 = 3 at=<#1+C> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[4]:UInt32Property@48 = 4 at=<#1+10> num=5 anchor=2 stride=4
+    Ladder#21 BP_Signed_C.Steps[0]:IntProperty@48 = 0 at=<#2> num=5 anchor=2 stride=4
+    Ladder#21 BP_Signed_C.Steps[1]:IntProperty@48 = -3 at=<#2+4> num=5 anchor=2 stride=4)~~" },
+    { "asked.bigger.string",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "asked.bigger.string.case",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "asked.bigger.vector",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[3]:StructProperty@48 = 30, 20, 30 at=<#1+24> num=5 anchor=2 stride=12 width=12
+    Ladder#20 BP_Ladder_C.Steps[4]:StructProperty@48 = 40, 20, 30 at=<#1+30> num=5 anchor=2 stride=12 width=12)~~" },
+    { "asked.body.by-field",
+      R"~~(found 17 in 5 objects of 1 classes
+    Wide#20 BP_Wide_C.F0:FloatProperty@48 = 7 at=<Wide+30> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F1:IntProperty@52 = 7 at=<Wide+34> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F3:FloatProperty@60 = 7 at=<Wide+3C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F5:IntProperty@68 = 7 at=<Wide+44> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F6:FloatProperty@72 = 7 at=<Wide+48> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F7:IntProperty@76 = 7 at=<Wide+4C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F9:FloatProperty@84 = 7 at=<Wide+54> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F11:IntProperty@92 = 7 at=<Wide+5C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F12:FloatProperty@96 = 7 at=<Wide+60> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F13:IntProperty@100 = 7 at=<Wide+64> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F15:FloatProperty@108 = 7 at=<Wide+6C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F17:IntProperty@116 = 7 at=<Wide+74> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F18:FloatProperty@120 = 7 at=<Wide+78> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F19:IntProperty@124 = 7 at=<Wide+7C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F21:FloatProperty@132 = 7 at=<Wide+84> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F23:IntProperty@140 = 7 at=<Wide+8C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.Maybe:IntProperty@144 = 7 at=<Wide+90> anchor=1 flag=4)~~" },
+    { "asked.body.once",
+      R"~~(found 17 in 5 objects of 1 classes
+    Wide#20 BP_Wide_C.F0:FloatProperty@48 = 7 at=<Wide+30> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F1:IntProperty@52 = 7 at=<Wide+34> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F3:FloatProperty@60 = 7 at=<Wide+3C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F5:IntProperty@68 = 7 at=<Wide+44> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F6:FloatProperty@72 = 7 at=<Wide+48> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F7:IntProperty@76 = 7 at=<Wide+4C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F9:FloatProperty@84 = 7 at=<Wide+54> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F11:IntProperty@92 = 7 at=<Wide+5C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F12:FloatProperty@96 = 7 at=<Wide+60> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F13:IntProperty@100 = 7 at=<Wide+64> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F15:FloatProperty@108 = 7 at=<Wide+6C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F17:IntProperty@116 = 7 at=<Wide+74> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F18:FloatProperty@120 = 7 at=<Wide+78> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F19:IntProperty@124 = 7 at=<Wide+7C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F21:FloatProperty@132 = 7 at=<Wide+84> anchor=1 mask=0
+    Wide#20 BP_Wide_C.F23:IntProperty@140 = 7 at=<Wide+8C> anchor=1 mask=0
+    Wide#20 BP_Wide_C.Maybe:IntProperty@144 = 7 at=<Wide+90> anchor=1 flag=4)~~" },
+    { "asked.body.torn.by-field",
+      R"~~(found 4 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:IntProperty@48 = 7 at=<Torn+30> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F1:IntProperty@52 = 7 at=<Torn+34> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F2:IntProperty@56 = 7 at=<Torn+38> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F3:IntProperty@60 = 7 at=<Torn+3C> anchor=1 mask=0)~~" },
+    { "asked.body.torn.once",
+      R"~~(found 4 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:IntProperty@48 = 7 at=<Torn+30> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F1:IntProperty@52 = 7 at=<Torn+34> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F2:IntProperty@56 = 7 at=<Torn+38> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F3:IntProperty@60 = 7 at=<Torn+3C> anchor=1 mask=0)~~" },
+    { "asked.changed.any",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.changed.int32",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.changed.string",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.changed.string.case",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.contains.string",
+      R"~~(found 4 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[0]:StrProperty@48 = Iron Sword at=<#1> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[1]:StrProperty@48 = iron sword at=<#1+10> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[2]:StrProperty@48 = Sword at=<#1+20> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[3]:StrProperty@48 = Swordfish at=<#1+30> num=5 anchor=2 stride=16)~~" },
+    { "asked.contains.string.case",
+      R"~~(found 3 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[0]:StrProperty@48 = Iron Sword at=<#1> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[2]:StrProperty@48 = Sword at=<#1+20> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[3]:StrProperty@48 = Swordfish at=<#1+30> num=5 anchor=2 stride=16)~~" },
+    { "asked.crowd",
+      R"~~(found 5 in 11 objects of 4 classes
+    Vault#20 BP_First_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#21 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#22 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Grass#30 Texture2D.Size:IntProperty@48 = 4242 at=<Grass+30> anchor=1 mask=0
+    None#31 Texture2D.Size:IntProperty@48 = 4242 at=<None+30> anchor=1 mask=0)~~" },
+    { "asked.crowd.cancelled",
+      R"~~(found 0 in 0 objects of 0 classes, cut short)~~" },
+    { "asked.crowd.game",
+      R"~~(found 3 in 11 objects of 3 classes
+    Vault#20 BP_First_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#21 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#22 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0)~~" },
+    { "asked.crowd.newest",
+      R"~~(found 5 in 11 objects of 4 classes
+    None#31 Texture2D.Size:IntProperty@48 = 4242 at=<None+30> anchor=1 mask=0
+    Grass#30 Texture2D.Size:IntProperty@48 = 4242 at=<Grass+30> anchor=1 mask=0
+    Vault#22 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#21 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_First_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0)~~" },
+    { "asked.crowd.quiet",
+      R"~~(found 3 in 11 objects of 3 classes
+    Vault#20 BP_First_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#21 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#22 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0)~~" },
+    { "asked.crowd.two",
+      R"~~(found 2 in 11 objects of 4 classes, cut short
+    Vault#20 BP_First_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#21 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0)~~" },
+    { "asked.decreased.any",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.decreased.int32",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.ends.string",
+      R"~~(found 3 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[0]:StrProperty@48 = Iron Sword at=<#1> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[1]:StrProperty@48 = iron sword at=<#1+10> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[2]:StrProperty@48 = Sword at=<#1+20> num=5 anchor=2 stride=16)~~" },
+    { "asked.ends.string.case",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[0]:StrProperty@48 = Iron Sword at=<#1> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[2]:StrProperty@48 = Sword at=<#1+20> num=5 anchor=2 stride=16)~~" },
+    { "asked.exact.any",
+      R"~~(found 1 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[2]:IntProperty@48 = 30 at=<#1+8> num=5 anchor=2 stride=4)~~" },
+    { "asked.exact.int32",
+      R"~~(found 1 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[2]:IntProperty@48 = 30 at=<#1+8> num=5 anchor=2 stride=4)~~" },
+    { "asked.exact.string",
+      R"~~(found 1 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[2]:StrProperty@48 = Sword at=<#1+20> num=5 anchor=2 stride=16)~~" },
+    { "asked.exact.string.case",
+      R"~~(found 1 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[2]:StrProperty@48 = Sword at=<#1+20> num=5 anchor=2 stride=16)~~" },
+    { "asked.exact.vector",
+      R"~~(found 1 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[2]:StructProperty@48 = 20, 20, 30 at=<#1+18> num=5 anchor=2 stride=12 width=12)~~" },
+    { "asked.increased.any",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.increased.int32",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.inherited",
+      R"~~(found 2 in 5 objects of 1 classes
+    Heir#20 BP_Derived_C.Old:IntProperty@48 = 5 of='BP_Base_C' at=<Heir+30> anchor=1 mask=0
+    Heir#20 BP_Derived_C.New:IntProperty@56 = 5 at=<Heir+38> anchor=1 mask=0)~~" },
+    { "asked.most.array",
+      R"~~(found 1 in 5 objects of 1 classes, cut short
+    Vault#20 BP_Vault_C.List[0]:IntProperty@48 = 0 at=<#1> num=3 anchor=2 stride=4)~~" },
+    { "asked.most.array-of-struct",
+      R"~~(found 1 in 5 objects of 1 classes, cut short
+    Vault#20 BP_Vault_C.Items[0].Part.Inner:IntProperty@48 = 0 at=<#1+10> num=3 anchor=2 stride=24 intra=16 mask=0)~~" },
+    { "asked.most.map-key",
+      R"~~(found 1 in 5 objects of 1 classes, cut short
+    Vault#20 BP_Vault_C.OfNumber.Key[0]:IntProperty@48 = 0 at=<#1> num=3 anchor=3 stride=24)~~" },
+    { "asked.most.map-to-struct",
+      R"~~(found 1 in 5 objects of 1 classes, cut short
+    Vault#20 BP_Vault_C.Stock[0].Inner:IntProperty@0 = 0 at=<#1+10> mask=0)~~" },
+    { "asked.most.map-value",
+      R"~~(found 1 in 5 objects of 1 classes, cut short
+    Vault#20 BP_Vault_C.ByNumber.Value[0]:IntProperty@48 = 0 at=<#1+8> num=3 anchor=3 stride=24 intra=8)~~" },
+    { "asked.most.nested",
+      R"~~(found 1 in 5 objects of 1 classes, cut short
+    Vault#20 BP_Vault_C.Slots[1].Held[0]:IntProperty@0 = 0 at=<#2>)~~" },
+    { "asked.most.set",
+      R"~~(found 1 in 5 objects of 1 classes, cut short
+    Vault#20 BP_Vault_C.Bag[0]:IntProperty@48 = 0 at=<#1> num=3 anchor=3 stride=12)~~" },
+    { "asked.most.set-of-struct",
+      R"~~(found 1 in 5 objects of 1 classes, cut short
+    Vault#20 BP_Vault_C.Parts[0].Inner:IntProperty@0 = 0 at=<#1+8> mask=0)~~" },
+    { "asked.smaller.any",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[0]:IntProperty@48 = 10 at=<#1> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[1]:IntProperty@48 = 20 at=<#1+4> num=5 anchor=2 stride=4)~~" },
+    { "asked.smaller.int32",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[0]:IntProperty@48 = 10 at=<#1> num=5 anchor=2 stride=4
+    Ladder#20 BP_Ladder_C.Steps[1]:IntProperty@48 = 20 at=<#1+4> num=5 anchor=2 stride=4)~~" },
+    { "asked.smaller.vector",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[0]:StructProperty@48 = 0, 20, 30 at=<#1> num=5 anchor=2 stride=12 width=12
+    Ladder#20 BP_Ladder_C.Steps[1]:StructProperty@48 = 10, 20, 30 at=<#1+C> num=5 anchor=2 stride=12 width=12)~~" },
+    { "asked.starts.string",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[2]:StrProperty@48 = Sword at=<#1+20> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[3]:StrProperty@48 = Swordfish at=<#1+30> num=5 anchor=2 stride=16)~~" },
+    { "asked.starts.string.case",
+      R"~~(found 2 in 5 objects of 1 classes
+    Ladder#20 BP_Ladder_C.Steps[2]:StrProperty@48 = Sword at=<#1+20> num=5 anchor=2 stride=16
+    Ladder#20 BP_Ladder_C.Steps[3]:StrProperty@48 = Swordfish at=<#1+30> num=5 anchor=2 stride=16)~~" },
+    { "asked.string.nothing",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.unchanged.any",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "asked.unchanged.int32",
+      R"~~(found 0 in 0 objects of 0 classes)~~" },
+    { "broken.array-of-struct.empty",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array-of-struct.gone",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array-of-struct.huge",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array-of-struct.more-than-room",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array-of-struct.negative",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array-of-struct.no-data",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array.empty",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array.gone",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array.huge",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array.more-than-room",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array.negative",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.array.no-data",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-key.empty",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-key.gone",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-key.huge",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-key.more-than-room",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-key.negative",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-key.no-data",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-to-struct.empty",
+      R"~~(found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Stock[2].Inner:IntProperty@0 = 4242 at=<#1+50> mask=0)~~" },
+    { "broken.map-to-struct.gone",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-to-struct.huge",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-to-struct.more-than-room",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-to-struct.negative",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-to-struct.no-data",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-value.empty",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-value.gone",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-value.huge",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-value.more-than-room",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-value.negative",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.map-value.no-data",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.nested.empty",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.nested.gone",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.nested.huge",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.nested.more-than-room",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.nested.negative",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.nested.no-data",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.optional.int",
+      R"~~(found 0 in 5 objects of 0 classes)~~" },
+    { "broken.optional.name",
+      R"~~(found 1 in 5 objects of 1 classes
+    Maybe#20 BP_Maybe_C.Set:NameProperty@48 = Sword at=<Maybe+30> anchor=1 sentinel=2)~~" },
+    { "broken.optional.string",
+      R"~~(found 1 in 5 objects of 1 classes
+    Maybe#20 BP_Maybe_C.Set:StrProperty@48 = Sword at=<Maybe+30> anchor=1 sentinel=1)~~" },
+    { "broken.optional.text",
+      R"~~(found 1 in 5 objects of 1 classes
+    Maybe#20 BP_Maybe_C.Set:TextProperty@48 = Sword at=<Maybe+30> anchor=1 sentinel=3)~~" },
+    { "broken.set-of-struct.empty",
+      R"~~(found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Parts[2].Inner:IntProperty@0 = 4242 at=<#1+38> mask=0)~~" },
+    { "broken.set-of-struct.gone",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set-of-struct.huge",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set-of-struct.more-than-room",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set-of-struct.negative",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set-of-struct.no-data",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set.empty",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set.gone",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set.huge",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set.more-than-room",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set.negative",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.set.no-data",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "flags.array.0",
       R"~~(found 4 in 5 objects of 1 classes
     Flagged#20 BP_Flags_C.List[0].First:BoolProperty@48 = false at=<#1> num=2 anchor=2 stride=4 mask=1
@@ -61,6 +394,154 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.<raw@0x30>:UInt32Property@48 = 4242 of='nobody' at=<Vault+30> native guess='UInt32'
     Vault#20 BP_Vault_C.<raw@0x30>:Int64Property@48 = 4242 of='nobody' at=<Vault+30> native guess='Int64'
     Vault#20 BP_Vault_C.<raw@0x30>:UInt64Property@48 = 4242 of='nobody' at=<Vault+30> native guess='UInt64')~~" },
+    { "native.align.1",
+      R"~~(found 4 in 5 objects of 3 classes
+    Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 16909060 of='nobody' at=<Bare+30> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x3A>:IntProperty@58 = 16909060 of='nobody' at=<Bare+3A> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x45>:IntProperty@69 = 16909060 of='nobody' at=<Bare+45> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x54>:IntProperty@84 = 16909060 of='nobody' at=<Bare+54> native guess='Int32')~~" },
+    { "native.align.2",
+      R"~~(found 3 in 5 objects of 3 classes
+    Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 16909060 of='nobody' at=<Bare+30> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x3A>:IntProperty@58 = 16909060 of='nobody' at=<Bare+3A> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x54>:IntProperty@84 = 16909060 of='nobody' at=<Bare+54> native guess='Int32')~~" },
+    { "native.align.3",
+      R"~~(found 2 in 5 objects of 3 classes
+    Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 16909060 of='nobody' at=<Bare+30> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x54>:IntProperty@84 = 16909060 of='nobody' at=<Bare+54> native guess='Int32')~~" },
+    { "native.align.4",
+      R"~~(found 2 in 5 objects of 3 classes
+    Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 16909060 of='nobody' at=<Bare+30> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x54>:IntProperty@84 = 16909060 of='nobody' at=<Bare+54> native guess='Int32')~~" },
+    { "native.align.8",
+      R"~~(found 1 in 5 objects of 3 classes
+    Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 16909060 of='nobody' at=<Bare+30> native guess='Int32')~~" },
+    { "native.between",
+      R"~~(found 3 in 5 objects of 3 classes
+    Bare#20 BP_Bare_C.<raw@0x38>:IntProperty@56 = 20 of='nobody' at=<Bare+38> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x40>:IntProperty@64 = 30 of='nobody' at=<Bare+40> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x48>:IntProperty@72 = 40 of='nobody' at=<Bare+48> native guess='Int32')~~" },
+    { "native.between.any",
+      R"~~(found 2 in 5 objects of 3 classes
+    Bare#20 BP_Bare_C.<raw@0x40>:FloatProperty@64 = 21 of='nobody' at=<Bare+40> native guess='Float'
+    Bare#20 BP_Bare_C.<raw@0x48>:FloatProperty@72 = 31.5 of='nobody' at=<Bare+48> native guess='Float')~~" },
+    { "native.in-array.alone",
+      R"~~(found 3 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+1C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+2C> native guess='Int32')~~" },
+    { "native.in-array.alone.any",
+      R"~~(found 12 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+C> native guess='UInt32'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+1C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+1C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+1C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+1C> native guess='UInt32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+2C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+2C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+2C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+2C> native guess='UInt32')~~" },
+    { "native.in-array.beside",
+      R"~~(found 3 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+1C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+2C> native guess='Int32')~~" },
+    { "native.in-array.beside.any",
+      R"~~(found 12 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+C> native guess='UInt32'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+1C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+1C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+1C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[1].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+1C> native guess='UInt32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+2C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+2C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+2C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+2C> native guess='UInt32')~~" },
+    { "native.in-array.many",
+      R"~~(474)~~" },
+    { "native.in-map.alone",
+      R"~~(found 2 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+10> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+48> native guess='Int32')~~" },
+    { "native.in-map.alone.any",
+      R"~~(found 8 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+10> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+10> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+10> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+10> native guess='UInt32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+48> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+48> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+48> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+48> native guess='UInt32')~~" },
+    { "native.in-map.beside",
+      R"~~(found 2 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+10> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+48> native guess='Int32')~~" },
+    { "native.in-map.beside.any",
+      R"~~(found 8 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+10> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+10> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+10> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+10> native guess='UInt32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+48> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+48> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+48> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+48> native guess='UInt32')~~" },
+    { "native.in-set.alone",
+      R"~~(found 2 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+3C> native guess='Int32')~~" },
+    { "native.in-set.alone.any",
+      R"~~(found 8 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+C> native guess='UInt32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+3C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+3C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+3C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+3C> native guess='UInt32')~~" },
+    { "native.in-set.beside",
+      R"~~(found 2 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+3C> native guess='Int32')~~" },
+    { "native.in-set.beside.any",
+      R"~~(found 8 in 5 objects of 3 classes
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[0].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+C> native guess='UInt32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:Int16Property@0 = 4242 of='nobody' at=<#1+3C> native guess='Int16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt16Property@0 = 4242 of='nobody' at=<#1+3C> native guess='UInt16'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:IntProperty@0 = 4242 of='nobody' at=<#1+3C> native guess='Int32'
+    Timed#20 BP_Timed_C.Timers[2].<raw@0xC>:UInt32Property@0 = 4242 of='nobody' at=<#1+3C> native guess='UInt32')~~" },
+    { "native.many",
+      R"~~(472)~~" },
+    { "native.most",
+      R"~~(found 3 in 5 objects of 3 classes, cut short
+    /Script/CoreUObject#0 Package.<raw@0x28>:IntProperty@40 = 0 of='nobody' at=</Script/CoreUObject+28> native guess='Int32'
+    /Script/CoreUObject#0 Package.<raw@0x2C>:IntProperty@44 = 0 of='nobody' at=</Script/CoreUObject+2C> native guess='Int32'
+    /Script/CoreUObject#0 Package.<raw@0x30>:IntProperty@48 = 0 of='nobody' at=</Script/CoreUObject+30> native guess='Int32')~~" },
+    { "native.never.bool",
+      R"~~(found 0 in 5 objects of 0 classes)~~" },
+    { "native.never.string",
+      R"~~(found 0 in 5 objects of 0 classes)~~" },
+    { "native.no-size",
+      R"~~(found 2 in 5 objects of 3 classes
+    Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 77 of='nobody' at=<Bare+30> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0x424>:IntProperty@1060 = 77 of='nobody' at=<Bare+424> native guess='Int32')~~" },
+    { "native.torn",
+      R"~~(found 0 in 5 objects of 3 classes)~~" },
+    { "native.very-large",
+      R"~~(found 2 in 5 objects of 3 classes
+    Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 77 of='nobody' at=<Bare+30> native guess='Int32'
+    Bare#20 BP_Bare_C.<raw@0xFFFC>:IntProperty@65532 = 77 of='nobody' at=<Bare+FFFC> native guess='Int32')~~" },
     { "snapshot.everything",
       R"~~(took 21 of 21
     #20 BP_Vault_C Vault in  /Vault at=<Vault>
@@ -81,15 +562,6 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
         Slots[1].Held[2]: :IntProperty@0=92100000)~~" },
     { "snapshot.native",
       R"~~(took 21 of 21
-    #0 Package /Script/CoreUObject in  //Script/CoreUObject at=</Script/CoreUObject>
-        <raw@0x118>:IntProperty@280=08000000
-        <raw@0x158>:IntProperty@344=50000000
-        <raw@0x15C>:IntProperty@348=08000000
-        <raw@0x20C>:IntProperty@524=14000000
-        <raw@0x218>:IntProperty@536=09000000
-        <raw@0x230>:IntProperty@560=92100000
-        <raw@0x234>:IntProperty@564=00000000
-        <raw@0x238>:IntProperty@568=92100000
     #20 BP_Vault_C Vault in  /Vault at=<Vault>
         Direct:IntProperty@48=92100000
         <raw@0x34>:IntProperty@52=00000000
@@ -111,13 +583,6 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
         <raw@0x38>:IntProperty@56=92100000)~~" },
     { "snapshot.native-only",
       R"~~(took 21 of 21
-    #0 Package /Script/CoreUObject in  //Script/CoreUObject at=</Script/CoreUObject>
-        <raw@0x118>:IntProperty@280=08000000
-        <raw@0x158>:IntProperty@344=40000000
-        <raw@0x15C>:IntProperty@348=08000000
-        <raw@0x20C>:IntProperty@524=14000000
-        <raw@0x218>:IntProperty@536=09000000
-        <raw@0x230>:IntProperty@560=92100000
     #20 BP_Bare_C Bare in  /Bare at=<Bare>
         <raw@0x30>:IntProperty@48=92100000)~~" },
     { "values.any.double",
