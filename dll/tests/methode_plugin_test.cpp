@@ -43,7 +43,22 @@ void Error(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); C
 HMODULE g_hDllModule = nullptr;
 std::atomic<bool> g_isCEPlugin{false};
 
+// The plugin's own path, when a block gives another, and what happens while the plugin waits.
+#include <functional>
+#include <psapi.h>
+static const wchar_t* g_ownPath = nullptr;
+static DWORD FxOwnPath(HMODULE m, wchar_t* out, DWORD cap) {
+    if (!g_ownPath) return GetModuleFileNameW(m, out, cap);
+    wcscpy_s(out, cap, g_ownPath);
+    return static_cast<DWORD>(wcslen(g_ownPath));
+}
+static std::function<void()> g_onSleep;
+static void FxSleep(DWORD ms) { if (g_onSleep) g_onSleep(); else Sleep(ms); }
+#define GetModuleFileNameW FxOwnPath
+#define Sleep FxSleep
 #include "../src/Methode.cpp"  // NOLINT -- see "WHY IT #includes THE .cpp" above
+#undef GetModuleFileNameW
+#undef Sleep
 
 // ── harness ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -57,6 +72,7 @@ static void check(const char* label, bool cond, const char* got = nullptr) {
     }
 }
 static void blk(const char* name) { printf("- %s\n", name); }
+static const char* num(long long v) { static char b[32]; snprintf(b, sizeof b, "%lld", v); return b; }
 static bool has(const std::string& s, const char* needle) { return s.find(needle) != std::string::npos; }
 
 // ── the fake Cheat Engine ───────────────────────────────────────────────────────────────────────────────────────
@@ -316,6 +332,44 @@ int main() {
         const std::wstring winVersion = std::wstring(sys) + L"\\version.dll";
         check("IDENTITY ⭐: Windows' own version.dll is not", !IsOurModule(winVersion.c_str()));
         check("IDENTITY control: a file that does not exist is not", !IsOurModule(L"C:\\no\\such\\UE5Dumper.dll"));
+    }
+
+    {   blk("OWNPATH - a plugin folder CE cannot be handed injects nothing, and says why");
+        const size_t before = g_injects.size();
+        g_ownPath = L"";
+        g_log.clear();
+        menuClick();
+        check("OWNPATH: its path unknown", LastShown() == "UE5CEDumper: Failed to resolve DLL path." && g_injects.size() == before, LastShown().c_str());
+        // Letters of two scripts: no single-byte or double-byte code page holds both, and no such folder has an alias.
+        g_ownPath = L"C:\\no such folder \u0E01\u05D0\\UE5Dumper.dll";
+        menuClick();
+        g_ownPath = nullptr;
+        check("OWNPATH ⭐: a path LoadLibraryA cannot be given is not tried", g_injects.size() == before
+              && has(LastShown(), "Cheat Engine cannot inject this UE5Dumper.dll from its folder"), LastShown().c_str());
+        bool named = false;
+        for (const auto& l : g_log) named = named || has(l, "cannot load it: C:\\no such folder \xE0\xB8\x81\xD7\x90\\UE5Dumper.dll");
+        check("OWNPATH: the log names the folder as it is", named);
+    }
+
+    {   blk("LATE - CE returns before the game has loaded the DLL");
+        int waits = 0;
+        g_injectOutcome = InjectOutcome::ReportTrueNothingMapped;
+        g_onSleep = [&] { if (++waits == 3) g_mappedDumper = MapDumperWithoutRunningIt(); };
+        menuClick();
+        check("LATE ⭐: it is looked for again, and found", waits == 3 && has(LastShown(), "DLL injected"), LastShown().c_str());
+        if (g_mappedDumper) FreeLibrary(g_mappedDumper);
+        g_mappedDumper = nullptr;
+        waits = 0;
+        g_onSleep = [&] { ++waits; };
+        menuClick();
+        check("LATE: ...five looks and no more", waits == 4 && has(LastShown(), "Cheat Engine reported success, but"), num(waits));
+        g_onSleep = nullptr;
+        const HANDLE was = g_process;
+        g_process = nullptr;
+        g_injectOutcome = InjectOutcome::ReportFalse;
+        menuClick();
+        check("LATE: with no handle to look through, CE's failure is the answer", has(LastShown(), "Injection failed"), LastShown().c_str());
+        g_process = was;
     }
 
     {   blk("DISABLE - the menu item is unregistered once");
