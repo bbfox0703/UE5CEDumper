@@ -259,8 +259,11 @@ static __declspec(noinline) void S3TraceDeep(int depth, uint64_t hintGen, uint64
     g_s3Sink = static_cast<uint32_t>(depth);
 }
 
-int main() {
+int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
+    // "quick" leaves out the blocks that wait on the clock for seconds, for a round that runs this program thousands of
+    // times on a file those blocks do not test.
+    const bool quick = argc > 1 && strcmp(argv[argc - 1], "quick") == 0;
     printf("dll_core_test — the DLL core, against a fake object pool in this process\n");
 #ifdef __SANITIZE_ADDRESS__
     // [CPP-HARDENING-2026-11-14] Compiled into the AddressSanitizer build only. build_dll.py --asan --run reads the
@@ -4442,7 +4445,7 @@ int main() {
     // ⛔ OWN NAMES, NO POOL: the pawn is reached through reflection alone (GWorld -> OwningGameInstance -> LocalPlayers[0]
     // -> PlayerController -> Pawn), so no object array is consulted. [SOLIDE-NATIVE-BOOL] A packed bool shares its byte
     // with seven others and only its own bit may change; a native bool owns the byte and holds 0x01 / 0x00, never 0xFF.
-    {   blk("GODMODE - Solitar resolves the local pawn and writes only the bits it owns");
+    if (!quick) {   blk("GODMODE - Solitar resolves the local pawn and writes only the bits it owns");
         constexpr int kGmNames = 23;
         static uint8_t gmEntry[kGmNames][0x40] = {};
         const char* gmNames[kGmNames] = { "", "ObjectProperty", "ArrayProperty", "BoolProperty", "OwningGameInstance",
@@ -11609,7 +11612,7 @@ int main() {
         check("PerFrameFuncs of an empty table is empty", Linie::PerFrameFuncs().empty());
     }
 
-    {
+    if (!quick) {
         blk("LIVEFUNCS-TIMELINE: Linie's call trace -- the ring, the ticked scope, what Stop leaves behind");
         // A clock that counts, so the ticks of every record are known.
         static uint64_t s_fakeTicks = 0;
@@ -12703,7 +12706,7 @@ int main() {
         Linie::Reset();
     }
 
-    {
+    if (!quick) {
         blk("LIVEFUNCS-STEP2: arms handed to the background read, sealed at Stop, freed with the trace");
         // docs/archive/live-funcs-step2-items.md, N4. Every 0xBx address is the followed function (a reload per address).
         auto reader = [](uintptr_t f, Linie::FuncIdentity& out) -> bool {
@@ -12880,7 +12883,7 @@ int main() {
         Linie::FreeTrace();
     }
 
-    {
+    if (!quick) {
         blk("LIVEFUNCS-STEP2: the snapshot rings -- one per choice in one allocation, the same K, freed with the trace");
         // docs/archive/live-funcs-step2-items.md, S1 (T12). Two rings of 16 and 40 bytes: slots of 24 + 16 and 24 + 40, each
         // ring 64-aligned. K = (bytes - 64 * rings) / (40 + 64).
@@ -13299,7 +13302,7 @@ int main() {
         Linie::SetTraceClockForTest(nullptr);
     }
 
-    {
+    if (!quick) {
         blk("LIVEFUNCS-STEP2: a copy that cannot be made -- no block, a fault, a cut -- and TR2 with the copier inside");
         // docs/archive/live-funcs-step2-items.md, S6. The copier is the step-2 work that runs inside the hook's in-flight
         // section; a copier that blocks or throws stands in for a fault in the game's memory.

@@ -275,6 +275,10 @@ class Round:
         for dll in (self.build / "dll").glob("*.dll"):
             if not dll.name.startswith("UE5Dumper"):
                 shutil.copy2(dll, self.dir / dll.name)
+        # ...and so are the folders laid out for them.
+        for d in (self.build / "dll").iterdir():
+            if d.is_dir() and d.name not in ("CMakeFiles", "generated", "proxy") and not (d / "CMakeFiles").exists():
+                shutil.copytree(d, self.dir / d.name, dirs_exist_ok=True)
         out = subprocess.run([bd._ninja(self.env), "-C", str(self.build), "-t", "commands", a.target],
                              capture_output=True, env=self.env).stdout.decode("utf-8", "replace").splitlines()
         self.link = out[-1]
