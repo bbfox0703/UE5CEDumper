@@ -113,6 +113,7 @@ struct PeCall {
     bool ifFree;
     uint64_t camHolder;
     bool camLockHeld;
+    int32_t status, cmd;   // what CE would read of the mailbox at that moment
 };
 static std::vector<PeCall> g_peCalls;
 static std::vector<std::string> g_order;   // "prepare" / "pe", in the order they happened
@@ -148,6 +149,8 @@ static int32_t RecordPe(char route, uintptr_t inst, uintptr_t func, uintptr_t pa
     c.ifFree = t_invokeIfFree;
     c.camHolder = Voll::Holds().Owner(Grimoire::HOLD_DEBUG_CAMERA);
     c.camLockHeld = !CamLockFree();
+    c.status = Mimic::Box().status;
+    c.cmd = Mimic::Box().cmd;
     g_peCalls.push_back(std::move(c));
     g_order.push_back("pe");
     return g_peRc;
@@ -776,6 +779,10 @@ int main() {
         Send(mb, Mimic::CMD_SET_DEBUG_CAMERA, 1);
         check("DEBUGCAM ⭐: a pending ON is its sender's -- CE's toggle does not record CE as the holder",
               Voll::Holds().Owner(Grimoire::HOLD_DEBUG_CAMERA) == 0x1234);
+        Voll::Holds().SetOwner(Grimoire::HOLD_GOD_MODE, 0x1234);
+        Send(mb, Mimic::CMD_PROTECT, Mimic::PROTECT_OP_SET_GODMODE, 1);
+        check("DEBUGCAM: ...and says nothing of another hold: God Mode turned on by CE is CE's",
+              Voll::Holds().Owner(Grimoire::HOLD_GOD_MODE) == Voll::kHoldOwnerCe);
         g_pendingOn = false;
         Send(mb, Mimic::CMD_SET_DEBUG_CAMERA, 1);
         check("DEBUGCAM control: with nothing pending, CE's toggle makes CE the holder",
@@ -1471,6 +1478,9 @@ int main() {
               Answered(mb) && mb.result == 0 && mb.instanceAddr == live && mb.ufuncAddr == A(bFnCamera)
               && g_peCalls.size() == 1 && g_peCalls[0].inst == live && g_peCalls[0].camLockHeld
               && Voll::Holds().Owner(cam) == Voll::kHoldOwnerCe, Msg(mb).c_str());
+        check("INVOKE_BY_NAME under way: its two lookups end without DONE, so CE does not take one of them for the answer",
+              g_peCalls.size() == 1 && g_peCalls[0].status == Mimic::STATUS_PROCESSING
+              && g_peCalls[0].cmd == Mimic::CMD_INVOKE_BY_NAME, g_peCalls.empty() ? "no call" : num(g_peCalls[0].status));
         reset();
         snprintf(mb.className, sizeof mb.className, "%s", "NoSuchClass_Xyz");
         Send(mb, Mimic::CMD_INVOKE_BY_NAME);
