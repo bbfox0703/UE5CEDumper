@@ -2357,7 +2357,7 @@ Candidate object (also returned by `refine_value_scan` and `query_candidates`):
 | `candidates[].field_name` | string | Field name; `Name[i]` for a container element; `<raw@0xNN>` for a native hit. |
 | `candidates[].field_type` | string | Property type, e.g. `IntProperty`. |
 | `candidates[].field_offset` | int | Field offset in the object (for a container element: the container's offset). |
-| `candidates[].bool_field_mask` | int | 255 for a whole-byte value; otherwise the bit mask of a packed bool. |
+| `candidates[].bool_field_mask` | int | The bit mask of a packed bool; 0 or 255 for any other value. |
 | `candidates[].value` | string | Value at the last scan: integers in decimal, floats with up to 6 significant digits and no exponent, `Bool` as `true`/`false`, vectors as `"X, Y, Z"`, strings as text. |
 | `candidates[].is_native_c` | bool | `true` for a `native_c` hit. Absent otherwise. |
 | `candidates[].guessed_type` | string | The width a native hit was read at, e.g. `"Int32"`. Present only with `is_native_c`. |
@@ -2542,7 +2542,7 @@ Group candidate object (also returned by `refine_group_scan` and `query_group_ca
 | `candidates[].slots[].field_name` | string | Witness field name (a path for nested, deep or cross-object fields). |
 | `candidates[].slots[].field_offset` | int | Offset of the witness from the object holding it (0 for a deep element). |
 | `candidates[].slots[].field_type` | string | Property type. |
-| `candidates[].slots[].bool_field_mask` | int | 255 for a whole-byte value. |
+| `candidates[].slots[].bool_field_mask` | int | As in value scans: a packed bool's bit mask, else 0 or 255. |
 | `candidates[].slots[].addr` | hex string | Absolute address of the witness value. |
 | `candidates[].slots[].owner_addr` | hex string | Object that directly holds the field: the candidate, or an owned sub-object for a cross-object field. |
 | `candidates[].slots[].owner_class` | string | That object's class. |

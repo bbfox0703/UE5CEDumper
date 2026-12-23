@@ -28,6 +28,7 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <psapi.h>
 #include <functional>
 #include <future>
 #include <map>
@@ -2011,7 +2012,7 @@ static uintptr_t FieldClass(const char* type) {
 }
 struct Prop { const char* type; const char* name; int32_t off; int32_t size; uint64_t flags = 0; };
 static std::map<std::string, uintptr_t> g_field;   // the last property built under each name
-static uintptr_t Props(std::initializer_list<Prop> list) {
+static uintptr_t Props(const std::vector<Prop>& list) {
     uintptr_t first = 0, prev = 0;
     for (const Prop& p : list) {
         const uintptr_t f = Blob();
@@ -3808,7 +3809,7 @@ struct Named {
         if (j.is_object()) { for (auto& [k, v] : j.items()) In(v, k); return; }
         if (j.is_array()) { for (auto& v : j) In(v, key); return; }
         const bool time = key == "duration_ms" || key == "walk_ms" || key == "serialize_ms" || key == "total_ms" || key == "arm_ms";
-        if ((j.is_number() && time) || key == "build_info") { j = "~"; return; }
+        if ((j.is_number() && time) || key == "build_info" || key == "session_id") { j = "~"; return; }
         if (!j.is_string()) return;
         const std::string s = j.get<std::string>();
         uintptr_t a = 0;
@@ -4188,6 +4189,294 @@ static void Links() {
     pool();
 }
 
+static void Hunts() {
+    blk("HUNT: whole replies: value and group scans, their refines and views");
+    Game& g = Play();
+    Client c;
+    auto scan = [&](json a) { return c.Ask("begin_value_scan", a); };
+    auto sid = [](const json& r) { return Get<uint64_t>(r, "/session_id", 0); };
+    auto refine = [&](uint64_t s, json a) { a["session_id"] = s; return c.Ask("refine_value_scan", a); };
+    json r = scan({ { "data_type", "Int32" }, { "value", "11" }, { "page_size", 1 } });
+    const uint64_t s = sid(r);
+    whole("HUNT.01 a scan", r);
+    whole("HUNT.02 ...its view", c.Ask("query_candidates", { { "session_id", s }, { "sort_key", "instance" }, { "filter", "hero1" } }));
+    whole("HUNT.03 ...a refine", refine(s, { { "scan_type", "Unchanged" }, { "page_size", 1 } }));
+    whole("HUNT.04 ...its end", c.Ask("end_value_scan", { { "session_id", s } }));
+    check("HUNT.05 a page or a count below none is none", Len(scan({ { "data_type", "Int32" }, { "value", "11" }, { "page_size", -1 } }), "candidates") == 0);
+    Put32(g["Hero0"], 0x6C, 31777);
+    whole("HUNT.06 a number in bytes no property covers", scan({ { "data_type", "Int32" }, { "value", "31777" }, { "native_c", true } }));
+    Put32(g["Hero0"], 0x6C, 0);
+
+    r = scan({ { "data_type", "Int32" }, { "value", "11" } });
+    const uint64_t s1 = sid(r);
+    const json v = c.Ask("query_candidates", { { "session_id", s1 }, { "offset", -5 }, { "limit", -5 } });
+    check("HUNT.07 a page before the first, of less than none", Ok(v) && Get(v, "/offset", -1) == 0 && Get(v, "/count", -1) == 0 && Get(v, "/total", 0) == 4, v.dump());
+    r = refine(s1, { { "scan_type", "Exact" }, { "value", "11" }, { "page_size", -3 } });
+    check("HUNT.08 ...of a refine", Get(r, "/total", 0) == 4 && Len(r, "candidates") == 0 && Get(r, "/page_size", -1) == 0, r.dump());
+    check("HUNT.09 bounds the wrong way round hold nothing", Get(refine(s1, { { "scan_type", "Between" }, { "value", "12" }, { "value2", "x" } }), "/total", -1) == -1
+          && Get(refine(s1, { { "scan_type", "Between" }, { "value", "11" }, { "value2", "11" } }), "/total", -1) == 4);
+
+    // A number shown as another: how a game rounds decides which fields hold it.
+    PutF(g["Hero0"], 0x30, 100.6f);
+    auto rounds = [&](const char* mode, const char* value, const char* type = "Float") {
+        return Get(scan({ { "data_type", type }, { "value", value }, { "rounding_mode", mode } }), "/total", -1);
+    };
+    check("HUNT.10 100.6 is 101, 100 or 101", rounds("Trunc", "100") == 1 + rounds("Round", "100") && rounds("Round", "101") == rounds("Ceil", "101") && rounds("Round", "101") == 1 + rounds("Trunc", "101")
+          && rounds("Trunc", "100", "NumericNoByte") == 1 + rounds("Round", "100", "NumericNoByte"), std::to_string(rounds("Trunc", "100")) + " " + std::to_string(rounds("Round", "101")));
+    for (const char* type : { "Float", "NumericNoByte" }) {
+        const uint64_t f = sid(scan({ { "data_type", type }, { "value", "0" }, { "scan_type", "Bigger" } }));
+        r = refine(f, { { "scan_type", "Exact" }, { "value", "100" }, { "rounding_mode", "Trunc" } });
+        check("HUNT.11 ...of a refine", RowOf(r["candidates"], "instance_name", "Hero0").value("field_name", "") == "Health", std::string(type) + r.dump());
+        r = refine(f, { { "scan_type", "Exact" }, { "value", "100" } });
+        check("HUNT.12 ...round if it says nothing", Ok(r) && RowOf(r["candidates"], "instance_name", "Hero0").empty(), std::string(type) + r.dump());
+    }
+    PutF(g["Hero0"], 0x30, 100);
+
+    // Each kind of value refined by a value, and by two.
+    const uint64_t t = sid(scan({ { "data_type", "FString" }, { "value", "nigh" }, { "scan_type", "Contains" } }));
+    whole("HUNT.13 text, by text", refine(t, { { "scan_type", "StartsWith" }, { "value", "knight" } }));
+    check("HUNT.14 ...in its own case if asked", Get(refine(t, { { "scan_type", "Exact" }, { "value", "knight" }, { "case_sensitive", true } }), "/total", -1) == 0);
+    const uint64_t vec = sid(scan({ { "data_type", "FVector" }, { "value", "1,2,3" }, { "value2", "1,2,6" }, { "scan_type", "Between" } }));
+    r = refine(vec, { { "scan_type", "Between" }, { "value", "1,2,4" }, { "value2", "1,2,5" } });
+    whole("HUNT.15 three numbers, by a range", r);
+    whole("HUNT.16 ...by three", refine(vec, { { "scan_type", "Exact" }, { "value", "1,2,4" } }));
+    check("HUNT.17 ...not by less", !Ok(refine(vec, { { "scan_type", "Exact" }, { "value", "1,2" } })) && !Ok(refine(vec, { { "scan_type", "Between" }, { "value", "1,2,4" }, { "value2", "1,2" } })));
+    const uint64_t n = sid(scan({ { "data_type", "NumericNoByte" }, { "value", "0" }, { "scan_type", "Bigger" } }));
+    whole("HUNT.18 a number of any width, by a range", refine(n, { { "scan_type", "Between" }, { "value", "10" }, { "value2", "12" } }));
+    whole("HUNT.19 ...by a number", refine(n, { { "scan_type", "Exact" }, { "value", "11" } }));
+    for (const auto& a : { json{ { "scan_type", "Exact" }, { "value", "x" } }, json{ { "scan_type", "Between" }, { "value", "1" }, { "value2", "x" } }, json{ { "scan_type", "Between" }, { "value", "1.2" }, { "value2", "" } } })
+        check("HUNT.20 ...not by what is no number", Err(refine(n, a)) == "Invalid 'value' or 'value2' for session's data_type", a.dump());
+    check("HUNT.21 a range is one either way round", Get(scan({ { "data_type", "NumericNoByte" }, { "scan_type", "Between" }, { "value", "12" }, { "value2", "10" } }), "/total", -1) == 6
+          && Get(refine(n, { { "scan_type", "Between" }, { "value", "11" }, { "value2", "10" } }), "/total", -1) == 4);
+    const uint64_t b = sid(scan({ { "data_type", "Bool" }, { "value", "1" } }));
+    whole("HUNT.22 a bool", refine(b, { { "scan_type", "Unchanged" } }));
+
+    auto group = [&](json values, json more = json::object()) { more["values"] = values; return c.Ask("begin_group_scan", more); };
+    auto regroup = [&](uint64_t id, json values, int page = 1000) { return c.Ask("refine_group_scan", { { "session_id", id }, { "values", values }, { "page_size", page } }); };
+    const json between = { { { "value", "9" }, { "value2", "11" }, { "scan_type", "Between" } }, { { "value", "99" }, { "scan_type", "Bigger" } } };
+    r = group(between);
+    const uint64_t gs = sid(r);
+    whole("HUNT.30 a group scan", r);
+    whole("HUNT.31 ...its view", c.Ask("query_group_candidates", { { "session_id", gs }, { "limit", 1 } }));
+    whole("HUNT.32 ...what a slot found", c.Ask("query_group_slot_leaves", { { "session_id", gs }, { "instance_addr", Hex(g["Hero0"]) }, { "slot_index", 0 } }));
+    whole("HUNT.33 ...a refine", regroup(gs, { { { "value", "10" }, { "value2", "10" }, { "scan_type", "Between" } }, { { "value", "" }, { "scan_type", "Unchanged" } } }));
+    whole("HUNT.34 ...one with no range, after one that had", regroup(gs, { { { "value", "10" } }, { { "value", "100" } } }, 0));
+    whole("HUNT.35 ...the view of that", c.Ask("query_group_candidates", { { "session_id", gs }, { "offset", -1 } }));
+    check("HUNT.36 a page before the first, of less than none", Get(c.Ask("query_group_candidates", { { "session_id", gs }, { "offset", -1 }, { "limit", -1 } }), "/count", -1) == 0
+          && Get(c.Ask("query_group_slot_leaves", { { "session_id", gs }, { "instance_addr", Hex(g["Hero0"]) }, { "slot_index", 0 }, { "offset", -1 }, { "limit", -1 } }), "/count", -1) == 0
+          && Get(c.Ask("query_group_slot_leaves", { { "session_id", gs }, { "instance_addr", Hex(g["Hero0"]) }, { "slot_index", 0 }, { "offset", -1 } }), "/count", -1) == 1
+          && Get(regroup(gs, { { { "value", "10" } }, { { "value", "100" } } }, -1), "/page_size", -1) == 0 && Get(group(between, { { "page_size", -1 } }), "/page_size", -1) == 0);
+    for (const auto& bad : { json{ { { "value", "x" } }, { { "value", "1" } } }, json{ { { "value", "9" }, { "value2", "x" }, { "scan_type", "Between" } }, { { "value", "1" } } },
+                             json{ { { "value", "9" }, { "scan_type", "Between" } }, { { "value", "1" } } } }) {
+        check("HUNT.37 a slot's value that is none", !Ok(regroup(gs, bad)) && !Ok(group(bad)), bad.dump());
+        check("HUNT.38 ...changes nothing", Get(c.Ask("query_group_candidates", { { "session_id", gs } }), "/total", -1) == 1);
+    }
+    check("HUNT.39 more than four values, and a part of a word", Err(group(json::array({ { { "value", "1" } }, { { "value", "2" } }, { { "value", "3" } }, { { "value", "4" } }, { { "value", "5" } } }))) == "group scan requires 2..4 values"
+          && Ok(group(json::array({ { { "value", "1" } }, { { "value", "2" } }, { { "value", "3" } }, { { "value", "4" } } }))) && Err(c.Ask("begin_group_scan")) == "begin_group_scan requires a 'values' array"
+          && !Ok(group({ { { "value", "1" }, { "scan_type", "Contains" } }, { { "value", "1" } } })) && !Ok(regroup(gs, { { { "value", "1" }, { "scan_type", "Contains" } }, { { "value", "1" } } })));
+    PutF(g["Hero0"], 0x30, 100.6f);
+    const auto of = [](const char* mode) { return json{ { { "value", "10" } }, { { "value", "100" }, { "rounding_mode", mode } } }; };
+    check("HUNT.40 each slot rounds its own way", Get(group(of("Trunc")), "/total", -1) == 1 && Get(group(of("Round")), "/total", -1) == 0
+          && Get(regroup(gs, of("Trunc")), "/total", -1) == 1 && Get(regroup(gs, of("Ceil")), "/total", -1) == 0);
+    PutF(g["Hero0"], 0x30, 100);
+    whole("HUNT.41 ...its end", c.Ask("end_group_scan", { { "session_id", gs } }));
+
+    // One object, two of the same pair: each element of an array of structs is a find of its own.
+    const std::vector<uintptr_t> was = g.all;
+    const auto names = g.at;
+    const uintptr_t cTroop = g.Add("BP_Troop_C", Class("BP_Troop_C", g["Actor"], Props({ { "ArrayProperty", "Ranks", 0x40, 16 } }), 0x50, g["/Game/Hero"]));
+    PutP(g_field["Ranks"], DynOff::FARRAYPROP_INNER, InnerOf("StructProperty", "RanksItem", 8, g["StatSet"]));
+    const uintptr_t troop = g.Add("Troop", Obj(cTroop, "Troop", g["PersistentLevel"])), ranks = g.at["Ranks data"] = Blob(24);
+    for (int i = 0; i < 3; ++i) { PutF(ranks, i * 8, 321.5f + static_cast<float>(i)); Put32(ranks, i * 8 + 4, 4321); }
+    PutArray(troop, 0x40, ranks, 3);
+    g.objects.Fill(g.all);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+    r = group({ { { "value", "320" }, { "scan_type", "Bigger" } }, { { "value", "4321" } } }, { { "deep", true } });
+    const uint64_t ds = sid(r);
+    whole("HUNT.50 a group in each element of an array", r);
+    json q = { { "session_id", ds }, { "instance_addr", Hex(troop) }, { "slot_index", 1 }, { "leaf_addr", Hex(ranks + 12) } };
+    whole("HUNT.51 the leaves of the element meant", c.Ask("query_group_slot_leaves", q));
+    q["leaf_addr"] = Hex(ranks + 4);
+    whole("HUNT.52 ...of another", c.Ask("query_group_slot_leaves", q));
+    q["leaf_addr"] = Hex(ranks + 0x100);
+    check("HUNT.53 ...of none of them is not guessed at", Err(c.Ask("query_group_slot_leaves", q)) == "stale_leaf_addr");
+    q["leaf_addr"] = Hex(ranks + 12); q["slot_index"] = 2;
+    check("HUNT.54 ...a slot past the last", !Ok(c.Ask("query_group_slot_leaves", q)));
+    q.erase("leaf_addr"); q["slot_index"] = 1;
+    check("HUNT.55 ...the first if none is named", Str(c.Ask("query_group_slot_leaves", q), "/leaves/0/addr") == Hex(ranks + 4));
+    regroup(ds, { { { "value", "323" }, { "value2", "323" }, { "scan_type", "Between" } }, { { "value", "4321" } } });
+    q["leaf_addr"] = Hex(ranks + 4);
+    check("HUNT.56 ...the one left, when there is one", Str(c.Ask("query_group_slot_leaves", q), "/leaves/0/addr") == Hex(ranks + 12), c.Ask("query_group_slot_leaves", q).dump());
+    g.all = was;
+    g.at = names;
+    g.objects.Fill(g.all);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+}
+
+static void Facts() {
+    blk("FACT: whole replies: the engine's state, this process, enums, the world's own fields, searches");
+    Game& g = Play();
+    Client c;
+    // Every value another: one in another's place shows.
+    g_cachedGObjects = 0x1001; g_cachedGNames = 0x1002; g_cachedGEngine = 0x1003; g_cachedSparseDelegates = 0x1004;
+    const uintptr_t world = g_cachedGWorld;
+    g_cachedGWorld = 0x1005;
+    g_cachedPublisherThumbprint = "AB12"; g_cachedVersionTooOld = true; g_cachedUObjectHeadShifted = true;
+    const char** const text[] = { &g_cachedGObjectsMethod, &g_cachedGNamesMethod, &g_cachedGWorldMethod, &g_cachedGEngineMethod, &g_cachedSparseDelegatesMethod, &g_cachedGObjectsPatternId,
+                                  &g_cachedGNamesPatternId, &g_cachedGWorldPatternId, &g_cachedGEnginePatternId, &g_cachedSparseDelegatesPatternId, &g_cachedGWorldAob, &g_cachedGWorldExport,
+                                  &g_cachedGObjectsExport, &g_cachedGEngineAob, &g_cachedGEngineExport };
+    static const char* const kText[] = { "m0", "m1", "m2", "m3", "m4", "p5", "p6", "p7", "p8", "p9", "a10", "e11", "e12", "a13", "e14" };
+    const char* textWas[15];
+    for (int i = 0; i < 15; ++i) { textWas[i] = *text[i]; *text[i] = kText[i]; }
+    g_cachedGEngineAobPos = 21; g_cachedGEngineAobLen = 22;
+    // This build's and this process's own are asked for by value.
+    auto own = [&](json r) {
+        for (const char* k : { "build_number", "build_git", "build_hash", "build_time", "module_base", "module_name", "pid", "process_creation_time", "load_mode" })
+            if (r.contains(k)) r[k] = "own";
+        return r;
+    };
+    const json p = c.Ask("get_pointers");
+    whole("FACT.01 what the scan found", own(p));
+    whole("FACT.02 ...to one that connects", own(c.Ask("init")));
+    FILETIME born{}, x{}, y{}, z{};
+    GetProcessTimes(GetCurrentProcess(), &born, &x, &y, &z);
+    char hex[24];
+    snprintf(hex, sizeof hex, "%llX", (static_cast<unsigned long long>(born.dwHighDateTime) << 32) | born.dwLowDateTime);
+    check("FACT.03 which process, which start of it, and which build", Str(p, "/process_creation_time") == hex && Get(p, "/pid", 0u) == GetCurrentProcessId() && Str(p, "/module_name") == Self()
+          && Str(p, "/module_base") == Hex(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))) && Get(p, "/build_number", -1) == BuildStamp::BuildNumber(), p.dump());
+    for (int i = 0; i < 15; ++i) *text[i] = nullptr;
+    g_cachedGObjectsMethod = g_cachedGNamesMethod = g_cachedGWorldMethod = g_cachedSparseDelegatesMethod = "aob";
+    whole("FACT.04 what it did not find is said so, not left out", own(c.Ask("get_pointers")));
+    for (int i = 0; i < 15; ++i) *text[i] = textWas[i];
+    g_cachedGObjects = g_cachedGNames = g_cachedGEngine = g_cachedSparseDelegates = 0; g_cachedGWorld = world;
+    g_cachedPublisherThumbprint = nullptr; g_cachedVersionTooOld = g_cachedUObjectHeadShifted = false; g_cachedGEngineAobPos = g_cachedGEngineAobLen = 0;
+    for (const auto& [file, mode] : std::vector<std::pair<std::string, std::string>>{ { "version.dll", "proxy:version.dll" }, { "dinput8.dll", "proxy:dinput8.dll" },
+             { "dxgi.dll", "proxy:dxgi.dll" }, { "winmm.dll", "proxy:winmm.dll" }, { "ue5dumper.dll", "injected" }, { "other.dll", "loaded:other.dll" }, { "", "unknown" } })
+        check("FACT.05 how the dumper came into the game", LoadModeOf(file) == mode, LoadModeOf(file));
+
+    // How busy it is.
+    check("FACT.06 the figures start again", Ok(c.Ask("reset_diagnostics")) && Body(c.Ask("reset_diagnostics")).contains("ok"));
+    c.Ask("get_object_count"); c.Ask("get_object_count"); c.Ask("walk_world");
+    json d = c.Ask("get_diagnostics");
+    json row = RowOf(d["commands"], "cmd", "get_object_count");
+    const double avg = row.value("avg_ms", -1.0), most = row.value("max_ms", -1.0), sum = row.value("total_ms", -1.0), last = row.value("last_ms", -1.0);
+    check("FACT.07 what each command took", row.value("count", 0) == 2 && sum > 0 && std::abs(avg * 2 - sum) < 1e-9 && most <= sum && most >= avg && last <= most && last > 0
+          && std::abs((last + most) - sum) < 1e-9 + most, d.dump());
+    double all = 0;
+    for (const auto& e : d["commands"]) all += e.value("total_ms", 0.0);
+    check("FACT.08 ...and all of them", Get(d, "/total_dispatches", 0) >= 4 && Get(d, "/total_busy_ms", 0.0) >= all - 1e-6 && Get(d, "/uptime_ms", 0) >= 0
+          && (Get(d, "/uptime_ms", 0) == 0 || std::abs(Get(d, "/busy_percent", -1.0) - Get(d, "/total_busy_ms", 0.0) * 100 / Get(d, "/uptime_ms", 1)) < 1e-6), d.dump());
+    PROCESS_MEMORY_COUNTERS_EX pm{};
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pm), sizeof pm);
+    DWORD handles = 0;
+    GetProcessHandleCount(GetCurrentProcess(), &handles);
+    auto around = [&](const char* k, double want) { const double v = Get(d, (std::string("/process/") + k).c_str(), -5.0); return v > want / 2 && v < want * 2; };
+    check("FACT.09 what the process holds", around("private_bytes", static_cast<double>(pm.PrivateUsage)) && around("peak_working_set", static_cast<double>(pm.PeakWorkingSetSize)) && around("handle_count", handles)
+          && around("working_set_bytes", static_cast<double>(pm.WorkingSetSize)) && Get(d, "/process/thread_count", 0) > 1 && Get(d, "/process/cpu_percent", -9.0) >= -1, d.dump());
+    size_t entries = 0, fields = 0, bytes = 0, parked = 0, stopped = 0;
+    Ubel::GetClassCacheStats(entries, fields, bytes);
+    Ubel::GetParkedClassWalks(parked, stopped);
+    check("FACT.10 the classes kept", entries > 0 && d["class_cache"] == json{ { "entries", entries }, { "max_entries", Ubel::kMaxWalkClassCacheEntries }, { "fields", fields }, { "approx_bytes", bytes },
+          { "parked_walks", parked }, { "stopped_addresses", stopped } }, d["class_cache"].dump());
+    check("FACT.11 how many commands are listed", Len(c.Ask("get_diagnostics", { { "limit", 1 } }), "commands") == 1 && Len(c.Ask("get_diagnostics", { { "limit", 0 } }), "commands") > 2
+          && Len(c.Ask("get_diagnostics", { { "limit", -4 } }), "commands") > 2);
+    whole("FACT.12 the game's thread", { { "ok", true }, { "game_thread", d["game_thread"] }, { "gobjects_count", d["gobjects_count"] } });
+    g_sinceFire = 900; g_hookActive = false; Stark::g_live = Stark::GameThreadLiveness::Stalled;
+    whole("FACT.13 ...stalled", { { "ok", true }, { "game_thread", c.Ask("get_diagnostics")["game_thread"] } });
+    g_sinceFire = UINT64_MAX; Stark::g_live = Stark::GameThreadLiveness::Unknown;
+    whole("FACT.14 ...never seen", { { "ok", true }, { "game_thread", c.Ask("get_diagnostics")["game_thread"] } });
+    g_sinceFire = 10; g_hookActive = true; Stark::g_live = Stark::GameThreadLiveness::Responsive;
+
+    whole("FACT.15 how many objects", c.Ask("get_object_count"));
+    whole("FACT.16 the enums", c.Ask("list_enums"));
+    {
+        Tot::RequestShutdown();
+        const json r = c.Ask("list_enums"), w = c.Ask("walk_world", { { "addr", Hex(g["Map"]) } });
+        Tot::ResetShutdown();
+        whole("FACT.17 ...cut short", r);
+        whole("FACT.18 a level whose actors were not all looked for", w);
+    }
+
+    // A world whose fields were read wrong: what there is of it is written down for whoever looks into it.
+    const std::vector<uintptr_t> was = g.all;
+    const auto names = g.at;
+    std::vector<Prop> many;
+    static const char* const kMany[] = { "W0", "W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W10" };
+    for (int i = 0; i < 11; ++i) many.push_back({ "IntProperty", kMany[i], 0x30 + i * 4, 4 });
+    const uintptr_t cOdd = g.Add("OddWorld", Class("OddWorld", g["Object"], Props(many), 0x60, g["/Script/Engine"]));
+    const uintptr_t odd = g.Add("Odd1", Obj(cOdd, "Odd1", g["/Game/Map"]));
+    g.objects.Fill(g.all);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+    { std::lock_guard<std::mutex> lk(g_mu); g_log.clear(); }
+    whole("FACT.20 a world with no level field", c.Ask("walk_world", { { "addr", Hex(odd) } }));
+    int fieldLines = 0, probes = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        for (const auto& l : g_log) { fieldLines += l.find("  field[") != std::string::npos; probes += l.find("probe FField+0x28: compIdx=") != std::string::npos && l.find("'W0'") != std::string::npos; }
+    }
+    check("FACT.21 ...its first ten fields are logged, and where the first one's name was found", fieldLines == 10 && probes == 1, std::to_string(fieldLines) + " " + std::to_string(probes));
+    PutP(odd, Grimoire::OFF_UOBJECT_CLASS, 0);
+    check("FACT.22 ...nor a class", Err(c.Ask("walk_world", { { "addr", Hex(odd) } })) == "Cannot read UWorld class");
+    PutP(odd, Grimoire::OFF_UOBJECT_CLASS, cOdd);
+
+    // An actor with more components than are listed, one twice, one that is another's, one that is no component.
+    const uintptr_t cMany = g.Add("BP_Many_C", Class("BP_Many_C", g["Actor"], Props({ { "ArrayProperty", "Parts", 0x40, 16 } }), 0x50, g["/Game/Hero"]));
+    PutP(g_field["Parts"], DynOff::FARRAYPROP_INNER, InnerOf("ObjectProperty", "PartsItem", 8, g["Object"]));
+    const uintptr_t actor = g.Add("Many", Obj(cMany, "Many", g["PersistentLevel"])), parts = Blob(8 * 72);
+    int at = 0;
+    PutP(parts, 8 * at++, g["Mover0"]);
+    PutP(parts, 8 * at++, g.Add("Loose", Obj(g["Object"], "Loose", actor)));
+    for (int i = 0; i < 65; ++i) {
+        const uintptr_t part = g.Add(("Part" + std::to_string(i)).c_str(), Obj(g["ActorComponent"], "Part", actor));
+        PutP(parts, 8 * at++, part);
+        if (!i) PutP(parts, 8 * at++, part);
+    }
+    PutArray(actor, 0x40, parts, at);
+    g.objects.Fill(g.all);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+    const json w = c.Ask("walk_world", { { "addr", Hex(g["Map"]) } });
+    row = RowOf(w["actors"], "name", "Many");
+    check("FACT.23 an actor's own components, each once, sixty-four of them", row.contains("components") && row["components"].size() == 64 && row["components"][0].value("addr", "") == Hex(g["Part0"])
+          && row["components"][1].value("addr", "") == Hex(g["Part1"]), row.dump().substr(0, 600));
+    whole("FACT.24 a world's actors", c.Ask("walk_world", { { "addr", Hex(g["Map"]) }, { "limit", 2 } }));
+
+    // A pool most of whose names cannot be read.
+    auto lines = [&](const char* what) { std::lock_guard<std::mutex> lk(g_mu); int n = 0; for (const auto& l : g_log) n += l.find(what) != std::string::npos; return n; };
+    auto poor = [&](int none, int32_t pad) {
+        std::vector<uintptr_t> objs = g.all;
+        const uintptr_t kind = Obj(g["Class"], "Object", 0), nameless = Obj(kind, "Object", 0);
+        for (const uintptr_t o : { kind, nameless }) Put32(o, Grimoire::OFF_UOBJECT_NAME, 0x00FFFFFF);
+        objs.insert(objs.end(), static_cast<size_t>(none), nameless);
+        g.objects.Fill(objs, pad);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        { std::lock_guard<std::mutex> lk(g_mu); g_log.clear(); }
+        const json r = c.Ask("find_instances", { { "class_name", "BP_Hero_C" } });
+        check("FACT.25 setup", Ok(r) && Get(r, "/non_null", 0) == none + pad + static_cast<int>(g.all.size()) && Get(r, "/named", -1) >= 0, r.dump().substr(0, 300));
+        return lines("Low name resolution ratio");
+    };
+    const int objects = static_cast<int>(g.all.size());
+    check("FACT.26 most names unread is looked into", poor(1001 - objects, 0) == 1);
+    check("FACT.27 ...not in a pool too small to tell", poor(1000 - objects, 0) == 0);
+    g.all = was;
+    g.at = names;
+    g.objects.Fill(g.all);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+
+    check("FACT.30 at least one instance, or property", Get(c.Ask("find_instances", { { "class_name", "BP_Hero_C" }, { "limit", 0 } }), "/total", 0) == 1
+          && Get(c.Ask("search_properties", { { "query", "a" }, { "limit", 0 } }), "/total", 0) == 1 && Get(c.Ask("list_classes", { { "limit", 0 } }), "/total", 0) == 1);
+    whole("FACT.31 properties by name and kind", c.Ask("search_properties", { { "query", "h" }, { "types", { "BoolProperty", "FloatProperty", 5 } }, { "game_only", false } }));
+    whole("FACT.32 ...several names at once", c.Ask("search_properties_batch", { { "queries", { "hid", "gold", 7, "" } }, { "types", { "BoolProperty", "IntProperty", 5 } }, { "game_only", false } }));
+    check("FACT.33 no list of names", Err(c.Ask("search_properties_batch")) == "Missing or empty 'queries' array" && Err(c.Ask("search_properties_batch", { { "queries", 5 } })) == "Missing or empty 'queries' array"
+          && Err(c.Ask("walk_class_batch")) == "Missing or non-array 'addrs'" && !Ok(c.Ask("walk_instance_batch")));
+    whole("FACT.34 the classes", c.Ask("list_classes", { { "limit", 3 } }));
+    whole("FACT.35 the functions", c.Ask("list_all_functions", { { "limit", 2 } }));
+    whole("FACT.36 classes that are noise", c.Ask("detect_noise_classes", { { "class_names", { "BP_Hero_C", 4, "PlayerCameraManager" } } }));
+    check("FACT.37 a count that starts below none", Get(c.Ask("get_object_list", { { "offset", -1 }, { "limit", 1 }, { "include_index", true } }), "/objects/0/index", -1) == 0);
+    for (int ms : { 99, 600001, -1 }) check("FACT.38 a wait too short or long", Err(c.Ask("set_invoke_timeout", { { "timeout_ms", ms } })).rfind("timeout_ms out of supported range", 0) == 0);
+    for (int ms : { 100, 600000, 0 }) whole(("FACT.39 a wait of " + std::to_string(ms)).c_str(), c.Ask("set_invoke_timeout", { { "timeout_ms", ms }, { "persist", false } }));
+    whole("FACT.40 who holds what", c.Ask("get_holds"));
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("fern_pipe_test — the pipe server over real pipes\n");
@@ -4209,7 +4498,7 @@ int main(int argc, char** argv) {
         { "owners", Owners }, { "camera", Camera }, { "watches", Watches }, { "scans", Scans }, { "version", Version },
         { "state", State }, { "features", Features },
         { "objects", Objects }, { "classes", Classes }, { "properties", Properties }, { "memory", Memory }, { "instances", Instances },
-        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
+        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "hunts", Hunts }, { "facts", Facts }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
     };
     for (const auto& [name, run] : blocks)
         if (argc < 2 || strcmp(argv[1], name) == 0) run();

@@ -1659,6 +1659,16 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
 // so a key added to only one would show defaults instead of the real values until
 // a manual re-fetch.
 // ============================================================
+// How the dumper came into the game, from its own module's file name in lower case.
+// [W1-WINMM-LOADMODE] Every proxy we ship (Methode.cpp's kProxyDllNames; InvokeScriptTests pins the symmetry): one
+// missing here reads "loaded:<name>" and never earns a confirmed-proxy record.
+static std::string LoadModeOf(const std::string& selfName) {
+    if (selfName == "version.dll" || selfName == "dinput8.dll" || selfName == "dxgi.dll" || selfName == "winmm.dll")
+        return "proxy:" + selfName;
+    if (selfName == "ue5dumper.dll") return "injected";
+    return selfName.empty() ? "unknown" : "loaded:" + selfName;
+}
+
 static void FillPointerSnapshot(json& data) {
     extern uintptr_t   g_cachedGObjects;
     extern uintptr_t   g_cachedGNames;
@@ -1818,19 +1828,7 @@ static void FillPointerSnapshot(json& data) {
             for (wchar_t& wc : selfFile) wc = static_cast<wchar_t>(towlower(wc));
             selfName = Utf8Helpers::EncodeUtf16(selfFile.c_str(), selfFile.size());
         }
-        std::string loadMode;
-        // [W1-WINMM-LOADMODE] Every proxy we ship (Methode.cpp's kProxyDllNames; InvokeScriptTests pins the
-        // symmetry): one missing here reads "loaded:<name>" and never earns a confirmed-proxy record.
-        if (selfName == "version.dll" || selfName == "dinput8.dll" || selfName == "dxgi.dll"
-            || selfName == "winmm.dll")
-            loadMode = "proxy:" + selfName;
-        else if (selfName == "ue5dumper.dll")
-            loadMode = "injected";
-        else if (!selfName.empty())
-            loadMode = "loaded:" + selfName;
-        else
-            loadMode = "unknown";
-        data["load_mode"] = loadMode;
+        data["load_mode"] = LoadModeOf(selfName);
     }
 
     // Per-launch session token: the game process's creation time (FILETIME,

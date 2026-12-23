@@ -2143,9 +2143,9 @@ public class InvokeScriptTests
         Assert.Equal(4, names.Count);   // version, dinput8, dxgi, winmm -- the four proxy targets CMake builds
 
         var fern = DllSource("Fern.cpp");
-        int cls = fern.IndexOf("std::string loadMode;", StringComparison.Ordinal);
+        int cls = fern.IndexOf("static std::string LoadModeOf(", StringComparison.Ordinal);
         Assert.True(cls >= 0, "Fern.cpp's load_mode classifier not found -- re-point this pin");
-        var classifier = fern.Substring(cls, fern.IndexOf("loadMode = \"proxy:\"", cls, StringComparison.Ordinal) - cls);
+        var classifier = fern.Substring(cls, fern.IndexOf("return \"proxy:\"", cls, StringComparison.Ordinal) - cls);
         foreach (var n in names)
             Assert.Contains("selfName == \"" + n + "\"", classifier, StringComparison.Ordinal);
     }
