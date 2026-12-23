@@ -7534,7 +7534,13 @@ static void Test_Orden_OneStorageIsOneValue() {
     leaves.push_back(OrdenLeafI16(0x8C, 77));
     leaves.back().storage = 0x1008C;
     EXPECT("storage: another place holds the second", Orden::MatchGroup(leaves, { st, st }, out) && out[1].leafIdx.size() == 3);
+    // The cap counts places, not readings: the many widths of the first never hide the second.
+    bool cut = true;
+    EXPECT("storage: a cap of two places holds the three readings of two", Orden::MatchGroup(leaves, { st, st }, out, 2, &(cut = false)) && out[0].leafIdx.size() == 3 && !cut);
+    EXPECT("storage: a cap of one keeps every reading of the first, and says it was cut",
+           Orden::MatchGroup(leaves, { st }, out, 1, &(cut = false)) && out[0].leafIdx == std::vector<int>({ 0, 1 }) && cut);
     leaves[0].storage = leaves[1].storage = leaves[2].storage = 0;
+    EXPECT("storage: unknown storages each count", Orden::MatchGroup(leaves, { st }, out, 2, &(cut = false)) && out[0].leafIdx.size() == 2 && cut);
     leaves.pop_back();
     EXPECT("storage: unknown storages are taken as different", Orden::MatchGroup(leaves, { st, st }, out));
 }

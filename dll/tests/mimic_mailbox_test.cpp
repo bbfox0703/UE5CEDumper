@@ -189,9 +189,10 @@ __declspec(dllexport) int32_t UE5_SetGravityDirection(double x, double y, double
     AbiCall("SetGravityDirection(%g,%g,%g)", x, y, z);
     return g_movementRc;
 }
-__declspec(dllexport) int32_t UE5_SetFly(int32_t on) { AbiCall("SetFly(%d)", on); return 0; }
+static int32_t g_flyRc = 0;
+__declspec(dllexport) int32_t UE5_SetFly(int32_t on) { AbiCall("SetFly(%d)", on); return g_flyRc; }
 __declspec(dllexport) int32_t UE5_SetFlySpeed(double speed) { AbiCall("SetFlySpeed(%g)", speed); return 0; }
-__declspec(dllexport) int32_t UE5_SetFlyPreset(int32_t preset) { AbiCall("SetFlyPreset(%d)", preset); return 0; }
+__declspec(dllexport) int32_t UE5_SetFlyPreset(int32_t preset) { AbiCall("SetFlyPreset(%d)", preset); return g_flyRc; }
 __declspec(dllexport) int32_t UE5_SetFlyNoclip(int32_t on) { AbiCall("SetFlyNoclip(%d)", on); return 0; }
 __declspec(dllexport) bool UE5_GetObjectName(uintptr_t obj, char* buf, int32_t bufLen) {
     // What the real export answers: the object's own name, read through Ubel.
@@ -742,6 +743,30 @@ int main() {
             check((std::string("HOLDS ⭐: ") + c.what + " -- CE holds '" + c.hold + "'").c_str(),
                   Answered(mb) && Voll::Holds().Owner(c.hold) == Voll::kHoldOwnerCe);
         }
+        // One the module refused changed nothing, so it takes nothing. A failed first write (-10) keeps the new value and
+        // tries again; God Mode stays wanted whatever it answers.
+        struct Answer { const char* what; int32_t cmd; uint64_t inst; uint64_t ufunc; std::string hold; int32_t rc; bool taken; };
+        const std::string walk = std::string(Grimoire::HOLD_MOVEMENT_PREFIX) + "walk_speed", world = std::string(Grimoire::HOLD_TIME_PREFIX) + "global";
+        const Answer answers[] = {
+            { "walk speed", Mimic::CMD_MOVEMENT, 0, 0, walk, -3, false }, { "walk speed", Mimic::CMD_MOVEMENT, 0, 0, walk, -10, true },
+            { "gravity direction", Mimic::CMD_MOVEMENT, 3, 0, Grimoire::HOLD_GRAVITY_DIRECTION, -4, false },
+            { "gravity direction", Mimic::CMD_MOVEMENT, 3, 0, Grimoire::HOLD_GRAVITY_DIRECTION, -10, true },
+            { "world time", Mimic::CMD_TIME, Mimic::TIME_OP_SET, 0, world, -3, false }, { "world time", Mimic::CMD_TIME, Mimic::TIME_OP_SET, 0, world, -10, true },
+            { "Fly on", Mimic::CMD_FLY, Mimic::FLY_OP_SET_ENABLED, 1, Grimoire::HOLD_FLY, -3, false },
+            { "Fly preset", Mimic::CMD_FLY, Mimic::FLY_OP_SET_PRESET, 9, Grimoire::HOLD_FLY, -1, false },
+            { "God Mode", Mimic::CMD_PROTECT, Mimic::PROTECT_OP_SET_GODMODE, 1, Grimoire::HOLD_GOD_MODE, -3, true },
+            { "debug camera off", Mimic::CMD_SET_DEBUG_CAMERA, 0, 0, Grimoire::HOLD_DEBUG_CAMERA, -1, false },
+            { "debug camera on", Mimic::CMD_SET_DEBUG_CAMERA, 1, 0, Grimoire::HOLD_DEBUG_CAMERA, -1, true },
+        };
+        const int32_t was[] = { g_movementRc, g_timeRc, g_flyRc, g_godModeRc, g_debugCameraRc };
+        for (const Answer& a : answers) {
+            g_movementRc = g_timeRc = g_flyRc = g_godModeRc = g_debugCameraRc = a.rc;
+            Voll::Holds().SetOwner(a.hold, 0x1234);
+            Send(mb, a.cmd, a.inst, a.ufunc);
+            check((std::string("HOLDS ⭐: ") + a.what + " answered " + num(a.rc) + (a.taken ? " -- CE's" : " -- still its holder's")).c_str(),
+                  Answered(mb) && Voll::Holds().Owner(a.hold) == (a.taken ? Voll::kHoldOwnerCe : 0x1234));
+        }
+        g_movementRc = was[0]; g_timeRc = was[1]; g_flyRc = was[2]; g_godModeRc = was[3]; g_debugCameraRc = was[4];
         const std::string worldTime = std::string(Grimoire::HOLD_TIME_PREFIX) + "global";
         Voll::Holds().SetOwner(worldTime, 0);
         Send(mb, Mimic::CMD_TIME, Mimic::TIME_OP_SET, 5);

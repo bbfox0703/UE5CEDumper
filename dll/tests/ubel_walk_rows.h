@@ -1,5 +1,5 @@
 #pragma once
-// Written by ubel_walk_test.cpp (see `Is` there), read by eye. Not by hand.
+// Written by ubel_walk_test.cpp (see `Is` in reflection_world.h), read by eye. Not by hand.
 static constexpr std::pair<const char*, const char*> kRows[] = {
     { "array.AnsiStrProperty",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000002 00000004' count=2 inner='AnsiStrProperty' elemSize=16 innerProp=<prop It> data=<#1>
@@ -446,6 +446,13 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       .Z:FloatProperty@8/4 value='90')~~" },
     { "array.struct.fieldless",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000002 00000004' count=2 inner='StructProperty' innerStruct='Bare' elemSize=12 innerProp=<prop It> innerStructAt=<Bare> data=<#1>)~~" },
+    { "array.struct.freed",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000001 00000003' count=1 inner='StructProperty' innerStruct='Texts' elemSize=72 innerProp=<prop It> innerStructAt=<Texts> data=<#1>
+    el[0] value='{Text=???, Utf8=???, Caption=???, None=(empty)}' hex='<gone>0500000005000000'
+      .Text:StrProperty@0/16 value='???'
+      .Utf8:Utf8StrProperty@16/16 value='???'
+      .Caption:TextProperty@32/24 value='???'
+      .None:StrProperty@56/16 value='(empty)')~~" },
     { "array.struct.gone",
       R"~~(It:ArrayProperty@30/16 hex='<gone> 00000003 00000003' count=3 inner='StructProperty' innerStruct='Vector' elemSize=12 innerProp=<prop It> innerStructAt=<Vector> data=<gone>
     el[0] value='{X=0, Y=0, Z=0}' hex='000000000000000000000000'
@@ -3854,6 +3861,13 @@ Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "table.first-unnamed",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.freed",
+      R"~~(table ok rows=1 mapAt=48 struct=<Texts> structName='Texts' fname=8 stride=24
+  row[0] 'One' at <#2>
+Text:StrProperty@0/16 typed='(string — unreadable at +0x0, not read)' hex='<gone>0500000005000000'
+Utf8:Utf8StrProperty@10/16 typed='(string — unreadable at +0x10, not read)' hex='<gone>0500000005000000'
+Caption:TextProperty@20/24 typed='(text — unreadable at +0x20, not read)' hex='<gone>05000000050000000000000000000000'
+None:StrProperty@38/16 hex='00000000000000000000000000000000')~~" },
     { "table.holes",
       R"~~(table ok rows=2 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
   row[2] 'Potion' at <#4>

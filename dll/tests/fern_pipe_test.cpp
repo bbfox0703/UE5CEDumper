@@ -1232,6 +1232,22 @@ static void Owners() {
         check("OWN.12 so the user's stays when the refused one leaves", Called(h.offCall) == (job ? 0 : 1), at + Joined());
     }
 
+    // Fly refused with no pawn to fly, and an OFF of the camera that did not come through: both are still on.
+    struct Refused { const char* hold; const char* cmd; int32_t code; bool on; bool taken; };
+    for (const Refused& x : { Refused{ "fly", "fly_set", -3, true, false }, Refused{ "debug_camera", "set_debug_camera", -1, false, false },
+                              // An ON that faulted may have turned it on all the same.
+                              Refused{ "debug_camera", "set_debug_camera", -1, true, true } }) {
+        const std::string at = std::string(x.hold) + (x.on ? " on: " : " off: ");
+        Serve();
+        Client a(8001), ai(8003);
+        a.Ask(x.cmd, { { "enable", true } });
+        g_rc = x.code;
+        ai.Ask(x.cmd, { { "enable", x.on }, { "background", true } });
+        const json row = HoldRow(a.Ask("get_holds"), x.hold);
+        check("OWN.13 a refused change of what stays on leaves it its holder's", row.value("active", false) && Get(row, "/holder/pid", 0u) == (x.taken ? 8003u : 8001u), at + row.dump());
+        g_rc = 0;
+    }
+
     blk("LANE: one owner is a process, not a connection");
     Serve();
     {

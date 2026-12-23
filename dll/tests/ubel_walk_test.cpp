@@ -1154,6 +1154,14 @@ static void Tables() {
             Put(at + 0x92, uint8_t(9)); Name(at + 0x94, "Sword", 2); } } };
         return Table(s, k);
     });
+    // Text whose memory has gone is not the empty one: in a row, and in the structs of an array.
+    const auto gone = [](uintptr_t at) { Head(at, Edge(0, 0, "gone"), 5, 5); };
+    const auto texts = [] { return Struct("Texts", 0x48, 8, { Prop("StrProperty", "Text", 0, 16), Prop("Utf8StrProperty", "Utf8", 0x10, 16), Prop("TextProperty", "Caption", 0x20, 0x18), Prop("StrProperty", "None", 0x38, 16) }); };
+    Row("table.freed", FU, [&] {
+        TableKit k; k.rows = { { "One", [&](uintptr_t at) { gone(at); gone(at + 0x10); gone(at + 0x20); } } };
+        return Table(texts(), k);
+    });
+    Row("array.struct.freed", FU, [&] { return Arr("StructProperty", 0x48, 1, [&](uintptr_t d) { gone(d); gone(d + 0x10); gone(d + 0x20); }, texts()); });
     // A row larger than a page is read whole, and one whose size makes no sense not at all.
     Row("table.row.5000", FU, [] {
         TableKit k; k.rows = { { "One", [](uintptr_t at) { Put(at + 200, 1); Put(at + 4992, 2); } } };
