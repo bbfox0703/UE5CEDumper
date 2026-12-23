@@ -9,7 +9,26 @@
 //
 // Aura.cpp is #included, for its file-local parts; the other core files come from ue5_testcore.
 
+#include <thread>
+#include <Windows.h>
+
+// The CPU a walk shares its work over: one the test names, since where each thread's part of the pool ends decides what a
+// search that stops early has looked at. 16 cores of one class, two threads each, whatever this machine has.
+static constexpr DWORD kCores = 16;
+static constexpr unsigned kLogical = 2 * kCores;
+static BOOL WINAPI NamedCpu(LOGICAL_PROCESSOR_RELATIONSHIP, PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX to, PDWORD len) {
+    constexpr DWORD each = sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX);
+    const bool room = to && *len >= kCores * each;
+    *len = kCores * each;
+    if (!room) { SetLastError(ERROR_INSUFFICIENT_BUFFER); return FALSE; }
+    for (DWORD i = 0; i < kCores; ++i) { to[i] = {}; to[i].Relationship = RelationProcessorCore; to[i].Size = each; }
+    return TRUE;
+}
+#define GetLogicalProcessorInformationEx NamedCpu
+#define hardware_concurrency() hardware_concurrency() * 0 + kLogical
 #include "../src/Aura.cpp"
+#undef hardware_concurrency
+#undef GetLogicalProcessorInformationEx
 #include "aura_search_rows.h"
 static constexpr const char* kRowsVariable = "AURA_SEARCH_ROWS";
 static constexpr const char* kRowsWriter = "aura_search_test.cpp";
@@ -2483,7 +2502,7 @@ static void Threads() {
         int i = 0;
         for (const int slot : { 20, 2500, 5000, 7000, 8990 }) Keep(Int(), where, ++i % 2 ? "BP_Vault_C" : "BP_Chest_C", slot);
         for (int k = 0; k < extra; ++k) Holder("objects", 3000 * k + 100);
-        check("enough for several threads", g_objects > 8192);
+        check("enough for several threads", g_objects > 8192 && Aura::ScanThreadCount(g_objects) == kCores - 2);
     };
     const auto wide = [](const std::string& label, const std::function<std::string()>& body) {
         Row("threads." + label, F, [&] { std::string s = body(); memset(g_items + 24 * 256, 0, 24 * 9000); return s; });

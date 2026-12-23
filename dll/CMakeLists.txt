@@ -1024,6 +1024,11 @@ if(BUILD_DLL_TESTS)
                     $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/EHa>)
                 target_link_options(${_t} PRIVATE /INCREMENTAL:NO)
             endforeach()
+            # An import library folder each: the fixtures and the real proxy share a name, and two links that run at once
+            # would write the same .lib and .exp.
+            foreach(_t proxyfx_${_p} proxyfx_real_${_p})
+                set_target_properties(${_t} PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${_pfx}/lib/${_t})
+            endforeach()
             set_target_properties(proxyfx_${_p} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${_pfx}/ours)
             set_target_properties(proxyfx_real_${_p} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${_pfx}/system32)
             target_compile_options(proxyfx_real_${_p} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/GS->)
