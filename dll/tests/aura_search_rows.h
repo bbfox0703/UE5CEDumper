@@ -5904,7 +5904,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
         <raw@0x38>:FloatProperty@56=00004841
   took 21 of 21)~~" },
     { "snapshot.native.many",
-      R"~~(256, the last <raw@0x42C>=E7040000)~~" },
+      R"~~(256, the last <raw@0x42C>=9F870100)~~" },
     { "snapshot.numbers.any",
       R"~~(took 21 of 21
     #20 BP_Numbers_C Numbers in  /Numbers at=<Numbers>

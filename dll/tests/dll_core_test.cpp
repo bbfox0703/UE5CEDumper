@@ -145,7 +145,8 @@ static BOOL FxComputerNameW(LPWSTR out, LPDWORD len) {
 
 // Code the scanner can find: it looks only in executable sections of a module.
 #pragma section(".fxcode", read, execute)
-__declspec(allocate(".fxcode")) static uint8_t g_callFollowCode[0x600] = { 0xCC };
+// Outside ASan: a scan reads the whole section, and the bytes ASan would forbid after the array are in it.
+__declspec(no_sanitize_address) __declspec(allocate(".fxcode")) static uint8_t g_callFollowCode[0x600] = { 0xCC };
 
 static int g_pass = 0, g_fail = 0;
 static void check(const char* label, bool cond, const char* got = nullptr) {

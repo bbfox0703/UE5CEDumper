@@ -1232,7 +1232,7 @@ Num:IntProperty@1C/4)~~" },
 ?0x8_ptr:Pointer?@8/8 typed='<BP_Hero_C>' hex='<BP_Hero_C>' guessed)~~" },
     { "gap.pointer.dead",
       R"~~(?0x0_i32:Int32?@0/4 typed='4096' hex='00100000' guessed
-?0x4_i32:Int32?@4/4 typed='4369' hex='11110000' guessed)~~" },
+?0x4_i32:Int32?@4/4 typed='26214' hex='66660000' guessed)~~" },
     { "gap.small",
       R"~~(?0x0_i32:Int32?@0/4 typed='67305985' hex='01020304' guessed
 ?0x4_i16:Int16?@4/2 typed='1541' hex='0506' guessed

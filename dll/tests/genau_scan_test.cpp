@@ -119,8 +119,9 @@ static uintptr_t Addr(const void* p) { return reinterpret_cast<uintptr_t>(p); }
 // ── the game's image: code, data and heap ───────────────────────────────────────────────────────────────────────
 
 #pragma section(".fxcode", read, execute)
-__declspec(allocate(".fxcode")) extern const uint8_t kCode[0x8000] = { 0xCC };
-static uint8_t* const g_code = const_cast<uint8_t*>(kCode);
+// Outside ASan: a scan reads the whole section, and the bytes ASan would forbid after the array are in it.
+__declspec(no_sanitize_address) __declspec(allocate(".fxcode")) static uint8_t kCode[0x8000] = { 0xCC };
+static uint8_t* const g_code = kCode;
 alignas(16) static uint8_t g_data[0x1000] = { 1 };   // initialised: in .data, the image's first writable section
 
 static bool Writable(void* at, size_t size) {
@@ -801,6 +802,12 @@ static void Names() {
     check("NAMES.21 nor where nothing can be read", !Genau::LooksLikeNoneEntry(0x10000));
 }
 
+// Outside ASan: it is asked of bytes between this program's own constants.
+__declspec(no_sanitize_address) __declspec(noinline) static bool Same(const volatile uint8_t* p, const char* text) {
+    size_t i = 0;
+    while (p[i] == static_cast<uint8_t>(text[i])) if (!text[i++]) return true;
+    return false;
+}
 // Where the first copy of `text` is in this image's read-only data: the one a search from the start finds.
 static uintptr_t Literal(const char* text) {
     const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
@@ -810,7 +817,7 @@ static uintptr_t Literal(const char* text) {
         if (s->Characteristics & (IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_EXECUTE)) continue;
         const uint8_t* p = base + s->VirtualAddress;
         for (size_t o = 0; o + strlen(text) < s->Misc.VirtualSize; ++o)
-            if (!memcmp(p + o, text, strlen(text) + 1)) return Addr(p + o);
+            if (Same(p + o, text)) return Addr(p + o);
     }
     return 0;
 }
@@ -826,6 +833,13 @@ static const AobSignature& Row(const AobSignature* rows, size_t n, AobResolve ki
 }
 #define ROW(table, kind) Row(Sig::table, std::size(Sig::table), AobResolve::kind)
 
+// In a table: a word named in this program's own code, beside an address of the pool, would be the one the scan finds.
+static const char* const kNearNames[] = {
+    "ForwardShadingQuality_", "bInitializedSerializeFromMismatchedTag",
+#ifndef __SANITIZE_ADDRESS__   // built with ASan, the code before the planted one names it as often as the scan looks
+    "NameProperty",
+#endif
+};
 static void FindNames() {
     blk("FINDNAMES - by pattern, by a word the engine names, by a pointer to the first name");
     Wipe();
@@ -839,7 +853,7 @@ static void FindNames() {
           && Said("Valid pool at " + Hex(Addr(at)) + " (Blocks[0]@+0x10)") == 1, Genau::s_gnamesMethod);
 
     // Code that names one of the engine's words has the pool's address beside it.
-    for (const char* word : { "ForwardShadingQuality_", "bInitializedSerializeFromMismatchedTag", "NameProperty" }) {
+    for (const char* word : kNearNames) {
         std::memset(g_code, 0xCC, sizeof kCode);
         const uintptr_t literal = Literal(word);
         LeaTo(0x200, literal, 0x15);
@@ -2145,6 +2159,10 @@ static void Layouts() {
 // The upper half of a pointer is a small number, and may be the number of a name: of the very name looked for.
 static void PointerThatNames() {
     blk("POINTER - half of a pointer that happens to be a name's number is not where the name is");
+#ifdef __SANITIZE_ADDRESS__
+    printf("  not run: ASan's own memory is at the addresses this needs\n");
+    return;
+#else
     for (const Layout* l : { &k425, &k503, &k508 })
         for (const char* owner : { "Guid", "Vector" }) {
             FreshOffsets();
@@ -2165,6 +2183,7 @@ static void PointerThatNames() {
             check(std::string("POINTER ") + l->name + ", by " + owner + " whose fields have other names", DynOff::FFIELD_NAME == l->nameAt, Found());
         }
     FreshOffsets();
+#endif
 }
 
 static void KeptDefaults() {
@@ -2314,9 +2333,10 @@ static void Callees() {
     check("CALLEES.08 an empty slot", scan() == 0);
     Ptr(g_data + 0x200, there);
     check("CALLEES.09 what a slot holds", scan() == there);
-    g_code[0x11] = 0x89;
+    const auto byte = [](size_t at, uint8_t b) { const_cast<volatile uint8_t*>(g_code)[at] = b; };   // written whatever the compiler knows of a code section
+    byte(0x11, 0x89);
     check("CALLEES.10 not one written", scan() == 0);
-    g_code[0x11] = 0x8B; g_code[0x10] = 0x49;
+    byte(0x11, 0x8B); byte(0x10, 0x49);
     check("CALLEES.11 nor another instruction", scan() == 0);
     g_code[0x10] = 0x48; g_code[0x12] = 0x4D;
     check("CALLEES.12 nor one relative to a register", scan() == 0);

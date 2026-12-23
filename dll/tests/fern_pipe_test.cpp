@@ -715,6 +715,9 @@ static void Fresh() {
     g_cachedUEVersion = g_cachedPreLadderUEVersion = 504; g_cachedIsUserOverride = false; g_cachedIsLowConfidence = false;
     g_cachedVersionDetected = true; g_cachedAutoPending = false; g_cachedPreLadderLowConfidence = false;
     g_cachedPublisherThumbprint = nullptr;
+    g_cachedGEnginePatternId = g_cachedGEngineAob = g_cachedGEngineExport = nullptr;
+    g_cachedGEngineAobPos = g_cachedGEngineAobLen = 0; g_cachedGEngineScanAddr = 0xA4;
+    g_flyPreset = 0; g_flySpeed = 1200;
     g_initInProgress = false;
     DynOff::bOffsetsProbeRan = false;
     DynOff::UFUNCTION_TAIL_MEASURED.store(-1);
@@ -1801,7 +1804,6 @@ static void State() {
     Client a(8001);
     g_cachedGObjects = 0x1234;
     g_cachedGWorldAob = "48 8B";
-    g_cachedGEngineScanAddr = 0xA4;   // an applied rescan of an earlier block looked GEngine up again
     json r = a.Ask("get_pointers");
     check("STATE.01 the pointers and how they were found", Str(r, "/gobjects") == "0x1234" && Str(r, "/gobjects_method") == "aob" && Str(r, "/gworld_aob") == "48 8B"
           && Get(r, "/gworld_aob_pos", 0) == 3 && Get(r, "/gworld_aob_len", 0) == 7 && Str(r, "/gobjects_scan_addr") == "0xA1" && Str(r, "/gnames_scan_addr") == "0xA2"
@@ -2154,6 +2156,7 @@ struct ArrayFx {
         const int32_t n = static_cast<int32_t>(objs.size()) + pad;
         for (int32_t i = 0; i < n; ++i) {
             const uintptr_t o = objs.empty() ? 0 : objs[std::min<size_t>(static_cast<size_t>(i), objs.size() - 1)];
+            memset(items.get() + static_cast<size_t>(i) * 24, 0, 24);   // its flags too: another layout may have been here
             memcpy(items.get() + static_cast<size_t>(i) * 24, &o, sizeof o);
             memcpy(items.get() + static_cast<size_t>(i) * 24 + 12, &i, 4);
             if (own && i < static_cast<int32_t>(objs.size()) && o) Put32(o, Grimoire::OFF_UOBJECT_INDEX, i);
@@ -4087,7 +4090,8 @@ static void Shapes() {
 // Native code in the program's own image: rcx is the object. Eight writes and one more to +0x44, one to +0x40, which two
 // flags share, a read of +0x48 and of nothing at +0x200.
 #pragma section(".ftcode", read, execute)
-__declspec(allocate(".ftcode")) static const uint8_t kNative[] = {
+// Outside ASan: a scan reads the whole section, and the bytes ASan would forbid after the array are in it.
+__declspec(no_sanitize_address) __declspec(allocate(".ftcode")) static const uint8_t kNative[] = {
     0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44,
     0x89, 0x41, 0x44, 0x88, 0x41, 0x40, 0x8B, 0x41, 0x48, 0x8B, 0x81, 0x00, 0x02, 0x00, 0x00, 0xC3 };
 
@@ -4280,7 +4284,7 @@ static void Links() {
     check("LINK.46 ...and one that is none is refused", Err(c.Ask("set_packed_consts", { { "ptr_mask_bits", "wide" } })) == "Invalid ptr_mask_bits (need hex, optional 0x prefix): wide");
     for (const json& mask : { json(1.5), json(true), json(nullptr), json(-1), json::array({ 1 }) }) {
         const json no = c.Ask("set_packed_consts", { { "ptr_mask_bits", mask } });
-        check("LINK.47 ...whatever it is that is no mask", Err(no) == "Invalid ptr_mask_bits (need hex, optional 0x prefix): " + mask.dump(), no.dump().substr(0, 200));
+        check("LINK.49 ...whatever it is that is no mask", Err(no) == "Invalid ptr_mask_bits (need hex, optional 0x prefix): " + mask.dump(), no.dump().substr(0, 200));
     }
     // The items themselves where a table of chunks would be.
     g.objects.Fill(g.all);
@@ -4811,7 +4815,7 @@ static void Rolls() {
     }
     const json call = r["items"][0];
     size_t repeated = 0;
-    for (const auto& f : call["frames"]) repeated += f == call["frames"][2];
+    for (const auto& f : call["frames"]) repeated += f == call["frames"][8];   // past the calls that lead to the first of them
     check("ROLL.60 who called, sixty-two deep", placed && Get(r, "/count", 0) == 1 && Get(r, "/next", 0) == 1 && Get(r, "/orphans", -1) == 0 && call.value("index", -1) == 0 && call.value("len", 0) == 62 * 8
           && call["frames"].size() == 62 && call["frames"][0] == 0 && repeated > 40 && Len(r, "sites") < 25 && call.value("flags", 0) == Macht::kStackMore && call.value("ticks", 0) > 0
           && call.value("entry_seq", 0) == 12 && !Has(r, "stale"), Body(r).dump().substr(0, 3000));

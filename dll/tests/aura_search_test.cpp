@@ -391,7 +391,7 @@ static void Snapshots() {
     });
     Row("snapshot.native.many", F, [&] {   // 256 of an object
         const uintptr_t cls = Class("BP_Bare_C", 0x700), obj = Obj(cls, "Bare", 0, 0x800);
-        for (int i = 0; i < 400; ++i) Put<int32_t>(obj + 0x30 + static_cast<uintptr_t>(i) * 4, 1000 + i);
+        for (int i = 0; i < 400; ++i) Put<int32_t>(obj + 0x30 + static_cast<uintptr_t>(i) * 4, 100000 + i);   // two of them are no address
         Slot(20, obj, 0);
         Capture q; q.native = true; q.from = 20; q.count = 1;
         const auto r = Aura::CaptureSnapshotChunk(q.from, q.count, false, q.scope, q.cap, true, false, q.family);
@@ -2140,7 +2140,7 @@ struct Pool {
     int first = 0;          // the number of the first object
     int every = 1;          // the objects between two, of which `between` says what is there
     uintptr_t between = 0;
-    int32_t count = 240;
+    int32_t count = 240, serial = 1000;
     size_t room = 0x10000;
     std::vector<uintptr_t> made;
     uintptr_t items = 0, table = 0, header = 0;
@@ -2158,7 +2158,7 @@ static void Lay(Pool& p) {
             Put(item + static_cast<uintptr_t>(p.at), o);
             if (p.at == 8) Put<uint64_t>(item, 0x2100000001ull);
             if (p.at == 0) Put<uint32_t>(item + 8, 0x20u + static_cast<uint32_t>(i));
-            Put<int32_t>(item + (p.at ? static_cast<uintptr_t>(p.at) + 8 : p.stride == 16 ? 12u : 16u), 1000 + i);
+            Put<int32_t>(item + (p.at ? static_cast<uintptr_t>(p.at) + 8 : p.stride == 16 ? 12u : 16u), p.serial + i);
         }
     }
     Put(p.table, p.items);
@@ -2174,7 +2174,7 @@ static std::string Read(const Pool& p) {
     l.Int("right", right, -1);
     uint32_t flags = 0;
     if (Aura::GetItemFlags(p.first + 3, flags)) l.s += flags == 35 ? " flags" : " other flags";
-    l.Int("serial", Aura::GetSerialNumber(p.first + 3), 1003);
+    l.Int("serial", Aura::GetSerialNumber(p.first + 3), p.serial + 3);
     return l.s;
 }
 static std::string Found(Pool p) { Lay(p); Aura::InitWithExtendedLayout(p.header, 0); return Read(p); }
@@ -2224,7 +2224,7 @@ static void Items() {
     Own("items.flat", [] {   // no table of chunks
         std::string s;
         for (const int stride : { 16, 24 }) {
-            Pool p; p.stride = stride; p.flat = true;
+            Pool p; p.stride = stride; p.flat = true; p.serial = 100000;   // with the flags before it, no address
             p.count = Grimoire::OBJECTS_PER_CHUNK + 1;
             s += "\n  of two chunks, " + N(stride) + ": " + Found(p);
             // As the header of a flat array has it, by its own fields.
@@ -2620,7 +2620,8 @@ static void Classes() {
 // Machine code in the program's own image, where a function's entry is looked for:
 //   mov rax,[rcx+40h] / mov [rcx+48h],eax / mov eax,[rcx+7Ch] / ret
 #pragma section(".fncode", execute, read)
-__declspec(allocate(".fncode")) static const uint8_t kNativeBody[64] = { 0x48, 0x8B, 0x41, 0x40, 0x89, 0x41, 0x48, 0x8B, 0x41, 0x7C, 0xC3 };
+// Outside ASan: a scan reads the whole section, and the bytes ASan would forbid after the array are in it.
+__declspec(no_sanitize_address) __declspec(allocate(".fncode")) static const uint8_t kNativeBody[64] = { 0x48, 0x8B, 0x41, 0x40, 0x89, 0x41, 0x48, 0x8B, 0x41, 0x7C, 0xC3 };
 
 struct Code {   // a function's bytecode, piece by piece
     std::vector<uint8_t> b;

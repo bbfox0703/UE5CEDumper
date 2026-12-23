@@ -120,11 +120,9 @@ Lager::WriteTarget ClassifyWriteRange(uintptr_t addr, size_t size) {
 }
 
 bool WriteDataBytes(uintptr_t addr, const void* buf, size_t size) {
-#if defined(__SANITIZE_ADDRESS__)
-    AsanProbe::TouchOwnedRead(buf, size);   // the caller's source, checked; the foreign destination is not (Macht.h)
-#endif
     __try {
 #if defined(__SANITIZE_ADDRESS__)
+        AsanProbe::TouchOwnedRead(buf, size);   // the caller's source, checked; the foreign destination is not (Macht.h)
         AsanProbe::CopyUnchecked(reinterpret_cast<void*>(addr), buf, size);
 #else
         memcpy(reinterpret_cast<void*>(addr), buf, size);
@@ -140,11 +138,9 @@ bool WriteBytes(uintptr_t addr, const void* buf, size_t size) {
     DWORD oldProtect = 0;
     if (!VirtualProtect(reinterpret_cast<void*>(addr), size, PAGE_READWRITE, &oldProtect))
         return false;
-#if defined(__SANITIZE_ADDRESS__)
-    AsanProbe::TouchOwnedRead(buf, size);   // the caller's source, checked; the foreign destination is not (Macht.h)
-#endif
     __try {
 #if defined(__SANITIZE_ADDRESS__)
+        AsanProbe::TouchOwnedRead(buf, size);   // the caller's source, checked; the foreign destination is not (Macht.h)
         AsanProbe::CopyUnchecked(reinterpret_cast<void*>(addr), buf, size);
 #else
         memcpy(reinterpret_cast<void*>(addr), buf, size);

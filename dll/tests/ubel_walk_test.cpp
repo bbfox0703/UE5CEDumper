@@ -592,11 +592,12 @@ static void Containers() {
 // The engine's one map of every bound sparse delegate, object -> { delegate name -> its listeners }, and the code of
 // this image that leads to it. It is looked for once in a run, and is empty then.
 #pragma section(".fxcode", read, execute)
-__declspec(allocate(".fxcode")) extern const uint8_t kCode[0x100] = { 0xCC };
+// Outside ASan: a scan reads the whole section, and the bytes ASan would forbid after the array are in it.
+__declspec(no_sanitize_address) __declspec(allocate(".fxcode")) static uint8_t kCode[0x100] = { 0xCC };
 alignas(16) static uint8_t g_sparse[0x50] = { 0 };
 static void PlantSparse() {
     const AobSignature& sig = Sig::SPARSE_PATTERNS[0];
-    uint8_t* const code = const_cast<uint8_t*>(kCode) + 0x40;
+    uint8_t* const code = kCode + 0x40;
     DWORD old = 0;
     if (!VirtualProtect(code, 0x80, PAGE_EXECUTE_READWRITE, &old)) return;
     size_t n = 0;
@@ -910,7 +911,7 @@ static void Gaps() {
     Row("gap.zeros.uneven", F, [] { std::vector<uint8_t> v(12, 0); v[10] = 5; return Guess(v); });
     Row("gap.start.odd", F, [] { return Guess({ 1, 0, 0, 0, 0, 0, 0, 0, 9, 9, 9 }, 1); });
     Row("gap.pointer", F, [] { return Guess(Bytes(g_hero, g_heroClass)); });
-    Row("gap.pointer.dead", F, [] { return Guess(Bytes(0x0000111100001000ull)); });
+    Row("gap.pointer.dead", F, [] { return Guess(Bytes(0x0000666600001000ull)); });   // high: ASan's own memory answers at a low one
     { Reset(true); const std::string got = Guess(Bytes(7, g_hero, 7)); check("gap: a pointer sits at a multiple of 8", got.find("Int32?") != std::string::npos && got.find("Pointer?") == std::string::npos, got); }
     Row("gap.floats", F, [] { return Guess(Bytes(1.5f, -1000.0f, 1000.5f, 0.1f, 123456.789f, 1e6f, 2e6f, 0.001f, 0.0009f, 3e8f)); });
     Row("gap.floats.not", F, [] { return Guess(Bytes(0x7F800000, 0x7FC00000, 0x00000001, 0x80000000, 1e-12f, 1e20f)); });
@@ -1658,8 +1659,10 @@ static void Calls() {
         DynOff::UFUNCTION_FLAGS = DynOff::bUseFProperty ? 0xB0 : 0x88;
         DynOff::bUFunctionFlagsDetected = true;
         say(none);              // decided: a zero there is the flags
-        DynOff::UFUNCTION_FLAGS = 0x7FFFFFF0;
-        say(some);
+        const size_t before = static_cast<size_t>(static_cast<int>(DynOff::UFUNCTION_FLAGS));
+        const uintptr_t cut = Edge(0, before, "cut");   // the memory ends where its flags would be
+        memcpy(B(cut), B(some), before);
+        say(cut);
         DynOff::UFUNCTION_FLAGS = wasAt;
         DynOff::bUFunctionFlagsDetected = was;
         return s;

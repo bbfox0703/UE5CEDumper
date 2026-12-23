@@ -1099,6 +1099,12 @@ noticed and what no check reached. The first round over files already called don
   `SOLITAR_GOD_ROWS`) naming a file in `out/`, READ the difference, copy it over the header, rebuild. A row accepted without
   reading it pins the fault. An address or a time in a row must be made the same in every run first.
 - **Two programs that reach one file see different halves of it.** Count as unreached only what neither reaches.
+- **Before a push, run each program whole, as `build.ps1 -Target Test` and CI do.** `fern_pipe_test` was checked one block per
+  process and had nine failures when run whole: one block left its GEngine, its fly speed and its item flags to the next.
+- **Then run them all under ASan** (`build.ps1 -Target AsanConfigure`, then `build_dll.py --asan --run`). A test that scans
+  its own image must allow for the build: an array in a scanned section is `__declspec(no_sanitize_address)`, a planted code
+  array is not `const` (the compiler drops the writes), and a word to be found is not named in the test's own code beside what
+  the scan looks for.
 
 ## 2. Audit agents — raw finder output is about half wrong
 
