@@ -6408,9 +6408,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
     // E.g., DataTable RowStruct (ObjectProperty) points to a UScriptStruct definition;
     // GetClass() returns the "ScriptStruct" metaclass, whose fields are empty/useless.
     // Instead, treat instanceAddr as the class definition and walk its own FField chain.
-    if (result.className == "ScriptStruct" || result.className == "Class" ||
-        result.className == "BlueprintGeneratedClass" ||
-        result.className == "WidgetBlueprintGeneratedClass") {
+    if (IsEngineStructMetaName(result.className) || Aura::IsClassLikeMeta(result.className)) {
         result.isDefinition = true;
         const ClassInfo& ci = WalkClassEx(instanceAddr);
         if (!ci.Name.empty()) result.name = ci.Name;
@@ -6456,6 +6454,12 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                    (unsigned long long)instanceAddr, (unsigned long long)classAddr);
         result.noHeader  = true;
         result.propsSize = 0;
+        return result;
+    }
+    if (!classReadOk) {   // the class it was given: no layout to read the bytes by
+        Sein::Warn("WALK:safe", "WalkInstance: the class 0x%llx given for 0x%llx is unreadable (stale?); nothing walked",
+                   (unsigned long long)classAddr, (unsigned long long)instanceAddr);
+        result.isStale = true;
         return result;
     }
     auto walkClassMs = std::chrono::duration_cast<std::chrono::milliseconds>(walkClassEnd - walkClassStart).count();
@@ -9002,6 +9006,13 @@ static int32_t LiveSetCount(uintptr_t addr) {
     return Macht::ReadTSparseArray(addr, sa) ? sa.MaxIndex - sa.NumFreeIndices : -1;
 }
 
+// The struct a StructProperty holds, or 0 when its slot names none.
+static uintptr_t PropertyStruct(uintptr_t prop) {
+    uintptr_t s = 0;
+    return prop && Macht::ReadSafe(prop + DynOff::FSTRUCTPROP_STRUCT, s) && IsScriptStructObject(s) ? s : 0;
+}
+
+// A value that cannot be read leaves its preview empty: "null", "(empty)" and 0 are values.
 void ResolvePropertyPreviews(
     std::vector<Aura::PropertyMatch>& matches,
     const std::unordered_map<uintptr_t, uintptr_t>& instanceMap)
@@ -9054,6 +9065,7 @@ void ResolvePropertyPreviews(
 
         // --- StrProperty / Utf8StrProperty / AnsiStrProperty: read string ---
         if (t == "StrProperty" || t == "Utf8StrProperty" || t == "AnsiStrProperty") {
+            if (!StringValueReadable(t, inst + off)) continue;
             std::string s = (t == "StrProperty") ? ReadFString(inst, off)
                                                  : ReadFUtf8String(inst, off);
             if (s.empty()) {
@@ -9077,11 +9089,9 @@ void ResolvePropertyPreviews(
 
         // --- EnumProperty: read raw int + resolve enum name ---
         if (t == "EnumProperty") {
-            int64_t rawVal = 0;
-            if (sz == 1)      { uint8_t v = 0; Macht::ReadSafe(inst + off, v); rawVal = v; }
-            else if (sz == 2) { int16_t v = 0; Macht::ReadSafe(inst + off, v); rawVal = v; }
-            else if (sz == 4) { int32_t v = 0; Macht::ReadSafe(inst + off, v); rawVal = v; }
-            else if (sz == 8) { int64_t v = 0; Macht::ReadSafe(inst + off, v); rawVal = v; }
+            uint8_t raw[8] = {};
+            if ((sz != 1 && sz != 2 && sz != 4 && sz != 8) || !Macht::ReadBytesSafe(inst + off, raw, sz)) continue;
+            const int64_t rawVal = ReadEnumRawValue(raw, sz);
 
             if (m.enumAddr) {
                 std::string enumName = ResolveEnumValue(m.enumAddr, rawVal);
@@ -9104,8 +9114,7 @@ void ResolvePropertyPreviews(
         // is what ReadLazyObjectArrayElements displays.
         if (t == "WeakObjectProperty" || t == "LazyObjectProperty") {
             int32_t objIdx = 0, serial = 0;
-            Macht::ReadSafe(inst + off,     objIdx);
-            Macht::ReadSafe(inst + off + 4, serial);
+            if (!Macht::ReadSafe(inst + off, objIdx) || !Macht::ReadSafe(inst + off + 4, serial)) continue;
             uintptr_t resolved = ResolveWeakObjectPtr(objIdx, serial);
             if (resolved) {
                 std::string name = GetName(resolved);
@@ -9113,13 +9122,10 @@ void ResolvePropertyPreviews(
                           + WeakTargetGarbageTag(resolved, objIdx);   // [VND583-06]
             } else if (t == "LazyObjectProperty") {
                 const int gOff = LazyGuidOffset(sz);
-                uint32_t ga = 0, gb = 0, gc = 0, gd = 0;
-                Macht::ReadSafe(inst + off + gOff,      ga);
-                Macht::ReadSafe(inst + off + gOff + 4,  gb);
-                Macht::ReadSafe(inst + off + gOff + 8,  gc);
-                Macht::ReadSafe(inst + off + gOff + 12, gd);
+                uint32_t g[4] = {};
+                if (!Macht::ReadBytesSafe(inst + off + gOff, g, sizeof(g))) continue;
                 char gs[48];
-                snprintf(gs, sizeof(gs), "{%08X-%08X-%08X-%08X}", ga, gb, gc, gd);
+                snprintf(gs, sizeof(gs), "{%08X-%08X-%08X-%08X}", g[0], g[1], g[2], g[3]);
                 m.preview = gs;
             } else {
                 // Same wording as ReadWeakObjectArrayElements: a live index whose
@@ -9145,8 +9151,7 @@ void ResolvePropertyPreviews(
                 continue;
             }
             int32_t objIdx = 0, serial = 0;
-            Macht::ReadSafe(inst + off,     objIdx);
-            Macht::ReadSafe(inst + off + 4, serial);
+            if (!Macht::ReadSafe(inst + off, objIdx) || !Macht::ReadSafe(inst + off + 4, serial)) continue;
             uintptr_t target = ResolveWeakObjectPtr(objIdx, serial);
             std::string name = target ? GetName(target) : std::string();
             // [R7-B-04] Tagged like WalkInstance's soft reader and the weak preview above it.
@@ -9161,7 +9166,7 @@ void ResolvePropertyPreviews(
         // types above it does not.
         if (t == "ObjectProperty" || t == "ClassProperty" || t == "InterfaceProperty") {
             uintptr_t ptr = 0;
-            Macht::ReadSafe(inst + off, ptr);
+            if (!Macht::ReadSafe(inst + off, ptr)) continue;
             if (!ptr) {
                 m.preview = "null";
             } else {
@@ -9177,12 +9182,12 @@ void ResolvePropertyPreviews(
             continue;
         }
 
-        // --- StructProperty: try float hint, fallback to type name ---
+        // --- StructProperty: its own members, then a float hint, then the type name ---
         if (t == "StructProperty") {
             if (sz > 0 && sz <= 256) {
                 std::vector<uint8_t> buf(sz, 0);
                 if (Macht::ReadBytesSafe(inst + off, buf.data(), sz)) {
-                    std::string hint = InterpretValue(t, buf.data(), sz);
+                    std::string hint = PreferLayout(buf.data(), sz, PropertyStruct(m.fieldAddr), t);
                     if (!hint.empty()) {
                         m.preview = hint;
                         continue;
@@ -9481,11 +9486,11 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
         }
         row.rowDataAddr = rowPtr;
 
-        // Bulk-read row data buffer (limited to 4KB)
+        // The row in one read. A struct with no usable size says nothing about how far a row goes, so 256 bytes are tried.
         int32_t rowSize = rowCI.PropertiesSize;
-        if (rowSize <= 0 || rowSize > 4096) rowSize = 256;  // fallback
+        if (rowSize <= 0 || rowSize > kMaxGapFillBytes) rowSize = 256;
         std::vector<uint8_t> rowBuf(rowSize, 0);
-        bool rowBufOk = Macht::ReadBytesSafe(rowPtr, rowBuf.data(), rowSize);
+        const bool rowBufOk = Macht::ReadBytesSafe(rowPtr, rowBuf.data(), rowSize);
 
         // Read fields using RowStruct layout
         for (const auto& fi : rowCI.Fields) {
@@ -9504,7 +9509,10 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
             if (expectedSize > 0) readSize = expectedSize;
 
             // Read from bulk buffer for scalar fields
-            if (rowBufOk && fi.Offset >= 0 && fi.Offset + readSize <= rowSize) {
+            const bool inRow = fi.Offset >= 0 && readSize >= 0 && fi.Offset <= rowSize - readSize;
+            if (!rowBufOk) {
+                fv.typedValue = DescribeUnreadableField("row", fi.Offset);
+            } else if (inRow) {
                 const uint8_t* p = rowBuf.data() + fi.Offset;
 
                 // Hex value
@@ -9518,7 +9526,8 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
                 fv.hexValue = hex;
 
                 // Typed value
-                fv.typedValue = InterpretValue(fi.TypeName, p, readSize);
+                const uintptr_t structAddr = fi.TypeName == "StructProperty" ? PropertyStruct(fi.Address) : 0;
+                fv.typedValue = PreferLayout(p, readSize, structAddr, fi.TypeName);
 
                 // A packed bool shares its byte with others: its own bit, not the byte.
                 if (fi.TypeName == "BoolProperty") {
@@ -9544,10 +9553,7 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
                 // StructProperty: set struct metadata for navigation
                 if (fi.TypeName == "StructProperty" && !fi.structType.empty()) {
                     fv.structDataAddr = rowPtr + fi.Offset;
-                    // Read UScriptStruct* from the FProperty
-                    uintptr_t structClass = 0;
-                    if (Macht::ReadSafe(fi.Address + DynOff::FSTRUCTPROP_STRUCT, structClass) && structClass)
-                        fv.structClassAddr = structClass;
+                    fv.structClassAddr = structAddr;
                 }
 
                 // StrProperty / Utf8StrProperty / AnsiStrProperty: decode value
