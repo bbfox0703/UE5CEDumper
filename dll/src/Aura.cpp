@@ -1765,30 +1765,6 @@ uintptr_t GetByIndex(int32_t index) {
     return object;
 }
 
-FUObjectItem* GetItem(int32_t index) {
-    if (!s_arrayAddr || index < 0 || index >= GetCount()) return nullptr;
-
-    uintptr_t arrayBase = 0;
-    if (!Macht::ReadSafe(s_arrayAddr + s_layout.objectsOffset, arrayBase) || !arrayBase) return nullptr;
-    arrayBase = DecryptObjectPtr(arrayBase);
-
-    uintptr_t itemAddr = 0;
-
-    if (s_isFlat) {
-        itemAddr = arrayBase + static_cast<uintptr_t>(index) * s_itemSize;
-    } else {
-        int32_t chunkIndex = index / Grimoire::OBJECTS_PER_CHUNK;
-        int32_t withinChunk = index % Grimoire::OBJECTS_PER_CHUNK;
-
-        uintptr_t chunk = 0;
-        if (!Macht::ReadSafe(arrayBase + chunkIndex * sizeof(uintptr_t), chunk) || !chunk) return nullptr;
-
-        itemAddr = chunk + static_cast<uintptr_t>(withinChunk) * s_itemSize;
-    }
-
-    return Macht::Ptr<FUObjectItem>(itemAddr);
-}
-
 // The address of the FUObjectItem at `index`, or 0. Shared by the per-item field readers below.
 static uintptr_t ItemAddrOf(int32_t index) {
     if (!s_arrayAddr || index < 0 || index >= GetCount()) return 0;

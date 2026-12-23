@@ -24,20 +24,6 @@
 #include "GraphPath.h"   // GraphPathResult / GraphPathStep + the pure BFS core used by FindObjectGraphPath
 #include "Utf8Helpers.h" // IsWellFormedUtf8, for the header-inline FName gate (header-only, no cycle)
 
-// FUObjectItem structure (in FChunkedFixedUObjectArray)
-// Size varies by UE version — auto-detected at Init() time:
-//   UE5 (most):  16 bytes { Object*(8), Flags(4), SerialNumber(4) }
-//   UE4 / some UE5: 24 bytes { Object*(8), Flags(4), ClusterRootIndex(4), SerialNumber(4), _pad(4) }
-// NOTE: this struct mirrors the CLASSIC layout (Object* at +0x00, UE4.x..UE5.6 only).
-// UE5.7+ reordered the item — int64 FlagsAndRefCount moved to +0x00, pushing UObject*
-// to +0x08 — so do NOT read `.Object` straight off a raw item pointer. Use
-// Aura::GetByIndex(), which applies the auto-detected within-item object-ptr offset.
-struct FUObjectItem {
-    uintptr_t Object;           // UObject* — at +0x00 on classic layout ONLY (see note above)
-    int32_t   Flags;
-    int32_t   SerialNumber;
-};
-
 // Declared only: Macht.h brings <Windows.h>, and Aura.h's includers do not all want it.
 namespace Macht { struct TSparseArrayView; }
 
@@ -98,13 +84,6 @@ int32_t GetMax();
 
 // Get UObject* by index (returns 0 if invalid/null)
 uintptr_t GetByIndex(int32_t index);
-
-// Get FUObjectItem by index (returns nullptr if invalid).
-// WARNING: the returned struct's `.Object` field is only valid on the CLASSIC layout
-// (UE4.x..UE5.6). It is WRONG on UE5.7+ Unpacked (Object* moved to +0x08) and on
-// UE5.7+ Packed (Object* is reconstructed from two split fields, not stored). For the
-// object pointer ALWAYS use GetByIndex(), which is layout-aware.
-FUObjectItem* GetItem(int32_t index);
 
 // Read the SerialNumber of the FUObjectItem at the given index.
 // The offset rule is Lineal::SerialOffsetForLayout, which covers every reachable
@@ -626,10 +605,10 @@ struct ReferenceMatch {
 //   - MulticastInlineDelegateProperty / MulticastDelegateProperty
 //     (FMulticastScriptDelegate := TArray<FScriptDelegate>, behind the same
 //     detector on a checked build; walks each binding's FWeakObjectPtr target).
-//   - MulticastSparseDelegateProperty (UE 5.0+ only) — global pass after
+//   - MulticastSparseDelegateProperty (UE 4.23+) — global pass after
 //     the per-object loop walks FSparseDelegateStorage::SparseDelegates
 //     once and checks every binding's FWeakObjectPtr against `target`.
-//     Skipped silently when AOB scan failed or UE < 5.0.
+//     Where the storage was not found, `stats` says the pass was skipped.
 //   - TArray of any single-pointer type above (incl. TArray<FScriptDelegate>)
 //   - TMap with Object/Class key and/or value (allocated slots only)
 //   - TSet with Object/Class element (allocated slots only)

@@ -11602,18 +11602,6 @@ full context + the re-derivation playbook is in [mindseye-fork-notes.md](mindsey
   the toggle.
   *Parent: MindsEye GNames, dev-log 2026-07-19 (build 2238).*
 
-- **No test coverage for any of the fork-specific paths** — Effort: **M** · Risk: low.
-  `dll/tests/` holds only `dll_helpers_test.cpp` + `utf8_helpers_test.cpp`; nothing exercises the
-  preset-bound `LayoutPreset::itemHint` gate, `TryObfuscatedPool`'s acceptance rule, or
-  `Serie::LookupTagKey`'s open-hash probe. All three are **pure enough to unit-test without a game**
-  (fabricate a synthetic chunk/pool/key-table in a buffer), and two of them encode load-bearing
-  invariants a refactor could silently break: the item hint must stay **evidence-gated**
-  (`hGood>=8 && hBad*4<=hGood`) so it can never win on a 50%-aliased stride-16 read, and the pool
-  must be **REFUSED when the key table is unresolvable** even though block 0 decodes. Also worth a
-  regression test: the tag→key cache publishes value+flag in **one** `std::atomic<uint16_t>` — the
-  two-plain-stores version produced wrong keys across threads.
-  *Parent: MindsEye, dev-log 2026-07-19 (builds 2220 + 2238).*
-
 - **`find_anchors.py` from the re-derivation playbook is not committed** — Effort: **S** · Risk: low.
   [mindseye-fork-notes.md](mindseye-fork-notes.md) step 0 tells the reader to run
   `uv run python find_anchors.py <exe>`, but `tools/pe/` only has `disasm_function.py` (which takes explicit
