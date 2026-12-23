@@ -3881,6 +3881,7 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
     // These serve as the fallback if Guid/Vector structs can't be found.
     DynOff::UPROPERTY_SUBCLASS_START = 0;   // none derived yet: a re-run must not keep the last run's
     DynOff::bPropsSizeLicensee = false;     // likewise: only this run's PropertiesSize measurement may set it
+    DynOff::bTaggedFFieldVariant = false;   // likewise: the version ladder reads it as proof of 5.3
     if (DynOff::bUseFProperty) {
         if (ueVersion >= 501 || ueVersion == 0) {
             // [VND583-09] UE 5.3+ uses FFieldVariant=0x08 (smaller): Next=0x18, Name=0x20, Offset=0x44.
@@ -3908,18 +3909,25 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
             }
             // UE 5.0-5.2 keep the larger layout's defaults; probing measures the real one.
         }
-    } else if (DynOff::UPropertyHasDefaultFamily(ueVersion)) {
-        // [UPROP-SUBCLASS-SLOT] A UProperty engine's default family, so a give-up exit below ships the UProperty
-        // subclass start rather than the FProperty default (DynOff::UPropertyDefaultFamily says which versions).
-        DynOff::ApplyPropertyFamily(DynOff::UPropertyDefaultFamily(ueVersion, DynOff::bCasePreservingName));
-        DynOff::UPROPERTY_SUBCLASS_START = DynOff::FSTRUCTPROP_STRUCT;
-    } else {
-        // Below 4.18 (4.11-4.17 in the supported range): no default family, because the untouched one IS their stock
-        // start (UPropertyHasDefaultFamily).
-        // Record it all the same, or a give-up leaves the readers outside the family on the version formula over the
-        // 4.18+ Offset_Internal default -- 0x6C against this 0x78.
-        DynOff::UPROPERTY_SUBCLASS_START = DynOff::FSTRUCTPROP_STRUCT;
+        if (!DynOff::UsesSmallFFieldVariantDefault(ueVersion)) {
+            // 4.25-5.2. Written out, not left as they are: an earlier run may have been told another version, and a
+            // case-preserving build's subclass members start 8 later at the same Offset_Internal.
+            DynOff::FFIELD_NEXT        = 0x20;
+            DynOff::FFIELD_NAME        = 0x28;
+            DynOff::FPROPERTY_ELEMSIZE = 0x3C;
+            DynOff::FPROPERTY_FLAGS    = 0x40;
+            DynOff::FPROPERTY_OFFSET   = 0x4C;
+            DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyFor(DynOff::FPROPERTY_OFFSET,
+                                                                  DynOff::bCasePreservingName));   // [VND583-11]
+        }
     }
+    // [UPROP-SUBCLASS-SLOT] A UProperty engine's own members and family, so that a give-up ships them rather than the
+    // FProperty family or another version's.
+    auto shipUPropertyLayout = [&] {
+        const DynOff::UPropertyLayout l = DynOff::UPropertyLayoutFor(DynOff::UFIELD_NEXT, ueVersion, DynOff::bCasePreservingName);
+        DynOff::ApplyUPropertyLayout(l);
+        DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyAtBase(l.subclassStart));
+    };
     if (!DynOff::bUseFProperty) {
         // [UE4-USTRUCT-GIVEUP-STATS] The head follows UField::Next, so measure Next first: DetectUPropertyMode's guess
         // cannot see a STATS build's TStatId. A failed probe keeps the guess, as before.
@@ -3928,6 +3936,7 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
         // [UE4-USTRUCT-GIVEUP] The UStruct head of THIS version, so a give-up exit below ships it rather than 4.25's
         // (DynOff::UPropertyUStructHeadFor has the measurements). A Children found below re-derives all four.
         DynOff::ApplyUStructHead(DynOff::UPropertyUStructHeadFor(DynOff::UFIELD_NEXT, ueVersion));
+        shipUPropertyLayout();
     }
 
     // Step 3: Find "Guid" or "Vector" struct for probing
@@ -3958,59 +3967,62 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
 
             int bestChildPropsOff = -1;
             int bestChildPropsScore = 0;
+            int bestNameOff = DynOff::FFIELDCLASS_NAME;
 
-            for (int cpOff = 0x40; cpOff <= 0x70; cpOff += 8) {
-                int score = 0;
-                int tested = 0;
-                int objLimit = (std::min)(Aura::GetCount(), 80000);
-                for (int32_t i = 0; i < objLimit && tested < 30; ++i) {
-                    uintptr_t obj = Aura::GetByIndex(i);
-                    if (!obj) continue;
+            // The kind's name moved with 5.8 (kFFieldClassNameProbes), and nothing here reads without it. The later slot
+            // is tried only where the first one found no chain at all.
+            auto isPropertyKind = [](uintptr_t fieldClass, int nameOff) {
+                uint32_t idx = 0;
+                if (!Macht::ReadSafe(fieldClass + nameOff, idx)) return false;
+                const std::string n = Serie::GetString(idx);
+                return nameOff == 0 ? n.find("Property") != std::string::npos : DynOff::LooksLikeFieldClassName(n);
+            };
+            for (int nameOff : DynOff::kFFieldClassNameProbes) {
+                if (bestChildPropsScore > 0) break;
+                for (int cpOff = 0x40; cpOff <= 0x70; cpOff += 8) {
+                    int score = 0;
+                    int tested = 0;
+                    int objLimit = (std::min)(Aura::GetCount(), 80000);
+                    for (int32_t i = 0; i < objLimit && tested < 30; ++i) {
+                        uintptr_t obj = Aura::GetByIndex(i);
+                        if (!obj) continue;
 
-                    uintptr_t cp = 0;
-                    if (!Macht::ReadSafe(obj + cpOff, cp) || !cp) continue;
-                    cp = DynOff::StripFFieldTag(cp);
-                    if (!Grimoire::IsUserspacePointer(cp)) continue;
+                        uintptr_t cp = 0;
+                        if (!Macht::ReadSafe(obj + cpOff, cp) || !cp) continue;
+                        cp = DynOff::StripFFieldTag(cp);
+                        if (!Grimoire::IsUserspacePointer(cp)) continue;
 
-                    // Check FFieldClass* at first FField
-                    uintptr_t fc = 0;
-                    if (!Macht::ReadSafe(cp + DynOff::FFIELD_CLASS, fc) || !fc) continue;
-                    if (!Grimoire::IsUserspacePointer(fc)) continue;
+                        // Check FFieldClass* at first FField
+                        uintptr_t fc = 0;
+                        if (!Macht::ReadSafe(cp + DynOff::FFIELD_CLASS, fc) || !fc) continue;
+                        if (!Grimoire::IsUserspacePointer(fc)) continue;
 
-                    // Resolve FFieldClass name — must contain "Property"
-                    uint32_t fcNameIdx = 0;
-                    if (!Macht::ReadSafe(fc + DynOff::FFIELDCLASS_NAME, fcNameIdx)) continue;
-                    std::string fcName = Serie::GetString(fcNameIdx);
-                    if (fcName.find("Property") == std::string::npos) continue;
+                        if (!isPropertyKind(fc, nameOff)) continue;
 
-                    // Validate chain has 2+ entries with valid Next pointers
-                    uintptr_t next = 0;
-                    if (!Macht::ReadSafe(cp + DynOff::FFIELD_NEXT, next)) continue;
-                    next = DynOff::StripFFieldTag(next);
-                    if (next && next > Grimoire::PTR_USERSPACE_MIN && next < Grimoire::PTR_USERSPACE_MAX) {
-                        // Second entry also has valid FFieldClass with "Property"?
-                        uintptr_t fc2 = 0;
-                        if (Macht::ReadSafe(next + DynOff::FFIELD_CLASS, fc2) && fc2 > 0x10000) {
-                            uint32_t fc2Idx = 0;
-                            if (Macht::ReadSafe(fc2 + DynOff::FFIELDCLASS_NAME, fc2Idx)) {
-                                std::string fc2Name = Serie::GetString(fc2Idx);
-                                if (fc2Name.find("Property") != std::string::npos) {
-                                    score += 2; // Strong match: 2-entry chain with Property types
-                                }
-                            }
+                        // Validate chain has 2+ entries with valid Next pointers
+                        uintptr_t next = 0;
+                        if (!Macht::ReadSafe(cp + DynOff::FFIELD_NEXT, next)) continue;
+                        next = DynOff::StripFFieldTag(next);
+                        if (next && next > Grimoire::PTR_USERSPACE_MIN && next < Grimoire::PTR_USERSPACE_MAX) {
+                            // Second entry also has valid FFieldClass with "Property"?
+                            uintptr_t fc2 = 0;
+                            if (Macht::ReadSafe(next + DynOff::FFIELD_CLASS, fc2) && fc2 > 0x10000 && isPropertyKind(fc2, nameOff))
+                                score += 2; // Strong match: 2-entry chain with Property types
                         }
+                        ++score;
+                        ++tested;
                     }
-                    ++score;
-                    ++tested;
-                }
 
-                Sein::Info("DYNO", "  CHILDPROPS probe +0x%02X: score=%d (tested %d objects)", cpOff, score, tested);
+                    Sein::Info("DYNO", "  CHILDPROPS probe +0x%02X, kind's name +0x%02X: score=%d (tested %d objects)", cpOff, nameOff, score, tested);
 
-                if (score > bestChildPropsScore) {
-                    bestChildPropsScore = score;
-                    bestChildPropsOff = cpOff;
+                    if (score > bestChildPropsScore) {
+                        bestChildPropsScore = score;
+                        bestChildPropsOff = cpOff;
+                        bestNameOff = nameOff;
+                    }
                 }
             }
+            DynOff::FFIELDCLASS_NAME = bestNameOff;
 
             if (bestChildPropsOff >= 0 && bestChildPropsOff != DynOff::USTRUCT_CHILDPROPS) {
                 int oldCP = DynOff::USTRUCT_CHILDPROPS;
@@ -4551,6 +4563,9 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
         // Common in Square Enix forks (DQ HD-2D series reports UE505 but uses UE5.0 FField layout).
         // Fix: set Name = Next + 8, disable tagged FFieldVariant.
         // FProperty offsets will be re-probed correctly in Step 8 with fixed field names.
+        // [TAG-KEPT-ON-WIDE-VARIANT-2026-12-23] A Next measured there also says the Owner before it is not a tagged
+        // pointer, whatever the version said; the version ladder would raise a 5.0 to 5.3 on the tag alone.
+        if (nextOff == 0x20) DynOff::bTaggedFFieldVariant = false;
         if (nextOff == 0x20 && nameOff < 0) {
             DynOff::FFIELD_NAME = 0x28;  // FName follows Next in FField layout
             nameOff = 0x28;
@@ -4559,11 +4574,6 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
             // Step-5 give-up set, or the run reports a fallback it has already recovered from.
             unmeasured &= ~UNMEASURED_FFIELD_NAME;
             Sein::Info("DYNO", "ValidateAndFixOffsets: Inferred FField::Name=0x28 from Next=0x20 (FFieldVariant=0x10)");
-
-            if (DynOff::bTaggedFFieldVariant) {
-                DynOff::bTaggedFFieldVariant = false;
-                Sein::Info("DYNO", "ValidateAndFixOffsets: Disabled tagged FFieldVariant (FFieldVariant=0x10 layout)");
-            }
         }
     } else {
         // UProperty (UObject-derived): Probe for UField::Next
@@ -4614,6 +4624,7 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
             Sein::Info("DYNO", "ValidateAndFixOffsets: Updated UFIELD_NEXT to +0x%02X (was +0x%02X)",
                      nextOff, defaultNext);
         }
+        shipUPropertyLayout();   // on the Next just measured; what is found below replaces its part
     }
 
     // Step 7: Collect fields from the chain for offset probing
@@ -4820,11 +4831,6 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
                    DynOff::UBOOLPROP_FIELDSIZE, propOffsetOff, propElemSizeOff, ueVersion,
                    DynOff::bCasePreservingName ? ", CPN" : "");
         DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyAtBase(start));
-    } else if (!DynOff::bUseFProperty && DynOff::UPropertyHasDefaultFamily(ueVersion)) {
-        // A run that entered UProperty mode AFTER Step 2.5 (the ChildProperties fallback flips it) and then failed the
-        // Offset_Internal probe would otherwise ship the FProperty default -- give it the UProperty one.
-        DynOff::ApplyPropertyFamily(DynOff::UPropertyDefaultFamily(ueVersion, DynOff::bCasePreservingName));
-        DynOff::UPROPERTY_SUBCLASS_START = DynOff::FSTRUCTPROP_STRUCT;
     }
 
     // Infer tagged FFieldVariant from probed offsets:

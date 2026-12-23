@@ -10169,12 +10169,17 @@ static void Test_UPropertyFamilyFor() {
            && UPropertySubclassStartFromLayout(0x44, -1, 423, false) == 0x70);
     EXPECT("UPROPSLOT: an unknown version keeps +0x2C", UPropertyFamilyFor(0x44, 0, false).structProp == 0x70);
     // The unmeasured default a give-up ships: none below 4.18, where the FProperty default 0x78 IS the stock start.
-    EXPECT("UPROPSLOT: 4.23 default family 0x70", DynOff::UPropertyDefaultFamily(423, false).structProp == 0x70);
-    EXPECT("UPROPSLOT: 4.23 case-preserving default 0x80", DynOff::UPropertyDefaultFamily(423, true).structProp == 0x80);
-    EXPECT("UPROPSLOT: an unknown version gets the 4.18+ default", DynOff::UPropertyHasDefaultFamily(0)
-           && DynOff::UPropertyDefaultFamily(0, false).structProp == 0x70);
-    EXPECT("UPROPSLOT: 4.18 gets a default", DynOff::UPropertyHasDefaultFamily(418));
-    EXPECT("UPROPSLOT: 4.17 gets NO default -- 0x44 would derive 0x6C there", !DynOff::UPropertyHasDefaultFamily(417));
+    const auto layout = [](int next, unsigned ver, bool cpn, int elem, int off, int start) {
+        const DynOff::UPropertyLayout l = DynOff::UPropertyLayoutFor(next, ver, cpn);
+        return l.elemSize == elem && l.flags == elem + 4 && l.offsetInternal == off && l.subclassStart == start;
+    };
+    EXPECT("UPROPSLOT: 4.23's members from its Next", layout(0x28, 423, false, 0x34, 0x44, 0x70));
+    EXPECT("UPROPSLOT: ... with stats", layout(0x30, 423, false, 0x3C, 0x4C, 0x78));
+    EXPECT("UPROPSLOT: ... case-preserving", layout(0x30, 423, true, 0x3C, 0x4C, 0x80));
+    EXPECT("UPROPSLOT: an unknown version gets the 4.18+ order", layout(0x28, 0, false, 0x34, 0x44, 0x70));
+    EXPECT("UPROPSLOT: 4.18 is the first of it", layout(0x28, 418, false, 0x34, 0x44, 0x70));
+    EXPECT("UPROPSLOT: 4.17 the last of the other", layout(0x28, 417, false, 0x34, 0x50, 0x78));
+    EXPECT("UPROPSLOT: ... case-preserving", layout(0x30, 415, true, 0x3C, 0x58, 0x80));
     for (unsigned v : { 411u, 415u, 417u, 418u, 422u, 424u })
         for (bool cpn : { false, true })
             EXPECT("UPROPSLOT: the family's base IS the bool slot A6 derives, at every UProperty version",

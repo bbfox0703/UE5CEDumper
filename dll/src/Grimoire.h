@@ -1504,15 +1504,28 @@ inline constexpr PropertyFamily UPropertyFamilyFor(int offsetInternal, unsigned 
     return PropertyFamilyAtBase(UPropertySubclassStartFor(offsetInternal, ueVersion, casePreservingName));
 }
 
-// The family a UProperty engine starts from before anything is measured -- what a give-up exit ships. Only for
-// 4.18+ (and an unknown version): stock Offset_Internal 0x44, 0x4C case-preserving (the 12-byte FName moves the
-// whole UObject head 8 on). 4.11-4.17 get none, because their stock start (Offset_Internal 0x50 + 0x28) IS the
-// FProperty default 0x78 already, and UPROPERTY_OFFSET's 0x44 default -- the 4.18+ layout -- derives 0x6C there.
-inline constexpr bool UPropertyHasDefaultFamily(unsigned ueVersion) {
-    return ueVersion == 0 || ueVersion >= 418;
+// [GIVEUP-UPROPERTY-MEMBERS-2026-12-23] What a UProperty engine ships before, or without, a measurement of its members.
+// UProperty begins right behind UField::Next, which is measured without Guid, so a stats build, a case-preserving one and
+// a build with more in every object are all told by it: ArrayDim, ElementSize, PropertyFlags (8), RepIndex (2), then
+// Offset_Internal -- behind RepNotifyFunc, which 4.11 to 4.17 align to 8, and before it from 4.18 on (UnrealType.h). An
+// unknown version gets the later order.
+struct UPropertyLayout {
+    int elemSize;
+    int flags;
+    int offsetInternal;
+    int subclassStart;
+};
+inline constexpr UPropertyLayout UPropertyLayoutFor(int ufieldNext, unsigned ueVersion, bool casePreservingName) {
+    const int elem = ufieldNext + 0x0C;
+    const int off = elem + (ueVersion >= 411 && ueVersion < 418 ? 0x1C : 0x10);
+    return UPropertyLayout{ elem, elem + 4, off, UPropertySubclassStartFromLayout(off, elem, ueVersion, casePreservingName) };
 }
-inline constexpr PropertyFamily UPropertyDefaultFamily(unsigned ueVersion, bool casePreservingName) {
-    return UPropertyFamilyFor(casePreservingName ? 0x4C : 0x44, ueVersion, casePreservingName);
+inline void ApplyUPropertyLayout(const UPropertyLayout& l) {
+    UPROPERTY_ELEMSIZE = l.elemSize;
+    UPROPERTY_FLAGS = l.flags;
+    UPROPERTY_OFFSET = l.offsetInternal;
+    UPROPERTY_SUBCLASS_START = l.subclassStart;
+    UBOOLPROP_FIELDSIZE = l.subclassStart;
 }
 
 // [FAMILY-EPOCH] Bumped each time ApplyPropertyFamily MOVES the family's base, and once when an offset validation ends
