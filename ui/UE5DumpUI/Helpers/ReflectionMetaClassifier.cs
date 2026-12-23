@@ -88,13 +88,16 @@ public static class ReflectionMetaClassifier
     /// a walk of a UScriptStruct / UClass object returns the TYPE's member layout, whose offsets describe instances of
     /// the type, not the type object, so nothing may read or write them as data at that address. A copy of the DLL's
     /// own list, because an older DLL's lean walk drops <c>is_definition</c> and the pointing field's class name is then
-    /// all a resolver has; <c>DefinitionViewExportTests</c> pins it to Ubel.cpp.</summary>
+    /// all a resolver has; <c>DefinitionViewExportTests</c> pins it to the DLL's.</summary>
     private static readonly HashSet<string> DefinitionMetas = new(StringComparer.Ordinal)
     {
         "ScriptStruct",
+        "UserDefinedStruct",
         "Class",
         "BlueprintGeneratedClass",
+        "AnimBlueprintGeneratedClass",
         "WidgetBlueprintGeneratedClass",
+        "DynamicClass",
     };
 
     internal static IReadOnlyCollection<string> DefinitionViewMetas => DefinitionMetas;
