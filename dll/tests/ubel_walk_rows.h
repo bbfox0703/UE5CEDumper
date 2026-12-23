@@ -1455,6 +1455,24 @@ B[3]:ByteProperty@7/1 typed='0' hex='00'
 ?0x100_padding:Padding@100/44 hex='00000000000000000000000000000000...' guessed)~~" },
     { "gap.zeros.4",
       R"~~(?0x0_padding:Padding@0/4 hex='00000000' guessed)~~" },
+    { "gap.zeros.double",
+      R"~~(?0x0_padding:Padding@0/24 hex='00000000000000000000000000000000...' guessed
+?0x18_double:Double@18/8 typed='1' hex='000000000000F03F' guessed)~~" },
+    { "gap.zeros.double.88",
+      R"~~(?0x0_padding:Padding@0/16 hex='00000000000000000000000000000000' guessed
+?0x10_double:Double@10/8 typed='88' hex='0000000000005640' guessed)~~" },
+    { "gap.zeros.double.start4",
+      R"~~(?0x4_i32:Int32?@4/4 typed='7' hex='07000000' guessed
+?0x8_padding:Padding@8/16 hex='00000000000000000000000000000000' guessed
+?0x18_float:Float?@18/4 typed='1.875' hex='0000F03F' guessed)~~" },
+    { "gap.zeros.float",
+      R"~~(?0x0_padding:Padding@0/12 hex='000000000000000000000000' guessed
+?0xC_float:Float@C/4 typed='1.5' hex='0000C03F' guessed
+?0x10_i32:Int32?@10/4 typed='0' hex='00000000' guessed
+?0x14_float:Float?@14/4 typed='0.3' hex='9A99993E' guessed)~~" },
+    { "gap.zeros.int",
+      R"~~(?0x0_padding:Padding@0/12 hex='000000000000000000000000' guessed
+?0xC_i32:Int32?@C/4 typed='5' hex='05000000' guessed)~~" },
     { "gap.zeros.uneven",
       R"~~(?0x0_padding:Padding@0/8 hex='0000000000000000' guessed
 ?0x8_i32:Int32?@8/4 typed='327680' hex='00000500' guessed)~~" },

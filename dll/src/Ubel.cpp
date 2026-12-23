@@ -6180,6 +6180,21 @@ void GuessGapTypes(uintptr_t baseAddr, int32_t gapStart, int32_t gapEnd,
                 }
                 if (zeroRun >= 4) {
                     zeroRun = zeroRun & ~3; // align to 4-byte
+                    // [GUESS-ZERO-RUN-2026-12-23] A round double's low half is zero (1.0, 88.0), so the zeros before
+                    // one run into it, and what is left reads as a float nobody stored (1.875, 3.34375). When the
+                    // slot the run ends in is such a double, the slot is left whole. A half that is a round number
+                    // as a float (1, 2.5) stays one: there a real float is what is nearly always found.
+                    const int32_t end = pos + zeroRun, slot = end & ~7;
+                    if (slot < end && slot > pos && slot + 8 <= gapEnd) {
+                        double d = 0;
+                        float  f = 0;
+                        int32_t i = 0;
+                        if (readChunk(slot, reinterpret_cast<uint8_t*>(&d), 8)) {
+                            memcpy(&f, reinterpret_cast<const uint8_t*>(&d) + 4, 4);
+                            memcpy(&i, &f, 4);
+                            if (IsLikelyDouble(d) == 2 && IsLikelyFloat(f, i) != 2) zeroRun = slot - pos;
+                        }
+                    }
                     LiveFieldValue fv;
                     fv.name = FormatGuessedName(pos, "padding");
                     fv.typeName = "Padding";

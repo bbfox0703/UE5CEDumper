@@ -943,6 +943,12 @@ static void Gaps() {
     Row("gap.zeros.24", F, [] { return Guess(std::vector<uint8_t>(24, 0)); });
     Row("gap.zeros.300", F, [] { return Guess(std::vector<uint8_t>(300, 0)); });
     Row("gap.zeros.uneven", F, [] { std::vector<uint8_t> v(12, 0); v[10] = 5; return Guess(v); });
+    // [GUESS-ZERO-RUN-2026-12-23] The zeros before a round double are its own low bytes.
+    Row("gap.zeros.double", F, [] { return Guess(Bytes(0.0, 0.0, 0.0, 1.0)); });
+    Row("gap.zeros.double.88", F, [] { return Guess(Bytes(0.0, 0.0, 88.0)); });
+    Row("gap.zeros.double.start4", F, [] { std::vector<uint8_t> v = Bytes(7, 0, 0.0, 1.0); return Guess(v, 4); });
+    Row("gap.zeros.float", F, [] { return Guess(Bytes(0, 0, 0, 1.5f, 0, 0.3f)); });
+    Row("gap.zeros.int", F, [] { return Guess(Bytes(0, 0, 0, 5)); });
     Row("gap.start.odd", F, [] { return Guess({ 1, 0, 0, 0, 0, 0, 0, 0, 9, 9, 9 }, 1); });
     Row("gap.pointer", F, [] { return Guess(Bytes(g_hero, g_heroClass)); });
     Row("gap.pointer.dead", F, [] { return Guess(Bytes(0x0000666600001000ull)); });   // high: ASan's own memory answers at a low one
