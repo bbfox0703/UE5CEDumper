@@ -53,7 +53,8 @@ namespace Macht {  // legacy alias: Mem
     // --- Scanning ---
 
     // pattern: space-separated bytes, "??" = wildcard (e.g. "48 8B 05 ?? ?? ?? ??")
-    uintptr_t AOBScan(const char* pattern, uintptr_t start = 0, size_t size = 0);
+    // Every match, in address order; moduleBase 0 = main EXE. There is no "first match" form.
+    std::vector<uintptr_t> AOBScanAll(const char* pattern, uintptr_t moduleBase = 0);
 
     // Resolve a RIP-relative instruction: reads int32 at instrAddr+opcodeLen, returns rip+rel32
     uintptr_t ResolveRIP(uintptr_t instrAddr, int opcodeLen = 3, int totalLen = 7);

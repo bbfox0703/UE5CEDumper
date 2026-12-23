@@ -6040,7 +6040,7 @@ static void Test_Denken_LongFunctions() {
     // Two long callees and the rest of the thunk: the budget is all of them together.
     Asm thunk{ B0, {} };
     thunk.op({ 0x48, 0x89, 0xCB }).rel(0xE8, B1).op({ 0x48, 0x89, 0xD9 }).rel(0xE8, B1 + 0x10000).op({ 0x8B, 0x43, 0x20, 0xC3 });
-    r = of({ { B0, thunk.b }, { B1, body(4000 * 7, 0x18) }, { B1 + 0x10000, body(4095 * 7, 0x19) } });
+    r = of({ { B0, thunk.b }, { B1, body(4092 * 7, 0x18) }, { B1 + 0x10000, body(4095 * 7, 0x19) } });
     EXPECT("long: the budget is for all that is followed", r.instrsDecoded == 8192 && r.budgetHit && FindAccess(r, 0x18) && !FindAccess(r, 0x20));
     r = of({ { B0, { 0x0F, 0x1F, 0x80, 0, 0, 0, 0, 0x8B, 0x41 } } });
     EXPECT("long: memory that ends inside an instruction ends the function", r.ok && r.instrsDecoded == 1 && !r.budgetHit && r.accesses.empty());

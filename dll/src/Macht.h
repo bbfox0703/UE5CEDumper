@@ -270,17 +270,10 @@ inline bool ParsePattern(const char* patStr, ParsedPattern& out) {
 // the full match set. Returning partials there is silently wrong, not merely
 // incomplete.
 //
-// AOB (Array of Bytes) pattern scan in module memory
-// Returns first match address, or 0 on failure.
-// ⚠ FIRST match only. If the caller needs the match that VALIDATES rather than
-// the one that comes first, use AOBScanAll and walk it — a pattern can have
-// hundreds of hits with the real site nowhere near the front (GNAM_V1: 166).
-// Using this where the batch path uses AOBScanAll is what made a resolvable
-// GNames report "NONE validated" (see Genau::ScanForTarget's hint phase).
-uintptr_t AOBScan(const char* pattern, uintptr_t start = 0, size_t size = 0);
-
-// AOBScanAll: returns ALL match addresses for the given pattern.
-// Scans executable sections of a specific module (moduleBase=0 → main module).
+// AOB (Array of Bytes) pattern scan in module memory: ALL match addresses for the pattern, in
+// address order, over the executable sections of a specific module (moduleBase=0 → main module).
+// There is deliberately no "first match" form: a caller needs the match that VALIDATES, and a
+// pattern can have hundreds of hits with the real site nowhere near the front (GNAM_V1: 166).
 std::vector<uintptr_t> AOBScanAll(const char* pattern, uintptr_t moduleBase = 0);
 
 // --- Batched AOB scanning (multi-anchor AVX2) ---

@@ -27,7 +27,7 @@ UE5CEDumper/
 │       ├── BuildInfo.h.in          ← Template → BuildInfo.h (version, git hash)
 │       ├── version.rc              ← Win32 PE VERSIONINFO resource
 │       │
-│       ├── Macht.cpp / .h          ← Memory — AOBScan, ResolveRIP, ReadSafe (SEH), TArrayView
+│       ├── Macht.cpp / .h          ← Memory — AOBScanAll, ResolveRIP, ReadSafe (SEH), TArrayView
 │       ├── Sein.cpp / .h           ← Logger — category-routed logging (5 files: init/scan/offsets/pipe/walk)
 │       ├── Genau.cpp / .h          ← OffsetFinder — GObjects/GNames/GWorld scan, DynOff detection, FindGameEngine
 │       ├── Aura.cpp / .h           ← ObjectArray — chunked + flat UObject array, stride detection,

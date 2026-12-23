@@ -21,6 +21,7 @@
 
 #include <string>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 #include <algorithm>  // std::sort
 #include <atomic>     // FindSparseDelegateStorage cache
@@ -1139,7 +1140,12 @@ static uintptr_t ScanFunctionAndCalleesForRipRef(uintptr_t funcAddr, const char*
 // Follow a CALL instruction at callOffset within the matched pattern,
 // then scan the called function's body for RIP-relative references.
 // Used for GNames V7_FNAME_CTOR pattern.
-static uintptr_t ResolveCallFollow(uintptr_t matchAddr, const AobSignature& sig, ValidatorFn validate) {
+//
+// Every match is tried, first to last: any function called with such arguments matches, and the one
+// wanted need not be called first. `lookedInto` holds the functions already scanned for this
+// signature -- many matches call the same one.
+static uintptr_t ResolveCallFollow(uintptr_t matchAddr, const AobSignature& sig, ValidatorFn validate,
+                                   std::unordered_set<uintptr_t>& lookedInto) {
     uintptr_t callInstr = matchAddr + sig.callOffset;
     uint8_t opcode = 0;
     Macht::ReadSafe(callInstr, opcode);
@@ -1148,6 +1154,7 @@ static uintptr_t ResolveCallFollow(uintptr_t matchAddr, const AobSignature& sig,
     int32_t rel32 = 0;
     if (!Macht::ReadSafe(callInstr + 1, rel32)) return 0;
     uintptr_t funcAddr = callInstr + 5 + rel32;
+    if (!lookedInto.insert(funcAddr).second) return 0;
 
     LOG_DEBUG("CallFollow [%s]: Following CALL to function at 0x%llX",
               sig.id, (unsigned long long)funcAddr);
@@ -1323,11 +1330,9 @@ static uintptr_t ScanForTarget(
 
                 g_validationDbgCount = 0;
 
-                // ⚠ AOBScanALL, not AOBScan. The hint fast path MUST NOT be weaker than the
-                // full scan that produced the hint: Macht::AOBScan returns the FIRST match only
-                // (ScanRegion returns on first hit, and AOBScan returns on the first section
-                // that hits), while the batch path this shortcuts hands Pass 1 EVERY match and
-                // walks them until one validates. On the first match alone, a pattern whose
+                // ⚠ Every match, not the first. The hint fast path MUST NOT be weaker than the
+                // full scan that produced the hint: the batch path this shortcuts hands Pass 1
+                // EVERY match and walks them until one validates. On the first match alone, a pattern whose
                 // first match fails validation would be logged as a MISS and then ERASED from
                 // the pattern set below — hiding it from the very path that would find the
                 // later, valid match — and the false "not found" would PERSIST over a good hint,
@@ -1457,12 +1462,14 @@ static uintptr_t ScanForTarget(
 
         // ── CallFollow ───────────────────────────────────────
         if (sig->resolve == AobResolve::CallFollow) {
-            uintptr_t matchAddr = Macht::AOBScan(sig->pattern);
-            pr.hitCount = matchAddr ? 1 : 0;
-            if (matchAddr) {
-                uintptr_t result = ResolveCallFollow(matchAddr, *sig, validate);
-                pr.selected = result;
-                pr.validated = (result != 0);
+            const std::vector<uintptr_t> hits = Macht::AOBScanAll(sig->pattern);
+            pr.hitCount = static_cast<int>(hits.size());
+            uintptr_t matchAddr = 0;
+            std::unordered_set<uintptr_t> lookedInto;
+            for (uintptr_t hit : hits) {
+                pr.selected = ResolveCallFollow(hit, *sig, validate, lookedInto);
+                pr.validated = pr.selected != 0;
+                if (pr.validated) { matchAddr = hit; break; }
             }
             report.results.push_back(pr);
             if (pr.validated) {
