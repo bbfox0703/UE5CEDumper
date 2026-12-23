@@ -29,6 +29,72 @@ builds ≤696 in
 
 -----
 
+## 2026-12-23 (build 3819) — Searches look where they said they did, and what could not be read is said to be unread `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+Faults the first behaviour tests of the core found: the object array, the names, the property walk, the scans, the pipe's
+gameplay commands and God Mode. Each tag has its row in `todo.md`.
+
+**Searches**
+- **Value Search no longer skips a class that keeps the value only inside a struct or container** when Deep or Native is on,
+  and a yes/no value inside a container is one bit. A native snapshot holds classes that declare nothing.
+  `[SCAN-NO-FIELD-CLASS-SKIPPED-2026-12-23]` `[SCAN-BOOL-BIT-IN-ELEMENT-2026-12-23]`
+- **Before UE 4.25 a search looks inside containers too**: a value, an address or a reference in a TArray, TSet or TMap was
+  never found there. `[UPROP-CONTAINER-BLIND-2026-12-23]`
+- "Classes searched" counts the classes searched: not those a filter left out, and not 0 when the scan stopped at its limit.
+- Results sorted by value put a vector by its numbers, and NaN last. A group scan's limit per value counts places, so a field
+  read at two widths no longer uses two of them.
+- The Related list takes the nearest objects first; "inherited by" counts every class in a game-only property search.
+  `[RELATED-NEAREST-FIRST-2026-12-23]` `[INHERIT-COUNT-GAME-ONLY-2026-12-23]`
+- A search for instances that was cut short says so, and so does the Instance Finder. A class list that holds every class
+  no longer says there are more.
+- A deep search finds what the arrays inside an optional struct hold; it found the sets and maps there only.
+- Find References says when part of the sparse delegates could not be read. A path search in a set or map ends where its
+  data does. Looking up an empty name finds nothing.
+- The class list scores a class below ActorComponent as a component, not as an actor.
+
+**Live Walker, tables and names**
+- **Memory that did not read is shown as unread**, not as null, none, 0 or empty: values, strings (freed text included),
+  table rows, struct arrays. `[WALK-UNREAD-SAID-EMPTY-2026-12-23]`
+- **A struct inside a table row and in a search preview is read by its own members** instead of as floats, a row past 4 KB
+  whole; a Blueprint struct lists its fields, in the exports too. `[ROW-STRUCT-AS-FLOATS-2026-12-23]`
+- **A name keeps its trailing number**: enumerators, class names in the searches, sparse delegates and what is bound to them.
+  `[NAME-NUMBER-DROPPED-2026-12-23]`
+- A place in a map says whether it is in the key or in the value, and the walk to it goes to that one.
+  `[MAP-SIDE-IN-DRILL-2026-12-23]`
+- A set of 16-byte-aligned structs is read at its own stride. A struct array's members past 1,024 bytes, and the names of an
+  old engine's enum arrays, are there. A sparse delegate past the array limit has its own count.
+  `[SET-STRIDE-ALIGN16-2026-12-23]` `[SPARSE-COUNT-IS-THE-LIMIT-2026-12-23]`
+
+**Start and scan**
+- **Stopping the pipe server never hangs**, which is what unticking the CE script does. `[STOP-HANGS-IN-CANCEL-2026-12-23]`
+- **A scan cache that another program holds or that does not read is kept**, not replaced by one with this game only.
+- A rescan starts from nothing. A name pool with its block table or header elsewhere gives its names. An object array of
+  16-byte items is not taken for one in chunks; one kept in the image must be made of objects. An engine built without editor
+  ids is laid out as shipped. `[NAME-IN-A-POINTER-HALF-2026-12-23]` `[STATIC-ARRAY-NO-OBJECTS-2026-12-23]`
+  `[TAG-KEPT-ON-WIDE-VARIANT-2026-12-23]` `[GIVEUP-UPROPERTY-MEMBERS-2026-12-23]`
+- An object array is recognised when its objects fill its chunks exactly.
+- The experimental switch counts from the next rescan, with no new injection.
+- One scan pattern with many wrong matches no longer fills the log.
+
+**Gameplay cards and recordings**
+- **God Mode says when the pawn's flag took no write or could not be read**; it used to say it was on.
+- **A change that is refused changes nothing**: the hold stays with the one who set it, from the UI and from CE, and a number
+  too large for its field is refused. `[REFUSED-FORCE-TAKES-OWNER-2026-12-22]`
+- **The MCP server does not call a function whose flags did not read**: it could be a network call, and it was called. The UI and
+  Cheat Engine call what the user asks, as before. `[UNREAD-FLAGS-CALLED-2026-12-23]`
+- Fly follows only a pawn the object array gives. The foreground lock says which cursor hook it could not set.
+  `[FLY-SCANNED-PAWN-2026-12-23]`
+- A Live Funcs recording is left whole by a request that is refused or comes from another client.
+- Native cross-references: a function past 4 KB is read to its end, one too long says it was cut, and a field that is only
+  written is not shown as read too. `[FERN-REVIEW-REST-2026-12-23]`
+
+**Building it**
+- `build.cmd` runs its own `build.ps1` when called from another folder with an argument. `[BUILD-CMD-RUNS-CWD-2026-12-23]`
+- Tests: `serie_names_test`, `genau_scan_test`, `ubel_walk_test`, `aura_search_test`, `solitar_god_test`,
+  `dunste_fly_test`, `mimic_mailbox_test` and others are new; `tools/verify/mutate_cpp.py` changes one thing at a time in a
+  source file and lists the changes no test notices. All 26 C++ test programs and 8848 C# (1 skipped), 0 failed.
+  `dist\UE5DumpUI.exe` 66,998,272 bytes (63.9 MB, AOT).
+
 ## 2026-12-23 (build 3817) — A yes/no column of a data table shows its own bit, and a value search takes the whole number `[CPP-TEST-TARGET-GAP-2026-11-23]`
 
 Faults the first C++ tests of the commands that read a game (`Fern.cpp`, part 2) found.
