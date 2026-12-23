@@ -7765,7 +7765,7 @@ static std::string AnalyzeNativeFunctionProps(uintptr_t funcAddr,
         return n;
     };
 
-    Denken::NativeAnalysisResult r = Denken::Analyze(exec, reader);
+    Denken::NativeAnalysisResult r = Denken::Analyze(exec, reader, &Macht::FunctionStart);
     if (!r.ok) return "none";
 
     // Carry the decoder's "I stopped early" flag OUT rather than only into the log.

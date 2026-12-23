@@ -14674,6 +14674,9 @@ int main(int argc, char** argv) {
                       site.fnBegin == outerStart,
                   (site.moduleUtf8 + " own " + std::to_string(site.own) + " unwind " + std::to_string(site.unwind) +
                    (site.fnBegin == outerStart ? " start ok" : " start differs")).c_str());
+            check("...and FunctionStart names it from its first byte and from inside; 0 for what has none",
+                  Macht::FunctionStart(outerStart) == outerStart && Macht::FunctionStart(static_cast<uintptr_t>(myRet)) == outerStart &&
+                      Macht::FunctionStart(0x1000) == 0);
             Macht::CodeSite atStart;
             Macht::DescribeCode(outerStart, atStart);
             check("...and a function's first byte is described by the byte before it (ret-1)",

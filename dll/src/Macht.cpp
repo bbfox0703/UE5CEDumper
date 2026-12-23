@@ -893,6 +893,11 @@ static bool PrimaryFunctionStart(uintptr_t addr, uintptr_t& begin) {
     return true;
 }
 
+uintptr_t FunctionStart(uintptr_t addr) {
+    uintptr_t begin = 0;
+    return PrimaryFunctionStart(addr, begin) ? begin : 0;
+}
+
 HMODULE ModuleOfAddress(uintptr_t addr) {
     HMODULE h = nullptr;
     if (!addr) return nullptr;

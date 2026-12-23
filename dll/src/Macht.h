@@ -605,6 +605,10 @@ bool DescribeCode(uintptr_t retAddr, CodeSite& out);
 inline constexpr uint32_t kChainMaxHops = 32;
 uint32_t FollowChain(uintptr_t imageBase, uint32_t beginRva, uint32_t unwindData);
 
+// The start of the primary function holding `addr`, whichever of its pieces that is in. 0 = not known: a leaf function,
+// or code with no unwind data.
+uintptr_t FunctionStart(uintptr_t addr);
+
 // [SCAN-LINKER-LOG-2026-11-19] Which linker built an image, from the PE alone. MSVC's link.exe writes a Rich header,
 // its own toolset minor (14.29, 14.38, ...) and VC_FEATURE / POGO debug entries; LLVM's lld-link (a clang build)
 // writes no Rich header, always says 14.00 and writes neither entry. A protector may strip the Rich header and Shipping
