@@ -340,8 +340,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "broken.map-key.no-data",
       R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "broken.map-to-struct.empty",
-      R"~~(found 1 in 5 objects of 1 classes
-    Vault#20 BP_Vault_C.Stock[2].Inner:IntProperty@0 = 4242 at=<#1+50> mask=0)~~" },
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "broken.map-to-struct.gone",
       R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "broken.map-to-struct.huge",
@@ -376,6 +375,405 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "broken.nested.no-data",
       R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "broken.nought.any.array",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.List[0]:IntProperty@48 = 0 at=<Torn> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.List[1]:IntProperty@48 = 0 at=<Torn+4> num=3 anchor=2 stride=4)~~" },
+    { "broken.nought.any.array-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 4 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Items[0].Part.Other:DoubleProperty@48 = 0 at=<Torn+8> num=3 anchor=2 stride=24 intra=8 mask=0
+    Vault#20 BP_Vault_C.Items[1].Part.Other:DoubleProperty@48 = 0 at=<Torn+20> num=3 anchor=2 stride=24 intra=8 mask=0
+    Vault#20 BP_Vault_C.Items[0].Part.Inner:IntProperty@48 = 0 at=<Torn+10> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@48 = 0 at=<Torn+28> num=3 anchor=2 stride=24 intra=16 mask=0)~~" },
+    { "broken.nought.any.body",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:IntProperty@48 = 0 at=<Torn+30> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F1:IntProperty@56 = 0 at=<Torn+38> anchor=1 mask=0)~~" },
+    { "broken.nought.any.body.by-field",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:IntProperty@48 = 0 at=<Torn+30> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F1:IntProperty@56 = 0 at=<Torn+38> anchor=1 mask=0)~~" },
+    { "broken.nought.any.map-key",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.OfNumber.Key[0]:IntProperty@48 = 0 at=<Torn> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.OfNumber.Value[0]:Int64Property@48 = 0 at=<Torn+8> num=3 anchor=3 stride=24 intra=8)~~" },
+    { "broken.nought.any.map-to-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 3 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Stock.Key[0]:Int64Property@48 = 0 at=<Torn> num=3 anchor=3 stride=32
+    Vault#20 BP_Vault_C.Stock[0].Other:DoubleProperty@0 = 0 at=<Torn+8> mask=0
+    Vault#20 BP_Vault_C.Stock[0].Inner:IntProperty@0 = 0 at=<Torn+10> mask=0)~~" },
+    { "broken.nought.any.map-value",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.ByNumber.Key[0]:Int64Property@48 = 0 at=<Torn> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.ByNumber.Value[0]:IntProperty@48 = 0 at=<Torn+8> num=3 anchor=3 stride=24 intra=8)~~" },
+    { "broken.nought.any.set",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Bag[0]:IntProperty@48 = 0 at=<Torn> num=3 anchor=3 stride=12)~~" },
+    { "broken.nought.any.set-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Parts[0].Other:DoubleProperty@0 = 0 at=<Torn> mask=0
+    Vault#20 BP_Vault_C.Parts[0].Inner:IntProperty@0 = 0 at=<Torn+8> mask=0)~~" },
+    { "broken.nought.bool.array",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.List[0]:BoolProperty@48 = false at=<Torn> num=3 anchor=2 stride=1
+    Vault#20 BP_Vault_C.List[1]:BoolProperty@48 = false at=<Torn+1> num=3 anchor=2 stride=1)~~" },
+    { "broken.nought.bool.array-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Items[0].Part.Inner:BoolProperty@48 = false at=<Torn+10> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:BoolProperty@48 = false at=<Torn+28> num=3 anchor=2 stride=24 intra=16 mask=0)~~" },
+    { "broken.nought.bool.body",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:BoolProperty@48 = false at=<Torn+30> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F1:BoolProperty@56 = false at=<Torn+38> anchor=1 mask=0)~~" },
+    { "broken.nought.bool.body.by-field",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:BoolProperty@48 = false at=<Torn+30> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F1:BoolProperty@56 = false at=<Torn+38> anchor=1 mask=0)~~" },
+    { "broken.nought.bool.map-key",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.OfNumber.Key[0]:BoolProperty@48 = false at=<Torn> num=3 anchor=3 stride=24)~~" },
+    { "broken.nought.bool.map-to-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Stock[0].Inner:BoolProperty@0 = false at=<Torn+10> mask=0)~~" },
+    { "broken.nought.bool.map-value",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.ByNumber.Value[0]:BoolProperty@48 = false at=<Torn+8> num=3 anchor=3 stride=24 intra=8)~~" },
+    { "broken.nought.bool.set",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Bag[0]:BoolProperty@48 = false at=<Torn> num=3 anchor=3 stride=12)~~" },
+    { "broken.nought.bool.set-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Parts[0].Inner:BoolProperty@0 = false at=<Torn+8> mask=0)~~" },
+    { "broken.nought.int32.array",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.List[0]:IntProperty@48 = 0 at=<Torn> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.List[1]:IntProperty@48 = 0 at=<Torn+4> num=3 anchor=2 stride=4)~~" },
+    { "broken.nought.int32.array-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Items[0].Part.Inner:IntProperty@48 = 0 at=<Torn+10> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@48 = 0 at=<Torn+28> num=3 anchor=2 stride=24 intra=16 mask=0)~~" },
+    { "broken.nought.int32.body",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:IntProperty@48 = 0 at=<Torn+30> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F1:IntProperty@56 = 0 at=<Torn+38> anchor=1 mask=0)~~" },
+    { "broken.nought.int32.body.by-field",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:IntProperty@48 = 0 at=<Torn+30> anchor=1 mask=0
+    Torn#20 BP_Torn_C.F1:IntProperty@56 = 0 at=<Torn+38> anchor=1 mask=0)~~" },
+    { "broken.nought.int32.map-key",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.OfNumber.Key[0]:IntProperty@48 = 0 at=<Torn> num=3 anchor=3 stride=24)~~" },
+    { "broken.nought.int32.map-to-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Stock[0].Inner:IntProperty@0 = 0 at=<Torn+10> mask=0)~~" },
+    { "broken.nought.int32.map-value",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.ByNumber.Value[0]:IntProperty@48 = 0 at=<Torn+8> num=3 anchor=3 stride=24 intra=8)~~" },
+    { "broken.nought.int32.set",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Bag[0]:IntProperty@48 = 0 at=<Torn> num=3 anchor=3 stride=12)~~" },
+    { "broken.nought.int32.set-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Parts[0].Inner:IntProperty@0 = 0 at=<Torn+8> mask=0)~~" },
+    { "broken.nought.vector.array",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.List[0]:StructProperty@48 = 0, 0, 0 at=<Torn> num=3 anchor=2 stride=12 width=12
+    Vault#20 BP_Vault_C.List[1]:StructProperty@48 = 0, 0, 0 at=<Torn+C> num=3 anchor=2 stride=12 width=12)~~" },
+    { "broken.nought.vector.array-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 0 in 5 objects of 0 classes)~~" },
+    { "broken.nought.vector.body",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:StructProperty@48 = 0, 0, 0 at=<Torn+30> anchor=1 mask=0 width=12
+    Torn#20 BP_Torn_C.F1:StructProperty@64 = 0, 0, 0 at=<Torn+40> anchor=1 mask=0 width=12)~~" },
+    { "broken.nought.vector.body.by-field",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:StructProperty@48 = 0, 0, 0 at=<Torn+30> anchor=1 mask=0 width=12
+    Torn#20 BP_Torn_C.F1:StructProperty@64 = 0, 0, 0 at=<Torn+40> anchor=1 mask=0 width=12)~~" },
+    { "broken.nought.vector.map-key",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.OfNumber.Key[0]:StructProperty@48 = 0, 0, 0 at=<Torn> num=3 anchor=3 stride=32 width=12)~~" },
+    { "broken.nought.vector.map-to-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 0 in 5 objects of 0 classes)~~" },
+    { "broken.nought.vector.map-value",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.ByNumber.Value[0]:StructProperty@48 = 0, 0, 0 at=<Torn+8> num=3 anchor=3 stride=32 intra=8 width=12)~~" },
+    { "broken.nought.vector.set",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Bag[0]:StructProperty@48 = 0, 0, 0 at=<Torn> num=3 anchor=3 stride=20 width=12)~~" },
+    { "broken.nought.vector.set-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 0 in 5 objects of 0 classes)~~" },
+    { "broken.nought.wide-vector.array",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 2 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.List[0]:StructProperty@48 = 0, 0, 0 at=<Torn> num=3 anchor=2 stride=24 width=24
+    Vault#20 BP_Vault_C.List[1]:StructProperty@48 = 0, 0, 0 at=<Torn+18> num=3 anchor=2 stride=24 width=24)~~" },
+    { "broken.nought.wide-vector.array-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 0 in 5 objects of 0 classes)~~" },
+    { "broken.nought.wide-vector.body",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:StructProperty@48 = 0, 0, 0 at=<Torn+30> anchor=1 mask=0 width=24
+    Torn#20 BP_Torn_C.F1:StructProperty@72 = 0, 0, 0 at=<Torn+48> anchor=1 mask=0 width=24)~~" },
+    { "broken.nought.wide-vector.body.by-field",
+      R"~~(found 2 in 5 objects of 1 classes
+    Torn#20 BP_Torn_C.F0:StructProperty@48 = 0, 0, 0 at=<Torn+30> anchor=1 mask=0 width=24
+    Torn#20 BP_Torn_C.F1:StructProperty@72 = 0, 0, 0 at=<Torn+48> anchor=1 mask=0 width=24)~~" },
+    { "broken.nought.wide-vector.map-key",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.OfNumber.Key[0]:StructProperty@48 = 0, 0, 0 at=<Torn> num=3 anchor=3 stride=40 width=24)~~" },
+    { "broken.nought.wide-vector.map-to-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 0 in 5 objects of 0 classes)~~" },
+    { "broken.nought.wide-vector.map-value",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.ByNumber.Value[0]:StructProperty@48 = 0, 0, 0 at=<Torn+8> num=3 anchor=3 stride=40 intra=8 width=24)~~" },
+    { "broken.nought.wide-vector.set",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 1 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Bag[0]:StructProperty@48 = 0, 0, 0 at=<Torn> num=3 anchor=3 stride=32 width=24)~~" },
+    { "broken.nought.wide-vector.set-of-struct",
+      R"~~(
+  empty: 0
+  negative: 0
+  huge: 0
+  more-than-room: 0
+  no-data: 0
+  gone: 0
+  torn: found 0 in 5 objects of 0 classes)~~" },
     { "broken.optional.int",
       R"~~(found 0 in 5 objects of 0 classes)~~" },
     { "broken.optional.name",
@@ -388,8 +786,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(found 1 in 5 objects of 1 classes
     Maybe#20 BP_Maybe_C.Set:TextProperty@48 = Sword at=<Maybe+30> anchor=1 sentinel=3)~~" },
     { "broken.set-of-struct.empty",
-      R"~~(found 1 in 5 objects of 1 classes
-    Vault#20 BP_Vault_C.Parts[2].Inner:IntProperty@0 = 4242 at=<#1+38> mask=0)~~" },
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "broken.set-of-struct.gone",
       R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "broken.set-of-struct.huge",

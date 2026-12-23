@@ -655,6 +655,52 @@ static void Broken() {
             const std::string s = Found(q);
             return s;
         });
+    // Memory that does not read is no 0.
+    struct Nought { const char* label; DataType dt; const char* text; Kind kind; };
+    const auto nothing = [](uintptr_t) {};
+    const std::vector<Nought> noughts = {
+        { "int32", DataType::Int32, "0", { "IntProperty", 4, nothing, {} } },
+        { "bool", DataType::Bool, "0", { "BoolProperty", 1, nothing, {} } },
+        { "any", DataType::NumericAll, "0", { "IntProperty", 4, nothing, {} } },
+        { "vector", DataType::FVector, "0,0,0", { "StructProperty", 12, nothing, [] { return Triple<float>("Vector"); }, 4 } },
+        { "wide-vector", DataType::FVector, "0,0,0", { "StructProperty", 24, nothing, [] { return Triple<double>("Vector"); }, 8 } },
+    };
+    for (const Nought& n : noughts) for (const char* where : { "array", "array-of-struct", "set", "map-value", "map-key", "set-of-struct", "map-to-struct" })
+        Row(std::string("broken.nought.") + n.label + "." + where, F, [&] {
+            std::string s;
+            int slot = 20;
+            for (const Bad& b : bad) {
+                const Vault v = Keep(n.kind, where, "BP_Vault_C", slot);
+                b.make(v.obj + 0x30, Get(v.obj + 0x30));
+                Search q; q.dt = n.dt; q.text = n.text; q.deep = true;
+                const auto r = Look(q);
+                s += std::string("\n  ") + b.label + ": " + N(static_cast<int64_t>(r.candidates.size()));
+                Slot(slot, 0, 0);
+            }
+            {   // the last of three elements is on a page nobody can read
+                const Vault v = Keep(n.kind, where, "BP_Vault_C", slot);
+                const uintptr_t old = Get(v.obj + 0x30), whole = g_named.lower_bound(old)->second.size, cut = whole / 3 * 2, torn = Edge(0, cut, "Torn");
+                memcpy(B(torn), B(old), cut);
+                Put(v.obj + 0x30, torn);
+                Search q; q.dt = n.dt; q.text = n.text; q.deep = true;
+                s += "\n  torn: " + Found(q);
+            }
+            return s;
+        });
+    for (const Nought& n : noughts) for (const bool batch : { true, false })
+        Row(std::string("broken.nought.") + n.label + (batch ? ".body" : ".body.by-field"), F, [&] {
+            const uintptr_t meta = n.kind.meta ? n.kind.meta() : 0;
+            std::vector<uintptr_t> f;
+            const int32_t step = (n.kind.size + 7) & ~7;
+            for (int i = 0; i < 6; ++i) f.push_back(Leaf(n.kind, ("F" + N(i)).c_str(), 0x30 + i * step, meta));
+            f.push_back(P("OptionalProperty", "Maybe", 0x30 + 6 * step, step + 8, Leaf(n.kind, "Maybe", 0, meta)));
+            const uintptr_t cls = Class("BP_Torn_C", 0x38 + 7 * step, f), obj = Edge(0, 0x30 + static_cast<size_t>(step) * 2, "Torn");
+            Put(obj + Grimoire::OFF_UOBJECT_CLASS, cls);
+            Put<int32_t>(obj + Grimoire::OFF_UOBJECT_NAME, FName("Torn"));
+            Slot(20, obj, 0);
+            Search q; q.dt = n.dt; q.text = n.text; q.batch = batch;
+            return Found(q);
+        });
     // What an optional without a value of its own to say "set" looks like, when it is and when it is not.
     struct Slim { const char* label; const char* prop; int32_t size; DataType dt; std::function<void(uintptr_t)> set, unset; };
     const std::vector<Slim> slim = {
