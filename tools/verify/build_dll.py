@@ -28,6 +28,7 @@ Deliberately does NOT touch `dist/` or bump `build_number.txt`; both are build.p
 behaviours that a verification-only build must not trigger.
 """
 import argparse
+import concurrent.futures as cf
 import pathlib
 import re
 import shutil
@@ -118,6 +119,7 @@ SUMMARY_RES = (re.compile(r"Pass:\s+(\d+)\s+Fail:\s+(\d+)"), re.compile(r"(\d+) 
 # Under ASan: a distinctive exit code (ASan's default 1 is also a one-failure harness exit) and the report text,
 # which is searched for as well because a broad __except filter can swallow a report raised as an exception.
 ASAN_EXIT = 86
+RUN_AT_ONCE = 4
 ASAN_OPTIONS = f"exitcode={ASAN_EXIT}:print_summary=1"
 ASAN_REPORT = "ERROR: AddressSanitizer"
 
@@ -141,6 +143,58 @@ ASAN_TEST_TARGETS = ["utf8_helpers_test", "dll_helpers_test", "grausam_window_te
                      "dll_core_test"]
 
 
+def _run_one(env, t, asan):
+    """Run one *_test and judge it: (the lines to print, whether it passed)."""
+    lines = []
+    exe = BUILD / "dll" / f"{t}.exe"
+    if not exe.is_file():
+        lines.append(f"run: FAIL {t}: {exe} does not exist")
+        return lines, False
+    run_env = dict(env)
+    if asan:
+        deps = subprocess.run(["dumpbin", "/dependents", str(exe)], env=env, capture_output=True,
+                              text=True, errors="replace", shell=True).stdout
+        if "clang_rt.asan" not in deps.lower():
+            lines.append(f"run: FAIL {t}: its import table names no clang_rt.asan runtime -- not instrumented")
+            return lines, False
+        run_env["ASAN_OPTIONS"] = ASAN_OPTIONS
+        # The negative control first: a deliberate heap overflow must be reported, or nothing below is believed.
+        neg_env = dict(run_env, UE5_ASAN_NEGATIVE_CONTROL="1")
+        r = subprocess.run([str(exe)], env=neg_env, capture_output=True, cwd=str(exe.parent))
+        out = (r.stdout + r.stderr).decode("utf-8", "replace")
+        if r.returncode != ASAN_EXIT or "heap-buffer-overflow" not in out:
+            lines.append(f"run: FAIL {t}: the negative control was not reported (rc={r.returncode}) -- ASan is not "
+                  f"live, so a clean run would mean nothing")
+            return lines, False
+        lines.append(f"run: ok   {t}: negative control reported (rc={ASAN_EXIT}, heap-buffer-overflow)")
+    t0 = time.monotonic()
+    r = subprocess.run([str(exe)], env=run_env, capture_output=True, cwd=str(exe.parent))
+    secs = time.monotonic() - t0
+    out = (r.stdout + r.stderr).decode("utf-8", "replace")
+    summ = _summary(out)
+    problems = []
+    if asan and ASAN_REPORT in out:
+        first = next(ln for ln in out.splitlines() if ASAN_REPORT in ln)
+        problems.append(f"ASan report: {first.strip()}")
+    if asan and "asan: on" not in out:
+        problems.append("no 'asan: on' banner")
+    if r.returncode != 0:
+        problems.append(f"exit code {r.returncode}")
+    if summ is None:
+        problems.append("no summary line")
+    elif summ[0] == 0:
+        problems.append("zero checks ran")
+    elif summ[1] != 0:
+        problems.append(f"{summ[1]} failure(s)")
+    label = f"{summ[0]} checks" if summ else "no summary"
+    if problems:
+        lines.append(f"run: FAIL {t}: {label}, {secs:.1f} s -- " + "; ".join(problems))
+        return lines, False
+    else:
+        lines.append(f"run: ok   {t}: {label}, 0 failures, {secs:.1f} s{' (ASan)' if asan else ''}")
+    return lines, True
+
+
 def run_tests(env, targets, asan):
     """Run each built *_test target and judge it. Returns the number of failures."""
     failures = 0
@@ -149,56 +203,11 @@ def run_tests(env, targets, asan):
         # Without this, `--asan --run` with the default target (the DLL) runs nothing and exits 0.
         print("run: FAIL -- no *_test target among --targets, so zero tests ran")
         return 1
-    for t in tests:
-        exe = BUILD / "dll" / f"{t}.exe"
-        if not exe.is_file():
-            print(f"run: FAIL {t}: {exe} does not exist")
-            failures += 1
-            continue
-        run_env = dict(env)
-        if asan:
-            deps = subprocess.run(["dumpbin", "/dependents", str(exe)], env=env, capture_output=True,
-                                  text=True, errors="replace", shell=True).stdout
-            if "clang_rt.asan" not in deps.lower():
-                print(f"run: FAIL {t}: its import table names no clang_rt.asan runtime -- not instrumented")
-                failures += 1
-                continue
-            run_env["ASAN_OPTIONS"] = ASAN_OPTIONS
-            # The negative control first: a deliberate heap overflow must be reported, or nothing below is believed.
-            neg_env = dict(run_env, UE5_ASAN_NEGATIVE_CONTROL="1")
-            r = subprocess.run([str(exe)], env=neg_env, capture_output=True, cwd=str(exe.parent))
-            out = (r.stdout + r.stderr).decode("utf-8", "replace")
-            if r.returncode != ASAN_EXIT or "heap-buffer-overflow" not in out:
-                print(f"run: FAIL {t}: the negative control was not reported (rc={r.returncode}) -- ASan is not "
-                      f"live, so a clean run would mean nothing")
-                failures += 1
-                continue
-            print(f"run: ok   {t}: negative control reported (rc={ASAN_EXIT}, heap-buffer-overflow)")
-        t0 = time.monotonic()
-        r = subprocess.run([str(exe)], env=run_env, capture_output=True, cwd=str(exe.parent))
-        secs = time.monotonic() - t0
-        out = (r.stdout + r.stderr).decode("utf-8", "replace")
-        summ = _summary(out)
-        problems = []
-        if asan and ASAN_REPORT in out:
-            first = next(ln for ln in out.splitlines() if ASAN_REPORT in ln)
-            problems.append(f"ASan report: {first.strip()}")
-        if asan and "asan: on" not in out:
-            problems.append("no 'asan: on' banner")
-        if r.returncode != 0:
-            problems.append(f"exit code {r.returncode}")
-        if summ is None:
-            problems.append("no summary line")
-        elif summ[0] == 0:
-            problems.append("zero checks ran")
-        elif summ[1] != 0:
-            problems.append(f"{summ[1]} failure(s)")
-        label = f"{summ[0]} checks" if summ else "no summary"
-        if problems:
-            print(f"run: FAIL {t}: {label}, {secs:.1f} s -- " + "; ".join(problems))
-            failures += 1
-        else:
-            print(f"run: ok   {t}: {label}, 0 failures, {secs:.1f} s{' (ASan)' if asan else ''}")
+    # A few at once, the longest (listed last) first; what each says is printed together.
+    with cf.ThreadPoolExecutor(max_workers=RUN_AT_ONCE) as pool:
+        for lines, ok in pool.map(lambda t: _run_one(env, t, asan), reversed(tests)):
+            print("\n".join(lines), flush=True)
+            failures += not ok
     return failures
 
 
