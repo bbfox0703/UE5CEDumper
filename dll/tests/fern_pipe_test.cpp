@@ -4506,6 +4506,11 @@ __declspec(noinline) static int Down(int depth, const std::function<void()>& bod
     else body();
     return below;
 }
+// Each step of each family is a function of its own, so a stack of them is that many different places.
+template <int N, int Family> __declspec(noinline) static int Rung(const std::function<void()>& body) {
+    if constexpr (N == 0) { body(); return Family; }
+    else return N + Rung<N - 1, Family>(body);
+}
 // The one place in the game that calls it, so who called is the same function each time.
 __declspec(noinline) static void Dispatch(uintptr_t fn, uintptr_t obj, uint64_t ms, void* params) { Fire(fn, obj, ms, params); }
 #pragma optimize("", on)
@@ -5098,6 +5103,145 @@ static void Rims() {
     check("RIM.36 a scan forgets the names that were read before it", fresh == "Zero2", cached + " " + fresh);
 }
 
+static void Rests() {
+    blk("REST: bounds that must bite, names that change under a recording, and pages by size");
+    Game& g = Play();
+    Client c;
+    auto sid = [](const json& r) { return Get<uint64_t>(r, "/session_id", 0); };
+    auto scan = [&](json a) { return c.Ask("begin_value_scan", a); };
+    auto refine = [&](uint64_t s, json a) { a["session_id"] = s; return c.Ask("refine_value_scan", a); };
+
+    // Each refine keeps some and drops some, so a bound that was not passed on is seen.
+    const uint64_t t = sid(scan({ { "data_type", "FString" }, { "value", "nigh" }, { "scan_type", "Contains" } }));
+    json r = refine(t, { { "scan_type", "StartsWith" }, { "value", "zz" } });
+    check("REST.01 text that no text starts with", Ok(r) && Get(r, "/total", -1) == 0, r.dump());
+    const uint64_t vec = sid(scan({ { "data_type", "FVector" }, { "value", "1,1,1" }, { "value2", "9,9,9" }, { "scan_type", "Between" } }));
+    r = refine(vec, { { "scan_type", "Between" }, { "value", "1,1,1" }, { "value2", "9,9,1" } });
+    check("REST.02 the upper bound of three numbers", vec != 0 && Ok(r) && Get(r, "/total", -1) == 0, r.dump());
+
+    // A slot that looks at bytes too still does in its refine.
+    Put32(g["Hero0"], 0x40, 10);
+    B(g["Hero0"])[0x68] = 5;
+    const json bytes = { { { "value", "5" }, { "data_type", "NumericAll" } }, { { "value", "10" } } };
+    r = c.Ask("begin_group_scan", { { "values", bytes } });
+    const uint64_t gs = sid(r);
+    check("REST.03 a group with a byte in it", Get(r, "/total", -1) >= 1 && Str(r, "/candidates/0/slots/0/field_name") == "Colour", Body(r).dump());
+    r = c.Ask("refine_group_scan", { { "session_id", gs }, { "values", bytes } });
+    check("REST.04 ...refined, it is still there", Get(r, "/total", -1) >= 1 && Str(r, "/candidates/0/slots/0/field_name") == "Colour", Body(r).dump());
+    r = c.Ask("refine_group_scan", { { "session_id", gs }, { "values", { { { "value", "4" }, { "value2", "5" }, { "scan_type", "Between" } }, { { "value", "10" } } } } });
+    check("REST.05 ...by a range", Get(r, "/total", -1) >= 1 && Str(r, "/candidates/0/slots/0/value2") == "5", Body(r).dump());
+    // More fields than a slot keeps: said by the scan, by its refine and by its view.
+    const std::vector<uintptr_t> was = g.all;
+    const auto names = g.at;
+    auto renew = [&] { g.objects.Fill(g.all); Aura::InitWithExtendedLayout(g.objects.Addr(), 24); };
+    static std::vector<std::string> many;
+    std::vector<Prop> defs;
+    for (int i = 0; i < 12; ++i) many.push_back("Many" + std::to_string(i));
+    for (int i = 0; i < 12; ++i) defs.push_back({ "IntProperty", many[i].c_str(), 0x40 + i * 4, 4 });
+    const uintptr_t cMany = g.Add("BP_Many_C", Class("BP_Many_C", g["Actor"], Props(defs), 0x70, g["/Game/Hero"]));
+    const uintptr_t lot = g.Add("Lot", Obj(cMany, "Lot", g["PersistentLevel"]));
+    for (int i = 0; i < 12; ++i) Put32(lot, 0x40 + i * 4, 5150 + i);
+    // A world's class default object, before the world itself.
+    const uintptr_t cdo = Obj(GetP(g["Map"], Grimoire::OFF_UOBJECT_CLASS), "Default__World");
+    g.all.insert(g.all.begin(), cdo);
+    renew();
+    const json lots = { { { "value", "5000" }, { "value2", "6000" }, { "scan_type", "Between" } }, { { "value", "5151" } } };
+    r = c.Ask("begin_group_scan", { { "values", lots }, { "per_slot_cap", 8 } });
+    const uint64_t ls = sid(r);
+    check("REST.06 more fields than a slot keeps", Get(r, "/total", 0) == 1 && Get(r, "/per_slot_cap_hit", false), Body(r).dump());
+    r = c.Ask("query_group_candidates", { { "session_id", ls } });
+    check("REST.07 ...said by the view", Get(r, "/per_slot_cap_hit", false), Body(r).dump());
+    r = c.Ask("refine_group_scan", { { "session_id", ls }, { "values", lots } });
+    check("REST.08 ...and by the refine", Get(r, "/total", 0) == 1 && Get(r, "/per_slot_cap_hit", false), Body(r).dump());
+    r = c.Ask("begin_group_scan", { { "values", lots }, { "per_slot_cap", 100000 } });
+    check("REST.09 the most a slot may keep", Get(r, "/per_slot_cap", 0) == 4096 && !Get(r, "/per_slot_cap_hit", true), Body(r).dump());
+
+    const uintptr_t slot = g.worldSlot;
+    g.worldSlot = 0;
+    r = c.Ask("walk_world");
+    g.worldSlot = slot;
+    check("REST.10 a world looked for among the objects is no class default object", Str(r, "/world_addr") == Hex(g["Map"]) && Str(r, "/world_name") == "Map", Body(r).dump());
+
+    // Each item of a batch by its own limits.
+    auto walked = [](const json& w, const char* field) { return RowOf(w["fields"], "name", field); };
+    r = c.Ask("walk_instance_batch", { { "preview_limit", 1 }, { "items", { { { "addr", Hex(g["Hero0"]) }, { "preview_limit", 2 } }, { { "addr", Hex(g["Hero0"]) } } } } });
+    const json one = c.Ask("walk_instance", { { "addr", Hex(g["Hero0"]) }, { "preview_limit", 2 } });
+    check("REST.11 an item's own preview limit", Len(r, "instances") == 2 && walked(r["instances"][0], "Stats") == walked(one, "Stats") && walked(r["instances"][0], "Stats") != walked(r["instances"][1], "Stats"),
+          walked(r["instances"][0], "Stats").dump() + walked(r["instances"][1], "Stats").dump());
+    check("REST.12 how many commands ran starts again", Ok(c.Ask("reset_diagnostics")) && RowOf(c.Ask("get_diagnostics", { { "limit", 0 } })["commands"], "cmd", "walk_world").empty());
+
+    // The class of a function that is followed takes another name in its place: from then on it is not the one asked for.
+    constexpr uint64_t kMB = 1ull << 20;
+    auto item = [&](const char* fn, const char* cls, int size) { return json{ { "class", cls }, { "func", fn }, { "keys", { json::array({ FName(fn), 0, FName(cls), 0 }) } }, { "parms_size", size } }; };
+    auto start = [&](json trace) { return c.Ask("pe_profile_start", { { "trace", trace } }, 20000); };
+    std::vector<uint8_t> params(2048);
+    r = start({ { "bytes", 32 * kMB }, { "snapshots", { { "bytes", 8 * kMB }, { "funcs", { item("GiveGold", "BP_Hero_C", 20) } } } } });
+    check("REST.20 setup", Get(r, "/trace/names/chosen", 0) == 1, r.dump());
+    Fire(g["GiveGold"], g["Hero0"], 1000, params.data());
+    Put32(g["BP_Hero_C"], Grimoire::OFF_UOBJECT_NAME, FName("BP_Other_C"));
+    Fire(g["GiveGold"], g["Hero0"], 1001, params.data());
+    Put32(g["BP_Hero_C"], Grimoire::OFF_UOBJECT_NAME, FName("BP_Hero_C"));
+    Fire(g["GiveGold"], g["Hero0"], 1002, params.data());
+    r = c.Ask("pe_profile_stop", json::object(), 20000);
+    const int kept = Get(r, "/trace/snap_rings/0/written", -1);
+    check("REST.21 a call under another class's name is not snapped", kept == 4, Body(r).dump());
+    check("REST.22 ...and its row says two were here", Get(RowOf(c.Ask("pe_profile_get")["functions"], "func_name", "GiveGold"), "/reused", false));
+
+    // Pages end by size, and the next begins where the last one ended.
+    const uint16_t sizeWas = *reinterpret_cast<uint16_t*>(B(g["GiveGold"]) + 0xB6);
+    Put16(g["GiveGold"], 0xB6, 2048);
+    r = start({ { "bytes", 32 * kMB }, { "snapshots", { { "bytes", 64 * kMB }, { "per_ring_per_s", 100000 }, { "total_per_s", 100000 }, { "funcs", { item("GiveGold", "BP_Hero_C", 2048) } },
+              { "stacks", { { "depth", 62 }, { "per_ring_per_s", 100000 }, { "total_per_s", 100000 }, { "funcs", { item("Rename", "BP_Hero_C", 32) } } } } } } });
+    check("REST.30 setup", Get(r, "/trace/names/chosen", 0) == 1 && Get(r, "/trace/names/stacks", 0) == 1, r.dump());
+    for (int i = 0; i < 300; ++i) { memcpy(params.data(), &i, 4); Fire(g["GiveGold"], g["Hero0"], 1000 + i, params.data()); }
+    int calls = 0;
+    const auto called = [&](int n) { return [&, n] { for (int i = 0; i < n; ++i) Dispatch(g["Rename"], g["Hero0"], 2000 + calls++, params.data()); }; };
+    Rung<64, 1>(called(1)); Rung<64, 2>(called(1)); Rung<64, 3>(called(3498));
+    r = c.Ask("pe_profile_stop", json::object(), 20000);
+    for (const char* kind : { "params", "stack" }) {
+        uint64_t next = 0, orphans = 0;
+        int pages = 0, rows = 0;
+        size_t most = 0;
+        bool inOrder = true;
+        for (; pages < 40; ++pages) {
+            const json p = c.Ask("pe_snap_get", { { "ring", 0 }, { "kind", kind }, { "from", next }, { "max", 4096 } }, 30000);
+            const size_t n = Len(p, "items");
+            if (!Ok(p) || n == 0) break;
+            most = (std::max)(most, p.dump().size());
+            for (const auto& i : p["items"]) inOrder = inOrder && i.value("index", ~0ull) == next + (&i - &p["items"][0]);
+            rows += static_cast<int>(n);
+            orphans += Get<uint64_t>(p, "/orphans", 99);
+            next = Get<uint64_t>(p, "/next", 0);
+        }
+        const bool stack = std::string(kind) == "stack";
+        check(stack ? "REST.32 who called, a page at a time" : "REST.31 what it was given, a page at a time", pages >= 2 && inOrder && orphans == 0 && rows == (stack ? 3500 : 600) && most < (2u << 20),
+              std::to_string(pages) + " pages, " + std::to_string(rows) + " rows, " + std::to_string(most) + " bytes, orphans " + std::to_string(orphans) + (inOrder ? "" : ", out of order") + " " + r.dump().substr(0, 900));
+    }
+    Put16(g["GiveGold"], 0xB6, sizeWas);
+
+    // Whoever started a recording takes it along; another client that leaves does not.
+    {
+        Client owner(8101), guest(8102);
+        owner.Ask("pe_profile_start", { { "trace", { { "bytes", 32 * kMB } } } }, 20000);
+        guest.Ask("pe_profile_get");
+        guest.Close();
+        Fire(g["Delay"], g["Mover0"], 1000);
+        owner.Ask("pe_profile_stop");
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        check("REST.40 another client left: the recording stays", Get(c.Ask("pe_trace_get"), "/allocated", false) && Get(c.Ask("pe_profile_get"), "/distinct_funcs", 0) == 1);
+        owner.Close();
+        check("REST.41 its own left: it goes", waitFor([&] { return !Get(c.Ask("pe_trace_get"), "/allocated", true); }, 5000) && Get(c.Ask("pe_profile_get"), "/distinct_funcs", -1) == 0);
+    }
+    c.Ask("pe_profile_start", { { "trace", { { "bytes", 32 * kMB } } } }, 20000);
+    Fire(g["Delay"], g["Mover0"], 1000);
+    c.Ask("pe_profile_stop");
+    check("REST.42 a release says it did", Get(c.Ask("pe_trace_release"), "/released", false) && !Get(c.Ask("pe_trace_get"), "/allocated", true));
+
+    g.all = was;
+    g.at = names;
+    renew();
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("fern_pipe_test — the pipe server over real pipes\n");
@@ -5119,7 +5263,7 @@ int main(int argc, char** argv) {
         { "owners", Owners }, { "camera", Camera }, { "watches", Watches }, { "scans", Scans }, { "version", Version },
         { "state", State }, { "features", Features },
         { "objects", Objects }, { "classes", Classes }, { "properties", Properties }, { "memory", Memory }, { "instances", Instances },
-        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "hunts", Hunts }, { "facts", Facts }, { "rolls", Rolls }, { "perks", Perks }, { "rims", Rims }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
+        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "hunts", Hunts }, { "facts", Facts }, { "rolls", Rolls }, { "perks", Perks }, { "rims", Rims }, { "rests", Rests }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
     };
     for (const auto& [name, run] : blocks)
         if (argc < 2 || strcmp(argv[1], name) == 0) run();
