@@ -181,6 +181,25 @@ static std::atomic<uintptr_t> g_shiftedUObjectHeadAt{0};
 uintptr_t ShiftedUObjectHeadSeenAt() { return g_shiftedUObjectHeadAt.load(std::memory_order_relaxed); }
 void ResetShiftedUObjectHead() { g_shiftedUObjectHeadAt.store(0, std::memory_order_relaxed); }
 
+// Does obj->Class->Class->... lead to a UClass, which is its own class? ClassPrivate is at `classOff`.
+static bool LeadsToAClass(uintptr_t obj, int classOff) {
+    static const int kMaxHops = 16;                  // Max class chain depth
+    uintptr_t current = obj;
+    for (int hop = 0; hop < kMaxHops; hop++) {
+        uintptr_t cls = 0;
+        if (!Macht::ReadSafe(current + classOff, cls)) return false;
+        if (!Grimoire::IsUserspacePointer(cls)) return false;
+
+        // UClass terminates: its ClassPrivate points to itself
+        uintptr_t clsCls = 0;
+        if (!Macht::ReadSafe(cls + classOff, clsCls)) return false;
+        if (clsCls == cls) return true;
+
+        current = cls;
+    }
+    return false;
+}
+
 // Cyclic class pointer validation:
 // Reads UObject pointers from chunk[0] and follows the obj->Class chain, with ClassPrivate at `classOff`.
 // Valid UObjects have a chain that terminates at UClass (Class == itself).
@@ -192,7 +211,6 @@ static bool ValidateCyclicClassChainAt(uintptr_t chunk0, int classOff) {
     static const int kScanRange = 20;                // Scan up to 20 slots (early slots may be null)
     static const int kMinTried = 2;                  // Need at least 2 non-null objects to judge
     static const int kMinPass = 2;                   // Minimum passing objects
-    static const int kMaxHops = 16;                  // Max class chain depth
 
     for (int stride : kStrides) {
         int passed = 0;
@@ -204,22 +222,7 @@ static bool ValidateCyclicClassChainAt(uintptr_t chunk0, int classOff) {
             if (!Grimoire::IsUserspacePointer(objPtr)) continue;
             tried++;
 
-            // Follow Class chain: obj->Class->Class->... looking for self-referential UClass
-            uintptr_t current = objPtr;
-            bool valid = false;
-            for (int hop = 0; hop < kMaxHops; hop++) {
-                uintptr_t cls = 0;
-                if (!Macht::ReadSafe(current + classOff, cls)) break;
-                if (!Grimoire::IsUserspacePointer(cls)) break;
-
-                // UClass terminates: its ClassPrivate points to itself
-                uintptr_t clsCls = 0;
-                if (!Macht::ReadSafe(cls + classOff, clsCls)) break;
-                if (clsCls == cls) { valid = true; break; }
-
-                current = cls;
-            }
-            if (valid) passed++;
+            if (LeadsToAClass(objPtr, classOff)) passed++;
 
             // Early exit: already have enough passing objects
             if (passed >= kMinPass) break;
@@ -736,7 +739,9 @@ static int ScoreGObjectsStaticBase(uintptr_t base, int* outStride, int* outObjOf
                     ++scanned;
                     uint32_t nameIdx = 0;
                     if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) continue;
-                    if (IsCleanAsciiName(Serie::GetString(nameIdx))) ++clean;
+                    // [STATIC-ARRAY-NO-OBJECTS-2026-12-23] A small number read as an index has a clean name too, so the
+                    // nodes of any container pass for named objects; only an object has a class that leads to its own.
+                    if (IsCleanAsciiName(Serie::GetString(nameIdx)) && LeadsToAClass(obj, Grimoire::OFF_UOBJECT_CLASS)) ++clean;
                 }
                 // Require a clear majority of clean names plus an absolute floor.
                 if (scanned >= 8 && clean >= 6 && clean * 2 >= scanned && clean > bestClean) {
@@ -4475,6 +4480,11 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
     if (DynOff::bUseFProperty) {
         // FProperty: Probe 4-byte aligned offsets from 0x18 to 0x48 on the first FField
         for (int off = 0x18; off <= 0x48; off += 4) {
+            // [NAME-IN-A-POINTER-HALF-2026-12-23] The upper half of a pointer is a number as small as a name's index, and
+            // now and then the index of the very name looked for.
+            uintptr_t whole = 0, there = 0;
+            if ((off & 4) && Macht::ReadSafe(childProps + off - 4, whole) && Grimoire::IsUserspacePointer(whole)
+                && Macht::ReadSafe(whole, there)) continue;
             uint32_t nameIdx = 0;
             if (!Macht::ReadSafe(childProps + off, nameIdx)) continue;
             if (nameIdx == 0 || nameIdx > 0x00FFFFFF) continue;

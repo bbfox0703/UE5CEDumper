@@ -2265,12 +2265,13 @@ int main(int argc, char** argv) {
     Wipe();
     struct Block { const char* name; void (*run)(); };
     static const Block kBlocks[] = {
-        // These search this program's own data too, where the caches of the core files hold objects once a later block has
-        // filled them, and a container of objects looks like an array of them.
-        { "static", StaticArrays }, { "arrays", Arrays }, { "findobjects", FindObjects },
         { "rows", Rows }, { "sections", Sections }, { "order", Order }, { "hints", Hints }, { "cap", Cap }, { "throttle", Throttle }, { "modules", Modules },
         { "exports", Exports }, { "reports", Reports }, { "host", Host }, { "names", Names }, { "findnames", FindNames },
-        { "encrypted", Encrypted }, { "worlds", Worlds }, { "properties", PropertyLookup },
+        { "encrypted", Encrypted },
+        // The order matters: these and the searches for names above look through this program's own data too. The names the
+        // objects share are a pool there from the first object on, and the caches of the core files hold objects later.
+        { "static", StaticArrays }, { "arrays", Arrays }, { "findobjects", FindObjects },
+        { "worlds", Worlds }, { "properties", PropertyLookup },
         { "engine", Engine }, { "sparse", Sparse }, { "version", Version }, { "everything", Everything }, { "published", Published },
         { "layouts", Layouts }, { "noguid", NoGuid }, { "pointer", PointerThatNames }, { "kept", KeptDefaults }, { "byvector", ByVector },
     };
