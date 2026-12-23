@@ -780,6 +780,20 @@ if(BUILD_DLL_TESTS)
     endif()
     add_dependencies(genau_scan_test genau_module_fixture)
 
+    # ---- ubel_walk_test: what an object's fields are shown as (Ubel.cpp), over reflection data the test lays out ----
+    # #includes Ubel.cpp, for its file-local readers. ubel_walk_rows.h holds the texts, written by the test itself.
+    add_executable(ubel_walk_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/ubel_walk_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET ubel_walk_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(ubel_walk_test PRIVATE /utf-8 /W3 /EHsc /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(ubel_walk_test)
+    target_link_libraries(ubel_walk_test PRIVATE ue5_testcore)
+
     # ---- dunste_fly_test: Fly / Noclip (Dunste.cpp) over a fake world, with a fake game-thread dispatcher --------
     # #includes Dunste.cpp, for the keyboard and the window it asks.
     add_executable(dunste_fly_test

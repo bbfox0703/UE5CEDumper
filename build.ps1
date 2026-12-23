@@ -1341,6 +1341,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # ubel_walk_test #includes Ubel.cpp (the field walk) and compares what it reads out of laid-out objects with the
+    # rows in ubel_walk_rows.h.
+    if (-not (Invoke-CppSelfTest -TargetName "ubel_walk_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # dunste_fly_test compiles Dunste.cpp (Fly / Noclip) against ue5_testcore, the core files built as a library,
     # and drives it over a fake world and a fake game thread.
     if (-not (Invoke-CppSelfTest -TargetName "dunste_fly_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
