@@ -1470,11 +1470,128 @@ static void Subsystems() {
     });
 }
 
+// ── the layout of a container, for the readers that step through one ─────────────────────────────
+
+static std::string Layout(uintptr_t prop) {
+    Line l;
+    MapPairLayout m;
+    l.Int("elemSize", GetArrayInnerElemSize(prop)); l.Int("setStride", GetSetElementStride(prop)); l.Ptr("elemStruct", GetContainerInnerStructAddr(prop));
+    l.Yes("map", GetMapPairLayout(prop, m)); l.Int("key", m.keySize); l.Int("value", m.valueSize); l.Int("valueAt", m.valueOffset); l.Int("stride", m.pairStride);
+    l.Ptr("keyStruct", m.keyStructAddr); l.Ptr("valueStruct", m.valueStructAddr); l.Int("pairStride", GetMapPairStride(prop));
+    return "layout" + l.s;
+}
+
+static void Layouts() {
+    blk("LAYOUT: what a container's elements measure");
+    // The searches step through a container by these; the object's own walk has its own reading of the same property.
+    const auto of = [](const char* inner, int32_t size, uintptr_t a = 0) { return Layout(Prop("ArrayProperty", "It", 0, 16, Prop(inner, "It", 0, size, a))); };
+    for (const char* type : { "FloatProperty", "DoubleProperty", "BoolProperty", "Int16Property", "NameProperty", "ObjectProperty", "WeakObjectProperty", "InterfaceProperty", "StrProperty", "OddProperty" })
+        Row(std::string("layout.array.") + type, FU, [&] { return of(type, 16); });
+    Row("layout.array.struct", FU, [&] { return of("StructProperty", 12, Vec()); });
+    Row("layout.array.struct.no-size", FU, [&] { return of("StructProperty", 0, Vec()); });
+    Row("layout.array.struct.huge", FU, [&] { return of("StructProperty", 65537, Struct("Huge", 65537, 4, {})); });
+    Row("layout.array.struct.65536", FU, [&] { return of("StructProperty", 65536, Struct("Huge", 65536, 4, {})); });
+    Row("layout.array.struct.none", FU, [&] { return of("StructProperty", 0); });
+    Row("layout.array.no-size", FU, [&] { return of("OddProperty", 0); });
+    Row("layout.array.lazy", FU, [&] { return of("LazyObjectProperty", DynOff::bUseFProperty ? 0x18 : 0x1C); });
+    Row("layout.array.lazy.no-size", FU, [&] { return of("LazyObjectProperty", 0); });
+    Row("layout.nothing", FU, [] { return Layout(0); });
+    Row("layout.no-inner", FU, [] { return Layout(Prop("ArrayProperty", "It", 0, 16)); });
+    Row("layout.inner-not-a-property", FU, [] { return Layout(Prop("ArrayProperty", "It", 0, 16, g_hero)); });
+
+    const auto set = [](const char* elem, int32_t size, uintptr_t a = 0) { return Layout(Prop("SetProperty", "It", 0, 80, Prop(elem, "It", 0, size, a))); };
+    Row("layout.set.byte", FU, [&] { return set("ByteProperty", 1); });
+    Row("layout.set.object", FU, [&] { return set("ObjectProperty", 8); });
+    Row("layout.set.struct.align16", FU, [&] { return set("StructProperty", 32, Struct("Quat", 32, 16, {})); });
+
+    const auto map = [](uintptr_t k, uintptr_t v) { return Layout(Prop("MapProperty", "It", 0, 80, k, v)); };
+    const auto p = [](const char* type, int32_t size, uintptr_t a = 0) { return Prop(type, "It", 0, size, a); };
+    Row("layout.map.name-int", FU, [&] { return map(p("NameProperty", 8), p("IntProperty", 4)); });
+    Row("layout.map.name-int.4.21", U, [&] { g_cachedUEVersion = 421; return map(p("NameProperty", 8), p("IntProperty", 4)); });   // an FName was 8-aligned until 4.22
+    Row("layout.map.byte-double", FU, [&] { return map(p("ByteProperty", 1), p("DoubleProperty", 8)); });
+    Row("layout.map.int-struct", FU, [&] { return map(p("IntProperty", 4), p("StructProperty", 12, Vec())); });
+    Row("layout.map.struct-object", FU, [&] { return map(p("StructProperty", 12, Vec()), p("ObjectProperty", 8)); });
+    Row("layout.map.align16-byte", FU, [&] { return map(p("StructProperty", 32, Struct("Quat", 32, 16, {})), p("ByteProperty", 1)); });
+    Row("layout.map.no-value", FU, [&] { return map(p("IntProperty", 4), 0); });
+    Row("layout.map.no-key", FU, [&] { return map(0, p("IntProperty", 4)); });
+    Row("layout.map.value-not-a-property", FU, [&] { return map(p("IntProperty", 4), g_hero); });
+    Row("layout.map.no-size", FU, [&] { return map(p("IntProperty", 4), p("OddProperty", 0)); });
+    Row("layout.map.struct-gone", FU, [&] {
+        const uintptr_t v = Edge(static_cast<size_t>(Base()), 0, "half a property") - Base();
+        const uintptr_t like = p("StructProperty", 12);
+        memcpy(B(v), B(like), static_cast<size_t>(Base()));
+        return map(p("IntProperty", 4), v);
+    });
+}
+
+// ── what the searches find inside a container ─────────────────────────────────────
+
+static void Searches() {
+    blk("SEARCH: a value, an address and an object, each inside a container");
+    struct Kit { uintptr_t obj, numbers, bag, items, sockets, sets, byName; };
+    const auto build = [] {
+        const auto p = [](const char* type, const char* name, int32_t off, int32_t size, uintptr_t a = 0, uintptr_t b = 0) { return Prop(type, name, off, size, a, b); };
+        const uintptr_t bag = Struct("Bag", 8, 4, { p("IntProperty", "Kind", 0, 4), p("IntProperty", "Amount", 4, 4) });
+        const uintptr_t cls = Class("BP_Chest_C", 0x240, {
+            p("ArrayProperty", "Numbers", 0x30, 16, p("IntProperty", "Numbers", 0, 4)),
+            p("ArrayProperty", "Bags", 0x40, 16, p("StructProperty", "Bags", 0, 8, bag)),
+            p("ArrayProperty", "Friends", 0x50, 16, p("ObjectProperty", "Friends", 0, 8, g_heroClass)),
+            p("ArrayProperty", "Seen", 0x60, 16, p("WeakObjectProperty", "Seen", 0, 8, g_heroClass)),
+            p("SetProperty", "Sockets", 0x70, 80, p("IntProperty", "Sockets", 0, 4)),
+            p("SetProperty", "Party", 0xC0, 80, p("ObjectProperty", "Party", 0, 8, g_heroClass)),
+            p("MapProperty", "Prices", 0x110, 80, p("NameProperty", "Prices_Key", 0, 8), p("IntProperty", "Prices", 0, 4)),
+            p("MapProperty", "Owners", 0x160, 80, p("IntProperty", "Owners_Key", 0, 4), p("ObjectProperty", "Owners", 0, 8, g_heroClass)) });
+        Kit k{};
+        k.obj = Obj(cls, "Chest", 0, 0x240);
+        k.numbers = Data(12);  Put(k.numbers + 8, 4242);                                         Head(k.obj + 0x30, k.numbers, 3, 3);
+        k.bag = Data(16);      Put(k.bag + 8 + 4, 4242);                                         Head(k.obj + 0x40, k.bag, 2, 2);
+        const uintptr_t friends = Data(16), seen = Data(16);
+        Put(friends + 8, g_hero);                                                                Head(k.obj + 0x50, friends, 2, 2);
+        Weak(seen + 8, kHero, kHeroSerial);                                                      Head(k.obj + 0x60, seen, 2, 2);
+        k.sockets = Data(3 * 12); Put(k.sockets + 24, 4242);                                     Sparse(k.obj + 0x70, k.sockets, 3, { 1 });
+        const uintptr_t party = Data(3 * 16); Put(party + 32, g_hero);                           Sparse(k.obj + 0xC0, party, 3, { 1 });
+        k.byName = Data(3 * 20); Name(k.byName + 40, "Sword"); Put(k.byName + 48, 4242);         Sparse(k.obj + 0x110, k.byName, 3, { 1 });
+        const uintptr_t owners = Data(3 * 24); Put(owners + 48 + 8, g_hero);                     Sparse(k.obj + 0x160, owners, 3, { 1 });
+        Slot(20, k.obj, 0);
+        return k;
+    };
+    Row("search.value", FU, [&] {
+        build();
+        const int32_t want = 4242;
+        const auto r = Aura::ScanForValue(Radar::DataType::Int32, Radar::ScanType::Exact, reinterpret_cast<const uint8_t*>(&want), nullptr, false, 100,
+                                          Radar::RoundMode::Round, "", false, nullptr, nullptr, false);
+        std::string s = "found " + std::to_string(r.candidates.size());
+        for (const auto& c : r.candidates) {
+            const auto& d = r.descriptors[c.descriptorIdx];
+            s += "\n    " + d.fieldName + ":" + d.fieldType + "@" + std::to_string(d.fieldOffset) + " [" + std::to_string(c.elementIndex) + "] of " + std::to_string(c.containerNum) + " at " + At(c.addr);
+        }
+        return s;
+    });
+    Row("search.object", FU, [&] {
+        build();
+        const auto r = Aura::FindReferencesToUObject(g_hero);
+        std::string s = "found " + std::to_string(r.size());
+        for (const auto& m : r) s += "\n    " + m.fieldName + ":" + m.fieldType + "@" + std::to_string(m.fieldOffset) + " [" + std::to_string(m.elementIndex) + "] of " + m.innerType;
+        return s;
+    });
+    for (const char* what : { "numbers", "bag", "sockets", "map" })
+        Row(std::string("search.address.") + what, FU, [&] {
+            const Kit k = build();
+            const uintptr_t at = what[0] == 'n' ? k.numbers + 8 : what[0] == 'b' ? k.bag + 12 : what[0] == 's' ? k.sockets + 24 : k.byName + 48;
+            std::string s = "found";
+            for (const auto& m : Aura::FindInContainers(at))
+                s += "\n    " + m.ownerName + "." + m.fieldName + ":" + m.fieldType + "@" + std::to_string(m.fieldOffset) + " [" + std::to_string(m.elementIndex) + "] +" + std::to_string(m.intraOffset) +
+                     " of " + std::to_string(m.count) + " x " + std::to_string(m.elementSize) + " " + m.innerType + " " + m.note;
+            return s;
+        });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = {
     { "scalars", Scalars }, { "refs", Refs }, { "strings", Strings }, { "arrays", Arrays }, { "structs", Structs }, { "containers", Containers },
     { "delegates", Delegates }, { "optionals", Optionals },
     { "objects", Objects }, { "gaps", Gaps }, { "previews", Previews }, { "tables", Tables }, { "subsystems", Subsystems },
+    { "layouts", Layouts }, { "searches", Searches },
 };
 
 int main(int argc, char** argv) {
