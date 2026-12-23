@@ -2413,12 +2413,308 @@ static void Measures() {
     });
 }
 
+// ── words ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+static std::string Quoted(const std::string& s) { return "'" + (s.size() > 60 ? s.substr(0, 40) + "...' x" + std::to_string(s.size()) : s + "'"); }
+// A string's text, and whether the value could be read at all: the two must agree on what is missing.
+static std::string Spoken(const char* type, uintptr_t at) {
+    return Quoted(ReadStringPropertyAt(type, at, 0)) + (StringValueReadable(type, at) ? " readable" : " unreadable");
+}
+static void EnumLayout(int nameSize, int valueSize, int stride) {
+    DynOff::UENUM_VALUE_SIZE = valueSize;
+    DynOff::UENUM_PAIR_STRIDE = stride;
+    DynOff::bEnumNamesNewContainer = nameSize != 0;
+}
+static std::string Entries(uintptr_t e) {
+    const auto list = GetEnumEntries(e);
+    std::string s = std::to_string(list.size()) + ":";
+    for (size_t i = 0; i < list.size() && i < 6; ++i) s += " " + list[i].name + "=" + std::to_string(list[i].value);
+    return s;
+}
+static FieldInfo Member(const char* type, const char* name, int32_t off, int32_t size, uint8_t mask = 0) {
+    FieldInfo f{};
+    f.TypeName = type; f.Name = name; f.Offset = off; f.Size = size; f.boolFieldMask = mask;
+    return f;
+}
+
+static void Words() {
+    blk("WORDS: names, strings, texts and enumerators, and where each stops being one");
+    Row("word.name", FU, [] {
+        const uintptr_t p = Data(0x40);
+        Name(p, "Sword"); Name(p + 8, "Sword", 1); Name(p + 16, "Sword", 12); Name(p + 24, "None", 3); Put(p + 32, 5000);
+        std::string s;
+        for (int off = 0; off <= 40; off += 8) s += Quoted(ReadFNameAt(p, off)) + " ";
+        return s + "| of nothing " + Quoted(ReadFNameAt(0, 8));
+    });
+    Row("word.name.edge", FU, [] {   // the number is past the end: the text still reads
+        const uintptr_t p = Edge(0, 4, "edge"), none = Edge(0, 0, "gone");
+        Put(p, FName("Sword"));
+        return Quoted(ReadFNameAt(p, 0)) + " " + Quoted(ReadFNameAt(none, 0));
+    });
+    Row("word.name.preserving", FU, [] {   // UE 4 and 5.0: the number after the display index; 5.1 on: before it
+        DynOff::bCasePreservingName = true;
+        const uintptr_t p = Data(0x40);
+        Put(p, FName("Sword")); Put(p + 4, FName("SWORD")); Put(p + 8, 3);
+        DynOff::FNAME_NUMBER = 8;
+        const std::string s = Quoted(ReadFNameAt(p, 0));
+        Put(p + 4, 5);
+        DynOff::FNAME_NUMBER = 4;
+        return s + " " + Quoted(ReadFNameAt(p, 0));
+    });
+    Row("word.object", FU, [] {
+        const uintptr_t o = Obj(g_heroClass, "Sword");
+        std::string s = Quoted(GetName(o)) + " again " + Quoted(GetName(o));
+        Name(o + Grimoire::OFF_UOBJECT_NAME, "Shield", 4);   // the address is another object's now
+        s += " then " + Quoted(GetName(o)) + " of nothing " + Quoted(GetName(0)) + " gone " + Quoted(GetName(Edge(0, 0, "gone")));
+        Put(o + Grimoire::OFF_UOBJECT_INDEX, 321);
+        return s + " index " + std::to_string(GetIndex(o)) + " of nothing " + std::to_string(GetIndex(0)) + " gone " + std::to_string(GetIndex(Edge(0, 0, "gone")));
+    });
+    Row("word.object.four-byte-names", FU, [] {   // what follows the name is not its number
+        DynOff::FNAME_SIZE_MEASURED = 4; DynOff::bFNameSizeProbed = true;
+        const uintptr_t o = Obj(g_heroClass, "Sword");
+        Put(o + Grimoire::OFF_UOBJECT_NAME + 4, 9);
+        return Quoted(GetName(o));
+    });
+    Row("word.full", FU, [] {
+        const uintptr_t pkg = Obj(Meta("Package"), "Pkg"), map = Obj(Meta("World"), "Map", pkg), level = Obj(Meta("Level"), "Level", map), door = Obj(g_heroClass, "Door", level);
+        const uintptr_t lost = Obj(g_heroClass, "Lost", Edge(0, 0, "gone")), self = Obj(g_heroClass, "Self");
+        const uintptr_t odd = Obj(g_heroClass, "Odd", pkg), inOdd = Obj(g_heroClass, "InOdd", odd);
+        Put(odd + Grimoire::OFF_UOBJECT_NAME, kNoText);
+        Put(self + DynOff::UOBJECT_OUTER, self);
+        std::string s;
+        for (uintptr_t o : { pkg, map, level, door, lost, inOdd, odd, uintptr_t(0) }) s += Quoted(GetFullName(o)) + " ";
+        const std::string loop = GetFullName(self);
+        return s + "loop of " + std::to_string(std::count(loop.begin(), loop.end(), 'S'));
+    });
+    for (const char* type : { "StrProperty", "Utf8StrProperty", "AnsiStrProperty" }) {
+        const std::string t = std::string("word.string.") + type;
+        const int w = type[0] == 'S' ? 2 : 1;
+        Row(t, FU, [=] {
+            const uintptr_t at = Data(0x20), text = Data(0x5000);
+            const auto fill = [&](int n) { for (int i = 0; i < n; ++i) if (w == 2) Put<wchar_t>(text + i * 2, L'a'); else Put<char>(text + i, 'a'); };
+            std::string s;
+            const auto one = [&](const char* what, uintptr_t data, int32_t num) { Head(at, data, num, num); s += std::string(what) + " " + Spoken(type, at) + "\n"; };
+            fill(8300);
+            one("zero", text, 0); one("zero, no data", 0, 0); one("one", text, 1); one("two", text, 2); one("negative", text, -1);
+            one("longest", text, 8192); one("too long", text, 8193); one("no data", 0, 5); one("data gone", Edge(0, 0, "gone"), 5);
+            one("data half gone", Edge(0, 4, "half"), 5); one("data to the last byte", Edge(0, static_cast<size_t>(5) * w, "full"), 5);
+            Put<char>(text + 3 * w, 0); if (w == 2) Put<char>(text + 7, 0);
+            one("ends early", text, 9);
+            return s + "no header " + Spoken(type, Edge(0, 8, "short")) + " of nothing " + Spoken(type, 0);
+        });
+    }
+    Row("word.string.other", FU, [] {
+        const uintptr_t at = Data(0x20), name = Data(8), text = Data(0x20), badText = Data(8);
+        Wide(at, L"Hello"); Name(name, "Sword"); Text(text, L"Press Start"); Put(badText, Edge(0, 0, "gone"));
+        return "as int " + Spoken("IntProperty", at) + ", name " + Spoken("NameProperty", name) + ", name gone " + Spoken("NameProperty", Edge(0, 0, "gone2"))
+             + ", text " + Spoken("TextProperty", text) + ", text null " + Spoken("TextProperty", Data(8)) + ", text's data gone " + Spoken("TextProperty", badText)
+             + ", text gone " + Spoken("TextProperty", Edge(0, 0, "gone3")) + ", wide " + Quoted(ReadFStringAt(at, 0)) + Quoted(ReadFStringAt(at - 8, 8)) + Quoted(ReadFStringAt(0, 8))
+             + ", text " + Quoted(ReadFTextStringAt(text - 8, 8)) + Quoted(ReadFTextStringAt(0, 8));
+    });
+    // Where in a text's data its string may be.
+    Row("word.text.where", FU, [] {
+        std::string s = "inline:";
+        for (int off = 0; off <= 0xA0; off += 4) {
+            const uintptr_t at = Data(8), t = Data(0x140);
+            Put(at, t);
+            Wide(t + off, L"Start");
+            if (ReadFTextStringAt(at, 0) == "Start") { char b[8]; snprintf(b, sizeof b, " %X", off); s += b; }
+        }
+        s += "\nbehind a pointer:";
+        for (int off = 0; off <= 0xA0; off += 8)
+            for (int in = 0; in <= 0x28; in += 8) {
+                const uintptr_t at = Data(8), t = Data(0x140), inner = Data(0x60);
+                Put(at, t);
+                Put(t + off, inner);
+                Narrow(inner + in, "Start");
+                if (ReadFTextStringAt(at, 0) == "Start") { char b[12]; snprintf(b, sizeof b, " %X:%X", off, in); s += b; }
+            }
+        return s;
+    });
+    Row("word.text.first", FU, [] {   // in the data before behind a pointer, and the first of two
+        const uintptr_t at = Data(8), t = Data(0x140), inner = Data(0x40);
+        Put(at, t); Put(t + 8, inner); Wide(inner, L"Pointed"); Wide(t + 0x28, L"Source"); Wide(t + 0x40, L"Later");
+        std::string s = Quoted(ReadFTextStringAt(at, 0));
+        Head(t + 0x28, 0, 0, 0);   // FText::GetEmpty's
+        return s + " " + Quoted(ReadFTextStringAt(at, 0));
+    });
+    Row("word.text.header", FU, [] {
+        const uintptr_t at = Data(8), t = Data(0x100), text = Data(0x5000);
+        Put(at, t);
+        for (int i = 0; i < 8300; ++i) Put<wchar_t>(text + i * 2, L'a');
+        std::string s;
+        const auto one = [&](const char* what, uintptr_t data, int32_t num, int32_t max) { Head(t + 0x28, data, num, max); Put<wchar_t>(text + num * 2 - 2, num > 0 ? 0 : L'a'); s += std::string(what) + " " + Quoted(ReadFTextStringAt(at, 0)) + "\n"; if (num > 0) Put<wchar_t>(text + num * 2 - 2, L'a'); };
+        one("one", text, 1, 1); one("two", text, 2, 2); one("longest", text, 8192, 8192); one("too long", text, 8193, 8193);
+        one("max below num", text, 9, 8); one("much room", text, 9, 9 * 4 + 256); one("too much room", text, 9, 9 * 4 + 257);
+        one("low data", 0xFFFF, 9, 9); one("data gone", Edge(0, 0, "gone"), 9, 9);
+        const uintptr_t narrow = Edge(0, 6, "narrow");
+        memcpy(B(narrow), "Start", 6);
+        one("narrow at the end of memory", narrow, 6, 6);
+        const uintptr_t stray = Data(0x200);
+        Put<wchar_t>(stray, L'H'); Put<wchar_t>(stray + 2, L'i');
+        for (int32_t num : { 3, 17, 18, 40, 200 }) one(("Hi, said to be " + std::to_string(num)).c_str(), stray, num, num);
+        return s;
+    });
+    Row("word.property", FU, [] {
+        std::string s;
+        const auto one = [&](const char* what, uintptr_t p) { std::string n = "x", t = "x"; const bool ok = ResolvePropertyNameType(p, n, t); s += std::string(what) + (ok ? " yes '" : " no '") + n + "' '" + t + "'\n"; };
+        one("one", Prop("IntProperty", "Level", 0, 4)); one("nothing", 0); one("another object", Prop("Package", "Level", 0, 4));
+        one("gone", Edge(0, 0, "gone")); one("a name that is no name", Prop("IntProperty", "\x01\x02", 0, 4)); one("a digit first", Prop("IntProperty", "3D", 0, 4));
+        const uintptr_t blank = Prop("IntProperty", "Blank", 0, 4);
+        Put(blank + (DynOff::bUseFProperty ? static_cast<int>(DynOff::FFIELD_NAME) : Grimoire::OFF_UOBJECT_NAME), kNoText);
+        one("no name", blank);
+        return s;
+    });
+    // An enum's table.
+    Row("word.enum.short", FU, [] {   // its end cannot be read: what was read answers, and is not kept
+        const uintptr_t e = Enum("EColor", { { "EColor::Red", 0 }, { "EColor::Green", 1 }, { "EColor::Blue", 2 } });
+        const uintptr_t t = Get(e + DynOff::UENUM_NAMES), cut = Edge(0, 40, "cut");
+        memcpy(B(cut), B(t), 40);
+        Put(e + DynOff::UENUM_NAMES, cut);
+        const auto value = [&](int v) { return One("EnumProperty", 1, [&](uintptr_t at) { *B(at) = static_cast<uint8_t>(v); }, Prop("ByteProperty", "Under", 0, 1), e); };
+        std::string s = value(1) + "\n" + value(2) + "\n" + Entries(e);
+        s += " warned " + std::to_string(Said("truncated read"));
+        Put(e + DynOff::UENUM_NAMES, t);
+        return s + "\nthen " + value(2) + "\n" + Entries(e);
+    });
+    Row("word.enum.kept", FU, [] {   // read once
+        const uintptr_t e = Color();
+        std::string s = Entries(e);
+        Put(e + DynOff::UENUM_NAMES + 8, 1);
+        return s + " then " + Entries(e) + " of nothing " + Entries(0);
+    });
+    Row("word.enum.none", FU, [] {
+        const uintptr_t e = Enum("ENone", {}), many = Color(), negative = Enum("EOdd", { { "EOdd::A", 0 } });
+        Put(many + DynOff::UENUM_NAMES + 8, 16385); Put(many + DynOff::UENUM_NAMES + 12, 16385);
+        Put(negative + DynOff::UENUM_NAMES + 8, -1);
+        const std::string s = Entries(e) + " " + Entries(many) + " " + Entries(negative);
+        return s + " warned " + std::to_string(Said("truncated read"));
+    });
+    Row("word.enum.byte-values", FU, [] {   // UE 4.11 to 4.14
+        const uintptr_t e = Obj(Meta("Enum"), "EOld"), t = Data(0x80);
+        int i = 0;
+        for (const char* n : { "EOld::A", "EOld::B", "EOld::C" }) { Name(t + i * 12, n, i); *B(t + i * 12 + 8) = static_cast<uint8_t>(i * 100); ++i; }
+        Head(e + DynOff::UENUM_NAMES, t, 3, 3);
+        EnumLayout(0, 1, 12);
+        const std::string s = Entries(e);
+        EnumLayout(0, 8, 0);
+        return s;
+    });
+    for (const int size : { 8, 12 })
+        Row("word.enum.packed." + std::to_string(size), F, [size] {   // UE 5.7 on: the names, then the values
+            DynOff::bCasePreservingName = size == 12;
+            const uintptr_t e = Obj(Meta("Enum"), "ENew"), names = Data(0x80), values = Data(0x80);
+            int i = 0;
+            for (const char* n : { "ENew::A", "ENew::B", "ENew::C" }) { Name(names + i * size, n, i); Put<int64_t>(values + i * 8, i - 1); ++i; }
+            Put(e + DynOff::UENUM_NAMES, names | 1); Put(e + DynOff::UENUM_NAMES + 8, values | 1); Put(e + DynOff::UENUM_NAMES + 16, 3);
+            EnumLayout(1, 8, 0);
+            const std::string s = Entries(e);
+            EnumLayout(0, 8, 0);
+            return s;
+        });
+    Row("word.enum.not-located", FU, [] {
+        const uintptr_t e = Color();
+        DynOff::bUEnumNamesFailed = true;
+        std::string s = Entries(e);
+        s += " warned " + std::to_string(g_warns.size());
+        DynOff::bUEnumNamesFailed = false;
+        DynOff::bUEnumNamesDetected = false;   // and a search for it that was called off says nothing either
+        Tot::RequestPerCommand();
+        s += " | " + Entries(e);
+        s += " warned " + std::to_string(Said("truncated read")) + (DynOff::bUEnumNamesDetected || DynOff::bUEnumNamesFailed ? " decided" : " open");
+        Tot::ResetPerCommand();
+        DynOff::bUEnumNamesDetected = true;
+        return s + " | " + Entries(e);
+    });
+    // A struct's one-line preview.
+    Row("word.preview", FU, [] {
+        const uintptr_t b = Data(0x200);
+        Put(b, 7); Put(b + 4, 1.5f); Name(b + 8, "Sword", 3); Put(b + 16, g_hero); *B(b + 32) = 0x04; Put(b + 40, 2.25);
+        ClassInfo si{};
+        si.Fields = { Member("IntProperty", "I", 0, 4), Member("FloatProperty", "F", 4, 4), Member("NameProperty", "N", 8, 8), Member("ObjectProperty", "O", 16, 8), Member("ClassProperty", "C", 24, 8),
+                      Member("BoolProperty", "B", 32, 1, 4), Member("BoolProperty", "NotB", 32, 1, 8), Member("DoubleProperty", "D", 40, 8), Member("StrProperty", "S", 48, 16), Member("IntProperty", "Wrong", 0, 2),
+                      Member("IntProperty", "Before", -4, 4), Member("IntProperty", "Past", 0x100, 4), Member("NameProperty", "None", 0x60, 8), Member("ObjectProperty", "Small", 16, 4) };
+        std::string s;
+        for (int limit : { -1, 0, 1, 2, 99 }) s += std::to_string(limit) + " " + InterpretStructByLayout(B(b), 0x100, si, limit) + "\n";
+        s += "to the end of I " + InterpretStructByLayout(B(b), 4, si, 99) + ", nothing " + InterpretStructByLayout(nullptr, 4, si, 99) + InterpretStructByLayout(B(b), 0, si, 99) + "\n";
+        Put(b + 0x60, kNoText);
+        si.Fields = { Member("NameProperty", "Odd", 0x60, 8), Member("StrProperty", "S", 48, 16) };
+        s += InterpretStructByLayout(B(b), 0x100, si, 99) + "\n";
+        si.Fields.clear();
+        Put(b + 16, uintptr_t(0));
+        for (int i = 0; i < 30; ++i) si.Fields.push_back(Member("IntProperty", ("I" + std::to_string(i)).c_str(), i * 4, 4));
+        return s + InterpretStructByLayout(B(b), 0x100, si, 99) + "\n" + InterpretStructByLayout(B(b), 0x100, si, 20);
+    });
+    // The size of an element, by what the engine says of it.
+    for (const char* type : { "FloatProperty", "IntProperty", "UInt32Property", "DoubleProperty", "Int64Property", "UInt64Property", "Int16Property", "UInt16Property", "Int8Property", "ByteProperty", "BoolProperty",
+                              "NameProperty", "StrProperty", "Utf8StrProperty", "AnsiStrProperty", "TextProperty", "ObjectProperty", "ClassProperty", "WeakObjectProperty", "LazyObjectProperty", "InterfaceProperty",
+                              "SoftObjectProperty", "DelegateProperty", "EnumProperty", "OddProperty" })
+        Row(std::string("word.size.") + type, FU, [type] {
+            std::string s;
+            for (int32_t says : { -8, 0, 1, 3, 8, 12, 16, 0x1C, 0x28, 65536, 65537 }) {
+                const uintptr_t cls = Class("BP_Thing_C", 0x40, { Prop("ArrayProperty", "It", kAt, 16, Prop(type, "It", 0, says)) }), obj = Obj(cls, "Thing");
+                Head(obj + kAt, Data(8), 1, 1);
+                const auto r = WalkInstance(obj, 0, 1, 1, false);
+                s += (s.empty() ? "" : " ") + std::to_string(says) + ":" + (r.fields.empty() ? std::string("-") : std::to_string(r.fields[0].arrayElemSize));
+            }
+            return s;
+        });
+    // Where a struct property keeps its struct, found by looking.
+    Row("word.struct-slot", FU, [] {
+        std::string s;
+        const bool f = DynOff::bUseFProperty;
+        for (int delta : { 0, 4, -4, 8, -8, 0xC, -0xC, 0x10 }) {
+            Reset(f);
+            const int from = DynOff::FSTRUCTPROP_STRUCT;
+            for (int base : { from + 0x40, from }) {   // a change of family opens the question again
+                const DynOff::FamilyWriteLock lk;
+                DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyAtBase(base), lk);
+            }
+            const uintptr_t in = Struct("Pair", 8, 4, { Prop("IntProperty", "A", 0, 4) }), p = Prop("StructProperty", "It", kAt, 8);
+            Put(p + from + delta, in);
+            const ClassInfo ci = WalkClassEx(Class("BP_Thing_C", 0x40, { p }));
+            s += (s.empty() ? "" : " ") + std::to_string(delta) + ":" + std::to_string(DynOff::FSTRUCTPROP_STRUCT - from) + (ci.Fields.empty() || ci.Fields[0].structType.empty() ? "" : "=" + ci.Fields[0].structType);
+        }
+        return s;
+    });
+    Row("word.kept-classes", FU, [] {
+        size_t e0 = 0, f0 = 0, b0 = 0, e1 = 0, f1 = 0, b1 = 0, parked0 = 0, stopped0 = 0, parked1 = 0, stopped1 = 0;
+        GetClassCacheStats(e0, f0, b0);
+        GetParkedClassWalks(parked0, stopped0);
+        const uintptr_t c = Class("BP_Thing_C", 0x40, { Prop("IntProperty", "A", kAt, 4), Prop("IntProperty", "B", kAt + 4, 4) });
+        WalkClassEx(c); WalkClassEx(c);
+        GetClassCacheStats(e1, f1, b1);
+        GetParkedClassWalks(parked1, stopped1);
+        return "classes +" + std::to_string(e1 - e0) + " fields +" + std::to_string(f1 - f0) + (b1 > b0 ? " more bytes" : " no more bytes") + " parked +" + std::to_string(parked1 - parked0) + " stopped +" + std::to_string(stopped1 - stopped0);
+    });
+    // Names of 12 bytes, everywhere a value is one.
+    const auto twelve = [] { DynOff::bCasePreservingName = true; };
+    const auto put12 = [](uintptr_t at, const char* s, int32_t number) { Put(at, FName(s)); Put(at + 4, number); Put(at + 8, FName(s)); };
+    Row("twelve.name", FU, [=] { twelve(); return One("NameProperty", 12, [=](uintptr_t at) { put12(at, "Sword", 3); }); });
+    Row("twelve.array", FU, [=] { twelve(); return Arr("NameProperty", 12, 3, [=](uintptr_t d) { put12(d, "Sword", 1); put12(d + 12, "Sword", 2); put12(d + 24, "Shield", 0); }); });
+    Row("twelve.map", FU, [=] { twelve(); return One("MapProperty", 0x50, [=](uintptr_t at) {
+        const uintptr_t d = Data(0x80);   // { FName 12, int32 4 } and the two hash words
+        put12(d, "Sword", 1); Put(d + 12, 10); put12(d + 24, "Sword", 2); Put(d + 36, 20);
+        Sparse(at, d, 2);
+    }, Prop("NameProperty", "Key", 0, 12), Prop("IntProperty", "Value", 0, 4)); });
+    Row("twelve.set", FU, [=] { twelve(); return One("SetProperty", 0x50, [=](uintptr_t at) {
+        const uintptr_t d = Data(0x80);
+        put12(d, "Sword", 1); put12(d + 20, "Sword", 2);
+        Sparse(at, d, 2);
+    }, Prop("NameProperty", "It", 0, 12)); });
+    Row("twelve.delegate", FU, [=] { twelve(); return One("DelegateProperty", 20, [=](uintptr_t at) { Weak(at, kHero, kHeroSerial); put12(at + 8, "OnOpen", 2); }); });
+    Row("twelve.soft", FU, [=] { twelve(); return One("SoftObjectProperty", DynOff::bUseFProperty ? 0x30 : 0x30, [=](uintptr_t at) {
+        Weak(at, -1, 0);
+        if (DynOff::bUseFProperty) { put12(at + 8, "/Game/Map", 0); put12(at + 20, "Map", 0); } else put12(at + 0x10, "/Game/Map.Map", 0);
+    }); });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = {
     { "scalars", Scalars }, { "refs", Refs }, { "strings", Strings }, { "arrays", Arrays }, { "structs", Structs }, { "containers", Containers },
     { "delegates", Delegates }, { "optionals", Optionals },
     { "objects", Objects }, { "gaps", Gaps }, { "previews", Previews }, { "tables", Tables }, { "subsystems", Subsystems },
-    { "layouts", Layouts }, { "searches", Searches }, { "pages", Pages }, { "classes", Classes }, { "calls", Calls }, { "snapshots", Snapshots }, { "measures", Measures },
+    { "layouts", Layouts }, { "searches", Searches }, { "pages", Pages }, { "classes", Classes }, { "calls", Calls }, { "snapshots", Snapshots }, { "measures", Measures }, { "words", Words },
 };
 
 int main(int argc, char** argv) {

@@ -3878,6 +3878,27 @@ Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
       R"~~(It:TextProperty@30/24 typed='(empty)' hex='<#1>')~~" },
     { "text.null",
       R"~~(It:TextProperty@30/24 typed='(empty)' hex='0000000000000000')~~" },
+    { "twelve.array",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000003 00000005' count=3 inner='NameProperty' elemSize=12 innerProp=<prop It> data=<#1>
+    el[0] value='Sword_0' hex='080000000100000008000000' raw=8
+    el[1] value='Sword_1' hex='080000000200000008000000' raw=8
+    el[2] value='Shield' hex='090000000000000009000000' raw=9)~~" },
+    { "twelve.delegate",
+      R"~~(It:DelegateProperty@30/20 typed='Hero::OnOpen_1' hex='07000000460000000B000000020000000B000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>)~~" },
+    { "twelve.map",
+      R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='NameProperty' val='IntProperty' keySize=12 valSize=4 mapData=<#1> valAt=12 stride=24
+    pair[0] key='Sword_0' keyHex='0D000000010000000D000000' value='10' valueHex='0A000000'
+    pair[1] key='Sword_1' keyHex='0D000000020000000D000000' value='20' valueHex='14000000')~~" },
+    { "twelve.name",
+      R"~~(It:NameProperty@30/12 typed='Sword_2' hex='0B000000030000000B000000')~~" },
+    { "twelve.set",
+      R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='NameProperty' setElemSize=12 setStride=20 setData=<#1>
+    pair[0] key='Sword_0' keyHex='0B000000010000000B000000'
+    pair[1] key='Sword_1' keyHex='0B000000020000000B000000')~~" },
+    { "twelve.soft",
+      R"~~(It:SoftObjectProperty@30/48 typed='/Game/Map.Map' hex='FFFFFFFF000000000400000000000000040000000B000000000000000B000000...' str='/Game/Map.Map')~~" },
+    { "twelve.soft [U]",
+      R"~~(It:SoftObjectProperty@30/48 typed='/Game/Map.Map' hex='FFFFFFFF0000000000000000000000000B000000000000000B00000000000000...' str='/Game/Map.Map')~~" },
     { "verse.VCellProperty",
       R"~~(It:VCellProperty@30/8 typed='(Verse: VCellProperty)' hex='000000000000ABCD')~~" },
     { "verse.VCellProperty.gone",
@@ -3894,5 +3915,190 @@ Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
       R"~~(It:VerseStringProperty@30/8 typed='(Verse: VerseStringProperty)' hex='000000000000ABCD')~~" },
     { "verse.VerseStringProperty.gone",
       R"~~(It:VerseStringProperty@30/8 typed='(VerseStringProperty — unreadable at +0x30, not read)')~~" },
+    { "word.enum.byte-values",
+      R"~~(3: EOld::A=0 EOld::B_0=100 EOld::C_1=200)~~" },
+    { "word.enum.kept",
+      R"~~(3: EColor::Red=0 EColor::Green=1 EColor::MAX=255 then 3: EColor::Red=0 EColor::Green=1 EColor::MAX=255 of nothing 0:)~~" },
+    { "word.enum.none",
+      R"~~(0: 0: 0: warned 0)~~" },
+    { "word.enum.not-located",
+      R"~~(0: warned 0 | 0: warned 0 open | 3: EColor::Red=0 EColor::Green=1 EColor::MAX=255)~~" },
+    { "word.enum.packed.12",
+      R"~~(3: ENew::A=-1 ENew::B_0=0 ENew::C_1=1)~~" },
+    { "word.enum.packed.8",
+      R"~~(3: ENew::A=-1 ENew::B_0=0 ENew::C_1=1)~~" },
+    { "word.enum.short",
+      R"~~(It:EnumProperty@30/1 typed='EColor::Green' hex='01' enum=1 enumName='EColor::Green' enumAt=<EColor>
+It:EnumProperty@30/1 typed='2' hex='02' enum=2 enumAt=<EColor>
+0: warned 3
+then It:EnumProperty@30/1 typed='EColor::Blue' hex='02' enum=2 enumName='EColor::Blue' enumAt=<EColor>
+    entry EColor::Red=0
+    entry EColor::Green=1
+    entry EColor::Blue=2
+3: EColor::Red=0 EColor::Green=1 EColor::Blue=2)~~" },
+    { "word.full",
+      R"~~('/Pkg' '/Pkg/Map' '/Pkg/Map.Level' '/Pkg/Map/Level.Door' '/Lost' '/InOdd' '' '' loop of 64)~~" },
+    { "word.kept-classes",
+      R"~~(classes +1 fields +2 more bytes parked +0 stopped +0)~~" },
+    { "word.name",
+      R"~~('Sword' 'Sword_0' 'Sword_11' 'None_2' '' 'None' | of nothing '')~~" },
+    { "word.name.edge",
+      R"~~('Sword' '')~~" },
+    { "word.name.preserving",
+      R"~~('Sword_2' 'Sword_4')~~" },
+    { "word.object",
+      R"~~('Sword' again 'Sword' then 'Shield_3' of nothing '' gone '' index 321 of nothing -1 gone -1)~~" },
+    { "word.object.four-byte-names",
+      R"~~('Sword')~~" },
+    { "word.preview",
+      R"~~(-1 
+0 
+1 {I=7, ...}
+2 {I=7, F=1.5, ...}
+99 {I=7, F=1.5, N=Sword_2, O=Hero, C=null, B=true, NotB=false, D=2.25, Wrong=7, None=None, Small=Hero}
+to the end of I {I=7, Wrong=7}, nothing 
+{Odd=None}
+{I0=7, I1=1069547520, I2=8, I3=3, I4=0, I5=0, I6=0, I7=0, I8=4, I9=0, I10=0, I11=1073872896, I12=0, I13=0, I14=0, I15=0, I16=0, I17=0, I18=0, I19=0}
+{I0=7, I1=1069547520, I2=8, I3=3, I4=0, I5=0, I6=0, I7=0, I8=4, I9=0, I10=0, I11=1073872896, I12=0, I13=0, I14=0, I15=0, I16=0, I17=0, I18=0, I19=0})~~" },
+    { "word.property",
+      R"~~(one yes 'Level' 'IntProperty'
+nothing no '' ''
+another object no '' 'Package'
+gone no '' 'Unknown'
+a name that is no name no '' 'IntProperty'
+a digit first yes '3D' 'IntProperty'
+no name no '' 'IntProperty'
+)~~" },
+    { "word.property [U]",
+      R"~~(one yes 'Level' 'IntProperty'
+nothing no '' ''
+another object no '' 'Package'
+gone no '' ''
+a name that is no name no '' 'IntProperty'
+a digit first yes '3D' 'IntProperty'
+no name no '' 'IntProperty'
+)~~" },
+    { "word.size.AnsiStrProperty",
+      R"~~(-8:16 0:16 1:16 3:16 8:16 12:16 16:16 28:16 40:16 65536:16 65537:16)~~" },
+    { "word.size.BoolProperty",
+      R"~~(-8:1 0:1 1:1 3:1 8:1 12:1 16:1 28:1 40:1 65536:1 65537:1)~~" },
+    { "word.size.ByteProperty",
+      R"~~(-8:1 0:1 1:1 3:1 8:1 12:1 16:1 28:1 40:1 65536:1 65537:1)~~" },
+    { "word.size.ClassProperty",
+      R"~~(-8:8 0:8 1:8 3:8 8:8 12:8 16:8 28:8 40:8 65536:8 65537:8)~~" },
+    { "word.size.DelegateProperty",
+      R"~~(-8:0 0:0 1:1 3:3 8:8 12:12 16:16 28:28 40:40 65536:65536 65537:0)~~" },
+    { "word.size.DoubleProperty",
+      R"~~(-8:8 0:8 1:8 3:8 8:8 12:8 16:8 28:8 40:8 65536:8 65537:8)~~" },
+    { "word.size.EnumProperty",
+      R"~~(-8:0 0:0 1:1 3:3 8:8 12:12 16:16 28:28 40:40 65536:65536 65537:0)~~" },
+    { "word.size.FloatProperty",
+      R"~~(-8:4 0:4 1:4 3:4 8:4 12:4 16:4 28:4 40:4 65536:4 65537:4)~~" },
+    { "word.size.Int16Property",
+      R"~~(-8:2 0:2 1:2 3:2 8:2 12:2 16:2 28:2 40:2 65536:2 65537:2)~~" },
+    { "word.size.Int64Property",
+      R"~~(-8:8 0:8 1:8 3:8 8:8 12:8 16:8 28:8 40:8 65536:8 65537:8)~~" },
+    { "word.size.Int8Property",
+      R"~~(-8:1 0:1 1:1 3:1 8:1 12:1 16:1 28:1 40:1 65536:1 65537:1)~~" },
+    { "word.size.IntProperty",
+      R"~~(-8:4 0:4 1:4 3:4 8:4 12:4 16:4 28:4 40:4 65536:4 65537:4)~~" },
+    { "word.size.InterfaceProperty",
+      R"~~(-8:16 0:16 1:16 3:16 8:16 12:16 16:16 28:16 40:16 65536:16 65537:16)~~" },
+    { "word.size.LazyObjectProperty",
+      R"~~(-8:24 0:24 1:24 3:24 8:24 12:24 16:24 28:28 40:28 65536:28 65537:28)~~" },
+    { "word.size.LazyObjectProperty [U]",
+      R"~~(-8:28 0:28 1:28 3:28 8:28 12:28 16:28 28:28 40:28 65536:28 65537:28)~~" },
+    { "word.size.NameProperty",
+      R"~~(-8:8 0:8 1:8 3:8 8:8 12:8 16:8 28:8 40:8 65536:8 65537:8)~~" },
+    { "word.size.ObjectProperty",
+      R"~~(-8:8 0:8 1:8 3:8 8:8 12:8 16:8 28:8 40:8 65536:8 65537:8)~~" },
+    { "word.size.OddProperty",
+      R"~~(-8:0 0:0 1:1 3:3 8:8 12:12 16:16 28:28 40:40 65536:65536 65537:0)~~" },
+    { "word.size.SoftObjectProperty",
+      R"~~(-8:0 0:0 1:1 3:3 8:8 12:12 16:16 28:28 40:40 65536:65536 65537:0)~~" },
+    { "word.size.StrProperty",
+      R"~~(-8:16 0:16 1:16 3:16 8:16 12:16 16:16 28:16 40:16 65536:16 65537:16)~~" },
+    { "word.size.TextProperty",
+      R"~~(-8:0 0:0 1:1 3:3 8:8 12:12 16:16 28:28 40:40 65536:65536 65537:0)~~" },
+    { "word.size.UInt16Property",
+      R"~~(-8:2 0:2 1:2 3:2 8:2 12:2 16:2 28:2 40:2 65536:2 65537:2)~~" },
+    { "word.size.UInt32Property",
+      R"~~(-8:4 0:4 1:4 3:4 8:4 12:4 16:4 28:4 40:4 65536:4 65537:4)~~" },
+    { "word.size.UInt64Property",
+      R"~~(-8:8 0:8 1:8 3:8 8:8 12:8 16:8 28:8 40:8 65536:8 65537:8)~~" },
+    { "word.size.Utf8StrProperty",
+      R"~~(-8:16 0:16 1:16 3:16 8:16 12:16 16:16 28:16 40:16 65536:16 65537:16)~~" },
+    { "word.size.WeakObjectProperty",
+      R"~~(-8:8 0:8 1:8 3:8 8:8 12:8 16:8 28:8 40:8 65536:8 65537:8)~~" },
+    { "word.string.AnsiStrProperty",
+      R"~~(zero '' readable
+zero, no data '' readable
+one '' readable
+two 'a' readable
+negative '' unreadable
+longest 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...' x8191 readable
+too long '' unreadable
+no data '' unreadable
+data gone '' unreadable
+data half gone '' unreadable
+data to the last byte '' readable
+ends early 'aaa' readable
+no header '' unreadable of nothing '' unreadable)~~" },
+    { "word.string.StrProperty",
+      R"~~(zero '' readable
+zero, no data '' readable
+one '' readable
+two 'a' readable
+negative '' unreadable
+longest 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...' x8191 readable
+too long '' unreadable
+no data '' unreadable
+data gone '' unreadable
+data half gone '' unreadable
+data to the last byte '' readable
+ends early 'aaa' readable
+no header '' unreadable of nothing '' unreadable)~~" },
+    { "word.string.Utf8StrProperty",
+      R"~~(zero '' readable
+zero, no data '' readable
+one '' readable
+two 'a' readable
+negative '' unreadable
+longest 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...' x8191 readable
+too long '' unreadable
+no data '' unreadable
+data gone '' unreadable
+data half gone '' unreadable
+data to the last byte '' readable
+ends early 'aaa' readable
+no header '' unreadable of nothing '' unreadable)~~" },
+    { "word.string.other",
+      R"~~(as int '' unreadable, name '' readable, name gone '' unreadable, text '' readable, text null '' readable, text's data gone '' unreadable, text gone '' unreadable, wide 'Hello''Hello''', text 'Press Start''')~~" },
+    { "word.struct-slot",
+      R"~~(0:0=Pair 4:4=Pair -4:-4=Pair 8:8=Pair -8:-8=Pair 12:12=Pair -12:-12=Pair 16:0)~~" },
+    { "word.struct-slot [U]",
+      R"~~(0:0=Pair 4:0 -4:0 8:0 -8:0 12:0 -12:0 16:0)~~" },
+    { "word.text.first",
+      R"~~('Source' 'Later')~~" },
+    { "word.text.header",
+      R"~~(one ''
+two 'a'
+longest 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...' x8191
+too long ''
+max below num ''
+much room 'aaaaaaaa'
+too much room ''
+low data ''
+data gone ''
+narrow at the end of memory 'Start'
+Hi, said to be 3 'Hi'
+Hi, said to be 17 'Hi'
+Hi, said to be 18 ''
+Hi, said to be 40 ''
+Hi, said to be 200 ''
+)~~" },
+    { "word.text.where",
+      R"~~(inline: 8 10 18 20 28 30 38 40 48 50 58 60 68 70 78 80 88 90
+behind a pointer: 8:0 8:8 8:10 8:18 10:0 10:8 10:10 10:18 18:0 18:8 18:10 18:18 20:0 20:8 20:10 20:18 28:0 28:8 28:10 28:18 30:0 30:8 30:10 30:18 38:0 38:8 38:10 38:18 40:0 40:8 40:10 40:18 48:0 48:8 48:10 48:18 50:0 50:8 50:10 50:18 58:0 58:8 58:10 58:18 60:0 60:8 60:10 60:18 68:0 68:8 68:10 68:18 70:0 70:8 70:10 70:18 78:0 78:8 78:10 78:18 80:0 80:8 80:10 80:18 88:0 88:8 88:10 88:18 90:0 90:8 90:10 90:18)~~" },
     { "-", "" },
 };
