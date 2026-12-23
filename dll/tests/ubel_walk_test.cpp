@@ -2364,6 +2364,78 @@ static void Words() {
         Head(t + 0x28, 0, 0, 0);   // FText::GetEmpty's
         return s + " " + Quoted(ReadFTextStringAt(at, 0));
     });
+    // [FTEXT-DISPLAYED-2026-12-23] The text a history DISPLAYS, in the layouts the engine sources declare: a vtable is any
+    // address inside a loaded module.
+    const auto kVt = [] { return reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) + 0x1000; };
+    const auto counted = [](const wchar_t* s) { const uintptr_t b = Data(0x18); Put(b, 1); Wide(b + 8, s); return b; };   // FRefCountedDisplayString, 5.4 on
+    const auto shared = [](const wchar_t* s) { const uintptr_t b = Data(0x10); Wide(b, s); return b; };                   // TSharedPtr<FString>, up to 5.3
+    const auto read = [](uintptr_t t) { const uintptr_t at = Data(8); Put(at, t); return Quoted(ReadFTextStringAt(at, 0)); };
+    Row("word.text.translated", FU, [=] {   // the translation, not the source beside it
+        std::string s;
+        const uintptr_t v56 = Data(0x38); Put(v56, kVt()); Put(v56 + 8, 1); Wide(v56 + 0x20, L"SAVE"); Put(v56 + 0x30, counted(L"Speichern"));
+        s += "5.6 " + read(v56);
+        const uintptr_t v55 = Data(0x30); Put(v55, kVt()); Put(v55 + 8, 1); Wide(v55 + 0x18, L"SAVE"); Put(v55 + 0x28, counted(L"Speichern"));
+        s += " 5.5 " + read(v55);
+        const uintptr_t v50 = Data(0x38); Put(v50, kVt()); Wide(v50 + 0x18, L"SAVE"); Put(v50 + 0x28, shared(L"Speichern"));
+        s += " 5.0 " + read(v50);
+        const uintptr_t v4 = Data(0x38); Put(v4, kVt()); Put(v4 + 8, shared(L"Speichern")); Put(v4 + 0x18, kVt()); Wide(v4 + 0x28, L"SAVE");
+        s += " 4.27 " + read(v4);
+        Put(v56 + 0x30, uintptr_t(0)); Put(v4 + 8, uintptr_t(0));
+        s += " untranslated " + read(v56) + read(v4);
+        Put(v56 + 0x30, Edge(0, 0, "gone"));
+        Put(v55 + 0x20, 0ull); Put(v55 + 0x18, 0ull);
+        return s + " gone " + read(v56) + " no source " + read(v55);
+    });
+    Row("word.text.formatted", FU, [=] {   // what follows a formatted text's string is its pattern, not a translation
+        const uintptr_t t = Data(0x48), fmt = Data(0x40), patternText = Data(0x38);
+        Put(patternText, kVt()); Put(patternText + 8, 1); Wide(patternText + 0x20, L"{0} left");
+        Put(fmt, 1); Put(fmt + 8, patternText); Put(fmt + 0x10, 18); Put(fmt + 0x14, 18); Wide(fmt + 0x18, L"{0} left");
+        Put(t, kVt()); Put(t + 8, 1); Wide(t + 0x18, L"3 left"); Put(t + 0x28, fmt);
+        std::string s = read(t);
+        Put<int32_t>(t + 0x18 + 12, 7 * 4 + 4096);   // FText::Format reserves room for its arguments
+        return s + " with room " + read(t);
+    });
+    Row("word.text.generated.4", FU, [=] {   // UE4 keeps the shown text AFTER the history: a zone or a currency code comes first
+        const auto lock = [](uintptr_t at) { Put(at, ~0ull); Put(at + 8, -1); Put(at + 12, 0); };
+        std::string s;
+        const uintptr_t date = Data(0x90); Put(date, kVt()); Put(date + 0x18, kVt()); Wide(date + 0x38, L"Asia/Tokyo"); Wide(date + 0x58, L"1 May"); lock(date + 0x68);
+        s += "date " + read(date);
+        const uintptr_t cost = Data(0xD0); Put(cost, kVt()); Put(cost + 0x18, kVt()); Wide(cost + 0x88, L"USD"); Wide(cost + 0x98, L"$5.00"); lock(cost + 0xA8);
+        s += " cost " + read(cost);
+        Put(cost + 8, shared(L"5,00 $"));
+        return s + " persisted " + read(cost);
+    });
+    Row("word.text.table", FU, [=] {   // a string table entry's text, not its key
+        std::string s;
+        const auto entry = [&](const wchar_t* source, uintptr_t display) { const uintptr_t e = Data(0x40); Put(e, Data(8)); Put(e + 8, Data(8)); Wide(e + 0x10, source); Put(e + 0x20, display); return e; };
+        for (const int at : { 0x18, 0x10 }) {   // 5.6; 5.0 to 5.5
+            const uintptr_t t = Data(at + 0x10), ref = Data(0x60);
+            Put(t, kVt()); Put(t + 8, 1); Put(t + at, ref); Put(t + at + 8, Data(0x18));
+            Put(ref + 0x20, entry(L"Attack", 0)); Put(ref + 0x30, at == 0x18 ? counted(L"Angriff") : shared(L"Angriff"));
+            s += (at == 0x18 ? "5.6 " : " 5.0 ") + read(t);
+            Put(ref + 0x30, uintptr_t(0));
+            s += " not asked for yet " + read(t);
+        }
+        const uintptr_t late = Data(0x28), ref = Data(0x60);   // 4.22 to 4.27
+        Put(late, kVt()); Put(late + 8, kVt()); Put(late + 0x18, ref); Wide(ref + 0x20, L"MENU_ATTACK"); Put(ref + 0x30, entry(L"Attack", shared(L"Angriff")));
+        s += " 4.27 " + read(late);
+        for (const int at : { 0x38, 0x30 }) {   // 4.19 to 4.21; 4.18
+            const uintptr_t t = Data(0x70);
+            Put(t, kVt()); Put(t + 8, kVt()); Wide(t + 0x20, L"MENU_ATTACK"); Put(t + at, entry(L"Attack", at == 0x38 ? shared(L"Angriff") : 0));
+            s += (at == 0x38 ? " 4.21 " : " 4.18 ") + read(t);
+            Put(t + at, uintptr_t(0));
+            s += " unloaded " + read(t);
+        }
+        return s;
+    });
+    Row("word.text.neighbour", FU, [=] {   // [FTEXT-NEIGHBOR-GARBAGE] the next object in the heap is not this text's
+        const uintptr_t t = Data(0x100);
+        Put(t, kVt()); Put(t + 8, 1); Put(t + 0x40, kVt()); Wide(t + 0x60, L"The next text");
+        std::string s = "empty " + read(t);
+        const uintptr_t own = Data(0x100), pointers = Data(0x20);
+        Put(own, kVt()); Put(own + 8, 1); Put(pointers, kVt()); Head(own + 0x80, pointers, 8, 8);
+        return s + " a pointer's bytes " + read(own);
+    });
     Row("word.text.header", FU, [] {
         const uintptr_t at = Data(8), t = Data(0x100), text = Data(0x5000);
         Put(at, t);
@@ -2371,7 +2443,7 @@ static void Words() {
         std::string s;
         const auto one = [&](const char* what, uintptr_t data, int32_t num, int32_t max) { Head(t + 0x28, data, num, max); Put<wchar_t>(text + num * 2 - 2, num > 0 ? 0 : L'a'); s += std::string(what) + " " + Quoted(ReadFTextStringAt(at, 0)) + "\n"; if (num > 0) Put<wchar_t>(text + num * 2 - 2, L'a'); };
         one("one", text, 1, 1); one("two", text, 2, 2); one("longest", text, 8192, 8192); one("too long", text, 8193, 8193);
-        one("max below num", text, 9, 8); one("much room", text, 9, 9 * 4 + 256); one("too much room", text, 9, 9 * 4 + 257);
+        one("max below num", text, 9, 8); one("much room", text, 9, 9 * 4 + 4096); one("too much room", text, 9, 9 * 4 + 4097);
         one("low data", 0xFFFF, 9, 9); one("data gone", Edge(0, 0, "gone"), 9, 9);
         const uintptr_t narrow = Edge(0, 6, "narrow");
         memcpy(B(narrow), "Start", 6);
