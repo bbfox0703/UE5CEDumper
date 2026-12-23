@@ -4846,6 +4846,7 @@ struct CachedStructField {
     std::string nestedTypeName;      // StructProperty: struct type name
 };
 
+static constexpr int32_t kMaxFixedSubFields = 64;   // of one fixed array, in the sub-fields each element of a list repeats
 static std::unordered_map<uintptr_t, std::vector<CachedStructField>> s_structFieldCache;
 
 static const std::vector<CachedStructField>& GetCachedStructFields(uintptr_t structAddr) {
@@ -4870,11 +4871,12 @@ static const std::vector<CachedStructField>& GetCachedStructFields(uintptr_t str
     std::vector<CachedStructField> cached;
     cached.reserve(ci.Fields.size());
 
-    for (const auto& fi : ci.Fields) {
+    for (const FieldPlace& pl : FieldPlaces(ci, kMaxFixedSubFields)) {
+        const FieldInfo& fi = *pl.field;
         CachedStructField cf;
-        cf.name     = fi.Name;
+        cf.name     = pl.Name();
         cf.typeName = fi.TypeName;
-        cf.offset   = fi.Offset;
+        cf.offset   = pl.offset;
 
         // fi.Size is FPROPERTY_ELEMSIZE read RAW, which this file
         // documents (ValidateArrayElemSize, ReadPointerArrayElements,
@@ -6334,6 +6336,22 @@ static int32_t AppendSubsystemMapRow(uintptr_t instanceAddr, uintptr_t classAddr
 // 129.7000 -> "129.7"), falling back to %g only for truly huge/tiny values
 // where a wall of digits would be worse.
 
+// The rows of one fixed array's values become its one row, which is its first value and holds them all, "[0]" onwards.
+static void FoldFixedArrays(std::vector<LiveFieldValue>& rows) {
+    if (std::none_of(rows.begin(), rows.end(), [](const LiveFieldValue& r) { return r.fixedIndex >= 0; })) return;
+    std::vector<LiveFieldValue> folded;
+    folded.reserve(rows.size());
+    for (LiveFieldValue& row : rows) {
+        if (row.fixedIndex < 0) { folded.push_back(std::move(row)); continue; }
+        if (row.fixedIndex == 0) folded.push_back(row);
+        LiveFieldValue& array = folded.back();
+        row.name += "[" + std::to_string(row.fixedIndex) + "]";
+        row.fixedCount = 1;
+        array.fixedElements.push_back(std::move(row));
+    }
+    rows = std::move(folded);
+}
+
 InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int32_t arrayLimit, int32_t previewLimit, bool fillGaps) {
     // Clamp arrayLimit to sane range [1, 16384]
     if (arrayLimit < 1) arrayLimit = 1;
@@ -6499,7 +6517,11 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
     int nObj = 0, nStruct = 0, nArray = 0, nScalar = 0;
     auto loopStart = std::chrono::steady_clock::now();
 
-    for (const auto& fi : ci.Fields) {
+    // Each value of a fixed array is read as a property of its own; FoldFixedArrays makes one row of them again.
+    for (const FieldPlace& pl : FieldPlaces(ci, arrayLimit)) {
+        FieldInfo moved;
+        if (pl.Past()) { moved = *pl.field; moved.Offset = pl.offset; }
+        const FieldInfo& fi = pl.Past() ? moved : *pl.field;
         auto fieldStart = std::chrono::steady_clock::now();
 
         // RAII timer guard: fires on scope exit (including `continue`)
@@ -6533,6 +6555,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         fv.typeName = fi.TypeName;
         fv.offset   = fi.Offset;
         fv.size     = fi.Size;
+        fv.fixedIndex = pl.index;
+        fv.fixedCount = pl.count;
 
         // Handle WeakObjectProperty: FWeakObjectPtr { int32 ObjectIndex, int32 SerialNumber }
         if (fi.TypeName == "WeakObjectProperty") {
@@ -8863,6 +8887,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
 
         result.fields.push_back(std::move(fv));
     }
+    FoldFixedArrays(result.fields);
 
     // [LW-SUBSYSTEM-COLLECTION] An owner's subsystem map, which no property declares: a Locate path through it builds
     // a container crumb that must find this row. Its bytes are known, so Guess? must not read them as guesses.
@@ -8906,8 +8931,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         //
         // ⛔ THIS USES ComputeClassHoles, NOT A LOCAL LOOP OVER result.fields.
         // A static C-array `UPROPERTY Type Foo[N]` renders as ONE LiveFieldValue
-        // of ONE ELEMENT (WalkInstance never expands ArrayDim), so intervals built
-        // from the rendered sizes leave elements 1..N-1 unclaimed and Guess?
+        // whose size is ONE ELEMENT's, so intervals built from the rendered sizes leave elements 1..N-1 unclaimed and Guess?
         // invents a phantom row over each, on top of a real, reflected array. The
         // helper counts Offset + Size * ArrayDim; one implementation of the idea,
         // not two.
@@ -9312,7 +9336,7 @@ static int32_t ProbeRowMapOffset(uintptr_t dataTableAddr, const ClassInfo& ci) {
     // range empty and silently mark the offset free.
     auto claimedByReflected = [&ci](int32_t off) {
         for (const auto& fi : ci.Fields) {
-            const int32_t sz = fi.Size > 0 ? fi.Size : 1;
+            const int32_t sz = fi.Size > 0 ? fi.Size * FixedCount(fi, ci.PropertiesSize) : 1;
             if (off >= fi.Offset && off < fi.Offset + sz) return true;
         }
         return false;

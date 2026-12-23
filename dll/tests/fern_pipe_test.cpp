@@ -2689,11 +2689,11 @@ static void Instances() {
     const json stats = RowOf(r["fields"], "name", "Stats");
     check("INST.06a a fixed array says how many it has, and holds a row for each", Len(r, "fields") == 2 && stats.value("type", "") == "IntProperty" && stats.value("value", "") == "10"
           && stats.value("size", 0) == 4 && stats.value("fixed_count", 0) == 3 && Len(stats, "fixed_elements") == 3 && !Has(stats, "count")
-          && stats["fixed_elements"][2] == json({ { "name", "[2]" }, { "type", "IntProperty" }, { "offset", 0x48 }, { "size", 4 }, { "hex", "1E000000" }, { "value", "30" } })
+          && stats["fixed_elements"][2] == json({ { "name", "Stats[2]" }, { "type", "IntProperty" }, { "offset", 0x48 }, { "size", 4 }, { "hex", "1E000000" }, { "value", "30" } })
           && !Has(RowOf(r["fields"], "name", "Last"), "fixed_count"), Body(r).dump());
     r = c.Ask("walk_instance", { { "addr", Hex(shelf) }, { "lean", true }, { "array_limit", 2 } });
     check("INST.06b in the short form too, as many as were asked for", RowOf(r["fields"], "name", "Stats").value("fixed_count", 0) == 3
-          && RowOf(r["fields"], "name", "Stats")["fixed_elements"] == json::array({ { { "name", "[0]" }, { "type", "IntProperty" }, { "offset", 0x40 }, { "size", 4 } }, { { "name", "[1]" }, { "type", "IntProperty" }, { "offset", 0x44 }, { "size", 4 } } }), Body(r).dump());
+          && RowOf(r["fields"], "name", "Stats")["fixed_elements"] == json::array({ { { "name", "Stats[0]" }, { "type", "IntProperty" }, { "offset", 0x40 }, { "size", 4 } }, { { "name", "Stats[1]" }, { "type", "IntProperty" }, { "offset", 0x44 }, { "size", 4 } } }), Body(r).dump());
 
     const json lean = Body(c.Ask("walk_instance", { { "addr", h0 }, { "lean", true } }));
     bool subset = Len(lean, "fields") == 11 && !Has(lean, "name") && !Has(lean, "props_size");

@@ -1794,6 +1794,13 @@ static json RelatedStopsJson(const Aura::RelatedObjectsStats& stops) {
 
 static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
     json fj;
+    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] A row for each of a fixed array's values. In a lean reply too: an export writes them.
+    if (fv.fixedCount > 1) {
+        fj["fixed_count"] = fv.fixedCount;
+        json values = json::array();
+        for (const auto& e : fv.fixedElements) values.push_back(SerializeField(e, lean));
+        fj["fixed_elements"] = std::move(values);
+    }
     fj["name"]   = fv.name;
     fj["type"]   = fv.typeName;
     fj["offset"] = fv.offset;

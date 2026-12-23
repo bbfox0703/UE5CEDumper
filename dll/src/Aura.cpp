@@ -3044,6 +3044,7 @@ struct ContainerCacheEntry {
     std::string   keyLeafType;       // scalar-keyed maps
     std::string   valueLeafType;     // scalar-valued maps
     int32_t       setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    bool          pastFirst = false;    // in a fixed array's value past its first (Ubel::FieldPlace)
 };
 
 static std::unordered_map<uintptr_t, std::vector<ContainerCacheEntry>> s_classContainerCache;
@@ -3059,7 +3060,8 @@ static void CollectContainersRecursive(
     const std::string& namePrefix,
     std::vector<ContainerCacheEntry>& out,
     int depth,
-    int32_t gateAbs = -1)   // [A2-TOPTIONAL-STRUCT-DESCENT] enclosing struct optional's bIsSet, ABSOLUTE; -1 = none
+    int32_t gateAbs = -1,   // [A2-TOPTIONAL-STRUCT-DESCENT] enclosing struct optional's bIsSet, ABSOLUTE; -1 = none
+    bool pastFirst = false)
 {
     // Reasonable cap: most UE games nest at most 1–2 levels (UObject →
     // FStruct → TArray). Depth 3 covers struct-of-struct-of-struct.
@@ -3067,13 +3069,16 @@ static void CollectContainersRecursive(
     if (depth > kMaxDepth) return;
 
     const ClassInfo& ci = Ubel::WalkClassEx(structAddr);
-    for (const auto& f : ci.Fields) {
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        const bool past = pastFirst || pl.Past();
+        if (past && out.size() >= static_cast<size_t>(Ubel::kMaxPastFirst)) continue;
         if (!f.Address) continue;
 
         std::string fullName = namePrefix.empty()
-            ? f.Name
-            : (namePrefix + "." + f.Name);
-        int32_t absOffset = baseOffset + f.Offset;
+            ? pl.Name()
+            : (namePrefix + "." + pl.Name());
+        int32_t absOffset = baseOffset + pl.offset;
         // [A2-TOPTIONAL-STRUCT-DESCENT] Inside a struct optional every entry carries its bIsSet, relative to the entry.
         const int32_t underGate = (gateAbs >= 0) ? gateAbs - absOffset : -1;
 
@@ -3084,6 +3089,7 @@ static void CollectContainersRecursive(
             if (f.innerType == "StructProperty")
                 e.elemStruct = Ubel::GetContainerInnerStructAddr(f.Address);
             e.setFlagOffset = underGate;
+            e.pastFirst = past;
             out.push_back(std::move(e));
         }
         else if (f.TypeName == "SetProperty") {
@@ -3093,6 +3099,7 @@ static void CollectContainersRecursive(
             if (f.elemType == "StructProperty")
                 e.elemStruct = Ubel::GetContainerInnerStructAddr(f.Address);
             e.setFlagOffset = underGate;
+            e.pastFirst = past;
             out.push_back(std::move(e));
         }
         else if (f.TypeName == "MapProperty") {
@@ -3109,6 +3116,7 @@ static void CollectContainersRecursive(
             e.keyLeafType   = f.keyType;
             e.valueLeafType = f.valueType;
             e.setFlagOffset = underGate;
+            e.pastFirst = past;
             out.push_back(std::move(e));
         }
         else if (f.TypeName == "StructProperty") {
@@ -3119,7 +3127,7 @@ static void CollectContainersRecursive(
             if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
                 CollectContainersRecursive(innerStruct, absOffset, fullName,
-                                           out, depth + 1, gateAbs);
+                                           out, depth + 1, gateAbs, past);
             }
         }
         else if (f.TypeName == "OptionalProperty"
@@ -3136,7 +3144,7 @@ static void CollectContainersRecursive(
                 && Macht::ReadSafe(ol.innerProp + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
                 CollectContainersRecursive(innerStruct, absOffset, fullName,
-                                           out, depth + 1, absOffset + ol.innerSize);
+                                           out, depth + 1, absOffset + ol.innerSize, past);
             }
         }
     }
@@ -3188,6 +3196,8 @@ static const std::vector<ContainerCacheEntry>& GetClassContainers(uintptr_t cls)
 
     CollectContainersRecursive(cls, /*baseOffset*/ 0, /*namePrefix*/ "",
                                entries, /*depth*/ 0);
+    // Last, so a walk that counts the elements it visits reaches every other container first.
+    std::stable_partition(entries.begin(), entries.end(), [](const ContainerCacheEntry& e) { return !e.pastFirst; });
 
     if (g_beforeFamilyCachePublishForTest) g_beforeFamilyCachePublishForTest("ClassContainers");
     std::lock_guard<std::mutex> lk(s_classContainerMutex);
@@ -3234,6 +3244,7 @@ struct ContainerLeaf {
     Radar::LeafAnchor  anchor;      // container identity at scan time (see Radar.h)
     int                depth;       // recursion depth at which this leaf was emitted (>= 1)
     bool               inOptional = false;  // its outermost container is a member of a struct optional
+    bool               pastFirst = false;   // below its element, in a fixed array's value past its first
 };
 using ContainerLeafVisitor = std::function<void(const ContainerLeaf&)>;
 
@@ -3267,6 +3278,7 @@ static bool IsScalarLeafType(const std::string& t) {
 // which it is. It is passed whole rather than as a `slotBase` to recompute from,
 // because this helper already threads two interchangeable `uintptr_t` bases (`base`,
 // `elemBaseAddr`) and a third would be a coin-flip at every call site.
+static constexpr int32_t kMaxPastFirstLeaves = 1024;
 static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
                                    const std::string& arrayPath, int32_t elemIndex,
                                    uintptr_t elemStructAddr, uintptr_t elemBaseAddr,
@@ -3274,23 +3286,30 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
                                    const Radar::LeafAnchor& anchor,
                                    int depth, int structDepth,
                                    const ContainerLeafVisitor& visit,
-                                   bool inOptional = false) {
+                                   bool inOptional = false,
+                                   bool pastFirst = false, int32_t* pastLeft = nullptr) {
     constexpr int kMaxStructDepth = 4;
     if (structDepth > kMaxStructDepth || !structAddr) return;
     const ClassInfo& ci = Ubel::WalkClassEx(structAddr);
-    for (const auto& f : ci.Fields) {
-        std::string leafName = namePrefix.empty() ? f.Name : (namePrefix + "." + f.Name);
+    int32_t left = kMaxPastFirstLeaves;   // for all of this element, whatever struct they are in
+    if (!pastLeft) pastLeft = &left;
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        const bool past = pastFirst || pl.Past();
+        if (past && *pastLeft <= 0) continue;
+        std::string leafName = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
         if (IsScalarLeafType(f.TypeName)) {
             ContainerLeaf lf{ arrayPath, elemIndex, elemStructAddr, elemBaseAddr,
-                              leafName, base + f.Offset, f.TypeName, f.Size, f.boolFieldMask,
-                              kind, anchor, depth, inOptional };
+                              leafName, base + pl.offset, f.TypeName, f.Size, f.boolFieldMask,
+                              kind, anchor, depth, inOptional, past };
+            if (past) --*pastLeft;
             visit(lf);
         } else if (f.TypeName == "StructProperty" && f.Address) {
             uintptr_t nested = 0;
             if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested)
-                EmitStructDirectLeaves(nested, base + f.Offset, arrayPath, elemIndex,
+                EmitStructDirectLeaves(nested, base + pl.offset, arrayPath, elemIndex,
                                        elemStructAddr, elemBaseAddr, leafName, kind, anchor,
-                                       depth, structDepth + 1, visit, inOptional);
+                                       depth, structDepth + 1, visit, inOptional, past, pastLeft);
         }
     }
 }
@@ -4013,6 +4032,10 @@ struct ClassReferenceMeta {
             && weakLikeArrays.empty() && objectMaps.empty()
             && objectSets.empty();
     }
+    size_t size() const {
+        return directPointers.size() + weakLikePointers.size() + objectArrays.size() + interfaceArrays.size()
+            + weakLikeArrays.size() + objectMaps.size() + objectSets.size();
+    }
 };
 
 static bool IsWeakLikeProp(const std::string& tn) {
@@ -4035,19 +4058,23 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                                      const std::string& namePrefix,
                                      ClassReferenceMeta& out,
                                      int depth,
-                                     int32_t gateAbs = -1)   // [A2-TOPTIONAL-STRUCT-DESCENT] as CollectContainersRecursive
+                                     int32_t gateAbs = -1,   // [A2-TOPTIONAL-STRUCT-DESCENT] as CollectContainersRecursive
+                                     bool pastFirst = false)
 {
     constexpr int kMaxDepth = 3;
     if (depth > kMaxDepth) return;
 
     const ClassInfo& ci = Ubel::WalkClassEx(structAddr);
-    for (const auto& f : ci.Fields) {
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        const bool past = pastFirst || pl.Past();
+        if (past && out.size() >= static_cast<size_t>(Ubel::kMaxPastFirst)) continue;
         if (!f.Address) continue;
 
         std::string fullName = namePrefix.empty()
-            ? f.Name
-            : (namePrefix + "." + f.Name);
-        int32_t absOffset = baseOffset + f.Offset;
+            ? pl.Name()
+            : (namePrefix + "." + pl.Name());
+        int32_t absOffset = baseOffset + pl.offset;
         // [A2-TOPTIONAL-STRUCT-DESCENT] Inside a struct optional every entry carries its bIsSet, relative to the entry.
         const int32_t underGate = (gateAbs >= 0) ? gateAbs - absOffset : -1;
 
@@ -4212,7 +4239,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
             if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
                 CollectRefMetaRecursive(innerStruct, absOffset, fullName,
-                                         out, depth + 1, gateAbs);
+                                         out, depth + 1, gateAbs, past);
             }
         }
         else if (f.TypeName == "OptionalProperty"
@@ -4228,7 +4255,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                 && Macht::ReadSafe(ol.innerProp + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
                 CollectRefMetaRecursive(innerStruct, absOffset, fullName,
-                                         out, depth + 1, absOffset + ol.innerSize);
+                                         out, depth + 1, absOffset + ol.innerSize, past);
             }
         }
     }
@@ -8206,6 +8233,11 @@ ValueScanResult ScanForValue(
     // allocations and intentionally NOT followed — the by-address deep scan
     // (FindInContainersDeep) covers those. Direct-struct nesting inside the
     // element IS followed (depth-capped).
+    bool fieldCapHit = false;
+    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] The places past a fixed array's first value are counted apart, against a limit
+    // of their own: a long array must not take the room of the fields after it.
+    constexpr size_t kMaxPastFirst = static_cast<size_t>(Ubel::kMaxPastFirst);
+    size_t pastCount = 0;
     auto collectStructArrayInner = [&](auto& self,
                                        uintptr_t innerStructAddr,
                                        int32_t   arrayFieldOffset,
@@ -8213,11 +8245,14 @@ ValueScanResult ScanForValue(
                                        int32_t   elemRelOffset,
                                        const std::string& namePrefix,
                                        std::vector<ScanField>& out,
-                                       int depth) -> void {
+                                       int depth, bool pastFirst) -> void {
         constexpr int kMaxStructDepth = 4;   // direct-struct nesting inside the element
         if (depth > kMaxStructDepth || !innerStructAddr) return;
         const ClassInfo& ci = Ubel::WalkClassEx(innerStructAddr);
-        for (const auto& f : ci.Fields) {
+        for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+            const FieldInfo& f = *pl.field;
+            const bool past = pastFirst || pl.Past();
+            if (past && pastCount >= kMaxPastFirst) { fieldCapHit = true; continue; }
             bool accepted = false;
             for (const auto& t : acceptedTypes) {
                 if (f.TypeName == t) { accepted = true; break; }
@@ -8226,14 +8261,15 @@ ValueScanResult ScanForValue(
                 ScanField sf;
                 sf.offset           = arrayFieldOffset;        // TArray header within the object
                 sf.size             = f.Size;
-                sf.name             = namePrefix + "." + f.Name;
+                sf.name             = namePrefix + "." + pl.Name();
                 sf.typeName         = f.TypeName;
                 sf.boolFieldMask    = f.boolFieldMask;
                 sf.container        = ScanContainer::StructArrayInner;
                 sf.elemStride       = elemStride;
-                sf.structInnerOffset = elemRelOffset + f.Offset;
+                sf.structInnerOffset = elemRelOffset + pl.offset;
                 sf.elemTypeName     = f.TypeName;              // descriptor type + multiResolve
                 out.push_back(std::move(sf));
+                if (past) ++pastCount;
                 continue;
             }
             // Direct sub-struct: recurse, accumulating the element-relative offset.
@@ -8241,7 +8277,7 @@ ValueScanResult ScanForValue(
                 uintptr_t nested = 0;
                 if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
                     self(self, nested, arrayFieldOffset, elemStride,
-                         elemRelOffset + f.Offset, namePrefix + "." + f.Name, out, depth + 1);
+                         elemRelOffset + pl.offset, namePrefix + "." + pl.Name(), out, depth + 1, past);
                 }
             }
         }
@@ -8261,17 +8297,16 @@ ValueScanResult ScanForValue(
     //     Mirrors kMaxSchemaLeavesPerClass, which its sibling pairs with the same
     //     path-scoped guard for exactly this reason.
     constexpr size_t kMaxScanFieldsPerClass = 4000;
-    bool fieldCapHit = false;
     auto expandFields = [&](auto& self,
                             uintptr_t structAddr,
                             int32_t   baseOffset,
                             const std::string& namePrefix,
                             std::vector<ScanField>& out,
                             std::unordered_set<uintptr_t>& visited,
-                            int depth) -> void {
+                            int depth, bool pastFirst) -> void {
         constexpr int kMaxDepth = 4;
         if (depth > kMaxDepth) return;
-        if (out.size() >= kMaxScanFieldsPerClass) { fieldCapHit = true; return; }
+        if (!pastFirst && out.size() - pastCount >= kMaxScanFieldsPerClass) { fieldCapHit = true; return; }
         // Cycle guard along the CURRENT path only — RAII so every early return
         // below unwinds it. A plain insert-without-erase would also refuse a struct
         // met again on an unrelated branch (no cycle), dropping its fields.
@@ -8284,8 +8319,7 @@ ValueScanResult ScanForValue(
         // the WalkClassEx pass). The extra metadata reads we don't use
         // are cheap relative to the GObjects walk itself.
         const ClassInfo& ci = Ubel::WalkClassEx(structAddr);
-        for (const auto& f : ci.Fields) {
-            if (out.size() >= kMaxScanFieldsPerClass) { fieldCapHit = true; break; }
+        const auto emitPlace = [&](const Ubel::FieldPlace& pl, const FieldInfo& f, bool past) {
             // Leaf-type match: emit a ScanField at the cumulative offset.
             bool accepted = false;
             for (const auto& t : acceptedTypes) {
@@ -8314,14 +8348,14 @@ ValueScanResult ScanForValue(
 
             if (accepted) {
                 ScanField sf;
-                sf.offset        = baseOffset + f.Offset;
+                sf.offset        = baseOffset + pl.offset;
                 sf.size          = f.Size;
-                sf.name          = namePrefix.empty() ? f.Name : (namePrefix + "." + f.Name);
+                sf.name          = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
                 sf.typeName      = f.TypeName;
                 sf.boolFieldMask = f.boolFieldMask;
                 sf.vectorWidth   = vecWidth;
                 out.push_back(std::move(sf));
-                continue;
+                return;
             }
 
             // TArray<T> container scan. When the inner
@@ -8367,10 +8401,10 @@ ValueScanResult ScanForValue(
                     // can't iterate safely.
                     if (stride > 0) {
                         ScanField sf;
-                        sf.offset        = baseOffset + f.Offset;
+                        sf.offset        = baseOffset + pl.offset;
                         sf.size          = f.Size;
                         sf.name          = namePrefix.empty()
-                            ? f.Name : (namePrefix + "." + f.Name);
+                            ? pl.Name() : (namePrefix + "." + pl.Name());
                         sf.typeName      = "ArrayProperty";
                         sf.boolFieldMask = 0xFF;
                         sf.container     = ScanContainer::Array;
@@ -8378,7 +8412,7 @@ ValueScanResult ScanForValue(
                         sf.elemTypeName  = f.innerType;
                         sf.vectorWidth   = arrVecWidth;
                         out.push_back(std::move(sf));
-                        continue;
+                        return;
                     }
                 }
 
@@ -8391,13 +8425,13 @@ ValueScanResult ScanForValue(
                     int32_t   stride      = Ubel::GetArrayInnerElemSize(f.Address);
                     if (innerStruct && stride > 0) {
                         std::string arrName = namePrefix.empty()
-                            ? f.Name : (namePrefix + "." + f.Name);
+                            ? pl.Name() : (namePrefix + "." + pl.Name());
                         // "[]" placeholder marks where the element index goes at
                         // display time → "SaveSlotList[3].GP" (FieldDisplayName).
                         collectStructArrayInner(collectStructArrayInner, innerStruct,
-                                                baseOffset + f.Offset, stride,
-                                                /*elemRelOffset*/ 0, arrName + "[]", out, /*depth*/ 0);
-                        continue;
+                                                baseOffset + pl.offset, stride,
+                                                /*elemRelOffset*/ 0, arrName + "[]", out, /*depth*/ 0, past);
+                        return;
                     }
                 }
             }
@@ -8433,14 +8467,14 @@ ValueScanResult ScanForValue(
                     // includes the trailing bIsSet byte plus padding.
                     int32_t optVecWidth = 0;
                     if (!acceptedStructNames.empty()) {
-                        if (!Radar::IsSupportedVectorWidth(innerSize)) continue;  // refuse
+                        if (!Radar::IsSupportedVectorWidth(innerSize)) return;  // refuse
                         optVecWidth = innerSize;
                     }
                     ScanField sf;
-                    sf.offset        = baseOffset + f.Offset;   // value at field+0
+                    sf.offset        = baseOffset + pl.offset;   // value at field+0
                     sf.size          = f.Size;
                     sf.name          = namePrefix.empty()
-                        ? f.Name : (namePrefix + "." + f.Name);
+                        ? pl.Name() : (namePrefix + "." + pl.Name());
                     sf.typeName      = f.innerType;             // read as the inner leaf type
                     sf.boolFieldMask = 0xFF;                    // optionals never bitfield-pack
                     // [A2-TOPTIONAL-VALUESCAN] The optional's RESOLVED layout, not "bigger than T means a trailing
@@ -8451,12 +8485,12 @@ ValueScanResult ScanForValue(
                     int32_t gateOffset = -1;
                     Ubel::OptionalUnsetSentinel gateSentinel = Ubel::OptionalUnsetSentinel::None;
                     if (!Ubel::V1cOptionalGate(ol.layout, f.innerType, ol.innerSize, gateOffset, gateSentinel))
-                        continue;
+                        return;
                     sf.optionalFlagOffset = gateOffset;
                     sf.optionalSentinel   = gateSentinel;
                     sf.vectorWidth   = optVecWidth;
                     out.push_back(std::move(sf));
-                    continue;
+                    return;
                 }
             }
 
@@ -8482,10 +8516,10 @@ ValueScanResult ScanForValue(
                 }
                 if (stride > 0) {
                     ScanField sf;
-                    sf.offset        = baseOffset + f.Offset;
+                    sf.offset        = baseOffset + pl.offset;
                     sf.size          = f.Size;
                     sf.name          = namePrefix.empty()
-                        ? f.Name : (namePrefix + "." + f.Name);
+                        ? pl.Name() : (namePrefix + "." + pl.Name());
                     sf.typeName      = "SetProperty";
                     sf.boolFieldMask = 0xFF;
                     sf.container     = ScanContainer::Set;
@@ -8495,7 +8529,7 @@ ValueScanResult ScanForValue(
                     out.push_back(std::move(sf));
                     // fall through is unnecessary; a SetProperty is never
                     // also a leaf/array/struct, so continue.
-                    continue;
+                    return;
                 }
             }
 
@@ -8516,14 +8550,14 @@ ValueScanResult ScanForValue(
                     Ubel::MapPairLayout layout;
                     if (Ubel::GetMapPairLayout(f.Address, layout) && layout.pairStride > 0) {
                         const std::string base = namePrefix.empty()
-                            ? f.Name : (namePrefix + "." + f.Name);
+                            ? pl.Name() : (namePrefix + "." + pl.Name());
                         // A TMap half's vector width is that half's own size
                         // from the pair layout — the pair stride spans both
                         // halves plus the sparse-array bookkeeping.
                         const bool vecScan = !acceptedStructNames.empty();
                         if (keyOk && (!vecScan || Radar::IsSupportedVectorWidth(layout.keySize))) {
                             ScanField sf;
-                            sf.offset        = baseOffset + f.Offset;
+                            sf.offset        = baseOffset + pl.offset;
                             sf.size          = f.Size;
                             sf.name          = base + ".Key";
                             sf.typeName      = "MapProperty";
@@ -8537,7 +8571,7 @@ ValueScanResult ScanForValue(
                         }
                         if (valOk && (!vecScan || Radar::IsSupportedVectorWidth(layout.valueSize))) {
                             ScanField sf;
-                            sf.offset        = baseOffset + f.Offset;
+                            sf.offset        = baseOffset + pl.offset;
                             sf.size          = f.Size;
                             sf.name          = base + ".Value";
                             sf.typeName      = "MapProperty";
@@ -8549,7 +8583,7 @@ ValueScanResult ScanForValue(
                             sf.vectorWidth   = vecScan ? layout.valueSize : 0;
                             out.push_back(std::move(sf));
                         }
-                        continue;
+                        return;
                     }
                 }
             }
@@ -8573,10 +8607,22 @@ ValueScanResult ScanForValue(
                 uintptr_t nested = 0;
                 if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
                     std::string childPrefix = namePrefix.empty()
-                        ? f.Name : (namePrefix + "." + f.Name);
-                    self(self, nested, baseOffset + f.Offset, childPrefix, out, visited, depth + 1);
+                        ? pl.Name() : (namePrefix + "." + pl.Name());
+                    self(self, nested, baseOffset + pl.offset, childPrefix, out, visited, depth + 1, past);
                 }
             }
+        };
+        for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+            const bool past = pastFirst || pl.Past();
+            if (past ? pastCount >= kMaxPastFirst : out.size() - pastCount >= kMaxScanFieldsPerClass) {
+                fieldCapHit = true;
+                if (past) continue;
+                break;
+            }
+            if (pl.count > Ubel::kMaxFixedPlaces) fieldCapHit = true;
+            const size_t had = out.size(), hadPast = pastCount;
+            emitPlace(pl, *pl.field, past);
+            if (past) pastCount = hadPast + (out.size() - had);   // those a struct below counted are among them
         }
     };
 
@@ -8602,8 +8648,9 @@ ValueScanResult ScanForValue(
 
         std::unordered_set<uintptr_t> visited;
         fieldCapHit = false;
+        pastCount = 0;
         expandFields(expandFields, classAddr, /*baseOffset=*/0,
-                     /*namePrefix=*/"", sci.fields, visited, /*depth=*/0);
+                     /*namePrefix=*/"", sci.fields, visited, /*depth=*/0, /*pastFirst=*/false);
         // Never truncate silently. A missing leaf is indistinguishable from a
         // value that is not there -- the scan simply reports no match.
         sci.fieldCapHit = fieldCapHit;
@@ -10017,6 +10064,8 @@ bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
     return !outOfTime && visited <= lim.maxTotalElems;
 }
 
+static constexpr int kMaxStructLeafFields = 512;   // per object, defensive
+
 // Capture the inner numeric leaves of the object's PLAIN (non-container)
 // StructProperty members — the case neither the scalar picks loop (numeric leaves
 // only) nor CaptureStructArrays (containers only) covers. This is where GAS
@@ -10036,16 +10085,16 @@ void CaptureDirectStructFields(uintptr_t obj, uintptr_t cls,
     if (members.empty()) return;   // not a meta scope -> capture nothing
 
     const ClassInfo& ci = Ubel::WalkClassEx(cls);   // memoized — BY REF, no copy
-    constexpr int kMaxStructLeafFields = 512;        // per object, defensive
-    int added = 0;
-    for (const auto& f : ci.Fields) {
-        if (added >= kMaxStructLeafFields) break;
+    int added = 0, addedPast = 0;                     // those past a fixed array's first value, counted apart
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        if ((pl.Past() ? addedPast : added) >= kMaxStructLeafFields) continue;
         if (f.TypeName != "StructProperty" || !f.Address) continue;
         uintptr_t nested = 0;
         if (!Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) || !nested) continue;
 
-        EmitStructDirectLeaves(nested, obj + f.Offset, /*arrayPath*/ "", /*elemIndex*/ 0,
-                               /*elemStructAddr*/ 0, /*elemBaseAddr*/ 0, /*namePrefix*/ f.Name,
+        EmitStructDirectLeaves(nested, obj + pl.offset, /*arrayPath*/ "", /*elemIndex*/ 0,
+                               /*elemStructAddr*/ 0, /*elemBaseAddr*/ 0, /*namePrefix*/ pl.Name(),
                                // Not a container at all. These leaves are depth 0, so the
                                // coverage predicate short-circuits before it reads this --
                                // but Direct is the honest label, not an arbitrary sentinel.
@@ -10056,7 +10105,8 @@ void CaptureDirectStructFields(uintptr_t obj, uintptr_t cls,
                                Radar::MakeDirectLeafAnchor(),
                                /*depth*/ 0, /*structDepth*/ 0,
             [&](const ContainerLeaf& lf) {
-                if (added >= kMaxStructLeafFields) return;
+                int& count = lf.pastFirst || pl.Past() ? addedPast : added;
+                if (count >= kMaxStructLeafFields) return;
                 Radar::DataType ldt;
                 if (!Radar::TryDataTypeFromPropertyTypeName(lf.leafType, ldt)) return;
                 bool inScope = false;
@@ -10073,7 +10123,7 @@ void CaptureDirectStructFields(uintptr_t obj, uintptr_t cls,
                 sf.type   = lf.leafType;
                 sf.hex    = SnapshotBytesToHex(buf, sz);
                 out.push_back(std::move(sf));
-                ++added;
+                ++count;
             });
     }
 }
@@ -10181,40 +10231,48 @@ inline bool GroupNumericLeafType(const std::string& typeName, bool wantByte,
 // Numeric containers (TArray/TSet/TMap) are intentionally not followed here.
 // `obj` is the instance base; `structAddr` is the UStruct being walked;
 // `baseOffset` accumulates obj->structAddr. leaves[k] <-> metas[k].
+constexpr size_t kMaxGroupPastFirst = 1024;   // per block
+
 void CollectGroupLeaves(uintptr_t obj, const std::string& ownerClassName,
                         uintptr_t structAddr, int32_t baseOffset,
                         const std::string& namePrefix, bool wantByte, int depth,
                         std::vector<uintptr_t>& visited,
                         std::vector<Orden::Leaf>& leaves,
-                        std::vector<GroupLeafMeta>& metas, size_t leafCap) {
+                        std::vector<GroupLeafMeta>& metas, size_t leafCap,
+                        size_t& pastCount, bool pastFirst = false) {
     constexpr int kMaxGroupDepth = 4;
     if (depth > kMaxGroupDepth || !structAddr) return;
-    if (leaves.size() >= leafCap) return;
+    // The places past a fixed array's first value have a limit of their own, so they take no other leaf's room.
+    if (!pastFirst && leaves.size() - pastCount >= leafCap) return;
     for (uintptr_t v : visited) if (v == structAddr) return;  // cycle guard
     visited.push_back(structAddr);
 
     const ClassInfo& ci = Ubel::WalkClassEx(structAddr);  // memoized per struct
-    for (const auto& f : ci.Fields) {
-        if (leaves.size() >= leafCap) break;
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        const bool past = pastFirst || pl.Past();
+        if (past && pastCount >= kMaxGroupPastFirst) continue;
+        if (!past && leaves.size() - pastCount >= leafCap) break;
         Radar::DataType dt;
         if (GroupNumericLeafType(f.TypeName, wantByte, dt)) {
             const size_t sz = Radar::SizeOf(dt);
             uint8_t buf[8] = {};
-            if (!Macht::ReadBytesSafe(obj + baseOffset + f.Offset, buf, sz)) continue;
+            if (!Macht::ReadBytesSafe(obj + baseOffset + pl.offset, buf, sz)) continue;
             Orden::Leaf lf;
-            lf.position     = baseOffset + f.Offset;
+            lf.position     = baseOffset + pl.offset;
             lf.width        = dt;
             lf.elementIndex = -1;
             lf.storage      = obj + lf.position;
             std::memcpy(lf.bytes, buf, sz);
             leaves.push_back(lf);
+            if (past) ++pastCount;
             GroupLeafMeta m;
-            m.fieldName     = namePrefix.empty() ? f.Name : (namePrefix + "." + f.Name);
+            m.fieldName     = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
             m.fieldType     = f.TypeName;
             m.definingClass = ci.Name;
-            m.offset        = baseOffset + f.Offset;
+            m.offset        = baseOffset + pl.offset;
             m.elementIndex  = -1;
-            m.leafAddr      = obj + baseOffset + f.Offset;   // direct: absolute = obj + offset
+            m.leafAddr      = obj + baseOffset + pl.offset;   // direct: absolute = obj + offset
             m.ownerAddr     = obj;                            // the object directly holding this leaf
             m.ownerClass    = ownerClassName;                 // class of obj (constant across this walk)
             m.boolMask      = f.boolFieldMask;
@@ -10223,9 +10281,9 @@ void CollectGroupLeaves(uintptr_t obj, const std::string& ownerClassName,
         } else if (f.TypeName == "StructProperty" && f.Address) {
             uintptr_t nested = 0;
             if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
-                CollectGroupLeaves(obj, ownerClassName, nested, baseOffset + f.Offset,
-                                   namePrefix.empty() ? f.Name : (namePrefix + "." + f.Name),
-                                   wantByte, depth + 1, visited, leaves, metas, leafCap);
+                CollectGroupLeaves(obj, ownerClassName, nested, baseOffset + pl.offset,
+                                   namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name()),
+                                   wantByte, depth + 1, visited, leaves, metas, leafCap, pastCount, past);
             }
         }
     }
@@ -10268,7 +10326,8 @@ bool IsOwnedBy(uintptr_t child, uintptr_t actor, int maxHops) {
 // a sub-object count cap.
 void AppendOwnedSubObjectLeaves(uintptr_t actor, bool wantByte,
                                 std::vector<Orden::Leaf>& leaves,
-                                std::vector<GroupLeafMeta>& metas, size_t leafCap) {
+                                std::vector<GroupLeafMeta>& metas, size_t leafCap,
+                                size_t& pastCount) {
     constexpr int    kMaxOwnedSubs = 64;   // most actors own < 20 components
     constexpr int    kMaxOwnDepth  = 2;    // actor -> component -> AttributeSet
     int subCount = 0;
@@ -10290,7 +10349,7 @@ void AppendOwnedSubObjectLeaves(uintptr_t actor, bool wantByte,
                 const std::string& /*ptrType*/, const std::string& /*innerType*/,
                 int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/,
                 bool /*viaHandle*/) -> bool {
-                if (leaves.size() >= leafCap || subCount >= kMaxOwnedSubs) return true;  // stop
+                if (leaves.size() - pastCount >= leafCap || subCount >= kMaxOwnedSubs) return true;  // stop
                 if (!child || seen.count(child)) return false;
                 if (!IsOwnedBy(child, actor, /*maxHops*/ kMaxOwnDepth)) return false;
                 uintptr_t childCls = Ubel::GetClass(child);
@@ -10308,7 +10367,7 @@ void AppendOwnedSubObjectLeaves(uintptr_t actor, bool wantByte,
                 // handoff class is the sub-object's class, not the actor's.
                 std::string childClassName = Ubel::GetName(childCls);
                 CollectGroupLeaves(child, childClassName, childCls, 0, prefix, wantByte, 0,
-                                   subVisited, leaves, metas, leafCap);
+                                   subVisited, leaves, metas, leafCap, pastCount);
                 frontier.push_back({child, prefix, cur.depth + 1});   // expand one more level
                 return false;  // keep enumerating this parent's other owned children
             });
@@ -10804,18 +10863,19 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
 
         // --- Object block: the object's direct + struct-nested numeric leaves. ---
         leaves.clear(); metas.clear(); visited.clear();
-        CollectGroupLeaves(obj, className, cls, 0, "", wantByte, 0, visited, leaves, metas, kLeafCap);
+        size_t pastCount = 0;
+        CollectGroupLeaves(obj, className, cls, 0, "", wantByte, 0, visited, leaves, metas, kLeafCap, pastCount);
         // Cross-object (opt-in): also fold in the numeric leaves of the sub-objects
         // this actor OWNS (components + GAS AttributeSets), so a group whose values
         // span {actor, components, attribute sets} matches as one block.
         if (crossObject)
-            AppendOwnedSubObjectLeaves(obj, wantByte, leaves, metas, kLeafCap);
+            AppendOwnedSubObjectLeaves(obj, wantByte, leaves, metas, kLeafCap, pastCount);
         // Native-C (opt-in): also fold in this object's unmanaged-hole leaves so a
         // group including a native (non-UPROPERTY) value matches. Object block only
         // (never deep — see AppendRawHoleLeaves). Bounded per object.
         if (nativeC)
             AppendRawHoleLeaves(obj, cls, className, slots, nativeWidths, nativeWinBuf,
-                                leaves, metas, kLeafCap);
+                                leaves, metas, kLeafCap + pastCount);
         if (leaves.size() >= nSlots && Orden::MatchGroup(leaves, ordenSlots, matchOut,
                                                         perSlotCap, &capHit))
             emitGroupCandidate(obj, objIdx, name, className, leaves, metas, matchOut);
@@ -11243,21 +11303,27 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
             uintptr_t outer = Ubel::GetOuter(obj);
             so.outerClassName = outer ? Ubel::GetName(Ubel::GetClass(outer)) : "";
 
-            // Top-level numeric scalar fields.
+            // Top-level numeric scalar fields. Those past a fixed array's first value: up to a number of an object's.
+            int pastLeft = kMaxStructLeafFields;
             for (const auto& p : picks) {
                 if (!NumericDataTypeInFamily(p.dt, family)) continue;   // type-family narrowing
                 const auto& fi = ci.Fields[p.fieldIndex];
                 size_t sz = Radar::SizeOf(p.dt);
                 if (sz == 0 || sz > 8) continue;  // defensive; meta members are 1..8B
-                uint8_t buf[8] = {};
-                if (!Macht::ReadBytesSafe(obj + fi.Offset, buf, sz)) continue;
+                const int32_t count = Ubel::FixedCount(fi, ci.PropertiesSize);
+                for (int32_t at = 0; at < (std::min)(count, Ubel::kMaxFixedPlaces); ++at) {
+                    const Ubel::FieldPlace pl{ &fi, count > 1 ? at : -1, count, fi.Offset + at * fi.Size };
+                    uint8_t buf[8] = {};
+                    if (pl.Past() && --pastLeft < 0) break;
+                    if (!Macht::ReadBytesSafe(obj + pl.offset, buf, sz)) continue;
 
-                SnapshotField sf;
-                sf.name   = fi.Name;
-                sf.offset = fi.Offset;
-                sf.type   = fi.TypeName;
-                sf.hex    = SnapshotBytesToHex(buf, sz);
-                so.fields.push_back(std::move(sf));
+                    SnapshotField sf;
+                    sf.name   = pl.Name();
+                    sf.offset = pl.offset;
+                    sf.type   = fi.TypeName;
+                    sf.hex    = SnapshotBytesToHex(buf, sz);
+                    so.fields.push_back(std::move(sf));
+                }
             }
 
             // Inner numeric leaves of PLAIN (non-container) struct members — GAS

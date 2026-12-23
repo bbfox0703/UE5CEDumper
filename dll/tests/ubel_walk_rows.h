@@ -1182,31 +1182,31 @@ Num:IntProperty@1C/4)~~" },
       R"~~(object at=<Shelf> name='Shelf' class='BP_Shelf_C' classAt=<BP_Shelf_C> size=192
 Stats:IntProperty@30/4 typed='10' hex='0A000000' of=3
   {
-[0]:IntProperty@30/4 typed='10' hex='0A000000'
-[1]:IntProperty@34/4 typed='20' hex='14000000'
-[2]:IntProperty@38/4 typed='30' hex='1E000000'
+Stats[0]:IntProperty@30/4 typed='10' hex='0A000000'
+Stats[1]:IntProperty@34/4 typed='20' hex='14000000'
+Stats[2]:IntProperty@38/4 typed='30' hex='1E000000'
   }
 Kits:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit' of=2
   {
-[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
-[1]:StructProperty@48/8 typed='{A=77, B=0}' hex='4D00000000000900' structAt=<Shelf+48> structClass=<Kit> struct='Kit'
+Kits[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
+Kits[1]:StructProperty@48/8 typed='{A=77, B=0}' hex='4D00000000000900' structAt=<Shelf+48> structClass=<Kit> struct='Kit'
   }
 Slots:ObjectProperty@50/8 hex='0000000000000000' of=2
   {
-[0]:ObjectProperty@50/8 hex='0000000000000000'
-[1]:ObjectProperty@58/8 hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>
+Slots[0]:ObjectProperty@50/8 hex='0000000000000000'
+Slots[1]:ObjectProperty@58/8 hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>
   }
 Bags:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags> of=2
   {
-[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
-[1]:ArrayProperty@70/16 hex='<#1> 00000002 00000002' count=2 inner='IntProperty' elemSize=4 innerProp=<prop Bags> data=<#1>
+Bags[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
+Bags[1]:ArrayProperty@70/16 hex='<#1> 00000002 00000002' count=2 inner='IntProperty' elemSize=4 innerProp=<prop Bags> data=<#1>
     el[0] value='5' hex='05000000'
     el[1] value='6' hex='06000000'
   }
 Names:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000' of=2
   {
-[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
-[1]:StrProperty@90/16 typed='Two' hex='<#3> 00000004' str='Two'
+Names[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
+Names[1]:StrProperty@90/16 typed='Two' hex='<#3> 00000004' str='Two'
   }
 Lines:ArrayProperty@A0/16 hex='<#2> 00000001 00000001' count=1 inner='StructProperty' innerStruct='Kit' elemSize=8 innerProp=<prop Lines> innerStructAt=<Kit> data=<#2>
     el[0] value='{A=0, B[0]=0, B[1]=0, B[2]=3, B[3]=0}' hex='0000000000000300'
@@ -1221,32 +1221,32 @@ Last:IntProperty@B0/4 typed='99' hex='63000000')~~" },
 ?0x28_padding:Padding@28/8 hex='0000000000000000' guessed
 Stats:IntProperty@30/4 typed='10' hex='0A000000' of=3
   {
-[0]:IntProperty@30/4 typed='10' hex='0A000000'
-[1]:IntProperty@34/4 typed='20' hex='14000000'
-[2]:IntProperty@38/4 typed='30' hex='1E000000'
+Stats[0]:IntProperty@30/4 typed='10' hex='0A000000'
+Stats[1]:IntProperty@34/4 typed='20' hex='14000000'
+Stats[2]:IntProperty@38/4 typed='30' hex='1E000000'
   }
 ?0x3C_padding:Padding@3C/4 hex='00000000' guessed
 Kits:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit' of=2
   {
-[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
-[1]:StructProperty@48/8 typed='{A=77, B=0}' hex='4D00000000000900' structAt=<Shelf+48> structClass=<Kit> struct='Kit'
+Kits[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
+Kits[1]:StructProperty@48/8 typed='{A=77, B=0}' hex='4D00000000000900' structAt=<Shelf+48> structClass=<Kit> struct='Kit'
   }
 Slots:ObjectProperty@50/8 hex='0000000000000000' of=2
   {
-[0]:ObjectProperty@50/8 hex='0000000000000000'
-[1]:ObjectProperty@58/8 hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>
+Slots[0]:ObjectProperty@50/8 hex='0000000000000000'
+Slots[1]:ObjectProperty@58/8 hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>
   }
 Bags:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags> of=2
   {
-[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
-[1]:ArrayProperty@70/16 hex='<#1> 00000002 00000002' count=2 inner='IntProperty' elemSize=4 innerProp=<prop Bags> data=<#1>
+Bags[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
+Bags[1]:ArrayProperty@70/16 hex='<#1> 00000002 00000002' count=2 inner='IntProperty' elemSize=4 innerProp=<prop Bags> data=<#1>
     el[0] value='5' hex='05000000'
     el[1] value='6' hex='06000000'
   }
 Names:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000' of=2
   {
-[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
-[1]:StrProperty@90/16 typed='Two' hex='<#3> 00000004' str='Two'
+Names[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
+Names[1]:StrProperty@90/16 typed='Two' hex='<#3> 00000004' str='Two'
   }
 Lines:ArrayProperty@A0/16 hex='<#2> 00000001 00000001' count=1 inner='StructProperty' innerStruct='Kit' elemSize=8 innerProp=<prop Lines> innerStructAt=<Kit> data=<#2>
     el[0] value='{A=0, B[0]=0, B[1]=0, B[2]=3, B[3]=0}' hex='0000000000000300'
@@ -1261,39 +1261,39 @@ Last:IntProperty@B0/4 typed='99' hex='63000000'
       R"~~(object at=<Row> name='Row' class='BP_Row_C' classAt=<BP_Row_C> size=64
 Stats:IntProperty@30/4 typed='0' hex='00000000' of=4
   {
-[0]:IntProperty@30/4 typed='0' hex='00000000'
-[1]:IntProperty@34/4 typed='0' hex='00000000'
-[2]:IntProperty@38/4 typed='(IntProperty — unreadable at +0x38, not read)'
-[3]:IntProperty@3C/4 typed='(IntProperty — unreadable at +0x3C, not read)'
+Stats[0]:IntProperty@30/4 typed='0' hex='00000000'
+Stats[1]:IntProperty@34/4 typed='0' hex='00000000'
+Stats[2]:IntProperty@38/4 typed='(IntProperty — unreadable at +0x38, not read)'
+Stats[3]:IntProperty@3C/4 typed='(IntProperty — unreadable at +0x3C, not read)'
   })~~" },
     { "fixed.limit",
       R"~~(object at=<Shelf> name='Shelf' class='BP_Shelf_C' classAt=<BP_Shelf_C> size=192
 Stats:IntProperty@30/4 typed='10' hex='0A000000' of=3
   {
-[0]:IntProperty@30/4 typed='10' hex='0A000000'
-[1]:IntProperty@34/4 typed='20' hex='14000000'
+Stats[0]:IntProperty@30/4 typed='10' hex='0A000000'
+Stats[1]:IntProperty@34/4 typed='20' hex='14000000'
   }
 Kits:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit' of=2
   {
-[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
-[1]:StructProperty@48/8 typed='{A=77, B=0}' hex='4D00000000000900' structAt=<Shelf+48> structClass=<Kit> struct='Kit'
+Kits[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
+Kits[1]:StructProperty@48/8 typed='{A=77, B=0}' hex='4D00000000000900' structAt=<Shelf+48> structClass=<Kit> struct='Kit'
   }
 Slots:ObjectProperty@50/8 hex='0000000000000000' of=2
   {
-[0]:ObjectProperty@50/8 hex='0000000000000000'
-[1]:ObjectProperty@58/8 hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>
+Slots[0]:ObjectProperty@50/8 hex='0000000000000000'
+Slots[1]:ObjectProperty@58/8 hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>
   }
 Bags:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags> of=2
   {
-[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
-[1]:ArrayProperty@70/16 hex='<#1> 00000002 00000002' count=2 inner='IntProperty' elemSize=4 innerProp=<prop Bags> data=<#1>
+Bags[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
+Bags[1]:ArrayProperty@70/16 hex='<#1> 00000002 00000002' count=2 inner='IntProperty' elemSize=4 innerProp=<prop Bags> data=<#1>
     el[0] value='5' hex='05000000'
     el[1] value='6' hex='06000000'
   }
 Names:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000' of=2
   {
-[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
-[1]:StrProperty@90/16 typed='Two' hex='<#3> 00000004' str='Two'
+Names[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
+Names[1]:StrProperty@90/16 typed='Two' hex='<#3> 00000004' str='Two'
   }
 Lines:ArrayProperty@A0/16 hex='<#2> 00000001 00000001' count=1 inner='StructProperty' innerStruct='Kit' elemSize=8 innerProp=<prop Lines> innerStructAt=<Kit> data=<#2>
     el[0] value='{A=0, B[0]=0, B[1]=0, B[2]=3, B[3]=0}' hex='0000000000000300'
@@ -1306,23 +1306,23 @@ Last:IntProperty@B0/4 typed='99' hex='63000000'
 object at=<Shelf> name='Shelf' class='BP_Shelf_C' classAt=<BP_Shelf_C> size=192
 Stats:IntProperty@30/4 typed='10' hex='0A000000' of=3
   {
-[0]:IntProperty@30/4 typed='10' hex='0A000000'
+Stats[0]:IntProperty@30/4 typed='10' hex='0A000000'
   }
 Kits:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit' of=2
   {
-[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
+Kits[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
   }
 Slots:ObjectProperty@50/8 hex='0000000000000000' of=2
   {
-[0]:ObjectProperty@50/8 hex='0000000000000000'
+Slots[0]:ObjectProperty@50/8 hex='0000000000000000'
   }
 Bags:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags> of=2
   {
-[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
+Bags[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
   }
 Names:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000' of=2
   {
-[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
+Names[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
   }
 Lines:ArrayProperty@A0/16 hex='<#2> 00000001 00000001' count=1 inner='StructProperty' innerStruct='Kit' elemSize=8 innerProp=<prop Lines> innerStructAt=<Kit> data=<#2>
     el[0] value='{A=0, B[0]=0, B[1]=0, B[2]=3, B[3]=0}' hex='0000000000000300'
@@ -1335,23 +1335,23 @@ Last:IntProperty@B0/4 typed='99' hex='63000000'
 object at=<Shelf> name='Shelf' class='BP_Shelf_C' classAt=<BP_Shelf_C> size=192
 Stats:IntProperty@30/4 typed='10' hex='0A000000' of=3
   {
-[0]:IntProperty@30/4 typed='10' hex='0A000000'
+Stats[0]:IntProperty@30/4 typed='10' hex='0A000000'
   }
 Kits:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit' of=2
   {
-[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
+Kits[0]:StructProperty@40/8 typed='{A=0, B=0}' hex='0000000000000000' structAt=<Shelf+40> structClass=<Kit> struct='Kit'
   }
 Slots:ObjectProperty@50/8 hex='0000000000000000' of=2
   {
-[0]:ObjectProperty@50/8 hex='0000000000000000'
+Slots[0]:ObjectProperty@50/8 hex='0000000000000000'
   }
 Bags:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags> of=2
   {
-[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
+Bags[0]:ArrayProperty@60/16 hex='0000000000000000 00000000 00000000' count=0 inner='IntProperty' elemSize=4 innerProp=<prop Bags>
   }
 Names:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000' of=2
   {
-[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
+Names[0]:StrProperty@80/16 typed='(empty)' hex='0000000000000000 00000000'
   }
 Lines:ArrayProperty@A0/16 hex='<#2> 00000001 00000001' count=1 inner='StructProperty' innerStruct='Kit' elemSize=8 innerProp=<prop Lines> innerStructAt=<Kit> data=<#2>
     el[0] value='{A=0, B[0]=0, B[1]=0, B[2]=3, B[3]=0}' hex='0000000000000300'
@@ -1366,10 +1366,10 @@ Last:IntProperty@B0/4 typed='99' hex='63000000')~~" },
 A:IntProperty@0/4 typed='77' hex='4D000000'
 B:ByteProperty@4/1 typed='0' hex='00' of=4
   {
-[0]:ByteProperty@4/1 typed='0' hex='00'
-[1]:ByteProperty@5/1 typed='0' hex='00'
-[2]:ByteProperty@6/1 typed='9' hex='09'
-[3]:ByteProperty@7/1 typed='0' hex='00'
+B[0]:ByteProperty@4/1 typed='0' hex='00'
+B[1]:ByteProperty@5/1 typed='0' hex='00'
+B[2]:ByteProperty@6/1 typed='9' hex='09'
+B[3]:ByteProperty@7/1 typed='0' hex='00'
   })~~" },
     { "gap.doubles",
       R"~~(?0x0_double:Double@0/8 typed='100' hex='0000000000005940' guessed
@@ -1497,10 +1497,10 @@ Num:IntProperty@8/4 typed='9' hex='09000000'
       R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> size=64
 Ints:IntProperty@28/4 typed='40' hex='28000000' of=4
   {
-[0]:IntProperty@28/4 typed='40' hex='28000000'
-[1]:IntProperty@2C/4 typed='44' hex='2C000000'
-[2]:IntProperty@30/4 typed='48' hex='30000000'
-[3]:IntProperty@34/4 typed='52' hex='34000000'
+Ints[0]:IntProperty@28/4 typed='40' hex='28000000'
+Ints[1]:IntProperty@2C/4 typed='44' hex='2C000000'
+Ints[2]:IntProperty@30/4 typed='48' hex='30000000'
+Ints[3]:IntProperty@34/4 typed='52' hex='34000000'
   }
 ?0x38_i32:Int32?@38/4 typed='56' hex='38000000' guessed
 ?0x3C_i32:Int32?@3C/4 typed='60' hex='3C000000' guessed)~~" },
