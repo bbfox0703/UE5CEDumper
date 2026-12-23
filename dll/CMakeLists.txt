@@ -808,6 +808,20 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(aura_search_test)
     target_link_libraries(aura_search_test PRIVATE ue5_testcore)
 
+    # ---- solitar_god_test: God Mode (Solitar.cpp) in the same laid-out world -----------------------------------------
+    # solitar_god_rows.h holds the texts, written by the test itself.
+    add_executable(solitar_god_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/solitar_god_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET solitar_god_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(solitar_god_test PRIVATE /utf-8 /W3 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(solitar_god_test)
+    target_link_libraries(solitar_god_test PRIVATE ue5_testcore)
+
     # ---- dunste_fly_test: Fly / Noclip (Dunste.cpp) over a fake world, with a fake game-thread dispatcher --------
     # #includes Dunste.cpp, for the keyboard and the window it asks.
     add_executable(dunste_fly_test

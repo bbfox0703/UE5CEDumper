@@ -1347,6 +1347,12 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # solitar_god_test drives God Mode (Solitar.cpp, from ue5_testcore) over a laid-out player and compares what it
+    # answers and writes with the rows in solitar_god_rows.h.
+    if (-not (Invoke-CppSelfTest -TargetName "solitar_god_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # ubel_walk_test #includes Ubel.cpp (the field walk) and compares what it reads out of laid-out objects with the
     # rows in ubel_walk_rows.h.
     if (-not (Invoke-CppSelfTest -TargetName "ubel_walk_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {

@@ -134,7 +134,7 @@ def _summary(text):
 # The self-tests the ASan tree instruments (dll/CMakeLists.txt, ue5_apply_asan): what `--asan --run` builds and runs
 # when no --targets is given. A run that reaches none of them is a failure, not a pass.
 ASAN_TEST_TARGETS = ["utf8_helpers_test", "dll_helpers_test", "grausam_window_test", "sein_retention_test",
-                     "methode_plugin_test", "serie_names_test", "genau_scan_test", "ubel_walk_test", "aura_search_test", "dunste_fly_test", "hemmung_time_test", "laufen_movement_test", "solide_force_test",
+                     "methode_plugin_test", "serie_names_test", "genau_scan_test", "ubel_walk_test", "aura_search_test", "solitar_god_test", "dunste_fly_test", "hemmung_time_test", "laufen_movement_test", "solide_force_test",
                      "mimic_mailbox_test", "stark_dispatch_test",
                      "schlacht_seethrough_test", "wirbel_teleport_test",
                      "edel_target_test", "land_handoff_test", "proxy_forward_test", "heiter_entry_test", "sense_stats_test", "frieren_export_test", "fern_pipe_test",
