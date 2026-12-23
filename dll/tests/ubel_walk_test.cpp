@@ -107,6 +107,9 @@ static std::string Read(const ReadArrayResult& r) {
 // ── the common shapes of a case ───────────────────────────────────────────────────────────────────────────────
 
 constexpr int kAt = 0x30;   // where the one field is
+// In the last 64 KB a user process may name, which Windows never gives out: whatever else is mapped, a sanitizer's shadow
+// included, nothing is there.
+constexpr uintptr_t kNowhere = 0x7FFFFFFF1230ull;
 using Fill = std::function<void(uintptr_t at)>;
 static std::string Walk(uintptr_t obj) { return Fields(WalkInstance(obj, 0, g_limit, g_preview, g_gaps).fields); }
 // One property, one object holding it. `readable`: how much of the value is there before memory ends (-1: all of it).
@@ -216,7 +219,7 @@ static void Refs() {
             Row(t + ".dying", FU, [&] { return One(type, size, to(kDying, kDyingSerial, 0)); });
             Row(t + ".half-gone", FU, [&] { return Gone(type, size, 0, 0, 4); });
         } else {
-            Row(t + ".wild", FU, [&] { return One(type, size, [](uintptr_t at) { Put(at, uintptr_t(0x123456789ABCull)); }); });
+            Row(t + ".wild", FU, [&] { return One(type, size, [](uintptr_t at) { Put(at, kNowhere); }); });
             Row(t + ".no-class", FU, [&] { return One(type, size, [](uintptr_t at) { const uintptr_t o = Obj(0, "Orphan"); Put(at, o); }); });
         }
         if (size == 16) Row(t + ".implementation", FU, [&] { return One(type, size, [](uintptr_t at) { Put(at, g_hero); Put(at + 8, g_hero + 0x48); }); });
