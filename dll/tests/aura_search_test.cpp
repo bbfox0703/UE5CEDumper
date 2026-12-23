@@ -534,8 +534,147 @@ static void Native() {
     });
 }
 
+// ── who points at an object, and at whom it points ────────────────────────────────────────────────────────────
+
+// A class with one field of every kind that can hold an object, or with the ones named. All of them point at Hero.
+struct Tie { const char* label; int32_t size; std::function<uintptr_t(int32_t)> prop; std::function<void(uintptr_t)> put; bool optional = false; };
+static std::vector<Tie> Ties() {
+    const auto hero = [](uintptr_t at) { Put(at, g_hero); };
+    const auto weak = [](uintptr_t at) { Weak(at, kHero, kHeroSerial); };
+    const auto list = [](int32_t size, const std::function<void(uintptr_t)>& put) {
+        return [=](uintptr_t at) { const uintptr_t d = Data(static_cast<size_t>(size) * 4); put(d + static_cast<uintptr_t>(size) * 2); Head(at, d, 3, 4); };
+    };
+    // Three slots, the one in the middle free and holding what was there.
+    const auto bag = [](int32_t pitch, const std::function<void(uintptr_t)>& put) {
+        return [=](uintptr_t at) { const uintptr_t d = Data(static_cast<size_t>(pitch) * 3); put(d + static_cast<uintptr_t>(pitch)); put(d + static_cast<uintptr_t>(pitch) * 2); Sparse(at, d, 3, { 1 }); };
+    };
+    const auto one = [](const char* type, const char* name, int32_t size) { return [=](int32_t o) { return P(type, name, o, size); }; };
+    const auto many = [](const char* type, const char* name, int32_t size) { return [=](int32_t o) { return P("ArrayProperty", name, o, 16, P(type, name, 0, size)); }; };
+    const auto maybe = [](const char* type, const char* name, int32_t size, int32_t inner) { return [=](int32_t o) { return P("OptionalProperty", name, o, size, P(type, name, 0, inner)); }; };
+    const auto map = [](const char* k, int32_t ks, const char* v, int32_t vs, const char* name) { return [=](int32_t o) { return P("MapProperty", name, o, 80, P(k, "K", 0, ks), P(v, "V", 0, vs)); }; };
+    const int32_t soft = 0x28, lazy = DynOff::bUseFProperty ? 0x18 : 0x1C;
+    const auto flagged = [](int32_t flag, bool set, const std::function<void(uintptr_t)>& put) { return [=](uintptr_t at) { put(at); B(at)[flag] = set; }; };
+    // A struct with an object, a weak one and a list, for the ties that hold a struct.
+    const auto pack = [](const char* name) { return Struct(name, 32, 8, { P("ObjectProperty", "Item", 0, 8), P("WeakObjectProperty", "Mark", 8, 8), P("ArrayProperty", "Row", 16, 16, P("ObjectProperty", "Row", 0, 8)) }); };
+    const auto packed = [=](uintptr_t at) { hero(at); weak(at + 8); list(8, hero)(at + 16); };
+    return {
+        { "object", 8, one("ObjectProperty", "Object", 8), hero },
+        { "class", 8, one("ClassProperty", "Kind", 8), hero },
+        { "interface", 16, one("InterfaceProperty", "Face", 16), hero },
+        { "weak", 8, one("WeakObjectProperty", "Weak", 8), weak },
+        { "soft", soft, one("SoftObjectProperty", "Soft", soft), weak },
+        { "soft-class", soft, one("SoftClassProperty", "SoftKind", soft), weak },
+        { "lazy", lazy, one("LazyObjectProperty", "Lazy", lazy), weak },
+        { "delegate", 16, one("DelegateProperty", "Call", 16), [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); } },
+        { "delegate-checked", 24, one("DelegateProperty", "CallChecked", 24), [](uintptr_t at) { Bound(at + 8, kHero, kHeroSerial, "OnHit"); } },
+        { "delegate-odd", 20, one("DelegateProperty", "CallOdd", 20), [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); } },
+        { "multicast", 16, one("MulticastInlineDelegateProperty", "Calls", 16), list(16, [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); }) },
+        { "multicast-old", 16, one("MulticastDelegateProperty", "OldCalls", 16), list(16, [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); }) },
+        { "multicast-checked", 24, one("MulticastInlineDelegateProperty", "CallsChecked", 24), [=](uintptr_t at) { list(16, [](uintptr_t d) { Bound(d, kHero, kHeroSerial, "OnHit"); })(at + 8); } },
+        { "multicast-odd", 20, one("MulticastInlineDelegateProperty", "CallsOdd", 20), list(16, [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); }) },
+        { "objects", 16, many("ObjectProperty", "Objects", 8), list(8, hero) },
+        { "classes", 16, many("ClassProperty", "Kinds", 8), list(8, hero) },
+        { "interfaces", 16, many("InterfaceProperty", "Faces", 16), list(16, hero) },
+        { "weaks", 16, many("WeakObjectProperty", "Weaks", 8), list(8, weak) },
+        { "softs", 16, many("SoftObjectProperty", "Softs", soft), list(soft, weak) },
+        { "lazies", 16, many("LazyObjectProperty", "Lazies", lazy), list(lazy, weak) },
+        { "delegates", 16, many("DelegateProperty", "Bindings", 16), list(16, [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); }) },
+        { "delegates-checked", 16, many("DelegateProperty", "BindingsChecked", 24), list(24, [](uintptr_t at) { Bound(at + 8, kHero, kHeroSerial, "OnHit"); }) },
+        { "delegates-odd", 16, many("DelegateProperty", "BindingsOdd", 20), list(16, [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); }) },
+        { "set", 80, [](int32_t o) { return P("SetProperty", "Bag", o, 80, P("ObjectProperty", "Bag", 0, 8)); }, bag(16, hero) },
+        { "map-key", 80, map("ObjectProperty", 8, "IntProperty", 4, "ByObject"), bag(24, hero) },
+        { "map-value", 80, map("IntProperty", 4, "ClassProperty", 8, "ByNumber"), bag(24, [=](uintptr_t at) { hero(at + 8); }) },
+        { "map-both", 80, map("ObjectProperty", 8, "ObjectProperty", 8, "Pairs"), bag(24, [=](uintptr_t at) { hero(at); hero(at + 8); }) },
+        { "struct", 40, [=](int32_t o) { return P("StructProperty", "Outer", o, 40, Struct("Outer", 40, 8, { P("StructProperty", "Pack", 8, 32, pack("Pack")) })); }, [=](uintptr_t at) { packed(at + 8); } },
+        { "structs", 16, [=](int32_t o) { return P("ArrayProperty", "Packs", o, 16, P("StructProperty", "Packs", 0, 32, pack("Pack2"))); }, list(32, packed) },
+        { "set-of-structs", 80, [=](int32_t o) { return P("SetProperty", "PackSet", o, 80, P("StructProperty", "PackSet", 0, 32, pack("Pack3"))); }, bag(40, packed) },
+        { "map-of-structs", 80, [=](int32_t o) { return P("MapProperty", "PackMap", o, 80, P("StructProperty", "K", 0, 32, pack("Pack4")), P("StructProperty", "V", 0, 32, pack("Pack5"))); }, bag(72, [=](uintptr_t at) { packed(at); packed(at + 32); }) },
+        { "maybe-object", 8, maybe("ObjectProperty", "MaybeObject", 8, 8), hero, true },
+        { "maybe-weak", 12, maybe("WeakObjectProperty", "MaybeWeak", 12, 8), flagged(8, true, weak), true },
+        { "maybe-weak-unset", 12, maybe("WeakObjectProperty", "GoneWeak", 12, 8), flagged(8, false, weak), true },
+        { "maybe-interface", 24, maybe("InterfaceProperty", "MaybeFace", 24, 16), flagged(16, true, hero), true },
+        { "maybe-interface-unset", 24, maybe("InterfaceProperty", "GoneFace", 24, 16), flagged(16, false, hero), true },
+        { "maybe-struct", 40, [=](int32_t o) { return P("OptionalProperty", "MaybePack", o, 40, P("StructProperty", "MaybePack", 0, 32, pack("Pack6"))); }, flagged(32, true, packed), true },
+        { "maybe-struct-unset", 40, [=](int32_t o) { return P("OptionalProperty", "GonePack", o, 40, P("StructProperty", "GonePack", 0, 32, pack("Pack7"))); }, flagged(32, false, packed), true },
+    };
+}
+// An object that holds the ties named in `which` (empty: all of them), each in a field of its own.
+static uintptr_t Holder(const std::string& which = {}, int slot = 20, const char* name = "Holder") {
+    std::vector<uintptr_t> props;
+    std::vector<std::pair<int32_t, std::function<void(uintptr_t)>>> puts;
+    int32_t at = 0x30;
+    for (const Tie& t : Ties()) {
+        if ((!which.empty() && which != t.label) || (t.optional && !DynOff::bUseFProperty)) continue;
+        props.push_back(t.prop(at));
+        puts.push_back({ at, t.put });
+        at = (at + t.size + 7) & ~7;
+    }
+    const uintptr_t obj = Obj(Class(std::string("BP_") + name + "_C", at, props), name, 0, static_cast<size_t>(at) + 16);
+    for (const auto& p : puts) p.second(obj + static_cast<uintptr_t>(p.first));
+    Slot(slot, obj, 0);
+    return obj;
+}
+static std::string Pointing(uintptr_t target, int32_t most = 100) {
+    Aura::ContainerScanStats st;
+    const auto r = Aura::FindReferencesToUObject(target, most, &st);
+    std::string s = N(static_cast<int64_t>(r.size())) + " of " + N(st.objectsScanned) + "/" + N(st.objectsTotal) + " objects, " + N(st.classesPrimed) + " with ties"
+        + (st.deadlineHit ? ", cut short" : "") + (st.capHit ? ", at the limit of " + N(st.cap) : "") + (st.sparseSkipped ? ", sparse delegates not read" : "") + (st.sparseUnlocated ? ", " + N(st.sparseUnlocated) + " without a list" : "");
+    for (const auto& m : r) s += "\n    " + m.ownerName + "#" + N(m.ownerIndex) + " " + m.ownerClassName + "." + m.fieldName + (m.elementIndex >= 0 ? "[" + N(m.elementIndex) + "]" : "") + "@" + N(m.fieldOffset) + ":" + m.fieldType + (m.innerType.empty() ? "" : "<" + m.innerType + ">") + (m.ownerObj == 0 ? " nobody" : "");
+    return s;
+}
+static std::string Edge1(const Aura::OutgoingPtr& e) {
+    return "\n    " + e.fieldName + (e.elementIndex >= 0 ? "[" + N(e.elementIndex) + "]" : "") + "@" + N(e.fieldOffset) + ":" + e.fieldType + (e.innerType.empty() ? "" : "<" + e.innerType + ">") + " -> " + At(e.target)
+        + (e.elemStride ? " pitch " + N(e.elemStride) : "") + (e.elemValueOffset ? " +" + N(e.elemValueOffset) : "") + (e.viaHandle ? " by handle" : "");
+}
+static std::string Pointed(uintptr_t obj, int32_t most = 1024) {
+    std::vector<Aura::OutgoingPtr> out;
+    Aura::CollectOutgoingObjectPtrs(obj, out, most);
+    std::string s = N(static_cast<int64_t>(out.size()));
+    for (const auto& e : out) s += Edge1(e);
+    return s;
+}
+static void References() {
+    blk("REFERENCES: who points at an object, and at whom it points");
+    Row("references.every", FU, [&] { Holder(); return Pointing(g_hero); });
+    Row("references.out.every", FU, [&] { return Pointed(Holder()); });
+    std::vector<std::string> labels;
+    Reset(true);
+    for (const Tie& t : Ties()) labels.push_back(t.label);
+    for (const std::string& label : labels) {
+        // The first answer is the last one asked for; and the search goes on to the next object only when it is not.
+        Row("references.first." + label, F, [&] { Holder(label); Holder(label, 21, "Other"); return Pointing(g_hero, 1); });
+        Row("references.out.first." + label, F, [&] { return Pointed(Holder(label), 1); });
+    }
+    Row("references.itself", F, [&] { const uintptr_t h = Holder("object"); Put(h + 0x30, h); return Pointing(h) + "\n    out: " + Pointed(h); });
+    Row("references.nobody", F, [&] { Holder(); return Pointing(g_noName) + "\n    none: " + Pointing(0) + "\n    out of none: " + Pointed(0); });
+    Row("references.dying", F, [&] {   // a weak pointer to an object on its way out, and to a slot that has a new object
+        const uintptr_t h = Holder("weaks");
+        uintptr_t d = 0;
+        memcpy(&d, B(h) + 0x30, 8);
+        Weak(d, kDying, kDyingSerial);
+        Weak(d + 8, kHero, kHeroSerial - 1);
+        return Pointing(g_dying) + "\n    " + Pointing(g_hero) + "\n    out: " + Pointed(h);
+    });
+    Row("references.cancelled", F, [&] { Holder(); Tot::g_perCommand.store(true); const std::string s = Pointing(g_hero); Tot::g_perCommand.store(false); return s; });
+    for (const char* label : { "objects", "interfaces", "weaks", "set", "map-both" })
+        Row(std::string("references.gone.") + label, F, [&] { const uintptr_t h = Holder(label); Put<uintptr_t>(h + 0x30, 0x10); return Pointing(g_hero) + "\n    out: " + Pointed(h); });
+    // Structs in structs: how deep a tie may be.
+    Row("references.depth", F, [&] {
+        uintptr_t s = Struct("S0", 8, 8, { P("ObjectProperty", "End", 0, 8) });
+        std::vector<uintptr_t> f = { P("ObjectProperty", "D0", 0x30, 8) };
+        for (int i = 1; i <= 5; ++i) {
+            f.push_back(P("StructProperty", ("D" + N(i)).c_str(), 0x30 + 8 * i, 8, s));
+            s = Struct("S" + N(i), 8, 8, { P("StructProperty", ("In" + N(i)).c_str(), 0, 8, s) });
+        }
+        const uintptr_t obj = Obj(Class("BP_Deep_C", 0x60, f), "Deep");
+        for (int i = 0; i <= 5; ++i) Put(obj + 0x30 + 8u * static_cast<uintptr_t>(i), g_hero);
+        Slot(20, obj, 0);
+        return Pointing(g_hero);
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
-static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native } };
+static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

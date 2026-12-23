@@ -542,6 +542,405 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(found 2 in 5 objects of 3 classes
     Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 77 of='nobody' at=<Bare+30> native guess='Int32'
     Bare#20 BP_Bare_C.<raw@0xFFFC>:IntProperty@65532 = 77 of='nobody' at=<Bare+FFFC> native guess='Int32')~~" },
+    { "references.cancelled",
+      R"~~(0 of 0/21 objects, 0 with ties, cut short)~~" },
+    { "references.depth",
+      R"~~(4 of 21/21 objects, 1 with ties, sparse delegates not read
+    Deep#20 BP_Deep_C.D0@48:ObjectProperty
+    Deep#20 BP_Deep_C.D1.End@56:ObjectProperty
+    Deep#20 BP_Deep_C.D2.In1.End@64:ObjectProperty
+    Deep#20 BP_Deep_C.D3.In2.In1.End@72:ObjectProperty)~~" },
+    { "references.dying",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Weaks[0]@48:ArrayProperty<WeakObjectProperty>
+    1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Weaks[2]@48:ArrayProperty<WeakObjectProperty>
+    out: 2
+    Weaks[0]@48:ArrayProperty<WeakObjectProperty> -> <Dying> by handle
+    Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> by handle)~~" },
+    { "references.every",
+      R"~~(37 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Object@48:ObjectProperty
+    Holder#20 BP_Holder_C.Kind@56:ClassProperty
+    Holder#20 BP_Holder_C.Face@64:InterfaceProperty
+    Holder#20 BP_Holder_C.Outer.Pack.Item@808:ObjectProperty
+    Holder#20 BP_Holder_C.MaybeObject@1016:OptionalProperty
+    Holder#20 BP_Holder_C.MaybeFace@1056:OptionalProperty
+    Holder#20 BP_Holder_C.MaybePack.Item@1104:ObjectProperty
+    Holder#20 BP_Holder_C.Weak@80:WeakObjectProperty
+    Holder#20 BP_Holder_C.Soft@88:SoftObjectProperty
+    Holder#20 BP_Holder_C.SoftKind@128:SoftClassProperty
+    Holder#20 BP_Holder_C.Lazy@168:LazyObjectProperty
+    Holder#20 BP_Holder_C.Call@192:DelegateProperty
+    Holder#20 BP_Holder_C.CallChecked@208:DelegateProperty
+    Holder#20 BP_Holder_C.CallOdd@232:DelegateProperty
+    Holder#20 BP_Holder_C.Outer.Pack.Mark@816:WeakObjectProperty
+    Holder#20 BP_Holder_C.MaybeWeak@1024:OptionalProperty
+    Holder#20 BP_Holder_C.MaybePack.Mark@1112:WeakObjectProperty
+    Holder#20 BP_Holder_C.Objects[2]@336:ArrayProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.Kinds[2]@352:ArrayProperty<ClassProperty>
+    Holder#20 BP_Holder_C.Outer.Pack.Row[2]@824:ArrayProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.MaybePack.Row[2]@1120:ArrayProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.Faces[2]@368:ArrayProperty<InterfaceProperty>
+    Holder#20 BP_Holder_C.Calls[2]@256:ArrayProperty<MulticastInlineDelegateProperty>
+    Holder#20 BP_Holder_C.OldCalls[2]@272:ArrayProperty<MulticastDelegateProperty>
+    Holder#20 BP_Holder_C.CallsChecked[2]@288:ArrayProperty<MulticastInlineDelegateProperty>
+    Holder#20 BP_Holder_C.CallsOdd[2]@312:ArrayProperty<MulticastInlineDelegateProperty>
+    Holder#20 BP_Holder_C.Weaks[2]@384:ArrayProperty<WeakObjectProperty>
+    Holder#20 BP_Holder_C.Softs[2]@400:ArrayProperty<SoftObjectProperty>
+    Holder#20 BP_Holder_C.Lazies[2]@416:ArrayProperty<LazyObjectProperty>
+    Holder#20 BP_Holder_C.Bindings[2]@432:ArrayProperty<DelegateProperty>
+    Holder#20 BP_Holder_C.BindingsChecked[2]@448:ArrayProperty<DelegateProperty>
+    Holder#20 BP_Holder_C.BindingsOdd[2]@464:ArrayProperty<DelegateProperty>
+    Holder#20 BP_Holder_C.ByObject.Key[2]@560:MapProperty<ObjectProperty → IntProperty>
+    Holder#20 BP_Holder_C.ByNumber.Value[2]@640:MapProperty<IntProperty → ClassProperty>
+    Holder#20 BP_Holder_C.Pairs.Key[2]@720:MapProperty<ObjectProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.Pairs.Value[2]@720:MapProperty<ObjectProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.Bag[2]@480:SetProperty<ObjectProperty>)~~" },
+    { "references.every [U]",
+      R"~~(31 of 21/21 objects, 1 with ties
+    Holder#20 BP_Holder_C.Object@48:ObjectProperty
+    Holder#20 BP_Holder_C.Kind@56:ClassProperty
+    Holder#20 BP_Holder_C.Face@64:InterfaceProperty
+    Holder#20 BP_Holder_C.Outer.Pack.Item@816:ObjectProperty
+    Holder#20 BP_Holder_C.Weak@80:WeakObjectProperty
+    Holder#20 BP_Holder_C.Soft@88:SoftObjectProperty
+    Holder#20 BP_Holder_C.SoftKind@128:SoftClassProperty
+    Holder#20 BP_Holder_C.Lazy@168:LazyObjectProperty
+    Holder#20 BP_Holder_C.Call@200:DelegateProperty
+    Holder#20 BP_Holder_C.CallChecked@216:DelegateProperty
+    Holder#20 BP_Holder_C.CallOdd@240:DelegateProperty
+    Holder#20 BP_Holder_C.Outer.Pack.Mark@824:WeakObjectProperty
+    Holder#20 BP_Holder_C.Objects[2]@344:ArrayProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.Kinds[2]@360:ArrayProperty<ClassProperty>
+    Holder#20 BP_Holder_C.Outer.Pack.Row[2]@832:ArrayProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.Faces[2]@376:ArrayProperty<InterfaceProperty>
+    Holder#20 BP_Holder_C.Calls[2]@264:ArrayProperty<MulticastInlineDelegateProperty>
+    Holder#20 BP_Holder_C.OldCalls[2]@280:ArrayProperty<MulticastDelegateProperty>
+    Holder#20 BP_Holder_C.CallsChecked[2]@296:ArrayProperty<MulticastInlineDelegateProperty>
+    Holder#20 BP_Holder_C.CallsOdd[2]@320:ArrayProperty<MulticastInlineDelegateProperty>
+    Holder#20 BP_Holder_C.Weaks[2]@392:ArrayProperty<WeakObjectProperty>
+    Holder#20 BP_Holder_C.Softs[2]@408:ArrayProperty<SoftObjectProperty>
+    Holder#20 BP_Holder_C.Lazies[2]@424:ArrayProperty<LazyObjectProperty>
+    Holder#20 BP_Holder_C.Bindings[2]@440:ArrayProperty<DelegateProperty>
+    Holder#20 BP_Holder_C.BindingsChecked[2]@456:ArrayProperty<DelegateProperty>
+    Holder#20 BP_Holder_C.BindingsOdd[2]@472:ArrayProperty<DelegateProperty>
+    Holder#20 BP_Holder_C.ByObject.Key[2]@568:MapProperty<ObjectProperty → IntProperty>
+    Holder#20 BP_Holder_C.ByNumber.Value[2]@648:MapProperty<IntProperty → ClassProperty>
+    Holder#20 BP_Holder_C.Pairs.Key[2]@728:MapProperty<ObjectProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.Pairs.Value[2]@728:MapProperty<ObjectProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.Bag[2]@488:SetProperty<ObjectProperty>)~~" },
+    { "references.first.class",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Kind@48:ClassProperty)~~" },
+    { "references.first.classes",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Kinds[2]@48:ArrayProperty<ClassProperty>)~~" },
+    { "references.first.delegate",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Call@48:DelegateProperty)~~" },
+    { "references.first.delegate-checked",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.CallChecked@48:DelegateProperty)~~" },
+    { "references.first.delegate-odd",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.CallOdd@48:DelegateProperty)~~" },
+    { "references.first.delegates",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Bindings[2]@48:ArrayProperty<DelegateProperty>)~~" },
+    { "references.first.delegates-checked",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.BindingsChecked[2]@48:ArrayProperty<DelegateProperty>)~~" },
+    { "references.first.delegates-odd",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.BindingsOdd[2]@48:ArrayProperty<DelegateProperty>)~~" },
+    { "references.first.interface",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Face@48:InterfaceProperty)~~" },
+    { "references.first.interfaces",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Faces[2]@48:ArrayProperty<InterfaceProperty>)~~" },
+    { "references.first.lazies",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Lazies[2]@48:ArrayProperty<LazyObjectProperty>)~~" },
+    { "references.first.lazy",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Lazy@48:LazyObjectProperty)~~" },
+    { "references.first.map-both",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty>)~~" },
+    { "references.first.map-key",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty>)~~" },
+    { "references.first.map-of-structs",
+      R"~~(0 of 22/22 objects, 0 with ties, sparse delegates not read)~~" },
+    { "references.first.map-value",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty>)~~" },
+    { "references.first.maybe-interface",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.MaybeFace@48:OptionalProperty)~~" },
+    { "references.first.maybe-interface-unset",
+      R"~~(0 of 22/22 objects, 2 with ties, sparse delegates not read)~~" },
+    { "references.first.maybe-object",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.MaybeObject@48:OptionalProperty)~~" },
+    { "references.first.maybe-struct",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.MaybePack.Item@48:ObjectProperty)~~" },
+    { "references.first.maybe-struct-unset",
+      R"~~(0 of 22/22 objects, 2 with ties, sparse delegates not read)~~" },
+    { "references.first.maybe-weak",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.MaybeWeak@48:OptionalProperty)~~" },
+    { "references.first.maybe-weak-unset",
+      R"~~(0 of 22/22 objects, 2 with ties, sparse delegates not read)~~" },
+    { "references.first.multicast",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty>)~~" },
+    { "references.first.multicast-checked",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.CallsChecked[2]@48:ArrayProperty<MulticastInlineDelegateProperty>)~~" },
+    { "references.first.multicast-odd",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.CallsOdd[2]@48:ArrayProperty<MulticastInlineDelegateProperty>)~~" },
+    { "references.first.multicast-old",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.OldCalls[2]@48:ArrayProperty<MulticastDelegateProperty>)~~" },
+    { "references.first.object",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Object@48:ObjectProperty)~~" },
+    { "references.first.objects",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Objects[2]@48:ArrayProperty<ObjectProperty>)~~" },
+    { "references.first.set",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Bag[2]@48:SetProperty<ObjectProperty>)~~" },
+    { "references.first.set-of-structs",
+      R"~~(0 of 22/22 objects, 0 with ties, sparse delegates not read)~~" },
+    { "references.first.soft",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Soft@48:SoftObjectProperty)~~" },
+    { "references.first.soft-class",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.SoftKind@48:SoftClassProperty)~~" },
+    { "references.first.softs",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Softs[2]@48:ArrayProperty<SoftObjectProperty>)~~" },
+    { "references.first.struct",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Outer.Pack.Item@56:ObjectProperty)~~" },
+    { "references.first.structs",
+      R"~~(0 of 22/22 objects, 0 with ties, sparse delegates not read)~~" },
+    { "references.first.weak",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Weak@48:WeakObjectProperty)~~" },
+    { "references.first.weaks",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.Weaks[2]@48:ArrayProperty<WeakObjectProperty>)~~" },
+    { "references.gone.interfaces",
+      R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.gone.map-both",
+      R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.gone.objects",
+      R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.gone.set",
+      R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.gone.weaks",
+      R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.itself",
+      R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 1
+    Object@48:ObjectProperty -> <Holder>)~~" },
+    { "references.nobody",
+      R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
+    none: 0 of 0/0 objects, 0 with ties
+    out of none: 0)~~" },
+    { "references.out.every",
+      R"~~(37
+    Object@48:ObjectProperty -> <Hero>
+    Kind@56:ClassProperty -> <Hero>
+    Face@64:InterfaceProperty -> <Hero>
+    Outer.Pack.Item@808:ObjectProperty -> <Hero>
+    MaybeObject@1016:OptionalProperty -> <Hero>
+    MaybeFace@1056:OptionalProperty -> <Hero>
+    MaybePack.Item@1104:ObjectProperty -> <Hero>
+    Weak@80:WeakObjectProperty -> <Hero> by handle
+    Soft@88:SoftObjectProperty -> <Hero> by handle
+    SoftKind@128:SoftClassProperty -> <Hero> by handle
+    Lazy@168:LazyObjectProperty -> <Hero> by handle
+    Call@192:DelegateProperty -> <Hero> by handle
+    CallChecked@208:DelegateProperty -> <Hero> by handle
+    CallOdd@232:DelegateProperty -> <Hero> by handle
+    Outer.Pack.Mark@816:WeakObjectProperty -> <Hero> by handle
+    MaybeWeak@1024:OptionalProperty -> <Hero> by handle
+    MaybePack.Mark@1112:WeakObjectProperty -> <Hero> by handle
+    Objects[2]@336:ArrayProperty<ObjectProperty> -> <Hero>
+    Kinds[2]@352:ArrayProperty<ClassProperty> -> <Hero>
+    Outer.Pack.Row[2]@824:ArrayProperty<ObjectProperty> -> <Hero>
+    MaybePack.Row[2]@1120:ArrayProperty<ObjectProperty> -> <Hero>
+    Faces[2]@368:ArrayProperty<InterfaceProperty> -> <Hero> pitch 16
+    Calls[2]@256:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle
+    OldCalls[2]@272:ArrayProperty<MulticastDelegateProperty> -> <Hero> by handle
+    CallsChecked[2]@288:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle
+    CallsOdd[2]@312:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle
+    Weaks[2]@384:ArrayProperty<WeakObjectProperty> -> <Hero> by handle
+    Softs[2]@400:ArrayProperty<SoftObjectProperty> -> <Hero> by handle
+    Lazies[2]@416:ArrayProperty<LazyObjectProperty> -> <Hero> by handle
+    Bindings[2]@432:ArrayProperty<DelegateProperty> -> <Hero> by handle
+    BindingsChecked[2]@448:ArrayProperty<DelegateProperty> -> <Hero> by handle
+    BindingsOdd[2]@464:ArrayProperty<DelegateProperty> -> <Hero> by handle
+    ByObject.Key[2]@560:MapProperty<ObjectProperty → IntProperty> -> <Hero> pitch 24
+    ByNumber.Value[2]@640:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8
+    Pairs.Key[2]@720:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24
+    Pairs.Value[2]@720:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24 +8
+    Bag[2]@480:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    { "references.out.every [U]",
+      R"~~(31
+    Object@48:ObjectProperty -> <Hero>
+    Kind@56:ClassProperty -> <Hero>
+    Face@64:InterfaceProperty -> <Hero>
+    Outer.Pack.Item@816:ObjectProperty -> <Hero>
+    Weak@80:WeakObjectProperty -> <Hero> by handle
+    Soft@88:SoftObjectProperty -> <Hero> by handle
+    SoftKind@128:SoftClassProperty -> <Hero> by handle
+    Lazy@168:LazyObjectProperty -> <Hero> by handle
+    Call@200:DelegateProperty -> <Hero> by handle
+    CallChecked@216:DelegateProperty -> <Hero> by handle
+    CallOdd@240:DelegateProperty -> <Hero> by handle
+    Outer.Pack.Mark@824:WeakObjectProperty -> <Hero> by handle
+    Objects[2]@344:ArrayProperty<ObjectProperty> -> <Hero>
+    Kinds[2]@360:ArrayProperty<ClassProperty> -> <Hero>
+    Outer.Pack.Row[2]@832:ArrayProperty<ObjectProperty> -> <Hero>
+    Faces[2]@376:ArrayProperty<InterfaceProperty> -> <Hero> pitch 16
+    Calls[2]@264:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle
+    OldCalls[2]@280:ArrayProperty<MulticastDelegateProperty> -> <Hero> by handle
+    CallsChecked[2]@296:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle
+    CallsOdd[2]@320:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle
+    Weaks[2]@392:ArrayProperty<WeakObjectProperty> -> <Hero> by handle
+    Softs[2]@408:ArrayProperty<SoftObjectProperty> -> <Hero> by handle
+    Lazies[2]@424:ArrayProperty<LazyObjectProperty> -> <Hero> by handle
+    Bindings[2]@440:ArrayProperty<DelegateProperty> -> <Hero> by handle
+    BindingsChecked[2]@456:ArrayProperty<DelegateProperty> -> <Hero> by handle
+    BindingsOdd[2]@472:ArrayProperty<DelegateProperty> -> <Hero> by handle
+    ByObject.Key[2]@568:MapProperty<ObjectProperty → IntProperty> -> <Hero> pitch 24
+    ByNumber.Value[2]@648:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8
+    Pairs.Key[2]@728:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24
+    Pairs.Value[2]@728:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24 +8
+    Bag[2]@488:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    { "references.out.first.class",
+      R"~~(1
+    Kind@48:ClassProperty -> <Hero>)~~" },
+    { "references.out.first.classes",
+      R"~~(1
+    Kinds[2]@48:ArrayProperty<ClassProperty> -> <Hero>)~~" },
+    { "references.out.first.delegate",
+      R"~~(1
+    Call@48:DelegateProperty -> <Hero> by handle)~~" },
+    { "references.out.first.delegate-checked",
+      R"~~(1
+    CallChecked@48:DelegateProperty -> <Hero> by handle)~~" },
+    { "references.out.first.delegate-odd",
+      R"~~(1
+    CallOdd@48:DelegateProperty -> <Hero> by handle)~~" },
+    { "references.out.first.delegates",
+      R"~~(1
+    Bindings[2]@48:ArrayProperty<DelegateProperty> -> <Hero> by handle)~~" },
+    { "references.out.first.delegates-checked",
+      R"~~(1
+    BindingsChecked[2]@48:ArrayProperty<DelegateProperty> -> <Hero> by handle)~~" },
+    { "references.out.first.delegates-odd",
+      R"~~(1
+    BindingsOdd[2]@48:ArrayProperty<DelegateProperty> -> <Hero> by handle)~~" },
+    { "references.out.first.interface",
+      R"~~(1
+    Face@48:InterfaceProperty -> <Hero>)~~" },
+    { "references.out.first.interfaces",
+      R"~~(1
+    Faces[2]@48:ArrayProperty<InterfaceProperty> -> <Hero> pitch 16)~~" },
+    { "references.out.first.lazies",
+      R"~~(1
+    Lazies[2]@48:ArrayProperty<LazyObjectProperty> -> <Hero> by handle)~~" },
+    { "references.out.first.lazy",
+      R"~~(1
+    Lazy@48:LazyObjectProperty -> <Hero> by handle)~~" },
+    { "references.out.first.map-both",
+      R"~~(1
+    Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24)~~" },
+    { "references.out.first.map-key",
+      R"~~(1
+    ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty> -> <Hero> pitch 24)~~" },
+    { "references.out.first.map-of-structs",
+      R"~~(0)~~" },
+    { "references.out.first.map-value",
+      R"~~(1
+    ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.out.first.maybe-interface",
+      R"~~(1
+    MaybeFace@48:OptionalProperty -> <Hero>)~~" },
+    { "references.out.first.maybe-interface-unset",
+      R"~~(0)~~" },
+    { "references.out.first.maybe-object",
+      R"~~(1
+    MaybeObject@48:OptionalProperty -> <Hero>)~~" },
+    { "references.out.first.maybe-struct",
+      R"~~(1
+    MaybePack.Item@48:ObjectProperty -> <Hero>)~~" },
+    { "references.out.first.maybe-struct-unset",
+      R"~~(0)~~" },
+    { "references.out.first.maybe-weak",
+      R"~~(1
+    MaybeWeak@48:OptionalProperty -> <Hero> by handle)~~" },
+    { "references.out.first.maybe-weak-unset",
+      R"~~(0)~~" },
+    { "references.out.first.multicast",
+      R"~~(1
+    Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.out.first.multicast-checked",
+      R"~~(1
+    CallsChecked[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.out.first.multicast-odd",
+      R"~~(1
+    CallsOdd[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.out.first.multicast-old",
+      R"~~(1
+    OldCalls[2]@48:ArrayProperty<MulticastDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.out.first.object",
+      R"~~(1
+    Object@48:ObjectProperty -> <Hero>)~~" },
+    { "references.out.first.objects",
+      R"~~(1
+    Objects[2]@48:ArrayProperty<ObjectProperty> -> <Hero>)~~" },
+    { "references.out.first.set",
+      R"~~(1
+    Bag[2]@48:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    { "references.out.first.set-of-structs",
+      R"~~(0)~~" },
+    { "references.out.first.soft",
+      R"~~(1
+    Soft@48:SoftObjectProperty -> <Hero> by handle)~~" },
+    { "references.out.first.soft-class",
+      R"~~(1
+    SoftKind@48:SoftClassProperty -> <Hero> by handle)~~" },
+    { "references.out.first.softs",
+      R"~~(1
+    Softs[2]@48:ArrayProperty<SoftObjectProperty> -> <Hero> by handle)~~" },
+    { "references.out.first.struct",
+      R"~~(1
+    Outer.Pack.Item@56:ObjectProperty -> <Hero>)~~" },
+    { "references.out.first.structs",
+      R"~~(0)~~" },
+    { "references.out.first.weak",
+      R"~~(1
+    Weak@48:WeakObjectProperty -> <Hero> by handle)~~" },
+    { "references.out.first.weaks",
+      R"~~(1
+    Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> by handle)~~" },
     { "snapshot.everything",
       R"~~(took 21 of 21
     #20 BP_Vault_C Vault in  /Vault at=<Vault>
