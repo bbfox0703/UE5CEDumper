@@ -1192,19 +1192,14 @@ static void DetectStrideForCurrentObjOffset(uintptr_t chunkTable, uintptr_t chun
             int chunksNeeded = (numElements + Grimoire::OBJECTS_PER_CHUNK - 1) / Grimoire::OBJECTS_PER_CHUNK;
             if (chunksNeeded >= 2) {
                 // Validate chunk[1]: in a real chunk table, chunk[1] must be a valid heap pointer.
-                // LooksLikeHeapPtr alone is insufficient — 32-bit values like EObjectFlags
-                // (e.g. 0x40000000) pass its checks. Add two extra validations:
-                //   1. Magnitude: real heap pointers on x64 with ASLR are > 4GB
-                //   2. Dereference: real chunk pointers are readable memory
+                // LooksLikeHeapPtr alone is insufficient: Item[0]'s flags (e.g. 0x40000000) pass it, and so do the
+                // flags with a serial number above them, which a 16-byte item has there. A chunk is readable memory.
                 bool chunk1Valid = LooksLikeHeapPtr(chunk1);
-                if (chunk1Valid && chunk1 < 0x100000000ULL) {
-                    // Value fits in 32 bits — suspicious. Verify by dereference.
-                    uintptr_t testDeref = 0;
-                    if (!Macht::ReadSafe(chunk1, testDeref)) {
-                        chunk1Valid = false;
-                        LOG_DEBUG("ObjectArray: chunk[1]=0x%llX fits in 32 bits and is unreadable — not a chunk pointer",
-                                  (unsigned long long)chunk1);
-                    }
+                uintptr_t testDeref = 0;
+                if (chunk1Valid && !Macht::ReadSafe(chunk1, testDeref)) {
+                    chunk1Valid = false;
+                    LOG_DEBUG("ObjectArray: chunk[1]=0x%llX is unreadable — not a chunk pointer",
+                              (unsigned long long)chunk1);
                 }
 
                 if (!chunk1Valid) {
