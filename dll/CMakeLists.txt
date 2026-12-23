@@ -759,6 +759,27 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(serie_names_test)
     target_link_libraries(serie_names_test PRIVATE ue5_testcore)
 
+    # ---- genau_scan_test: how the global pointers are found (Genau.cpp), over instructions written into the test ----
+    # #includes Genau.cpp, for the scan and its reports. The fixture DLL is an engine module of a modular build: it
+    # exports the engine's names as the compiler writes them, and is built with the CRT it needs none of (/NOENTRY).
+    add_executable(genau_scan_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/genau_scan_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET genau_scan_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(genau_scan_test PRIVATE /utf-8 /W3 /EHsc /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(genau_scan_test)
+    target_link_libraries(genau_scan_test PRIVATE ue5_testcore)
+    add_library(genau_module_fixture MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/genau_module_fixture.cpp)
+    if(MSVC)
+        target_compile_options(genau_module_fixture PRIVATE /utf-8 /O2 /GS- /Zl)
+        target_link_options(genau_module_fixture PRIVATE /NOENTRY)
+    endif()
+    add_dependencies(genau_scan_test genau_module_fixture)
+
     # ---- dunste_fly_test: Fly / Noclip (Dunste.cpp) over a fake world, with a fake game-thread dispatcher --------
     # #includes Dunste.cpp, for the keyboard and the window it asks.
     add_executable(dunste_fly_test

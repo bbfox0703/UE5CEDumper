@@ -1336,6 +1336,11 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # genau_scan_test #includes Genau.cpp (how the global pointers are found) and scans instructions written into itself.
+    if (-not (Invoke-CppSelfTest -TargetName "genau_scan_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # dunste_fly_test compiles Dunste.cpp (Fly / Noclip) against ue5_testcore, the core files built as a library,
     # and drives it over a fake world and a fake game thread.
     if (-not (Invoke-CppSelfTest -TargetName "dunste_fly_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {

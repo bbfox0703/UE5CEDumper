@@ -3172,10 +3172,7 @@ constexpr int      kPreUE4MarkerThreshold   = 2;
 //
 // The inference is ONE-DIRECTIONAL: year <= 2013 implies not-UE4/UE5, but year >= 2014 implies
 // nothing (late UE3 games shipped well past 2014). Only the first direction is used here.
-static bool HasPreUE4EpicCopyright() {
-    wchar_t exePath[MAX_PATH] = {};
-    if (!GetModuleFileNameW(nullptr, exePath, MAX_PATH)) return false;
-
+static bool HasPreUE4EpicCopyright(const wchar_t* exePath) {
     DWORD handle = 0;
     DWORD infoSize = GetFileVersionInfoSizeW(exePath, &handle);
     if (!infoSize) return false;
@@ -3210,23 +3207,22 @@ static bool HasPreUE4EpicCopyright() {
     return isOld;
 }
 
-// Internal: count how many independent pre-UE4 markers this module carries (0..4).
+// Internal: count how many independent pre-UE4 markers a game carries (0..4): its exe's resource, and its image
+// [`base`, `base` + `size`).
 //
 // The three string markers are found in ONE pass over the image, not one pass each. That
 // matters because this runs on the version==0 path, which is shared with stripped-tag but
 // fully SUPPORTED titles — an image can run to hundreds of MB, and six full naive sweeps over
 // it would visibly slow a game that must keep working.
-static int CountPreUE4Markers() {
+static int CountPreUE4Markers(const wchar_t* exePath, uintptr_t base, size_t size) {
     static const char* kMarkerNames[kPreUE4MarkerCount] = {
         "UnrealEngine3", "SeqAct_ (UE3 Kismet)", "PhysXLoader64 (PhysX 2.8)",
         "Epic copyright <= 2013",
     };
     bool found[kPreUE4MarkerCount] = {};
 
-    found[3] = HasPreUE4EpicCopyright();
+    found[3] = HasPreUE4EpicCopyright(exePath);
 
-    uintptr_t base = Macht::GetModuleBase(nullptr);
-    size_t    size = Macht::GetModuleSize(nullptr);
     if (base && size) {
         // Narrow AND UTF-16LE for the two text markers — the same two-encoding rule Tier 1
         // uses, because some builds keep a literal only as a wide string.
@@ -3576,7 +3572,7 @@ static VersionScanResult DetectVersionDetailed(const wchar_t* exePath, uintptr_t
     // (Fantasynth carries "++UE4+Release-4.13" and Tier 1 still misses it — its PE resource is
     // what saves it). That is precisely why the bar is 2 markers and why every marker is
     // UE3-exclusive rather than merely "old-looking".
-    int markers = CountPreUE4Markers();
+    int markers = CountPreUE4Markers(exePath, base, size);
     if (markers >= kPreUE4MarkerThreshold) {
         Sein::Warn("SCAN:Ver",
                    "DetectVersion: PRE-UE4 engine POSITIVELY identified (%d/%d markers, %d needed)"
@@ -5885,6 +5881,53 @@ GameEngineInfo FindGameEngine() {
     return info;
 }
 
+// What a fresh detection settles: the version, or a guess where it found none, and how far either is to be trusted.
+static void SettleDetectedVersion(EnginePointers& out, const VersionScanResult& dr, const PublisherEntry* publisher) {
+    out.UEVersion        = dr.version;
+    out.bVersionDetected = (dr.version != 0);
+    out.bUserOverride    = false;
+    // Tier 3 hits are not zero — they are real string matches — but the bare-pattern
+    // path is far more fragile than Tier 1/2, so flag them as low-confidence.
+    out.bLowConfidence   = (dr.tier == 3);
+
+    if (out.UEVersion == 0) {
+        // Detection failed completely. Bias the fallback by publisher when possible.
+        if (publisher) {
+            out.UEVersion = publisher->biasFallback;
+            out.bLowConfidence = true;
+            LOG_WARN("FindAll: UE detection failed — using publisher (%s) bias fallback %u",
+                     publisher->thumbprint, out.UEVersion);
+        } else {
+            out.UEVersion = 504;
+            out.bLowConfidence = true;
+            LOG_WARN("FindAll: UE version detection failed — using default %u",
+                     out.UEVersion);
+        }
+    }
+
+    // Final pass: a publisher thumbprint match unconditionally flags low confidence.
+    // We have direct evidence the publisher ships unreliable version strings (SquareEnix),
+    // so the badge must always nudge the user toward setting an override — even when
+    // detection produced a clean Tier 1 / Tier 2 hit, since those strings can come from
+    // bundled SDKs (PhysX, etc.) rather than the actual engine.
+    //
+    // Scoped to versions at or above the support floor. Below it the version is not a
+    // fragile guess to be second-guessed, it is a refusal — and because the too-old gate
+    // requires !bLowConfidence, an unconditional rule here would let a thumbprinted
+    // publisher's pre-UE4 title defeat the gate. No behavioural change for any supported
+    // game: the needle table floors at 4.18 and the PE-resource path at 400+minor, so the
+    // only ways to land below 411 are the 4.0-4.10 resource branch and the UE3 sentinel.
+    if (publisher && out.UEVersion >= Grimoire::MIN_SUPPORTED_UE_VERSION) {
+        out.bLowConfidence = true;
+    }
+
+    LOG_INFO("FindAll: UE Version = %u (tier=%d, detected=%s, lowConfidence=%s, publisher=%s)",
+             out.UEVersion, dr.tier,
+             out.bVersionDetected ? "yes" : "no",
+             out.bLowConfidence   ? "yes" : "no",
+             publisher ? publisher->thumbprint : "-");
+}
+
 bool FindAll(EnginePointers& out, ScanProgressFn progress) {
     LOG_INFO("FindAll: Starting global pointer scan...");
 
@@ -5984,50 +6027,7 @@ bool FindAll(EnginePointers& out, ScanProgressFn progress) {
                      hints.ueVersion, hints.versionDetectRev, kVersionDetectLogicRev);
         }
 
-        VersionScanResult dr = DetectVersionDetailed();
-        out.UEVersion        = dr.version;
-        out.bVersionDetected = (dr.version != 0);
-        out.bUserOverride    = false;
-        // Tier 3 hits are not zero — they are real string matches — but the bare-pattern
-        // path is far more fragile than Tier 1/2, so flag them as low-confidence.
-        out.bLowConfidence   = (dr.tier == 3);
-
-        if (out.UEVersion == 0) {
-            // Detection failed completely. Bias the fallback by publisher when possible.
-            if (publisher) {
-                out.UEVersion = publisher->biasFallback;
-                out.bLowConfidence = true;
-                LOG_WARN("FindAll: UE detection failed — using publisher (%s) bias fallback %u",
-                         publisher->thumbprint, out.UEVersion);
-            } else {
-                out.UEVersion = 504;
-                out.bLowConfidence = true;
-                LOG_WARN("FindAll: UE version detection failed — using default %u",
-                         out.UEVersion);
-            }
-        }
-
-        // Final pass: a publisher thumbprint match unconditionally flags low confidence.
-        // We have direct evidence the publisher ships unreliable version strings (SquareEnix),
-        // so the badge must always nudge the user toward setting an override — even when
-        // detection produced a clean Tier 1 / Tier 2 hit, since those strings can come from
-        // bundled SDKs (PhysX, etc.) rather than the actual engine.
-        //
-        // Scoped to versions at or above the support floor. Below it the version is not a
-        // fragile guess to be second-guessed, it is a refusal — and because the too-old gate
-        // requires !bLowConfidence, an unconditional rule here would let a thumbprinted
-        // publisher's pre-UE4 title defeat the gate. No behavioural change for any supported
-        // game: the needle table floors at 4.18 and the PE-resource path at 400+minor, so the
-        // only ways to land below 411 are the 4.0-4.10 resource branch and the UE3 sentinel.
-        if (publisher && out.UEVersion >= Grimoire::MIN_SUPPORTED_UE_VERSION) {
-            out.bLowConfidence = true;
-        }
-
-        LOG_INFO("FindAll: UE Version = %u (tier=%d, detected=%s, lowConfidence=%s, publisher=%s)",
-                 out.UEVersion, dr.tier,
-                 out.bVersionDetected ? "yes" : "no",
-                 out.bLowConfidence   ? "yes" : "no",
-                 out.publisherThumbprint ? out.publisherThumbprint : "-");
+        SettleDetectedVersion(out, DetectVersionDetailed(), publisher);
     }
 
     // ── Too-old gate ────────────────────────────────────────────────────────
