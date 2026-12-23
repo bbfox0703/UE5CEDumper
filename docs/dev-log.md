@@ -29,6 +29,37 @@ builds ≤696 in
 
 -----
 
+## 2026-12-24 (build 3825) — Texts as the game shows them, a faster first scan, and four more finds from the Everspace 2 PDB `[FTEXT-DISPLAYED-2026-12-23]` `[AOB-FIRST-BATCH-2026-12-23]`
+
+Everspace 2 5.6.1 ships a full PDB, so what the DLL says about the running game could be compared with what the compiler
+says. 122,511 field offsets, 10,141 type sizes, 13,965 function addresses, 12,690 parameter blocks and 1,806 enums agree.
+What did not:
+
+- **A translated text showed its English original.** In a game played in another language, the Live Walker, searches and
+  exports gave the source string, not what is on the screen: 282 of 282 sampled. Now the displayed one: 2,816 of 2,816
+  sampled texts are right. A string-table text shows its entry, not its key, and an empty text no longer shows bytes of
+  whatever lies behind it (`[FTEXT-NEIGHBOR-GARBAGE]`). UE 4.27, 5.1 and 5.8 fixtures checked as well.
+- **The first scan of Everspace 2 takes 1.7 s instead of 15.7 s.** One GNames pattern named a register it did not need
+  to; a few patterns moved forward; and when a pattern is not in the game's exe, the other modules are read once for the
+  whole batch, not once per pattern `[PASS2-ONE-WALK-2026-12-23]`. All 67 programs of the corpus on this PC give the
+  answers they gave. Later scans, which start from the remembered pattern, were fast already.
+- **Native function analysis follows branches** `[DENKEN-BRANCHES-2026-12-23]`: it stopped at the first jump, where most
+  functions called from Blueprint go after reading their arguments. Of 2,797 native functions, 635 now show a field they
+  surely use, where 253 did; none lost one.
+- **Guess? no longer cuts a double in half** `[GUESS-ZERO-RUN-2026-12-23]`: a rotation's W of 1.0 showed as a float of
+  1.875. 241 such rows on Everspace 2, none now.
+- **The rows of a CompositeDataTable or MirrorDataTable are read** `[DATATABLE-SUBCLASS-2026-12-23]`: the Class Pivot
+  listed them and the DLL refused them. Checked by tests only.
+- An off-by-one in the UE4 name table's bound `[UE4-NAME-LAST-CHUNK-2026-12-23]`.
+- For developers: `pdb_globals.py` reads `NamePoolData`; the pattern sweep takes a build known only from its PDB
+  (`UE5.6-Everspace2`); and a dozen version claims in the documents are corrected (`FNameData` is 5.7's, not 5.6's;
+  `FUObjectItem` is 24 bytes on UE5).
+
+The text fix was read twice by a second reader. The first time: it made texts empty on UE 5.0 to 5.4, whose layout
+differs (8 on the 5.1 fixture; none now). The second: a text turned into capitals could read as three stray characters,
+and a formatted text that came out empty read as the name of its argument. All are fixed, with tests. Build 3824 was not
+released.
+
 ## 2026-12-23 (no build change) — An optional struct inside another, checked on a running game; CI repaired `[REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]`
 
 - **DumperTest58 now holds an optional struct inside another**, on its actor and in an array's elements: one with all of it
