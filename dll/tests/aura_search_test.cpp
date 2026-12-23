@@ -1504,9 +1504,255 @@ static void Previews() {
     });
 }
 
+// ── several values of one object ──────────────────────────────────────────────────────────────────────────────
+
+struct Wish { std::string text, text2; ScanType st = ScanType::Exact; DataType dt = DataType::NumericNoByte; };
+struct Group {
+    std::vector<Wish> wishes;
+    bool gameOnly = false, deep = false, owned = false, native = false, newest = false, noNoise = false;
+    int32_t most = 100, time = 0;
+    int perSlot = Orden::kDefaultPerSlotCap;
+};
+static std::vector<Radar::SlotSpec> Slots(const std::vector<Wish>& wishes) {
+    std::vector<Radar::SlotSpec> out;
+    for (const Wish& w : wishes) {
+        Radar::SlotSpec s;
+        s.dt = w.dt; s.st = w.st; s.value = w.text; s.value2 = w.text2;
+        if (w.st == ScanType::Between) Radar::BuildNumericBetweenTargets(w.dt, w.text, w.text2, s.targets, s.targets2);
+        else if (!w.text.empty()) Radar::BuildNumericTargets(w.dt, w.text, s.targets, Radar::RoundMode::Round, w.st);
+        out.push_back(s);
+    }
+    return out;
+}
+static std::string Shown(const Aura::GroupScanResult& r) {
+    std::string s = N(static_cast<int64_t>(r.candidates.size())) + " in " + N(r.stats.scannedObjects) + " objects of " + N(r.stats.scannedClasses) + " classes" + (r.stats.deadlineHit ? ", cut short" : "") + (r.perSlotCapHit ? ", more than kept" : "");
+    for (const auto& c : r.candidates) {
+        const auto& i = r.instances[c.instanceIdx];
+        s += "\n    " + i.instanceName + "#" + N(i.instanceIndex) + (i.instanceAddr == Aura::GetByIndex(i.instanceIndex) ? "" : " (not there)");
+        for (const auto& slot : c.slotMatches) {
+            s += "\n      -";
+            for (const auto& m : slot) {
+                const auto& d = r.descriptors[m.descriptorIdx];
+                Line l;
+                l.s = " " + d.className + "." + Radar::FieldDisplayName(d, m.elementIndex) + ":" + d.fieldType + "@" + N(d.fieldOffset) + "=" + Aura::SnapshotBytesToHex(m.prevValue, Radar::SizeOf([&] { DataType t{}; Radar::TryDataTypeFromPropertyTypeName(d.fieldType, t); return t; }()));
+                if (d.definingClassName != d.className) l.Str("of", d.definingClassName.empty() ? "nobody" : d.definingClassName);
+                if (m.ownerAddr != i.instanceAddr) l.s += " in " + At(m.ownerAddr) + " " + m.ownerClass; else if (m.ownerClass != d.className) l.Str("owner", m.ownerClass);
+                l.Ptr("at", m.leafAddr); l.Int("off", m.offset, d.fieldOffset); l.Int("anchor", static_cast<int>(m.anchor.kind)); l.Int("num", m.anchor.num, -1); l.Int("mask", d.boolFieldMask, 0xFF); l.Yes("native", d.isNativeC); l.Str("guess", d.guessedType);
+                s += l.s;
+            }
+        }
+    }
+    return s;
+}
+static Aura::GroupScanResult Seek(const Group& q) {
+    return Aura::ScanForValueGroup(Slots(q.wishes), q.gameOnly, q.most, q.deep, q.owned, q.native, q.newest, q.time, q.noNoise, q.perSlot);
+}
+static std::string Together(const Group& q) { return Shown(Seek(q)); }
+// Strength, dexterity and life: two in a struct, one of them also a field of the base.
+static uintptr_t Hero(const char* name = "BP_Sheet_C", int slot = 20, int32_t shift = 0, uintptr_t super = 0) {
+    const uintptr_t stats = Struct("Stats", 12, 4, { P("IntProperty", "Str", 0, 4), P("FloatProperty", "Dex", 4, 4), P("ByteProperty", "Level", 8, 1) });
+    const uintptr_t cls = Class(name, 0x60, { P("IntProperty", "Life", 0x30, 4), P("StructProperty", "Stats", 0x34, 12, stats), P("StructProperty", "Bad", 0x50, 8) }, super), o = Obj(cls, "Sheet");
+    Put<int32_t>(o + 0x30, 100 + shift);
+    Put<int32_t>(o + 0x34, 17 + shift);
+    Put<float>(o + 0x38, 12.0f);
+    B(o)[0x3C] = 5;
+    Slot(slot, o, 0);
+    return o;
+}
+static void Groups() {
+    blk("GROUPS: objects that hold several values at once");
+    const std::vector<Wish> three = { { "100", "" }, { "17", "" }, { "12", "" } };
+    Row("groups.fields", FU, [&] { Hero(); return Together({ three }); });
+    Row("groups.missing-one", F, [&] { Hero(); return Together({ { { "100", "" }, { "18", "" } } }) + "\n   the same value twice: " + Together({ { { "17", "" }, { "17", "" } } }); });
+    Row("groups.ill-asked", F, [&] { Hero(); return Together({ { { "17", "" } } }) + "\n   " + Together({ {} }) + "\n   " + Together({ { { "17", "" }, { "", "" } } }) + "\n   " + Together({ { { "17", "" }, { "x", "" } } }); });
+    Row("groups.byte", F, [&] {   // one is read when it is asked for
+        Hero();
+        std::string s;
+        for (const DataType dt : { DataType::NumericNoByte, DataType::NumericAll }) s += "\n   " + Together({ { { "17", "" }, { "5", "", ScanType::Exact, dt } } });
+        return s;
+    });
+    Row("groups.compared", F, [&] {
+        Hero();
+        return Together({ { { "90", "", ScanType::Bigger }, { "15", "", ScanType::Smaller } } }) + "\n   " + Together({ { { "10", "13", ScanType::Between }, { "16", "101", ScanType::Between } } });
+    });
+    Row("groups.crowd", F, [&] {   // which objects are looked at, and how the search can be cut
+        const uintptr_t engine = Obj(Meta("Package"), "/Script/Engine");
+        for (int i = 0; i < 3; ++i) Hero(i == 2 ? "Level" : "BP_Sheet_C", 20 + i);
+        Put(Ubel::GetClass(Aura::GetByIndex(22)) + DynOff::UOBJECT_OUTER, engine);
+        Put<int32_t>(Hero("BP_Nameless_C", 23) + Grimoire::OFF_UOBJECT_NAME, kNoText);
+        Slot(24, Obj(0, "Classless"), 0);
+        const std::vector<Wish> two = { { "100", "" }, { "17", "" } };
+        std::string s;
+        const auto say = [&](const char* what, const Group& q) { s += std::string("\n  ") + what + ": " + Together(q); };
+        Group q{ two }; say("all", q);
+        q.gameOnly = true; say("of the game", q);
+        q = { two }; q.noNoise = true; say("quiet", q);
+        q = { two }; q.newest = true; say("newest first", q);
+        q.most = 1; say("the newest", q);
+        q = { two }; q.most = 1; say("one", q);
+        q.deep = true; say("one, deep", q);
+        q = { two }; q.time = -1; say("the usual time", q);
+        Tot::g_perCommand.store(true); say("cancelled", { two }); Tot::g_perCommand.store(false);
+        return s;
+    });
+    Row("groups.more-than-kept", F, [&] {   // eight equal numbers, of which some are kept
+        std::vector<uintptr_t> f;
+        for (int i = 0; i < 8; ++i) f.push_back(P("IntProperty", ("N" + N(i)).c_str(), 0x30 + i * 4, 4));
+        const uintptr_t o = Obj(Class("BP_Many_C", 0x60, f), "Many");
+        for (int i = 0; i < 8; ++i) Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i) * 4, i < 7 ? 5 : 6);
+        Slot(20, o, 0);
+        Group q{ { { "5", "" }, { "6", "" } } };
+        std::string s;
+        for (const int keep : { 2, 7, 8 }) { q.perSlot = keep; s += "\n  " + Together(q); }
+        return s;
+    });
+    // Two numbers side by side in each kind of container, and one of them alone in the object.
+    for (const bool deep : { true, false }) Row(std::string("groups.containers") + (deep ? "" : ".not-deep"), FU, [&] {
+        const uintptr_t pair = Struct("Pair", 8, 4, { P("IntProperty", "A", 0, 4), P("IntProperty", "B", 4, 4) }), row = Struct("Row", 16, 8, { P("ArrayProperty", "Cells", 0, 16, P("IntProperty", "Cells", 0, 4)) });
+        const uintptr_t c = Class("BP_Box_C", 0x200, { P("ArrayProperty", "Plain", 0x30, 16, P("IntProperty", "Plain", 0, 4)), P("ArrayProperty", "Pairs", 0x40, 16, P("StructProperty", "Pairs", 0, 8, pair)), P("SetProperty", "Bag", 0x50, 80, P("IntProperty", "Bag", 0, 4)),
+            P("MapProperty", "ToPair", 0xA0, 80, P("IntProperty", "ToPair_Key", 0, 4), P("StructProperty", "ToPair", 0, 8, pair)), P("MapProperty", "OfPair", 0xF0, 80, P("StructProperty", "OfPair_Key", 0, 8, pair), P("IntProperty", "OfPair", 0, 4)), P("ArrayProperty", "Rows", 0x140, 16, P("StructProperty", "Rows", 0, 16, row)),
+            P("ArrayProperty", "Split", 0x150, 16, P("StructProperty", "Split", 0, 8, pair)) });
+        const uintptr_t o = Obj(c, "Box", 0, 0x200), d = Data(12), e = Data(24), f = Data(36), g = Data(40), h = Data(40), r = Data(32), cells = Data(12), split = Data(16);
+        const auto two = [](uintptr_t at, int32_t a, int32_t b) { Put(at, a); Put(at + 4, b); };
+        two(d, 1, 41); Put<int32_t>(d + 8, 42);
+        two(e + 8, 41, 42);
+        Put<int32_t>(f, 41); Put<int32_t>(f + 24, 42);
+        Put<int32_t>(g + 20, 9); two(g + 24, 42, 41);
+        two(h + 20, 41, 42);
+        two(cells, 41, 42);
+        two(split, 41, 0); two(split + 8, 0, 42);   // not in one element
+        Head(o + 0x30, d, 3, 3); Head(o + 0x40, e, 3, 3); Sparse(o + 0x50, f, 3, { 1 }); Sparse(o + 0xA0, g, 2); Sparse(o + 0xF0, h, 2);
+        Head(r + 16, cells, 2, 2); Head(o + 0x140, r, 2, 2); Head(o + 0x150, split, 2, 2);
+        Slot(20, o, 0);
+        Group q{ { { "41", "" }, { "42", "" } } }; q.deep = deep;
+        std::string s = Together(q);
+        if (deep) for (const int32_t most : { 1, 3 }) { q.most = most; const auto got = Seek(q); s += "\n  at most " + N(most) + ": " + N(static_cast<int64_t>(got.candidates.size())) + (got.stats.deadlineHit ? ", cut short" : ""); }
+        return s;
+    });
+    // The pawn of `relations`, with a number on each of them.
+    const auto crew = [] {
+        const Cast c = Crew();
+        const auto number = [](uintptr_t o, const char* name, int32_t v) {
+            const uintptr_t cls = Ubel::GetClass(o), last = P("IntProperty", name, 0x38, 4), first = Get(cls + DynOff::USTRUCT_CHILDPROPS);
+            Put(last + DynOff::FFIELD_NEXT, first);
+            Put(cls + DynOff::USTRUCT_CHILDPROPS, last);
+            Put(o + 0x38, v);
+        };
+        number(c.health, "Life", 700); number(c.ability, "Mana", 300); number(c.attributes, "Power", 55); number(c.item, "Price", 12); number(c.controller, "Score", 9);
+        return c;
+    };
+    for (const bool owned : { true, false }) Row(std::string("groups.owned") + (owned ? "" : ".not-asked"), F, [&] {
+        crew();
+        std::string s;
+        for (const auto& w : { std::vector<Wish>{ { "700", "" }, { "300", "" } }, { { "300", "" }, { "55", "" } }, { { "700", "" }, { "12", "" } }, { { "700", "" }, { "9", "" } } }) { Group q{ w }; q.owned = owned; s += "\n  " + w[0].text + " and " + w[1].text + ": " + Together(q); }
+        return s;
+    });
+    Row("groups.owned.many", F, [&] {   // 64 of an object's own
+        const uintptr_t part = Class("Part", 0x40, { P("IntProperty", "N", 0x30, 4) }), o = Obj(Class("BP_Swarm_C", 0x40, { P("ArrayProperty", "Parts", 0x30, 16, P("ObjectProperty", "Parts", 0, 8)) }), "Swarm"), d = Data(8 * 70);
+        for (int i = 0; i < 70; ++i) { const uintptr_t p = Obj(part, "Part", o); Put<int32_t>(p + 0x30, i); Put(d + 8u * static_cast<uintptr_t>(i), p); }
+        Head(o + 0x30, d, 70, 70);
+        Slot(20, o, 0);
+        std::string s;
+        for (const char* last : { "63", "64" }) { Group q{ { { "1", "" }, { last, "" } } }; q.owned = true; s += "\n  " + Together(q); }
+        return s;
+    });
+    Row("groups.native", F, [&] {   // a number no property names, and one that has a name
+        const uintptr_t c = Class("BP_Half_C", 0x60, { P("IntProperty", "Life", 0x30, 4) }), o = Obj(c, "Half");
+        Put<int32_t>(o + 0x30, 100); Put<int32_t>(o + 0x40, 41); Put<float>(o + 0x48, 12.5f);
+        Slot(20, o, 0);
+        std::string s;
+        for (const auto& w : { std::vector<Wish>{ { "100", "" }, { "41", "" } }, { { "41", "" }, { "12.5", "" } }, { { "41", "" }, { "12", "13", ScanType::Between } }, { { "40", "", ScanType::Bigger }, { "100", "" } } }) for (const bool native : { true, false }) { Group q{ w }; q.native = native; s += "\n  " + Together(q); }
+        return s;
+    });
+    Row("groups.native.many", F, [&] {   // 64 of an object
+        const uintptr_t o = Obj(Class("BP_Bare_C", 0x400), "Bare", 0, 0x400);
+        for (int i = 0; i < 200; ++i) Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i) * 4, 70000);
+        Slot(20, o, 0);
+        Group q{ { { "70000", "" }, { "70000", "" } } }; q.native = true; q.perSlot = 1000;
+        const auto r = Seek(q);
+        return N(static_cast<int64_t>(r.candidates.size())) + " with " + (r.candidates.empty() ? "" : N(static_cast<int64_t>(r.candidates[0].slotMatches[0].size())));
+    });
+}
+
+// ── the next search ───────────────────────────────────────────────────────────────────────────────────────────
+
+static void Next() {
+    blk("NEXT: a group looked at again after the game went on");
+    const auto again = [](Aura::GroupScanResult& r, const std::vector<Wish>& wishes) {
+        const auto st = Aura::RefineGroupCandidates(Slots(wishes), r.candidates, r.descriptors, r.instances);
+        r.stats.scannedObjects = st.scannedObjects;
+        r.perSlotCapHit = false;
+        return "\n  then " + Shown(r);
+    };
+    for (const auto& [what, st, by] : { std::tuple<const char*, ScanType, int32_t>{ "changed", ScanType::Changed, 1 }, { "changed-not", ScanType::Changed, 0 }, { "unchanged", ScanType::Unchanged, 0 }, { "unchanged-not", ScanType::Unchanged, 1 }, { "increased", ScanType::Increased, 1 }, { "increased-not", ScanType::Increased, -1 }, { "decreased", ScanType::Decreased, -1 } })
+        Row(std::string("next.") + what, F, [&] {
+            const uintptr_t o = Hero();
+            Group q{ { { "100", "" }, { "17", "" } } };
+            auto r = Seek(q);
+            Put<int32_t>(o + 0x30, 100 + by); Put<int32_t>(o + 0x34, 17 + by);
+            std::string s = again(r, { { "", "", st }, { "", "", st } });
+            s += again(r, { { "", "", ScanType::Unchanged }, { "", "", ScanType::Unchanged } });   // against what was just seen
+            return s;
+        });
+    Row("next.asked", F, [&] {   // two objects; one goes on fitting
+        const uintptr_t a = Hero("BP_Sheet_C", 20), b = Hero("BP_Sheet_C", 21);
+        Group q{ { { "100", "" }, { "17", "" } } };
+        auto r = Seek(q);
+        Put<int32_t>(a + 0x30, 90); Put<int32_t>(b + 0x34, 16);
+        std::string s = again(r, { { "80", "95", ScanType::Between }, { "17", "" } });
+        s += again(r, { { "90", "" }, { "20", "", ScanType::Bigger } });
+        return s;
+    });
+    Row("next.gone", F, [&] {   // an object whose memory is no longer there
+        const uintptr_t cls = Class("BP_Torn_C", 0x60, { P("IntProperty", "A", 0x30, 4), P("IntProperty", "B", 0x34, 4) }), o = Edge(0, 0x40, "torn");
+        Put(o + Grimoire::OFF_UOBJECT_CLASS, cls); Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, FName("Torn"));
+        Put<int32_t>(o + 0x30, 1); Put<int32_t>(o + 0x34, 2);
+        Slot(20, o, 0);
+        auto r = Seek({ { { "1", "" }, { "2", "" } } });
+        std::string s = Shown(r);
+        DWORD was = 0;
+        VirtualProtect(B(o), 8, PAGE_NOACCESS, &was);
+        s += again(r, { { "1", "" }, { "2", "" } });
+        VirtualProtect(B(o), 8, was, &was);
+        return s;
+    });
+    // An array and a set of numbers whose memory moves, shrinks, or goes.
+    for (const char* what : { "stays", "moves", "shrinks", "goes", "frees" }) for (const bool set : { false, true })
+        Row(std::string("next.container.") + what + (set ? ".set" : ".array"), F, [&] {
+            const uintptr_t c = set ? Class("BP_Box_C", 0x80, { P("SetProperty", "Bag", 0x30, 80, P("IntProperty", "Bag", 0, 4)) }) : Class("BP_Box_C", 0x80, { P("ArrayProperty", "Bag", 0x30, 16, P("IntProperty", "Bag", 0, 4)) });
+            const uintptr_t o = Obj(c, "Box"), d = Data(48), e = Data(48), step = set ? 12 : 4;
+            Put<int32_t>(d + step, 41); Put<int32_t>(d + step * 2, 42);
+            memcpy(B(e), B(d), 48);
+            const auto hold = [&](uintptr_t data, int n, const std::vector<int>& free) { memset(B(o + 0x30), 0, 80); if (set) Sparse(o + 0x30, data, n, free); else Head(o + 0x30, data, n, n); };
+            hold(d, 3, {});
+            Slot(20, o, 0);
+            Group q{ { { "41", "" }, { "42", "" } } }; q.deep = true;
+            auto r = Seek(q);
+            const std::string w = what;
+            if (w == "moves") { hold(e, 3, {}); Put<int32_t>(d + step, 0); }
+            if (w == "shrinks") hold(d, 2, {});
+            if (w == "goes") hold(0, 0, {});
+            if (w == "frees") hold(d, 3, { 1 });
+            std::string s = Shown(r);
+            s += again(r, { { "", "", ScanType::Unchanged }, { "", "", ScanType::Unchanged } });
+            return s + again(r, { { "41", "" }, { "42", "" } });
+        });
+    Row("next.ill-kept", F, [&] {   // lists that do not fit each other
+        Hero();
+        const std::vector<Wish> two = { { "100", "" }, { "17", "" } };
+        std::string s;
+        { auto r = Seek({ two }); s += again(r, { { "100", "" } }); }
+        { auto r = Seek({ two }); r.candidates[0].instanceIdx = 9; s += again(r, two); }
+        { auto r = Seek({ two }); r.candidates[0].slotMatches[0][0].descriptorIdx = 99; s += again(r, two); }
+        { auto r = Seek({ two }); r.descriptors[0].fieldType = "NameProperty"; s += again(r, two); }
+        { auto r = Seek({ two }); r.candidates[0].slotMatches[1] = r.candidates[0].slotMatches[0]; s += again(r, { { "", "", ScanType::Unchanged }, { "", "", ScanType::Unchanged } }); }
+        return s;
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References }, { "containers", Containers }, { "addresses", Addresses },
-                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews } };
+                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "groups", Groups }, { "next", Next } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

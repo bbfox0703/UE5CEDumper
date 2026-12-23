@@ -823,6 +823,185 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(found 2 in 5 objects of 1 classes
     Flagged#20 BP_Flags_C.Bag[1].First:BoolProperty@0 = true at=<#1+C> mask=1
     Flagged#20 BP_Flags_C.Bag[1].Sixth:BoolProperty@0 = true at=<#1+C> mask=32)~~" },
+    { "groups.byte",
+      R"~~(
+   0 in 5 objects of 3 classes
+   1 in 5 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Level:ByteProperty@60=05 of='Stats' at=<Sheet+3C> anchor=1 mask=0)~~" },
+    { "groups.compared",
+      R"~~(1 in 5 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Dex:FloatProperty@56=00004041 of='Stats' at=<Sheet+38> anchor=1 mask=0
+   1 in 5 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Stats.Dex:FloatProperty@56=00004041 of='Stats' at=<Sheet+38> anchor=1 mask=0
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0 BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0)~~" },
+    { "groups.containers",
+      R"~~(6 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.ToPair[1].B:IntProperty@0=29000000 at=<#4+1C> anchor=3 num=2 mask=0
+      - BP_Box_C.ToPair[1].A:IntProperty@0=2A000000 at=<#4+18> anchor=3 num=2 mask=0
+    Box#20
+      - BP_Box_C.Plain[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Plain[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3
+    Box#20
+      - BP_Box_C.Pairs[1].A:IntProperty@0=29000000 at=<#2+8> anchor=2 num=3 mask=0
+      - BP_Box_C.Pairs[1].B:IntProperty@0=2A000000 at=<#2+C> anchor=2 num=3 mask=0
+    Box#20
+      - BP_Box_C.Bag[0]:IntProperty@0=29000000 at=<#3> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#3+18> anchor=3 num=3
+    Box#20
+      - BP_Box_C.OfPair.Key[1].A:IntProperty@0=29000000 at=<#5+14> anchor=3 num=2 mask=0
+      - BP_Box_C.OfPair.Key[1].B:IntProperty@0=2A000000 at=<#5+18> anchor=3 num=2 mask=0
+    Box#20
+      - BP_Box_C.Rows[1].Cells[0]:IntProperty@0=29000000 at=<#7> anchor=4 num=2
+      - BP_Box_C.Rows[1].Cells[1]:IntProperty@0=2A000000 at=<#7+4> anchor=4 num=2
+  at most 1: 1, cut short
+  at most 3: 3, cut short)~~" },
+    { "groups.containers.not-deep",
+      R"~~(0 in 5 objects of 3 classes)~~" },
+    { "groups.crowd",
+      R"~~(
+  all: 3 in 7 objects of 5 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+    Sheet#21
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+    Sheet#22
+      - Level.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - Level.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  of the game: 2 in 6 objects of 4 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+    Sheet#21
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  quiet: 2 in 6 objects of 4 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+    Sheet#21
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  newest first: 3 in 7 objects of 5 classes
+    Sheet#22
+      - Level.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - Level.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+    Sheet#21
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  the newest: 1 in 1 objects of 1 classes, cut short
+    Sheet#22
+      - Level.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - Level.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  one: 1 in 5 objects of 3 classes, cut short
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  one, deep: 1 in 5 objects of 3 classes, cut short
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  the usual time: 3 in 7 objects of 5 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+    Sheet#21
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+    Sheet#22
+      - Level.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - Level.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  cancelled: 0 in 0 objects of 0 classes, cut short)~~" },
+    { "groups.fields",
+      R"~~(1 in 5 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Dex:FloatProperty@56=00004041 of='Stats' at=<Sheet+38> anchor=1 mask=0)~~" },
+    { "groups.ill-asked",
+      R"~~(0 in 0 objects of 0 classes
+   0 in 0 objects of 0 classes
+   0 in 0 objects of 0 classes
+   0 in 0 objects of 0 classes)~~" },
+    { "groups.missing-one",
+      R"~~(0 in 5 objects of 3 classes
+   the same value twice: 0 in 5 objects of 3 classes)~~" },
+    { "groups.more-than-kept",
+      R"~~(
+  1 in 5 objects of 3 classes, more than kept
+    Many#20
+      - BP_Many_C.N0:IntProperty@48=05000000 at=<Many+30> anchor=1 mask=0 BP_Many_C.N1:IntProperty@52=05000000 at=<Many+34> anchor=1 mask=0
+      - BP_Many_C.N7:IntProperty@76=06000000 at=<Many+4C> anchor=1 mask=0
+  1 in 5 objects of 3 classes
+    Many#20
+      - BP_Many_C.N0:IntProperty@48=05000000 at=<Many+30> anchor=1 mask=0 BP_Many_C.N1:IntProperty@52=05000000 at=<Many+34> anchor=1 mask=0 BP_Many_C.N2:IntProperty@56=05000000 at=<Many+38> anchor=1 mask=0 BP_Many_C.N3:IntProperty@60=05000000 at=<Many+3C> anchor=1 mask=0 BP_Many_C.N4:IntProperty@64=05000000 at=<Many+40> anchor=1 mask=0 BP_Many_C.N5:IntProperty@68=05000000 at=<Many+44> anchor=1 mask=0 BP_Many_C.N6:IntProperty@72=05000000 at=<Many+48> anchor=1 mask=0
+      - BP_Many_C.N7:IntProperty@76=06000000 at=<Many+4C> anchor=1 mask=0
+  1 in 5 objects of 3 classes
+    Many#20
+      - BP_Many_C.N0:IntProperty@48=05000000 at=<Many+30> anchor=1 mask=0 BP_Many_C.N1:IntProperty@52=05000000 at=<Many+34> anchor=1 mask=0 BP_Many_C.N2:IntProperty@56=05000000 at=<Many+38> anchor=1 mask=0 BP_Many_C.N3:IntProperty@60=05000000 at=<Many+3C> anchor=1 mask=0 BP_Many_C.N4:IntProperty@64=05000000 at=<Many+40> anchor=1 mask=0 BP_Many_C.N5:IntProperty@68=05000000 at=<Many+44> anchor=1 mask=0 BP_Many_C.N6:IntProperty@72=05000000 at=<Many+48> anchor=1 mask=0
+      - BP_Many_C.N7:IntProperty@76=06000000 at=<Many+4C> anchor=1 mask=0)~~" },
+    { "groups.native",
+      R"~~(
+  1 in 5 objects of 3 classes
+    Half#20
+      - BP_Half_C.Life:IntProperty@48=64000000 at=<Half+30> anchor=1 mask=0
+      - BP_Half_C.<raw@0x40>:Int16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='Int16' BP_Half_C.<raw@0x40>:UInt16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='UInt16' BP_Half_C.<raw@0x40>:IntProperty@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='Int32' BP_Half_C.<raw@0x40>:UInt32Property@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt32' BP_Half_C.<raw@0x40>:Int64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='Int64' BP_Half_C.<raw@0x40>:UInt64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt64'
+  0 in 5 objects of 3 classes
+  1 in 5 objects of 3 classes
+    Half#20
+      - BP_Half_C.<raw@0x40>:Int16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='Int16' BP_Half_C.<raw@0x40>:UInt16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='UInt16' BP_Half_C.<raw@0x40>:IntProperty@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='Int32' BP_Half_C.<raw@0x40>:UInt32Property@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt32' BP_Half_C.<raw@0x40>:Int64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='Int64' BP_Half_C.<raw@0x40>:UInt64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt64'
+      - BP_Half_C.<raw@0x48>:FloatProperty@72=00004841 of='nobody' at=<Half+48> anchor=1 native guess='Float'
+  0 in 5 objects of 3 classes
+  1 in 5 objects of 3 classes
+    Half#20
+      - BP_Half_C.<raw@0x40>:Int16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='Int16' BP_Half_C.<raw@0x40>:UInt16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='UInt16' BP_Half_C.<raw@0x40>:IntProperty@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='Int32' BP_Half_C.<raw@0x40>:UInt32Property@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt32' BP_Half_C.<raw@0x40>:Int64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='Int64' BP_Half_C.<raw@0x40>:UInt64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt64'
+      - BP_Half_C.<raw@0x48>:FloatProperty@72=00004841 of='nobody' at=<Half+48> anchor=1 native guess='Float'
+  0 in 5 objects of 3 classes
+  1 in 5 objects of 3 classes
+    Half#20
+      - BP_Half_C.Life:IntProperty@48=64000000 at=<Half+30> anchor=1 mask=0 BP_Half_C.<raw@0x3C>:Int64Property@60=0000000029000000 of='nobody' at=<Half+3C> anchor=1 native guess='Int64' BP_Half_C.<raw@0x3C>:UInt64Property@60=0000000029000000 of='nobody' at=<Half+3C> anchor=1 native guess='UInt64' BP_Half_C.<raw@0x40>:Int16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='Int16' BP_Half_C.<raw@0x40>:UInt16Property@64=2900 of='nobody' at=<Half+40> anchor=1 native guess='UInt16' BP_Half_C.<raw@0x40>:IntProperty@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='Int32' BP_Half_C.<raw@0x40>:UInt32Property@64=29000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt32' BP_Half_C.<raw@0x40>:Int64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='Int64' BP_Half_C.<raw@0x40>:UInt64Property@64=2900000000000000 of='nobody' at=<Half+40> anchor=1 native guess='UInt64' BP_Half_C.<raw@0x44>:Int64Property@68=0000000000004841 of='nobody' at=<Half+44> anchor=1 native guess='Int64' BP_Half_C.<raw@0x44>:UInt64Property@68=0000000000004841 of='nobody' at=<Half+44> anchor=1 native guess='UInt64' BP_Half_C.<raw@0x44>:DoubleProperty@68=0000000000004841 of='nobody' at=<Half+44> anchor=1 native guess='Double' BP_Half_C.<raw@0x48>:IntProperty@72=00004841 of='nobody' at=<Half+48> anchor=1 native guess='Int32' BP_Half_C.<raw@0x48>:UInt32Property@72=00004841 of='nobody' at=<Half+48> anchor=1 native guess='UInt32' BP_Half_C.<raw@0x48>:Int64Property@72=0000484100000000 of='nobody' at=<Half+48> anchor=1 native guess='Int64' BP_Half_C.<raw@0x48>:UInt64Property@72=0000484100000000 of='nobody' at=<Half+48> anchor=1 native guess='UInt64'
+      - BP_Half_C.Life:IntProperty@48=64000000 at=<Half+30> anchor=1 mask=0
+  0 in 5 objects of 3 classes)~~" },
+    { "groups.native.many",
+      R"~~(1 with 64)~~" },
+    { "groups.owned",
+      R"~~(
+  700 and 300: 1 in 11 objects of 9 classes
+    Pawn#21
+      - BP_Pawn_C.Health.Life:IntProperty@56=BC020000 of='HealthComponent' in <Health> HealthComponent at=<Health+38> anchor=1 mask=0
+      - BP_Pawn_C.Owned[1].Mana:IntProperty@56=2C010000 of='BP_AbilitySystemComponent_C' in <Ability> BP_AbilitySystemComponent_C at=<Ability+38> anchor=1 mask=0
+  300 and 55: 2 in 11 objects of 9 classes
+    Pawn#21
+      - BP_Pawn_C.Owned[1].Mana:IntProperty@56=2C010000 of='BP_AbilitySystemComponent_C' in <Ability> BP_AbilitySystemComponent_C at=<Ability+38> anchor=1 mask=0
+      - BP_Pawn_C.Owned[1].Set.Power:IntProperty@56=37000000 of='LifeAttributeSet' in <Attributes> LifeAttributeSet at=<Attributes+38> anchor=1 mask=0
+    Ability#23
+      - BP_AbilitySystemComponent_C.Mana:IntProperty@56=2C010000 at=<Ability+38> anchor=1 mask=0
+      - BP_AbilitySystemComponent_C.Set.Power:IntProperty@56=37000000 of='LifeAttributeSet' in <Attributes> LifeAttributeSet at=<Attributes+38> anchor=1 mask=0
+  700 and 12: 0 in 11 objects of 9 classes
+  700 and 9: 0 in 11 objects of 9 classes)~~" },
+    { "groups.owned.many",
+      R"~~(
+  1 in 5 objects of 3 classes
+    Swarm#20
+      - BP_Swarm_C.Parts[1].N:IntProperty@48=01000000 of='Part' in <Part> Part at=<Part+30> anchor=1 mask=0
+      - BP_Swarm_C.Parts[63].N:IntProperty@48=3F000000 of='Part' in <Part> Part at=<Part+30> anchor=1 mask=0
+  0 in 5 objects of 3 classes)~~" },
+    { "groups.owned.not-asked",
+      R"~~(
+  700 and 300: 0 in 11 objects of 9 classes
+  300 and 55: 0 in 11 objects of 9 classes
+  700 and 12: 0 in 11 objects of 9 classes
+  700 and 9: 0 in 11 objects of 9 classes)~~" },
     { "holes.deep-only.map-from-struct",
       R"~~(found 1 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Known.Key[2].Inner:IntProperty@0 = 4242 at=<#1+48> mask=0)~~" },
@@ -994,6 +1173,178 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(found 2 in 5 objects of 3 classes
     Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 77 of='nobody' at=<Bare+30> native guess='Int32'
     Bare#20 BP_Bare_C.<raw@0xFFFC>:IntProperty@65532 = 77 of='nobody' at=<Bare+FFFC> native guess='Int32')~~" },
+    { "next.asked",
+      R"~~(
+  then 1 in 1 objects of 4 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=5A000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  then 0 in 0 objects of 4 classes)~~" },
+    { "next.changed",
+      R"~~(
+  then 1 in 1 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=65000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=12000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  then 1 in 1 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=65000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=12000000 of='Stats' at=<Sheet+34> anchor=1 mask=0)~~" },
+    { "next.changed-not",
+      R"~~(
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.container.frees.array",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3)~~" },
+    { "next.container.frees.set",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+C> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+18> anchor=3 num=3
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.container.goes.array",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.container.goes.set",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+C> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+18> anchor=3 num=3
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.container.moves.array",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#2+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#2+8> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#2+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#2+8> anchor=2 num=3)~~" },
+    { "next.container.moves.set",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+C> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+18> anchor=3 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#2+C> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#2+18> anchor=3 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#2+C> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#2+18> anchor=3 num=3)~~" },
+    { "next.container.shrinks.array",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.container.shrinks.set",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+C> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+18> anchor=3 num=3
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.container.stays.array",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+4> anchor=2 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+8> anchor=2 num=3)~~" },
+    { "next.container.stays.set",
+      R"~~(1 in 5 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+C> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+18> anchor=3 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+C> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+18> anchor=3 num=3
+  then 1 in 1 objects of 3 classes
+    Box#20
+      - BP_Box_C.Bag[1]:IntProperty@0=29000000 at=<#1+C> anchor=3 num=3
+      - BP_Box_C.Bag[2]:IntProperty@0=2A000000 at=<#1+18> anchor=3 num=3)~~" },
+    { "next.decreased",
+      R"~~(
+  then 1 in 1 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=63000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=10000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  then 1 in 1 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=63000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=10000000 of='Stats' at=<Sheet+34> anchor=1 mask=0)~~" },
+    { "next.gone",
+      R"~~(1 in 5 objects of 3 classes
+    Torn#20
+      - BP_Torn_C.A:IntProperty@48=01000000 at=<torn+30> anchor=1 mask=0
+      - BP_Torn_C.B:IntProperty@52=02000000 at=<torn+34> anchor=1 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.ill-kept",
+      R"~~(
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.increased",
+      R"~~(
+  then 1 in 1 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=65000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=12000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  then 1 in 1 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=65000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=12000000 of='Stats' at=<Sheet+34> anchor=1 mask=0)~~" },
+    { "next.increased-not",
+      R"~~(
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.unchanged",
+      R"~~(
+  then 1 in 1 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
+  then 1 in 1 objects of 3 classes
+    Sheet#20
+      - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
+      - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0)~~" },
+    { "next.unchanged-not",
+      R"~~(
+  then 0 in 0 objects of 3 classes
+  then 0 in 0 objects of 3 classes)~~" },
     { "paths.cancelled",
       R"~~(cancelled, none, cut short, 0 steps, 1 seen)~~" },
     { "paths.chain",
