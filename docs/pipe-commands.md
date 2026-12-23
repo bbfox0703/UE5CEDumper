@@ -968,6 +968,7 @@ pass) and can take seconds on a cold cache.
 | `container_matches[].intra_offset` | int | `addr - element start`. |
 | `container_matches[].data_addr` | hex string | Container data buffer. |
 | `container_matches[].count` | int | Element count. |
+| `container_matches[].map_value_side` | bool | Map only: `true` when the address (with `nested_chain`: the next container) is in the value of the pair, `false` when it is in the key. `intra_offset` counts from the start of the pair either way. |
 | `container_matches[].note` | string | Present when not a solid hit: `"slack"` (array index past Count) or `"freed"` (Map/Set free slot). |
 | `container_matches[].nested_chain` | array of object | Deep matches only: each deeper hop `{field_offset, field_name, field_type, inner_type, element_index, element_size, intra_offset, data_addr, map_value_side (bool), note (when not solid)}`; the last hop's `intra_offset` locates `addr`. |
 

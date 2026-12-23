@@ -500,7 +500,9 @@ struct ContainerHop {
     int32_t     intraOffset   = 0;   // (addr - elementStart) within this hop's element
     uintptr_t   dataAddr      = 0;   // this hop's buffer base
     int32_t     count         = 0;   // its elements (array) / allocated slots (Set, Map)
-    bool        mapValueSide  = false; // true when the hit is on the VALUE side of a Map pair
+    // Which side of a Map pair `addr` is in, or, on a hop with another after it, which side holds that next
+    // container. true = the value. intraOffset counts from the start of the pair on either side.
+    bool        mapValueSide  = false;
     std::string note;                // "" / "slack" / "freed"
 };
 
@@ -520,6 +522,7 @@ struct ContainerMatch {
     int32_t     intraOffset   = 0;      // (addr - elementStart) within element
     uintptr_t   dataAddr      = 0;      // TArray::Data / TSparseArray::Data base
     int32_t     count         = 0;      // Logical element count (allocated only for Map/Set)
+    bool        mapValueSide  = false;  // see ContainerHop
     // Diagnostic note about match confidence:
     //   ""       — solid hit (within Count, allocated slot)
     //   "slack"  — Array index is in [Count, Max) — uninitialised / freed slack

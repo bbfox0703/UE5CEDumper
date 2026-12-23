@@ -4257,6 +4257,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         return hops;
     }
 
+    private static bool IsMapContainer(LiveFieldValue f) => f.MapCount > 0 && !string.IsNullOrEmpty(f.MapKeyType);
+
     /// <summary>
     /// Drill the container chain of <paramref name="match"/> hop-by-hop from the
     /// currently-displayed owning object, landing on the value. Each hop:
@@ -4276,6 +4278,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         {
             var (fieldName, elementIndex, intraOffset) = hops[hi];
             bool isLast = hi == hops.Count - 1;
+            bool onKey = hi == 0 ? match.OnMapKey : match.NestedChain[hi - 1].OnMapKey;
 
             // Navigate leading DIRECT-struct segments (e.g. "MsTuneData" in
             // "MsTuneData.MsTunes"); the last segment is the container itself.
@@ -4297,6 +4300,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 f.Name.StartsWith($"[{elementIndex}] ", StringComparison.Ordinal));
             if (elemRow == null) return drilled;
 
+            // [MAP-SIDE-IN-DRILL-2026-12-23] A map's row opens its value, so a hit in the key stops at the row.
+            if (onKey)
+            {
+                SelectedField = elemRow;
+                ScrollToFieldRequested?.Invoke(elemRow.Name);
+                return isLast ? drilled + 1 : drilled;
+            }
+
             if (!isLast)
             {
                 // Must descend into the struct element to reach the next hop.
@@ -4309,9 +4320,11 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // Deepest hop — land on the value.
             if (elemRow.IsStructNavigation)
             {
-                // Value is a field INSIDE the struct element (at intraOffset).
+                // Value is a field INSIDE the struct element. The DLL counts from the start of the element, which
+                // for a map is the pair; the rows count from the start of the struct.
+                int structAt = IsMapContainer(containerField) ? ContainerGeometry.MapValueOffsetOf(containerField) : 0;
                 await NavigateToFieldAsync(elemRow);
-                var leaf = Fields.FirstOrDefault(f => f.Offset == intraOffset);
+                var leaf = FindFieldByOffsetOrContaining(Fields, intraOffset - structAt);
                 if (leaf != null)
                 {
                     SelectedField = leaf;
@@ -4455,6 +4468,15 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         for (int i = 0; i < segments.Count; i++)
         {
             var (name, index) = segments[i];
+            // [MAP-SIDE-IN-DRILL-2026-12-23] A map's element is written with the side it is on: "Stock.Value[2]".
+            bool onKey = false;
+            if (index < 0 && i + 1 < segments.Count && segments[i + 1] is { index: >= 0, name: "Key" or "Value" } side
+                && Fields.Any(f => f.Name == name && f.IsContainerNavigable && IsMapContainer(f)))
+            {
+                index = side.index;
+                onKey = side.name == "Key";
+                i++;
+            }
             bool isLast = i == segments.Count - 1;
 
             if (index >= 0)
@@ -4469,9 +4491,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     f.Name.StartsWith($"[{index}] ", StringComparison.Ordinal));
                 if (elemRow == null) return false;
 
-                if (isLast)
+                if (isLast || onKey)
                 {
-                    // The element itself is the value (leaf element, e.g. TArray<int>).
+                    // The element itself is the value (leaf element, e.g. TArray<int>); or the value is in a map's
+                    // key, and a map's row opens its value.
                     SelectedField = elemRow;
                     ScrollToFieldRequested?.Invoke(elemRow.Name);
                     return true;

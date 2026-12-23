@@ -1057,6 +1057,7 @@ public sealed class DumpService : IDumpService
                     IntraOffset    = m["intra_offset"]?.GetValue<int>() ?? 0,
                     DataAddress    = m["data_addr"]?.GetValue<string>() ?? "",
                     Count          = m["count"]?.GetValue<int>() ?? 0,
+                    MapValueSide   = m["map_value_side"]?.GetValue<bool>() ?? true,
                     Note           = m["note"]?.GetValue<string>() ?? "",
                     NestedChain    = nestedChain,
                 });

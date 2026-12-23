@@ -26,6 +26,9 @@ public sealed class ContainerHop
     /// the element lands on the value struct).</summary>
     public bool MapValueSide { get; init; }
     public string Note { get; init; } = "";
+
+    /// <summary>The hit, or the next container, is in the KEY of a Map pair.</summary>
+    public bool OnMapKey => FieldType == "MapProperty" && !MapValueSide;
 }
 
 /// <summary>
@@ -67,6 +70,13 @@ public sealed class ContainerMatch
     /// <summary>TArray::Count (logical element count).</summary>
     public int Count { get; init; }
 
+    /// <summary>For a Map: the address, or the next container, is in the value of the pair (else in its key). True when
+    /// the DLL does not say.</summary>
+    public bool MapValueSide { get; init; } = true;
+
+    /// <summary>See <see cref="ContainerHop.OnMapKey"/>.</summary>
+    public bool OnMapKey => FieldType == "MapProperty" && !MapValueSide;
+
     /// <summary>
     /// Diagnostic note: empty for solid hits, "slack" for Array indices in
     /// [Count, Max), "freed" for Map/Set free-list slots. Lower-confidence
@@ -98,9 +108,9 @@ public sealed class ContainerMatch
     {
         get
         {
-            var path = $"{OwnerName}.{FieldName}[{ElementIndex}]";
+            var path = $"{OwnerName}.{FieldName}{(OnMapKey ? ".Key" : "")}[{ElementIndex}]";
             foreach (var h in NestedChain)
-                path += $".{h.FieldName}[{h.ElementIndex}]";
+                path += $".{h.FieldName}{(h.OnMapKey ? ".Key" : "")}[{h.ElementIndex}]";
             if (DeepestIntraOffset > 0)
                 path += $"+0x{DeepestIntraOffset:X}";
             var note = NestedChain.Count > 0 ? NestedChain[^1].Note : Note;

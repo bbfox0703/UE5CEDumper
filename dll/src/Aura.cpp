@@ -3489,6 +3489,7 @@ static ContainerMatch BuildMatch(uintptr_t obj, int32_t ownerIndex, uintptr_t cl
     m.intraOffset  = intraOffset;
     m.dataAddr     = dataAddr;
     m.count        = count;
+    m.mapValueSide = cfe.kind == ContainerKind::Map && intraOffset >= cfe.valueOffset;
     m.note         = note ? note : "";
     return m;
 }
@@ -3860,6 +3861,7 @@ std::vector<ContainerMatch> FindInContainersDeep(uintptr_t addr, int32_t maxResu
             m.intraOffset  = h0.intraOffset;
             m.dataAddr     = h0.dataAddr;
             m.count        = h0.count;
+            m.mapValueSide = h0.mapValueSide;
             m.note         = h0.note;
             for (size_t k = 1; k < chain.size(); ++k)
                 m.nestedChain.push_back(chain[k]);

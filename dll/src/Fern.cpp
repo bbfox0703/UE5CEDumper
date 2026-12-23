@@ -6303,6 +6303,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     mj["intra_offset"]  = m.intraOffset;
                     mj["data_addr"]     = Renge::AddrToStr(m.dataAddr);
                     mj["count"]         = m.count;
+                    mj["map_value_side"] = m.mapValueSide;
                     if (!m.note.empty())
                         mj["note"]      = m.note;
                     // Deeply-nested value: emit the chain of additional hops so

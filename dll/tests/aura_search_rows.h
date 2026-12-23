@@ -447,7 +447,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
             > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#2>
     <#3+4> (21/21, 1 with containers): nowhere
       deep:
-        Bags#20 BP_Bags_C.Bags[0]+0 @48:MapProperty<StructProperty → StructProperty> of 2x40 at <#1>
+        Bags#20 BP_Bags_C.Bags[0]+0 @48:MapProperty<StructProperty → StructProperty> of 2x40 at <#1> value
             > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#3>
     <#4+4> (21/21, 1 with containers): nowhere
     <#5+4> (21/21, 1 with containers): nowhere
@@ -457,7 +457,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
             > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#6>
     <#7+4> (21/21, 1 with containers): nowhere
       deep:
-        Bags#20 BP_Bags_C.Bags[2]+0 @48:MapProperty<StructProperty → StructProperty> of 2x40 at <#1>
+        Bags#20 BP_Bags_C.Bags[2]+0 @48:MapProperty<StructProperty → StructProperty> of 2x40 at <#1> value
             > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#7>)~~" },
     { "containers.inside.map-key",
       R"~~(
@@ -474,12 +474,12 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(
     <#2+4> (21/21, 1 with containers): nowhere
       deep:
-        Bags#20 BP_Bags_C.Bags[0]+0 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1>
+        Bags#20 BP_Bags_C.Bags[0]+0 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1> value
             > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#2>
     <#3+4> (21/21, 1 with containers): nowhere
     <#4+4> (21/21, 1 with containers): nowhere
       deep:
-        Bags#20 BP_Bags_C.Bags[2]+0 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1>
+        Bags#20 BP_Bags_C.Bags[2]+0 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1> value
             > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#4>)~~" },
     { "containers.inside.set",
       R"~~(
@@ -573,7 +573,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     the second (21/21, 1 with containers):
         Vault#20 BP_Vault_C.Known[1]+1 @48:MapProperty<StructProperty → Int64Property> of 2x32 at <#1> freed
     the last byte of the third (21/21, 1 with containers):
-        Vault#20 BP_Vault_C.Known[2]+31 @48:MapProperty<StructProperty → Int64Property> of 2x32 at <#1>
+        Vault#20 BP_Vault_C.Known[2]+31 @48:MapProperty<StructProperty → Int64Property> of 2x32 at <#1> value
     the fourth (21/21, 1 with containers): nowhere
     the fifth (21/21, 1 with containers): nowhere)~~" },
     { "containers.map-key",
@@ -584,7 +584,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     the second (21/21, 1 with containers):
         Vault#20 BP_Vault_C.OfNumber[1]+1 @48:MapProperty<IntProperty → Int64Property> of 2x24 at <#1> freed
     the last byte of the third (21/21, 1 with containers):
-        Vault#20 BP_Vault_C.OfNumber[2]+23 @48:MapProperty<IntProperty → Int64Property> of 2x24 at <#1>
+        Vault#20 BP_Vault_C.OfNumber[2]+23 @48:MapProperty<IntProperty → Int64Property> of 2x24 at <#1> value
     the fourth (21/21, 1 with containers): nowhere
     the fifth (21/21, 1 with containers): nowhere)~~" },
     { "containers.map-to-struct",
@@ -595,7 +595,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     the second (21/21, 1 with containers):
         Vault#20 BP_Vault_C.Stock[1]+1 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1> freed
     the last byte of the third (21/21, 1 with containers):
-        Vault#20 BP_Vault_C.Stock[2]+31 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1>
+        Vault#20 BP_Vault_C.Stock[2]+31 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1> value
     the fourth (21/21, 1 with containers): nowhere
     the fifth (21/21, 1 with containers): nowhere)~~" },
     { "containers.map-value",
@@ -606,7 +606,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     the second (21/21, 1 with containers):
         Vault#20 BP_Vault_C.ByNumber[1]+1 @48:MapProperty<Int64Property → IntProperty> of 2x24 at <#1> freed
     the last byte of the third (21/21, 1 with containers):
-        Vault#20 BP_Vault_C.ByNumber[2]+23 @48:MapProperty<Int64Property → IntProperty> of 2x24 at <#1>
+        Vault#20 BP_Vault_C.ByNumber[2]+23 @48:MapProperty<Int64Property → IntProperty> of 2x24 at <#1> value
     the fourth (21/21, 1 with containers): nowhere
     the fifth (21/21, 1 with containers): nowhere)~~" },
     { "containers.nested",

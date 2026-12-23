@@ -112,6 +112,126 @@ public class DeepContainerChainTests
         Assert.Equal("Save.Slots[0].Items[9] (freed)", m.DisplayPath);
     }
 
+    [Theory]
+    [InlineData(true, "Save.Stock[2].Held[1]")]
+    [InlineData(false, "Save.Stock.Key[2].Held[1]")]
+    public void DisplayPath_SaysWhenItGoesThroughAKey(bool value, string want)
+    {
+        var m = new ContainerMatch
+        {
+            OwnerName = "Save", FieldName = "Stock", FieldType = "MapProperty", ElementIndex = 2, MapValueSide = value,
+            NestedChain = new List<ContainerHop> { new() { FieldName = "Held", FieldType = "ArrayProperty", ElementIndex = 1 } },
+        };
+        Assert.Equal(want, m.DisplayPath);
+    }
+
+    // --- Walking to a hit inside a map ---
+    //
+    // Save.Stock is a TMap<FKey, FItem>: pairs of 40 bytes, the value 16 in. Pair 2 is at Data + 80, its FItem at +96.
+
+    private const string SaveAddr = "0x10000";
+    private const string ItemAddr = "0x20060";
+
+    private sealed class MapStub : StubDumpService
+    {
+        public override Task<GWorldPathResult> FindPathFromGWorldAsync(
+            string target, string? objectAddr = null, int maxDepth = 5, CancellationToken ct = default,
+            string rootKind = "gworld", bool deep = false, int containerDepth = 1)
+            => Task.FromResult(new GWorldPathResult
+            {
+                Found = true, Status = "ok", RootAddr = "0x9000", RootName = "World", TargetObj = SaveAddr, TargetName = "Save",
+                Depth = 1,
+                Steps = new List<GWorldPathStep>
+                {
+                    new() { From = "0x9000", To = SaveAddr, FieldOffset = 0x30, FieldName = "Save", FieldType = "ObjectProperty", ToName = "Save" },
+                },
+            });
+    }
+
+    private static LiveWalkerViewModel MapWalker()
+    {
+        var dump = new MapStub();
+        dump.RegisterStruct(SaveAddr, new InstanceWalkResult
+        {
+            Address = SaveAddr, Name = "Save", ClassName = "BP_Save_C",
+            Fields = new List<LiveFieldValue>
+            {
+                new() { Name = "Level", TypeName = "IntProperty", Offset = 0, Size = 4 },
+                new()
+                {
+                    Name = "Stock", TypeName = "MapProperty", Offset = 0x40, Size = 80, MapCount = 2,
+                    MapKeyType = "StructProperty", MapKeySize = 16, MapKeyStructAddr = "0x5000", MapKeyStructType = "Key",
+                    MapValueType = "StructProperty", MapValueSize = 24, MapValueStructAddr = "0x6000", MapValueStructType = "Item",
+                    MapDataAddr = "0x20000", MapValueOffset = 16, MapStride = 40,
+                    MapElements = new() { new() { Index = 0, Key = "{A}" }, new() { Index = 2, Key = "{B}" } },
+                },
+            },
+        });
+        dump.RegisterStruct(ItemAddr, new InstanceWalkResult
+        {
+            Address = ItemAddr, Name = "Item", ClassName = "Item",
+            Fields = new List<LiveFieldValue>
+            {
+                new() { Name = "Id", TypeName = "IntProperty", Offset = 0, Size = 4 },
+                new() { Name = "Count", TypeName = "IntProperty", Offset = 8, Size = 4 },
+                new() { Name = "Price", TypeName = "DoubleProperty", Offset = 16, Size = 8 },
+            },
+        });
+        return new LiveWalkerViewModel(dump, new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+    }
+
+    private static ContainerMatch InStock(int intra, bool value, params ContainerHop[] then) => new()
+    {
+        OwnerAddress = SaveAddr, OwnerName = "Save", FieldName = "Stock", FieldType = "MapProperty", ElementIndex = 2,
+        ElementSize = 40, IntraOffset = intra, MapValueSide = value, NestedChain = then.ToList(),
+    };
+
+    // The offset of a hit counts from the start of the pair, the rows from the start of the value.
+    [Theory]
+    [InlineData(16, "Id")]
+    [InlineData(24, "Count")]
+    [InlineData(32, "Price")]
+    [InlineData(35, "Price")]
+    public async Task LocateContainer_InAMapsValue_SelectsTheFieldTheAddressIsIn(int intra, string want)
+    {
+        var vm = MapWalker();
+        await vm.LocateContainerInGWorldAsync(InStock(intra, value: true), TestContext.Current.CancellationToken);
+        Assert.Equal(want, vm.SelectedField?.Name);
+        Assert.Contains("landed on", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task LocateContainer_InAMapsKey_StopsAtThePairsRow()
+    {
+        var vm = MapWalker();
+        await vm.LocateContainerInGWorldAsync(InStock(8, value: false), TestContext.Current.CancellationToken);
+        Assert.Equal("[2] {B}", vm.SelectedField?.Name);
+        Assert.Contains("landed on Save.Stock.Key[2]", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task LocateContainer_ThroughAMapsKey_StopsAtThePairsRowAndSaysWhatIsLeft()
+    {
+        var vm = MapWalker();
+        await vm.LocateContainerInGWorldAsync(InStock(0, value: false, new ContainerHop { FieldName = "Count", FieldType = "ArrayProperty" }), TestContext.Current.CancellationToken);
+        Assert.Equal("[2] {B}", vm.SelectedField?.Name);
+        Assert.Contains("drilled 0/2", vm.StatusText);
+    }
+
+    // The same places, as Value Search and the snapshots write them.
+    [Theory]
+    [InlineData("Stock.Value[2].Count", "Count")]
+    [InlineData("Stock[2].Count", "Count")]
+    [InlineData("Stock.Value[2]", "[2] {B}")]
+    [InlineData("Stock.Key[2]", "[2] {B}")]
+    [InlineData("Stock.Key[2].Count", "[2] {B}")]
+    public async Task GoToAFieldOfAMap_SelectsItsRow(string path, string want)
+    {
+        var vm = MapWalker();
+        await vm.NavigateToInstanceFieldAsync(SaveAddr, 0, path);
+        Assert.Equal(want, vm.SelectedField?.Name);
+    }
+
     // --- LiveWalkerViewModel.BuildContainerDrillPath ---
 
     [Fact]

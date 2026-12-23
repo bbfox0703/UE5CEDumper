@@ -681,7 +681,7 @@ static std::string Hop(const std::string& field, const std::string& type, const 
 static std::string Lies(const std::vector<Aura::ContainerMatch>& r) {
     std::string s;
     for (const auto& m : r) {
-        s += "\n        " + m.ownerName + "#" + N(m.ownerIndex) + " " + m.ownerClassName + "." + Hop(m.fieldName, m.fieldType, m.innerType, m.fieldOffset, m.elementIndex, m.elementSize, m.intraOffset, m.dataAddr, m.count, m.note);
+        s += "\n        " + m.ownerName + "#" + N(m.ownerIndex) + " " + m.ownerClassName + "." + Hop(m.fieldName, m.fieldType, m.innerType, m.fieldOffset, m.elementIndex, m.elementSize, m.intraOffset, m.dataAddr, m.count, m.note) + (m.mapValueSide ? " value" : "");
         for (const auto& h : m.nestedChain) s += "\n            > " + Hop(h.fieldName, h.fieldType, h.innerType, h.fieldOffset, h.elementIndex, h.elementSize, h.intraOffset, h.dataAddr, h.count, h.note) + (h.mapValueSide ? " value" : "");
     }
     return s.empty() ? " nowhere" : s;
