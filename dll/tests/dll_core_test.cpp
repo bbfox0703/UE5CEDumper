@@ -4443,13 +4443,15 @@ int main() {
     // -> PlayerController -> Pawn), so no object array is consulted. [SOLIDE-NATIVE-BOOL] A packed bool shares its byte
     // with seven others and only its own bit may change; a native bool owns the byte and holds 0x01 / 0x00, never 0xFF.
     {   blk("GODMODE - Solitar resolves the local pawn and writes only the bits it owns");
-        static uint8_t gmEntry[17][0x40] = {};
-        const char* gmNames[17] = { "", "ObjectProperty", "ArrayProperty", "BoolProperty", "OwningGameInstance",
+        constexpr int kGmNames = 23;
+        static uint8_t gmEntry[kGmNames][0x40] = {};
+        const char* gmNames[kGmNames] = { "", "ObjectProperty", "ArrayProperty", "BoolProperty", "OwningGameInstance",
                                     "LocalPlayers", "PlayerController", "Pawn", "bCanBeDamaged", "bInvincible",
                                     "GmWorld", "GmGameInstance", "GmLocalPlayer", "GmPlayerController", "GmPawn",
-                                    "DebugCameraController", "OriginalControllerRef" };
-        static uintptr_t gmChunk[18] = {};
-        for (int i = 1; i <= 16; ++i) {
+                                    "DebugCameraController", "OriginalControllerRef", "GmFreeCam", "HeroInput", "Player",
+                                    "LocalPlayer", "PlayerControllerPanel", "OwningPlayer" };
+        static uintptr_t gmChunk[kGmNames + 1] = {};
+        for (int i = 1; i < kGmNames; ++i) {
             memcpy(gmEntry[i] + 0x10, gmNames[i], strlen(gmNames[i]) + 1);
             gmChunk[i] = reinterpret_cast<uintptr_t>(gmEntry[i]);
         }
@@ -4624,6 +4626,60 @@ int main() {
             Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
             gmPawn[0x44] = 0xFF;
             gmPawn[0x48] = 0x00;
+        }
+
+        // [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS] Which controller: by derivation and by its Player, never by a name.
+        {
+            static uint8_t cBase[0x100] = {}, cHero[0x100] = {}, cLocal[0x100] = {}, cFree[0x100] = {}, cPanel[0x100] = {};
+            static uint8_t qPlayer[0x100] = {}, qPawn[0x100] = {}, qOwning[0x100] = {}, qPanelPawn[0x100] = {};
+            prop(qPlayer, 1, 19, 0x40, 8, qPawn);
+            prop(qPawn, 1, 7, 0x30, 8, nullptr);        cls(cBase, 6, qPlayer, 0x48);       // PlayerController
+            cls(cHero, 18, nullptr, 0x48);              putP(cHero, DynOff::USTRUCT_SUPER, A(cBase));
+            cls(cLocal, 20, nullptr, 0x38);             // LocalPlayer
+            cls(cFree, 17, nullptr, 0x40);              putP(cFree, DynOff::USTRUCT_SUPER, A(gmDccCls));
+            prop(qOwning, 1, 22, 0x40, 8, qPanelPawn);  // a widget merely named after the controller
+            prop(qPanelPawn, 1, 7, 0x30, 8, nullptr);   cls(cPanel, 21, qOwning, 0x48);
+            static uint8_t player[0x60] = {}, hero[0x60] = {}, bot[0x60] = {}, panel[0x60] = {}, freeCam[0x60] = {}, otherPawn[0x60] = {};
+            putP(player, Grimoire::OFF_UOBJECT_CLASS, A(cLocal));
+            putP(hero, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+            putP(bot, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+            putP(panel, Grimoire::OFF_UOBJECT_CLASS, A(cPanel));
+            putP(freeCam, Grimoire::OFF_UOBJECT_CLASS, A(cFree));
+            putP(otherPawn, Grimoire::OFF_UOBJECT_CLASS, A(gmPawnCls));
+            putP(hero, 0x40, A(player));                putP(hero, 0x30, A(gmPawn));
+            putP(bot, 0x30, A(otherPawn));              // no Player: not the local one
+            putP(panel, 0x40, A(player));               putP(panel, 0x30, A(otherPawn));
+            putP(freeCam, 0x30, A(hero));               // OriginalControllerRef; no pawn of its own
+            otherPawn[0x44] = 0xFF;
+            static FakePool pickPool;
+            pickPool.Build(3);
+            uint8_t* order[3] = { panel, bot, hero };
+            for (int32_t i = 0; i < 3; ++i) {
+                const uintptr_t at = A(order[i]);
+                memcpy(pickPool.chunks[0].data() + i * FakePool::kItemSize, &at, sizeof(at));
+                put32(order[i], Grimoire::OFF_UOBJECT_INDEX, i);
+            }
+            Aura::InitWithExtendedLayout(pickPool.Addr(), FakePool::kItemSize);
+            auto reaches = [&](const char* what) {
+                gmPawn[0x44] = 0xFF;
+                const int32_t on = Solitar::SetGodMode(true);
+                check(what, on == 1 && gmPawn[0x44] == 0xFB && otherPawn[0x44] == 0xFF, std::to_string(on).c_str());
+                check("GODMODE: ...and OFF puts it back", Solitar::SetGodMode(false) == 0 && gmPawn[0x44] == 0xFF, hex(gmPawn[0x44]));
+            };
+            putP(gmWorld, 0x30, 0);
+            reaches("GODMODE ⭐: with no game instance, the local player's controller by derivation and by its Player");
+            putP(gmWorld, 0x30, A(gmGi));
+            put32(gmGi, 0x38, 0);
+            reaches("GODMODE: with no local player in the array, the same");
+            put32(gmGi, 0x38, 1);
+            putP(gmLp, 0x30, 0);
+            reaches("GODMODE: with a local player that has no controller, the same");
+            putP(gmLp, 0x30, A(freeCam));
+            reaches("GODMODE ⭐: a debug camera, of a class named without the word, is passed through to the player's controller");
+            putP(freeCam, 0x30, 0);
+            check("GODMODE: one with nothing behind it has no pawn", Solitar::GetGodMode() == Solitar::PR_ERR_NO_PAWN);
+            putP(gmLp, 0x30, A(gmPc));
+            Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
         }
 
         std::vector<Solitar::ProtectBit> bits;

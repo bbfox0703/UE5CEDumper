@@ -28,6 +28,7 @@
 #include <tuple>      // std::ignore
 #include <vector>
 
+#include "Aura.h"
 #include "Dunste.h"
 #include "Grimoire.h"
 #include "Serie.h"
@@ -113,14 +114,17 @@ int main() {
 #endif
 
     // ── the fake world ──────────────────────────────────────────────────────────────────────────────────────────
-    static uint8_t names[23][0x40] = {};
-    const char* text[23] = { "", "ObjectProperty", "ArrayProperty", "BoolProperty", "ByteProperty", "StructProperty",
+    constexpr int kNames = 32;
+    static uint8_t names[kNames][0x40] = {};
+    const char* text[kNames] = { "", "ObjectProperty", "ArrayProperty", "BoolProperty", "ByteProperty", "StructProperty",
                              "OwningGameInstance", "LocalPlayers", "PlayerController", "Pawn", "CharacterMovement",
                              "MovementMode", "Velocity", "bActorEnableCollision", "FlyWorld", "FlyGameInstance",
                              "FlyLocalPlayer", "FlyPlayerController", "FlyPawn", "FlyMovement", "Function",
-                             "SetActorEnableCollision", "bNewActorEnableCollision" };
-    static uintptr_t chunk[24] = {};
-    for (int i = 1; i < 23; ++i) {
+                             "SetActorEnableCollision", "bNewActorEnableCollision", "Player", "LocalPlayer", "HeroInput",
+                             "DebugCameraController", "OriginalControllerRef", "FreeCam_C", "PlayerControllerPanel",
+                             "OwningPlayer", "AcknowledgedPawn" };
+    static uintptr_t chunk[kNames + 1] = {};
+    for (int i = 1; i < kNames; ++i) {
         memcpy(names[i] + 0x10, text[i], strlen(text[i]) + 1);
         chunk[i] = reinterpret_cast<uintptr_t>(names[i]);
     }
@@ -570,6 +574,113 @@ int main() {
         check("TAKEOVER control ⭐: ...leaves its collision as the game had it", Dunste::SetEnabled(false) == 0 && !collisionOn()
               && invokeCount() == n && mode() == 1, num(mode()));
         pawn[0x40] = 0xFF;
+        Dunste::SetNoclip(true);
+    }
+
+    // [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS]
+    {   blk("CHAIN - which pawn flies: through a debug camera, by the object array when the chain is broken");
+        static uint8_t cBase[0x100] = {}, cHero[0x100] = {}, cLocal[0x100] = {}, cDcc[0x100] = {}, cFree[0x100] = {}, cPanel[0x100] = {};
+        static uint8_t qPlayer[0x100] = {}, qPawn[0x100] = {}, qAck[0x100] = {}, qOrig[0x100] = {}, qOwning[0x100] = {}, qPanelPawn[0x100] = {};
+        prop(qPlayer, 1, 23, 0x40, 8, qPawn);
+        prop(qPawn, 1, 9, 0x30, 8, qAck);
+        prop(qAck, 1, 31, 0x38, 8, nullptr);        cls(cBase, 8, qPlayer, 0x48);        // PlayerController
+        cls(cHero, 25, nullptr, 0x48);              putP(cHero, DynOff::USTRUCT_SUPER, A(cBase));
+        cls(cLocal, 24, nullptr, 0x38);             // LocalPlayer
+        prop(qOrig, 1, 27, 0x48, 8, nullptr);       cls(cDcc, 26, qOrig, 0x50);
+        putP(cDcc, DynOff::USTRUCT_SUPER, A(cBase));
+        cls(cFree, 28, nullptr, 0x50);              putP(cFree, DynOff::USTRUCT_SUPER, A(cDcc));
+        prop(qOwning, 1, 30, 0x40, 8, qPanelPawn);  // a widget merely named after the controller
+        prop(qPanelPawn, 1, 9, 0x30, 8, nullptr);   cls(cPanel, 29, qOwning, 0x48);
+
+        static uint8_t player[0x60] = {}, hero[0x60] = {}, bot[0x60] = {}, panel[0x60] = {}, freeCam[0x60] = {};
+        static uint8_t otherPawn[0x60] = {}, otherCmc[0x60] = {};
+        putP(player, Grimoire::OFF_UOBJECT_CLASS, A(cLocal));
+        putP(hero, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+        putP(bot, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+        putP(panel, Grimoire::OFF_UOBJECT_CLASS, A(cPanel));
+        putP(freeCam, Grimoire::OFF_UOBJECT_CLASS, A(cFree));
+        putP(otherPawn, Grimoire::OFF_UOBJECT_CLASS, A(cPawn));
+        putP(otherCmc, Grimoire::OFF_UOBJECT_CLASS, A(cCmc));
+        putP(otherPawn, 0x30, A(otherCmc));         otherPawn[0x40] = 0xFF;
+        putP(hero, 0x40, A(player));                putP(hero, 0x30, A(pawn));
+        putP(bot, 0x30, A(otherPawn));              // no Player: not the local one
+        putP(panel, 0x40, A(player));               putP(panel, 0x30, A(otherPawn));
+        putP(freeCam, 0x48, A(hero));               // the debug camera has no pawn of its own
+        auto otherMode = [&] { return otherCmc[0x30]; };
+        auto flies = [&](const char* what) {
+            cmc[0x30] = 1; otherCmc[0x30] = 1;
+            const int32_t on = Dunste::SetEnabled(true);
+            check(what, on == 1 && mode() == Grimoire::MOVE_FLYING && otherMode() == 1, num(on));
+            check("CHAIN: ...and OFF lands it", Dunste::SetEnabled(false) == 0 && mode() == 1 && otherMode() == 1, num(mode()));
+        };
+        Dunste::SetNoclip(false);
+
+        // The object array: a widget and another controller before the local player's.
+        static uint8_t items[Grimoire::OBJECTS_PER_CHUNK * 24] = {}, header[0x40] = {};
+        static uintptr_t table[1] = {};
+        uint8_t* pool[] = { panel, bot, hero };
+        for (int32_t i = 0; i < 3; ++i) {
+            const uintptr_t at = A(pool[i]);
+            memcpy(items + i * 24, &at, sizeof at);
+            memcpy(items + i * 24 + 12, &i, sizeof i);
+            put32(pool[i], Grimoire::OFF_UOBJECT_INDEX, i);
+        }
+        table[0] = A(items);
+        putP(header, 0x10, A(table));
+        put32(header, 0x20, 3); put32(header, 0x24, 3); put32(header, 0x28, 1); put32(header, 0x2C, 1);
+        Aura::InitWithExtendedLayout(A(header), 24);
+
+        putP(world, 0x30, 0);
+        flies("CHAIN ⭐: with no game instance, the local player's controller by derivation and by its Player");
+        cmc[0x30] = 1;
+        check("CHAIN setup: Fly on over the scanned pawn", Dunste::SetEnabled(true) == 1 && mode() == Grimoire::MOVE_FLYING);
+        cmc[0x30] = 1;                       // the game puts it down
+        check("CHAIN ⭐: the worker holds the pawn the scan found", waitFor([&] { return mode() == Grimoire::MOVE_FLYING; }, 40 * tick),
+              num(mode()));
+        Dunste::FlyStatus st;
+        check("CHAIN: ...and the status reads it", Dunste::GetStatus(st) == Dunste::FR_OK && st.active && st.cmcAddr == A(cmc));
+        auto holds = [&] { cmc[0x30] = 1; Sleep(static_cast<DWORD>(20 * tick)); return mode() == Grimoire::MOVE_FLYING; };
+        const uintptr_t heroAt = A(hero), gone = 0, twin = A(bot);
+        putP(bot, 0x40, A(player)); putP(bot, 0x30, A(pawn));   // a walk would find this one now
+        memcpy(items + 2 * 24, &gone, sizeof gone);
+        check("CHAIN ⭐: once its controller is gone, a tick does not walk the object array for another", !holds());
+        memcpy(items + 2 * 24, &twin, sizeof twin);
+        check("CHAIN: ...nor takes what now has its place", !holds());
+        memcpy(items + 2 * 24, &heroAt, sizeof heroAt);
+        put32(hero, Grimoire::OFF_UOBJECT_FLAGS, 0x40000000);   // RF_Garbage
+        check("CHAIN ⭐: ...nor follows a destroyed one", !holds());
+        put32(hero, Grimoire::OFF_UOBJECT_FLAGS, 0);
+        putP(hero, Grimoire::OFF_UOBJECT_CLASS, A(cPanel));
+        check("CHAIN: ...nor an object of another class made at its address", !holds());
+        putP(hero, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+        check("CHAIN control: the same one is followed again", holds());
+        putP(bot, 0x40, 0); putP(bot, 0x30, A(otherPawn));
+        putP(world, 0x30, A(gi));
+        cmc[0x30] = 1;
+        check("CHAIN: ...and holds the pawn again once the chain is whole",
+              waitFor([&] { return mode() == Grimoire::MOVE_FLYING; }, 40 * tick), num(mode()));
+        check("CHAIN: off", Dunste::SetEnabled(false) == 0 && mode() == 1, num(mode()));
+        put32(gi, 0x38, 0);
+        flies("CHAIN: with no local player in the array, the same");
+        put32(gi, 0x38, 1);
+        putP(lp, 0x30, 0);
+        flies("CHAIN: with a local player that has no controller, the same");
+
+        putP(lp, 0x30, A(freeCam));
+        flies("CHAIN ⭐: a debug camera, of a class named without the word, is passed through to the player's controller");
+        putP(freeCam, 0x48, 0);
+        check("CHAIN: one with nothing behind it has no pawn", Dunste::SetEnabled(true) == Dunste::FR_ERR_NO_PAWN && !Dunste::IsActive());
+        putP(freeCam, 0x48, A(hero));
+        putP(hero, 0x30, 0); putP(hero, 0x38, A(pawn));
+        flies("CHAIN: AcknowledgedPawn when Pawn is empty");
+        putP(lp, 0x30, A(pc));
+        putP(world, 0x30, 0);
+        cmc[0x30] = Grimoire::MOVE_FLYING;
+        pawn[0x40] = static_cast<uint8_t>(pawn[0x40] & ~kCollisionBit);
+        Dunste::ExpectLeftover();
+        check("CHAIN: a pawn an earlier copy left hovering is looked for there too",
+              Dunste::SetEnabled(false) == 0 && mode() == 1 && collisionOn(), num(mode()));
+        putP(world, 0x30, A(gi));
         Dunste::SetNoclip(true);
     }
 
