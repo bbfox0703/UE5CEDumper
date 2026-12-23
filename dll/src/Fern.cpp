@@ -7870,6 +7870,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             bool enable = request.value("enable", false);
             Sein::Info("PIPE:cmd", "set_debug_camera: enable=%d", enable ? 1 : 0);
             int32_t state = UE5_SetDebugCamera(enable ? 1 : 0);
+            // An ON that answers -1 may have faulted after the camera came on: that one is recorded.
+            if (!enable && state == -1) refusedChangesNothing(state);
             json data;
             // resulting state: 1=on, 0=off, -1=error, -5=toggle queued [W3-DEBUGCAM-QUEUED], -6=not sent: an opposite
             // toggle is still queued [DBGCAM-OFF-OVER-QUEUED-ON], -17=ON not sent: no live CheatManager
@@ -8291,6 +8293,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             const bool haveEnable = request.contains("enable");
             if (haveEnable)
                 state = Dunste::SetEnabled(enable);
+            if (enable) refusedChangesNothing(state);   // an OFF ends it, whatever it could restore
             Sein::Info("PIPE:cmd", "fly_set: enable=%s speed=%s preset=%s noclip=%s",
                        haveEnable ? (enable ? "1" : "0") : "-",
                        request.contains("speed") ? "y" : "-",

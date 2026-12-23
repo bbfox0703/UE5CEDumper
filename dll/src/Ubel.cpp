@@ -5109,12 +5109,12 @@ ReadArrayResult ReadStructArrayElements(
                 sf.value = gs;
             } else if (cf.typeName == "TextProperty") {
                 sf.value = ReadFTextString(elemAddr + cf.offset);
-                if (sf.value.empty()) sf.value = "(empty)";
+                if (sf.value.empty()) sf.value = StringValueReadable(cf.typeName, elemAddr + cf.offset) ? "(empty)" : "???";
             } else if (StringPropertyWidth(cf.typeName)) {
                 // [VND9-04] The text, as a top-level string field shows it -- never "(str)" or the hex of the Data
                 // pointer, UE 5.5's narrow strings included.
                 sf.value = ReadStringPropertyAt(cf.typeName, elemAddr, cf.offset);
-                if (sf.value.empty()) sf.value = "(empty)";
+                if (sf.value.empty()) sf.value = StringValueReadable(cf.typeName, elemAddr + cf.offset) ? "(empty)" : "???";
             } else if (cf.typeName == "ArrayProperty") {
                 sf.value = "(Array)";
             } else if (cf.typeName == "MapProperty") {
@@ -9583,6 +9583,10 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
                     fv.strValue = ReadFTextString(rowPtr + fi.Offset);
                     fv.typedValue = fv.strValue.empty() ? "(empty)" : fv.strValue;
                 }
+                // Text that is not there to be read is not an empty one.
+                if ((StringPropertyWidth(fi.TypeName) || fi.TypeName == "TextProperty") && fv.strValue.empty()
+                    && !StringValueReadable(fi.TypeName, rowPtr + fi.Offset))
+                    fv.typedValue = DescribeUnreadableField(fi.TypeName == "TextProperty" ? "text" : "string", fi.Offset);
 
                 // EnumProperty: resolve enum name
                 if (fi.TypeName == "EnumProperty" || (fi.TypeName == "ByteProperty" && !fi.enumName.empty())) {

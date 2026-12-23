@@ -1121,7 +1121,7 @@ size_t GroupSessionLeafCount(const std::vector<GroupCandidate>& candidates);
 
 // How many LEADING candidates (scan order) fit within `budgetLeaves` total leaves.
 // Always keeps at least one candidate when the pool is non-empty (a single
-// candidate is itself bounded by slots x perSlotCap and cannot exceed the budget).
+// candidate is itself bounded by slots x perSlotCap values, each of a few widths, and cannot exceed the budget).
 // Returns candidates.size() when the whole pool fits. Pure / testable.
 size_t GroupCandidatesWithinLeafBudget(const std::vector<GroupCandidate>& candidates,
                                        size_t budgetLeaves);

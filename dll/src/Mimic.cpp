@@ -1249,12 +1249,17 @@ static void RecordCeChange(const std::string& hold) {
 }
 
 template <typename Change>
-static int32_t ChangeHoldAsCe(const std::string& hold, Change&& change) {
+static int32_t ChangeHoldAsCe(const std::string& hold, Change&& change, bool (*took)(int32_t rc) = nullptr) {
     std::lock_guard<std::mutex> lock(Voll::Holds().LockFor(hold));
     const int32_t rc = change();
-    RecordCeChange(hold);
+    if (!took || took(rc)) RecordCeChange(hold);
     return rc;
 }
+// `took` for a setter that changes nothing when it refuses: what stays on is its holder's. The second is for one that
+// keeps the new value when its first write fails (-10: Laufen's MR_ERR_WRITE, Hemmung's TR_ERR_WRITE) and tries again.
+// God Mode has none: it stays wanted whatever it answers.
+static bool Took(int32_t rc) { return rc >= 0; }
+static bool TookOrRetries(int32_t rc) { return rc >= 0 || rc == -10; }
 
 // As ChangeHoldAsCe, but never waits for the lock: busy, the change runs unrecorded. Returns whether it was recorded.
 template <typename Change>
@@ -1273,7 +1278,9 @@ static void HandleSetDebugCamera() {
     uint64_t req = Box().instanceAddr;
     int32_t state = (req == 2)
         ? UE5_GetDebugCameraState()
-        : ChangeHoldAsCe(Grimoire::HOLD_DEBUG_CAMERA, [&] { return UE5_SetDebugCamera(req != 0 ? 1 : 0); });
+        : ChangeHoldAsCe(Grimoire::HOLD_DEBUG_CAMERA, [&] { return UE5_SetDebugCamera(req != 0 ? 1 : 0); },
+                         // An ON that answers -1 may have faulted after the camera came on.
+                         req == 0 ? +[](int32_t rc) { return rc != -1; } : nullptr);
     // [DEBUGCAM-FORCEON-CDO] No toggle reaches the CheatManager's class default object (an ON there is -17), so this
     // command leaves cmdOutFlags as the dispatcher cleared it.
     if (state == -1) {
@@ -1694,7 +1701,8 @@ static void HandleMovement() {
         // Gravity direction (UE5.3+): 3 doubles x/y/z in paramsData. (0,0,0) = off.
         double v[3] = {};
         memcpy(v, Box().paramsData, sizeof(v));
-        rc = ChangeHoldAsCe(Grimoire::HOLD_GRAVITY_DIRECTION, [&] { return UE5_SetGravityDirection(v[0], v[1], v[2]); });
+        rc = ChangeHoldAsCe(Grimoire::HOLD_GRAVITY_DIRECTION, [&] { return UE5_SetGravityDirection(v[0], v[1], v[2]); },
+                            TookOrRetries);
         LOG_INFO("Mailbox: MOVEMENT gravdir -> (%.3f, %.3f, %.3f) rc=%d",
                  v[0], v[1], v[2], rc);
     } else {
@@ -1703,7 +1711,7 @@ static void HandleMovement() {
         static const char* const kKnobs[] = {"walk_speed", "gravity", "jump"};   // Laufen's KNOB_* order
         if (knobId < 3)
             rc = ChangeHoldAsCe(std::string(Grimoire::HOLD_MOVEMENT_PREFIX) + kKnobs[knobId],
-                                [&] { return UE5_SetMovementPercent(static_cast<int32_t>(knobId), percent); });
+                                [&] { return UE5_SetMovementPercent(static_cast<int32_t>(knobId), percent); }, TookOrRetries);
         else
             rc = UE5_SetMovementPercent(static_cast<int32_t>(knobId), percent);   // refused by the module
         LOG_INFO("Mailbox: MOVEMENT knob=%llu pct=%.1f -> rc=%d",
@@ -1729,13 +1737,13 @@ static void HandleTime() {
     // Hemmung's DIL_GLOBAL / DIL_PAWN; any other target is the module's to refuse, and names no hold.
     const std::string hold = (target == 0 || target == 1)
         ? std::string(Grimoire::HOLD_TIME_PREFIX) + (target == 0 ? "global" : "pawn") : std::string();
-    auto asCe = [&](auto&& change) { return hold.empty() ? change() : ChangeHoldAsCe(hold, change); };
+    auto asCe = [&](auto&& change, bool (*took)(int32_t) = nullptr) { return hold.empty() ? change() : ChangeHoldAsCe(hold, change, took); };
     int32_t rc;
     switch (op) {
     case TIME_OP_SET: {
         double value = 0.0;
         memcpy(&value, Box().paramsData, sizeof(double));
-        rc = asCe([&] { return UE5_SetTimeDilation(target, value); });
+        rc = asCe([&] { return UE5_SetTimeDilation(target, value); }, TookOrRetries);
         LOG_INFO("Mailbox: TIME set target=%d value=%.4f -> rc=%d", target, value, rc);
         break;
     }
@@ -1767,7 +1775,8 @@ static void HandleFly() {
     switch (op) {
     case FLY_OP_SET_ENABLED:
         rc = ChangeHoldAsCe(Grimoire::HOLD_FLY,
-                            [] { return UE5_SetFly(static_cast<int32_t>(Box().ufuncAddr) != 0 ? 1 : 0); });
+                            [] { return UE5_SetFly(static_cast<int32_t>(Box().ufuncAddr) != 0 ? 1 : 0); },
+                            Box().ufuncAddr != 0 ? Took : nullptr);   // an OFF ends it, whatever it could restore
         LOG_INFO("Mailbox: FLY enable=%llu -> rc=%d",
                  (unsigned long long)Box().ufuncAddr, rc);
         break;
@@ -1780,7 +1789,7 @@ static void HandleFly() {
     }
     case FLY_OP_SET_PRESET:
         rc = ChangeHoldAsCe(Grimoire::HOLD_FLY,
-                            [] { return UE5_SetFlyPreset(static_cast<int32_t>(Box().ufuncAddr)); });
+                            [] { return UE5_SetFlyPreset(static_cast<int32_t>(Box().ufuncAddr)); }, Took);
         LOG_INFO("Mailbox: FLY preset=%llu -> rc=%d",
                  (unsigned long long)Box().ufuncAddr, rc);
         break;

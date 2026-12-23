@@ -43,6 +43,7 @@
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Orden {
@@ -158,8 +159,10 @@ inline bool HasDistinctAssignment(const std::vector<SlotMatches>& m, int nLeaves
 // the block is NOT a group candidate. Early-rejects the moment a slot has zero
 // matches. Returns false for an empty slot set (a group scan needs >= 2 slots;
 // the caller enforces the 2..4 bound).
-/// @param perSlotCap  How many satisfying leaves to KEEP per slot.
-/// @param outTruncated Set true if any slot had more matches than the cap.
+/// @param perSlotCap  How many satisfying VALUES to keep per slot, each with every reading of it (a leaf per
+///                    width at one storage). Counted so, a cap of at least the slot count never costs an
+///                    assignment that the whole lists have.
+/// @param outTruncated Set true if any slot had more values than the cap.
 ///
 /// THE CAP IS ORDER-BIASED. Leaves arrive in field-declaration order, base class
 /// first, so on any AActor the first satisfying leaves are `PrimaryActorTick.*`,
@@ -186,15 +189,21 @@ inline bool MatchGroup(const std::vector<Leaf>& leaves,
     out.assign(slots.size(), SlotMatches{});
     if (slots.empty()) return false;
     for (size_t s = 0; s < slots.size(); ++s) {
-        int satisfying = 0;
+        int kept = 0;
+        std::unordered_set<uint64_t> places;   // the storages kept
         for (size_t li = 0; li < leaves.size(); ++li) {
-            if (LeafSatisfiesSlot(leaves[li], slots[s])) {
-                ++satisfying;
-                if (static_cast<int>(out[s].leafIdx.size()) < perSlotCap)
-                    out[s].leafIdx.push_back(static_cast<int>(li));
+            if (!LeafSatisfiesSlot(leaves[li], slots[s])) continue;
+            const uint64_t at = leaves[li].storage;   // 0: unknown, a value of its own
+            if (!at || !places.count(at)) {
+                if (kept >= perSlotCap) {
+                    if (outTruncated) *outTruncated = true;
+                    continue;
+                }
+                ++kept;
+                if (at) places.insert(at);
             }
+            out[s].leafIdx.push_back(static_cast<int>(li));
         }
-        if (satisfying > perSlotCap && outTruncated) *outTruncated = true;
         if (out[s].leafIdx.empty()) return false;
     }
     // Distinct VALUES, not distinct leaves: each leaf stands for the first one of its storage.
