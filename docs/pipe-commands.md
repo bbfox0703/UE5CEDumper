@@ -1931,6 +1931,8 @@ both shapes and present only under the stated condition:
 | `value` | string | Full only, when non-empty: decoded value text (number, `"true"`/`"false"`, enum name, struct preview, address...). |
 | `guessed` | bool | Present (`true`) for a row from `fill_gaps` (bytes interpreted, not reflected). |
 | `synthetic` | bool | Present (`true`) for a native member the DLL knows but no property declares (for example an owner's subsystem map). |
+| `fixed_count` | int | Present when > 1: a property declared as an array (`int32 Stats[3]`), whose values lie side by side in the object. The row's own keys are the FIRST value's, and `size` is one value's. |
+| `fixed_elements[]` | array | With `fixed_count`: a complete `fields[]` element for each value, up to `array_limit`, named `Stats[0]`, `Stats[1]`, ... at its own `offset`. In the lean shape too. |
 | `ptr` | hex string | Pointer-valued field that points somewhere: the target address. |
 | `ptr_name` | string | Full only, with `ptr`: the target object's name. |
 | `ptr_class` | string | With `ptr`: the target's class name. |
