@@ -4848,12 +4848,14 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
                     uintptr_t outerSlot = outerHdr.arrayData +
                         static_cast<uintptr_t>(oi) * kOuterStride;
                     uintptr_t ownerObj = 0;
-                    if (!Macht::ReadSafe(outerSlot, ownerObj) || !ownerObj) continue;
+                    // An entry that does not read is one whose bindings are missing, not one without any.
+                    if (!Macht::ReadSafe(outerSlot, ownerObj)) { ++sparseUnlocated; continue; }
+                    if (!ownerObj) continue;
                     if (ownerObj == target) continue;  // self-reference suppressed
 
                     uintptr_t innerMapAddr = outerSlot + kOuterValueOffset;
                     TMapHeader innerHdr{};
-                    if (!ReadTMapHeader(innerMapAddr, innerHdr)) continue;
+                    if (!ReadTMapHeader(innerMapAddr, innerHdr)) { ++sparseUnlocated; continue; }
                     if (!innerHdr.arrayData || innerHdr.arrayNum == 0) continue;
 
                     for (int32_t ii = 0; ii < innerHdr.arrayNum; ++ii) {
@@ -4866,8 +4868,8 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
                         // TPair: FName at +0, TSharedPtr at +fnamePairSlot (the FName is
                         // PADDED up to the pair's 8-alignment -- the slot, not sizeof)
                         uintptr_t mcdAddr = 0;
-                        if (!Macht::ReadSafe(innerSlot + fnamePairSlot, mcdAddr) || !mcdAddr)
-                            continue;
+                        if (!Macht::ReadSafe(innerSlot + fnamePairSlot, mcdAddr)) { ++sparseUnlocated; continue; }
+                        if (!mcdAddr) continue;
 
                         // Same derivation as WalkSparseDelegateBindings -- the access-detector
                         // pad is a build property and there is no ElementSize on this path.
