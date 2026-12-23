@@ -6531,6 +6531,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             const FieldInfo& fi;
             int64_t& tObj; int64_t& tStruct; int64_t& tArray; int64_t& tScalar;
             int& nObj; int& nStruct; int& nArray; int& nScalar;
+            const int one;   // 0 for a fixed array's value past its first: the counts are of properties
             ~FieldTimerGuard() {
                 auto end = std::chrono::steady_clock::now();
                 auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
@@ -6538,17 +6539,18 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                 if (tn == "ObjectProperty" || tn == "ClassProperty" || tn == "WeakObjectProperty" ||
                     tn == "SoftObjectProperty" || tn == "SoftClassProperty" ||
                     tn == "LazyObjectProperty" || tn == "InterfaceProperty")
-                    { tObj += ms; nObj++; }
-                else if (tn == "StructProperty") { tStruct += ms; nStruct++; }
+                    { tObj += ms; nObj += one; }
+                else if (tn == "StructProperty") { tStruct += ms; nStruct += one; }
                 else if (tn == "ArrayProperty" || tn == "MapProperty" || tn == "SetProperty")
-                    { tArray += ms; nArray++; }
-                else { tScalar += ms; nScalar++; }
+                    { tArray += ms; nArray += one; }
+                else { tScalar += ms; nScalar += one; }
                 if (ms > 500) {
                     Sein::Warn("WALK:perf", "Slow field '%s' (%s) took %lldms",
                         fi.Name.c_str(), tn.c_str(), static_cast<long long>(ms));
                 }
             }
-        } _fieldTimer{fieldStart, fi, tObj, tStruct, tArray, tScalar, nObj, nStruct, nArray, nScalar};
+        } _fieldTimer{fieldStart, fi, tObj, tStruct, tArray, tScalar, nObj, nStruct, nArray, nScalar,
+                      pl.Past() ? 0 : 1};
 
         LiveFieldValue fv;
         fv.name     = fi.Name;

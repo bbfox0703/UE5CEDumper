@@ -8234,6 +8234,9 @@ ValueScanResult ScanForValue(
     // (FindInContainersDeep) covers those. Direct-struct nesting inside the
     // element IS followed (depth-capped).
     bool fieldCapHit = false;
+    // A fixed array longer than the places looked at. Not fieldCapHit: that one also tells the deep pass that this index
+    // misses elements it can reach, and the deep pass stops at the same place.
+    bool longArray = false;
     // [FIXED-ARRAY-PAST-FIRST-2026-12-23] The places past a fixed array's first value are counted apart, against a limit
     // of their own: a long array must not take the room of the fields after it.
     constexpr size_t kMaxPastFirst = static_cast<size_t>(Ubel::kMaxPastFirst);
@@ -8253,6 +8256,7 @@ ValueScanResult ScanForValue(
             const FieldInfo& f = *pl.field;
             const bool past = pastFirst || pl.Past();
             if (past && pastCount >= kMaxPastFirst) { fieldCapHit = true; continue; }
+            if (pl.count > Ubel::kMaxFixedPlaces) longArray = true;
             bool accepted = false;
             for (const auto& t : acceptedTypes) {
                 if (f.TypeName == t) { accepted = true; break; }
@@ -8619,7 +8623,7 @@ ValueScanResult ScanForValue(
                 if (past) continue;
                 break;
             }
-            if (pl.count > Ubel::kMaxFixedPlaces) fieldCapHit = true;
+            if (pl.count > Ubel::kMaxFixedPlaces) longArray = true;
             const size_t had = out.size(), hadPast = pastCount;
             emitPlace(pl, *pl.field, past);
             if (past) pastCount = hadPast + (out.size() - had);   // those a struct below counted are among them
@@ -8648,6 +8652,7 @@ ValueScanResult ScanForValue(
 
         std::unordered_set<uintptr_t> visited;
         fieldCapHit = false;
+        longArray = false;
         pastCount = 0;
         expandFields(expandFields, classAddr, /*baseOffset=*/0,
                      /*namePrefix=*/"", sci.fields, visited, /*depth=*/0, /*pastFirst=*/false);
@@ -8658,6 +8663,10 @@ ValueScanResult ScanForValue(
             LOG_WARN("ScanForValue: class '%s' hit the %zu scan-field cap — "
                      "deeper struct leaves were NOT indexed for this scan",
                      sci.className.c_str(), kMaxScanFieldsPerClass);
+        }
+        if (longArray) {
+            LOG_WARN("ScanForValue: class '%s' has a fixed array of more than %d values — those after them were NOT "
+                     "indexed for this scan", sci.className.c_str(), Ubel::kMaxFixedPlaces);
         }
 
         // Precompute the per-object batch-read span over DIRECT fixed-width
@@ -10214,6 +10223,7 @@ GroupLeafMeta DeepGroupLeafMeta(const std::string& arrayPath, int32_t elemIndex,
 struct GroupBlock {
     std::vector<Orden::Leaf>   leaves;
     std::vector<GroupLeafMeta> metas;
+    size_t                     past = 0;   // those in a fixed array's value past its first: they take no other's room
 };
 
 // Is `typeName` a numeric scalar in scope? `wantByte` includes Int8/UInt8.
@@ -10263,6 +10273,7 @@ void CollectGroupLeaves(uintptr_t obj, const std::string& ownerClassName,
             lf.width        = dt;
             lf.elementIndex = -1;
             lf.storage      = obj + lf.position;
+            lf.pastFirst    = past;
             std::memcpy(lf.bytes, buf, sz);
             leaves.push_back(lf);
             if (past) ++pastCount;
@@ -10806,12 +10817,14 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
             bit = deepBlocks.emplace(blockKey, GroupBlock{}).first;
         }
         GroupBlock& blk = bit->second;
-        if (blk.leaves.size() >= kMaxBlockLeaves) return;
+        if (lf.pastFirst ? blk.past >= kMaxGroupPastFirst : blk.leaves.size() - blk.past >= kMaxBlockLeaves) return;
+        if (lf.pastFirst) ++blk.past;
         Orden::Leaf ol;
         ol.position     = lf.elemIndex;
         ol.width        = dt;
         ol.elementIndex = lf.elemIndex;
         ol.storage      = lf.leafAddr;
+        ol.pastFirst    = lf.pastFirst;
         std::memcpy(ol.bytes, buf, sz);
         blk.leaves.push_back(ol);
         GroupLeafMeta m = DeepGroupLeafMeta(lf.arrayPath, lf.elemIndex, lf.leafName, lf.leafType);

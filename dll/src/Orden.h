@@ -63,6 +63,7 @@ struct Leaf {
     uint32_t        descriptorIdx = 0;
     int32_t         elementIndex  = -1;
     uint64_t        storage       = 0;    // the value's address, 0 when the caller has none: leaves of one storage are one value
+    bool            pastFirst     = false; // in a fixed array's value past its first: kept for a slot after every other leaf
 };
 
 // One slot's target: the pre-parsed multi-width target set for the user's value
@@ -191,8 +192,10 @@ inline bool MatchGroup(const std::vector<Leaf>& leaves,
     for (size_t s = 0; s < slots.size(); ++s) {
         int kept = 0;
         std::unordered_set<uint64_t> places;   // the storages kept
-        for (size_t li = 0; li < leaves.size(); ++li) {
-            if (!LeafSatisfiesSlot(leaves[li], slots[s])) continue;
+        // A long array's values go last, or they would fill the list before a field declared after it.
+        for (size_t k = 0; k < 2 * leaves.size(); ++k) {
+            const size_t li = k % leaves.size();
+            if (leaves[li].pastFirst != (k >= leaves.size()) || !LeafSatisfiesSlot(leaves[li], slots[s])) continue;
             const uint64_t at = leaves[li].storage;   // 0: unknown, a value of its own
             if (!at || !places.count(at)) {
                 if (kept >= perSlotCap) {
