@@ -1247,6 +1247,13 @@ double DecodeNumericToDouble(DataType dt, const uint8_t* b) {
     }
 }
 
+// The grid's order of two numbers. A value that is not a number comes after every number: `<` alone answers false both
+// ways for it, which is no order, and a sort by it scatters the rows around it.
+static bool NumberSortsBefore(double a, double b) {
+    if (std::isnan(a) || std::isnan(b)) return !std::isnan(a) && std::isnan(b);
+    return a < b;
+}
+
 bool TryParseSortKey(const std::string& s, SortKey& out) {
     if (s.empty() || s == "scan")     { out = SortKey::ScanOrder;     return true; }
     if (s == "addr" || s == "address"){ out = SortKey::Address;       return true; }
@@ -1364,16 +1371,20 @@ std::vector<uint32_t> BuildOrderedView(
                      < FieldDisplayName(db, cb.elementIndex);
             case SortKey::Value: {
                 if (IsStringDataType(dt)) return ca.prevStr < cb.prevStr;
-                if (IsVectorDataType(dt))
-                    return FormatCandidateValue(ca, dt, da)
-                         < FormatCandidateValue(cb, dt, db);
+                if (IsVectorDataType(dt)) {
+                    // X, then Y, then Z, as numbers: as text, 100 would come before 20.
+                    double va[3], vb[3];
+                    std::memcpy(va, ca.prevValue, sizeof(va));
+                    std::memcpy(vb, cb.prevValue, sizeof(vb));
+                    return std::lexicographical_compare(va, va + 3, vb, vb + 3, NumberSortsBefore);
+                }
                 DataType ma = dt, mb = dt;
                 if (IsMultiNumericDataType(dt)) {
                     TryDataTypeFromPropertyTypeName(da.fieldType, ma);
                     TryDataTypeFromPropertyTypeName(db.fieldType, mb);
                 }
-                return DecodeNumericToDouble(ma, ca.prevValue)
-                     < DecodeNumericToDouble(mb, cb.prevValue);
+                return NumberSortsBefore(DecodeNumericToDouble(ma, ca.prevValue),
+                                         DecodeNumericToDouble(mb, cb.prevValue));
             }
             default: return false;
         }
@@ -1454,11 +1465,6 @@ bool SessionManager::End(uint64_t owner, uint64_t sessionId) {
     return erased;
 }
 
-void SessionManager::ExpireOldSessions(uint64_t owner) {
-    std::lock_guard<std::mutex> lk(mu_);
-    ExpireOldSessionsLocked(owner);
-}
-
 size_t SessionManager::DropOwner(uint64_t owner) {
     std::lock_guard<std::mutex> lk(mu_);
     size_t n = 0;
@@ -1469,9 +1475,7 @@ size_t SessionManager::DropOwner(uint64_t owner) {
     return n;
 }
 
-// Caller MUST hold mu_. Split out so RefineWith / End can sweep AFTER protecting
-// their own session, without the double-lock a public ExpireOldSessions would take
-// (std::mutex is non-recursive).
+// Caller MUST hold mu_ (std::mutex is non-recursive).
 void SessionManager::ExpireOldSessionsLocked(uint64_t owner) {
     ReapIdleOwned(sessions_, owner, std::chrono::steady_clock::now(), kExpirySeconds);
 }
@@ -1479,17 +1483,6 @@ void SessionManager::ExpireOldSessionsLocked(uint64_t owner) {
 void SessionManager::DropAll() {
     std::lock_guard<std::mutex> lk(mu_);
     sessions_.clear();
-}
-
-SessionManager::Stats SessionManager::GetStats() {
-    Stats s;
-    std::lock_guard<std::mutex> lk(mu_);
-    s.sessionCount = sessions_.size();
-    s.nextId       = nextId_;
-    for (const auto& kv : sessions_) {
-        s.totalCandidates += kv.second->candidates.size();
-    }
-    return s;
 }
 
 // --- Group scan: ordered view + GroupSessionManager ---
@@ -1522,8 +1515,6 @@ std::string GroupSlotValueString(const GroupSlotMatch& sm, const SlotSpec& spec,
     static_assert(sizeof(GroupSlotMatch::prevValue) <= sizeof(Candidate::prevValue),
                   "a group leaf must fit in a candidate's value buffer");
     std::memcpy(tmp.prevValue, sm.prevValue, sizeof(sm.prevValue));
-    tmp.descriptorIdx = sm.descriptorIdx;
-    tmp.elementIndex  = sm.elementIndex;
     return FormatCandidateValue(tmp, spec.dt, d);
 }
 
@@ -1761,18 +1752,6 @@ std::vector<uint32_t> BuildGroupOrderedView(
     const std::vector<std::string> terms = SplitFilterTerms(filter);
     const bool hasExclude = !excludeClasses.empty();
 
-    // Render a slot match's value exactly as the wire does (resolves the field's
-    // own width for a NumericNoByte/NumericAll slot via descriptor.fieldType).
-    auto slotValue = [&](const GroupSlotMatch& sm, const SlotSpec& spec) -> std::string {
-        const FieldDescriptor& d = descriptors[sm.descriptorIdx];
-        Candidate tmp;
-        // Source-bounded — see GroupSlotValueString for why.
-        std::memcpy(tmp.prevValue, sm.prevValue, sizeof(sm.prevValue));
-        tmp.descriptorIdx = sm.descriptorIdx;
-        tmp.elementIndex  = sm.elementIndex;
-        return FormatCandidateValue(tmp, spec.dt, d);
-    };
-
     auto matchesTerm = [&](const GroupCandidate& gc, const std::string& term) -> bool {
         if (ContainsCI(instances[gc.instanceIdx].instanceName, term)) return true;
         for (size_t s = 0; s < gc.slotMatches.size(); ++s) {
@@ -1783,7 +1762,7 @@ std::vector<uint32_t> BuildGroupOrderedView(
                 if (ContainsCI(d.definingClassName, term)) return true;
                 // As shown, like the single-value filter: a deep leaf's raw name is "Leaves[]".
                 if (ContainsCI(FieldDisplayName(d, sm.elementIndex), term)) return true;
-                if (ContainsCI(slotValue(sm, spec), term)) return true;
+                if (ContainsCI(GroupSlotValueString(sm, spec, descriptors), term)) return true;
             }
         }
         return false;
@@ -1873,7 +1852,7 @@ std::vector<uint32_t> BuildGroupOrderedView(
             case SortKey::InstanceIndex: return instances[ca.instanceIdx].instanceIndex
                                               < instances[cb.instanceIdx].instanceIndex;
             case SortKey::Offset:        return slot0Offset(a) < slot0Offset(b);
-            case SortKey::Value:         return slot0Num(a) < slot0Num(b);
+            case SortKey::Value:         return NumberSortsBefore(slot0Num(a), slot0Num(b));
             default:                     return false;  // unsupported key -> scan order
         }
     };
@@ -1972,11 +1951,6 @@ bool GroupSessionManager::End(uint64_t owner, uint64_t sessionId) {
     if (erased) sessions_.erase(it);
     ExpireOldSessionsLocked(owner);   // sibling of SessionManager::End
     return erased;
-}
-
-void GroupSessionManager::ExpireOldSessions(uint64_t owner) {
-    std::lock_guard<std::mutex> lk(mu_);
-    ExpireOldSessionsLocked(owner);
 }
 
 size_t GroupSessionManager::DropOwner(uint64_t owner) {

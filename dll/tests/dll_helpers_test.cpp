@@ -13628,7 +13628,7 @@ static void Test_Radar_GroupColumnsAndPicks() {
     std::vector<GroupCandidate> n(6);
     const float nan = std::nanf(""), reals[6] = { 3, nan, 1, nan, 2, 0.5f };
     for (int i = 0; i < 6; ++i) n[i].slotMatches = { { real(1, 0x100, reals[i]) }, { } };
-    EXPECT_EQ_STR("group sort: what is not a number comes last", order(BuildGroupOrderedView(n, slots, descs, insts, "", SortKey::Value, false, {})), "542013");
+    EXPECT_EQ_STR("group sort: what is not a number comes last", order(BuildGroupOrderedView(n, slots, descs, insts, "", SortKey::Value, false, {})), "524013");
 
     auto pick = [&](const std::vector<std::vector<GroupSlotMatch>>& m, const char* filter = "") {
         std::string s;

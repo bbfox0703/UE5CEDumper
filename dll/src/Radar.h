@@ -993,32 +993,20 @@ public:
     // Drop a specific session. Returns false if not found -- or not `owner`'s.
     bool End(uint64_t owner, uint64_t sessionId);
 
-    // Drop `owner`'s sessions whose lastUse is older than kExpirySeconds. Called lazily
-    // from Begin / RefineWith / End, so an owner's value-scan activity reaps the sessions
-    // it abandoned.
-    void ExpireOldSessions(uint64_t owner);
-
     // Drop every session `owner` began, and return how many -- its connection is gone.
     size_t DropOwner(uint64_t owner);
 
     // Drop every session — called from pipe shutdown / DLL unload.
     void DropAll();
 
-    struct Stats {
-        size_t   sessionCount    = 0;
-        size_t   totalCandidates = 0;
-        uint64_t nextId          = 0;
-    };
-    Stats GetStats();
-
 private:
     SessionManager() = default;
     SessionManager(const SessionManager&) = delete;
     SessionManager& operator=(const SessionManager&) = delete;
 
-    // The sweep body, assuming mu_ is already held. `ExpireOldSessions()` locks and
-    // calls this; RefineWith / End call it directly under their own lock so a Refine
-    // can protect its session (bump lastUse) BEFORE sweeping.
+    // Drops `owner`'s sessions whose lastUse is older than kExpirySeconds, so an owner's
+    // value-scan activity reaps the sessions it abandoned. mu_ is already held: a Refine
+    // protects its session (bumps lastUse) BEFORE sweeping, under the one lock.
     void ExpireOldSessionsLocked(uint64_t owner);
 
     // 5-minute idle expiry.
@@ -1390,7 +1378,6 @@ public:
     }
 
     bool End(uint64_t owner, uint64_t sessionId);
-    void ExpireOldSessions(uint64_t owner);
     size_t DropOwner(uint64_t owner);   // see SessionManager::DropOwner
     void DropAll();
 
