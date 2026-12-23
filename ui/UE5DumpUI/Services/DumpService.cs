@@ -824,6 +824,7 @@ public sealed class DumpService : IDumpService
             NonNull = res["non_null"]?.GetValue<int>() ?? 0,
             Named = res["named"]?.GetValue<int>() ?? 0,
             Truncated = res["truncated"]?.GetValue<bool>() ?? false,
+            Aborted = res["aborted"]?.GetValue<bool>() ?? false,
             ClassHistogram = ParseClassHistogram(res),
             ClassDistinct = res["class_distinct"]?.GetValue<int>() ?? 0,
         };

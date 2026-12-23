@@ -22,6 +22,10 @@ public sealed class FindInstancesResult
     /// or narrows, rather than trusting a partial list.</summary>
     public bool Truncated { get; init; }
 
+    /// <summary>The scan stopped before it had read every object, so a match may lie past what was read.
+    /// False from a DLL that does not say.</summary>
+    public bool Aborted { get; init; }
+
     /// <summary>Server-side class-noise histogram (Top-40, count desc), tallied over
     /// the FULL matched pool PRE-exclude — so an excluded class (or one whose
     /// instances all sit past the cap) still appears in the picker and stays

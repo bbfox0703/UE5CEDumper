@@ -546,11 +546,11 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             // (or one whose instances all sit past the cap) still appears and can be
             // unticked. RebuildFromCounts preserves the excluded set and does NOT
             // fire onChanged (no re-run loop). The histogram is over the full scan,
-            // so it's exact — never "partial".
+            // so its counts are exact unless the scan was cut short.
             _allInstances = new List<InstanceResult>(result.Instances);
             ClassFilter.RebuildFromCounts(
                 result.ClassHistogram.Select(c => (c.ClassName, c.Count)),
-                result.ClassDistinct, countsPartial: false);
+                result.ClassDistinct, countsPartial: result.Aborted);
             ApplyInstanceFilter();
 
             int found = _allInstances.Count;
@@ -567,6 +567,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
                   + PartialResultNotice.RaiseMaxClause(capSent, Constants.MaxSearchCap)
                   + ", or narrow"
                 : "";
+            if (result.Aborted) capNote += PartialResultNotice.Cancelled();
             if (result.Scanned > 0)
             {
                 var pct = result.NonNull > 0 ? 100.0 * result.Named / result.NonNull : 0;
@@ -576,7 +577,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             {
                 StatusText = $"Found {found} instances{capNote}";
             }
-            _log.Info($"FindInstances: class='{className}' name='{nameFilter}' exclude={excludeClasses.Count} -> {found} results (scanned={result.Scanned}, nonNull={result.NonNull}, named={result.Named}, distinct={result.ClassDistinct})");
+            _log.Info($"FindInstances: class='{className}' name='{nameFilter}' exclude={excludeClasses.Count} -> {found} results (scanned={result.Scanned}, nonNull={result.NonNull}, named={result.Named}, distinct={result.ClassDistinct}, aborted={result.Aborted})");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
