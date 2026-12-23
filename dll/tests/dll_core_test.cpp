@@ -214,6 +214,19 @@ static bool ScanFaultsAt(const char* pattern, uintptr_t base, size_t* count) {
     __try { *count = ScanCountAt(pattern, base); return false; }
     __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
 }
+static size_t BatchCountAt(const char* pattern, uintptr_t base) {
+    const char* patterns[] = { "D3 5A 91 0C 77 E2 48 1F B6 05 9D 33", pattern };
+    const int indices[] = { 0, 1 };
+    return Macht::AOBScanBatch(patterns, indices, 2, base)[1].matches.size();
+}
+static bool BatchFaultsAt(const char* pattern, uintptr_t base, size_t* count) {
+    __try { *count = BatchCountAt(pattern, base); return false; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return true; }
+}
+// Every match of one pattern outside the exe and the image at `own` (0: this program's own).
+static std::vector<uintptr_t> Elsewhere(const char* pattern, uintptr_t own = 0) {
+    return own ? Macht::ScanOtherModulesExcept({ pattern }, own)[0] : Macht::AOBScanOtherModules({ pattern })[0];
+}
 
 // Tot's cancel flag is a per-command atomic in a header. Reset it explicitly between
 // cases: it is process-global and a leaked `true` would make every later walk look
@@ -9337,7 +9350,7 @@ int main(int argc, char** argv) {
 
     {   blk("SCAN-EARLY — AOBScanAll on a module that was unloaded after the module list was taken");
         // [SCAN-EARLY-TRIGGER-CONTAINED] A trigger_scan soon after launch must not die in FindGObjects' multi-module
-        // fallback. AOBScanAllModules snapshots EnumProcessModules and then reads each module's headers and code; a
+        // fallback. AOBScanOtherModules snapshots EnumProcessModules and then reads each module's headers and code; a
         // DLL the booting engine frees in between would be read after it is unmapped. This case frees a real module,
         // then scans its old base.
         const wchar_t* candidates[] = { L"wtsapi32.dll", L"srvcli.dll", L"dsreg.dll", L"wevtapi.dll", L"mscms.dll" };
@@ -9408,16 +9421,21 @@ int main(int argc, char** argv) {
             check("SCAN-EARLY ⭐ scanning a module that is gone does NOT fault", !faulted);
             check("SCAN-EARLY ⭐ ...and finds nothing there", !faulted && n == 0, std::to_string(n).c_str());
 
+            n = 999;
+            const bool batchFaulted = BatchFaultsAt(pattern, base, &n);
+            check("SCAN-EARLY ⭐ nor does a batch, which is what walks the modules", !batchFaulted && n == 0, std::to_string(n).c_str());
+
             // The race the pin is for, forced: the owner frees the module DURING the scan (the seam runs between the
             // pin and the reads). The pin must keep the image mapped -- the scan neither faults
             // nor misses -- and, released on return, must be the LAST reference, so the image is gone afterwards.
-            HMODULE h2 = LoadLibraryExW(used, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-            check("SCAN-EARLY R10-02 precondition: the DLL loads again", h2 != nullptr);
-            if (h2) {
+            for (const auto scan : { &ScanFaultsAt, &BatchFaultsAt }) {
+                HMODULE h2 = LoadLibraryExW(used, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                check("SCAN-EARLY R10-02 precondition: the DLL loads again", h2 != nullptr);
+                if (!h2) continue;
                 const uintptr_t b2 = reinterpret_cast<uintptr_t>(h2);
                 Macht::g_afterModulePinForTest = [](uintptr_t mod) { FreeLibrary(reinterpret_cast<HMODULE>(mod)); };
                 size_t n2 = 999;
-                const bool faulted2 = ScanFaultsAt(pattern, b2, &n2);
+                const bool faulted2 = scan(pattern, b2, &n2);
                 Macht::g_afterModulePinForTest = nullptr;
                 MEMORY_BASIC_INFORMATION mbi2{};
                 const bool gone = !GetModuleHandleW(used)
@@ -9484,8 +9502,8 @@ int main(int argc, char** argv) {
             check("AOB-SKIP-OWN-DLL identity: no module is not", !Macht::IsDumperModule(nullptr));
 
             SeinCapture::Start();
-            const std::vector<uintptr_t> walk = Macht::AOBScanAllModules(marker);
-            std::ignore = Macht::AOBScanAllModules(marker);
+            const std::vector<uintptr_t> walk = Elsewhere(marker);
+            std::ignore = Elsewhere(marker);
             SeinCapture::Stop();
             check("AOB-SKIP-OWN-DLL each image left out is named, and why", SeinCapture::Count('I', "owncopy_dumper.dll' at") >= 1
                   && SeinCapture::Count('I', "owncopy_legacy.dll' at") >= 1 && SeinCapture::Count('I', "owncopy_impostor") == 0
@@ -9507,10 +9525,10 @@ int main(int argc, char** argv) {
             FreeLibrary(legacy);
             legacy = nullptr;
             SeinCapture::Start();
-            for (int i = 0; i < 3; ++i) std::ignore = Macht::AOBScanAllModules(marker);
+            for (int i = 0; i < 3; ++i) std::ignore = Elsewhere(marker);
             SeinCapture::Stop();
             check("AOB-SKIP-OWN-DLL ...once, however many patterns are looked for", SeinCapture::Count('I', "not scanning") <= 1, std::to_string(SeinCapture::Count('I', "not scanning")).c_str());
-            const std::vector<uintptr_t> walkOwn = Macht::ScanAllModulesExcept(marker, ib);
+            const std::vector<uintptr_t> walkOwn = Elsewhere(marker, ib);
             check("AOB-SKIP-OWN-DLL ⭐ the walk leaves out the image it holds as its own", walkOwn.empty(),
                   std::to_string(walkOwn.size()).c_str());
         }

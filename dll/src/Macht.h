@@ -258,7 +258,7 @@ inline bool ParsePattern(const char* patStr, ParsedPattern& out) {
 // Cancellation lives one level up, at the PATTERN boundary in
 // Genau::ScanForTarget (its batch loop and its multi-module Pass 2). That is
 // where it belongs because the largest indivisible unit below this line is one
-// AOBScanBatch or one AOBScanAllModules, and both finish well inside CE's 5000 ms
+// AOBScanBatch or one AOBScanOtherModules, and both finish well inside CE's 5000 ms
 // call ceiling on the largest images and module counts in the corpus, so a poll here
 // would buy no measurable responsiveness while costing a relaxed atomic load
 // per 32-byte AVX2 stride.
@@ -305,10 +305,10 @@ struct ModuleInfo {
 // Get all loaded modules in the current process
 std::vector<ModuleInfo> GetLoadedModules();
 
-// [AOB-SKIP-OWN-DLL] What AOBScanAllModules does with one module of its walk, and why.
+// [AOB-SKIP-OWN-DLL] What AOBScanOtherModules does with one module of its walk, and why.
 enum class ModuleScanVerdict : uint8_t {
     Scan,
-    SkipMainExe,       // already scanned, ahead of the walk
+    SkipMainExe,       // the caller scans it, before it asks for a walk
     SkipOwnModule,     // the image holding this code
     SkipOtherDumper,   // another build of the dumper mapped in the same process
     SkipTiny,          // below kMinScannedModuleSize
@@ -330,7 +330,7 @@ inline constexpr size_t kMinScannedModuleSize = 0x10000;
 template <class IsDumperFn>
 constexpr ModuleScanVerdict ClassifyModuleForScan(uintptr_t base, size_t size, uintptr_t mainBase,
                                                   uintptr_t ownBase, IsDumperFn&& isDumper) {
-    // The exe comes first: where the dumper's code IS the exe (dll_core_test), it is still scanned, ahead of the walk.
+    // The exe comes first: where the dumper's code IS the exe (dll_core_test), it is still the exe.
     if (base == mainBase) return ModuleScanVerdict::SkipMainExe;
     if (base == ownBase) return ModuleScanVerdict::SkipOwnModule;
     if (size < kMinScannedModuleSize) return ModuleScanVerdict::SkipTiny;
@@ -343,9 +343,11 @@ constexpr ModuleScanVerdict ClassifyModuleForScan(uintptr_t base, size_t size, u
 // module's export table, so the caller must hold a module that is still loaded or accept a false.
 bool IsDumperModule(HMODULE h);
 
-// AOBScanAll across ALL loaded modules (main EXE + DLLs), less the dumper's own images (ClassifyModuleForScan).
-// Returns all match addresses found in any module.
-std::vector<uintptr_t> AOBScanAllModules(const char* pattern);
+// AOBScanBatch over every loaded module EXCEPT the main exe and the dumper's own images (ClassifyModuleForScan): one
+// walk for all the patterns, since reading the modules is the cost and the number of patterns is not. The exe is left
+// out because the caller comes here with the patterns the exe has just been scanned for.
+// One match list per pattern, in the order given.
+std::vector<std::vector<uintptr_t>> AOBScanOtherModules(const std::vector<const char*>& patterns);
 
 // Resolve RIP-relative address
 // instrAddr: address of the instruction start

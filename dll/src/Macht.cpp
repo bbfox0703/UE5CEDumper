@@ -362,11 +362,45 @@ static void ScanRegionAll(
 // Public: AOBScanAll
 // ============================================================
 
-// Test seam: called after AOBScanAll has pinned a non-main module and before it reads it. Null
+// Test seam: called after a scan has pinned a non-main module and before it reads it. Null
 // in the product. dll_core_test, which #includes this file, sets it to drop the test's own reference mid-scan -- the
 // only way to prove the pin HOLDS the image and is released exactly once. Not declared in Macht.h, so nothing outside
 // this translation unit can set it.
 static void (*g_afterModulePinForTest)(uintptr_t moduleBase) = nullptr;
+
+// [SCAN-EARLY-TRIGGER-CONTAINED] Holds a reference on any module other than the exe for the length of a scan.
+// A walk over the modules takes its list from EnumProcessModules and scans afterwards; a DLL the process frees
+// in between (a booting engine loads and frees many) would be read after it was unmapped -- an access violation
+// that only RunThreadGuarded's catch(...) stops, ending the scan.
+// GetModuleHandleExW from the base adds a reference, so the image stays mapped until FreeLibrary below; if the
+// module is already gone the call fails, and if another module now sits at that address its handle differs from
+// the base -- either way this module has nothing left to scan.
+// The trade: while pinned, the owner's own FreeLibrary returns without unloading,
+// so OUR FreeLibrary may be the last one -- the module's DLL_PROCESS_DETACH then runs on this scan thread, and its
+// unload waits one module scan. A module already part-way through unloading is not pinnable (GetModuleHandleExW
+// fails at once, error 126) and is skipped. An SEH guard alone would not do instead: it cannot tell an
+// unmapped module's range that has since been reused, and would read someone else's bytes as this module's.
+class ModulePin {
+public:
+    ModulePin(uintptr_t moduleBase, uintptr_t mainBase) {
+        if (moduleBase == mainBase) { ok_ = true; return; }
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(moduleBase), &h_)
+            || reinterpret_cast<uintptr_t>(h_) != moduleBase) {
+            LOG_DEBUG("AOB scan: module at 0x%llX is no longer loaded -- skipped",
+                      static_cast<unsigned long long>(moduleBase));
+            return;
+        }
+        ok_ = true;
+        if (g_afterModulePinForTest) g_afterModulePinForTest(moduleBase);
+    }
+    ~ModulePin() { if (h_) FreeLibrary(h_); }
+    ModulePin(const ModulePin&) = delete;
+    ModulePin& operator=(const ModulePin&) = delete;
+    bool Ok() const { return ok_; }
+private:
+    HMODULE h_ = nullptr;
+    bool    ok_ = false;
+};
 
 std::vector<uintptr_t> AOBScanAll(const char* pattern, uintptr_t moduleBase) {
     std::vector<uintptr_t> results;
@@ -384,32 +418,8 @@ std::vector<uintptr_t> AOBScanAll(const char* pattern, uintptr_t moduleBase) {
         return results;
     }
 
-    // [SCAN-EARLY-TRIGGER-CONTAINED] Hold a reference on any module other than the exe for the length of the scan.
-    // AOBScanAllModules takes its module list from EnumProcessModules and scans afterwards; a DLL the process frees
-    // in between (a booting engine loads and frees many) would be read after it was unmapped -- an access violation
-    // that only RunThreadGuarded's catch(...) stops, ending the scan.
-    // GetModuleHandleExW from the base adds a reference, so the image stays mapped until FreeLibrary below; if the
-    // module is already gone the call fails, and if another module now sits at that address its handle differs from
-    // the base -- either way this module has nothing left to scan.
-    // The trade: while pinned, the owner's own FreeLibrary returns without unloading,
-    // so OUR FreeLibrary may be the last one -- the module's DLL_PROCESS_DETACH then runs on this scan thread, and its
-    // unload waits one module scan. A module already part-way through unloading is not pinnable (GetModuleHandleExW
-    // fails at once, error 126) and takes the skip above. An SEH guard alone would not do instead: it cannot tell an
-    // unmapped module's range that has since been reused, and would read someone else's bytes as this module's.
-    struct ModulePin {
-        HMODULE h = nullptr;
-        ~ModulePin() { if (h) FreeLibrary(h); }
-    } pin;
-    if (moduleBase != mainBase) {
-        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                                reinterpret_cast<LPCWSTR>(moduleBase), &pin.h)
-            || reinterpret_cast<uintptr_t>(pin.h) != moduleBase) {
-            LOG_DEBUG("AOBScanAll: module at 0x%llX is no longer loaded -- skipped",
-                      static_cast<unsigned long long>(moduleBase));
-            return results;
-        }
-        if (g_afterModulePinForTest) g_afterModulePinForTest(moduleBase);
-    }
+    const ModulePin pin(moduleBase, mainBase);
+    if (!pin.Ok()) return results;
 
     auto sections = GetExecutableSections(moduleBase);
     if (sections.empty()) {
@@ -479,17 +489,17 @@ bool IsDumperModule(HMODULE h) {
 }
 
 // ============================================================
-// Public: AOBScanAllModules
+// Public: AOBScanOtherModules
 // ============================================================
 
-// [AOB-SKIP-OWN-DLL] One line per dumper image left out, not one per pattern: Pass 2 walks every module once for each
-// pattern that missed, and the reason does not change between patterns. A different image (another copy) gets its own.
+// [AOB-SKIP-OWN-DLL] One line per dumper image left out, not one per walk: a scan walks the modules once for each
+// batch that found nothing, and the reason does not change between walks. A different image (another copy) gets its own.
 static void NoteDumperImageSkipped(const ModuleInfo& m, ModuleScanVerdict verdict) {
     static std::atomic<uintptr_t> s_lastOwn{0}, s_lastOther{0};
     std::atomic<uintptr_t>& last = verdict == ModuleScanVerdict::SkipOwnModule ? s_lastOwn : s_lastOther;
     if (last.exchange(m.base) == m.base) return;
     const std::string modU8 = Utf8Helpers::EncodeUtf16(m.name, MAX_PATH);  // a full path: convert, never `%ls`
-    LOG_INFO("AOBScanAllModules: not scanning '%s' at 0x%llX -- %s", modU8.c_str(),
+    LOG_INFO("AOBScanOtherModules: not scanning '%s' at 0x%llX -- %s", modU8.c_str(),
              static_cast<unsigned long long>(m.base),
              verdict == ModuleScanVerdict::SkipOwnModule
                  ? "the dumper's own image"
@@ -498,15 +508,15 @@ static void NoteDumperImageSkipped(const ModuleInfo& m, ModuleScanVerdict verdic
 
 // [AOB-SKIP-OWN-DLL] The walk, with the image to treat as our own passed in. The public entry passes this image's
 // base; dll_core_test, where this image IS the main exe, passes a fixture's base to reach the own-module arm.
-static std::vector<uintptr_t> ScanAllModulesExcept(const char* pattern, uintptr_t ownBase) {
-    std::vector<uintptr_t> allResults;
+static std::vector<std::vector<uintptr_t>> ScanOtherModulesExcept(const std::vector<const char*>& patterns,
+                                                                  uintptr_t ownBase) {
+    std::vector<std::vector<uintptr_t>> all(patterns.size());
+    if (patterns.empty()) return all;
+    const int count = static_cast<int>(patterns.size());
+    std::vector<int> indices(patterns.size());
+    for (int k = 0; k < count; ++k) indices[k] = k;
 
-    // Scan main module first (most likely to contain the match)
-    uintptr_t mainBase = GetModuleBase(nullptr);
-    auto mainHits = AOBScanAll(pattern, mainBase);
-    allResults.insert(allResults.end(), mainHits.begin(), mainHits.end());
-
-    // Scan other loaded modules (UE modular builds: Engine, Core DLLs, etc.)
+    const uintptr_t mainBase = GetModuleBase(nullptr);
     auto modules = GetLoadedModules();
     for (auto& m : modules) {
         const ModuleScanVerdict verdict = ClassifyModuleForScan(m.base, m.size, mainBase, ownBase,
@@ -515,8 +525,10 @@ static std::vector<uintptr_t> ScanAllModulesExcept(const char* pattern, uintptr_
             NoteDumperImageSkipped(m, verdict);
         if (verdict != ModuleScanVerdict::Scan) continue;
 
-        auto hits = AOBScanAll(pattern, m.base);
-        if (!hits.empty()) {
+        auto found = AOBScanBatch(patterns.data(), indices.data(), count, m.base);
+        size_t hits = 0;
+        for (const auto& f : found) hits += f.matches.size();
+        if (hits) {
             // ⚠ CONVERT FIRST; NEVER `%ls`. [NONASCIILS-2026-08-24] — see the long note at
             // Methode.cpp's copy of this. ⭐ THIS is the most exposed of the four sites:
             // despite the field name and the "in '%ls'" wording, `m.name` is a FULL install
@@ -525,17 +537,17 @@ static std::vector<uintptr_t> ScanAllModulesExcept(const char* pattern, uintptr_
             // under a non-ASCII folder. Conversion stays INSIDE this branch so it costs one
             // allocation per MATCHING module, not per module scanned.
             const std::string modU8 = Utf8Helpers::EncodeUtf16(m.name, MAX_PATH);  // stops at NUL
-            LOG_DEBUG("AOBScanAllModules: %zu matches in '%s'",
-                      hits.size(), modU8.c_str());
-            allResults.insert(allResults.end(), hits.begin(), hits.end());
+            LOG_DEBUG("AOBScanOtherModules: %zu matches in '%s'", hits, modU8.c_str());
+            for (int k = 0; k < count; ++k)
+                all[k].insert(all[k].end(), found[k].matches.begin(), found[k].matches.end());
         }
     }
 
-    return allResults;
+    return all;
 }
 
-std::vector<uintptr_t> AOBScanAllModules(const char* pattern) {
-    return ScanAllModulesExcept(pattern, reinterpret_cast<uintptr_t>(&__ImageBase));
+std::vector<std::vector<uintptr_t>> AOBScanOtherModules(const std::vector<const char*>& patterns) {
+    return ScanOtherModulesExcept(patterns, reinterpret_cast<uintptr_t>(&__ImageBase));
 }
 
 // ============================================================
@@ -745,11 +757,14 @@ std::vector<BatchScanResult> AOBScanBatch(
     if (entries.empty()) return results;
 
     // Get module and executable sections
-    if (!moduleBase) moduleBase = GetModuleBase(nullptr);
+    const uintptr_t mainBase = GetModuleBase(nullptr);
+    if (!moduleBase) moduleBase = mainBase;
     if (!moduleBase) {
         LOG_ERROR("AOBScanBatch: Cannot get module base");
         return results;
     }
+    const ModulePin pin(moduleBase, mainBase);
+    if (!pin.Ok()) return results;
 
     auto sections = GetExecutableSections(moduleBase);
 
@@ -768,8 +783,9 @@ std::vector<BatchScanResult> AOBScanBatch(
         // Log total exec bytes for diagnostics
         size_t totalExecBytes = 0;
         for (auto& [b, s] : sections) totalExecBytes += s;
-        LOG_DEBUG("AOBScanBatch: %d patterns, %zu exec bytes across %zu section(s)",
-                  validCount, totalExecBytes, sections.size());
+        if (moduleBase == mainBase)   // a walk over every module would say it hundreds of times
+            LOG_DEBUG("AOBScanBatch: %d patterns, %zu exec bytes across %zu section(s)",
+                      validCount, totalExecBytes, sections.size());
 
         for (auto& [secBase, secSize] : sections) {
             ScanRegionBatch(reinterpret_cast<const uint8_t*>(secBase),
@@ -782,7 +798,7 @@ std::vector<BatchScanResult> AOBScanBatch(
         results[k].matches = std::move(matchLists[k]);
     }
 
-    LOG_DEBUG("AOBScanBatch: completed (%d patterns)", validCount);
+    if (moduleBase == mainBase) LOG_DEBUG("AOBScanBatch: completed (%d patterns)", validCount);
     return results;
 }
 

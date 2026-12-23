@@ -1518,13 +1518,20 @@ static uintptr_t ScanForTarget(
 
         // Pass 2: multi-module fallback for zero-hit patterns
         if (tryMultiModule) {
+            // [PASS2-ONE-WALK-2026-12-23] One walk over the other modules for all of them: a walk reads every module
+            // the game has loaded, which can take as long as the exe itself.
+            std::vector<const char*> missed;
+            for (int j = 0; j < batchCount; ++j)
+                if (batchResults[j].matches.empty()) missed.push_back(aobPatterns[batchStart + j]->pattern);
+            std::vector<std::vector<uintptr_t>> elsewhere;
+            const bool gone = Tot::Requested();   // kept: the flag can be cleared again while this scan unwinds
+            if (!gone) elsewhere = Macht::AOBScanOtherModules(missed);
+            size_t missedIdx = 0;
+
             for (int j = 0; j < batchCount; ++j) {
                 if (!batchResults[j].matches.empty()) continue; // processed in pass 1
 
-                // The expensive half. One AOBScanAllModules re-enumerates every loaded
-                // module and scans each one it admits — seconds on a title with hundreds of modules, where it
-                // is nearly all of the SparseDelegates phase.
-                if (Tot::Requested()) {
+                if (gone || Tot::Requested()) {
                     report.cancelled = true;
                     LOG_WARN("[%s] multi-module fallback CANCELLED (client gone / shutdown) — "
                              "results are partial and MUST NOT be published", report.targetName);
@@ -1534,7 +1541,7 @@ static uintptr_t ScanForTarget(
                 const AobSignature* sig = aobPatterns[batchStart + j];
                 g_validationDbgCount = 0;
 
-                auto multiMatches = Macht::AOBScanAllModules(sig->pattern);
+                std::vector<uintptr_t>& multiMatches = elsewhere[missedIdx++];
 
                 PatternScanResult pr;
                 pr.id = sig->id;
