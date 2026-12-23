@@ -878,6 +878,34 @@ static void References() {
         Row("references.first." + label, F, [&] { Holder(label); Holder(label, 21, "Other"); return Pointing(g_hero, 1); });
         Row("references.out.first." + label, F, [&] { return Pointed(Holder(label), 1); });
     }
+    // Each in a struct an optional holds: one that is there, and one that was.
+    for (const Tie& t : Ties()) {
+        if (t.optional) continue;
+        const std::string label = t.label;
+        Row("references.in-optional." + label, F, [&] {
+            std::vector<uintptr_t> f;
+            const std::vector<Tie> ties = Ties();
+            const Tie tie = *std::find_if(ties.begin(), ties.end(), [&](const Tie& x) { return label == x.label; });
+            const int32_t whole = (tie.size + 7) & ~7, step = whole + 8;
+            for (const bool set : { true, false }) f.push_back(P("OptionalProperty", set ? "There" : "Gone", set ? 0x30 : 0x30 + step, step, P("StructProperty", "In", 0, whole, Struct("Held", whole, 8, { tie.prop(0) }))));
+            const uintptr_t obj = Obj(Class("BP_Holder_C", 0x30 + 2 * step, f), "Holder", 0, 0x40 + 2 * static_cast<size_t>(step));
+            tie.put(obj + 0x30); B(obj)[0x30 + whole] = 1;
+            tie.put(obj + 0x30 + static_cast<uintptr_t>(step));
+            Slot(20, obj, 0);
+            return Pointing(g_hero) + "\n    out: " + Pointed(obj);
+        });
+    }
+    // A header that lost its data, or says there is none.
+    for (const char* label : { "objects", "interfaces", "weaks", "softs", "delegates", "set", "map-key", "map-value", "structs", "set-of-structs", "map-of-structs" })
+        Row(std::string("references.broken.") + label, F, [&] {
+            std::string s;
+            const uintptr_t h = Holder(label), data = Get(h + 0x30);
+            const auto say = [&](const char* what) { s += std::string("\n  ") + what + ": " + Pointing(g_hero) + "\n    out: " + Pointed(h); };
+            Put<int32_t>(h + 0x38, 0); say("none");
+            Put<int32_t>(h + 0x38, 3); Put<uintptr_t>(h + 0x30, 0); say("no data");
+            Put<uintptr_t>(h + 0x30, data); Put<int32_t>(h + 0x38, -1); say("negative");
+            return s;
+        });
     Row("references.itself", F, [&] { const uintptr_t h = Holder("object"); Put(h + 0x30, h); return Pointing(h) + "\n    out: " + Pointed(h); });
     Row("references.nobody", F, [&] { Holder(); return Pointing(g_noName) + "\n    none: " + Pointing(0) + "\n    out of none: " + Pointed(0); });
     Row("references.dying", F, [&] {   // a weak pointer to an object on its way out, and to a slot that has a new object

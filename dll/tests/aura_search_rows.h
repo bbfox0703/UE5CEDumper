@@ -2397,6 +2397,94 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     <BP_Odd_C>: <BP_Odd_C> <BP_Odd_C> <BP_Odd_C> <BP_Odd_C> <BP_Odd_C> <BP_Odd_C>
     <BP_Torn_C>: <BP_Torn_C> <BP_Torn_C> <BP_Torn_C> <BP_Torn_C> <BP_Torn_C> <BP_Torn_C>
     <Loop>: <Loop> <Loop> <Loop> <Loop> <Loop> <Loop>)~~" },
+    { "references.broken.delegates",
+      R"~~(
+  none: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.interfaces",
+      R"~~(
+  none: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.map-key",
+      R"~~(
+  none: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.map-of-structs",
+      R"~~(
+  none: 0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.map-value",
+      R"~~(
+  none: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.objects",
+      R"~~(
+  none: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.set",
+      R"~~(
+  none: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.set-of-structs",
+      R"~~(
+  none: 0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.softs",
+      R"~~(
+  none: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.structs",
+      R"~~(
+  none: 0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.broken.weaks",
+      R"~~(
+  none: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  no data: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0
+  negative: 0 of 21/21 objects, 1 with ties, sparse delegates not read
+    out: 0)~~" },
     { "references.cancelled",
       R"~~(0 of 0/21 objects, 0 with ties, cut short)~~" },
     { "references.depth",
@@ -2608,6 +2696,161 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.gone.weaks",
       R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
     out: 0)~~" },
+    { "references.in-optional.class",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Kind@48:ClassProperty
+    out: 1
+    There.Kind@48:ClassProperty -> <Hero>)~~" },
+    { "references.in-optional.classes",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Kinds[2]@48:ArrayProperty<ClassProperty>
+    out: 1
+    There.Kinds[2]@48:ArrayProperty<ClassProperty> -> <Hero>)~~" },
+    { "references.in-optional.delegate",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Call@48:DelegateProperty
+    out: 1
+    There.Call@48:DelegateProperty -> <Hero> by handle)~~" },
+    { "references.in-optional.delegate-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.CallChecked@48:DelegateProperty
+    out: 1
+    There.CallChecked@48:DelegateProperty -> <Hero> by handle)~~" },
+    { "references.in-optional.delegate-odd",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.CallOdd@48:DelegateProperty
+    out: 1
+    There.CallOdd@48:DelegateProperty -> <Hero> by handle)~~" },
+    { "references.in-optional.delegates",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Bindings[2]@48:ArrayProperty<DelegateProperty>
+    out: 1
+    There.Bindings[2]@48:ArrayProperty<DelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-optional.delegates-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.BindingsChecked[2]@48:ArrayProperty<DelegateProperty>
+    out: 1
+    There.BindingsChecked[2]@48:ArrayProperty<DelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-optional.delegates-odd",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.BindingsOdd[2]@48:ArrayProperty<DelegateProperty>
+    out: 1
+    There.BindingsOdd[2]@48:ArrayProperty<DelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-optional.interface",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Face@48:InterfaceProperty
+    out: 1
+    There.Face@48:InterfaceProperty -> <Hero>)~~" },
+    { "references.in-optional.interfaces",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Faces[2]@48:ArrayProperty<InterfaceProperty>
+    out: 1
+    There.Faces[2]@48:ArrayProperty<InterfaceProperty> -> <Hero> pitch 16)~~" },
+    { "references.in-optional.lazies",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Lazies[2]@48:ArrayProperty<LazyObjectProperty>
+    out: 1
+    There.Lazies[2]@48:ArrayProperty<LazyObjectProperty> -> <Hero> by handle)~~" },
+    { "references.in-optional.lazy",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Lazy@48:LazyObjectProperty
+    out: 1
+    There.Lazy@48:LazyObjectProperty -> <Hero> by handle)~~" },
+    { "references.in-optional.map-both",
+      R"~~(2 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.There.Pairs.Value[2]@48:MapProperty<ObjectProperty → ObjectProperty>
+    out: 2
+    There.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24
+    There.Pairs.Value[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.in-optional.map-key",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty>
+    out: 1
+    There.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty> -> <Hero> pitch 24)~~" },
+    { "references.in-optional.map-of-structs",
+      R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-optional.map-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty>
+    out: 1
+    There.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.in-optional.multicast",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty>
+    out: 1
+    There.Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-optional.multicast-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.CallsChecked[2]@48:ArrayProperty<MulticastInlineDelegateProperty>
+    out: 1
+    There.CallsChecked[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-optional.multicast-odd",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.CallsOdd[2]@48:ArrayProperty<MulticastInlineDelegateProperty>
+    out: 1
+    There.CallsOdd[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-optional.multicast-old",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.OldCalls[2]@48:ArrayProperty<MulticastDelegateProperty>
+    out: 1
+    There.OldCalls[2]@48:ArrayProperty<MulticastDelegateProperty> -> <Hero> by handle)~~" },
+    { "references.in-optional.object",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Object@48:ObjectProperty
+    out: 1
+    There.Object@48:ObjectProperty -> <Hero>)~~" },
+    { "references.in-optional.objects",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Objects[2]@48:ArrayProperty<ObjectProperty>
+    out: 1
+    There.Objects[2]@48:ArrayProperty<ObjectProperty> -> <Hero>)~~" },
+    { "references.in-optional.set",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Bag[2]@48:SetProperty<ObjectProperty>
+    out: 1
+    There.Bag[2]@48:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    { "references.in-optional.set-of-structs",
+      R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-optional.soft",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Soft@48:SoftObjectProperty
+    out: 1
+    There.Soft@48:SoftObjectProperty -> <Hero> by handle)~~" },
+    { "references.in-optional.soft-class",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.SoftKind@48:SoftClassProperty
+    out: 1
+    There.SoftKind@48:SoftClassProperty -> <Hero> by handle)~~" },
+    { "references.in-optional.softs",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Softs[2]@48:ArrayProperty<SoftObjectProperty>
+    out: 1
+    There.Softs[2]@48:ArrayProperty<SoftObjectProperty> -> <Hero> by handle)~~" },
+    { "references.in-optional.struct",
+      R"~~(3 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Outer.Pack.Item@56:ObjectProperty
+    Holder#20 BP_Holder_C.There.Outer.Pack.Mark@64:WeakObjectProperty
+    Holder#20 BP_Holder_C.There.Outer.Pack.Row[2]@72:ArrayProperty<ObjectProperty>
+    out: 3
+    There.Outer.Pack.Item@56:ObjectProperty -> <Hero>
+    There.Outer.Pack.Mark@64:WeakObjectProperty -> <Hero> by handle
+    There.Outer.Pack.Row[2]@72:ArrayProperty<ObjectProperty> -> <Hero>)~~" },
+    { "references.in-optional.structs",
+      R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
+    out: 0)~~" },
+    { "references.in-optional.weak",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Weak@48:WeakObjectProperty
+    out: 1
+    There.Weak@48:WeakObjectProperty -> <Hero> by handle)~~" },
+    { "references.in-optional.weaks",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.Weaks[2]@48:ArrayProperty<WeakObjectProperty>
+    out: 1
+    There.Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> by handle)~~" },
     { "references.itself",
       R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
     out: 1
