@@ -29,6 +29,24 @@ builds ≤696 in
 
 -----
 
+## 2026-12-23 (build 3822) — Values in an optional struct are searched `[OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]`
+
+- **Value Search, group search and snapshots look inside an optional struct (`TOptional<FStruct>`) while it is set**: its
+  numbers, texts and vectors, an optional inside another, and the arrays, sets and maps in it. Before, no search found its
+  own members, and only a Deep search found what its containers hold. Group search and snapshots now take an optional of a
+  plain number too.
+- **Next Scan drops such a value once the optional is no longer set.** The game leaves the old bytes in memory then, so a
+  Deep search used to keep them as if they were current. This holds for an optional inside an array's element as well, also
+  after the array moved to another place in memory.
+- The Address Finder also names an address in a container that is below two optional structs.
+- Still left out: an optional that has no "is set" byte of its own, and, for Find References and Find Path only, an object
+  held in an optional struct inside another one. `[REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]`
+- Tests: red then green twice in `aura_search_test` (`held.*`); the second round is for four gaps a review found in the
+  first version. All 26 C++ programs pass (also under AddressSanitizer), and the C# suite (8,927 tests). On DumperTest58
+  (UE 5.8, Shipping) the number in the optional that is set was found, none came from the one that is not, and with its "is
+  set" byte cleared Next Scan dropped it and a new First Scan did not find it.
+  `dist\UE5DumpUI.exe` 67,110,912 bytes (64.0 MB, AOT).
+
 ## 2026-12-23 (build 3821) — A search for a vector looks inside structs `[VECTOR-IN-STRUCT-NOT-SCANNED-2026-12-23]`
 
 - **Value Search for FVector or FRotator finds a vector wherever it finds a number**: inside a struct
