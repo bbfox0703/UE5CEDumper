@@ -3764,7 +3764,7 @@ int main(int argc, char** argv) {
         check("OPTLAYOUT control: the container cache sees the struct optional's array",
               olConts.size() == 1 && olConts[0].offset == kField, std::to_string(olConts.size()).c_str());
         check("OPTLAYOUT ⭐: ...and gates it on the optional's bIsSet (+24 from the array)",
-              olConts.size() == 1 && olConts[0].setFlagOffset == 24);
+              olConts.size() == 1 && olConts[0].setFlags == std::vector<int32_t>{ 24 });
 
         g_cachedUEVersion           = savedVerO;
         DynOff::bCasePreservingName = savedCpnO;

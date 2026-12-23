@@ -605,7 +605,6 @@ struct LeafAnchor {
     uintptr_t   header = 0;    // absolute address of the container header
     uintptr_t   data   = 0;    // buffer base at scan time
     int32_t     num    = -1;   // TArray::Count / TSparseArray::MaxIndex at scan time
-    uintptr_t   flag   = 0;    // bIsSet of the object's struct optional the container is in, however deep; 0 = none
 };
 
 /// The depth rule, in ONE place. Leaves are emitted with `depth + 1`, so "the container
@@ -643,6 +642,10 @@ constexpr uintptr_t RepointByBufferMove(uintptr_t leafAddr, uintptr_t dataAtScan
                                         uintptr_t nowData) {
     return leafAddr + (nowData - dataAtScan);
 }
+
+/// The way from an object to a byte in it or in a buffer it owns: the first number is added to the object's address,
+/// and each one after it to the pointer read at the address reached. Good after a buffer moved, as an address is not.
+using FlagPath = std::vector<int64_t>;
 
 struct FieldDescriptor {
     std::string className;          // The instance's UClass name
@@ -694,10 +697,10 @@ struct FieldDescriptor {
     int32_t     optionalFlagOffset = -1;  // bIsSet byte, relative to the value address; -1 = none
     int8_t      optionalSentinel   = 0;   // 0 = OptionalUnsetSentinel::None
     // The bIsSet bytes of the optionals a value is a member of, one per level: it is a value only while every one is set.
-    // Counted from the object for those the field or the container itself is in, and from the value for those below a
-    // container's element (and for a group's and a deep walk's values). [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]
-    std::vector<int32_t> objectFlags;
-    std::vector<int32_t> valueFlags;
+    // By their way from the object for those the field or a container on the way is in, and by their distance from the
+    // value for those between it and its container's element. [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]
+    std::vector<FlagPath> objectFlags;
+    std::vector<int32_t>  valueFlags;
 };
 
 // Per-owning-object metadata. One entry per distinct UObject that owns at
