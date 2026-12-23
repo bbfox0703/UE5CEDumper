@@ -3739,7 +3739,7 @@ static int32_t ValidateArrayElemSize(int32_t readSize, const std::string& typeNa
 // ResolveInnerSize — internal helper. Given an inner FProperty* + its
 // type name, returns the authoritative per-element size:
 //   1. Fixed sizes via InferScalarSize
-//   2. FPROPERTY_ELEMSIZE validated by ValidateArrayElemSize
+//   2. The property's ElementSize (either property model) validated by ValidateArrayElemSize
 //   3. For StructProperty: UScriptStruct::PropertiesSize
 // Returns 0 when undetermined.
 // ============================================================
@@ -3750,7 +3750,8 @@ static int32_t ResolveInnerSize(uintptr_t innerProp, const std::string& innerTn)
     if (es > 0) return es;
 
     int32_t rawElemSize = 0;
-    Macht::ReadSafe<int32_t>(innerProp + DynOff::FPROPERTY_ELEMSIZE, rawElemSize);
+    Macht::ReadSafe<int32_t>(innerProp + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE),
+                             rawElemSize);
     es = ValidateArrayElemSize(rawElemSize, innerTn);
     if (es > 0) return es;
 
@@ -3776,7 +3777,7 @@ static int32_t ResolveInnerSize(uintptr_t innerProp, const std::string& innerTn)
 // Returns 0 when the size cannot be determined.
 // ============================================================
 int32_t GetArrayInnerElemSize(uintptr_t fieldAddr) {
-    if (!fieldAddr || !DynOff::bUseFProperty) return 0;
+    if (!fieldAddr) return 0;
 
     auto [inner, innerTn] = ProbeInnerProperty(fieldAddr, DynOff::FARRAYPROP_INNER);
     if (!inner) return 0;
@@ -3793,7 +3794,7 @@ int32_t GetArrayInnerElemSize(uintptr_t fieldAddr) {
 static int32_t ResolveElementAlignment(const std::string& typeName, int32_t size, uintptr_t structAddr);
 
 int32_t GetSetElementStride(uintptr_t fieldAddr) {
-    if (!fieldAddr || !DynOff::bUseFProperty) return 0;
+    if (!fieldAddr) return 0;
 
     auto [inner, innerTn] = ProbeInnerProperty(fieldAddr, DynOff::FARRAYPROP_INNER);
     if (!inner) return 0;
@@ -3945,7 +3946,7 @@ OptionalLayoutInfo ResolveOptionalLayout(uintptr_t optionalProp, int32_t optiona
 // container scan to descend into struct elements (separate nested allocations).
 // ============================================================
 uintptr_t GetContainerInnerStructAddr(uintptr_t fieldAddr) {
-    if (!fieldAddr || !DynOff::bUseFProperty) return 0;
+    if (!fieldAddr) return 0;
     auto [inner, innerTn] = ProbeInnerProperty(fieldAddr, DynOff::FARRAYPROP_INNER);
     if (!inner || innerTn != "StructProperty") return 0;
     uintptr_t innerStruct = 0;
@@ -3963,7 +3964,7 @@ uintptr_t GetContainerInnerStructAddr(uintptr_t fieldAddr) {
 // ============================================================
 bool GetMapPairLayout(uintptr_t fieldAddr, MapPairLayout& out) {
     out = {};
-    if (!fieldAddr || !DynOff::bUseFProperty) return false;
+    if (!fieldAddr) return false;
 
     // Probe KeyProp (same offset as ArrayProperty Inner) — mirrors WalkInstance.
     static const int kProbeDeltas[] = { 0, 8, 4, 0xC, -4, -8, 0x10, -0x10 };
@@ -3974,13 +3975,13 @@ bool GetMapPairLayout(uintptr_t fieldAddr, MapPairLayout& out) {
         if (!Macht::ReadSafe(fieldAddr + tryOff, keyProp) || !keyProp) continue;
         if (!Grimoire::IsUserspacePointer(keyProp)) continue;
 
-        std::string keyTn = GetFieldTypeName(keyProp);
+        std::string keyTn = GetPropertyTypeNameForMode(keyProp);
         if (keyTn.empty() || keyTn.find("Property") == std::string::npos) continue;
 
         // ValueProp follows at +8 within the FMapProperty's tail.
         uintptr_t valueProp = 0;
         if (!Macht::ReadSafe(fieldAddr + tryOff + 8, valueProp) || !valueProp) continue;
-        std::string valTn = GetFieldTypeName(valueProp);
+        std::string valTn = GetPropertyTypeNameForMode(valueProp);
         if (valTn.empty() || valTn.find("Property") == std::string::npos) continue;
 
         int32_t keySize = ResolveInnerSize(keyProp, keyTn);

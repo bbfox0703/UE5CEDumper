@@ -273,7 +273,7 @@ int32_t FindFieldOffset(uintptr_t classAddr, const char* exact,
 
 // Resolve the per-element size of an ArrayProperty's Inner FProperty.
 // Returns 0 if the size cannot be determined (rare: unknown inner type
-// without a usable FPROPERTY_ELEMSIZE or PropertiesSize).
+// without a usable ElementSize or PropertiesSize).
 // Used by container-aware Address Finder to compute element index.
 int32_t GetArrayInnerElemSize(uintptr_t fieldAddr);
 
