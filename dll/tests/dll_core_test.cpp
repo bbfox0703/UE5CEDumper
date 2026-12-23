@@ -1974,6 +1974,30 @@ int main(int argc, char** argv) {
             eq((std::string("HINTCACHE.28 loaded from ") + o.second).c_str(), hintText(Flamme::LoadHints("HASH")), nothing);
             check((std::string("HINTCACHE.29 saved over ") + o.second).c_str(), Flamme::SaveUserOverride("HASH", 504, "G") && Flamme::LoadHints("HASH").userOverrideVersion == 504);
         }
+        // One that does not read holds every game's record all the same: it is moved aside under the name the UI gives such
+        // a file, and only the newest five are kept.
+        auto aside = [&] { std::vector<std::wstring> v;
+            for (auto& x : fs::directory_iterator(dir, ec)) if (x.path().filename().wstring().find(L".corrupt-") != std::wstring::npos) v.push_back(x.path().filename().wstring());
+            std::sort(v.begin(), v.end()); return v; };
+        for (const auto& n : aside()) fs::remove(dir / n, ec);
+        for (const char* good : { "{}", R"({"games":3})" }) { put(file, good); std::ignore = Flamme::SaveUserOverride("HASH", 504, "G"); }
+        check("HINTCACHE.29a one that reads is not moved aside", aside().empty());
+        put(file, "[1]");
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+        check("HINTCACHE.29b ...nor one that is only to be corrected", aside().empty() && text() == "[1]");
+        const std::wstring stem = file.filename().wstring() + L".corrupt-";
+        for (int i = 1; i <= 6; ++i) put(dir / (stem + L"20200101-00000000" + std::to_wstring(i)), "old");
+        put(dir / L"UE5CEDumper.OTHER.json.corrupt-20200101-000000001", "another's");
+        put(file, "{ half of what every game had");
+        check("HINTCACHE.29c saved, with a new file", Flamme::SaveUserOverride("HASH", 504, "G") && Flamme::LoadHints("HASH").userOverrideVersion == 504);
+        auto kept = aside();
+        std::string moved;
+        if (!kept.empty()) { std::ifstream f(dir / kept.back(), std::ios::binary); moved.assign(std::istreambuf_iterator<char>(f), {}); }
+        check("HINTCACHE.29d ...and the old one whole beside it", moved == "{ half of what every game had", moved.c_str());
+        check("HINTCACHE.29e ...named by the time, as the UI names it", !kept.empty() && kept.back().size() == stem.size() + 18 && kept.back().compare(0, stem.size() + 2, stem + L"20") == 0);
+        check("HINTCACHE.29f ...the five newest are kept, and another file's", kept.size() == 6 && kept[0] == stem + L"20200101-000000003" && kept[4] == L"UE5CEDumper.OTHER.json.corrupt-20200101-000000001"
+              || kept.size() == 6 && kept[0] == L"UE5CEDumper.OTHER.json.corrupt-20200101-000000001" && kept[1] == stem + L"20200101-000000003", std::to_string(kept.size()).c_str());
+        for (const auto& n : aside()) fs::remove(dir / n, ec);
         for (const char* o : { "", "[1]", R"({"version":2})", R"({"games":3})", R"({"games":{"HASH":7}})" }) {
             put(file, o);
             Flamme::UpdateGObjectsMethod("HASH", "data_scan");
