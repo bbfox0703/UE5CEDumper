@@ -30,6 +30,7 @@ extern uint32_t g_cachedUEVersion;
 #include <chrono>
 #include <climits>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -10477,11 +10478,13 @@ std::vector<RelatedObject> GetRelatedObjects(uintptr_t target, int32_t maxResult
     // reappear as an owned row.
     int subCount = 0;
     struct Frontier { uintptr_t obj; int depth; };
-    std::vector<Frontier> frontier;
+    // [RELATED-NEAREST-FIRST-2026-12-23] First in, first out: an object is filed at its shortest distance, which is
+    // what decides whether the objects it holds are still within reach.
+    std::deque<Frontier> frontier;
     frontier.push_back({target, 0});
     while (!frontier.empty()) {
-        Frontier cur = frontier.back();
-        frontier.pop_back();
+        const Frontier cur = frontier.front();
+        frontier.pop_front();
         if (cur.depth >= kMaxOwnDepth) continue;
         // [W4-RELATED-STOPS] A FULL list is not a reason to stop here: only an object actually refused makes it
         // incomplete, and the enumerator below finds that out -- so a list that exactly fills its cap is whole.
