@@ -673,8 +673,442 @@ static void References() {
     });
 }
 
+// ── whose container, or whose object, an address is in ───────────────────────────────────────────
+
+static std::string Hop(const std::string& field, const std::string& type, const std::string& inner, int32_t off, int32_t index, int32_t size, int32_t in, uintptr_t data, int32_t count, const std::string& note) {
+    return field + "[" + N(index) + "]+" + N(in) + " @" + N(off) + ":" + type + "<" + inner + "> of " + N(count) + "x" + N(size) + " at " + At(data) + (note.empty() ? "" : " " + note);
+}
+static std::string Lies(const std::vector<Aura::ContainerMatch>& r) {
+    std::string s;
+    for (const auto& m : r) {
+        s += "\n        " + m.ownerName + "#" + N(m.ownerIndex) + " " + m.ownerClassName + "." + Hop(m.fieldName, m.fieldType, m.innerType, m.fieldOffset, m.elementIndex, m.elementSize, m.intraOffset, m.dataAddr, m.count, m.note);
+        for (const auto& h : m.nestedChain) s += "\n            > " + Hop(h.fieldName, h.fieldType, h.innerType, h.fieldOffset, h.elementIndex, h.elementSize, h.intraOffset, h.dataAddr, h.count, h.note) + (h.mapValueSide ? " value" : "");
+    }
+    return s.empty() ? " nowhere" : s;
+}
+static std::string Within(uintptr_t addr, int32_t most = 16, int32_t depth = 4, int32_t probe = 256, const char* spot = nullptr) {
+    Aura::ContainerScanStats a, b;
+    const std::string shallow = Lies(Aura::FindInContainers(addr, most, &a)), deep = Lies(Aura::FindInContainersDeep(addr, most, depth, probe, &b));
+    std::string s = "\n    " + (spot ? std::string(spot) : At(addr)) + " (" + N(a.objectsScanned) + "/" + N(a.objectsTotal) + ", " + N(a.classesPrimed) + " with containers" + (a.deadlineHit ? ", cut short" : "") + "):" + shallow;
+    if (deep != shallow) s += "\n      deep" + std::string(b.deadlineHit ? ", cut short" : "") + ":" + deep;
+    return s;
+}
+// A list of lists, `levels` deep, with a number at the end; where that number is.
+static uintptr_t Nest(int levels, uintptr_t& obj, int width = 1) {
+    uintptr_t inner = P("IntProperty", "L0", 0, 4), at = 0;
+    std::vector<uintptr_t> data;
+    for (int i = 0; i < levels; ++i) data.push_back(Data(16u * static_cast<size_t>(width)));
+    for (int i = 1; i < levels; ++i) inner = P("StructProperty", ("L" + N(i)).c_str(), 0, 16, Struct("Level" + N(i), 16, 8, { P("ArrayProperty", ("List" + N(i)).c_str(), 0, 16, inner) }));
+    obj = Obj(Class("BP_Nest_C", 0x40, { P("ArrayProperty", "Top", 0x30, 16, inner) }), "Nest");
+    Slot(20, obj, 0);
+    uintptr_t head = obj + 0x30;
+    for (const uintptr_t d : data) { Head(head, d, width, width); head = d + 16u * static_cast<uintptr_t>(width - 1); at = d; }
+    return at;
+}
+static const Kind kNumber = { "IntProperty", 4, [](uintptr_t a) { Put(a, 4242); }, nullptr, 4 };
+static void Containers() {
+    blk("CONTAINERS: whose container an address is in");
+    for (const char* where : { "array", "array-of-struct", "set", "map-value", "map-key", "set-of-struct", "map-to-struct", "map-from-struct" })
+        Row(std::string("containers.") + where, FU, [&] {
+            const Vault v = Keep(kNumber, where);
+            const uintptr_t data = Get(v.obj + 0x30);
+            const auto first = Aura::FindInContainers(data);
+            if (first.size() != 1) return "not one: " + N(static_cast<int64_t>(first.size()));
+            const auto pitch = static_cast<uintptr_t>(first[0].elementSize);
+            std::string s;
+            const std::pair<const char*, uintptr_t> spots[] = { { "a byte before", data - 1 }, { "the first", data }, { "the second", data + pitch + 1 }, { "the last byte of the third", data + pitch * 3 - 1 }, { "the fourth", data + pitch * 3 }, { "the fifth", data + pitch * 4 } };
+            for (const auto& [spot, at] : spots) s += Within(at, 16, 4, 256, spot);
+            return s;
+        });
+    Row("containers.nested", FU, [] {
+        const Vault v = Keep(kNumber, "nested");
+        const uintptr_t inner = Get(Get(v.obj + 0x30) + 16);
+        return Within(inner) + Within(inner + 11) + Within(inner + 12, 16, 4, 256, "past its end");
+    });
+    for (int levels = 1; levels <= 6; ++levels)
+        Row("containers.levels." + N(levels), F, [&] { uintptr_t o = 0; const uintptr_t at = Nest(levels, o); return Within(at) + "\n   two at most:" + Within(at, 16, 2) + "\n   none at most:" + Within(at, 16, 0); });
+    Row("containers.wide", F, [] {   // only so many elements of a list are looked into
+        uintptr_t o = 0;
+        const uintptr_t last = Nest(2, o, 256);
+        const std::string s = Within(last);
+        const uintptr_t beyond = Nest(2, o, 257);
+        return s + Within(beyond) + "\n   by default:" + Within(beyond, 16, 4, 0) + "\n   300 of them:" + Within(beyond, 16, 4, 300);
+    });
+    // A set and a map whose elements hold a list: the element that is gone is not looked into, and either side of a pair is.
+    for (const char* kind : { "set", "map-value", "map-key", "map-both" })
+        Row(std::string("containers.inside.") + kind, F, [&] {
+            const std::string k = kind;
+            const auto bag = [](const char* n) { return P("StructProperty", n, 0, 16, Struct(std::string("Bag") + n, 16, 8, { P("ArrayProperty", "Held", 0, 16, P("IntProperty", "Held", 0, 4)) })); };
+            const bool set = k == "set", onKey = k != "map-value", onValue = k == "map-value" || k == "map-both";
+            const uintptr_t prop = set ? P("SetProperty", "Bags", 0x30, 80, bag("E")) : P("MapProperty", "Bags", 0x30, 80, onKey ? bag("K") : P("Int64Property", "K", 0, 8), onValue ? bag("V") : P("Int64Property", "V", 0, 8));
+            const uintptr_t at = onKey ? 16 : 8, pitch = set ? 24 : k == "map-both" ? 40 : 32;
+            const uintptr_t obj = Obj(Class("BP_Bags_C", 0x80, { prop }), "Bags"), data = Data(pitch * 3);
+            Slot(20, obj, 0);
+            Sparse(obj + 0x30, data, 3, { 1 });
+            std::string s;
+            std::vector<uintptr_t> ends;
+            for (uintptr_t i = 0; i < 3; ++i)
+                for (const bool key : { true, false }) {
+                    if (key ? !(set || onKey) : !onValue) continue;
+                    const uintptr_t d = Data(8);
+                    Head(data + pitch * i + (key ? 0 : at), d, 2, 2);
+                    ends.push_back(d);
+                }
+            for (const uintptr_t d : ends) s += Within(d + 4);
+            return s;
+        });
+    for (const bool set : { true, false })
+        Row(std::string("containers.optional.") + (set ? "set" : "unset"), F, [&] {
+            const uintptr_t s = Struct("Kit", 16, 8, { P("ArrayProperty", "Tools", 0, 16, P("IntProperty", "Tools", 0, 4)) });
+            const uintptr_t obj = Obj(Class("BP_Kit_C", 0x60, { P("OptionalProperty", "Kit", 0x30, 24, P("StructProperty", "Kit", 0, 16, s)) }), "Kit");
+            const uintptr_t d = Data(8);
+            Head(obj + 0x30, d, 2, 2);
+            B(obj + 0x40)[0] = set;
+            Slot(20, obj, 0);
+            return Within(d + 4);
+        });
+    Row("containers.shared", F, [] {   // two objects with the same list
+        const Vault a = Keep(kNumber, "array"), b = Keep(kNumber, "array", "BP_Other_C", 21);
+        const uintptr_t data = Get(a.obj + 0x30);
+        Put(b.obj + 0x30, data);
+        return Within(data) + "\n   one at most:" + Within(data, 1) + "\n   by default:" + Within(data, 0);
+    });
+    Row("containers.none", F, [] { Keep(kNumber); return Within(0) + Within(g_hero) + Within(0x10); });
+    Row("containers.cancelled", F, [] { const Vault v = Keep(kNumber, "array"); Tot::g_perCommand.store(true); const std::string s = Within(Get(v.obj + 0x30)); Tot::g_perCommand.store(false); return s; });
+}
+
+static std::string Whose(uintptr_t addr) {
+    const auto r = Aura::FindByAddress(addr);
+    if (!r.found) return "\n    " + At(addr) + ": nobody's" + (r.matchKind.empty() ? "" : " " + r.matchKind);
+    return "\n    " + At(addr) + ": " + r.matchKind + (r.exactMatch ? "!" : "") + " " + r.name + "#" + N(r.index) + " " + r.className + "+" + N(r.offsetFromBase) + (r.outer ? " in " + At(r.outer) : "") + (At(r.objectAddr) == "<" + r.name + ">" ? "" : " at " + At(r.objectAddr));
+}
+static void Addresses() {
+    blk("ADDRESSES: whose object an address is in");
+    Row("addresses.object", FU, [] { return Whose(g_hero) + Whose(g_hero + 1) + Whose(g_hero + 0xFF) + Whose(g_hero + 0x100) + Whose(0) + Whose(0x10); });
+    Row("addresses.within", F, [] {   // an object inside another's bytes: the smaller one is it
+        const uintptr_t big = Obj(Class("BP_Big_C", 0x400), "Big", g_hero, 0x400), small = big + 0x100;
+        Put<uintptr_t>(small + Grimoire::OFF_UOBJECT_CLASS, Class("BP_Small_C", 0x40));
+        Put<int32_t>(small + Grimoire::OFF_UOBJECT_NAME, FName("Small"));
+        Slot(20, small, 0);
+        Slot(21, big, 0);
+        return Whose(small + 8) + Whose(small + 0x3F) + Whose(small + 0x40) + Whose(big + 0x3FF);
+    });
+    Row("addresses.crowd", F, [] {   // of the many below, the nearest are looked at
+        const uintptr_t cls = Class("BP_Row_C", 0x40), row = Mem(0x40 * 40, "Row");
+        for (int i = 0; i < 40; ++i) {
+            const uintptr_t o = row + 0x40u * static_cast<uintptr_t>(i * 7 % 40);
+            Put<uintptr_t>(o + Grimoire::OFF_UOBJECT_CLASS, cls);
+            Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, FName("Item"));
+            Slot(20 + i, o, 0);
+        }
+        return Whose(row + 0x40 * 39 + 5) + Whose(row + 0x40 * 20 + 5) + Whose(row + 5);
+    });
+    for (const int32_t size : { 0, -1, Grimoire::SANITY_MAX_STRUCT_BYTES + 1 })
+        Row("addresses.size." + N(size), F, [&] { Put<int32_t>(g_heroClass + DynOff::USTRUCT_PROPSSIZE, size); return Whose(g_hero + 4); });
+    Row("addresses.far", F, [] {   // 256 KB on, nobody is near
+        const uintptr_t last = Obj(Class("BP_Last_C", 0x40), "Last"), room = Mem(0x50000, "Room");
+        Slot(20, last, 0);
+        return Whose(last + 0x3FFFF) + Whose(last + 0x40000) + Whose(room + 0x4FFFF);
+    });
+    // An object the pool does not list, found by its look: code to call, a class with code to call, a name.
+    struct Look { const char* label; std::function<void(uintptr_t, uintptr_t)> spoil; };
+    const uintptr_t code = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) + 0x1000;
+    for (const Look& look : std::vector<Look>{
+             { "whole", [](uintptr_t, uintptr_t) {} },
+             { "no-code", [](uintptr_t o, uintptr_t) { Put<uintptr_t>(o, 0); } },
+             { "code-elsewhere", [](uintptr_t o, uintptr_t) { Put<uintptr_t>(o, 0x10000); } },
+             { "code-beyond", [](uintptr_t o, uintptr_t) { Put<uintptr_t>(o, Macht::GetModuleBase(nullptr) + Macht::GetModuleSize(nullptr)); } },
+             { "no-class", [](uintptr_t o, uintptr_t) { Put<uintptr_t>(o + Grimoire::OFF_UOBJECT_CLASS, 0); } },
+             { "class-gone", [](uintptr_t o, uintptr_t) { Put<uintptr_t>(o + Grimoire::OFF_UOBJECT_CLASS, 0x10); } },
+             { "class-no-code", [](uintptr_t, uintptr_t c) { Put<uintptr_t>(c, 0); } },
+             { "class-no-name", [](uintptr_t, uintptr_t c) { Put<int32_t>(c + Grimoire::OFF_UOBJECT_NAME, kNoText); } },
+             { "class-no-size", [](uintptr_t, uintptr_t c) { Put<int32_t>(c + DynOff::USTRUCT_PROPSSIZE, 0); } },
+             { "class-too-small", [](uintptr_t, uintptr_t c) { Put<int32_t>(c + DynOff::USTRUCT_PROPSSIZE, 0x24); } },
+             { "index-negative", [](uintptr_t o, uintptr_t) { Put<int32_t>(o + Grimoire::OFF_UOBJECT_INDEX, -1); } },
+             { "index-huge", [](uintptr_t o, uintptr_t) { Put<int32_t>(o + Grimoire::OFF_UOBJECT_INDEX, Grimoire::SANITY_MAX_UOBJECTS + 1); } },
+             { "name-none", [](uintptr_t o, uintptr_t) { Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, 0); } },
+             { "name-bad", [](uintptr_t o, uintptr_t) { Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, kNoText); } } })
+        Row(std::string("addresses.unlisted.") + look.label, F, [&] {
+            const uintptr_t cls = Class("BP_New_C", 0x80);
+            Mem(0x20000, "Gap");
+            const uintptr_t obj = Obj(cls, "New", g_hero);
+            Put(obj, code);
+            Put(cls, code);
+            look.spoil(obj, cls);
+            return Whose(obj + 0x24);
+        });
+    Row("addresses.cancelled", F, [] { Tot::g_perCommand.store(true); const std::string s = Whose(g_hero); Tot::g_perCommand.store(false); return s; });
+}
+
+// ── the way from one object to another ───────────────────────────────────────────────────────────────
+
+static std::string Way(uintptr_t from, uintptr_t to, int32_t depth = 5, bool deep = false) {
+    const auto r = Aura::FindObjectGraphPath(from, to, depth, 20000, deep);
+    std::string s = r.status + (r.found ? "" : ", none") + (r.aborted ? ", cut short" : "") + ", " + N(r.depthReached) + " steps, " + N(r.visited) + " seen" + (r.rawPass.empty() ? "" : ", raw " + r.rawPass) + (r.skippedHandleHops ? ", " + N(r.skippedHandleHops) + " handles left out" : "");
+    for (const auto& e : r.steps)
+        s += "\n    " + At(e.fromObj) + "." + e.fieldName + (e.elementIndex >= 0 ? "[" + N(e.elementIndex) + "]" : "") + "@" + N(e.fieldOffset) + ":" + e.fieldType + (e.innerType.empty() ? "" : "<" + e.innerType + ">") + " -> " + At(e.toObj) + " '" + e.toName + "' " + e.toClassName
+            + (e.elemStride ? " pitch " + N(e.elemStride) : "") + (e.elemValueOffset ? " +" + N(e.elemValueOffset) : "") + (e.viaHandle ? " by handle" : "");
+    return s;
+}
+// An object with one field per letter of `ties`: o = a pointer, w = a weak one.
+static uintptr_t Knot(const char* name, int slot, const char* ties, uintptr_t outer = 0, const char* cls = nullptr) {
+    std::vector<uintptr_t> f;
+    for (int i = 0; ties[i]; ++i) f.push_back(P(ties[i] == 'w' ? "WeakObjectProperty" : "ObjectProperty", (std::string(1, ties[i]) + N(i)).c_str(), 0x30 + 8 * i, 8));
+    const uintptr_t o = Obj(Class(cls ? cls : std::string("BP_") + name + "_C", 0x80, f), name, outer);
+    Slot(slot, o, slot * 10);
+    return o;
+}
+static uintptr_t At30(uintptr_t o, int i) { return o + 0x30 + 8u * static_cast<uintptr_t>(i); }
+static void Paths() {
+    blk("PATHS: the way from one object to another");
+    Row("paths.chain", FU, [] {
+        const uintptr_t a = Knot("A", 20, "oo"), b = Knot("B", 21, "o"), c = Knot("C", 22, "o"), d = Knot("D", 23, "o");
+        Put(At30(a, 1), b); Put(At30(b, 0), c); Put(At30(c, 0), d); Put(At30(d, 0), a);
+        return Way(a, d) + "\n   itself: " + Way(a, a) + "\n   two steps: " + Way(a, d, 2) + "\n   three: " + Way(a, d, 3) + "\n   by default: " + Way(a, d, 0) + "\n   many: " + Way(a, d, 1000)
+            + "\n   nobody points there: " + Way(a, g_hero) + "\n   nobody: " + Way(0, a) + "\n   to nobody: " + Way(a, 0);
+    });
+    Row("paths.handle", F, [] {   // a shorter way through a handle, and a longer one that is pointers all along
+        const uintptr_t a = Knot("A", 20, "wo"), b = Knot("B", 21, "o"), c = Knot("C", 22, "");
+        Weak(At30(a, 0), 22, 220);
+        const std::string s = Way(a, c);
+        Put(At30(a, 1), b); Put(At30(b, 0), c);
+        return s + "\n   and by pointers: " + Way(a, c);
+    });
+    Row("paths.every", F, [] {   // each kind of tie as a step
+        std::string s;
+        int slot = 30;
+        for (const Tie& t : Ties()) s += std::string("\n  ") + t.label + ": " + Way(Holder(t.label, slot++), g_hero, 1) + "\n   deep: " + Way(Holder(t.label, slot++), g_hero, 1, true);
+        return s;
+    });
+    Row("paths.every [before 4.25]", U, [] {
+        std::string s;
+        int slot = 30;
+        for (const Tie& t : Ties()) if (!t.optional) s += std::string("\n  ") + t.label + ": " + Way(Holder(t.label, slot++), g_hero, 1, true);
+        return s;
+    });
+    for (const int n : { 256, 257 })
+        Row("paths.deep.of." + N(n), F, [&] {   // the last of a long list of structs
+            const uintptr_t s = Struct("Pair", 16, 8, { P("Int64Property", "Count", 0, 8), P("ObjectProperty", "Item", 8, 8) });
+            const uintptr_t o = Obj(Class("BP_Long_C", 0x40, { P("ArrayProperty", "Pairs", 0x30, 16, P("StructProperty", "Pairs", 0, 16, s)) }), "Long"), d = Data(16u * static_cast<size_t>(n));
+            Head(o + 0x30, d, n, n);
+            Put(d + 16u * static_cast<uintptr_t>(n - 1) + 8, g_hero);
+            Slot(20, o, 0);
+            return Way(o, g_hero, 1, true);
+        });
+    for (const char* label : { "structs", "set-of-structs", "map-of-structs" })
+        Row(std::string("paths.deep.gone.") + label, F, [&] { const uintptr_t h = Holder(label); const std::string s = Way(h, g_hero, 1, true); Put<uintptr_t>(h + 0x30, 0); const std::string t = Way(h, g_hero, 1, true); Put<uintptr_t>(h + 0x30, 0x10); return s + "\n   none: " + t + "\n   gone: " + Way(h, g_hero, 1, true); });
+    // An actor of a level the world does not point at: the level says whose it is.
+    struct Stage { uintptr_t world, level, actor, part; };
+    const auto stage = [](bool owning, const char* parts = "o") {
+        Stage s{};
+        s.world = Knot("Map", 20, "o", 0, "World");
+        s.level = owning ? Knot("PersistentLevel", 21, "", s.world, "Level") : Knot("PersistentLevel", 21, "", s.world, "Level");
+        if (owning) {
+            Members(Ubel::GetClass(s.level), { P("ObjectProperty", "OwningWorld", 0x38, 8) });
+            Put(s.level + 0x38, s.world);
+        }
+        s.actor = Knot("Actor", 22, parts, s.level);
+        s.part = Knot("Part", 23, "", s.actor);
+        return s;
+    };
+    Row("paths.level", FU, [&] {
+        const Stage s = stage(true);
+        std::string r = Way(s.world, s.actor) + "\n   its part, with no pointer to it: " + Way(s.world, s.part);
+        Put(At30(s.actor, 0), s.part);
+        r += "\n   its part: " + Way(s.world, s.part) + "\n   from the actor's own: " + Way(s.actor, s.level) + "\n   the level: " + Way(s.world, s.level) + "\n   nobody's: " + Way(s.world, g_dying);
+        Put(s.level + 0x38, g_hero);
+        r += "\n   of another world: " + Way(s.world, s.actor);
+        Put<uintptr_t>(s.level + 0x38, 0);
+        return r + "\n   of none: " + Way(s.world, s.actor);
+    });
+    Row("paths.level.no-owner", F, [&] { const Stage s = stage(false); return Way(s.world, s.actor); });
+    Row("paths.level.handle", F, [&] {
+        const Stage s = stage(true, "wo");
+        Weak(At30(s.actor, 0), 23, 230);
+        const uintptr_t between = Knot("Between", 24, "o", s.actor);
+        const std::string r = Way(s.world, s.part);
+        Put(At30(s.actor, 1), between);
+        Put(At30(between, 0), s.part);
+        return r + "\n   and by pointers: " + Way(s.world, s.part);
+    });
+    Row("paths.level.deep", F, [&] {
+        const Stage s = stage(true);
+        const uintptr_t holder = Holder("structs", 25);
+        Put(holder + DynOff::UOBJECT_OUTER, s.level);
+        Put(g_hero + DynOff::UOBJECT_OUTER, holder);
+        return Way(s.world, g_hero) + "\n   deep: " + Way(s.world, g_hero, 5, true);
+    });
+    Row("paths.level.climb", F, [&] {   // how far up the owner is looked for
+        const Stage s = stage(true);
+        uintptr_t o = s.actor;
+        std::string r;
+        for (int i = 1; i <= 8; ++i) { o = Knot(("P" + N(i)).c_str(), 30 + i, "", o); if (i >= 6) r += "\n  " + N(i) + " in: " + Way(s.world, o); }
+        return r;
+    });
+    Row("paths.cancelled", F, [] { const uintptr_t a = Knot("A", 20, "o"); Put(At30(a, 0), g_hero); Tot::g_perCommand.store(true); const std::string s = Way(a, g_hero); Tot::g_perCommand.store(false); return s; });
+}
+
+// ── the subsystems an object owns ─────────────────────────────────────────────────────────────────────
+
+struct Court { uintptr_t owner = 0, cls = 0, data = 0; std::vector<uintptr_t> subs, kinds; };
+constexpr uintptr_t kCourtAt = 0x100;
+// An owner whose class says nothing about the map of `n` subsystems at kCourtAt; every third place is free.
+static Court Hold(int n = 3, const char* base = "World", int32_t size = 0x200, int slot = 40, const char* name = "BP_Court_C") {
+    Court c;
+    const uintptr_t subsystem = Class("Subsystem", 0x40), b = Class(base, 0x40);
+    c.cls = Class(name, size, { P("ObjectProperty", "Before", 0x40, 8) }, b);
+    c.owner = Obj(c.cls, "Court", 0, static_cast<size_t>(size) + 0x40);
+    Slot(slot, c.owner, 0);
+    const auto pitch = static_cast<uintptr_t>(Aura::SubsystemMapPairStride()), at = static_cast<uintptr_t>(Aura::SubsystemMapValueOffset());
+    c.data = Data(pitch * static_cast<size_t>(n));
+    std::vector<int> free;
+    for (int i = 0; i < n; ++i) {
+        const uintptr_t kind = Class("Sub" + N(i % 100), 0x40, {}, subsystem), sub = Obj(kind, "Office" + N(i % 100), c.owner);
+        Slot(slot + 1 + i, sub, 0);
+        c.kinds.push_back(kind);
+        c.subs.push_back(sub);
+        Put(c.data + pitch * static_cast<uintptr_t>(i), kind);
+        Put(c.data + pitch * static_cast<uintptr_t>(i) + at, sub);
+        if (i % 3 == 1) free.push_back(i);
+    }
+    Sparse(c.owner + kCourtAt, c.data, n, free);
+    return c;
+}
+static std::string Office(const Court& c, const std::vector<uintptr_t>& known) {
+    const int32_t at = Aura::FindSubsystemMapOffset(c.owner, known);
+    return N(at) + (Said("refused") ? " (two of them)" : "");
+}
+static void Subsystems() {
+    blk("SUBSYSTEMS: the ones an object owns, which its class does not name");
+    Row("subsystems.found", FU, [] {
+        const Court c = Hold();
+        Macht::TSparseArrayView sa;
+        std::vector<Aura::SubsystemSlot> slots;
+        std::string s = "at " + Office(c, { c.subs[0] }) + ", again at " + Office(c, { c.subs[0] }) + ", unasked at " + Office(c, {}) + ", for a walk at " + N(Aura::SubsystemMapOffsetFor(c.owner, c.cls)) + ", pitch " + N(Aura::SubsystemMapPairStride()) + " +" + N(Aura::SubsystemMapValueOffset());
+        s += Aura::ReadSubsystemMapSlots(c.owner, static_cast<int32_t>(kCourtAt), sa, slots) ? "" : ", not read";
+        for (const auto& e : slots) s += "\n    [" + N(e.index) + "] " + At(e.key) + " " + At(e.value);
+        return s + "\n    " + Way(c.owner, c.subs[2]) + "\n    " + Way(c.owner, c.subs[1]);
+    });
+    struct Fault { const char* label; std::function<void(Court&)> spoil; };
+    const auto pitch = [] { return static_cast<uintptr_t>(Aura::SubsystemMapPairStride()); };
+    const auto at = [] { return static_cast<uintptr_t>(Aura::SubsystemMapValueOffset()); };
+    const uintptr_t m = kCourtAt;
+    for (const Fault& f : std::vector<Fault>{
+             { "empty", [=](Court& c) { Put<int32_t>(c.owner + m + 8, 0); } },
+             { "negative", [=](Court& c) { Put<int32_t>(c.owner + m + 8, -1); } },
+             { "more-than-room", [=](Court& c) { Put<int32_t>(c.owner + m + 12, 2); } },
+             { "few-bits", [=](Court& c) { Put<int32_t>(c.owner + m + 0x28, 2); } },
+             { "no-data", [=](Court& c) { Put<uintptr_t>(c.owner + m, 0); } },
+             { "data-gone", [=](Court& c) { Put<uintptr_t>(c.owner + m, 0x7FF000000000); } },
+             { "all-free", [=](Court& c) { Put<int32_t>(c.owner + m + 0x10, 0); } },
+             { "no-key", [=](Court& c) { Put<uintptr_t>(c.data, 0); } },
+             { "no-value", [=](Court& c) { Put<uintptr_t>(c.data + at(), 0); } },
+             { "free-is-junk", [=](Court& c) { Put<uintptr_t>(c.data + pitch(), 1); } },
+             { "other-key", [=](Court& c) { Put(c.data, c.kinds[1]); } },
+             { "other-owner", [](Court& c) { Put(c.subs[2] + DynOff::UOBJECT_OUTER, g_hero); } },
+             { "not-a-subsystem", [](Court& c) { Put<uintptr_t>(c.kinds[2] + DynOff::USTRUCT_SUPER, 0); } },
+             { "twice", [=](Court& c) { memcpy(B(c.owner + 0x180), B(c.owner + m), 0x40); } },
+             { "covered", [=](Court& c) { Members(c.cls, { P("MapProperty", "Named", static_cast<int32_t>(m), 80, P("ClassProperty", "K", 0, 8), P("ObjectProperty", "V", 0, 8)) }); } },
+             { "at-the-end", [=](Court& c) { Put<int32_t>(c.cls + DynOff::USTRUCT_PROPSSIZE, static_cast<int32_t>(m) + 0x38); } },
+             { "past-the-end", [=](Court& c) { Put<int32_t>(c.cls + DynOff::USTRUCT_PROPSSIZE, static_cast<int32_t>(m) + 0x30); } },
+             { "small", [](Court& c) { Put<int32_t>(c.cls + DynOff::USTRUCT_PROPSSIZE, 0x40); } } })
+        Row(std::string("subsystems.") + f.label, F, [&] { Court c = Hold(); f.spoil(c); return Office(c, { c.subs[0] }) + ", unasked " + Office(c, {}); });
+    Row("subsystems.unknown", F, [] { const Court c = Hold(); return Office(c, { c.subs[1] }) + ", one of them " + Office(c, { c.subs[1], c.subs[2] }); });
+    Row("subsystems.moved", F, [] {   // what was remembered of the class is checked again
+        const Court c = Hold();
+        std::string s = Office(c, {});
+        memcpy(B(c.owner + 0x180), B(c.owner + kCourtAt), 0x40);
+        memset(B(c.owner + kCourtAt), 0, 0x40);
+        return s + ", then " + Office(c, {}) + ", and " + Office(c, {});
+    });
+    Row("subsystems.compact", F, [] { const Court c = Hold(); DynOff::bCompactSets = true; const std::string s = Office(c, {}); DynOff::bCompactSets = false; return s; });
+    for (const char* base : { "World", "GameInstance", "LocalPlayer", "Engine", "Actor" })
+        Row(std::string("subsystems.walk.") + base, F, [&] {   // a walk looks for them in the engine's owners, elsewhere once they were found
+            const Court c = Hold(3, base);
+            std::string s = N(Aura::SubsystemMapOffsetFor(c.owner, c.cls));
+            s += ", found at " + Office(c, {});   // one at a time: what the search leaves is what the next one reads
+            return s + ", then " + N(Aura::SubsystemMapOffsetFor(c.owner, c.cls));
+        });
+    Row("subsystems.most", F, [] { const Court a = Hold(130); std::string s = Office(a, {}); Put<int32_t>(a.owner + kCourtAt + 8, 1025); Put<int32_t>(a.owner + kCourtAt + 12, 1025); Put<int32_t>(a.owner + kCourtAt + 0x28, 1025); return s + ", 1025 places: " + Office(a, {}); });
+    Row("subsystems.large", F, [] { return Office(Hold(3, "World", 0x10000), {}) + ", larger " + Office(Hold(3, "World", 0x10008, 50, "BP_Larger_C"), {}); });
+    Row("subsystems.nobody", F, [] {
+        const Court c = Hold();
+        Macht::TSparseArrayView sa;
+        std::vector<Aura::SubsystemSlot> slots;
+        const uintptr_t noClass = Data(0x100);
+        return N(Aura::FindSubsystemMapOffset(0)) + N(Aura::FindSubsystemMapOffset(noClass)) + N(Aura::SubsystemMapOffsetFor(0, c.cls)) + N(Aura::SubsystemMapOffsetFor(c.owner, 0)) + N(Aura::ReadSubsystemMapSlots(0, 8, sa, slots)) + N(Aura::ReadSubsystemMapSlots(c.owner, -1, sa, slots));
+    });
+}
+
+// ── the objects around one ───────────────────────────────────────────────────────────────────────────────
+
+static std::string Around(uintptr_t target, int32_t most = 128, const Aura::RelatedObjectsLimits& limits = {}) {
+    Aura::RelatedObjectsStats st;
+    const auto r = Aura::GetRelatedObjects(target, most, &st, limits);
+    std::string s = N(static_cast<int64_t>(r.size())) + " of at most " + N(st.maxResults) + (st.resultCapHit ? ", full" : "") + (st.ownedCapHit ? ", more than " + N(st.maxOwnedSubs) + " owned" : "") + (st.visitCapHit ? ", past " + N(st.maxVisited) + " ties" : "") + (st.deadlineHit ? ", out of time" : "") + (st.cancelled ? ", cancelled" : "");
+    for (const auto& o : r) s += "\n    " + o.relation + ": " + o.name + "#" + N(o.index) + " " + o.className + (o.fieldName.empty() ? "" : " by " + At(o.parentAddr) + "." + o.fieldName + "@" + N(o.fieldOffset)) + (o.depth ? " depth " + N(o.depth) : "");
+    return s;
+}
+// A pawn with a controller, components, and what those own.
+struct Cast { uintptr_t pawn, controller, health, ability, attributes, item, deep; };
+static Cast Crew(const char* pawnField = "AcknowledgedPawn") {
+    Cast c{};
+    c.controller = Obj(Class("BP_Controller_C", 0x80, { P("ObjectProperty", pawnField, 0x30, 8) }), "Controller", g_hero);
+    const uintptr_t pawnClass = Class("BP_Pawn_C", 0x100, { P("ObjectProperty", "Controller", 0x30, 8), P("ObjectProperty", "Health", 0x38, 8), P("ArrayProperty", "Owned", 0x40, 16, P("ObjectProperty", "Owned", 0, 8)), P("ObjectProperty", "Foe", 0x50, 8) });
+    c.pawn = Obj(pawnClass, "Pawn", g_hero);
+    c.health = Obj(Class("HealthComponent", 0x40, { P("ObjectProperty", "Back", 0x30, 8) }), "Health", c.pawn);
+    c.ability = Obj(Class("BP_AbilitySystemComponent_C", 0x40, { P("ObjectProperty", "Set", 0x30, 8) }), "Ability", c.pawn);
+    c.attributes = Obj(Class("LifeAttributeSet", 0x40, { P("ObjectProperty", "Item", 0x30, 8) }), "Attributes", c.ability);
+    c.item = Obj(Class("BP_Item_C", 0x40, { P("ObjectProperty", "Deep", 0x30, 8) }), "Item", c.attributes);
+    c.deep = Obj(Class("BP_Deep_C", 0x40), "Deep", c.item);
+    int slot = 20;
+    for (const uintptr_t o : { c.controller, c.pawn, c.health, c.ability, c.attributes, c.item, c.deep }) Slot(slot++, o, 0);
+    Put(c.controller + 0x30, c.pawn);
+    Put(c.pawn + 0x30, c.controller);
+    Put(c.pawn + 0x38, c.health);
+    const uintptr_t d = Data(32);
+    Put(d, c.health);
+    Put(d + 8, c.ability);
+    Put(d + 24, g_dying);
+    Head(c.pawn + 0x40, d, 4, 4);
+    Put(c.pawn + 0x50, g_dying);
+    Put(c.health + 0x30, c.pawn);
+    Put(c.ability + 0x30, c.attributes);
+    Put(c.attributes + 0x30, c.item);
+    Put(c.item + 0x30, c.deep);
+    return c;
+}
+static void Relations() {
+    blk("RELATIONS: the objects around one");
+    Row("relations.pawn", FU, [] { return Around(Crew().pawn); });
+    Row("relations.controller", F, [] { return Around(Crew().controller) + "\n   by its other name: " + Around(Crew("Pawn").controller); });
+    Row("relations.component", F, [] { const Cast c = Crew(); return Around(c.ability) + "\n   " + Around(c.deep); });
+    Row("relations.attribute-component", F, [] {   // a component named after an attribute set is a component
+        const Cast c = Crew();
+        Put<int32_t>(Ubel::GetClass(c.health) + Grimoire::OFF_UOBJECT_NAME, FName("AttributeSetComponent"));
+        return Around(c.pawn);
+    });
+    Row("relations.nearest", F, [] {   // an item two steps away by one road and three by another: what it holds is within reach
+        const Cast c = Crew();
+        Put(c.health + 0x30, c.item);
+        Put(c.item + DynOff::UOBJECT_OUTER, c.pawn);
+        return Around(c.pawn);
+    });
+    Row("relations.limits", F, [] {
+        const Cast c = Crew();
+        std::string s;
+        for (int32_t most = 0; most <= 9; ++most) s += "\n  " + Around(c.pawn, most);
+        for (int32_t owned = 0; owned <= 4; ++owned) s += "\n  owned " + N(owned) + ": " + Around(c.pawn, 128, { owned, 1000, 8000 });
+        for (int64_t ties = 0; ties <= 12; ++ties) s += "\n  ties " + N(ties) + ": " + Around(c.pawn, 128, { 128, ties, 8000 });
+        return s + "\n  no time: " + Around(c.pawn, 128, { 128, 1000, -1 });
+    });
+    Row("relations.nobody", F, [] { return Around(0) + "\n    " + Around(Data(0x100)); });
+    Row("relations.cancelled", F, [] { const Cast c = Crew(); Tot::g_perCommand.store(true); const std::string s = Around(c.pawn); Tot::g_perCommand.store(false); return s; });
+}
+
 struct Block { const char* name; void (*run)(); };
-static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References } };
+static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References }, { "containers", Containers }, { "addresses", Addresses },
+                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

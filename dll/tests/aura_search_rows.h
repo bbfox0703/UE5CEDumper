@@ -1,6 +1,84 @@
 #pragma once
 // Written by aura_search_test.cpp (see `Is` in reflection_world.h), read by eye. Not by hand.
 static constexpr std::pair<const char*, const char*> kRows[] = {
+    { "addresses.cancelled",
+      R"~~(
+    <Hero>: nobody's)~~" },
+    { "addresses.crowd",
+      R"~~(
+    <Row+9C5>: contains Item#37 BP_Row_C+5 at <Row+9C0>
+    <Row+505>: contains Item#40 BP_Row_C+5 at <Row+500>
+    <Row+5>: contains Item#20 BP_Row_C+5 at <Row>)~~" },
+    { "addresses.far",
+      R"~~(
+    <Room+3FEFF>: nearest Last#20 BP_Last_C+262143
+    <Room+3FF00>: nobody's
+    <Room+4FFFF>: nobody's)~~" },
+    { "addresses.object",
+      R"~~(
+    <Hero>: exact! Hero#7 BP_Hero_C+0 in </Game/Map>
+    <Hero+1>: contains Hero#7 BP_Hero_C+1 in </Game/Map>
+    <Hero+FF>: contains Hero#7 BP_Hero_C+255 in </Game/Map>
+    <Dying>: exact! Dying#8 BP_Hero_C+0
+    0x0: nobody's
+    0x10: nobody's)~~" },
+    { "addresses.size.-1",
+      R"~~(
+    <Hero+4>: nearest Hero#7 BP_Hero_C+4 in </Game/Map>)~~" },
+    { "addresses.size.0",
+      R"~~(
+    <Hero+4>: nearest Hero#7 BP_Hero_C+4 in </Game/Map>)~~" },
+    { "addresses.size.1048577",
+      R"~~(
+    <Hero+4>: nearest Hero#7 BP_Hero_C+4 in </Game/Map>)~~" },
+    { "addresses.unlisted.class-gone",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.class-no-code",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.class-no-name",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.class-no-size",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.class-too-small",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.code-beyond",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.code-elsewhere",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.index-huge",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.index-negative",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.name-bad",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.name-none",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.no-class",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.no-code",
+      R"~~(
+    <New+24>: nearest /Script/CoreUObject#0 Package+131620)~~" },
+    { "addresses.unlisted.whole",
+      R"~~(
+    <New+24>: backward New#-1 BP_New_C+36 in <Hero>)~~" },
+    { "addresses.within",
+      R"~~(
+    <Big+108>: contains Small#20 BP_Small_C+8 at <Big+100>
+    <Big+13F>: contains Small#20 BP_Small_C+63 at <Big+100>
+    <Big+140>: contains Big#21 BP_Big_C+320 in <Hero>
+    <Big+3FF>: contains Big#21 BP_Big_C+1023 in <Hero>)~~" },
     { "asked.between.any",
       R"~~(found 3 in 5 objects of 1 classes
     Ladder#20 BP_Ladder_C.Steps[1]:IntProperty@48 = 20 at=<#1+4> num=5 anchor=2 stride=4
@@ -334,6 +412,278 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "broken.set.no-data",
       R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "containers.array",
+      R"~~(
+    a byte before (21/21, 1 with containers): nowhere
+    the first (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.List[0]+0 @48:ArrayProperty<IntProperty> of 3x4 at <#1>
+    the second (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.List[1]+1 @48:ArrayProperty<IntProperty> of 3x4 at <#1>
+    the last byte of the third (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.List[2]+3 @48:ArrayProperty<IntProperty> of 3x4 at <#1>
+    the fourth (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.List[3]+0 @48:ArrayProperty<IntProperty> of 3x4 at <#1> slack
+    the fifth (21/21, 1 with containers): nowhere)~~" },
+    { "containers.array-of-struct",
+      R"~~(
+    a byte before (21/21, 1 with containers): nowhere
+    the first (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Items[0]+0 @48:ArrayProperty<StructProperty> of 3x24 at <#1>
+    the second (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Items[1]+1 @48:ArrayProperty<StructProperty> of 3x24 at <#1>
+    the last byte of the third (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Items[2]+23 @48:ArrayProperty<StructProperty> of 3x24 at <#1>
+    the fourth (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Items[3]+0 @48:ArrayProperty<StructProperty> of 3x24 at <#1> slack
+    the fifth (21/21, 1 with containers): nowhere)~~" },
+    { "containers.cancelled",
+      R"~~(
+    <#1> (0/21, 0 with containers, cut short): nowhere)~~" },
+    { "containers.inside.map-both",
+      R"~~(
+    <#2+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[0]+0 @48:MapProperty<StructProperty → StructProperty> of 2x40 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#2>
+    <#3+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[0]+0 @48:MapProperty<StructProperty → StructProperty> of 2x40 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#3>
+    <#4+4> (21/21, 1 with containers): nowhere
+    <#5+4> (21/21, 1 with containers): nowhere
+    <#6+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[2]+0 @48:MapProperty<StructProperty → StructProperty> of 2x40 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#6>
+    <#7+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[2]+0 @48:MapProperty<StructProperty → StructProperty> of 2x40 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#7>)~~" },
+    { "containers.inside.map-key",
+      R"~~(
+    <#2+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[0]+0 @48:MapProperty<StructProperty → Int64Property> of 2x32 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#2>
+    <#3+4> (21/21, 1 with containers): nowhere
+    <#4+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[2]+0 @48:MapProperty<StructProperty → Int64Property> of 2x32 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#4>)~~" },
+    { "containers.inside.map-value",
+      R"~~(
+    <#2+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[0]+0 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#2>
+    <#3+4> (21/21, 1 with containers): nowhere
+    <#4+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[2]+0 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#4>)~~" },
+    { "containers.inside.set",
+      R"~~(
+    <#2+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[0]+0 @48:SetProperty<StructProperty> of 2x24 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#2>
+    <#3+4> (21/21, 1 with containers): nowhere
+    <#4+4> (21/21, 1 with containers): nowhere
+      deep:
+        Bags#20 BP_Bags_C.Bags[2]+0 @48:SetProperty<StructProperty> of 2x24 at <#1>
+            > Held[1]+0 @0:ArrayProperty<IntProperty> of 2x4 at <#4>)~~" },
+    { "containers.levels.1",
+      R"~~(
+    <#1> (21/21, 1 with containers):
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<IntProperty> of 1x4 at <#1>
+   two at most:
+    <#1> (21/21, 1 with containers):
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<IntProperty> of 1x4 at <#1>
+   none at most:
+    <#1> (21/21, 1 with containers):
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<IntProperty> of 1x4 at <#1>)~~" },
+    { "containers.levels.2",
+      R"~~(
+    <#2> (21/21, 1 with containers): nowhere
+      deep:
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<StructProperty> of 1x16 at <#1>
+            > List1[0]+0 @0:ArrayProperty<IntProperty> of 1x4 at <#2>
+   two at most:
+    <#2> (21/21, 1 with containers): nowhere
+      deep:
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<StructProperty> of 1x16 at <#1>
+            > List1[0]+0 @0:ArrayProperty<IntProperty> of 1x4 at <#2>
+   none at most:
+    <#2> (21/21, 1 with containers): nowhere
+      deep:
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<StructProperty> of 1x16 at <#1>
+            > List1[0]+0 @0:ArrayProperty<IntProperty> of 1x4 at <#2>)~~" },
+    { "containers.levels.3",
+      R"~~(
+    <#3> (21/21, 1 with containers): nowhere
+      deep:
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<StructProperty> of 1x16 at <#1>
+            > List2[0]+0 @0:ArrayProperty<StructProperty> of 1x16 at <#2>
+            > List1[0]+0 @0:ArrayProperty<IntProperty> of 1x4 at <#3>
+   two at most:
+    <#3> (21/21, 1 with containers): nowhere
+      deep:
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<StructProperty> of 1x16 at <#1>
+            > List2[0]+0 @0:ArrayProperty<StructProperty> of 1x16 at <#2>
+            > List1[0]+0 @0:ArrayProperty<IntProperty> of 1x4 at <#3>
+   none at most:
+    <#3> (21/21, 1 with containers): nowhere)~~" },
+    { "containers.levels.4",
+      R"~~(
+    <#4> (21/21, 1 with containers): nowhere
+      deep:
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<StructProperty> of 1x16 at <#1>
+            > List3[0]+0 @0:ArrayProperty<StructProperty> of 1x16 at <#2>
+            > List2[0]+0 @0:ArrayProperty<StructProperty> of 1x16 at <#3>
+            > List1[0]+0 @0:ArrayProperty<IntProperty> of 1x4 at <#4>
+   two at most:
+    <#4> (21/21, 1 with containers): nowhere
+   none at most:
+    <#4> (21/21, 1 with containers): nowhere)~~" },
+    { "containers.levels.5",
+      R"~~(
+    <#5> (21/21, 1 with containers): nowhere
+      deep:
+        Nest#20 BP_Nest_C.Top[0]+0 @48:ArrayProperty<StructProperty> of 1x16 at <#1>
+            > List4[0]+0 @0:ArrayProperty<StructProperty> of 1x16 at <#2>
+            > List3[0]+0 @0:ArrayProperty<StructProperty> of 1x16 at <#3>
+            > List2[0]+0 @0:ArrayProperty<StructProperty> of 1x16 at <#4>
+            > List1[0]+0 @0:ArrayProperty<IntProperty> of 1x4 at <#5>
+   two at most:
+    <#5> (21/21, 1 with containers): nowhere
+   none at most:
+    <#5> (21/21, 1 with containers): nowhere)~~" },
+    { "containers.levels.6",
+      R"~~(
+    <#6> (21/21, 1 with containers): nowhere
+   two at most:
+    <#6> (21/21, 1 with containers): nowhere
+   none at most:
+    <#6> (21/21, 1 with containers): nowhere)~~" },
+    { "containers.map-from-struct",
+      R"~~(
+    a byte before (21/21, 1 with containers): nowhere
+    the first (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Known[0]+0 @48:MapProperty<StructProperty → Int64Property> of 2x32 at <#1>
+    the second (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Known[1]+1 @48:MapProperty<StructProperty → Int64Property> of 2x32 at <#1> freed
+    the last byte of the third (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Known[2]+31 @48:MapProperty<StructProperty → Int64Property> of 2x32 at <#1>
+    the fourth (21/21, 1 with containers): nowhere
+    the fifth (21/21, 1 with containers): nowhere)~~" },
+    { "containers.map-key",
+      R"~~(
+    a byte before (21/21, 1 with containers): nowhere
+    the first (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.OfNumber[0]+0 @48:MapProperty<IntProperty → Int64Property> of 2x24 at <#1>
+    the second (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.OfNumber[1]+1 @48:MapProperty<IntProperty → Int64Property> of 2x24 at <#1> freed
+    the last byte of the third (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.OfNumber[2]+23 @48:MapProperty<IntProperty → Int64Property> of 2x24 at <#1>
+    the fourth (21/21, 1 with containers): nowhere
+    the fifth (21/21, 1 with containers): nowhere)~~" },
+    { "containers.map-to-struct",
+      R"~~(
+    a byte before (21/21, 1 with containers): nowhere
+    the first (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Stock[0]+0 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1>
+    the second (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Stock[1]+1 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1> freed
+    the last byte of the third (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Stock[2]+31 @48:MapProperty<Int64Property → StructProperty> of 2x32 at <#1>
+    the fourth (21/21, 1 with containers): nowhere
+    the fifth (21/21, 1 with containers): nowhere)~~" },
+    { "containers.map-value",
+      R"~~(
+    a byte before (21/21, 1 with containers): nowhere
+    the first (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.ByNumber[0]+0 @48:MapProperty<Int64Property → IntProperty> of 2x24 at <#1>
+    the second (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.ByNumber[1]+1 @48:MapProperty<Int64Property → IntProperty> of 2x24 at <#1> freed
+    the last byte of the third (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.ByNumber[2]+23 @48:MapProperty<Int64Property → IntProperty> of 2x24 at <#1>
+    the fourth (21/21, 1 with containers): nowhere
+    the fifth (21/21, 1 with containers): nowhere)~~" },
+    { "containers.nested",
+      R"~~(
+    <#2> (21/21, 1 with containers): nowhere
+      deep:
+        Vault#20 BP_Vault_C.Slots[1]+0 @48:ArrayProperty<StructProperty> of 3x16 at <#1>
+            > Held[0]+0 @0:ArrayProperty<IntProperty> of 3x4 at <#2>
+    <#2+B> (21/21, 1 with containers): nowhere
+      deep:
+        Vault#20 BP_Vault_C.Slots[1]+0 @48:ArrayProperty<StructProperty> of 3x16 at <#1>
+            > Held[2]+3 @0:ArrayProperty<IntProperty> of 3x4 at <#2>
+    past its end (21/21, 1 with containers): nowhere)~~" },
+    { "containers.none",
+      R"~~(
+    0x0 (0/0, 0 with containers): nowhere
+    <Hero> (21/21, 1 with containers): nowhere
+    0x10 (21/21, 1 with containers): nowhere)~~" },
+    { "containers.optional.set",
+      R"~~(
+    <#1+4> (21/21, 1 with containers):
+        Kit#20 BP_Kit_C.Kit.Tools[1]+0 @48:ArrayProperty<IntProperty> of 2x4 at <#1>)~~" },
+    { "containers.optional.unset",
+      R"~~(
+    <#1+4> (21/21, 1 with containers): nowhere)~~" },
+    { "containers.set",
+      R"~~(
+    a byte before (21/21, 1 with containers): nowhere
+    the first (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Bag[0]+0 @48:SetProperty<IntProperty> of 2x12 at <#1>
+    the second (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Bag[1]+1 @48:SetProperty<IntProperty> of 2x12 at <#1> freed
+    the last byte of the third (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Bag[2]+11 @48:SetProperty<IntProperty> of 2x12 at <#1>
+    the fourth (21/21, 1 with containers): nowhere
+    the fifth (21/21, 1 with containers): nowhere)~~" },
+    { "containers.set-of-struct",
+      R"~~(
+    a byte before (21/21, 1 with containers): nowhere
+    the first (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Parts[0]+0 @48:SetProperty<StructProperty> of 2x24 at <#1>
+    the second (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Parts[1]+1 @48:SetProperty<StructProperty> of 2x24 at <#1> freed
+    the last byte of the third (21/21, 1 with containers):
+        Vault#20 BP_Vault_C.Parts[2]+23 @48:SetProperty<StructProperty> of 2x24 at <#1>
+    the fourth (21/21, 1 with containers): nowhere
+    the fifth (21/21, 1 with containers): nowhere)~~" },
+    { "containers.shared",
+      R"~~(
+    <#1> (22/22, 2 with containers):
+        Vault#20 BP_Vault_C.List[0]+0 @48:ArrayProperty<IntProperty> of 3x4 at <#1>
+        Vault#21 BP_Other_C.List[0]+0 @48:ArrayProperty<IntProperty> of 3x4 at <#1>
+      deep:
+        Vault#20 BP_Vault_C.List[0]+0 @48:ArrayProperty<IntProperty> of 3x4 at <#1>
+   one at most:
+    <#1> (21/22, 1 with containers):
+        Vault#20 BP_Vault_C.List[0]+0 @48:ArrayProperty<IntProperty> of 3x4 at <#1>
+   by default:
+    <#1> (22/22, 2 with containers):
+        Vault#20 BP_Vault_C.List[0]+0 @48:ArrayProperty<IntProperty> of 3x4 at <#1>
+        Vault#21 BP_Other_C.List[0]+0 @48:ArrayProperty<IntProperty> of 3x4 at <#1>
+      deep:
+        Vault#20 BP_Vault_C.List[0]+0 @48:ArrayProperty<IntProperty> of 3x4 at <#1>)~~" },
+    { "containers.wide",
+      R"~~(
+    <#2> (21/21, 1 with containers): nowhere
+      deep:
+        Nest#20 BP_Nest_C.Top[255]+0 @48:ArrayProperty<StructProperty> of 256x16 at <#1>
+            > List1[0]+0 @0:ArrayProperty<IntProperty> of 256x4 at <#2>
+    <#4> (21/21, 1 with containers): nowhere
+   by default:
+    <#4> (21/21, 1 with containers): nowhere
+   300 of them:
+    <#4> (21/21, 1 with containers): nowhere
+      deep:
+        Nest#20 BP_Nest_C.Top[256]+0 @48:ArrayProperty<StructProperty> of 257x16 at <#3>
+            > List1[0]+0 @0:ArrayProperty<IntProperty> of 257x4 at <#4>)~~" },
     { "flags.array.0",
       R"~~(found 4 in 5 objects of 1 classes
     Flagged#20 BP_Flags_C.List[0].First:BoolProperty@48 = false at=<#1> num=2 anchor=2 stride=4 mask=1
@@ -542,6 +892,315 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(found 2 in 5 objects of 3 classes
     Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 77 of='nobody' at=<Bare+30> native guess='Int32'
     Bare#20 BP_Bare_C.<raw@0xFFFC>:IntProperty@65532 = 77 of='nobody' at=<Bare+FFFC> native guess='Int32')~~" },
+    { "paths.cancelled",
+      R"~~(cancelled, none, cut short, 0 steps, 1 seen)~~" },
+    { "paths.chain",
+      R"~~(ok, 3 steps, 4 seen
+    <A>.o1@56:ObjectProperty -> <B> 'B' BP_B_C
+    <B>.o0@48:ObjectProperty -> <C> 'C' BP_C_C
+    <C>.o0@48:ObjectProperty -> <D> 'D' BP_D_C
+   itself: ok, 0 steps, 1 seen
+   two steps: not_reachable, none, 0 steps, 3 seen
+   three: ok, 3 steps, 4 seen
+    <A>.o1@56:ObjectProperty -> <B> 'B' BP_B_C
+    <B>.o0@48:ObjectProperty -> <C> 'C' BP_C_C
+    <C>.o0@48:ObjectProperty -> <D> 'D' BP_D_C
+   by default: ok, 3 steps, 4 seen
+    <A>.o1@56:ObjectProperty -> <B> 'B' BP_B_C
+    <B>.o0@48:ObjectProperty -> <C> 'C' BP_C_C
+    <C>.o0@48:ObjectProperty -> <D> 'D' BP_D_C
+   many: ok, 3 steps, 4 seen
+    <A>.o1@56:ObjectProperty -> <B> 'B' BP_B_C
+    <B>.o0@48:ObjectProperty -> <C> 'C' BP_C_C
+    <C>.o0@48:ObjectProperty -> <D> 'D' BP_D_C
+   nobody points there: not_reachable, none, 0 steps, 4 seen
+   nobody: invalid, none, 0 steps, 0 seen
+   to nobody: invalid, none, 0 steps, 0 seen)~~" },
+    { "paths.deep.gone.map-of-structs",
+      R"~~(ok, 1 steps, 2 seen
+    <Holder>.PackMap.Value[2]@48:MapProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 72 +32
+   none: not_reachable, none, 0 steps, 1 seen
+   gone: not_reachable, none, 0 steps, 1 seen)~~" },
+    { "paths.deep.gone.set-of-structs",
+      R"~~(ok, 1 steps, 2 seen
+    <Holder>.PackSet[2]@48:SetProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 40
+   none: not_reachable, none, 0 steps, 1 seen
+   gone: not_reachable, none, 0 steps, 1 seen)~~" },
+    { "paths.deep.gone.structs",
+      R"~~(ok, 1 steps, 2 seen
+    <Holder>.Packs[2]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32
+   none: not_reachable, none, 0 steps, 1 seen
+   gone: not_reachable, none, 0 steps, 1 seen)~~" },
+    { "paths.deep.of.256",
+      R"~~(ok, 1 steps, 2 seen
+    <Long>.Pairs[255]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16 +8)~~" },
+    { "paths.deep.of.257",
+      R"~~(not_reachable, none, 0 steps, 1 seen)~~" },
+    { "paths.every",
+      R"~~(
+  object: ok, 1 steps, 2 seen
+    <Holder>.Object@48:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Object@48:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
+  class: ok, 1 steps, 2 seen
+    <Holder>.Kind@48:ClassProperty -> <Hero> 'Hero' BP_Hero_C
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Kind@48:ClassProperty -> <Hero> 'Hero' BP_Hero_C
+  interface: ok, 1 steps, 2 seen
+    <Holder>.Face@48:InterfaceProperty -> <Hero> 'Hero' BP_Hero_C
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Face@48:InterfaceProperty -> <Hero> 'Hero' BP_Hero_C
+  weak: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Weak@48:WeakObjectProperty -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Weak@48:WeakObjectProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  soft: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Soft@48:SoftObjectProperty -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Soft@48:SoftObjectProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  soft-class: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.SoftKind@48:SoftClassProperty -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.SoftKind@48:SoftClassProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  lazy: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Lazy@48:LazyObjectProperty -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Lazy@48:LazyObjectProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  delegate: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Call@48:DelegateProperty -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Call@48:DelegateProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  delegate-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallChecked@48:DelegateProperty -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallChecked@48:DelegateProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  delegate-odd: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallOdd@48:DelegateProperty -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallOdd@48:DelegateProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  multicast: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  multicast-old: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.OldCalls[2]@48:ArrayProperty<MulticastDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.OldCalls[2]@48:ArrayProperty<MulticastDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  multicast-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallsChecked[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallsChecked[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  multicast-odd: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallsOdd[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallsOdd[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  objects: ok, 1 steps, 2 seen
+    <Holder>.Objects[2]@48:ArrayProperty<ObjectProperty> -> <Hero> 'Hero' BP_Hero_C
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Objects[2]@48:ArrayProperty<ObjectProperty> -> <Hero> 'Hero' BP_Hero_C
+  classes: ok, 1 steps, 2 seen
+    <Holder>.Kinds[2]@48:ArrayProperty<ClassProperty> -> <Hero> 'Hero' BP_Hero_C
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Kinds[2]@48:ArrayProperty<ClassProperty> -> <Hero> 'Hero' BP_Hero_C
+  interfaces: ok, 1 steps, 2 seen
+    <Holder>.Faces[2]@48:ArrayProperty<InterfaceProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Faces[2]@48:ArrayProperty<InterfaceProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16
+  weaks: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  softs: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Softs[2]@48:ArrayProperty<SoftObjectProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Softs[2]@48:ArrayProperty<SoftObjectProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  lazies: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Lazies[2]@48:ArrayProperty<LazyObjectProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Lazies[2]@48:ArrayProperty<LazyObjectProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  delegates: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Bindings[2]@48:ArrayProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Bindings[2]@48:ArrayProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  delegates-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.BindingsChecked[2]@48:ArrayProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.BindingsChecked[2]@48:ArrayProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  delegates-odd: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.BindingsOdd[2]@48:ArrayProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.BindingsOdd[2]@48:ArrayProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  set: ok, 1 steps, 2 seen
+    <Holder>.Bag[2]@48:SetProperty<ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Bag[2]@48:SetProperty<ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16
+  map-key: ok, 1 steps, 2 seen
+    <Holder>.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+   deep: ok, 1 steps, 2 seen
+    <Holder>.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+  map-value: ok, 1 steps, 2 seen
+    <Holder>.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 +8
+   deep: ok, 1 steps, 2 seen
+    <Holder>.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 +8
+  map-both: ok, 1 steps, 2 seen
+    <Holder>.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+  struct: ok, 1 steps, 2 seen
+    <Holder>.Outer.Pack.Item@56:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Outer.Pack.Item@56:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
+  structs: not_reachable, none, 0 steps, 1 seen
+   deep: ok, 1 steps, 2 seen
+    <Holder>.Packs[2]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32
+  set-of-structs: not_reachable, none, 0 steps, 1 seen
+   deep: ok, 1 steps, 2 seen
+    <Holder>.PackSet[2]@48:SetProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 40
+  map-of-structs: not_reachable, none, 0 steps, 1 seen
+   deep: ok, 1 steps, 2 seen
+    <Holder>.PackMap.Value[2]@48:MapProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 72 +32
+  maybe-object: ok, 1 steps, 2 seen)~~"
+      R"~~(
+    <Holder>.MaybeObject@48:OptionalProperty -> <Hero> 'Hero' BP_Hero_C
+   deep: ok, 1 steps, 2 seen
+    <Holder>.MaybeObject@48:OptionalProperty -> <Hero> 'Hero' BP_Hero_C
+  maybe-weak: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.MaybeWeak@48:OptionalProperty -> <Hero> 'Hero' BP_Hero_C by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.MaybeWeak@48:OptionalProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  maybe-weak-unset: not_reachable, none, 0 steps, 1 seen
+   deep: not_reachable, none, 0 steps, 1 seen
+  maybe-interface: ok, 1 steps, 2 seen
+    <Holder>.MaybeFace@48:OptionalProperty -> <Hero> 'Hero' BP_Hero_C
+   deep: ok, 1 steps, 2 seen
+    <Holder>.MaybeFace@48:OptionalProperty -> <Hero> 'Hero' BP_Hero_C
+  maybe-interface-unset: not_reachable, none, 0 steps, 1 seen
+   deep: not_reachable, none, 0 steps, 1 seen
+  maybe-struct: ok, 1 steps, 2 seen
+    <Holder>.MaybePack.Item@48:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
+   deep: ok, 1 steps, 2 seen
+    <Holder>.MaybePack.Item@48:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
+  maybe-struct-unset: not_reachable, none, 0 steps, 1 seen
+   deep: not_reachable, none, 0 steps, 1 seen)~~" },
+    { "paths.every [before 4.25] [U]",
+      R"~~(
+  object: ok, 1 steps, 2 seen
+    <Holder>.Object@48:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
+  class: ok, 1 steps, 2 seen
+    <Holder>.Kind@48:ClassProperty -> <Hero> 'Hero' BP_Hero_C
+  interface: ok, 1 steps, 2 seen
+    <Holder>.Face@48:InterfaceProperty -> <Hero> 'Hero' BP_Hero_C
+  weak: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Weak@48:WeakObjectProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  soft: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Soft@48:SoftObjectProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  soft-class: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.SoftKind@48:SoftClassProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  lazy: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Lazy@48:LazyObjectProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  delegate: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Call@48:DelegateProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  delegate-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallChecked@48:DelegateProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  delegate-odd: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallOdd@48:DelegateProperty -> <Hero> 'Hero' BP_Hero_C by handle
+  multicast: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  multicast-old: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.OldCalls[2]@48:ArrayProperty<MulticastDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  multicast-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallsChecked[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  multicast-odd: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallsOdd[2]@48:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  objects: ok, 1 steps, 2 seen
+    <Holder>.Objects[2]@48:ArrayProperty<ObjectProperty> -> <Hero> 'Hero' BP_Hero_C
+  classes: ok, 1 steps, 2 seen
+    <Holder>.Kinds[2]@48:ArrayProperty<ClassProperty> -> <Hero> 'Hero' BP_Hero_C
+  interfaces: ok, 1 steps, 2 seen
+    <Holder>.Faces[2]@48:ArrayProperty<InterfaceProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16
+  weaks: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  softs: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Softs[2]@48:ArrayProperty<SoftObjectProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  lazies: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Lazies[2]@48:ArrayProperty<LazyObjectProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  delegates: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.Bindings[2]@48:ArrayProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  delegates-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.BindingsChecked[2]@48:ArrayProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  delegates-odd: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.BindingsOdd[2]@48:ArrayProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C by handle
+  set: ok, 1 steps, 2 seen
+    <Holder>.Bag[2]@48:SetProperty<ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16
+  map-key: ok, 1 steps, 2 seen
+    <Holder>.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+  map-value: ok, 1 steps, 2 seen
+    <Holder>.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 +8
+  map-both: ok, 1 steps, 2 seen
+    <Holder>.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+  struct: ok, 1 steps, 2 seen
+    <Holder>.Outer.Pack.Item@56:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
+  structs: ok, 1 steps, 2 seen
+    <Holder>.Packs[2]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32
+  set-of-structs: ok, 1 steps, 2 seen
+    <Holder>.PackSet[2]@48:SetProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 40
+  map-of-structs: ok, 1 steps, 2 seen
+    <Holder>.PackMap.Value[2]@48:MapProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 72 +32)~~" },
+    { "paths.handle",
+      R"~~(ok, 1 steps, 3 seen, raw not_reachable
+    <A>.w0@48:WeakObjectProperty -> <C> 'C' BP_C_C by handle
+   and by pointers: ok, 2 steps, 6 seen, raw replaced, 1 handles left out
+    <A>.o1@56:ObjectProperty -> <B> 'B' BP_B_C
+    <B>.o0@48:ObjectProperty -> <C> 'C' BP_C_C)~~" },
+    { "paths.level",
+      R"~~(ok_via_level, 2 steps, 1 seen
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C
+   its part, with no pointer to it: ok_via_level, 2 steps, 1 seen
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C
+   its part: ok_via_level, 3 steps, 1 seen
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C
+    <Actor>.o0@48:ObjectProperty -> <Part> 'Part' BP_Part_C
+   from the actor's own: not_reachable, none, 0 steps, 2 seen
+   the level: not_reachable, none, 0 steps, 1 seen
+   nobody's: not_reachable, none, 0 steps, 1 seen
+   of another world: not_reachable, none, 0 steps, 1 seen
+   of none: ok_via_level, 2 steps, 1 seen
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C)~~" },
+    { "paths.level.climb",
+      R"~~(
+  6 in: ok_via_level, 2 steps, 1 seen
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C
+  7 in: ok_via_level, 2 steps, 1 seen
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C
+  8 in: not_reachable, none, 0 steps, 1 seen)~~" },
+    { "paths.level.deep",
+      R"~~(ok_via_level, 2 steps, 1 seen
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Holder> 'Holder' BP_Holder_C
+   deep: ok_via_level, 3 steps, 1 seen
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Holder> 'Holder' BP_Holder_C
+    <Holder>.Packs[2]@48:ArrayProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32)~~" },
+    { "paths.level.handle",
+      R"~~(ok_via_level, 3 steps, 1 seen, raw not_reachable
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C
+    <Actor>.w0@48:WeakObjectProperty -> <Part> 'Part' BP_Part_C by handle
+   and by pointers: ok_via_level, 4 steps, 1 seen, raw replaced, 1 handles left out
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C
+    <Actor>.o1@56:ObjectProperty -> <Between> 'Between' BP_Between_C
+    <Between>.o0@48:ObjectProperty -> <Part> 'Part' BP_Part_C)~~" },
+    { "paths.level.no-owner",
+      R"~~(ok_via_level, 2 steps, 1 seen
+    <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
+    <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C)~~" },
     { "references.cancelled",
       R"~~(0 of 0/21 objects, 0 with ties, cut short)~~" },
     { "references.depth",
@@ -941,6 +1600,268 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.out.first.weaks",
       R"~~(1
     Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> by handle)~~" },
+    { "relations.attribute-component",
+      R"~~(8 of at most 128
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 AttributeSetComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3)~~" },
+    { "relations.cancelled",
+      R"~~(4 of at most 128, cancelled
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48)~~" },
+    { "relations.component",
+      R"~~(6 of at most 128
+    Self: Ability#23 BP_AbilitySystemComponent_C
+    Class: BP_AbilitySystemComponent_C#0 Class
+    Outer: Pawn#21 BP_Pawn_C
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 1
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 2
+    Owned Object: Deep#26 BP_Deep_C by <Item>.Deep@48 depth 3
+   3 of at most 128
+    Self: Deep#26 BP_Deep_C
+    Class: BP_Deep_C#0 Class
+    Outer: Item#25 BP_Item_C)~~" },
+    { "relations.controller",
+      R"~~(4 of at most 128
+    Self: Controller#20 BP_Controller_C
+    Class: BP_Controller_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Pawn: Pawn#21 BP_Pawn_C by <Controller>.AcknowledgedPawn@48
+   by its other name: 4 of at most 128
+    Self: Controller#20 BP_Controller_C
+    Class: BP_Controller_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Pawn: Pawn#21 BP_Pawn_C by <Controller>.Pawn@48)~~" },
+    { "relations.limits",
+      R"~~(
+  8 of at most 128
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3
+  1 of at most 1, full
+    Self: Pawn#21 BP_Pawn_C
+  2 of at most 2, full
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+  3 of at most 3, full
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+  4 of at most 4, full
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+  5 of at most 5, full
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+  6 of at most 6, full
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+  7 of at most 7, full
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+  8 of at most 8
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3
+  8 of at most 9
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3
+  owned 0: 4 of at most 128, more than 0 owned
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+  owned 1: 5 of at most 128, more than 1 owned
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+  owned 2: 6 of at most 128, more than 2 owned
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+  owned 3: 7 of at most 128, more than 3 owned
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+  owned 4: 8 of at most 128
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3
+  ties 0: 4 of at most 128, past 0 ties
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+  ties 1: 4 of at most 128, past 1 ties
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+  ties 2: 5 of at most 128, past 2 ties
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+  ties 3: 5 of at most 128, past 3 ties
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+  ties 4: 5 of at most 128, past 4 ties
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+  ties 5: 6 of at most 128, past 5 ties
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+  ties 6: 6 of at most 128, past 6 ties
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+  ties 7: 6 of at most 128, past 7 ties
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+  ties 8: 7 of at most 128, past 8 ties
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+  ties 9: 8 of at most 128
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3
+  ties 10: 8 of at most 128
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn)~~"
+      R"~~(_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3
+  ties 11: 8 of at most 128
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3
+  ties 12: 8 of at most 128
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3
+  no time: 4 of at most 128, out of time
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48)~~" },
+    { "relations.nearest",
+      R"~~(9 of at most 128
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    Owned Object: Item#25 BP_Item_C by <Health>.Back@48 depth 2
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Deep#26 BP_Deep_C by <Item>.Deep@48 depth 3)~~" },
+    { "relations.nobody",
+      R"~~(0 of at most 128
+    1 of at most 128
+    Self: None#0 )~~" },
+    { "relations.pawn",
+      R"~~(8 of at most 128
+    Self: Pawn#21 BP_Pawn_C
+    Class: BP_Pawn_C#0 Class
+    Outer: Hero#7 BP_Hero_C
+    Controller: Controller#20 BP_Controller_C by <Pawn>.Controller@48
+    Owned Component: Health#22 HealthComponent by <Pawn>.Health@56 depth 1
+    AbilitySystem (ASC): Ability#23 BP_AbilitySystemComponent_C by <Pawn>.Owned[1]@-1 depth 1
+    AttributeSet: Attributes#24 LifeAttributeSet by <Ability>.Set@48 depth 2
+    Owned Object: Item#25 BP_Item_C by <Attributes>.Item@48 depth 3)~~" },
     { "snapshot.everything",
       R"~~(took 21 of 21
     #20 BP_Vault_C Vault in  /Vault at=<Vault>
@@ -984,6 +1905,71 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(took 21 of 21
     #20 BP_Bare_C Bare in  /Bare at=<Bare>
         <raw@0x30>:IntProperty@48=92100000)~~" },
+    { "subsystems.all-free",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.at-the-end",
+      R"~~(256, unasked 256)~~" },
+    { "subsystems.compact",
+      R"~~(-1)~~" },
+    { "subsystems.covered",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.data-gone",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.empty",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.few-bits",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.found",
+      R"~~(at 256, again at 256, unasked at 256, for a walk at 256, pitch 24 +8
+    [0] <Sub0> <Office0>
+    [2] <Sub2> <Office2>
+    ok, 1 steps, 3 seen
+    <Court>.(SubsystemCollection).Value[2]@256:MapProperty<ClassProperty → ObjectProperty> -> <Office2> 'Office2' Sub2 pitch 24 +8
+    not_reachable, none, 0 steps, 3 seen)~~" },
+    { "subsystems.free-is-junk",
+      R"~~(256, unasked 256)~~" },
+    { "subsystems.large",
+      R"~~(256, larger -1)~~" },
+    { "subsystems.more-than-room",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.most",
+      R"~~(256, 1025 places: -1)~~" },
+    { "subsystems.moved",
+      R"~~(256, then 384, and 384)~~" },
+    { "subsystems.negative",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.no-data",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.no-key",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.no-value",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.nobody",
+      R"~~(-1-1-1-100)~~" },
+    { "subsystems.not-a-subsystem",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.other-key",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.other-owner",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.past-the-end",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.small",
+      R"~~(-1, unasked -1)~~" },
+    { "subsystems.twice",
+      R"~~(-1 (two of them), unasked -1 (two of them))~~" },
+    { "subsystems.unknown",
+      R"~~(-1, one of them 256)~~" },
+    { "subsystems.walk.Actor",
+      R"~~(-1, found at 256, then 256)~~" },
+    { "subsystems.walk.Engine",
+      R"~~(256, found at 256, then 256)~~" },
+    { "subsystems.walk.GameInstance",
+      R"~~(256, found at 256, then 256)~~" },
+    { "subsystems.walk.LocalPlayer",
+      R"~~(256, found at 256, then 256)~~" },
+    { "subsystems.walk.World",
+      R"~~(256, found at 256, then 256)~~" },
     { "values.any.double",
       R"~~(found 12 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:DoubleProperty@48 = 42.25 at=<Vault+30> anchor=1 mask=0
