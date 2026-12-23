@@ -29,6 +29,18 @@ builds ≤696 in
 
 -----
 
+## 2026-12-23 (build 3823) — References in an optional struct inside another are found `[REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]`
+
+- **Find References and Find Path see an object held in an optional struct that is itself inside an optional struct**, and
+  one in an optional pointer inside an optional struct. Before, they stopped at the first optional and said nothing. Such
+  a reference counts only while every optional above it is set.
+- Still left out: an optional that has no "is set" byte of its own, unless it holds a plain object pointer (null says it).
+- Tests: red then green in `aura_search_test`, for each kind of reference with both optionals set and with either one not.
+  All 26 C++ programs pass (also under AddressSanitizer), and the C# suite (8,927 tests). On DumperTest58 (UE 5.8, Shipping)
+  a reference in one optional struct is found, dropped while its "is set" byte is cleared, and found again; that fixture
+  has no optional struct inside another, so the new case is proven by the tests only.
+  `dist\UE5DumpUI.exe` 67,110,912 bytes (64.0 MB, AOT).
+
 ## 2026-12-23 (build 3822) — Values in an optional struct are searched `[OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]`
 
 - **Value Search, group search and snapshots look inside an optional struct (`TOptional<FStruct>`) while it is set**: its
