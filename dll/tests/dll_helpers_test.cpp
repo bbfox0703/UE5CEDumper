@@ -12903,7 +12903,8 @@ static void Test_Serie_UE4NameIndexInBounds() {
     EXPECT("index 0 (None) ok", Serie::UE4NameIndexInBounds(0, chunkSize, maxChunks));
     EXPECT("index 1 ok",        Serie::UE4NameIndexInBounds(1, chunkSize, maxChunks));
     EXPECT("index 16383 ok",    Serie::UE4NameIndexInBounds(16383, chunkSize, maxChunks));
-    EXPECT("last chunk ok",     Serie::UE4NameIndexInBounds(maxChunks * chunkSize, chunkSize, maxChunks));
+    EXPECT("last chunk ok",     Serie::UE4NameIndexInBounds(maxChunks * chunkSize - 1, chunkSize, maxChunks));
+    EXPECT("past the last chunk rejected", !Serie::UE4NameIndexInBounds(maxChunks * chunkSize, chunkSize, maxChunks));
     // The hazard: a negative index MUST be rejected (a chunkIndex-only guard does not).
     EXPECT("index -1 REJECTED",     !Serie::UE4NameIndexInBounds(-1, chunkSize, maxChunks));
     EXPECT("large negative rejected", !Serie::UE4NameIndexInBounds(-100000, chunkSize, maxChunks));
