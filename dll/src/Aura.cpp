@@ -3312,36 +3312,34 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
         if (!OptionalGateOpen(fieldAddr, cfe.setFlagOffset)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
 
         uintptr_t bufData = 0;
-        int32_t   capacity = 0;
+        int32_t   slots = 0;
         Macht::TSparseArrayView sa{};
         const bool isSparse = (cfe.kind != ContainerKind::Array);
         // The container's identity AT SCAN TIME, so refine can re-read the
         // header instead of trusting each leaf's absolute address. Built HERE because this
         // is the only scope holding the header address and the raw counts.
         //
-        // ⚠ `capacity` below is NOT the number to stamp for a sparse container: it is
-        // `MaxCapacity` (the backing TArray's Max, used as the iteration bound), while
-        // refine re-reads `MaxIndex`. Stamping capacity would make numAtScan exceed nowNum
-        // for every TSet/TMap with a spare slot, so the shrink rule would DROP every sparse
-        // group candidate on the first Next Scan. The two named factories exist so this
-        // cannot be got wrong by reaching for the local that happens to be in hand.
+        // ⚠ A sparse container's number is `MaxIndex`, its slots in use or freed, never `MaxCapacity`: refine re-reads
+        // `MaxIndex`, so a stamped capacity would exceed it for every TSet/TMap with a spare slot, and the shrink rule
+        // would DROP every sparse group candidate on the first Next Scan. The walk ends there too: past it are slots
+        // the container does not have.
         Radar::LeafAnchor leafAnchor;
         if (cfe.kind == ContainerKind::Array) {
             Macht::TArrayView arr;
             if (!Macht::ReadTArray(fieldAddr, arr)) continue;
             if (arr.Max <= 0 || !arr.Data || arr.Max > Grimoire::SANITY_MAX_CONTAINER_CAPACITY) continue;
             // Use Count (logical) for capture — slack slots hold stale data.
-            bufData = arr.Data; capacity = arr.Count;
+            bufData = arr.Data; slots = arr.Count;
             leafAnchor = Radar::MakeArrayLeafAnchor(fieldAddr, arr.Data, arr.Count,
                                                     /*leafDepth=*/depth + 1);
         } else {
             if (!Macht::ReadTSparseArray(fieldAddr, sa)) continue;
             if (sa.MaxCapacity <= 0 || !sa.Data || sa.MaxCapacity > Grimoire::SANITY_MAX_CONTAINER_CAPACITY) continue;
-            bufData = sa.Data; capacity = sa.MaxCapacity;
+            bufData = sa.Data; slots = sa.MaxIndex;
             leafAnchor = Radar::MakeSparseLeafAnchor(fieldAddr, sa.Data, sa.MaxIndex,
                                                      /*leafDepth=*/depth + 1);
         }
-        if (capacity <= 0) continue;
+        if (slots <= 0) continue;
 
         // Path to THIS container (cfe.name is already a direct-struct-dotted name).
         std::string containerPath = pathPrefix.empty() ? cfe.name : (pathPrefix + "." + cfe.name);
@@ -3359,7 +3357,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
             sides[nSides++] = { cfe.elemStruct, 0, "" };
         }
 
-        const int32_t probe = capacity < lim.maxElems ? capacity : lim.maxElems;
+        const int32_t probe = slots < lim.maxElems ? slots : lim.maxElems;
         for (int32_t e = 0; e < probe; ++e) {
             if ((e & 0x3F) == 0 && lim.aborted && lim.aborted()) return;
             if (isSparse && !Macht::IsSparseIndexAllocated(sa, e)) continue;
@@ -9464,23 +9462,23 @@ ValueScanResult ScanForValue(
                 // Read the container header (mirror WalkContainerLeaves' guards).
                 uintptr_t fieldAddr = obj + cfe.offset;
                 if (!OptionalGateOpen(fieldAddr, cfe.setFlagOffset)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
-                uintptr_t bufData = 0; int32_t capacity = 0;
+                uintptr_t bufData = 0; int32_t slots = 0;
                 Macht::TSparseArrayView sa{};
                 const bool isSparse = (cfe.kind != ContainerKind::Array);
                 if (cfe.kind == ContainerKind::Array) {
                     Macht::TArrayView arr;
                     if (!Macht::ReadTArray(fieldAddr, arr)) continue;
                     if (arr.Count <= 0 || !arr.Data || arr.Max <= 0 || arr.Max > Grimoire::SANITY_MAX_CONTAINER_CAPACITY) continue;
-                    bufData = arr.Data; capacity = arr.Count;
+                    bufData = arr.Data; slots = arr.Count;
                 } else {
                     if (!Macht::ReadTSparseArray(fieldAddr, sa)) continue;
                     if (sa.MaxCapacity <= 0 || !sa.Data || sa.MaxCapacity > Grimoire::SANITY_MAX_CONTAINER_CAPACITY) continue;
-                    bufData = sa.Data; capacity = sa.MaxCapacity;
+                    bufData = sa.Data; slots = sa.MaxIndex;
                 }
-                if (capacity <= 0) continue;
+                if (slots <= 0) continue;
 
                 elemBuf.resize(static_cast<size_t>(structSize));
-                const int32_t probe = capacity < kMaxDeepRawElems ? capacity : kMaxDeepRawElems;
+                const int32_t probe = slots < kMaxDeepRawElems ? slots : kMaxDeepRawElems;
                 for (int32_t e = 0; e < probe; ++e) {
                     if (deepRawEmitted >= kMaxDeepRawEmit) break;
                     if (static_cast<int32_t>(tr.candidates.size()) >= maxResults) break;
