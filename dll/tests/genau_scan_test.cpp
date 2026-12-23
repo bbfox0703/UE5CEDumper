@@ -1338,6 +1338,13 @@ static void StaticArrays() {
     };
     check("STATIC.10 enough of them named", mix(8, 0) == 8 && mix(7, 0) == 0 && mix(6, 2) == 6 && mix(5, 3) == 0 && mix(10, 10) == 10 && mix(10, 11) == 0,
           std::to_string(mix(8, 0)) + " " + std::to_string(mix(7, 0)) + " " + std::to_string(mix(6, 2)) + " " + std::to_string(mix(5, 3)) + " " + std::to_string(mix(10, 10)) + " " + std::to_string(mix(10, 11)));
+    ObjList nodes;   // of some container: what a number in each is the index of is a name, and that is all
+    for (int i = 0; i < 64; ++i) {
+        nodes.push_back(Heap(0x40));
+        I32(nodes.back() + Grimoire::OFF_UOBJECT_NAME, static_cast<int32_t>(NameOf(("Thing" + std::to_string(i)).c_str())));
+        Ptr(nodes.back() + Grimoire::OFF_UOBJECT_CLASS, i ? Addr(nodes[static_cast<size_t>(i) - 1]) : 0);
+    }
+    check("STATIC.23 named, but no objects", score(ArrayAs(kStatic[0], {}, TableOf(ItemsOf(nodes)))).score == 0, std::to_string(score(ArrayAs(kStatic[0], {}, TableOf(ItemsOf(nodes)))).score));
     Wipe();
     memcpy(g_data + 0x100, ItemsOf(named), 0x600);
     Ptr(g_data + 0x80, Addr(ItemsOf(named)));
@@ -2146,6 +2153,10 @@ static void PointerThatNames() {
             Ptr(fields[0] + l->next, Addr(there));
             const bool ok = e.Validate(l->version);
             check(std::string("POINTER ") + l->name + ", by " + owner, ok && Found() == Wanted(*l), Found() + "\n        want " + Wanted(*l));
+            for (size_t i = 0; i < fields.size(); ++i) e.FName((i == 1 ? there : fields[i]) + l->nameAt, ("Other" + std::to_string(i)).c_str());
+            FreshOffsets();
+            std::ignore = e.Validate(l->version);
+            check(std::string("POINTER ") + l->name + ", by " + owner + " whose fields have other names", DynOff::FFIELD_NAME == l->nameAt, Found());
         }
     FreshOffsets();
 }
@@ -2254,9 +2265,12 @@ int main(int argc, char** argv) {
     Wipe();
     struct Block { const char* name; void (*run)(); };
     static const Block kBlocks[] = {
+        // These search this program's own data too, where the caches of the core files hold objects once a later block has
+        // filled them, and a container of objects looks like an array of them.
+        { "static", StaticArrays }, { "arrays", Arrays }, { "findobjects", FindObjects },
         { "rows", Rows }, { "sections", Sections }, { "order", Order }, { "hints", Hints }, { "cap", Cap }, { "throttle", Throttle }, { "modules", Modules },
         { "exports", Exports }, { "reports", Reports }, { "host", Host }, { "names", Names }, { "findnames", FindNames },
-        { "encrypted", Encrypted }, { "findobjects", FindObjects }, { "arrays", Arrays }, { "static", StaticArrays }, { "worlds", Worlds }, { "properties", PropertyLookup },
+        { "encrypted", Encrypted }, { "worlds", Worlds }, { "properties", PropertyLookup },
         { "engine", Engine }, { "sparse", Sparse }, { "version", Version }, { "everything", Everything }, { "published", Published },
         { "layouts", Layouts }, { "noguid", NoGuid }, { "pointer", PointerThatNames }, { "kept", KeptDefaults }, { "byvector", ByVector },
     };
