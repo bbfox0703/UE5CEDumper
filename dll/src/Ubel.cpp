@@ -124,6 +124,10 @@ static bool IsSubclassSlotConfirmed() {
         && static_cast<uint32_t>(v) == DynOff::g_propertyFamilyEpoch.load(std::memory_order_acquire);
 }
 
+// [VND583-07] Number is at +8 on a case-preserving UE4 / 5.0. A 4-byte FName (UE_FNAME_OUTLINE_NUMBER) has none: what
+// follows it is another field, or padding.
+static bool FNameHasNumber() { return DynOff::SizeofFName() >= DynOff::FNAME_NUMBER + 4; }
+
 // Read FName from an address and resolve to string
 static std::string ReadFName(uintptr_t fnameAddr) {
     // FName is typically: int32 ComparisonIndex, int32 Number
@@ -131,9 +135,7 @@ static std::string ReadFName(uintptr_t fnameAddr) {
     int32_t number = 0;
 
     if (!Macht::ReadSafe(fnameAddr, compIndex)) return "";
-    // [VND583-07] +8 on CPN UE4 / 5.0. A 4-byte FName (UE_FNAME_OUTLINE_NUMBER) has none: what follows it is another field.
-    if (DynOff::SizeofFName() >= DynOff::FNAME_NUMBER + 4)
-        Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);
+    if (FNameHasNumber()) Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);
 
     return Serie::GetString(compIndex, number);
 }
@@ -732,7 +734,7 @@ std::string GetName(uintptr_t uobjectAddr) {
     const uintptr_t fnameAddr = uobjectAddr + Grimoire::OFF_UOBJECT_NAME;
     NameWitness live{};
     if (!Macht::ReadSafe(fnameAddr, live.comparisonIndex)) return "";
-    Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, live.number);   // [VND583-07]
+    if (FNameHasNumber()) Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, live.number);
 
     // Check name cache first — avoids repeated FNamePool lookups. The key is an
     // address the engine recycles, so a hit is only served when the bytes it was
@@ -786,9 +788,8 @@ bool SawUtf8OrAnsiStr() {
 
 int32_t GetIndex(uintptr_t uobjectAddr) {
     if (!uobjectAddr) return -1;
-    int32_t index = -1;
-    Macht::ReadSafe(uobjectAddr + Grimoire::OFF_UOBJECT_INDEX, index);
-    return index;
+    int32_t index = 0;
+    return Macht::ReadSafe(uobjectAddr + Grimoire::OFF_UOBJECT_INDEX, index) ? index : -1;
 }
 
 // Public thin wrappers around the file-static ReadFString / ReadFName /
