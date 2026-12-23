@@ -717,7 +717,7 @@ static bool ValidateChunkedLayout(uintptr_t addr, const ArrayLayout& layout) {
         if (elemPerChunk < 0x8000 || elemPerChunk > 0x80000) return false;
 
         // Cross-field consistency
-        if (((numElements / elemPerChunk) + 1) != numChunks) return false;
+        if (!Grimoire::ChunksMatchCount(numElements, numChunks, elemPerChunk)) return false;
         if ((maxElements / elemPerChunk) != maxChunks) return false;
     }
 

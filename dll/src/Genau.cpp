@@ -272,7 +272,7 @@ static bool ValidateGObjects(uintptr_t addr) {
     // Includes chunk consistency checks and decryption support.
     // maxCOff/numCOff = -1 means "flat" layout (no chunk indirection).
     // Flat arrays: Objects* points directly to FUObjectItem[], not FUObjectItem*[].
-    // `wholeChunks`: the row also needs MaxElements == MaxChunks * 64K and NumChunks == NumElements / 64K + 1, the shape
+    // `wholeChunks`: the row also needs MaxElements == MaxChunks * 64K and as many chunks as its objects need, the shape
     // FUObjectArray::AllocateObjectPool leaves; a licensee row carries it because it is weaker evidence than a stock one.
     struct { int objOff; int maxOff; int numOff; int maxCOff; int numCOff; const char* name; bool wholeChunks = false; }
         presets[] = {
@@ -338,7 +338,7 @@ static bool ValidateGObjects(uintptr_t addr) {
             if (numC < 1 || maxC < 1 || numC > maxC) continue;
             if (P.wholeChunks
                 && (static_cast<int64_t>(max) != static_cast<int64_t>(maxC) * Grimoire::OBJECTS_PER_CHUNK
-                    || numC != num / Grimoire::OBJECTS_PER_CHUNK + 1))
+                    || !Grimoire::ChunksMatchCount(num, numC, Grimoire::OBJECTS_PER_CHUNK)))
                 continue;
         }
 
@@ -688,7 +688,7 @@ static bool IsCleanAsciiName(const std::string& s) {
 // a pool that holds only that many objects. So Num <= Max, 1 <= NumChunks <= MaxChunks,
 // and Num <= NumChunks * OBJECTS_PER_CHUNK, as a real array's counts always are.
 // [VND10-A1] `licensee`: a game's own geometry, which Aura::Init reads by detection (its row is in Aura's presets). It is
-// listed last, held to whole chunks (MaxElements == MaxChunks * 64K, NumChunks == NumElements / 64K + 1), and loses a
+// listed last, held to whole chunks (MaxElements == MaxChunks * 64K, as many chunks as its objects need), and loses a
 // tie to a stock geometry, so a stock array scores as it did.
 struct StaticArrayGeometry {
     int objectsOff; int numOff; int maxOff; int numChunksOff; int maxChunksOff; bool ue58; bool licensee = false;
@@ -722,7 +722,7 @@ static int ScoreGObjectsStaticBase(uintptr_t base, int* outStride, int* outObjOf
         if (num > maxE || numC < 1 || numC > maxC
             || static_cast<int64_t>(num) > static_cast<int64_t>(numC) * Grimoire::OBJECTS_PER_CHUNK) continue;
         if (g.licensee && (static_cast<int64_t>(maxE) != static_cast<int64_t>(maxC) * Grimoire::OBJECTS_PER_CHUNK
-                           || numC != num / Grimoire::OBJECTS_PER_CHUNK + 1)) continue;
+                           || !Grimoire::ChunksMatchCount(num, numC, Grimoire::OBJECTS_PER_CHUNK))) continue;
         uintptr_t chunk0 = 0;
         if (!Macht::ReadSafe(chunkTable, chunk0) || !LooksLikeDataPtr(chunk0)) continue;
 

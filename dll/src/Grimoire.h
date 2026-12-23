@@ -2031,6 +2031,13 @@ inline std::vector<std::wstring> CrashReportCandidates(const std::wstring& exePa
 
 constexpr int OBJECTS_PER_CHUNK        = 64 * 1024;
 
+// Whether an object array of `num` objects can have `chunks` chunks of `perChunk`. The engine adds a chunk for the first
+// object that needs it (FChunkedFixedUObjectArray::ExpandChunksToIndex), so 0x10000 objects fill one chunk, and between
+// its adding the chunk and counting the object there are two.
+constexpr bool ChunksMatchCount(int32_t num, int32_t chunks, int32_t perChunk) {
+    return chunks == num / perChunk + 1 || (num > 0 && chunks == (num - 1) / perChunk + 1);
+}
+
 // --- FNamePool ---
 constexpr int FNAME_CHUNK_SIZE         = 0x20000;  // 128 KB per chunk
 constexpr int FNAME_STRIDE             = 2;         // Alignment stride
