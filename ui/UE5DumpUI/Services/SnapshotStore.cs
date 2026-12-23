@@ -1849,6 +1849,10 @@ public sealed class SnapshotStore : ISnapshotStore
         bool computeObjKey = false)
     {
         int n = snapshotIds.Count;
+        // The filter is of the name shown, the newest snapshot's; an older DLL's row has no index in its name, so the
+        // first pass asks only for what is before one.
+        int bracket = propContains.IndexOf('[');
+        string propBeforeIndex = bracket < 0 ? propContains : propContains[..bracket];
         var intern = new Dictionary<string, string>(StringComparer.Ordinal);
         string Intern(string s) { if (intern.TryGetValue(s, out var v)) return v; intern[s] = s; return s; }
 
@@ -1874,7 +1878,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 // SpcKey) so elements stay distinct; the filter + display use the path.
                 string displayProp = SpcDisplayProp(r, prop);
                 if (classContains.Length > 0 && cls.IndexOf(classContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                if (propContains.Length  > 0 && displayProp.IndexOf(propContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (propBeforeIndex.Length > 0 && displayProp.IndexOf(propBeforeIndex, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 string key = SpcKey(mode, r, cls, prop);
                 if (cands.ContainsKey(key)) continue;
                 var c = new Cand { ClassName = Intern(cls), PropName = Intern(displayProp) };
@@ -1907,12 +1911,14 @@ public sealed class SnapshotStore : ISnapshotStore
                     string prop = r.IsDBNull(4) ? "" : r.GetString(4);
                     string key = SpcKey(mode, r, cls, prop);
                     if (!cands.TryGetValue(key, out var c) || c.Seen) continue;
+                    string shown = newest ? SpcDisplayProp(r, prop) : "";
+                    if (newest && propContains.Length > 0 && shown.IndexOf(propContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     c.Seen = true;
                     c.Hex.Add(r.IsDBNull(7) ? "" : r.GetString(7));
                     c.Num.Add(r.IsDBNull(8) ? (double?)null : r.GetDouble(8));
                     if (newest)
                     {
-                        c.PropName     = Intern(SpcDisplayProp(r, prop));   // as the newest names it: "Use" looks it up there
+                        c.PropName     = Intern(shown);   // as the newest names it: "Use" looks it up there
                         c.NormPath     = r.IsDBNull(1) ? "" : r.GetString(1);
                         c.ObjAddr      = r.IsDBNull(6) ? "" : r.GetString(6);
                         // Struct-array-element rows carry an owner-relative offset
@@ -2115,9 +2121,8 @@ public sealed class SnapshotStore : ISnapshotStore
     private static string BuildDiscoverSql(IReadOnlyList<long> ids, IReadOnlyList<string>? deny)
     {
         int n = ids.Count;
-        // The names as FixedArrays.JoinName has them.
-        const string KEY = "class_fqn, norm_path, REPLACE(prop_name,'[0]',''), COALESCE(prop_offset,0), " +
-                           "REPLACE(COALESCE(array_field,''),'[0]',''), COALESCE(elem_index,-1)";
+        string KEY = $"class_fqn, norm_path, {FixedArrays.JoinNameSql("prop_name")}, COALESCE(prop_offset,0), " +
+                     $"{FixedArrays.JoinNameSql("COALESCE(array_field,'')")}, COALESCE(elem_index,-1)";
         string newest = $"CASE WHEN snapshot_id=$s{n - 1} THEN";
         var sb = new StringBuilder();
         sb.Append("WITH dedup AS (SELECT class_fqn, norm_path, prop_name, prop_offset, array_field, elem_index, ");

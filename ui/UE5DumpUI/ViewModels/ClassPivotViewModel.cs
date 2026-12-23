@@ -498,7 +498,7 @@ public partial class ClassPivotViewModel : ViewModelBase
                     // display name ("Cargo[3].Quantity"), which names its array before the '['.
                     var arrays = await Task.Run(() => _store.ListPivotArrayFieldsAsync(SelectedSnapshot!.Id, className));
                     var arrayName = ArrayFieldOf(propName, arrays.Select(a => a.ArrayField).ToList());
-                    var what = arrayName == propName ? "a struct array" : "an element of the struct array " + arrayName;
+                    var what = ArrayWords(propName, arrayName);
                     StatusText = arrays.Any(a => a.ArrayField == arrayName)
                         ? $"'{propName}' is {what} of {className}: pivot it under the Snapshot Array source "
                           + $"({className} → {arrayName})."
@@ -527,6 +527,11 @@ public partial class ClassPivotViewModel : ViewModelBase
         return i > 0 ? propName[..i] : propName;
     }
 
+    private static string ArrayWords(string propName, string arrayName) =>
+        arrayName == propName ? "a struct array"
+        : FixedArrays.JoinName(arrayName) == FixedArrays.JoinName(propName) ? "captured as the struct array " + arrayName
+        : "an element of the struct array " + arrayName;
+
     /// <summary>The hint for a class whose captured objects hold ONLY struct arrays (<paramref name="arrays"/>, by
     /// name). It reads the prop the way the class-found branch does: an array or its element points at that array
     /// ("Cargo[3].Quantity" at "Cargo"), and a prop that is no array at all is told it is not pivotable.</summary>
@@ -538,7 +543,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         var arrayName = ArrayFieldOf(propName, arrays);
         if (arrays.Contains(arrayName))
         {
-            var what = arrayName == propName ? "a struct array" : "an element of the struct array " + arrayName;
+            var what = ArrayWords(propName, arrayName);
             return $"'{propName}' is {what} of {className}, which has only struct arrays in this snapshot: pivot it "
                    + $"under the Snapshot Array source ({className} → {arrayName}).";
         }
@@ -598,11 +603,12 @@ public partial class ClassPivotViewModel : ViewModelBase
     private PivotFieldPick? HandedOffField(string? propName, int propOffset)
     {
         if (string.IsNullOrEmpty(propName)) return null;
-        PivotFieldPick? Named(string name) =>
-            (propOffset >= 0 ? Fields.FirstOrDefault(f => f.Name == name && f.Info.Offset == propOffset) : null)
-            ?? Fields.FirstOrDefault(f => f.Name == name);
-        // A property search names a fixed array once, and its first value is where its offset is.
-        return Named(propName) ?? Named(propName + "[0]");
+        // A property search names a fixed array once, and so did the snapshots of an older DLL: its first value.
+        var joined = FixedArrays.JoinName(propName);
+        bool Same(PivotFieldPick f) => FixedArrays.JoinName(f.Name) == joined;
+        return (propOffset >= 0 ? Fields.FirstOrDefault(f => f.Info.Offset == propOffset && Same(f)) : null)
+               ?? Fields.FirstOrDefault(f => f.Name == propName)
+               ?? Fields.FirstOrDefault(Same);
     }
 
     // Re-entrancy guard for the Snapshots rebuild: coalesces overlapping refreshes and

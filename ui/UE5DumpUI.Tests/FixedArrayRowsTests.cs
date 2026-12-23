@@ -570,6 +570,11 @@ public sealed class FixedArrayRowsTests : IDisposable
     [InlineData("Stats[10]", "Stats[10]", "Stats", true)]
     [InlineData("Kits[0].Mods[2]", "Kits.Mods[2]", "Kits.Mods", true)]
     [InlineData("Health", "Health", "Health", false)]
+    [InlineData("Save[0].Tunes", "Save.Tunes", "Save.Tunes", false)]
+    [InlineData("Banks[0][0].Tunes", "Banks.Tunes", "Banks.Tunes", false)]
+    [InlineData("Banks[0][1].Tunes", "Banks[1].Tunes", "Banks.Tunes", true)]
+    [InlineData("Banks[1][0].Tunes", "Banks[1][00].Tunes", "Banks.Tunes", true)]
+    [InlineData("Banks[10][0].Tunes", "Banks[10][00].Tunes", "Banks.Tunes", true)]
     public void AValuesName(string name, string join, string property, bool past)
     {
         Assert.Equal(join, FixedArrays.JoinName(name));
@@ -620,6 +625,50 @@ public sealed class FixedArrayRowsTests : IDisposable
         }
     }
 
+    // Two banks of slots, each slot with its tunes: element 1 of the first bank and element 0 of the second are not one.
+    [Fact]
+    public async Task TwoBanksSlots_AreNotTakenForEachOther()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new SnapshotStore(new MockPlatformService(_dir));
+        long a = await Capture(store, "a", ("", 0, 1, "Banks[0][0].Tunes"), ("", 0, 5, "Banks[0][1].Tunes"), ("", 0, 9, "Banks[1][0].Tunes"));
+        long b = await Capture(store, "b", ("", 0, 1, "Banks[0][0].Tunes"), ("", 0, 5, "Banks[0][1].Tunes"), ("", 0, 10, "Banks[1][0].Tunes"));
+        var only = new[] { "Banks[1][0].Tunes[0]" };
+        var diff = await store.DiffSnapshotsAsync(a, b, new SnapshotDiffFilter(), ct);
+        Assert.Equal(only, diff.Changed.Select(r => r.PropName));
+        Assert.Equal((0, 0), (diff.AddedCount, diff.RemovedCount));
+        var spc = await store.SpcQueryAsync(new SpcQuery
+        {
+            JoinMode = SpcJoinMode.Strict, SnapshotIds = { a, b }, Predicates = { SpcPredicateKind.Any, SpcPredicateKind.Changed },
+        }, ct);
+        Assert.Equal(only, spc.Rows.Select(r => r.PropName));
+        foreach (var mode in new[] { SpcJoinMode.Strict, SpcJoinMode.Loose })
+            Assert.Equal(only, (await store.DiscoverChangesAsync(new DiscoveryQuery { JoinMode = mode, SnapshotIds = { a, b } }, ct)).Rows.Select(r => r.PropName));
+
+        // An older DLL captured the first bank alone, under the property's name.
+        long old = await Capture(store, "old", ("", 0, 2, "Banks[0].Tunes"), ("", 0, 6, "Banks[1].Tunes"));
+        var both = await store.DiffSnapshotsAsync(old, b, new SnapshotDiffFilter(), ct);
+        Assert.Equal(new[] { "Banks[0][0].Tunes[0] 2 1", "Banks[0][1].Tunes[0] 6 5" },
+                     both.Changed.Select(r => $"{r.PropName} {r.OldValue} {r.NewValue}").Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("Stats[0]", new[] { "Stats[0]" })]
+    [InlineData("stats", new[] { "Stats[0]" })]
+    [InlineData("Stats[1]", new string[0])]
+    [InlineData("Kits[0].Co", new[] { "Kits[0].Count" })]
+    public async Task AFilter_IsOfTheNameShown(string filter, string[] want)
+    {
+        var store = new SnapshotStore(new MockPlatformService(_dir));
+        long a = await Capture(store, "old", ("Stats", 0x20, 10, null), ("Kits.Count", 0x30, 1, null));
+        long b = await Capture(store, "new", ("Stats[0]", 0x20, 20, null), ("Stats[1]", 0x24, 3, null), ("Kits[0].Count", 0x30, 2, null));
+        var spc = await store.SpcQueryAsync(new SpcQuery
+        {
+            JoinMode = SpcJoinMode.Strict, SnapshotIds = { a, b }, Predicates = { SpcPredicateKind.Any, SpcPredicateKind.Any }, PropContains = filter,
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(want, spc.Rows.Select(r => r.PropName));
+    }
+
     [Fact]
     public void AGroup_KeepsTheManyOfALongArrayAfterTheOtherFields()
     {
@@ -644,6 +693,28 @@ public sealed class FixedArrayRowsTests : IDisposable
         Assert.Equal(want, Assert.Single(vm.Fields, f => f.IsValue).Name);
         Assert.Contains("Ready", vm.StatusText);
     }
+
+    [Theory]
+    [InlineData("Stats", 0x40, "Stats[0]", 0x40)]    // a parent's array and a child's own number of the same name
+    [InlineData("Stats", 0x100, "Stats", 0x100)]
+    [InlineData("Old[0]", 0x20, "Old", 0x20)]        // captured by an older DLL
+    [InlineData("Kits[0].Count", -1, "Kits.Count", 0x30)]
+    public async Task APivotHandedAName_TicksTheOneAtItsOffset(string prop, int offset, string want, int at)
+    {
+        var store = new SnapshotStore(new MockPlatformService(_dir));
+        await Capture(store, "s", ("Old", 0x20, 1, null), ("Kits.Count", 0x30, 2, null), ("Stats[0]", 0x40, 20, null), ("Stats", 0x100, 3, null));
+        var vm = new ClassPivotViewModel(store, new MockLoggingService());
+        await vm.PivotForAsync("Pawn_C", prop, offset);
+        var ticked = Assert.Single(vm.Fields, f => f.IsValue);
+        Assert.Equal((want, at), (ticked.Name, ticked.Info.Offset));
+    }
+
+    [Theory]
+    [InlineData("Bags", "'Bags' is captured as the struct array Bags[0] of")]
+    [InlineData("Bags[1]", "'Bags[1]' is a struct array of")]
+    [InlineData("Bags[1][3].Quantity", "'Bags[1][3].Quantity' is an element of the struct array Bags[1] of")]
+    public void APivotHandedAnArray_SaysWhatItIs(string prop, string want)
+        => Assert.StartsWith(want, ClassPivotViewModel.ArraysOnlyStatus("Pawn_C", prop, new[] { "Bags[0]", "Bags[1]" }));
 
     [Theory]
     [InlineData("Bags[1][3].Quantity", "Bags[1]")]

@@ -44,8 +44,18 @@ public static partial class FixedArrays
     }
 
     /// <summary>What a field is told apart by across snapshots: the first value of a fixed array under the property's own
-    /// name, which is how a DLL that captured only that value named it. For joining, never for showing.</summary>
-    public static string JoinName(string name) => name.Replace("[0]", "", StringComparison.Ordinal);
+    /// name, which is how a DLL that captured only that value named it. For joining, never for showing.
+    /// <para>A path can also hold the element of a container, and where a fixed array is of containers the two stand side
+    /// by side: <c>Banks[1][0].Tunes</c>. A 0 after another place therefore stays (as <c>[00]</c>), or the first element of
+    /// one bank would be the same as an element of the first bank.</para></summary>
+    public static string JoinName(string name) => !name.Contains("[0]", StringComparison.Ordinal) ? name : name
+        .Replace("[0][0]", "", StringComparison.Ordinal)
+        .Replace("][0]", "][00]", StringComparison.Ordinal)
+        .Replace("[0]", "", StringComparison.Ordinal);
+
+    /// <summary><see cref="JoinName"/> of a column, in SQL.</summary>
+    public static string JoinNameSql(string column) =>
+        $"REPLACE(REPLACE(REPLACE({column},'[0][0]',''),'][0]','][00]'),'[0]','')";
 
     /// <summary>The property a value is of: <c>Stats[2]</c> is one of <c>Stats</c>. For a name that goes through no
     /// container: the numbers in it are then all places in fixed arrays.</summary>
