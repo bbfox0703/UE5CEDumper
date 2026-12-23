@@ -2729,8 +2729,8 @@ int main(int argc, char** argv) {
         static uint8_t fcFloat[0x20] = {}, fcGarbage[0x20] = {};
         *reinterpret_cast<int32_t*>(fcFloat + DynOff::FFIELDCLASS_NAME) = 1;
         *reinterpret_cast<int32_t*>(fcGarbage + DynOff::FFIELDCLASS_NAME) = 2;
-        static uint8_t asProp[2][kFields][0x80] = {};
-        static uint8_t asCls[2][0x100] = {};
+        static uint8_t asProp[3][kFields][0x80] = {};
+        static uint8_t asCls[3][0x100] = {};
         auto makeClass = [&](int c, uint8_t* fieldClass) {
             for (int i = 0; i < kFields; ++i) {
                 uint8_t* p = asProp[c][i];
@@ -2765,6 +2765,17 @@ int main(int argc, char** argv) {
               std::to_string(real.fields.size()).c_str());
         check("ALLSCALAR control: a class whose type names resolve to nothing still warns -- the case the line is for",
               broken.fields.size() == kFields && brokenWarn == 1, std::to_string(brokenWarn).c_str());
+        // [FIXED-ARRAY-PAST-FIRST-2026-12-23] The same class with its last field an array of four: one property still.
+        const uintptr_t manyCls = makeClass(2, fcGarbage);
+        *reinterpret_cast<int32_t*>(asProp[2][kFields - 1] + DynOff::FPROPERTY_ELEMSIZE - 4) = 4;
+        *reinterpret_cast<int32_t*>(asCls[2] + DynOff::USTRUCT_PROPSSIZE) += 12;
+        SeinCapture::Start();
+        const auto many = Ubel::WalkInstance(inst, manyCls, 64, 2, false);
+        SeinCapture::Stop();
+        check("ALLSCALAR: a fixed array among them counts once, and the class still warns",
+              many.fields.size() == kFields && many.fields.back().fixedElements.size() == 4
+                  && SeinCapture::Count('W', kWarn) == 1,
+              std::to_string(many.fields.back().fixedElements.size()).c_str());
         check("ALLSCALAR ⭐: a struct of real scalar types is not reported as broken type resolution",
               realWarn == 0, std::to_string(realWarn).c_str());
     }

@@ -293,6 +293,17 @@ static void Values() {
         }
         return s;
     });
+    Row("values.fixed-array.beside", F, [] {   // a buffer longer than those looked at: what is in the arrays beside it is found once
+        const uintptr_t slot = Struct("Slot", 24, 8, { P("IntProperty", "Count", 0, 4), P("ArrayProperty", "Mods", 8, 16, P("IntProperty", "Mods", 0, 4)) });
+        const uintptr_t o = Obj(Class("BP_Raw_C", 0x880, { Many(P("ByteProperty", "Raw", 0x30, 1), 2048), P("ArrayProperty", "Slots", 0x830, 16, P("StructProperty", "Slots", 0, 24, slot)), P("ArrayProperty", "Bag", 0x840, 16, P("IntProperty", "Bag", 0, 4)) }), "Raw", 0, 0x880);
+        const uintptr_t slots = Data(48), bag = Data(8);
+        Put<int32_t>(slots + 24, 4242); Put<int32_t>(bag + 4, 4242);
+        Head(o + 0x830, slots, 2, 2); Head(o + 0x840, bag, 2, 2);
+        Slot(20, o, 0);
+        std::string s;
+        for (const bool deep : { false, true }) { Search q; q.text = "4242"; q.deep = deep; s += "\n  " + Found(q); }
+        return s;
+    });
     Row("values.fixed-array.ill-told", F, [] {   // a count the class has no room for is no count
         const uintptr_t o = Obj(Class("BP_Row_C", 0x40, { Many(P("IntProperty", "Stats", 0x30, 4), 5) }), "Row");
         for (int i = 0; i < 5; ++i) Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i) * 4, 4242);
@@ -1805,6 +1816,15 @@ static void Groups() {
         Slot(20, o, 0);
         return Together({ { { "17", "" }, { "100", "" } } }) + "\n   " + Together({ { { "18", "" }, { "100", "" } } }) + "\n   past the limit: " + Together({ { { "19", "" }, { "100", "" } } });
     });
+    Row("groups.fixed-array.element", F, [&] {   // ...in an element of an array too
+        const uintptr_t unit = Struct("Unit", 0x2010, 4, { Many(P("FloatProperty", "Curve", 0, 4), 1024), Many(P("FloatProperty", "Slope", 0x1000, 4), 1024), P("IntProperty", "Life", 0x2000, 4), P("IntProperty", "Mana", 0x2004, 4) });
+        const uintptr_t o = Obj(Class("BP_Squad_C", 0x60, { P("ArrayProperty", "Units", 0x30, 16, P("StructProperty", "Units", 0, 0x2010, unit)) }), "Squad"), units = Data(0x4020);
+        Put<int32_t>(units + 0x2010 + 0x2000, 100); Put<int32_t>(units + 0x2010 + 0x2004, 50);
+        Head(o + 0x30, units, 2, 2);
+        Slot(20, o, 0);
+        Group q{ { { "100", "" }, { "50", "" } } }; q.deep = true;
+        return Together(q);
+    });
     Row("groups.missing-one", F, [&] { Hero(); return Together({ { { "100", "" }, { "18", "" } } }) + "\n   the same value twice: " + Together({ { { "17", "" }, { "17", "" } } }); });
     Row("groups.ill-asked", F, [&] { Hero(); return Together({ { { "17", "" } } }) + "\n   " + Together({ {} }) + "\n   " + Together({ { { "17", "" }, { "", "" } } }) + "\n   " + Together({ { { "17", "" }, { "x", "" } } }); });
     Row("groups.byte", F, [&] {   // one is read when it is asked for
@@ -1954,6 +1974,16 @@ static void Next() {
         std::string s = again(r, { { "80", "95", ScanType::Between }, { "17", "" } });
         s += again(r, { { "90", "" }, { "20", "", ScanType::Bigger } });
         return s;
+    });
+    Row("next.fixed-array", F, [&] {   // the many that fit are kept after the fields that do
+        const uintptr_t o = Obj(Class("BP_Long_C", 0x900, { Many(P("IntProperty", "Counts", 0x30, 4), 512), P("IntProperty", "Life", 0x830, 4), P("IntProperty", "Mana", 0x834, 4) }), "Long", 0, 0x900);
+        Put<int32_t>(o + 0x830, 80); Put<int32_t>(o + 0x834, 40);
+        Slot(20, o, 0);
+        Group q{ { { "0", "100", ScanType::Between }, { "0", "100", ScanType::Between } } };
+        auto r = Seek(q);
+        std::string s = N(static_cast<int64_t>(r.candidates.at(0).slotMatches.at(0).size())) + (r.perSlotCapHit ? ", more than kept" : "");
+        Put<int32_t>(o + 0x830, 70); Put<int32_t>(o + 0x834, 30);
+        return s + again(r, { { "", "", ScanType::Decreased }, { "", "", ScanType::Decreased } });
     });
     Row("next.gone", F, [&] {   // an object whose memory is no longer there
         const uintptr_t cls = Class("BP_Torn_C", 0x60, { P("IntProperty", "A", 0x30, 4), P("IntProperty", "B", 0x34, 4) }), o = Edge(0, 0x40, "torn");

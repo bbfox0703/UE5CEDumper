@@ -1794,6 +1794,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Shelf#20
       - BP_Shelf_C.Stats[3]:IntProperty@60=11000000 at=<Shelf+3C> anchor=1 mask=0
       - BP_Shelf_C.Kits[1].Count:IntProperty@80=64000000 of='Kit' at=<Shelf+50> anchor=1 mask=0)~~" },
+    { "groups.fixed-array.element",
+      R"~~(1 in 5 objects of 3 classes
+    Squad#20
+      - BP_Squad_C.Units[1].Life:IntProperty@0=64000000 at=<#1+4010> anchor=2 num=2 mask=0
+      - BP_Squad_C.Units[1].Mana:IntProperty@0=32000000 at=<#1+4014> anchor=2 num=2 mask=0)~~" },
     { "groups.fixed-array.long",
       R"~~(1 in 5 objects of 3 classes
     Long#20
@@ -2556,6 +2561,12 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Sheet#20
       - BP_Sheet_C.Life:IntProperty@48=63000000 at=<Sheet+30> anchor=1 mask=0
       - BP_Sheet_C.Stats.Str:IntProperty@52=10000000 of='Stats' at=<Sheet+34> anchor=1 mask=0)~~" },
+    { "next.fixed-array",
+      R"~~(256, more than kept
+  then 1 in 1 objects of 3 classes
+    Long#20
+      - BP_Long_C.Life:IntProperty@2096=46000000 at=<Long+830> anchor=1 mask=0 BP_Long_C.Mana:IntProperty@2100=1E000000 at=<Long+834> anchor=1 mask=0
+      - BP_Long_C.Life:IntProperty@2096=46000000 at=<Long+830> anchor=1 mask=0 BP_Long_C.Mana:IntProperty@2100=1E000000 at=<Long+834> anchor=1 mask=0)~~" },
     { "next.gone",
       R"~~(1 in 5 objects of 3 classes
     Torn#20
@@ -6511,6 +6522,14 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
   then found 2 in 5 objects of 1 classes
     Shelf#20 BP_Shelf_C.Stats[2]:IntProperty@56 = 4243 at=<Shelf+38> anchor=1 mask=0
     Shelf#20 BP_Shelf_C.Kits[2].Count:IntProperty@96 = 4243 at=<Shelf+60> anchor=1 mask=0)~~" },
+    { "values.fixed-array.beside",
+      R"~~(
+  found 2 in 5 objects of 1 classes
+    Raw#20 BP_Raw_C.Slots[1].Count:IntProperty@2096 = 4242 at=<#1+18> num=2 anchor=2 stride=24 mask=0
+    Raw#20 BP_Raw_C.Bag[1]:IntProperty@2112 = 4242 at=<#2+4> num=2 anchor=2 stride=4
+  found 2 in 5 objects of 1 classes
+    Raw#20 BP_Raw_C.Slots[1].Count:IntProperty@2096 = 4242 at=<#1+18> num=2 anchor=2 stride=24 mask=0
+    Raw#20 BP_Raw_C.Bag[1]:IntProperty@2112 = 4242 at=<#2+4> num=2 anchor=2 stride=4)~~" },
     { "values.fixed-array.every",
       R"~~(found 5 in 5 objects of 1 classes
     Shelf#20 BP_Shelf_C.Stats[2]:IntProperty@56 = 4242 at=<Shelf+38> anchor=1 mask=0
