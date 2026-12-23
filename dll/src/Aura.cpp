@@ -3233,6 +3233,7 @@ struct ContainerLeaf {
     // no /WX — so do not rely on it.)
     Radar::LeafAnchor  anchor;      // container identity at scan time (see Radar.h)
     int                depth;       // recursion depth at which this leaf was emitted (>= 1)
+    bool               inOptional = false;  // its outermost container is a member of a struct optional
 };
 using ContainerLeafVisitor = std::function<void(const ContainerLeaf&)>;
 
@@ -3272,7 +3273,8 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
                                    const std::string& namePrefix, ContainerKind kind,
                                    const Radar::LeafAnchor& anchor,
                                    int depth, int structDepth,
-                                   const ContainerLeafVisitor& visit) {
+                                   const ContainerLeafVisitor& visit,
+                                   bool inOptional = false) {
     constexpr int kMaxStructDepth = 4;
     if (structDepth > kMaxStructDepth || !structAddr) return;
     const ClassInfo& ci = Ubel::WalkClassEx(structAddr);
@@ -3281,14 +3283,14 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
         if (IsScalarLeafType(f.TypeName)) {
             ContainerLeaf lf{ arrayPath, elemIndex, elemStructAddr, elemBaseAddr,
                               leafName, base + f.Offset, f.TypeName, f.Size, f.boolFieldMask,
-                              kind, anchor, depth };
+                              kind, anchor, depth, inOptional };
             visit(lf);
         } else if (f.TypeName == "StructProperty" && f.Address) {
             uintptr_t nested = 0;
             if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested)
                 EmitStructDirectLeaves(nested, base + f.Offset, arrayPath, elemIndex,
                                        elemStructAddr, elemBaseAddr, leafName, kind, anchor,
-                                       depth, structDepth + 1, visit);
+                                       depth, structDepth + 1, visit, inOptional);
         }
     }
 }
@@ -3298,7 +3300,7 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
 static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                                 const std::string& pathPrefix, int depth,
                                 const WalkLeafLimits& lim, const ContainerLeafVisitor& visit,
-                                int64_t* visited = nullptr) {
+                                int64_t* visited = nullptr, bool underOptional = false) {
     if (depth > lim.maxDepth) return;
     if (lim.aborted && lim.aborted()) return;
     // Total-element budget exceeded — bail this (and, via the per-element check
@@ -3312,6 +3314,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
         if (cfe.stride <= 0) continue;
         uintptr_t fieldAddr = structBase + cfe.offset;
         if (!OptionalGateOpen(fieldAddr, cfe.setFlagOffset)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
+        const bool inOptional = underOptional || cfe.setFlagOffset >= 0;
 
         uintptr_t bufData = 0;
         int32_t   slots = 0;
@@ -3379,9 +3382,9 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     uintptr_t elemBase = slotBase + sides[s].regionOff;
                     EmitStructDirectLeaves(sides[s].structAddr, elemBase, sidePath, e,
                                            sides[s].structAddr, elemBase, "", cfe.kind,
-                                           leafAnchor, depth + 1, 0, visit);
+                                           leafAnchor, depth + 1, 0, visit, inOptional);
                     WalkContainerLeaves(elemBase, sides[s].structAddr,
-                                        sidePath + "[" + std::to_string(e) + "]", depth + 1, lim, visit, visited);
+                                        sidePath + "[" + std::to_string(e) + "]", depth + 1, lim, visit, visited, inOptional);
                 } else if (s == 0 && cfe.kind != ContainerKind::Map
                            && IsScalarLeafType(cfe.innerType)) {
                     // Leaf-container element (TArray<int> / TSet<int>): the element
@@ -3392,7 +3395,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     const std::string empty;
                     ContainerLeaf lf{ containerPath, e, 0, slotBase, empty,
                                       slotBase, cfe.innerType, 0 /*caller resolves size*/, 0xFF,
-                                      cfe.kind, leafAnchor, depth + 1 };
+                                      cfe.kind, leafAnchor, depth + 1, inOptional };
                     visit(lf);
                 }
             }
@@ -3414,7 +3417,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     ContainerLeaf lf{ vpath, e, 0, slotBase, empty,
                                       slotBase + cfe.valueOffset, cfe.valueLeafType,
                                       0 /*caller resolves size*/, 0xFF, cfe.kind,
-                                      leafAnchor, depth + 1 };
+                                      leafAnchor, depth + 1, inOptional };
                     visit(lf);
                 }
                 if (cfe.keyStruct == 0 && IsScalarLeafType(cfe.keyLeafType)) {
@@ -3423,7 +3426,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     ContainerLeaf lf{ kpath, e, 0, slotBase, empty,
                                       slotBase /*key at pair+0*/, cfe.keyLeafType,
                                       0 /*caller resolves size*/, 0xFF, cfe.kind,
-                                      leafAnchor, depth + 1 };
+                                      leafAnchor, depth + 1, inOptional };
                     visit(lf);
                 }
             }
@@ -9023,7 +9026,8 @@ ValueScanResult ScanForValue(
             // "does the STATIC INDEX reach this leaf", which is only meaningful if
             // that index was built completely. A class truncated at the cap falls
             // through to emitting rather than trusting coverage it may not have.
-            if (!sci->fieldCapHit
+            // `!lf.inOptional`: that index does not go into a struct optional.
+            if (!sci->fieldCapHit && !lf.inOptional
                 && DeepLeafCoveredByStaticScanIndex(lf.depth, lf.kind, lf.leafName.empty())) return;
             if (isVector) return;       // walker yields scalar leaves, not vector structs
 
