@@ -1647,6 +1647,23 @@ static void Calls() {
             const uintptr_t at = what[0] == 'z' ? 0 : what[0] == 'o' ? g_hero : what[0] == 'g' ? Edge(0, 0, "gone") : Obj(0, "Orphan");
             return std::string(ResolveFunctionInfo(at, f) ? "ok" : "no");
         });
+    // Flags that are none, and flags that did not read.
+    Row("call.one.flags", FU, [&] {
+        const int wasAt = DynOff::UFUNCTION_FLAGS;
+        const bool was = DynOff::bUFunctionFlagsDetected;
+        const uintptr_t none = Func("Open", 0, { 0, 0, 0, 0 }), some = Func("Shut", 0, { 1, 0, 0, 0xFFFF });
+        std::string s;
+        const auto say = [&](uintptr_t f) { FunctionInfo i; const bool ok = ResolveFunctionInfo(f, i); s += std::string(ok ? "ok" : "no") + (i.flagsRead ? " read" : " unread") + ", "; };
+        say(some); say(none);   // no place decided: nothing but zeros anywhere says nothing
+        DynOff::UFUNCTION_FLAGS = DynOff::bUseFProperty ? 0xB0 : 0x88;
+        DynOff::bUFunctionFlagsDetected = true;
+        say(none);              // decided: a zero there is the flags
+        DynOff::UFUNCTION_FLAGS = 0x7FFFFFF0;
+        say(some);
+        DynOff::UFUNCTION_FLAGS = wasAt;
+        DynOff::bUFunctionFlagsDetected = was;
+        return s;
+    });
     const auto ret = [](uintptr_t f) { int32_t o = -7, s = -7; const bool ok = ReadReturnSlot(f, o, s); return std::string(ok ? "ok " : "no ") + std::to_string(o) + "/" + std::to_string(s); };
     const auto lone = [&](uintptr_t prop) { return Func("Ask", 0, { 1, 1, 8, 0 }, { prop }); };
     Row("call.return", FU, [&] { return ret(deal(0)); });

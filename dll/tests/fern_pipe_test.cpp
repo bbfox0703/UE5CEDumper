@@ -3294,6 +3294,23 @@ static void Invokes() {
         check("INV.32 parameters that cannot be read whole are not for a grant", plain && Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_UNDER_GRANT
               && Err(r).find(why) != std::string::npos && Joined().empty(), r.dump() + Joined());
     }
+    // A function whose memory ends before its flags: whether it is a network call cannot be told.
+    {
+        auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x2000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        DWORD old = 0;
+        VirtualProtect(page + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+        const uintptr_t half = reinterpret_cast<uintptr_t>(page) + 0x1000 - 0xB0, cls = g["BP_Hero_C"], first = GetP(cls, DynOff::USTRUCT_CHILDREN);
+        InitObj(half, g_metaFunction, "HalfGone", cls, 0);
+        PutP(half, DynOff::UFIELD_NEXT, first);
+        PutP(cls, DynOff::USTRUCT_CHILDREN, half);
+        const json halfGone = { { "instance_addr", h1 }, { "func_name", "HalfGone" } };
+        r = ask(halfGone);
+        check("INV.34 a function whose flags do not read is not called for a background client", Get(r, "/code", 0) == Grimoire::INVOKE_REFUSED_FOR_BACKGROUND
+              && Err(r).find("flags that could not be read") != std::string::npos && Joined().find("queued") == std::string::npos, r.dump() + Joined());
+        check("INV.35 ...the user's own call is the user's", Ok(c.Ask("invoke_function", halfGone)));
+        PutP(cls, DynOff::USTRUCT_CHILDREN, first);
+        VirtualFree(page, 0, MEM_RELEASE);
+    }
     // The camera's own function called as any other: what it turns on is the caller's. Another client that joined a
     // set_debug_camera earlier is told nothing of this call.
     {
@@ -4261,6 +4278,10 @@ static void Links() {
     check("LINK.45 ...one that finds nothing", Str(c.Ask("set_packed_consts", { { "ptr_mask_bits", 0x4000 } }), "/samples/0/name") != "Class"
           && Str(c.Ask("set_packed_consts", { { "ptr_mask_bits", "0x3FFF" } }), "/samples/0/name") == "Class");
     check("LINK.46 ...and one that is none is refused", Err(c.Ask("set_packed_consts", { { "ptr_mask_bits", "wide" } })) == "Invalid ptr_mask_bits (need hex, optional 0x prefix): wide");
+    for (const json& mask : { json(1.5), json(true), json(nullptr), json(-1), json::array({ 1 }) }) {
+        const json no = c.Ask("set_packed_consts", { { "ptr_mask_bits", mask } });
+        check("LINK.47 ...whatever it is that is no mask", Err(no) == "Invalid ptr_mask_bits (need hex, optional 0x prefix): " + mask.dump(), no.dump().substr(0, 200));
+    }
     // The items themselves where a table of chunks would be.
     g.objects.Fill(g.all);
     const uintptr_t items = reinterpret_cast<uintptr_t>(g.objects.items.get()), table = reinterpret_cast<uintptr_t>(g.objects.table);

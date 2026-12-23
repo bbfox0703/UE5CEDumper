@@ -145,6 +145,7 @@ struct FunctionInfo {
     std::string fullName;
     uintptr_t   address = 0;
     uint32_t    functionFlags = 0;
+    bool        flagsRead = false;  // functionFlags is what the function holds; false: 0 stands for "not read"
     uint8_t     numParms = 0;       // UFunction::NumParms (includes return param)
     uint16_t    parmsSize = 0;      // UFunction::ParmsSize (total param buffer bytes)
     uint16_t    returnValueOffset = 0xFFFF; // UFunction::ReturnValueOffset (0xFFFF = void)
