@@ -2712,9 +2712,124 @@ static void Functions() {
     });
 }
 
+// ── where the pool keeps its table and its counts ───────────────────────────────────────────────────
+
+static std::string Slots5(const Aura::ArrayLayout& l) {
+    const auto x = [](int v) { return v < 0 ? std::string("-") : N(v); };
+    return "objects " + x(l.objectsOffset) + ", most " + x(l.maxElementsOffset) + ", count " + x(l.numElementsOffset) + ", most chunks " + x(l.maxChunksOffset) + ", chunks " + x(l.numChunksOffset);
+}
+// What a header with these values is taken for.
+static std::string Taken4(uintptr_t header) {
+    const size_t before = g_warns.size();
+    Aura::s_isFlat = false;
+    const bool ok = Aura::DetectLayout(header);
+    std::string s = (ok ? "" : "refused: ") + Slots5(Aura::s_layout) + (Aura::s_isFlat ? ", flat" : "") + (Aura::s_presetIsFlat != Aura::s_isFlat ? " (not agreed)" : "") + (Aura::s_hintItemStride ? ", items of " + N(Aura::s_hintItemStride) + " from " + N(Aura::s_hintItemObjOff) : "");
+    for (size_t i = before; i < g_warns.size(); ++i) s += "\n      ! " + Tidy(g_warns[i]);
+    return s;
+}
+struct Counts { int32_t num = 70000, max = 0x200000, chunks = 2, maxChunks = 32; };
+static uintptr_t Table(int chunks = 2) {
+    const uintptr_t t = Data(0x100);
+    for (int i = 0; i < chunks; ++i) Put(t + 8u * static_cast<uintptr_t>(i), Data(0x100));
+    return t;
+}
+static uintptr_t Written(const Aura::ArrayLayout& l, const Counts& c, uintptr_t table) {
+    const uintptr_t h = Data(0x80);
+    Put(h + static_cast<uintptr_t>(l.objectsOffset), table);
+    Put(h + static_cast<uintptr_t>(l.maxElementsOffset), c.max); Put(h + static_cast<uintptr_t>(l.numElementsOffset), c.num);
+    if (l.maxChunksOffset >= 0) Put(h + static_cast<uintptr_t>(l.maxChunksOffset), c.maxChunks);
+    if (l.numChunksOffset >= 0) Put(h + static_cast<uintptr_t>(l.numChunksOffset), c.chunks);
+    return h;
+}
+static void Layouts() {
+    blk("LAYOUTS: where the pool keeps its table and its counts");
+    const auto Own = [](const std::string& label, const std::function<std::string()>& body) {
+        Row(label, F, body);
+        Aura::SetPackedConsts(3, 0x3FFF, false, 0x0C);
+        Aura::InitWithExtendedLayout(reinterpret_cast<uintptr_t>(g_header), 24);
+    };
+    Own("layouts.known", [] {   // each of the known ones, whole and as a table whose first chunk is not there yet
+        std::string s;
+        const auto say = [&](const Aura::LayoutPreset& p) {
+            Counts c;
+            if (p.layout.numChunksOffset < 0) c.max = 100000;
+            s += "\n  " + std::string(p.name) + ": " + Taken4(Written(p.layout, c, Table()));
+            const std::string empty = Taken4(Written(p.layout, c, Data(0x100)));
+            s += "\n    no chunk yet: " + empty;
+        };
+        for (const auto& p : Aura::s_chunkedPresets) say(p);
+        for (const auto& p : Aura::s_ue4ExtendedPresets) say(p);
+        for (const auto& p : Aura::s_flatPresets) say(p);
+        return s;
+    });
+    Own("layouts.counts", [] {   // which counts a chunked array can have
+        std::string s;
+        const Aura::ArrayLayout l = Aura::s_chunkedPresets[0].layout;
+        const auto say = [&](const char* what, const Counts& c) { s += "\n  " + std::string(what) + " " + N(c.num) + "/" + N(c.max) + " in " + N(c.chunks) + "/" + N(c.maxChunks) + ": " + (Aura::ValidateChunkedLayout(Written(l, c, Table(8)), l) ? "yes" : "no"); };
+        say("stock", {});
+        for (const int32_t n : { 0xFFF, 0x1000, 0x1001 }) say("few", { n, 0x200000, 1, 32 });
+        for (const int32_t n : { 0x3FFFFF, 0x400000, 0x400001 }) say("many", { n, 0x1000000, n / 0x80000 + 1, 32 });
+        say("more than fit", { 0x200010, 0x200000, 33, 32 });
+        for (const int32_t n : { 0x2000000, 0x2000010 }) say("ceiling", { 70000, n, 1, 64 });
+        for (const int n : { 0, 1, 2, 3 }) say("chunks", { 70000, 0x200000, n, 32 });
+        for (const int n : { 19, 20, 21 }) say("chunks", { 0x10000 * (n - 1) + 5, 0x200000, n, 32 });
+        for (const int n : { 5, 6 }) say("most chunks", { 70000, 0x10000 * n, 2, n });
+        for (const int n : { 0x5FF, 0x600 }) say("most chunks", { 0x4005, 0x5000 * n, 1, n });
+        for (const int n : { 0x3FF, 0x400, 0x401 }) say("most chunks", { 0x4005, 0x8000 * n, 1, n });
+        for (const int32_t per : { 0x7FF0, 0x8000, 0x8008, 0x8010, 0x80000, 0x80010 }) say("a chunk of", { 0x4005, per * 8, 1, 8 });
+        say("most is odd", { 70000, 0x200008, 2, 32 }); say("most is no whole number of chunks", { 70000, 0x200000, 2, 31 });
+        say("a chunk exactly", { 0x10000, 0x200000, 2, 32 }); say("a chunk exactly", { 0x10000, 0x200000, 1, 32 }); say("a chunk less one", { 0xFFFF, 0x200000, 1, 32 });
+        return s;
+    });
+    Own("layouts.tables", [] {   // what the table may be
+        std::string s;
+        const Aura::ArrayLayout l = Aura::s_chunkedPresets[0].layout;
+        const auto say = [&](const char* what, uintptr_t table, const Counts& c = {}) { s += "\n  " + std::string(what) + ": " + (Aura::ValidateChunkedLayout(Written(l, c, table), l) ? "yes" : "no"); };
+        say("none", 0); say("a small number", 0x1000); say("not to be read", 0x7FF000000000ull); say("in the image", reinterpret_cast<uintptr_t>(g_items));
+        { const uintptr_t t = Table(8); Put<uintptr_t>(t, 0x1000); say("first chunk a small number", t); }
+        for (const int bad : { 1, 4, 5 }) for (const int chunks : { 2, 5, 6 }) { const uintptr_t t = Table(8); Put<uintptr_t>(t + 8u * static_cast<uintptr_t>(bad), 0x1000); say(("chunk " + N(bad) + " of " + N(chunks) + " a small number").c_str(), t, { 0x10000 * (chunks - 1) + 5, 0x200000, chunks, 32 }); }
+        { const uintptr_t t = Table(8); Put<uintptr_t>(t + 8, 0); say("second chunk not there", t); }
+        { const uintptr_t t = Edge(0, 8, "short table"); Put(t, Data(16)); say("a table of one, said to have two", t); say("a table of one", t, { 5000, 0x200000, 1, 32 }); }
+        { const uintptr_t t = Table(1); const uintptr_t h = Written(l, {}, t); Put(t, Get(h + 0x10)); s += "\n  its first entry is the counts themselves: " + std::string(Aura::ValidateChunkedLayout(h, l) ? "yes" : "no"); }
+        for (const size_t left : { size_t{ 0x10 }, size_t{ 0x14 }, size_t{ 0x18 }, size_t{ 0x1C } }) { const uintptr_t h = Edge(0, left, "short header"); const uintptr_t whole = Written(l, {}, Table()); memcpy(B(h), B(whole), left); s += "\n  a header of " + N(static_cast<int64_t>(left)) + ": " + (Aura::ValidateChunkedLayout(h, l) ? "yes" : "no"); }
+        return s;
+    });
+    // Counts that do not agree with each other: the looser rules, each with its floor, its ceiling and its look-alikes.
+    Own("layouts.loose", [] {
+        std::string s;
+        const auto say = [&](const std::string& what, const std::function<void(uintptr_t)>& write) { const uintptr_t h = Data(0x80); write(h); s += "\n  " + what + ": " + Taken4(h); };
+        const auto put = [](uintptr_t h, std::initializer_list<std::pair<int, int32_t>> v) { for (const auto& [at, x] : v) Put(h + static_cast<uintptr_t>(at), x); };
+        for (const int32_t n : { 0xFFF, 0x1000, 70000 }) say("first, " + N(n), [&](uintptr_t h) { Put(h, Table()); put(h, { { 0x14, n }, { 0x10, 100001 } }); });
+        say("first, as many as fit", [&](uintptr_t h) { Put(h, Table()); put(h, { { 0x14, 70001 }, { 0x10, 70001 } }); });
+        say("first, more than fit", [&](uintptr_t h) { Put(h, Table()); put(h, { { 0x14, 70001 }, { 0x10, 70000 } }); });
+        say("first, past all sense", [&](uintptr_t h) { Put(h, Table()); put(h, { { 0x14, Grimoire::SANITY_MAX_UOBJECTS + 1 }, { 0x10, 0x7FFFFFFF } }); });
+        say("first, no table", [&](uintptr_t h) { put(h, { { 0x14, 70000 }, { 0x10, 100001 } }); });
+        for (const int32_t n : { 0xFFF, 0x1000, 70000 }) say("second, " + N(n), [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 4, n }, { 8, 3 }, { 12, 1 } }); });
+        say("second, all chunks", [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 4, 70000 }, { 8, 1 }, { 12, 1 } }); });
+        say("second, more chunks than fit", [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 4, 70000 }, { 8, 1 }, { 12, 2 } }); });
+        say("second, no chunks", [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 4, 70000 }, { 8, 1 }, { 12, 0 } }); });
+        say("second, no table", [&](uintptr_t h) { put(h, { { 4, 70000 }, { 8, 3 }, { 12, 1 } }); });
+        for (const int32_t n : { 0xFFF, 0x1000, 70000 }) say("5.8, " + N(n), [&](uintptr_t h) { Put(h, Table()); put(h, { { 8, n }, { 12, 0x200000 }, { 0x10, 5 }, { 0x14, 32 } }); });
+        say("5.8, more chunks than fit", [&](uintptr_t h) { Put(h, Table()); put(h, { { 8, 70000 }, { 12, 0x200000 }, { 0x10, 33 }, { 0x14, 32 } }); });
+        say("5.8, no whole chunks", [&](uintptr_t h) { Put(h, Table()); put(h, { { 8, 70000 }, { 12, 0x200001 }, { 0x10, 5 }, { 0x14, 32 } }); });
+        for (const int32_t per : { 0x7FFF, 0x8000, 0x80000, 0x80001 }) say("5.8, a chunk of " + N(per), [&](uintptr_t h) { Put(h, Table()); put(h, { { 8, 0x4000 }, { 12, per * 4 }, { 0x10, 3 }, { 0x14, 4 } }); });
+        say("5.8, table of nothing", [&](uintptr_t h) { Put(h, Data(0x100)); put(h, { { 8, 70000 }, { 12, 0x200000 }, { 0x10, 5 }, { 0x14, 32 } }); });
+        for (const int32_t n : { 0xFFF, 0x1000, 70000 }) say("UE4, " + N(n), [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 0x1C, n }, { 0x18, 100001 }, { 0x20, 1 }, { 0x24, 9 } }); });
+        say("UE4, more than fit", [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 0x1C, 70001 }, { 0x18, 70000 } }); });
+        say("UE4, no table", [&](uintptr_t h) { put(h, { { 0x1C, 70000 }, { 0x18, 100001 } }); });
+        for (const int32_t n : { 0, 1, 70000 }) say("UE5, " + N(n), [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 0x24, n }, { 0x20, 100001 } }); });
+        say("UE5, as many as fit", [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 0x24, 70001 }, { 0x20, 70001 } }); });
+        say("UE5, more than fit", [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 0x24, 70001 }, { 0x20, 70000 } }); });
+        for (const int32_t n : { 0x2000000, 0x2000001 }) say("UE5, room for " + N(n), [&](uintptr_t h) { Put(h + 0x10, Table()); put(h, { { 0x24, 70001 }, { 0x20, n } }); });
+        say("UE5, no table", [&](uintptr_t h) { put(h, { { 0x24, 70001 }, { 0x20, 100001 } }); });
+        say("nothing", [](uintptr_t) {});
+        return s;
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References }, { "containers", Containers }, { "addresses", Addresses },
-                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "names", Names }, { "picks", PicksOf }, { "classes", Classes }, { "functions", Functions }, { "groups", Groups }, { "next", Next }, { "refined", Refined }, { "threads", Threads }, { "items", Items } };
+                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "names", Names }, { "picks", PicksOf }, { "classes", Classes }, { "functions", Functions }, { "groups", Groups }, { "next", Next }, { "refined", Refined }, { "threads", Threads }, { "layouts", Layouts }, { "items", Items } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

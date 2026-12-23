@@ -1867,6 +1867,157 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(
   detected 100 of 200: every 24 at +0 right=1 other flags serial=0
   tentative 100 of 200: every 24 at +0 right=1 other flags serial=0)~~" },
+    { "layouts.counts",
+      R"~~(
+  stock 70000/2097152 in 2/32: yes
+  few 4095/2097152 in 1/32: no
+  few 4096/2097152 in 1/32: yes
+  few 4097/2097152 in 1/32: yes
+  many 4194303/16777216 in 8/32: yes
+  many 4194304/16777216 in 9/32: yes
+  many 4194305/16777216 in 9/32: no
+  more than fit 2097168/2097152 in 33/32: no
+  ceiling 70000/33554432 in 1/64: yes
+  ceiling 70000/33554448 in 1/64: no
+  chunks 70000/2097152 in 0/32: no
+  chunks 70000/2097152 in 1/32: no
+  chunks 70000/2097152 in 2/32: yes
+  chunks 70000/2097152 in 3/32: no
+  chunks 1179653/2097152 in 19/32: yes
+  chunks 1245189/2097152 in 20/32: yes
+  chunks 1310725/2097152 in 21/32: no
+  most chunks 70000/327680 in 2/5: no
+  most chunks 70000/393216 in 2/6: yes
+  most chunks 16389/31436800 in 1/1535: no
+  most chunks 16389/31457280 in 1/1536: no
+  most chunks 16389/33521664 in 1/1023: yes
+  most chunks 16389/33554432 in 1/1024: yes
+  most chunks 16389/33587200 in 1/1025: no
+  a chunk of 16389/262016 in 1/8: no
+  a chunk of 16389/262144 in 1/8: yes
+  a chunk of 16389/262208 in 1/8: no
+  a chunk of 16389/262272 in 1/8: yes
+  a chunk of 16389/4194304 in 1/8: yes
+  a chunk of 16389/4194432 in 1/8: no
+  most is odd 70000/2097160 in 2/32: no
+  most is no whole number of chunks 70000/2097152 in 2/31: no
+  a chunk exactly 65536/2097152 in 2/32: yes
+  a chunk exactly 65536/2097152 in 1/32: yes
+  a chunk less one 65535/2097152 in 1/32: yes)~~" },
+    { "layouts.known",
+      R"~~(
+  Default: objects 0, most 16, count 20, most chunks 24, chunks 28
+    no chunk yet: objects 0, most 16, count 20, most chunks 24, chunks 28
+  Back4Blood: objects 16, most 0, count 4, most chunks 8, chunks 12
+    no chunk yet: objects 16, most 0, count 4, most chunks 8, chunks 12
+  Multiversus: objects 24, most 16, count 0, most chunks 20, chunks 32
+    no chunk yet: objects 24, most 16, count 0, most chunks 20, chunks 32
+  MindsEye: objects 24, most 0, count 20, most chunks 16, chunks 4
+    no chunk yet: objects 24, most 0, count 20, most chunks 16, chunks 4
+  UE5.8: objects 0, most 12, count 8, most chunks 20, chunks 16
+    no chunk yet: objects 0, most 12, count 8, most chunks 20, chunks 16
+  PBZ: objects 8, most 20, count 16, most chunks 0, chunks 4
+    no chunk yet: objects 8, most 20, count 16, most chunks 0, chunks 4
+  UE4-Extended: objects 16, most 24, count 28, most chunks 32, chunks 36
+    no chunk yet: objects 16, most 24, count 28, most chunks 32, chunks 36
+  UE5-Extended: objects 16, most 32, count 36, most chunks 40, chunks 44
+    no chunk yet: objects 16, most 32, count 36, most chunks 40, chunks 44
+  MindsEye-Extended: objects 40, most 16, count 36, most chunks 32, chunks 20, items of 32 from 16
+    no chunk yet: objects 40, most 16, count 36, most chunks 32, chunks 20, items of 32 from 16
+  UE5.7-Mistfall: objects 16, most 32, count 36, most chunks 4, chunks 8
+    no chunk yet: objects 16, most 32, count 36, most chunks 4, chunks 8
+  PBZ-Base: objects 24, most 36, count 32, most chunks 16, chunks 20
+    no chunk yet: objects 24, most 36, count 32, most chunks 16, chunks 20
+  Flat: objects 0, most 8, count 12, most chunks -, chunks -, flat
+    no chunk yet: objects 0, most 8, count 12, most chunks -, chunks -, flat
+  Flat-Base: objects 16, most 24, count 28, most chunks -, chunks -, flat
+    no chunk yet: objects 16, most 24, count 28, most chunks -, chunks -, flat)~~" },
+    { "layouts.loose",
+      R"~~(
+  first, 4095: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  first, 4096: objects 0, most 16, count 20, most chunks 24, chunks 28
+  first, 70000: objects 0, most 16, count 20, most chunks 24, chunks 28
+  first, as many as fit: objects 0, most 16, count 20, most chunks 24, chunks 28
+  first, more than fit: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  first, past all sense: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  first, no table: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  second, 4095: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  second, 4096: objects 16, most 8, count 4, most chunks 12, chunks -
+  second, 70000: objects 16, most 8, count 4, most chunks 12, chunks -
+  second, all chunks: objects 16, most 8, count 4, most chunks 12, chunks -
+  second, more chunks than fit: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  second, no chunks: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  second, no table: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  5.8, 4095: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  5.8, 4096: objects 0, most 12, count 8, most chunks 20, chunks 16
+  5.8, 70000: objects 0, most 12, count 8, most chunks 20, chunks 16
+  5.8, more chunks than fit: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  5.8, no whole chunks: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  5.8, a chunk of 32767: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  5.8, a chunk of 32768: objects 0, most 12, count 8, most chunks 20, chunks 16
+  5.8, a chunk of 524288: objects 0, most 12, count 8, most chunks 20, chunks 16
+  5.8, a chunk of 524289: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  5.8, table of nothing: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  UE4, 4095: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  UE4, 4096: objects 16, most 24, count 28, most chunks -, chunks -, flat
+  UE4, 70000: objects 16, most 24, count 28, most chunks -, chunks -, flat
+  UE4, more than fit: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  UE4, no table: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  UE5, 0: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  UE5, 1: objects 16, most 32, count 36, most chunks 40, chunks 44
+  UE5, 70000: objects 16, most 32, count 36, most chunks 40, chunks 44
+  UE5, as many as fit: objects 16, most 32, count 36, most chunks 40, chunks 44
+  UE5, more than fit: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  UE5, room for 33554432: objects 16, most 32, count 36, most chunks 40, chunks 44
+  UE5, room for 33554433: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  UE5, no table: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default
+  nothing: objects 0, most 16, count 20, most chunks 24, chunks 28
+      ! ObjectArray: Could not detect layout, using default)~~" },
+    { "layouts.tables",
+      R"~~(
+  none: no
+  a small number: no
+  not to be read: no
+  in the image: no
+  first chunk a small number: no
+  chunk 1 of 2 a small number: no
+  chunk 1 of 5 a small number: no
+  chunk 1 of 6 a small number: no
+  chunk 4 of 2 a small number: yes
+  chunk 4 of 5 a small number: no
+  chunk 4 of 6 a small number: no
+  chunk 5 of 2 a small number: yes
+  chunk 5 of 5 a small number: yes
+  chunk 5 of 6 a small number: yes
+  second chunk not there: yes
+  a table of one, said to have two: no
+  a table of one: yes
+  its first entry is the counts themselves: no
+  a header of 16: no
+  a header of 20: no
+  a header of 24: no
+  a header of 28: no)~~" },
     { "names.class-at",
       R"~~(
   '/Game/Maps.Coin': Coin#23

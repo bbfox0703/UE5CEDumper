@@ -1264,6 +1264,9 @@ static void Arrays() {
     check("ARRAYS.12 what is the image", Genau::LooksLikeDataPtr(image - 1) && !Genau::LooksLikeDataPtr(image) && !Genau::LooksLikeDataPtr(end - 1) && Genau::LooksLikeDataPtr(end)
           && !Genau::LooksLikeDataPtr(0x1234) && !Genau::LooksLikeDataPtr(0));
 
+    const auto own = [&](const Counts& n) { return TakenFor(ArrayAs(kGeometries[11], n, TableOf(items))); };
+    check("ARRAYS.12b a game's own layout with a full first chunk", own({ 0x10000, 0x20000, 1, 2 }) == own({ 0xFFFF, 0x20000, 1, 2 }) && own({ 0xFFFF, 0x20000, 1, 2 }) != "-", own({ 0x10000, 0x20000, 1, 2 }));
+
     // Read 0x10 early, a 5.8 array looks like a 4.x one with more objects than its most.
     const auto early = [&](const Counts& n) { uint8_t* const a = Heap(0x90); uint8_t* const b = ArrayAs(kGeometries[7], n, TableOf(items)); memcpy(a + 0x10, b, 0x60); return TakenFor(a); };
     check("ARRAYS.13 not taken 0x10 early", early({}) == "-", early({}));
@@ -1329,7 +1332,9 @@ static void StaticArrays() {
     check("STATIC.08 chunks", counts(kStatic[0], 100, 0x20000, 0, 2) == 0 && counts(kStatic[0], 100, 0x20000, 2, 2) == 64 && counts(kStatic[0], 100, 0x20000, 3, 2) == 0
           && counts(kStatic[0], 0x10001, 0x20000, 1, 2) == 0);
     check("STATIC.09 a game's own layout: whole chunks", counts(kStatic[2], 100, 0x20000, 1, 2) == 64 && counts(kStatic[2], 100, 0x20001, 1, 2) == 0 && counts(kStatic[2], 100, 0x20000, 2, 2) == 0
-          && counts(kStatic[2], 0x10000, 0x20000, 1, 2) == 0);
+          && counts(kStatic[2], 0x10001, 0x20000, 1, 2) == 0);
+    // A chunk is added for the object that needs it: 0x10000 of them fill the first one.
+    check("STATIC.09b a game's own layout: a full first chunk", counts(kStatic[2], 0x10000, 0x20000, 1, 2) == 64 && counts(kStatic[2], 0x10000, 0x20000, 2, 2) == 64 && counts(kStatic[2], 0xFFFF, 0x20000, 2, 2) == 0);
 
     // Of the first 64: eight objects at least, six of them named, and half of all.
     const auto mix = [&](int good, int bad) {
