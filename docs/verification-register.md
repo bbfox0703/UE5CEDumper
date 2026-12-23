@@ -10185,7 +10185,7 @@ errors. See [[project-vendor-zydis-ue58-status]] in memory.*
   DLL 3776 injected, title screen, a Traditional-Chinese mod installed): 575 live owners of the 50 classes with a live
   TextProperty walked over the pipe, 1,616 FText values read. **`TextBlock.Text` reads `版本\r\n2-2-28310-84ace731`**
   -- CJK, not mojibake, not empty. The rest read English source text (`New`, `4 Cycles`, `Damaged`, …; most likely
-  not the mod's doing, as thought then: until build 3824 the DLL showed the source where there was a translation
+  not the mod's doing, as thought then: until build 3825 the DLL showed the source where there was a translation
   `[FTEXT-DISPLAYED-2026-12-23]`) or `(empty)`. ⚠ **10 values read pointer bytes as text** (`✨翶`, `剠憽Ǆ`, …) --
   not B28's decoder: the scan window ran past a 0x60-byte ITextData into its heap neighbour; filed as
   `[FTEXT-NEIGHBOR-GARBAGE]` in todo.md's census.
