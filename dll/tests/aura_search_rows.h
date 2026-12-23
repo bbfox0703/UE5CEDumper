@@ -1805,6 +1805,413 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(
   then 0 in 0 objects of 3 classes
   then 0 in 0 objects of 3 classes)~~" },
+    { "next.nought.gone",
+      R"~~(1 in 5 objects of 3 classes
+    Torn#20
+      - BP_Torn_C.A:IntProperty@48=00000000 at=<torn+30> anchor=1 mask=0 BP_Torn_C.B:IntProperty@52=00000000 at=<torn+34> anchor=1 mask=0
+      - BP_Torn_C.A:IntProperty@48=00000000 at=<torn+30> anchor=1 mask=0 BP_Torn_C.B:IntProperty@52=00000000 at=<torn+34> anchor=1 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.byte.array",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:ByteProperty@0=C8 at=<#1+2> anchor=2 num=3
+      - BP_Vault_C.List[0]:ByteProperty@0=00 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:ByteProperty@0=00 at=<#1+1> anchor=2 num=3
+  one each: 1 in 5 objects of 3 classes, more than kept
+    Vault#20
+      - BP_Vault_C.List[2]:ByteProperty@0=C8 at=<#1+2> anchor=2 num=3
+      - BP_Vault_C.List[0]:ByteProperty@0=00 at=<#1> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:ByteProperty@0=C8 at=<#1+2> anchor=2 num=3
+      - BP_Vault_C.List[0]:ByteProperty@0=00 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:ByteProperty@0=00 at=<#1+1> anchor=2 num=3
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.byte.array-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:ByteProperty@0=C8 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:ByteProperty@0=C8 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:ByteProperty@0=C8 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.byte.map-to-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:ByteProperty@0=C8 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:ByteProperty@0=C8 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:ByteProperty@0=C8 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.byte.set-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:ByteProperty@0=C8 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:ByteProperty@0=C8 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:ByteProperty@0=C8 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.double.array",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:DoubleProperty@0=0000000000404540 at=<#1+10> anchor=2 num=3
+      - BP_Vault_C.List[0]:DoubleProperty@0=0000000000000000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:DoubleProperty@0=0000000000000000 at=<#1+8> anchor=2 num=3
+  one each: 1 in 5 objects of 3 classes, more than kept
+    Vault#20
+      - BP_Vault_C.List[2]:DoubleProperty@0=0000000000404540 at=<#1+10> anchor=2 num=3
+      - BP_Vault_C.List[0]:DoubleProperty@0=0000000000000000 at=<#1> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:DoubleProperty@0=0000000000404540 at=<#1+10> anchor=2 num=3
+      - BP_Vault_C.List[0]:DoubleProperty@0=0000000000000000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:DoubleProperty@0=0000000000000000 at=<#1+8> anchor=2 num=3
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.double.array-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:DoubleProperty@0=0000000000404540 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:DoubleProperty@0=0000000000404540 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:DoubleProperty@0=0000000000404540 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.double.map-to-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:DoubleProperty@0=0000000000404540 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:DoubleProperty@0=0000000000404540 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:DoubleProperty@0=0000000000404540 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.double.set-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:DoubleProperty@0=0000000000404540 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:DoubleProperty@0=0000000000404540 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:DoubleProperty@0=0000000000404540 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.float.array",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:FloatProperty@0=00002A42 at=<#1+8> anchor=2 num=3
+      - BP_Vault_C.List[0]:FloatProperty@0=00000000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:FloatProperty@0=00000000 at=<#1+4> anchor=2 num=3
+  one each: 1 in 5 objects of 3 classes, more than kept
+    Vault#20
+      - BP_Vault_C.List[2]:FloatProperty@0=00002A42 at=<#1+8> anchor=2 num=3
+      - BP_Vault_C.List[0]:FloatProperty@0=00000000 at=<#1> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:FloatProperty@0=00002A42 at=<#1+8> anchor=2 num=3
+      - BP_Vault_C.List[0]:FloatProperty@0=00000000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:FloatProperty@0=00000000 at=<#1+4> anchor=2 num=3
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.float.array-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:FloatProperty@0=00002A42 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:FloatProperty@0=00002A42 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:FloatProperty@0=00002A42 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.float.map-to-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:FloatProperty@0=00002A42 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:FloatProperty@0=00002A42 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:FloatProperty@0=00002A42 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.float.set-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:FloatProperty@0=00002A42 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:FloatProperty@0=00002A42 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:FloatProperty@0=00002A42 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int16.array",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:Int16Property@0=6EEF at=<#1+4> anchor=2 num=3
+      - BP_Vault_C.List[0]:Int16Property@0=0000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:Int16Property@0=0000 at=<#1+2> anchor=2 num=3
+  one each: 1 in 5 objects of 3 classes, more than kept
+    Vault#20
+      - BP_Vault_C.List[2]:Int16Property@0=6EEF at=<#1+4> anchor=2 num=3
+      - BP_Vault_C.List[0]:Int16Property@0=0000 at=<#1> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:Int16Property@0=6EEF at=<#1+4> anchor=2 num=3
+      - BP_Vault_C.List[0]:Int16Property@0=0000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:Int16Property@0=0000 at=<#1+2> anchor=2 num=3
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int16.array-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:Int16Property@0=6EEF at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:Int16Property@0=6EEF at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:Int16Property@0=6EEF at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int16.map-to-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:Int16Property@0=6EEF at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:Int16Property@0=6EEF at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:Int16Property@0=6EEF at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int16.set-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:Int16Property@0=6EEF at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:Int16Property@0=6EEF at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:Int16Property@0=6EEF at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int64.array",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:Int64Property@0=0000000000010000 at=<#1+10> anchor=2 num=3
+      - BP_Vault_C.List[0]:Int64Property@0=0000000000000000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:Int64Property@0=0000000000000000 at=<#1+8> anchor=2 num=3
+  one each: 1 in 5 objects of 3 classes, more than kept
+    Vault#20
+      - BP_Vault_C.List[2]:Int64Property@0=0000000000010000 at=<#1+10> anchor=2 num=3
+      - BP_Vault_C.List[0]:Int64Property@0=0000000000000000 at=<#1> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:Int64Property@0=0000000000010000 at=<#1+10> anchor=2 num=3
+      - BP_Vault_C.List[0]:Int64Property@0=0000000000000000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:Int64Property@0=0000000000000000 at=<#1+8> anchor=2 num=3
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int64.array-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:Int64Property@0=0000000000010000 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:Int64Property@0=0000000000010000 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:Int64Property@0=0000000000010000 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int64.map-to-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:Int64Property@0=0000000000010000 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:Int64Property@0=0000000000010000 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:Int64Property@0=0000000000010000 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int64.set-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:Int64Property@0=0000000000010000 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:Int64Property@0=0000000000010000 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:Int64Property@0=0000000000010000 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int8.array",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:Int8Property@0=D6 at=<#1+2> anchor=2 num=3
+      - BP_Vault_C.List[0]:Int8Property@0=00 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:Int8Property@0=00 at=<#1+1> anchor=2 num=3
+  one each: 1 in 5 objects of 3 classes, more than kept
+    Vault#20
+      - BP_Vault_C.List[2]:Int8Property@0=D6 at=<#1+2> anchor=2 num=3
+      - BP_Vault_C.List[0]:Int8Property@0=00 at=<#1> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:Int8Property@0=D6 at=<#1+2> anchor=2 num=3
+      - BP_Vault_C.List[0]:Int8Property@0=00 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:Int8Property@0=00 at=<#1+1> anchor=2 num=3
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int8.array-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:Int8Property@0=D6 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:Int8Property@0=D6 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:Int8Property@0=D6 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int8.map-to-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:Int8Property@0=D6 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:Int8Property@0=D6 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:Int8Property@0=D6 at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.int8.set-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:Int8Property@0=D6 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:Int8Property@0=D6 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:Int8Property@0=D6 at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.native",
+      R"~~(1 in 5 objects of 3 classes
+    Bare#20
+      - BP_Bare_C.<raw@0x30>:Int16Property@48=4D00 of='nobody' at=<Bare+30> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x30>:UInt16Property@48=4D00 of='nobody' at=<Bare+30> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x30>:IntProperty@48=4D000000 of='nobody' at=<Bare+30> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x30>:UInt32Property@48=4D000000 of='nobody' at=<Bare+30> anchor=1 native guess='UInt32' BP_Bare_C.<raw@0x38>:Int16Property@56=4D00 of='nobody' at=<Bare+38> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x38>:UInt16Property@56=4D00 of='nobody' at=<Bare+38> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x38>:IntProperty@56=4D000000 of='nobody' at=<Bare+38> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x38>:UInt32Property@56=4D000000 of='nobody' at=<Bare+38> anchor=1 native guess='UInt32' BP_Bare_C.<raw@0x40>:Int16Property@64=4D00 of='nobody' at=<Bare+40> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x40>:UInt16Property@64=4D00 of='nobody' at=<Bare+40> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x40>:IntProperty@64=4D000000 of='nobody' at=<Bare+40> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x40>:UInt32Property@64=4D000000 of='nobody' at=<Bare+40> anchor=1 native guess='UInt32' BP_Bare_C.<raw@0x48>:Int16Property@72=4D00 of='nobody' at=<Bare+48> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x48>:UInt16Property@72=4D00 of='nobody' at=<Bare+48> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x48>:IntProperty@72=4D000000 of='nobody' at=<Bare+48> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x48>:UInt32Property@72=4D000000 of='nobody' at=<Bare+48> anchor=1 native guess='UInt32'
+      - BP_Bare_C.<raw@0x34>:Int16Property@52=6300 of='nobody' at=<Bare+34> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x34>:UInt16Property@52=6300 of='nobody' at=<Bare+34> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x34>:IntProperty@52=63000000 of='nobody' at=<Bare+34> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x34>:UInt32Property@52=63000000 of='nobody' at=<Bare+34> anchor=1 native guess='UInt32' BP_Bare_C.<raw@0x3C>:Int16Property@60=6300 of='nobody' at=<Bare+3C> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x3C>:UInt16Property@60=6300 of='nobody' at=<Bare+3C> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x3C>:IntProperty@60=63000000 of='nobody' at=<Bare+3C> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x3C>:UInt32Property@60=63000000 of='nobody' at=<Bare+3C> anchor=1 native guess='UInt32' BP_Bare_C.<raw@0x44>:Int16Property@68=6300 of='nobody' at=<Bare+44> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x44>:UInt16Property@68=6300 of='nobody' at=<Bare+44> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x44>:IntProperty@68=63000000 of='nobody' at=<Bare+44> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x44>:UInt32Property@68=63000000 of='nobody' at=<Bare+44> anchor=1 native guess='UInt32' BP_Bare_C.<raw@0x4C>:Int16Property@76=6300 of='nobody' at=<Bare+4C> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x4C>:UInt16Property@76=6300 of='nobody' at=<Bare+4C> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x4C>:IntProperty@76=63000000 of='nobody' at=<Bare+4C> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x4C>:UInt32Property@76=63000000 of='nobody' at=<Bare+4C> anchor=1 native guess='UInt32' BP_Bare_C.<raw@0x4C>:Int64Property@76=6300000000000000 of='nobody' at=<Bare+4C> anchor=1 native guess='Int64' BP_Bare_C.<raw@0x4C>:UInt64Property@76=6300000000000000 of='nobody' at=<Bare+4C> anchor=1 native guess='UInt64'
+  two each: 1 in 5 objects of 3 classes, more than kept
+    Bare#20
+      - BP_Bare_C.<raw@0x30>:Int16Property@48=4D00 of='nobody' at=<Bare+30> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x30>:UInt16Property@48=4D00 of='nobody' at=<Bare+30> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x30>:IntProperty@48=4D000000 of='nobody' at=<Bare+30> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x30>:UInt32Property@48=4D000000 of='nobody' at=<Bare+30> anchor=1 native guess='UInt32' BP_Bare_C.<raw@0x38>:Int16Property@56=4D00 of='nobody' at=<Bare+38> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x38>:UInt16Property@56=4D00 of='nobody' at=<Bare+38> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x38>:IntProperty@56=4D000000 of='nobody' at=<Bare+38> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x38>:UInt32Property@56=4D000000 of='nobody' at=<Bare+38> anchor=1 native guess='UInt32'
+      - BP_Bare_C.<raw@0x34>:Int16Property@52=6300 of='nobody' at=<Bare+34> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x34>:UInt16Property@52=6300 of='nobody' at=<Bare+34> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x34>:IntProperty@52=63000000 of='nobody' at=<Bare+34> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x34>:UInt32Property@52=63000000 of='nobody' at=<Bare+34> anchor=1 native guess='UInt32' BP_Bare_C.<raw@0x3C>:Int16Property@60=6300 of='nobody' at=<Bare+3C> anchor=1 native guess='Int16' BP_Bare_C.<raw@0x3C>:UInt16Property@60=6300 of='nobody' at=<Bare+3C> anchor=1 native guess='UInt16' BP_Bare_C.<raw@0x3C>:IntProperty@60=63000000 of='nobody' at=<Bare+3C> anchor=1 native guess='Int32' BP_Bare_C.<raw@0x3C>:UInt32Property@60=63000000 of='nobody' at=<Bare+3C> anchor=1 native guess='UInt32')~~" },
+    { "next.pair.uint32.array",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:UInt32Property@0=00286BEE at=<#1+8> anchor=2 num=3
+      - BP_Vault_C.List[0]:UInt32Property@0=00000000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:UInt32Property@0=00000000 at=<#1+4> anchor=2 num=3
+  one each: 1 in 5 objects of 3 classes, more than kept
+    Vault#20
+      - BP_Vault_C.List[2]:UInt32Property@0=00286BEE at=<#1+8> anchor=2 num=3
+      - BP_Vault_C.List[0]:UInt32Property@0=00000000 at=<#1> anchor=2 num=3
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.List[2]:UInt32Property@0=00286BEE at=<#1+8> anchor=2 num=3
+      - BP_Vault_C.List[0]:UInt32Property@0=00000000 at=<#1> anchor=2 num=3 BP_Vault_C.List[1]:UInt32Property@0=00000000 at=<#1+4> anchor=2 num=3
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.uint32.array-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:UInt32Property@0=00286BEE at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:UInt32Property@0=00286BEE at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:UInt32Property@0=00286BEE at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.uint32.map-to-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:UInt32Property@0=00286BEE at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:UInt32Property@0=00286BEE at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Stock[2].Inner:UInt32Property@0=00286BEE at=<#1+50> anchor=3 num=3 mask=0
+      - BP_Vault_C.Stock[2].Other:DoubleProperty@0=0000000000000000 at=<#1+48> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
+    { "next.pair.uint32.set-of-struct",
+      R"~~(1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:UInt32Property@0=00286BEE at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  one each: 1 in 5 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:UInt32Property@0=00286BEE at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 1 in 1 objects of 3 classes
+    Vault#20
+      - BP_Vault_C.Parts[2].Inner:UInt32Property@0=00286BEE at=<#1+38> anchor=3 num=3 mask=0
+      - BP_Vault_C.Parts[2].Other:DoubleProperty@0=0000000000000000 at=<#1+30> anchor=3 num=3 mask=0
+  then 0 in 0 objects of 3 classes)~~" },
     { "next.unchanged",
       R"~~(
   then 1 in 1 objects of 3 classes

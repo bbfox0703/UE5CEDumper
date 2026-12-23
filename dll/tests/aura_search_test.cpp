@@ -1824,6 +1824,46 @@ static void Next() {
             s += again(r, { { "", "", ScanType::Unchanged }, { "", "", ScanType::Unchanged } });
             return s + again(r, { { "41", "" }, { "42", "" } });
         });
+    // Two values of every width in one element, and few places kept for each.
+    struct Pair { const char* label; Kind kind; const char* text; };
+    const std::vector<Pair> pairs = {
+        { "int8", { "Int8Property", 1, Num<int8_t>(-42), {} }, "-42" }, { "byte", { "ByteProperty", 1, Num<uint8_t>(200), {} }, "200" },
+        { "int16", { "Int16Property", 2, Num<int16_t>(-4242), {} }, "-4242" }, { "uint32", { "UInt32Property", 4, Num<uint32_t>(4000000000u), {} }, "4000000000" },
+        { "int64", { "Int64Property", 8, Num<int64_t>(1LL << 40), {} }, "1099511627776" }, { "float", { "FloatProperty", 4, Num<float>(42.5f), {} }, "42.5" },
+        { "double", { "DoubleProperty", 8, Num<double>(42.5), {} }, "42.5" },
+    };
+    for (const Pair& p : pairs) for (const char* where : { "array", "array-of-struct", "set-of-struct", "map-to-struct" })
+        Row(std::string("next.pair.") + p.label + "." + where, F, [&] {
+            const Vault v = Keep(p.kind, where);
+            Group q{ { { p.text, "", ScanType::Exact, DataType::NumericAll }, { "0", "", ScanType::Exact, DataType::NumericAll } } }; q.deep = true;
+            auto r = Seek(q);
+            std::string s = Shown(r);
+            q.perSlot = 1; s += "\n  one each: " + Together(q);
+            s += again(r, q.wishes);
+            Put<uintptr_t>(v.obj + 0x30, 0x10);
+            return s + again(r, q.wishes);
+        });
+    Row("next.pair.native", F, [&] {
+        const uintptr_t o = Obj(Class("BP_Bare_C", 0x60), "Bare");
+        for (int i = 0; i < 4; ++i) { Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i) * 8, 77); Put<int32_t>(o + 0x34 + static_cast<uintptr_t>(i) * 8, 99); }
+        Slot(20, o, 0);
+        Group q{ { { "77", "" }, { "99", "" } } }; q.native = true;
+        std::string s = Together(q);
+        q.perSlot = 2;
+        return s + "\n  two each: " + Together(q);
+    });
+    Row("next.nought.gone", F, [&] {   // what does not read is no 0
+        const uintptr_t cls = Class("BP_Torn_C", 0x60, { P("IntProperty", "A", 0x30, 4), P("IntProperty", "B", 0x34, 4) }), o = Edge(0, 0x60, "torn");
+        Put(o + Grimoire::OFF_UOBJECT_CLASS, cls); Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, FName("Torn"));
+        Slot(20, o, 0);
+        auto r = Seek({ { { "0", "" }, { "0", "" } } });
+        std::string s = Shown(r);
+        DWORD was = 0;
+        VirtualProtect(B(o), 8, PAGE_NOACCESS, &was);
+        s += again(r, { { "0", "" }, { "0", "" } });
+        VirtualProtect(B(o), 8, was, &was);
+        return s;
+    });
     Row("next.ill-kept", F, [&] {   // lists that do not fit each other
         Hero();
         const std::vector<Wish> two = { { "100", "" }, { "17", "" } };
