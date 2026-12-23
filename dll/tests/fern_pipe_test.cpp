@@ -4981,7 +4981,7 @@ static void Rims() {
     for (int ms : { -5, 0, 999, 1000, 300000, 300001 })
         check("RIM.09 a time limit out of its range is brought into it", Ok(scan({ { "data_type", "Int32" }, { "value", "10" }, { "deadline_ms", ms } })), std::to_string(ms));
     json pages = { { "ok", true } };
-    for (int size : { -1, 0, 1 }) pages[std::to_string(size)] = scan({ { "data_type", "Int32" }, { "value", "9" }, { "scan_type", "Bigger" }, { "page_size", size } });
+    for (int size : { -1, 0, 1 }) pages[std::to_string(size)] = Body(scan({ { "data_type", "Int32" }, { "value", "9" }, { "scan_type", "Bigger" }, { "page_size", size } }));
     whole("RIM.10 a first page of so many", pages);
 
     // Calls.
