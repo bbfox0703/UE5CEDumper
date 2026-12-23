@@ -605,6 +605,7 @@ struct LeafAnchor {
     uintptr_t   header = 0;    // absolute address of the container header
     uintptr_t   data   = 0;    // buffer base at scan time
     int32_t     num    = -1;   // TArray::Count / TSparseArray::MaxIndex at scan time
+    uintptr_t   flag   = 0;    // bIsSet of the object's struct optional the container is in, however deep; 0 = none
 };
 
 /// The depth rule, in ONE place. Leaves are emitted with `depth + 1`, so "the container
@@ -692,6 +693,11 @@ struct FieldDescriptor {
     // includes no project header, and the enum is int8_t-backed, so the round trip is exact.
     int32_t     optionalFlagOffset = -1;  // bIsSet byte, relative to the value address; -1 = none
     int8_t      optionalSentinel   = 0;   // 0 = OptionalUnsetSentinel::None
+    // The bIsSet bytes of the optionals a value is a member of, one per level: it is a value only while every one is set.
+    // Counted from the object for those the field or the container itself is in, and from the value for those below a
+    // container's element (and for a group's and a deep walk's values). [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]
+    std::vector<int32_t> objectFlags;
+    std::vector<int32_t> valueFlags;
 };
 
 // Per-owning-object metadata. One entry per distinct UObject that owns at

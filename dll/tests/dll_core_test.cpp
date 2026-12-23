@@ -17292,6 +17292,12 @@ int main(int argc, char** argv) {
         otherOffset.offset = 0x2A4;
         check("control: the key still separates offsets (the name alone does not make it)",
               Aura::GroupDescInternKey("BP_Hero_C", i16) != Aura::GroupDescInternKey("BP_Hero_C", otherOffset));
+        // Two classes of one short name may have the field in an optional and not: refine reads where the flag is from
+        // the descriptor. [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]
+        Aura::GroupLeafMeta held = i16;
+        held.valueFlags = { 4 };
+        check("a field in an optional interns apart from one that is not",
+              Aura::GroupDescInternKey("BP_Hero_C", i16) != Aura::GroupDescInternKey("BP_Hero_C", held));
     }
 
     // [SCAN-LINKER-LOG-2026-11-19]: the linker verdict from a PE's headers and debug directory, on built headers, then

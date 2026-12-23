@@ -3243,10 +3243,62 @@ struct ContainerLeaf {
     // no /WX — so do not rely on it.)
     Radar::LeafAnchor  anchor;      // container identity at scan time (see Radar.h)
     int                depth;       // recursion depth at which this leaf was emitted (>= 1)
-    bool               inOptional = false;  // its outermost container is a member of a struct optional
     bool               pastFirst = false;   // below its element, in a fixed array's value past its first
+    // The bIsSet bytes of the optionals it is a member of below its element, by address; null = none. Each was set.
+    const std::vector<uintptr_t>* setFlags = nullptr;
 };
 using ContainerLeafVisitor = std::function<void(const ContainerLeaf&)>;
+
+// What a member keeps in the object itself: its own value, or the one its optional wraps. `flag` is where that optional's
+// bIsSet is, from the member (-1 = no optional). An optional with no such byte has an unset state only its own type can
+// tell, so `type` is empty and nothing is read. [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]
+struct HeldValue {
+    const std::string* type;
+    const std::string* structName;
+    uintptr_t          structAddr = 0;   // for a StructProperty
+    int32_t            size       = 0;
+    uint8_t            boolMask   = 0xFF;
+    int32_t            flag       = -1;
+};
+static HeldValue HeldBy(const FieldInfo& f) {
+    static const std::string kNone;
+    HeldValue h{ &f.TypeName, &f.structType, 0, f.Size, f.boolFieldMask, -1 };
+    uintptr_t prop = f.Address;
+    if (f.TypeName == "OptionalProperty") {
+        const auto ol = Ubel::ResolveOptionalLayout(f.Address, f.Size, f.innerType);
+        if (ol.layout != Ubel::OptionalLayout::TrailingFlag || !ol.innerProp) return { &kNone, &kNone };
+        prop = ol.innerProp;
+        h = { &f.innerType, &f.innerStructType, 0, ol.innerSize, 0xFF, ol.innerSize };
+    }
+    if (*h.type == "StructProperty" && prop && !Macht::ReadSafe(prop + DynOff::FSTRUCTPROP_STRUCT, h.structAddr))
+        h.structAddr = 0;
+    return h;
+}
+static bool FlagSet(uintptr_t flagAddr) {
+    uint8_t isSet = 0;
+    return Macht::ReadSafe(flagAddr, isSet) && isSet != 0;
+}
+// The optionals on the way to a member, while it is looked at.
+struct FlagScope {
+    std::vector<uintptr_t>& flags;
+    const bool              on;
+    FlagScope(std::vector<uintptr_t>& all, const HeldValue& h, uintptr_t at) : flags(all), on(h.flag >= 0) {
+        if (on) flags.push_back(at + static_cast<uintptr_t>(h.flag));
+    }
+    ~FlagScope() { if (on) flags.pop_back(); }
+    FlagScope(const FlagScope&) = delete;
+    FlagScope& operator=(const FlagScope&) = delete;
+    bool Open() const { return !on || FlagSet(flags.back()); }
+};
+static bool AllFlagsSet(const std::vector<int32_t>& flags, uintptr_t from) {
+    for (const int32_t at : flags) if (!FlagSet(from + static_cast<uintptr_t>(static_cast<int64_t>(at)))) return false;
+    return true;
+}
+static std::vector<int32_t> FlagsFrom(const std::vector<uintptr_t>& flags, uintptr_t value) {
+    std::vector<int32_t> out;
+    for (const uintptr_t a : flags) out.push_back(static_cast<int32_t>(static_cast<int64_t>(a) - static_cast<int64_t>(value)));
+    return out;
+}
 
 struct WalkLeafLimits {
     int maxDepth = 4;     // container nesting levels
@@ -3293,7 +3345,7 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
                                    const Radar::LeafAnchor& anchor,
                                    int depth, int structDepth,
                                    const ContainerLeafVisitor& visit,
-                                   bool inOptional = false,
+                                   std::vector<uintptr_t>& flags,
                                    const std::vector<std::string>* wholeStructs = nullptr,
                                    bool pastFirst = false, int32_t* pastLeft = nullptr) {
     constexpr int kMaxStructDepth = 4;
@@ -3305,20 +3357,21 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
         const FieldInfo& f = *pl.field;
         const bool past = pastFirst || pl.Past();
         if (past && *pastLeft <= 0) continue;
+        const HeldValue h = HeldBy(f);
+        const FlagScope scope(flags, h, base + pl.offset);
+        if (!scope.Open()) continue;
         std::string leafName = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
-        if (IsScalarLeafType(f.TypeName)
-            || (f.TypeName == "StructProperty" && IsWholeStruct(wholeStructs, f.structType))) {
+        if (IsScalarLeafType(*h.type)
+            || (*h.type == "StructProperty" && IsWholeStruct(wholeStructs, *h.structName))) {
             ContainerLeaf lf{ arrayPath, elemIndex, elemStructAddr, elemBaseAddr,
-                              leafName, base + pl.offset, f.TypeName, f.Size, f.boolFieldMask,
-                              kind, anchor, depth, inOptional, past };
+                              leafName, base + pl.offset, *h.type, h.size, h.boolMask,
+                              kind, anchor, depth, past, &flags };
             if (past) --*pastLeft;
             visit(lf);
-        } else if (f.TypeName == "StructProperty" && f.Address) {
-            uintptr_t nested = 0;
-            if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested)
-                EmitStructDirectLeaves(nested, base + pl.offset, arrayPath, elemIndex,
-                                       elemStructAddr, elemBaseAddr, leafName, kind, anchor,
-                                       depth, structDepth + 1, visit, inOptional, wholeStructs, past, pastLeft);
+        } else if (h.structAddr) {
+            EmitStructDirectLeaves(h.structAddr, base + pl.offset, arrayPath, elemIndex,
+                                   elemStructAddr, elemBaseAddr, leafName, kind, anchor,
+                                   depth, structDepth + 1, visit, flags, wholeStructs, past, pastLeft);
         }
     }
 }
@@ -3328,7 +3381,7 @@ static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
 static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                                 const std::string& pathPrefix, int depth,
                                 const WalkLeafLimits& lim, const ContainerLeafVisitor& visit,
-                                int64_t* visited = nullptr, bool underOptional = false) {
+                                int64_t* visited = nullptr, uintptr_t objectFlag = 0) {
     if (depth > lim.maxDepth) return;
     if (lim.aborted && lim.aborted()) return;
     // Total-element budget exceeded — bail this (and, via the per-element check
@@ -3342,7 +3395,6 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
         if (cfe.stride <= 0) continue;
         uintptr_t fieldAddr = structBase + cfe.offset;
         if (!OptionalGateOpen(fieldAddr, cfe.setFlagOffset)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
-        const bool inOptional = underOptional || cfe.setFlagOffset >= 0;
 
         uintptr_t bufData = 0;
         int32_t   slots = 0;
@@ -3372,6 +3424,8 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
             leafAnchor = Radar::MakeSparseLeafAnchor(fieldAddr, sa.Data, sa.MaxIndex,
                                                      /*leafDepth=*/depth + 1);
         }
+        // The object's own only: one in an element goes where its buffer goes.
+        leafAnchor.flag = depth == 0 && cfe.setFlagOffset >= 0 ? fieldAddr + static_cast<uintptr_t>(cfe.setFlagOffset) : objectFlag;
         if (slots <= 0) continue;
 
         // Path to THIS container (cfe.name is already a direct-struct-dotted name).
@@ -3417,14 +3471,15 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                         const std::string empty, type = "StructProperty";
                         const std::string wholePath = containerPath + sides[s].tag;
                         visit(ContainerLeaf{ wholePath, e, 0, slotBase, empty, elemBase, type, sides[s].wholeSize, 0xFF,
-                                             cfe.kind, leafAnchor, depth + 1, inOptional });
+                                             cfe.kind, leafAnchor, depth + 1 });
                         continue;
                     }
+                    std::vector<uintptr_t> flags;
                     EmitStructDirectLeaves(sides[s].structAddr, elemBase, sidePath, e,
                                            sides[s].structAddr, elemBase, "", cfe.kind,
-                                           leafAnchor, depth + 1, 0, visit, inOptional, lim.wholeStructs);
+                                           leafAnchor, depth + 1, 0, visit, flags, lim.wholeStructs);
                     WalkContainerLeaves(elemBase, sides[s].structAddr,
-                                        sidePath + "[" + std::to_string(e) + "]", depth + 1, lim, visit, visited, inOptional);
+                                        sidePath + "[" + std::to_string(e) + "]", depth + 1, lim, visit, visited, leafAnchor.flag);
                 } else if (s == 0 && cfe.kind != ContainerKind::Map
                            && IsScalarLeafType(cfe.innerType)) {
                     // Leaf-container element (TArray<int> / TSet<int>): the element
@@ -3435,7 +3490,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     const std::string empty;
                     ContainerLeaf lf{ containerPath, e, 0, slotBase, empty,
                                       slotBase, cfe.innerType, 0 /*caller resolves size*/, 0xFF,
-                                      cfe.kind, leafAnchor, depth + 1, inOptional };
+                                      cfe.kind, leafAnchor, depth + 1 };
                     visit(lf);
                 }
             }
@@ -3457,7 +3512,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     ContainerLeaf lf{ vpath, e, 0, slotBase, empty,
                                       slotBase + cfe.valueOffset, cfe.valueLeafType,
                                       0 /*caller resolves size*/, 0xFF, cfe.kind,
-                                      leafAnchor, depth + 1, inOptional };
+                                      leafAnchor, depth + 1 };
                     visit(lf);
                 }
                 if (cfe.keyStruct == 0 && IsScalarLeafType(cfe.keyLeafType)) {
@@ -3466,7 +3521,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     ContainerLeaf lf{ kpath, e, 0, slotBase, empty,
                                       slotBase /*key at pair+0*/, cfe.keyLeafType,
                                       0 /*caller resolves size*/, 0xFF, cfe.kind,
-                                      leafAnchor, depth + 1, inOptional };
+                                      leafAnchor, depth + 1 };
                     visit(lf);
                 }
             }
@@ -8108,6 +8163,10 @@ ValueScanResult ScanForValue(
         // [A2-TOPTIONAL-VALUESCAN] ...or, for an INTRUSIVE optional (no flag byte), the wrapped type's unset sentinel,
         // tested on the value bytes before they are read as a value. None = no sentinel gate.
         Ubel::OptionalUnsetSentinel optionalSentinel = Ubel::OptionalUnsetSentinel::None;
+        // The bIsSet bytes of the struct optionals the field (or its container) is a member of, from the object, and
+        // those of the optionals a StructArrayInner value is a member of below its element, from the value.
+        std::vector<int32_t> objectFlags;
+        std::vector<int32_t> valueFlags;
         std::string   elemTypeName;       // Inner/elem/key/value type name (e.g. "IntProperty")
         // Vector scans only: the REFLECTED width of the value this ScanField
         // reads — 12 (3xfloat) or 24 (3xdouble LWC). Sourced from the property
@@ -8269,7 +8328,8 @@ ValueScanResult ScanForValue(
                                        int32_t   elemRelOffset,
                                        const std::string& namePrefix,
                                        std::vector<ScanField>& out,
-                                       int depth, bool pastFirst) -> void {
+                                       int depth, bool pastFirst,
+                                       const std::vector<int32_t>& flags) -> void {   // from the element
         constexpr int kMaxStructDepth = 4;   // direct-struct nesting inside the element
         if (depth > kMaxStructDepth || !innerStructAddr) return;
         const ClassInfo& ci = Ubel::WalkClassEx(innerStructAddr);
@@ -8278,32 +8338,32 @@ ValueScanResult ScanForValue(
             const bool past = pastFirst || pl.Past();
             if (past && pastCount >= kMaxPastFirst) { fieldCapHit = true; continue; }
             if (pl.count > Ubel::kMaxFixedPlaces) longArray = true;
-            const bool accepted = ContainerInnerAccepted(f.TypeName, f.structType, acceptedTypes, acceptedStructNames)
-                && (acceptedStructNames.empty() || Radar::IsSupportedVectorWidth(f.Size));
+            const HeldValue h = HeldBy(f);
+            std::vector<int32_t> under = flags;
+            if (h.flag >= 0) under.push_back(elemRelOffset + pl.offset + h.flag);
+            const bool accepted = ContainerInnerAccepted(*h.type, *h.structName, acceptedTypes, acceptedStructNames)
+                && (acceptedStructNames.empty() || Radar::IsSupportedVectorWidth(h.size));
             if (accepted) {
                 ScanField sf;
                 sf.offset           = arrayFieldOffset;        // TArray header within the object
-                sf.size             = f.Size;
+                sf.size             = h.size;
                 sf.name             = namePrefix + "." + pl.Name();
-                sf.typeName         = f.TypeName;
-                sf.boolFieldMask    = f.boolFieldMask;
+                sf.typeName         = *h.type;
+                sf.boolFieldMask    = h.boolMask;
                 sf.container        = ScanContainer::StructArrayInner;
                 sf.elemStride       = elemStride;
                 sf.structInnerOffset = elemRelOffset + pl.offset;
-                sf.elemTypeName     = f.TypeName;              // descriptor type + multiResolve
-                sf.vectorWidth      = acceptedStructNames.empty() ? 0 : f.Size;
+                sf.elemTypeName     = *h.type;                 // descriptor type + multiResolve
+                sf.vectorWidth      = acceptedStructNames.empty() ? 0 : h.size;
+                for (const int32_t at : under) sf.valueFlags.push_back(at - sf.structInnerOffset);
                 out.push_back(std::move(sf));
                 if (past) ++pastCount;
                 continue;
             }
             // Direct sub-struct: recurse, accumulating the element-relative offset.
-            if (f.TypeName == "StructProperty" && f.Address) {
-                uintptr_t nested = 0;
-                if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
-                    self(self, nested, arrayFieldOffset, elemStride,
-                         elemRelOffset + pl.offset, namePrefix + "." + pl.Name(), out, depth + 1, past);
-                }
-            }
+            if (h.structAddr)
+                self(self, h.structAddr, arrayFieldOffset, elemStride,
+                     elemRelOffset + pl.offset, namePrefix + "." + pl.Name(), out, depth + 1, past, under);
         }
     };
 
@@ -8327,7 +8387,8 @@ ValueScanResult ScanForValue(
                             const std::string& namePrefix,
                             std::vector<ScanField>& out,
                             std::unordered_set<uintptr_t>& visited,
-                            int depth, bool pastFirst) -> void {
+                            int depth, bool pastFirst,
+                            const std::vector<int32_t>& flags) -> void {   // from the object
         constexpr int kMaxDepth = 4;
         if (depth > kMaxDepth) return;
         if (!pastFirst && out.size() - pastCount >= kMaxScanFieldsPerClass) { fieldCapHit = true; return; }
@@ -8453,7 +8514,7 @@ ValueScanResult ScanForValue(
                         // display time → "SaveSlotList[3].GP" (FieldDisplayName).
                         collectStructArrayInner(collectStructArrayInner, innerStruct,
                                                 baseOffset + pl.offset, stride,
-                                                /*elemRelOffset*/ 0, arrName + "[]", out, /*depth*/ 0, past);
+                                                /*elemRelOffset*/ 0, arrName + "[]", out, /*depth*/ 0, past, {});
                         return;
                     }
                 }
@@ -8614,21 +8675,20 @@ ValueScanResult ScanForValue(
             // StructProperty: resolve the inner UScriptStruct via
             // FStructProperty::Struct (FField + FSTRUCTPROP_STRUCT) and
             // recurse with the cumulative offset + dotted name prefix.
-            // TOptional<T> whose value directly matches the DataType
-            // (TOptional<int>/<float>/<FVector>/<FString>) is scanned via the
-            // dedicated OptionalProperty branch above; drilling INTO an
-            // optional's wrapped struct for nested leaves is intentionally not
-            // recursed here.
+            // A TOptional<T> whose value directly matches the DataType
+            // (TOptional<int>/<float>/<FVector>/<FString>) was taken by the
+            // OptionalProperty branch above. The struct any other one wraps is
+            // gone into as a plain one is, with its bIsSet put to every field below.
             //
             // A vector scan goes in as well: a struct that is a vector was taken above, and one that holds a vector
             // (ReplicatedMovement.Location) has it as a member. [VECTOR-IN-STRUCT-NOT-SCANNED-2026-12-23]
-            if (f.TypeName == "StructProperty" && f.Address) {
-                uintptr_t nested = 0;
-                if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
-                    std::string childPrefix = namePrefix.empty()
-                        ? pl.Name() : (namePrefix + "." + pl.Name());
-                    self(self, nested, baseOffset + pl.offset, childPrefix, out, visited, depth + 1, past);
-                }
+            const HeldValue h = HeldBy(f);
+            if (h.structAddr) {
+                std::vector<int32_t> under = flags;
+                if (h.flag >= 0) under.push_back(baseOffset + pl.offset + h.flag);
+                std::string childPrefix = namePrefix.empty()
+                    ? pl.Name() : (namePrefix + "." + pl.Name());
+                self(self, h.structAddr, baseOffset + pl.offset, childPrefix, out, visited, depth + 1, past, under);
             }
         };
         for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
@@ -8642,6 +8702,8 @@ ValueScanResult ScanForValue(
             const size_t had = out.size(), hadPast = pastCount;
             emitPlace(pl, *pl.field, past);
             if (past) pastCount = hadPast + (out.size() - had);   // those a struct below counted are among them
+            // One a struct below emitted has its own already, these among them.
+            for (size_t i = had; i < out.size(); ++i) if (out[i].objectFlags.empty()) out[i].objectFlags = flags;
         }
     };
 
@@ -8670,7 +8732,7 @@ ValueScanResult ScanForValue(
         longArray = false;
         pastCount = 0;
         expandFields(expandFields, classAddr, /*baseOffset=*/0,
-                     /*namePrefix=*/"", sci.fields, visited, /*depth=*/0, /*pastFirst=*/false);
+                     /*namePrefix=*/"", sci.fields, visited, /*depth=*/0, /*pastFirst=*/false, {});
         // Never truncate silently. A missing leaf is indistinguishable from a
         // value that is not there -- the scan simply reports no match.
         sci.fieldCapHit = fieldCapHit;
@@ -8700,6 +8762,7 @@ ValueScanResult ScanForValue(
                 int32_t end = f.offset + kLeaf;
                 if (f.optionalFlagOffset >= 0)
                     end = std::max(end, f.offset + f.optionalFlagOffset + 1);
+                for (const int32_t at : f.objectFlags) end = std::max(end, at + 1);
                 if (first) { lo = f.offset; hi = end; first = false; }
                 else { if (f.offset < lo) lo = f.offset; if (end > hi) hi = end; }
                 ++n;
@@ -8948,6 +9011,8 @@ ValueScanResult ScanForValue(
             // it re-reads by absolute address, and a reset optional's bytes are still its old value.
             d.optionalFlagOffset = sf.optionalFlagOffset;
             d.optionalSentinel   = static_cast<int8_t>(sf.optionalSentinel);
+            d.objectFlags        = sf.objectFlags;
+            d.valueFlags         = sf.valueFlags;
 
             DefKey dk{ cls, sf.offset };
             auto dit = definingNameCache.find(dk);
@@ -9061,7 +9126,7 @@ ValueScanResult ScanForValue(
         // candidate if the value matches. A vector is a leaf of its own there (WalkLeafLimits::wholeStructs).
         auto ensureDeepDescriptor = [&](const std::string& displayName,
                                         const std::string& fieldType,
-                                        uint8_t boolMask, int32_t vectorWidth = 0) -> uint32_t {
+                                        const ContainerLeaf& lf, int32_t vectorWidth = 0) -> uint32_t {
             std::string key = sci->className; key += '\x01'; key += displayName;
             auto it = deepDescriptors.find(key);
             if (it != deepDescriptors.end()) return it->second;
@@ -9071,12 +9136,14 @@ ValueScanResult ScanForValue(
             d.fieldName         = displayName;   // fully-substituted path, no "[]" placeholder
             d.fieldType         = fieldType;
             d.fieldOffset       = 0;             // deep leaf: object-relative offset not meaningful
-            d.boolFieldMask     = boolMask;      // NOT 0xFF: a packed bool shares its byte
+            d.boolFieldMask     = lf.boolMask;      // NOT 0xFF: a packed bool shares its byte
                                                  // with up to 7 siblings, so a hardcoded
                                                  // whole-byte mask compares all of them.
                                                  // Struct-sided Set/Map leaves reach
                                                  // this too.
             d.vectorWidth       = vectorWidth;
+            if (lf.setFlags) d.valueFlags = FlagsFrom(*lf.setFlags, lf.leafAddr);
+            if (lf.anchor.flag) d.objectFlags = FlagsFrom({ lf.anchor.flag }, obj);
             uint32_t idx = static_cast<uint32_t>(tr.descriptors.size());
             tr.descriptors.push_back(std::move(d));
             deepDescriptors.emplace(std::move(key), idx);
@@ -9097,8 +9164,7 @@ ValueScanResult ScanForValue(
             // "does the STATIC INDEX reach this leaf", which is only meaningful if
             // that index was built completely. A class truncated at the cap falls
             // through to emitting rather than trusting coverage it may not have.
-            // `!lf.inOptional`: that index does not go into a struct optional.
-            if (!sci->fieldCapHit && !lf.inOptional
+            if (!sci->fieldCapHit
                 && DeepLeafCoveredByStaticScanIndex(lf.depth, lf.kind, lf.leafName.empty())) return;
             // A vector scan is for the whole structs alone, each read at its own width.
             if (isVector && (lf.leafType != "StructProperty" || !Radar::IsSupportedVectorWidth(lf.leafSize))) return;
@@ -9118,13 +9184,13 @@ ValueScanResult ScanForValue(
                 if (!Radar::CompareVectorPredicate(st, cur, targetVec, targetVec2Ptr, roundMode)) return;
                 uint8_t canon[Radar::VECTOR_CANON_BYTES];
                 Radar::StoreVectorCanonical(cur, canon);
-                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask, lf.leafSize), -1, /*containerNum=*/-1, canon, sizeof(canon), nullptr);
+                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf, lf.leafSize), -1, /*containerNum=*/-1, canon, sizeof(canon), nullptr);
             } else if (isString) {
                 if (!typeOk) return;
                 std::string readStr;
                 if (!ReadScanString(lf.leafType, lf.leafAddr, readStr)) return;
                 if (!Radar::CompareStringPredicate(st, readStr, targetString, caseSensitive)) return;
-                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask), -1, /*containerNum=*/-1, nullptr, 0, &readStr);
+                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf), -1, /*containerNum=*/-1, nullptr, 0, &readStr);
             } else if (isMulti) {
                 Radar::DataType mdt = dt;
                 const Radar::NumericTargetSet::Entry* mtgt = nullptr; const uint8_t* mtgt2 = nullptr;
@@ -9132,18 +9198,24 @@ ValueScanResult ScanForValue(
                 size_t sz = Radar::SizeOf(mdt);
                 if (!Macht::ReadBytesSafe(lf.leafAddr, readBuf, sz)) return;
                 if (!Radar::ComparePredicate(mdt, st, readBuf, mtgt, mtgt2, roundMode)) return;
-                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask), -1, /*containerNum=*/-1, readBuf, sz, nullptr);
+                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf), -1, /*containerNum=*/-1, readBuf, sz, nullptr);
             } else {
                 if (!typeOk) return;
                 if (!Macht::ReadBytesSafe(lf.leafAddr, readBuf, dtSize)) return;
                 boolBit(readBuf, lf.boolMask);
                 if (!Radar::ComparePredicate(dt, st, readBuf, targetBytes, target2Bytes, roundMode)) return;
-                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask), -1, /*containerNum=*/-1, readBuf, dtSize, nullptr);
+                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf), -1, /*containerNum=*/-1, readBuf, dtSize, nullptr);
             }
         };
 
         for (auto& sf : sci->fields) {
             if (static_cast<int32_t>(tr.candidates.size()) >= maxResults) break;
+            bool there = true;   // every optional it is in is set
+            for (const int32_t at : sf.objectFlags) {
+                uint8_t isSet = 0;
+                if (!readBody(at, &isSet, 1) || isSet == 0) { there = false; break; }
+            }
+            if (!there) continue;
 
             // TArray<T> path. Read the TArray header (Data,
             // Num, Max), defensively validate, then iterate elements
@@ -9234,10 +9306,10 @@ ValueScanResult ScanForValue(
                             return;
                         }
                     }
-                    scanElement(sf,
-                        arrayDataPtr + static_cast<uintptr_t>(idx) * sf.elemStride
-                                     + static_cast<uintptr_t>(sf.structInnerOffset),
-                        idx, /*containerNum=*/arrayNum);
+                    const uintptr_t valueAt = arrayDataPtr + static_cast<uintptr_t>(idx) * sf.elemStride
+                                                           + static_cast<uintptr_t>(sf.structInnerOffset);
+                    if (!AllFlagsSet(sf.valueFlags, valueAt)) continue;
+                    scanElement(sf, valueAt, idx, /*containerNum=*/arrayNum);
                 }
                 continue;
             }
@@ -9758,6 +9830,9 @@ ValueScanStats RefineCandidates(
         // the shared descriptor pool the candidate indexes into.
         const Radar::FieldDescriptor& desc = descriptors[c.descriptorIdx];
 
+        // Before the container is read: one an optional let go keeps its old header.
+        if (!AllFlagsSet(desc.objectFlags, instances[c.instanceIdx].instanceAddr)) continue;
+
         // Re-anchor BEFORE any read of c.addr — every branch below reads it, and a
         // container element's stored address can be stale in a way that still reads
         // cleanly (see Radar::RefineContainerAnchor). `Unknown` (deep / group /
@@ -9801,6 +9876,7 @@ ValueScanStats RefineCandidates(
         // an Unchanged (or Exact-the-stale-value) refine would keep a reset optional forever. Every non-optional
         // candidate has -1 / 0 here and falls straight through; that gate emits only Direct anchors, so c.addr IS the
         // value address, and a group session leaves these at their defaults.
+        if (!AllFlagsSet(desc.valueFlags, c.addr)) continue;
         if (desc.optionalFlagOffset >= 0) {
             uint8_t isSet = 0;
             if (!Macht::ReadSafe(c.addr + static_cast<uintptr_t>(desc.optionalFlagOffset), isSet)
@@ -10101,7 +10177,7 @@ bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
 static constexpr int kMaxStructLeafFields = 512;   // per object, defensive
 
 // Capture the inner numeric leaves of the object's PLAIN (non-container)
-// StructProperty members — the case neither the scalar picks loop (numeric leaves
+// StructProperty members, and what its optionals hold while they are set — the case neither the scalar picks loop (numeric leaves
 // only) nor CaptureStructArrays (containers only) covers. This is where GAS
 // FGameplayAttributeData.BaseValue/CurrentValue (the #1 hack target) live, plus
 // FVector/FRotator components (Location/Rotation). Reuses EmitStructDirectLeaves (the
@@ -10123,22 +10199,12 @@ void CaptureDirectStructFields(uintptr_t obj, uintptr_t cls,
     for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
         const FieldInfo& f = *pl.field;
         if ((pl.Past() ? addedPast : added) >= kMaxStructLeafFields) continue;
-        if (f.TypeName != "StructProperty" || !f.Address) continue;
-        uintptr_t nested = 0;
-        if (!Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) || !nested) continue;
-
-        EmitStructDirectLeaves(nested, obj + pl.offset, /*arrayPath*/ "", /*elemIndex*/ 0,
-                               /*elemStructAddr*/ 0, /*elemBaseAddr*/ 0, /*namePrefix*/ pl.Name(),
-                               // Not a container at all. These leaves are depth 0, so the
-                               // coverage predicate short-circuits before it reads this --
-                               // but Direct is the honest label, not an arbitrary sentinel.
-                               ContainerKind::Direct,
-                               // No container here either, so there is nothing to re-anchor
-                               // against. `Direct` rather than a default, so `Unknown` keeps
-                               // meaning "a hop dropped the stamp".
-                               Radar::MakeDirectLeafAnchor(),
-                               /*depth*/ 0, /*structDepth*/ 0,
-            [&](const ContainerLeaf& lf) {
+        const HeldValue h = HeldBy(f);
+        if (h.flag < 0 && !h.structAddr) continue;   // a plain value: the caller's
+        std::vector<uintptr_t> flags;
+        const FlagScope scope(flags, h, obj + pl.offset);
+        if (!scope.Open()) continue;
+        const ContainerLeafVisitor visit = [&](const ContainerLeaf& lf) {
                 int& count = lf.pastFirst || pl.Past() ? addedPast : added;
                 if (count >= kMaxStructLeafFields) return;
                 Radar::DataType ldt;
@@ -10158,7 +10224,17 @@ void CaptureDirectStructFields(uintptr_t obj, uintptr_t cls,
                 sf.hex    = SnapshotBytesToHex(buf, sz);
                 out.push_back(std::move(sf));
                 ++count;
-            });
+            };
+        const std::string name = pl.Name(), noPath;
+        // Not a container at all: depth 0, so the coverage predicate short-circuits before it reads the kind, and there
+        // is nothing to re-anchor against. `Direct` and not a default, so `Unknown` keeps meaning "a hop dropped it".
+        if (h.structAddr)
+            EmitStructDirectLeaves(h.structAddr, obj + pl.offset, noPath, /*elemIndex*/ 0, /*elemStructAddr*/ 0,
+                                   /*elemBaseAddr*/ 0, name, ContainerKind::Direct, Radar::MakeDirectLeafAnchor(),
+                                   /*depth*/ 0, /*structDepth*/ 0, visit, flags);
+        else
+            visit(ContainerLeaf{ noPath, 0, 0, 0, name, obj + pl.offset, *h.type, h.size, h.boolMask,
+                                 ContainerKind::Direct, Radar::MakeDirectLeafAnchor(), 0 });
     }
 }
 } // namespace
@@ -10182,6 +10258,7 @@ struct GroupLeafMeta {
     uint8_t     boolMask     = 0xFF;
     bool        isNativeC    = false;  // raw-hole leaf (unmanaged, non-UPROPERTY)
     std::string guessedType;           // interpreted width label (e.g. "Int32"); "" for reflected
+    std::vector<int32_t> valueFlags;   // as Radar::FieldDescriptor::valueFlags
     // Relayed verbatim to GroupSlotMatch so refine can re-anchor a
     // container element. Defaults to Unknown/-1, which the rule refuses to act on.
     Radar::LeafAnchor anchor;
@@ -10218,6 +10295,7 @@ std::string GroupDescInternKey(const std::string& className, const GroupLeafMeta
     std::string key = className; key += '|'; key += meta.fieldName;
     key += '|'; key += std::to_string(meta.offset);
     key += '|'; key += meta.fieldType;
+    for (const int32_t at : meta.valueFlags) { key += '|'; key += std::to_string(at); }
     return key;
 }
 
@@ -10274,7 +10352,7 @@ void CollectGroupLeaves(uintptr_t obj, const std::string& ownerClassName,
                         std::vector<uintptr_t>& visited,
                         std::vector<Orden::Leaf>& leaves,
                         std::vector<GroupLeafMeta>& metas, size_t leafCap,
-                        size_t& pastCount, bool pastFirst = false) {
+                        size_t& pastCount, std::vector<uintptr_t>& flags, bool pastFirst = false) {
     constexpr int kMaxGroupDepth = 4;
     if (depth > kMaxGroupDepth || !structAddr) return;
     // The places past a fixed array's first value have a limit of their own, so they take no other leaf's room.
@@ -10288,8 +10366,11 @@ void CollectGroupLeaves(uintptr_t obj, const std::string& ownerClassName,
         const bool past = pastFirst || pl.Past();
         if (past && pastCount >= kMaxGroupPastFirst) continue;
         if (!past && leaves.size() - pastCount >= leafCap) break;
+        const HeldValue h = HeldBy(f);
+        const FlagScope scope(flags, h, obj + baseOffset + pl.offset);
+        if (!scope.Open()) continue;
         Radar::DataType dt;
-        if (GroupNumericLeafType(f.TypeName, wantByte, dt)) {
+        if (GroupNumericLeafType(*h.type, wantByte, dt)) {
             const size_t sz = Radar::SizeOf(dt);
             uint8_t buf[8] = {};
             if (!Macht::ReadBytesSafe(obj + baseOffset + pl.offset, buf, sz)) continue;
@@ -10304,23 +10385,21 @@ void CollectGroupLeaves(uintptr_t obj, const std::string& ownerClassName,
             if (past) ++pastCount;
             GroupLeafMeta m;
             m.fieldName     = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
-            m.fieldType     = f.TypeName;
+            m.fieldType     = *h.type;
             m.definingClass = ci.Name;
             m.offset        = baseOffset + pl.offset;
             m.elementIndex  = -1;
             m.leafAddr      = obj + baseOffset + pl.offset;   // direct: absolute = obj + offset
             m.ownerAddr     = obj;                            // the object directly holding this leaf
             m.ownerClass    = ownerClassName;                 // class of obj (constant across this walk)
-            m.boolMask      = f.boolFieldMask;
+            m.boolMask      = h.boolMask;
+            m.valueFlags    = FlagsFrom(flags, m.leafAddr);
             m.anchor        = Radar::MakeDirectLeafAnchor();   // not a container element
             metas.push_back(std::move(m));
-        } else if (f.TypeName == "StructProperty" && f.Address) {
-            uintptr_t nested = 0;
-            if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
-                CollectGroupLeaves(obj, ownerClassName, nested, baseOffset + pl.offset,
-                                   namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name()),
-                                   wantByte, depth + 1, visited, leaves, metas, leafCap, pastCount, past);
-            }
+        } else if (h.structAddr) {
+            CollectGroupLeaves(obj, ownerClassName, h.structAddr, baseOffset + pl.offset,
+                               namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name()),
+                               wantByte, depth + 1, visited, leaves, metas, leafCap, pastCount, flags, past);
         }
     }
     visited.pop_back();
@@ -10402,8 +10481,9 @@ void AppendOwnedSubObjectLeaves(uintptr_t actor, bool wantByte,
                 // Each cross-object leaf is OWNED by this sub-object, so its Pivot
                 // handoff class is the sub-object's class, not the actor's.
                 std::string childClassName = Ubel::GetName(childCls);
+                std::vector<uintptr_t> flags;
                 CollectGroupLeaves(child, childClassName, childCls, 0, prefix, wantByte, 0,
-                                   subVisited, leaves, metas, leafCap, pastCount);
+                                   subVisited, leaves, metas, leafCap, pastCount, flags);
                 frontier.push_back({child, prefix, cur.depth + 1});   // expand one more level
                 return false;  // keep enumerating this parent's other owned children
             });
@@ -10777,6 +10857,7 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
         d.boolFieldMask     = meta.boolMask;
         d.isNativeC         = meta.isNativeC;     // the native-C badge flows via the descriptor
         d.guessedType       = meta.guessedType;
+        d.valueFlags        = meta.valueFlags;
         uint32_t idx = static_cast<uint32_t>(result.descriptors.size());
         result.descriptors.push_back(std::move(d));
         descIntern.emplace(std::move(key), idx);
@@ -10859,6 +10940,7 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
         m.ownerClass    = curClassName;   // ...so the Pivot handoff uses its class
         m.boolMask      = lf.boolMask;
         m.anchor        = lf.anchor;      // the container this element lives in
+        if (lf.setFlags) m.valueFlags = FlagsFrom(*lf.setFlags, lf.leafAddr);
         blk.metas.push_back(std::move(m));
     };
 
@@ -10902,7 +10984,8 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
         // --- Object block: the object's direct + struct-nested numeric leaves. ---
         leaves.clear(); metas.clear(); visited.clear();
         size_t pastCount = 0;
-        CollectGroupLeaves(obj, className, cls, 0, "", wantByte, 0, visited, leaves, metas, kLeafCap, pastCount);
+        std::vector<uintptr_t> flags;
+        CollectGroupLeaves(obj, className, cls, 0, "", wantByte, 0, visited, leaves, metas, kLeafCap, pastCount, flags);
         // Cross-object (opt-in): also fold in the numeric leaves of the sub-objects
         // this actor OWNS (components + GAS AttributeSets), so a group whose values
         // span {actor, components, attribute sets} matches as one block.
@@ -11090,6 +11173,9 @@ ValueScanStats RefineGroupCandidates(
                 }
 
                 uint8_t buf[8] = {};
+                // An optional it is in that was reset: its bytes are still the old value.
+                if ((sm.anchor.flag && !FlagSet(sm.anchor.flag))
+                    || !AllFlagsSet(descriptors[sm.descriptorIdx].valueFlags, sm.leafAddr)) { ++dRead; continue; }
                 if (!Macht::ReadBytesSafe(sm.leafAddr, buf, sz)) { ++dRead; continue; }
                 // [W2-ORDEN-FINDENTRY] Two shapes, as in the single-value refine: a prev-value
                 // refine compares against the stored bytes, a targeted one against a target
