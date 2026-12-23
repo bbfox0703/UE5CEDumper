@@ -51,6 +51,7 @@ static std::string Elements(const std::vector<LiveFieldValue::ArrayElement>& lis
     });
     return out;
 }
+static std::string Fields(const std::vector<LiveFieldValue>& list);
 static std::string Field(const LiveFieldValue& f) {
     Line l;
     char off[32];
@@ -71,6 +72,8 @@ static std::string Field(const LiveFieldValue& f) {
     l.Ptr("structAt", f.structDataAddr); l.Ptr("structClass", f.structClassAddr); l.Str("struct", f.structTypeName);
     l.Int("enum", f.enumValue); l.Str("enumName", f.enumName); l.Ptr("enumAt", f.enumAddr); l.Str("str", f.strValue);
     l.Yes("guessed", f.guessed); l.Yes("synthetic", f.synthetic);
+    l.Int("of", f.fixedCount, 1);
+    if (!f.fixedElements.empty()) l.s += "\n  {\n" + Fields(f.fixedElements) + "\n  }";
     Each(l.s, "entry", f.enumEntries, [](Line& e, const LiveFieldValue::EnumEntry& v) { e.s += " " + v.name + "=" + std::to_string(v.value); });
     Each(l.s, "elemEntry", f.arrayEnumEntries, [](Line& e, const LiveFieldValue::EnumEntry& v) { e.s += " " + v.name + "=" + std::to_string(v.value); });
     l.s += Elements(f.arrayElements);
@@ -830,6 +833,34 @@ static void Objects() {
         const uintptr_t cls = Class("BP_Thing_C", 0x40, { Prop("IntProperty", "New", 0x38, 4) }, base);
         const uintptr_t o = Obj(cls, "Thing", g_hero);
         Put(o + 0x30, 3); Put(o + 0x38, 4);
+        return Whole(WalkInstance(o));
+    });
+    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] A property of a fixed number of values: one row, which holds one for each.
+    const auto shelf = [&] {
+        const auto many = [](uintptr_t prop, int32_t n) { Put<int32_t>(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, n); return prop; };
+        const uintptr_t kit = Struct("Kit", 8, 4, { Prop("IntProperty", "A", 0, 4), many(Prop("ByteProperty", "B", 4, 1), 4) });
+        const uintptr_t o = Obj(Class("BP_Shelf_C", 0xC0, {
+            many(Prop("IntProperty", "Stats", 0x30, 4), 3), many(Prop("StructProperty", "Kits", 0x40, 8, kit), 2), many(Prop("ObjectProperty", "Slots", 0x50, 8), 2),
+            many(Prop("ArrayProperty", "Bags", 0x60, 16, Prop("IntProperty", "Bags", 0, 4)), 2), many(Prop("StrProperty", "Names", 0x80, 16), 2),
+            Prop("ArrayProperty", "Lines", 0xA0, 16, Prop("StructProperty", "Lines", 0, 8, kit)), Prop("IntProperty", "Last", 0xB0, 4) }), "Shelf");
+        for (int i = 0; i < 3; ++i) Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i) * 4, 10 * (i + 1));
+        Put<int32_t>(o + 0x48, 77); B(o)[0x4E] = 9;
+        Put(o + 0x58, g_hero);
+        const uintptr_t bag = Data(8), line = Data(8);
+        Put<int32_t>(bag, 5); Put<int32_t>(bag + 4, 6); Head(o + 0x70, bag, 2, 2);
+        B(line)[6] = 3; Head(o + 0xA0, line, 1, 1);
+        Wide(o + 0x90, L"Two");
+        Put<int32_t>(o + 0xB0, 99);
+        return o;
+    };
+    Row("fixed.every", FU, [&] { return Whole(WalkInstance(shelf())); });
+    Row("fixed.limit", F, [&] { const uintptr_t o = shelf(); return Whole(WalkInstance(o, 0, 2)) + "\n" + Whole(WalkInstance(o, 0, 1)) + "\n" + Whole(WalkInstance(o, 0, 0)); });
+    Row("fixed.guess", F, [&] { return Whole(WalkInstance(shelf(), 0, 64, 2, true)); });   // none of them is a gap
+    Row("fixed.raw", F, [&] { const uintptr_t o = shelf(); return Whole(WalkInstance(o + 0x48, WalkInstance(o).fields.at(1).structClassAddr)); });
+    Row("fixed.half-gone", F, [&] {
+        const uintptr_t p = Prop("IntProperty", "Stats", 0x30, 4), cls = Class("BP_Row_C", 0x40, { p }), o = Edge(0, 0x38, "Row");
+        Put<int32_t>(p + DynOff::FPROPERTY_ELEMSIZE - 4, 4);
+        Put(o + Grimoire::OFF_UOBJECT_CLASS, cls); Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, FName("Row"));
         return Whole(WalkInstance(o));
     });
     Row("object.fieldless", FU, [] { return Whole(WalkInstance(Obj(Class("BP_Thing_C", 0x40), "Thing"))); });

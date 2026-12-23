@@ -42,6 +42,27 @@ struct Vault {
 static uintptr_t Leaf(const Kind& k, const char* name, int32_t off, uintptr_t meta) { return P(k.prop, name, off, k.size, meta); }
 
 // `where`: which of the places, in this order; empty means all.
+static uintptr_t Many(uintptr_t prop, int32_t count) {
+    Put<int32_t>(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, count);
+    return prop;
+}
+// An object with a fixed number of each kind of thing: 4242 and the hero are never in the first of them.
+static uintptr_t Shelf(int slot = 20) {
+    const auto number = [](const char* n, int32_t at) { return P("IntProperty", n, at, 4); };
+    const uintptr_t kit = Struct("Kit", 16, 8, { number("Count", 0), P("ObjectProperty", "Owner", 8, 8) });
+    const uintptr_t line = Struct("Line", 12, 4, { Many(number("Vals", 0), 3) });
+    const uintptr_t o = Obj(Class("BP_Shelf_C", 0xE0, {
+        Many(number("Stats", 0x30), 4), Many(P("StructProperty", "Kits", 0x40, 16, kit), 3), Many(P("ObjectProperty", "Slots", 0x70, 8), 3),
+        Many(P("ArrayProperty", "Bags", 0x88, 16, number("Bags", 0)), 2), P("ArrayProperty", "Lines", 0xA8, 16, P("StructProperty", "Lines", 0, 12, line)),
+        Many(P("ArrayProperty", "Boxes", 0xB8, 16, P("ObjectProperty", "Boxes", 0, 8)), 2), number("Last", 0xD8) }), "Shelf");
+    const uintptr_t bag = Data(12), lines = Data(24), box = Data(24);
+    for (const uintptr_t at : { o + 0x38, o + 0x60, bag + 4, lines + 20, o + 0xD8 }) Put<int32_t>(at, 4242);
+    for (const uintptr_t at : { o + 0x58, o + 0x78, box + 16 }) Put(at, g_hero);
+    Head(o + 0x98, bag, 3, 3); Head(o + 0xA8, lines, 2, 2); Head(o + 0xC8, box, 3, 3);
+    Slot(slot, o, 0);
+    return o;
+}
+
 static Vault Keep(const Kind& k, const std::string& where = {}, const char* name = "BP_Vault_C", int slot = 20) {
     Vault v;
     v.cls = Class(name, 0x800);
@@ -237,13 +258,46 @@ static void Values() {
             Search q; q.dt = DataType::FVector; q.text = "1,2,3"; q.deep = deep;
             return Found(q);
         });
-    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] A member of a fixed number of values: a search looks at the first.
+    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] A member of a fixed number of values: each is looked at.
     Row("values.fixed-array", FU, [] {
-        const uintptr_t p = P("IntProperty", "Stats", 0x30, 4), cls = Class("BP_Row_C", 0x40, { p }), obj = Obj(cls, "Row");
-        Put<int32_t>(p + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, 4);
+        const uintptr_t p = Many(P("IntProperty", "Stats", 0x30, 4), 4), cls = Class("BP_Row_C", 0x40, { p }), obj = Obj(cls, "Row");
         Put<int32_t>(obj + 0x30, 4242); Put<int32_t>(obj + 0x38, 4242);
         Slot(20, obj, 0);
         Search q; q.text = "4242"; q.deep = true; q.native = true;
+        return Found(q);
+    });
+    for (const bool deep : { false, true })
+        for (const bool batch : { true, false })
+            Row(std::string("values.fixed-array.every") + (deep ? ".deep" : "") + (batch ? "" : ".one-by-one"), F, [&] { Shelf(); Search q; q.text = "4242"; q.deep = deep; q.batch = batch; return Found(q); });
+    Row("values.fixed-array.again", F, [&] {   // each is read again where it is
+        const uintptr_t o = Shelf();
+        Search q; q.text = "4242"; q.deep = true;
+        auto r = Look(q);
+        Put<int32_t>(o + 0x38, 4243); Put<int32_t>(o + 0x60, 4243);
+        q.text = "4243";
+        return Again(r, q);
+    });
+    Row("values.fixed-array.long", F, [] {   // 1024 of one are looked at, 4000 of a class; what comes after is not left out
+        std::string s;
+        for (const int each : { 1024, 1025 }) {
+            std::vector<uintptr_t> props;
+            const int32_t whole = each * 4;
+            for (int i = 0; i < 5; ++i) props.push_back(Many(P("IntProperty", ("Long" + N(i)).c_str(), 0x30 + i * whole, 4), each));
+            props.push_back(P("IntProperty", "Last", 0x30 + 5 * whole, 4));
+            const uintptr_t o = Obj(Class("BP_Long" + N(each) + "_C", 0x40 + 5 * whole, props), "Long", 0, static_cast<size_t>(5 * whole) + 0x80);
+            for (int i = 0; i < 5; ++i) for (const int at : { 1022, 1023, 1024 }) if (at < each) Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i * whole + at * 4), 4242);
+            Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(5 * whole), 4242);
+            Slot(20, o, 0);
+            Search q; q.text = "4242";
+            s += "\n  " + N(each) + ": " + Found(q);
+        }
+        return s;
+    });
+    Row("values.fixed-array.ill-told", F, [] {   // a count the class has no room for is no count
+        const uintptr_t o = Obj(Class("BP_Row_C", 0x40, { Many(P("IntProperty", "Stats", 0x30, 4), 5) }), "Row");
+        for (int i = 0; i < 5; ++i) Put<int32_t>(o + 0x30 + static_cast<uintptr_t>(i) * 4, 4242);
+        Slot(20, o, 0);
+        Search q; q.text = "4242"; q.deep = true;
         return Found(q);
     });
     // A class's fields are looked at up to a number of them, its containers' among them.
@@ -342,6 +396,17 @@ static std::string Taken(const Capture& q = {}) {
 static void Snapshots() {
     blk("SNAPSHOT: what is written down of every object");
     Row("snapshot.everything", FU, [&] { Keep(Int()); return Taken(); });
+    Row("snapshot.fixed-array", FU, [&] { Shelf(); return Taken(); });
+    Row("snapshot.fixed-array.many", F, [&] {   // 512 of an object past the first, in structs and out; the field after them is there
+        const uintptr_t pair = Struct("Pair", 8, 4, { P("IntProperty", "A", 0, 4), P("IntProperty", "B", 4, 4) });
+        const uintptr_t o = Obj(Class("BP_Long_C", 0x3000, { Many(P("IntProperty", "Long", 0x30, 4), 600), Many(P("StructProperty", "Pairs", 0x1000, 8, pair), 600), P("IntProperty", "Last", 0x2FF0, 4) }), "Long", 0, 0x3000);
+        Slot(20, o, 0);
+        const auto r = Aura::CaptureSnapshotChunk(0, 100, true, Capture().scope, Capture().cap, false, false, Aura::NumericFamily::Any);
+        const auto& f = r.objects.at(0).fields;
+        std::string s = N(static_cast<int64_t>(f.size()));
+        for (size_t i = 1; i < f.size(); ++i) if (f[i].name.substr(0, 4) != f[i - 1].name.substr(0, 4)) s += " " + f[i - 1].name + "|" + f[i].name;
+        return s + " " + f.back().name;
+    });
     Row("snapshot.native", FU, [&] { Keep(Int(), "direct hole"); Capture q; q.native = true; q.gameOnly = true; return Taken(q); });
     Row("snapshot.native-only", F, [&] {   // a class that declares nothing
         const uintptr_t cls = Class("BP_Bare_C", 0x40), obj = Obj(cls, "Bare");
@@ -918,6 +983,7 @@ static void References() {
     blk("REFERENCES: who points at an object, and at whom it points");
     Row("references.every", FU, [&] { Holder(); return Pointing(g_hero); });
     Row("references.out.every", FU, [&] { return Pointed(Holder()); });
+    Row("references.fixed-array", FU, [&] { const uintptr_t o = Shelf(); return Pointing(g_hero) + "\n    out: " + Pointed(o); });
     std::vector<std::string> labels;
     Reset(true);
     for (const Tie& t : Ties()) labels.push_back(t.label);
@@ -1030,6 +1096,7 @@ static void Containers() {
             for (const auto& [spot, at] : spots) s += Within(at, 16, 4, 256, spot);
             return s;
         });
+    Row("containers.fixed-array", FU, [] { const uintptr_t o = Shelf(); return Within(Get(o + 0x98) + 4) + Within(Get(o + 0xC8) + 16) + Within(Get(o + 0xA8) + 20); });
     Row("containers.nested", FU, [] {
         const Vault v = Keep(kNumber, "nested");
         const uintptr_t inner = Get(Get(v.obj + 0x30) + 16);
@@ -1204,6 +1271,7 @@ static void Paths() {
         return Way(a, d) + "\n   itself: " + Way(a, a) + "\n   two steps: " + Way(a, d, 2) + "\n   three: " + Way(a, d, 3) + "\n   by default: " + Way(a, d, 0) + "\n   many: " + Way(a, d, 1000)
             + "\n   nobody points there: " + Way(a, g_hero) + "\n   nobody: " + Way(0, a) + "\n   to nobody: " + Way(a, 0);
     });
+    Row("paths.fixed-array", F, [] { const uintptr_t o = Shelf(); std::string s = Way(o, g_hero); Put<uintptr_t>(o + 0x58, 0); s += Way(o, g_hero); Put<uintptr_t>(o + 0x78, 0); return s + Way(o, g_hero); });
     Row("paths.handle", F, [] {   // a shorter way through a handle, and a longer one that is pointers all along
         const uintptr_t a = Knot("A", 20, "wo"), b = Knot("B", 21, "o"), c = Knot("C", 22, "");
         Weak(At30(a, 0), 22, 220);
@@ -1726,6 +1794,17 @@ static void Groups() {
     blk("GROUPS: objects that hold several values at once");
     const std::vector<Wish> three = { { "100", "" }, { "17", "" }, { "12", "" } };
     Row("groups.fields", FU, [&] { Hero(); return Together({ three }); });
+    Row("groups.fixed-array", F, [&] {
+        const uintptr_t o = Shelf();
+        Put<int32_t>(o + 0x3C, 17); Put<int32_t>(o + 0x50, 100);
+        return Together({ { { "17", "" }, { "100", "" } } });
+    });
+    Row("groups.fixed-array.long", F, [&] {   // the many of one leave room for those after it
+        const uintptr_t o = Obj(Class("BP_Long_C", 0x5000, { Many(P("IntProperty", "Long", 0x30, 4), 1024), Many(P("IntProperty", "More", 0x1030, 4), 1024), P("IntProperty", "Last", 0x4FF0, 4) }), "Long", 0, 0x5000);
+        Put<int32_t>(o + 0x30 + 4 * 1023, 17); Put<int32_t>(o + 0x4FF0, 100); Put<int32_t>(o + 0x1034, 18); Put<int32_t>(o + 0x1038, 19);
+        Slot(20, o, 0);
+        return Together({ { { "17", "" }, { "100", "" } } }) + "\n   " + Together({ { { "18", "" }, { "100", "" } } }) + "\n   past the limit: " + Together({ { { "19", "" }, { "100", "" } } });
+    });
     Row("groups.missing-one", F, [&] { Hero(); return Together({ { { "100", "" }, { "18", "" } } }) + "\n   the same value twice: " + Together({ { { "17", "" }, { "17", "" } } }); });
     Row("groups.ill-asked", F, [&] { Hero(); return Together({ { { "17", "" } } }) + "\n   " + Together({ {} }) + "\n   " + Together({ { { "17", "" }, { "", "" } } }) + "\n   " + Together({ { { "17", "" }, { "x", "" } } }); });
     Row("groups.byte", F, [&] {   // one is read when it is asked for

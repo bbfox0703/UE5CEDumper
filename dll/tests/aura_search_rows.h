@@ -903,6 +903,14 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "containers.cancelled",
       R"~~(
     <#1> (0/21, 0 with containers, cut short): nowhere)~~" },
+    { "containers.fixed-array",
+      R"~~(
+    <#1+4> (21/21, 1 with containers):
+        Shelf#20 BP_Shelf_C.Bags[1][1]+0 @152:ArrayProperty<IntProperty> of 3x4 at <#1>
+    <#3+10> (21/21, 1 with containers):
+        Shelf#20 BP_Shelf_C.Boxes[1][2]+0 @200:ArrayProperty<ObjectProperty> of 3x8 at <#3>
+    <#2+14> (21/21, 1 with containers):
+        Shelf#20 BP_Shelf_C.Lines[1]+8 @168:ArrayProperty<StructProperty> of 2x12 at <#2>)~~" },
     { "containers.inside.map-both",
       R"~~(
     <#2+4> (21/21, 1 with containers): nowhere
@@ -1781,6 +1789,21 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       - BP_Sheet_C.Life:IntProperty@48=64000000 at=<Sheet+30> anchor=1 mask=0
       - BP_Sheet_C.Stats.Str:IntProperty@52=11000000 of='Stats' at=<Sheet+34> anchor=1 mask=0
       - BP_Sheet_C.Stats.Dex:FloatProperty@56=00004041 of='Stats' at=<Sheet+38> anchor=1 mask=0)~~" },
+    { "groups.fixed-array",
+      R"~~(1 in 5 objects of 3 classes
+    Shelf#20
+      - BP_Shelf_C.Stats[3]:IntProperty@60=11000000 at=<Shelf+3C> anchor=1 mask=0
+      - BP_Shelf_C.Kits[1].Count:IntProperty@80=64000000 of='Kit' at=<Shelf+50> anchor=1 mask=0)~~" },
+    { "groups.fixed-array.long",
+      R"~~(1 in 5 objects of 3 classes
+    Long#20
+      - BP_Long_C.Long[1023]:IntProperty@4140=11000000 at=<Long+102C> anchor=1 mask=0
+      - BP_Long_C.Last:IntProperty@20464=64000000 at=<Long+4FF0> anchor=1 mask=0
+   1 in 5 objects of 3 classes
+    Long#20
+      - BP_Long_C.More[1]:IntProperty@4148=12000000 at=<Long+1034> anchor=1 mask=0
+      - BP_Long_C.Last:IntProperty@20464=64000000 at=<Long+4FF0> anchor=1 mask=0
+   past the limit: 0 in 5 objects of 3 classes)~~" },
     { "groups.ill-asked",
       R"~~(0 in 0 objects of 0 classes
    0 in 0 objects of 0 classes
@@ -3235,6 +3258,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     <Holder>.PackSet[2]@48:SetProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 40
   map-of-structs: ok, 1 steps, 2 seen
     <Holder>.PackMap.Value[2]@48:MapProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 72 +32)~~" },
+    { "paths.fixed-array",
+      R"~~(ok, 1 steps, 2 seen
+    <Shelf>.Kits[1].Owner@88:ObjectProperty -> <Hero> 'Hero' BP_Hero_Cok, 1 steps, 2 seen
+    <Shelf>.Slots[1]@120:ObjectProperty -> <Hero> 'Hero' BP_Hero_Cok, 1 steps, 2 seen
+    <Shelf>.Boxes[1][2]@200:ArrayProperty<ObjectProperty> -> <Hero> 'Hero' BP_Hero_C)~~" },
     { "paths.handle",
       R"~~(ok, 1 steps, 3 seen, raw not_reachable
     <A>.w0@48:WeakObjectProperty -> <C> 'C' BP_C_C by handle
@@ -4095,6 +4123,24 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.first.weaks",
       R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
     Holder#20 BP_Holder_C.Weaks[2]@48:ArrayProperty<WeakObjectProperty>)~~" },
+    { "references.fixed-array",
+      R"~~(3 of 21/21 objects, 1 with ties, sparse delegates not read
+    Shelf#20 BP_Shelf_C.Kits[1].Owner@88:ObjectProperty
+    Shelf#20 BP_Shelf_C.Slots[1]@120:ObjectProperty
+    Shelf#20 BP_Shelf_C.Boxes[1][2]@200:ArrayProperty<ObjectProperty>
+    out: 3
+    Kits[1].Owner@88:ObjectProperty -> <Hero>
+    Slots[1]@120:ObjectProperty -> <Hero>
+    Boxes[1][2]@200:ArrayProperty<ObjectProperty> -> <Hero>)~~" },
+    { "references.fixed-array [U]",
+      R"~~(3 of 21/21 objects, 1 with ties
+    Shelf#20 BP_Shelf_C.Kits[1].Owner@88:ObjectProperty
+    Shelf#20 BP_Shelf_C.Slots[1]@120:ObjectProperty
+    Shelf#20 BP_Shelf_C.Boxes[1][2]@200:ArrayProperty<ObjectProperty>
+    out: 3
+    Kits[1].Owner@88:ObjectProperty -> <Hero>
+    Slots[1]@120:ObjectProperty -> <Hero>
+    Boxes[1][2]@200:ArrayProperty<ObjectProperty> -> <Hero>)~~" },
     { "references.gone.interfaces",
       R"~~(0 of 21/21 objects, 1 with ties, sparse delegates not read
     out: 0)~~" },
@@ -5748,6 +5794,21 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
         Slots[1].Held[0]: :IntProperty@0=00000000
         Slots[1].Held[1]: :IntProperty@0=00000000
         Slots[1].Held[2]: :IntProperty@0=92100000)~~" },
+    { "snapshot.fixed-array",
+      R"~~(took 21 of 21
+    #20 BP_Shelf_C Shelf in  /Shelf at=<Shelf>
+        Stats[0]:IntProperty@48=00000000
+        Stats[1]:IntProperty@52=00000000
+        Stats[2]:IntProperty@56=92100000
+        Stats[3]:IntProperty@60=00000000
+        Last:IntProperty@216=92100000
+        Kits[0].Count:IntProperty@64=00000000
+        Kits[1].Count:IntProperty@80=00000000
+        Kits[2].Count:IntProperty@96=92100000
+        Lines[0] Vals=0: Vals[0]:IntProperty@0=00000000 Vals[1]:IntProperty@0=00000000 Vals[2]:IntProperty@0=00000000
+        Lines[1] Vals=0: Vals[0]:IntProperty@0=00000000 Vals[1]:IntProperty@0=00000000 Vals[2]:IntProperty@0=92100000)~~" },
+    { "snapshot.fixed-array.many",
+      R"~~(1028 Long[512]|Last Last|Pairs[0].A Pairs[256].B)~~" },
     { "snapshot.gameplay",
       R"~~(took 2 of 22
     #20 BP_Pawn_C It in  /It at=<It>
@@ -6442,8 +6503,63 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.Known.Key[2].Inner:DoubleProperty@0 = 42.25 at=<#3+48> mask=0
     Vault#20 BP_Vault_C.Slots[1].Held[2]:DoubleProperty@0 = 42.25 at=<#5+10>)~~" },
     { "values.fixed-array",
-      R"~~(found 1 in 5 objects of 3 classes
+      R"~~(found 2 in 5 objects of 3 classes
+    Row#20 BP_Row_C.Stats[0]:IntProperty@48 = 4242 at=<Row+30> anchor=1 mask=0
+    Row#20 BP_Row_C.Stats[2]:IntProperty@56 = 4242 at=<Row+38> anchor=1 mask=0)~~" },
+    { "values.fixed-array.again",
+      R"~~(
+  then found 2 in 5 objects of 1 classes
+    Shelf#20 BP_Shelf_C.Stats[2]:IntProperty@56 = 4243 at=<Shelf+38> anchor=1 mask=0
+    Shelf#20 BP_Shelf_C.Kits[2].Count:IntProperty@96 = 4243 at=<Shelf+60> anchor=1 mask=0)~~" },
+    { "values.fixed-array.every",
+      R"~~(found 5 in 5 objects of 1 classes
+    Shelf#20 BP_Shelf_C.Stats[2]:IntProperty@56 = 4242 at=<Shelf+38> anchor=1 mask=0
+    Shelf#20 BP_Shelf_C.Kits[2].Count:IntProperty@96 = 4242 at=<Shelf+60> anchor=1 mask=0
+    Shelf#20 BP_Shelf_C.Bags[1][1]:IntProperty@152 = 4242 at=<#1+4> num=3 anchor=2 stride=4
+    Shelf#20 BP_Shelf_C.Lines[1].Vals[2]:IntProperty@168 = 4242 at=<#2+14> num=2 anchor=2 stride=12 intra=8 mask=0
+    Shelf#20 BP_Shelf_C.Last:IntProperty@216 = 4242 at=<Shelf+D8> anchor=1 mask=0)~~" },
+    { "values.fixed-array.every.deep",
+      R"~~(found 5 in 5 objects of 1 classes
+    Shelf#20 BP_Shelf_C.Stats[2]:IntProperty@56 = 4242 at=<Shelf+38> anchor=1 mask=0
+    Shelf#20 BP_Shelf_C.Kits[2].Count:IntProperty@96 = 4242 at=<Shelf+60> anchor=1 mask=0
+    Shelf#20 BP_Shelf_C.Bags[1][1]:IntProperty@152 = 4242 at=<#1+4> num=3 anchor=2 stride=4
+    Shelf#20 BP_Shelf_C.Lines[1].Vals[2]:IntProperty@168 = 4242 at=<#2+14> num=2 anchor=2 stride=12 intra=8 mask=0
+    Shelf#20 BP_Shelf_C.Last:IntProperty@216 = 4242 at=<Shelf+D8> anchor=1 mask=0)~~" },
+    { "values.fixed-array.every.deep.one-by-one",
+      R"~~(found 5 in 5 objects of 1 classes
+    Shelf#20 BP_Shelf_C.Stats[2]:IntProperty@56 = 4242 at=<Shelf+38> anchor=1 mask=0
+    Shelf#20 BP_Shelf_C.Kits[2].Count:IntProperty@96 = 4242 at=<Shelf+60> anchor=1 mask=0
+    Shelf#20 BP_Shelf_C.Bags[1][1]:IntProperty@152 = 4242 at=<#1+4> num=3 anchor=2 stride=4
+    Shelf#20 BP_Shelf_C.Lines[1].Vals[2]:IntProperty@168 = 4242 at=<#2+14> num=2 anchor=2 stride=12 intra=8 mask=0
+    Shelf#20 BP_Shelf_C.Last:IntProperty@216 = 4242 at=<Shelf+D8> anchor=1 mask=0)~~" },
+    { "values.fixed-array.every.one-by-one",
+      R"~~(found 5 in 5 objects of 1 classes
+    Shelf#20 BP_Shelf_C.Stats[2]:IntProperty@56 = 4242 at=<Shelf+38> anchor=1 mask=0
+    Shelf#20 BP_Shelf_C.Kits[2].Count:IntProperty@96 = 4242 at=<Shelf+60> anchor=1 mask=0
+    Shelf#20 BP_Shelf_C.Bags[1][1]:IntProperty@152 = 4242 at=<#1+4> num=3 anchor=2 stride=4
+    Shelf#20 BP_Shelf_C.Lines[1].Vals[2]:IntProperty@168 = 4242 at=<#2+14> num=2 anchor=2 stride=12 intra=8 mask=0
+    Shelf#20 BP_Shelf_C.Last:IntProperty@216 = 4242 at=<Shelf+D8> anchor=1 mask=0)~~" },
+    { "values.fixed-array.ill-told",
+      R"~~(found 1 in 5 objects of 1 classes
     Row#20 BP_Row_C.Stats:IntProperty@48 = 4242 at=<Row+30> anchor=1 mask=0)~~" },
+    { "values.fixed-array.long",
+      R"~~(
+  1024: found 7 in 5 objects of 1 classes
+    Long#20 BP_Long1024_C.Long0[1022]:IntProperty@4136 = 4242 at=<Long+1028> anchor=1 mask=0
+    Long#20 BP_Long1024_C.Long0[1023]:IntProperty@4140 = 4242 at=<Long+102C> anchor=1 mask=0
+    Long#20 BP_Long1024_C.Long1[1022]:IntProperty@8232 = 4242 at=<Long+2028> anchor=1 mask=0
+    Long#20 BP_Long1024_C.Long1[1023]:IntProperty@8236 = 4242 at=<Long+202C> anchor=1 mask=0
+    Long#20 BP_Long1024_C.Long2[1022]:IntProperty@12328 = 4242 at=<Long+3028> anchor=1 mask=0
+    Long#20 BP_Long1024_C.Long2[1023]:IntProperty@12332 = 4242 at=<Long+302C> anchor=1 mask=0
+    Long#20 BP_Long1024_C.Last:IntProperty@20528 = 4242 at=<Long+5030> anchor=1 mask=0
+  1025: found 7 in 5 objects of 1 classes
+    Long#20 BP_Long1025_C.Long0[1022]:IntProperty@4136 = 4242 at=<Long+1028> anchor=1 mask=0
+    Long#20 BP_Long1025_C.Long0[1023]:IntProperty@4140 = 4242 at=<Long+102C> anchor=1 mask=0
+    Long#20 BP_Long1025_C.Long1[1022]:IntProperty@8236 = 4242 at=<Long+202C> anchor=1 mask=0
+    Long#20 BP_Long1025_C.Long1[1023]:IntProperty@8240 = 4242 at=<Long+2030> anchor=1 mask=0
+    Long#20 BP_Long1025_C.Long2[1022]:IntProperty@12336 = 4242 at=<Long+3030> anchor=1 mask=0
+    Long#20 BP_Long1025_C.Long2[1023]:IntProperty@12340 = 4242 at=<Long+3034> anchor=1 mask=0
+    Long#20 BP_Long1025_C.Last:IntProperty@20548 = 4242 at=<Long+5044> anchor=1 mask=0)~~" },
     { "values.float",
       R"~~(found 8 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 42.5 at=<Vault+30> anchor=1 mask=0

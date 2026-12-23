@@ -955,6 +955,13 @@ struct LiveFieldValue {
     // say so: an OptionalProperty wrapping a weak / soft / lazy pointer. A row typed as a handle is known by its type.
     bool        ptrViaHandle = false;
 
+    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] A property of a fixed number of values: the row is its first value, `fixedCount`
+    // says how many there are, and `fixedElements` holds a row for each of them up to the walk's array limit. They lie
+    // inline: element i is at offset + i * size, and no pointer leads to them.
+    int32_t     fixedIndex = -1;
+    int32_t     fixedCount = 1;
+    std::vector<LiveFieldValue> fixedElements;
+
     // For BoolProperty: bit field info
     int32_t     boolBitIndex = -1;  // Bit index (0-7) within the byte; -1 = not a bool
     uint8_t     boolFieldMask = 0;  // Raw FieldMask byte from FBoolProperty
@@ -1260,6 +1267,64 @@ inline std::vector<Interval> ComputeHoles(const std::vector<Interval>& occupied,
     if (cursor < windowEnd) holes.push_back({cursor, windowEnd});
     return holes;
 }
+
+// [FIXED-ARRAY-PAST-FIRST-2026-12-23] A property of a fixed number of values (`int32 Stats[4]`) is ONE FieldInfo, and
+// each of its values lies inline at Offset + i * Size. A place is one value: the property itself, or one of those.
+constexpr int32_t kMaxFixedPlaces = 1024;    // of one such property; a longer one is a buffer rather than a list
+constexpr int32_t kMaxPastFirst   = 4000;    // a class's places past its arrays' first values, over all it holds
+
+// How many values the property holds inline: 1 where it is no array, or where its count does not fit the struct.
+inline int32_t FixedCount(const FieldInfo& f, int32_t structSize) {
+    if (f.ArrayDim <= 1 || f.Size <= 0 || f.Offset < 0) return 1;
+    return static_cast<int64_t>(f.Offset) + static_cast<int64_t>(f.Size) * f.ArrayDim <= structSize ? f.ArrayDim : 1;
+}
+
+struct FieldPlace {
+    const FieldInfo* field = nullptr;
+    int32_t          index = -1;    // which of the array's values; -1 where the property is no array
+    int32_t          count = 1;     // how many it has
+    int32_t          offset = 0;    // of this value, in the struct
+    // A caller with a limit counts these apart: they must not take the room of the properties after them.
+    bool        Past() const { return index > 0; }
+    std::string Name() const { return index < 0 ? field->Name : field->Name + "[" + std::to_string(index) + "]"; }
+};
+
+// Every place of a walked class, in the order of its fields: `for (const FieldPlace& pl : FieldPlaces(ci))`.
+class FieldPlaces {
+public:
+    explicit FieldPlaces(const ClassInfo& ci, int32_t most = kMaxFixedPlaces) : m_ci(ci), m_most(most > 1 ? most : 1) {}
+    class It {
+    public:
+        It(const FieldPlaces* of, size_t at) : m_of(of), m_at(at) { Enter(); }
+        const FieldPlace& operator*() const { return m_place; }
+        It& operator++() {
+            if (m_place.index >= 0 && m_place.index + 1 < (std::min)(m_place.count, m_of->m_most)) {
+                ++m_place.index;
+                m_place.offset += m_place.field->Size;
+            } else {
+                ++m_at;
+                Enter();
+            }
+            return *this;
+        }
+        bool operator!=(const It& o) const { return m_at != o.m_at; }
+    private:
+        void Enter() {
+            if (m_at >= m_of->m_ci.Fields.size()) return;
+            const FieldInfo& f = m_of->m_ci.Fields[m_at];
+            const int32_t count = FixedCount(f, m_of->m_ci.PropertiesSize);
+            m_place = { &f, count > 1 ? 0 : -1, count, f.Offset };
+        }
+        const FieldPlaces* m_of;
+        size_t             m_at;
+        FieldPlace         m_place;
+    };
+    It begin() const { return It(this, 0); }
+    It end()   const { return It(this, m_ci.Fields.size()); }
+private:
+    const ClassInfo& m_ci;
+    int32_t          m_most;
+};
 
 // Class-level convenience: build the occupied set from a walked class's reflected
 // fields (footprint = Offset + Size * ArrayDim, so a static C-array Type Foo[N]
