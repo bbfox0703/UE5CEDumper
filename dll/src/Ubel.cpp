@@ -628,6 +628,7 @@ static std::string TryDecodeFStringAt(uintptr_t addr) {
     if (!data || num < 2 || num > 8192) return "";
     if (cap < num || cap > num * 4 + 4096) return "";
     if (data < 0x10000 || data >= 0x7FFFFFFFFFFFull) return "";
+    if (Macht::LooksLikeImagePointer(data)) return "";   // a string's characters are on the heap: this is an object's vtable
 
     // Read up to Num*2 bytes so the UTF-16 hypothesis can be tested; fall back
     // to Num bytes when the buffer sits near the end of a committed page.
@@ -805,10 +806,13 @@ static std::string ReadFTextString(uintptr_t ftextAddr) {
 
     // Pass 2: pointer INDIRECTION (UE<=5.3 TSharedPtr<FString> at inner +0x00;
     // UE5.4+ FRefCountedDisplayString {atomic refcount; FString} at inner +0x08).
-    // Only reached when no inline FString resolved.
+    // Only reached when no inline FString resolved. A pointer with a count and a room for more after it is an array: the
+    // arguments of a formatted text whose result is empty, where the first string is an argument's name.
     for (int off = kScanBegin; off <= scanEnd; off += 8) {
         uintptr_t inner = 0;
         if (!Macht::ReadSafe(textDataPtr + off, inner) || !inner) continue;
+        int32_t count[2] = {};
+        if (Macht::ReadBytesSafe(textDataPtr + off + 8, count, sizeof(count)) && count[0] > 0 && count[1] >= count[0] && count[1] <= 0x1000) continue;
         for (int io = 0x00; io <= 0x18; io += 8) {
             std::string s = TryDecodeFStringAt(inner + io);
             if (!s.empty()) return s;
