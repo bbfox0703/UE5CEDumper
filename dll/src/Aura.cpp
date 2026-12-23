@@ -8133,9 +8133,11 @@ ValueScanResult ScanForValue(
         int32_t                 nativeWinStart = 0;
         int32_t                 nativeWinEnd   = 0;
 
+        bool                    searched       = false;   // an object of it was, for the count of classes
+
         // [SCAN-NO-FIELD-CLASS-SKIPPED-2026-12-23] Is there anything of this class to search? A value deeper in a
         // container, and one no property names, stand for no field of the index.
-        bool Searched() const { return !fields.empty() || needsDeepWalk || !nativeHoles.empty(); }
+        bool HasAnything() const { return !fields.empty() || needsDeepWalk || !nativeHoles.empty(); }
     };
     // DefKey caches FindDefiningClass results per (classAddr, fieldOffset)
     // so a hot scan over many instances of the same class doesn't re-walk
@@ -8792,13 +8794,14 @@ ValueScanResult ScanForValue(
         if (IsClassLikeMeta(metaName)) continue;
 
         ScanClassInfo* sci = buildClassIndex(cls);
-        if (!sci || !sci->Searched()) continue;
+        if (!sci || !sci->HasAnything()) continue;
         if (gameOnly && !sci->gameClass) continue;
         // Pre-filter (opt-in): skip pure engine/system classes at the source so
         // their instances never enter the candidate set. noiseClass is false unless
         // preFilterNoise was on (guarded in buildClassIndex), and the guardrail
         // inside IsSnapshotNoiseClass keeps player Pawn / components / AttributeSets.
         if (sci->noiseClass) continue;
+        sci->searched = true;
 
         // Per-object batch body read (default on via `batchRead`).
         // Read the object's fixed-width-leaf span ONCE into the reused thread-
@@ -9554,9 +9557,9 @@ ValueScanResult ScanForValue(
         }
     }
 
-        // The classes with something to search, for the merge to count each once.
+        // Each class once, however many threads met it.
         for (const auto& kv : classCache) {
-            if (kv.second.Searched()) tr.classesSearched.insert(kv.first);
+            if (kv.second.searched) tr.classesSearched.insert(kv.first);
         }
     }, /*maxThreads=*/ parallel ? 0 : 1);  // ParallelGObjectsScan (1 = serial when toggle off)
 
@@ -9603,7 +9606,7 @@ ValueScanResult ScanForValue(
                     std::chrono::steady_clock::now() - t0).count();
     result.stats.durationMs = static_cast<int64_t>(dtms);
 
-    LOG_INFO("Radar: First Scan complete -- %d candidates in %lld ms (%d objects, %d classes with something to search, %d thread(s)%s)",
+    LOG_INFO("Radar: First Scan complete -- %d candidates in %lld ms (%d objects, %d classes searched, %d thread(s)%s)",
              static_cast<int>(result.candidates.size()),
              static_cast<long long>(dtms),
              result.stats.scannedObjects,
