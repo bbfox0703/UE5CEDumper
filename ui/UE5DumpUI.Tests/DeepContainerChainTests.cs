@@ -232,6 +232,41 @@ public class DeepContainerChainTests
         Assert.Equal(want, vm.SelectedField?.Name);
     }
 
+    // [VECTOR-IN-STRUCT-NOT-SCANNED-2026-12-23] A vector is a struct and one value: a hit on one selects its own row, and is
+    // not opened into X, Y and Z. BP_Trip_C { FTransform Place; TArray<FTransform> Seen; TArray<FRoute> Routes },
+    // FRoute { FVector Start; TArray<FVector> Stops; TMap<int64, FVector> ByNumber }.
+    [Theory]
+    [InlineData("Place.Translation", 0x30, "Place", 0x20)]
+    [InlineData("Seen[1].Translation", 0x60, "Translation", 16)]
+    [InlineData("Routes[1].Start", 0x70, "Start", 0)]
+    [InlineData("Routes[1].Stops[1]", 0, "[1]", 12)]
+    [InlineData("Routes[1].ByNumber.Value[2]", 0, "[2] 7", 48)]
+    public async Task GoToAVector_SelectsItsRow(string path, int offset, string want, int at)
+    {
+        static LiveFieldValue Vec(string name, int off) => new()
+        { Name = name, TypeName = "StructProperty", Offset = off, Size = 12, StructTypeName = "Vector", StructClassAddr = "0x5000", StructDataAddr = "0x7000" };
+        static LiveFieldValue Structs(string name, int off, string data, int size, string type, string cls) => new()
+        {
+            Name = name, TypeName = "ArrayProperty", Offset = off, Size = 16, ArrayCount = 2, ArrayInnerType = "StructProperty", ArrayStructType = type,
+            ArrayStructClassAddr = cls, ArrayElemSize = size, ArrayDataAddr = data, ArrayElements = new() { new() { Index = 0 }, new() { Index = 1 } },
+        };
+        var dump = new MapStub();
+        void At(string addr, string cls, params LiveFieldValue[] f) => dump.RegisterStruct(addr, new InstanceWalkResult { Address = addr, Name = cls, ClassName = cls, Fields = f.ToList() });
+        At(SaveAddr, "BP_Trip_C",
+            new LiveFieldValue { Name = "Place", TypeName = "StructProperty", Offset = 0x20, Size = 32, StructTypeName = "Transform", StructClassAddr = "0x5100", StructDataAddr = "0x10020" },
+            Structs("Seen", 0x60, "0x20000", 32, "Transform", "0x5100"), Structs("Routes", 0x70, "0x30000", 0x90, "Route", "0x5200"));
+        At("0x20020", "Transform", new LiveFieldValue { Name = "Turn", TypeName = "FloatProperty", Offset = 0, Size = 4 }, Vec("Translation", 16));
+        At("0x30090", "Route", Vec("Start", 0), Structs("Stops", 0x10, "0x40000", 12, "Vector", "0x5000"), new LiveFieldValue
+        {
+            Name = "ByNumber", TypeName = "MapProperty", Offset = 0x20, Size = 80, MapCount = 1, MapKeyType = "Int64Property", MapKeySize = 8,
+            MapValueType = "StructProperty", MapValueSize = 12, MapValueStructAddr = "0x5000", MapValueStructType = "Vector",
+            MapDataAddr = "0x50000", MapValueOffset = 8, MapStride = 24, MapElements = new() { new() { Index = 2, Key = "7" } },
+        });
+        var vm = new LiveWalkerViewModel(dump, new MockLoggingService(), new MockPlatformService(Path.GetTempPath()));
+        await vm.NavigateToInstanceFieldAsync(SaveAddr, offset, path);
+        Assert.Equal((want, at), (vm.SelectedField?.Name, vm.SelectedField?.Offset ?? -1));
+    }
+
     // --- LiveWalkerViewModel.BuildContainerDrillPath ---
 
     [Fact]
