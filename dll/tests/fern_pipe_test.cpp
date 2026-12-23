@@ -5142,6 +5142,8 @@ static void Rims() {
           && g_cachedGEngine == 0xEE00 && std::string(g_cachedGEngineMethod) == "found" && std::string(g_cachedGEnginePatternId) == "GENG_9" && g_cachedGEngineScanAddr == 0xA9
           && std::string(g_cachedGEngineAob) == "48 8B" && g_cachedGEngineAobPos == 5 && g_cachedGEngineAobLen == 9 && std::string(g_cachedGEngineExport) == "GEngine" && Called("gworld check apply_rescan") == 0, Joined());
     whole("RIM.32 applied again, there is nothing left", Body(c.Ask("apply_rescan")));
+    g_cachedGEngine = 0;
+    check("RIM.33 GEngine alone counts as something applied", Get(c.Ask("apply_rescan"), "/applied", false) && g_cachedGEngine == 0xEE00);
     g_cachedGWorld = 0; g_gengine = 0;
     g_inSweep = [] { throw std::runtime_error("sweep"); };
     rescan();
@@ -5323,6 +5325,108 @@ static void Rests() {
     renew();
 }
 
+static void Gaps() {
+    blk("GAP: an upper bound, bytes with no name, a target that is not where it was said, and one row among others");
+    Game& g = Play();
+    Client c(8001);
+    auto sid = [](const json& r) { return Get<uint64_t>(r, "/session_id", 0); };
+
+    json r = c.Ask("begin_value_scan", { { "data_type", "Int32" }, { "value", "11" } });
+    const uint64_t s = sid(r);
+    r = c.Ask("refine_value_scan", { { "session_id", s }, { "scan_type", "Between" }, { "value", "1" }, { "value2", "5" } });
+    check("GAP.01 a number past the upper bound goes", s != 0 && Ok(r) && Get(r, "/total", -1) == 0, Body(r).dump());
+
+    // Two numbers no property covers.
+    Put32(g["Hero0"], 0x6C, 31777); Put32(g["Hero0"], 0x8C, 31777);
+    const json two = { { { "value", "31777" } }, { { "value", "31777" } } };
+    r = c.Ask("begin_group_scan", { { "values", two }, { "native_c", true } });
+    check("GAP.02 a slot says its number has no property, and how wide it was read", Get(r, "/total", -1) == 1 && Get(r, "/candidates/0/slots/0/is_native_c", false)
+          && !Str(r, "/candidates/0/slots/0/guessed_type").empty() && Get(r, "/candidates/0/slots/1/is_native_c", false), Body(r).dump());
+    r = c.Ask("query_group_slot_leaves", { { "session_id", sid(r) }, { "instance_addr", Hex(g["Hero0"]) }, { "slot_index", 0 } });
+    check("GAP.03 ...and so does each it could be", Len(r, "leaves") >= 2 && Get(r, "/leaves/1/is_native_c", false) && !Str(r, "/leaves/1/guessed_type").empty(), Body(r).dump());
+    Put32(g["Hero0"], 0x6C, 0); Put32(g["Hero0"], 0x8C, 0);
+    r = c.Ask("begin_group_scan", { { "values", { { { "value", "10" } }, { { "value", "100" } } } } });
+    check("GAP.04 one with a property says neither", Get(r, "/total", -1) == 1 && !Has(r["candidates"][0]["slots"][0], "is_native_c") && !Has(r["candidates"][0]["slots"][0], "guessed_type"), Body(r).dump());
+
+    // Where a path leads: the object it was told, wherever the address is.
+    const uintptr_t h0 = g["Hero0"];
+    auto path = [&](json q) { return Body(c.Ask("find_path_from_gworld", q)); };
+    r = path({ { "target", Hex(h0 + 0x44) }, { "object_addr", Hex(h0) } });
+    check("GAP.10 how far into its object the value is", Get(r, "/found", false) && Get(r, "/target_intra_offset", -1) == 0x44, r.dump());
+    r = path({ { "target", Hex(h0 - 8) }, { "object_addr", Hex(h0) } });
+    check("GAP.11 a value before it is in no part of it", Get(r, "/found", false) && Get(r, "/target_intra_offset", -1) == 0, r.dump());
+    r = path({ { "target", Hex(h0 + 0x20000000) }, { "object_addr", Hex(h0) } });
+    check("GAP.12 ...nor is one far past it", Get(r, "/found", false) && Get(r, "/target_intra_offset", -1) == 0, r.dump());
+    r = path({ { "target", "0x7" }, { "container_depth", 3 } });
+    check("GAP.13 a value nobody holds, however deep", !Get(r, "/found", true) && Str(r, "/status") == "invalid_target", r.dump());
+    r = path({ { "target", Hex(h0) }, { "root_kind", "engine" } });
+    check("GAP.14 no engine to start at: not found", Has(r, "found") && !Get(r, "/found", true) && Str(r, "/status") == "no_engine", r.dump());
+
+    r = Body(c.Ask("get_ce_pointer_info", { { "addr", Hex(h0) } }));
+    uintptr_t module = 0;
+    Renge::TryStrToAddr(Str(r, "/module_base"), module);
+    check("GAP.15 where the object array is, from the module", module != 0 && Str(r, "/gobjects_rva") == Hex(g_cachedGObjects - module) && Get(r, "/objects_offset", -1) == Aura::GetObjectsOffset(), r.dump());
+
+    // A parameter says only what it has.
+    Ubel::ParamField p;
+    p.name = "Mode"; p.typeName = "ByteProperty";
+    json j = ParamFieldToJson(p);
+    bool none = true;
+    for (const char* key : { "bool_mask", "bool_native", "enum", "opt_layout", "opt_inner_type", "opt_inner_size", "struct", "obj_class", "sub" }) none = none && !j.contains(key);
+    check("GAP.20 a plain parameter", none && j["name"] == "Mode" && j["array_dim"] == 1, j.dump());
+    p.boolMask = 4; p.boolNative = true; p.enumName = "EMode"; p.optLayout = 2; p.optInnerType = "IntProperty"; p.optInnerSize = 4;
+    p.structType = "Kit"; p.objClass = "Hero";
+    p.sub.push_back(Ubel::ParamField{});
+    j = ParamFieldToJson(p);
+    check("GAP.21 one with everything", j["bool_mask"] == 4 && j["bool_native"] == true && j["enum"] == "EMode" && j["opt_layout"] == 2 && j["opt_inner_type"] == "IntProperty"
+          && j["opt_inner_size"] == 4 && j["struct"] == "Kit" && j["obj_class"] == "Hero" && j["sub"].size() == 1, j.dump());
+
+    // The hold that was set, among others of its class and of its name.
+    {
+        std::lock_guard<std::mutex> lk(g_forceMu);
+        g_forced.clear();
+        for (const auto& [cls, field, templates] : { std::tuple{ "C", "G", 98 }, std::tuple{ "D", "F", 99 } }) {
+            Solide::ForcedFieldInfo f;
+            f.className = cls; f.fieldName = field; f.templatesSkipped = templates; f.poolTruncated = false;
+            g_forced.push_back(f);
+        }
+    }
+    r = c.Ask("force_field", { { "class_name", "C" }, { "field_name", "F" }, { "on", true } });
+    check("GAP.30 a hold answers with its own numbers", Get(r, "/templates_skipped", 0) == 4 && Get(r, "/truncated", false), r.dump());
+    { std::lock_guard<std::mutex> lk(g_forceMu); g_forced.clear(); }
+
+    Forget();
+    r = c.Ask("fly_set", { { "preset", 0 } });
+    check("GAP.31 the first set of keys is one", Ok(r) && Called("fly preset 0") == 1, r.dump() + Joined());
+    r = c.Ask("teleport_save_marker", { { "slot", 2 } });
+    check("GAP.32 a marker that cannot be read back is saved without its place", Ok(r) && Get(r, "/code", -1) == 0 && !Has(r, "x") && !Has(r, "map"), r.dump());
+    g_rc = Wirbel::TP_ERR_MAP_MISMATCH;
+    r = c.Ask("teleport_recall_marker", { { "slot", 2 } });
+    check("GAP.33 ...and another map's says which map this is", Get(r, "/code", 0) == Wirbel::TP_ERR_MAP_MISMATCH && !Has(r, "markerMap") && Str(r, "/map") == "MapB", r.dump());
+    g_rc = 0;
+
+    // Two clients, each with a watch of its own.
+    static volatile uint32_t mine = 0x01010101, its = 0x02020202;
+    const std::string atMine = Renge::AddrToStr(reinterpret_cast<uintptr_t>(&mine)), atIts = Renge::AddrToStr(reinterpret_cast<uintptr_t>(&its));
+    Client b(8002);
+    c.Ask("watch", { { "addr", atMine }, { "size", 4 }, { "interval_ms", 50 } });
+    b.Ask("watch", { { "addr", atIts }, { "size", 4 }, { "interval_ms", 50 } });
+    Sleep(150);
+    c.events.clear(); b.events.clear();
+    b.Ask("get_god_mode");
+    check("GAP.40 a client is sent its own watch and no other", b.events.size() == 1 && Str(b.events[0], "/addr") == atIts, std::to_string(b.events.size()));
+    Forget();
+    b.Close();
+    waitFor([] { return Logged("Client disconnected") == 1; }, 3000);
+    Sleep(80);
+    c.events.clear();
+    c.Ask("get_god_mode");
+    c.events.clear();
+    Sleep(150);
+    c.Ask("get_god_mode");
+    check("GAP.41 another client leaves: this one's watch goes on", c.events.size() == 1 && Str(c.events[0], "/addr") == atMine && Get(c.Ask("unwatch", { { "addr", atMine } }), "/stopped", false), std::to_string(c.events.size()));
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("fern_pipe_test — the pipe server over real pipes\n");
@@ -5344,7 +5448,7 @@ int main(int argc, char** argv) {
         { "owners", Owners }, { "camera", Camera }, { "watches", Watches }, { "scans", Scans }, { "version", Version },
         { "state", State }, { "features", Features },
         { "objects", Objects }, { "classes", Classes }, { "properties", Properties }, { "memory", Memory }, { "instances", Instances },
-        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "hunts", Hunts }, { "facts", Facts }, { "rolls", Rolls }, { "perks", Perks }, { "rims", Rims }, { "rests", Rests }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
+        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "hunts", Hunts }, { "facts", Facts }, { "rolls", Rolls }, { "perks", Perks }, { "rims", Rims }, { "rests", Rests }, { "gaps", Gaps }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
     };
     for (const auto& [name, run] : blocks)
         if (argc < 2 || strcmp(argv[1], name) == 0) run();
