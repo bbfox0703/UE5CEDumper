@@ -1750,9 +1750,177 @@ static void Next() {
     });
 }
 
+// ── how the object array is laid out ──────────────────────────────────────────────────────────────────────────
+
+// An object array as a game would hold it: `objects` of them, every `stride` bytes, the pointer at `at` in each.
+struct Pool {
+    int stride = 24, at = 0, objects = 240;
+    bool packed = false, flat = false, nameless = false;
+    int first = 0;          // the number of the first object
+    int every = 1;          // the objects between two, of which `between` says what is there
+    uintptr_t between = 0;
+    int32_t count = 240;
+    size_t room = 0x10000;
+    std::vector<uintptr_t> made;
+    uintptr_t items = 0, table = 0, header = 0;
+};
+static void Lay(Pool& p) {
+    p.items = Data(p.room); p.table = Data(p.flat ? 8 : p.room); p.header = Data(0x60);
+    const Lineal::PackedConsts consts;
+    for (int i = 0; i < p.objects; ++i) {
+        const bool real = i % p.every == 0;
+        const uintptr_t o = real ? Obj(g_heroClass, "One" + N(i)) : p.between, item = p.items + static_cast<uintptr_t>(p.first + i) * static_cast<uintptr_t>(p.stride);
+        if (real && p.nameless) Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, kNoText);
+        p.made.push_back(o);
+        if (p.packed) { uint64_t flags = 0; uint32_t low = 0; Lineal::Encode(o, consts, flags, low, 0x21); Put(item, flags); Put(item + 8, low); Put<int32_t>(item + 12, 1000 + i); }
+        else {
+            Put(item + static_cast<uintptr_t>(p.at), o);
+            if (p.at == 8) Put<uint64_t>(item, 0x2100000001ull);
+            if (p.at == 0) Put<uint32_t>(item + 8, 0x20u + static_cast<uint32_t>(i));
+            Put<int32_t>(item + (p.at ? static_cast<uintptr_t>(p.at) + 8 : p.stride == 16 ? 12u : 16u), 1000 + i);
+        }
+    }
+    Put(p.table, p.items);
+    Put(p.header + 0x10, p.flat ? p.items : p.table);
+    Put<int32_t>(p.header + 0x20, 0x10000); Put<int32_t>(p.header + 0x24, p.count); Put<int32_t>(p.header + 0x28, 1); Put<int32_t>(p.header + 0x2C, 1);
+}
+static std::string Read(const Pool& p) {
+    Line l;
+    l.s = std::string(Aura::GetItemDetect()) + " " + N(Aura::GetItemDetectValidated()) + " of " + N(Aura::GetItemDetectProbes()) + ": every " + N(Aura::GetItemSize()) + " at +" + N(Aura::GetItemObjOffset());
+    l.Yes("flat", Aura::IsFlat()); l.Yes("packed", Aura::IsPacked()); l.Int("count", Aura::GetCount(), 240); l.Int("table", Aura::GetObjectsOffset(), 0x10);
+    int right = 0;
+    for (int i = 0; i < p.objects; ++i) right += Aura::GetByIndex(p.first + i) == p.made[static_cast<size_t>(i)];
+    l.Int("right", right, -1);
+    uint32_t flags = 0;
+    if (Aura::GetItemFlags(p.first + 3, flags)) l.s += flags == 35 ? " flags" : " other flags";
+    l.Int("serial", Aura::GetSerialNumber(p.first + 3), 1003);
+    return l.s;
+}
+static std::string Found(Pool p) { Lay(p); Aura::InitWithExtendedLayout(p.header, 0); return Read(p); }
+static void Items() {
+    blk("ITEMS: what an object array's items look like, found by reading them");
+    // The array every other case uses, and the constants, put back whatever a case leaves.
+    const auto Own = [](const std::string& label, const std::function<std::string()>& body) {
+        Row(label, F, body);
+        Aura::SetPackedConsts(3, 0x3FFF, false, 0x0C);
+        Aura::InitWithExtendedLayout(reinterpret_cast<uintptr_t>(g_header), 24);
+    };
+    Own("items.sizes", [] {
+        std::string s;
+        for (const int stride : { 16, 20, 24, 32, 40 }) for (const int at : { 0, 8 }) { if (at && stride < 24) continue; Pool p; p.stride = stride; p.at = at; s += "\n  " + N(stride) + " at " + N(at) + ": " + Found(p); }
+        return s;
+    });
+    Own("items.nameless", [] {   // objects whose names do not resolve: three of them are enough, two are not
+        std::string s;
+        for (const int n : { 240, 3, 2 }) { Pool p; p.objects = n; p.nameless = true; s += "\n  " + N(n) + ": " + Found(p); }
+        return s;
+    });
+    Own("items.few", [] {
+        std::string s;
+        for (const int n : { 3, 2, 1, 0 }) { Pool p; p.objects = n; s += "\n  " + N(n) + ": " + Found(p); }
+        return s;
+    });
+    Own("items.late", [] {   // the first thousand are free
+        std::string s;
+        for (const int stride : { 16, 24, 32 }) { Pool p; p.stride = stride; p.first = 24000 / stride; p.count = 2000; s += "\n  " + N(stride) + ": " + Found(p); }
+        return s;
+    });
+    Own("items.between", [] {   // free places, and places that hold something else
+        const uintptr_t junk = Data(0x40), dead = Edge(0, 8, "short");
+        std::string s;
+        for (const auto& [what, v, every] : { std::tuple<const char*, uintptr_t, int>{ "free", 0, 2 }, { "junk", junk, 2 }, { "junk mostly", junk, 4 }, { "a class of junk", 0, 2 }, { "not to be read", dead, 2 }, { "a small number", 0x77, 2 } }) {
+            uintptr_t between = v;
+            if (std::string(what) == "a class of junk") { between = Data(0x40); Put(between + Grimoire::OFF_UOBJECT_CLASS, junk); }
+            Pool p; p.every = every; p.between = between; s += std::string("\n  ") + what + ": " + Found(p);
+        }
+        return s;
+    });
+    Own("items.wide-named-half", [] {   // an item twice the widest known size: half of the places are something else
+        std::string s;
+        for (const bool junk : { false, true }) { Pool p; p.stride = 48; Lay(p); if (junk) for (int i = 0; i < p.objects; ++i) Put(p.items + static_cast<uintptr_t>(i) * 48 + 24, g_header); Aura::InitWithExtendedLayout(p.header, 0); s += "\n  " + Read(p); }
+        return s;
+    });
+    Own("items.flat", [] {   // no table of chunks
+        std::string s;
+        for (const int stride : { 16, 24 }) {
+            Pool p; p.stride = stride; p.flat = true;
+            p.count = Grimoire::OBJECTS_PER_CHUNK + 1;
+            s += "\n  of two chunks, " + N(stride) + ": " + Found(p);
+            // As the header of a flat array has it, by its own fields.
+            p.count = 0x1000; p.made.clear(); Lay(p);
+            Put(p.header, p.items); Put<int32_t>(p.header + 8, 0x2000); Put<int32_t>(p.header + 12, 0x1000); Put<uint64_t>(p.header + 16, 0);
+            Aura::Init(p.header);
+            s += "\n  by its header, " + N(stride) + ": " + Read(p);
+        }
+        return s;
+    });
+    Own("items.packed", [] {   // a pointer in two parts
+        std::string s;
+        { Pool p; p.packed = true; s += "\n  " + Found(p); }
+        { Pool p; p.packed = true; p.stride = 16; s += "\n  " + Found(p); }
+        { Pool p; p.packed = true; p.nameless = true; s += "\n  nameless: " + Found(p); }
+        { Pool p; p.packed = true; p.objects = 1; s += "\n  one: " + Found(p); }
+        { Pool p; p.packed = true; p.every = 2; p.between = 0; s += "\n  free between: " + Found(p); }
+        return s;
+    });
+    Own("items.packed.asked", [] {   // the same, told how
+        Pool p; p.packed = true; Lay(p);
+        Aura::InitWithExtendedLayout(p.header, 24);
+        std::string s = "\n  " + Read(p);
+        Aura::SetPackedConsts(0, 0, false, -1); s += "\n  not told: " + Read(p);
+        Aura::SetPackedConsts(0, 0, true, -1);  s += "\n  told: " + Read(p);
+        Aura::SetPackedConsts(4, 0, true, -1);  s += "\n  another shift: " + Read(p);
+        Aura::SetPackedConsts(3, 0xF, true, 8); s += "\n  another place of the serial number: " + std::string(static_cast<uint32_t>(Aura::GetSerialNumber(3)) == static_cast<uint32_t>(Get(p.items + 3 * 24 + 8)) ? "read there" : "read elsewhere");
+        return s;
+    });
+    // The fork whose item is 32 bytes with the pointer at +0x10; its header is a layout of its own.
+    const auto fork = [](Pool p) {
+        Lay(p);
+        memset(B(p.header), 0, 0x60);
+        Put(p.header + 0x28, p.table); Put<int32_t>(p.header + 0x10, 0x200000); Put<int32_t>(p.header + 0x24, 0x1000); Put<int32_t>(p.header + 0x20, 32); Put<int32_t>(p.header + 0x14, 1);
+        Aura::Init(p.header);
+        return Read(p);
+    };
+    Own("items.fork", [&] {
+        const uintptr_t junk = Data(0x40);
+        std::string s;
+        const auto say = [&](const char* what, Pool p) { p.stride = 32; p.at = 16; s += std::string("\n  ") + what + ": " + fork(p); };
+        { Pool p; say("whole", p); }
+        { Pool p; p.objects = 8; say("eight", p); }
+        { Pool p; p.every = 2; p.between = junk; say("half of them junk", p); }
+        { Pool p; p.nameless = true; say("nameless", p); }
+        { Pool p; s += "\n  a stock item in it: " + fork(p); }
+        return s;
+    });
+    Own("items.chunks", [] {   // one past the end of the first chunk
+        Pool p; p.count = Grimoire::OBJECTS_PER_CHUNK + 2; Lay(p);
+        const uintptr_t next = Data(0x100), late = Obj(g_heroClass, "Late");
+        Put(p.table + 8, next); Put(next + 24, late); Put<int32_t>(next + 24 + 16, 5); Put<uint32_t>(next + 24 + 8, 6);
+        Aura::InitWithExtendedLayout(p.header, 0);
+        std::string s = Read(p);
+        const int32_t i = Grimoire::OBJECTS_PER_CHUNK + 1;
+        uint32_t flags = 0;
+        s += "\n  " + std::string(Aura::GetByIndex(i) == late ? "found" : "not found") + ", serial " + N(Aura::GetSerialNumber(i)) + (Aura::GetItemFlags(i, flags) ? ", flags " + N(flags) : "") + "; past the end " + N(static_cast<int64_t>(Aura::GetByIndex(i + 1))) + " " + N(Aura::GetSerialNumber(i + 1)) + "; before it " + N(static_cast<int64_t>(Aura::GetByIndex(-1))) + " " + N(Aura::GetSerialNumber(-1));
+        Put<uintptr_t>(p.table + 8, 0);
+        s += "\n  no chunk: " + N(static_cast<int64_t>(Aura::GetByIndex(i))) + " " + N(Aura::GetSerialNumber(i)) + (Aura::GetItemFlags(i, flags) ? " flags" : "");
+        Put<uintptr_t>(p.header + 0x10, 0);
+        s += "\n  no table: " + N(static_cast<int64_t>(Aura::GetByIndex(3))) + " " + N(Aura::GetSerialNumber(3)) + (Aura::GetItemFlags(3, flags) ? " flags" : "");
+        return s;
+    });
+    Own("items.not-there", [] {   // no table, a table of nothing, items nobody can read
+        std::string s;
+        { Pool p; Lay(p); Put<uintptr_t>(p.header + 0x10, 0); Aura::InitWithExtendedLayout(p.header, 0); s += "\n  no table: " + Read(p); }
+        { Pool p; Lay(p); Put<uintptr_t>(p.table, 0); Aura::InitWithExtendedLayout(p.header, 0); s += "\n  no chunk: " + Read(p); }
+        { Pool p; Lay(p); Put(p.table, Edge(0, 16, "dead")); Aura::InitWithExtendedLayout(p.header, 0); s += "\n  not to be read: " + Read(p); }
+        { Pool p; p.objects = 0; Lay(p); for (int i = 0; i < 2000; ++i) Put<uint64_t>(p.items + static_cast<uintptr_t>(i) * 8, 0x7Full); Aura::InitWithExtendedLayout(p.header, 0); s += "\n  small numbers: " + Read(p); }
+        { Aura::InitWithExtendedLayout(0, 24); s += "\n  no array: " + N(Aura::GetCount()) + " " + N(Aura::GetMax()) + " " + N(static_cast<int64_t>(Aura::GetByIndex(0))) + " " + N(Aura::GetSerialNumber(0)); }
+        return s;
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References }, { "containers", Containers }, { "addresses", Addresses },
-                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "groups", Groups }, { "next", Next } };
+                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "groups", Groups }, { "next", Next }, { "items", Items } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

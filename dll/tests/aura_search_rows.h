@@ -1025,6 +1025,83 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.<raw@0x30>:UInt32Property@48 = 4242 of='nobody' at=<Vault+30> native guess='UInt32'
     Vault#20 BP_Vault_C.<raw@0x30>:Int64Property@48 = 4242 of='nobody' at=<Vault+30> native guess='Int64'
     Vault#20 BP_Vault_C.<raw@0x30>:UInt64Property@48 = 4242 of='nobody' at=<Vault+30> native guess='UInt64')~~" },
+    { "items.between",
+      R"~~(
+  free: detected 100 of 200: every 24 at +0 right=240 flags
+  junk: tentative 100 of 200: every 24 at +0 right=240 flags
+  junk mostly: tentative 60 of 200: every 32 at +0 right=1 other flags serial=1004
+  a class of junk: tentative 100 of 200: every 24 at +0 right=240 flags
+  not to be read: tentative 100 of 200: every 24 at +0 right=240 flags
+  a small number: tentative 100 of 200: every 24 at +0 right=240 flags)~~" },
+    { "items.chunks",
+      R"~~(detected 200 of 200: every 24 at +0 count=65538 right=240 flags
+  found, serial 5, flags 6; past the end 0 0; before it 0 0
+  no chunk: 0 0
+  no table: 0 0)~~" },
+    { "items.few",
+      R"~~(
+  3: detected 3 of 200: every 24 at +0 right=3 other flags serial=0
+  2: detected 2 of 200: every 24 at +0 right=2 other flags serial=0
+  1: tentative 1 of 200: every 20 at +0 right=1 other flags serial=0
+  0: undetected 0 of 0: every 16 at +0 right=0 other flags serial=0)~~" },
+    { "items.flat",
+      R"~~(
+  of two chunks, 16: detected 200 of 200: every 16 at +0 flat count=65537 right=240 flags
+  by its header, 16: detected 200 of 200: every 16 at +0 flat count=4096 table=0 right=240 flags
+  of two chunks, 24: detected 200 of 200: every 24 at +0 flat count=65537 right=240 flags
+  by its header, 24: detected 200 of 200: every 24 at +0 flat count=4096 table=0 right=240 flags)~~" },
+    { "items.fork",
+      R"~~(
+  whole: detected 200 of 200: every 32 at +16 count=4096 table=40 right=240
+  eight: detected 8 of 200: every 32 at +16 count=4096 table=40 right=8
+  half of them junk: tentative 50 of 200: every 16 at +0 count=4096 table=40 right=60 other flags serial=0
+  nameless: detected 200 of 200: every 32 at +16 count=4096 table=40 right=240
+  a stock item in it: detected 200 of 200: every 24 at +0 count=4096 table=40 right=240 flags)~~" },
+    { "items.late",
+      R"~~(
+  16: detected 100 of 100: every 16 at +0 count=2000 right=240 flags
+  24: detected 100 of 100: every 24 at +0 count=2000 right=240 flags
+  32: detected 100 of 100: every 32 at +0 count=2000 right=240 flags)~~" },
+    { "items.nameless",
+      R"~~(
+  240: detected 200 of 200: every 24 at +0 right=240 flags
+  3: detected 3 of 200: every 24 at +0 right=3 other flags serial=0
+  2: tentative 2 of 200: every 24 at +0 right=2 other flags serial=0)~~" },
+    { "items.not-there",
+      R"~~(
+  no table: undetected 0 of 0: every 16 at +0 right=0 serial=0
+  no chunk: undetected 0 of 0: every 16 at +0 right=0 serial=0
+  not to be read: undetected 0 of 0: every 16 at +0 right=0 serial=0
+  small numbers: undetected 0 of 0: every 16 at +0 right=0 other flags serial=0
+  no array: 0 0 0 0)~~" },
+    { "items.packed",
+      R"~~(
+  detected 200 of 200: every 24 at +0 packed right=240
+  detected 200 of 200: every 16 at +0 packed right=240
+  nameless: undetected 0 of 0: every 16 at +0 right=0 other flags serial=1002
+  one: undetected 0 of 0: every 16 at +0 right=0 other flags serial=0
+  free between: detected 100 of 200: every 24 at +0 packed right=240)~~" },
+    { "items.packed.asked",
+      R"~~(
+  forced 0 of 0: every 24 at +0 right=0 other flags serial=0
+  not told: forced 0 of 0: every 24 at +0 right=0 other flags serial=0
+  told: forced 0 of 0: every 24 at +0 packed right=240
+  another shift: forced 0 of 0: every 24 at +0 packed right=0
+  another place of the serial number: read there)~~" },
+    { "items.sizes",
+      R"~~(
+  16 at 0: detected 200 of 200: every 16 at +0 right=240 flags
+  20 at 0: detected 200 of 200: every 20 at +0 right=240 flags
+  24 at 0: detected 200 of 200: every 24 at +0 right=240 flags
+  24 at 8: detected 200 of 200: every 24 at +8 right=240
+  32 at 0: detected 200 of 200: every 32 at +0 right=240 flags
+  32 at 8: detected 200 of 200: every 32 at +8 right=240
+  40 at 0: detected 200 of 200: every 40 at +0 right=240 flags
+  40 at 8: detected 200 of 200: every 40 at +8 right=240)~~" },
+    { "items.wide-named-half",
+      R"~~(
+  detected 100 of 200: every 24 at +0 right=1 other flags serial=0
+  tentative 100 of 200: every 24 at +0 right=1 other flags serial=0)~~" },
     { "native.align.1",
       R"~~(found 4 in 5 objects of 3 classes
     Bare#20 BP_Bare_C.<raw@0x30>:IntProperty@48 = 16909060 of='nobody' at=<Bare+30> native guess='Int32'
