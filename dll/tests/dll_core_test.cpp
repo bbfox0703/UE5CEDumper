@@ -8950,6 +8950,8 @@ int main(int argc, char** argv) {
         for (int i = 0; i < kItems; ++i) {
             const int32_t nameIdx = 1;
             memcpy(sgObjects.data() + static_cast<size_t>(i) * 0x40 + Grimoire::OFF_UOBJECT_NAME, &nameIdx, 4);
+            const uintptr_t cls = reinterpret_cast<uintptr_t>(sgObjects.data());   // the first is the UClass, its own class
+            memcpy(sgObjects.data() + static_cast<size_t>(i) * 0x40 + Grimoire::OFF_UOBJECT_CLASS, &cls, sizeof(cls));
         }
         struct Built { std::vector<uint8_t> chunk0; std::vector<uintptr_t> table; std::vector<uint8_t> arr; };
         auto build = [&](Built& b, bool ue58, int stride, int objOff) -> uintptr_t {

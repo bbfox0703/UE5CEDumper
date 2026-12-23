@@ -1704,6 +1704,18 @@ of a struct: 0, of nothing: 0)~~" },
       R"~~(flags +98 extra 0 tail 152 decided)~~" },
     { "measure.tail.unready",
       R"~~(0 open)~~" },
+    { "memo.compact.MapProperty.16",
+      R"~~(compact)~~" },
+    { "memo.compact.MapProperty.16 [U]",
+      R"~~(not compact)~~" },
+    { "memo.compact.MapProperty.80",
+      R"~~(not compact)~~" },
+    { "memo.compact.SetProperty.16",
+      R"~~(compact)~~" },
+    { "memo.compact.SetProperty.16 [U]",
+      R"~~(not compact)~~" },
+    { "memo.compact.SetProperty.80",
+      R"~~(not compact)~~" },
     { "multicast.MulticastDelegateProperty",
       R"~~(It:MulticastDelegateProperty@30/16 typed='(1 binding) [Hero::On0]' hex='<#1> 00000001' count=1 inner='DelegateProperty' elemSize=16 data=<#1>
     el[0] value='Hero::On0' hex='07000000460000000B00000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C')~~" },
@@ -4016,6 +4028,28 @@ Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
       R"~~(It:SoftObjectProperty@30/48 typed='/Game/Map.Map' hex='FFFFFFFF000000000400000000000000040000000B000000000000000B000000...' str='/Game/Map.Map')~~" },
     { "twelve.soft [U]",
       R"~~(It:SoftObjectProperty@30/48 typed='/Game/Map.Map' hex='FFFFFFFF0000000000000000000000000B000000000000000B00000000000000...' str='/Game/Map.Map')~~" },
+    { "unread.compact-set",
+      R"~~(It:SetProperty@30/16 typed='(compact TSet — unreadable at +0x30, not read)' setCount=0 elem='IntProperty' setElemSize=4)~~" },
+    { "unread.map.name-key",
+      R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='NameProperty' val='IntProperty' keySize=8 valSize=4 mapData=<#1> valAt=8 stride=20
+    pair[0] key='FFFF7F00FFFF7F00' keyHex='FFFF7F00FFFF7F00' value='8388607' valueHex='FFFF7F00'
+    pair[1] key='FFFF7F00FFFF7F00' keyHex='FFFF7F00FFFF7F00' value='8388607' valueHex='FFFF7F00')~~" },
+    { "unread.map.name-value",
+      R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='IntProperty' val='NameProperty' keySize=4 valSize=8 mapData=<#1> valAt=4 stride=20
+    pair[0] key='8388607' keyHex='FFFF7F00' valueHex='FFFF7F00FFFF7F00'
+    pair[1] key='8388607' keyHex='FFFF7F00' valueHex='FFFF7F00FFFF7F00')~~" },
+    { "unread.optional.lazy.half",
+      R"~~(It:OptionalProperty@30/24 typed='(optional: the unset state of an intrusive LazyObjectProperty is not decoded)')~~" },
+    { "unread.optional.weak.no-name",
+      R"~~(It:OptionalProperty@30/12 typed='(set)' hex='090000005A00000001000000' ptr=<Nameless> ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C> viaHandle)~~" },
+    { "unread.property-class [U]",
+      R"~~(class name='BP_Odd_C' path='/BP_Odd_C' at=<BP_Odd_C> size=64 ownFrom=44
+    First:IntProperty@44/4
+    Last:IntProperty@52/4)~~" },
+    { "unread.set.name",
+      R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='NameProperty' setElemSize=8 setStride=16 setData=<#1>
+    pair[0] keyHex='FFFF7F00FFFF7F00'
+    pair[1] keyHex='FFFF7F00FFFF7F00')~~" },
     { "verse.VCellProperty",
       R"~~(It:VCellProperty@30/8 typed='(Verse: VCellProperty)' hex='000000000000ABCD')~~" },
     { "verse.VCellProperty.gone",

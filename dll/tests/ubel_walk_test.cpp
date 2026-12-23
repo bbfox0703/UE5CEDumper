@@ -2806,12 +2806,136 @@ static void Words() {
     }); });
 }
 
+// ── what is remembered of a class ─────────────────────────────────────────────────────────────────────────────
+
+static std::string FieldList(const ClassInfo& c) {
+    std::string s;
+    for (const FieldInfo& f : c.Fields) s += (s.empty() ? "" : " ") + f.Name;
+    return s;
+}
+static void Memos() {
+    blk("MEMO: a class is walked once, until another takes its place or it is the one longest unasked for");
+    const auto sized = [](uintptr_t cls, int32_t size) { Put(cls + DynOff::USTRUCT_PROPSSIZE, size); };   // nothing the memo looks at
+    const auto kept = [&](uintptr_t cls) { sized(cls, 0x77); const bool yes = WalkClass(cls).PropertiesSize != 0x77; return yes; };
+    const auto rename = [](uintptr_t cls, const char* name) { Put<int32_t>(cls + Grimoire::OFF_UOBJECT_NAME, FName(name)); };
+    for (const bool fprop : { true, false }) {
+        const std::string on = fprop ? "" : " [U]";
+        Reset(fprop);
+        const auto i32 = [](const char* n) { return Prop("IntProperty", n, 0x30, 4); };
+        {
+            const uintptr_t c = Class("BP_A_C", 0x40, { i32("Health") });
+            check("memo.once" + on, WalkClass(c).PropertiesSize == 0x40 && kept(c));
+            rename(c, "BP_B_C");
+            const ClassInfo now = WalkClass(c);
+            check("memo.another-in-its-place" + on, now.Name == "BP_B_C" && now.PropertiesSize == 0x77, now.Name);
+        }
+        {   // what a class inherits comes from the walk of its parent, unless the parent is another since
+            const uintptr_t base = Class("Base", 0x40, { i32("Health") });
+            check("memo.parent" + on, FieldList(WalkClass(Class("Child", 0x50, { i32("Mana") }, base))) == "Health Mana");
+            Put<int32_t>(Get(base + (fprop ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN)) + (fprop ? DynOff::FFIELD_NAME : Grimoire::OFF_UOBJECT_NAME), FName("Renamed"));
+            std::ignore = WalkClass(base);
+            Put<int32_t>(Get(base + (fprop ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN)) + (fprop ? DynOff::FFIELD_NAME : Grimoire::OFF_UOBJECT_NAME), FName("Again"));
+            const std::string cached = FieldList(WalkClass(Class("Child2", 0x50, { i32("Mana") }, base)));
+            check("memo.parent.as-walked" + on, cached == "Renamed Mana", cached);
+            rename(base, "Other");
+            const std::string fresh = FieldList(WalkClass(Class("Child3", 0x50, { i32("Mana") }, base)));
+            check("memo.parent.another-in-its-place" + on, fresh == "Again Mana", fresh);
+        }
+        {   // the bound: the one longest unasked for goes, and being a parent is being asked for
+            const auto small = [](uintptr_t super = 0) { return Class("BP_Many_C", 0x40, {}, super); };
+            const uintptr_t asked = small(), parent = small(), forgotten = small(), next = small();
+            for (uintptr_t c : { asked, parent, forgotten, next }) std::ignore = WalkClass(c);
+            for (size_t i = 4; i < kMaxWalkClassCacheEntries; ++i) std::ignore = WalkClass(small());
+            check("memo.bound.full" + on, s_walkClassCache.size() == kMaxWalkClassCacheEntries && s_walkLru.size() == kMaxWalkClassCacheEntries
+                  && s_walkLruPos.size() == kMaxWalkClassCacheEntries, std::to_string(s_walkClassCache.size()));
+            std::ignore = WalkClass(asked);
+            std::ignore = WalkClass(small(parent));   // one more than there is room for
+            check("memo.bound.kept" + on, s_walkClassCache.size() == kMaxWalkClassCacheEntries && s_walkLru.size() == kMaxWalkClassCacheEntries
+                  && s_walkLruPos.size() == kMaxWalkClassCacheEntries);
+            check("memo.bound.asked-for" + on, kept(asked));
+            check("memo.bound.a-parent" + on, kept(parent));
+            check("memo.bound.the-next" + on, kept(next));
+            check("memo.bound.forgotten" + on, !kept(forgotten));
+        }
+        {   // the fuller walk hands out references, so what it replaces is kept: up to a limit, said once
+            const uintptr_t c = Class("BP_First_C", 0x40, { i32("Health") }), d = Class("BP_Second_C", 0x40, { i32("Health") });
+            std::ignore = WalkClassEx(c); std::ignore = WalkClassEx(d);
+            const size_t was = s_walkClassExParkedBytes;
+            s_walkClassExParkedBytes = kMaxParkedBytes;
+            g_warns.clear();
+            rename(c, "BP_New_C"); rename(d, "BP_New_C");
+            check("memo.parked.full" + on, WalkClassEx(c).Name == "BP_First_C" && WalkClassEx(d).Name == "BP_Second_C" && Said("no more are kept") == (fprop ? 1u : 0u), WalkClassEx(c).Name);
+            s_walkClassExParkedBytes = kMaxParkedBytes - 1;
+            check("memo.parked.room" + on, WalkClassEx(c).Name == "BP_New_C" && s_walkClassExParkedBytes > kMaxParkedBytes - 1, WalkClassEx(c).Name);
+            s_walkClassExParkedBytes = was;
+        }
+        {   // a field by its name, or by a part of it
+            const uintptr_t c = Class("BP_Find_C", 0x60, { Prop("FloatProperty", "MaxHealthBase", 0x30, 4), Prop("IntProperty", "HealthMax", 0x34, 4), Prop("FloatProperty", "OldHealth", 0x38, 4), Prop("FloatProperty", "HEALTH", 0x3C, 4) });
+            const auto find = [&](const char* exact, const char* part, const char* not_ = nullptr, const char* type = nullptr) {
+                FieldInfo f; return FindField(c, exact, part, not_, type, f) ? f.Name : std::string("none");
+            };
+            check("find.exact-before-a-part" + on, find("Health", "Health") == "HEALTH");
+            check("find.first-part" + on, find("Life", "health") == "MaxHealthBase");
+            check("find.not" + on, find("Life", "health", "maxhealth") == "HealthMax");
+            check("find.type" + on, find("Life", "health", nullptr, "IntProperty") == "HealthMax");
+            check("find.type-and-not" + on, find("Life", "health", "MAX", "FloatProperty") == "OldHealth");
+            check("find.none" + on, find("Life", "mana") == "none" && find("Life", nullptr) == "none" && find("Life", "health", "h") == "none");
+            FieldInfo f;
+            check("find.nothing-to-look-in" + on, !FindField(0, "Health", nullptr, nullptr, nullptr, f) && !FindField(c, nullptr, "Health", nullptr, nullptr, f));
+        }
+        {   // what reads the live game for a recording
+            const uintptr_t c = Class("BP_Door_C", 0x60), fn = Func("Open", c, { 0x400, 0, 0, 0xFFFF });
+            const ArmCaptureOps ops = DefaultArmCaptureOps();
+            Linie::NameKey key{};
+            uint64_t outer = 0;
+            const bool read = ops.readKey(fn, key, outer);
+            check("arm.key" + on, read && outer == c && key.fnIdx == FName("Open") && key.clsIdx == FName("BP_Door_C"));
+            check("arm.key.gone" + on, !ops.readKey(Edge(0, 0, "gone"), key, outer));
+            const uint64_t t = ops.nowMs();
+            check("arm.ops" + on, ops.classify && ops.capture && t > 0 && ops.nowMs() - t < 60000 && !ops.tailDecided);
+            DynOff::UFUNCTION_FLAGS = 0xB0;
+            check("arm.ops.tail" + on, DefaultArmCaptureOps().tailDecided);
+            ResetFunctionFlagsVote();
+        }
+    }
+    // A set or a map of sixteen bytes says the engine keeps them the compact way.
+    for (const char* type : { "SetProperty", "MapProperty" })
+        for (const int32_t size : { 16, 80 }) {
+            Row(std::string("memo.compact.") + type + "." + std::to_string(size), FU, [=] {
+                g_cachedUEVersion = 507;
+                const uintptr_t i = Prop("IntProperty", "K", 0, 4);
+                std::ignore = WalkClass(Class("BP_Bag_C", 0x90, { Prop(type, "Bag", 0x30, size, i, i) }));
+                return std::string(DynOff::bCompactSets ? "compact" : "not compact");
+            });
+        }
+    Row("unread.compact-set", FU, [] { DynOff::bCompactSets = true; return Gone("SetProperty", 16, Prop("IntProperty", "K", 0, 4)); });
+    Row("unread.optional.weak.no-name", F, [] {
+        const uintptr_t o = Obj(g_heroClass, "Nameless");
+        Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, 0x7FFFFF);
+        Slot(kNoName, o, kNoNameSerial);
+        return One("OptionalProperty", 12, [](uintptr_t at) { Weak(at, kNoName, kNoNameSerial); B(at)[8] = 1; }, Prop("WeakObjectProperty", "V", 0, 8));
+    });
+    Row("unread.optional.lazy.half", F, [] { return One("OptionalProperty", 0x18, [](uintptr_t at) { Weak(at, kHero, 71); }, Prop("LazyObjectProperty", "V", 0, 0x18), 0, 12); });
+    for (const bool value : { false, true })
+        Row(std::string("unread.map.name-") + (value ? "value" : "key"), FU, [=] {
+            const uintptr_t i = Prop("IntProperty", "I", 0, 4), n = Prop("NameProperty", "N", 0, 8);
+            return MapOf(value ? i : n, value ? n : i, 2, 24, [](uintptr_t d) { for (int k = 0; k < 48; k += 4) Put(d + k, 0x7FFFFF); });
+        });
+    Row("unread.set.name", FU, [] { return SetOf(Prop("NameProperty", "N", 0, 8), 2, 16, [](uintptr_t d) { for (int k = 0; k < 32; k += 4) Put(d + k, 0x7FFFFF); }); });
+    Row("unread.property-class", U, [] {
+        const uintptr_t odd = Prop("IntProperty", "Odd", 0x30, 4);
+        Put<uintptr_t>(odd + Grimoire::OFF_UOBJECT_CLASS, 0);
+        return Described(WalkClass(Class("BP_Odd_C", 0x40, { Prop("IntProperty", "First", 0x2C, 4), odd, Prop("IntProperty", "Last", 0x34, 4) })));
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = {
     { "scalars", Scalars }, { "refs", Refs }, { "strings", Strings }, { "arrays", Arrays }, { "structs", Structs }, { "containers", Containers },
     { "delegates", Delegates }, { "optionals", Optionals },
     { "objects", Objects }, { "gaps", Gaps }, { "previews", Previews }, { "tables", Tables }, { "subsystems", Subsystems },
     { "layouts", Layouts }, { "searches", Searches }, { "pages", Pages }, { "classes", Classes }, { "calls", Calls }, { "snapshots", Snapshots }, { "measures", Measures }, { "words", Words },
+    { "memos", Memos },
 };
 
 int main(int argc, char** argv) {

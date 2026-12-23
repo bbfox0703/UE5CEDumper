@@ -2233,6 +2233,90 @@ static void ByVector() {
 }
 
 // Without the struct a probe reads: what the classes themselves give, and the version's own for the rest.
+// The sweep somebody asks for when no pattern found the array: every place in the image's data, and what is pointed to.
+static void Sweep() {
+    blk("SWEEP - an object array anywhere in the image's data, or pointed to from it");
+    Wipe();
+    const auto many = [](uintptr_t avoid, size_t max, bool* cancelled = nullptr) { std::vector<uintptr_t> v; Genau::ExtraScanGObjectsCandidates(avoid, max, v, cancelled); return v; };
+    using List = std::vector<uintptr_t>;
+    const auto shown = [](const List& v) { std::string s; for (uintptr_t a : v) s += Hex(a - Addr(g_data)) + " "; return s; };
+    g_log.clear();
+    check("SWEEP.01 none", Genau::ExtraScanGObjects() == 0 && Said("No valid FUObjectArray found") == 1);
+    check("SWEEP.02 ... of many", many(0, 8).empty());
+    const Objects heap(Heap(0x100), SomeObjects());
+    const uintptr_t inData = Addr(g_data + 0x400), pointed = Addr(heap.at);
+    Ptr(g_data + 0x208, pointed);
+    check("SWEEP.03 pointed to", Genau::ExtraScanGObjects() == pointed);
+    Ptr(g_data + 0x208, 0);
+    memcpy(g_data + 0x20C, &pointed, sizeof pointed);
+    check("SWEEP.04 ... from between two slots", Genau::ExtraScanGObjects() == pointed);
+    const Objects inlined(g_data + 0x400, SomeObjects());
+    check("SWEEP.05 the first of the data", Genau::ExtraScanGObjects() == pointed);
+    memset(g_data + 0x20C, 0, 8);
+    check("SWEEP.06 in the data itself", Genau::ExtraScanGObjects() == inData);
+    Ptr(g_data + 0x208, pointed); Ptr(g_data + 0x218, pointed); Ptr(g_data + 0x220, inData);
+    // An array without the head some engines give it is one in itself: the same objects, from 0x10 on.
+    g_log.clear();
+    const List all = many(0, 8);
+    check("SWEEP.07 all, each once", all == List({ pointed, inData, inData + 0x10 }) && Said("collected 3 candidate(s)") == 1 && Said("collected the cap") == 0, shown(all));
+    check("SWEEP.08 not the one to avoid", many(pointed, 8) == List({ inData, inData + 0x10 }) && many(inData, 8) == List({ pointed, inData + 0x10 }));
+    g_log.clear();
+    check("SWEEP.09 no more than wanted, and says so", many(pointed, 1) == List({ inData }) && Said("collected the cap") == 0 && many(0, 2) == List({ pointed, inData }) && Said("collected the cap of 2") == 1);
+    check("SWEEP.10 none wanted", many(0, 0).empty());
+    bool cancelled = true;
+    std::ignore = many(0, 8, &cancelled);
+    check("SWEEP.11 not cancelled", !cancelled);
+    Tot::RequestPerCommand();
+    check("SWEEP.12 cancelled, and marked so", many(0, 8, &cancelled).empty() && cancelled && Genau::ExtraScanGObjects() == 0);
+    Tot::ResetPerCommand();
+    Wipe();
+}
+
+// A function's body, then those it calls.
+static bool IsTheData(uintptr_t a) { return a == Addr(g_data + 0x100); }
+static void Callees() {
+    blk("CALLEES - what a function refers to, or one that it calls");
+    const auto call = [](size_t at, uintptr_t to) { g_code[at] = 0xE8; I32(g_code + at + 1, static_cast<int32_t>(static_cast<int64_t>(to) - static_cast<int64_t>(Addr(g_code + at + 5)))); };
+    const auto scan = [] { return Genau::ScanFunctionAndCalleesForRipRef(Addr(g_code), "T", &IsTheData); };
+    const uintptr_t there = Addr(g_data + 0x100);
+    const auto start = [&] { Wipe(); LeaTo(0x1000, there); };   // what the last function called refers to
+    start();
+    check("CALLEES.01 nothing called", scan() == 0);
+    call(0x10, Addr(g_code + 0x1000));
+    check("CALLEES.02 called", scan() == there);
+    start(); LeaTo(0x20, there);
+    check("CALLEES.03 its own", scan() == there);
+    for (const size_t at : { size_t(249), size_t(250) }) { start(); LeaTo(at, there); check("CALLEES.04 its own at " + std::to_string(at), (scan() != 0) == (at == 249)); }
+    for (const size_t at : { size_t(251), size_t(252) }) { start(); call(at, Addr(g_code + 0x1000)); check("CALLEES.05 called at " + std::to_string(at), (scan() != 0) == (at == 251)); }
+    // A function of this program: known to begin where it does, so a call to the middle of it is no call.
+    uintptr_t begin = 0, end = 0;
+    DWORD64 base = 0;
+    if (const RUNTIME_FUNCTION* fn = RtlLookupFunctionEntry(reinterpret_cast<DWORD64>(&Sweep), &base, nullptr)) { begin = base + fn->BeginAddress; end = base + fn->EndAddress; }
+    if (!begin || end - begin < 16) { printf("fixture: no function extent\n"); exit(2); }
+    for (const bool middle : { false, true })
+        for (const int before : { 3, 4 }) {
+            start();
+            for (int i = 0; i < before; ++i) call(0x10 + static_cast<size_t>(i) * 8, middle ? begin + 5 : begin);
+            call(0x40, Addr(g_code + 0x1000));
+            check(std::string("CALLEES.06 after ") + std::to_string(before) + (middle ? " to the middle of one" : " others"), (scan() != 0) == (middle || before == 3));
+        }
+    start(); for (int i = 0; i < 6; ++i) call(0x10 + static_cast<size_t>(i) * 8, there); call(0x40, Addr(g_code + 0x1000));
+    check("CALLEES.07 data is not called", scan() == there);
+    // A slot read, rather than an address taken.
+    Wipe();
+    Put(g_code + 0x10, { 0x4C, 0x8B, 0x0D }); I32(g_code + 0x13, static_cast<int32_t>(static_cast<int64_t>(Addr(g_data + 0x200)) - static_cast<int64_t>(Addr(g_code + 0x17))));
+    check("CALLEES.08 an empty slot", scan() == 0);
+    Ptr(g_data + 0x200, there);
+    check("CALLEES.09 what a slot holds", scan() == there);
+    g_code[0x11] = 0x89;
+    check("CALLEES.10 not one written", scan() == 0);
+    g_code[0x11] = 0x8B; g_code[0x10] = 0x49;
+    check("CALLEES.11 nor another instruction", scan() == 0);
+    g_code[0x10] = 0x48; g_code[0x12] = 0x4D;
+    check("CALLEES.12 nor one relative to a register", scan() == 0);
+    Wipe();
+}
+
 static void NoGuid() {
     blk("NOGUID - neither Guid nor Vector: the classes answer, and the run says it did not measure");
     const std::string why = " -- no-guid-or-vector-struct (not measured)";
@@ -2241,6 +2325,12 @@ static void NoGuid() {
         const EngineOf e(*l, false);
         const bool ok = e.Validate(l->version);
         check(std::string("NOGUID ") + l->name, !ok && Found() == Wanted(*l) + why, Found() + "\n        want " + Wanted(*l));
+        if (!l->fproperty) continue;
+        FreshOffsets();   // and where no offset fits either, what is there is described
+        for (const auto& [owner, fields] : e.chain) if (owner.find('(') == std::string::npos) for (uint8_t* p : fields) for (int at = 0x30; at < 0x100; at += 4) if (at >= l->nameAt + 0x10) I32(p + at, 777);
+        std::ignore = e.Validate(l->version);
+        check(std::string("NOGUID ") + l->name + ", no offsets", Said("No valid FPROPERTY_OFFSET found") == 1 && Said("  raw +0x40: 777 777 777 777") == 1 && Said("  raw +0x78: 777") == 1
+              && Said("  raw +0x7C") == 0 && DynOff::FPROPERTY_OFFSET == (l->tagged ? 0x44 : 0x4C), [] { std::string s; for (const std::string& line : g_log) if (line.find("Phase B") != std::string::npos || line.find("raw") != std::string::npos) s += "\n" + line; return s; }());
     }
     FreshOffsets();
 }
@@ -2270,7 +2360,7 @@ int main(int argc, char** argv) {
         { "encrypted", Encrypted },
         // The order matters: these and the searches for names above look through this program's own data too. The names the
         // objects share are a pool there from the first object on, and the caches of the core files hold objects later.
-        { "static", StaticArrays }, { "arrays", Arrays }, { "findobjects", FindObjects },
+        { "static", StaticArrays }, { "arrays", Arrays }, { "findobjects", FindObjects }, { "sweep", Sweep }, { "callees", Callees },
         { "worlds", Worlds }, { "properties", PropertyLookup },
         { "engine", Engine }, { "sparse", Sparse }, { "version", Version }, { "everything", Everything }, { "published", Published },
         { "layouts", Layouts }, { "noguid", NoGuid }, { "pointer", PointerThatNames }, { "kept", KeptDefaults }, { "byvector", ByVector },
