@@ -3937,6 +3937,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["non_null"]       = rset.nonNull;
             data["named"]          = rset.named;
             data["truncated"]      = rset.truncated;
+            data["aborted"]        = rset.aborted;   // cut short: a match may lie past what was read
             data["instances"]      = instances;
             // Class-noise picker: full-pool histogram (Top-40) + true distinct count,
             // mirroring the value-scan begin/refine responses.

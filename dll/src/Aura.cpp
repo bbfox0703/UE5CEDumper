@@ -2068,6 +2068,7 @@ SearchResultSet FindInstancesByClass(const std::string& className, bool exactMat
         int32_t i = newestFirst ? (count - 1 - n) : n;
         if ((n & 0xFFF) == 0 && Tot::Requested()) {
             Sein::Warn("PIPE:find", "FindInstancesByClass: aborted (client gone / shutdown)");
+            rset.aborted = true;
             break;  // return partial result
         }
         uintptr_t obj = GetByIndex(i);

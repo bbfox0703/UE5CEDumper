@@ -245,6 +245,11 @@ class Round:
         self.dir.mkdir(parents=True)
         shutil.copytree(ROOT / "dll/src", self.dir / "src")
         shutil.copytree(ROOT / "dll/tests", self.dir / "tests")
+        # A file of the repository the test reads as data, by its place beside the test.
+        for rel in re.findall(r'"\.\./\.\./([\w./-]+)"', (ROOT / "dll/tests" / (a.target + ".cpp")).read_text(encoding="utf-8-sig")):
+            if (ROOT / rel).is_file():
+                (self.dir.parent / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / rel, self.dir.parent / rel)
         self.env, self.build = bd.msvc_env(), ROOT / "build"
         out = subprocess.run([bd._ninja(self.env), "-C", str(self.build), "-t", "commands", a.target],
                              capture_output=True, env=self.env).stdout.decode("utf-8", "replace").splitlines()

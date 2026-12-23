@@ -5182,6 +5182,11 @@ static void Rests() {
     r = c.Ask("begin_group_scan", { { "values", lots }, { "per_slot_cap", 100000 } });
     check("REST.09 the most a slot may keep", Get(r, "/per_slot_cap", 0) == 4096 && !Get(r, "/per_slot_cap_hit", true), Body(r).dump());
 
+    Tot::RequestShutdown();
+    r = c.Ask("find_instances", { { "class_name", "Hero" } });
+    Tot::ResetShutdown();
+    check("REST.14 a search cut short says so", Get(r, "/aborted", false) && Get(r, "/total", -1) == 0 && !Get(c.Ask("find_instances", { { "class_name", "Hero" } }), "/aborted", true), Body(r).dump());
+
     const uintptr_t slot = g.worldSlot;
     g.worldSlot = 0;
     r = c.Ask("walk_world");

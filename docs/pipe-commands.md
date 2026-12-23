@@ -1011,12 +1011,13 @@ Finds objects whose class name and/or object name match a query, walking the who
 | `non_null` | int | Non-null entries seen. |
 | `named` | int | Entries whose class name resolved. |
 | `truncated` | bool | More non-excluded matches exist than were returned. |
+| `aborted` | bool | The walk was cancelled; the list and the counts are incomplete. |
 | `class_histogram` | array of object | Up to 40 rows `{class_name: string, count: int}`, count descending then name ascending, over every match before `exclude_classes` and independent of `limit`. |
 | `class_distinct` | int | Number of distinct matched classes (can exceed the 40 histogram rows). |
 
 **Errors and notes**
 - `"Missing class_name or name_filter"` when both are empty.
-- A cancelled walk (client gone) returns the partial list without a flag.
+- A cancelled walk (client gone, or the DLL is shutting down) returns the partial list with `aborted` true.
 
 **Example**
 ```json
