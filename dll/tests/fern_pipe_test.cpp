@@ -27,6 +27,7 @@
 #include <chrono>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <map>
@@ -140,6 +141,9 @@ void FxMethod(const char* peHash, const char* method);
 #undef SaveUserOverride
 #undef SaveInvokeTimeout
 #undef UpdateGObjectsMethod
+
+#include "../src/Lineal.h"
+#include "fern_pipe_replies.h"
 
 // ── harness ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -475,7 +479,8 @@ namespace Grausam {
 int SetForegroundLock(bool on) { Call("foreground %d", on ? 1 : 0); return Turn("foreground", on); }
 int IsForegroundLockEnabled() { return On("foreground") ? 1 : 0; }
 }  // namespace Grausam
-namespace Edel { CurrentTargetResult DetectCurrentTarget(int32_t) { return {}; } }
+static Edel::CurrentTargetResult g_target;
+namespace Edel { CurrentTargetResult DetectCurrentTarget(int32_t max) { Call("target %d", max); return g_target; } }
 
 static std::string g_throwText;   // the next marker clear throws this
 static bool g_throwOdd = false;   // ...or something that is no std::exception
@@ -3771,6 +3776,418 @@ static void Traces() {
     c.Ask("pe_trace_release");
 }
 
+// ── whole replies ──────────────────────────────────────────────────────────────
+
+// fern_pipe_replies.h holds what each of these requests answers, key by key: a key that goes missing, or a value that
+// moves, is seen without a check of its own. An address is written as what is there ("@Hero0", "@Hero0+44"; "#1", "#2"
+// for memory with no name, in the order met), and a time as "~". To write the file anew after a wanted change: run the
+// block with FERN_PIPE_REPLIES=<path>, then read the difference -- it is the test's whole worth.
+struct Named {
+    std::map<uintptr_t, std::string> names;
+    std::map<uintptr_t, int> met;
+    explicit Named(const Game& g) {
+        for (const auto& [n, a] : g_field) names[a] = "@field " + n;
+        for (const auto& [n, a] : g.at) names[a] = "@" + n;
+        names[reinterpret_cast<uintptr_t>(&g.worldSlot)] = "@GWorld";
+        names[g.objects.Addr()] = "@GObjects";
+    }
+    static bool Mapped(uintptr_t a) {
+        MEMORY_BASIC_INFORMATION m{};
+        return a > 0xFFFF && VirtualQuery(reinterpret_cast<void*>(a), &m, sizeof m) && m.State == MEM_COMMIT;
+    }
+    std::string Of(uintptr_t a) {
+        auto it = names.upper_bound(a);
+        if (it != names.begin()) {
+            --it;
+            if (it->first == a) return it->second;
+            if (a - it->first < 0x90) { char b[24]; snprintf(b, sizeof b, "+%llX", (unsigned long long)(a - it->first)); return it->second + b; }
+        }
+        return "#" + std::to_string(met.emplace(a, static_cast<int>(met.size()) + 1).first->second);
+    }
+    void In(json& j, const std::string& key = {}) {
+        if (j.is_object()) { for (auto& [k, v] : j.items()) In(v, k); return; }
+        if (j.is_array()) { for (auto& v : j) In(v, key); return; }
+        const bool time = key == "duration_ms" || key == "walk_ms" || key == "serialize_ms" || key == "total_ms" || key == "arm_ms";
+        if ((j.is_number() && time) || key == "build_info") { j = "~"; return; }
+        if (!j.is_string()) return;
+        const std::string s = j.get<std::string>();
+        uintptr_t a = 0;
+        if (s.size() > 6 && s.compare(0, 2, "0x") == 0 && Renge::TryStrToAddr(s, a) && Mapped(a)) { j = Of(a); return; }
+        // Bytes: eight that are an address, as they lie in memory or as a number is written.
+        if (key == "h" || key == "hex" || key == "kh" || key == "vh") {
+            std::string out;
+            for (size_t i = 0; i < s.size();) {
+                const std::string part = s.substr(i, 16);
+                if (part.size() == 16 && part.find_first_not_of("0123456789ABCDEF") == std::string::npos) {
+                    a = static_cast<uintptr_t>(strtoull(part.c_str(), nullptr, 16));
+                    if (!Mapped(a)) a = _byteswap_uint64(a);
+                    if (Mapped(a)) { out += "<" + Of(a) + ">"; i += 16; continue; }
+                }
+                const size_t next = std::min(s.size(), s[i] == ' ' ? i + 1 : std::min(s.find(' ', i), i + 16));
+                out += s.substr(i, next - i);
+                i = next;
+            }
+            j = out;
+        }
+    }
+};
+static std::map<std::string, std::string> g_wholeSeen;
+static void whole(const char* label, const json& reply) {
+    json got = Body(reply);
+    Named(*g_game).In(got);
+    g_wholeSeen[label] = got.dump(-1, ' ', false, json::error_handler_t::replace);
+    json want;
+    for (const auto& [name, text] : kWholeReplies) if (strcmp(name, label) == 0) want = json::parse(text, nullptr, false);
+    if (got == want) { check(label, true); return; }
+    std::string diff = want.is_null() ? "no such reply on file" : "";
+    if (diff.empty()) for (const auto& d : json::diff(want, got)) diff += "\n    " + d.dump();
+    check(label, false, diff);
+}
+static void WriteWhole() {
+    char path[MAX_PATH] = {};
+    size_t n = 0;
+    if (getenv_s(&n, path, sizeof path, "FERN_PIPE_REPLIES") != 0 || !n) return;
+    for (const auto& [name, text] : kWholeReplies) g_wholeSeen.emplace(name, text);   // a block that did not run keeps its own
+    std::ofstream f(path, std::ios::binary);
+    f << "#pragma once\n// Written by fern_pipe_test.cpp (whole replies: see `whole` there), read by eye. Not by hand.\n"
+         "static constexpr std::pair<const char*, const char*> kWholeReplies[] = {\n";
+    for (const auto& [name, text] : g_wholeSeen) {
+        f << "    { \"" << name << "\",";
+        // A string literal has a length limit; pieces side by side are one.
+        for (size_t i = 0; i < text.size(); i += 8000) f << "\n      R\"~~(" << text.substr(i, 8000) << ")~~\"";
+        f << " },\n";
+    }
+    f << "};\n";
+}
+
+static void Shapes() {
+    blk("SHAPE: whole replies: classes, functions, arrays, instances, worlds");
+    Game& g = Play();
+    Client c;
+    const std::vector<uintptr_t> was = g.all;
+    const auto names = g.at;
+    const uintptr_t game = g["/Game/Hero"], sStats = g["StatSet"], cActor = g["Actor"], cHero = g["BP_Hero_C"], eColor = g["EColor"], h1 = g["Hero1"];
+    const uintptr_t sStrap = g.Add("Strap", Obj(g_metaStruct, "Strap", game));
+    PutP(sStrap, DynOff::USTRUCT_CHILDPROPS, Props({ { "ObjectProperty", "Behind", 0, 8 }, { "IntProperty", "Buckles", 8, 4 } }));
+    PutP(g_field["Behind"], DynOff::FSTRUCTPROP_STRUCT, cActor);
+    Put32(sStrap, DynOff::USTRUCT_PROPSSIZE, 16);
+    const uintptr_t cKit = g.Add("BP_Kit_C", Class("BP_Kit_C", cActor, Props({
+        { "MapProperty", "Shades", 0x40, 0x50 }, { "MapProperty", "Shapes", 0x90, 0x50 }, { "MapProperty", "Bonds2", 0xE0, 0x50 }, { "MapProperty", "Casting", 0x130, 0x50 },
+        { "SetProperty", "Hues", 0x180, 0x50 }, { "SetProperty", "Sheets", 0x1D0, 0x50 }, { "SetProperty", "Pals", 0x220, 0x50 }, { "SetProperty", "Roles", 0x270, 0x50 },
+        { "ArrayProperty", "Paints", 0x2C0, 16 }, { "ArrayProperty", "Straps", 0x2D0, 16 }, { "ArrayProperty", "Crew", 0x2E0, 16 }, { "ArrayProperty", "Forms", 0x2F0, 16 },
+        { "SoftClassProperty", "Form", 0x300, 0x28 }, { "IntProperty", "Rows", 0x328, 4 } }), 0x338, game));
+    Put32(g_field["Rows"], DynOff::FPROPERTY_ELEMSIZE - 4, 4);
+    auto inner = [](const char* type, const char* name, int32_t size, uintptr_t what, uintptr_t meta = 0) {
+        const uintptr_t p = Props({ { type, name, 0, size } });
+        PutP(p, strcmp(type, "EnumProperty") == 0 ? DynOff::FENUMPROP_ENUM : DynOff::FSTRUCTPROP_STRUCT, what);
+        if (meta) PutP(p, DynOff::FSTRUCTPROP_STRUCT + 8, meta);
+        return p;
+    };
+    auto pair = [](const char* map, uintptr_t key, uintptr_t value) {
+        PutP(g_field[map], DynOff::FSTRUCTPROP_STRUCT, key);
+        PutP(g_field[map], DynOff::FSTRUCTPROP_STRUCT + 8, value);
+    };
+    const uintptr_t cBoss = g["BP_Boss_C"];
+    pair("Shades", inner("EnumProperty", "ShadesKey", 1, eColor), inner("EnumProperty", "ShadesValue", 1, g["EEmpty"]));
+    pair("Shapes", inner("StructProperty", "ShapesKey", 8, sStats), inner("StructProperty", "ShapesValue", 16, sStrap));
+    pair("Bonds2", inner("ObjectProperty", "Bonds2Key", 8, cActor), inner("ObjectProperty", "Bonds2Value", 8, cHero));
+    pair("Casting", inner("ClassProperty", "CastingKey", 8, g_metaClass, cActor), inner("SoftClassProperty", "CastingValue", 0x28, g_metaClass, cHero));
+    PutP(g_field["Hues"], DynOff::FSTRUCTPROP_STRUCT, inner("EnumProperty", "HuesItem", 1, eColor));
+    PutP(g_field["Sheets"], DynOff::FSTRUCTPROP_STRUCT, inner("StructProperty", "SheetsItem", 8, sStats));
+    PutP(g_field["Pals"], DynOff::FSTRUCTPROP_STRUCT, inner("ObjectProperty", "PalsItem", 8, cActor));
+    PutP(g_field["Roles"], DynOff::FSTRUCTPROP_STRUCT, inner("ClassProperty", "RolesItem", 8, g_metaClass, cBoss));
+    PutP(g_field["Paints"], DynOff::FARRAYPROP_INNER, inner("EnumProperty", "PaintsItem", 1, eColor));
+    PutP(g_field["Straps"], DynOff::FARRAYPROP_INNER, inner("StructProperty", "StrapsItem", 16, sStrap));
+    PutP(g_field["Crew"], DynOff::FARRAYPROP_INNER, inner("ObjectProperty", "CrewItem", 8, cActor));
+    PutP(g_field["Forms"], DynOff::FARRAYPROP_INNER, inner("ClassProperty", "FormsItem", 8, g_metaClass, cHero));
+    PutP(g_field["Form"], DynOff::FSTRUCTPROP_STRUCT, g_metaClass);
+    PutP(g_field["Form"], DynOff::FSTRUCTPROP_STRUCT + 8, cActor);
+    // A struct parameter, with a bool that is one bit of its byte.
+    g.Add("Sell", Func("Sell", cKit, 0x04000401, Props({ { "StructProperty", "Item", 0, 0x28, 0x80 }, { "ObjectProperty", "Buyer", 0x28, 8, 0x80 }, { "IntProperty", "Left", 0x30, 4 } }), 2, 0x30));
+    PutP(g_field["Item"], DynOff::FSTRUCTPROP_STRUCT, g["ItemRow"]);
+    PutP(g_field["Buyer"], DynOff::FSTRUCTPROP_STRUCT, cActor);
+    const uintptr_t kit = g.Add("Kit", Blob(0x400));
+    InitObj(kit, cKit, "Kit", g["PersistentLevel"]);
+    g.objects.Fill(g.all);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+
+    whole("SHAPE.01 a class with a field of every kind that names another type", c.Ask("walk_class", { { "addr", Hex(cKit) } }));
+    whole("SHAPE.02 functions: a struct's members, a local that is no parameter", c.Ask("walk_functions", { { "addr", Hex(cKit) } }));
+    whole("SHAPE.03 the enums", c.Ask("list_enums"));
+    whole("SHAPE.04 an object", c.Ask("get_object", { { "addr", Hex(kit) } }));
+
+    const uintptr_t crew = Blob(24), straps = Blob(32), paints = Blob(8);
+    PutP(crew, 0, h1); PutP(crew, 16, g["Hero2"]);
+    PutArray(kit, 0x2E0, crew, 3);
+    PutP(straps, 0, h1); Put32(straps, 8, 30); Put32(straps, 24, 40);
+    PutArray(kit, 0x2D0, straps, 2);
+    B(paints)[0] = 5; B(paints)[2] = 9;
+    PutArray(kit, 0x2C0, paints, 3);
+    auto elems = [&](const char* name, int off, const char* type, int size, json more = json::object()) {
+        json a = { { "addr", Hex(kit) }, { "field_offset", off }, { "inner_type", type }, { "elem_size", size }, { "inner_addr", Hex(g_field[name]) } };
+        a.update(more);
+        return c.Ask("read_array_elements", a);
+    };
+    whole("SHAPE.05 a page of objects", elems("CrewItem", 0x2E0, "ObjectProperty", 8));
+    whole("SHAPE.06 ...its second", elems("CrewItem", 0x2E0, "ObjectProperty", 8, { { "offset", 2 }, { "limit", 5 } }));
+    whole("SHAPE.07 a page of structs", elems("StrapsItem", 0x2D0, "StructProperty", 16));
+    whole("SHAPE.08 a page of enums, one with no name", elems("PaintsItem", 0x2C0, "EnumProperty", 1));
+    check("SHAPE.09 an element of 256 bytes is one, a longer is none", Err(elems("StrapsItem", 0x2D0, "StructProperty", 257)) == "elem_size too large (max 256)"
+          && Ok(elems("StrapsItem", 0x2D0, "StructProperty", 256)));
+    whole("SHAPE.10 an array that is not there", c.Ask("read_array_elements", { { "addr", "0x10" }, { "inner_type", "IntProperty" }, { "elem_size", 4 } }));
+
+    whole("SHAPE.11 an object, all of it", c.Ask("walk_instance", { { "addr", Hex(h1) } }));
+    whole("SHAPE.12 ...and what an export reads", c.Ask("walk_instance", { { "addr", Hex(h1) }, { "lean", true } }));
+    whole("SHAPE.13 a class walked as a view of its fields", c.Ask("walk_instance", { { "addr", Hex(cActor) } }));
+    whole("SHAPE.14 memory that is no object", c.Ask("walk_instance", { { "addr", Hex(Blob()) } }));
+    whole("SHAPE.15 ...and none at all", c.Ask("walk_instance", { { "addr", "0x10" } }));
+    // A class whose size cannot be: what the address holds now is not what it was.
+    const uintptr_t cOdd = g.Add("Odd_C", Class("Odd_C", cActor, 0, 0x7FFFFFF0, game)), odd = g.Add("Odd", Obj(cOdd, "Odd", game));
+    constexpr int32_t kHuge = Ubel::kMaxGapFillBytes + 8;
+    const uintptr_t cHuge = g.Add("Huge_C", Class("Huge_C", cActor, 0, kHuge, game)), huge = g.Add("Huge", Blob(kHuge));
+    InitObj(huge, cHuge, "Huge", game);
+    whole("SHAPE.16 an object whose class cannot be", c.Ask("walk_instance", { { "addr", Hex(odd) } }));
+    whole("SHAPE.17 one too large to look for what has no property", c.Ask("walk_instance", { { "addr", Hex(huge) }, { "fill_gaps", true } }));
+    check("SHAPE.18 ...said only to who asked for that, and not in the short form", !Has(c.Ask("walk_instance", { { "addr", Hex(huge) } }), "gap_fill_skipped")
+          && !Has(c.Ask("walk_instance", { { "addr", Hex(huge) }, { "fill_gaps", true }, { "lean", true } }), "gap_fill_skipped"));
+
+    whole("SHAPE.20 the world", c.Ask("walk_world"));
+    whole("SHAPE.21 ...a page of it", c.Ask("walk_world", { { "limit", 2 } }));
+    whole("SHAPE.22 an object that is no world", c.Ask("walk_world", { { "addr", Hex(h1) } }));
+    PutP(g["Map"], 0x30, 0);
+    whole("SHAPE.23 a world with no level", c.Ask("walk_world"));
+    PutP(g["Map"], 0x30, g["Level"]);
+    whole("SHAPE.24 a level nothing is in", c.Ask("walk_world"));
+    PutP(g["Map"], 0x30, g["PersistentLevel"]);
+    {
+        Tot::RequestShutdown();
+        const json r = c.Ask("walk_world");
+        Tot::ResetShutdown();
+        whole("SHAPE.25 a look at the actors that was cut short", r);
+    }
+    whole("SHAPE.26 what is alive of a class", c.Ask("find_instances", { { "class_name", "BP_Hero_C" }, { "exact_match", true } }));
+    whole("SHAPE.27 one, newest first", c.Ask("find_instances", { { "class_name", "Hero" }, { "limit", 1 }, { "newest_first", true } }));
+
+    g.all = was;
+    g.at = names;
+    g.objects.Fill(g.all);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+}
+
+// Native code in the program's own image: rcx is the object. Eight writes and one more to +0x44, one to +0x40, which two
+// flags share, a read of +0x48 and of nothing at +0x200.
+#pragma section(".ftcode", read, execute)
+__declspec(allocate(".ftcode")) static const uint8_t kNative[] = {
+    0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44, 0x89, 0x41, 0x44,
+    0x89, 0x41, 0x44, 0x88, 0x41, 0x40, 0x8B, 0x41, 0x48, 0x8B, 0x81, 0x00, 0x02, 0x00, 0x00, 0xC3 };
+
+static void Links() {
+    blk("LINK: whole replies: what holds an address, what refers to a field, where a pointer leads");
+    Game& g = Play();
+    Client c;
+    const std::vector<uintptr_t> was = g.all;
+    const auto names = g.at;
+    const uintptr_t game = g["/Game/Hero"], cActor = g["Actor"], cObject = g["Object"], level = g["PersistentLevel"], h0 = g["Hero0"], h1 = g["Hero1"];
+
+    // A nest: an array of boxes, each with an array and a map of its own.
+    const uintptr_t sBox = g.Add("Box", Obj(g_metaStruct, "Box", game));
+    PutP(sBox, DynOff::USTRUCT_CHILDPROPS, Props({ { "ArrayProperty", "Loads", 0, 16 }, { "MapProperty", "Tags", 0x10, 0x50 } }));
+    Put32(sBox, DynOff::USTRUCT_PROPSSIZE, 0x60);
+    PutP(g_field["Loads"], DynOff::FARRAYPROP_INNER, InnerOf("IntProperty", "LoadsItem", 4));
+    PutP(g_field["Tags"], DynOff::FSTRUCTPROP_STRUCT, InnerOf("IntProperty", "TagsKey", 4));
+    PutP(g_field["Tags"], DynOff::FSTRUCTPROP_STRUCT + 8, InnerOf("IntProperty", "TagsValue", 4));
+    const uintptr_t cNest = g.Add("BP_Nest_C", Class("BP_Nest_C", cActor, Props({ { "ArrayProperty", "Boxes", 0x40, 16 }, { "ArrayProperty", "Guards", 0x50, 16 },
+                                                                                  { "ArrayProperty", "Coins", 0x60, 16 } }), 0x70, game));
+    PutP(g_field["Boxes"], DynOff::FARRAYPROP_INNER, InnerOf("StructProperty", "BoxesItem", 0x60, sBox));
+    PutP(g_field["Guards"], DynOff::FARRAYPROP_INNER, InnerOf("ObjectProperty", "GuardsItem", 8, cActor));
+    PutP(g_field["Coins"], DynOff::FARRAYPROP_INNER, InnerOf("IntProperty", "CoinsItem", 4));
+    const uintptr_t nest = g.Add("Nest", Obj(cNest, "Nest", level));
+    const uintptr_t boxes = g.at["Boxes data"] = Blob(0xC0), loads = g.at["Loads data"] = Blob(16), tags = g.at["Tags data"] = Blob(16 * 3),
+                    guards = g.at["Guards data"] = Blob(16), coins = g.at["Coins data"] = Blob(16);
+    PutArray(nest, 0x40, boxes, 2);
+    PutArray(boxes, 0x60, loads, 3); Put32(boxes, 0x60 + 12, 4);
+    PutSparse(boxes, 0x70, tags);
+    PutP(guards, 8, h1);
+    PutArray(nest, 0x50, guards, 2);
+    PutArray(nest, 0x60, coins, 2); Put32(nest, 0x60 + 12, 4);
+
+    // Gear: two flags in one byte, functions that name its fields in script, and one of native code.
+    const uintptr_t cGear = g.Add("BP_Gear_C", Class("BP_Gear_C", cActor, Props({ { "BoolProperty", "bWorn", 0x40, 1 }, { "BoolProperty", "bBent", 0x40, 1 },
+                                                                                  { "IntProperty", "Wear", 0x44, 4 }, { "IntProperty", "Tier", 0x48, 4 } }), 0x50, game));
+    const uintptr_t wear = g_field["Wear"], tier = g_field["Tier"];
+    auto script = [&](uintptr_t fn, std::vector<uint8_t> code) {
+        const uintptr_t at = Blob(code.size() + 8);
+        memcpy(B(at), code.data(), code.size());
+        PutArray(fn, DynOff::USTRUCT_SCRIPT, at, static_cast<int32_t>(code.size()));
+    };
+    auto add = [](std::vector<uint8_t>& v, std::initializer_list<int> ops, uintptr_t p) {
+        for (int op : ops) v.push_back(static_cast<uint8_t>(op));
+        for (int i = 0; i < 8; ++i) v.push_back(static_cast<uint8_t>(p >> (i * 8)));
+    };
+    const uintptr_t fUse = g.Add("UseGear", Func("UseGear", cGear, 0x04000001)), fUber = g.Add("ExecuteUbergraph_Gear", Func("ExecuteUbergraph_Gear", cGear, 0x04000001)),
+                    fHit = g.Add("OnHit", Func("OnHit", cGear, 0x04000001)), fNative = g.Add("Mend", Func("Mend", cGear, 0x04000401)), fEmpty = g.Add("Bare", Func("Bare", cGear, 0x04000001));
+    const uintptr_t fEngine = g.Add("EngineUse", Func("EngineUse", cObject, 0x04000001));
+    const uintptr_t fSet = g.Add("SetWear", Func("SetWear", cGear, 0x04000001)), fOther = g.Add("ReadOther", Func("ReadOther", cGear, 0x04000001));
+    std::vector<uint8_t> code;
+    add(code, { 0x0F }, wear); add(code, { 0x01 }, wear);        // Wear = ...
+    add(code, { 0x01 }, wear); add(code, { 0x00 }, tier);        // ... Wear; and Tier as a local
+    script(fUse, code);
+    script(fEngine, code);
+    code.clear();
+    add(code, { 0x0F }, wear); add(code, { 0x01 }, wear);        // Wear = ..., and nothing else
+    code.insert(code.end(), { 0x1D, 1, 0, 0, 0, 0x53 });
+    script(fSet, code);
+    code.clear();
+    add(code, { 0x0B, 0x19, 0x00 }, tier);                       // a context: whose, how much to skip, the result's field, the field
+    code.insert(code.end(), { 9, 0, 0 });
+    add(code, { 0x00 }, wear); add(code, { 0x01 }, wear);
+    script(fOther, code);
+    code.assign(4, 0x0B);
+    add(code, { 0x01 }, wear);
+    script(fUber, code);
+    code.clear();
+    add(code, { 0x46 }, fUber);
+    code.insert(code.end(), { 0x1D, 2, 0, 0, 0, 0x53 });
+    script(fHit, code);
+    const int funcWas = DynOff::UFUNCTION_FUNC;
+    const bool detectedWas = DynOff::bUFunctionFuncDetected.load();
+    DynOff::UFUNCTION_FUNC = 0xD8;
+    DynOff::bUFunctionFuncDetected.store(true);
+    PutP(fNative, 0xD8, reinterpret_cast<uintptr_t>(kNative));
+    g.at["code"] = reinterpret_cast<uintptr_t>(kNative);
+
+    // The engine, and what it holds.
+    const uintptr_t cInstance = g.Add("GameInstance", Class("GameInstance", cObject, 0, 0x28, g["/Script/Engine"]));
+    const uintptr_t cEngine = g.Add("GameEngine", Class("GameEngine", cObject, Props({ { "ObjectProperty", "GameViewport", 0x28, 8 }, { "ObjectProperty", "GameInstance", 0x30, 8 } }), 0x38, g["/Script/Engine"]));
+    PutP(g_field["GameViewport"], DynOff::FSTRUCTPROP_STRUCT, cObject);
+    PutP(g_field["GameInstance"], DynOff::FSTRUCTPROP_STRUCT, cInstance);
+    const uintptr_t engine = g.Add("Engine0", Obj(cEngine, "Engine0", g["/Script/Engine"])), instance = g.Add("Instance0", Obj(cInstance, "Instance0", engine)),
+                    viewport = g.Add("Viewport0", Obj(cObject, "Viewport0", engine));
+    PutP(engine, 0x28, viewport);
+    PutP(engine, 0x30, instance);
+    auto pool = [&] { g.objects.Fill(g.all); Aura::InitWithExtendedLayout(g.objects.Addr(), 24); };
+    pool();
+
+    auto at = [&](uintptr_t a, json more = json::object()) { more["addr"] = Hex(a); return c.Ask("find_by_address", more); };
+    // Of an address in a container alone: which object lies nearest before it is up to the heap.
+    auto held = [&](uintptr_t a, json more) {
+        const json r = Body(at(a, std::move(more)));
+        return json{ { "ok", r["ok"] }, { "container_matches", r["container_matches"] }, { "container_scan", r["container_scan"] } };
+    };
+    whole("LINK.01 an address inside an object", at(h0 + 0x44));
+    whole("LINK.02 past an object's end, the nearest is said to be that", at(nest + 0x100));
+    whole("LINK.03 in an array", held(coins + 5, { { "scan_containers", true } }));
+    whole("LINK.04 ...in the room it has left", held(coins + 12, { { "scan_containers", true } }));
+    whole("LINK.05 in an array inside an array's struct", held(loads + 4, { { "scan_containers", true }, { "container_depth", 3 } }));
+    check("LINK.37 ...how many the outer one holds", Get(at(loads + 4, { { "scan_containers", true }, { "container_depth", 3 } }), "/container_matches/0/count", 0) == 2);
+    whole("LINK.06 ...in a map there, a value", held(tags + 32 + 4, { { "scan_containers", true }, { "container_depth", 3 } }));
+    whole("LINK.07 ...in a slot that is free", held(tags + 16, { { "scan_containers", true }, { "container_depth", 3 } }));
+    whole("LINK.08 ...and not looked for unless asked", held(loads + 4, { { "scan_containers", true } }));
+    check("LINK.09 a depth of one is not a deep look", !Get(at(loads + 4, { { "scan_containers", true }, { "container_depth", 1 } }), "/container_scan/deep_scan", true));
+    {
+        Tot::RequestShutdown();
+        const json r = at(loads + 4, { { "scan_containers", true }, { "container_depth", 3 } });
+        Tot::ResetShutdown();
+        check("LINK.10 a deep look that was cut short says so", Get(r, "/container_scan/deadline_hit", false) && Len(r, "container_matches") == 0, r.dump());
+    }
+
+    whole("LINK.11 who refers to an object: from an array, which element", c.Ask("find_refs_to_uobject", { { "addr", Hex(h1) } }));
+    whole("LINK.12 what an object is made of", c.Ask("get_related_objects", { { "addr", Hex(h0) } }));
+    whole("LINK.13 a field named in script", c.Ask("find_property_xrefs", { { "prop_addr", Hex(wear) } }));
+    whole("LINK.14 ...the engine's functions too, one of them", c.Ask("find_property_xrefs", { { "prop_addr", Hex(wear) }, { "game_only", false }, { "max_results", 1 } }));
+    whole("LINK.15 functions that take a class", c.Ask("find_functions_by_class", { { "class_addr", Hex(cActor) }, { "game_only", false } }));
+    whole("LINK.16 what a script touches", c.Ask("walk_function_props", { { "func_addr", Hex(fUse) } }));
+    // An assignment and a context name their field once more, ahead of the access; that is no access.
+    json refs = c.Ask("find_property_xrefs", { { "prop_addr", Hex(wear) } });
+    auto of = [](const json& r, const char* list, const char* key, const char* name) {
+        for (const auto& e : Body(r).value(list, json::array())) if (e.value(key, "") == name) return e;
+        return json();
+    };
+    json hit = of(refs, "xrefs", "func_name", "SetWear");
+    check("LINK.34 a field that is only assigned is not read too", Get(hit, "/occurrences", 0) == 1 && Get(hit, "/write_count", 0) == 1 && Str(hit, "/kind") == "instance", hit.dump());
+    hit = of(refs, "xrefs", "func_name", "ReadOther");
+    check("LINK.35 another object's field is read once", Get(hit, "/occurrences", 0) == 1 && Get(hit, "/write_count", 1) == 0 && Str(hit, "/kind") == "instance", hit.dump());
+    hit = of(c.Ask("walk_function_props", { { "func_addr", Hex(fOther) } }), "props", "name", "Wear");
+    check("LINK.36 ...seen from the function too", Get(hit, "/occurrences", 0) == 1 && Str(hit, "/scope") == "instance", hit.dump());
+    whole("LINK.17 what native code touches", c.Ask("walk_function_props", { { "func_addr", Hex(fNative) } }));
+    whole("LINK.18 a Blueprint function with no script is not read as native", c.Ask("walk_function_props", { { "func_addr", Hex(fEmpty) } }));
+    whole("LINK.19 where native code is", c.Ask("get_function_code_addr", { { "func_addr", Hex(fNative) } }));
+
+    whole("LINK.20 the engine", c.Ask("resolve_game_engine"));
+    whole("LINK.21 a path from it", c.Ask("find_path_from_gworld", { { "target", Hex(instance) }, { "root_kind", "engine" } }));
+    PutP(engine, 0x28, 0);
+    whole("LINK.22 no engine", c.Ask("resolve_game_engine"));
+    whole("LINK.23 a path from the world", c.Ask("find_path_from_gworld", { { "target", Hex(h0 + 0x44) }, { "max_depth", 3 }, { "deep", true } }));
+    whole("LINK.24 ...to an address deep in an object's containers", c.Ask("find_path_from_gworld", { { "target", Hex(loads + 4) }, { "container_depth", 3 } }));
+    whole("LINK.25 ...not looked for unless asked", c.Ask("find_path_from_gworld", { { "target", Hex(loads + 4) } }));
+    json path = c.Ask("find_path_from_gworld", { { "target", Hex(h0) }, { "object_addr", Hex(h1) } });
+    path.erase("target_intra_offset");                           // how far apart the heap put them
+    whole("LINK.26 an owner that does not hold the address is still the one asked for", path);
+    const uintptr_t slot = g.worldSlot;
+    g.worldSlot = 0;
+    PutP(g["Map"], Grimoire::OFF_UOBJECT_CLASS, cObject);
+    whole("LINK.27 no world", c.Ask("find_path_from_gworld", { { "target", Hex(h0) } }));
+    whole("LINK.28 ...to walk either", c.Ask("walk_world"));
+    {
+        Tot::RequestShutdown();
+        const json cut = c.Ask("find_path_from_gworld", { { "target", Hex(h0) } }), walk = c.Ask("walk_world");
+        Tot::ResetShutdown();
+        whole("LINK.29 a look for it that was cut short", cut);
+        whole("LINK.30 ...before a walk", walk);
+    }
+    PutP(g["Map"], Grimoire::OFF_UOBJECT_CLASS, g["World"]);
+    g.worldSlot = slot;
+
+    g_target = {};
+    g_target.resolved = true; g_target.world = g["Map"]; g_target.playerController = h1; g_target.playerPawn = g["Hero2"]; g_target.note = "picked";
+    g_target.candidates.push_back({ h0, 38, "Hero0", "BP_Hero_C", 12, h1, "BP_Hero_C", "Owner", 0x38, "a name that says so" });
+    whole("LINK.31 the target", c.Ask("get_current_target", { { "max_candidates", 5 } }));
+    check("LINK.32 ...out of as many as asked for", Called("target 5") == 1);
+    g_target = {};
+    whole("LINK.33 no target", c.Ask("get_current_target"));
+
+    whole("LINK.40 where the engine's fields are", c.Ask("get_offsets"));
+    DynOff::bUseFProperty = false;
+    whole("LINK.41 ...before there were FProperties", c.Ask("get_offsets"));
+    DynOff::bUseFProperty = true;
+
+    // Items that hold their object's address in two pieces.
+    const Lineal::PackedConsts consts;
+    for (size_t i = 0; i < g.all.size(); ++i) {
+        uint64_t flags = 0;
+        uint32_t low = 0;
+        Lineal::Encode(g.all[i], consts, flags, low);
+        memcpy(g.objects.items.get() + i * 24, &flags, 8);
+        memcpy(g.objects.items.get() + i * 24 + 8, &low, 4);
+    }
+    whole("LINK.42 a packed item array: read when told how", c.Ask("set_packed_consts", { { "force", true }, { "align_bits", 3 }, { "ptr_mask_bits", "0x3FFF" }, { "serial_off", 12 } }));
+    g_cachedGObjects = g.objects.Addr();
+    auto chain = [&](uintptr_t a) { json r = c.Ask("get_ce_pointer_info", { { "addr", Hex(a) }, { "field_offset", 0x40 } }); r.erase("gobjects_rva"); r.erase("module"); return r; };
+    whole("LINK.43 no pointer chain reaches a packed item's object", chain(h0));
+    check("LINK.44 a mask given as a number", Ok(c.Ask("set_packed_consts", { { "ptr_mask_bits", 0x3FFF } })) && Str(c.Ask("set_packed_consts"), "/samples/0/name") == "Class");
+    check("LINK.45 ...one that finds nothing", Str(c.Ask("set_packed_consts", { { "ptr_mask_bits", 0x4000 } }), "/samples/0/name") != "Class"
+          && Str(c.Ask("set_packed_consts", { { "ptr_mask_bits", "0x3FFF" } }), "/samples/0/name") == "Class");
+    check("LINK.46 ...and one that is none is refused", Err(c.Ask("set_packed_consts", { { "ptr_mask_bits", "wide" } })) == "Invalid ptr_mask_bits (need hex, optional 0x prefix): wide");
+    // The items themselves where a table of chunks would be.
+    g.objects.Fill(g.all);
+    const uintptr_t items = reinterpret_cast<uintptr_t>(g.objects.items.get()), table = reinterpret_cast<uintptr_t>(g.objects.table);
+    memcpy(g.objects.header + 0x10, &items, 8);
+    const int32_t many = Grimoire::OBJECTS_PER_CHUNK + 1;       // more than one chunk holds: a table would have a second
+    memcpy(g.objects.header + 0x24, &many, 4);
+    Aura::InitWithExtendedLayout(g.objects.Addr(), 0);
+    check("LINK.47 setup: a flat array", Aura::IsFlat() && Aura::GetByIndex(1) == g.all[1], std::to_string(Aura::GetItemSize()));
+    whole("LINK.48 no pointer chain through chunks for a flat array", chain(h0));
+    memcpy(g.objects.header + 0x10, &table, 8);
+    g_cachedGObjects = 0;
+
+    DynOff::UFUNCTION_FUNC = funcWas;
+    DynOff::bUFunctionFuncDetected.store(detectedWas);
+    PutP(cObject, DynOff::USTRUCT_CHILDREN, GetP(fEngine, DynOff::UFIELD_NEXT));
+    g.all = was;
+    g.at = names;
+    pool();
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("fern_pipe_test — the pipe server over real pipes\n");
@@ -3792,10 +4209,11 @@ int main(int argc, char** argv) {
         { "owners", Owners }, { "camera", Camera }, { "watches", Watches }, { "scans", Scans }, { "version", Version },
         { "state", State }, { "features", Features },
         { "objects", Objects }, { "classes", Classes }, { "properties", Properties }, { "memory", Memory }, { "instances", Instances },
-        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
+        { "worlds", Worlds }, { "values", Values }, { "groups", Groups }, { "lookups", Lookups }, { "shapes", Shapes }, { "links", Links }, { "invokes", Invokes }, { "profiles", Profiles }, { "tables", Tables }, { "snapshots", Snapshots }, { "traces", Traces }, { "fields", Fields },
     };
     for (const auto& [name, run] : blocks)
         if (argc < 2 || strcmp(argv[1], name) == 0) run();
+    WriteWhole();
     if (g_server) { StopIt(*g_server); g_server.reset(); }
     printf("\n%d checks, %d failures\n", g_pass + g_fail, g_fail);
     fflush(stdout);
