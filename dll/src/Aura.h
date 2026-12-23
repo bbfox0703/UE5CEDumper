@@ -499,6 +499,7 @@ struct ContainerHop {
     int32_t     elementSize   = 0;   // per-element / per-pair stride
     int32_t     intraOffset   = 0;   // (addr - elementStart) within this hop's element
     uintptr_t   dataAddr      = 0;   // this hop's buffer base
+    int32_t     count         = 0;   // its elements (array) / allocated slots (Set, Map)
     bool        mapValueSide  = false; // true when the hit is on the VALUE side of a Map pair
     std::string note;                // "" / "slack" / "freed"
 };
@@ -1592,7 +1593,8 @@ struct PropertyXref {
     std::string funcFullName;
     uintptr_t   ownerClassAddr = 0;
     std::string ownerClassName;
-    int32_t     occurrences    = 0;    // hit count within this function's bytecode
+    int32_t     occurrences    = 0;    // accesses in this function's bytecode (an assignment's or a context's own
+                                       // copy of the property pointer is not one)
     int32_t     writeCount     = 0;    // of those, how many are assignment destinations
                                        // (EX_Let* LHS). reads = occurrences - writeCount.
                                        // Best-effort: wrapped LHS (Other.Field/Struct.Member/

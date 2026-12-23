@@ -3730,6 +3730,7 @@ static bool MatchAddrInStructContainers(
             hop.elementSize  = cfe.stride;
             hop.intraOffset  = intraInElem;
             hop.dataAddr     = bufData;
+            hop.count        = logicalCount;
             hop.mapValueSide = (cfe.kind == ContainerKind::Map) && (intraInElem >= cfe.valueOffset);
             hop.note         = note;
             chain.push_back(std::move(hop));
@@ -3772,6 +3773,7 @@ static bool MatchAddrInStructContainers(
                 hop.elementSize  = cfe.stride;
                 hop.intraOffset  = 0;   // intermediate hop — leaf intra lives on the deepest hop
                 hop.dataAddr     = bufData;
+                hop.count        = logicalCount;
                 hop.mapValueSide = sides[s].isValue;
                 hop.note         = (isSparse && !Macht::IsSparseIndexAllocated(sa, e)) ? "freed" : "";
                 chain.push_back(std::move(hop));
@@ -3856,6 +3858,7 @@ std::vector<ContainerMatch> FindInContainersDeep(uintptr_t addr, int32_t maxResu
             m.elementSize  = h0.elementSize;
             m.intraOffset  = h0.intraOffset;
             m.dataAddr     = h0.dataAddr;
+            m.count        = h0.count;
             m.note         = h0.note;
             for (size_t k = 1; k < chain.size(); ++k)
                 m.nestedChain.push_back(chain[k]);
@@ -7037,6 +7040,20 @@ static bool IsWriteContext(const uint8_t* buf, int32_t p) {
     return false;
 }
 
+// Does the property pointer at byte offset p only say what follows is about, rather than access it?
+//   EX_Let(0x0F)                   [0x0F][ptr][varOp][ptr]: the destination's property, then the destination
+//   EX_Context(0x19/0x1A/0x12)     [...][skip offset 4B][ptr][varOp][ptr]: the result's property, then the field
+// The skip offset's last byte reads as EX_LocalVariable, so the opcode before p does not tell a context's pointer
+// from an access. What follows does: one property is not both a local and a member, while `x + x` repeats the opcode.
+static bool IsPropertyMetadata(const uint8_t* buf, int32_t num, int32_t p) {
+    if (p < 1) return false;
+    if (buf[p - 1] == 0x0F) return true;
+    if (p + 8 + 1 + 8 > num) return false;
+    const uint8_t next = buf[p + 8];
+    if (next != 0x00 && next != 0x01 && next != 0x02 && next != 0x48 && next != 0x6C) return false;
+    return next != buf[p - 1] && memcmp(buf + p, buf + p + 9, 8) == 0;
+}
+
 // --- FindPropertyXrefs: Kismet bytecode static cross-reference (Path 1) ---
 //
 // Walk GObjects; for every UFunction, read UStruct::Script and byte-scan the
@@ -7118,12 +7135,17 @@ PropertyXrefResult FindPropertyXrefs(uintptr_t propAddr, bool gameOnly,
 
             offs.clear();
             int32_t writeCount = 0;
+            int32_t metadataAt = -1;
             for (int32_t p = 0; p + 8 <= scriptNum; ++p) {
-                if (memcmp(buf.data() + p, needle, 8) == 0) {
-                    offs.push_back(p);
-                    if (IsWriteContext(buf.data(), p)) writeCount++;
+                if (memcmp(buf.data() + p, needle, 8) != 0) continue;
+                if (IsPropertyMetadata(buf.data(), scriptNum, p)) {
+                    if (metadataAt < 0) metadataAt = p;
+                    continue;
                 }
+                offs.push_back(p);
+                if (IsWriteContext(buf.data(), p)) writeCount++;
             }
+            if (offs.empty() && metadataAt >= 0) offs.push_back(metadataAt);  // named, by an access of no known form
             if (offs.empty()) continue;
             uint8_t precByte = (offs[0] > 0) ? buf[offs[0] - 1] : 0xFF;  // classify first hit
 
@@ -7700,6 +7722,7 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr) {
         uintptr_t cand = 0;
         memcpy(&cand, &buf[p + 1], sizeof(cand));
         if (!LooksLikeHeapPtr(cand)) continue;
+        if (IsPropertyMetadata(buf.data(), scriptNum, p + 1)) continue;
 
         std::string name, type;
         if (!Ubel::ResolvePropertyNameType(cand, name, type)) continue;
