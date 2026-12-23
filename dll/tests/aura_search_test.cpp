@@ -1106,9 +1106,233 @@ static void Relations() {
     Row("relations.cancelled", F, [] { const Cast c = Crew(); Tot::g_perCommand.store(true); const std::string s = Around(c.pawn); Tot::g_perCommand.store(false); return s; });
 }
 
+// ── a search for a property ───────────────────────────────────────────────────────────────────────────────────
+
+struct Ask { std::string text; std::vector<std::string> types; bool gameOnly = false; int most = 200; bool deep = false; };
+static std::string Listed(const Aura::PropertySearchResult& r) {
+    std::string s = N(static_cast<int64_t>(r.results.size())) + " in " + N(r.scannedObjects) + " objects of " + N(r.scannedClasses) + " classes" + (r.truncated ? ", full" : "") + (r.aborted ? ", cut short" : "");
+    for (const Aura::PropertyMatch& m : r.results) {
+        Line l;
+        l.s = "\n    " + m.classPath + (m.superName.empty() ? "" : " : " + m.superName) + " ." + m.propName + ":" + m.propType + "@" + N(m.propOffset) + "x" + N(m.propSize);
+        l.Str("struct", m.structType); l.Str("inner", m.innerType); l.Str("key", m.keyType); l.Str("value", m.valueType);
+        l.Int("others", m.inheritedByCount); l.Int("flags", static_cast<int64_t>(m.propertyFlags)); l.Int("mask", m.boolFieldMask); l.Yes("native", m.boolNative); l.Yes("nested", m.isNested);
+        if (m.className != Ubel::GetName(m.classAddr)) l.Str("class", m.className);
+        if (m.definingClassAddr != m.classAddr || m.definingClassName != m.className || m.definingClassPath != m.classPath) l.Str("of", m.definingClassPath);
+        l.Ptr("in", m.previewClassAddr); l.Int("bytes", m.previewPropertiesSize); l.Ptr("prop", m.fieldAddr); l.Str("shows", m.preview);
+        s += l.s;
+    }
+    return s;
+}
+static std::string Props(const Ask& q) { return Listed(Aura::SearchProperties(q.text, q.types, q.gameOnly, q.most, q.deep)); }
+static std::string Batch(const std::vector<std::string>& texts, const Ask& q = {}) {
+    std::string s;
+    for (const auto& r : Aura::SearchPropertiesBatch(texts, q.types, q.gameOnly, q.most)) s += "\n  " + Listed(r);
+    return s;
+}
+// Actor in the engine; a pawn and an enemy of the game under it, and a boss under the enemy. In this order in the pool.
+struct Kin { uintptr_t engine, game, actor, pawn, enemy, boss; };
+static Kin Family(const char* order = "apeb") {
+    Kin k{};
+    k.engine = Obj(Meta("Package"), "/Script/Engine");
+    k.game = Obj(Meta("Package"), "/Game/Pawns");
+    k.actor = Class("Actor", 0x40, { Bits(P("BoolProperty", "bCanBeDamaged", 0x30, 1), 1, 0, 4, 4), P("FloatProperty", "Life", 0x34, 4) });
+    k.pawn = Class("BP_Pawn_C", 0x50, { P("FloatProperty", "Health", 0x40, 4), P("IntProperty", "MaxHealth", 0x44, 4), P("StrProperty", "Label", 0x48, 16) }, k.actor);
+    k.enemy = Class("BP_Enemy_C", 0x48, { P("IntProperty", "Health", 0x40, 4) }, k.actor);
+    k.boss = Class("BP_Boss_C", 0x60, { P("ArrayProperty", "HealthBars", 0x48, 16, P("FloatProperty", "HealthBars", 0, 4)) }, k.enemy);
+    Put(k.actor + DynOff::UOBJECT_OUTER, k.engine);
+    for (const uintptr_t c : { k.pawn, k.enemy, k.boss }) Put(c + DynOff::UOBJECT_OUTER, k.game);
+    int slot = 20;
+    for (const char* o = order; *o; ++o) Slot(slot++, *o == 'a' ? k.actor : *o == 'p' ? k.pawn : *o == 'e' ? k.enemy : k.boss, 0);
+    return k;
+}
+static void Properties() {
+    blk("PROPERTIES: which classes have a property of that name");
+    for (const char* order : { "apeb", "bepa" }) {
+        const std::string label = std::string("properties.") + (*order == 'a' ? "parents-first." : "children-first.");
+        Row(label + "health", FU, [&] { Family(order); return Props({ "health" }); });
+        Row(label + "all", F, [&] { Family(order); return Props({ "" }); });
+        Row(label + "inherited", F, [&] { Family(order); return Props({ "BCANBE" }) + "\n   of the game: " + Props({ "life", {}, true }); });
+        Row(label + "together", F, [&] { Family(order); return Batch(std::vector<std::string>{ "HEALTH", "life", "nothing" }) + "\n   of the game: " + Batch(std::vector<std::string>{ "life", "bars" }, { "", {}, true }); });
+        Row(label + "at most", F, [&] {
+            Family(order);
+            std::string s;
+            for (const int most : { 0, 1, 2, 4, 5 }) s += "\n   " + N(most) + ": " + Props({ "health", {}, false, most }) + Batch(std::vector<std::string>{ "health", "l" }, { "", {}, false, most });
+            return s;
+        });
+    }
+    Row("properties.of-a-type", F, [] {
+        Family();
+        std::string s;
+        for (const std::vector<std::string>& types : { std::vector<std::string>{ "FloatProperty" }, { "intproperty", "ARRAYPROPERTY" }, { "NoProperty" } })
+            s += "\n   " + Props({ "", types }) + Batch(std::vector<std::string>{ "", "max" }, { "", types });
+        return s;
+    });
+    Row("properties.metadata", FU, [] {   // what a row says of its property, by type
+        const uintptr_t vec = Struct("Vector", 24, 8, { P("DoubleProperty", "X", 0, 8) });
+        const uintptr_t c = Class("BP_Kinds_C", 0x200, { P("StructProperty", "AtStruct", 0x30, 24, vec), P("ArrayProperty", "AtArray", 0x48, 16, P("NameProperty", "AtArray", 0, 8)),
+            P("MapProperty", "AtMap", 0x58, 80, P("NameProperty", "Key", 0, 8), P("IntProperty", "Value", 0, 4)), Bits(P("BoolProperty", "AtNative", 0xA8, 1), 1, 0, 1, 0xFF), Bits(P("BoolProperty", "AtBit", 0xA9, 1), 1, 0, 8, 8) });
+        Put<uint64_t>(Get(c + (DynOff::bUseFProperty ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN)) + (DynOff::bUseFProperty ? DynOff::FPROPERTY_FLAGS : DynOff::UPROPERTY_FLAGS), 0x1000004);
+        Slot(20, c, 0);
+        return Props({ "At" }) + Batch(std::vector<std::string>{ "At" });
+    });
+    Row("properties.which-classes", F, [] {   // an object is a class by the class it has
+        int slot = 20;
+        for (const char* meta : { "Class", "BlueprintGeneratedClass", "AnimBlueprintGeneratedClass", "WidgetBlueprintGeneratedClass", "DynamicClass", "ScriptStruct", "Function", "BP_Hero_C" }) {
+            const uintptr_t c = Record(meta, std::string("Of") + meta, 0x40, { P("IntProperty", "Gold", 0x30, 4) }, 0, 8);
+            Slot(slot++, c, 0);
+        }
+        Slot(slot++, Record("BlueprintGeneratedClass", "Default__BlueprintGeneratedClass", 0x40, { P("IntProperty", "Gold", 0x30, 4) }, 0, 8), 0);
+        Slot(slot++, Class("BP_Bare_C", 0x40), 0);
+        const uintptr_t twice = Class("BP_Twice_C", 0x40, { P("IntProperty", "Gold", 0x30, 4) });
+        Slot(slot++, twice, 0);
+        Slot(slot++, twice, 0);
+        const uintptr_t classless = Obj(0, "Classless");
+        Slot(slot++, classless, 0);
+        Slot(slot++, Obj(0x10, "OfNowhere"), 0);
+        Slot(slot++, Obj(Edge(0, 8, "short class"), "OfShort"), 0);
+        return Props({ "gold" }) + Batch(std::vector<std::string>{ "gold" });
+    });
+    Row("properties.cancelled", F, [] {
+        Family();
+        Tot::g_perCommand.store(true);
+        const std::string s = Props({ "health" }) + Batch(std::vector<std::string>{ "health", "life" });
+        Tot::g_perCommand.store(false);
+        return s;
+    });
+    Row("properties.whose", F, [] {   // the class that brings the field at an offset
+        const Kin k = Family();
+        const uintptr_t odd = Class("BP_Odd_C", 0x80, {}, Class("Hollow", 0)), torn = Class("BP_Torn_C", 0x80, {}, Edge(0, 0x48, "torn")), loop = Class("Loop", 0x80);
+        Put(loop + DynOff::USTRUCT_SUPER, loop);
+        std::string s;
+        for (const uintptr_t c : { uintptr_t(0), k.actor, k.pawn, k.enemy, k.boss, odd, torn, loop })
+            for (const int32_t off : { 0, 0x3F, 0x40, 0x47, 0x48, 0x100 }) s += (off ? " " : "\n    " + At(c) + ":") + (off ? "" : " ") + At(Aura::FindDefiningClass(c, off));
+        return s;
+    });
+}
+
+// A class whose fields lead to a `Gold` in each kind of place.
+static void Hoard(int slot = 20) {
+    const auto purse = [] { return Struct("Purse", 16, 8, { P("DoubleProperty", "Weight", 0, 8), P("IntProperty", "Gold", 8, 4), P("NameProperty", "Goldsmith", 12, 8) }); };
+    const auto of = [](const char* n, uintptr_t s, int32_t size = 16) { return P("StructProperty", n, 0, size, s); };
+    std::vector<uintptr_t> list = {
+        P("IntProperty", "Gold", 0x30, 4),
+        P("StructProperty", "Pocket", 0x38, 16, purse()),
+        P("StructProperty", "Coat", 0x48, 24, Struct("Coat", 24, 8, { P("StructProperty", "Inside", 8, 16, purse()) })),
+        P("ArrayProperty", "Chests", 0x60, 16, of("Chests", purse())),
+        P("ArrayProperty", "Coins", 0x70, 16, P("IntProperty", "Gold", 0, 4)),
+        P("SetProperty", "Bags", 0x80, 80, of("Bags", purse())),
+        P("SetProperty", "Marks", 0xD0, 80, P("IntProperty", "Gold", 0, 4)),
+        P("MapProperty", "ByName", 0x120, 80, P("NameProperty", "Key", 0, 8), of("Value", purse())),
+        P("MapProperty", "ByPurse", 0x170, 80, of("Key", purse()), P("IntProperty", "Value", 0, 4)),
+        P("MapProperty", "Trades", 0x1C0, 80, of("Key", purse()), of("Value", purse())),
+        P("MapProperty", "Plain", 0x210, 80, P("NameProperty", "Key", 0, 8), P("IntProperty", "Value", 0, 4)),
+    };
+    if (DynOff::bUseFProperty) {
+        list.push_back(P("OptionalProperty", "Maybe", 0x260, 24, of("Maybe", purse())));
+        list.push_back(P("OptionalProperty", "Perhaps", 0x278, 8, P("IntProperty", "Perhaps", 0, 4)));
+    }
+    Slot(slot, Class("BP_Hoard_C", 0x280, list), 0);
+}
+static void DeepProperties() {
+    blk("DEEP: properties inside the structs a class holds");
+    Row("deep.everywhere", FU, [] { Hoard(); return Props({ "gold", {}, false, 200, true }); });
+    Row("deep.of-a-type", F, [] { Hoard(); return Props({ "", { "NameProperty" }, false, 200, true }); });
+    Row("deep.at most", F, [] {
+        Hoard();
+        std::string s;
+        for (const int most : { 1, 2, 3, 13 }) s += "\n   " + Props({ "gold", {}, false, most, true });
+        return s;
+    });
+    Row("deep.inherited", F, [] {   // the row is the class's that brings the struct
+        std::string s;
+        for (const bool parentFirst : { true, false }) {
+            Reset(true);
+            const uintptr_t base = Class("BP_Base_C", 0x40, { P("StructProperty", "Stats", 0x30, 8, Struct("Stats", 8, 4, { P("IntProperty", "Gold", 4, 4) })) });
+            const uintptr_t kid = Class("BP_Kid_C", 0x50, { P("StructProperty", "More", 0x40, 8, Struct("More", 8, 4, { P("IntProperty", "Gold", 0, 4) })) }, base), other = Class("BP_Other_C", 0x40, {}, base);
+            int slot = 20;
+            for (const uintptr_t c : { parentFirst ? base : kid, parentFirst ? kid : other, parentFirst ? other : base }) Slot(slot++, c, 0);
+            s += "\n   " + Props({ "gold", {}, false, 200, true });
+        }
+        return s;
+    });
+    Row("deep.how-far", F, [] {   // five structs one in another, and one that holds a list of its own kind
+        uintptr_t s = 0;
+        for (int i = 5; i >= 1; --i) {
+            std::vector<uintptr_t> in = { P("IntProperty", "Gold", 0, 4) };
+            if (s) in.push_back(P("StructProperty", "In", 8, 8 * (6 - i), s));
+            s = Struct("Level" + N(i), 8 * (7 - i), 8, in);
+        }
+        const uintptr_t self = Struct("Node", 32, 8, {});
+        Members(self, { P("IntProperty", "Gold", 0, 4), P("ArrayProperty", "Kids", 8, 16, P("StructProperty", "Kids", 0, 32, self)) });
+        Slot(20, Class("BP_Far_C", 0x100, { P("StructProperty", "In", 0x30, 48, s), P("StructProperty", "One", 0x60, 32, self), P("StructProperty", "Two", 0x80, 32, self) }), 0);
+        return Props({ "gold", {}, false, 200, true });
+    });
+    Row("deep.nothing-there", F, [] {   // a struct property that names no struct
+        const uintptr_t bad = P("StructProperty", "Bad", 0x48, 8);
+        Slot(20, Class("BP_Holes_C", 0x100, { P("StructProperty", "None", 0x30, 8), P("ArrayProperty", "Nones", 0x38, 16, P("StructProperty", "Nones", 0, 8)), bad, P("SetProperty", "Sets", 0x50, 80, P("StructProperty", "Sets", 0, 8)),
+            P("OptionalProperty", "Maybe", 0xA0, 8, P("StructProperty", "Maybe", 0, 8)), P("OptionalProperty", "Nobody", 0xA8, 8) }), 0);
+        return Props({ "", {}, false, 200, true });
+    });
+    Row("deep.too-many", F, [] {   // 4,000 of a class are looked at
+        std::vector<uintptr_t> in, out;
+        for (int i = 0; i < 70; ++i) in.push_back(P("IntProperty", ("Gold" + N(i)).c_str(), i * 4, 4));
+        const uintptr_t s = Struct("Wide", 280, 4, in);
+        for (int i = 0; i < 60; ++i) out.push_back(P("StructProperty", ("Row" + N(i)).c_str(), 0x30 + i * 280, 280, s));
+        Slot(20, Class("BP_Wide_C", 0x5000, out), 0);
+        const auto r = Aura::SearchProperties("gold", {}, false, 10000, true);
+        return N(static_cast<int64_t>(r.results.size())) + ", the last " + (r.results.empty() ? "" : r.results.back().propName) + (r.truncated ? ", full" : "");
+    });
+}
+static void Previews() {
+    blk("PREVIEWS: the value a property search shows, and whose it is");
+    // One class with a number, its class default and what else `more` puts in the pool.
+    const auto shown = [](const std::function<void(uintptr_t cls, uintptr_t kid)>& more) {
+        const uintptr_t cls = Class("BP_Chest_C", 0x40, { P("IntProperty", "Gold", 0x30, 4) }), kid = Class("BP_BigChest_C", 0x50, { P("IntProperty", "Silver", 0x40, 4) }, cls);
+        Slot(20, cls, 0);
+        Slot(21, kid, 0);
+        more(cls, kid);
+        return Props({ "gold" });
+    };
+    const auto one = [](uintptr_t cls, const char* name, int slot, int32_t gold, uint32_t flags = 0, uintptr_t outer = 0) {
+        const uintptr_t o = Obj(cls, name, outer);
+        Put(o + Grimoire::OFF_UOBJECT_FLAGS, flags);
+        Put(o + 0x30, gold);
+        Put(o + 0x40, gold + 1);
+        Slot(slot, o, 0);
+        return o;
+    };
+    constexpr uint32_t kDefault = 0x10, kArchetype = 0x20;
+    Row("previews.nobody", F, [&] { return shown([](uintptr_t, uintptr_t) {}); });
+    Row("previews.live-after-default", F, [&] { return shown([&](uintptr_t c, uintptr_t) { one(c, "Default__BP_Chest_C", 30, 1, kDefault); one(c, "Chest", 31, 500); one(c, "Chest2", 32, 600); }); });
+    Row("previews.default-only", F, [&] { return shown([&](uintptr_t c, uintptr_t) { one(c, "Default__BP_Chest_C", 30, 1, kDefault); one(c, "Default__Second", 31, 2, kDefault); }); });
+    Row("previews.of-a-child", F, [&] { return shown([&](uintptr_t c, uintptr_t k) { one(c, "Default__BP_Chest_C", 30, 1, kDefault); one(k, "Default__BP_BigChest_C", 31, 2, kDefault); one(k, "Big", 32, 700); }); });
+    Row("previews.child-before-own", F, [&] { return shown([&](uintptr_t c, uintptr_t k) { one(k, "Big", 30, 700); one(k, "Big2", 31, 800); one(c, "Chest", 32, 500); }); });
+    Row("previews.default-of-a-child", F, [&] { return shown([&](uintptr_t, uintptr_t k) { one(k, "Default__BP_BigChest_C", 31, 2, kDefault); }); });
+    Row("previews.templates", F, [&] { return shown([&](uintptr_t c, uintptr_t) { const uintptr_t d = one(g_heroClass, "Default__Hero", 30, 9, kDefault); one(c, "Chest_GEN_VARIABLE", 31, 3, kArchetype); one(c, "InDefault", 32, 4, 0, d); }); });
+    Row("previews.two-classes", F, [&] {   // one object is a sample for its class and for every one above it
+        std::string s = shown([&](uintptr_t, uintptr_t k) { one(k, "Big", 30, 700); });
+        return s + Props({ "", { "IntProperty" } });
+    });
+    Row("previews.enum", F, [&] {
+        const uintptr_t e = Enum("EMetal", { { "EMetal::Iron", 0 }, { "EMetal::Gold", 1 } });
+        const uintptr_t c = Class("BP_Bar_C", 0x40, { P("EnumProperty", "Metal", 0x30, 1, P("ByteProperty", "Under", 0, 1), e) });
+        Slot(20, c, 0);
+        const uintptr_t o = Obj(c, "Bar");
+        Put<uint8_t>(o + 0x30, 1);
+        Slot(30, o, 0);
+        return Props({ "metal" });
+    });
+    Row("previews.deep", F, [&] {   // a row inside a struct shows none, also beside one that does
+        const uintptr_t c = Class("BP_Both_C", 0x40, { P("IntProperty", "Gold", 0x30, 4), P("StructProperty", "Purse", 0x34, 8, Struct("Purse", 8, 4, { P("IntProperty", "Gold", 0, 4) })) });
+        Slot(20, c, 0);
+        one(c, "Both", 30, 5);
+        return Props({ "gold", {}, false, 200, true });
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References }, { "containers", Containers }, { "addresses", Addresses },
-                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations } };
+                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

@@ -684,6 +684,108 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       deep:
         Nest#20 BP_Nest_C.Top[256]+0 @48:ArrayProperty<StructProperty> of 257x16 at <#3>
             > List1[0]+0 @0:ArrayProperty<IntProperty> of 257x4 at <#4>)~~" },
+    { "deep.at most",
+      R"~~(
+   1 in 21 objects of 1 classes, full
+    /BP_Hoard_C .Gold:IntProperty@48x4 in=<BP_Hoard_C> bytes=640 prop=<prop Gold>
+   2 in 21 objects of 1 classes, full
+    /BP_Hoard_C .Gold:IntProperty@48x4 in=<BP_Hoard_C> bytes=640 prop=<prop Gold>
+    /BP_Hoard_C .Pocket.Gold:IntProperty@64x4 nested prop=<prop Gold>
+   3 in 21 objects of 1 classes, full
+    /BP_Hoard_C .Gold:IntProperty@48x4 in=<BP_Hoard_C> bytes=640 prop=<prop Gold>
+    /BP_Hoard_C .Pocket.Gold:IntProperty@64x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Pocket.Goldsmith:NameProperty@68x8 nested prop=<prop Goldsmith>
+   13 in 21 objects of 1 classes, full
+    /BP_Hoard_C .Gold:IntProperty@48x4 in=<BP_Hoard_C> bytes=640 prop=<prop Gold>
+    /BP_Hoard_C .Pocket.Gold:IntProperty@64x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Pocket.Goldsmith:NameProperty@68x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Coat.Inside.Gold:IntProperty@88x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Coat.Inside.Goldsmith:NameProperty@92x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Chests[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Chests[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Bags[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Bags[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .ByName[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .ByName[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .ByPurse[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .ByPurse[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>)~~" },
+    { "deep.everywhere",
+      R"~~(19 in 21 objects of 1 classes
+    /BP_Hoard_C .Gold:IntProperty@48x4 in=<BP_Hoard_C> bytes=640 prop=<prop Gold>
+    /BP_Hoard_C .Pocket.Gold:IntProperty@64x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Pocket.Goldsmith:NameProperty@68x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Coat.Inside.Gold:IntProperty@88x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Coat.Inside.Goldsmith:NameProperty@92x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Chests[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Chests[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Bags[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Bags[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .ByName[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .ByName[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .ByPurse[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .ByPurse[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Trades[].Value.Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Trades[].Value.Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Trades[].Key.Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Trades[].Key.Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Maybe.Gold:IntProperty@616x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Maybe.Goldsmith:NameProperty@620x8 nested prop=<prop Goldsmith>)~~" },
+    { "deep.everywhere [U]",
+      R"~~(17 in 21 objects of 1 classes
+    /BP_Hoard_C .Gold:IntProperty@48x4 in=<BP_Hoard_C> bytes=640 prop=<prop Gold>
+    /BP_Hoard_C .Pocket.Gold:IntProperty@64x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Pocket.Goldsmith:NameProperty@68x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Coat.Inside.Gold:IntProperty@88x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Coat.Inside.Goldsmith:NameProperty@92x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Chests[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Chests[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Bags[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Bags[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .ByName[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .ByName[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .ByPurse[].Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .ByPurse[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Trades[].Value.Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Trades[].Value.Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Trades[].Key.Gold:IntProperty@8x4 nested prop=<prop Gold>
+    /BP_Hoard_C .Trades[].Key.Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>)~~" },
+    { "deep.how-far",
+      R"~~(6 in 21 objects of 1 classes
+    /BP_Far_C .In.Gold:IntProperty@48x4 nested prop=<prop Gold>
+    /BP_Far_C .In.In.Gold:IntProperty@56x4 nested prop=<prop Gold>
+    /BP_Far_C .In.In.In.Gold:IntProperty@64x4 nested prop=<prop Gold>
+    /BP_Far_C .In.In.In.In.Gold:IntProperty@72x4 nested prop=<prop Gold>
+    /BP_Far_C .One.Gold:IntProperty@96x4 nested prop=<prop Gold>
+    /BP_Far_C .Two.Gold:IntProperty@128x4 nested prop=<prop Gold>)~~" },
+    { "deep.inherited",
+      R"~~(
+   2 in 23 objects of 3 classes
+    /BP_Base_C .Stats.Gold:IntProperty@52x4 others=2 nested prop=<prop Gold>
+    /BP_Kid_C : BP_Base_C .More.Gold:IntProperty@64x4 nested prop=<prop Gold>
+   2 in 23 objects of 3 classes
+    /BP_Base_C .Stats.Gold:IntProperty@52x4 others=2 nested prop=<prop Gold>
+    /BP_Kid_C : BP_Base_C .More.Gold:IntProperty@64x4 nested prop=<prop Gold>)~~" },
+    { "deep.nothing-there",
+      R"~~(6 in 21 objects of 1 classes
+    /BP_Holes_C .None:StructProperty@48x8 in=<BP_Holes_C> bytes=256 prop=<prop None>
+    /BP_Holes_C .Nones:ArrayProperty@56x16 inner='StructProperty' in=<BP_Holes_C> bytes=256 prop=<prop Nones>
+    /BP_Holes_C .Bad:StructProperty@72x8 in=<BP_Holes_C> bytes=256 prop=<prop Bad>
+    /BP_Holes_C .Sets:SetProperty@80x80 in=<BP_Holes_C> bytes=256 prop=<prop Sets>
+    /BP_Holes_C .Maybe:OptionalProperty@160x8 inner='StructProperty' in=<BP_Holes_C> bytes=256 prop=<prop Maybe>
+    /BP_Holes_C .Nobody:OptionalProperty@168x8 in=<BP_Holes_C> bytes=256 prop=<prop Nobody>)~~" },
+    { "deep.of-a-type",
+      R"~~(9 in 21 objects of 1 classes
+    /BP_Hoard_C .Pocket.Goldsmith:NameProperty@68x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Coat.Inside.Goldsmith:NameProperty@92x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Chests[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Bags[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .ByName[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .ByPurse[].Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Trades[].Value.Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Trades[].Key.Goldsmith:NameProperty@12x8 nested prop=<prop Goldsmith>
+    /BP_Hoard_C .Maybe.Goldsmith:NameProperty@620x8 nested prop=<prop Goldsmith>)~~" },
+    { "deep.too-many",
+      R"~~(4000, the last Row57.Gold9)~~" },
     { "flags.array.0",
       R"~~(found 4 in 5 objects of 1 classes
     Flagged#20 BP_Flags_C.List[0].First:BoolProperty@48 = false at=<#1> num=2 anchor=2 stride=4 mask=1
@@ -1201,6 +1303,275 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(ok_via_level, 2 steps, 1 seen
     <Map>.Levels@-1:WorldLevel -> <PersistentLevel> 'PersistentLevel' Level
     <PersistentLevel>.Actors@-1:LevelActor -> <Actor> 'Actor' BP_Actor_C)~~" },
+    { "previews.child-before-own",
+      R"~~(1 in 33 objects of 2 classes
+    /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold> shows='500')~~" },
+    { "previews.deep",
+      R"~~(2 in 31 objects of 1 classes
+    /BP_Both_C .Gold:IntProperty@48x4 in=<BP_Both_C> bytes=64 prop=<prop Gold> shows='5'
+    /BP_Both_C .Purse.Gold:IntProperty@52x4 nested prop=<prop Gold>)~~" },
+    { "previews.default-of-a-child",
+      R"~~(1 in 32 objects of 2 classes
+    /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold>)~~" },
+    { "previews.default-only",
+      R"~~(1 in 32 objects of 2 classes
+    /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold> shows='1 (CDO default)')~~" },
+    { "previews.enum",
+      R"~~(1 in 31 objects of 1 classes
+    /BP_Bar_C .Metal:EnumProperty@48x1 in=<BP_Bar_C> bytes=64 prop=<prop Metal> shows='EMetal::Gold')~~" },
+    { "previews.live-after-default",
+      R"~~(1 in 33 objects of 2 classes
+    /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold> shows='500')~~" },
+    { "previews.nobody",
+      R"~~(1 in 22 objects of 2 classes
+    /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold>)~~" },
+    { "previews.of-a-child",
+      R"~~(1 in 33 objects of 2 classes
+    /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold> shows='700 (subclass instance)')~~" },
+    { "previews.templates",
+      R"~~(1 in 33 objects of 2 classes
+    /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold>)~~" },
+    { "previews.two-classes",
+      R"~~(1 in 31 objects of 2 classes
+    /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold> shows='700 (subclass instance)'2 in 31 objects of 2 classes
+    /BP_Chest_C .Gold:IntProperty@48x4 others=1 in=<BP_BigChest_C> bytes=80 prop=<prop Gold> shows='700 (subclass instance)'
+    /BP_BigChest_C : BP_Chest_C .Silver:IntProperty@64x4 in=<BP_BigChest_C> bytes=80 prop=<prop Silver> shows='701')~~" },
+    { "properties.cancelled",
+      R"~~(0 in 1 objects of 0 classes, cut short
+  0 in 1 objects of 0 classes, cut short
+  0 in 1 objects of 0 classes, cut short)~~" },
+    { "properties.children-first.all",
+      R"~~(7 in 24 objects of 4 classes
+    //Script/Engine/Actor .bCanBeDamaged:BoolProperty@48x1 others=3 mask=4 in=<BP_Boss_C> bytes=96 prop=<prop bCanBeDamaged>
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Pawn_C : Actor .Label:StrProperty@72x16 in=<BP_Pawn_C> bytes=80 prop=<prop Label>)~~" },
+    { "properties.children-first.at most",
+      R"~~(
+   0: 0 in 0 objects of 0 classes, full
+  0 in 1 objects of 0 classes, full
+  0 in 1 objects of 0 classes, full
+   1: 1 in 21 objects of 1 classes, full
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+  1 in 22 objects of 1 classes, full
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+  1 in 22 objects of 1 classes, full
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+   2: 2 in 21 objects of 1 classes, full
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+  2 in 22 objects of 1 classes, full
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+  2 in 22 objects of 1 classes, full
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+   4: 4 in 23 objects of 3 classes, full
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+  4 in 24 objects of 3 classes, full
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+  4 in 24 objects of 3 classes, full
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+   5: 4 in 24 objects of 4 classes
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+  4 in 24 objects of 4 classes
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+  5 in 24 objects of 4 classes, full
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>)~~" },
+    { "properties.children-first.health",
+      R"~~(4 in 24 objects of 4 classes
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>)~~" },
+    { "properties.children-first.inherited",
+      R"~~(1 in 24 objects of 4 classes
+    //Script/Engine/Actor .bCanBeDamaged:BoolProperty@48x1 others=3 mask=4 in=<BP_Boss_C> bytes=96 prop=<prop bCanBeDamaged>
+   of the game: 1 in 24 objects of 3 classes
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>)~~" },
+    { "properties.children-first.together",
+      R"~~(
+  4 in 24 objects of 4 classes
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+  1 in 24 objects of 4 classes
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+  0 in 24 objects of 4 classes
+   of the game: 
+  1 in 24 objects of 3 classes
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+  1 in 24 objects of 3 classes
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>)~~" },
+    { "properties.metadata",
+      R"~~(5 in 21 objects of 1 classes
+    /BP_Kinds_C .AtStruct:StructProperty@48x24 struct='Vector' flags=16777220 in=<BP_Kinds_C> bytes=512 prop=<prop AtStruct>
+    /BP_Kinds_C .AtArray:ArrayProperty@72x16 inner='NameProperty' in=<BP_Kinds_C> bytes=512 prop=<prop AtArray>
+    /BP_Kinds_C .AtMap:MapProperty@88x80 key='NameProperty' value='IntProperty' in=<BP_Kinds_C> bytes=512 prop=<prop AtMap>
+    /BP_Kinds_C .AtNative:BoolProperty@168x1 native in=<BP_Kinds_C> bytes=512 prop=<prop AtNative>
+    /BP_Kinds_C .AtBit:BoolProperty@169x1 mask=8 in=<BP_Kinds_C> bytes=512 prop=<prop AtBit>
+  5 in 21 objects of 1 classes
+    /BP_Kinds_C .AtStruct:StructProperty@48x24 struct='Vector' flags=16777220 in=<BP_Kinds_C> bytes=512 prop=<prop AtStruct>
+    /BP_Kinds_C .AtArray:ArrayProperty@72x16 inner='NameProperty' in=<BP_Kinds_C> bytes=512 prop=<prop AtArray>
+    /BP_Kinds_C .AtMap:MapProperty@88x80 key='NameProperty' value='IntProperty' in=<BP_Kinds_C> bytes=512 prop=<prop AtMap>
+    /BP_Kinds_C .AtNative:BoolProperty@168x1 native in=<BP_Kinds_C> bytes=512 prop=<prop AtNative>
+    /BP_Kinds_C .AtBit:BoolProperty@169x1 mask=8 in=<BP_Kinds_C> bytes=512 prop=<prop AtBit>)~~" },
+    { "properties.of-a-type",
+      R"~~(
+   2 in 24 objects of 4 classes
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+  2 in 24 objects of 4 classes
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+  0 in 24 objects of 4 classes
+   3 in 24 objects of 4 classes
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+  3 in 24 objects of 4 classes
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+  1 in 24 objects of 4 classes
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+   0 in 24 objects of 4 classes
+  0 in 24 objects of 4 classes
+  0 in 24 objects of 4 classes)~~" },
+    { "properties.parents-first.all",
+      R"~~(7 in 24 objects of 4 classes
+    //Script/Engine/Actor .bCanBeDamaged:BoolProperty@48x1 others=3 mask=4 in=<BP_Boss_C> bytes=96 prop=<prop bCanBeDamaged>
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Pawn_C : Actor .Label:StrProperty@72x16 in=<BP_Pawn_C> bytes=80 prop=<prop Label>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>)~~" },
+    { "properties.parents-first.at most",
+      R"~~(
+   0: 0 in 0 objects of 0 classes, full
+  0 in 1 objects of 0 classes, full
+  0 in 1 objects of 0 classes, full
+   1: 1 in 22 objects of 2 classes, full
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+  1 in 23 objects of 2 classes, full
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+  1 in 23 objects of 2 classes, full
+    //Script/Engine/Actor .Life:FloatProperty@52x4 in=<Actor> bytes=64 prop=<prop Life>
+   2: 2 in 22 objects of 2 classes, full
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+  2 in 23 objects of 2 classes, full
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+  2 in 23 objects of 2 classes, full
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=1 in=<BP_Pawn_C> bytes=80 prop=<prop Life>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+   4: 4 in 24 objects of 4 classes, full
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+  4 in 24 objects of 4 classes, full
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+  4 in 24 objects of 4 classes, full
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=1 in=<BP_Pawn_C> bytes=80 prop=<prop Life>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Pawn_C : Actor .Label:StrProperty@72x16 in=<BP_Pawn_C> bytes=80 prop=<prop Label>
+   5: 4 in 24 objects of 4 classes
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+  4 in 24 objects of 4 classes
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+  5 in 24 objects of 4 classes, full
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=2 in=<BP_Pawn_C> bytes=80 prop=<prop Life>
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Pawn_C : Actor .Label:StrProperty@72x16 in=<BP_Pawn_C> bytes=80 prop=<prop Label>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 in=<BP_Enemy_C> bytes=72 prop=<prop Health>)~~" },
+    { "properties.parents-first.health",
+      R"~~(4 in 24 objects of 4 classes
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>)~~" },
+    { "properties.parents-first.inherited",
+      R"~~(1 in 24 objects of 4 classes
+    //Script/Engine/Actor .bCanBeDamaged:BoolProperty@48x1 others=3 mask=4 in=<BP_Boss_C> bytes=96 prop=<prop bCanBeDamaged>
+   of the game: 1 in 24 objects of 3 classes
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>)~~" },
+    { "properties.parents-first.together",
+      R"~~(
+  4 in 24 objects of 4 classes
+    //Game/Pawns/BP_Pawn_C : Actor .Health:FloatProperty@64x4 in=<BP_Pawn_C> bytes=80 prop=<prop Health>
+    //Game/Pawns/BP_Pawn_C : Actor .MaxHealth:IntProperty@68x4 in=<BP_Pawn_C> bytes=80 prop=<prop MaxHealth>
+    //Game/Pawns/BP_Enemy_C : Actor .Health:IntProperty@64x4 others=1 in=<BP_Boss_C> bytes=96 prop=<prop Health>
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>
+  1 in 24 objects of 4 classes
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+  0 in 24 objects of 4 classes
+   of the game: 
+  1 in 24 objects of 3 classes
+    //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
+  1 in 24 objects of 3 classes
+    //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>)~~" },
+    { "properties.which-classes",
+      R"~~(6 in 35 objects of 7 classes
+    /OfClass .Gold:IntProperty@48x4 in=<OfClass> bytes=64 prop=<prop Gold>
+    /OfBlueprintGeneratedClass .Gold:IntProperty@48x4 in=<OfBlueprintGeneratedClass> bytes=64 prop=<prop Gold>
+    /OfAnimBlueprintGeneratedClass .Gold:IntProperty@48x4 in=<OfAnimBlueprintGeneratedClass> bytes=64 prop=<prop Gold>
+    /OfWidgetBlueprintGeneratedClass .Gold:IntProperty@48x4 in=<OfWidgetBlueprintGeneratedClass> bytes=64 prop=<prop Gold>
+    /OfDynamicClass .Gold:IntProperty@48x4 in=<OfDynamicClass> bytes=64 prop=<prop Gold>
+    /BP_Twice_C .Gold:IntProperty@48x4 in=<BP_Twice_C> bytes=64 prop=<prop Gold>
+  6 in 35 objects of 7 classes
+    /OfClass .Gold:IntProperty@48x4 in=<OfClass> bytes=64 prop=<prop Gold>
+    /OfBlueprintGeneratedClass .Gold:IntProperty@48x4 in=<OfBlueprintGeneratedClass> bytes=64 prop=<prop Gold>
+    /OfAnimBlueprintGeneratedClass .Gold:IntProperty@48x4 in=<OfAnimBlueprintGeneratedClass> bytes=64 prop=<prop Gold>
+    /OfWidgetBlueprintGeneratedClass .Gold:IntProperty@48x4 in=<OfWidgetBlueprintGeneratedClass> bytes=64 prop=<prop Gold>
+    /OfDynamicClass .Gold:IntProperty@48x4 in=<OfDynamicClass> bytes=64 prop=<prop Gold>
+    /BP_Twice_C .Gold:IntProperty@48x4 in=<BP_Twice_C> bytes=64 prop=<prop Gold>)~~" },
+    { "properties.whose",
+      R"~~(
+    0x0: 0x0 0x0 0x0 0x0 0x0 0x0
+    <Actor>: <Actor> <Actor> <Actor> <Actor> <Actor> <Actor>
+    <BP_Pawn_C>: <Actor> <Actor> <BP_Pawn_C> <BP_Pawn_C> <BP_Pawn_C> <BP_Pawn_C>
+    <BP_Enemy_C>: <Actor> <Actor> <BP_Enemy_C> <BP_Enemy_C> <BP_Enemy_C> <BP_Enemy_C>
+    <BP_Boss_C>: <Actor> <Actor> <BP_Enemy_C> <BP_Enemy_C> <BP_Boss_C> <BP_Boss_C>
+    <BP_Odd_C>: <BP_Odd_C> <BP_Odd_C> <BP_Odd_C> <BP_Odd_C> <BP_Odd_C> <BP_Odd_C>
+    <BP_Torn_C>: <BP_Torn_C> <BP_Torn_C> <BP_Torn_C> <BP_Torn_C> <BP_Torn_C> <BP_Torn_C>
+    <Loop>: <Loop> <Loop> <Loop> <Loop> <Loop> <Loop>)~~" },
     { "references.cancelled",
       R"~~(0 of 0/21 objects, 0 with ties, cut short)~~" },
     { "references.depth",
