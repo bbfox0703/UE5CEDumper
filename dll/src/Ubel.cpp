@@ -131,7 +131,9 @@ static std::string ReadFName(uintptr_t fnameAddr) {
     int32_t number = 0;
 
     if (!Macht::ReadSafe(fnameAddr, compIndex)) return "";
-    Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);   // [VND583-07] +8 on CPN UE4 / 5.0
+    // [VND583-07] +8 on CPN UE4 / 5.0. A 4-byte FName (UE_FNAME_OUTLINE_NUMBER) has none: what follows it is another field.
+    if (DynOff::SizeofFName() >= DynOff::FNAME_NUMBER + 4)
+        Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);
 
     return Serie::GetString(compIndex, number);
 }
@@ -188,7 +190,7 @@ static bool ParseEnumTable(uintptr_t enumAddr, std::vector<std::pair<int64_t, st
             int32_t nameIdx = 0;
             int64_t val = 0;
             if (!Neu::ReadEntry(readMem, layout, i, nameIdx, val)) break;
-            std::string name = Serie::GetString(nameIdx);
+            std::string name = Serie::GetString(nameIdx, Neu::ReadEntryNumber(readMem, layout, i, DynOff::FNAME_NUMBER));
             entries.push_back({val, std::move(name)});
         }
         tableComplete = ShouldPublishEnumTable(true, layout.count, entries.size());

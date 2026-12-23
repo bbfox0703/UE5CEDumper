@@ -173,6 +173,26 @@ inline bool DetectLayout(ReadFn&& read, uintptr_t regionAddr, int fnameSize,
     return false;
 }
 
+// Where the i-th member's FName is. FNameData57 packs the names -- UEnum::FNameData allocates
+// FMemory::Malloc(sizeof(FName)*N) and indexes TmpNames[i] -- so the stride IS sizeof(FName), 0xC under CPN, not 0x10.
+constexpr uintptr_t EntryNameAddr(const EnumNamesLayout& L, int32_t i) {
+    const uintptr_t stride = L.format == EnumNamesFormat::FNameData57 ? static_cast<uintptr_t>(L.fnameSize)
+                           : L.legacyStride > 0                       ? static_cast<uintptr_t>(L.legacyStride)
+                                                                      : LegacyStrideFor(L.fnameSize, 8, 8);
+    return L.namesPtr + static_cast<uintptr_t>(i) * stride;
+}
+
+// [NAME-NUMBER-DROPPED-2026-12-23] The i-th member's FName::Number: 0 for a name without one, and for an FName too small
+// to hold it. The engine makes the FName out of the enumerator's text, so Tier_1 and Tier_2 share one comparison index
+// and differ in this alone. `numberOffset` is where Number sits in an FName (DynOff::FNAME_NUMBER).
+template <typename ReadFn>
+inline int32_t ReadEntryNumber(ReadFn&& read, const EnumNamesLayout& L, int32_t i, int numberOffset) noexcept {
+    int32_t number = 0;
+    if (i < 0 || i >= L.count || numberOffset + 4 > L.fnameSize) return 0;
+    if (!read(EntryNameAddr(L, i) + static_cast<uintptr_t>(numberOffset), &number, sizeof(number))) return 0;
+    return number;
+}
+
 // Read the i-th (FName comparison-index, enum value) pair for a parsed layout.
 // Returns false on a bad index or a memory fault.
 template <typename ReadFn>
@@ -180,11 +200,8 @@ inline bool ReadEntry(ReadFn&& read, const EnumNamesLayout& L, int32_t i,
                       int32_t& nameIndex, int64_t& value) noexcept {
     if (i < 0 || i >= L.count) return false;
     if (L.format == EnumNamesFormat::FNameData57) {
-        // Packed FName[]: UEnum::FNameData allocates FMemory::Malloc(sizeof(FName)*N) and
-        // indexes TmpNames[i], so the stride IS sizeof(FName) -- 0xC under CPN, not 0x10.
-        const uintptr_t nameAddr = L.namesPtr  + static_cast<uintptr_t>(i) * static_cast<uintptr_t>(L.fnameSize);
         const uintptr_t valAddr  = L.valuesPtr + static_cast<uintptr_t>(i) * 8u;
-        if (!read(nameAddr, &nameIndex, sizeof(nameIndex))) return false;
+        if (!read(EntryNameAddr(L, i), &nameIndex, sizeof(nameIndex))) return false;
         if (!read(valAddr,  &value,     sizeof(value)))     return false;
         return true;
     }
@@ -196,9 +213,7 @@ inline bool ReadEntry(ReadFn&& read, const EnumNamesLayout& L, int32_t i,
     // leaves the rest of the pair unwritten; L.valueSize / L.legacyStride carry that shape
     // (LegacyValueOffset / LegacyStrideFor), and the byte is read alone, never as an int64.
     const uintptr_t valueOffset = LegacyValueOffset(L.fnameSize, L.valueSize);
-    const uintptr_t entryStride = L.legacyStride > 0 ? static_cast<uintptr_t>(L.legacyStride)
-                                                     : LegacyStrideFor(L.fnameSize, 8, 8);
-    const uintptr_t entryAddr   = L.namesPtr + static_cast<uintptr_t>(i) * entryStride;
+    const uintptr_t entryAddr   = EntryNameAddr(L, i);
     if (!read(entryAddr, &nameIndex, sizeof(nameIndex))) return false;
     if (L.valueSize == 1) {
         uint8_t b = 0;

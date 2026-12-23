@@ -7175,6 +7175,38 @@ static void Test_Neu_FNameData_SparseValues() {
     Neu::ReadEntry(rd, L, 5, idx, v);  EXPECT_EQ_U64("fnd sparse val5", v, 255);
 }
 
+static void Test_Neu_EntryNumber() {
+    // [NAME-NUMBER-DROPPED-2026-12-23] Tier_1 and Tier_2 are one text with a number beside it.
+    for (const bool packed : { false, true })
+        for (const int fname : { 8, 12 }) {
+            NeuFakeMem fm;
+            const std::vector<std::pair<int32_t,int64_t>> es = {{10,0},{10,1},{10,2}};
+            const int pairSlot = fname == 8 ? 8 : 16, stride = packed ? fname : pairSlot + 8;
+            if (packed) NeuPutFNameData(fm, 0x10000000, 0x30000000, 0x40000000, es, fname, true);
+            else        NeuPutLegacy(fm, 0x10000000, 0x30000000, es, pairSlot);
+            const int at = fname == 8 ? 4 : 8;   // Number, after the display index where there is one
+            for (int i = 0; i < 3; ++i) {   // in front: the first region that holds an address answers for it
+                const int32_t n = i * 5;
+                std::vector<uint8_t> b(4);
+                std::memcpy(b.data(), &n, 4);
+                fm.regions.insert(fm.regions.begin(), { 0x30000000 + static_cast<uintptr_t>(i * stride + at), b });
+            }
+            auto rd = [&](uintptr_t a, void* o, size_t n){ return fm.Read(a, o, n); };
+            Neu::EnumNamesLayout L;
+            EXPECT("enum number: layout", Neu::DetectLayout(rd, 0x10000000, fname, 16384, L));
+            for (int i = 0; i < 3; ++i) EXPECT_EQ_U64("enum number", Neu::ReadEntryNumber(rd, L, i, at), i * 5);
+            EXPECT_EQ_U64("enum number: before the first", Neu::ReadEntryNumber(rd, L, -1, at), 0);
+            EXPECT_EQ_U64("enum number: past the last", Neu::ReadEntryNumber(rd, L, 3, at), 0);
+            L.fnameSize = at + 3;
+            EXPECT_EQ_U64("enum number: a name too small for one has none", Neu::ReadEntryNumber(rd, L, 1, at), 0);
+        }
+    // UE 4.11-4.14: a uint8 value, and the pair's own stride.
+    Neu::EnumNamesLayout B;
+    B.count = 3; B.namesPtr = 0x1000; B.valueSize = 1; B.legacyStride = 16;
+    EXPECT_EQ_U64("enum number: the byte pair's stride", Neu::EntryNameAddr(B, 2), 0x1020);
+    EXPECT_EQ_U64("enum number: memory that does not read", Neu::ReadEntryNumber([](uintptr_t, void*, size_t) { return false; }, B, 1, 4), 0);
+}
+
 static void Test_Neu_TagBitMasked() {
     // Untagged (low bit 0) name/value pointers must still mask to the same base.
     NeuFakeMem fm;
@@ -14758,6 +14790,7 @@ int main() {
     RUN(Test_Neu_FNameData_Basic);
     RUN(Test_Neu_FNameData_CasePreserving);
     RUN(Test_Neu_FNameData_SparseValues);
+    RUN(Test_Neu_EntryNumber);
     RUN(Test_Neu_TagBitMasked);
     RUN(Test_Neu_Disambiguation);
     RUN(Test_Neu_Edge);

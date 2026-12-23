@@ -1948,9 +1948,7 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
         uintptr_t cls = 0;
         std::string clsName;
         if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) && cls) {
-            uint32_t clsNameIdx = 0;
-            if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-                clsName = Serie::GetString(clsNameIdx);
+            clsName = Ubel::ReadFNameAt(cls, Grimoire::OFF_UOBJECT_NAME);
         }
 
         // Instances-only gate: drop the reflection/type layer (UClass / UFunction /
@@ -2079,11 +2077,8 @@ SearchResultSet FindInstancesByClass(const std::string& className, bool exactMat
         uintptr_t cls = 0;
         if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) || !cls) continue;
 
-        // Read class FName
-        uint32_t clsNameIdx = 0;
-        if (!Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx)) continue;
-
-        std::string clsName = Serie::GetString(clsNameIdx);
+        // The class's name with its FName number, as the walker shows it.
+        const std::string clsName = Ubel::ReadFNameAt(cls, Grimoire::OFF_UOBJECT_NAME);
         if (clsName.empty()) continue;
         rset.named++;
 
@@ -2737,10 +2732,7 @@ static void FillLookupResult(AddressLookupResult& out, uintptr_t obj, int32_t in
     out.name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);   // FName number included, as the walker shows it
     uintptr_t cls = 0;
     if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) && cls) {
-        uint32_t clsNameIdx = 0;
-        if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx)) {
-            out.className = Serie::GetString(clsNameIdx);
-        }
+        out.className = Ubel::ReadFNameAt(cls, Grimoire::OFF_UOBJECT_NAME);
     }
     Macht::ReadSafe(obj + DynOff::UOBJECT_OUTER, out.outer);
 }
@@ -3460,12 +3452,10 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
 
 // Helper: emit one ContainerMatch given a resolved hit. Reads owner name +
 // class name lazily so we only pay that cost when a match is actually found.
-// A search hit's owner: its name as the walker shows it, FName number included, and its class's name.
+// A search hit's owner: its name and its class's as the walker shows them, FName number included.
 static void ReadOwnerNames(uintptr_t obj, uintptr_t cls, std::string& name, std::string& className) {
     name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
-    uint32_t clsNameIdx = 0;
-    if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-        className = Serie::GetString(clsNameIdx);
+    className = Ubel::ReadFNameAt(cls, Grimoire::OFF_UOBJECT_NAME);
 }
 
 static ContainerMatch BuildMatch(uintptr_t obj, int32_t ownerIndex, uintptr_t cls,
@@ -4888,9 +4878,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
                         uintptr_t innerSlot = innerHdr.arrayData +
                             static_cast<uintptr_t>(ii) * innerStride;
 
-                        int32_t funcComp = 0;
-                        if (!Macht::ReadSafe(innerSlot, funcComp)) continue;
-                        std::string fieldFName = Serie::GetString(funcComp);
+                        const std::string fieldFName = Ubel::ReadFNameAt(innerSlot, 0);
 
                         // TPair: FName at +0, TSharedPtr at +fnamePairSlot (the FName is
                         // PADDED up to the pair's 8-alignment -- the slot, not sizeof)
@@ -7849,10 +7837,8 @@ SparseDelegateResult WalkSparseDelegateBindings(uintptr_t ownerObj,
     for (int32_t i = 0; i < innerHdr.arrayNum; ++i) {
         if (!TMapBitSet(innerHdr.bitArrayBase, i)) continue;
         uintptr_t slot = innerHdr.arrayData + static_cast<uintptr_t>(i) * innerStride;
-        int32_t comp = 0;
-        if (!Macht::ReadSafe(slot, comp)) continue;
-        std::string keyStr = Serie::GetString(comp);
-        if (keyStr == fieldName) {
+        // [NAME-NUMBER-DROPPED-2026-12-23] With its number: the field's own name, which this is compared to, has it.
+        if (Ubel::ReadFNameAt(slot, 0) == fieldName) {
             sharedPtrAddr = slot + sharedPtrOffset;
             break;
         }
@@ -7910,9 +7896,7 @@ SparseDelegateResult WalkSparseDelegateBindings(uintptr_t ownerObj,
         }
 
         // FName at +8 (FWeakObjectPtr is always 8 bytes regardless of FName size)
-        int32_t funcComp = 0;
-        Macht::ReadSafe(elemAddr + 8, funcComp);
-        b.functionName = Serie::GetString(funcComp);
+        b.functionName = Ubel::ReadFNameAt(elemAddr, 8);
 
         result.bindings.push_back(std::move(b));
     }
