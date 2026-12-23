@@ -15,7 +15,9 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <algorithm>
 #include <iomanip>
+#include <vector>
 #include <sstream>
 #include <atomic>
 #include <functional>
@@ -264,6 +266,35 @@ private:
     bool   m_held  = false;
 };
 
+/// Move a cache that does not read aside as `<file>.corrupt-<UTC stamp>` and keep the newest few: it holds every game's
+/// record, version override and invoke timeout, and may be repaired by hand. The UI does the same with the same names
+/// (AtomicFileHygiene). False: it could not be moved, and must not be written over.
+[[nodiscard]] static bool SetCorruptCacheAside(const fs::path& path, const char* who) {
+    SYSTEMTIME t{};
+    GetSystemTime(&t);
+    wchar_t stamp[32];
+    swprintf_s(stamp, L"%04u%02u%02u-%02u%02u%02u%03u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    const std::wstring prefix = path.filename().wstring() + Grimoire::HINTCACHE_CORRUPT_INFIX;
+    const fs::path aside = path.parent_path() / (prefix + stamp);
+    std::error_code ec;
+    fs::rename(path, aside, ec);
+    if (ec) {
+        LOG_WARN("HintCache: %s: the cache file does not read and could not be moved aside (%s) -- not written", who, ec.message().c_str());
+        return false;
+    }
+    LOG_ERROR("HintCache: %s: the cache file did not read. It holds every game's scan record, version override and invoke "
+              "timeout, so it was moved aside (*.corrupt-*) instead of written over; a fresh one starts now", who);
+
+    std::vector<fs::path> older;
+    for (fs::directory_iterator it(path.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
+        const std::wstring name = it->path().filename().wstring();
+        if (name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0 && it->path() != aside) older.push_back(it->path());
+    }
+    std::sort(older.begin(), older.end());   // the stamp is of fixed width: by name is by time
+    for (size_t i = 0; i + (Grimoire::HINTCACHE_MAX_CORRUPT_COPIES - 1) < older.size(); ++i) fs::remove(older[i], ec);
+    return true;
+}
+
 /// Read the cache, let `mutate` change the root and this game's record, publish -- all under CacheLock, so no other
 /// writer's change is lost between the read and the rename. `createIfMissing` false: no file, or no record for this
 /// game, means nothing to change. Returns whether the file was published; every failure is logged.
@@ -286,6 +317,7 @@ private:
         }
         root = json::parse(ifs, nullptr, /*allow_exceptions=*/false);
         ifs.close();
+        if (!root.is_object() && createIfMissing && !SetCorruptCacheAside(path, who)) return false;
     } else if (!createIfMissing) {
         return false;   // nothing written yet -> nothing to fix
     }

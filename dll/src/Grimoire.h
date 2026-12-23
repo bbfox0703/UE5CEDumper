@@ -118,6 +118,10 @@ constexpr int            PIPE_WATCH_MAX_TOTAL          = 64;
 constexpr unsigned long  HINTCACHE_LOCK_WAIT_MS        = 2000;
 // The cache lock's name: this prefix + the cache file's name, so a test on a temp file never contends with a game.
 constexpr const wchar_t* HINTCACHE_LOCK_PREFIX         = L"Local\\UE5CEDumper.HintCache.";
+// A scan cache that does not read is moved aside as `<file><infix><UTC stamp>`, and this many are kept. The UI's
+// AtomicFileHygiene holds the same two values.
+constexpr const wchar_t* HINTCACHE_CORRUPT_INFIX       = L".corrupt-";
+constexpr size_t         HINTCACHE_MAX_CORRUPT_COPIES  = 5;
 
 // --- Userspace pointer plausibility ---
 // A candidate x64 pointer is "plausible userspace" iff it sits in the canonical
