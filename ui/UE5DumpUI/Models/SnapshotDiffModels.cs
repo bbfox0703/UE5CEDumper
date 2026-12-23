@@ -34,6 +34,10 @@ public sealed class SnapshotDiffRow
     public string NormPath     { get; set; } = "";   // object identity (display)
     public int    ObjectIndex  { get; set; } = -1;
     public string PropName     { get; set; } = "";
+    /// <summary>A value inside an array's own allocation. A capture cannot record where that is, so the row carries its
+    /// owner's address and there is nothing of its own to send to CE. The name does not say it: <c>Stats[2]</c> is also
+    /// a value of a fixed array, which lies in the owner at its own offset.</summary>
+    public bool   IsArrayElement { get; set; }
     public int    PropOffset   { get; set; }
     public string DeclaredType { get; set; } = "";
     public string ObjAddr      { get; set; } = "";   // session-local (snapshot B) for CE export

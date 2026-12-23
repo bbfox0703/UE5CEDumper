@@ -181,13 +181,13 @@ public class ConvenienceCopyClaimTests : IDisposable
         var spc = new SpcQueryViewModel(store, _log, p);
 
         await snap.CopyDiffAddressCommand.ExecuteAsync(
-            new SnapshotDiffRow { ObjAddr = "0x7FF600001000", PropOffset = 0, ClassName = "C", PropName = element });
+            new SnapshotDiffRow { ObjAddr = "0x7FF600001000", PropOffset = 0, ClassName = "C", PropName = element, IsArrayElement = true });
         await snap.CopyGroupSlotAddressCommand.ExecuteAsync(
-            new GroupSlotMatch { Addr = "0x7FF600001000", ClassName = "C", FieldName = element });
+            new GroupSlotMatch { Addr = "0x7FF600001000", ClassName = "C", FieldName = element, IsArrayElement = true });
         await spc.CopyAddressCommand.ExecuteAsync(
-            new SpcResultRow { ObjAddr = "0x7FF600001000", PropOffset = 0, ClassName = "C", PropName = element });
+            new SpcResultRow { ObjAddr = "0x7FF600001000", PropOffset = 0, ClassName = "C", PropName = element, IsArrayElement = true });
         await spc.CopyGroupSlotAddressCommand.ExecuteAsync(
-            new GroupSlotMatch { Addr = "0x7FF600001000", ClassName = "C", FieldName = element });
+            new GroupSlotMatch { Addr = "0x7FF600001000", ClassName = "C", FieldName = element, IsArrayElement = true });
 
         Assert.Null(p.LastClipboard);   // nothing reached the clipboard
         string refused = AobMakerActions.NoOwnAddressText(element);

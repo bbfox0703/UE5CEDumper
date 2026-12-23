@@ -80,8 +80,12 @@ internal static partial class McpFieldTools
             requireScan: true);
         if (!McpWriteTools.Truthy(walked, "ok") || walked["class"] is not JsonObject c)
             throw new McpToolError("Not granted: " + cls + "'s layout could not be read." + Instead);
+        // "Stats[2]", as read_instance names one value of a static array, is refused as the array it is part of.
+        int subscript = field.EndsWith(']') ? field.LastIndexOf('[') : -1;
+        string named = subscript > 0 ? field[..subscript] : field;
         var f = DumpService.DeserializeClassInfo(c).Fields
-                    .FirstOrDefault(x => string.Equals(x.Name, field, StringComparison.Ordinal))
+                    .FirstOrDefault(x => string.Equals(x.Name, field, StringComparison.Ordinal)
+                                         || (x.ArrayDim > 1 && string.Equals(x.Name, named, StringComparison.Ordinal)))
                 ?? throw new McpToolError("Not granted: " + cls + " has no field " + field + " (read_class lists them)."
                                           + Instead);
         if (!IsGrantable(f))

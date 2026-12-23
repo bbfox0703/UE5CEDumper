@@ -1096,6 +1096,7 @@ public sealed class SnapshotStore : ISnapshotStore
                     NormPath     = r.IsDBNull(5) ? "" : r.GetString(5),
                     ObjectIndex  = (int)idx,
                     PropName     = displayProp,
+                    IsArrayElement = arr.Length > 0,
                     // Element rows carry an owner-relative prop_offset that doesn't
                     // address the heap element (separate allocation); 0 it so a
                     // naive obj_addr+offset doesn't point somewhere wrong. ObjAddr
@@ -1241,9 +1242,10 @@ public sealed class SnapshotStore : ISnapshotStore
         var fOff  = new List<int>();
         var fType = new List<string>();
         var fVal  = new List<string>();
+        var fElem = new List<bool>();
         int scanned = 0, totalMatched = 0, rowCount = 0;
 
-        void Reset() { leaves.Clear(); fName.Clear(); fOff.Clear(); fType.Clear(); fVal.Clear(); }
+        void Reset() { leaves.Clear(); fName.Clear(); fOff.Clear(); fType.Clear(); fVal.Clear(); fElem.Clear(); }
 
         void Flush()
         {
@@ -1255,7 +1257,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 if (result.Candidates.Count < max)
                     result.Candidates.Add(BuildGroupCandidate(
                         curCls, curIdx, curAddr, curName, leaves, slots, perSlot,
-                        fName, fOff, fType, fVal, query.Slots));
+                        fName, fOff, fType, fVal, fElem, query.Slots));
             }
             // Sticky across objects, and recorded even when the object did NOT match:
             // a slot truncated at the cap is exactly when a miss may be an
@@ -1302,6 +1304,7 @@ public sealed class SnapshotStore : ISnapshotStore
             fOff.Add(off);
             fType.Add(type);
             fVal.Add(SnapshotNumeric.Render(type, hex));
+            fElem.Add(isArray);
         }
         Flush();   // last object
 
@@ -1336,7 +1339,7 @@ public sealed class SnapshotStore : ISnapshotStore
     private static GroupCandidate BuildGroupCandidate(
         string cls, long idx, string addr, string name,
         List<GroupMatch.Leaf> leaves, GroupMatch.Slot[] slots, List<int>[] perSlot,
-        List<string> fName, List<int> fOff, List<string> fType, List<string> fVal,
+        List<string> fName, List<int> fOff, List<string> fType, List<string> fVal, List<bool> fElem,
         List<SnapshotGroupSlotInput> inputs)
     {
         var cand = new GroupCandidate
@@ -1365,6 +1368,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 ScanType       = slots[s].Predicate.ToString(),
                 Value2         = inputs[s].Value2,
                 FieldName      = fName[rep],
+                IsArrayElement = fElem[rep],
                 FieldOffset    = fOff[rep],
                 FieldType      = fType[rep],
                 LeafValue      = fVal[rep],
@@ -1486,6 +1490,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 acc.FOff.Add(off);
                 acc.FType.Add(type);
                 acc.FVal.Add(SnapshotNumeric.Render(type, newHex));   // show the newest value
+                acc.FElem.Add(isArray);
             }
         }
 
@@ -1501,7 +1506,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 if (result.Candidates.Count < max)
                     result.Candidates.Add(BuildGroupCandidate(
                         acc.ClassName, acc.Index, acc.ObjAddr, acc.NormPath,
-                        acc.Leaves, slots, perSlot, acc.FName, acc.FOff, acc.FType, acc.FVal, inputs));
+                        acc.Leaves, slots, perSlot, acc.FName, acc.FOff, acc.FType, acc.FVal, acc.FElem, inputs));
             }
             if (capHit) result.PerSlotCapHit = true;
         }
@@ -1532,6 +1537,7 @@ public sealed class SnapshotStore : ISnapshotStore
         public readonly List<int>    FOff  = new();
         public readonly List<string> FType = new();
         public readonly List<string> FVal  = new();
+        public readonly List<bool>   FElem = new();
     }
 
     public async Task<SpcResult> SpcQueryAsync(SpcQuery query, CancellationToken ct = default)
@@ -1577,6 +1583,7 @@ public sealed class SnapshotStore : ISnapshotStore
             var row = new SpcResultRow
             {
                 ClassName = c.ClassName, NormPath = c.NormPath, PropName = c.PropName,
+                IsArrayElement = c.IsArrayElement,
                 PropOffset = c.PropOffset, DeclaredType = c.DeclaredType, ObjAddr = c.ObjAddr,
             };
             for (int i = 0; i < n; i++) row.Values.Add(SnapshotNumeric.Render(c.DeclaredType, c.Hex[i]));
@@ -1733,6 +1740,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 Value          = "",                                   // SPC slots carry a chain, not a single target
                 ScanType       = SpcChainGlyphs(slots[s].Chain),       // "· ↓ ↑" — shown in the SPC detail row
                 FieldName      = rep.PropName,
+                IsArrayElement = rep.IsArrayElement,
                 FieldOffset    = rep.PropOffset,
                 FieldType      = rep.DeclaredType,
                 LeafValue      = rep.Hex.Count > 0 ? SnapshotNumeric.Render(rep.DeclaredType, rep.Hex[rep.Hex.Count - 1]) : "",
@@ -1809,6 +1817,7 @@ public sealed class SnapshotStore : ISnapshotStore
     {
         public string ClassName = "", PropName = "", NormPath = "", ObjAddr = "", DeclaredType = "";
         public int  PropOffset;
+        public bool IsArrayElement;   // its address was not captured: PropOffset is 0 and ObjAddr is the owner's
         public bool Seen;
         public readonly List<string>  Hex = new();
         public readonly List<double?> Num = new();
@@ -1907,6 +1916,7 @@ public sealed class SnapshotStore : ISnapshotStore
                         // 0 it so a naive obj_addr+offset doesn't point somewhere
                         // wrong. ObjAddr stays the owner for Open in Live Walker.
                         bool isArrayElem = !r.IsDBNull(10) && r.GetString(10).Length > 0;
+                        c.IsArrayElement = isArrayElem;
                         c.PropOffset   = isArrayElem ? 0 : (r.IsDBNull(5) ? 0 : r.GetInt32(5));
                         c.DeclaredType = r.IsDBNull(3) ? "" : r.GetString(3);
                     }

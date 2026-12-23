@@ -399,6 +399,34 @@ public sealed partial class LiveFieldValue : ObservableObject
     public List<ContainerElementValue>? SetElements { get => _setElements; init => _setElements = value; }
     private List<ContainerElementValue>? _setElements;
 
+    /// <summary>[FIXED-ARRAY-PAST-FIRST-2026-12-23] How many values a property declared as an array
+    /// (<c>int Stats[3]</c>) has; 1 for every other row. Above 1 the row stands for the property and not for a value:
+    /// it carries no value, pointer or container of its own, so that nothing can take the first value for the whole,
+    /// and <see cref="FixedElements"/> has a row for each.</summary>
+    public int FixedCount { get; init; } = 1;
+
+    /// <summary>The values of a fixed array, as ordinary rows of the same owner named <c>Stats[0]</c>,
+    /// <c>Stats[1]</c>...; fewer than <see cref="FixedCount"/> when the Array Limit cut them.</summary>
+    public List<LiveFieldValue>? FixedElements { get => _fixedElements; init => _fixedElements = value; }
+    private List<LiveFieldValue>? _fixedElements;
+
+    /// <summary>This row stands for a whole fixed array.</summary>
+    public bool IsFixedArray => FixedCount > 1;
+
+    /// <summary>This row is one value of a fixed array.</summary>
+    public bool IsFixedElement { get; init; }
+
+    /// <summary>On the FIRST value of a fixed array the Array Limit cut: which array, and how much of it is here, for an
+    /// export that has the values and no longer the array's own row. Null on every other row.</summary>
+    public (string Name, int Loaded, int Total)? FixedArrayCut { get; init; }
+
+    /// <summary>The values of this fixed array are listed under its row.</summary>
+    [NotifyPropertyChangedFor(nameof(FixedArrayGlyph))]
+    [ObservableProperty] private bool _isFixedArrayOpen;
+
+    /// <summary>The open / close button's face.</summary>
+    public string FixedArrayGlyph => IsFixedArrayOpen ? "\u25BE" : "\u25B8";
+
     /// <summary>For StructProperty: absolute address of struct data (instance + offset).</summary>
     public string StructDataAddr { get; init; } = "";
 
@@ -476,7 +504,9 @@ public sealed partial class LiveFieldValue : ObservableObject
         // base or stride under old elements would pair old sparse indices with the live buffer.
         bool listsChanged = !ReferenceEquals(ArrayElements, src.ArrayElements)
                          || !ReferenceEquals(_mapElements, src.MapElements)
-                         || !ReferenceEquals(_setElements, src.SetElements);
+                         || !ReferenceEquals(_setElements, src.SetElements)
+                         || !ReferenceEquals(_fixedElements, src.FixedElements);
+        _fixedElements  = src.FixedElements;
         ArrayElements   = src.ArrayElements;
         _arrayDataAddr  = src.ArrayDataAddr;
         _mapElements    = src.MapElements;
@@ -516,7 +546,8 @@ public sealed partial class LiveFieldValue : ObservableObject
         // stays empty so edit (raw ticks via the synthesized child) and CE/CSX export
         // are unaffected.
         DecodeDateTimeStruct(StructTypeName, HexValue) ??
-        (!string.IsNullOrEmpty(TypedValue) ? TypedValue :
+        (IsFixedArray ? FormatFixedArrayDisplay() :
+        !string.IsNullOrEmpty(TypedValue) ? TypedValue :
         !string.IsNullOrEmpty(PtrName) ? $"{PtrName} ({PtrClassName})" :
         !string.IsNullOrEmpty(StructTypeName) ? $"{{{StructTypeName}}}" :
         ArrayCount >= 0 && !string.IsNullOrEmpty(ArrayInnerType)
@@ -661,6 +692,7 @@ public sealed partial class LiveFieldValue : ObservableObject
     /// <summary>Whether this field's value can be edited inline (scalar numeric/bool/enum types only).</summary>
     public bool IsEditable =>
         !IsGuessed &&
+        !IsFixedArray &&
         !string.IsNullOrEmpty(FieldAddress) &&
         FieldValueConverter.IsEditableType(TypeName);
 
@@ -744,6 +776,16 @@ public sealed partial class LiveFieldValue : ObservableObject
     {
         _editableValue = "";
         _editTouched = false;
+    }
+
+    private string FormatFixedArrayDisplay()
+    {
+        var header = $"[{FixedCount} x {TypeName} ({Size}B), fixed]";
+        if (FixedElements is not { Count: > 0 }) return header;
+
+        const int previewCount = 5;
+        var joined = string.Join(", ", FixedElements.Take(previewCount).Select(e => e.DisplayValue));
+        return $"{header} = [{joined}{(FixedCount > previewCount ? ", ..." : "")}]";
     }
 
     private string FormatArrayDisplay()

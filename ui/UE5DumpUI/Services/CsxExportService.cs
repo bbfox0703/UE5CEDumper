@@ -74,7 +74,7 @@ public static class CsxExportService
         _csxStringLength = ceStringLength > 0 ? ceStringLength : Constants.DefaultCeStringLength;
         // [LW-SUBSYSTEM-COLLECTION] A structure is the class's declared members. A synthetic row is none, and dropping
         // it before the resolve also spares a walk of every object its map holds.
-        fields = DeclaredOnly(fields);
+        fields = FixedArrays.Expand(DeclaredOnly(fields));
         // Unified drilldown resolve (docs/ce-export-drilldown-spec.md Phase B): structs
         // (flatten, depth-free) + pointers + CONTAINER ELEMENT VALUES that are structs
         // (Map&lt;…,Struct&gt; / Set&lt;Struct&gt; / struct-array), recursively to drilldownDepth.
@@ -158,7 +158,8 @@ public static class CsxExportService
         // the struct type (e.g. "FVector / X"); for a synthetic container element value
         // (Map&lt;…,Struct&gt; / Set&lt;Struct&gt;) the field Name already encodes the element
         // (e.g. "[0] structure"), so the sub-fields read "[0] structure / SubField".
-        var prefix = !string.IsNullOrEmpty(structField.StructTypeName)
+        // A fixed array's values are of one type, so there the type name would not tell them apart.
+        var prefix = !string.IsNullOrEmpty(structField.StructTypeName) && !structField.IsFixedElement
             ? structField.StructTypeName
             : structField.Name;
 
@@ -547,10 +548,11 @@ public static class CsxExportService
                 CeXmlExportService.NoteWalk(result);   // [CEXPORT-ENUMNAMES-NOTE]
                 if (result.Fields.Count > 0 && !result.IsDefinition)
                 {
-                    resolved[field.PtrAddress] = result.Fields;
+                    var rows = FixedArrays.Expand(result.Fields);
+                    resolved[field.PtrAddress] = rows;
                     // Recurse deeper for nested pointers
                     await ResolvePointerInstancesAsync(
-                        dump, result.Fields, resolved, remainingDepth - 1, arrayLimit, visited, ct);
+                        dump, rows, resolved, remainingDepth - 1, arrayLimit, visited, ct);
                 }
             }
             // Let a cancel unwind the export; only genuine pipe/target failures leave the

@@ -28,14 +28,8 @@ internal static class AobMakerActions
     internal static string StripHexPrefix(string addr)
         => addr.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? addr[2..] : addr;
 
-    /// <summary>
-    /// [AOBM-VALUE-ROWS-CE] A snapshot-built row names an array element <c>Array[3]</c> or <c>Array[3].Inner</c> and
-    /// points it at the OWNING object's base: a capture cannot record the element's heap address (see
-    /// <c>SnapshotStore</c>). Such a row has no address of its own to send to CE.
-    /// </summary>
-    internal static bool IsSnapshotElementRow(string displayName) => displayName.Contains('[');
-
-    /// <summary>The status line for refusing <see cref="IsSnapshotElementRow"/>.</summary>
+    /// <summary>[AOBM-VALUE-ROWS-CE] The status line for refusing a snapshot-built row that has no address of its own
+    /// (<see cref="Models.SnapshotDiffRow.IsArrayElement"/>).</summary>
     internal static string NoOwnAddressText(string displayName)
         => AobMakerStatus.Say(KeyNoOwnAddress,
             "{0} is an array element: the snapshot kept only its owner's address, so there is nothing of its own to send to CE",

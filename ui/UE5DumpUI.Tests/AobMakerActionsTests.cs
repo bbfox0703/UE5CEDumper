@@ -163,14 +163,6 @@ public class AobMakerActionsTests
     // ---------------------------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData("Inventory[3]", true)]
-    [InlineData("Inventory[3].Count", true)]
-    [InlineData("Health", false)]
-    [InlineData("", false)]
-    public void Snapshot_element_rows_are_the_ones_with_a_subscript(string name, bool element)
-        => Assert.Equal(element, AobMakerActions.IsSnapshotElementRow(name));
-
-    [Theory]
     [InlineData("0x1000", 0x10, "0x1010")]
     [InlineData("0X1000", 0x10, "0x1010")]
     [InlineData("1000", 8, "0x1008")]

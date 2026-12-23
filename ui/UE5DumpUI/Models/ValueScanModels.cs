@@ -276,6 +276,9 @@ public class GroupSlotMatch
     public string    ScanType       { get; set; } = "Exact";  // per-slot predicate
     public string    Value2         { get; set; } = "";   // Between upper bound
     public string    FieldName      { get; set; } = "";   // representative match
+    /// <summary>As <see cref="SnapshotDiffRow.IsArrayElement"/>: set by the snapshot queries, whose
+    /// <see cref="Addr"/> is then the owner's.</summary>
+    public bool      IsArrayElement { get; set; }
     public int       FieldOffset    { get; set; }
     public string    FieldType      { get; set; } = "";
     public byte      BoolFieldMask  { get; set; } = 0xFF;

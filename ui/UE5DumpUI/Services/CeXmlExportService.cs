@@ -568,7 +568,8 @@ public static class CeXmlExportService
 
             try
             {
-                resolved[pending[i].Addr] = result.Fields;
+                var rows = FixedArrays.Expand(result.Fields);
+                resolved[pending[i].Addr] = rows;
 
                 // Cascade struct resolution so the drilled target's
                 // StructProperty children expand to real sub-fields,
@@ -576,12 +577,12 @@ public static class CeXmlExportService
                 if (resolvedStructs != null)
                 {
                     await ResolveStructFieldsIntoAsync(
-                        dump, result.Fields, resolvedStructs, arrayLimit, lean);
+                        dump, rows, resolvedStructs, arrayLimit, lean);
                 }
 
                 // Recurse one level deeper for nested pointers in the resolved target
                 await ResolvePointerInstancesRecursiveAsync(
-                    dump, result.Fields, resolved, remainingDepth - 1,
+                    dump, rows, resolved, remainingDepth - 1,
                     arrayLimit, visited, resolvedStructs, lean);
             }
             catch
@@ -788,9 +789,10 @@ public static class CeXmlExportService
             // CE would read the UScriptStruct / UClass object's own memory at instance offsets. The pointer stays a leaf.
             if (r.Fields.Count > 0 && !r.IsDefinition)
             {
-                resolvedInstances[ptrAddr] = r.Fields;
+                var rows = FixedArrays.Expand(r.Fields);
+                resolvedInstances[ptrAddr] = rows;
                 onWalk?.Invoke();
-                await ResolveDrilldownRecAsync(dump, r.Fields, resolvedStructs,
+                await ResolveDrilldownRecAsync(dump, rows, resolvedStructs,
                     resolvedInstances, depth, arrayLimit, visited, onWalk, lean, ct);
             }
         }
@@ -1063,7 +1065,7 @@ public static class CeXmlExportService
             for (int i = 0; i < keys.Count && i < walked.Count; i++)
             {
                 cache[keys[i]] = walked[i];
-                foreach (var f in walked[i].Fields)
+                foreach (var f in FixedArrays.Expand(walked[i].Fields))
                     if (IsRecursableStruct(f))
                         next.Add((f.StructDataAddr, f.StructClassAddr));
             }
@@ -1160,7 +1162,7 @@ public static class CeXmlExportService
             walkResult = await dump.WalkInstanceAsync(dataAddr, classAddr, arrayLimit: arrayLimit, lean: lean, ct: ct);
         NoteWalk(walkResult);
 
-        foreach (var f in walkResult.Fields)
+        foreach (var f in FixedArrays.Expand(walkResult.Fields))
         {
             var displayName = string.IsNullOrEmpty(namePrefix) ? f.Name : $"{namePrefix}.{f.Name}";
             var absOffset = baseOffset + f.Offset;
@@ -1187,6 +1189,7 @@ public static class CeXmlExportService
                     PtrName = f.PtrName,
                     PtrClassName = f.PtrClassName,
                     PtrClassAddr = f.PtrClassAddr,
+                    FixedArrayCut = f.FixedArrayCut,
                 });
             }
             else
@@ -1249,6 +1252,7 @@ public static class CeXmlExportService
                     SetElemStructAddr = f.SetElemStructAddr,
                     SetElemStructType = f.SetElemStructType,
                     SetElements = f.SetElements,
+                    FixedArrayCut = f.FixedArrayCut,
                 });
             }
         }

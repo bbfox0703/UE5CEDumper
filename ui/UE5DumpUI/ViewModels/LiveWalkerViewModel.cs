@@ -1280,6 +1280,88 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    /// <summary>[FIXED-ARRAY-PAST-FIRST-2026-12-23] The fixed arrays whose values are listed, by the class and place of
+    /// the property: open in one object, open in the next of its kind and after Refresh or Back.</summary>
+    private readonly HashSet<(string Class, string Name, int Offset)> _openFixedArrays = new();
+
+    /// <summary>The rows of a walk as the grid lists them: an open fixed array is followed by its values, which are
+    /// fields of the same object.</summary>
+    private List<LiveFieldValue> RowsToShow(InstanceWalkResult result)
+    {
+        foreach (var f in result.Fields)
+            if (f.IsFixedArray)
+                f.IsFixedArrayOpen = _openFixedArrays.Contains((result.ClassName, f.Name, f.Offset));
+        if (!result.Fields.Any(f => f.IsFixedArrayOpen)) return result.Fields;
+        var rows = new List<LiveFieldValue>();
+        foreach (var f in result.Fields)
+        {
+            rows.Add(f);
+            if (f.IsFixedArrayOpen) rows.AddRange(f.FixedElements ?? new());
+        }
+        return rows;
+    }
+
+    /// <summary>List a fixed array's values under its row, or put them away.</summary>
+    [RelayCommand]
+    private void ToggleFixedArray(LiveFieldValue? field)
+    {
+        if (field is not { IsFixedArray: true }) return;
+        if (IsRowOfALevelAlreadyLeft(field)) { RefuseRowOfALevelAlreadyLeft(field, "Fixed array"); return; }
+        int at = Fields.IndexOf(field);
+        if (at < 0) return;
+        if (!field.IsFixedArrayOpen)
+        {
+            OpenFixedArray(field, at);
+            var cut = ContainerTruncation.StatusLine(field.FixedElements?.Count ?? 0, field.FixedCount);
+            if (cut.Length > 0) StatusText = cut;
+            return;
+        }
+        // The selection goes with the rows it was on, or the grid would pick a neighbour for it.
+        if (SelectedField is { IsFixedElement: true } selected && field.FixedElements?.Any(
+                e => e.Offset == selected.Offset && e.Name == selected.Name) == true)
+            SelectedField = field;
+        _openFixedArrays.Remove((CurrentClassName, field.Name, field.Offset));
+        field.IsFixedArrayOpen = false;
+        while (at + 1 < Fields.Count && Fields[at + 1].IsFixedElement) Fields.RemoveAt(at + 1);
+        RemarkSearchMatches();
+    }
+
+    private void OpenFixedArray(LiveFieldValue field, int at)
+    {
+        _openFixedArrays.Add((CurrentClassName, field.Name, field.Offset));
+        field.IsFixedArrayOpen = true;
+        foreach (var value in field.FixedElements ?? new()) Fields.Insert(++at, value);
+        RemarkSearchMatches();
+    }
+
+    private void RemarkSearchMatches()
+    {
+        SearchMatchCount = MarkSearchMatches(Fields, SearchText);
+        HasSearchResults = SearchMatchCount > 0;
+    }
+
+    /// <summary>The value of a fixed array that <paramref name="wanted"/> means, listed if it was not. Null when no
+    /// array on screen has it.</summary>
+    private LiveFieldValue? ShowFixedElement(Func<LiveFieldValue, bool> wanted, bool pastFirstOnly = false)
+    {
+        for (int at = 0; at < Fields.Count; at++)
+        {
+            var array = Fields[at];
+            int nth = array.FixedElements?.FindIndex(e => wanted(e)) ?? -1;
+            if (nth < 0 || (pastFirstOnly && nth == 0)) continue;
+            if (!array.IsFixedArrayOpen) OpenFixedArray(array, at);
+            return Fields.ElementAtOrDefault(at + 1 + nth);
+        }
+        return null;
+    }
+
+    /// <summary>List the values that rows remembered by name and offset are, so the view can find them again.</summary>
+    private void ShowFixedElementsOf(IEnumerable<BookmarkFieldRef>? rows, params BookmarkFieldRef?[] more)
+    {
+        foreach (var row in (rows ?? Enumerable.Empty<BookmarkFieldRef>()).Concat(more.OfType<BookmarkFieldRef>()).ToList())
+            ShowFixedElement(f => f.Offset == row.Offset && f.Name == row.Name);
+    }
+
     [RelayCommand]
     private Task NavigateToContainerAsync(LiveFieldValue? field) => DrillContainerAsync(field, rereadFirst: true);
 
@@ -1401,7 +1483,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 && ParseHexAddr(result.Address) == ParseHexAddr(addr)
                 && string.Equals(result.ClassName, CurrentClassName, StringComparison.Ordinal);
             var fresh = sameObject
-                ? result.Fields.FirstOrDefault(f => f.Offset == field.Offset && f.Size == field.Size
+                ? FixedArrays.WithElements(result.Fields).FirstOrDefault(f => f.Offset == field.Offset && f.Size == field.Size
                       && string.Equals(f.Name, field.Name, StringComparison.Ordinal)
                       && string.Equals(f.TypeName, field.TypeName, StringComparison.Ordinal))
                 : null;
@@ -1484,7 +1566,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                                                       previewLimit: PreviewLimit, fillGaps: FillGaps,
                                                       ct: timeoutCts.Token);
             if (!ReferenceEquals(CurrentCrumb, bc)) return;   // moved on while it read
-            var fresh = owner.Fields.FirstOrDefault(f => f.Offset == held.Offset
+            var fresh = FixedArrays.WithElements(owner.Fields).FirstOrDefault(f => f.Offset == held.Offset
                 && string.Equals(f.Name, held.Name, StringComparison.Ordinal)
                 && string.Equals(f.TypeName, held.TypeName, StringComparison.Ordinal));
             // A gone owner and a missing field are renders too: the shared render drops the rows and says why.
@@ -1551,7 +1633,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // ContainerField identity when present, else the crumb's own field name+offset.
         var matchName   = containerBc.ContainerField?.Name   ?? containerBc.FieldName;
         var matchOffset = containerBc.ContainerField?.Offset ?? containerBc.FieldOffset;
-        var updatedField = parentResult.Fields
+        var updatedField = FixedArrays.WithElements(parentResult.Fields)
             .FirstOrDefault(f => f.Name == matchName && f.Offset == matchOffset);
 
         // [LEAD-LW-BACK-CACHED-ELEMENTS] An owner that no longer has the field leaves the rows with
@@ -2229,7 +2311,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // render is then discarded by its RenderSuperseded check.
         if (!ReferenceEquals(CurrentCrumb, item)) return false;
 
-        var field = result.Fields.FirstOrDefault(f => f.Name == item.FieldName && f.Offset == item.FieldOffset);
+        var field = FixedArrays.WithElements(result.Fields)
+            .FirstOrDefault(f => f.Name == item.FieldName && f.Offset == item.FieldOffset);
         if (field == null) return false;
 
         // Only handle when the matched field resolves to a container; otherwise let the caller fall through to a
@@ -2607,6 +2690,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         var nestedTablesCut = new List<string>();
         void Scan(LiveFieldValue f, List<string> cut, List<string> tables)
         {
+            // The array's own row says it for the rows given; below them its first value does (see FixedArrayCut).
+            var first = f.FixedElements?.FirstOrDefault() ?? (ReferenceEquals(cut, nestedTruncated) ? f : null);
+            if (first?.FixedArrayCut is { } c) cut.Add($"{c.Name} (Fixed array: {c.Total} total, {c.Loaded} loaded");
+            foreach (var value in f.FixedElements ?? new()) Scan(value, cut, tables);
             // [LEAD-DT-EXPORT-64ROWS] A table exports the rows its RowMap field carries: one fixed page of
             // WalkDataTableRowsAsync, not the Array Limit, so it is said apart from the slider's containers.
             if (f.DataTableRowData is { } rows && f.DataTableRowCount > rows.Count)
@@ -2889,6 +2976,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             ? null : new BookmarkFieldRef(cameBackFrom!.FieldName, cameBackFrom.FieldOffset);
         if (crumb.ViewSelectedFields is { Count: > 0 } || crumb.ViewTopRow != null || drilled != null)
         {
+            ShowFixedElementsOf(crumb.ViewSelectedFields, crumb.ViewTopRow, drilled);
             RestoreBookmarkView?.Invoke(
                 crumb.ViewSelectedFields ?? new List<BookmarkFieldRef>(), crumb.ViewTopRow, drilled);
             return;
@@ -4285,12 +4373,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             var segments = fieldName.Split('.');
             for (int s = 0; s < segments.Length - 1; s++)
             {
+                ShowFixedElement(f => f.Name == segments[s]);
                 var structField = Fields.FirstOrDefault(f => f.Name == segments[s] && f.IsStructNavigation);
                 if (structField == null) return drilled;   // can't continue
                 await NavigateToFieldAsync(structField);
             }
 
             var containerName = segments[^1];
+            ShowFixedElement(f => f.Name == containerName);
             var containerField = Fields.FirstOrDefault(f => f.Name == containerName && f.IsContainerNavigable);
             if (containerField == null) return drilled;
             await NavigateToContainerAsync(containerField);   // → element view
@@ -4389,7 +4479,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// </summary>
     private bool ScrollToFieldByOffset(int wantOffset)
     {
-        var hit = FindFieldByOffsetOrContaining(Fields, wantOffset);
+        // Past the first value of a fixed array: the array's row starts before it, and so do its neighbours, but the
+        // bytes are one of its values'.
+        var hit = ShowFixedElement(f => f.Offset <= wantOffset && wantOffset < f.Offset + f.Size, pastFirstOnly: true)
+                  ?? FindFieldByOffsetOrContaining(Fields, wantOffset);
         if (hit == null)
         {
             _log.Info($"ScrollToFieldByOffset: offset 0x{wantOffset:X} not found among top-level fields");
@@ -4468,6 +4561,23 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         for (int i = 0; i < segments.Count; i++)
         {
             var (name, index) = segments[i];
+            // [FIXED-ARRAY-PAST-FIRST-2026-12-23] "Stats[2]" of a fixed array is a row of this object, not an element of
+            // a container to open; one the Array Limit left out has no row, and its array's is where to raise it.
+            if (index >= 0 && Fields.FirstOrDefault(f => f.Name == name && f.IsFixedArray) is { } fixedArray)
+            {
+                var valueName = $"{name}[{index}]";
+                if (ShowFixedElement(f => f.Name == valueName) == null)
+                {
+                    SelectedField = fixedArray;
+                    ScrollToFieldRequested?.Invoke(fixedArray.Name);
+                    return false;
+                }
+                (name, index) = (valueName, -1);
+            }
+            else
+            {
+                ShowFixedElement(f => f.Name == name);   // "Bags[1]" of "Bags[1][3]"
+            }
             // [MAP-SIDE-IN-DRILL-2026-12-23] A map's element is written with the side it is on: "Stock.Value[2]".
             bool onKey = false;
             if (index < 0 && i + 1 < segments.Count && segments[i + 1] is { index: >= 0, name: "Key" or "Value" } side
@@ -4744,6 +4854,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             if (restoredFully)
             {
                 // Re-select the rows the user had selected + restore the scroll position.
+                ShowFixedElementsOf(slot.SavedSelectedFields, slot.SavedTopRow);
                 RestoreBookmarkView?.Invoke(slot.SavedSelectedFields, slot.SavedTopRow, null);
                 StatusText = $"Bookmark {slot.DisplayNumber} loaded";
             }
@@ -4971,15 +5082,17 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// duplicate-name match.</summary>
     internal static LiveFieldValue? MatchSpineField(InstanceWalkResult walk, BreadcrumbItem crumb)
     {
-        foreach (var f in walk.Fields)
+        // A crumb saved when a fixed array's row was its first value names the array: that value is what it went through.
+        static LiveFieldValue Value(LiveFieldValue f) => f.FixedElements?.FirstOrDefault() ?? f;
+        foreach (var f in FixedArrays.WithElements(walk.Fields))
             if (f.Name == crumb.FieldName && f.Offset == crumb.FieldOffset)
-                return f;
+                return Value(f);
         LiveFieldValue? byName = null;
-        foreach (var f in walk.Fields)
+        foreach (var f in FixedArrays.WithElements(walk.Fields))
         {
             if (f.Name != crumb.FieldName) continue;
             if (byName != null) return null;   // ambiguous — refuse
-            byName = f;
+            byName = Value(f);
         }
         return byName;
     }
@@ -5487,6 +5600,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             var fieldsForXml = isContainerView
                 ? new List<LiveFieldValue> { lastBc.ContainerField! }
                 : new List<LiveFieldValue>(Fields);
+            // The limit warning reads the arrays' own rows, which the export has only the values of.
+            var fieldsForWarning = fieldsForXml;
+            fieldsForXml = FixedArrays.Expand(fieldsForXml);
 
             // Drop everything above the last hop that has no offset (a GWorld actor-list
             // entry, a World-Partition recovery hop). Those are reached by a BACK-reference
@@ -5640,7 +5756,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                           "the clipboard refused the write");
                 return;
             }
-            var limitWarn = BuildContainerLimitWarning(fieldsForXml, ArrayLimit,
+            var limitWarn = BuildContainerLimitWarning(fieldsForWarning, ArrayLimit,
                 nested: resolvedStructs.Values.Concat(resolvedInstances.Values).SelectMany(v => v));
             var aobFallbackWarn = (UseAobSymbol && !isGWorldRoot) ? "AOB skipped (no GWorld path)" : null;
             // Final indicator: objects (structs + pointer targets) walked + XML line count.
@@ -5966,6 +6082,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 fieldsForXml = selectedSnapshot;
             }
 
+            var fieldsForWarning = fieldsForXml;   // as in Copy CE XML
+            fieldsForXml = FixedArrays.Expand(fieldsForXml);
+
             // Same re-anchor as Copy CE XML — see the comment there. Both entry points do
             // it because both feed the generator, and AnchorAtLastUnchainableHop is
             // idempotent, so a spine that is already anchored passes through untouched.
@@ -6128,7 +6247,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                           "the clipboard refused the write");
                 return;
             }
-            var limitWarn = BuildContainerLimitWarning(fieldsForXml, ArrayLimit, elementsChosen,
+            var limitWarn = BuildContainerLimitWarning(fieldsForWarning, ArrayLimit, elementsChosen,
                 nested: resolvedStructs.Values.Concat(resolvedInstances.Values).SelectMany(v => v));
             var aobFallbackWarn = (UseAobSymbol && !isGWorldRoot) ? "AOB skipped (no GWorld path)" : null;
             // Final indicator: objects (structs + pointer targets) walked + XML line count.
@@ -6200,7 +6319,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         {
             ClearStatus();
             int ok = 0, fail = 0, skipped = 0, degraded = 0;
-            foreach (var field in selected)
+            foreach (var field in FixedArrays.Expand(selected))
             {
                 // Fields without a resolved address (e.g. container/struct headers) can't
                 // become a flat record — skip rather than push a bogus address.
@@ -6476,10 +6595,11 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 var propsSize = 0;
                 if (Fields.Count > 0)
                 {
-                    var lastField = Fields.OrderByDescending(f => f.Offset + f.Size).First();
-                    propsSize = lastField.Offset + lastField.Size;
+                    propsSize = Fields.Max(f => f.Offset + f.Size * f.FixedCount);
                 }
-                header = SdkExportService.GenerateClassHeader(CurrentClassName, "", propsSize, Fields.ToList());
+                // A declaration names an array once, whether or not its values are listed below it.
+                header = SdkExportService.GenerateClassHeader(CurrentClassName, "", propsSize,
+                                                              Fields.Where(f => !f.IsFixedElement).ToList());
             }
 
             await File.WriteAllTextAsync(filePath, header);
@@ -8276,8 +8396,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // Update fields. A refresh of the same object with the same row layout copies the fresh
         // values onto the existing rows, which keeps the DataGrid's scroll position; anything
         // else is a full clear+rebuild (the gate is below).
-        var newFields = result.Fields;
-        foreach (var f in newFields)
+        var newFields = RowsToShow(result);
+        foreach (var f in FixedArrays.WithElements(result.Fields))
         {
             // [CEXML-DEFINITION-VIEW-AS-DATA] A definition's offsets are a type's layout: at the type object's address
             // they land on its own fields, and every action keyed on FieldAddress (edit, freeze, Hex, +CE) would hit them.
@@ -8376,7 +8496,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         {
             var hint = _pendingScrollFieldName;
             _pendingScrollFieldName = null;
-            var hit = Fields.FirstOrDefault(f => f.Name == hint);
+            var hit = Fields.FirstOrDefault(f => f.Name == hint) ?? ShowFixedElement(f => f.Name == hint);
             if (hit != null)
             {
                 SelectedField = hit;
@@ -8468,7 +8588,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         {
             var a = shown[i];
             var b = fresh[i];
-            if (a.IsGuessed != b.IsGuessed || a.Offset != b.Offset || a.Size != b.Size
+            if (a.IsGuessed != b.IsGuessed || a.FixedCount != b.FixedCount || a.Offset != b.Offset || a.Size != b.Size
                 || !string.Equals(a.Name, b.Name, StringComparison.Ordinal))
                 return false;
             var ta = a.IsGuessed ? a.TypeName.TrimEnd('?') : a.TypeName;

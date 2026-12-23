@@ -1642,10 +1642,41 @@ public sealed class DumpService : IDumpService
 
     // --- Shared JSON Parsing Helpers ---
 
-    private static LiveFieldValue ParseLiveFieldValue(JsonObject fo)
+    /// <summary>[FIXED-ARRAY-PAST-FIRST-2026-12-23] The row of a property declared as an array. The reply keeps the first
+    /// value in the row itself, for a reader that knows nothing of the rest; this one has every value in a row of its
+    /// own, so the array's row takes only what is true of the whole.</summary>
+    private static LiveFieldValue ParseFixedArray(JsonObject fo, int count)
     {
+        var name = fo["name"]?.GetValue<string>() ?? "";
+        var rows = fo["fixed_elements"] as JsonArray;
+        int listed = rows?.Count ?? 0;
+        var values = new List<LiveFieldValue>(listed);
+        foreach (var node in rows ?? new JsonArray())
+            if (node is JsonObject value)
+                values.Add(ParseLiveFieldValue(value, isFixedElement: true,
+                    fixedArrayCut: values.Count == 0 && listed < count ? (name, listed, count) : null));
         return new LiveFieldValue
         {
+            Name = name,
+            TypeName = fo["type"]?.GetValue<string>() ?? "",
+            Offset = fo["offset"]?.GetValue<int>() ?? 0,
+            Size = fo["size"]?.GetValue<int>() ?? 0,
+            FixedCount = count,
+            FixedElements = values,
+        };
+    }
+
+    private static LiveFieldValue ParseLiveFieldValue(JsonObject fo) => ParseLiveFieldValue(fo, false, null);
+
+    private static LiveFieldValue ParseLiveFieldValue(JsonObject fo, bool isFixedElement,
+        (string Name, int Loaded, int Total)? fixedArrayCut)
+    {
+        // Absent on an older DLL, whose row is the first value alone and is shown as it always was.
+        if ((fo["fixed_count"]?.GetValue<int>() ?? 1) is > 1 and var count) return ParseFixedArray(fo, count);
+        return new LiveFieldValue
+        {
+            IsFixedElement = isFixedElement,
+            FixedArrayCut = fixedArrayCut,
             Name = fo["name"]?.GetValue<string>() ?? "",
             TypeName = fo["type"]?.GetValue<string>() ?? "",
             Offset = fo["offset"]?.GetValue<int>() ?? 0,

@@ -148,7 +148,9 @@ internal static class McpTools
                 "The live values of an object's fields: decoded value, raw hex, the name and class an object "
                 + "pointer points to, a string's text, array elements up to array_limit. The main tool for "
                 + "inspecting an object. An array field's array_inner_addr / array_inner_type / array_elem_size "
-                + "and offset feed read_array.",
+                + "and offset feed read_array. A field with fixed_count holds that many values side by side (int "
+                + "Stats[3]): fixed_elements has a field for each, up to array_limit, and the field's own value is the "
+                + "first one's.",
                 [("addr", McpSchema.Addr("The object's address."), true),
                  ("class_addr", McpSchema.Addr("Read the object as this class (default: its own)."), false),
                  ("array_limit", McpSchema.Int("Array elements shown inline per array field.", 1, 256, 16), false),

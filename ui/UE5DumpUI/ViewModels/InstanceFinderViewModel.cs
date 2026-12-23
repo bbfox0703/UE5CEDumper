@@ -905,6 +905,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             // re-walks and clears Fields, so reading them again after an await could describe a different walk from
             // the one exported.
             var fields = new List<LiveFieldValue>(Fields);
+            var exported = FixedArrays.Expand(fields);
             int arrayLimit = _fieldsArrayLimit;
             // [R7-S13] ...and the instance those fields belong to: the user can pick another one during the resolve,
             // and A's layout must not go out under B's root address and name.
@@ -919,7 +920,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             using (CeXmlExportService.WatchEnumNamesLatch(out var latchSeen))
             {
                 resolvedStructs = await CeXmlExportService.ResolveStructFieldsAsync(
-                    _dump, fields, arrayLimit: arrayLimit, lean: true);
+                    _dump, exported, arrayLimit: arrayLimit, lean: true);
                 _enumNamesFailed |= latchSeen.Value;
             }
 
@@ -933,11 +934,11 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             {
                 _engineState?.StrideExportNote ?? "",   // [CEXPORT-STRIDE-NOTE]
                 CeXmlExportService.EnumNamesNote(_enumNamesFailed,
-                    fields.Concat(resolvedStructs.Values.SelectMany(v => v))),
+                    exported.Concat(resolvedStructs.Values.SelectMany(v => v))),
             };
             var xml = CeXmlExportService.GenerateInstanceXml(
                 rootAddress, inst.Name, inst.ClassName,
-                fields, resolvedStructs,
+                exported, resolvedStructs,
                 collapsePointerNodes: CollapsePointerNodes,
                 maxDropDownEntries: DropDownLimit,
                 ceStringLength: CeStringLength,
@@ -994,9 +995,11 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
         // [R7-X8] Every walked container, for the truncation advice: lowering the slider shrinks EVERY container longer
         // than the new limit, not only one bound by the current limit.
         var containers = new List<(string Name, int Loaded)>();
-        foreach (var f in fields)
+        foreach (var f in FixedArrays.WithElements(fields))
         {
             if (IsOneEntry(f)) continue;
+            if (f.FixedArrayCut is { } cut) Add(cut.Name, cut.Loaded, cut.Total);
+            else if (f.FixedElements?.FirstOrDefault() is { FixedArrayCut: null }) Add(f.Name, f.FixedCount, f.FixedCount);
             Add(f.Name, f.ArrayElements?.Count ?? 0, f.ArrayCount);
             Add(f.Name, f.MapElements?.Count ?? 0, f.MapCount);
             Add(f.Name, f.SetElements?.Count ?? 0, f.SetCount);

@@ -137,6 +137,8 @@ public sealed class SpcResultRow
     public string ClassName    { get; set; } = "";
     public string NormPath     { get; set; } = "";   // object identity (display)
     public string PropName     { get; set; } = "";
+    /// <summary>As <see cref="SnapshotDiffRow.IsArrayElement"/>.</summary>
+    public bool   IsArrayElement { get; set; }
     public int    PropOffset   { get; set; }
     public string DeclaredType { get; set; } = "";
     /// <summary>Newest snapshot's live address — the CE-export handoff target.</summary>

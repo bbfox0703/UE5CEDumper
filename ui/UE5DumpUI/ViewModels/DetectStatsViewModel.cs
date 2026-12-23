@@ -250,6 +250,7 @@ public partial class DetectStatsViewModel : ViewModelBase
                 {
                     var lf = walk?.Fields?.FirstOrDefault(f =>
                         f.Name == x.m.PropName && f.Offset == x.m.PropOffset);
+                    lf = lf?.FixedElements?.FirstOrDefault() ?? lf;   // a fixed array's row holds no value of its own
                     bool plausible = lf != null && IsPlausibleNumeric(lf, out _);
                     bool gas = x.s.IsGasAttribute;
                     bool valueOk = plausible || (gas && liveExists);

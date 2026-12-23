@@ -1654,7 +1654,7 @@ public partial class SnapshotViewModel : ViewModelBase
     {
         if (row == null || _platform == null) return;
         // [UI-TEXT-AUDIT-2026-11-18] An array-element row carries only its owner's base: HEX and +CE refuse it too.
-        if (AobMakerActions.IsSnapshotElementRow(row.PropName))
+        if (row.IsArrayElement)
         {
             DiffStatusText = AobMakerActions.NoOwnAddressText(row.PropName);
             return;
@@ -1684,7 +1684,7 @@ public partial class SnapshotViewModel : ViewModelBase
     /// base, and the status line says so.</summary>
     private string DiffRowCeAddress(SnapshotDiffRow row)
     {
-        if (AobMakerActions.IsSnapshotElementRow(row.PropName))
+        if (row.IsArrayElement)
         {
             DiffStatusText = AobMakerActions.NoOwnAddressText(row.PropName);
             return "";
