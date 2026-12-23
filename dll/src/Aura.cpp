@@ -3018,7 +3018,6 @@ AddressLookupResult FindByAddress(uintptr_t addr) {
 // DeepLeafCoveredByStaticScanIndex can be unit-tested against it.
 
 // Defined with the ref-meta entries below; the container walks above them check the same gate.
-static bool OptionalGateOpen(uintptr_t fieldAddr, int32_t setFlagOffset);
 static bool AllFlagsSet(const std::vector<int32_t>& flags, uintptr_t from);
 
 struct ContainerCacheEntry {
@@ -4052,7 +4051,7 @@ struct DirectPointerEntry {
     int32_t     offset;
     std::string name;
     std::string typeName;     // "ObjectProperty" / "ClassProperty" / "InterfaceProperty"
-    int32_t     setFlagOffset = -1;   // TOptional bIsSet byte, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // bIsSet of the optional it is, and of each it is in, relative to offset
 };
 
 // FWeakObjectPtr-shaped single field: { int32 ObjectIndex, int32 Serial }
@@ -4064,33 +4063,30 @@ struct WeakLikePointerEntry {
     std::string name;
     std::string typeName;     // the holder's type: one IsWeakLikeProp accepts, a DelegateProperty, or the
                               // OptionalProperty that wraps a weak-like value
-    int32_t     setFlagOffset = -1;   // TOptional bIsSet byte, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // bIsSet of the optional it is, and of each it is in, relative to offset
     // Where the FWeakObjectPtr sits inside the field: the access-detector pad for a DelegateProperty on a UE 5.3+
     // checked build, 0 otherwise. `offset` stays the field's own, which is what a reference reports.
     int32_t     payloadOffset = 0;
 };
 
-// [A2-TOPTIONAL-INTRUSIVE] A trailing-flag TOptional keeps its old value bytes after Reset(): only
-// its bIsSet byte says whether they are live, so a reset optional's stale pointer is NOT a
-// reference. -1 = not an optional, or an intrusive one (whose null IS its unset state).
-static bool OptionalGateOpen(uintptr_t fieldAddr, int32_t setFlagOffset) {
-    if (setFlagOffset < 0) return true;
-    uint8_t isSet = 0;
-    return Macht::ReadSafe(fieldAddr + setFlagOffset, isSet) && isSet != 0;
-}
+// Is what the entry names there in the object or struct at `base`? [A2-TOPTIONAL-INTRUSIVE] A trailing-flag TOptional
+// keeps its old value bytes after Reset(): only its bIsSet byte says whether they are live, so a reset optional's
+// stale pointer is NOT a reference. An intrusive one has no such byte: its null IS its unset state.
+template <typename Entry>
+static bool IsHeld(const Entry& e, uintptr_t base) { return AllFlagsSet(e.setFlags, base + e.offset); }
 
 struct ObjectArrayEntry {
     int32_t     offset;
     std::string name;
     std::string innerType;    // "ObjectProperty" / "ClassProperty"
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
 // TArray<FScriptInterface>: 16-byte elements, UObject* at elem+0.
 struct InterfaceArrayEntry {
     int32_t     offset;
     std::string name;
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
 // TArray<FWeakObjectPtr>/<FSoftObjectPtr>/<FLazyObjectPtr>: variable
@@ -4104,7 +4100,7 @@ struct WeakLikeArrayEntry {
     // and the access-detector pad for TArray<FScriptDelegate> on a checked build — the one
     // inner type whose payload does not start at the element's own address.
     int32_t     elemWeakOffset = 0;
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
     // Where the TArray header sits inside the field: the access-detector pad for a multicast delegate on a UE 5.3+
     // checked build, 0 otherwise. `offset` stays the field's own, which is what a reference reports.
     int32_t     headerOffset = 0;
@@ -4122,7 +4118,7 @@ struct ObjectMapEntry {
     std::string keyTypeName;    // "ObjectProperty" / "ClassProperty" (for matched side)
     std::string valueTypeName;
     std::string innerLabel;     // "<keyType> → <valueType>" for UI
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
 // TSet with Object/Class element type.
@@ -4131,7 +4127,7 @@ struct ObjectSetEntry {
     std::string name;
     int32_t     elemStride;
     std::string elemTypeName;   // "ObjectProperty" / "ClassProperty"
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
 struct ClassReferenceMeta {
@@ -4175,7 +4171,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                                      const std::string& namePrefix,
                                      ClassReferenceMeta& out,
                                      int depth,
-                                     int32_t gateAbs = -1,   // [A2-TOPTIONAL-STRUCT-DESCENT] as CollectContainersRecursive
+                                     const std::vector<int32_t>& gates = {},   // [A2-TOPTIONAL-STRUCT-DESCENT] as CollectContainersRecursive
                                      bool pastFirst = false)
 {
     constexpr int kMaxDepth = 3;
@@ -4193,45 +4189,37 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
             : (namePrefix + "." + pl.Name());
         int32_t absOffset = baseOffset + pl.offset;
         // [A2-TOPTIONAL-STRUCT-DESCENT] Inside a struct optional every entry carries its bIsSet, relative to the entry.
-        const int32_t underGate = (gateAbs >= 0) ? gateAbs - absOffset : -1;
+        std::vector<int32_t> underGates = gates;
+        for (int32_t& at : underGates) at -= absOffset;
 
         // --- Single pointer fields ---
         if (IsDirectObjectProp(f.TypeName) || f.TypeName == "InterfaceProperty") {
             // All three layouts hold a UObject* at field+0 (FScriptInterface
             // also has ifacePtr at +8, but we ignore that — only objPtr is
             // the resolvable reference).
-            out.directPointers.push_back({ absOffset, fullName, f.TypeName, underGate });
+            out.directPointers.push_back({ absOffset, fullName, f.TypeName, underGates });
         }
         else if (IsWeakLikeProp(f.TypeName)) {
-            out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGate });
+            out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGates });
         }
         // --- TOptional<T> wrapping a pointer-shaped T ---
         // [A2-TOPTIONAL-INTRUSIVE] The value sits at field+0 in both layouts, but "unset is
         // encoded as null/zero" holds only for the INTRUSIVE one (a non-nullable object). A
         // TRAILING-FLAG optional keeps its pointer after Reset(), so the entry carries its bIsSet
-        // offset and every scan checks it (OptionalGateOpen). A layout
+        // offset and every scan checks it (IsHeld). A layout
         // that fits neither, or an intrusive one with no null state (weak/soft/lazy, interface),
         // is not bucketed: a reference we cannot prove is live is not reported.
         else if (f.TypeName == "OptionalProperty"
               && (IsDirectObjectProp(f.innerType) || f.innerType == "InterfaceProperty"
                   || IsWeakLikeProp(f.innerType))) {
             const auto ol = Ubel::ResolveOptionalLayout(f.Address, f.Size, f.innerType);
-            int32_t gate = -1;
-            bool keep = false;
-            if (ol.layout == Ubel::OptionalLayout::TrailingFlag) {
-                gate = ol.innerSize;
-                // [A2-TOPTIONAL-STRUCT-DESCENT] Under a gated struct optional this would need TWO flags: refused.
-                keep = underGate < 0;
-            } else if (ol.layout == Ubel::OptionalLayout::Intrusive
-                       && (f.innerType == "ObjectProperty" || f.innerType == "ClassProperty")) {
-                gate = underGate;   // its own unset state is null; an enclosing optional's flag still applies
-                keep = true;
-            }
-            if (keep) {
+            const bool flagged = ol.layout == Ubel::OptionalLayout::TrailingFlag;
+            if (flagged) underGates.push_back(ol.innerSize);
+            if (flagged || (ol.layout == Ubel::OptionalLayout::Intrusive && IsDirectObjectProp(f.innerType))) {
                 if (IsWeakLikeProp(f.innerType))
-                    out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, gate });
+                    out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGates });
                 else
-                    out.directPointers.push_back({ absOffset, fullName, f.TypeName, gate });
+                    out.directPointers.push_back({ absOffset, fullName, f.TypeName, underGates });
             }
         }
         // --- DelegateProperty (single FScriptDelegate) ---
@@ -4249,7 +4237,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                 LOG_WARN("ClassReferenceMeta: %s — DelegateProperty ElementSize %d is neither %d nor %d; "
                          "reading at +0, so its binding may be MISSING from Find Refs",
                          fullName.c_str(), f.Size, base, DynOff::DelegatePaddedSize(base));
-            out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGate, pad < 0 ? 0 : pad });
+            out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGates, pad < 0 ? 0 : pad });
         }
         // --- MulticastInline / MulticastDelegate (single field) ---
         // FMulticastScriptDelegate := TArray<FScriptDelegate> at field+0.
@@ -4271,21 +4259,21 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                          "reading its list at +0, so bindings may be MISSING from Find Refs",
                          fullName.c_str(), f.Size, DynOff::DelegatePaddedSize(16));
             out.weakLikeArrays.push_back({ absOffset, fullName,
-                                            f.TypeName, stride, 0, underGate, pad < 0 ? 0 : pad });
+                                            f.TypeName, stride, 0, underGates, pad < 0 ? 0 : pad });
         }
         // --- Array of pointer-shaped types ---
         else if (f.TypeName == "ArrayProperty") {
             if (IsDirectObjectProp(f.innerType)) {
-                out.objectArrays.push_back({ absOffset, fullName, f.innerType, underGate });
+                out.objectArrays.push_back({ absOffset, fullName, f.innerType, underGates });
             }
             else if (f.innerType == "InterfaceProperty") {
-                out.interfaceArrays.push_back({ absOffset, fullName, underGate });
+                out.interfaceArrays.push_back({ absOffset, fullName, underGates });
             }
             else if (IsWeakLikeProp(f.innerType)) {
                 int32_t es = Ubel::GetArrayInnerElemSize(f.Address);
                 if (es > 0) {
                     out.weakLikeArrays.push_back({ absOffset, fullName,
-                                                    f.innerType, es, 0, underGate });
+                                                    f.innerType, es, 0, underGates });
                 }
             }
             else if (f.innerType == "DelegateProperty") {
@@ -4314,7 +4302,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                 // A recognised size IS the stride; base + pad is 28 with a 12-byte FName, where the
                 // element is 32 (Grimoire.h, DelegatePaddedSize).
                 out.weakLikeArrays.push_back({ absOffset, fullName, f.innerType,
-                                               (pad < 0) ? base : elemSize, elemPad, underGate });
+                                               (pad < 0) ? base : elemSize, elemPad, underGates });
             }
         }
         // --- Map with pointer-shaped key and/or value ---
@@ -4335,7 +4323,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                     e.keyTypeName   = f.keyType;
                     e.valueTypeName = f.valueType;
                     e.innerLabel    = f.keyType + " → " + f.valueType;
-                    e.setFlagOffset = underGate;
+                    e.setFlags      = underGates;
                     out.objectMaps.push_back(std::move(e));
                 }
             }
@@ -4346,7 +4334,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                 int32_t st = Ubel::GetSetElementStride(f.Address);
                 if (st > 0) {
                     out.objectSets.push_back({ absOffset, fullName,
-                                                st, f.elemType, underGate });
+                                                st, f.elemType, underGates });
                 }
             }
         }
@@ -4356,7 +4344,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
             if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
                 CollectRefMetaRecursive(innerStruct, absOffset, fullName,
-                                         out, depth + 1, gateAbs, past);
+                                         out, depth + 1, gates, past);
             }
         }
         else if (f.TypeName == "OptionalProperty"
@@ -4364,15 +4352,17 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
             // [A2-TOPTIONAL-STRUCT-DESCENT] The value lives at field+0, but the bIsSet byte DOES matter:
             // UE's MarkUnset destroys the value and clears the flag, and zeroes no bytes, so a reset
             // TOptional<FMyStruct{ AActor* Target }> still holds its Target -- reported as a live reference.
-            // Descend only into a TrailingFlag optional, carrying its flag to every entry below; Intrusive /
-            // Unknown, or an optional already under a gate (two flags), are refused.
+            // Descend only into a TrailingFlag optional, carrying its flag and those above it to every entry below;
+            // Intrusive / Unknown are refused.
             const auto ol = Ubel::ResolveOptionalLayout(f.Address, f.Size, "StructProperty");
             uintptr_t innerStruct = 0;
-            if (ol.layout == Ubel::OptionalLayout::TrailingFlag && gateAbs < 0 && ol.innerProp
+            if (ol.layout == Ubel::OptionalLayout::TrailingFlag && ol.innerProp
                 && Macht::ReadSafe(ol.innerProp + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
+                std::vector<int32_t> under = gates;
+                under.push_back(absOffset + ol.innerSize);
                 CollectRefMetaRecursive(innerStruct, absOffset, fullName,
-                                         out, depth + 1, absOffset + ol.innerSize, past);
+                                         out, depth + 1, under, past);
             }
         }
     }
@@ -4683,7 +4673,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- Direct ObjectProperty / ClassProperty / InterfaceProperty ---
         for (const auto& pfe : meta.directPointers) {
             uintptr_t ptr = 0;
-            if (!OptionalGateOpen(obj + pfe.offset, pfe.setFlagOffset)
+            if (!IsHeld(pfe, obj)
                 || !Macht::ReadSafe(obj + pfe.offset, ptr)) continue;
             if (ptr != target) continue;
 
@@ -4705,7 +4695,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
 
         // --- Weak/Soft/Lazy single fields (FWeakObjectPtr at field+0) ---
         for (const auto& wpe : meta.weakLikePointers) {
-            uintptr_t resolved = OptionalGateOpen(obj + wpe.offset, wpe.setFlagOffset)
+            uintptr_t resolved = IsHeld(wpe, obj)
                 ? ResolveWeakAt(obj + wpe.offset + wpe.payloadOffset) : 0;
             if (resolved != target) continue;
 
@@ -4728,7 +4718,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TArray<UObject*> / TArray<UClass*> (8-byte stride) ---
         for (const auto& oae : meta.objectArrays) {
             Macht::TArrayView arr;
-            if (!OptionalGateOpen(obj + oae.offset, oae.setFlagOffset) || !Macht::ReadTArray(obj + oae.offset, arr)) continue;
+            if (!IsHeld(oae, obj) || !Macht::ReadTArray(obj + oae.offset, arr)) continue;
             if (arr.Count <= 0 || !arr.Data) continue;
 
             // Bulk-read the TArray's data buffer once and scan in-memory.
@@ -4763,7 +4753,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TArray<FScriptInterface> (16-byte stride, ptr at elem+0) ---
         for (const auto& iae : meta.interfaceArrays) {
             Macht::TArrayView arr;
-            if (!OptionalGateOpen(obj + iae.offset, iae.setFlagOffset) || !Macht::ReadTArray(obj + iae.offset, arr)) continue;
+            if (!IsHeld(iae, obj) || !Macht::ReadTArray(obj + iae.offset, arr)) continue;
             if (arr.Count <= 0 || !arr.Data) continue;
 
             constexpr int32_t kElemBytes = 16;
@@ -4794,7 +4784,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TArray<FWeak/Soft/Lazy ObjectPtr> (FWeakObjectPtr at elem+0) ---
         for (const auto& wae : meta.weakLikeArrays) {
             Macht::TArrayView arr;
-            if (!OptionalGateOpen(obj + wae.offset, wae.setFlagOffset) || !Macht::ReadTArray(obj + wae.offset + wae.headerOffset, arr)) continue;
+            if (!IsHeld(wae, obj) || !Macht::ReadTArray(obj + wae.offset + wae.headerOffset, arr)) continue;
             if (arr.Count <= 0 || !arr.Data || wae.elemStride <= 0) continue;
 
             for (int32_t e = 0; e < arr.Count; ++e) {
@@ -4825,7 +4815,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TMap<UObject*, V> / TMap<K, UObject*> (allocated slots only) ---
         for (const auto& ome : meta.objectMaps) {
             Macht::TSparseArrayView sa;
-            if (!OptionalGateOpen(obj + ome.offset, ome.setFlagOffset) || !Macht::ReadTSparseArray(obj + ome.offset, sa)) continue;
+            if (!IsHeld(ome, obj) || !Macht::ReadTSparseArray(obj + ome.offset, sa)) continue;
             if (sa.MaxIndex <= 0 || !sa.Data || ome.pairStride <= 0) continue;
 
             for (int32_t e = 0; e < sa.MaxIndex; ++e) {
@@ -4876,7 +4866,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TSet<UObject*> (allocated slots only) ---
         for (const auto& ose : meta.objectSets) {
             Macht::TSparseArrayView sa;
-            if (!OptionalGateOpen(obj + ose.offset, ose.setFlagOffset) || !Macht::ReadTSparseArray(obj + ose.offset, sa)) continue;
+            if (!IsHeld(ose, obj) || !Macht::ReadTSparseArray(obj + ose.offset, sa)) continue;
             if (sa.MaxIndex <= 0 || !sa.Data || ose.elemStride <= 0) continue;
 
             for (int32_t e = 0; e < sa.MaxIndex; ++e) {
@@ -5146,13 +5136,13 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- Direct ObjectProperty / ClassProperty / InterfaceProperty ---
     for (const auto& pfe : meta.directPointers) {
         uintptr_t ptr = 0;
-        if (!OptionalGateOpen(obj + pfe.offset, pfe.setFlagOffset)
+        if (!IsHeld(pfe, obj)
             || !Macht::ReadSafe(obj + pfe.offset, ptr) || !ptr) continue;
         if (emit(ptr, pfe.offset, pfe.name, pfe.typeName, kEmpty, -1, 0, 0, false)) return;
     }
     // --- Weak/Soft/Lazy single fields (FWeakObjectPtr at field+0) ---
     for (const auto& wpe : meta.weakLikePointers) {
-        uintptr_t r = OptionalGateOpen(obj + wpe.offset, wpe.setFlagOffset)
+        uintptr_t r = IsHeld(wpe, obj)
             ? ResolveWeakAt(obj + wpe.offset + wpe.payloadOffset) : 0;
         if (!r) continue;
         if (emit(r, wpe.offset, wpe.name, wpe.typeName, kEmpty, -1, 0, 0, true)) return;
@@ -5160,7 +5150,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TArray<UObject*> / TArray<UClass*> (8-byte stride) ---
     for (const auto& oae : meta.objectArrays) {
         Macht::TArrayView arr;
-        if (!OptionalGateOpen(obj + oae.offset, oae.setFlagOffset) || !Macht::ReadTArray(obj + oae.offset, arr) || arr.Count <= 0 || !arr.Data) continue;
+        if (!IsHeld(oae, obj) || !Macht::ReadTArray(obj + oae.offset, arr) || arr.Count <= 0 || !arr.Data) continue;
         std::vector<uintptr_t> buf(static_cast<size_t>(arr.Count), 0);
         if (!Macht::ReadBytesSafe(arr.Data, buf.data(), static_cast<size_t>(arr.Count) * 8)) continue;
         for (int32_t e = 0; e < arr.Count; ++e) {
@@ -5173,7 +5163,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TArray<FScriptInterface> (16-byte stride, ptr at elem+0) ---
     for (const auto& iae : meta.interfaceArrays) {
         Macht::TArrayView arr;
-        if (!OptionalGateOpen(obj + iae.offset, iae.setFlagOffset) || !Macht::ReadTArray(obj + iae.offset, arr) || arr.Count <= 0 || !arr.Data) continue;
+        if (!IsHeld(iae, obj) || !Macht::ReadTArray(obj + iae.offset, arr) || arr.Count <= 0 || !arr.Data) continue;
         for (int32_t e = 0; e < arr.Count; ++e) {
             uintptr_t ptr = 0;
             if (!Macht::ReadSafe(arr.Data + static_cast<int64_t>(e) * 16, ptr) || !ptr) continue;
@@ -5185,7 +5175,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TArray<FWeak/Soft/Lazy ObjectPtr> (FWeakObjectPtr at elem+0) ---
     for (const auto& wae : meta.weakLikeArrays) {
         Macht::TArrayView arr;
-        if (!OptionalGateOpen(obj + wae.offset, wae.setFlagOffset) || !Macht::ReadTArray(obj + wae.offset + wae.headerOffset, arr) || arr.Count <= 0 || !arr.Data || wae.elemStride <= 0) continue;
+        if (!IsHeld(wae, obj) || !Macht::ReadTArray(obj + wae.offset + wae.headerOffset, arr) || arr.Count <= 0 || !arr.Data || wae.elemStride <= 0) continue;
         for (int32_t e = 0; e < arr.Count; ++e) {
             uintptr_t r = ResolveWeakAt(arr.Data + static_cast<int64_t>(e) * wae.elemStride
                                         + wae.elemWeakOffset);
@@ -5196,7 +5186,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TMap<UObject*, V> / TMap<K, UObject*> (allocated slots only) ---
     for (const auto& ome : meta.objectMaps) {
         Macht::TSparseArrayView sa;
-        if (!OptionalGateOpen(obj + ome.offset, ome.setFlagOffset) || !Macht::ReadTSparseArray(obj + ome.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ome.pairStride <= 0) continue;
+        if (!IsHeld(ome, obj) || !Macht::ReadTSparseArray(obj + ome.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ome.pairStride <= 0) continue;
         for (int32_t e = 0; e < sa.MaxIndex; ++e) {
             if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
             uintptr_t pair = sa.Data + static_cast<int64_t>(e) * ome.pairStride;
@@ -5215,7 +5205,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TSet<UObject*> (allocated slots only) ---
     for (const auto& ose : meta.objectSets) {
         Macht::TSparseArrayView sa;
-        if (!OptionalGateOpen(obj + ose.offset, ose.setFlagOffset) || !Macht::ReadTSparseArray(obj + ose.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ose.elemStride <= 0) continue;
+        if (!IsHeld(ose, obj) || !Macht::ReadTSparseArray(obj + ose.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ose.elemStride <= 0) continue;
         for (int32_t e = 0; e < sa.MaxIndex; ++e) {
             if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
             uintptr_t ptr = 0;
@@ -5283,7 +5273,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
                 // Direct Object/Class/Interface pointers in the element struct.
                 for (const auto& pfe : emeta.directPointers) {
                     uintptr_t ptr = 0;
-                    if (!OptionalGateOpen(structBase + pfe.offset, pfe.setFlagOffset)
+                    if (!IsHeld(pfe, structBase)
                         || !Macht::ReadSafe(structBase + pfe.offset, ptr) || !ptr) continue;
                     if (emit(ptr, cfe.offset, cfe.name + sides[s].suffix,
                              fieldType, kStructProp, e, cfe.stride, sides[s].within + pfe.offset, false))
@@ -5291,7 +5281,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
                 }
                 // Weak/soft/lazy single pointers in the element struct.
                 for (const auto& wpe : emeta.weakLikePointers) {
-                    uintptr_t r = OptionalGateOpen(structBase + wpe.offset, wpe.setFlagOffset)
+                    uintptr_t r = IsHeld(wpe, structBase)
                         ? ResolveWeakAt(structBase + wpe.offset + wpe.payloadOffset) : 0;
                     if (!r) continue;
                     if (emit(r, cfe.offset, cfe.name + sides[s].suffix,
