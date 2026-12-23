@@ -746,9 +746,9 @@ if(BUILD_DLL_TESTS)
     target_link_libraries(ue5_testcore PUBLIC Zydis version)
 
     # ---- dunste_fly_test: Fly / Noclip (Dunste.cpp) over a fake world, with a fake game-thread dispatcher --------
+    # #includes Dunste.cpp, for the keyboard and the window it asks.
     add_executable(dunste_fly_test
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/dunste_fly_test.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Dunste.cpp
     )
     if(MSVC)
         set_property(TARGET dunste_fly_test PROPERTY

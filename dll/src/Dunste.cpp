@@ -321,16 +321,13 @@ uintptr_t ResolvePawn(uintptr_t pc) {
     return ReadPtrAt(pc, Ubel::FindFieldOffset(cls, "AcknowledgedPawn"));
 }
 
-// Resolved local pawn + CharacterMovement + RootComponent + the field locations
-// the fly tick reads/writes. Re-resolved every tick (no cached pointers).
+// Resolved local pawn + CharacterMovement + the field locations the fly tick reads/writes. Re-resolved every tick (no
+// cached pointers).
 struct Ctx {
     uintptr_t world = 0, pc = 0, pawn = 0, cmc = 0, cmcClass = 0;
     int32_t   modeOff = -1;                 // CMC.MovementMode (1 byte)
     uintptr_t velAddr  = 0; int32_t velSize = 12;   // CMC.Velocity FVector
-    uintptr_t root     = 0;                          // pawn.RootComponent (USceneComponent)
-    uintptr_t relLocAddr = 0; int32_t relLocSize = 12; // RootComponent.RelativeLocation (noclip pos-drive)
     uintptr_t ctrlRotAddr = 0; int32_t ctrlRotSize = 12; // Controller.ControlRotation (camera-yaw basis)
-    bool      attached  = false;            // root has an AttachParent (rel != world)
 };
 
 int32_t ResolveCtx(Ctx& c, bool allowScan) {
@@ -361,23 +358,6 @@ int32_t ResolveCtx(Ctx& c, bool allowScan) {
         && fi.Offset >= 0) {
         c.velAddr = c.cmc + static_cast<uintptr_t>(fi.Offset);
         c.velSize = fi.Size;
-    }
-    // RootComponent + its RelativeLocation FVector — where noclip position-drive
-    // writes (== world position only when not attached).
-    int32_t rootOff = Ubel::FindFieldOffset(pawnClass, "RootComponent",
-                                            "RootComponent", nullptr, "ObjectProperty");
-    c.root = ReadPtrAt(c.pawn, rootOff);
-    if (c.root) {
-        uintptr_t rootClass = Ubel::GetClass(c.root);
-        FieldInfo rl{};
-        if (Ubel::FindField(rootClass, "RelativeLocation", "RelativeLocation",
-                            nullptr, "StructProperty", rl) && rl.Offset >= 0) {
-            c.relLocAddr = c.root + static_cast<uintptr_t>(rl.Offset);
-            c.relLocSize = rl.Size;
-        }
-        int32_t apOff = Ubel::FindFieldOffset(rootClass, "AttachParent", "AttachParent",
-                                              nullptr, "ObjectProperty");
-        c.attached = (apOff >= 0) && ReadPtrAt(c.root, apOff) != 0;
     }
     // ControlRotation FRotator on the Controller — the camera aim; its yaw is the
     // basis for view-relative movement (we only READ it; the mouse owns the view).
@@ -421,8 +401,7 @@ void CameraBasis(double yawDeg, double fwd[3], double right[3]) {
 // When the actor's collision must change (noclip on/off, or a new pawn after
 // respawn), sets outCollPawn + outCollEnable; the worker invokes
 // SetActorEnableCollision OUTSIDE the lock (game thread).
-void FlyTickLocked(const Ctx& c, double dtSec, uintptr_t& outCollPawn, int& outCollEnable) {
-    (void)dtSec;
+void FlyTickLocked(const Ctx& c, uintptr_t& outCollPawn, int& outCollEnable) {
     outCollPawn = 0;
     ++s_state.tick;
     // Read the game's LIVE mode + velocity at the top of the tick — i.e. the state
@@ -522,7 +501,6 @@ void FlyTickLocked(const Ctx& c, double dtSec, uintptr_t& outCollPawn, int& outC
 void WorkerLoop() {
     Tot::MarkBackgroundWorker();   // ignore per-command cancel; abort only on shutdown
     LOG_INFO("Fly: worker started (%d ms tick)", Grimoire::FLY_TICK_MS);
-    const double dtSec = Grimoire::FLY_TICK_MS / 1000.0;
     bool warnedThrow = false;
     bool warnedCollDefer = false;   // rate-limit the "game thread not responding" line
     bool warnedCollRefused = false; // rate-limit the "dispatcher refused" line
@@ -545,7 +523,7 @@ void WorkerLoop() {
                 std::lock_guard<std::mutex> lk(s_mutex);
                 if (!s_state.active) continue;             // disabled between ticks
                 if (ResolveCtx(c, false) != FR_OK) continue;  // pawn/CMC gone (menu) — retry
-                FlyTickLocked(c, dtSec, collPawn, collEnable);
+                FlyTickLocked(c, collPawn, collEnable);
             }
             // The SetActorEnableCollision invoke (noclip on/off, or respawn re-apply)
             // runs OUTSIDE s_mutex (it blocks on the game thread) and only when the game
