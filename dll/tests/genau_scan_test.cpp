@@ -1623,6 +1623,289 @@ static void Published() {
     Wipe();
 }
 
+// ── where the engine keeps its members ──────────────────────────────────────────────────────────────────────────
+
+// One build's layout, as its headers give it. What the probe answers is compared with these numbers.
+struct Layout {
+    const char* name;
+    uint32_t version;            // the engine's own; a run may be told another
+    bool fproperty;
+    bool preserving;             // case-preserving names: 12 bytes, so Outer and what follows it sit 8 later
+    int number;                  // FName::Number
+    int fieldNext, super;        // UField::Next, UStruct::SuperStruct; the rest of the head follows it
+    int classNameAt, next, nameAt;   // FFieldClass::Name, FField::Next, FField::Name
+    bool tagged;                 // FField's Owner is 8 bytes, its low bit saying what it is
+    int elem, offset, sub;       // ElementSize, Offset_Internal, and where a kind of property begins
+    int Outer() const { return preserving ? 0x28 : 0x20; }
+    int Children() const { return super + 8; }
+    int Props() const { return super + (fproperty ? 0x10 : 8); }   // the head of the property chain
+    int Size() const { return Props() + 8; }
+};
+static const Layout k411   = { "4.11", 411, false, false, 4, 0x28, 0x30, 0, 0, 0, false, 0x34, 0x50, 0x78 };
+static const Layout k418   = { "4.18", 418, false, false, 4, 0x28, 0x30, 0, 0, 0, false, 0x34, 0x44, 0x70 };
+static const Layout k423   = { "4.23", 423, false, false, 4, 0x28, 0x40, 0, 0, 0, false, 0x34, 0x44, 0x70 };
+static const Layout k423s  = { "4.23 with stats", 423, false, false, 4, 0x30, 0x48, 0, 0, 0, false, 0x3C, 0x4C, 0x78 };
+static const Layout k423p  = { "4.23 case-preserving", 423, false, true, 8, 0x30, 0x48, 0, 0, 0, false, 0x3C, 0x4C, 0x80 };
+static const Layout k418x  = { "4.18, 0x10 more in every object", 418, false, false, 4, 0x38, 0x40, 0, 0, 0, false, 0x44, 0x54, 0x80 };
+static const Layout k425   = { "4.25", 425, true, false, 4, 0x28, 0x40, 0, 0x20, 0x28, false, 0x3C, 0x4C, 0x78 };
+static const Layout k425x  = { "4.25, 8 more in every object", 425, true, false, 4, 0x30, 0x48, 0, 0x20, 0x28, false, 0x3C, 0x4C, 0x78 };
+static const Layout k427p  = { "4.27 case-preserving", 427, true, true, 8, 0x30, 0x48, 0, 0x20, 0x28, false, 0x3C, 0x4C, 0x80 };
+static const Layout k502   = { "5.2", 502, true, false, 4, 0x28, 0x40, 0, 0x20, 0x28, false, 0x3C, 0x4C, 0x78 };
+static const Layout k503   = { "5.3", 503, true, false, 4, 0x28, 0x40, 0, 0x18, 0x20, true, 0x34, 0x44, 0x70 };
+static const Layout k504p  = { "5.4 case-preserving", 504, true, true, 4, 0x30, 0x48, 0, 0x18, 0x20, true, 0x34, 0x44, 0x78 };
+static const Layout k507e  = { "5.7 with editor data", 507, true, false, 4, 0x28, 0x40, 0, 0x18, 0x20, true, 0x34, 0x48, 0x78 };
+static const Layout k508   = { "5.8", 508, true, false, 4, 0x28, 0x40, 8, 0x18, 0x20, true, 0x34, 0x44, 0x70 };
+static const Layout* const kLayouts[] = { &k411, &k418, &k423, &k423s, &k423p, &k418x, &k425, &k425x, &k427p, &k502, &k503, &k504p, &k507e, &k508 };
+
+// DynOff as at load.
+static void FreshOffsets() {
+    DynOff::bCasePreservingName = false; DynOff::FNAME_NUMBER = 4; DynOff::UOBJECT_OUTER = 0x20;
+    DynOff::bUseFProperty = true; DynOff::bTaggedFFieldVariant = false; DynOff::bPropsSizeLicensee = false;
+    DynOff::USTRUCT_SUPER = 0x40; DynOff::USTRUCT_CHILDREN = 0x48; DynOff::USTRUCT_CHILDPROPS = 0x50;
+    DynOff::USTRUCT_PROPSSIZE = 0x58; DynOff::USTRUCT_SCRIPT = 0x60; DynOff::UFIELD_NEXT = 0x28;
+    DynOff::FFIELDCLASS_NAME = 0; DynOff::FFIELD_NEXT = 0x20; DynOff::FFIELD_NAME = 0x28;
+    DynOff::FPROPERTY_ELEMSIZE = 0x3C; DynOff::FPROPERTY_FLAGS = 0x40; DynOff::FPROPERTY_OFFSET = 0x4C;
+    DynOff::UPROPERTY_OFFSET = 0x44; DynOff::UPROPERTY_ELEMSIZE = 0x34; DynOff::UPROPERTY_FLAGS = 0x38;
+    DynOff::UPROPERTY_SUBCLASS_START = 0; DynOff::UBOOLPROP_FIELDSIZE = 0x70;
+    DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyAtBase(0x78));
+    DynOff::bOffsetsValidated.store(false); DynOff::bOffsetsProbeRan.store(false); DynOff::g_offsetsFallbackReason = "";
+}
+static std::string Offsets(bool preserving, int number, int outer, bool f, bool tagged, int uf, int super, int children, int props, int size, int script,
+                           int fc, int next, int name, int elem, int flags, int off, int sub, const char* why) {
+    char b[320];
+    snprintf(b, sizeof b, "%s number %d outer %X %s%s fieldNext %X super %X children %X props %X size %X script %X class %X next %X name %X elem %X flags %X offset %X sub %X%s%s",
+             preserving ? "preserving" : "plain", number, outer, f ? "FProperty" : "UProperty", tagged ? " tagged" : "", uf, super, children, props, size, script,
+             fc, next, name, elem, flags, off, sub, *why ? " -- " : "", why);
+    return b;
+}
+static std::string Found() {   // the family is one number, or it is broken
+    const int s = DynOff::FSTRUCTPROP_STRUCT;
+    const bool one = DynOff::FARRAYPROP_INNER == s && DynOff::FBOOLPROP_FIELDSIZE == s && DynOff::FBYTEPROP_ENUM == s && DynOff::FENUMPROP_ENUM == s + 8;
+    const bool f = DynOff::bUseFProperty;
+    const bool own = f || (DynOff::UPROPERTY_SUBCLASS_START == s);
+    return Offsets(DynOff::bCasePreservingName, DynOff::FNAME_NUMBER, DynOff::UOBJECT_OUTER, f, DynOff::bTaggedFFieldVariant, DynOff::UFIELD_NEXT, DynOff::USTRUCT_SUPER,
+                   DynOff::USTRUCT_CHILDREN, f ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN, DynOff::USTRUCT_PROPSSIZE, DynOff::USTRUCT_SCRIPT,
+                   f ? DynOff::FFIELDCLASS_NAME : 0, f ? DynOff::FFIELD_NEXT : 0, f ? DynOff::FFIELD_NAME : 0, f ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE,
+                   f ? DynOff::FPROPERTY_FLAGS : DynOff::UPROPERTY_FLAGS, f ? DynOff::FPROPERTY_OFFSET : DynOff::UPROPERTY_OFFSET, one && own ? s : -1, DynOff::g_offsetsFallbackReason)
+         + (DynOff::bOffsetsValidated.load() ? "" : " (not measured)") + (DynOff::bOffsetsProbeRan.load() ? "" : " (never ran)");
+}
+static std::string Wanted(const Layout& l) {
+    return Offsets(l.preserving, l.number, l.Outer(), l.fproperty, l.tagged, l.fieldNext, l.super, l.Children(), l.Props(), l.Size(), l.Size() + 8,
+                   l.classNameAt, l.next, l.nameAt, l.elem, l.elem + 4, l.offset, l.sub, "");
+}
+
+// A small engine in one layout: packages, classes, functions, and structs with the properties a probe looks for.
+struct Member { const char* name; const char* type; int offset; int size; };
+struct EngineOf {
+    const Layout& l;
+    std::vector<uint8_t*> all;
+    std::map<std::string, uint8_t*> classes, fieldClasses;
+    std::map<std::string, std::vector<uint8_t*>> chain;   // a struct's properties, or a class's functions, by its name
+    uint8_t* package;
+    uint8_t* guid = nullptr;
+
+    explicit EngineOf(const Layout& layout, bool structs = true) : l(layout) {
+        uint8_t* cls = New(nullptr, "Class", nullptr);
+        Ptr(cls + Grimoire::OFF_UOBJECT_CLASS, Addr(cls));
+        classes["Class"] = cls;
+        package = New(Type("Package"), "/Script/CoreUObject", nullptr);
+        for (auto& [n, c] : classes) Ptr(c + l.Outer(), Addr(package));
+        Owner("Object", "Class", {}, 0x28, { "ExecuteUbergraph" });
+        Owner("Actor", "Class", { { "Owner", "ObjectProperty", 0x40, 8 }, { "Tick", "FloatProperty", 0x48, 4 }, { "Level", "IntProperty", 0x4C, 4 },
+                                  { "Tags", "ArrayProperty", 0x50, 16 }, { "Rank", "Int16Property", 0x60, 2 }, { "Kind", "ByteProperty", 0x62, 1 } }, 0x80, { "Tick", "BeginPlay", "EndPlay", "Reset" });
+        Owner("Pawn", "Class", { { "Health", "IntProperty", 0x80, 4 }, { "Mana", "FloatProperty", 0x84, 4 }, { "Weapon", "ObjectProperty", 0x88, 8 }, { "Armor", "UInt32Property", 0x90, 4 } }, 0xA0, { "Jump", "Crouch", "Fire" });
+        Owner("KismetSystemLibrary", "Class", {}, 0x28, { "PrintString", "Delay", "IsValid", "GetFrameCount", "QuitGame" });
+        if (!structs) return;
+        guid = Owner("Guid", "ScriptStruct", { { "A", "IntProperty", 0, 4 }, { "B", "IntProperty", 4, 4 }, { "C", "IntProperty", 8, 4 }, { "D", "IntProperty", 12, 4 } }, 16);
+    }
+    uint8_t* New(uint8_t* cls, const char* name, uint8_t* outer) {
+        uint8_t* o = Heap(0x200);
+        Ptr(o, Addr(kVtable));
+        Ptr(o + Grimoire::OFF_UOBJECT_CLASS, Addr(cls));
+        FName(o + Grimoire::OFF_UOBJECT_NAME, name);
+        Ptr(o + l.Outer(), Addr(outer));
+        all.push_back(o);
+        return o;
+    }
+    void FName(uint8_t* at, const char* name) const {
+        I32(at, static_cast<int32_t>(NameOf(name)));
+        if (l.preserving) I32(at + (l.number == 8 ? 4 : 8), static_cast<int32_t>(NameOf(name)));
+    }
+    uint8_t* Type(const char* name) {
+        const auto it = classes.find(name);
+        if (it != classes.end()) return it->second;
+        return classes[name] = New(classes["Class"], name, package);
+    }
+    uint8_t* FieldClass(const char* name) {
+        uint8_t*& c = fieldClasses[name];
+        if (!c) {
+            c = Heap(0x80);
+            if (l.classNameAt == 8) Ptr(c, Addr(kVtable));
+            FName(c + l.classNameAt, name);
+        }
+        return c;
+    }
+    uint8_t* Owner(const char* name, const char* kind, const std::vector<Member>& members, int size, std::initializer_list<const char*> functions = {}) {
+        uint8_t* s = New(Type(kind), name, package);
+        if (!strcmp(kind, "Class")) classes[name] = s;
+        I32(s + l.Size(), size);
+        I32(s + l.Size() + 4, size < 0x20 ? 4 : 8);
+        uint8_t* link = s + l.Props();
+        for (const Member& m : members) {
+            uint8_t* p = l.fproperty ? Heap(0x100) : New(Type(m.type), m.name, s);
+            if (l.fproperty) {
+                Ptr(p, Addr(kVtable));
+                Ptr(p + 8, Addr(FieldClass(m.type)));
+                Ptr(p + 0x10, Addr(s) | (l.tagged ? 1 : 0));
+                if (!l.tagged) p[0x18] = 1;
+                FName(p + l.nameAt, m.name);
+            }
+            I32(p + l.elem - 4, 1);
+            I32(p + l.elem, m.size);
+            I32(p + l.elem + 4, 0x200);
+            I32(p + l.offset, m.offset);
+            Ptr(link, Addr(p));
+            link = p + (l.fproperty ? l.next : l.fieldNext);
+            chain[name].push_back(p);
+        }
+        Ptr(s + l.Size() + 0x18, members.empty() ? 0 : Addr(chain[name][0]));   // PropertyLink
+        if (l.fproperty) link = s + l.Children();   // a property chain of UObjects ends in the functions
+        for (const char* f : functions) {
+            uint8_t* fn = New(Type("Function"), f, s);
+            Ptr(link, Addr(fn));
+            link = fn + l.fieldNext;
+            chain[std::string(name) + "()"].push_back(fn);
+        }
+        return s;
+    }
+    bool Validate(uint32_t version) const {
+        Objects array(Heap(0x100), {});
+        int i = 1;
+        for (uint8_t* o : all) array.Set(i++, o);
+        I32(array.at + 0x24, i);
+        array.Read();
+        g_log.clear();
+        return Genau::ValidateAndFixOffsets(version);
+    }
+};
+
+static void Layouts() {
+    blk("LAYOUTS - every build's own offsets, whatever the version is taken for");
+    for (const Layout* l : kLayouts) {
+        const EngineOf e(*l);
+        for (uint32_t told : { l->version, 0u, 411u, 422u, 427u, 501u, 507u }) {
+            // A version before 4.25 is believed: the property chain it speaks of is looked for and nothing else is.
+            if (told && told < 425 && l->fproperty) continue;
+            FreshOffsets();
+            const bool ok = e.Validate(told);
+            std::string want = Wanted(*l);
+            check(std::string("LAYOUTS ") + l->name + ", told " + std::to_string(told), ok && Found() == want, Found() + "\n        want " + want);
+        }
+    }
+    // A second run answers for what it is given, whatever the first one was given.
+    for (const Layout* first : { &k507e, &k427p, &k411, &k508 })
+        for (const Layout* l : kLayouts) {
+            FreshOffsets();
+            std::ignore = EngineOf(*first).Validate(first->version);
+            const bool ok = EngineOf(*l).Validate(l->version);
+            check(std::string("LAYOUTS ") + l->name + ", after " + first->name, ok && Found() == Wanted(*l), Found() + "\n        want " + Wanted(*l));
+        }
+    {   // the version said of it moves from one to the other
+        FreshOffsets();
+        const EngineOf e(k502);
+        std::ignore = e.Validate(507);
+        const bool ok = e.Validate(502);
+        check("LAYOUTS 5.2, told 507 and then 502", ok && Found() == Wanted(k502), Found());
+    }
+    FreshOffsets();
+}
+
+// A probe that finds nothing keeps the version's own number, and the run names every one it kept.
+static void KeptDefaults() {
+    blk("KEPT - what could not be measured is named, and is the version's own");
+    struct Harm { const char* name; const char* why; std::function<void(EngineOf&)> harm; };
+    const auto fields = [](EngineOf& e) -> std::vector<uint8_t*>& { return e.chain["Guid"]; };
+    const auto nameAt = [](const EngineOf& e) { return e.l.fproperty ? e.l.nameAt : Grimoire::OFF_UOBJECT_NAME; };
+    const auto nextAt = [](const EngineOf& e) { return e.l.fproperty ? e.l.next : e.l.fieldNext; };
+    const auto odd = [&](EngineOf& e) { for (uint8_t* p : fields(e)) e.FName(p + nameAt(e), "Data"); };
+    const auto alone = [&](EngineOf& e) { for (uint8_t* p : fields(e)) Ptr(p + nextAt(e), 0); };
+    const auto moved = [&](EngineOf& e) { for (uint8_t* p : fields(e)) I32(p + e.l.offset, 0x40); };
+    const auto sized = [&](EngineOf& e) { for (uint8_t* p : fields(e)) I32(p + e.l.elem, 5); };
+    const Harm harms[] = {
+        { "no properties", "childprops-probe-failed", [&](EngineOf& e) { Ptr(e.guid + e.l.Props(), 0); Ptr(e.guid + e.l.Size() + 0x18, 0); } },
+        { "other names", "NAME offset-internal elemsize", odd },
+        { "one property", "ffield-next offset-internal elemsize", alone },
+        { "other offsets", "offset-internal", moved },
+        { "other sizes", "elemsize", sized },
+        { "other names and sizes", "NAME offset-internal elemsize", [&](EngineOf& e) { odd(e); sized(e); } },
+        { "one property of another name", "NAME ffield-next offset-internal elemsize", [&](EngineOf& e) { odd(e); alone(e); } },
+        { "one property's size", "", [&](EngineOf& e) { for (size_t i = 1; i < 4; ++i) I32(fields(e)[i] + e.l.elem, 5); } },   // one is enough behind a measured offset
+        { "two offsets", "", [&](EngineOf& e) { I32(fields(e)[1] + e.l.offset, 0x40); I32(fields(e)[3] + e.l.offset, 0x40); } },
+    };
+    for (const Layout* l : { &k411, &k423, &k423p, &k425, &k427p, &k502, &k503, &k504p, &k508 })
+        for (const Harm& h : harms) {
+            FreshOffsets();
+            EngineOf e(*l);
+            h.harm(e);
+            const bool ok = e.Validate(l->version);
+            // A UObject's name needs no measuring; and a Next found at 0x20 says where the name behind it is.
+            std::string why = h.why;
+            if (!strcmp(h.name, "one property's size") && l->offset - l->elem != 0x10) why = "elemsize";   // behind it at another distance: not looked for
+            const bool gaveUp = why == "childprops-probe-failed";
+            if (why.rfind("NAME ", 0) == 0) why = (l->fproperty && !(l->next == 0x20 && why.find("ffield-next") == std::string::npos) ? "ffield-name " : "") + why.substr(5);
+            std::replace(why.begin(), why.end(), ' ', '+');
+            std::string want = Wanted(*l);
+            // The slot of the kind's name is read off the struct's first property.
+            if (gaveUp && l->classNameAt) want.replace(want.find("class 8"), 7, "class 0");
+            if (gaveUp && l->fproperty) want = "";
+            if (!why.empty()) want += " -- " + std::string(gaveUp ? "" : "unmeasured:") + why + " (not measured)";
+            const std::string got = Found();
+            check(std::string("KEPT ") + l->name + ", " + h.name, ok == !gaveUp && (gaveUp && l->fproperty ? got.find(want) != std::string::npos : got == want), got + "\n        want " + want);
+        }
+    {
+        FreshOffsets();
+        EngineOf e(k503);
+        for (const char* c : { "Object", "Actor", "Pawn", "KismetSystemLibrary" }) Ptr(e.classes[c] + k503.Children(), 0);
+        check("KEPT no function to step along: the default, and said", e.Validate(503) && Found() == Wanted(k503) && Said("UField::Next could not be measured") == 1, Found());
+    }
+    FreshOffsets();
+}
+
+// Vector instead of Guid: the same answers, of a build whose vectors are floats.
+static void ByVector() {
+    blk("BYVECTOR - Vector answers where Guid is not there");
+    for (const Layout* l : kLayouts) {
+        FreshOffsets();
+        EngineOf e(*l, false);
+        e.Owner("Vector", "ScriptStruct", { { "X", "FloatProperty", 0, 4 }, { "Y", "FloatProperty", 4, 4 }, { "Z", "FloatProperty", 8, 4 } }, 12);
+        const bool ok = e.Validate(l->version);
+        check(std::string("BYVECTOR ") + l->name, ok && Found() == Wanted(*l), Found() + "\n        want " + Wanted(*l));
+    }
+    {
+        FreshOffsets();
+        EngineOf e(k503, false);
+        e.Owner("Vector", "ScriptStruct", { { "X", "DoubleProperty", 0, 8 }, { "Y", "DoubleProperty", 8, 8 }, { "Z", "DoubleProperty", 16, 8 } }, 24);
+        const bool ok = e.Validate(503);
+        const std::string want = Wanted(k503) + " -- unmeasured:offset-internal+elemsize (not measured)";   // and says so
+        check("BYVECTOR of doubles", ok && Found() == want, Found() + "\n        want " + want);
+    }
+    FreshOffsets();
+}
+
+// Without the struct a probe reads: what the classes themselves give, and the version's own for the rest.
+static void NoGuid() {
+    blk("NOGUID - neither Guid nor Vector: the classes answer, and the run says it did not measure");
+    const std::string why = " -- no-guid-or-vector-struct (not measured)";
+    for (const Layout* l : kLayouts) {
+        FreshOffsets();
+        const EngineOf e(*l, false);
+        const bool ok = e.Validate(l->version);
+        check(std::string("NOGUID ") + l->name, !ok && Found() == Wanted(*l) + why, Found() + "\n        want " + Wanted(*l));
+    }
+    FreshOffsets();
+}
+
+
 int main(int argc, char** argv) {
     printf("genau_scan_test\n\n");
 #ifdef __SANITIZE_ADDRESS__
@@ -1646,6 +1929,7 @@ int main(int argc, char** argv) {
         { "exports", Exports }, { "reports", Reports }, { "host", Host }, { "names", Names }, { "findnames", FindNames },
         { "encrypted", Encrypted }, { "findobjects", FindObjects }, { "worlds", Worlds }, { "properties", PropertyLookup },
         { "engine", Engine }, { "sparse", Sparse }, { "version", Version }, { "everything", Everything }, { "published", Published },
+        { "layouts", Layouts }, { "noguid", NoGuid }, { "kept", KeptDefaults }, { "byvector", ByVector },
     };
     const std::string want = argc > 1 ? argv[1] : "";
     for (const Block& b : kBlocks)
