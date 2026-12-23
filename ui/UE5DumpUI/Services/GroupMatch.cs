@@ -65,6 +65,9 @@ public static class GroupMatch
         public IReadOnlyList<string> Hex = Array.Empty<string>();
         public IReadOnlyList<double?> Num = Array.Empty<double?>();
         public int Tag;
+        /// <summary>In a fixed array's value past its first: kept for a slot after every other leaf, or a long array
+        /// would fill the list before a field declared after it.</summary>
+        public bool PastFirst;
     }
 
     /// <summary>One slot's predicate + (for absolute predicates) target value(s).</summary>
@@ -357,9 +360,10 @@ public static class GroupMatch
 
         for (int s = 0; s < slots.Count; s++)
         {
-            for (int li = 0; li < leaves.Count; li++)
+            for (int k = 0; k < 2 * leaves.Count; k++)
             {
-                if (LeafSatisfiesSlot(leaves[li], slots[s]))
+                int li = k % leaves.Count;
+                if (leaves[li].PastFirst == (k >= leaves.Count) && LeafSatisfiesSlot(leaves[li], slots[s]))
                 {
                     if (perSlot[s].Count < perSlotCap) perSlot[s].Add(li);
                     else perSlotCapHit = true;   // matched, but not kept

@@ -1147,7 +1147,8 @@ public static class CeXmlExportService
         IDumpService dump, string dataAddr, string classAddr,
         string namePrefix, int baseOffset, List<LiveFieldValue> output, int depth,
         int arrayLimit = 64, bool lean = false, CancellationToken ct = default,
-        Dictionary<string, InstanceWalkResult>? prefetch = null)
+        Dictionary<string, InstanceWalkResult>? prefetch = null,
+        (string Name, int Loaded, int Total)? cut = null)
     {
         if (depth >= MaxStructDepth) return;
 
@@ -1166,6 +1167,9 @@ public static class CeXmlExportService
         {
             var displayName = string.IsNullOrEmpty(namePrefix) ? f.Name : $"{namePrefix}.{f.Name}";
             var absOffset = baseOffset + f.Offset;
+            // A struct leaves no row of its own, so what it says of its array being cut goes to the first row below it.
+            var said = f.FixedArrayCut ?? cut;
+            int had = output.Count;
 
             if (f.TypeName == "StructProperty"
                 && !string.IsNullOrEmpty(f.StructClassAddr)
@@ -1174,7 +1178,7 @@ public static class CeXmlExportService
             {
                 // Nested struct — recurse and flatten into the same list
                 await ResolveStructRecursiveAsync(dump, f.StructDataAddr, f.StructClassAddr,
-                    displayName, absOffset, output, depth + 1, arrayLimit, lean, ct, prefetch);
+                    displayName, absOffset, output, depth + 1, arrayLimit, lean, ct, prefetch, said);
             }
             else if (f.IsPointerNavigation)
             {
@@ -1189,7 +1193,7 @@ public static class CeXmlExportService
                     PtrName = f.PtrName,
                     PtrClassName = f.PtrClassName,
                     PtrClassAddr = f.PtrClassAddr,
-                    FixedArrayCut = f.FixedArrayCut,
+                    FixedArrayCut = said,
                 });
             }
             else
@@ -1252,9 +1256,10 @@ public static class CeXmlExportService
                     SetElemStructAddr = f.SetElemStructAddr,
                     SetElemStructType = f.SetElemStructType,
                     SetElements = f.SetElements,
-                    FixedArrayCut = f.FixedArrayCut,
+                    FixedArrayCut = said,
                 });
             }
+            if (f.FixedArrayCut == null && output.Count > had) cut = null;   // said, once
         }
     }
 

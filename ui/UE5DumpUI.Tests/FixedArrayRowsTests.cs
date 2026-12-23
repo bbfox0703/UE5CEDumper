@@ -313,6 +313,60 @@ public sealed class FixedArrayRowsTests : IDisposable
         Assert.Equal("Stats", vm.SelectedField?.Name);
     }
 
+    // Eight values of which three were loaded, then a field: the bytes of the sixth are the array's, not that field's
+    // and not the third value's.
+    private static InstanceWalkResult CutWalk() => new()
+    {
+        Address = Pawn, Name = "Pawn_0", ClassName = "Pawn_C", ClassAddr = "0x900",
+        Fields = new()
+        {
+            Int("Health", 0x10, "100"),
+            Array("Stats", "IntProperty", 0x20, 4, 8,
+                Int("Stats[0]", 0x20, "10", true), Int("Stats[1]", 0x24, "20", true), Int("Stats[2]", 0x28, "30", true)),
+            Int("Last", 0x40, "7"),
+        },
+    };
+
+    [Theory]
+    [InlineData("Stats[5]", 0x34, "Stats", "(drill into Stats[5] manually)")]
+    [InlineData("Stats[2]", 0x28, "Stats[2]", "landed on Stats[2]")]
+    [InlineData("", 0x34, "Stats", "Located via")]
+    [InlineData("", 0x40, "Last", "Located via")]
+    public async Task Locate_AValueTheLimitLeftOut_SelectsItsArrayAndDoesNotSayItLanded(string path, int offset, string want, string says)
+    {
+        var vm = await Walker(CutWalk());
+        await vm.LocateInGWorldAsync(Pawn, offset, path, stopAtParent: false, TestContext.Current.CancellationToken);
+        Assert.Equal(want, vm.SelectedField?.Name);
+        Assert.Contains(says, vm.StatusText);
+    }
+
+    [Theory]
+    [InlineData(4, "Stats[1]", "landed on")]
+    [InlineData(20, "Stats", "drilled 0/1")]
+    public async Task AnAddressInsideAnElementsFixedArray_OpensOnTheValue(int intra, string want, string says)
+    {
+        const string units = "0x60000";
+        _dump.RegisterStruct(units, new InstanceWalkResult
+        {
+            Address = units, Name = "Unit", ClassName = "Unit",
+            Fields = new() { Array("Stats", "IntProperty", 0, 4, 8, Int("Stats[0]", 0, "1", true), Int("Stats[1]", 4, "2", true)), Int("Life", 0x20, "9") },
+        });
+        var walk = CutWalk();
+        walk.Fields.Add(new LiveFieldValue
+        {
+            Name = "Units", TypeName = "ArrayProperty", Offset = 0x50, Size = 16, ArrayCount = 1, ArrayInnerType = "StructProperty",
+            ArrayElemSize = 0x24, ArrayElements = new() { new() { Index = 0, Value = "{}" } }, ArrayDataAddr = units, ArrayStructType = "Unit", ArrayStructClassAddr = "0x901",
+        });
+        var vm = await Walker(walk);
+        await vm.LocateContainerInGWorldAsync(new ContainerMatch
+        {
+            OwnerAddress = Pawn, OwnerName = "Pawn_0", FieldName = "Units", FieldType = "ArrayProperty", ElementIndex = 0,
+            ElementSize = 0x24, IntraOffset = intra,
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(want, vm.SelectedField?.Name);
+        Assert.Contains(says, vm.StatusText);
+    }
+
     [Theory]
     [InlineData("Slots[1]", -1, "Slots[1]")]
     [InlineData("Bags[1]", 1, "[1]")]
@@ -464,9 +518,143 @@ public sealed class FixedArrayRowsTests : IDisposable
         var below = LiveWalkerViewModel.BuildContainerLimitWarning(System.Array.Empty<LiveFieldValue>(), 64, nested: new[] { first });
         Assert.Contains("Stats (Fixed array: 99 total, 1 loaded", below);
         Assert.Null(LiveWalkerViewModel.BuildContainerLimitWarning(Walk().Fields, 64));
+
+        // A value that is itself a cut container: once, its array open or not, and by itself where it alone was chosen.
+        var bags = Walk().Fields.Single(f => f.Name == "Bags");
+        const string both = "⚠ Container element limit (1): Bags[0] (Array: 2 total, 2 loaded), Bags[1] (Array: 2 total, 2 loaded)";
+        Assert.Equal(both, LiveWalkerViewModel.BuildContainerLimitWarning(new[] { bags }, 1));
+        Assert.Equal(both, LiveWalkerViewModel.BuildContainerLimitWarning(new[] { bags }.Concat(bags.FixedElements!), 1));
+        Assert.Contains("Bags[1]", LiveWalkerViewModel.BuildContainerLimitWarning(new[] { bags.FixedElements![1] }, 1));
+    }
+
+    [Fact]
+    public async Task AStructArrayCutInsideAStruct_IsSaidOnOneRowBelowIt()
+    {
+        LiveFieldValue Pair(int i, (string, int, int)? cut = null) => new()
+        {
+            Name = $"Pairs[{i}]", TypeName = "StructProperty", Offset = 0x10 + 8 * i, Size = 8, StructDataAddr = $"0x{0x70010 + 8 * i:X}",
+            StructClassAddr = "0x903", StructTypeName = "Pair", IsFixedElement = true, FixedArrayCut = cut,
+        };
+        _dump.RegisterStruct("0x70000", new InstanceWalkResult
+        {
+            Address = "0x70000", Name = "Set", ClassName = "Set",
+            Fields = new() { Array("Pairs", "StructProperty", 0x10, 8, 9, Pair(0, ("Pairs", 2, 9)), Pair(1)) },
+        });
+        for (int i = 0; i < 2; i++)
+            _dump.RegisterStruct($"0x{0x70010 + 8 * i:X}", new InstanceWalkResult
+            {
+                Address = $"0x{0x70010 + 8 * i:X}", Name = "Pair", ClassName = "Pair", Fields = new() { Int("A", 0, "1"), Int("B", 4, "2") },
+            });
+        var set = new LiveFieldValue
+        {
+            Name = "Set", TypeName = "StructProperty", Offset = 0x80, Size = 72, StructDataAddr = "0x70000", StructClassAddr = "0x902", StructTypeName = "Set",
+        };
+        var resolved = await CeXmlExportService.ResolveStructFieldsAsync(_dump, new[] { set });
+        var rows = Assert.Single(resolved).Value;
+        Assert.Equal(new[] { "Pairs[0].A", "Pairs[0].B", "Pairs[1].A", "Pairs[1].B" }, rows.Select(r => r.Name));
+        Assert.Equal("Pairs[0].A", Assert.Single(rows, r => r.FixedArrayCut != null).Name);
+    }
+
+    [Fact]
+    public void AHeaderFromARow_HasTheTypeOfTheValues()
+    {
+        var kit = new LiveFieldValue { Name = "Kits[0]", TypeName = "StructProperty", Offset = 0x30, Size = 8, StructTypeName = "Kit", IsFixedElement = true };
+        Assert.Contains("struct Kit", SdkExportService.MapCppDecl(Array("Kits", "StructProperty", 0x30, 8, 2, kit)).ToString());
+        Assert.Contains("int32_t", SdkExportService.MapCppDecl(Walk().Fields.Single(f => f.Name == "Bags")).ToString());
     }
 
     // ---- snapshots ----
+
+    [Theory]
+    [InlineData("Stats[0]", "Stats", "Stats", false)]
+    [InlineData("Stats[10]", "Stats[10]", "Stats", true)]
+    [InlineData("Kits[0].Mods[2]", "Kits.Mods[2]", "Kits.Mods", true)]
+    [InlineData("Health", "Health", "Health", false)]
+    public void AValuesName(string name, string join, string property, bool past)
+    {
+        Assert.Equal(join, FixedArrays.JoinName(name));
+        Assert.Equal(property, FixedArrays.PropertyName(name));
+        Assert.Equal(past, FixedArrays.IsPastFirst(name));
+    }
+
+    private async Task<long> Capture(SnapshotStore store, string label, params (string Name, int Offset, int Value, string? Array)[] fields)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var o = new SnapshotCapturedObject { Index = 1, Addr = Pawn, Name = "Pawn_0", ClassName = "Pawn_C", OuterClassName = "World", Path = "/Game/M.M:L.Pawn_0" };
+        foreach (var (name, offset, value, array) in fields)
+        {
+            var field = new SnapshotCapturedField { Name = array == null ? name : "", Type = "IntProperty", Hex = Convert.ToHexString(BitConverter.GetBytes(value)), Offset = offset };
+            if (array == null) { o.Fields.Add(field); continue; }
+            var arr = new SnapshotCapturedArray { Field = array };
+            arr.Elements.Add(new SnapshotCapturedArrayElement { Index = 0, Fields = { field } });
+            o.Arrays.Add(arr);
+        }
+        long id = await store.CreateSnapshotAsync(new SnapshotMeta { Label = label, PeHash = "PE", GameSessionId = "S" }, ct);
+        await store.WriteChunkAsync(id, new[] { o }, ct);
+        await store.FinalizeSnapshotAsync(id, 1, fields.Length, ct);
+        return id;
+    }
+
+    [Fact]
+    public async Task ASnapshotOfAnOlderDll_IsComparedByTheFirstValue()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var store = new SnapshotStore(new MockPlatformService(_dir));
+        long a = await Capture(store, "old", ("Stats", 0x20, 10, null), ("Kits.Count", 0x30, 1, null), ("", 0, 5, "Bags"));
+        long b = await Capture(store, "new", ("Stats[0]", 0x20, 20, null), ("Stats[1]", 0x24, 3, null), ("Kits[0].Count", 0x30, 2, null),
+                               ("", 0, 6, "Bags[0]"), ("", 0, 7, "Bags[1]"));
+        var want = new[] { "Bags[0][0]", "Kits[0].Count", "Stats[0]" };
+
+        var diff = await store.DiffSnapshotsAsync(a, b, new SnapshotDiffFilter(), ct);
+        Assert.Equal(want, diff.Changed.Select(r => r.PropName).Order(StringComparer.Ordinal));
+
+        foreach (var mode in new[] { SpcJoinMode.Strict, SpcJoinMode.InSession, SpcJoinMode.Loose })
+        {
+            var spc = await store.SpcQueryAsync(new SpcQuery
+            {
+                JoinMode = mode, SnapshotIds = { a, b }, Predicates = { SpcPredicateKind.Any, SpcPredicateKind.Increased },
+            }, ct);
+            Assert.Equal(want, spc.Rows.Select(r => r.PropName).Order(StringComparer.Ordinal));
+            var found = await store.DiscoverChangesAsync(new DiscoveryQuery { JoinMode = mode, SnapshotIds = { a, b } }, ct);
+            Assert.Equal(want, found.Rows.Select(r => r.PropName).Order(StringComparer.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void AGroup_KeepsTheManyOfALongArrayAfterTheOtherFields()
+    {
+        static GroupMatch.Leaf Leaf(int offset, bool past = false) =>
+            new() { Offset = offset, DeclaredType = "IntProperty", Hex = new[] { "05000000" }, Num = new double?[] { 5 }, PastFirst = past };
+        var slot = new GroupMatch.Slot { Target = 5 };
+        Assert.True(GroupMatch.Run(new[] { Leaf(0), Leaf(4, true), Leaf(8, true), Leaf(12) }, new[] { slot, slot }, out var kept, out bool cut, perSlotCap: 3));
+        Assert.True(cut);
+        Assert.Equal(new[] { 0, 3, 1 }, kept[0]);
+    }
+
+    [Theory]
+    [InlineData("Stats", 0x20, "Stats[0]")]
+    [InlineData("Stats", -1, "Stats[0]")]
+    [InlineData("Stats[1]", 0x24, "Stats[1]")]
+    public async Task APivotHandedAProperty_TicksItsFirstValue(string prop, int offset, string want)
+    {
+        var store = new SnapshotStore(new MockPlatformService(_dir));
+        await Capture(store, "s", ("Stats[0]", 0x20, 20, null), ("Stats[1]", 0x24, 3, null));
+        var vm = new ClassPivotViewModel(store, new MockLoggingService());
+        await vm.PivotForAsync("Pawn_C", prop, offset);
+        Assert.Equal(want, Assert.Single(vm.Fields, f => f.IsValue).Name);
+        Assert.Contains("Ready", vm.StatusText);
+    }
+
+    [Theory]
+    [InlineData("Bags[1][3].Quantity", "Bags[1]")]
+    [InlineData("Bags[1]", "Bags[1]")]
+    [InlineData("Bags", "Bags[0]")]
+    [InlineData("Bags[10][3].Quantity", "Bags[10]")]
+    [InlineData("Cargo[3].Quantity", "Cargo")]
+    [InlineData("Other[3].Quantity", "Other")]
+    [InlineData("Gold", "Gold")]
+    public void APivotHandedAnElement_NamesTheArrayThatWasCaptured(string prop, string want)
+        => Assert.Equal(want, ClassPivotViewModel.ArrayFieldOf(prop, new[] { "Bags[0]", "Bags[1]", "Bags[10]", "Cargo" }));
 
     [Fact]
     public async Task ASnapshotRowOfAValue_HasItsAddress_AndAnArrayElementsRowDoesNot()

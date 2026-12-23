@@ -363,9 +363,11 @@ public partial class DetectStatsViewModel : ViewModelBase
             if (diff == null) return (changes, "need ≥2 usable snapshots");
             foreach (var row in diff.Changed)
             {
-                // First (any) decreased row per field name backs the Δ display.
-                if (!changes.ContainsKey(row.PropName))
-                    changes[row.PropName] = $"{row.OldValue} → {row.NewValue}";
+                // First (any) decreased row per field name backs the Δ display. The property search names a fixed array
+                // once, so a drop in any of its values is the property's.
+                var name = row.IsArrayElement ? row.PropName : FixedArrays.PropertyName(row.PropName);
+                if (!changes.ContainsKey(name))
+                    changes[name] = $"{row.OldValue} → {row.NewValue}";
             }
             return (changes, $"{diff.Changed.Count} fields decreased");
         }

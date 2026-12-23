@@ -2706,7 +2706,13 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 cut.Add($"{f.Name} (Set: {f.SetCount} total, {f.SetElements?.Count ?? 0} loaded");
         }
         if (!elementsChosen)
-            foreach (var f in fields) Scan(f, truncated, tablesCut);
+        {
+            var rows = fields.ToList();
+            // The values of an opened array are rows beside it, and Scan reaches them through it.
+            var ofArrays = rows.SelectMany(f => f.FixedElements ?? new()).Select(e => (e.Name, e.Offset)).ToHashSet();
+            foreach (var f in rows)
+                if (!f.IsFixedElement || !ofArrays.Contains((f.Name, f.Offset))) Scan(f, truncated, tablesCut);
+        }
         foreach (var f in nested ?? Enumerable.Empty<LiveFieldValue>()) Scan(f, nestedTruncated, nestedTablesCut);
         truncated = truncated.Select(e => e + ")").Concat(NestedEntries(nestedTruncated)).ToList();
         tablesCut = tablesCut.Select(e => e + ")").Concat(NestedEntries(nestedTablesCut)).ToList();
@@ -4414,12 +4420,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 // for a map is the pair; the rows count from the start of the struct.
                 int structAt = IsMapContainer(containerField) ? ContainerGeometry.MapValueOffsetOf(containerField) : 0;
                 await NavigateToFieldAsync(elemRow);
-                var leaf = FindFieldByOffsetOrContaining(Fields, intraOffset - structAt);
-                if (leaf != null)
-                {
-                    SelectedField = leaf;
-                    ScrollToFieldRequested?.Invoke(leaf.Name);
-                }
+                _pendingDrillElementIndex = -1;   // the value is a row of the element, whatever was to be opened before
+                if (!ScrollToFieldByOffset(intraOffset - structAt)) return drilled;
             }
             else
             {
@@ -4481,8 +4483,17 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     {
         // Past the first value of a fixed array: the array's row starts before it, and so do its neighbours, but the
         // bytes are one of its values'.
-        var hit = ShowFixedElement(f => f.Offset <= wantOffset && wantOffset < f.Offset + f.Size, pastFirstOnly: true)
-                  ?? FindFieldByOffsetOrContaining(Fields, wantOffset);
+        var hit = ShowFixedElement(f => f.Offset <= wantOffset && wantOffset < f.Offset + f.Size, pastFirstOnly: true);
+        // One the Array Limit left out has no row: its array's is where to raise the limit, and it was not landed on.
+        if (hit == null && Fields.FirstOrDefault(f => f.IsFixedArray && wantOffset < f.Offset + f.FixedCount * f.Size
+                && wantOffset >= f.Offset + (f.FixedElements?.Count ?? 0) * f.Size) is { } cutArray)
+        {
+            _pendingDrillElementIndex = -1;
+            SelectedField = cutArray;
+            ScrollToFieldRequested?.Invoke(cutArray.Name);
+            return false;
+        }
+        hit ??= FindFieldByOffsetOrContaining(Fields, wantOffset);
         if (hit == null)
         {
             _log.Info($"ScrollToFieldByOffset: offset 0x{wantOffset:X} not found among top-level fields");

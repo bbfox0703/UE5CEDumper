@@ -497,7 +497,7 @@ public partial class ClassPivotViewModel : ViewModelBase
                     // field list just never shows it. Value Search hands off a struct-array inner value by its
                     // display name ("Cargo[3].Quantity"), which names its array before the '['.
                     var arrays = await Task.Run(() => _store.ListPivotArrayFieldsAsync(SelectedSnapshot!.Id, className));
-                    var arrayName = ArrayFieldOf(propName);
+                    var arrayName = ArrayFieldOf(propName, arrays.Select(a => a.ArrayField).ToList());
                     var what = arrayName == propName ? "a struct array" : "an element of the struct array " + arrayName;
                     StatusText = arrays.Any(a => a.ArrayField == arrayName)
                         ? $"'{propName}' is {what} of {className}: pivot it under the Snapshot Array source "
@@ -516,8 +516,13 @@ public partial class ClassPivotViewModel : ViewModelBase
 
     /// <summary>The struct-array field a handoff prop belongs to: "Cargo" for "Cargo", "Cargo[3].Quantity" or
     /// "Cargo[].Quantity" -- Value Search names an array element's inner value that way.</summary>
-    internal static string ArrayFieldOf(string propName)
+    internal static string ArrayFieldOf(string propName, IReadOnlyList<string> captured)
     {
+        // A fixed array of arrays is captured as one array for each of its values ("Bags[1]"), so what is before the
+        // first '[' is not always the array's name. A source that names the property alone means the first value's.
+        if (captured.Where(a => propName == a || propName.StartsWith(a + "[", StringComparison.Ordinal))
+                    .MaxBy(a => a.Length) is { } whole) return whole;
+        if (captured.Contains(propName + "[0]")) return propName + "[0]";
         int i = propName.IndexOf('[');
         return i > 0 ? propName[..i] : propName;
     }
@@ -530,7 +535,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         if (string.IsNullOrEmpty(propName))
             return $"{className} has only struct arrays in this snapshot: pivot them under the "
                    + $"Snapshot Array source ({className} → {arrays[0]}).";
-        var arrayName = ArrayFieldOf(propName);
+        var arrayName = ArrayFieldOf(propName, arrays);
         if (arrays.Contains(arrayName))
         {
             var what = arrayName == propName ? "a struct array" : "an element of the struct array " + arrayName;
@@ -593,8 +598,11 @@ public partial class ClassPivotViewModel : ViewModelBase
     private PivotFieldPick? HandedOffField(string? propName, int propOffset)
     {
         if (string.IsNullOrEmpty(propName)) return null;
-        return (propOffset >= 0 ? Fields.FirstOrDefault(f => f.Name == propName && f.Info.Offset == propOffset) : null)
-               ?? Fields.FirstOrDefault(f => f.Name == propName);
+        PivotFieldPick? Named(string name) =>
+            (propOffset >= 0 ? Fields.FirstOrDefault(f => f.Name == name && f.Info.Offset == propOffset) : null)
+            ?? Fields.FirstOrDefault(f => f.Name == name);
+        // A property search names a fixed array once, and its first value is where its offset is.
+        return Named(propName) ?? Named(propName + "[0]");
     }
 
     // Re-entrancy guard for the Snapshots rebuild: coalesces overlapping refreshes and
