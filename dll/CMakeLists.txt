@@ -745,6 +745,20 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(ue5_testcore)
     target_link_libraries(ue5_testcore PUBLIC Zydis version)
 
+    # ---- serie_names_test: the name pool (Serie.cpp) over pools laid out in the test's own memory --------------------
+    # #includes Serie.cpp, for the layout it finds.
+    add_executable(serie_names_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/serie_names_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET serie_names_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(serie_names_test PRIVATE /utf-8 /W4 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(serie_names_test)
+    target_link_libraries(serie_names_test PRIVATE ue5_testcore)
+
     # ---- dunste_fly_test: Fly / Noclip (Dunste.cpp) over a fake world, with a fake game-thread dispatcher --------
     # #includes Dunste.cpp, for the keyboard and the window it asks.
     add_executable(dunste_fly_test

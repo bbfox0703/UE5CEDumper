@@ -1331,6 +1331,11 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # serie_names_test #includes Serie.cpp (the name pool) and reads names out of pools laid out in its own memory.
+    if (-not (Invoke-CppSelfTest -TargetName "serie_names_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # dunste_fly_test compiles Dunste.cpp (Fly / Noclip) against ue5_testcore, the core files built as a library,
     # and drives it over a fake world and a fake game thread.
     if (-not (Invoke-CppSelfTest -TargetName "dunste_fly_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
