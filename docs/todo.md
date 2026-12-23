@@ -11577,14 +11577,11 @@ full context + the re-derivation playbook is in [mindseye-fork-notes.md](mindsey
   *Parent: MindsEye GNames, dev-log 2026-07-19 (build 2238).*
 
 - **Process-lifetime caches that no rescan clears** — Effort: **S** · Risk: low.
-  Two function-local statics survive a full re-scan: (1) `Genau::TryObfuscatedPool`'s
-  `s_ctxTried`/`s_ctxCache` — `FindGNames`' reset block clears `g_nameChunksOffset` /
-  `g_namePayloadGap` / `g_nameKeyTableCtx` but **not** these, so **one failed AOB scan is sticky for
-  the whole process** and a rescan never retries the key-table resolve; (2)
+  (1), the fork's name-key table, is fixed (2026-12-23, `genau_scan_test` ENCRYPTED.04). Left: (2)
   `Flamme::IsExperimentalEnabled()` caches its answer, so toggling the UI experimental switch after
   the DLL is loaded has **no effect until re-inject** (arguably correct — but it is undocumented in
-  the UI and reads as a broken toggle). Fix (1) by clearing the statics from the same reset block;
-  for (2) either re-read on each query or surface "re-inject required" next to the toggle.
+  the UI and reads as a broken toggle): re-read on each query, or surface "re-inject required" next to
+  the toggle.
   *Parent: MindsEye GNames, dev-log 2026-07-19 (build 2238).*
 
 - **No test coverage for any of the fork-specific paths** — Effort: **M** · Risk: low.

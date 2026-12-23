@@ -214,6 +214,15 @@ CHECKS = [
         ],
     ),
     dict(
+        key="cpp_test_exes",
+        label="C++ test executables `-Target Test` runs",
+        derive=lambda r: len(re.findall(r'Invoke-CppSelfTest -TargetName "', read(os.path.join(r, "build.ps1")))),
+        derive_cmd="grep -c 'Invoke-CppSelfTest -TargetName \"' build.ps1",
+        claims=[
+            ("CLAUDE.md", r"It builds (\d+) test executables"),
+        ],
+    ),
+    dict(
         key="dll_h",
         label="DLL .h files",
         derive=lambda r: count_dir(r, "dll/src", ".h"),

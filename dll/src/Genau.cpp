@@ -498,102 +498,6 @@ static bool ValidateGNamesUE4(uintptr_t addr, int& outStringOffset);
 static bool ValidateGNamesAny(uintptr_t addr);
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Structural validation for GNames (FNamePool):
-//   1. FRWLock at +0x00 should be 0 (unlocked)
-//   2. CurrentBlock at +0x08 should be a small int
-//   3. Blocks[CurrentBlock+1] should be NULL (no block after last used)
-//   4. Blocks[0] starts with "None" FNameEntry (exact header format match)
-//   5. Blocks[0] corroborated with UE type name markers
-// ─────────────────────────────────────────────────────────────────────────────
-static bool ValidateGNamesStructural(uintptr_t addr) {
-    if (!addr) return false;
-
-    // FRWLock at +0x00 should be 0 when not locked
-    uint64_t rwLock = 0;
-    if (!Macht::ReadSafe(addr, rwLock)) return false;
-    if (rwLock != 0) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs)
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: FRWLock=0x%llX (non-zero) at 0x%llX",
-                      (unsigned long long)rwLock, (unsigned long long)addr);
-        return false;
-    }
-
-    // CurrentBlock at +0x08
-    int32_t currentBlock = 0;
-    if (!Macht::ReadSafe(addr + 0x08, currentBlock)) return false;
-    if (currentBlock < 0 || currentBlock > 8192) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs)
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: CurrentBlock=%d out of range at 0x%llX",
-                      currentBlock, (unsigned long long)addr);
-        return false;
-    }
-
-    // Blocks[CurrentBlock+1] should be NULL (end sentinel)
-    uintptr_t nextBlock = 0;
-    if (!Macht::ReadSafe(addr + 0x10 + ((currentBlock + 1) * 8), nextBlock)) return false;
-    if (nextBlock != 0) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs)
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: Blocks[%d+1] = 0x%llX (non-null) at 0x%llX",
-                      currentBlock, (unsigned long long)nextBlock, (unsigned long long)addr);
-        return false;
-    }
-
-    // Blocks[0] should point to "None" FNameEntry
-    uintptr_t block0 = 0;
-    if (!Macht::ReadSafe(addr + 0x10, block0) || block0 == 0) return false;
-
-    // Validate block0 as a "None" FNameEntry using exact header format matching.
-    // Try both standard (header at +0, string at +2) and hash-prefixed (header at +4, string at +6).
-    // For each, try Format A (header >> 6 = 4) and Format B ((header >> 1) & 0x7FF = 4).
-    auto checkNoneAtOffset = [&](int hdrOff) -> bool {
-        uint16_t header = 0;
-        if (!Macht::ReadSafe(block0 + hdrOff, header)) return false;
-
-        auto tryFormat = [&](int shift, int mask) -> bool {
-            int len = (header >> shift) & mask;
-            if (len != 4) return false;
-            char name[5] = {};
-            if (!Macht::ReadBytesSafe(block0 + hdrOff + 2, name, 4)) return false;
-            return strcmp(name, "None") == 0;
-        };
-
-        return tryFormat(6, 0x3FF) || tryFormat(1, 0x7FF);
-    };
-
-    bool noneFound = checkNoneAtOffset(0);
-    if (!noneFound) noneFound = checkNoneAtOffset(4);  // Hash-prefixed UE4.26 layout
-
-    if (noneFound && g_fnameEntryHeaderOffset == 0) {
-        // If standard check failed but hash-prefixed succeeded, record it
-        if (!checkNoneAtOffset(0)) g_fnameEntryHeaderOffset = 4;
-    }
-
-    if (!noneFound) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs) {
-            uint16_t h0 = 0, h4 = 0;
-            Macht::ReadSafe(block0, h0);
-            Macht::ReadSafe(block0 + 4, h4);
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: Blocks[0] headers=0x%04X/0x%04X don't decode to 'None' at 0x%llX",
-                      h0, h4, (unsigned long long)addr);
-        }
-        return false;
-    }
-
-    // Corroborate: the first chunk must also contain common UE type names
-    // (ByteProperty, Object, Class, etc.) — random heap data won't have these.
-    if (!CorroborateFNameChunk(block0)) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs)
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: Blocks[0] corroboration failed at 0x%llX",
-                      (unsigned long long)addr);
-        return false;
-    }
-
-    Sein::Info("SCAN:GNam", "ValidateGNamesStructural: Valid FNamePool at 0x%llX (CurrentBlock=%d, corroborated)",
-             (unsigned long long)addr, currentBlock);
-    return true;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // DataScanGObjectsCandidates — core of the data-section GObjects scan.
 // Collects RIP-relative static pointer references from .text that resolve into
 // the data section, validates each as a GObjects/FUObjectArray, and appends up
@@ -1825,6 +1729,7 @@ static ScanReport s_sparseReport;
 
 uintptr_t FindGObjects(const char* hintPatternId) {
     s_gobjectsMethod = "not_found";
+    SetModuleAnchor(0);   // what an earlier scan found holds neither this one nor the targets after it
     Sein::Info("SCAN:GObj", "FindGObjects: Scanning for GObjects...");
 
     s_gobjectsReport = ScanReport{};
@@ -1949,6 +1854,11 @@ static uintptr_t ResolveNameKeyTable() {
     return 0;
 }
 
+// The fork's key table, resolved at most once per scan: every candidate pool asks for it. ForgetNameKeyTable starts it over.
+static uintptr_t s_nameKeyTable      = 0;
+static bool      s_nameKeyTableTried = false;
+static void ForgetNameKeyTable() { s_nameKeyTable = 0; s_nameKeyTableTried = false; }
+
 static bool ObfChainOk(uintptr_t blockBase, uint8_t key, int gap, int minEntries) {
     int  entries = 0;
     int  pos     = 0;
@@ -2003,10 +1913,8 @@ static bool TryObfuscatedPool(uintptr_t addr, int off, uintptr_t chunk0) {
     // (the fork's lookup returns NULL and it XORs with 0). Resolve it only now, once
     // the pool has already proved itself, so an ordinary title never runs this scan.
     // Refuse the pool without it: decoding block 0 alone is not name resolution.
-    static uintptr_t s_ctxCache = 0;
-    static bool      s_ctxTried = false;
-    if (!s_ctxTried) { s_ctxTried = true; s_ctxCache = ResolveNameKeyTable(); }
-    if (!s_ctxCache) {
+    if (!s_nameKeyTableTried) { s_nameKeyTableTried = true; s_nameKeyTable = ResolveNameKeyTable(); }
+    if (!s_nameKeyTable) {
         Sein::Warn("SCAN:GNam", "ValidateGNames: obfuscated pool at 0x%llX rejected — key table not resolved",
                    static_cast<unsigned long long>(addr));
         return false;
@@ -2015,7 +1923,7 @@ static bool TryObfuscatedPool(uintptr_t addr, int off, uintptr_t chunk0) {
     g_fnameEntryHeaderOffset = 0;
     g_nameChunksOffset       = off;
     g_namePayloadGap         = GAP;
-    g_nameKeyTableCtx        = s_ctxCache;
+    g_nameKeyTableCtx        = s_nameKeyTable;
     Sein::Info("SCAN:GNam",
              "ValidateGNames: Valid at 0x%llX (chunks@+0x%02X, OBFUSCATED payload gap=%d, block0 key=0x%02X, 'None')",
              static_cast<unsigned long long>(addr), off, GAP, key);
@@ -2386,7 +2294,7 @@ static uintptr_t FindGNamesByPointerScan() {
             for (int blkOff : { 0x10, 0x00, 0x08, 0x18, 0x20, 0x28 }) {
                 if ((size_t)blkOff > pAddr) continue; // underflow guard
                 uintptr_t pool = pAddr - static_cast<uintptr_t>(blkOff);
-                if (ValidateGNames(pool) || ValidateGNamesStructural(pool)) {
+                if (ValidateGNames(pool)) {
                     Sein::Info("SCAN:GNam", "FindGNamesByPointerScan: Valid pool at 0x%llX (Blocks[0]@+0x%02X)",
                              (unsigned long long)pool, blkOff);
                     return pool;
@@ -2399,11 +2307,10 @@ static uintptr_t FindGNamesByPointerScan() {
     return 0;
 }
 
-// Unified GNames validation: tries FNamePool validators first, then UE4 TNameEntryArray.
+// Unified GNames validation: tries FNamePool first, then UE4 TNameEntryArray.
 // Sets g_isUE4NameArray and g_ue4NameStringOffset if UE4 mode is detected.
 static bool ValidateGNamesAny(uintptr_t addr) {
     if (ValidateGNames(addr)) return true;
-    if (ValidateGNamesStructural(addr)) return true;
     int strOff = 0;
     if (ValidateGNamesUE4(addr, strOff)) {
         g_isUE4NameArray = true;
@@ -2587,6 +2494,7 @@ uintptr_t FindGNames(const char* hintPatternId) {
     g_nameChunksOffset = 0;
     g_namePayloadGap = 0;
     g_nameKeyTableCtx = 0;
+    ForgetNameKeyTable();
 
     Sein::Info("SCAN:GNam", "FindGNames: Scanning for GNames (FNamePool / TNameEntryArray)...");
 
@@ -6148,7 +6056,8 @@ bool FindAll(EnginePointers& out, ScanProgressFn progress) {
     // Eagerly scanned here (instead of lazy-on-first-drill-down) so the Pointer panel can
     // display it. Cache is the same one used by Aura::WalkSparseDelegateBindings,
     // so first drill-down is O(1).
-    if (out.UEVersion >= 423) {
+    const bool sparseScanned = out.UEVersion >= 423;   // s_sparseReport is an earlier run's otherwise
+    if (sparseScanned) {
         if (progress) progress(4, "Scanning FSparseDelegateStorage...");
         out.SparseDelegates = FindSparseDelegateStorage();
         out.sparseDelegatesMethod = s_sparseDelegatesMethod;
@@ -6158,11 +6067,11 @@ bool FindAll(EnginePointers& out, ScanProgressFn progress) {
     out.gobjectsPatternId        = s_gobjectsReport.winningId;
     out.gnamesPatternId          = s_gnamesReport.winningId;
     out.gworldPatternId          = s_gworldReport.winningId;
-    out.sparseDelegatesPatternId = s_sparseReport.winningId;
+    out.sparseDelegatesPatternId = sparseScanned ? s_sparseReport.winningId : nullptr;
     out.gobjectsScanAddr         = s_gobjectsReport.scanAddr;
     out.gnamesScanAddr           = s_gnamesReport.scanAddr;
     out.gworldScanAddr           = s_gworldReport.scanAddr;
-    out.sparseDelegatesScanAddr  = s_sparseReport.scanAddr;
+    out.sparseDelegatesScanAddr  = sparseScanned ? s_sparseReport.scanAddr : 0;
     // [AOBM-EXPORT-SYM-REST] A symbol-export GObjects winner: its export is the CE symbol GenerateAob cannot make.
     out.gobjectsAdjustment = SignatureAdjustment(s_gobjectsReport);   // [AOBM-GWORLD-GENAOB]
     out.gnamesAdjustment   = SignatureAdjustment(s_gnamesReport);
@@ -6176,7 +6085,7 @@ bool FindAll(EnginePointers& out, ScanProgressFn progress) {
     // and invisible until someone notices a warm launch got slow. s_gengineReport is
     // deliberately absent: GEngine resolves outside FindAll and is not written to the cache.
     out.bScanCancelled = s_gobjectsReport.cancelled || s_gnamesReport.cancelled
-                      || s_gworldReport.cancelled   || s_sparseReport.cancelled;
+                      || s_gworldReport.cancelled   || (sparseScanned && s_sparseReport.cancelled);
 
     ExtractScanStats(s_gobjectsReport, out.gobjectsPatternsTried, out.gobjectsPatternsHit);
     ExtractScanStats(s_gnamesReport,   out.gnamesPatternsTried,   out.gnamesPatternsHit);

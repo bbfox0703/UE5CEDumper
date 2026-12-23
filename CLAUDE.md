@@ -107,12 +107,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build
 powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build.ps1" -Target UI
 
 # Run tests only
-# ⚠ -Target Test does NOT compile the whole DLL. It builds 22 test executables, and
+# ⚠ -Target Test does NOT compile the whole DLL. It builds 23 test executables, and
 #   **33 of the 33** dll/src .cpp files reach a test target: dll_core_test #includes
 #   Aura / Genau / Macht / Radar / Serie / Ubel / Denken / Flamme / Linie / Solitar into one TU,
 #   dll_helpers_test compiles Falsch, and grausam_window_test / sein_retention_test /
 #   methode_plugin_test / mimic_mailbox_test / stark_dispatch_test / schlacht_seethrough_test /
-#   wirbel_teleport_test / edel_target_test / serie_names_test /
+#   wirbel_teleport_test / edel_target_test / serie_names_test / genau_scan_test /
 #   land_handoff_test / heiter_entry_test take one each, proxy_forward_test the four Lugner files, sense_stats_test Sense and BuildStamp, fern_pipe_test Fern, and dunste_fly_test / hemmung_time_test /
 #   laufen_movement_test / solide_force_test and frieren_export_test compile Dunste / Hemmung / Laufen / Solide / Frieren against ue5_testcore
 #   (those core files as a library). Reached is not covered (todo.md `[CPP-TEST-TARGET-GAP-2026-11-23]` has what is

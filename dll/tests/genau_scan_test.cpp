@@ -1065,7 +1065,15 @@ static void FindObjects() {
         Module engine(BesideMe(kEngineDll).wstring());
         Wipe();
         const Objects inEngine(engine.data + 0x100, SomeObjects());
-        Plant(row, engine.code + 0x40, Addr(inEngine.at));
+        // A row this program's own code does not match: one it does is not looked for in a module.
+        const AobSignature* elsewhere = nullptr;
+        for (const AobSignature& s : Sig::GOBJECTS_PATTERNS) {
+            if (s.resolve != AobResolve::RipBoth || s.adjustment) continue;
+            g_accept = {};
+            if (Scan({ s }) == 0 && g_rep.results[0].hitCount == 0) { elsewhere = &s; break; }
+        }
+        if (!elsewhere) { printf("fixture: every row matches this program\n"); exit(2); }
+        Plant(*elsewhere, engine.code + 0x40, Addr(inEngine.at));
         Genau::SetModuleAnchor(Addr(at));
         check("FINDOBJECTS.10 an array found in the exe by an earlier scan does not refuse one in a module", Genau::FindGObjects(nullptr) == Addr(inEngine.at)
               && Genau::s_moduleAnchor == Addr(inEngine.at), Hex(Genau::s_moduleAnchor));
