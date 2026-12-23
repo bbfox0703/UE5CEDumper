@@ -105,7 +105,30 @@ std::atomic<bool> g_initInProgress{false};
 #undef LOG_CAT
 #include "../src/Denken.cpp"     // NOLINT
 #undef LOG_CAT
+#include <ShlObj.h>
+// The scan cache is one file in the user's own folder. A test must never write that one, so Flamme is told of a folder and
+// a computer name here: none, until a test names them.
+static std::wstring g_fxCacheRoot, g_fxComputer;
+static HRESULT FxKnownFolder(REFKNOWNFOLDERID, DWORD, HANDLE, PWSTR* out) {
+    *out = nullptr;
+    if (g_fxCacheRoot.empty()) return E_FAIL;
+    const size_t n = (g_fxCacheRoot.size() + 1) * sizeof(wchar_t);
+    *out = static_cast<PWSTR>(CoTaskMemAlloc(n));
+    memcpy(*out, g_fxCacheRoot.c_str(), n);
+    return S_OK;
+}
+static BOOL FxComputerNameW(LPWSTR out, LPDWORD len) {
+    if (g_fxComputer.empty()) return FALSE;
+    wcscpy_s(out, *len, g_fxComputer.c_str());
+    *len = static_cast<DWORD>(g_fxComputer.size());
+    return TRUE;
+}
+#define SHGetKnownFolderPath FxKnownFolder
+#undef GetComputerNameW
+#define GetComputerNameW FxComputerNameW
 #include "../src/Flamme.cpp"     // NOLINT
+#undef GetComputerNameW
+#undef SHGetKnownFolderPath
 #undef LOG_CAT
 #include "../src/Aura.cpp"       // NOLINT
 #undef LOG_CAT
@@ -1719,6 +1742,309 @@ int main(int argc, char** argv) {
         }
         Tot::ResetPerCommand();
         Tot::ResetShutdown();
+    }
+
+    // -- SCANREGION -- the pattern scanners against the plainest scan there is, over regions that end at a page nobody
+    // may read: one byte read too far ends this program.
+    {
+        blk("SCANREGION - every match and no other, wherever the region ends");
+        SYSTEM_INFO si{};
+        GetSystemInfo(&si);
+        const size_t page = si.dwPageSize;
+        uint8_t* mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, page * 2, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        DWORD old = 0;
+        check("SCANREGION fixture: memory with an end", mem && VirtualProtect(mem + page, page, PAGE_NOACCESS, &old));
+        const uint8_t alphabet[] = { 0x11, 0x12, 0x21 };
+        uint32_t rng = 0x2A6E05F3;
+        for (size_t i = 0; i < page; ++i) { rng = rng * 1664525u + 1013904223u; mem[i] = alphabet[(rng >> 24) % 3]; }
+        std::string far33, far34 = "11";
+        for (int i = 0; i < 33; ++i) far33 += "?? ", far34 += " ??";
+        far33 += "12"; far34 += " 21";
+        const std::vector<std::string> pats = { "11", "11 12", "?? 12", "1? 21", "?? ??", "?1 ?2", "?? ?? 11 12 ??", "2? ?1 1?", far33, far34, "11 12 21 11" };
+        std::vector<Macht::BatchEntry> batch;
+        for (size_t k = 0; k < pats.size(); ++k) {
+            Macht::BatchEntry be;
+            be.resultIndex = static_cast<int>(k);
+            check("SCANREGION fixture: the pattern reads", Macht::ParsePattern(pats[k].c_str(), be.parsed));
+            batch.push_back(be);
+        }
+        int wrongOne = 0, wrongBatch = 0;
+        size_t found = 0;
+        for (size_t size = 0; size <= 200; ++size) {
+            const uint8_t* at = mem + page - size;
+            std::vector<std::vector<uintptr_t>> got(pats.size());
+            Macht::ScanRegionBatch(at, size, batch, got);
+            for (size_t k = 0; k < pats.size(); ++k) {
+                const auto& p = batch[k].parsed;
+                std::vector<uintptr_t> want, one;
+                for (size_t i = 0; i + p.bytes.size() <= size; ++i) {
+                    bool same = true;
+                    for (size_t j = 0; j < p.bytes.size(); ++j) same = same && (at[i + j] & p.mask[j]) == p.bytes[j];
+                    if (same) want.push_back(reinterpret_cast<uintptr_t>(at + i));
+                }
+                Macht::ScanRegionAll(at, size, p, one);
+                wrongOne += one != want;
+                wrongBatch += got[k] != want;
+                found += want.size();
+            }
+        }
+        check("SCANREGION.01 one pattern at a time", wrongOne == 0, std::to_string(wrongOne).c_str());
+        check("SCANREGION.02 all of them in one pass", wrongBatch == 0, std::to_string(wrongBatch).c_str());
+        check("SCANREGION.03 ...and there was much to find", found > 10000, std::to_string(found).c_str());
+
+        // A list with one that is no pattern: the others are answered, each under its own number.
+        const char* mixed[] = { "E8 4F 57 4E 43 4F 50 59 9C 37 B1 D4 2A 6E 05 F3", "no pattern", "E8 4F 57 4E ?? 4F 50 59 9C 37 B1 D4" };
+        const int numbers[] = { 7, 8, 9 };
+        const auto none = Macht::AOBScanBatch(mixed + 1, numbers + 1, 1);
+        check("SCANREGION.04 none that reads: an empty answer for it", none.size() == 1 && none[0].patternIndex == 8 && none[0].matches.empty());
+        check("SCANREGION.05 none at all", Macht::AOBScanBatch(mixed, numbers, 0).empty());
+        check("SCANREGION.06 what is no pattern finds nothing", Macht::AOBScanAll("no pattern").empty());
+        wchar_t self[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        std::wstring dir(self);
+        dir.resize(dir.find_last_of(L"\\/") + 1);
+        HMODULE dll = LoadLibraryW((dir + L"owncopy_impostor.dll").c_str());
+        check("SCANREGION fixture: a module with the marker in it", dll != nullptr);
+        if (dll) {
+            const uintptr_t base = reinterpret_cast<uintptr_t>(dll);
+            auto both = [&](const char* label) {
+                const auto r = Macht::AOBScanBatch(mixed, numbers, 3, base);
+                const auto a = Macht::AOBScanAll(mixed[0], base);
+                check(label, r.size() == 3 && r[0].patternIndex == 7 && r[2].patternIndex == 9 && a.size() == 1 && r[0].matches == a
+                      && r[1].matches.empty() && r[2].matches == a, std::to_string(a.size()).c_str()); };
+            both("SCANREGION.07 the others are found");
+            // A packed image may name none of its sections executable: then all of it is searched.
+            auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+            IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+            check("SCANREGION fixture: its headers can be written", VirtualProtect(sec, sizeof *sec * nt->FileHeader.NumberOfSections, PAGE_READWRITE, &old) != 0);
+            for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) sec[i].Characteristics &= ~(IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE);
+            both("SCANREGION.08 ...in a module that names no section executable too");
+            FreeLibrary(dll);
+        }
+
+        // Which address is code, and where its function starts and ends.
+        const uintptr_t fn = reinterpret_cast<uintptr_t>(GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "VirtualQuery"));
+        const uintptr_t kb = Macht::GetModuleBase(L"kernelbase.dll");
+        void* rwx = VirtualAlloc(nullptr, page, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+        void* held = VirtualAlloc(nullptr, page, MEM_RESERVE, PAGE_NOACCESS);
+        static int s_data = 1;
+        check("CODEPTR.01 a function is code", fn && Macht::LooksLikeCodePointer(fn));
+        check("CODEPTR.02 a module's data and its headers are not", !Macht::LooksLikeCodePointer(reinterpret_cast<uintptr_t>(&s_data)) && !Macht::LooksLikeCodePointer(kb));
+        check("CODEPTR.03 executable memory of no module is not", rwx && !Macht::LooksLikeCodePointer(reinterpret_cast<uintptr_t>(rwx)));
+        check("CODEPTR.04 nor what is not there", !Macht::LooksLikeCodePointer(0) && !Macht::LooksLikeCodePointer(0xFFFF)
+              && !Macht::LooksLikeCodePointer(reinterpret_cast<uintptr_t>(held)) && !Macht::LooksLikeCodePointer(~0ull));
+        uintptr_t b = 1, e = 1, b2 = 1, e2 = 1;
+        const bool whole = Macht::GetFunctionExtent(fn, b, e);
+        check("CODEPTR.05 a function from its start", whole && b == fn && e > fn);
+        check("CODEPTR.06 ...and from inside it", Macht::GetFunctionExtent(fn + 5, b2, e2) && b2 == b && e2 == e);
+        check("CODEPTR.07 what is in no module is in no function", !Macht::GetFunctionExtent(reinterpret_cast<uintptr_t>(rwx), b, e) && b == 0 && e == 0);
+        b = e = 1;
+        check("CODEPTR.08 ...nor is nothing", !Macht::GetFunctionExtent(0, b, e) && b == 0 && e == 0);
+        MODULEINFO mi{};
+        GetModuleInformation(GetCurrentProcess(), GetModuleHandleW(nullptr), &mi, sizeof mi);
+        check("CODEPTR.09 a module's place and size", Macht::GetModuleSize() == mi.SizeOfImage && mi.SizeOfImage != 0
+              && Macht::GetModuleSize(L"kernelbase.dll") > 0x1000 && Macht::GetModuleSize(L"no such module.dll") == 0
+              && Macht::GetModuleBase(L"no such module.dll") == 0);
+
+        // A write that makes the page writable for itself, and puts it back.
+        const uint32_t word = 0x12345678;
+        MEMORY_BASIC_INFORMATION mbi{};
+        auto protectOf = [&](const void* p) { VirtualQuery(p, &mbi, sizeof mbi); return mbi.Protect; };
+        VirtualProtect(mem, page, PAGE_READONLY, &old);
+        check("WRITEBYTES.01 on a page only for reading", Macht::WriteBytes(reinterpret_cast<uintptr_t>(mem), &word, 4) && memcmp(mem, &word, 4) == 0);
+        check("WRITEBYTES.02 ...which is one again", protectOf(mem) == PAGE_READONLY);
+        check("WRITEBYTES.03 on none", !Macht::WriteBytes(reinterpret_cast<uintptr_t>(held), &word, 4) && !Macht::WriteBytes(0x10, &word, 4));
+        check("WRITEBYTES.04 a source that cannot be read is a failure, and the page is put back",
+              !Macht::WriteBytes(reinterpret_cast<uintptr_t>(mem), mem + page, 4) && protectOf(mem) == PAGE_READONLY && memcmp(mem, &word, 4) == 0);
+        check("RESOLVERIP.01 what cannot be read leads nowhere", Macht::ResolveRIP(reinterpret_cast<uintptr_t>(held)) == 0);
+        VirtualFree(held, 0, MEM_RELEASE);
+        VirtualFree(rwx, 0, MEM_RELEASE);
+        VirtualFree(mem, 0, MEM_RELEASE);
+    }
+
+    // -- HINTCACHE -- what a scan leaves for the next one, in a file of a folder of the test's own.
+    {
+        blk("HINTCACHE - what is saved is what is loaded, and what fails leaves the file as it was");
+        namespace fs = std::filesystem;
+        using nlohmann::json;
+        const fs::path root = fs::temp_directory_path() / ("flamme_cache_" + std::to_string(GetCurrentProcessId()));
+        const fs::path dir = root / L"UE5CEDumper", file = dir / L"UE5CEDumper.TESTPC.json";
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        auto put = [](const fs::path& p, const std::string& text) { std::ofstream(p, std::ios::binary) << text; };
+        auto text = [&] { std::ifstream f(file, std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); };
+        auto saved = [&](const char* hash) { const json j = json::parse(text(), nullptr, false);
+            return j.is_object() && j.contains("games") && j["games"].contains(hash) ? j["games"][hash] : json(); };
+        auto cut = [](json j, std::initializer_list<const char*> times) { for (auto t : times) if (j.contains(t)) j[t] = j[t].get<std::string>().size() == 20 ? "T" : "?"; return j.dump(); };
+        auto count = [&] { int n = 0; for (auto& x : fs::directory_iterator(dir, ec)) { (void)x; ++n; } return n; };
+        auto hintText = [](const Flamme::ScanHints& h) {
+            char b[256];
+            snprintf(b, sizeof b, "%s|%s|%s v%u%s%s%s r%u o%u%s i%d%s", h.gobjectsPatternId.c_str(), h.gnamesPatternId.c_str(), h.gworldPatternId.c_str(),
+                     h.ueVersion, h.versionDetected ? "D" : "", h.lowConfidence ? "L" : "", h.hasVersionHint ? "H" : "", h.versionDetectRev,
+                     h.userOverrideVersion, h.hasUserOverride ? "H" : "", h.invokeTimeoutMs, h.hasInvokeTimeoutOverride ? "H" : "");
+            return std::string(b); };
+        const std::string nothing = hintText(Flamme::ScanHints{});
+        const std::string rev = std::to_string(Genau::kVersionDetectLogicRev);
+        auto eq = [](const char* label, const std::string& got, const std::string& want) { check(label, got == want, (got + "\n      want: " + want).c_str()); };
+
+        Genau::EnginePointers ptrs{};
+        ptrs.UEVersion = 504; ptrs.bVersionDetected = true; ptrs.bLowConfidence = true;
+        ptrs.gobjectsMethod = "aob"; ptrs.gobjectsPatternId = "GOBJ_X"; ptrs.gobjectsPatternsTried = 5; ptrs.gobjectsPatternsHit = 2;
+        ptrs.gnamesMethod = "call_follow"; ptrs.gnamesPatternId = "GNAM_Y"; ptrs.gnamesPatternsTried = 3; ptrs.gnamesPatternsHit = 1;
+        ptrs.gworldMethod = nullptr; ptrs.gworldPatternId = nullptr; ptrs.gworldPatternsTried = 9; ptrs.gworldPatternsHit = 0;
+
+        // Nowhere to keep it.
+        g_fxCacheRoot.clear(); g_fxComputer = L"TESTPC";
+        Flamme::SaveResults("HASH", ptrs, "Game.exe");
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+        check("HINTCACHE.01 with no folder nothing is saved, and that is said", !Flamme::SaveUserOverride("HASH", 504, "G") && !Flamme::SaveInvokeTimeout("HASH", 9000, "G"));
+        eq("HINTCACHE.02 ...and nothing loaded", hintText(Flamme::LoadHints("HASH")), nothing);
+        g_fxCacheRoot = root.wstring();
+        eq("HINTCACHE.03 with no file neither", hintText(Flamme::LoadHints("HASH")), nothing);
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+        for (const char* h : { static_cast<const char*>(nullptr), "" }) {
+            Flamme::SaveResults(h, ptrs, "Game.exe");
+            Flamme::UpdateGObjectsMethod(h, "data_scan");
+            check("HINTCACHE.04 a game with no hash is not saved", !Flamme::SaveUserOverride(h, 504, "G") && !Flamme::SaveInvokeTimeout(h, 9000, "G"));
+            eq("HINTCACHE.05 ...nor loaded", hintText(Flamme::LoadHints(h)), nothing);
+        }
+        check("HINTCACHE.06 ...and no file is made", !fs::exists(root));
+
+        // The first save, with what earlier ones left behind: only this file's own, and only when old, is cleared away.
+        fs::create_directories(dir, ec);
+        const wchar_t* left[] = { L"UE5CEDumper.TESTPC.json.tmp.11", L"UE5CEDumper.TESTPC.json.tmp.12", L"UE5CEDumper.OTHER.json.tmp.13", L"UE5CEDumper.TESTPC.json.tmp." };
+        for (const wchar_t* n : left) put(dir / n, "x");
+        for (int i : { 0, 2, 3 }) fs::last_write_time(dir / left[i], fs::file_time_type::clock::now() - std::chrono::hours(2), ec);
+        Flamme::SaveResults("HASH", ptrs, "Game.exe");
+        check("HINTCACHE.07 the old copy of a save that failed is cleared away", !fs::exists(dir / left[0]));
+        check("HINTCACHE.08 ...one that may be another's save now is not, nor another file's, nor one with no number",
+              fs::exists(dir / left[1]) && fs::exists(dir / left[2]) && fs::exists(dir / left[3]) && count() == 4, std::to_string(count()).c_str());
+        const std::string first = R"({"gNames":{"method":"call_follow","patternId":"GNAM_Y","patternsHit":1,"patternsTried":3},)"
+            R"("gObjects":{"method":"aob","patternId":"GOBJ_X","patternsHit":2,"patternsTried":5},"gWorld":{"method":"not_found","patternId":"","patternsHit":0,"patternsTried":9},)"
+            R"("gameName":"Game.exe","lastScanUtc":"T","lowConfidence":true,"peHash":"HASH","scanCount":1,"ueVersion":504,"versionDetectRev":)" + rev + R"(,"versionDetected":true})";
+        eq("HINTCACHE.09 what is saved", cut(saved("HASH"), { "lastScanUtc" }), first);
+        const json whole = json::parse(text(), nullptr, false);
+        check("HINTCACHE.10 ...in a file of this computer's", whole["machineName"] == "TESTPC" && whole["version"] == 1 && whole.size() == 3);
+        eq("HINTCACHE.11 what is loaded: a pattern only where one was found by a pattern", hintText(Flamme::LoadHints("HASH")), "GOBJ_X|| v504DLH r" + rev + " o0 i0");
+        eq("HINTCACHE.12 of another game, nothing", hintText(Flamme::LoadHints("OTHER")), nothing);
+
+        // What the user chose stays through a scan, and a scan under it does not pass for a detection.
+        check("HINTCACHE.13 a version chosen", Flamme::SaveUserOverride("HASH", 427, nullptr));
+        check("HINTCACHE.14 a wait chosen", Flamme::SaveInvokeTimeout("HASH", 9000, ""));
+        eq("HINTCACHE.15 ...beside what the scan found", hintText(Flamme::LoadHints("HASH")), "GOBJ_X|| v504DLH r" + rev + " o427H i9000H");
+        ptrs.bUserOverride = true; ptrs.UEVersion = 427; ptrs.bVersionDetected = false; ptrs.bLowConfidence = false;
+        ptrs.gobjectsMethod = "data_scan"; ptrs.gnamesMethod = "aob"; ptrs.gworldMethod = "aob"; ptrs.gworldPatternId = "GWLD_Z";
+        Flamme::SaveResults("HASH", ptrs, nullptr);
+        eq("HINTCACHE.16 ...and after the next scan", hintText(Flamme::LoadHints("HASH")), "|GNAM_Y|GWLD_Z v504DLH r" + rev + " o427H i9000H");
+        json rec = saved("HASH");
+        check("HINTCACHE.17 ...which is the second, of a game with no name", rec["scanCount"] == 2 && rec["gameName"] == "", rec.dump().c_str());
+        check("HINTCACHE.18 when each was chosen", rec["ueVersionUserOverrideAt"].get<std::string>().size() == 20 && rec["invokeTimeoutMsAt"].get<std::string>().back() == 'Z');
+        check("HINTCACHE.19 both taken back", Flamme::SaveUserOverride("HASH", 0, "Named.exe") && Flamme::SaveInvokeTimeout("HASH", 0, "Again.exe"));
+        rec = saved("HASH");
+        check("HINTCACHE.20 ...leave nothing", !rec.contains("ueVersionUserOverride") && !rec.contains("ueVersionUserOverrideAt")
+              && !rec.contains("invokeTimeoutMs") && !rec.contains("invokeTimeoutMsAt") && rec["gameName"] == "Again.exe", rec.dump().c_str());
+        check("HINTCACHE.21 of a game never scanned, both", Flamme::SaveInvokeTimeout("NEW", 1, "New.exe") && Flamme::SaveUserOverride("NEW", 505, nullptr));
+        eq("HINTCACHE.22 ...are all there is", cut(saved("NEW"), { "invokeTimeoutMsAt", "ueVersionUserOverrideAt" }),
+           R"({"gameName":"New.exe","invokeTimeoutMs":1,"invokeTimeoutMsAt":"T","peHash":"NEW","ueVersionUserOverride":505,"ueVersionUserOverrideAt":"T"})");
+        eq("HINTCACHE.23 ...and are no detection", hintText(Flamme::LoadHints("NEW")), "|| v0 r0 o505H i1H");
+        check("HINTCACHE.24 a wait below nothing takes it back", Flamme::SaveInvokeTimeout("NEW", -5, nullptr) && !saved("NEW").contains("invokeTimeoutMs"));
+
+        // The pattern that found a decoy is not tried first again.
+        ptrs.gobjectsMethod = "aob";
+        Flamme::SaveResults("HASH", ptrs, "Game.exe");
+        Flamme::UpdateGObjectsMethod("HASH", nullptr);
+        check("HINTCACHE.25 with no word for how it was found nothing changes", saved("HASH")["gObjects"]["method"] == "aob");
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan_recovery");
+        eq("HINTCACHE.26 found another way: no pattern, and the counts stand", saved("HASH")["gObjects"].dump(),
+           R"({"method":"data_scan_recovery","patternId":"","patternsHit":2,"patternsTried":5})");
+        std::string before = text();
+        Flamme::UpdateGObjectsMethod("NEVER", "data_scan");
+        check("HINTCACHE.27 for a game never saved nothing is", text() == before);
+
+        // Files that are not what they should be.
+        const std::pair<const char*, const char*> odd[] = {
+            { "", "an empty file" }, { "{ \"games\": {", "half a file" }, { "[1]", "a list" }, { "{}", "no games" }, { R"({"games":3})", "games that are none" },
+            { R"({"games":{"HASH":7}})", "a record that is none" }, { R"({"games":{"HASH":{}}})", "an empty record" },
+            { R"({"games":{"HASH":{"gObjects":1,"gNames":{"method":"aob"},"gWorld":{"patternId":"P"},"ueVersion":"504","ueVersionUserOverride":true,"invokeTimeoutMs":-1}}})", "fields of the wrong kind" },
+            { R"({"games":{"HASH":{"gObjects":{"method":1,"patternId":"P"},"gNames":{"method":"aob","patternId":2},"ueVersionUserOverride":0,"invokeTimeoutMs":0}}})", "more of them" } };
+        for (const auto& o : odd) {
+            put(file, o.first);
+            eq((std::string("HINTCACHE.28 loaded from ") + o.second).c_str(), hintText(Flamme::LoadHints("HASH")), nothing);
+            check((std::string("HINTCACHE.29 saved over ") + o.second).c_str(), Flamme::SaveUserOverride("HASH", 504, "G") && Flamme::LoadHints("HASH").userOverrideVersion == 504);
+        }
+        for (const char* o : { "", "[1]", R"({"version":2})", R"({"games":3})", R"({"games":{"HASH":7}})" }) {
+            put(file, o);
+            Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+            eq("HINTCACHE.30 a correction makes no record", text(), o);
+        }
+        put(file, R"({"games":{"HASH":{"gObjects":4,"ueVersion":504},"B":{"x":1}},"version":2,"mine":[1]})");
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+        eq("HINTCACHE.31 a correction of a record without the part it corrects, and all else kept", json::parse(text(), nullptr, false).dump(),
+           R"({"games":{"B":{"x":1},"HASH":{"gObjects":{"method":"data_scan","patternId":""},"ueVersion":504}},"mine":[1],"version":2})");
+        eq("HINTCACHE.32 a version with nothing said of it", hintText(Flamme::LoadHints("HASH")), "|| v504H r0 o0 i0");
+
+        // The file held by another program.
+        before = text();
+        HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        check("HINTCACHE.33 a file that cannot be replaced: not saved, and that is said", !Flamme::SaveUserOverride("HASH", 503, "G"));
+        CloseHandle(h);
+        check("HINTCACHE.34 ...it is as it was, and no copy is left", text() == before && count() == 4, std::to_string(count()).c_str());
+        h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        eq("HINTCACHE.35 a file that cannot be read: nothing loaded", hintText(Flamme::LoadHints("HASH")), nothing);
+        check("HINTCACHE.36 ...and nothing saved, for the other games in it would be lost", !Flamme::SaveUserOverride("HASH", 503, "G"));
+        CloseHandle(h);
+        check("HINTCACHE.37 ...it is as it was", text() == before);
+        // Let go of between the read and the write: a file that could not be read is not one with nothing in it.
+        h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        const bool wrote = Flamme::UpdateCacheRecord(file, "HASH", true, [&](json&, json& r) { CloseHandle(h); h = nullptr; r["x"] = 1; }, "held");
+        if (h) CloseHandle(h);
+        check("HINTCACHE.37b ...held only while it was read: the other games in it are kept", !wrote && text() == before, text().c_str());
+        put(file, before);
+        const fs::path staging = Flamme::MakeTempPath(file);
+        fs::create_directories(staging, ec);
+        check("HINTCACHE.38 no place for the copy: not saved", !Flamme::SaveInvokeTimeout("HASH", 100, "G") && text() == before);
+        fs::remove_all(staging, ec);
+
+        // The lock: held by one that ended is free; held by one at work is waited for, and then given up.
+        const std::wstring lockName = std::wstring(Grimoire::HINTCACHE_LOCK_PREFIX) + file.filename().wstring();
+        HANDLE keep = CreateMutexW(nullptr, FALSE, lockName.c_str());
+        std::thread([&] { WaitForSingleObject(keep, INFINITE); }).join();
+        check("HINTCACHE.39 left locked by one that ended", Flamme::SaveUserOverride("HASH", 503, "G"));
+        if (!quick) {
+            std::atomic<int> phase{0};
+            std::thread holder([&] { WaitForSingleObject(keep, INFINITE); phase = 1; while (phase != 2) Sleep(1); ReleaseMutex(keep); });
+            while (phase != 1) Sleep(1);
+            before = text();
+            SeinCapture::Start();
+            check("HINTCACHE.40 locked by one at work: not saved", !Flamme::SaveUserOverride("HASH", 501, "G") && text() == before);
+            SeinCapture::Stop();
+            check("HINTCACHE.41 ...and that is in the log", SeinCapture::Count('W', "another writer held the cache") == 1);
+            check("HINTCACHE.42 ...but loaded all the same", Flamme::LoadHints("HASH").userOverrideVersion == 503);
+            phase = 2;
+            holder.join();
+        }
+        CloseHandle(keep);
+        g_fxComputer.clear();
+        check("HINTCACHE.43 a computer with no name has its file too", Flamme::SaveUserOverride("HASH", 502, "G") && fs::exists(dir / L"UE5CEDumper.UNKNOWN.json"));
+        Flamme::SaveResults("HASH", ptrs, "Game.exe");
+        check("HINTCACHE.44 ...a scan's too", Flamme::LoadHints("HASH").gnamesPatternId == "GNAM_Y");
+
+        // The switch for what is still being tried out: off, unless its file says on.
+        const fs::path sw = dir / L"experimental.json";
+        fs::remove(sw, ec);
+        check("EXPERIMENTAL.01 with no file it is off", !Flamme::ReadExperimentalSwitch());
+        for (const char* off : { "", "{", "[]", "true", "{}", R"({"enabled":false})", R"({"enabled":1})", R"({"enabled":"true"})" }) {
+            put(sw, off);
+            check("EXPERIMENTAL.02 off", !Flamme::ReadExperimentalSwitch(), off);
+        }
+        put(sw, R"({"enabled":true})");
+        check("EXPERIMENTAL.03 on", Flamme::ReadExperimentalSwitch());
+        const bool asked = Flamme::IsExperimentalEnabled();
+        put(sw, asked ? "{}" : R"({"enabled":true})");
+        check("EXPERIMENTAL.04 asked once, the answer stands", Flamme::IsExperimentalEnabled() == asked);
+        g_fxCacheRoot.clear();
+        check("EXPERIMENTAL.05 with no folder it is off", !Flamme::ReadExperimentalSwitch());
+        fs::remove_all(root, ec);
     }
 
     // -- HINTCACHELOCK -- [PIPE-PER-PROCESS-2026-11-06] The hint cache is changed under one lock. On a temp

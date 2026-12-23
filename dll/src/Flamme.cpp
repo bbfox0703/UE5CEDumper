@@ -29,14 +29,9 @@ namespace Flamme {
 // Helpers
 // ============================================================
 
-bool IsExperimentalEnabled() {
-    // Cached: the scan queries this per GNames candidate, and the answer cannot
-    // meaningfully change mid-scan. -1 = not yet read.
-    static std::atomic<int> s_cached{-1};
-    const int known = s_cached.load(std::memory_order_relaxed);
-    if (known >= 0) return known != 0;
-
-    int enabled = 0;
+// What the switch's file says now. No file, or one that does not read, is OFF. Never throws.
+static bool ReadExperimentalSwitch() {
+    bool enabled = false;
     wchar_t* appdata = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &appdata))) {
         fs::path p = fs::path(appdata) / Grimoire::LOG_FOLDER_NAME / L"experimental.json";
@@ -47,12 +42,23 @@ bool IsExperimentalEnabled() {
                 json j;
                 f >> j;
                 if (j.contains("enabled") && j["enabled"].is_boolean() && j["enabled"].get<bool>())
-                    enabled = 1;
+                    enabled = true;
             }
         } catch (...) {
-            // Malformed or unreadable — stay OFF. Never throws to the caller.
+            // Malformed or unreadable — stay OFF.
         }
     }
+    return enabled;
+}
+
+bool IsExperimentalEnabled() {
+    // Cached: the scan queries this per GNames candidate, and the answer cannot
+    // meaningfully change mid-scan. -1 = not yet read.
+    static std::atomic<int> s_cached{-1};
+    const int known = s_cached.load(std::memory_order_relaxed);
+    if (known >= 0) return known != 0;
+
+    const int enabled = ReadExperimentalSwitch() ? 1 : 0;
     s_cached.store(enabled, std::memory_order_relaxed);
     LOG_INFO("Experimental features: %s", enabled ? "ENABLED" : "disabled");
     return enabled != 0;
@@ -79,7 +85,6 @@ static fs::path GetCacheFilePath() {
     return dir / filename;
 }
 
-/// Get current UTC timestamp in ISO 8601 format.
 // Temp path for the write-then-rename. PER-PROCESS, and that is the whole point:
 // the four writers here and AobUsageService.SaveFileAsync on the C# side all target the
 // SAME cache file, from DIFFERENT processes, and each opens its temp file with truncate.
@@ -304,6 +309,7 @@ private:
     return WriteJsonAtomic(path, root.dump(2), who);
 }
 
+/// The current UTC time in ISO 8601 format.
 static std::string GetUtcTimestamp() {
     auto now = std::chrono::system_clock::now();
     auto t = std::chrono::system_clock::to_time_t(now);

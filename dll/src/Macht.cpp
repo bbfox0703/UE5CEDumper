@@ -593,9 +593,7 @@ static void ScanRegionBatch(
         // `minPatLen`, the SHORTEST pattern in the batch, so a batch of a 60-byte
         // and a 200-byte pattern clears a 100-byte region and then underflows on
         // the second. Per-pattern is the only correct granularity — which is
-        // exactly what the single-pattern scanners in this same file already do
-        // (`if (regionSize < patLen) return;` before computing maxStart, at
-        // ScanRegion and ScanRegionAll). This is that predicate, per entry.
+        // exactly what ScanRegionAll does before computing its max start.
         //
         // Placed HERE, at classification, so it covers BOTH scalar loops at once:
         // a skipped pattern reaches neither `simdEntries` nor `scalarOnlyIndices`,
