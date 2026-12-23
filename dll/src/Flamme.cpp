@@ -53,15 +53,16 @@ static bool ReadExperimentalSwitch() {
     return enabled;
 }
 
+static std::atomic<int> s_experimental{-1};   // -1 = not read since the last scan started
+
+void ForgetExperimentalSwitch() { s_experimental.store(-1, std::memory_order_relaxed); }
+
 bool IsExperimentalEnabled() {
-    // Cached: the scan queries this per GNames candidate, and the answer cannot
-    // meaningfully change mid-scan. -1 = not yet read.
-    static std::atomic<int> s_cached{-1};
-    const int known = s_cached.load(std::memory_order_relaxed);
+    const int known = s_experimental.load(std::memory_order_relaxed);
     if (known >= 0) return known != 0;
 
     const int enabled = ReadExperimentalSwitch() ? 1 : 0;
-    s_cached.store(enabled, std::memory_order_relaxed);
+    s_experimental.store(enabled, std::memory_order_relaxed);
     LOG_INFO("Experimental features: %s", enabled ? "ENABLED" : "disabled");
     return enabled != 0;
 }

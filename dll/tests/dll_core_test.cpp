@@ -2080,6 +2080,8 @@ int main(int argc, char** argv) {
         const bool asked = Flamme::IsExperimentalEnabled();
         put(sw, asked ? "{}" : R"({"enabled":true})");
         check("EXPERIMENTAL.04 asked once, the answer stands", Flamme::IsExperimentalEnabled() == asked);
+        Flamme::ForgetExperimentalSwitch();
+        check("EXPERIMENTAL.06 ...until it is asked anew", Flamme::IsExperimentalEnabled() == !asked);
         g_fxCacheRoot.clear();
         check("EXPERIMENTAL.05 with no folder it is off", !Flamme::ReadExperimentalSwitch());
         fs::remove_all(root, ec);

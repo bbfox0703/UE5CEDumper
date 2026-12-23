@@ -64,12 +64,13 @@ std::atomic<bool> g_initInProgress{false};
 
 // The cache file: what is loaded is what the test says, and what is saved is kept here. Never the user's own file.
 static Flamme::ScanHints g_hints;
-static bool g_experimental = false;
+static bool g_experimental = false, g_experimentalKnown = false;   // what the switch says; what the DLL last read of it
 struct Saved { std::string hash, game; Genau::EnginePointers ptrs; };
 static std::vector<Saved> g_saved;
 namespace Flamme {
 ScanHints LoadHints(const char*) { return g_hints; }
-bool IsExperimentalEnabled() { return g_experimental; }
+bool IsExperimentalEnabled() { return g_experimentalKnown; }
+void ForgetExperimentalSwitch() { g_experimentalKnown = g_experimental; }
 void SaveResults(const char* hash, const Genau::EnginePointers& p, const char* game) { g_saved.push_back({ hash, game, p }); }
 }  // namespace Flamme
 
@@ -925,7 +926,7 @@ static void Encrypted() {
     pool(0x5C, good);
     g_experimental = false;
     check("ENCRYPTED.01 off by default", !Genau::ValidateGNames(Addr(at)) && Said("ObfuscatedNames") == 0);
-    g_experimental = true;
+    g_experimental = true;   // switched on in the UI after a scan: the next scan asks again
     g_log.clear();
     check("ENCRYPTED.02 with no key table it is refused, and why", Genau::FindGNames(nullptr) == 0 && !Genau::g_nameKeyTableCtx);
     check("ENCRYPTED.03 ... asked of the pool itself", !Genau::ValidateGNames(Addr(at)) && Said("key table not resolved") >= 1);
@@ -975,7 +976,7 @@ static void Encrypted() {
     size_t third = 8 + 4 + 12;   // after None and ByteProperty
     b[third] |= 1;
     check("ENCRYPTED.13 a wide name ends the judging: two before it are too few", !Genau::ValidateGNames(Addr(at)));
-    g_experimental = false;
+    g_experimental = g_experimentalKnown = false;
     ResetNames();
 }
 

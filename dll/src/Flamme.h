@@ -209,8 +209,11 @@ bool SaveInvokeTimeout(const char* peHash, int32_t timeoutMs,
 /// Reads %LOCALAPPDATA%\UE5CEDumper\experimental.json — the SAME file the UI's
 /// ExperimentalGate writes — so the DLL honours the toggle on every entry path
 /// (UI pipe scan, CE Lua UE5_Init, proxy auto-start) with no protocol change.
-/// Result is cached after the first call. Missing/malformed file ⇒ false, i.e.
+/// Cached: one scan asks it for every candidate. Missing/malformed file ⇒ false, i.e.
 /// experimental behaviour stays OFF unless the user explicitly opted in.
 bool IsExperimentalEnabled();
+/// The next IsExperimentalEnabled reads the file again. A scan's start calls it, so a switch changed in the UI
+/// counts from the next scan on.
+void ForgetExperimentalSwitch();
 
 } // namespace Flamme
