@@ -166,6 +166,15 @@ class Sites:
         n = self.line(pos)
         return self.lines[0] <= n <= self.lines[1] and n not in self.skip and n not in without
 
+    def spans(self, lo: int, hi: int, without: set[int]) -> bool:
+        return any(n in without for n in range(self.line(lo), self.line(hi) + 1))
+
+    def constant_lines(self) -> set[int]:
+        out: set[int] = set()
+        for m in re.finditer(r"\b(?:constexpr|consteval)\b[^;{}=]*\)[^;{}=]*\{", self.b):
+            out |= set(range(self.line(m.start()), self.line(closing(self.b, m.end() - 1)) + 1))
+        return out
+
     def show(self, lo: int, hi: int) -> str:
         return " ".join(self.text[lo:hi].split())[:110]
 
@@ -173,7 +182,7 @@ class Sites:
         self.edits, self.mutants, self.next = [], {}, 0
         for m in re.finditer(r"\b(if|while|for)\s*\(", self.b):
             lo, hi = m.end(), closing(self.b, m.end() - 1)
-            if not self.wanted(m.start(), without):
+            if not self.wanted(m.start(), without) or self.spans(m.start(), hi, without):
                 continue
             if m.group(1) == "for":
                 parts = split_top(self.b, lo, hi, (";",))
@@ -234,6 +243,8 @@ class Sites:
             elif self.b[j] in ")]}":
                 return
             j += 1
+        if self.spans(at, j, without):
+            return
         # A definition has a body, not a `;`; a declaration of a function ends in one, but only at file scope.
         if m.group(2) == "(" and re.search(r"\b(const|noexcept|override)\s*$", self.b[at:j]):
             return
@@ -286,7 +297,8 @@ class Round:
             bad = self._compile()
             if not bad:
                 break
-            without |= bad
+            # An error where nothing was changed is a constant that a changed constexpr function no longer is.
+            without |= self.sites.constant_lines() if bad <= without else bad
         else:
             raise SystemExit("still does not compile")
         if without:
