@@ -1823,6 +1823,7 @@ bool ForEach(std::function<bool(int32_t idx, uintptr_t obj)> cb) {
 }
 
 uintptr_t FindByName(const std::string& name, bool* aborted) {
+    if (name.empty()) return 0;   // a name that does not read decodes to nothing, and would match
     // The object whose name, FName number included, is `name` wins: that is how the walker and every search row name
     // it. Failing that, the first object whose name WITHOUT its number is `name`, so a bare name typed by hand or kept
     // in a script still finds a numbered object.
