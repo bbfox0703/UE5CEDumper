@@ -1409,7 +1409,7 @@ static void ThreadBlocks() {
         P.Wait(2000);
         const int q = IndexOf(Recs(), 'P', kQueued, g_mainTid);
         check("THREAD queued with a size and no buffer: called with none", P.rc == 0 && q >= 0 && Recs()[q].params == 0);
-        check("THREAD no trace: a call is still the game's", IndexOf(Recs(), 'P', kFa, g_mainTid) >= 0 && Recs().back().ufunc == kFa && !Linie::CopyTrace(0, 16, t));
+        check("THREAD no trace: a call is still the game's", IndexOf(Recs(), 'P', kFa, g_mainTid) >= 0 && Recs().back().ufunc == kPlain && !Linie::CopyTrace(0, 16, t));
     }
 
     {   blk("THREAD WORKER SKIP - a worker thread's ProcessEvent leaves queued work for the game thread, and says so once");
