@@ -278,10 +278,14 @@ private:
     json root;
     if (fs::exists(path)) {
         std::ifstream ifs(path);
-        if (ifs.is_open()) {
-            root = json::parse(ifs, nullptr, /*allow_exceptions=*/false);
-            ifs.close();
+        if (!ifs.is_open()) {
+            // There, and held by another program. Not the same as empty: publishing a new file would drop every other
+            // game's record.
+            LOG_WARN("HintCache: %s: the cache file could not be opened -- not written, the previous cache kept", who);
+            return false;
         }
+        root = json::parse(ifs, nullptr, /*allow_exceptions=*/false);
+        ifs.close();
     } else if (!createIfMissing) {
         return false;   // nothing written yet -> nothing to fix
     }

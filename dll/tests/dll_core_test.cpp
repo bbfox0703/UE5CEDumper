@@ -1867,8 +1867,10 @@ int main(int argc, char** argv) {
         blk("HINTCACHE - what is saved is what is loaded, and what fails leaves the file as it was");
         namespace fs = std::filesystem;
         using nlohmann::json;
+        // The lock goes by the file's name, for every process of this user, so the computer's name is one of our own.
+        const std::wstring pc = L"TESTPC" + std::to_wstring(GetCurrentProcessId());
         const fs::path root = fs::temp_directory_path() / ("flamme_cache_" + std::to_string(GetCurrentProcessId()));
-        const fs::path dir = root / L"UE5CEDumper", file = dir / L"UE5CEDumper.TESTPC.json";
+        const fs::path dir = root / L"UE5CEDumper", file = dir / (L"UE5CEDumper." + pc + L".json");
         std::error_code ec;
         fs::remove_all(root, ec);
         auto put = [](const fs::path& p, const std::string& text) { std::ofstream(p, std::ios::binary) << text; };
@@ -1894,7 +1896,7 @@ int main(int argc, char** argv) {
         ptrs.gworldMethod = nullptr; ptrs.gworldPatternId = nullptr; ptrs.gworldPatternsTried = 9; ptrs.gworldPatternsHit = 0;
 
         // Nowhere to keep it.
-        g_fxCacheRoot.clear(); g_fxComputer = L"TESTPC";
+        g_fxCacheRoot.clear(); g_fxComputer = pc;
         Flamme::SaveResults("HASH", ptrs, "Game.exe");
         Flamme::UpdateGObjectsMethod("HASH", "data_scan");
         check("HINTCACHE.01 with no folder nothing is saved, and that is said", !Flamme::SaveUserOverride("HASH", 504, "G") && !Flamme::SaveInvokeTimeout("HASH", 9000, "G"));
@@ -1912,8 +1914,8 @@ int main(int argc, char** argv) {
 
         // The first save, with what earlier ones left behind: only this file's own, and only when old, is cleared away.
         fs::create_directories(dir, ec);
-        const wchar_t* left[] = { L"UE5CEDumper.TESTPC.json.tmp.11", L"UE5CEDumper.TESTPC.json.tmp.12", L"UE5CEDumper.OTHER.json.tmp.13", L"UE5CEDumper.TESTPC.json.tmp." };
-        for (const wchar_t* n : left) put(dir / n, "x");
+        const std::wstring own = file.filename().wstring() + L".tmp.", left[] = { own + L"11", own + L"12", L"UE5CEDumper.OTHER.json.tmp.13", own };
+        for (const auto& n : left) put(dir / n, "x");
         for (int i : { 0, 2, 3 }) fs::last_write_time(dir / left[i], fs::file_time_type::clock::now() - std::chrono::hours(2), ec);
         Flamme::SaveResults("HASH", ptrs, "Game.exe");
         check("HINTCACHE.07 the old copy of a save that failed is cleared away", !fs::exists(dir / left[0]));
@@ -1924,7 +1926,7 @@ int main(int argc, char** argv) {
             R"("gameName":"Game.exe","lastScanUtc":"T","lowConfidence":true,"peHash":"HASH","scanCount":1,"ueVersion":504,"versionDetectRev":)" + rev + R"(,"versionDetected":true})";
         eq("HINTCACHE.09 what is saved", cut(saved("HASH"), { "lastScanUtc" }), first);
         const json whole = json::parse(text(), nullptr, false);
-        check("HINTCACHE.10 ...in a file of this computer's", whole["machineName"] == "TESTPC" && whole["version"] == 1 && whole.size() == 3);
+        check("HINTCACHE.10 ...in a file of this computer's", whole["machineName"] == "TESTPC" + std::to_string(GetCurrentProcessId()) && whole["version"] == 1 && whole.size() == 3);
         eq("HINTCACHE.11 what is loaded: a pattern only where one was found by a pattern", hintText(Flamme::LoadHints("HASH")), "GOBJ_X|| v504DLH r" + rev + " o0 i0");
         eq("HINTCACHE.12 of another game, nothing", hintText(Flamme::LoadHints("OTHER")), nothing);
 
@@ -2056,7 +2058,9 @@ int main(int argc, char** argv) {
         std::error_code ec;
         fs::remove_all(dir, ec);
         fs::create_directories(dir, ec);
-        const fs::path file = dir / "UE5CEDumper.TEST.json";
+        // The lock goes by the file's name, for every process of this user: a name of our own, or a second copy of this
+        // program running beside us is waited for.
+        const fs::path file = dir / ("UE5CEDumper.TEST" + std::to_string(GetCurrentProcessId()) + ".json");
         auto readRec = [&]() {
             std::ifstream ifs(file);
             nlohmann::json root = nlohmann::json::parse(ifs, nullptr, false);
