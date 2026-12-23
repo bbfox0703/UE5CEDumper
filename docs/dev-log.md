@@ -29,6 +29,21 @@ builds ≤696 in
 
 -----
 
+## 2026-12-23 (no build change) — An optional struct inside another, checked on a running game; CI repaired `[REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]`
+
+- **DumperTest58 now holds an optional struct inside another**, on its actor and in an array's elements: one with all of it
+  set, one with the inner parts let go, one with the whole let go, one never set. The let-go ones keep their old bytes, so
+  a search that does not look at the "is set" bytes gives a wrong answer there. Packaged again, Shipping and Development.
+- `tools/verify/s6_optionals.py two` checks Find References, the Address Finder, Value Search with Next Scan, and group
+  search against it, clears each "is set" byte in turn, and moves the array to another place in memory. All 37 checks pass
+  on build 3823, on both packages. With the search code from before builds 3822 and 3823 the same check fails: neither
+  the references nor the values are found. Find Path and snapshots are not in it: the tests alone cover those.
+- The older optional checks (`l82`, `l84`, `l86`) pass on the new Shipping package.
+- **CI on the pull request failed for two reasons, both in the tests.** `aura_search_test` shared its walks over as many
+  threads as the machine has cores for, and three expected texts were those of 14 threads: the test now names its own CPU.
+  The stand-in proxy DLLs of `proxy_forward_test` wrote their import libraries to one shared name, so two links running at
+  once could lock each other out: each has its own folder now.
+
 ## 2026-12-23 (build 3823) — References in an optional struct inside another are found `[REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]`
 
 - **Find References and Find Path see an object held in an optional struct that is itself inside an optional struct**, and
