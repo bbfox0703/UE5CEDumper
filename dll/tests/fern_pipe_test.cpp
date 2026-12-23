@@ -2017,8 +2017,11 @@ static int32_t FName(const char* s) {
     return i;
 }
 static std::vector<std::unique_ptr<uint8_t[]>> g_arena;
+// Zeros follow each block: a raw read of an object whose class gives no size covers 0x400 past its header, and what
+// the heap holds there is another run's.
+static constexpr size_t kAfterBlob = 0x480;
 static uintptr_t Blob(size_t n = 0x200) {
-    g_arena.emplace_back(new uint8_t[n]());
+    g_arena.emplace_back(new uint8_t[n + kAfterBlob]());
     return reinterpret_cast<uintptr_t>(g_arena.back().get());
 }
 static uint8_t* B(uintptr_t a) { return reinterpret_cast<uint8_t*>(a); }
