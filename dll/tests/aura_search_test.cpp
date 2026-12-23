@@ -267,8 +267,47 @@ static void Holes() {
     Row("holes.native-only.any", FU, [&] { only("hole"); Search q; q.dt = DataType::NumericNoByte; q.text = "4242"; q.native = true; return Found(q); });
 }
 
+// ── a snapshot ────────────────────────────────────────────────────────────────────────────────────────────────
+
+struct Capture {
+    DataType scope = DataType::NumericAll;
+    int32_t from = 0, count = 1000, cap = 100;
+    bool gameOnly = false, native = false, noNoise = false;
+    Aura::NumericFamily family = Aura::NumericFamily::Any;
+};
+static std::string Taken(const Capture& q = {}) {
+    const Aura::SnapshotChunkResult r = Aura::CaptureSnapshotChunk(q.from, q.count, q.gameOnly, q.scope, q.cap, q.native, q.noNoise, q.family);
+    std::string s = "took " + N(r.scanned) + " of " + N(r.total);
+    if (r.arraysCut) s += ", " + N(r.arraysCut) + " cut";
+    const auto field = [](const Aura::SnapshotField& f) { return " " + f.name + ":" + f.type + "@" + N(f.offset) + "=" + f.hex; };
+    for (const Aura::SnapshotObject& o : r.objects) {
+        Line l;
+        l.s = "\n    #" + N(o.index) + " " + o.className + " " + o.name + " in " + o.outerClassName + " " + o.path;
+        l.Ptr("at", o.addr); l.Yes("cut", o.arraysCut);
+        for (const auto& f : o.fields) l.s += "\n       " + field(f);
+        for (const auto& a : o.arrays) for (const auto& e : a.elements) {
+            l.s += "\n        " + a.field + "[" + N(e.index) + "]" + (e.keyName.empty() ? "" : " " + e.keyName + "=" + e.keyValue) + ":";
+            for (const auto& f : e.fields) l.s += field(f);
+        }
+        s += l.s;
+    }
+    return s;
+}
+static void Snapshots() {
+    blk("SNAPSHOT: what is written down of every object");
+    Row("snapshot.everything", FU, [&] { Keep(Int()); return Taken(); });
+    Row("snapshot.native", FU, [&] { Keep(Int(), "direct hole"); Capture q; q.native = true; q.gameOnly = true; return Taken(q); });
+    Row("snapshot.native-only", F, [&] {   // a class that declares nothing
+        const uintptr_t cls = Class("BP_Bare_C", 0x40), obj = Obj(cls, "Bare");
+        Put<int32_t>(obj + 0x30, 4242);
+        Slot(20, obj, 0);
+        Capture q; q.native = true; q.gameOnly = true;
+        return Taken(q);
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
-static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes } };
+static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

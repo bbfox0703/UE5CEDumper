@@ -61,6 +61,65 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.<raw@0x30>:UInt32Property@48 = 4242 of='nobody' at=<Vault+30> native guess='UInt32'
     Vault#20 BP_Vault_C.<raw@0x30>:Int64Property@48 = 4242 of='nobody' at=<Vault+30> native guess='Int64'
     Vault#20 BP_Vault_C.<raw@0x30>:UInt64Property@48 = 4242 of='nobody' at=<Vault+30> native guess='UInt64')~~" },
+    { "snapshot.everything",
+      R"~~(took 21 of 21
+    #20 BP_Vault_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+        Outer.Middle.Other:DoubleProperty@64=0000000000000000
+        Outer.Middle.Inner:IntProperty@72=92100000
+        Items[0]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Items[1]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=92100000
+        Items[2]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Parts[0] Inner=0: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Parts[2] Inner=4242: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=92100000
+        Stock[0] Inner=0: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Stock[2] Inner=4242: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=92100000
+        Known.Key[0] Inner=0: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Known.Key[2] Inner=4242: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=92100000
+        Slots[1].Held[0]: :IntProperty@0=00000000
+        Slots[1].Held[1]: :IntProperty@0=00000000
+        Slots[1].Held[2]: :IntProperty@0=92100000)~~" },
+    { "snapshot.native",
+      R"~~(took 21 of 21
+    #0 Package /Script/CoreUObject in  //Script/CoreUObject at=</Script/CoreUObject>
+        <raw@0x118>:IntProperty@280=08000000
+        <raw@0x158>:IntProperty@344=50000000
+        <raw@0x15C>:IntProperty@348=08000000
+        <raw@0x20C>:IntProperty@524=14000000
+        <raw@0x218>:IntProperty@536=09000000
+        <raw@0x230>:IntProperty@560=92100000
+        <raw@0x234>:IntProperty@564=00000000
+        <raw@0x238>:IntProperty@568=92100000
+    #20 BP_Vault_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+        <raw@0x34>:IntProperty@52=00000000
+        <raw@0x38>:IntProperty@56=92100000)~~" },
+    { "snapshot.native [U]",
+      R"~~(took 21 of 21
+    #0 Package /Script/CoreUObject in  //Script/CoreUObject at=</Script/CoreUObject>
+        <raw@0x118>:IntProperty@280=08000000
+        <raw@0x150>:IntProperty@336=50000000
+        <raw@0x154>:IntProperty@340=08000000
+        <raw@0x20C>:IntProperty@524=14000000
+        <raw@0x218>:IntProperty@536=09000000
+        <raw@0x230>:IntProperty@560=92100000
+        <raw@0x234>:IntProperty@564=00000000
+        <raw@0x238>:IntProperty@568=92100000
+    #20 BP_Vault_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+        <raw@0x34>:IntProperty@52=00000000
+        <raw@0x38>:IntProperty@56=92100000)~~" },
+    { "snapshot.native-only",
+      R"~~(took 21 of 21
+    #0 Package /Script/CoreUObject in  //Script/CoreUObject at=</Script/CoreUObject>
+        <raw@0x118>:IntProperty@280=08000000
+        <raw@0x158>:IntProperty@344=40000000
+        <raw@0x15C>:IntProperty@348=08000000
+        <raw@0x20C>:IntProperty@524=14000000
+        <raw@0x218>:IntProperty@536=09000000
+        <raw@0x230>:IntProperty@560=92100000
+    #20 BP_Bare_C Bare in  /Bare at=<Bare>
+        <raw@0x30>:IntProperty@48=92100000)~~" },
     { "values.any.double",
       R"~~(found 12 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:DoubleProperty@48 = 42.25 at=<Vault+30> anchor=1 mask=0
