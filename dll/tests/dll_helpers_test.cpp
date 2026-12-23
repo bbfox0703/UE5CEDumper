@@ -50,6 +50,10 @@
 #include "../src/Flamme.h"     // ShouldPublishAtomicWrite (constexpr, pure) — hint-cache publish gate
 #include "../src/Lager.h"      // MinHook's trampoline-block search, modelled ([MH-PRERESERVE-PROXY])
 #include "../src/Falsch.h"     // MinHook trampoline pre-flight against Zydis ([MH-TRAMPOLINE-PREFLIGHT])
+#include <Zydis/Zydis.h>
+extern "C" {
+#include <trampoline.h>        // vendor/minhook/src: the builder the pre-flight predicts
+}
 #include "../src/Wirbel.h"     // BugItGoRefusal (constexpr, pure) -- [TELEPORT-BUGITGO-PARENTREL]
 #include <type_traits>         // the DynOff::RuntimeOffset pins beside Test_PropertyFamilyIsCoherent
 #include "../src/Schlacht.h"   // See-through's owners: ClaimOwner / ReleaseOwner (header-inline, pure)
@@ -13945,6 +13949,115 @@ static void Test_Falsch_ReviewVectors() {
     EXPECT_EQ_U64("... and the verdict names the branch at +11", r.offset, 11);
 }
 
+// The pre-flight beside the thing it predicts: MinHook's own builder, over functions put together from the instructions
+// prologues are made of, jumps into and out of the patch included. "MinHook refuses" must be what MinHook then does, and
+// "safe" must be a trampoline whose every instruction does what the original's did, at the address it now sits at.
+static void Test_Falsch_AgainstMinHookItself() {
+    using Falsch::Verdict;
+    const auto page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x3000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+    EXPECT("a page for the functions", page != nullptr);
+    if (!page) return;
+    uint8_t* const fn = page + 0x1000;
+    uint8_t* const tramp = page + 0x2000;
+    struct Piece { uint8_t bytes[12]; uint8_t len; int8_t rel8; int8_t rel32; };   // rel8 / rel32: where a random displacement goes, -1 none
+    static const Piece pieces[] = {
+        { { 0x55 }, 1, -1, -1 }, { { 0x57 }, 1, -1, -1 }, { { 0x41, 0x56 }, 2, -1, -1 }, { { 0x33, 0xC0 }, 2, -1, -1 }, { { 0x48, 0x8B, 0xC4 }, 3, -1, -1 },
+        { { 0x48, 0x83, 0xEC, 0x28 }, 4, -1, -1 }, { { 0x48, 0x89, 0x5C, 0x24, 0x08 }, 5, -1, -1 }, { { 0xB8, 1, 0, 0, 0 }, 5, -1, -1 },
+        { { 0x74, 0 }, 2, 1, -1 }, { { 0x7F, 0 }, 2, 1, -1 }, { { 0xEB, 0 }, 2, 1, -1 }, { { 0xE2, 0 }, 2, 1, -1 }, { { 0xE3, 0 }, 2, 1, -1 },
+        { { 0x0F, 0x85, 0, 0, 0, 0 }, 6, -1, 2 }, { { 0xE9, 0, 0, 0, 0 }, 5, -1, 1 }, { { 0xE8, 0, 0, 0, 0 }, 5, -1, 1 },
+        { { 0x48, 0x8D, 0x05, 0, 0, 0, 0 }, 7, -1, 3 }, { { 0x48, 0x8B, 0x0D, 0, 0, 0, 0 }, 7, -1, 3 }, { { 0x80, 0x3D, 0, 0, 0, 0, 7 }, 7, -1, 2 },
+        { { 0xFF, 0x25, 0, 0, 0, 0 }, 6, -1, 2 }, { { 0xFF, 0x15, 0, 0, 0, 0 }, 6, -1, 2 }, { { 0xC3 }, 1, -1, -1 }, { { 0xC2, 8, 0 }, 3, -1, -1 },
+        { { 0x90 }, 1, -1, -1 }, { { 0xF3, 0x90 }, 2, -1, -1 }, { { 0xF0, 0x90 }, 2, -1, -1 },
+    };
+    constexpr int kPatch = 5;   // the jump MinHook writes over the start
+    uint32_t seed = 20261223;
+    auto next = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
+    ZydisDecoder dec;
+    ZydisDecoderInit(&dec, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64);
+    // Where an instruction's own-address-relative operand points; 0 when it has none.
+    auto pointsAt = [&](const uint8_t* at, bool& branch) -> uint64_t {
+        ZydisDecodedInstruction z;
+        ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+        branch = false;
+        if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&dec, at, 16, &z, ops))) return 0;
+        for (uint8_t i = 0; i < z.operand_count; ++i) {
+            const bool rel = ops[i].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && ops[i].imm.is_relative;
+            const bool mem = ops[i].type == ZYDIS_OPERAND_TYPE_MEMORY && ops[i].mem.base == ZYDIS_REGISTER_RIP;
+            uint64_t to = 0;
+            if ((rel || mem) && ZYAN_SUCCESS(ZydisCalcAbsoluteAddress(&z, &ops[i], reinterpret_cast<uint64_t>(at), &to))) { branch = rel; return to; }
+        }
+        return 0;
+    };
+    auto qword = [](const uint8_t* p) { uint64_t v = 0; memcpy(&v, p, 8); return v; };
+    int safe = 0, refuses = 0, unsafe = 0, wrong = 0;
+    for (int n = 0; n < 60000; ++n) {
+        memset(fn, 0xCC, 128);
+        int len = 0, ends[40] = {}, count = 0;
+        while (len < 40) {
+            const Piece& p = pieces[next(static_cast<uint32_t>(std::size(pieces)))];
+            memcpy(fn + len, p.bytes, p.len);
+            if (p.rel8 >= 0) fn[len + p.rel8] = static_cast<uint8_t>(next(3) ? next(12) - 6 : next(256));
+            if (p.rel32 >= 0) {
+                const int32_t far_ = static_cast<int32_t>(next(3) ? next(0x2000) - 0x1000 : next(40) - 20);
+                memcpy(fn + len + p.rel32, &far_, 4);
+            }
+            len += p.len;
+            ends[count++] = len;
+        }
+        const Falsch::Report r = Falsch::CheckTrampoline(fn, Falsch::kSpan, reinterpret_cast<uint64_t>(fn));
+        TRAMPOLINE ct{};
+        ct.pTarget = fn;
+        ct.pDetour = page;
+        ct.pTrampoline = tramp;
+        memset(tramp, 0, 128);
+        const bool built = CreateTrampolineFunction(&ct) != FALSE;
+        bool ok = true;
+        if (r.verdict == Verdict::Unsafe) {
+            ++unsafe;
+        } else if (r.verdict == Verdict::MinHookRefuses) {
+            ++refuses;
+            ok = !built;
+        } else {
+            ++safe;
+            // A function that ends inside the patch, with something other than padding after it, is MinHook's own refusal
+            // too, and the pre-flight leaves that one to it.
+            const bool shortFn = r.copied > 0 && ends[r.copied - 1] < kPatch;
+            const int copied = static_cast<int>(ct.nIP) - (ct.nIP && ct.oldIPs[ct.nIP - 1] >= kPatch ? 1 : 0);
+            ok = (built || shortFn) && copied == r.copied;
+            for (int k = 0; ok && k < copied; ++k) {
+                const uint8_t *was = fn + ct.oldIPs[k], *is = tramp + ct.newIPs[k];
+                bool branch = false, moved = false;
+                const uint64_t to = pointsAt(was, branch);
+                const size_t size = static_cast<size_t>(ends[k] - ct.oldIPs[k]);
+                const uint64_t base = reinterpret_cast<uint64_t>(fn);
+                if (!to) { ok = memcmp(was, is, size) == 0; continue; }
+                if (!branch) { ok = pointsAt(is, moved) == to; continue; }
+                if (to >= base && to < base + kPatch && *was != 0xE8) {   // copied: it must land on the same instruction's copy
+                    ok = false;
+                    for (int j = 0; j < copied; ++j)
+                        if (base + ct.oldIPs[j] == to) ok = pointsAt(is, moved) == reinterpret_cast<uint64_t>(tramp) + ct.newIPs[j];
+                } else if (*was == 0xE8) {
+                    ok = is[0] == 0xFF && is[1] == 0x15 && qword(is + 8) == to;
+                } else if (*was == 0xEB || *was == 0xE9) {
+                    ok = is[0] == 0xFF && is[1] == 0x25 && qword(is + 6) == to;
+                } else {   // the condition turned round, over a jump to where it went
+                    ok = is[0] == ((*was == 0x0F ? was[1] - 0x10 : *was) ^ 1) && is[1] == 0x0E && qword(is + 8) == to;
+                }
+            }
+        }
+        if (!ok && ++wrong <= 5) {
+            std::printf("    function %d (%s, MinHook %s):", n, Falsch::VerdictName(r.verdict), built ? "builds it" : "refuses");
+            for (int i = 0; i < 16; ++i) std::printf(" %02X", fn[i]);
+            std::printf("  %s\n", r.why.c_str());
+        }
+    }
+    EXPECT_EQ_U64("the pre-flight says what MinHook does, and calls nothing safe that is not", wrong, 0);
+    // How many of each, for this seed: a pre-flight that started refusing what is fine would pass the check above.
+    const std::string mix = std::to_string(safe) + " safe, " + std::to_string(refuses) + " refused by MinHook, " + std::to_string(unsafe) + " unsafe";
+    EXPECT_EQ_STR("as many of each as before", mix, "43501 safe, 10296 refused by MinHook, 6203 unsafe");
+    VirtualFree(page, 0, MEM_RELEASE);
+}
+
 // The live user32 exports Grausam hooks, on whatever Windows runs the test. A failure here means the foreground lock
 // would refuse to hook on that Windows build: read the reason before changing anything.
 static void Test_Falsch_GrausamTargetsOnThisWindows() {
@@ -14379,6 +14492,7 @@ int main() {
     RUN(Test_Falsch_RefusesAWrongTrampoline);
     RUN(Test_Falsch_ReviewVectors);
     RUN(Test_Falsch_ReadTarget);
+    RUN(Test_Falsch_AgainstMinHookItself);
     RUN(Test_Falsch_GrausamTargetsOnThisWindows);
 
     std::printf("------------------------------------------\n");

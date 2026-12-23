@@ -87,7 +87,7 @@ def blank(text: str) -> str:
                 if text[k] != "\n":
                     out[k] = "_"
             i = j
-        elif text[i] == '"' or (text[i] == "'" and not (i and text[i - 1].isalnum())):
+        elif text[i] == '"' or (text[i] == "'" and re.search(r"(?:^|\W)(?:L|u8?|U)?$", text[max(0, i - 3):i])):
             q, j = text[i], i + 1
             while text[j] != q:
                 j += 2 if text[j] == "\\" else 1
