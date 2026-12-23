@@ -1080,6 +1080,20 @@ typed before the run, so the failure was committed under a number nobody measure
 - This is CLAUDE.md's stale-binary rule from the other side: there a failed build leaves the old binary; here a
   successful revert does.
 
+### 1.15 Mutate the whole file, and run the copies apart from each other
+
+2026-12-23, `[CPP-TEST-TARGET-GAP-2026-11-23]`. A mutation list written by hand holds the edits its author thought of, and
+each of those files' tests detected every one. `tools/verify/mutate_cpp.py <File.cpp> <test target>` makes every edit of a
+few simple kinds to a whole file in ONE build, runs each against the test blocks that reach it, and lists what no check
+noticed and what no check reached. The first round over files already called done found real faults in most of them.
+- **Read "unreached" first.** It is code with no test at all; a survivor is often an edit that changes nothing.
+- **A round runs many copies of one test program at once, so nothing in the test may be shared by name:** a named mutex, a
+  pipe, a temp file. `dll_core_test`'s cache-lock check took one lock name for all its copies; with 14 of them the wait ran
+  out, the check failed, and mutants nobody had noticed were counted as noticed. Put the process id into the name.
+- **Leave the checks that wait on the clock out of the round** (`dll_core_test quick`): it runs the program thousands of times.
+- **A test that compares a scanner with the plainest loop there is, over every size, says more than its cases one by one**
+  (SCANREGION); put the region's end against a page nobody may read, and one byte too far ends the run.
+
 ## 2. Audit agents — raw finder output is about half wrong
 
 **Never present un-refuted audit finder output as findings.** Measured base rate over **seven**
