@@ -150,7 +150,9 @@ static std::string Shown(const Aura::ValueScanResult& r, DataType dt) {
     }
     return s;
 }
-static Aura::ValueScanResult Look(const Search& q) {
+// What was typed, as the numbers a search compares with.
+struct Typed { const uint8_t* a; const uint8_t* b; const Radar::NumericTargetSet* many; const Radar::NumericTargetSet* many2; };
+template <typename Fn> static auto Parsed(const Search& q, Fn&& use) {
     uint8_t a[24] = {}, b[24] = {};
     const auto parse = [&](const std::string& s, uint8_t* out) {
         if (q.dt == DataType::Bool) { out[0] = s == "1"; return true; }
@@ -162,6 +164,7 @@ static Aura::ValueScanResult Look(const Search& q) {
     };
     Radar::NumericTargetSet many, many2;
     const bool multi = Radar::IsMultiNumericDataType(q.dt), text = Radar::IsStringDataType(q.dt), two = q.st == ScanType::Between;
+    if (Radar::IsPrevValueScanType(q.st)) return use(Typed{});
     if (multi) {
         if (two) check("both ends parse", Radar::BuildNumericBetweenTargets(q.dt, q.text, q.text2, many, many2));
         else check("the numbers parse", Radar::BuildNumericTargets(q.dt, q.text, many, Radar::RoundMode::Round, q.st));
@@ -169,8 +172,18 @@ static Aura::ValueScanResult Look(const Search& q) {
         check("the value parses", parse(q.text, a));
         if (two) check("the other parses", parse(q.text2, b));
     }
-    return Aura::ScanForValue(q.dt, q.st, text || multi ? nullptr : a, two && !multi ? b : nullptr, q.gameOnly, q.most, Radar::RoundMode::Round, text ? q.text : "", q.match,
-                              multi ? &many : nullptr, multi && two ? &many2 : nullptr, q.parallel, q.batch, q.deep, q.native, q.align, q.newest, 0, q.noNoise);
+    return use(Typed{ text || multi ? nullptr : a, two && !multi ? b : nullptr, multi ? &many : nullptr, multi && two ? &many2 : nullptr });
+}
+static Aura::ValueScanResult Look(const Search& q) {
+    return Parsed(q, [&](const Typed& t) {
+        return Aura::ScanForValue(q.dt, q.st, t.a, t.b, q.gameOnly, q.most, Radar::RoundMode::Round, Radar::IsStringDataType(q.dt) ? q.text : "", q.match, t.many, t.many2, q.parallel, q.batch, q.deep, q.native, q.align, q.newest, 0, q.noNoise);
+    });
+}
+// The same objects looked at once more.
+static std::string Again(Aura::ValueScanResult& r, const Search& q) {
+    const auto st = Parsed(q, [&](const Typed& t) { return Aura::RefineCandidates(q.dt, q.st, t.a, t.b, r.candidates, r.descriptors, r.instances, Radar::RoundMode::Round, Radar::IsStringDataType(q.dt) ? q.text : "", q.match, t.many, t.many2); });
+    r.stats.scannedObjects = st.scannedObjects;
+    return "\n  then " + Shown(r, q.dt);
 }
 static std::string Found(const Search& q) { return Shown(Look(q), q.dt); }
 
@@ -1750,6 +1763,174 @@ static void Next() {
     });
 }
 
+// ── a value looked at again ───────────────────────────────────────────────────────────────────────────────────
+
+static void Refined() {
+    blk("REFINED: a value looked at again after the game went on");
+    // Everywhere a class can keep it: as it was, then after the game wrote another value there.
+    struct Change { const char* label; DataType dt; const char* was; const char* is; Kind kind; std::function<void(uintptr_t)> next; };
+    const std::vector<Change> changes = {
+        { "int32", DataType::Int32, "4242", "4243", Int(), Num<int32_t>(4243) },
+        { "int64", DataType::Int64, "-7", "-8", { "Int64Property", 8, Num<int64_t>(-7), {} }, Num<int64_t>(-8) },
+        { "float", DataType::Float, "42.5", "43.25", { "FloatProperty", 4, Num<float>(42.5f), {} }, Num<float>(43.25f) },
+        { "float.far", DataType::Float, "42.5", "45.25", { "FloatProperty", 4, Num<float>(42.5f), {} }, Num<float>(45.25f) },   // (the one before shows the same whole number)
+        { "any", DataType::NumericNoByte, "4242", "4243", Int(), Num<int32_t>(4243) },
+        { "string", DataType::FString, "Sword", "Shield", { "StrProperty", 16, [](uintptr_t at) { Wide(at, L"Sword"); }, {}, 8 }, [](uintptr_t at) { Wide(at, L"Shield"); } },
+        { "name", DataType::FName, "Sword", "Shield", { "NameProperty", 8, [](uintptr_t at) { Name(at, "Sword"); }, {}, 4 }, [](uintptr_t at) { Name(at, "Shield"); } },
+        { "vector", DataType::FVector, "1,2,3", "1,2,4", { "StructProperty", 12, Three(1.0f, 2.0f, 3.0f), [] { return Triple<float>("Vector"); }, 4 }, Three(1.0f, 2.0f, 4.0f) },
+        { "wide-vector", DataType::FVector, "1,2,3", "1,2,4", { "StructProperty", 24, Three(1.0, 2.0, 3.0), [] { return Triple<double>("Vector"); }, 8 }, Three(1.0, 2.0, 4.0) },
+    };
+    for (const Change& c : changes) for (const ScanType st : { ScanType::Unchanged, ScanType::Changed, ScanType::Increased, ScanType::Decreased, ScanType::Exact }) for (const bool went : { false, true }) {
+        const bool number = !Radar::IsStringDataType(c.dt) && !Radar::IsVectorDataType(c.dt);
+        if (!number && (st == ScanType::Increased || st == ScanType::Decreased)) continue;
+        Row(std::string("refined.") + c.label + "." + Of(st) + (went ? ".went" : ".stayed"), F, [&] {
+            Keep(c.kind, "direct optional array array-of-struct set map-value map-key nested");
+            Search q; q.dt = c.dt; q.text = c.was; q.deep = true;
+            auto r = Look(q);
+            if (went) for (const auto& x : r.candidates) c.next(x.addr);
+            q.st = st; q.text = c.is;
+            std::string s = Again(r, q);
+            q.st = ScanType::Unchanged;   // against what was just seen
+            return s + Again(r, q);
+        });
+    }
+    // Between, and the ends of a text.
+    Row("refined.between", F, [] { Keep(Int(), "direct"); Search q; q.text = "4242"; auto r = Look(q); q.st = ScanType::Between; q.text = "4000"; q.text2 = "5000"; std::string s = Again(r, q); q.text2 = "4100"; return s + Again(r, q); });
+    Row("refined.between.any", F, [] { Keep(Int(), "direct"); Search q; q.dt = DataType::NumericAll; q.text = "4242"; auto r = Look(q); q.st = ScanType::Between; q.text = "4000"; q.text2 = "5000"; std::string s = Again(r, q); q.text2 = "4100"; return s + Again(r, q); });
+    Row("refined.between.vector", F, [] { Keep({ "StructProperty", 12, Three(1.0f, 2.0f, 3.0f), [] { return Triple<float>("Vector"); }, 4 }, "direct"); Search q; q.dt = DataType::FVector; q.text = "1,2,3"; auto r = Look(q); q.st = ScanType::Between; q.text = "0,0,0"; q.text2 = "9,9,9"; std::string s = Again(r, q); q.text2 = "9,9,1"; return s + Again(r, q); });
+    for (const bool match : { false, true })
+        Row(std::string("refined.text.ends") + (match ? ".case" : ""), F, [&] {
+            Keep({ "StrProperty", 16, [](uintptr_t at) { Wide(at, L"A Sword"); }, {}, 8 }, "direct");
+            Search q; q.dt = DataType::FString; q.st = ScanType::Contains; q.text = "sword";
+            auto r = Look(q);
+            q.st = ScanType::EndsWith; q.match = match;
+            return Again(r, q);
+        });
+    Row("refined.flag", F, [] {   // one bit of a byte: its neighbours change, then it does
+        const uintptr_t obj = Obj(Class("BP_Flags_C", 0x40, { Bits(P("BoolProperty", "Third", 0x30, 1), 1, 0, 4, 4) }), "Flagged");
+        B(obj)[0x30] = 0x04;
+        Slot(20, obj, 0);
+        Search q; q.dt = DataType::Bool; q.text = "1";
+        auto r = Look(q);
+        B(obj)[0x30] = 0xFF; q.st = ScanType::Unchanged;
+        std::string s = Again(r, q);
+        B(obj)[0x30] = 0xFB; q.st = ScanType::Changed;
+        return s + Again(r, q);
+    });
+    Row("refined.flag.whole-byte", F, [] {
+        const uintptr_t obj = Obj(Class("BP_Flags_C", 0x40, { Bits(P("BoolProperty", "Whole", 0x30, 1), 1, 0, 1, 0xFF) }), "Flagged");
+        B(obj)[0x30] = 1;
+        Slot(20, obj, 0);
+        Search q; q.dt = DataType::Bool; q.text = "1";
+        auto r = Look(q);
+        std::string s = Again(r, q);
+        B(obj)[0x30] = 0; q.text = "0";
+        return s + Again(r, q);
+    });
+    // A container that changes under the value.
+    for (const char* where : { "array", "array-of-struct", "set", "map-value", "map-key" }) for (const char* what : { "moves", "moves.other-value", "shrinks", "grows", "goes", "frees", "unreadable" })
+        Row(std::string("refined.") + where + "." + what, F, [&] {
+            const Vault v = Keep(Int(), where);
+            const uintptr_t at = v.obj + 0x30;
+            Search q; q.text = "4242";
+            auto r = Look(q);
+            const std::string w = what;
+            const bool list = std::string(where).rfind("array", 0) == 0;
+            const uintptr_t old = Get(at), fresh = Data(0x100);
+            memcpy(B(fresh), B(old), 0x60);
+            const auto num = [&](int32_t n) { Put(at + 8, n); Put(at + 12, std::max(n, 3)); if (!list) Put(at + 0x28, n); };
+            if (w.rfind("moves", 0) == 0) { Put(at, fresh); Put<uint64_t>(r.candidates[0].addr, 0); }
+            if (w == "moves.other-value") for (const auto& c : r.candidates) Put<int32_t>(fresh + (c.addr - old), 4243);
+            if (w == "shrinks") num(2);
+            if (w == "grows") num(4);
+            if (w == "goes") { Put<uintptr_t>(at, 0); num(0); }
+            if (w == "frees" && !list) B(at + 0x10)[0] = 3;
+            if (w == "unreadable") Put<uintptr_t>(at, 0x10);
+            q.st = ScanType::Unchanged;
+            std::string s = Again(r, q);
+            return s + Again(r, q);
+        });
+    // An optional that is emptied keeps its bytes.
+    Row("refined.optional.emptied", F, [] { Keep(Int(), "optional"); Search q; q.text = "4242"; auto r = Look(q); B(r.candidates[0].addr)[4] = 0; q.st = ScanType::Unchanged; return Again(r, q); });
+    Row("refined.optional.emptied.text", F, [] {
+        const uintptr_t obj = Obj(Class("BP_Maybe_C", 0x70, { P("OptionalProperty", "Set", 0x30, 16, P("StrProperty", "Set", 0, 16)) }), "Maybe");
+        Wide(obj + 0x30, L"Sword");
+        Slot(20, obj, 0);
+        Search q; q.dt = DataType::FString; q.text = "Sword";
+        auto r = Look(q);
+        q.st = ScanType::Unchanged;
+        std::string s = Again(r, q);
+        Put<int32_t>(obj + 0x3C, -1);
+        return s + Again(r, q);
+    });
+    // The object's memory is gone.
+    for (const Change& c : changes)
+        Row(std::string("refined.") + c.label + ".gone", F, [&] {
+            const uintptr_t cls = Class("BP_Torn_C", 0x60, { Leaf(c.kind, "A", 0x30, c.kind.meta ? c.kind.meta() : 0) }), o = Edge(0, 0x60, "torn");
+            Put(o + Grimoire::OFF_UOBJECT_CLASS, cls); Put<int32_t>(o + Grimoire::OFF_UOBJECT_NAME, FName("Torn"));
+            c.kind.put(o + 0x30);
+            Slot(20, o, 0);
+            Search q; q.dt = c.dt; q.text = c.was;
+            auto r = Look(q);
+            DWORD was = 0;
+            VirtualProtect(B(o), 8, PAGE_NOACCESS, &was);
+            q.st = ScanType::Changed;
+            const std::string s = Again(r, q);
+            VirtualProtect(B(o), 8, was, &was);
+            return s;
+        });
+    Row("refined.ill-asked", F, [] {
+        Keep(Int(), "direct");
+        Search q; q.text = "4242";
+        const auto first = Look(q);
+        std::string s;
+        const auto ask = [&](const char* what, DataType dt, ScanType st, const uint8_t* a, const uint8_t* b, const Radar::NumericTargetSet* many, const Radar::NumericTargetSet* many2, const char* type = "IntProperty") {
+            auto r = first;
+            for (auto& d : r.descriptors) d.fieldType = type;
+            const auto n = Aura::RefineCandidates(dt, st, a, b, r.candidates, r.descriptors, r.instances, Radar::RoundMode::Round, "", false, many, many2).scannedObjects;
+            s += std::string("\n  ") + what + ": looked at " + N(n) + ", left " + N(static_cast<int64_t>(r.candidates.size()));
+        };
+        uint8_t v[24] = {};
+        Radar::NumericTargetSet none, some;
+        check("the number parses", Radar::BuildNumericTargets(DataType::NumericAll, "4242", some));
+        ask("no such type", static_cast<DataType>(200), ScanType::Exact, v, nullptr, nullptr, nullptr);
+        ask("no value", DataType::Int32, ScanType::Exact, nullptr, nullptr, nullptr, nullptr);
+        ask("one end", DataType::Int32, ScanType::Between, v, nullptr, nullptr, nullptr);
+        ask("no numbers", DataType::NumericAll, ScanType::Exact, nullptr, nullptr, nullptr, nullptr);
+        ask("empty numbers", DataType::NumericAll, ScanType::Exact, nullptr, nullptr, &none, nullptr);
+        ask("one end of numbers", DataType::NumericAll, ScanType::Between, nullptr, nullptr, &some, nullptr);
+        ask("an empty end", DataType::NumericAll, ScanType::Between, nullptr, nullptr, &some, &none);
+        ask("a type that is no number", DataType::NumericAll, ScanType::Exact, nullptr, nullptr, &some, nullptr, "NameProperty");
+        ask("a vector without its width", DataType::FVector, ScanType::Unchanged, nullptr, nullptr, nullptr, nullptr);
+        return s;
+    });
+}
+
+// ── a game with many objects ──────────────────────────────────────────────────────────────────────────────────
+
+static void Threads() {
+    blk("THREADS: so many objects that several threads share them");
+    const auto spread = [](const char* where, int extra = 0) {
+        int i = 0;
+        for (const int slot : { 20, 2500, 5000, 7000, 8990 }) Keep(Int(), where, ++i % 2 ? "BP_Vault_C" : "BP_Chest_C", slot);
+        for (int k = 0; k < extra; ++k) Holder("objects", 3000 * k + 100);
+        check("enough for several threads", g_objects > 8192);
+    };
+    const auto wide = [](const std::string& label, const std::function<std::string()>& body) {
+        Row("threads." + label, F, [&] { std::string s = body(); memset(g_items + 24 * 256, 0, 24 * 9000); return s; });
+    };
+    for (const bool parallel : { false, true }) {
+        const std::string way = parallel ? "many" : "one";
+        wide("value." + way, [&] { spread("direct array"); Search q; q.text = "4242"; q.parallel = parallel; return Found(q); });
+        wide("value.most." + way, [&] { spread("direct array"); Search q; q.text = "4242"; q.parallel = parallel; q.most = 5; return Found(q); });
+        wide("value.newest." + way, [&] { spread("direct array"); Search q; q.text = "4242"; q.parallel = parallel; q.newest = true; q.most = 5; return Found(q); });
+    }
+    wide("group", [&] { spread("direct array-of-struct"); Group q{ { { "4242", "" }, { "0", "" } } }; q.gameOnly = q.deep = true; return Together(q); });
+    wide("snapshot", [&] { spread("direct array-of-struct"); Capture q; q.count = 9000; q.gameOnly = true; return Taken(q); });
+    wide("references", [&] { spread("direct", 3); return Pointing(g_hero); });
+    wide("references.most", [&] { spread("direct", 3); return Pointing(g_hero, 2); });
+}
+
 // ── how the object array is laid out ──────────────────────────────────────────────────────────────────────────
 
 // An object array as a game would hold it: `objects` of them, every `stride` bytes, the pointer at `at` in each.
@@ -1920,7 +2101,7 @@ static void Items() {
 
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References }, { "containers", Containers }, { "addresses", Addresses },
-                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "groups", Groups }, { "next", Next }, { "items", Items } };
+                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "groups", Groups }, { "next", Next }, { "refined", Refined }, { "threads", Threads }, { "items", Items } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");

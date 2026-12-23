@@ -2399,6 +2399,1018 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.out.first.weaks",
       R"~~(1
     Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> by handle)~~" },
+    { "refined.any.changed.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.any.changed.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>)~~" },
+    { "refined.any.decreased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.any.decreased.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.any.exact.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.any.exact.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>)~~" },
+    { "refined.any.gone",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.any.increased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.any.increased.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>)~~" },
+    { "refined.any.unchanged.stayed",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4242 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4242 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4242 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4242 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4242 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4242 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4242 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4242 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4242 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4242 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4242 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4242 at=<#7+8>)~~" },
+    { "refined.any.unchanged.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.array-of-struct.frees",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@48 = 4242 at=<#1+28> num=3 anchor=2 stride=24 intra=16 mask=0
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@48 = 4242 at=<#1+28> num=3 anchor=2 stride=24 intra=16 mask=0)~~" },
+    { "refined.array-of-struct.goes",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.array-of-struct.grows",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@48 = 4242 at=<#1+28> num=4 anchor=2 stride=24 intra=16 mask=0
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@48 = 4242 at=<#1+28> num=4 anchor=2 stride=24 intra=16 mask=0)~~" },
+    { "refined.array-of-struct.moves",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@48 = 4242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@48 = 4242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0)~~" },
+    { "refined.array-of-struct.moves.other-value",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.array-of-struct.shrinks",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.array-of-struct.unreadable",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.array.frees",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.List[2]:IntProperty@48 = 4242 at=<#1+8> num=3 anchor=2 stride=4
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.List[2]:IntProperty@48 = 4242 at=<#1+8> num=3 anchor=2 stride=4)~~" },
+    { "refined.array.goes",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.array.grows",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.List[2]:IntProperty@48 = 4242 at=<#1+8> num=4 anchor=2 stride=4
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.List[2]:IntProperty@48 = 4242 at=<#1+8> num=4 anchor=2 stride=4)~~" },
+    { "refined.array.moves",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.List[2]:IntProperty@48 = 4242 at=<#2+8> num=3 anchor=2 stride=4
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.List[2]:IntProperty@48 = 4242 at=<#2+8> num=3 anchor=2 stride=4)~~" },
+    { "refined.array.moves.other-value",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.array.shrinks",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.array.unreadable",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.between",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.between.any",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.between.vector",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 3 at=<Vault+30> anchor=1 mask=0 width=12
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.flag",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Flagged#20 BP_Flags_C.Third:BoolProperty@48 = true at=<Flagged+30> anchor=1 mask=4
+  then found 1 in 1 objects of 1 classes
+    Flagged#20 BP_Flags_C.Third:BoolProperty@48 = false at=<Flagged+30> anchor=1 mask=4)~~" },
+    { "refined.flag.whole-byte",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Flagged#20 BP_Flags_C.Whole:BoolProperty@48 = true at=<Flagged+30> anchor=1 mask=0
+  then found 1 in 1 objects of 1 classes
+    Flagged#20 BP_Flags_C.Whole:BoolProperty@48 = false at=<Flagged+30> anchor=1 mask=0)~~" },
+    { "refined.float.changed.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.changed.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.decreased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.decreased.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.exact.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.exact.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 43.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 43.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 43.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 43.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 43.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 43.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 43.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 43.25 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 43.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 43.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 43.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 43.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 43.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 43.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 43.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 43.25 at=<#7+8>)~~" },
+    { "refined.float.far.changed.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.far.changed.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 45.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 45.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 45.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 45.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 45.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 45.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 45.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 45.25 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 45.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 45.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 45.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 45.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 45.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 45.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 45.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 45.25 at=<#7+8>)~~" },
+    { "refined.float.far.decreased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.far.decreased.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.far.exact.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.far.exact.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 45.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 45.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 45.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 45.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 45.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 45.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 45.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 45.25 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 45.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 45.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 45.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 45.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 45.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 45.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 45.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 45.25 at=<#7+8>)~~" },
+    { "refined.float.far.gone",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.float.far.increased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.far.increased.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 45.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 45.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 45.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 45.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 45.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 45.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 45.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 45.25 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 45.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 45.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 45.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 45.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 45.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 45.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 45.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 45.25 at=<#7+8>)~~" },
+    { "refined.float.far.unchanged.stayed",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 42.5 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 42.5 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 42.5 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 42.5 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 42.5 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 42.5 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 42.5 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 42.5 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 42.5 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 42.5 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 42.5 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 42.5 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 42.5 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 42.5 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 42.5 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 42.5 at=<#7+8>)~~" },
+    { "refined.float.far.unchanged.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.gone",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.float.increased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.increased.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.float.unchanged.stayed",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 42.5 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 42.5 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 42.5 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 42.5 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 42.5 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 42.5 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 42.5 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 42.5 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 42.5 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 42.5 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 42.5 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 42.5 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 42.5 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 42.5 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 42.5 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 42.5 at=<#7+8>)~~" },
+    { "refined.float.unchanged.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 43.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 43.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 43.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 43.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 43.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 43.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 43.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 43.25 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 43.25 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:FloatProperty@56 = 43.25 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:FloatProperty@72 = 43.25 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:FloatProperty@88 = 43.25 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:FloatProperty@104 = 43.25 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:FloatProperty@184 = 43.25 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:FloatProperty@264 = 43.25 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:FloatProperty@0 = 43.25 at=<#7+8>)~~" },
+    { "refined.ill-asked",
+      R"~~(
+  no such type: looked at 0, left 1
+  no value: looked at 0, left 1
+  one end: looked at 0, left 1
+  no numbers: looked at 0, left 1
+  empty numbers: looked at 0, left 1
+  one end of numbers: looked at 0, left 1
+  an empty end: looked at 0, left 1
+  a type that is no number: looked at 1, left 0
+  a vector without its width: looked at 1, left 0)~~" },
+    { "refined.int32.changed.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int32.changed.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>)~~" },
+    { "refined.int32.decreased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int32.decreased.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int32.exact.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int32.exact.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>)~~" },
+    { "refined.int32.gone",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.int32.increased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int32.increased.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4243 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4243 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4243 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4243 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4243 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4243 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4243 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4243 at=<#7+8>)~~" },
+    { "refined.int32.unchanged.stayed",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4242 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4242 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4242 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4242 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4242 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4242 at=<#7+8>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@56 = 4242 at=<Vault+38> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@72 = 4242 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@88 = 4242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@104 = 4242 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@184 = 4242 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@264 = 4242 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 4242 at=<#7+8>)~~" },
+    { "refined.int32.unchanged.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int64.changed.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int64.changed.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -8 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@56 = -8 at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@88 = -8 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@104 = -8 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@120 = -8 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@200 = -8 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@280 = -8 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -8 at=<#7+10>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -8 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@56 = -8 at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@88 = -8 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@104 = -8 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@120 = -8 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@200 = -8 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@280 = -8 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -8 at=<#7+10>)~~" },
+    { "refined.int64.decreased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int64.decreased.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -8 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@56 = -8 at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@88 = -8 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@104 = -8 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@120 = -8 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@200 = -8 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@280 = -8 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -8 at=<#7+10>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -8 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@56 = -8 at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@88 = -8 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@104 = -8 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@120 = -8 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@200 = -8 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@280 = -8 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -8 at=<#7+10>)~~" },
+    { "refined.int64.exact.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int64.exact.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -8 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@56 = -8 at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@88 = -8 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@104 = -8 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@120 = -8 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@200 = -8 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@280 = -8 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -8 at=<#7+10>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -8 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@56 = -8 at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@88 = -8 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@104 = -8 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@120 = -8 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@200 = -8 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@280 = -8 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -8 at=<#7+10>)~~" },
+    { "refined.int64.gone",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.int64.increased.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int64.increased.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.int64.unchanged.stayed",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -7 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@56 = -7 at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@88 = -7 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@104 = -7 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@120 = -7 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@200 = -7 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@280 = -7 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -7 at=<#7+10>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -7 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@56 = -7 at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@88 = -7 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@104 = -7 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@120 = -7 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@200 = -7 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@280 = -7 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -7 at=<#7+10>)~~" },
+    { "refined.int64.unchanged.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-key.frees",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-key.goes",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-key.grows",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@48 = 4242 at=<#1+30> num=4 anchor=3 stride=24
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@48 = 4242 at=<#1+30> num=4 anchor=3 stride=24)~~" },
+    { "refined.map-key.moves",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@48 = 4242 at=<#2+30> num=3 anchor=3 stride=24
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@48 = 4242 at=<#2+30> num=3 anchor=3 stride=24)~~" },
+    { "refined.map-key.moves.other-value",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-key.shrinks",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-key.unreadable",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-value.frees",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-value.goes",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-value.grows",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@48 = 4242 at=<#1+38> num=4 anchor=3 stride=24 intra=8
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@48 = 4242 at=<#1+38> num=4 anchor=3 stride=24 intra=8)~~" },
+    { "refined.map-value.moves",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@48 = 4242 at=<#2+38> num=3 anchor=3 stride=24 intra=8
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@48 = 4242 at=<#2+38> num=3 anchor=3 stride=24 intra=8)~~" },
+    { "refined.map-value.moves.other-value",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-value.shrinks",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.map-value.unreadable",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.name.changed.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.name.changed.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:NameProperty@48 = Shield at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:NameProperty@56 = Shield at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:NameProperty@88 = Shield at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:NameProperty@104 = Shield at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:NameProperty@120 = Shield at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:NameProperty@200 = Shield at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:NameProperty@280 = Shield at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:NameProperty@0 = Shield at=<#7+10>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:NameProperty@48 = Shield at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:NameProperty@56 = Shield at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:NameProperty@88 = Shield at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:NameProperty@104 = Shield at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:NameProperty@120 = Shield at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:NameProperty@200 = Shield at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:NameProperty@280 = Shield at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:NameProperty@0 = Shield at=<#7+10>)~~" },
+    { "refined.name.exact.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.name.exact.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:NameProperty@48 = Shield at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:NameProperty@56 = Shield at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:NameProperty@88 = Shield at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:NameProperty@104 = Shield at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:NameProperty@120 = Shield at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:NameProperty@200 = Shield at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:NameProperty@280 = Shield at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:NameProperty@0 = Shield at=<#7+10>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:NameProperty@48 = Shield at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:NameProperty@56 = Shield at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:NameProperty@88 = Shield at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:NameProperty@104 = Shield at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:NameProperty@120 = Shield at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:NameProperty@200 = Shield at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:NameProperty@280 = Shield at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:NameProperty@0 = Shield at=<#7+10>)~~" },
+    { "refined.name.gone",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.name.unchanged.stayed",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:NameProperty@48 = Sword at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:NameProperty@56 = Sword at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:NameProperty@88 = Sword at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:NameProperty@104 = Sword at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:NameProperty@120 = Sword at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:NameProperty@200 = Sword at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:NameProperty@280 = Sword at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:NameProperty@0 = Sword at=<#7+10>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:NameProperty@48 = Sword at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:NameProperty@56 = Sword at=<Vault+38> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:NameProperty@88 = Sword at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:NameProperty@104 = Sword at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:NameProperty@120 = Sword at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:NameProperty@200 = Sword at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:NameProperty@280 = Sword at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:NameProperty@0 = Sword at=<#7+10>)~~" },
+    { "refined.name.unchanged.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.optional.emptied",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.optional.emptied.text",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Maybe#20 BP_Maybe_C.Set:StrProperty@48 = Sword at=<Maybe+30> anchor=1 sentinel=1
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.set.frees",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.set.goes",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.set.grows",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@48 = 4242 at=<#1+18> num=4 anchor=3 stride=12
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@48 = 4242 at=<#1+18> num=4 anchor=3 stride=12)~~" },
+    { "refined.set.moves",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@48 = 4242 at=<#2+18> num=3 anchor=3 stride=12
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@48 = 4242 at=<#2+18> num=3 anchor=3 stride=12)~~" },
+    { "refined.set.moves.other-value",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.set.shrinks",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.set.unreadable",
+      R"~~(
+  then found 0 in 1 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.string.changed.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.string.changed.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StrProperty@48 = Shield at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:StrProperty@64 = Shield at=<Vault+40> anchor=1 flag=16
+    Vault#20 BP_Vault_C.List[2]:StrProperty@112 = Shield at=<#4+20> num=3 anchor=2 stride=16
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:StrProperty@128 = Shield at=<#6+30> num=3 anchor=2 stride=32 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:StrProperty@144 = Shield at=<#8+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StrProperty@224 = Shield at=<#11+48> num=3 anchor=3 stride=32 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StrProperty@304 = Shield at=<#13+40> num=3 anchor=3 stride=32
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:StrProperty@0 = Shield at=<#16+20>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StrProperty@48 = Shield at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:StrProperty@64 = Shield at=<Vault+40> anchor=1 flag=16
+    Vault#20 BP_Vault_C.List[2]:StrProperty@112 = Shield at=<#4+20> num=3 anchor=2 stride=16
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:StrProperty@128 = Shield at=<#6+30> num=3 anchor=2 stride=32 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:StrProperty@144 = Shield at=<#8+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StrProperty@224 = Shield at=<#11+48> num=3 anchor=3 stride=32 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StrProperty@304 = Shield at=<#13+40> num=3 anchor=3 stride=32
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:StrProperty@0 = Shield at=<#16+20>)~~" },
+    { "refined.string.exact.stayed",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.string.exact.went",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StrProperty@48 = Shield at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:StrProperty@64 = Shield at=<Vault+40> anchor=1 flag=16
+    Vault#20 BP_Vault_C.List[2]:StrProperty@112 = Shield at=<#4+20> num=3 anchor=2 stride=16
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:StrProperty@128 = Shield at=<#6+30> num=3 anchor=2 stride=32 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:StrProperty@144 = Shield at=<#8+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StrProperty@224 = Shield at=<#11+48> num=3 anchor=3 stride=32 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StrProperty@304 = Shield at=<#13+40> num=3 anchor=3 stride=32
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:StrProperty@0 = Shield at=<#16+20>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StrProperty@48 = Shield at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:StrProperty@64 = Shield at=<Vault+40> anchor=1 flag=16
+    Vault#20 BP_Vault_C.List[2]:StrProperty@112 = Shield at=<#4+20> num=3 anchor=2 stride=16
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:StrProperty@128 = Shield at=<#6+30> num=3 anchor=2 stride=32 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:StrProperty@144 = Shield at=<#8+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StrProperty@224 = Shield at=<#11+48> num=3 anchor=3 stride=32 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StrProperty@304 = Shield at=<#13+40> num=3 anchor=3 stride=32
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:StrProperty@0 = Shield at=<#16+20>)~~" },
+    { "refined.string.gone",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.string.unchanged.stayed",
+      R"~~(
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StrProperty@48 = Sword at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:StrProperty@64 = Sword at=<Vault+40> anchor=1 flag=16
+    Vault#20 BP_Vault_C.List[2]:StrProperty@112 = Sword at=<#4+20> num=3 anchor=2 stride=16
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:StrProperty@128 = Sword at=<#6+30> num=3 anchor=2 stride=32 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:StrProperty@144 = Sword at=<#8+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StrProperty@224 = Sword at=<#11+48> num=3 anchor=3 stride=32 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StrProperty@304 = Sword at=<#13+40> num=3 anchor=3 stride=32
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:StrProperty@0 = Sword at=<#16+20>
+  then found 8 in 8 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StrProperty@48 = Sword at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:StrProperty@64 = Sword at=<Vault+40> anchor=1 flag=16
+    Vault#20 BP_Vault_C.List[2]:StrProperty@112 = Sword at=<#4+20> num=3 anchor=2 stride=16
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:StrProperty@128 = Sword at=<#6+30> num=3 anchor=2 stride=32 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:StrProperty@144 = Sword at=<#8+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StrProperty@224 = Sword at=<#11+48> num=3 anchor=3 stride=32 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StrProperty@304 = Sword at=<#13+40> num=3 anchor=3 stride=32
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:StrProperty@0 = Sword at=<#16+20>)~~" },
+    { "refined.string.unchanged.went",
+      R"~~(
+  then found 0 in 8 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.text.ends",
+      R"~~(
+  then found 1 in 1 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StrProperty@48 = A Sword at=<Vault+30> anchor=1 mask=0)~~" },
+    { "refined.text.ends.case",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.vector.changed.stayed",
+      R"~~(
+  then found 0 in 6 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.vector.changed.went",
+      R"~~(
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 4 at=<Vault+30> anchor=1 mask=0 width=12
+    Vault#20 BP_Vault_C.Maybe:StructProperty@64 = 1, 2, 4 at=<Vault+40> anchor=1 width=12 flag=12
+    Vault#20 BP_Vault_C.List[2]:StructProperty@96 = 1, 2, 4 at=<#1+18> num=3 anchor=2 stride=12 width=12
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@128 = 1, 2, 4 at=<#3+28> num=3 anchor=3 stride=20 width=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@208 = 1, 2, 4 at=<#4+48> num=3 anchor=3 stride=32 intra=8 width=12
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@288 = 1, 2, 4 at=<#5+40> num=3 anchor=3 stride=32 width=12
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 4 at=<Vault+30> anchor=1 mask=0 width=12
+    Vault#20 BP_Vault_C.Maybe:StructProperty@64 = 1, 2, 4 at=<Vault+40> anchor=1 width=12 flag=12
+    Vault#20 BP_Vault_C.List[2]:StructProperty@96 = 1, 2, 4 at=<#1+18> num=3 anchor=2 stride=12 width=12
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@128 = 1, 2, 4 at=<#3+28> num=3 anchor=3 stride=20 width=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@208 = 1, 2, 4 at=<#4+48> num=3 anchor=3 stride=32 intra=8 width=12
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@288 = 1, 2, 4 at=<#5+40> num=3 anchor=3 stride=32 width=12)~~" },
+    { "refined.vector.exact.stayed",
+      R"~~(
+  then found 0 in 6 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.vector.exact.went",
+      R"~~(
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 4 at=<Vault+30> anchor=1 mask=0 width=12
+    Vault#20 BP_Vault_C.Maybe:StructProperty@64 = 1, 2, 4 at=<Vault+40> anchor=1 width=12 flag=12
+    Vault#20 BP_Vault_C.List[2]:StructProperty@96 = 1, 2, 4 at=<#1+18> num=3 anchor=2 stride=12 width=12
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@128 = 1, 2, 4 at=<#3+28> num=3 anchor=3 stride=20 width=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@208 = 1, 2, 4 at=<#4+48> num=3 anchor=3 stride=32 intra=8 width=12
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@288 = 1, 2, 4 at=<#5+40> num=3 anchor=3 stride=32 width=12
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 4 at=<Vault+30> anchor=1 mask=0 width=12
+    Vault#20 BP_Vault_C.Maybe:StructProperty@64 = 1, 2, 4 at=<Vault+40> anchor=1 width=12 flag=12
+    Vault#20 BP_Vault_C.List[2]:StructProperty@96 = 1, 2, 4 at=<#1+18> num=3 anchor=2 stride=12 width=12
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@128 = 1, 2, 4 at=<#3+28> num=3 anchor=3 stride=20 width=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@208 = 1, 2, 4 at=<#4+48> num=3 anchor=3 stride=32 intra=8 width=12
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@288 = 1, 2, 4 at=<#5+40> num=3 anchor=3 stride=32 width=12)~~" },
+    { "refined.vector.gone",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.vector.unchanged.stayed",
+      R"~~(
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 3 at=<Vault+30> anchor=1 mask=0 width=12
+    Vault#20 BP_Vault_C.Maybe:StructProperty@64 = 1, 2, 3 at=<Vault+40> anchor=1 width=12 flag=12
+    Vault#20 BP_Vault_C.List[2]:StructProperty@96 = 1, 2, 3 at=<#1+18> num=3 anchor=2 stride=12 width=12
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@128 = 1, 2, 3 at=<#3+28> num=3 anchor=3 stride=20 width=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@208 = 1, 2, 3 at=<#4+48> num=3 anchor=3 stride=32 intra=8 width=12
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@288 = 1, 2, 3 at=<#5+40> num=3 anchor=3 stride=32 width=12
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 3 at=<Vault+30> anchor=1 mask=0 width=12
+    Vault#20 BP_Vault_C.Maybe:StructProperty@64 = 1, 2, 3 at=<Vault+40> anchor=1 width=12 flag=12
+    Vault#20 BP_Vault_C.List[2]:StructProperty@96 = 1, 2, 3 at=<#1+18> num=3 anchor=2 stride=12 width=12
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@128 = 1, 2, 3 at=<#3+28> num=3 anchor=3 stride=20 width=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@208 = 1, 2, 3 at=<#4+48> num=3 anchor=3 stride=32 intra=8 width=12
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@288 = 1, 2, 3 at=<#5+40> num=3 anchor=3 stride=32 width=12)~~" },
+    { "refined.vector.unchanged.went",
+      R"~~(
+  then found 0 in 6 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.wide-vector.changed.stayed",
+      R"~~(
+  then found 0 in 6 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.wide-vector.changed.went",
+      R"~~(
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 4 at=<Vault+30> anchor=1 mask=0 width=24
+    Vault#20 BP_Vault_C.Maybe:StructProperty@72 = 1, 2, 4 at=<Vault+48> anchor=1 width=24 flag=24
+    Vault#20 BP_Vault_C.List[2]:StructProperty@136 = 1, 2, 4 at=<#1+30> num=3 anchor=2 stride=24 width=24
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@168 = 1, 2, 4 at=<#3+40> num=3 anchor=3 stride=32 width=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@248 = 1, 2, 4 at=<#4+58> num=3 anchor=3 stride=40 intra=8 width=24
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@328 = 1, 2, 4 at=<#5+50> num=3 anchor=3 stride=40 width=24
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 4 at=<Vault+30> anchor=1 mask=0 width=24
+    Vault#20 BP_Vault_C.Maybe:StructProperty@72 = 1, 2, 4 at=<Vault+48> anchor=1 width=24 flag=24
+    Vault#20 BP_Vault_C.List[2]:StructProperty@136 = 1, 2, 4 at=<#1+30> num=3 anchor=2 stride=24 width=24
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@168 = 1, 2, 4 at=<#3+40> num=3 anchor=3 stride=32 width=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@248 = 1, 2, 4 at=<#4+58> num=3 anchor=3 stride=40 intra=8 width=24
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@328 = 1, 2, 4 at=<#5+50> num=3 anchor=3 stride=40 width=24)~~" },
+    { "refined.wide-vector.exact.stayed",
+      R"~~(
+  then found 0 in 6 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
+    { "refined.wide-vector.exact.went",
+      R"~~(
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 4 at=<Vault+30> anchor=1 mask=0 width=24
+    Vault#20 BP_Vault_C.Maybe:StructProperty@72 = 1, 2, 4 at=<Vault+48> anchor=1 width=24 flag=24
+    Vault#20 BP_Vault_C.List[2]:StructProperty@136 = 1, 2, 4 at=<#1+30> num=3 anchor=2 stride=24 width=24
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@168 = 1, 2, 4 at=<#3+40> num=3 anchor=3 stride=32 width=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@248 = 1, 2, 4 at=<#4+58> num=3 anchor=3 stride=40 intra=8 width=24
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@328 = 1, 2, 4 at=<#5+50> num=3 anchor=3 stride=40 width=24
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 4 at=<Vault+30> anchor=1 mask=0 width=24
+    Vault#20 BP_Vault_C.Maybe:StructProperty@72 = 1, 2, 4 at=<Vault+48> anchor=1 width=24 flag=24
+    Vault#20 BP_Vault_C.List[2]:StructProperty@136 = 1, 2, 4 at=<#1+30> num=3 anchor=2 stride=24 width=24
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@168 = 1, 2, 4 at=<#3+40> num=3 anchor=3 stride=32 width=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@248 = 1, 2, 4 at=<#4+58> num=3 anchor=3 stride=40 intra=8 width=24
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@328 = 1, 2, 4 at=<#5+50> num=3 anchor=3 stride=40 width=24)~~" },
+    { "refined.wide-vector.gone",
+      R"~~(
+  then found 0 in 1 objects of 1 classes)~~" },
+    { "refined.wide-vector.unchanged.stayed",
+      R"~~(
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 3 at=<Vault+30> anchor=1 mask=0 width=24
+    Vault#20 BP_Vault_C.Maybe:StructProperty@72 = 1, 2, 3 at=<Vault+48> anchor=1 width=24 flag=24
+    Vault#20 BP_Vault_C.List[2]:StructProperty@136 = 1, 2, 3 at=<#1+30> num=3 anchor=2 stride=24 width=24
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@168 = 1, 2, 3 at=<#3+40> num=3 anchor=3 stride=32 width=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@248 = 1, 2, 3 at=<#4+58> num=3 anchor=3 stride=40 intra=8 width=24
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@328 = 1, 2, 3 at=<#5+50> num=3 anchor=3 stride=40 width=24
+  then found 6 in 6 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 3 at=<Vault+30> anchor=1 mask=0 width=24
+    Vault#20 BP_Vault_C.Maybe:StructProperty@72 = 1, 2, 3 at=<Vault+48> anchor=1 width=24 flag=24
+    Vault#20 BP_Vault_C.List[2]:StructProperty@136 = 1, 2, 3 at=<#1+30> num=3 anchor=2 stride=24 width=24
+    Vault#20 BP_Vault_C.Bag[2]:StructProperty@168 = 1, 2, 3 at=<#3+40> num=3 anchor=3 stride=32 width=24
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:StructProperty@248 = 1, 2, 3 at=<#4+58> num=3 anchor=3 stride=40 intra=8 width=24
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:StructProperty@328 = 1, 2, 3 at=<#5+50> num=3 anchor=3 stride=40 width=24)~~" },
+    { "refined.wide-vector.unchanged.went",
+      R"~~(
+  then found 0 in 6 objects of 1 classes
+  then found 0 in 0 objects of 1 classes)~~" },
     { "relations.attribute-component",
       R"~~(8 of at most 128
     Self: Pawn#21 BP_Pawn_C
@@ -3104,6 +4116,111 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(256, found at 256, then 256)~~" },
     { "subsystems.walk.World",
       R"~~(256, found at 256, then 256)~~" },
+    { "threads.group",
+      R"~~(5 in 9 objects of 7 classes
+    Vault#20
+      - BP_Vault_C.Items[1].Part.Inner:IntProperty@0=92100000 at=<#1+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#1+20> anchor=2 num=3 mask=0
+    Vault#2500
+      - BP_Chest_C.Items[1].Part.Inner:IntProperty@0=92100000 at=<#2+28> anchor=2 num=3 mask=0
+      - BP_Chest_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#2+20> anchor=2 num=3 mask=0
+    Vault#5000
+      - BP_Vault_C.Items[1].Part.Inner:IntProperty@0=92100000 at=<#3+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#3+20> anchor=2 num=3 mask=0
+    Vault#7000
+      - BP_Chest_C.Items[1].Part.Inner:IntProperty@0=92100000 at=<#4+28> anchor=2 num=3 mask=0
+      - BP_Chest_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#4+20> anchor=2 num=3 mask=0
+    Vault#8990
+      - BP_Vault_C.Items[1].Part.Inner:IntProperty@0=92100000 at=<#5+28> anchor=2 num=3 mask=0
+      - BP_Vault_C.Items[1].Part.Other:DoubleProperty@0=0000000000000000 at=<#5+20> anchor=2 num=3 mask=0)~~" },
+    { "threads.references",
+      R"~~(3 of 8991/8991 objects, 3 with ties, sparse delegates not read
+    Holder#100 BP_Holder_C.Objects[2]@48:ArrayProperty<ObjectProperty>
+    Holder#3100 BP_Holder_C.Objects[2]@48:ArrayProperty<ObjectProperty>
+    Holder#6100 BP_Holder_C.Objects[2]@48:ArrayProperty<ObjectProperty>)~~" },
+    { "threads.references.most",
+      R"~~(2 of 8991/8991 objects, 3 with ties, at the limit of 2
+    Holder#100 BP_Holder_C.Objects[2]@48:ArrayProperty<ObjectProperty>
+    Holder#3100 BP_Holder_C.Objects[2]@48:ArrayProperty<ObjectProperty>)~~" },
+    { "threads.snapshot",
+      R"~~(took 8991 of 8991
+    #20 BP_Vault_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+        Items[0]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Items[1]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=92100000
+        Items[2]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+    #2500 BP_Chest_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+        Items[0]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Items[1]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=92100000
+        Items[2]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+    #5000 BP_Vault_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+        Items[0]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Items[1]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=92100000
+        Items[2]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+    #7000 BP_Chest_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+        Items[0]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Items[1]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=92100000
+        Items[2]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+    #8990 BP_Vault_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=92100000
+        Items[0]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Items[1]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=92100000
+        Items[2]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000)~~" },
+    { "threads.value.many",
+      R"~~(found 10 in 9 objects of 5 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#2500 BP_Chest_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#2500 BP_Chest_C.List[2]:IntProperty@56 = 4242 at=<#2+8> num=3 anchor=2 stride=4
+    Vault#5000 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#5000 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#3+8> num=3 anchor=2 stride=4
+    Vault#7000 BP_Chest_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#7000 BP_Chest_C.List[2]:IntProperty@56 = 4242 at=<#4+8> num=3 anchor=2 stride=4
+    Vault#8990 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#8990 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#5+8> num=3 anchor=2 stride=4)~~" },
+    { "threads.value.most.many",
+      R"~~(found 5 in 9 objects of 5 classes, cut short
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#2500 BP_Chest_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#2500 BP_Chest_C.List[2]:IntProperty@56 = 4242 at=<#2+8> num=3 anchor=2 stride=4
+    Vault#5000 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0)~~" },
+    { "threads.value.most.one",
+      R"~~(found 5 in 8 objects of 4 classes, cut short
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#2500 BP_Chest_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#2500 BP_Chest_C.List[2]:IntProperty@56 = 4242 at=<#2+8> num=3 anchor=2 stride=4
+    Vault#5000 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0)~~" },
+    { "threads.value.newest.many",
+      R"~~(found 5 in 9 objects of 5 classes, cut short
+    Vault#8990 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#8990 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#5+8> num=3 anchor=2 stride=4
+    Vault#7000 BP_Chest_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#7000 BP_Chest_C.List[2]:IntProperty@56 = 4242 at=<#4+8> num=3 anchor=2 stride=4
+    Vault#5000 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0)~~" },
+    { "threads.value.newest.one",
+      R"~~(found 5 in 3 objects of 3 classes, cut short
+    Vault#8990 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#8990 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#5+8> num=3 anchor=2 stride=4
+    Vault#7000 BP_Chest_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#7000 BP_Chest_C.List[2]:IntProperty@56 = 4242 at=<#4+8> num=3 anchor=2 stride=4
+    Vault#5000 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0)~~" },
+    { "threads.value.one",
+      R"~~(found 10 in 9 objects of 5 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#2500 BP_Chest_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#2500 BP_Chest_C.List[2]:IntProperty@56 = 4242 at=<#2+8> num=3 anchor=2 stride=4
+    Vault#5000 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#5000 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#3+8> num=3 anchor=2 stride=4
+    Vault#7000 BP_Chest_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#7000 BP_Chest_C.List[2]:IntProperty@56 = 4242 at=<#4+8> num=3 anchor=2 stride=4
+    Vault#8990 BP_Vault_C.Direct:IntProperty@48 = 4242 at=<Vault+30> anchor=1 mask=0
+    Vault#8990 BP_Vault_C.List[2]:IntProperty@56 = 4242 at=<#5+8> num=3 anchor=2 stride=4)~~" },
     { "values.any.double",
       R"~~(found 12 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:DoubleProperty@48 = 42.25 at=<Vault+30> anchor=1 mask=0
