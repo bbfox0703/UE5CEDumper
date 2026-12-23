@@ -1031,6 +1031,22 @@ static std::initializer_list<uint8_t*> SomeObjects() {
     return s_list;
 }
 
+// How an array of each layout is taken once its counts are changed so: = as itself, - as none, or by which weaker reading.
+static const char* const kArraysTaken =
+    "as it is: = = = = = = = = = = = = =\n"
+    "4095 objects: - - - - - - - - - - - - -\n"
+    "4194304: = = = = = = = = = = = = =\n"
+    "4194305: - - - - - - - - - - - - -\n"
+    "full: [relaxed A/C no-chunk-check] [relaxed B no-chunk-check] - - = [relaxed D no-chunk-check] [relaxed E no-chunk-check] [relaxed F no-chunk-check] = - [relaxed E no-chunk-check] - -\n"
+    "full, chunks agree: = = = = = = = = = = = = =\n"
+    "more than the most: [relaxed A/C] [relaxed B] - - [relaxed D-Flat] [relaxed D] [relaxed E] [relaxed F] [relaxed Flat] - [relaxed E no-chunk-check] - -\n"
+    "too large a most: [relaxed A/C] [relaxed B] - - [relaxed D-Flat] [relaxed D] [relaxed E] [relaxed F] [relaxed Flat] - [relaxed E no-chunk-check] - -\n"
+    "far too large a most: - - - - - - - - - - - - -\n"
+    "no chunks: [relaxed A/C no-chunk-check] [relaxed B no-chunk-check] - - = [relaxed D no-chunk-check] [relaxed E no-chunk-check] [relaxed F no-chunk-check] = - [relaxed E no-chunk-check] - -\n"
+    "no most chunks: [relaxed A/C no-chunk-check] [relaxed B no-chunk-check] - - = [relaxed D no-chunk-check] [relaxed E no-chunk-check] [relaxed F no-chunk-check] = - [relaxed E no-chunk-check] - -\n"
+    "more chunks than the most: [relaxed A/C no-chunk-check] [relaxed B no-chunk-check] - - = [relaxed D no-chunk-check] [relaxed E no-chunk-check] [relaxed F no-chunk-check] = - [relaxed E no-chunk-check] - -\n"
+    "a part of a chunk: = = = = = = = = = = = - -\n";
+
 static void FindObjects() {
     blk("FINDOBJECTS - by pattern, or by what a slot of the data section points to; and where later pointers may be");
     Wipe();
@@ -1108,6 +1124,276 @@ static void FindObjects() {
         check("FINDOBJECTS.11 none: nothing is held to the last one", Genau::FindGObjects(nullptr) == 0 && Genau::s_moduleAnchor == 0
               && !strcmp(Genau::s_gobjectsMethod, "not_found") && Said("ERROR FindGObjects: All patterns and fallback scan failed") == 1, Hex(Genau::s_moduleAnchor));
     }
+    Wipe();
+}
+
+// ── which address is an object array ────────────────────────────────────────────────────────────────────────────
+
+// Where each build keeps the five members, from the address a pattern gives; -1: no chunks, the pointer is the items.
+struct Geometry { const char* name; int objects, most, count, mostChunks, chunks; };
+constexpr Geometry kGeometries[] = {
+    { "Default", 0x00, 0x10, 0x14, 0x18, 0x1C },
+    { "Back4Blood", 0x10, 0x00, 0x04, 0x08, 0x0C },
+    { "Multiversus", 0x18, 0x10, 0x00, 0x14, 0x20 },
+    { "MindsEye", 0x18, 0x00, 0x14, 0x10, 0x04 },
+    { "Flat-Base", 0x10, 0x18, 0x1C, -1, -1 },
+    { "UE4-Extended", 0x10, 0x18, 0x1C, 0x20, 0x24 },
+    { "UE5-Extended", 0x10, 0x20, 0x24, 0x28, 0x2C },
+    { "UE5.8", 0x00, 0x0C, 0x08, 0x14, 0x10 },
+    { "Flat", 0x00, 0x08, 0x0C, -1, -1 },
+    { "MindsEye-Extended", 0x28, 0x10, 0x24, 0x20, 0x14 },
+    { "UE5.7-Mistfall", 0x10, 0x20, 0x24, 0x04, 0x08 },
+    { "PBZ", 0x08, 0x14, 0x10, 0x00, 0x04 },
+    { "PBZ-Base", 0x18, 0x24, 0x20, 0x10, 0x14 },
+};
+struct Counts { int32_t count = 0x1000, most = 0x20000, chunks = 1, mostChunks = 2; };
+static uint8_t* ItemsOf(const std::vector<uint8_t*>& objs, int stride = 24, int at = 0) {
+    uint8_t* const items = Heap(0x1000);
+    for (size_t i = 0; i < objs.size(); ++i) Ptr(items + i * static_cast<size_t>(stride) + at, Addr(objs[i]));
+    return items;
+}
+static uint8_t* TableOf(uint8_t* items) { uint8_t* const t = Heap(0x40); Ptr(t, Addr(items)); return t; }
+static uint8_t* ArrayAs(const Geometry& g, const Counts& n, uint8_t* objects) {
+    uint8_t* const a = Heap(0x80);
+    Ptr(a + g.objects, Addr(objects));
+    I32(a + g.most, n.most);
+    I32(a + g.count, n.count);
+    if (g.chunks >= 0) { I32(a + g.mostChunks, n.mostChunks); I32(a + g.chunks, n.chunks); }
+    return a;
+}
+// What an address was taken for: the layout's name, one of the relaxed ones, or "-".
+static std::string TakenFor(uint8_t* a) {
+    g_log.clear();
+    if (!Genau::ValidateGObjects(Addr(a))) return "-";
+    for (const std::string& l : g_log) {
+        const size_t at = l.find("Valid at 0x");
+        if (at == std::string::npos) continue;
+        const size_t from = l.find('(', at) + 1;
+        std::string s = l.substr(from, l.find(", Num", from) - from);
+        return s.rfind("preset ", 0) == 0 ? s.substr(7) : s;
+    }
+    return "?";
+}
+
+static void Arrays() {
+    blk("ARRAYS - which address is an object array, and laid out how");
+    const std::vector<uint8_t*> objs(SomeObjects());
+    uint8_t* const items = ItemsOf(objs);
+    struct Change { const char* name; std::function<void(Counts&)> make; };
+    const Change changes[] = {
+        { "as it is", [](Counts&) {} },
+        { "4095 objects", [](Counts& n) { n.count = 0xFFF; } },
+        { "4194304", [](Counts& n) { n.count = 0x400000; n.most = 0x2000000; n.mostChunks = 0x200; n.chunks = 0x41; } },
+        { "4194305", [](Counts& n) { n.count = 0x400001; n.most = 0x2000000; n.mostChunks = 0x200; n.chunks = 0x41; } },
+        { "full", [](Counts& n) { n.count = 0x10000; n.most = 0x10000; n.mostChunks = 1; n.chunks = 2; } },
+        { "full, chunks agree", [](Counts& n) { n.count = 0x1FFFF; n.most = 0x20000; n.chunks = 2; } },
+        { "more than the most", [](Counts& n) { n.count = 0x20001; n.most = 0x20000; n.chunks = 2; } },
+        { "too large a most", [](Counts& n) { n.most = 0x2010000; n.mostChunks = 0x201; } },
+        { "far too large a most", [](Counts& n) { n.most = 0x4000001; n.mostChunks = 0x400; } },
+        { "no chunks", [](Counts& n) { n.chunks = 0; } },
+        { "no most chunks", [](Counts& n) { n.mostChunks = 0; n.chunks = 0; } },
+        { "more chunks than the most", [](Counts& n) { n.chunks = 3; } },
+        { "a part of a chunk", [](Counts& n) { n.most = 0x20001; } },
+    };
+    std::string got;
+    for (const Change& c : changes) {
+        got += std::string(c.name) + ":";
+        for (const Geometry& g : kGeometries) {
+            Counts n;
+            c.make(n);
+            const std::string t = TakenFor(ArrayAs(g, n, g.chunks < 0 ? items : TableOf(items)));
+            got += " " + (t == g.name ? std::string("=") : t == "-" ? t : "[" + t + "]");
+        }
+        got += "\n";
+    }
+    check("ARRAYS.01 every layout, and what is no count", got == kArraysTaken, "\n" + got);
+
+    // The items: at least two of the first twenty are objects, whose classes lead to one that is its own.
+    const Geometry& stock = kGeometries[6];
+    const auto taken = [&](uint8_t* it) { return TakenFor(ArrayAs(stock, {}, TableOf(it))) == stock.name; };
+    uint8_t* const o = objs[1];
+    const auto slots = [&](std::initializer_list<int> at, int stride = 24) {
+        uint8_t* const it = Heap(0x1000);
+        for (int i : at) Ptr(it + i * stride, Addr(o));
+        return it;
+    };
+    check("ARRAYS.02 two objects are enough, one is not", taken(slots({ 0, 1 })) && !taken(slots({ 0 })) && !taken(slots({})));
+    check("ARRAYS.03 within the first twenty", taken(slots({ 18, 19 })) && !taken(slots({ 19, 20 })));
+    check("ARRAYS.04 items of 16, 20 and 24 bytes, and of no other size", taken(slots({ 1, 2 }, 16)) && taken(slots({ 1, 2 }, 20)) && !taken(slots({ 1, 3 }, 28)));
+    uint8_t* it = slots({ 0, 2 });
+    I32(it + 24, 0x1234);
+    check("ARRAYS.05 a number between them is no object", taken(it));
+    Ptr(it + 48, 0x7FFE12340000ull);
+    check("ARRAYS.06 one that cannot be read does not count", !taken(it));
+    const auto depth = [&](int classes) {   // an object under so many classes, the last its own
+        uint8_t* c = MetaClass();
+        for (int i = 1; i < classes; ++i) c = Obj(c, "Class");
+        uint8_t* const it2 = Heap(0x1000);
+        Ptr(it2, Addr(Obj(c, "Deep")));
+        Ptr(it2 + 24, Addr(Obj(c, "Deep")));
+        return it2;
+    };
+    check("ARRAYS.07 sixteen classes up at most", taken(depth(1)) && taken(depth(16)) && !taken(depth(17)));
+
+    // Where the pointers lead: the table of chunks may be in the image, the items are on the heap.
+    Wipe();
+    Ptr(g_data + 0x100, Addr(items));
+    check("ARRAYS.08 the table in the image", TakenFor(ArrayAs(stock, {}, g_data + 0x100)) == stock.name);
+    memcpy(g_data + 0x200, items, 0x100);
+    check("ARRAYS.09 the items in the image", TakenFor(ArrayAs(stock, {}, TableOf(g_data + 0x200))) == "-"
+          && TakenFor(ArrayAs(kGeometries[8], {}, g_data + 0x200)) == "-" && TakenFor(ArrayAs(kGeometries[8], {}, items)) == "Flat");
+    uint8_t* const later = slots({ 1, 2 });   // its first slot is empty, as a table whose first chunk is not there would be
+    check("ARRAYS.10 an empty first pointer: these are the items themselves", TakenFor(ArrayAs(stock, {}, later)) == stock.name);
+    memcpy(g_data + 0x300, later, 0x100);
+    check("ARRAYS.11 ... not in the image", TakenFor(ArrayAs(stock, {}, g_data + 0x300)) == "-");
+    const uintptr_t image = Macht::GetModuleBase(nullptr), end = image + Macht::GetModuleSize(nullptr);
+    check("ARRAYS.12 what is the image", Genau::LooksLikeDataPtr(image - 1) && !Genau::LooksLikeDataPtr(image) && !Genau::LooksLikeDataPtr(end - 1) && Genau::LooksLikeDataPtr(end)
+          && !Genau::LooksLikeDataPtr(0x1234) && !Genau::LooksLikeDataPtr(0));
+
+    // Read 0x10 early, a 5.8 array looks like a 4.x one with more objects than its most.
+    const auto early = [&](const Counts& n) { uint8_t* const a = Heap(0x90); uint8_t* const b = ArrayAs(kGeometries[7], n, TableOf(items)); memcpy(a + 0x10, b, 0x60); return TakenFor(a); };
+    check("ARRAYS.13 not taken 0x10 early", early({}) == "-", early({}));
+    check("ARRAYS.14 with a most that is no whole chunks it cannot be told", early({ 0x1000, 0x1FFFF, 1, 2 }) == "relaxed D no-chunk-check", early({ 0x1000, 0x1FFFF, 1, 2 }));
+
+    // A licensee's object with eight bytes more ahead of its class: refused, and the first such array is remembered.
+    uint8_t* const cls = Heap(0x100);
+    Ptr(cls + 0x18, Addr(cls));
+    uint8_t* const moved = Heap(0x100);
+    Ptr(moved + 0x18, Addr(cls));
+    uint8_t* const first = ArrayAs(stock, {}, TableOf(ItemsOf({ moved, moved })));
+    uint8_t* const other = ArrayAs(stock, {}, TableOf(ItemsOf({ moved, moved })));
+    Genau::ResetShiftedUObjectHead();
+    check("ARRAYS.15 a shifted head is refused, and noted", TakenFor(first) == "-" && Genau::ShiftedUObjectHeadSeenAt() == Addr(first) && Said("licensee-shifted UObjectBase") == 1);
+    check("ARRAYS.16 once", TakenFor(other) == "-" && Genau::ShiftedUObjectHeadSeenAt() == Addr(first) && Said("licensee-shifted UObjectBase") == 0);
+    Genau::ResetShiftedUObjectHead();
+    check("ARRAYS.17 a stock one is not", TakenFor(ArrayAs(stock, {}, TableOf(items))) == stock.name && Genau::ShiftedUObjectHeadSeenAt() == 0);
+    check("ARRAYS.18 nothing", TakenFor(nullptr) == "-" && TakenFor(Heap(0x80)) == "-");
+    Wipe();
+}
+
+// An array kept in the image itself, which no pattern finds: known by its objects' names.
+static void StaticArrays() {
+    blk("STATIC - an object array in the image's own data, found by what its objects are called");
+    const auto clean = [](const char* s) { return Genau::IsCleanAsciiName(s); };
+    check("STATIC.01 names", clean("Class") && clean("/Script/CoreUObject") && clean("a") && clean("z") && clean("A") && clean("Z") && clean("0") && clean("9") && clean(" ~x")
+          && clean(std::string(128, 'x').c_str()));
+    check("STATIC.02 what is no name", !clean("") && !clean("None") && !clean(std::string(129, 'x').c_str()) && !clean("a\x1F") && !clean("a\x7F") && !clean("a\xC3")
+          && !clean("/") && !clean(":") && !clean("@") && !clean("[") && !clean("`") && !clean("{"));
+
+    ReadNames();
+    std::vector<uint8_t*> named, all;
+    for (int i = 0; i < 64; ++i) named.push_back(Obj(MetaClass(), ("Thing" + std::to_string(i)).c_str()));
+    uint8_t* const unnamed = Obj(MetaClass(), "None");
+    constexpr Geometry kStatic[] = {
+        { "5.0", 0x10, 0x20, 0x24, 0x28, 0x2C }, { "5.8", 0x00, 0x0C, 0x08, 0x14, 0x10 }, { "PBZ", 0x18, 0x24, 0x20, 0x10, 0x14 },
+    };
+    struct Seen { int score = 0, stride = -1, at = -1; bool ue58 = false, licensee = false; };
+    const auto score = [](uint8_t* a) {
+        Seen s;
+        s.score = Genau::ScoreGObjectsStaticBase(Addr(a), &s.stride, &s.at, &s.ue58, &s.licensee);
+        return s;
+    };
+    for (const Geometry& g : kStatic)
+        for (int at : { 0, 8 })
+            for (int stride : { 0x10, 0x14, 0x18, 0x20, 0x28 }) {
+                if (at + 8 > stride) continue;
+                const Seen s = score(ArrayAs(g, {}, TableOf(ItemsOf(named, stride, at))));
+                check(std::string("STATIC.03 ") + g.name + " items of " + std::to_string(stride) + ", the object at " + std::to_string(at),
+                      s.score == 64 && s.stride == stride && s.at == at && s.ue58 == (&g == &kStatic[1]) && s.licensee == (&g == &kStatic[2]),
+                      std::to_string(s.score) + " " + std::to_string(s.stride) + "+" + std::to_string(s.at) + (s.ue58 ? " 5.8" : "") + (s.licensee ? " licensee" : ""));
+            }
+    check("STATIC.04 how it was laid out need not be asked", Genau::ScoreGObjectsStaticBase(Addr(ArrayAs(kStatic[0], {}, TableOf(ItemsOf(named)))), nullptr) == 64);
+
+    // The counts must fit each other.
+    const auto counts = [&](const Geometry& g, int32_t count, int32_t most, int32_t chunks, int32_t mostChunks) {
+        return score(ArrayAs(g, { count, most, chunks, mostChunks }, TableOf(ItemsOf(named)))).score;
+    };
+    check("STATIC.05 sixteen objects or more", counts(kStatic[0], 16, 0x10000, 1, 1) == 16 && counts(kStatic[0], 15, 0x10000, 1, 1) == 0);
+    check("STATIC.06 full", counts(kStatic[0], 0x10000, 0x10000, 1, 1) == 64 && counts(kStatic[0], 0x10001, 0x10000, 2, 2) == 0);
+    check("STATIC.07 what is no count", counts(kStatic[0], Grimoire::SANITY_MAX_UOBJECTS, 0x7FFFFFFF, 0x7FFF, 0x7FFF) == 64
+          && counts(kStatic[0], Grimoire::SANITY_MAX_UOBJECTS + 1, 0x7FFFFFFF, 0x7FFF, 0x7FFF) == 0);
+    check("STATIC.08 chunks", counts(kStatic[0], 100, 0x20000, 0, 2) == 0 && counts(kStatic[0], 100, 0x20000, 2, 2) == 64 && counts(kStatic[0], 100, 0x20000, 3, 2) == 0
+          && counts(kStatic[0], 0x10001, 0x20000, 1, 2) == 0);
+    check("STATIC.09 a game's own layout: whole chunks", counts(kStatic[2], 100, 0x20000, 1, 2) == 64 && counts(kStatic[2], 100, 0x20001, 1, 2) == 0 && counts(kStatic[2], 100, 0x20000, 2, 2) == 0
+          && counts(kStatic[2], 0x10000, 0x20000, 1, 2) == 0);
+
+    // Of the first 64: eight objects at least, six of them named, and half of all.
+    const auto mix = [&](int good, int bad) {
+        all.assign(named.begin(), named.begin() + good);
+        all.insert(all.end(), static_cast<size_t>(bad), unnamed);
+        return score(ArrayAs(kStatic[0], {}, TableOf(ItemsOf(all)))).score;
+    };
+    check("STATIC.10 enough of them named", mix(8, 0) == 8 && mix(7, 0) == 0 && mix(6, 2) == 6 && mix(5, 3) == 0 && mix(10, 10) == 10 && mix(10, 11) == 0,
+          std::to_string(mix(8, 0)) + " " + std::to_string(mix(7, 0)) + " " + std::to_string(mix(6, 2)) + " " + std::to_string(mix(5, 3)) + " " + std::to_string(mix(10, 10)) + " " + std::to_string(mix(10, 11)));
+    Wipe();
+    memcpy(g_data + 0x100, ItemsOf(named), 0x600);
+    Ptr(g_data + 0x80, Addr(ItemsOf(named)));
+    check("STATIC.11 neither the table nor the items in the image", score(ArrayAs(kStatic[0], {}, g_data + 0x80)).score == 0 && score(ArrayAs(kStatic[0], {}, TableOf(g_data + 0x100))).score == 0);
+    check("STATIC.12 no address", score(nullptr).score == 0 && score(nullptr).stride == 0 && score(nullptr).at == 0);
+
+    // The whole search: from a member of the array that the code refers to. This program's own code is searched too, so
+    // the place is not one it names.
+    static volatile size_t s_here = 0xA00;
+    const size_t here = s_here;
+    const auto plant = [&](size_t at, const Geometry& g, const std::vector<uint8_t*>& objs, int stride, int off) {
+        memcpy(g_data + at, ArrayAs(g, {}, TableOf(ItemsOf(objs, stride, off))), 0x60);
+    };
+    struct Found { uintptr_t at; int stride, off; bool cancelled, ue58, licensee; };
+    const auto search = [] {
+        Found f{ 0, -1, -1, false, true, true };
+        g_log.clear();
+        f.at = Genau::FindGObjectsStaticStruct(&f.stride, &f.cancelled, &f.off, &f.ue58, &f.licensee);
+        return f;
+    };
+    Wipe();
+    Found f = search();
+    check("STATIC.13 none", !f.at && f.stride == 0 && f.off == 0 && !f.ue58 && !f.licensee && !f.cancelled && Said("no static FUObjectArray found") == 1, Hex(f.at));
+    // The window is from 0x58 below what is referred to, to 0x10 above.
+    for (int ref : { 0x60, 0x58, 0x10, 0, -0x10, -0x18 }) {
+        Wipe();
+        plant(here, kStatic[0], named, 24, 0);
+        LeaTo(0x40, Addr(g_data + here + ref));
+        f = search();
+        const bool in = ref <= 0x58 && ref >= -0x10;
+        check("STATIC.14 referred to at " + std::to_string(ref), in ? f.at == Addr(g_data + here) && f.stride == 24 && f.off == 0 && !f.ue58 && !f.licensee && Said("UE5.0-5.7 array") == 1 : !f.at, Hex(f.at));
+    }
+    for (int k : { 1, 2 }) {
+        Wipe();
+        plant(here, kStatic[k], named, 24, 8);
+        LeaTo(0x40, Addr(g_data + here));
+        f = search();
+        check(std::string("STATIC.15 ") + kStatic[k].name, f.at == Addr(g_data + here) && f.stride == 24 && f.off == 8 && f.ue58 == (k == 1) && f.licensee == (k == 2) && Said(k == 1 ? "UE5.8 array" : "licensee array") == 1, Hex(f.at));
+    }
+    check("STATIC.16 only where it is", Genau::FindGObjectsStaticStruct(nullptr, nullptr, nullptr, nullptr, nullptr) == Addr(g_data + here));
+    // A mov and a lea, with either prefix, and nothing else.
+    struct Code { int b0, b1, b2; bool refers; };
+    for (const Code& c : { Code{ 0x48, 0x8B, 0x0D, true }, { 0x4C, 0x8D, 0x05, true }, { 0x49, 0x8D, 0x0D, false }, { 0x48, 0x89, 0x0D, false }, { 0x48, 0x8D, 0x4D, false }, { 0x48, 0x8D, 0x0C, false } }) {
+        std::memset(g_code, 0xCC, sizeof kCode);
+        Put(g_code + 0x40, { c.b0, c.b1, c.b2 });
+        I32(g_code + 0x43, static_cast<int32_t>(static_cast<int64_t>(Addr(g_data + here)) - static_cast<int64_t>(Addr(g_code + 0x47))));
+        check("STATIC.17 " + Hex(static_cast<uintptr_t>(c.b0 << 16 | c.b1 << 8 | c.b2)), (search().at == Addr(g_data + here)) == c.refers);
+    }
+    // The one with the most named objects; the first with 32 ends the search; a stock layout takes a tie.
+    const std::vector<uint8_t*> ten(named.begin(), named.begin() + 10), twenty(named.begin(), named.begin() + 20), many(named.begin(), named.begin() + 32), few(named.begin(), named.begin() + 31);
+    const auto two = [&](const Geometry& ga, const std::vector<uint8_t*>& a, const Geometry& gb, const std::vector<uint8_t*>& b) {
+        Wipe();
+        plant(0x400, ga, a, 24, 0);
+        plant(here, gb, b, 24, 0);
+        LeaTo(0x40, Addr(g_data + here));
+        LeaTo(0x80, Addr(g_data + 0x400));
+        LeaTo(0xC0, Addr(g_data + 0x400));
+        f = search();
+        return f.at == Addr(g_data + 0x400) ? 1 : f.at == Addr(g_data + here) ? 2 : 0;
+    };
+    check("STATIC.18 the fuller one", two(kStatic[0], ten, kStatic[0], twenty) == 2 && two(kStatic[0], twenty, kStatic[0], ten) == 1);
+    check("STATIC.19 the first of two alike", two(kStatic[0], ten, kStatic[0], ten) == 1);
+    check("STATIC.20 32 named objects end the search", two(kStatic[0], many, kStatic[0], named) == 1 && two(kStatic[0], few, kStatic[0], named) == 2);
+    check("STATIC.21 a stock layout takes a tie from a game's own", two(kStatic[2], ten, kStatic[0], ten) == 2 && !f.licensee && two(kStatic[0], ten, kStatic[2], ten) == 1
+          && two(kStatic[2], ten, kStatic[2], ten) == 1 && f.licensee);
+    Tot::RequestPerCommand();
+    f = search();
+    check("STATIC.22 cancelled", !f.at && f.cancelled && Genau::FindGObjectsStaticStruct(nullptr, nullptr, nullptr, nullptr, nullptr) == 0);
+    Tot::ResetPerCommand();
     Wipe();
 }
 
@@ -1936,7 +2222,7 @@ int main(int argc, char** argv) {
     static const Block kBlocks[] = {
         { "rows", Rows }, { "sections", Sections }, { "order", Order }, { "hints", Hints }, { "cap", Cap }, { "throttle", Throttle }, { "modules", Modules },
         { "exports", Exports }, { "reports", Reports }, { "host", Host }, { "names", Names }, { "findnames", FindNames },
-        { "encrypted", Encrypted }, { "findobjects", FindObjects }, { "worlds", Worlds }, { "properties", PropertyLookup },
+        { "encrypted", Encrypted }, { "findobjects", FindObjects }, { "arrays", Arrays }, { "static", StaticArrays }, { "worlds", Worlds }, { "properties", PropertyLookup },
         { "engine", Engine }, { "sparse", Sparse }, { "version", Version }, { "everything", Everything }, { "published", Published },
         { "layouts", Layouts }, { "noguid", NoGuid }, { "kept", KeptDefaults }, { "byvector", ByVector },
     };
