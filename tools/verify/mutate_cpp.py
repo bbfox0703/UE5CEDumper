@@ -144,7 +144,7 @@ def clauses(b: str, lo: int, hi: int) -> list[tuple[int, int]]:
 class Sites:
     """The places to change, and the changed text."""
 
-    def __init__(self, text: str, lines: tuple[int, int]) -> None:
+    def __init__(self, text: str, lines: list[tuple[int, int]]) -> None:
         self.text, self.b = text, blank(text)
         self.edits: list[tuple[int, int, str]] = []       # insertions: position, order, text
         self.mutants: dict[int, tuple[int, str]] = {}     # id -> line, what
@@ -164,7 +164,7 @@ class Sites:
 
     def wanted(self, pos: int, without: set[int]) -> bool:
         n = self.line(pos)
-        return self.lines[0] <= n <= self.lines[1] and n not in self.skip and n not in without
+        return any(lo <= n <= hi for lo, hi in self.lines) and n not in self.skip and n not in without
 
     def spans(self, lo: int, hi: int, without: set[int]) -> bool:
         return any(n in without for n in range(self.line(lo), self.line(hi) + 1))
@@ -285,8 +285,9 @@ class Round:
         self.compile = self._compile_command(out)
         self.exe = self.dir / (a.target + ".exe")
         text = (ROOT / "dll/src" / a.source).read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
-        lo, hi = (int(x or d) for x, d in zip((a.lines + "-").split("-")[:2], (1, 10**9))) if a.lines else (1, 10**9)
-        self.sites = Sites(text, (lo, hi))
+        ranges = [tuple(int(x or d) for x, d in zip((r + "-").split("-")[:2], (1, 10**9)))
+                  for r in a.lines.split(",")] if a.lines else [(1, 10**9)]
+        self.sites = Sites(text, ranges)
 
     def _compile_command(self, out: list[str]) -> str:
         def of(name: str) -> str | None:
@@ -385,7 +386,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("source", help="a file of dll/src")
     ap.add_argument("target", help="its test executable's CMake target")
-    ap.add_argument("--lines", default="", help="only mutants on these lines, e.g. 100-250")
+    ap.add_argument("--lines", default="", help="only mutants on these lines, e.g. 100-250 or 100-250,900-920")
     ap.add_argument("--workers", type=int, default=max(2, (os.cpu_count() or 4) // 3))
     ap.add_argument("--blocks", default="", help="only these test blocks, comma separated")
     ap.add_argument("--again", default="", help="only the mutants this output of an earlier round, of the same source, "
