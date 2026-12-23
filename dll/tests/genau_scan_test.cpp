@@ -150,6 +150,19 @@ static uint8_t* Heap(size_t size) {
     return p;
 }
 
+// A list of objects as a game never leaves one: this program's own freed memory is searched too, and a list of named
+// objects in it looks like an object array.
+template <typename T> struct InHeap {
+    using value_type = T;
+    InHeap() = default;
+    template <typename U> InHeap(const InHeap<U>&) {}
+    T* allocate(size_t n) { return reinterpret_cast<T*>(Heap(n * sizeof(T) + 16)); }
+    void deallocate(T* p, size_t n) { std::memset(static_cast<void*>(p), 0, n * sizeof(T)); }
+    template <typename U> bool operator==(const InHeap<U>&) const { return true; }
+    template <typename U> bool operator!=(const InHeap<U>&) const { return false; }
+};
+using ObjList = std::vector<uint8_t*, InHeap<uint8_t*>>;
+
 // A pattern as the bytes it matches: a free nibble is 0.
 static std::vector<uint8_t> BytesOf(const char* pattern) {
     Macht::ParsedPattern p;
@@ -1147,7 +1160,7 @@ constexpr Geometry kGeometries[] = {
     { "PBZ-Base", 0x18, 0x24, 0x20, 0x10, 0x14 },
 };
 struct Counts { int32_t count = 0x1000, most = 0x20000, chunks = 1, mostChunks = 2; };
-static uint8_t* ItemsOf(const std::vector<uint8_t*>& objs, int stride = 24, int at = 0) {
+static uint8_t* ItemsOf(const ObjList& objs, int stride = 24, int at = 0) {
     uint8_t* const items = Heap(0x1000);
     for (size_t i = 0; i < objs.size(); ++i) Ptr(items + i * static_cast<size_t>(stride) + at, Addr(objs[i]));
     return items;
@@ -1177,7 +1190,7 @@ static std::string TakenFor(uint8_t* a) {
 
 static void Arrays() {
     blk("ARRAYS - which address is an object array, and laid out how");
-    const std::vector<uint8_t*> objs(SomeObjects());
+    const ObjList objs(SomeObjects());
     uint8_t* const items = ItemsOf(objs);
     struct Change { const char* name; std::function<void(Counts&)> make; };
     const Change changes[] = {
@@ -1281,7 +1294,7 @@ static void StaticArrays() {
           && !clean("/") && !clean(":") && !clean("@") && !clean("[") && !clean("`") && !clean("{"));
 
     ReadNames();
-    std::vector<uint8_t*> named, all;
+    ObjList named, all;
     for (int i = 0; i < 64; ++i) named.push_back(Obj(MetaClass(), ("Thing" + std::to_string(i)).c_str()));
     uint8_t* const unnamed = Obj(MetaClass(), "None");
     constexpr Geometry kStatic[] = {
@@ -1335,7 +1348,7 @@ static void StaticArrays() {
     // the place is not one it names.
     static volatile size_t s_here = 0xA00;
     const size_t here = s_here;
-    const auto plant = [&](size_t at, const Geometry& g, const std::vector<uint8_t*>& objs, int stride, int off) {
+    const auto plant = [&](size_t at, const Geometry& g, const ObjList& objs, int stride, int off) {
         memcpy(g_data + at, ArrayAs(g, {}, TableOf(ItemsOf(objs, stride, off))), 0x60);
     };
     struct Found { uintptr_t at; int stride, off; bool cancelled, ue58, licensee; };
@@ -1374,8 +1387,8 @@ static void StaticArrays() {
         check("STATIC.17 " + Hex(static_cast<uintptr_t>(c.b0 << 16 | c.b1 << 8 | c.b2)), (search().at == Addr(g_data + here)) == c.refers);
     }
     // The one with the most named objects; the first with 32 ends the search; a stock layout takes a tie.
-    const std::vector<uint8_t*> ten(named.begin(), named.begin() + 10), twenty(named.begin(), named.begin() + 20), many(named.begin(), named.begin() + 32), few(named.begin(), named.begin() + 31);
-    const auto two = [&](const Geometry& ga, const std::vector<uint8_t*>& a, const Geometry& gb, const std::vector<uint8_t*>& b) {
+    const ObjList ten(named.begin(), named.begin() + 10), twenty(named.begin(), named.begin() + 20), many(named.begin(), named.begin() + 32), few(named.begin(), named.begin() + 31);
+    const auto two = [&](const Geometry& ga, const ObjList& a, const Geometry& gb, const ObjList& b) {
         Wipe();
         plant(0x400, ga, a, 24, 0);
         plant(here, gb, b, 24, 0);
@@ -2116,6 +2129,27 @@ static void Layouts() {
 }
 
 // A probe that finds nothing keeps the version's own number, and the run names every one it kept.
+// The upper half of a pointer is a small number, and may be the number of a name: of the very name looked for.
+static void PointerThatNames() {
+    blk("POINTER - half of a pointer that happens to be a name's number is not where the name is");
+    for (const Layout* l : { &k425, &k503, &k508 })
+        for (const char* owner : { "Guid", "Vector" }) {
+            FreshOffsets();
+            EngineOf e(*l, !strcmp(owner, "Guid"));
+            if (!e.guid) e.Owner("Vector", "ScriptStruct", { { "X", "FloatProperty", 0, 4 }, { "Y", "FloatProperty", 4, 4 }, { "Z", "FloatProperty", 8, 4 } }, 12);
+            const std::vector<uint8_t*>& fields = e.chain[owner];
+            uint8_t* there = nullptr;
+            for (uintptr_t low = 0x10000; !there && low < 0x4000000; low += 0x10000)
+                there = static_cast<uint8_t*>(VirtualAlloc(reinterpret_cast<void*>(static_cast<uintptr_t>(NameOf(e.guid ? "B" : "Y")) << 32 | low), 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+            if (!there) { printf("fixture: no memory there\n"); exit(2); }
+            memcpy(there, fields[1], 0x100);
+            Ptr(fields[0] + l->next, Addr(there));
+            const bool ok = e.Validate(l->version);
+            check(std::string("POINTER ") + l->name + ", by " + owner, ok && Found() == Wanted(*l), Found() + "\n        want " + Wanted(*l));
+        }
+    FreshOffsets();
+}
+
 static void KeptDefaults() {
     blk("KEPT - what could not be measured is named, and is the version's own");
     struct Harm { const char* name; const char* why; std::function<void(EngineOf&)> harm; };
@@ -2224,7 +2258,7 @@ int main(int argc, char** argv) {
         { "exports", Exports }, { "reports", Reports }, { "host", Host }, { "names", Names }, { "findnames", FindNames },
         { "encrypted", Encrypted }, { "findobjects", FindObjects }, { "arrays", Arrays }, { "static", StaticArrays }, { "worlds", Worlds }, { "properties", PropertyLookup },
         { "engine", Engine }, { "sparse", Sparse }, { "version", Version }, { "everything", Everything }, { "published", Published },
-        { "layouts", Layouts }, { "noguid", NoGuid }, { "kept", KeptDefaults }, { "byvector", ByVector },
+        { "layouts", Layouts }, { "noguid", NoGuid }, { "pointer", PointerThatNames }, { "kept", KeptDefaults }, { "byvector", ByVector },
     };
     const std::string want = argc > 1 ? argv[1] : "";
     for (const Block& b : kBlocks)
