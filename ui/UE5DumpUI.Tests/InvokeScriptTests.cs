@@ -2833,7 +2833,7 @@ public class InvokeScriptTests
     // [MH-PRERESERVE-PROXY] The MinHook glue. Stark's -- the install, the held block, the header read, the window walk --
     // is stark_dispatch_test's HOOK blocks, with real hooks, and when each flavour's start takes the held block is
     // heiter_entry_test's INJ and PRX blocks. Frieren.cpp's, its budget and what it logs, is
-    // frieren_export_test's HOOK. What these read is Grausam.cpp and rules over every MinHook call site in dll/src, which a behaviour test of one
+    // frieren_export_test's HOOK, and Grausam.cpp's is grausam_window_test's. What these read is rules over every MinHook call site in dll/src, which a behaviour test of one
     // file cannot hold; the rules the glue calls are dll_helpers_test's (Test_Lager_*).
     private static string MinHookGlue(string file) => string.Join('\n', DllSource(file).Split('\n').Select(l =>
     {
@@ -2890,8 +2890,8 @@ public class InvokeScriptTests
         // after gets MH_ERROR_ALREADY_INITIALIZED, which is SUCCESS. Since the holder initialises MinHook at proxy
         // process start (or ~1 s after injection), Grausam is practically always the second caller, so treating
         // ALREADY_INITIALIZED as a failure would break Foreground Lock on every enable. Stark's acceptance is
-        // stark_dispatch_test's HOOK HOLD; this is the rule over every call site, Grausam.cpp's included, which no target
-        // compiles: each must OR it in beside MH_OK.
+        // stark_dispatch_test's HOOK HOLD; Grausam's is grausam_window_test's TAKEN; this is the rule over every call
+        // site, one added later included: each must OR it in beside MH_OK.
         var files = new List<string>();
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
@@ -2960,7 +2960,7 @@ public class InvokeScriptTests
         // or misbehaves in the hooked function with nothing logged (docs/vendor-pin-reviews.md § minhook). Falsch's
         // VetHookTarget replays the build against Zydis first, and a hook it calls Unsafe is not created. The holder
         // is exempt because it is never enabled, so its trampoline never runs (stark_dispatch_test's HOOK HOLD). A rule
-        // over every MinHook call site, Grausam.cpp's included, which no target compiles: every other MH_CreateHook*
+        // over every MinHook call site, one added later included: every other MH_CreateHook*
         // call, in any dll/src file, must be preceded in the same function by a vet of the same target, and the vet's
         // verdict must stop the create.
         static string Lexed(string glue)
@@ -3012,12 +3012,6 @@ public class InvokeScriptTests
         }
         Assert.Equal(1, holders);
         Assert.True(vetted >= 4, "expected ProcessEvent's and Grausam's three hooks to be vetted -- found " + vetted);
-        // Grausam's helper must say no exactly when Falsch does.
-        var vetFor = MinHookGlueBody(Lexed(MinHookGlue("Grausam.cpp")), "bool VetForHook(FARPROC p, const char* name) {");
-        Assert.Contains("= Falsch::VetHookTarget(reinterpret_cast<uintptr_t>(p));", vetFor, StringComparison.Ordinal);
-        int pass = vetFor.IndexOf("if (r.verdict != Falsch::Verdict::Unsafe) return true;", StringComparison.Ordinal);
-        Assert.True(pass >= 0 && vetFor.IndexOf("return false;", pass, StringComparison.Ordinal) > pass,
-            "VetForHook must return true for every verdict but Unsafe, and false for Unsafe");
     }
 
     [Fact]
