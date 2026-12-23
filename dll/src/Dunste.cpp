@@ -254,9 +254,23 @@ bool FindFuncByName(uintptr_t classAddr, const char* name, FunctionInfo& out) {
 }
 
 // ---- resolution chain (local pawn → CMC → PC; same shape as Laufen) ----
-// allowScan gates the expensive instance-scan fallback: the one-shot
-// enable path passes true; the ~60 Hz worker passes false (the pointer walk is
+// allowScan gates the expensive instance-scan fallback: a one-shot
+// path passes true; the ~60 Hz worker passes false (the pointer walk is
 // cheap and the fallback would be a per-tick full-pool scan).
+
+// [FLY-SCANNED-PAWN-2026-12-23] The controller the last scan found. Where the pointer walk fails, the worker, the
+// status and the OFF have only this to reach the pawn by: without it Fly holds nothing and its OFF leaves the pawn
+// flying. s_mutex held.
+struct ScannedPc { uintptr_t addr = 0, cls = 0; int32_t index = -1; };
+ScannedPc s_scannedPc;
+
+// Still the object the scan found: in its slot, of its class, not destroyed.
+uintptr_t RememberedPc() {
+    const ScannedPc& s = s_scannedPc;
+    if (!s.addr || Aura::GetByIndex(s.index) != s.addr || Ubel::GetClass(s.addr) != s.cls
+        || Ubel::IsDestroyedPick(s.addr, s.index)) return 0;
+    return s.addr;
+}
 
 uintptr_t ResolveLocalPC(uintptr_t world, bool allowScan) {
     do {
@@ -282,9 +296,11 @@ uintptr_t ResolveLocalPC(uintptr_t world, bool allowScan) {
         if (pc) return pc;
     } while (false);
 
-    if (!allowScan) return 0;
+    if (!allowScan) return RememberedPc();
     // [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS] By derivation, the local player's controller first.
-    return Aura::ScanForLocalPlayerController().pc;
+    const uintptr_t pc = Aura::ScanForLocalPlayerController().pc;
+    s_scannedPc = pc ? ScannedPc{ pc, Ubel::GetClass(pc), Ubel::GetIndex(pc) } : ScannedPc{};
+    return pc;
 }
 
 uintptr_t HopThroughDebugCamera(uintptr_t pc) {
@@ -870,7 +886,7 @@ int32_t SetEnabled(bool enable) {
     {
         std::lock_guard<std::mutex> lk(s_mutex);
         Ctx c;
-        if (s_expectLeftover && ResolveCtx(c, false) == FR_OK) AdoptLeftoverLocked(c);
+        if (s_expectLeftover && ResolveCtx(c, true) == FR_OK) AdoptLeftoverLocked(c);
         if (s_state.active || s_state.landingOwed) modeRestoreFailed = !LandPawnLocked(/*restoreMode=*/true);
         ForgetHoldLocked();
     }

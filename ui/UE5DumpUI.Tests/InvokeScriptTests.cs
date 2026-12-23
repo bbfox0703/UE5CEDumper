@@ -2724,11 +2724,10 @@ public class InvokeScriptTests
         // [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS] A fallback that looks a class up by a NAME SUBSTRING lets a widget
         // named after "PlayerController" win the local-controller scan with its OwningPlayer, misses a game PC or
         // AWorldSettings subclass named without the word, and never hops through a Debug Camera subclass named without
-        // the word. Part (1) is a rule over every file, so it holds for code not yet written. No C++ test drives the fallback scan, or a Debug Camera subclass named
-        // without the word, through the modules in (2), so their source is pinned here. Wirbel's copies and its
-        // callers' hops are wirbel_teleport_test's RES block and MCUR.01, Edel's are edel_target_test's SCAN, HOP and
-        // EXCL blocks, Hemmung's (the world-settings fallback included) hemmung_time_test's SCAN and PAWN blocks,
-        // Laufen's laufen_movement_test's SCAN and PAWN blocks, and dll_core_test's LOCALPC block pins
+        // the word. Part (1) is a rule over every file, so it holds for code not yet written. Each module's own choice
+        // is driven by its C++ test: wirbel_teleport_test's RES and MCUR.01, edel_target_test's SCAN, HOP and EXCL,
+        // hemmung_time_test's and laufen_movement_test's SCAN and PAWN, dunste_fly_test's CHAIN, dll_core_test's
+        // GODMODE for Solitar; dll_core_test's LOCALPC pins
         // Aura::ScanForLocalPlayerController itself.
         static string Lf(string s) => s.Replace("\r\n", "\n");
         static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
@@ -2736,13 +2735,6 @@ public class InvokeScriptTests
             int c = l.IndexOf("//", StringComparison.Ordinal);
             return c >= 0 ? l[..c] : l;
         }));
-        static string Body(string src, string signature)
-        {
-            int at = src.IndexOf(signature, StringComparison.Ordinal);
-            Assert.True(at >= 0, signature + " not found -- re-point this pin");
-            return src[at..src.IndexOf("\n}\n", at, StringComparison.Ordinal)];
-        }
-
         // (1) Every FindInstancesByClass call outside Aura passes an exact match -- except the Instance Finder's own,
         // which forwards the client's choice.
         const string finder = "FindInstancesByClass(className, exactMatch, limit, newestFirst, nameFilter, excludeClasses, "
@@ -2760,41 +2752,7 @@ public class InvokeScriptTests
             }
         }
 
-        // (2) Each local-controller fallback shares Aura's derivation scan, and every Debug Camera hop tests
-        // derivation.
-        foreach (var file in new[] { "Dunste.cpp", "Solitar.cpp" })
-        {
-            var src = CodeOnly(Lf(DllSource(file)));
-            var resolve = Body(src, "uintptr_t ResolveLocalPC(uintptr_t world");
-            Assert.True(resolve.Contains("Aura::ScanForLocalPlayerController()", StringComparison.Ordinal), file + ": " + resolve);
-            var hop = Body(src, "uintptr_t HopThroughDebugCamera(uintptr_t pc) {");
-            Assert.True(hop.Contains("Aura::ClassDerivesFromAny(", StringComparison.Ordinal)
-                        && !hop.Contains(".find(\"DebugCameraController\")", StringComparison.Ordinal), file + ": " + hop);
-        }
-        // Every caller hops the controller ResolveLocalPC returns -- the scan can return an active
-        // debug camera, which is pawnless. Wirbel's POV keeps it for the on-screen view and hops only its pawn delta:
-        // wirbel_teleport_test's POV.01.
-        foreach (var file in new[] { "Dunste.cpp", "Solitar.cpp" })
-        {
-            var src = CodeOnly(Lf(DllSource(file)));
-            int calls = 0;
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(src,
-                         @"(?<var>[\w.]+) = ResolveLocalPC\("))
-            {
-                var v = m.Groups["var"].Value;
-                var after = src.Substring(m.Index, Math.Min(400, src.Length - m.Index));
-                Assert.True(after.Contains($"{v} = HopThroughDebugCamera({v})", StringComparison.Ordinal),
-                    file + ": " + after);
-                ++calls;
-            }
-            Assert.True(calls > 0, file + ": no ResolveLocalPC caller found -- re-point this pin");
-        }
-        var dunste = Body(CodeOnly(Lf(DllSource("Dunste.cpp"))), "uintptr_t ResolveLocalPC(uintptr_t world");
-        int gate = dunste.IndexOf("if (!allowScan) return 0;", StringComparison.Ordinal);
-        Assert.True(gate > 0 && gate < dunste.IndexOf("Aura::ScanForLocalPlayerController()", StringComparison.Ordinal),
-            "the fly worker's ticks still never scan");
-
-        // (3) The version ladder's CharacterMovementComponent rung reads the ENGINE class by path: this one. That it goes
+        // (2) The version ladder's CharacterMovementComponent rung reads the ENGINE class by path: this one. That it goes
         // by the path, past a game's own class of that name, is frieren_export_test's LADDER.08.
         Assert.Contains("\"/Script/Engine.CharacterMovementComponent\"", DllSource("Grimoire.h"), StringComparison.Ordinal);
     }
