@@ -1034,6 +1034,35 @@ static void Stops() {
         if (ms < 0) ++hung; else worst = (std::max)(worst, ms);
     }
     check("STOP.11 a stop right after a start, or after a client came, ends", hung == 0, std::to_string(hung) + " of 40 never ended");
+    // [STOP-HANGS-IN-CANCEL-2026-12-23] The stop lands while the server is just going to wait, for a client and then for
+    // a command: moved a microsecond at a time over the time that takes. One that hangs ends the round.
+    LARGE_INTEGER freq;
+    QueryPerformanceFrequency(&freq);
+    const auto spin = [&](int us) {
+        LARGE_INTEGER from, now;
+        QueryPerformanceCounter(&from);
+        do QueryPerformanceCounter(&now); while ((now.QuadPart - from.QuadPart) * 1000000 / freq.QuadPart < us);
+    };
+    int at = -1;
+    for (int i = 0; i < 1000 && at < 0; ++i) {
+        std::atomic<bool> made{false};
+        OnCreated([&] { made = true; });
+        g_server->Start();
+        while (!made) YieldProcessor();
+        spin(i % 100);
+        if (StopIt(*g_server, 1500) < 0) at = i;
+        OnCreated(nullptr);
+    }
+    check("STOP.12 a stop as the server starts to wait for a client ends", at < 0, "hung in round " + std::to_string(at));
+    at = -1;
+    for (int i = 0; i < 300 && at < 0; ++i) {
+        g_server->Start();
+        Client c;
+        c.Ask("get_god_mode");
+        spin(i % 100);
+        if (StopIt(*g_server, 1500) < 0) at = i;
+    }
+    check("STOP.13 a stop as a connection goes back to wait for a command ends", at < 0, "hung in round " + std::to_string(at));
     Fresh();
     {
         std::atomic<bool> made{false}, go{false};

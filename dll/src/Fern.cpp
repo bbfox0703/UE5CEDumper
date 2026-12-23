@@ -411,7 +411,7 @@ bool Fern::Start() {
         for (const auto& c : m_conns) {
             c->cancel.store(true, std::memory_order_relaxed);
             c->retired.store(true);
-            if (HANDLE th = c->servingThread.load(std::memory_order_acquire)) CancelSynchronousIo(th);
+            c->io.Stop();
         }
         m_conns.clear();
         m_clientConnected = false;
@@ -420,6 +420,7 @@ bool Fern::Start() {
     Tot::ResetShutdown();
     Tot::ResetPerCommand();
 
+    m_serverIo.Reset();
     m_running = true;
     m_acceptThread = std::thread(&Fern::AcceptLoop, this);
     m_monitorThread = std::thread(&Fern::MonitorLoop, this);
@@ -499,62 +500,24 @@ void Fern::Stop(bool graceful) {
     // a long scan finishes). Sticky — never auto-cleared.
     Tot::RequestShutdown();
 
-    // Unblock everyone (multi-connection teardown). CancelIoEx every live
-    // connection so a thread blocked in ReadFile/WriteFile returns
-    // ERROR_OPERATION_ABORTED and runs its OWN cleanup (each connection handle is
-    // closed by its owning thread — no cross-thread close race). A thread inside
-    // DispatchCommand exits via the m_running loop check after it returns;
+    // End every connection's I/O, the one it is in and any it would start: its own thread then cleans up and closes its
+    // handle, with no close from here to race. A thread inside DispatchCommand leaves when it returns, and
     // Tot::RequestShutdown above makes a long scan bail first.
-    //
-    // The instance being listened on is NOT closed here: it is a SYNCHRONOUS handle, so closing it does not abort the
-    // accept thread's parked ConnectNamedPipe -- the close BLOCKS until somebody connects. The accept thread's own I/O
-    // is cancelled below instead, and it closes what it made.
-    //
-    // Cancel every live connection's I/O. MUST be called with m_connMutex held:
-    // a connection thread erases itself from m_conns (under this lock) BEFORE it
-    // calls CloseConnOnce, so anything still in the registry has an open handle.
-    //
-    // Returns how many cancels the kernel ACCEPTED. The rest came back
-    // ERROR_NOT_FOUND — "no I/O was pending on this handle right now" — which is
-    // the reading that matters: the thread was between two ReadFile calls (this
-    // server reads a byte at a time, so a 40-byte command is 40 chances to be in
-    // the gap) and will issue a FRESH read that this one-shot cancel can never
-    // reach. That is why the cancel is re-asserted in the drain loop below rather
-    // than fired once and trusted.
-    auto cancelLiveConns = [this](int& accepted, int& notFound) {
-        accepted = notFound = 0;
-        for (auto& c : m_conns) {
-            if (!c || c->pipe == INVALID_HANDLE_VALUE ||
-                c->closed.load(std::memory_order_relaxed))
-                continue;
-            if (CancelIoEx(c->pipe, nullptr)) ++accepted;
-            else                              ++notFound;
-            // AND the synchronous one, which is the case that actually occurs here.
-            // CancelIoEx is kept because it is correct for anything genuinely async and
-            // costs nothing when there is nothing to find; CancelSynchronousIo is what
-            // frees a thread sitting in a blocking ReadFile on a non-overlapped handle.
-            if (HANDLE th = c->servingThread.load(std::memory_order_acquire))
-                CancelSynchronousIo(th);
-        }
-    };
-
-    int cancelAccepted = 0, cancelNotFound = 0;
     {
         std::lock_guard<std::mutex> lock(m_connMutex);
-        cancelLiveConns(cancelAccepted, cancelNotFound);
-    }
-    // One line per Stop — cold. A drain timeout can say the threads were "idle in
-    // ReadFile (the I/O cancel should have freed it)"; this line says whether the
-    // cancel had anything to free. Those are different bugs.
-    if (cancelAccepted || cancelNotFound) {
-        LOG_INFO("PipeServer: Stop cancel issued: %d accepted, %d had nothing pending",
-                 cancelAccepted, cancelNotFound);
+        for (auto& c : m_conns) c->io.Stop();
     }
 
-    // The accept thread, wherever it is: parked waiting for a client, about to be, or making the next instance. Not a
-    // connect to our own name: a client is handed the oldest listening instance, which can be a second copy's, and one
-    // sent before the thread listens wakes nobody. Joined before the drain below, so no connection is added behind it.
-    m_acceptThread.JoinCancellingIo(Grimoire::PIPE_STOP_CANCEL_REASSERT_MS);
+    // The accept thread, wherever it is: waiting for a client, about to, or making the next instance. Not a connect to
+    // our own name: a client is handed the oldest listening instance, which can be a second copy's, and one sent before
+    // the thread listens wakes nobody. Joined before the drain below, so no connection is added behind it.
+    m_serverIo.Stop();
+    if (m_acceptThread.joinable()) m_acceptThread.join();
+    {
+        // One it registered after the pass above.
+        std::lock_guard<std::mutex> lock(m_connMutex);
+        for (auto& c : m_conns) c->io.Stop();
+    }
 
     LOG_INFO("PipeServer: Stop cancels+wake done (%lld ms)", elapsedMs());
 
@@ -581,28 +544,10 @@ void Fern::Stop(bool graceful) {
     bool drained;
     size_t connsLeft;
     size_t tearingLeft = 0;
-    int reasserts = 0;
     {
         std::unique_lock<std::mutex> lock(m_connMutex);
-        // Slice the 5 s budget and RE-ASSERT the cancel each slice instead of
-        // waiting on one shot fired before the wait began. A thread parked in
-        // ReadFile that the first cancel missed (it was between reads) is
-        // otherwise unreachable for the whole budget.
-        // Same write-on-drift shape as the re-assert workers: assert the state you
-        // want repeatedly rather than assuming one assertion landed.
-        //
-        // Cheap: each slice is one CancelIoEx per surviving connection, and the
-        // loop only runs while connections survive — the common case exits on the
-        // first wait with zero re-asserts.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        for (;;) {
-            drained = m_connCv.wait_for(lock, std::chrono::milliseconds(Grimoire::PIPE_STOP_CANCEL_REASSERT_MS),
-                                        [this] { return m_conns.empty() && m_tearingDown == 0; });
-            if (drained || std::chrono::steady_clock::now() >= deadline) break;
-            int acc = 0, nf = 0;
-            cancelLiveConns(acc, nf);   // safe: lock is held again after wait_for returns
-            ++reasserts;
-        }
+        drained = m_connCv.wait_for(lock, std::chrono::seconds(5),
+                                    [this] { return m_conns.empty() && m_tearingDown == 0; });
         connsLeft = m_conns.size();
         tearingLeft = m_tearingDown;
         if (!drained && tearingLeft != 0)
@@ -610,7 +555,7 @@ void Fern::Stop(bool graceful) {
                      "(See-through, a recording -- possibly waiting on the game thread)", tearingLeft);
         // Name the stragglers while we still hold the registry lock. Without this the
         // timeout says only "N left", which is not enough to act on: the log could not
-        // say whether the threads are parked in ReadFile (the cancel missed them) or
+        // say whether the threads are parked in ReadFile (the stop missed them) or
         // stuck inside a command (the cancel cannot help until it returns). Those need
         // opposite fixes.
         if (!drained) {
@@ -636,13 +581,8 @@ void Fern::Stop(bool graceful) {
     // Distinguish "satisfied" from "timed out" explicitly: a 5 s stall elsewhere
     // and a 5 s expiry of THIS wait produce identical wall-clock, and they cannot be
     // told apart from the outside.
-    // The re-assert count is the ONLY externally visible difference between "the
-    // first cancel worked" and "the first cancel missed and a later one caught it".
-    // Both print `satisfied`; without the count the re-assert could not be told from
-    // it never having been needed.
-    LOG_INFO("PipeServer: Stop conn drain %s, %zu left, %zu still tearing down (%lld ms, %d cancel re-assert%s)",
-             drained ? "satisfied" : "TIMEOUT", connsLeft, tearingLeft, elapsedMs(),
-             reasserts, reasserts == 1 ? "" : "s");
+    LOG_INFO("PipeServer: Stop conn drain %s, %zu left, %zu still tearing down (%lld ms)",
+             drained ? "satisfied" : "TIMEOUT", connsLeft, tearingLeft, elapsedMs());
 
     if (m_monitorThread.joinable()) {
         m_monitorThread.join();
@@ -1010,8 +950,7 @@ void Fern::MonitorLoop() {
   Routine::RunThreadGuarded("PipeServer: MonitorLoop", [&] {
     bool warnedOwedRelease = false;   // one WARN per session, not one per tick
     while (m_running.load()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        if (!m_running.load()) break;
+        if (m_serverIo.Wait(200) || !m_running.load()) break;
 
         // [DBGCAM-RELEASE-STALLED] A no-op unless an AI's camera release is owed. A throw from its reads or its OFF
         // costs one tick, not the disconnect detection below; the record stays set and is tried again.
@@ -1159,9 +1098,8 @@ void Fern::AcceptLoop() {
     auto acceptOne = [&]() -> bool {
         // Create a new pipe instance (multi-instance: up to kMaxPipeInstances
         // concurrent clients, so the UI's interactive + bulk lanes can connect
-        // at once). Synchronous handle (no FILE_FLAG_OVERLAPPED) — safe here
-        // because each connection is served by exactly ONE thread doing serial
-        // read→dispatch→write on its own handle (no same-handle deadlock).
+        // at once). Overlapped so that a stop can end a wait on it (Routine::StoppableIo); each connection is
+        // still served by exactly ONE thread doing serial read→dispatch→write on its own handle.
         // PIPE_REJECT_REMOTE_CLIENTS: without it, anyone holding this user's (or an admin's)
         // credentials on ANOTHER machine opens \\host\pipe\UE5DumpBfx_<pid> over SMB and drives a
         // DLL that writes game memory and invokes UFunctions. A local client is never refused
@@ -1169,7 +1107,7 @@ void Fern::AcceptLoop() {
         // DACL: for an elevated game that would let a non-elevated process in. [PIPE-REJECT-REMOTE]
         HANDLE pipe = CreateNamedPipeW(
             Voll::OwnPipeName().c_str(),
-            PIPE_ACCESS_DUPLEX,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             kMaxPipeInstances,
             Grimoire::PIPE_BUF_SIZE,
@@ -1202,7 +1140,7 @@ void Fern::AcceptLoop() {
                 default:
                     break;  // None: already at capacity and announced — stay quiet
             }
-            std::this_thread::sleep_for(std::chrono::seconds(1));
+            m_serverIo.Wait(1000);
             return true;
         }
         // Closed on every way out until a connection takes it: an instance left open is one a client can reach and
@@ -1230,7 +1168,7 @@ void Fern::AcceptLoop() {
                         foreignLogged = true;
                     }
                     CloseHandle(std::exchange(instance.h, INVALID_HANDLE_VALUE));   // before the wait: it would keep the name in use
-                    std::this_thread::sleep_for(std::chrono::seconds(1));
+                    m_serverIo.Wait(1000);
                     return true;
                 case Voll::FirstInstance::SharedInProcess:
                     LOG_WARN("PipeServer: %s already had instances in this process when this server started: a second "
@@ -1268,7 +1206,8 @@ void Fern::AcceptLoop() {
         LOG_INFO("PipeServer: Waiting for client connection...");
 
         // Wait for a client to connect on this instance.
-        const BOOL connected = ConnectNamedPipe(pipe, nullptr);
+        DWORD none = 0;
+        const bool connected = m_serverIo.Run(pipe, none, [&](OVERLAPPED* ov) { return ConnectNamedPipe(pipe, ov); });
         const DWORD connectErr = connected ? ERROR_SUCCESS : GetLastError();
         if (!m_running.load()) return false;   // Stop cancelled the wait, or a client came as it stopped
         if (!connected && connectErr == ERROR_NO_DATA) {
@@ -1277,6 +1216,7 @@ void Fern::AcceptLoop() {
         }
         if (!connected && connectErr != ERROR_PIPE_CONNECTED) {
             LOG_ERROR("PipeServer: ConnectNamedPipe failed (err=%lu)", connectErr);
+            m_serverIo.Wait(1000);   // whatever it is, it is likely to fail again at once
             return true;
         }
 
@@ -1331,7 +1271,7 @@ void Fern::AcceptLoop() {
     while (more && m_running.load()) {
         // A throw (memory running out, no thread to be had) costs one client its connection, not the game its server.
         if (!Routine::RunThreadGuarded("PipeServer: accept", [&] { more = acceptOne(); }))
-            std::this_thread::sleep_for(std::chrono::seconds(1));
+            m_serverIo.Wait(1000);
     }
     LOG_INFO("PipeServer: AcceptLoop exiting");
   });
@@ -1368,14 +1308,15 @@ void Fern::SetPhase(Connection& conn, Connection::Phase p) {
         std::memory_order_relaxed);
 }
 
-Fern::ReadResult Fern::ReadLine(const Connection& conn, std::string& line) {
+Fern::ReadResult Fern::ReadLine(Connection& conn, std::string& line) {
     line.clear();
     std::string tail;       // the end of a request over the limit, which may name its id
     bool tooLong = false;
     char ch;
     DWORD bytesRead;
+    const auto readOne = [&](OVERLAPPED* ov) { return ReadFile(conn.pipe, &ch, 1, nullptr, ov); };
     while (Serving(conn)) {
-        if (!ReadFile(conn.pipe, &ch, 1, &bytesRead, nullptr) || bytesRead == 0)
+        if (!conn.io.Run(conn.pipe, bytesRead, readOne) || bytesRead == 0)
             return ReadResult::Ended;   // disconnected, or cancelled
         if (ch == '\n') {
             if (tooLong) {
@@ -1417,22 +1358,21 @@ bool Fern::WriteLine(Connection& conn, const std::string& line) {
     // nothing can come between a payload and its '\n'.
     //
     // Short writes are treated as failures, so a truncated response never looks like a
-    // success. A blocking byte-mode pipe writes everything or errors, so this only fires
+    // success. A byte-mode pipe writes everything or errors, so this only fires
     // on a genuinely broken connection — which the caller already tears down.
-    DWORD written = 0;
-    if (!line.empty()) {
-        if (!WriteFile(conn.pipe, line.data(), static_cast<DWORD>(line.size()), &written, nullptr)
-            || written != static_cast<DWORD>(line.size()))
-            return false;
-    }
-    static const char kNewline = '\n';
-    return WriteFile(conn.pipe, &kNewline, 1, &written, nullptr) != 0 && written == 1;
+    const auto writeAll = [&](const char* data, DWORD size) {
+        DWORD written = 0;
+        return conn.io.Run(conn.pipe, written, [&](OVERLAPPED* ov) { return WriteFile(conn.pipe, data, size, nullptr, ov); })
+            && written == size;
+    };
+    if (!line.empty() && !writeAll(line.data(), static_cast<DWORD>(line.size()))) return false;
+    return writeAll("\n", 1);
 }
 
 // Close a connection's handle exactly once. Called by the connection's OWN
 // thread in HandleConnection cleanup (after its watches are stopped), so the
 // writeMutex here is uncontended; it still guards against a stray in-flight
-// write. Stop() never closes connection handles — it CancelIoEx's them and lets
+// write. Stop() never closes connection handles — it ends their I/O and lets
 // each owning thread close its own.
 void Fern::CloseConnOnce(Connection& conn) {
     if (conn.closed.exchange(true)) return;
@@ -1555,23 +1495,6 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
     // a foreign client's death does not truncate this one's scans.
     Tot::ConnectionCancelScope cancelScope(&conn->cancel);
 
-    // Publish a real handle to THIS thread so Stop can cancel the synchronous ReadFile
-    // it will spend almost all its life parked in. GetCurrentThread() is a pseudo-handle
-    // that always means "the calling thread", so it is useless to anyone else -- it has
-    // to be duplicated into a genuine one. Closed in the cleanup below.
-    {
-        HANDLE dup = nullptr;
-        if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(),
-                            GetCurrentProcess(), &dup,
-                            THREAD_TERMINATE, FALSE, DUPLICATE_SAME_ACCESS)) {
-            conn->servingThread.store(dup, std::memory_order_release);
-        } else {
-            Sein::Warn("PIPE:cmd", "PipeServer: could not duplicate serving-thread handle "
-                       "(err=%lu) — this connection cannot be woken out of ReadFile on Stop",
-                       GetLastError());
-        }
-    }
-
     // Guarded here, not only around the thread: whatever ends the requests, the cleanup below runs. Without it the
     // connection would stay registered, its pipe open and what its client holds on.
     Routine::RunThreadGuarded("PipeServer: requests", [&] { ServeRequests(conn); });
@@ -1604,12 +1527,6 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
     }
 
     CloseConnOnce(*conn);
-
-    // Release the duplicated thread handle. Exchange first so Stop, which reads it
-    // under m_connMutex, can never see a handle this thread has already closed --
-    // and by here we are past the erase from m_conns, so Stop cannot be iterating us.
-    if (HANDLE th = conn->servingThread.exchange(nullptr, std::memory_order_acq_rel))
-        CloseHandle(th);
 
     // This connection's scan sessions go with it: no other connection can reach them (Radar's owner). Whoever stays
     // connected keeps theirs. [PIPE-PER-PROCESS-2026-11-06]

@@ -10,14 +10,14 @@
 // Multi-connection model (Path A — docs/multipipe-eval.md §9): the server
 // accepts up to kMaxPipeInstances clients and serves EACH on its own thread
 // with its own handle, fully serial within itself (read→dispatch→write). Two
-// threads therefore never touch the same handle, so the synchronous pipe never
-// hits the WriteFile-while-ReadFile-parked deadlock. The UI opens TWO connections (interactive + bulk lanes)
+// threads therefore never do I/O on the same handle, which Routine::StoppableIo
+// relies on. The UI opens TWO connections (interactive + bulk lanes)
 // and routes commands; the DLL itself is lane-agnostic — it only supports
 // concurrent connections. CE Lua stays on the Mimic mailbox (off-pipe).
 // ============================================================
 
 #include <Windows.h>
-#include "Routine.h"   // Routine::SafeThread — ~std::thread on a joinable thread terminates
+#include "Routine.h"   // Routine::SafeThread — ~std::thread on a joinable thread terminates; Routine::StoppableIo
 #include "Voll.h"      // Voll::Holder -- who holds the pipe's connections
 #include "Kanne.h"     // Kanne::WatchKey / WatchSlot -- a watch's key and the samples its thread leaves
 #include <string>
@@ -117,14 +117,9 @@ private:
         // A stop gave up waiting for this connection and the server started again without it: it is in no registry, so
         // it serves nothing more and leaves when its command ends.
         std::atomic<bool>  retired{false};
-        // A duplicate of the SERVING thread's own handle, so Stop can call
-        // CancelSynchronousIo on it. CancelIoEx cancels ASYNCHRONOUS requests; these
-        // pipe instances are created without FILE_FLAG_OVERLAPPED, so a thread parked in
-        // ReadFile has no pending IRP for CancelIoEx to find and it returns
-        // ERROR_NOT_FOUND. CancelSynchronousIo is the API for
-        // a synchronous operation blocking a known thread, and it needs the THREAD handle
-        // -- which only the serving thread itself can hand us.
-        std::atomic<HANDLE> servingThread{nullptr};
+        // The serving thread's reads and writes. Stop, and a Start after a stop that gave up on this connection, end
+        // them for good.
+        Routine::StoppableIo io;
 
         // WHERE the serving thread actually is. `inFlight` only says "inside
         // DispatchCommand"; everything else -- parked in ReadFile, blocked in
@@ -148,6 +143,7 @@ private:
     static void SetPhase(Connection& conn, Connection::Phase p);
 
     Routine::SafeThread        m_acceptThread;
+    Routine::StoppableIo       m_serverIo;   // the accept thread's wait for a client, and both server threads' pauses
     std::atomic<bool>  m_running{false};
     // True for the duration of Stop(). m_running goes false on Stop()'s first
     // line, so it cannot tell Start() "a teardown is still unwinding" — and
@@ -157,7 +153,7 @@ private:
     std::atomic<bool>  m_clientConnected{false};   // mirror of (!m_conns.empty())
 
     // Registry of live connections. The instance being listened on is the accept thread's own and is in no member:
-    // only that thread may close it (closing a synchronous instance from elsewhere blocks until somebody connects).
+    // only that thread may close it.
     std::vector<std::shared_ptr<Connection>> m_conns;
     std::mutex              m_connMutex;     // guards m_conns + m_clientConnected
                                              // + m_cancelOwners + m_connSeq + m_tearingDown
@@ -299,7 +295,7 @@ private:
     // `line` holds the request; for TooLong, its id in decimal (0 when it could not be told).
     enum class ReadResult { Line, TooLong, Ended };
     static constexpr size_t kCutTailBytes = 128;   // enough for a last key and its number
-    ReadResult ReadLine(const Connection& conn, std::string& line);
+    ReadResult ReadLine(Connection& conn, std::string& line);
     // Read, dispatch and answer until the client leaves, the server stops, or a new one started without this connection.
     void ServeRequests(const std::shared_ptr<Connection>& conn);
     // Whether requests are still read from it.

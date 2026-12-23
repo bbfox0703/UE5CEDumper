@@ -98,13 +98,6 @@ constexpr int32_t        INVOKE_REFUSED_FOR_BACKGROUND = -24;
 // properties by name, one it cannot read, or a non-static function on a template.
 constexpr int32_t        INVOKE_REFUSED_UNDER_GRANT    = -28;
 constexpr const char*    HOLD_INVOKE_QUEUE       = "invoke_queue";
-// Slice of Fern::Stop's 5 s connection-drain wait. Each slice re-asserts
-// CancelIoEx on the surviving connections, because a single cancel fired before
-// the wait can miss a thread that is BETWEEN two reads and will then park in a
-// fresh, uncancelled ReadFile (Fern::ReadLine reads one byte per call, so every
-// command offers many such gaps). 100 ms: 50 chances inside the budget, and the
-// cost when nothing survives is zero — the loop exits on the first wait.
-constexpr int            PIPE_STOP_CANCEL_REASSERT_MS = 100;
 
 // `watch` ([PIPE-PER-PROCESS-2026-11-06]). The floor keeps a watch from spinning its thread. Each watch is a
 // thread in the game, outside the GObjects walk's worker budget, so the count is capped: per connection, so one client

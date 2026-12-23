@@ -503,7 +503,7 @@ public sealed class PipePerProcessSourceTests
 
         // Served on every tick, after the running check, before the in-flight snapshot, and a throw costs one tick.
         string loop = Between(fern, "void Fern::MonitorLoop() {", "static std::string ClientExeName(");
-        int brk = loop.IndexOf("if (!m_running.load()) break;", StringComparison.Ordinal);
+        int brk = loop.IndexOf("|| !m_running.load()) break;", StringComparison.Ordinal);
         int call = loop.IndexOf("ServeOwedCameraRelease();", StringComparison.Ordinal);
         int snap = loop.IndexOf("std::vector<std::shared_ptr<Connection>> inflight;", StringComparison.Ordinal);
         Assert.True(brk > 0 && call > brk && snap > call, "after the running check, before the snapshot");
@@ -638,7 +638,7 @@ public sealed class PipePerProcessSourceTests
         var stop = FunctionBody(CodeOnly(DllSrc("Fern.cpp")), "void Fern::Stop(");
         int stopLatch = stop.IndexOf("Tot::RequestShutdown()", StringComparison.Ordinal);
         Assert.True(stopLatch >= 0, "Fern::Stop no longer raises the shutdown flag");
-        foreach (var later in new[] { "m_connCv.wait_for(", "m_acceptThread.JoinCancellingIo(", "m_monitorThread.join(" })
+        foreach (var later in new[] { "m_connCv.wait_for(", "m_acceptThread.join(", "m_monitorThread.join(" })
         {
             int at = stop.IndexOf(later, StringComparison.Ordinal);
             Assert.True(at > stopLatch, $"Fern::Stop: {later} is not after the shutdown flag goes up");
