@@ -6603,7 +6603,7 @@ static int GetSuperClassBonus(const std::string& superName) {
     std::string lower = superName;
     for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
-    // Checked in priority order (most specific first)
+    // The most specific first: "actorcomponent" holds "actor".
     if (lower.find("character") != std::string::npos || lower.find("pawn") != std::string::npos) return 20;
     if (lower.find("playercontroller") != std::string::npos ||
         lower.find("aicontroller")     != std::string::npos ||
@@ -6612,9 +6612,9 @@ static int GetSuperClassBonus(const std::string& superName) {
         lower.find("gamestate")   != std::string::npos ||
         lower.find("gamemode")    != std::string::npos) return 15;
     if (lower.find("gameinstance") != std::string::npos) return 10;
-    if (lower.find("actor") != std::string::npos) return 10;
     if (lower.find("actorcomponent") != std::string::npos ||
         lower.find("scenecomponent") != std::string::npos) return 8;
+    if (lower.find("actor") != std::string::npos) return 10;
     if (lower.find("widget") != std::string::npos || lower.find("userwidget") != std::string::npos) return 5;
     if (lower.find("animinstance") != std::string::npos) return 5;
     if (lower.find("dataasset") != std::string::npos) return 5;
@@ -6712,11 +6712,8 @@ ClassListResult ListClasses(bool gameOnly, int maxResults) {
         result.results.push_back(std::move(entry));
     }
 
-    // A full page means the walk collected the cap and there were more classes to
-    // collect — same contract (and the same one-index-of-slack ambiguity) as
-    // SearchByName / SearchProperties. `totalClasses` carries the real count, so a
-    // truncated result reports "shown of total" honestly.
-    result.truncated = static_cast<int>(result.results.size()) >= maxResults;
+    // The walk counts every class, so a list that holds them all is known to be whole, at the cap or not.
+    result.truncated = result.totalClasses > static_cast<int>(result.results.size());
 
     // Sort by heuristic score descending, then alphabetically for ties
     std::sort(result.results.begin(), result.results.end(),
