@@ -8616,7 +8616,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             // Walker succeeded. Expose as implicit DelegateProperty array.
             int fnameSize = DynOff::SizeofFName();
             int32_t delegateElemSize = 8 + fnameSize;
-            int32_t bindingCount = static_cast<int32_t>(sr.bindings.size());
+            // [SPARSE-COUNT-IS-THE-LIMIT-2026-12-23] The list's own count: `bindings` stops at the array limit.
+            const int32_t bindingCount = sr.listNum;
 
             fv.arrayCount = bindingCount;
             fv.arrayInnerType = "DelegateProperty";
@@ -8630,6 +8631,11 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             for (const auto& b : sr.bindings) {
                 LiveFieldValue::ArrayElement elem;
                 elem.index = static_cast<int32_t>(fv.arrayElements.size());
+                if (!b.read) {
+                    elem.value = "???";
+                    fv.arrayElements.push_back(std::move(elem));
+                    continue;
+                }
                 if (b.targetObj) {
                     elem.ptrAddr      = b.targetObj;
                     elem.ptrName      = b.targetName;
@@ -8652,8 +8658,6 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             std::string state = Aura::DescribeSparseDelegateState(sr, fv.arrayElements.size());
             if (!state.empty()) {
                 display = std::move(state);
-            } else if (bindingCount == 0) {
-                display = "(0 bindings, sparse)";
             } else {
                 display = "(" + std::to_string(bindingCount)
                     + " sparse binding" + (bindingCount > 1 ? "s" : "") + ")";

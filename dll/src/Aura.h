@@ -1768,6 +1768,7 @@ struct SparseDelegateBinding {
     std::string targetName;           // resolved target name (empty if stale)
     std::string targetClassName;      // resolved target class name (empty if stale)
     std::string functionName;         // FName of bound function
+    bool        read           = true;   // false: this entry could not be read, so nothing above says anything
 };
 
 struct SparseDelegateResult {

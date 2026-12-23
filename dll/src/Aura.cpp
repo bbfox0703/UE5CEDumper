@@ -7885,8 +7885,13 @@ SparseDelegateResult WalkSparseDelegateBindings(uintptr_t ownerObj,
     for (int32_t i = 0; invData && i < readMax; ++i) {
         uintptr_t elemAddr = invData + static_cast<uintptr_t>(i) * scriptDelegateSize;
         SparseDelegateBinding b{};
-        Macht::ReadSafe(elemAddr,     b.objectIndex);
-        Macht::ReadSafe(elemAddr + 4, b.serialNumber);
+        // [SPARSE-COUNT-IS-THE-LIMIT-2026-12-23] An entry that did not read is one that exists, not one bound to nothing.
+        const bool okIdx = Macht::ReadSafe(elemAddr, b.objectIndex);
+        b.read = Macht::ReadSafe(elemAddr + 4, b.serialNumber) && okIdx;
+        if (!b.read) {
+            result.bindings.push_back(std::move(b));
+            continue;
+        }
 
         b.targetObj = Ubel::ResolveWeakObjectPtr(b.objectIndex, b.serialNumber);
         if (b.targetObj) {
