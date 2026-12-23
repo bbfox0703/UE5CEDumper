@@ -276,8 +276,8 @@ public class CeModuleViewTests
     [Fact]
     public void FernSendsTheRealName_AndCesViewOnlyWhereCeResolvesIt()
     {
-        // No test target compiles Fern.cpp, so the helper tests cannot reach its call sites. Pin that
-        // the three sites USE them and that no '?' narrowing survives.
+        // fern_pipe_test runs under an ASCII module name, which no narrowing changes. Pin that the
+        // three sites USE them and that no '?' narrowing survives.
         string fern = File.ReadAllText(Path.Combine(RepoRoot(), "dll", "src", "Fern.cpp"));
         Assert.DoesNotContain("(wc < 128) ? static_cast<char>(wc) : '?'", fern);
         Assert.DoesNotContain("(wc < 128) ? static_cast<char>(towlower(wc)) : '?'", fern);

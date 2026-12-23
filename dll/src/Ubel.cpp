@@ -124,6 +124,10 @@ static bool IsSubclassSlotConfirmed() {
         && static_cast<uint32_t>(v) == DynOff::g_propertyFamilyEpoch.load(std::memory_order_acquire);
 }
 
+// [VND583-07] Number is at +8 on a case-preserving UE4 / 5.0. A 4-byte FName (UE_FNAME_OUTLINE_NUMBER) has none: what
+// follows it is another field, or padding.
+static bool FNameHasNumber() { return DynOff::SizeofFName() >= DynOff::FNAME_NUMBER + 4; }
+
 // Read FName from an address and resolve to string
 static std::string ReadFName(uintptr_t fnameAddr) {
     // FName is typically: int32 ComparisonIndex, int32 Number
@@ -131,7 +135,7 @@ static std::string ReadFName(uintptr_t fnameAddr) {
     int32_t number = 0;
 
     if (!Macht::ReadSafe(fnameAddr, compIndex)) return "";
-    Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);   // [VND583-07] +8 on CPN UE4 / 5.0
+    if (FNameHasNumber()) Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);
 
     return Serie::GetString(compIndex, number);
 }
@@ -188,7 +192,7 @@ static bool ParseEnumTable(uintptr_t enumAddr, std::vector<std::pair<int64_t, st
             int32_t nameIdx = 0;
             int64_t val = 0;
             if (!Neu::ReadEntry(readMem, layout, i, nameIdx, val)) break;
-            std::string name = Serie::GetString(nameIdx);
+            std::string name = Serie::GetString(nameIdx, Neu::ReadEntryNumber(readMem, layout, i, DynOff::FNAME_NUMBER));
             entries.push_back({val, std::move(name)});
         }
         tableComplete = ShouldPublishEnumTable(true, layout.count, entries.size());
@@ -730,7 +734,7 @@ std::string GetName(uintptr_t uobjectAddr) {
     const uintptr_t fnameAddr = uobjectAddr + Grimoire::OFF_UOBJECT_NAME;
     NameWitness live{};
     if (!Macht::ReadSafe(fnameAddr, live.comparisonIndex)) return "";
-    Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, live.number);   // [VND583-07]
+    if (FNameHasNumber()) Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, live.number);
 
     // Check name cache first — avoids repeated FNamePool lookups. The key is an
     // address the engine recycles, so a hit is only served when the bytes it was
@@ -784,9 +788,8 @@ bool SawUtf8OrAnsiStr() {
 
 int32_t GetIndex(uintptr_t uobjectAddr) {
     if (!uobjectAddr) return -1;
-    int32_t index = -1;
-    Macht::ReadSafe(uobjectAddr + Grimoire::OFF_UOBJECT_INDEX, index);
-    return index;
+    int32_t index = 0;
+    return Macht::ReadSafe(uobjectAddr + Grimoire::OFF_UOBJECT_INDEX, index) ? index : -1;
 }
 
 // Public thin wrappers around the file-static ReadFString / ReadFName /
@@ -806,6 +809,31 @@ std::string ReadStringPropertyAt(const std::string& typeName, uintptr_t instance
         case 1:  return ReadFUtf8String(instanceAddr, offset);
         default: return "";
     }
+}
+
+bool StringValueReadable(const std::string& typeName, uintptr_t addr) {
+    if (!addr) return false;
+    if (const int width = StringPropertyWidth(typeName)) {
+        uint8_t hdr[12];
+        if (!Macht::ReadBytesSafe(addr, hdr, sizeof(hdr))) return false;
+        uintptr_t data = 0;
+        int32_t num = 0;
+        std::memcpy(&data, hdr, sizeof(data));
+        std::memcpy(&num, hdr + 8, sizeof(num));
+        if (num == 0) return true;
+        if (!data || !IsPlausibleStringCount(num)) return false;
+        std::vector<uint8_t> text(static_cast<size_t>(num) * width);
+        return Macht::ReadBytesSafe(data, text.data(), text.size());
+    }
+    if (typeName == "NameProperty") {
+        int32_t index = 0;
+        return Macht::ReadSafe(addr, index);
+    }
+    if (typeName == "TextProperty") {
+        uintptr_t data = 0, vtable = 0;
+        return Macht::ReadSafe(addr, data) && (!data || Macht::ReadSafe(data, vtable));
+    }
+    return false;
 }
 
 std::vector<StringResult> ReadStringResults(const std::vector<FunctionParam>& params, const uint8_t* buf, size_t size,
@@ -931,6 +959,42 @@ static void ProbeBoolLayout(uintptr_t prop, FieldInfo& fi) {
         if (layout == BoolLayout::Packed) { fi.boolFieldMask = boolBytes[3]; return; }
         if (layout == BoolLayout::Native) { fi.boolNative = true; return; }
     }
+}
+
+// A bool property's { FieldSize, ByteOffset, ByteMask, FieldMask } into the field: a packed one's bit, or that it is a
+// whole byte. Neither is set when the layout is not recognised. A row of a table and an object's field both read it here.
+static void ReadBoolLayout(uintptr_t prop, LiveFieldValue& fv) {
+    const int baseOff = DynOff::bUseFProperty ? DynOff::FBOOLPROP_FIELDSIZE : DynOff::UBOOLPROP_FIELDSIZE;
+    for (int tryOff : { baseOff, baseOff - 4, baseOff + 4, baseOff + 8, baseOff - 8 }) {
+        uint8_t b[4] = {};
+        if (tryOff < 0 || !Macht::ReadBytesSafe(prop + tryOff, b, 4)) continue;
+        const uint8_t fieldSize = b[0], byteOff = b[1], byteMask = b[2], fieldMask = b[3];
+        auto oneBit = [](uint8_t m) { return m != 0 && (m & (m - 1)) == 0; };
+        if (fieldSize == 1 && oneBit(fieldMask) && byteOff <= 7 && oneBit(byteMask)) {
+            fv.boolFieldMask  = fieldMask;
+            fv.boolByteOffset = byteOff;
+            fv.boolBitIndex   = 0;
+            for (uint8_t m = fieldMask; m > 1; m >>= 1) ++fv.boolBitIndex;
+            return;
+        }
+        // [A3-BOOL-NATIVE-NOWRITE] Said explicitly: unsaid, it is indistinguishable from a missed probe, so the UI
+        // sees mask 0 and its write is a no-op. Fern publishes `bool_native`.
+        if (ClassifyBoolLayout(fieldSize, byteOff, byteMask, fieldMask) == BoolLayout::Native) {
+            fv.boolNative = true;
+            return;
+        }
+    }
+}
+
+// The value of the bool whose layout ReadBoolLayout read, from its byte.
+static void PutBoolValue(uint8_t raw, LiveFieldValue& fv) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%02X", raw);
+    fv.hexValue = buf;
+    if (fv.boolBitIndex < 0) { fv.typedValue = raw ? "true" : "false"; return; }
+    snprintf(buf, sizeof(buf), "%s (bit %d, mask 0x%02X)", (raw & fv.boolFieldMask) ? "true" : "false",
+             fv.boolBitIndex, fv.boolFieldMask);
+    fv.typedValue = buf;
 }
 
 static void WalkFFieldChain(uintptr_t firstField, std::vector<FieldInfo>& fields) {
@@ -2299,15 +2363,17 @@ static void ReadFuncFlagsAndParams(uintptr_t funcAddr, FunctionInfo& fi) {
                                           DynOff::bUseFProperty, DynOff::bPropsSizeLicensee);
 
     if (decided > 0) {
-        Macht::ReadSafe<uint32_t>(funcAddr + decided, funcFlags);
+        fi.flagsRead = Macht::ReadSafe<uint32_t>(funcAddr + decided, funcFlags);
         funcFlagsOff = decided;
     } else if (Macht::ReadSafe<uint32_t>(funcAddr + primary, funcFlags) && funcFlags != 0) {
+        fi.flagsRead = true;
         funcFlagsOff = primary;
     } else {
         // Fallback: try all known offsets (skip primary, already tried).
         for (int tryOff : DynOff::FUNCTIONFLAGS_SWEEP) {
             if (tryOff == primary) continue;
             if (Macht::ReadSafe<uint32_t>(funcAddr + tryOff, funcFlags) && funcFlags != 0) {
+                fi.flagsRead = true;
                 funcFlagsOff = tryOff;
                 break;
             }
@@ -3678,7 +3744,7 @@ static int32_t ValidateArrayElemSize(int32_t readSize, const std::string& typeNa
 // ResolveInnerSize — internal helper. Given an inner FProperty* + its
 // type name, returns the authoritative per-element size:
 //   1. Fixed sizes via InferScalarSize
-//   2. FPROPERTY_ELEMSIZE validated by ValidateArrayElemSize
+//   2. The property's ElementSize (either property model) validated by ValidateArrayElemSize
 //   3. For StructProperty: UScriptStruct::PropertiesSize
 // Returns 0 when undetermined.
 // ============================================================
@@ -3689,7 +3755,8 @@ static int32_t ResolveInnerSize(uintptr_t innerProp, const std::string& innerTn)
     if (es > 0) return es;
 
     int32_t rawElemSize = 0;
-    Macht::ReadSafe<int32_t>(innerProp + DynOff::FPROPERTY_ELEMSIZE, rawElemSize);
+    Macht::ReadSafe<int32_t>(innerProp + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE),
+                             rawElemSize);
     es = ValidateArrayElemSize(rawElemSize, innerTn);
     if (es > 0) return es;
 
@@ -3715,7 +3782,7 @@ static int32_t ResolveInnerSize(uintptr_t innerProp, const std::string& innerTn)
 // Returns 0 when the size cannot be determined.
 // ============================================================
 int32_t GetArrayInnerElemSize(uintptr_t fieldAddr) {
-    if (!fieldAddr || !DynOff::bUseFProperty) return 0;
+    if (!fieldAddr) return 0;
 
     auto [inner, innerTn] = ProbeInnerProperty(fieldAddr, DynOff::FARRAYPROP_INNER);
     if (!inner) return 0;
@@ -3726,18 +3793,24 @@ int32_t GetArrayInnerElemSize(uintptr_t fieldAddr) {
 // ============================================================
 // GetSetElementStride — per-element stride within an FSetProperty's
 // TSparseArray.Data buffer (used by container-aware Address Finder).
-// stride = ComputeSetElementStride(elemSize)
+// stride = ComputeSetElementStride(elemSize, its alignment)
 // Returns 0 when the inner element size cannot be determined.
 // ============================================================
+static int32_t ResolveElementAlignment(const std::string& typeName, int32_t size, uintptr_t structAddr);
+
 int32_t GetSetElementStride(uintptr_t fieldAddr) {
-    if (!fieldAddr || !DynOff::bUseFProperty) return 0;
+    if (!fieldAddr) return 0;
 
     auto [inner, innerTn] = ProbeInnerProperty(fieldAddr, DynOff::FARRAYPROP_INNER);
     if (!inner) return 0;
 
     int32_t es = ResolveInnerSize(inner, innerTn);
     if (es <= 0) return 0;
-    return Macht::ComputeSetElementStride(es);
+    uintptr_t structAddr = 0;
+    if (innerTn == "StructProperty"
+        && (!Macht::ReadSafe(inner + DynOff::FSTRUCTPROP_STRUCT, structAddr) || !structAddr))
+        return 0;   // no alignment to stride by [SET-STRIDE-ALIGN16-2026-12-23]
+    return Macht::ComputeSetElementStride(es, ResolveElementAlignment(innerTn, es, structAddr));
 }
 
 // ============================================================
@@ -3878,7 +3951,7 @@ OptionalLayoutInfo ResolveOptionalLayout(uintptr_t optionalProp, int32_t optiona
 // container scan to descend into struct elements (separate nested allocations).
 // ============================================================
 uintptr_t GetContainerInnerStructAddr(uintptr_t fieldAddr) {
-    if (!fieldAddr || !DynOff::bUseFProperty) return 0;
+    if (!fieldAddr) return 0;
     auto [inner, innerTn] = ProbeInnerProperty(fieldAddr, DynOff::FARRAYPROP_INNER);
     if (!inner || innerTn != "StructProperty") return 0;
     uintptr_t innerStruct = 0;
@@ -3896,7 +3969,7 @@ uintptr_t GetContainerInnerStructAddr(uintptr_t fieldAddr) {
 // ============================================================
 bool GetMapPairLayout(uintptr_t fieldAddr, MapPairLayout& out) {
     out = {};
-    if (!fieldAddr || !DynOff::bUseFProperty) return false;
+    if (!fieldAddr) return false;
 
     // Probe KeyProp (same offset as ArrayProperty Inner) — mirrors WalkInstance.
     static const int kProbeDeltas[] = { 0, 8, 4, 0xC, -4, -8, 0x10, -0x10 };
@@ -3907,13 +3980,13 @@ bool GetMapPairLayout(uintptr_t fieldAddr, MapPairLayout& out) {
         if (!Macht::ReadSafe(fieldAddr + tryOff, keyProp) || !keyProp) continue;
         if (!Grimoire::IsUserspacePointer(keyProp)) continue;
 
-        std::string keyTn = GetFieldTypeName(keyProp);
+        std::string keyTn = GetPropertyTypeNameForMode(keyProp);
         if (keyTn.empty() || keyTn.find("Property") == std::string::npos) continue;
 
         // ValueProp follows at +8 within the FMapProperty's tail.
         uintptr_t valueProp = 0;
         if (!Macht::ReadSafe(fieldAddr + tryOff + 8, valueProp) || !valueProp) continue;
-        std::string valTn = GetFieldTypeName(valueProp);
+        std::string valTn = GetPropertyTypeNameForMode(valueProp);
         if (valTn.empty() || valTn.find("Property") == std::string::npos) continue;
 
         int32_t keySize = ResolveInnerSize(keyProp, keyTn);
@@ -4221,8 +4294,7 @@ ReadArrayResult ReadStringArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     const bool wide = (innerTypeName == "StrProperty");
@@ -4297,8 +4369,7 @@ ReadArrayResult ReadFieldPathArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     const int32_t nameSize = DynOff::SizeofFName();
@@ -4413,8 +4484,7 @@ ReadArrayResult ReadArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;  // hard cap per request
 
     // For enum arrays: read UEnum* once from Inner FProperty
@@ -4529,8 +4599,7 @@ ReadArrayResult ReadPointerArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;  // hard cap per request
 
     result.elements.reserve(end - offset);
@@ -4602,11 +4671,30 @@ uintptr_t ResolveWeakObjectPtr(int32_t objectIndex, int32_t serialNumber) {
     return obj;
 }
 
-// [VND583-13] A TCompactSet's element count: { Elements*, int32 NumElements @ +0x08, int32 MaxElements }.
-static int32_t ReadCompactSetCount(uintptr_t addr) {
+// [VND583-13] A TCompactSet's element count: { Elements*, int32 NumElements @ +0x08, int32 MaxElements }. False when
+// there is no count to state: an unreadable or implausible one is not an empty set.
+static bool ReadCompactSetCount(uintptr_t addr, int32_t& count) {
+    count = 0;
     int32_t num = 0, maxE = 0;
-    if (!Macht::ReadSafe(addr + 0x08, num) || !Macht::ReadSafe(addr + 0x0C, maxE)) return 0;
-    return (num >= 0 && num <= maxE && num <= Grimoire::SANITY_MAX_CONTAINER_NUM) ? num : 0;
+    if (!Macht::ReadSafe(addr + 0x08, num) || !Macht::ReadSafe(addr + 0x0C, maxE)) return false;
+    if (num < 0 || num > maxE || num > Grimoire::SANITY_MAX_CONTAINER_NUM) return false;
+    count = num;
+    return true;
+}
+
+static constexpr int32_t kSparseArrayBytes = 0x38;   // TSparseArray, up to and with NumFreeIndices
+
+static bool SpanReadable(uintptr_t addr, int32_t bytes) {
+    if (!addr || bytes <= 0) return false;
+    std::vector<uint8_t> buf(static_cast<size_t>(bytes));
+    return Macht::ReadBytesSafe(addr, buf.data(), buf.size());
+}
+
+// Why a container's header was refused. Without it the row shows a count of 0: the claim that the container is empty,
+// made over memory nobody could read or a count nobody believes. [WALK-UNREAD-SAID-EMPTY-2026-12-23]
+static std::string DescribeRefusedHeader(const char* what, uintptr_t addr, int32_t headerBytes, int32_t offset) {
+    if (!SpanReadable(addr, headerBytes)) return DescribeUnreadableField(what, offset);
+    return std::string("(") + what + " — implausible header, not read)";
 }
 
 const char* WeakTargetGarbageTag(uintptr_t target, int32_t objectIndex) {
@@ -4682,8 +4770,7 @@ ReadArrayResult ReadWeakObjectArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -4759,6 +4846,7 @@ struct CachedStructField {
     std::string nestedTypeName;      // StructProperty: struct type name
 };
 
+static constexpr int32_t kMaxFixedSubFields = 64;   // of one fixed array, in the sub-fields each element of a list repeats
 static std::unordered_map<uintptr_t, std::vector<CachedStructField>> s_structFieldCache;
 
 static const std::vector<CachedStructField>& GetCachedStructFields(uintptr_t structAddr) {
@@ -4783,11 +4871,12 @@ static const std::vector<CachedStructField>& GetCachedStructFields(uintptr_t str
     std::vector<CachedStructField> cached;
     cached.reserve(ci.Fields.size());
 
-    for (const auto& fi : ci.Fields) {
+    for (const FieldPlace& pl : FieldPlaces(ci, kMaxFixedSubFields)) {
+        const FieldInfo& fi = *pl.field;
         CachedStructField cf;
-        cf.name     = fi.Name;
+        cf.name     = pl.Name();
         cf.typeName = fi.TypeName;
-        cf.offset   = fi.Offset;
+        cf.offset   = pl.offset;
 
         // fi.Size is FPROPERTY_ELEMSIZE read RAW, which this file
         // documents (ValidateArrayElemSize, ReadPointerArrayElements,
@@ -4872,8 +4961,9 @@ ReadArrayResult ReadStructArrayElements(
         return result;
     }
 
-    int32_t end = (std::min)(offset + limit, arr.Count);
+    if (offset < 0) offset = 0;
     if (offset >= arr.Count) { result.ok = true; return result; }
+    const int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
 
     // Reject garbage elemSize early — prevents massive address strides
     if (elemSize <= 0 || elemSize > 65536) {
@@ -4888,9 +4978,8 @@ ReadArrayResult ReadStructArrayElements(
         return result;
     }
 
-    // Cap element buffer at 1024 bytes to avoid stack overflow
-    const int32_t maxBufSize = 1024;
-    int32_t readSize = (std::min)(elemSize, maxBufSize);
+    // The whole element: a member past the buffer would go missing from the row with nothing said.
+    const int32_t readSize = elemSize;
 
     for (int32_t i = offset; i < end; ++i) {
         LiveFieldValue::ArrayElement elem;
@@ -5024,12 +5113,12 @@ ReadArrayResult ReadStructArrayElements(
                 sf.value = gs;
             } else if (cf.typeName == "TextProperty") {
                 sf.value = ReadFTextString(elemAddr + cf.offset);
-                if (sf.value.empty()) sf.value = "(empty)";
+                if (sf.value.empty()) sf.value = StringValueReadable(cf.typeName, elemAddr + cf.offset) ? "(empty)" : "???";
             } else if (StringPropertyWidth(cf.typeName)) {
                 // [VND9-04] The text, as a top-level string field shows it -- never "(str)" or the hex of the Data
                 // pointer, UE 5.5's narrow strings included.
                 sf.value = ReadStringPropertyAt(cf.typeName, elemAddr, cf.offset);
-                if (sf.value.empty()) sf.value = "(empty)";
+                if (sf.value.empty()) sf.value = StringValueReadable(cf.typeName, elemAddr + cf.offset) ? "(empty)" : "???";
             } else if (cf.typeName == "ArrayProperty") {
                 sf.value = "(Array)";
             } else if (cf.typeName == "MapProperty") {
@@ -5138,8 +5227,7 @@ ReadArrayResult ReadSoftObjectArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -5149,6 +5237,11 @@ ReadArrayResult ReadSoftObjectArrayElements(
         elem.index = i;
 
         uintptr_t elemAddr = arr.Data + static_cast<int64_t>(i) * elemSize;
+        if (!SpanReadable(elemAddr, elemSize)) {
+            elem.value = "???";
+            result.elements.push_back(std::move(elem));
+            continue;
+        }
 
         // Asset path string (display value)
         const int softPathOff = assetPtr ? ASSETPTR_PATH : SoftPathOffset(static_cast<int32_t>(elemSize));
@@ -5272,8 +5365,7 @@ ReadArrayResult ReadLazyObjectArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -5393,8 +5485,7 @@ ReadArrayResult ReadInterfaceArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -5527,8 +5618,7 @@ ReadArrayResult ReadDelegateArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -5652,8 +5742,7 @@ ReadArrayResult ReadMulticastDelegateArrayElements(
         result.readCount = 0;
         return result;
     }
-    int32_t end = offset + limit;
-    if (end > arr.Count) end = arr.Count;
+    int32_t end = Grimoire::PageEnd(offset, limit, arr.Count);
     if (end - offset > kArrayElementsPerRequestCap) end = offset + kArrayElementsPerRequestCap;
 
     result.elements.reserve(end - offset);
@@ -6247,6 +6336,22 @@ static int32_t AppendSubsystemMapRow(uintptr_t instanceAddr, uintptr_t classAddr
 // 129.7000 -> "129.7"), falling back to %g only for truly huge/tiny values
 // where a wall of digits would be worse.
 
+// The rows of one fixed array's values become its one row, which is its first value and holds them all, "[0]" onwards.
+static void FoldFixedArrays(std::vector<LiveFieldValue>& rows) {
+    if (std::none_of(rows.begin(), rows.end(), [](const LiveFieldValue& r) { return r.fixedIndex >= 0; })) return;
+    std::vector<LiveFieldValue> folded;
+    folded.reserve(rows.size());
+    for (LiveFieldValue& row : rows) {
+        if (row.fixedIndex < 0) { folded.push_back(std::move(row)); continue; }
+        if (row.fixedIndex == 0) folded.push_back(row);
+        LiveFieldValue& array = folded.back();
+        row.name += "[" + std::to_string(row.fixedIndex) + "]";
+        row.fixedCount = 1;
+        array.fixedElements.push_back(std::move(row));
+    }
+    rows = std::move(folded);
+}
+
 InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int32_t arrayLimit, int32_t previewLimit, bool fillGaps) {
     // Clamp arrayLimit to sane range [1, 16384]
     if (arrayLimit < 1) arrayLimit = 1;
@@ -6327,9 +6432,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
     // E.g., DataTable RowStruct (ObjectProperty) points to a UScriptStruct definition;
     // GetClass() returns the "ScriptStruct" metaclass, whose fields are empty/useless.
     // Instead, treat instanceAddr as the class definition and walk its own FField chain.
-    if (result.className == "ScriptStruct" || result.className == "Class" ||
-        result.className == "BlueprintGeneratedClass" ||
-        result.className == "WidgetBlueprintGeneratedClass") {
+    if (IsEngineStructMetaName(result.className) || Aura::IsClassLikeMeta(result.className)) {
         result.isDefinition = true;
         const ClassInfo& ci = WalkClassEx(instanceAddr);
         if (!ci.Name.empty()) result.name = ci.Name;
@@ -6377,6 +6480,12 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         result.propsSize = 0;
         return result;
     }
+    if (!classReadOk) {   // the class it was given: no layout to read the bytes by
+        Sein::Warn("WALK:safe", "WalkInstance: the class 0x%llx given for 0x%llx is unreadable (stale?); nothing walked",
+                   (unsigned long long)classAddr, (unsigned long long)instanceAddr);
+        result.isStale = true;
+        return result;
+    }
     auto walkClassMs = std::chrono::duration_cast<std::chrono::milliseconds>(walkClassEnd - walkClassStart).count();
 
     result.propsSize = ci.PropertiesSize;
@@ -6408,7 +6517,11 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
     int nObj = 0, nStruct = 0, nArray = 0, nScalar = 0;
     auto loopStart = std::chrono::steady_clock::now();
 
-    for (const auto& fi : ci.Fields) {
+    // Each value of a fixed array is read as a property of its own; FoldFixedArrays makes one row of them again.
+    for (const FieldPlace& pl : FieldPlaces(ci, arrayLimit)) {
+        FieldInfo moved;
+        if (pl.Past()) { moved = *pl.field; moved.Offset = pl.offset; }
+        const FieldInfo& fi = pl.Past() ? moved : *pl.field;
         auto fieldStart = std::chrono::steady_clock::now();
 
         // RAII timer guard: fires on scope exit (including `continue`)
@@ -6418,6 +6531,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             const FieldInfo& fi;
             int64_t& tObj; int64_t& tStruct; int64_t& tArray; int64_t& tScalar;
             int& nObj; int& nStruct; int& nArray; int& nScalar;
+            const int one;   // 0 for a fixed array's value past its first: the counts are of properties
             ~FieldTimerGuard() {
                 auto end = std::chrono::steady_clock::now();
                 auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
@@ -6425,23 +6539,26 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                 if (tn == "ObjectProperty" || tn == "ClassProperty" || tn == "WeakObjectProperty" ||
                     tn == "SoftObjectProperty" || tn == "SoftClassProperty" ||
                     tn == "LazyObjectProperty" || tn == "InterfaceProperty")
-                    { tObj += ms; nObj++; }
-                else if (tn == "StructProperty") { tStruct += ms; nStruct++; }
+                    { tObj += ms; nObj += one; }
+                else if (tn == "StructProperty") { tStruct += ms; nStruct += one; }
                 else if (tn == "ArrayProperty" || tn == "MapProperty" || tn == "SetProperty")
-                    { tArray += ms; nArray++; }
-                else { tScalar += ms; nScalar++; }
+                    { tArray += ms; nArray += one; }
+                else { tScalar += ms; nScalar += one; }
                 if (ms > 500) {
                     Sein::Warn("WALK:perf", "Slow field '%s' (%s) took %lldms",
                         fi.Name.c_str(), tn.c_str(), static_cast<long long>(ms));
                 }
             }
-        } _fieldTimer{fieldStart, fi, tObj, tStruct, tArray, tScalar, nObj, nStruct, nArray, nScalar};
+        } _fieldTimer{fieldStart, fi, tObj, tStruct, tArray, tScalar, nObj, nStruct, nArray, nScalar,
+                      pl.Past() ? 0 : 1};
 
         LiveFieldValue fv;
         fv.name     = fi.Name;
         fv.typeName = fi.TypeName;
         fv.offset   = fi.Offset;
         fv.size     = fi.Size;
+        fv.fixedIndex = pl.index;
+        fv.fixedCount = pl.count;
 
         // Handle WeakObjectProperty: FWeakObjectPtr { int32 ObjectIndex, int32 SerialNumber }
         if (fi.TypeName == "WeakObjectProperty") {
@@ -6487,7 +6604,15 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         // Always 8 bytes (pointer) — don't gate on fi.Size which can be garbage.
         if (fi.TypeName == "ObjectProperty" || fi.TypeName == "ClassProperty") {
             uintptr_t ptr = 0;
-            if (Macht::ReadSafe(instanceAddr + fi.Offset, ptr) && ptr) {
+            fv.size = 8;
+            // [WALK-UNREAD-SAID-EMPTY-2026-12-23] Here and in the arms below: a failed read leaves the zero the variable
+            // started with, and that zero must not be published as null, "(none)", "(empty)" or a zero GUID.
+            if (!Macht::ReadSafe(instanceAddr + fi.Offset, ptr)) {
+                fv.typedValue = DescribeUnreadableField("object pointer", fi.Offset);
+                result.fields.push_back(std::move(fv));
+                continue;
+            }
+            if (ptr) {
                 fv.ptrValue = ptr;
                 fv.ptrName = GetName(ptr);
                 fv.ptrClassName = "";
@@ -6501,7 +6626,6 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             char buf[20];
             snprintf(buf, sizeof(buf), "%016llX", static_cast<unsigned long long>(ptr));
             fv.hexValue = buf;
-            fv.size = 8;
             result.fields.push_back(std::move(fv));
             continue;
         }
@@ -6518,6 +6642,14 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         const bool assetPtr = IsAssetPtrProperty(fi.TypeName);
         if (fi.TypeName == "SoftObjectProperty" || fi.TypeName == "SoftClassProperty" || assetPtr) {
             uintptr_t fieldAddr = instanceAddr + fi.Offset;
+            const int32_t softBytes = (fi.Size >= 0x18 && fi.Size <= 0x80)
+                ? fi.Size
+                : assetPtr ? ASSETPTR_SIZE : SoftPathOffset(fi.Size) + SoftObjectPathPayloadSize();
+            if (!SpanReadable(fieldAddr, softBytes)) {
+                fv.typedValue = DescribeUnreadableField("soft reference", fi.Offset);
+                result.fields.push_back(std::move(fv));
+                continue;
+            }
             std::string assetPath = assetPtr ? ReadFString(fieldAddr, ASSETPTR_PATH)
                                              : ReadSoftObjectPath(fieldAddr + SoftPathOffset(fi.Size));
             fv.strValue = assetPath;
@@ -6579,6 +6711,11 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         if (fi.TypeName == "LazyObjectProperty") {
             uintptr_t fieldAddr = instanceAddr + fi.Offset;
             uintptr_t guidAddr = fieldAddr + LazyGuidOffset(fi.Size);
+            if (!SpanReadable(fieldAddr, LazyGuidOffset(fi.Size) + 16)) {
+                fv.typedValue = DescribeUnreadableField("lazy reference", fi.Offset);
+                result.fields.push_back(std::move(fv));
+                continue;
+            }
             uint32_t a = 0, b = 0, c = 0, d = 0;
             Macht::ReadSafe(guidAddr + 0, a);
             Macht::ReadSafe(guidAddr + 4, b);
@@ -6687,6 +6824,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                 fv.hexValue = buf;
             } else {
                 fv.arrayCount = 0;
+                fv.typedValue = DescribeRefusedHeader("TArray", instanceAddr + fi.Offset, 16, fi.Offset);
             }
 
             // Read FArrayProperty::Inner (FProperty*) to get element type info.
@@ -7005,6 +7143,10 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                     if (elemResult.ok && !elemResult.elements.empty()) {
                         fv.arrayElements = std::move(elemResult.elements);
                     }
+                    if (elemResult.enumAddr) {   // the CE DropDownList's names, as in FProperty mode
+                        fv.arrayEnumAddr = elemResult.enumAddr;
+                        fv.arrayEnumEntries = GetEnumEntries(elemResult.enumAddr);
+                    }
                 }
                 if (innerFound && IsPointerArrayType(fv.arrayInnerType)
                     && arr.Data && fv.arrayCount > 0 && fv.arrayElemSize > 0) {
@@ -7152,10 +7294,13 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                     static_cast<unsigned long long>(sa.Data), sa.MaxIndex, sa.NumFreeIndices);
                 fv.hexValue = buf;
             } else if (DynOff::bCompactSets.load(std::memory_order_relaxed)) {
-                fv.mapCount = ReadCompactSetCount(instanceAddr + fi.Offset);   // [VND583-13] header only
-                fv.typedValue = "(compact TMap: " + std::to_string(fv.mapCount) + " pair(s), not decoded)";
+                if (ReadCompactSetCount(instanceAddr + fi.Offset, fv.mapCount))   // [VND583-13] header only
+                    fv.typedValue = "(compact TMap: " + std::to_string(fv.mapCount) + " pair(s), not decoded)";
+                else
+                    fv.typedValue = DescribeRefusedHeader("compact TMap", instanceAddr + fi.Offset, 16, fi.Offset);
             } else {
                 fv.mapCount = 0;
+                fv.typedValue = DescribeRefusedHeader("TMap", instanceAddr + fi.Offset, kSparseArrayBytes, fi.Offset);
             }
 
             // Probe for KeyProp and ValueProp FProperty*
@@ -7315,6 +7460,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                     if (keyTypeName == "NameProperty" && ce.key.empty()) {
                                         ce.key = ce.keyHex;  // fallback
                                     }
+                                } else {
+                                    ce.key = "???";
                                 }
                                 // Read value bytes (at aligned offset within pair)
                                 std::vector<uint8_t> valBuf(fv.mapValueSize);
@@ -7338,6 +7485,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                             if (cls) ce.valuePtrClassName = GetName(cls);
                                         }
                                     }
+                                } else {
+                                    ce.value = "???";
                                 }
                                 fv.containerElements.push_back(std::move(ce));
                                 ++read;
@@ -7496,6 +7645,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                     if (keyTypeName == "NameProperty" && ce.key.empty()) {
                                         ce.key = ce.keyHex;
                                     }
+                                } else {
+                                    ce.key = "???";
                                 }
                                 std::vector<uint8_t> valBuf(fv.mapValueSize);
                                 if (Macht::ReadBytesSafe(elemAddr + valOffset, valBuf.data(), fv.mapValueSize)) {
@@ -7518,6 +7669,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                             if (cls) ce.valuePtrClassName = GetName(cls);
                                         }
                                     }
+                                } else {
+                                    ce.value = "???";
                                 }
                                 fv.containerElements.push_back(std::move(ce));
                                 ++read;
@@ -7545,10 +7698,13 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                     static_cast<unsigned long long>(sa.Data), sa.MaxIndex, sa.NumFreeIndices);
                 fv.hexValue = buf;
             } else if (DynOff::bCompactSets.load(std::memory_order_relaxed)) {
-                fv.setCount = ReadCompactSetCount(instanceAddr + fi.Offset);   // [VND583-13] header only
-                fv.typedValue = "(compact TSet: " + std::to_string(fv.setCount) + " element(s), not decoded)";
+                if (ReadCompactSetCount(instanceAddr + fi.Offset, fv.setCount))   // [VND583-13] header only
+                    fv.typedValue = "(compact TSet: " + std::to_string(fv.setCount) + " element(s), not decoded)";
+                else
+                    fv.typedValue = DescribeRefusedHeader("compact TSet", instanceAddr + fi.Offset, 16, fi.Offset);
             } else {
                 fv.setCount = 0;
+                fv.typedValue = DescribeRefusedHeader("TSet", instanceAddr + fi.Offset, kSparseArrayBytes, fi.Offset);
             }
 
             // Probe for ElementProp FProperty*
@@ -7593,9 +7749,14 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                     }
 
                     // Read inline element values if count is manageable
-                    if (fv.setCount > 0
+                    // [SET-STRIDE-ALIGN16-2026-12-23] A struct aligned to 16 pads its slot out further than its size
+                    // says, and without the struct there is no alignment to ask: refused, as the TMap arm refuses.
+                    if (elemTypeName == "StructProperty" && !fv.setElemStructAddr) {
+                        if (fv.setCount > 0) fv.typedValue = "(TSet - FStructProperty::Struct unread, elements not read)";
+                    } else if (fv.setCount > 0
                         && sa.Data && fv.setElemSize > 0) {
-                        int32_t stride = Macht::ComputeSetElementStride(fv.setElemSize);
+                        int32_t stride = Macht::ComputeSetElementStride(fv.setElemSize,
+                            ResolveElementAlignment(elemTypeName, fv.setElemSize, fv.setElemStructAddr));
                         fv.setStride = stride;   // publish the stride actually used
                         int read = 0;
                         for (int32_t idx = 0; idx < sa.MaxIndex && read < fv.setCount && read < arrayLimit; ++idx) {
@@ -7624,6 +7785,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                         if (cls) ce.keyPtrClassName = GetName(cls);
                                     }
                                 }
+                            } else {
+                                ce.key = "???";
                             }
                             fv.containerElements.push_back(std::move(ce));
                             ++read;
@@ -7673,8 +7836,12 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                         }
                     }
 
-                    if (fv.setCount > 0 && sa.Data && fv.setElemSize > 0) {
-                        int32_t stride = Macht::ComputeSetElementStride(fv.setElemSize);
+                    // [SET-STRIDE-ALIGN16-2026-12-23] as the FProperty arm above
+                    if (elemTypeName == "StructProperty" && !fv.setElemStructAddr) {
+                        if (fv.setCount > 0) fv.typedValue = "(TSet - FStructProperty::Struct unread, elements not read)";
+                    } else if (fv.setCount > 0 && sa.Data && fv.setElemSize > 0) {
+                        int32_t stride = Macht::ComputeSetElementStride(fv.setElemSize,
+                            ResolveElementAlignment(elemTypeName, fv.setElemSize, fv.setElemStructAddr));
                         fv.setStride = stride;   // publish the stride actually used
                         int read = 0;
                         for (int32_t idx = 0; idx < sa.MaxIndex && read < fv.setCount && read < arrayLimit; ++idx) {
@@ -7703,6 +7870,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                         if (cls) ce.keyPtrClassName = GetName(cls);
                                     }
                                 }
+                            } else {
+                                ce.key = "???";
                             }
                             fv.containerElements.push_back(std::move(ce));
                             ++read;
@@ -7806,6 +7975,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                 if (readSize > 0) {
                     structBuf.resize(readSize, 0);
                     hasBuf = Macht::ReadBytesSafe(structBase, structBuf.data(), readSize);
+                    if (!hasBuf) fv.typedValue = DescribeUnreadableField("struct", fi.Offset);
                 }
 
                 // Preview: one shared decoder, so this path and every container /
@@ -7836,67 +8006,10 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
 
         // BoolProperty: extract FieldMask/ByteOffset for bitfield display
         if (fi.TypeName == "BoolProperty") {
-            // FBoolProperty/UBoolProperty layout:
-            //   uint8 FieldSize, ByteOffset, ByteMask, FieldMask
-            // FProperty (UE4.25+/UE5): at FBOOLPROP_FIELDSIZE (~0x78)
-            // UProperty (UE4 <4.25):   at UBOOLPROP_FIELDSIZE (~0x70)
-            uint8_t boolBytes[4] = {};
-            bool boolInfoRead = false;
-
-            // Build probe list: try version-specific offset first, then nearby
-            int baseOff = DynOff::bUseFProperty ? DynOff::FBOOLPROP_FIELDSIZE : DynOff::UBOOLPROP_FIELDSIZE;
-            for (int tryOff : { baseOff, baseOff - 4, baseOff + 4, baseOff + 8, baseOff - 8 }) {
-                if (tryOff < 0) continue;
-                if (!Macht::ReadBytesSafe(fi.Address + tryOff, boolBytes, 4)) continue;
-
-                uint8_t fieldSize  = boolBytes[0];
-                uint8_t byteOff    = boolBytes[1];
-                uint8_t byteMask   = boolBytes[2];
-                uint8_t fieldMask  = boolBytes[3];
-
-                // Validate: FieldSize should be 1 (single byte), ByteOffset typically 0-7,
-                // FieldMask should be a single bit (power of 2) and non-zero
-                if (fieldSize == 1 && fieldMask != 0 && (fieldMask & (fieldMask - 1)) == 0 &&
-                    byteOff <= 7 && byteMask != 0 && (byteMask & (byteMask - 1)) == 0) {
-                    fv.boolFieldMask = fieldMask;
-                    fv.boolByteOffset = byteOff;
-
-                    // Compute bit index from FieldMask
-                    int bitIdx = 0;
-                    uint8_t mask = fieldMask;
-                    while (mask > 1) { mask >>= 1; ++bitIdx; }
-                    fv.boolBitIndex = bitIdx;
-
-                    boolInfoRead = true;
-                    break;
-                }
-                // [A3-BOOL-NATIVE-NOWRITE] Record the native layout (FieldMask 0xFF) explicitly:
-                // unrecorded it is indistinguishable from a missed probe, so the UI sees mask 0 and
-                // its write is a no-op. Fern publishes `bool_native`.
-                if (ClassifyBoolLayout(fieldSize, byteOff, byteMask, fieldMask) == BoolLayout::Native) {
-                    fv.boolNative = true;
-                    break;
-                }
-            }
-
-            // Read actual value using FieldMask
+            ReadBoolLayout(fi.Address, fv);
             uint8_t rawByte = 0;
-            int readOffset = fi.Offset + fv.boolByteOffset;
-            if (Macht::ReadSafe(instanceAddr + readOffset, rawByte)) {
-                char hexBuf[3];
-                snprintf(hexBuf, sizeof(hexBuf), "%02X", rawByte);
-                fv.hexValue = hexBuf;
-
-                if (boolInfoRead) {
-                    bool value = (rawByte & fv.boolFieldMask) != 0;
-                    char desc[64];
-                    snprintf(desc, sizeof(desc), "%s (bit %d, mask 0x%02X)",
-                             value ? "true" : "false", fv.boolBitIndex, fv.boolFieldMask);
-                    fv.typedValue = desc;
-                } else {
-                    fv.typedValue = rawByte ? "true" : "false";
-                }
-            }
+            if (Macht::ReadSafe(instanceAddr + fi.Offset + fv.boolByteOffset, rawByte)) PutBoolValue(rawByte, fv);
+            else fv.typedValue = DescribeUnreadableField("bool", fi.Offset + fv.boolByteOffset);
 
             result.fields.push_back(std::move(fv));
             continue;
@@ -8006,16 +8119,19 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             if (isWideStr || isByteStr) {
                 fv.strValue = isWideStr ? ReadFString(instanceAddr, fi.Offset)
                                         : ReadFUtf8String(instanceAddr, fi.Offset);
-                fv.typedValue = fv.strValue.empty() ? "(empty)" : fv.strValue;
+                fv.typedValue = !fv.strValue.empty() ? fv.strValue
+                    : StringValueReadable(fi.TypeName, instanceAddr + fi.Offset)
+                        ? "(empty)" : DescribeUnreadableField("string", fi.Offset);
                 // Hex of the TArray header (Data ptr + Count)
                 uintptr_t strData = 0;
                 int32_t strCount = 0;
-                Macht::ReadSafe(instanceAddr + fi.Offset, strData);
-                Macht::ReadSafe(instanceAddr + fi.Offset + 8, strCount);
-                char buf[48];
-                snprintf(buf, sizeof(buf), "%016llX %08X",
-                    static_cast<unsigned long long>(strData), strCount);
-                fv.hexValue = buf;
+                if (Macht::ReadSafe(instanceAddr + fi.Offset, strData)
+                    && Macht::ReadSafe(instanceAddr + fi.Offset + 8, strCount)) {
+                    char buf[48];
+                    snprintf(buf, sizeof(buf), "%016llX %08X",
+                        static_cast<unsigned long long>(strData), strCount);
+                    fv.hexValue = buf;
+                }
                 result.fields.push_back(std::move(fv));
                 continue;
             }
@@ -8040,10 +8156,13 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             fi.TypeName == "VCellProperty"   || fi.TypeName == "VerseStringProperty") {
             fv.typedValue = "(Verse: " + fi.TypeName + ")";
             uintptr_t vptr = 0;
-            Macht::ReadSafe(instanceAddr + fi.Offset, vptr);
-            char buf[20];
-            snprintf(buf, sizeof(buf), "%016llX", static_cast<unsigned long long>(vptr));
-            fv.hexValue = buf;
+            if (Macht::ReadSafe(instanceAddr + fi.Offset, vptr)) {
+                char buf[20];
+                snprintf(buf, sizeof(buf), "%016llX", static_cast<unsigned long long>(vptr));
+                fv.hexValue = buf;
+            } else {
+                fv.typedValue = DescribeUnreadableField(fi.TypeName.c_str(), fi.Offset);
+            }
             result.fields.push_back(std::move(fv));
             continue;
         }
@@ -8053,14 +8172,17 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         // Dereference Data pointer, then probe for FString at common offsets within ITextData.
         if (fi.TypeName == "TextProperty") {
             fv.strValue = ReadFTextString(instanceAddr + fi.Offset);
-            fv.typedValue = fv.strValue.empty() ? "(empty)" : fv.strValue;
+            fv.typedValue = !fv.strValue.empty() ? fv.strValue
+                : StringValueReadable(fi.TypeName, instanceAddr + fi.Offset)
+                    ? "(empty)" : DescribeUnreadableField("text", fi.Offset);
 
             // Hex: show the ITextData pointer
             uintptr_t textDataPtr = 0;
-            Macht::ReadSafe(instanceAddr + fi.Offset, textDataPtr);
-            char buf[20];
-            snprintf(buf, sizeof(buf), "%016llX", static_cast<unsigned long long>(textDataPtr));
-            fv.hexValue = buf;
+            if (Macht::ReadSafe(instanceAddr + fi.Offset, textDataPtr)) {
+                char buf[20];
+                snprintf(buf, sizeof(buf), "%016llX", static_cast<unsigned long long>(textDataPtr));
+                fv.hexValue = buf;
+            }
             result.fields.push_back(std::move(fv));
             continue;
         }
@@ -8097,7 +8219,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             int32_t objIdx = 0, serial = 0;
             const bool okIdx    = Macht::ReadSafe(fieldAddr,     objIdx);
             const bool okSerial = Macht::ReadSafe(fieldAddr + 4, serial);
-            if (!okIdx || !okSerial) {
+            if (!okIdx || !okSerial || !SpanReadable(fieldAddr + 8, fnameSize)) {
                 fv.typedValue = "(delegate — unreadable)";
                 result.fields.push_back(std::move(fv));
                 continue;
@@ -8306,7 +8428,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                     uintptr_t candidate = 0;
                     if (!Macht::ReadSafe(innerProp + tryOff, candidate)
                         || !candidate) continue;
-                    if (!Grimoire::IsUserspacePointer(candidate)) continue;
+                    if (!IsScriptStructObject(candidate)) continue;   // [OPTSTRUCT-ANY-NAME] as ResolveOptionalLayout
                     std::string sname = GetName(candidate);
                     if (!Utf8Helpers::IsPlausibleNameStart(sname))
                         continue;
@@ -8467,7 +8589,11 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         if (fi.TypeName == "MulticastSparseDelegateProperty") {
             uintptr_t fieldAddr = instanceAddr + fi.Offset;
             uint8_t bIsBound = 0;
-            Macht::ReadSafe(fieldAddr, bIsBound);
+            if (!Macht::ReadSafe(fieldAddr, bIsBound)) {
+                fv.typedValue = DescribeUnreadableField("sparse delegate", fi.Offset);
+                result.fields.push_back(std::move(fv));
+                continue;
+            }
 
             // Hex over the property's reported size (typically 1, sometimes
             // padded to 4 or 8). Cap defensively so a garbage size doesn't
@@ -8518,7 +8644,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             // Walker succeeded. Expose as implicit DelegateProperty array.
             int fnameSize = DynOff::SizeofFName();
             int32_t delegateElemSize = 8 + fnameSize;
-            int32_t bindingCount = static_cast<int32_t>(sr.bindings.size());
+            // [SPARSE-COUNT-IS-THE-LIMIT-2026-12-23] The list's own count: `bindings` stops at the array limit.
+            const int32_t bindingCount = sr.listNum;
 
             fv.arrayCount = bindingCount;
             fv.arrayInnerType = "DelegateProperty";
@@ -8532,6 +8659,11 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             for (const auto& b : sr.bindings) {
                 LiveFieldValue::ArrayElement elem;
                 elem.index = static_cast<int32_t>(fv.arrayElements.size());
+                if (!b.read) {
+                    elem.value = "???";
+                    fv.arrayElements.push_back(std::move(elem));
+                    continue;
+                }
                 if (b.targetObj) {
                     elem.ptrAddr      = b.targetObj;
                     elem.ptrName      = b.targetName;
@@ -8554,8 +8686,6 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             std::string state = Aura::DescribeSparseDelegateState(sr, fv.arrayElements.size());
             if (!state.empty()) {
                 display = std::move(state);
-            } else if (bindingCount == 0) {
-                display = "(0 bindings, sparse)";
             } else {
                 display = "(" + std::to_string(bindingCount)
                     + " sparse binding" + (bindingCount > 1 ? "s" : "") + ")";
@@ -8752,11 +8882,14 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                 }
                 fv.hexValue = hex;
                 fv.typedValue = InterpretValue(fi.TypeName, buf.data(), readSize);
+            } else {
+                fv.typedValue = DescribeUnreadableField(fi.TypeName.c_str(), fi.Offset);
             }
         }
 
         result.fields.push_back(std::move(fv));
     }
+    FoldFixedArrays(result.fields);
 
     // [LW-SUBSYSTEM-COLLECTION] An owner's subsystem map, which no property declares: a Locate path through it builds
     // a container crumb that must find this row. Its bytes are known, so Guess? must not read them as guesses.
@@ -8800,8 +8933,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
         //
         // ⛔ THIS USES ComputeClassHoles, NOT A LOCAL LOOP OVER result.fields.
         // A static C-array `UPROPERTY Type Foo[N]` renders as ONE LiveFieldValue
-        // of ONE ELEMENT (WalkInstance never expands ArrayDim), so intervals built
-        // from the rendered sizes leave elements 1..N-1 unclaimed and Guess?
+        // whose size is ONE ELEMENT's, so intervals built from the rendered sizes leave elements 1..N-1 unclaimed and Guess?
         // invents a phantom row over each, on top of a real, reflected array. The
         // helper counts Offset + Size * ArrayDim; one implementation of the idea,
         // not two.
@@ -8899,6 +9031,24 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
 // ResolvePropertyPreviews — fill PropertyMatch.preview with
 // live values from representative instances (Phase 2 of search).
 // ============================================================
+// How many entries the set or map at `addr` holds, or -1 when that cannot be read. A sparse one keeps its removed
+// entries' slots, so they are taken off; a compact one has none.
+static int32_t LiveSetCount(uintptr_t addr) {
+    if (DynOff::bCompactSets.load(std::memory_order_relaxed)) {
+        int32_t num = -1;
+        return Macht::ReadSafe(addr + 8, num) && num <= Grimoire::SANITY_MAX_CONTAINER_NUM ? num : -1;
+    }
+    Macht::TSparseArrayView sa;
+    return Macht::ReadTSparseArray(addr, sa) ? sa.MaxIndex - sa.NumFreeIndices : -1;
+}
+
+// The struct a StructProperty holds, or 0 when its slot names none.
+static uintptr_t PropertyStruct(uintptr_t prop) {
+    uintptr_t s = 0;
+    return prop && Macht::ReadSafe(prop + DynOff::FSTRUCTPROP_STRUCT, s) && IsScriptStructObject(s) ? s : 0;
+}
+
+// A value that cannot be read leaves its preview empty: "null", "(empty)" and 0 are values.
 void ResolvePropertyPreviews(
     std::vector<Aura::PropertyMatch>& matches,
     const std::unordered_map<uintptr_t, uintptr_t>& instanceMap)
@@ -8951,6 +9101,7 @@ void ResolvePropertyPreviews(
 
         // --- StrProperty / Utf8StrProperty / AnsiStrProperty: read string ---
         if (t == "StrProperty" || t == "Utf8StrProperty" || t == "AnsiStrProperty") {
+            if (!StringValueReadable(t, inst + off)) continue;
             std::string s = (t == "StrProperty") ? ReadFString(inst, off)
                                                  : ReadFUtf8String(inst, off);
             if (s.empty()) {
@@ -8974,11 +9125,9 @@ void ResolvePropertyPreviews(
 
         // --- EnumProperty: read raw int + resolve enum name ---
         if (t == "EnumProperty") {
-            int64_t rawVal = 0;
-            if (sz == 1)      { uint8_t v = 0; Macht::ReadSafe(inst + off, v); rawVal = v; }
-            else if (sz == 2) { int16_t v = 0; Macht::ReadSafe(inst + off, v); rawVal = v; }
-            else if (sz == 4) { int32_t v = 0; Macht::ReadSafe(inst + off, v); rawVal = v; }
-            else if (sz == 8) { int64_t v = 0; Macht::ReadSafe(inst + off, v); rawVal = v; }
+            uint8_t raw[8] = {};
+            if ((sz != 1 && sz != 2 && sz != 4 && sz != 8) || !Macht::ReadBytesSafe(inst + off, raw, sz)) continue;
+            const int64_t rawVal = ReadEnumRawValue(raw, sz);
 
             if (m.enumAddr) {
                 std::string enumName = ResolveEnumValue(m.enumAddr, rawVal);
@@ -9001,8 +9150,7 @@ void ResolvePropertyPreviews(
         // is what ReadLazyObjectArrayElements displays.
         if (t == "WeakObjectProperty" || t == "LazyObjectProperty") {
             int32_t objIdx = 0, serial = 0;
-            Macht::ReadSafe(inst + off,     objIdx);
-            Macht::ReadSafe(inst + off + 4, serial);
+            if (!Macht::ReadSafe(inst + off, objIdx) || !Macht::ReadSafe(inst + off + 4, serial)) continue;
             uintptr_t resolved = ResolveWeakObjectPtr(objIdx, serial);
             if (resolved) {
                 std::string name = GetName(resolved);
@@ -9010,13 +9158,10 @@ void ResolvePropertyPreviews(
                           + WeakTargetGarbageTag(resolved, objIdx);   // [VND583-06]
             } else if (t == "LazyObjectProperty") {
                 const int gOff = LazyGuidOffset(sz);
-                uint32_t ga = 0, gb = 0, gc = 0, gd = 0;
-                Macht::ReadSafe(inst + off + gOff,      ga);
-                Macht::ReadSafe(inst + off + gOff + 4,  gb);
-                Macht::ReadSafe(inst + off + gOff + 8,  gc);
-                Macht::ReadSafe(inst + off + gOff + 12, gd);
+                uint32_t g[4] = {};
+                if (!Macht::ReadBytesSafe(inst + off + gOff, g, sizeof(g))) continue;
                 char gs[48];
-                snprintf(gs, sizeof(gs), "{%08X-%08X-%08X-%08X}", ga, gb, gc, gd);
+                snprintf(gs, sizeof(gs), "{%08X-%08X-%08X-%08X}", g[0], g[1], g[2], g[3]);
                 m.preview = gs;
             } else {
                 // Same wording as ReadWeakObjectArrayElements: a live index whose
@@ -9042,8 +9187,7 @@ void ResolvePropertyPreviews(
                 continue;
             }
             int32_t objIdx = 0, serial = 0;
-            Macht::ReadSafe(inst + off,     objIdx);
-            Macht::ReadSafe(inst + off + 4, serial);
+            if (!Macht::ReadSafe(inst + off, objIdx) || !Macht::ReadSafe(inst + off + 4, serial)) continue;
             uintptr_t target = ResolveWeakObjectPtr(objIdx, serial);
             std::string name = target ? GetName(target) : std::string();
             // [R7-B-04] Tagged like WalkInstance's soft reader and the weak preview above it.
@@ -9058,7 +9202,7 @@ void ResolvePropertyPreviews(
         // types above it does not.
         if (t == "ObjectProperty" || t == "ClassProperty" || t == "InterfaceProperty") {
             uintptr_t ptr = 0;
-            Macht::ReadSafe(inst + off, ptr);
+            if (!Macht::ReadSafe(inst + off, ptr)) continue;
             if (!ptr) {
                 m.preview = "null";
             } else {
@@ -9074,12 +9218,12 @@ void ResolvePropertyPreviews(
             continue;
         }
 
-        // --- StructProperty: try float hint, fallback to type name ---
+        // --- StructProperty: its own members, then a float hint, then the type name ---
         if (t == "StructProperty") {
             if (sz > 0 && sz <= 256) {
                 std::vector<uint8_t> buf(sz, 0);
                 if (Macht::ReadBytesSafe(inst + off, buf.data(), sz)) {
-                    std::string hint = InterpretValue(t, buf.data(), sz);
+                    std::string hint = PreferLayout(buf.data(), sz, PropertyStruct(m.fieldAddr), t);
                     if (!hint.empty()) {
                         m.preview = hint;
                         continue;
@@ -9105,11 +9249,8 @@ void ResolvePropertyPreviews(
 
         // --- MapProperty: read FScriptMap count ---
         if (t == "MapProperty") {
-            // FScriptMap layout: FScriptSet { FHashAllocator {SparseArray {Data(8) Count(4) ...}}}
-            // The count is at offset +8 within the FScriptMap (FScriptSet.Elements.Count)
-            int32_t count = 0;
-            Macht::ReadSafe(inst + off + 8, count);
-            if (count >= 0 && count < 1000000) {
+            const int32_t count = LiveSetCount(inst + off);
+            if (count >= 0) {
                 std::string keyStr = m.keyType.empty() ? "?" : m.keyType;
                 std::string valStr = m.valueType.empty() ? "?" : m.valueType;
                 // Shorten type names: remove "Property" suffix
@@ -9128,9 +9269,8 @@ void ResolvePropertyPreviews(
 
         // --- SetProperty: read count ---
         if (t == "SetProperty") {
-            int32_t count = 0;
-            Macht::ReadSafe(inst + off + 8, count);
-            if (count >= 0 && count < 1000000) {
+            const int32_t count = LiveSetCount(inst + off);
+            if (count >= 0) {
                 m.preview = "{Set: " + std::to_string(count) + "}";
             }
             continue;
@@ -9198,7 +9338,7 @@ static int32_t ProbeRowMapOffset(uintptr_t dataTableAddr, const ClassInfo& ci) {
     // range empty and silently mark the offset free.
     auto claimedByReflected = [&ci](int32_t off) {
         for (const auto& fi : ci.Fields) {
-            const int32_t sz = fi.Size > 0 ? fi.Size : 1;
+            const int32_t sz = fi.Size > 0 ? fi.Size * FixedCount(fi, ci.PropertiesSize) : 1;
             if (off >= fi.Offset && off < fi.Offset + sz) return true;
         }
         return false;
@@ -9382,11 +9522,11 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
         }
         row.rowDataAddr = rowPtr;
 
-        // Bulk-read row data buffer (limited to 4KB)
+        // The row in one read. A struct with no usable size says nothing about how far a row goes, so 256 bytes are tried.
         int32_t rowSize = rowCI.PropertiesSize;
-        if (rowSize <= 0 || rowSize > 4096) rowSize = 256;  // fallback
+        if (rowSize <= 0 || rowSize > kMaxGapFillBytes) rowSize = 256;
         std::vector<uint8_t> rowBuf(rowSize, 0);
-        bool rowBufOk = Macht::ReadBytesSafe(rowPtr, rowBuf.data(), rowSize);
+        const bool rowBufOk = Macht::ReadBytesSafe(rowPtr, rowBuf.data(), rowSize);
 
         // Read fields using RowStruct layout
         for (const auto& fi : rowCI.Fields) {
@@ -9405,7 +9545,10 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
             if (expectedSize > 0) readSize = expectedSize;
 
             // Read from bulk buffer for scalar fields
-            if (rowBufOk && fi.Offset >= 0 && fi.Offset + readSize <= rowSize) {
+            const bool inRow = fi.Offset >= 0 && readSize >= 0 && fi.Offset <= rowSize - readSize;
+            if (!rowBufOk) {
+                fv.typedValue = DescribeUnreadableField("row", fi.Offset);
+            } else if (inRow) {
                 const uint8_t* p = rowBuf.data() + fi.Offset;
 
                 // Hex value
@@ -9419,7 +9562,14 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
                 fv.hexValue = hex;
 
                 // Typed value
-                fv.typedValue = InterpretValue(fi.TypeName, p, readSize);
+                const uintptr_t structAddr = fi.TypeName == "StructProperty" ? PropertyStruct(fi.Address) : 0;
+                fv.typedValue = PreferLayout(p, readSize, structAddr, fi.TypeName);
+
+                // A packed bool shares its byte with others: its own bit, not the byte.
+                if (fi.TypeName == "BoolProperty") {
+                    ReadBoolLayout(fi.Address, fv);
+                    if (fi.Offset + fv.boolByteOffset < rowSize) PutBoolValue(p[fv.boolByteOffset], fv);
+                }
 
                 // ObjectProperty: resolve pointer name
                 if ((fi.TypeName == "ObjectProperty" || fi.TypeName == "ClassProperty") && readSize >= 8) {
@@ -9439,10 +9589,7 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
                 // StructProperty: set struct metadata for navigation
                 if (fi.TypeName == "StructProperty" && !fi.structType.empty()) {
                     fv.structDataAddr = rowPtr + fi.Offset;
-                    // Read UScriptStruct* from the FProperty
-                    uintptr_t structClass = 0;
-                    if (Macht::ReadSafe(fi.Address + DynOff::FSTRUCTPROP_STRUCT, structClass) && structClass)
-                        fv.structClassAddr = structClass;
+                    fv.structClassAddr = structAddr;
                 }
 
                 // StrProperty / Utf8StrProperty / AnsiStrProperty: decode value
@@ -9464,13 +9611,14 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
                     fv.strValue = ReadFTextString(rowPtr + fi.Offset);
                     fv.typedValue = fv.strValue.empty() ? "(empty)" : fv.strValue;
                 }
+                // Text that is not there to be read is not an empty one.
+                if ((StringPropertyWidth(fi.TypeName) || fi.TypeName == "TextProperty") && fv.strValue.empty()
+                    && !StringValueReadable(fi.TypeName, rowPtr + fi.Offset))
+                    fv.typedValue = DescribeUnreadableField(fi.TypeName == "TextProperty" ? "text" : "string", fi.Offset);
 
                 // EnumProperty: resolve enum name
                 if (fi.TypeName == "EnumProperty" || (fi.TypeName == "ByteProperty" && !fi.enumName.empty())) {
-                    int64_t rawVal = 0;
-                    if (readSize == 1) { uint8_t v = 0; memcpy(&v, p, 1); rawVal = v; }
-                    else if (readSize == 4) { int32_t v = 0; memcpy(&v, p, 4); rawVal = v; }
-                    else if (readSize == 8) { int64_t v = 0; memcpy(&v, p, 8); rawVal = v; }
+                    const int64_t rawVal = ReadEnumRawValue(p, readSize);
                     fv.enumValue = rawVal;
                     // Resolve enum address and name
                     // [ENUMSLOT-ANY-NAME] The TYPE's slot: a TEnumAsByte column is never read at FENUMPROP_ENUM,

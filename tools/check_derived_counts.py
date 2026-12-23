@@ -203,14 +203,23 @@ CHECKS = [
         # test executable (everything after `if(BUILD_DLL_TESTS)`). Counting only the first would miss Falsch.cpp,
         # which reaches dll_helpers_test through CMake alone, and bless a fraction one short.
         derive=lambda r: len({
-            m for f in glob.glob(os.path.join(r, "dll", "tests", "*.cpp"))
-            for m in re.findall(r"\.\./src/([A-Za-z_]+\.cpp)", read(f))
-        } | set(re.findall(r"\$\{CMAKE_CURRENT_SOURCE_DIR\}/src/([A-Za-z_]+\.cpp)",
+            m for f in glob.glob(os.path.join(r, "dll", "tests", "**", "*.cpp"), recursive=True)
+            for m in re.findall(r"\.\./src/(\w+\.cpp)", read(f))
+        } | set(re.findall(r"\$\{CMAKE_CURRENT_SOURCE_DIR\}/src/(\w+\.cpp)",
                            read(os.path.join(r, "dll", "CMakeLists.txt")).split("if(BUILD_DLL_TESTS)", 1)[-1]))),
-        derive_cmd="unique ../src/*.cpp includes across dll/tests/*.cpp, plus src/*.cpp listed by the test targets in "
+        derive_cmd="unique ../src/*.cpp includes across dll/tests/**/*.cpp, plus src/*.cpp listed by the test targets in "
                    "dll/CMakeLists.txt",
         claims=[
             ("CLAUDE.md", r"\*\*(\d+) of the \d+\*\* dll/src \.cpp files"),
+        ],
+    ),
+    dict(
+        key="cpp_test_exes",
+        label="C++ test executables `-Target Test` runs",
+        derive=lambda r: len(re.findall(r'Invoke-CppSelfTest -TargetName "', read(os.path.join(r, "build.ps1")))),
+        derive_cmd="grep -c 'Invoke-CppSelfTest -TargetName \"' build.ps1",
+        claims=[
+            ("CLAUDE.md", r"It builds (\d+) test executables"),
         ],
     ),
     dict(

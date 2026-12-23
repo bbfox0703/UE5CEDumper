@@ -257,11 +257,13 @@ _TRANSLATION_SELFTEST = [
 ]
 
 # ── dll_core_test's VERSIONINFO fixtures, read from their own .rc scripts [VER-410-FIXED-VS-STRING] ──────────────────
-# dll_core_test builds each dll/tests/res/*.rc into a resource-only DLL and asserts what Genau reads from it. --selftest
+# dll_core_test builds each dll/tests/res/*.rc (but _RC_NOT_A_GAME) into a resource-only DLL and asserts what Genau reads from it. --selftest
 # reads the same scripts' fields and runs `decide` on them, so the port is held to the C++ test's answers on the same
 # bytes, rather than to an agreement checked by hand. A fixture with no row here fails, so a shape the C++ test gains is one
 # this port must answer too. Each row is dll_core_test's assertion on that fixture: (kind, key, code, overruled).
 _RES_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "dll", "tests", "res"))
+# land_handoff_test's stand-in for another copy of the dumper: it carries the dumper's build number, not an engine version.
+_RC_NOT_A_GAME = {"landcopy_fixture"}
 _RC_EXPECT = {
     "b25c_corroborated":             ("fixed", "ProductVersion", 410, None),
     "b25d_bare":                     ("fixed", "ProductVersion", 410, None),
@@ -274,6 +276,12 @@ _RC_EXPECT = {
     "game_fixed420_buildstring_410": ("build string", "ProductVersion", 410, 420),
     "game_filefixed405_buildstring_415": ("build string", "ProductVersion", 415, 405),
     "game_fixed410_two_buildstrings": ("fixed", "ProductVersion", 410, None),
+    # genau_scan_test's: who publishes the game, and how old the engine's copyright is. None names an engine version.
+    "publisher_in_copyright": ("unrecognised", None, None, None),
+    "publisher_in_company": ("unrecognised", None, None, None),
+    "copyright_2014": ("unrecognised", None, None, None),
+    "copyright_no_year": ("unrecognised", None, None, None),
+    "copyright_2012_other": ("unrecognised", None, None, None),
 }
 _RC_FIXED = re.compile(r"(FILEVERSION|PRODUCTVERSION)[ \t]+(\d+),(\d+),(\d+),(\d+)")
 _RC_VALUE = re.compile(r'VALUE "(ProductVersion|FileVersion)", "([^"\\]*)"')
@@ -356,7 +364,7 @@ def selftest():
         ok = got == want
         bad += not ok
         print(f"  {'ok ' if ok else 'BAD'}  decide: {name} -> {got} (want {want})")
-    rcs = sorted(f[:-3] for f in os.listdir(_RES_DIR) if f.endswith(".rc"))
+    rcs = sorted(f[:-3] for f in os.listdir(_RES_DIR) if f.endswith(".rc") and f[:-3] not in _RC_NOT_A_GAME)
     fixtures = sorted(set(rcs) | set(_RC_EXPECT))
     for name in fixtures:
         want = _RC_EXPECT.get(name)

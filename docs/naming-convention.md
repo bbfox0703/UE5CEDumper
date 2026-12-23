@@ -27,7 +27,7 @@ narrative identity resonates with what the module *does*.
 |---|---|---|---|---|---|---|
 | **Frieren.cpp** | 芙莉蓮 | フリーレン | Protagonist | #4 (1v1: #1) | ExportAPI: 65 C ABI exports for CE Lua | Everyone meets her first — the sole gateway to the DLL |
 | **Genau.cpp** | 葛納烏 | ゲナウ | First-class mage examiner | **#1** | OffsetFinder: AOB signatures, GObjects/GNames/GWorld | The examiner who *screens* candidates — scans & validates every pattern |
-| **Macht.cpp** | 黃金鄉馬哈特 | マハト | Seven Sages, transmutation | #5 | Memory: AOBScan, SEH reads, RIP resolution, AVX2 SIMD | Raw elemental power — direct memory manipulation |
+| **Macht.cpp** | 黃金鄉馬哈特 | マハト | Seven Sages, transmutation | #5 | Memory: AOB scans, SEH reads, RIP resolution, AVX2 SIMD | Raw elemental power — direct memory manipulation |
 | **Aura.cpp** | 斷頭台的阿烏拉 | アウラ | Obedience Scale demon | #3 | ObjectArray: FUObjectArray slot enumeration | Weighs every soul on her scale — validates each object slot |
 | **Serie.cpp** | 賽莉耶 | ゼーリエ | Living-history great mage | #6 | FNamePool: FName string resolution (UE5 pool + UE4 TNameEntry) | Remembers every mage's name across millennia — the name oracle |
 | **Ubel.cpp** | 尤蓓爾 | ユーベル | Surgical-precision assassin | #15 | UStructWalker: FField chain traversal, property reading | "If she can visualize it, she can cut it" — surgical struct dissection |

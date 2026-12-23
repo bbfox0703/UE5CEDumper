@@ -120,11 +120,9 @@ Lager::WriteTarget ClassifyWriteRange(uintptr_t addr, size_t size) {
 }
 
 bool WriteDataBytes(uintptr_t addr, const void* buf, size_t size) {
-#if defined(__SANITIZE_ADDRESS__)
-    AsanProbe::TouchOwnedRead(buf, size);   // the caller's source, checked; the foreign destination is not (Macht.h)
-#endif
     __try {
 #if defined(__SANITIZE_ADDRESS__)
+        AsanProbe::TouchOwnedRead(buf, size);   // the caller's source, checked; the foreign destination is not (Macht.h)
         AsanProbe::CopyUnchecked(reinterpret_cast<void*>(addr), buf, size);
 #else
         memcpy(reinterpret_cast<void*>(addr), buf, size);
@@ -140,11 +138,9 @@ bool WriteBytes(uintptr_t addr, const void* buf, size_t size) {
     DWORD oldProtect = 0;
     if (!VirtualProtect(reinterpret_cast<void*>(addr), size, PAGE_READWRITE, &oldProtect))
         return false;
-#if defined(__SANITIZE_ADDRESS__)
-    AsanProbe::TouchOwnedRead(buf, size);   // the caller's source, checked; the foreign destination is not (Macht.h)
-#endif
     __try {
 #if defined(__SANITIZE_ADDRESS__)
+        AsanProbe::TouchOwnedRead(buf, size);   // the caller's source, checked; the foreign destination is not (Macht.h)
         AsanProbe::CopyUnchecked(reinterpret_cast<void*>(addr), buf, size);
 #else
         memcpy(reinterpret_cast<void*>(addr), buf, size);
@@ -222,7 +218,7 @@ bool GetFunctionExtent(uintptr_t addr, uintptr_t& begin, uintptr_t& end) {
 }
 
 // ============================================================
-// AOBScan internals
+// AOB scan internals
 // ============================================================
 
 // ParsePattern moved to Macht.h as `inline` (pure — no Win32) so the leaf unit
@@ -230,7 +226,7 @@ bool GetFunctionExtent(uintptr_t addr, uintptr_t& begin, uintptr_t& end) {
 
 // Enumerate executable PE sections of the given module base.
 // Returns list of (base, size) pairs, covering only .text-like sections.
-// This lets AOBScan skip .rdata / .data / .rsrc etc. (often 40-60% of image).
+// This lets a scan skip .rdata / .data / .rsrc etc. (often 40-60% of image).
 static std::vector<std::pair<uintptr_t, size_t>>
 GetExecutableSections(uintptr_t moduleBase)
 {
@@ -255,173 +251,6 @@ GetExecutableSections(uintptr_t moduleBase)
             static_cast<size_t>(section->Misc.VirtualSize));
     }
     return result;
-}
-
-// ── Scalar fallback ──────────────────────────────────────────────────────
-// Used when the pattern has no non-wildcard byte (all ??), or when
-// the region is too small for a single AVX2 load.
-static const uint8_t* ScanRegionScalar(
-    const uint8_t*       scanStart,
-    size_t               count,       // number of start positions to check
-    const ParsedPattern& pat)
-{
-    const size_t patLen = pat.bytes.size();
-    for (size_t i = 0; i < count; ++i) {
-        bool matched = true;
-        for (size_t j = 0; j < patLen; ++j) {
-            if ((scanStart[i + j] & pat.mask[j]) != pat.bytes[j]) {
-                matched = false;
-                break;
-            }
-        }
-        if (matched) return scanStart + i;
-    }
-    return nullptr;
-}
-
-// ── AVX2 SIMD pattern scan ──────────────────────────────────────────────
-// Compares 32 bytes at a time against the anchor byte using AVX2 intrinsics.
-// For each SIMD match, falls back to scalar verification of the full pattern.
-//
-// What it gives over a memchr scan:
-//  1. Anchor at ANY position  — handles wildcard-prefixed patterns
-//     (e.g., "?? ?? 48 8B 05") that memchr(byte[0]) cannot accelerate.
-//  2. Batch processing        — finds ALL anchor matches in a 32-byte
-//     window at once via movemask, reducing loop overhead.
-//  3. Early exit              — inner verification breaks at first mismatch.
-static const uint8_t* ScanRegion(
-    const uint8_t*      scanStart,
-    size_t              regionSize,
-    const ParsedPattern& pat)
-{
-    const size_t patLen = pat.bytes.size();
-    size_t maxStart = 0;  // last valid pattern-start offset
-    if (!PatternScanRange(regionSize, patLen, maxStart)) return nullptr;
-
-    // All-wildcard pattern — no anchor byte to search for
-    if (pat.anchorOffset < 0) {
-        return ScanRegionScalar(scanStart, maxStart + 1, pat);
-    }
-
-    const int anchorOff = pat.anchorOffset;
-    const __m256i needle = _mm256_set1_epi8(static_cast<char>(pat.anchorByte));
-
-    // ── SIMD phase: 32 bytes per iteration at the anchor offset ──────────
-    size_t i = 0;
-    while (i + anchorOff + 32 <= regionSize) {
-        __m256i chunk = _mm256_loadu_si256(
-            reinterpret_cast<const __m256i*>(scanStart + i + anchorOff));
-        __m256i cmp  = _mm256_cmpeq_epi8(chunk, needle);
-        uint32_t bits = static_cast<uint32_t>(_mm256_movemask_epi8(cmp));
-
-        while (bits) {
-            unsigned long bitPos;
-            _BitScanForward(&bitPos, bits);
-            const size_t candidate = i + bitPos;
-
-            if (candidate <= maxStart) {
-                const uint8_t* p = scanStart + candidate;
-                bool matched = true;
-                for (size_t j = 0; j < patLen; ++j) {
-                    if ((p[j] & pat.mask[j]) != pat.bytes[j]) {
-                        matched = false;
-                        break;
-                    }
-                }
-                if (matched) return p;
-            }
-
-            bits &= bits - 1; // clear lowest set bit
-        }
-        i += 32;
-    }
-
-    // ── Scalar tail: positions where a full 32-byte SIMD load won't fit ──
-    if (i <= maxStart) {
-        const uint8_t* tailHit = ScanRegionScalar(
-            scanStart + i, maxStart - i + 1, pat);
-        if (tailHit) return tailHit;
-    }
-
-    return nullptr;
-}
-
-// ============================================================
-// Public: AOBScan
-// ============================================================
-
-uintptr_t AOBScan(const char* pattern, uintptr_t start, size_t size) {
-    ParsedPattern pat;
-    if (!ParsePattern(pattern, pat)) {
-        LOG_ERROR("AOBScan: Failed to parse pattern [%s]", pattern);
-        return 0;
-    }
-
-    // ── Explicit range supplied ────────────────────────────────────────────
-    if (start != 0 || size != 0) {
-        if (start == 0) start = GetModuleBase(nullptr);
-        if (size  == 0) size  = GetModuleSize(nullptr);
-
-        LOG_DEBUG("AOBScan: Explicit range — %zu bytes at 0x%llX [%s]",
-                  size, static_cast<unsigned long long>(start), pattern);
-
-        const uint8_t* hit = ScanRegion(
-            reinterpret_cast<const uint8_t*>(start), size, pat);
-
-        if (hit) {
-            uintptr_t res = reinterpret_cast<uintptr_t>(hit);
-            LOG_INFO("AOBScan: Found at 0x%llX", static_cast<unsigned long long>(res));
-            return res;
-        }
-        LOG_WARN("AOBScan: Pattern not found [%s]", pattern);
-        return 0;
-    }
-
-    // ── Default: scan only executable sections of the main module ─────────
-    // Skipping .rdata / .data / .rsrc / .pdata reduces scan size significantly
-    // (often from ~100 MB down to ~30-50 MB for a typical UE5 game).
-    uintptr_t moduleBase = GetModuleBase(nullptr);
-    if (!moduleBase) {
-        LOG_ERROR("AOBScan: Cannot get module base");
-        return 0;
-    }
-
-    auto sections = GetExecutableSections(moduleBase);
-
-    if (sections.empty()) {
-        // Fallback: no PE section info — scan the whole image
-        size_t moduleSize = GetModuleSize(nullptr);
-        LOG_WARN("AOBScan: No executable sections found — full-module fallback (%zu bytes)", moduleSize);
-        const uint8_t* hit = ScanRegion(
-            reinterpret_cast<const uint8_t*>(moduleBase), moduleSize, pat);
-        if (hit) {
-            uintptr_t res = reinterpret_cast<uintptr_t>(hit);
-            LOG_INFO("AOBScan: Found at 0x%llX (full-module fallback)", static_cast<unsigned long long>(res));
-            return res;
-        }
-        LOG_WARN("AOBScan: Pattern not found [%s]", pattern);
-        return 0;
-    }
-
-    // Log total executable bytes being scanned (useful for perf diagnosis)
-    size_t totalExecBytes = 0;
-    for (auto& [b, s] : sections) totalExecBytes += s;
-    LOG_DEBUG("AOBScan: Scanning %zu exec bytes across %zu section(s) [%s]",
-              totalExecBytes, sections.size(), pattern);
-
-    for (auto& [secBase, secSize] : sections) {
-        const uint8_t* hit = ScanRegion(
-            reinterpret_cast<const uint8_t*>(secBase), secSize, pat);
-        if (hit) {
-            uintptr_t res = reinterpret_cast<uintptr_t>(hit);
-            LOG_INFO("AOBScan: Found at 0x%llX", static_cast<unsigned long long>(res));
-            return res;
-        }
-    }
-
-    LOG_WARN("AOBScan: Pattern not found [%s] (searched %zu exec bytes)",
-             pattern, totalExecBytes);
-    return 0;
 }
 
 // ============================================================
@@ -450,8 +279,13 @@ uintptr_t ResolveRIP(uintptr_t instrAddr, int opcodeLen, int totalLen) {
 // ============================================================
 // Internal: ScanRegionAll — collect ALL matches in a region
 // ============================================================
-// Same SIMD logic as ScanRegion, but accumulates every match
-// instead of returning on the first one.
+// Compares 32 bytes at a time against the anchor byte using AVX2 intrinsics; each hit is then
+// verified against the full pattern. What it gives over a memchr scan:
+//  1. Anchor at ANY position  — handles wildcard-prefixed patterns
+//     (e.g., "?? ?? 48 8B 05") that memchr(byte[0]) cannot accelerate.
+//  2. Batch processing        — finds ALL anchor matches in a 32-byte
+//     window at once via movemask, reducing loop overhead.
+//  3. Early exit              — inner verification breaks at first mismatch.
 
 static void ScanRegionAll(
     const uint8_t*       scanStart,
@@ -755,9 +589,7 @@ static void ScanRegionBatch(
         // `minPatLen`, the SHORTEST pattern in the batch, so a batch of a 60-byte
         // and a 200-byte pattern clears a 100-byte region and then underflows on
         // the second. Per-pattern is the only correct granularity — which is
-        // exactly what the single-pattern scanners in this same file already do
-        // (`if (regionSize < patLen) return;` before computing maxStart, at
-        // ScanRegion and ScanRegionAll). This is that predicate, per entry.
+        // exactly what ScanRegionAll does before computing its max start.
         //
         // Placed HERE, at classification, so it covers BOTH scalar loops at once:
         // a skipped pattern reaches neither `simdEntries` nor `scalarOnlyIndices`,

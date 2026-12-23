@@ -187,14 +187,17 @@ extern "C" DWORD WINAPI Proxy_GetFileVersionInfoSizeExW(
 }
 
 // --- GetFileVersionInfoByHandle (undocumented, but exported) ---
+//
+// In no SDK header. Read from KernelBase's code: it stores the block it allocates through the third argument and the
+// block's size through the fourth, so both are pointers. [PROXY-BYHANDLE-PTR-2026-12-22]
 
 extern "C" BOOL WINAPI Proxy_GetFileVersionInfoByHandle(
-    DWORD dwFlags, HANDLE hFile, LPVOID lpData, DWORD dwLen)
+    DWORD dwFlags, HANDLE hFile, LPVOID* lplpData, PDWORD pdwLen)
 {
-    using Fn = BOOL(WINAPI*)(DWORD, HANDLE, LPVOID, DWORD);
+    using Fn = BOOL(WINAPI*)(DWORD, HANDLE, LPVOID*, PDWORD);
     static Fn fn = nullptr;
     if (!fn) fn = reinterpret_cast<Fn>(RealProc("GetFileVersionInfoByHandle"));
-    return fn ? fn(dwFlags, hFile, lpData, dwLen) : FALSE;
+    return fn ? fn(dwFlags, hFile, lplpData, pdwLen) : FALSE;
 }
 
 // --- VerQueryValue ---

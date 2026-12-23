@@ -158,8 +158,9 @@ public class AuditL11HonestyTests
         return vm;
     }
 
-    private static ContainerScanStats RefScan(bool deadline = false, int unlocated = 0, bool skipped = false) => new()
+    private static ContainerScanStats RefScan(bool deadline = false, int unlocated = 0, bool skipped = false, bool full = false) => new()
     {
+        CapHit = full, Cap = 32,
         ObjectsScanned = 10, ObjectsTotal = 10, DurationMs = 5, DeadlineHit = deadline, SparseUnlocated = unlocated,
         SparseSkipped = skipped,
     };
@@ -198,6 +199,26 @@ public class AuditL11HonestyTests
     public void NoReferencesStatus_BlamesTheGameOnlyAfterACompleteScan(bool deadline, int unlocated, bool blames)
         => Assert.Equal(blames, LiveWalkerViewModel.NoReferencesStatus(RefScan(deadline, unlocated))
                                     .Contains("non-reflected", StringComparison.Ordinal));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FindRefs_SaysAListThatIsFull_AndOnlyThat(bool full)
+    {
+        // [FERN-REVIEW-REST-2026-12-23] A full list is a prefix. Its cause is the cap: never "retry to continue".
+        var vm = RefsWalker(new FindReferencesResult
+        {
+            References = new List<ReferenceMatch> { new() { OwnerAddress = "0x2000", OwnerName = "Owner", FieldName = "Target" } },
+            Scan = RefScan(full: full),
+        });
+
+        await vm.FindReferencesCommand.ExecuteAsync(null);
+
+        Assert.Equal(full, vm.StatusText.Contains("full at its limit of 32", StringComparison.Ordinal));
+        Assert.Equal(full, vm.ReferencesHeader.Contains("full at its limit of 32", StringComparison.Ordinal));
+        Assert.DoesNotContain("DEADLINE", vm.StatusText);
+        Assert.Equal(!full, RefScan(full: full).IsComplete);
+    }
 
     [Fact]
     public async Task FindRefs_None_WithUnreadableSparseDelegates_DoesNotBlameTheGame()
@@ -1009,6 +1030,27 @@ public class AuditL11HonestyTests
     //
     // Negative control: drop the `ct` argument at the SearchObjectsAsync call site ->
     // V9_CancelDuringSearch_ActuallyCancels hangs on its own Task.Delay ceiling and fails.
+
+    private sealed class CutSearchStub(bool aborted) : StubDumpService
+    {
+        public override Task<ObjectListResult> SearchObjectsAsync(
+            string query, int limit = 200, bool instancesOnly = false, CancellationToken ct = default)
+            => Task.FromResult(new ObjectListResult { Total = 1, Aborted = aborted, Objects = { new UObjectNode { Name = "Player" } } });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ObjectSearch_ThatWasCutShort_SaysSo(bool aborted)
+    {
+        var vm = new ObjectTreeViewModel(new CutSearchStub(aborted), new MockLoggingService(),
+                                         new MockPlatformService(Path.GetTempPath())) { SearchText = "Player" };
+
+        await vm.SearchCommand.ExecuteAsync(null);
+
+        Assert.Equal(aborted, vm.StatusText.Contains("SCAN CANCELLED", StringComparison.Ordinal));
+        Assert.StartsWith("Found 1", vm.StatusText);
+    }
 
     private sealed class BlockingSearchStub : StubDumpService
     {

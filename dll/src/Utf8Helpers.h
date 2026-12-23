@@ -28,6 +28,7 @@
 #include <string>
 #include <cstdint>
 #include <cstddef>
+#include <cstring>
 
 namespace Utf8Helpers {
 
@@ -289,6 +290,15 @@ inline std::string TruncateUtf8(const std::string& s, size_t maxBytes,
     std::string out = s.substr(0, cut);
     if (ellipsis) out += ellipsis;
     return out;
+}
+
+// Copy `s` into buf[cap], ended, cut like TruncateUtf8 when it does not fit. Returns the bytes copied, the end excluded.
+inline size_t CopyUtf8(const std::string& s, char* buf, size_t cap) {
+    if (!buf || cap == 0) return 0;
+    const std::string whole = TruncateUtf8(s, cap - 1, nullptr);
+    memcpy(buf, whole.c_str(), whole.size());
+    buf[whole.size()] = '\0';
+    return whole.size();
 }
 
 // ============================================================

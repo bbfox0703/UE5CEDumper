@@ -1747,6 +1747,7 @@ first match.
       "field_offset": 1240, "field_name": "SaveSlotList", "field_type": "ArrayProperty",
       "inner_type": "StructProperty", "element_index": 1, "element_size": 1280,
       "intra_offset": 0, "data_addr": "0x226CD6A5000", "count": 4,
+      "map_value_side": false,   // a Map only: the value of the pair (true) or its key (false)
       "nested_chain": [
         { "field_name": "MsTuneData.MsTunes", "field_type": "MapProperty",
           "element_index": 0, "element_size": 96, "intra_offset": 0,

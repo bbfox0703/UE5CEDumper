@@ -281,6 +281,7 @@ public static class SdkExportService
     {
         var t = names ?? SdkTypeNames.None;
         string S(string n, int size = 0) => t.Reference(n, SdkTypeNames.Kind.Struct, fromPath, size);
+        field = field.FixedElements?.FirstOrDefault() ?? field;   // a fixed array's row has the type alone
         return MapCppDeclCore(
             field.TypeName, S(field.StructTypeName, field.Size), "",
             field.ArrayInnerType, S(field.ArrayStructType), "",
@@ -687,7 +688,8 @@ public static class SdkExportService
             // their "?0x..." names do not compile. Their bytes stay covered, as padding.
             // [LW-SUBSYSTEM-COLLECTION] A synthetic row is no declared member either, and its name does not compile.
             fields.Where(f => !f.IsGuessed && !f.IsSynthetic).Select(f => new SdkField(
-                f.Name, f.Offset, f.Size, f.TypeName, f.BoolFieldMask, MapCppDecl(f, names, fullPath))).ToList(),
+                f.Name, f.Offset, f.Size, f.TypeName, (f.FixedElements?.FirstOrDefault() ?? f).BoolFieldMask,
+                MapCppDecl(f, names, fullPath))).ToList(),
             superName, superPropsSize, propsSize, ownPropsStart);
     }
 

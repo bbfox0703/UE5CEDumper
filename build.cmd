@@ -29,7 +29,8 @@ set "TARGET=All"
 set "CLEAN="
 set "HAS_ARGS=0"
 
-:: Parse arguments
+:: Parse arguments. `shift /1`, never a plain `shift`: that moves %0 too, and %~dp0 below is then the caller's
+:: folder, whose build.ps1 would run instead of this one.
 :parse_args
 if "%~1"=="" goto :run
 set "HAS_ARGS=1"
@@ -40,14 +41,14 @@ set "ARG=%~1"
 for %%A in ("%ARG%") do set "UPPER=%%~A"
 call :to_upper UPPER
 
-if "!UPPER!"=="DEBUG"   ( set "MODE=Debug"   & shift & goto :parse_args )
-if "!UPPER!"=="RELEASE" ( set "MODE=Release" & shift & goto :parse_args )
-if "!UPPER!"=="PUBLISH" ( set "MODE=Publish" & shift & goto :parse_args )
-if "!UPPER!"=="CLEAN"   ( set "CLEAN=-Clean" & shift & goto :parse_args )
-if "!UPPER!"=="DLL"     ( set "TARGET=DLL"   & shift & goto :parse_args )
-if "!UPPER!"=="UI"      ( set "TARGET=UI"    & shift & goto :parse_args )
-if "!UPPER!"=="TEST"    ( set "TARGET=Test"  & shift & goto :parse_args )
-if "!UPPER!"=="ALL"     ( set "TARGET=All"   & shift & goto :parse_args )
+if "!UPPER!"=="DEBUG"   ( set "MODE=Debug"   & shift /1 & goto :parse_args )
+if "!UPPER!"=="RELEASE" ( set "MODE=Release" & shift /1 & goto :parse_args )
+if "!UPPER!"=="PUBLISH" ( set "MODE=Publish" & shift /1 & goto :parse_args )
+if "!UPPER!"=="CLEAN"   ( set "CLEAN=-Clean" & shift /1 & goto :parse_args )
+if "!UPPER!"=="DLL"     ( set "TARGET=DLL"   & shift /1 & goto :parse_args )
+if "!UPPER!"=="UI"      ( set "TARGET=UI"    & shift /1 & goto :parse_args )
+if "!UPPER!"=="TEST"    ( set "TARGET=Test"  & shift /1 & goto :parse_args )
+if "!UPPER!"=="ALL"     ( set "TARGET=All"   & shift /1 & goto :parse_args )
 if "!UPPER!"=="/?"      goto :usage
 if "!UPPER!"=="-H"      goto :usage
 if "!UPPER!"=="--HELP"  goto :usage

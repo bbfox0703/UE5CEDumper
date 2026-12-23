@@ -1,5 +1,6 @@
 using UE5DumpUI.Core;
 using UE5DumpUI.Models;
+using UE5DumpUI.Services;
 using UE5DumpUI.ViewModels;
 using Xunit;
 
@@ -104,6 +105,36 @@ public class DetectStatsViewModelTests
         Assert.True(row.ValuePlausible);
         Assert.Equal("100", row.LiveValue);
         Assert.True(row.IsConfirmed);
+    }
+
+    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] The search names a fixed array once; the snapshots name each of its values.
+    [Fact]
+    public async Task Detect_AValueOfAFixedArrayDropped_IsTheProperty()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var dir = Path.Combine(Path.GetTempPath(), $"UE5DumpDetect_{Guid.NewGuid():N}");
+        try
+        {
+            var store = new SnapshotStore(new MockPlatformService(dir));
+            foreach (var hex in new[] { "14000000", "0A000000" })
+            {
+                var o = new SnapshotCapturedObject { Index = 1, Addr = "0xAAAA", Name = "P_0", ClassName = "P", OuterClassName = "World", Path = "/G.M:L.P_0" };
+                o.Fields.Add(new SnapshotCapturedField { Name = "Health[0]", Type = "IntProperty", Hex = "64000000", Offset = 0x100 });
+                o.Fields.Add(new SnapshotCapturedField { Name = "Health[1]", Type = "IntProperty", Hex = hex, Offset = 0x104 });
+                long id = await store.CreateSnapshotAsync(new SnapshotMeta { Label = hex, PeHash = "PE", GameSessionId = "S" }, ct);
+                await store.WriteChunkAsync(id, new[] { o }, ct);
+                await store.FinalizeSnapshotAsync(id, 1, 2, ct);
+            }
+            var dump = new FakeDump();
+            dump.Matches.Add(M("Health", "P", "IntProperty", 0x100));
+            var vm = Vm(dump, store);
+            vm.UseSnapshotSignal = true;
+            await vm.DetectCommand.ExecuteAsync(null);
+            var row = Assert.Single(vm.Results);
+            Assert.True(row.SnapshotDecreased);
+            Assert.Equal("20 → 10", row.SnapshotChange);
+        }
+        finally { try { Directory.Delete(dir, recursive: true); } catch { /* WAL files may linger */ } }
     }
 
     [Fact]

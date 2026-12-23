@@ -192,7 +192,7 @@ int32_t ResolveActorBoolBit(uintptr_t obj, uintptr_t classAddr,
     if (!obj || !classAddr) return PR_ERR_REFLECT;
     FieldInfo fi{};
     if (!Ubel::FindField(classAddr, exact, contains, nullptr, "BoolProperty", fi)
-        || !fi.Address)
+        || !fi.Address || fi.TypeName != "BoolProperty")   // the exact name is taken whatever its type
         return PR_ERR_REFLECT;
     if (!ReadBoolLayout(fi.Address, bits)) return PR_ERR_REFLECT;
     byteAddr = obj + static_cast<uintptr_t>(fi.Offset) + bits.byteOff;
@@ -246,7 +246,9 @@ void BuildTargets(uintptr_t pawnClass, bool verbose) {
 // the generic scan matched on the pawn class): ON ⇒ each bool's "protect" value, OFF ⇒
 // the inverse (its normal-gameplay value). Returns the OBSERVED godmode state
 // (1 = immune, 0 = can be damaged) from the canonical bCanBeDamaged target, or a
-// negative ProtectResult. verbose: log the scan + summary (once per explicit
+// negative ProtectResult: PR_ERR_WRITE when it takes no write, PR_ERR_REFLECT when it
+// cannot be read. On a pawn without that target, the desired state once any other took it.
+// verbose: log the scan + summary (once per explicit
 // toggle). outDrifted (opt): set true when any target had drifted from the
 // desired value on entry (the game reverted our write — a hint it uses
 // value-based health, not these flags).
@@ -268,25 +270,37 @@ int32_t ApplyGodNowLocked(bool verbose, bool* outDrifted = nullptr) {
 
     bool desiredOn = s_wantGod.load();
     bool anyDrift = false;
-    int32_t observed = desiredOn ? 1 : 0;   // fallback if no canonical target
+    int32_t canonical = PR_OK, others = PR_ERR_REFLECT;
+    bool hasCanonical = false;
 
     for (const auto& t : s_targets) {
         uintptr_t byteAddr = p.pawn + static_cast<uintptr_t>(t.fieldOffset) + t.bits.byteOff;
+        hasCanonical |= t.isCanBeDamaged;
         uint8_t b = 0;
-        if (!Macht::ReadSafe(byteAddr, b)) continue;
+        if (!Macht::ReadSafe(byteAddr, b)) {
+            if (t.isCanBeDamaged) canonical = PR_ERR_REFLECT;
+            continue;
+        }
         bool want = desiredOn ? t.protect : !t.protect;   // ON = protect, OFF = normal
         if (ReadBoolValue(b, t.bits) != want) {
             anyDrift = true;
             uint8_t nb = WriteBoolValue(b, t.bits, want);
-            if (!Macht::WriteBytes(byteAddr, &nb, 1)) continue;
+            if (!Macht::WriteBytes(byteAddr, &nb, 1)) {
+                if (t.isCanBeDamaged) canonical = PR_ERR_WRITE;
+                else if (others < 0)  others = PR_ERR_WRITE;
+                continue;
+            }
         }
         if (t.isCanBeDamaged) {
             uint8_t after = 0;
             bool canDmg = Macht::ReadSafe(byteAddr, after) ? ReadBoolValue(after, t.bits)
                                                            : !desiredOn;
-            observed = canDmg ? 0 : 1;   // godmode = NOT can-be-damaged
+            canonical = canDmg ? 0 : 1;   // godmode = NOT can-be-damaged
+        } else {
+            others = desiredOn ? 1 : 0;
         }
     }
+    const int32_t observed = hasCanonical ? canonical : others;
     if (outDrifted) *outDrifted = anyDrift;
     if (verbose)
         LOG_INFO("GodMode: applied %zu protection bool(s) on pawn=0x%llX class='%s' "

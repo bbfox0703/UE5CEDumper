@@ -563,39 +563,4 @@ public class ClassStructViewModelConcurrencyTests
 
         release.TrySetResult();
     }
-
-    /// <summary>
-    /// [WALKCLASS-STALE-OK] A level reload frees a class (ThirdPersonMap_C), and walk_class on its old address must not
-    /// answer ok with an EMPTY class -- no name, no fields -- or this panel paints a blank class with no error line, and
-    /// its re-select dedupe (released only on an error) refuses the retry. The panel shows an error and releases the
-    /// dedupe when the call throws; the DLL has to refuse. Fern.cpp is in no C++ test target, so the handler is pinned
-    /// from the source. A class walked BEFORE the reload would keep answering its old fields -- WalkClassEx's memo is
-    /// immortal -- so the refusal must come before the walk, not after an empty one.
-    /// </summary>
-    [Fact]
-    public void WalkClassRefusesAnAddressThatIsNoLongerALiveObject()
-    {
-        string fern = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp")).Replace("\r\n", "\n");
-        int at = fern.IndexOf("if (cmd == Renge::CMD_WALK_CLASS) {", StringComparison.Ordinal);
-        Assert.True(at > 0, "walk_class's handler not found -- re-point this pin");
-        int end = fern.IndexOf("return Renge::MakeResponse(id, data).dump();", at, StringComparison.Ordinal);
-        string handler = fern[at..end];
-        // Refused BEFORE the walk: a stale address must neither reach the memo nor be answered from it.
-        int live = handler.IndexOf("if (!IsLiveObject(addr))", StringComparison.Ordinal);
-        int walk = handler.IndexOf("Ubel::WalkClassEx(addr)", StringComparison.Ordinal);
-        Assert.True(live > 0 && walk > live, $"the liveness refusal must precede the walk (refusal at {live}, walk at {walk})");
-        Assert.Contains("return Renge::MakeError(id, \"Not a live class at \" + addrStr", handler);
-        // [WALKCLASS-NOT-STRUCT] Live is not enough -- an actor at a freed class's address
-        // is live. The kind check sits between the liveness refusal and the walk.
-        int kind = handler.IndexOf("if (!Ubel::IsStructKindObject(addr))", StringComparison.Ordinal);
-        Assert.True(kind > live && walk > kind, $"the kind refusal must sit between liveness ({live}) and the walk ({walk}), at {kind}");
-        Assert.Contains("\"Not a class or struct at \" + addrStr", handler);
-        // The panel sends Enum rows and assets typed "...Class" here on purpose, and an AI can
-        // pass an instance; none of them was freed by a level travel. The refusal says what walk_class reads instead.
-        string kindRefusal = handler[kind..walk];
-        Assert.DoesNotContain("level travel", kindRefusal);
-        Assert.Contains("walk_class reads a class, a struct or a function", kindRefusal);
-        // The liveness rule is the one pe_trace_names and the snapshot decoder use: its own index leads back to it.
-        Assert.Matches(@"bool IsLiveObject\(uintptr_t \w+\) \{\s*const int32_t idx = Ubel::GetIndex\(\w+\);\s*return idx >= 0 && Aura::GetByIndex\(idx\) == \w+;", fern);
-    }
 }

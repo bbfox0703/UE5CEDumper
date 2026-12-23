@@ -245,19 +245,21 @@ int SetForegroundLock(bool enable) {
             // and a failure to hook them must NOT abort the (primary) lock. Enable
             // per-target, NOT MH_ALL_HOOKS — every module that hooks shares this one
             // MinHook instance, and the holder's hook must never be enabled.
-            if (pClip && VetForHook(pClip, "ClipCursor")
+            const bool clipHooked = pClip && VetForHook(pClip, "ClipCursor")
                 && MH_CreateHook(reinterpret_cast<LPVOID>(pClip),
                                  reinterpret_cast<LPVOID>(&HookedClipCursor),
-                                 reinterpret_cast<LPVOID*>(&g_origClipCursor)) == MH_OK)
-                MH_EnableHook(reinterpret_cast<LPVOID>(pClip));
-            else
+                                 reinterpret_cast<LPVOID*>(&g_origClipCursor)) == MH_OK
+                && MH_EnableHook(reinterpret_cast<LPVOID>(pClip)) == MH_OK;
+            if (!clipHooked)
                 Sein::Error("Grausam", "ClipCursor hook unavailable — cursor may stay locked when backgrounded");
 
-            if (pSetP && VetForHook(pSetP, "SetCursorPos")
+            const bool setPosHooked = pSetP && VetForHook(pSetP, "SetCursorPos")
                 && MH_CreateHook(reinterpret_cast<LPVOID>(pSetP),
                                  reinterpret_cast<LPVOID>(&HookedSetCursorPos),
-                                 reinterpret_cast<LPVOID*>(&g_origSetCursorPos)) == MH_OK)
-                MH_EnableHook(reinterpret_cast<LPVOID>(pSetP));
+                                 reinterpret_cast<LPVOID*>(&g_origSetCursorPos)) == MH_OK
+                && MH_EnableHook(reinterpret_cast<LPVOID>(pSetP)) == MH_OK;
+            if (!setPosHooked)
+                Sein::Error("Grausam", "SetCursorPos hook unavailable — the game may pull the cursor back when backgrounded");
 
             g_hookInstalled = true;
         }

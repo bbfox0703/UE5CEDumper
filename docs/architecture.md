@@ -27,7 +27,7 @@ UE5CEDumper/
 │       ├── BuildInfo.h.in          ← Template → BuildInfo.h (version, git hash)
 │       ├── version.rc              ← Win32 PE VERSIONINFO resource
 │       │
-│       ├── Macht.cpp / .h          ← Memory — AOBScan, ResolveRIP, ReadSafe (SEH), TArrayView
+│       ├── Macht.cpp / .h          ← Memory — AOBScanAll, ResolveRIP, ReadSafe (SEH), TArrayView
 │       ├── Sein.cpp / .h           ← Logger — category-routed logging (5 files: init/scan/offsets/pipe/walk)
 │       ├── Genau.cpp / .h          ← OffsetFinder — GObjects/GNames/GWorld scan, DynOff detection, FindGameEngine
 │       ├── Aura.cpp / .h           ← ObjectArray — chunked + flat UObject array, stride detection,
@@ -99,7 +99,7 @@ UE5CEDumper/
 │
 ├── ui/                             ← C# Avalonia UI App
 │   ├── UE5DumpUI.sln
-│   ├── UE5DumpUI.Tests/            ← xUnit test project (293 .cs test files; runs under Microsoft.Testing.Platform via global.json opt-in)
+│   ├── UE5DumpUI.Tests/            ← xUnit test project (295 .cs test files; runs under Microsoft.Testing.Platform via global.json opt-in)
 │   ├── UE5DumpUI.HeadlessTests/    ← real Avalonia controls on the headless platform (Avalonia.Headless, same version as the app); its OWN process because a headless session replaces the global UI Dispatcher the view-model tests must not share
 │   └── UE5DumpUI/
 │       ├── UE5DumpUI.csproj        ← .NET 10 windows, Avalonia 12.1.0, Native AOT

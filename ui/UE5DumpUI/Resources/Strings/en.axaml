@@ -244,7 +244,7 @@
     <sys:String x:Key="str.Tip.VS.CaseSensitive">When checked, string scans (FString / FName / FText) match case exactly. Default unchecked = CE-style case-insensitive matching. Only affects string DataTypes.</sys:String>
     <sys:String x:Key="str.Tip.VS.Parallel">When checked (default), the First Scan walks all objects using multiple worker threads — much faster. Uncheck to force a single-threaded scan: slower, but it avoids the burst of concurrent cross-thread memory reads that some games' anti-tamper / anti-cheat can flag. Only the First Scan parallelizes; Next Scan (refine) is already single-threaded.</sys:String>
     <sys:String x:Key="str.Tip.VS.BatchRead">When checked (default), each object's fixed-width fields are read in one body read instead of one read per field — fewer reads and better cache locality, so the First Scan is faster. The DLL automatically falls back to per-field reads when it isn't worthwhile or a read fails. Uncheck to always read one field at a time (reads only the exact bytes each field needs). Strings and array/set/map data are always read directly. First Scan only.</sys:String>
-    <sys:String x:Key="str.Tip.VS.DataType">Pick the UE property type to scan. NumericNoByte scans every word/dword/qword/float/double field in one pass and compares the value against each field using its own declared width (no need to know whether it's stored as int or float) — 1-byte and bool fields are excluded so small values don't flood the results. NumericAll is the same one-pass scan but ALSO includes 1-byte fields (Int8/UInt8) — handy when the value really is a byte, but small values match a huge number of fields. Single numeric primitives, FString / FName / FText, and FVector / FRotator are also supported. FTransform is reserved but currently returns no hits. The scan also walks TArray&lt;T&gt; containers of the chosen inner type — every element (index 0..Num-1) is scanned and matches appear as "FieldName[index]" rows (arrays over 10,000,000 elements are skipped as a corruption guard). See the Max tooltip for the global result cap.</sys:String>
+    <sys:String x:Key="str.Tip.VS.DataType">Pick the UE property type to scan. NumericNoByte scans every word/dword/qword/float/double field in one pass and compares the value against each field using its own declared width (no need to know whether it's stored as int or float) — 1-byte and bool fields are excluded so small values don't flood the results. NumericAll is the same one-pass scan but ALSO includes 1-byte fields (Int8/UInt8) — handy when the value really is a byte, but small values match a huge number of fields. Single numeric primitives, FString / FName / FText, and FVector / FRotator are also supported. A vector or rotator is found inside a struct too, as in "Transform.Translation". A value in an optional struct is found while the optional is set. FTransform is reserved but currently returns no hits. The scan also walks TArray&lt;T&gt; containers of the chosen inner type — every element (index 0..Num-1) is scanned and matches appear as "FieldName[index]" rows (arrays over 10,000,000 elements are skipped as a corruption guard). See the Max tooltip for the global result cap.</sys:String>
     <sys:String x:Key="str.Tip.VS.FirstScan">Walk every UPROPERTY field of the chosen type across all UObject instances (including TArray elements of that type), apply the predicate, and start a session for Next Scan refines. For strings use Contains / StartsWith / EndsWith. For vectors enter "X,Y,Z".</sys:String>
     <sys:String x:Key="str.Tip.VS.NextScan">Re-read each candidate and prune by the new predicate. Changed / Unchanged / Increased / Decreased compare against the previous round.</sys:String>
     <sys:String x:Key="str.Tip.VS.NewScan">End the current session and reset for a fresh scan.</sys:String>
@@ -303,6 +303,8 @@
     <!-- [AOBM-LIVEWALKER-HEX-SILENT] What the HEX status line calls a pointer field's target ({0} = the field). -->
     <sys:String x:Key="str.LiveWalker.PtrTargetLabel">{0} target</sys:String>
     <!-- [CEXML-HANDLE-HOP] Copy CE XML / Copy CE Field re-rooted its chain at an object reached through a handle. {0} = that object, {1} = the field holding the handle -->
+    <sys:String x:Key="str.LiveWalker.RefsListFull">[the list is full at its limit of {0:N0} — more may point here]</sys:String>
+    <sys:String x:Key="str.LiveWalker.LocateOwnerDeadline">The look for the object that owns this address ran out of time, so its path was not searched. That is not evidence that no object owns it — try again.</sys:String>
     <sys:String x:Key="str.LiveWalker.LocateRawReplaced">(raw pointers only: a {0}-hop path through a weak pointer or delegate binding was skipped, as Cheat Engine cannot follow it)</sys:String>
     <sys:String x:Key="str.LiveWalker.LocateRawCutShort">(through a weak pointer or delegate binding: the search for a raw-pointer path ran out of time or room, so one may still exist)</sys:String>
     <sys:String x:Key="str.LiveWalker.CeReanchoredAtHandle">⚠ Chain re-rooted at {0} (absolute address, session-only): {1} is a weak pointer or delegate binding, which holds an object index rather than an address, so Cheat Engine cannot follow it.</sys:String>
@@ -747,6 +749,7 @@
 
     <!-- Snapshot tab (experimental) -->
     <sys:String x:Key="str.Snapshot.Intro">Capture every numeric UPROPERTY of every (scoped) object into a persisted snapshot. Snapshots feed SPC Query and Class Pivot. Enable "Native-C" to also capture unmanaged (non-UPROPERTY) raw values.</sys:String>
+    <sys:String x:Key="str.Snapshot.ArraysCut">⚠ {0:N0} object(s) hold more array, map or set elements than a snapshot reads from one object; the elements past that limit are not in it</sys:String>
     <sys:String x:Key="str.Snapshot.NativeC">Native-C (raw)</sys:String>
     <sys:String x:Key="str.Tip.Snapshot.NativeC">Opt-in (default off). In addition to reflected UPROPERTY fields, captures each object's UNMANAGED holes (non-UPROPERTY raw bytes) as synthetic "&lt;raw@0xNN&gt;" fields — the bytes are interpreted via the Guess-What heuristic and normalized to a numeric type (pointer/padding guesses are dropped). Lets SPC Query diff and Class Pivot track native values (HP/MP) that reflection can't see. Slower and larger per capture. Raw fields join across snapshots by offset; a guess that flips type between captures (rare for stable values) simply won't join.</sys:String>
     <sys:String x:Key="str.Snapshot.CaptureHeader">Capture snapshot</sys:String>
@@ -1793,6 +1796,7 @@
     <!-- [LISTINSTANCES-KEEPS-TEMPLATES] appended to a Force / Hold armed on nothing when the DLL passed over templates -->
     <sys:String x:Key="str.Force.TemplatesOnly">Only templates of {0} exist right now ({1}: class default objects and their subobjects), and a Force never writes a template, since every later spawn copies it. To change one anyway, edit its address from the Instances tab.</sys:String>
     <sys:String x:Key="str.TP.StArmed">⏳ Hold @0 on {0} is ARMED but holding nothing yet — no live instance of {1} or any subclass exists right now. It applies as soon as one spawns; Reset releases it.</sys:String>
+    <sys:String x:Key="str.TP.StGodModeNotWritten">⚠ Force {0}: the pawn was found, but its protection flag could not be written (DLL error {1}).</sys:String>
     <sys:String x:Key="str.TP.StRearmRefused">Hold @0 refused (DLL error {0}). The earlier hold on {1} stays armed; Reset releases it.</sys:String>
     <sys:String x:Key="str.TP.FgHeader">Keep Foreground</sys:String>
     <sys:String x:Key="str.TP.FgState">State:</sys:String>
@@ -2183,6 +2187,7 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.TP.StealthStopsLead"> ⚠ Not every object the player owns was searched, so a meter may have been missed: {0}.</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOn">, collision on</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOff">, collision off</sys:String>
+    <sys:String x:Key="str.ValueSearch.GroupDropped">⚠ {0:N0} more matching object(s) were let go to save the game's memory and are not in this list — use more distinctive values, or tick "Game classes only"</sys:String>
     <sys:String x:Key="str.ValueSearch.NonFiniteTarget">⚠ "{0}" is not a finite number: a scan target must be one.</sys:String>
     <sys:String x:Key="str.Export.EnumNamesUnavailable">Enum member names could not be read on this build (UEnum::Names was not found): enum fields have no dropdown and show as plain numbers</sys:String>
     <sys:String x:Key="str.LiveWalker.TablePageCut">⚠ Only the first page of a table's rows is read: {0}</sys:String>
@@ -2259,6 +2264,7 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.Tip.LiveWalker.HideOwnedList">Hide the owned-objects list</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.NavigateToPointerTarget">Navigate to pointer target</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.ExpandInlineStruct">Expand inline struct</sys:String>
+    <sys:String x:Key="str.Tip.LiveWalker.ToggleFixedArray">Show or hide the values of this fixed-size array</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.ViewContainerElements">View container elements</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.CopyPointerTargetAddress">Copy pointer target address</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.FuncFilter">Space-separated keywords are ANDed; each must match, case-insensitively, the function name or — for a function an interface brings — the interface named in its (via …). e.g. "get health" for functions whose name holds both.</sys:String>

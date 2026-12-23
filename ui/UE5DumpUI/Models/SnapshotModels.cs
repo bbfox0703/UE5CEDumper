@@ -164,5 +164,9 @@ public sealed class SnapshotChunkResult
     // pager can step past the hole). The capture finalises the snapshot UNUSABLE on it.
     // Absent on an older DLL = false.
     public bool WorkerFaulted { get; set; }
+    // [FERN-REVIEW-REST-2026-12-23] How many of this chunk's objects hold more container elements than one object's
+    // budget: the elements past it are in no snapshot. Not a hole in the object list, so the snapshot stays usable.
+    // 0 from an older DLL.
+    public int ArraysCut { get; set; }
     public List<SnapshotCapturedObject> Objects { get; set; } = new();
 }

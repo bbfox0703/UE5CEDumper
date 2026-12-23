@@ -17,9 +17,9 @@ namespace {
 constexpr int    kInstrBudget   = 8192;
 // Per-block guard (a single basic-block run before a terminator).
 constexpr int    kBlockGuard    = 4096;
-// Bytes pre-read per block. 4KB covers the vast majority of exec thunks and
-// simple getter/setter impls; larger bodies get truncated (budget/chunk) and
-// the result is flagged partial via budgetHit.
+// Bytes read at a time. 4KB holds the vast majority of exec thunks and simple
+// getter/setter impls whole; a longer body is read window by window, up to
+// kBlockGuard instructions.
 constexpr size_t kReadChunk     = 0x1000;
 // Plausible field-displacement ceiling (128KB). UObjects can be large but a
 // disp past this is almost certainly not a member field.
@@ -161,9 +161,15 @@ void TraceBlock(Ctx& ctx, uintptr_t startAddr, ThisRegs tr, int depth) {
         uintptr_t ip       = blockAddr;
         bool      jumped   = false;
 
-        for (int step = 0; step < kBlockGuard; ++step) {
-            if (ctx.instrs >= kInstrBudget) { ctx.budgetHit = true; return; }
-            if (consumed >= got) return;   // ran off the read window
+        for (int step = 0; ; ++step) {
+            // Stopped with code still ahead: what was found is not all of it.
+            if (ctx.instrs >= kInstrBudget || step >= kBlockGuard) { ctx.budgetHit = true; return; }
+            // The window is a full one and the next instruction may cross its end: read on from here.
+            if (got == buf.size() && got - consumed < ZYDIS_MAX_INSTRUCTION_LENGTH) {
+                got = ctx.reader(ip, buf.data(), buf.size());
+                consumed = 0;
+            }
+            if (consumed >= got) return;   // the end of readable memory
 
             ZydisDecodedInstruction instr;
             ZydisDecodedOperand     ops[ZYDIS_MAX_OPERAND_COUNT];
@@ -173,7 +179,8 @@ void TraceBlock(Ctx& ctx, uintptr_t startAddr, ThisRegs tr, int depth) {
             ctx.instrs++;
 
             // --- record [reg+disp] memory accesses ----------------------
-            for (uint8_t i = 0; i < instr.operand_count_visible; ++i) {
+            // (The long forms of NOP carry a memory operand and touch no memory.)
+            for (uint8_t i = 0; i < instr.operand_count_visible && instr.mnemonic != ZYDIS_MNEMONIC_NOP; ++i) {
                 const auto& op = ops[i];
                 if (op.type != ZYDIS_OPERAND_TYPE_MEMORY) continue;
                 if (op.mem.index != ZYDIS_REGISTER_NONE) continue;   // skip SIB-indexed

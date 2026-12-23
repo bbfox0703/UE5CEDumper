@@ -47,7 +47,7 @@ struct NativeAnalysisResult {
     bool ok             = false;  // decoder ran (start bytes were readable)
     int  instrsDecoded  = 0;
     int  callsFollowed  = 0;      // thunk -> impl handoffs followed
-    bool budgetHit      = false;  // hit the instruction budget (result may be partial)
+    bool budgetHit      = false;  // stopped at an instruction limit with code still ahead: the result is partial
     std::vector<NativeFieldAccess> accesses;
 };
 

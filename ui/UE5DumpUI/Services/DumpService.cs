@@ -391,6 +391,7 @@ public sealed class DumpService : IDumpService
         {
             Total = res["total"]?.GetValue<int>() ?? 0,
             Truncated = res["truncated"]?.GetValue<bool>() ?? false,
+            Aborted = res["aborted"]?.GetValue<bool>() ?? false,
         };
 
         if (res["objects"] is JsonArray arr)
@@ -823,6 +824,7 @@ public sealed class DumpService : IDumpService
             NonNull = res["non_null"]?.GetValue<int>() ?? 0,
             Named = res["named"]?.GetValue<int>() ?? 0,
             Truncated = res["truncated"]?.GetValue<bool>() ?? false,
+            Aborted = res["aborted"]?.GetValue<bool>() ?? false,
             ClassHistogram = ParseClassHistogram(res),
             ClassDistinct = res["class_distinct"]?.GetValue<int>() ?? 0,
         };
@@ -1055,6 +1057,7 @@ public sealed class DumpService : IDumpService
                     IntraOffset    = m["intra_offset"]?.GetValue<int>() ?? 0,
                     DataAddress    = m["data_addr"]?.GetValue<string>() ?? "",
                     Count          = m["count"]?.GetValue<int>() ?? 0,
+                    MapValueSide   = m["map_value_side"]?.GetValue<bool>() ?? true,
                     Note           = m["note"]?.GetValue<string>() ?? "",
                     NestedChain    = nestedChain,
                 });
@@ -1149,6 +1152,8 @@ public sealed class DumpService : IDumpService
                 DeadlineHit    = scanNode["deadline_hit"]?.GetValue<bool>() ?? false,
                 SparseUnlocated = scanNode["sparse_unlocated"]?.GetValue<int>() ?? 0,   // [P1-SPARSEDELEGATE-REFS]
                 SparseSkipped   = scanNode["sparse_skipped"]?.GetValue<bool>() ?? false,   // [R7-A-01]
+                CapHit          = scanNode["cap_hit"]?.GetValue<bool>() ?? false,
+                Cap             = scanNode["cap"]?.GetValue<int>() ?? 0,
             };
         }
 
@@ -1637,10 +1642,41 @@ public sealed class DumpService : IDumpService
 
     // --- Shared JSON Parsing Helpers ---
 
-    private static LiveFieldValue ParseLiveFieldValue(JsonObject fo)
+    /// <summary>[FIXED-ARRAY-PAST-FIRST-2026-12-23] The row of a property declared as an array. The reply keeps the first
+    /// value in the row itself, for a reader that knows nothing of the rest; this one has every value in a row of its
+    /// own, so the array's row takes only what is true of the whole.</summary>
+    private static LiveFieldValue ParseFixedArray(JsonObject fo, int count)
     {
+        var name = fo["name"]?.GetValue<string>() ?? "";
+        var rows = fo["fixed_elements"] as JsonArray;
+        int listed = rows?.Count ?? 0;
+        var values = new List<LiveFieldValue>(listed);
+        foreach (var node in rows ?? new JsonArray())
+            if (node is JsonObject value)
+                values.Add(ParseLiveFieldValue(value, isFixedElement: true,
+                    fixedArrayCut: values.Count == 0 && listed < count ? (name, listed, count) : null));
         return new LiveFieldValue
         {
+            Name = name,
+            TypeName = fo["type"]?.GetValue<string>() ?? "",
+            Offset = fo["offset"]?.GetValue<int>() ?? 0,
+            Size = fo["size"]?.GetValue<int>() ?? 0,
+            FixedCount = count,
+            FixedElements = values,
+        };
+    }
+
+    private static LiveFieldValue ParseLiveFieldValue(JsonObject fo) => ParseLiveFieldValue(fo, false, null);
+
+    private static LiveFieldValue ParseLiveFieldValue(JsonObject fo, bool isFixedElement,
+        (string Name, int Loaded, int Total)? fixedArrayCut)
+    {
+        // Absent on an older DLL, whose row is the first value alone and is shown as it always was.
+        if ((fo["fixed_count"]?.GetValue<int>() ?? 1) is > 1 and var count) return ParseFixedArray(fo, count);
+        return new LiveFieldValue
+        {
+            IsFixedElement = isFixedElement,
+            FixedArrayCut = fixedArrayCut,
             Name = fo["name"]?.GetValue<string>() ?? "",
             TypeName = fo["type"]?.GetValue<string>() ?? "",
             Offset = fo["offset"]?.GetValue<int>() ?? 0,
@@ -2535,6 +2571,7 @@ public sealed class DumpService : IDumpService
             // the only honest default: the UI must not claim a cap it was not told about.
             PerSlotCapHit  = res["per_slot_cap_hit"]?.GetValue<bool>() ?? false,
             PerSlotCap     = res["per_slot_cap"]?.GetValue<int>() ?? 0,
+            CandidatesDropped = res["candidates_dropped"]?.GetValue<long>() ?? 0,
             ClassHistogram = ParseClassHistogram(res),
             ClassDistinct  = res["class_distinct"]?.GetValue<int>() ?? 0,
         };
@@ -2589,6 +2626,7 @@ public sealed class DumpService : IDumpService
             DurationMs = res["duration_ms"]?.GetValue<long>() ?? 0,
             PerSlotCapHit  = res["per_slot_cap_hit"]?.GetValue<bool>() ?? false,
             PerSlotCap     = res["per_slot_cap"]?.GetValue<int>() ?? 0,
+            CandidatesDropped = res["candidates_dropped"]?.GetValue<long>() ?? 0,
             ClassHistogram = ParseClassHistogram(res),
             ClassDistinct  = res["class_distinct"]?.GetValue<int>() ?? 0,
         };
@@ -2759,6 +2797,7 @@ public sealed class DumpService : IDumpService
             // [W1-SNAP-FAULT] A DLL scan worker faulted on this chunk. Absent on an older DLL
             // = false (the fault then stays invisible).
             WorkerFaulted = res["worker_faulted"]?.GetValue<bool>() ?? false,
+            ArraysCut     = res["arrays_cut"]?.GetValue<int>() ?? 0,
         };
 
         var buildSw = System.Diagnostics.Stopwatch.StartNew();

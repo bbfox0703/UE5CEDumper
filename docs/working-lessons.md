@@ -1080,6 +1080,32 @@ typed before the run, so the failure was committed under a number nobody measure
 - This is CLAUDE.md's stale-binary rule from the other side: there a failed build leaves the old binary; here a
   successful revert does.
 
+### 1.15 Mutate the whole file, and run the copies apart from each other
+
+2026-12-23, `[CPP-TEST-TARGET-GAP-2026-11-23]`. A mutation list written by hand holds the edits its author thought of, and
+each of those files' tests detected every one. `tools/verify/mutate_cpp.py <File.cpp> <test target>` makes every edit of a
+few simple kinds to a whole file in ONE build, runs each against the test blocks that reach it, and lists what no check
+noticed and what no check reached. The first round over files already called done found real faults in most of them.
+- **Read "unreached" first.** It is code with no test at all; a survivor is often an edit that changes nothing.
+- **A round runs many copies of one test program at once, so nothing in the test may be shared by name:** a named mutex, a
+  pipe, a temp file. `dll_core_test`'s cache-lock check took one lock name for all its copies; with 14 of them the wait ran
+  out, the check failed, and mutants nobody had noticed were counted as noticed. Put the process id into the name.
+- **Leave the checks that wait on the clock out of the round** (`dll_core_test quick`): it runs the program thousands of times.
+- **A test that compares a scanner with the plainest loop there is, over every size, says more than its cases one by one**
+  (SCANREGION); put the region's end against a page nobody may read, and one byte too far ends the run.
+- **Compare a whole reply, not the three fields you thought of.** `fern_pipe_test`, `ubel_walk_test`, `aura_search_test` and
+  `solitar_god_test` hold their wanted answers whole, in a header beside each (`fern_pipe_replies.h`, `*_rows.h`). After an
+  intended change: run the program with its variable (`FERN_PIPE_REPLIES`, `UBEL_WALK_ROWS`, `AURA_SEARCH_ROWS`,
+  `SOLITAR_GOD_ROWS`) naming a file in `out/`, READ the difference, copy it over the header, rebuild. A row accepted without
+  reading it pins the fault. An address or a time in a row must be made the same in every run first.
+- **Two programs that reach one file see different halves of it.** Count as unreached only what neither reaches.
+- **Before a push, run each program whole, as `build.ps1 -Target Test` and CI do.** `fern_pipe_test` was checked one block per
+  process and had nine failures when run whole: one block left its GEngine, its fly speed and its item flags to the next.
+- **Then run them all under ASan** (`build.ps1 -Target AsanConfigure`, then `build_dll.py --asan --run`). A test that scans
+  its own image must allow for the build: an array in a scanned section is `__declspec(no_sanitize_address)`, a planted code
+  array is not `const` (the compiler drops the writes), and a word to be found is not named in the test's own code beside what
+  the scan looks for.
+
 ## 2. Audit agents — raw finder output is about half wrong
 
 **Never present un-refuted audit finder output as findings.** Measured base rate over **seven**
@@ -1232,7 +1258,7 @@ All eleven HIGHs are fixed. These are what generalised out of doing them.
   `IsGWorldAvailable` means "GWorld is resolved"; its own definition is "the AOB scan produced a
   slot address", which is not the same claim.)
 - **When no test target compiles the file, measure the behaviour instead of arguing about it.**
-  Nothing compiles `Frieren.cpp`, so AB2's async property was measured: 2.3 ms to return with the fix
+  Nothing compiled `Frieren.cpp` then, so AB2's async property was measured: 2.3 ms to return with the fix
   versus 3486 ms with the spawn reverted (`tools/probe_autostart_async.py`). Two reusable pieces —
   a Lua interpreter can execute the CE helpers against stubbed globals
   (`scripts/tests/freeze_helper_test.lua`), and Python `ctypes` can load the shipped DLL, time an

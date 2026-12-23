@@ -15,7 +15,9 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <algorithm>
 #include <iomanip>
+#include <vector>
 #include <sstream>
 #include <atomic>
 #include <functional>
@@ -29,14 +31,9 @@ namespace Flamme {
 // Helpers
 // ============================================================
 
-bool IsExperimentalEnabled() {
-    // Cached: the scan queries this per GNames candidate, and the answer cannot
-    // meaningfully change mid-scan. -1 = not yet read.
-    static std::atomic<int> s_cached{-1};
-    const int known = s_cached.load(std::memory_order_relaxed);
-    if (known >= 0) return known != 0;
-
-    int enabled = 0;
+// What the switch's file says now. No file, or one that does not read, is OFF. Never throws.
+static bool ReadExperimentalSwitch() {
+    bool enabled = false;
     wchar_t* appdata = nullptr;
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &appdata))) {
         fs::path p = fs::path(appdata) / Grimoire::LOG_FOLDER_NAME / L"experimental.json";
@@ -47,13 +44,25 @@ bool IsExperimentalEnabled() {
                 json j;
                 f >> j;
                 if (j.contains("enabled") && j["enabled"].is_boolean() && j["enabled"].get<bool>())
-                    enabled = 1;
+                    enabled = true;
             }
         } catch (...) {
-            // Malformed or unreadable — stay OFF. Never throws to the caller.
+            // Malformed or unreadable — stay OFF.
         }
     }
-    s_cached.store(enabled, std::memory_order_relaxed);
+    return enabled;
+}
+
+static std::atomic<int> s_experimental{-1};   // -1 = not read since the last scan started
+
+void ForgetExperimentalSwitch() { s_experimental.store(-1, std::memory_order_relaxed); }
+
+bool IsExperimentalEnabled() {
+    const int known = s_experimental.load(std::memory_order_relaxed);
+    if (known >= 0) return known != 0;
+
+    const int enabled = ReadExperimentalSwitch() ? 1 : 0;
+    s_experimental.store(enabled, std::memory_order_relaxed);
     LOG_INFO("Experimental features: %s", enabled ? "ENABLED" : "disabled");
     return enabled != 0;
 }
@@ -79,7 +88,6 @@ static fs::path GetCacheFilePath() {
     return dir / filename;
 }
 
-/// Get current UTC timestamp in ISO 8601 format.
 // Temp path for the write-then-rename. PER-PROCESS, and that is the whole point:
 // the four writers here and AobUsageService.SaveFileAsync on the C# side all target the
 // SAME cache file, from DIFFERENT processes, and each opens its temp file with truncate.
@@ -259,6 +267,35 @@ private:
     bool   m_held  = false;
 };
 
+/// Move a cache that does not read aside as `<file>.corrupt-<UTC stamp>` and keep the newest few: it holds every game's
+/// record, version override and invoke timeout, and may be repaired by hand. The UI does the same with the same names
+/// (AtomicFileHygiene). False: it could not be moved, and must not be written over.
+[[nodiscard]] static bool SetCorruptCacheAside(const fs::path& path, const char* who) {
+    SYSTEMTIME t{};
+    GetSystemTime(&t);
+    wchar_t stamp[32];
+    swprintf_s(stamp, L"%04u%02u%02u-%02u%02u%02u%03u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    const std::wstring prefix = path.filename().wstring() + Grimoire::HINTCACHE_CORRUPT_INFIX;
+    const fs::path aside = path.parent_path() / (prefix + stamp);
+    std::error_code ec;
+    fs::rename(path, aside, ec);
+    if (ec) {
+        LOG_WARN("HintCache: %s: the cache file does not read and could not be moved aside (%s) -- not written", who, ec.message().c_str());
+        return false;
+    }
+    LOG_ERROR("HintCache: %s: the cache file did not read. It holds every game's scan record, version override and invoke "
+              "timeout, so it was moved aside (*.corrupt-*) instead of written over; a fresh one starts now", who);
+
+    std::vector<fs::path> older;
+    for (fs::directory_iterator it(path.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
+        const std::wstring name = it->path().filename().wstring();
+        if (name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0 && it->path() != aside) older.push_back(it->path());
+    }
+    std::sort(older.begin(), older.end());   // the stamp is of fixed width: by name is by time
+    for (size_t i = 0; i + (Grimoire::HINTCACHE_MAX_CORRUPT_COPIES - 1) < older.size(); ++i) fs::remove(older[i], ec);
+    return true;
+}
+
 /// Read the cache, let `mutate` change the root and this game's record, publish -- all under CacheLock, so no other
 /// writer's change is lost between the read and the rename. `createIfMissing` false: no file, or no record for this
 /// game, means nothing to change. Returns whether the file was published; every failure is logged.
@@ -273,10 +310,15 @@ private:
     json root;
     if (fs::exists(path)) {
         std::ifstream ifs(path);
-        if (ifs.is_open()) {
-            root = json::parse(ifs, nullptr, /*allow_exceptions=*/false);
-            ifs.close();
+        if (!ifs.is_open()) {
+            // There, and held by another program. Not the same as empty: publishing a new file would drop every other
+            // game's record.
+            LOG_WARN("HintCache: %s: the cache file could not be opened -- not written, the previous cache kept", who);
+            return false;
         }
+        root = json::parse(ifs, nullptr, /*allow_exceptions=*/false);
+        ifs.close();
+        if (!root.is_object() && createIfMissing && !SetCorruptCacheAside(path, who)) return false;
     } else if (!createIfMissing) {
         return false;   // nothing written yet -> nothing to fix
     }
@@ -304,6 +346,7 @@ private:
     return WriteJsonAtomic(path, root.dump(2), who);
 }
 
+/// The current UTC time in ISO 8601 format.
 static std::string GetUtcTimestamp() {
     auto now = std::chrono::system_clock::now();
     auto t = std::chrono::system_clock::to_time_t(now);

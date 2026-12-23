@@ -351,7 +351,7 @@ public sealed class McpHostTests
     [Fact]
     public void TheDll_ScopesEveryDispatchByItsBackgroundKey_BeforeAnyCommandRuns()
     {
-        // Fern.cpp reaches no C++ test target; Aura's half share and the scope are dll_core_test's
+        // fern_pipe_test's fake pool keeps no share; Aura's half share and the scope are dll_core_test's
         // [PIPE-PER-PROCESS-2026-11-06] D block. Here: the dispatcher sets the scope from the request, after the id and
         // cmd are read and before the first command branch.
         string fern = Code(Source("dll/src/Fern.cpp"));

@@ -24,6 +24,8 @@
 #include "Grimoire.h"
 #include "Tot.h"
 
+#include <Windows.h>
+
 #include <atomic>
 #include <chrono>
 #include <exception>
@@ -85,6 +87,54 @@ private:
     std::thread m_t;
 };
 
+/// The I/O of one thread at a time on overlapped handles, which any other thread can end. A stop stays until Reset, so
+/// one that comes between two I/Os ends the next.
+///
+/// [STOP-HANGS-IN-CANCEL-2026-12-23] The thread whose I/O it is also cancels it, and only once it is pending.
+/// CancelSynchronousIo from the stopping thread can land while the call is being issued: it then waits, in the kernel,
+/// for an I/O that has missed the cancel and never ends, and the stopping thread with it.
+class StoppableIo {
+public:
+    StoppableIo() : m_stop(CreateEventW(nullptr, TRUE, FALSE, nullptr)), m_done(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
+    ~StoppableIo() {
+        if (m_stop) CloseHandle(m_stop);
+        if (m_done) CloseHandle(m_done);
+    }
+    StoppableIo(const StoppableIo&) = delete;
+    StoppableIo& operator=(const StoppableIo&) = delete;
+
+    void Stop()  { if (m_stop) SetEvent(m_stop); }
+    void Reset() { if (m_stop) ResetEvent(m_stop); }
+
+    /// Sleep, but no longer than until the stop. True: stopped.
+    bool Wait(unsigned long ms) const {
+        if (m_stop) return WaitForSingleObject(m_stop, ms) == WAIT_OBJECT_0;
+        Sleep(ms);
+        return false;
+    }
+
+    /// Start one I/O on `h` -- `start(OVERLAPPED*)` makes the call and returns what it returned -- and wait for its end.
+    /// False: it failed, or was stopped; GetLastError says which.
+    template <typename StartFn>
+    bool Run(HANDLE h, DWORD& bytes, StartFn&& start) {
+        bytes = 0;
+        if (!m_stop || !m_done) { SetLastError(ERROR_NO_SYSTEM_RESOURCES); return false; }
+        OVERLAPPED ov{};
+        ov.hEvent = m_done;
+        if (!start(&ov)) {
+            if (GetLastError() != ERROR_IO_PENDING) return false;
+            const HANDLE either[] = { m_done, m_stop };
+            if (WaitForMultipleObjects(2, either, FALSE, INFINITE) != WAIT_OBJECT_0) CancelIoEx(h, &ov);
+        }
+        // Waits: `ov` must outlive the I/O, and a cancelled one still has to end.
+        return GetOverlappedResult(h, &ov, &bytes, TRUE) != FALSE;
+    }
+
+private:
+    HANDLE m_stop;
+    HANDLE m_done;
+};
+
 // Run one worker tick with the guard a thread entry must have. `warnedOnce` is the
 // caller's loop-local latch so a game tearing down for several seconds logs one line,
 // not one per tick.
@@ -130,6 +180,41 @@ inline bool RunThreadGuarded(const char* tag, Fn&& body) {
     }
     return false;
 }
+
+// One start at a time. A call that arrives while one runs joins it: it returns true at once and starts nothing. When that
+// call says the running start was cut short by a shutdown, the start runs once more after it ends, so the wish to start
+// again is not lost while a cancelled scan unwinds. A later shutdown takes that wish back (DropRestart).
+class OneStart {
+public:
+    template <typename Fn>
+    bool Run(const char* tag, bool restart, Fn&& body) {
+        {
+            std::lock_guard<std::mutex> lk(m_mu);
+            if (m_running) {
+                m_restart = m_restart || restart;
+                LOG_INFO("%s: a start is already in flight -- %s", tag,
+                         restart ? "starting again once it has ended" : "not starting a second");
+                return true;
+            }
+            m_running = true;
+        }
+        for (;;) {
+            bool ok = false;
+            // A throw must not leave the start marked as running: nothing could start again.
+            RunThreadGuarded(tag, [&] { ok = body(); });
+            std::lock_guard<std::mutex> lk(m_mu);
+            if (!m_restart) { m_running = false; return ok; }
+            m_restart = false;
+        }
+    }
+    bool RestartPending() const { std::lock_guard<std::mutex> lk(m_mu); return m_restart; }
+    void DropRestart() { std::lock_guard<std::mutex> lk(m_mu); m_restart = false; }
+
+private:
+    mutable std::mutex m_mu;
+    bool m_running = false;
+    bool m_restart = false;
+};
 
 // Sleep `totalMs` in WORKER_SLEEP_SLICE_MS slices so StopWorker()'s join waits at most
 // one slice instead of a whole period. Returns false if the stop flag was raised (or a

@@ -835,7 +835,7 @@ log: "1 queued invoke(s) of it dropped, never run"). Not reached:
     **Not reachable by any shipped client:** Frieren's join while a toggle is still being dispatched, and the retag
     when that dispatch returns. The pipe and the CE mailbox both change the camera under the hold's lock, so a second
     request waits for the first to finish. Only a direct call to the `UE5_SetDebugCamera` export reaches that path, and
-    no shipped script makes one. It stays source-pinned (`APendingDebugCameraOn_IsItsSendersAlone`).
+    no shipped script makes one. `frieren_export_test` drives it (CAMQ.08, CAMQ.09).
 27. ✅ **CLOSED 2026-11-12** (DumperTest Shipping, DLL and AOT exe 3707, `mcp_client.py invokeparams` 26/26).
     - **A struct parameter.** `write_invoke` of `K2_SetActorLocation` on the pawn with `NewLocation` {X, Y, Z} (a
       Vector struct, 24 bytes) moved it about 100 uu ahead and back, returning true, with `SweepHitResult` among the
@@ -1250,6 +1250,27 @@ was in use by another session; the maintainer asked for tests -- `SecondCopySour
 earlier copy whose mailbox cannot be served (contract 1-2, or newer than the later copy: none exists to load), its
 SKIPPED and cleared magic and the CE take-over message (pinned by the same tests); three or more copies; a revival of
 the earlier copy by CE.
+
+### ✅ A shutdown during the start stays a shutdown (build 3814) — closed 2026-12-22 `[START-UNDOES-SHUTDOWN-2026-12-22]`
+
+DumperTest Shipping (UE 5.4), the injected DLL and then the version.dll proxy build, both injected: `UE5_Shutdown` 0.1 s
+after each was mapped. Both logged "this copy was shut down before ...", stayed IDLE and served no pipe four seconds
+later; `UE5_AutoStart` then read READY after 0.84 s and 0.72 s, and the pipe answered with 24,552 objects.
+
+**Not reached live** (heiter_entry_test's): a shutdown while the DLL waits for a held pipe, or while the proxy's pipe starts.
+
+### ✅ Copies of the dumper taking over from each other: cut short, asked again (build 3813) — closed 2026-12-22 `[LAND-HANDOFF-GAPS-2026-12-22]`
+
+DumperTest Shipping (UE 5.4), three copies injected one after the other under names of their own: 3812, 3813, 3813.
+Every check passed:
+- the second took over from the first (`second_copy_live.py --yields`, 14/14; 24,552 objects);
+- the third was shut down through `UE5_Shutdown` in the middle of its scan: it said FAILED and took nothing over, the
+  second still answered on the pipe, and the first one's mailbox was still served;
+- the third was started, shut down in its scan and started again at once: the second start joined the first, ran after
+  it, and read READY 0.98 s later; it then took over from the second, and all three mailboxes answered.
+
+**Not reached live** (land_handoff_test's): a refused hand-off, one that crashes or cannot start its thread, an old build
+whose shutdown outlasts the pass, and a copy revived beside a later one.
 
 ### 🟡 Live Funcs step 2 — what its live checks did not reach `[LIVEFUNCS-STEP2]` (items 1, 3, 4 done 2026-11-18; item 2's re-weigh on a busier game stays)
 

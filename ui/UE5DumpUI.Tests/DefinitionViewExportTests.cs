@@ -222,10 +222,19 @@ public class DefinitionViewExportTests
         string ubel = File.ReadAllText(RepoFile(@"dll\src\Ubel.cpp")).Replace("\r\n", "\n");
         int mark = ubel.IndexOf("result.isDefinition = true;", StringComparison.Ordinal);
         Assert.True(mark > 0, "Ubel.cpp no longer sets result.isDefinition -- re-derive the list");
-        int ifStart = ubel.LastIndexOf("if (result.className ==", mark, StringComparison.Ordinal);
-        Assert.True(ifStart > 0 && mark - ifStart < 600);
-        var dll = Regex.Matches(ubel[ifStart..mark], "result\\.className == \"(\\w+)\"")
-            .Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        int ifStart = ubel.LastIndexOf("    if (", mark, StringComparison.Ordinal);
+        // The kinds are two functions' to name, so the list is what those two compare with.
+        Assert.Equal("if (IsEngineStructMetaName(result.className) || Aura::IsClassLikeMeta(result.className)) {",
+            ubel[ifStart..mark].Trim());
+        string aura = File.ReadAllText(RepoFile(@"dll\src\Aura.h")).Replace("\r\n", "\n");
+        static IEnumerable<string> Named(string source, string function)
+        {
+            int at = source.IndexOf(function, StringComparison.Ordinal);
+            Assert.True(at > 0, function);
+            return Regex.Matches(source[at..source.IndexOf('}', at)], "== \"(\\w+)\"").Select(m => m.Groups[1].Value);
+        }
+        var dll = Named(ubel, "bool IsEngineStructMetaName(").Concat(Named(aura, "bool IsClassLikeMeta("))
+            .ToHashSet(StringComparer.Ordinal);
 
         Assert.NotEmpty(dll);
         Assert.True(dll.SetEquals(ReflectionMetaClassifier.DefinitionViewMetas),
@@ -234,15 +243,6 @@ public class DefinitionViewExportTests
         Assert.False(ReflectionMetaClassifier.WalksAsDefinition("Function"));
         Assert.False(ReflectionMetaClassifier.WalksAsDefinition(""));
         Assert.False(ReflectionMetaClassifier.WalksAsDefinition(null));
-    }
-
-    [Fact]
-    public void ALeanWalk_StillSaysItIsADefinition()
-    {
-        // The exporters walk lean, and an exporter must be able to tell a definition from an instance.
-        string fern = File.ReadAllText(RepoFile(@"dll\src\Fern.cpp"));
-        Assert.DoesNotContain("!lean && result.isDefinition", fern);
-        Assert.Contains("if (result.isDefinition)", fern);
     }
 
     // ══ Live Walker and Instance Finder: a definition's rows have no address ══

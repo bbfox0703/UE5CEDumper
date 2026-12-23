@@ -4083,6 +4083,23 @@ static void Blocks_G1() {
                   r.rc == Wirbel::TP_OK && allL, FxS(static_cast<long long>(len)) + " " + G1::OutStr(r));
             check("POSE.06 a 140-character map at cap 128: nothing written past the cap", guardIntact, G1::OutStr(r));
         }
+        FxReset();
+        {
+            const uintptr_t cjk = FxObj(g_cWorld, "Placeholder", 0);
+            FxPut32(cjk, Grimoire::OFF_UOBJECT_NAME, static_cast<uint32_t>(FxFNameWide(L"Ma\u89D2", "map")));   // two letters, then 3 bytes in UTF-8
+            FxWorld(cjk);
+        }
+        FxClearRecorders();
+        {
+            const G1::PoseRead r = G1::ReadPose(5);
+            check("POSE.06 ⭐ a map name cut inside a character ends before it: the reply's JSON takes no half of one",
+                  r.rc == Wirbel::TP_OK && G1::MapIs(r.map, sizeof r.map, "Ma"), G1::OutStr(r));
+            Wirbel::Pose p = FxSentinelPose();
+            char map[8];
+            memset(map, kMapFill, sizeof map);
+            const int32_t rc = Wirbel::BugItSave(p, map, 5, nullptr, nullptr);
+            check("POSE.06 ⭐ ...and BugIt's copy of it too", rc == Wirbel::TP_OK && G1::MapIs(map, sizeof map, "Ma"), FxS(rc));
+        }
 
         // POSE.07: a failed resolution writes none of the outputs.
         FxReset();
@@ -15868,6 +15885,94 @@ static void Blocks_H18() {
     H18::BlockCur();
 }
 
+// ══ The packers, called directly: a parameter a game's function lacks, or that would lie outside the buffer ══════════
+static void Block_Params() {
+    using namespace Wirbel;
+    blk("PARAMS - every packer and reader, for a parameter that is missing, unplaced, past the end, or ends at it");
+    const double v[3] = { 1.5, -2.5, 3.5 };
+    std::string wrong;
+    // `at` is where the parameter lies; `size` its own; the buffer holds 32 bytes, all 0xEE. `fits` = the width used.
+    auto one = [&](const char* what, bool there, int32_t at, int32_t size, bool fits, int32_t need, auto&& body) {
+        FunctionInfo fi;
+        FunctionParam p;
+        p.name = there ? "P" : "Other";
+        p.offset = at;
+        p.size = size;
+        fi.params.push_back(p);
+        std::vector<uint8_t> buf(32, 0xEE);
+        const bool said = body(buf, fi);
+        int32_t changed = 0;
+        for (int32_t i = 0; i < 32; ++i) changed += buf[i] != 0xEE && i >= at && i < at + need ? 1 : buf[i] != 0xEE ? 100 : 0;
+        if (said != fits || changed > need || (!fits && changed))
+            wrong += std::string(what) + (there ? " at " : " missing ") + std::to_string(at) + "/" + std::to_string(size) + "; ";
+    };
+    struct Kind { const char* name; int32_t size, need; std::function<bool(std::vector<uint8_t>&, const FunctionInfo&)> body; };
+    double out[3] = {}, d = 0;
+    int32_t n = 0;
+    auto touched = [](const std::vector<uint8_t>& b) { for (uint8_t x : b) if (x != 0xEE) return true; return false; };
+    const Kind kinds[] = {
+        { "bool", 1, 1, [&](auto& b, auto& fi) { WriteBoolParam(b, fi, "P", true); return touched(b); } },
+        { "byte", 1, 1, [&](auto& b, auto& fi) { WriteByteParam(b, fi, "P", 7); return touched(b); } },
+        { "pointer", 8, 8, [&](auto& b, auto& fi) { WritePtrParam(b, fi, "P", 0x1122334455667788); return touched(b); } },
+        { "float vector", 12, 12, [&](auto& b, auto& fi) { return WriteVecParam(b, fi, "P", v); } },
+        { "double vector", 24, 24, [&](auto& b, auto& fi) { return WriteVecParam(b, fi, "P", v); } },
+        { "float", 4, 4, [&](auto& b, auto& fi) { return WriteFloatParam(b, fi, "P", 2.5); } },
+        { "double", 8, 8, [&](auto& b, auto& fi) { return WriteFloatParam(b, fi, "P", 2.5); } },
+        { "read float vector", 12, 12, [&](auto& b, auto& fi) { return ReadVecParam(b, fi, "P", out); } },
+        { "read double vector", 24, 24, [&](auto& b, auto& fi) { return ReadVecParam(b, fi, "P", out); } },
+        { "read float", 4, 4, [&](auto& b, auto& fi) { return ReadFloatParam(b, fi, "P", d); } },
+        { "read int", 4, 4, [&](auto& b, auto& fi) { return ReadIntParam(b, fi, "P", n); } },
+    };
+    for (const Kind& k : kinds) {
+        one(k.name, false, 0, k.size, false, k.need, k.body);
+        one(k.name, true, -1, k.size, false, k.need, k.body);
+        one(k.name, true, 0, k.size, true, k.need, k.body);
+        one(k.name, true, 32 - k.need, k.size, true, k.need, k.body);
+        // A double four bytes short of its place is written as a float, so its first refusal is where a float ends too.
+        one(k.name, true, 32 - (k.need == 8 && k.size == 8 && std::string(k.name) == "double" ? 3 : k.need - 1), k.size, false, k.need, k.body);
+        one(k.name, true, 400, k.size, false, k.need, k.body);
+    }
+    check("PARAMS.01 written or read where it fits, and nothing outside it otherwise", wrong.empty(), wrong);
+
+    FunctionInfo fi;
+    FunctionParam rv;
+    rv.isReturn = true;
+    fi.params.push_back(rv);
+    std::vector<uint8_t> buf(16, 0);
+    std::string said;
+    for (int32_t at : { -1, 0, 15, 16, 400 }) { fi.params[0].offset = at; said += ReturnedTrue(fi, buf) ? '1' : '0'; }
+    check("PARAMS.02 a return that is not in the buffer is no refusal; one that is counts, the last byte too", said == "10011", said);
+    fi.params.clear();
+    check("PARAMS.03 no return at all is no refusal", ReturnedTrue(fi, buf));
+
+    FunctionParam hit;
+    hit.name = "HitResult";
+    auto point = [&](const char* name, int32_t at, int32_t size, int32_t base) {
+        FunctionParam::StructSubField sf;
+        sf.name = name;
+        sf.offset = at;
+        sf.size = size;
+        hit.structFields.assign(1, sf);
+        hit.offset = base;
+        std::vector<uint8_t> b(40, 0);
+        const float f[3] = { 7, 8, 9 };
+        const double w[3] = { 7, 8, 9 };
+        if (at + base >= 0 && at + base + (size >= 24 ? 24 : 12) <= 40) memcpy(b.data() + at + base, size >= 24 ? static_cast<const void*>(w) : f, size >= 24 ? 24 : 12);
+        double p[3] = {};
+        return ExtractHitPoint(b, hit, p) ? (p[0] == 7 && p[1] == 8 && p[2] == 9 ? 'y' : '?') : 'n';
+    };
+    std::string pts;
+    pts += point("ImpactPoint", 20, 12, 8);    // ends at the buffer's end
+    pts += point("ImpactPoint", 21, 12, 8);
+    pts += point("Location", 8, 24, 8);
+    pts += point("Location", 9, 24, 8);
+    pts += point("ImpactPoint", -1, 12, 8);
+    pts += point("ImpactPoint", 8, 12, -1);
+    pts += point("Normal", 8, 12, 8);
+    pts += point("ImpactPoint", 0, 12, 0);
+    check("PARAMS.04 a hit's point is read when it lies in the buffer, to its last byte", pts == "ynynnnny", pts);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     printf("wirbel_teleport_test -- Teleport (Wirbel.cpp) over a fake world and a fake engine, in this process\n");
@@ -15897,6 +16002,7 @@ int main() {
     Blocks_H17();
     Blocks_H18();
     Blocks_G5();
+    Block_Params();
     FxCleanup();
     return FxExitCode();
 }

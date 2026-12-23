@@ -636,9 +636,8 @@ if(BUILD_DLL_TESTS)
     # MinHook dependency it has no business carrying.
     #
     # minhook is MANDATORY, not incidental: Grausam.cpp's SetForegroundLock has external
-    # linkage and references MH_Initialize / MH_StatusToString / MH_CreateHook /
-    # MH_EnableHook / MH_RemoveHook, so the TU does not link without it -- even though the
-    # test never installs a hook. Sein is satisfied by two stub definitions inside the test
+    # linkage and references MH_*, and the test installs its hooks for real, on stand-ins for
+    # the user32 exports. Sein is satisfied by stub definitions inside the test
     # TU rather than by compiling Sein.cpp, which would drag in the whole logging stack.
     add_executable(grausam_window_test
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/grausam_window_test.cpp
@@ -659,7 +658,7 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(grausam_window_test)
 
     # Grausam.cpp vets every hook through Falsch ([MH-TRAMPOLINE-PREFLIGHT]), so the TU needs Falsch.cpp, its
-    # Zydis and MinHook's hde64 header -- the real pre-flight, not a stub, though this test installs no hook.
+    # Zydis and MinHook's hde64 header -- the real pre-flight, not a stub.
     target_sources(grausam_window_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/Falsch.cpp)
     target_include_directories(grausam_window_test PRIVATE ${CMAKE_SOURCE_DIR}/vendor/minhook/src)
     target_link_libraries(grausam_window_test PRIVATE minhook Zydis user32)
@@ -746,10 +745,87 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(ue5_testcore)
     target_link_libraries(ue5_testcore PUBLIC Zydis version)
 
+    # ---- serie_names_test: the name pool (Serie.cpp) over pools laid out in the test's own memory --------------------
+    # #includes Serie.cpp, for the layout it finds.
+    add_executable(serie_names_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/serie_names_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET serie_names_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(serie_names_test PRIVATE /utf-8 /W4 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(serie_names_test)
+    target_link_libraries(serie_names_test PRIVATE ue5_testcore)
+
+    # ---- genau_scan_test: how the global pointers are found (Genau.cpp), over instructions written into the test ----
+    # #includes Genau.cpp, for the scan and its reports. The fixture DLL is an engine module of a modular build: it
+    # exports the engine's names as the compiler writes them, and is built with the CRT it needs none of (/NOENTRY).
+    add_executable(genau_scan_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/genau_scan_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET genau_scan_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(genau_scan_test PRIVATE /utf-8 /W3 /EHsc /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(genau_scan_test)
+    target_link_libraries(genau_scan_test PRIVATE ue5_testcore)
+    add_library(genau_module_fixture MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/genau_module_fixture.cpp)
+    if(MSVC)
+        target_compile_options(genau_module_fixture PRIVATE /utf-8 /O2 /GS- /Zl)
+        target_link_options(genau_module_fixture PRIVATE /NOENTRY)
+    endif()
+    add_dependencies(genau_scan_test genau_module_fixture)
+
+    # ---- ubel_walk_test: what an object's fields are shown as (Ubel.cpp), over reflection data the test lays out ----
+    # #includes Ubel.cpp, for its file-local readers. ubel_walk_rows.h holds the texts, written by the test itself.
+    add_executable(ubel_walk_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/ubel_walk_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET ubel_walk_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(ubel_walk_test PRIVATE /utf-8 /W3 /EHsc /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(ubel_walk_test)
+    target_link_libraries(ubel_walk_test PRIVATE ue5_testcore)
+
+    # ---- aura_search_test: what the searches over the object pool find (Aura.cpp), in the same laid-out world ----------
+    # #includes Aura.cpp, for its file-local parts. aura_search_rows.h holds the texts, written by the test itself.
+    add_executable(aura_search_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/aura_search_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET aura_search_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(aura_search_test PRIVATE /utf-8 /W3 /EHsc /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(aura_search_test)
+    target_link_libraries(aura_search_test PRIVATE ue5_testcore)
+
+    # ---- solitar_god_test: God Mode (Solitar.cpp) in the same laid-out world -----------------------------------------
+    # solitar_god_rows.h holds the texts, written by the test itself.
+    add_executable(solitar_god_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/solitar_god_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET solitar_god_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(solitar_god_test PRIVATE /utf-8 /W3 /EHsc ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(solitar_god_test)
+    target_link_libraries(solitar_god_test PRIVATE ue5_testcore)
+
     # ---- dunste_fly_test: Fly / Noclip (Dunste.cpp) over a fake world, with a fake game-thread dispatcher --------
+    # #includes Dunste.cpp, for the keyboard and the window it asks.
     add_executable(dunste_fly_test
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/dunste_fly_test.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/Dunste.cpp
     )
     if(MSVC)
         set_property(TARGET dunste_fly_test PROPERTY
@@ -882,6 +958,153 @@ if(BUILD_DLL_TESTS)
     ue5_apply_asan(edel_target_test)
     target_link_libraries(edel_target_test PRIVATE ue5_testcore)
 
+    # ---- land_handoff_test: one copy of the dumper taking over from another (Land.cpp) -----------------------------
+    # The test #includes Land.cpp: the hand-off state, the copies taken over and the start lock are file statics. The
+    # other copies are landcopy_fixture.dll loaded under several names; it stays uninstrumented under ASan. /EHa as the
+    # DLL compiles Land.cpp.
+    add_executable(land_handoff_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/land_handoff_test.cpp
+    )
+    if(MSVC)
+        set_property(TARGET land_handoff_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(land_handoff_test PRIVATE /utf-8 /W3 /EHa /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(land_handoff_test)
+    target_link_libraries(land_handoff_test PRIVATE ue5_testcore)
+    add_library(landcopy_fixture MODULE
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/landcopy_fixture.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/landcopy_fixture.rc)
+    if(MSVC)
+        target_compile_options(landcopy_fixture PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8 /GS->)
+        target_link_options(landcopy_fixture PRIVATE /NOENTRY)
+    endif()
+    add_dependencies(land_handoff_test landcopy_fixture)
+
+    # ---- proxy_forward_test: the four proxy DLLs' forwarding (Lugner*.cpp / .asm / Proxy*.def) -----------------------
+    # Each proxy is built as a DLL of its own from the product's forwarder source, thunks and export map (less the
+    # dumper's exports), under the name it ships with, and forwards to a stand-in for the System32 DLL built from the same
+    # map. Both sit in folders of their own: a version.dll beside a test would be loaded by it.
+    if(MSVC)
+        enable_language(ASM_MASM)
+        set(_pfx ${CMAKE_CURRENT_BINARY_DIR}/proxyfx)
+        add_library(proxyfx_asm OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxyfx.asm)
+        add_library(proxyfx_trash_asm OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxyfx_trash.asm)
+        add_library(proxyfx_real_asm OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxyfx_real.asm)
+        add_library(proxyfx_dxgi_thunks OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/src/Lugner_Dxgi.asm)
+        add_library(proxyfx_winmm_thunks OBJECT ${CMAKE_CURRENT_SOURCE_DIR}/src/Lugner_Winmm.asm)
+        add_executable(proxy_forward_test
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/proxy_forward_test.cpp $<TARGET_OBJECTS:proxyfx_asm>)
+        set_property(TARGET proxy_forward_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(proxy_forward_test PRIVATE
+            $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/W3> $<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
+        foreach(_p version dinput8 dxgi winmm)
+            string(TOUPPER ${_p} _P)
+            string(SUBSTRING ${_P} 0 1 _first)
+            string(SUBSTRING ${_p} 1 -1 _rest)
+            set(_def ${CMAKE_CURRENT_SOURCE_DIR}/src/Proxy${_first}${_rest}.def)
+            set(_strip ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/strip_ue5_exports.cmake)
+            add_custom_command(OUTPUT ${_pfx}/${_p}.def
+                COMMAND ${CMAKE_COMMAND} -DIN=${_def} -DOUT=${_pfx}/${_p}.def -P ${_strip}
+                DEPENDS ${_def} ${_strip} VERBATIM)
+            add_library(proxyfx_${_p} MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxy_fixture.cpp
+                ${_pfx}/${_p}.def $<TARGET_OBJECTS:proxyfx_trash_asm>)
+            if(TARGET proxyfx_${_p}_thunks)
+                target_sources(proxyfx_${_p} PRIVATE $<TARGET_OBJECTS:proxyfx_${_p}_thunks>)
+            endif()
+            target_compile_definitions(proxyfx_${_p} PRIVATE UE5_PROXY_BUILD UE5_PROXY_${_P}_BUILD)
+            add_library(proxyfx_real_${_p} MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/proxy_real_fixture.cpp
+                ${_pfx}/${_p}.def $<TARGET_OBJECTS:proxyfx_real_asm>)
+            foreach(_t proxyfx_${_p} proxyfx_real_${_p})
+                set_target_properties(${_t} PROPERTIES PREFIX "" OUTPUT_NAME ${_p}
+                    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+                target_compile_options(${_t} PRIVATE
+                    $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/W4> $<$<COMPILE_LANGUAGE:CXX>:/EHa>)
+                target_link_options(${_t} PRIVATE /INCREMENTAL:NO)
+            endforeach()
+            # An import library folder each: the fixtures and the real proxy share a name, and two links that run at once
+            # would write the same .lib and .exp.
+            foreach(_t proxyfx_${_p} proxyfx_real_${_p})
+                set_target_properties(${_t} PROPERTIES ARCHIVE_OUTPUT_DIRECTORY ${_pfx}/lib/${_t})
+            endforeach()
+            set_target_properties(proxyfx_${_p} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${_pfx}/ours)
+            set_target_properties(proxyfx_real_${_p} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${_pfx}/system32)
+            target_compile_options(proxyfx_real_${_p} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/GS->)
+            target_link_options(proxyfx_real_${_p} PRIVATE /NOENTRY)
+            add_dependencies(proxy_forward_test proxyfx_${_p} proxyfx_real_${_p})
+        endforeach()
+        ue5_apply_asan(proxy_forward_test)
+    endif()
+
+    # ---- frieren_export_test: the C ABI, the session's start and stop, and the ProcessEvent search (Frieren.cpp) ----
+    # The test #includes Frieren.cpp and fakes the scan, the hook, the pipe server and the feature modules. /EHa as the DLL
+    # compiles it: the direct ProcessEvent call's __except must see the fault.
+    add_executable(frieren_export_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/frieren_export_test.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/BuildStamp.cpp
+    )
+    target_include_directories(frieren_export_test PRIVATE ${UE5_COMMON_INCLUDE_DIRS})
+    if(MSVC)
+        set_property(TARGET frieren_export_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(frieren_export_test PRIVATE /utf-8 /W3 /EHa /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(frieren_export_test)
+    target_link_libraries(frieren_export_test PRIVATE ue5_testcore)
+
+    # ---- fern_pipe_test: the pipe server (Fern.cpp) over real pipes ---------------------------------------------------
+    # The test #includes Fern.cpp and fakes the scan, the hook and the feature modules; the pipes, the threads and the
+    # hold ledger are real. /EHa as the DLL compiles it.
+    add_executable(fern_pipe_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fern_pipe_test.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/BuildStamp.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/Sense.cpp
+    )
+    target_include_directories(fern_pipe_test PRIVATE ${UE5_COMMON_INCLUDE_DIRS})
+    if(MSVC)
+        set_property(TARGET fern_pipe_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        )
+        target_compile_options(fern_pipe_test PRIVATE /utf-8 /W3 /EHa /bigobj ${UE5_NODISCARD_ERROR_FLAGS})
+    endif()
+    ue5_apply_asan(fern_pipe_test)
+    target_link_libraries(fern_pipe_test PRIVATE ue5_testcore Psapi)
+
+    # ---- sense_stats_test: the diagnostics numbers (Sense.cpp) and the build's identity (BuildStamp.cpp) -------------
+    add_executable(sense_stats_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/sense_stats_test.cpp)
+    if(MSVC)
+        set_property(TARGET sense_stats_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_compile_options(sense_stats_test PRIVATE /utf-8 /W4 /EHsc)
+    endif()
+    target_include_directories(sense_stats_test PRIVATE ${UE5_COMMON_INCLUDE_DIRS})
+    ue5_apply_asan(sense_stats_test)
+    target_link_libraries(sense_stats_test PRIVATE Psapi)
+
+    # ---- heiter_entry_test: the DLL's entry point and auto-start (Heiter.cpp), injected and proxy flavour -------------
+    # Each flavour is a DLL whose DllMain is Heiter's own, so the loader runs it, under its lock, as in a game. What it
+    # starts is faked in the fixture and recorded by the test. /EHa as the DLL compiles Heiter.cpp.
+    if(MSVC)
+        add_executable(heiter_entry_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/heiter_entry_test.cpp)
+        set_property(TARGET heiter_entry_test PROPERTY
+            MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        target_include_directories(heiter_entry_test PRIVATE ${UE5_COMMON_INCLUDE_DIRS})
+        target_compile_options(heiter_entry_test PRIVATE /utf-8 /W3 /EHsc)
+        ue5_apply_asan(heiter_entry_test)
+        foreach(_f inject proxy)
+            add_library(heiter_fixture_${_f} MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/heiter_fixture.cpp)
+            set_property(TARGET heiter_fixture_${_f} PROPERTY
+                MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+            target_include_directories(heiter_fixture_${_f} PRIVATE ${UE5_COMMON_INCLUDE_DIRS})
+            target_compile_options(heiter_fixture_${_f} PRIVATE /utf-8 /W4 /EHa ${UE5_NODISCARD_ERROR_FLAGS})
+            add_dependencies(heiter_entry_test heiter_fixture_${_f})
+        endforeach()
+        target_compile_definitions(heiter_fixture_proxy PRIVATE UE5_PROXY_BUILD)
+    endif()
+
     # ---- dll_core_test: the FIRST test target that compiles the DLL's core --------------
     #
     # ⭐ WHY THIS EXISTS. Until now NO test target compiled Aura.cpp, Ubel.cpp, Genau.cpp,
@@ -939,13 +1162,16 @@ if(BUILD_DLL_TESTS)
     # as well and fails on one it holds no expected reading for: the offline port answers each shape too.
     foreach(_vr b25c_corroborated b25d_bare game_buildstring_410 game_buildstring_411 game_only
                 game_product_fixedfile_410 game_fixed405_buildstring_415 game_fixed501_buildstring_415
-                game_fixed420_buildstring_410 game_filefixed405_buildstring_415 game_fixed410_two_buildstrings)
+                game_fixed420_buildstring_410 game_filefixed405_buildstring_415 game_fixed410_two_buildstrings
+                publisher_in_copyright publisher_in_company
+                copyright_2014 copyright_no_year copyright_2012_other)
         add_library(verres_${_vr} MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/${_vr}.rc)
         set_target_properties(verres_${_vr} PROPERTIES LINKER_LANGUAGE CXX)
         if(MSVC)
             target_link_options(verres_${_vr} PRIVATE /NOENTRY)
         endif()
         add_dependencies(dll_core_test verres_${_vr})
+        add_dependencies(genau_scan_test verres_${_vr})
     endforeach()
 
     # ---- ...laid out as a UE install ([VER-410-GATE] second review) --------------------------------

@@ -87,6 +87,23 @@ void ADumperTest58Actor::BeginPlay()
 		}
 	}
 
+	// [REFS-OPTIONAL-IN-OPTIONAL-2026-12-23] After the anchor exists: it is what they all point at.
+	Opt_Two_Both = Two_Fill(58010);
+	Opt_Two_InnerReset = Two_Fill(58020);
+	Opt_Two_InnerReset->In.Reset();
+	Opt_Two_InnerReset->Near.Reset();
+	Opt_Two_OuterReset = Two_Fill(58030);
+	Opt_Two_OuterReset.Reset();
+	Opt_Places.SetNum(3);
+	for (int32 i = 0; i < Opt_Places.Num(); ++i)
+	{
+		Opt_Places[i].Number = i;
+	}
+	Opt_Places[1].Out = Two_Fill(58040);
+	Opt_Places[2].Out = Two_Fill(58050);
+	Opt_Places[2].Out->In.Reset();
+	Opt_Places[2].Out->Near.Reset();
+
 	// [LIVEFUNCS-TIMELINE-2026-10-04] The trace chain. The timer calls a plain C++ method (no ProcessEvent), which
 	// dispatches Outer through ProcessEvent: the trace sees Outer as a root.
 	OnTraceNestLeaf.AddDynamic(this, &ADumperTest58Actor::TraceNest_Leaf);
@@ -314,6 +331,29 @@ void ADumperTest58Actor::Opt_ResetArray()
 {
 	// The intrusive case: with no trailing flag, "unset" lives inside the value itself.
 	Opt_Arr_Set.Reset();
+}
+
+FDumperTest58OptOuter ADumperTest58Actor::Two_Fill(int32 Tag) const
+{
+	FDumperTest58OptInner Inner;
+	Inner.Obj = Anchor;
+	Inner.Objs.Add(Anchor);
+	Inner.Tag = Tag + 1;
+	FDumperTest58OptOuter Outer;
+	Outer.In = Inner;
+	Outer.Near = TObjectPtr<AActor>(Anchor);
+	Outer.Tag = Tag;
+	return Outer;
+}
+
+bool ADumperTest58Actor::Opt_MovePlaces()
+{
+	const void* const Was = Opt_Places.GetData();
+	for (int32 i = 0; i < 4096 && Opt_Places.GetData() == Was; ++i)
+	{
+		Opt_Places.AddDefaulted();
+	}
+	return Opt_Places.GetData() != Was;
 }
 
 void ADumperTest58Actor::OptTail_Spawn(int32 MaxObjects, int32 WantEdges)

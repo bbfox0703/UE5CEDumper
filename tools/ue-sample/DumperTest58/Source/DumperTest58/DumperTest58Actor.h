@@ -76,6 +76,28 @@ struct FDumperTest58OptInner
 	UPROPERTY() int32 Tag = 0;
 };
 
+/// [REFS-OPTIONAL-IN-OPTIONAL-2026-12-23] An optional struct and an optional pointer inside a struct that is itself held
+/// by an optional: a value or a reference in them counts only while BOTH flags are set.
+USTRUCT()
+struct FDumperTest58OptOuter
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TOptional<FDumperTest58OptInner> In;
+	UPROPERTY() TOptional<TObjectPtr<AActor>> Near;
+	UPROPERTY() int32 Tag = 0;
+};
+
+/// The same two flags inside an element of an array, whose buffer a game may move.
+USTRUCT()
+struct FDumperTest58OptPlace
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Number = 0;
+	UPROPERTY() TOptional<FDumperTest58OptOuter> Out;
+};
+
 /// The object optional's target. A dedicated actor, not the fixture itself: Find Refs
 /// (L12 step 4) has to distinguish "the optional references this actor" from "the
 /// subsystem holds the fixture", and pointing the optional at itself confuses the two.
@@ -314,4 +336,25 @@ private:
 	/// Run this actor's UFUNCTION `Func` through ProcessEvent with a parameter block built from its own properties:
 	/// `Fill` sets the inputs, `Read` takes the receipts before the block is destroyed.
 	void Snap_Call(FName Func, TFunctionRef<void(UFunction*, uint8*)> Fill, TFunctionRef<void(UFunction*, uint8*)> Read);
+
+public:
+	// ---- [REFS-OPTIONAL-IN-OPTIONAL-2026-12-23] an optional inside an optional --------------------------------------
+	// ⚠ AFTER every other member, so no earlier field moves. Each is filled the same way (Two_Fill) and then let go at
+	// the level its name says; Reset() leaves the bytes, so what a wrong reader would report is still there.
+
+	UPROPERTY() TOptional<FDumperTest58OptOuter> Opt_Two_Both;         // tags 58010 / 58011
+	UPROPERTY() TOptional<FDumperTest58OptOuter> Opt_Two_InnerReset;   // tags 58020 / 58021, In and Near reset
+	UPROPERTY() TOptional<FDumperTest58OptOuter> Opt_Two_OuterReset;   // tags 58030 / 58031, the whole reset
+	UPROPERTY() TOptional<FDumperTest58OptOuter> Opt_Two_Unset;        // never assigned
+
+	/// [0] never set, [1] tags 58040 / 58041, [2] tags 58050 / 58051 with In and Near reset.
+	UPROPERTY() TArray<FDumperTest58OptPlace> Opt_Places;
+
+	/// Grow Opt_Places until its buffer moves. Returns whether it did; the first three elements stay as they are.
+	UFUNCTION(BlueprintCallable, Category = "DumperTest58|Opt")
+	bool Opt_MovePlaces();
+
+private:
+	/// Outer Tag = `Tag`, In = { Anchor, { Anchor }, `Tag` + 1 }, Near = Anchor.
+	FDumperTest58OptOuter Two_Fill(int32 Tag) const;
 };

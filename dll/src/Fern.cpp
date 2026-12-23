@@ -47,11 +47,13 @@
 #include <json.hpp>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>   // [LIVEFUNCS-STEP2] the arm-capture worker
 #include <cstdlib>   // malloc/free for by-value FString INPUT-param buffers
 #include <cstring>
 #include <optional>   // TeardownCount, held across the cleanup
 #include <sstream>
+#include <stdexcept>
 #include <unordered_set>   // widget-base set for pe_profile_get is_widget classification
 #include <vector>
 
@@ -155,7 +157,12 @@ bool ParseVectorBytes(const std::string& raw, uint8_t out[Radar::VECTOR_CANON_BY
 
     double vals[3] = {0.0, 0.0, 0.0};
     try {
-        for (int i = 0; i < 3; ++i) vals[i] = std::stod(toks[static_cast<size_t>(i)]);
+        for (int i = 0; i < 3; ++i) {
+            const std::string& tok = toks[static_cast<size_t>(i)];
+            size_t used = 0;
+            vals[i] = std::stod(tok, &used);
+            if (used != tok.size()) return false;   // "4z" is no number, not a 4
+        }
     } catch (...) {
         return false;
     }
@@ -163,145 +170,19 @@ bool ParseVectorBytes(const std::string& raw, uint8_t out[Radar::VECTOR_CANON_BY
     return true;
 }
 
+// The user's text as one value of `dt`: a bool (true / false / 1 / 0, any case) or a number (Radar::BuildNumericTarget).
+// False for every other type -- a string travels as text, a vector through ParseVectorBytes, a numeric scope through
+// Radar::BuildNumericTargets -- so a caller that forgets to dispatch fails loudly.
 bool ParseValueBytes(Radar::DataType dt, const std::string& raw, uint8_t out[8],
                      Radar::RoundMode roundMode = Radar::RoundMode::Round) {
+    if (dt != Radar::DataType::Bool) return Radar::BuildNumericTarget(dt, raw, out, roundMode);
     std::memset(out, 0, 8);
-    if (raw.empty()) return false;
-
-    // Trim surrounding whitespace -- the UI's NumericTextBox sometimes
-    // ships a trailing newline.
-    size_t lo = 0, hi = raw.size();
-    while (lo < hi && std::isspace(static_cast<unsigned char>(raw[lo]))) ++lo;
-    while (hi > lo && std::isspace(static_cast<unsigned char>(raw[hi - 1]))) --hi;
-    if (lo >= hi) return false;
-    std::string s = raw.substr(lo, hi - lo);
-
-    auto isHexPrefix = [](const std::string& str) {
-        return str.size() > 2 && str[0] == '0' && (str[1] == 'x' || str[1] == 'X');
-    };
-
-    // Rounding-mode integer coercion: a fractional input (e.g.
-    // "10.9") would throw in the integer stoll/stoull paths below. For an integer
-    // type, reduce it to the displayed integer via the mode (Round 10.9->11,
-    // Trunc->10, Ceil->11) and rewrite `s` to that integer string — the per-type
-    // switch then range-checks it normally. Mirrors BuildNumericTargets so the
-    // concrete-width and meta paths coerce identically. Hex + clean integers are
-    // left untouched; float/double/bool keep their own parse.
-    const bool isIntType =
-        dt == Radar::DataType::Int8   || dt == Radar::DataType::Int16  ||
-        dt == Radar::DataType::Int32  || dt == Radar::DataType::Int64  ||
-        dt == Radar::DataType::UInt8  || dt == Radar::DataType::UInt16 ||
-        dt == Radar::DataType::UInt32 || dt == Radar::DataType::UInt64;
-    if (isIntType && !isHexPrefix(s)) {
-        bool cleanInt = false;
-        try { size_t pos = 0; (void)std::stoll(s, &pos, 0); cleanInt = (pos == s.size()); } catch (...) {}
-        if (!cleanInt) {
-            try {
-                size_t pos = 0;
-                double dv = std::stod(s, &pos);
-                if (pos == s.size()) {
-                    char nb[40];
-                    std::snprintf(nb, sizeof(nb), "%.0f", Radar::ReduceRounded(dv, roundMode));
-                    s = nb;
-                }
-            } catch (...) {}
-        }
-    }
-
-    try {
-        switch (dt) {
-            case Radar::DataType::Int8: {
-                long long v = std::stoll(s, nullptr, 0);
-                if (v < INT8_MIN || v > INT8_MAX) return false;
-                int8_t t = static_cast<int8_t>(v);
-                std::memcpy(out, &t, 1);
-                return true;
-            }
-            case Radar::DataType::Int16: {
-                long long v = std::stoll(s, nullptr, 0);
-                if (v < INT16_MIN || v > INT16_MAX) return false;
-                int16_t t = static_cast<int16_t>(v);
-                std::memcpy(out, &t, 2);
-                return true;
-            }
-            case Radar::DataType::Int32: {
-                long long v = std::stoll(s, nullptr, 0);
-                if (v < INT32_MIN || v > INT32_MAX) return false;
-                int32_t t = static_cast<int32_t>(v);
-                std::memcpy(out, &t, 4);
-                return true;
-            }
-            case Radar::DataType::Int64: {
-                long long v = std::stoll(s, nullptr, 0);
-                int64_t t = static_cast<int64_t>(v);
-                std::memcpy(out, &t, 8);
-                return true;
-            }
-            case Radar::DataType::UInt8: {
-                unsigned long long v = std::stoull(s, nullptr, isHexPrefix(s) ? 16 : 0);
-                if (v > UINT8_MAX) return false;
-                uint8_t t = static_cast<uint8_t>(v);
-                std::memcpy(out, &t, 1);
-                return true;
-            }
-            case Radar::DataType::UInt16: {
-                unsigned long long v = std::stoull(s, nullptr, isHexPrefix(s) ? 16 : 0);
-                if (v > UINT16_MAX) return false;
-                uint16_t t = static_cast<uint16_t>(v);
-                std::memcpy(out, &t, 2);
-                return true;
-            }
-            case Radar::DataType::UInt32: {
-                unsigned long long v = std::stoull(s, nullptr, isHexPrefix(s) ? 16 : 0);
-                if (v > UINT32_MAX) return false;
-                uint32_t t = static_cast<uint32_t>(v);
-                std::memcpy(out, &t, 4);
-                return true;
-            }
-            case Radar::DataType::UInt64: {
-                unsigned long long v = std::stoull(s, nullptr, isHexPrefix(s) ? 16 : 0);
-                uint64_t t = static_cast<uint64_t>(v);
-                std::memcpy(out, &t, 8);
-                return true;
-            }
-            case Radar::DataType::Float: {
-                float t = std::stof(s);
-                std::memcpy(out, &t, 4);
-                return true;
-            }
-            case Radar::DataType::Double: {
-                double t = std::stod(s);
-                std::memcpy(out, &t, 8);
-                return true;
-            }
-            case Radar::DataType::Bool: {
-                // Accept: true / false / 1 / 0 (case insensitive)
-                std::string lower = s;
-                for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                if (lower == "true"  || lower == "1") { out[0] = 1; return true; }
-                if (lower == "false" || lower == "0") { out[0] = 0; return true; }
-                return false;
-            }
-            // String types pass through targetString separately; the
-            // byte path is unused. Vector types use ParseVectorBytes
-            // into a 12-byte buffer. Fall through to false so a caller
-            // that forgets to dispatch fails loudly.
-            case Radar::DataType::FString:
-            case Radar::DataType::FName:
-            case Radar::DataType::FText:
-            case Radar::DataType::FVector:
-            case Radar::DataType::FRotator:
-            case Radar::DataType::FTransform:
-            // Multi-numeric meta types are parsed via BuildNumericTargets,
-            // not this single-width helper. Fail loudly if misrouted.
-            case Radar::DataType::NumericNoByte:
-            case Radar::DataType::NumericAll:
-                return false;
-        }
-    } catch (...) {
-        return false;
-    }
-    return false;
+    const size_t from = raw.find_first_not_of(" \t\r\n\f\v");   // the UI's box can ship a trailing newline
+    std::string word = from == std::string::npos ? std::string()
+                                                 : raw.substr(from, raw.find_last_not_of(" \t\r\n\f\v") - from + 1);
+    for (char& c : word) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (word == "true" || word == "1") { out[0] = 1; return true; }
+    return word == "false" || word == "0";
 }
 
 // Top-N cap for the class-noise histogram on the wire (begin/refine responses).
@@ -523,16 +404,23 @@ bool Fern::Start() {
     // Without this, re-enabling the CE script in the same game process leaves
     // g_shutdown set, so every long-running op (value scan, instance find,
     // snapshot capture, SDK dump) aborts on its first Tot::Requested() poll.
-    Tot::ResetShutdown();
-    Tot::ResetPerCommand();
-
     {
         std::lock_guard<std::mutex> lock(m_connMutex);
+        // Whatever the last stop gave up on leaves with its command: this server never lists it, so it must not serve it,
+        // and the flags cleared below were what asked that command to end.
+        for (const auto& c : m_conns) {
+            c->cancel.store(true, std::memory_order_relaxed);
+            c->retired.store(true);
+            c->io.Stop();
+        }
         m_conns.clear();
-        m_listenPipe = INVALID_HANDLE_VALUE;
         m_clientConnected = false;
     }
 
+    Tot::ResetShutdown();
+    Tot::ResetPerCommand();
+
+    m_serverIo.Reset();
     m_running = true;
     m_acceptThread = std::thread(&Fern::AcceptLoop, this);
     m_monitorThread = std::thread(&Fern::MonitorLoop, this);
@@ -612,83 +500,23 @@ void Fern::Stop(bool graceful) {
     // a long scan finishes). Sticky — never auto-cleared.
     Tot::RequestShutdown();
 
-    // Unblock everyone (multi-connection teardown). CancelIoEx every live
-    // connection so a thread blocked in ReadFile/WriteFile returns
-    // ERROR_OPERATION_ABORTED and runs its OWN cleanup (each connection handle is
-    // closed by its owning thread — no cross-thread close race). A thread inside
-    // DispatchCommand exits via the m_running loop check after it returns;
+    // End every connection's I/O, the one it is in and any it would start: its own thread then cleans up and closes its
+    // handle, with no close from here to race. A thread inside DispatchCommand leaves when it returns, and
     // Tot::RequestShutdown above makes a long scan bail first.
-    //
-    // The listen instance is NOT closed here, and that is the whole point. It is a
-    // SYNCHRONOUS handle (AcceptLoop's CreateNamedPipeW passes no
-    // FILE_FLAG_OVERLAPPED), so closing it does not abort the accept thread's parked
-    // ConnectNamedPipe — it BLOCKS until that call completes, i.e. until somebody
-    // connects. Under m_connMutex, which every connection thread needs to unregister
-    // itself, that would wedge the teardown "until a client shows up".
-    // Cancel every live connection's I/O. MUST be called with m_connMutex held:
-    // a connection thread erases itself from m_conns (under this lock) BEFORE it
-    // calls CloseConnOnce, so anything still in the registry has an open handle.
-    //
-    // Returns how many cancels the kernel ACCEPTED. The rest came back
-    // ERROR_NOT_FOUND — "no I/O was pending on this handle right now" — which is
-    // the reading that matters: the thread was between two ReadFile calls (this
-    // server reads a byte at a time, so a 40-byte command is 40 chances to be in
-    // the gap) and will issue a FRESH read that this one-shot cancel can never
-    // reach. That is why the cancel is re-asserted in the drain loop below rather
-    // than fired once and trusted.
-    auto cancelLiveConns = [this](int& accepted, int& notFound) {
-        accepted = notFound = 0;
-        for (auto& c : m_conns) {
-            if (!c || c->pipe == INVALID_HANDLE_VALUE ||
-                c->closed.load(std::memory_order_relaxed))
-                continue;
-            if (CancelIoEx(c->pipe, nullptr)) ++accepted;
-            else                              ++notFound;
-            // AND the synchronous one, which is the case that actually occurs here.
-            // CancelIoEx is kept because it is correct for anything genuinely async and
-            // costs nothing when there is nothing to find; CancelSynchronousIo is what
-            // frees a thread sitting in a blocking ReadFile on a non-overlapped handle.
-            if (HANDLE th = c->servingThread.load(std::memory_order_acquire))
-                CancelSynchronousIo(th);
-        }
-    };
-
-    bool listenerParked;
-    int cancelAccepted = 0, cancelNotFound = 0;
     {
         std::lock_guard<std::mutex> lock(m_connMutex);
-        listenerParked = (m_listenPipe != INVALID_HANDLE_VALUE);
-        cancelLiveConns(cancelAccepted, cancelNotFound);
-    }
-    // One line per Stop — cold. A drain timeout can say the threads were "idle in
-    // ReadFile (the I/O cancel should have freed it)"; this line says whether the
-    // cancel had anything to free. Those are different bugs.
-    if (cancelAccepted || cancelNotFound) {
-        LOG_INFO("PipeServer: Stop cancel issued: %d accepted, %d had nothing pending",
-                 cancelAccepted, cancelNotFound);
+        for (auto& c : m_conns) c->io.Stop();
     }
 
-    // Wake the accept thread by COMPLETING its ConnectNamedPipe instead of closing
-    // its handle: connect to our own pipe and immediately drop it. m_running is
-    // already false, so AcceptLoop takes its !m_running branch, closes its OWN
-    // handle and breaks. Nulling m_listenPipe here instead would make AcceptLoop's
-    // `if (m_listenPipe == pipe)` guard fail and leave the instance closed by no one.
-    //
-    // Outside the lock on purpose: the connect can block briefly, and AcceptLoop
-    // needs m_connMutex to finish. Gated on listenerParked so we do not poke a server
-    // that is not ours: the name is this process's, but a second copy of the DLL in
-    // this process can serve it too, and would see a phantom connect.
-    if (listenerParked) {
-        HANDLE poke = CreateFileW(Voll::OwnPipeName().c_str(), GENERIC_READ, 0, nullptr,
-                                  OPEN_EXISTING, 0, nullptr);
-        if (poke != INVALID_HANDLE_VALUE) {
-            CloseHandle(poke);
-        } else {
-            // ERROR_FILE_NOT_FOUND: the instance is already gone. ERROR_PIPE_BUSY:
-            // every instance is taken, so nothing is parked in ConnectNamedPipe.
-            // Both mean there is nothing to wake — not a failure.
-            LOG_INFO("PipeServer: Stop wake-poke found no parked listener (err=%lu)", GetLastError());
-        }
+    // The accept thread, wherever it is: waiting for a client, about to, or making the next instance. Not a connect to
+    // our own name: a client is handed the oldest listening instance, which can be a second copy's, and one sent before
+    // the thread listens wakes nobody. Joined before the drain below, so no connection is added behind it.
+    m_serverIo.Stop();
+    if (m_acceptThread.joinable()) m_acceptThread.join();
+    {
+        // One it registered after the pass above.
+        std::lock_guard<std::mutex> lock(m_connMutex);
+        for (auto& c : m_conns) c->io.Stop();
     }
 
     LOG_INFO("PipeServer: Stop cancels+wake done (%lld ms)", elapsedMs());
@@ -716,28 +544,10 @@ void Fern::Stop(bool graceful) {
     bool drained;
     size_t connsLeft;
     size_t tearingLeft = 0;
-    int reasserts = 0;
     {
         std::unique_lock<std::mutex> lock(m_connMutex);
-        // Slice the 5 s budget and RE-ASSERT the cancel each slice instead of
-        // waiting on one shot fired before the wait began. A thread parked in
-        // ReadFile that the first cancel missed (it was between reads) is
-        // otherwise unreachable for the whole budget.
-        // Same write-on-drift shape as the re-assert workers: assert the state you
-        // want repeatedly rather than assuming one assertion landed.
-        //
-        // Cheap: each slice is one CancelIoEx per surviving connection, and the
-        // loop only runs while connections survive — the common case exits on the
-        // first wait with zero re-asserts.
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        for (;;) {
-            drained = m_connCv.wait_for(lock, std::chrono::milliseconds(Grimoire::PIPE_STOP_CANCEL_REASSERT_MS),
-                                        [this] { return m_conns.empty() && m_tearingDown == 0; });
-            if (drained || std::chrono::steady_clock::now() >= deadline) break;
-            int acc = 0, nf = 0;
-            cancelLiveConns(acc, nf);   // safe: lock is held again after wait_for returns
-            ++reasserts;
-        }
+        drained = m_connCv.wait_for(lock, std::chrono::seconds(5),
+                                    [this] { return m_conns.empty() && m_tearingDown == 0; });
         connsLeft = m_conns.size();
         tearingLeft = m_tearingDown;
         if (!drained && tearingLeft != 0)
@@ -745,7 +555,7 @@ void Fern::Stop(bool graceful) {
                      "(See-through, a recording -- possibly waiting on the game thread)", tearingLeft);
         // Name the stragglers while we still hold the registry lock. Without this the
         // timeout says only "N left", which is not enough to act on: the log could not
-        // say whether the threads are parked in ReadFile (the cancel missed them) or
+        // say whether the threads are parked in ReadFile (the stop missed them) or
         // stuck inside a command (the cancel cannot help until it returns). Those need
         // opposite fixes.
         if (!drained) {
@@ -771,25 +581,17 @@ void Fern::Stop(bool graceful) {
     // Distinguish "satisfied" from "timed out" explicitly: a 5 s stall elsewhere
     // and a 5 s expiry of THIS wait produce identical wall-clock, and they cannot be
     // told apart from the outside.
-    // The re-assert count is the ONLY externally visible difference between "the
-    // first cancel worked" and "the first cancel missed and a later one caught it".
-    // Both print `satisfied`; without the count the re-assert could not be told from
-    // it never having been needed.
-    LOG_INFO("PipeServer: Stop conn drain %s, %zu left, %zu still tearing down (%lld ms, %d cancel re-assert%s)",
-             drained ? "satisfied" : "TIMEOUT", connsLeft, tearingLeft, elapsedMs(),
-             reasserts, reasserts == 1 ? "" : "s");
+    LOG_INFO("PipeServer: Stop conn drain %s, %zu left, %zu still tearing down (%lld ms)",
+             drained ? "satisfied" : "TIMEOUT", connsLeft, tearingLeft, elapsedMs());
 
-    if (m_acceptThread.joinable()) {
-        m_acceptThread.join();
-    }
-    LOG_INFO("PipeServer: Stop accept join done (%lld ms)", elapsedMs());
     if (m_monitorThread.joinable()) {
         m_monitorThread.join();
     }
     LOG_INFO("PipeServer: Stop monitor join done (%lld ms)", elapsedMs());
     DropOwedCameraRelease();   // [DBGCAM-RELEASE-STALLED] nothing owed crosses a stop
 
-    // No handler thread is running now — free every remaining value-scan session.
+    // No handler thread is running now, but for one the drain gave up on, whose sessions go here too: the resets below
+    // take the locks it does.
     Radar::SessionManager::Instance().DropAll();
     Radar::GroupSessionManager::Instance().DropAll();
     {
@@ -1148,8 +950,7 @@ void Fern::MonitorLoop() {
   Routine::RunThreadGuarded("PipeServer: MonitorLoop", [&] {
     bool warnedOwedRelease = false;   // one WARN per session, not one per tick
     while (m_running.load()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        if (!m_running.load()) break;
+        if (m_serverIo.Wait(200) || !m_running.load()) break;
 
         // [DBGCAM-RELEASE-STALLED] A no-op unless an AI's camera release is owed. A throw from its reads or its OFF
         // costs one tick, not the disconnect detection below; the record stays set and is tried again.
@@ -1293,12 +1094,12 @@ void Fern::AcceptLoop() {
     // name (Voll::ClassifyFirstInstance). Accept-thread-local, like the latch above.
     bool firstInstance = true;
     bool foreignLogged = false;
-    while (m_running.load()) {
+    // One instance made, waited on and handed over. False: the server stops.
+    auto acceptOne = [&]() -> bool {
         // Create a new pipe instance (multi-instance: up to kMaxPipeInstances
         // concurrent clients, so the UI's interactive + bulk lanes can connect
-        // at once). Synchronous handle (no FILE_FLAG_OVERLAPPED) — safe here
-        // because each connection is served by exactly ONE thread doing serial
-        // read→dispatch→write on its own handle (no same-handle deadlock).
+        // at once). Overlapped so that a stop can end a wait on it (Routine::StoppableIo); each connection is
+        // still served by exactly ONE thread doing serial read→dispatch→write on its own handle.
         // PIPE_REJECT_REMOTE_CLIENTS: without it, anyone holding this user's (or an admin's)
         // credentials on ANOTHER machine opens \\host\pipe\UE5DumpBfx_<pid> over SMB and drives a
         // DLL that writes game memory and invokes UFunctions. A local client is never refused
@@ -1306,7 +1107,7 @@ void Fern::AcceptLoop() {
         // DACL: for an elevated game that would let a non-elevated process in. [PIPE-REJECT-REMOTE]
         HANDLE pipe = CreateNamedPipeW(
             Voll::OwnPipeName().c_str(),
-            PIPE_ACCESS_DUPLEX,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             kMaxPipeInstances,
             Grimoire::PIPE_BUF_SIZE,
@@ -1339,9 +1140,15 @@ void Fern::AcceptLoop() {
                 default:
                     break;  // None: already at capacity and announced — stay quiet
             }
-            std::this_thread::sleep_for(std::chrono::seconds(1));
-            continue;
+            m_serverIo.Wait(1000);
+            return true;
         }
+        // Closed on every way out until a connection takes it: an instance left open is one a client can reach and
+        // nobody answers.
+        struct Instance {
+            HANDLE h;
+            ~Instance() { if (h != INVALID_HANDLE_VALUE) CloseHandle(h); }
+        } instance{pipe};
 
         // [PIPE-PER-PROCESS-2026-11-06] Who else serves this process's name? The startup probe defers to a server it
         // can see; this catches two copies of the DLL probing in the same moment, and a name another process created.
@@ -1360,9 +1167,9 @@ void Fern::AcceptLoop() {
                                   static_cast<unsigned long>(creator), name.c_str());
                         foreignLogged = true;
                     }
-                    CloseHandle(pipe);
-                    std::this_thread::sleep_for(std::chrono::seconds(1));
-                    continue;
+                    CloseHandle(std::exchange(instance.h, INVALID_HANDLE_VALUE));   // before the wait: it would keep the name in use
+                    m_serverIo.Wait(1000);
+                    return true;
                 case Voll::FirstInstance::SharedInProcess:
                     LOG_WARN("PipeServer: %s already had instances in this process when this server started: a second "
                              "copy of UE5Dumper serves it, or this server's connections from before a restart are "
@@ -1396,27 +1203,21 @@ void Fern::AcceptLoop() {
                      Utf8Helpers::EncodeUtf16(Voll::OwnPipeName().c_str(), Voll::OwnPipeName().size()).c_str());
         }
 
-        {
-            std::lock_guard<std::mutex> lock(m_connMutex);
-            m_listenPipe = pipe;
-        }
         LOG_INFO("PipeServer: Waiting for client connection...");
 
         // Wait for a client to connect on this instance.
-        BOOL connected = ConnectNamedPipe(pipe, nullptr);
-        if (!connected && GetLastError() != ERROR_PIPE_CONNECTED) {
-            // Stop() closed m_listenPipe to unblock us, or a real error.
-            std::lock_guard<std::mutex> lock(m_connMutex);
-            if (m_listenPipe == pipe) { CloseHandle(pipe); m_listenPipe = INVALID_HANDLE_VALUE; }
-            if (!m_running.load()) break;
-            LOG_ERROR("PipeServer: ConnectNamedPipe failed (err=%lu)", GetLastError());
-            continue;
+        DWORD none = 0;
+        const bool connected = m_serverIo.Run(pipe, none, [&](OVERLAPPED* ov) { return ConnectNamedPipe(pipe, ov); });
+        const DWORD connectErr = connected ? ERROR_SUCCESS : GetLastError();
+        if (!m_running.load()) return false;   // Stop cancelled the wait, or a client came as it stopped
+        if (!connected && connectErr == ERROR_NO_DATA) {
+            LOG_INFO("PipeServer: a client left before it was served");
+            return true;
         }
-
-        if (!m_running.load()) {
-            std::lock_guard<std::mutex> lock(m_connMutex);
-            if (m_listenPipe == pipe) { CloseHandle(pipe); m_listenPipe = INVALID_HANDLE_VALUE; }
-            break;
+        if (!connected && connectErr != ERROR_PIPE_CONNECTED) {
+            LOG_ERROR("PipeServer: ConnectNamedPipe failed (err=%lu)", connectErr);
+            m_serverIo.Wait(1000);   // whatever it is, it is likely to fail again at once
+            return true;
         }
 
         // Hand this connected instance to a Connection served on its own thread.
@@ -1430,12 +1231,9 @@ void Fern::AcceptLoop() {
             conn->clientExe = ClientExeName(conn->clientPid);
             conn->connectedMs = SteadyNowMs();
         }
-        bool firstConn;
         size_t connCount;
         {
             std::lock_guard<std::mutex> lock(m_connMutex);
-            m_listenPipe = INVALID_HANDLE_VALUE;   // consumed by this connection
-            firstConn = m_conns.empty();
             // Assign the id HERE, under the lock — never on the connection thread,
             // or two accepts race to the same value.
             conn->seq = ++m_connSeq;
@@ -1443,23 +1241,37 @@ void Fern::AcceptLoop() {
             m_conns.push_back(conn);
             connCount = m_conns.size();
             m_clientConnected = true;
+            // On every connect, not only into an empty registry: a lane that dropped while its sibling stays connected
+            // would leave the latch set for the life of the process.
             ReevaluatePerCommandCancel();
         }
-        // Not `if (firstConn) Tot::ResetPerCommand();` — clearing only when a session
-        // connects into an EMPTY registry. ReevaluatePerCommandCancel above covers that
-        // case (an empty registry trivially has no live owner) plus the one it cannot —
-        // a lane dropping while its sibling stays connected, the ordinary shape with two
-        // lanes, which would leave the latch set for the life of the process.
-        (void)firstConn;
+        // Registered with no thread to serve it, the connection would stay for the life of the process.
+        struct Unserved {
+            Fern& f;
+            const std::shared_ptr<Connection>& conn;
+            bool served = false;
+            ~Unserved() {
+                if (served) return;
+                std::lock_guard<std::mutex> lock(f.m_connMutex);
+                f.m_conns.erase(std::remove(f.m_conns.begin(), f.m_conns.end(), conn), f.m_conns.end());
+                f.m_clientConnected = !f.m_conns.empty();
+            }
+        } unserved{*this, conn};
 
         LOG_INFO("PipeServer: Client connected (conns=%zu)", connCount);
-        // Guarded: a throw from ReadLine / the JSON pre-parse / WriteLine, outside
-        // DispatchCommand's own handler, would escape a DETACHED thread —
-        // std::terminate, i.e. the game dies.
         std::thread([this, conn]() {
             Routine::RunThreadGuarded("PipeServer: connection",
                                       [&] { HandleConnection(conn); });
         }).detach();
+        unserved.served = true;
+        instance.h = INVALID_HANDLE_VALUE;   // the connection's own from here
+        return true;
+    };
+    bool more = true;
+    while (more && m_running.load()) {
+        // A throw (memory running out, no thread to be had) costs one client its connection, not the game its server.
+        if (!Routine::RunThreadGuarded("PipeServer: accept", [&] { more = acceptOne(); }))
+            m_serverIo.Wait(1000);
     }
     LOG_INFO("PipeServer: AcceptLoop exiting");
   });
@@ -1496,31 +1308,32 @@ void Fern::SetPhase(Connection& conn, Connection::Phase p) {
         std::memory_order_relaxed);
 }
 
-std::string Fern::ReadLine(HANDLE pipe) {
-    std::string line;
+Fern::ReadResult Fern::ReadLine(Connection& conn, std::string& line) {
+    line.clear();
+    std::string tail;       // the end of a request over the limit, which may name its id
+    bool tooLong = false;
     char ch;
     DWORD bytesRead;
-
-    while (m_running.load()) {
-        if (!ReadFile(pipe, &ch, 1, &bytesRead, nullptr) || bytesRead == 0) {
-            return ""; // Disconnected or error
-        }
+    const auto readOne = [&](OVERLAPPED* ov) { return ReadFile(conn.pipe, &ch, 1, nullptr, ov); };
+    while (Serving(conn)) {
+        if (!conn.io.Run(conn.pipe, bytesRead, readOne) || bytesRead == 0)
+            return ReadResult::Ended;   // disconnected, or cancelled
         if (ch == '\n') {
-            // Strip trailing \r if present
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
+            if (tooLong) {
+                line = std::to_string(Voll::RequestIdOfCut(line, tail));
+                return ReadResult::TooLong;
             }
-            return line;
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.empty()) continue;   // an empty line asks for nothing
+            return ReadResult::Line;
         }
-        line += ch;
-
-        // Safety: don't let a line grow unbounded
-        if (line.size() > Grimoire::PIPE_BUF_SIZE) {
-            Sein::Warn("PIPE:cmd", "PipeServer: Line too long, dropping");
-            return "";
-        }
+        if (!tooLong && line.size() < Grimoire::PIPE_BUF_SIZE) { line += ch; continue; }
+        // Over the limit: what is left is read and thrown away, so the next request starts where a request starts.
+        tooLong = true;
+        if (tail.size() >= 2 * kCutTailBytes) tail.erase(0, kCutTailBytes);
+        tail += ch;
     }
-    return "";
+    return ReadResult::Ended;
 }
 
 bool Fern::WriteLine(Connection& conn, const std::string& line) {
@@ -1545,22 +1358,21 @@ bool Fern::WriteLine(Connection& conn, const std::string& line) {
     // nothing can come between a payload and its '\n'.
     //
     // Short writes are treated as failures, so a truncated response never looks like a
-    // success. A blocking byte-mode pipe writes everything or errors, so this only fires
+    // success. A byte-mode pipe writes everything or errors, so this only fires
     // on a genuinely broken connection — which the caller already tears down.
-    DWORD written = 0;
-    if (!line.empty()) {
-        if (!WriteFile(conn.pipe, line.data(), static_cast<DWORD>(line.size()), &written, nullptr)
-            || written != static_cast<DWORD>(line.size()))
-            return false;
-    }
-    static const char kNewline = '\n';
-    return WriteFile(conn.pipe, &kNewline, 1, &written, nullptr) != 0 && written == 1;
+    const auto writeAll = [&](const char* data, DWORD size) {
+        DWORD written = 0;
+        return conn.io.Run(conn.pipe, written, [&](OVERLAPPED* ov) { return WriteFile(conn.pipe, data, size, nullptr, ov); })
+            && written == size;
+    };
+    if (!line.empty() && !writeAll(line.data(), static_cast<DWORD>(line.size()))) return false;
+    return writeAll("\n", 1);
 }
 
 // Close a connection's handle exactly once. Called by the connection's OWN
 // thread in HandleConnection cleanup (after its watches are stopped), so the
 // writeMutex here is uncontended; it still guards against a stray in-flight
-// write. Stop() never closes connection handles — it CancelIoEx's them and lets
+// write. Stop() never closes connection handles — it ends their I/O and lets
 // each owning thread close its own.
 void Fern::CloseConnOnce(Connection& conn) {
     if (conn.closed.exchange(true)) return;
@@ -1579,33 +1391,7 @@ extern std::atomic<bool> g_initInProgress;
 extern std::atomic<uint32_t> g_initRun;
 static Voll::DuringInitNotes s_duringInit;
 
-void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
-    // Bind THIS thread to THIS connection's cancel flag for the whole handler, teardown
-    // included. Safe by ownership: `conn` is a by-value shared_ptr (the accept thread
-    // passes it that way at Fern.cpp `Fern::AcceptLoop`), so &conn->cancel cannot dangle while bound.
-    // From here on Tot::Requested() on this thread answers for this connection ALONE --
-    // a foreign client's death does not truncate this one's scans.
-    Tot::ConnectionCancelScope cancelScope(&conn->cancel);
-
-    HANDLE pipe = conn->pipe;
-
-    // Publish a real handle to THIS thread so Stop can cancel the synchronous ReadFile
-    // it will spend almost all its life parked in. GetCurrentThread() is a pseudo-handle
-    // that always means "the calling thread", so it is useless to anyone else -- it has
-    // to be duplicated into a genuine one. Closed in the cleanup below.
-    {
-        HANDLE dup = nullptr;
-        if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(),
-                            GetCurrentProcess(), &dup,
-                            THREAD_TERMINATE, FALSE, DUPLICATE_SAME_ACCESS)) {
-            conn->servingThread.store(dup, std::memory_order_release);
-        } else {
-            Sein::Warn("PIPE:cmd", "PipeServer: could not duplicate serving-thread handle "
-                       "(err=%lu) — this connection cannot be woken out of ReadFile on Stop",
-                       GetLastError());
-        }
-    }
-
+void Fern::ServeRequests(const std::shared_ptr<Connection>& conn) {
     // Batch-suppress repetitive command logging (e.g. 244 x get_object_list)
     std::string lastCmd;
     int repeatCount = 0;
@@ -1618,10 +1404,19 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
         lastCmd.clear();
     };
 
-    while (m_running.load()) {
+    std::string line;
+    while (Serving(*conn)) {
         SetPhase(*conn, Connection::Phase::Reading);
-        std::string line = ReadLine(pipe);
-        if (line.empty()) { flushRepeat(); break; } // Disconnected / I/O cancelled
+        const ReadResult read = ReadLine(*conn, line);
+        if (read == ReadResult::Ended) { flushRepeat(); break; }
+        if (read == ReadResult::TooLong) {
+            Sein::Warn("PIPE:cmd", "PipeServer: a request over %lu bytes was refused", Grimoire::PIPE_BUF_SIZE);
+            SetPhase(*conn, Connection::Phase::Writing);
+            if (!WriteLine(*conn, Renge::MakeError(std::stoi(line), "Request too long (at most "
+                                                   + std::to_string(Grimoire::PIPE_BUF_SIZE) + " bytes)").dump()))
+                break;
+            continue;
+        }
 
         // The command's name, for the repeat-suppressed log, the diagnostics and pipe_clients. Whatever the client's JSON
         // spacing (Voll::ExtractCmdName).
@@ -1690,6 +1485,19 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
             }
         }
     }
+}
+
+void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
+    // Bind THIS thread to THIS connection's cancel flag for the whole handler, teardown
+    // included. Safe by ownership: `conn` is a by-value shared_ptr (the accept thread
+    // passes it that way at Fern.cpp `Fern::AcceptLoop`), so &conn->cancel cannot dangle while bound.
+    // From here on Tot::Requested() on this thread answers for this connection ALONE --
+    // a foreign client's death does not truncate this one's scans.
+    Tot::ConnectionCancelScope cancelScope(&conn->cancel);
+
+    // Guarded here, not only around the thread: whatever ends the requests, the cleanup below runs. Without it the
+    // connection would stay registered, its pipe open and what its client holds on.
+    Routine::RunThreadGuarded("PipeServer: requests", [&] { ServeRequests(conn); });
     conn->inFlight.store(false, std::memory_order_relaxed);
 
     // Connection cleanup. Stop THIS connection's watches first (their threads
@@ -1719,12 +1527,6 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
     }
 
     CloseConnOnce(*conn);
-
-    // Release the duplicated thread handle. Exchange first so Stop, which reads it
-    // under m_connMutex, can never see a handle this thread has already closed --
-    // and by here we are past the erase from m_conns, so Stop cannot be iterating us.
-    if (HANDLE th = conn->servingThread.exchange(nullptr, std::memory_order_acq_rel))
-        CloseHandle(th);
 
     // This connection's scan sessions go with it: no other connection can reach them (Radar's owner). Whoever stays
     // connected keeps theirs. [PIPE-PER-PROCESS-2026-11-06]
@@ -1774,6 +1576,16 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
 // so a key added to only one would show defaults instead of the real values until
 // a manual re-fetch.
 // ============================================================
+// How the dumper came into the game, from its own module's file name in lower case.
+// [W1-WINMM-LOADMODE] Every proxy we ship (Methode.cpp's kProxyDllNames; InvokeScriptTests pins the symmetry): one
+// missing here reads "loaded:<name>" and never earns a confirmed-proxy record.
+static std::string LoadModeOf(const std::string& selfName) {
+    if (selfName == "version.dll" || selfName == "dinput8.dll" || selfName == "dxgi.dll" || selfName == "winmm.dll")
+        return "proxy:" + selfName;
+    if (selfName == "ue5dumper.dll") return "injected";
+    return selfName.empty() ? "unknown" : "loaded:" + selfName;
+}
+
 static void FillPointerSnapshot(json& data) {
     extern uintptr_t   g_cachedGObjects;
     extern uintptr_t   g_cachedGNames;
@@ -1933,19 +1745,7 @@ static void FillPointerSnapshot(json& data) {
             for (wchar_t& wc : selfFile) wc = static_cast<wchar_t>(towlower(wc));
             selfName = Utf8Helpers::EncodeUtf16(selfFile.c_str(), selfFile.size());
         }
-        std::string loadMode;
-        // [W1-WINMM-LOADMODE] Every proxy we ship (Methode.cpp's kProxyDllNames; InvokeScriptTests pins the
-        // symmetry): one missing here reads "loaded:<name>" and never earns a confirmed-proxy record.
-        if (selfName == "version.dll" || selfName == "dinput8.dll" || selfName == "dxgi.dll"
-            || selfName == "winmm.dll")
-            loadMode = "proxy:" + selfName;
-        else if (selfName == "ue5dumper.dll")
-            loadMode = "injected";
-        else if (!selfName.empty())
-            loadMode = "loaded:" + selfName;
-        else
-            loadMode = "unknown";
-        data["load_mode"] = loadMode;
+        data["load_mode"] = LoadModeOf(selfName);
     }
 
     // Per-launch session token: the game process's creation time (FILETIME,
@@ -1994,6 +1794,13 @@ static json RelatedStopsJson(const Aura::RelatedObjectsStats& stops) {
 
 static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
     json fj;
+    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] A row for each of a fixed array's values. In a lean reply too: an export writes them.
+    if (fv.fixedCount > 1) {
+        fj["fixed_count"] = fv.fixedCount;
+        json values = json::array();
+        for (const auto& e : fv.fixedElements) values.push_back(SerializeField(e, lean));
+        fj["fixed_elements"] = std::move(values);
+    }
     fj["name"]   = fv.name;
     fj["type"]   = fv.typeName;
     fj["offset"] = fv.offset;
@@ -2563,6 +2370,20 @@ Ubel::SnapDecodeCtx LiveSnapDecodeCtx() {
     return c;
 }
 
+// A request asked for something its own words rule out; the text is the reply's.
+struct BadRequest : std::runtime_error { using std::runtime_error::runtime_error; };
+
+// The whole number under `key`, or `def` without one. json::value cuts a number to the type it is read as, so 2^32
+// would be slot 0: one that is not a whole number, or does not fit, is refused by name instead.
+int32_t IntOf(const json& j, const char* key, int32_t def) {
+    const auto it = j.find(key);
+    if (it == j.end() || !it->is_number()) return j.value(key, def);   // of another kind: json's own refusal
+    const double d = it->get<double>();   // exact for every int32, and far outside for what does not fit
+    if (d < INT32_MIN || d > INT32_MAX || d != std::floor(d))
+        throw BadRequest(std::string(key) + ": " + it->dump() + " is not a whole number that fits in 32 bits");
+    return static_cast<int32_t>(d);
+}
+
 constexpr size_t kSnapPageBytes = 1u << 20;   // a reply line stays small enough to pool no buffers
 
 }  // namespace
@@ -2585,7 +2406,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
     std::string cmd;
 
     try {
-        id  = request.value("id", 0);
+        id  = IntOf(request, "id", 0);
         cmd = request.value("cmd", "");
         // [PIPE-PER-PROCESS-2026-11-06] A request a client marks "background" (the MCP server marks every
         // one) walks GObjects on at most half of the free worker budget, so the user's own walk in the UI is never
@@ -2624,12 +2445,18 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             const std::vector<std::string>& holds;
             uint64_t caller;
             bool invoke;   // an invoke_function of the debug camera's own functions (Voll::HoldsChangedBy)
+            std::vector<bool> before;   // what was on when the command came; one that cannot be read counts as on
+            int  throwing = std::uncaught_exceptions();
             ~HoldRecorder() {
-                for (const auto& h : holds) {
+                for (size_t i = 0; i < holds.size(); ++i) {
+                    const std::string& h = holds[i];
                     try {
                         uint64_t sender = 0;
                         uint64_t joinedBy = 0;
                         if (HoldActive(h)) {
+                            // A command that threw -- a value of the wrong kind, before it changed anything -- takes
+                            // nothing from the holder, nor what was on and nobody's: the user's, turned on in the game.
+                            if (std::uncaught_exceptions() > throwing && before[i]) continue;
                             // [D2-3-INVOKE] The camera came on by this command's toggle, which a foreground client
                             // joined while it was pending: the joiner was told it was its own, so it holds it. Only
                             // set_debug_camera's toggles carry a join: an invoke sends none, and consuming one left
@@ -2652,7 +2479,20 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     }
                 }
             }
-        } holdRecorder{holds, conn->ownerKey, cmd == Renge::CMD_INVOKE_FUNCTION};
+        };
+        std::vector<bool> onBefore;
+        for (const auto& h : holds) {
+            bool on = true;
+            try { on = HoldActive(h); } catch (...) {}
+            onBefore.push_back(on);
+        }
+        const HoldRecorder holdRecorder{holds, conn->ownerKey, cmd == Renge::CMD_INVOKE_FUNCTION, std::move(onBefore)};
+        // [REFUSED-FORCE-TAKES-OWNER-2026-12-22] A setter that refused left the hold as it was, so its holder stays:
+        // recorded as the caller's, the user's hold would go when that caller leaves. A failed first write
+        // (`kept`, where the setter has one) keeps the new value and tries again, so that hold is the caller's.
+        auto refusedChangesNothing = [&holds](int32_t code, int32_t kept = 0) {
+            if (code < 0 && code != kept) holds.clear();
+        };
 
         if (cmd == Renge::CMD_INIT) {
             extern uint32_t g_cachedUEVersion;
@@ -2704,7 +2544,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             extern const char* g_cachedPublisherThumbprint;
             extern char        g_cachedPeHash[17];
 
-            int     newVersion = request.value("version", 0);
+            int     newVersion = IntOf(request, "version", 0);
             bool    persist    = request.value("persist", true);
 
             // Defensive bounds, plus 0 (clear) — Grimoire::UeVersionOverrideAccepted says why.
@@ -2870,7 +2710,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         if (cmd == Renge::CMD_SET_INVOKE_TIMEOUT) {
             extern char g_cachedPeHash[17];
 
-            int  timeoutMs = request.value("timeout_ms", 0);
+            int  timeoutMs = IntOf(request, "timeout_ms", 0);
             bool persist   = request.value("persist", true);
 
             // Defensive bounds — match Stark's clamp band, but allow 0 to clear.
@@ -2921,9 +2761,10 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_GET_OBJECT_LIST) {
-            int offset = request.value("offset", 0);
-            int limit  = request.value("limit", 200);
+            int offset = IntOf(request, "offset", 0);
+            int limit  = IntOf(request, "limit", 200);
             int total  = Aura::GetCount();
+            if (offset < 0) offset = 0;
             // Opt-in per-object full path (Ubel::GetFullName). Gated behind
             // include_path so the hot Object Tree paginate stays lean — a path
             // string per object costs ~19 MB over 486K objects, so a caller asks
@@ -2934,7 +2775,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             bool includeIndex = request.value("include_index", false);
 
             json objects = json::array();
-            int end = (std::min)(offset + limit, total);
+            const int end = Grimoire::PageEnd(offset, limit, total);
 
             for (int i = offset; i < end; ++i) {
                 uintptr_t obj = Aura::GetByIndex(i);
@@ -2989,9 +2830,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_SNAPSHOT_CHUNK) {
-            int  offset   = request.value("offset", 0);
-            int  limit    = request.value("limit", 100);
-            int  arrayCap = request.value("array_cap", 256);
+            int  offset   = IntOf(request, "offset", 0);
+            int  limit    = IntOf(request, "limit", 100);
+            int  arrayCap = IntOf(request, "array_cap", 256);
             bool gameOnly = request.value("game_only", true);
             // Native-C (opt-in): also capture each object's unmanaged-hole
             // guesses as synthetic "<raw@0xNN>" fields (normalized canonical type).
@@ -3063,6 +2904,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     }
                     item["arrays"] = std::move(arrays);
                 }
+                if (o.arraysCut) item["arrays_cut"] = true;
                 objects.push_back(std::move(item));
             }
 
@@ -3075,6 +2917,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // it. Its own key, never `deadline_hit` wording -- a fault is not a timeout, and
             // one flag must not carry several causes. [W1-SNAP-FAULT]
             data["worker_faulted"] = chunk.workerFaulted;
+            data["arrays_cut"]   = chunk.arraysCut;   // objects whose containers were not read to the end
             data["serialize_ms"] = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - serT0).count();
             data["objects"]      = std::move(objects);
@@ -3116,7 +2959,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
             // The field is named "path" and clients send real UE paths; FindByName
             // alone matches only a bare FName, so every path-shaped request would fail.
-            uintptr_t obj = Aura::FindByNameOrPath(path);
+            bool cut = false;
+            uintptr_t obj = Aura::FindByNameOrPath(path, &cut);
+            if (cut) return Renge::MakeError(id, Renge::ObjectLookupCancelledText(path)).dump();
             if (!obj) return Renge::MakeError(id, "Object not found").dump();
 
             json data;
@@ -3127,7 +2972,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_SEARCH_OBJECTS) {
             std::string query = request.value("query", "");
-            int limit = request.value("limit", 200);
+            int limit = IntOf(request, "limit", 200);
             // Opt-in: hide the reflection/type layer so a global keyword search returns
             // only live gameplay instances (mirrors the Object Tree "Instances only" toggle).
             bool instancesOnly = request.value("instances_only", false);
@@ -3150,6 +2995,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["scanned"]   = rset.scanned;
             // True when the cap was hit — the UI flags "more exist; narrow, or Reload + filter".
             data["truncated"] = rset.truncated;
+            data["aborted"]   = rset.aborted;   // cut short: a match may lie past what was read
             data["objects"]   = objects;
             return Renge::MakeResponse(id, data).dump();
         }
@@ -3340,12 +3186,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             }
             std::vector<uintptr_t> addrs;
             addrs.reserve(request["addrs"].size());
-            for (const auto& a : request["addrs"]) {
-                if (a.is_string()) {
-                    auto s = a.get<std::string>();
-                    if (!s.empty()) addrs.push_back(Renge::StrToAddr(s));
-                }
-            }
+            // The reply is read by position, so an entry that is no address keeps its place as an empty class.
+            for (const auto& a : request["addrs"])
+                addrs.push_back(a.is_string() ? Renge::StrToAddr(a.get<std::string>()) : 0);
 
             auto results = Aura::WalkClassesBatch(addrs);
 
@@ -3373,8 +3216,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             for (int i = 0; i < total; ++i) {
                 if ((i & 0xFFF) == 0 && Tot::Requested()) {
                     Sein::Warn("PIPE:cmd", "list_enums: aborted (client gone / shutdown) "
-                               "-- returning %d of %d scanned, marked truncated",
-                               static_cast<int>(enums.size()), total);
+                               "-- returning %d enums from %d of %d objects, marked truncated",
+                               static_cast<int>(enums.size()), i, total);
                     truncated = true;
                     break;  // return partial result
                 }
@@ -3494,7 +3337,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_READ_MEM) {
             std::string addrStr = request.value("addr", "");
-            int size = request.value("size", 256);
+            int size = IntOf(request, "size", 256);
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
             if (size <= 0 || size > 65536) return Renge::MakeError(id, "Invalid size").dump();
 
@@ -3609,8 +3452,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             uintptr_t classAddr = 0;
             if (!classAddrStr.empty() && !Renge::TryStrToAddr(classAddrStr, classAddr))
                 return Renge::MakeError(id, "Invalid class_addr (not a hex number): " + classAddrStr).dump();
-            int32_t arrayLimit = request.value("array_limit", 64);
-            int32_t previewLimit = request.value("preview_limit", 2);
+            int32_t arrayLimit = IntOf(request, "array_limit", 64);
+            int32_t previewLimit = IntOf(request, "preview_limit", 2);
             bool fillGaps = request.value("fill_gaps", false);
             bool lean = request.value("lean", false);
 
@@ -3636,34 +3479,38 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 return Renge::MakeError(id, "Missing or non-array 'items'").dump();
             }
             // Per-batch defaults; each item may override.
-            int32_t defArrayLimit   = request.value("array_limit", 64);
-            int32_t defPreviewLimit = request.value("preview_limit", 2);
+            int32_t defArrayLimit   = IntOf(request, "array_limit", 64);
+            int32_t defPreviewLimit = IntOf(request, "preview_limit", 2);
             bool    defFillGaps     = request.value("fill_gaps", false);
             bool    defLean         = request.value("lean", false);
 
             json arr = json::array();
             bool batchTruncated = false;
             for (const auto& item : request["items"]) {
-                // A malformed element must not abort the batch — the UI's fallback
-                // replays a failed chunk as single calls, and losing the whole
-                // chunk's good entries would defeat that.
-                if (!item.is_object()) { arr.push_back(json::object()); continue; }
+                uintptr_t a = 0, ca = 0;
+                int32_t arrayLimit = defArrayLimit, previewLimit = defPreviewLimit;
+                bool fillGaps = defFillGaps, lean = defLean;
+                // What walk_instance would refuse. A malformed element must not abort the batch — the UI's fallback
+                // replays a failed chunk as single calls, and losing the whole chunk's good entries would defeat that.
+                auto readItem = [&]() -> bool {
+                    if (!item.is_object()) return false;
+                    try {
+                        const std::string as = item.value("addr", ""), cas = item.value("class_addr", "");
+                        arrayLimit   = IntOf(item, "array_limit", defArrayLimit);
+                        previewLimit = IntOf(item, "preview_limit", defPreviewLimit);
+                        fillGaps     = item.value("fill_gaps", defFillGaps);
+                        lean         = item.value("lean", defLean);
+                        return !as.empty() && Renge::TryStrToAddr(as, a) && (cas.empty() || Renge::TryStrToAddr(cas, ca));
+                    } catch (const json::exception&) {
+                        return false;
+                    } catch (const BadRequest&) {
+                        return false;
+                    }
+                };
+                if (!readItem()) { arr.push_back(json::object()); continue; }
 
-                uintptr_t a = 0;
-                std::string as = item.value("addr", "");
-                if (as.empty() || !Renge::TryStrToAddr(as, a)) {
-                    arr.push_back(json::object());
-                    continue;
-                }
-                uintptr_t ca = 0;
-                std::string cas = item.value("class_addr", "");
-                if (!cas.empty()) Renge::TryStrToAddr(cas, ca);
-
-                auto r = Ubel::WalkInstance(a, ca,
-                                            item.value("array_limit",   defArrayLimit),
-                                            item.value("preview_limit", defPreviewLimit),
-                                            item.value("fill_gaps",     defFillGaps));
-                arr.push_back(EncodeInstanceWalkToJson(r, item.value("lean", defLean)));
+                auto r = Ubel::WalkInstance(a, ca, arrayLimit, previewLimit, fillGaps);
+                arr.push_back(EncodeInstanceWalkToJson(r, lean));
 
                 // Same cooperative-cancel contract as every other bulk loop: a
                 // disconnect mid-batch returns what is done rather than walking on.
@@ -3686,13 +3533,13 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 return Renge::MakeError(id, "missing 'addr'").dump();
             uintptr_t addr = Renge::StrToAddr(addrStr);
 
-            int32_t fieldOffset = request.value("field_offset", 0);
+            int32_t fieldOffset = IntOf(request, "field_offset", 0);
             std::string innerAddrStr = request.value("inner_addr", "");
             uintptr_t innerAddr = innerAddrStr.empty() ? 0 : Renge::StrToAddr(innerAddrStr);
             std::string innerType = request.value("inner_type", "");
-            int32_t elemSize = request.value("elem_size", 0);
-            int32_t offset = request.value("offset", 0);
-            int32_t limit = request.value("limit", 64);
+            int32_t elemSize = IntOf(request, "elem_size", 0);
+            int32_t offset = IntOf(request, "offset", 0);
+            int32_t limit = IntOf(request, "limit", 64);
 
             // [W5-STRARRAY-ELEMENTS] A string inner is a 16-byte header per element, not a scalar:
             // ReadArrayElements would publish the header's bytes as the value. The Live Walker fetches
@@ -3740,29 +3587,6 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     ej["en"] = e.enumName;
                 if (e.rawIntValue != 0 || !e.enumName.empty())
                     ej["rv"] = e.rawIntValue;
-                // Pointer element fields
-                if (e.ptrAddr != 0) {
-                    ej["pa"] = Renge::AddrToStr(e.ptrAddr);
-                    ej["pn"] = e.ptrName;
-                    ej["pc"] = e.ptrClassName;
-                }
-                // Struct sub-fields
-                if (!e.structFields.empty()) {
-                    json sfs = json::array();
-                    for (const auto& sf : e.structFields) {
-                        json sfj = {{"n", sf.name}, {"t", sf.typeName},
-                                    {"o", sf.offset}, {"s", sf.size}, {"v", sf.value}};
-                        // Pointer resolution for ObjectProperty sub-fields
-                        if (sf.ptrAddr != 0) {
-                            sfj["pa"] = Renge::AddrToStr(sf.ptrAddr);
-                            sfj["pn"] = sf.ptrName;
-                            sfj["pc"] = sf.ptrClassName;
-                            sfj["pca"] = Renge::AddrToStr(sf.ptrClassAddr);
-                        }
-                        sfs.push_back(sfj);
-                    }
-                    ej["sf"] = sfs;
-                }
                 elems.push_back(ej);
             }
             data["elements"] = elems;
@@ -3776,8 +3600,10 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Allow overriding with a custom address
             std::string addrStr = request.value("addr", "");
             uintptr_t worldAddr = 0;
+            bool worldLookWhole = true;
             if (!addrStr.empty()) {
-                worldAddr = Renge::StrToAddr(addrStr);
+                if (!Renge::TryStrToAddr(addrStr, worldAddr))
+                    return Renge::MakeError(id, "Invalid addr (not a hex number): " + addrStr).dump();
             } else {
                 // g_cachedGWorld is &GWorld (address of the global pointer variable).
                 // Must dereference to get the actual UWorld* value.
@@ -3793,7 +3619,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // This handles games where the AOB pattern matched the wrong global variable.
                 if (!worldAddr) {
                     Sein::Info("PIPE:world", "GWorld pointer is null, searching GObjects for UWorld...");
-                    Aura::ForEach([&](int32_t idx, uintptr_t obj) -> bool {
+                    worldLookWhole = Aura::ForEach([&](int32_t idx, uintptr_t obj) -> bool {
                         uintptr_t cls = Ubel::GetClass(obj);
                         if (!cls) return true; // continue
                         std::string clsName = Ubel::GetName(cls);
@@ -3815,6 +3641,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 }
             }
 
+            if (!worldAddr && !worldLookWhole)
+                return Renge::MakeError(id, Renge::ObjectLookupCancelledText("the world")).dump();
             if (!worldAddr) return Renge::MakeError(id, "GWorld not found — no UWorld instance in GObjects").dump();
 
             json data;
@@ -3894,7 +3722,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["level_offset"] = persistentLevelOffset;
 
             json actors = json::array();
-            int actorLimit = request.value("limit", 200);
+            int actorLimit = (std::max)(1, IntOf(request, "limit", 200));   // below one the pass counts nothing
 
             // === The actor list is DERIVED from Outer, not read from ULevel::Actors ===
             //
@@ -3939,8 +3767,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // (GameFramework/Actor.h:4331), so a reflection lookup cannot find it:
                 // the field is not reflected, and it is a TSet, not an ArrayProperty.
                 // Same shape Edel uses for "owned components of the PC/Pawn".
+                // The pointer cap only bounds the work: components are sorted out below, and may lie behind a long list.
                 std::vector<Aura::OutgoingPtr> edges;
-                Aura::CollectOutgoingObjectPtrs(sr.addr, edges, /*cap=*/64);
+                Aura::CollectOutgoingObjectPtrs(sr.addr, edges, /*cap=*/4096);
                 json comps = json::array();
                 std::unordered_set<uintptr_t> seenComps;
                 for (const auto& e : edges) {
@@ -3983,7 +3812,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string className = request.value("class_name", "");
             std::string nameFilter = request.value("name_filter", "");
             bool exactMatch = request.value("exact_match", false);
-            int limit = request.value("limit", 500);
+            int limit = IntOf(request, "limit", 500);
             // Clamp the configurable cap: <1 would return nothing; the 50000 ceiling
             // bounds a pathological broad search to a ~6-9MB single payload (the scan
             // walks all of GObjects either way; this only bounds the returned list).
@@ -4032,6 +3861,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             data["non_null"]       = rset.nonNull;
             data["named"]          = rset.named;
             data["truncated"]      = rset.truncated;
+            data["aborted"]        = rset.aborted;   // cut short: a match may lie past what was read
             data["instances"]      = instances;
             // Class-noise picker: full-pool histogram (Top-40) + true distinct count,
             // mirroring the value-scan begin/refine responses.
@@ -4080,7 +3910,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         if (cmd == Renge::CMD_SEARCH_PROPERTIES) {
             std::string query = request.value("query", "");
             bool gameOnly = request.value("game_only", true);
-            int limit = request.value("limit", 200);
+            int limit = IntOf(request, "limit", 200);
             // Clamp the configurable cap, same ceiling and same reason as
             // CMD_FIND_INSTANCES above: <1 would return nothing, and 50000 bounds a
             // pathological broad query to one sane payload. The class walk is exhaustive
@@ -4213,7 +4043,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             }
 
             bool gameOnly = request.value("game_only", true);
-            int limit = request.value("limit", 200);
+            int limit = std::clamp(IntOf(request, "limit", 200), 1, 50000);   // per query; search_properties' own range
 
             std::vector<std::string> typeFilter;
             if (request.contains("types") && request["types"].is_array()) {
@@ -4303,7 +4133,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string valStr = request.value("value", "");
             std::string val2Str = request.value("value2", "");
             bool gameOnly = request.value("game_only", true);
-            int  maxResults = request.value("max_results", 50000);
+            int  maxResults = (std::max)(1, IntOf(request, "max_results", 50000));
             // Displayed-integer rounding mode: Float/Double values are reduced to
             // the integer the game shows before comparing; integer types only
             // consult it to coerce a fractional target/bound. Default Round
@@ -4330,12 +4160,12 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // first so truncated results keep the newest instances (the UI couples
             // newest_first on by default with native_c).
             bool nativeC     = request.value("native_c", false);
-            int32_t nativeAlign = request.value("native_align", 4);
+            int32_t nativeAlign = IntOf(request, "native_align", 4);
             bool newestFirst = request.value("newest_first", false);
             // User-adjustable scan deadline (Value Search "Timeout" slider, 10-60s).
             // Default 15000ms. Clamp to a sane band so a malformed request can't
             // hang the scan thread forever or starve it below a useful budget.
-            int32_t deadlineMs = request.value("deadline_ms", 15000);
+            int32_t deadlineMs = IntOf(request, "deadline_ms", 15000);
             if (deadlineMs < 1000)   deadlineMs = 1000;
             if (deadlineMs > 300000) deadlineMs = 300000;
             // "Auto detect Engine/System noise" pre-filter (opt-in, default off):
@@ -4440,7 +4270,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // in scan order. The UI pages / filters / sorts via the separate
             // query_candidates command (server-side over the full set), so the
             // reply's size follows page_size, not the candidate count.
-            int pageSize = request.value("page_size", 1000);
+            int pageSize = IntOf(request, "page_size", 1000);
             if (pageSize < 0) pageSize = 0;
             json candidates = json::array();
             int totalCount = 0;
@@ -4505,7 +4335,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Like begin, refine returns `total` (surviving count) + only
             // the FIRST PAGE in scan order; the UI re-pages/filters/sorts via
             // query_candidates over the pruned set.
-            int pageSize = request.value("page_size", 1000);
+            int pageSize = IntOf(request, "page_size", 1000);
             if (pageSize < 0) pageSize = 0;
             int totalCount = 0;
             Radar::DataType dtCaptured = Radar::DataType::Int32;
@@ -4658,8 +4488,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (sessionId == 0) {
                 return Renge::MakeError(id, "Missing or zero session_id").dump();
             }
-            int offset = request.value("offset", 0);
-            int limit  = request.value("limit", 1000);
+            int offset = IntOf(request, "offset", 0);
+            int limit  = IntOf(request, "limit", 1000);
             std::string filter     = request.value("filter", "");
             std::string sortKeyStr = request.value("sort_key", "");
             bool sortDesc = request.value("sort_desc", false);
@@ -4683,7 +4513,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     filteredCount = static_cast<int>(order.size());
                     dtName        = Radar::NameOf(sess.dt);
                     const int begin = (std::min)(offset, filteredCount);
-                    const int end   = (std::min)(offset + limit, filteredCount);
+                    const int end   = Grimoire::PageEnd(begin, limit, filteredCount);
                     for (int i = begin; i < end; ++i) {
                         const uint32_t ci = order[i];
                         candidates.push_back(CandidateToJson(
@@ -4712,8 +4542,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // of OBJECT-level candidates (nested per-slot matches). ===
         if (cmd == Renge::CMD_BEGIN_GROUP_SCAN) {
             bool gameOnly  = request.value("game_only", true);
-            int  maxResults = request.value("max_results", 50000);
-            int  pageSize   = request.value("page_size", 1000);
+            int  maxResults = (std::max)(1, IntOf(request, "max_results", 50000));
+            int  pageSize   = IntOf(request, "page_size", 1000);
             // Opt-in deep mode: also treat each numeric container / struct-array
             // element as its own block so a group hidden in a deeply-nested array
             // (e.g. ...WeaponTuneList[0].Tunes[N]) is found.
@@ -4730,7 +4560,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             bool newestFirst = request.value("newest_first", false);
             // User-adjustable scan deadline (Value Search "Timeout" slider, 10-60s).
             // Default 15000ms; clamped to the same band as begin_value_scan.
-            int32_t deadlineMs = request.value("deadline_ms", 15000);
+            int32_t deadlineMs = IntOf(request, "deadline_ms", 15000);
             if (deadlineMs < 1000)   deadlineMs = 1000;
             if (deadlineMs > 300000) deadlineMs = 300000;
             if (pageSize < 0) pageSize = 0;
@@ -4802,7 +4632,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // Opt-in leaf budget per slot. Clamped, not trusted: too small silently hides
             // a derived class's own fields (a fixed 8 does exactly that), too large
             // is a memory footgun on a 500-field object x 4 slots x every candidate.
-            int perSlotCap = request.value("per_slot_cap", Orden::kDefaultPerSlotCap);
+            int perSlotCap = IntOf(request, "per_slot_cap", Orden::kDefaultPerSlotCap);
             if (perSlotCap < 8)    perSlotCap = 8;
             if (perSlotCap > 4096) perSlotCap = 4096;
             auto scanResult = Aura::ScanForValueGroup(slots, gameOnly, maxResults, deep, crossObject, nativeC, newestFirst, deadlineMs, autoSkipNoise, perSlotCap);
@@ -4816,6 +4646,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // `total` + only the first page (scan order) — the UI pages/filters/
             // sorts via query_group_candidates.
             json candidates = json::array();
+            size_t dropped = 0;   // objects that matched and were let go to save the game's memory
             int totalCount = 0;
             json histogram = json::array();
             int classDistinct = 0;
@@ -4823,6 +4654,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 conn->seq, sessionId, "", Radar::SortKey::ScanOrder, false, std::vector<std::string>{},
                 [&](const Radar::GroupSession& sess, const std::vector<uint32_t>& order) {
                     totalCount = static_cast<int>(sess.candidates.size());
+                    dropped    = sess.candidatesDroppedForMemory;
                     const int n = (std::min)(pageSize, static_cast<int>(order.size()));
                     for (int i = 0; i < n; ++i)
                         candidates.push_back(GroupCandidateToJson(
@@ -4854,6 +4686,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // when it equals its own default).
             data["per_slot_cap_hit"] = scanResult.perSlotCapHit;
             data["per_slot_cap"]     = perSlotCap;
+            data["candidates_dropped"] = dropped;
             data["candidates"]      = candidates;
             data["class_histogram"] = histogram;
             data["class_distinct"]  = classDistinct;
@@ -4873,7 +4706,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 return Renge::MakeError(id, "refine_group_scan requires a 'values' array").dump();
             }
             const auto& valuesJson = request["values"];
-            int pageSize = request.value("page_size", 1000);
+            int pageSize = IntOf(request, "page_size", 1000);
             if (pageSize < 0) pageSize = 0;
 
             json candidates = json::array();
@@ -4887,14 +4720,18 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // pool and never re-runs Orden::MatchGroup, so it cannot recompute this.
             bool perSlotCapHit = false;
             int  perSlotCapEff = 0;
+            size_t dropped = 0;
             bool found = Radar::GroupSessionManager::Instance().RefineWith(conn->seq, sessionId,
                 [&](Radar::GroupSession& sess) {
                     if (valuesJson.size() != sess.slots.size()) { countMismatch = true; return; }
+                    // Read into a copy, swapped in once every slot is good: a refused refine leaves the session as it
+                    // was, whichever slot was the bad one.
+                    std::vector<Radar::SlotSpec> slots = sess.slots;
                     // Re-target each slot from the new (value, scan_type). The dt is
                     // fixed by the first scan. Prev-value predicates carry NO
                     // value (they compare each leaf against its own prevValue), so
                     // only targeted types rebuild the numeric target set.
-                    for (size_t s = 0; s < sess.slots.size(); ++s) {
+                    for (size_t s = 0; s < slots.size(); ++s) {
                         std::string valStr = valuesJson[s].value("value", "");
                         std::string stStr  = valuesJson[s].value("scan_type", "Exact");
                         Radar::ScanType st;
@@ -4902,48 +4739,49 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                             || Radar::IsSubstringScanType(st)) {
                             badScanType = stStr; return;
                         }
-                        sess.slots[s].st        = st;
+                        slots[s].st        = st;
                         // Per-slot displayed-integer rounding mode. Set before
                         // BuildNumericTargets so a
                         // fractional refine value/bound coerces via the slot's mode.
                         Radar::TryParseRoundMode(valuesJson[s].value("rounding_mode", "Round"),
-                                                 sess.slots[s].roundMode);
+                                                 slots[s].roundMode);
                         if (Radar::IsPrevValueScanType(st)) {
-                            sess.slots[s].value    = valStr;  // echoed for display (may be "")
-                            sess.slots[s].targets  = Radar::NumericTargetSet{};
-                            sess.slots[s].value2   = "";
-                            sess.slots[s].targets2 = Radar::NumericTargetSet{};
+                            slots[s].value    = valStr;  // echoed for display (may be "")
+                            slots[s].targets  = Radar::NumericTargetSet{};
+                            slots[s].value2   = "";
+                            slots[s].targets2 = Radar::NumericTargetSet{};
                         } else {
                             Radar::NumericTargetSet nt;
-                            if (!Radar::BuildNumericTargets(sess.slots[s].dt, valStr, nt, sess.slots[s].roundMode, sess.slots[s].st)) {
+                            if (!Radar::BuildNumericTargets(slots[s].dt, valStr, nt, slots[s].roundMode, slots[s].st)) {
                                 parseFailed = true;
                                 return;
                             }
-                            sess.slots[s].targets = std::move(nt);
-                            sess.slots[s].value   = valStr;
+                            slots[s].targets = std::move(nt);
+                            slots[s].value   = valStr;
                             // Between carries an upper bound in value2; other
                             // targeted types clear it so a stale bound can't linger.
                             if (st == Radar::ScanType::Between) {
                                 std::string val2Str = valuesJson[s].value("value2", "");
                                 Radar::NumericTargetSet nt2;
-                                if (!Radar::BuildNumericTargets(sess.slots[s].dt, val2Str, nt2, sess.slots[s].roundMode)) {
+                                if (!Radar::BuildNumericTargets(slots[s].dt, val2Str, nt2, slots[s].roundMode)) {
                                     parseFailed = true;
                                     return;
                                 }
                                 // [A4-AB4-BETWEEN] group refine: both bounds jointly
-                                if (!Radar::BuildNumericBetweenTargets(sess.slots[s].dt, valStr, val2Str,
-                                                                       sess.slots[s].targets, nt2, sess.slots[s].roundMode)) {
+                                if (!Radar::BuildNumericBetweenTargets(slots[s].dt, valStr, val2Str,
+                                                                       slots[s].targets, nt2, slots[s].roundMode)) {
                                     parseFailed = true;
                                     return;
                                 }
-                                sess.slots[s].targets2 = std::move(nt2);
-                                sess.slots[s].value2   = val2Str;
+                                slots[s].targets2 = std::move(nt2);
+                                slots[s].value2   = val2Str;
                             } else {
-                                sess.slots[s].value2   = "";
-                                sess.slots[s].targets2 = Radar::NumericTargetSet{};
+                                slots[s].value2   = "";
+                                slots[s].targets2 = Radar::NumericTargetSet{};
                             }
                         }
                     }
+                    sess.slots = std::move(slots);
                     stats = Aura::RefineGroupCandidates(sess.slots, sess.candidates,
                                                         sess.descriptors, sess.instances);
                     totalCount = static_cast<int>(sess.candidates.size());
@@ -4957,6 +4795,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     histogram = HistogramToJson(hist, kClassHistogramMaxRows);
                     perSlotCapHit = sess.perSlotCapHit;
                     perSlotCapEff = sess.perSlotCap;
+                    dropped       = sess.candidatesDroppedForMemory;
                 });
 
             if (!found)             return Renge::MakeError(id, "session_not_found").dump();
@@ -4973,6 +4812,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // witness lists were already capped.
             data["per_slot_cap_hit"] = perSlotCapHit;
             data["per_slot_cap"]     = perSlotCapEff;
+            data["candidates_dropped"] = dropped;
             data["candidates"]  = candidates;
             data["class_histogram"] = histogram;
             data["class_distinct"]  = classDistinct;
@@ -4999,8 +4839,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (sessionId == 0) {
                 return Renge::MakeError(id, "Missing or zero session_id").dump();
             }
-            int offset = request.value("offset", 0);
-            int limit  = request.value("limit", 1000);
+            int offset = IntOf(request, "offset", 0);
+            int limit  = IntOf(request, "limit", 1000);
             std::string filter     = request.value("filter", "");
             std::string sortKeyStr = request.value("sort_key", "");
             bool sortDesc = request.value("sort_desc", false);
@@ -5018,6 +4858,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             int filteredCount = 0;
             bool perSlotCapHit = false;   // carried from Begin
             int  perSlotCapEff = 0;
+            size_t dropped = 0;
             bool found = Radar::GroupSessionManager::Instance().QueryWith(
                 conn->seq, sessionId, filter, sortKey, sortDesc, excludeClasses,
                 [&](const Radar::GroupSession& sess, const std::vector<uint32_t>& order) {
@@ -5025,8 +4866,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     filteredCount = static_cast<int>(order.size());
                     perSlotCapHit = sess.perSlotCapHit;
                     perSlotCapEff = sess.perSlotCap;
+                    dropped       = sess.candidatesDroppedForMemory;
                     const int begin = (std::min)(offset, filteredCount);
-                    const int end   = (std::min)(offset + limit, filteredCount);
+                    const int end   = Grimoire::PageEnd(begin, limit, filteredCount);
                     for (int i = begin; i < end; ++i)
                         candidates.push_back(GroupCandidateToJson(
                             sess.candidates[order[i]], sess.slots, sess.descriptors,
@@ -5046,6 +4888,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // panel, a sort change) still learns the set was capped.
             data["per_slot_cap_hit"] = perSlotCapHit;
             data["per_slot_cap"]     = perSlotCapEff;
+            data["candidates_dropped"] = dropped;
             data["candidates"]     = candidates;
             return Renge::MakeResponse(id, data).dump();
         }
@@ -5070,12 +4913,12 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 || instanceAddr == 0) {
                 return Renge::MakeError(id, "Missing or malformed instance_addr").dump();
             }
-            const int slotIndex = request.value("slot_index", -1);
+            const int slotIndex = IntOf(request, "slot_index", -1);
             if (slotIndex < 0) {
                 return Renge::MakeError(id, "Missing or negative slot_index").dump();
             }
-            int offset = request.value("offset", 0);
-            int limit  = request.value("limit", kGroupSlotLeafMaxRows);
+            int offset = IntOf(request, "offset", 0);
+            int limit  = IntOf(request, "limit", kGroupSlotLeafMaxRows);
             if (offset < 0) offset = 0;
             if (limit  < 0) limit  = 0;
             if (limit > kGroupSlotLeafMaxRows) limit = kGroupSlotLeafMaxRows;
@@ -5137,11 +4980,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                         Radar::OrderGroupSlotLeaves(matches, sess.descriptors);
                     total = static_cast<int>(matches.size());
                     const int begin = (std::min)(offset, total);
-                    // begin (not offset) + limit: both are already clamped to small
-                    // values, so the sum cannot overflow. `offset` comes straight off
-                    // the wire and `offset + limit` is signed-overflow UB for a large
-                    // one. (query_group_candidates has the same latent pattern.)
-                    const int end   = (std::min)(begin + limit, total);
+                    const int end   = Grimoire::PageEnd(begin, limit, total);
                     for (int i = begin; i < end; ++i) {
                         // A leaf whose descriptorIdx is out of range encodes to {};
                         // emitting it would put a nameless blank row in the list.
@@ -5195,7 +5034,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // === list_classes: List all UClass objects (optionally game-only) ===
         if (cmd == Renge::CMD_LIST_CLASSES) {
             bool gameOnly = request.value("game_only", true);
-            int limit = request.value("limit", 5000);
+            int limit = IntOf(request, "limit", 5000);
             // Same clamp and ceiling as CMD_FIND_INSTANCES / CMD_SEARCH_PROPERTIES: <1 returns
             // nothing, 50000 bounds one payload. The walk runs to the end of GObjects either way
             // (CLASSTOTAL) — this bounds only row materialization. [CLASSCAP]
@@ -5241,7 +5080,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // full param data on demand. ===
         if (cmd == Renge::CMD_LIST_ALL_FUNCTIONS) {
             bool gameOnly = request.value("game_only", true);
-            int limit = request.value("limit", 100000);
+            int limit = (std::max)(1, IntOf(request, "limit", 100000));
 
             auto enumResult = Aura::EnumerateAllFunctions(gameOnly, limit);
 
@@ -5300,8 +5139,6 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // [LIVEFUNCS-TIMELINE-2026-10-04] The call trace rides on this recording. Asked for: the ring is
             // allocated BEFORE the table starts, and a failed allocation refuses the whole Start, so the user picks
             // a smaller buffer instead of getting a recording without the trace they asked for.
-            // [LIVEFUNCS-STEP2] A worker the last Stop left past its deadline belongs to the trace this Start replaces.
-            JoinArmWorker();
             json traceReply;
             json namesReply;                          // [LIVEFUNCS-STEP2] what became of the names asked for
             std::shared_ptr<Linie::ArmState> arms;    // the names this recording follows, installed with it
@@ -5321,6 +5158,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 const bool namesTicked = t.contains("ticked_names") && t["ticked_names"].is_array();
                 const bool snapsAsked  = t.contains("snapshots") && t["snapshots"].is_object();
                 if (namesTicked || snapsAsked) {
+                    JoinArmWorker();   // with the trace whose layouts it reads
                     Linie::FreeTrace();
                     std::vector<Linie::ArmSpec> specs;
                     json refused = json::array();
@@ -5493,6 +5331,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // records only the chosen calls.
                 cfg.snapOnly = (!cfg.snapRingCaps.empty() || cfg.stackRings != 0) && cfg.tickedNames == 0 &&
                                cfg.ticked.empty();
+                // [LIVEFUNCS-STEP2] Only here, past the refusals that leave the running recording as it is: its layout
+                // worker is part of it, and nothing starts it again.
+                JoinArmWorker();
                 const Linie::TraceStartStatus st = Linie::StartTrace(cfg);
                 if (st == Linie::TraceStartStatus::SnapTooSmall || st == Linie::TraceStartStatus::SnapNoMemory) {
                     const size_t nRings = cfg.snapRingCaps.size() + cfg.stackRings;   // [LIVEFUNCS-STEP3]
@@ -5529,6 +5370,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 arms = cfg.arms;
             } else {
                 // A recording without the trace leaves no earlier trace's buffer behind in the game.
+                JoinArmWorker();
                 Linie::FreeTrace();
             }
 
@@ -5637,9 +5479,6 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             return Renge::MakeResponse(id, data).dump();
         }
 
-        // === pipe_clients: who holds this pipe's connections ===
-        // [PIPE-PER-PROCESS-2026-11-06] No client is disconnected for
-        // idling, but who holds the connections can be seen. The asking connection is marked self.
         // [PIPE-PER-PROCESS-2026-11-06] get_holds: every hold, whether it is in force, and who holds it. "you" marks
         // the asker's own, so a client can release only what it set.
         if (cmd == Renge::CMD_GET_HOLDS) {
@@ -5675,6 +5514,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             return Renge::MakeResponse(id, data).dump();
         }
 
+        // === pipe_clients: who holds this pipe's connections ===
+        // [PIPE-PER-PROCESS-2026-11-06] No client is disconnected for
+        // idling, but who holds the connections can be seen. The asking connection is marked self.
         if (cmd == Renge::CMD_PIPE_CLIENTS) {
             json data;
             data["pipe"]         = Utf8Helpers::EncodeUtf16(Voll::OwnPipeName().c_str(), Voll::OwnPipeName().size());
@@ -5690,7 +5532,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // Tier 1 (our own dispatch cost) + Tier 2 (Win32 process facts). Read
         // only; safe to poll. See Sense.h for why this exists.
         if (cmd == Renge::CMD_GET_DIAGNOSTICS) {
-            int limit = request.value("limit", 25);
+            int limit = IntOf(request, "limit", 25);
             if (limit < 0) limit = 0;
 
             json data;
@@ -5797,7 +5639,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_PE_PROFILE_GET) {
-            int limit = request.value("limit", 200);
+            int limit = IntOf(request, "limit", 200);
             // [LIVEFUNCS-HIDE-PERFRAME] Opt-in: leave out the functions that fire every frame through the recording,
             // BEFORE the limit, so their rows go to the low-count functions instead of being cut after them.
             bool skipPerFrame = request.value("skip_per_frame", false);
@@ -6176,6 +6018,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             const std::shared_ptr<Linie::ArmState> arms = Linie::TraceArms(&gen);
             json data = TraceInfoToJson(Linie::GetTraceInfo());
             data["ring"] = ringIn;
+            const uint32_t ring = ringIn < 0 || ringIn > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(ringIn);   // no such ring
             const bool stale = request.contains("gen") && request.value("gen", uint64_t(0)) != gen;
             // [LIVEFUNCS-STEP3] kind "stack": one page of one stack ring (numbered among the stack rings), same
             // refusals. The frames are integers copied under the trace's lock; each distinct address of the page is
@@ -6196,8 +6039,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (stale) data["stale"] = true;
                 std::vector<Linie::StackCopy> stacks;
                 uint64_t snext = from, sorphans = 0;
-                const bool got = !stale && ringIn >= 0 &&
-                    Linie::CopyStacks(static_cast<uint32_t>(ringIn), from, static_cast<size_t>(maxSlots), stacks, &snext,
+                const bool got = !stale &&
+                    Linie::CopyStacks(ring, from, static_cast<size_t>(maxSlots), stacks, &snext,
                                       &sorphans);
                 if (!got) {
                     data["count"] = 0;
@@ -6227,7 +6070,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 for (size_t k = 0; k < stacks.size(); ++k) {
                     const Linie::StackCopy& s = stacks[k];
                     if (bytes > kSnapPageBytes || ((k & 0xFF) == 0 && k && Tot::Requested())) {
-                        pageNext = s.index;   // the rest on the next page
+                        pageNext = s.index;   // the rest on the next page, its orphans too
+                        sorphans = s.orphansBefore;
                         break;
                     }
                     json frames = json::array();
@@ -6288,8 +6132,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             }
             std::vector<Linie::SnapCopy> slots;
             uint64_t next = from, orphans = 0;
-            const bool copied = !stale && ringIn >= 0 &&
-                Linie::CopySnaps(static_cast<uint32_t>(ringIn), from, static_cast<size_t>(maxSlots), slots, &next,
+            const bool copied = !stale &&
+                Linie::CopySnaps(ring, from, static_cast<size_t>(maxSlots), slots, &next,
                                  &orphans);
             if (stale) data["stale"] = true;
             if (!copied) {
@@ -6307,7 +6151,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             for (size_t k = 0; k < slots.size(); ++k) {
                 const Linie::SnapCopy& s = slots[k];
                 if (bytes > kSnapPageBytes || ((k & 0xFF) == 0 && k && Tot::Requested())) {
-                    pageNext = s.index;   // the rest on the next page
+                    pageNext = s.index;   // the rest on the next page, its orphans too
+                    orphans = s.orphansBefore;
                     break;
                 }
                 json it;
@@ -6339,11 +6184,16 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_PE_TRACE_RELEASE) {
             std::lock_guard<std::mutex> profileLock(m_profileMu);   // one writer at a time (Fern.h)
-            JoinArmWorker();   // [LIVEFUNCS-STEP2] its arms go with the trace
             bool released;
             if (request.contains("gen")) {
-                released = Linie::FreeTraceIfGen(request.value("gen", uint64_t(0)));
+                // [LIVEFUNCS-STEP2] The layout worker goes with its own trace only: a release of an older recording,
+                // which the UI sends once a new one runs, must not end the running one's.
+                const uint64_t gen = request.value("gen", uint64_t(0));
+                const Linie::TraceInfo now = Linie::GetTraceInfo();
+                if (now.gen == gen && !now.tracing) JoinArmWorker();
+                released = Linie::FreeTraceIfGen(gen);
             } else {
+                JoinArmWorker();
                 Linie::FreeTrace();
                 released = !Linie::GetTraceInfo().allocated;
             }
@@ -6404,8 +6254,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // recursive descent. Only run it when the shallow scan found
                 // nothing AND the caller opted in via container_depth > 1, so
                 // the common (fast) case is never slowed.
-                int containerDepth = request.value("container_depth", 1);
-                int containerElemCap = request.value("container_elem_cap", 256);
+                int containerDepth = IntOf(request, "container_depth", 1);
+                int containerElemCap = IntOf(request, "container_elem_cap", 256);
                 bool deepRan = false;
                 if (containerMatches.empty() && containerDepth > 1) {
                     Aura::ContainerScanStats deepStats;
@@ -6460,6 +6310,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     mj["intra_offset"]  = m.intraOffset;
                     mj["data_addr"]     = Renge::AddrToStr(m.dataAddr);
                     mj["count"]         = m.count;
+                    mj["map_value_side"] = m.mapValueSide;
                     if (!m.note.empty())
                         mj["note"]      = m.note;
                     // Deeply-nested value: emit the chain of additional hops so
@@ -6500,7 +6351,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string addrStr = request.value("addr", "");
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
             uintptr_t target = Renge::StrToAddr(addrStr);
-            int32_t maxResults = request.value("max_results", 32);
+            int32_t maxResults = IntOf(request, "max_results", 32);
 
             Aura::ContainerScanStats stats;
             auto refs = Aura::FindReferencesToUObject(target, maxResults, &stats);
@@ -6516,6 +6367,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             scanInfo["deadline_hit"]    = stats.deadlineHit;
             scanInfo["sparse_unlocated"] = stats.sparseUnlocated;   // [P1-SPARSEDELEGATE-REFS]
             scanInfo["sparse_skipped"] = stats.sparseSkipped;       // [R7-A-01]
+            scanInfo["cap_hit"]         = stats.capHit;
+            scanInfo["cap"]             = stats.cap;
             data["scan"] = scanInfo;
 
             json arr = json::array();
@@ -6552,7 +6405,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             uintptr_t target = 0;
             if (!Renge::TryStrToAddr(addrStr, target) || !target)
                 return Renge::MakeError(id, "Invalid addr").dump();
-            int32_t maxResults = request.value("max_results", 128);
+            int32_t maxResults = IntOf(request, "max_results", 128);
 
             Aura::RelatedObjectsStats stops;   // [W4-RELATED-STOPS]
             auto rels = Aura::GetRelatedObjects(target, maxResults, &stops);
@@ -6583,7 +6436,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         // Pawn, score the player's outgoing object-pointer fields, and return a
         // ranked candidate list (best-first) the UI feeds into the Related panel.
         if (cmd == Renge::CMD_GET_CURRENT_TARGET) {
-            int32_t maxCandidates = request.value("max_candidates", 8);
+            int32_t maxCandidates = IntOf(request, "max_candidates", 8);
             Edel::CurrentTargetResult tr = Edel::DetectCurrentTarget(maxCandidates);
 
             json arr = json::array();
@@ -6643,7 +6496,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (!Renge::TryStrToAddr(targetStr, targetAddr) || !targetAddr)
                 return Renge::MakeError(id, "Invalid target address").dump();
 
-            int32_t maxDepth = request.value("max_depth", 5);
+            int32_t maxDepth = IntOf(request, "max_depth", 5);
 
             // --- Resolve the BFS root. Default is the live UWorld (GWorld);
             //     root_kind="engine" roots the SAME forward BFS at the live
@@ -6670,8 +6523,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // UWorld instance scan.
                 if (g_cachedGWorld)
                     Macht::ReadSafe(g_cachedGWorld, rootObj);
+                bool whole = true;
                 if (!rootObj) {
-                    Aura::ForEach([&](int32_t, uintptr_t obj) -> bool {
+                    whole = Aura::ForEach([&](int32_t, uintptr_t obj) -> bool {
                         uintptr_t cls = Ubel::GetClass(obj);
                         if (!cls) return true;
                         if (Ubel::GetName(cls) == "World") {
@@ -6685,7 +6539,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (!rootObj) {
                     json data;
                     data["found"]     = false;
-                    data["status"]    = "no_gworld";
+                    data["status"]    = whole ? "no_gworld" : "cancelled";
                     data["root_kind"] = rootKind;
                     return Renge::MakeResponse(id, data).dump();
                 }
@@ -6702,9 +6556,12 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (targetObj && targetAddr >= targetObj && (targetAddr - targetObj) < 0x10000000)
                     intraOffset = static_cast<int32_t>(targetAddr - targetObj);
             }
+            bool ownerCut = false;   // a look for the owner stopped early: finding none is then no answer
             if (!targetObj) {
                 auto la = Aura::FindByAddress(targetAddr);
-                if (la.found) {
+                // "nearest" is the object closest in memory, which does not hold the address: a path to it is a path
+                // to something else.
+                if (la.found && la.matchKind != "nearest") {
                     targetObj   = la.objectAddr;
                     intraOffset = la.offsetFromBase;
                 } else {
@@ -6715,6 +6572,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                         targetObj   = cms[0].ownerObj;
                         intraOffset = 0;  // value is in a heap buffer, not inside the object
                     } else {
+                        ownerCut = cstats.deadlineHit;
                         // Deep fallback (mirrors find_by_address): a value in a
                         // SEPARATELY-allocated nested container (a TArray inside a
                         // struct element of a TMap value inside a struct element of
@@ -6722,8 +6580,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                         // caller opted in via container_depth > 1, so the common
                         // (fast) path is never slowed. Attributes the value to its
                         // owning UObject so the path search has a reachable target.
-                        int containerDepth   = request.value("container_depth", 1);
-                        int containerElemCap = request.value("container_elem_cap", 256);
+                        int containerDepth   = IntOf(request, "container_depth", 1);
+                        int containerElemCap = IntOf(request, "container_elem_cap", 256);
                         if (containerDepth > 1) {
                             Aura::ContainerScanStats dstats;
                             auto dms = Aura::FindInContainersDeep(targetAddr, 1, containerDepth,
@@ -6732,6 +6590,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                                 targetObj   = dms[0].ownerObj;
                                 intraOffset = 0;
                             }
+                            ownerCut = ownerCut || dstats.deadlineHit;
                         }
                     }
                 }
@@ -6739,7 +6598,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (!targetObj) {
                 json data;
                 data["found"]  = false;
-                data["status"] = "invalid_target";
+                data["status"] = Tot::Requested() ? "cancelled" : ownerCut ? "owner_deadline" : "invalid_target";
                 return Renge::MakeResponse(id, data).dump();
             }
 
@@ -6795,7 +6654,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (addrStr.empty()) return Renge::MakeError(id, "Missing prop_addr").dump();
             uintptr_t propAddr = Renge::StrToAddr(addrStr);
             bool    gameOnly   = request.value("game_only", true);
-            int32_t maxResults = request.value("max_results", 200);
+            int32_t maxResults = IntOf(request, "max_results", 200);
 
             auto res = Aura::FindPropertyXrefs(propAddr, gameOnly, maxResults);
 
@@ -6842,7 +6701,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (addrStr.empty()) return Renge::MakeError(id, "Missing class_addr").dump();
             uintptr_t classAddr = Renge::StrToAddr(addrStr);
             bool    gameOnly   = request.value("game_only", true);
-            int32_t maxResults = request.value("max_results", 200);
+            int32_t maxResults = IntOf(request, "max_results", 200);
 
             auto res = Aura::FindFunctionsByClassParam(classAddr, gameOnly, maxResults);
 
@@ -6946,7 +6805,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
 
             uintptr_t addr = Renge::StrToAddr(addrStr);
-            int fieldOffset = request.value("field_offset", 0);
+            int fieldOffset = IntOf(request, "field_offset", 0);
 
             extern uintptr_t g_cachedGObjects;
             uintptr_t moduleBase = Macht::GetModuleBase(nullptr);
@@ -6959,6 +6818,9 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (internalIndex < 0) {
                 return Renge::MakeError(id, "Cannot read InternalIndex").dump();
             }
+            // The pointer goes through the array's slot, so it reaches whatever that slot holds.
+            if (!IsLiveObject(addr))
+                return Renge::MakeError(id, "Not an object in the object array: a pointer through its index would reach another").dump();
 
             int32_t chunkIndex  = internalIndex / Grimoire::OBJECTS_PER_CHUNK;
             int32_t withinChunk = internalIndex % Grimoire::OBJECTS_PER_CHUNK;
@@ -7059,8 +6921,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         //     reconstructed samples resolve real UObject names; force:true dry-runs packed
         //     mode against a game even when normal detection chose a direct layout. ===
         if (cmd == Renge::CMD_SET_PACKED_CONSTS) {
-            int  alignBits = request.value("align_bits", 0);   // <=0 => leave unchanged
-            int  serialOff = request.value("serial_off", -1);  // <0  => leave unchanged
+            int  alignBits = IntOf(request, "align_bits", 0);   // <=0 => leave unchanged
+            int  serialOff = IntOf(request, "serial_off", -1);  // <0  => leave unchanged
             bool force     = request.value("force", false);
 
             // ptr_mask_bits may arrive as a hex string ("0x3FFF") or a number; 0 => unchanged.
@@ -7080,7 +6942,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     ptrMask = parsed;
                 }
                 else if (v.is_number_unsigned()) ptrMask = v.get<uint64_t>();
-                else if (v.is_number_integer())  ptrMask = static_cast<uint64_t>(v.get<int64_t>());
+                else return Renge::MakeError(id, "Invalid ptr_mask_bits (need hex, optional 0x prefix): " + v.dump()).dump();
             }
 
             Aura::SetPackedConsts(alignBits, ptrMask, force, serialOff);
@@ -7156,13 +7018,19 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_WATCH) {
             std::string addrStr = request.value("addr", "");
-            int size = request.value("size", 4);
-            int interval = request.value("interval_ms", 500);
+            int size = IntOf(request, "size", 4);
+            int interval = IntOf(request, "interval_ms", 500);
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
             if (size <= 0 || size > 65536) return Renge::MakeError(id, "Invalid size (1-65536)").dump();
             if (interval < Grimoire::PIPE_WATCH_INTERVAL_MIN_MS) interval = Grimoire::PIPE_WATCH_INTERVAL_MIN_MS;
 
-            uintptr_t addr = Renge::StrToAddr(addrStr);
+            uintptr_t addr = 0;
+            if (!Renge::TryStrToAddr(addrStr, addr)) return Renge::MakeError(id, "Invalid addr: " + addrStr).dump();
+            // A watch sends only what it read: on memory nobody can read it would say nothing, for good. Memory that
+            // goes later keeps its watch, which sends again when it is back.
+            std::vector<uint8_t> first(static_cast<size_t>(size));
+            if (!Macht::ReadBytesSafe(addr, first.data(), first.size()))
+                return Renge::MakeError(id, "the memory at " + Renge::AddrToStr(addr) + " cannot be read").dump();
             const std::string refused = StartWatch(conn, addr, size, interval);
             if (!refused.empty()) return Renge::MakeError(id, refused).dump();
             json data;
@@ -7174,7 +7042,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string addrStr = request.value("addr", "");
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
 
-            uintptr_t addr = Renge::StrToAddr(addrStr);
+            uintptr_t addr = 0;
+            if (!Renge::TryStrToAddr(addrStr, addr)) return Renge::MakeError(id, "Invalid addr: " + addrStr).dump();
             json data;
             data["stopped"] = StopWatch(conn->seq, addr);   // additive: false when this connection watched nothing there
             return Renge::MakeResponse(id, data).dump();
@@ -7237,7 +7106,13 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 [this, plan] {
                     // Phase 3 on every way out, a throw included, so rescan_status reports the run as over.
                     struct Done { std::atomic<int>& phase; ~Done() { phase.store(3); } } done{m_rescan.phase};
-                    RunRescanBody(plan.seekGObjects, plan.seekGWorld, plan.replace, plan.avoid, plan.maxCandidates);
+                    try {
+                        RunRescanBody(plan.seekGObjects, plan.seekGWorld, plan.replace, plan.avoid, plan.maxCandidates);
+                    } catch (...) {
+                        std::lock_guard<std::mutex> lock(m_rescan.statusMutex);
+                        m_rescan.statusText = "Failed";
+                        throw;
+                    }
                     return true;
                 });
             if (started == Start::Stopping) return Renge::MakeError(id, "the pipe server is stopping").dump();
@@ -7279,7 +7154,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 data["gworld_addr"]      = Renge::AddrToStr(found.gworld);
                 data["gobjects_method"]  = found.gobjectsMethod;
                 data["gworld_method"]    = found.gworldMethod;
-                data["cancelled"]        = found.cancelled;   // additive: cut short by Stop, so "not found" is unknown
+                data["cancelled"]        = found.cancelled;   // additive: cut short by Stop or a failure, so "not found" is unknown
                 // [RESCAN-DECOY-REINIT] additive: how many GObjects candidates apply_rescan will choose among (one for a
                 // fill); `gobjects_addr` is the first, which a replace need not keep.
                 data["gobjects_candidates"] = found.gobjectsCandidates.size();
@@ -7540,8 +7415,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             if (addrStr.empty()) return Renge::MakeError(id, "Missing addr").dump();
 
             uintptr_t addr = Renge::StrToAddr(addrStr);
-            int32_t offset = request.value("offset", 0);
-            int32_t limit  = request.value("limit", 64);
+            int32_t offset = IntOf(request, "offset", 0);
+            int32_t limit  = IntOf(request, "limit", 64);
 
             auto result = Ubel::WalkDataTableRows(addr, offset, limit);
 
@@ -7583,7 +7458,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             std::string funcName    = request.value("func_name", "");
             std::string instAddrStr = request.value("instance_addr", "");
             std::string paramsHex   = request.value("params_hex", "");
-            int parmsSize           = request.value("parms_size", 0);
+            int parmsSize           = IntOf(request, "parms_size", 0);
             // direct_call: caller has asserted the function is safe to invoke
             // off-thread (FUNC_Native|FUNC_Static — e.g. KismetMathLibrary
             // helpers). Bypasses GameThreadDispatch so the call works on idle
@@ -7697,7 +7572,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (directCall)
                     why = "was asked with direct_call, which runs off the game thread: a background client's invoke "
                           "runs only on it";
-                else if (!resolved)
+                else if (!resolved || !fi.flagsRead)
                     why = "has flags that could not be read, so it could be a network RPC";
                 else
                     why = Voll::InvokeRefusedForBackground(fi.name.empty() ? funcName : fi.name, fi.functionFlags,
@@ -7807,7 +7682,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             try {
             if (request.contains("str_params") && request["str_params"].is_array()) {
                 for (const auto& sp : request["str_params"]) {
-                    int off  = sp.value("off", -1);
+                    int off  = IntOf(sp, "off", -1);
                     bool wide = sp.value("wide", true);
                     std::string text = sp.value("text", "");
                     // Bounds: the whole 16-byte FString struct must fit.
@@ -8002,6 +7877,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             bool enable = request.value("enable", false);
             Sein::Info("PIPE:cmd", "set_debug_camera: enable=%d", enable ? 1 : 0);
             int32_t state = UE5_SetDebugCamera(enable ? 1 : 0);
+            // An ON that answers -1 may have faulted after the camera came on: that one is recorded.
+            if (!enable && state == -1) refusedChangesNothing(state);
             json data;
             // resulting state: 1=on, 0=off, -1=error, -5=toggle queued [W3-DEBUGCAM-QUEUED], -6=not sent: an opposite
             // toggle is still queued [DBGCAM-OFF-OVER-QUEUED-ON], -17=ON not sent: no live CheatManager
@@ -8121,6 +7998,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             double z = request.value("z", 0.0);
             Sein::Info("PIPE:cmd", "set_gravity_direction: (%.3f, %.3f, %.3f)", x, y, z);
             int32_t state = Laufen::SetGravityDirection(x, y, z);   // (0,0,0) = off
+            refusedChangesNothing(state, Laufen::MR_ERR_WRITE);
             Laufen::GravDirInfo info{};
             Laufen::GetGravityDirection(info);
             json data;
@@ -8158,6 +8036,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             Sein::Info("PIPE:cmd", "set_movement_multiplier: knob=%s mult=%.3f",
                        knob.c_str(), mult);
             int32_t state = Laufen::SetMultiplier(kid, mult);
+            refusedChangesNothing(state, Laufen::MR_ERR_WRITE);
             Laufen::KnobInfo info{};
             Laufen::GetKnob(kid, info);
             json data;
@@ -8228,6 +8107,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 Sein::Info("PIPE:cmd", "set_time_dilation: target=%s value=%.4f",
                            target.c_str(), value);
                 int32_t state = Hemmung::SetDilation(tid, value);
+                refusedChangesNothing(state, Hemmung::TR_ERR_WRITE);
                 Hemmung::DilationInfo info{};
                 Hemmung::GetDilation(tid, info);
                 json data;
@@ -8291,6 +8171,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 Sein::Info("PIPE:cmd", "force_field: class=%s field=%s kind=%s value=%.4f",
                            className.c_str(), fieldName.c_str(), kind.c_str(), value);
                 int32_t held = Solide::AddForce(className.c_str(), fieldName.c_str(), k, value);
+                refusedChangesNothing(held);
                 json data;
                 data["held"]     = (held < 0) ? 0 : held;   // live "N held" count
                 data["resolved"] = (held > 0);
@@ -8354,7 +8235,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 return Renge::MakeResponse(id, data).dump();
             }
             if (cmd == Renge::CMD_FIND_STEALTH_METER) {
-                int maxResults = request.value("max", 8);
+                int maxResults = IntOf(request, "max", 8);
                 std::vector<Solide::StealthCandidate> cands;
                 Aura::RelatedObjectsStats stops;   // [SOLIDE-RELATED-STOPS]
                 int32_t code = Solide::FindStealthMeter(cands, maxResults, &stops);
@@ -8402,24 +8283,29 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
             // error with nothing else changed, never a reply that reads as applied.
             // Nothing changed, so nothing is recorded either: the hold recorder reads `holds` as this returns, and
             // would name the refused caller as Fly's holder.
-            if (request.contains("preset") && Dunste::SetPreset(request.value("preset", 0)) < 0) {
+            // Read whole before anything is applied: a value of the wrong kind throws, and must change nothing either.
+            const int    preset = IntOf(request, "preset", 0);
+            const double speed  = request.value("speed", 0.0);
+            const bool   noclip = request.value("noclip", false), enable = request.value("enable", false);
+            if (request.contains("preset") && Dunste::SetPreset(preset) < 0) {
                 holds.clear();
                 return Renge::MakeError(id, "fly_set: preset must be 0 (WASD), 1 (numpad) or 2 (arrows); nothing was "
                                             "changed").dump();
             }
             if (request.contains("speed"))
-                Dunste::SetSpeed(request.value("speed", 0.0));
+                Dunste::SetSpeed(speed);
             if (request.contains("noclip"))
-                Dunste::SetNoclip(request.value("noclip", false));
+                Dunste::SetNoclip(noclip);
             int32_t state = -1;
             const bool haveEnable = request.contains("enable");
             if (haveEnable)
-                state = Dunste::SetEnabled(request.value("enable", false));
+                state = Dunste::SetEnabled(enable);
+            if (enable) refusedChangesNothing(state);   // an OFF ends it, whatever it could restore
             Sein::Info("PIPE:cmd", "fly_set: enable=%s speed=%s preset=%s noclip=%s",
-                       haveEnable ? (request.value("enable", false) ? "1" : "0") : "-",
+                       haveEnable ? (enable ? "1" : "0") : "-",
                        request.contains("speed") ? "y" : "-",
                        request.contains("preset") ? "y" : "-",
-                       request.contains("noclip") ? (request.value("noclip", false) ? "1" : "0") : "-");
+                       request.contains("noclip") ? (noclip ? "1" : "0") : "-");
             Dunste::FlyStatus st{};
             Dunste::GetStatus(st);
             json data = flyStatusJson(st);
@@ -8481,15 +8367,16 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                                  : r == Schlacht::OwnerRelease::TurnOff ? "off" : "still_held";
                 return Renge::MakeResponse(id, data).dump();
             }
+            // Read whole before anything is applied: a value of the wrong kind throws, and must change nothing.
+            const int32_t count = IntOf(request, "count", 1);
+            const bool    enable = request.value("enable", false), haveEnable = request.contains("enable");
             if (request.contains("count"))
-                Schlacht::SetPierceCount(request.value("count", 1));
+                Schlacht::SetPierceCount(count);
             int32_t state = -1;
-            const bool haveEnable = request.contains("enable");
             if (haveEnable)
-                state = Schlacht::SetEnabled(request.value("enable", false), conn->ownerKey);
+                state = Schlacht::SetEnabled(enable, conn->ownerKey);
             Sein::Info("PIPE:cmd", "seethrough_set: enable=%s count=%d",
-                       haveEnable ? (request.value("enable", false) ? "1" : "0") : "-",
-                       request.contains("count") ? request.value("count", 1) : -1);
+                       haveEnable ? (enable ? "1" : "0") : "-", request.contains("count") ? count : -1);
             Schlacht::SeeThroughStatus st{};
             Schlacht::GetStatus(st, conn->ownerKey);
             json data = seeThroughStatusJson(st);
@@ -8624,7 +8511,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_TELEPORT_SAVE_MARKER) {
-            int slot = request.value("slot", -1);
+            int slot = IntOf(request, "slot", -1);
             int32_t code = Wirbel::SaveMarker(slot);
             Sein::Info("PIPE:cmd", "teleport_save_marker: slot=%d -> %d", slot, code);
             json data;
@@ -8664,7 +8551,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 code = Wirbel::RecallExplicit(p, hasRot, &tier, request.value("keep_undo", false));
                 Sein::Info("PIPE:cmd", "teleport_recall_marker: explicit -> %d", code);
             } else {
-                int slot = request.value("slot", -1);
+                int slot = IntOf(request, "slot", -1);
                 bool force = request.value("force", false);
                 code = Wirbel::RecallMarker(slot, force, &tier);
                 Sein::Info("PIPE:cmd", "teleport_recall_marker: slot=%d force=%d -> %d",
@@ -8685,7 +8572,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         if (cmd == Renge::CMD_TELEPORT_TO_CURSOR) {
             double zOffset = request.value("zOffset", Grimoire::TELEPORT_DEFAULT_ZOFFSET);
-            int channel = request.value("channel", 0);
+            int channel = IntOf(request, "channel", 0);
             bool fallbackCenter = request.value("fallbackCenter", true);
             Wirbel::Pose hit{};
             uint8_t tier = 0;
@@ -8759,7 +8646,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
         }
 
         if (cmd == Renge::CMD_TELEPORT_CLEAR_MARKER) {
-            int slot = request.value("slot", -1);
+            int slot = IntOf(request, "slot", -1);
             int32_t code = Wirbel::ClearMarker(slot);
             json data;
             data["code"] = code;
@@ -8852,9 +8739,14 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
 
         return Renge::MakeError(id, "Unknown command: " + cmd).dump();
 
+    } catch (const BadRequest& e) {
+        return Renge::MakeError(id, e.what()).dump(-1, ' ', false, json::error_handler_t::replace);
     } catch (const std::exception& e) {
         Sein::Error("PIPE:cmd", "PipeServer: Exception in command '%s': %s", cmd.c_str(), e.what());
-        return Renge::MakeError(id, std::string("Internal error: ") + e.what()).dump();
+        // Replaced where it is not UTF-8: a Windows error's text is in the PC's own code page, and a throw from here
+        // would end the connection.
+        return Renge::MakeError(id, std::string("Internal error: ") + e.what())
+            .dump(-1, ' ', false, json::error_handler_t::replace);
     } catch (...) {
         // Non-std::exception throw would otherwise escape to AcceptLoop ->
         // std::terminate. Cheap insurance against a game crash.
@@ -8886,6 +8778,7 @@ void Fern::RunRescanBody(bool scanGObjects, bool scanGWorld, bool replace, uintp
         std::lock_guard<std::mutex> lock(m_rescan.statusMutex);
         m_rescan.result.replace       = replace;
         m_rescan.result.gobjectsAvoid = avoid;
+        m_rescan.result.cancelled     = true;   // until it has looked everywhere: a throw leaves it so
     }
 
     if (scanGObjects) {
@@ -8960,10 +8853,8 @@ void Fern::RunRescanBody(bool scanGObjects, bool scanGWorld, bool replace, uintp
 std::string Fern::StartWatch(const std::shared_ptr<Connection>& conn, uintptr_t addr, uint32_t size, uint32_t interval_ms) {
     const Kanne::WatchKey key{conn->seq, addr};
     auto entry = std::make_unique<WatchEntry>();
-    entry->addr        = addr;
-    entry->size        = size;
-    entry->interval_ms = interval_ms;
-    entry->slot        = std::make_shared<Kanne::WatchSlot>();
+    entry->addr = addr;
+    entry->slot = std::make_shared<Kanne::WatchSlot>();
     std::unique_ptr<WatchEntry> replaced;
     {
         // One lock decides and replaces. A StopWatch-then-relock would let a second watch land in between, and the

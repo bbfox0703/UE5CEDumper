@@ -259,7 +259,8 @@ Identical to `Wirbel::ResolveCursorBit` + `SetMouseCursor`, retargeted to the
    GodMode ON  ⇒ b &= ~mask   (clear bCanBeDamaged = cannot be damaged)
    GodMode OFF ⇒ b |=  mask   (restore can-be-damaged)
    Macht::WriteBytes(byteAddr, &b, 1)   → PR_ERR_WRITE on failure
-4. Re-read byteAddr → report observed state. (A per-tick game write can revert
+   (no bCanBeDamaged on the pawn, but another matched flag took its value → the desired state)
+4. Re-read byteAddr → report observed state; unreadable → PR_ERR_REFLECT. (A per-tick game write can revert
    between the lines; the re-assert worker (§5.3) corrects drift.)
 ```
 

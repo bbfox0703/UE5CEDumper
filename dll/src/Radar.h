@@ -68,6 +68,7 @@
 // ============================================================
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -245,7 +246,7 @@ bool TryParseRoundMode(const std::string& s, RoundMode& out);
 // Reduce a value to the integer-valued double the game DISPLAYS, per the mode:
 // Round = half-away-from-zero, Trunc = toward zero, Ceil = toward +infinity. The
 // single primitive behind the float compare predicate, the fractional-target
-// integer coercion (BuildNumericTargets / ParseValueBytes), and the C# mirror
+// integer coercion (BuildNumericTargets / BuildNumericTarget), and the C# mirror
 // (SnapshotNumeric.Reduce). Pure.
 double ReduceRounded(double x, RoundMode m);
 
@@ -416,6 +417,13 @@ struct NumericTargetSet {
 bool BuildNumericTargets(DataType metaDt, const std::string& raw, NumericTargetSet& out,
                          RoundMode roundMode = RoundMode::Round,
                          ScanType  st        = ScanType::Exact);
+
+// One number for ONE width, little-endian in `out` (its unused bytes zero). The text is read as BuildNumericTargets
+// reads it, so a scan of one width and a scan of every width look for the same number: the WHOLE text or nothing,
+// decimal unless it starts with 0x. False when it is no number or does not fit the width. A Float / Double also takes
+// a 0x integer, as its value. Numeric widths only.
+bool BuildNumericTarget(DataType dt, const std::string& raw, uint8_t out[8],
+                        RoundMode roundMode = RoundMode::Round);
 
 // [A4-AB4-BETWEEN] Between's two bounds, built JOINTLY -- the four Fern.cpp Between sites call this, not two
 // independent BuildNumericTargets. Per integer width the inclusive range, reversed bounds normalised first, is CLAMPED
@@ -635,6 +643,10 @@ constexpr uintptr_t RepointByBufferMove(uintptr_t leafAddr, uintptr_t dataAtScan
     return leafAddr + (nowData - dataAtScan);
 }
 
+/// The way from an object to a byte in it or in a buffer it owns: the first number is added to the object's address,
+/// and each one after it to the pointer read at the address reached. Good after a buffer moved, as an address is not.
+using FlagPath = std::vector<int64_t>;
+
 struct FieldDescriptor {
     std::string className;          // The instance's UClass name
     std::string definingClassName;  // Class where the field is declared
@@ -684,6 +696,11 @@ struct FieldDescriptor {
     // includes no project header, and the enum is int8_t-backed, so the round trip is exact.
     int32_t     optionalFlagOffset = -1;  // bIsSet byte, relative to the value address; -1 = none
     int8_t      optionalSentinel   = 0;   // 0 = OptionalUnsetSentinel::None
+    // The bIsSet bytes of the optionals a value is a member of, one per level: it is a value only while every one is set.
+    // By their way from the object for those the field or a container on the way is in, and by their distance from the
+    // value for those between it and its container's element. [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]
+    std::vector<FlagPath> objectFlags;
+    std::vector<int32_t>  valueFlags;
 };
 
 // Per-owning-object metadata. One entry per distinct UObject that owns at
@@ -985,32 +1002,20 @@ public:
     // Drop a specific session. Returns false if not found -- or not `owner`'s.
     bool End(uint64_t owner, uint64_t sessionId);
 
-    // Drop `owner`'s sessions whose lastUse is older than kExpirySeconds. Called lazily
-    // from Begin / RefineWith / End, so an owner's value-scan activity reaps the sessions
-    // it abandoned.
-    void ExpireOldSessions(uint64_t owner);
-
     // Drop every session `owner` began, and return how many -- its connection is gone.
     size_t DropOwner(uint64_t owner);
 
     // Drop every session — called from pipe shutdown / DLL unload.
     void DropAll();
 
-    struct Stats {
-        size_t   sessionCount    = 0;
-        size_t   totalCandidates = 0;
-        uint64_t nextId          = 0;
-    };
-    Stats GetStats();
-
 private:
     SessionManager() = default;
     SessionManager(const SessionManager&) = delete;
     SessionManager& operator=(const SessionManager&) = delete;
 
-    // The sweep body, assuming mu_ is already held. `ExpireOldSessions()` locks and
-    // calls this; RefineWith / End call it directly under their own lock so a Refine
-    // can protect its session (bump lastUse) BEFORE sweeping.
+    // Drops `owner`'s sessions whose lastUse is older than kExpirySeconds, so an owner's
+    // value-scan activity reaps the sessions it abandoned. mu_ is already held: a Refine
+    // protects its session (bumps lastUse) BEFORE sweeping, under the one lock.
     void ExpireOldSessionsLocked(uint64_t owner);
 
     // 5-minute idle expiry.
@@ -1125,7 +1130,7 @@ size_t GroupSessionLeafCount(const std::vector<GroupCandidate>& candidates);
 
 // How many LEADING candidates (scan order) fit within `budgetLeaves` total leaves.
 // Always keeps at least one candidate when the pool is non-empty (a single
-// candidate is itself bounded by slots x perSlotCap and cannot exceed the budget).
+// candidate is itself bounded by slots x perSlotCap values, each of a few widths, and cannot exceed the budget).
 // Returns candidates.size() when the whole pool fits. Pure / testable.
 size_t GroupCandidatesWithinLeafBudget(const std::vector<GroupCandidate>& candidates,
                                        size_t budgetLeaves);
@@ -1167,10 +1172,8 @@ struct GroupSession {
     std::vector<FieldDescriptor>          descriptors;  // shared via GroupSlotMatch::descriptorIdx
     std::vector<InstanceRecord>           instances;    // shared via GroupCandidate::instanceIdx
     std::chrono::steady_clock::time_point lastUse;
-    // Candidates the memory backstop dropped at Begin. Non-zero only
-    // when a session exceeded kMaxGroupSessionLeaves total leaves — normally 0. Set
-    // by GroupSessionManager::Begin; a future Fern change can surface it on the wire
-    // beside `total` so the trim is never fully silent.
+    // Candidates the memory backstop dropped at Begin: `total` is without them. Normally 0
+    // (kMaxGroupSessionLeaves). Carried for the commands that read the session later.
     size_t                                candidatesDroppedForMemory = 0;
 
     // The Begin scan dropped leaves past the per-slot cap. Persisted on
@@ -1308,6 +1311,9 @@ class GroupSessionManager {
 public:
     static GroupSessionManager& Instance();
 
+    // The most leaves a session may keep. A test lowers it; nothing else does.
+    void SetLeafBudget(size_t leaves) { leafBudget_ = leaves; }
+
     // `perSlotCapHit` / `perSlotCap` are REQUIRED, not defaulted: they are known only
     // at Begin and every later command has to be able to repeat them, so a call site
     // that forgets them should not compile.
@@ -1381,7 +1387,6 @@ public:
     }
 
     bool End(uint64_t owner, uint64_t sessionId);
-    void ExpireOldSessions(uint64_t owner);
     size_t DropOwner(uint64_t owner);   // see SessionManager::DropOwner
     void DropAll();
 
@@ -1397,6 +1402,7 @@ private:
 
     std::mutex                                                      mu_;
     std::unordered_map<uint64_t, std::unique_ptr<GroupSession>>     sessions_;
+    std::atomic<size_t>                                             leafBudget_{ kMaxGroupSessionLeaves };
     uint64_t                                                        nextId_ = 1;
 
     // mu_ held — see SessionManager::FindOwnedLocked.
@@ -1429,7 +1435,7 @@ private:
 // For Int8/16/32/64 + UInt8/16/32/64 + Bool the mode is a no-op (an integer
 // reduces to itself), so integer compares stay strict — the mode only affects
 // them upstream, when a FRACTIONAL target/bound is coerced to an integer in
-// BuildNumericTargets / ParseValueBytes.
+// BuildNumericTargets / BuildNumericTarget.
 //
 // Exposed for the dll_helpers_test unit suite; the scan + refine
 // engines call this internally.

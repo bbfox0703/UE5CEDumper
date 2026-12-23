@@ -107,15 +107,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build
 powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Github\UE5CEDumper\build.ps1" -Target UI
 
 # Run tests only
-# ⚠ -Target Test does NOT compile the whole DLL. It builds 15 test executables, and
-#   **23 of the 33** dll/src .cpp files reach a test target so far: dll_core_test #includes
+# ⚠ -Target Test does NOT compile the whole DLL. It builds 26 test executables, and
+#   **33 of the 33** dll/src .cpp files reach a test target: dll_core_test #includes
 #   Aura / Genau / Macht / Radar / Serie / Ubel / Denken / Flamme / Linie / Solitar into one TU,
 #   dll_helpers_test compiles Falsch, and grausam_window_test / sein_retention_test /
 #   methode_plugin_test / mimic_mailbox_test / stark_dispatch_test / schlacht_seethrough_test /
-#   wirbel_teleport_test / edel_target_test take one each, and dunste_fly_test / hemmung_time_test /
-#   laufen_movement_test / solide_force_test compile Dunste / Hemmung / Laufen / Solide against ue5_testcore
-#   (those core files as a library). A green -Target Test says nothing about the other 10 (Fern.cpp and Frieren.cpp among them). That is a gap to close, not a kind of file that cannot be
-#   tested: see "Everything testable is tested" under ## Code Changes. Build the
+#   wirbel_teleport_test / edel_target_test / serie_names_test / genau_scan_test / ubel_walk_test / aura_search_test /
+#   land_handoff_test / heiter_entry_test take one each, proxy_forward_test the four Lugner files, sense_stats_test Sense and BuildStamp, fern_pipe_test Fern, and solitar_god_test / dunste_fly_test / hemmung_time_test /
+#   laufen_movement_test / solide_force_test and frieren_export_test compile Solitar / Dunste / Hemmung / Laufen / Solide / Frieren against ue5_testcore
+#   (those core files as a library). Reached is not covered (todo.md `[CPP-TEST-TARGET-GAP-2026-11-23]` has what is
+#   left), and no test links the DLL itself. Build the
 #   DLL target (build_dll.py --targets UE5Dumper, or -Target DLL) before claiming a C++ change
 #   builds. Both counts are pinned by `check_derived_counts`; do not hand-edit them.
 # ⚠⚠ It is ALSO NOT READ-ONLY: the C++ narrowness above is about the C++ side ONLY —
@@ -256,7 +257,7 @@ line, trim a row, do not grow.
 | [docs/todo.md](docs/todo.md) | **What's next** — open work only, with effort/risk tags. |
 | [docs/verification-register.md](docs/verification-register.md) | **What is shipped but not yet proven on a running game** — one row per check, each naming its acceptance test. ⛔ Read its charter before proposing to delete a row. |
 | [docs/dev-log.md](docs/dev-log.md) | **What shipped** — append-only, newest-first milestone history per build number. Read when investigating when or why X was added. |
-| [docs/architecture.md](docs/architecture.md) | Directory structure (**33 .cpp + 46 .h** DLL files, **293** test files, and what each does), git submodules, build environment, component interaction + startup sequence, log layout + retention. |
+| [docs/architecture.md](docs/architecture.md) | Directory structure (**33 .cpp + 46 .h** DLL files, **295** test files, and what each does), git submodules, build environment, component interaction + startup sequence, log layout + retention. |
 | [docs/dll-spec.md](docs/dll-spec.md) | C++ DLL interface — C ABI exports (**65** — derive it, never hand-edit), the public headers, DynOff runtime offset tables, the CE Lua inject-only bridge. ⚠ The headers are ground truth; this doc trails them. |
 | [docs/working-lessons.md](docs/working-lessons.md) | ⭐ **How to work here.** Long — read the section the task needs: §1 before a verification claim, §2 before an audit, §3 before an Avalonia / CE / SQLite / build change, §4 for UE and CE facts, §6 before proposing an architecture or UX change (settled decisions), §8 before writing a code comment. Write new lessons here. |
 | [docs/naming-convention.md](docs/naming-convention.md) | Frieren-themed C++ file / namespace mapping (Macht/Genau/Aura/Serie/Ubel/Frieren/Fern/...) |

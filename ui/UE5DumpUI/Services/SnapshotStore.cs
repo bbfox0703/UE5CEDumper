@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using Microsoft.Data.Sqlite;
 using UE5DumpUI.Core;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 
 namespace UE5DumpUI.Services;
@@ -1024,9 +1025,9 @@ public sealed class SnapshotStore : ISnapshotStore
                 if (deny != null && deny.Contains(aCls)) continue;
                 var key = (Intern(aCls),
                            r.IsDBNull(1) ? -1L : r.GetInt64(1),
-                           Intern(r.IsDBNull(2) ? "" : r.GetString(2)),
+                           Intern(FixedArrays.JoinName(r.IsDBNull(2) ? "" : r.GetString(2))),
                            r.IsDBNull(7) ? -1 : r.GetInt32(7),
-                           Intern(r.IsDBNull(5) ? "" : r.GetString(5)),
+                           Intern(FixedArrays.JoinName(r.IsDBNull(5) ? "" : r.GetString(5))),
                            r.IsDBNull(6) ? -1 : r.GetInt32(6));
                 aMap[key] = (r.IsDBNull(3) ? "" : r.GetString(3),
                              r.IsDBNull(4) ? (double?)null : r.GetDouble(4));
@@ -1058,7 +1059,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 string arr  = r.IsDBNull(9) ? "" : r.GetString(9);
                 int    elem = r.IsDBNull(10) ? -1 : r.GetInt32(10);
                 int    off  = r.IsDBNull(7) ? -1 : r.GetInt32(7);
-                if (!aMap.TryGetValue((Intern(cls), idx, Intern(prop), off, Intern(arr), elem), out var a)) continue;  // B-only (added)
+                if (!aMap.TryGetValue((Intern(cls), idx, Intern(FixedArrays.JoinName(prop)), off, Intern(FixedArrays.JoinName(arr)), elem), out var a)) continue;  // B-only (added)
                 matched++;
 
                 string bHex = r.IsDBNull(3) ? "" : r.GetString(3);
@@ -1096,6 +1097,7 @@ public sealed class SnapshotStore : ISnapshotStore
                     NormPath     = r.IsDBNull(5) ? "" : r.GetString(5),
                     ObjectIndex  = (int)idx,
                     PropName     = displayProp,
+                    IsArrayElement = arr.Length > 0,
                     // Element rows carry an owner-relative prop_offset that doesn't
                     // address the heap element (separate allocation); 0 it so a
                     // naive obj_addr+offset doesn't point somewhere wrong. ObjAddr
@@ -1241,9 +1243,10 @@ public sealed class SnapshotStore : ISnapshotStore
         var fOff  = new List<int>();
         var fType = new List<string>();
         var fVal  = new List<string>();
+        var fElem = new List<bool>();
         int scanned = 0, totalMatched = 0, rowCount = 0;
 
-        void Reset() { leaves.Clear(); fName.Clear(); fOff.Clear(); fType.Clear(); fVal.Clear(); }
+        void Reset() { leaves.Clear(); fName.Clear(); fOff.Clear(); fType.Clear(); fVal.Clear(); fElem.Clear(); }
 
         void Flush()
         {
@@ -1255,7 +1258,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 if (result.Candidates.Count < max)
                     result.Candidates.Add(BuildGroupCandidate(
                         curCls, curIdx, curAddr, curName, leaves, slots, perSlot,
-                        fName, fOff, fType, fVal, query.Slots));
+                        fName, fOff, fType, fVal, fElem, query.Slots));
             }
             // Sticky across objects, and recorded even when the object did NOT match:
             // a slot truncated at the cap is exactly when a miss may be an
@@ -1297,11 +1300,13 @@ public sealed class SnapshotStore : ISnapshotStore
                 Hex = new[] { hex },
                 Num = new double?[] { num },
                 Tag = fName.Count,
+                PastFirst = FixedArrays.IsPastFirst(prop),
             });
             fName.Add(display);
             fOff.Add(off);
             fType.Add(type);
             fVal.Add(SnapshotNumeric.Render(type, hex));
+            fElem.Add(isArray);
         }
         Flush();   // last object
 
@@ -1336,7 +1341,7 @@ public sealed class SnapshotStore : ISnapshotStore
     private static GroupCandidate BuildGroupCandidate(
         string cls, long idx, string addr, string name,
         List<GroupMatch.Leaf> leaves, GroupMatch.Slot[] slots, List<int>[] perSlot,
-        List<string> fName, List<int> fOff, List<string> fType, List<string> fVal,
+        List<string> fName, List<int> fOff, List<string> fType, List<string> fVal, List<bool> fElem,
         List<SnapshotGroupSlotInput> inputs)
     {
         var cand = new GroupCandidate
@@ -1365,6 +1370,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 ScanType       = slots[s].Predicate.ToString(),
                 Value2         = inputs[s].Value2,
                 FieldName      = fName[rep],
+                IsArrayElement = fElem[rep],
                 FieldOffset    = fOff[rep],
                 FieldType      = fType[rep],
                 LeafValue      = fVal[rep],
@@ -1481,11 +1487,13 @@ public sealed class SnapshotStore : ISnapshotStore
                     Hex = new[] { old.hex, newHex },     // [oldest, newest]
                     Num = new double?[] { old.num, newNum },
                     Tag = acc.FName.Count,
+                    PastFirst = FixedArrays.IsPastFirst(prop),
                 });
                 acc.FName.Add(display);
                 acc.FOff.Add(off);
                 acc.FType.Add(type);
                 acc.FVal.Add(SnapshotNumeric.Render(type, newHex));   // show the newest value
+                acc.FElem.Add(isArray);
             }
         }
 
@@ -1501,7 +1509,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 if (result.Candidates.Count < max)
                     result.Candidates.Add(BuildGroupCandidate(
                         acc.ClassName, acc.Index, acc.ObjAddr, acc.NormPath,
-                        acc.Leaves, slots, perSlot, acc.FName, acc.FOff, acc.FType, acc.FVal, inputs));
+                        acc.Leaves, slots, perSlot, acc.FName, acc.FOff, acc.FType, acc.FVal, acc.FElem, inputs));
             }
             if (capHit) result.PerSlotCapHit = true;
         }
@@ -1532,6 +1540,7 @@ public sealed class SnapshotStore : ISnapshotStore
         public readonly List<int>    FOff  = new();
         public readonly List<string> FType = new();
         public readonly List<string> FVal  = new();
+        public readonly List<bool>   FElem = new();
     }
 
     public async Task<SpcResult> SpcQueryAsync(SpcQuery query, CancellationToken ct = default)
@@ -1577,6 +1586,7 @@ public sealed class SnapshotStore : ISnapshotStore
             var row = new SpcResultRow
             {
                 ClassName = c.ClassName, NormPath = c.NormPath, PropName = c.PropName,
+                IsArrayElement = c.IsArrayElement,
                 PropOffset = c.PropOffset, DeclaredType = c.DeclaredType, ObjAddr = c.ObjAddr,
             };
             for (int i = 0; i < n; i++) row.Values.Add(SnapshotNumeric.Render(c.DeclaredType, c.Hex[i]));
@@ -1733,6 +1743,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 Value          = "",                                   // SPC slots carry a chain, not a single target
                 ScanType       = SpcChainGlyphs(slots[s].Chain),       // "· ↓ ↑" — shown in the SPC detail row
                 FieldName      = rep.PropName,
+                IsArrayElement = rep.IsArrayElement,
                 FieldOffset    = rep.PropOffset,
                 FieldType      = rep.DeclaredType,
                 LeafValue      = rep.Hex.Count > 0 ? SnapshotNumeric.Render(rep.DeclaredType, rep.Hex[rep.Hex.Count - 1]) : "",
@@ -1788,8 +1799,8 @@ public sealed class SnapshotStore : ISnapshotStore
     // Append array_field + elem_index so SaveSlotList[0].GP and SaveSlotList[1].GP
     // (same class/owner/inner prop) stay distinct; direct fields contribute ""/-1.
     private static string SpcKey(SpcJoinMode mode, SqliteDataReader r, string cls, string prop)
-        => SpcKeyBase(mode, r, cls, prop)
-           + (char)1 + (r.IsDBNull(10) ? "" : r.GetString(10))
+        => SpcKeyBase(mode, r, cls, FixedArrays.JoinName(prop))
+           + (char)1 + (r.IsDBNull(10) ? "" : FixedArrays.JoinName(r.GetString(10)))
            + (char)1 + (r.IsDBNull(11) ? -1 : r.GetInt32(11)).ToString();
 
     /// <summary>Display prop for a (possibly array-element) row: "Array[N].Inner"
@@ -1809,6 +1820,7 @@ public sealed class SnapshotStore : ISnapshotStore
     {
         public string ClassName = "", PropName = "", NormPath = "", ObjAddr = "", DeclaredType = "";
         public int  PropOffset;
+        public bool IsArrayElement;   // its address was not captured: PropOffset is 0 and ObjAddr is the owner's
         public bool Seen;
         public readonly List<string>  Hex = new();
         public readonly List<double?> Num = new();
@@ -1837,6 +1849,10 @@ public sealed class SnapshotStore : ISnapshotStore
         bool computeObjKey = false)
     {
         int n = snapshotIds.Count;
+        // The filter is of the name shown, the newest snapshot's; an older DLL's row has no index in its name, so the
+        // first pass asks only for what is before one.
+        int bracket = propContains.IndexOf('[');
+        string propBeforeIndex = bracket < 0 ? propContains : propContains[..bracket];
         var intern = new Dictionary<string, string>(StringComparer.Ordinal);
         string Intern(string s) { if (intern.TryGetValue(s, out var v)) return v; intern[s] = s; return s; }
 
@@ -1862,7 +1878,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 // SpcKey) so elements stay distinct; the filter + display use the path.
                 string displayProp = SpcDisplayProp(r, prop);
                 if (classContains.Length > 0 && cls.IndexOf(classContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                if (propContains.Length  > 0 && displayProp.IndexOf(propContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (propBeforeIndex.Length > 0 && displayProp.IndexOf(propBeforeIndex, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 string key = SpcKey(mode, r, cls, prop);
                 if (cands.ContainsKey(key)) continue;
                 var c = new Cand { ClassName = Intern(cls), PropName = Intern(displayProp) };
@@ -1895,11 +1911,14 @@ public sealed class SnapshotStore : ISnapshotStore
                     string prop = r.IsDBNull(4) ? "" : r.GetString(4);
                     string key = SpcKey(mode, r, cls, prop);
                     if (!cands.TryGetValue(key, out var c) || c.Seen) continue;
+                    string shown = newest ? SpcDisplayProp(r, prop) : "";
+                    if (newest && propContains.Length > 0 && shown.IndexOf(propContains, StringComparison.OrdinalIgnoreCase) < 0) continue;
                     c.Seen = true;
                     c.Hex.Add(r.IsDBNull(7) ? "" : r.GetString(7));
                     c.Num.Add(r.IsDBNull(8) ? (double?)null : r.GetDouble(8));
                     if (newest)
                     {
+                        c.PropName     = Intern(shown);   // as the newest names it: "Use" looks it up there
                         c.NormPath     = r.IsDBNull(1) ? "" : r.GetString(1);
                         c.ObjAddr      = r.IsDBNull(6) ? "" : r.GetString(6);
                         // Struct-array-element rows carry an owner-relative offset
@@ -1907,6 +1926,7 @@ public sealed class SnapshotStore : ISnapshotStore
                         // 0 it so a naive obj_addr+offset doesn't point somewhere
                         // wrong. ObjAddr stays the owner for Open in Live Walker.
                         bool isArrayElem = !r.IsDBNull(10) && r.GetString(10).Length > 0;
+                        c.IsArrayElement = isArrayElem;
                         c.PropOffset   = isArrayElem ? 0 : (r.IsDBNull(5) ? 0 : r.GetInt32(5));
                         c.DeclaredType = r.IsDBNull(3) ? "" : r.GetString(3);
                     }
@@ -2101,8 +2121,9 @@ public sealed class SnapshotStore : ISnapshotStore
     private static string BuildDiscoverSql(IReadOnlyList<long> ids, IReadOnlyList<string>? deny)
     {
         int n = ids.Count;
-        const string KEY = "class_fqn, norm_path, prop_name, COALESCE(prop_offset,0), " +
-                           "COALESCE(array_field,''), COALESCE(elem_index,-1)";
+        string KEY = $"class_fqn, norm_path, {FixedArrays.JoinNameSql("prop_name")}, COALESCE(prop_offset,0), " +
+                     $"{FixedArrays.JoinNameSql("COALESCE(array_field,'')")}, COALESCE(elem_index,-1)";
+        string newest = $"CASE WHEN snapshot_id=$s{n - 1} THEN";
         var sb = new StringBuilder();
         sb.Append("WITH dedup AS (SELECT class_fqn, norm_path, prop_name, prop_offset, array_field, elem_index, ");
         sb.Append("declared_type, snapshot_id, hex, numeric_value, obj_addr, ");
@@ -2116,8 +2137,8 @@ public sealed class SnapshotStore : ISnapshotStore
             for (int i = 0; i < deny.Count; i++) { if (i > 0) sb.Append(','); sb.Append($"$d{i}"); }
             sb.Append(')');
         }
-        sb.Append(") SELECT class_fqn, MIN(declared_type) AS dt, prop_name, array_field, elem_index, norm_path, ");
-        sb.Append($"MIN(CASE WHEN snapshot_id=$s{n - 1} THEN obj_addr END) AS addrNewest");
+        sb.Append($") SELECT class_fqn, MIN(declared_type) AS dt, MIN({newest} prop_name END), ");
+        sb.Append($"MIN({newest} array_field END), elem_index, norm_path, MIN({newest} obj_addr END) AS addrNewest");
         for (int i = 0; i < n; i++)
             sb.Append($", MIN(CASE WHEN snapshot_id=$s{i} THEN hex END) AS h{i}");
         for (int i = 0; i < n; i++)

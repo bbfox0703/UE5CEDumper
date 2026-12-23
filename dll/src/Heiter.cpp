@@ -38,9 +38,6 @@ extern "C" bool UE5_AutoStart();
 extern "C" bool UE5_AutoStartBlocking();
 extern "C" bool UE5_StartPipeServer();
 
-// Detach-on-destroy per Routine's contract. One handle, file-scope: this path runs once, from
-// the single auto-start thread, so there is nothing to serialise against.
-static Routine::SafeThread s_autoStartWatcher;
 extern "C" void UE5_Shutdown();
 
 // Note: the dxgi proxy resolves the real dxgi exports LAZILY, from its asm
@@ -129,6 +126,12 @@ static void AutoStartBody()
     // Brief delay for game to finish early init (avoid pipe creation during process startup)
     Sleep(500);
 
+    // The server's start would clear that shutdown, and the shutdown publishes the state. [START-UNDOES-SHUTDOWN-2026-12-22]
+    if (Tot::ShutdownRequested()) {
+        LOG_WARN("DllMain ProxyStart: this copy was shut down before its pipe server started -- not starting");
+        return;
+    }
+
     bool ok = UE5_StartPipeServer();
     {
         // [DUMPER-SECOND-COPY-AUTOSTART] A later copy took over while the pipe started: its hand-off published this
@@ -137,6 +140,13 @@ static void AutoStartBody()
         if (Land::RefusesStart(Land::State())) {
             LOG_WARN("DllMain ProxyStart: a later copy of the dumper took over while the pipe started -- publishing "
                      "nothing");
+            return;
+        }
+        // Shut down while the pipe started: the state is the shutdown's to publish. A stop of the server alone
+        // publishes none, and RUNNING would keep a script waiting for this start.
+        if (Tot::ShutdownRequested()) {
+            LOG_WARN("DllMain ProxyStart: this copy was shut down while its pipe server started");
+            if (g_invokeMailbox.initState == Mimic::INIT_RUNNING) g_invokeMailbox.initState = Mimic::INIT_IDLE;
             return;
         }
         g_invokeMailbox.initState = ok ? Mimic::INIT_READY : Mimic::INIT_FAILED;
@@ -237,6 +247,12 @@ static void AutoStartBody()
         CloseHandle(testPipe);
     }
 
+    // Shut down since the DLL was loaded: a start would clear that. [START-UNDOES-SHUTDOWN-2026-12-22]
+    if (Tot::ShutdownRequested()) {
+        LOG_WARN("DllMain AutoStart: this copy was shut down before its auto-start began -- not starting");
+        return;
+    }
+
     // [DUMPER-SECOND-COPY-AUTOSTART] A busy pipe whose holder is unknown may be another copy of the dumper in this
     // process, and the later copy takes over from that one rather than waiting for it: it scans, and its pipe start
     // retires the earlier copy (Land::RetireEarlierCopies).
@@ -251,39 +267,32 @@ static void AutoStartBody()
                  static_cast<unsigned long>(holderPid));
         // SKIPPED, not FAILED: a pipe server IS up (owned by the other instance), so a CE Lua
         // poller should proceed to connect rather than report an error. It stays SKIPPED only
-        // until the watcher below actually runs the auto-start.
+        // until the watch below ends and the auto-start runs.
         g_invokeMailbox.initState = Mimic::INIT_SKIPPED;
 
         // Deliberately NOT "just let the normal path run and let Frieren's watcher handle the
         // pipe". Falling through would make this process pay a full GObjects scan while another
         // instance owns everything — which is the cost this guard exists to avoid. Waiting first
         // and scanning only if the pipe actually frees keeps that saving and still recovers.
-        s_autoStartWatcher = std::thread([holderPid]() {
-            for (int i = 0; i < Voll::kClaimWatchMaxTries; ++i) {
-                if (Tot::ShutdownRequested()) return;
-                Sleep(Voll::kClaimWatchPollMs);
-
-                // Asked without connecting (Voll::WaitSaysServed): an open would be a client
-                // arriving at the holder's server and leaving, twice a second. A busy pipe is the
-                // holder alive with every instance in use — still theirs. Only "not found" means
-                // the pipe is really gone.
-                const BOOL waited = WaitNamedPipeW(Voll::OwnPipeName().c_str(), Voll::kWatchWaitMs);
-                const DWORD err = waited ? 0 : GetLastError();
-                if (Voll::WaitSaysServed(waited != FALSE, err)) continue;
-
+        // This thread is the auto-start's own, so the watch runs on it.
+        int waitedMs = 0;
+        switch (Voll::WatchPipe(waitedMs)) {
+            case Voll::WatchEnd::Freed:
                 LOG_WARN("AutoStartWatcher: pipe freed by PID %lu after %d ms — running the "
                          "auto-start that was deferred",
-                         static_cast<unsigned long>(holderPid),
-                         (i + 1) * Voll::kClaimWatchPollMs);
+                         static_cast<unsigned long>(holderPid), waitedMs);
                 UE5_AutoStartBlocking();
                 LOG_INFO("AutoStartWatcher: deferred auto-start returned");
                 return;
-            }
-            LOG_WARN("AutoStartWatcher: PID %lu still holds the pipe after %d s — giving up. "
-                     "This process is not initialised and nothing can connect to it.",
-                     static_cast<unsigned long>(holderPid),
-                     (Voll::kClaimWatchMaxTries * Voll::kClaimWatchPollMs) / 1000);
-        });
+            case Voll::WatchEnd::ShutDown:
+                LOG_INFO("AutoStartWatcher: shut down while it waited for the pipe -- not starting");
+                return;
+            case Voll::WatchEnd::GaveUp:
+                LOG_WARN("AutoStartWatcher: PID %lu still holds the pipe after %d s — giving up. "
+                         "This process is not initialised and nothing can connect to it.",
+                         static_cast<unsigned long>(holderPid), waitedMs / 1000);
+                return;
+        }
         return;
     }
 
@@ -305,8 +314,7 @@ static void AutoStartBody()
 // halves of the UE5_PROXY_BUILD split. Heiter.cpp defines AutoStartThreadProc TWICE —
 // once inside `#ifdef UE5_PROXY_BUILD` and once in its `#else` — while the CreateThread
 // call site below is common code. Putting this proc beside either copy compiles the DLL
-// it happens to match and breaks the other four flavours with an undeclared identifier,
-// and NO test target compiles Heiter.cpp, so only a `-Target DLL` build catches it.
+// it happens to match and breaks the other flavours with an undeclared identifier.
 //
 // RunThreadGuarded for the same reason the auto-start proc uses it: std::filesystem
 // throws, and a throw out of a raw thread proc is std::terminate.
@@ -392,8 +400,7 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID /*reserved*/) {
 
             // Same guard AutoStartBody already applies, hoisted here because the decision
             // it drives is "create threads or not" and that has to be made BEFORE the
-            // threads exist. Fed the FULL path, which is what the tested helper takes —
-            // DllMain itself is unreachable from a test.
+            // threads exist.
             startBackgroundThreads = HostAllowsBackgroundThreads(procPathW);
 
             // UTF-8 encode the WIDE path already in hand rather than asking Windows for a

@@ -276,6 +276,9 @@ public class GroupSlotMatch
     public string    ScanType       { get; set; } = "Exact";  // per-slot predicate
     public string    Value2         { get; set; } = "";   // Between upper bound
     public string    FieldName      { get; set; } = "";   // representative match
+    /// <summary>As <see cref="SnapshotDiffRow.IsArrayElement"/>: set by the snapshot queries, whose
+    /// <see cref="Addr"/> is then the owner's.</summary>
+    public bool      IsArrayElement { get; set; }
     public int       FieldOffset    { get; set; }
     public string    FieldType      { get; set; } = "";
     public byte      BoolFieldMask  { get; set; } = 0xFF;
@@ -483,6 +486,9 @@ public class GroupScanBeginResult
     /// derivable client-side: the request omits the key when it equals the UI default.
     /// 0 from a DLL that predates the key.</summary>
     public int   PerSlotCap     { get; set; }
+    /// <summary>[FERN-REVIEW-REST-2026-12-23] Objects that matched and were let go so the session fits the game's memory:
+    /// <see cref="Total"/> is without them, and no refine can bring them back. 0 from an older DLL.</summary>
+    public long  CandidatesDropped { get; set; }
     public List<GroupCandidate> Candidates { get; set; } = new();
     public List<ClassCount> ClassHistogram { get; set; } = new();
     public int ClassDistinct { get; set; }
@@ -498,6 +504,8 @@ public class GroupScanRefineResult
     /// stored pool and never re-runs the matcher, so it cannot recompute this.</summary>
     public bool  PerSlotCapHit { get; set; }
     public int   PerSlotCap    { get; set; }
+    /// <summary>Carried from the first scan, like <see cref="PerSlotCapHit"/>.</summary>
+    public long  CandidatesDropped { get; set; }
     public List<GroupCandidate> Candidates { get; set; } = new();
     public List<ClassCount> ClassHistogram { get; set; } = new();
     public int ClassDistinct { get; set; }

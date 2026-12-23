@@ -1,0 +1,14 @@
+// landcopy_fixture's VERSIONINFO: build 2000, the fourth FILEVERSION part. The other parts and the ProductVersion hold
+// other numbers, so a build read from the wrong place shows.
+#include <winresrc.h>
+
+VS_VERSION_INFO VERSIONINFO
+    FILEVERSION    3, 5, 7, 2000
+    PRODUCTVERSION 11, 13, 17, 1999
+    FILEFLAGSMASK  VS_FFI_FILEFLAGSMASK
+    FILEFLAGS      0x0L
+    FILEOS         VOS_NT_WINDOWS32
+    FILETYPE       VFT_DLL
+    FILESUBTYPE    VFT2_UNKNOWN
+BEGIN
+END

@@ -29,6 +29,222 @@ builds ≤696 in
 
 -----
 
+## 2026-12-23 (no build change) — An optional struct inside another, checked on a running game; CI repaired `[REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]`
+
+- **DumperTest58 now holds an optional struct inside another**, on its actor and in an array's elements: one with all of it
+  set, one with the inner parts let go, one with the whole let go, one never set. The let-go ones keep their old bytes, so
+  a search that does not look at the "is set" bytes gives a wrong answer there. Packaged again, Shipping and Development.
+- `tools/verify/s6_optionals.py two` checks Find References, the Address Finder, Value Search with Next Scan, and group
+  search against it, clears each "is set" byte in turn, and moves the array to another place in memory. All 37 checks pass
+  on build 3823, on both packages. With the search code from before builds 3822 and 3823 the same check fails: neither
+  the references nor the values are found. Find Path and snapshots are not in it: the tests alone cover those.
+- The older optional checks (`l82`, `l84`, `l86`) pass on the new Shipping package.
+- **CI on the pull request failed for two reasons, both in the tests.** `aura_search_test` shared its walks over as many
+  threads as the machine has cores for, and three expected texts were those of 14 threads: the test now names its own CPU.
+  The stand-in proxy DLLs of `proxy_forward_test` wrote their import libraries to one shared name, so two links running at
+  once could lock each other out: each has its own folder now.
+
+## 2026-12-23 (build 3823) — References in an optional struct inside another are found `[REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]`
+
+- **Find References and Find Path see an object held in an optional struct that is itself inside an optional struct**, and
+  one in an optional pointer inside an optional struct. Before, they stopped at the first optional and said nothing. Such
+  a reference counts only while every optional above it is set.
+- Still left out: an optional that has no "is set" byte of its own, unless it holds a plain object pointer (null says it).
+- Tests: red then green in `aura_search_test`, for each kind of reference with both optionals set and with either one not.
+  All 26 C++ programs pass (also under AddressSanitizer), and the C# suite (8,927 tests). On DumperTest58 (UE 5.8, Shipping)
+  a reference in one optional struct is found, dropped while its "is set" byte is cleared, and found again; that fixture
+  has no optional struct inside another, so the new case is proven by the tests only.
+  `dist\UE5DumpUI.exe` 67,110,912 bytes (64.0 MB, AOT).
+
+## 2026-12-23 (build 3822) — Values in an optional struct are searched `[OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]`
+
+- **Value Search, group search and snapshots look inside an optional struct (`TOptional<FStruct>`) while it is set**: its
+  numbers, texts and vectors, an optional inside another, and the arrays, sets and maps in it. Before, no search found its
+  own members, and only a Deep search found what its containers hold. Group search and snapshots now take an optional of a
+  plain number too.
+- **Next Scan drops such a value once the optional is no longer set.** The game leaves the old bytes in memory then, so a
+  Deep search used to keep them as if they were current. This holds for an optional inside an array's element as well, also
+  after the array moved to another place in memory.
+- The Address Finder also names an address in a container that is below two optional structs.
+- Still left out: an optional that has no "is set" byte of its own, and, for Find References and Find Path only, an object
+  held in an optional struct inside another one. `[REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]`
+- Tests: red then green twice in `aura_search_test` (`held.*`); the second round is for four gaps a review found in the
+  first version. All 26 C++ programs pass (also under AddressSanitizer), and the C# suite (8,927 tests). On DumperTest58
+  (UE 5.8, Shipping) the number in the optional that is set was found, none came from the one that is not, and with its "is
+  set" byte cleared Next Scan dropped it and a new First Scan did not find it.
+  `dist\UE5DumpUI.exe` 67,110,912 bytes (64.0 MB, AOT).
+
+## 2026-12-23 (build 3821) — A search for a vector looks inside structs `[VECTOR-IN-STRUCT-NOT-SCANNED-2026-12-23]`
+
+- **Value Search for FVector or FRotator finds a vector wherever it finds a number**: inside a struct
+  (`Transform.Translation`), an array of structs (`Seen[1].Translation`) and, further in, an array or map inside those
+  (`Routes[1].Stops[1]`). Before, only a class's own vectors and arrays, sets and maps of vectors were looked at, and
+  nothing said so. "Deep (nested containers)" now counts for these two types as well. Next Scan follows such a hit, and a
+  jump from one selects the vector's row.
+- A broad search (`Bigger`, `Between`) returns more than it did, so it reaches the result limit sooner.
+- Still left out, as for numbers: a value inside an optional struct. `[OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]`
+- Tests: red then green in `aura_search_test`; five landing cases in `DeepContainerChainTests`. All 26 C++ programs pass (also under AddressSanitizer), and the C# suite (8,924 tests). On DumperTest (UE 5.4, Shipping) a search for any vector returned 5,389 values, 3,275 of them inside structs, each equal to what is in memory and none twice.
+  `dist\UE5DumpUI.exe` 67,110,400 bytes (64.0 MB, AOT).
+
+## 2026-12-23 (build 3820) — Every value of a fixed-length array is found, shown and exported `[FIXED-ARRAY-PAST-FIRST-2026-12-23]`
+
+A member declared with a fixed number of values (`int32 Stats[4]`, `UObject* Slots[4]`) was handled as its first value alone.
+
+- **Value Search, group scans, snapshots, Find References, Locate and Find by address look at each value**, and name it
+  `Stats[2]`. Up to 1024 values of one array and 4000 of a class are looked at; the log says when an array is longer. They
+  take no other field's room: in a group scan the values of a long array are kept after every other match.
+- **Live Walker shows such a member as one row that opens into its values**, up to the Array Limit, each with its own address,
+  edit, drill-down and bookmark. A jump to a value opens the array; a jump to one the limit left out selects the array and
+  says to go on by hand.
+- **Copy CE XML, Copy CE Field and CSX write every value** at its own offset, and say when the limit cut an array.
+- Snapshots taken by an older build still compare: their one value is the first of the array now.
+- Class Pivot and Detect Player Stats take a drop or a pick in any value as the member's. An MCP field write still refuses one
+  value of an array, and says so.
+- Not yet: the SDK header, Dump Explorer, DataTable rows, the Freeze scripts and Force. `[FIXED-ARRAY-REST-2026-12-23]`
+- Tests: red then green in `aura_search_test`, `ubel_walk_test`, `fern_pipe_test`, `dll_core_test` and `FixedArrayRowsTests`; two
+  reviews of the change found 18 faults, all fixed. All 26 C++ test programs and 8,918 C# (1 skipped), 0 failed,
+  the C++ ones under ASan too.
+  On DumperTest (UE 5.4 Shipping) Value Search, Next Scan, a group scan, a snapshot and the walk each found
+  `FixedArr[6]` of an `int32[8]` where it is.
+  `dist\UE5DumpUI.exe` 67,110,400 bytes (64.0 MB, AOT).
+
+## 2026-12-23 (build 3819) — Searches look where they said they did, and what could not be read is said to be unread `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+Faults the first behaviour tests of the core found: the object array, the names, the property walk, the scans, the pipe's
+gameplay commands and God Mode. Each tag has its row in `todo.md`.
+
+**Searches**
+- **Value Search no longer skips a class that keeps the value only inside a struct or container** when Deep or Native is on,
+  and a yes/no value inside a container is one bit. A native snapshot holds classes that declare nothing.
+  `[SCAN-NO-FIELD-CLASS-SKIPPED-2026-12-23]` `[SCAN-BOOL-BIT-IN-ELEMENT-2026-12-23]`
+- **Before UE 4.25 a search looks inside containers too**: a value, an address or a reference in a TArray, TSet or TMap was
+  never found there. `[UPROP-CONTAINER-BLIND-2026-12-23]`
+- "Classes searched" counts the classes searched: not those a filter left out, and not 0 when the scan stopped at its limit.
+- Results sorted by value put a vector by its numbers, and NaN last. A group scan's limit per value counts places, so a field
+  read at two widths no longer uses two of them.
+- The Related list takes the nearest objects first; "inherited by" counts every class in a game-only property search.
+  `[RELATED-NEAREST-FIRST-2026-12-23]` `[INHERIT-COUNT-GAME-ONLY-2026-12-23]`
+- A search for instances that was cut short says so, and so does the Instance Finder. A class list that holds every class
+  no longer says there are more.
+- A deep search finds what the arrays inside an optional struct hold; it found the sets and maps there only.
+- Find References says when part of the sparse delegates could not be read. A path search in a set or map ends where its
+  data does. Looking up an empty name finds nothing.
+- The class list scores a class below ActorComponent as a component, not as an actor.
+
+**Live Walker, tables and names**
+- **Memory that did not read is shown as unread**, not as null, none, 0 or empty: values, strings (freed text included),
+  table rows, struct arrays. `[WALK-UNREAD-SAID-EMPTY-2026-12-23]`
+- **A struct inside a table row and in a search preview is read by its own members** instead of as floats, a row past 4 KB
+  whole; a Blueprint struct lists its fields, in the exports too. `[ROW-STRUCT-AS-FLOATS-2026-12-23]`
+- **A name keeps its trailing number**: enumerators, class names in the searches, sparse delegates and what is bound to them.
+  `[NAME-NUMBER-DROPPED-2026-12-23]`
+- A place in a map says whether it is in the key or in the value, and the walk to it goes to that one.
+  `[MAP-SIDE-IN-DRILL-2026-12-23]`
+- A set of 16-byte-aligned structs is read at its own stride. A struct array's members past 1,024 bytes, and the names of an
+  old engine's enum arrays, are there. A sparse delegate past the array limit has its own count.
+  `[SET-STRIDE-ALIGN16-2026-12-23]` `[SPARSE-COUNT-IS-THE-LIMIT-2026-12-23]`
+
+**Start and scan**
+- **Stopping the pipe server never hangs**, which is what unticking the CE script does. `[STOP-HANGS-IN-CANCEL-2026-12-23]`
+- **A scan cache that another program holds or that does not read is kept**, not replaced by one with this game only.
+- A rescan starts from nothing. A name pool with its block table or header elsewhere gives its names. An object array of
+  16-byte items is not taken for one in chunks; one kept in the image must be made of objects. An engine built without editor
+  ids is laid out as shipped. `[NAME-IN-A-POINTER-HALF-2026-12-23]` `[STATIC-ARRAY-NO-OBJECTS-2026-12-23]`
+  `[TAG-KEPT-ON-WIDE-VARIANT-2026-12-23]` `[GIVEUP-UPROPERTY-MEMBERS-2026-12-23]`
+- An object array is recognised when its objects fill its chunks exactly.
+- The experimental switch counts from the next rescan, with no new injection.
+- One scan pattern with many wrong matches no longer fills the log.
+
+**Gameplay cards and recordings**
+- **God Mode says when the pawn's flag took no write or could not be read**; it used to say it was on.
+- **A change that is refused changes nothing**: the hold stays with the one who set it, from the UI and from CE, and a number
+  too large for its field is refused. `[REFUSED-FORCE-TAKES-OWNER-2026-12-22]`
+- **The MCP server does not call a function whose flags did not read**: it could be a network call, and it was called. The UI and
+  Cheat Engine call what the user asks, as before. `[UNREAD-FLAGS-CALLED-2026-12-23]`
+- Fly follows only a pawn the object array gives. The foreground lock says which cursor hook it could not set.
+  `[FLY-SCANNED-PAWN-2026-12-23]`
+- A Live Funcs recording is left whole by a request that is refused or comes from another client.
+- Native cross-references: a function past 4 KB is read to its end, one too long says it was cut, and a field that is only
+  written is not shown as read too. `[FERN-REVIEW-REST-2026-12-23]`
+
+**Building it**
+- `build.cmd` runs its own `build.ps1` when called from another folder with an argument. `[BUILD-CMD-RUNS-CWD-2026-12-23]`
+- Tests: `serie_names_test`, `genau_scan_test`, `ubel_walk_test`, `aura_search_test`, `solitar_god_test`,
+  `dunste_fly_test`, `mimic_mailbox_test` and others are new; `tools/verify/mutate_cpp.py` changes one thing at a time in a
+  source file and lists the changes no test notices. All 26 C++ test programs and 8848 C# (1 skipped), 0 failed.
+  `dist\UE5DumpUI.exe` 66,998,272 bytes (63.9 MB, AOT).
+
+## 2026-12-23 (build 3817) — A yes/no column of a data table shows its own bit, and a value search takes the whole number `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+Faults the first C++ tests of the commands that read a game (`Fern.cpp`, part 2) found.
+
+- **A data table's yes/no column that shares its byte with others shows its own value.** It read "true" when any of the
+  others was, and an export wrote the whole byte. Where the rows are used: Live Walker's data-table rows and their CE XML /
+  CSX, and Class Pivot over a data table.
+- **A value search reads the whole number.** "11,000" was searched as 11 and is now refused; "011" is 11, not 9.
+- **A group refine that is refused leaves the session as it was**, so the next refine starts from the same results.
+- **A page asked for past the end of a list, or with a huge limit, no longer reads past the array.**
+- A batch answers in the order it was asked, an entry that cannot be read included. An address that is not one is named
+  in the error.
+- Tests: `fern_pipe_test` drives every command that reads a game (916 checks over real pipes, was 526, also under ASan);
+  15 C# tests that read `Fern.cpp` as text are gone, what they pinned is now run. All 21 C++ test programs and 8,888 C# (1 skipped), 0 failed.
+  `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
+## 2026-12-23 (build 3816) — A cut-short start no longer passes for a finished one, and stopping the pipe always ends `[CPP-TEST-TARGET-GAP-2026-11-23]`
+
+Faults the first C++ tests of the session's start and stop (`Frieren.cpp`), the pipe server (`Fern.cpp`) and the diagnostics
+numbers (`Sense.cpp`) found.
+
+- **A scan that was cut short, by a client that left or a stop, is scanned again.** Its half of the pointers used to stay
+  published, so the UI and the CE scripts took the game as scanned.
+- **A start that crashes says FAILED** instead of leaving the script waiting out its time. Stopping the pipe also stops a
+  start that still waits for it.
+- **Stopping the pipe server always ends.** It could wait for ever when nobody connected at the right moment.
+- **A connection is always given back**, whatever ended its last request. One that the stop gave up on serves nothing after
+  a restart.
+- **A request over the size limit gets an answer** under its own id, an empty line is skipped, and an error text with
+  broken characters no longer wedges the connection.
+- **A watch on an address nobody can read is refused** instead of holding a slot in silence. A fly setting with one bad
+  value changes nothing. A rescan that failed says so.
+- Long names are cut at a whole character: function, class and map names in any language.
+- Diagnostics: a request that took weeks is no longer shown as short (the time wrapped at 21 days), and the CPU figure stays
+  within 100% on a machine with more than 64 logical processors.
+- Tests: `sense_stats_test` (32 checks), `frieren_export_test` and `fern_pipe_test` (526 checks over real pipes) are new; every
+  DLL source file now reaches a C++ test. All 21 C++ test programs and 8,906 C# (1 skipped), 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
+## 2026-12-22 (build 3814) — Stopping the dumper while it is starting now stops it `[START-UNDOES-SHUTDOWN-2026-12-22]` `[PROXY-BYHANDLE-PTR-2026-12-22]`
+
+- **Unticking the CE script right after the DLL was loaded is no longer undone.** The start slept a moment first, then went
+  on and cleared the stop. The same held for a DLL that waits for a pipe another process serves (up to five minutes),
+  and for a proxy in its first half second or while its pipe started.
+- **The version.dll proxy passes `GetFileVersionInfoByHandle` on correctly.** Its last pointer was cut to 32 bits, so a game
+  that calls this undocumented function would have crashed. None is known to.
+- A DLL that waited for the pipe, was stopped and was started again while the pipe was still held said READY with nobody
+  waiting any more. It waits again.
+- Checked live on DumperTest Shipping (UE 5.4), the injected DLL and the version.dll proxy: each shut down in its first wait
+  stays down, and started again is READY in under a second and answers on the pipe (24,552 objects). The proxy was injected
+  by hand, not loaded by the game; the held-pipe cases rest on the tests.
+- Tests: the four proxies and the DLL's entry point have their first, `proxy_forward_test` (199 checks) and
+  `heiter_entry_test` (100), both also under ASan; 173 mutants, 169 detected, the other four change nothing a test can see.
+  All 18 C++ test programs and 8,871 C# (1 skipped), 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes (63.9 MB, AOT).
+
+## 2026-12-22 (build 3813) — Several copies of the dumper in one game: fewer ways to end up with none `[LAND-HANDOFF-GAPS-2026-12-22]`
+
+A game can hold more than one copy of the DLL, a proxy in its folder and one injected later, say; the later copy takes over.
+
+- **Unticking a copy while it is still scanning no longer costs you the copy that works.** It used to go on, shut the
+  other one down, and then say READY without answering any script.
+- **Ticking it again right away works.** The new start runs as soon as the cancelled scan has ended.
+- A take-over that failed to start, or that the other copy refused, is tried again the next time the script is ticked.
+- If a copy crashes while it hands over, scripts bound to it are refused at once instead of waiting for an answer.
+- With three copies, one of them an old build: that build's scripts are no longer left without an answer when the last copy
+  takes over from the middle one, and two copies no longer answer the same script.
+- Checked live on DumperTest Shipping (UE 5.4) with three copies: all checks pass (register row of the same tag). The
+  refused, crashed and three-copy old-build cases rest on the tests.
+- Tests: `Land.cpp` has its first, `land_handoff_test`, 121 checks, also under ASan; 114 mutants, 113 detected, the last
+  changes nothing. All 16 C++ test programs and 8,875 C# (1 skipped), 0 failed. `dist\UE5DumpUI.exe` 66,990,592 bytes
+  (63.9 MB, AOT).
+
 ## 2026-12-22 (build 3812) — Unticking the CE script puts the game's values back `[REENABLE-HOLDS-NO-WORKER-2026-12-22]`
 
 - **Unticking the CE script (`UE5_Shutdown`), a hand-off to a later copy of the dumper, and `UE5_StopPipeServer` now end

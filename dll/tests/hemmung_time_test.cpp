@@ -1049,6 +1049,14 @@ int main() {
         PutF(ws, kTimeDil, 1.0f);
     }
 
+    {   blk("CLEAN - a reset that works warns of nothing");
+        const size_t before = warnCount();
+        check("setup: held", SetDilation(G, 0.25) == 1);
+        const int32_t rc = ResetDilation(G);
+        check("CLEAN ⭐: put back, with no warning that it was not", rc == TR_OK && GetF(ws, kTimeDil) == 1.0f && warnCount() == before,
+              num(static_cast<double>(warnCount() - before)));
+    }
+
     StopWorker();
     printf("\n%d checks, %d failure(s)\n", g_pass + g_fail, g_fail);
     return g_fail == 0 ? 0 : 1;

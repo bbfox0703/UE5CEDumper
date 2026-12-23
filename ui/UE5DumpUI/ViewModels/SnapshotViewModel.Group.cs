@@ -302,7 +302,7 @@ public partial class SnapshotViewModel
     {
         if (slot == null || _platform == null || string.IsNullOrEmpty(slot.Addr)) return;
         // [UI-TEXT-AUDIT-2026-11-18] An array-element slot carries only its owner's base: HEX and +CE refuse it too.
-        if (Helpers.AobMakerActions.IsSnapshotElementRow(slot.FieldName))
+        if (slot.IsArrayElement)
         {
             GroupStatusText = Helpers.AobMakerActions.NoOwnAddressText(slot.FieldName);
             return;
@@ -327,7 +327,7 @@ public partial class SnapshotViewModel
     /// base, and the status line says so.</summary>
     private string SlotCeAddress(GroupSlotMatch slot)
     {
-        if (Helpers.AobMakerActions.IsSnapshotElementRow(slot.FieldName))
+        if (slot.IsArrayElement)
         {
             GroupStatusText = Helpers.AobMakerActions.NoOwnAddressText(slot.FieldName);
             return "";

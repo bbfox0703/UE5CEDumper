@@ -1,7 +1,9 @@
 // sein_retention_test.cpp
-// UE5CEDumper — the log retention sweep, run off the DllMain loader lock.
+// UE5CEDumper — the logger: the retention sweep, run off the DllMain loader lock, and what a log file holds.
 //
 // WHAT THIS COVERS
+//   Which file a category's lines go to, the lines logged before the files are open, a run's log archived by its own
+//   time, the rotation at the size limit, and where lines go when a file cannot be opened.
 //   Sein::RunRetentionSweep and the two sweeps it drives (PruneAgedLogs,
 //   PruneStaleProcessFolders). Between them they hold the only `remove_all` in the DLL
 //   and decide what gets deleted from the user's log tree on every process start.
@@ -30,11 +32,35 @@
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>   // getenv_s: the AddressSanitizer build's negative control
+#include <share.h>
+#include <shlobj.h>
 #include <string>
+#include <vector>
 
 namespace BuildStamp { const char* VersionString(); }
 
+// Where %LOCALAPPDATA% is, and which log files cannot be opened, as a block says. No answer until one is given: the real
+// folder is never this test's.
+static std::wstring g_appData;
+static std::wstring g_refuse[5];       // a file name's beginning, L"*" for every one
+static int g_refuseErrno = 13;
+static HRESULT FxKnownFolder(REFKNOWNFOLDERID, DWORD, HANDLE, PWSTR* out) {
+    if (g_appData.empty()) return E_FAIL;
+    *out = static_cast<PWSTR>(CoTaskMemAlloc((g_appData.size() + 1) * sizeof(wchar_t)));
+    wcscpy_s(*out, g_appData.size() + 1, g_appData.c_str());
+    return S_OK;
+}
+static FILE* FxOpen(const wchar_t* path, const wchar_t* how, int share) {
+    const wchar_t* leaf = wcsrchr(path, L'\\');
+    for (const auto& r : g_refuse)
+        if (!r.empty() && (r == L"*" || (leaf && wcsncmp(leaf + 1, r.c_str(), r.size()) == 0))) { errno = g_refuseErrno; return nullptr; }
+    return _wfsopen(path, how, share);
+}
+#define SHGetKnownFolderPath FxKnownFolder
+#define _wfsopen FxOpen
 #include "../src/Sein.cpp"  // NOLINT — see "WHY IT #includes THE .cpp"
+#undef SHGetKnownFolderPath
+#undef _wfsopen
 
 namespace BuildStamp { const char* VersionString() { return "sein_retention_test"; } }
 
@@ -138,6 +164,48 @@ struct Fixture {
         Sein::RunRetentionSweep();
     }
 };
+
+// A log file's lines, read while it may still be open for writing.
+static std::vector<std::string> Lines(const fs::path& p) {
+    std::vector<std::string> out;
+    FILE* f = _wfsopen(p.c_str(), L"rb", _SH_DENYNO);
+    if (!f) return out;
+    std::string text;
+    char buf[4096];
+    for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
+    fclose(f);
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = text.find("\r\n", at);
+        if (end == std::string::npos) { out.push_back("(unfinished) " + text.substr(at)); break; }
+        out.push_back(text.substr(at, end - at));
+        at = end + 2;
+    }
+    return out;
+}
+// A line without its time, which every line starts with.
+static std::string Said(const std::string& line) { return line.size() > 26 && line[0] == '[' && line[24] == ']' ? line.substr(26) : "(no time) " + line; }
+static size_t Count(const std::vector<std::string>& lines, const std::string& said) {
+    size_t n = 0;
+    for (const auto& l : lines) n += Said(l) == said;
+    return n;
+}
+static std::string Joined(const std::vector<std::string>& lines) {
+    std::string s;
+    for (const auto& l : lines) s += "\n      " + l.substr(0, 200);
+    return s;
+}
+// A file last written at a local time.
+static void WrittenAt(const fs::path& p, WORD y, WORD mo, WORD d, WORD h, WORD mi, WORD s) {
+    SYSTEMTIME st{};
+    st.wYear = y; st.wMonth = mo; st.wDay = d; st.wHour = h; st.wMinute = mi; st.wSecond = s;
+    FILETIME local{}, ft{};
+    SystemTimeToFileTime(&st, &local);
+    LocalFileTimeToFileTime(&local, &ft);
+    HANDLE f = CreateFileW(p.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    SetFileTime(f, nullptr, nullptr, &ft);
+    CloseHandle(f);
+}
 
 static bool Exists(const fs::path& p) { std::error_code ec; return fs::exists(p, ec); }
 
@@ -403,6 +471,217 @@ int main() {
         Sein::InitProcessMirror(L"Game.exe");
         check("S6 control: with nobody holding the files the logs stay in <root>\\Game", Sein::s_processDir == fx.root / L"Game");
         Sein::Shutdown();
+    }
+
+    // ── what a log file holds ───────────────────────────────────────────────────────────────────────────────────────
+
+    // The start of a process: nothing open, lines kept for the files to come.
+    auto starts = [&](Fixture& fx) {
+        for (auto& r : g_refuse) r.clear();
+        g_refuseErrno = 13;
+        g_appData = fx.root.wstring();
+        const bool ok = Sein::Init();
+        fx.root /= fs::path(Grimoire::LOG_FOLDER_NAME) / Grimoire::LOG_SUBFOLDER;
+        Write(fx.root / "SENTINEL.ue5test", "sein_retention_test fixture");
+        Sein::s_processDirReady = false;
+        return ok && Sein::s_logDir == fx.root;
+    };
+    auto ends = [&](Fixture& fx) { Sein::Shutdown(); fx.root = TempRoot(); };
+    const std::string started = "[INFO] [INIT] Logger started | build: sein_retention_test";
+
+    {   Fixture fx;
+        blk("START - lines logged before the files are open wait for them");
+        check("START: the log folder is the user's own, made if it is not there", starts(fx) && Exists(fx.root));
+        const std::string before = Sein::GetTimestamp();
+        Sein::InitProcessMirror(L"");
+        Sein::Info("INIT", "first %d %s", 7, "seven");
+        Sein::Warn("PIPE:cmd", "second");
+        Sein::Error("", "third");
+        Sein::Debug(nullptr, "fourth");
+        Sein::Summary("fifth %d", 5);
+        for (int i = 6; i <= 101; ++i) Sein::Info("SCAN", "line %d", i);
+        check("START ⭐: a hundred wait, and no more", Sein::s_earlyBuffer.size() == 100 && !Sein::s_filesOpen);
+        Sein::Summary("one more");
+        check("START: a summary neither", Sein::s_earlyBuffer.size() == 100);
+        Sein::InitProcessMirror(L"Game.exe");
+        const std::string after = Sein::GetTimestamp();
+        const auto init = Lines(fx.root / "Game/init-0.log"), scan = Lines(fx.root / "Game/scan-0.log"), pipe = Lines(fx.root / "Game/pipe-0.log");
+        check("START ⭐: ...then each is in its file, in its order", init.size() == 5 && Said(init[0]) == started && Said(init[1]) == "[INFO] [INIT] first 7 seven"
+              && Said(init[2]) == "[ERROR] third" && Said(init[3]) == "[DEBUG] fourth" && Said(init[4]) == "[SUMMARY] fifth 5", Joined(init).c_str());
+        check("START: ...the warning in its own", pipe.size() == 2 && Said(pipe[0]) == started && Said(pipe[1]) == "[WARN] [PIPE:cmd] second", Joined(pipe).c_str());
+        check("START: ...up to the hundredth", scan.size() == 96 && Said(scan[1]) == "[INFO] [SCAN] line 6" && Said(scan.back()) == "[INFO] [SCAN] line 100",
+              std::to_string(scan.size()).c_str());
+        const std::string told = init.size() > 1 ? init[1].substr(1, 23) : std::string();
+        check("START ⭐: a line's time is when it was logged", before <= told && told <= after && told.size() == before.size(), told.c_str());
+        check("START: and nothing waits any longer", Sein::s_earlyBuffer.empty() && !Sein::s_buffering);
+        Sein::Summary("the end");
+        Sein::Info("INIT", "%s", std::string(5000, 'x').c_str());
+        const auto more = Lines(fx.root / "Game/init-0.log");
+        check("START: a summary goes to init, and a line is in the file at once", more.size() == 7 && Said(more[5]) == "[SUMMARY] the end", Joined(more).c_str());
+        check("START: one that is too long is cut, not lost", Said(more.back()) == "[INFO] [INIT] " + std::string(4095, 'x'), std::to_string(more.back().size()).c_str());
+        FILE* second = _wfsopen((fx.root / "Game/init-0.log").c_str(), L"a", _SH_DENYNO);
+        check("START ⭐: a live log is anybody's to read and nobody else's to write", !more.empty() && !second);
+        if (second) fclose(second);
+        Sein::Shutdown();
+        Sein::Info("INIT", "after the end");
+        Sein::Summary("after the end");
+        check("START: after the end nothing is written or kept", Lines(fx.root / "Game/init-0.log").size() == 7 && Sein::s_earlyBuffer.empty());
+        ends(fx);
+    }
+
+    {   Fixture fx;
+        blk("ROUTE - which file each category's lines go to");
+        starts(fx);
+        Sein::InitProcessMirror(L"Game.exe");
+        const struct { const char* cat; const char* file; } to[] = {
+            { "INIT", "init" }, { "CEP", "init" }, { "SUMMARY", "init" }, { "GOD", "init" }, { "PIP", "init" },
+            { "SCAN", "scan" }, { "SCAN:GObj", "scan" }, { "SCAN:GNam", "scan" }, { "SCAN:GWld", "scan" }, { "SCAN:Ver", "scan" }, { "MEM", "scan" },
+            { "DYNO", "offsets" }, { "DYNO:Enum", "offsets" }, { "OARR", "offsets" }, { "FNAM", "offsets" },
+            { "PIPE", "pipe" }, { "PIPE:svr", "pipe" }, { "PIPE:cmd", "pipe" }, { "PIPE:world", "pipe" }, { "PIPE:watch", "pipe" },
+            { "WALK", "walk" }, { "WALK:StructP", "walk" }, { "WALK:ArrayP", "walk" }, { "FLY", "walk" } };
+        for (const auto& t : to) Sein::Info(t.cat, "routed");
+        for (const auto& t : to) {
+            std::string in;
+            for (const char* f : { "init", "scan", "offsets", "pipe", "walk" })
+                if (Count(Lines(fx.root / "Game" / (std::string(f) + "-0.log")), std::string("[INFO] [") + t.cat + "] routed")) in += f;
+            check((std::string("ROUTE: ") + t.cat).c_str(), in == t.file, in.c_str());
+        }
+        ends(fx);
+    }
+
+    {   Fixture fx;
+        blk("ARCHIVE - the last run's log is kept under the time it was last written");
+        starts(fx);
+        const fs::path dir = fx.root / "Game";
+        Write(dir / "init-0.log", "last run");         WrittenAt(dir / "init-0.log", 2026, 3, 4, 5, 6, 7);
+        Write(dir / "init-1.log", "same second");      WrittenAt(dir / "init-1.log", 2026, 3, 4, 5, 6, 7);
+        Write(dir / "init-9.log", "same second too");  WrittenAt(dir / "init-9.log", 2026, 3, 4, 5, 6, 7);
+        Write(dir / "init-10.log", "no generation");
+        Write(dir / "scan-5.log", "an old generation");  WrittenAt(dir / "scan-5.log", 2025, 12, 31, 23, 59, 58);
+        Sein::InitProcessMirror(L"Game.exe");
+        auto holds = [&](const char* leaf) { const auto l = Lines(dir / leaf); return l.size() == 1 ? l[0] : std::string("(none)"); };
+        check("ARCHIVE ⭐: three of the same second, none over another", holds("init-20260304-050607.log") == "(unfinished) same second"
+              && holds("init-20260304-050607-1.log") == "(unfinished) same second too" && holds("init-20260304-050607-2.log") == "(unfinished) last run",
+              holds("init-20260304-050607.log").c_str());
+        check("ARCHIVE: the numbered ones of old are gone from their names, another file is left", !Exists(dir / "init-1.log") && !Exists(dir / "init-9.log")
+              && Exists(dir / "init-10.log") && !Exists(dir / "scan-5.log") && holds("scan-20251231-235958.log") == "(unfinished) an old generation");
+        const auto live = Lines(dir / "init-0.log");
+        check("ARCHIVE: this run starts its own", live.size() == 1 && Said(live[0]) == started, Joined(live).c_str());
+        ends(fx);
+    }
+
+    {   Fixture fx;
+        blk("ROTATE - a file at its limit is archived, and the lines go on");
+        starts(fx);
+        const fs::path dir = fx.root / "Game";
+        Sein::InitProcessMirror(L"Game.exe");
+        auto& pipe = Sein::s_files[Sein::LF_Pipe];
+        Sein::Info("PIPE", "early");
+        check("ROTATE: what is written is counted", pipe.written == fs::file_size(dir / "pipe-0.log") - 2, std::to_string(pipe.written).c_str());   // a \n is one, not two
+        pipe.written = Grimoire::LOG_MAX_SIZE - 1;
+        Sein::Info("PIPE", "the last");
+        check("ROTATE: below the limit it stays", Lines(dir / "pipe-0.log").size() == 3);
+        pipe.written = Grimoire::LOG_MAX_SIZE;
+        Sein::Info("PIPE", "the next");
+        const auto live = Lines(dir / "pipe-0.log");
+        std::vector<fs::path> kept;
+        for (const auto& e : fs::directory_iterator(dir)) if (e.path().filename().wstring().rfind(L"pipe-2", 0) == 0) kept.push_back(e.path());
+        const auto old = kept.empty() ? std::vector<std::string>() : Lines(kept[0]);
+        check("ROTATE ⭐: at it the old one is kept, whole", kept.size() == 1 && old.size() == 3 && Said(old[2]) == "[INFO] [PIPE] the last", Joined(old).c_str());
+        check("ROTATE ⭐: ...and the new one says so and takes the line", live.size() == 2 && Said(live[0]) == "[INFO] [INIT] Log rotated | build: sein_retention_test"
+              && Said(live[1]) == "[INFO] [PIPE] the next", Joined(live).c_str());
+        check("ROTATE: counted from the start again", pipe.written > 0 && pipe.written < 1000, std::to_string(pipe.written).c_str());
+        Sein::Info("PIPE", "and on");
+        check("ROTATE: once", Lines(dir / "pipe-0.log").size() == 3);
+        // The file cannot be opened again: a viewer holds it, or the disk is full.
+        g_refuse[0] = L"pipe-0"; g_refuseErrno = 28;
+        const size_t initWas = Sein::s_files[Sein::LF_Init].written;
+        pipe.written = Grimoire::LOG_MAX_SIZE;
+        Sein::Info("PIPE", "homeless");
+        Sein::Info("PIPE", "homeless too");
+        const auto init = Lines(dir / "init-0.log");
+        check("ROTATE ⭐: one that cannot be opened again: said once, and its lines go to init", init.size() == 4
+              && Said(init[1]) == "[ERROR] [INIT] Logger: category 'pipe' could not be reopened after rotation (errno=28) — its lines are rerouted here for the rest of this run"
+              && Said(init[2]) == "[INFO] [PIPE] homeless" && Said(init[3]) == "[INFO] [PIPE] homeless too", Joined(init).c_str());
+        check("ROTATE: ...where they count", Sein::s_files[Sein::LF_Init].written > initWas + 200);
+        g_refuse[1] = L"init-0"; g_refuse[2] = L"scan-0";
+        Sein::s_files[Sein::LF_Init].written = Grimoire::LOG_MAX_SIZE;
+        Sein::Info("INIT", "nor this");
+        check("ROTATE: with init gone too, the next file that is open", Count(Lines(dir / "scan-0.log"), "[INFO] [INIT] nor this") == 1);
+        for (int i = 1; i < Sein::LF_COUNT; ++i) { Sein::CloseFile(Sein::s_files[i]); }
+        Sein::Info("INIT", "nowhere");
+        Sein::Summary("nowhere");
+        Sein::EmergencyNote("nowhere");
+        check("ROTATE: with none open, no crash and nothing written", Count(Lines(dir / "scan-0.log"), "[INFO] [INIT] nowhere") == 0);
+        ends(fx);
+    }
+
+    {   Fixture fx;
+        blk("CLOSED - a file that cannot be opened at the start");
+        starts(fx);
+        const fs::path dir = fx.root / "Game";
+        g_refuse[0] = L"init-0"; g_refuse[1] = L"walk-0"; g_refuseErrno = 2;
+        Sein::Info("INIT", "waited");
+        Sein::Info("WALK", "waited as well");
+        Sein::InitProcessMirror(L"Game.exe");
+        Sein::Info("WALK", "later");
+        const auto scan = Lines(dir / "scan-0.log");
+        check("CLOSED ⭐: said, and what waited for it is in the first that did open", scan.size() == 6 && Said(scan[0]) == started
+              && Said(scan[1]) == "[ERROR] [INIT] Logger: category 'init' could not open 'init-0.log' (errno=2) — its lines are rerouted here for this run"
+              && Said(scan[2]) == "[ERROR] [INIT] Logger: category 'walk' could not open 'walk-0.log' (errno=2) — its lines are rerouted here for this run"
+              && Said(scan[3]) == "[INFO] [INIT] waited" && Said(scan[4]) == "[INFO] [WALK] waited as well" && Said(scan[5]) == "[INFO] [WALK] later", Joined(scan).c_str());
+        check("CLOSED: the others say nothing of it", Lines(dir / "pipe-0.log").size() == 1);
+        ends(fx);
+    }
+
+    {   Fixture fx;
+        blk("NONE - no file can be opened at all");
+        starts(fx);
+        g_refuse[0] = L"*"; g_refuseErrno = 28;
+        Sein::Info("INIT", "waiting");
+        Sein::InitProcessMirror(L"Game.exe");
+        size_t folders = 0;
+        for (const auto& e : fs::directory_iterator(fx.root)) folders += e.is_directory();
+        check("NONE ⭐: what was logged is kept, and it is not taken for another writer's", Sein::s_earlyBuffer.size() == 1 && Sein::s_buffering && !Sein::s_filesOpen && folders == 1,
+              std::to_string(folders).c_str());
+        g_refuse[0].clear();
+        Sein::InitProcessMirror(L"Game.exe");
+        check("NONE: ...for the files that open later", Count(Lines(fx.root / "Game/init-0.log"), "[INFO] [INIT] waiting") == 1);
+        ends(fx);
+    }
+
+    {   Fixture fx;
+        blk("HELD - whose files are held is said by name");
+        starts(fx);
+        g_refuse[0] = L"*"; g_refuseErrno = 13;
+        Sein::InitProcessMirror(L"\u30B2\u30FC\u30E0.exe");
+        const bool waits = !Sein::s_filesOpen && Sein::s_processDir.filename().wstring().rfind(L"\u30B2\u30FC\u30E0.", 0) == 0;
+        check("HELD: refused beside as well: it still waits", waits && Sein::s_buffering);
+        for (auto& r : g_refuse) r.clear();
+        fs::create_directories(fx.root / L"\u30B2\u30FC\u30E0");
+        std::vector<FILE*> held;
+        for (const auto& n : Sein::s_fileNames) held.push_back(_wfsopen((fx.root / L"\u30B2\u30FC\u30E0" / (std::wstring(n.w) + L"-0.log")).c_str(), L"w", _SH_DENYWR));
+        Sein::InitProcessMirror(L"\u30B2\u30FC\u30E0.exe");
+        const auto init = Lines(Sein::s_processDir / "init-0.log");
+        check("HELD ⭐: in letters of any language", init.size() == 2 && Said(init[1]) == "[INFO] [INIT] Logger: the logs in '\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0' are held by another "
+              "writer -- another copy of the dumper in this process, or another instance of this game -- so this copy logs in this folder", Joined(init).c_str());
+        for (FILE* f : held) if (f) fclose(f);
+        ends(fx);
+    }
+
+    {   Fixture fx;
+        blk("AGES - what the sweep judges a folder by");
+        const auto mixed = fx.root / "Mixed", mixed2 = fx.root / "Mixed2", future = fx.root / "Future";
+        Write(mixed / "a-0.log"); Write(mixed / "b-0.log");    Backdate(mixed / "a-0.log", keep + 5);
+        Write(mixed2 / "a-0.log"); Write(mixed2 / "b-0.log");  Backdate(mixed2 / "b-0.log", keep + 5);
+        Write(future / "a-0.log");                             Backdate(future / "a-0.log", -(keep + 5));
+        Write(fx.root / "loose.log");                          Backdate(fx.root / "loose.log", keep + 5);
+        Write(fx.proc / "init-ahead.log");                     Backdate(fx.proc / "init-ahead.log", -(keep + 5));
+        fx.Sweep();
+        check("AGES ⭐: by its newest file, wherever that comes", Exists(mixed) && Exists(mixed2));
+        check("AGES: one from a clock that ran ahead is kept", Exists(future) && Exists(fx.proc / "init-ahead.log"));
+        check("AGES: a file beside the folders is not a folder", Exists(fx.root / "loose.log"));
+        check("P13 every character a name cannot hold", Sein::ProcessFolderName(L"a/b\\c:d*e?f\"g<h>i|j.exe") == L"a_b_c_d_e_f_g_h_i_j");
     }
 
     printf("\n%d checks, %d failure(s)\n", g_pass + g_fail, g_fail);

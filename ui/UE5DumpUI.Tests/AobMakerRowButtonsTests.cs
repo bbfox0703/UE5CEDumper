@@ -160,9 +160,9 @@ public class AobMakerRowButtonsTests : IDisposable
         return vm;
     }
 
-    private static SnapshotDiffRow DiffRow(string prop = "HP") => new()
+    private static SnapshotDiffRow DiffRow(string prop = "HP", bool isArrayElement = false) => new()
     {
-        ClassName = "BP_Player_C", PropName = prop, PropOffset = 0x10, DeclaredType = "IntProperty",
+        ClassName = "BP_Player_C", PropName = prop, IsArrayElement = isArrayElement, PropOffset = 0x10, DeclaredType = "IntProperty",
         ObjAddr = "0x7FF600001000",
     };
 
@@ -200,7 +200,7 @@ public class AobMakerRowButtonsTests : IDisposable
         var bridge = new ScriptedAobMakerBridge { Available = true };
         var vm = await SnapshotVm(Up(bridge), "PE-T");
 
-        await vm.AddDiffRowToCeCommand.ExecuteAsync(DiffRow("Inventory[3].Count"));
+        await vm.AddDiffRowToCeCommand.ExecuteAsync(DiffRow("Inventory[3].Count", isArrayElement: true));
 
         Assert.Empty(bridge.Records);
         Assert.StartsWith("Inventory[3].Count is an array element", vm.DiffStatusText);
@@ -249,9 +249,15 @@ public class AobMakerRowButtonsTests : IDisposable
         await vm.AddResultRowToCeCommand.ExecuteAsync(row);
         Assert.Equal("7FF600001010", Assert.Single(bridge.Records).Address);
 
-        row.PropName = "Arr[2]";
+        // A value of a fixed array is subscripted too, and lies in the object at its own offset.
+        row.PropName = "Stats[1]";
         await vm.HexResultRowCommand.ExecuteAsync(row);
-        Assert.Null(bridge.LastHex);
+        Assert.Equal("7FF600001010", bridge.LastHex);
+
+        row.PropName = "Arr[2]";
+        row.IsArrayElement = true;
+        await vm.HexResultRowCommand.ExecuteAsync(row);
+        Assert.Equal("7FF600001010", bridge.LastHex);   // still the row before
         Assert.StartsWith("Arr[2] is an array element", vm.StatusText);
     }
 

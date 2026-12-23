@@ -24,7 +24,7 @@ public class AccessKeyNameButtonsTests
     /// <summary>App-owned labels and glyphs: they never hold a game name, a user label or a volume label.</summary>
     private static readonly string[] AppLabels =
     {
-        "ExportCeFieldButtonLabel", "DeleteOrphansLabel", "Glyph", "CaptureSettingsToggleText", "CaptureButtonText",
+        "ExportCeFieldButtonLabel", "DeleteOrphansLabel", "Glyph", "FixedArrayGlyph", "CaptureSettingsToggleText", "CaptureButtonText",
         "CollapseLeafPointersLabel", "LiveWalker.CollapseLeafPointersLabel",
     };
 

@@ -546,11 +546,11 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             // (or one whose instances all sit past the cap) still appears and can be
             // unticked. RebuildFromCounts preserves the excluded set and does NOT
             // fire onChanged (no re-run loop). The histogram is over the full scan,
-            // so it's exact — never "partial".
+            // so its counts are exact unless the scan was cut short.
             _allInstances = new List<InstanceResult>(result.Instances);
             ClassFilter.RebuildFromCounts(
                 result.ClassHistogram.Select(c => (c.ClassName, c.Count)),
-                result.ClassDistinct, countsPartial: false);
+                result.ClassDistinct, countsPartial: result.Aborted);
             ApplyInstanceFilter();
 
             int found = _allInstances.Count;
@@ -567,6 +567,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
                   + PartialResultNotice.RaiseMaxClause(capSent, Constants.MaxSearchCap)
                   + ", or narrow"
                 : "";
+            if (result.Aborted) capNote += PartialResultNotice.Cancelled();
             if (result.Scanned > 0)
             {
                 var pct = result.NonNull > 0 ? 100.0 * result.Named / result.NonNull : 0;
@@ -576,7 +577,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             {
                 StatusText = $"Found {found} instances{capNote}";
             }
-            _log.Info($"FindInstances: class='{className}' name='{nameFilter}' exclude={excludeClasses.Count} -> {found} results (scanned={result.Scanned}, nonNull={result.NonNull}, named={result.Named}, distinct={result.ClassDistinct})");
+            _log.Info($"FindInstances: class='{className}' name='{nameFilter}' exclude={excludeClasses.Count} -> {found} results (scanned={result.Scanned}, nonNull={result.NonNull}, named={result.Named}, distinct={result.ClassDistinct}, aborted={result.Aborted})");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -904,6 +905,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             // re-walks and clears Fields, so reading them again after an await could describe a different walk from
             // the one exported.
             var fields = new List<LiveFieldValue>(Fields);
+            var exported = FixedArrays.Expand(fields);
             int arrayLimit = _fieldsArrayLimit;
             // [R7-S13] ...and the instance those fields belong to: the user can pick another one during the resolve,
             // and A's layout must not go out under B's root address and name.
@@ -918,7 +920,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             using (CeXmlExportService.WatchEnumNamesLatch(out var latchSeen))
             {
                 resolvedStructs = await CeXmlExportService.ResolveStructFieldsAsync(
-                    _dump, fields, arrayLimit: arrayLimit, lean: true);
+                    _dump, exported, arrayLimit: arrayLimit, lean: true);
                 _enumNamesFailed |= latchSeen.Value;
             }
 
@@ -932,11 +934,11 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             {
                 _engineState?.StrideExportNote ?? "",   // [CEXPORT-STRIDE-NOTE]
                 CeXmlExportService.EnumNamesNote(_enumNamesFailed,
-                    fields.Concat(resolvedStructs.Values.SelectMany(v => v))),
+                    exported.Concat(resolvedStructs.Values.SelectMany(v => v))),
             };
             var xml = CeXmlExportService.GenerateInstanceXml(
                 rootAddress, inst.Name, inst.ClassName,
-                fields, resolvedStructs,
+                exported, resolvedStructs,
                 collapsePointerNodes: CollapsePointerNodes,
                 maxDropDownEntries: DropDownLimit,
                 ceStringLength: CeStringLength,
@@ -993,9 +995,11 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
         // [R7-X8] Every walked container, for the truncation advice: lowering the slider shrinks EVERY container longer
         // than the new limit, not only one bound by the current limit.
         var containers = new List<(string Name, int Loaded)>();
-        foreach (var f in fields)
+        foreach (var f in FixedArrays.WithElements(fields))
         {
             if (IsOneEntry(f)) continue;
+            if (f.FixedArrayCut is { } cut) Add(cut.Name, cut.Loaded, cut.Total);
+            else if (f.FixedElements?.FirstOrDefault() is { FixedArrayCut: null }) Add(f.Name, f.FixedCount, f.FixedCount);
             Add(f.Name, f.ArrayElements?.Count ?? 0, f.ArrayCount);
             Add(f.Name, f.MapElements?.Count ?? 0, f.MapCount);
             Add(f.Name, f.SetElements?.Count ?? 0, f.SetCount);

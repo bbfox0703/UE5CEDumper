@@ -6,8 +6,8 @@
 // behaviour when the pool is FULL, not a fault.
 //
 // Extracted (Scharf pattern) so the accept loop's once-not-per-second logging
-// can be unit-tested without a running pipe server; no test target compiles
-// Fern.cpp. Logging ERROR_PIPE_BUSY at ERROR once a second would evict real
+// can be unit-tested without a running pipe server.
+// Logging ERROR_PIPE_BUSY at ERROR once a second would evict real
 // diagnostics as the 8 MB pipe log rotates, and name the wrong thing —
 // "CreateNamedPipe failed" reads like a broken server [PIPEBUSY-2026-08-18].
 // This turns the at-capacity state into one INFO on entry + one on recovery,
@@ -27,6 +27,7 @@
 #include <json.hpp>    // the holders list (pipe_clients, the at-capacity line)
 
 #include "Grimoire.h"  // PIPE_NAME_PREFIX
+#include "Tot.h"       // ShutdownRequested -- WatchPipe gives up on it
 
 namespace Voll {
 
@@ -170,6 +171,45 @@ inline std::string ExtractCmdName(std::string_view line) {
     return name;
 }
 
+// The id of a request too long to keep, from its first bytes and its last ones: the first key of the line, or its last.
+// Only there is it surely the request's own and not a key inside one of its values; anywhere else the answer is 0, the
+// id of a reply that belongs to no request.
+inline int RequestIdOfCut(std::string_view head, std::string_view tail) {
+    auto digits = [](std::string_view s, size_t i, size_t& end) {
+        int v = 0;
+        const size_t from = i;
+        while (i < s.size() && s[i] >= '0' && s[i] <= '9' && i - from < 9) v = v * 10 + (s[i++] - '0');
+        end = i;
+        return i == from ? 0 : v;
+    };
+    auto skip = [](std::string_view s, size_t i) {
+        while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r')) ++i;
+        return i;
+    };
+    constexpr std::string_view key = "\"id\"";
+    size_t end = 0;
+    size_t i = skip(head, 0);
+    if (i < head.size() && head[i] == '{') {
+        i = skip(head, i + 1);
+        if (head.substr(i, key.size()) == key) {
+            i = skip(head, i + key.size());
+            if (i < head.size() && head[i] == ':') {
+                const int v = digits(head, skip(head, i + 1), end);
+                end = skip(head, end);
+                if (v && end < head.size() && head[end] == ',') return v;
+            }
+        }
+    }
+    const size_t last = tail.rfind(key);
+    if (last == std::string_view::npos) return 0;
+    i = skip(tail, last + key.size());
+    if (i >= tail.size() || tail[i] != ':') return 0;
+    const int v = digits(tail, skip(tail, i + 1), end);
+    end = skip(tail, end);
+    // One closing brace and then the end: the key belongs to the request itself.
+    return end < tail.size() && tail[end] == '}' && skip(tail, end + 1) == tail.size() ? v : 0;
+}
+
 // ── What the pipe read while an init was publishing ─────────────────────────
 // [PIPE-WALK-DURING-INIT] Refuse nothing; log it. The read loop dispatches what it reads while
 // an init or an apply_rescan holds g_initInProgress -- in proxy mode trigger_scan runs UE5_Init on a job thread while
@@ -177,7 +217,7 @@ inline std::string ExtractCmdName(std::string_view line) {
 // Its answer is not refused; this decides which commands leave the trace a wrong answer from that window needs: each
 // name once per run. A run is named by the serial its producer raised the flag with (g_initRun, Frieren.cpp), so two
 // runs with no command read between them still log apart. Self-locking, as the connection threads call it
-// concurrently; pure, so dll_helpers_test pins it -- no test target compiles Fern.cpp.
+// concurrently; pure, so dll_helpers_test pins it.
 inline constexpr size_t kMaxDuringInitNames = 256;   // a run's ceiling: the names come from the client
 
 class DuringInitNotes {
@@ -634,14 +674,12 @@ inline std::string InvokeParamIndirection(const std::vector<Field>& params, bool
 // at all, so nothing could ever connect. An instance that defers WATCHES for the pipe to free.
 //
 // Splitting the decision out here (Scharf pattern, same reason as the accept policy above)
-// is what makes it testable — no test target compiles Frieren.cpp either.
+// is what lets the whole table be tested; frieren_export_test drives the start that asks it.
 //
 // [PIPE-PER-PROCESS-2026-11-06] The name carries the pid, so a relaunched title's new process has a name of its
 // own and never meets the dying one's server. The holder a probe finds can only be this process (a second copy of the
 // DLL) or a process that created this process's name.
-// How long a deferring instance keeps watching, and how often it looks. Shared by BOTH
-// watchers — Frieren's (claims the pipe) and Heiter's (re-runs the whole auto-start) — so the
-// two cannot drift apart.
+// How long a deferring instance keeps watching, and how often it looks (WatchPipe).
 //
 // The case they exist for, a self-relaunching title, frees the pipe within SECONDS, so this is
 // generous rather than tuned. BOUNDED rather than endless, so an instance deferring to a
@@ -668,6 +706,29 @@ inline StartAction DecideStart(bool pipeExists, DWORD holderPid, DWORD selfPid) 
     if (!pipeExists) return StartAction::StartNow;
     if (holderPid != 0 && holderPid == selfPid) return StartAction::AlreadyOurs;
     return StartAction::DeferAndWatch;
+}
+
+enum class WatchEnd {
+    Freed,      // nobody serves the name any more
+    ShutDown,   // this copy was shut down while it watched: it must start nothing
+    GaveUp,     // still served after kClaimWatchMaxTries looks
+};
+
+// Waits, on the calling thread, until nobody serves this process's pipe. `waitedMs` = how long it slept.
+//
+// The shutdown is asked for after each wait, not before it: a start clears the shutdown flag, so one that landed during
+// the wait would be undone by the start that follows. [START-UNDOES-SHUTDOWN-2026-12-22]
+inline WatchEnd WatchPipe(int& waitedMs) {
+    waitedMs = 0;
+    for (int i = 0; i < kClaimWatchMaxTries; ++i) {
+        Sleep(kClaimWatchPollMs);
+        waitedMs += kClaimWatchPollMs;
+        const BOOL waited = WaitNamedPipeW(OwnPipeName().c_str(), kWatchWaitMs);
+        const DWORD err = waited ? 0 : GetLastError();
+        if (Tot::ShutdownRequested()) return WatchEnd::ShutDown;
+        if (!WaitSaysServed(waited != FALSE, err)) return WatchEnd::Freed;
+    }
+    return WatchEnd::GaveUp;
 }
 
 } // namespace Voll

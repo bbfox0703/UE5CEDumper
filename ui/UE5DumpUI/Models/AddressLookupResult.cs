@@ -26,6 +26,9 @@ public sealed class ContainerHop
     /// the element lands on the value struct).</summary>
     public bool MapValueSide { get; init; }
     public string Note { get; init; } = "";
+
+    /// <summary>The hit, or the next container, is in the KEY of a Map pair.</summary>
+    public bool OnMapKey => FieldType == "MapProperty" && !MapValueSide;
 }
 
 /// <summary>
@@ -67,6 +70,13 @@ public sealed class ContainerMatch
     /// <summary>TArray::Count (logical element count).</summary>
     public int Count { get; init; }
 
+    /// <summary>For a Map: the address, or the next container, is in the value of the pair (else in its key). True when
+    /// the DLL does not say.</summary>
+    public bool MapValueSide { get; init; } = true;
+
+    /// <summary>See <see cref="ContainerHop.OnMapKey"/>.</summary>
+    public bool OnMapKey => FieldType == "MapProperty" && !MapValueSide;
+
     /// <summary>
     /// Diagnostic note: empty for solid hits, "slack" for Array indices in
     /// [Count, Max), "freed" for Map/Set free-list slots. Lower-confidence
@@ -98,9 +108,9 @@ public sealed class ContainerMatch
     {
         get
         {
-            var path = $"{OwnerName}.{FieldName}[{ElementIndex}]";
+            var path = $"{OwnerName}.{FieldName}{(OnMapKey ? ".Key" : "")}[{ElementIndex}]";
             foreach (var h in NestedChain)
-                path += $".{h.FieldName}[{h.ElementIndex}]";
+                path += $".{h.FieldName}{(h.OnMapKey ? ".Key" : "")}[{h.ElementIndex}]";
             if (DeepestIntraOffset > 0)
                 path += $"+0x{DeepestIntraOffset:X}";
             var note = NestedChain.Count > 0 ? NestedChain[^1].Note : Note;
@@ -134,6 +144,13 @@ public sealed class ContainerScanStats
     /// result. false from an older DLL.</summary>
     public bool SparseSkipped { get; init; }
 
+    /// <summary>[FERN-REVIEW-REST-2026-12-23] Find References only: the sweep stopped because the list was full at
+    /// <see cref="Cap"/>, so what it holds is a prefix. Not the same claim as <see cref="DeadlineHit"/>: another try
+    /// gives the same prefix. false from an older DLL.</summary>
+    public bool CapHit { get; init; }
+    /// <summary>The most references the DLL would return, after its own clamp. 0 from an older DLL.</summary>
+    public int Cap { get; init; }
+
     /// <summary>
     /// The recursive DEEP descent ran (the shallow pass found nothing and the caller
     /// opted in via <c>container_depth &gt; 1</c>). It matters to the reader because the
@@ -144,7 +161,8 @@ public sealed class ContainerScanStats
     /// </summary>
     public bool DeepScan { get; init; }
 
-    public bool IsComplete => !DeadlineHit && ObjectsScanned >= ObjectsTotal && SparseUnlocated == 0 && !SparseSkipped;
+    public bool IsComplete => !DeadlineHit && ObjectsScanned >= ObjectsTotal && SparseUnlocated == 0 && !SparseSkipped
+                              && !CapHit;
 }
 
 /// <summary>

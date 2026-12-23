@@ -485,7 +485,7 @@ int SelectArrayInnerKey(const std::vector<std::string>& typeNames,
 // Reduce a fractional value to the integer-valued double the game DISPLAYS, per
 // the rounding mode. Round = half-away-from-zero (std::round), Trunc = toward
 // zero, Ceil = toward +inf. Shared by the float compare predicate and the
-// integer-coercion in BuildNumericTargets / ParseValueBytes so "Between 10.9~11.1"
+// integer-coercion in BuildNumericTargets / BuildNumericTarget so "Between 10.9~11.1"
 // on an integer width yields 11~11 (Round) / 10~11 (Trunc) / 11~12 (Ceil).
 double ReduceRounded(double x, RoundMode m) {
     switch (m) {
@@ -539,8 +539,7 @@ struct BoundReadings {
 
 BoundReadings ParseNumericBound(const std::string& raw, RoundMode roundMode) {
     BoundReadings b;
-    // Trim surrounding whitespace (mirrors ParseValueBytes — the UI's
-    // NumericTextBox can ship a trailing newline).
+    // Trim surrounding whitespace: the UI's NumericTextBox can ship a trailing newline.
     size_t lo = 0, hi = raw.size();
     auto isWs = [](char c) {
         return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v';
@@ -661,7 +660,43 @@ bool IntegerMemberBounds(DataType dt, IntBound& lo, IntBound& hi) {
     }
 }
 
+// The value at one width, little-endian, the unused bytes zero; false when the reading does not fit it.
+bool EncodeNumeric(DataType dt, const BoundReadings& r, uint8_t out[8]) {
+    std::memset(out, 0, 8);
+    auto put = [&](auto v) { std::memcpy(out, &v, sizeof(v)); return true; };
+    switch (dt) {
+        case DataType::Int8:   return r.hasSigned && r.sv >= INT8_MIN  && r.sv <= INT8_MAX  && put(static_cast<int8_t>(r.sv));
+        case DataType::Int16:  return r.hasSigned && r.sv >= INT16_MIN && r.sv <= INT16_MAX && put(static_cast<int16_t>(r.sv));
+        case DataType::Int32:  return r.hasSigned && r.sv >= INT32_MIN && r.sv <= INT32_MAX && put(static_cast<int32_t>(r.sv));
+        case DataType::Int64:  return r.hasSigned && put(r.sv);
+        case DataType::UInt8:  return r.hasUnsigned && r.uv <= UINT8_MAX  && put(static_cast<uint8_t>(r.uv));
+        case DataType::UInt16: return r.hasUnsigned && r.uv <= UINT16_MAX && put(static_cast<uint16_t>(r.uv));
+        case DataType::UInt32: return r.hasUnsigned && r.uv <= UINT32_MAX && put(static_cast<uint32_t>(r.uv));
+        case DataType::UInt64: return r.hasUnsigned && put(r.uv);
+        case DataType::Float:  return r.hasFloat && put(static_cast<float>(r.dv));
+        case DataType::Double: return r.hasFloat && put(r.dv);
+        default:               return false;
+    }
+}
+
 }  // namespace
+
+bool BuildNumericTarget(DataType dt, const std::string& raw, uint8_t out[8], RoundMode roundMode) {
+    std::memset(out, 0, 8);
+    BoundReadings r = ParseNumericBound(raw, roundMode);
+    if (!r.ok) return false;
+    const bool isFloat = dt == DataType::Float || dt == DataType::Double;
+    if (isFloat && !r.hasFloat && (r.hasSigned || r.hasUnsigned)) {   // a 0x integer: its value
+        r.hasFloat = true;
+        r.dv = r.hasSigned ? static_cast<double>(r.sv) : static_cast<double>(r.uv);
+    }
+    // A number a float cannot hold is refused, not searched for as infinity or as 0.
+    if (dt == DataType::Float && r.hasFloat && std::isfinite(r.dv)) {
+        const float f = static_cast<float>(r.dv);
+        if (!std::isfinite(f) || (f == 0.0f && r.dv != 0.0)) return false;
+    }
+    return EncodeNumeric(dt, r, out);
+}
 
 bool BuildNumericTargets(DataType metaDt, const std::string& raw, NumericTargetSet& out,
                          RoundMode roundMode, ScanType st) {
@@ -676,11 +711,10 @@ bool BuildNumericTargets(DataType metaDt, const std::string& raw, NumericTargetS
     const uint64_t uv = rd.uv;
     const double   dv = rd.dv;
 
-    auto push = [&](DataType dt, const void* src, size_t n) {
+    auto push = [&](DataType dt, const uint8_t bytes[8]) {
         NumericTargetSet::Entry e;
         e.dt = dt;
-        std::memset(e.bytes, 0, sizeof(e.bytes));
-        std::memcpy(e.bytes, src, n);
+        std::memcpy(e.bytes, bytes, sizeof(e.bytes));
         out.entries.push_back(e);
     };
 
@@ -694,52 +728,8 @@ bool BuildNumericTargets(DataType metaDt, const std::string& raw, NumericTargetS
 
     for (DataType m : members) {
         const size_t beforeCount = out.entries.size();
-        switch (m) {
-            case DataType::Int8:
-                if (hasSigned && sv >= INT8_MIN && sv <= INT8_MAX) {
-                    int8_t t = static_cast<int8_t>(sv); push(m, &t, 1);
-                }
-                break;
-            case DataType::UInt8:
-                if (hasUnsigned && uv <= UINT8_MAX) {
-                    uint8_t t = static_cast<uint8_t>(uv); push(m, &t, 1);
-                }
-                break;
-            case DataType::Int16:
-                if (hasSigned && sv >= INT16_MIN && sv <= INT16_MAX) {
-                    int16_t t = static_cast<int16_t>(sv); push(m, &t, 2);
-                }
-                break;
-            case DataType::Int32:
-                if (hasSigned && sv >= INT32_MIN && sv <= INT32_MAX) {
-                    int32_t t = static_cast<int32_t>(sv); push(m, &t, 4);
-                }
-                break;
-            case DataType::Int64:
-                if (hasSigned) { int64_t t = sv; push(m, &t, 8); }
-                break;
-            case DataType::UInt16:
-                if (hasUnsigned && uv <= UINT16_MAX) {
-                    uint16_t t = static_cast<uint16_t>(uv); push(m, &t, 2);
-                }
-                break;
-            case DataType::UInt32:
-                if (hasUnsigned && uv <= UINT32_MAX) {
-                    uint32_t t = static_cast<uint32_t>(uv); push(m, &t, 4);
-                }
-                break;
-            case DataType::UInt64:
-                if (hasUnsigned) { uint64_t t = uv; push(m, &t, 8); }
-                break;
-            case DataType::Float:
-                if (hasFloat) { float t = static_cast<float>(dv); push(m, &t, 4); }
-                break;
-            case DataType::Double:
-                if (hasFloat) { double t = dv; push(m, &t, 8); }
-                break;
-            default:
-                break;
-        }
+        uint8_t bytes[8];
+        if (EncodeNumeric(m, rd, bytes)) push(m, bytes);
 
         // The member emitted nothing: the value has no encoding at this width.
         // For Exact that is the end of it — nothing of this width can equal the
@@ -1257,6 +1247,13 @@ double DecodeNumericToDouble(DataType dt, const uint8_t* b) {
     }
 }
 
+// The grid's order of two numbers. A value that is not a number comes after every number: `<` alone answers false both
+// ways for it, which is no order, and a sort by it scatters the rows around it.
+static bool NumberSortsBefore(double a, double b) {
+    if (std::isnan(a) || std::isnan(b)) return !std::isnan(a) && std::isnan(b);
+    return a < b;
+}
+
 bool TryParseSortKey(const std::string& s, SortKey& out) {
     if (s.empty() || s == "scan")     { out = SortKey::ScanOrder;     return true; }
     if (s == "addr" || s == "address"){ out = SortKey::Address;       return true; }
@@ -1374,16 +1371,20 @@ std::vector<uint32_t> BuildOrderedView(
                      < FieldDisplayName(db, cb.elementIndex);
             case SortKey::Value: {
                 if (IsStringDataType(dt)) return ca.prevStr < cb.prevStr;
-                if (IsVectorDataType(dt))
-                    return FormatCandidateValue(ca, dt, da)
-                         < FormatCandidateValue(cb, dt, db);
+                if (IsVectorDataType(dt)) {
+                    // X, then Y, then Z, as numbers: as text, 100 would come before 20.
+                    double va[3], vb[3];
+                    std::memcpy(va, ca.prevValue, sizeof(va));
+                    std::memcpy(vb, cb.prevValue, sizeof(vb));
+                    return std::lexicographical_compare(va, va + 3, vb, vb + 3, NumberSortsBefore);
+                }
                 DataType ma = dt, mb = dt;
                 if (IsMultiNumericDataType(dt)) {
                     TryDataTypeFromPropertyTypeName(da.fieldType, ma);
                     TryDataTypeFromPropertyTypeName(db.fieldType, mb);
                 }
-                return DecodeNumericToDouble(ma, ca.prevValue)
-                     < DecodeNumericToDouble(mb, cb.prevValue);
+                return NumberSortsBefore(DecodeNumericToDouble(ma, ca.prevValue),
+                                         DecodeNumericToDouble(mb, cb.prevValue));
             }
             default: return false;
         }
@@ -1464,11 +1465,6 @@ bool SessionManager::End(uint64_t owner, uint64_t sessionId) {
     return erased;
 }
 
-void SessionManager::ExpireOldSessions(uint64_t owner) {
-    std::lock_guard<std::mutex> lk(mu_);
-    ExpireOldSessionsLocked(owner);
-}
-
 size_t SessionManager::DropOwner(uint64_t owner) {
     std::lock_guard<std::mutex> lk(mu_);
     size_t n = 0;
@@ -1479,9 +1475,7 @@ size_t SessionManager::DropOwner(uint64_t owner) {
     return n;
 }
 
-// Caller MUST hold mu_. Split out so RefineWith / End can sweep AFTER protecting
-// their own session, without the double-lock a public ExpireOldSessions would take
-// (std::mutex is non-recursive).
+// Caller MUST hold mu_ (std::mutex is non-recursive).
 void SessionManager::ExpireOldSessionsLocked(uint64_t owner) {
     ReapIdleOwned(sessions_, owner, std::chrono::steady_clock::now(), kExpirySeconds);
 }
@@ -1489,17 +1483,6 @@ void SessionManager::ExpireOldSessionsLocked(uint64_t owner) {
 void SessionManager::DropAll() {
     std::lock_guard<std::mutex> lk(mu_);
     sessions_.clear();
-}
-
-SessionManager::Stats SessionManager::GetStats() {
-    Stats s;
-    std::lock_guard<std::mutex> lk(mu_);
-    s.sessionCount = sessions_.size();
-    s.nextId       = nextId_;
-    for (const auto& kv : sessions_) {
-        s.totalCandidates += kv.second->candidates.size();
-    }
-    return s;
 }
 
 // --- Group scan: ordered view + GroupSessionManager ---
@@ -1532,8 +1515,6 @@ std::string GroupSlotValueString(const GroupSlotMatch& sm, const SlotSpec& spec,
     static_assert(sizeof(GroupSlotMatch::prevValue) <= sizeof(Candidate::prevValue),
                   "a group leaf must fit in a candidate's value buffer");
     std::memcpy(tmp.prevValue, sm.prevValue, sizeof(sm.prevValue));
-    tmp.descriptorIdx = sm.descriptorIdx;
-    tmp.elementIndex  = sm.elementIndex;
     return FormatCandidateValue(tmp, spec.dt, d);
 }
 
@@ -1771,18 +1752,6 @@ std::vector<uint32_t> BuildGroupOrderedView(
     const std::vector<std::string> terms = SplitFilterTerms(filter);
     const bool hasExclude = !excludeClasses.empty();
 
-    // Render a slot match's value exactly as the wire does (resolves the field's
-    // own width for a NumericNoByte/NumericAll slot via descriptor.fieldType).
-    auto slotValue = [&](const GroupSlotMatch& sm, const SlotSpec& spec) -> std::string {
-        const FieldDescriptor& d = descriptors[sm.descriptorIdx];
-        Candidate tmp;
-        // Source-bounded — see GroupSlotValueString for why.
-        std::memcpy(tmp.prevValue, sm.prevValue, sizeof(sm.prevValue));
-        tmp.descriptorIdx = sm.descriptorIdx;
-        tmp.elementIndex  = sm.elementIndex;
-        return FormatCandidateValue(tmp, spec.dt, d);
-    };
-
     auto matchesTerm = [&](const GroupCandidate& gc, const std::string& term) -> bool {
         if (ContainsCI(instances[gc.instanceIdx].instanceName, term)) return true;
         for (size_t s = 0; s < gc.slotMatches.size(); ++s) {
@@ -1793,7 +1762,7 @@ std::vector<uint32_t> BuildGroupOrderedView(
                 if (ContainsCI(d.definingClassName, term)) return true;
                 // As shown, like the single-value filter: a deep leaf's raw name is "Leaves[]".
                 if (ContainsCI(FieldDisplayName(d, sm.elementIndex), term)) return true;
-                if (ContainsCI(slotValue(sm, spec), term)) return true;
+                if (ContainsCI(GroupSlotValueString(sm, spec, descriptors), term)) return true;
             }
         }
         return false;
@@ -1883,7 +1852,7 @@ std::vector<uint32_t> BuildGroupOrderedView(
             case SortKey::InstanceIndex: return instances[ca.instanceIdx].instanceIndex
                                               < instances[cb.instanceIdx].instanceIndex;
             case SortKey::Offset:        return slot0Offset(a) < slot0Offset(b);
-            case SortKey::Value:         return slot0Num(a) < slot0Num(b);
+            case SortKey::Value:         return NumberSortsBefore(slot0Num(a), slot0Num(b));
             default:                     return false;  // unsupported key -> scan order
         }
     };
@@ -1949,7 +1918,7 @@ uint64_t GroupSessionManager::Begin(uint64_t                     owner,
     // earliest) so the RETAINED session is bounded regardless of the request. Fires
     // only in pathological cases; a normal scan holds far fewer leaves than the cap.
     size_t dropped = 0;
-    const size_t keep = GroupCandidatesWithinLeafBudget(candidates, kMaxGroupSessionLeaves);
+    const size_t keep = GroupCandidatesWithinLeafBudget(candidates, leafBudget_);
     if (keep < candidates.size()) {
         dropped = candidates.size() - keep;
         candidates.resize(keep);
@@ -1982,11 +1951,6 @@ bool GroupSessionManager::End(uint64_t owner, uint64_t sessionId) {
     if (erased) sessions_.erase(it);
     ExpireOldSessionsLocked(owner);   // sibling of SessionManager::End
     return erased;
-}
-
-void GroupSessionManager::ExpireOldSessions(uint64_t owner) {
-    std::lock_guard<std::mutex> lk(mu_);
-    ExpireOldSessionsLocked(owner);
 }
 
 size_t GroupSessionManager::DropOwner(uint64_t owner) {

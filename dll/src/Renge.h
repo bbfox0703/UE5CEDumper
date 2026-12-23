@@ -412,6 +412,10 @@ inline std::string LiveInstanceLookupCancelledText(const std::string& className)
     return "The lookup of a live " + className
          + " was cut short (the command was cancelled, or the DLL is shutting down); it may have one -- ask again";
 }
+inline std::string ObjectLookupCancelledText(const std::string& path) {
+    return "The lookup of " + path
+         + " was cut short (the command was cancelled, or the DLL is shutting down); it may be there -- ask again";
+}
 inline std::string FunctionNotFoundText(const std::string& funcName, const std::string& objName,
                                         const std::string& className) {
     std::string s = "Function not found: " + funcName;

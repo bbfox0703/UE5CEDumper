@@ -400,9 +400,7 @@ int32_t ResolveChain(Chain& c) {
 void CopyMapName(uintptr_t world, char* buf, int32_t cap) {
     if (!buf || cap <= 0) return;
     std::string mn = world ? Ubel::GetName(world) : std::string();
-    size_t n = (std::min)(mn.size(), static_cast<size_t>(cap - 1));
-    std::memcpy(buf, mn.c_str(), n);
-    buf[n] = '\0';
+    Utf8Helpers::CopyUtf8(mn, buf, static_cast<size_t>(cap));   // whole characters: the pipe's JSON writer throws on half of one
 }
 
 // ---- pose read (§5.4) ----
@@ -1794,11 +1792,7 @@ int32_t BugItSave(Pose& out, char* mapName, int32_t mapNameCap, uint8_t* outSour
         LOG_WARN("Teleport: BugIt stored from a PARENT-RELATIVE read -- not world coordinates; BugItGo will refuse it");
     out = m.P;
     if (outParentRelative) *outParentRelative = m.ParentRelative;   // [W2-MARKER-PARENTREL]
-    if (mapName && mapNameCap > 0) {
-        int32_t n = 0;
-        for (; n < mapNameCap - 1 && m.MapName[n]; ++n) mapName[n] = m.MapName[n];
-        mapName[n] = '\0';
-    }
+    if (mapNameCap > 0) Utf8Helpers::CopyUtf8(m.MapName, mapName, static_cast<size_t>(mapNameCap));
     LOG_INFO("Teleport: BugIt stored (%.1f, %.1f, %.1f) map='%s'",
              m.P.X, m.P.Y, m.P.Z, m.MapName);
     return TP_OK;

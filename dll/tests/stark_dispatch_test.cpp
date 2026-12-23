@@ -969,6 +969,8 @@ static void QueueBlocks() {
             Stark::SetInvokeTimeoutMs(in[i]);
             clamps = clamps && Stark::GetInvokeTimeoutMs() == want[i];
         }
+        Stark::SetInvokeTimeoutMs(0);
+        clamps = clamps && Stark::GetInvokeTimeoutMs() == 5000;
         Stark::SetInvokeTimeoutMs(150);
         AddParams b{ 1, 1, 0 };
         Caller& A = NewCaller();
@@ -1379,6 +1381,37 @@ static void ThreadBlocks() {
         check("THREAD guard: the work it cut short runs on the next ProcessEvent", gq >= 0 && gp > gq && P2.rc == 0);
     }
 
+    {   blk("THREAD TRACE - a call trace gets each call's entry and its return, around the game's own call");
+        ResetThread(g_mainTid, Src::Description);
+        Linie::TraceConfig cfg;
+        cfg.bytes = Linie::kTraceMinBytes;
+        const bool started = Linie::StartTrace(cfg) == Linie::TraceStartStatus::Ok;
+        Fire(kObj, kFa);
+        RunOn([] { Fire(kObj2, kFb); });
+        const DWORD other = Recs().empty() ? 0 : Recs().back().tid;
+        Linie::StopTrace();
+        Fire(kObj, kFc);
+        std::vector<Linie::TraceRecord> t;
+        const bool read = Linie::CopyTrace(0, 16, t);
+        Linie::FreeTrace();
+        check("THREAD trace ⭐: entry and return of each, by its thread, none after the stop", started && read && t.size() == 4
+              && t[0].a == kFa && t[0].b == kObj && t[0].tid == g_mainTid && !(t[0].seqKind & Linie::kTraceReturnBit)
+              && (t[1].seqKind & Linie::kTraceReturnBit) && t[1].a == (t[0].seqKind & Linie::kTraceSeqMask)
+              && t[2].a == kFb && t[2].b == kObj2 && other != g_mainTid && t[2].tid == other
+              && (t[3].seqKind & Linie::kTraceReturnBit) && t[3].a == (t[2].seqKind & Linie::kTraceSeqMask),
+              F("records=%zu", t.size()).c_str());
+        Fire(kObj, kFa);
+        Caller& P = NewCaller();   // a size with no buffer: nothing to copy, in or out
+        P.inst = kObj2;
+        P.Start(0, false, kQueued, nullptr, 16);
+        WaitDepth(1);
+        Fire(kObj, kPlain);
+        P.Wait(2000);
+        const int q = IndexOf(Recs(), 'P', kQueued, g_mainTid);
+        check("THREAD queued with a size and no buffer: called with none", P.rc == 0 && q >= 0 && Recs()[q].params == 0);
+        check("THREAD no trace: a call is still the game's", IndexOf(Recs(), 'P', kFa, g_mainTid) >= 0 && Recs().back().ufunc == kPlain && !Linie::CopyTrace(0, 16, t));
+    }
+
     {   blk("THREAD WORKER SKIP - a worker thread's ProcessEvent leaves queued work for the game thread, and says so once");
         ResetThread(g_mainTid, Src::Description);
         Caller& P = Pipe(kObj2, kQueued);
@@ -1461,6 +1494,15 @@ static void ThreadBlocks() {
         Stark::IdentifyGameThread();
         check("THREAD pick: once tried, never again -- a pick given up stays given up", Stark::GameThreadId() == 0
               && CountLog('I', "GameThreadDispatch: game thread") == 0);
+
+        DWORD before = 0, after = 0;
+        GetProcessHandleCount(GetCurrentProcess(), &before);
+        for (int i = 0; i < 8; ++i) {
+            Stark::s_gameThreadTried.store(false);
+            Stark::IdentifyGameThread();
+        }
+        GetProcessHandleCount(GetCurrentProcess(), &after);
+        check("THREAD pick: no handle of a thread or of the list is kept", after < before + 8, F("%lu -> %lu", before, after).c_str());
 
         ResetThread(0, Src::Unknown);
         Stark::s_gameThreadTried.store(false);
@@ -1843,6 +1885,7 @@ static void HookBlocks() {
     {   blk("HOOK INSTALL - ProcessEvent hooked for real, vetted first, re-enabled after a soft removal");
         HookReset();
         const uintptr_t T = CodePage(kSafePE);
+        Stark::s_gameThreadTried.store(false);
         const Falsch::Report pre = Falsch::VetHookTarget(T);
         check("HOOK fixture: the safe target is Safe, one instruction copied", pre.verdict == Falsch::Verdict::Safe
               && pre.copied == 1);
@@ -1856,6 +1899,10 @@ static void HookBlocks() {
               && HasLog('I', F(kInstalled, (unsigned long long)T)) && blkBase == (tr & ~static_cast<uintptr_t>(0xFFF))
               && HasLog('I', F("GameThreadDispatch: ProcessEvent's trampoline 0x%llX is in block 0x%llX (no block was "
                                "held)", (unsigned long long)tr, (unsigned long long)blkBase)), FirstLog('I', "").c_str());
+        const uint64_t installed = Stark::s_hookInstalledMs.exchange(0);
+        check("HOOK install ⭐: its time is kept, the game thread looked for, and with no block held none is said to be out of reach",
+              installed != 0 && Stark::NowMs() - installed < 10000 && Stark::s_gameThreadTried.load() && Stark::GameThreadId() != 0
+              && CountLog('W', "GameThreadDispatch: the held block") == 0);
         check("HOOK install lock: the install still holds MinHook's lock at its last line", g_probeLogSeen.load() == 1,
               F("lock=%d", g_probeLogSeen.load()).c_str());
         const uint32_t v = CallTarget(T);
@@ -1881,7 +1928,7 @@ static void HookBlocks() {
               && Stark::GetHookFireCount() == 2 && secondSilent && re
               && HasLog('I', F("GameThreadDispatch: re-enabled existing hook at 0x%llX", (unsigned long long)T))
               && CountLog('I', "GameThreadDispatch: ProcessEvent hook installed") == 1 && Stark::s_originalPE == pe
-              && Stark::IsHookActive());
+              && Stark::IsHookActive() && Stark::s_hookInstalledMs.load() != 0);
     }
 
     {   blk("HOOK REFUSALS - a null address, an unsafe target, MinHook's own refusal; one install at a time");

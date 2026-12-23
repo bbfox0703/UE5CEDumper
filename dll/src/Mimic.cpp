@@ -28,6 +28,7 @@
 #include "Stark.h"      // Stark::kInvokeTimedOutStillQueued -- a queued Debug Camera toggle [W3-DEBUGCAM-QUEUED]
 #include "Tot.h"      // Tot::MarkCancelImmune — the poller must survive a pipe client's death
 #include "Routine.h"   // Routine::RunThreadGuarded — a throw out of a thread proc is std::terminate
+#include "Utf8Helpers.h"
 #include "Voll.h"      // Voll::Holds -- who holds what
 #include "Land.h"      // Land::MirroredState / kMaxCopies -- an earlier copy's mailbox served here
 
@@ -123,6 +124,8 @@ static MailboxData& Box() { return *s_box; }
 static std::atomic<MailboxData*> s_adopted[Land::kMaxCopies] = {};
 // Whether the copy that owns each adopted mailbox forwards its exports to this one (Land::MirroredState).
 static std::atomic<bool> s_adoptedForwards[Land::kMaxCopies] = {};
+// Whether a later copy of the dumper serves it at present; decided anew each time this copy's poller starts.
+static std::atomic<bool> s_adoptedElsewhere[Land::kMaxCopies] = {};
 
 // Forward declarations
 static void HandleFindInstance();
@@ -498,7 +501,7 @@ static void PollingThreadBody() {
         ServeOne(&g_invokeMailbox, warnedThrow);
         for (int slot = 0; slot < Land::kMaxCopies; ++slot) {
             MailboxData* box = s_adopted[slot].load(std::memory_order_acquire);
-            if (!box) continue;
+            if (!box || s_adoptedElsewhere[slot].load(std::memory_order_acquire)) continue;
             box->initState = Land::MirroredState(g_invokeMailbox.initState,
                                                  s_adoptedForwards[slot].load(std::memory_order_acquire));
             ServeOne(box, warnedThrow);
@@ -518,6 +521,17 @@ static void PollingThreadBody() {
 
 void StartThread() {
     if (s_running.load()) return;
+
+    // Started again after a stop, with a later copy started meanwhile: that copy took over from every owner that cannot
+    // forward (its mailbox says SKIPPED while this copy is stopped), and a second poller would run each command twice. A
+    // forwarding owner said IDLE, so that copy left it: it stays here.
+    for (int slot = 0; slot < Land::kMaxCopies; ++slot) {
+        const bool elsewhere = s_adopted[slot].load(std::memory_order_acquire)
+                               && !s_adoptedForwards[slot].load(std::memory_order_acquire) && Land::LaterCopyServes();
+        s_adoptedElsewhere[slot].store(elsewhere, std::memory_order_release);
+        if (elsewhere)
+            LOG_INFO("Mailbox: an earlier copy's mailbox is served by a later copy of the dumper now -- not by this one");
+    }
 
     s_running.store(true, std::memory_order_release);
     s_hThread = CreateThread(nullptr, 0, PollingThreadProc, nullptr, 0, nullptr);
@@ -545,15 +559,19 @@ void StopThread(bool clearMailbox) {
     // copy); a hand-off says SKIPPED, so the copy taking over from this one retires that owner too and takes its
     // mailbox; an owner that cannot forward says SKIPPED either way.
     for (int slot = 0; slot < Land::kMaxCopies; ++slot)
-        if (MailboxData* box = s_adopted[slot].load(std::memory_order_acquire))
+        if (MailboxData* box = s_adopted[slot].load(std::memory_order_acquire);
+            box && !s_adoptedElsewhere[slot].load(std::memory_order_acquire))
             box->initState = Land::MirroredState(clearMailbox ? INIT_IDLE : INIT_SKIPPED,
                                                  s_adoptedForwards[slot].load(std::memory_order_acquire));
 }
 
 bool AdoptMailbox(MailboxData* earlier, bool earlierForwards) {
     if (!earlier || earlier == &g_invokeMailbox) return false;
-    for (auto& slot : s_adopted)
-        if (slot.load(std::memory_order_acquire) == earlier) return true;
+    for (int slot = 0; slot < Land::kMaxCopies; ++slot)
+        if (s_adopted[slot].load(std::memory_order_acquire) == earlier) {
+            s_adoptedElsewhere[slot].store(false, std::memory_order_release);
+            return true;
+        }
     for (int slot = 0; slot < Land::kMaxCopies; ++slot) {
         MailboxData* expected = nullptr;
         // The flag lands just after the claim: a pass that sees the slot before it reads false, the stricter mirror
@@ -585,7 +603,10 @@ static bool InitSettled() {
     const bool haveGNames   = g_cachedGNames != 0;
     std::atomic_thread_fence(std::memory_order_acquire);
     const bool inProgress   = g_initInProgress.load(std::memory_order_acquire);
-    return Mimic::InitFastPathOk(haveGObjects, haveGNames, inProgress);
+    // A refused scan withdraws the globals before it lowers the flag, so the pair read above must still be there.
+    std::atomic_thread_fence(std::memory_order_acquire);
+    const bool stillThere   = g_cachedGObjects != 0 && g_cachedGNames != 0;
+    return Mimic::InitFastPathOk(haveGObjects && stillThere, haveGNames && stillThere, inProgress);
 }
 
 static bool EnsureInitialized() {
@@ -1049,9 +1070,7 @@ static void HandleListFunctions() {
         memcpy(entry + 12, &fl, 4);
 
         // [16..63] name (null-terminated, max 47 chars + null)
-        size_t nameLen = (std::min)(f.name.size(), static_cast<size_t>(NAME_SIZE - 1));
-        memcpy(entry + 16, f.name.c_str(), nameLen);
-        entry[16 + nameLen] = '\0';
+        Utf8Helpers::CopyUtf8(f.name, reinterpret_cast<char*>(entry + 16), NAME_SIZE);
     }
 
     LOG_INFO("Mailbox: LIST_FUNCTIONS returned %u/%u functions (page %u/%u)",
@@ -1230,12 +1249,17 @@ static void RecordCeChange(const std::string& hold) {
 }
 
 template <typename Change>
-static int32_t ChangeHoldAsCe(const std::string& hold, Change&& change) {
+static int32_t ChangeHoldAsCe(const std::string& hold, Change&& change, bool (*took)(int32_t rc) = nullptr) {
     std::lock_guard<std::mutex> lock(Voll::Holds().LockFor(hold));
     const int32_t rc = change();
-    RecordCeChange(hold);
+    if (!took || took(rc)) RecordCeChange(hold);
     return rc;
 }
+// `took` for a setter that changes nothing when it refuses: what stays on is its holder's. The second is for one that
+// keeps the new value when its first write fails (-10: Laufen's MR_ERR_WRITE, Hemmung's TR_ERR_WRITE) and tries again.
+// God Mode has none: it stays wanted whatever it answers.
+static bool Took(int32_t rc) { return rc >= 0; }
+static bool TookOrRetries(int32_t rc) { return rc >= 0 || rc == -10; }
 
 // As ChangeHoldAsCe, but never waits for the lock: busy, the change runs unrecorded. Returns whether it was recorded.
 template <typename Change>
@@ -1254,7 +1278,9 @@ static void HandleSetDebugCamera() {
     uint64_t req = Box().instanceAddr;
     int32_t state = (req == 2)
         ? UE5_GetDebugCameraState()
-        : ChangeHoldAsCe(Grimoire::HOLD_DEBUG_CAMERA, [&] { return UE5_SetDebugCamera(req != 0 ? 1 : 0); });
+        : ChangeHoldAsCe(Grimoire::HOLD_DEBUG_CAMERA, [&] { return UE5_SetDebugCamera(req != 0 ? 1 : 0); },
+                         // An ON that answers -1 may have faulted after the camera came on.
+                         req == 0 ? +[](int32_t rc) { return rc != -1; } : nullptr);
     // [DEBUGCAM-FORCEON-CDO] No toggle reaches the CheatManager's class default object (an ON there is -17), so this
     // command leaves cmdOutFlags as the dispatcher cleared it.
     if (state == -1) {
@@ -1626,9 +1652,7 @@ static void HandleQueryPtr() {
         memcpy(Box().paramsData, out, sizeof(out));
         if (!info.className.empty()) {
             // paramsData[16..143] — 128-byte class-name field (leave a null).
-            size_t n = (std::min)(info.className.size(), static_cast<size_t>(127));
-            memcpy(Box().paramsData + 16, info.className.c_str(), n);
-            Box().paramsData[16 + n] = '\0';
+            Utf8Helpers::CopyUtf8(info.className, reinterpret_cast<char*>(Box().paramsData + 16), 128);
         }
         LOG_INFO("Mailbox: QUERY_PTR GameEngine -> 0x%llX class='%s'",
                  (unsigned long long)info.engineAddr, info.className.c_str());
@@ -1677,7 +1701,8 @@ static void HandleMovement() {
         // Gravity direction (UE5.3+): 3 doubles x/y/z in paramsData. (0,0,0) = off.
         double v[3] = {};
         memcpy(v, Box().paramsData, sizeof(v));
-        rc = ChangeHoldAsCe(Grimoire::HOLD_GRAVITY_DIRECTION, [&] { return UE5_SetGravityDirection(v[0], v[1], v[2]); });
+        rc = ChangeHoldAsCe(Grimoire::HOLD_GRAVITY_DIRECTION, [&] { return UE5_SetGravityDirection(v[0], v[1], v[2]); },
+                            TookOrRetries);
         LOG_INFO("Mailbox: MOVEMENT gravdir -> (%.3f, %.3f, %.3f) rc=%d",
                  v[0], v[1], v[2], rc);
     } else {
@@ -1686,7 +1711,7 @@ static void HandleMovement() {
         static const char* const kKnobs[] = {"walk_speed", "gravity", "jump"};   // Laufen's KNOB_* order
         if (knobId < 3)
             rc = ChangeHoldAsCe(std::string(Grimoire::HOLD_MOVEMENT_PREFIX) + kKnobs[knobId],
-                                [&] { return UE5_SetMovementPercent(static_cast<int32_t>(knobId), percent); });
+                                [&] { return UE5_SetMovementPercent(static_cast<int32_t>(knobId), percent); }, TookOrRetries);
         else
             rc = UE5_SetMovementPercent(static_cast<int32_t>(knobId), percent);   // refused by the module
         LOG_INFO("Mailbox: MOVEMENT knob=%llu pct=%.1f -> rc=%d",
@@ -1712,13 +1737,13 @@ static void HandleTime() {
     // Hemmung's DIL_GLOBAL / DIL_PAWN; any other target is the module's to refuse, and names no hold.
     const std::string hold = (target == 0 || target == 1)
         ? std::string(Grimoire::HOLD_TIME_PREFIX) + (target == 0 ? "global" : "pawn") : std::string();
-    auto asCe = [&](auto&& change) { return hold.empty() ? change() : ChangeHoldAsCe(hold, change); };
+    auto asCe = [&](auto&& change, bool (*took)(int32_t) = nullptr) { return hold.empty() ? change() : ChangeHoldAsCe(hold, change, took); };
     int32_t rc;
     switch (op) {
     case TIME_OP_SET: {
         double value = 0.0;
         memcpy(&value, Box().paramsData, sizeof(double));
-        rc = asCe([&] { return UE5_SetTimeDilation(target, value); });
+        rc = asCe([&] { return UE5_SetTimeDilation(target, value); }, TookOrRetries);
         LOG_INFO("Mailbox: TIME set target=%d value=%.4f -> rc=%d", target, value, rc);
         break;
     }
@@ -1750,7 +1775,8 @@ static void HandleFly() {
     switch (op) {
     case FLY_OP_SET_ENABLED:
         rc = ChangeHoldAsCe(Grimoire::HOLD_FLY,
-                            [] { return UE5_SetFly(static_cast<int32_t>(Box().ufuncAddr) != 0 ? 1 : 0); });
+                            [] { return UE5_SetFly(static_cast<int32_t>(Box().ufuncAddr) != 0 ? 1 : 0); },
+                            Box().ufuncAddr != 0 ? Took : nullptr);   // an OFF ends it, whatever it could restore
         LOG_INFO("Mailbox: FLY enable=%llu -> rc=%d",
                  (unsigned long long)Box().ufuncAddr, rc);
         break;
@@ -1763,7 +1789,7 @@ static void HandleFly() {
     }
     case FLY_OP_SET_PRESET:
         rc = ChangeHoldAsCe(Grimoire::HOLD_FLY,
-                            [] { return UE5_SetFlyPreset(static_cast<int32_t>(Box().ufuncAddr)); });
+                            [] { return UE5_SetFlyPreset(static_cast<int32_t>(Box().ufuncAddr)); }, Took);
         LOG_INFO("Mailbox: FLY preset=%llu -> rc=%d",
                  (unsigned long long)Box().ufuncAddr, rc);
         break;

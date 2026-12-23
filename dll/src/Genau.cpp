@@ -21,6 +21,7 @@
 
 #include <string>
 #include <cstring>
+#include <unordered_set>
 #include <vector>
 #include <algorithm>  // std::sort
 #include <atomic>     // FindSparseDelegateStorage cache
@@ -180,6 +181,25 @@ static std::atomic<uintptr_t> g_shiftedUObjectHeadAt{0};
 uintptr_t ShiftedUObjectHeadSeenAt() { return g_shiftedUObjectHeadAt.load(std::memory_order_relaxed); }
 void ResetShiftedUObjectHead() { g_shiftedUObjectHeadAt.store(0, std::memory_order_relaxed); }
 
+// Does obj->Class->Class->... lead to a UClass, which is its own class? ClassPrivate is at `classOff`.
+static bool LeadsToAClass(uintptr_t obj, int classOff) {
+    static const int kMaxHops = 16;                  // Max class chain depth
+    uintptr_t current = obj;
+    for (int hop = 0; hop < kMaxHops; hop++) {
+        uintptr_t cls = 0;
+        if (!Macht::ReadSafe(current + classOff, cls)) return false;
+        if (!Grimoire::IsUserspacePointer(cls)) return false;
+
+        // UClass terminates: its ClassPrivate points to itself
+        uintptr_t clsCls = 0;
+        if (!Macht::ReadSafe(cls + classOff, clsCls)) return false;
+        if (clsCls == cls) return true;
+
+        current = cls;
+    }
+    return false;
+}
+
 // Cyclic class pointer validation:
 // Reads UObject pointers from chunk[0] and follows the obj->Class chain, with ClassPrivate at `classOff`.
 // Valid UObjects have a chain that terminates at UClass (Class == itself).
@@ -191,7 +211,6 @@ static bool ValidateCyclicClassChainAt(uintptr_t chunk0, int classOff) {
     static const int kScanRange = 20;                // Scan up to 20 slots (early slots may be null)
     static const int kMinTried = 2;                  // Need at least 2 non-null objects to judge
     static const int kMinPass = 2;                   // Minimum passing objects
-    static const int kMaxHops = 16;                  // Max class chain depth
 
     for (int stride : kStrides) {
         int passed = 0;
@@ -203,22 +222,7 @@ static bool ValidateCyclicClassChainAt(uintptr_t chunk0, int classOff) {
             if (!Grimoire::IsUserspacePointer(objPtr)) continue;
             tried++;
 
-            // Follow Class chain: obj->Class->Class->... looking for self-referential UClass
-            uintptr_t current = objPtr;
-            bool valid = false;
-            for (int hop = 0; hop < kMaxHops; hop++) {
-                uintptr_t cls = 0;
-                if (!Macht::ReadSafe(current + classOff, cls)) break;
-                if (!Grimoire::IsUserspacePointer(cls)) break;
-
-                // UClass terminates: its ClassPrivate points to itself
-                uintptr_t clsCls = 0;
-                if (!Macht::ReadSafe(cls + classOff, clsCls)) break;
-                if (clsCls == cls) { valid = true; break; }
-
-                current = cls;
-            }
-            if (valid) passed++;
+            if (LeadsToAClass(objPtr, classOff)) passed++;
 
             // Early exit: already have enough passing objects
             if (passed >= kMinPass) break;
@@ -268,7 +272,7 @@ static bool ValidateGObjects(uintptr_t addr) {
     // Includes chunk consistency checks and decryption support.
     // maxCOff/numCOff = -1 means "flat" layout (no chunk indirection).
     // Flat arrays: Objects* points directly to FUObjectItem[], not FUObjectItem*[].
-    // `wholeChunks`: the row also needs MaxElements == MaxChunks * 64K and NumChunks == NumElements / 64K + 1, the shape
+    // `wholeChunks`: the row also needs MaxElements == MaxChunks * 64K and as many chunks as its objects need, the shape
     // FUObjectArray::AllocateObjectPool leaves; a licensee row carries it because it is weaker evidence than a stock one.
     struct { int objOff; int maxOff; int numOff; int maxCOff; int numCOff; const char* name; bool wholeChunks = false; }
         presets[] = {
@@ -334,7 +338,7 @@ static bool ValidateGObjects(uintptr_t addr) {
             if (numC < 1 || maxC < 1 || numC > maxC) continue;
             if (P.wholeChunks
                 && (static_cast<int64_t>(max) != static_cast<int64_t>(maxC) * Grimoire::OBJECTS_PER_CHUNK
-                    || numC != num / Grimoire::OBJECTS_PER_CHUNK + 1))
+                    || !Grimoire::ChunksMatchCount(num, numC, Grimoire::OBJECTS_PER_CHUNK)))
                 continue;
         }
 
@@ -480,7 +484,7 @@ static bool ValidateGObjects(uintptr_t addr) {
     }
 
     // Log failure with diagnostic info (throttled — data scan can produce 20K+ failures)
-    if (g_validationDbgCount < kMaxValidationDbgLogs) {
+    if (g_validationDbgCount++ < kMaxValidationDbgLogs) {
         int32_t numA = 0, numB = 0, numD = 0;
         Macht::ReadSafe(addr + 0x14, numA);
         Macht::ReadSafe(addr + 0x04, numB);
@@ -495,102 +499,6 @@ static bool ValidateGObjects(uintptr_t addr) {
 static bool CorroborateFNameChunk(uintptr_t chunkAddr);
 static bool ValidateGNamesUE4(uintptr_t addr, int& outStringOffset);
 static bool ValidateGNamesAny(uintptr_t addr);
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Structural validation for GNames (FNamePool):
-//   1. FRWLock at +0x00 should be 0 (unlocked)
-//   2. CurrentBlock at +0x08 should be a small int
-//   3. Blocks[CurrentBlock+1] should be NULL (no block after last used)
-//   4. Blocks[0] starts with "None" FNameEntry (exact header format match)
-//   5. Blocks[0] corroborated with UE type name markers
-// ─────────────────────────────────────────────────────────────────────────────
-static bool ValidateGNamesStructural(uintptr_t addr) {
-    if (!addr) return false;
-
-    // FRWLock at +0x00 should be 0 when not locked
-    uint64_t rwLock = 0;
-    if (!Macht::ReadSafe(addr, rwLock)) return false;
-    if (rwLock != 0) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs)
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: FRWLock=0x%llX (non-zero) at 0x%llX",
-                      (unsigned long long)rwLock, (unsigned long long)addr);
-        return false;
-    }
-
-    // CurrentBlock at +0x08
-    int32_t currentBlock = 0;
-    if (!Macht::ReadSafe(addr + 0x08, currentBlock)) return false;
-    if (currentBlock < 0 || currentBlock > 8192) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs)
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: CurrentBlock=%d out of range at 0x%llX",
-                      currentBlock, (unsigned long long)addr);
-        return false;
-    }
-
-    // Blocks[CurrentBlock+1] should be NULL (end sentinel)
-    uintptr_t nextBlock = 0;
-    if (!Macht::ReadSafe(addr + 0x10 + ((currentBlock + 1) * 8), nextBlock)) return false;
-    if (nextBlock != 0) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs)
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: Blocks[%d+1] = 0x%llX (non-null) at 0x%llX",
-                      currentBlock, (unsigned long long)nextBlock, (unsigned long long)addr);
-        return false;
-    }
-
-    // Blocks[0] should point to "None" FNameEntry
-    uintptr_t block0 = 0;
-    if (!Macht::ReadSafe(addr + 0x10, block0) || block0 == 0) return false;
-
-    // Validate block0 as a "None" FNameEntry using exact header format matching.
-    // Try both standard (header at +0, string at +2) and hash-prefixed (header at +4, string at +6).
-    // For each, try Format A (header >> 6 = 4) and Format B ((header >> 1) & 0x7FF = 4).
-    auto checkNoneAtOffset = [&](int hdrOff) -> bool {
-        uint16_t header = 0;
-        if (!Macht::ReadSafe(block0 + hdrOff, header)) return false;
-
-        auto tryFormat = [&](int shift, int mask) -> bool {
-            int len = (header >> shift) & mask;
-            if (len != 4) return false;
-            char name[5] = {};
-            if (!Macht::ReadBytesSafe(block0 + hdrOff + 2, name, 4)) return false;
-            return strcmp(name, "None") == 0;
-        };
-
-        return tryFormat(6, 0x3FF) || tryFormat(1, 0x7FF);
-    };
-
-    bool noneFound = checkNoneAtOffset(0);
-    if (!noneFound) noneFound = checkNoneAtOffset(4);  // Hash-prefixed UE4.26 layout
-
-    if (noneFound && g_fnameEntryHeaderOffset == 0) {
-        // If standard check failed but hash-prefixed succeeded, record it
-        if (!checkNoneAtOffset(0)) g_fnameEntryHeaderOffset = 4;
-    }
-
-    if (!noneFound) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs) {
-            uint16_t h0 = 0, h4 = 0;
-            Macht::ReadSafe(block0, h0);
-            Macht::ReadSafe(block0 + 4, h4);
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: Blocks[0] headers=0x%04X/0x%04X don't decode to 'None' at 0x%llX",
-                      h0, h4, (unsigned long long)addr);
-        }
-        return false;
-    }
-
-    // Corroborate: the first chunk must also contain common UE type names
-    // (ByteProperty, Object, Class, etc.) — random heap data won't have these.
-    if (!CorroborateFNameChunk(block0)) {
-        if (g_validationDbgCount++ < kMaxValidationDbgLogs)
-            Sein::Debug("SCAN:GNam", "ValidateGNamesStructural: Blocks[0] corroboration failed at 0x%llX",
-                      (unsigned long long)addr);
-        return false;
-    }
-
-    Sein::Info("SCAN:GNam", "ValidateGNamesStructural: Valid FNamePool at 0x%llX (CurrentBlock=%d, corroborated)",
-             (unsigned long long)addr, currentBlock);
-    return true;
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DataScanGObjectsCandidates — core of the data-section GObjects scan.
@@ -697,12 +605,9 @@ static void DataScanGObjectsCandidates(std::vector<uintptr_t>& out, uintptr_t av
 
     Sein::Info("SCAN:GObj", "DataScanGObjectsCandidates: Found %zu static pointers in data section", bag.size());
 
-    // Try each candidate with GObjects validation
-    // Throttle validation failure logging: data scan can produce 20K+ candidates,
-    // each logging a WARN line on failure — causing log rotation overflow.
+    // Try each candidate with GObjects validation. The validator's own throttle keeps 20K+ failures out of the log.
     int dataScanFailCount = 0;
-    constexpr int kMaxDataScanFailLogs = 20;
-    g_validationDbgCount = 0;  // Reset throttle for validators
+    g_validationDbgCount = 0;
     for (auto& sp : bag) {
         if (out.size() >= maxWanted) break;
         uintptr_t candidate = 0;
@@ -718,15 +623,10 @@ static void DataScanGObjectsCandidates(std::vector<uintptr_t>& out, uintptr_t av
             continue;
         }
         dataScanFailCount++;
-        if (dataScanFailCount == kMaxDataScanFailLogs) {
-            Sein::Info("SCAN:GObj", "DataScanGObjectsCandidates: Throttling validation failure logs (showed first %d)",
-                     kMaxDataScanFailLogs);
-            g_validationDbgCount = kMaxValidationDbgLogs;  // Suppress further validator debug output
-        }
     }
-    if (dataScanFailCount > kMaxDataScanFailLogs) {
+    if (dataScanFailCount > kMaxValidationDbgLogs) {
         Sein::Info("SCAN:GObj", "DataScanGObjectsCandidates: (%d validation failures were suppressed)",
-                 dataScanFailCount - kMaxDataScanFailLogs);
+                 dataScanFailCount - kMaxValidationDbgLogs);
     }
     if (out.empty()) {
         Sein::Warn("SCAN:GObj", "DataScanGObjectsCandidates: No valid GObjects found among %zu candidates", bag.size());
@@ -788,7 +688,7 @@ static bool IsCleanAsciiName(const std::string& s) {
 // a pool that holds only that many objects. So Num <= Max, 1 <= NumChunks <= MaxChunks,
 // and Num <= NumChunks * OBJECTS_PER_CHUNK, as a real array's counts always are.
 // [VND10-A1] `licensee`: a game's own geometry, which Aura::Init reads by detection (its row is in Aura's presets). It is
-// listed last, held to whole chunks (MaxElements == MaxChunks * 64K, NumChunks == NumElements / 64K + 1), and loses a
+// listed last, held to whole chunks (MaxElements == MaxChunks * 64K, as many chunks as its objects need), and loses a
 // tie to a stock geometry, so a stock array scores as it did.
 struct StaticArrayGeometry {
     int objectsOff; int numOff; int maxOff; int numChunksOff; int maxChunksOff; bool ue58; bool licensee = false;
@@ -822,7 +722,7 @@ static int ScoreGObjectsStaticBase(uintptr_t base, int* outStride, int* outObjOf
         if (num > maxE || numC < 1 || numC > maxC
             || static_cast<int64_t>(num) > static_cast<int64_t>(numC) * Grimoire::OBJECTS_PER_CHUNK) continue;
         if (g.licensee && (static_cast<int64_t>(maxE) != static_cast<int64_t>(maxC) * Grimoire::OBJECTS_PER_CHUNK
-                           || numC != num / Grimoire::OBJECTS_PER_CHUNK + 1)) continue;
+                           || !Grimoire::ChunksMatchCount(num, numC, Grimoire::OBJECTS_PER_CHUNK))) continue;
         uintptr_t chunk0 = 0;
         if (!Macht::ReadSafe(chunkTable, chunk0) || !LooksLikeDataPtr(chunk0)) continue;
 
@@ -839,7 +739,9 @@ static int ScoreGObjectsStaticBase(uintptr_t base, int* outStride, int* outObjOf
                     ++scanned;
                     uint32_t nameIdx = 0;
                     if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, nameIdx)) continue;
-                    if (IsCleanAsciiName(Serie::GetString(nameIdx))) ++clean;
+                    // [STATIC-ARRAY-NO-OBJECTS-2026-12-23] A small number read as an index has a clean name too, so the
+                    // nodes of any container pass for named objects; only an object has a class that leads to its own.
+                    if (IsCleanAsciiName(Serie::GetString(nameIdx)) && LeadsToAClass(obj, Grimoire::OFF_UOBJECT_CLASS)) ++clean;
                 }
                 // Require a clear majority of clean names plus an absolute floor.
                 if (scanned >= 8 && clean >= 6 && clean * 2 >= scanned && clean > bestClean) {
@@ -1139,7 +1041,12 @@ static uintptr_t ScanFunctionAndCalleesForRipRef(uintptr_t funcAddr, const char*
 // Follow a CALL instruction at callOffset within the matched pattern,
 // then scan the called function's body for RIP-relative references.
 // Used for GNames V7_FNAME_CTOR pattern.
-static uintptr_t ResolveCallFollow(uintptr_t matchAddr, const AobSignature& sig, ValidatorFn validate) {
+//
+// Every match is tried, first to last: any function called with such arguments matches, and the one
+// wanted need not be called first. `lookedInto` holds the functions already scanned for this
+// signature -- many matches call the same one.
+static uintptr_t ResolveCallFollow(uintptr_t matchAddr, const AobSignature& sig, ValidatorFn validate,
+                                   std::unordered_set<uintptr_t>& lookedInto) {
     uintptr_t callInstr = matchAddr + sig.callOffset;
     uint8_t opcode = 0;
     Macht::ReadSafe(callInstr, opcode);
@@ -1148,6 +1055,7 @@ static uintptr_t ResolveCallFollow(uintptr_t matchAddr, const AobSignature& sig,
     int32_t rel32 = 0;
     if (!Macht::ReadSafe(callInstr + 1, rel32)) return 0;
     uintptr_t funcAddr = callInstr + 5 + rel32;
+    if (!lookedInto.insert(funcAddr).second) return 0;
 
     LOG_DEBUG("CallFollow [%s]: Following CALL to function at 0x%llX",
               sig.id, (unsigned long long)funcAddr);
@@ -1323,11 +1231,9 @@ static uintptr_t ScanForTarget(
 
                 g_validationDbgCount = 0;
 
-                // ⚠ AOBScanALL, not AOBScan. The hint fast path MUST NOT be weaker than the
-                // full scan that produced the hint: Macht::AOBScan returns the FIRST match only
-                // (ScanRegion returns on first hit, and AOBScan returns on the first section
-                // that hits), while the batch path this shortcuts hands Pass 1 EVERY match and
-                // walks them until one validates. On the first match alone, a pattern whose
+                // ⚠ Every match, not the first. The hint fast path MUST NOT be weaker than the
+                // full scan that produced the hint: the batch path this shortcuts hands Pass 1
+                // EVERY match and walks them until one validates. On the first match alone, a pattern whose
                 // first match fails validation would be logged as a MISS and then ERASED from
                 // the pattern set below — hiding it from the very path that would find the
                 // later, valid match — and the false "not found" would PERSIST over a good hint,
@@ -1457,12 +1363,14 @@ static uintptr_t ScanForTarget(
 
         // ── CallFollow ───────────────────────────────────────
         if (sig->resolve == AobResolve::CallFollow) {
-            uintptr_t matchAddr = Macht::AOBScan(sig->pattern);
-            pr.hitCount = matchAddr ? 1 : 0;
-            if (matchAddr) {
-                uintptr_t result = ResolveCallFollow(matchAddr, *sig, validate);
-                pr.selected = result;
-                pr.validated = (result != 0);
+            const std::vector<uintptr_t> hits = Macht::AOBScanAll(sig->pattern);
+            pr.hitCount = static_cast<int>(hits.size());
+            uintptr_t matchAddr = 0;
+            std::unordered_set<uintptr_t> lookedInto;
+            for (uintptr_t hit : hits) {
+                pr.selected = ResolveCallFollow(hit, *sig, validate, lookedInto);
+                pr.validated = pr.selected != 0;
+                if (pr.validated) { matchAddr = hit; break; }
             }
             report.results.push_back(pr);
             if (pr.validated) {
@@ -1826,6 +1734,7 @@ static ScanReport s_sparseReport;
 
 uintptr_t FindGObjects(const char* hintPatternId) {
     s_gobjectsMethod = "not_found";
+    SetModuleAnchor(0);   // what an earlier scan found holds neither this one nor the targets after it
     Sein::Info("SCAN:GObj", "FindGObjects: Scanning for GObjects...");
 
     s_gobjectsReport = ScanReport{};
@@ -1950,6 +1859,11 @@ static uintptr_t ResolveNameKeyTable() {
     return 0;
 }
 
+// The fork's key table, resolved at most once per scan: every candidate pool asks for it. ForgetNameKeyTable starts it over.
+static uintptr_t s_nameKeyTable      = 0;
+static bool      s_nameKeyTableTried = false;
+static void ForgetNameKeyTable() { s_nameKeyTable = 0; s_nameKeyTableTried = false; }
+
 static bool ObfChainOk(uintptr_t blockBase, uint8_t key, int gap, int minEntries) {
     int  entries = 0;
     int  pos     = 0;
@@ -2004,10 +1918,8 @@ static bool TryObfuscatedPool(uintptr_t addr, int off, uintptr_t chunk0) {
     // (the fork's lookup returns NULL and it XORs with 0). Resolve it only now, once
     // the pool has already proved itself, so an ordinary title never runs this scan.
     // Refuse the pool without it: decoding block 0 alone is not name resolution.
-    static uintptr_t s_ctxCache = 0;
-    static bool      s_ctxTried = false;
-    if (!s_ctxTried) { s_ctxTried = true; s_ctxCache = ResolveNameKeyTable(); }
-    if (!s_ctxCache) {
+    if (!s_nameKeyTableTried) { s_nameKeyTableTried = true; s_nameKeyTable = ResolveNameKeyTable(); }
+    if (!s_nameKeyTable) {
         Sein::Warn("SCAN:GNam", "ValidateGNames: obfuscated pool at 0x%llX rejected — key table not resolved",
                    static_cast<unsigned long long>(addr));
         return false;
@@ -2016,7 +1928,7 @@ static bool TryObfuscatedPool(uintptr_t addr, int off, uintptr_t chunk0) {
     g_fnameEntryHeaderOffset = 0;
     g_nameChunksOffset       = off;
     g_namePayloadGap         = GAP;
-    g_nameKeyTableCtx        = s_ctxCache;
+    g_nameKeyTableCtx        = s_nameKeyTable;
     Sein::Info("SCAN:GNam",
              "ValidateGNames: Valid at 0x%llX (chunks@+0x%02X, OBFUSCATED payload gap=%d, block0 key=0x%02X, 'None')",
              static_cast<unsigned long long>(addr), off, GAP, key);
@@ -2030,9 +1942,7 @@ static bool ValidateGNames(uintptr_t addr) {
     // Offsets to try for the start of the Blocks[] array within FNamePool.
     // 0x10 is the standard UE5 offset; 0x00 covers builds where the AOB
     // resolves directly to the chunk array rather than the pool object.
-    static const int kOffsets[] = { 0x10, 0x00, 0x08, 0x18, 0x20, 0x28, 0x40 };
-
-    for (int off : kOffsets) {
+    for (int off : Serie::kBlockTableOffsets) {
         uintptr_t chunk0 = 0;
         if (!Macht::ReadSafe(addr + off, chunk0) || chunk0 == 0) continue;
 
@@ -2389,7 +2299,7 @@ static uintptr_t FindGNamesByPointerScan() {
             for (int blkOff : { 0x10, 0x00, 0x08, 0x18, 0x20, 0x28 }) {
                 if ((size_t)blkOff > pAddr) continue; // underflow guard
                 uintptr_t pool = pAddr - static_cast<uintptr_t>(blkOff);
-                if (ValidateGNames(pool) || ValidateGNamesStructural(pool)) {
+                if (ValidateGNames(pool)) {
                     Sein::Info("SCAN:GNam", "FindGNamesByPointerScan: Valid pool at 0x%llX (Blocks[0]@+0x%02X)",
                              (unsigned long long)pool, blkOff);
                     return pool;
@@ -2402,11 +2312,10 @@ static uintptr_t FindGNamesByPointerScan() {
     return 0;
 }
 
-// Unified GNames validation: tries FNamePool validators first, then UE4 TNameEntryArray.
+// Unified GNames validation: tries FNamePool first, then UE4 TNameEntryArray.
 // Sets g_isUE4NameArray and g_ue4NameStringOffset if UE4 mode is detected.
 static bool ValidateGNamesAny(uintptr_t addr) {
     if (ValidateGNames(addr)) return true;
-    if (ValidateGNamesStructural(addr)) return true;
     int strOff = 0;
     if (ValidateGNamesUE4(addr, strOff)) {
         g_isUE4NameArray = true;
@@ -2590,6 +2499,8 @@ uintptr_t FindGNames(const char* hintPatternId) {
     g_nameChunksOffset = 0;
     g_namePayloadGap = 0;
     g_nameKeyTableCtx = 0;
+    ForgetNameKeyTable();
+    Flamme::ForgetExperimentalSwitch();
 
     Sein::Info("SCAN:GNam", "FindGNames: Scanning for GNames (FNamePool / TNameEntryArray)...");
 
@@ -3167,10 +3078,7 @@ constexpr int      kPreUE4MarkerThreshold   = 2;
 //
 // The inference is ONE-DIRECTIONAL: year <= 2013 implies not-UE4/UE5, but year >= 2014 implies
 // nothing (late UE3 games shipped well past 2014). Only the first direction is used here.
-static bool HasPreUE4EpicCopyright() {
-    wchar_t exePath[MAX_PATH] = {};
-    if (!GetModuleFileNameW(nullptr, exePath, MAX_PATH)) return false;
-
+static bool HasPreUE4EpicCopyright(const wchar_t* exePath) {
     DWORD handle = 0;
     DWORD infoSize = GetFileVersionInfoSizeW(exePath, &handle);
     if (!infoSize) return false;
@@ -3205,23 +3113,22 @@ static bool HasPreUE4EpicCopyright() {
     return isOld;
 }
 
-// Internal: count how many independent pre-UE4 markers this module carries (0..4).
+// Internal: count how many independent pre-UE4 markers a game carries (0..4): its exe's resource, and its image
+// [`base`, `base` + `size`).
 //
 // The three string markers are found in ONE pass over the image, not one pass each. That
 // matters because this runs on the version==0 path, which is shared with stripped-tag but
 // fully SUPPORTED titles — an image can run to hundreds of MB, and six full naive sweeps over
 // it would visibly slow a game that must keep working.
-static int CountPreUE4Markers() {
+static int CountPreUE4Markers(const wchar_t* exePath, uintptr_t base, size_t size) {
     static const char* kMarkerNames[kPreUE4MarkerCount] = {
         "UnrealEngine3", "SeqAct_ (UE3 Kismet)", "PhysXLoader64 (PhysX 2.8)",
         "Epic copyright <= 2013",
     };
     bool found[kPreUE4MarkerCount] = {};
 
-    found[3] = HasPreUE4EpicCopyright();
+    found[3] = HasPreUE4EpicCopyright(exePath);
 
-    uintptr_t base = Macht::GetModuleBase(nullptr);
-    size_t    size = Macht::GetModuleSize(nullptr);
     if (base && size) {
         // Narrow AND UTF-16LE for the two text markers — the same two-encoding rule Tier 1
         // uses, because some builds keep a literal only as a wide string.
@@ -3571,7 +3478,7 @@ static VersionScanResult DetectVersionDetailed(const wchar_t* exePath, uintptr_t
     // (Fantasynth carries "++UE4+Release-4.13" and Tier 1 still misses it — its PE resource is
     // what saves it). That is precisely why the bar is 2 markers and why every marker is
     // UE3-exclusive rather than merely "old-looking".
-    int markers = CountPreUE4Markers();
+    int markers = CountPreUE4Markers(exePath, base, size);
     if (markers >= kPreUE4MarkerThreshold) {
         Sein::Warn("SCAN:Ver",
                    "DetectVersion: PRE-UE4 engine POSITIVELY identified (%d/%d markers, %d needed)"
@@ -3980,6 +3887,7 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
     // These serve as the fallback if Guid/Vector structs can't be found.
     DynOff::UPROPERTY_SUBCLASS_START = 0;   // none derived yet: a re-run must not keep the last run's
     DynOff::bPropsSizeLicensee = false;     // likewise: only this run's PropertiesSize measurement may set it
+    DynOff::bTaggedFFieldVariant = false;   // likewise: the version ladder reads it as proof of 5.3
     if (DynOff::bUseFProperty) {
         if (ueVersion >= 501 || ueVersion == 0) {
             // [VND583-09] UE 5.3+ uses FFieldVariant=0x08 (smaller): Next=0x18, Name=0x20, Offset=0x44.
@@ -4007,18 +3915,25 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
             }
             // UE 5.0-5.2 keep the larger layout's defaults; probing measures the real one.
         }
-    } else if (DynOff::UPropertyHasDefaultFamily(ueVersion)) {
-        // [UPROP-SUBCLASS-SLOT] A UProperty engine's default family, so a give-up exit below ships the UProperty
-        // subclass start rather than the FProperty default (DynOff::UPropertyDefaultFamily says which versions).
-        DynOff::ApplyPropertyFamily(DynOff::UPropertyDefaultFamily(ueVersion, DynOff::bCasePreservingName));
-        DynOff::UPROPERTY_SUBCLASS_START = DynOff::FSTRUCTPROP_STRUCT;
-    } else {
-        // Below 4.18 (4.11-4.17 in the supported range): no default family, because the untouched one IS their stock
-        // start (UPropertyHasDefaultFamily).
-        // Record it all the same, or a give-up leaves the readers outside the family on the version formula over the
-        // 4.18+ Offset_Internal default -- 0x6C against this 0x78.
-        DynOff::UPROPERTY_SUBCLASS_START = DynOff::FSTRUCTPROP_STRUCT;
+        if (!DynOff::UsesSmallFFieldVariantDefault(ueVersion)) {
+            // 4.25-5.2. Written out, not left as they are: an earlier run may have been told another version, and a
+            // case-preserving build's subclass members start 8 later at the same Offset_Internal.
+            DynOff::FFIELD_NEXT        = 0x20;
+            DynOff::FFIELD_NAME        = 0x28;
+            DynOff::FPROPERTY_ELEMSIZE = 0x3C;
+            DynOff::FPROPERTY_FLAGS    = 0x40;
+            DynOff::FPROPERTY_OFFSET   = 0x4C;
+            DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyFor(DynOff::FPROPERTY_OFFSET,
+                                                                  DynOff::bCasePreservingName));   // [VND583-11]
+        }
     }
+    // [UPROP-SUBCLASS-SLOT] A UProperty engine's own members and family, so that a give-up ships them rather than the
+    // FProperty family or another version's.
+    auto shipUPropertyLayout = [&] {
+        const DynOff::UPropertyLayout l = DynOff::UPropertyLayoutFor(DynOff::UFIELD_NEXT, ueVersion, DynOff::bCasePreservingName);
+        DynOff::ApplyUPropertyLayout(l);
+        DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyAtBase(l.subclassStart));
+    };
     if (!DynOff::bUseFProperty) {
         // [UE4-USTRUCT-GIVEUP-STATS] The head follows UField::Next, so measure Next first: DetectUPropertyMode's guess
         // cannot see a STATS build's TStatId. A failed probe keeps the guess, as before.
@@ -4027,6 +3942,7 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
         // [UE4-USTRUCT-GIVEUP] The UStruct head of THIS version, so a give-up exit below ships it rather than 4.25's
         // (DynOff::UPropertyUStructHeadFor has the measurements). A Children found below re-derives all four.
         DynOff::ApplyUStructHead(DynOff::UPropertyUStructHeadFor(DynOff::UFIELD_NEXT, ueVersion));
+        shipUPropertyLayout();
     }
 
     // Step 3: Find "Guid" or "Vector" struct for probing
@@ -4057,59 +3973,62 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
 
             int bestChildPropsOff = -1;
             int bestChildPropsScore = 0;
+            int bestNameOff = DynOff::FFIELDCLASS_NAME;
 
-            for (int cpOff = 0x40; cpOff <= 0x70; cpOff += 8) {
-                int score = 0;
-                int tested = 0;
-                int objLimit = (std::min)(Aura::GetCount(), 80000);
-                for (int32_t i = 0; i < objLimit && tested < 30; ++i) {
-                    uintptr_t obj = Aura::GetByIndex(i);
-                    if (!obj) continue;
+            // The kind's name moved with 5.8 (kFFieldClassNameProbes), and nothing here reads without it. The later slot
+            // is tried only where the first one found no chain at all.
+            auto isPropertyKind = [](uintptr_t fieldClass, int nameOff) {
+                uint32_t idx = 0;
+                if (!Macht::ReadSafe(fieldClass + nameOff, idx)) return false;
+                const std::string n = Serie::GetString(idx);
+                return nameOff == 0 ? n.find("Property") != std::string::npos : DynOff::LooksLikeFieldClassName(n);
+            };
+            for (int nameOff : DynOff::kFFieldClassNameProbes) {
+                if (bestChildPropsScore > 0) break;
+                for (int cpOff = 0x40; cpOff <= 0x70; cpOff += 8) {
+                    int score = 0;
+                    int tested = 0;
+                    int objLimit = (std::min)(Aura::GetCount(), 80000);
+                    for (int32_t i = 0; i < objLimit && tested < 30; ++i) {
+                        uintptr_t obj = Aura::GetByIndex(i);
+                        if (!obj) continue;
 
-                    uintptr_t cp = 0;
-                    if (!Macht::ReadSafe(obj + cpOff, cp) || !cp) continue;
-                    cp = DynOff::StripFFieldTag(cp);
-                    if (!Grimoire::IsUserspacePointer(cp)) continue;
+                        uintptr_t cp = 0;
+                        if (!Macht::ReadSafe(obj + cpOff, cp) || !cp) continue;
+                        cp = DynOff::StripFFieldTag(cp);
+                        if (!Grimoire::IsUserspacePointer(cp)) continue;
 
-                    // Check FFieldClass* at first FField
-                    uintptr_t fc = 0;
-                    if (!Macht::ReadSafe(cp + DynOff::FFIELD_CLASS, fc) || !fc) continue;
-                    if (!Grimoire::IsUserspacePointer(fc)) continue;
+                        // Check FFieldClass* at first FField
+                        uintptr_t fc = 0;
+                        if (!Macht::ReadSafe(cp + DynOff::FFIELD_CLASS, fc) || !fc) continue;
+                        if (!Grimoire::IsUserspacePointer(fc)) continue;
 
-                    // Resolve FFieldClass name — must contain "Property"
-                    uint32_t fcNameIdx = 0;
-                    if (!Macht::ReadSafe(fc + DynOff::FFIELDCLASS_NAME, fcNameIdx)) continue;
-                    std::string fcName = Serie::GetString(fcNameIdx);
-                    if (fcName.find("Property") == std::string::npos) continue;
+                        if (!isPropertyKind(fc, nameOff)) continue;
 
-                    // Validate chain has 2+ entries with valid Next pointers
-                    uintptr_t next = 0;
-                    if (!Macht::ReadSafe(cp + DynOff::FFIELD_NEXT, next)) continue;
-                    next = DynOff::StripFFieldTag(next);
-                    if (next && next > Grimoire::PTR_USERSPACE_MIN && next < Grimoire::PTR_USERSPACE_MAX) {
-                        // Second entry also has valid FFieldClass with "Property"?
-                        uintptr_t fc2 = 0;
-                        if (Macht::ReadSafe(next + DynOff::FFIELD_CLASS, fc2) && fc2 > 0x10000) {
-                            uint32_t fc2Idx = 0;
-                            if (Macht::ReadSafe(fc2 + DynOff::FFIELDCLASS_NAME, fc2Idx)) {
-                                std::string fc2Name = Serie::GetString(fc2Idx);
-                                if (fc2Name.find("Property") != std::string::npos) {
-                                    score += 2; // Strong match: 2-entry chain with Property types
-                                }
-                            }
+                        // Validate chain has 2+ entries with valid Next pointers
+                        uintptr_t next = 0;
+                        if (!Macht::ReadSafe(cp + DynOff::FFIELD_NEXT, next)) continue;
+                        next = DynOff::StripFFieldTag(next);
+                        if (next && next > Grimoire::PTR_USERSPACE_MIN && next < Grimoire::PTR_USERSPACE_MAX) {
+                            // Second entry also has valid FFieldClass with "Property"?
+                            uintptr_t fc2 = 0;
+                            if (Macht::ReadSafe(next + DynOff::FFIELD_CLASS, fc2) && fc2 > 0x10000 && isPropertyKind(fc2, nameOff))
+                                score += 2; // Strong match: 2-entry chain with Property types
                         }
+                        ++score;
+                        ++tested;
                     }
-                    ++score;
-                    ++tested;
-                }
 
-                Sein::Info("DYNO", "  CHILDPROPS probe +0x%02X: score=%d (tested %d objects)", cpOff, score, tested);
+                    Sein::Info("DYNO", "  CHILDPROPS probe +0x%02X, kind's name +0x%02X: score=%d (tested %d objects)", cpOff, nameOff, score, tested);
 
-                if (score > bestChildPropsScore) {
-                    bestChildPropsScore = score;
-                    bestChildPropsOff = cpOff;
+                    if (score > bestChildPropsScore) {
+                        bestChildPropsScore = score;
+                        bestChildPropsOff = cpOff;
+                        bestNameOff = nameOff;
+                    }
                 }
             }
+            DynOff::FFIELDCLASS_NAME = bestNameOff;
 
             if (bestChildPropsOff >= 0 && bestChildPropsOff != DynOff::USTRUCT_CHILDPROPS) {
                 int oldCP = DynOff::USTRUCT_CHILDPROPS;
@@ -4562,6 +4481,11 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
     if (DynOff::bUseFProperty) {
         // FProperty: Probe 4-byte aligned offsets from 0x18 to 0x48 on the first FField
         for (int off = 0x18; off <= 0x48; off += 4) {
+            // [NAME-IN-A-POINTER-HALF-2026-12-23] The upper half of a pointer is a number as small as a name's index, and
+            // now and then the index of the very name looked for.
+            uintptr_t whole = 0, there = 0;
+            if ((off & 4) && Macht::ReadSafe(childProps + off - 4, whole) && Grimoire::IsUserspacePointer(whole)
+                && Macht::ReadSafe(whole, there)) continue;
             uint32_t nameIdx = 0;
             if (!Macht::ReadSafe(childProps + off, nameIdx)) continue;
             if (nameIdx == 0 || nameIdx > 0x00FFFFFF) continue;
@@ -4650,6 +4574,9 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
         // Common in Square Enix forks (DQ HD-2D series reports UE505 but uses UE5.0 FField layout).
         // Fix: set Name = Next + 8, disable tagged FFieldVariant.
         // FProperty offsets will be re-probed correctly in Step 8 with fixed field names.
+        // [TAG-KEPT-ON-WIDE-VARIANT-2026-12-23] A Next measured there also says the Owner before it is not a tagged
+        // pointer, whatever the version said; the version ladder would raise a 5.0 to 5.3 on the tag alone.
+        if (nextOff == 0x20) DynOff::bTaggedFFieldVariant = false;
         if (nextOff == 0x20 && nameOff < 0) {
             DynOff::FFIELD_NAME = 0x28;  // FName follows Next in FField layout
             nameOff = 0x28;
@@ -4658,11 +4585,6 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
             // Step-5 give-up set, or the run reports a fallback it has already recovered from.
             unmeasured &= ~UNMEASURED_FFIELD_NAME;
             Sein::Info("DYNO", "ValidateAndFixOffsets: Inferred FField::Name=0x28 from Next=0x20 (FFieldVariant=0x10)");
-
-            if (DynOff::bTaggedFFieldVariant) {
-                DynOff::bTaggedFFieldVariant = false;
-                Sein::Info("DYNO", "ValidateAndFixOffsets: Disabled tagged FFieldVariant (FFieldVariant=0x10 layout)");
-            }
         }
     } else {
         // UProperty (UObject-derived): Probe for UField::Next
@@ -4713,6 +4635,7 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
             Sein::Info("DYNO", "ValidateAndFixOffsets: Updated UFIELD_NEXT to +0x%02X (was +0x%02X)",
                      nextOff, defaultNext);
         }
+        shipUPropertyLayout();   // on the Next just measured; what is found below replaces its part
     }
 
     // Step 7: Collect fields from the chain for offset probing
@@ -4919,11 +4842,6 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
                    DynOff::UBOOLPROP_FIELDSIZE, propOffsetOff, propElemSizeOff, ueVersion,
                    DynOff::bCasePreservingName ? ", CPN" : "");
         DynOff::ApplyPropertyFamily(DynOff::PropertyFamilyAtBase(start));
-    } else if (!DynOff::bUseFProperty && DynOff::UPropertyHasDefaultFamily(ueVersion)) {
-        // A run that entered UProperty mode AFTER Step 2.5 (the ChildProperties fallback flips it) and then failed the
-        // Offset_Internal probe would otherwise ship the FProperty default -- give it the UProperty one.
-        DynOff::ApplyPropertyFamily(DynOff::UPropertyDefaultFamily(ueVersion, DynOff::bCasePreservingName));
-        DynOff::UPROPERTY_SUBCLASS_START = DynOff::FSTRUCTPROP_STRUCT;
     }
 
     // Infer tagged FFieldVariant from probed offsets:
@@ -5146,9 +5064,6 @@ size_t CollectExtraScanCandidates(const std::vector<ScanRange>& ranges, uintptr_
             }
 
             candidatesTested++;
-            // Suppress excessive debug logging after first 50 failures
-            if (candidatesTested == 50)
-                g_validationDbgCount = kMaxValidationDbgLogs;
         }
     }
 
@@ -5880,6 +5795,53 @@ GameEngineInfo FindGameEngine() {
     return info;
 }
 
+// What a fresh detection settles: the version, or a guess where it found none, and how far either is to be trusted.
+static void SettleDetectedVersion(EnginePointers& out, const VersionScanResult& dr, const PublisherEntry* publisher) {
+    out.UEVersion        = dr.version;
+    out.bVersionDetected = (dr.version != 0);
+    out.bUserOverride    = false;
+    // Tier 3 hits are not zero — they are real string matches — but the bare-pattern
+    // path is far more fragile than Tier 1/2, so flag them as low-confidence.
+    out.bLowConfidence   = (dr.tier == 3);
+
+    if (out.UEVersion == 0) {
+        // Detection failed completely. Bias the fallback by publisher when possible.
+        if (publisher) {
+            out.UEVersion = publisher->biasFallback;
+            out.bLowConfidence = true;
+            LOG_WARN("FindAll: UE detection failed — using publisher (%s) bias fallback %u",
+                     publisher->thumbprint, out.UEVersion);
+        } else {
+            out.UEVersion = 504;
+            out.bLowConfidence = true;
+            LOG_WARN("FindAll: UE version detection failed — using default %u",
+                     out.UEVersion);
+        }
+    }
+
+    // Final pass: a publisher thumbprint match unconditionally flags low confidence.
+    // We have direct evidence the publisher ships unreliable version strings (SquareEnix),
+    // so the badge must always nudge the user toward setting an override — even when
+    // detection produced a clean Tier 1 / Tier 2 hit, since those strings can come from
+    // bundled SDKs (PhysX, etc.) rather than the actual engine.
+    //
+    // Scoped to versions at or above the support floor. Below it the version is not a
+    // fragile guess to be second-guessed, it is a refusal — and because the too-old gate
+    // requires !bLowConfidence, an unconditional rule here would let a thumbprinted
+    // publisher's pre-UE4 title defeat the gate. No behavioural change for any supported
+    // game: the needle table floors at 4.18 and the PE-resource path at 400+minor, so the
+    // only ways to land below 411 are the 4.0-4.10 resource branch and the UE3 sentinel.
+    if (publisher && out.UEVersion >= Grimoire::MIN_SUPPORTED_UE_VERSION) {
+        out.bLowConfidence = true;
+    }
+
+    LOG_INFO("FindAll: UE Version = %u (tier=%d, detected=%s, lowConfidence=%s, publisher=%s)",
+             out.UEVersion, dr.tier,
+             out.bVersionDetected ? "yes" : "no",
+             out.bLowConfidence   ? "yes" : "no",
+             publisher ? publisher->thumbprint : "-");
+}
+
 bool FindAll(EnginePointers& out, ScanProgressFn progress) {
     LOG_INFO("FindAll: Starting global pointer scan...");
 
@@ -5979,50 +5941,7 @@ bool FindAll(EnginePointers& out, ScanProgressFn progress) {
                      hints.ueVersion, hints.versionDetectRev, kVersionDetectLogicRev);
         }
 
-        VersionScanResult dr = DetectVersionDetailed();
-        out.UEVersion        = dr.version;
-        out.bVersionDetected = (dr.version != 0);
-        out.bUserOverride    = false;
-        // Tier 3 hits are not zero — they are real string matches — but the bare-pattern
-        // path is far more fragile than Tier 1/2, so flag them as low-confidence.
-        out.bLowConfidence   = (dr.tier == 3);
-
-        if (out.UEVersion == 0) {
-            // Detection failed completely. Bias the fallback by publisher when possible.
-            if (publisher) {
-                out.UEVersion = publisher->biasFallback;
-                out.bLowConfidence = true;
-                LOG_WARN("FindAll: UE detection failed — using publisher (%s) bias fallback %u",
-                         publisher->thumbprint, out.UEVersion);
-            } else {
-                out.UEVersion = 504;
-                out.bLowConfidence = true;
-                LOG_WARN("FindAll: UE version detection failed — using default %u",
-                         out.UEVersion);
-            }
-        }
-
-        // Final pass: a publisher thumbprint match unconditionally flags low confidence.
-        // We have direct evidence the publisher ships unreliable version strings (SquareEnix),
-        // so the badge must always nudge the user toward setting an override — even when
-        // detection produced a clean Tier 1 / Tier 2 hit, since those strings can come from
-        // bundled SDKs (PhysX, etc.) rather than the actual engine.
-        //
-        // Scoped to versions at or above the support floor. Below it the version is not a
-        // fragile guess to be second-guessed, it is a refusal — and because the too-old gate
-        // requires !bLowConfidence, an unconditional rule here would let a thumbprinted
-        // publisher's pre-UE4 title defeat the gate. No behavioural change for any supported
-        // game: the needle table floors at 4.18 and the PE-resource path at 400+minor, so the
-        // only ways to land below 411 are the 4.0-4.10 resource branch and the UE3 sentinel.
-        if (publisher && out.UEVersion >= Grimoire::MIN_SUPPORTED_UE_VERSION) {
-            out.bLowConfidence = true;
-        }
-
-        LOG_INFO("FindAll: UE Version = %u (tier=%d, detected=%s, lowConfidence=%s, publisher=%s)",
-                 out.UEVersion, dr.tier,
-                 out.bVersionDetected ? "yes" : "no",
-                 out.bLowConfidence   ? "yes" : "no",
-                 out.publisherThumbprint ? out.publisherThumbprint : "-");
+        SettleDetectedVersion(out, DetectVersionDetailed(), publisher);
     }
 
     // ── Too-old gate ────────────────────────────────────────────────────────
@@ -6154,7 +6073,8 @@ bool FindAll(EnginePointers& out, ScanProgressFn progress) {
     // Eagerly scanned here (instead of lazy-on-first-drill-down) so the Pointer panel can
     // display it. Cache is the same one used by Aura::WalkSparseDelegateBindings,
     // so first drill-down is O(1).
-    if (out.UEVersion >= 423) {
+    const bool sparseScanned = out.UEVersion >= 423;   // s_sparseReport is an earlier run's otherwise
+    if (sparseScanned) {
         if (progress) progress(4, "Scanning FSparseDelegateStorage...");
         out.SparseDelegates = FindSparseDelegateStorage();
         out.sparseDelegatesMethod = s_sparseDelegatesMethod;
@@ -6164,11 +6084,11 @@ bool FindAll(EnginePointers& out, ScanProgressFn progress) {
     out.gobjectsPatternId        = s_gobjectsReport.winningId;
     out.gnamesPatternId          = s_gnamesReport.winningId;
     out.gworldPatternId          = s_gworldReport.winningId;
-    out.sparseDelegatesPatternId = s_sparseReport.winningId;
+    out.sparseDelegatesPatternId = sparseScanned ? s_sparseReport.winningId : nullptr;
     out.gobjectsScanAddr         = s_gobjectsReport.scanAddr;
     out.gnamesScanAddr           = s_gnamesReport.scanAddr;
     out.gworldScanAddr           = s_gworldReport.scanAddr;
-    out.sparseDelegatesScanAddr  = s_sparseReport.scanAddr;
+    out.sparseDelegatesScanAddr  = sparseScanned ? s_sparseReport.scanAddr : 0;
     // [AOBM-EXPORT-SYM-REST] A symbol-export GObjects winner: its export is the CE symbol GenerateAob cannot make.
     out.gobjectsAdjustment = SignatureAdjustment(s_gobjectsReport);   // [AOBM-GWORLD-GENAOB]
     out.gnamesAdjustment   = SignatureAdjustment(s_gnamesReport);
@@ -6182,7 +6102,7 @@ bool FindAll(EnginePointers& out, ScanProgressFn progress) {
     // and invisible until someone notices a warm launch got slow. s_gengineReport is
     // deliberately absent: GEngine resolves outside FindAll and is not written to the cache.
     out.bScanCancelled = s_gobjectsReport.cancelled || s_gnamesReport.cancelled
-                      || s_gworldReport.cancelled   || s_sparseReport.cancelled;
+                      || s_gworldReport.cancelled   || (sparseScanned && s_sparseReport.cancelled);
 
     ExtractScanStats(s_gobjectsReport, out.gobjectsPatternsTried, out.gobjectsPatternsHit);
     ExtractScanStats(s_gnamesReport,   out.gnamesPatternsTried,   out.gnamesPatternsHit);

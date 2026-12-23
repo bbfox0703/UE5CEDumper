@@ -98,13 +98,6 @@ constexpr int32_t        INVOKE_REFUSED_FOR_BACKGROUND = -24;
 // properties by name, one it cannot read, or a non-static function on a template.
 constexpr int32_t        INVOKE_REFUSED_UNDER_GRANT    = -28;
 constexpr const char*    HOLD_INVOKE_QUEUE       = "invoke_queue";
-// Slice of Fern::Stop's 5 s connection-drain wait. Each slice re-asserts
-// CancelIoEx on the surviving connections, because a single cancel fired before
-// the wait can miss a thread that is BETWEEN two reads and will then park in a
-// fresh, uncancelled ReadFile (Fern::ReadLine reads one byte per call, so every
-// command offers many such gaps). 100 ms: 50 chances inside the budget, and the
-// cost when nothing survives is zero — the loop exits on the first wait.
-constexpr int            PIPE_STOP_CANCEL_REASSERT_MS = 100;
 
 // `watch` ([PIPE-PER-PROCESS-2026-11-06]). The floor keeps a watch from spinning its thread. Each watch is a
 // thread in the game, outside the GObjects walk's worker budget, so the count is capped: per connection, so one client
@@ -118,6 +111,10 @@ constexpr int            PIPE_WATCH_MAX_TOTAL          = 64;
 constexpr unsigned long  HINTCACHE_LOCK_WAIT_MS        = 2000;
 // The cache lock's name: this prefix + the cache file's name, so a test on a temp file never contends with a game.
 constexpr const wchar_t* HINTCACHE_LOCK_PREFIX         = L"Local\\UE5CEDumper.HintCache.";
+// A scan cache that does not read is moved aside as `<file><infix><UTC stamp>`, and this many are kept. The UI's
+// AtomicFileHygiene holds the same two values.
+constexpr const wchar_t* HINTCACHE_CORRUPT_INFIX       = L".corrupt-";
+constexpr size_t         HINTCACHE_MAX_CORRUPT_COPIES  = 5;
 
 // --- Userspace pointer plausibility ---
 // A candidate x64 pointer is "plausible userspace" iff it sits in the canonical
@@ -131,6 +128,14 @@ constexpr uintptr_t PTR_USERSPACE_MIN = 0x10000;
 constexpr uintptr_t PTR_USERSPACE_MAX = 0x00007FFFFFFFFFFF;
 inline bool IsUserspacePointer(uintptr_t p) {
     return p >= PTR_USERSPACE_MIN && p <= PTR_USERSPACE_MAX;
+}
+
+// One past the last entry of a page over `count` entries: from `begin` (already 0 or more), at most `limit`. Never
+// `begin + limit`: both come off the wire, and a sum past INT_MAX is undefined -- it read memory past the array's end.
+// A limit of 0 or less, or a begin past the end, is an empty page: `begin` itself. [CPP-TEST-TARGET-GAP-2026-11-23]
+constexpr int32_t PageEnd(int32_t begin, int32_t limit, int32_t count) {
+    if (limit <= 0 || begin >= count) return begin;
+    return limit < count - begin ? begin + limit : count;
 }
 
 // --- Plausibility ceilings for values read out of the game ---
@@ -1499,15 +1504,28 @@ inline constexpr PropertyFamily UPropertyFamilyFor(int offsetInternal, unsigned 
     return PropertyFamilyAtBase(UPropertySubclassStartFor(offsetInternal, ueVersion, casePreservingName));
 }
 
-// The family a UProperty engine starts from before anything is measured -- what a give-up exit ships. Only for
-// 4.18+ (and an unknown version): stock Offset_Internal 0x44, 0x4C case-preserving (the 12-byte FName moves the
-// whole UObject head 8 on). 4.11-4.17 get none, because their stock start (Offset_Internal 0x50 + 0x28) IS the
-// FProperty default 0x78 already, and UPROPERTY_OFFSET's 0x44 default -- the 4.18+ layout -- derives 0x6C there.
-inline constexpr bool UPropertyHasDefaultFamily(unsigned ueVersion) {
-    return ueVersion == 0 || ueVersion >= 418;
+// [GIVEUP-UPROPERTY-MEMBERS-2026-12-23] What a UProperty engine ships before, or without, a measurement of its members.
+// UProperty begins right behind UField::Next, which is measured without Guid, so a stats build, a case-preserving one and
+// a build with more in every object are all told by it: ArrayDim, ElementSize, PropertyFlags (8), RepIndex (2), then
+// Offset_Internal -- behind RepNotifyFunc, which 4.11 to 4.17 align to 8, and before it from 4.18 on (UnrealType.h). An
+// unknown version gets the later order.
+struct UPropertyLayout {
+    int elemSize;
+    int flags;
+    int offsetInternal;
+    int subclassStart;
+};
+inline constexpr UPropertyLayout UPropertyLayoutFor(int ufieldNext, unsigned ueVersion, bool casePreservingName) {
+    const int elem = ufieldNext + 0x0C;
+    const int off = elem + (ueVersion >= 411 && ueVersion < 418 ? 0x1C : 0x10);
+    return UPropertyLayout{ elem, elem + 4, off, UPropertySubclassStartFromLayout(off, elem, ueVersion, casePreservingName) };
 }
-inline constexpr PropertyFamily UPropertyDefaultFamily(unsigned ueVersion, bool casePreservingName) {
-    return UPropertyFamilyFor(casePreservingName ? 0x4C : 0x44, ueVersion, casePreservingName);
+inline void ApplyUPropertyLayout(const UPropertyLayout& l) {
+    UPROPERTY_ELEMSIZE = l.elemSize;
+    UPROPERTY_FLAGS = l.flags;
+    UPROPERTY_OFFSET = l.offsetInternal;
+    UPROPERTY_SUBCLASS_START = l.subclassStart;
+    UBOOLPROP_FIELDSIZE = l.subclassStart;
 }
 
 // [FAMILY-EPOCH] Bumped each time ApplyPropertyFamily MOVES the family's base, and once when an offset validation ends
@@ -2013,6 +2031,13 @@ inline std::vector<std::wstring> CrashReportCandidates(const std::wstring& exePa
 
 constexpr int OBJECTS_PER_CHUNK        = 64 * 1024;
 
+// Whether an object array of `num` objects can have `chunks` chunks of `perChunk`. The engine adds a chunk for the first
+// object that needs it (FChunkedFixedUObjectArray::ExpandChunksToIndex), so 0x10000 objects fill one chunk, and between
+// its adding the chunk and counting the object there are two.
+constexpr bool ChunksMatchCount(int32_t num, int32_t chunks, int32_t perChunk) {
+    return chunks == num / perChunk + 1 || (num > 0 && chunks == (num - 1) / perChunk + 1);
+}
+
 // --- FNamePool ---
 constexpr int FNAME_CHUNK_SIZE         = 0x20000;  // 128 KB per chunk
 constexpr int FNAME_STRIDE             = 2;         // Alignment stride
@@ -2097,10 +2122,8 @@ inline bool IsCheatEngineExeName(const wchar_t* exeLeafName) {
 /// May this DLL create BACKGROUND THREADS in the given host process?
 ///
 /// Takes the full host-executable path (what `GetModuleFileNameW(nullptr, …)` returns) and
-/// answers the one question `DllMain` has to settle *before* any thread exists. It is a
-/// separate function from `IsCheatEngineExeName` because
-/// `DllMain` cannot be reached from a test, so the decision it makes has to live somewhere
-/// a test CAN reach, taking exactly the value Windows hands us.
+/// answers the one question `DllMain` has to settle *before* any thread exists, taking
+/// exactly the value Windows hands us.
 ///
 /// **False for Cheat Engine, and only for Cheat Engine.** CE loads a plugin DLL and then
 /// unloads it — `Settings → Plugins → Add` does LoadLibrary → `CEPlugin_GetVersion` →

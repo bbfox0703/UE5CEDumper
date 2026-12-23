@@ -42,6 +42,8 @@
 
 #include <cstdint>
 #include <cstring>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Orden {
@@ -49,9 +51,9 @@ namespace Orden {
 // One numeric leaf within a block (source-agnostic). `position` is an
 // offset-within-object (direct field) or a container element index; Orden does
 // not interpret it — it is carried through so the caller can report WHERE each
-// value matched. `width` selects which NumericTargetSet entry to compare
-// against; `bytes` holds the little-endian value (only SizeOf(width) bytes are
-// significant). `descriptorIdx` / `elementIndex` are opaque caller handles
+// value matched. `storage` it does read: two leaves of one address are one value.
+// `width` selects which NumericTargetSet entry to compare against; `bytes` holds
+// the little-endian value (only SizeOf(width) bytes are significant). `descriptorIdx` / `elementIndex` are opaque caller handles
 // (e.g. an index into Radar's FieldDescriptor pool) echoed back in the match so
 // the caller can rebuild display metadata without a second lookup.
 struct Leaf {
@@ -60,6 +62,8 @@ struct Leaf {
     uint8_t         bytes[8]      = {};
     uint32_t        descriptorIdx = 0;
     int32_t         elementIndex  = -1;
+    uint64_t        storage       = 0;    // the value's address, 0 when the caller has none: leaves of one storage are one value
+    bool            pastFirst     = false; // in a fixed array's value past its first: kept for a slot after every other leaf
 };
 
 // One slot's target: the pre-parsed multi-width target set for the user's value
@@ -156,8 +160,10 @@ inline bool HasDistinctAssignment(const std::vector<SlotMatches>& m, int nLeaves
 // the block is NOT a group candidate. Early-rejects the moment a slot has zero
 // matches. Returns false for an empty slot set (a group scan needs >= 2 slots;
 // the caller enforces the 2..4 bound).
-/// @param perSlotCap  How many satisfying leaves to KEEP per slot.
-/// @param outTruncated Set true if any slot had more matches than the cap.
+/// @param perSlotCap  How many satisfying VALUES to keep per slot, each with every reading of it (a leaf per
+///                    width at one storage). Counted so, a cap of at least the slot count never costs an
+///                    assignment that the whole lists have.
+/// @param outTruncated Set true if any slot had more values than the cap.
 ///
 /// THE CAP IS ORDER-BIASED. Leaves arrive in field-declaration order, base class
 /// first, so on any AActor the first satisfying leaves are `PrimaryActorTick.*`,
@@ -184,18 +190,33 @@ inline bool MatchGroup(const std::vector<Leaf>& leaves,
     out.assign(slots.size(), SlotMatches{});
     if (slots.empty()) return false;
     for (size_t s = 0; s < slots.size(); ++s) {
-        int satisfying = 0;
-        for (size_t li = 0; li < leaves.size(); ++li) {
-            if (LeafSatisfiesSlot(leaves[li], slots[s])) {
-                ++satisfying;
-                if (static_cast<int>(out[s].leafIdx.size()) < perSlotCap)
-                    out[s].leafIdx.push_back(static_cast<int>(li));
+        int kept = 0;
+        std::unordered_set<uint64_t> places;   // the storages kept
+        // A long array's values go last, or they would fill the list before a field declared after it.
+        for (size_t k = 0; k < 2 * leaves.size(); ++k) {
+            const size_t li = k % leaves.size();
+            if (leaves[li].pastFirst != (k >= leaves.size()) || !LeafSatisfiesSlot(leaves[li], slots[s])) continue;
+            const uint64_t at = leaves[li].storage;   // 0: unknown, a value of its own
+            if (!at || !places.count(at)) {
+                if (kept >= perSlotCap) {
+                    if (outTruncated) *outTruncated = true;
+                    continue;
+                }
+                ++kept;
+                if (at) places.insert(at);
             }
+            out[s].leafIdx.push_back(static_cast<int>(li));
         }
-        if (satisfying > perSlotCap && outTruncated) *outTruncated = true;
         if (out[s].leafIdx.empty()) return false;
     }
-    return HasDistinctAssignment(out, static_cast<int>(leaves.size()));
+    // Distinct VALUES, not distinct leaves: each leaf stands for the first one of its storage.
+    std::vector<SlotMatches> values = out;
+    std::unordered_map<uint64_t, int> firstOf;
+    for (auto& slot : values)
+        for (int& leaf : slot.leafIdx)
+            if (const uint64_t at = leaves[static_cast<size_t>(leaf)].storage)
+                leaf = firstOf.emplace(at, leaf).first->second;
+    return HasDistinctAssignment(values, static_cast<int>(leaves.size()));
 }
 
 } // namespace Orden

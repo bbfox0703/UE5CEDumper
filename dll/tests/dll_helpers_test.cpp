@@ -50,6 +50,10 @@
 #include "../src/Flamme.h"     // ShouldPublishAtomicWrite (constexpr, pure) — hint-cache publish gate
 #include "../src/Lager.h"      // MinHook's trampoline-block search, modelled ([MH-PRERESERVE-PROXY])
 #include "../src/Falsch.h"     // MinHook trampoline pre-flight against Zydis ([MH-TRAMPOLINE-PREFLIGHT])
+#include <Zydis/Zydis.h>
+extern "C" {
+#include <trampoline.h>        // vendor/minhook/src: the builder the pre-flight predicts
+}
 #include "../src/Wirbel.h"     // BugItGoRefusal (constexpr, pure) -- [TELEPORT-BUGITGO-PARENTREL]
 #include <type_traits>         // the DynOff::RuntimeOffset pins beside Test_PropertyFamilyIsCoherent
 #include "../src/Schlacht.h"   // See-through's owners: ClaimOwner / ReleaseOwner (header-inline, pure)
@@ -68,6 +72,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -434,6 +439,48 @@ static void Test_Voll_ExtractCmdName() {
     const std::string longName(200, 'x');
     EXPECT("a name is cut at 64 characters",
            Voll::ExtractCmdName("{\"cmd\":\"" + longName + "\"}").size() == Voll::kMaxCmdNameChars);
+}
+
+// What Routine's guards log goes nowhere here.
+namespace Sein {
+void Info(const char*, const char*, ...) {}
+void Error(const char*, const char*, ...) {}
+}  // namespace Sein
+
+// Routine::OneStart: overlapping starts, and a start asked for while a cancelled one unwinds.
+static void Test_Routine_OneStart() {
+    Routine::OneStart s;
+    int runs = 0;
+    EXPECT("a start runs its body and answers with its result", s.Run("t", false, [&] { ++runs; return true; }) && runs == 1);
+    EXPECT("...a failed one false, and the restart word alone starts nothing twice",
+           !s.Run("t", true, [&] { ++runs; return false; }) && runs == 2);
+
+    runs = 0;
+    bool joined = false;
+    s.Run("t", false, [&] { ++runs; joined = s.Run("t", false, [&] { runs += 100; return false; }); return true; });
+    EXPECT("a start that overlaps joins: true, and its body never runs", joined && runs == 1);
+
+    runs = 0;
+    bool pending = false, pendingAfter = true;
+    const bool ok = s.Run("t", false, [&] {
+        if (++runs == 1) {
+            s.Run("t", true, [] { return true; });
+            s.Run("t", false, [] { return true; });   // an ordinary overlap does not take the wish back
+            pending = s.RestartPending();
+            return false;
+        }
+        pendingAfter = s.RestartPending();
+        return true;
+    });
+    EXPECT("a restart asked for meanwhile runs once more, and its result counts", ok && runs == 2 && pending && !pendingAfter);
+
+    runs = 0;
+    s.Run("t", false, [&] { ++runs; s.Run("t", true, [] { return true; }); s.DropRestart(); return false; });
+    EXPECT("a shutdown after it takes the wish back", runs == 1);
+
+    EXPECT("a body that throws is contained", !s.Run("t", false, [&] { if (runs == 1) throw std::runtime_error("x"); return true; }));
+    runs = 0;
+    EXPECT("...and the next start runs", s.Run("t", false, [&] { ++runs; return true; }) && runs == 1);
 }
 
 static void Test_Land_SecondCopy() {
@@ -2059,8 +2106,7 @@ static void Test_Stark_WaitQueuedInvoke() {
 // scan could ever install it, and the message would tell the user to retry the one
 // thing that cannot work.
 //
-// These pin the SEPARATION. Frieren.cpp is not compiled by any test target, so the
-// rules live in Stark.h precisely so that this file can hold them still.
+// These pin the SEPARATION; the detection that stores them is frieren_export_test's SLOT block.
 
 static void Test_Stark_PeOffsetSentinels() {
     // The two negatives are NOT interchangeable, which is the entire point.
@@ -5882,6 +5928,122 @@ static void Test_Denken_TerminatesAndGuards() {
     // Null start / null reader -> not ok.
     auto r2 = Denken::Analyze(0, MakeReader(&ret));
     EXPECT("guard: null addr -> !ok", !r2.ok);
+    EXPECT("guard: no reader -> !ok", !Denken::Analyze(0x140000000ULL, Denken::MemReader()).ok);
+}
+
+// What is found as one line per offset, in order: "10:w1r0s4*" is a write of 4 bytes at +0x10 through a proven this.
+static std::string AccessText(const Denken::NativeAnalysisResult& r) {
+    std::vector<std::string> v;
+    for (const auto& a : r.accesses) {
+        char b[64];
+        std::snprintf(b, sizeof b, "%05X:w%dr%ds%d%s", a.offset, a.writeCount, a.occurrences - a.writeCount, a.accessSize, a.highConfidence ? "*" : "");
+        v.push_back(b);
+    }
+    std::sort(v.begin(), v.end());
+    std::string out;
+    for (const auto& s : v) out += (out.empty() ? "" : " ") + s;
+    return out;
+}
+
+// Code laid out by address, so a jump can be written as the place it goes to.
+struct Asm {
+    uintptr_t at;
+    std::vector<uint8_t> b;
+    Asm& op(std::initializer_list<int> bytes) { for (int x : bytes) b.push_back(static_cast<uint8_t>(x)); return *this; }
+    Asm& rel(int opcode, uintptr_t target) {
+        b.push_back(static_cast<uint8_t>(opcode));
+        const int32_t d = static_cast<int32_t>(target - (at + b.size() + 4));
+        for (int i = 0; i < 4; ++i) b.push_back(static_cast<uint8_t>(d >> (8 * i)));
+        return *this;
+    }
+};
+
+static void Test_Denken_WhatIsAField() {
+    constexpr uintptr_t B0 = 0x140000000ULL, B1 = 0x140010000ULL, B2 = 0x140020000ULL, B3 = 0x140030000ULL;
+    auto of = [](std::vector<DenkenRegion> regions) { return Denken::Analyze(regions[0].base, MakeReader(&regions)); };
+    auto text = [&](std::initializer_list<int> code) { return AccessText(of({ { B0, Asm{ B0, {} }.op(code).b } })); };
+
+    EXPECT_EQ_STR("field: with an index it is an element, not a field", text({ 0x8B, 0x44, 0x91, 0x10, 0xC3 }), "");       // mov eax,[rcx+rdx*4+10]
+    EXPECT_EQ_STR("field: with no displacement it is the object itself", text({ 0x8B, 0x01, 0xC3 }), "");                  // mov eax,[rcx]
+    EXPECT_EQ_STR("field: a global is not one", text({ 0x8B, 0x05, 0x10, 0, 0, 0, 0xC3 }), "");                              // mov eax,[rip+10]
+    EXPECT_EQ_STR("field: a fixed address is not one", text({ 0x8B, 0x04, 0x25, 0x10, 0, 0, 0, 0xC3 }), "");                 // mov eax,[10]
+    EXPECT_EQ_STR("field: a no-op names a place and uses none", text({ 0x0F, 0x1F, 0x40, 0x18, 0x0F, 0x1F, 0x80, 0x20, 0, 0, 0, 0xC3 }), "");
+    EXPECT_EQ_STR("field: before the object there is none", text({ 0x8B, 0x41, 0xF0, 0xC3 }), "");                         // mov eax,[rcx-10]
+    EXPECT_EQ_STR("field: the last place one can be", text({ 0x8B, 0x81, 0xFF, 0xFF, 0x01, 0, 0xC3 }), "1FFFF:w0r1s4*");
+    EXPECT_EQ_STR("field: ...and past it", text({ 0x8B, 0x81, 0, 0, 0x02, 0, 0xC3 }), "");
+    EXPECT_EQ_STR("field: its address taken has no size; the size comes from the use", text({ 0x48, 0x8D, 0x41, 0x18, 0x8A, 0x41, 0x18, 0xC3 }), "00018:w0r2s8*");
+    EXPECT_EQ_STR("field: add to it reads and writes", text({ 0x83, 0x41, 0x18, 0x01, 0xC3 }), "00018:w1r0s4*");
+    EXPECT_EQ_STR("field: the first size stands", text({ 0x8A, 0x41, 0x18, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r2s1*");
+    EXPECT_EQ_STR("field: once through this is enough", text({ 0x8B, 0x41, 0x18, 0x8B, 0x42, 0x18, 0xC3 }), "00018:w0r2s4*");
+    EXPECT_EQ_STR("field: after the return there is nothing", text({ 0xC3, 0x8B, 0x41, 0x18, 0xC3 }), "");
+    EXPECT_EQ_STR("field: a branch not taken goes on", text({ 0x74, 0x03, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r1s4*");
+    EXPECT_EQ_STR("field: bytes that are no code end it", text({ 0x8B, 0x41, 0x18, 0x06, 0x8B, 0x41, 0x20, 0xC3 }), "00018:w0r1s4*");
+
+    // Which registers hold this.
+    EXPECT_EQ_STR("this: half a register loaded is all of it lost", text({ 0x89, 0xD1, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r1s4");          // mov ecx,edx
+    EXPECT_EQ_STR("this: ...a copy of it kept", text({ 0x48, 0x89, 0xCB, 0x31, 0xC9, 0x8B, 0x43, 0x18, 0x8B, 0x41, 0x20, 0xC3 }),
+                  "00018:w0r1s4* 00020:w0r1s4");                                                                                          // mov rbx,rcx; xor ecx,ecx
+    EXPECT_EQ_STR("this: a store of it does not lose it", text({ 0x48, 0x89, 0x4A, 0x08, 0x8B, 0x41, 0x18, 0xC3 }), "00008:w1r0s8 00018:w0r1s4*");
+    EXPECT_EQ_STR("this: a compare does not lose it", text({ 0x48, 0x39, 0xC1, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r1s4*");
+    EXPECT_EQ_STR("this: moved onto itself", text({ 0x48, 0x89, 0xC9, 0x8B, 0x41, 0x18, 0xC3 }), "00018:w0r1s4*");
+    EXPECT_EQ_STR("this: a call through a pointer loses what a call may change, and no more",
+                  text({ 0x48, 0x89, 0xCB, 0xFF, 0xD0, 0x8B, 0x43, 0x18, 0x8B, 0x41, 0x20, 0xC3 }), "00018:w0r1s4* 00020:w0r1s4");
+
+    // Where a thunk hands over.
+    const Asm impl = Asm{ B1, {} }.op({ 0x8B, 0x41, 0x40, 0xC3 });
+    auto r = of({ { B0, Asm{ B0, {} }.rel(0xE9, B1).b }, { B1, impl.b } });
+    EXPECT_EQ_STR("jump: a thunk that is one jump", AccessText(r), "00040:w0r1s4*");
+    EXPECT("jump: ...is the same function going on, not a call", r.callsFollowed == 0 && r.instrsDecoded == 3 && !r.budgetHit);
+    r = of({ { B0, Asm{ B0, {} }.op({ 0x31, 0xC9 }).rel(0xE9, B1).b }, { B1, impl.b } });
+    EXPECT_EQ_STR("jump: with something else handed over it ends there", AccessText(r), "");
+    EXPECT_EQ_STR("jump: through a pointer it ends there", text({ 0xFF, 0xE0, 0x8B, 0x41, 0x18, 0xC3 }), "");
+    EXPECT_EQ_STR("jump: to itself it ends there", text({ 0xEB, 0xFE, 0x8B, 0x41, 0x18, 0xC3 }), "");
+    r = of({ { B0, Asm{ B0, {} }.rel(0xE8, B1).op({ 0xC3 }).b }, { B1, Asm{ B1, {} }.op({ 0x8B, 0x41, 0x40 }).rel(0xE9, B2).b }, { B2, { 0x8B, 0x41, 0x50, 0xC3 } } });
+    EXPECT_EQ_STR("call: what it calls is followed once, not on", AccessText(r), "00040:w0r1s4*");
+    r = of({ { B0, Asm{ B0, {} }.rel(0xE8, B1).op({ 0xC3 }).b }, { B1, Asm{ B1, {} }.op({ 0x8B, 0x41, 0x40 }).rel(0xE8, B2).op({ 0xC3 }).b }, { B2, { 0x8B, 0x41, 0x50, 0xC3 } } });
+    EXPECT_EQ_STR("call: ...nor a call in it", AccessText(r), "00040:w0r1s4*");
+    EXPECT("call: ...and that is one", r.callsFollowed == 1);
+    r = of({ { B0, Asm{ B0, {} }.rel(0xE8, B3).op({ 0x8B, 0x41, 0x18, 0xC3 }).b } });
+    EXPECT_EQ_STR("call: into nothing readable, and on after it", AccessText(r), "00018:w0r1s4");
+
+    // Seven calls with this restored before each: six are followed.
+    Asm many{ B0, {} };
+    many.op({ 0x48, 0x89, 0xCB });
+    std::vector<DenkenRegion> seven(1);
+    for (int i = 0; i < 7; ++i) {
+        many.op({ 0x48, 0x89, 0xD9 }).rel(0xE8, B1 + i * 0x100);
+        seven.push_back({ B1 + i * 0x100, { 0x8B, 0x41, static_cast<uint8_t>(0x10 + i), 0xC3 } });
+    }
+    many.op({ 0xC3 });
+    seven[0] = { B0, many.b };
+    r = of(seven);
+    EXPECT_EQ_STR("call: six are followed", AccessText(r), "00010:w0r1s4* 00011:w0r1s4* 00012:w0r1s4* 00013:w0r1s4* 00014:w0r1s4* 00015:w0r1s4*");
+}
+
+static void Test_Denken_LongFunctions() {
+    constexpr uintptr_t B0 = 0x140000000ULL, B1 = 0x140100000ULL;
+    // `size` bytes of 7-byte no-ops, so an instruction lies across every window's edge, and then a read and a return.
+    auto body = [](size_t size, int field) {
+        std::vector<uint8_t> b;
+        while (b.size() < size) b.insert(b.end(), { 0x0F, 0x1F, 0x80, 0, 0, 0, 0 });
+        b.insert(b.end(), { 0x8B, 0x41, static_cast<uint8_t>(field), 0xC3 });
+        return b;
+    };
+    auto of = [](const std::vector<DenkenRegion>& regions) { return Denken::Analyze(regions[0].base, MakeReader(&regions)); };
+    auto r = of({ { B0, body(0x1200, 0x18) } });
+    EXPECT("long: a function past 4 KB is read to its end", FindAccess(r, 0x18) != nullptr);
+    EXPECT("long: ...and is not called partial", !r.budgetHit);
+    r = of({ { B0, body(0x3000, 0x18) } });
+    EXPECT("long: ...past three times that too", FindAccess(r, 0x18) != nullptr && !r.budgetHit);
+    r = of({ { B0, body(4100 * 7, 0x18) } });
+    EXPECT("long: one longer than is worth reading is cut, and said to be", FindAccess(r, 0x18) == nullptr && r.budgetHit && r.instrsDecoded == 4096);
+    // Two long callees and the rest of the thunk: the budget is all of them together.
+    Asm thunk{ B0, {} };
+    thunk.op({ 0x48, 0x89, 0xCB }).rel(0xE8, B1).op({ 0x48, 0x89, 0xD9 }).rel(0xE8, B1 + 0x10000).op({ 0x8B, 0x43, 0x20, 0xC3 });
+    r = of({ { B0, thunk.b }, { B1, body(4092 * 7, 0x18) }, { B1 + 0x10000, body(4095 * 7, 0x19) } });
+    EXPECT("long: the budget is for all that is followed", r.instrsDecoded == 8192 && r.budgetHit && FindAccess(r, 0x18) && !FindAccess(r, 0x20));
+    r = of({ { B0, { 0x0F, 0x1F, 0x80, 0, 0, 0, 0, 0x8B, 0x41 } } });
+    EXPECT("long: memory that ends inside an instruction ends the function", r.ok && r.instrsDecoded == 1 && !r.budgetHit && r.accesses.empty());
 }
 
 // ----- Lineal (UE5.7+ packed FUObjectItem reconstruction) ----------------
@@ -7013,6 +7175,38 @@ static void Test_Neu_FNameData_SparseValues() {
     Neu::ReadEntry(rd, L, 5, idx, v);  EXPECT_EQ_U64("fnd sparse val5", v, 255);
 }
 
+static void Test_Neu_EntryNumber() {
+    // [NAME-NUMBER-DROPPED-2026-12-23] Tier_1 and Tier_2 are one text with a number beside it.
+    for (const bool packed : { false, true })
+        for (const int fname : { 8, 12 }) {
+            NeuFakeMem fm;
+            const std::vector<std::pair<int32_t,int64_t>> es = {{10,0},{10,1},{10,2}};
+            const int pairSlot = fname == 8 ? 8 : 16, stride = packed ? fname : pairSlot + 8;
+            if (packed) NeuPutFNameData(fm, 0x10000000, 0x30000000, 0x40000000, es, fname, true);
+            else        NeuPutLegacy(fm, 0x10000000, 0x30000000, es, pairSlot);
+            const int at = fname == 8 ? 4 : 8;   // Number, after the display index where there is one
+            for (int i = 0; i < 3; ++i) {   // in front: the first region that holds an address answers for it
+                const int32_t n = i * 5;
+                std::vector<uint8_t> b(4);
+                std::memcpy(b.data(), &n, 4);
+                fm.regions.insert(fm.regions.begin(), { 0x30000000 + static_cast<uintptr_t>(i * stride + at), b });
+            }
+            auto rd = [&](uintptr_t a, void* o, size_t n){ return fm.Read(a, o, n); };
+            Neu::EnumNamesLayout L;
+            EXPECT("enum number: layout", Neu::DetectLayout(rd, 0x10000000, fname, 16384, L));
+            for (int i = 0; i < 3; ++i) EXPECT_EQ_U64("enum number", Neu::ReadEntryNumber(rd, L, i, at), i * 5);
+            EXPECT_EQ_U64("enum number: before the first", Neu::ReadEntryNumber(rd, L, -1, at), 0);
+            EXPECT_EQ_U64("enum number: past the last", Neu::ReadEntryNumber(rd, L, 3, at), 0);
+            L.fnameSize = at + 3;
+            EXPECT_EQ_U64("enum number: a name too small for one has none", Neu::ReadEntryNumber(rd, L, 1, at), 0);
+        }
+    // UE 4.11-4.14: a uint8 value, and the pair's own stride.
+    Neu::EnumNamesLayout B;
+    B.count = 3; B.namesPtr = 0x1000; B.valueSize = 1; B.legacyStride = 16;
+    EXPECT_EQ_U64("enum number: the byte pair's stride", Neu::EntryNameAddr(B, 2), 0x1020);
+    EXPECT_EQ_U64("enum number: memory that does not read", Neu::ReadEntryNumber([](uintptr_t, void*, size_t) { return false; }, B, 1, 4), 0);
+}
+
 static void Test_Neu_TagBitMasked() {
     // Untagged (low bit 0) name/value pointers must still mask to the same base.
     NeuFakeMem fm;
@@ -7323,6 +7517,32 @@ static void Test_Orden_DuplicateValuesSDR() {
         std::vector<Orden::SlotMatches> out;
         EXPECT("dup-value SDR fail (one 24)", !Orden::MatchGroup(leaves, slots, out));
     }
+}
+
+// One number read at two widths is two leaves of one storage, and no two slots may both have it.
+static void Test_Orden_OneStorageIsOneValue() {
+    const int32_t v = 77;
+    std::vector<Orden::Leaf> leaves = { OrdenLeafI16(0x6C, 77), OrdenLeaf(Radar::DataType::Int32, 0x6C, &v, 4) };
+    leaves[0].storage = leaves[1].storage = 0x1006C;
+    Radar::NumericTargetSet t;
+    Radar::BuildNumericTargets(Radar::DataType::NumericNoByte, "77", t);
+    Orden::SlotTarget st{};
+    st.targets = &t;
+    std::vector<Orden::SlotMatches> out;
+    EXPECT("storage: one value does not fill two slots", !Orden::MatchGroup(leaves, { st, st }, out));
+    EXPECT("storage: ...it fills one, and both readings are kept", Orden::MatchGroup(leaves, { st }, out) && out[0].leafIdx.size() == 2);
+    leaves.push_back(OrdenLeafI16(0x8C, 77));
+    leaves.back().storage = 0x1008C;
+    EXPECT("storage: another place holds the second", Orden::MatchGroup(leaves, { st, st }, out) && out[1].leafIdx.size() == 3);
+    // The cap counts places, not readings: the many widths of the first never hide the second.
+    bool cut = true;
+    EXPECT("storage: a cap of two places holds the three readings of two", Orden::MatchGroup(leaves, { st, st }, out, 2, &(cut = false)) && out[0].leafIdx.size() == 3 && !cut);
+    EXPECT("storage: a cap of one keeps every reading of the first, and says it was cut",
+           Orden::MatchGroup(leaves, { st }, out, 1, &(cut = false)) && out[0].leafIdx == std::vector<int>({ 0, 1 }) && cut);
+    leaves[0].storage = leaves[1].storage = leaves[2].storage = 0;
+    EXPECT("storage: unknown storages each count", Orden::MatchGroup(leaves, { st }, out, 2, &(cut = false)) && out[0].leafIdx.size() == 2 && cut);
+    leaves.pop_back();
+    EXPECT("storage: unknown storages are taken as different", Orden::MatchGroup(leaves, { st, st }, out));
 }
 
 static void Test_Orden_MultiWidthMatch() {
@@ -9955,12 +10175,17 @@ static void Test_UPropertyFamilyFor() {
            && UPropertySubclassStartFromLayout(0x44, -1, 423, false) == 0x70);
     EXPECT("UPROPSLOT: an unknown version keeps +0x2C", UPropertyFamilyFor(0x44, 0, false).structProp == 0x70);
     // The unmeasured default a give-up ships: none below 4.18, where the FProperty default 0x78 IS the stock start.
-    EXPECT("UPROPSLOT: 4.23 default family 0x70", DynOff::UPropertyDefaultFamily(423, false).structProp == 0x70);
-    EXPECT("UPROPSLOT: 4.23 case-preserving default 0x80", DynOff::UPropertyDefaultFamily(423, true).structProp == 0x80);
-    EXPECT("UPROPSLOT: an unknown version gets the 4.18+ default", DynOff::UPropertyHasDefaultFamily(0)
-           && DynOff::UPropertyDefaultFamily(0, false).structProp == 0x70);
-    EXPECT("UPROPSLOT: 4.18 gets a default", DynOff::UPropertyHasDefaultFamily(418));
-    EXPECT("UPROPSLOT: 4.17 gets NO default -- 0x44 would derive 0x6C there", !DynOff::UPropertyHasDefaultFamily(417));
+    const auto layout = [](int next, unsigned ver, bool cpn, int elem, int off, int start) {
+        const DynOff::UPropertyLayout l = DynOff::UPropertyLayoutFor(next, ver, cpn);
+        return l.elemSize == elem && l.flags == elem + 4 && l.offsetInternal == off && l.subclassStart == start;
+    };
+    EXPECT("UPROPSLOT: 4.23's members from its Next", layout(0x28, 423, false, 0x34, 0x44, 0x70));
+    EXPECT("UPROPSLOT: ... with stats", layout(0x30, 423, false, 0x3C, 0x4C, 0x78));
+    EXPECT("UPROPSLOT: ... case-preserving", layout(0x30, 423, true, 0x3C, 0x4C, 0x80));
+    EXPECT("UPROPSLOT: an unknown version gets the 4.18+ order", layout(0x28, 0, false, 0x34, 0x44, 0x70));
+    EXPECT("UPROPSLOT: 4.18 is the first of it", layout(0x28, 418, false, 0x34, 0x44, 0x70));
+    EXPECT("UPROPSLOT: 4.17 the last of the other", layout(0x28, 417, false, 0x34, 0x50, 0x78));
+    EXPECT("UPROPSLOT: ... case-preserving", layout(0x30, 415, true, 0x3C, 0x58, 0x80));
     for (unsigned v : { 411u, 415u, 417u, 418u, 422u, 424u })
         for (bool cpn : { false, true })
             EXPECT("UPROPSLOT: the family's base IS the bool slot A6 derives, at every UProperty version",
@@ -13286,6 +13511,342 @@ static void Test_Lager_BufferCBoundaryRules() {
                   BlockOfSlot(0x13FFF0A40ull), (0x13FFF0A40ull / kMemoryBlockSize) * kMemoryBlockSize);
 }
 
+// The value scan's edges: what a typed number becomes at each width, what the grid shows, filters and sorts by, and
+// which leaf a group row shows. Every column and every name on its own, so that one of them lost is seen.
+static std::string TargetsText(const Radar::NumericTargetSet& lo, const Radar::NumericTargetSet* hi = nullptr) {
+    using namespace Radar;
+    auto text = [](const NumericTargetSet::Entry& e) {
+        if (e.fit == NumericTargetSet::Fit::AlwaysTrue) return std::string("any");
+        Candidate c;
+        std::memcpy(c.prevValue, e.bytes, 8);
+        return FormatCandidateValue(c, e.dt, {});
+    };
+    std::string out;
+    for (size_t i = 0; i < lo.entries.size(); ++i) {
+        out += std::string(out.empty() ? "" : " ") + NameOf(lo.entries[i].dt) + "=" + text(lo.entries[i]);
+        if (hi) out += ".." + (i < hi->entries.size() && hi->entries[i].dt == lo.entries[i].dt ? text(hi->entries[i]) : "?");
+    }
+    return out;
+}
+
+static void Test_Radar_TypedNumberAtEveryWidth() {
+    using namespace Radar;
+    auto one = [](DataType dt, const char* typed, RoundMode m = RoundMode::Round) -> std::string {
+        uint8_t b[8];
+        std::memset(b, 0xEE, sizeof b);
+        if (!BuildNumericTarget(dt, typed, b, m)) {
+            for (uint8_t x : b) if (x != 0) return "refused, and bytes left";
+            return "refused";
+        }
+        Candidate c;
+        std::memcpy(c.prevValue, b, 8);
+        return FormatCandidateValue(c, dt, {});
+    };
+    EXPECT_EQ_STR("typed: white space of every kind around it", one(DataType::Int32, " \t\r\n\f\v7\v\f\n\r\t "), "7");
+    EXPECT_EQ_STR("typed: nothing but white space", one(DataType::Int32, " \n"), "refused");
+    EXPECT_EQ_STR("typed: ...for a float too", one(DataType::Float, ""), "refused");
+    EXPECT_EQ_STR("typed: 1e19 is past Int64 and inside UInt64", one(DataType::UInt64, "1e19"), "10000000000000000000");
+    EXPECT_EQ_STR("typed: ...and no Int64", one(DataType::Int64, "1e19"), "refused");
+    EXPECT_EQ_STR("typed: 2^64 is no UInt64", one(DataType::UInt64, "18446744073709551616.0"), "refused");
+    EXPECT_EQ_STR("typed: -1e19 is no UInt64", one(DataType::UInt64, "-1e19"), "refused");
+    EXPECT_EQ_STR("typed: the lowest Int64, with a fraction", one(DataType::Int64, "-9223372036854775808.0"), "-9223372036854775808");
+    EXPECT_EQ_STR("typed: ...and lower than it", one(DataType::Int64, "-9.3e18"), "refused");
+    EXPECT_EQ_STR("typed: 2^63 is no Int64", one(DataType::Int64, "9223372036854775808.0"), "refused");
+    EXPECT_EQ_STR("typed: -0.4 shows as 0, and is an unsigned 0", one(DataType::UInt8, "-0.4"), "0");
+    EXPECT_EQ_STR("typed: -0.4 rounded down in size is 0 as well", one(DataType::UInt8, "-0.9", RoundMode::Trunc), "0");
+    EXPECT_EQ_STR("typed: hex for a float is its value", one(DataType::Float, "0x10"), "16");
+    EXPECT_EQ_STR("typed: ...negative", one(DataType::Double, "-0x10"), "-16");
+    EXPECT_EQ_STR("typed: ...and past Int64", one(DataType::Double, "0x8000000000000000"), "9223372036854775808");
+    EXPECT_EQ_STR("typed: hex for an integer that is no float", one(DataType::UInt8, "0xFF"), "255");
+    EXPECT_EQ_STR("typed: more than a float holds is not infinity", one(DataType::Float, "1e39"), "refused");
+    EXPECT_EQ_STR("typed: ...and less than it holds is not 0", one(DataType::Float, "1e-46"), "refused");
+    EXPECT_EQ_STR("typed: a float 0 is", one(DataType::Float, "0.0"), "0");
+    EXPECT_EQ_STR("typed: infinity itself can be looked for", one(DataType::Float, "inf"), "inf");
+
+    NumericTargetSet set, hi;
+    EXPECT("targets: a width of its own is no set of widths, and what was there is gone",
+           BuildNumericTargets(DataType::NumericAll, "5", set) && !BuildNumericTargets(DataType::Int32, "5", set) && set.entries.empty());
+    EXPECT("targets: nothing typed", !BuildNumericTargets(DataType::NumericAll, " ", set) && set.entries.empty());
+    BuildNumericTargets(DataType::NumericAll, "300", set, RoundMode::Round, ScanType::Smaller);
+    EXPECT_EQ_STR("targets: smaller than 300: every byte is, and each other width compares", TargetsText(set),
+                  "Int8=any UInt8=any Int16=300 UInt16=300 Int32=300 UInt32=300 Int64=300 UInt64=300 Float=300 "
+                  "Double=300");
+    BuildNumericTargets(DataType::NumericAll, "128", set, RoundMode::Round, ScanType::Bigger);
+    EXPECT_EQ_STR("targets: bigger than 128: no signed byte is", TargetsText(set),
+                  "UInt8=128 Int16=128 UInt16=128 Int32=128 UInt32=128 Int64=128 UInt64=128 Float=128 Double=128");
+    BuildNumericTargets(DataType::NumericAll, "0x10", set, RoundMode::Round, ScanType::Smaller);
+    EXPECT_EQ_STR("targets: hex is an integer's spelling", TargetsText(set),
+                  "Int8=16 UInt8=16 Int16=16 UInt16=16 Int32=16 UInt32=16 Int64=16 UInt64=16");
+
+    auto between = [&](const char* a, const char* b, DataType meta = DataType::NumericAll) {
+        const bool ok = BuildNumericBetweenTargets(meta, a, b, set, hi, RoundMode::Round);
+        return ok ? TargetsText(set, &hi) : std::string("refused") + (set.entries.empty() && hi.entries.empty() ? "" : ", and entries left");
+    };
+    EXPECT_EQ_STR("between: the widths that hold both", between("5", "9"),
+                  "Int8=5..9 UInt8=5..9 Int16=5..9 UInt16=5..9 Int32=5..9 UInt32=5..9 Int64=5..9 UInt64=5..9 "
+                  "Float=5..9 Double=5..9");
+    EXPECT_EQ_STR("between: each width is asked for what it can hold of it", between("-70000", "1e30"),
+                  "Int8=-128..127 UInt8=0..255 Int16=-32768..32767 UInt16=0..65535 Int32=-70000..2147483647 "
+                  "UInt32=0..4294967295 Int64=-70000..9223372036854775807 UInt64=0..18446744073709551615 "
+                  "Float=-70000..1000000015047466219876688855040 Double=-70000..1000000000000000019884624838656");
+    EXPECT_EQ_STR("between: from below every width up to -5: no unsigned one", between("-1e30", "-5"),
+                  "Int8=-128..-5 Int16=-32768..-5 Int32=-2147483648..-5 Int64=-9223372036854775808..-5 "
+                  "Float=-1000000015047466219876688855040..-5 Double=-1000000000000000019884624838656..-5");
+    EXPECT_EQ_STR("between: a range past a width is no entry for it", between("300", "400", DataType::NumericAll),
+                  "Int16=300..400 UInt16=300..400 Int32=300..400 UInt32=300..400 Int64=300..400 UInt64=300..400 "
+                  "Float=300..400 Double=300..400");
+    EXPECT_EQ_STR("between: past every integer", between("1e30", "2e30"),
+                  "Float=1000000015047466219876688855040..2000000030094932439753377710080 "
+                  "Double=1000000000000000019884624838656..2000000000000000039769249677312");
+    EXPECT_EQ_STR("between: two neighbours where a double has one", between("9223372036854775807", "0x8000000000000001"),
+                  "Int64=9223372036854775807..9223372036854775807 UInt64=9223372036854775807..9223372036854775809");
+    EXPECT_EQ_STR("between: hex bounds, the higher one first", between("0x9", "-0x5"),
+                  "Int8=-5..9 UInt8=0..9 Int16=-5..9 UInt16=0..9 Int32=-5..9 UInt32=0..9 Int64=-5..9 UInt64=0..9");
+    EXPECT_EQ_STR("between: one bound hex: no float", between("1", "0x2"),
+                  "Int8=1..2 UInt8=1..2 Int16=1..2 UInt16=1..2 Int32=1..2 UInt32=1..2 Int64=1..2 UInt64=1..2");
+    EXPECT_EQ_STR("between: not a number bounds no integer", between("nan", "5"), "Float=nan..5 Double=nan..5");
+    EXPECT_EQ_STR("between: hex no width holds", between("0x1FFFFFFFFFFFFFFFFFF", "5"), "refused");
+    between("5", "9");
+    EXPECT_EQ_STR("between: no lower bound", between("", "5"), "refused");
+    between("5", "9");
+    EXPECT_EQ_STR("between: no upper bound", between("5", "\n"), "refused");
+    between("5", "9");
+    EXPECT_EQ_STR("between: a width of its own is no set of widths", between("5", "9", DataType::Int32), "refused");
+}
+
+static void Test_Radar_NamesOnTheWire() {
+    using namespace Radar;
+    int types = 0, scans = 0, rounds = 0;
+    for (int i = 0; i <= static_cast<int>(DataType::NumericAll); ++i) {
+        DataType back = i ? DataType::Int8 : DataType::Bool;
+        types += TryParseDataType(NameOf(static_cast<DataType>(i)), back) && back == static_cast<DataType>(i);
+    }
+    for (int i = 0; i <= static_cast<int>(ScanType::EndsWith); ++i) {
+        ScanType back = i ? ScanType::Exact : ScanType::EndsWith;
+        scans += TryParseScanType(NameOf(static_cast<ScanType>(i)), back) && back == static_cast<ScanType>(i);
+    }
+    for (RoundMode m : { RoundMode::Round, RoundMode::Trunc, RoundMode::Ceil }) {
+        RoundMode back = m == RoundMode::Round ? RoundMode::Ceil : RoundMode::Round;
+        rounds += TryParseRoundMode(NameOf(m), back) && back == m;
+    }
+    EXPECT("names: every data type's own", types == static_cast<int>(DataType::NumericAll) + 1);
+    EXPECT("names: every scan type's own", scans == static_cast<int>(ScanType::EndsWith) + 1);
+    EXPECT("names: every rounding's own", rounds == 3);
+    const std::pair<const char*, SortKey> keys[] = {
+        { "", SortKey::ScanOrder }, { "scan", SortKey::ScanOrder }, { "addr", SortKey::Address }, { "address", SortKey::Address },
+        { "value", SortKey::Value }, { "class", SortKey::ClassName }, { "field", SortKey::FieldName },
+        { "instance", SortKey::InstanceName }, { "type", SortKey::FieldType }, { "offset", SortKey::Offset }, { "index", SortKey::InstanceIndex } };
+    for (const auto& [name, key] : keys) {
+        SortKey back = key == SortKey::Value ? SortKey::Offset : SortKey::Value;
+        EXPECT(name, TryParseSortKey(name, back) && back == key);
+    }
+    for (const char* t : { "IntProperty", "Int64Property", "UInt32Property", "UInt64Property", "Int16Property", "UInt16Property", "ByteProperty", "Int8Property" })
+        EXPECT(t, SelectArrayInnerKey({ "FloatProperty", t, "IntProperty" }, { "X", "A", "B" }) == 1);
+    for (const char* f : { "SlotId", "DisplayNAME", "Tag", "KeyOf", "Row" })
+        EXPECT(f, SelectArrayInnerKey({ "IntProperty", "NameProperty", "NameProperty" }, { "Id", "Plain", f }) == 2);
+    EXPECT("key: of several plain names the first", SelectArrayInnerKey({ "NameProperty", "NameProperty" }, { "Foo", "Bar" }) == 0);
+    EXPECT("snapshot: a width of its own captures nothing", SelectSnapshotNumericFields({ "IntProperty" }, DataType::Int32).empty());
+}
+
+static void Test_Radar_TextPredicates() {
+    using namespace Radar;
+    auto is = [](ScanType st, const char* cur, const char* t, bool cs) { return CompareStringPredicate(st, cur, t, cs); };
+    EXPECT("text: starts with, either case", is(ScanType::StartsWith, "SwordOfDawn", "SWORD", false) && !is(ScanType::StartsWith, "SwordOfDawn", "SWORD", true));
+    EXPECT("text: ...its own case", is(ScanType::StartsWith, "SwordOfDawn", "Sword", true) && !is(ScanType::StartsWith, "SwordOfDawn", "ofD", false));
+    EXPECT("text: ends with, either case", is(ScanType::EndsWith, "SwordOfDawn", "DAWN", false) && !is(ScanType::EndsWith, "SwordOfDawn", "DAWN", true));
+    EXPECT("text: ...its own case", is(ScanType::EndsWith, "SwordOfDawn", "Dawn", true) && !is(ScanType::EndsWith, "SwordOfDawn", "Dusk", false));
+    EXPECT("text: holds, either case", is(ScanType::Contains, "SwordOfDawn", "OFD", false) && !is(ScanType::Contains, "SwordOfDawn", "OFD", true));
+    for (bool cs : { false, true })
+        for (ScanType st : { ScanType::StartsWith, ScanType::EndsWith, ScanType::Contains }) {
+            EXPECT("text: the whole of it", is(st, "abc", "abc", cs));
+            EXPECT("text: nothing is in everything", is(st, "abc", "", cs) && is(st, "", "", cs));
+            EXPECT("text: a longer one never is", !is(st, "abc", "abcd", cs) && !is(st, "abc", "zabc", cs) && !is(st, "", "a", cs));
+        }
+    EXPECT("text: a part of it is not it", !is(ScanType::Exact, "abc", "abcd", false) && !is(ScanType::Exact, "abcd", "abc", false) && is(ScanType::Exact, "abc", "ABC", false));
+    const double cur[3] = { 1, 2, 3 }, lo[3] = { 0, 0, 0 };
+    EXPECT("vector: between with no upper bound", !CompareVectorPredicate(ScanType::Between, cur, lo, nullptr, RoundMode::Round));
+    const uint8_t b[8] = { 5 };
+    EXPECT("number: between with no upper bound", !ComparePredicate(DataType::Int32, ScanType::Between, b, b, nullptr, RoundMode::Round));
+    EXPECT("number: a string has no order as one", !ComparePredicate(DataType::FString, ScanType::Exact, b, b, b, RoundMode::Round));
+}
+
+static void Test_Radar_ValueText() {
+    using namespace Radar;
+    auto number = [](double v) { Candidate c; std::memcpy(c.prevValue, &v, 8); return FormatCandidateValue(c, DataType::Double, {}); };
+    EXPECT_EQ_STR("shown: not a number", number(std::nan("")), "nan");
+    EXPECT_EQ_STR("shown: infinity", number(HUGE_VAL), "inf");
+    EXPECT_EQ_STR("shown: ...below", number(-HUGE_VAL), "-inf");
+    EXPECT_EQ_STR("shown: zero", number(0.0), "0");
+    EXPECT_EQ_STR("shown: a zero with a sign", number(-0.0), "0");
+    EXPECT_EQ_STR("shown: six figures from the first that is one", number(0.000123456789), "0.000123457");
+    EXPECT_EQ_STR("shown: whole numbers past six figures", number(1234567.75), "1234568");
+    EXPECT_EQ_STR("shown: 100 keeps its zeros", number(100.0), "100");
+    EXPECT_EQ_STR("shown: no more places than a double has", number(1.25e-16), "0.00000000000000013");
+    Candidate c;
+    const double v[3] = { 1.5, -2, 1e20 };
+    std::memcpy(c.prevValue, v, sizeof v);
+    EXPECT_EQ_STR("shown: a vector", FormatCandidateValue(c, DataType::FVector, {}), "1.5, -2, 100000000000000000000");
+    c.prevStr = "Excalibur";
+    EXPECT_EQ_STR("shown: a string", FormatCandidateValue(c, DataType::FName, {}), "Excalibur");
+    FieldDescriptor odd;
+    odd.fieldType = "ObjectProperty";
+    EXPECT_EQ_STR("shown: a field that is no number, in a scan over numbers", FormatCandidateValue(c, DataType::NumericAll, odd), "");
+}
+
+static void Test_Radar_GridColumns() {
+    using namespace Radar;
+    auto order = [](const std::vector<uint32_t>& v) { std::string s; for (uint32_t i : v) s += static_cast<char>('0' + i); return s; };
+    std::vector<FieldDescriptor> descs(4);
+    descs[0] = { "ClsAlpha", "DefKilo", "Zulu", "IntProperty", 0x30 };
+    descs[1] = { "ClsBravo", "DefLima", "Mike", "FloatProperty", 0x20 };
+    descs[2] = { "ClsCharlie", "DefNovember", "Yankee[].Oscar", "ByteProperty", 0x10 };
+    descs[3] = { "", "", "Papa", "NoSuchProperty", 0x40 };
+    descs[1].isNativeC = true;
+    descs[1].guessedType = "Quebec";
+    std::vector<InstanceRecord> insts = { { 0x1000, 7, "InstRomeo" }, { 0x2000, 3, "InstSierra" } };
+    std::vector<Candidate> c(4);
+    const int32_t whole = 77;
+    const float real = 5.5f;
+    std::memcpy(c[0].prevValue, &whole, 4);
+    std::memcpy(c[1].prevValue, &real, 4);
+    c[2].prevValue[0] = 66;
+    for (uint32_t i = 0; i < 4; ++i) { c[i].descriptorIdx = i; c[i].instanceIdx = i % 2; c[i].addr = 0xABC000 - i * 0x1000; }
+    c[2].elementIndex = 12;
+    auto view = [&](const char* filter, SortKey k = SortKey::ScanOrder, bool desc = false) {
+        return order(BuildOrderedView(c, descs, insts, DataType::NumericAll, filter, k, desc, {}));
+    };
+    const std::pair<const char*, const char*> filters[] = {
+        { "", "0123" }, { "clsBRAVO", "1" }, { "defnov", "2" }, { "zul", "0" }, { "[12].osc", "2" }, { "[]", "" }, { "byteprop", "2" },
+        { "insts", "13" }, { "5.5", "1" }, { "quebec", "1" }, { "reflected", "023" }, { "0x40", "3" }, { "0xaba", "2" }, { "0x", "0123" } };
+    for (const auto& [filter, want] : filters) EXPECT_EQ_STR((std::string("filter: ") + filter).c_str(), view(filter), want);
+    EXPECT_EQ_STR("sort: by the value of each row's own width", view("", SortKey::Value), "3120");
+    EXPECT_EQ_STR("sort: ...from the top", view("", SortKey::Value, true), "0213");
+    EXPECT_EQ_STR("sort: by type", view("", SortKey::FieldType), "2103");
+    EXPECT_EQ_STR("sort: by field as shown", view("", SortKey::FieldName), "1320");
+    EXPECT_EQ_STR("sort: by instance", view("", SortKey::InstanceName), "0213");
+    EXPECT_EQ_STR("sort: by address", view("", SortKey::Address), "3210");
+    const auto h = BuildClassHistogram({ c[1], c[0], c[1], c[3], c[2] }, descs);
+    EXPECT("histogram: the most first, then by name, and no class is not one", h.size() == 3 && h[0] == std::make_pair(std::string("ClsBravo"), 2)
+           && h[1].first == "ClsAlpha" && h[2].first == "ClsCharlie");
+
+    // Values that text would order wrongly.
+    std::vector<Candidate> v(4);
+    const double places[4][3] = { { 100, 0, 0 }, { 20, 5, 1 }, { 20, 5, -3 }, { -4, 9, 9 } };
+    for (int i = 0; i < 4; ++i) std::memcpy(v[i].prevValue, places[i], sizeof places[i]);
+    EXPECT_EQ_STR("sort: vectors by X, then Y, then Z, as numbers",
+                  order(BuildOrderedView(v, descs, insts, DataType::FVector, "", SortKey::Value, false, {})), "3210");
+    std::vector<Candidate> s(3);
+    s[0].prevStr = "b"; s[1].prevStr = "c"; s[2].prevStr = "a";
+    EXPECT_EQ_STR("sort: strings", order(BuildOrderedView(s, descs, insts, DataType::FString, "", SortKey::Value, false, {})), "201");
+    // A value that is not a number is neither smaller nor bigger than any, which is no order at all: it goes after all.
+    const float nan = std::nanf("");
+    std::vector<Candidate> n(8);
+    const float reals[8] = { 3, nan, 1, nan, 2, 5, nan, 4 };
+    for (int i = 0; i < 8; ++i) std::memcpy(n[i].prevValue, &reals[i], 4);
+    EXPECT_EQ_STR("sort: what is not a number comes last",
+                  order(BuildOrderedView(n, descs, insts, DataType::Float, "", SortKey::Value, false, {})), "24075136");
+}
+
+static void Test_Radar_GroupColumnsAndPicks() {
+    using namespace Radar;
+    auto order = [](const std::vector<uint32_t>& v) { std::string s; for (uint32_t i : v) s += static_cast<char>('0' + i); return s; };
+    std::vector<FieldDescriptor> descs(5);
+    descs[0] = { "ClsAlpha", "DefKilo", "Zulu", "IntProperty", 0x30 };
+    descs[1] = { "ClsBravo", "DefLima", "Mike", "FloatProperty", 0x20 };
+    descs[2] = { "ClsCharlie", "DefKilo", "Yankee[]", "IntProperty", 0x10 };
+    descs[3] = { "ClsBravo", "", "Papa", "IntProperty", 0x40 };
+    descs[4] = { "ClsBravo", "", "Tango", "IntProperty", 0x44 };
+    std::vector<InstanceRecord> insts = { { 0x1000, 7, "InstSierra" }, { 0x2000, 3, "InstRomeo" }, { 0x3000, 5, "InstUniform" } };
+    auto whole = [](uint32_t d, uintptr_t addr, int32_t v, int32_t off = 0, int32_t el = -1) {
+        GroupSlotMatch m; m.descriptorIdx = d; m.leafAddr = addr; m.offset = off; m.elementIndex = el; std::memcpy(m.prevValue, &v, 4); return m; };
+    auto real = [&](uint32_t d, uintptr_t addr, float v, int32_t off = 0) { GroupSlotMatch m = whole(d, addr, 0, off); std::memcpy(m.prevValue, &v, 4); return m; };
+    std::vector<SlotSpec> slots(2);
+    slots[0].dt = DataType::NumericAll;
+    slots[1].dt = DataType::NumericAll;
+    std::vector<GroupCandidate> g(3);
+    g[0].instanceIdx = 0; g[0].slotMatches = { { whole(0, 0x10, 77, 0x30) }, { real(1, 0x14, 1.5f, 0x20) } };
+    g[1].instanceIdx = 1; g[1].slotMatches = { { real(1, 0x20, 5.5f, 0x18) }, { whole(2, 0x24, 66, 0x10, 12) } };
+    g[2].instanceIdx = 2; g[2].slotMatches = { { }, { whole(2, 0x34, 9, 0x10, 4) } };
+    auto view = [&](const char* filter, SortKey k = SortKey::ScanOrder, bool desc = false, const std::unordered_set<std::string>& ex = {}) {
+        return order(BuildGroupOrderedView(g, slots, descs, insts, filter, k, desc, ex)); };
+    const std::pair<const char*, const char*> filters[] = {
+        { "", "012" }, { "clsalpha", "0" }, { "deflima", "01" }, { "ZULU", "0" }, { "yankee[12]", "1" }, { "[]", "" }, { "66", "1" }, { "1.5", "0" },
+        { "romeo", "1" }, { "lima 66", "1" }, { "lima\t77\r\n", "0" }, { "66 77", "" } };
+    for (const auto& [filter, want] : filters) EXPECT_EQ_STR((std::string("group filter: ") + filter).c_str(), view(filter), want);
+    EXPECT_EQ_STR("group: scan order from the end", view("", SortKey::ScanOrder, true), "210");
+    EXPECT_EQ_STR("group sort: value at each row's own width, an empty slot 0", view("", SortKey::Value), "210");
+    EXPECT_EQ_STR("group sort: ...from the top", view("", SortKey::Value, true), "012");
+    EXPECT_EQ_STR("group sort: offset", view("", SortKey::Offset), "210");
+    EXPECT_EQ_STR("group sort: class of the first slot that has one", view("", SortKey::ClassName), "012");
+    EXPECT_EQ_STR("group sort: instance", view("", SortKey::InstanceName), "102");
+    EXPECT_EQ_STR("group sort: index", view("", SortKey::InstanceIndex), "120");
+    EXPECT_EQ_STR("group: a class left out, by the object's own", view("", SortKey::ScanOrder, false, { "ClsBravo" }), "02");
+    std::vector<GroupCandidate> none(1);
+    none[0].slotMatches.resize(2);
+    EXPECT("group histogram: a candidate with no leaf has no class", BuildGroupClassHistogram(none, descs).empty());
+    EXPECT_EQ_STR("group sort: ...and is no reason to fall", order(BuildGroupOrderedView(none, slots, descs, insts, "", SortKey::ClassName, false, {})), "0");
+    std::vector<GroupCandidate> n(6);
+    const float nan = std::nanf(""), reals[6] = { 3, nan, 1, nan, 2, 0.5f };
+    for (int i = 0; i < 6; ++i) n[i].slotMatches = { { real(1, 0x100, reals[i]) }, { } };
+    EXPECT_EQ_STR("group sort: what is not a number comes last", order(BuildGroupOrderedView(n, slots, descs, insts, "", SortKey::Value, false, {})), "524013");
+
+    auto pick = [&](const std::vector<std::vector<GroupSlotMatch>>& m, const char* filter = "") {
+        std::string s;
+        for (size_t p : PickGroupWitnessAssignment(m, slots, descs, SplitFilterTerms(filter))) s += static_cast<char>('0' + p);
+        return s; };
+    EXPECT_EQ_STR("pick: a term's zero gives way to its other leaf", pick({ { whole(0, 1, 0), whole(0, 2, 4) }, { whole(3, 3, 1) } }, "zulu"), "10");
+    EXPECT_EQ_STR("pick: the second slot takes the term the first left", pick({ { whole(0, 1, 1) }, { whole(0, 2, 1), whole(1, 3, 1) } }, "zulu mike"), "01");
+    EXPECT_EQ_STR("pick: ...and a used one again when no other fits", pick({ { whole(0, 1, 1) }, { whole(3, 4, 1), whole(0, 2, 1) } }, "zulu"), "01");
+    EXPECT_EQ_STR("pick: a term's leaf shown above is not shown again", pick({ { whole(0, 1, 1) }, { whole(0, 1, 1), whole(0, 2, 1) } }, "zulu"), "01");
+    EXPECT_EQ_STR("pick: a sibling before the first free leaf, not a zero one", pick({ { whole(0, 1, 1) }, { whole(3, 5, 1), whole(2, 6, 0), whole(2, 7, 1) } }), "02");
+    EXPECT_EQ_STR("pick: ...a zero one when that is all", pick({ { whole(0, 1, 1) }, { whole(3, 5, 1), whole(2, 6, 0) } }), "01");
+    EXPECT_EQ_STR("pick: ...never the one shown", pick({ { whole(0, 1, 1) }, { whole(3, 5, 1), whole(0, 1, 1), whole(2, 6, 1) } }), "02");
+    EXPECT_EQ_STR("pick: two that no class declares are not siblings", pick({ { whole(3, 1, 1) }, { whole(0, 5, 1), whole(4, 6, 1) } }), "00");
+    EXPECT_EQ_STR("pick: a leaf with no field is taken as the first free one", pick({ { whole(0, 1, 1) }, { whole(9, 5, 1), whole(3, 6, 1) } }), "00");
+    EXPECT_EQ_STR("pick: three slots for two leaves: the last shows one again", pick({ { whole(0, 1, 1), whole(3, 2, 1) }, { whole(0, 1, 1) }, { whole(0, 1, 1), whole(3, 2, 1) } }), "101");
+    // Shown last where a list of leaves is ordered, and no reason to fall.
+    const auto leaves = OrderGroupSlotLeaves({ whole(5, 1, 1), whole(0, 2, 1) }, { { "Own", "Own", "A" } });
+    EXPECT("leaves: one with no field is behind the object's own", leaves.size() == 2 && leaves[0] == 1 && leaves[1] == 0);
+    EXPECT_EQ_STR("leaf: no field, no text", GroupSlotValueString(whole(5, 1, 7), slots[0], descs), "");
+    EXPECT("terms: every kind of white space", SplitFilterTerms("a\tb\nc\rd e").size() == 5);
+    EXPECT("zero: a sign and a tab are no digits", IsZeroValueText("+0,\t-0.0"));
+}
+
+static void Test_Radar_SessionsLeftIdle() {
+    using namespace Radar;
+    const uint64_t A = 0xA301;
+    const auto past = std::chrono::steady_clock::now() - kScanSessionIdleExpiry - std::chrono::seconds(5);
+    auto run = [&](auto& mgr, auto begin, auto read) {
+        auto age = [&](uint64_t id) { return read(id, [&](auto& s) { const_cast<std::remove_const_t<std::remove_reference_t<decltype(s)>>&>(s).lastUse = past; }); };
+        auto there = [&](uint64_t id) { return read(id, [](auto&) {}); };
+        const uint64_t a = begin();
+        uint64_t told = 0;
+        std::chrono::steady_clock::time_point used{};
+        read(a, [&](auto& s) { told = s.id; used = s.lastUse; });
+        EXPECT("idle: a session knows its number, and is new", told == a && std::chrono::steady_clock::now() - used < std::chrono::seconds(60));
+        age(a);
+        const uint64_t b = begin();
+        EXPECT("idle: the next one drops the one left", !there(a) && there(b));
+        const uint64_t c = begin();
+        age(b);
+        EXPECT("idle: ending one drops another left", mgr.End(A, c) && !there(b));
+        const uint64_t d = begin(), e = begin();
+        age(d);
+        EXPECT("idle: ...and so does a refine", mgr.RefineWith(A, e, [](auto&) {}) && !there(d) && there(e));
+        std::vector<uint64_t> many;
+        for (size_t i = 0; i <= kMaxSessionsPerOwner; ++i) many.push_back(begin());
+        EXPECT("idle: no more than an owner may have", mgr.DropOwner(A) == kMaxSessionsPerOwner && !there(many.back()));
+        const uint64_t f = begin();
+        mgr.DropAll();
+        EXPECT("idle: all of them", !there(f));
+    };
+    auto& one = SessionManager::Instance();
+    run(one, [&] { return one.Begin(A, DataType::Int32, {}, {}, {}); }, [&](uint64_t id, auto fn) { return one.ViewWith(A, id, fn); });
+    // A group session is used by being read: aged from inside the read, it stays so.
+    auto& many = GroupSessionManager::Instance();
+    run(many, [&] { return many.Begin(A, {}, {}, {}, {}, false, 8); }, [&](uint64_t id, auto fn) { return many.WithSession(A, id, fn); });
+}
+
 #define RUN(fn) do { if (g_trace) std::printf("[run] %s\n", #fn); fn(); } while (0)
 
 // [PATH-MODULE-NAME-UTF8] get_ce_pointer_info's ce_base is never cut: snprintf'd into a char[128], a long stem
@@ -13883,6 +14444,115 @@ static void Test_Falsch_ReviewVectors() {
     EXPECT_EQ_U64("... and the verdict names the branch at +11", r.offset, 11);
 }
 
+// The pre-flight beside the thing it predicts: MinHook's own builder, over functions put together from the instructions
+// prologues are made of, jumps into and out of the patch included. "MinHook refuses" must be what MinHook then does, and
+// "safe" must be a trampoline whose every instruction does what the original's did, at the address it now sits at.
+static void Test_Falsch_AgainstMinHookItself() {
+    using Falsch::Verdict;
+    const auto page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x3000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+    EXPECT("a page for the functions", page != nullptr);
+    if (!page) return;
+    uint8_t* const fn = page + 0x1000;
+    uint8_t* const tramp = page + 0x2000;
+    struct Piece { uint8_t bytes[12]; uint8_t len; int8_t rel8; int8_t rel32; };   // rel8 / rel32: where a random displacement goes, -1 none
+    static const Piece pieces[] = {
+        { { 0x55 }, 1, -1, -1 }, { { 0x57 }, 1, -1, -1 }, { { 0x41, 0x56 }, 2, -1, -1 }, { { 0x33, 0xC0 }, 2, -1, -1 }, { { 0x48, 0x8B, 0xC4 }, 3, -1, -1 },
+        { { 0x48, 0x83, 0xEC, 0x28 }, 4, -1, -1 }, { { 0x48, 0x89, 0x5C, 0x24, 0x08 }, 5, -1, -1 }, { { 0xB8, 1, 0, 0, 0 }, 5, -1, -1 },
+        { { 0x74, 0 }, 2, 1, -1 }, { { 0x7F, 0 }, 2, 1, -1 }, { { 0xEB, 0 }, 2, 1, -1 }, { { 0xE2, 0 }, 2, 1, -1 }, { { 0xE3, 0 }, 2, 1, -1 },
+        { { 0x0F, 0x85, 0, 0, 0, 0 }, 6, -1, 2 }, { { 0xE9, 0, 0, 0, 0 }, 5, -1, 1 }, { { 0xE8, 0, 0, 0, 0 }, 5, -1, 1 },
+        { { 0x48, 0x8D, 0x05, 0, 0, 0, 0 }, 7, -1, 3 }, { { 0x48, 0x8B, 0x0D, 0, 0, 0, 0 }, 7, -1, 3 }, { { 0x80, 0x3D, 0, 0, 0, 0, 7 }, 7, -1, 2 },
+        { { 0xFF, 0x25, 0, 0, 0, 0 }, 6, -1, 2 }, { { 0xFF, 0x15, 0, 0, 0, 0 }, 6, -1, 2 }, { { 0xC3 }, 1, -1, -1 }, { { 0xC2, 8, 0 }, 3, -1, -1 },
+        { { 0x90 }, 1, -1, -1 }, { { 0xF3, 0x90 }, 2, -1, -1 }, { { 0xF0, 0x90 }, 2, -1, -1 },
+    };
+    constexpr int kPatch = 5;   // the jump MinHook writes over the start
+    uint32_t seed = 20261223;
+    auto next = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
+    ZydisDecoder dec;
+    ZydisDecoderInit(&dec, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64);
+    // Where an instruction's own-address-relative operand points; 0 when it has none.
+    auto pointsAt = [&](const uint8_t* at, bool& branch) -> uint64_t {
+        ZydisDecodedInstruction z;
+        ZydisDecodedOperand ops[ZYDIS_MAX_OPERAND_COUNT];
+        branch = false;
+        if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(&dec, at, 16, &z, ops))) return 0;
+        for (uint8_t i = 0; i < z.operand_count; ++i) {
+            const bool rel = ops[i].type == ZYDIS_OPERAND_TYPE_IMMEDIATE && ops[i].imm.is_relative;
+            const bool mem = ops[i].type == ZYDIS_OPERAND_TYPE_MEMORY && ops[i].mem.base == ZYDIS_REGISTER_RIP;
+            uint64_t to = 0;
+            if ((rel || mem) && ZYAN_SUCCESS(ZydisCalcAbsoluteAddress(&z, &ops[i], reinterpret_cast<uint64_t>(at), &to))) { branch = rel; return to; }
+        }
+        return 0;
+    };
+    auto qword = [](const uint8_t* p) { uint64_t v = 0; memcpy(&v, p, 8); return v; };
+    int safe = 0, refuses = 0, unsafe = 0, wrong = 0;
+    for (int n = 0; n < 60000; ++n) {
+        memset(fn, 0xCC, 128);
+        int len = 0, ends[40] = {}, count = 0;
+        while (len < 40) {
+            const Piece& p = pieces[next(static_cast<uint32_t>(std::size(pieces)))];
+            memcpy(fn + len, p.bytes, p.len);
+            if (p.rel8 >= 0) fn[len + p.rel8] = static_cast<uint8_t>(next(3) ? next(12) - 6 : next(256));
+            if (p.rel32 >= 0) {
+                const int32_t far_ = static_cast<int32_t>(next(3) ? next(0x2000) - 0x1000 : next(40) - 20);
+                memcpy(fn + len + p.rel32, &far_, 4);
+            }
+            len += p.len;
+            ends[count++] = len;
+        }
+        const Falsch::Report r = Falsch::CheckTrampoline(fn, Falsch::kSpan, reinterpret_cast<uint64_t>(fn));
+        TRAMPOLINE ct{};
+        ct.pTarget = fn;
+        ct.pDetour = page;
+        ct.pTrampoline = tramp;
+        memset(tramp, 0, 128);
+        const bool built = CreateTrampolineFunction(&ct) != FALSE;
+        bool ok = true;
+        if (r.verdict == Verdict::Unsafe) {
+            ++unsafe;
+        } else if (r.verdict == Verdict::MinHookRefuses) {
+            ++refuses;
+            ok = !built;
+        } else {
+            ++safe;
+            // A function that ends inside the patch, with something other than padding after it, is MinHook's own refusal
+            // too, and the pre-flight leaves that one to it.
+            const bool shortFn = r.copied > 0 && ends[r.copied - 1] < kPatch;
+            const int copied = static_cast<int>(ct.nIP) - (ct.nIP && ct.oldIPs[ct.nIP - 1] >= kPatch ? 1 : 0);
+            ok = (built || shortFn) && copied == r.copied;
+            for (int k = 0; ok && k < copied; ++k) {
+                const uint8_t *was = fn + ct.oldIPs[k], *is = tramp + ct.newIPs[k];
+                bool branch = false, moved = false;
+                const uint64_t to = pointsAt(was, branch);
+                const size_t size = static_cast<size_t>(ends[k] - ct.oldIPs[k]);
+                const uint64_t base = reinterpret_cast<uint64_t>(fn);
+                if (!to) { ok = memcmp(was, is, size) == 0; continue; }
+                if (!branch) { ok = pointsAt(is, moved) == to; continue; }
+                if (to >= base && to < base + kPatch && *was != 0xE8) {   // copied: it must land on the same instruction's copy
+                    ok = false;
+                    for (int j = 0; j < copied; ++j)
+                        if (base + ct.oldIPs[j] == to) ok = pointsAt(is, moved) == reinterpret_cast<uint64_t>(tramp) + ct.newIPs[j];
+                } else if (*was == 0xE8) {
+                    ok = is[0] == 0xFF && is[1] == 0x15 && qword(is + 8) == to;
+                } else if (*was == 0xEB || *was == 0xE9) {
+                    ok = is[0] == 0xFF && is[1] == 0x25 && qword(is + 6) == to;
+                } else {   // the condition turned round, over a jump to where it went
+                    ok = is[0] == ((*was == 0x0F ? was[1] - 0x10 : *was) ^ 1) && is[1] == 0x0E && qword(is + 8) == to;
+                }
+            }
+        }
+        if (!ok && ++wrong <= 5) {
+            std::printf("    function %d (%s, MinHook %s):", n, Falsch::VerdictName(r.verdict), built ? "builds it" : "refuses");
+            for (int i = 0; i < 16; ++i) std::printf(" %02X", fn[i]);
+            std::printf("  %s\n", r.why.c_str());
+        }
+    }
+    EXPECT_EQ_U64("the pre-flight says what MinHook does, and calls nothing safe that is not", wrong, 0);
+    // How many of each, for this seed: a pre-flight that started refusing what is fine would pass the check above.
+    const std::string mix = std::to_string(safe) + " safe, " + std::to_string(refuses) + " refused by MinHook, " + std::to_string(unsafe) + " unsafe";
+    EXPECT_EQ_STR("as many of each as before", mix, "43501 safe, 10296 refused by MinHook, 6203 unsafe");
+    VirtualFree(page, 0, MEM_RELEASE);
+}
+
 // The live user32 exports Grausam hooks, on whatever Windows runs the test. A failure here means the foreground lock
 // would refuse to hook on that Windows build: read the reason before changing anything.
 static void Test_Falsch_GrausamTargetsOnThisWindows() {
@@ -14058,6 +14728,13 @@ int main() {
     RUN(Test_Radar_GroupSessionCarriesPerSlotCap);
     RUN(Test_Radar_GroupSortUsesTheDisplayedLeaf);
     RUN(Test_ValueScan_OrderedViewScale);
+    RUN(Test_Radar_TypedNumberAtEveryWidth);
+    RUN(Test_Radar_NamesOnTheWire);
+    RUN(Test_Radar_TextPredicates);
+    RUN(Test_Radar_ValueText);
+    RUN(Test_Radar_GridColumns);
+    RUN(Test_Radar_GroupColumnsAndPicks);
+    RUN(Test_Radar_SessionsLeftIdle);
     RUN(Test_Macht_IsRipRelativeModRM);
     RUN(Test_ValueScan_SparseContainerGeometry);
 
@@ -14068,6 +14745,8 @@ int main() {
     RUN(Test_Denken_FollowedImplOutlivesItsAlias);
     RUN(Test_Denken_DoesNotFollowNonThisCall);
     RUN(Test_Denken_TerminatesAndGuards);
+    RUN(Test_Denken_WhatIsAField);
+    RUN(Test_Denken_LongFunctions);
     RUN(Test_Denken_KeepsWriteSites);
 
     // UE5.7+ packed FUObjectItem reconstruction (math-only; no live game exists)
@@ -14122,6 +14801,7 @@ int main() {
     RUN(Test_Neu_FNameData_Basic);
     RUN(Test_Neu_FNameData_CasePreserving);
     RUN(Test_Neu_FNameData_SparseValues);
+    RUN(Test_Neu_EntryNumber);
     RUN(Test_Neu_TagBitMasked);
     RUN(Test_Neu_Disambiguation);
     RUN(Test_Neu_Edge);
@@ -14132,6 +14812,7 @@ int main() {
     RUN(Test_Orden_DistinctValues);
     RUN(Test_Orden_MissingValueRejected);
     RUN(Test_Orden_DuplicateValuesSDR);
+    RUN(Test_Orden_OneStorageIsOneValue);
     RUN(Test_Orden_MultiWidthMatch);
     RUN(Test_Orden_ConvergenceAndAssignment);
     RUN(Test_Orden_OrderedFirstScan);
@@ -14282,6 +14963,7 @@ int main() {
     RUN(Test_Voll_ExtractCmdName);
     RUN(Test_Voll_DuringInitNotes);
     RUN(Test_Land_SecondCopy);
+    RUN(Test_Routine_OneStart);
     RUN(Test_Voll_Holders);
     RUN(Test_Voll_InvokeParamIndirection);
     RUN(Test_Voll_HoldLedger);
@@ -14315,6 +14997,7 @@ int main() {
     RUN(Test_Falsch_RefusesAWrongTrampoline);
     RUN(Test_Falsch_ReviewVectors);
     RUN(Test_Falsch_ReadTarget);
+    RUN(Test_Falsch_AgainstMinHookItself);
     RUN(Test_Falsch_GrausamTargetsOnThisWindows);
 
     std::printf("------------------------------------------\n");

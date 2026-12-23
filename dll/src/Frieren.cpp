@@ -27,6 +27,7 @@
 #include "Grausam.h"  // Grausam::SetForegroundLock — soft-disable the foreground lock on shutdown
 #include "Tot.h"     // Tot::RequestShutdown — enter the shutdown window before joining workers
 #include "Routine.h" // Routine::SafeThread — the pipe-claim watcher
+#include "Utf8Helpers.h"
 #include "Voll.h"    // Voll::DecideStart — who owns the pipe at startup (RELAUNCHPIPE)
 #include "Land.h"    // Land: a later copy of the dumper in this process takes over [DUMPER-SECOND-COPY-AUTOSTART]
 
@@ -155,9 +156,7 @@ namespace ScanProgress {
 // Helper: copy string to buffer safely
 static bool CopyToBuffer(const std::string& src, char* buf, int32_t bufLen) {
     if (!buf || bufLen <= 0) return false;
-    size_t copyLen = (std::min)(src.size(), static_cast<size_t>(bufLen - 1));
-    memcpy(buf, src.c_str(), copyLen);
-    buf[copyLen] = '\0';
+    Utf8Helpers::CopyUtf8(src, buf, static_cast<size_t>(bufLen));
     return true;
 }
 
@@ -518,7 +517,16 @@ bool UE5_Init() {
             g_initRun.fetch_add(1, std::memory_order_relaxed);
             g_initInProgress.store(true, std::memory_order_release);
         }
-        ~InitInProgressScope() { g_initInProgress.store(false, std::memory_order_release); }
+        // An exit that latched nothing (a cancel, a throw) withdraws what this run published: the mailbox and the UI take
+        // a GObjects address for a finished scan, and would never scan again.
+        ~InitInProgressScope() {
+            if (!s_initialized.load(std::memory_order_acquire)) {
+                g_cachedGObjects = g_cachedGNames = g_cachedGWorld = g_cachedGEngine = g_cachedSparseDelegates = 0;
+                g_cachedGObjectsMethod = g_cachedGNamesMethod = g_cachedGWorldMethod = g_cachedGEngineMethod =
+                    g_cachedSparseDelegatesMethod = "not_found";
+            }
+            g_initInProgress.store(false, std::memory_order_release);
+        }
     } initInProgress;
 
     LOG_INFO("UE5_Init: Starting initialization...");
@@ -876,6 +884,11 @@ static void ReleaseWorkerHolds() {
     Routine::RunThreadGuarded("Shutdown: fly",           [] { Dunste::Shutdown(); });
 }
 
+// One auto-start at a time. Both entry points funnel through here, and they DO overlap in the ordinary CE-plugin flow:
+// LoadLibrary spawns DllMain's auto-start thread, and CE's stub then calls the export a moment later. A re-tick that
+// lands while an unticked start still unwinds runs after it.
+static Routine::OneStart s_autoStart;
+
 // handingOver: a later copy of the dumper is taking over (UE5_YieldToLaterCopy). The mailbox is then left whole, since
 // that copy serves it next and a command a script wrote meanwhile must reach it intact, and says SKIPPED -- "another copy
 // serves this process" -- until that copy's state replaces it, rather than IDLE, which a CE inject script reads as parked.
@@ -887,6 +900,7 @@ static void ShutdownBody(bool handingOver) {
     // stop can't revive a just-joined worker that nothing would join again. Cleared
     // by Fern::Start (ResetShutdown) on re-enable in the same process.
     Tot::RequestShutdown();
+    s_autoStart.DropRestart();
     Mimic::StopThread(!handingOver);
     ReleaseWorkerHolds();   // before Stark::Shutdown: Fly gives the pawn its collision back through the game thread
     // Both OFFs below return 0 by contract (only an enable can fail), and See-through reports what it could not
@@ -1189,10 +1203,11 @@ static bool AutoStartWork() {
     // nothing. No-op on a first start.
     Tot::ResetPerCommand();
     Mimic::StartThread();   // early-returns when the poller is already running
-    startLock.unlock();
     // Publish progress into the mailbox so a CE Lua poller can stop sleeping a
     // fixed budget and react the moment we are actually ready (Mimic::InitState).
+    // Under the lock: a take-over right after it publishes SKIPPED, which this must not replace.
     g_invokeMailbox.initState = Mimic::INIT_RUNNING;
+    startLock.unlock();
     // UE5_Init CAN fail: a shutdown landing during the multi-second scan bails with
     // NOTHING latched.
     const bool inited = UE5_Init();
@@ -1219,7 +1234,11 @@ static bool AutoStartWork() {
         LOG_WARN("UE5_AutoStart: a later copy of the dumper took over during this copy's scan -- not starting the pipe");
         return false;
     }
-    bool ok = UE5_StartPipeServer();
+    // This copy was shut down during its scan (a CE untick): the pipe start would take a serving earlier copy over and
+    // clear the flag.
+    const bool cutShort = Tot::ShutdownRequested();
+    if (cutShort) LOG_WARN("UE5_AutoStart: this copy was shut down during its scan -- not starting the pipe");
+    const bool ok = !cutShort && UE5_StartPipeServer();
     // [DUMPER-SECOND-COPY-AUTOSTART] A later copy took over while the pipe started: its hand-off already published this
     // mailbox's state (SKIPPED, then that copy's), and nothing here may replace it. Under the start lock, so the
     // take-over cannot fall between this check and the write.
@@ -1233,6 +1252,12 @@ static bool AutoStartWork() {
     // be able to connect immediately. READY also requires init to have COMPLETED:
     // the enum defines it as "init finished AND the pipe server is up", and READY
     // over an aborted scan would tell every CE feature row it was safe to proceed.
+    // A script waiting on a start that was cut short learns it at once (FAILED) -- unless a restart was asked for
+    // meanwhile, which publishes its own.
+    if (!(ok && inited) && s_autoStart.RestartPending()) {
+        LOG_INFO("UE5_AutoStart: cut short, and asked to start again meanwhile");
+        return false;
+    }
     g_invokeMailbox.initState = (ok && inited) ? Mimic::INIT_READY : Mimic::INIT_FAILED;
     LOG_INFO("UE5_AutoStart: pipe server %s, init %s -> initState=%d",
              ok ? "started" : "FAILED to start",
@@ -1241,36 +1266,24 @@ static bool AutoStartWork() {
     return ok && inited;
 }
 
-// One auto-start at a time. Both entry points funnel through here, and they DO
-// overlap in the ordinary CE-plugin flow: LoadLibrary spawns DllMain's auto-start
-// thread, and CE's stub then calls the export a moment later. Unguarded, that races
-// two full scans past each other, survived only incidentally (UE5_Init's
-// s_initialized latch plus the pipe-exists probe); guarded, the second caller returns
-// at once instead of duplicating a multi-second scan.
-static std::atomic<bool> s_autoStartInFlight{false};
-
 bool UE5_AutoStartBlocking() {
     // Not an export (UE5_AutoStart is, and forwards once this copy has yielded); Heiter's watcher reaches it directly.
     if (Land::RefusesStart(Land::State())) {
         LOG_WARN("UE5_AutoStart: this copy handed the process to a later copy of the dumper -- not starting");
         return false;
     }
-    bool expected = false;
-    if (!s_autoStartInFlight.compare_exchange_strong(expected, true)) {
-        LOG_INFO("UE5_AutoStart: a start is already in flight — not starting a second");
-        return true;   // "an auto-start is happening", which is what the caller wanted
-    }
-    bool ok = false;
-    try {
-        ok = AutoStartWork();
-    } catch (...) {
-        // A throw must not leave the latch set, or the session can never re-arm
-        // after a CE Disable/Enable. Routine::RunThreadGuarded catches it again
-        // on the thread path; this covers the inline path too.
-        LOG_ERROR("UE5_AutoStart: unhandled exception during auto-start");
-    }
-    s_autoStartInFlight.store(false);
-    return ok;
+    // Joining a start in flight answers true: "an auto-start is happening", which is what the caller wanted.
+    return s_autoStart.Run("UE5_AutoStart", Tot::ShutdownRequested(), [] {
+        try {
+            return AutoStartWork();
+        } catch (...) {
+            // Run logs it. A script waits on this state, and RUNNING would hold it for its whole budget.
+            const auto publishLock = Land::LockStart();
+            if (!Land::RefusesStart(Land::State()) && !s_autoStart.RestartPending())
+                g_invokeMailbox.initState = Mimic::INIT_FAILED;
+            throw;
+        }
+    });
 }
 
 bool UE5_AutoStart() {
@@ -3017,53 +3030,58 @@ uintptr_t UE5_GetMailboxAddr() {
 
 // [DUMPER-SECOND-COPY-AUTOSTART] This copy's server, unless a later copy has taken over -- under the start lock
 // Land::BeginYield takes too, so a take-over cannot fall between the check and the start.
-static bool StartServerUnlessHandedOver(const char* who) {
+// `unlessStopped`: refuse once a stop raised the shutdown flag, which the server's start would clear.
+static bool StartServerUnlessHandedOver(const char* who, bool unlessStopped = false) {
     const auto startLock = Land::LockStart();
     if (Land::RefusesStart(Land::State())) {
         LOG_INFO("%s: this copy handed the process to a later copy of the dumper -- not serving", who);
         return false;
     }
+    if (unlessStopped && Tot::ShutdownRequested()) {
+        LOG_INFO("%s: this copy was stopped -- not serving", who);
+        return false;
+    }
     return s_pipeServer.Start();
 }
 
-// One watcher per process, ever. Re-entering UE5_StartPipeServer (CE Lua can call it by hand)
-// must not stack threads that all race to Start() the same server.
+// One watcher at a time. Re-entering UE5_StartPipeServer (CE Lua can call it by hand)
+// must not stack threads that all race to Start() the same server; a start that defers after the
+// watcher ended needs one of its own.
 static std::atomic<bool> s_claimWatcherStarted{false};
 
 // Detach-on-destroy per Routine's contract: at process exit Windows has already stopped
 // every other thread, so there is nothing to join, only a handle to release.
 static Routine::SafeThread s_claimWatcher;
 
-// Wait for whoever holds the pipe to let go, then take it.
-static void WatchForPipeAndClaim(DWORD holderPid) {
+// Wait for whoever holds the pipe to let go, then take it. A wait already under way is joined.
+static void WatchForPipeAndClaim(DWORD holderPid, bool downBefore) {
+    // Left up by the stop before this start, the flag would end the wait at its first look.
+    if (downBefore) Tot::ResetShutdown();
+    bool expected = false;
+    if (!s_claimWatcherStarted.compare_exchange_strong(expected, true)) return;
     s_claimWatcher = std::thread([holderPid]() {
-        for (int i = 0; i < Voll::kClaimWatchMaxTries; ++i) {
-            // Shutdown wins over claiming: Tot is how the DLL is told to stop, and a thread
-            // that ignored it would start a server nobody is left to serve.
-            if (Tot::ShutdownRequested()) {
-                LOG_INFO("PipeClaimWatcher: shutdown requested — stopping without claiming");
-                return;
+        Routine::RunThreadGuarded("PipeClaimWatcher", [holderPid] {
+            int waitedMs = 0;
+            switch (Voll::WatchPipe(waitedMs)) {
+                case Voll::WatchEnd::ShutDown:
+                    LOG_INFO("PipeClaimWatcher: shutdown requested — stopping without claiming");
+                    break;
+                case Voll::WatchEnd::Freed: {
+                    const bool ok = StartServerUnlessHandedOver("PipeClaimWatcher", /*unlessStopped=*/true);
+                    if (!ok && (Land::RefusesStart(Land::State()) || Tot::ShutdownRequested())) break;
+                    LOG_WARN("PipeClaimWatcher: pipe freed by PID %lu after %d ms — claimed it: %s",
+                             static_cast<unsigned long>(holderPid), waitedMs,
+                             ok ? "server started" : "Start() FAILED");
+                    break;
+                }
+                case Voll::WatchEnd::GaveUp:
+                    LOG_WARN("PipeClaimWatcher: PID %lu still holds the pipe after %d s — giving up. "
+                             "This process has NO pipe server; nothing can connect to it.",
+                             static_cast<unsigned long>(holderPid), waitedMs / 1000);
+                    break;
             }
-            Sleep(Voll::kClaimWatchPollMs);
-
-            // Asked without connecting (Voll::WaitSaysServed): an open would be a client arriving
-            // at the holder's server and leaving, twice a second. A busy pipe is the holder alive
-            // with every instance in use — still theirs. Only "not found" means it is gone.
-            const BOOL waited = WaitNamedPipeW(Voll::OwnPipeName().c_str(), Voll::kWatchWaitMs);
-            const DWORD err = waited ? 0 : GetLastError();
-            if (Voll::WaitSaysServed(waited != FALSE, err)) continue;
-
-            const bool ok = StartServerUnlessHandedOver("PipeClaimWatcher");
-            if (!ok && Land::RefusesStart(Land::State())) return;
-            LOG_WARN("PipeClaimWatcher: pipe freed by PID %lu after %d ms — claimed it: %s",
-                     static_cast<unsigned long>(holderPid), (i + 1) * Voll::kClaimWatchPollMs,
-                     ok ? "server started" : "Start() FAILED");
-            return;
-        }
-        LOG_WARN("PipeClaimWatcher: PID %lu still holds the pipe after %d s — giving up. "
-                 "This process has NO pipe server; nothing can connect to it.",
-                 static_cast<unsigned long>(holderPid),
-                 (Voll::kClaimWatchMaxTries * Voll::kClaimWatchPollMs) / 1000);
+        });
+        s_claimWatcherStarted.store(false);
     });
 }
 
@@ -3083,6 +3101,7 @@ bool UE5_StartPipeServer() {
     // [DUMPER-SECOND-COPY-AUTOSTART] An earlier copy of the dumper here gives way before the probe below asks who holds
     // the pipe: the later copy always takes over. Here rather than before the scan, so the
     // earlier copy keeps serving while this one scans; its mailbox is then served by this copy (Land).
+    const bool downBefore = Tot::ShutdownRequested();   // left up by an earlier stop; the server's start clears it
     Land::RetireEarlierCopies();
     if (Land::RefusesStart(Land::State())) {
         LOG_WARN("UE5_StartPipeServer: a later copy of the dumper took over from this one during its take-over pass "
@@ -3112,6 +3131,12 @@ bool UE5_StartPipeServer() {
         CloseHandle(testPipe);
     }
 
+    // Shut down since this start began (the pass can wait a minute): the server's start would clear that.
+    if (!downBefore && Tot::ShutdownRequested()) {
+        LOG_WARN("UE5_StartPipeServer: this copy was shut down while it started -- not serving");
+        return false;
+    }
+
     // A restart after a Stop whose drain timed out (CE untick, then re-tick): this copy's own
     // connections still hold their instances, so the probe reads busy. Deferring would defer to
     // ourselves and publish READY with nobody listening. Fern serves the name again beside them,
@@ -3132,8 +3157,7 @@ bool UE5_StartPipeServer() {
             if (Land::RetireInFlight()) {
                 LOG_WARN("UE5_StartPipeServer: the copy being taken over still serves the pipe -- watching for it to "
                          "free");
-                bool expected = false;
-                if (s_claimWatcherStarted.compare_exchange_strong(expected, true)) WatchForPipeAndClaim(holderPid);
+                WatchForPipeAndClaim(holderPid, downBefore);
                 return true;
             }
             LOG_INFO("UE5_StartPipeServer: another copy of UE5Dumper in this process already serves "
@@ -3150,11 +3174,7 @@ bool UE5_StartPipeServer() {
                      "unknown) — deferring, and watching for it to free (this copy has no server "
                      "until then)",
                      static_cast<unsigned long>(holderPid));
-            {
-                bool expected = false;
-                if (s_claimWatcherStarted.compare_exchange_strong(expected, true))
-                    WatchForPipeAndClaim(holderPid);
-            }
+            WatchForPipeAndClaim(holderPid, downBefore);
             return true;
     }
 }
@@ -3167,9 +3187,15 @@ void UE5_StopPipeServer() {
         return;
     }
     // The server's stop raises the shutdown flag, which ends every hold's worker: end the holds with them. Only when
-    // there is a server to stop -- the flag comes down again when one starts.
-    if (s_pipeServer.IsRunning()) {
-        Tot::RequestShutdown();
+    // there is a server to stop, or a start still waiting for the pipe -- the flag comes down again when one starts.
+    bool stopping = false;
+    {
+        // The start lock, so a waiting start either has its server up here or sees the flag and starts none.
+        const auto startLock = Land::LockStart();
+        stopping = s_pipeServer.IsRunning() || s_claimWatcherStarted.load();
+        if (stopping) Tot::RequestShutdown();
+    }
+    if (stopping) {
         ReleaseWorkerHolds();
         std::ignore = Schlacht::SetEnabled(false, Schlacht::kOwnerNone);   // 0 by contract; it logs what it left hidden
     }

@@ -30,6 +30,7 @@ extern uint32_t g_cachedUEVersion;
 #include <chrono>
 #include <climits>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -44,6 +45,15 @@ namespace Aura {
 // leaf walk (blow-up guard). Shared by the value-scan, group-scan and snapshot
 // deep descents so they stay in lockstep (see native-c / snapshot specs).
 static constexpr int64_t kDeepWalkMaxTotalElems = 50000;
+
+// Where the search for native members of an object ends: at the end of its class's reflected region, which every one of
+// them lies below. A size past 64 KB is cut there (a packed or damaged layout), and one that does not even cover the
+// UObject header (none was read) gives a window of 1 KB.
+static int32_t NativeWindowEnd(const ClassInfo& ci, int32_t headerEnd) {
+    constexpr int32_t kSanity   = 0x10000;
+    constexpr int32_t kFallback = 0x400;
+    return ci.PropertiesSize > headerEnd ? (std::min)(ci.PropertiesSize, kSanity) : headerEnd + kFallback;
+}
 
 // FUObjectArray layout offsets (auto-detected)
 struct ArrayLayout {
@@ -707,7 +717,7 @@ static bool ValidateChunkedLayout(uintptr_t addr, const ArrayLayout& layout) {
         if (elemPerChunk < 0x8000 || elemPerChunk > 0x80000) return false;
 
         // Cross-field consistency
-        if (((numElements / elemPerChunk) + 1) != numChunks) return false;
+        if (!Grimoire::ChunksMatchCount(numElements, numChunks, elemPerChunk)) return false;
         if ((maxElements / elemPerChunk) != maxChunks) return false;
     }
 
@@ -1182,19 +1192,14 @@ static void DetectStrideForCurrentObjOffset(uintptr_t chunkTable, uintptr_t chun
             int chunksNeeded = (numElements + Grimoire::OBJECTS_PER_CHUNK - 1) / Grimoire::OBJECTS_PER_CHUNK;
             if (chunksNeeded >= 2) {
                 // Validate chunk[1]: in a real chunk table, chunk[1] must be a valid heap pointer.
-                // LooksLikeHeapPtr alone is insufficient — 32-bit values like EObjectFlags
-                // (e.g. 0x40000000) pass its checks. Add two extra validations:
-                //   1. Magnitude: real heap pointers on x64 with ASLR are > 4GB
-                //   2. Dereference: real chunk pointers are readable memory
+                // LooksLikeHeapPtr alone is insufficient: Item[0]'s flags (e.g. 0x40000000) pass it, and so do the
+                // flags with a serial number above them, which a 16-byte item has there. A chunk is readable memory.
                 bool chunk1Valid = LooksLikeHeapPtr(chunk1);
-                if (chunk1Valid && chunk1 < 0x100000000ULL) {
-                    // Value fits in 32 bits — suspicious. Verify by dereference.
-                    uintptr_t testDeref = 0;
-                    if (!Macht::ReadSafe(chunk1, testDeref)) {
-                        chunk1Valid = false;
-                        LOG_DEBUG("ObjectArray: chunk[1]=0x%llX fits in 32 bits and is unreadable — not a chunk pointer",
-                                  (unsigned long long)chunk1);
-                    }
+                uintptr_t testDeref = 0;
+                if (chunk1Valid && !Macht::ReadSafe(chunk1, testDeref)) {
+                    chunk1Valid = false;
+                    LOG_DEBUG("ObjectArray: chunk[1]=0x%llX is unreadable — not a chunk pointer",
+                              (unsigned long long)chunk1);
                 }
 
                 if (!chunk1Valid) {
@@ -1760,30 +1765,6 @@ uintptr_t GetByIndex(int32_t index) {
     return object;
 }
 
-FUObjectItem* GetItem(int32_t index) {
-    if (!s_arrayAddr || index < 0 || index >= GetCount()) return nullptr;
-
-    uintptr_t arrayBase = 0;
-    if (!Macht::ReadSafe(s_arrayAddr + s_layout.objectsOffset, arrayBase) || !arrayBase) return nullptr;
-    arrayBase = DecryptObjectPtr(arrayBase);
-
-    uintptr_t itemAddr = 0;
-
-    if (s_isFlat) {
-        itemAddr = arrayBase + static_cast<uintptr_t>(index) * s_itemSize;
-    } else {
-        int32_t chunkIndex = index / Grimoire::OBJECTS_PER_CHUNK;
-        int32_t withinChunk = index % Grimoire::OBJECTS_PER_CHUNK;
-
-        uintptr_t chunk = 0;
-        if (!Macht::ReadSafe(arrayBase + chunkIndex * sizeof(uintptr_t), chunk) || !chunk) return nullptr;
-
-        itemAddr = chunk + static_cast<uintptr_t>(withinChunk) * s_itemSize;
-    }
-
-    return Macht::Ptr<FUObjectItem>(itemAddr);
-}
-
 // The address of the FUObjectItem at `index`, or 0. Shared by the per-item field readers below.
 static uintptr_t ItemAddrOf(int32_t index) {
     if (!s_arrayAddr || index < 0 || index >= GetCount()) return 0;
@@ -1841,12 +1822,13 @@ bool ForEach(std::function<bool(int32_t idx, uintptr_t obj)> cb) {
     return true;   // walked to the end, or the callback stopped it on purpose
 }
 
-uintptr_t FindByName(const std::string& name) {
+uintptr_t FindByName(const std::string& name, bool* aborted) {
+    if (name.empty()) return 0;   // a name that does not read decodes to nothing, and would match
     // The object whose name, FName number included, is `name` wins: that is how the walker and every search row name
     // it. Failing that, the first object whose name WITHOUT its number is `name`, so a bare name typed by hand or kept
     // in a script still finds a numbered object.
     uintptr_t exact = 0, byBase = 0;
-    ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
+    const bool whole = ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
         int32_t comp = 0, number = 0;
         if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, comp)) return true;
         Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, number);
@@ -1866,10 +1848,11 @@ uintptr_t FindByName(const std::string& name) {
         }
         return true;
     });
+    if (!whole && aborted) *aborted = true;
     return exact ? exact : byBase;
 }
 
-uintptr_t FindByFullName(const std::string& fullName) {
+uintptr_t FindByFullName(const std::string& fullName, bool* aborted) {
     // Resolve an object written as a PATH ("/Script/Engine.Actor"), as opposed to
     // FindByName's bare-FName match ("Actor"). `ue5_dissect.lua`'s `createFromPath`
     // (whose interactive dialog is PRE-FILLED with "/Script/Engine.Actor") reaches it
@@ -1885,7 +1868,7 @@ uintptr_t FindByFullName(const std::string& fullName) {
     if (wantLeaf.empty()) return 0;
 
     uintptr_t result = 0;
-    ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
+    const bool whole = ForEach([&](int32_t /*idx*/, uintptr_t obj) -> bool {
         // Cheap gate first — see above. The leaf of a full name carries the FName number, so this one does too.
         if (Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME) != wantLeaf) return true;
 
@@ -1895,10 +1878,11 @@ uintptr_t FindByFullName(const std::string& fullName) {
         }
         return true;
     });
+    if (!whole && aborted) *aborted = true;
     return result;
 }
 
-uintptr_t FindByNameOrPath(const std::string& query) {
+uintptr_t FindByNameOrPath(const std::string& query, bool* aborted) {
     // The single entry point every "find me this object" caller should use.
     //
     // A path is tried FIRST when the query carries a separator, because a path is
@@ -1908,12 +1892,11 @@ uintptr_t FindByNameOrPath(const std::string& query) {
     // Bare names cost a single pass — LooksLikeObjectPath is false, so FindByName
     // runs directly.
     if (LooksLikeObjectPath(query)) {
-        if (uintptr_t byPath = FindByFullName(query)) return byPath;
+        if (uintptr_t byPath = FindByFullName(query, aborted)) return byPath;
         // Deliberate fallback: an object whose FName legitimately contains a '.'
         // (asset names do) would otherwise become unreachable through this path.
-        return FindByName(query);
     }
-    return FindByName(query);
+    return FindByName(query, aborted);
 }
 
 SearchResultSet SearchByName(const std::string& query, int maxResults, bool instancesOnly) {
@@ -1930,6 +1913,7 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
     for (int32_t i = 0; i < count && static_cast<int>(rset.results.size()) < maxResults; ++i) {
         if ((i & 0xFFF) == 0 && Tot::Requested()) {
             Sein::Warn("PIPE:search", "SearchByName: aborted (client gone / shutdown)");
+            rset.aborted = true;
             break;  // return partial result
         }
         uintptr_t obj = GetByIndex(i);
@@ -1946,9 +1930,7 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
         uintptr_t cls = 0;
         std::string clsName;
         if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) && cls) {
-            uint32_t clsNameIdx = 0;
-            if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-                clsName = Serie::GetString(clsNameIdx);
+            clsName = Ubel::ReadFNameAt(cls, Grimoire::OFF_UOBJECT_NAME);
         }
 
         // Instances-only gate: drop the reflection/type layer (UClass / UFunction /
@@ -1960,6 +1942,7 @@ SearchResultSet SearchByName(const std::string& query, int maxResults, bool inst
 
         SearchResult sr;
         sr.addr = obj;
+        sr.index = i;
         sr.name = objName;
         sr.className = clsName;
         sr.classAddr = cls;
@@ -2066,6 +2049,7 @@ SearchResultSet FindInstancesByClass(const std::string& className, bool exactMat
         int32_t i = newestFirst ? (count - 1 - n) : n;
         if ((n & 0xFFF) == 0 && Tot::Requested()) {
             Sein::Warn("PIPE:find", "FindInstancesByClass: aborted (client gone / shutdown)");
+            rset.aborted = true;
             break;  // return partial result
         }
         uintptr_t obj = GetByIndex(i);
@@ -2076,11 +2060,8 @@ SearchResultSet FindInstancesByClass(const std::string& className, bool exactMat
         uintptr_t cls = 0;
         if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) || !cls) continue;
 
-        // Read class FName
-        uint32_t clsNameIdx = 0;
-        if (!Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx)) continue;
-
-        std::string clsName = Serie::GetString(clsNameIdx);
+        // The class's name with its FName number, as the walker shows it.
+        const std::string clsName = Ubel::ReadFNameAt(cls, Grimoire::OFF_UOBJECT_NAME);
         if (clsName.empty()) continue;
         rset.named++;
 
@@ -2734,10 +2715,7 @@ static void FillLookupResult(AddressLookupResult& out, uintptr_t obj, int32_t in
     out.name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);   // FName number included, as the walker shows it
     uintptr_t cls = 0;
     if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, cls) && cls) {
-        uint32_t clsNameIdx = 0;
-        if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx)) {
-            out.className = Serie::GetString(clsNameIdx);
-        }
+        out.className = Ubel::ReadFNameAt(cls, Grimoire::OFF_UOBJECT_NAME);
     }
     Macht::ReadSafe(obj + DynOff::UOBJECT_OUTER, out.outer);
 }
@@ -3040,7 +3018,7 @@ AddressLookupResult FindByAddress(uintptr_t addr) {
 // DeepLeafCoveredByStaticScanIndex can be unit-tested against it.
 
 // Defined with the ref-meta entries below; the container walks above them check the same gate.
-static bool OptionalGateOpen(uintptr_t fieldAddr, int32_t setFlagOffset);
+static bool AllFlagsSet(const std::vector<int32_t>& flags, uintptr_t from);
 
 struct ContainerCacheEntry {
     int32_t       offset;       // Absolute byte offset within owner UObject
@@ -3065,7 +3043,8 @@ struct ContainerCacheEntry {
     // values/keys as leaves — `innerType` is the "K -> V" label, NOT a leaf type.
     std::string   keyLeafType;       // scalar-keyed maps
     std::string   valueLeafType;     // scalar-valued maps
-    int32_t       setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;   // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
+    bool          pastFirst = false;    // in a fixed array's value past its first (Ubel::FieldPlace)
 };
 
 static std::unordered_map<uintptr_t, std::vector<ContainerCacheEntry>> s_classContainerCache;
@@ -3081,7 +3060,8 @@ static void CollectContainersRecursive(
     const std::string& namePrefix,
     std::vector<ContainerCacheEntry>& out,
     int depth,
-    int32_t gateAbs = -1)   // [A2-TOPTIONAL-STRUCT-DESCENT] enclosing struct optional's bIsSet, ABSOLUTE; -1 = none
+    const std::vector<int32_t>& gates = {},   // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, ABSOLUTE
+    bool pastFirst = false)
 {
     // Reasonable cap: most UE games nest at most 1–2 levels (UObject →
     // FStruct → TArray). Depth 3 covers struct-of-struct-of-struct.
@@ -3089,15 +3069,19 @@ static void CollectContainersRecursive(
     if (depth > kMaxDepth) return;
 
     const ClassInfo& ci = Ubel::WalkClassEx(structAddr);
-    for (const auto& f : ci.Fields) {
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        const bool past = pastFirst || pl.Past();
+        if (past && out.size() >= static_cast<size_t>(Ubel::kMaxPastFirst)) continue;
         if (!f.Address) continue;
 
         std::string fullName = namePrefix.empty()
-            ? f.Name
-            : (namePrefix + "." + f.Name);
-        int32_t absOffset = baseOffset + f.Offset;
+            ? pl.Name()
+            : (namePrefix + "." + pl.Name());
+        int32_t absOffset = baseOffset + pl.offset;
         // [A2-TOPTIONAL-STRUCT-DESCENT] Inside a struct optional every entry carries its bIsSet, relative to the entry.
-        const int32_t underGate = (gateAbs >= 0) ? gateAbs - absOffset : -1;
+        std::vector<int32_t> underGates = gates;
+        for (int32_t& at : underGates) at -= absOffset;
 
         if (f.TypeName == "ArrayProperty") {
             int32_t es = Ubel::GetArrayInnerElemSize(f.Address);
@@ -3105,7 +3089,8 @@ static void CollectContainersRecursive(
             ContainerCacheEntry e{ absOffset, fullName, f.innerType, es, ContainerKind::Array };
             if (f.innerType == "StructProperty")
                 e.elemStruct = Ubel::GetContainerInnerStructAddr(f.Address);
-            e.setFlagOffset = underGate;
+            e.setFlags = underGates;
+            e.pastFirst = past;
             out.push_back(std::move(e));
         }
         else if (f.TypeName == "SetProperty") {
@@ -3114,7 +3099,8 @@ static void CollectContainersRecursive(
             ContainerCacheEntry e{ absOffset, fullName, f.elemType, st, ContainerKind::Set };
             if (f.elemType == "StructProperty")
                 e.elemStruct = Ubel::GetContainerInnerStructAddr(f.Address);
-            e.setFlagOffset = underGate;
+            e.setFlags = underGates;
+            e.pastFirst = past;
             out.push_back(std::move(e));
         }
         else if (f.TypeName == "MapProperty") {
@@ -3130,7 +3116,8 @@ static void CollectContainersRecursive(
             // emit gate keys on *Struct == 0, and "StructProperty" is non-scalar.
             e.keyLeafType   = f.keyType;
             e.valueLeafType = f.valueType;
-            e.setFlagOffset = underGate;
+            e.setFlags = underGates;
+            e.pastFirst = past;
             out.push_back(std::move(e));
         }
         else if (f.TypeName == "StructProperty") {
@@ -3141,7 +3128,7 @@ static void CollectContainersRecursive(
             if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
                 CollectContainersRecursive(innerStruct, absOffset, fullName,
-                                           out, depth + 1, gateAbs);
+                                           out, depth + 1, gates, past);
             }
         }
         else if (f.TypeName == "OptionalProperty"
@@ -3149,16 +3136,17 @@ static void CollectContainersRecursive(
             // [A2-TOPTIONAL-STRUCT-DESCENT] The value lives at field+0, but an unset slot is NOT zero:
             // UE's MarkUnset destroys the value and clears bIsSet, and zeroes no bytes -- a TArray keeps
             // its Data / Num after ~TArray, so the Address Finder read a destroyed array's header and freed
-            // buffer. Descend only into a TrailingFlag optional, handing every entry below its bIsSet
-            // (OptionalGateOpen). Intrusive / Unknown have no flag byte to test, and an optional inside a
-            // gated one would need two flags ANDed: both refused, like any layout we cannot prove.
+            // buffer. Descend only into a TrailingFlag optional, handing every entry below its bIsSet and those above
+            // it (AllFlagsSet). Intrusive / Unknown have no flag byte to test, and are refused.
             const auto ol = Ubel::ResolveOptionalLayout(f.Address, f.Size, "StructProperty");
             uintptr_t innerStruct = 0;
-            if (ol.layout == Ubel::OptionalLayout::TrailingFlag && gateAbs < 0 && ol.innerProp
+            if (ol.layout == Ubel::OptionalLayout::TrailingFlag && ol.innerProp
                 && Macht::ReadSafe(ol.innerProp + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
+                std::vector<int32_t> under = gates;
+                under.push_back(absOffset + ol.innerSize);
                 CollectContainersRecursive(innerStruct, absOffset, fullName,
-                                           out, depth + 1, absOffset + ol.innerSize);
+                                           out, depth + 1, under, past);
             }
         }
     }
@@ -3210,6 +3198,8 @@ static const std::vector<ContainerCacheEntry>& GetClassContainers(uintptr_t cls)
 
     CollectContainersRecursive(cls, /*baseOffset*/ 0, /*namePrefix*/ "",
                                entries, /*depth*/ 0);
+    // Last, so a walk that counts the elements it visits reaches every other container first.
+    std::stable_partition(entries.begin(), entries.end(), [](const ContainerCacheEntry& e) { return !e.pastFirst; });
 
     if (g_beforeFamilyCachePublishForTest) g_beforeFamilyCachePublishForTest("ClassContainers");
     std::lock_guard<std::mutex> lk(s_classContainerMutex);
@@ -3227,6 +3217,10 @@ static const std::vector<ContainerCacheEntry>& GetClassContainers(uintptr_t cls)
 // capture (record) share one engine. Depth-0 (the object's own direct fields)
 // is intentionally NOT emitted — those are captured by each caller's normal
 // direct-field pass; only container-reachable leaves (depth >= 1) are visited.
+struct LeafFlags {   // the bIsSet bytes of the optionals a leaf is a member of; each was set
+    std::vector<uintptr_t>              below;             // below its element, by address
+    const std::vector<Radar::FlagPath>* above = nullptr;   // above it, by their way from the object the walk began at
+};
 struct ContainerLeaf {
     const std::string& arrayPath;   // dotted path to the deepest container, outer
                                     // indices substituted, e.g.
@@ -3255,8 +3249,81 @@ struct ContainerLeaf {
     // no /WX — so do not rely on it.)
     Radar::LeafAnchor  anchor;      // container identity at scan time (see Radar.h)
     int                depth;       // recursion depth at which this leaf was emitted (>= 1)
+    bool               pastFirst = false;   // below its element, in a fixed array's value past its first
+    const LeafFlags*   flags = nullptr;     // null = in no optional
 };
 using ContainerLeafVisitor = std::function<void(const ContainerLeaf&)>;
+
+// What a member keeps in the object itself: its own value, or the one its optional wraps. `flag` is where that optional's
+// bIsSet is, from the member (-1 = no optional). An optional with no such byte has an unset state only its own type can
+// tell, so `type` is empty and nothing is read. [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]
+struct HeldValue {
+    const std::string* type;
+    const std::string* structName;
+    uintptr_t          structAddr = 0;   // for a StructProperty
+    int32_t            size       = 0;
+    uint8_t            boolMask   = 0xFF;
+    int32_t            flag       = -1;
+};
+static HeldValue HeldBy(const FieldInfo& f) {
+    static const std::string kNone;
+    HeldValue h{ &f.TypeName, &f.structType, 0, f.Size, f.boolFieldMask, -1 };
+    uintptr_t prop = f.Address;
+    if (f.TypeName == "OptionalProperty") {
+        const auto ol = Ubel::ResolveOptionalLayout(f.Address, f.Size, f.innerType);
+        if (ol.layout != Ubel::OptionalLayout::TrailingFlag || !ol.innerProp) return { &kNone, &kNone };
+        prop = ol.innerProp;
+        h = { &f.innerType, &f.innerStructType, 0, ol.innerSize, 0xFF, ol.innerSize };
+    }
+    if (*h.type == "StructProperty" && prop && !Macht::ReadSafe(prop + DynOff::FSTRUCTPROP_STRUCT, h.structAddr))
+        h.structAddr = 0;
+    return h;
+}
+static bool FlagSet(uintptr_t flagAddr) {
+    uint8_t isSet = 0;
+    return Macht::ReadSafe(flagAddr, isSet) && isSet != 0;
+}
+// Is the byte at the end of `path` one that says an optional is set?
+static bool FlagSetAt(const Radar::FlagPath& path, uintptr_t object) {
+    uintptr_t at = object;
+    for (size_t i = 0; i < path.size(); ++i) {
+        if (i > 0 && (!Macht::ReadSafe(at, at) || !at)) return false;
+        at += static_cast<uintptr_t>(path[i]);
+    }
+    return FlagSet(at);
+}
+static bool AllFlagsSet(const std::vector<Radar::FlagPath>& flags, uintptr_t object) {
+    for (const auto& path : flags) if (!FlagSetAt(path, object)) return false;
+    return true;
+}
+// What a descriptor shared by its name must have in its key as well: two classes of one short name have them elsewhere.
+static std::string FlagKey(const std::vector<Radar::FlagPath>& object, const std::vector<int32_t>& value) {
+    std::string key;
+    for (const auto& path : object) { key += '|'; for (const int64_t at : path) { key += '>'; key += std::to_string(at); } }
+    for (const int32_t at : value) { key += '|'; key += std::to_string(at); }
+    return key;
+}
+// The optionals on the way to a member, while it is looked at.
+struct FlagScope {
+    std::vector<uintptr_t>& flags;
+    const bool              on;
+    FlagScope(std::vector<uintptr_t>& all, const HeldValue& h, uintptr_t at) : flags(all), on(h.flag >= 0) {
+        if (on) flags.push_back(at + static_cast<uintptr_t>(h.flag));
+    }
+    ~FlagScope() { if (on) flags.pop_back(); }
+    FlagScope(const FlagScope&) = delete;
+    FlagScope& operator=(const FlagScope&) = delete;
+    bool Open() const { return !on || FlagSet(flags.back()); }
+};
+static bool AllFlagsSet(const std::vector<int32_t>& flags, uintptr_t from) {
+    for (const int32_t at : flags) if (!FlagSet(from + static_cast<uintptr_t>(static_cast<int64_t>(at)))) return false;
+    return true;
+}
+static std::vector<int32_t> FlagsFrom(const std::vector<uintptr_t>& flags, uintptr_t value) {
+    std::vector<int32_t> out;
+    for (const uintptr_t a : flags) out.push_back(static_cast<int32_t>(static_cast<int64_t>(a) - static_cast<int64_t>(value)));
+    return out;
+}
 
 struct WalkLeafLimits {
     int maxDepth = 4;     // container nesting levels
@@ -3270,7 +3337,14 @@ struct WalkLeafLimits {
     // diff stays consistent, unlike a wall-clock deadline.
     int64_t maxTotalElems = 0;
     std::function<bool()> aborted;   // cancel + wall-clock backstop poll (may be null)
+    // Structs that are one value to the visitor (a vector scan's Radar::VectorStructNames), by name: each is a leaf of
+    // type StructProperty and its own size, and its members are not visited. Null = every struct is gone into.
+    const std::vector<std::string>* wholeStructs = nullptr;
 };
+
+static bool IsWholeStruct(const std::vector<std::string>* names, const std::string& name) {
+    return names && std::find(names->begin(), names->end(), name) != names->end();
+}
 
 // True for a scalar leaf field (not a container / struct / optional — those are
 // recursed). Such fields are emitted as leaves; the visitor filters by type.
@@ -3288,83 +3362,108 @@ static bool IsScalarLeafType(const std::string& t) {
 // which it is. It is passed whole rather than as a `slotBase` to recompute from,
 // because this helper already threads two interchangeable `uintptr_t` bases (`base`,
 // `elemBaseAddr`) and a third would be a coin-flip at every call site.
+static constexpr int32_t kMaxPastFirstLeaves = 1024;
 static void EmitStructDirectLeaves(uintptr_t structAddr, uintptr_t base,
                                    const std::string& arrayPath, int32_t elemIndex,
                                    uintptr_t elemStructAddr, uintptr_t elemBaseAddr,
                                    const std::string& namePrefix, ContainerKind kind,
                                    const Radar::LeafAnchor& anchor,
                                    int depth, int structDepth,
-                                   const ContainerLeafVisitor& visit) {
+                                   const ContainerLeafVisitor& visit,
+                                   LeafFlags& flags,
+                                   const std::vector<std::string>* wholeStructs = nullptr,
+                                   bool pastFirst = false, int32_t* pastLeft = nullptr) {
     constexpr int kMaxStructDepth = 4;
     if (structDepth > kMaxStructDepth || !structAddr) return;
     const ClassInfo& ci = Ubel::WalkClassEx(structAddr);
-    for (const auto& f : ci.Fields) {
-        std::string leafName = namePrefix.empty() ? f.Name : (namePrefix + "." + f.Name);
-        if (IsScalarLeafType(f.TypeName)) {
+    int32_t left = kMaxPastFirstLeaves;   // for all of this element, whatever struct they are in
+    if (!pastLeft) pastLeft = &left;
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        const bool past = pastFirst || pl.Past();
+        if (past && *pastLeft <= 0) continue;
+        const HeldValue h = HeldBy(f);
+        const FlagScope scope(flags.below, h, base + pl.offset);
+        if (!scope.Open()) continue;
+        std::string leafName = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
+        if (IsScalarLeafType(*h.type)
+            || (*h.type == "StructProperty" && IsWholeStruct(wholeStructs, *h.structName))) {
             ContainerLeaf lf{ arrayPath, elemIndex, elemStructAddr, elemBaseAddr,
-                              leafName, base + f.Offset, f.TypeName, f.Size, f.boolFieldMask,
-                              kind, anchor, depth };
+                              leafName, base + pl.offset, *h.type, h.size, h.boolMask,
+                              kind, anchor, depth, past, &flags };
+            if (past) --*pastLeft;
             visit(lf);
-        } else if (f.TypeName == "StructProperty" && f.Address) {
-            uintptr_t nested = 0;
-            if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested)
-                EmitStructDirectLeaves(nested, base + f.Offset, arrayPath, elemIndex,
-                                       elemStructAddr, elemBaseAddr, leafName, kind, anchor,
-                                       depth, structDepth + 1, visit);
+        } else if (h.structAddr) {
+            EmitStructDirectLeaves(h.structAddr, base + pl.offset, arrayPath, elemIndex,
+                                   elemStructAddr, elemBaseAddr, leafName, kind, anchor,
+                                   depth, structDepth + 1, visit, flags, wholeStructs, past, pastLeft);
         }
     }
 }
+
+// Where a container walk is: the way from its object to the struct in hand, and to the bIsSet of each optional it is in.
+struct WalkTrail {
+    Radar::FlagPath              to{ 0 };
+    std::vector<Radar::FlagPath> set;
+};
 
 // Recursive container walk. `pathPrefix` is the dotted+indexed path accumulated
 // so far ("" at the object). Emits container-element leaves (depth >= 1).
 static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                                 const std::string& pathPrefix, int depth,
                                 const WalkLeafLimits& lim, const ContainerLeafVisitor& visit,
-                                int64_t* visited = nullptr) {
+                                int64_t* visited = nullptr, WalkTrail* trail = nullptr) {
+    WalkTrail fresh;
+    if (!trail) trail = &fresh;
     if (depth > lim.maxDepth) return;
     if (lim.aborted && lim.aborted()) return;
     // Total-element budget exceeded — bail this (and, via the per-element check
     // below, every in-flight) frame fast. `visited` is shared across the whole
     // top-level walk by passing the same pointer down the recursion.
-    if (visited && lim.maxTotalElems > 0 && *visited >= lim.maxTotalElems) return;
+    // Only PAST it: a walk that ends exactly on its budget has read everything, and one that did not says so by going over.
+    if (visited && lim.maxTotalElems > 0 && *visited > lim.maxTotalElems) return;
 
     const auto& containers = GetClassContainers(structAddr);
     for (const auto& cfe : containers) {
         if (cfe.stride <= 0) continue;
         uintptr_t fieldAddr = structBase + cfe.offset;
-        if (!OptionalGateOpen(fieldAddr, cfe.setFlagOffset)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
+        if (!AllFlagsSet(cfe.setFlags, fieldAddr)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
+        struct Forget { WalkTrail& t; size_t had; ~Forget() { t.set.resize(had); } } forget{ *trail, trail->set.size() };
+        for (const int32_t at : cfe.setFlags) {
+            trail->set.push_back(trail->to);
+            trail->set.back().back() += static_cast<int64_t>(cfe.offset) + at;
+        }
+        LeafFlags flags{ {}, &trail->set };
 
         uintptr_t bufData = 0;
-        int32_t   capacity = 0;
+        int32_t   slots = 0;
         Macht::TSparseArrayView sa{};
         const bool isSparse = (cfe.kind != ContainerKind::Array);
         // The container's identity AT SCAN TIME, so refine can re-read the
         // header instead of trusting each leaf's absolute address. Built HERE because this
         // is the only scope holding the header address and the raw counts.
         //
-        // ⚠ `capacity` below is NOT the number to stamp for a sparse container: it is
-        // `MaxCapacity` (the backing TArray's Max, used as the iteration bound), while
-        // refine re-reads `MaxIndex`. Stamping capacity would make numAtScan exceed nowNum
-        // for every TSet/TMap with a spare slot, so the shrink rule would DROP every sparse
-        // group candidate on the first Next Scan. The two named factories exist so this
-        // cannot be got wrong by reaching for the local that happens to be in hand.
+        // ⚠ A sparse container's number is `MaxIndex`, its slots in use or freed, never `MaxCapacity`: refine re-reads
+        // `MaxIndex`, so a stamped capacity would exceed it for every TSet/TMap with a spare slot, and the shrink rule
+        // would DROP every sparse group candidate on the first Next Scan. The walk ends there too: past it are slots
+        // the container does not have.
         Radar::LeafAnchor leafAnchor;
         if (cfe.kind == ContainerKind::Array) {
             Macht::TArrayView arr;
             if (!Macht::ReadTArray(fieldAddr, arr)) continue;
             if (arr.Max <= 0 || !arr.Data || arr.Max > Grimoire::SANITY_MAX_CONTAINER_CAPACITY) continue;
             // Use Count (logical) for capture — slack slots hold stale data.
-            bufData = arr.Data; capacity = arr.Count;
+            bufData = arr.Data; slots = arr.Count;
             leafAnchor = Radar::MakeArrayLeafAnchor(fieldAddr, arr.Data, arr.Count,
                                                     /*leafDepth=*/depth + 1);
         } else {
             if (!Macht::ReadTSparseArray(fieldAddr, sa)) continue;
             if (sa.MaxCapacity <= 0 || !sa.Data || sa.MaxCapacity > Grimoire::SANITY_MAX_CONTAINER_CAPACITY) continue;
-            bufData = sa.Data; capacity = sa.MaxCapacity;
+            bufData = sa.Data; slots = sa.MaxIndex;
             leafAnchor = Radar::MakeSparseLeafAnchor(fieldAddr, sa.Data, sa.MaxIndex,
                                                      /*leafDepth=*/depth + 1);
         }
-        if (capacity <= 0) continue;
+        if (slots <= 0) continue;
 
         // Path to THIS container (cfe.name is already a direct-struct-dotted name).
         std::string containerPath = pathPrefix.empty() ? cfe.name : (pathPrefix + "." + cfe.name);
@@ -3372,7 +3471,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
         // Sides to handle: Array/Set element; Map value (+ key). For a struct
         // side recurse + emit its direct leaves; for a leaf side the element IS
         // the value.
-        struct Side { uintptr_t structAddr; int32_t regionOff; const char* tag; };
+        struct Side { uintptr_t structAddr; int32_t regionOff; const char* tag; int32_t wholeSize = 0; };
         Side sides[2];
         int nSides = 0;
         if (cfe.kind == ContainerKind::Map) {
@@ -3381,8 +3480,12 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
         } else {
             sides[nSides++] = { cfe.elemStruct, 0, "" };
         }
+        if (lim.wholeStructs)
+            for (int s = 0; s < nSides; ++s)
+                if (sides[s].structAddr && IsWholeStruct(lim.wholeStructs, Ubel::GetName(sides[s].structAddr)))
+                    sides[s].wholeSize = Ubel::WalkClassEx(sides[s].structAddr).PropertiesSize;
 
-        const int32_t probe = capacity < lim.maxElems ? capacity : lim.maxElems;
+        const int32_t probe = slots < lim.maxElems ? slots : lim.maxElems;
         for (int32_t e = 0; e < probe; ++e) {
             if ((e & 0x3F) == 0 && lim.aborted && lim.aborted()) return;
             if (isSparse && !Macht::IsSparseIndexAllocated(sa, e)) continue;
@@ -3400,11 +3503,23 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     std::string sidePath = containerPath;
                     if (cfe.kind == ContainerKind::Map && nSides > 1) sidePath += sides[s].tag;
                     uintptr_t elemBase = slotBase + sides[s].regionOff;
+                    if (sides[s].wholeSize > 0) {
+                        // Named as a scalar side is: a map's always by its side.
+                        const std::string empty, type = "StructProperty";
+                        const std::string wholePath = containerPath + sides[s].tag;
+                        visit(ContainerLeaf{ wholePath, e, 0, slotBase, empty, elemBase, type, sides[s].wholeSize, 0xFF,
+                                             cfe.kind, leafAnchor, depth + 1, false, &flags });
+                        continue;
+                    }
                     EmitStructDirectLeaves(sides[s].structAddr, elemBase, sidePath, e,
                                            sides[s].structAddr, elemBase, "", cfe.kind,
-                                           leafAnchor, depth + 1, 0, visit);
+                                           leafAnchor, depth + 1, 0, visit, flags, lim.wholeStructs);
+                    trail->to.back() += cfe.offset;
+                    trail->to.push_back(static_cast<int64_t>(e) * cfe.stride + sides[s].regionOff);
                     WalkContainerLeaves(elemBase, sides[s].structAddr,
-                                        sidePath + "[" + std::to_string(e) + "]", depth + 1, lim, visit, visited);
+                                        sidePath + "[" + std::to_string(e) + "]", depth + 1, lim, visit, visited, trail);
+                    trail->to.pop_back();
+                    trail->to.back() -= cfe.offset;
                 } else if (s == 0 && cfe.kind != ContainerKind::Map
                            && IsScalarLeafType(cfe.innerType)) {
                     // Leaf-container element (TArray<int> / TSet<int>): the element
@@ -3415,7 +3530,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     const std::string empty;
                     ContainerLeaf lf{ containerPath, e, 0, slotBase, empty,
                                       slotBase, cfe.innerType, 0 /*caller resolves size*/, 0xFF,
-                                      cfe.kind, leafAnchor, depth + 1 };
+                                      cfe.kind, leafAnchor, depth + 1, false, &flags };
                     visit(lf);
                 }
             }
@@ -3437,7 +3552,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     ContainerLeaf lf{ vpath, e, 0, slotBase, empty,
                                       slotBase + cfe.valueOffset, cfe.valueLeafType,
                                       0 /*caller resolves size*/, 0xFF, cfe.kind,
-                                      leafAnchor, depth + 1 };
+                                      leafAnchor, depth + 1, false, &flags };
                     visit(lf);
                 }
                 if (cfe.keyStruct == 0 && IsScalarLeafType(cfe.keyLeafType)) {
@@ -3446,7 +3561,7 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     ContainerLeaf lf{ kpath, e, 0, slotBase, empty,
                                       slotBase /*key at pair+0*/, cfe.keyLeafType,
                                       0 /*caller resolves size*/, 0xFF, cfe.kind,
-                                      leafAnchor, depth + 1 };
+                                      leafAnchor, depth + 1, false, &flags };
                     visit(lf);
                 }
             }
@@ -3456,12 +3571,10 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
 
 // Helper: emit one ContainerMatch given a resolved hit. Reads owner name +
 // class name lazily so we only pay that cost when a match is actually found.
-// A search hit's owner: its name as the walker shows it, FName number included, and its class's name.
+// A search hit's owner: its name and its class's as the walker shows them, FName number included.
 static void ReadOwnerNames(uintptr_t obj, uintptr_t cls, std::string& name, std::string& className) {
     name = Ubel::ReadFNameAt(obj, Grimoire::OFF_UOBJECT_NAME);
-    uint32_t clsNameIdx = 0;
-    if (Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, clsNameIdx))
-        className = Serie::GetString(clsNameIdx);
+    className = Ubel::ReadFNameAt(cls, Grimoire::OFF_UOBJECT_NAME);
 }
 
 static ContainerMatch BuildMatch(uintptr_t obj, int32_t ownerIndex, uintptr_t cls,
@@ -3485,6 +3598,7 @@ static ContainerMatch BuildMatch(uintptr_t obj, int32_t ownerIndex, uintptr_t cl
     m.intraOffset  = intraOffset;
     m.dataAddr     = dataAddr;
     m.count        = count;
+    m.mapValueSide = cfe.kind == ContainerKind::Map && intraOffset >= cfe.valueOffset;
     m.note         = note ? note : "";
     return m;
 }
@@ -3555,7 +3669,7 @@ std::vector<ContainerMatch> FindInContainers(uintptr_t addr, int32_t maxResults,
 
         for (const auto& cfe : containers) {
             uintptr_t fieldAddr = obj + cfe.offset;
-            if (!OptionalGateOpen(fieldAddr, cfe.setFlagOffset)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
+            if (!AllFlagsSet(cfe.setFlags, fieldAddr)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
 
             if (cfe.kind == ContainerKind::Array) {
                 Macht::TArrayView arr;
@@ -3684,7 +3798,7 @@ static bool MatchAddrInStructContainers(
     for (const auto& cfe : containers) {
         if (cfe.stride <= 0) continue;
         uintptr_t fieldAddr = structBase + cfe.offset;
-        if (!OptionalGateOpen(fieldAddr, cfe.setFlagOffset)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
+        if (!AllFlagsSet(cfe.setFlags, fieldAddr)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
 
         uintptr_t bufData = 0;
         int32_t   capacity = 0;       // Max (array) / MaxCapacity (sparse)
@@ -3727,6 +3841,7 @@ static bool MatchAddrInStructContainers(
             hop.elementSize  = cfe.stride;
             hop.intraOffset  = intraInElem;
             hop.dataAddr     = bufData;
+            hop.count        = logicalCount;
             hop.mapValueSide = (cfe.kind == ContainerKind::Map) && (intraInElem >= cfe.valueOffset);
             hop.note         = note;
             chain.push_back(std::move(hop));
@@ -3769,6 +3884,7 @@ static bool MatchAddrInStructContainers(
                 hop.elementSize  = cfe.stride;
                 hop.intraOffset  = 0;   // intermediate hop — leaf intra lives on the deepest hop
                 hop.dataAddr     = bufData;
+                hop.count        = logicalCount;
                 hop.mapValueSide = sides[s].isValue;
                 hop.note         = (isSparse && !Macht::IsSparseIndexAllocated(sa, e)) ? "freed" : "";
                 chain.push_back(std::move(hop));
@@ -3853,6 +3969,8 @@ std::vector<ContainerMatch> FindInContainersDeep(uintptr_t addr, int32_t maxResu
             m.elementSize  = h0.elementSize;
             m.intraOffset  = h0.intraOffset;
             m.dataAddr     = h0.dataAddr;
+            m.count        = h0.count;
+            m.mapValueSide = h0.mapValueSide;
             m.note         = h0.note;
             for (size_t k = 1; k < chain.size(); ++k)
                 m.nestedChain.push_back(chain[k]);
@@ -3933,7 +4051,7 @@ struct DirectPointerEntry {
     int32_t     offset;
     std::string name;
     std::string typeName;     // "ObjectProperty" / "ClassProperty" / "InterfaceProperty"
-    int32_t     setFlagOffset = -1;   // TOptional bIsSet byte, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // bIsSet of the optional it is, and of each it is in, relative to offset
 };
 
 // FWeakObjectPtr-shaped single field: { int32 ObjectIndex, int32 Serial }
@@ -3945,33 +4063,30 @@ struct WeakLikePointerEntry {
     std::string name;
     std::string typeName;     // the holder's type: one IsWeakLikeProp accepts, a DelegateProperty, or the
                               // OptionalProperty that wraps a weak-like value
-    int32_t     setFlagOffset = -1;   // TOptional bIsSet byte, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // bIsSet of the optional it is, and of each it is in, relative to offset
     // Where the FWeakObjectPtr sits inside the field: the access-detector pad for a DelegateProperty on a UE 5.3+
     // checked build, 0 otherwise. `offset` stays the field's own, which is what a reference reports.
     int32_t     payloadOffset = 0;
 };
 
-// [A2-TOPTIONAL-INTRUSIVE] A trailing-flag TOptional keeps its old value bytes after Reset(): only
-// its bIsSet byte says whether they are live, so a reset optional's stale pointer is NOT a
-// reference. -1 = not an optional, or an intrusive one (whose null IS its unset state).
-static bool OptionalGateOpen(uintptr_t fieldAddr, int32_t setFlagOffset) {
-    if (setFlagOffset < 0) return true;
-    uint8_t isSet = 0;
-    return Macht::ReadSafe(fieldAddr + setFlagOffset, isSet) && isSet != 0;
-}
+// Is what the entry names there in the object or struct at `base`? [A2-TOPTIONAL-INTRUSIVE] A trailing-flag TOptional
+// keeps its old value bytes after Reset(): only its bIsSet byte says whether they are live, so a reset optional's
+// stale pointer is NOT a reference. An intrusive one has no such byte: its null IS its unset state.
+template <typename Entry>
+static bool IsHeld(const Entry& e, uintptr_t base) { return AllFlagsSet(e.setFlags, base + e.offset); }
 
 struct ObjectArrayEntry {
     int32_t     offset;
     std::string name;
     std::string innerType;    // "ObjectProperty" / "ClassProperty"
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
 // TArray<FScriptInterface>: 16-byte elements, UObject* at elem+0.
 struct InterfaceArrayEntry {
     int32_t     offset;
     std::string name;
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
 // TArray<FWeakObjectPtr>/<FSoftObjectPtr>/<FLazyObjectPtr>: variable
@@ -3985,7 +4100,7 @@ struct WeakLikeArrayEntry {
     // and the access-detector pad for TArray<FScriptDelegate> on a checked build — the one
     // inner type whose payload does not start at the element's own address.
     int32_t     elemWeakOffset = 0;
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
     // Where the TArray header sits inside the field: the access-detector pad for a multicast delegate on a UE 5.3+
     // checked build, 0 otherwise. `offset` stays the field's own, which is what a reference reports.
     int32_t     headerOffset = 0;
@@ -4003,7 +4118,7 @@ struct ObjectMapEntry {
     std::string keyTypeName;    // "ObjectProperty" / "ClassProperty" (for matched side)
     std::string valueTypeName;
     std::string innerLabel;     // "<keyType> → <valueType>" for UI
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
 // TSet with Object/Class element type.
@@ -4012,7 +4127,7 @@ struct ObjectSetEntry {
     std::string name;
     int32_t     elemStride;
     std::string elemTypeName;   // "ObjectProperty" / "ClassProperty"
-    int32_t     setFlagOffset = -1;   // [A2-TOPTIONAL-STRUCT-DESCENT] an enclosing struct optional's bIsSet, relative to offset; -1 = none
+    std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
 struct ClassReferenceMeta {
@@ -4029,6 +4144,10 @@ struct ClassReferenceMeta {
             && objectArrays.empty() && interfaceArrays.empty()
             && weakLikeArrays.empty() && objectMaps.empty()
             && objectSets.empty();
+    }
+    size_t size() const {
+        return directPointers.size() + weakLikePointers.size() + objectArrays.size() + interfaceArrays.size()
+            + weakLikeArrays.size() + objectMaps.size() + objectSets.size();
     }
 };
 
@@ -4052,59 +4171,55 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                                      const std::string& namePrefix,
                                      ClassReferenceMeta& out,
                                      int depth,
-                                     int32_t gateAbs = -1)   // [A2-TOPTIONAL-STRUCT-DESCENT] as CollectContainersRecursive
+                                     const std::vector<int32_t>& gates = {},   // [A2-TOPTIONAL-STRUCT-DESCENT] as CollectContainersRecursive
+                                     bool pastFirst = false)
 {
     constexpr int kMaxDepth = 3;
     if (depth > kMaxDepth) return;
 
     const ClassInfo& ci = Ubel::WalkClassEx(structAddr);
-    for (const auto& f : ci.Fields) {
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        const bool past = pastFirst || pl.Past();
+        if (past && out.size() >= static_cast<size_t>(Ubel::kMaxPastFirst)) continue;
         if (!f.Address) continue;
 
         std::string fullName = namePrefix.empty()
-            ? f.Name
-            : (namePrefix + "." + f.Name);
-        int32_t absOffset = baseOffset + f.Offset;
+            ? pl.Name()
+            : (namePrefix + "." + pl.Name());
+        int32_t absOffset = baseOffset + pl.offset;
         // [A2-TOPTIONAL-STRUCT-DESCENT] Inside a struct optional every entry carries its bIsSet, relative to the entry.
-        const int32_t underGate = (gateAbs >= 0) ? gateAbs - absOffset : -1;
+        std::vector<int32_t> underGates = gates;
+        for (int32_t& at : underGates) at -= absOffset;
 
         // --- Single pointer fields ---
         if (IsDirectObjectProp(f.TypeName) || f.TypeName == "InterfaceProperty") {
             // All three layouts hold a UObject* at field+0 (FScriptInterface
             // also has ifacePtr at +8, but we ignore that — only objPtr is
             // the resolvable reference).
-            out.directPointers.push_back({ absOffset, fullName, f.TypeName, underGate });
+            out.directPointers.push_back({ absOffset, fullName, f.TypeName, underGates });
         }
         else if (IsWeakLikeProp(f.TypeName)) {
-            out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGate });
+            out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGates });
         }
         // --- TOptional<T> wrapping a pointer-shaped T ---
         // [A2-TOPTIONAL-INTRUSIVE] The value sits at field+0 in both layouts, but "unset is
         // encoded as null/zero" holds only for the INTRUSIVE one (a non-nullable object). A
         // TRAILING-FLAG optional keeps its pointer after Reset(), so the entry carries its bIsSet
-        // offset and every scan checks it (OptionalGateOpen). A layout
+        // offset and every scan checks it (IsHeld). A layout
         // that fits neither, or an intrusive one with no null state (weak/soft/lazy, interface),
         // is not bucketed: a reference we cannot prove is live is not reported.
         else if (f.TypeName == "OptionalProperty"
               && (IsDirectObjectProp(f.innerType) || f.innerType == "InterfaceProperty"
                   || IsWeakLikeProp(f.innerType))) {
             const auto ol = Ubel::ResolveOptionalLayout(f.Address, f.Size, f.innerType);
-            int32_t gate = -1;
-            bool keep = false;
-            if (ol.layout == Ubel::OptionalLayout::TrailingFlag) {
-                gate = ol.innerSize;
-                // [A2-TOPTIONAL-STRUCT-DESCENT] Under a gated struct optional this would need TWO flags: refused.
-                keep = underGate < 0;
-            } else if (ol.layout == Ubel::OptionalLayout::Intrusive
-                       && (f.innerType == "ObjectProperty" || f.innerType == "ClassProperty")) {
-                gate = underGate;   // its own unset state is null; an enclosing optional's flag still applies
-                keep = true;
-            }
-            if (keep) {
+            const bool flagged = ol.layout == Ubel::OptionalLayout::TrailingFlag;
+            if (flagged) underGates.push_back(ol.innerSize);
+            if (flagged || (ol.layout == Ubel::OptionalLayout::Intrusive && IsDirectObjectProp(f.innerType))) {
                 if (IsWeakLikeProp(f.innerType))
-                    out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, gate });
+                    out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGates });
                 else
-                    out.directPointers.push_back({ absOffset, fullName, f.TypeName, gate });
+                    out.directPointers.push_back({ absOffset, fullName, f.TypeName, underGates });
             }
         }
         // --- DelegateProperty (single FScriptDelegate) ---
@@ -4122,7 +4237,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                 LOG_WARN("ClassReferenceMeta: %s — DelegateProperty ElementSize %d is neither %d nor %d; "
                          "reading at +0, so its binding may be MISSING from Find Refs",
                          fullName.c_str(), f.Size, base, DynOff::DelegatePaddedSize(base));
-            out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGate, pad < 0 ? 0 : pad });
+            out.weakLikePointers.push_back({ absOffset, fullName, f.TypeName, underGates, pad < 0 ? 0 : pad });
         }
         // --- MulticastInline / MulticastDelegate (single field) ---
         // FMulticastScriptDelegate := TArray<FScriptDelegate> at field+0.
@@ -4144,21 +4259,21 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                          "reading its list at +0, so bindings may be MISSING from Find Refs",
                          fullName.c_str(), f.Size, DynOff::DelegatePaddedSize(16));
             out.weakLikeArrays.push_back({ absOffset, fullName,
-                                            f.TypeName, stride, 0, underGate, pad < 0 ? 0 : pad });
+                                            f.TypeName, stride, 0, underGates, pad < 0 ? 0 : pad });
         }
         // --- Array of pointer-shaped types ---
         else if (f.TypeName == "ArrayProperty") {
             if (IsDirectObjectProp(f.innerType)) {
-                out.objectArrays.push_back({ absOffset, fullName, f.innerType, underGate });
+                out.objectArrays.push_back({ absOffset, fullName, f.innerType, underGates });
             }
             else if (f.innerType == "InterfaceProperty") {
-                out.interfaceArrays.push_back({ absOffset, fullName, underGate });
+                out.interfaceArrays.push_back({ absOffset, fullName, underGates });
             }
             else if (IsWeakLikeProp(f.innerType)) {
                 int32_t es = Ubel::GetArrayInnerElemSize(f.Address);
                 if (es > 0) {
                     out.weakLikeArrays.push_back({ absOffset, fullName,
-                                                    f.innerType, es, 0, underGate });
+                                                    f.innerType, es, 0, underGates });
                 }
             }
             else if (f.innerType == "DelegateProperty") {
@@ -4187,7 +4302,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                 // A recognised size IS the stride; base + pad is 28 with a 12-byte FName, where the
                 // element is 32 (Grimoire.h, DelegatePaddedSize).
                 out.weakLikeArrays.push_back({ absOffset, fullName, f.innerType,
-                                               (pad < 0) ? base : elemSize, elemPad, underGate });
+                                               (pad < 0) ? base : elemSize, elemPad, underGates });
             }
         }
         // --- Map with pointer-shaped key and/or value ---
@@ -4208,7 +4323,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                     e.keyTypeName   = f.keyType;
                     e.valueTypeName = f.valueType;
                     e.innerLabel    = f.keyType + " → " + f.valueType;
-                    e.setFlagOffset = underGate;
+                    e.setFlags      = underGates;
                     out.objectMaps.push_back(std::move(e));
                 }
             }
@@ -4219,7 +4334,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                 int32_t st = Ubel::GetSetElementStride(f.Address);
                 if (st > 0) {
                     out.objectSets.push_back({ absOffset, fullName,
-                                                st, f.elemType, underGate });
+                                                st, f.elemType, underGates });
                 }
             }
         }
@@ -4229,7 +4344,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
             if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
                 CollectRefMetaRecursive(innerStruct, absOffset, fullName,
-                                         out, depth + 1, gateAbs);
+                                         out, depth + 1, gates, past);
             }
         }
         else if (f.TypeName == "OptionalProperty"
@@ -4237,15 +4352,17 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
             // [A2-TOPTIONAL-STRUCT-DESCENT] The value lives at field+0, but the bIsSet byte DOES matter:
             // UE's MarkUnset destroys the value and clears the flag, and zeroes no bytes, so a reset
             // TOptional<FMyStruct{ AActor* Target }> still holds its Target -- reported as a live reference.
-            // Descend only into a TrailingFlag optional, carrying its flag to every entry below; Intrusive /
-            // Unknown, or an optional already under a gate (two flags), are refused.
+            // Descend only into a TrailingFlag optional, carrying its flag and those above it to every entry below;
+            // Intrusive / Unknown are refused.
             const auto ol = Ubel::ResolveOptionalLayout(f.Address, f.Size, "StructProperty");
             uintptr_t innerStruct = 0;
-            if (ol.layout == Ubel::OptionalLayout::TrailingFlag && gateAbs < 0 && ol.innerProp
+            if (ol.layout == Ubel::OptionalLayout::TrailingFlag && ol.innerProp
                 && Macht::ReadSafe(ol.innerProp + DynOff::FSTRUCTPROP_STRUCT, innerStruct)
                 && innerStruct) {
+                std::vector<int32_t> under = gates;
+                under.push_back(absOffset + ol.innerSize);
                 CollectRefMetaRecursive(innerStruct, absOffset, fullName,
-                                         out, depth + 1, absOffset + ol.innerSize);
+                                         out, depth + 1, under, past);
             }
         }
     }
@@ -4556,7 +4673,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- Direct ObjectProperty / ClassProperty / InterfaceProperty ---
         for (const auto& pfe : meta.directPointers) {
             uintptr_t ptr = 0;
-            if (!OptionalGateOpen(obj + pfe.offset, pfe.setFlagOffset)
+            if (!IsHeld(pfe, obj)
                 || !Macht::ReadSafe(obj + pfe.offset, ptr)) continue;
             if (ptr != target) continue;
 
@@ -4578,7 +4695,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
 
         // --- Weak/Soft/Lazy single fields (FWeakObjectPtr at field+0) ---
         for (const auto& wpe : meta.weakLikePointers) {
-            uintptr_t resolved = OptionalGateOpen(obj + wpe.offset, wpe.setFlagOffset)
+            uintptr_t resolved = IsHeld(wpe, obj)
                 ? ResolveWeakAt(obj + wpe.offset + wpe.payloadOffset) : 0;
             if (resolved != target) continue;
 
@@ -4601,7 +4718,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TArray<UObject*> / TArray<UClass*> (8-byte stride) ---
         for (const auto& oae : meta.objectArrays) {
             Macht::TArrayView arr;
-            if (!OptionalGateOpen(obj + oae.offset, oae.setFlagOffset) || !Macht::ReadTArray(obj + oae.offset, arr)) continue;
+            if (!IsHeld(oae, obj) || !Macht::ReadTArray(obj + oae.offset, arr)) continue;
             if (arr.Count <= 0 || !arr.Data) continue;
 
             // Bulk-read the TArray's data buffer once and scan in-memory.
@@ -4636,7 +4753,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TArray<FScriptInterface> (16-byte stride, ptr at elem+0) ---
         for (const auto& iae : meta.interfaceArrays) {
             Macht::TArrayView arr;
-            if (!OptionalGateOpen(obj + iae.offset, iae.setFlagOffset) || !Macht::ReadTArray(obj + iae.offset, arr)) continue;
+            if (!IsHeld(iae, obj) || !Macht::ReadTArray(obj + iae.offset, arr)) continue;
             if (arr.Count <= 0 || !arr.Data) continue;
 
             constexpr int32_t kElemBytes = 16;
@@ -4667,7 +4784,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TArray<FWeak/Soft/Lazy ObjectPtr> (FWeakObjectPtr at elem+0) ---
         for (const auto& wae : meta.weakLikeArrays) {
             Macht::TArrayView arr;
-            if (!OptionalGateOpen(obj + wae.offset, wae.setFlagOffset) || !Macht::ReadTArray(obj + wae.offset + wae.headerOffset, arr)) continue;
+            if (!IsHeld(wae, obj) || !Macht::ReadTArray(obj + wae.offset + wae.headerOffset, arr)) continue;
             if (arr.Count <= 0 || !arr.Data || wae.elemStride <= 0) continue;
 
             for (int32_t e = 0; e < arr.Count; ++e) {
@@ -4698,7 +4815,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TMap<UObject*, V> / TMap<K, UObject*> (allocated slots only) ---
         for (const auto& ome : meta.objectMaps) {
             Macht::TSparseArrayView sa;
-            if (!OptionalGateOpen(obj + ome.offset, ome.setFlagOffset) || !Macht::ReadTSparseArray(obj + ome.offset, sa)) continue;
+            if (!IsHeld(ome, obj) || !Macht::ReadTSparseArray(obj + ome.offset, sa)) continue;
             if (sa.MaxIndex <= 0 || !sa.Data || ome.pairStride <= 0) continue;
 
             for (int32_t e = 0; e < sa.MaxIndex; ++e) {
@@ -4749,7 +4866,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         // --- TSet<UObject*> (allocated slots only) ---
         for (const auto& ose : meta.objectSets) {
             Macht::TSparseArrayView sa;
-            if (!OptionalGateOpen(obj + ose.offset, ose.setFlagOffset) || !Macht::ReadTSparseArray(obj + ose.offset, sa)) continue;
+            if (!IsHeld(ose, obj) || !Macht::ReadTSparseArray(obj + ose.offset, sa)) continue;
             if (sa.MaxIndex <= 0 || !sa.Data || ose.elemStride <= 0) continue;
 
             for (int32_t e = 0; e < sa.MaxIndex; ++e) {
@@ -4786,6 +4903,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         scanned       += tr.scanned;
         classesPrimed += tr.classesPrimed;
     }
+    const bool capped = MergedScanCapHit(scan.perThread, &ThreadResult::matches, maxResults);
     matches = ConcatTruncate(scan.perThread, &ThreadResult::matches, maxResults);
 
     // Carry the parallel phase's deadline state into the serial sparse pass as a
@@ -4867,12 +4985,14 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
                     uintptr_t outerSlot = outerHdr.arrayData +
                         static_cast<uintptr_t>(oi) * kOuterStride;
                     uintptr_t ownerObj = 0;
-                    if (!Macht::ReadSafe(outerSlot, ownerObj) || !ownerObj) continue;
+                    // An entry that does not read is one whose bindings are missing, not one without any.
+                    if (!Macht::ReadSafe(outerSlot, ownerObj)) { ++sparseUnlocated; continue; }
+                    if (!ownerObj) continue;
                     if (ownerObj == target) continue;  // self-reference suppressed
 
                     uintptr_t innerMapAddr = outerSlot + kOuterValueOffset;
                     TMapHeader innerHdr{};
-                    if (!ReadTMapHeader(innerMapAddr, innerHdr)) continue;
+                    if (!ReadTMapHeader(innerMapAddr, innerHdr)) { ++sparseUnlocated; continue; }
                     if (!innerHdr.arrayData || innerHdr.arrayNum == 0) continue;
 
                     for (int32_t ii = 0; ii < innerHdr.arrayNum; ++ii) {
@@ -4880,15 +5000,13 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
                         uintptr_t innerSlot = innerHdr.arrayData +
                             static_cast<uintptr_t>(ii) * innerStride;
 
-                        int32_t funcComp = 0;
-                        if (!Macht::ReadSafe(innerSlot, funcComp)) continue;
-                        std::string fieldFName = Serie::GetString(funcComp);
+                        const std::string fieldFName = Ubel::ReadFNameAt(innerSlot, 0);
 
                         // TPair: FName at +0, TSharedPtr at +fnamePairSlot (the FName is
                         // PADDED up to the pair's 8-alignment -- the slot, not sizeof)
                         uintptr_t mcdAddr = 0;
-                        if (!Macht::ReadSafe(innerSlot + fnamePairSlot, mcdAddr) || !mcdAddr)
-                            continue;
+                        if (!Macht::ReadSafe(innerSlot + fnamePairSlot, mcdAddr)) { ++sparseUnlocated; continue; }
+                        if (!mcdAddr) continue;
 
                         // Same derivation as WalkSparseDelegateBindings -- the access-detector
                         // pad is a build property and there is no ElementSize on this path.
@@ -4961,6 +5079,9 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         stats->deadlineHit    = deadlineHit;
         stats->sparseUnlocated = sparseUnlocated;
         stats->sparseSkipped   = sparseSkipped;
+        // The sparse pass stops at the cap as well, and is not begun once the walk has filled it.
+        stats->capHit          = capped || static_cast<int>(matches.size()) >= maxResults;
+        stats->cap             = maxResults;
     }
     if (sparseSkipped && DynOff::bCompactSets.load(std::memory_order_relaxed))
         LOG_WARN("FindReferencesToUObject: this build uses compact sets -- the sparse-delegate storage was NOT read, "
@@ -5015,13 +5136,13 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- Direct ObjectProperty / ClassProperty / InterfaceProperty ---
     for (const auto& pfe : meta.directPointers) {
         uintptr_t ptr = 0;
-        if (!OptionalGateOpen(obj + pfe.offset, pfe.setFlagOffset)
+        if (!IsHeld(pfe, obj)
             || !Macht::ReadSafe(obj + pfe.offset, ptr) || !ptr) continue;
         if (emit(ptr, pfe.offset, pfe.name, pfe.typeName, kEmpty, -1, 0, 0, false)) return;
     }
     // --- Weak/Soft/Lazy single fields (FWeakObjectPtr at field+0) ---
     for (const auto& wpe : meta.weakLikePointers) {
-        uintptr_t r = OptionalGateOpen(obj + wpe.offset, wpe.setFlagOffset)
+        uintptr_t r = IsHeld(wpe, obj)
             ? ResolveWeakAt(obj + wpe.offset + wpe.payloadOffset) : 0;
         if (!r) continue;
         if (emit(r, wpe.offset, wpe.name, wpe.typeName, kEmpty, -1, 0, 0, true)) return;
@@ -5029,7 +5150,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TArray<UObject*> / TArray<UClass*> (8-byte stride) ---
     for (const auto& oae : meta.objectArrays) {
         Macht::TArrayView arr;
-        if (!OptionalGateOpen(obj + oae.offset, oae.setFlagOffset) || !Macht::ReadTArray(obj + oae.offset, arr) || arr.Count <= 0 || !arr.Data) continue;
+        if (!IsHeld(oae, obj) || !Macht::ReadTArray(obj + oae.offset, arr) || arr.Count <= 0 || !arr.Data) continue;
         std::vector<uintptr_t> buf(static_cast<size_t>(arr.Count), 0);
         if (!Macht::ReadBytesSafe(arr.Data, buf.data(), static_cast<size_t>(arr.Count) * 8)) continue;
         for (int32_t e = 0; e < arr.Count; ++e) {
@@ -5042,7 +5163,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TArray<FScriptInterface> (16-byte stride, ptr at elem+0) ---
     for (const auto& iae : meta.interfaceArrays) {
         Macht::TArrayView arr;
-        if (!OptionalGateOpen(obj + iae.offset, iae.setFlagOffset) || !Macht::ReadTArray(obj + iae.offset, arr) || arr.Count <= 0 || !arr.Data) continue;
+        if (!IsHeld(iae, obj) || !Macht::ReadTArray(obj + iae.offset, arr) || arr.Count <= 0 || !arr.Data) continue;
         for (int32_t e = 0; e < arr.Count; ++e) {
             uintptr_t ptr = 0;
             if (!Macht::ReadSafe(arr.Data + static_cast<int64_t>(e) * 16, ptr) || !ptr) continue;
@@ -5054,7 +5175,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TArray<FWeak/Soft/Lazy ObjectPtr> (FWeakObjectPtr at elem+0) ---
     for (const auto& wae : meta.weakLikeArrays) {
         Macht::TArrayView arr;
-        if (!OptionalGateOpen(obj + wae.offset, wae.setFlagOffset) || !Macht::ReadTArray(obj + wae.offset + wae.headerOffset, arr) || arr.Count <= 0 || !arr.Data || wae.elemStride <= 0) continue;
+        if (!IsHeld(wae, obj) || !Macht::ReadTArray(obj + wae.offset + wae.headerOffset, arr) || arr.Count <= 0 || !arr.Data || wae.elemStride <= 0) continue;
         for (int32_t e = 0; e < arr.Count; ++e) {
             uintptr_t r = ResolveWeakAt(arr.Data + static_cast<int64_t>(e) * wae.elemStride
                                         + wae.elemWeakOffset);
@@ -5065,7 +5186,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TMap<UObject*, V> / TMap<K, UObject*> (allocated slots only) ---
     for (const auto& ome : meta.objectMaps) {
         Macht::TSparseArrayView sa;
-        if (!OptionalGateOpen(obj + ome.offset, ome.setFlagOffset) || !Macht::ReadTSparseArray(obj + ome.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ome.pairStride <= 0) continue;
+        if (!IsHeld(ome, obj) || !Macht::ReadTSparseArray(obj + ome.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ome.pairStride <= 0) continue;
         for (int32_t e = 0; e < sa.MaxIndex; ++e) {
             if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
             uintptr_t pair = sa.Data + static_cast<int64_t>(e) * ome.pairStride;
@@ -5084,7 +5205,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     // --- TSet<UObject*> (allocated slots only) ---
     for (const auto& ose : meta.objectSets) {
         Macht::TSparseArrayView sa;
-        if (!OptionalGateOpen(obj + ose.offset, ose.setFlagOffset) || !Macht::ReadTSparseArray(obj + ose.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ose.elemStride <= 0) continue;
+        if (!IsHeld(ose, obj) || !Macht::ReadTSparseArray(obj + ose.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ose.elemStride <= 0) continue;
         for (int32_t e = 0; e < sa.MaxIndex; ++e) {
             if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
             uintptr_t ptr = 0;
@@ -5109,7 +5230,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
     //     container element cap; the BFS deadline / visited cap bound the rest. ---
     constexpr int32_t kDeepElemCap = 256;
     for (const auto& cfe : GetClassContainers(cls)) {
-        if (cfe.stride <= 0 || !OptionalGateOpen(obj + cfe.offset, cfe.setFlagOffset)) continue;
+        if (cfe.stride <= 0 || !AllFlagsSet(cfe.setFlags, obj + cfe.offset)) continue;
 
         // The struct sides we can descend into for pointers, with the byte offset
         // of that side within the element/pair (0 for array/set element & map key;
@@ -5152,7 +5273,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
                 // Direct Object/Class/Interface pointers in the element struct.
                 for (const auto& pfe : emeta.directPointers) {
                     uintptr_t ptr = 0;
-                    if (!OptionalGateOpen(structBase + pfe.offset, pfe.setFlagOffset)
+                    if (!IsHeld(pfe, structBase)
                         || !Macht::ReadSafe(structBase + pfe.offset, ptr) || !ptr) continue;
                     if (emit(ptr, cfe.offset, cfe.name + sides[s].suffix,
                              fieldType, kStructProp, e, cfe.stride, sides[s].within + pfe.offset, false))
@@ -5160,7 +5281,7 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
                 }
                 // Weak/soft/lazy single pointers in the element struct.
                 for (const auto& wpe : emeta.weakLikePointers) {
-                    uintptr_t r = OptionalGateOpen(structBase + wpe.offset, wpe.setFlagOffset)
+                    uintptr_t r = IsHeld(wpe, structBase)
                         ? ResolveWeakAt(structBase + wpe.offset + wpe.payloadOffset) : 0;
                     if (!r) continue;
                     if (emit(r, cfe.offset, cfe.name + sides[s].suffix,
@@ -5811,6 +5932,12 @@ static void CollectSchemaLeaves(
 // Reset implicitly per SearchProperties call (keyed by a thread-local
 // epoch would be over-engineering; the cost is one map per call).
 
+// The class above `classAddr`, by name; "" for a root.
+static std::string SuperNameOf(uintptr_t classAddr) {
+    uintptr_t super = 0;
+    return Macht::ReadSafe(classAddr + DynOff::USTRUCT_SUPER, super) && super ? Ubel::GetName(super) : std::string();
+}
+
 PropertySearchResult SearchProperties(
     const std::string& query,
     const std::vector<std::string>& typeFilter,
@@ -5949,7 +6076,7 @@ PropertySearchResult SearchProperties(
                 // This class inherits a field we've already emitted.
                 // Bump the inheritedByCount on the existing match.
                 auto& existing = result.results[dedupIt->second];
-                existing.inheritedByCount++;
+                if (obj != definingAddr) existing.inheritedByCount++;
                 // Update preview-source if THIS subclass is more derived
                 // (bigger PropertiesSize) than the previous best -- bias
                 // toward leaf classes that actually have live instances.
@@ -5986,11 +6113,7 @@ PropertySearchResult SearchProperties(
             match.className   = definingName;
             match.classAddr   = definingAddr;
             match.classPath   = definingPath;
-            // SuperName is the defining class's super (if we can read it
-            // cheaply). For non-iterated defining-classes we'd need to
-            // read it via DynOff::USTRUCT_SUPER -> name; skipped,
-            // since it's not load-bearing for the dedup.
-            match.superName   = (definingAddr == obj) ? ci.SuperName : "";
+            match.superName   = SuperNameOf(definingAddr);
             match.propName    = field.Name;
             match.propType    = field.TypeName;
             match.propOffset  = field.Offset;
@@ -6001,7 +6124,7 @@ PropertySearchResult SearchProperties(
             match.definingClassName = definingName;
             match.definingClassAddr = definingAddr;
             match.definingClassPath = definingPath;
-            match.inheritedByCount  = 0;  // bumps as we encounter inheritors below
+            match.inheritedByCount  = definingAddr == obj ? 0 : 1;  // [INHERIT-COUNT-GAME-ONLY-2026-12-23]
             // Preview metadata (read from any class -- the defining
             // class CDO would be most "canonical" but the iterated
             // class's preview is still valid since the field is
@@ -6041,9 +6164,9 @@ PropertySearchResult SearchProperties(
                 if (static_cast<int>(result.results.size()) >= maxResults) break;
 
                 // Match keyword against the LEAF name (last path segment) —
-                // same "property named X" semantics as the shallow search.
-                if (lowerQuery.empty()
-                    || ToLower(lf.leafName).find(lowerQuery) == std::string::npos)
+                // same "property named X" semantics as the shallow search, an
+                // empty keyword (a search by type alone) matching every name.
+                if (ToLower(lf.leafName).find(lowerQuery) == std::string::npos)
                     continue;
                 if (!typeSet.empty()
                     && typeSet.find(ToLower(lf.leafType)) == typeSet.end())
@@ -6071,7 +6194,7 @@ PropertySearchResult SearchProperties(
                 DedupKey dk{ definingAddr, lf.path, lf.rootFieldOffset };
                 auto dedupIt = dedupIndex.find(dk);
                 if (dedupIt != dedupIndex.end()) {
-                    result.results[dedupIt->second].inheritedByCount++;
+                    if (obj != definingAddr) result.results[dedupIt->second].inheritedByCount++;
                     continue;
                 }
 
@@ -6088,7 +6211,7 @@ PropertySearchResult SearchProperties(
                 match.className   = definingName;
                 match.classAddr   = definingAddr;
                 match.classPath   = definingPath;
-                match.superName   = "";
+                match.superName   = SuperNameOf(definingAddr);
                 match.propName    = lf.path;        // synthetic dotted path
                 match.propType    = lf.leafType;
                 match.propOffset  = lf.leafOffset;  // informational only (see isNested)
@@ -6096,7 +6219,7 @@ PropertySearchResult SearchProperties(
                 match.definingClassName = definingName;
                 match.definingClassAddr = definingAddr;
                 match.definingClassPath = definingPath;
-                match.inheritedByCount  = 0;
+                match.inheritedByCount  = definingAddr == obj ? 0 : 1;
                 match.fieldAddr      = lf.leafFieldAddr;  // leaf FProperty* (xref key)
                 match.boolFieldMask  = lf.boolMask;
                 match.isNested       = true;
@@ -6461,7 +6584,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
                 auto dedupIt = s.dedup.find(dk);
                 if (dedupIt != s.dedup.end()) {
                     auto& existing = s.result.results[dedupIt->second];
-                    existing.inheritedByCount++;
+                    if (obj != definingAddr) existing.inheritedByCount++;
                     if (ci.PropertiesSize > existing.previewPropertiesSize) {
                         existing.previewClassAddr      = obj;
                         existing.previewPropertiesSize = ci.PropertiesSize;
@@ -6484,7 +6607,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
                 match.className   = definingName;
                 match.classAddr   = definingAddr;
                 match.classPath   = definingPath;
-                match.superName   = (definingAddr == obj) ? ci.SuperName : "";
+                match.superName   = SuperNameOf(definingAddr);
                 match.propName    = field.Name;
                 match.propType    = field.TypeName;
                 match.propOffset  = field.Offset;
@@ -6494,7 +6617,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
                 match.definingClassName = definingName;
                 match.definingClassAddr = definingAddr;
                 match.definingClassPath = definingPath;
-                match.inheritedByCount  = 0;
+                match.inheritedByCount  = definingAddr == obj ? 0 : 1;
                 match.fieldAddr      = field.Address;
                 match.propertyFlags  = field.PropertyFlags;
                 match.boolFieldMask  = field.boolFieldMask;
@@ -6538,7 +6661,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
     for (const auto& r : out) totalMatches += static_cast<int>(r.results.size());
     Sein::Info("PIPE:search", "SearchPropertiesBatch: %d queries -> %d total matches from %d classes (scanned %d objects)",
                  static_cast<int>(queries.size()), totalMatches,
-                 scannedClasses, count);
+                 scannedClasses, walked);
     return out;
 }
 
@@ -6619,7 +6742,7 @@ static int GetSuperClassBonus(const std::string& superName) {
     std::string lower = superName;
     for (auto& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
-    // Checked in priority order (most specific first)
+    // The most specific first: "actorcomponent" holds "actor".
     if (lower.find("character") != std::string::npos || lower.find("pawn") != std::string::npos) return 20;
     if (lower.find("playercontroller") != std::string::npos ||
         lower.find("aicontroller")     != std::string::npos ||
@@ -6628,9 +6751,9 @@ static int GetSuperClassBonus(const std::string& superName) {
         lower.find("gamestate")   != std::string::npos ||
         lower.find("gamemode")    != std::string::npos) return 15;
     if (lower.find("gameinstance") != std::string::npos) return 10;
-    if (lower.find("actor") != std::string::npos) return 10;
     if (lower.find("actorcomponent") != std::string::npos ||
         lower.find("scenecomponent") != std::string::npos) return 8;
+    if (lower.find("actor") != std::string::npos) return 10;
     if (lower.find("widget") != std::string::npos || lower.find("userwidget") != std::string::npos) return 5;
     if (lower.find("animinstance") != std::string::npos) return 5;
     if (lower.find("dataasset") != std::string::npos) return 5;
@@ -6728,11 +6851,8 @@ ClassListResult ListClasses(bool gameOnly, int maxResults) {
         result.results.push_back(std::move(entry));
     }
 
-    // A full page means the walk collected the cap and there were more classes to
-    // collect — same contract (and the same one-index-of-slack ambiguity) as
-    // SearchByName / SearchProperties. `totalClasses` carries the real count, so a
-    // truncated result reports "shown of total" honestly.
-    result.truncated = static_cast<int>(result.results.size()) >= maxResults;
+    // The walk counts every class, so a list that holds them all is known to be whole, at the cap or not.
+    result.truncated = result.totalClasses > static_cast<int>(result.results.size());
 
     // Sort by heuristic score descending, then alphabetically for ties
     std::sort(result.results.begin(), result.results.end(),
@@ -7028,6 +7148,20 @@ static bool IsWriteContext(const uint8_t* buf, int32_t p) {
     return false;
 }
 
+// Does the property pointer at byte offset p only say what follows is about, rather than access it?
+//   EX_Let(0x0F)                   [0x0F][ptr][varOp][ptr]: the destination's property, then the destination
+//   EX_Context(0x19/0x1A/0x12)     [...][skip offset 4B][ptr][varOp][ptr]: the result's property, then the field
+// The skip offset's last byte reads as EX_LocalVariable, so the opcode before p does not tell a context's pointer
+// from an access. What follows does: one property is not both a local and a member, while `x + x` repeats the opcode.
+static bool IsPropertyMetadata(const uint8_t* buf, int32_t num, int32_t p) {
+    if (p < 1) return false;
+    if (buf[p - 1] == 0x0F) return true;
+    if (p + 8 + 1 + 8 > num) return false;
+    const uint8_t next = buf[p + 8];
+    if (next != 0x00 && next != 0x01 && next != 0x02 && next != 0x48 && next != 0x6C) return false;
+    return next != buf[p - 1] && memcmp(buf + p, buf + p + 9, 8) == 0;
+}
+
 // --- FindPropertyXrefs: Kismet bytecode static cross-reference (Path 1) ---
 //
 // Walk GObjects; for every UFunction, read UStruct::Script and byte-scan the
@@ -7109,12 +7243,17 @@ PropertyXrefResult FindPropertyXrefs(uintptr_t propAddr, bool gameOnly,
 
             offs.clear();
             int32_t writeCount = 0;
+            int32_t metadataAt = -1;
             for (int32_t p = 0; p + 8 <= scriptNum; ++p) {
-                if (memcmp(buf.data() + p, needle, 8) == 0) {
-                    offs.push_back(p);
-                    if (IsWriteContext(buf.data(), p)) writeCount++;
+                if (memcmp(buf.data() + p, needle, 8) != 0) continue;
+                if (IsPropertyMetadata(buf.data(), scriptNum, p)) {
+                    if (metadataAt < 0) metadataAt = p;
+                    continue;
                 }
+                offs.push_back(p);
+                if (IsWriteContext(buf.data(), p)) writeCount++;
             }
+            if (offs.empty() && metadataAt >= 0) offs.push_back(metadataAt);  // named, by an access of no known form
             if (offs.empty()) continue;
             uint8_t precByte = (offs[0] > 0) ? buf[offs[0] - 1] : 0xFF;  // classify first hit
 
@@ -7691,6 +7830,7 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr) {
         uintptr_t cand = 0;
         memcpy(&cand, &buf[p + 1], sizeof(cand));
         if (!LooksLikeHeapPtr(cand)) continue;
+        if (IsPropertyMetadata(buf.data(), scriptNum, p + 1)) continue;
 
         std::string name, type;
         if (!Ubel::ResolvePropertyNameType(cand, name, type)) continue;
@@ -7816,10 +7956,8 @@ SparseDelegateResult WalkSparseDelegateBindings(uintptr_t ownerObj,
     for (int32_t i = 0; i < innerHdr.arrayNum; ++i) {
         if (!TMapBitSet(innerHdr.bitArrayBase, i)) continue;
         uintptr_t slot = innerHdr.arrayData + static_cast<uintptr_t>(i) * innerStride;
-        int32_t comp = 0;
-        if (!Macht::ReadSafe(slot, comp)) continue;
-        std::string keyStr = Serie::GetString(comp);
-        if (keyStr == fieldName) {
+        // [NAME-NUMBER-DROPPED-2026-12-23] With its number: the field's own name, which this is compared to, has it.
+        if (Ubel::ReadFNameAt(slot, 0) == fieldName) {
             sharedPtrAddr = slot + sharedPtrOffset;
             break;
         }
@@ -7866,8 +8004,13 @@ SparseDelegateResult WalkSparseDelegateBindings(uintptr_t ownerObj,
     for (int32_t i = 0; invData && i < readMax; ++i) {
         uintptr_t elemAddr = invData + static_cast<uintptr_t>(i) * scriptDelegateSize;
         SparseDelegateBinding b{};
-        Macht::ReadSafe(elemAddr,     b.objectIndex);
-        Macht::ReadSafe(elemAddr + 4, b.serialNumber);
+        // [SPARSE-COUNT-IS-THE-LIMIT-2026-12-23] An entry that did not read is one that exists, not one bound to nothing.
+        const bool okIdx = Macht::ReadSafe(elemAddr, b.objectIndex);
+        b.read = Macht::ReadSafe(elemAddr + 4, b.serialNumber) && okIdx;
+        if (!b.read) {
+            result.bindings.push_back(std::move(b));
+            continue;
+        }
 
         b.targetObj = Ubel::ResolveWeakObjectPtr(b.objectIndex, b.serialNumber);
         if (b.targetObj) {
@@ -7877,9 +8020,7 @@ SparseDelegateResult WalkSparseDelegateBindings(uintptr_t ownerObj,
         }
 
         // FName at +8 (FWeakObjectPtr is always 8 bytes regardless of FName size)
-        int32_t funcComp = 0;
-        Macht::ReadSafe(elemAddr + 8, funcComp);
-        b.functionName = Serie::GetString(funcComp);
+        b.functionName = Ubel::ReadFNameAt(elemAddr, 8);
 
         result.bindings.push_back(std::move(b));
     }
@@ -7916,6 +8057,16 @@ static bool ContainerInnerAccepted(
 // CaptureSnapshotChunk) is reused by the Value Search / Group Scan pre-filter so
 // all three surfaces apply the SAME engine/system skip + gameplay guardrail.
 static bool IsSnapshotNoiseClass(uintptr_t cls, const std::string& classPath);
+
+// The text of the string value of property type `typeName` at `addr`. False when it cannot be read, which is not the
+// same as an empty one.
+static bool ReadScanString(const std::string& typeName, uintptr_t addr, std::string& out) {
+    if (Ubel::StringPropertyWidth(typeName)) out = Ubel::ReadStringPropertyAt(typeName, addr, 0);   // [VND9-04] its width
+    else if (typeName == "NameProperty")     out = Ubel::ReadFNameAt(addr, 0);
+    else if (typeName == "TextProperty")     out = Ubel::ReadFTextStringAt(addr, 0);
+    else return false;
+    return !out.empty() || Ubel::StringValueReadable(typeName, addr);
+}
 
 ValueScanResult ScanForValue(
     Radar::DataType dt,
@@ -8043,6 +8194,10 @@ ValueScanResult ScanForValue(
         // [A2-TOPTIONAL-VALUESCAN] ...or, for an INTRUSIVE optional (no flag byte), the wrapped type's unset sentinel,
         // tested on the value bytes before they are read as a value. None = no sentinel gate.
         Ubel::OptionalUnsetSentinel optionalSentinel = Ubel::OptionalUnsetSentinel::None;
+        // The bIsSet bytes of the struct optionals the field (or its container) is a member of, from the object, and
+        // those of the optionals a StructArrayInner value is a member of below its element, from the value.
+        std::vector<int32_t> objectFlags;
+        std::vector<int32_t> valueFlags;
         std::string   elemTypeName;       // Inner/elem/key/value type name (e.g. "IntProperty")
         // Vector scans only: the REFLECTED width of the value this ScanField
         // reads — 12 (3xfloat) or 24 (3xdouble LWC). Sourced from the property
@@ -8087,12 +8242,16 @@ ValueScanResult ScanForValue(
         // Native-C: the unmanaged byte ranges of this class (complement of
         // reflected coverage within [winStart, winEnd)). Computed once per class
         // (layout is build-stable) and reused by every instance. Empty unless the
-        // native scan is enabled. winTruncated = PropertiesSize exceeded the 64KB
-        // sanity cap so members past winEnd weren't scanned.
+        // native scan is enabled.
         std::vector<Ubel::Interval> nativeHoles;
         int32_t                 nativeWinStart = 0;
         int32_t                 nativeWinEnd   = 0;
-        bool                    nativeTruncated = false;
+
+        bool                    searched       = false;   // an object of it was, and the class is counted
+
+        // [SCAN-NO-FIELD-CLASS-SKIPPED-2026-12-23] Is there anything of this class to search? A value deeper in a
+        // container, and one no property names, stand for no field of the index.
+        bool HasAnything() const { return !fields.empty() || needsDeepWalk || !nativeHoles.empty(); }
     };
     // DefKey caches FindDefiningClass results per (classAddr, fieldOffset)
     // so a hot scan over many instances of the same class doesn't re-walk
@@ -8142,7 +8301,7 @@ ValueScanResult ScanForValue(
         std::vector<Radar::FieldDescriptor>  descriptors;  // thread-local pool
         std::vector<Radar::InstanceRecord>   instances;    // thread-local pool
         int32_t                                  scannedObjects = 0;
-        std::unordered_set<uintptr_t>            classesWithFields;
+        std::unordered_set<uintptr_t>            classesSearched;
     };
 
     auto scan = ParallelGObjectsScan<ThreadResult>(count,
@@ -8185,6 +8344,14 @@ ValueScanResult ScanForValue(
     // allocations and intentionally NOT followed — the by-address deep scan
     // (FindInContainersDeep) covers those. Direct-struct nesting inside the
     // element IS followed (depth-capped).
+    bool fieldCapHit = false;
+    // A fixed array longer than the places looked at. Not fieldCapHit: that one also tells the deep pass that this index
+    // misses elements it can reach, and the deep pass stops at the same place.
+    bool longArray = false;
+    // [FIXED-ARRAY-PAST-FIRST-2026-12-23] The places past a fixed array's first value are counted apart, against a limit
+    // of their own: a long array must not take the room of the fields after it.
+    constexpr size_t kMaxPastFirst = static_cast<size_t>(Ubel::kMaxPastFirst);
+    size_t pastCount = 0;
     auto collectStructArrayInner = [&](auto& self,
                                        uintptr_t innerStructAddr,
                                        int32_t   arrayFieldOffset,
@@ -8192,37 +8359,42 @@ ValueScanResult ScanForValue(
                                        int32_t   elemRelOffset,
                                        const std::string& namePrefix,
                                        std::vector<ScanField>& out,
-                                       int depth) -> void {
+                                       int depth, bool pastFirst,
+                                       const std::vector<int32_t>& flags) -> void {   // from the element
         constexpr int kMaxStructDepth = 4;   // direct-struct nesting inside the element
         if (depth > kMaxStructDepth || !innerStructAddr) return;
         const ClassInfo& ci = Ubel::WalkClassEx(innerStructAddr);
-        for (const auto& f : ci.Fields) {
-            bool accepted = false;
-            for (const auto& t : acceptedTypes) {
-                if (f.TypeName == t) { accepted = true; break; }
-            }
+        for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+            const FieldInfo& f = *pl.field;
+            const bool past = pastFirst || pl.Past();
+            if (past && pastCount >= kMaxPastFirst) { fieldCapHit = true; continue; }
+            if (pl.count > Ubel::kMaxFixedPlaces) longArray = true;
+            const HeldValue h = HeldBy(f);
+            std::vector<int32_t> under = flags;
+            if (h.flag >= 0) under.push_back(elemRelOffset + pl.offset + h.flag);
+            const bool accepted = ContainerInnerAccepted(*h.type, *h.structName, acceptedTypes, acceptedStructNames)
+                && (acceptedStructNames.empty() || Radar::IsSupportedVectorWidth(h.size));
             if (accepted) {
                 ScanField sf;
                 sf.offset           = arrayFieldOffset;        // TArray header within the object
-                sf.size             = f.Size;
-                sf.name             = namePrefix + "." + f.Name;
-                sf.typeName         = f.TypeName;
-                sf.boolFieldMask    = f.boolFieldMask;
+                sf.size             = h.size;
+                sf.name             = namePrefix + "." + pl.Name();
+                sf.typeName         = *h.type;
+                sf.boolFieldMask    = h.boolMask;
                 sf.container        = ScanContainer::StructArrayInner;
                 sf.elemStride       = elemStride;
-                sf.structInnerOffset = elemRelOffset + f.Offset;
-                sf.elemTypeName     = f.TypeName;              // descriptor type + multiResolve
+                sf.structInnerOffset = elemRelOffset + pl.offset;
+                sf.elemTypeName     = *h.type;                 // descriptor type + multiResolve
+                sf.vectorWidth      = acceptedStructNames.empty() ? 0 : h.size;
+                for (const int32_t at : under) sf.valueFlags.push_back(at - sf.structInnerOffset);
                 out.push_back(std::move(sf));
+                if (past) ++pastCount;
                 continue;
             }
             // Direct sub-struct: recurse, accumulating the element-relative offset.
-            if (f.TypeName == "StructProperty" && f.Address) {
-                uintptr_t nested = 0;
-                if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
-                    self(self, nested, arrayFieldOffset, elemStride,
-                         elemRelOffset + f.Offset, namePrefix + "." + f.Name, out, depth + 1);
-                }
-            }
+            if (h.structAddr)
+                self(self, h.structAddr, arrayFieldOffset, elemStride,
+                     elemRelOffset + pl.offset, namePrefix + "." + pl.Name(), out, depth + 1, past, under);
         }
     };
 
@@ -8240,17 +8412,17 @@ ValueScanResult ScanForValue(
     //     Mirrors kMaxSchemaLeavesPerClass, which its sibling pairs with the same
     //     path-scoped guard for exactly this reason.
     constexpr size_t kMaxScanFieldsPerClass = 4000;
-    bool fieldCapHit = false;
     auto expandFields = [&](auto& self,
                             uintptr_t structAddr,
                             int32_t   baseOffset,
                             const std::string& namePrefix,
                             std::vector<ScanField>& out,
                             std::unordered_set<uintptr_t>& visited,
-                            int depth) -> void {
+                            int depth, bool pastFirst,
+                            const std::vector<int32_t>& flags) -> void {   // from the object
         constexpr int kMaxDepth = 4;
         if (depth > kMaxDepth) return;
-        if (out.size() >= kMaxScanFieldsPerClass) { fieldCapHit = true; return; }
+        if (!pastFirst && out.size() - pastCount >= kMaxScanFieldsPerClass) { fieldCapHit = true; return; }
         // Cycle guard along the CURRENT path only — RAII so every early return
         // below unwinds it. A plain insert-without-erase would also refuse a struct
         // met again on an unrelated branch (no cycle), dropping its fields.
@@ -8263,8 +8435,7 @@ ValueScanResult ScanForValue(
         // the WalkClassEx pass). The extra metadata reads we don't use
         // are cheap relative to the GObjects walk itself.
         const ClassInfo& ci = Ubel::WalkClassEx(structAddr);
-        for (const auto& f : ci.Fields) {
-            if (out.size() >= kMaxScanFieldsPerClass) { fieldCapHit = true; break; }
+        const auto emitPlace = [&](const Ubel::FieldPlace& pl, const FieldInfo& f, bool past) {
             // Leaf-type match: emit a ScanField at the cumulative offset.
             bool accepted = false;
             for (const auto& t : acceptedTypes) {
@@ -8293,14 +8464,14 @@ ValueScanResult ScanForValue(
 
             if (accepted) {
                 ScanField sf;
-                sf.offset        = baseOffset + f.Offset;
+                sf.offset        = baseOffset + pl.offset;
                 sf.size          = f.Size;
-                sf.name          = namePrefix.empty() ? f.Name : (namePrefix + "." + f.Name);
+                sf.name          = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
                 sf.typeName      = f.TypeName;
                 sf.boolFieldMask = f.boolFieldMask;
                 sf.vectorWidth   = vecWidth;
                 out.push_back(std::move(sf));
-                continue;
+                return;
             }
 
             // TArray<T> container scan. When the inner
@@ -8346,10 +8517,10 @@ ValueScanResult ScanForValue(
                     // can't iterate safely.
                     if (stride > 0) {
                         ScanField sf;
-                        sf.offset        = baseOffset + f.Offset;
+                        sf.offset        = baseOffset + pl.offset;
                         sf.size          = f.Size;
                         sf.name          = namePrefix.empty()
-                            ? f.Name : (namePrefix + "." + f.Name);
+                            ? pl.Name() : (namePrefix + "." + pl.Name());
                         sf.typeName      = "ArrayProperty";
                         sf.boolFieldMask = 0xFF;
                         sf.container     = ScanContainer::Array;
@@ -8357,26 +8528,25 @@ ValueScanResult ScanForValue(
                         sf.elemTypeName  = f.innerType;
                         sf.vectorWidth   = arrVecWidth;
                         out.push_back(std::move(sf));
-                        continue;
+                        return;
                     }
                 }
 
                 // TArray<FStruct>: descend into the element struct's leaf fields
                 // so a value inside an element (SaveSlotList[1].GP) is found by
-                // value. Non-vector scans only (vectors want whole-struct matches,
-                // handled by the inner-name check above).
-                if (acceptedStructNames.empty() && f.innerType == "StructProperty") {
+                // value. An array of the vectors a scan is for was taken above.
+                if (f.innerType == "StructProperty") {
                     uintptr_t innerStruct = Ubel::GetContainerInnerStructAddr(f.Address);
                     int32_t   stride      = Ubel::GetArrayInnerElemSize(f.Address);
                     if (innerStruct && stride > 0) {
                         std::string arrName = namePrefix.empty()
-                            ? f.Name : (namePrefix + "." + f.Name);
+                            ? pl.Name() : (namePrefix + "." + pl.Name());
                         // "[]" placeholder marks where the element index goes at
                         // display time → "SaveSlotList[3].GP" (FieldDisplayName).
                         collectStructArrayInner(collectStructArrayInner, innerStruct,
-                                                baseOffset + f.Offset, stride,
-                                                /*elemRelOffset*/ 0, arrName + "[]", out, /*depth*/ 0);
-                        continue;
+                                                baseOffset + pl.offset, stride,
+                                                /*elemRelOffset*/ 0, arrName + "[]", out, /*depth*/ 0, past, {});
+                        return;
                     }
                 }
             }
@@ -8412,14 +8582,14 @@ ValueScanResult ScanForValue(
                     // includes the trailing bIsSet byte plus padding.
                     int32_t optVecWidth = 0;
                     if (!acceptedStructNames.empty()) {
-                        if (!Radar::IsSupportedVectorWidth(innerSize)) continue;  // refuse
+                        if (!Radar::IsSupportedVectorWidth(innerSize)) return;  // refuse
                         optVecWidth = innerSize;
                     }
                     ScanField sf;
-                    sf.offset        = baseOffset + f.Offset;   // value at field+0
+                    sf.offset        = baseOffset + pl.offset;   // value at field+0
                     sf.size          = f.Size;
                     sf.name          = namePrefix.empty()
-                        ? f.Name : (namePrefix + "." + f.Name);
+                        ? pl.Name() : (namePrefix + "." + pl.Name());
                     sf.typeName      = f.innerType;             // read as the inner leaf type
                     sf.boolFieldMask = 0xFF;                    // optionals never bitfield-pack
                     // [A2-TOPTIONAL-VALUESCAN] The optional's RESOLVED layout, not "bigger than T means a trailing
@@ -8430,12 +8600,12 @@ ValueScanResult ScanForValue(
                     int32_t gateOffset = -1;
                     Ubel::OptionalUnsetSentinel gateSentinel = Ubel::OptionalUnsetSentinel::None;
                     if (!Ubel::V1cOptionalGate(ol.layout, f.innerType, ol.innerSize, gateOffset, gateSentinel))
-                        continue;
+                        return;
                     sf.optionalFlagOffset = gateOffset;
                     sf.optionalSentinel   = gateSentinel;
                     sf.vectorWidth   = optVecWidth;
                     out.push_back(std::move(sf));
-                    continue;
+                    return;
                 }
             }
 
@@ -8461,10 +8631,10 @@ ValueScanResult ScanForValue(
                 }
                 if (stride > 0) {
                     ScanField sf;
-                    sf.offset        = baseOffset + f.Offset;
+                    sf.offset        = baseOffset + pl.offset;
                     sf.size          = f.Size;
                     sf.name          = namePrefix.empty()
-                        ? f.Name : (namePrefix + "." + f.Name);
+                        ? pl.Name() : (namePrefix + "." + pl.Name());
                     sf.typeName      = "SetProperty";
                     sf.boolFieldMask = 0xFF;
                     sf.container     = ScanContainer::Set;
@@ -8474,7 +8644,7 @@ ValueScanResult ScanForValue(
                     out.push_back(std::move(sf));
                     // fall through is unnecessary; a SetProperty is never
                     // also a leaf/array/struct, so continue.
-                    continue;
+                    return;
                 }
             }
 
@@ -8495,14 +8665,14 @@ ValueScanResult ScanForValue(
                     Ubel::MapPairLayout layout;
                     if (Ubel::GetMapPairLayout(f.Address, layout) && layout.pairStride > 0) {
                         const std::string base = namePrefix.empty()
-                            ? f.Name : (namePrefix + "." + f.Name);
+                            ? pl.Name() : (namePrefix + "." + pl.Name());
                         // A TMap half's vector width is that half's own size
                         // from the pair layout — the pair stride spans both
                         // halves plus the sparse-array bookkeeping.
                         const bool vecScan = !acceptedStructNames.empty();
                         if (keyOk && (!vecScan || Radar::IsSupportedVectorWidth(layout.keySize))) {
                             ScanField sf;
-                            sf.offset        = baseOffset + f.Offset;
+                            sf.offset        = baseOffset + pl.offset;
                             sf.size          = f.Size;
                             sf.name          = base + ".Key";
                             sf.typeName      = "MapProperty";
@@ -8516,7 +8686,7 @@ ValueScanResult ScanForValue(
                         }
                         if (valOk && (!vecScan || Radar::IsSupportedVectorWidth(layout.valueSize))) {
                             ScanField sf;
-                            sf.offset        = baseOffset + f.Offset;
+                            sf.offset        = baseOffset + pl.offset;
                             sf.size          = f.Size;
                             sf.name          = base + ".Value";
                             sf.typeName      = "MapProperty";
@@ -8528,7 +8698,7 @@ ValueScanResult ScanForValue(
                             sf.vectorWidth   = vecScan ? layout.valueSize : 0;
                             out.push_back(std::move(sf));
                         }
-                        continue;
+                        return;
                     }
                 }
             }
@@ -8536,26 +8706,35 @@ ValueScanResult ScanForValue(
             // StructProperty: resolve the inner UScriptStruct via
             // FStructProperty::Struct (FField + FSTRUCTPROP_STRUCT) and
             // recurse with the cumulative offset + dotted name prefix.
-            // TOptional<T> whose value directly matches the DataType
-            // (TOptional<int>/<float>/<FVector>/<FString>) is scanned via the
-            // dedicated OptionalProperty branch above; drilling INTO an
-            // optional's wrapped struct for nested leaves is intentionally not
-            // recursed here.
+            // A TOptional<T> whose value directly matches the DataType
+            // (TOptional<int>/<float>/<FVector>/<FString>) was taken by the
+            // OptionalProperty branch above. The struct any other one wraps is
+            // gone into as a plain one is, with its bIsSet put to every field below.
             //
-            // For vector data types, skip recursion -- we only want
-            // leaves whose own type IS the vector struct, not nested
-            // structs that happen to contain a vector. This matches the
-            // CE-style cheat workflow (find an FVector at a known
-            // location, not all FVectors-anywhere-inside).
-            if (acceptedStructNames.empty()
-                && f.TypeName == "StructProperty" && f.Address) {
-                uintptr_t nested = 0;
-                if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
-                    std::string childPrefix = namePrefix.empty()
-                        ? f.Name : (namePrefix + "." + f.Name);
-                    self(self, nested, baseOffset + f.Offset, childPrefix, out, visited, depth + 1);
-                }
+            // A vector scan goes in as well: a struct that is a vector was taken above, and one that holds a vector
+            // (ReplicatedMovement.Location) has it as a member. [VECTOR-IN-STRUCT-NOT-SCANNED-2026-12-23]
+            const HeldValue h = HeldBy(f);
+            if (h.structAddr) {
+                std::vector<int32_t> under = flags;
+                if (h.flag >= 0) under.push_back(baseOffset + pl.offset + h.flag);
+                std::string childPrefix = namePrefix.empty()
+                    ? pl.Name() : (namePrefix + "." + pl.Name());
+                self(self, h.structAddr, baseOffset + pl.offset, childPrefix, out, visited, depth + 1, past, under);
             }
+        };
+        for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+            const bool past = pastFirst || pl.Past();
+            if (past ? pastCount >= kMaxPastFirst : out.size() - pastCount >= kMaxScanFieldsPerClass) {
+                fieldCapHit = true;
+                if (past) continue;
+                break;
+            }
+            if (pl.count > Ubel::kMaxFixedPlaces) longArray = true;
+            const size_t had = out.size(), hadPast = pastCount;
+            emitPlace(pl, *pl.field, past);
+            if (past) pastCount = hadPast + (out.size() - had);   // those a struct below counted are among them
+            // One a struct below emitted has its own already, these among them.
+            for (size_t i = had; i < out.size(); ++i) if (out[i].objectFlags.empty()) out[i].objectFlags = flags;
         }
     };
 
@@ -8581,8 +8760,10 @@ ValueScanResult ScanForValue(
 
         std::unordered_set<uintptr_t> visited;
         fieldCapHit = false;
+        longArray = false;
+        pastCount = 0;
         expandFields(expandFields, classAddr, /*baseOffset=*/0,
-                     /*namePrefix=*/"", sci.fields, visited, /*depth=*/0);
+                     /*namePrefix=*/"", sci.fields, visited, /*depth=*/0, /*pastFirst=*/false, {});
         // Never truncate silently. A missing leaf is indistinguishable from a
         // value that is not there -- the scan simply reports no match.
         sci.fieldCapHit = fieldCapHit;
@@ -8590,6 +8771,10 @@ ValueScanResult ScanForValue(
             LOG_WARN("ScanForValue: class '%s' hit the %zu scan-field cap — "
                      "deeper struct leaves were NOT indexed for this scan",
                      sci.className.c_str(), kMaxScanFieldsPerClass);
+        }
+        if (longArray) {
+            LOG_WARN("ScanForValue: class '%s' has a fixed array of more than %d values — those after them were NOT "
+                     "indexed for this scan", sci.className.c_str(), Ubel::kMaxFixedPlaces);
         }
 
         // Precompute the per-object batch-read span over DIRECT fixed-width
@@ -8608,6 +8793,7 @@ ValueScanResult ScanForValue(
                 int32_t end = f.offset + kLeaf;
                 if (f.optionalFlagOffset >= 0)
                     end = std::max(end, f.offset + f.optionalFlagOffset + 1);
+                for (const int32_t at : f.objectFlags) end = std::max(end, at + 1);
                 if (first) { lo = f.offset; hi = end; first = false; }
                 else { if (f.offset < lo) lo = f.offset; if (end > hi) hi = end; }
                 ++n;
@@ -8633,25 +8819,13 @@ ValueScanResult ScanForValue(
         // a container the heuristic doesn't flag is still reached.
         if (deep && !GetClassContainers(classAddr).empty()) sci.needsDeepWalk = true;
 
-        // Native-C: precompute this class's unmanaged holes once. Window =
-        // [UObject header end, PropertiesSize) — PropertiesSize is the exact end
-        // of the reflected region, so every native member lives below it. Sanity-
-        // clamp huge/garbage PropertiesSize (packed / non-standard engines):
-        // > 64KB -> clamp + flag truncated; <= header -> conservative 1KB window.
+        // Native-C: this class's unmanaged holes, once. The window ends where the reflected region does.
         if (nativeEligible) {
             const int32_t headerEnd = DynOff::UOBJECT_OUTER + 8;   // 0x28 / 0x30 (CPN)
-            constexpr int32_t kSanity   = 0x10000;   // 64KB corruption guard
-            constexpr int32_t kFallback = 0x400;     // 1KB when PropertiesSize unusable
-            int32_t propsSize = ci.PropertiesSize;
-            int32_t winEnd;
-            if (propsSize > headerEnd && propsSize <= kSanity) {
-                winEnd = propsSize;
-            } else if (propsSize > kSanity) {
-                winEnd = kSanity;
-                sci.nativeTruncated = true;
-            } else {
-                winEnd = headerEnd + kFallback;
-            }
+            const int32_t winEnd = NativeWindowEnd(ci, headerEnd);
+            if (ci.PropertiesSize > winEnd)
+                LOG_INFO("ScanForValue: class '%s' is 0x%X bytes; its native bytes past 0x%X are not searched",
+                         sci.className.c_str(), static_cast<unsigned>(ci.PropertiesSize), static_cast<unsigned>(winEnd));
             sci.nativeWinStart = headerEnd;
             sci.nativeWinEnd   = winEnd;
             sci.nativeHoles    = Ubel::ComputeClassHoles(ci, headerEnd, winEnd);
@@ -8761,13 +8935,15 @@ ValueScanResult ScanForValue(
         if (IsClassLikeMeta(metaName)) continue;
 
         ScanClassInfo* sci = buildClassIndex(cls);
-        if (!sci || sci->fields.empty()) continue;
+        if (!sci || !sci->HasAnything()) continue;
         if (gameOnly && !sci->gameClass) continue;
         // Pre-filter (opt-in): skip pure engine/system classes at the source so
         // their instances never enter the candidate set. noiseClass is false unless
         // preFilterNoise was on (guarded in buildClassIndex), and the guardrail
         // inside IsSnapshotNoiseClass keeps player Pawn / components / AttributeSets.
         if (sci->noiseClass) continue;
+        // Counted here and not at the end of the walk, which a limit or a cancelled scan leaves early.
+        if (!sci->searched) { sci->searched = true; tr.classesSearched.insert(cls); }
 
         // Per-object batch body read (default on via `batchRead`).
         // Read the object's fixed-width-leaf span ONCE into the reused thread-
@@ -8866,6 +9042,8 @@ ValueScanResult ScanForValue(
             // it re-reads by absolute address, and a reset optional's bytes are still its old value.
             d.optionalFlagOffset = sf.optionalFlagOffset;
             d.optionalSentinel   = static_cast<int8_t>(sf.optionalSentinel);
+            for (const int32_t at : sf.objectFlags) d.objectFlags.push_back({ at });
+            d.valueFlags         = sf.valueFlags;
 
             DefKey dk{ cls, sf.offset };
             auto dit = definingNameCache.find(dk);
@@ -8918,6 +9096,12 @@ ValueScanResult ScanForValue(
             tr.candidates.push_back(std::move(cand));
         };
 
+        // One bool of a packed byte: its own bit as 0 or 1. A mask of 0 or 0xFF is a bool with the byte to itself.
+        // [SCAN-BOOL-BIT-IN-ELEMENT-2026-12-23]
+        auto boolBit = [&](uint8_t* bytes, uint8_t mask) {
+            if (dt == Radar::DataType::Bool && mask != 0 && mask != 0xFF) bytes[0] = (bytes[0] & mask) != 0 ? 1 : 0;
+        };
+
         // Shared per-element scan for the container paths (Array / Set /
         // Map key|value): read the value at elemAddr, test the predicate,
         // and emit a candidate (elementIndex = the container slot index) on
@@ -8931,13 +9115,7 @@ ValueScanResult ScanForValue(
             uint8_t     readBuf[Radar::VECTOR_CANON_BYTES] = {};
             std::string readStr;
             if (isString) {
-                if (dt == Radar::DataType::FString) {
-                    readStr = Ubel::ReadStringPropertyAt(sf.elemTypeName, elemAddr, 0);   // [VND9-04] its width
-                } else if (dt == Radar::DataType::FName) {
-                    readStr = Ubel::ReadFNameAt(elemAddr, 0);
-                } else {
-                    readStr = Ubel::ReadFTextStringAt(elemAddr, 0);
-                }
+                if (!ReadScanString(sf.elemTypeName, elemAddr, readStr)) return;
                 if (!Radar::CompareStringPredicate(st, readStr, targetString, caseSensitive)) return;
                 emitCandidate(elemAddr, ensureDescriptor(sf), elemIndex, containerNum, nullptr, 0, &readStr);
             } else if (isVector) {
@@ -8964,10 +9142,9 @@ ValueScanResult ScanForValue(
                 if (!Radar::ComparePredicate(elemDt, st, readBuf, mtgt, mtgt2, roundMode)) return;
                 emitCandidate(elemAddr, ensureDescriptor(sf), elemIndex, containerNum, readBuf, sz, nullptr);
             } else {
-                // Container elements never share a bitfield byte (TArray /
-                // TSet<bool> + TMap<bool,...> store bool unpacked), so the
-                // boolFieldMask = 0xFF path applies.
+                // An element that IS a bool has its byte to itself (mask 0xFF); a bool member of a struct element may share one.
                 if (!Macht::ReadBytesSafe(elemAddr, readBuf, dtSize)) return;
+                boolBit(readBuf, sf.boolFieldMask);
                 if (!Radar::ComparePredicate(dt, st, readBuf, targetBytes, target2Bytes, roundMode)) return;
                 emitCandidate(elemAddr, ensureDescriptor(sf), elemIndex, containerNum, readBuf, dtSize, nullptr);
             }
@@ -8977,12 +9154,14 @@ ValueScanResult ScanForValue(
         // recursive WalkContainerLeaves at container depth >= 2 (the static
         // StructArrayInner path covers depth 1; the TArray<leaf> branch covers
         // top-level leaf-containers), build a per-path descriptor and emit a
-        // candidate if the value matches. Vectors are skipped (the walker emits
-        // scalar leaves, not whole vector structs).
+        // candidate if the value matches. A vector is a leaf of its own there (WalkLeafLimits::wholeStructs).
         auto ensureDeepDescriptor = [&](const std::string& displayName,
                                         const std::string& fieldType,
-                                        uint8_t boolMask) -> uint32_t {
-            std::string key = sci->className; key += '\x01'; key += displayName;
+                                        const ContainerLeaf& lf, int32_t vectorWidth = 0) -> uint32_t {
+            const std::vector<Radar::FlagPath> above = lf.flags && lf.flags->above ? *lf.flags->above : std::vector<Radar::FlagPath>{};
+            const std::vector<int32_t> below = lf.flags ? FlagsFrom(lf.flags->below, lf.leafAddr) : std::vector<int32_t>{};
+            std::string key = sci->className; key += '\x01'; key += displayName; key += '\x01'; key += fieldType;
+            key += '|'; key += std::to_string(lf.boolMask); key += '|'; key += std::to_string(vectorWidth); key += FlagKey(above, below);
             auto it = deepDescriptors.find(key);
             if (it != deepDescriptors.end()) return it->second;
             Radar::FieldDescriptor d;
@@ -8991,11 +9170,14 @@ ValueScanResult ScanForValue(
             d.fieldName         = displayName;   // fully-substituted path, no "[]" placeholder
             d.fieldType         = fieldType;
             d.fieldOffset       = 0;             // deep leaf: object-relative offset not meaningful
-            d.boolFieldMask     = boolMask;      // NOT 0xFF: a packed bool shares its byte
+            d.boolFieldMask     = lf.boolMask;      // NOT 0xFF: a packed bool shares its byte
                                                  // with up to 7 siblings, so a hardcoded
                                                  // whole-byte mask compares all of them.
                                                  // Struct-sided Set/Map leaves reach
                                                  // this too.
+            d.vectorWidth       = vectorWidth;
+            d.objectFlags       = above;
+            d.valueFlags        = below;
             uint32_t idx = static_cast<uint32_t>(tr.descriptors.size());
             tr.descriptors.push_back(std::move(d));
             deepDescriptors.emplace(std::move(key), idx);
@@ -9018,7 +9200,8 @@ ValueScanResult ScanForValue(
             // through to emitting rather than trusting coverage it may not have.
             if (!sci->fieldCapHit
                 && DeepLeafCoveredByStaticScanIndex(lf.depth, lf.kind, lf.leafName.empty())) return;
-            if (isVector) return;       // walker yields scalar leaves, not vector structs
+            // A vector scan is for the whole structs alone, each read at its own width.
+            if (isVector && (lf.leafType != "StructProperty" || !Radar::IsSupportedVectorWidth(lf.leafSize))) return;
 
             bool typeOk = false;
             for (const auto& t : acceptedTypes) if (lf.leafType == t) { typeOk = true; break; }
@@ -9027,15 +9210,21 @@ ValueScanResult ScanForValue(
             disp += '['; disp += std::to_string(lf.elemIndex); disp += ']';
             if (!lf.leafName.empty()) { disp += '.'; disp += lf.leafName; }
 
-            uint8_t readBuf[16] = {};
-            if (isString) {
+            uint8_t readBuf[Radar::VECTOR_CANON_BYTES] = {};
+            if (isVector) {
+                double cur[3];
+                if (!Macht::ReadBytesSafe(lf.leafAddr, readBuf, static_cast<size_t>(lf.leafSize))) return;
+                if (!Radar::DecodeVectorBytes(readBuf, lf.leafSize, cur)) return;
+                if (!Radar::CompareVectorPredicate(st, cur, targetVec, targetVec2Ptr, roundMode)) return;
+                uint8_t canon[Radar::VECTOR_CANON_BYTES];
+                Radar::StoreVectorCanonical(cur, canon);
+                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf, lf.leafSize), -1, /*containerNum=*/-1, canon, sizeof(canon), nullptr);
+            } else if (isString) {
                 if (!typeOk) return;
                 std::string readStr;
-                if (dt == Radar::DataType::FString)      readStr = Ubel::ReadStringPropertyAt(lf.leafType, lf.leafAddr, 0);
-                else if (dt == Radar::DataType::FName)    readStr = Ubel::ReadFNameAt(lf.leafAddr, 0);
-                else                                          readStr = Ubel::ReadFTextStringAt(lf.leafAddr, 0);
+                if (!ReadScanString(lf.leafType, lf.leafAddr, readStr)) return;
                 if (!Radar::CompareStringPredicate(st, readStr, targetString, caseSensitive)) return;
-                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask), -1, /*containerNum=*/-1, nullptr, 0, &readStr);
+                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf), -1, /*containerNum=*/-1, nullptr, 0, &readStr);
             } else if (isMulti) {
                 Radar::DataType mdt = dt;
                 const Radar::NumericTargetSet::Entry* mtgt = nullptr; const uint8_t* mtgt2 = nullptr;
@@ -9043,17 +9232,24 @@ ValueScanResult ScanForValue(
                 size_t sz = Radar::SizeOf(mdt);
                 if (!Macht::ReadBytesSafe(lf.leafAddr, readBuf, sz)) return;
                 if (!Radar::ComparePredicate(mdt, st, readBuf, mtgt, mtgt2, roundMode)) return;
-                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask), -1, /*containerNum=*/-1, readBuf, sz, nullptr);
+                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf), -1, /*containerNum=*/-1, readBuf, sz, nullptr);
             } else {
                 if (!typeOk) return;
                 if (!Macht::ReadBytesSafe(lf.leafAddr, readBuf, dtSize)) return;
+                boolBit(readBuf, lf.boolMask);
                 if (!Radar::ComparePredicate(dt, st, readBuf, targetBytes, target2Bytes, roundMode)) return;
-                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask), -1, /*containerNum=*/-1, readBuf, dtSize, nullptr);
+                emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf), -1, /*containerNum=*/-1, readBuf, dtSize, nullptr);
             }
         };
 
         for (auto& sf : sci->fields) {
             if (static_cast<int32_t>(tr.candidates.size()) >= maxResults) break;
+            bool there = true;   // every optional it is in is set
+            for (const int32_t at : sf.objectFlags) {
+                uint8_t isSet = 0;
+                if (!readBody(at, &isSet, 1) || isSet == 0) { there = false; break; }
+            }
+            if (!there) continue;
 
             // TArray<T> path. Read the TArray header (Data,
             // Num, Max), defensively validate, then iterate elements
@@ -9144,10 +9340,10 @@ ValueScanResult ScanForValue(
                             return;
                         }
                     }
-                    scanElement(sf,
-                        arrayDataPtr + static_cast<uintptr_t>(idx) * sf.elemStride
-                                     + static_cast<uintptr_t>(sf.structInnerOffset),
-                        idx, /*containerNum=*/arrayNum);
+                    const uintptr_t valueAt = arrayDataPtr + static_cast<uintptr_t>(idx) * sf.elemStride
+                                                           + static_cast<uintptr_t>(sf.structInnerOffset);
+                    if (!AllFlagsSet(sf.valueFlags, valueAt)) continue;
+                    scanElement(sf, valueAt, idx, /*containerNum=*/arrayNum);
                 }
                 continue;
             }
@@ -9225,16 +9421,8 @@ ValueScanResult ScanForValue(
             std::string readStr;
 
             if (isString) {
-                // FString / FName / FText -- resolve to UTF-8 via Ubel
-                // helpers. Empty resolution returns "" and we still test
-                // it (target may be "" for Exact-empty searches).
-                if (dt == Radar::DataType::FString) {
-                    readStr = Ubel::ReadStringPropertyAt(sf.typeName, obj, sf.offset);   // [VND9-04] its width
-                } else if (dt == Radar::DataType::FName) {
-                    readStr = Ubel::ReadFNameAt(obj, sf.offset);
-                } else {
-                    readStr = Ubel::ReadFTextStringAt(obj, sf.offset);
-                }
+                // An empty string is tested too: the target may be "" (an Exact search for empty).
+                if (!ReadScanString(sf.typeName, obj + sf.offset, readStr)) continue;
                 if (!Radar::CompareStringPredicate(st, readStr, targetString, caseSensitive)) continue;
                 emitCandidate(valueAddr, ensureDescriptor(sf), -1, /*containerNum=*/-1, nullptr, 0, &readStr);
                 continue;
@@ -9276,10 +9464,7 @@ ValueScanResult ScanForValue(
             // (0/1), not the raw shared byte, so Changed /
             // Unchanged refines compare on a stable value even
             // when sibling bits flip.
-            if (dt == Radar::DataType::Bool
-                && sf.boolFieldMask != 0 && sf.boolFieldMask != 0xFF) {
-                readBuf[0] = ((readBuf[0] & sf.boolFieldMask) != 0) ? 1 : 0;
-            }
+            boolBit(readBuf, sf.boolFieldMask);
 
             if (!Radar::ComparePredicate(dt, st, readBuf, targetBytes, target2Bytes, roundMode)) continue;
             emitCandidate(valueAddr, ensureDescriptor(sf), -1, /*containerNum=*/-1, readBuf, dtSize, nullptr);
@@ -9300,6 +9485,7 @@ ValueScanResult ScanForValue(
             // scan budget. The 15s wall-clock deadline below remains the global
             // backstop across all objects.
             dlim.maxTotalElems = kDeepWalkMaxTotalElems;
+            if (isVector) dlim.wholeStructs = &acceptedStructNames;
             int64_t deepVisited = 0;
             dlim.aborted  = [&] {
                 if (deadlineHit.load(std::memory_order_relaxed)) return true;
@@ -9413,10 +9599,13 @@ ValueScanResult ScanForValue(
             // object emit cap below, so the descriptor pool stays small. The only
             // difference vs ensureDeepDescriptor is isNativeC=true + guessedType.
             auto ensureDeepRawDescriptor =
-                [&](const std::string& path, int32_t elemIdx, int32_t off,
+                [&](const ContainerCacheEntry& cfe, int32_t elemIdx, int32_t off,
                     Radar::DataType width) -> uint32_t {
+                const std::string& path = cfe.name;
                 const char* canon = Radar::PropertyTypeNameOf(width);
-                std::string key = path; key += '\x03';
+                std::vector<Radar::FlagPath> above;
+                for (const int32_t at : cfe.setFlags) above.push_back({ static_cast<int64_t>(cfe.offset) + at });
+                std::string key = sci->className; key += '\x03'; key += path; key += FlagKey(above, {}); key += '\x03';
                 key += std::to_string(elemIdx); key += '\x03';
                 key += std::to_string(off);     key += '\x03'; key += canon;
                 auto it = deepRawDescriptors.find(key);
@@ -9432,6 +9621,7 @@ ValueScanResult ScanForValue(
                 d.boolFieldMask = 0xFF;
                 d.isNativeC     = true;
                 d.guessedType   = Radar::NameOf(width);
+                d.objectFlags   = std::move(above);
                 uint32_t idx = static_cast<uint32_t>(tr.descriptors.size());
                 tr.descriptors.push_back(std::move(d));
                 deepRawDescriptors.emplace(std::move(key), idx);
@@ -9467,24 +9657,24 @@ ValueScanResult ScanForValue(
 
                 // Read the container header (mirror WalkContainerLeaves' guards).
                 uintptr_t fieldAddr = obj + cfe.offset;
-                if (!OptionalGateOpen(fieldAddr, cfe.setFlagOffset)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
-                uintptr_t bufData = 0; int32_t capacity = 0;
+                if (!AllFlagsSet(cfe.setFlags, fieldAddr)) continue;   // [A2-TOPTIONAL-STRUCT-DESCENT]
+                uintptr_t bufData = 0; int32_t slots = 0;
                 Macht::TSparseArrayView sa{};
                 const bool isSparse = (cfe.kind != ContainerKind::Array);
                 if (cfe.kind == ContainerKind::Array) {
                     Macht::TArrayView arr;
                     if (!Macht::ReadTArray(fieldAddr, arr)) continue;
                     if (arr.Count <= 0 || !arr.Data || arr.Max <= 0 || arr.Max > Grimoire::SANITY_MAX_CONTAINER_CAPACITY) continue;
-                    bufData = arr.Data; capacity = arr.Count;
+                    bufData = arr.Data; slots = arr.Count;
                 } else {
                     if (!Macht::ReadTSparseArray(fieldAddr, sa)) continue;
                     if (sa.MaxCapacity <= 0 || !sa.Data || sa.MaxCapacity > Grimoire::SANITY_MAX_CONTAINER_CAPACITY) continue;
-                    bufData = sa.Data; capacity = sa.MaxCapacity;
+                    bufData = sa.Data; slots = sa.MaxIndex;
                 }
-                if (capacity <= 0) continue;
+                if (slots <= 0) continue;
 
                 elemBuf.resize(static_cast<size_t>(structSize));
-                const int32_t probe = capacity < kMaxDeepRawElems ? capacity : kMaxDeepRawElems;
+                const int32_t probe = slots < kMaxDeepRawElems ? slots : kMaxDeepRawElems;
                 for (int32_t e = 0; e < probe; ++e) {
                     if (deepRawEmitted >= kMaxDeepRawEmit) break;
                     if (static_cast<int32_t>(tr.candidates.size()) >= maxResults) break;
@@ -9517,7 +9707,7 @@ ValueScanResult ScanForValue(
                                     }
                                     if (!Radar::ComparePredicate(me.dt, st, p, &me, mtgt2, roundMode)) continue;
                                     emitCandidate(elemBase + off,
-                                                  ensureDeepRawDescriptor(cfe.name, e, off, me.dt),
+                                                  ensureDeepRawDescriptor(cfe, e, off, me.dt),
                                                   -1, /*containerNum=*/-1, p, msz, nullptr);
                                     if (++deepRawEmitted >= kMaxDeepRawEmit) break;
                                 }
@@ -9525,7 +9715,7 @@ ValueScanResult ScanForValue(
                                 if (off + static_cast<int32_t>(dtSize) > hole.end) break;
                                 if (!Radar::ComparePredicate(dt, st, p, targetBytes, target2Bytes, roundMode)) continue;
                                 emitCandidate(elemBase + off,
-                                              ensureDeepRawDescriptor(cfe.name, e, off, dt),
+                                              ensureDeepRawDescriptor(cfe, e, off, dt),
                                               -1, /*containerNum=*/-1, p, dtSize, nullptr);
                                 ++deepRawEmitted;
                             }
@@ -9535,20 +9725,13 @@ ValueScanResult ScanForValue(
             }
         }
     }
-
-        // Tally classes that contributed at least one matching field so the
-        // merge can report a deduplicated global class count.
-        for (const auto& kv : classCache) {
-            if (!kv.second.fields.empty()) tr.classesWithFields.insert(kv.first);
-        }
     }, /*maxThreads=*/ parallel ? 0 : 1);  // ParallelGObjectsScan (1 = serial when toggle off)
 
-    // Fold per-thread stats.
-    std::unordered_set<uintptr_t> classesWithFields;
+    // Fold per-thread stats: each class once, however many threads met it.
+    std::unordered_set<uintptr_t> classesSearched;
     for (auto& tr : scan.perThread) {
         result.stats.scannedObjects += tr.scannedObjects;
-        classesWithFields.insert(tr.classesWithFields.begin(),
-                                 tr.classesWithFields.end());
+        classesSearched.insert(tr.classesSearched.begin(), tr.classesSearched.end());
     }
 
     // Merge per-thread candidate + descriptor + instance pools in ascending
@@ -9574,7 +9757,7 @@ ValueScanResult ScanForValue(
             result.candidates.push_back(std::move(c));
         }
     }
-    result.stats.scannedClasses = static_cast<int32_t>(classesWithFields.size());
+    result.stats.scannedClasses = static_cast<int32_t>(classesSearched.size());
     result.stats.deadlineHit    = scan.incomplete();
     // Reflect a maxResults cap hit too (mirrors the group scan): the candidate
     // set — and the class histogram built from it — is then a lower bound, so the
@@ -9587,11 +9770,11 @@ ValueScanResult ScanForValue(
                     std::chrono::steady_clock::now() - t0).count();
     result.stats.durationMs = static_cast<int64_t>(dtms);
 
-    LOG_INFO("Radar: First Scan complete -- %d candidates in %lld ms (%d objects, %d classes with matching fields, %d thread(s)%s)",
+    LOG_INFO("Radar: First Scan complete -- %d candidates in %lld ms (%d objects, %d classes searched, %d thread(s)%s)",
              static_cast<int>(result.candidates.size()),
              static_cast<long long>(dtms),
              result.stats.scannedObjects,
-             static_cast<int>(classesWithFields.size()), scan.nthreads,
+             static_cast<int>(classesSearched.size()), scan.nthreads,
              result.stats.deadlineHit ? ", DEADLINE HIT" : "");
     return result;
 }
@@ -9685,6 +9868,9 @@ ValueScanStats RefineCandidates(
         // the shared descriptor pool the candidate indexes into.
         const Radar::FieldDescriptor& desc = descriptors[c.descriptorIdx];
 
+        // Before the container is read: one an optional let go keeps its old header.
+        if (!AllFlagsSet(desc.objectFlags, instances[c.instanceIdx].instanceAddr)) continue;
+
         // Re-anchor BEFORE any read of c.addr — every branch below reads it, and a
         // container element's stored address can be stale in a way that still reads
         // cleanly (see Radar::RefineContainerAnchor). `Unknown` (deep / group /
@@ -9728,6 +9914,7 @@ ValueScanStats RefineCandidates(
         // an Unchanged (or Exact-the-stale-value) refine would keep a reset optional forever. Every non-optional
         // candidate has -1 / 0 here and falls straight through; that gate emits only Direct anchors, so c.addr IS the
         // value address, and a group session leaves these at their defaults.
+        if (!AllFlagsSet(desc.valueFlags, c.addr)) continue;
         if (desc.optionalFlagOffset >= 0) {
             uint8_t isSet = 0;
             if (!Macht::ReadSafe(c.addr + static_cast<uintptr_t>(desc.optionalFlagOffset), isSet)
@@ -9790,23 +9977,11 @@ ValueScanStats RefineCandidates(
             //
             // Array reallocation caveat: if the underlying TArray
             // resized between scans, c.addr is stale and the read may
-            // fail or return garbage. Macht's SEH-wrapped reads turn
-            // bad accesses into safe failures (continue), so we drop
-            // the candidate quietly; the user can First-Scan again
-            // to refresh.
+            // fail or return garbage. A value that cannot be read is
+            // dropped quietly, never taken as "" (a Changed scan would
+            // keep it); the user can First-Scan again to refresh.
             std::string cur;
-            if (Ubel::StringPropertyWidth(desc.fieldType)) {
-                cur = Ubel::ReadStringPropertyAt(desc.fieldType, c.addr, 0);   // [VND9-04] its width
-            } else if (desc.fieldType == "NameProperty") {
-                cur = Ubel::ReadFNameAt(c.addr, 0);
-            } else if (desc.fieldType == "TextProperty") {
-                cur = Ubel::ReadFTextStringAt(c.addr, 0);
-            } else {
-                // Shouldn't happen for a string-typed session, but be
-                // defensive: a candidate with the wrong fieldType
-                // can't be re-read, so drop it.
-                continue;
-            }
+            if (!ReadScanString(desc.fieldType, c.addr, cur)) continue;
 
             const std::string& cmpTarget = usePrev ? c.prevStr : targetString;
             if (!Radar::CompareStringPredicate(st, cur, cmpTarget, caseSensitive)) continue;
@@ -9934,16 +10109,17 @@ std::string RenderInnerKey(const FieldInfo& kf, uintptr_t elemAddr) {
 // "SaveSlotList[1].MsTuneData.MsTunes[0].WeaponTuneList[0].Tunes") so SPC/Diff,
 // which key on array_field + elem_index, get deep support with no schema change.
 // Leaf-container elements (TArray<int> etc.) are captured too (leaf name "").
-void CaptureStructArrays(uintptr_t obj, uintptr_t cls,
+// Returns false when the walk stopped at its budget, so `out` lacks elements that exist.
+bool CaptureStructArrays(uintptr_t obj, uintptr_t cls,
                          Radar::DataType numericScope, int32_t arrayCap,
                          std::vector<Aura::SnapshotArray>& out,
                          Aura::NumericFamily family = Aura::NumericFamily::Any,
                          bool captureTopLevelScalarArrays = false) {
-    if (!obj || !cls) return;
+    if (!obj || !cls) return true;
     if (arrayCap <= 0) arrayCap = 256;
 
     const auto& members = Radar::MultiNumericMembers(numericScope);
-    if (members.empty()) return;   // not a meta scope -> capture nothing
+    if (members.empty()) return true;   // not a meta scope -> capture nothing
 
     // Regroup the flat leaf stream back into SnapshotArray{field, elements[]}.
     std::unordered_map<std::string, size_t> arrPos;    // arrayPath -> out[] index
@@ -9963,9 +10139,10 @@ void CaptureStructArrays(uintptr_t obj, uintptr_t cls,
     lim.maxTotalElems = kDeepWalkMaxTotalElems;
     const auto t0 = std::chrono::steady_clock::now();
     constexpr auto kPerObjBackstop = std::chrono::milliseconds(750);
-    lim.aborted  = [t0] {
-        return Tot::Requested()
-            || (std::chrono::steady_clock::now() - t0) > kPerObjBackstop;
+    bool outOfTime = false;
+    lim.aborted  = [t0, &outOfTime] {
+        if (!outOfTime) outOfTime = (std::chrono::steady_clock::now() - t0) > kPerObjBackstop;
+        return outOfTime || Tot::Requested();
     };
 
     WalkContainerLeaves(obj, cls, /*pathPrefix*/ "", /*depth*/ 0, lim,
@@ -10032,10 +10209,13 @@ void CaptureStructArrays(uintptr_t obj, uintptr_t cls,
             f2.hex  = SnapshotBytesToHex(buf, sz);
             out[aPos].elements[ePos].fields.push_back(std::move(f2));
         }, &visited);
+    return !outOfTime && visited <= lim.maxTotalElems;
 }
 
+static constexpr int kMaxStructLeafFields = 512;   // per object, defensive
+
 // Capture the inner numeric leaves of the object's PLAIN (non-container)
-// StructProperty members — the case neither the scalar picks loop (numeric leaves
+// StructProperty members, and what its optionals hold while they are set — the case neither the scalar picks loop (numeric leaves
 // only) nor CaptureStructArrays (containers only) covers. This is where GAS
 // FGameplayAttributeData.BaseValue/CurrentValue (the #1 hack target) live, plus
 // FVector/FRotator components (Location/Rotation). Reuses EmitStructDirectLeaves (the
@@ -10053,27 +10233,18 @@ void CaptureDirectStructFields(uintptr_t obj, uintptr_t cls,
     if (members.empty()) return;   // not a meta scope -> capture nothing
 
     const ClassInfo& ci = Ubel::WalkClassEx(cls);   // memoized — BY REF, no copy
-    constexpr int kMaxStructLeafFields = 512;        // per object, defensive
-    int added = 0;
-    for (const auto& f : ci.Fields) {
-        if (added >= kMaxStructLeafFields) break;
-        if (f.TypeName != "StructProperty" || !f.Address) continue;
-        uintptr_t nested = 0;
-        if (!Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) || !nested) continue;
-
-        EmitStructDirectLeaves(nested, obj + f.Offset, /*arrayPath*/ "", /*elemIndex*/ 0,
-                               /*elemStructAddr*/ 0, /*elemBaseAddr*/ 0, /*namePrefix*/ f.Name,
-                               // Not a container at all. These leaves are depth 0, so the
-                               // coverage predicate short-circuits before it reads this --
-                               // but Direct is the honest label, not an arbitrary sentinel.
-                               ContainerKind::Direct,
-                               // No container here either, so there is nothing to re-anchor
-                               // against. `Direct` rather than a default, so `Unknown` keeps
-                               // meaning "a hop dropped the stamp".
-                               Radar::MakeDirectLeafAnchor(),
-                               /*depth*/ 0, /*structDepth*/ 0,
-            [&](const ContainerLeaf& lf) {
-                if (added >= kMaxStructLeafFields) return;
+    int added = 0, addedPast = 0;                     // those past a fixed array's first value, counted apart
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        if ((pl.Past() ? addedPast : added) >= kMaxStructLeafFields) continue;
+        const HeldValue h = HeldBy(f);
+        if (h.flag < 0 && !h.structAddr) continue;   // a plain value: the caller's
+        LeafFlags flags;
+        const FlagScope scope(flags.below, h, obj + pl.offset);
+        if (!scope.Open()) continue;
+        const ContainerLeafVisitor visit = [&](const ContainerLeaf& lf) {
+                int& count = lf.pastFirst || pl.Past() ? addedPast : added;
+                if (count >= kMaxStructLeafFields) return;
                 Radar::DataType ldt;
                 if (!Radar::TryDataTypeFromPropertyTypeName(lf.leafType, ldt)) return;
                 bool inScope = false;
@@ -10090,8 +10261,18 @@ void CaptureDirectStructFields(uintptr_t obj, uintptr_t cls,
                 sf.type   = lf.leafType;
                 sf.hex    = SnapshotBytesToHex(buf, sz);
                 out.push_back(std::move(sf));
-                ++added;
-            });
+                ++count;
+            };
+        const std::string name = pl.Name(), noPath;
+        // Not a container at all: depth 0, so the coverage predicate short-circuits before it reads the kind, and there
+        // is nothing to re-anchor against. `Direct` and not a default, so `Unknown` keeps meaning "a hop dropped it".
+        if (h.structAddr)
+            EmitStructDirectLeaves(h.structAddr, obj + pl.offset, noPath, /*elemIndex*/ 0, /*elemStructAddr*/ 0,
+                                   /*elemBaseAddr*/ 0, name, ContainerKind::Direct, Radar::MakeDirectLeafAnchor(),
+                                   /*depth*/ 0, /*structDepth*/ 0, visit, flags);
+        else
+            visit(ContainerLeaf{ noPath, 0, 0, 0, name, obj + pl.offset, *h.type, h.size, h.boolMask,
+                                 ContainerKind::Direct, Radar::MakeDirectLeafAnchor(), 0 });
     }
 }
 } // namespace
@@ -10115,6 +10296,8 @@ struct GroupLeafMeta {
     uint8_t     boolMask     = 0xFF;
     bool        isNativeC    = false;  // raw-hole leaf (unmanaged, non-UPROPERTY)
     std::string guessedType;           // interpreted width label (e.g. "Int32"); "" for reflected
+    std::vector<Radar::FlagPath> objectFlags;   // as in Radar::FieldDescriptor, from the leaf's owner
+    std::vector<int32_t>         valueFlags;
     // Relayed verbatim to GroupSlotMatch so refine can re-anchor a
     // container element. Defaults to Unknown/-1, which the rule refuses to act on.
     Radar::LeafAnchor anchor;
@@ -10151,6 +10334,7 @@ std::string GroupDescInternKey(const std::string& className, const GroupLeafMeta
     std::string key = className; key += '|'; key += meta.fieldName;
     key += '|'; key += std::to_string(meta.offset);
     key += '|'; key += meta.fieldType;
+    key += FlagKey(meta.objectFlags, meta.valueFlags);
     return key;
 }
 
@@ -10181,6 +10365,7 @@ GroupLeafMeta DeepGroupLeafMeta(const std::string& arrayPath, int32_t elemIndex,
 struct GroupBlock {
     std::vector<Orden::Leaf>   leaves;
     std::vector<GroupLeafMeta> metas;
+    size_t                     past = 0;   // those in a fixed array's value past its first: they take no other's room
 };
 
 // Is `typeName` a numeric scalar in scope? `wantByte` includes Int8/UInt8.
@@ -10198,51 +10383,62 @@ inline bool GroupNumericLeafType(const std::string& typeName, bool wantByte,
 // Numeric containers (TArray/TSet/TMap) are intentionally not followed here.
 // `obj` is the instance base; `structAddr` is the UStruct being walked;
 // `baseOffset` accumulates obj->structAddr. leaves[k] <-> metas[k].
+constexpr size_t kMaxGroupPastFirst = 1024;   // per block
+
 void CollectGroupLeaves(uintptr_t obj, const std::string& ownerClassName,
                         uintptr_t structAddr, int32_t baseOffset,
                         const std::string& namePrefix, bool wantByte, int depth,
                         std::vector<uintptr_t>& visited,
                         std::vector<Orden::Leaf>& leaves,
-                        std::vector<GroupLeafMeta>& metas, size_t leafCap) {
+                        std::vector<GroupLeafMeta>& metas, size_t leafCap,
+                        size_t& pastCount, std::vector<uintptr_t>& flags, bool pastFirst = false) {
     constexpr int kMaxGroupDepth = 4;
     if (depth > kMaxGroupDepth || !structAddr) return;
-    if (leaves.size() >= leafCap) return;
+    // The places past a fixed array's first value have a limit of their own, so they take no other leaf's room.
+    if (!pastFirst && leaves.size() - pastCount >= leafCap) return;
     for (uintptr_t v : visited) if (v == structAddr) return;  // cycle guard
     visited.push_back(structAddr);
 
     const ClassInfo& ci = Ubel::WalkClassEx(structAddr);  // memoized per struct
-    for (const auto& f : ci.Fields) {
-        if (leaves.size() >= leafCap) break;
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(ci)) {
+        const FieldInfo& f = *pl.field;
+        const bool past = pastFirst || pl.Past();
+        if (past && pastCount >= kMaxGroupPastFirst) continue;
+        if (!past && leaves.size() - pastCount >= leafCap) break;
+        const HeldValue h = HeldBy(f);
+        const FlagScope scope(flags, h, obj + baseOffset + pl.offset);
+        if (!scope.Open()) continue;
         Radar::DataType dt;
-        if (GroupNumericLeafType(f.TypeName, wantByte, dt)) {
+        if (GroupNumericLeafType(*h.type, wantByte, dt)) {
             const size_t sz = Radar::SizeOf(dt);
             uint8_t buf[8] = {};
-            if (!Macht::ReadBytesSafe(obj + baseOffset + f.Offset, buf, sz)) continue;
+            if (!Macht::ReadBytesSafe(obj + baseOffset + pl.offset, buf, sz)) continue;
             Orden::Leaf lf;
-            lf.position     = baseOffset + f.Offset;
+            lf.position     = baseOffset + pl.offset;
             lf.width        = dt;
             lf.elementIndex = -1;
+            lf.storage      = obj + lf.position;
+            lf.pastFirst    = past;
             std::memcpy(lf.bytes, buf, sz);
             leaves.push_back(lf);
+            if (past) ++pastCount;
             GroupLeafMeta m;
-            m.fieldName     = namePrefix.empty() ? f.Name : (namePrefix + "." + f.Name);
-            m.fieldType     = f.TypeName;
+            m.fieldName     = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
+            m.fieldType     = *h.type;
             m.definingClass = ci.Name;
-            m.offset        = baseOffset + f.Offset;
+            m.offset        = baseOffset + pl.offset;
             m.elementIndex  = -1;
-            m.leafAddr      = obj + baseOffset + f.Offset;   // direct: absolute = obj + offset
+            m.leafAddr      = obj + baseOffset + pl.offset;   // direct: absolute = obj + offset
             m.ownerAddr     = obj;                            // the object directly holding this leaf
             m.ownerClass    = ownerClassName;                 // class of obj (constant across this walk)
-            m.boolMask      = f.boolFieldMask;
+            m.boolMask      = h.boolMask;
+            m.valueFlags    = FlagsFrom(flags, m.leafAddr);
             m.anchor        = Radar::MakeDirectLeafAnchor();   // not a container element
             metas.push_back(std::move(m));
-        } else if (f.TypeName == "StructProperty" && f.Address) {
-            uintptr_t nested = 0;
-            if (Macht::ReadSafe(f.Address + DynOff::FSTRUCTPROP_STRUCT, nested) && nested) {
-                CollectGroupLeaves(obj, ownerClassName, nested, baseOffset + f.Offset,
-                                   namePrefix.empty() ? f.Name : (namePrefix + "." + f.Name),
-                                   wantByte, depth + 1, visited, leaves, metas, leafCap);
-            }
+        } else if (h.structAddr) {
+            CollectGroupLeaves(obj, ownerClassName, h.structAddr, baseOffset + pl.offset,
+                               namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name()),
+                               wantByte, depth + 1, visited, leaves, metas, leafCap, pastCount, flags, past);
         }
     }
     visited.pop_back();
@@ -10284,7 +10480,8 @@ bool IsOwnedBy(uintptr_t child, uintptr_t actor, int maxHops) {
 // a sub-object count cap.
 void AppendOwnedSubObjectLeaves(uintptr_t actor, bool wantByte,
                                 std::vector<Orden::Leaf>& leaves,
-                                std::vector<GroupLeafMeta>& metas, size_t leafCap) {
+                                std::vector<GroupLeafMeta>& metas, size_t leafCap,
+                                size_t& pastCount) {
     constexpr int    kMaxOwnedSubs = 64;   // most actors own < 20 components
     constexpr int    kMaxOwnDepth  = 2;    // actor -> component -> AttributeSet
     int subCount = 0;
@@ -10306,7 +10503,7 @@ void AppendOwnedSubObjectLeaves(uintptr_t actor, bool wantByte,
                 const std::string& /*ptrType*/, const std::string& /*innerType*/,
                 int32_t elemIdx, int32_t /*elemStride*/, int32_t /*elemValueOffset*/,
                 bool /*viaHandle*/) -> bool {
-                if (leaves.size() >= leafCap || subCount >= kMaxOwnedSubs) return true;  // stop
+                if (leaves.size() - pastCount >= leafCap || subCount >= kMaxOwnedSubs) return true;  // stop
                 if (!child || seen.count(child)) return false;
                 if (!IsOwnedBy(child, actor, /*maxHops*/ kMaxOwnDepth)) return false;
                 uintptr_t childCls = Ubel::GetClass(child);
@@ -10323,8 +10520,9 @@ void AppendOwnedSubObjectLeaves(uintptr_t actor, bool wantByte,
                 // Each cross-object leaf is OWNED by this sub-object, so its Pivot
                 // handoff class is the sub-object's class, not the actor's.
                 std::string childClassName = Ubel::GetName(childCls);
+                std::vector<uintptr_t> flags;
                 CollectGroupLeaves(child, childClassName, childCls, 0, prefix, wantByte, 0,
-                                   subVisited, leaves, metas, leafCap);
+                                   subVisited, leaves, metas, leafCap, pastCount, flags);
                 frontier.push_back({child, prefix, cur.depth + 1});   // expand one more level
                 return false;  // keep enumerating this parent's other owned children
             });
@@ -10466,11 +10664,13 @@ std::vector<RelatedObject> GetRelatedObjects(uintptr_t target, int32_t maxResult
     // reappear as an owned row.
     int subCount = 0;
     struct Frontier { uintptr_t obj; int depth; };
-    std::vector<Frontier> frontier;
+    // [RELATED-NEAREST-FIRST-2026-12-23] First in, first out: an object is filed at its shortest distance, which is
+    // what decides whether the objects it holds are still within reach.
+    std::deque<Frontier> frontier;
     frontier.push_back({target, 0});
     while (!frontier.empty()) {
-        Frontier cur = frontier.back();
-        frontier.pop_back();
+        const Frontier cur = frontier.front();
+        frontier.pop_front();
         if (cur.depth >= kMaxOwnDepth) continue;
         // [W4-RELATED-STOPS] A FULL list is not a reason to stop here: only an object actually refused makes it
         // incomplete, and the enumerator below finds that out -- so a list that exactly fills its cap is whole.
@@ -10538,12 +10738,7 @@ void AppendRawHoleLeaves(uintptr_t obj, uintptr_t cls, const std::string& classN
 
     const ClassInfo& ci = Ubel::WalkClassEx(cls);   // memoized — BY REF, no copy
     const int32_t headerEnd = DynOff::UOBJECT_OUTER + 8;
-    constexpr int32_t kSanity   = 0x10000;
-    constexpr int32_t kFallback = 0x400;
-    int32_t propsSize = ci.PropertiesSize;
-    int32_t winEnd = (propsSize > headerEnd && propsSize <= kSanity) ? propsSize
-                   : (propsSize > kSanity) ? kSanity
-                   : (headerEnd + kFallback);
+    const int32_t winEnd = NativeWindowEnd(ci, headerEnd);
     if (winEnd <= headerEnd) return;
 
     auto holes = Ubel::ComputeClassHoles(ci, headerEnd, winEnd);
@@ -10588,6 +10783,7 @@ void AppendRawHoleLeaves(uintptr_t obj, uintptr_t cls, const std::string& classN
                 lf.position     = off;
                 lf.width        = w;
                 lf.elementIndex = -1;
+                lf.storage      = obj + off;
                 std::memcpy(lf.bytes, p, sz);
                 leaves.push_back(lf);
                 GroupLeafMeta m;
@@ -10700,6 +10896,8 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
         d.boolFieldMask     = meta.boolMask;
         d.isNativeC         = meta.isNativeC;     // the native-C badge flows via the descriptor
         d.guessedType       = meta.guessedType;
+        d.objectFlags       = meta.objectFlags;
+        d.valueFlags        = meta.valueFlags;
         uint32_t idx = static_cast<uint32_t>(result.descriptors.size());
         result.descriptors.push_back(std::move(d));
         descIntern.emplace(std::move(key), idx);
@@ -10765,11 +10963,14 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
             bit = deepBlocks.emplace(blockKey, GroupBlock{}).first;
         }
         GroupBlock& blk = bit->second;
-        if (blk.leaves.size() >= kMaxBlockLeaves) return;
+        if (lf.pastFirst ? blk.past >= kMaxGroupPastFirst : blk.leaves.size() - blk.past >= kMaxBlockLeaves) return;
+        if (lf.pastFirst) ++blk.past;
         Orden::Leaf ol;
         ol.position     = lf.elemIndex;
         ol.width        = dt;
         ol.elementIndex = lf.elemIndex;
+        ol.storage      = lf.leafAddr;
+        ol.pastFirst    = lf.pastFirst;
         std::memcpy(ol.bytes, buf, sz);
         blk.leaves.push_back(ol);
         GroupLeafMeta m = DeepGroupLeafMeta(lf.arrayPath, lf.elemIndex, lf.leafName, lf.leafType);
@@ -10779,6 +10980,10 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
         m.ownerClass    = curClassName;   // ...so the Pivot handoff uses its class
         m.boolMask      = lf.boolMask;
         m.anchor        = lf.anchor;      // the container this element lives in
+        if (lf.flags) {
+            if (lf.flags->above) m.objectFlags = *lf.flags->above;
+            m.valueFlags = FlagsFrom(lf.flags->below, lf.leafAddr);
+        }
         blk.metas.push_back(std::move(m));
     };
 
@@ -10821,18 +11026,20 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
 
         // --- Object block: the object's direct + struct-nested numeric leaves. ---
         leaves.clear(); metas.clear(); visited.clear();
-        CollectGroupLeaves(obj, className, cls, 0, "", wantByte, 0, visited, leaves, metas, kLeafCap);
+        size_t pastCount = 0;
+        std::vector<uintptr_t> flags;
+        CollectGroupLeaves(obj, className, cls, 0, "", wantByte, 0, visited, leaves, metas, kLeafCap, pastCount, flags);
         // Cross-object (opt-in): also fold in the numeric leaves of the sub-objects
         // this actor OWNS (components + GAS AttributeSets), so a group whose values
         // span {actor, components, attribute sets} matches as one block.
         if (crossObject)
-            AppendOwnedSubObjectLeaves(obj, wantByte, leaves, metas, kLeafCap);
+            AppendOwnedSubObjectLeaves(obj, wantByte, leaves, metas, kLeafCap, pastCount);
         // Native-C (opt-in): also fold in this object's unmanaged-hole leaves so a
         // group including a native (non-UPROPERTY) value matches. Object block only
         // (never deep — see AppendRawHoleLeaves). Bounded per object.
         if (nativeC)
             AppendRawHoleLeaves(obj, cls, className, slots, nativeWidths, nativeWinBuf,
-                                leaves, metas, kLeafCap);
+                                leaves, metas, kLeafCap + pastCount);
         if (leaves.size() >= nSlots && Orden::MatchGroup(leaves, ordenSlots, matchOut,
                                                         perSlotCap, &capHit))
             emitGroupCandidate(obj, objIdx, name, className, leaves, metas, matchOut);
@@ -10877,7 +11084,9 @@ GroupScanResult ScanForValueGroup(const std::vector<Radar::SlotSpec>& slots,
                  "missing.", perSlotCap);
     }
     result.stats.scannedObjects = scanned;
-    result.stats.scannedClasses = static_cast<int32_t>(eligible.size());
+    // The classes searched: one a filter left out is in `eligible` as a 0.
+    result.stats.scannedClasses = static_cast<int32_t>(
+        std::count_if(eligible.begin(), eligible.end(), [](const auto& c) { return c.second != 0; }));
     result.stats.durationMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - t0).count();
     return result;
@@ -11007,6 +11216,9 @@ ValueScanStats RefineGroupCandidates(
                 }
 
                 uint8_t buf[8] = {};
+                // An optional it is in that was reset: its bytes are still the old value.
+                const Radar::FieldDescriptor& held = descriptors[sm.descriptorIdx];
+                if (!AllFlagsSet(held.objectFlags, sm.ownerAddr) || !AllFlagsSet(held.valueFlags, sm.leafAddr)) { ++dRead; continue; }
                 if (!Macht::ReadBytesSafe(sm.leafAddr, buf, sz)) { ++dRead; continue; }
                 // [W2-ORDEN-FINDENTRY] Two shapes, as in the single-value refine: a prev-value
                 // refine compares against the stored bytes, a targeted one against a target
@@ -11084,12 +11296,7 @@ void AppendRawHoleFields(uintptr_t obj, uintptr_t cls, Radar::DataType numericSc
 
     const ClassInfo& ci = Ubel::WalkClassEx(cls);   // memoized — BY REF, no copy
     const int32_t headerEnd = DynOff::UOBJECT_OUTER + 8;
-    constexpr int32_t kSanity   = 0x10000;
-    constexpr int32_t kFallback = 0x400;
-    int32_t propsSize = ci.PropertiesSize;
-    int32_t winEnd = (propsSize > headerEnd && propsSize <= kSanity) ? propsSize
-                   : (propsSize > kSanity) ? kSanity
-                   : (headerEnd + kFallback);
+    const int32_t winEnd = NativeWindowEnd(ci, headerEnd);
     if (winEnd <= headerEnd) return;
 
     auto holes = Ubel::ComputeClassHoles(ci, headerEnd, winEnd);
@@ -11181,8 +11388,8 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
 
     if (offset < 0) offset = 0;
     if (limit < 0)  limit = 0;
-    const int32_t end = (std::min)(offset + limit, total);
-    result.scanned = (end > offset) ? (end - offset) : 0;
+    const int32_t end = Grimoire::PageEnd(offset, limit, total);
+    result.scanned = end - offset;
 
     if (result.scanned <= 0) return result;
 
@@ -11246,7 +11453,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
             if (skipNoiseClasses && IsSnapshotNoiseClass(cls, classPath)) continue;
 
             const ClassInfo& ci = Ubel::WalkClassEx(cls);  // memoized per class — no copy
-            if (ci.Fields.empty()) continue;
+            if (ci.Fields.empty() && !captureNativeC) continue;   // [SCAN-NO-FIELD-CLASS-SKIPPED-2026-12-23]
 
             typeNames.clear();
             typeNames.reserve(ci.Fields.size());
@@ -11263,21 +11470,27 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
             uintptr_t outer = Ubel::GetOuter(obj);
             so.outerClassName = outer ? Ubel::GetName(Ubel::GetClass(outer)) : "";
 
-            // Top-level numeric scalar fields.
+            // Top-level numeric scalar fields. Those past a fixed array's first value: up to a number of an object's.
+            int pastLeft = kMaxStructLeafFields;
             for (const auto& p : picks) {
                 if (!NumericDataTypeInFamily(p.dt, family)) continue;   // type-family narrowing
                 const auto& fi = ci.Fields[p.fieldIndex];
                 size_t sz = Radar::SizeOf(p.dt);
                 if (sz == 0 || sz > 8) continue;  // defensive; meta members are 1..8B
-                uint8_t buf[8] = {};
-                if (!Macht::ReadBytesSafe(obj + fi.Offset, buf, sz)) continue;
+                const int32_t count = Ubel::FixedCount(fi, ci.PropertiesSize);
+                for (int32_t at = 0; at < (std::min)(count, Ubel::kMaxFixedPlaces); ++at) {
+                    const Ubel::FieldPlace pl{ &fi, count > 1 ? at : -1, count, fi.Offset + at * fi.Size };
+                    uint8_t buf[8] = {};
+                    if (pl.Past() && --pastLeft < 0) break;
+                    if (!Macht::ReadBytesSafe(obj + pl.offset, buf, sz)) continue;
 
-                SnapshotField sf;
-                sf.name   = fi.Name;
-                sf.offset = fi.Offset;
-                sf.type   = fi.TypeName;
-                sf.hex    = SnapshotBytesToHex(buf, sz);
-                so.fields.push_back(std::move(sf));
+                    SnapshotField sf;
+                    sf.name   = pl.Name();
+                    sf.offset = pl.offset;
+                    sf.type   = fi.TypeName;
+                    sf.hex    = SnapshotBytesToHex(buf, sz);
+                    so.fields.push_back(std::move(sf));
+                }
             }
 
             // Inner numeric leaves of PLAIN (non-container) struct members — GAS
@@ -11291,8 +11504,8 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
             // (Actor/Pawn/component/... — the value carriers) additionally capture
             // their TOP-LEVEL numeric scalar arrays (e.g. a Pawn's stat-bank
             // TArray<float>); non-gameplay classes skip those to keep the DB small.
-            CaptureStructArrays(obj, cls, numericScope, arrayCap, so.arrays, family,
-                                /*captureTopLevelScalarArrays*/ IsSnapshotGameplayClass(cls));
+            so.arraysCut = !CaptureStructArrays(obj, cls, numericScope, arrayCap, so.arrays, family,
+                                                /*captureTopLevelScalarArrays*/ IsSnapshotGameplayClass(cls));
 
             // Native-C (opt-in): append this object's unmanaged-hole guesses as
             // synthetic "<raw@0xNN>" fields so the snapshot also carries native
@@ -11301,7 +11514,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
                 AppendRawHoleFields(obj, cls, numericScope, so.fields, family);
 
             // Keep objects with any captured scalar field OR array element.
-            if (so.fields.empty() && so.arrays.empty()) continue;
+            if (so.fields.empty() && so.arrays.empty() && !so.arraysCut) continue;
             tr.objects.push_back(std::move(so));
         }
     });
@@ -11312,7 +11525,13 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
     for (auto& tr : scan.perThread) totalObjs += tr.objects.size();
     result.objects.reserve(totalObjs);
     for (auto& tr : scan.perThread)
-        for (auto& so : tr.objects) result.objects.push_back(std::move(so));
+        for (auto& so : tr.objects) {
+            if (so.arraysCut) ++result.arraysCut;
+            result.objects.push_back(std::move(so));
+        }
+    if (result.arraysCut)
+        Sein::Warn("PIPE:snapshot", "CaptureSnapshotChunk: %d object(s) hold more container elements than one object's "
+                                    "budget; the elements past it are not in this snapshot", result.arraysCut);
 
     result.walkMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - walkT0).count();

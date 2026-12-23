@@ -148,7 +148,9 @@ internal static class McpTools
                 "The live values of an object's fields: decoded value, raw hex, the name and class an object "
                 + "pointer points to, a string's text, array elements up to array_limit. The main tool for "
                 + "inspecting an object. An array field's array_inner_addr / array_inner_type / array_elem_size "
-                + "and offset feed read_array.",
+                + "and offset feed read_array. A field with fixed_count holds that many values side by side (int "
+                + "Stats[3]): fixed_elements has a field for each, up to array_limit, and the field's own value is the "
+                + "first one's.",
                 [("addr", McpSchema.Addr("The object's address."), true),
                  ("class_addr", McpSchema.Addr("Read the object as this class (default: its own)."), false),
                  ("array_limit", McpSchema.Int("Array elements shown inline per array field.", 1, 256, 16), false),
@@ -210,7 +212,7 @@ internal static class McpTools
             Pipe(game, "read_find_refs", "Who points at an object",
                 "Objects that hold a pointer to the given object (object, weak, soft, lazy, interface and delegate "
                 + "fields, and arrays, maps and sets of them), with the field and its offset. Stops at 30 s; "
-                + "deadline_hit then says the list may be incomplete.",
+                + "deadline_hit then says the list may be incomplete, and cap_hit that it is full at max_results.",
                 [("addr", McpSchema.Addr("The object pointed at."), true),
                  ("max_results", McpSchema.Int("Most references returned.", 1, 256, 32), false)],
                 "find_refs_to_uobject", (a, r) =>

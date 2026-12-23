@@ -105,7 +105,30 @@ std::atomic<bool> g_initInProgress{false};
 #undef LOG_CAT
 #include "../src/Denken.cpp"     // NOLINT
 #undef LOG_CAT
+#include <ShlObj.h>
+// The scan cache is one file in the user's own folder. A test must never write that one, so Flamme is told of a folder and
+// a computer name here: none, until a test names them.
+static std::wstring g_fxCacheRoot, g_fxComputer;
+static HRESULT FxKnownFolder(REFKNOWNFOLDERID, DWORD, HANDLE, PWSTR* out) {
+    *out = nullptr;
+    if (g_fxCacheRoot.empty()) return E_FAIL;
+    const size_t n = (g_fxCacheRoot.size() + 1) * sizeof(wchar_t);
+    *out = static_cast<PWSTR>(CoTaskMemAlloc(n));
+    memcpy(*out, g_fxCacheRoot.c_str(), n);
+    return S_OK;
+}
+static BOOL FxComputerNameW(LPWSTR out, LPDWORD len) {
+    if (g_fxComputer.empty()) return FALSE;
+    wcscpy_s(out, *len, g_fxComputer.c_str());
+    *len = static_cast<DWORD>(g_fxComputer.size());
+    return TRUE;
+}
+#define SHGetKnownFolderPath FxKnownFolder
+#undef GetComputerNameW
+#define GetComputerNameW FxComputerNameW
 #include "../src/Flamme.cpp"     // NOLINT
+#undef GetComputerNameW
+#undef SHGetKnownFolderPath
 #undef LOG_CAT
 #include "../src/Aura.cpp"       // NOLINT
 #undef LOG_CAT
@@ -119,6 +142,11 @@ std::atomic<bool> g_initInProgress{false};
 #include "../src/Routine.h"      // SingleFlightJob: its guard logs through the Sein stubs above
 
 // ── harness ──────────────────────────────────────────────────────────
+
+// Code the scanner can find: it looks only in executable sections of a module.
+#pragma section(".fxcode", read, execute)
+// Outside ASan: a scan reads the whole section, and the bytes ASan would forbid after the array are in it.
+__declspec(no_sanitize_address) __declspec(allocate(".fxcode")) static uint8_t g_callFollowCode[0x600] = { 0xCC };
 
 static int g_pass = 0, g_fail = 0;
 static void check(const char* label, bool cond, const char* got = nullptr) {
@@ -259,8 +287,11 @@ static __declspec(noinline) void S3TraceDeep(int depth, uint64_t hintGen, uint64
     g_s3Sink = static_cast<uint32_t>(depth);
 }
 
-int main() {
+int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
+    // "quick" leaves out the blocks that wait on the clock for seconds, for a round that runs this program thousands of
+    // times on a file those blocks do not test.
+    const bool quick = argc > 1 && strcmp(argv[argc - 1], "quick") == 0;
     printf("dll_core_test — the DLL core, against a fake object pool in this process\n");
 #ifdef __SANITIZE_ADDRESS__
     // [CPP-HARDENING-2026-11-14] Compiled into the AddressSanitizer build only. build_dll.py --asan --run reads the
@@ -840,6 +871,47 @@ int main() {
             // address, because its own log line says partial results MUST NOT be published.
             check("cancelled: and returns no address", got == 0);
         }
+    }
+
+    // A pattern that finds a CALL: the function called holds the reference. Several places match it, and the first need
+    // not call the right function.
+    {
+        blk("CALLFOLLOW - every function the matches call is looked into, once");
+        // In an executable section of this image, which is where the scan looks.
+        uint8_t* code = g_callFollowCode;
+        DWORD old = 0;
+        check("CALLFOLLOW fixture: the code can be written", VirtualProtect(code, sizeof g_callFollowCode, PAGE_EXECUTE_READWRITE, &old) != 0);
+        std::memset(code, 0xCC, sizeof g_callFollowCode);
+        auto at = [&](size_t off, std::initializer_list<int> bytes) { for (int b : bytes) code[off++] = static_cast<uint8_t>(b); };
+        auto rel = [&](size_t field, const void* target) {
+            const int32_t d = static_cast<int32_t>(static_cast<const uint8_t*>(target) - (code + field + 4));
+            std::memcpy(code + field, &d, 4); };
+        auto site = [&](size_t off, size_t callee) {
+            at(off, { 0x41, 0xB8, 0x5A, 0xA5, 0x3C, 0xC3, 0x48, 0x8D, 0x4C, 0x24, 0x20, 0xE8, 0, 0, 0, 0, 0xC6, 0x44, 0x24 });
+            rel(off + 12, code + callee); };
+        auto lea = [&](size_t off, const void* target) { at(off, { 0x48, 0x8D, 0x0D, 0, 0, 0, 0, 0xC3 }); rel(off + 3, target); };
+        static uint64_t s_wrong, s_right;
+        static int s_asked;
+        site(0x00, 0x200); site(0x20, 0x200); site(0x40, 0x400);
+        lea(0x200, &s_wrong); lea(0x400, &s_right);
+        const AobSignature sig[] = { { "TEST_CALLFOLLOW", "41 B8 5A A5 3C C3 48 8D 4C 24 ?? E8 ?? ?? ?? ?? C6 44 24",
+                                       AobTarget::GObjects, AobResolve::CallFollow, 0, 0, 0, 0, 50, 11 } };
+        auto isRight = [](uintptr_t p) -> bool { ++s_asked; return p == reinterpret_cast<uintptr_t>(&s_right); };
+        Genau::ScanReport rep;
+        rep.targetName = "CALLFOLLOW";
+        ResetCancel();
+        s_asked = 0;
+        const uintptr_t got = Genau::ScanForTarget(sig, 1, isRight, rep, false, false);
+        check("CALLFOLLOW.01 the third match's function holds it", got == reinterpret_cast<uintptr_t>(&s_right)
+              && rep.scanAddr == reinterpret_cast<uintptr_t>(code + 0x40) && rep.winningId == sig[0].id);
+        check("CALLFOLLOW.02 every match is counted", rep.results.size() == 1 && rep.results[0].hitCount == 3 && rep.results[0].validated,
+              rep.results.empty() ? "none" : std::to_string(rep.results[0].hitCount).c_str());
+        check("CALLFOLLOW.03 a function two matches call is looked into once", s_asked == 2, std::to_string(s_asked).c_str());
+        std::memset(code, 0xCC, sizeof g_callFollowCode);
+        Genau::ScanReport none;
+        none.targetName = "CALLFOLLOW-none";
+        check("CALLFOLLOW.04 with no match there is no answer", Genau::ScanForTarget(sig, 1, isRight, none, false, false) == 0
+              && none.results.size() == 1 && none.results[0].hitCount == 0 && !none.results[0].validated);
     }
 
     // ── [A10-SCOPE-2026-08-24] IS THE RECYCLED-UClass* DEFECT REPRODUCIBLE AT ALL? ──
@@ -1673,16 +1745,361 @@ int main() {
         Tot::ResetShutdown();
     }
 
+    // -- SCANREGION -- the pattern scanners against the plainest scan there is, over regions that end at a page nobody
+    // may read: one byte read too far ends this program.
+    {
+        blk("SCANREGION - every match and no other, wherever the region ends");
+        SYSTEM_INFO si{};
+        GetSystemInfo(&si);
+        const size_t page = si.dwPageSize;
+        uint8_t* mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, page * 2, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+        DWORD old = 0;
+        check("SCANREGION fixture: memory with an end", mem && VirtualProtect(mem + page, page, PAGE_NOACCESS, &old));
+        const uint8_t alphabet[] = { 0x11, 0x12, 0x21 };
+        uint32_t rng = 0x2A6E05F3;
+        for (size_t i = 0; i < page; ++i) { rng = rng * 1664525u + 1013904223u; mem[i] = alphabet[(rng >> 24) % 3]; }
+        std::string far33, far34 = "11";
+        for (int i = 0; i < 33; ++i) far33 += "?? ", far34 += " ??";
+        far33 += "12"; far34 += " 21";
+        const std::vector<std::string> pats = { "11", "11 12", "?? 12", "1? 21", "?? ??", "?1 ?2", "?? ?? 11 12 ??", "2? ?1 1?", far33, far34, "11 12 21 11" };
+        std::vector<Macht::BatchEntry> batch;
+        for (size_t k = 0; k < pats.size(); ++k) {
+            Macht::BatchEntry be;
+            be.resultIndex = static_cast<int>(k);
+            check("SCANREGION fixture: the pattern reads", Macht::ParsePattern(pats[k].c_str(), be.parsed));
+            batch.push_back(be);
+        }
+        int wrongOne = 0, wrongBatch = 0;
+        size_t found = 0;
+        for (size_t size = 0; size <= 200; ++size) {
+            const uint8_t* at = mem + page - size;
+            std::vector<std::vector<uintptr_t>> got(pats.size());
+            Macht::ScanRegionBatch(at, size, batch, got);
+            for (size_t k = 0; k < pats.size(); ++k) {
+                const auto& p = batch[k].parsed;
+                std::vector<uintptr_t> want, one;
+                for (size_t i = 0; i + p.bytes.size() <= size; ++i) {
+                    bool same = true;
+                    for (size_t j = 0; j < p.bytes.size(); ++j) same = same && (at[i + j] & p.mask[j]) == p.bytes[j];
+                    if (same) want.push_back(reinterpret_cast<uintptr_t>(at + i));
+                }
+                Macht::ScanRegionAll(at, size, p, one);
+                wrongOne += one != want;
+                wrongBatch += got[k] != want;
+                found += want.size();
+            }
+        }
+        check("SCANREGION.01 one pattern at a time", wrongOne == 0, std::to_string(wrongOne).c_str());
+        check("SCANREGION.02 all of them in one pass", wrongBatch == 0, std::to_string(wrongBatch).c_str());
+        check("SCANREGION.03 ...and there was much to find", found > 10000, std::to_string(found).c_str());
+
+        // A list with one that is no pattern: the others are answered, each under its own number.
+        const char* mixed[] = { "E8 4F 57 4E 43 4F 50 59 9C 37 B1 D4 2A 6E 05 F3", "no pattern", "E8 4F 57 4E ?? 4F 50 59 9C 37 B1 D4" };
+        const int numbers[] = { 7, 8, 9 };
+        const auto none = Macht::AOBScanBatch(mixed + 1, numbers + 1, 1);
+        check("SCANREGION.04 none that reads: an empty answer for it", none.size() == 1 && none[0].patternIndex == 8 && none[0].matches.empty());
+        check("SCANREGION.05 none at all", Macht::AOBScanBatch(mixed, numbers, 0).empty());
+        check("SCANREGION.06 what is no pattern finds nothing", Macht::AOBScanAll("no pattern").empty());
+        wchar_t self[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        std::wstring dir(self);
+        dir.resize(dir.find_last_of(L"\\/") + 1);
+        HMODULE dll = LoadLibraryW((dir + L"owncopy_impostor.dll").c_str());
+        check("SCANREGION fixture: a module with the marker in it", dll != nullptr);
+        if (dll) {
+            const uintptr_t base = reinterpret_cast<uintptr_t>(dll);
+            auto both = [&](const char* label) {
+                const auto r = Macht::AOBScanBatch(mixed, numbers, 3, base);
+                const auto a = Macht::AOBScanAll(mixed[0], base);
+                check(label, r.size() == 3 && r[0].patternIndex == 7 && r[2].patternIndex == 9 && a.size() == 1 && r[0].matches == a
+                      && r[1].matches.empty() && r[2].matches == a, std::to_string(a.size()).c_str()); };
+            both("SCANREGION.07 the others are found");
+            // A packed image may name none of its sections executable: then all of it is searched.
+            auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+            IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+            check("SCANREGION fixture: its headers can be written", VirtualProtect(sec, sizeof *sec * nt->FileHeader.NumberOfSections, PAGE_READWRITE, &old) != 0);
+            for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) sec[i].Characteristics &= ~(IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE);
+            both("SCANREGION.08 ...in a module that names no section executable too");
+            FreeLibrary(dll);
+        }
+
+        // Which address is code, and where its function starts and ends.
+        const uintptr_t fn = reinterpret_cast<uintptr_t>(GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "VirtualQuery"));
+        const uintptr_t kb = Macht::GetModuleBase(L"kernelbase.dll");
+        void* rwx = VirtualAlloc(nullptr, page, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+        void* held = VirtualAlloc(nullptr, page, MEM_RESERVE, PAGE_NOACCESS);
+        static int s_data = 1;
+        check("CODEPTR.01 a function is code", fn && Macht::LooksLikeCodePointer(fn));
+        check("CODEPTR.02 a module's data and its headers are not", !Macht::LooksLikeCodePointer(reinterpret_cast<uintptr_t>(&s_data)) && !Macht::LooksLikeCodePointer(kb));
+        check("CODEPTR.03 executable memory of no module is not", rwx && !Macht::LooksLikeCodePointer(reinterpret_cast<uintptr_t>(rwx)));
+        check("CODEPTR.04 nor what is not there", !Macht::LooksLikeCodePointer(0) && !Macht::LooksLikeCodePointer(0xFFFF)
+              && !Macht::LooksLikeCodePointer(reinterpret_cast<uintptr_t>(held)) && !Macht::LooksLikeCodePointer(~0ull));
+        uintptr_t b = 1, e = 1, b2 = 1, e2 = 1;
+        const bool whole = Macht::GetFunctionExtent(fn, b, e);
+        check("CODEPTR.05 a function from its start", whole && b == fn && e > fn);
+        check("CODEPTR.06 ...and from inside it", Macht::GetFunctionExtent(fn + 5, b2, e2) && b2 == b && e2 == e);
+        check("CODEPTR.07 what is in no module is in no function", !Macht::GetFunctionExtent(reinterpret_cast<uintptr_t>(rwx), b, e) && b == 0 && e == 0);
+        b = e = 1;
+        check("CODEPTR.08 ...nor is nothing", !Macht::GetFunctionExtent(0, b, e) && b == 0 && e == 0);
+        MODULEINFO mi{};
+        GetModuleInformation(GetCurrentProcess(), GetModuleHandleW(nullptr), &mi, sizeof mi);
+        check("CODEPTR.09 a module's place and size", Macht::GetModuleSize() == mi.SizeOfImage && mi.SizeOfImage != 0
+              && Macht::GetModuleSize(L"kernelbase.dll") > 0x1000 && Macht::GetModuleSize(L"no such module.dll") == 0
+              && Macht::GetModuleBase(L"no such module.dll") == 0);
+
+        // A write that makes the page writable for itself, and puts it back.
+        const uint32_t word = 0x12345678;
+        MEMORY_BASIC_INFORMATION mbi{};
+        auto protectOf = [&](const void* p) { VirtualQuery(p, &mbi, sizeof mbi); return mbi.Protect; };
+        VirtualProtect(mem, page, PAGE_READONLY, &old);
+        check("WRITEBYTES.01 on a page only for reading", Macht::WriteBytes(reinterpret_cast<uintptr_t>(mem), &word, 4) && memcmp(mem, &word, 4) == 0);
+        check("WRITEBYTES.02 ...which is one again", protectOf(mem) == PAGE_READONLY);
+        check("WRITEBYTES.03 on none", !Macht::WriteBytes(reinterpret_cast<uintptr_t>(held), &word, 4) && !Macht::WriteBytes(0x10, &word, 4));
+        check("WRITEBYTES.04 a source that cannot be read is a failure, and the page is put back",
+              !Macht::WriteBytes(reinterpret_cast<uintptr_t>(mem), mem + page, 4) && protectOf(mem) == PAGE_READONLY && memcmp(mem, &word, 4) == 0);
+        check("RESOLVERIP.01 what cannot be read leads nowhere", Macht::ResolveRIP(reinterpret_cast<uintptr_t>(held)) == 0);
+        VirtualFree(held, 0, MEM_RELEASE);
+        VirtualFree(rwx, 0, MEM_RELEASE);
+        VirtualFree(mem, 0, MEM_RELEASE);
+    }
+
+    // -- HINTCACHE -- what a scan leaves for the next one, in a file of a folder of the test's own.
+    {
+        blk("HINTCACHE - what is saved is what is loaded, and what fails leaves the file as it was");
+        namespace fs = std::filesystem;
+        using nlohmann::json;
+        // The lock goes by the file's name, for every process of this user, so the computer's name is one of our own.
+        const std::wstring pc = L"TESTPC" + std::to_wstring(GetCurrentProcessId());
+        const fs::path root = fs::temp_directory_path() / ("flamme_cache_" + std::to_string(GetCurrentProcessId()));
+        const fs::path dir = root / L"UE5CEDumper", file = dir / (L"UE5CEDumper." + pc + L".json");
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        auto put = [](const fs::path& p, const std::string& text) { std::ofstream(p, std::ios::binary) << text; };
+        auto text = [&] { std::ifstream f(file, std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); };
+        auto saved = [&](const char* hash) { const json j = json::parse(text(), nullptr, false);
+            return j.is_object() && j.contains("games") && j["games"].contains(hash) ? j["games"][hash] : json(); };
+        auto cut = [](json j, std::initializer_list<const char*> times) { for (auto t : times) if (j.contains(t)) j[t] = j[t].get<std::string>().size() == 20 ? "T" : "?"; return j.dump(); };
+        auto count = [&] { int n = 0; for (auto& x : fs::directory_iterator(dir, ec)) { (void)x; ++n; } return n; };
+        auto hintText = [](const Flamme::ScanHints& h) {
+            char b[256];
+            snprintf(b, sizeof b, "%s|%s|%s v%u%s%s%s r%u o%u%s i%d%s", h.gobjectsPatternId.c_str(), h.gnamesPatternId.c_str(), h.gworldPatternId.c_str(),
+                     h.ueVersion, h.versionDetected ? "D" : "", h.lowConfidence ? "L" : "", h.hasVersionHint ? "H" : "", h.versionDetectRev,
+                     h.userOverrideVersion, h.hasUserOverride ? "H" : "", h.invokeTimeoutMs, h.hasInvokeTimeoutOverride ? "H" : "");
+            return std::string(b); };
+        const std::string nothing = hintText(Flamme::ScanHints{});
+        const std::string rev = std::to_string(Genau::kVersionDetectLogicRev);
+        auto eq = [](const char* label, const std::string& got, const std::string& want) { check(label, got == want, (got + "\n      want: " + want).c_str()); };
+
+        Genau::EnginePointers ptrs{};
+        ptrs.UEVersion = 504; ptrs.bVersionDetected = true; ptrs.bLowConfidence = true;
+        ptrs.gobjectsMethod = "aob"; ptrs.gobjectsPatternId = "GOBJ_X"; ptrs.gobjectsPatternsTried = 5; ptrs.gobjectsPatternsHit = 2;
+        ptrs.gnamesMethod = "call_follow"; ptrs.gnamesPatternId = "GNAM_Y"; ptrs.gnamesPatternsTried = 3; ptrs.gnamesPatternsHit = 1;
+        ptrs.gworldMethod = nullptr; ptrs.gworldPatternId = nullptr; ptrs.gworldPatternsTried = 9; ptrs.gworldPatternsHit = 0;
+
+        // Nowhere to keep it.
+        g_fxCacheRoot.clear(); g_fxComputer = pc;
+        Flamme::SaveResults("HASH", ptrs, "Game.exe");
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+        check("HINTCACHE.01 with no folder nothing is saved, and that is said", !Flamme::SaveUserOverride("HASH", 504, "G") && !Flamme::SaveInvokeTimeout("HASH", 9000, "G"));
+        eq("HINTCACHE.02 ...and nothing loaded", hintText(Flamme::LoadHints("HASH")), nothing);
+        g_fxCacheRoot = root.wstring();
+        eq("HINTCACHE.03 with no file neither", hintText(Flamme::LoadHints("HASH")), nothing);
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+        for (const char* h : { static_cast<const char*>(nullptr), "" }) {
+            Flamme::SaveResults(h, ptrs, "Game.exe");
+            Flamme::UpdateGObjectsMethod(h, "data_scan");
+            check("HINTCACHE.04 a game with no hash is not saved", !Flamme::SaveUserOverride(h, 504, "G") && !Flamme::SaveInvokeTimeout(h, 9000, "G"));
+            eq("HINTCACHE.05 ...nor loaded", hintText(Flamme::LoadHints(h)), nothing);
+        }
+        check("HINTCACHE.06 ...and no file is made", !fs::exists(root));
+
+        // The first save, with what earlier ones left behind: only this file's own, and only when old, is cleared away.
+        fs::create_directories(dir, ec);
+        const std::wstring own = file.filename().wstring() + L".tmp.", left[] = { own + L"11", own + L"12", L"UE5CEDumper.OTHER.json.tmp.13", own,
+                                                                             L"UE5CEDumper.ANOTHER_COMPUTER_WITH_A_LONG_NAME.json.tmp.13" };
+        for (const auto& n : left) put(dir / n, "x");
+        for (int i : { 0, 2, 3, 4 }) fs::last_write_time(dir / left[i], fs::file_time_type::clock::now() - std::chrono::hours(2), ec);
+        Flamme::SaveResults("HASH", ptrs, "Game.exe");
+        check("HINTCACHE.07 the old copy of a save that failed is cleared away", !fs::exists(dir / left[0]));
+        check("HINTCACHE.08 ...one that may be another's save now is not, nor another file's, nor one with no number",
+              fs::exists(dir / left[1]) && fs::exists(dir / left[2]) && fs::exists(dir / left[3]) && fs::exists(dir / left[4]) && count() == 5, std::to_string(count()).c_str());
+        fs::remove(dir / left[4], ec);
+        const std::string first = R"({"gNames":{"method":"call_follow","patternId":"GNAM_Y","patternsHit":1,"patternsTried":3},)"
+            R"("gObjects":{"method":"aob","patternId":"GOBJ_X","patternsHit":2,"patternsTried":5},"gWorld":{"method":"not_found","patternId":"","patternsHit":0,"patternsTried":9},)"
+            R"("gameName":"Game.exe","lastScanUtc":"T","lowConfidence":true,"peHash":"HASH","scanCount":1,"ueVersion":504,"versionDetectRev":)" + rev + R"(,"versionDetected":true})";
+        eq("HINTCACHE.09 what is saved", cut(saved("HASH"), { "lastScanUtc" }), first);
+        const json whole = json::parse(text(), nullptr, false);
+        check("HINTCACHE.10 ...in a file of this computer's", whole["machineName"] == "TESTPC" + std::to_string(GetCurrentProcessId()) && whole["version"] == 1 && whole.size() == 3);
+        eq("HINTCACHE.11 what is loaded: a pattern only where one was found by a pattern", hintText(Flamme::LoadHints("HASH")), "GOBJ_X|| v504DLH r" + rev + " o0 i0");
+        eq("HINTCACHE.12 of another game, nothing", hintText(Flamme::LoadHints("OTHER")), nothing);
+
+        // What the user chose stays through a scan, and a scan under it does not pass for a detection.
+        check("HINTCACHE.13 a version chosen", Flamme::SaveUserOverride("HASH", 427, nullptr));
+        check("HINTCACHE.14 a wait chosen", Flamme::SaveInvokeTimeout("HASH", 9000, ""));
+        eq("HINTCACHE.15 ...beside what the scan found", hintText(Flamme::LoadHints("HASH")), "GOBJ_X|| v504DLH r" + rev + " o427H i9000H");
+        ptrs.bUserOverride = true; ptrs.UEVersion = 427; ptrs.bVersionDetected = false; ptrs.bLowConfidence = false;
+        ptrs.gobjectsMethod = "data_scan"; ptrs.gnamesMethod = "aob"; ptrs.gworldMethod = "aob"; ptrs.gworldPatternId = "GWLD_Z";
+        Flamme::SaveResults("HASH", ptrs, nullptr);
+        eq("HINTCACHE.16 ...and after the next scan", hintText(Flamme::LoadHints("HASH")), "|GNAM_Y|GWLD_Z v504DLH r" + rev + " o427H i9000H");
+        json rec = saved("HASH");
+        check("HINTCACHE.17 ...which is the second, of a game with no name", rec["scanCount"] == 2 && rec["gameName"] == "", rec.dump().c_str());
+        check("HINTCACHE.18 when each was chosen", rec["ueVersionUserOverrideAt"].get<std::string>().size() == 20 && rec["invokeTimeoutMsAt"].get<std::string>().back() == 'Z');
+        check("HINTCACHE.19 both taken back", Flamme::SaveUserOverride("HASH", 0, "Named.exe") && Flamme::SaveInvokeTimeout("HASH", 0, "Again.exe"));
+        rec = saved("HASH");
+        check("HINTCACHE.20 ...leave nothing", !rec.contains("ueVersionUserOverride") && !rec.contains("ueVersionUserOverrideAt")
+              && !rec.contains("invokeTimeoutMs") && !rec.contains("invokeTimeoutMsAt") && rec["gameName"] == "Again.exe", rec.dump().c_str());
+        check("HINTCACHE.21 of a game never scanned, both", Flamme::SaveInvokeTimeout("NEW", 1, "New.exe") && Flamme::SaveUserOverride("NEW", 505, nullptr));
+        eq("HINTCACHE.22 ...are all there is", cut(saved("NEW"), { "invokeTimeoutMsAt", "ueVersionUserOverrideAt" }),
+           R"({"gameName":"New.exe","invokeTimeoutMs":1,"invokeTimeoutMsAt":"T","peHash":"NEW","ueVersionUserOverride":505,"ueVersionUserOverrideAt":"T"})");
+        eq("HINTCACHE.23 ...and are no detection", hintText(Flamme::LoadHints("NEW")), "|| v0 r0 o505H i1H");
+        check("HINTCACHE.24 a wait below nothing takes it back", Flamme::SaveInvokeTimeout("NEW", -5, nullptr) && !saved("NEW").contains("invokeTimeoutMs"));
+
+        // The pattern that found a decoy is not tried first again.
+        ptrs.gobjectsMethod = "aob";
+        Flamme::SaveResults("HASH", ptrs, "Game.exe");
+        Flamme::UpdateGObjectsMethod("HASH", nullptr);
+        check("HINTCACHE.25 with no word for how it was found nothing changes", saved("HASH")["gObjects"]["method"] == "aob");
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan_recovery");
+        eq("HINTCACHE.26 found another way: no pattern, and the counts stand", saved("HASH")["gObjects"].dump(),
+           R"({"method":"data_scan_recovery","patternId":"","patternsHit":2,"patternsTried":5})");
+        std::string before = text();
+        Flamme::UpdateGObjectsMethod("NEVER", "data_scan");
+        check("HINTCACHE.27 for a game never saved nothing is", text() == before);
+
+        // Files that are not what they should be.
+        const std::pair<const char*, const char*> odd[] = {
+            { "", "an empty file" }, { "{ \"games\": {", "half a file" }, { "[1]", "a list" }, { "{}", "no games" }, { R"({"games":3})", "games that are none" },
+            { R"({"games":{"HASH":7}})", "a record that is none" }, { R"({"games":{"HASH":{}}})", "an empty record" },
+            { R"({"games":{"HASH":{"gObjects":1,"gNames":{"method":"aob"},"gWorld":{"patternId":"P"},"ueVersion":"504","ueVersionUserOverride":true,"invokeTimeoutMs":-1}}})", "fields of the wrong kind" },
+            { R"({"games":{"HASH":{"gObjects":{"method":1,"patternId":"P"},"gNames":{"method":"aob","patternId":2},"ueVersionUserOverride":0,"invokeTimeoutMs":0}}})", "more of them" } };
+        for (const auto& o : odd) {
+            put(file, o.first);
+            eq((std::string("HINTCACHE.28 loaded from ") + o.second).c_str(), hintText(Flamme::LoadHints("HASH")), nothing);
+            check((std::string("HINTCACHE.29 saved over ") + o.second).c_str(), Flamme::SaveUserOverride("HASH", 504, "G") && Flamme::LoadHints("HASH").userOverrideVersion == 504);
+        }
+        // One that does not read holds every game's record all the same: it is moved aside under the name the UI gives such
+        // a file, and only the newest five are kept.
+        auto aside = [&] { std::vector<std::wstring> v;
+            for (auto& x : fs::directory_iterator(dir, ec)) if (x.path().filename().wstring().find(L".corrupt-") != std::wstring::npos) v.push_back(x.path().filename().wstring());
+            std::sort(v.begin(), v.end()); return v; };
+        for (const auto& n : aside()) fs::remove(dir / n, ec);
+        for (const char* good : { "{}", R"({"games":3})" }) { put(file, good); std::ignore = Flamme::SaveUserOverride("HASH", 504, "G"); }
+        check("HINTCACHE.29a one that reads is not moved aside", aside().empty());
+        put(file, "[1]");
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+        check("HINTCACHE.29b ...nor one that is only to be corrected", aside().empty() && text() == "[1]");
+        const std::wstring stem = file.filename().wstring() + L".corrupt-";
+        for (int i = 1; i <= 6; ++i) put(dir / (stem + L"20200101-00000000" + std::to_wstring(i)), "old");
+        put(dir / L"UE5CEDumper.OTHER.json.corrupt-20200101-000000001", "another's");
+        const std::wstring longer = L"UE5CEDumper.ANOTHER_COMPUTER_WITH_A_LONG_NAME.json.corrupt-20200101-000000001";
+        put(dir / longer, "another's");
+        put(file, "{ half of what every game had");
+        check("HINTCACHE.29c saved, with a new file", Flamme::SaveUserOverride("HASH", 504, "G") && Flamme::LoadHints("HASH").userOverrideVersion == 504);
+        check("HINTCACHE.29c2 ...the older of another file with a longer name are left alone", fs::remove(dir / longer, ec));
+        auto kept = aside();
+        std::string moved;
+        if (!kept.empty()) { std::ifstream f(dir / kept.back(), std::ios::binary); moved.assign(std::istreambuf_iterator<char>(f), {}); }
+        check("HINTCACHE.29d ...and the old one whole beside it", moved == "{ half of what every game had", moved.c_str());
+        check("HINTCACHE.29e ...named by the time, as the UI names it", !kept.empty() && kept.back().size() == stem.size() + 18 && kept.back().compare(0, stem.size() + 2, stem + L"20") == 0);
+        check("HINTCACHE.29f ...the five newest are kept, and another file's", kept.size() == 6 && kept[0] == stem + L"20200101-000000003" && kept[4] == L"UE5CEDumper.OTHER.json.corrupt-20200101-000000001"
+              || kept.size() == 6 && kept[0] == L"UE5CEDumper.OTHER.json.corrupt-20200101-000000001" && kept[1] == stem + L"20200101-000000003", std::to_string(kept.size()).c_str());
+        for (const auto& n : aside()) fs::remove(dir / n, ec);
+        for (const char* o : { "", "[1]", R"({"version":2})", R"({"games":3})", R"({"games":{"HASH":7}})" }) {
+            put(file, o);
+            Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+            eq("HINTCACHE.30 a correction makes no record", text(), o);
+        }
+        put(file, R"({"games":{"HASH":{"gObjects":4,"ueVersion":504},"B":{"x":1}},"version":2,"mine":[1]})");
+        Flamme::UpdateGObjectsMethod("HASH", "data_scan");
+        eq("HINTCACHE.31 a correction of a record without the part it corrects, and all else kept", json::parse(text(), nullptr, false).dump(),
+           R"({"games":{"B":{"x":1},"HASH":{"gObjects":{"method":"data_scan","patternId":""},"ueVersion":504}},"mine":[1],"version":2})");
+        eq("HINTCACHE.32 a version with nothing said of it", hintText(Flamme::LoadHints("HASH")), "|| v504H r0 o0 i0");
+
+        check("HINTCACHE.32a a file of a later version keeps its version", Flamme::SaveUserOverride("HASH", 504, "G") && json::parse(text(), nullptr, false)["version"] == 2);
+        check("HINTCACHE.32b a version chosen for a game never seen names the game", Flamme::SaveUserOverride("FIRST", 505, "First.exe")
+              && cut(saved("FIRST"), { "ueVersionUserOverrideAt" }) == R"({"gameName":"First.exe","peHash":"FIRST","ueVersionUserOverride":505,"ueVersionUserOverrideAt":"T"})", saved("FIRST").dump().c_str());
+
+        // The file held by another program.
+        before = text();
+        HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        check("HINTCACHE.33 a file that cannot be replaced: not saved, and that is said", !Flamme::SaveUserOverride("HASH", 503, "G"));
+        CloseHandle(h);
+        check("HINTCACHE.34 ...it is as it was, and no copy is left", text() == before && count() == 4, std::to_string(count()).c_str());
+        h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        eq("HINTCACHE.35 a file that cannot be read: nothing loaded", hintText(Flamme::LoadHints("HASH")), nothing);
+        check("HINTCACHE.36 ...and nothing saved, for the other games in it would be lost", !Flamme::SaveUserOverride("HASH", 503, "G"));
+        CloseHandle(h);
+        check("HINTCACHE.37 ...it is as it was", text() == before);
+        // Let go of between the read and the write: a file that could not be read is not one with nothing in it.
+        h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        const bool wrote = Flamme::UpdateCacheRecord(file, "HASH", true, [&](json&, json& r) { CloseHandle(h); h = nullptr; r["x"] = 1; }, "held");
+        if (h) CloseHandle(h);
+        check("HINTCACHE.37b ...held only while it was read: the other games in it are kept", !wrote && text() == before, text().c_str());
+        put(file, before);
+        const fs::path staging = Flamme::MakeTempPath(file);
+        fs::create_directories(staging, ec);
+        check("HINTCACHE.38 no place for the copy: not saved", !Flamme::SaveInvokeTimeout("HASH", 100, "G") && text() == before);
+        fs::remove_all(staging, ec);
+        g_fxCacheRoot = (root / L"never" / L"made").wstring();
+        check("HINTCACHE.38b the folder is made when there is none", Flamme::SaveUserOverride("HASH", 504, "G") && Flamme::LoadHints("HASH").userOverrideVersion == 504);
+        g_fxCacheRoot = root.wstring();
+
+        // The lock: held by one that ended is free; held by one at work is waited for, and then given up.
+        const std::wstring lockName = std::wstring(Grimoire::HINTCACHE_LOCK_PREFIX) + file.filename().wstring();
+        HANDLE keep = CreateMutexW(nullptr, FALSE, lockName.c_str());
+        std::thread([&] { WaitForSingleObject(keep, INFINITE); }).join();
+        check("HINTCACHE.39 left locked by one that ended", Flamme::SaveUserOverride("HASH", 503, "G"));
+        if (!quick) {
+            std::atomic<int> phase{0};
+            std::thread holder([&] { WaitForSingleObject(keep, INFINITE); phase = 1; while (phase != 2) Sleep(1); ReleaseMutex(keep); });
+            while (phase != 1) Sleep(1);
+            before = text();
+            SeinCapture::Start();
+            check("HINTCACHE.40 locked by one at work: not saved", !Flamme::SaveUserOverride("HASH", 501, "G") && text() == before);
+            SeinCapture::Stop();
+            check("HINTCACHE.41 ...and that is in the log", SeinCapture::Count('W', "another writer held the cache") == 1);
+            check("HINTCACHE.42 ...but loaded all the same", Flamme::LoadHints("HASH").userOverrideVersion == 503);
+            phase = 2;
+            holder.join();
+        }
+        CloseHandle(keep);
+        g_fxComputer.clear();
+        check("HINTCACHE.43 a computer with no name has its file too", Flamme::SaveUserOverride("HASH", 502, "G") && fs::exists(dir / L"UE5CEDumper.UNKNOWN.json"));
+        Flamme::SaveResults("HASH", ptrs, "Game.exe");
+        check("HINTCACHE.44 ...a scan's too", Flamme::LoadHints("HASH").gnamesPatternId == "GNAM_Y");
+
+        // The switch for what is still being tried out: off, unless its file says on.
+        const fs::path sw = dir / L"experimental.json";
+        fs::remove(sw, ec);
+        check("EXPERIMENTAL.01 with no file it is off", !Flamme::ReadExperimentalSwitch());
+        for (const char* off : { "", "{", "[]", "true", "{}", R"({"enabled":false})", R"({"enabled":1})", R"({"enabled":"true"})" }) {
+            put(sw, off);
+            check("EXPERIMENTAL.02 off", !Flamme::ReadExperimentalSwitch(), off);
+        }
+        put(sw, R"({"enabled":true})");
+        check("EXPERIMENTAL.03 on", Flamme::ReadExperimentalSwitch());
+        const bool asked = Flamme::IsExperimentalEnabled();
+        put(sw, asked ? "{}" : R"({"enabled":true})");
+        check("EXPERIMENTAL.04 asked once, the answer stands", Flamme::IsExperimentalEnabled() == asked);
+        Flamme::ForgetExperimentalSwitch();
+        check("EXPERIMENTAL.06 ...until it is asked anew", Flamme::IsExperimentalEnabled() == !asked);
+        g_fxCacheRoot.clear();
+        check("EXPERIMENTAL.05 with no folder it is off", !Flamme::ReadExperimentalSwitch());
+        fs::remove_all(root, ec);
+    }
+
     // -- HINTCACHELOCK -- [PIPE-PER-PROCESS-2026-11-06] The hint cache is changed under one lock. On a temp
     // file, never the user's real cache (GetCacheFilePath), so only UpdateCacheRecord is called, never a public Save*.
-    {
+    if (!quick) {
         blk("HINTCACHELOCK - two writers at once both keep their change");
         namespace fs = std::filesystem;
         const fs::path dir = fs::temp_directory_path() / ("flamme_lock_" + std::to_string(GetCurrentProcessId()));
         std::error_code ec;
         fs::remove_all(dir, ec);
         fs::create_directories(dir, ec);
-        const fs::path file = dir / "UE5CEDumper.TEST.json";
+        // The lock goes by the file's name, for every process of this user: a name of our own, or a second copy of this
+        // program running beside us is waited for.
+        const fs::path file = dir / ("UE5CEDumper.TEST" + std::to_string(GetCurrentProcessId()) + ".json");
         auto readRec = [&]() {
             std::ifstream ifs(file);
             nlohmann::json root = nlohmann::json::parse(ifs, nullptr, false);
@@ -2312,8 +2729,8 @@ int main() {
         static uint8_t fcFloat[0x20] = {}, fcGarbage[0x20] = {};
         *reinterpret_cast<int32_t*>(fcFloat + DynOff::FFIELDCLASS_NAME) = 1;
         *reinterpret_cast<int32_t*>(fcGarbage + DynOff::FFIELDCLASS_NAME) = 2;
-        static uint8_t asProp[2][kFields][0x80] = {};
-        static uint8_t asCls[2][0x100] = {};
+        static uint8_t asProp[3][kFields][0x80] = {};
+        static uint8_t asCls[3][0x100] = {};
         auto makeClass = [&](int c, uint8_t* fieldClass) {
             for (int i = 0; i < kFields; ++i) {
                 uint8_t* p = asProp[c][i];
@@ -2348,6 +2765,17 @@ int main() {
               std::to_string(real.fields.size()).c_str());
         check("ALLSCALAR control: a class whose type names resolve to nothing still warns -- the case the line is for",
               broken.fields.size() == kFields && brokenWarn == 1, std::to_string(brokenWarn).c_str());
+        // [FIXED-ARRAY-PAST-FIRST-2026-12-23] The same class with its last field an array of four: one property still.
+        const uintptr_t manyCls = makeClass(2, fcGarbage);
+        *reinterpret_cast<int32_t*>(asProp[2][kFields - 1] + DynOff::FPROPERTY_ELEMSIZE - 4) = 4;
+        *reinterpret_cast<int32_t*>(asCls[2] + DynOff::USTRUCT_PROPSSIZE) += 12;
+        SeinCapture::Start();
+        const auto many = Ubel::WalkInstance(inst, manyCls, 64, 2, false);
+        SeinCapture::Stop();
+        check("ALLSCALAR: a fixed array among them counts once, and the class still warns",
+              many.fields.size() == kFields && many.fields.back().fixedElements.size() == 4
+                  && SeinCapture::Count('W', kWarn) == 1,
+              std::to_string(many.fields.back().fixedElements.size()).c_str());
         check("ALLSCALAR ⭐: a struct of real scalar types is not reported as broken type resolution",
               realWarn == 0, std::to_string(realWarn).c_str());
     }
@@ -3336,7 +3764,7 @@ int main() {
         check("OPTLAYOUT control: the container cache sees the struct optional's array",
               olConts.size() == 1 && olConts[0].offset == kField, std::to_string(olConts.size()).c_str());
         check("OPTLAYOUT ⭐: ...and gates it on the optional's bIsSet (+24 from the array)",
-              olConts.size() == 1 && olConts[0].setFlagOffset == 24);
+              olConts.size() == 1 && olConts[0].setFlags == std::vector<int32_t>{ 24 });
 
         g_cachedUEVersion           = savedVerO;
         DynOff::bCasePreservingName = savedCpnO;
@@ -4442,14 +4870,16 @@ int main() {
     // ⛔ OWN NAMES, NO POOL: the pawn is reached through reflection alone (GWorld -> OwningGameInstance -> LocalPlayers[0]
     // -> PlayerController -> Pawn), so no object array is consulted. [SOLIDE-NATIVE-BOOL] A packed bool shares its byte
     // with seven others and only its own bit may change; a native bool owns the byte and holds 0x01 / 0x00, never 0xFF.
-    {   blk("GODMODE - Solitar resolves the local pawn and writes only the bits it owns");
-        static uint8_t gmEntry[17][0x40] = {};
-        const char* gmNames[17] = { "", "ObjectProperty", "ArrayProperty", "BoolProperty", "OwningGameInstance",
+    if (!quick) {   blk("GODMODE - Solitar resolves the local pawn and writes only the bits it owns");
+        constexpr int kGmNames = 23;
+        static uint8_t gmEntry[kGmNames][0x40] = {};
+        const char* gmNames[kGmNames] = { "", "ObjectProperty", "ArrayProperty", "BoolProperty", "OwningGameInstance",
                                     "LocalPlayers", "PlayerController", "Pawn", "bCanBeDamaged", "bInvincible",
                                     "GmWorld", "GmGameInstance", "GmLocalPlayer", "GmPlayerController", "GmPawn",
-                                    "DebugCameraController", "OriginalControllerRef" };
-        static uintptr_t gmChunk[18] = {};
-        for (int i = 1; i <= 16; ++i) {
+                                    "DebugCameraController", "OriginalControllerRef", "GmFreeCam", "HeroInput", "Player",
+                                    "LocalPlayer", "PlayerControllerPanel", "OwningPlayer" };
+        static uintptr_t gmChunk[kGmNames + 1] = {};
+        for (int i = 1; i < kGmNames; ++i) {
             memcpy(gmEntry[i] + 0x10, gmNames[i], strlen(gmNames[i]) + 1);
             gmChunk[i] = reinterpret_cast<uintptr_t>(gmEntry[i]);
         }
@@ -4624,6 +5054,60 @@ int main() {
             Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
             gmPawn[0x44] = 0xFF;
             gmPawn[0x48] = 0x00;
+        }
+
+        // [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS] Which controller: by derivation and by its Player, never by a name.
+        {
+            static uint8_t cBase[0x100] = {}, cHero[0x100] = {}, cLocal[0x100] = {}, cFree[0x100] = {}, cPanel[0x100] = {};
+            static uint8_t qPlayer[0x100] = {}, qPawn[0x100] = {}, qOwning[0x100] = {}, qPanelPawn[0x100] = {};
+            prop(qPlayer, 1, 19, 0x40, 8, qPawn);
+            prop(qPawn, 1, 7, 0x30, 8, nullptr);        cls(cBase, 6, qPlayer, 0x48);       // PlayerController
+            cls(cHero, 18, nullptr, 0x48);              putP(cHero, DynOff::USTRUCT_SUPER, A(cBase));
+            cls(cLocal, 20, nullptr, 0x38);             // LocalPlayer
+            cls(cFree, 17, nullptr, 0x40);              putP(cFree, DynOff::USTRUCT_SUPER, A(gmDccCls));
+            prop(qOwning, 1, 22, 0x40, 8, qPanelPawn);  // a widget merely named after the controller
+            prop(qPanelPawn, 1, 7, 0x30, 8, nullptr);   cls(cPanel, 21, qOwning, 0x48);
+            static uint8_t player[0x60] = {}, hero[0x60] = {}, bot[0x60] = {}, panel[0x60] = {}, freeCam[0x60] = {}, otherPawn[0x60] = {};
+            putP(player, Grimoire::OFF_UOBJECT_CLASS, A(cLocal));
+            putP(hero, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+            putP(bot, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+            putP(panel, Grimoire::OFF_UOBJECT_CLASS, A(cPanel));
+            putP(freeCam, Grimoire::OFF_UOBJECT_CLASS, A(cFree));
+            putP(otherPawn, Grimoire::OFF_UOBJECT_CLASS, A(gmPawnCls));
+            putP(hero, 0x40, A(player));                putP(hero, 0x30, A(gmPawn));
+            putP(bot, 0x30, A(otherPawn));              // no Player: not the local one
+            putP(panel, 0x40, A(player));               putP(panel, 0x30, A(otherPawn));
+            putP(freeCam, 0x30, A(hero));               // OriginalControllerRef; no pawn of its own
+            otherPawn[0x44] = 0xFF;
+            static FakePool pickPool;
+            pickPool.Build(3);
+            uint8_t* order[3] = { panel, bot, hero };
+            for (int32_t i = 0; i < 3; ++i) {
+                const uintptr_t at = A(order[i]);
+                memcpy(pickPool.chunks[0].data() + i * FakePool::kItemSize, &at, sizeof(at));
+                put32(order[i], Grimoire::OFF_UOBJECT_INDEX, i);
+            }
+            Aura::InitWithExtendedLayout(pickPool.Addr(), FakePool::kItemSize);
+            auto reaches = [&](const char* what) {
+                gmPawn[0x44] = 0xFF;
+                const int32_t on = Solitar::SetGodMode(true);
+                check(what, on == 1 && gmPawn[0x44] == 0xFB && otherPawn[0x44] == 0xFF, std::to_string(on).c_str());
+                check("GODMODE: ...and OFF puts it back", Solitar::SetGodMode(false) == 0 && gmPawn[0x44] == 0xFF, hex(gmPawn[0x44]));
+            };
+            putP(gmWorld, 0x30, 0);
+            reaches("GODMODE ⭐: with no game instance, the local player's controller by derivation and by its Player");
+            putP(gmWorld, 0x30, A(gmGi));
+            put32(gmGi, 0x38, 0);
+            reaches("GODMODE: with no local player in the array, the same");
+            put32(gmGi, 0x38, 1);
+            putP(gmLp, 0x30, 0);
+            reaches("GODMODE: with a local player that has no controller, the same");
+            putP(gmLp, 0x30, A(freeCam));
+            reaches("GODMODE ⭐: a debug camera, of a class named without the word, is passed through to the player's controller");
+            putP(freeCam, 0x30, 0);
+            check("GODMODE: one with nothing behind it has no pawn", Solitar::GetGodMode() == Solitar::PR_ERR_NO_PAWN);
+            putP(gmLp, 0x30, A(gmPc));
+            Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);
         }
 
         std::vector<Solitar::ProtectBit> bits;
@@ -5588,6 +6072,33 @@ int main() {
         Genau::s_sparseDelegatesCache.store(reinterpret_cast<uintptr_t>(spOuter));
         g_cachedUEVersion = 505;
 
+        // [NAME-NUMBER-DROPPED-2026-12-23] A delegate named OnHit_2 and a bound function named OnHit_4: both are the
+        // name "OnHit" with a number beside it. The owner has an OnHit too, which is not OnHit_2.
+        spPut32(spInner[2], 0x04, 3);
+        spPut32(spBinding, 0x0C, 5);
+        const auto spOwnerAt = reinterpret_cast<uintptr_t>(spOwner);
+        const Aura::SparseDelegateResult numbered = Aura::WalkSparseDelegateBindings(spOwnerAt, "OnHit_2", 8);
+        check("NAMENUM \xE2\xAD\x90: a sparse delegate is found by its name with the number",
+              numbered.nameFound && numbered.bindings.size() == 1, std::to_string(numbered.bindings.size()).c_str());
+        check("NAMENUM \xE2\xAD\x90: ...and the function bound to it is named with its number",
+              numbered.bindings.size() == 1 && numbered.bindings[0].functionName == "OnHit_4",
+              numbered.bindings.empty() ? "(none)" : numbered.bindings[0].functionName.c_str());
+        uint8_t* const spItem = pool.chunks[0].data() + 3 * static_cast<size_t>(FakePool::kItemSize);
+        uintptr_t spBound = 0;
+        memcpy(&spBound, spItem, 8);
+        spPut32(spItem, 0x10, 77);            // its serial number
+        spPut32(spBinding, 0x00, 3);
+        spPut32(spBinding, 0x04, 77);
+        Aura::ContainerScanStats stN;
+        const auto spNamed = Aura::FindReferencesToUObject(spBound, 32, &stN);
+        check("NAMENUM \xE2\xAD\x90: Find References names the delegate that holds the binding with its number",
+              spNamed.size() == 1 && spNamed[0].fieldName == "OnHit_2", spNamed.empty() ? "(none)" : spNamed[0].fieldName.c_str());
+        spPut32(spItem, 0x10, 0);
+        spPut32(spBinding, 0x00, -1);
+        spPut32(spBinding, 0x04, 0);
+        spPut32(spInner[2], 0x04, 0);
+        spPut32(spBinding, 0x0C, 0);
+
         Genau::s_sparseDelegatesCache.store(savedStoreSp);
         Genau::s_sparseDelegatesScanned.store(savedScannedSp);
         DynOff::bCasePreservingName = savedCpnSp;
@@ -6107,6 +6618,22 @@ int main() {
                   inst.results.size() == 1 && inst.results[0].addr == A(bChan0)
                       && inst.results[0].name == "ActorChannel_0_2",
                   inst.results.empty() ? "(none)" : inst.results[0].name.c_str());
+            // [NAME-NUMBER-DROPPED-2026-12-23] A C++ class can be numbered as well: UActorChannel_3.
+            put32(pcB[bActorChannel], numAt, 4);
+            inst = Aura::SearchByName("ActorChannel_0_2", 10);
+            check("NAMENUM \xE2\xAD\x90: search_objects names the class with its number",
+                  inst.results.size() == 1 && inst.results[0].className == "ActorChannel_3",
+                  inst.results.empty() ? "(none)" : inst.results[0].className.c_str());
+            inst = Aura::FindInstancesByClass("ActorChannel_3", true, 10);
+            check("NAMENUM \xE2\xAD\x90: find_instances takes the class name the walker shows, and answers with it",
+                  inst.results.size() == 2 && inst.results[0].className == "ActorChannel_3",
+                  inst.results.empty() ? "(none)" : inst.results[0].className.c_str());
+            inst = Aura::FindInstancesByClass("ActorChannel", true, 10);
+            check("NAMENUM: ...and the name without its number is another class's", inst.results.empty(), names(inst).c_str());
+            const auto numberedClass = Aura::FindByAddress(A(bChan0));
+            check("NAMENUM \xE2\xAD\x90: find_by_address names the class with its number",
+                  numberedClass.className == "ActorChannel_3", numberedClass.className.c_str());
+            put32(pcB[bActorChannel], numAt, 0);
             const auto lookup = Aura::FindByAddress(A(bChan0));
             check("FINDINST ⭐: find_by_address names the object with its number",
                   lookup.found && lookup.name == "ActorChannel_0_2", lookup.name.c_str());
@@ -8437,6 +8964,8 @@ int main() {
         for (int i = 0; i < kItems; ++i) {
             const int32_t nameIdx = 1;
             memcpy(sgObjects.data() + static_cast<size_t>(i) * 0x40 + Grimoire::OFF_UOBJECT_NAME, &nameIdx, 4);
+            const uintptr_t cls = reinterpret_cast<uintptr_t>(sgObjects.data());   // the first is the UClass, its own class
+            memcpy(sgObjects.data() + static_cast<size_t>(i) * 0x40 + Grimoire::OFF_UOBJECT_CLASS, &cls, sizeof(cls));
         }
         struct Built { std::vector<uint8_t> chunk0; std::vector<uintptr_t> table; std::vector<uint8_t> arr; };
         auto build = [&](Built& b, bool ue58, int stride, int objOff) -> uintptr_t {
@@ -8954,7 +9483,13 @@ int main() {
                   !Macht::IsDumperModule(GetModuleHandleW(nullptr)));
             check("AOB-SKIP-OWN-DLL identity: no module is not", !Macht::IsDumperModule(nullptr));
 
+            SeinCapture::Start();
             const std::vector<uintptr_t> walk = Macht::AOBScanAllModules(marker);
+            std::ignore = Macht::AOBScanAllModules(marker);
+            SeinCapture::Stop();
+            check("AOB-SKIP-OWN-DLL each image left out is named, and why", SeinCapture::Count('I', "owncopy_dumper.dll' at") >= 1
+                  && SeinCapture::Count('I', "owncopy_legacy.dll' at") >= 1 && SeinCapture::Count('I', "owncopy_impostor") == 0
+                  && SeinCapture::Count('I', "another build of the dumper in this process") >= 2, std::to_string(SeinCapture::Count('I', "not scanning")).c_str());
             size_t inDumper = 0, inImpostor = 0, inLegacy = 0;
             for (uintptr_t a : walk) {
                 if (inImage(a, db, dmi)) ++inDumper;
@@ -8969,6 +9504,12 @@ int main() {
                   inImpostor == 1, std::to_string(inImpostor).c_str());
             check("AOB-SKIP-OWN-DLL ...and nothing else", walk.size() == 1, std::to_string(walk.size()).c_str());
 
+            FreeLibrary(legacy);
+            legacy = nullptr;
+            SeinCapture::Start();
+            for (int i = 0; i < 3; ++i) std::ignore = Macht::AOBScanAllModules(marker);
+            SeinCapture::Stop();
+            check("AOB-SKIP-OWN-DLL ...once, however many patterns are looked for", SeinCapture::Count('I', "not scanning") <= 1, std::to_string(SeinCapture::Count('I', "not scanning")).c_str());
             const std::vector<uintptr_t> walkOwn = Macht::ScanAllModulesExcept(marker, ib);
             check("AOB-SKIP-OWN-DLL ⭐ the walk leaves out the image it holds as its own", walkOwn.empty(),
                   std::to_string(walkOwn.size()).c_str());
@@ -11554,6 +12095,171 @@ int main() {
     }
 
     {
+        blk("LINIEREADS: what the readers of a recording give, page by page, and when they refuse");
+        const auto eq = [](const char* what, const std::string& got, const std::string& want) { check(what, got == want, got.c_str()); };
+        const auto n = [](uint64_t v) { return std::to_string(v); };
+        const auto line = [&](const Linie::FuncStat& s) {
+            char num[64] = {};
+            snprintf(num, sizeof num, " mean %.3f cv %.4f", s.meanPeriodMs, s.cv);
+            return n(s.func) + ": " + n(s.count) + " from call " + n(s.firstSeq) + num + " over " + n(s.gapSamples) + " gaps, " + n(s.firstMs) + ".." + n(s.lastMs) + ", " + n(s.activeMs) + " active; ";
+        };
+        const auto table = [&] {
+            std::vector<Linie::FuncStat> all;
+            uint64_t window = 0;
+            Linie::Snapshot(all, window);
+            std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.func < b.func; });
+            std::string s;
+            for (const auto& f : all) s += line(f);
+            return s + "window " + n(window);
+        };
+        for (int round = 0; round < 2; ++round) {   // the second starts from nothing, as the first did
+            Linie::StartRecording();
+            Linie::RecordCall(3, 700);
+            for (const uint64_t at : { 1000, 1010, 1030, 1060 }) Linie::RecordCall(1, at);   // gaps of 10, 20 and 30
+            for (const uint64_t at : { 900, 900, 900 }) Linie::RecordCall(2, at);            // all at once
+            Linie::RecordCall(1, 1050);                                                      // late: no gap
+            Linie::StopRecording();
+            eq((std::string("LINIEREADS.0") + (round ? "2 again" : "1") + " how often and how evenly").c_str(), table(),
+               "1: 5 from call 2 mean 20.000 cv 0.4082 over 3 gaps, 1000..1060, 60 active; "
+               "2: 3 from call 6 mean 0.000 cv 0.0000 over 2 gaps, 900..900, 0 active; "
+               "3: 1 from call 1 mean 0.000 cv 0.0000 over 0 gaps, 700..700, 0 active; window 360");
+        }
+        Linie::Reset();
+        eq("LINIEREADS.03 nothing after a reset", table(), "window 0");
+
+        // A trace with one ring of parameters and one of stacks, each of `slots` calls.
+        static uint64_t s_ticks = 0, s_step = 0;
+        s_ticks = 0; s_step = 10;
+        Linie::SetTraceClockForTest([]() -> uint64_t { return s_ticks += s_step; });
+        static uint32_t s_frames = 2;
+        const auto start = [](uint64_t records, uint64_t slots) {
+            Linie::TraceConfig c;
+            c.bytes = records * sizeof(Linie::TraceRecord) + 7;   // (a part of a record is not used)
+            c.snapRingCaps = { 16 };
+            c.stackRings = 1; c.stackDepth = 4;
+            c.snapBytes = 2 * 64 + slots * (24 + 16 + 24 + 32);
+            c.copier = [](uintptr_t src, void* dst, size_t size) { memcpy(dst, reinterpret_cast<const void*>(src), size); return true; };
+            c.stackCapturer = [](uintptr_t at, uint64_t* out, uint32_t max, uint16_t& flags) -> uint32_t {
+                for (uint32_t i = 0; i < s_frames && i < max; ++i) out[i] = at + i;
+                flags = 3;
+                return s_frames;
+            };
+            c.snapPerRingPerSec = c.snapTotalPerSec = c.stackPerRingPerSec = c.stackTotalPerSec = 1000;
+            return Linie::StartTrace(c);
+        };
+        static const uint8_t params[16] = { 1, 2, 3, 4 };
+        const auto call = [](uint64_t i, bool params_, bool stack) {
+            Linie::ArmHint h;
+            h.gen = Linie::GetTraceInfo().gen; h.arm = static_cast<uint32_t>(i); h.copy = 4;
+            h.ring = params_ ? 0 : -1; h.stackRing = stack ? 0 : -1;
+            Linie::TraceToken t;
+            Linie::TraceEnter(0xF0 + i, 0xB0, 1000 * (i + 1), 1, t, reinterpret_cast<uintptr_t>(params), h);
+            Linie::TraceReturn(t, 1, reinterpret_cast<uintptr_t>(params));
+        };
+        const auto page = [&](bool stacks, uint32_t ring, uint64_t from, size_t most) {
+            uint64_t next = 777, orphans = 777;
+            std::string s;
+            if (stacks) {
+                std::vector<Linie::StackCopy> got;
+                if (!Linie::CopyStacks(ring, from, most, got, &next, &orphans)) return "refused, " + n(orphans) + " lost";
+                for (const auto& c : got) { s += n(c.index) + "=call " + n(c.entrySeq) + " after " + n(c.orphansBefore) + " lost, flags " + n(c.flags) + " cost " + n(c.ticks) + ":"; for (const auto f : c.frames) s += " " + n(f); s += "; "; }
+            } else {
+                std::vector<Linie::SnapCopy> got;
+                if (!Linie::CopySnaps(ring, from, most, got, &next, &orphans)) return "refused, " + n(orphans) + " lost";
+                for (const auto& c : got) { s += n(c.index) + "=call " + n(c.entrySeq) + " after " + n(c.orphansBefore) + " lost, arm " + n(c.arm) + ":"; for (const auto b : c.bytes) s += " " + n(b); s += "; "; }
+            }
+            return s + "next " + n(next) + ", " + n(orphans) + " lost";
+        };
+        const auto rings = [&](bool stacks) {
+            std::vector<Linie::SnapRingInfo> all(3);
+            uint64_t gen = 0;
+            const bool ok = stacks ? Linie::StackRings(all, &gen) : Linie::SnapRings(all, &gen);
+            std::string s = ok ? "" : "refused ";
+            for (const auto& r : all) s += "#" + n(r.index) + " cap " + n(r.cap) + " " + n(r.firstValid) + ".." + n(r.written) + " spent " + n(r.spentTicks) + "; ";
+            return s + (gen == Linie::GetTraceInfo().gen ? "of this recording" : "of another");
+        };
+        check("LINIEREADS.10 a trace with both kinds of ring", start(64, 8) == Linie::TraceStartStatus::Ok);
+        eq("LINIEREADS.11 its size is the records', whole ones only", n(Linie::GetTraceInfo().bytes), n(64 * sizeof(Linie::TraceRecord)));
+        for (uint64_t i = 0; i < 10; ++i) call(i, true, true);
+        eq("LINIEREADS.12 while it runs no ring is read", page(false, 0, 0, 9) + " / " + page(true, 0, 0, 9) + " / " + rings(false) + " / " + rings(true),
+           "refused, 0 lost / refused, 0 lost / refused of this recording / refused of this recording");
+        Linie::StopTrace();
+        eq("LINIEREADS.13 the rings", rings(false) + " / " + rings(true), "#0 cap 16 2..10 spent 0; of this recording / #0 cap 32 2..10 spent 100; of this recording");
+        eq("LINIEREADS.14 a page of stacks", page(true, 0, 3, 2), "3=call 6 after 0 lost, flags 3 cost 10: 4000 4001; 4=call 8 after 0 lost, flags 3 cost 10: 5000 5001; next 5, 0 lost");
+        eq("LINIEREADS.15 a page of parameters", page(false, 0, 3, 2), "3=call 6 after 0 lost, arm 3: 1 2 3 4; 4=call 8 after 0 lost, arm 4: 1 2 3 4; next 5, 0 lost");
+        for (const bool stacks : { false, true }) {
+            const std::string kind = stacks ? "stacks" : "parameters";
+            eq(("LINIEREADS.16 a page ahead of what was kept: " + kind).c_str(), page(stacks, 0, 0, 1) + " / " + page(stacks, 0, 0, 2), "next 2, 0 lost / next 2, 0 lost");
+            eq(("LINIEREADS.17 a page after the last: " + kind).c_str(), page(stacks, 0, 10, 4) + " / " + page(stacks, 0, 12, 4), "next 10, 0 lost / next 12, 0 lost");
+            eq(("LINIEREADS.18 a page of nothing: " + kind).c_str(), page(stacks, 0, 4, 0), "next 4, 0 lost");
+            check(("LINIEREADS.19 as many as there are: " + kind).c_str(), page(stacks, 0, 9, SIZE_MAX).find("9=call 18 ") == 0 && page(stacks, 0, 9, SIZE_MAX).find("; next 10, 0 lost") != std::string::npos, page(stacks, 0, 9, SIZE_MAX).c_str());
+            eq(("LINIEREADS.20 a ring there is not: " + kind).c_str(), page(stacks, 1, 0, 9), "refused, 0 lost");
+        }
+        const auto costs = [&] { const auto i = Linie::GetTraceInfo(); return n(i.stack.captures) + " taken, " + n(i.stack.spentTicks) + " spent, " + n(i.stack.maxTicks) + " the dearest"; };
+        eq("LINIEREADS.21 what the stacks cost", costs(), "10 taken, 100 spent, 10 the dearest");
+
+        // The trace keeps two calls, the rings eight: the calls of the first slots are gone.
+        s_step = 1;
+        check("LINIEREADS.30 a trace smaller than its rings", start(4, 8) == Linie::TraceStartStatus::Ok);
+        eq("LINIEREADS.31 the costs start from nothing", costs(), "0 taken, 0 spent, 0 the dearest");
+        for (uint64_t i = 0; i < 5; ++i) call(i, true, true);
+        s_step = 5;
+        s_frames = 9;   // more than a slot holds
+        call(5, true, true);
+        s_step = 1;
+        s_frames = 2;
+        Linie::StopTrace();
+        eq("LINIEREADS.32 a stack whose call is gone is counted and left out", page(true, 0, 0, 99), "4=call 8 after 4 lost, flags 3 cost 1: 5000 5001; 5=call 10 after 4 lost, flags 3 cost 5: 6000 6001 6002 6003; next 6, 4 lost");
+        eq("LINIEREADS.33 ...and so are parameters", page(false, 0, 2, 99), "4=call 8 after 2 lost, arm 4: 1 2 3 4; 5=call 10 after 2 lost, arm 5: 1 2 3 4; next 6, 2 lost");
+        eq("LINIEREADS.34 the dearest", costs(), "6 taken, 10 spent, 5 the dearest");
+        {
+            std::vector<uintptr_t> funcs, objs;
+            std::vector<Linie::FuncIdentity> who;
+            uint64_t gen = 0;
+            check("LINIEREADS.35 the functions the trace kept", Linie::TraceDistinct(funcs, objs, &gen, &who) && funcs == std::vector<uintptr_t>{ 0xF4, 0xF5 } && objs == std::vector<uintptr_t>{ 0xB0 } && who.size() == 2 && !who[0].captured && gen == Linie::GetTraceInfo().gen);
+        }
+        check("LINIEREADS.40 the smallest trace", start(2, 8) == Linie::TraceStartStatus::Ok);
+        call(1, false, false);
+        Linie::StopTrace();
+        {
+            std::vector<uintptr_t> funcs, objs;
+            check("LINIEREADS.41 a new trace has functions of its own", Linie::TraceDistinct(funcs, objs, nullptr, nullptr) && funcs == std::vector<uintptr_t>{ 0xF1 });
+        }
+        check("LINIEREADS.42 ...and one record is too few", start(1, 8) == Linie::TraceStartStatus::TooSmall && !Linie::GetTraceInfo().allocated);
+        eq("LINIEREADS.43 with no trace nothing is read", page(false, 0, 0, 9) + " / " + page(true, 0, 0, 9) + " / " + rings(false) + " / " + rings(true),
+           "refused, 0 lost / refused, 0 lost / refused of this recording / refused of this recording");
+        {
+            std::vector<uintptr_t> funcs, objs;
+            std::vector<Linie::TraceRecord> recs;
+            check("LINIEREADS.44 ...the trace and its functions neither", !Linie::TraceDistinct(funcs, objs, nullptr, nullptr) && !Linie::CopyTrace(0, 9, recs) && !Linie::ReleaseIfEmpty());
+            const auto i = Linie::GetTraceInfo();
+            check("LINIEREADS.45 ...and nothing is left in what is said of it", !i.allocated && !i.tracing && i.quiesced && i.bytes == 0 && i.capacity == 0 && i.written == 0 && !i.snap.allocated && i.snap.bytes == 0 && i.snap.slotsPerRing == 0 && i.snap.rings == 0 && i.stack.rings == 0 && i.stack.captures == 0);
+        }
+        {   // the trace's own clock is the computer's
+            Linie::SetTraceClockForTest(nullptr);
+            LARGE_INTEGER before{}, after{};
+            QueryPerformanceCounter(&before);
+            start(8, 8);
+            call(1, false, false);
+            Linie::StopTrace();
+            QueryPerformanceCounter(&after);
+            std::vector<Linie::TraceRecord> recs;
+            check("LINIEREADS.50 the time of a call", Linie::CopyTrace(0, 9, recs) && recs.size() == 2 && recs[0].ticks >= static_cast<uint64_t>(before.QuadPart) && recs[1].ticks >= recs[0].ticks && recs[1].ticks <= static_cast<uint64_t>(after.QuadPart));
+        }
+        {   // one name asked for twice, for two things
+            const Linie::NameKey k{ 5, 0, 7, 0 };
+            for (const bool swap : { false, true }) {
+                std::vector<Linie::ArmSpec> specs = { Linie::ArmSpec{ k, true, -1, 0 }, Linie::ArmSpec{ k, false, 2, 64 } };
+                specs[0].stackRing = -1; specs[1].stackRing = 3;
+                if (swap) std::swap(specs[0], specs[1]);
+                const auto st = Linie::BuildArmState(specs, 4);
+                check((std::string("LINIEREADS.51 one name for two things") + (swap ? ", the other way round" : "")).c_str(), st->specs.size() == 1 && st->specs[0].tick && st->specs[0].ring == 2 && st->specs[0].ringCap == 64 && st->specs[0].stackRing == 3);
+            }
+        }
+        Linie::FreeTrace();
+    }
+
+    if (!quick) {
         blk("LIVEFUNCS-TIMELINE: Linie's call trace -- the ring, the ticked scope, what Stop leaves behind");
         // A clock that counts, so the ticks of every record are known.
         static uint64_t s_fakeTicks = 0;
@@ -12647,7 +13353,7 @@ int main() {
         Linie::Reset();
     }
 
-    {
+    if (!quick) {
         blk("LIVEFUNCS-STEP2: arms handed to the background read, sealed at Stop, freed with the trace");
         // docs/archive/live-funcs-step2-items.md, N4. Every 0xBx address is the followed function (a reload per address).
         auto reader = [](uintptr_t f, Linie::FuncIdentity& out) -> bool {
@@ -12824,7 +13530,7 @@ int main() {
         Linie::FreeTrace();
     }
 
-    {
+    if (!quick) {
         blk("LIVEFUNCS-STEP2: the snapshot rings -- one per choice in one allocation, the same K, freed with the trace");
         // docs/archive/live-funcs-step2-items.md, S1 (T12). Two rings of 16 and 40 bytes: slots of 24 + 16 and 24 + 40, each
         // ring 64-aligned. K = (bytes - 64 * rings) / (40 + 64).
@@ -13243,7 +13949,7 @@ int main() {
         Linie::SetTraceClockForTest(nullptr);
     }
 
-    {
+    if (!quick) {
         blk("LIVEFUNCS-STEP2: a copy that cannot be made -- no block, a fault, a cut -- and TR2 with the copier inside");
         // docs/archive/live-funcs-step2-items.md, S6. The copier is the step-2 work that runs inside the hook's in-flight
         // section; a copier that blocks or throws stands in for a fault in the game's memory.
@@ -16586,6 +17292,18 @@ int main() {
         otherOffset.offset = 0x2A4;
         check("control: the key still separates offsets (the name alone does not make it)",
               Aura::GroupDescInternKey("BP_Hero_C", i16) != Aura::GroupDescInternKey("BP_Hero_C", otherOffset));
+        // Two classes of one short name may have the field in an optional and not: refine reads where the flag is from
+        // the descriptor. [OPTIONAL-STRUCT-VALUES-NOT-SCANNED-2026-12-23]
+        Aura::GroupLeafMeta held = i16;
+        held.valueFlags = { 4 };
+        check("a field in an optional interns apart from one that is not",
+              Aura::GroupDescInternKey("BP_Hero_C", i16) != Aura::GroupDescInternKey("BP_Hero_C", held));
+        Aura::GroupLeafMeta under = i16, further = i16;
+        under.objectFlags   = { { 4 } };
+        further.objectFlags = { { 0, 4 } };
+        const std::string keys[] = { Aura::GroupDescInternKey("BP_Hero_C", held), Aura::GroupDescInternKey("BP_Hero_C", under), Aura::GroupDescInternKey("BP_Hero_C", further) };
+        check("...and by whether the flag is counted from the value, the object or a buffer of it",
+              keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2]);
     }
 
     // [SCAN-LINKER-LOG-2026-11-19]: the linker verdict from a PE's headers and debug directory, on built headers, then

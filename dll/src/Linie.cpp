@@ -913,17 +913,19 @@ bool CopySnaps(uint32_t ring, uint64_t from, size_t maxSlots, std::vector<SnapCo
     if (end <= begin) return true;
     if (next) *next = end;
     const uint64_t traceFirst = FirstValidLocked();
+    uint64_t missing = 0;
     for (uint64_t k = begin; k < end; ++k) {
         const uint8_t* slot = r.base + (k % g_trace.snapK) * r.slot;
         const auto* hdr = reinterpret_cast<const SnapSlotHeader*>(slot);
         if ((hdr->seqKind & ~kSnapAfterBit) != k) continue;   // written out of turn when the ring lapped mid-write
         if (hdr->entrySeq < traceFirst) {                      // its call's entry record is gone from the trace
-            if (orphans) ++*orphans;
+            ++missing;
             continue;
         }
         SnapCopy c;
         c.index    = k;
         c.entrySeq = hdr->entrySeq;
+        c.orphansBefore = missing;
         c.after    = (hdr->seqKind & kSnapAfterBit) != 0;
         c.len      = hdr->len;
         c.flags    = hdr->flags;
@@ -932,6 +934,7 @@ bool CopySnaps(uint32_t ring, uint64_t from, size_t maxSlots, std::vector<SnapCo
         c.bytes.assign(slot + sizeof(SnapSlotHeader), slot + sizeof(SnapSlotHeader) + n);
         out.push_back(std::move(c));
     }
+    if (orphans) *orphans = missing;
     return true;
 }
 
@@ -969,17 +972,19 @@ bool CopyStacks(uint32_t s, uint64_t from, size_t maxSlots, std::vector<StackCop
     if (end <= begin) return true;
     if (next) *next = end;
     const uint64_t traceFirst = FirstValidLocked();
+    uint64_t missing = 0;
     for (uint64_t k = begin; k < end; ++k) {
         const uint8_t* slot = r.base + (k % g_trace.snapK) * r.slot;
         const auto* hdr = reinterpret_cast<const SnapSlotHeader*>(slot);
         if (hdr->seqKind != k) continue;          // written out of turn when the ring lapped mid-write, or unfinished
         if (hdr->entrySeq < traceFirst) {         // its call's entry record is gone from the trace
-            if (orphans) ++*orphans;
+            ++missing;
             continue;
         }
         StackCopy c;
         c.index    = k;
         c.entrySeq = hdr->entrySeq;
+        c.orphansBefore = missing;
         c.len      = hdr->len;
         c.flags    = hdr->flags;
         c.ticks    = hdr->arm;
@@ -988,6 +993,7 @@ bool CopyStacks(uint32_t s, uint64_t from, size_t maxSlots, std::vector<StackCop
         if (n != 0) memcpy(c.frames.data(), slot + sizeof(SnapSlotHeader), n * sizeof(uint64_t));
         out.push_back(std::move(c));
     }
+    if (orphans) *orphans = missing;
     return true;
 }
 

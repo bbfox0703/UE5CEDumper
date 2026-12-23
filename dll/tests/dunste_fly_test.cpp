@@ -3,8 +3,8 @@
 //
 // WHY A TEST EXECUTABLE OF ITS OWN
 //   Dunste.cpp keeps file-local copies of the pawn chain (DerefWorld, ResolvePawn, ...) that Solitar.cpp keeps too, so
-//   it cannot join dll_core_test's single translation unit. It is compiled here as its own unit and linked against
-//   ue5_testcore, the same core files built as a library.
+//   it cannot join dll_core_test's single translation unit. It is #included here, for the keyboard and the window it
+//   asks and for a tick without its worker, and linked against ue5_testcore, the same core files built as a library.
 //
 // WHAT IS FAKED
 //   * The world: GWorld -> OwningGameInstance -> LocalPlayers[0] -> PlayerController -> Pawn -> CharacterMovement,
@@ -12,7 +12,8 @@
 //   * The game thread: Stark::IsGameThreadResponsive answers what the test says, and UE5_CallProcessEventEx records
 //     each call and returns the code the test chose. On 0 it does what SetActorEnableCollision does in a game: it
 //     sets the pawn's bActorEnableCollision to the call's argument, so the plugin's own read sees the result.
-//   * No keys: the test process owns no window, so Fly never samples the keyboard and every tick writes a hover.
+//   * The keyboard and the foreground window: no key and somebody else's window until a block says otherwise, so a
+//     tick writes a hover.
 
 #include <windows.h>
 #include <stdarg.h>
@@ -28,6 +29,7 @@
 #include <tuple>      // std::ignore
 #include <vector>
 
+#include "Aura.h"
 #include "Dunste.h"
 #include "Grimoire.h"
 #include "Serie.h"
@@ -36,10 +38,25 @@
 
 // ── the externals ue5_testcore and Dunste.cpp leave to the test ─────────────────────────────────────────────────
 
+static std::mutex g_logMu;
+static std::vector<std::string> g_log;
+static void Line(const char* fmt, va_list ap) {
+    char b[1024];
+    vsnprintf(b, sizeof b, fmt, ap);
+    std::lock_guard<std::mutex> lk(g_logMu);
+    g_log.emplace_back(b);
+}
+static size_t Logged(const std::string& needle) {
+    std::lock_guard<std::mutex> lk(g_logMu);
+    size_t n = 0;
+    for (const auto& l : g_log) n += l.find(needle) != std::string::npos;
+    return n;
+}
+static void ForgetLog() { std::lock_guard<std::mutex> lk(g_logMu); g_log.clear(); }
 namespace Sein {
-void Info(const char*, const char*, ...) {}
-void Error(const char*, const char*, ...) {}
-void Warn(const char*, const char*, ...) {}
+void Info(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(fmt, ap); va_end(ap); }
+void Error(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(fmt, ap); va_end(ap); }
+void Warn(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(fmt, ap); va_end(ap); }
 void Debug(const char*, const char*, ...) {}
 void Summary(const char*, ...) {}
 }  // namespace Sein
@@ -60,6 +77,7 @@ static std::vector<Invoke> g_invokes;
 static std::atomic<int32_t> g_invokeRc{0};
 static uint8_t* g_collisionByte = nullptr;   // the pawn's bActorEnableCollision byte
 static constexpr uint8_t kCollisionBit = 0x02;
+static std::atomic<bool> g_askedByWorker{false};   // whether the last call came from a thread marked as a worker
 
 extern "C" int32_t UE5_CallProcessEventEx(uintptr_t instance, uintptr_t ufunc, uintptr_t params, uint32_t size) {
     std::lock_guard<std::mutex> lk(g_invokesMu);
@@ -67,12 +85,32 @@ extern "C" int32_t UE5_CallProcessEventEx(uintptr_t instance, uintptr_t ufunc, u
     if (params && size) rec.params.assign(reinterpret_cast<const uint8_t*>(params),
                                           reinterpret_cast<const uint8_t*>(params) + size);
     g_invokes.push_back(rec);
+    g_askedByWorker = Tot::IsBackgroundWorker();
     const int32_t rc = g_invokeRc.load();
     if (rc == 0 && g_collisionByte && !rec.params.empty())   // the game runs SetActorEnableCollision
         *g_collisionByte = static_cast<uint8_t>(rec.params[0] ? (*g_collisionByte | kCollisionBit)
                                                               : (*g_collisionByte & ~kCollisionBit));
     return rc;
 }
+
+// The keyboard, the window in front, and how long a restore is waited for.
+static SHORT g_keys[256] = {};
+static HWND g_front = nullptr;
+static DWORD g_frontPid = 0;
+static SHORT FxKey(int vk) { return g_keys[vk & 0xFF]; }
+static HWND FxFront() { return g_front; }
+static DWORD FxOwner(HWND, LPDWORD pid) { *pid = g_frontPid; return 1; }
+namespace Grimoire { static std::atomic<int> FxPendingMax{PENDING_RESTORE_MAX_MS}; }
+#define GetAsyncKeyState FxKey
+#define GetForegroundWindow FxFront
+#define GetWindowThreadProcessId FxOwner
+#define PENDING_RESTORE_MAX_MS FxPendingMax
+#undef LOG_CAT
+#include "../src/Dunste.cpp"  // NOLINT -- see "WHY A TEST EXECUTABLE OF ITS OWN" above
+#undef GetAsyncKeyState
+#undef GetForegroundWindow
+#undef GetWindowThreadProcessId
+#undef PENDING_RESTORE_MAX_MS
 
 // ── harness ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -113,20 +151,28 @@ int main() {
 #endif
 
     // ── the fake world ──────────────────────────────────────────────────────────────────────────────────────────
-    static uint8_t names[23][0x40] = {};
-    const char* text[23] = { "", "ObjectProperty", "ArrayProperty", "BoolProperty", "ByteProperty", "StructProperty",
+    constexpr int kNames = 36;
+    static uint8_t names[kNames][0x40] = {};
+    const char* text[kNames] = { "", "ObjectProperty", "ArrayProperty", "BoolProperty", "ByteProperty", "StructProperty",
                              "OwningGameInstance", "LocalPlayers", "PlayerController", "Pawn", "CharacterMovement",
                              "MovementMode", "Velocity", "bActorEnableCollision", "FlyWorld", "FlyGameInstance",
                              "FlyLocalPlayer", "FlyPlayerController", "FlyPawn", "FlyMovement", "Function",
-                             "SetActorEnableCollision", "bNewActorEnableCollision" };
-    static uintptr_t chunk[24] = {};
-    for (int i = 1; i < 23; ++i) {
+                             "SetActorEnableCollision", "bNewActorEnableCollision", "Player", "LocalPlayer", "HeroInput",
+                             "DebugCameraController", "OriginalControllerRef", "FreeCam_C", "PlayerControllerPanel",
+                             "OwningPlayer", "AcknowledgedPawn", "ControlRotation", "FlyMovementLWC", "FlyMovementBare",
+                             "setactorenablecollision" };
+    static uintptr_t chunk[kNames + 1] = {};
+    for (int i = 1; i < kNames; ++i) {
         memcpy(names[i] + 0x10, text[i], strlen(text[i]) + 1);
         chunk[i] = reinterpret_cast<uintptr_t>(names[i]);
     }
     static uintptr_t chunks[2] = { reinterpret_cast<uintptr_t>(chunk), 0 };
     Serie::InitUE4(reinterpret_cast<uintptr_t>(chunks), 0x10);
     DynOff::bUseFProperty = true;
+    DynOff::UFUNCTION_FLAGS = 0xB0;
+    DynOff::UFUNCTION_TAIL_EXTRA = 0;
+    DynOff::UFUNCTION_TAIL_MEASURED.store(-1);
+    DynOff::bUFunctionFlagsDetected.store(true);
 
     auto A     = [](const void* p) { return reinterpret_cast<uintptr_t>(p); };
     auto putP  = [](uint8_t* b, int off, uintptr_t v) { memcpy(b + off, &v, sizeof(v)); };
@@ -159,7 +205,9 @@ int main() {
     prop(pOgi, 1, 6, 0x30, 8, nullptr);      cls(cWorld, 14, pOgi, 0x38);
     prop(pLps, 2, 7, 0x30, 16, nullptr);     cls(cGi, 15, pLps, 0x40);
     prop(pPc, 1, 8, 0x30, 8, nullptr);       cls(cLp, 16, pPc, 0x38);
-    prop(pPawn, 1, 9, 0x30, 8, nullptr);     cls(cPc, 17, pPawn, 0x38);
+    static uint8_t pRot[0x100] = {};
+    prop(pPawn, 1, 9, 0x30, 8, pRot);
+    prop(pRot, 5, 32, 0x40, 12, nullptr);    cls(cPc, 17, pPawn, 0x4C);
     prop(pCmc, 1, 10, 0x30, 8, pColl);
     prop(pColl, 3, 13, 0x40, 1, nullptr);    boolLayout(pColl, kCollisionBit, kCollisionBit);
     cls(cPawn, 18, pCmc, 0x48);
@@ -175,6 +223,7 @@ int main() {
     prop(fnParam, 3, 22, 0, 1, nullptr);     boolLayout(fnParam, 0x01, 0xFF);
     put64(fnParam, DynOff::FPROPERTY_FLAGS, 0x0080ull | 0x0008001040000200ull);   // CPF_Parm, plain data
     putP(cPawn, DynOff::USTRUCT_CHILDREN, A(fn));
+    put32(fn, 0xB0, 0x401);                                             // FUNC_Native, FUNC_Final
 
     static uint8_t world[0x60] = {}, gi[0x60] = {}, lp[0x60] = {}, pc[0x60] = {}, pawn[0x60] = {}, cmc[0x60] = {};
     static uintptr_t localPlayers[1] = {};
@@ -370,6 +419,326 @@ int main() {
         check("KNOBS: a speed above the ceiling is the ceiling", st.speed == Grimoire::FLY_SPEED_MAX);
         check("KNOBS: a preset that does not exist is refused", Dunste::SetPreset(99) == Dunste::FR_ERR_REFLECT);
         check("KNOBS: an existing one is taken", Dunste::SetPreset(Dunste::PRESET_NUMPAD) == Dunste::FR_OK);
+    }
+
+    // ── one tick at a time, with no worker ──────────────────────────────────────────────────────────────────────
+
+    const double speed = 1000.0;
+    auto fresh = [&] {   // an ON just made on a walking pawn, without its worker
+        Dunste::StopWorker();
+        s_state = FlyState{};
+        s_state.active = true;
+        s_state.speed = speed;
+        s_state.capturedPawn = A(pawn);
+        s_state.baseCaptured = true;
+        memset(g_keys, 0, sizeof g_keys);
+        g_front = reinterpret_cast<HWND>(1);
+        g_frontPid = GetCurrentProcessId();
+        cmc[0x30] = Grimoire::MOVE_FLYING;
+        const float still[3] = { 0, 0, 0 };
+        memcpy(pc + 0x40, still, 12);
+        ForgetLog();
+    };
+    uintptr_t askPawn = 0;
+    int askOn = -1;
+    auto once = [&] {
+        Ctx c;
+        const int32_t rc = ResolveCtx(c, false);
+        askPawn = 0xDEAD; askOn = -1;
+        FlyTickLocked(c, askPawn, askOn);
+        return rc;
+    };
+    auto moves = [&](double x, double y, double z) {
+        return std::fabs(velocity(0) - x) < 0.01 && std::fabs(velocity(1) - y) < 0.01 && std::fabs(velocity(2) - z) < 0.01;
+    };
+    char where[96];
+    auto vel = [&]() { snprintf(where, sizeof where, "%.2f %.2f %.2f", velocity(0), velocity(1), velocity(2)); return where; };
+
+    {   blk("KEYS - which way each key flies");
+        fresh();
+        struct { const char* what; int act; double x, y, z; } const each[] = {
+            { "forward", A_FWD, 1, 0, 0 }, { "back", A_BACK, -1, 0, 0 }, { "left", A_LEFT, 0, -1, 0 }, { "right", A_RIGHT, 0, 1, 0 },
+            { "up", A_UP, 0, 0, 1 }, { "down", A_DOWN, 0, 0, -1 }, { "turn left", A_YAW_L, 0, 0, 0 }, { "turn right", A_YAW_R, 0, 0, 0 } };
+        const uint8_t keys[3][8] = { { 'W', 'S', 'A', 'D', 'Q', 'E', 'Z', 'C' },
+                                     { VK_NUMPAD8, VK_NUMPAD2, VK_NUMPAD4, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD9, VK_NUMPAD1, VK_NUMPAD3 },
+                                     { VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_INSERT, VK_DELETE, VK_PRIOR, VK_NEXT } };
+        for (int32_t p = 0; p < 3; ++p) {
+            std::ignore = Dunste::SetPreset(p);
+            Dunste::FlyStatus st;
+            std::ignore = Dunste::GetStatus(st);
+            for (const auto& e : each) {
+                memset(g_keys, 0, sizeof g_keys);
+                g_keys[keys[p][e.act]] = static_cast<SHORT>(0x8000);
+                once();
+                snprintf(got, sizeof got, "KEYS: preset %d, %s", p, e.what);
+                check(got, st.preset == p && moves(e.x * speed, e.y * speed, e.z * speed), vel());
+            }
+        }
+        std::ignore = Dunste::SetPreset(Dunste::PRESET_WASD);
+        check("KEYS: neither -1 nor one past the last is a preset", Dunste::SetPreset(-1) == Dunste::FR_ERR_REFLECT
+              && Dunste::SetPreset(Dunste::PRESET_COUNT) == Dunste::FR_ERR_REFLECT && s_state.preset == Dunste::PRESET_WASD);
+        const float yaw90[3] = { 10, 90, 20 };   // pitch, yaw, roll: only the yaw turns the way forward
+        memcpy(pc + 0x40, yaw90, 12);
+        memset(g_keys, 0, sizeof g_keys);
+        g_keys['W'] = static_cast<SHORT>(0x8000);
+        once();
+        check("KEYS ⭐: forward is where the camera looks", moves(0, speed, 0), vel());
+        g_keys['W'] = 0; g_keys['D'] = static_cast<SHORT>(0x8000);
+        once();
+        check("KEYS ⭐: ...and right is to its right", moves(-speed, 0, 0), vel());
+        g_keys['W'] = g_keys['Z'] = static_cast<SHORT>(0x8000);
+        once();
+        const double third = speed / std::sqrt(3.0);
+        check("KEYS ⭐: three keys at once are no faster than one", moves(-third, third, third), vel());
+        g_keys['D'] = g_keys['Z'] = 0; g_keys['S'] = static_cast<SHORT>(0x8000);
+        once();
+        check("KEYS: two that oppose hover", moves(0, 0, 0), vel());
+        g_keys['S'] = 0; g_keys['W'] = 1;   // pressed since the last look, not held now
+        once();
+        check("KEYS: a key let go again does not fly", moves(0, 0, 0), vel());
+        g_keys['W'] = static_cast<SHORT>(0x8000);
+        g_frontPid = GetCurrentProcessId() + 4;
+        once();
+        check("KEYS ⭐: keys typed into another window do not fly the pawn", moves(0, 0, 0), vel());
+        g_frontPid = GetCurrentProcessId(); g_front = nullptr;
+        once();
+        check("KEYS: nor with no window in front", moves(0, 0, 0), vel());
+        g_front = reinterpret_cast<HWND>(1);
+        once();
+        check("KEYS control: the same key, the game in front again", moves(0, speed, 0), vel());
+        // UE5's double vectors.
+        static uint8_t dMode[0x100] = {}, dVel[0x100] = {}, cBig[0x100] = {}, dPawn[0x100] = {}, dRot[0x100] = {}, cBigPc[0x100] = {};
+        static uint8_t big[0x60] = {}, bigPc[0x60] = {};
+        prop(dMode, 4, 11, 0x30, 1, dVel);   prop(dVel, 5, 12, 0x40, 24, nullptr);  cls(cBig, 33, dMode, 0x58);
+        prop(dPawn, 1, 9, 0x30, 8, dRot);    prop(dRot, 5, 32, 0x40, 24, nullptr);  cls(cBigPc, 17, dPawn, 0x58);
+        putP(big, Grimoire::OFF_UOBJECT_CLASS, A(cBig));    big[0x30] = Grimoire::MOVE_FLYING;
+        putP(bigPc, Grimoire::OFF_UOBJECT_CLASS, A(cBigPc)); putP(bigPc, 0x30, A(pawn));
+        const double look[3] = { 0, 180, 0 };
+        memcpy(bigPc + 0x40, look, 24);
+        putP(lp, 0x30, A(bigPc)); putP(pawn, 0x30, A(big));
+        once();
+        double v[3];
+        memcpy(v, big + 0x40, 24);
+        snprintf(where, sizeof where, "%.2f %.2f %.2f", v[0], v[1], v[2]);
+        check("KEYS ⭐: vectors of doubles are read and written as doubles", std::fabs(v[0] + speed) < 0.01 && std::fabs(v[1]) < 0.01 && v[2] == 0, where);
+        putP(lp, 0x30, A(pc)); putP(pawn, 0x30, A(cmc));
+        memset(g_keys, 0, sizeof g_keys);
+    }
+
+    {   blk("TICK - what a tick keeps, asks for and says");
+        fresh();
+        setVelocity(5, 6, 7);
+        check("TICK: a pawn that resolves", once() == Dunste::FR_OK && s_state.tick == 1);
+        check("TICK ⭐: the first says what the game left and what was set",
+              Logged("Fly tick 1: noclip=0 collOff=0 mode=5(want 5) keys=0x000 camYaw=0 drift=0 velGameLeft=(5,6,7) velWeSet=(0,0,0)") == 1);
+        for (int i = 2; i <= 121; ++i) once();
+        check("TICK: ...then one in 120", Logged("Fly tick ") == 2 && Logged("Fly tick 120:") == 1, num(static_cast<long long>(Logged("Fly tick "))));
+        cmc[0x30] = 3;
+        once(); once();
+        check("TICK: a mode the game put back is counted once", mode() == Grimoire::MOVE_FLYING && s_state.driftCount == 1, num(s_state.driftCount));
+        check("TICK: collision as it should be asks for nothing", askPawn == 0);
+        s_state.noclip = true;
+        once();
+        check("TICK ⭐: Noclip asks for it to go off", askPawn == A(pawn) && askOn == 0);
+        s_state.collisionOff = true; s_state.collisionPawn = A(pawn);
+        once();
+        check("TICK: ...and off it is asked for no more", askPawn == 0);
+        s_state.collisionPawn = A(cmc);
+        once();
+        check("TICK ⭐: a new pawn is asked for again", askPawn == A(pawn) && askOn == 0);
+        s_state.noclip = false;
+        once();
+        check("TICK ⭐: Noclip off asks for it back", askPawn == A(pawn) && askOn == 1);
+        // The pawn that respawns brings its own mode.
+        s_state.collisionOff = false;
+        s_state.capturedPawn = A(cmc); s_state.baseMode = 9; s_state.baseCaptured = false;
+        cmc[0x30] = 3;
+        once();
+        check("TICK ⭐: a new pawn's own mode is the one to give back", s_state.capturedPawn == A(pawn) && s_state.baseCaptured && s_state.baseMode == 3,
+              num(s_state.baseMode));
+        s_state.capturedPawn = A(gi);
+        once();
+        check("TICK: ...and walking for one that comes flying", s_state.baseMode == 1, num(s_state.baseMode));
+        // A CharacterMovement whose fields are not those: nothing to fly.
+        static uint8_t bVel[0x100] = {}, cBare[0x100] = {}, bare[0x60] = {};
+        prop(bVel, 5, 12, 0x40, 12, nullptr);  cls(cBare, 34, bVel, 0x4C);
+        putP(bare, Grimoire::OFF_UOBJECT_CLASS, A(cBare));
+        putP(pawn, 0x30, A(bare));
+        s_state = FlyState{};
+        check("TICK: a movement component without a mode is refused", Dunste::SetEnabled(true) == Dunste::FR_ERR_REFLECT && !Dunste::IsActive());
+        Dunste::FlyStatus st;
+        check("TICK: ...and the status says why, with the collision it can still read", Dunste::GetStatus(st) == Dunste::FR_ERR_REFLECT
+              && st.code == Dunste::FR_ERR_REFLECT && !st.hasCmc && !st.modeResolved && st.collision == 1);
+        putP(pawn, 0x30, A(cmc));
+        st.hasCmc = false; st.cmcAddr = 7; st.code = 9;
+        check("TICK: a status is filled whole", Dunste::GetStatus(st) == Dunste::FR_OK && st.code == 0 && st.hasCmc && st.cmcAddr == A(cmc)
+              && st.modeResolved && st.currentMode == mode() && !st.active && !st.noclip);
+        s_state = FlyState{};
+    }
+
+    {   blk("WORKER - what the worker asks for, and what it says of it");
+        fresh();
+        s_state = FlyState{};
+        g_responsive.store(true); g_invokeRc.store(0);
+        cmc[0x30] = 1;
+        Dunste::SetNoclip(true);
+        std::ignore = Dunste::SetEnabled(true);
+        check("WORKER ⭐: the call is made as a worker's, which a missing hook refuses", waitFor([&] { return !collisionOn(); }, 40 * tick) && g_askedByWorker);
+        ForgetLog();
+        g_initInProgress = true;
+        Sleep(static_cast<DWORD>(3 * tick));
+        cmc[0x30] = 1;
+        Sleep(static_cast<DWORD>(15 * tick));
+        check("WORKER ⭐: no tick while the object array is being settled", mode() == 1, num(mode()));
+        g_initInProgress = false;
+        check("WORKER: ...and again after", waitFor([&] { return mode() == Grimoire::MOVE_FLYING; }, 40 * tick));
+        // Noclip off while the game thread is away.
+        g_responsive.store(false);
+        Dunste::SetNoclip(false);
+        check("WORKER: a change that cannot be asked for is said once", waitFor([&] { return Logged("collision restore deferred") == 1; }, 40 * tick));
+        Sleep(static_cast<DWORD>(10 * tick));
+        check("WORKER: ...not every tick", Logged("deferred") == 1 && !collisionOn());
+        g_invokeRc.store(-8);
+        g_responsive.store(true);
+        check("WORKER: refused, it says so and when it asks again", waitFor([&] { return Logged("collision restore REFUSED by the dispatcher") == 1; }, 40 * tick));
+        g_invokeRc.store(0);
+        check("WORKER ⭐: ...and it is given back while still flying", waitFor([&] { return collisionOn(); }, 200 * tick) && mode() == Grimoire::MOVE_FLYING
+              && waitFor([&] { std::lock_guard<std::mutex> lk(s_mutex); return !s_state.collisionOff && s_state.collisionPawn == 0; }, 40 * tick));
+        // Every success starts the count of refusals and deferrals anew.
+        g_invokeRc.store(-8);
+        ForgetLog();
+        Dunste::SetNoclip(true);
+        check("WORKER: the next refusal is said again, and asked for at once", waitFor([&] { return Logged("collision disable REFUSED by the dispatcher") == 1; }, 40 * tick));
+        g_invokeRc.store(-5);
+        const size_t n = invokeCount();
+        check("WORKER: a queued one is no refusal", waitFor([&] { return invokeCount() > n; }, 200 * tick) && Logged("QUEUED (rc=-5") == 1
+              && !Logged("SetActorEnableCollision(0) applied"));
+        g_invokeRc.store(0);
+        ForgetLog();
+        check("WORKER: off", Dunste::SetEnabled(false) == 0 && Logged("Fly: worker stopped") == 1 && Logged("Fly: DISABLED") == 1);
+        check("WORKER control: that call was the caller's own", !g_askedByWorker);
+    }
+
+    {   blk("SETTER - which function takes the collision away");
+        s_state = FlyState{};
+        g_invokeRc.store(0);
+        uint16_t size = 0x4001, before = 0;
+        const int sizeAt = DynOff::UFUNCTION_FLAGS + 6;
+        memcpy(&before, fn + sizeAt, 2);
+        memcpy(fn + sizeAt, &size, 2);
+        Ubel::ClearNameCache();
+        size_t n = invokeCount();
+        ForgetLog();
+        check("SETTER ⭐: one whose parameters are absurdly large is none", InvokeSetCollision(A(pawn), false) == CollisionApply::Absent && invokeCount() == n
+              && Logged("SetActorEnableCollision NOT FOUND") == 1);
+        size = 0x4000;
+        memcpy(fn + sizeAt, &size, 2);
+        check("SETTER: at the limit it is called, with all of its parameters", InvokeSetCollision(A(pawn), false) == CollisionApply::Applied
+              && lastInvoke().params.size() == 0x4000 && lastInvoke().params[0] == 0 && Logged("SetActorEnableCollision(0) applied") == 1,
+              num(static_cast<long long>(lastInvoke().params.size())));
+        memcpy(fn + sizeAt, &before, 2);
+        check("SETTER: on again", InvokeSetCollision(A(pawn), true) == CollisionApply::Applied && lastInvoke().params[0] == 1 && collisionOn());
+        put32(fnParam, DynOff::FFIELD_NAME, 23);   // "Player": not the parameter that is meant
+        Ubel::ClearNameCache();
+        check("SETTER: a parameter of another name is left alone", InvokeSetCollision(A(pawn), true) == CollisionApply::Applied && lastInvoke().params[0] == 0);
+        put32(fnParam, DynOff::FFIELD_NAME, 22);
+        put32(fn, Grimoire::OFF_UOBJECT_NAME, 35);   // a build that kept the name in lower case
+        Ubel::ClearNameCache();
+        check("SETTER: the name in another case is the same function", InvokeSetCollision(A(pawn), true) == CollisionApply::Applied && lastInvoke().params[0] == 1);
+        put32(fn, Grimoire::OFF_UOBJECT_NAME, 21);
+        Ubel::ClearNameCache();
+        n = invokeCount();
+        check("SETTER: no pawn yet is no answer", InvokeSetCollision(0, false) == CollisionApply::Refused && invokeCount() == n);
+        // A game without the function flies all the same, and is told once.
+        putP(cPawn, DynOff::USTRUCT_CHILDREN, 0);
+        Ubel::ClearNameCache();
+        ForgetLog();
+        cmc[0x30] = 1;
+        Dunste::SetNoclip(true);
+        std::ignore = Dunste::SetEnabled(true);
+        Sleep(static_cast<DWORD>(20 * tick));
+        check("SETTER ⭐: a game without it is asked once, not every tick", Logged("NOT FOUND") == 1 && mode() == Grimoire::MOVE_FLYING && collisionOn(),
+              num(static_cast<long long>(Logged("NOT FOUND"))));
+        check("SETTER: ...and its OFF waits for nothing", Dunste::SetEnabled(false) == 0 && !s_pendingRunning && mode() == 1);
+        putP(cPawn, DynOff::USTRUCT_CHILDREN, A(fn));
+        Ubel::ClearNameCache();
+    }
+
+    {   blk("GIVEUP - a restore nobody can make is not waited for for ever");
+        auto ghosted = [&] {
+            g_responsive.store(true); g_invokeRc.store(0);
+            Dunste::SetNoclip(true);
+            std::ignore = Dunste::SetEnabled(true);
+            return waitFor([&] { return !collisionOn(); }, 40 * tick);
+        };
+        Grimoire::FxPendingMax = 2 * pendingTick;
+        check("setup: no collision", ghosted());
+        g_responsive.store(false);
+        ForgetLog();
+        std::ignore = Dunste::SetEnabled(false);
+        check("GIVEUP: why it is still off is said", Logged("(game thread unresponsive)") == 1);
+        check("GIVEUP ⭐: the game thread never comes back: said, and the wait ends", waitFor([&] { return Logged("gave up waiting for the game thread") == 1; }, 8 * pendingTick)
+              && waitFor([&] { return !s_pendingRunning; }, 40 * tick) && !collisionOn());
+        g_responsive.store(true);
+        check("GIVEUP: the next OFF gives it back, for the record was kept", Dunste::SetEnabled(false) == 0 && collisionOn());
+        check("setup: no collision", ghosted());
+        g_invokeRc.store(-8);
+        ForgetLog();
+        std::ignore = Dunste::SetEnabled(false);
+        check("GIVEUP: a refusal is the other reason", Logged("(the dispatcher REFUSED the restore)") == 1);
+        check("GIVEUP ⭐: it answers and refuses: said, and the wait ends", waitFor([&] { return Logged("every collision restore is REFUSED") == 1; }, 8 * pendingTick)
+              && waitFor([&] { return !s_pendingRunning; }, 40 * tick) && !collisionOn());
+        Grimoire::FxPendingMax = Grimoire::PENDING_RESTORE_MAX_MS;
+        ForgetLog();
+        std::ignore = Dunste::SetEnabled(false);
+        Sleep(static_cast<DWORD>(2 * pendingTick + 50));
+        check("GIVEUP: while it is waited for each round asks again", s_pendingRunning && Logged("NOT applied") >= 2);
+        const size_t n = invokeCount();
+        g_invokeRc.store(0);
+        check("GIVEUP ⭐: ...and once it lands the record goes and the wait ends", waitFor([&] { return Logged("pawn collision restored") == 1; }, 8 * pendingTick)
+              && waitFor([&] { return !s_pendingRunning; }, 40 * tick) && collisionOn() && !s_state.collisionOff && s_state.collisionPawn == 0 && g_askedByWorker
+              && invokeCount() == n + 1);
+        // One wait at a time, and none for a pawn somebody put back meanwhile.
+        check("setup: no collision", ghosted());
+        g_responsive.store(false);
+        std::ignore = Dunste::SetEnabled(false);
+        ForgetLog();
+        { std::lock_guard<std::mutex> lk(s_mutex); s_state.collisionOff = false; }
+        check("GIVEUP: nothing left to put back: the wait ends without a call", waitFor([&] { return !s_pendingRunning; }, 8 * pendingTick)
+              && !Logged("gave up") && !Logged("collision restored"));
+        s_state = FlyState{};
+        pawn[0x40] = 0xFF;
+        g_responsive.store(true);
+        g_invokeRc.store(0);
+        // Another ON is another Fly: its counts start over, and what the last one owed is not owed twice.
+        Dunste::SetNoclip(false);
+        cmc[0x30] = 1;
+        s_state.tick = 50; s_state.driftCount = 9;
+        std::ignore = Dunste::SetEnabled(true);
+        check("AFTER: a new ON counts from the start", waitFor([&] { return s_state.tick > 0; }, 40 * tick) && s_state.tick < 40 && s_state.driftCount == 0,
+              num(s_state.driftCount));
+        g_initInProgress = true;                 // a shutdown under a scan leaves the pawn hovering, its landing owed
+        Tot::RequestShutdown();
+        Dunste::Shutdown();
+        Tot::ResetShutdown();
+        g_initInProgress = false;
+        check("setup: left hovering", mode() == Grimoire::MOVE_FLYING && s_state.landingOwed);
+        std::ignore = Dunste::SetEnabled(false);
+        check("AFTER: OFF lands it", mode() == 1 && !s_state.landingOwed, num(mode()));
+        cmc[0x30] = Grimoire::MOVE_FLYING;       // the game's own flight
+        std::ignore = Dunste::SetEnabled(false);
+        check("AFTER ⭐: ...once: a flight the game starts later is the game's", mode() == Grimoire::MOVE_FLYING, num(mode()));
+        cmc[0x30] = 1;
+        Dunste::FlyStatus dirty;
+        dirty.hasCmc = true; dirty.cmcAddr = 7; dirty.modeResolved = true;
+        g_cachedGWorld = 0;
+        check("AFTER: a status with no world keeps nothing of the caller's", Dunste::GetStatus(dirty) == Dunste::FR_ERR_NOT_INIT && !dirty.hasCmc
+              && dirty.cmcAddr == 0 && !dirty.modeResolved && dirty.collision == -1, num(dirty.collision));
+        g_cachedGWorld = A(&gworldSlot);
+        std::ignore = Dunste::SetPreset(Dunste::PRESET_NUMPAD);
+        Dunste::SetNoclip(true);
+        g_front = nullptr;
+        memset(g_keys, 0, sizeof g_keys);
     }
 
     // [REENABLE-HOLDS-NO-WORKER-2026-12-22]
@@ -570,6 +939,113 @@ int main() {
         check("TAKEOVER control ⭐: ...leaves its collision as the game had it", Dunste::SetEnabled(false) == 0 && !collisionOn()
               && invokeCount() == n && mode() == 1, num(mode()));
         pawn[0x40] = 0xFF;
+        Dunste::SetNoclip(true);
+    }
+
+    // [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS]
+    {   blk("CHAIN - which pawn flies: through a debug camera, by the object array when the chain is broken");
+        static uint8_t cBase[0x100] = {}, cHero[0x100] = {}, cLocal[0x100] = {}, cDcc[0x100] = {}, cFree[0x100] = {}, cPanel[0x100] = {};
+        static uint8_t qPlayer[0x100] = {}, qPawn[0x100] = {}, qAck[0x100] = {}, qOrig[0x100] = {}, qOwning[0x100] = {}, qPanelPawn[0x100] = {};
+        prop(qPlayer, 1, 23, 0x40, 8, qPawn);
+        prop(qPawn, 1, 9, 0x30, 8, qAck);
+        prop(qAck, 1, 31, 0x38, 8, nullptr);        cls(cBase, 8, qPlayer, 0x48);        // PlayerController
+        cls(cHero, 25, nullptr, 0x48);              putP(cHero, DynOff::USTRUCT_SUPER, A(cBase));
+        cls(cLocal, 24, nullptr, 0x38);             // LocalPlayer
+        prop(qOrig, 1, 27, 0x48, 8, nullptr);       cls(cDcc, 26, qOrig, 0x50);
+        putP(cDcc, DynOff::USTRUCT_SUPER, A(cBase));
+        cls(cFree, 28, nullptr, 0x50);              putP(cFree, DynOff::USTRUCT_SUPER, A(cDcc));
+        prop(qOwning, 1, 30, 0x40, 8, qPanelPawn);  // a widget merely named after the controller
+        prop(qPanelPawn, 1, 9, 0x30, 8, nullptr);   cls(cPanel, 29, qOwning, 0x48);
+
+        static uint8_t player[0x60] = {}, hero[0x60] = {}, bot[0x60] = {}, panel[0x60] = {}, freeCam[0x60] = {};
+        static uint8_t otherPawn[0x60] = {}, otherCmc[0x60] = {};
+        putP(player, Grimoire::OFF_UOBJECT_CLASS, A(cLocal));
+        putP(hero, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+        putP(bot, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+        putP(panel, Grimoire::OFF_UOBJECT_CLASS, A(cPanel));
+        putP(freeCam, Grimoire::OFF_UOBJECT_CLASS, A(cFree));
+        putP(otherPawn, Grimoire::OFF_UOBJECT_CLASS, A(cPawn));
+        putP(otherCmc, Grimoire::OFF_UOBJECT_CLASS, A(cCmc));
+        putP(otherPawn, 0x30, A(otherCmc));         otherPawn[0x40] = 0xFF;
+        putP(hero, 0x40, A(player));                putP(hero, 0x30, A(pawn));
+        putP(bot, 0x30, A(otherPawn));              // no Player: not the local one
+        putP(panel, 0x40, A(player));               putP(panel, 0x30, A(otherPawn));
+        putP(freeCam, 0x48, A(hero));               // the debug camera has no pawn of its own
+        auto otherMode = [&] { return otherCmc[0x30]; };
+        auto flies = [&](const char* what) {
+            cmc[0x30] = 1; otherCmc[0x30] = 1;
+            const int32_t on = Dunste::SetEnabled(true);
+            check(what, on == 1 && mode() == Grimoire::MOVE_FLYING && otherMode() == 1, num(on));
+            check("CHAIN: ...and OFF lands it", Dunste::SetEnabled(false) == 0 && mode() == 1 && otherMode() == 1, num(mode()));
+        };
+        Dunste::SetNoclip(false);
+
+        // The object array: a widget and another controller before the local player's.
+        static uint8_t items[Grimoire::OBJECTS_PER_CHUNK * 24] = {}, header[0x40] = {};
+        static uintptr_t table[1] = {};
+        uint8_t* pool[] = { panel, bot, hero };
+        for (int32_t i = 0; i < 3; ++i) {
+            const uintptr_t at = A(pool[i]);
+            memcpy(items + i * 24, &at, sizeof at);
+            memcpy(items + i * 24 + 12, &i, sizeof i);
+            put32(pool[i], Grimoire::OFF_UOBJECT_INDEX, i);
+        }
+        table[0] = A(items);
+        putP(header, 0x10, A(table));
+        put32(header, 0x20, 3); put32(header, 0x24, 3); put32(header, 0x28, 1); put32(header, 0x2C, 1);
+        Aura::InitWithExtendedLayout(A(header), 24);
+
+        putP(world, 0x30, 0);
+        flies("CHAIN ⭐: with no game instance, the local player's controller by derivation and by its Player");
+        cmc[0x30] = 1;
+        check("CHAIN setup: Fly on over the scanned pawn", Dunste::SetEnabled(true) == 1 && mode() == Grimoire::MOVE_FLYING);
+        cmc[0x30] = 1;                       // the game puts it down
+        check("CHAIN ⭐: the worker holds the pawn the scan found", waitFor([&] { return mode() == Grimoire::MOVE_FLYING; }, 40 * tick),
+              num(mode()));
+        Dunste::FlyStatus st;
+        check("CHAIN: ...and the status reads it", Dunste::GetStatus(st) == Dunste::FR_OK && st.active && st.cmcAddr == A(cmc));
+        auto holds = [&] { cmc[0x30] = 1; Sleep(static_cast<DWORD>(20 * tick)); return mode() == Grimoire::MOVE_FLYING; };
+        const uintptr_t heroAt = A(hero), gone = 0, twin = A(bot);
+        putP(bot, 0x40, A(player)); putP(bot, 0x30, A(pawn));   // a walk would find this one now
+        memcpy(items + 2 * 24, &gone, sizeof gone);
+        check("CHAIN ⭐: once its controller is gone, a tick does not walk the object array for another", !holds());
+        memcpy(items + 2 * 24, &twin, sizeof twin);
+        check("CHAIN: ...nor takes what now has its place", !holds());
+        memcpy(items + 2 * 24, &heroAt, sizeof heroAt);
+        put32(hero, Grimoire::OFF_UOBJECT_FLAGS, 0x40000000);   // RF_Garbage
+        check("CHAIN ⭐: ...nor follows a destroyed one", !holds());
+        put32(hero, Grimoire::OFF_UOBJECT_FLAGS, 0);
+        putP(hero, Grimoire::OFF_UOBJECT_CLASS, A(cPanel));
+        check("CHAIN: ...nor an object of another class made at its address", !holds());
+        putP(hero, Grimoire::OFF_UOBJECT_CLASS, A(cHero));
+        check("CHAIN control: the same one is followed again", holds());
+        putP(bot, 0x40, 0); putP(bot, 0x30, A(otherPawn));
+        putP(world, 0x30, A(gi));
+        cmc[0x30] = 1;
+        check("CHAIN: ...and holds the pawn again once the chain is whole",
+              waitFor([&] { return mode() == Grimoire::MOVE_FLYING; }, 40 * tick), num(mode()));
+        check("CHAIN: off", Dunste::SetEnabled(false) == 0 && mode() == 1, num(mode()));
+        put32(gi, 0x38, 0);
+        flies("CHAIN: with no local player in the array, the same");
+        put32(gi, 0x38, 1);
+        putP(lp, 0x30, 0);
+        flies("CHAIN: with a local player that has no controller, the same");
+
+        putP(lp, 0x30, A(freeCam));
+        flies("CHAIN ⭐: a debug camera, of a class named without the word, is passed through to the player's controller");
+        putP(freeCam, 0x48, 0);
+        check("CHAIN: one with nothing behind it has no pawn", Dunste::SetEnabled(true) == Dunste::FR_ERR_NO_PAWN && !Dunste::IsActive());
+        putP(freeCam, 0x48, A(hero));
+        putP(hero, 0x30, 0); putP(hero, 0x38, A(pawn));
+        flies("CHAIN: AcknowledgedPawn when Pawn is empty");
+        putP(lp, 0x30, A(pc));
+        putP(world, 0x30, 0);
+        cmc[0x30] = Grimoire::MOVE_FLYING;
+        pawn[0x40] = static_cast<uint8_t>(pawn[0x40] & ~kCollisionBit);
+        Dunste::ExpectLeftover();
+        check("CHAIN: a pawn an earlier copy left hovering is looked for there too",
+              Dunste::SetEnabled(false) == 0 && mode() == 1 && collisionOn(), num(mode()));
+        putP(world, 0x30, A(gi));
         Dunste::SetNoclip(true);
     }
 

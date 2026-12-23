@@ -6,8 +6,9 @@ namespace UE5DumpUI.Tests;
 /// <summary>
 /// [DUMPER-SECOND-COPY-AUTOSTART] Two copies of the dumper in one game process: the later copy takes over. Which copy
 /// is retired, when a mailbox is served, what it says afterwards, and where an export call goes
-/// are unit-tested in dll_helpers_test (Land.h). The wiring in Land.cpp, Frieren.cpp and Heiter.cpp reaches no C++
-/// test target yet, so it is pinned here from the source; Mimic.cpp's -- the mailboxes the poller serves, what a stop
+/// are unit-tested in dll_helpers_test (Land.h), and Land.cpp's hand-off, its waits, its locks and the mailbox it takes
+/// are land_handoff_test's; what the entry point's own start does about another copy is heiter_entry_test's. What
+/// a copy starts, stops and refuses is frieren_export_test's START to WAIT blocks; Mimic.cpp's -- the mailboxes the poller serves, what a stop
 /// leaves in them -- is mimic_mailbox_test's LIFECYCLE and BOX blocks.
 /// </summary>
 public sealed class SecondCopySourceTests
@@ -106,116 +107,6 @@ public sealed class SecondCopySourceTests
         }
     }
 
-    /// <summary>The yielded copy's shutdown and pipe stop are no-ops; the hand-off's own shutdown leaves the mailbox
-    /// whole and says SKIPPED until the later copy serves it, where an untick clears it and says IDLE. StopThread's own
-    /// clear is mimic_mailbox_test's LIFECYCLE.</summary>
-    [Fact]
-    public void AHandedOverCopysShutdownStopsNothing_AndTheHandOffKeepsTheMailbox()
-    {
-        string frieren = CodeOnly(DllSrc("Frieren.cpp"));
-        foreach (string sig in new[] { "void UE5_Shutdown() {", "void UE5_StopPipeServer() {" })
-            Assert.StartsWith("if (Land::RefusesStart(Land::State()))", FunctionBody(frieren, sig)[1..].TrimStart());
-        Assert.Contains("ShutdownBody(false)", FunctionBody(frieren, "void UE5_Shutdown() {"));
-        InOrder(FunctionBody(frieren, "int32_t UE5_YieldToLaterCopy(HMODULE successor) {"), "the yield",
-                "Land::BeginYield(successor)", "ShutdownBody(true)", "Land::FinishYield()");
-        string body = FunctionBody(frieren, "static void ShutdownBody(bool handingOver) {");
-        Assert.Contains("Mimic::StopThread(!handingOver)", body);
-        Assert.Matches(@"initState\s*=\s*handingOver\s*\?\s*Mimic::INIT_SKIPPED\s*:\s*Mimic::INIT_IDLE", body);
-        // Fly's pawn the earlier copy could not put back becomes the later copy's, by either way of stopping it. What
-        // that does is dunste_fly_test's TAKEOVER; Land.cpp reaches no test target.
-        InOrder(FunctionBody(CodeOnly(DllSrc("Land.cpp")), "DWORD WINAPI RetireThread(LPVOID param) {"), "the take-over",
-                "call->yield)(call->self)", "call->shutdown)()", "Dunste::ExpectLeftover()", "RefusesStart(State())");
-    }
-
-    /// <summary>The later copy takes over inside its pipe start, after its own scan and before it asks who holds the
-    /// pipe; a copy that is handing over refuses before, and a copy taken over DURING its pass refuses after it.
-    /// Every server start re-checks under the start lock.</summary>
-    [Fact]
-    public void ThePipeStartRetiresEarlierCopiesBeforeItsProbe()
-    {
-        string frieren = CodeOnly(DllSrc("Frieren.cpp"));
-        string body = FunctionBody(frieren, "bool UE5_StartPipeServer() {");
-        InOrder(body, "UE5_StartPipeServer", "Land::RefusesStart(Land::State())", "Land::RetireEarlierCopies()",
-                "Land::RefusesStart(Land::State())", "CreateFileW(");
-        Assert.DoesNotContain("s_pipeServer.Start()", body);
-        InOrder(FunctionBody(frieren, "static bool StartServerUnlessHandedOver(const char* who) {"), "the server start",
-                "Land::LockStart()", "Land::RefusesStart(Land::State())", "s_pipeServer.Start()");
-        // The holder is the copy being taken over while its hand-off runs: claim the pipe when it lets go.
-        Assert.Matches(@"case Voll::StartAction::AlreadyOurs:\s*if \(Land::RetireInFlight\(\)\)", body);
-    }
-
-    /// <summary>The paths that start something of this copy's own refuse once it is handing over: UE5_Init's scan
-    /// (after its already-initialised returns, so the teardown's own calls still work), the auto-start's restarts under
-    /// the start lock, its pipe start after a scan a take-over interrupted, and the claim watcher.</summary>
-    [Fact]
-    public void AYieldingCopyStartsNothing()
-    {
-        string frieren = CodeOnly(DllSrc("Frieren.cpp"));
-        string init = FunctionBody(frieren, "bool UE5_Init() {");
-        int refuse = init.IndexOf("Land::RefusesStart", StringComparison.Ordinal);
-        Assert.True(refuse > 0, "UE5_Init refuses to scan");
-        Assert.True(init.LastIndexOf("return true;", refuse, StringComparison.Ordinal) > 0,
-                    "the refusal comes after the already-initialised return");
-        Assert.Contains("Land::RefusesStart(Land::State())", FunctionBody(frieren, "bool UE5_AutoStartBlocking() {"));
-        InOrder(FunctionBody(frieren, "static bool AutoStartWork() {"), "AutoStartWork",
-                "Land::LockStart()", "Land::RefusesStart(Land::State())", "Tot::ResetShutdown()", "Mimic::StartThread()",
-                "UE5_Init()", "Land::RefusesStart(Land::State())", "UE5_StartPipeServer()",
-                // ...and nothing published over a take-over that landed while the pipe started
-                "Land::LockStart()", "Land::RefusesStart(Land::State())", "initState =");
-        Assert.Matches(@"\}\s*if \(Land::RefusesStart\(Land::State\(\)\)\) \{[^}]*return false;\s*\}\s*bool ok = UE5_StartPipeServer\(\)",
-                       FunctionBody(frieren, "static bool AutoStartWork() {"));
-        Assert.Matches(@"bool ok = UE5_StartPipeServer\(\);\s*\{\s*const auto publishLock = Land::LockStart\(\);\s*" +
-                       @"if \(Land::RefusesStart\(Land::State\(\)\)\)[^}]*return;\s*\}\s*g_invokeMailbox\.initState",
-                       CodeOnly(DllSrc("Heiter.cpp")));
-        string watcher = FunctionBody(frieren, "static void WatchForPipeAndClaim(DWORD holderPid) {");
-        Assert.Contains("StartServerUnlessHandedOver(", watcher);
-        Assert.DoesNotContain("s_pipeServer.Start()", watcher);
-    }
-
-    /// <summary>A busy pipe held by another copy of the dumper here is not waited on: the later copy scans and
-    /// takes over. Deferring stays for a busy pipe that is not ours.</summary>
-    [Fact]
-    public void TheInjectPathDoesNotDeferToAnEarlierCopy()
-    {
-        string heiter = CodeOnly(DllSrc("Heiter.cpp"));
-        Assert.Matches(@"deferToHolder\s*&&\s*Land::AnyCopyToRetire\(\)", heiter);
-        Assert.Matches(@"else\s+if\s*\(\s*deferToHolder\s*\)", heiter);
-    }
-
-    /// <summary>Land.cpp ties the unit-tested decisions to the running DLL: only earlier copies,
-    /// latest first, never while a later copy has started; the pass stops once this copy is taken over; the mailbox is
-    /// taken by the hand-off's own thread after the earlier copy's shutdown, with the layout-range rule, else SKIPPED
-    /// and the magic cleared; the yield checks the order; an export call goes where RouteCall says.</summary>
-    [Fact]
-    public void LandWiresItsDecisions()
-    {
-        string land = CodeOnly(DllSrc("Land.cpp"));
-        Assert.StartsWith("if (RefusesStart(State())) return", FunctionBody(land, "void RetireEarlierCopies() {")[1..].TrimStart());
-        Assert.StartsWith("if (RefusesStart(State())) return", FunctionBody(land, "bool AnyCopyToRetire() {")[1..].TrimStart());
-        string pass = FunctionBody(land, "void RetireEarlierCopies() {");
-        InOrder(pass, "the pass", "const PassLock passLock;", "LaterCopyStarted(copies, own, later)",
-                "for (int i = own - 1; i >= 0; --i)", "Judge(seen)", "CreateThread(", "WaitForSingleObject(",
-                "if (RefusesStart(State()))");
-        InOrder(FunctionBody(land, "DWORD WINAPI RetireThread(LPVOID param) {"), "the hand-off thread",
-                "YIELD_NOT_LATER", "if (RefusesStart(State()))", "TakeMailbox(");
-        string take = FunctionBody(land,
-            "void TakeMailbox(const CopySeen& seen, Mimic::MailboxData* box, Mimic::MailboxContract* contract, bool forwards) {");
-        InOrder(take, "TakeMailbox", "if (!forwards)", "now != Mimic::INIT_IDLE", "return;",
-                "CanServeMailbox(", "AdoptMailbox(", "PublishedState(false", "&contract->magic");
-        // The verdict gates the adoption, with every argument in place (an order check alone passes `||` and swapped
-        // arguments).
-        Assert.Matches(@"CanServeMailbox\(seen\.current, seen\.minimum, Mimic::MAILBOX_CONTRACT,\s*" +
-                       @"Mimic::MAILBOX_CONTRACT_MIN, Mimic::MAILBOX_LAYOUT_SINCE\)", take);
-        Assert.Contains("if (layoutOk && Mimic::AdoptMailbox(box, forwards))", take);
-        // An old copy found started again is left to itself: the whole condition, so a weakened one fails.
-        Assert.Matches(@"if \(Macht::ReadSafe\(reinterpret_cast<uintptr_t>\(&box->initState\), now\) && " +
-                       @"now != Mimic::INIT_IDLE\) \{\s*LOG_WARN\([^;]*\);\s*return;", take);
-        Assert.Contains("TakeMailbox(call->seen, call->box, call->contract, call->yield != nullptr)", land);
-        InOrder(FunctionBody(land, "YieldReply BeginYield(HMODULE successor) {"), "BeginYield",
-                "IsEarlier(IndexOf(copies, g_hDllModule), IndexOf(copies, successor))", "s_startMutex", "ReplyToYield(State(), callerIsLater)");
-        Assert.Contains("RouteCall(s, target != nullptr, t_forwardHops)", FunctionBody(land, "Routing RouteExport(const char* exportName) {"));
-    }
-
     /// <summary>Every mailbox handler answers in the mailbox its command came from: mimic_mailbox_test's BOX sends
     /// each command to another mailbox while this copy's own holds a decoy, and WINDOW / LIFECYCLE drive the poller.
     /// What stays here, and why: the rule that only the export, the poller's own-mailbox steps, StopThread's clear and
@@ -301,8 +192,8 @@ public sealed class SecondCopySourceTests
                        @"if \(done\) s_pendingRunning\.store\(false\);\s*\}", loop);
     }
 
-    /// <summary>[WRITEMEM-ANY-COPY] The helper is tested elsewhere; this pins the call site, since Fern.cpp is in no C++
-    /// test target. A background client's write_mem asks about every copy's image before it classifies the
+    /// <summary>[WRITEMEM-ANY-COPY] The helper is tested elsewhere; this pins the call site, since fern_pipe_test's
+    /// MEM.19 has one copy of the dumper in its process, not two. A background client's write_mem asks about every copy's image before it classifies the
     /// range, so a write into the earlier copy's adopted mailbox never reaches the classification.</summary>
     [Fact]
     public void AnAiWriteMemIsRefusedInsideAnyCopysImage()
@@ -317,32 +208,4 @@ public sealed class SecondCopySourceTests
         Assert.DoesNotContain("RangeInOwnImage(addr", fern);
     }
 
-    /// <summary>[SEETHRU-HANDOFF-LEFTOVER] The hand-off's See-through OFF keeps on a stalled
-    /// game thread what it could not un-hide, "for the next ON" -- which a copy that handed over never gets. The later
-    /// copy takes that record after a hand-off it began, before anything else can take this copy over; the earlier copy
-    /// answers only once it has handed over, from its own record. Schlacht's side, the adoption and the record's move,
-    /// is schlacht_seethrough_test's HO blocks.</summary>
-    [Fact]
-    public void TheLaterCopyTakesOverTheActorsSeeThroughLeftHidden()
-    {
-        string land = CodeOnly(DllSrc("Land.cpp"));
-        // Asked after "already handing over" too -- that copy is still handing over, to a copy
-        // this one took over -- and asked again until it has, bounded.
-        string retire = FunctionBody(land, "DWORD WINAPI RetireThread(LPVOID param) {");
-        InOrder(retire, "the hand-off thread", "reply == YIELD_NOT_LATER", "PollHiddenActors(call->hidden);",
-                "RefusesStart(State())", "TakeMailbox(");
-        Assert.DoesNotContain("reply == YIELD_DONE) AdoptHiddenActors", retire);
-        Assert.Contains("call->hidden = GetProcAddress(h, Grimoire::DUMPER_HAND_OVER_HIDDEN_EXPORT);", land);
-        // Under the start lock BeginYield takes, and only while this copy is not being taken over: a copy that hands
-        // over never serves its record again, so it leaves the actors with the earlier copy for the copy taking over.
-        InOrder(FunctionBody(land, "HiddenAsk AdoptHiddenActors(FARPROC handOver) {"), "the adoption",
-                "LockStart()", "if (RefusesStart(State())) return HiddenAsk::Left;", "handOver)(",
-                "Schlacht::AdoptLeftovers(");
-        InOrder(FunctionBody(land, "void PollHiddenActors(FARPROC handOver) {"), "the poll",
-                "AdoptHiddenActors(handOver) == HiddenAsk::NotYet", "Grimoire::LAND_HIDDEN_WAIT_MS",
-                "Tot::ShutdownRequested()", "Sleep(Grimoire::LAND_HIDDEN_POLL_MS)");
-        string frieren = CodeOnly(DllSrc("Frieren.cpp"));
-        InOrder(FunctionBody(frieren, "int32_t UE5_HandOverHiddenActors(uint64_t* out, int32_t cap) {"), "the hand-over",
-                "if (Land::State() != Land::YieldState::Yielded) return -1;", "Schlacht::TakeLeftovers(out, cap)");
-    }
 }

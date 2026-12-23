@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-r"""S6 of the FIX PASS LOW live plan: the three DumperTest58 (UE 5.8) TOptional rows, pipe only.
+r"""The DumperTest58 (UE 5.8) TOptional rows, pipe only: three of the FIX PASS LOW live plan, and an optional in an optional.
 
     uv run python tools/verify/s6_optionals.py l82            [A2-TOPTIONAL-VALUESCAN]       value scan vs an intrusive UNSET FString
     uv run python tools/verify/s6_optionals.py l84            [A2-TOPTIONAL-STRUCT-DESCENT]  Find Refs / Address Finder vs a RESET struct
     uv run python tools/verify/s6_optionals.py l86 [--spawn N --edges K]   [A2-SENTINEL-OVERREAD]  FName scan vs page-edge optionals
 
+    uv run python tools/verify/s6_optionals.py two            [REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]  every search vs an optional in an optional
+
 UI CLOSED when the DLL predates [PIPE-PER-PROCESS-2026-11-06] Stage B (the UI holds two of its three pipe slots; 6 since). Run the SAME phase on the red (staged) DLL and on HEAD's DLL;
-the phase prints what it measured and a one-word reading, and exits 0 either way unless the FIXTURE is wrong
+the phase (`two` apart, which checks its own answers and exits 1 on a wrong one)
+prints what it measured and a one-word reading, and exits 0 either way unless the FIXTURE is wrong
 (a missing actor, an optional that is not the shape the row needs) -- the red/green verdict is the caller's,
 from the two outputs side by side.
 
@@ -31,6 +34,13 @@ an unreadable page (measured in-game with VirtualQuery). The phase then RE-MEASU
 (the page after one can be committed later), scans FName Exact "Opt58TailName" over the class, and reports the
 hits among the edge instances and among the rest. A gate without [A2-SENTINEL-OVERREAD] reads a flat 16 bytes, so an
 edge instance's read faults and its SET optional is dropped; the gate with it reads 4.
+
+two: Opt_Two_Both, Opt_Two_InnerReset and Opt_Two_OuterReset were filled alike and the last two let go at one level, so
+their old bytes still say Anchor and 580xx: the phase first proves that, since an absence is evidence only then. Find Refs
+to the Anchor, the Address Finder, a value search and a group search must name what Both holds and none of the rest. Each
+flag of Both and of Opt_Places[1] is then written 01 -> 00 (mutate_guard: witnessed, restored, re-read): what it guards
+must leave the refs, a Next Scan and a new search, and come back. Last, Opt_MovePlaces moves the array's buffer: a Next
+Scan must keep the values, and drop one whose flag is cleared at the NEW place.
 """
 import argparse
 import ctypes
@@ -355,9 +365,150 @@ def l86(a):
     return 0
 
 
+def two(a):
+    import mutate_guard as MG
+    from ad4_contested import invoke
+    from pipe_client import PipeClient
+    bad = []
+
+    def ok(what, got, want):
+        good = got == want
+        say("%s %s%s" % ("ok  " if good else "FAIL", what, "" if good else "\n       got  %r\n       want %r" % (got, want)))
+        if not good:
+            bad.append(what)
+
+    BOTH_REFS = ["Opt_Two_Both.In.Obj", "Opt_Two_Both.In.Objs", "Opt_Two_Both.Near"]
+    BOTH = {"Opt_Two_Both.Tag": 58010, "Opt_Two_Both.In.Tag": 58011}
+    ONE = {"Opt_Places[1].Out.Tag": 58040, "Opt_Places[1].Out.In.Tag": 58041}
+    REST = {"Opt_Two_InnerReset.Tag": 58020, "Opt_Places[2].Out.Tag": 58050}
+    ALL = {**BOTH, **ONE, **REST}
+    # FDumperTest58OptOuter as UE 5.8 lays it out: In 0 (32 bytes, flag, to 40), Near 40 (8, flag, to 56), Tag 56, 64 in
+    # all; its own flag follows. FDumperTest58OptInner: Obj 0, Objs 8, Tag 24. Every byte named below is checked first.
+    IN_FLAG, NEAR_FLAG, TAG, OUT_FLAG = 32, 48, 56, 64
+
+    with PipeClient() as c:
+        say("build %s" % c.assert_build())
+        c.ensure_scanned()
+        live, _ = actor_and_cdo(c)
+        A = int(live["addr"], 16)
+        r = c.request("find_instances", class_name=PROJECT + "Anchor", exact_match=True, limit=10)
+        anc = next(i for i in r["instances"] if not i["name"].startswith("Default__"))
+        X = int(anc["addr"], 16)
+        w = c.request("walk_instance", addr=live["addr"], array_limit=4)
+
+        def at(name):
+            f = field(w, name)
+            if not f:
+                raise SystemExit("FIXTURE: %s not on the actor -- repackage DumperTest58" % name)
+            return A + (int(f["offset"], 16) if isinstance(f["offset"], str) else int(f["offset"]))
+
+        num = lambda addr, n: int.from_bytes(MG.read_bytes(c, addr, n), "little")
+
+        def state(base):
+            return [num(base, 8) == X, num(base + 40, 8) == X, num(base + 24, 4), num(base + TAG, 4),
+                    num(base + IN_FLAG, 1), num(base + NEAR_FLAG, 1), num(base + OUT_FLAG, 1)]
+
+        both = at("Opt_Two_Both")
+        ok("Both holds the anchor, and all is set", state(both), [True, True, 58011, 58010, 1, 1, 1])
+        ok("InnerReset still has the bytes, with In and Near not set", state(at("Opt_Two_InnerReset")),
+           [True, True, 58021, 58020, 0, 0, 1])
+        ok("OuterReset still has the bytes, with the whole not set", state(at("Opt_Two_OuterReset"))[:4]
+           + state(at("Opt_Two_OuterReset"))[6:], [True, True, 58031, 58030, 0])
+        ok("Unset is not set", num(at("Opt_Two_Unset") + OUT_FLAG, 1), 0)
+        if bad:
+            raise SystemExit("FIXTURE: not the shape the phase needs; nothing below would mean anything")
+
+        def refs():
+            r = c.request("find_refs_to_uobject", addr=anc["addr"], max_results=64)
+            return sorted(x["field_name"] for x in r["references"] if x["field_name"].startswith(("Opt_Two", "Opt_Places")))
+
+        def holders(data):
+            r = c.request("find_by_address", addr="0x%X" % data, scan_containers=True)
+            return [x["field_name"] for x in r.get("container_matches") or []]
+
+        def begin(low=58000, high=58099):
+            r = c.request("begin_value_scan", data_type="Int32", scan_type="Between", value=str(low), value2=str(high),
+                          deep=True, game_only=True, page_size=0, max_results=1000000)
+            return r["session_id"]
+
+        def rows(sid):
+            q = c.request("query_candidates", session_id=sid, offset=0, limit=1000, filter="Opt_")
+            return {x["field_name"]: x for x in q["candidates"] if x["field_name"].startswith(("Opt_Two", "Opt_Places"))}
+
+        def values(sid):
+            return {k: int(x["value"]) for k, x in rows(sid).items()}
+
+        def again(sid):
+            c.request("refine_value_scan", session_id=sid, scan_type="Unchanged", page_size=0)
+            return values(sid)
+
+        def fresh():
+            sid = begin()
+            v = values(sid)
+            c.request("end_value_scan", session_id=sid)
+            return v
+
+        def group(one, other):
+            r = c.request("begin_group_scan", values=[{"value": str(one)}, {"value": str(other)}], deep=True)
+            c.request("end_group_scan", session_id=r["session_id"])
+            return sorted({s["field_name"] for x in r["candidates"] for s in x["slots"]})
+
+        def less(all_of, *gone):
+            return {k: v for k, v in all_of.items() if not k.startswith(gone)}
+
+        ok("Find Refs names what Both holds, and nothing of the others", refs(), BOTH_REFS)
+        ok("the Address Finder names Both's list", holders(num(both + 8, 8)), ["Opt_Two_Both.In.Objs"])
+        ok("a value search finds what is set", fresh(), ALL)
+        ok("a group search pairs Both's two numbers", group(58010, 58011), sorted(BOTH))
+        ok("...and those of the element", group(58040, 58041), sorted(ONE))
+        ok("...and not InnerReset's", group(58020, 58021), [])
+        ok("...nor OuterReset's", group(58030, 58031), [])
+
+        sid = begin()
+        where = {k: int(x["addr"], 16) for k, x in rows(sid).items()}
+        c.request("end_value_scan", session_id=sid)
+        place = where["Opt_Places[1].Out.Tag"] - TAG
+        for name, flag, gone, left in (
+                ("Both's inner flag", both + IN_FLAG, ("Opt_Two_Both.In.",), BOTH_REFS[2:]),
+                ("Both's pointer flag", both + NEAR_FLAG, (), BOTH_REFS[:2]),
+                ("Both's outer flag", both + OUT_FLAG, ("Opt_Two_Both.",), []),
+                ("the element's inner flag", place + IN_FLAG, ("Opt_Places[1].Out.In.",), BOTH_REFS),
+                ("the element's outer flag", place + OUT_FLAG, ("Opt_Places[1].Out.",), BOTH_REFS)):
+            ok(name + " says set", num(flag, 1), 1)
+            sid = begin()
+            with MG.Mutation(c, name, flag, 1) as m:
+                if not m.apply(b"\x00"):
+                    raise SystemExit("FAIL: the flag write was not witnessed")
+                want = less(ALL, *gone) if gone else ALL
+                ok("without %s: Find Refs" % name, refs(), left)
+                ok("without %s: Next Scan" % name, again(sid), want)
+                ok("without %s: a new search" % name, fresh(), want)
+            c.request("end_value_scan", session_id=sid)
+        ok("all flags back: Find Refs", refs(), BOTH_REFS)
+        ok("all flags back: a value search", fresh(), ALL)
+
+        sid = begin()
+        fns = {f["name"]: f for f in c.request("walk_functions", addr=live["class_addr"])["functions"]}
+        ps = fns["Opt_MovePlaces"]["parms_size"]
+        data = num(at("Opt_Places"), 8)
+        invoke(c, live["addr"], "Opt_MovePlaces", parms_size=ps, params_hex="00" * ps)
+        moved = num(at("Opt_Places"), 8)
+        ok("the array's buffer moved", moved != data and moved != 0, True)
+        ok("after the move: Next Scan keeps the values", again(sid), ALL)
+        flag = moved + (place - data) + IN_FLAG
+        ok("the element's inner flag is set at its new place", num(flag, 1), 1)
+        with MG.Mutation(c, "the element's inner flag, moved", flag, 1) as m:
+            if not m.apply(b"\x00"):
+                raise SystemExit("FAIL: the flag write was not witnessed")
+            ok("...and cleared there: Next Scan drops the one it guards", again(sid), less(ALL, "Opt_Places[1].Out.In."))
+        c.request("end_value_scan", session_id=sid)
+    say("READING two: %s" % ("FAILED (%d): %s" % (len(bad), "; ".join(bad)) if bad else "every answer is right"))
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("phase", choices=("l82", "l84", "l86"))
+    ap.add_argument("phase", choices=("l82", "l84", "l86", "two"))
     ap.add_argument("--process", default="DumperTest58-Win64-Shipping")
     ap.add_argument("--spawn", type=int, default=0, help="l86: OptTail_Spawn MaxObjects (0 = spawn nothing)")
     ap.add_argument("--edges", type=int, default=8, help="l86: OptTail_Spawn WantEdges")
@@ -374,7 +525,7 @@ def main():
     global PROJECT, ACTOR
     PROJECT = a.project or project_of(a.process)
     ACTOR = PROJECT + "Actor"
-    return {"l82": l82, "l84": l84, "l86": l86}[a.phase](a)
+    return {"l82": l82, "l84": l84, "l86": l86, "two": two}[a.phase](a)
 
 
 if __name__ == "__main__":

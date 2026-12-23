@@ -556,6 +556,7 @@ public sealed class McpToolsTests
     [Theory]
     [InlineData("Where", HolderPath)]          // a struct: not a scalar
     [InlineData("Ints", HolderPath)]           // a static array (ArrayDim 3)
+    [InlineData("Ints[1]", HolderPath)]        // one value of it
     [InlineData("NoSuchField", HolderPath)]
     [InlineData("HolderValue", "DumperTestHolder")]   // a short class name, not a path
     // The DLL's path lookup answers another class (the fake's DumperTestDerivedHolder), which has the field too: only the

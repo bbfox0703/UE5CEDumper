@@ -653,8 +653,8 @@ on Elliot's `LSGameWork`, where `0x170` (ArrayProperty, 16 bytes) and `0x180` (M
 cover `0x170-0x1D0` exactly and the gap list has nothing in that span.
 
 **A static C-array is one property, not N.** `UPROPERTY() int32 Foo[8]` is a single reflected field
-whose footprint is `ElementSize * ArrayDim` — 32 bytes, not 4. The walker shows the first element,
-and Guess? claims the whole span. ⚠ Before 2026-09-07 it did not: it claimed only the first element
+whose footprint is `ElementSize * ArrayDim` — 32 bytes, not 4. The walker shows it as one row that lists
+its values (▸ opens them as rows `Foo[0]`...`Foo[7]`, each at its own address), and Guess? claims the whole span. ⚠ Before 2026-09-07 it did not: it claimed only the first element
 and then emitted a phantom guessed row over each remaining one, so an eight-element array appeared as
 one real field followed by seven invented `?0x…_i32` rows. If you are reading an older dump, those
 rows are array elements, not unknown data.

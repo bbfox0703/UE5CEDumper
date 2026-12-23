@@ -153,24 +153,9 @@ public class Vnd584InvokeObjectParamTests
         Assert.Equal("0", BakedScriptGenerator.RenderLiteral(type, "0"));       // an empty slot renders as 0
     }
 
-    // ---- the DLL wiring no test target compiles, pinned by its source order ----
+    // ---- the DLL wiring no behaviour test drives, pinned by its source order ----
 
     private static string Src(string rel) => File.ReadAllText(NumericInputCoercionTests.RepoFile(rel));
-
-    [Fact]
-    public void Fern_ConvertsAfterTheHexOverlay_BeforeAnyFString_AndBeforeTheCall()
-    {
-        var s = Src("dll/src/Fern.cpp");
-        int start = s.IndexOf("cmd == Renge::CMD_INVOKE_FUNCTION", StringComparison.Ordinal);
-        Assert.True(start > 0);
-        int overlay = s.IndexOf("memcpy(paramBuf.data(), hexBytes.data(), copyLen);", start, StringComparison.Ordinal);
-        int convert = s.IndexOf("FrierenInvoke::PrepareObjectParams(", start, StringComparison.Ordinal);
-        int strings = s.IndexOf("request.contains(\"str_params\")", start, StringComparison.Ordinal);
-        int call = s.IndexOf("UE5_CallProcessEventDirect(instanceAddr", start, StringComparison.Ordinal);
-        Assert.True(overlay > 0 && convert > overlay, "the conversion must see the caller's bytes");
-        Assert.True(strings > convert, "a refusal must come before any FString is allocated");
-        Assert.True(call > convert, "the conversion must come before ProcessEvent");
-    }
 
     [Fact]
     public void AnObjectPointer_StillDecodesAsAnAddress()

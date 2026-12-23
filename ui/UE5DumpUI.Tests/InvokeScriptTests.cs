@@ -1956,17 +1956,9 @@ public class InvokeScriptTests
     public void OffsetsVerdict_ReachesTheCAbi_AndCeDissectSaysWhenUnmeasured()
     {
         // The verdict reaches past the pipe: the C ABI and ue5_dissect.lua -- which builds CE structures from those very
-        // offsets -- carry it too. int32_t, not bool: executeCodeEx reads the whole of RAX, and a bool return defines only AL.
+        // offsets -- carry it too (what the export answers is frieren_export_test's INIT.09 and INIT.10). int32_t, not bool: executeCodeEx reads the whole of RAX, and a bool return defines only AL.
         string h = DllSource("Frieren.h");
         Assert.Matches(@"int32_t\s+UE5_GetOffsetsVerdict\(char\*\s*\w+,\s*int32_t\s*\w+\);", h);
-
-        string cpp = DllSource("Frieren.cpp");
-        int at = cpp.IndexOf("int32_t UE5_GetOffsetsVerdict(", StringComparison.Ordinal);
-        Assert.True(at > 0, "UE5_GetOffsetsVerdict's definition not found in Frieren.cpp");
-        string impl = cpp.Substring(at, Math.Min(900, cpp.Length - at));
-        Assert.Contains("DynOff::OffsetsVerdictReason(", impl);
-        // "Measured" needs BOTH flags: a probe that never ran is not a measurement.
-        Assert.Contains("(ran && validated) ? 1 : 0", impl);
 
         string lua = RepoScriptSource("ue5_dissect.lua");
         int from = lua.IndexOf("function dissect.createFromClass(", StringComparison.Ordinal);
@@ -1979,7 +1971,7 @@ public class InvokeScriptTests
     }
 
     [Fact]
-    public void OffsetsGiveUps_BothStoreValidatedFalse_AndShutdownForgetsTheVerdict()
+    public void OffsetsGiveUps_BothStoreValidatedFalse()
     {
         // Both early give-ups relied on bOffsetsValidated's INITIAL false and never stored one. dll_core_test drives the
         // first; the second needs a Guid struct with no child chain, so this pins that it goes through the same helper.
@@ -1988,13 +1980,6 @@ public class InvokeScriptTests
         // The helper and the success tail are the only two stores of probeRan=true: a give-up spelled by hand again
         // (reason + probeRan, and no validated=false) would make three.
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(genau, @"bOffsetsProbeRan\.store\(true").Count);
-
-        string cpp = DllSource("Frieren.cpp");
-        // UE5_Shutdown's body is ShutdownBody since a later copy's take-over shares it ([DUMPER-SECOND-COPY-AUTOSTART]).
-        int at = cpp.IndexOf("static void ShutdownBody(bool handingOver) {", StringComparison.Ordinal);
-        Assert.True(at > 0, "ShutdownBody not found");
-        int end = cpp.IndexOf("\n}\n", at, StringComparison.Ordinal);
-        Assert.Contains("DynOff::ResetOffsetsVerdict();", cpp.Substring(at, end - at));
     }
 
     private static string RepoScriptSource(string file)
@@ -2015,33 +2000,21 @@ public class InvokeScriptTests
     {
         // The three original getters cannot report a PARENT-RELATIVE pose (an attached pawn whose world read failed): rc 0
         // and RelativeLocation numbers read exactly like world coordinates. So the flag comes through new exports, and the
-        // originals stay untouched -- CE scripts call those by position.
+        // originals stay untouched -- CE scripts call those by position. What they answer is frieren_export_test's TP block.
         string h = DllSource("Frieren.h");
         foreach (var name in new[] { "UE5_TeleportGetPoseEx", "UE5_TeleportGetMarkerEx", "UE5_TeleportGetLastEx" })
             Assert.Matches(name + @"\([^;]*int32_t\*\s*outParentRelative\);", h);
         Assert.Matches(@"UE5_TeleportGetPose\(double\*\s*outPose6,\s*char\*\s*outMapName,\s*int32_t\s*mapNameCap\);", h);
         Assert.Matches(@"UE5_TeleportGetMarker\(int32_t\s*slot,\s*double\*\s*outPose6,\s*char\*\s*outMapName,\s*int32_t\s*mapNameCap\);", h);
         Assert.Matches(@"UE5_TeleportGetLast\(double\*\s*outPose6,\s*char\*\s*outMapName,\s*int32_t\s*mapNameCap\);", h);
-
-        string cpp = DllSource("Frieren.cpp");
-        string Body(string sig)
-        {
-            int at = cpp.IndexOf(sig, StringComparison.Ordinal);
-            Assert.True(at > 0, sig + " is not defined in Frieren.cpp");
-            int end = cpp.IndexOf("\n}\n", at, StringComparison.Ordinal);
-            return cpp.Substring(at, end - at);
-        }
-        Assert.Contains("&parentRel", Body("int32_t UE5_TeleportGetPoseEx("));
-        Assert.Contains("m.ParentRelative", Body("int32_t UE5_TeleportGetMarkerEx("));
-        Assert.Contains("m.ParentRelative", Body("int32_t UE5_TeleportGetLastEx("));
     }
 
     [Fact]
     public void BetweenScans_BuildBothBoundsJointly()
     {
-        // [A4-AB4-BETWEEN] Fern.cpp reaches no test target, so its four Between sites (single-value first scan and refine,
-        // group first scan and refine) are pinned from source: each builds its bounds with the joint builder, which
-        // dll_helpers_test's BETWEEN block pins behaviourally.
+        // [A4-AB4-BETWEEN] fern_pipe_test's VAL and GRP scan between bounds every width can hold, where two bounds built
+        // apart answer the same. So the four sites (single-value first scan and refine, group first scan and refine)
+        // are pinned from source: each uses the joint builder, whose rule is dll_helpers_test's BETWEEN block.
         string fern = DllSource("Fern.cpp");
         Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(fern, @"Radar::BuildNumericBetweenTargets\(").Count);
     }
@@ -2067,26 +2040,11 @@ public class InvokeScriptTests
     }
 
     [Fact]
-    public void SetDebugCamera_PassesAQueuedToggleThrough()
+    public void RefScans_StateNoWrongBeliefAboutAnUnsetOptional()
     {
-        // [W3-DEBUGCAM-QUEUED] Frieren reaches no test target yet, so its half is pinned from source; the mapper is
-        // dll_helpers_test's DBGCAMQ block, and the mailbox passing a queued toggle through is mimic_mailbox_test's DEBUGCAM.
-        Assert.Contains("return Stark::StatefulToggleFailure(r);", DllSource("Frieren.cpp"));
-    }
-
-    [Fact]
-    public void RefScans_GateEveryEntryKindOnTheEnclosingOptional()
-    {
-        // [A2-TOPTIONAL-STRUCT-DESCENT] dll_core_test drives the outgoing-pointer enumerator and the container cache;
-        // Find Refs' own per-object loops need a live GObjects, so they are pinned here -- every entry kind gated on an
-        // enclosing struct optional's bIsSet twice, once in Find Refs and once in the enumerator.
+        // [A2-TOPTIONAL-STRUCT-DESCENT] That each kind of reference is read only while its optionals are set is
+        // aura_search_test's references.in-optional.* and references.in-two-optionals.*; a comment has no behaviour to test.
         string aura = DllSource("Aura.cpp");
-        foreach (var (v, read) in new[] { ("oae", "ReadTArray"), ("iae", "ReadTArray"), ("wae", "ReadTArray"),
-                                          ("ome", "ReadTSparseArray"), ("ose", "ReadTSparseArray") })
-        {
-            string gated = $"!OptionalGateOpen(obj + {v}.offset, {v}.setFlagOffset) || !Macht::{read}(obj + {v}.offset";
-            Assert.True(aura.Split(gated).Length - 1 == 2, $"{v}: expected 2 gated reads (Find Refs + enumerator)");
-        }
         Assert.DoesNotContain("an unset slot is zero", aura);   // a wrong belief no comment may state
         Assert.DoesNotContain("just sees zeros", aura);
     }
@@ -2165,7 +2123,7 @@ public class InvokeScriptTests
         // [W1-WINMM-LOADMODE] Fern's load_mode classifier names winmm.dll too: without it a winmm proxy load would report
         // "loaded:winmm.dll" and never earn the per-game confirmed-proxy record the other three do. Methode's
         // kProxyDllNames is the list of proxy file names we ship (itself kept in sync with the .CT and ProxyType.cs), so
-        // the classifier must name every one. Fern.cpp reaches no test target yet, so both sides are read as source;
+        // the classifier must name every one. A test runs under one file name, so both sides are read as source;
         // methode_plugin_test checks the four names Methode's pre-filter accepts.
         var methode = DllSource("Methode.cpp");
         int list = methode.IndexOf("kProxyDllNames[] = {", StringComparison.Ordinal);
@@ -2178,25 +2136,11 @@ public class InvokeScriptTests
         Assert.Equal(4, names.Count);   // version, dinput8, dxgi, winmm -- the four proxy targets CMake builds
 
         var fern = DllSource("Fern.cpp");
-        int cls = fern.IndexOf("std::string loadMode;", StringComparison.Ordinal);
+        int cls = fern.IndexOf("static std::string LoadModeOf(", StringComparison.Ordinal);
         Assert.True(cls >= 0, "Fern.cpp's load_mode classifier not found -- re-point this pin");
-        var classifier = fern.Substring(cls, fern.IndexOf("loadMode = \"proxy:\"", cls, StringComparison.Ordinal) - cls);
+        var classifier = fern.Substring(cls, fern.IndexOf("return \"proxy:\"", cls, StringComparison.Ordinal) - cls);
         foreach (var n in names)
             Assert.Contains("selfName == \"" + n + "\"", classifier, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void MailboxInitFastPath_WaitsWhileAnInitIsScanning()
-    {
-        // [A3-MIMIC-INIT-FASTPATH] The RULE is dll_helpers_test's (Mimic::InitFastPathOk) and the mailbox waiting on the
-        // flag is mimic_mailbox_test's INITGATE. Frieren.cpp reaches no test target yet: UE5_Init must raise the flag
-        // under s_initMutex BEFORE FindAll publishes the globals.
-        var frieren = DllSource("Frieren.cpp");
-        int lockAt    = frieren.IndexOf("std::unique_lock<std::mutex> initLock(s_initMutex", StringComparison.Ordinal);
-        int scopeAt   = frieren.IndexOf("} initInProgress;", StringComparison.Ordinal);
-        int findAllAt = frieren.IndexOf("Genau::FindAll(ptrs", StringComparison.Ordinal);
-        Assert.True(lockAt >= 0 && scopeAt > lockAt && findAllAt > scopeAt,
-                    "UE5_Init must raise g_initInProgress under s_initMutex, before FindAll publishes the globals");
     }
 
     private static string DllSrcDir()
@@ -2261,15 +2205,6 @@ public class InvokeScriptTests
     }
 
     [Fact]
-    public void FindRefsReply_CarriesSparseUnlocated()
-    {
-        // [P1-SPARSEDELEGATE-REFS] The count rides the scan object every Find References reply already sends. Fern.cpp
-        // reaches no test target.
-        Assert.Contains("scanInfo[\"sparse_unlocated\"] = stats.sparseUnlocated;", DllSource("Fern.cpp"),
-                        StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void DelegateBindingLabels_AllGoThroughOneHelper()
     {
         // [R7-B-04] Five readers render a delegate binding, and a [garbage] tag appended by hand at each can miss one.
@@ -2285,39 +2220,19 @@ public class InvokeScriptTests
     }
 
     [Fact]
-    public void ApplyRescan_ReinitialisesUnderTheInitFence_AndTheMailboxWaitsItOut()
+    public void ApplyRescan_ReinitialisesUnderTheInitFence()
     {
         // [R7-C-05] apply_rescan publishes g_cachedGObjects, then runs Aura::Init and (first time) ValidateAndFixOffsets.
         // With no fence the mailbox fast path (GObjects && GNames && !g_initInProgress) would run a CE command on the
-        // half-applied pool -- the window [A3-MIMIC-INIT-FASTPATH] closes for UE5_Init. Fern.cpp / Frieren.cpp reach no
-        // test target, so the fence is pinned in source.
+        // half-applied pool -- the window [A3-MIMIC-INIT-FASTPATH] closes for UE5_Init. That
+        // the fence goes up before the publish is an order one thread cannot show, so it is pinned in source; a caller waiting for its end is frieren_export_test's
+        // TWO.03.
         var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
         int apply = fern.IndexOf("if (cmd == Renge::CMD_APPLY_RESCAN)", StringComparison.Ordinal);
         Assert.True(apply >= 0, "CMD_APPLY_RESCAN not found");
         int begin = fern.IndexOf("FrierenInit::BeginApply()", apply, StringComparison.Ordinal);
         int publish = fern.IndexOf("g_cachedGObjects = found.gobjects", apply, StringComparison.Ordinal);
         Assert.True(begin > apply && begin < publish, "the fence is not raised before GObjects is published");
-
-        // ...and a caller that finds the process already initialised waits for the fence instead of returning at once.
-        var frieren = DllSource("Frieren.cpp").Replace("\r\n", "\n");
-        int init = frieren.IndexOf("bool UE5_Init() {", StringComparison.Ordinal);
-        int already = frieren.IndexOf("UE5_Init: Already initialized", init, StringComparison.Ordinal);
-        Assert.Contains("std::lock_guard<std::mutex> wait(s_initMutex);", frieren[init..already]);
-    }
-
-    [Fact]
-    public void InitVersionMarker_IsTheCmcFunction_NotTheProperty()
-    {
-        // [R7-X4] Stock UE 5.3 already reflects CharacterMovementComponent::GravityDirection, so the property marker
-        // alone would raise every stock 5.3 title with a CMC to 504 (ThirdPerson53, DragonSword, Avowed) -- and switch
-        // off the 5.0-5.3 PendingKill tag there. The rule lives in DynOff::CmcMarkerVersion, which the init version
-        // ladder's CMC rung applies (DynOff::ApplyVersionLadder; both pinned in dll_helpers_test, [UE-OVERRIDE-HINT-AUTO]).
-        // Frieren.cpp reaches no test target, so the wiring -- the ladder fed the SetGravityDirection function -- is
-        // pinned in source.
-        var frieren = DllSource("Frieren.cpp").Replace("\r\n", "\n");
-        Assert.Contains("DynOff::ApplyVersionLadder(", frieren);
-        Assert.Contains("\"SetGravityDirection\"", frieren);
-        Assert.DoesNotContain("property marker (CMC::GravityDirection) = UE5.4+", frieren);
     }
 
     [Fact]
@@ -2325,7 +2240,9 @@ public class InvokeScriptTests
     {
         // [VER-MARKERS-PAST-504] The 5.5 and 5.6 rungs' rules, samplers and probes -- which classes they sample, how
         // many, and when the enum probe skips -- are pinned in dll_helpers_test (Test_EnumPackageProbe,
-        // Test_StructStateProbe, Test_VersionLadder). Frieren.cpp reaches no test target, so the wiring is pinned here:
+        // Test_StructStateProbe, Test_VersionLadder), and frieren_export_test's LADDER block drives the climb up to 5.4 and
+        // the 5.7 container. The two probes between them need a pool of enums and structs no fixture there has, so their
+        // wiring is pinned here:
         // the ladder is handed both probes, each probe reads behind the MEASURED offset, the object array is searched
         // by EXACT class name (a substring match would let any object whose class merely contains "Class" vote), the
         // skip rule is fed the detection's own flags, and the early UEnum::Names detection is told not to latch a miss
@@ -2348,76 +2265,11 @@ public class InvokeScriptTests
     }
 
     [Fact]
-    public void InitVersionLadder_SaysWhenAStructuralRungRaisesAUserOverride()
-    {
-        // [VER-MARKERS-PAST-504] A raise rung lifts a persisted override as it lifts a detection, and its own line reads
-        // "version=N" either way. The ladder reports that the N was the user's (StructuralVersion::overrideRaised,
-        // pinned in dll_helpers_test Test_VersionLadder); Frieren.cpp reaches no test target, so the wiring is pinned
-        // here: the ladder is told when the label is an override, and the log names the override it overruled.
-        var frieren = DllSource("Frieren.cpp").Replace("\r\n", "\n");
-        int fn = frieren.IndexOf("DynOff::StructuralVersion CorrectVersionStructurally(", StringComparison.Ordinal);
-        Assert.True(fn >= 0, "CorrectVersionStructurally was not found");
-        int end = frieren.IndexOf("} // namespace FrierenInit", fn, StringComparison.Ordinal);
-        Assert.True(end > fn, "the end of CorrectVersionStructurally was not found");
-        var body = frieren[fn..end];
-        Assert.Contains("f.userOverride        = userOverride;", body);
-        int ladder = body.IndexOf("DynOff::ApplyVersionLadder(", StringComparison.Ordinal);
-        int said = body.IndexOf("if (climbed.overrideRaised)", StringComparison.Ordinal);
-        Assert.True(ladder >= 0 && said > ladder, "the override line must follow the ladder and read its result");
-        Assert.Contains("User override = %u overruled", body[said..]);
-    }
-
-    [Fact]
-    public void AutoOverAnOverride_HandsBackTheDetection_OrSaysItWaitsForTheNextLaunch()
-    {
-        // [UE-OVERRIDE-HINT-AUTO] set_ue_version_override(0) must not clear only the override flag, or the session keeps
-        // the overridden version unbadged, as if detected. The decision is Flamme::PlanAutoRestore and the ladder
-        // DynOff::ApplyVersionLadder (both pinned in dll_helpers_test); Fern.cpp and Frieren.cpp reach no test target,
-        // so the wiring is pinned in source.
-        var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
-        int handler = fern.IndexOf("if (cmd == Renge::CMD_SET_UE_VERSION_OVERRIDE)", StringComparison.Ordinal);
-        Assert.True(handler >= 0, "the set_ue_version_override handler was not found");
-        int next = fern.IndexOf("if (cmd == Renge::CMD_SET_INVOKE_TIMEOUT)", handler, StringComparison.Ordinal);
-        Assert.True(next > handler, "the handler's end was not found");
-        var body = fern[handler..next];
-        int autoArm = body.IndexOf("if (newVersion == 0) {\n", StringComparison.Ordinal);
-        int setArm = body.IndexOf("} else {\n                g_cachedUEVersion       = static_cast<uint32_t>(newVersion);",
-                                  StringComparison.Ordinal);
-        Assert.True(autoArm >= 0 && setArm > autoArm, "the Auto arm must come before the set arm");
-        var auto = body[autoArm..setArm];
-        // Auto plans from the hint cache, climbs init's ladder, and drops the envelopes as an override does.
-        Assert.Contains("Flamme::LoadHints(g_cachedPeHash)", auto);
-        Assert.Contains("Flamme::PlanAutoRestore(", auto);
-        Assert.Contains("FrierenInit::CorrectVersionStructurally(", auto);
-        Assert.Contains("dropVersionDerivedEnvelopes();", auto);
-        Assert.Contains("g_cachedAutoPending = Flamme::AutoPendsUntilNextLaunch(", auto);
-        Assert.DoesNotContain("just clear the override flag", body);   // no flag-only arm at all
-        // The set arm drops the envelopes too, and ends a pending Auto.
-        var set = body[setArm..];
-        Assert.Contains("dropVersionDerivedEnvelopes();", set);
-        Assert.Contains("g_cachedAutoPending     = false;", set);
-        // The reply says what happened, and every snapshot says whether Auto waits for the next launch.
-        Assert.Contains("data[\"auto_pending\"]      = g_cachedAutoPending;", body);
-        Assert.Contains("data[\"auto_restore\"]  = Flamme::AutoRestoreName(autoRestore);", body);
-        int snapshot = fern.IndexOf("static void FillPointerSnapshot(json& data) {", StringComparison.Ordinal);
-        Assert.True(snapshot >= 0, "FillPointerSnapshot was not found");
-        Assert.True(fern.IndexOf("data[\"auto_pending\"]         = g_cachedAutoPending;", snapshot,
-                                 StringComparison.Ordinal) > snapshot, "get_pointers does not carry auto_pending");
-        // A fresh init read the cache, so a pending Auto has already happened by then.
-        var frieren = DllSource("Frieren.cpp").Replace("\r\n", "\n");
-        int init = frieren.IndexOf("bool UE5_Init() {", StringComparison.Ordinal);
-        Assert.True(init >= 0, "UE5_Init not found");
-        Assert.True(frieren.IndexOf("g_cachedAutoPending     = false;", init, StringComparison.Ordinal) > init,
-                    "UE5_Init does not reset the pending Auto");
-    }
-
-    [Fact]
     public void AutoOverAnOverride_PutsTheClimbedVersionInForce()
     {
         // [OVERRIDE-REVIEW2-LOWS] The record holds the version from BEFORE init's structural ladder, so the version Auto
         // hands back is the one the ladder climbs it to -- Elliot's cached 4.27 fallback is a UE5 title. The pin above
-        // checks only that the ladder is CALLED; a Restored arm that climbed and then put the record's own version in
-        // force would keep it green. Fern.cpp reaches no test target, so the value is pinned here:
+        // and fern_pipe_test's VERSION.09 drives the climb, not a ladder that lowers the label, so that arm is pinned here:
         // the record's version goes into the ladder, the ladder's result is the one refined and put in force, nothing
         // else in the arm assigns the version, and a ladder that lowered the label to UE4 leaves it low-confidence.
         var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
@@ -2446,8 +2298,8 @@ public class InvokeScriptTests
     public void PointerSnapshot_SaysWhenTheOverrideInForceIsContradicted()
     {
         // [OVERRIDE-REVIEW2-LOWS] The verdict is DynOff::OverrideContradictsTail and its live half
-        // Ubel::OverrideInForceContradicted (pinned in dll_helpers_test / dll_core_test). Fern.cpp reaches no test
-        // target, so the wiring is pinned here: every pointer snapshot judges the version in force, and whether it is
+        // Ubel::OverrideInForceContradicted (pinned in dll_helpers_test / dll_core_test). fern_pipe_test's
+        // world has no function list to contradict one, so the wiring is pinned here: every pointer snapshot judges the version in force, and whether it is
         // the user's, at the moment it is published.
         var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
         int snapshot = fern.IndexOf("static void FillPointerSnapshot(json& data) {", StringComparison.Ordinal);
@@ -2464,8 +2316,8 @@ public class InvokeScriptTests
         // [VER-MARKERS-PAST-504] Init climbs its version ladder right after the offsets probe, and skips both when
         // GObjects is missing. apply_rescan then runs that first probe -- and without the climb, a stripped UE5 title
         // revived by a rescan would keep its raw label (a 4.27 publisher fallback, say) for the whole session, with
-        // every version gate reading it. The ladder is DynOff::ApplyVersionLadder (pinned in dll_helpers_test); Fern.cpp
-        // reaches no test target, so the wiring is pinned here: the first-probe block climbs it, as the user's
+        // every version gate reading it. The ladder is DynOff::ApplyVersionLadder (pinned in dll_helpers_test), and
+        // fern_pipe_test's RESCAN.08 drives the climb; that a lowered label is doubted is pinned here: the first-probe block climbs it, as the user's
         // override if it is one, and applies the result as UE5_Init does.
         var fern = DllSource("Fern.cpp").Replace("\r\n", "\n");
         int handler = fern.IndexOf("if (cmd == Renge::CMD_APPLY_RESCAN) {", StringComparison.Ordinal);
@@ -2526,39 +2378,6 @@ public class InvokeScriptTests
                     "BeginApply raises the flag, then fences, before the publish");
     }
 
-    [Fact]
-    public void FindRefsReply_CarriesSparseSkipped()
-    {
-        // [R7-A-01] Same object, additive: the sparse pass did not run on a compact-set build.
-        Assert.Contains("scanInfo[\"sparse_skipped\"] = stats.sparseSkipped;", DllSource("Fern.cpp"),
-                        StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void WalkInstanceReply_CarriesUnreadable_InLeanAndFull()
-    {
-        // [P1-WALK-UNREADABLE] Like `stale`, the freed-object signal must survive the LEAN contract: a batch export reads
-        // lean replies. Fern.cpp reaches no test target.
-        var fern = DllSource("Fern.cpp");
-        int at = fern.IndexOf("data[\"unreadable\"] = true;", StringComparison.Ordinal);
-        Assert.True(at >= 0, "walk_instance must publish unreadable");
-        int guard = fern.LastIndexOf("if (", at, StringComparison.Ordinal);
-        Assert.DoesNotContain("lean", fern[guard..at], StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SaveMarkerReply_AlwaysCarriesTheParentRelativeFlag()
-    {
-        // Sent whether true or false: sent only when true, its absence would mean both "healthy" and "an older DLL",
-        // and the pose card -- which trusts a reply's read metadata by its keys -- could not use it. Fern.cpp reaches
-        // no test target.
-        var fern = DllSource("Fern.cpp");
-        int save = fern.IndexOf("if (cmd == Renge::CMD_TELEPORT_SAVE_MARKER)", StringComparison.Ordinal);
-        Assert.True(save >= 0, "teleport_save_marker's handler not found");
-        int end = fern.IndexOf("return Renge::MakeResponse(id, data).dump();", save, StringComparison.Ordinal);
-        Assert.Contains("data[\"parent_relative\"] = m.ParentRelative;", fern[save..end], StringComparison.Ordinal);
-    }
-
     // ---- [P1-SEETHRU-NOPRODUCER] / [P1-SEETHRU-GIVEUP]: behaviour in schlacht_seethrough_test (REF, PATH, GU) ----
 
     [Fact]
@@ -2570,8 +2389,9 @@ public class InvokeScriptTests
         // schlacht_seethrough_test's PATH.01, which puts Default__ActorChannel first in the pool; Aura::FindClassByPath
         // and FindLiveOrDefaultOf are dll_core_test's PROBECLASS block. Wirbel's half is wirbel_teleport_test: it
         // leaves the user-facing lookup undefined, so a Wirbel call to it fails the link, and it puts a decoy CDO ahead
-        // of each library Wirbel looks up (CUR.11, MCUR.04). Frieren.cpp reaches no test target, so this pins that it
-        // makes no internal call to the user-facing lookup and that its internal reads go through FindLiveOrDefaultOf.
+        // of each library Wirbel looks up (CUR.11, MCUR.04). Frieren.cpp's debug camera reads past the camera's
+        // own CheatManager in frieren_export_test's CAM.08. This is a rule over the whole file, for a read added later: no
+        // internal call to the user-facing lookup, which that file defines and so could call.
         // Comments are stripped: the source's own comments name the call it must not make.
         static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
         {
@@ -2591,10 +2411,6 @@ public class InvokeScriptTests
         // (UserFacingClassLookups_AllResolveThroughOneDerivationResolver pins what it resolves through).
         var frieren = CodeOnly(DllSource("Frieren.cpp"));
         Assert.Equal(1, Count(frieren, "UE5_FindInstanceOfClass("));
-        // [DBGCAM-58-REENABLE] ...and skipping the Debug Camera controller's own CheatManager.
-        Assert.Contains("uintptr_t cm = Aura::FindLiveOrDefaultOf(\"CheatManager\", \"DebugCameraController\");", frieren,
-                        StringComparison.Ordinal);
-        Assert.Contains("dcc = Aura::FindLiveOrDefaultOf(\"DebugCameraController\");", frieren, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -2603,38 +2419,8 @@ public class InvokeScriptTests
         // [FINDINSTANCE-SUBSTRING-USERFACING] The C ABI export, the pipe's invoke_function class_name and the mailbox's
         // FIND_INSTANCE / LIST_FUNCTIONS each matched a class-name SUBSTRING and took the first non-CDO match, else the
         // first match. dll_core_test's USERPICK block pins Aura::ResolveUserInstance, and mimic_mailbox_test's FINDLIST
-        // shows the mailbox's FIND_INSTANCE and LIST_FUNCTIONS picking by derivation. Frieren and Fern reach no test
-        // target yet, so this pins that they USE it. Comments are stripped: the source's comments name the call it
-        // must not make.
-        static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
-        {
-            int c = l.IndexOf("//", StringComparison.Ordinal);
-            return c >= 0 ? l[..c] : l;
-        }));
-        static string Body(string src, string signature)
-        {
-            int at = src.IndexOf(signature, StringComparison.Ordinal);
-            Assert.True(at >= 0, signature + " not found -- re-point this pin");
-            return src[at..src.IndexOf("\n}\n", at, StringComparison.Ordinal)];
-        }
-
-        var frieren = Body(CodeOnly(DllSource("Frieren.cpp")), "uintptr_t UE5_FindInstanceOfClass(const char* className) {");
-        Assert.Contains("Aura::ResolveUserInstance(", frieren, StringComparison.Ordinal);
-        Assert.DoesNotContain("FindInstancesByClass(", frieren, StringComparison.Ordinal);
-
-        var fern = CodeOnly(DllSource("Fern.cpp"));
-        int start = fern.IndexOf("if (cmd == Renge::CMD_INVOKE_FUNCTION) {", StringComparison.Ordinal);
-        int next = fern.IndexOf("cmd == Renge::CMD_", start + "if (cmd == ".Length, StringComparison.Ordinal);
-        Assert.True(start > 0 && next > start, "invoke_function's block not found -- re-point this pin");
-        var invoke = fern[start..next];
-        Assert.Contains("Aura::ResolveUserInstance(className)", invoke, StringComparison.Ordinal);
-        Assert.DoesNotContain("UE5_FindInstanceOfClass(", invoke, StringComparison.Ordinal);
-        Assert.Contains("Renge::InstanceNotFoundText(", invoke, StringComparison.Ordinal);
-        Assert.Contains("Renge::InstanceLookupCancelledText(", invoke, StringComparison.Ordinal);
-        Assert.Contains("Renge::FunctionNotFoundText(", invoke, StringComparison.Ordinal);
-        foreach (var key in new[] { "instance_pick", "instance_name", "instance_class_name" })
-            Assert.Contains($"data[\"{key}\"]", invoke, StringComparison.Ordinal);
-
+        // shows the mailbox's FIND_INSTANCE and LIST_FUNCTIONS picking by derivation, frieren_export_test's READ.08
+        // the export, and fern_pipe_test's INV.02, INV.04, INV.26 and INST.29 the pipe.
         Assert.True(CeMailboxLayout.ContractVersion >= 6,
             "a script generated now relies on FIND_INSTANCE's derivation pick, so it must refuse a contract-5 DLL that "
             + "would still take the first class whose name merely contains the one it sent");
@@ -2882,24 +2668,8 @@ public class InvokeScriptTests
         // [INVOKE-NONSTATIC-ON-CDO] Warn, never refuse. The DLL decides from the flags it read itself (never the caller's
         // direct_call claim) and publishes the verdict on the pipe and, for CE, in cmdOutFlags. The mailbox half --
         // taken after the last refusal, published before the call, cleared before the next command -- is
-        // mimic_mailbox_test's INVOKE block. Fern.cpp reaches no test target yet, so its source is pinned here;
-        // dll_helpers_test pins the rule and dll_core_test TemplateOf.
-        static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
-        {
-            int c = l.IndexOf("//", StringComparison.Ordinal);
-            return c >= 0 ? l[..c] : l;
-        }));
-
-        var fern = CodeOnly(DllSource("Fern.cpp"));
-        int start = fern.IndexOf("if (cmd == Renge::CMD_INVOKE_FUNCTION) {", StringComparison.Ordinal);
-        var invoke = fern[start..fern.IndexOf("cmd == Renge::CMD_", start + "if (cmd == ".Length,
-            StringComparison.Ordinal)];
-        Assert.Contains("Aura::TemplateOf(instanceAddr)", invoke, StringComparison.Ordinal);
-        Assert.Matches(@"Mimic::WarnNonStaticOnTemplate\([^;]*resolved,\s*fi\.functionFlags\)", invoke);
-        Assert.DoesNotMatch(@"WarnNonStaticOnTemplate\([^;]*directCall", invoke);
-        foreach (var key in new[] { "instance_template", "template_owner_name", "nonstatic_on_template" })
-            Assert.Contains($"data[\"{key}\"]", invoke, StringComparison.Ordinal);
-
+        // mimic_mailbox_test's INVOKE block, and the pipe's fern_pipe_test's INV.15 and INV.16;
+        // dll_helpers_test pins the rule and dll_core_test TemplateOf. What is left here is CE's reading of the bit.
         var mimicH = DllSource("Mimic.h");
         Assert.Matches(@"INV_OUT_NONSTATIC_ON_TEMPLATE\s*=\s*0x2\b", mimicH);
         Assert.Equal(2, CeMailboxLayout.InvOutNonStaticOnTemplate);
@@ -2921,78 +2691,16 @@ public class InvokeScriptTests
     }
 
     [Fact]
-    public void SetDebugCamera_refuses_a_toggle_on_a_template_before_one_is_marked_in_flight()
-    {
-        // [DEBUGCAM-FORCEON-CDO] With no live CheatManager the state read lands on its class default object, where
-        // ToggleDebugCamera does nothing (4.20+: GetOuterAPlayerController() is null on a CDO) or worse (4.18/4.19: a raw
-        // cast of the package). A Force ON there is refused before anything is marked in flight, so nothing is queued and
-        // no later -5 / -6 can be about a toggle on a template; a Force OFF only swaps the controller back.
-        static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
-        {
-            int c = l.IndexOf("//", StringComparison.Ordinal);
-            return c >= 0 ? l[..c] : l;
-        }));
-        static string Body(string src, string signature)
-        {
-            int at = src.IndexOf(signature, StringComparison.Ordinal);
-            Assert.True(at >= 0, signature + " not found -- re-point this pin");
-            return src[at..src.IndexOf("\n}\n", at, StringComparison.Ordinal)];
-        }
-
-        var set = Body(CodeOnly(DllSource("Frieren.cpp")), "int32_t UE5_SetDebugCamera(int32_t enable) {");
-        var step = System.Text.RegularExpressions.Regex.Match(set,
-            @"const bool noLiveCheatManager = !cm \|\| Aura::TemplateOf\(cm\)\.kind != Aura::TemplateKind::None;\s*"
-            + @"const auto step = Mimic::DebugCameraForceStep\(want, noLiveCheatManager\);");
-        Assert.True(step.Success,
-            "the step is decided from the request and whether a CheatManager is live (none found counts as none live)");
-        int read = set.IndexOf("DbgCam_ReadState(", StringComparison.Ordinal);
-        int already = set.IndexOf("already %s", StringComparison.Ordinal);
-        Assert.True(read > 0 && already > read && step.Index > already,
-            "decided after the state read and the 'already' answer, which stay as they are");
-        int refuse = set.IndexOf("return Mimic::DBGCAM_ERR_NO_LIVE_CHEATMANAGER;", step.Index, StringComparison.Ordinal);
-        int swapOnly = set.IndexOf("== Mimic::DbgCamForceStep::SwapBackOnly", step.Index, StringComparison.Ordinal);
-        int mark = set.IndexOf("s_dbgCamInFlight = want ? 1 : 0;", StringComparison.Ordinal);
-        Assert.True(refuse > step.Index && mark > refuse, "a refused ON returns before anything is marked in flight");
-        Assert.True(swapOnly > step.Index && mark > swapOnly, "an OFF with no live CheatManager never reaches the marking");
-        var swapBranch = set[swapOnly..mark];
-        Assert.Contains("DbgCam_SwapControllerBack(dcc)", swapBranch, StringComparison.Ordinal);
-        Assert.Contains("return state;", swapBranch, StringComparison.Ordinal);
-        Assert.DoesNotContain("CallProcessEventRouted", swapBranch, StringComparison.Ordinal);
-        int fire = set.IndexOf("CallProcessEventRouted(cm, ufunc", StringComparison.Ordinal);
-        Assert.True(fire > mark, "the toggle is sent only past the marking, which a template never reaches");
-        // Each step value is tied to its own branch -- an OFF refused, swapped guards or a conditional return would pass
-        // the index checks above.
-        Assert.Matches(@"if \(step == Mimic::DbgCamForceStep::RefuseNoLiveCheatManager\) \{[^{}]*"
-            + @"return Mimic::DBGCAM_ERR_NO_LIVE_CHEATMANAGER;\s*\}", set);
-        Assert.Matches(@"if \(step == Mimic::DbgCamForceStep::SwapBackOnly\) \{[^{}]*DbgCam_SwapControllerBack\(dcc\)"
-            + @"[^{}]*return state;\s*\}\s*s_dbgCamInFlight = want \? 1 : 0;", set);
-        Assert.DoesNotContain("DBGCAM_ERR_NO_LIVE_CHEATMANAGER", swapBranch, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void SetDebugCamera_publishes_no_template_warning()
     {
         // [DEBUGCAM-FORCEON-CDO] No toggle can reach a template, so the DLL sends no "the toggle ran on the class
         // default object" verdict ([INVOKE-NONSTATIC-ON-CDO]) on any lane. The UI and CE readers stay, for an older DLL
-        // that still sends it.
+        // that still sends it. The C ABI's half is frieren_export_test's CAMNO.01: nothing is sent to one.
         static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
         {
             int c = l.IndexOf("//", StringComparison.Ordinal);
             return c >= 0 ? l[..c] : l;
         }));
-        static string Body(string src, string signature)
-        {
-            int at = src.IndexOf(signature, StringComparison.Ordinal);
-            Assert.True(at >= 0, signature + " not found -- re-point this pin");
-            return src[at..src.IndexOf("\n}\n", at, StringComparison.Ordinal)];
-        }
-
-        var frieren = CodeOnly(DllSource("Frieren.cpp"));
-        var set = Body(frieren, "int32_t UE5_SetDebugCamera(int32_t enable) {");
-        Assert.DoesNotContain("WarnNonStaticOnTemplate", set, StringComparison.Ordinal);
-        Assert.DoesNotContain("t_dbgCamFiredOnTemplate", frieren, StringComparison.Ordinal);
-        Assert.DoesNotContain("DebugCameraFiredOnTemplate", frieren, StringComparison.Ordinal);
-
         var fern = CodeOnly(DllSource("Fern.cpp"));
         int start = fern.IndexOf("cmd == Renge::CMD_SET_DEBUG_CAMERA", StringComparison.Ordinal);
         var handler = fern[start..fern.IndexOf("cmd == Renge::CMD_", start + 1, StringComparison.Ordinal)];
@@ -3009,12 +2717,10 @@ public class InvokeScriptTests
         // [FINDINSTANCE-INTERNAL-SUBSTRING-FALLBACKS] A fallback that looks a class up by a NAME SUBSTRING lets a widget
         // named after "PlayerController" win the local-controller scan with its OwningPlayer, misses a game PC or
         // AWorldSettings subclass named without the word, and never hops through a Debug Camera subclass named without
-        // the word. Part (1) is a rule over every file, so it holds for code not yet written. Frieren.cpp, which (3)
-        // reads, reaches no C++ test target, and no C++ test drives the fallback scan, or a Debug Camera subclass named
-        // without the word, through the modules in (2), so their source is pinned here. Wirbel's copies and its
-        // callers' hops are wirbel_teleport_test's RES block and MCUR.01, Edel's are edel_target_test's SCAN, HOP and
-        // EXCL blocks, Hemmung's (the world-settings fallback included) hemmung_time_test's SCAN and PAWN blocks,
-        // Laufen's laufen_movement_test's SCAN and PAWN blocks, and dll_core_test's LOCALPC block pins
+        // the word. Part (1) is a rule over every file, so it holds for code not yet written. Each module's own choice
+        // is driven by its C++ test: wirbel_teleport_test's RES and MCUR.01, edel_target_test's SCAN, HOP and EXCL,
+        // hemmung_time_test's and laufen_movement_test's SCAN and PAWN, dunste_fly_test's CHAIN, dll_core_test's
+        // GODMODE for Solitar; dll_core_test's LOCALPC pins
         // Aura::ScanForLocalPlayerController itself.
         static string Lf(string s) => s.Replace("\r\n", "\n");
         static string CodeOnly(string s) => string.Join('\n', s.Split('\n').Select(l =>
@@ -3022,13 +2728,6 @@ public class InvokeScriptTests
             int c = l.IndexOf("//", StringComparison.Ordinal);
             return c >= 0 ? l[..c] : l;
         }));
-        static string Body(string src, string signature)
-        {
-            int at = src.IndexOf(signature, StringComparison.Ordinal);
-            Assert.True(at >= 0, signature + " not found -- re-point this pin");
-            return src[at..src.IndexOf("\n}\n", at, StringComparison.Ordinal)];
-        }
-
         // (1) Every FindInstancesByClass call outside Aura passes an exact match -- except the Instance Finder's own,
         // which forwards the client's choice.
         const string finder = "FindInstancesByClass(className, exactMatch, limit, newestFirst, nameFilter, excludeClasses, "
@@ -3046,43 +2745,8 @@ public class InvokeScriptTests
             }
         }
 
-        // (2) Each local-controller fallback shares Aura's derivation scan, and every Debug Camera hop tests
-        // derivation.
-        foreach (var file in new[] { "Dunste.cpp", "Solitar.cpp" })
-        {
-            var src = CodeOnly(Lf(DllSource(file)));
-            var resolve = Body(src, "uintptr_t ResolveLocalPC(uintptr_t world");
-            Assert.True(resolve.Contains("Aura::ScanForLocalPlayerController()", StringComparison.Ordinal), file + ": " + resolve);
-            var hop = Body(src, "uintptr_t HopThroughDebugCamera(uintptr_t pc) {");
-            Assert.True(hop.Contains("Aura::ClassDerivesFromAny(", StringComparison.Ordinal)
-                        && !hop.Contains(".find(\"DebugCameraController\")", StringComparison.Ordinal), file + ": " + hop);
-        }
-        // Every caller hops the controller ResolveLocalPC returns -- the scan can return an active
-        // debug camera, which is pawnless. Wirbel's POV keeps it for the on-screen view and hops only its pawn delta:
-        // wirbel_teleport_test's POV.01.
-        foreach (var file in new[] { "Dunste.cpp", "Solitar.cpp" })
-        {
-            var src = CodeOnly(Lf(DllSource(file)));
-            int calls = 0;
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(src,
-                         @"(?<var>[\w.]+) = ResolveLocalPC\("))
-            {
-                var v = m.Groups["var"].Value;
-                var after = src.Substring(m.Index, Math.Min(400, src.Length - m.Index));
-                Assert.True(after.Contains($"{v} = HopThroughDebugCamera({v})", StringComparison.Ordinal),
-                    file + ": " + after);
-                ++calls;
-            }
-            Assert.True(calls > 0, file + ": no ResolveLocalPC caller found -- re-point this pin");
-        }
-        var dunste = Body(CodeOnly(Lf(DllSource("Dunste.cpp"))), "uintptr_t ResolveLocalPC(uintptr_t world");
-        int gate = dunste.IndexOf("if (!allowScan) return 0;", StringComparison.Ordinal);
-        Assert.True(gate > 0 && gate < dunste.IndexOf("Aura::ScanForLocalPlayerController()", StringComparison.Ordinal),
-            "the fly worker's ticks still never scan");
-
-        // (3) The version ladder's CharacterMovementComponent rung reads the ENGINE class by path.
-        var frieren = CodeOnly(Lf(DllSource("Frieren.cpp")));
-        Assert.Contains("Aura::FindClassByPath(Grimoire::VERSION_CMC_CLASS_PATH)", frieren, StringComparison.Ordinal);
+        // (2) The version ladder's CharacterMovementComponent rung reads the ENGINE class by path: this one. That it goes
+        // by the path, past a game's own class of that name, is frieren_export_test's LADDER.08.
         Assert.Contains("\"/Script/Engine.CharacterMovementComponent\"", DllSource("Grimoire.h"), StringComparison.Ordinal);
     }
 
@@ -3159,41 +2823,10 @@ public class InvokeScriptTests
         Assert.DoesNotContain("The next mailbox-wide code takes -17.", mimicH, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void SeeThrough_PublishesARestoreThatGaveUp()
-    {
-        // [P1-SEETHRU-GIVEUP] See-through's status reply carries both restore flags, so the card can tell a restore
-        // that still waits from one that gave up. Schlacht's half -- the give-up recorded, GetStatus publishing both
-        // flags -- is schlacht_seethrough_test's GU and DF blocks. Fern.cpp reaches no test target, so the reply's
-        // keys are read here.
-        var fern = DllSource("Fern.cpp");
-        Assert.Contains("data[\"restore_pending\"]", fern);
-        Assert.Contains("data[\"restore_abandoned\"]", fern);
-    }
-
-    [Fact]
-    public void DirectCall_FailOpenBranch_HoldsTheOwnPeCallMark()
-    {
-        // [A3-ST1-SUPER-DRAIN] Mimic auto-routes every Native|Static UFunction to UE5_CallProcessEventDirect. For a
-        // class that overrides ProcessEvent -- every AActor -- it fails open to the override, and
-        // AActor::ProcessEvent calls Super::ProcessEvent: the address MinHook patched. An UNMARKED call would re-enter
-        // our detour on the mailbox thread with InOwnPeCall() false, and its drain would run every queued request there,
-        // off the game thread. Stark's half -- the mark held in the outer frame for the whole call, the resolved address
-        // called, never the trampoline -- is stark_dispatch_test's own-call checks. Frieren.cpp reaches no test target
-        // yet, so its half is pinned here.
-        var frieren = DllSource("Frieren.cpp");
-        int fn = frieren.IndexOf("int32_t UE5_CallProcessEventDirect(uintptr_t", StringComparison.Ordinal);
-        Assert.True(fn >= 0, "UE5_CallProcessEventDirect's definition not found -- re-point this pin");
-        int end = frieren.IndexOf("// === Mailbox ===", fn, StringComparison.Ordinal);
-        Assert.True(end > fn, "the marker after UE5_CallProcessEventDirect not found -- re-point this pin");
-        var body = frieren[fn..end];
-        Assert.Contains("Stark::CallAddressAsOwnSEH(peAddr, instance, ufunc, params)", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("pProcessEvent(", body, StringComparison.Ordinal);   // no unmarked raw call left
-    }
-
     // [MH-PRERESERVE-PROXY] The MinHook glue. Stark's -- the install, the held block, the header read, the window walk --
-    // is stark_dispatch_test's HOOK blocks, with real hooks. What these read is Frieren.cpp, Heiter.cpp and Grausam.cpp,
-    // which reach no test target yet, and rules over every MinHook call site in dll/src, which a behaviour test of one
+    // is stark_dispatch_test's HOOK blocks, with real hooks, and when each flavour's start takes the held block is
+    // heiter_entry_test's INJ and PRX blocks. Frieren.cpp's, its budget and what it logs, is
+    // frieren_export_test's HOOK, and Grausam.cpp's is grausam_window_test's. What these read is rules over every MinHook call site in dll/src, which a behaviour test of one
     // file cannot hold; the rules the glue calls are dll_helpers_test's (Test_Lager_*).
     private static string MinHookGlue(string file) => string.Join('\n', DllSource(file).Split('\n').Select(l =>
     {
@@ -3208,62 +2841,6 @@ public class InvokeScriptTests
         int end = code.IndexOf("\n}", at, StringComparison.Ordinal);
         Assert.True(end > at, signature + ": no closing brace at column 0");
         return code[at..end];
-    }
-
-    [Fact]
-    public void HookInstallLines_SayWhenAnAttemptWasForced()
-    {
-        // A forced attempt does not count against the automatic budget, so a failure line printing "attempt N/8" from
-        // the automatic counter would log the same N for each failing Live Funcs Start. Both of
-        // TryInstallGameThreadHook's lines name the attempt through Stark::DescribeHookAttempt.
-        var frieren = MinHookGlue("Frieren.cpp");
-        var body = MinHookGlueBody(frieren, "static void TryInstallGameThreadHook(bool force = false) {");
-        Assert.Contains("Stark::DescribeHookAttempt(force, attempts, kMaxHookAttempts)", body, StringComparison.Ordinal);
-        Assert.Contains("hook install failed (%s), invoke will", body, StringComparison.Ordinal);
-        Assert.Contains("hook RECOVERED on %s", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("(attempt %d/%d)", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("RECOVERED on attempt %d", body, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void HookRecoveredLine_DoesNotDependOnTheAutomaticCounter()
-    {
-        // The "hook RECOVERED" line is not gated on `attempts > 1`, the AUTOMATIC counter. A forced attempt does not
-        // spend that counter, and a recovery after the 5 s cooldown skips the automatic attempt, so a pattern of two
-        // Starts failing and the third succeeding can succeed with attempts <= 1 and log no RECOVERED line. It is gated
-        // on a "last install attempt failed" flag, set on any failed attempt and cleared on success, so a recovery is
-        // logged however it was reached. Frieren.cpp reaches no test target: pin the source.
-        var frieren = MinHookGlue("Frieren.cpp");
-        Assert.Contains("s_lastInstallFailed", frieren, StringComparison.Ordinal);
-        var body = MinHookGlueBody(frieren, "static void TryInstallGameThreadHook(bool force = false) {");
-        Assert.Contains("s_lastInstallFailed.store(true", body, StringComparison.Ordinal);      // set on a failed attempt
-        Assert.Contains("s_lastInstallFailed.exchange(false", body, StringComparison.Ordinal);  // gates RECOVERED, clears it
-        Assert.Contains("hook RECOVERED on %s", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("if (attempts > 1)", body, StringComparison.Ordinal);             // the automatic-counter gate is gone
-    }
-
-    [Fact]
-    public void HeldBlock_IsTakenAtAutoStart_AndNeverEnabled()
-    {
-        // The holder: a MinHook hook created early on a target inside the main image and never enabled, so its block
-        // stays next to the image for the process lifetime and the ProcessEvent hook can land in it later. Taken on the
-        // auto-start thread of both DLL flavours (the proxy's runs at process start, while the window is still empty),
-        // never in DllMain, where MinHook would run under the loader lock. The holder itself -- under MinHook's lock, each
-        // candidate read first, never enabled -- is stark_dispatch_test's HOOK HOLD; Heiter.cpp reaches no test target.
-        var heiter = MinHookGlue("Heiter.cpp");
-        Assert.Equal(2, MinHookCount(heiter, "Stark::HoldTrampolineBlock();"));
-        int proxy = heiter.IndexOf("LOG_INFO(\"DllMain ProxyStart: proxy DLL mode", StringComparison.Ordinal);
-        int proxyHold = heiter.IndexOf("Stark::HoldTrampolineBlock();", Math.Max(proxy, 0), StringComparison.Ordinal);
-        int proxySleep = heiter.IndexOf("Sleep(500);", Math.Max(proxy, 0), StringComparison.Ordinal);
-        Assert.True(proxy >= 0 && proxyHold > proxy && proxySleep > proxyHold,
-            "the proxy flavour must hold the block first thing, before its start-up delay and the pipe server");
-        int ceGuard = heiter.IndexOf("if (IsCheatEngineExeName(leaf)) {", StringComparison.Ordinal);
-        int injectHold = heiter.IndexOf("Stark::HoldTrampolineBlock();", Math.Max(ceGuard, 0), StringComparison.Ordinal);
-        int pipeProbe = heiter.IndexOf("HANDLE testPipe = CreateFileW(", Math.Max(ceGuard, 0), StringComparison.Ordinal);
-        Assert.True(ceGuard >= 0 && injectHold > ceGuard && pipeProbe > injectHold,
-            "the injected flavour must hold the block after the Cheat Engine guard and before the pipe probe");
-        var dllMain = MinHookGlueBody(heiter, "BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID /*reserved*/) {");
-        Assert.DoesNotContain("HoldTrampolineBlock", dllMain, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -3306,8 +2883,8 @@ public class InvokeScriptTests
         // after gets MH_ERROR_ALREADY_INITIALIZED, which is SUCCESS. Since the holder initialises MinHook at proxy
         // process start (or ~1 s after injection), Grausam is practically always the second caller, so treating
         // ALREADY_INITIALIZED as a failure would break Foreground Lock on every enable. Stark's acceptance is
-        // stark_dispatch_test's HOOK HOLD; this is the rule over every call site, Grausam.cpp's included, which no target
-        // compiles: each must OR it in beside MH_OK.
+        // stark_dispatch_test's HOOK HOLD; Grausam's is grausam_window_test's TAKEN; this is the rule over every call
+        // site, one added later included: each must OR it in beside MH_OK.
         var files = new List<string>();
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
@@ -3376,7 +2953,7 @@ public class InvokeScriptTests
         // or misbehaves in the hooked function with nothing logged (docs/vendor-pin-reviews.md § minhook). Falsch's
         // VetHookTarget replays the build against Zydis first, and a hook it calls Unsafe is not created. The holder
         // is exempt because it is never enabled, so its trampoline never runs (stark_dispatch_test's HOOK HOLD). A rule
-        // over every MinHook call site, Grausam.cpp's included, which no target compiles: every other MH_CreateHook*
+        // over every MinHook call site, one added later included: every other MH_CreateHook*
         // call, in any dll/src file, must be preceded in the same function by a vet of the same target, and the vet's
         // verdict must stop the create.
         static string Lexed(string glue)
@@ -3428,19 +3005,6 @@ public class InvokeScriptTests
         }
         Assert.Equal(1, holders);
         Assert.True(vetted >= 4, "expected ProcessEvent's and Grausam's three hooks to be vetted -- found " + vetted);
-        // Grausam's helper must say no exactly when Falsch does.
-        var vetFor = MinHookGlueBody(Lexed(MinHookGlue("Grausam.cpp")), "bool VetForHook(FARPROC p, const char* name) {");
-        Assert.Contains("= Falsch::VetHookTarget(reinterpret_cast<uintptr_t>(p));", vetFor, StringComparison.Ordinal);
-        int pass = vetFor.IndexOf("if (r.verdict != Falsch::Verdict::Unsafe) return true;", StringComparison.Ordinal);
-        Assert.True(pass >= 0 && vetFor.IndexOf("return false;", pass, StringComparison.Ordinal) > pass,
-            "VetForHook must return true for every verdict but Unsafe, and false for Unsafe");
-    }
-
-    private static int MinHookCount(string s, string what)
-    {
-        int n = 0;
-        for (int i = s.IndexOf(what, StringComparison.Ordinal); i >= 0; i = s.IndexOf(what, i + what.Length, StringComparison.Ordinal)) n++;
-        return n;
     }
 
     [Fact]
@@ -3456,40 +3020,18 @@ public class InvokeScriptTests
     }
 
     [Fact]
-    public void TeleportTransports_PublishTheParentRelativeFlagAndNeverAZeroLanding()
+    public void TeleportScripts_ReadTheParentRelativeFlag_AndClaimTheContractThatCarriesIt()
     {
-        // [W2-MARKER-PARENTREL] / [W2-TPREL-TRANSPORTS], the C ABI half. The mailbox half -- each op's flags byte, an
+        // [W2-MARKER-PARENTREL] / [W2-TPREL-TRANSPORTS]. The mailbox half -- each op's flags byte, an
         // unknown landing published as NaN with bit1 -- is mimic_mailbox_test's TELEPORT block, and Wirbel handing
         // the flags out (BugItSave's parent-relative flag, TeleportRelative's unknown landing) is
-        // wirbel_teleport_test's BUG.01 and REL.06. Frieren.cpp reaches no test target yet, so its source is pinned
-        // here; the generated scripts must claim the contract that carries the byte.
-        var frieren = DllSource("Frieren.cpp");
-        Assert.Contains("Wirbel::TeleportRelative(distance, horizontalOnly != 0, p, nullptr, &landingKnown)", frieren,
-            StringComparison.Ordinal);
-        int unknown = frieren.IndexOf("if (rc == 0 && !landingKnown) {", StringComparison.Ordinal);
-        int nan = frieren.IndexOf("const uint64_t nanBits = 0x7FF8000000000000ull;", Math.Max(unknown, 0),
-            StringComparison.Ordinal);
-        Assert.True(unknown >= 0 && nan > unknown && nan - unknown < 400,
-            "Frieren.cpp: an unknown landing must publish NaN, never the zero-initialised pose");
+        // wirbel_teleport_test's BUG.01 and REL.06. The exports' half is frieren_export_test's TP.01, TP.05 and TP.11.
+        // Here: the generated scripts must claim the contract that carries the byte.
         Assert.Contains("if poseFlags % 2 == 1 then",
             TeleportScriptGenerator.Generate(TeleportScriptGenerator.Action.Save, 0), StringComparison.Ordinal);
         Assert.True(CeMailboxLayout.ContractVersion >= 4,
             "a script that reads paramsData[178] must claim contract 4 -- a contract-3 DLL would accept it and leave "
             + "the byte nobody wrote at 0, i.e. no warning");
-    }
-
-    [Fact]
-    public void InitRecovery_RecordsItsCancelForTheLatchGuard()
-    {
-        // [P1-GENAU-ABORT] UE5_Init's post-FindAll GObjects recovery runs two more cancellable sweeps. Their aborts must
-        // reach ptrs.bScanCancelled, which the latch guard reads -- or a cancelled recovery latches a partial init.
-        var frieren = DllSource("Frieren.cpp");
-        // [VND583-10] the call carries two further out-params (item object offset, UE 5.8 array); the cancel is the 2nd.
-        Assert.Contains("Genau::FindGObjectsStaticStruct(&staticStride, &staticCancelled,", frieren, StringComparison.Ordinal);
-        Assert.Contains("if (staticCancelled) ptrs.bScanCancelled = true;", frieren, StringComparison.Ordinal);
-        Assert.Contains("Genau::CollectGObjectsCandidates(candidates, ptrs.GObjects, 16, &heapCancelled)", frieren,
-            StringComparison.Ordinal);
-        Assert.Contains("if (heapCancelled) ptrs.bScanCancelled = true;", frieren, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -3522,7 +3064,7 @@ public class InvokeScriptTests
         // [PIPE-REJECT-REMOTE] Without PIPE_REJECT_REMOTE_CLIENTS, a client holding the same user's (or an admin's)
         // credentials on ANOTHER machine opens \\host\pipe\UE5DumpBfx over SMB and drives the DLL, which writes game
         // memory and invokes UFunctions. Every client we ship opens the pipe locally, so the flag costs them nothing.
-        // Fern.cpp reaches no test target, so the source is pinned here -- every CreateNamedPipe call under dll/src,
+        // A client on another machine is not something a test has, so the source is pinned here -- every CreateNamedPipe call under dll/src,
         // so a pipe server added anywhere else in the DLL must carry the flag too.
         // Comments and string / char literals are not code: a log line naming the call, a commented-out call, or the
         // flag's name inside a comment must neither count as a site nor satisfy the pin.

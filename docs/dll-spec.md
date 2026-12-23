@@ -53,7 +53,8 @@ namespace Macht {  // legacy alias: Mem
     // --- Scanning ---
 
     // pattern: space-separated bytes, "??" = wildcard (e.g. "48 8B 05 ?? ?? ?? ??")
-    uintptr_t AOBScan(const char* pattern, uintptr_t start = 0, size_t size = 0);
+    // Every match, in address order; moduleBase 0 = main EXE. There is no "first match" form.
+    std::vector<uintptr_t> AOBScanAll(const char* pattern, uintptr_t moduleBase = 0);
 
     // Resolve a RIP-relative instruction: reads int32 at instrAddr+opcodeLen, returns rip+rel32
     uintptr_t ResolveRIP(uintptr_t instrAddr, int opcodeLen = 3, int totalLen = 7);
@@ -652,40 +653,16 @@ extern "C" {
 #include <unordered_map>
 #include <memory>
 
-class PipeServer {
+class Fern {
 public:
-    ~PipeServer();
+    ~Fern();                          // process exit: Stop(false), which waits for nothing
     bool Start();
-    void Stop();
-    bool IsClientConnected() const { return m_clientConnected.load(); }
-    void PushEvent(const std::string& jsonLine);  // push async watch event
+    void Stop(bool graceful = true);  // ends every client's command, hangs up, joins; at most 5 s for a stuck command
+    bool IsClientConnected() const;
+    bool IsRunning() const;           // this copy of the DLL serves the pipe
+    bool HasStragglerConnections();   // stopped, but a command from before the stop still runs
 
-private:
-    std::thread       m_acceptThread;
-    std::atomic<bool> m_running{false};
-    std::atomic<bool> m_clientConnected{false};
-    HANDLE            m_pipe{INVALID_HANDLE_VALUE};
-    std::mutex        m_pipeMutex;
-    std::mutex        m_writeMutex;
-
-    struct WatchEntry {
-        uintptr_t         addr;
-        uint32_t          size;
-        uint32_t          interval_ms;
-        std::thread       watchThread;
-        std::atomic<bool> active{true};
-    };
-    std::unordered_map<uintptr_t, std::unique_ptr<WatchEntry>> m_watches;
-    std::mutex m_watchMutex;
-
-    void        AcceptLoop();
-    void        HandleClient(HANDLE pipe);
-    std::string DispatchCommand(const std::string& jsonLine);
-    void        StartWatch(uintptr_t addr, uint32_t size, uint32_t interval_ms);
-    void        StopWatch(uintptr_t addr);
-    void        StopAllWatches();
-    bool        WriteLine(HANDLE pipe, const std::string& line);
-    std::string ReadLine(HANDLE pipe);
+    // The connection registry, the accept / monitor / watch threads and the scan jobs are private: Fern.h.
 };
 
 // Pipe constants (from Grimoire.h)

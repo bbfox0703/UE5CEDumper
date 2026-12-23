@@ -302,6 +302,8 @@ a duplicate cache fill, not corruption.")
 
 1. **maxInstances**: `CreateNamedPipeW(..., /*maxInstances=*/3, ...)` (2 UI lanes + 1 reconnect
    transient). Keep `PIPE_TYPE_BYTE | PIPE_WAIT`, **no** `FILE_FLAG_OVERLAPPED`.
+   > *2026-12-23:* the pipe is overlapped now, for a stop that always ends, not for two threads on one handle: each
+   > handle still has one thread (`[STOP-HANGS-IN-CANCEL-2026-12-23]` in [todo.md](todo.md)).
    > *2026-11-06:* nothing else holds the value at 3; `[PIPE-PER-PROCESS-2026-11-06]` Stage B raises it to 6.
 2. **Thread-per-connection accept loop**: `AcceptLoop` currently creates one instance, calls
    `HandleClient` **inline**, then loops. Change to: create an instance → `ConnectNamedPipe` →

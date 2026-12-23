@@ -2401,18 +2401,6 @@ public class TeleportViewModelTests
     }
 
     [Fact]
-    public void Fern_PublishesTheObservedCollision()
-    {
-        // Dunste's half -- GetStatus reads the pawn's bActorEnableCollision -- is dunste_fly_test's NOCLIP. Fern.cpp
-        // reaches no C++ test target yet, so its reply is read as source.
-        var fern = File.ReadAllText(NumericInputCoercionTests.RepoFile("dll/src/Fern.cpp"));
-        int f = fern.IndexOf("auto flyStatusJson = ", StringComparison.Ordinal);
-        int end = fern.IndexOf("return data;", f, StringComparison.Ordinal);
-        int col = fern.IndexOf("data[\"collision\"]", f, StringComparison.Ordinal);
-        Assert.True(col > f && col < end, "the fly reply must carry the observed collision");
-    }
-
-    [Fact]
     public async Task Fly_enable_that_the_DLL_REFUSED_is_not_reported_as_ON()
     {
         var fake = new FakeDumpService();
@@ -2914,6 +2902,22 @@ public class TeleportViewModelTests
 
         Assert.Equal(1, fake.SetGodModeCalls);
         Assert.Equal("ON (pending)", vm.GodModeState);
+    }
+
+    /// <summary>A pawn that is there but takes no write is not "no pawn": the text says which.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ForceGodMode_whose_write_is_refused_says_so(bool on)
+    {
+        var fake = new FakeDumpService { NextGodModeState = -10 };
+        var vm = CreateVm(fake, out _);
+        vm.SetConnected(true);
+
+        await (on ? vm.ForceGodModeOnCommand : vm.ForceGodModeOffCommand).ExecuteAsync(null);
+
+        Assert.Contains("could not be written", vm.StatusText);
+        Assert.DoesNotContain("no pawn", vm.StatusText);
     }
 
     // ── Movement tuning (Laufen): Move Speed / Gravity / Super Jump ─────

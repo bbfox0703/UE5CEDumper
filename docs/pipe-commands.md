@@ -85,7 +85,8 @@ A typical session:
 | `if_free` | bool | Optional, on commands that change a hold (see section 4). |
 | other keys | | The command's own keys, at the top level, as listed in its section. |
 
-Unknown keys are ignored.
+Unknown keys are ignored. A key listed as `int` takes a whole number that fits 32 bits: another one is refused, and the
+command does nothing.
 
 ### Success
 
@@ -886,7 +887,7 @@ games.
 | `name` | string | Its object name. |
 
 **Errors and notes**
-- `"Missing path"`; `"Object not found"`.
+- `"Missing path"`; `"Object not found"`; `"The lookup of <path> was cut short (...)"` when the search did not finish, which is not "not found".
 - A path-shaped query is matched as a full path first, then as a bare name. A bare name is matched with its FName number first (`"Foo_2"`), then without it. With several matches, the first in object-array order wins.
 
 **Example**
@@ -914,6 +915,7 @@ matches.
 | `total` | int | Number of results returned (the length of `objects`, not a pool size). |
 | `scanned` | int | Object-array slot count at the time of the search. |
 | `truncated` | bool | `true` when the result cap was reached: more matches may exist. |
+| `aborted` | bool | `true` when the search was cut short (the DLL is shutting down): a match may lie past what was read. |
 | `objects[].addr` | hex string | Object address. |
 | `objects[].name` | string | Object name, with its FName number. |
 | `objects[].class` | string | Class name. |
@@ -966,6 +968,7 @@ pass) and can take seconds on a cold cache.
 | `container_matches[].intra_offset` | int | `addr - element start`. |
 | `container_matches[].data_addr` | hex string | Container data buffer. |
 | `container_matches[].count` | int | Element count. |
+| `container_matches[].map_value_side` | bool | Map only: `true` when the address (with `nested_chain`: the next container) is in the value of the pair, `false` when it is in the key. `intra_offset` counts from the start of the pair either way. |
 | `container_matches[].note` | string | Present when not a solid hit: `"slack"` (array index past Count) or `"freed"` (Map/Set free slot). |
 | `container_matches[].nested_chain` | array of object | Deep matches only: each deeper hop `{field_offset, field_name, field_type, inner_type, element_index, element_size, intra_offset, data_addr, map_value_side (bool), note (when not solid)}`; the last hop's `intra_offset` locates `addr`. |
 
@@ -1009,12 +1012,13 @@ Finds objects whose class name and/or object name match a query, walking the who
 | `non_null` | int | Non-null entries seen. |
 | `named` | int | Entries whose class name resolved. |
 | `truncated` | bool | More non-excluded matches exist than were returned. |
+| `aborted` | bool | The walk was cancelled; the list and the counts are incomplete. |
 | `class_histogram` | array of object | Up to 40 rows `{class_name: string, count: int}`, count descending then name ascending, over every match before `exclude_classes` and independent of `limit`. |
 | `class_distinct` | int | Number of distinct matched classes (can exceed the 40 histogram rows). |
 
 **Errors and notes**
 - `"Missing class_name or name_filter"` when both are empty.
-- A cancelled walk (client gone) returns the partial list without a flag.
+- A cancelled walk (client gone, or the DLL is shutting down) returns the partial list with `aborted` true.
 
 **Example**
 ```json
@@ -1104,7 +1108,7 @@ optional pointers, delegates, and arrays, maps and sets of these, including insi
 | Key | Type | Meaning |
 |---|---|---|
 | `query_addr` | string | The request's `addr`, as sent. |
-| `scan` | object | `objects_scanned`, `objects_total`, `classes_primed`, `duration_ms` (ints), `deadline_hit` (bool), `sparse_unlocated` (int: sparse delegates whose bindings could not be read and are missing), `sparse_skipped` (bool: the sparse-delegate pass did not run, so "none found" is not a negative for them). |
+| `scan` | object | `objects_scanned`, `objects_total`, `classes_primed`, `duration_ms` (ints), `deadline_hit` (bool), `sparse_unlocated` (int: sparse delegates whose bindings could not be read and are missing), `sparse_skipped` (bool: the sparse-delegate pass did not run, so "none found" is not a negative for them), `cap` (int: the most references, as applied) and `cap_hit` (bool: the search stopped there, so there may be more). |
 | `references` | array of object | One per pointer found. |
 | `references[].owner_addr` | hex string | Object holding the pointer. |
 | `references[].owner_index` / `owner_name` / `owner_class` | int / string / string | Its identity. |
@@ -1220,8 +1224,8 @@ by breadth-first search over reflected object-pointer fields. Read-only; can tak
 | Key | Type | Meaning |
 |---|---|---|
 | `found` | bool | A path was found. |
-| `status` | string | `ok`, `ok_via_level`, `not_reachable`, `visited_cap`, `deadline`, `cancelled`, `invalid`, `reconstruct_error`, or the early answers `no_engine`, `no_gworld`, `invalid_target`. |
-| `root_kind` | string | Echo (absent on `invalid_target`). |
+| `status` | string | `ok`, `ok_via_level`, `not_reachable`, `visited_cap`, `deadline`, `cancelled`, `invalid`, `reconstruct_error`, or the early answers `no_engine`, `no_gworld`, `invalid_target` (no object holds the address) and `owner_deadline` (the search for the object that holds it ran out of time). `cancelled` also when the search for the world or for that object was cut short. |
+| `root_kind` | string | Echo (absent when the owner was not found). |
 | `root_addr` / `root_name` | hex string / string | The search root. |
 | `target_obj` | hex string | The object searched for. |
 | `target_name` / `target_class` | string | Its names. |
@@ -1246,7 +1250,7 @@ by breadth-first search over reflected object-pointer fields. Read-only; can tak
 
 **Errors and notes**
 - `"Missing target"`; `"Invalid target address"` (not strict hex, or 0).
-- On `no_engine` / `no_gworld` only `found`, `status`, `root_kind` are sent; on `invalid_target` only `found` and `status`.
+- On `no_engine` / `no_gworld` only `found`, `status`, `root_kind` are sent; when the owner was not found (`invalid_target`, `owner_deadline`, or `cancelled` that early) only `found` and `status`.
 - `ok_via_level`: the actor's level is not forward-reachable; the first two steps are synthetic (`field_type` `WorldLevel` then `LevelActor`, `field_offset` -1, `element_index` -1) and are not pointer dereferences. Do not build a CE chain through them.
 - Element address of a container hop = `*(from + field_offset)` data + `element_index * elem_stride + elem_value_offset`.
 
@@ -1285,7 +1289,7 @@ record survives a game restart. Read-only.
 | `ce_base` | string | Chunked: `"<module file name with extension>"+<RVA in uppercase hex, no 0x>`, the RVA of the Objects field (`gobjects_rva + objects_offset`), quotes included. Packed/flat: absolute object address as a hex string. |
 
 **Errors and notes**
-- `"Missing addr"`; `"Cannot read InternalIndex"` (not an object, or an unparsable address).
+- `"Missing addr"`; `"Cannot read InternalIndex"` (not an object, or an unparsable address); `"Not an object in the object array: ..."` (the slot at its index holds another object).
 - Chunked chain, as CE evaluates it: read `[ce_base]` (the chunk table), add `ce_offsets[2]` and read (the chunk), add `ce_offsets[1]` and read (the object), add `ce_offsets[0]` (the field). Enter the offsets into a CE pointer record in the order given.
 
 **Example**
@@ -1347,6 +1351,8 @@ worker threads, so a big `limit` is a long call.
 | `walk_ms` | int | Time spent walking objects, in ms. |
 | `serialize_ms` | int | Time spent building the reply, in ms. |
 | `worker_faulted` | bool | `true` when a worker thread faulted: part of this window was not captured even though `scanned` covers it. Treat the whole capture as unusable. |
+| `arrays_cut` | int | How many of this chunk's objects hold more container elements than the capture reads from one object (50,000 elements, or 750 ms). |
+| `objects[].arrays_cut` | bool | Present (`true`) only on such an object: elements past that limit are not in `arrays`. |
 | `objects[].index` | int | Object-array slot (stable within the session). |
 | `objects[].addr` | hex string | Object address. |
 | `objects[].name` | string | Object name. |
@@ -1706,7 +1712,7 @@ bytecode and are never found here. Read-only; scans every function (30 s deadlin
 | `xrefs[].func_addr` | hex string | Function. |
 | `xrefs[].func_name` / `func_full` | string | Short and full name. |
 | `xrefs[].owner_class` / `owner_class_addr` | string / hex string | Owning class. |
-| `xrefs[].occurrences` | int | References in the bytecode. |
+| `xrefs[].occurrences` | int | Accesses in the bytecode. An assignment and a context name their property once more ahead of the access; that is not counted. |
 | `xrefs[].write_count` | int | Of those, assignments (reads = occurrences - write_count; a wrapped assignment counts as a read). |
 | `xrefs[].kind` | string | `"instance"`, `"local"` or `"ref"`. |
 | `xrefs[].event` | string | Present for ubergraph functions: the Blueprint event(s) the reference falls under, comma-separated (best effort). |
@@ -1764,7 +1770,7 @@ Searches the reflected properties of every class by property name and/or propert
 | `types` | array of string | one of `query` / `types` | Property type names to keep, e.g. `"FloatProperty"`, `"IntProperty"` (case-insensitive equality). Non-string elements are ignored. Empty or absent = all types. |
 | `game_only` | bool | no (default true) | Skip classes in engine packages (`/Script/Engine`, `/Script/CoreUObject`, ...). |
 | `limit` | int | no (default 200, clamped 1-50000) | Most rows returned. |
-| `deep` | bool | no (default false) | Also descend into struct members and struct-typed container elements; such rows have `is_nested: true` and a dotted path in `prop_name` (e.g. `SaveSlotList[].MsTuneData.GP`). |
+| `deep` | bool | no (default false) | Also descend into struct members and struct-typed container elements; such rows have `is_nested: true` and a dotted path in `prop_name` (e.g. `SaveSlotList[].MsTuneData.GP`). Works with `types` alone too. |
 
 **Response**
 
@@ -1925,6 +1931,8 @@ both shapes and present only under the stated condition:
 | `value` | string | Full only, when non-empty: decoded value text (number, `"true"`/`"false"`, enum name, struct preview, address...). |
 | `guessed` | bool | Present (`true`) for a row from `fill_gaps` (bytes interpreted, not reflected). |
 | `synthetic` | bool | Present (`true`) for a native member the DLL knows but no property declares (for example an owner's subsystem map). |
+| `fixed_count` | int | Present when > 1: a property declared as an array (`int32 Stats[3]`), whose values lie side by side in the object. The row's own keys are the FIRST value's, and `size` is one value's. |
+| `fixed_elements[]` | array | With `fixed_count`: a complete `fields[]` element for each value, up to `array_limit`, named `Stats[0]`, `Stats[1]`, ... at its own `offset`. In the lean shape too. |
 | `ptr` | hex string | Pointer-valued field that points somewhere: the target address. |
 | `ptr_name` | string | Full only, with `ptr`: the target object's name. |
 | `ptr_class` | string | With `ptr`: the target's class name. |
@@ -2009,7 +2017,7 @@ single `walk_instance` would return for that item.
 
 **Errors and notes**
 - `"Missing or non-array 'items'"`.
-- An item that is not an object, or has a missing / malformed `addr`, gives an empty object `{}` in its slot; the batch continues. A malformed per-item `class_addr` is ignored (the object's own class is used).
+- An item `walk_instance` would refuse gives an empty object `{}` in its slot, and the batch continues: one that is not an object, has a missing / malformed `addr` or a malformed `class_addr`, or holds a value of the wrong type.
 - Results are positional: check `count` against the number of items before pairing them.
 
 **Example**
@@ -2026,7 +2034,7 @@ Lists the actors of the current world's persistent level, each with the actor co
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `addr` | hex string | no | A `UWorld` address to walk instead of the game's world. Not validated: an address that is not a `UWorld` gives an error or meaningless output. |
-| `limit` | int | no (default 200, not clamped) | Most actors returned. Send a positive value. |
+| `limit` | int | no (default 200) | Most actors returned. Below 1 it is 1. |
 
 When `addr` is absent the DLL reads the global `GWorld` pointer. If that pointer is null it takes the first object whose class is named exactly `World` and whose name does not start with `Default__`.
 
@@ -2054,7 +2062,7 @@ When `addr` is absent the DLL reads the global `GWorld` pointer. If that pointer
 | `error` | string | Present only when something went wrong. Note: these cases still answer `ok: true`. |
 
 **Errors and notes**
-- Answered with `ok: false`: `"GWorld not found — no UWorld instance in GObjects"` (no world, or `addr` failed to parse), and `"Cannot read UWorld class"`.
+- Answered with `ok: false`: `"GWorld not found — no UWorld instance in GObjects"` (no world), `"The lookup of the world was cut short (...)"` (the search for one did not finish), `"Invalid addr (not a hex number): ..."` and `"Cannot read UWorld class"`.
 - Answered with `ok: true` plus `error`, and only `world_addr`, `world_name` and `error`: the `UWorld` class has no `PersistentLevel` field (`error` starts with `"PersistentLevel field not found in UWorld class"`), or the field is null (`"PersistentLevel is null (CDO or uninitialized world instance)"`).
 - Answered with `ok: true` plus `error` and the full key set, `actor_total` = -1: the walk was cancelled (client disconnected, DLL shutting down) so `actors` is partial; or no live actor is outered to the level.
 - The actor list is rebuilt from each actor's Outer, not read from the engine's actor array: it may include actors already destroyed but not yet garbage-collected, and its order is not the engine's order.
@@ -2094,8 +2102,6 @@ past the inline `elements` of `walk_instance`.
 | `elements[].h` | string | Raw bytes, uppercase hex (`"??"` when unreadable). |
 | `elements[].en` | string | Present for an enum element with a known name. |
 | `elements[].rv` | int | Raw integer: enum value, or the FName index of a `NameProperty` element. Present when non-zero or when `en` is present. |
-| `elements[].pa` / `pn` / `pc` | hex string / string / string | Pointer element fields (address, name, class). The reply format allows them, but the readers this command uses do not fill them, so in practice they are absent. |
-| `elements[].sf[]` | array | Struct element members (`n`, `t`, `o`, `s`, `v`, `pa`/`pn`/`pc`/`pca`). Same as above: allowed by the format, not produced by this command's readers. |
 
 **Errors and notes**
 - `"missing 'addr'"`; `"missing inner_type or invalid elem_size"` (no `inner_type`, or `elem_size <= 0` for a non-string type); `"elem_size too large (max 256)"`.
@@ -2302,13 +2308,13 @@ Cheat-Engine-style scans over reflected fields of live objects, as sessions: beg
 
 ### `begin_value_scan`
 
-Cheat Engine style "First Scan" over reflected (UPROPERTY) fields of every object, optionally also the unreflected bytes of each object. Opens a server-side session that holds the full candidate set and returns its first page. Read-only (reads game memory); slow: bounded by `deadline_ms`.
+Cheat Engine style "First Scan" over reflected (UPROPERTY) fields of every object, optionally also the unreflected bytes of each object. A struct is looked into, and an optional struct while it is set. Opens a server-side session that holds the full candidate set and returns its first page. Read-only (reads game memory); slow: bounded by `deadline_ms`.
 
 **Request**
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `data_type` | string | yes | One of: `Int8`, `Int16`, `Int32`, `Int64`, `UInt8`, `UInt16`, `UInt32`, `UInt64`, `Float`, `Double`, `Bool`; `FString`, `FName`, `FText`; `FVector`, `FRotator`, `FTransform`; `NumericNoByte` (every 2/4/8-byte integer, float and double field, each compared at its own width), `NumericAll` (`NumericNoByte` plus 1-byte integer, byte and enum fields). Case-sensitive. |
+| `data_type` | string | yes | One of: `Int8`, `Int16`, `Int32`, `Int64`, `UInt8`, `UInt16`, `UInt32`, `UInt64`, `Float`, `Double`, `Bool`; `FString`, `FName`, `FText`; `FVector`, `FRotator` (inside structs too: `Transform.Translation`), `FTransform` (finds nothing); `NumericNoByte` (every 2/4/8-byte integer, float and double field, each compared at its own width), `NumericAll` (`NumericNoByte` plus 1-byte integer, byte and enum fields). Case-sensitive. |
 | `scan_type` | string | no (default `"Exact"`) | First-scan predicate. Numeric (incl. `Bool` and the Numeric* types): `Exact`, `Bigger`, `Smaller`, `Between`. Vector: `Exact`, `Bigger`, `Smaller`, `Between` (component-wise). String: `Exact`, `Contains`, `StartsWith`, `EndsWith`. Case-sensitive. |
 | `value` | string | yes (except see notes) | Target. Integers: decimal or `0x` hex; a fractional value on an integer width is reduced by `rounding_mode`. `Float`/`Double`: decimal. `Bool`: `true`/`false`/`1`/`0`. Vector: three numbers separated by commas and/or spaces, e.g. `"100, 200.5, -3"`. String: the text. Surrounding whitespace is trimmed for scalar types. |
 | `value2` | string | for `Between` | Upper bound, same format as `value`. Between is inclusive; reversed bounds are accepted for the Numeric* types. |
@@ -2355,7 +2361,7 @@ Candidate object (also returned by `refine_value_scan` and `query_candidates`):
 | `candidates[].field_name` | string | Field name; `Name[i]` for a container element; `<raw@0xNN>` for a native hit. |
 | `candidates[].field_type` | string | Property type, e.g. `IntProperty`. |
 | `candidates[].field_offset` | int | Field offset in the object (for a container element: the container's offset). |
-| `candidates[].bool_field_mask` | int | 255 for a whole-byte value; otherwise the bit mask of a packed bool. |
+| `candidates[].bool_field_mask` | int | The bit mask of a packed bool; 0 or 255 for any other value. |
 | `candidates[].value` | string | Value at the last scan: integers in decimal, floats with up to 6 significant digits and no exponent, `Bool` as `true`/`false`, vectors as `"X, Y, Z"`, strings as text. |
 | `candidates[].is_native_c` | bool | `true` for a `native_c` hit. Absent otherwise. |
 | `candidates[].guessed_type` | string | The width a native hit was read at, e.g. `"Int32"`. Present only with `is_native_c`. |
@@ -2519,6 +2525,7 @@ Group scan: finds objects that hold ALL of 2 to 4 numeric values at the same tim
 | `deadline_hit` | bool | Stopped at `deadline_ms`; fewer objects were examined. |
 | `per_slot_cap_hit` | bool | Some candidate matched more fields in a slot than `per_slot_cap`; the extras were dropped (a later refine can only re-read what was kept). |
 | `per_slot_cap` | int | The cap actually applied, after clamping. |
+| `candidates_dropped` | int | Matching objects let go at the first scan to save the game's memory; `total` is without them. |
 | `class_histogram` | array of object | Top 40 `{class_name, count}` over the whole session, by candidate class. |
 | `class_distinct` | int | Distinct candidate classes. |
 
@@ -2539,7 +2546,7 @@ Group candidate object (also returned by `refine_group_scan` and `query_group_ca
 | `candidates[].slots[].field_name` | string | Witness field name (a path for nested, deep or cross-object fields). |
 | `candidates[].slots[].field_offset` | int | Offset of the witness from the object holding it (0 for a deep element). |
 | `candidates[].slots[].field_type` | string | Property type. |
-| `candidates[].slots[].bool_field_mask` | int | 255 for a whole-byte value. |
+| `candidates[].slots[].bool_field_mask` | int | As in value scans: a packed bool's bit mask, else 0 or 255. |
 | `candidates[].slots[].addr` | hex string | Absolute address of the witness value. |
 | `candidates[].slots[].owner_addr` | hex string | Object that directly holds the field: the candidate, or an owned sub-object for a cross-object field. |
 | `candidates[].slots[].owner_class` | string | That object's class. |
@@ -2589,6 +2596,7 @@ A slot's `data_type` is fixed by the first scan; one sent here is ignored.
 | `duration_ms` | int | Refine time. |
 | `per_slot_cap_hit` | bool | Carried from `begin_group_scan`. |
 | `per_slot_cap` | int | Carried from `begin_group_scan`. |
+| `candidates_dropped` | int | Matching objects let go at the first scan to save the game's memory; `total` is without them. |
 | `class_histogram` | array of object | Top 40 `{class_name, count}` over the survivors. |
 | `class_distinct` | int | Distinct candidate classes among the survivors. |
 
@@ -2629,6 +2637,7 @@ Returns one page of a group session after server-side filtering and sorting. Rea
 | `candidates` | array of object | The window; shape as in `begin_group_scan`. |
 | `per_slot_cap_hit` | bool | Carried from `begin_group_scan`. |
 | `per_slot_cap` | int | Carried from `begin_group_scan`. |
+| `candidates_dropped` | int | Matching objects let go at the first scan to save the game's memory; `total` is without them. |
 
 **Errors and notes**
 - `"Missing or zero session_id"`, `"Unknown sort_key: <x>"`, `"session_not_found"`.

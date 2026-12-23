@@ -497,8 +497,8 @@ public partial class ClassPivotViewModel : ViewModelBase
                     // field list just never shows it. Value Search hands off a struct-array inner value by its
                     // display name ("Cargo[3].Quantity"), which names its array before the '['.
                     var arrays = await Task.Run(() => _store.ListPivotArrayFieldsAsync(SelectedSnapshot!.Id, className));
-                    var arrayName = ArrayFieldOf(propName);
-                    var what = arrayName == propName ? "a struct array" : "an element of the struct array " + arrayName;
+                    var arrayName = ArrayFieldOf(propName, arrays.Select(a => a.ArrayField).ToList());
+                    var what = ArrayWords(propName, arrayName);
                     StatusText = arrays.Any(a => a.ArrayField == arrayName)
                         ? $"'{propName}' is {what} of {className}: pivot it under the Snapshot Array source "
                           + $"({className} → {arrayName})."
@@ -516,11 +516,21 @@ public partial class ClassPivotViewModel : ViewModelBase
 
     /// <summary>The struct-array field a handoff prop belongs to: "Cargo" for "Cargo", "Cargo[3].Quantity" or
     /// "Cargo[].Quantity" -- Value Search names an array element's inner value that way.</summary>
-    internal static string ArrayFieldOf(string propName)
+    internal static string ArrayFieldOf(string propName, IReadOnlyList<string> captured)
     {
+        // A fixed array of arrays is captured as one array for each of its values ("Bags[1]"), so what is before the
+        // first '[' is not always the array's name. A source that names the property alone means the first value's.
+        if (captured.Where(a => propName == a || propName.StartsWith(a + "[", StringComparison.Ordinal))
+                    .MaxBy(a => a.Length) is { } whole) return whole;
+        if (captured.Contains(propName + "[0]")) return propName + "[0]";
         int i = propName.IndexOf('[');
         return i > 0 ? propName[..i] : propName;
     }
+
+    private static string ArrayWords(string propName, string arrayName) =>
+        arrayName == propName ? "a struct array"
+        : FixedArrays.JoinName(arrayName) == FixedArrays.JoinName(propName) ? "captured as the struct array " + arrayName
+        : "an element of the struct array " + arrayName;
 
     /// <summary>The hint for a class whose captured objects hold ONLY struct arrays (<paramref name="arrays"/>, by
     /// name). It reads the prop the way the class-found branch does: an array or its element points at that array
@@ -530,10 +540,10 @@ public partial class ClassPivotViewModel : ViewModelBase
         if (string.IsNullOrEmpty(propName))
             return $"{className} has only struct arrays in this snapshot: pivot them under the "
                    + $"Snapshot Array source ({className} → {arrays[0]}).";
-        var arrayName = ArrayFieldOf(propName);
+        var arrayName = ArrayFieldOf(propName, arrays);
         if (arrays.Contains(arrayName))
         {
-            var what = arrayName == propName ? "a struct array" : "an element of the struct array " + arrayName;
+            var what = ArrayWords(propName, arrayName);
             return $"'{propName}' is {what} of {className}, which has only struct arrays in this snapshot: pivot it "
                    + $"under the Snapshot Array source ({className} → {arrayName}).";
         }
@@ -593,8 +603,12 @@ public partial class ClassPivotViewModel : ViewModelBase
     private PivotFieldPick? HandedOffField(string? propName, int propOffset)
     {
         if (string.IsNullOrEmpty(propName)) return null;
-        return (propOffset >= 0 ? Fields.FirstOrDefault(f => f.Name == propName && f.Info.Offset == propOffset) : null)
-               ?? Fields.FirstOrDefault(f => f.Name == propName);
+        // A property search names a fixed array once, and so did the snapshots of an older DLL: its first value.
+        var joined = FixedArrays.JoinName(propName);
+        bool Same(PivotFieldPick f) => FixedArrays.JoinName(f.Name) == joined;
+        return (propOffset >= 0 ? Fields.FirstOrDefault(f => f.Info.Offset == propOffset && Same(f)) : null)
+               ?? Fields.FirstOrDefault(f => f.Name == propName)
+               ?? Fields.FirstOrDefault(Same);
     }
 
     // Re-entrancy guard for the Snapshots rebuild: coalesces overlapping refreshes and

@@ -1331,6 +1331,34 @@ if ($Target -in "All", "Test") {
         $exitCode = 1
     }
 
+    # serie_names_test #includes Serie.cpp (the name pool) and reads names out of pools laid out in its own memory.
+    if (-not (Invoke-CppSelfTest -TargetName "serie_names_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # genau_scan_test #includes Genau.cpp (how the global pointers are found) and scans instructions written into itself.
+    if (-not (Invoke-CppSelfTest -TargetName "genau_scan_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # aura_search_test #includes Aura.cpp (the searches over the object pool) and compares what they find in the same
+    # laid-out world with the rows in aura_search_rows.h.
+    if (-not (Invoke-CppSelfTest -TargetName "aura_search_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # solitar_god_test drives God Mode (Solitar.cpp, from ue5_testcore) over a laid-out player and compares what it
+    # answers and writes with the rows in solitar_god_rows.h.
+    if (-not (Invoke-CppSelfTest -TargetName "solitar_god_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # ubel_walk_test #includes Ubel.cpp (the field walk) and compares what it reads out of laid-out objects with the
+    # rows in ubel_walk_rows.h.
+    if (-not (Invoke-CppSelfTest -TargetName "ubel_walk_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
     # dunste_fly_test compiles Dunste.cpp (Fly / Noclip) against ue5_testcore, the core files built as a library,
     # and drives it over a fake world and a fake game thread.
     if (-not (Invoke-CppSelfTest -TargetName "dunste_fly_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
@@ -1378,6 +1406,42 @@ if ($Target -in "All", "Test") {
 
     # edel_target_test #includes Edel.cpp (Current Target) and drives its detection over a fake world.
     if (-not (Invoke-CppSelfTest -TargetName "edel_target_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # land_handoff_test #includes Land.cpp and lets one copy of the dumper take over from others in this process: small
+    # DLLs that stand in for them, loaded under several names.
+    if (-not (Invoke-CppSelfTest -TargetName "land_handoff_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # proxy_forward_test calls every export of the four proxy DLLs (Lugner*.cpp, .asm, .def) and reads what arrives in a
+    # stand-in for the System32 DLL, also before the proxy's C runtime is up and from inside the load of the real DLL.
+    if (-not (Invoke-CppSelfTest -TargetName "proxy_forward_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # frieren_export_test drives the C ABI and the session's life (Frieren.cpp): the scan's ends, the start and the stop,
+    # the pipe's start, the ProcessEvent search and its routes, the debug camera, and every export's forwarding.
+    if (-not (Invoke-CppSelfTest -TargetName "frieren_export_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # fern_pipe_test drives the pipe server (Fern.cpp) over real pipes: its connections and their stop, who owns what a
+    # client turned on, the watches, the scan jobs, and every command that passes a request on.
+    if (-not (Invoke-CppSelfTest -TargetName "fern_pipe_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # sense_stats_test drives the numbers the UI's diagnostics show (Sense.cpp): the per-command table, the clock
+    # conversion, the process sample; and reads what the DLL says it is (BuildStamp.cpp).
+    if (-not (Invoke-CppSelfTest -TargetName "sense_stats_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
+        $exitCode = 1
+    }
+
+    # heiter_entry_test loads a DLL whose DllMain is Heiter.cpp's, injected and proxy flavour, and reads what it starts:
+    # the poller, the auto-start and its waits, the watch on a held pipe, the refusals in Cheat Engine and in the UI.
+    if (-not (Invoke-CppSelfTest -TargetName "heiter_entry_test" -BuildDir $BUILD_DIR -Config $CppConfig)) {
         $exitCode = 1
     }
 

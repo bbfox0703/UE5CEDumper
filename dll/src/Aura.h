@@ -24,20 +24,6 @@
 #include "GraphPath.h"   // GraphPathResult / GraphPathStep + the pure BFS core used by FindObjectGraphPath
 #include "Utf8Helpers.h" // IsWellFormedUtf8, for the header-inline FName gate (header-only, no cycle)
 
-// FUObjectItem structure (in FChunkedFixedUObjectArray)
-// Size varies by UE version — auto-detected at Init() time:
-//   UE5 (most):  16 bytes { Object*(8), Flags(4), SerialNumber(4) }
-//   UE4 / some UE5: 24 bytes { Object*(8), Flags(4), ClusterRootIndex(4), SerialNumber(4), _pad(4) }
-// NOTE: this struct mirrors the CLASSIC layout (Object* at +0x00, UE4.x..UE5.6 only).
-// UE5.7+ reordered the item — int64 FlagsAndRefCount moved to +0x00, pushing UObject*
-// to +0x08 — so do NOT read `.Object` straight off a raw item pointer. Use
-// Aura::GetByIndex(), which applies the auto-detected within-item object-ptr offset.
-struct FUObjectItem {
-    uintptr_t Object;           // UObject* — at +0x00 on classic layout ONLY (see note above)
-    int32_t   Flags;
-    int32_t   SerialNumber;
-};
-
 // Declared only: Macht.h brings <Windows.h>, and Aura.h's includers do not all want it.
 namespace Macht { struct TSparseArrayView; }
 
@@ -99,13 +85,6 @@ int32_t GetMax();
 // Get UObject* by index (returns 0 if invalid/null)
 uintptr_t GetByIndex(int32_t index);
 
-// Get FUObjectItem by index (returns nullptr if invalid).
-// WARNING: the returned struct's `.Object` field is only valid on the CLASSIC layout
-// (UE4.x..UE5.6). It is WRONG on UE5.7+ Unpacked (Object* moved to +0x08) and on
-// UE5.7+ Packed (Object* is reconstructed from two split fields, not stored). For the
-// object pointer ALWAYS use GetByIndex(), which is layout-aware.
-FUObjectItem* GetItem(int32_t index);
-
 // Read the SerialNumber of the FUObjectItem at the given index.
 // The offset rule is Lineal::SerialOffsetForLayout, which covers every reachable
 // stride — 16 (@+0x0C), and 20/24/32 (@+0x10), plus the two UE5.7+ modes. A
@@ -125,17 +104,18 @@ bool ForEach(std::function<bool(int32_t idx, uintptr_t obj)> cb);
 
 // Find the object named `name` (linear scan). The name is compared FName number included ("Foo_2"), as the walker
 // shows it; with no such object, the first whose name without its number is `name`.
-uintptr_t FindByName(const std::string& name);
+uintptr_t FindByName(const std::string& name, bool* aborted = nullptr);
 
 // Find first object matching full path (linear scan); the leaf carries its FName number, as GetFullName writes it.
-uintptr_t FindByFullName(const std::string& fullName);
+uintptr_t FindByFullName(const std::string& fullName, bool* aborted = nullptr);
 
 // Resolve a query that may be EITHER a bare FName ("Actor") or a path
 // ("/Script/Engine.Actor" / "Class /Script/Engine.Actor" / "//Script/Engine/Actor").
 // Path first when the query carries a separator, then bare-name fallback. This is
 // what `UE5_FindObject` and the pipe's `find_object` call; prefer it over calling
 // FindByName directly, or path-shaped input silently resolves to nothing.
-uintptr_t FindByNameOrPath(const std::string& query);
+// `aborted`, when given, is set by a look that was cut short before it could tell: its answer is not "no such object".
+uintptr_t FindByNameOrPath(const std::string& query, bool* aborted = nullptr);
 
 // The UClass at a full object path ("/Script/Engine.Actor"), or 0 when nothing lives there or the object
 // that does is not a class. For a caller that needs a CLASS -- to ask what UFunctions it has -- and must
@@ -177,7 +157,7 @@ uintptr_t FindLiveOrDefaultOf(const std::string& className, const std::string& s
 
 // [FINDINSTANCE-SUBSTRING-USERFACING] What a USER-facing "an instance of class X" lookup took, and why. Every such
 // lookup resolves through ResolveUserInstance; a source pin in InvokeScriptTests
-// (UserFacingClassLookups_AllResolveThroughOneDerivationResolver) covers the ones no test target compiles.
+// (UserFacingClassLookups_AllResolveThroughOneDerivationResolver) covers the ones no behaviour test drives.
 enum class UserPick : uint8_t {
     None,              // nothing usable; obj 0
     Cancelled,         // the walk was cut short; obj 0, never a candidate met on the way
@@ -321,12 +301,12 @@ int GetItemDetectProbes();
 
 // Search objects by partial name (case-insensitive), returns up to maxResults
 struct SearchResult {
-    uintptr_t addr;
-    int32_t   index;       // InternalIndex in GObjects
+    uintptr_t addr = 0;
+    int32_t   index = -1;  // InternalIndex in GObjects
     std::string name;
     std::string className;
     uintptr_t classAddr = 0;   // UClass* — key for find_functions_by_class
-    uintptr_t outer;
+    uintptr_t outer = 0;
 };
 
 // Search results with diagnostic counters for debugging
@@ -498,7 +478,10 @@ struct ContainerHop {
     int32_t     elementSize   = 0;   // per-element / per-pair stride
     int32_t     intraOffset   = 0;   // (addr - elementStart) within this hop's element
     uintptr_t   dataAddr      = 0;   // this hop's buffer base
-    bool        mapValueSide  = false; // true when the hit is on the VALUE side of a Map pair
+    int32_t     count         = 0;   // its elements (array) / allocated slots (Set, Map)
+    // Which side of a Map pair `addr` is in, or, on a hop with another after it, which side holds that next
+    // container. true = the value. intraOffset counts from the start of the pair on either side.
+    bool        mapValueSide  = false;
     std::string note;                // "" / "slack" / "freed"
 };
 
@@ -518,6 +501,7 @@ struct ContainerMatch {
     int32_t     intraOffset   = 0;      // (addr - elementStart) within element
     uintptr_t   dataAddr      = 0;      // TArray::Data / TSparseArray::Data base
     int32_t     count         = 0;      // Logical element count (allocated only for Map/Set)
+    bool        mapValueSide  = false;  // see ContainerHop
     // Diagnostic note about match confidence:
     //   ""       — solid hit (within Count, allocated slot)
     //   "slack"  — Array index is in [Count, Max) — uninitialised / freed slack
@@ -546,6 +530,9 @@ struct ContainerScanStats {
     // is not decoded here -- compact sets (DynOff::bCompactSets), or an outer key that is not a raw pointer (an
     // FObjectKey-keyed build). A "none found" is then not a negative.
     bool    sparseSkipped    = false;
+    // Find References only: the search stopped at `cap` results, so more may exist.
+    bool    capHit           = false;
+    int32_t cap              = 0;
 };
 
 // Scan all UObjects' container fields for `addr`. Returns matches where
@@ -618,10 +605,10 @@ struct ReferenceMatch {
 //   - MulticastInlineDelegateProperty / MulticastDelegateProperty
 //     (FMulticastScriptDelegate := TArray<FScriptDelegate>, behind the same
 //     detector on a checked build; walks each binding's FWeakObjectPtr target).
-//   - MulticastSparseDelegateProperty (UE 5.0+ only) — global pass after
+//   - MulticastSparseDelegateProperty (UE 4.23+) — global pass after
 //     the per-object loop walks FSparseDelegateStorage::SparseDelegates
 //     once and checks every binding's FWeakObjectPtr against `target`.
-//     Skipped silently when AOB scan failed or UE < 5.0.
+//     Where the storage was not found, `stats` says the pass was skipped.
 //   - TArray of any single-pointer type above (incl. TArray<FScriptDelegate>)
 //   - TMap with Object/Class key and/or value (allocated slots only)
 //   - TSet with Object/Class element (allocated slots only)
@@ -820,9 +807,9 @@ struct PropertyMatch {
     std::string definingClassName;     // Class where the FProperty is first declared
     uintptr_t   definingClassAddr = 0; // Address of that class
     std::string definingClassPath;     // Full path of the defining class (for game-vs-engine UI hint)
-    int32_t     inheritedByCount = 0;  // Number of OTHER classes (excludes defining)
-                                       // that inherit this field. 0 means
-                                       // the property is unique to this class.
+    int32_t     inheritedByCount = 0;  // Number of OTHER classes searched (excludes defining,
+                                       // which a game-only search may not visit) that inherit
+                                       // this field. 0 means it is unique to this class.
 
     // === Internal preview-resolution helper (not serialised) ===
     //
@@ -974,9 +961,7 @@ struct ClassListEntry {
 struct ClassListResult {
     int scannedObjects = 0;
     int totalClasses = 0;
-    // True when the walk STOPPED at maxResults instead of reaching the end of
-    // GObjects — i.e. this list is a page, not the pool. Same contract as
-    // SearchResultSet::truncated. Callers that resolve a class BY NAME must
+    // True when `results` holds fewer classes than `totalClasses`: the list is a page, not the pool. Callers that resolve a class BY NAME must
     // surface it: without it, a class sitting past the cap is indistinguishable
     // from one that does not exist, and a consumer would report the latter.
     bool truncated = false;
@@ -1269,8 +1254,7 @@ inline bool IsCleanFName(const std::string& s) {
 // .usmap that names an enum it does not define leaves that member unreadable.
 // The class test is its own function so list_enums can run it BEFORE resolving the
 // object's name: a loaded save holds over a million objects and a few thousand enums.
-// Pure / string-only so dll_helpers_test can pin it; list_enums itself lives in Fern.cpp,
-// which no test target compiles.
+// Pure / string-only so dll_helpers_test can pin it; list_enums itself lives in Fern.cpp.
 inline bool IsListedEnumClass(const std::string& className) {
     return className == "Enum" || className == "UserDefinedEnum";
 }
@@ -1589,7 +1573,8 @@ struct PropertyXref {
     std::string funcFullName;
     uintptr_t   ownerClassAddr = 0;
     std::string ownerClassName;
-    int32_t     occurrences    = 0;    // hit count within this function's bytecode
+    int32_t     occurrences    = 0;    // accesses in this function's bytecode (an assignment's or a context's own
+                                       // copy of the property pointer is not one)
     int32_t     writeCount     = 0;    // of those, how many are assignment destinations
                                        // (EX_Let* LHS). reads = occurrences - writeCount.
                                        // Best-effort: wrapped LHS (Other.Field/Struct.Member/
@@ -1763,6 +1748,7 @@ struct SparseDelegateBinding {
     std::string targetName;           // resolved target name (empty if stale)
     std::string targetClassName;      // resolved target class name (empty if stale)
     std::string functionName;         // FName of bound function
+    bool        read           = true;   // false: this entry could not be read, so nothing above says anything
 };
 
 struct SparseDelegateResult {
@@ -1882,7 +1868,7 @@ struct ValueScanResult {
 // comparisons — it reduces each float to the integer the game DISPLAYS before
 // comparing (so "338" finds a real 337.6 under Round). Integer + string types
 // are reduce-invariant; the mode only reaches them when a fractional target is
-// coerced to an integer at parse time (BuildNumericTargets / ParseValueBytes).
+// coerced to an integer at parse time (BuildNumericTargets / BuildNumericTarget).
 //
 // Returns at most maxResults candidates; the scan also bails on a 15s
 // deadline (stats.deadlineHit fires when this happens). Used by the
@@ -2164,6 +2150,7 @@ struct SnapshotObject {
     std::string path;              // Ubel::GetFullName (cross-session identity)
     std::vector<SnapshotField> fields;
     std::vector<SnapshotArray>  arrays;   // struct-array inner-key capture
+    bool        arraysCut = false; // the walk over its containers met its budget: more elements exist than `arrays` holds
 };
 
 struct SnapshotChunkResult {
@@ -2176,6 +2163,7 @@ struct SnapshotChunkResult {
     // would be stored and the snapshot finalised as complete and usable. [W1-SNAP-FAULT]
     // Published as snapshot_chunk's `worker_faulted`; the UI finalises the snapshot UNUSABLE.
     bool    workerFaulted = false;
+    int32_t arraysCut     = 0;   // how many of this chunk's objects have containers that were not read to the end
     std::vector<SnapshotObject> objects;  // only objects with >=1 numeric field
 };
 

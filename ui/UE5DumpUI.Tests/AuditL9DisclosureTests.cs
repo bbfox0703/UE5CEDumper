@@ -348,6 +348,7 @@ public class AuditL9DisclosureTests
     private sealed class CappedGroupDump : StubDumpService
     {
         public bool CapHit = true;
+        public long Dropped;
 
         public override Task<GroupScanBeginResult> BeginGroupScanAsync(
             IReadOnlyList<GroupSlotInput> slots, bool gameOnly = true, int maxResults = 50000,
@@ -357,7 +358,7 @@ public class AuditL9DisclosureTests
             CancellationToken ct = default)
             => Task.FromResult(new GroupScanBeginResult
             {
-                SessionId = 5, Total = 4, PerSlotCapHit = CapHit, PerSlotCap = CapHit ? 256 : 0,
+                SessionId = 5, Total = 4, PerSlotCapHit = CapHit, PerSlotCap = CapHit ? 256 : 0, CandidatesDropped = Dropped,
             });
 
         public override Task<GroupScanRefineResult> RefineGroupScanAsync(
@@ -365,7 +366,7 @@ public class AuditL9DisclosureTests
             FloatRoundMode roundMode = FloatRoundMode.Round, CancellationToken ct = default)
             => Task.FromResult(new GroupScanRefineResult
             {
-                SessionId = sessionId, Total = 2, PerSlotCapHit = CapHit, PerSlotCap = CapHit ? 256 : 0,
+                SessionId = sessionId, Total = 2, PerSlotCapHit = CapHit, PerSlotCap = CapHit ? 256 : 0, CandidatesDropped = Dropped,
             });
 
         public override Task EndGroupScanAsync(ulong sessionId, CancellationToken ct = default)
@@ -405,6 +406,27 @@ public class AuditL9DisclosureTests
 
         await vm.GroupNextScanCommand.ExecuteAsync(null);
         Assert.DoesNotContain("All fields", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task Group_scan_says_objects_were_let_go_and_a_refine_still_does()
+    {
+        // [FERN-REVIEW-REST-2026-12-23] Total is without them, and a refine prunes only what was kept.
+        var dump = new CappedGroupDump { CapHit = false, Dropped = 12 };
+        var vm = new ValueSearchViewModel(dump, new MockLoggingService());
+        FillGroupInputs(vm);
+
+        await vm.GroupFirstScanCommand.ExecuteAsync(null);
+        Assert.Contains("12 more matching object(s)", vm.StatusText);
+
+        await vm.GroupNextScanCommand.ExecuteAsync(null);
+        Assert.Contains("12 more matching object(s)", vm.StatusText);
+
+        dump.Dropped = 0;
+        await vm.GroupFirstScanCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("more matching object(s)", vm.StatusText);
+        await vm.GroupNextScanCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("more matching object(s)", vm.StatusText);
     }
 
     [Fact]

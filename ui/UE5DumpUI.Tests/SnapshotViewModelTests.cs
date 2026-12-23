@@ -101,6 +101,7 @@ public class SnapshotViewModelTests : IDisposable
         public bool? LastNativeC;
         public bool? LastAutoSkipNoise;
         public string? LastNumericFamily;
+        public int ArraysCutPerChunk;
 
         public override Task<int> BeginSnapshotAsync(string dataType, CancellationToken ct = default)
         {
@@ -120,7 +121,7 @@ public class SnapshotViewModelTests : IDisposable
             var r = new SnapshotChunkResult
             {
                 Total = 3, WalkMs = 5, SerializeMs = 2,
-                ReadMs = 3, RxLogMs = 1, ParseMs = 7, BuildMs = 4,
+                ReadMs = 3, RxLogMs = 1, ParseMs = 7, BuildMs = 4, ArraysCut = ArraysCutPerChunk,
             };
             if (offset == 0)
             {
@@ -409,6 +410,26 @@ public class SnapshotViewModelTests : IDisposable
         // The list refreshed into the VM, and the label reset for the next run.
         Assert.Single(vm.Snapshots);
         Assert.Equal("", vm.Label);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Capture_SaysHowManyObjectsHadMoreElementsThanItReads(int perChunk)
+    {
+        // [FERN-REVIEW-REST-2026-12-23] Counted over the chunks (two here), and the snapshot is a usable one.
+        _lastLog = new MockLoggingService();
+        var vm = new SnapshotViewModel(new CaptureStub { ArraysCutPerChunk = perChunk }, _store, _lastLog)
+        {
+            SelectedScope = "NumericNoByte",
+        };
+        vm.SetEngineState(new EngineState { PeHash = "PEHASH", UEVersion = 504, ModuleBase = "7FF600000000", ProcessCreationTime = "01D9ABCDEF012345" });
+
+        await vm.CaptureCommand.ExecuteAsync(null);
+
+        var list = await _store.ListSnapshotsAsync(TestContext.Current.CancellationToken);
+        Assert.True(list.Count == 1 && list[0].IsUsable, Diag("one usable snapshot", list.Count, vm));
+        Assert.Equal(perChunk > 0, vm.StatusText.Contains("2 object(s) hold more array, map or set elements", StringComparison.Ordinal));
     }
 
     // [W1-SNAP-FAULT] The first chunk comes back with a DLL scan worker FAULT: part of its window
