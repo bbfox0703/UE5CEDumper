@@ -698,6 +698,52 @@ static void Delegates() {
         memset(g_sparse, 0, sizeof g_sparse);
         return s; });
     Row("multicast.sparse.gone", FU, [] { return Gone("MulticastSparseDelegateProperty", 1); });
+
+    // Who points to an object, when only a sparse delegate's list says so.
+    const auto held = [](uintptr_t target, int32_t most = 100) {
+        Aura::ContainerScanStats st;
+        const auto r = Aura::FindReferencesToUObject(target, most, &st);
+        std::string s = std::to_string(r.size()) + (st.sparseSkipped ? ", not read" : "") + (st.sparseUnlocated ? ", " + std::to_string(st.sparseUnlocated) + " without a list" : "") + (st.capHit ? ", at the limit" : "") + (st.deadlineHit ? ", cut short" : "");
+        for (const auto& m : r) s += "\n    " + m.ownerName + "#" + std::to_string(m.ownerIndex) + " " + m.ownerClassName + "." + m.fieldName + "[" + std::to_string(m.elementIndex) + "]@" + std::to_string(m.fieldOffset) + ":" + m.fieldType;
+        return s;
+    };
+    const auto refs = [&](const char* label, int worlds, const SparseKit& k, uintptr_t target = 0, int32_t most = 100, const std::function<void()>& also = {}) {
+        Row(std::string("sparse.refs.") + label, worlds, [&] {
+            const uintptr_t owner = Obj(Class("BP_Bell_C", 0x40), "Bell");
+            Put(owner + Grimoire::OFF_UOBJECT_INDEX, int32_t{ 12 });
+            SparseMap(owner, k);
+            if (also) also();
+            const std::string s = held(target ? target : g_hero, most);
+            memset(g_sparse, 0, sizeof g_sparse);
+            return s;
+        });
+    };
+    { SparseKit k; k.listeners = 5; refs("5", FU, k); refs("5.at-most-2", FU, k, 0, 2); refs("5.at-most-3", FU, k, 0, 3); refs("5.dying", FU, k, g_dying); refs("5.nobody", FU, k, g_heroClass); }
+    { SparseKit k; k.listeners = 9; k.pad = 8; refs("checked", FU, k); }
+    { SparseKit k; k.num = 0; refs("no-listeners", FU, k); }
+    { SparseKit k; k.num = Aura::kMaxPlausibleInvocationListNum + 1; refs("nonsense", FU, k); }
+    { SparseKit k; k.listeners = 3; k.listGone = true; refs("list-half-gone", FU, k); }
+    { SparseKit k; k.noList = true; refs("no-list", FU, k); }
+    { SparseKit k; k.entries = 0; refs("empty-map", FU, k); }
+    { SparseKit k; refs("names-gone", FU, k, 0, 100, [] { Put(Get(reinterpret_cast<uintptr_t>(g_sparse)) + 0xC8, Edge(0, 0, "names gone")); }); }
+    { SparseKit k; refs("names-nonsense", FU, k, 0, 100, [] { Put(Get(reinterpret_cast<uintptr_t>(g_sparse)) + 0xC8 + 8, int32_t{ -1 }); }); }
+    { SparseKit k; k.number = 3; refs("numbered", FU, k); }
+    { SparseKit k; k.otherOwner = true; refs("its-own", FU, k); }   // what an object listens to on itself is no reference
+    refs("4.22", F, {}, 0, 100, [] { g_cachedUEVersion = 422; });
+    refs("4.23", F, {}, 0, 100, [] { g_cachedUEVersion = 423; });
+    refs("no-version", F, {}, 0, 100, [] { g_cachedUEVersion = 0; });
+    refs("compact", F, {}, 0, 100, [] { DynOff::bCompactSets = true; });
+    refs("too-many", FU, {}, 0, 100, [] { Put(reinterpret_cast<uintptr_t>(g_sparse) + 8, Grimoire::SANITY_MAX_CONTAINER_NUM + 1); });
+    refs("keys-gone", FU, {}, 0, 100, [] { Put(reinterpret_cast<uintptr_t>(g_sparse), uintptr_t{ 0x7FF000000000 }); });
+    refs("keys-no-objects", FU, {}, 0, 100, [] { const uintptr_t outer = Get(reinterpret_cast<uintptr_t>(g_sparse)); Put(outer + 0x60, uint64_t(0x0000000500000003)); Put(outer + 0xC0, uint64_t(0x0000000600000008)); });
+    Row("sparse.refs.twelve", F, [&] {
+        DynOff::bCasePreservingName = true;
+        const uintptr_t owner = Obj(Class("BP_Bell_C", 0x40), "Bell");
+        Put(owner + Grimoire::OFF_UOBJECT_INDEX, int32_t{ 12 });
+        SparseKit k; k.listeners = 5; SparseMap(owner, k);
+        const std::string s = held(g_hero);
+        memset(g_sparse, 0, sizeof g_sparse);
+        return s; });
 }
 
 // ── optionals ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -2405,6 +2451,7 @@ static void Words() {
     });
     Row("word.kept-classes", FU, [] {
         size_t e0 = 0, f0 = 0, b0 = 0, e1 = 0, f1 = 0, b1 = 0, parked0 = 0, stopped0 = 0, parked1 = 0, stopped1 = 0;
+        s_walkClassCache.clear();   // each row's classes lie where an earlier row's did, and one of those may be kept
         GetClassCacheStats(e0, f0, b0);
         GetParkedClassWalks(parked0, stopped0);
         const uintptr_t c = Class("BP_Thing_C", 0x40, { Prop("IntProperty", "A", kAt, 4), Prop("IntProperty", "B", kAt + 4, 4) });
