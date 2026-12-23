@@ -2383,9 +2383,11 @@ static void Words() {
         Head(t + 0x28, 0, 0, 0);   // FText::GetEmpty's
         return s + " " + Quoted(ReadFTextStringAt(at, 0));
     });
-    // [FTEXT-DISPLAYED-2026-12-23] The text a history DISPLAYS, in the layouts the engine sources declare: a vtable is any
-    // address inside a loaded module.
-    const auto kVt = [] { return reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)) + 0x1000; };
+    // [FTEXT-DISPLAYED-2026-12-23] The text a history DISPLAYS, in the layouts the engine sources declare. A vtable is a
+    // table of functions in a module; an empty key of UE 5.0 to 5.4 points into the module too, at an empty string.
+    static const void* const kTable[] = { reinterpret_cast<const void*>(&GetModuleHandleW), reinterpret_cast<const void*>(&GetModuleHandleW) };
+    static const wchar_t kEmptyKey[8] = {};
+    const auto kVt = [] { return reinterpret_cast<uintptr_t>(kTable); };
     const auto counted = [](const wchar_t* s) { const uintptr_t b = Data(0x18); Put(b, 1); Wide(b + 8, s); return b; };   // FRefCountedDisplayString, 5.4 on
     const auto shared = [](const wchar_t* s) { const uintptr_t b = Data(0x10); Wide(b, s); return b; };                   // TSharedPtr<FString>, up to 5.3
     const auto read = [](uintptr_t t) { const uintptr_t at = Data(8); Put(at, t); return Quoted(ReadFTextStringAt(at, 0)); };
@@ -2395,8 +2397,18 @@ static void Words() {
         s += "5.6 " + read(v56);
         const uintptr_t v55 = Data(0x30); Put(v55, kVt()); Put(v55 + 8, 1); Wide(v55 + 0x18, L"SAVE"); Put(v55 + 0x28, counted(L"Speichern"));
         s += " 5.5 " + read(v55);
-        const uintptr_t v50 = Data(0x38); Put(v50, kVt()); Wide(v50 + 0x18, L"SAVE"); Put(v50 + 0x28, shared(L"Speichern"));
+        const uintptr_t key = Data(0x20); memcpy(B(key), L"MENU_SAVE", 20);
+        const uintptr_t v54 = Data(0x40); Put(v54, kVt()); Put(v54 + 8, 1); Put(v54 + 0x10, key); Put(v54 + 0x18, key); Put(v54 + 0x20, 0x9E3779B97F4A7C15ull);
+        Wide(v54 + 0x28, L"SAVE"); Put(v54 + 0x38, counted(L"Speichern"));
+        s += " 5.4 " + read(v54);
+        const uintptr_t v50 = Data(0x50); Put(v50, kVt()); Put(v50 + 0x10, key); Put(v50 + 0x18, 0x9E3779B9u); Put(v50 + 0x20, key); Put(v50 + 0x28, 0x7F4A7C15u);
+        Wide(v50 + 0x30, L"SAVE"); Put(v50 + 0x40, shared(L"Speichern"));
         s += " 5.0 " + read(v50);
+        const uintptr_t none = reinterpret_cast<uintptr_t>(kEmptyKey);   // FText::FromString, and a key without a namespace
+        Put(v54 + 0x10, none); s += " no namespace " + read(v54); Put(v54 + 0x18, none); s += read(v54);
+        Put(v50 + 0x10, none); s += read(v50); Put(v50 + 0x20, none); s += read(v50);
+        // 5.6 leaves the bytes after the revision as they were: here an address in the code.
+        Put(v56 + 0x10, reinterpret_cast<uintptr_t>(kTable[0])); s += " stale " + read(v56); Put(v56 + 0x10, kVt()); s += read(v56);
         const uintptr_t v4 = Data(0x38); Put(v4, kVt()); Put(v4 + 8, shared(L"Speichern")); Put(v4 + 0x18, kVt()); Wide(v4 + 0x28, L"SAVE");
         s += " 4.27 " + read(v4);
         Put(v56 + 0x30, uintptr_t(0)); Put(v4 + 8, uintptr_t(0));
