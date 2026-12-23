@@ -267,6 +267,14 @@ class Round:
                 (self.dir.parent / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / rel, self.dir.parent / rel)
         self.env, self.build = bd.msvc_env(), ROOT / "build"
+        # The round compiles one file and links what the tree built: an object older than its source is another program.
+        made = subprocess.run([bd._ninja(self.env), "-C", str(self.build), a.target], capture_output=True, env=self.env)
+        if made.returncode:
+            raise SystemExit(f"{a.target} does not build: " + made.stdout.decode("utf-8", "replace")[-1500:])
+        # The DLLs built for tests are looked for beside the program.
+        for dll in (self.build / "dll").glob("*.dll"):
+            if not dll.name.startswith("UE5Dumper"):
+                shutil.copy2(dll, self.dir / dll.name)
         out = subprocess.run([bd._ninja(self.env), "-C", str(self.build), "-t", "commands", a.target],
                              capture_output=True, env=self.env).stdout.decode("utf-8", "replace").splitlines()
         self.link = out[-1]
