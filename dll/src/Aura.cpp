@@ -45,6 +45,15 @@ namespace Aura {
 // deep descents so they stay in lockstep (see native-c / snapshot specs).
 static constexpr int64_t kDeepWalkMaxTotalElems = 50000;
 
+// Where the search for native members of an object ends: at the end of its class's reflected region, which every one of
+// them lies below. A size past 64 KB is cut there (a packed or damaged layout), and one that does not even cover the
+// UObject header (none was read) gives a window of 1 KB.
+static int32_t NativeWindowEnd(const ClassInfo& ci, int32_t headerEnd) {
+    constexpr int32_t kSanity   = 0x10000;
+    constexpr int32_t kFallback = 0x400;
+    return ci.PropertiesSize > headerEnd ? (std::min)(ci.PropertiesSize, kSanity) : headerEnd + kFallback;
+}
+
 // FUObjectArray layout offsets (auto-detected)
 struct ArrayLayout {
     int32_t objectsOffset;    // FUObjectItem** Objects
@@ -8119,12 +8128,14 @@ ValueScanResult ScanForValue(
         // Native-C: the unmanaged byte ranges of this class (complement of
         // reflected coverage within [winStart, winEnd)). Computed once per class
         // (layout is build-stable) and reused by every instance. Empty unless the
-        // native scan is enabled. winTruncated = PropertiesSize exceeded the 64KB
-        // sanity cap so members past winEnd weren't scanned.
+        // native scan is enabled.
         std::vector<Ubel::Interval> nativeHoles;
         int32_t                 nativeWinStart = 0;
         int32_t                 nativeWinEnd   = 0;
-        bool                    nativeTruncated = false;
+
+        // [SCAN-NO-FIELD-CLASS-SKIPPED-2026-12-23] Is there anything of this class to search? A value deeper in a
+        // container, and one no property names, stand for no field of the index.
+        bool Searched() const { return !fields.empty() || needsDeepWalk || !nativeHoles.empty(); }
     };
     // DefKey caches FindDefiningClass results per (classAddr, fieldOffset)
     // so a hot scan over many instances of the same class doesn't re-walk
@@ -8174,7 +8185,7 @@ ValueScanResult ScanForValue(
         std::vector<Radar::FieldDescriptor>  descriptors;  // thread-local pool
         std::vector<Radar::InstanceRecord>   instances;    // thread-local pool
         int32_t                                  scannedObjects = 0;
-        std::unordered_set<uintptr_t>            classesWithFields;
+        std::unordered_set<uintptr_t>            classesSearched;
     };
 
     auto scan = ParallelGObjectsScan<ThreadResult>(count,
@@ -8658,32 +8669,20 @@ ValueScanResult ScanForValue(
         for (const auto& cfe : GetClassContainers(classAddr)) {
             uintptr_t es = cfe.elemStruct ? cfe.elemStruct
                          : cfe.valueStruct ? cfe.valueStruct : cfe.keyStruct;
-            if (es && !GetClassContainers(es).empty()) { sci.needsDeepWalk = true; break; }
+            if (es && !GetClassContainers(es).empty()) { sci.needsDeepWalk = !isVector; break; }   // that walk yields no vectors
         }
         // Opt-in "Deep": force the recursive container pass on every class (not just
         // the auto-detected struct-element-container nesting), so a value buried in
         // a container the heuristic doesn't flag is still reached.
-        if (deep && !GetClassContainers(classAddr).empty()) sci.needsDeepWalk = true;
+        if (deep && !isVector && !GetClassContainers(classAddr).empty()) sci.needsDeepWalk = true;
 
-        // Native-C: precompute this class's unmanaged holes once. Window =
-        // [UObject header end, PropertiesSize) — PropertiesSize is the exact end
-        // of the reflected region, so every native member lives below it. Sanity-
-        // clamp huge/garbage PropertiesSize (packed / non-standard engines):
-        // > 64KB -> clamp + flag truncated; <= header -> conservative 1KB window.
+        // Native-C: this class's unmanaged holes, once. The window ends where the reflected region does.
         if (nativeEligible) {
             const int32_t headerEnd = DynOff::UOBJECT_OUTER + 8;   // 0x28 / 0x30 (CPN)
-            constexpr int32_t kSanity   = 0x10000;   // 64KB corruption guard
-            constexpr int32_t kFallback = 0x400;     // 1KB when PropertiesSize unusable
-            int32_t propsSize = ci.PropertiesSize;
-            int32_t winEnd;
-            if (propsSize > headerEnd && propsSize <= kSanity) {
-                winEnd = propsSize;
-            } else if (propsSize > kSanity) {
-                winEnd = kSanity;
-                sci.nativeTruncated = true;
-            } else {
-                winEnd = headerEnd + kFallback;
-            }
+            const int32_t winEnd = NativeWindowEnd(ci, headerEnd);
+            if (ci.PropertiesSize > winEnd)
+                LOG_INFO("ScanForValue: class '%s' is 0x%X bytes; its native bytes past 0x%X are not searched",
+                         sci.className.c_str(), static_cast<unsigned>(ci.PropertiesSize), static_cast<unsigned>(winEnd));
             sci.nativeWinStart = headerEnd;
             sci.nativeWinEnd   = winEnd;
             sci.nativeHoles    = Ubel::ComputeClassHoles(ci, headerEnd, winEnd);
@@ -8793,7 +8792,7 @@ ValueScanResult ScanForValue(
         if (IsClassLikeMeta(metaName)) continue;
 
         ScanClassInfo* sci = buildClassIndex(cls);
-        if (!sci || sci->fields.empty()) continue;
+        if (!sci || !sci->Searched()) continue;
         if (gameOnly && !sci->gameClass) continue;
         // Pre-filter (opt-in): skip pure engine/system classes at the source so
         // their instances never enter the candidate set. noiseClass is false unless
@@ -8950,6 +8949,12 @@ ValueScanResult ScanForValue(
             tr.candidates.push_back(std::move(cand));
         };
 
+        // One bool of a packed byte: its own bit as 0 or 1. A mask of 0 or 0xFF is a bool with the byte to itself.
+        // [SCAN-BOOL-BIT-IN-ELEMENT-2026-12-23]
+        auto boolBit = [&](uint8_t* bytes, uint8_t mask) {
+            if (dt == Radar::DataType::Bool && mask != 0 && mask != 0xFF) bytes[0] = (bytes[0] & mask) != 0 ? 1 : 0;
+        };
+
         // Shared per-element scan for the container paths (Array / Set /
         // Map key|value): read the value at elemAddr, test the predicate,
         // and emit a candidate (elementIndex = the container slot index) on
@@ -8990,10 +8995,9 @@ ValueScanResult ScanForValue(
                 if (!Radar::ComparePredicate(elemDt, st, readBuf, mtgt, mtgt2, roundMode)) return;
                 emitCandidate(elemAddr, ensureDescriptor(sf), elemIndex, containerNum, readBuf, sz, nullptr);
             } else {
-                // Container elements never share a bitfield byte (TArray /
-                // TSet<bool> + TMap<bool,...> store bool unpacked), so the
-                // boolFieldMask = 0xFF path applies.
+                // An element that IS a bool has its byte to itself (mask 0xFF); a bool member of a struct element may share one.
                 if (!Macht::ReadBytesSafe(elemAddr, readBuf, dtSize)) return;
+                boolBit(readBuf, sf.boolFieldMask);
                 if (!Radar::ComparePredicate(dt, st, readBuf, targetBytes, target2Bytes, roundMode)) return;
                 emitCandidate(elemAddr, ensureDescriptor(sf), elemIndex, containerNum, readBuf, dtSize, nullptr);
             }
@@ -9071,6 +9075,7 @@ ValueScanResult ScanForValue(
             } else {
                 if (!typeOk) return;
                 if (!Macht::ReadBytesSafe(lf.leafAddr, readBuf, dtSize)) return;
+                boolBit(readBuf, lf.boolMask);
                 if (!Radar::ComparePredicate(dt, st, readBuf, targetBytes, target2Bytes, roundMode)) return;
                 emitCandidate(lf.leafAddr, ensureDeepDescriptor(disp, lf.leafType, lf.boolMask), -1, /*containerNum=*/-1, readBuf, dtSize, nullptr);
             }
@@ -9292,10 +9297,7 @@ ValueScanResult ScanForValue(
             // (0/1), not the raw shared byte, so Changed /
             // Unchanged refines compare on a stable value even
             // when sibling bits flip.
-            if (dt == Radar::DataType::Bool
-                && sf.boolFieldMask != 0 && sf.boolFieldMask != 0xFF) {
-                readBuf[0] = ((readBuf[0] & sf.boolFieldMask) != 0) ? 1 : 0;
-            }
+            boolBit(readBuf, sf.boolFieldMask);
 
             if (!Radar::ComparePredicate(dt, st, readBuf, targetBytes, target2Bytes, roundMode)) continue;
             emitCandidate(valueAddr, ensureDescriptor(sf), -1, /*containerNum=*/-1, readBuf, dtSize, nullptr);
@@ -9552,19 +9554,17 @@ ValueScanResult ScanForValue(
         }
     }
 
-        // Tally classes that contributed at least one matching field so the
-        // merge can report a deduplicated global class count.
+        // The classes with something to search, for the merge to count each once.
         for (const auto& kv : classCache) {
-            if (!kv.second.fields.empty()) tr.classesWithFields.insert(kv.first);
+            if (kv.second.Searched()) tr.classesSearched.insert(kv.first);
         }
     }, /*maxThreads=*/ parallel ? 0 : 1);  // ParallelGObjectsScan (1 = serial when toggle off)
 
     // Fold per-thread stats.
-    std::unordered_set<uintptr_t> classesWithFields;
+    std::unordered_set<uintptr_t> classesSearched;
     for (auto& tr : scan.perThread) {
         result.stats.scannedObjects += tr.scannedObjects;
-        classesWithFields.insert(tr.classesWithFields.begin(),
-                                 tr.classesWithFields.end());
+        classesSearched.insert(tr.classesSearched.begin(), tr.classesSearched.end());
     }
 
     // Merge per-thread candidate + descriptor + instance pools in ascending
@@ -9590,7 +9590,7 @@ ValueScanResult ScanForValue(
             result.candidates.push_back(std::move(c));
         }
     }
-    result.stats.scannedClasses = static_cast<int32_t>(classesWithFields.size());
+    result.stats.scannedClasses = static_cast<int32_t>(classesSearched.size());
     result.stats.deadlineHit    = scan.incomplete();
     // Reflect a maxResults cap hit too (mirrors the group scan): the candidate
     // set — and the class histogram built from it — is then a lower bound, so the
@@ -9603,11 +9603,11 @@ ValueScanResult ScanForValue(
                     std::chrono::steady_clock::now() - t0).count();
     result.stats.durationMs = static_cast<int64_t>(dtms);
 
-    LOG_INFO("Radar: First Scan complete -- %d candidates in %lld ms (%d objects, %d classes with matching fields, %d thread(s)%s)",
+    LOG_INFO("Radar: First Scan complete -- %d candidates in %lld ms (%d objects, %d classes with something to search, %d thread(s)%s)",
              static_cast<int>(result.candidates.size()),
              static_cast<long long>(dtms),
              result.stats.scannedObjects,
-             static_cast<int>(classesWithFields.size()), scan.nthreads,
+             static_cast<int>(classesSearched.size()), scan.nthreads,
              result.stats.deadlineHit ? ", DEADLINE HIT" : "");
     return result;
 }
@@ -10546,12 +10546,7 @@ void AppendRawHoleLeaves(uintptr_t obj, uintptr_t cls, const std::string& classN
 
     const ClassInfo& ci = Ubel::WalkClassEx(cls);   // memoized — BY REF, no copy
     const int32_t headerEnd = DynOff::UOBJECT_OUTER + 8;
-    constexpr int32_t kSanity   = 0x10000;
-    constexpr int32_t kFallback = 0x400;
-    int32_t propsSize = ci.PropertiesSize;
-    int32_t winEnd = (propsSize > headerEnd && propsSize <= kSanity) ? propsSize
-                   : (propsSize > kSanity) ? kSanity
-                   : (headerEnd + kFallback);
+    const int32_t winEnd = NativeWindowEnd(ci, headerEnd);
     if (winEnd <= headerEnd) return;
 
     auto holes = Ubel::ComputeClassHoles(ci, headerEnd, winEnd);
@@ -11094,12 +11089,7 @@ void AppendRawHoleFields(uintptr_t obj, uintptr_t cls, Radar::DataType numericSc
 
     const ClassInfo& ci = Ubel::WalkClassEx(cls);   // memoized — BY REF, no copy
     const int32_t headerEnd = DynOff::UOBJECT_OUTER + 8;
-    constexpr int32_t kSanity   = 0x10000;
-    constexpr int32_t kFallback = 0x400;
-    int32_t propsSize = ci.PropertiesSize;
-    int32_t winEnd = (propsSize > headerEnd && propsSize <= kSanity) ? propsSize
-                   : (propsSize > kSanity) ? kSanity
-                   : (headerEnd + kFallback);
+    const int32_t winEnd = NativeWindowEnd(ci, headerEnd);
     if (winEnd <= headerEnd) return;
 
     auto holes = Ubel::ComputeClassHoles(ci, headerEnd, winEnd);
@@ -11256,7 +11246,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
             if (skipNoiseClasses && IsSnapshotNoiseClass(cls, classPath)) continue;
 
             const ClassInfo& ci = Ubel::WalkClassEx(cls);  // memoized per class — no copy
-            if (ci.Fields.empty()) continue;
+            if (ci.Fields.empty() && !captureNativeC) continue;   // [SCAN-NO-FIELD-CLASS-SKIPPED-2026-12-23]
 
             typeNames.clear();
             typeNames.reserve(ci.Fields.size());

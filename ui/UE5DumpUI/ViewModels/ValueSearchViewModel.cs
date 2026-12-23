@@ -1057,7 +1057,7 @@ public partial class ValueSearchViewModel : ViewModelBase
 
             var summary = $"First Scan: {result.Total} candidates in {result.DurationMs} ms " +
                           $"(scanned {result.ScannedObjects} objects, " +
-                          $"{result.ScannedClasses} classes with matching fields)";
+                          $"{result.ScannedClasses} classes searched)";
             if (result.DeadlineHit)
                 summary += $"  ⚠ truncated ({timeoutSent}s deadline / result cap) — raise the Timeout slider or narrow the predicate";
             StatusText = summary;
