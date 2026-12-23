@@ -131,6 +131,12 @@ static std::string At(uintptr_t a) {
 static std::string Tidy(const std::string& s) {
     std::string out;
     for (size_t i = 0; i < s.size();) {
+        if (s.compare(i, 2, "0x") == 0) {
+            size_t end = i + 2;
+            while (end < s.size() && isxdigit(static_cast<unsigned char>(s[end]))) ++end;
+            std::string name;
+            if (end > i + 2 && NameOf(strtoull(s.substr(i + 2, end - i - 2).c_str(), nullptr, 16), name)) { out += name; i = end; continue; }
+        }
         if (i + 16 <= s.size() && std::all_of(s.begin() + i, s.begin() + i + 16, [](char c) { return isxdigit(static_cast<unsigned char>(c)) != 0; })) {
             const uint64_t v = strtoull(s.substr(i, 16).c_str(), nullptr, 16);
             std::string name;
@@ -143,6 +149,7 @@ static std::string Tidy(const std::string& s) {
 
 // ── names ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+constexpr int kNoText = 1023;   // a name nobody is given: it reads as no text at all
 constexpr int kNames = 2048, kTypeNames = 1024;   // a type's name sits apart, so the order types are met in moves nobody
 static uint8_t g_nameText[kNames][0x80];
 static uintptr_t g_nameChunk[kNames], g_nameChunks[2];
@@ -154,7 +161,7 @@ static int32_t FName(const std::string& s) {
     if (it != g_nameAt.end()) return it->second;
     const bool type = s.size() > 8 && s.compare(s.size() - 8, 8, "Property") == 0;
     const int i = type ? g_nextType++ : g_nextName++;
-    if (i >= (type ? kNames : kTypeNames) || s.size() + 0x11 > sizeof g_nameText[0]) { printf("fixture: name table full\n"); exit(2); }
+    if (i >= (type ? kNames : kNoText) || s.size() + 0x11 > sizeof g_nameText[0]) { printf("fixture: name table full\n"); exit(2); }
     memcpy(g_nameText[i] + 0x10, s.c_str(), s.size() + 1);
     g_nameAt[s] = i;
     return i;
@@ -430,10 +437,13 @@ static void Is(const std::string& label, const std::string& got) {
 enum Engine { F = 1, U = 2, FU = 3 };
 static void Row(const std::string& label, int engines, const std::function<std::string()>& body) {
     std::string f;
-    if (engines & F) { Reset(true); f = Tidy(body()); Is(label, f); }
+    const auto run = [&](bool fprop) {
+        Reset(fprop);
+        try { return Tidy(body()); } catch (const std::exception& e) { return std::string("threw: ") + e.what(); }
+    };
+    if (engines & F) { f = run(true); Is(label, f); }
     if (engines & U) {
-        Reset(false);
-        const std::string u = Tidy(body());
+        const std::string u = run(false);
         if (!(engines & F) || u != f) Is(label + " [U]", u);
         else check(label + " on UProperty", true);
     }
@@ -1033,10 +1043,438 @@ static void Optionals() {
     Row("struct.beyond-object", FU, [] { return One("StructProperty", 12, [](uintptr_t at) { Put(at, 1.5f); }, g_hero, Vec()); });
 }
 
+// ── a whole object ────────────────────────────────────────────────────────────────────────────────────────────
+
+static uintptr_t Dead() { static uintptr_t s = 0; if (!s) s = Edge(0, 0, "dead"); return s; }
+
+static void Objects() {
+    blk("OBJECT: what is said about the object itself, and when nothing is walked");
+    Row("object", FU, [] {
+        const uintptr_t base = Class("Base", 0x34, { Prop("IntProperty", "Old", 0x30, 4) });
+        const uintptr_t cls = Class("BP_Thing_C", 0x40, { Prop("IntProperty", "New", 0x38, 4) }, base);
+        const uintptr_t o = Obj(cls, "Thing", g_hero);
+        Put(o + 0x30, 3); Put(o + 0x38, 4);
+        return Whole(WalkInstance(o));
+    });
+    Row("object.fieldless", FU, [] { return Whole(WalkInstance(Obj(Class("BP_Thing_C", 0x40), "Thing"))); });
+    Row("object.address-0", FU, [] { return Whole(WalkInstance(0)); });
+    Row("object.gone", FU, [] { return Whole(WalkInstance(Edge(0, 0, "gone"))); });
+    // The class pointer is the last thing that has to be there.
+    Row("object.half-gone", FU, [] { return Whole(WalkInstance(Edge(0, Grimoire::OFF_UOBJECT_CLASS + 7, "gone"))); });
+    Row("object.no-class", FU, [] { return Whole(WalkInstance(Data(0x100))); });
+    Row("object.class-gone", FU, [] { const uintptr_t o = Obj(Edge(0, 0, "gone"), "Thing"); return Whole(WalkInstance(o)); });
+    Row("object.stale", FU, [] { return Whole(WalkInstance(Obj(Class("BP_Thing_C", 65 << 20), "Thing"))); });
+    Row("object.stale.negative", FU, [] { return Whole(WalkInstance(Obj(Class("BP_Thing_C", -8), "Thing"))); });
+    Row("object.outer-gone", FU, [] { return Whole(WalkInstance(Obj(Class("BP_Thing_C", 0x40), "Thing", Edge(0, 0, "gone")))); });
+
+    // A struct in memory, walked by the struct it is: there is no object header to read.
+    Row("raw", FU, [] { const uintptr_t v = Vec(), d = Data(0x40); Put(d, 1.0f); Put(d + 4, 2.0f); return Whole(WalkInstance(d, v)); });
+    Row("raw.odd-bytes", FU, [] { const uintptr_t v = Vec(), d = Data(0x40); Put(d + Grimoire::OFF_UOBJECT_CLASS, 0x1234ull); return Whole(WalkInstance(d, v)); });
+    Row("raw.nameless", FU, [] { const uintptr_t v = Vec(), d = Data(0x40); Put(d + Grimoire::OFF_UOBJECT_CLASS, Data(0x100)); Put(Get(d + Grimoire::OFF_UOBJECT_CLASS) + Grimoire::OFF_UOBJECT_NAME, kNoText); return Whole(WalkInstance(d, v)); });
+    Row("raw.class-gone", FU, [] { return Whole(WalkInstance(Data(0x40), Edge(0, 0, "gone"))); });
+
+    // A class or a struct itself: what it declares, no values.
+    const auto declares = [](const char* meta) {
+        const uintptr_t v = Vec();
+        return Record(meta, "Def", 0x60, { Prop("StructProperty", "Where", 0, 12, v), Prop("ObjectProperty", "Who", 0x10, 8, g_heroClass),
+                                           Prop("EnumProperty", "Hue", 0x18, 1, Prop("ByteProperty", "Under", 0, 1), Color()), Prop("IntProperty", "Num", 0x1C, 4) }, 0, 8);
+    };
+    for (const char* meta : { "ScriptStruct", "UserDefinedStruct", "Class", "BlueprintGeneratedClass", "WidgetBlueprintGeneratedClass", "AnimBlueprintGeneratedClass", "DynamicClass" })
+        Row(std::string("definition.") + meta, FU, [&] { g_gaps = true; return Whole(WalkInstance(declares(meta), 0, 64, 2, true)); });
+
+    const auto list = [](int32_t limit) { return [limit] { g_limit = limit; return Arr("IntProperty", 4, 20, [](uintptr_t d) { for (int i = 0; i < 20; ++i) Put(d + i * 4, i); }); }; };
+    Row("limit.0", FU, list(0));
+    Row("limit.1", FU, list(1));
+    Row("limit.20", FU, list(20));
+    Row("limit.huge", FU, list(1 << 30));
+    for (const int preview : { -1, 0, 1, 6, 9 })
+        Row("preview." + std::to_string(preview), FU, [preview] {
+            g_preview = preview;
+            std::vector<uintptr_t> props;
+            static const char* const names[] = { "A", "B", "C", "D", "E", "F", "G", "H" };
+            for (int i = 0; i < 8; ++i) props.push_back(Prop("IntProperty", names[i], i * 4, 4));
+            return One("StructProperty", 32, [](uintptr_t at) { for (int i = 0; i < 8; ++i) Put(at + i * 4, i + 1); }, Struct("Eight", 32, 4, props));
+        });
+
+    // Every field a plain number under a type name nobody knows: the property types were not read.
+    const auto warned = [](const char* type, int count) {
+        Reset(true);
+        std::vector<uintptr_t> props;
+        for (int i = 0; i < count; ++i) props.push_back(Prop(type, ("P" + std::to_string(i)).c_str(), 0x28 + i * 4, 4));
+        std::ignore = WalkInstance(Obj(Class("BP_Many_C", 0x28 + count * 4, props), "Many", 0, 0x200));
+        return Said("probably broken");
+    };
+    check("nine fields of an unknown type: said to be misread", warned("OddProperty", 9) == 1);
+    check("eight are too few to say so", warned("OddProperty", 8) == 0);
+    check("nine numbers are nine numbers", warned("IntProperty", 9) == 0);
+}
+
+// ── what the bytes nobody declared are guessed to be ──────────────────────────────────────────────────────────
+
+static std::string Guess(const std::vector<uint8_t>& bytes, int32_t start = 0) {
+    const uintptr_t d = Data(bytes.size() + 0x100);
+    memcpy(B(d) + start, bytes.data(), bytes.size());
+    std::vector<LiveFieldValue> out;
+    GuessGapTypes(d, start, start + static_cast<int32_t>(bytes.size()), out);
+    return Fields(out);
+}
+template <typename... T> static std::vector<uint8_t> Bytes(T... v) {
+    std::vector<uint8_t> out;
+    const auto add = [&](const auto& x) { const auto* p = reinterpret_cast<const uint8_t*>(&x); out.insert(out.end(), p, p + sizeof x); };
+    (add(v), ...);
+    return out;
+}
+
+static void Gaps() {
+    blk("GAP: guesses over the bytes no property covers");
+    Row("gap.zeros", F, [] { return Guess(std::vector<uint8_t>(8, 0)); });
+    Row("gap.zeros.4", F, [] { return Guess(std::vector<uint8_t>(4, 0)); });
+    Row("gap.zeros.3", F, [] { return Guess(std::vector<uint8_t>(3, 0)); });
+    Row("gap.zeros.24", F, [] { return Guess(std::vector<uint8_t>(24, 0)); });
+    Row("gap.zeros.300", F, [] { return Guess(std::vector<uint8_t>(300, 0)); });
+    Row("gap.zeros.uneven", F, [] { std::vector<uint8_t> v(12, 0); v[10] = 5; return Guess(v); });
+    Row("gap.start.odd", F, [] { return Guess({ 1, 0, 0, 0, 0, 0, 0, 0, 9, 9, 9 }, 1); });
+    Row("gap.pointer", F, [] { return Guess(Bytes(g_hero, g_heroClass)); });
+    Row("gap.pointer.dead", F, [] { return Guess(Bytes(0x0000111100001000ull)); });
+    { Reset(true); const std::string got = Guess(Bytes(7, g_hero, 7)); check("gap: a pointer sits at a multiple of 8", got.find("Int32?") != std::string::npos && got.find("Pointer?") == std::string::npos, got); }
+    Row("gap.floats", F, [] { return Guess(Bytes(1.5f, -1000.0f, 1000.5f, 0.1f, 123456.789f, 1e6f, 2e6f, 0.001f, 0.0009f, 3e8f)); });
+    Row("gap.floats.not", F, [] { return Guess(Bytes(0x7F800000, 0x7FC00000, 0x00000001, 0x80000000, 1e-12f, 1e20f)); });
+    // Bits that read as a round number are that number.
+    Row("gap.ints", F, [] { return Guess(Bytes(1, -1, 10000, -10000, 1065353300, 100000, 0x3E4CCCCD, 1036831900)); });
+    Row("gap.doubles", F, [] { return Guess(Bytes(100.0, 12.5, 0.1, -123456.789, 0.875, 1e9, 1.1e9, 1000.1)); });
+    Row("gap.doubles.not", F, [] { return Guess(Bytes(0x7FF0000000000001ull, 0xFFF8000000000001ull, 1e-30, 1e200)); });
+    Row("gap.small", F, [] { return Guess({ 1, 2, 3, 4, 5, 6, 7 }); });
+    Row("gap.small.2", F, [] { return Guess({ 0xFE, 0xFF }); });
+    Row("gap.small.1", F, [] { return Guess({ 200 }); });
+    Row("gap.none", F, [] { std::vector<LiveFieldValue> out; GuessGapTypes(g_hero, 8, 8, out); GuessGapTypes(g_hero, 8, 0, out); return Fields(out); });
+    Row("gap.tail-gone", F, [] {
+        const uintptr_t d = Edge(0, 24, "gone");
+        Put(d, 5); Put(d + 4, 1.5f); Put(d + 8, g_hero); Put(d + 16, 6); Put(d + 20, 7);
+        std::vector<LiveFieldValue> out;
+        GuessGapTypes(d, 0, 64, out);
+        return Fields(out);
+    });
+    // Past what is read at once, each piece is read on its own, and says the same.
+    {
+        Reset(true);
+        const int32_t big = 0x10010;
+        const uintptr_t d = Data(big);
+        for (int32_t i = 0; i < big; i += 16) { Put(d + i, 5); Put(d + i + 4, 1.5f); Put(d + i + 8, g_hero); }
+        std::vector<LiveFieldValue> whole, half;
+        GuessGapTypes(d, 0, big, whole);
+        GuessGapTypes(d, 0, 0x10000, half);
+        check("gap: read piece by piece as in one go", whole.size() == big / 16 * 2 && half.size() == 0x1000 * 2 && Fields({ whole.begin(), whole.begin() + 12 }) == Fields({ half.begin(), half.begin() + 12 }),
+              std::to_string(whole.size()) + " " + std::to_string(half.size()));
+        std::vector<LiveFieldValue> none;
+        GuessGapTypes(d, 0, kMaxGapFillBytes + 1, none);
+        check("gap: more than an object can hold is refused", none.empty() && Said("exceeds sane bound") == 1);
+        Tot::RequestPerCommand();
+        std::vector<LiveFieldValue> cut;
+        GuessGapTypes(d, 0, big, cut);
+        Tot::ResetPerCommand();
+        check("gap: a cancelled guess stops", cut.size() == 0x3FF, std::to_string(cut.size()));
+    }
+
+    Row("guess", FU, [] {
+        const uintptr_t cls = Class("BP_Thing_C", 0x60, { Prop("IntProperty", "Num", 0x30, 4), Prop("BoolProperty", "Yes", 0x48, 1) });
+        const uintptr_t o = Obj(cls, "Thing", g_hero);
+        for (uintptr_t i = 0x28; i < 0x60; i += 4) Put(o + i, static_cast<int32_t>(i));
+        return Whole(WalkInstance(o, 0, 64, 2, true));
+    });
+    Row("guess.off", FU, [] { return Whole(WalkInstance(Obj(Class("BP_Thing_C", 0x60), "Thing"))); });
+    Row("guess.fieldless", FU, [] { return Whole(WalkInstance(Obj(Class("BP_Thing_C", 0x40), "Thing"), 0, 64, 2, true)); });
+    Row("guess.raw", FU, [] {
+        const uintptr_t s = Struct("Odd", 24, 8, { Prop("IntProperty", "Num", 8, 4) }), d = Data(24);
+        for (int i = 0; i < 24; i += 4) Put(d + i, i + 1);
+        return Whole(WalkInstance(d, s, 64, 2, true));
+    });
+    // Every element of a static array is the array's.
+    Row("guess.static-array", FU, [] {
+        const uintptr_t p = Prop("IntProperty", "Ints", 0x28, 4);
+        Put<int32_t>(p + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, 4);
+        const uintptr_t o = Obj(Class("BP_Thing_C", 0x40, { p }), "Thing");
+        for (uintptr_t i = 0x28; i < 0x40; i += 4) Put(o + i, static_cast<int32_t>(i));
+        return Whole(WalkInstance(o, 0, 64, 2, true));
+    });
+    Row("guess.at-most", FU, [] {
+        const uintptr_t o = Obj(Class("BP_Thing_C", kMaxGapFillBytes, { Prop("IntProperty", "Rest", 0x38, kMaxGapFillBytes - 0x38) }), "Thing", 0, 0x100);
+        return Whole(WalkInstance(o, 0, 64, 2, true));
+    });
+    Row("guess.too-large", FU, [] {
+        const uintptr_t o = Obj(Class("BP_Thing_C", kMaxGapFillBytes + 8, { Prop("IntProperty", "Num", 0x30, 4) }), "Thing", 0, 0x100);
+        return Whole(WalkInstance(o, 0, 64, 2, true)) + "\n" + Whole(WalkInstance(o));
+    });
+}
+
+// ── the value beside a property a search found ────────────────────────────────────────────────────────────────
+
+// What the search shows for one property of an object: `readable` bytes of the value are there.
+static std::string Shown(const char* type, int32_t size, const Fill& fill = {}, const std::function<void(Aura::PropertyMatch&)>& more = {}, int readable = -1) {
+    const uintptr_t inst = readable < 0 ? Data(static_cast<size_t>(size) + 0x100) : Edge(0x30, static_cast<size_t>(readable), "gone") - 0x30;
+    std::vector<Aura::PropertyMatch> list(1);
+    Aura::PropertyMatch& m = list[0];
+    m.classAddr = g_heroClass; m.propType = type; m.propOffset = 0x30; m.propSize = size;
+    if (more) more(m);
+    if (fill) fill(inst + 0x30);
+    ResolvePropertyPreviews(list, { { g_heroClass, inst } });
+    return "'" + list[0].preview + "'";
+}
+static void Previews() {
+    blk("PREVIEW: the value a property search shows");
+    using M = Aura::PropertyMatch;
+    const auto shown = [](const char* label, const char* type, int32_t size, const Fill& fill = {}, const std::function<void(M&)>& more = {}) {
+        Row(std::string("shown.") + label, FU, [&] { return Shown(type, size, fill, more); });
+    };
+    shown("float", "FloatProperty", 4, [](uintptr_t at) { Put(at, 1.5f); });
+    shown("double", "DoubleProperty", 8, [](uintptr_t at) { Put(at, 2.25); });
+    shown("int", "IntProperty", 4, [](uintptr_t at) { Put(at, -7); });
+    shown("uint32", "UInt32Property", 4, [](uintptr_t at) { Put(at, ~0u); });
+    shown("int64", "Int64Property", 8, [](uintptr_t at) { Put(at, -7ll); });
+    shown("uint64", "UInt64Property", 8, [](uintptr_t at) { Put(at, ~0ull); });
+    shown("int16", "Int16Property", 2, [](uintptr_t at) { Put(at, int16_t(-7)); });
+    shown("uint16", "UInt16Property", 2, [](uintptr_t at) { Put(at, uint16_t(65000)); });
+    shown("int8", "Int8Property", 1, [](uintptr_t at) { Put(at, int8_t(-7)); });
+    shown("byte", "ByteProperty", 1, [](uintptr_t at) { Put(at, uint8_t(200)); });
+    shown("name", "NameProperty", 8, [](uintptr_t at) { Name(at, "Sword", 3); });
+    shown("int.no-size", "IntProperty", 0);
+    shown("int.wrong-size", "IntProperty", 65);
+    shown("bool", "BoolProperty", 1, [](uintptr_t at) { Put(at, uint8_t(1)); });
+    shown("bool.off", "BoolProperty", 1);
+    shown("bool.packed", "BoolProperty", 1, [](uintptr_t at) { Put(at + 1, uint8_t(4)); }, [](M& m) { m.boolByteOffset = 1; m.boolFieldMask = 4; });
+    shown("bool.packed.off", "BoolProperty", 1, [](uintptr_t at) { Put(at + 1, uint8_t(0xFB)); }, [](M& m) { m.boolByteOffset = 1; m.boolFieldMask = 4; });
+    shown("string", "StrProperty", 16, [](uintptr_t at) { Wide(at, L"Hello"); });
+    shown("string.long", "StrProperty", 16, [](uintptr_t at) { Wide(at, L"一二三四五六七八九十一二三四五六七八九十"); });
+    shown("string.empty", "StrProperty", 16);
+    shown("string.utf8", "Utf8StrProperty", 16, [](uintptr_t at) { Narrow(at, "Hello"); });
+    shown("string.ansi", "AnsiStrProperty", 16, [](uintptr_t at) { Narrow(at, "Hello"); });
+    for (const char* t : { "VValueProperty", "VRestValueProperty", "VCellProperty", "VerseStringProperty" }) shown(t, t, 16);
+    for (const int size : { 1, 2, 4, 8, 3 })
+        shown(("enum." + std::to_string(size)).c_str(), "EnumProperty", size, [](uintptr_t at) { Put(at, 1ull); }, [](M& m) { m.enumAddr = Color(); });
+    shown("enum.negative", "EnumProperty", 4, [](uintptr_t at) { Put(at, -5); });
+    shown("enum.unknown", "EnumProperty", 1, [](uintptr_t at) { Put(at, uint8_t(9)); }, [](M& m) { m.enumAddr = Color(); });
+    for (const char* t : { "WeakObjectProperty", "LazyObjectProperty" }) {
+        const std::string n = t;
+        const int32_t size = n[0] == 'W' ? 8 : 24;
+        shown((n + ".bound").c_str(), t, size, [](uintptr_t at) { Weak(at, kHero, kHeroSerial); });
+        shown((n + ".dying").c_str(), t, size, [](uintptr_t at) { Weak(at, kDying, kDyingSerial); });
+        shown((n + ".nameless").c_str(), t, size, [](uintptr_t at) { Weak(at, kNoName, kNoNameSerial); Put(g_noName + Grimoire::OFF_UOBJECT_NAME, kNoText); });
+        shown((n + ".stale").c_str(), t, size, [](uintptr_t at) { Weak(at, kHero, 5); if (g_cachedUEVersion > 503) Guid(at + 8, 1, 2, 3, 4); });
+        shown((n + ".null").c_str(), t, size);
+    }
+    for (const char* t : { "SoftObjectProperty", "SoftClassProperty", "AssetObjectProperty", "AssetClassProperty" }) {
+        const std::string n = t;
+        const bool asset = n[0] == 'A';
+        const auto path = [asset](uintptr_t at) {
+            if (asset) { Wide(at + ASSETPTR_PATH, L"/Game/A.A"); return; }
+            if (DynOff::bUseFProperty) { Name(at + 8, "/Game/A"); Name(at + 16, "A"); }
+            else Name(at + 16, "/Game/A.A");
+        };
+        const int32_t size = asset ? 0x20 : 0x28;
+        shown((n + ".path").c_str(), t, size, path);
+        shown((n + ".loaded").c_str(), t, size, [](uintptr_t at) { Weak(at, kHero, kHeroSerial); });
+        shown((n + ".dying").c_str(), t, size, [](uintptr_t at) { Weak(at, kDying, kDyingSerial); });
+        shown((n + ".null").c_str(), t, size);
+    }
+    for (const char* t : { "ObjectProperty", "ClassProperty", "InterfaceProperty" }) {
+        const std::string n = t;
+        shown((n + ".hero").c_str(), t, 8, [](uintptr_t at) { Put(at, g_hero); });
+        shown((n + ".null").c_str(), t, 8);
+        shown((n + ".nameless").c_str(), t, 8, [](uintptr_t at) { const uintptr_t o = Obj(g_heroClass, "None"); Put(o + Grimoire::OFF_UOBJECT_NAME, kNoText); Put(at, o); });
+    }
+    shown("struct", "StructProperty", 12, [](uintptr_t at) { Put(at, 1.0f); Put(at + 4, 2.0f); Put(at + 8, 3.0f); }, [](M& m) { m.structType = "Vector"; });
+    shown("struct.zero", "StructProperty", 12, {}, [](M& m) { m.structType = "Vector"; });
+    // With the property at hand its struct's own members are read, each at its own width.
+    shown("struct.members", "StructProperty", 24, [](uintptr_t at) { Put(at, 1.5); Put(at + 8, -20.0); Put(at + 16, 3.25); }, [](M& m) {
+        m.structType = "Vector";
+        m.fieldAddr = Prop("StructProperty", "Where", 0x30, 24, Struct("Vector", 24, 8, { Prop("DoubleProperty", "X", 0, 8), Prop("DoubleProperty", "Y", 8, 8), Prop("DoubleProperty", "Z", 16, 8) }));
+    });
+    shown("struct.not-a-struct", "StructProperty", 12, [](uintptr_t at) { Put(at, 1.0f); }, [](M& m) { m.structType = "Vector"; m.fieldAddr = Prop("StructProperty", "Where", 0x30, 12, g_hero); });
+    shown("struct.big", "StructProperty", 257, {}, [](M& m) { m.structType = "Vector"; });
+    shown("struct.no-type", "StructProperty", 257);
+    shown("array", "ArrayProperty", 16, [](uintptr_t at) { Head(at, Data(16), 3, 4); }, [](M& m) { m.innerType = "IntProperty"; });
+    shown("array.empty", "ArrayProperty", 16);
+    shown("array.nonsense", "ArrayProperty", 16, [](uintptr_t at) { Head(at, Data(16), -3, 4); });
+    shown("map", "MapProperty", 0x50, [](uintptr_t at) { Sparse(at, Data(0x100), 5, { 1, 2 }); }, [](M& m) { m.keyType = "NameProperty"; m.valueType = "Property"; });
+    shown("map.empty", "MapProperty", 0x50);
+    shown("map.nonsense", "MapProperty", 0x50, [](uintptr_t at) { Head(at, Data(16), -3, 4); });
+    shown("map.compact", "MapProperty", 0x18, [](uintptr_t at) { DynOff::bCompactSets = true; Head(at, Data(0x100), 3, 4); });
+    shown("set", "SetProperty", 0x50, [](uintptr_t at) { Sparse(at, Data(0x100), 5, { 1, 2 }); });
+    shown("set.nonsense", "SetProperty", 0x50, [](uintptr_t at) { Head(at, Data(16), -3, 4); });
+    shown("text", "TextProperty", 0x18);
+    shown("delegate", "DelegateProperty", 0x10);
+    // A field of a struct deep in the class: its offset is not one in the object.
+    shown("nested", "IntProperty", 4, [](uintptr_t at) { Put(at, 7); }, [](M& m) { m.isNested = true; });
+    shown("no-instance", "IntProperty", 4, [](uintptr_t at) { Put(at, 7); }, [](M& m) { m.classAddr = 1; });
+    // Memory that cannot be read has no value to show.
+    for (const auto& [type, size] : std::vector<std::pair<const char*, int32_t>>{
+             { "FloatProperty", 4 }, { "BoolProperty", 1 }, { "StrProperty", 16 }, { "Utf8StrProperty", 16 }, { "EnumProperty", 1 }, { "EnumProperty", 8 },
+             { "WeakObjectProperty", 8 }, { "LazyObjectProperty", 24 }, { "SoftObjectProperty", 40 }, { "AssetObjectProperty", 32 }, { "ObjectProperty", 8 },
+             { "InterfaceProperty", 16 }, { "StructProperty", 12 }, { "ArrayProperty", 16 }, { "MapProperty", 80 }, { "SetProperty", 80 } }) {
+        const std::string label = std::string("shown.gone.") + type + "." + std::to_string(size);
+        Row(label, FU, [&, t = type, s = size] { return Shown(t, s, {}, [](M& m) { m.structType = "Vector"; }, 0); });
+    }
+    Row("shown.string.text-gone", FU, [] { return Shown("StrProperty", 16, [](uintptr_t at) { Head(at, Edge(0, 0, "text"), 5, 5); }); });
+    Row("shown.lazy.half-gone", FU, [] { return Shown("LazyObjectProperty", 24, {}, {}, 8); });
+}
+
+// ── the rows of a table ───────────────────────────────────────────────────────────────────────────────────────
+
+struct TableRow { const char* name; Fill fill; };
+struct TableKit {
+    std::vector<TableRow> rows;
+    std::vector<int> free;
+    int32_t offset = 0, limit = 64;
+    int mapAt = 0x30;
+    std::function<void(uintptr_t table, uintptr_t elements)> spoil;
+    std::vector<uintptr_t> tableProps;
+    size_t rowBytes = 0;   // 0: as large as the struct says
+    int32_t tableSize = 0xA0;
+};
+static std::string Rows(const DataTableWalkResult& r) {
+    Line l;
+    l.Yes("ok", r.ok); l.Str("error", r.error); l.Int("rows", r.rowCount); l.Int("mapAt", r.rowMapOffset); l.Ptr("struct", r.rowStructAddr);
+    l.Str("structName", r.rowStructName); l.Int("fname", r.fnameSize); l.Int("stride", r.stride);
+    std::string out = "table" + l.s;
+    for (const DataTableRow& row : r.rows) {
+        out += "\n  row[" + std::to_string(row.sparseIndex) + "] '" + row.rowName + "' at " + At(row.rowDataAddr);
+        if (!row.fields.empty()) out += "\n" + Fields(row.fields);
+    }
+    return out;
+}
+static uintptr_t TableOf(uintptr_t rowStruct, const TableKit& k) {
+    const uintptr_t base = Class("Object", 0x28);
+    std::vector<uintptr_t> props = k.tableProps;
+    props.insert(props.begin(), Prop("ObjectProperty", "RowStruct", 0x28, 8, g_heroClass));
+    const uintptr_t t = Obj(Class("DataTable", k.tableSize, props, base), "DT_Items", 0, static_cast<size_t>(k.tableSize) + 0x100);
+    Put(t + 0x28, rowStruct);
+    const int32_t rowSize = rowStruct && k.rowBytes == 0 ? [&] { int32_t n = 0; memcpy(&n, B(rowStruct + DynOff::USTRUCT_PROPSSIZE), 4); return n; }() : static_cast<int32_t>(k.rowBytes);
+    const int stride = Macht::ComputeSetElementStride(DynOff::FNameSlotIn8Aligned() + 8, 8);
+    const uintptr_t elements = Data(k.rows.size() * static_cast<size_t>(stride) + 16);
+    for (size_t i = 0; i < k.rows.size(); ++i) {
+        const uintptr_t at = elements + i * static_cast<size_t>(stride), row = Data(static_cast<size_t>(rowSize));
+        Name(at, k.rows[i].name);
+        Put(at + DynOff::FNameSlotIn8Aligned(), row);
+        if (k.rows[i].fill) k.rows[i].fill(row);
+    }
+    Sparse(t + k.mapAt, elements, static_cast<int32_t>(k.rows.size()), k.free);
+    if (k.spoil) k.spoil(t, elements);
+    return t;
+}
+static std::string Table(uintptr_t rowStruct, const TableKit& k) { return Rows(WalkDataTableRows(TableOf(rowStruct, k), k.offset, k.limit)); }
+static uintptr_t Item() { return Struct("Item", 8, 4, { Prop("IntProperty", "Price", 0, 4), Prop("FloatProperty", "Weight", 4, 4) }); }
+static Fill Priced(int price) { return [price](uintptr_t at) { Put(at, price); Put(at + 4, static_cast<float>(price) / 2); }; }
+
+static void Tables() {
+    blk("TABLE: a data table's rows");
+    const std::vector<TableRow> three = { { "Sword", Priced(10) }, { "Shield", Priced(20) }, { "Potion", Priced(30) } };
+    const auto table = [&](const char* label, const std::function<void(TableKit&)>& change) {
+        Row(std::string("table.") + label, FU, [&] { TableKit k; k.rows = three; if (change) change(k); return Table(Item(), k); });
+    };
+    table("rows", {});
+    table("page", [](TableKit& k) { k.offset = 1; k.limit = 1; });
+    table("page.past-the-end", [](TableKit& k) { k.offset = 3; });
+    table("page.none", [](TableKit& k) { k.limit = 0; });
+    table("holes", [](TableKit& k) { k.free = { 1 }; k.offset = 1; });
+    table("first-free", [](TableKit& k) { k.free = { 0 }; });
+    table("elsewhere", [](TableKit& k) { k.mapAt = 0x60; });
+    table("last-place", [](TableKit& k) { k.mapAt = 0xA0 - 0x38; });
+    // The header would end one word past the object.
+    table("past-the-object", [](TableKit& k) { k.mapAt = 0xA0 - 0x30; });
+    // The map is under a property whose size was misread, and is still found.
+    table("claimed", [](TableKit& k) { k.tableProps = { Prop("IntProperty", "Wide", 0x30, 0x40) }; });
+    // A declared map is not the one that holds the rows while there is another.
+    table("declared-map-first", [](TableKit& k) {
+        k.mapAt = 0x68; k.tableProps = { Prop("MapProperty", "Other", 0x30, 0x38) };
+        k.spoil = [](uintptr_t t, uintptr_t) { const uintptr_t e = Data(48); Name(e, "Wrong"); Put(e + 8, g_hero); Sparse(t + 0x30, e, 1); };
+    });
+    table("no-map", [](TableKit& k) { k.spoil = [](uintptr_t t, uintptr_t) { memset(B(t + 0x30), 0, 0x38); }; });
+    table("all-free", [](TableKit& k) { k.free = { 0, 1, 2 }; });
+    table("first-unnamed", [](TableKit& k) { k.spoil = [](uintptr_t, uintptr_t e) { Name(e, "None"); }; });
+    table("first-row-null", [](TableKit& k) { k.spoil = [](uintptr_t, uintptr_t e) { Put(e + 8, uintptr_t(0)); }; });
+    table("second-row-null", [](TableKit& k) { k.spoil = [](uintptr_t, uintptr_t e) { Put(e + 24 + 8, uintptr_t(0)); }; });
+    table("second-unnamed", [](TableKit& k) { k.spoil = [](uintptr_t, uintptr_t e) { Put(e + 24, kNoText); }; });
+    table("second-row-gone", [](TableKit& k) { k.spoil = [](uintptr_t, uintptr_t e) { Put(e + 24 + 8, Edge(0, 0, "gone")); }; });
+    table("second-row-half-gone", [](TableKit& k) { k.spoil = [](uintptr_t, uintptr_t e) { const uintptr_t g = Edge(0, 4, "gone"); Put(g, 99); Put(e + 24 + 8, g); }; });
+    table("elements-gone", [](TableKit& k) { k.spoil = [](uintptr_t t, uintptr_t) { Put(t + 0x30, Edge(0, 0, "gone")); }; });
+    table("negative-free", [](TableKit& k) { k.spoil = [](uintptr_t t, uintptr_t) { Put(t + 0x30 + 0x34, -1); }; });
+    table("tiny", [](TableKit& k) { k.tableSize = 0x58; });
+
+    Row("table.address-0", FU, [] { return Rows(WalkDataTableRows(0)); });
+    Row("table.other-class", FU, [] { return Rows(WalkDataTableRows(g_hero)); });
+    Row("table.fieldless", FU, [] { return Rows(WalkDataTableRows(Obj(Class("DataTable", 0xA0), "DT_Items"))); });
+    Row("table.no-struct", FU, [&] { TableKit k; k.rows = three; k.rowBytes = 8; return Table(0, k); });
+    Row("table.fieldless-struct", FU, [&] { TableKit k; k.rows = three; return Table(Struct("Bare", 8, 4, {}), k); });
+    Row("table.padded-names", F, [&] { DynOff::bCasePreservingName = true; TableKit k; k.rows = three; return Table(Item(), k); });
+
+    // One row with a field of every kind.
+    Row("table.kinds", FU, [] {
+        const uintptr_t v = Vec(), e = Color();
+        const uintptr_t s = Struct("Kinds", 0xB0, 8, {
+            Prop("IntProperty", "Num", 0, 4), Bits(Prop("BoolProperty", "Packed", 4, 1), 1, 1, 4, 4), Bits(Prop("BoolProperty", "Yes", 6, 1), 1, 0, 1, 0xFF),
+            Prop("ObjectProperty", "Who", 8, 8, g_heroClass), Prop("ClassProperty", "What", 0x10, 8, g_heroClass, g_heroClass), Prop("ObjectProperty", "Nobody", 0x18, 8, g_heroClass),
+            Prop("StructProperty", "Where", 0x20, 12, v), Prop("StrProperty", "Text", 0x30, 16), Prop("Utf8StrProperty", "Utf8", 0x40, 16), Prop("AnsiStrProperty", "Ansi", 0x50, 16),
+            Prop("TextProperty", "Caption", 0x60, 0x18), Prop("TextProperty", "NoCaption", 0x78, 0x18), Prop("EnumProperty", "Hue", 0x90, 1, Prop("ByteProperty", "Under", 0, 1), e),
+            Prop("ByteProperty", "Tint", 0x91, 1, e), Prop("ByteProperty", "Plain", 0x92, 1), Prop("NameProperty", "Tag", 0x94, 8), Prop("IntProperty", "Beyond", 0xAE, 4) });
+        TableKit k;
+        k.rows = { { "One", [](uintptr_t at) {
+            Put(at, 7); Put(at + 5, uint8_t(4)); Put(at + 6, uint8_t(1)); Put(at + 8, g_hero); Put(at + 0x10, g_heroClass); Put(at + 0x20, 1.0f); Put(at + 0x28, 3.0f);
+            Wide(at + 0x30, L"Hello"); Narrow(at + 0x40, "Eight"); Narrow(at + 0x50, "Ansi"); Text(at + 0x60, L"Caption"); Put(at + 0x90, uint8_t(1)); Put(at + 0x91, uint8_t(1));
+            Put(at + 0x92, uint8_t(9)); Name(at + 0x94, "Sword", 2); } } };
+        return Table(s, k);
+    });
+    // A row larger than a page is read whole, and one whose size makes no sense not at all.
+    Row("table.row.5000", FU, [] {
+        TableKit k; k.rows = { { "One", [](uintptr_t at) { Put(at + 200, 1); Put(at + 4992, 2); } } };
+        return Table(Struct("Wide", 5000, 4, { Prop("IntProperty", "Near", 200, 4), Prop("IntProperty", "Far", 4992, 4) }), k);
+    });
+    Row("table.row.no-size", FU, [] {
+        TableKit k; k.rowBytes = 16; k.rows = { { "One", [](uintptr_t at) { Put(at + 4, 1); } } };
+        return Table(Struct("Odd", 0, 4, { Prop("IntProperty", "Near", 4, 4) }), k);
+    });
+    Row("table.field.negative-size", FU, [] {
+        TableKit k; k.rows = { { "One", [](uintptr_t at) { Put(at + 4, 1); } } };
+        return Table(Struct("Odd", 16, 4, { Prop("OddProperty", "Strange", 0, -8), Prop("IntProperty", "Near", 4, 4) }), k);
+    });
+}
+
+// ── an owner's subsystems, which no property declares ─────────────────────────────────────────────────────────
+
+static void Subsystems() {
+    blk("SUBSYSTEM: the map an owner keeps them in");
+    struct Kit { uintptr_t owner, elements; };
+    // An owner of `kind` with a map of two subsystems and a hole at +0x40.
+    const auto build = [](const char* kind) {
+        const uintptr_t object = Class("Object", 0x28), root = Class("Subsystem", 0x30, {}, object);
+        const uintptr_t quests = Class("QuestSubsystem", 0x40, {}, root), saves = Class("SaveSubsystem", 0x40, {}, root);
+        const uintptr_t cls = Class("BP_Owner_C", 0xC0, { Prop("IntProperty", "Before", 0x30, 4), Prop("IntProperty", "After", 0xB0, 4) }, Class(kind, 0x30, {}, object));
+        const uintptr_t owner = Obj(cls, "Owner");
+        const uintptr_t e = Data(3 * 24);
+        Put(e, quests); Put(e + 8, Obj(quests, "Quests", owner));
+        Put(e + 48, saves); Put(e + 56, Obj(saves, "Saves", owner));
+        Sparse(owner + 0x40, e, 3, { 1 });
+        return Kit{ owner, e };
+    };
+    Row("subsystem", FU, [&] { return Whole(WalkInstance(build("GameInstance").owner)); });
+    Row("subsystem.guess", FU, [&] { return Whole(WalkInstance(build("GameInstance").owner, 0, 64, 2, true)); });
+    Row("subsystem.limit", FU, [&] { return Whole(WalkInstance(build("GameInstance").owner, 0, 1)); });
+    for (const char* kind : { "World", "LocalPlayer", "Engine", "Actor" })
+        Row(std::string("subsystem.") + kind, FU, [&] { return Whole(WalkInstance(build(kind).owner)); });
+    Row("subsystem.of-another", FU, [&] { const Kit k = build("GameInstance"); Put(Get(k.elements + 56) + DynOff::UOBJECT_OUTER, g_hero); return Whole(WalkInstance(k.owner)); });
+    Row("subsystem.wrong-key", FU, [&] { const Kit k = build("GameInstance"); Put(k.elements, g_heroClass); return Whole(WalkInstance(k.owner)); });
+    // Found once, and gone at the next walk.
+    Row("subsystem.emptied", FU, [&] {
+        const Kit k = build("GameInstance");
+        std::ignore = WalkInstance(k.owner);
+        memset(B(k.owner + 0x40), 0, 0x38);
+        return Whole(WalkInstance(k.owner));
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = {
     { "scalars", Scalars }, { "refs", Refs }, { "strings", Strings }, { "arrays", Arrays }, { "structs", Structs }, { "containers", Containers },
     { "delegates", Delegates }, { "optionals", Optionals },
+    { "objects", Objects }, { "gaps", Gaps }, { "previews", Previews }, { "tables", Tables }, { "subsystems", Subsystems },
 };
 
 int main(int argc, char** argv) {

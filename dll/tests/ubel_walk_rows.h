@@ -634,6 +634,48 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     entry EColor::Red=0
     entry EColor::Green=1
     entry EColor::MAX=255)~~" },
+    { "definition.AnimBlueprintGeneratedClass",
+      R"~~(object at=<Def> name='Def' class='AnimBlueprintGeneratedClass' classAt=<AnimBlueprintGeneratedClass> definition
+Where:StructProperty@0/12 typed='Vector'
+Who:ObjectProperty@10/8 typed='→ BP_Hero_C'
+Hue:EnumProperty@18/1 typed='EColor'
+Num:IntProperty@1C/4)~~" },
+    { "definition.BlueprintGeneratedClass",
+      R"~~(object at=<Def> name='Def' class='BlueprintGeneratedClass' classAt=<BlueprintGeneratedClass> definition
+Where:StructProperty@0/12 typed='Vector'
+Who:ObjectProperty@10/8 typed='→ BP_Hero_C'
+Hue:EnumProperty@18/1 typed='EColor'
+Num:IntProperty@1C/4)~~" },
+    { "definition.Class",
+      R"~~(object at=<Def> name='Def' class='Class' classAt=<Class> definition
+Where:StructProperty@0/12 typed='Vector'
+Who:ObjectProperty@10/8 typed='→ BP_Hero_C'
+Hue:EnumProperty@18/1 typed='EColor'
+Num:IntProperty@1C/4)~~" },
+    { "definition.DynamicClass",
+      R"~~(object at=<Def> name='Def' class='DynamicClass' classAt=<DynamicClass> definition
+Where:StructProperty@0/12 typed='Vector'
+Who:ObjectProperty@10/8 typed='→ BP_Hero_C'
+Hue:EnumProperty@18/1 typed='EColor'
+Num:IntProperty@1C/4)~~" },
+    { "definition.ScriptStruct",
+      R"~~(object at=<Def> name='Def' class='ScriptStruct' classAt=<ScriptStruct> definition
+Where:StructProperty@0/12 typed='Vector'
+Who:ObjectProperty@10/8 typed='→ BP_Hero_C'
+Hue:EnumProperty@18/1 typed='EColor'
+Num:IntProperty@1C/4)~~" },
+    { "definition.UserDefinedStruct",
+      R"~~(object at=<Def> name='Def' class='UserDefinedStruct' classAt=<UserDefinedStruct> definition
+Where:StructProperty@0/12 typed='Vector'
+Who:ObjectProperty@10/8 typed='→ BP_Hero_C'
+Hue:EnumProperty@18/1 typed='EColor'
+Num:IntProperty@1C/4)~~" },
+    { "definition.WidgetBlueprintGeneratedClass",
+      R"~~(object at=<Def> name='Def' class='WidgetBlueprintGeneratedClass' classAt=<WidgetBlueprintGeneratedClass> definition
+Where:StructProperty@0/12 typed='Vector'
+Who:ObjectProperty@10/8 typed='→ BP_Hero_C'
+Hue:EnumProperty@18/1 typed='EColor'
+Num:IntProperty@1C/4)~~" },
     { "delegate",
       R"~~(It:DelegateProperty@30/16 typed='Hero::OnHit' hex='07000000460000000B00000000000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>)~~" },
     { "delegate.checked",
@@ -697,6 +739,170 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     entry EColor::MAX=255)~~" },
     { "enum.not-an-enum",
       R"~~(It:EnumProperty@30/1 typed='1' hex='01' enum=1)~~" },
+    { "gap.doubles",
+      R"~~(?0x0_double:Double@0/8 typed='100' hex='0000000000005940' guessed
+?0x8_double:Double@8/8 typed='12.5' hex='0000000000002940' guessed
+?0x10_double:Double?@10/8 typed='0.1' hex='9A9999999999B93F' guessed
+?0x18_double:Double?@18/8 typed='-123456.789' hex='C976BE9F0C24FEC0' guessed
+?0x20_i32:Int32?@20/4 typed='0' hex='00000000' guessed
+?0x24_float:Float?@24/4 typed='1.84375' hex='0000EC3F' guessed
+?0x28_double:Double?@28/8 typed='1000000000' hex='0000000065CDCD41' guessed
+?0x30_float:Float@30/4 typed='-2' hex='000000C0' guessed
+?0x34_float:Float?@34/4 typed='26.0489' hex='2A64D041' guessed
+?0x38_double:Double?@38/8 typed='1000.1' hex='CDCCCCCCCC408F40' guessed)~~" },
+    { "gap.doubles.not",
+      R"~~(?0x0_i32:Int32?@0/4 typed='1' hex='01000000' guessed
+?0x4_i32:Int32?@4/4 typed='2146435072' hex='0000F07F' guessed
+?0x8_i32:Int32?@8/4 typed='1' hex='01000000' guessed
+?0xC_i32:Int32?@C/4 typed='-524288' hex='0000F8FF' guessed
+?0x10_i32:Int32?@10/4 typed='-18103648' hex='A0C2EBFE' guessed
+?0x14_i32:Int32?@14/4 typed='968116299' hex='4B48B439' guessed
+?0x18_i32:Int32?@18/4 typed='-673750438' hex='5A62D7D7' guessed
+?0x1C_i32:Int32?@1C/4 typed='1769269016' hex='18E77469' guessed)~~" },
+    { "gap.floats",
+      R"~~(?0x0_float:Float@0/4 typed='1.5' hex='0000C03F' guessed
+?0x4_float:Float@4/4 typed='-1000' hex='00007AC4' guessed
+?0x8_float:Float?@8/4 typed='1000.5' hex='00207A44' guessed
+?0xC_float:Float?@C/4 typed='0.1' hex='CDCCCC3D' guessed
+?0x10_float:Float?@10/4 typed='123457' hex='6520F147' guessed
+?0x14_float:Float?@14/4 typed='1e+06' hex='00247449' guessed
+?0x18_i32:Int32?@18/4 typed='1240736768' hex='0024F449' guessed
+?0x1C_float:Float?@1C/4 typed='0.001' hex='6F12833A' guessed
+?0x20_i32:Int32?@20/4 typed='980151802' hex='FAED6B3A' guessed
+?0x24_i32:Int32?@24/4 typed='1301220632' hex='180D8F4D' guessed)~~" },
+    { "gap.floats.not",
+      R"~~(?0x0_i32:Int32?@0/4 typed='2139095040' hex='0000807F' guessed
+?0x4_i32:Int32?@4/4 typed='2143289344' hex='0000C07F' guessed
+?0x8_i32:Int32?@8/4 typed='1' hex='01000000' guessed
+?0xC_i32:Int32?@C/4 typed='-2147483648' hex='00000080' guessed
+?0x10_i32:Int32?@10/4 typed='730643660' hex='CCBC8C2B' guessed
+?0x14_i32:Int32?@14/4 typed='1621981420' hex='EC78AD60' guessed)~~" },
+    { "gap.ints",
+      R"~~(?0x0_i32:Int32?@0/4 typed='1' hex='01000000' guessed
+?0x4_i32:Int32?@4/4 typed='-1' hex='FFFFFFFF' guessed
+?0x8_i32:Int32?@8/4 typed='10000' hex='10270000' guessed
+?0xC_i32:Int32?@C/4 typed='-10000' hex='F0D8FFFF' guessed
+?0x10_i32:Int32?@10/4 typed='1065353300' hex='5400803F' guessed
+?0x14_i32:Int32?@14/4 typed='100000' hex='A0860100' guessed
+?0x18_float:Float?@18/4 typed='0.2' hex='CDCC4C3E' guessed
+?0x1C_i32:Int32?@1C/4 typed='1036831900' hex='9CCCCC3D' guessed)~~" },
+    { "gap.none",
+      R"~~()~~" },
+    { "gap.pointer",
+      R"~~(?0x0_ptr:Pointer?@0/8 typed='<Hero>' hex='<Hero>' guessed
+?0x8_ptr:Pointer?@8/8 typed='<BP_Hero_C>' hex='<BP_Hero_C>' guessed)~~" },
+    { "gap.pointer.dead",
+      R"~~(?0x0_i32:Int32?@0/4 typed='4096' hex='00100000' guessed
+?0x4_i32:Int32?@4/4 typed='4369' hex='11110000' guessed)~~" },
+    { "gap.small",
+      R"~~(?0x0_i32:Int32?@0/4 typed='67305985' hex='01020304' guessed
+?0x4_i16:Int16?@4/2 typed='1541' hex='0506' guessed
+?0x6_byte:Byte?@6/1 typed='7' hex='07' guessed)~~" },
+    { "gap.small.1",
+      R"~~(?0x0_byte:Byte?@0/1 typed='200' hex='C8' guessed)~~" },
+    { "gap.small.2",
+      R"~~(?0x0_i16:Int16?@0/2 typed='-2' hex='FEFF' guessed)~~" },
+    { "gap.start.odd",
+      R"~~(?0x1_byte:Byte?@1/1 typed='1' hex='01' guessed
+?0x2_i16:Int16?@2/2 typed='0' hex='0000' guessed
+?0x4_i32:Int32?@4/4 typed='0' hex='00000000' guessed
+?0x8_i32:Int32?@8/4 typed='151587072' hex='00090909' guessed)~~" },
+    { "gap.tail-gone",
+      R"~~(?0x0_double:Double?@0/8 typed='0.125' hex='050000000000C03F' guessed
+?0x8_ptr:Pointer?@8/8 typed='<Hero>' hex='<Hero>' guessed
+?0x10_i32:Int32?@10/4 typed='6' hex='06000000' guessed)~~" },
+    { "gap.zeros",
+      R"~~(?0x0_padding:Padding@0/8 hex='0000000000000000' guessed)~~" },
+    { "gap.zeros.24",
+      R"~~(?0x0_padding:Padding@0/24 hex='00000000000000000000000000000000...' guessed)~~" },
+    { "gap.zeros.3",
+      R"~~(?0x0_i16:Int16?@0/2 typed='0' hex='0000' guessed
+?0x2_byte:Byte?@2/1 typed='0' hex='00' guessed)~~" },
+    { "gap.zeros.300",
+      R"~~(?0x0_padding:Padding@0/256 hex='00000000000000000000000000000000...' guessed
+?0x100_padding:Padding@100/44 hex='00000000000000000000000000000000...' guessed)~~" },
+    { "gap.zeros.4",
+      R"~~(?0x0_padding:Padding@0/4 hex='00000000' guessed)~~" },
+    { "gap.zeros.uneven",
+      R"~~(?0x0_padding:Padding@0/8 hex='0000000000000000' guessed
+?0x8_i32:Int32?@8/4 typed='327680' hex='00000500' guessed)~~" },
+    { "guess",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> outer=<Hero> outerName='Hero' outerClass='BP_Hero_C' size=96
+?0x28_i32:Int32?@28/4 typed='40' hex='28000000' guessed
+?0x2C_i32:Int32?@2C/4 typed='44' hex='2C000000' guessed
+Num:IntProperty@30/4 typed='48' hex='30000000'
+?0x34_i32:Int32?@34/4 typed='52' hex='34000000' guessed
+?0x38_i32:Int32?@38/4 typed='56' hex='38000000' guessed
+?0x3C_i32:Int32?@3C/4 typed='60' hex='3C000000' guessed
+?0x40_i32:Int32?@40/4 typed='64' hex='40000000' guessed
+?0x44_i32:Int32?@44/4 typed='68' hex='44000000' guessed
+Yes:BoolProperty@48/1 typed='true' hex='48'
+?0x49_byte:Byte?@49/1 typed='0' hex='00' guessed
+?0x4A_i16:Int16?@4A/2 typed='0' hex='0000' guessed
+?0x4C_i32:Int32?@4C/4 typed='76' hex='4C000000' guessed
+?0x50_i32:Int32?@50/4 typed='80' hex='50000000' guessed
+?0x54_i32:Int32?@54/4 typed='84' hex='54000000' guessed
+?0x58_i32:Int32?@58/4 typed='88' hex='58000000' guessed
+?0x5C_i32:Int32?@5C/4 typed='92' hex='5C000000' guessed)~~" },
+    { "guess.at-most",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> size=1048576
+?0x28_padding:Padding@28/16 hex='00000000000000000000000000000000' guessed
+Rest:IntProperty@38/4 typed='0' hex='00000000')~~" },
+    { "guess.fieldless",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> size=64
+?0x28_padding:Padding@28/24 hex='00000000000000000000000000000000...' guessed)~~" },
+    { "guess.off",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> size=96)~~" },
+    { "guess.raw",
+      R"~~(object at=<#1> name='Odd' class='Odd' classAt=<Odd> size=24
+?0x0_i32:Int32?@0/4 typed='1' hex='01000000' guessed
+?0x4_i32:Int32?@4/4 typed='5' hex='05000000' guessed
+Num:IntProperty@8/4 typed='9' hex='09000000'
+?0xC_i32:Int32?@C/4 typed='13' hex='0D000000' guessed
+?0x10_i32:Int32?@10/4 typed='17' hex='11000000' guessed
+?0x14_i32:Int32?@14/4 typed='21' hex='15000000' guessed)~~" },
+    { "guess.static-array",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> size=64
+Ints:IntProperty@28/4 typed='40' hex='28000000'
+?0x38_i32:Int32?@38/4 typed='56' hex='38000000' guessed
+?0x3C_i32:Int32?@3C/4 typed='60' hex='3C000000' guessed)~~" },
+    { "guess.too-large",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> size=1048584 gapFillSkipped
+Num:IntProperty@30/4 typed='0' hex='00000000'
+object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> size=1048584
+Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
+    { "limit.0",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000014 00000016' count=20 inner='IntProperty' elemSize=4 innerProp=<prop It> data=<#1>
+    el[0] value='0' hex='00000000')~~" },
+    { "limit.1",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000014 00000016' count=20 inner='IntProperty' elemSize=4 innerProp=<prop It> data=<#1>
+    el[0] value='0' hex='00000000')~~" },
+    { "limit.20",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000014 00000016' count=20 inner='IntProperty' elemSize=4 innerProp=<prop It> data=<#1>
+    el[0] value='0' hex='00000000'
+    el[1] value='1' hex='01000000'
+    el[2] value='2' hex='02000000'
+    el[3] value='3' hex='03000000'
+    el[4] value='4' hex='04000000'
+    el[5] value='5' hex='05000000'
+    el[6] value='6' hex='06000000'
+    el[7] value='7' hex='07000000'
+    el[8] value='8' hex='08000000'
+    ... el x20
+    el[19] value='19' hex='13000000')~~" },
+    { "limit.huge",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000014 00000016' count=20 inner='IntProperty' elemSize=4 innerProp=<prop It> data=<#1>
+    el[0] value='0' hex='00000000'
+    el[1] value='1' hex='01000000'
+    el[2] value='2' hex='02000000'
+    el[3] value='3' hex='03000000'
+    el[4] value='4' hex='04000000'
+    el[5] value='5' hex='05000000'
+    el[6] value='6' hex='06000000'
+    el[7] value='7' hex='07000000'
+    el[8] value='8' hex='08000000'
+    ... el x20
+    el[19] value='19' hex='13000000')~~" },
     { "map.bool-double",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='BoolProperty' val='DoubleProperty' keySize=1 valSize=8 mapData=<#1> valAt=8 stride=24
     pair[0] key='true' keyHex='01' value='2.500000000000000' valueHex='0000000000000440'
@@ -915,6 +1121,28 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse delegate — unreadable at +0x30, not read)')~~" },
     { "multicast.sparse.unbound",
       R"~~(It:MulticastSparseDelegateProperty@30/1 typed='(sparse, unbound)' hex='00')~~" },
+    { "object",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> outer=<Hero> outerName='Hero' outerClass='BP_Hero_C' size=64
+Old:IntProperty@30/4 typed='3' hex='03000000'
+New:IntProperty@38/4 typed='4' hex='04000000')~~" },
+    { "object.address-0",
+      R"~~(object)~~" },
+    { "object.class-gone",
+      R"~~(object at=<Thing> classAt=<gone> noHeader)~~" },
+    { "object.fieldless",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> size=64)~~" },
+    { "object.gone",
+      R"~~(object at=<gone> unreadable)~~" },
+    { "object.half-gone",
+      R"~~(object at=<gone> unreadable)~~" },
+    { "object.no-class",
+      R"~~(object at=<#1> noHeader)~~" },
+    { "object.outer-gone",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> outer=<gone> size=64)~~" },
+    { "object.stale",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> stale)~~" },
+    { "object.stale.negative",
+      R"~~(object at=<Thing> name='Thing' class='BP_Thing_C' classAt=<BP_Thing_C> stale)~~" },
     { "optional.array.blank",
       R"~~(It:OptionalProperty@30/24 typed='(set)' hex='000000000000000000000000000000000100000000000000')~~" },
     { "optional.array.gone",
@@ -1269,6 +1497,33 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(It:OptionalProperty@30/12 typed='(unset)' hex='070000004700000000000000')~~" },
     { "optional.weak.unset",
       R"~~(It:OptionalProperty@30/12 typed='(unset)' hex='070000004600000000000000')~~" },
+    { "preview.-1",
+      R"~~(It:StructProperty@30/32 typed='f:[0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]' hex='0100000002000000030000000400000005000000060000000700000008000000' structAt=<Thing+30> structClass=<Eight> struct='Eight')~~" },
+    { "preview.0",
+      R"~~(It:StructProperty@30/32 typed='f:[0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000]' hex='0100000002000000030000000400000005000000060000000700000008000000' structAt=<Thing+30> structClass=<Eight> struct='Eight')~~" },
+    { "preview.1",
+      R"~~(It:StructProperty@30/32 typed='{A=1, ...}' hex='0100000002000000030000000400000005000000060000000700000008000000' structAt=<Thing+30> structClass=<Eight> struct='Eight')~~" },
+    { "preview.6",
+      R"~~(It:StructProperty@30/32 typed='{A=1, B=2, C=3, D=4, E=5, F=6, ...}' hex='0100000002000000030000000400000005000000060000000700000008000000' structAt=<Thing+30> structClass=<Eight> struct='Eight')~~" },
+    { "preview.9",
+      R"~~(It:StructProperty@30/32 typed='{A=1, B=2, C=3, D=4, E=5, F=6, ...}' hex='0100000002000000030000000400000005000000060000000700000008000000' structAt=<Thing+30> structClass=<Eight> struct='Eight')~~" },
+    { "raw",
+      R"~~(object at=<#1> name='Vector' class='Vector' classAt=<Vector> size=12
+X:FloatProperty@0/4 typed='1' hex='0000803F'
+Y:FloatProperty@4/4 typed='2' hex='00000040'
+Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
+    { "raw.class-gone",
+      R"~~(object at=<#1> classAt=<gone> stale)~~" },
+    { "raw.nameless",
+      R"~~(object at=<#1> name='Vector' class='Vector' classAt=<Vector> size=12
+X:FloatProperty@0/4 typed='0' hex='00000000'
+Y:FloatProperty@4/4 typed='0' hex='00000000'
+Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
+    { "raw.odd-bytes",
+      R"~~(object at=<#1> name='Vector' class='Vector' classAt=<Vector> size=12
+X:FloatProperty@0/4 typed='0' hex='00000000'
+Y:FloatProperty@4/4 typed='0' hex='00000000'
+Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
     { "ref.AssetClassProperty [U]",
       R"~~(It:AssetClassProperty@30/32 typed='/Game/Map.Map' hex='07000000460000000000000000000000<#1>0E0000000E000000' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C> str='/Game/Map.Map')~~" },
     { "ref.AssetClassProperty.gone [U]",
@@ -1528,6 +1783,218 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     pair[0] keyHex='0700000046000000'
     pair[1] keyHex='0700000047000000'
     pair[2] keyHex='0000000000000000')~~" },
+    { "shown.AssetClassProperty.dying",
+      R"~~('Dying [garbage]')~~" },
+    { "shown.AssetClassProperty.loaded",
+      R"~~('Hero')~~" },
+    { "shown.AssetClassProperty.null",
+      R"~~('(none)')~~" },
+    { "shown.AssetClassProperty.path",
+      R"~~('/Game/A.A')~~" },
+    { "shown.AssetObjectProperty.dying",
+      R"~~('Dying [garbage]')~~" },
+    { "shown.AssetObjectProperty.loaded",
+      R"~~('Hero')~~" },
+    { "shown.AssetObjectProperty.null",
+      R"~~('(none)')~~" },
+    { "shown.AssetObjectProperty.path",
+      R"~~('/Game/A.A')~~" },
+    { "shown.ClassProperty.hero",
+      R"~~('Hero')~~" },
+    { "shown.ClassProperty.nameless",
+      R"~~('<None>')~~" },
+    { "shown.ClassProperty.null",
+      R"~~('null')~~" },
+    { "shown.InterfaceProperty.hero",
+      R"~~('Hero')~~" },
+    { "shown.InterfaceProperty.nameless",
+      R"~~('<None>')~~" },
+    { "shown.InterfaceProperty.null",
+      R"~~('null')~~" },
+    { "shown.LazyObjectProperty.bound",
+      R"~~('Hero')~~" },
+    { "shown.LazyObjectProperty.dying",
+      R"~~('Dying [garbage]')~~" },
+    { "shown.LazyObjectProperty.nameless",
+      R"~~('(loaded)')~~" },
+    { "shown.LazyObjectProperty.null",
+      R"~~('{00000000-00000000-00000000-00000000}')~~" },
+    { "shown.LazyObjectProperty.stale",
+      R"~~('{00000001-00000002-00000003-00000004}')~~" },
+    { "shown.LazyObjectProperty.stale [U]",
+      R"~~('{00000000-00000000-00000000-00000000}')~~" },
+    { "shown.ObjectProperty.hero",
+      R"~~('Hero')~~" },
+    { "shown.ObjectProperty.nameless",
+      R"~~('<None>')~~" },
+    { "shown.ObjectProperty.null",
+      R"~~('null')~~" },
+    { "shown.SoftClassProperty.dying",
+      R"~~('Dying [garbage]')~~" },
+    { "shown.SoftClassProperty.loaded",
+      R"~~('Hero')~~" },
+    { "shown.SoftClassProperty.null",
+      R"~~('(none)')~~" },
+    { "shown.SoftClassProperty.path",
+      R"~~('/Game/A.A')~~" },
+    { "shown.SoftObjectProperty.dying",
+      R"~~('Dying [garbage]')~~" },
+    { "shown.SoftObjectProperty.loaded",
+      R"~~('Hero')~~" },
+    { "shown.SoftObjectProperty.null",
+      R"~~('(none)')~~" },
+    { "shown.SoftObjectProperty.path",
+      R"~~('/Game/A.A')~~" },
+    { "shown.VCellProperty",
+      R"~~('(Verse)')~~" },
+    { "shown.VRestValueProperty",
+      R"~~('(Verse)')~~" },
+    { "shown.VValueProperty",
+      R"~~('(Verse)')~~" },
+    { "shown.VerseStringProperty",
+      R"~~('(Verse)')~~" },
+    { "shown.WeakObjectProperty.bound",
+      R"~~('Hero')~~" },
+    { "shown.WeakObjectProperty.dying",
+      R"~~('Dying [garbage]')~~" },
+    { "shown.WeakObjectProperty.nameless",
+      R"~~('(loaded)')~~" },
+    { "shown.WeakObjectProperty.null",
+      R"~~('null')~~" },
+    { "shown.WeakObjectProperty.stale",
+      R"~~('null (stale)')~~" },
+    { "shown.array",
+      R"~~('[3 x IntProperty]')~~" },
+    { "shown.array.empty",
+      R"~~('[0 x ?]')~~" },
+    { "shown.array.nonsense",
+      R"~~('')~~" },
+    { "shown.bool",
+      R"~~('true')~~" },
+    { "shown.bool.off",
+      R"~~('false')~~" },
+    { "shown.bool.packed",
+      R"~~('true')~~" },
+    { "shown.bool.packed.off",
+      R"~~('false')~~" },
+    { "shown.byte",
+      R"~~('200')~~" },
+    { "shown.delegate",
+      R"~~('')~~" },
+    { "shown.double",
+      R"~~('2.250000000000000')~~" },
+    { "shown.enum.1",
+      R"~~('EColor::Green')~~" },
+    { "shown.enum.2",
+      R"~~('EColor::Green')~~" },
+    { "shown.enum.3",
+      R"~~('')~~" },
+    { "shown.enum.4",
+      R"~~('EColor::Green')~~" },
+    { "shown.enum.8",
+      R"~~('EColor::Green')~~" },
+    { "shown.enum.negative",
+      R"~~('-5')~~" },
+    { "shown.enum.unknown",
+      R"~~('9')~~" },
+    { "shown.float",
+      R"~~('1.5000000000')~~" },
+    { "shown.gone.ArrayProperty.16",
+      R"~~('')~~" },
+    { "shown.gone.AssetObjectProperty.32",
+      R"~~('')~~" },
+    { "shown.gone.BoolProperty.1",
+      R"~~('')~~" },
+    { "shown.gone.EnumProperty.1",
+      R"~~('')~~" },
+    { "shown.gone.EnumProperty.8",
+      R"~~('')~~" },
+    { "shown.gone.FloatProperty.4",
+      R"~~('')~~" },
+    { "shown.gone.InterfaceProperty.16",
+      R"~~('')~~" },
+    { "shown.gone.LazyObjectProperty.24",
+      R"~~('')~~" },
+    { "shown.gone.MapProperty.80",
+      R"~~('')~~" },
+    { "shown.gone.ObjectProperty.8",
+      R"~~('')~~" },
+    { "shown.gone.SetProperty.80",
+      R"~~('')~~" },
+    { "shown.gone.SoftObjectProperty.40",
+      R"~~('')~~" },
+    { "shown.gone.StrProperty.16",
+      R"~~('')~~" },
+    { "shown.gone.StructProperty.12",
+      R"~~('{Vector}')~~" },
+    { "shown.gone.Utf8StrProperty.16",
+      R"~~('')~~" },
+    { "shown.gone.WeakObjectProperty.8",
+      R"~~('')~~" },
+    { "shown.int",
+      R"~~('-7')~~" },
+    { "shown.int.no-size",
+      R"~~('')~~" },
+    { "shown.int.wrong-size",
+      R"~~('')~~" },
+    { "shown.int16",
+      R"~~('-7')~~" },
+    { "shown.int64",
+      R"~~('-7')~~" },
+    { "shown.int8",
+      R"~~('-7')~~" },
+    { "shown.lazy.half-gone",
+      R"~~('')~~" },
+    { "shown.map",
+      R"~~('{Map: 3, Name→Property}')~~" },
+    { "shown.map.compact",
+      R"~~('{Map: 3, ?→?}')~~" },
+    { "shown.map.empty",
+      R"~~('{Map: 0, ?→?}')~~" },
+    { "shown.map.nonsense",
+      R"~~('')~~" },
+    { "shown.name",
+      R"~~('Sword_2')~~" },
+    { "shown.nested",
+      R"~~('')~~" },
+    { "shown.no-instance",
+      R"~~('')~~" },
+    { "shown.set",
+      R"~~('{Set: 3}')~~" },
+    { "shown.set.nonsense",
+      R"~~('')~~" },
+    { "shown.string",
+      R"~~('"Hello"')~~" },
+    { "shown.string.ansi",
+      R"~~('"Hello"')~~" },
+    { "shown.string.empty",
+      R"~~('(empty)')~~" },
+    { "shown.string.long",
+      R"~~('"一二三四五六七八九十一二三四五六…"')~~" },
+    { "shown.string.text-gone",
+      R"~~('')~~" },
+    { "shown.string.utf8",
+      R"~~('"Hello"')~~" },
+    { "shown.struct",
+      R"~~('f:[1.0000, 2.0000, 3.0000]')~~" },
+    { "shown.struct.big",
+      R"~~('{Vector}')~~" },
+    { "shown.struct.members",
+      R"~~('{X=1.5, Y=-20, Z=3.25}')~~" },
+    { "shown.struct.no-type",
+      R"~~('')~~" },
+    { "shown.struct.not-a-struct",
+      R"~~('{Vector}')~~" },
+    { "shown.struct.zero",
+      R"~~('{Vector}')~~" },
+    { "shown.text",
+      R"~~('(FText)')~~" },
+    { "shown.uint16",
+      R"~~('65000')~~" },
+    { "shown.uint32",
+      R"~~('4294967295')~~" },
+    { "shown.uint64",
+      R"~~('18446744073709551615')~~" },
     { "string.AnsiStrProperty",
       R"~~(It:AnsiStrProperty@30/16 typed='Plain ü' hex='<#1> 00000009' str='Plain ü')~~" },
     { "string.AnsiStrProperty.gone",
@@ -1598,6 +2065,257 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(It:StructProperty@30/12 typed='{X=1.5, Y=-2, Z=90}' hex='0000C03F000000C00000B442' structAt=<Thing+30> structClass=<Vector> struct='Vector')~~" },
     { "struct.preview.7",
       R"~~(It:StructProperty@30/12 typed='{X=1.5, Y=-2, Z=90}' hex='0000C03F000000C00000B442' structAt=<Thing+30> structClass=<Vector> struct='Vector')~~" },
+    { "subsystem",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+Before:IntProperty@30/4 typed='0' hex='00000000'
+(SubsystemCollection):MapProperty@40/80 hex='<#1> 00000003 00000001' mapCount=2 key='ClassProperty' val='ObjectProperty' keySize=8 valSize=8 mapData=<#1> valAt=8 stride=24 synthetic
+    pair[0] keyHex='<QuestSubsystem>' keyPtr=<QuestSubsystem> keyPtrName='QuestSubsystem' keyPtrClass='Class' valueHex='<Quests>' valuePtr=<Quests> valuePtrName='Quests' valuePtrClass='QuestSubsystem'
+    pair[2] keyHex='<SaveSubsystem>' keyPtr=<SaveSubsystem> keyPtrName='SaveSubsystem' keyPtrClass='Class' valueHex='<Saves>' valuePtr=<Saves> valuePtrName='Saves' valuePtrClass='SaveSubsystem'
+After:IntProperty@B0/4 typed='0' hex='00000000')~~" },
+    { "subsystem.Actor",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+Before:IntProperty@30/4 typed='0' hex='00000000'
+After:IntProperty@B0/4 typed='0' hex='00000000')~~" },
+    { "subsystem.Engine",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+Before:IntProperty@30/4 typed='0' hex='00000000'
+(SubsystemCollection):MapProperty@40/80 hex='<#1> 00000003 00000001' mapCount=2 key='ClassProperty' val='ObjectProperty' keySize=8 valSize=8 mapData=<#1> valAt=8 stride=24 synthetic
+    pair[0] keyHex='<QuestSubsystem>' keyPtr=<QuestSubsystem> keyPtrName='QuestSubsystem' keyPtrClass='Class' valueHex='<Quests>' valuePtr=<Quests> valuePtrName='Quests' valuePtrClass='QuestSubsystem'
+    pair[2] keyHex='<SaveSubsystem>' keyPtr=<SaveSubsystem> keyPtrName='SaveSubsystem' keyPtrClass='Class' valueHex='<Saves>' valuePtr=<Saves> valuePtrName='Saves' valuePtrClass='SaveSubsystem'
+After:IntProperty@B0/4 typed='0' hex='00000000')~~" },
+    { "subsystem.LocalPlayer",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+Before:IntProperty@30/4 typed='0' hex='00000000'
+(SubsystemCollection):MapProperty@40/80 hex='<#1> 00000003 00000001' mapCount=2 key='ClassProperty' val='ObjectProperty' keySize=8 valSize=8 mapData=<#1> valAt=8 stride=24 synthetic
+    pair[0] keyHex='<QuestSubsystem>' keyPtr=<QuestSubsystem> keyPtrName='QuestSubsystem' keyPtrClass='Class' valueHex='<Quests>' valuePtr=<Quests> valuePtrName='Quests' valuePtrClass='QuestSubsystem'
+    pair[2] keyHex='<SaveSubsystem>' keyPtr=<SaveSubsystem> keyPtrName='SaveSubsystem' keyPtrClass='Class' valueHex='<Saves>' valuePtr=<Saves> valuePtrName='Saves' valuePtrClass='SaveSubsystem'
+After:IntProperty@B0/4 typed='0' hex='00000000')~~" },
+    { "subsystem.World",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+Before:IntProperty@30/4 typed='0' hex='00000000'
+(SubsystemCollection):MapProperty@40/80 hex='<#1> 00000003 00000001' mapCount=2 key='ClassProperty' val='ObjectProperty' keySize=8 valSize=8 mapData=<#1> valAt=8 stride=24 synthetic
+    pair[0] keyHex='<QuestSubsystem>' keyPtr=<QuestSubsystem> keyPtrName='QuestSubsystem' keyPtrClass='Class' valueHex='<Quests>' valuePtr=<Quests> valuePtrName='Quests' valuePtrClass='QuestSubsystem'
+    pair[2] keyHex='<SaveSubsystem>' keyPtr=<SaveSubsystem> keyPtrName='SaveSubsystem' keyPtrClass='Class' valueHex='<Saves>' valuePtr=<Saves> valuePtrName='Saves' valuePtrClass='SaveSubsystem'
+After:IntProperty@B0/4 typed='0' hex='00000000')~~" },
+    { "subsystem.emptied",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+Before:IntProperty@30/4 typed='0' hex='00000000'
+After:IntProperty@B0/4 typed='0' hex='00000000')~~" },
+    { "subsystem.guess",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+?0x28_padding:Padding@28/8 hex='0000000000000000' guessed
+Before:IntProperty@30/4 typed='0' hex='00000000'
+?0x34_padding:Padding@34/12 hex='000000000000000000000000' guessed
+(SubsystemCollection):MapProperty@40/80 hex='<#1> 00000003 00000001' mapCount=2 key='ClassProperty' val='ObjectProperty' keySize=8 valSize=8 mapData=<#1> valAt=8 stride=24 synthetic
+    pair[0] keyHex='<QuestSubsystem>' keyPtr=<QuestSubsystem> keyPtrName='QuestSubsystem' keyPtrClass='Class' valueHex='<Quests>' valuePtr=<Quests> valuePtrName='Quests' valuePtrClass='QuestSubsystem'
+    pair[2] keyHex='<SaveSubsystem>' keyPtr=<SaveSubsystem> keyPtrName='SaveSubsystem' keyPtrClass='Class' valueHex='<Saves>' valuePtr=<Saves> valuePtrName='Saves' valuePtrClass='SaveSubsystem'
+?0x90_padding:Padding@90/32 hex='00000000000000000000000000000000...' guessed
+After:IntProperty@B0/4 typed='0' hex='00000000'
+?0xB4_padding:Padding@B4/12 hex='000000000000000000000000' guessed)~~" },
+    { "subsystem.limit",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+Before:IntProperty@30/4 typed='0' hex='00000000'
+(SubsystemCollection):MapProperty@40/80 hex='<#1> 00000003 00000001' mapCount=2 key='ClassProperty' val='ObjectProperty' keySize=8 valSize=8 mapData=<#1> valAt=8 stride=24 synthetic
+    pair[0] keyHex='<QuestSubsystem>' keyPtr=<QuestSubsystem> keyPtrName='QuestSubsystem' keyPtrClass='Class' valueHex='<Quests>' valuePtr=<Quests> valuePtrName='Quests' valuePtrClass='QuestSubsystem'
+After:IntProperty@B0/4 typed='0' hex='00000000')~~" },
+    { "subsystem.of-another",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+Before:IntProperty@30/4 typed='0' hex='00000000'
+After:IntProperty@B0/4 typed='0' hex='00000000')~~" },
+    { "subsystem.wrong-key",
+      R"~~(object at=<Owner> name='Owner' class='BP_Owner_C' classAt=<BP_Owner_C> size=192
+Before:IntProperty@30/4 typed='0' hex='00000000'
+After:IntProperty@B0/4 typed='0' hex='00000000')~~" },
+    { "table.address-0",
+      R"~~(table error='null address')~~" },
+    { "table.all-free",
+      R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.claimed",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.declared-map-first",
+      R"~~(table ok rows=3 mapAt=104 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.elements-gone",
+      R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.elsewhere",
+      R"~~(table ok rows=3 mapAt=96 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.field.negative-size",
+      R"~~(table ok rows=1 mapAt=48 struct=<Odd> structName='Odd' fname=8 stride=24
+  row[0] 'One' at <#2>
+Strange:OddProperty@0/-8
+Near:IntProperty@4/4 typed='1' hex='01000000')~~" },
+    { "table.fieldless",
+      R"~~(table error='DataTable class has no reflected fields')~~" },
+    { "table.fieldless-struct",
+      R"~~(table error='RowStruct has no fields (name=Bare)' struct=<Bare> structName='Bare')~~" },
+    { "table.first-free",
+      R"~~(table ok rows=2 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.first-row-null",
+      R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.first-unnamed",
+      R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.holes",
+      R"~~(table ok rows=2 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.kinds",
+      R"~~(table ok rows=1 mapAt=48 struct=<Kinds> structName='Kinds' fname=8 stride=24
+  row[0] 'One' at <#2>
+Num:IntProperty@0/4 typed='7' hex='07000000'
+Packed:BoolProperty@4/1 typed='true (bit 2, mask 0x04)' hex='04' bit=2 mask=4 byte=1
+Yes:BoolProperty@6/1 typed='true' hex='01' native
+Who:ObjectProperty@8/8 hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>
+What:ClassProperty@10/8 hex='<BP_Hero_C>' ptr=<BP_Hero_C> ptrName='BP_Hero_C' ptrClass='Class' ptrClassAt=<Class>
+Nobody:ObjectProperty@18/8 hex='0000000000000000'
+Where:StructProperty@20/12 typed='{X=1, Y=0, Z=3}' hex='0000803F0000000000004040' structAt=<#2+20> structClass=<Vector> struct='Vector'
+Text:StrProperty@30/16 hex='<#3>0600000006000000' str='Hello'
+Utf8:Utf8StrProperty@40/16 hex='<#4>0600000006000000' str='Eight'
+Ansi:AnsiStrProperty@50/16 hex='<#5>0500000005000000' str='Ansi'
+Caption:TextProperty@60/24 typed='Caption' hex='<#6>00000000000000000000000000000000' str='Caption'
+NoCaption:TextProperty@78/24 typed='(empty)' hex='000000000000000000000000000000000000000000000000'
+Hue:EnumProperty@90/1 hex='01' enum=1 enumName='EColor::Green' enumAt=<EColor>
+Tint:ByteProperty@91/1 typed='1' hex='01' enum=1 enumName='EColor::Green' enumAt=<EColor>
+Plain:ByteProperty@92/1 typed='9' hex='09'
+Tag:NameProperty@94/8 typed='Sword_1' hex='2A00000002000000'
+Beyond:IntProperty@AE/4)~~" },
+    { "table.last-place",
+      R"~~(table ok rows=3 mapAt=104 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.negative-free",
+      R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.no-map",
+      R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.no-struct",
+      R"~~(table error='RowStruct not found or null')~~" },
+    { "table.other-class",
+      R"~~(table error='not a DataTable (class=BP_Hero_C)')~~" },
+    { "table.padded-names",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=16 stride=32
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.page",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041')~~" },
+    { "table.page.none",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24)~~" },
+    { "table.page.past-the-end",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24)~~" },
+    { "table.past-the-object",
+      R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.row.5000",
+      R"~~(table ok rows=1 mapAt=48 struct=<Wide> structName='Wide' fname=8 stride=24
+  row[0] 'One' at <#2>
+Near:IntProperty@C8/4 typed='1' hex='01000000'
+Far:IntProperty@1380/4 typed='2' hex='02000000')~~" },
+    { "table.row.no-size",
+      R"~~(table ok rows=1 mapAt=48 struct=<Odd> structName='Odd' fname=8 stride=24
+  row[0] 'One' at <#2>
+Near:IntProperty@4/4 typed='1' hex='01000000')~~" },
+    { "table.rows",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.second-row-gone",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <gone>
+Price:IntProperty@0/4 typed='(row — unreadable at +0x0, not read)'
+Weight:FloatProperty@4/4 typed='(row — unreadable at +0x4, not read)'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.second-row-half-gone",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <gone>
+Price:IntProperty@0/4 typed='(row — unreadable at +0x0, not read)'
+Weight:FloatProperty@4/4 typed='(row — unreadable at +0x4, not read)'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.second-row-null",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield (null)' at 0x0
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.second-unnamed",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] '(unnamed)' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.tiny",
+      R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "text",
       R"~~(It:TextProperty@30/24 typed='Press Start' hex='<#1>' str='Press Start')~~" },
     { "text.behind-pointer",
