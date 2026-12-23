@@ -2308,7 +2308,7 @@ Cheat-Engine-style scans over reflected fields of live objects, as sessions: beg
 
 ### `begin_value_scan`
 
-Cheat Engine style "First Scan" over reflected (UPROPERTY) fields of every object, optionally also the unreflected bytes of each object. Opens a server-side session that holds the full candidate set and returns its first page. Read-only (reads game memory); slow: bounded by `deadline_ms`.
+Cheat Engine style "First Scan" over reflected (UPROPERTY) fields of every object, optionally also the unreflected bytes of each object. A struct is looked into, and an optional struct while it is set. Opens a server-side session that holds the full candidate set and returns its first page. Read-only (reads game memory); slow: bounded by `deadline_ms`.
 
 **Request**
 
