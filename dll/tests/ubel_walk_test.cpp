@@ -1146,6 +1146,7 @@ struct TableKit {
     size_t rowBytes = 0;   // 0: as large as the struct says
     int32_t tableSize = 0xA0;
     const char* structType = "ObjectProperty";
+    bool subclass = false;   // the object is of a class derived from DataTable, with a map of its own behind the table's part
 };
 static std::string Rows(const DataTableWalkResult& r) {
     Line l;
@@ -1162,7 +1163,9 @@ static uintptr_t TableOf(uintptr_t rowStruct, const TableKit& k) {
     const uintptr_t base = Class("Object", 0x28);
     std::vector<uintptr_t> props = k.tableProps;
     props.insert(props.begin(), Prop(k.structType, "RowStruct", 0x28, 8, g_heroClass));
-    const uintptr_t t = Obj(Class("DataTable", k.tableSize, props, base), "DT_Items", 0, static_cast<size_t>(k.tableSize) + 0x100);
+    uintptr_t cls = Class("DataTable", k.tableSize, props, base);
+    if (k.subclass) cls = Class("CompositeDataTable", k.tableSize + 0x40, {}, cls);
+    const uintptr_t t = Obj(cls, "DT_Items", 0, static_cast<size_t>(k.tableSize) + 0x100);
     Put(t + 0x28, rowStruct);
     const int32_t rowSize = rowStruct && k.rowBytes == 0 ? [&] { int32_t n = 0; memcpy(&n, B(rowStruct + DynOff::USTRUCT_PROPSSIZE), 4); return n; }() : static_cast<int32_t>(k.rowBytes);
     const int stride = Macht::ComputeSetElementStride(DynOff::FNameSlotIn8Aligned() + 8, 8);
@@ -1216,6 +1219,16 @@ static void Tables() {
     table("negative-free", [](TableKit& k) { k.spoil = [](uintptr_t t, uintptr_t) { Put(t + 0x30 + 0x34, -1); }; });
     table("tiny", [](TableKit& k) { k.tableSize = 0x58; });
 
+    // [DATATABLE-SUBCLASS-2026-12-23] The rows of a table made of other tables are where every table's are.
+    table("subclass", [](TableKit& k) { k.subclass = true; });
+    // What the derived class keeps behind them is not the rows, even when there are none.
+    table("subclass.its-own-map", [](TableKit& k) {
+        k.subclass = true;
+        k.spoil = [](uintptr_t t, uintptr_t) {
+            memset(B(t + 0x30), 0, 0x38);
+            const uintptr_t e = Data(48); Name(e, "Wrong"); Put(e + 8, g_hero); Sparse(t + 0xA0, e, 1);
+        };
+    });
     table("struct-as-a-class", [](TableKit& k) { k.structType = "ClassProperty"; });
     table("struct-as-a-number", [](TableKit& k) { k.structType = "Int64Property"; });
     Row("table.address-0", FU, [] { return Rows(WalkDataTableRows(0)); });

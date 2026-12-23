@@ -4324,6 +4324,19 @@ Price:IntProperty@0/4 typed='30' hex='1E000000'
 Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
     { "table.struct-as-a-number",
       R"~~(table error='RowStruct not found or null')~~" },
+    { "table.subclass",
+      R"~~(table ok rows=3 mapAt=48 struct=<Item> structName='Item' fname=8 stride=24
+  row[0] 'Sword' at <#2>
+Price:IntProperty@0/4 typed='10' hex='0A000000'
+Weight:FloatProperty@4/4 typed='5' hex='0000A040'
+  row[1] 'Shield' at <#3>
+Price:IntProperty@0/4 typed='20' hex='14000000'
+Weight:FloatProperty@4/4 typed='10' hex='00002041'
+  row[2] 'Potion' at <#4>
+Price:IntProperty@0/4 typed='30' hex='1E000000'
+Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.subclass.its-own-map",
+      R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "table.tiny",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "text",

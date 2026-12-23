@@ -9544,13 +9544,21 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
     // Verify this is a DataTable
     uintptr_t classAddr = GetClass(dataTableAddr);
     std::string className = classAddr ? GetName(classAddr) : "";
-    if (className != "DataTable") {
+    // [DATATABLE-SUBCLASS-2026-12-23] A class derived from UDataTable (UCompositeDataTable, UMirrorDataTable) keeps its
+    // rows in the part it inherits. That part is what is searched: the derived class's own maps lie behind it.
+    uintptr_t tableClass = classAddr;
+    for (int guard = 0; tableClass && guard < 64 && GetName(tableClass) != "DataTable"; ++guard) {
+        uintptr_t super = 0;
+        Macht::ReadSafe(tableClass + DynOff::USTRUCT_SUPER, super);
+        tableClass = super == tableClass ? 0 : super;
+    }
+    if (!tableClass || GetName(tableClass) != "DataTable") {
         result.error = "not a DataTable (class=" + className + ")";
         return result;
     }
 
     // Walk the DataTable's class to find RowStruct field
-    const ClassInfo& ci = WalkClassEx(classAddr);
+    const ClassInfo& ci = WalkClassEx(tableClass);
     if (ci.Fields.empty()) {
         result.error = "DataTable class has no reflected fields";
         return result;
