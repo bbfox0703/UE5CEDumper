@@ -581,6 +581,14 @@ static int LazyGuidOffset(int32_t elemSize) {
                                        DynOff::LAZYPTR_GUID, "TLazyObjectPtr");
 }
 
+// A table of functions in a module: a pointer into one whose first word points into one too. An empty string constant and
+// a function's code, which a pointer into a module may also be at, do not start like that.
+static bool IsVtable(uintptr_t p) {
+    uintptr_t first = 0;
+    return Grimoire::IsUserspacePointer(p) && Macht::LooksLikeImagePointer(p) && Macht::ReadSafe(p, first) &&
+           Grimoire::IsUserspacePointer(first) && Macht::LooksLikeImagePointer(first);
+}
+
 // ============================================================
 // TryDecodeFStringAt — read a { Data(8B), Num(4B), Max(4B) } FString header at
 // `addr`, read its buffer, and decode it as UTF-16 OR UTF-8 (element width
@@ -634,11 +642,12 @@ static std::string TryDecodeFStringAt(uintptr_t addr) {
         return "";
     }
     // [FTEXT-NEIGHBOR-GARBAGE] A buffer that starts with a pointer into a module is an object (its vtable) or a table of
-    // functions, not text. Only a wide string of three characters or fewer can look like one, and only then is Windows asked.
+    // functions, not text. A wide string of three characters can look like one ("..\u7FF6"), so there the thing pointed at
+    // must be a vtable too.
     if (got >= sizeof(uintptr_t)) {
         uintptr_t first = 0;
         std::memcpy(&first, buf.data(), sizeof(first));
-        if (Grimoire::IsUserspacePointer(first) && Macht::LooksLikeImagePointer(first)) return "";
+        if (num == 4 ? IsVtable(first) : Grimoire::IsUserspacePointer(first) && Macht::LooksLikeImagePointer(first)) return "";
     }
     std::string decoded = Utf8Helpers::DecodeFStringBuffer(buf.data(), got, num);
 
@@ -669,8 +678,10 @@ static std::string TryDecodeFStringAt(uintptr_t addr) {
 // [FTEXT-DISPLAYED-2026-12-23] What the engine DISPLAYS is the translation when there is one, and the source string
 // otherwise (FTextHistory_Base::GetDisplayString); both are in the object, so the order decides. The object is one of
 // three shapes, told apart by where a second vtable sits:
-//   * UE5 (none): the source, or a generated text's string, is inline at +0x10 to +0x20, and a translation is behind the
-//     pointer right after the source. A string table entry has neither, only a pointer to its reference data.
+//   * UE5 (none): the source, or a generated text's string, is inline at +0x10 to +0x30, and a translation is behind the
+//     pointer right after the source. Before the source is the text's id: two pointers to characters up to 5.4 (an empty
+//     one points into the module, at an empty string), two numbers from 5.5. A string table entry has neither, only a
+//     pointer to its reference data.
 //   * UE4 TTextData (+0x18, the history held by value): the translation is behind the pointer at +0x08, the source is at
 //     +0x28, and a generated text's string comes after the whole history.
 //   * UE4 TIndirectTextData (+0x08): a string table entry.
@@ -687,10 +698,7 @@ static uintptr_t PtrAt(uintptr_t addr) {
     return Macht::ReadSafe(addr, p) && Grimoire::IsUserspacePointer(p) ? p : 0;
 }
 
-static bool HoldsImagePointer(uintptr_t addr) {
-    const uintptr_t p = PtrAt(addr);
-    return p && Macht::LooksLikeImagePointer(p);
-}
+static bool HoldsVtable(uintptr_t addr) { return IsVtable(PtrAt(addr)); }
 
 // The string of the shared block at `block`, "" when it is not one.
 static std::string TextOfDisplayBlock(uintptr_t block) {
@@ -735,7 +743,7 @@ static std::string TextOfValueHistory(uintptr_t data) {
     // when nobody holds it): a date's time zone and a price's currency code come earlier in the object.
     std::string first;
     for (int off = 0x30; off <= 0x98; off += 8) {
-        if (HoldsImagePointer(data + off)) break;
+        if (HoldsVtable(data + off)) break;
         s = TryDecodeFStringAt(data + off);
         if (s.empty()) continue;
         int32_t lock[2] = {};
@@ -752,8 +760,12 @@ static std::string ReadFTextString(uintptr_t ftextAddr) {
     uintptr_t textDataPtr = 0;
     if (!Macht::ReadSafe(ftextAddr, textDataPtr) || !textDataPtr) return "";
 
-    const bool indirect = HoldsImagePointer(textDataPtr + 0x08);
-    const bool byValue  = !indirect && HoldsImagePointer(textDataPtr + 0x18);
+    // No history is smaller than this, so what is before it is this text's own, whatever it looks like: 5.6 leaves the
+    // bytes beside its revision number as they were, and those can be an old pointer.
+    constexpr int kSmallest = 0x20;
+
+    const bool indirect = HoldsVtable(textDataPtr + 0x08);
+    const bool byValue  = !indirect && HoldsVtable(textDataPtr + 0x18);
     if (indirect) {
         // 4.22 on shares the reference data; before it the entry is in the history itself, after the key.
         std::string s = TextOfTableReference(PtrAt(textDataPtr + 0x18));
@@ -764,15 +776,17 @@ static std::string ReadFTextString(uintptr_t ftextAddr) {
         std::string s = TextOfValueHistory(textDataPtr);
         if (!s.empty()) return s;
     } else {
-        for (int off = 0x10; off <= 0x28; off += 8) {
-            if (HoldsImagePointer(textDataPtr + off)) break;   // the next object
+        for (int off = 0x10; off <= 0x30; off += 8) {
+            if (off >= kSmallest && HoldsVtable(textDataPtr + off)) break;   // the next object
             std::string s = TryDecodeFStringAt(textDataPtr + off);
             if (s.empty()) continue;
             std::string translated = TextOfDisplayBlock(PtrAt(textDataPtr + off + 0x10));
             return translated.empty() ? s : translated;
         }
         for (int off = 0x10; off <= 0x18; off += 8) {
-            std::string s = TextOfTableReference(PtrAt(textDataPtr + off));
+            const uintptr_t ref = PtrAt(textDataPtr + off);
+            if (Macht::LooksLikeImagePointer(ref)) continue;   // an empty key, or an old pointer: shared data is on the heap
+            std::string s = TextOfTableReference(ref);
             if (!s.empty()) return s;
         }
     }
@@ -780,8 +794,8 @@ static std::string ReadFTextString(uintptr_t ftextAddr) {
     // Bounded, layout-agnostic scan, for the forks. It ends where the next heap object's vtable is.
     const int kScanBegin = 0x08;   // skip the vtable at +0x00
     int       scanEnd    = 0x90;
-    for (int off = byValue ? 0x20 : 0x10; off <= scanEnd; off += 8)
-        if (HoldsImagePointer(textDataPtr + off)) scanEnd = off - 8;
+    for (int off = kSmallest; off <= scanEnd; off += 8)
+        if (HoldsVtable(textDataPtr + off)) scanEnd = off - 8;
 
     // Pass 1: FString stored INLINE at FTextData+offset. Ascending order → the earliest real header wins.
     for (int off = kScanBegin; off <= scanEnd; off += 8) {

@@ -4599,7 +4599,7 @@ Hi, said to be 200 ''
     { "word.text.table",
       R"~~(5.6 'Angriff' not asked for yet 'Attack' 5.0 'Angriff' not asked for yet 'Attack' 4.27 'Angriff' 4.21 'Angriff' unloaded '' 4.18 'Attack' unloaded '')~~" },
     { "word.text.translated",
-      R"~~(5.6 'Speichern' 5.5 'Speichern' 5.0 'Speichern' 4.27 'Speichern' untranslated 'SAVE''SAVE' gone 'SAVE' no source 'Speichern')~~" },
+      R"~~(5.6 'Speichern' 5.5 'Speichern' 5.4 'Speichern' 5.0 'Speichern' no namespace 'Speichern''Speichern''Speichern''Speichern' stale 'Speichern''Speichern' 4.27 'Speichern' untranslated 'SAVE''SAVE' gone 'SAVE' no source 'Speichern')~~" },
     { "word.text.where",
       R"~~(inline: 8 10 18 20 28 30 38 40 48 50 58 60 68 70 78 80 88 90
 behind a pointer: 8:0 8:8 8:10 8:18 10:0 10:8 10:10 10:18 18:0 18:8 18:10 18:18 20:0 20:8 20:10 20:18 28:0 28:8 28:10 28:18 30:0 30:8 30:10 30:18 38:0 38:8 38:10 38:18 40:0 40:8 40:10 40:18 48:0 48:8 48:10 48:18 50:0 50:8 50:10 50:18 58:0 58:8 58:10 58:18 60:0 60:8 60:10 60:18 68:0 68:8 68:10 68:18 70:0 70:8 70:10 70:18 78:0 78:8 78:10 78:18 80:0 80:8 80:10 80:18 88:0 88:8 88:10 88:18 90:0 90:8 90:10 90:18)~~" },

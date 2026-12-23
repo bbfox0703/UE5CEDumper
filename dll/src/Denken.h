@@ -66,8 +66,10 @@ using FunctionOf = std::function<uintptr_t(uintptr_t addr)>;
 // records `[reg+disp]` accesses (high-confidence when the base is a tracked
 // this-alias), and follows up to a few direct CALL/JMP handoffs (the thunk ->
 // real C++ impl) when RCX still holds a this-alias at the transfer site.
-// With `functionOf`, every way through a function is walked, each instruction once; without it (or where it answers 0)
-// a jump inside a function cannot be told from one that leaves it, and only the straight line is walked.
+// With `functionOf`, both sides of every direct branch inside a function are walked, each instruction once a walk (a
+// function handed `this` by two calls is walked for each). A jump through a register or a table ends its way. Without
+// `functionOf`, or where it answers 0, a jump inside a function cannot be told from one that leaves it, and only the
+// straight line is walked.
 NativeAnalysisResult Analyze(uintptr_t startAddr, const MemReader& reader, const FunctionOf& functionOf = {});
 
 } // namespace Denken

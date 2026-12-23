@@ -608,9 +608,8 @@ static void ScanRegionBatch(
         // and its results list correctly stays empty for this region. Guarding the
         // two loops separately would be two chances to guard only one.
         //
-        // Latent today — the sole caller (Genau.cpp) omits `moduleBase`, so regions
-        // are main-exe exec sections (>= 3,660 B) and patterns are <= ~60 B — and
-        // live the moment AOBScanBatch is given a small module to scan.
+        // Needed for the small modules of a pass over everything loaded: a resource or
+        // stub DLL's exec section can be shorter than a pattern.
         if (pat.bytes.size() > regionSize) continue;
         if (pat.anchorOffset < 0) {
             scalarOnlyIndices.push_back(k);
