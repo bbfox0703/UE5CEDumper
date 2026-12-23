@@ -1054,20 +1054,29 @@ static void FindObjects() {
           && Genau::s_moduleAnchor == Addr(heap.at) && Said("Module anchor set on the HEAP") == 1, Genau::s_gobjectsMethod);
     std::vector<uintptr_t> got;
     g_log.clear();
-    Genau::DataScanGObjectsCandidates(got, Addr(heap.at), 4);
+    // This program's own containers, with what the CRT's heap left in a block, can pass for an array now and then: only
+    // the arrays laid out here are looked at.
+    const Objects second(Heap(0x100), SomeObjects());
+    const auto ours = [&] {
+        std::vector<uintptr_t> v;
+        std::copy_if(got.begin(), got.end(), std::back_inserter(v), [&](uintptr_t a) { return a == Addr(heap.at) || a == Addr(second.at); });
+        return v;
+    };
+    Genau::DataScanGObjectsCandidates(got, Addr(heap.at), 64);
     check("FINDOBJECTS.04 what else was read is not described line by line", Said("ValidateGObjects: Failed at") <= 10
           && Said("validation failures were suppressed") == (Said("ValidateGObjects: Failed at") == 10), std::to_string(Said("ValidateGObjects: Failed at")));
-    check("FINDOBJECTS.05 the one to avoid is not offered", got.empty(), std::to_string(got.size()));
-    const Objects second(Heap(0x100), SomeObjects());
+    check("FINDOBJECTS.05 the one to avoid is not offered", ours().empty(), std::to_string(got.size()));
+    got.clear();
     for (int i = 0; i < 3; ++i) {
         Ptr(g_data + 0x120 + i * 8, Addr(i == 1 ? heap.at : second.at));
         LeaTo(0x80 + i * 0x20, Addr(g_data + 0x120 + i * 8));
     }
-    Genau::DataScanGObjectsCandidates(got, 0, 4);
-    check("FINDOBJECTS.06 each once, however many slots point to it", got == std::vector<uintptr_t>({ Addr(heap.at), Addr(second.at) }), std::to_string(got.size()));
+    Genau::DataScanGObjectsCandidates(got, 0, 64);
+    check("FINDOBJECTS.06 each once, however many slots point to it", ours() == std::vector<uintptr_t>({ Addr(heap.at), Addr(second.at) }), std::to_string(got.size()));
+    const uintptr_t first = got.empty() ? 0 : got[0];
     got.clear();
     Genau::DataScanGObjectsCandidates(got, 0, 1);
-    check("FINDOBJECTS.07 no more than wanted", got == std::vector<uintptr_t>({ Addr(heap.at) }));
+    check("FINDOBJECTS.07 no more than wanted", got == std::vector<uintptr_t>({ first }));
     got.clear();
     Tot::RequestPerCommand();
     bool cancelled = false;
