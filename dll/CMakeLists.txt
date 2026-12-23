@@ -1115,13 +1115,16 @@ if(BUILD_DLL_TESTS)
     # as well and fails on one it holds no expected reading for: the offline port answers each shape too.
     foreach(_vr b25c_corroborated b25d_bare game_buildstring_410 game_buildstring_411 game_only
                 game_product_fixedfile_410 game_fixed405_buildstring_415 game_fixed501_buildstring_415
-                game_fixed420_buildstring_410 game_filefixed405_buildstring_415 game_fixed410_two_buildstrings)
+                game_fixed420_buildstring_410 game_filefixed405_buildstring_415 game_fixed410_two_buildstrings
+                publisher_in_copyright publisher_in_company
+                copyright_2014 copyright_no_year copyright_2012_other)
         add_library(verres_${_vr} MODULE ${CMAKE_CURRENT_SOURCE_DIR}/tests/res/${_vr}.rc)
         set_target_properties(verres_${_vr} PROPERTIES LINKER_LANGUAGE CXX)
         if(MSVC)
             target_link_options(verres_${_vr} PRIVATE /NOENTRY)
         endif()
         add_dependencies(dll_core_test verres_${_vr})
+        add_dependencies(genau_scan_test verres_${_vr})
     endforeach()
 
     # ---- ...laid out as a UE install ([VER-410-GATE] second review) --------------------------------

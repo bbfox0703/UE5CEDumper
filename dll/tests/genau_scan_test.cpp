@@ -30,6 +30,7 @@
 #endif
 #include <windows.h>
 
+#include "Aura.h"
 #include "Flamme.h"
 #include "Genau.h"
 #include "Serie.h"
@@ -640,6 +641,964 @@ static void Host() {
     Genau::s_mainLinker = was;
 }
 
+// ── the engine's names ──────────────────────────────────────────────────────────────────────────────────────────
+
+// An FNamePool: its table of blocks somewhere in it, and one block of names packed one after another.
+enum class Bits { LengthFromSix, LengthFromOne };
+struct NamePool {
+    uint8_t* at;
+    uint8_t* block = Heap(0x20000);
+    int before;   // bytes of an entry before its header: 0, or 4 where a hash comes first
+    Bits bits;
+    size_t used = 0;
+    std::map<std::string, uint32_t> index;
+    NamePool(uint8_t* where, int table = 0x10, int hash = 0, Bits b = Bits::LengthFromSix) : at(where), before(hash), bits(b) {
+        Ptr(at + table, Addr(block));
+        for (const char* n : { "None", "ByteProperty", "IntProperty", "Object", "Class", "Package" }) Name(n);
+    }
+    uint32_t Name(const std::string& n) {
+        const auto it = index.find(n);
+        if (it != index.end()) return it->second;
+        const uint32_t i = static_cast<uint32_t>(used / 2);
+        const uint16_t header = static_cast<uint16_t>(bits == Bits::LengthFromSix ? n.size() << 6 : n.size() << 1);
+        memcpy(block + used + before, &header, 2);
+        memcpy(block + used + before + 2, n.data(), n.size());
+        used = (used + before + 2 + n.size() + 1) & ~size_t{ 1 };
+        index.emplace(n, i);
+        return i;
+    }
+};
+
+// Before FNamePool: a table of chunks of pointers to entries, each entry's text at `textAt`.
+static uint8_t* NameArray(uint8_t* where, int textAt, std::initializer_list<const char*> names) {
+    uint8_t* chunk = Heap(0x100);
+    int i = 0;
+    for (const char* n : names) {
+        uint8_t* e = Heap(0x40);
+        memcpy(e + textAt, n, strlen(n) + 1);
+        Ptr(chunk + 8 * i++, Addr(e));
+    }
+    Ptr(where, Addr(chunk));
+    return chunk;
+}
+
+static void ResetNames() {
+    Genau::g_isUE4NameArray = false;
+    Genau::g_ue4NameStringOffset = 0x10;
+    Genau::g_fnameEntryHeaderOffset = Genau::g_nameChunksOffset = Genau::g_namePayloadGap = 0;
+    Genau::g_nameKeyTableCtx = 0;
+    Genau::g_validationDbgCount = Genau::g_gnamesDumpCount = 0;
+    g_log.clear();
+}
+
+static void Names() {
+    blk("NAMES - which address is a name pool, and in what shape");
+    for (int table : Serie::kBlockTableOffsets)
+        for (int hash : { 0, 4 })
+            for (Bits bits : { Bits::LengthFromSix, Bits::LengthFromOne }) {
+                uint8_t* p = Heap(0x100);
+                NamePool pool(p, table, hash, bits);
+                ResetNames();
+                Genau::g_fnameEntryHeaderOffset = 99;
+                const std::string what = "table at " + Hex(table) + ", hash " + std::to_string(hash) + ", bits " + std::to_string(static_cast<int>(bits));
+                check("NAMES.01 " + what, Genau::ValidateGNamesAny(Addr(p)) && Genau::g_fnameEntryHeaderOffset == hash && !Genau::g_isUE4NameArray,
+                      std::to_string(Genau::g_fnameEntryHeaderOffset));
+            }
+    const auto refused = [](const char* label, const std::function<void(uint8_t*, NamePool&)>& spoil) {
+        uint8_t* p = Heap(0x100);
+        NamePool pool(p);
+        spoil(p, pool);
+        ResetNames();
+        check(std::string("NAMES.02 refused: ") + label, !Genau::ValidateGNamesAny(Addr(p)) && !Genau::g_isUE4NameArray);
+    };
+    refused("no block", [](uint8_t* p, NamePool&) { Ptr(p + 0x10, 0); });
+    refused("a block nobody can read", [](uint8_t* p, NamePool&) { Ptr(p + 0x10, 0x10000); });
+    refused("a first name of another length", [](uint8_t*, NamePool& n) { n.block[0] = 0x40; });
+    refused("a first name that is not None", [](uint8_t*, NamePool& n) { n.block[2] = 'n'; });
+    check("NAMES.03 nothing at nothing", !Genau::ValidateGNamesAny(0) && !Genau::ValidateGNames(0));
+
+    // A refused pool is described: its bytes, and what each place was read as. Ten lines and eight dumps, no more.
+    uint8_t* bad = Heap(0x100);
+    NamePool wrong(bad);
+    wrong.block[2] = 'n';
+    ResetNames();
+    check("NAMES.04 what was read is in the log", !Genau::ValidateGNames(Addr(bad)) && Said("lenA=4 ") == 1 && Said("raw=[00 01 6E 6F 6E 65 00 03 ] '..none..'") == 1
+          && Said("ValidateGNames: block@") == 1 && Said("ValidateGNames: dump@") == 1 && Said("Validation failed at") == 1);
+    for (int i = 0; i < 20; ++i) (void)Genau::ValidateGNames(Addr(bad));
+    check("NAMES.05 within bounds", Said("header=0x") == 10 && Said("block@") + Said("dump@") == 8 && Said("Validation failed at") < 8,
+          std::to_string(Said("header=0x")) + " " + std::to_string(Said("block@") + Said("dump@")) + " " + std::to_string(Said("Validation failed at")));
+
+    // The older array of entries.
+    for (int textAt : { 0x10, 0x06, 0x0C, 0x08 }) {
+        uint8_t* p = Heap(0x40);
+        NameArray(p, textAt, { "None", "ByteProperty", "IntProperty" });
+        ResetNames();
+        check("NAMES.06 an array, its text at " + Hex(textAt), Genau::ValidateGNamesAny(Addr(p)) && Genau::g_isUE4NameArray && Genau::g_ue4NameStringOffset == textAt,
+              std::to_string(Genau::g_ue4NameStringOffset));
+    }
+    const auto arr = [](std::initializer_list<const char*> names, const std::function<void(uint8_t*, uint8_t*)>& spoil = nullptr) {
+        uint8_t* p = Heap(0x40);
+        uint8_t* chunk = NameArray(p, 0x10, names);
+        if (spoil) spoil(p, chunk);
+        ResetNames();
+        return Genau::ValidateGNamesAny(Addr(p));
+    };
+    check("NAMES.07 two entries are enough", arr({ "None", "ByteProperty" }));
+    check("NAMES.08 one is not", !arr({ "None" }));
+    check("NAMES.09 a first that is not None", !arr({ "none", "ByteProperty", "IntProperty" }));
+    check("NAMES.10 a second that is not text", !arr({ "None", "Byt\x01", "IntProperty" }) && !arr({ "None", "Byt\x7F", "IntProperty" }) && !arr({ "None", "\xE9t\xE9" }));
+    check("NAMES.11 a third that is not text", !arr({ "None", "ByteProperty", "\x02" }) && !arr({ "None", "ByteProperty", "Int\x7F" }));
+    check("NAMES.12 a second or third that is short", arr({ "None", "A", "B" }));
+    check("NAMES.13 no chunk, or a small number for one", !arr({ "None", "A", "B" }, [](uint8_t* p, uint8_t*) { Ptr(p, 0); }) && !arr({ "None", "A", "B" }, [](uint8_t* p, uint8_t*) { Ptr(p, 0x1000); }));
+    check("NAMES.14 no entry, or a small number for one", !arr({ "None", "A", "B" }, [](uint8_t*, uint8_t* c) { Ptr(c, 0); }) && !arr({ "None", "A", "B" }, [](uint8_t*, uint8_t* c) { Ptr(c, 0x1000); }));
+    check("NAMES.15 a second entry nobody can read", !arr({ "None", "A", "B" }, [](uint8_t*, uint8_t* c) { Ptr(c + 8, 0x20000); }));
+    check("NAMES.16 a third nobody can read says nothing", arr({ "None", "A", "B" }, [](uint8_t*, uint8_t* c) { Ptr(c + 16, 0x20000); }));
+
+    // What makes a block of bytes a block of names: two of the engine's own words.
+    uint8_t* text = Heap(0x1000);
+    const auto words = [&](const char* a, size_t at, const char* b = nullptr) {
+        std::memset(text, 0, 0x1000);
+        memcpy(text + at, a, strlen(a));
+        if (b) memcpy(text + 0x200, b, strlen(b));
+        return Genau::CorroborateFNameChunk(Addr(text));
+    };
+    check("NAMES.17 two different words", words("Property", 0x100, "Class") && words("Function", 2048 - 8, "Struct"));
+    check("NAMES.18 one is not enough, nor the same one twice, nor one past the first 2048 bytes", !words("Property", 0x100) && !words("Object", 0x100, "Object")
+          && !words("Function", 2048 - 7, "Struct"));
+    const auto none = [&](size_t at, const char* w = "None") { std::memset(text, 0, 16); memcpy(text + at, w, 4); return Genau::LooksLikeNoneEntry(Addr(text)); };
+    check("NAMES.19 None after a header of 2, 4 or 6 bytes", none(2) && none(4) && none(6) && !none(0) && !none(3) && !none(5) && !none(8));
+    for (const char* w : { "xone", "Nxne", "Noxe", "Nonx" }) check(std::string("NAMES.20 but not ") + w, !none(2, w) && !none(4, w) && !none(6, w));
+    check("NAMES.21 nor where nothing can be read", !Genau::LooksLikeNoneEntry(0x10000));
+}
+
+// Where the first copy of `text` is in this image's read-only data: the one a search from the start finds.
+static uintptr_t Literal(const char* text) {
+    const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    const IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++s) {
+        if (s->Characteristics & (IMAGE_SCN_MEM_WRITE | IMAGE_SCN_MEM_EXECUTE)) continue;
+        const uint8_t* p = base + s->VirtualAddress;
+        for (size_t o = 0; o + strlen(text) < s->Misc.VirtualSize; ++o)
+            if (!memcmp(p + o, text, strlen(text) + 1)) return Addr(p + o);
+    }
+    return 0;
+}
+static void LeaTo(size_t at, uintptr_t target, uint8_t reg = 0x0D) {
+    Put(g_code + at, { 0x48, 0x8D, reg });
+    I32(g_code + at + 3, static_cast<int32_t>(static_cast<int64_t>(target) - static_cast<int64_t>(Addr(g_code + at + 7))));
+}
+static const AobSignature& Row(const AobSignature* rows, size_t n, AobResolve kind) {
+    for (size_t i = 0; i < n; ++i)
+        if (rows[i].resolve == kind && !rows[i].adjustment) return rows[i];
+    printf("fixture: no such row\n");
+    exit(2);
+}
+#define ROW(table, kind) Row(Sig::table, std::size(Sig::table), AobResolve::kind)
+
+static void FindNames() {
+    blk("FINDNAMES - by pattern, by a word the engine names, by a pointer to the first name");
+    Wipe();
+    uint8_t* const at = g_data + 0x400;
+    NamePool pool(at);
+    const AobSignature& row = ROW(GNAMES_PATTERNS, RipBoth);
+
+    // Found by the pointer to it: nothing in the code refers to it.
+    g_log.clear();
+    check("FINDNAMES.01 the pointer alone", Genau::FindGNames(nullptr) == Addr(at) && !strcmp(Genau::s_gnamesMethod, "pointer_scan")
+          && Said("Valid pool at " + Hex(Addr(at)) + " (Blocks[0]@+0x10)") == 1, Genau::s_gnamesMethod);
+
+    // Code that names one of the engine's words has the pool's address beside it.
+    for (const char* word : { "ForwardShadingQuality_", "bInitializedSerializeFromMismatchedTag", "NameProperty" }) {
+        std::memset(g_code, 0xCC, sizeof kCode);
+        const uintptr_t literal = Literal(word);
+        LeaTo(0x200, literal, 0x15);
+        LeaTo(0x1C0, Addr(at));
+        check(std::string("FINDNAMES.02 before ") + word, literal && Genau::FindGNames(nullptr) == Addr(at) && !strcmp(Genau::s_gnamesMethod, "string_ref"), Genau::s_gnamesMethod);
+        LeaTo(0x1C0, Addr(g_data + 0x20));
+        LeaTo(0x240, Addr(at), 0x05);
+        check(std::string("FINDNAMES.03 after it, past one that is no pool: ") + word, Genau::FindGNames(nullptr) == Addr(at) && !strcmp(Genau::s_gnamesMethod, "string_ref"), Genau::s_gnamesMethod);
+        std::memset(g_code + 0x240, 0xCC, 8);
+        LeaTo(0x280, Addr(at));
+        check(std::string("FINDNAMES.04 not one far away: ") + word, Genau::FindGNames(nullptr) == Addr(at) && !strcmp(Genau::s_gnamesMethod, "pointer_scan"), Genau::s_gnamesMethod);
+    }
+
+    std::memset(g_code, 0xCC, sizeof kCode);
+    Plant(row, g_code + 0x40, Addr(at));
+    check("FINDNAMES.05 a pattern before either", Genau::FindGNames(nullptr) == Addr(at) && !strcmp(Genau::s_gnamesMethod, "aob")
+          && Genau::s_gnamesReport.winningSig == &row, Genau::s_gnamesMethod);
+    check("FINDNAMES.06 ... or the hinted one", Genau::FindGNames(row.id) == Addr(at) && Genau::s_gnamesReport.hintUsed);
+
+    // An array of the older kind, by pattern. The next scan starts from nothing.
+    Ptr(at + 0x10, 0);
+    NameArray(at, 0x06, { "None", "ByteProperty", "IntProperty" });
+    check("FINDNAMES.07 the older array", Genau::FindGNames(nullptr) == Addr(at) && Genau::g_isUE4NameArray && Genau::g_ue4NameStringOffset == 6);
+    Ptr(at, 0);
+    Genau::g_fnameEntryHeaderOffset = 4;
+    Genau::g_nameChunksOffset = Genau::g_namePayloadGap = 1;
+    Genau::g_nameKeyTableCtx = 1;
+    g_log.clear();
+    check("FINDNAMES.08 nothing: no answer, and nothing left of the last one", Genau::FindGNames(nullptr) == 0 && !strcmp(Genau::s_gnamesMethod, "not_found")
+          && !Genau::g_isUE4NameArray && Genau::g_ue4NameStringOffset == 0x10 && !Genau::g_fnameEntryHeaderOffset && !Genau::g_nameChunksOffset
+          && !Genau::g_namePayloadGap && !Genau::g_nameKeyTableCtx && Said("ERROR FindGNames: All patterns and fallbacks failed") == 1);
+
+    // A pointer to memory that only starts like a pool.
+    uint8_t* lone = Heap(0x1000);
+    Put(lone, { 0x00, 0x01, 'N', 'o', 'n', 'e' });
+    Ptr(g_data + 0x410, Addr(lone));
+    check("FINDNAMES.09 None and nothing of the engine's after it", Genau::FindGNamesByPointerScan() == 0 && Said("Corroboration failed") == 1);
+    uint8_t* odd = Heap(0x1000);
+    Put(odd + 9, { 'N', 'o', 'n', 'e' });
+    Ptr(g_data + 0x410, Addr(odd));
+    check("FINDNAMES.10 a header of another length is described", Genau::FindGNamesByPointerScan() == 0 && Said("NEAR-MISS 'None' at ptr=" + Hex(Addr(odd)) + " offset=9") == 1);
+    for (int table : { 0x18, 0x20, 0x28, 0x08, 0x00 }) {
+        std::memset(g_data, 0, sizeof g_data);
+        NamePool other(at, table);
+        const uintptr_t got = Genau::FindGNamesByPointerScan();
+        Serie::Init(got, Genau::g_fnameEntryHeaderOffset);
+        check("FINDNAMES.11 a table of blocks at " + Hex(table) + ": what is found reads names", got != 0
+              && Serie::GetString(static_cast<int32_t>(other.Name("IntProperty"))) == "IntProperty", Hex(got) + " for " + Hex(Addr(at)));
+    }
+
+    // Given up by the client.
+    Tot::RequestPerCommand();
+    check("FINDNAMES.12 cancelled: no answer, and marked so", Genau::FindGNames(nullptr) == 0 && Genau::s_gnamesReport.cancelled);
+    Genau::s_gnamesReport.cancelled = false;
+    check("FINDNAMES.13 ... by the search for a word", Genau::FindGNamesByStringRef() == 0 && Genau::s_gnamesReport.cancelled);
+    Genau::s_gnamesReport.cancelled = false;
+    check("FINDNAMES.14 ... by the search for the pointer", Genau::FindGNamesByPointerScan() == 0 && Genau::s_gnamesReport.cancelled);
+    Tot::ResetPerCommand();
+}
+
+// ── a fork whose names are encrypted ────────────────────────────────────────────────────────────────────────────
+
+static void Encrypted() {
+    blk("ENCRYPTED - a fork's pool: accepted only with its key table, and asked again by the next scan");
+    Wipe();
+    ResetNames();
+    // [header][tag][characters under a key]; the first name is None.
+    uint8_t* const at = g_data + 0x400;
+    const auto pool = [&](uint8_t key, const std::vector<std::string>& names) {   // a wide name after them ends the judging
+        uint8_t* b = Heap(0x1000);
+        size_t o = 0;
+        for (const std::string& n : names) {
+            const uint16_t header = static_cast<uint16_t>(n.size() << 6), tag = 0x77;
+            memcpy(b + o, &header, 2);
+            memcpy(b + o + 2, &tag, 2);
+            for (size_t i = 0; i < n.size(); ++i) b[o + 4 + i] = static_cast<uint8_t>(n[i]) ^ key;
+            o = (o + 4 + n.size() + 1) & ~size_t{ 1 };
+        }
+        b[o] = 1;
+        Ptr(at + 0x10, Addr(b));
+        return b;
+    };
+    const std::vector<std::string> good = { "None", "ByteProperty", "IntProperty", "Bool_2", "Object", "Class", "Package" };
+    pool(0x5C, good);
+    g_experimental = false;
+    check("ENCRYPTED.01 off by default", !Genau::ValidateGNames(Addr(at)) && Said("ObfuscatedNames") == 0);
+    g_experimental = true;
+    g_log.clear();
+    check("ENCRYPTED.02 with no key table it is refused, and why", Genau::FindGNames(nullptr) == 0 && !Genau::g_nameKeyTableCtx);
+    check("ENCRYPTED.03 ... asked of the pool itself", !Genau::ValidateGNames(Addr(at)) && Said("key table not resolved") >= 1);
+
+    // The fork's own routine: its second call goes to a function that returns the table.
+    const std::vector<uint8_t> routine = BytesOf(Sig::AOB_NAMEDECRYPT_ME1);
+    const auto call = [&](size_t from, size_t to) {
+        g_code[from] = 0xE8;
+        I32(g_code + from + 1, static_cast<int32_t>(to) - static_cast<int32_t>(from + 5));
+    };
+    const auto plant = [&](size_t o, size_t getter) {
+        memcpy(g_code + o, routine.data(), routine.size());
+        call(o + Sig::AOB_NAMEDECRYPT_ME1_CTX_CALL_OFF, getter);
+    };
+    plant(0x100, 0x400);
+    LeaTo(0x410, Addr(g_data + 0x800), 0x05);
+    const AobSignature& row = ROW(GNAMES_PATTERNS, RipBoth);
+    Plant(row, g_code + 0x600, Addr(at));
+    check("ENCRYPTED.04 the table is there now: the next scan finds the pool", Genau::FindGNames(nullptr) == Addr(at)
+          && Genau::g_nameKeyTableCtx == Addr(g_data + 0x800) && Genau::g_nameChunksOffset == 0x10 && Genau::g_namePayloadGap == 2
+          && !Genau::g_fnameEntryHeaderOffset, Hex(Genau::g_nameKeyTableCtx));
+    std::memset(g_code + 0x410, 0xCC, 8);
+    check("ENCRYPTED.05 a getter that names nothing", Genau::ResolveNameKeyTable() == 0);
+    LeaTo(0x410, Addr(g_data + 0x800), 0x0D);
+    check("ENCRYPTED.06 ... nor another register", Genau::ResolveNameKeyTable() == 0);
+    LeaTo(0x410, Addr(g_data + 0x800), 0x05);
+    check("ENCRYPTED.07 the table", Genau::ResolveNameKeyTable() == Addr(g_data + 0x800));
+    plant(0x200, 0x400);
+    check("ENCRYPTED.08 two routines: which one is not known", Genau::ResolveNameKeyTable() == 0 && Said("matched 2 time(s)") == 1);
+    std::memset(g_code + 0x200, 0xCC, routine.size());
+
+    // What is no such pool.
+    const auto refused = [&](const char* label, const std::function<void(uint8_t*)>& spoil) {
+        uint8_t* b = pool(0x5C, good);
+        spoil(b);
+        check(std::string("ENCRYPTED.09 refused: ") + label, !Genau::ValidateGNames(Addr(at)));
+    };
+    check("ENCRYPTED.10 the pool the rest is measured against", (pool(0x5C, good), Genau::ValidateGNames(Addr(at))));
+    refused("a wide first name", [](uint8_t* b) { b[0] |= 1; });
+    refused("a first name of five", [](uint8_t* b) { const uint16_t h = 5 << 6; memcpy(b, &h, 2); });
+    for (int i = 4; i < 8; ++i) refused("a letter of None that is another", [i](uint8_t* b) { b[i] ^= 1; });
+    refused("a later name that is no identifier", [](uint8_t* b) { b[14] = 0x5C ^ '-'; });
+    refused("an empty name", [](uint8_t* b) { b[8] = b[9] = 0; });
+    check("ENCRYPTED.11 five names are too few", (pool(0x5C, { "None", "ByteProperty", "IntProperty", "Bool_2", "Object" }), !Genau::ValidateGNames(Addr(at))));
+    check("ENCRYPTED.12 six are enough", (pool(0x5C, { "None", "ByteProperty", "IntProperty", "Bool_2", "Object", "Z9az09AZ_" }), Genau::ValidateGNames(Addr(at))));
+    uint8_t* b = pool(0x5C, good);
+    size_t third = 8 + 4 + 12;   // after None and ByteProperty
+    b[third] |= 1;
+    check("ENCRYPTED.13 a wide name ends the judging: two before it are too few", !Genau::ValidateGNames(Addr(at)));
+    g_experimental = false;
+    ResetNames();
+}
+
+// ── the engine's objects ────────────────────────────────────────────────────────────────────────────────────────
+
+// Names for the objects below, read through the pool the dumper itself would read them through.
+static NamePool& ObjectNames() {
+    static NamePool s_pool(Heap(0x100));
+    return s_pool;
+}
+static uint32_t NameOf(const char* n) { return ObjectNames().Name(n); }
+static void ReadNames() { Serie::Init(Addr(ObjectNames().at), 0); }
+
+static const void* const kVtable[2] = { reinterpret_cast<const void*>(&NameOf), nullptr };   // in the image, its first entry code
+
+static uint8_t* Obj(uint8_t* cls, const char* name) {
+    uint8_t* o = Heap(0x200);
+    Ptr(o, Addr(kVtable));
+    Ptr(o + Grimoire::OFF_UOBJECT_CLASS, Addr(cls));
+    I32(o + Grimoire::OFF_UOBJECT_NAME, static_cast<int32_t>(NameOf(name)));
+    return o;
+}
+static uint8_t* MetaClass() {   // the class of classes is its own
+    static uint8_t* s_class = nullptr;
+    if (!s_class) { s_class = Obj(nullptr, "Class"); Ptr(s_class + Grimoire::OFF_UOBJECT_CLASS, Addr(s_class)); }
+    return s_class;
+}
+using Fields = std::vector<std::pair<const char*, int>>;
+static uint8_t* Class(const char* name, const Fields& fields = {}, uint8_t* super = nullptr, int32_t size = 0x100) {
+    uint8_t* c = Obj(MetaClass(), name);
+    Ptr(c + DynOff::USTRUCT_SUPER, Addr(super));
+    I32(c + DynOff::USTRUCT_PROPSSIZE, size);
+    const bool f = DynOff::bUseFProperty;
+    uint8_t* link = c + (f ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN);
+    for (const auto& [n, off] : fields) {
+        uint8_t* p = Heap(0x100);
+        I32(p + (f ? DynOff::FFIELD_NAME : Grimoire::OFF_UOBJECT_NAME), static_cast<int32_t>(NameOf(n)));
+        I32(p + (f ? DynOff::FPROPERTY_OFFSET : DynOff::UPROPERTY_OFFSET), off);
+        Ptr(link, Addr(p));
+        link = p + (f ? DynOff::FFIELD_NEXT : DynOff::UFIELD_NEXT);
+    }
+    return c;
+}
+
+// The object array: one chunk, at least as many slots as the smallest game has.
+struct Objects {
+    uint8_t* at;
+    uint8_t* chunk = Heap(size_t{ 0x1000 } * 24);
+    explicit Objects(uint8_t* where, std::initializer_list<uint8_t*> objs) : at(where) {
+        uint8_t* table = Heap(0x40);
+        Ptr(table, Addr(chunk));
+        Ptr(at + 0x10, Addr(table));
+        I32(at + 0x20, 0x20000);   // most elements
+        I32(at + 0x24, 0x1000);    // elements
+        I32(at + 0x28, 2);         // most chunks
+        I32(at + 0x2C, 1);         // chunks
+        int i = 0;
+        for (uint8_t* o : objs) Set(i++, o);
+    }
+    void Set(int i, uint8_t* o) { Ptr(chunk + i * 24, Addr(o)); }
+    void Read() const { Aura::InitWithExtendedLayout(Addr(at), 24); ReadNames(); }
+};
+static std::initializer_list<uint8_t*> SomeObjects() {
+    static uint8_t* const s_some[] = { MetaClass(), Class("Object"), Class("Actor") };
+    static const std::initializer_list<uint8_t*> s_list = { s_some[0], s_some[1], s_some[2] };
+    return s_list;
+}
+
+static void FindObjects() {
+    blk("FINDOBJECTS - by pattern, or by what a slot of the data section points to; and where later pointers may be");
+    Wipe();
+    const AobSignature& row = ROW(GOBJECTS_PATTERNS, RipBoth);
+    uint8_t* const at = g_data + 0x400;
+    const Objects array(at, SomeObjects());
+    Plant(row, g_code + 0x40, Addr(at));
+    g_log.clear();
+    check("FINDOBJECTS.01 by pattern, in the exe", Genau::FindGObjects(nullptr) == Addr(at) && !strcmp(Genau::s_gobjectsMethod, "aob")
+          && Genau::s_moduleAnchor == Addr(at) && Said("Module anchor set to 'genau_scan_test.exe'") == 1, Genau::s_gobjectsMethod);
+    check("FINDOBJECTS.02 the hinted pattern", Genau::FindGObjects(row.id) == Addr(at) && Genau::s_gobjectsReport.hintUsed);
+
+    // On the heap, a slot of the data section pointing to it, and code that reads the slot.
+    Wipe();
+    const Objects heap(Heap(0x100), SomeObjects());
+    Ptr(g_data + 0x100, Addr(heap.at));
+    Put(g_code + 0x40, { 0x4C, 0x8B, 0x0D });
+    I32(g_code + 0x43, static_cast<int32_t>(static_cast<int64_t>(Addr(g_data + 0x100)) - static_cast<int64_t>(Addr(g_code + 0x47))));
+    g_log.clear();
+    check("FINDOBJECTS.03 on the heap, by the slot", Genau::FindGObjects(nullptr) == Addr(heap.at) && !strcmp(Genau::s_gobjectsMethod, "data_scan")
+          && Genau::s_moduleAnchor == Addr(heap.at) && Said("Module anchor set on the HEAP") == 1, Genau::s_gobjectsMethod);
+    std::vector<uintptr_t> got;
+    g_log.clear();
+    Genau::DataScanGObjectsCandidates(got, Addr(heap.at), 4);
+    check("FINDOBJECTS.04 what else was read is not described line by line", Said("ValidateGObjects: Failed at") <= 10
+          && Said("validation failures were suppressed") == (Said("ValidateGObjects: Failed at") == 10), std::to_string(Said("ValidateGObjects: Failed at")));
+    check("FINDOBJECTS.05 the one to avoid is not offered", got.empty(), std::to_string(got.size()));
+    const Objects second(Heap(0x100), SomeObjects());
+    for (int i = 0; i < 3; ++i) {
+        Ptr(g_data + 0x120 + i * 8, Addr(i == 1 ? heap.at : second.at));
+        LeaTo(0x80 + i * 0x20, Addr(g_data + 0x120 + i * 8));
+    }
+    Genau::DataScanGObjectsCandidates(got, 0, 4);
+    check("FINDOBJECTS.06 each once, however many slots point to it", got == std::vector<uintptr_t>({ Addr(heap.at), Addr(second.at) }), std::to_string(got.size()));
+    got.clear();
+    Genau::DataScanGObjectsCandidates(got, 0, 1);
+    check("FINDOBJECTS.07 no more than wanted", got == std::vector<uintptr_t>({ Addr(heap.at) }));
+    got.clear();
+    Tot::RequestPerCommand();
+    bool cancelled = false;
+    Genau::DataScanGObjectsCandidates(got, 0, 1, &cancelled);
+    check("FINDOBJECTS.08 cancelled", got.empty() && cancelled);
+    check("FINDOBJECTS.09 ... and the scan says so", Genau::FindGObjects(nullptr) == 0 && Genau::s_gobjectsReport.cancelled);
+    Tot::ResetPerCommand();
+
+    // The array of this scan is what later pointers are held to, not that of one before it.
+    {
+        Module engine(BesideMe(kEngineDll).wstring());
+        Wipe();
+        const Objects inEngine(engine.data + 0x100, SomeObjects());
+        Plant(row, engine.code + 0x40, Addr(inEngine.at));
+        Genau::SetModuleAnchor(Addr(at));
+        check("FINDOBJECTS.10 an array found in the exe by an earlier scan does not refuse one in a module", Genau::FindGObjects(nullptr) == Addr(inEngine.at)
+              && Genau::s_moduleAnchor == Addr(inEngine.at), Hex(Genau::s_moduleAnchor));
+        std::memset(engine.code, 0xCC, 0x200);
+        std::memset(engine.data, 0, 0x200);
+        g_log.clear();
+        check("FINDOBJECTS.11 none: nothing is held to the last one", Genau::FindGObjects(nullptr) == 0 && Genau::s_moduleAnchor == 0
+              && !strcmp(Genau::s_gobjectsMethod, "not_found") && Said("ERROR FindGObjects: All patterns and fallback scan failed") == 1, Hex(Genau::s_moduleAnchor));
+    }
+    Wipe();
+}
+
+static void Worlds() {
+    blk("WORLDS - the world pointer: by pattern, by an object that is one, by the engine's viewport");
+    Wipe();
+    uint8_t* const slot = g_data + 0x100;
+    uint8_t* const cWorld = Class("World", { { "OwningGameInstance", 0x40 } });
+    uint8_t* const world = Obj(cWorld, "Map");
+    const auto held = [&](uintptr_t v) { Ptr(slot, v); return Genau::ValidateGWorldBasic(Addr(slot)); };
+    check("WORLDS.01 an object, or nothing yet", held(Addr(world)) && held(0));
+    check("WORLDS.02 not something in the image, nor a small number, nor nothing at all", !held(Addr(g_data + 0x200)) && !held(0x1234)
+          && !Genau::ValidateGWorldBasic(0) && !Genau::ValidateGWorldBasic(0x10000));
+    uint8_t* fake = Heap(0x100);
+    check("WORLDS.03 not an object without a table of functions", !held(Addr(fake)));
+    Ptr(fake, Addr(Heap(0x40)));
+    check("WORLDS.04 nor one whose table holds no code", !held(Addr(fake)));
+    Ptr(fake, 0x20000);
+    check("WORLDS.05 nor one whose table cannot be read", !held(Addr(fake)));
+
+    const AobSignature& row = ROW(GWORLD_PATTERNS, RipBoth);
+    Ptr(slot, Addr(world));
+    Plant(row, g_code + 0x40, Addr(slot));
+    Genau::SetModuleAnchor(0);
+    check("WORLDS.06 by pattern", Genau::FindGWorld(nullptr) == Addr(slot) && !strcmp(Genau::s_gworldMethod, "aob") && Genau::s_gworldReport.winningSig == &row);
+    check("WORLDS.07 the hinted pattern", Genau::FindGWorld(row.id) == Addr(slot) && Genau::s_gworldReport.hintUsed);
+    std::memset(g_code, 0xCC, sizeof kCode);
+    // This program's own code has instructions a row of the table matches, so "nothing" is asked of a scan cut short.
+    Tot::RequestPerCommand();
+    check("WORLDS.08 none", Genau::FindGWorld(nullptr) == 0 && !strcmp(Genau::s_gworldMethod, "not_found") && Genau::s_gworldReport.cancelled);
+    Tot::ResetPerCommand();
+
+    // By the objects: a slot of the data section that holds a world, the one being played first.
+    Aura::Init(0);
+    check("WORLDS.09 no objects, no world", Genau::ExtraScanGWorld() == 0);
+    uint8_t* const stage = Obj(cWorld, "Stage");
+    uint8_t* const later = Obj(cWorld, "Later");
+    uint8_t* const cdo = Obj(cWorld, "Default__World");
+    uint8_t* const other = Obj(Class("Actor"), "Map");
+    Objects array(Heap(0x100), { MetaClass(), stage, world, later, cdo, other });
+    array.Read();
+    Wipe();
+    check("WORLDS.10 no slot holds one", Genau::ExtraScanGWorld() == 0);
+    Ptr(g_data + 0x180, Addr(cdo));
+    Ptr(g_data + 0x188, Addr(other));
+    check("WORLDS.11 the class's default and other objects are none", Genau::ExtraScanGWorld() == 0);
+    Ptr(g_data + 0x100, Addr(stage));
+    check("WORLDS.12 the only one", Genau::ExtraScanGWorld() == Addr(g_data + 0x100));
+    Ptr(g_data + 0x108, Addr(later));
+    Ptr(g_data + 0x110, Addr(world));
+    check("WORLDS.13 none has a game instance: the newest", Genau::ExtraScanGWorld() == Addr(g_data + 0x108), Hex(Genau::ExtraScanGWorld()));
+    Ptr(world + 0x40, Addr(Heap(0x40)));
+    check("WORLDS.14 the one with a game instance", Genau::ExtraScanGWorld() == Addr(g_data + 0x110));
+    Ptr(later + 0x40, 0x1234);
+    check("WORLDS.15 a small number is no game instance", Genau::ExtraScanGWorld() == Addr(g_data + 0x110));
+    Ptr(later + 0x40, Addr(Heap(0x40)));
+    check("WORLDS.16 of two, the newer", Genau::ExtraScanGWorld() == Addr(g_data + 0x108));
+    Tot::RequestPerCommand();
+    check("WORLDS.17 cancelled", Genau::ExtraScanGWorld() == 0);
+    Tot::ResetPerCommand();
+    Objects noWorlds(Heap(0x100), { MetaClass(), cdo, other });
+    noWorlds.Read();
+    check("WORLDS.18 no world among the objects", Genau::ExtraScanGWorld() == 0);
+    Wipe();
+}
+
+static void PropertyLookup() {
+    blk("PROPERTIES - a member's offset by its name, in the class or one above it");
+    ReadNames();
+    for (bool f : { true, false }) {
+        DynOff::bUseFProperty = f;
+        const std::string mode = f ? " (4.25 and later)" : " (before)";
+        uint8_t* base = Class("Base", { { "A", 0x10 }, { "Shared", 0x18 } });
+        uint8_t* sub = Class("Sub", { { "B", 0x20 }, { "C", 0x28 }, { "Shared", 0x30 } }, base);
+        const auto at = [&](uint8_t* c, const char* n) { return Genau::FindPropertyOffsetByName(Addr(c), n); };
+        check("PROPERTIES.01 its own" + mode, at(sub, "B") == 0x20 && at(sub, "C") == 0x28);
+        check("PROPERTIES.02 one above" + mode, at(sub, "A") == 0x10);
+        check("PROPERTIES.03 its own before the one above" + mode, at(sub, "Shared") == 0x30 && at(base, "Shared") == 0x18);
+        check("PROPERTIES.04 none" + mode, at(sub, "D") == -1 && at(base, "B") == -1 && Genau::FindPropertyOffsetByName(0, "A") == -1);
+        Ptr(base + DynOff::USTRUCT_SUPER, Addr(base));
+        check("PROPERTIES.05 a class above itself ends the search" + mode, at(sub, "D") == -1);
+    }
+    DynOff::bUseFProperty = true;
+
+    uint8_t* const cStruct = Class("ScriptStruct");
+    uint8_t* const guid = Obj(cStruct, "Guid");
+    Objects array(Heap(0x100), { MetaClass(), Obj(Class("Actor"), "Guid"), nullptr, Obj(cStruct, "Vector"), guid });
+    array.Read();
+    check("PROPERTIES.06 a struct by its name, not another object of that name", Genau::FindStructByName("Guid") == Addr(guid) && Genau::FindStructByName("Rotator") == 0);
+}
+
+static void Engine() {
+    blk("ENGINE - the engine object, its slot, and the world its viewport shows");
+    Wipe();
+    ReadNames();
+    uint8_t* const cViewport = Class("GameViewportClient", { { "World", 0x78 } });
+    uint8_t* const cHidden = Class("ViewportOfAGame", {}, nullptr, 0x90);   // its world is not a reflected member
+    uint8_t* const cWorld = Class("World");
+    uint8_t* const world = Obj(cWorld, "Map");
+    uint8_t* const viewport = Obj(cViewport, "Viewport");
+    Ptr(viewport + 0x78, Addr(world));
+    uint8_t* const cEngine = Class("Engine", { { "GameViewport", 0x50 } });
+    uint8_t* const cGame = Class("MyGameEngine", { { "GameInstance", 0x60 } }, cEngine);
+    uint8_t* const engine = Obj(cGame, "TheEngine");
+    uint8_t* const cdo = Obj(cGame, "Default__MyGameEngine");
+    Ptr(cdo + 0x50, Addr(viewport));
+    Genau::s_gengineSlot = 0;
+
+    Aura::Init(0);
+    check("ENGINE.01 no objects", Genau::RecoverGWorldViaEngine() == 0 && Genau::FindGameEngine().engineAddr == 0);
+    Objects array(Heap(0x100), { MetaClass(), nullptr, world, viewport, cdo, engine });
+    array.Read();
+    check("ENGINE.02 an engine with no viewport yet is not the live one", Genau::RecoverGWorldViaEngine() == 0 && Genau::FindGameEngine().engineAddr == 0);
+    Ptr(engine + 0x50, 0x1234);
+    check("ENGINE.03 a small number is no viewport", Genau::FindGameEngine().engineAddr == 0);
+    Ptr(engine + 0x50, Addr(viewport));
+    Genau::GameEngineInfo info = Genau::FindGameEngine();
+    check("ENGINE.04 the live one, by its member and not its class's name", info.engineAddr == Addr(engine) && info.classAddr == Addr(cGame)
+          && info.className == "MyGameEngine" && info.gameViewportOk && !info.gameInstanceOk, info.className);
+    Ptr(engine + 0x60, 0x1234);
+    check("ENGINE.05 a small number is no game instance", !Genau::FindGameEngine().gameInstanceOk);
+    Ptr(engine + 0x60, Addr(Heap(0x40)));
+    check("ENGINE.06 its game instance", Genau::FindGameEngine().gameInstanceOk);
+    check("ENGINE.07 the world its viewport shows", Genau::RecoverGWorldViaEngine() == Addr(viewport + 0x78));
+
+    // A viewport that does not say where its world is.
+    uint8_t* const hidden = Obj(cHidden, "Viewport");
+    Ptr(hidden + 0x40, Addr(viewport));
+    Ptr(hidden + 0x48, 0x1234);
+    Ptr(engine + 0x50, Addr(hidden));
+    check("ENGINE.08 none in it", Genau::RecoverGWorldViaEngine() == 0);
+    Ptr(hidden + 0x90, Addr(world));
+    check("ENGINE.09 one past its end is not its", Genau::RecoverGWorldViaEngine() == 0);
+    Ptr(hidden + 0x88, Addr(world));
+    check("ENGINE.10 its last member", Genau::RecoverGWorldViaEngine() == Addr(hidden + 0x88));
+    for (int32_t size : { 0, -1, 0x4001 }) {
+        I32(cHidden + DynOff::USTRUCT_PROPSSIZE, size);
+        check("ENGINE.11 a class that does not say how large it is", Genau::RecoverGWorldViaEngine() == Addr(hidden + 0x88), std::to_string(size));
+    }
+    Ptr(viewport + 0x78, 0);
+    Ptr(viewport + 0x80, Addr(world));
+    Ptr(engine + 0x50, Addr(viewport));
+    check("ENGINE.12 the member holds no world: another place in it does", Genau::RecoverGWorldViaEngine() == Addr(viewport + 0x80));
+    Ptr(viewport + 0x78, Addr(world));
+
+    // The slot: one read away, whatever the object array holds.
+    uint8_t* const slot = g_data + 0x100;
+    uint8_t* const second = Obj(cGame, "Another");
+    Ptr(second + 0x50, Addr(hidden));
+    Ptr(slot, Addr(second));
+    Genau::s_gengineSlot = Addr(slot);
+    check("ENGINE.13 the slot's engine before the first in the array", Genau::FindGameEngine().engineAddr == Addr(second)
+          && Genau::RecoverGWorldViaEngine() == Addr(hidden + 0x88));
+    for (uintptr_t v : { uintptr_t{ 0 }, uintptr_t{ 0x1234 }, Addr(world), Addr(Heap(0x100)) }) {
+        Ptr(slot, v);
+        check("ENGINE.14 a slot with no engine in it: the array", Genau::FindGameEngine().engineAddr == Addr(engine), Hex(v));
+    }
+    uint8_t* const early = Obj(cGame, "Early");
+    Ptr(slot, Addr(early));
+    check("ENGINE.15 a slot whose engine has no viewport yet: the array", Genau::FindGameEngine().engineAddr == Addr(engine));
+    Genau::s_gengineSlot = 0;
+
+    // What may be that slot.
+    const auto held = [&](uintptr_t v) { Ptr(slot, v); return Genau::ValidateGEngineSlot(Addr(slot)); };
+    check("ENGINE.16 an engine, with a viewport or not yet", held(Addr(engine)) && held(Addr(early)));
+    check("ENGINE.17 another object, nothing, a small number", !held(Addr(world)) && !held(0) && !held(0x1234) && !Genau::ValidateGEngineSlot(0) && !Genau::ValidateGEngineSlot(0x10000));
+    uint8_t* const bare = Heap(0x100);
+    Ptr(bare + Grimoire::OFF_UOBJECT_CLASS, Addr(cGame));
+    check("ENGINE.18 with no table of functions", !held(Addr(bare)));
+    Ptr(bare, Addr(kVtable));
+    check("ENGINE.19 (the control)", held(Addr(bare)));
+    Ptr(bare + Grimoire::OFF_UOBJECT_CLASS, 0);
+    check("ENGINE.20 with no class", !held(Addr(bare)));
+    Ptr(bare + Grimoire::OFF_UOBJECT_CLASS, 0x1234);
+    check("ENGINE.21 with a small number for one", !held(Addr(bare)));
+
+    // It is asked for what a class declares, so it is looked for only once that can be read.
+    const AobSignature& row = ROW(GENGINE_PATTERNS, RipDirect);
+    Plant(row, g_code + 0x40, Addr(slot));
+    Ptr(slot, Addr(engine));
+    Genau::SetModuleAnchor(0);
+    const bool was = DynOff::bOffsetsProbeRan;
+    Genau::EnginePointers out;
+    DynOff::bOffsetsProbeRan = false;
+    check("ENGINE.22 before the offsets are known", Genau::FindGEngineSlot() == 0 && !strcmp(Genau::s_gengineMethod, "deferred"));
+    check("ENGINE.23 they never were", Genau::ResolveGEngineDeferred(out) == 0 && !out.GEngine && !strcmp(out.gengineMethod, "not_found"), out.gengineMethod);
+    DynOff::bOffsetsProbeRan = true;
+    check("ENGINE.24 afterwards", Genau::ResolveGEngineDeferred(out) == Addr(slot) && out.GEngine == Addr(slot) && !strcmp(out.gengineMethod, "aob")
+          && out.gengineAob == row.pattern && Genau::s_gengineSlot == Addr(slot), out.gengineMethod);
+    std::memset(g_code, 0xCC, sizeof kCode);
+    check("ENGINE.25 once found it is kept", Genau::ResolveGEngineDeferred(out) == Addr(slot));
+    out = {};
+    check("ENGINE.26 none", Genau::ResolveGEngineDeferred(out) == 0 && !strcmp(out.gengineMethod, "not_found") && !Genau::s_gengineSlot && !out.gengineAob);
+    DynOff::bOffsetsProbeRan = was;
+    Wipe();
+}
+
+static void Sparse() {
+    blk("SPARSE - the sparse delegates' map: found once, and a scan that was cancelled is made again");
+    Wipe();
+    uint8_t* const at = g_data + 0x100;
+    const auto reset = [] { Genau::s_sparseDelegatesScanned = false; Genau::s_sparseDelegatesCache = 0; };
+    const auto map = [&](int32_t num, int32_t most, int32_t bits, uint8_t* elements) {
+        Ptr(at, Addr(elements));
+        I32(at + 8, num);
+        I32(at + 0xC, most);
+        I32(at + 0x2C, bits);
+        return Genau::ValidateSparseDelegates(Addr(at));
+    };
+    uint8_t* const el = Heap(0x60 * 40);
+    uint8_t* const o = Obj(MetaClass(), "Key");
+    check("SPARSE.01 an empty one", map(0, 0, 0x80, nullptr) && map(0, Grimoire::SANITY_MAX_CONTAINER_CAPACITY, Grimoire::SANITY_MAX_SPARSE_BITS, nullptr) && map(3, 4, 0x80, nullptr));
+    check("SPARSE.02 sizes no map has", !map(0, -1, 0x80, nullptr) && !map(0, Grimoire::SANITY_MAX_CONTAINER_CAPACITY + 1, 0x80, nullptr)
+          && !map(0, 0, -1, nullptr) && !map(0, 0, Grimoire::SANITY_MAX_SPARSE_BITS + 1, nullptr) && !map(Grimoire::SANITY_MAX_CONTAINER_NUM + 1, 4, 0x80, el));
+    check("SPARSE.03 elements with no object for a key", !map(3, 4, 0x80, el));
+    Ptr(el + 0x60 * 2, Addr(o));
+    check("SPARSE.04 one that is", map(3, 4, 0x80, el) && !map(2, 4, 0x80, el));
+    Ptr(el + 0x60 * 2, 0);
+    Ptr(el + 0x60 * 31, Addr(o));
+    check("SPARSE.05 within the first 32", map(40, 64, 0x80, el) && !map(31, 64, 0x80, el));
+    Ptr(el + 0x60 * 31, 0);
+    Ptr(el + 0x60 * 32, Addr(o));
+    check("SPARSE.06 and not after them", !map(40, 64, 0x80, el));
+    check("SPARSE.07 nowhere", !Genau::ValidateSparseDelegates(0) && !Genau::ValidateSparseDelegates(0x10000));
+
+    (void)map(0, 0, 0x80, nullptr);
+    reset();
+    Tot::RequestPerCommand();
+    check("SPARSE.08 cancelled", Genau::FindSparseDelegateStorage() == 0 && Genau::s_sparseReport.cancelled && !Genau::s_sparseDelegatesScanned);
+    Tot::ResetPerCommand();
+    const AobSignature& row = ROW(SPARSE_PATTERNS, RipDirect);
+    Plant(row, g_code + 0x40, Addr(at));
+    Genau::SetModuleAnchor(0);
+    check("SPARSE.09 the next one finds it", Genau::FindSparseDelegateStorage() == Addr(at) && !strcmp(Genau::s_sparseDelegatesMethod, "aob") && Genau::s_sparseDelegatesScanned);
+    std::memset(g_code, 0xCC, sizeof kCode);
+    check("SPARSE.10 and it is not looked for again", Genau::FindSparseDelegateStorage() == Addr(at));
+    reset();
+    check("SPARSE.11 none", Genau::FindSparseDelegateStorage() == 0 && !strcmp(Genau::s_sparseDelegatesMethod, "not_found") && Genau::s_sparseDelegatesScanned);
+    reset();
+    Wipe();
+}
+
+// ── who made the game, and with which engine ────────────────────────────────────────────────────────────────────
+
+static std::wstring Res(const char* name) { return BesideMe((L"verres_" + std::wstring(name, name + strlen(name)) + L".dll").c_str()).wstring(); }
+
+static void Version() {
+    blk("VERSION - who publishes the game, how old its engine is, and what an unknown version is taken for");
+    const auto publisher = [](const std::wstring& exe) { g_exePath = exe; const auto* p = Genau::DetectPublisherFromPE(); g_exePath.clear(); return p; };
+    g_log.clear();
+    const Genau::PublisherEntry* square = publisher(Res("publisher_in_copyright"));
+    check("VERSION.01 by the copyright, in any case", square && !strcmp(square->thumbprint, "SQUARE_ENIX") && Said("Copyright='(C) 2020 Square Enix Co., Ltd.', Company='-'") == 1);
+    check("VERSION.02 by the company", publisher(Res("publisher_in_company")) == square && Said("Company='SQUARE ENIX'") == 1);
+    check("VERSION.03 another", !publisher(Res("copyright_2014")) && Said("no thumbprint match (Copyright='Copyright 1998-2014 Epic Games, Inc. Parts of 1920, 20XX', Company='A Studio')") == 1);
+    check("VERSION.04 none given", !publisher(Res("game_only")) && Said("no thumbprint match") == 1);
+    check("VERSION.05 no such file", !publisher(L"C:\\no\\such.exe"));
+
+    const auto old = [](const char* n) { return Genau::HasPreUE4EpicCopyright(Res(n).c_str()); };
+    check("VERSION.06 the engine's copyright, its newest year 2012", old("publisher_in_company"));
+    check("VERSION.07 ... 2014, though 1998 and 1920 are there too", !old("copyright_2014"));
+    check("VERSION.08 ... with no year", !old("copyright_no_year"));
+    check("VERSION.09 somebody else's of 2012, none, no file", !old("copyright_2012_other") && !old("game_only") && !Genau::HasPreUE4EpicCopyright(L"C:\\no\\such.exe"));
+
+    // The marks of the engine before this one: any two of four.
+    struct Image {
+        std::vector<uint8_t> b = std::vector<uint8_t>(0x4000, 0);
+        Image& Text(size_t at, const char* s, bool wide = false) { for (; *s; ++s, at += wide ? 2 : 1) b[at] = static_cast<uint8_t>(*s); return *this; }
+    };
+    const auto marks = [](const Image& i, const wchar_t* exe = L"") { return Genau::CountPreUE4Markers(exe, Addr(i.b.data()), i.b.size()); };
+    check("VERSION.10 none", marks(Image()) == 0 && Genau::CountPreUE4Markers(L"", 0, 0x1000) == 0 && Genau::CountPreUE4Markers(L"", 0x10000, 0) == 0);
+    check("VERSION.11 each once", marks(Image().Text(0x10, "UnrealEngine3")) == 1 && marks(Image().Text(0x10, "SeqAct_")) == 1 && marks(Image().Text(0x10, "PhysXLoader64")) == 1
+          && marks(Image().Text(0x10, "UnrealEngine3").Text(0x100, "UnrealEngine3").Text(0x200, "UnrealEngine3", true)) == 1);
+    check("VERSION.12 in wide letters, the library's name excepted", marks(Image().Text(0x10, "UnrealEngine3", true)) == 1 && marks(Image().Text(0x10, "SeqAct_", true)) == 1
+          && marks(Image().Text(0x10, "PhysXLoader64", true)) == 0);
+    check("VERSION.13 at the very end, and not cut off by it", marks(Image().Text(0x4000 - 7, "SeqAct_")) == 1 && marks(Image().Text(0x4000 - 6, "SeqAct")) == 0);
+    const Image three = Image().Text(0x10, "UnrealEngine3").Text(0x40, "SeqAct_").Text(0x80, "PhysXLoader64");
+    check("VERSION.14 all four", marks(three) == 3 && marks(three, Res("publisher_in_company").c_str()) == 4);
+
+    const auto detect = [](const Image& i, const std::wstring& exe = L"") { return Genau::DetectVersionDetailed(exe.c_str(), Addr(i.b.data()), i.b.size()); };
+    Genau::VersionScanResult r = detect(Image().Text(0x10, "UnrealEngine3").Text(0x40, "SeqAct_"));
+    check("VERSION.15 two marks: that engine, and surely", r.version == Grimoire::PRE_UE4_SENTINEL_VERSION && r.tier == 1 && r.preUE4);
+    r = detect(Image().Text(0x10, "UnrealEngine3"));
+    check("VERSION.16 one says nothing", !r.version && !r.tier && !r.preUE4);
+    r = detect(Image().Text(0x10, "UnrealEngine3"), Res("publisher_in_company"));
+    check("VERSION.17 one and an old copyright", r.preUE4);
+    r = detect(Image().Text(0x10, "UnrealEngine3").Text(0x40, "SeqAct_").Text(0x100, "++UE4+Release-4.27"));
+    check("VERSION.18 never against this engine's own tag", r.version == 427 && r.tier == 1 && !r.preUE4, std::to_string(r.version));
+    r = detect(Image().Text(0x101, "++UE5+Release-5.4", true));
+    check("VERSION.19 the tag in wide letters", r.version == 504 && r.tier == 1);
+    r = detect(Image().Text(0x100, "++ue4+ue4_main+4.27"));
+    check("VERSION.20 a licensee's branch", r.version == 427 && r.tier == 1);
+    r = detect(Image().Text(0x100, "5.5.0").Text(0x120, "Unreal").Text(0x1000, "UE4 Release-4.27.2"));
+    check("VERSION.21 a number beside Release before one beside the engine's name", r.version == 427 && r.tier == 2, std::to_string(r.version) + " " + std::to_string(r.tier));
+    r = detect(Image().Text(0x1000, "Release-4.27.2"));
+    check("VERSION.25 a release of nobody knows what says nothing", !r.version && !r.tier);
+    g_log.clear();
+    r = detect(Image().Text(0x100, "5.5.0").Text(0x120, "Unreal"));
+    check("VERSION.22 the latter is a guess", r.version == 505 && r.tier == 3 && Said("Tier 3 (low confidence) -> 505") == 1);
+    r = Genau::DetectVersionDetailed(L"", 0, 0);
+    check("VERSION.23 no image", !r.version && !r.tier);
+
+    // What the version is taken for.
+    const auto settle = [](uint32_t v, int tier, const Genau::PublisherEntry* p) {
+        Genau::EnginePointers o;
+        o.bUserOverride = true;
+        Genau::VersionScanResult d;
+        d.version = v;
+        d.tier = tier;
+        Genau::SettleDetectedVersion(o, d, p);
+        return std::to_string(o.UEVersion) + (o.bVersionDetected ? " found" : "") + (o.bLowConfidence ? " unsure" : "") + (o.bUserOverride ? " override" : "");
+    };
+    const auto is = [&](const char* label, const std::string& got, const char* want) { check(std::string("VERSION.24 ") + label, got == want, got); };
+    is("found", settle(427, 1, nullptr), "427 found");
+    is("found beside Release", settle(427, 2, nullptr), "427 found");
+    is("a guess", settle(505, 3, nullptr), "505 found unsure");
+    is("nothing", settle(0, 0, nullptr), "504 unsure");
+    is("nothing, from a publisher known for it", settle(0, 0, square), "427 unsure");
+    is("a publisher known for wrong versions", settle(505, 1, square), "505 found unsure");
+    is("... at the oldest that is read", settle(Grimoire::MIN_SUPPORTED_UE_VERSION, 1, square), "411 found unsure");
+    is("... but not where the version is a refusal", settle(410, 1, square), "410 found");
+}
+
+// ── the whole scan ──────────────────────────────────────────────────────────────────────────────────────────────
+
+struct Game {
+    uint8_t* const objects = g_data + 0x400;
+    uint8_t* const names = g_data + 0x500;
+    uint8_t* const worldSlot = g_data + 0x600;
+    uint8_t* const sparse = g_data + 0x700;
+    const AobSignature& rObjects = ROW(GOBJECTS_PATTERNS, RipBoth);
+    const AobSignature& rNames = ROW(GNAMES_PATTERNS, RipBoth);
+    const AobSignature& rWorld = ROW(GWORLD_PATTERNS, RipBoth);
+    const AobSignature& rSparse = ROW(SPARSE_PATTERNS, RipDirect);
+    std::vector<std::pair<int, std::string>> steps;
+    Genau::EnginePointers out;
+
+    Game() {
+        Wipe();
+        const Objects array(objects, SomeObjects());
+        NamePool pool(names);
+        Ptr(worldSlot, Addr(Obj(Class("World"), "Map")));
+        I32(sparse + 0x2C, 0x80);
+        Plant(rObjects, g_code + 0x100, Addr(objects));
+        Plant(rNames, g_code + 0x200, Addr(names));
+        Plant(rWorld, g_code + 0x300, Addr(worldSlot));
+        Plant(rSparse, g_code + 0x400, Addr(sparse));
+        g_hints = {};
+        g_exePath.clear();
+        Again();
+        DynOff::bOffsetsProbeRan = false;
+    }
+    void Again() {
+        Genau::s_sparseDelegatesScanned = false;
+        Genau::s_sparseDelegatesCache = 0;
+        Genau::s_sparseReport = Genau::ScanReport{};
+        g_saved.clear();
+        g_log.clear();
+        g_timeoutSet = 0;
+        steps.clear();
+        out = {};
+    }
+    bool Run() { return Genau::FindAll(out, [this](int p, const char* what) { steps.emplace_back(p, what); }); }
+    std::string Version() const {
+        return std::to_string(out.UEVersion) + (out.bVersionDetected ? " found" : "") + (out.bLowConfidence ? " unsure" : "") + (out.bUserOverride ? " override" : "")
+             + (out.bVersionTooOld ? " too old" : "");
+    }
+};
+
+static void Everything() {
+    blk("EVERYTHING - one scan of a game: what is published, and what is kept for the next");
+    Game g;
+    g_exePath = Res("game_fixed405_buildstring_415");
+    check("EVERYTHING.01 a game with everything", g.Run() && g.out.GObjects == Addr(g.objects) && g.out.GNames == Addr(g.names) && g.out.GWorld == Addr(g.worldSlot)
+          && !g.out.SparseDelegates && !g.out.bScanCancelled && !g.out.bUObjectHeadShifted, Hex(g.out.GObjects) + " " + Hex(g.out.GNames) + " " + Hex(g.out.GWorld));
+    check("EVERYTHING.02 how each was found", !strcmp(g.out.gobjectsMethod, "aob") && !strcmp(g.out.gnamesMethod, "aob") && !strcmp(g.out.gworldMethod, "aob")
+          && !strcmp(g.out.gengineMethod, "deferred") && !strcmp(g.out.sparseDelegatesMethod, "not_found")
+          && g.out.gobjectsPatternId == g.rObjects.id && g.out.gnamesPatternId == g.rNames.id && g.out.gworldPatternId == g.rWorld.id && !g.out.sparseDelegatesPatternId);
+    check("EVERYTHING.03 where", g.out.gobjectsScanAddr == Addr(g_code + 0x100) && g.out.gnamesScanAddr == Addr(g_code + 0x200) && g.out.gworldScanAddr == Addr(g_code + 0x300));
+    check("EVERYTHING.04 for Cheat Engine", g.out.gworldAob == g.rWorld.pattern && g.out.gworldAobPos == g.rWorld.instrOffset + g.rWorld.opcodeLen
+          && g.out.gworldAobLen == g.rWorld.instrOffset + g.rWorld.totalLen && !g.out.gworldExport && !g.out.gobjectsExport && !g.out.gobjectsAdjustment && !g.out.gnamesAdjustment);
+    check("EVERYTHING.05 how many patterns were tried", g.out.gobjectsPatternsTried > 0 && g.out.gobjectsPatternsHit > 0 && g.out.gnamesPatternsTried > 0
+          && g.out.gnamesPatternsHit > 0 && g.out.gworldPatternsTried > 0 && g.out.gworldPatternsHit > 0);
+    check("EVERYTHING.06 the version, from the exe", g.Version() == "415 found", g.Version());
+    check("EVERYTHING.07 kept under this build of the game, with its exe's name", g_saved.size() == 1 && g_saved[0].hash == g.out.peHash && g_saved[0].hash.size() == 16
+          && g_saved[0].game == "verres_game_fixed405_buildstring_415.dll" && g_saved[0].ptrs.GObjects == g.out.GObjects, g_saved.empty() ? "none" : g_saved[0].game);
+    check("EVERYTHING.08 the progress only goes forward", g.steps.size() >= 5 && g.steps.front().first == 1
+          && std::is_sorted(g.steps.begin(), g.steps.end(), [](const auto& a, const auto& b) { return a.first < b.first; }));
+    check("EVERYTHING.09 no one need watch it", Genau::FindAll(g.out, nullptr));
+
+    // What an earlier launch left.
+    g.Again();
+    g_exePath.clear();
+    g_hints.ueVersion = 505;
+    g_hints.hasVersionHint = g_hints.versionDetected = true;
+    g_hints.versionDetectRev = Genau::kVersionDetectLogicRev;
+    g_hints.gobjectsPatternId = g.rObjects.id;
+    g_hints.gnamesPatternId = g.rNames.id;
+    g_hints.gworldPatternId = g.rWorld.id;
+    g_hints.invokeTimeoutMs = 9000;
+    g_hints.hasInvokeTimeoutOverride = true;
+    check("EVERYTHING.10 the version it found", g.Run() && g.Version() == "505 found" && Said("skipped DetectVersion") == 1, g.Version());
+    check("EVERYTHING.11 its patterns first", Said("Hint HIT") == 3 && g.out.gobjectsPatternsTried == 1 && g.out.gnamesPatternsTried == 1 && g.out.gworldPatternsTried == 1);
+    check("EVERYTHING.12 the game's own invoke timeout", g_timeoutSet == 9000);
+    check("EVERYTHING.13 a version with sparse delegates looks for them", g.out.SparseDelegates == Addr(g.sparse) && !strcmp(g.out.sparseDelegatesMethod, "aob")
+          && g.out.sparseDelegatesPatternId == g.rSparse.id && g.out.sparseDelegatesScanAddr == Addr(g_code + 0x400));
+    g.Again();
+    g_hints.lowConfidence = true;
+    g_hints.versionDetected = false;
+    g_hints.hasInvokeTimeoutOverride = false;
+    check("EVERYTHING.14 and how sure it was", g.Run() && g.Version() == "505 unsure" && g_timeoutSet == 0, g.Version());
+    g.Again();
+    g_hints.lowConfidence = false;
+    g_hints.versionDetected = true;
+    g_exePath = Res("publisher_in_copyright");
+    check("EVERYTHING.15 a publisher known for wrong versions", g.Run() && g.Version() == "505 found unsure" && !strcmp(g.out.publisherThumbprint, "SQUARE_ENIX"), g.Version());
+    g.Again();
+    g_exePath = Res("game_fixed405_buildstring_415");
+    g_hints.versionDetectRev = Genau::kVersionDetectLogicRev - 1;
+    check("EVERYTHING.16 a version found by older rules is looked for again", g.Run() && g.Version() == "415 found" && Said("re-detecting once") == 1, g.Version());
+    g.Again();
+    g_hints.hasUserOverride = true;
+    g_hints.userOverrideVersion = 427;
+    g_hints.versionDetectRev = Genau::kVersionDetectLogicRev;
+    check("EVERYTHING.17 the user's own word before either", g.Run() && g.Version() == "427 found override", g.Version());
+
+    // A version that is not read is not scanned.
+    g.Again();
+    g_hints = {};
+    g_exePath = Res("b25c_corroborated");
+    check("EVERYTHING.18 too old: nothing is looked for, nothing kept", g.Run() && g.Version() == "410 found too old" && !g.out.GObjects && g_saved.empty()
+          && Said("is older than the minimum supported") == 1 && g.steps.size() == 1, g.Version());
+    g.Again();
+    g_hints.hasVersionHint = g_hints.versionDetected = true;
+    g_hints.versionDetectRev = Genau::kVersionDetectLogicRev;
+    g_hints.ueVersion = Grimoire::PRE_UE4_SENTINEL_VERSION;
+    check("EVERYTHING.19 the engine before this one", g.Run() && g.out.bVersionTooOld && Said("PRE-UE4 engine") == 1 && g_saved.empty(), g.Version());
+    g.Again();
+    g_hints.hasUserOverride = true;
+    g_hints.userOverrideVersion = 410;
+    check("EVERYTHING.20 unless the user says so", g.Run() && !g.out.bVersionTooOld && g.out.GObjects, g.Version());
+
+    // What the names say about the version.
+    const auto with = [&](uint32_t v) { g.Again(); g_hints = {}; g_hints.hasUserOverride = true; g_hints.userOverrideVersion = v; g_exePath.clear(); };
+    std::memset(g.names, 0, 0x40);
+    NameArray(g.names, 0x10, { "None", "ByteProperty", "IntProperty" });
+    with(505);
+    check("EVERYTHING.21 the older kind of names: an engine before 4.23", g.Run() && g.out.bUE4NameArray && g.out.UEVersion == 422 && g.out.ue4StringOffset == 0x10, g.Version());
+    with(419);
+    check("EVERYTHING.22 one that already says so stands", g.Run() && g.out.UEVersion == 419, g.Version());
+    std::memset(g.names, 0, 0x40);
+    { NamePool hashed(g.names, 0x10, 4); }
+    with(500);
+    check("EVERYTHING.23 names with a hash before them: 4.26", g.Run() && g.out.fnameEntryHeaderOffset == 4 && g.out.UEVersion == 426, g.Version());
+    with(425);
+    check("EVERYTHING.24 and here too", g.Run() && g.out.UEVersion == 425, g.Version());
+
+    // Given up by the client.
+    with(505);
+    Tot::RequestPerCommand();
+    check("EVERYTHING.25 cancelled: nothing is kept", g.Run() && g.out.bScanCancelled && g_saved.empty() && Said("NOT writing the hint cache") == 1);
+    Tot::ResetPerCommand();
+    check("EVERYTHING.26 (the sparse delegates' scan was, too)", Genau::s_sparseReport.cancelled);
+    g_saved.clear();
+    g_hints.userOverrideVersion = 419;
+    check("EVERYTHING.27 a later scan that does not look for those is complete", g.Run() && !g.out.bScanCancelled && g_saved.size() == 1);
+    with(505);
+    check("EVERYTHING.28 (they are found)", g.Run() && g.out.SparseDelegates && g.out.sparseDelegatesPatternId);
+    g.out = {};
+    g_hints.userOverrideVersion = 419;
+    check("EVERYTHING.29 and nothing is said of them where they are not looked for", g.Run() && !g.out.SparseDelegates && !g.out.sparseDelegatesPatternId && !g.out.sparseDelegatesScanAddr);
+
+    // Nothing of the game's to be found (this program's own data holds a name pool of the test's and slots a world row of
+    // the table matches); and an object array whose objects are laid out as no engine lays them out.
+    Aura::Init(0);
+    std::memset(g_code, 0xCC, sizeof kCode);
+    std::memset(g_data, 0, sizeof g_data);
+    with(505);
+    check("EVERYTHING.30 nothing", g.Run() && !g.out.GObjects && g.out.GNames != Addr(g.names) && g.out.GWorld != Addr(g.worldSlot)
+          && !g.out.bUObjectHeadShifted && !strcmp(g.out.gobjectsMethod, "not_found") && g_saved.size() == 1, Hex(g.out.GObjects));
+    Objects odd(g.objects, {});
+    for (int i = 0; i < 4; ++i) {
+        uint8_t* o = Heap(0x40);
+        Ptr(o + 0x18, Addr(o));
+        odd.Set(i, o);
+    }
+    Plant(g.rObjects, g_code + 0x100, Addr(g.objects));
+    with(505);
+    check("EVERYTHING.31 found and refused is not the same as not found", g.Run() && !g.out.GObjects && g.out.bUObjectHeadShifted && Said("GObjects REFUSED, not missing") == 1, Hex(g.out.GObjects));
+    g_hints = {};
+    g_exePath.clear();
+    Wipe();
+}
+
+// The world's instruction names a slot whose value is the pointer: what Cheat Engine would compute is another address.
+static void Published() {
+    blk("PUBLISHED - what Cheat Engine is given for the world pointer, and what is kept from it");
+    Game g;
+    g_hints.hasUserOverride = true;
+    g_hints.userOverrideVersion = 419;
+    uint8_t* const cell = g_data + 0x680;
+    std::memset(g_code + 0x300, 0xCC, 0x100);
+    Ptr(cell, Addr(g.worldSlot));
+    Plant(g.rWorld, g_code + 0x300, Addr(cell));
+    check("PUBLISHED.01 one read further on: the address is right, the pattern is kept back", g.Run() && g.out.GWorld == Addr(g.worldSlot) && !g.out.gworldAob
+          && !g.out.gworldAobPos && Said("[GWorld] " + std::string(g.rWorld.id) + " resolved") == 1, Hex(g.out.GWorld));
+    {
+        Module engine(BesideMe(kEngineDll).wstring());
+        std::memset(g_code, 0xCC, sizeof kCode);
+        uint8_t* const objects = reinterpret_cast<uint8_t*>(::GetProcAddress(engine.h, Sig::EXPORT_GOBJECTARRAY));
+        uint8_t* const world = reinterpret_cast<uint8_t*>(::GetProcAddress(engine.h, Sig::EXPORT_GWORLD));
+        const Objects array(objects, SomeObjects());
+        NamePool pool(engine.data);
+        Ptr(world, Addr(Obj(Class("World"), "Map")));
+        g.Again();
+        check("PUBLISHED.02 a modular build, by its exported names", g.Run() && g.out.GObjects == Addr(objects) && g.out.GWorld == Addr(world) && g.out.GNames == Addr(engine.data)
+              && !strcmp(g.out.gobjectsMethod, "symbol") && !strcmp(g.out.gworldMethod, "symbol") && !strcmp(g.out.gnamesMethod, "symbol_call_follow"),
+              Hex(g.out.GObjects) + " " + Hex(g.out.GWorld) + " " + Hex(g.out.GNames));
+        check("PUBLISHED.03 whose names are what Cheat Engine is given", g.out.gobjectsExport && !strcmp(g.out.gobjectsExport, Sig::EXPORT_GOBJECTARRAY)
+              && g.out.gworldExport && !strcmp(g.out.gworldExport, Sig::EXPORT_GWORLD) && !g.out.gworldAob && Said("withholding") == 0);
+    }
+    g_hints = {};
+    Wipe();
+}
+
 int main(int argc, char** argv) {
     printf("genau_scan_test\n\n");
 #ifdef __SANITIZE_ADDRESS__
@@ -660,7 +1619,9 @@ int main(int argc, char** argv) {
     struct Block { const char* name; void (*run)(); };
     static const Block kBlocks[] = {
         { "rows", Rows }, { "order", Order }, { "hints", Hints }, { "cap", Cap }, { "throttle", Throttle }, { "modules", Modules },
-        { "exports", Exports }, { "reports", Reports }, { "host", Host },
+        { "exports", Exports }, { "reports", Reports }, { "host", Host }, { "names", Names }, { "findnames", FindNames },
+        { "encrypted", Encrypted }, { "findobjects", FindObjects }, { "worlds", Worlds }, { "properties", PropertyLookup },
+        { "engine", Engine }, { "sparse", Sparse }, { "version", Version }, { "everything", Everything }, { "published", Published },
     };
     const std::string want = argc > 1 ? argv[1] : "";
     for (const Block& b : kBlocks)

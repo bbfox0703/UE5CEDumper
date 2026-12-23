@@ -276,6 +276,12 @@ _RC_EXPECT = {
     "game_fixed420_buildstring_410": ("build string", "ProductVersion", 410, 420),
     "game_filefixed405_buildstring_415": ("build string", "ProductVersion", 415, 405),
     "game_fixed410_two_buildstrings": ("fixed", "ProductVersion", 410, None),
+    # genau_scan_test's: who publishes the game, and how old the engine's copyright is. None names an engine version.
+    "publisher_in_copyright": ("unrecognised", None, None, None),
+    "publisher_in_company": ("unrecognised", None, None, None),
+    "copyright_2014": ("unrecognised", None, None, None),
+    "copyright_no_year": ("unrecognised", None, None, None),
+    "copyright_2012_other": ("unrecognised", None, None, None),
 }
 _RC_FIXED = re.compile(r"(FILEVERSION|PRODUCTVERSION)[ \t]+(\d+),(\d+),(\d+),(\d+)")
 _RC_VALUE = re.compile(r'VALUE "(ProductVersion|FileVersion)", "([^"\\]*)"')
