@@ -1181,6 +1181,28 @@ int main() {
         PutF(cmc, kWalk, 600.0f);
     }
 
+    {   blk("CLEAN - a reset that works warns of nothing, and an answer is filled whole");
+        { std::lock_guard<std::mutex> lk(g_logMu); g_warns.clear(); }
+        check("setup: held", SetMultiplier(W, 2.0) == 1 && SetGravityDirection(1, 0, 0) == 1);
+        reset(W); resetDir();
+        size_t warned;
+        { std::lock_guard<std::mutex> lk(g_logMu); warned = g_warns.size(); }
+        check("CLEAN ⭐: put back, with no warning that it was not", GetF(cmc, kWalk) == 600.0f && dirIs(cmc, 0, 0, -1) && warned == 0,
+              num(static_cast<double>(warned)));
+        g_cachedGWorld = 0;
+        Snapshot s;
+        s.hasCmc = true; s.cmcAddr = 7; s.knobs[W].resolved = true; s.gravDir.resolved = true;
+        check("CLEAN: a snapshot keeps nothing of what the caller had in it", GetSnapshot(s) == MR_ERR_NOT_INIT && !s.hasCmc && s.cmcAddr == 0
+              && !s.knobs[W].resolved && !s.gravDir.resolved);
+        GravDirInfo d;
+        d.resolved = true; d.ownerAddr = 7;
+        check("CLEAN: nor does the direction", GetGravityDirection(d) == MR_ERR_NOT_INIT && !d.resolved && d.ownerAddr == 0);
+        KnobInfo k;
+        k.resolved = true; k.ownerAddr = 7;
+        check("CLEAN: nor a knob", GetKnob(W, k) == MR_ERR_NOT_INIT && !k.resolved && k.ownerAddr == 0);
+        g_cachedGWorld = reinterpret_cast<uintptr_t>(&gworldSlot);
+    }
+
     StopWorker();
     printf("\n%d checks, %d failure(s)\n", g_pass + g_fail, g_fail);
     return g_fail == 0 ? 0 : 1;
