@@ -39,6 +39,8 @@ import build_dll as bd  # noqa: E402
 HEADER = r"""#pragma once
 #include <cstdio>
 #include <cstdlib>
+#include <share.h>
+#include <thread>
 namespace mut {
 #pragma warning(push)
 #pragma warning(disable : 4996)
@@ -48,7 +50,9 @@ inline char g_seen[%d];
 inline void Hit(int id) {
     if (!g_hits || g_seen[id]) return;
     g_seen[id] = 1;
-    if (FILE* f = std::fopen(g_hits, "ab")) { std::fwrite(&id, sizeof id, 1, f); std::fclose(f); }
+    FILE* f = nullptr;   // one writer at a time: an append is a seek and a write, and two threads' would overlap
+    for (int n = 0; n < 10000 && (f = _fsopen(g_hits, "ab", _SH_DENYWR)) == nullptr; ++n) std::this_thread::yield();
+    if (f) { std::fwrite(&id, sizeof id, 1, f); std::fclose(f); }
 }
 #pragma warning(pop)
 inline bool C(int id, bool v) { Hit(id); return g_sel == id ? true : g_sel == id + 1 ? false : v; }
