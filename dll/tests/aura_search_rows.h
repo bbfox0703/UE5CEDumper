@@ -809,6 +809,73 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "broken.set.no-data",
       R"~~(found 0 in 5 objects of 1 classes)~~" },
+    { "classes.list",
+      R"~~(9 of 9 in 42:
+      23 BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) 3 fields, 1280 bytes
+      12 BP_Bag_C : ActorComponent (//Game/Hero/BP_Bag_C) 1 fields, 144 bytes
+      9 W_Bar_C : UserWidget (//Game/Hero/W_Bar_C) 1 fields, 144 bytes
+      5 Actor : Object (//Script/Engine/Actor) 1 fields, 512 bytes
+      0 Actor : Object (//Game/Hero/Actor) 0 fields, 64 bytes
+      0 ActorComponent : Object (//Script/Engine/ActorComponent) 0 fields, 128 bytes
+      0 Object :  (//Script/Engine/Object) 0 fields, 40 bytes
+      0 UserWidget : Object (//Script/UMG/UserWidget) 0 fields, 128 bytes
+      0 W_Bar_C : Object (//Game/Hero/W_Bar_C) 0 fields, 144 bytes
+  the game's: 5 of 5 in 42:
+      23 BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) 3 fields, 1280 bytes
+      12 BP_Bag_C : ActorComponent (//Game/Hero/BP_Bag_C) 1 fields, 144 bytes
+      9 W_Bar_C : UserWidget (//Game/Hero/W_Bar_C) 1 fields, 144 bytes
+      0 Actor : Object (//Game/Hero/Actor) 0 fields, 64 bytes
+      0 W_Bar_C : Object (//Game/Hero/W_Bar_C) 0 fields, 144 bytes
+  at most 9: 9 of 9 in 42:
+      23 BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) 3 fields, 1280 bytes
+      12 BP_Bag_C : ActorComponent (//Game/Hero/BP_Bag_C) 1 fields, 144 bytes
+      9 W_Bar_C : UserWidget (//Game/Hero/W_Bar_C) 1 fields, 144 bytes
+      5 Actor : Object (//Script/Engine/Actor) 1 fields, 512 bytes
+      0 Actor : Object (//Game/Hero/Actor) 0 fields, 64 bytes
+      0 ActorComponent : Object (//Script/Engine/ActorComponent) 0 fields, 128 bytes
+      0 Object :  (//Script/Engine/Object) 0 fields, 40 bytes
+      0 UserWidget : Object (//Script/UMG/UserWidget) 0 fields, 128 bytes
+      0 W_Bar_C : Object (//Game/Hero/W_Bar_C) 0 fields, 144 bytes
+  at most 8: 8 of 9 in 42, more:
+      23 BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) 3 fields, 1280 bytes
+      12 BP_Bag_C : ActorComponent (//Game/Hero/BP_Bag_C) 1 fields, 144 bytes
+      9 W_Bar_C : UserWidget (//Game/Hero/W_Bar_C) 1 fields, 144 bytes
+      5 Actor : Object (//Script/Engine/Actor) 1 fields, 512 bytes
+      0 Actor : Object (//Game/Hero/Actor) 0 fields, 64 bytes
+      0 ActorComponent : Object (//Script/Engine/ActorComponent) 0 fields, 128 bytes
+      0 Object :  (//Script/Engine/Object) 0 fields, 40 bytes
+      0 UserWidget : Object (//Script/UMG/UserWidget) 0 fields, 128 bytes
+  at most 2: 2 of 9 in 42, more:
+      5 Actor : Object (//Script/Engine/Actor) 1 fields, 512 bytes
+      0 Object :  (//Script/Engine/Object) 0 fields, 40 bytes
+  at most 0: 0 of 9 in 42, more:
+  gone: 0 of 0 in 42:)~~" },
+    { "classes.noise",
+      R"~~(
+    W_Bar_C: kept
+    Actor: kept
+    UserWidget: noise, engine package
+    BP_Boss_C: kept
+    BP_Bag_C: kept
+    Nothing: kept
+    S_Stat: kept
+    ActorComponent: noise, engine package
+    Object: noise, engine package
+  no namesake:
+    Actor: noise, engine package
+    W_Bar_C: kept
+  nor the other:
+    W_Bar_C: noise, engine base class
+    Actor: noise, engine package
+  none asked:
+  gone:
+    Actor: kept)~~" },
+    { "classes.walked",
+      R"~~( Object=0 Actor=1 UserWidget=0 ActorComponent=0 BP_Boss_C=3 W_Bar_C=1 BP_Bag_C=1 BP_Bag_C=1 S_Stat=0 Default__Class=0 Boss=0 nobody=0 Classless=0 nobody=0;; gone:)~~" },
+    { "classes.worth",
+      R"~~( FloatProperty=3 DoubleProperty=3 ArrayProperty=3 IntProperty=2 Int8Property=2 Int16Property=2 Int32Property=2 Int64Property=2 UInt16Property=2 UInt32Property=2 UInt64Property=2 StructProperty=2 ObjectProperty=2 ClassProperty=2 WeakObjectProperty=2 LazyObjectProperty=2 SoftObjectProperty=2 SoftClassProperty=2 InterfaceProperty=2 AssetObjectProperty=2 AssetClassProperty=2 MapProperty=2 SetProperty=2 EnumProperty=1 BoolProperty=1 StrProperty=1 TextProperty=1 NameProperty=1 ByteProperty=1 OddProperty=1
+  below: ''=0 'Object'=0 'Character'=20 'MyPawn'=20 'PlayerController'=15 'AIController'=15 'Controller'=15 'PlayerState'=15 'GameState'=15 'GameStateBase'=15 'GameMode'=15 'GameInstance'=10 'Actor'=10 'INFO_ACTOR'=10 'ActorComponent'=8 'SceneComponent'=8 'UserWidget'=5 'Widget'=5 'AnimInstance'=5 'PrimaryDataAsset'=5 'CharacterMovementComponent'=20
+  sizes: -1=5 -1f=1 0=5 0f=1 1=6 1f=2 256=6 256f=2 257=8 257f=4 1024=8 1024f=4 1025=10 1025f=6 bare=0)~~" },
     { "containers.array",
       R"~~(
     a byte before (21/21, 1 with containers): nowhere
@@ -1220,6 +1287,307 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(found 2 in 5 objects of 1 classes
     Flagged#20 BP_Flags_C.Bag[1].First:BoolProperty@0 = true at=<#1+C> mask=1
     Flagged#20 BP_Flags_C.Bag[1].Sixth:BoolProperty@0 = true at=<#1+C> mask=32)~~" },
+    { "functions.events",
+      R"~~(1 from 1/1 functions of 21
+      /BP_Boss_C/ExecuteUbergraph_BP_Boss (ExecuteUbergraph_BP_Boss) of BP_Boss_C: instance x5 in ReceiveBeginPlay, ReceiveHit, ReceiveTick
+    10 ReceiveBeginPlay
+    50 ReceiveHit
+    90 ReceiveTick
+  nobody's: 00
+  whole to the last byte: 4)~~" },
+    { "functions.form.at-end",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 12 bytes
+      X:IntProperty instance x1)~~" },
+    { "functions.form.at-start",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 18 bytes)~~" },
+    { "functions.form.both",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: local x2, 1 written
+  Y: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x2
+  touched: bytecode 38 bytes
+      X:IntProperty instance x2, 1 written
+      Y:FloatProperty instance x2)~~" },
+    { "functions.form.context",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1
+  Y: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1
+  touched: bytecode 32 bytes
+      X:IntProperty instance x1
+      Y:FloatProperty instance x1)~~" },
+    { "functions.form.cut-off",
+      R"~~(X: 0 from 1/1 functions of 21
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 11 bytes)~~" },
+    { "functions.form.default",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 13 bytes
+      X:IntProperty default x1)~~" },
+    { "functions.form.frame",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1, 1 written
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 13 bytes
+      X:IntProperty frame x1, 1 written)~~" },
+    { "functions.form.instance",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 13 bytes
+      X:IntProperty instance x1)~~" },
+    { "functions.form.let",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1, 1 written
+  Y: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1
+  touched: bytecode 27 bytes
+      X:IntProperty instance x1, 1 written
+      Y:FloatProperty instance x1)~~" },
+    { "functions.form.let-bool",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1, 1 written
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 11 bytes
+      X:IntProperty instance x1, 1 written)~~" },
+    { "functions.form.let-bool-member",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 19 bytes
+      X:IntProperty struct x1)~~" },
+    { "functions.form.let-delegate",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1, 1 written
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 11 bytes
+      X:IntProperty default x1, 1 written)~~" },
+    { "functions.form.let-late",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1, 1 written
+  Y: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  touched: bytecode 21 bytes
+      X:IntProperty local x1, 1 written)~~" },
+    { "functions.form.let-multicast",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: local x1, 1 written
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 11 bytes
+      X:IntProperty local x1, 1 written)~~" },
+    { "functions.form.let-no-property",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 19 bytes
+      X:IntProperty instance x1)~~" },
+    { "functions.form.let-object",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1, 1 written
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 11 bytes
+      X:IntProperty local x1, 1 written)~~" },
+    { "functions.form.let-other",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1
+  Y: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x1, 1 written
+  touched: bytecode 27 bytes
+      Y:FloatProperty instance x1, 1 written
+      X:IntProperty instance x1)~~" },
+    { "functions.form.let-weak",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1, 1 written
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 11 bytes
+      X:IntProperty sparse x1, 1 written)~~" },
+    { "functions.form.local",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: local x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 13 bytes
+      X:IntProperty local x1)~~" },
+    { "functions.form.local-then-instance",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: local x3, 1 written
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 29 bytes
+      X:IntProperty instance x3, 1 written)~~" },
+    { "functions.form.member",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 13 bytes
+      X:IntProperty struct x1)~~" },
+    { "functions.form.named-only",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  Y: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  touched: bytecode 19 bytes
+      Y:FloatProperty struct x1)~~" },
+    { "functions.form.no-operation",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 13 bytes)~~" },
+    { "functions.form.out",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 13 bytes
+      X:IntProperty local x1)~~" },
+    { "functions.form.sparse",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: ref x1
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 13 bytes
+      X:IntProperty sparse x1)~~" },
+    { "functions.form.twice",
+      R"~~(X: 1 from 1/1 functions of 21
+      /BP_Code_C/Run (Run) of BP_Code_C: instance x2
+  Y: 0 from 1/1 functions of 21
+  touched: bytecode 20 bytes
+      X:IntProperty instance x2)~~" },
+    { "functions.list",
+      R"~~(3/3 from 3 classes of 27
+      Actor :  (//Script/Engine/Actor) Destroy flags 1024, 0 parameters, 0 bytes, buffer 0
+      BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) Idle flags 2048, 0 parameters, 0 bytes, buffer 0
+      BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) Hit flags 67109889, 2 parameters, 16 bytes, buffer 16
+  the game's: 2/2 from 2 classes of 27
+      BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) Idle flags 2048, 0 parameters, 0 bytes, buffer 0
+      BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) Hit flags 67109889, 2 parameters, 16 bytes, buffer 16
+  at most 4: 3/3 from 3 classes of 27
+      Actor :  (//Script/Engine/Actor) Destroy flags 1024, 0 parameters, 0 bytes, buffer 0
+      BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) Idle flags 2048, 0 parameters, 0 bytes, buffer 0
+      BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) Hit flags 67109889, 2 parameters, 16 bytes, buffer 16
+  at most 3: 3/3 from 2 classes of 27, more
+      Actor :  (//Script/Engine/Actor) Destroy flags 1024, 0 parameters, 0 bytes, buffer 0
+      BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) Idle flags 2048, 0 parameters, 0 bytes, buffer 0
+      BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) Hit flags 67109889, 2 parameters, 16 bytes, buffer 16
+  at most 2: 2/2 from 2 classes of 27, more
+      Actor :  (//Script/Engine/Actor) Destroy flags 1024, 0 parameters, 0 bytes, buffer 0
+      BP_Boss_C : Actor (//Game/Hero/BP_Boss_C) Idle flags 2048, 0 parameters, 0 bytes, buffer 0
+  at most 1: 1/1 from 1 classes of 27, more
+      Actor :  (//Script/Engine/Actor) Destroy flags 1024, 0 parameters, 0 bytes, buffer 0
+  at most 0: 0/0 from 0 classes of 27, more
+  gone: 0/0 from 0 classes of 27, cut short)~~" },
+    { "functions.native",
+      R"~~(
+ 7 functions, 0 without code: entry not found at 0, of a script none, of none 0
+  touched: none 0 bytes
+  touched: none 0 bytes
+  touched: none 0 bytes
+  touched: none 0 bytes
+  no code: none 0 bytes
+ 7 functions, 1 without code: entry not found at 0, of a script none, of none 0
+ 7 functions, 2 without code: entry not found at 0, of a script none, of none 0
+ 8 functions, 0 without code: entry found at 232, of a script none, of none 0
+  touched: disasm 0 bytes, 1 unmapped
+      Count:IntProperty instance x1, 1 written @72 high at +4
+      Target:ObjectProperty instance x1 @64 high
+  touched: blueprint_no_script 0 bytes
+  touched: disasm 0 bytes, 1 unmapped
+      Count:IntProperty instance x1, 1 written @72 high at +4
+      Target:ObjectProperty instance x1 @64 high
+  touched: disasm 0 bytes
+  no code: none 0 bytes
+ 8 functions, 1 without code: entry found at 232, of a script none, of none 0
+ 8 functions, 2 without code: entry not found at 0, of a script none, of none 0)~~" },
+    { "functions.taking",
+      R"~~(16 from 16/23 functions of 43
+      /Shop/TakeStructProperty (TakeStructProperty) of Shop: param x1
+      /Shop/TakeObjectProperty (TakeObjectProperty) of Shop: param x1
+      /Shop/TakeClassProperty (TakeClassProperty) of Shop: param x1
+      /Shop/TakeWeakObjectProperty (TakeWeakObjectProperty) of Shop: param x1
+      /Shop/TakeSoftObjectProperty (TakeSoftObjectProperty) of Shop: param x1
+      /Shop/TakeSoftClassProperty (TakeSoftClassProperty) of Shop: param x1
+      /Shop/TakeInterfaceProperty (TakeInterfaceProperty) of Shop: param x1
+      /Shop/TakeLazyObjectProperty (TakeLazyObjectProperty) of Shop: param x1
+      /Shop/TakeAssetObjectProperty (TakeAssetObjectProperty) of Shop: param x1
+      /Shop/TakeAssetClassProperty (TakeAssetClassProperty) of Shop: param x1
+      /Shop/Give (Give) of Shop: return x2
+      /Shop/Make (Make) of Shop: return x1
+      /Nobodys (Nobodys) of nobody: param x1
+      /Shop/Ring (Ring) of Shop: param x1
+      /Shop/Torn (Torn) of Shop: param x1
+      /Shop/Many (Many) of Shop: param x256
+  another: 2 from 2/23 functions of 43
+      /Shop/Make (Make) of Shop: param x1
+      /Shop/OtherOne (OtherOne) of Shop: param x1)~~" },
+    { "functions.taking.how-many",
+      R"~~(the game's: 3 from 3/4 functions of 26
+      //Game/Hero/Shop.Buy (Buy) of Shop: param x1
+      //Game/Hero/Shop.Sell (Sell) of Shop: param x1
+      /Nobodys (Nobodys) of nobody: param x1
+  at most 4: 4 from 4/4 functions of 26, full at 4
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: param x1
+      //Game/Hero/Shop.Buy (Buy) of Shop: param x1
+      //Game/Hero/Shop.Sell (Sell) of Shop: param x1
+      /Nobodys (Nobodys) of nobody: param x1
+  at most 3: 3 from 3/3 functions of 26, full at 3
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: param x1
+      //Game/Hero/Shop.Buy (Buy) of Shop: param x1
+      //Game/Hero/Shop.Sell (Sell) of Shop: param x1
+  at most 1: 1 from 1/1 functions of 26, full at 1
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: param x1
+  at most 0: 4 from 4/4 functions of 26
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: param x1
+      //Game/Hero/Shop.Buy (Buy) of Shop: param x1
+      //Game/Hero/Shop.Sell (Sell) of Shop: param x1
+      /Nobodys (Nobodys) of nobody: param x1
+  at most -1: 4 from 4/4 functions of 26
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: param x1
+      //Game/Hero/Shop.Buy (Buy) of Shop: param x1
+      //Game/Hero/Shop.Sell (Sell) of Shop: param x1
+      /Nobodys (Nobodys) of nobody: param x1
+  of nothing: 0 from 0/0 functions of 0
+  gone: 0 from 0/0 functions of 26, cut short)~~" },
+    { "functions.xrefs",
+      R"~~(4 from 5/8 functions of 30
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: instance x1
+      //Game/Hero/BP_Boss_C.One (One) of BP_Boss_C: instance x1
+      //Game/Hero/BP_Boss_C.Two (Two) of BP_Boss_C: instance x1
+      /Nobodys (Nobodys) of nobody: instance x1
+  the game's: 3 from 5/8 functions of 30
+      //Game/Hero/BP_Boss_C.One (One) of BP_Boss_C: instance x1
+      //Game/Hero/BP_Boss_C.Two (Two) of BP_Boss_C: instance x1
+      /Nobodys (Nobodys) of nobody: instance x1
+  at most 4: 4 from 4/4 functions of 30, full at 4
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: instance x1
+      //Game/Hero/BP_Boss_C.One (One) of BP_Boss_C: instance x1
+      //Game/Hero/BP_Boss_C.Two (Two) of BP_Boss_C: instance x1
+      /Nobodys (Nobodys) of nobody: instance x1
+  at most 3: 3 from 3/3 functions of 30, full at 3
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: instance x1
+      //Game/Hero/BP_Boss_C.One (One) of BP_Boss_C: instance x1
+      //Game/Hero/BP_Boss_C.Two (Two) of BP_Boss_C: instance x1
+  at most 1: 1 from 1/1 functions of 30, full at 1
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: instance x1
+  at most 0: 4 from 5/8 functions of 30
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: instance x1
+      //Game/Hero/BP_Boss_C.One (One) of BP_Boss_C: instance x1
+      //Game/Hero/BP_Boss_C.Two (Two) of BP_Boss_C: instance x1
+      /Nobodys (Nobodys) of nobody: instance x1
+  at most -1: 4 from 5/8 functions of 30
+      //Script/Engine/Lib.InEngine (InEngine) of Lib: instance x1
+      //Game/Hero/BP_Boss_C.One (One) of BP_Boss_C: instance x1
+      //Game/Hero/BP_Boss_C.Two (Two) of BP_Boss_C: instance x1
+      /Nobodys (Nobodys) of nobody: instance x1
+  touched: bytecode_unreadable 12 bytes
+  touched: none 0 bytes
+  touched: none 0 bytes
+  touched:  0 bytes
+  of nothing: 0 from 0/0 functions of 0
+  gone: 0 from 0/0 functions of 30, cut short)~~" },
     { "groups.byte",
       R"~~(
    0 in 5 objects of 3 classes

@@ -2464,9 +2464,257 @@ static void PicksOf() {
     });
 }
 
+// ── the list of classes, and which of them are noise ─────────────────────────────────────────────────
+
+static std::string Listing(const Aura::ClassListResult& r) {
+    std::string s = N(static_cast<int64_t>(r.results.size())) + " of " + N(r.totalClasses) + " in " + N(r.scannedObjects) + (r.truncated ? ", more" : "") + ":";
+    for (const auto& c : r.results) s += "\n      " + N(c.heuristicScore) + " " + c.className + " : " + c.superName + " (" + c.classPath + ") " + N(c.propertyCount) + " fields, " + N(c.propertiesSize) + " bytes" + (Ubel::GetName(c.classAddr) == c.className ? "" : " (another)");
+    return s;
+}
+static uintptr_t In(uintptr_t package, uintptr_t obj) { Put(obj + DynOff::UOBJECT_OUTER, package); return obj; }
+static void Classes() {
+    blk("CLASSES: the list of classes, what each is worth, and which are noise");
+    Row("classes.worth", FU, [] {   // of one field, by its type
+        std::string s;
+        for (const char* t : { "FloatProperty", "DoubleProperty", "ArrayProperty", "IntProperty", "Int8Property", "Int16Property", "Int32Property", "Int64Property", "UInt16Property", "UInt32Property", "UInt64Property", "StructProperty", "ObjectProperty",
+                                "ClassProperty", "WeakObjectProperty", "LazyObjectProperty", "SoftObjectProperty", "SoftClassProperty", "InterfaceProperty", "AssetObjectProperty", "AssetClassProperty", "MapProperty", "SetProperty", "EnumProperty", "BoolProperty",
+                                "StrProperty", "TextProperty", "NameProperty", "ByteProperty", "OddProperty" }) s += " " + std::string(t) + "=" + N(Aura::GetFieldTypeWeight(t));
+        s += "\n  below:";
+        for (const char* t : { "", "Object", "Character", "MyPawn", "PlayerController", "AIController", "Controller", "PlayerState", "GameState", "GameStateBase", "GameMode", "GameInstance", "Actor", "INFO_ACTOR", "ActorComponent", "SceneComponent", "UserWidget", "Widget", "AnimInstance", "PrimaryDataAsset", "CharacterMovementComponent" })
+            s += " '" + std::string(t) + "'=" + N(Aura::GetSuperClassBonus(t));
+        s += "\n  sizes:";
+        for (const int32_t size : { -1, 0, 1, 0x100, 0x101, 0x400, 0x401 }) for (const bool field : { false, true }) {
+            ClassInfo c; c.PropertiesSize = size; c.SuperName = field ? "" : "Actor";
+            if (field) { FieldInfo f; f.TypeName = "BoolProperty"; c.Fields.push_back(f); }
+            s += " " + N(size) + (field ? "f=" : "=") + N(Aura::ComputeHeuristicScore(c));
+        }
+        ClassInfo bare; bare.PropertiesSize = 0x28; s += " bare=" + N(Aura::ComputeHeuristicScore(bare));
+        return s;
+    });
+    const auto town = [] {
+        const uintptr_t engine = Obj(Meta("Package"), "/Script/Engine"), game = Obj(Meta("Package"), "/Game/Hero"), umg = Obj(Meta("Package"), "/Script/UMG");
+        const uintptr_t object = In(engine, Class("Object", 0x28)), actor = In(engine, Class("Actor", 0x200, { P("IntProperty", "Tick", 0x30, 4) }, object)), widget = In(umg, Class("UserWidget", 0x80, {}, object)), part = In(engine, Class("ActorComponent", 0x80, {}, object));
+        const uintptr_t hero = In(game, Record("BlueprintGeneratedClass", "BP_Boss_C", 0x500, { P("FloatProperty", "Health", 0x300, 4), P("ArrayProperty", "Loot", 0x308, 16, P("IntProperty", "Loot", 0, 4)) }, actor, 8)), bar = In(game, Class("W_Bar_C", 0x90, { P("FloatProperty", "Percent", 0x80, 4) }, widget)), bag = In(game, Class("BP_Bag_C", 0x90, { P("ArrayProperty", "Items", 0x80, 16, P("IntProperty", "Items", 0, 4)) }, part));
+        const uintptr_t twin = In(game, Class("Actor", 0x40, {}, object)), twinBar = In(game, Class("W_Bar_C", 0x90, {}, object));
+        int at = 20;
+        for (const uintptr_t c : { object, actor, widget, part, hero, bar, bag, bag }) Slot(at++, c, 0);
+        Slot(at++, In(game, Struct("S_Stat", 8, 4, {})), 0);
+        Slot(at++, In(game, Obj(Meta("Class"), "Default__Class")), 0);
+        Slot(at++, In(game, Obj(hero, "Boss")), 0);
+        Slot(at++, Edge(0, 0x10, "torn"), 0);
+        Slot(at++, Obj(0, "Classless"), 0);
+        Slot(40, twin, 0); Slot(41, twinBar, 0);
+        return 0;
+    };
+    Row("classes.list", FU, [&] {
+        town();
+        std::string s = Listing(Aura::ListClasses(false)) + "\n  the game's: " + Listing(Aura::ListClasses(true));
+        for (const int most : { 9, 8, 2, 0 }) s += "\n  at most " + N(most) + ": " + Listing(Aura::ListClasses(false, most));
+        return s + "\n  gone: " + Cut([] { return Listing(Aura::ListClasses(false)); });
+    });
+    Row("classes.noise", F, [&] {
+        town();
+        const auto say = [](const std::vector<std::string>& names) { std::string s; for (const auto& v : Aura::ClassifyNoiseClasses(names)) s += "\n    " + v.className + (v.isNoise ? ": noise, " + v.reason : ": kept" + (v.reason.empty() ? "" : " though " + v.reason)); return s; };
+        std::string s = say({ "W_Bar_C", "Actor", "UserWidget", "BP_Boss_C", "BP_Bag_C", "", "UserWidget", "Nothing", "S_Stat", "ActorComponent", "Object" });
+        Slot(40, 0, 0); s += "\n  no namesake:" + say({ "Actor", "W_Bar_C" });
+        Slot(41, 0, 0); s += "\n  nor the other:" + say({ "W_Bar_C", "Actor" });
+        return s + "\n  none asked:" + say({}) + say({ "" }) + "\n  gone:" + Cut([&] { return say({ "Actor" }); });
+    });
+    Row("classes.walked", FU, [&] {
+        town();
+        const auto say = [](const std::vector<uintptr_t>& which) { std::string s; for (const ClassInfo& c : Aura::WalkClassesBatch(which)) s += " " + (c.Name.empty() ? "nobody" : c.Name) + "=" + N(static_cast<int64_t>(c.Fields.size())); return s; };
+        std::vector<uintptr_t> all;
+        for (int i = 20; i < 34; ++i) all.push_back(Aura::GetByIndex(i));
+        return say(all) + ";" + say({}) + "; gone:" + Cut([&] { return say(all); });
+    });
+}
+
+// ── functions: which there are, what they take, and what they touch ──────────────────────────────────
+
+// Machine code in the program's own image, where a function's entry is looked for:
+//   mov rax,[rcx+40h] / mov [rcx+48h],eax / mov eax,[rcx+7Ch] / ret
+#pragma section(".fncode", execute, read)
+__declspec(allocate(".fncode")) static const uint8_t kNativeBody[64] = { 0x48, 0x8B, 0x41, 0x40, 0x89, 0x41, 0x48, 0x8B, 0x41, 0x7C, 0xC3 };
+
+struct Code {   // a function's bytecode, piece by piece
+    std::vector<uint8_t> b;
+    Code& Op(uint8_t x) { b.push_back(x); return *this; }
+    Code& Ptr(uintptr_t p) { for (int i = 0; i < 8; ++i) b.push_back(static_cast<uint8_t>(p >> (8 * i))); return *this; }
+    Code& Int(int32_t v) { for (int i = 0; i < 4; ++i) b.push_back(static_cast<uint8_t>(static_cast<uint32_t>(v) >> (8 * i))); return *this; }
+    Code& Fill(int n) { while (n-- > 0) b.push_back(0x0B); return *this; }
+};
+static constexpr int kFuncAt = 0xE8;   // where these functions keep their entry
+static int FlagsAt() { return DynOff::FunctionFlagsPrimaryFor(g_cachedUEVersion, false, DynOff::USTRUCT_PROPSSIZE, false, DynOff::bUseFProperty, false); }
+static uintptr_t Fn(const char* name, uintptr_t owner, const std::vector<uintptr_t>& chain = {}, uint32_t flags = 0x400, const Code& code = {}) {
+    const uintptr_t f = Obj(Meta("Function"), name, owner, 0x200);
+    Members(f, chain);
+    const uintptr_t head = owner ? Get(owner + DynOff::USTRUCT_CHILDREN) : 0;
+    Put(f + DynOff::UFIELD_NEXT, head);
+    if (owner) Put(owner + DynOff::USTRUCT_CHILDREN, f);
+    Put<uint32_t>(f + FlagsAt(), flags);
+    Put<uint8_t>(f + FlagsAt() + 4, static_cast<uint8_t>(chain.size()));
+    Put<uint16_t>(f + FlagsAt() + 6, static_cast<uint16_t>(chain.size() * 8));
+    if (!code.b.empty()) {
+        const uintptr_t d = Data(code.b.size());
+        memcpy(B(d), code.b.data(), code.b.size());
+        Head(f + DynOff::USTRUCT_SCRIPT, d, static_cast<int32_t>(code.b.size()), static_cast<int32_t>(code.b.size()));
+    }
+    return f;
+}
+static uintptr_t Flagged(uintptr_t prop, uint64_t flags) { Put<uint64_t>(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_FLAGS : DynOff::UPROPERTY_FLAGS), flags); return prop; }
+static std::string Xrefs(const Aura::PropertyXrefResult& r) {
+    std::string s = N(static_cast<int64_t>(r.xrefs.size())) + " from " + N(r.stats.functionsWithScript) + "/" + N(r.stats.functionsScanned) + " functions of " + N(r.stats.objectsTotal) + (r.stats.capHit ? ", full at " + N(r.stats.cap) : "") + (r.stats.deadlineHit ? ", cut short" : "");
+    for (const auto& x : r.xrefs) s += "\n      " + x.funcFullName + " (" + x.funcName + (Ubel::GetName(x.funcAddr) == x.funcName ? "" : " another") + ") of " + (x.ownerClassAddr ? x.ownerClassName : "nobody" + x.ownerClassName) + ": " + x.kind + " x" + N(x.occurrences) + (x.writeCount ? ", " + N(x.writeCount) + " written" : "") + (x.eventName.empty() ? "" : " in " + x.eventName) + (x.ubergraphOffsets.empty() ? "" : " (offsets left)");
+    return s;
+}
+static std::string Touched(const Aura::FunctionPropRefResult& r) {
+    std::string s = r.method + " " + N(r.scriptBytes) + " bytes" + (r.unmappedAccesses ? ", " + N(r.unmappedAccesses) + " unmapped" : "") + (r.budgetHit ? ", cut short" : "");
+    for (const auto& p : r.refs) s += "\n      " + p.name + ":" + p.type + " " + p.scope + " x" + N(p.occurrences) + (p.writeCount ? ", " + N(p.writeCount) + " written" : "") + (p.offset >= 0 ? " @" + N(p.offset) : "") + (p.confidence.empty() ? "" : " " + p.confidence) + (p.writeSites.empty() ? "" : " at +" + N(static_cast<int64_t>(p.writeSites[0] - reinterpret_cast<uintptr_t>(kNativeBody)))) + (p.sharedOffset ? " one of " + N(p.sharedOffset) : "");
+    return s;
+}
+static void Functions() {
+    blk("FUNCTIONS: which there are, what they take and what they touch");
+    const auto list = [](const Aura::AllFunctionsResult& r) {
+        std::string s = N(static_cast<int64_t>(r.entries.size())) + "/" + N(r.totalFunctions) + " from " + N(r.scannedClasses) + " classes of " + N(r.scannedObjects) + (r.truncated ? ", more" : "") + (r.aborted ? ", cut short" : "");
+        for (const auto& f : r.entries) s += "\n      " + f.className + (Ubel::GetName(f.classAddr) == f.className ? "" : " (another)") + " : " + f.superName + " (" + f.classPath + ") " + f.funcName + (Ubel::GetName(f.funcAddr) == f.funcName ? "" : " (another)") + " flags " + N(f.functionFlags) + ", " + N(f.numParms) + " parameters, " + N(f.parmsSize) + " bytes, buffer " + N(f.bufferBytes);
+        return s;
+    };
+    Row("functions.list", FU, [&] {
+        const uintptr_t engine = Obj(Meta("Package"), "/Script/Engine"), game = Obj(Meta("Package"), "/Game/Hero");
+        const uintptr_t actor = In(engine, Class("Actor", 0x200)), hero = In(game, Class("BP_Boss_C", 0x500, { P("FloatProperty", "Health", 0x300, 4) }, actor)), none = In(game, Class("BP_Idle_C", 0x40));
+        Slot(20, actor, 0); Slot(21, hero, 0); Slot(22, none, 0); Slot(23, hero, 0);
+        Slot(24, In(game, Obj(Meta("Class"), "Default__Class")), 0); Slot(25, Edge(0, 0x10, "torn"), 0); Slot(26, Obj(0, "Classless"), 0);
+        Fn("Destroy", actor); Fn("Hit", hero, { Flagged(P("FloatProperty", "Amount", 0, 4), 0x80), Flagged(P("IntProperty", "ReturnValue", 8, 4), 0x480) }, 0x04000401); Fn("Idle", hero, {}, 0x800);
+        std::string s = list(Aura::EnumerateAllFunctions(false, 100)) + "\n  the game's: " + list(Aura::EnumerateAllFunctions(true, 100));
+        for (const int most : { 4, 3, 2, 1, 0 }) s += "\n  at most " + N(most) + ": " + list(Aura::EnumerateAllFunctions(false, most));
+        return s + "\n  gone: " + Cut([&] { return list(Aura::EnumerateAllFunctions(false, 100)); });
+    });
+    // Which functions take a class, or give one: by each type a parameter can have.
+    Row("functions.taking", FU, [&] {
+        const uintptr_t want = Class("Item", 0x40), other = Class("Other", 0x40), holder = Class("Shop", 0x40);
+        int at = 20;
+        for (const char* t : { "StructProperty", "ObjectProperty", "ClassProperty", "WeakObjectProperty", "SoftObjectProperty", "SoftClassProperty", "InterfaceProperty", "LazyObjectProperty", "AssetObjectProperty", "AssetClassProperty", "IntProperty", "EnumProperty", "ByteProperty" })
+            Slot(at++, Fn((std::string("Take") + t).c_str(), holder, { Flagged(P(t, "What", 0, 8, want), 0x80) }), 0);
+        const auto item = [&](uint64_t flags) { return Flagged(P("ObjectProperty", "It", 0, 8, want), flags); };
+        Slot(at++, Fn("Give", holder, { item(0x80), item(0x480) }), 0);
+        Slot(at++, Fn("Make", holder, { Flagged(P("ObjectProperty", "It", 0, 8, other), 0x80), item(0x480) }), 0);
+        Slot(at++, Fn("Local", holder, { item(0) }), 0);
+        Slot(at++, Fn("LocalResult", holder, { item(0x400) }), 0);
+        Slot(at++, Fn("OtherOne", holder, { Flagged(P("ObjectProperty", "It", 0, 8, other), 0x80) }), 0);
+        Slot(at++, Fn("Nothing", holder), 0);
+        Slot(at++, Fn("Nobodys", 0, { item(0x80) }), 0);
+        const uintptr_t ring = item(0x80);   // its next is itself
+        Put(ring + (DynOff::bUseFProperty ? DynOff::FFIELD_NEXT : DynOff::UFIELD_NEXT), ring);
+        const uintptr_t round = Fn("Ring", holder); Put(round + (DynOff::bUseFProperty ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN), ring);
+        Slot(at++, round, 0);
+        const uintptr_t torn = item(0x80); Put<uintptr_t>(torn + (DynOff::bUseFProperty ? DynOff::FFIELD_NEXT : DynOff::UFIELD_NEXT), 0x10);
+        const uintptr_t cut = Fn("Torn", holder); Put(cut + (DynOff::bUseFProperty ? DynOff::USTRUCT_CHILDPROPS : DynOff::USTRUCT_CHILDREN), torn);
+        Slot(at++, cut, 0);
+        std::vector<uintptr_t> many; for (int i = 0; i < 300; ++i) many.push_back(item(0x80));
+        Slot(at++, Fn("Many", holder, many), 0);
+        return Xrefs(Aura::FindFunctionsByClassParam(want, false, 100)) + "\n  another: " + Xrefs(Aura::FindFunctionsByClassParam(other, false, 100));
+    });
+    Row("functions.taking.how-many", F, [&] {
+        const uintptr_t engine = Obj(Meta("Package"), "/Script/Engine"), game = Obj(Meta("Package"), "/Game/Hero"), want = In(game, Class("Item", 0x40)), a = In(engine, Class("Lib", 0x40)), b = In(game, Class("Shop", 0x40));
+        const auto fn = [&](int at, const char* name, uintptr_t owner) { Slot(at, Fn(name, owner, { Flagged(P("ObjectProperty", "It", 0, 8, want), 0x80) }), 0); };
+        fn(20, "InEngine", a); fn(21, "Buy", b); fn(22, "Sell", b); fn(23, "Nobodys", 0); Slot(24, Edge(0, 0x10, "torn"), 0); Slot(25, Obj(0, "Classless"), 0);
+        std::string s = "the game's: " + Xrefs(Aura::FindFunctionsByClassParam(want, true, 100));
+        for (const int most : { 4, 3, 1, 0, -1 }) s += "\n  at most " + N(most) + ": " + Xrefs(Aura::FindFunctionsByClassParam(want, false, most));
+        return s + "\n  of nothing: " + Xrefs(Aura::FindFunctionsByClassParam(0, false, 100)) + "\n  gone: " + Cut([&] { return Xrefs(Aura::FindFunctionsByClassParam(want, false, 100)); });
+    });
+    // The bytecode forms of reading and writing a field.
+    struct Form { const char* label; std::function<Code(uintptr_t x, uintptr_t y)> code; };
+    const std::vector<Form> forms = {
+        { "instance", [](uintptr_t x, uintptr_t) { return Code().Fill(3).Op(0x01).Ptr(x).Op(0x16); } },
+        { "local", [](uintptr_t x, uintptr_t) { return Code().Fill(3).Op(0x00).Ptr(x).Op(0x16); } },
+        { "default", [](uintptr_t x, uintptr_t) { return Code().Fill(3).Op(0x02).Ptr(x).Op(0x16); } },
+        { "out", [](uintptr_t x, uintptr_t) { return Code().Fill(3).Op(0x48).Ptr(x).Op(0x16); } },
+        { "sparse", [](uintptr_t x, uintptr_t) { return Code().Fill(3).Op(0x6C).Ptr(x).Op(0x16); } },
+        { "member", [](uintptr_t x, uintptr_t) { return Code().Fill(3).Op(0x42).Ptr(x).Op(0x16); } },
+        { "frame", [](uintptr_t x, uintptr_t) { return Code().Fill(3).Op(0x64).Ptr(x).Op(0x16); } },
+        { "let", [](uintptr_t x, uintptr_t y) { return Code().Op(0x0F).Ptr(x).Op(0x01).Ptr(x).Op(0x01).Ptr(y); } },
+        { "let-other", [](uintptr_t x, uintptr_t y) { return Code().Op(0x0F).Ptr(y).Op(0x01).Ptr(y).Op(0x01).Ptr(x); } },
+        { "let-no-property", [](uintptr_t x, uintptr_t) { return Code().Op(0x0F).Ptr(5).Op(0x01).Ptr(x).Op(0x16); } },
+        { "let-late", [](uintptr_t x, uintptr_t y) { return Code().Fill(2).Op(0x0F).Ptr(y).Op(0x48).Ptr(x).Op(0x16); } },
+        { "let-bool", [](uintptr_t x, uintptr_t) { return Code().Op(0x14).Op(0x01).Ptr(x).Op(0x27); } },
+        { "let-multicast", [](uintptr_t x, uintptr_t) { return Code().Op(0x43).Op(0x00).Ptr(x).Op(0x27); } },
+        { "let-delegate", [](uintptr_t x, uintptr_t) { return Code().Op(0x44).Op(0x02).Ptr(x).Op(0x27); } },
+        { "let-object", [](uintptr_t x, uintptr_t) { return Code().Op(0x5F).Op(0x48).Ptr(x).Op(0x27); } },
+        { "let-weak", [](uintptr_t x, uintptr_t) { return Code().Op(0x60).Op(0x6C).Ptr(x).Op(0x27); } },
+        { "let-bool-member", [](uintptr_t x, uintptr_t) { return Code().Op(0x14).Op(0x42).Ptr(x).Op(0x01).Ptr(1); } },
+        { "context", [](uintptr_t x, uintptr_t y) { return Code().Op(0x19).Op(0x01).Ptr(y).Int(9).Ptr(x).Op(0x01).Ptr(x).Op(0x16); } },
+        { "twice", [](uintptr_t x, uintptr_t) { return Code().Fill(1).Op(0x01).Ptr(x).Op(0x01).Ptr(x).Op(0x16); } },
+        { "local-then-instance", [](uintptr_t x, uintptr_t) { return Code().Op(0x00).Ptr(x).Op(0x16).Op(0x01).Ptr(x).Op(0x14).Op(0x01).Ptr(x); } },
+        { "named-only", [](uintptr_t x, uintptr_t y) { return Code().Op(0x0F).Ptr(x).Op(0x42).Ptr(y).Op(0x16); } },
+        { "at-start", [](uintptr_t x, uintptr_t) { return Code().Ptr(x).Op(0x16).Fill(9); } },
+        { "at-end", [](uintptr_t x, uintptr_t) { return Code().Fill(3).Op(0x01).Ptr(x); } },
+        { "cut-off", [](uintptr_t x, uintptr_t) { Code c = Code().Fill(3).Op(0x01).Ptr(x); c.b.pop_back(); return c; } },
+        { "no-operation", [](uintptr_t x, uintptr_t) { return Code().Fill(3).Op(0x33).Ptr(x).Op(0x16); } },
+        { "both", [](uintptr_t x, uintptr_t y) { return Code().Op(0x01).Ptr(y).Op(0x01).Ptr(y).Op(0x16).Op(0x00).Ptr(x).Op(0x14).Op(0x01).Ptr(x); } },
+    };
+    for (const Form& f : forms)
+        Row(std::string("functions.form.") + f.label, FU, [&] {
+            const uintptr_t x = P("IntProperty", "X", 0x30, 4), y = P("FloatProperty", "Y", 0x34, 4), c = Class("BP_Code_C", 0x40, { x, y }), fn = Fn("Run", c, {}, 0x800, f.code(x, y));
+            Slot(20, fn, 0);
+            return "X: " + Xrefs(Aura::FindPropertyXrefs(x, false, 100)) + "\n  Y: " + Xrefs(Aura::FindPropertyXrefs(y, false, 100)) + "\n  touched: " + Touched(Aura::WalkFunctionPropertyRefs(fn));
+        });
+    Row("functions.xrefs", F, [&] {
+        const uintptr_t engine = Obj(Meta("Package"), "/Script/Engine"), game = Obj(Meta("Package"), "/Game/Hero"), x = P("IntProperty", "X", 0x30, 4);
+        const uintptr_t lib = In(engine, Class("Lib", 0x40)), hero = In(game, Class("BP_Boss_C", 0x40, { x }));
+        const Code read = Code().Fill(2).Op(0x01).Ptr(x).Op(0x16);
+        Slot(20, Fn("InEngine", lib, {}, 0x800, read), 0); Slot(21, Fn("One", hero, {}, 0x800, read), 0); Slot(22, Fn("Two", hero, {}, 0x800, read), 0); Slot(23, Fn("Nobodys", 0, {}, 0x800, read), 0); Slot(24, Fn("Native", hero), 0);
+        const uintptr_t lost = Fn("Lost", hero, {}, 0x800, read), huge = Fn("Huge", hero, {}, 0x800, read), minus = Fn("Minus", hero, {}, 0x800, read);
+        Put(lost + DynOff::USTRUCT_SCRIPT, Edge(4, 4, "script") - 4); Put<int32_t>(huge + DynOff::USTRUCT_SCRIPT + 8, (1 << 22) + 1); Put<int32_t>(minus + DynOff::USTRUCT_SCRIPT + 8, -1);
+        Slot(25, lost, 0); Slot(26, huge, 0); Slot(27, minus, 0); Slot(28, Edge(0, 0x10, "torn"), 0); Slot(29, Obj(0, "Classless"), 0);
+        std::string s = Xrefs(Aura::FindPropertyXrefs(x, false, 100)) + "\n  the game's: " + Xrefs(Aura::FindPropertyXrefs(x, true, 100));
+        for (const int most : { 4, 3, 1, 0, -1 }) s += "\n  at most " + N(most) + ": " + Xrefs(Aura::FindPropertyXrefs(x, false, most));
+        for (const uintptr_t f : { lost, huge, minus, uintptr_t{ 0 } }) s += "\n  touched: " + Touched(Aura::WalkFunctionPropertyRefs(f));
+        return s + "\n  of nothing: " + Xrefs(Aura::FindPropertyXrefs(0, false, 100)) + "\n  gone: " + Cut([&] { return Xrefs(Aura::FindPropertyXrefs(x, false, 100)); });
+    });
+    // An event graph holds the code of every event; the stubs say where each begins.
+    Row("functions.events", F, [&] {
+        const uintptr_t x = P("IntProperty", "X", 0x30, 4), c = Class("BP_Boss_C", 0x40, { x });
+        Code body;
+        const std::vector<int> spots = { 5, 40, 60, 100, 140 };
+        for (const int at : spots) { body.Fill(at - 1 - static_cast<int>(body.b.size())); body.Op(0x01).Ptr(x); }
+        body.Fill(20);
+        const uintptr_t graph = Fn("ExecuteUbergraph_BP_Boss", c, {}, 0x800, body);
+        const auto stub = [&](const char* name, int32_t entry, uint8_t call = 0x46, uint8_t constant = 0x1D, uintptr_t to = 0, int cut = 0) { Code k = Code().Op(call).Ptr(to ? to : graph).Op(constant).Int(entry).Op(0x16); while (cut-- > 0) k.b.pop_back(); return Fn(name, c, {}, 0x800, k); };
+        stub("ReceiveTick", 90); stub("ReceiveBeginPlay", 10); stub("ReceiveHit", 50, 0x1C);
+        stub("NoCall", 0, 0x45); stub("NoConstant", 0, 0x46, 0x1E); stub("OtherGraph", 0, 0x46, 0x1D, c); stub("TooShort", 0, 0x46, 0x1D, 0, 2); Fn("Native", c);
+        const uintptr_t lost = stub("Lost", 0); Put(lost + DynOff::USTRUCT_SCRIPT, Edge(4, 4, "script") - 4);
+        Slot(20, graph, 0);
+        std::string s = Xrefs(Aura::FindPropertyXrefs(x, false, 100));
+        for (const auto& e : Aura::BuildUbergraphEntryTable(c, graph)) s += "\n    " + N(e.first) + " " + e.second;
+        s += "\n  nobody's: " + N(static_cast<int64_t>(Aura::BuildUbergraphEntryTable(0, graph).size())) + N(static_cast<int64_t>(Aura::BuildUbergraphEntryTable(c, 0).size()));
+        stub("TooShortByOne", 0, 0x46, 0x1D, 0, 1); s += "\n  whole to the last byte: " + N(static_cast<int64_t>(Aura::BuildUbergraphEntryTable(c, graph).size()));
+        return s;
+    });
+    // What compiled code touches, read from the machine code itself.
+    Row("functions.native", FU, [&] {
+        std::string s;
+        for (const int others : { 6, 7 }) for (const int wrong : { 0, 1, 2 }) {
+            Aura::ResetUFunctionFuncDetection();
+            const uintptr_t c = Class("Boss", 0x80, { P("ObjectProperty", "Target", 0x40, 8), P("IntProperty", "Count", 0x48, 4) });
+            const uintptr_t fn = Fn("Update", c), script = Fn("Script", c, {}, 0x800), unknown = Fn("Unknown", c, {}, 0), nobody = Fn("Nobodys", 0);
+            int at = 20;
+            const uintptr_t code = reinterpret_cast<uintptr_t>(kNativeBody);
+            for (const uintptr_t f : { fn, script, unknown, nobody }) { Put(f + kFuncAt, code); Slot(at++, f, 0); }
+            for (int i = 4; i < others + 1; ++i) { const uintptr_t f = Fn(("More" + N(i)).c_str(), c); if (i - 4 >= wrong) Put(f + kFuncAt, code); Slot(at++, f, 0); }
+            while (at < 32) Slot(at++, 0, 0);
+            s += "\n " + N(others + 1) + " functions, " + N(wrong) + " without code: entry " + (Aura::GetFunctionCodeAddr(fn) == code ? "found" : "not found") + " at " + N(DynOff::UFUNCTION_FUNC) + ", of a script " + (Aura::GetFunctionCodeAddr(script) ? "found" : "none") + ", of none " + N(static_cast<int64_t>(Aura::GetFunctionCodeAddr(0)));
+            if (wrong) continue;
+            for (const uintptr_t f : { fn, script, unknown, nobody }) s += "\n  touched: " + Touched(Aura::WalkFunctionPropertyRefs(f));
+            Put<uintptr_t>(fn + kFuncAt, 0x10); s += "\n  no code: " + Touched(Aura::WalkFunctionPropertyRefs(fn));
+        }
+        Aura::ResetUFunctionFuncDetection();
+        return s;
+    });
+}
+
 struct Block { const char* name; void (*run)(); };
 static const Block kBlocks[] = { { "values", Values }, { "flags", Flags }, { "holes", Holes }, { "snapshot", Snapshots }, { "asked", Asked }, { "broken", Broken }, { "native", Native }, { "references", References }, { "containers", Containers }, { "addresses", Addresses },
-                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "names", Names }, { "picks", PicksOf }, { "groups", Groups }, { "next", Next }, { "refined", Refined }, { "threads", Threads }, { "items", Items } };
+                                { "paths", Paths }, { "subsystems", Subsystems }, { "relations", Relations }, { "properties", Properties }, { "deep", DeepProperties }, { "previews", Previews }, { "names", Names }, { "picks", PicksOf }, { "classes", Classes }, { "functions", Functions }, { "groups", Groups }, { "next", Next }, { "refined", Refined }, { "threads", Threads }, { "items", Items } };
 
 int main(int argc, char** argv) {
     printf("aura_search_test\n\n");
