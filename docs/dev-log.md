@@ -29,6 +29,28 @@ builds ≤696 in
 
 -----
 
+## 2026-12-23 (build 3820) — Every value of a fixed-length array is found, shown and exported `[FIXED-ARRAY-PAST-FIRST-2026-12-23]`
+
+A member declared with a fixed number of values (`int32 Stats[4]`, `UObject* Slots[4]`) was handled as its first value alone.
+
+- **Value Search, group scans, snapshots, Find References, Locate and Find by address look at each value**, and name it
+  `Stats[2]`. Up to 1024 values of one array and 4000 of a class are looked at; the log says when an array is longer. They
+  take no other field's room: in a group scan the values of a long array are kept after every other match.
+- **Live Walker shows such a member as one row that opens into its values**, up to the Array Limit, each with its own address,
+  edit, drill-down and bookmark. A jump to a value opens the array; a jump to one the limit left out selects the array and
+  says to go on by hand.
+- **Copy CE XML, Copy CE Field and CSX write every value** at its own offset, and say when the limit cut an array.
+- Snapshots taken by an older build still compare: their one value is the first of the array now.
+- Class Pivot and Detect Player Stats take a drop or a pick in any value as the member's. An MCP field write still refuses one
+  value of an array, and says so.
+- Not yet: the SDK header, Dump Explorer, DataTable rows, the Freeze scripts and Force. `[FIXED-ARRAY-REST-2026-12-23]`
+- Tests: red then green in `aura_search_test`, `ubel_walk_test`, `fern_pipe_test`, `dll_core_test` and `FixedArrayRowsTests`; two
+  reviews of the change found 18 faults, all fixed. All 26 C++ test programs and 8,918 C# (1 skipped), 0 failed,
+  the C++ ones under ASan too.
+  On DumperTest (UE 5.4 Shipping) Value Search, Next Scan, a group scan, a snapshot and the walk each found
+  `FixedArr[6]` of an `int32[8]` where it is.
+  `dist\UE5DumpUI.exe` 67,110,400 bytes (64.0 MB, AOT).
+
 ## 2026-12-23 (build 3819) — Searches look where they said they did, and what could not be read is said to be unread `[CPP-TEST-TARGET-GAP-2026-11-23]`
 
 Faults the first behaviour tests of the core found: the object array, the names, the property walk, the scans, the pipe's
