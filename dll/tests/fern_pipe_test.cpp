@@ -5405,6 +5405,22 @@ static void Gaps() {
     check("GAP.33 ...and another map's says which map this is", Get(r, "/code", 0) == Wirbel::TP_ERR_MAP_MISMATCH && !Has(r, "markerMap") && Str(r, "/map") == "MapB", r.dump());
     g_rc = 0;
 
+    // What runs every frame is followed as any other, unless it is asked out.
+    for (const bool out : { false, true }) {
+        c.Ask("pe_profile_start", json::object(), 20000);
+        for (int i = 0; i < 400; ++i) Fire(g["Delay"], g["Mover0"], 1000 + i * 16);
+        c.Ask("pe_profile_stop", json::object(), 20000);
+        const bool everyFrame = Get(c.Ask("pe_profile_get", { { "skip_per_frame", true } }), "/per_frame_hidden", 0) == 1;
+        json q = { { "bytes", 32ull << 20 } };
+        if (out) q["exclude_per_frame"] = true;
+        c.Ask("pe_profile_start", { { "trace", q } }, 20000);
+        Fire(g["Delay"], g["Mover0"], 9000);
+        Fire(g["GiveGold"], g["Hero0"], 9001, std::vector<uint8_t>(2048).data());
+        r = c.Ask("pe_profile_stop", json::object(), 20000);
+        check(out ? "GAP.36 ...two records of the one that is left" : "GAP.35 two records of each of two calls", everyFrame && Get(r, "/trace/written", 0) == (out ? 2 : 4), std::to_string(everyFrame) + Body(r).dump());
+    }
+    c.Ask("pe_trace_release");
+
     // Two clients, each with a watch of its own.
     static volatile uint32_t mine = 0x01010101, its = 0x02020202;
     const std::string atMine = Renge::AddrToStr(reinterpret_cast<uintptr_t>(&mine)), atIts = Renge::AddrToStr(reinterpret_cast<uintptr_t>(&its));
