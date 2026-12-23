@@ -2030,9 +2030,7 @@ static bool ValidateGNames(uintptr_t addr) {
     // Offsets to try for the start of the Blocks[] array within FNamePool.
     // 0x10 is the standard UE5 offset; 0x00 covers builds where the AOB
     // resolves directly to the chunk array rather than the pool object.
-    static const int kOffsets[] = { 0x10, 0x00, 0x08, 0x18, 0x20, 0x28, 0x40 };
-
-    for (int off : kOffsets) {
+    for (int off : Serie::kBlockTableOffsets) {
         uintptr_t chunk0 = 0;
         if (!Macht::ReadSafe(addr + off, chunk0) || chunk0 == 0) continue;
 

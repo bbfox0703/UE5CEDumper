@@ -16,6 +16,11 @@ namespace Serie {
 //   4 = hash-prefixed (UE4.26 / FF7Re): [4B hash][2B header][string]
 void Init(uintptr_t gnamesAddr, int headerOffset = 0);
 
+// Where a pool's table of block pointers starts, over the engine versions and forks, the stock place first. The scanner
+// accepts a pool at each of these and Init looks at each: a place in only one of the two is a pool that is found and
+// whose names all come out wrong.
+inline constexpr int kBlockTableOffsets[] = { 0x10, 0x00, 0x08, 0x18, 0x20, 0x28, 0x40 };
+
 // Initialize for a licensee fork that OBFUSCATES the FNameEntry character payload.
 // Experimental-gated; only ever reached when Genau proved the format (decoded entry 0
 // to exactly "None") and located the fork's key table. No game code is called — the

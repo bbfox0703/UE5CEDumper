@@ -226,37 +226,15 @@ static bool TryDecodeNone(uintptr_t entryAddr, int hdrOff) {
     return false;
 }
 
-// Internal GetEntry that works during Init() before s_initialized is set.
-// Only for use within Init() — external callers should use the public GetEntry().
-static uintptr_t GetEntryInternal(int32_t nameIndex) {
-    if (!s_poolAddr) return 0;
-
-    if (s_isUE4Mode) {
-        // Reject a negative nameIndex before `%` yields a negative elemIndex.
-        if (!UE4NameIndexInBounds(nameIndex, UE4_CHUNK_SIZE, UE4_NAME_MAX_CHUNKS)) return 0;
-        int32_t chunkIndex = nameIndex / UE4_CHUNK_SIZE;
-        int32_t elemIndex  = nameIndex % UE4_CHUNK_SIZE;
-        uintptr_t chunkPtr = 0;
-        if (!Macht::ReadSafe(s_poolAddr + chunkIndex * sizeof(uintptr_t), chunkPtr) || !chunkPtr) return 0;
-        uintptr_t entryPtr = 0;
-        if (!Macht::ReadSafe(chunkPtr + elemIndex * sizeof(uintptr_t), entryPtr)) return 0;
-        return entryPtr;
-    }
-
-    int32_t chunkIndex  = nameIndex >> s_blockOffsetBits;
-    int32_t chunkOffset = (nameIndex & s_blockOffsetMask) * s_stride;
-    if (chunkIndex < 0 || chunkIndex > UE5_NAME_MAX_CHUNKS) return 0;
-    uintptr_t chunkPtr = 0;
-    uintptr_t chunksBase = s_poolAddr + s_chunksOffset;
-    if (!Macht::ReadSafe(chunksBase + chunkIndex * sizeof(uintptr_t), chunkPtr) || !chunkPtr) return 0;
-    return chunkPtr + chunkOffset;
-}
-
 static void DetectHeaderFormat() {
-    // Try to read FNameEntry at index 0 (should be "None", length 4)
-    // Use GetEntryInternal since s_initialized is not yet set during Init().
-    uintptr_t entry = GetEntryInternal(0);
-    if (!entry) return;
+    // What the warning below calls the default, whatever an earlier pool left here.
+    s_lenShift = 6;
+    s_lenMask = 0x3FF;
+    s_wideFlag = 0;
+
+    // Entry 0 (should be "None", length 4) starts the first block.
+    uintptr_t entry = 0;
+    if (!Macht::ReadSafe(s_poolAddr + s_chunksOffset, entry) || !entry) return;
 
     // The header is at entry + s_headerOffset
     uint16_t header = 0;
@@ -292,37 +270,32 @@ static void DetectHeaderFormat() {
 }
 
 // Validate a candidate chunk pointer by checking if entry 0 contains "None".
-// Returns true if the chunk at (poolAddr + chunksOffset)[0] -> FNameEntry looks like "None".
-static bool ValidateChunkForNone(uintptr_t poolAddr, int chunksOffset) {
+// Returns where in the entry the header is, or -1 when (poolAddr + chunksOffset)[0] -> FNameEntry is not "None".
+static int HeaderOfNoneAt(uintptr_t poolAddr, int chunksOffset) {
     uintptr_t chunk0 = 0;
-    if (!Macht::ReadSafe(poolAddr + chunksOffset, chunk0) || !chunk0) return false;
+    if (!Macht::ReadSafe(poolAddr + chunksOffset, chunk0) || !chunk0) return -1;
 
     // Pointer sanity
-    if (!Grimoire::IsUserspacePointer(chunk0)) return false;
+    if (!Grimoire::IsUserspacePointer(chunk0)) return -1;
 
-    // Entry 0 is at chunk0 + 0 (nameIndex=0 -> chunkIndex=0, offset=0)
-    // Try with current header offset first, then try both 0 and 4
-    if (TryDecodeNone(chunk0, s_headerOffset)) return true;
-    if (s_headerOffset != 0 && TryDecodeNone(chunk0, 0)) return true;
-    if (s_headerOffset != 4 && TryDecodeNone(chunk0, 4)) return true;
-
-    return false;
+    // Entry 0 is at chunk0 + 0 (nameIndex=0 -> chunkIndex=0, offset=0). The caller's header offset first, then both.
+    for (int header : { s_headerOffset, 0, 4 })
+        if (TryDecodeNone(chunk0, header)) return header;
+    return -1;
 }
 
 static void DetectChunksOffset() {
     // FNamePool layout varies across UE versions:
     //   Standard: Lock(8) + CurrentBlock(4) + CurrentByteCursor(4) + Blocks[]  -> Blocks at +0x10
     //   Some:     Blocks at +0x00 (address points directly to chunk array)
-    //   Others:   Blocks at +0x08, +0x20, +0x40
     //
     // We validate each candidate by checking if Blocks[0] -> entry[0] == "None".
     // This avoids false positives from FRWLock or other non-zero values at offset 0.
-
-    // Prioritize 0x10 (standard layout) first, then try others including 0
-    int offsets[] = { 0x10, 0x00, 0x08, 0x20, 0x40 };
-    for (int off : offsets) {
-        if (ValidateChunkForNone(s_poolAddr, off)) {
+    for (int off : kBlockTableOffsets) {
+        const int header = HeaderOfNoneAt(s_poolAddr, off);
+        if (header >= 0) {
             s_chunksOffset = off;
+            s_headerOffset = header;   // what is proved here is what every name is read by
             LOG_INFO("FNamePool: Chunks at offset 0x%X (validated with 'None')", off);
             return;
         }
@@ -330,7 +303,7 @@ static void DetectChunksOffset() {
 
     // Fallback: try any offset that has a readable pointer (less reliable)
     LOG_WARN("FNamePool: 'None' validation failed for all offsets, trying readable-pointer fallback");
-    for (int off : offsets) {
+    for (int off : kBlockTableOffsets) {
         uintptr_t chunk0 = 0;
         if (Macht::ReadSafe(s_poolAddr + off, chunk0) && chunk0 != 0 &&
             chunk0 > Grimoire::PTR_USERSPACE_MIN && chunk0 < Grimoire::PTR_USERSPACE_MAX) {
@@ -479,7 +452,7 @@ void Init(uintptr_t gnamesAddr, int headerOffset) {
     // to the literal "None" without touching memory, so it verifies nothing — and NOT index 1,
     // which is interior to entry 0 on every layout we support (Serie::FirstEntryAfterNone).
     LOG_INFO("FNamePool: Initialized at 0x%llX (hdrOff=%d, stride=%d), %s",
-             static_cast<unsigned long long>(gnamesAddr), headerOffset, s_stride,
+             static_cast<unsigned long long>(gnamesAddr), s_headerOffset, s_stride,
              FirstEntrySampleText().c_str());
 }
 
