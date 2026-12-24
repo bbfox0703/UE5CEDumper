@@ -629,8 +629,21 @@ public partial class ClassPivotViewModel : ViewModelBase
         // rebuild inline inside a binding event (the crash).
         // Exclude UNUSABLE snapshots (captures that spanned a GObjects drift): a
         // pivot over temporally-inconsistent rows mixes two worlds' instances.
-        var list = (await Task.Run(() => _store.ListSnapshotsAsync()))
-            .Where(m => m.IsUsable).ToList();
+        List<SnapshotMeta> list;
+        try
+        {
+            list = (await Task.Run(() => _store.ListSnapshotsAsync()))
+                .Where(m => m.IsUsable).ToList();
+        }
+        catch (Exception ex)
+        {
+            _log.Error(Constants.LogCatView, "Pivot: list snapshots failed", ex);
+            SetError(ex);
+            // The same game: the list on screen is still its own. Another game: those ids name other snapshots in its
+            // database, so the picker is emptied.
+            if (pe == _listedPe) return;
+            list = new List<SnapshotMeta>();
+        }
 
         // Capture what the user had chosen BEFORE the rebuild throws the objects
         // away, or a refresh resets the picker to "newest" plus the two-newest ticks and
