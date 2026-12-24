@@ -61,6 +61,7 @@ local REGISTER_FAIL -- when true, registerStructureDissectOverride raises
 local TIMERS       -- every createTimer() handed out, in creation order
 local UET          -- the fake UETools' call counters and failure switches (installUETools)
 local RECORDS      -- the fake address list: memory-record ID -> record (absent = deleted)
+local PID          -- the process CE has open; a case changes it to model attaching to another game
 local FREED_READS  -- reads and writes of a deleted record's userdata (see deleteRecord)
 
 local function resetWorld()
@@ -69,6 +70,7 @@ local function resetWorld()
   STRUCTS, GLOBAL_LIST = {}, {}
   REGISTERED = { override = nil, nameLookup = nil, overrideCount = 0, nameLookupCount = 0 }
   REGISTER_FAIL, TIMERS, UET = false, {}, nil
+  PID = 1000
   RECORDS, FREED_READS = {}, 0
   -- CE 7.7's UETools is absent unless a case installs it (see installUETools).
   UEngine, UEngineStructNameLookup, UEngineStructDissect = nil, nil, nil
@@ -84,6 +86,7 @@ function allocateMemory(size)
   return a
 end
 function deAlloc(a) ALLOCS[a] = nil end
+function getOpenedProcessID() return PID end
 
 function readString(a)  return MEM[a] end
 function readInteger(a) return MEM[a] end
@@ -118,6 +121,16 @@ function createStructure(name)
   local s = { Name = name, Count = 0, Element = {}, _begin = 0, _end = 0, _destroyed = false }
   s.addElement = function()
     local e = { Offset = 0, Name = '', Vartype = nil, Bytesize = 0, ChildStructStart = nil }
+    -- CE's TStructelement.destroy takes the element out of its structure (StructuresFrm2.pas), so later ones move down.
+    e.destroy = function()
+      for i = 0, s.Count - 1 do
+        if s.Element[i] == e then
+          for j = i, s.Count - 1 do s.Element[j] = s.Element[j + 1] end
+          s.Count = s.Count - 1
+          return
+        end
+      end
+    end
     s.Element[s.Count] = e
     s.Count = s.Count + 1
     return e
@@ -858,6 +871,58 @@ do
   local s2 = dissect2.createFromClass(0xC1A55, 'Shared')
   eq(s2, s1, 'AA21: the re-loaded module returns the cached structure')
   eq(#GLOBAL_LIST, 1, 'AA21: still one -- no duplicate registered')
+end
+
+case('the structure cache does not hand one game\'s structure to another')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(THREE)
+  local s1 = dissect.createFromClass(0xC1A55, 'Actor')
+  PID = 2000
+  serveWalk({ { name = 'Health', typeName = 'IntProperty', offset = 0x90, size = 4 } })
+  local s2 = dissect.createFromClass(0xC1A55, 'Actor')
+  check(s2 ~= s1, 'another process builds its own structure')
+  eq(s2.Element[0].Offset, 0x90, 'with that game\'s offsets')
+end
+
+case('the structure cache tells apart two classes of one name, and two depths')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(THREE)
+  local s1 = dissect.createFromClass(0xC1A55, 'Item')
+  check(dissect.createFromClass(0xC1B00, 'Item') ~= s1, 'a class of the same name at another address is its own')
+  check(dissect.createFromClass(0xC1A55, 'Item', 1) ~= s1, 'and so is another depth')
+  eq(dissect.createFromClass(0xC1A55, 'Item'), s1, 'control: the same class and depth is reused')
+end
+
+case('a structure built while the offsets were unmeasured is not kept for the rebuild the warning asks for')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(THREE)
+  SYMBOLS['UE5_GetOffsetsVerdict'] = { export = 'UE5_GetOffsetsVerdict' }
+  local measured = 0
+  RESULTS['UE5_GetOffsetsVerdict'] = function(_, buf) MEM[buf] = 'no probe object'; return measured end
+  local s1 = dissect.createFromClass(0xC1A55, 'Actor')
+  measured = 1   -- the user re-scanned
+  local s2 = dissect.createFromClass(0xC1A55, 'Actor')
+  check(s2 ~= s1, 'the rebuild builds')
+  eq(dissect.createFromClass(0xC1A55, 'Actor'), s2, 'control: the measured one is reused')
+end
+
+case('a DLL failure during auto dissect leaves CE\'s structure as it was, and not locked')
+do
+  resetWorld(); dissect.clearAll(); injectDll()
+  serveWalk({ THREE[1], { name = 'Stats', typeName = 'StructProperty', offset = 0x40, size = 16 } })
+  RESULTS['UE5_GetFieldStructClass'] = function() return nil, 'Execution timeout' end   -- after the first row is in
+  RESULTS['UE5_GetObjectClass'] = function() return 0xC1A55 end
+  dissect.disableAutoCallback(); dissect.enableAutoCallback()
+  local s = createStructure('CEsOwn')
+  local mine = s.addElement(); mine.Name = 'CE row'
+  local ok, ret = pcall(REGISTERED.override, s, 0xBEEF)
+  eq(ok, true, 'no raise into CE')
+  eq(ret, false, 'declined')
+  eq(s._begin, 1, 'the update was begun')
+  eq(s._end, 1, 'and ended')
+  eq(s.Count, 1, 'the rows added before the failure are gone')
+  eq(s.Element[0], mine, 'and the row that was there first is kept')
+  dissect.disableAutoCallback()
 end
 
 case('AA22: a second load does not double-register the dissect callbacks')

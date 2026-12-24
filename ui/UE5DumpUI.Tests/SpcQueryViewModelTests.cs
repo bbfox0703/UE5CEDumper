@@ -246,6 +246,41 @@ public class SpcQueryViewModelTests : IDisposable
         Assert.Equal("100  →  30  →  80", row.SequenceDisplay);
     }
 
+    [Theory]
+    [InlineData("Exact", "", "")]
+    [InlineData("Exact", "1O0", "")]
+    [InlineData("Exact", "NaN", "")]
+    [InlineData("≥", " ", "")]
+    [InlineData("≤", "", "x")]
+    [InlineData("Between", "1", "")]
+    [InlineData("Between", "", "9")]
+    public async Task RunQuery_AValueFilterWithoutANumber_IsRefusedAndNamesTheSnapshot(string kind, string low, string high)
+    {
+        await SeedAsync("before", ("HP", 100), ("Zero", 0));
+        long s2 = await SeedAsync("after hit", ("HP", 90), ("Zero", 0));
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        foreach (var p in vm.SnapshotPicks) p.IsSelected = true;
+        await vm.RunQueryCommand.ExecuteAsync(null);
+        Assert.Equal(2, vm.Results.Count);   // control: no filter, both fields
+
+        var pick = vm.SnapshotPicks.First(p => p.Id == s2);
+        (pick.AbsKind, pick.AbsLow, pick.AbsHigh) = (kind, low, high);
+        await vm.RunQueryCommand.ExecuteAsync(null);
+
+        Assert.Contains("after hit", vm.StatusText);
+        Assert.Equal(2, vm.Results.Count);   // nothing ran: the list is still the last query's
+
+        // A filter on a snapshot that is not picked is not part of the query.
+        pick.IsSelected = false;
+        await SeedAsync("third", ("HP", 80), ("Zero", 0));
+        await vm.RefreshAsync();
+        foreach (var p in vm.SnapshotPicks) p.IsSelected = p.Id != s2;
+        await vm.RunQueryCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("after hit", vm.StatusText);
+        Assert.Equal("80", vm.Results.First(r => r.PropName == "HP").Values[^1]);
+    }
+
     [Fact]
     public async Task ResultFilter_Pickers_Global_And_SequenceRange()
     {

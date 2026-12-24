@@ -622,11 +622,55 @@ public class ParamBufferBuilderTests
     // A pointer is a raw 8-byte address, not a ranged integer.
     [InlineData("ObjectProperty", 8, "0xFFFFFFFFFFFFFFFF")]
     [InlineData("UInt64Property", 8, "18446744073709551615")]
-    // Non-numeric text is the parsers' business, not this check's.
-    [InlineData("ByteProperty", 1, "not a number")]
+    // An empty box is the zero default; a string is any text at all.
     [InlineData("ByteProperty", 1, "")]
+    [InlineData("FloatProperty", 4, " ")]
+    [InlineData("BoolProperty", 1, "")]
+    [InlineData("ObjectProperty", 8, "")]
+    [InlineData("StrProperty", 16, "1,5 abc")]
     public void TryValidateScalar_LeavesNonRangedInputAlone(string typeName, int size, string text)
         => Assert.True(ParamBufferBuilder.TryValidateScalar(typeName, size, text, out _));
+
+    [Theory]
+    // Each of these is one the writer reads as 0, so passing it would call the function with a value nobody typed.
+    [InlineData("ByteProperty", 1, "not a number")]
+    [InlineData("IntProperty", 4, "abc")]
+    [InlineData("IntProperty", 4, "1.5")]
+    [InlineData("EnumProperty", 1, "Walking")]
+    [InlineData("FloatProperty", 4, "1,5")]
+    [InlineData("FloatProperty", 4, "NaN")]
+    [InlineData("DoubleProperty", 8, "1.2.3")]
+    [InlineData("Int64Property", 8, "12a")]
+    [InlineData("UInt64Property", 8, "0xZZ")]
+    [InlineData("ObjectProperty", 8, "0x7FF6_1234")]
+    [InlineData("ObjectProperty", 8, "7FF612340000")]
+    [InlineData("NameProperty", 8, "Head")]
+    [InlineData("BoolProperty", 1, "ture")]
+    public void TryValidateScalar_RefusesTextThatIsNotAValue(string typeName, int size, string text)
+    {
+        Assert.False(ParamBufferBuilder.TryValidateScalar(typeName, size, text, out var err));
+        Assert.Contains(text, err);
+
+        // A struct's sub-field goes the same way, and is named.
+        DynamicStructField[] fields = [new("Ok", "IntProperty", 0, 4), new("Bad", typeName, 8, size)];
+        Assert.False(ParamBufferBuilder.TryValidateStructSubFields(fields, ["1", text], out var field, out _));
+        Assert.Equal("Bad", field);
+    }
+
+    [Theory]
+    // Every text the check lets through is written as itself, never as the 0 a second parser falls back to.
+    [InlineData("Int64Property", 8, "18446744073709551615", "FFFFFFFFFFFFFFFF")]
+    [InlineData("Int64Property", 8, "9223372036854775808", "0000000000000080")]
+    [InlineData("IntProperty", 4, "18446744073709551615", "FFFFFFFF")]
+    [InlineData("Int16Property", 2, "0xFFFF", "FFFF")]
+    [InlineData("UInt32Property", 4, "4294967295", "FFFFFFFF")]
+    public void WriteParam_WritesWhatTheCheckAccepted(string typeName, int size, string text, string expectedHexPrefix)
+    {
+        Assert.True(ParamBufferBuilder.TryValidateScalar(typeName, size, text, out _));
+        var buf = new byte[16];
+        ParamBufferBuilder.WriteParam(buf, 0, typeName, size, text);
+        Assert.StartsWith(expectedHexPrefix, Convert.ToHexString(buf));
+    }
 
     [Theory]
     // A negative on an unsigned param fires all-ones, as the exported script bakes

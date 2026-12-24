@@ -144,6 +144,83 @@ public class StandaloneTrainerScriptGeneratorTests
         Assert.Contains("UE5T[key..'_off'] = off", setup);
     }
 
+    [Theory]
+    [InlineData(true)]    // Setup first, the order that used to strand both
+    [InlineData(false)]   // control: each record on its own, then Setup
+    public void Unticking_Setup_restores_Fly_and_God_Mode_on_CEs_VM(bool setupFirst)
+    {
+        var entries = StandaloneTrainerScriptGenerator.Generate(Usable());
+        string Lua(string description, string section)
+        {
+            string s = entries.First(e => e.Description.Contains(description, System.StringComparison.Ordinal)).Script;
+            s = s[s.IndexOf(section, System.StringComparison.Ordinal)..];
+            return Regex.Match(s, @"\{\$lua\}\r?\n(.*?)\r?\n\{\$asm\}", RegexOptions.Singleline).Groups[1].Value;
+        }
+        string setup = Lua("Setup", "[ENABLE]");
+        string config = setup[setup.IndexOf("UE5T = {", System.StringComparison.Ordinal)..];
+        config = config[..(config.IndexOf("\n}\n", System.StringComparison.Ordinal) + 3)];
+        string globals = setup[setup.IndexOf("function UE5T_pawn()", System.StringComparison.Ordinal)..];
+        globals = globals[..globals.IndexOf("UE5T_ready = true", System.StringComparison.Ordinal)];
+
+        string lua = $$"""
+            local M = { ue5t_gworld = 0x10000, [0x10000 + 0x1B8] = 0x20000, [0x20000 + 0x38] = 0x30000, [0x30000] = 0x40000,
+                        [0x40000 + 0x30] = 0x50000, [0x50000 + 0x2A8] = 0x60000, [0x60000 + 0x520] = 0x70000,
+                        [0x60000 + 0x9C] = 0x03, [0x70000 + 0x1F4] = 1 }
+            local PAWN, CMC = 0x60000, 0x70000
+            local function rd(a) return M[a] end
+            local function wr(a, v) M[a] = v end
+            readQword, readByte, readFloat, readDouble = rd, rd, rd, rd
+            writeByte, writeFloat, writeDouble = wr, wr, wr
+            local TIMERS = {}
+            function createTimer() local t = {} t.destroy = function() t.dead = true end TIMERS[#TIMERS + 1] = t return t end
+            local function tick() for _, t in ipairs(TIMERS) do if not t.dead and t.Enabled then t.OnTimer(t) end end end
+            function isKeyPressed(k) return k == 0x5A end          -- Z, up
+            function getForegroundProcess() return 1 end
+            function getOpenedProcessID() return 1 end
+            function synchronize(f) f() end
+            function unregisterSymbol(s) M[s] = nil end
+            function getLuaEngine() return { Close = function() end } end
+            function showMessage(m) error(m) end
+            {{config}}
+            {{globals}}
+            UE5T_ready = true
+            local function run(name, src) assert(load('local syntaxcheck,memrec=...\n' .. src, name))(false, { Active = true, ID = 1 }) end
+            run('god on', [==[{{Lua("God Mode", "[ENABLE]")}}]==])
+            run('fly on', [==[{{Lua("WASD", "[ENABLE]")}}]==])
+            tick()
+            local function state(at)
+              print(at .. ' mode=' .. M[CMC + 0x1F4] .. ' vz=' .. string.format('%d', M[CMC + 0x160 + 16]) .. ' bits=' .. M[PAWN + 0x9C])
+            end
+            state('on')
+            local setupOff = [==[{{Lua("Setup", "[DISABLE]")}}]==]
+            local flyOff, godOff = [==[{{Lua("WASD", "[DISABLE]")}}]==], [==[{{Lua("God Mode", "[DISABLE]")}}]==]
+            if {{(setupFirst ? "true" : "false")}} then run('setup off', setupOff) tick() state('setup') run('fly off', flyOff) run('god off', godOff)
+            else run('fly off', flyOff) run('god off', godOff) tick() state('setup') run('setup off', setupOff) end
+            tick()
+            state('all')
+            print('symbol=' .. tostring(M.ue5t_gworld))
+            """;
+        var (exit, output) = CeLua53Host.Run(lua);
+        Assert.True(exit == 0, output);
+        Assert.Contains("on mode=5 vz=1200 bits=2", output);       // both took hold
+        Assert.Contains("setup mode=1 vz=0 bits=3", output);       // walking again, still, damageable, the sibling bit kept
+        Assert.Contains("all mode=1 vz=0 bits=3", output);         // and nothing re-applies it
+        Assert.Contains("symbol=nil", output);
+    }
+
+    [Fact]
+    public void Unticking_Setup_alone_writes_nothing_the_trainer_never_applied()
+    {
+        // The protection bit and the movement mode belong to the game while God Mode and Fly are off: only a record
+        // that applied something is undone.
+        string setup = StandaloneTrainerScriptGenerator.Generate(Usable())[0].Script;
+        string off = setup[setup.IndexOf("[DISABLE]", System.StringComparison.Ordinal)..];
+        Assert.Matches(new Regex(@"if t then\n[^\n]*god_timer = nil\n\s*UE5T_restoreGod\(\)\n\s*end"), off);
+        Assert.Matches(new Regex(@"if ft then\n[^\n]*fly_timer = nil\n\s*UE5T_restoreFly\(\)\n\s*end"), off);
+        Assert.True(off.IndexOf("UE5T_restoreFly", System.StringComparison.Ordinal)
+                    < off.IndexOf("unregisterSymbol", System.StringComparison.Ordinal), "the pawn is found through the symbol");
+    }
+
     [Fact]
     public void Tp_entries_are_momentary_via_untick()
     {

@@ -90,6 +90,7 @@ public class ClassPivotViewModelTests : IDisposable
         private readonly ISnapshotStore _inner;
         public int ClassCalls;
         public int FieldCalls;
+        public bool FailList;
         public CountingStore(ISnapshotStore inner) => _inner = inner;
 
         public Task<IReadOnlyList<PivotClassInfo>> ListPivotClassesAsync(long s, CancellationToken ct = default)
@@ -103,7 +104,8 @@ public class ClassPivotViewModelTests : IDisposable
         public Task<int> WriteChunkAsync(long s, IReadOnlyList<SnapshotCapturedObject> o, CancellationToken ct = default) => _inner.WriteChunkAsync(s, o, ct);
         public Task<ICaptureSession> BeginCaptureSessionAsync(CancellationToken ct = default) => _inner.BeginCaptureSessionAsync(ct);
         public Task FinalizeSnapshotAsync(long s, int oc, int fc, CancellationToken ct = default) => _inner.FinalizeSnapshotAsync(s, oc, fc, ct);
-        public Task<IReadOnlyList<SnapshotMeta>> ListSnapshotsAsync(CancellationToken ct = default) => _inner.ListSnapshotsAsync(ct);
+        public Task<IReadOnlyList<SnapshotMeta>> ListSnapshotsAsync(CancellationToken ct = default)
+            => FailList ? throw new IOException("database is locked") : _inner.ListSnapshotsAsync(ct);
         public Task DeleteSnapshotAsync(long s, bool reclaim = false, CancellationToken ct = default) => _inner.DeleteSnapshotAsync(s, reclaim, ct);
         public Task DeleteAllSnapshotsAsync(CancellationToken ct = default) => _inner.DeleteAllSnapshotsAsync(ct);
         public Task<SnapshotUsage> GetUsageAsync(CancellationToken ct = default) => _inner.GetUsageAsync(ct);
@@ -120,6 +122,41 @@ public class ClassPivotViewModelTests : IDisposable
         public Task<int> EnforceQuotaAsync(long b, CancellationToken ct = default) => _inner.EnforceQuotaAsync(b, ct);
         public HashSet<string> GetClassDenylist(DenylistScope scope) => _inner.GetClassDenylist(scope);
         public void SetClassDenylist(DenylistScope scope, HashSet<string> classes) => _inner.SetClassDenylist(scope, classes);
+    }
+
+    [Fact]
+    public async Task ASnapshotListThatCannotBeRead_IsReported_AndDropsAnotherGamesList()
+    {
+        _store.SetActiveGame("A");
+        await SeedInventoryAsync();
+        var store = new CountingStore(_store);
+        var log = new MockLoggingService();
+        var vm = new ClassPivotViewModel(store, log);
+        vm.SetEngineState(new EngineState { PeHash = "A" });
+        await vm.PendingRefresh!;
+        await SettleLoadsAsync(vm);
+        Assert.Single(vm.Snapshots);
+
+        // The same game: the list is still this game's, so it stays, and the error is shown.
+        store.FailList = true;
+        await vm.RefreshAsync();
+        Assert.Contains("database is locked", vm.ErrorMessage);
+        Assert.Single(vm.Snapshots);
+        Assert.NotNull(vm.SelectedSnapshot);
+
+        // Another game: the ids on screen name other snapshots in its database.
+        vm.SetEngineState(new EngineState { PeHash = "B" });
+        await vm.PendingRefresh!;
+        Assert.Contains("database is locked", vm.ErrorMessage);
+        Assert.Empty(vm.Snapshots);
+        Assert.Null(vm.SelectedSnapshot);
+        Assert.Empty(vm.DiscoverPicks);
+
+        // And it recovers.
+        store.FailList = false;
+        vm.SetEngineState(new EngineState { PeHash = "A" });
+        await vm.PendingRefresh!;
+        Assert.Single(vm.Snapshots);
     }
 
     [Fact]
