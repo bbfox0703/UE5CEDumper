@@ -621,8 +621,13 @@ static void Snapshots() {
         Head(o + 0x30, rows, 60, 60);
         Slot(20, o, 0);
         Keep(Int(), "array-of-struct", "BP_Small_C", 21);
+        const auto usual = Aura::g_snapshotObjectBackstop;
+        Aura::g_snapshotObjectBackstop = std::chrono::hours(1);   // the count decides, however slow the build under test
         const auto r = Aura::CaptureSnapshotChunk(20, 2, false, DataType::NumericAll, 1000, false, false, Aura::NumericFamily::Any);
-        std::string s = N(r.arraysCut) + " cut";
+        Aura::g_snapshotObjectBackstop = std::chrono::milliseconds(-1);   // no time at all
+        const auto late = Aura::CaptureSnapshotChunk(20, 1, false, DataType::NumericAll, 1000, false, false, Aura::NumericFamily::Any);
+        Aura::g_snapshotObjectBackstop = usual;
+        std::string s = N(r.arraysCut) + " cut, with no time " + N(late.arraysCut) + " cut of " + N(static_cast<int64_t>(late.objects.empty() ? 0 : late.objects[0].arrays.size())) + " arrays";
         for (const auto& so : r.objects) { size_t n = 0; for (const auto& a : so.arrays) n += a.elements.size(); s += "\n  " + so.className + ": " + N(static_cast<int64_t>(n)) + " in " + N(static_cast<int64_t>(so.arrays.size())) + (so.arraysCut ? ", cut" : ""); }
         return s + "\n  said " + N(static_cast<int64_t>(Said("budget")));
     });

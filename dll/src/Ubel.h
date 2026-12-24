@@ -1688,7 +1688,7 @@ inline bool IsPlausibleStringCount(int32_t count) {
 // as the canonical EMPTY {nullptr, 0, 0}. TryDecodeFStringAt steps over it correctly (!data,
 // num < 2), and ReadFTextString's layout-agnostic scan then reaches whatever lies nearby: 16
 // bytes at FTextData+0x40 can parse as a header that clears every gate in Ubel.cpp
-// `TryDecodeFStringAt` — num in [2, 8192]; max >= num; max <= 4*num+256; data in the user-space
+// `TryDecodeFStringAt` — num in [2, 8192]; max >= num; max <= 4*num+4096; data in the user-space
 // range — over a zero-filled heap page.
 //
 // DecodeFStringBuffer's UTF-8 hypothesis fails on the interior null, so `utf8Ok` is false —

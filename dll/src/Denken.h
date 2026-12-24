@@ -55,6 +55,10 @@ struct NativeAnalysisResult {
 // Returns the number of bytes actually copied (0 = unreadable).
 using MemReader = std::function<size_t(uintptr_t addr, uint8_t* out, size_t maxLen)>;
 
+// Which function an address belongs to, as any value that is the same for every address of that function: its start.
+// 0 = not known. A function can be in several pieces, so this is not a range.
+using FunctionOf = std::function<uintptr_t(uintptr_t addr)>;
+
 // Disassemble the native function at `startAddr` and collect `[this+off]`
 // field accesses. `this` is assumed to arrive in RCX (Microsoft x64 ABI; the
 // UE exec-thunk signature is Func(UObject* Context, FFrame&, void* Result), so
@@ -62,6 +66,10 @@ using MemReader = std::function<size_t(uintptr_t addr, uint8_t* out, size_t maxL
 // records `[reg+disp]` accesses (high-confidence when the base is a tracked
 // this-alias), and follows up to a few direct CALL/JMP handoffs (the thunk ->
 // real C++ impl) when RCX still holds a this-alias at the transfer site.
-NativeAnalysisResult Analyze(uintptr_t startAddr, const MemReader& reader);
+// With `functionOf`, both sides of every direct branch inside a function are walked, each instruction once a walk (a
+// function handed `this` by two calls is walked for each). A jump through a register or a table ends its way. Without
+// `functionOf`, or where it answers 0, a jump inside a function cannot be told from one that leaves it, and only the
+// straight line is walked.
+NativeAnalysisResult Analyze(uintptr_t startAddr, const MemReader& reader, const FunctionOf& functionOf = {});
 
 } // namespace Denken

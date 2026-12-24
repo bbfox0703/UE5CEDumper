@@ -1197,7 +1197,7 @@ StructuralVersion ApplyVersionLadder(unsigned ueVersion, const StructuralVersion
 // [R7-B-01] UE 5.0-5.3 ship gc.PendingKillEnabled=True (BaseEngine.ini), so MarkAsGarbage takes
 // MarkPendingKillOnlyInternal: RF_PendingKill (0x20000000) in ObjectFlags plus item PendingKill (1<<29), and
 // NEITHER Garbage bit -- and FUObjectArray::IsValid refuses PendingKill. Both bits changed meaning in 5.4
-// (0x20000000 = RF_HasPlaceholderType, later RF_MigratingAsset; item bit 29 unused, RefCounted from 5.7),
+// (0x20000000 = RF_HasPlaceholderType, later RF_MigratingAsset; item bit 29 unused, later RefCounted),
 // so this is 500-503 only, and the two must agree when the item flags read: a 5.4+ title whose version
 // was under-detected would otherwise tag its placeholder or ref-counted objects.
 // [INVOKE-PICK-GARBAGE] Split in two: IsDestroyedObject is the destroyed bits alone, for a walk that PICKS an

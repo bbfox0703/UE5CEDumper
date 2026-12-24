@@ -43,6 +43,9 @@ uv run python "$REPO/tools/ghidra/extract_patterns.py" "$REPO/dll/src/Himmel.h" 
 # CoreUObject). Use substrings that cannot alias — `-Core-Win64` does not match
 # `-CoreUObject-Win64`.
 #
+# PROJECT `-` is a build with no Ghidra project: its truth comes from its PDB (tools/pe/pdb_globals.py), its glob is
+# `pe:` + TimeDateStamp + SizeOfImage, and pe_sweep.py is what scans it, once `--exe TAG=<path>` has named the file.
+#
 # A row with an EMPTY GS_TRUE is a NOISE PROBE: it can only ever answer "did anything hit that
 # should not have?", never "did it hit the right thing". Every verdict comes back NO-TRUTH by
 # design — see the NO-TRUTH note in scan_patterns.java. Their real job is the consensus table,
@@ -269,6 +272,10 @@ ROWS=(
 # corpus is short of. Supersedes the symbol-less `Meltopia.rep`.
 "UE5.5-Meltopia|Meltopia_V2|-|GObjects=149d87420|149d87430,GNames=149ca3c80,GWorld=149f03d10,SparseDelegates=149a9a070,GEngine=149f002f8"
 "UE5.6-Satisfactory|Satisfactory_v1.2.3.1|-|-CoreUObject-:GObjects=1805a3620|1805a3630,-CoreUObject-:SparseDelegates=1805661a0,-Core-Win64:GNames=18082e8c0,-Engine-:GWorld=18216db68,-Engine-:GEngine=182170748,CrashReportClient:GObjects=141a9d4b0|141a9d4c0,CrashReportClient:GNames=1419c7e80,CrashReportClient:SparseDelegates=1419307f0"
+# The third ES2, and the hardest 4.23+ Shipping case for GNames, GObjects and SparseDelegates with a known answer: the
+# compiler inlined or merged most of the sites the older patterns read, so of the GNames rows above the V-series only
+# GNAM_ES53_1 hits, once. The one row that shows a table which has lost its reach on heavily optimised builds.
+"UE5.6-Everspace2|-|pe:822674940A6D6000|GObjects=14992ff50|14992ff60,GNames=149a981c0,GWorld=1499d33f8,SparseDelegates=14992ff00,GEngine=149954980"
 "UE5.7-Solarpunk|Solarpunk|-|GObjects=1476ca920|1476ca910,GNames=1478e50c0,GWorld=1478cce58,SparseDelegates=1476ca4b0,GEngine=147a2fc20"
 # STACK O BOT — Epic's own sample project, built by the maintainer in Shipping against unmodified
 # engine source. The 5.7.4/5.8 PAIR is a controlled A/B: same game, same config, adjacent engine
@@ -478,6 +485,7 @@ for row in "${ROWS[@]}"; do
   GLOB="${rest%%|*}"; TRUE="${rest#*|}"
   match "$TAG" || continue
   [ "$TRUE" = "@SF521@" ] && TRUE="$SF521_TRUE"
+  [ "$PROJ" = "-" ] && { echo "== $TAG has no Ghidra project: pe_sweep.py scans it"; continue; }
   case "$TRUE" in *@GOBJ52@*) echo "!! SKIP $TAG — UE5.2 truth placeholders not filled in"; continue;; esac
 
   echo "== launching $TAG   project=$PROJ   glob=$GLOB"

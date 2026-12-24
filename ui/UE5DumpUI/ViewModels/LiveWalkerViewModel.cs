@@ -8546,12 +8546,18 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // Record what the view is now, so the fire-and-forget load can detect a
         // navigation that happened during its round-trip.
         _cachedDataTableRows = null;
-        if (result.ClassName == "DataTable" && !string.IsNullOrEmpty(result.Address))
+        if (LooksLikeDataTable(result) && !string.IsNullOrEmpty(result.Address))
         {
             LastRowMapLoad = new RowMapLoadStart(result.Address, Breadcrumbs.Count, CurrentCrumb);
             _ = TryLoadDataTableRowsAsync(LastRowMapLoad);
         }
     }
+
+    /// <summary>[DATATABLE-SUBCLASS-2026-12-23] A UDataTable or something derived from it (a composite table, a game's
+    /// own). The walk does not say what a class derives from, but every such object has the RowStruct reference; the
+    /// DLL checks the ancestry and refuses anything else that happens to have one.</summary>
+    private static bool LooksLikeDataTable(InstanceWalkResult result)
+        => result.ClassName == "DataTable" || result.Fields.Any(f => f is { Name: "RowStruct", TypeName: "ObjectProperty" });
 
     /// <summary>
     /// The object <see cref="UpdateDisplay"/> is about to show is the one already on screen: the

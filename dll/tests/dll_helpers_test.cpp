@@ -5958,6 +5958,49 @@ struct Asm {
     }
 };
 
+// [DENKEN-BRANCHES-2026-12-23] With the function's extent known, every way through it is walked, each instruction once.
+static void Test_Denken_WaysThroughAFunction() {
+    constexpr uintptr_t B0 = 0x140000000ULL, B1 = 0x140010000ULL;
+    // Two functions: everything from B1 on is the second. 0 where nobody knows.
+    const Denken::FunctionOf known = [](uintptr_t a) -> uintptr_t { return a >= B1 ? B1 : B0; };
+    auto run = [&](std::vector<DenkenRegion> regions, const Denken::FunctionOf& f) { return Denken::Analyze(B0, MakeReader(&regions), f); };
+    auto text = [&](std::initializer_list<int> code) { return AccessText(run({ { B0, Asm{ B0, {} }.op(code).b } }, known)); };
+
+    // The shape of an exec thunk: this kept in rbx, rcx reused, and a jump over an argument's default before the call.
+    //   mov rbx,rcx ; mov rcx,rdx ; jmp +3 ; mov eax,[rbx+10] (dead) ; mov eax,[rbx+18] ; ret
+    const std::initializer_list<int> thunk = { 0x48, 0x89, 0xCB, 0x48, 0x89, 0xD1, 0xEB, 0x03, 0x8B, 0x43, 0x10, 0x8B, 0x43, 0x18, 0xC3 };
+    EXPECT_EQ_STR("ways: a jump inside the function is followed whatever rcx holds", text(thunk), "00018:w0r1s4*");
+    EXPECT_EQ_STR("ways: ...with the extent unknown it ends the walk", AccessText(run({ { B0, Asm{ B0, {} }.op(thunk).b } }, {})), "");
+    EXPECT_EQ_STR("ways: ...as where the answer is that nobody knows",
+                  AccessText(run({ { B0, Asm{ B0, {} }.op(thunk).b } }, [](uintptr_t) -> uintptr_t { return 0; })), "");
+
+    //   test al,al ; je L ; mov eax,[rcx+10] ; ret ; L: mov eax,[rcx+18] ; ret
+    EXPECT_EQ_STR("ways: both sides of a branch", text({ 0x84, 0xC0, 0x74, 0x04, 0x8B, 0x41, 0x10, 0xC3, 0x8B, 0x41, 0x18, 0xC3 }),
+                  "00010:w0r1s4* 00018:w0r1s4*");
+    //   je L ; mov eax,[rcx+10] ; L: mov eax,[rcx+18] ; ret
+    EXPECT_EQ_STR("ways: where they meet is one place, counted once", text({ 0x74, 0x03, 0x8B, 0x41, 0x10, 0x8B, 0x41, 0x18, 0xC3 }),
+                  "00010:w0r1s4* 00018:w0r1s4*");
+    //   je L ; mov rcx,rdx ; mov eax,[rcx+10] ; ret ; L: mov eax,[rcx+18] ; ret
+    EXPECT_EQ_STR("ways: each side keeps the registers it started with",
+                  text({ 0x74, 0x07, 0x48, 0x89, 0xD1, 0x8B, 0x41, 0x10, 0xC3, 0x8B, 0x41, 0x18, 0xC3 }), "00010:w0r1s4 00018:w0r1s4*");
+    //   L: mov eax,[rcx+10] ; jne L ; mov eax,[rcx+18] ; ret       and one that never ends
+    EXPECT_EQ_STR("ways: a loop is walked once", text({ 0x8B, 0x41, 0x10, 0x75, 0xFB, 0x8B, 0x41, 0x18, 0xC3 }), "00010:w0r1s4* 00018:w0r1s4*");
+    const auto endless = run({ { B0, Asm{ B0, {} }.op({ 0x8B, 0x41, 0x10, 0xEB, 0xFB }).b } }, known);
+    EXPECT("ways: ...and one with no end is no hurry", endless.instrsDecoded == 2 && !endless.budgetHit && AccessText(endless) == "00010:w0r1s4*");
+
+    // Out of the function: a jump there is a handoff, for which rcx must hold this; a branch there is not followed.
+    const std::vector<uint8_t> impl = { 0x8B, 0x41, 0x20, 0xC3 };
+    EXPECT_EQ_STR("ways: a jump out with this is a handoff", AccessText(run({ { B0, Asm{ B0, {} }.rel(0xE9, B1).b }, { B1, impl } }, known)), "00020:w0r1s4*");
+    EXPECT_EQ_STR("ways: ...without it is the end",
+                  AccessText(run({ { B0, Asm{ B0, {} }.op({ 0x48, 0x89, 0xD1 }).rel(0xE9, B1).b }, { B1, impl } }, known)), "");
+    EXPECT_EQ_STR("ways: a branch out is not followed",
+                  AccessText(run({ { B0, Asm{ B0, {} }.op({ 0x0F }).rel(0x84, B1).op({ 0x8B, 0x41, 0x18, 0xC3 }).b }, { B1, impl } }, known)), "00018:w0r1s4*");
+
+    // The function a call hands this to is walked the same way:  je L ; ret ; L: mov eax,[rcx+20] ; ret
+    const auto called = run({ { B0, Asm{ B0, {} }.rel(0xE8, B1).op({ 0xC3 }).b }, { B1, { 0x74, 0x01, 0xC3, 0x8B, 0x41, 0x20, 0xC3 } } }, known);
+    EXPECT("ways: so is the function a call hands this to", called.callsFollowed == 1 && AccessText(called) == "00020:w0r1s4*");
+}
+
 static void Test_Denken_WhatIsAField() {
     constexpr uintptr_t B0 = 0x140000000ULL, B1 = 0x140010000ULL, B2 = 0x140020000ULL, B3 = 0x140030000ULL;
     auto of = [](std::vector<DenkenRegion> regions) { return Denken::Analyze(regions[0].base, MakeReader(&regions)); };
@@ -12860,7 +12903,8 @@ static void Test_Serie_UE4NameIndexInBounds() {
     EXPECT("index 0 (None) ok", Serie::UE4NameIndexInBounds(0, chunkSize, maxChunks));
     EXPECT("index 1 ok",        Serie::UE4NameIndexInBounds(1, chunkSize, maxChunks));
     EXPECT("index 16383 ok",    Serie::UE4NameIndexInBounds(16383, chunkSize, maxChunks));
-    EXPECT("last chunk ok",     Serie::UE4NameIndexInBounds(maxChunks * chunkSize, chunkSize, maxChunks));
+    EXPECT("last chunk ok",     Serie::UE4NameIndexInBounds(maxChunks * chunkSize - 1, chunkSize, maxChunks));
+    EXPECT("past the last chunk rejected", !Serie::UE4NameIndexInBounds(maxChunks * chunkSize, chunkSize, maxChunks));
     // The hazard: a negative index MUST be rejected (a chunkIndex-only guard does not).
     EXPECT("index -1 REJECTED",     !Serie::UE4NameIndexInBounds(-1, chunkSize, maxChunks));
     EXPECT("large negative rejected", !Serie::UE4NameIndexInBounds(-100000, chunkSize, maxChunks));
@@ -14745,6 +14789,7 @@ int main() {
     RUN(Test_Denken_FollowedImplOutlivesItsAlias);
     RUN(Test_Denken_DoesNotFollowNonThisCall);
     RUN(Test_Denken_TerminatesAndGuards);
+    RUN(Test_Denken_WaysThroughAFunction);
     RUN(Test_Denken_WhatIsAField);
     RUN(Test_Denken_LongFunctions);
     RUN(Test_Denken_KeepsWriteSites);

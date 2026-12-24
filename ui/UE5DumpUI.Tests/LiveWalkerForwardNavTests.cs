@@ -1278,6 +1278,25 @@ public class LiveWalkerForwardNavTests
         Assert.False(vm.RowMapLoadStillCurrent(load));           // ...and the load still must not land
     }
 
+    [Theory]
+    [InlineData("CompositeDataTable", "RowStruct", "ObjectProperty", true)]
+    [InlineData("BP_Other_C", "RowStruct", "NameProperty", false)]
+    [InlineData("BP_Other_C", "Owner", "ObjectProperty", false)]
+    public async Task TheRowsAreAskedFor_OfAnObjectThatHasATablesRowStruct(string cls, string field, string type, bool asked)
+    {
+        // [DATATABLE-SUBCLASS-2026-12-23] A composite table has rows as a plain one has.
+        var (dump, vm, _) = OwnerWalker();
+        dump.RegisterStruct(Other, new InstanceWalkResult
+        {
+            Address = Other, Name = "CDT_Loot", ClassName = cls, ClassAddr = OtherCls,
+            Fields = new() { new() { Name = field, TypeName = type, Offset = 0x28, Size = 8 } },
+        });
+
+        await vm.NavigateToAddressCommand.ExecuteAsync(Other);
+
+        Assert.Equal(asked ? Other : null, vm.LastRowMapLoad?.DataTableAddr);
+    }
+
     [Fact]
     public async Task ARowMapLoad_DoesNotLandWhileTheTablesRowViewIsStillOnScreen()
     {

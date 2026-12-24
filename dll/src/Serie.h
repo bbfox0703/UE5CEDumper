@@ -128,7 +128,7 @@ inline bool BlockBitsAreIndistinguishable(int32_t nameIndex, int bitsA, int bits
 inline bool UE4NameIndexInBounds(int32_t nameIndex, int32_t chunkSize, int32_t maxChunks) {
     if (nameIndex < 0 || chunkSize <= 0) return false;
     int32_t chunkIndex = nameIndex / chunkSize;
-    return chunkIndex >= 0 && chunkIndex <= maxChunks;
+    return chunkIndex < maxChunks;   // the word after the last chunk pointer is a count
 }
 
 // [UE4-WIDE-FNAME] Is the pre-4.23 FNameEntry behind table slot `nameIndex` a wide (UTF-16) one? `indexWord` is the

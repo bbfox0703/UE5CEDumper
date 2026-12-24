@@ -296,12 +296,13 @@ static void Sections() {
     const char* const text = "D3 5A 91 0C 77 E2 48 1F B6 05 9D 33";
     const std::vector<uint8_t> b = BytesOf(text);
     memcpy(g_data + 0x40, b.data(), b.size());
-    check("SECTIONS.01 not in data", Macht::AOBScanAll(text, 0).empty() && Macht::AOBScanAllModules(text).empty());
+    check("SECTIONS.01 not in data", Macht::AOBScanAll(text, 0).empty() && Macht::AOBScanOtherModules({ text })[0].empty());
     memcpy(g_code + 0x40, b.data(), b.size());
     memcpy(g_code + sizeof kCode - b.size(), b.data(), b.size());
     const std::vector<uintptr_t> want = { Addr(g_code + 0x40), Addr(g_code + sizeof kCode - b.size()) };
     check("SECTIONS.02 in code, to its very end", Macht::AOBScanAll(text, 0) == want);
-    check("SECTIONS.03 the exe is part of the walk over every module, once", Macht::AOBScanAllModules(text) == want);
+    check("SECTIONS.03 the walk over the other modules leaves the exe out: its caller has just looked there",
+          Macht::AOBScanOtherModules({ text }) == std::vector<std::vector<uintptr_t>>(1) && Macht::AOBScanOtherModules({}).empty());
     Wipe();
 }
 
@@ -476,7 +477,26 @@ static void Modules() {
         Genau::SetModuleAnchor(Addr(engine.data));
         check("MODULES.12 a pattern the exe has is not looked for elsewhere", Scan({ s }, true) == 0 && Tried() == "MOD:1", Tried());
 
-        // The walk over every module is the slow half, and is given up when the client is gone.
+        // [PASS2-ONE-WALK-2026-12-23] Several patterns the exe has not: one walk finds all of them, each keeps its own
+        // matches and its own turn.
+        Wipe();
+        Plant(s, engine.code + 0x40, 0);   // out of the way: P1 is the pattern of the exe here
+        Plant(s, other.code + 0x40, 0);
+        const std::vector<AobSignature> three = { Lea("IN-EXE", P1, 5), Lea("IN-OTHER", P2, 10), Lea("IN-ENGINE", P3, 20) };
+        Plant(three[0], g_code + 0x40, Addr(g_data + 0x200));
+        Plant(three[1], other.code + 0x80, inOther);
+        Plant(three[2], engine.code + 0x80, inEngine);
+        g_accept = { inEngine, inOther };
+        Genau::SetModuleAnchor(Addr(engine.data));
+        check("MODULES.14 the row with the lower priority number first, in whichever module", Scan(three, true) == inOther
+              && Tried() == "IN-EXE:1 IN-OTHER:1!", Tried());
+        g_accept = { inEngine };
+        check("MODULES.15 the next one's matches are its own", Scan(three, true) == inEngine && Tried() == "IN-EXE:1 IN-OTHER:1 IN-ENGINE:1!"
+              && g_rep.scanAddr == Addr(engine.code + 0x80), Tried());
+        check("MODULES.16 the other modules were read once, and the exe not again", Said("AOBScanOtherModules: 1 matches in") == 2
+              && Said("AOBScanBatch: completed") == 1 && Said("AOBScanAll: ") == 0, std::to_string(Said("AOBScanOtherModules: 1 matches in")));
+
+        // The walk over the other modules is given up when the client is gone.
         Wipe();
         g_accept = { inExe };
         const std::vector<AobSignature> two = { Lea("HERE", P2, 10), s };

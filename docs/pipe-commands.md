@@ -2122,7 +2122,7 @@ Reads the rows of a `UDataTable`: finds its RowMap, then returns a page of rows 
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `addr` | hex string | yes | Address of the DataTable object. Its class must be exactly `DataTable` (a subclass such as `CompositeDataTable` is refused). |
+| `addr` | hex string | yes | Address of the DataTable object. Its class must be `DataTable` or derive from it (`CompositeDataTable`, `MirrorDataTable`). |
 | `offset` | int | no (default 0) | Number of allocated rows to skip (pagination). A negative value acts as 0. |
 | `limit` | int | no (default 64, not clamped) | Maximum rows to return. 0 or negative returns no rows. |
 

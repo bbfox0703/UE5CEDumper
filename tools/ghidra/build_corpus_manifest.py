@@ -41,7 +41,7 @@ def parse_sweep(path):
             if s == ')':
                 break
             m = re.match(r'^"([^|]+)\|([^|]*)\|([^|]*)\|(.*)"$', s)
-            if m:
+            if m and m.group(2) != '-':   # `-`: a build with no Ghidra project, so nothing to list here
                 rows.append((m.group(1), m.group(2), m.group(3), m.group(4)))
     return rows
 

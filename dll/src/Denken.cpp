@@ -8,6 +8,7 @@
 
 #include <array>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace Denken {
 namespace {
@@ -80,6 +81,7 @@ struct Accum {
 
 struct Ctx {
     const MemReader&                       reader;
+    const FunctionOf&                      functionOf;
     std::unordered_map<uint32_t, Accum>    byOffset;
     int                                    instrs       = 0;
     int                                    callsFollowed = 0;
@@ -116,7 +118,8 @@ void RecordAccess(Ctx& ctx, int64_t disp, uint8_t sizeBytes, bool isWrite, bool 
     a.highConf = a.highConf || highConf;
 }
 
-// Decode the basic-block run starting at `startAddr` with `this` in `tr`.
+// Walk the code from `startAddr` with `this` in `tr`: every way through the function where its extent is known, else
+// the straight line.
 // `depth` bounds thunk->impl recursion (0 = top thunk, 1 = followed impl).
 void TraceBlock(Ctx& ctx, uintptr_t startAddr, ThisRegs tr, int depth);
 
@@ -143,39 +146,46 @@ bool TryFollow(Ctx& ctx, const ZydisDecodedInstruction& instr,
 }
 
 void TraceBlock(Ctx& ctx, uintptr_t startAddr, ThisRegs tr, int depth) {
+    ZydisDecoder decoder;
+    if (!ZYAN_SUCCESS(ZydisDecoderInit(&decoder, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64))) return;
+
     std::vector<uint8_t> buf(kReadChunk);
-    uintptr_t blockAddr = startAddr;
+    uintptr_t winAddr = 0;   // what buf holds: got bytes from here
+    size_t    got     = 0;
 
-    // Outer loop allows a tail-call JMP to "continue" the block at a new
-    // address without growing the C++ stack (we just re-read from there).
-    for (int hops = 0; hops < kMaxFollow + 2; ++hops) {
-        size_t got = ctx.reader(blockAddr, buf.data(), buf.size());
-        if (got == 0) return;
+    // Places still to be walked from, each with the registers that hold `this` on arrival. One instruction is walked
+    // once, with the state of the way that reached it first.
+    struct Way { uintptr_t at; ThisRegs tr; };
+    std::vector<Way> ways{ { startAddr, tr } };
+    std::unordered_set<uintptr_t> seen;
+    int handoffs = 0;
 
-        ZydisDecoder decoder;
-        if (!ZYAN_SUCCESS(ZydisDecoderInit(
-                &decoder, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64)))
-            return;
-
-        size_t    consumed = 0;
-        uintptr_t ip       = blockAddr;
-        bool      jumped   = false;
+    while (!ways.empty()) {
+        uintptr_t ip = ways.back().at;
+        tr = std::move(ways.back().tr);
+        ways.pop_back();
+        // [DENKEN-BRANCHES-2026-12-23] 0 = nobody knows: then no jump can be called one inside the function.
+        const uintptr_t home = ctx.functionOf ? ctx.functionOf(ip) : 0;
 
         for (int step = 0; ; ++step) {
+            if (seen.count(ip)) break;
             // Stopped with code still ahead: what was found is not all of it.
-            if (ctx.instrs >= kInstrBudget || step >= kBlockGuard) { ctx.budgetHit = true; return; }
-            // The window is a full one and the next instruction may cross its end: read on from here.
-            if (got == buf.size() && got - consumed < ZYDIS_MAX_INSTRUCTION_LENGTH) {
+            if (ctx.instrs >= kInstrBudget) { ctx.budgetHit = true; return; }
+            if (step >= kBlockGuard) { ctx.budgetHit = true; break; }
+            // Outside the window, or a full window whose end the next instruction may cross: read on from here.
+            if (ip < winAddr || ip - winAddr >= got ||
+                (got == buf.size() && got - (ip - winAddr) < ZYDIS_MAX_INSTRUCTION_LENGTH)) {
                 got = ctx.reader(ip, buf.data(), buf.size());
-                consumed = 0;
+                winAddr = ip;
+                if (got == 0) break;   // the end of readable memory
             }
-            if (consumed >= got) return;   // the end of readable memory
 
             ZydisDecodedInstruction instr;
             ZydisDecodedOperand     ops[ZYDIS_MAX_OPERAND_COUNT];
             if (!ZYAN_SUCCESS(ZydisDecoderDecodeFull(
-                    &decoder, buf.data() + consumed, got - consumed, &instr, ops)))
-                return;   // undecodable byte (likely padding / past the body)
+                    &decoder, buf.data() + (ip - winAddr), got - (ip - winAddr), &instr, ops)))
+                break;   // undecodable byte (likely padding / past the body)
+            seen.insert(ip);
             ctx.instrs++;
 
             // --- record [reg+disp] memory accesses ----------------------
@@ -202,32 +212,30 @@ void TraceBlock(Ctx& ctx, uintptr_t startAddr, ThisRegs tr, int depth) {
             const ZydisInstructionCategory cat = instr.meta.category;
 
             // --- terminators / transfers --------------------------------
-            if (cat == ZYDIS_CATEGORY_RET) return;
+            if (cat == ZYDIS_CATEGORY_RET) break;
+            // Where every branch is followed, what comes after a trap is reached by one or is padding.
+            if (home != 0 && instr.mnemonic == ZYDIS_MNEMONIC_INT3) break;
 
-            if (cat == ZYDIS_CATEGORY_UNCOND_BR) {
-                // Tail-call: if it hands `this` (RCX) to readable code, keep
-                // tracing at the target in this same block; else stop.
-                if (depth == 0 && tr.Has(ZYDIS_REGISTER_RCX) &&
-                    instr.operand_count_visible >= 1 &&
-                    ops[0].type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
-                    ZyanU64 tgt = 0;
-                    if (ZYAN_SUCCESS(ZydisCalcAbsoluteAddress(&instr, &ops[0], ip, &tgt))
-                        && tgt && tgt != ip) {
-                        blockAddr = static_cast<uintptr_t>(tgt);
-                        jumped = true;
-                    }
+            if (cat == ZYDIS_CATEGORY_UNCOND_BR || cat == ZYDIS_CATEGORY_COND_BR) {
+                ZyanU64 to = 0;
+                if (instr.operand_count_visible < 1 || ops[0].type != ZYDIS_OPERAND_TYPE_IMMEDIATE ||
+                    !ZYAN_SUCCESS(ZydisCalcAbsoluteAddress(&instr, &ops[0], ip, &to)))
+                    to = 0;
+                const auto target = static_cast<uintptr_t>(to);
+                const bool leaves = cat == ZYDIS_CATEGORY_UNCOND_BR;
+                if (target != 0 && home != 0 && ctx.functionOf(target) == home) {
+                    if (!seen.count(target)) ways.push_back({ target, tr });
+                } else if (leaves && target != 0 && depth == 0 && tr.Has(ZYDIS_REGISTER_RCX) && handoffs <= kMaxFollow) {
+                    // Tail-call: it hands `this` (RCX) to other code, which is walked in its place.
+                    ++handoffs;
+                    ways.push_back({ target, tr });
                 }
-                break;   // leave inner loop (either jumped, or stop)
+                if (leaves) break;
             }
-
-            if (cat == ZYDIS_CATEGORY_CALL) {
+            else if (cat == ZYDIS_CATEGORY_CALL) {
                 TryFollow(ctx, instr, ops, ip, tr, depth);
                 // The call clobbers volatile registers regardless.
                 for (auto r : kVolatile) tr.Remove(r);
-            }
-            else if (cat == ZYDIS_CATEGORY_COND_BR) {
-                // Fall through (don't follow the taken branch). The insn
-                // writes no tracked reg, so no state change.
             }
             else if (instr.mnemonic == ZYDIS_MNEMONIC_MOV &&
                      instr.operand_count_visible >= 2 &&
@@ -257,21 +265,18 @@ void TraceBlock(Ctx& ctx, uintptr_t startAddr, ThisRegs tr, int depth) {
             // the moment its this-alias dies and lose its later low-confidence accesses (dll_helpers_test's
             // Test_Denken_FollowedImplOutlivesItsAlias). kInstrBudget and kBlockGuard bound the cost instead.
 
-            consumed += instr.length;
-            ip       += instr.length;
+            ip += instr.length;
         }
-
-        if (!jumped) break;   // block ended without a tail-call to continue
     }
 }
 
 } // namespace
 
-NativeAnalysisResult Analyze(uintptr_t startAddr, const MemReader& reader) {
+NativeAnalysisResult Analyze(uintptr_t startAddr, const MemReader& reader, const FunctionOf& functionOf) {
     NativeAnalysisResult result;
     if (!startAddr || !reader) return result;
 
-    Ctx ctx{ reader };
+    Ctx ctx{ reader, functionOf };
     ThisRegs tr;
     tr.Add(ZYDIS_REGISTER_RCX);   // MS x64: Context(this) arrives in RCX
 

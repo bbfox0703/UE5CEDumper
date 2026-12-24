@@ -99,7 +99,7 @@ GNames+0x10: Blocks[0] (first chunk pointer)
 
 ## GObjects Array Layouts
 
-### Chunked (FChunkedFixedUObjectArray, UE4.21+/UE5)
+### Chunked (FChunkedFixedUObjectArray, UE4.20+/UE5)
 
 ```
 GObjects → FUObjectArray
@@ -114,7 +114,7 @@ Or for UE4 with extra members:
   +0x04: NumElements (or ObjLastNonGCIndex)
 ```
 
-### Flat (FFixedUObjectArray, UE4.1?–4.20)
+### Flat (FFixedUObjectArray, UE4.11–4.19)
 
 ```
 GObjects → FUObjectArray
@@ -352,8 +352,8 @@ qualify: their PE resources report 5.7, so they exit at tier 1 and never reach t
 
 | Size | Used by |
 |------|---------|
-| 16B | UE5 standard, some UE4 without GC clustering |
-| 24B | Most UE4 (Object\* + Flags + ClusterRootIndex + SerialNumber + pad) |
+| 16B | UE4 before GC clustering, some licensees |
+| 24B | UE5 and most UE4 (Object\* + Flags + ClusterRootIndex + SerialNumber, then RefCount or pad) |
 | 20B | Rare variants |
 
 Detection via `DetectItemSize()`: walk stride-aligned positions, validate with FNamePool string resolution. Score = `named * 10 - bad * 3`. When all scores negative, pick stride with fewest bad items (fallback v5).
@@ -388,7 +388,7 @@ Constants (calibratable, defaults from assumed UE5.7 source): `AlignBits=3` (UOb
 2. Or find a `Vector` UStruct (fields X/Y/Z at byte offsets 0/4/8)
 3. Walk the `ChildProperties` chain, match fields by name and expected offset
 4. From matching, derive: `FField::Name`, `FField::Next`, `FProperty::Offset_Internal`, `UStruct::ChildProperties`
-5. Detect CasePreservingName: if derived `FField::Flags` offset = 0x38, add +0x8 to all FField/FProperty offsets
+5. Detect CasePreservingName: if the derived `FField::Name` offset is 0x8 past its standard place, add +0x8 to all FField/FProperty offsets
 
 All DLL code uses `DynOff::*` namespace (mutable `inline int` values), never hardcoded `constexpr` offsets.
 
