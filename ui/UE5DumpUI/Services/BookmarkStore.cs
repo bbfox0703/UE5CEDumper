@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using UE5DumpUI.Core;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 
 namespace UE5DumpUI.Services;
@@ -32,6 +35,8 @@ public sealed class BookmarkStore
     private readonly string _dir;
     private readonly ILoggingService? _log;
     private readonly object _ioLock = new();
+    // Games whose file was there and could not be read: what the caller holds then is not what the file holds.
+    private readonly HashSet<string> _unread = new(StringComparer.Ordinal);
 
     private static readonly BookmarkJsonContext s_jsonCtx = BookmarkJsonContext.Default;
 
@@ -63,6 +68,7 @@ public sealed class BookmarkStore
             TryDeleteStaleTemp(path);
             try
             {
+                _unread.Remove(peHash);
                 if (!File.Exists(path)) return new BookmarkFile { PeHash = peHash };
                 var json = File.ReadAllText(path);
                 // No TouchUsed here: nothing sweeps this folder, so a last-used stamp
@@ -72,6 +78,7 @@ public sealed class BookmarkStore
             }
             catch (Exception ex)
             {
+                _unread.Add(peHash);
                 _log?.Warn(Constants.LogCatView, $"BookmarkStore: failed to load {peHash}, using empty: {ex.Message}");
                 return new BookmarkFile { PeHash = peHash };
             }
@@ -91,7 +98,9 @@ public sealed class BookmarkStore
                 var path = PathFor(peHash);
                 var temp = path + ".tmp";
                 File.WriteAllText(temp, json);
+                CopyAsideIfUnread(peHash, path);
                 File.Move(temp, path, overwrite: true);
+                _unread.Remove(peHash);
             }
             catch (Exception ex)
             {
@@ -109,13 +118,50 @@ public sealed class BookmarkStore
             try
             {
                 var path = PathFor(peHash);
+                CopyAsideIfUnread(peHash, path);
                 if (File.Exists(path)) File.Delete(path);
+                _unread.Remove(peHash);
             }
             catch (Exception ex)
             {
                 _log?.Error(Constants.LogCatView, "BookmarkStore: failed to delete", ex);
             }
         }
+    }
+
+    /// <summary>
+    /// Copy the game's file aside as <c>&lt;file&gt;.corrupt-&lt;stamp&gt;</c> (at most
+    /// <see cref="AtomicFileHygiene.MaxCorruptCopies"/>) when it is about to be replaced or deleted and nobody has
+    /// seen its bookmarks: its load failed, or it does not parse. The copy itself is unguarded on purpose -- a failure
+    /// goes to the caller's catch, which then leaves the file alone.
+    /// </summary>
+    private void CopyAsideIfUnread(string peHash, string path)
+    {
+        if (!File.Exists(path) || (!_unread.Contains(peHash) && Parses(path))) return;
+        var name  = Path.GetFileName(path);
+        var fresh = AtomicFileHygiene.QuarantineNameFor(name, DateTime.UtcNow);
+        File.Copy(path, Path.Combine(_dir, fresh), overwrite: false);
+        _log?.Warn(Constants.LogCatView, $"BookmarkStore: {name} had not been read, copied aside to {fresh}");
+        try
+        {
+            // The copy just made is never a prune candidate, and it still counts toward the cap: hence the -1.
+            var others = Directory.EnumerateFiles(_dir, AtomicFileHygiene.CorruptPrefixFor(name) + "*")
+                                  .Select(p => Path.GetFileName(p)!)
+                                  .Where(n => !string.Equals(n, fresh, StringComparison.OrdinalIgnoreCase));
+            foreach (var stale in AtomicFileHygiene.SelectCorruptCopiesToPrune(
+                         others, name, AtomicFileHygiene.MaxCorruptCopies - 1))
+                File.Delete(Path.Combine(_dir, stale));
+        }
+        catch (Exception ex)
+        {
+            _log?.Warn(Constants.LogCatView, $"BookmarkStore: pruning old copies failed: {ex.Message}");
+        }
+    }
+
+    private static bool Parses(string path)
+    {
+        try { return JsonSerializer.Deserialize(File.ReadAllText(path), s_jsonCtx.BookmarkFile) != null; }
+        catch { return false; }
     }
 
     private static void TryDeleteStaleTemp(string path)
