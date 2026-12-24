@@ -667,6 +667,13 @@ function dissect.createFromPath(fullPath)
     return dissect.createFromClass(addr)
 end
 
+-- Opens the dissect window on THIS structure. createStructureForm takes a name and selects the first structure that
+-- has it, which can be another game's or another package's class.
+local function showStructure(ceStruct)
+    local form = createStructureForm(nil, nil, ceStruct.Name)
+    if form then form.MainStruct = ceStruct end
+end
+
 -- ----------------------------------------------------------------
 -- PUBLIC: Interactive creation — prompt user for class address/path
 -- ----------------------------------------------------------------
@@ -681,7 +688,7 @@ function dissect.createInteractive()
     if addr and addr ~= 0 then
         local ceStruct = dissect.createFromClass(addr)
         if ceStruct then
-            createStructureForm(nil, nil, ceStruct.Name)
+            showStructure(ceStruct)
         end
         return ceStruct
     end
@@ -691,7 +698,7 @@ function dissect.createInteractive()
     if addr ~= 0 then
         local ceStruct = dissect.createFromClass(addr)
         if ceStruct then
-            createStructureForm(nil, nil, ceStruct.Name)
+            showStructure(ceStruct)
         end
         return ceStruct
     end
@@ -701,7 +708,7 @@ function dissect.createInteractive()
     if addr ~= 0 then
         local ceStruct = dissect.createFromClass(addr)
         if ceStruct then
-            createStructureForm(nil, nil, ceStruct.Name)
+            showStructure(ceStruct)
         end
         return ceStruct
     end
