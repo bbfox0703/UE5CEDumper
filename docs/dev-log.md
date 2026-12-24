@@ -29,6 +29,29 @@ builds ≤696 in
 
 -----
 
+## 2026-12-24 (build 3826) — Eleven fixes from a review of the whole code: wrong values no longer sent or searched, bookmarks kept `[REVIEW-ELEVEN-2026-12-24]`
+
+- **The Invoke dialog refuses a value it cannot read.** `1,5` for a float, `abc` for a number or a mistyped address was
+  sent as 0 and reported as OK. A struct's sub-fields as well. An empty box is still 0.
+- **Copied invoke scripts and the invoke form send Chinese, Japanese and accented text correctly**; each byte of it used
+  to become a character of its own. Text that is not valid UTF-8 is refused. The helper is 1.7.
+- **String buffers of a game that was closed are no longer freed in the next one.**
+- **An SPC query says which snapshot's value filter has no number**, where it searched for 0. The group query too.
+- **Bookmarks survive a failed read.** When the file could not be opened or is damaged, it is copied aside
+  (`.corrupt-<time>`, the last few kept) before the next save replaces it; if it cannot be copied, it is left alone.
+- **Class Pivot reports a snapshot list it could not read**, and no longer shows another game's snapshots and classes.
+- **The init record in Cheat Engine stops only the pipe server it started**: ticking it during a proxy's first scan no
+  longer claims that proxy, and unticking it with another game open leaves that game alone. The record the UI pushes too.
+- **Unticking a trainer's Setup first now lands the character and takes the protection off.** Changing from one Fly
+  preset to another no longer leaves the character hovering after Fly is off.
+- **Structure Dissect builds a structure anew for another game, another class of the same name, or after a re-scan**, and
+  the window opens on the new one. When the DLL stops answering during an auto dissect, Cheat Engine's structure is left as
+  it was, not half filled and locked.
+
+Each fix has a test that failed before it; the Lua ones run on Cheat Engine's own Lua. A second reader of the fixes found
+five more cases (the Fly preset change, the dissect window, three in Class Pivot), also fixed with tests. Nothing here
+has been run in Cheat Engine on a game yet: verification-register.md has those checks.
+
 ## 2026-12-24 (build 3825) — Texts as the game shows them, a faster first scan, and four more finds from the Everspace 2 PDB `[FTEXT-DISPLAYED-2026-12-23]` `[AOB-FIRST-BATCH-2026-12-23]`
 
 Everspace 2 5.6.1 ships a full PDB, so what the DLL says about the running game could be compared with what the compiler
