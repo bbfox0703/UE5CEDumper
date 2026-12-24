@@ -98,6 +98,15 @@ public partial class SpcSnapshotPick : ObservableObject
         OnPropertyChanged(nameof(GroupAbsPreview));
     }
 
+    /// <summary>True when a value filter of <paramref name="kind"/> needs a bound that is empty or not a number. The
+    /// predicate builders below read such a bound as 0, so a query must not start with one.</summary>
+    internal static bool HasUnreadableBound(string kind, string low, string high)
+    {
+        static bool Bad(string s) => !(double.TryParse(s.Trim(), System.Globalization.NumberStyles.Any,
+            System.Globalization.CultureInfo.InvariantCulture, out var v) && double.IsFinite(v));
+        return (kind is "Exact" or "Between" or "≥" && Bad(low)) || (kind is "Between" or "≤" && Bad(high));
+    }
+
     /// <summary>Compile this row's UI choice into an absolute predicate.</summary>
     public SpcAbsolutePredicate ToAbsolutePredicate()
     {
@@ -626,6 +635,11 @@ public partial class SpcQueryViewModel : ViewModelBase
         if (selected.Count < 2)
         {
             StatusText = "Select at least two snapshots.";
+            return;
+        }
+        if (selected.FirstOrDefault(p => SpcSnapshotPick.HasUnreadableBound(p.AbsKind, p.AbsLow, p.AbsHigh)) is { } bad)
+        {
+            StatusText = Res.Format("str.Spc.Status.BoundNotNumber", bad.Meta.Label);
             return;
         }
 

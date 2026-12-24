@@ -153,9 +153,17 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "if UE5T then");
         Line(sb, "  if UE5T_stopKnob then UE5T_stopKnob('speed'); UE5T_stopKnob('grav'); UE5T_stopKnob('jump') end");
         Line(sb, "  local t = UE5T.god_timer");
-        Line(sb, "  if t then t.destroy(); UE5T.god_timer = nil end");
+        // God Mode and Fly are undone here and not left to their own records: those need the symbol and the preset
+        // tag, which go below. Only when the timer ran -- otherwise the values are the game's own.
+        Line(sb, "  if t then");
+        Line(sb, "    t.destroy(); UE5T.god_timer = nil");
+        Line(sb, "    UE5T_restoreGod()");
+        Line(sb, "  end");
         Line(sb, "  local ft = UE5T.fly_timer");
-        Line(sb, "  if ft then ft.destroy(); UE5T.fly_timer = nil end");
+        Line(sb, "  if ft then");
+        Line(sb, "    ft.destroy(); UE5T.fly_timer = nil");
+        Line(sb, "    UE5T_restoreFly()");
+        Line(sb, "  end");
         Line(sb, "  UE5T.fly_preset = nil");
         Line(sb, "  synchronize(function() unregisterSymbol(UE5T.sym) end)");
         Line(sb, "end");
@@ -195,6 +203,23 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "  local isSet = math.floor(b / mask) % 2");
         Line(sb, "  if want == 1 and isSet == 0 then writeByte(a, b + mask)");
         Line(sb, "  elseif want == 0 and isSet == 1 then writeByte(a, b - mask) end");
+        Line(sb, "end");
+        Line(sb, "function UE5T_restoreGod()   -- every protection bit back to unprotected");
+        Line(sb, "  local p = UE5T_pawn()");
+        Line(sb, "  if p then for _, g in ipairs(UE5T.godBits) do UE5T_setbit(p + g.off, g.mask, 1 - g.protect) end end");
+        Line(sb, "end");
+        Line(sb, "function UE5T_restoreFly()   -- the captured MovementMode, and standing still");
+        Line(sb, "  if UE5T_ready and UE5T.fly_pawn then");
+        Line(sb, "    local p = UE5T_pawn()");
+        Line(sb, "    local c = p and UE5T_deref(p, UE5T.cmcOff)");
+        Line(sb, "    if c then");
+        Line(sb, "      writeByte(c + UE5T.moveModeOff, UE5T.fly_baseMode or 1)");
+        Line(sb, "      UE5T_wrv(c + UE5T.velOff, 0)");
+        Line(sb, "      UE5T_wrv(c + UE5T.velOff + UE5T.vecWidth, 0)");
+        Line(sb, "      UE5T_wrv(c + UE5T.velOff + 2 * UE5T.vecWidth, 0)");
+        Line(sb, "    end");
+        Line(sb, "  end");
+        Line(sb, "  UE5T.fly_pawn = nil");
         Line(sb, "end");
         Line(sb, "function UE5T_stopKnob(key)");
         Line(sb, "  local t = UE5T[key..'_timer']");
@@ -306,10 +331,7 @@ public static class StandaloneTrainerScriptGenerator
         BeginDisable(sb);
         Line(sb, "local t = UE5T and UE5T.god_timer");
         Line(sb, "if t then t.destroy(); UE5T.god_timer = nil end");
-        Line(sb, "if UE5T_ready then");
-        Line(sb, "  local p = UE5T_pawn()");
-        Line(sb, "  if p then for _, g in ipairs(UE5T.godBits) do UE5T_setbit(p + g.off, g.mask, 1 - g.protect) end end");
-        Line(sb, "end");
+        Line(sb, "if UE5T_ready then UE5T_restoreGod() end");
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndDisable(sb);
         return sb.ToString();
@@ -349,7 +371,8 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "  return");
         Line(sb, "end");
         Line(sb, "local old = UE5T.fly_timer");
-        Line(sb, "if old then old.destroy(); UE5T.fly_timer = nil end");
+        // Restored first when another preset was flying: the capture below would take its MOVE_Flying for the natural mode.
+        Line(sb, "if old then old.destroy(); UE5T.fly_timer = nil; UE5T_restoreFly() end");
         Line(sb, $"UE5T.fly_preset = {idx}   -- this preset now owns the shared fly timer");
         Line(sb, "UE5T.fly_pawn = nil   -- re-capture the natural MovementMode on (re)enable");
         Line(sb, "local t = createTimer(nil, false)");
@@ -395,17 +418,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "  local t = UE5T.fly_timer");
         Line(sb, "  if t then t.destroy(); UE5T.fly_timer = nil end");
         Line(sb, "  UE5T.fly_preset = nil");
-        Line(sb, "  if UE5T_ready and UE5T.fly_pawn then");
-        Line(sb, "    local p = UE5T_pawn()");
-        Line(sb, "    local c = p and UE5T_deref(p, UE5T.cmcOff)");
-        Line(sb, "    if c then");
-        Line(sb, "      writeByte(c + UE5T.moveModeOff, UE5T.fly_baseMode or 1)   -- restore MovementMode");
-        Line(sb, "      UE5T_wrv(c + UE5T.velOff, 0)");
-        Line(sb, "      UE5T_wrv(c + UE5T.velOff + UE5T.vecWidth, 0)");
-        Line(sb, "      UE5T_wrv(c + UE5T.velOff + 2 * UE5T.vecWidth, 0)");
-        Line(sb, "    end");
-        Line(sb, "  end");
-        Line(sb, "  UE5T.fly_pawn = nil");
+        Line(sb, "  UE5T_restoreFly()");
         Line(sb, "end");
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndDisable(sb);

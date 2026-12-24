@@ -394,6 +394,67 @@ public class CeInjectScriptGeneratorTests
             "the enable block must clear the flag before its first bail-out, not only in the serving branch");
     }
 
+    /// <summary>Ticks and unticks the generated record on CE's VM. <paramref name="loaded"/> and
+    /// <paramref name="initState"/> are what the game holds at the tick; <paramref name="pidAtUntick"/> is the process CE
+    /// has open at the untick (it is 100 at the tick).</summary>
+    private static string TickThenUntick(bool loaded, int initState, int pidAtUntick)
+    {
+        string script = CeInjectScriptGenerator.Generate(Dll);
+        string Block(string part) => System.Text.RegularExpressions.Regex.Match(part, @"\{\$lua\}\r?\n(.*?)\r?\n\{\$asm\}",
+            System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        string lua = $$"""
+            local PID, LOADED, STATE, TICK, CALLS, MSG, TIMERS = 100, {{(loaded ? "true" : "false")}}, {{initState}}, 0, {}, 0, {}
+            local ADDR = {}
+            function getAddress(n) if not LOADED then return 0 end if n:find('g_invokeMailbox', 1, true) then return 0x1000 end ADDR[n] = ADDR[n] or { export = n } return ADDR[n] end
+            function getAddressSafe(n) if LOADED and n == 'g_invokeMailbox' then return 0x1000 end return nil end
+            function readInteger(a) return a == 0x1000 + {{CeMailboxLayout.OffInitState}} and STATE or 0 end
+            function getOpenedProcessID() return PID end
+            function getTickCount() TICK = TICK + 100 return TICK end
+            function sleep() if STATE == {{CeMailboxLayout.InitRunning}} then STATE = {{CeMailboxLayout.InitReady}} end end
+            function processMessages() end
+            function processMessagesPaintOnly() end
+            function reinitializeSymbolhandler() end
+            function showMessage() MSG = MSG + 1 end
+            function injectDLL() LOADED, STATE = true, {{CeMailboxLayout.InitRunning}} return true end
+            function executeCodeEx(_, _, fn)
+              CALLS[#CALLS + 1] = fn.export
+              if fn.export == 'UE5_AutoStart' and STATE == 0 then STATE = {{CeMailboxLayout.InitRunning}} end
+              return 1
+            end
+            function createTimer() local t = { destroy = function() end } TIMERS[#TIMERS + 1] = t return t end
+            function synchronize(f) f() end
+            function getLuaEngine() return { Close = function() end } end
+            local memrec = { Active = true, ID = 1 }
+            local function run(src) assert(load('local syntaxcheck,memrec=...\n' .. src))(false, memrec) end
+            run([==[{{Block(Enable(script))}}]==])
+            for _, t in ipairs(TIMERS) do if t.OnTimer then t.OnTimer(t) end end
+            io.write('ticked=' .. tostring(memrec.Active) .. ' dialogs=' .. MSG .. '\n')
+            PID, STATE = {{pidAtUntick}}, {{CeMailboxLayout.InitReady}}
+            run([==[{{Block(Disable(script))}}]==])
+            io.write('calls=' .. table.concat(CALLS, ',') .. '\n')
+            """;
+        var (exit, output) = CeLua53Host.Run(lua);
+        Assert.True(exit == 0, output);
+        return output.Replace("\r\n", "\n");
+    }
+
+    [Fact]
+    public void A_proxy_whose_scan_is_still_running_is_not_claimed()
+    {
+        var o = TickThenUntick(loaded: true, CeMailboxLayout.InitRunning, pidAtUntick: 100);
+        Assert.Contains("ticked=false dialogs=1", o);
+        Assert.Contains("calls=\n", o);            // neither joined nor shut down
+    }
+
+    [Fact]
+    public void Unticking_in_another_process_leaves_its_pipe_server_alone()
+    {
+        Assert.Contains("calls=\n", TickThenUntick(loaded: false, 0, pidAtUntick: 200));
+        // Controls: in the same process the record shuts down what it injected, and what it revived.
+        Assert.Contains("ticked=true dialogs=0\ncalls=UE5_Shutdown\n", TickThenUntick(loaded: false, 0, pidAtUntick: 100));
+        Assert.Contains("calls=UE5_AutoStart,UE5_Shutdown\n", TickThenUntick(loaded: true, 0, pidAtUntick: 100));
+    }
+
     [Fact]
     public void Disable_releases_ownership_after_tearing_down()
     {

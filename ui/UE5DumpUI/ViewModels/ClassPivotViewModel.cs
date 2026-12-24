@@ -470,7 +470,9 @@ public partial class ClassPivotViewModel : ViewModelBase
 
             if (SelectedSnapshot == null)
             {
-                StatusText = "No snapshot captured yet — capture one on the Snapshot tab first.";
+                // Not when the list could not be read: the error says so, and there may well be snapshots.
+                StatusText = ErrorMessage == null
+                    ? "No snapshot captured yet — capture one on the Snapshot tab first." : "";
                 return;
             }
 
@@ -619,6 +621,9 @@ public partial class ClassPivotViewModel : ViewModelBase
     // ("old data") snapshots.
     private bool _refreshing;
 
+    /// <summary>The message a failed list read put up, so the next read that works takes down that one and no other.</summary>
+    private string? _listError;
+
     [RelayCommand]
     public async Task RefreshAsync()
     {
@@ -629,8 +634,24 @@ public partial class ClassPivotViewModel : ViewModelBase
         // rebuild inline inside a binding event (the crash).
         // Exclude UNUSABLE snapshots (captures that spanned a GObjects drift): a
         // pivot over temporally-inconsistent rows mixes two worlds' instances.
-        var list = (await Task.Run(() => _store.ListSnapshotsAsync()))
-            .Where(m => m.IsUsable).ToList();
+        List<SnapshotMeta> list;
+        try
+        {
+            list = (await Task.Run(() => _store.ListSnapshotsAsync()))
+                .Where(m => m.IsUsable).ToList();
+            if (_listError != null && ErrorMessage == _listError) ClearError();
+            _listError = null;
+        }
+        catch (Exception ex)
+        {
+            _log.Error(Constants.LogCatView, "Pivot: list snapshots failed", ex);
+            SetError(ex);
+            _listError = ErrorMessage;
+            // The same game: the list on screen is still its own. Another game: those ids name other snapshots in its
+            // database, so the picker is emptied.
+            if (pe == _listedPe) return;
+            list = new List<SnapshotMeta>();
+        }
 
         // Capture what the user had chosen BEFORE the rebuild throws the objects
         // away, or a refresh resets the picker to "newest" plus the two-newest ticks and
@@ -685,7 +706,9 @@ public partial class ClassPivotViewModel : ViewModelBase
         }
         // Now that the collection rebuild has settled and suppression is lifted, load
         // classes for the final selection once — no re-entrancy into the selection model.
-        if (SelectedSnapshot != null) PendingLoad = LoadClassesAsync();
+        // No selection clears them: the classes on screen are then another game's. Not under the DataTable source, which
+        // shows its own fields in the same list; leaving that source loads the classes again anyway.
+        if (SelectedSnapshot != null || !IsDataTableSource) PendingLoad = LoadClassesAsync();
     }
 
     // (Re)build the Suggest-Targets picker from the current snapshot list (newest
@@ -740,7 +763,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         // a hole: a miss in flight, then a switch to an ALREADY-cached snapshot, would let
         // the miss complete and overwrite the cached list with the wrong snapshot's.
         int id = ++_classLoadId;
-        if (SelectedSnapshot == null) { _allClasses.Clear(); Classes.Clear(); return; }
+        if (SelectedSnapshot == null) { SelectedClass = null; _allClasses.Clear(); Classes.Clear(); return; }
         long snapId = SelectedSnapshot.Id;
         bool arrayMode = IsArraySource;
         // [A4-PIVOT-CROSSGAME-ID] The game is captured HERE, at load start: a load in flight across a game switch then

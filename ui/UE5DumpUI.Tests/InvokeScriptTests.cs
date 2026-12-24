@@ -644,6 +644,45 @@ public class InvokeScriptTests
     }
 
     [Fact]
+    public void TheFormsStringBuilder_WritesUtf16_OnCesVm()
+    {
+        var func = new FunctionInfoModel
+        {
+            Name = "SetName", ParmsSize = 16, NumParms = 1,
+            Params = new List<FunctionParamModel> { new() { Name = "NewName", TypeName = "StrProperty", Size = 16, Offset = 0 } },
+        };
+        var script = InvokeScriptGenerator.Generate("Pawn_C", "SetName", func);
+        int from = script.IndexOf("local function writeFStr(", StringComparison.Ordinal);
+        string body = script[from..(script.IndexOf("\nend\n", from, StringComparison.Ordinal) + 5)];
+        string lua = $$"""
+            local MEM, SIZE = {}, nil
+            function allocateMemory(n) SIZE = n return 0x5000 end
+            function writeBytes(a, t) for i = 1, #t do MEM[#MEM + 1] = string.format('%02X', t[i]) end end
+            function writeQword() end
+            local NUM = {}
+            function writeInteger(a, v) NUM[#NUM + 1] = v end
+            {{body}}
+            local function show(s, wide)
+              MEM, NUM, SIZE = {}, {}, nil
+              local ok, err = pcall(writeFStr, 0x100, s, wide)
+              print(ok and table.concat(MEM, '') .. '/' .. NUM[1] .. '/' .. NUM[2] .. '/' .. SIZE
+                    or 'REFUSED ' .. tostring(SIZE) .. ' ' .. tostring(err))
+            end
+            show('hi', true) show('測試', true) show('\u{1F600}', true) show('', true) show('é', false) show('\xB4\xFA', true)
+            """;
+        var (exit, output) = CeLua53Host.Run(lua);
+        Assert.True(exit == 0, output);
+        var lines = output.Replace("\r\n", "\n").Split('\n');
+        Assert.Equal("680069000000/3/3/6", lines[0]);
+        Assert.Equal("2C6E668A0000/3/3/6", lines[1]);    // two characters, not six
+        Assert.Equal("3DD800DE0000/3/3/6", lines[2]);    // a surrogate pair
+        Assert.Equal("0000/1/1/2", lines[3]);
+        Assert.Equal("C3A900/3/3/3", lines[4]);          // narrow: the bytes themselves
+        Assert.StartsWith("REFUSED nil", lines[5]);
+        Assert.Contains("UTF-8", lines[5]);
+    }
+
+    [Fact]
     public void Generate_NarrowStringInputParam_UsesNarrowFlag()
     {
         var func = new FunctionInfoModel
@@ -761,7 +800,7 @@ public class InvokeScriptTests
         Assert.Contains("t == 'fstring'", content);
         Assert.Contains("t == 'fstringn'", content);
         Assert.Contains("t == 'fstruct'", content);               // by-value struct param support
-        Assert.Contains("THIS_HELPER_VERSION = '1.6'", content);   // [R7-X5] the version gate; 1.6 ([INVOKE-NONSTATIC-ON-CDO]) replaces a resident 1.5
+        Assert.Contains("THIS_HELPER_VERSION = '1.7'", content);   // [R7-X5] the version gate; 1.7 (UTF-16 strings) replaces a resident 1.6
         Assert.Contains("t == 'asset'", content);
     }
 
@@ -2535,6 +2574,7 @@ public class InvokeScriptTests
             MEM[CV + 0x08] = 1
             MEM[MB + 0x72C] = {{I(outFlags)}}
             local T = 0
+            function getOpenedProcessID() return 1 end
             function getTickCount() T = T + 50 return T end
             function sleep() end
             function processMessages() end
@@ -2686,7 +2726,7 @@ public class InvokeScriptTests
         Assert.Contains("local ok, err, warn = invokeUFunction(", baked, StringComparison.Ordinal);
         Assert.Contains("if ok and not warn and DEBUG == 0 then", baked, StringComparison.Ordinal);
         var helper = HelperLuaResource.Read();
-        Assert.Contains("local THIS_HELPER_VERSION = '1.6'", helper, StringComparison.Ordinal);
+        Assert.Contains("local THIS_HELPER_VERSION = '1.7'", helper, StringComparison.Ordinal);
         Assert.Contains("local MAILBOX_CONTRACT_INVOKE_OUT = 7", helper, StringComparison.Ordinal);
     }
 

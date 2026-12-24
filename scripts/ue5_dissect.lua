@@ -38,7 +38,7 @@
 -- ----------------------------------------------------------------
 _ue5_dissect_state = _ue5_dissect_state or {
   structList  = {},   -- saved CE structure references
-  structCache = {},   -- name -> CE structure (avoids duplicates)
+  structCache = {},   -- process, class address, depth and name -> CE structure (avoids duplicates)
   -- auto-mode state is added on demand and is nil while auto mode is off
 }
 local ST = _ue5_dissect_state
@@ -601,10 +601,12 @@ function dissect.createFromClass(classAddr, structName, maxDepth)
         end)
     end
 
-    -- Check cache — reuse if already built
-    if ST.structCache[structName] then
+    -- Check cache — reuse if already built. The name alone does not identify a structure: this table outlives the
+    -- process CE is attached to, two packages can hold a class of one name, and the depth decides the rows.
+    local cacheKey = string.format("%d|%X|%d|%s", getOpenedProcessID(), classAddr, maxDepth, structName)
+    if ST.structCache[cacheKey] then
         log("Reusing cached struct: %s", structName)
-        return ST.structCache[structName]
+        return ST.structCache[cacheKey]
     end
 
     log("Creating struct: %s (class=0x%X)", structName, classAddr)
@@ -645,7 +647,9 @@ function dissect.createFromClass(classAddr, structName, maxDepth)
     -- Register globally
     ceStruct.addToGlobalStructureList()
     ST.structList[#ST.structList + 1] = ceStruct
-    ST.structCache[structName] = ceStruct
+    -- Not kept when the offsets were unmeasured: the warning above tells the user to re-scan and build it again, and
+    -- a kept one would come back with the old rows.
+    if not (okV and verdict and not verdict.measured) then ST.structCache[cacheKey] = ceStruct end
 
     log("Struct created: %s (%d elements, %d bytes)", structName, ceStruct.Count, propsSize)
     return ceStruct
@@ -663,6 +667,13 @@ function dissect.createFromPath(fullPath)
     return dissect.createFromClass(addr)
 end
 
+-- Opens the dissect window on THIS structure. createStructureForm takes a name and selects the first structure that
+-- has it, which can be another game's or another package's class.
+local function showStructure(ceStruct)
+    local form = createStructureForm(nil, nil, ceStruct.Name)
+    if form then form.MainStruct = ceStruct end
+end
+
 -- ----------------------------------------------------------------
 -- PUBLIC: Interactive creation — prompt user for class address/path
 -- ----------------------------------------------------------------
@@ -677,7 +688,7 @@ function dissect.createInteractive()
     if addr and addr ~= 0 then
         local ceStruct = dissect.createFromClass(addr)
         if ceStruct then
-            createStructureForm(nil, nil, ceStruct.Name)
+            showStructure(ceStruct)
         end
         return ceStruct
     end
@@ -687,7 +698,7 @@ function dissect.createInteractive()
     if addr ~= 0 then
         local ceStruct = dissect.createFromClass(addr)
         if ceStruct then
-            createStructureForm(nil, nil, ceStruct.Name)
+            showStructure(ceStruct)
         end
         return ceStruct
     end
@@ -697,7 +708,7 @@ function dissect.createInteractive()
     if addr ~= 0 then
         local ceStruct = dissect.createFromClass(addr)
         if ceStruct then
-            createStructureForm(nil, nil, ceStruct.Name)
+            showStructure(ceStruct)
         end
         return ceStruct
     end
@@ -726,18 +737,30 @@ local function dissectOverrideBody(ceStruct, instanceAddr)
     log("Auto dissect: 0x%X -> %s", instanceAddr, className)
 
     -- Populate the provided structure
+    -- callDLL raises on any failure, so the fill is unwound here: CE's structure must not stay in its update state,
+    -- and its own guesser, which runs once this declines, must not find our rows in it.
+    local before = ceStruct.Count
     ceStruct.beginUpdate()
-    addFieldsToStruct(ceStruct, classAddr, 0, "", 0)
-    -- Probe the INSTANCE, not the class: both are UObjects, but the instance is
-    -- the object this structure actually describes. This site is ALREADY gated
-    -- against a struct value -- instanceAddr reaches here only past the
-    -- GetObjectClass ~= 0 check above, so it is a UObject and the header is
-    -- valid. probeIsUClass is NOT used
-    -- here: its meta-name test is for a CLASS probe, and an instance's class name
-    -- (e.g. "PlayerCharacter") does not end in "Class", so it would wrongly suppress
-    -- the header for ordinary instances.
-    addUObjectHeader(ceStruct, instanceAddr)
+    local filled, fillErr = pcall(function()
+        addFieldsToStruct(ceStruct, classAddr, 0, "", 0)
+        -- Probe the INSTANCE, not the class: both are UObjects, but the instance is
+        -- the object this structure actually describes. This site is ALREADY gated
+        -- against a struct value -- instanceAddr reaches here only past the
+        -- GetObjectClass ~= 0 check above, so it is a UObject and the header is
+        -- valid. probeIsUClass is NOT used
+        -- here: its meta-name test is for a CLASS probe, and an instance's class name
+        -- (e.g. "PlayerCharacter") does not end in "Class", so it would wrongly suppress
+        -- the header for ordinary instances.
+        addUObjectHeader(ceStruct, instanceAddr)
+    end)
+    if not filled then
+        -- Last first: destroying an element moves the ones after it down.
+        pcall(function()
+            for i = ceStruct.Count - 1, before, -1 do ceStruct.Element[i].destroy() end
+        end)
+    end
     ceStruct.endUpdate()
+    if not filled then error(fillErr, 0) end
 
     if ceStruct.Count > 1 then
         return true   -- override accepted

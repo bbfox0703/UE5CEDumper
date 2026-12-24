@@ -146,6 +146,63 @@ public class BookmarkStoreTests : IDisposable
         Assert.Empty(store.Load(Pe).Slots);
     }
 
+    private string[] AsideCopies(BookmarkStore store) =>
+        Directory.GetFiles(Path.GetDirectoryName(store.FilePathFor(Pe))!, "*.corrupt-*");
+
+    [Fact]
+    public void Save_AfterADamagedFile_KeepsACopyOfIt()
+    {
+        var store = new BookmarkStore(_platform);
+        File.WriteAllText(store.FilePathFor(Pe), "}{ hand-placed");
+        Assert.Empty(store.Load(Pe).Slots);
+
+        store.Save(Pe, SampleFile());
+
+        Assert.Equal("}{ hand-placed", File.ReadAllText(Assert.Single(AsideCopies(store))));
+        Assert.Single(store.Load(Pe).Slots);
+        store.Save(Pe, SampleFile());                 // control: a good file is replaced without another copy
+        Assert.Single(AsideCopies(store));
+    }
+
+    [Fact]
+    public void Save_AfterALoadThatCouldNotOpenTheFile_KeepsACopyOfIt()
+    {
+        var store = new BookmarkStore(_platform);
+        store.Save(Pe, SampleFile());
+        var saved = File.ReadAllText(store.FilePathFor(Pe));
+        using (new FileStream(store.FilePathFor(Pe), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Empty(store.Load(Pe).Slots);       // a backup program holds it
+
+        store.Save(Pe, new BookmarkFile());           // the user's next save knows nothing of the old bookmarks
+
+        Assert.Equal(saved, File.ReadAllText(Assert.Single(AsideCopies(store))));
+    }
+
+    [Fact]
+    public void Save_WhileTheUnreadFileIsStillHeld_LeavesItAlone()
+    {
+        var store = new BookmarkStore(_platform);
+        store.Save(Pe, SampleFile());
+        var saved = File.ReadAllText(store.FilePathFor(Pe));
+        using (new FileStream(store.FilePathFor(Pe), FileMode.Open, FileAccess.Read, FileShare.Delete))
+        {
+            Assert.Empty(store.Load(Pe).Slots);
+            store.Save(Pe, new BookmarkFile());       // cannot be copied, so it must not be replaced either
+        }
+        Assert.Equal(saved, File.ReadAllText(store.FilePathFor(Pe)));
+    }
+
+    [Fact]
+    public void Delete_AfterAFailedLoad_KeepsACopy()
+    {
+        var store = new BookmarkStore(_platform);
+        File.WriteAllText(store.FilePathFor(Pe), "}{ hand-placed");
+        store.Load(Pe);
+        store.Delete(Pe);
+        Assert.False(File.Exists(store.FilePathFor(Pe)));
+        Assert.Single(AsideCopies(store));
+    }
+
     [Fact]
     public void Load_DeletesStaleTempFile()
     {

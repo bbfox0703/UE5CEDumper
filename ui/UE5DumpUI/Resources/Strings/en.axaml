@@ -915,6 +915,8 @@
     <sys:String x:Key="str.Spc.Group.Col.Object">Object</sys:String>
     <sys:String x:Key="str.Spc.Group.Col.Matched">Matched values</sys:String>
     <sys:String x:Key="str.Spc.Group.Detail.Pattern">Pattern</sys:String>
+    <sys:String x:Key="str.Spc.Status.BoundNotNumber">The value filter of snapshot "{0}" needs a number: fill its box, or set the filter back to (any value).</sys:String>
+    <sys:String x:Key="str.Spc.Group.Status.BoundNotNumber">Value {0}: the value filter of snapshot "{1}" needs a number: fill its box, or set the filter back to (any value).</sys:String>
     <sys:String x:Key="str.Spc.LoHint">lo</sys:String>
     <sys:String x:Key="str.Spc.HiHint">hi</sys:String>
     <sys:String x:Key="str.Spc.MinHint">min</sys:String>

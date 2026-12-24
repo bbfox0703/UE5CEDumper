@@ -795,9 +795,21 @@ public static class InvokeScriptGenerator
         Line(sb, "    local bytes = {}");
         Line(sb, "    local buf");
         Line(sb, "    if wide then");
-        Line(sb, "        for i = 1, n do bytes[#bytes+1] = string.byte(s, i); bytes[#bytes+1] = 0 end");
-        Line(sb, "        bytes[#bytes+1] = 0; bytes[#bytes+1] = 0");
-        Line(sb, "        buf = allocateMemory((n + 1) * 2)");
+        // The edit box hands over UTF-8, and Num counts 16-bit units. The same reading as ue5_invoke_helper.lua's
+        // writeFStringInline: a surrogate, which Lua's utf8 lets through, is not text either.
+        Line(sb, "        local function unit(u) bytes[#bytes+1] = u % 256; bytes[#bytes+1] = u // 256 end");
+        Line(sb, "        local valid = utf8.len(s) ~= nil");
+        Line(sb, "        if valid then");
+        Line(sb, "            for _, c in utf8.codes(s) do");
+        Line(sb, "                if c >= 0xD800 and c <= 0xDFFF then valid = false; break end");
+        Line(sb, "                if c < 0x10000 then unit(c)");
+        Line(sb, "                else unit(0xD800 + (c - 0x10000) // 0x400); unit(0xDC00 + (c - 0x10000) % 0x400) end");
+        Line(sb, "            end");
+        Line(sb, "        end");
+        Line(sb, "        if not valid then error('[Invoke] the text is not valid UTF-8 -- nothing was sent') end");
+        Line(sb, "        n = #bytes // 2");
+        Line(sb, "        unit(0)");
+        Line(sb, "        buf = allocateMemory(#bytes)");
         Line(sb, "    else");
         Line(sb, "        for i = 1, n do bytes[#bytes+1] = string.byte(s, i) end");
         Line(sb, "        bytes[#bytes+1] = 0");

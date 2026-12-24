@@ -90,6 +90,7 @@ public class ClassPivotViewModelTests : IDisposable
         private readonly ISnapshotStore _inner;
         public int ClassCalls;
         public int FieldCalls;
+        public bool FailList;
         public CountingStore(ISnapshotStore inner) => _inner = inner;
 
         public Task<IReadOnlyList<PivotClassInfo>> ListPivotClassesAsync(long s, CancellationToken ct = default)
@@ -103,7 +104,8 @@ public class ClassPivotViewModelTests : IDisposable
         public Task<int> WriteChunkAsync(long s, IReadOnlyList<SnapshotCapturedObject> o, CancellationToken ct = default) => _inner.WriteChunkAsync(s, o, ct);
         public Task<ICaptureSession> BeginCaptureSessionAsync(CancellationToken ct = default) => _inner.BeginCaptureSessionAsync(ct);
         public Task FinalizeSnapshotAsync(long s, int oc, int fc, CancellationToken ct = default) => _inner.FinalizeSnapshotAsync(s, oc, fc, ct);
-        public Task<IReadOnlyList<SnapshotMeta>> ListSnapshotsAsync(CancellationToken ct = default) => _inner.ListSnapshotsAsync(ct);
+        public Task<IReadOnlyList<SnapshotMeta>> ListSnapshotsAsync(CancellationToken ct = default)
+            => FailList ? throw new IOException("database is locked") : _inner.ListSnapshotsAsync(ct);
         public Task DeleteSnapshotAsync(long s, bool reclaim = false, CancellationToken ct = default) => _inner.DeleteSnapshotAsync(s, reclaim, ct);
         public Task DeleteAllSnapshotsAsync(CancellationToken ct = default) => _inner.DeleteAllSnapshotsAsync(ct);
         public Task<SnapshotUsage> GetUsageAsync(CancellationToken ct = default) => _inner.GetUsageAsync(ct);
@@ -120,6 +122,78 @@ public class ClassPivotViewModelTests : IDisposable
         public Task<int> EnforceQuotaAsync(long b, CancellationToken ct = default) => _inner.EnforceQuotaAsync(b, ct);
         public HashSet<string> GetClassDenylist(DenylistScope scope) => _inner.GetClassDenylist(scope);
         public void SetClassDenylist(DenylistScope scope, HashSet<string> classes) => _inner.SetClassDenylist(scope, classes);
+    }
+
+    [Fact]
+    public async Task ASnapshotListThatCannotBeRead_IsReported_AndDropsAnotherGamesList()
+    {
+        _store.SetActiveGame("A");
+        await SeedInventoryAsync();
+        var store = new CountingStore(_store);
+        var log = new MockLoggingService();
+        var vm = new ClassPivotViewModel(store, log);
+        vm.SetEngineState(new EngineState { PeHash = "A" });
+        await vm.PendingRefresh!;
+        await SettleLoadsAsync(vm);
+        Assert.Single(vm.Snapshots);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+        Assert.NotEmpty(vm.Fields);
+
+        // The same game: the list is still this game's, so it stays, and the error is shown.
+        store.FailList = true;
+        await vm.RefreshAsync();
+        Assert.Contains("database is locked", vm.ErrorMessage);
+        Assert.Single(vm.Snapshots);
+        Assert.NotNull(vm.SelectedSnapshot);
+
+        // Another game: the ids on screen name other snapshots in its database.
+        vm.SetEngineState(new EngineState { PeHash = "B" });
+        await vm.PendingRefresh!;
+        Assert.Contains("database is locked", vm.ErrorMessage);
+        Assert.Empty(vm.Snapshots);
+        Assert.Null(vm.SelectedSnapshot);
+        Assert.Empty(vm.DiscoverPicks);
+        await SettleLoadsAsync(vm);
+        Assert.Empty(vm.Classes);                // nor its classes and fields
+        Assert.Null(vm.SelectedClass);
+        Assert.Empty(vm.Fields);
+
+        // A handoff does not call that "no snapshot captured".
+        await vm.PivotForAsync("BP_Item_C", null);
+        Assert.Contains("database is locked", vm.ErrorMessage);
+        Assert.DoesNotContain("No snapshot captured", vm.StatusText);
+
+        // And it recovers, the message included.
+        store.FailList = false;
+        vm.SetEngineState(new EngineState { PeHash = "A" });
+        await vm.PendingRefresh!;
+        Assert.Single(vm.Snapshots);
+        Assert.Null(vm.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task ARefreshThatFindsNoSnapshot_LeavesADataTablesFieldsAlone()
+    {
+        await SeedInventoryAsync();
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        await SettleLoadsAsync(vm);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+        var field = vm.Fields.First();
+        vm.SelectedSource = "DataTable";
+        vm.Fields.Add(field);                    // stands for a row field of the picked table
+
+        await _store.DeleteAllSnapshotsAsync(TestContext.Current.CancellationToken);
+        await vm.RefreshAsync();
+        await SettleLoadsAsync(vm);
+        Assert.Empty(vm.Snapshots);
+        Assert.Single(vm.Fields);
+
+        vm.SelectedSource = "Snapshot";          // and the classes of the deleted snapshot go when it is left
+        await SettleLoadsAsync(vm);
+        Assert.Empty(vm.Classes);
     }
 
     [Fact]

@@ -115,6 +115,33 @@ public class SpcGroupViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task GroupQuery_AValueFilterWithoutANumber_IsRefusedAndNamesTheSnapshot()
+    {
+        await SeedAsync("before", Obj(1, "C", ("A", 0x10, 5), ("Zero", 0x14, 0)));
+        long s2 = await SeedAsync("after hit", Obj(1, "C", ("A", 0x10, 5), ("Zero", 0x14, 0)));
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        vm.IsGroupMode = true;
+        foreach (var p in vm.SnapshotPicks) p.IsSelected = true;
+        var pick = vm.SnapshotPicks.First(p => p.Id == s2);
+        vm.ActiveGroupSlot = 1;
+        pick.GroupActiveAbsKind = "Exact";   // its box is left empty
+
+        await vm.RunGroupQueryCommand.ExecuteAsync(null);
+        Assert.Contains("after hit", vm.GroupStatusText);
+        Assert.Empty(vm.GroupCandidates);
+
+        pick.GroupActiveAbsLow = "0";        // control: a 0 that was typed is a value
+        await vm.RunGroupQueryCommand.ExecuteAsync(null);
+        Assert.Single(vm.GroupCandidates);
+
+        // The cells of a value the group no longer has are not part of the query.
+        pick.GroupCells[3].AbsKind = "Exact";
+        await vm.RunGroupQueryCommand.ExecuteAsync(null);
+        Assert.Single(vm.GroupCandidates);
+    }
+
+    [Fact]
     public async Task ActiveSlotFacade_EditsOnlyTheChosenSlotsCell()
     {
         await SeedAsync("old", Obj(1, "C", ("A", 0x10, 1), ("B", 0x14, 2)));

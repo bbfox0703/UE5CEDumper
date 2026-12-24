@@ -124,6 +124,15 @@ public partial class SpcQueryViewModel
         var selected = SnapshotPicks.Where(p => p.IsSelected).OrderBy(p => p.Id).ToList();
         if (selected.Count < 2)      { GroupStatusText = "Select at least two snapshots."; return; }
         if (GroupSlots.Count is < 2 or > 4) { GroupStatusText = "A group needs 2-4 values."; return; }
+        for (int s = 0; s < GroupSlots.Count; s++)
+        {
+            if (selected.FirstOrDefault(p => SpcSnapshotPick.HasUnreadableBound(
+                    p.GroupCells[s].AbsKind, p.GroupCells[s].AbsLow, p.GroupCells[s].AbsHigh)) is { } bad)
+            {
+                GroupStatusText = Res.Format("str.Spc.Group.Status.BoundNotNumber", s + 1, bad.Meta.Label);
+                return;
+            }
+        }
 
         _groupCts?.Cancel();
         _groupCts?.Dispose();

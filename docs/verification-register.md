@@ -1073,6 +1073,21 @@ objects of an int, an FString and an enum, exported in folders and with "Fields 
 2. ✅ **An enum keeps its names.** All three items' enum rows show the right name. *Was:* an array of pointers whose
    objects have an enum, copied the same way; the first and the second item's enum rows both show names.
 
+### ⬜ The review fixes in Cheat Engine (build 3826) — `[REVIEW-ELEVEN-2026-12-24]`
+
+Tested on Cheat Engine's Lua with stand-ins for the game; none of it in Cheat Engine itself. Any fixture will do.
+
+1. ⬜ **Text parameters.** Copy AA Script, and the pushed invoke form, for a function that takes a string; enter `測試`.
+   Pass: the game has the two characters (read the property, or the function's log).
+2. ⬜ **The init record during a proxy's scan.** A fixture with a proxy, started a moment ago; tick the record while it scans.
+   Pass: a message that it is still scanning, the record unticks, and the UI connects and stays connected.
+3. ⬜ **The init record and another game.** Tick it in one process, attach Cheat Engine to another that has a proxy, untick it.
+   Pass: the second one's pipe stays up.
+4. ⬜ **The trainer.** Tick Setup, God Mode and Fly, untick Setup first. Pass: the pawn walks again and can be damaged. Then
+   Fly (WASD), Fly (Numpad), untick. Pass: it walks.
+5. ⬜ **Structure Dissect.** createInteractive for `/Script/Engine.Actor` in two games in one session. Pass: the window
+   shows the second game's structure the second time.
+
 ### ⬜ Phantom Blade Zero's layout (build 3773) — `[VND10-A1]`
 
 The layout is RE-UE4SS's `MemberVariableLayout.ini` for the game, which nobody here owns: every part is tested on
@@ -1467,7 +1482,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`14` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`15` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:

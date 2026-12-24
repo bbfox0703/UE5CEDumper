@@ -49,12 +49,14 @@ local PARAMS_BYTES = 1024           -- sizeof(MailboxData::paramsData), Mimic.h
 local I32, U64, BYTES, STR   -- int32 / qword / byte / string stores, by address
 local ALLOCS, ALLOC_NEXT, ALLOC_FAIL
 local PRINTS, TICK
+local PID, FREED            -- the process CE has open; every address passed to deAlloc
 local DLL                   -- function(cmd) -> called when CE writes OFF_CMD
 
 local function resetWorld()
   I32, U64, BYTES, STR = {}, {}, {}, {}
   ALLOCS, ALLOC_NEXT, ALLOC_FAIL = {}, 0x50000, false
   PRINTS, TICK = {}, 0
+  PID, FREED = 1000, {}
   -- The helper's own globals. The re-declaration guards mean the chunk cannot be
   -- reloaded, so these are reset by hand -- missing one leaks state between cases.
   _ue5_invoke_busy = false
@@ -152,7 +154,8 @@ function allocateMemory(size)
   ALLOCS[addr] = size
   return addr
 end
-function deAlloc(a) ALLOCS[a] = nil end
+function deAlloc(a) ALLOCS[a] = nil; FREED[#FREED + 1] = a end
+function getOpenedProcessID() return PID end
 
 function sleep(_) TICK = TICK + 16 end   -- CE's sleep(1) really measures ~15.5 ms
 function processMessages() end
@@ -275,6 +278,81 @@ do
   check(U64[MB + OFF_PARAMS] ~= nil and U64[MB + OFF_PARAMS] ~= 0, 'Data points somewhere')
   eq(I32[MB + OFF_PARAMS + 8], 3, 'ArrayNum = #s + 1')
   eq(I32[MB + OFF_PARAMS + 12], 3, 'ArrayMax = #s + 1')
+end
+
+-- ============================================================
+-- A wide string is UTF-16: one character of text is not one byte of UTF-8
+-- ============================================================
+
+local function wideBytes(count)
+  local at, t = U64[MB + OFF_PARAMS], {}
+  for i = 0, count - 1 do t[#t + 1] = string.format('%02X', BYTES[at + i] or -1) end
+  return table.concat(t, ' ')
+end
+
+case('an fstring of Chinese, accented and beyond-BMP text reaches the game as UTF-16')
+do
+  for _, c in ipairs({
+    { 'hi',               3, '68 00 69 00 00 00' },
+    { '\u{6E2C}\u{8A66}', 3, '2C 6E 66 8A 00 00' },          -- two Chinese characters, six UTF-8 bytes
+    { '\u{E9}a',          3, 'E9 00 61 00 00 00' },
+    { '\u{1F600}',        3, '3D D8 00 DE 00 00' },          -- a surrogate pair: two code units
+    { '',                 1, '00 00' },
+  }) do
+    resetWorld()
+    local ok, e = invokeUFunction('C', 'F', 16, { { name = 's', type = 'fstring', offset = 0, value = c[1] } })
+    eq(ok, true, c[3] .. ': the invoke runs'); eq(e, nil, c[3] .. ': no error')
+    eq(I32[MB + OFF_PARAMS + 8], c[2], c[3] .. ': ArrayNum counts code units')
+    eq(I32[MB + OFF_PARAMS + 12], c[2], c[3] .. ': ArrayMax too')
+    eq(wideBytes(c[2] * 2), c[3], 'the characters')
+    eq(ALLOCS[U64[MB + OFF_PARAMS]], c[2] * 2, c[3] .. ': the buffer holds them and the null')
+  end
+end
+
+case('an fstring that is not UTF-8 is refused, and an fstringn still passes its bytes through')
+do
+  for _, bad in ipairs({ '\xB4\xFA', '\xED\xA0\x80' }) do      -- Big5 bytes; a lone surrogate
+    resetWorld()
+    local ok, e = invokeUFunction('C', 'F', 16, { { name = 's', type = 'fstring', offset = 0, value = bad } })
+    eq(ok, false, 'refused')
+    contains(e, 'UTF-8', 'and says why')
+    eq(U64[MB + OFF_PARAMS], nil, 'nothing was written')
+  end
+  resetWorld()
+  eq(invokeUFunction('C', 'F', 16, { { name = 's', type = 'fstringn', offset = 0, value = '\u{E9}' } }), true, 'runs')
+  eq(I32[MB + OFF_PARAMS + 8], 3, 'two UTF-8 bytes and the null')
+end
+
+-- ============================================================
+-- String buffers belong to the process they were allocated in
+-- ============================================================
+
+local STRING_PARAM = { { name = 's', type = 'fstring', offset = 0, value = 'hi' } }
+
+case('the next invoke frees the previous string buffer in the same process, and never in another one')
+do
+  resetWorld()
+  invokeUFunction('C', 'F', 16, STRING_PARAM)
+  local first = U64[MB + OFF_PARAMS]
+  invokeUFunction('C', 'F', 16, STRING_PARAM)
+  eq(#FREED, 1, 'control: same process, freed'); eq(FREED[1], first, 'control: the previous buffer')
+  FREED, PID = {}, 2000                       -- the game restarted; CE is attached to the new process
+  eq(invokeUFunction('C', 'F', 16, STRING_PARAM), true, 'the invoke runs')
+  eq(#FREED, 0, 'an address of the old process is not freed in the new one')
+  invokeUFunction('C', 'F', 16, STRING_PARAM)
+  eq(#FREED, 1, 'the new process\'s own buffer is freed as before')
+end
+
+case('freeInvokeStringBuffers frees nothing after the process changed')
+do
+  resetWorld()
+  invokeUFunction('C', 'F', 16, STRING_PARAM)
+  PID = 2000
+  eq(freeInvokeStringBuffers(), 0, 'none released'); eq(#FREED, 0, 'no deAlloc')
+  PID = 1000
+  eq(freeInvokeStringBuffers(), 0, 'and the list was dropped')
+  invokeUFunction('C', 'F', 16, STRING_PARAM)
+  eq(freeInvokeStringBuffers(), 1, 'control: the same process releases its buffer')
 end
 
 -- ============================================================

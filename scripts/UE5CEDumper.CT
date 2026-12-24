@@ -750,6 +750,10 @@ function ue5_inject()
         --              Not ours. Return false so [ENABLE] unticks the record and
         --              its [DISABLE] can never run UE5_Shutdown against a pipe
         --              this script never started.
+        --   STARTING — a proxy's scan is still running. Somebody else's start as well:
+        --              UE5_AutoStart would only join it, and claiming it would let the
+        --              untick shut that pipe down. A start of this record's own that
+        --              outlived its wait looks the same, and is left alone too.
         --   PARKED   — this record was ticked, then unticked, which runs
         --              UE5_Shutdown and leaves initState at IDLE. Re-ticking must
         --              revive it in place: the DLL is still mapped, so injecting
@@ -775,6 +779,15 @@ function ue5_inject()
             -- ue5_shutdown's guard and tear the pipe down. Cleared here; it fails safe, leaving the pipe up.
             UE5_StartedByThisRecord = false
             return false
+        end
+
+        if pre == INIT_RUNNING then
+            ue5_log("UE5CEDumper already loaded as '%s' (path: %s) and still scanning — not started by this record.",
+                    modName or "?", modPath or "?")
+            showMessage("UE5CEDumper is already loaded in this process as '" .. (modName or "?") ..
+                "' and its start-up scan is still running.\n\n" ..
+                "No injection needed — wait a few seconds, then launch UE5DumpUI.exe and click Connect.")
+            return false   -- the flag was cleared at entry: this record owns nothing
         end
 
         ue5_log("UE5CEDumper loaded as '%s' but parked (initState=%s) — restarting in place.",
@@ -939,7 +952,9 @@ function ue5_inject()
     -- of a parked DLL via UE5_AutoStart, both of which reach here. It is deliberately
     -- a GLOBAL: locals do not cross the enable/disable chunk boundary.
     -- Read the guard in ue5_shutdown() for why a symbol probe could not do this job.
+    -- The process goes with it: CE can have another game open by the time of the untick.
     UE5_StartedByThisRecord = true
+    UE5_StartedInPid = pid
     return true
 end
 
@@ -969,6 +984,14 @@ function ue5_shutdown()
     -- torn down.
     if not UE5_StartedByThisRecord then
         ue5_log("This record did not start the pipe server — leaving it alone.")
+        return
+    end
+    -- Started, but in the process that is open NOW? A proxy in another game (or in the restarted one) answers the
+    -- probe below as well, and its pipe is not this record's to stop.
+    if UE5_StartedInPid ~= getOpenedProcessID() then
+        ue5_log("The pipe server was started in process %s, which is not the one open now — leaving this one alone.",
+                tostring(UE5_StartedInPid))
+        UE5_StartedByThisRecord = false
         return
     end
 
