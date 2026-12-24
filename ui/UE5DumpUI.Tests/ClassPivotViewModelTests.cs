@@ -173,6 +173,30 @@ public class ClassPivotViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task ARefreshThatFindsNoSnapshot_LeavesADataTablesFieldsAlone()
+    {
+        await SeedInventoryAsync();
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        await SettleLoadsAsync(vm);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+        var field = vm.Fields.First();
+        vm.SelectedSource = "DataTable";
+        vm.Fields.Add(field);                    // stands for a row field of the picked table
+
+        await _store.DeleteAllSnapshotsAsync(TestContext.Current.CancellationToken);
+        await vm.RefreshAsync();
+        await SettleLoadsAsync(vm);
+        Assert.Empty(vm.Snapshots);
+        Assert.Single(vm.Fields);
+
+        vm.SelectedSource = "Snapshot";          // and the classes of the deleted snapshot go when it is left
+        await SettleLoadsAsync(vm);
+        Assert.Empty(vm.Classes);
+    }
+
+    [Fact]
     public async Task ClassList_IsCachedPerSnapshot_NotRescannedOnReselect()
     {
         await SeedInventoryAsync();
