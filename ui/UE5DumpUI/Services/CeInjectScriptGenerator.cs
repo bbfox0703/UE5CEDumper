@@ -156,6 +156,9 @@ public static class CeInjectScriptGenerator
         Line(sb, "--   * SERVING (READY/SKIPPED): a proxy DLL deployed it, or another instance");
         Line(sb, "--     owns the pipe. Not ours. Untick -- and note that the untick is NOT what");
         Line(sb, "--     protects it: the disable block refuses on UE5_StartedByThisRecord.");
+        Line(sb, "--   * STARTING (RUNNING): a proxy's scan is not done yet. Not ours either:");
+        Line(sb, "--     UE5_AutoStart would only join that start, and claiming it would let the");
+        Line(sb, "--     untick shut its pipe down.");
         Line(sb, "--   * PARKED (anything else): this record was ticked, unticked -- which runs");
         Line(sb, "--     UE5_Shutdown and leaves initState at IDLE -- and is now being re-ticked.");
         Line(sb, "--     Revive it in place: the DLL is still mapped, so re-injecting is wrong.");
@@ -163,6 +166,7 @@ public static class CeInjectScriptGenerator
         Line(sb, "local alreadyLoaded = okGet and probe and probe ~= 0");
         Line(sb, "if alreadyLoaded then");
         Line(sb, $"  local INIT_READY, INIT_SKIPPED = {CeMailboxLayout.InitReady}, {CeMailboxLayout.InitSkipped}");
+        Line(sb, $"  local INIT_RUNNING = {CeMailboxLayout.InitRunning}");
         // BOTH spellings. CE may present an export as the bare name or only as
         // "<module>.<name>", and which one resolves is not predictable from here.
         // A miss here is silent and it is NOT harmless: `pre` stays nil, a serving
@@ -186,6 +190,14 @@ public static class CeInjectScriptGenerator
         // previous table can have left it true -- and this very untick would then pass the guard and tear the
         // pipe down. Cleared BEFORE the untick is deferred; it fails safe, leaving the pipe up.
         Line(sb, "    UE5_StartedByThisRecord = false   -- this record owns nothing; a reloaded table may have left it true");
+        Line(sb, CeLuaHygiene.DeferredUntickLua("    "));
+        Line(sb, "    return");
+        Line(sb, "  end");
+        Line(sb, "  if pre == INIT_RUNNING then");
+        Line(sb, "    dbg('[UE5CEDumper] already loaded and still scanning -- not ours to manage')");
+        Line(sb, "    showMessage('[UE5CEDumper] Already loaded in this process, and its start-up scan is still running.\\n\\n' ..");
+        Line(sb, "      'No injection needed -- wait a few seconds, then launch UE5DumpUI.exe and click Connect.')");
+        // The ownership flag was cleared at the top of the block, so this untick leaves the other start alone.
         Line(sb, CeLuaHygiene.DeferredUntickLua("    "));
         Line(sb, "    return");
         Line(sb, "  end");
@@ -245,7 +257,9 @@ public static class CeInjectScriptGenerator
         // inject, or a revive of a parked DLL. Every bail-out above returns first, so
         // the "already loaded and serving" path never gets here. A GLOBAL on purpose:
         // locals do not cross the enable/disable chunk boundary.
+        // The process goes with it: CE can have another game open by the time of the untick.
         Line(sb, "UE5_StartedByThisRecord = true");
+        Line(sb, "UE5_StartedInPid = getOpenedProcessID()");
         CeLuaHygiene.AppendCloseOnSuccess(sb);
         Line(sb, "{$asm}");
     }
@@ -279,6 +293,15 @@ public static class CeInjectScriptGenerator
         Line(sb, "-- apart. This flag can.");
         Line(sb, "if not UE5_StartedByThisRecord then");
         Line(sb, "  dbg('[UE5CEDumper] this record did not start the pipe server -- leaving it alone')");
+        CeLuaHygiene.AppendCloseOnSuccess(sb, indent: "  ");
+        Line(sb, "  return");
+        Line(sb, "end");
+        Line(sb);
+        Line(sb, "-- ...and only in the process it was started in: a proxy in another game, or in");
+        Line(sb, "-- the restarted one, answers the probe below as well.");
+        Line(sb, "if UE5_StartedInPid ~= getOpenedProcessID() then");
+        Line(sb, "  dbg('[UE5CEDumper] started in another process than the one open now -- leaving this one alone')");
+        Line(sb, "  UE5_StartedByThisRecord = false");
         CeLuaHygiene.AppendCloseOnSuccess(sb, indent: "  ");
         Line(sb, "  return");
         Line(sb, "end");
