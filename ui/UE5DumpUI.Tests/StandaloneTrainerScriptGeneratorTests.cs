@@ -145,7 +145,7 @@ public class StandaloneTrainerScriptGeneratorTests
     }
 
     [Theory]
-    [InlineData(true)]    // Setup first, the order that used to strand both
+    [InlineData(true)]    // Setup first, while both are on
     [InlineData(false)]   // control: each record on its own, then Setup
     public void Unticking_Setup_restores_Fly_and_God_Mode_on_CEs_VM(bool setupFirst)
     {

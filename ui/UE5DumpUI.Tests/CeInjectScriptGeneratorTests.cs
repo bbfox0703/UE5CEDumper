@@ -405,7 +405,7 @@ public class CeInjectScriptGeneratorTests
         string lua = $$"""
             local PID, LOADED, STATE, TICK, CALLS, MSG, TIMERS = 100, {{(loaded ? "true" : "false")}}, {{initState}}, 0, {}, 0, {}
             local ADDR = {}
-            function getAddress(n) if not LOADED then return 0 end ADDR[n] = ADDR[n] or { export = n } return ADDR[n] end
+            function getAddress(n) if not LOADED then return 0 end if n:find('g_invokeMailbox', 1, true) then return 0x1000 end ADDR[n] = ADDR[n] or { export = n } return ADDR[n] end
             function getAddressSafe(n) if LOADED and n == 'g_invokeMailbox' then return 0x1000 end return nil end
             function readInteger(a) return a == 0x1000 + {{CeMailboxLayout.OffInitState}} and STATE or 0 end
             function getOpenedProcessID() return PID end

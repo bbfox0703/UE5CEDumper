@@ -2574,6 +2574,7 @@ public class InvokeScriptTests
             MEM[CV + 0x08] = 1
             MEM[MB + 0x72C] = {{I(outFlags)}}
             local T = 0
+            function getOpenedProcessID() return 1 end
             function getTickCount() T = T + 50 return T end
             function sleep() end
             function processMessages() end
