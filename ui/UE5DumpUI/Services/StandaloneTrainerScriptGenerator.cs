@@ -371,7 +371,8 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "  return");
         Line(sb, "end");
         Line(sb, "local old = UE5T.fly_timer");
-        Line(sb, "if old then old.destroy(); UE5T.fly_timer = nil end");
+        // Restored first when another preset was flying: the capture below would take its MOVE_Flying for the natural mode.
+        Line(sb, "if old then old.destroy(); UE5T.fly_timer = nil; UE5T_restoreFly() end");
         Line(sb, $"UE5T.fly_preset = {idx}   -- this preset now owns the shared fly timer");
         Line(sb, "UE5T.fly_pawn = nil   -- re-capture the natural MovementMode on (re)enable");
         Line(sb, "local t = createTimer(nil, false)");
