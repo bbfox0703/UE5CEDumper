@@ -92,7 +92,7 @@
     {$asm}
 
   Constants exposed:
-    UE5_INVOKE_HELPER_VERSION  = '1.6'  (a newer copy re-loaded into a session replaces the resident one)
+    UE5_INVOKE_HELPER_VERSION  = '1.7'  (a newer copy re-loaded into a session replaces the resident one)
     UE5_INVOKE_PARAMS_OFFSET   = 0x328  (params_data offset within mailbox)
 ]]
 
@@ -106,7 +106,7 @@
 -- of it, so an update never reaches a table opened before it. The public functions below are
 -- therefore gated on VERSION: redefined only when this chunk is NEWER than the resident one, so an update takes
 -- effect while a same/older re-load stays a no-op that preserves state (the shared flags keep their own nil-init).
-local THIS_HELPER_VERSION = '1.6'   -- 1.4: this gate [R7-X5], and the latch release on a reset mailbox [R7-S3]; 1.5: 'asset'; 1.6: invokeUFunction's third return, the template warning [INVOKE-NONSTATIC-ON-CDO]
+local THIS_HELPER_VERSION = '1.7'   -- 1.4: this gate [R7-X5], and the latch release on a reset mailbox [R7-S3]; 1.5: 'asset'; 1.6: invokeUFunction's third return, the template warning [INVOKE-NONSTATIC-ON-CDO]; 1.7: 'fstring' as UTF-16, and string buffers freed only in their own process
 -- Compare dotted versions: true iff a < b. nil (nothing resident) is the oldest.
 local function versionLess(a, b)
   if not a then return true end
@@ -281,6 +281,19 @@ if _ue5_invoke_str_bufs == nil then
   _ue5_invoke_str_bufs = {}
 end
 
+-- Free the tracked buffers and forget them. The list outlives the game it was filled in, and in another process the
+-- same addresses belong to somebody else: then it is only forgotten (_ue5_invoke_str_pid says whose they are).
+local function releaseStringBuffers()
+  local freed = 0
+  if _ue5_invoke_str_bufs and _ue5_invoke_str_pid == getOpenedProcessID() then
+    for _, a in ipairs(_ue5_invoke_str_bufs) do
+      if a and a ~= 0 then deAlloc(a); freed = freed + 1 end
+    end
+  end
+  _ue5_invoke_str_bufs = {}
+  return freed
+end
+
 -- Build a by-value UE string at (pd + off). wide=true -> UTF-16LE (FString);
 -- wide=false -> raw bytes (FUtf8String is UTF-8, FAnsiString is ANSI).
 local function writeFStringInline(pd, off, s, wide)
@@ -289,15 +302,23 @@ local function writeFStringInline(pd, off, s, wide)
   local bytes = {}
   local buf
   if wide then
-    -- UTF-16LE: low byte + 0 high byte. ASCII / basic Latin only; multi-byte
-    -- UTF-8 input is not transcoded here.
-    for i = 1, n do
-      bytes[#bytes + 1] = string.byte(s, i)
-      bytes[#bytes + 1] = 0
+    -- s is UTF-8 (CE's text is), the game's string UTF-16LE: n becomes the count of 16-bit units, two for a
+    -- character beyond U+FFFF. Refused rather than guessed when s is not UTF-8 (CE's VM lets a surrogate through).
+    local function unit(u) bytes[#bytes + 1] = u % 256; bytes[#bytes + 1] = u // 256 end
+    local valid = utf8.len(s) ~= nil
+    if valid then
+      for _, c in utf8.codes(s) do
+        if c >= 0xD800 and c <= 0xDFFF then valid = false; break end
+        if c < 0x10000 then unit(c)
+        else unit(0xD800 + (c - 0x10000) // 0x400); unit(0xDC00 + (c - 0x10000) % 0x400) end
+      end
     end
-    bytes[#bytes + 1] = 0
-    bytes[#bytes + 1] = 0                 -- L'\0'
-    buf = allocateMemory((n + 1) * 2)
+    if not valid then
+      error(string.format("[ue5_invoke] the string param at +%d is not valid UTF-8 text -- the invoke was NOT sent", off))
+    end
+    n = #bytes // 2
+    unit(0)                               -- L'\0'
+    buf = allocateMemory(#bytes)
   else
     for i = 1, n do
       bytes[#bytes + 1] = string.byte(s, i)
@@ -321,6 +342,7 @@ local function writeFStringInline(pd, off, s, wide)
   writeInteger(pd + off + 8,  n + 1)      -- ArrayNum (incl null)
   writeInteger(pd + off + 12, n + 1)      -- ArrayMax
   _ue5_invoke_str_bufs[#_ue5_invoke_str_bufs + 1] = buf
+  _ue5_invoke_str_pid = getOpenedProcessID()
 end
 
 -- Stamp a list of baked params into the buffer at `base`. Each entry is
@@ -696,12 +718,7 @@ if not invokeUFunction or _invokeOutdated then
       -- The opt-in freeInvokeStringBuffers() remains for the read-only fast
       -- path. NOT freed on the timeout/refusal path -- see the busy guard above: while
       -- the DLL still owns the mailbox its in-flight buffers must not be reclaimed.
-      if _ue5_invoke_str_bufs then
-        for _, a in ipairs(_ue5_invoke_str_bufs) do
-          if a and a ~= 0 then deAlloc(a) end
-        end
-      end
-      _ue5_invoke_str_bufs = {}
+      releaseStringBuffers()
 
       local ok_mb, mb, dllContract = pcall(findMailbox)
       if not ok_mb then
@@ -861,16 +878,9 @@ if not freeInvokeStringBuffers or _invokeOutdated then
   --- UNSAFE if any invoked function retained the string pointer (use-after-
   --- free) -- only call when every such call merely READ the string. The
   --- default is to leak (safe); this is the opt-in cleanup.
-  --- @return number freed  Count of buffers released.
+  --- @return number freed  Count of buffers released: 0 when CE has another process open than the one they are in.
   function freeInvokeStringBuffers()
-    local freed = 0
-    if _ue5_invoke_str_bufs then
-      for _, a in ipairs(_ue5_invoke_str_bufs) do
-        if a and a ~= 0 then deAlloc(a); freed = freed + 1 end
-      end
-    end
-    _ue5_invoke_str_bufs = {}
-    return freed
+    return releaseStringBuffers()
   end
 
   registerLuaFunctionHighlight('freeInvokeStringBuffers')
