@@ -474,11 +474,13 @@ static uintptr_t Func(const char* name, uintptr_t cls, uint32_t flags = 0x401, u
 
 struct ArrayFx {
     std::unique_ptr<uint8_t[]> items{ new uint8_t[Grimoire::OBJECTS_PER_CHUNK * 24]() };
-    uintptr_t table[1];
+    // One chunk, and zeros for as far as a probe that takes the table for a flat item array reads (Aura's deep pass):
+    // what follows a bare pointer would be the stack, which holds other things on every run.
+    std::unique_ptr<uintptr_t[]> table{ new uintptr_t[0x2000]() };
     alignas(16) uint8_t header[0x80] = {};
     ArrayFx() {
         table[0] = reinterpret_cast<uintptr_t>(items.get());
-        const uintptr_t t = reinterpret_cast<uintptr_t>(table);
+        const uintptr_t t = reinterpret_cast<uintptr_t>(table.get());
         const int32_t maxElements = Grimoire::OBJECTS_PER_CHUNK, one = 1;
         memcpy(header + 0x10, &t, sizeof t);
         memcpy(header + 0x20, &maxElements, 4);
@@ -931,7 +933,9 @@ int main() {
         ArrayFx decoy, small, unnamed, real;
         decoy.Blank();
         small.Fill({ hero, world, heroCdo }, 0, false);
+        // Objects in all but the name: with no class either, no item layout fits them and the probes go on past the array.
         const uintptr_t nameless = Blob();
+        PutP(nameless, Grimoire::OFF_UOBJECT_CLASS, cActor);
         unnamed.Fill(std::vector<uintptr_t>(200, nameless), 0, false);
         real.Fill(all, 40, false);
         FreshSession(); findsAll();
@@ -948,9 +952,10 @@ int main() {
         g_found.GObjects = decoy.Addr();
         g_candidates = { small.Addr(), real.Addr(), small.Addr(), unnamed.Addr() };
         g_found.gobjectsExport = "?Decoy";
-        check("DECOY.03 of the heap's candidates, the largest whose objects have names", UE5_Init() && g_cachedGObjects == real.Addr()
+        const bool tookHeap = UE5_Init();
+        check("DECOY.03 of the heap's candidates, the largest whose objects have names", tookHeap && g_cachedGObjects == real.Addr()
               && std::string(g_cachedGObjectsMethod) == "data_scan_recovery" && Called("hint cache data_scan_recovery") == 1,
-              g_cachedGObjectsMethod);
+              std::string(g_cachedGObjectsMethod) + " " + num(UE5_GetObjectCount()));
         check("DECOY.04 ...and it is the array that is read", UE5_GetObjectByIndex(14) == hero && !Aura::PoolInFlux());
         check("DECOY.06 ...with nothing left of the decoy's pattern", !g_cachedGObjectsPatternId && !g_cachedGObjectsExport
               && g_cachedGObjectsAdjustment == 0 && g_cachedGObjectsScanAddr == 0);
