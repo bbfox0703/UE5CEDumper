@@ -29,6 +29,14 @@ builds ≤696 in
 
 -----
 
+## 2026-12-24 (no build change) — A C++ test that failed about once in thousands of runs reads the same memory every time
+
+- **What changes:** the test only. `frieren_export_test` failed on GitHub (`DECOY.03`, `DECOY.04`) on a branch that changes
+  no C++. Its array of nameless objects gave them no class either, so no item layout fitted it and the detection went on
+  to read past the array's chunk table: the test's own stack, which now and then held pointers to named objects.
+- The objects now have a class, and the table is followed by zeros. With named objects placed after the old table on
+  purpose the same two checks failed; with the fix, 1,800 runs read the array the same way.
+
 ## 2026-12-24 (build 3826) — Eleven fixes from a review of the whole code: wrong values no longer sent or searched, bookmarks kept `[REVIEW-ELEVEN-2026-12-24]`
 
 - **The Invoke dialog refuses a value it cannot read.** `1,5` for a float, `abc` for a number or a mistyped address was
