@@ -352,13 +352,13 @@ public static class ParamBufferBuilder
     }
 
     /// <summary>
-    /// Whether <paramref name="text"/> can be written to this param without silent
-    /// truncation. Returns false plus a message naming the accepted range.
+    /// Whether <paramref name="text"/> can be written to this param as what was typed. Returns
+    /// false plus a message saying what the param takes.
     ///
-    /// <para>Only integer-ranged params are checked (see <see cref="EffectiveIntWidth"/>);
-    /// everything else returns true and is validated by its own parser. A value that is not
-    /// a number at all also returns true — the parsers already have defined behaviour for
-    /// that and it is not this check's job to duplicate it.</para>
+    /// <para>Text the parsers cannot read is refused, because they fall back to 0 and the
+    /// function would be called with a value nobody typed. An empty box is accepted as the zero
+    /// default. Integer-ranged params (see <see cref="EffectiveIntWidth"/>) are also checked
+    /// against their range.</para>
     ///
     /// <para>Two exceptions, both about types with no textbox encoding at all.
     /// An <see cref="IsRefusedParam"/> type (<c>FText</c>) is refused whatever the
@@ -400,11 +400,24 @@ public static class ParamBufferBuilder
             return false;
         }
 
+        var trimmed = (text ?? "").Trim();
+        if (trimmed.Length == 0) return true;
+        // Asked of the renderer, whose parsers the writers share, so the check cannot disagree with either.
+        if (BakedScriptGenerator.IsUnparsedLiteral(typeName, trimmed))
+        {
+            error = typeName switch
+            {
+                "BoolProperty" => $"'{trimmed}' is not true or false.",
+                "FloatProperty" or "DoubleProperty"
+                               => $"'{trimmed}' is not a number (write decimals with a point, as in 1.5).",
+                _              => $"'{trimmed}' is not a whole number (decimal, or hex with a leading 0x).",
+            };
+            return false;
+        }
+
         int width = EffectiveIntWidth(typeName, size);
         if (width <= 0 || width >= 8) return true;   // not ranged, or an 8-byte field takes any long
 
-        var trimmed = (text ?? "").Trim();
-        if (trimmed.Length == 0) return true;
         if (!BakedScriptGenerator.TryParseHexOrDecimal(trimmed, out var bits)) return true;
 
         // TryParseHexOrDecimal hands back a BIT PATTERN, not a magnitude: "-1" arrives as
@@ -579,12 +592,9 @@ public static class ParamBufferBuilder
                ? d
                : 0.0;
 
+    // The parser TryValidateScalar accepts by: a stricter one here would write 0 for a text the check let through.
     private static long ParseLong(string text)
-    {
-        if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-            return long.TryParse(text.AsSpan(2), NumberStyles.HexNumber, null, out var v) ? v : 0;
-        return long.TryParse(text, out var r) ? r : 0;
-    }
+        => BakedScriptGenerator.TryParseHexOrDecimal(text, out var u) ? unchecked((long)u) : 0;
 
     /// <summary>
     /// Parse an unsigned value the way the exported script does, INCLUDING negatives.
