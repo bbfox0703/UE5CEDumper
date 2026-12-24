@@ -136,6 +136,9 @@ public class ClassPivotViewModelTests : IDisposable
         await vm.PendingRefresh!;
         await SettleLoadsAsync(vm);
         Assert.Single(vm.Snapshots);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+        Assert.NotEmpty(vm.Fields);
 
         // The same game: the list is still this game's, so it stays, and the error is shown.
         store.FailList = true;
@@ -151,12 +154,22 @@ public class ClassPivotViewModelTests : IDisposable
         Assert.Empty(vm.Snapshots);
         Assert.Null(vm.SelectedSnapshot);
         Assert.Empty(vm.DiscoverPicks);
+        await SettleLoadsAsync(vm);
+        Assert.Empty(vm.Classes);                // nor its classes and fields
+        Assert.Null(vm.SelectedClass);
+        Assert.Empty(vm.Fields);
 
-        // And it recovers.
+        // A handoff does not call that "no snapshot captured".
+        await vm.PivotForAsync("BP_Item_C", null);
+        Assert.Contains("database is locked", vm.ErrorMessage);
+        Assert.DoesNotContain("No snapshot captured", vm.StatusText);
+
+        // And it recovers, the message included.
         store.FailList = false;
         vm.SetEngineState(new EngineState { PeHash = "A" });
         await vm.PendingRefresh!;
         Assert.Single(vm.Snapshots);
+        Assert.Null(vm.ErrorMessage);
     }
 
     [Fact]

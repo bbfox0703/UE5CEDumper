@@ -199,6 +199,12 @@ public class StandaloneTrainerScriptGeneratorTests
             tick()
             state('all')
             print('symbol=' .. tostring(M.ue5t_gworld))
+            M.ue5t_gworld, UE5T_ready = 0x10000, true
+            run('fly on', [==[{{Lua("WASD", "[ENABLE]")}}]==]) tick()
+            run('numpad on', [==[{{Lua("Numpad", "[ENABLE]")}}]==]) tick()
+            assert(M[CMC + 0x1F4] == 5, 'control: the second preset flies')
+            run('setup off', setupOff) tick()
+            state('switched')
             """;
         var (exit, output) = CeLua53Host.Run(lua);
         Assert.True(exit == 0, output);
@@ -206,6 +212,8 @@ public class StandaloneTrainerScriptGeneratorTests
         Assert.Contains("setup mode=1 vz=0 bits=3", output);       // walking again, still, damageable, the sibling bit kept
         Assert.Contains("all mode=1 vz=0 bits=3", output);         // and nothing re-applies it
         Assert.Contains("symbol=nil", output);
+        // A second preset takes Fly over: what it calls the natural mode must not be the first one's flying.
+        Assert.Contains("switched mode=1 vz=0", output);
     }
 
     [Fact]

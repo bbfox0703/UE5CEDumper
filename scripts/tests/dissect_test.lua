@@ -145,7 +145,12 @@ function createStructure(name)
   STRUCTS[#STRUCTS + 1] = s
   return s
 end
-function createStructureForm() end
+-- CE selects by name: the FIRST structure of that name in its list (LuaStructureFrm.pas).
+function createStructureForm(_, _, name)
+  FORM = {}
+  for _, s in ipairs(GLOBAL_LIST) do if s.Name == name then FORM.MainStruct = s; break end end
+  return FORM
+end
 function inputQuery() return nil end
 
 -- CE tracks EACH registration separately and hands back a distinct id; a leaked
@@ -904,6 +909,22 @@ do
   local s2 = dissect.createFromClass(0xC1A55, 'Actor')
   check(s2 ~= s1, 'the rebuild builds')
   eq(dissect.createFromClass(0xC1A55, 'Actor'), s2, 'control: the measured one is reused')
+end
+
+case('createInteractive opens the structure it built, not an earlier one of the same name')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(THREE)
+  RESULTS['UE5_FindObject'] = function() return 0xC1A55 end
+  local ask = inputQuery
+  inputQuery = function() return '/Script/Engine.Actor' end
+  local s1 = dissect.createInteractive()
+  eq(FORM.MainStruct, s1, 'control: the first one is shown')
+  PID = 2000
+  local s2 = dissect.createInteractive()
+  eq(s2.Name, s1.Name, 'two structures of one name')
+  check(s2 ~= s1, 'the second game has its own')
+  eq(FORM.MainStruct, s2, 'and the window shows it')
+  inputQuery = ask
 end
 
 case('a DLL failure during auto dissect leaves CE\'s structure as it was, and not locked')
