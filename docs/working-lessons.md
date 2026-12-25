@@ -2956,6 +2956,14 @@ is fast and gives exact bytes. Two traps, one of which the maintainer caught on 
   pid before clicking.
 - ⚠ Bash heredocs collapse `\\` -- a pipe path written in a heredoc became `\.\pipe…` and every open failed. Put
   pipe-path Python in a file.
+- ⛔ **Lua's `openProcess(<another pid>)` unticks every record WITHOUT running its `[DISABLE]`** (2026-12-26, CE's
+  `disableAllWithoutExecute`). A check of "tick in game A, untick in game B" driven that way passes without testing
+  anything: the untick finds the record already off. Open B from CE's process list, answer Yes to *Keep the current
+  address list* and No to *Do you want them disabled*, then read `Active` before the untick and, after it, something the
+  disable block sets. The process list refuses a background click; set `ProcessList.ItemIndex` on the `TProcessWindow`
+  form from Lua, then press Open.
+- The computer-use grant "Cheat Engine" is the launcher, which owns no window. Ask for "Cheat Engine (64-bit
+  SSE4-AVX2)" as well, in the first request.
 
 ### 3.wb A hover that fails at one spot: move the control before blaming it
 

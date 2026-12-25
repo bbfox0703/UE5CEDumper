@@ -1073,20 +1073,39 @@ objects of an int, an FString and an enum, exported in folders and with "Fields 
 2. ✅ **An enum keeps its names.** All three items' enum rows show the right name. *Was:* an array of pointers whose
    objects have an enum, copied the same way; the first and the second item's enum rows both show names.
 
-### ⬜ The review fixes in Cheat Engine (build 3826) — `[REVIEW-ELEVEN-2026-12-24]`
+### ✅ The review fixes in Cheat Engine (build 3826) — `[REVIEW-ELEVEN-2026-12-24]`
 
-Tested on Cheat Engine's Lua with stand-ins for the game; none of it in Cheat Engine itself. Any fixture will do.
+✅ CLOSED 2026-12-26 `[REVIEW-ELEVEN-2026-12-24]`, build 3826 (`dist\`, AOT), Cheat Engine 7.7 with the AOBMaker
+plugin, one CE session for all five. Game A is DumperTest Shipping (UE 5.4), game B the PathShape copy of DumperTest51
+Shipping (UE 5.1) with `version.dll` as its proxy; one of them running at a time. Every script came from the UI's own
+buttons or from `dist\`; the state was read from the game over the pipe and from CE's Lua. Not covered: a commercial
+game, and Development builds.
 
-1. ⬜ **Text parameters.** Copy AA Script, and the pushed invoke form, for a function that takes a string; enter `測試`.
-   Pass: the game has the two characters (read the property, or the function's log).
-2. ⬜ **The init record during a proxy's scan.** A fixture with a proxy, started a moment ago; tick the record while it scans.
-   Pass: a message that it is still scanning, the record unticks, and the UI connects and stays connected.
-3. ⬜ **The init record and another game.** Tick it in one process, attach Cheat Engine to another that has a proxy, untick it.
-   Pass: the second one's pipe stays up.
-4. ⬜ **The trainer.** Tick Setup, God Mode and Fly, untick Setup first. Pass: the pawn walks again and can be damaged. Then
-   Fly (WASD), Fly (Numpad), untick. Pass: it walks.
-5. ⬜ **Structure Dissect.** createInteractive for `/Script/Engine.Actor` in two games in one session. Pass: the window
-   shows the second game's structure the second time.
+1. ✅ **Text parameters.** `PlayerController.ServerChangeName`, read back from `PlayerState.PlayerNamePrivate`. The form:
+   `2C 6E 66 8A 00 00`, Num 3. Copy AA Script with `測試二𠮷`: Num 6, the last character as its surrogate pair
+   `42 D8 B7 DF`; helper 1.7, no message. *Was:* Copy AA Script, and the pushed invoke form, for a function that takes a
+   string; enter `測試`. Pass: the game has the two characters (read the property, or the function's log).
+2. ✅ **The init record during a proxy's start.** The state it looks for (`initState` 1) lasts about 0.5 s in a proxy: its
+   start-up only starts the pipe. With that thread frozen in its delay, the generated record and the table's each said
+   the start-up is still running, unticked, and owned nothing; let go, the pipe came up and the UI connected and stayed
+   connected. The scan asked for later is another state (2, serving): held half-way, the generated record said "already
+   loaded and serving" and unticked, and the UI connected and scanned. *Was:* a fixture with a proxy, started a moment
+   ago; tick the record while it scans. Pass: a message that it is still scanning, the record unticks, and the UI
+   connects and stays connected.
+3. ✅ **The init record and another game.** Both records, each ticked in A; A closed, B opened from CE's process list with
+   *Keep the address list* Yes and *Do you want them disabled* No, so the record was still ticked. Unticked: B's pipe
+   stayed up and answered, and the ownership flag was cleared, which shows the disable block ran. Control: with the
+   recorded process set to B's, the same disable block took B's pipe down, both times. *Was:* tick it in one process,
+   attach Cheat Engine to another that has a proxy, untick it. Pass: the second one's pipe stays up.
+4. ✅ **The trainer.** With all three ticked: `MOVE_Flying`, `bCanBeDamaged` false. Setup unticked first: `MOVE_Walking`,
+   true, both timers gone. WASD, then Numpad, then Numpad unticked: `MOVE_Walking`. Control: with the restores cut out of
+   the records in CE, both sequences left the pawn in `MOVE_Flying`, and the first one undamageable. *Was:* tick Setup,
+   God Mode and Fly, untick Setup first. Pass: the pawn walks again and can be damaged. Then Fly (WASD), Fly (Numpad),
+   untick. Pass: it walks.
+5. ✅ **Structure Dissect.** Game A's window: 126 rows, `InstanceComponents` at 0x268. Game B's: a structure of its own,
+   125 rows, `InstanceComponents` at 0x260, as B's own class walk has it; 32 rows of the same name sit elsewhere than in A.
+   Control: a window opened by the name alone selected A's. *Was:* createInteractive for `/Script/Engine.Actor` in two
+   games in one session. Pass: the window shows the second game's structure the second time.
 
 ### ⬜ Phantom Blade Zero's layout (build 3773) — `[VND10-A1]`
 
@@ -1482,7 +1501,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`15` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`14` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:
