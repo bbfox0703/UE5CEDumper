@@ -135,26 +135,63 @@ public class AobMakerEnumRecordTests : IDisposable
     public async Task An_element_of_an_enum_array_has_the_names_of_the_array()
     {
         await using var ce = new FakeCe(Current);
-        var states = new LiveFieldValue
-        {
-            Name = "States", TypeName = "ArrayProperty", Offset = 0x80, Size = 16, FieldAddress = "0x7FF600001480",
-            ArrayCount = 2, ArrayInnerType = "EnumProperty", ArrayElemSize = 1, ArrayDataAddr = "0x5000",
-            ArrayInnerAddr = "0x1240",
-            ArrayEnumAddr = "0x1230", ArrayEnumEntries = Entries((0, "EState::Idle"), (1, "EState::Run")),
-        };
-        var dump = new TwoStates();
-        dump.RegisterStruct("0x10000000", new InstanceWalkResult
-            { Address = "0x10000000", Fields = new List<LiveFieldValue> { states } });
-        var vm = Walker(ce, dump);
-        vm.CurrentAddress = "0x10000000";
-        await vm.NavigateToContainerCommand.ExecuteAsync(states);
-        Assert.Equal(2, vm.Fields.Count);
-
-        await vm.AddFieldToCeCommand.ExecuteAsync(vm.Fields[1]);
+        var states = States(withNames: true);
+        await OpenAndAddSecond(ce, shown: states, live: states);
 
         var r = Assert.Single(ce.Records);
         Assert.Equal("5001", r.Address);
         Assert.Equal(new[] { "0:EState::Idle", "1:EState::Run" }, Lines(r));
+    }
+
+    [Fact]
+    public async Task An_array_that_was_empty_when_the_object_was_opened_gets_the_names_too()
+    {
+        await using var ce = new FakeCe(Current);
+        // The DLL sends an array's enum only with elements in it, so the row of the first walk has none; the row stays
+        // and takes what later walks of the same object say.
+        await OpenAndAddSecond(ce, shown: States(withNames: false), live: States(withNames: true));
+
+        Assert.Equal(new[] { "0:EState::Idle", "1:EState::Run" }, Lines(Assert.Single(ce.Records)));
+    }
+
+    [Fact]
+    public void A_refresh_brings_the_names_a_row_lacked_and_never_takes_them_away()
+    {
+        var without = new LiveFieldValue { Name = "State", TypeName = "EnumProperty", Size = 1 };
+        var row = new LiveFieldValue { Name = "State", TypeName = "EnumProperty", Size = 1 };
+        row.CopyLiveValuesFrom(Enum());
+        Assert.Equal(3, row.EnumEntries?.Count);
+        Assert.Equal("0x1230", row.EnumAddr);
+        row.CopyLiveValuesFrom(without);
+        Assert.Equal(3, row.EnumEntries?.Count);
+        Assert.Equal("0x1230", row.EnumAddr);
+
+        var array = States(withNames: false);
+        array.CopyLiveValuesFrom(States(withNames: true));
+        array.CopyLiveValuesFrom(States(withNames: false));   // emptied again
+        Assert.Equal(2, array.ArrayEnumEntries?.Count);
+        Assert.Equal("0x1230", array.ArrayEnumAddr);
+    }
+
+    private static LiveFieldValue States(bool withNames) => new()
+    {
+        Name = "States", TypeName = "ArrayProperty", Offset = 0x80, Size = 16, FieldAddress = "0x7FF600001480",
+        ArrayCount = 2, ArrayInnerType = "EnumProperty", ArrayElemSize = 1, ArrayDataAddr = "0x5000",
+        ArrayInnerAddr = "0x1240", ArrayEnumAddr = withNames ? "0x1230" : "",
+        ArrayEnumEntries = withNames ? Entries((0, "EState::Idle"), (1, "EState::Run")) : null,
+    };
+
+    /// <summary>Open the array from its row, which is read again on the way, and +CE its second element.</summary>
+    private async Task OpenAndAddSecond(FakeCe ce, LiveFieldValue shown, LiveFieldValue live)
+    {
+        var dump = new TwoStates();
+        dump.RegisterStruct("0x10000000", new InstanceWalkResult
+            { Address = "0x10000000", Fields = new List<LiveFieldValue> { live } });
+        var vm = Walker(ce, dump);
+        vm.CurrentAddress = "0x10000000";
+        await vm.NavigateToContainerCommand.ExecuteAsync(shown);
+        Assert.Equal(2, vm.Fields.Count);
+        await vm.AddFieldToCeCommand.ExecuteAsync(vm.Fields[1]);
     }
 
     [Theory]
@@ -171,12 +208,12 @@ public class AobMakerEnumRecordTests : IDisposable
     }
 
     [Fact]
-    public async Task An_enumerator_too_big_for_the_field_does_not_take_the_place_of_another()
+    public async Task An_enumerator_too_big_for_the_field_is_not_offered()
     {
         await using var ce = new FakeCe(Current);
-        await Walker(ce).AddFieldToCeCommand.ExecuteAsync(Enum(1, entries: Entries((0, "E::A"), (256, "E::E_MAX"))));
-        // 256 cut to a byte is 0, which is E::A.
-        Assert.Equal(new[] { "0:E::A", "256:E::E_MAX" }, Lines(Assert.Single(ce.Records)));
+        await Walker(ce).AddFieldToCeCommand.ExecuteAsync(Enum(1, entries: Entries((0, "E::A"), (255, "E::None"), (256, "E::E_MAX"), (-129, "E::Low"))));
+        // A byte never shows 256, and picking it would write 0, which is E::A.
+        Assert.Equal(new[] { "0:E::A", "255:E::None" }, Lines(Assert.Single(ce.Records)));
     }
 
     [Fact]
