@@ -451,8 +451,8 @@ today; they matter only if that changes.
 | `VirtualQueryEx_StartCache` is a **no-op stub on native Windows** — CE's own comment is `//don't use it in windows`; only the ceserver path implements it | `NewKernelHandler.pas:1515-1518`, installed `:2406` |
 | `TVirtualAllocEx` / `TVirtualProtectEx` / `TVirtualQueryEx` publish `dwSize` as **`DWORD`**, so a 64-bit size passed through the plugin table is truncated to its low 32 bits | `NewKernelHandler.pas:589`, `:590`, `:592` |
 
-> **Why the AOB row does not affect us.** Our emitted `AOBScanModuleUE` helper
-> (`Services/CeXmlExportService.cs`) drives `createMemScan()` + `ms.firstScan(...)` directly instead
+> **Why the AOB row does not affect us.** Our emitted `ue5_scan_module` helper
+> (`Services/CeLuaHygiene.cs`) drives `createMemScan()` + `ms.firstScan(...)` directly instead
 > of going through `simpleaobscanner.pas`, which happens to make it immune. Its 14 arguments were
 > re-checked against the Lua binding's parameter order (`LuaMemscan.pas:54-77`) and all land in the
 > right slots, including `'+X-C-W'` in `protectionflags` (`:70` → `parseProtectionflags` `:81`).

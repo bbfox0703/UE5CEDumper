@@ -84,7 +84,7 @@ public class CeModuleViewTests
 
     /// <summary>[CE76-PROCESS-GLOBAL] Every AOB-scan script names the module it scans from the opened process's own
     /// module list, not from CE's <c>process</c> global, which CE 7.6 overwrites with its own exe name once any table
-    /// registers a custom type. The expression each script hands <c>AOBScanModuleUE</c> runs on CE's Lua VM with that
+    /// registers a custom type. The expression each script hands <c>ue5_scan_module</c> runs on CE's Lua VM with that
     /// state stubbed: it gives the game's first module, nil with no process open (process id 0 lists CE's own
     /// modules), and the global only when the module list is empty.</summary>
     [Fact]
@@ -129,8 +129,8 @@ public class CeModuleViewTests
             """;
         foreach (var (name, script) in new[] { ("trainer", trainer), ("export", export), ("GWorld walk", walk) })
         {
-            var call = Regex.Match(script, @"(?<!function )AOBScanModuleUE\((\w+),");
-            Assert.True(call.Success, $"{name}: no AOBScanModuleUE call");
+            var call = Regex.Match(script, @"(?<!function )ue5_scan_module\((\w+),");
+            Assert.True(call.Success, $"{name}: no ue5_scan_module call");
             string module = call.Groups[1].Value;
             string expr = module == "process"
                 ? module
@@ -201,22 +201,6 @@ public class CeModuleViewTests
     }
 
     [Fact]
-    public void AobScanHelpers_MatchAModuleNameGivenInEitherEncoding()
-    {
-        // enumModules' Name is ANSI bytes; a caller that holds CE's UTF-8 name (the symbol handler's) must still
-        // match. Both copies of the helper (trainer + GWorld-walk export) stay identical.
-        var trainer = StandaloneTrainerScriptGenerator.Generate(new TrainerOffsets
-        {
-            Chain = { new TrainerChainHop { Field = "OwningGameInstance", Offset = 0x1B8, Deref = true } },
-            GWorldAob = "48 8B 1D ?? ?? ?? ??", GWorldAobPos = 3, GWorldAobLen = 7,
-        })[0].Script;
-        Assert.Contains("ansiToUTF8(mod.Name)", trainer);
-
-        string export = File.ReadAllText(Path.Combine(RepoRoot(), "ui", "UE5DumpUI", "Services", "CeXmlExportService.cs"));
-        Assert.Contains("ansiToUTF8(mod.Name)", export);
-    }
-
-    [Fact]
     public async Task PointerPanel_SymbolScripts_HandAobMakerCesName()
     {
         // Behavioural, not a negative text pin.
@@ -245,8 +229,8 @@ public class CeModuleViewTests
             Chain = { new TrainerChainHop { Field = "OwningGameInstance", Offset = 0x1B8, Deref = true } },
             GWorldAob = "48 8B 1D ?? ?? ?? ??", GWorldAobPos = 3, GWorldAobLen = 7,
         })[0].Script;
-        var helper = Regex.Match(setup, @"if not AOBScanModuleUE then\n.*?\nend\n", RegexOptions.Singleline).Value;
-        Assert.False(string.IsNullOrEmpty(helper), "AOBScanModuleUE helper not found in the trainer");
+        var helper = Regex.Match(setup, @"local function ue5_scan_module\(.*?\nend\n", RegexOptions.Singleline).Value;
+        Assert.False(string.IsNullOrEmpty(helper), "ue5_scan_module helper not found in the trainer");
 
         const string stubs = """
             local BIG5 = "\185C\192\184-Win64-Shipping.exe"                      -- 遊戲 in Big5 (enumModules' Name)
@@ -262,11 +246,11 @@ public class CeModuleViewTests
               destroy = function() end, [0] = "1234" } end
             """;
         const string asserts = """
-            assert(AOBScanModuleUE(BIG5, "48") == "1234", "the ANSI bytes (process) did not match")
-            assert(AOBScanModuleUE(UTF8, "48") == "1234", "CE's UTF-8 name did not match")
-            assert(AOBScanModuleUE("other.exe", "48") == nil, "an unknown module matched")
+            assert(ue5_scan_module(BIG5, "48") == "1234", "the ANSI bytes (process) did not match")
+            assert(ue5_scan_module(UTF8, "48") == "1234", "CE's UTF-8 name did not match")
+            assert(ue5_scan_module("other.exe", "48") == nil, "an unknown module matched")
             ansiToUTF8 = function() return nil end
-            assert(AOBScanModuleUE(BIG5, "48") == "1234", "a nil ansiToUTF8 broke the raw match")
+            assert(ue5_scan_module(BIG5, "48") == "1234", "a nil ansiToUTF8 broke the raw match")
             print("OK")
             """;
         var (exit, output) = CeLua53Host.Run(stubs + "\n" + helper + "\n" + asserts);

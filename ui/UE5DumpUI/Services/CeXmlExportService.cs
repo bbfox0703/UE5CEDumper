@@ -1801,8 +1801,7 @@ public static class CeXmlExportService
         sb.AppendLine($"-- {CeLuaHygiene.Attribution}");
         sb.AppendLine();
 
-        // Idempotent Lua helpers, shared verbatim with GenerateGWorldWalkedSymbolXml.
-        AppendAobScanModuleUEHelper(sb);
+        AppendModuleScanHelper(sb);
         AppendCloseLuaEngineHelper(sb);
 
         // AOB entries table
@@ -1818,7 +1817,7 @@ public static class CeXmlExportService
         // Scan and register loop
         sb.AppendLine("local scan_ok = true");
         sb.AppendLine("for _, entry in ipairs(AOBs) do");
-        sb.AppendLine("  local aob_addr_str = AOBScanModuleUE(module_name, entry.aob)");
+        sb.AppendLine("  local aob_addr_str = ue5_scan_module(module_name, entry.aob)");
         sb.AppendLine("  if aob_addr_str then");
         sb.AppendLine("    local aob_addr_val = tonumber(aob_addr_str, 16)");
         sb.AppendLine("    local offset_addr = aob_addr_val + entry.pos");
@@ -1851,48 +1850,10 @@ public static class CeXmlExportService
         sb.AppendLine("{$asm}");
     }
 
-    /// <summary>AOBScanModuleUE Lua helper (idempotent — won't redefine if already
-    /// loaded). Shared verbatim by BuildAobAssemblerScript and the GWorld-walk script.</summary>
-    private static void AppendAobScanModuleUEHelper(StringBuilder sb)
+    /// <summary>Emit <see cref="CeLuaHygiene.ModuleScanLua"/>.</summary>
+    private static void AppendModuleScanHelper(StringBuilder sb)
     {
-        sb.AppendLine("if not AOBScanModuleUE then");
-        sb.AppendLine("  function AOBScanModuleUE(moduleName, signature)");
-        sb.AppendLine("    local baseAddr = nil");
-        sb.AppendLine("    local maxAddr = 0");
-        sb.AppendLine("    local modList");
-        sb.AppendLine("    synchronize(function()");
-        sb.AppendLine("      modList = enumModules()");
-        sb.AppendLine("    end)");
-        sb.AppendLine("    for _, mod in ipairs(modList) do");
-        // [PATH-CE-MODULE-VIEW] Name is ANSI bytes; a caller may hold CE's UTF-8 name (the symbol handler's).
-        sb.AppendLine("      if string.lower(mod.Name) == string.lower(moduleName)");
-        sb.AppendLine("         or string.lower(ansiToUTF8(mod.Name) or '') == string.lower(moduleName) then");
-        sb.AppendLine("        baseAddr = mod.Address");
-        sb.AppendLine("        maxAddr = baseAddr + mod.Size");
-        sb.AppendLine("        break");
-        sb.AppendLine("      end");
-        sb.AppendLine("    end");
-        sb.AppendLine("    if not baseAddr then return nil end");
-        sb.AppendLine("    local ms = createMemScan()");
-        sb.AppendLine("    synchronize(function()");
-        sb.AppendLine("      ms.firstScan(soExactValue, vtByteArray, nil, signature,");
-        sb.AppendLine("        nil, baseAddr, maxAddr, '+X-C-W', fsmNotAligned, '1', true, true, false, false)");
-        sb.AppendLine("    end)");
-        sb.AppendLine("    ms.waitTillDone()");
-        sb.AppendLine("    local results = createFoundList(ms)");
-        sb.AppendLine("    results.initialize()");
-        sb.AppendLine("    local addr");
-        sb.AppendLine("    synchronize(function()");
-        sb.AppendLine("      if results.getCount() &gt; 0 then");
-        sb.AppendLine("        addr = results[0]");
-        sb.AppendLine("      end");
-        sb.AppendLine("    end)");
-        sb.AppendLine("    results.destroy()");
-        sb.AppendLine("    ms.destroy()");
-        sb.AppendLine("    return addr");
-        sb.AppendLine("  end");
-        sb.AppendLine("end");
-        sb.AppendLine("registerLuaFunctionHighlight('AOBScanModuleUE')");
+        foreach (var line in CeLuaHygiene.ModuleScanLua) sb.AppendLine(line);
         sb.AppendLine();
     }
 
@@ -1977,7 +1938,7 @@ public static class CeXmlExportService
         AppendDebugPreamble(sb);
         sb.AppendLine($"-- {CeLuaHygiene.Attribution}");
         sb.AppendLine();
-        if (useAob) AppendAobScanModuleUEHelper(sb);
+        if (useAob) AppendModuleScanHelper(sb);
         AppendCloseLuaEngineHelper(sb);
 
         // ---- Resolve the GWorld slot (&GWorld) into gworld_base + register it ----
@@ -2001,7 +1962,7 @@ public static class CeXmlExportService
             sb.AppendLine($"local entry = {{aob='{aob}', pos={aobPos}, aoblen={aobLen}, symbol='{gworldSymbol}'}}");
             sb.AppendLine("local gworld_base = nil");
             sb.AppendLine("local module_name = " + CeLuaHygiene.MainModuleNameLua);
-            sb.AppendLine("local aob_addr_str = AOBScanModuleUE(module_name, entry.aob)");
+            sb.AppendLine("local aob_addr_str = ue5_scan_module(module_name, entry.aob)");
             sb.AppendLine("if aob_addr_str then");
             sb.AppendLine("  local aob_addr_val = tonumber(aob_addr_str, 16)");
             sb.AppendLine("  local relative_offset = readInteger(aob_addr_val + entry.pos, true)");

@@ -46,7 +46,7 @@ public class CeAaScriptGWorldWalkTests
 
         Assert.Contains("[ENABLE]", xml);
         Assert.Contains("[DISABLE]", xml);
-        Assert.Contains("AOBScanModuleUE", xml);
+        Assert.Contains("ue5_scan_module", xml);
         Assert.Contains("aob='48 8B 1D ?? ?? ?? ??'", xml);
         // Base deref then one readQword per spine step (index 1..3).
         Assert.Contains("local addr = gworld_base and readQword(gworld_base)", xml);
@@ -97,7 +97,7 @@ public class CeAaScriptGWorldWalkTests
             "BP_Test", SampleSpine(), useAob: false,
             aob: "", aobPos: 0, aobLen: 0, gworldSlotAddr: "0x7FF61234ABCD");
 
-        Assert.DoesNotContain("AOBScanModuleUE", xml);
+        Assert.DoesNotContain("ue5_scan_module", xml);
         Assert.Contains("tonumber('7FF61234ABCD', 16)", xml);   // 0x stripped, 64-bit safe
         Assert.Contains("registerSymbol('gworld_base_", xml);   // GWorld registered too
         Assert.Contains("readQword(addr + 0x30)", xml);
@@ -217,7 +217,7 @@ public class CeAaScriptGWorldWalkTests
         await vm.GenerateCeAAScriptCommand.ExecuteAsync(null);
 
         Assert.NotNull(platform.LastClipboard);
-        Assert.Contains("AOBScanModuleUE", platform.LastClipboard);
+        Assert.Contains("ue5_scan_module", platform.LastClipboard);
         Assert.Contains("registerSymbol('BP_Player', addr, true)", platform.LastClipboard);
         Assert.DoesNotContain("define(", platform.LastClipboard);
     }
@@ -234,7 +234,7 @@ public class CeAaScriptGWorldWalkTests
         await vm.GenerateCeAAScriptCommand.ExecuteAsync(null);
 
         Assert.NotNull(platform.LastClipboard);
-        Assert.DoesNotContain("AOBScanModuleUE", platform.LastClipboard);
+        Assert.DoesNotContain("ue5_scan_module", platform.LastClipboard);
         Assert.Contains("tonumber('150000000', 16)", platform.LastClipboard);
         Assert.Contains("registerSymbol('BP_Player', addr, true)", platform.LastClipboard);
     }
@@ -275,7 +275,7 @@ public class CeAaScriptGWorldWalkTests
 
         Assert.NotNull(platform.LastClipboard);
         Assert.Contains("define(BP_WP,", platform.LastClipboard);
-        Assert.DoesNotContain("AOBScanModuleUE", platform.LastClipboard);
+        Assert.DoesNotContain("ue5_scan_module", platform.LastClipboard);
     }
 
     [Fact]
@@ -554,7 +554,7 @@ public class CeAaScriptGWorldWalkTests
             gworldExport: "GWorld");
 
         Assert.Contains("getAddressSafe('GWorld')", xml);
-        Assert.DoesNotContain("AOBScanModuleUE", xml);
+        Assert.DoesNotContain("ue5_scan_module", xml);
         Assert.DoesNotContain("UPDATE THIS after a game restart", xml);   // not the hardcoded base
         Assert.Contains("local addr = gworld_base and readQword(gworld_base)", xml);
         Assert.Contains("registerSymbol('BP_Test', addr, true)", xml);

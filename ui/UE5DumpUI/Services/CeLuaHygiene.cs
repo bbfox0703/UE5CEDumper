@@ -114,9 +114,9 @@ public static class CeLuaHygiene
     /// [CE76-PROCESS-GLOBAL] A Lua expression naming the main module of the process Cheat Engine has open, as the
     /// AOB-scan helpers compare it: the <c>Name</c> of the first <c>enumModules()</c> entry. CE names its
     /// <c>process</c> global after the first entry of its own module snapshot of the same process, so on a healthy CE
-    /// the two are the same ANSI bytes, and every copy of <c>AOBScanModuleUE</c> a session may already hold matches
-    /// it. The global is read only when the list names nothing (a failed module snapshot): CE 7.6 overwrites it with
-    /// its own exe name once any table registers a custom type (docs/CE-Bugs-Minesweeper.md).
+    /// the two are the same ANSI bytes, and <see cref="ModuleScanLua"/> matches them. The global is read only when the
+    /// list names nothing (a failed module snapshot): CE 7.6 overwrites it with its own exe name once any table
+    /// registers a custom type (docs/CE-Bugs-Minesweeper.md).
     ///
     /// <para>Nil when no process is open: <c>enumModules</c> with process id 0 lists CE's own modules, and a custom
     /// type assembled before any process was opened leaves <c>process</c> naming CE's own exe.</para>
@@ -127,6 +127,56 @@ public static class CeLuaHygiene
         "(function() if getOpenedProcessID() == 0 then return nil end "
         + "local m synchronize(function() m = enumModules() end) m = type(m) == 'table' and m[1] or nil "
         + "if m and m.Name and m.Name ~= '' then return m.Name end return process end)()";
+
+    /// <summary>
+    /// The lines of <c>ue5_scan_module(moduleName, signature)</c>: the first match of an AOB in one module's code, as
+    /// CE's hex text, or nil. An emitter writes them, in its own line-ending style, into the same <c>{$lua}</c> block as
+    /// the call. No line holds a character XML escapes.
+    /// <list type="bullet">
+    /// <item>It is a local. As a global, a copy another table defined earlier in the session would run in its place.</item>
+    /// <item>[CE75-MODULE-SIZE] <c>enumModules</c> gives a <c>Size</c> from CE 7.6 on; before it, <c>getModuleSize</c>
+    /// does, under the UTF-8 name. With neither it raises, so CE leaves the record unticked, and prints the reason.</item>
+    /// <item>[PATH-CE-MODULE-VIEW] <c>Name</c> is ANSI bytes, and a caller may hold CE's UTF-8 name.</item>
+    /// </list>
+    /// </summary>
+    public static readonly IReadOnlyList<string> ModuleScanLua = new[]
+    {
+        "local function ue5_scan_module(moduleName, signature)",
+        "  local modList",
+        "  synchronize(function() modList = enumModules() end)",
+        "  local wanted, baseAddr, size = string.lower(moduleName), nil, nil",
+        "  for _, mod in ipairs(modList) do",
+        "    local utf8Name = ansiToUTF8(mod.Name) or mod.Name",
+        "    if string.lower(mod.Name) == wanted or string.lower(utf8Name) == wanted then",
+        "      baseAddr = mod.Address",
+        "      size = mod.Size or getModuleSize(mod.Name) or getModuleSize(utf8Name)   -- Size: CE 7.6 and later",
+        "      if not size then",
+        "        local msg = '[UE5CEDumper] Cheat Engine does not know the size of ' .. utf8Name",
+        "          .. ', so nothing was scanned. Open the process again in Cheat Engine, then tick this record again.'",
+        "        print(msg)",
+        "        error(msg, 0)",
+        "      end",
+        "      break",
+        "    end",
+        "  end",
+        "  if not baseAddr then return nil end",
+        "  local ms = createMemScan()",
+        "  synchronize(function()",
+        "    ms.firstScan(soExactValue, vtByteArray, nil, signature,",
+        "      nil, baseAddr, baseAddr + size, '+X-C-W', fsmNotAligned, '1', true, true, false, false)",
+        "  end)",
+        "  ms.waitTillDone()",
+        "  local results = createFoundList(ms)",
+        "  results.initialize()",
+        "  local addr",
+        "  synchronize(function()",
+        "    if results.getCount() ~= 0 then addr = results[0] end",
+        "  end)",
+        "  results.destroy()",
+        "  ms.destroy()",
+        "  return addr",
+        "end",
+    };
 
     /// <summary>Emit the DEBUG preamble. Place it right after
     /// <c>if syntaxcheck then return end</c> in each <c>{$lua}</c> block that
