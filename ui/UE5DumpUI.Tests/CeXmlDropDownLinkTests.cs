@@ -251,4 +251,121 @@ public class CeXmlDropDownLinkTests
         var doc = Export(new[] { map }, new() { ["0x9008"] = body, ["0x9020"] = body }, flattenRecords: true, pad: 4);
         AssertNamed(doc, "Busy", 4, "+C", "+24", "+3C", "+54");   // the two items and the two padded slots
     }
+
+    // ---- [CEXML-ENUM-VALUE-WIDTH] the values in a list: Cheat Engine compares their TEXT with the record's, which is
+    // unsigned and of the field's width ----
+
+    private static List<EnumEntryValue> Entries(params (long Value, string Name)[] entries) =>
+        entries.Select(e => new EnumEntryValue { Value = e.Value, Name = e.Name }).ToList();
+
+    private static LiveFieldValue Sized(string name, int offset, int size, List<EnumEntryValue> entries,
+        string type = "EnumProperty") => new()
+    {
+        Name = name, TypeName = type, Offset = offset, Size = size, EnumAddr = "0xE000", EnumName = "None",
+        EnumEntries = entries,
+    };
+
+    private static LiveFieldValue SizedArray(string name, int offset, int size, List<EnumEntryValue>? entries,
+        params ArrayElementValue[] elements) => new()
+    {
+        Name = name, TypeName = "ArrayProperty", Offset = offset, Size = 16, ArrayInnerType = "EnumProperty",
+        ArrayCount = elements.Length, ArrayElemSize = size, ArrayDataAddr = "0xD000",
+        ArrayEnumAddr = entries == null ? "" : "0xE000", ArrayEnumEntries = entries, ArrayElements = elements.ToList(),
+    };
+
+    /// <summary>The lines of the list the record at this address shows its value by.</summary>
+    private static string[] ListAt(XDocument doc, string address) =>
+        Lists(doc).Single(l => (string?)l.Key.Element("Address") == address).Value
+            .Split('\n', System.StringSplitOptions.RemoveEmptyEntries | System.StringSplitOptions.TrimEntries);
+
+    [Theory]
+    [InlineData("ByteProperty", 1, "255:None", "254:Low")]
+    [InlineData("EnumProperty", 1, "255:None", "254:Low")]
+    [InlineData("EnumProperty", 2, "65535:None", "65534:Low")]
+    [InlineData("EnumProperty", 4, "4294967295:None", "4294967294:Low")]
+    [InlineData("EnumProperty", 8, "18446744073709551615:None", "18446744073709551614:Low")]
+    public void A_negative_enumerator_is_listed_as_the_record_shows_it(string type, int size, string none, string low)
+    {
+        var doc = Export(new[] { Sized("State", 0x10, size, Entries((-1, "None"), (-2, "Low"), (0, "Idle")), type) });
+
+        Assert.Equal(new[] { none, low, "0:Idle" }, ListAt(doc, "+10"));
+    }
+
+    [Fact]
+    public void An_enumerator_the_field_cannot_hold_is_not_listed()
+    {
+        var entries = Entries((0, "Idle"), (255, "Last"), (256, "E_MAX"), (-128, "Low"), (-129, "Lower"));
+
+        Assert.Equal(new[] { "0:Idle", "255:Last", "128:Low" },
+            ListAt(Export(new[] { Sized("State", 0x10, 1, entries) }), "+10"));
+        Assert.Equal(new[] { "0:Idle", "255:Last", "128:Low" },
+            ListAt(Export(new[] { SizedArray("States", 0x20, 1, entries, new ArrayElementValue { Index = 0 }) }), "+0"));
+    }
+
+    [Fact]
+    public void An_enum_with_no_value_the_field_can_hold_gets_no_list()
+    {
+        var entries = Entries((256, "A"), (300, "B"));
+        var doc = Export(new[]
+        {
+            Sized("State", 0x10, 1, entries), Sized("Again", 0x11, 1, entries),
+            SizedArray("States", 0x20, 1, entries, new ArrayElementValue { Index = 0 }),
+        });
+
+        Assert.Empty(doc.Descendants("DropDownList"));
+        Assert.Empty(doc.Descendants("DropDownListLink"));
+        Assert.Contains(Records(doc), e => (string?)e.Element("Address") == "+10");
+        Assert.Contains(Records(doc), e => (string?)e.Element("Address") == "+0");
+    }
+
+    [Fact]
+    public void Records_of_one_enum_share_a_list_only_at_the_same_width()
+    {
+        // TEnumAsByte holds in one byte what an enum class : int32 holds in four, and an array has its own width.
+        var entries = Entries((-1, "None"), (0, "Idle"), (256, "Far"));
+        var doc = Export(new[]
+        {
+            Sized("Small", 0x10, 1, entries, "ByteProperty"), Sized("Wide", 0x14, 4, entries),
+            Sized("Small2", 0x18, 1, entries), Sized("Wide2", 0x1C, 4, entries),
+            SizedArray("States", 0x20, 4, entries, new ArrayElementValue { Index = 0 }),
+        });
+
+        string[] small = { "255:None", "0:Idle" }, wide = { "4294967295:None", "0:Idle", "256:Far" };
+        Assert.Equal(small, ListAt(doc, "+10"));
+        Assert.Equal(small, ListAt(doc, "+18"));
+        Assert.Equal(wide, ListAt(doc, "+14"));
+        Assert.Equal(wide, ListAt(doc, "+1C"));
+        Assert.Equal(wide, ListAt(doc, "+0"));
+        Assert.Equal(2, doc.Descendants("DropDownList").Count());
+    }
+
+    [Fact]
+    public void A_list_made_of_the_elements_themselves_has_the_values_the_records_show()
+    {
+        var doc = Export(new[]
+        {
+            SizedArray("States", 0x20, 4, null,
+                new ArrayElementValue { Index = 0, RawIntValue = -1, EnumName = "None" },
+                new ArrayElementValue { Index = 1, RawIntValue = 3, EnumName = "Busy" }),
+        });
+
+        Assert.Equal(new[] { "4294967295:None", "3:Busy" }, ListAt(doc, "+4"));
+    }
+
+    [Fact]
+    public void A_map_s_list_has_the_values_the_records_show()
+    {
+        var doc = Export(new[]
+        {
+            new LiveFieldValue
+            {
+                Name = "Kinds", TypeName = "MapProperty", Offset = 0x30, Size = 80, MapCount = 1,
+                MapKeyType = "IntProperty", MapKeySize = 4, MapValueType = "EnumProperty", MapValueSize = 8,
+                MapDataAddr = "0xD000",
+                MapElements = new() { new() { Index = 0, Key = "7", Value = "None", ValueHex = "FFFFFFFFFFFFFFFF" } },
+            },
+        });
+
+        Assert.Equal("18446744073709551615:None", ((string?)doc.Descendants("DropDownList").Single())!.Trim());
+    }
 }
