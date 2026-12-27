@@ -181,6 +181,7 @@ internal static class AobMakerActions
 
     internal const string KeyRecordAsByte = "str.AobMaker.Record.AsByte";
     internal const string KeyRecordAsPointer = "str.AobMaker.Record.AsPointer";
+    internal const string KeyRecordAsNumber = "str.AobMaker.Record.AsNumber";
 
     /// <summary>[AOBM-PLUSCE-FIDELITY] What a +CE push did. <c>Degraded</c> is set when the record went in, but in the
     /// <c>CreateMemoryRecord</c> form because the plugin could not build it as it is (see
@@ -189,8 +190,8 @@ internal static class AobMakerActions
 
     /// <summary>
     /// [AOBM-PLUSCE-FIDELITY] The one +CE push every site shares. A record <c>CreateMemoryRecord</c> cannot express goes
-    /// through the plugin's record tree; only a plugin that cannot build it -- no tree at all, or no bits -- gets the
-    /// <c>CreateMemoryRecord</c> form instead, flagged <c>Degraded</c> so the status can say what arrived.
+    /// through the plugin's record tree; only a plugin that cannot build it -- no tree at all, or not the feature it
+    /// needs -- gets the <c>CreateMemoryRecord</c> form instead, flagged <c>Degraded</c> so the status can say what arrived.
     /// <para>A tree Cheat Engine refused is NOT retried in the old form: the refusal is the answer the user needs, and
     /// a byte record on top of it would read as success.</para>
     /// </summary>
@@ -244,7 +245,8 @@ internal static class AobMakerActions
     internal static string DegradedSuffix(RecordPush push)
     {
         if (!push.Added || !push.Degraded) return "";
-        return " — " + (push.Type.BitStart >= 0 ? AsByteText() : AsPointerText());
+        return " — " + (push.Type.DropDown != null ? AsNumberText()
+                      : push.Type.BitStart >= 0 ? AsByteText() : AsPointerText());
     }
 
     internal static string AsByteText() => AobMakerStatus.Say(KeyRecordAsByte,
@@ -253,11 +255,15 @@ internal static class AobMakerActions
     internal static string AsPointerText() => AobMakerStatus.Say(KeyRecordAsPointer,
         "as its data pointer: this AOBMaker plugin cannot build a string record (update AOBMaker)");
 
+    /// <summary>[AOBM-PLUSCE-DROPDOWN]</summary>
+    internal static string AsNumberText() => AobMakerStatus.Say(KeyRecordAsNumber,
+        "as a plain number: this AOBMaker plugin cannot add an enum's names (needs AOBMaker v20261227 or later)");
+
     /// <summary>
     /// [AOBM-PLUSCE-FIDELITY] The record-tree node for a +CE record that needs one, shaped like the Copy CE XML leaf for
     /// the same field: a string reads through the FString's data pointer (<c>Offsets [0]</c>) at the String Len the
     /// exports use (<paramref name="stringLength"/>, or their default when 0); a bit-field bool is a Binary record at
-    /// its byte.
+    /// its byte; an enum is a number of its own width with a list of its names.
     /// </summary>
     internal static CeRecordNode ToRecordNode(string description, string address,
         CeXmlExportService.CeRecordType type, int stringLength)
@@ -267,6 +273,9 @@ internal static class AobMakerActions
             return new CeRecordNode(description, bare, "String", Offsets: new[] { 0 },
                 StringLength: stringLength > 0 ? stringLength : Constants.DefaultCeStringLength,
                 Unicode: type.String == CeXmlExportService.CeStringKind.Utf16);
+        if (type.DropDown != null)
+            return new CeRecordNode(description, bare, CeXmlExportService.ValueTypeKeyword(type.ValueType),
+                ShowAsHex: type.ShowAsHex, IsSigned: type.IsSigned, DropDown: type.DropDown);
         return new CeRecordNode(description, bare, "Binary", ShowAsHex: type.ShowAsHex, IsSigned: type.IsSigned,
                                 BitStart: type.BitStart, BitLength: type.BitLength);
     }
@@ -275,7 +284,7 @@ internal static class AobMakerActions
 
     /// <summary>[AOBM-PLUSCE-FIDELITY] The batch form of <see cref="DegradedSuffix"/>, or "" when none was.</summary>
     internal static string DegradedCountText(int degraded) => degraded <= 0 ? "" : AobMakerStatus.Say(KeyRecordsDegraded,
-        "{0} of them as a whole byte or a data pointer: this AOBMaker plugin cannot build them as they are (update AOBMaker)",
+        "{0} of them as a whole byte, a data pointer or a plain number: this AOBMaker plugin cannot build them as they are (update AOBMaker)",
         degraded);
 
     internal const string KeyDisasmNoCode = "str.AobMaker.Disasm.NoCode";

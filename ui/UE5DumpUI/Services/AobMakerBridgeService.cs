@@ -624,6 +624,8 @@ public sealed class AobMakerBridgeService : IAobMakerBridge, IDisposable
         Unicode = n.StringLength != null ? n.Unicode : null,
         BitStart = n.BitStart,
         BitLength = n.BitLength,
+        DropDown = n.DropDown,
+        DropDownDisplayAsItem = n.DropDown != null ? true : null,
     };
 
     /// <summary>One request on its own connection. <c>Reached</c> is false only when the pipe could not be opened; a
@@ -902,7 +904,7 @@ public sealed class AobMakerBridgeService : IAobMakerBridge, IDisposable
     {
         static string? Safe(string? s) => s is null ? null : CeTextSafety.MakeXmlSafe(s);
         static bool Changes(string? s) => s is not null && !ReferenceEquals(s, CeTextSafety.MakeXmlSafe(s));
-        bool nodes = m.Nodes?.Exists(n => Changes(n.Desc) || Changes(n.Addr)) == true;
+        bool nodes = m.Nodes?.Exists(n => Changes(n.Desc) || Changes(n.Addr) || Changes(n.DropDown)) == true;
         if (!nodes && !Changes(m.Description) && !Changes(m.Script) && !Changes(m.Group) && !Changes(m.Name)
             && !Changes(m.Address) && !Changes(m.Symbol) && !Changes(m.Module))
             return m;
@@ -920,6 +922,7 @@ public sealed class AobMakerBridgeService : IAobMakerBridge, IDisposable
                 var nc = n.ShallowCopy();
                 nc.Desc = CeTextSafety.MakeXmlSafe(n.Desc);
                 nc.Addr = CeTextSafety.MakeXmlSafe(n.Addr);
+                nc.DropDown = Safe(n.DropDown);
                 return nc;
             });
         return c;

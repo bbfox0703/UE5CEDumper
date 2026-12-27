@@ -1,4 +1,5 @@
 ﻿using System.Text;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using UE5DumpUI.Core;
@@ -4746,12 +4747,14 @@ public static class CeXmlExportService
     /// record really is when that command cannot express it: a bit-field bool, or a string behind the FString's data
     /// pointer. The three leading fields stay the <c>CreateMemoryRecord</c> form -- the containing byte, the 8-byte
     /// pointer -- so a plugin without the record tree still gets the record +CE always sent.</para>
+    /// <para>[AOBM-PLUSCE-DROPDOWN] <see cref="DropDown"/> is an enum's names as the text of a CE drop-down list, or null;
+    /// without it the record is the same number.</para>
     /// </summary>
     public readonly record struct CeRecordType(int ValueType, bool IsSigned, bool ShowAsHex,
-        int BitStart = -1, int BitLength = 0, CeStringKind String = CeStringKind.None)
+        int BitStart = -1, int BitLength = 0, CeStringKind String = CeStringKind.None, string? DropDown = null)
     {
         /// <summary>Only the plugin's record tree can carry this record as it is.</summary>
-        public bool NeedsRecordTree => BitStart >= 0 || String != CeStringKind.None;
+        public bool NeedsRecordTree => BitStart >= 0 || String != CeStringKind.None || DropDown != null;
     }
 
     /// <summary>[AOBM-PLUSCE-FIDELITY] Which FString-family string a record reads. CE's String type can say UTF-16 or
@@ -4771,9 +4774,11 @@ public static class CeXmlExportService
     /// clipboard exports. Non-scalar fields (struct/array/etc.) fall back to 8 Bytes /
     /// ShowAsHex. [AOBM-PLUSCE-FIDELITY] A bit-field bool carries its bit and an FString-family
     /// field its string kind, for the plugin's record tree; their <c>CreateMemoryRecord</c> form
-    /// stays the containing Byte and the 8-byte data pointer.
+    /// stays the containing Byte and the 8-byte data pointer. [AOBM-PLUSCE-DROPDOWN] An enum whose names are known
+    /// carries them, unless it has more than <paramref name="maxDropDownEntries"/>: the exports' own limit.
     /// </summary>
-    public static CeRecordType MapFieldToCeRecordType(LiveFieldValue field)
+    public static CeRecordType MapFieldToCeRecordType(LiveFieldValue field,
+        int maxDropDownEntries = Constants.DefaultDropDownLimit)
     {
         if (IsStringProperty(field.TypeName))
             return PointerRecordType with
@@ -4788,8 +4793,27 @@ public static class CeXmlExportService
         var info = MapCeField(field);
         if (info == null)
             return PointerRecordType; // non-scalar (struct/array/etc.) -> 8 Bytes hex
-        return new CeRecordType(KeywordToValueType(info.VariableType), info.IsSigned, info.ShowAsHex,
-                                info.BitStart, info.BitStart >= 0 ? info.BitLength : 0);
+        int valueType = KeywordToValueType(info.VariableType);
+        return new CeRecordType(valueType, info.IsSigned, info.ShowAsHex,
+                                info.BitStart, info.BitStart >= 0 ? info.BitLength : 0,
+                                DropDown: EnumDropDownText(field, valueType, maxDropDownEntries));
+    }
+
+    /// <summary>[AOBM-PLUSCE-DROPDOWN] An enum field's names as the text of a CE drop-down list, one <c>value:name</c> a
+    /// line, or null when the field has none or too many. Not XML: CE escapes the text itself when it saves the table.
+    /// <para>CE finds the name by comparing the TEXT of the value with the text before the colon, and an enum's record is
+    /// unsigned, so a negative enumerator is listed as the unsigned number of the record's width. A value that does not
+    /// fit the width is kept as it is: cut to size it would be some other enumerator's.</para></summary>
+    private static string? EnumDropDownText(LiveFieldValue field, int valueType, int maxEntries)
+    {
+        if (field.TypeName is not ("EnumProperty" or "ByteProperty")) return null;
+        if (field.EnumEntries is not { Count: > 0 } entries || entries.Count > maxEntries) return null;
+        int bits = valueType switch { CeVtByte => 8, CeVtWord => 16, CeVtDword => 32, _ => 64 };
+        return string.Join('\n', entries.Select(e =>
+            (e.Value < 0 && e.Value >= long.MinValue >> (64 - bits)
+                ? ((ulong)e.Value & (ulong.MaxValue >> (64 - bits))).ToString(CultureInfo.InvariantCulture)
+                : e.Value.ToString(CultureInfo.InvariantCulture))
+            + ":" + CollapseLineBreaks(e.Name)));
     }
 
     /// <summary>
@@ -4831,6 +4855,16 @@ public static class CeXmlExportService
         "String" => CeVtString,
         "Binary" => CeVtByte,
         _ => CeVtQword,
+    };
+
+    /// <summary>[AOBM-PLUSCE-DROPDOWN] The keyword of an integer <c>TVariableType</c>: a record-tree node names its type,
+    /// where <c>CreateMemoryRecord</c> numbers it.</summary>
+    internal static string ValueTypeKeyword(int integerType) => integerType switch
+    {
+        CeVtByte => "Byte",
+        CeVtWord => "2 Bytes",
+        CeVtDword => "4 Bytes",
+        _ => "8 Bytes",
     };
 
     /// <summary>

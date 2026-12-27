@@ -228,6 +228,16 @@ public class AobMakerRecordNode
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BitLength { get; set; }
 
+    /// <summary>[AOBM-PLUSCE-DROPDOWN] The record's drop-down list, one <c>value:text</c> a line.</summary>
+    [JsonPropertyName("dropDown")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DropDown { get; set; }
+
+    /// <summary>The value column shows the list's text beside the value, as the exports' lists do.</summary>
+    [JsonPropertyName("dropDownDisplayAsItem")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DropDownDisplayAsItem { get; set; }
+
     /// <summary>A copy of every field, so a property added later is never left behind.</summary>
     internal AobMakerRecordNode ShallowCopy() => (AobMakerRecordNode)MemberwiseClone();
 }

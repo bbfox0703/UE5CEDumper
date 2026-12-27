@@ -342,7 +342,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         }
     }
 
-    /// <summary>Max CE DropDownList entries (2^N, default 512). Used during CE XML export.</summary>
+    /// <summary>Max CE DropDownList entries (2^N, default 512), in the CE XML exports and on a +CE enum record.</summary>
     public int DropDownLimit { get; set; } = Constants.DefaultDropDownLimit;
 
     /// <summary>CE String leaf display length (2^N chars; 16..4096, default 256).
@@ -2120,6 +2120,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 PtrName = elem.PtrName,
                 PtrClassName = elem.PtrClassName,
                 EnumName = elem.EnumName,
+                // The array property holds the names for all of them [AOBM-PLUSCE-DROPDOWN]
+                EnumAddr = sourceField.ArrayEnumAddr,
+                EnumEntries = sourceField.ArrayEnumEntries,
                 // Struct navigation for StructProperty elements
                 StructDataAddr = elemAddr,
                 StructClassAddr = isStructArray ? sourceField.ArrayStructClassAddr : "",
@@ -6336,7 +6339,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                 // become a flat record — skip rather than push a bogus address.
                 if (HasNoRowAddress(field)) { skipped++; continue; }
 
-                var t = CeXmlExportService.MapFieldToCeRecordType(field);
+                var t = CeXmlExportService.MapFieldToCeRecordType(field, DropDownLimit);
                 // [A4-PUSHCE-UNPADDED] PayloadAddress, as the per-row +CE and HEX already do: on a checked build a
                 // delegate's bytes start past an 8-byte access detector that reads 0. See LiveFieldValue.PayloadAddress.
                 // [AOBM-PLUSCE-FIDELITY] The shared push: a bit-field bool or an FString goes through the record tree.
@@ -7219,7 +7222,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         if (field != null && RefuseOnDefinitionView(AddToCeLabel)) return;
         if (_aobMaker == null || field == null) return;
         if (HasNoRowAddress(field)) { StatusText = NoRowAddressText(AddToCeLabel); return; }
-        var t = CeXmlExportService.MapFieldToCeRecordType(field);
+        var t = CeXmlExportService.MapFieldToCeRecordType(field, DropDownLimit);
         // PayloadAddress for the same reason the CE XML exporter adds the pad: a record left
         // on the access detector points at a qword that reads 0 on every checked build.
         await AddRecordToCeAsync(field.Name, field.PayloadAddress, t, "field");

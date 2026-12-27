@@ -91,7 +91,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
         }
     }
 
-    /// <summary>Max CE DropDownList entries (2^N, default 512). Used during CE XML export.</summary>
+    /// <summary>Max CE DropDownList entries (2^N, default 512), in the CE XML exports and on a +CE enum record.</summary>
     public int DropDownLimit { get; set; } = Constants.DefaultDropDownLimit;
 
     /// <summary>CE String leaf display length (2^N chars; 16..4096, default 256).
@@ -1279,7 +1279,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
         var addr = FieldCeAddress(field);
         if (addr.Length == 0) return;
         StatusText = await AobMakerActions.AddRecordAsync(AobMaker, field.Name, addr,
-            CeXmlExportService.MapFieldToCeRecordType(field), _log,
+            CeXmlExportService.MapFieldToCeRecordType(field, DropDownLimit), _log,
             _engineState?.ProcessId ?? 0, _engineState?.ModuleName ?? "", CeStringLength);
     }
 

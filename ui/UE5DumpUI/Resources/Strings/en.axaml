@@ -420,7 +420,7 @@
     <sys:String x:Key="str.Tip.LiveWalker.CopyOuterName">Copy the Outer object name to clipboard</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.CopyOuterClass">Copy the Outer class name to clipboard</sys:String>
     <sys:String x:Key="str.LiveWalker.AddToCe">+CE</sys:String>
-    <sys:String x:Key="str.Tip.LiveWalker.AddFieldToCe">Add this field to CE's address list as a typed memory record (via AOBMaker), labelled with the field name — then use CE's "Find out what accesses this address". Needs an AOBMaker plugin built on/after 2026-06-07 for hex display.</sys:String>
+    <sys:String x:Key="str.Tip.LiveWalker.AddFieldToCe">Add this field to CE's address list as a typed memory record (via AOBMaker), labelled with the field name — then use CE's "Find out what accesses this address". An enum arrives with the names of its values to pick from (AOBMaker v20261227 or later). Needs an AOBMaker plugin built on/after 2026-06-07 for hex display.</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.AddPtrToCe">Add the pointer target to CE's address list as an 8-byte hex memory record (via AOBMaker).</sys:String>
     <sys:String x:Key="str.LiveWalker.PushCeField">+CE Field (flat)</sys:String>
     <sys:String x:Key="str.Tip.LiveWalker.PushCeField">Push the selected fields straight into CE's address list as typed memory records (via AOBMaker) — the multi-select batch form of the per-row +CE button. Flat (one record per field); for the hierarchical pointer-chain layout use Copy CE Field (clipboard) instead.</sys:String>
@@ -622,7 +622,8 @@
     <sys:String x:Key="str.AobMaker.Struct.Refused">Cheat Engine did not take the structure script for '{0}': {1}</sys:String>
     <sys:String x:Key="str.AobMaker.Record.AsByte">as its whole byte: this AOBMaker plugin cannot set a bit (needs AOBMaker v20260930 or later)</sys:String>
     <sys:String x:Key="str.AobMaker.Record.AsPointer">as its data pointer: this AOBMaker plugin cannot build a string record (update AOBMaker)</sys:String>
-    <sys:String x:Key="str.AobMaker.Record.SomeDegraded">{0} of them as a whole byte or a data pointer: this AOBMaker plugin cannot build them as they are (update AOBMaker)</sys:String>
+    <sys:String x:Key="str.AobMaker.Record.AsNumber">as a plain number: this AOBMaker plugin cannot add an enum's names (needs AOBMaker v20261227 or later)</sys:String>
+    <sys:String x:Key="str.AobMaker.Record.SomeDegraded">{0} of them as a whole byte, a data pointer or a plain number: this AOBMaker plugin cannot build them as they are (update AOBMaker)</sys:String>
     <sys:String x:Key="str.ObjectTree.HexInCe">Show in CE hex view (AOBMaker)</sys:String>
     <sys:String x:Key="str.AobMaker.Row.NoOwnAddress">{0} is an array element: the snapshot kept only its owner's address, so there is nothing of its own to send to CE</sys:String>
     <sys:String x:Key="str.AobMaker.Disasm.NoCode">No native code address for {0} (a Blueprint-only function, or UFunction::Func is not detected on this engine)</sys:String>
@@ -2102,7 +2103,7 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.Tip.AddressFormat">Address display format (absolute / module-relative)</sys:String>
     <sys:String x:Key="str.Tip.CollapsePointers">Collapse every group below the root in Copy CE XML / Copy CE Field output: the walked path's hops, pointers, structs, containers and their element folders alike. Each hides its children in Cheat Engine until it is ticked</sys:String>
     <sys:String x:Key="str.Tip.ArrayLimit">Max array elements to read inline (2^N)</sys:String>
-    <sys:String x:Key="str.Tip.DropDownLimit">Max CE DropDownList entries (2^N)</sys:String>
+    <sys:String x:Key="str.Tip.DropDownLimit">The most names a Cheat Engine drop-down list may hold (2^N). An enum with more is a plain number, in Copy CE XML / Copy CE Field and in the records +CE and +CE Field (flat) add.</sys:String>
     <sys:String x:Key="str.Tip.StringLength">CE String field display length in characters (2^N; 16-4096). Applies to Copy CE XML / Copy CE Field, to the string size in Export CSX and Push to CE Structure Dissect, and to the string records +CE and +CE Field (flat) add. A generous value never truncates a shorter live string (CE stops at the null terminator) — it reserves room for strings that grow between saves.</sys:String>
     <sys:String x:Key="str.Tip.EditableStrings">Off (the default): every String record Copy CE XML and Copy CE Field write carries a locked drop-down list with nothing to pick, so editing its value in Cheat Engine writes nothing; the value column still shows the live string. On: those records stay editable, and Cheat Engine writes a typed string whole, plus its terminator, at the game's string buffer whatever that buffer's size; String Len does not limit the write. A longer string overwrites whatever the game keeps after the buffer, which can crash the game, and the game's own length for the string is not updated. The string records +CE and +CE Field (flat) add are editable either way.</sys:String>
     <sys:String x:Key="str.Tip.FindEntries">Copy CE XML and Copy CE Field put a Find entry first in each array, map and set group. Tick it in Cheat Engine and type part of a name or value, in any case: it selects the first record below it in its group that holds the text, opens the groups on the way, and unticks itself so you can tick it again for the next one. A copy of the entry pasted into another group searches that group. Off by default.</sys:String>

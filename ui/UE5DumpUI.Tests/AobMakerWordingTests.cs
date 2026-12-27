@@ -137,6 +137,7 @@ public class AobMakerWordingTests
         // [AOBM-PLUSCE-FIDELITY] +CE in the CreateMemoryRecord form when the plugin cannot build the record as it is
         Same(AobMakerActions.KeyRecordAsByte, AobMakerActions.AsByteText());
         Same(AobMakerActions.KeyRecordAsPointer, AobMakerActions.AsPointerText());
+        Same(AobMakerActions.KeyRecordAsNumber, AobMakerActions.AsNumberText());   // [AOBM-PLUSCE-DROPDOWN]
         Same(AobMakerActions.KeyRecordsDegraded, AobMakerActions.DegradedCountText(2), 2);
 
         // [AOBM-DISSECT-INJECT] the CSX half's status line
@@ -330,7 +331,7 @@ public class AobMakerWordingTests
              "BP_PC_C_0", "BP_PC_C", "GWorld");
 
         Assert.True(mismatches.Count == 0, string.Join("\n", mismatches));
-        Assert.Equal(125, checkedCount);   // guard the guard: a skipped block must not pass silently
+        Assert.Equal(126, checkedCount);   // guard the guard: a skipped block must not pass silently
     }
 
     [Fact]
