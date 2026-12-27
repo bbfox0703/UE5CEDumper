@@ -4803,17 +4803,19 @@ public static class CeXmlExportService
     /// line, or null when the field has none or too many. Not XML: CE escapes the text itself when it saves the table.
     /// <para>CE finds the name by comparing the TEXT of the value with the text before the colon, and an enum's record is
     /// unsigned, so a negative enumerator is listed as the unsigned number of the record's width. A value that does not
-    /// fit the width is kept as it is: cut to size it would be some other enumerator's.</para></summary>
+    /// fit the width is left out: the record can never show it, and picking it would write its low bytes, which may be
+    /// another enumerator's.</para></summary>
     private static string? EnumDropDownText(LiveFieldValue field, int valueType, int maxEntries)
     {
         if (field.TypeName is not ("EnumProperty" or "ByteProperty")) return null;
         if (field.EnumEntries is not { Count: > 0 } entries || entries.Count > maxEntries) return null;
         int bits = valueType switch { CeVtByte => 8, CeVtWord => 16, CeVtDword => 32, _ => 64 };
-        return string.Join('\n', entries.Select(e =>
-            (e.Value < 0 && e.Value >= long.MinValue >> (64 - bits)
-                ? ((ulong)e.Value & (ulong.MaxValue >> (64 - bits))).ToString(CultureInfo.InvariantCulture)
-                : e.Value.ToString(CultureInfo.InvariantCulture))
-            + ":" + CollapseLineBreaks(e.Name)));
+        ulong mask = ulong.MaxValue >> (64 - bits);
+        long lowest = long.MinValue >> (64 - bits);
+        var lines = entries.Where(e => e.Value < 0 ? e.Value >= lowest : (ulong)e.Value <= mask)
+            .Select(e => ((ulong)e.Value & mask).ToString(CultureInfo.InvariantCulture) + ":" + CollapseLineBreaks(e.Name))
+            .ToList();
+        return lines.Count > 0 ? string.Join('\n', lines) : null;
     }
 
     /// <summary>
