@@ -29,6 +29,18 @@ builds ≤696 in
 
 -----
 
+## 2026-12-27 (build 3831) — Enum lists in Copy CE XML name negative values too `[CEXML-ENUM-VALUE-WIDTH]`
+
+- **A negative enum value shows its name in Cheat Engine**, such as `255 : None` for a one-byte `-1`. In tables from Copy
+  CE XML and Copy CE Field it was a bare number, because the list said `-1` and Cheat Engine shows 255.
+- **A value the field cannot hold is no longer offered.** Picking one, such as the automatic `_MAX` of 256 in a one-byte
+  field, wrote another value.
+- **The same enum at two sizes gets a list for each.** They shared one before.
+- Tables you already saved keep their old lists; copy them again to get the new ones.
+- Checked: 10 new tests failed before the change. Cheat Engine 7.7 loaded an exported table and showed the right name at
+  1, 2, 4 and 8 bytes and in an array; picking an entry wrote the right value.
+- `dist\UE5DumpUI.exe` 67,184,128 bytes (64.1 MB, AOT) `8ca98982cb3c`; `UE5Dumper.dll` `b69f4fdfa541`.
+
 ## 2026-12-27 (build 3830) — SYM no longer trusts an AOB that AOBMaker.UI warns about `[AOBM-GENAOB-WARNING]`
 
 - **SYM on GObjects and GNames could register a wrong address and say it worked.** It happened when the game's code
