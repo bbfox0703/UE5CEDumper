@@ -281,6 +281,13 @@ record's `0` still serializes), and omits `isSigned` / `showAsHex` when `false`.
 > needs a plugin **compiled on/after 2026-06-07**. On older plugins the record is still
 > created — it just displays in decimal.
 
+**What it cannot carry goes through the record tree** (`CreateRecordTreeBegin` / `Chunk` / `End`, one node;
+`AobMakerActions.PushRecordAsync` decides): a bit-field bool as its bit, an FString as text, and an enum with the names
+of its values as a drop-down list `[AOBM-PLUSCE-DROPDOWN]`. The plugin ignores a node field it does not know and still
+answers success, so the bridge reads `features` from the Begin reply first (`bulk.binaryBits`, `bulk.dropDown`); a plugin
+without it gets the `CreateMemoryRecord` form and the status line says what arrived instead. The list follows the DropDown
+Limit setting, is matched by Cheat Engine as text against the unsigned value, and holds only values the field can hold.
+
 ### 7. `GetAttachedProcess`
 
 Which process Cheat Engine has open. The plugin reads CE's `OpenedProcessID` and the image name.
@@ -462,7 +469,7 @@ Each `NavigateHexViewAsync` / `NavigateDisassemblerAsync` / `CreateAAScriptAsync
 | Field **HEX** | `NavigateHexView` | `field.FieldAddress` (base + offset) |
 | Ptr **HEX** | `NavigateHexView` | `field.PtrAddress` (dereferenced pointer target) |
 | Object **HEX** | `NavigateHexView` | `CurrentAddress` (current object base) |
-| Field **+CE** | `CreateMemoryRecord` | `field.FieldAddress` — typed via `MapFieldToCeRecordType` |
+| Field **+CE** | `CreateMemoryRecord`, or the record tree (bit, string, enum with names) | `field.FieldAddress` — typed via `MapFieldToCeRecordType` |
 | Ptr **+CE** | `CreateMemoryRecord` | `field.PtrAddress` — 8 Bytes / ShowAsHex (`PointerRecordType`) |
 
 ### Other panels `[AOBMAKER-EVAL-2026-09-29]`

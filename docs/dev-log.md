@@ -29,6 +29,21 @@ builds ≤696 in
 
 -----
 
+## 2026-12-27 (build 3829) — +CE on an enum shows the names of its values `[AOBM-PLUSCE-DROPDOWN]`
+
+- **An enum added to Cheat Engine with +CE shows its name**, such as `2 : EDumperTestGrade::Elite`, and offers the other
+  names when you change it; before, it was a bare number. In Live Walker (one field, or several with "+CE Field (flat)"),
+  in Instance Finder, and for one element of an enum array. Any number can still be typed.
+- **Needs the AOBMaker plugin v20261227 or later.** With an older one you get the number as before, and the status line says
+  why. An enum with more names than the DropDown Limit setting is a number too, as in Copy CE XML.
+- **Still numbers:** the rows of Value Search, Snapshot and SPC, and the enum values of a map or a set. Their rows do not
+  hold the names.
+- **An enum array that was empty when its object was opened has its names after a refresh.**
+- Checked: 22 tests against a stand-in plugin, 20 of them failing before. On DumperTest 5.4 Shipping with Cheat Engine 7.7
+  and plugin build 201, all 11 enum fields of an actor show the name Live Walker shows; a new value written from Cheat
+  Engine reached the game, and a negative value finds its name.
+- `dist\UE5DumpUI.exe` 67,164,160 bytes (64.1 MB, AOT) `aa31ef50aa0a`; `UE5Dumper.dll` `011539a2f277`.
+
 ## 2026-12-27 (build 3828) — A second press no longer fills the Cheat Engine table with copies `[AOBM-DEDUP-TABLE]`
 
 - **Adding records to Cheat Engine leaves the ones already there alone** and says how many it found: "Add action records to
