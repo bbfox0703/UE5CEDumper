@@ -29,6 +29,18 @@ builds ≤696 in
 
 -----
 
+## 2026-12-27 (build 3830) — SYM no longer trusts an AOB that AOBMaker.UI warns about `[AOBM-GENAOB-WARNING]`
+
+- **SYM on GObjects and GNames could register a wrong address and say it worked.** It happened when the game's code
+  changed while AOBMaker.UI searched, so that its AOB matched another place. AOBMaker.UI warned about it, and this app did
+  not show the warning.
+- **Now nothing is added in that case**, and the panel says why, in AOBMaker.UI's own words when it gave a warning. Pressing
+  SYM again makes a new AOB. An AOB that no longer matches the code it was made from is refused too, also with an AOBMaker
+  that gives no warning.
+- Checked: the new tests failed before the change. On DumperTest 5.4 Shipping with the real AOBMaker.UI, both symbols are
+  still made and accepted.
+- `dist\UE5DumpUI.exe` 67,170,816 bytes (64.1 MB, AOT) `0fe434e19569`; `UE5Dumper.dll` `e0790b4b5e04`.
+
 ## 2026-12-27 (build 3829) — +CE on an enum shows the names of its values `[AOBM-PLUSCE-DROPDOWN]`
 
 - **An enum added to Cheat Engine with +CE shows its name**, such as `2 : EDumperTestGrade::Elite`, and offers the other

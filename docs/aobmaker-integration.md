@@ -355,12 +355,16 @@ buttons below always pass an instruction (`FindRipSeed`).
 1. Read 64 bytes at the scan hit. It is where the DLL's PATTERN matched, and the RIP instruction can sit further
    in, so find the one whose `[rip+disp32]` lands exactly on the address the DLL resolved
    (`AobMakerActions.FindRipSeed`). None → refuse: the signature adjusts, dereferences or follows a call.
-2. `GenerateAob` on that instruction.
-3. Replay what CE's script will do — `disp = [aob + pos]`, `aob + aoblen + disp` — against game memory, and push
+2. `GenerateAob` on that instruction. A successful `message` that ends with `Warning: …` stops here, and the user sees
+   the warning: the code changed during the search, so the one match may be elsewhere `[AOBM-GENAOB-WARNING]`.
+3. Compare the AOB with the bytes `injectionOffset` before the instruction. Step 4 reads the code there, but CE's script
+   goes wherever the AOB matches.
+4. Replay what CE's script will do — `disp = [aob + pos]`, `aob + aoblen + disp` — against game memory, and push
    `CreateSymbolScript` only when it lands on the DLL's address.
 
 Every failure names its remedy: AOBMaker.UI not running, refused (elevation), no reply (an older build without
-`GenerateAob`), no unique AOB (AOBMaker's own words), not RIP-relative, replay mismatch.
+`GenerateAob`), no unique AOB (AOBMaker's own words), a warning (its own words),
+not RIP-relative, not at the instruction, replay mismatch.
 
 ### `Ping` (not used yet)
 
