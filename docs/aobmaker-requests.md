@@ -5,29 +5,52 @@ lives here because UE5CEDumper is the client that needs it. The evaluation behin
 [aobmaker-integration-eval.md](aobmaker-integration-eval.md). The UE5CEDumper rows each request unblocks are in
 [todo.md](todo.md) under `[AOBMAKER-EVAL-2026-09-29]`.
 
-**AOBMaker replied in `9431370` (2026-09-29):** AOBMaker `docs/UE5CEDumper-Requests-Reply.md`. Its §1 gives each
+**AOBMaker replied in `9bb34461` (2026-09-29):** AOBMaker `docs/UE5CEDumper-Requests-Reply.md`. Its §1 gives each
 request's status, and its §3 lists the rules a client must follow today. AOBMaker updates §1 and §3 in the commit that
 ships an item. The full source check is its `docs/UE5CEDumper-Requests-Evaluation.md` (Traditional Chinese). The
 defects we reported, re-measured there, are rows `EXT-2`–`EXT-15`; the ones it found itself while checking our
 list are `EV-1`–`EV-5` (its `docs/Bug-Leak-Audit-Control-Table.md` §5).
-The reply answers R1–R16. R17 was filed after it and is not answered. Each request below now carries an
-**AOBMaker's answer** line.
+The reply answers R1–R16. R17 was filed after it and is still not answered (2026-12-27). Each request below carries an
+**AOBMaker's answer** line: that is the FIRST reply, so "not started" there is as of 2026-09-29. The summary table and
+the **Shipped since** lines are current.
 
-**Updated for AOBMaker release `v20260930` (build 157), 2026-09-30** (reply at AOBMaker `dev` `f8cad7d`): the first shipped
+**Updated for AOBMaker release `v20261227` (build 201), 2026-12-27** (reply at AOBMaker `dev` `9f01cd2b`). New since
+v20260930, read from its reply, specs and source; UE5CEDumper uses none of it yet:
+- **R1 shipped** (build 176): `GetCapabilities` gives the DLL's build number, `commands[]` and `features[]`. `Unknown type`
+  = build 175 or earlier. Send it before any field of build 176 or later (reply §3 rule 23).
+- **R5 shipped except delete and `replace`** (build 176): record IDs in the replies, `FindRecords`, `ifExists:"skip"`.
+- **R2 complete except the declined and the never-planned parts** (build 201): drop-down lists and links, colour and
+  `codePage`, in the record tree and in `ImportCheatTableXml`. `dropped` has been in the import's reply since
+  `v20261125`. Still not carried: hotkeys, `ShowAsBinary`, `ZeroTerminate`.
+- **R8, a way round the 10 MiB limit** (build 201): send the nodes to the CE plugin as a record tree, whose limit is per
+  message, instead of XML. `parentId` lets one tree arrive as several batches. CE's window does not answer while a chunk
+  runs; AOBMaker measured 10,264 records in 4 s and 30,000 in 24 s.
+- **Not asked for:** `parentId` on the create commands, and `MoveRecords` (build 201). `NavigateHexView` and
+  `NavigateDisassembler` open CE's Memory View, bring it to the front and report a failure (release `v20261223`).
+  `GenerateAob` can end a successful `message` with `Warning: …`, meant for the user (`v20261223`), and its AOBs mask
+  fewer bytes by default (`v20261227`).
+- **New client rules** in the reply's §3: **21** (ignore reply keys you do not know), **22** (no NUL, no control
+  characters, no U+FFFE / U+FFFF in any text) and **23** (above).
+
+**Commit ids:** AOBMaker rewrote its history on 2026-10-01, so every id written here before that stopped resolving. They
+were replaced on 2026-12-27 with the ids of the same changes. `2528712`, which its reply still names as the base we filed
+against, has no successor on record: the evaluation's parent is `53ca91ec`.
+
+**Updated for AOBMaker release `v20260930` (build 157), 2026-09-30** (reply at AOBMaker `dev` `69376cc6`): the first shipped
 fixes. Shipped in full: R3, R4, R15 (bulk nodes and import), R16 (a)–(e) and (g); in part: R1 (bulk `features[]`),
 R2, R7 (steps 1–2), R8 and R9. The reply's §0 names the builds: **155** has the first batch, **156** adds import
 fidelity and the `FindMostAccessed` replies, and both first ship in v20260930; "build 153 and earlier" is every
 release up to `v20260925`. Its §3 is the client contract now, rule by build -- read rules **8** (`activated`,
 `symbolRegistered`), **16** (read `features` before sending a new node member) and **20** (scripts verbatim when
 the DLL lists `bulk.scriptVerbatim`) before any new bridge call. A rule that is lifted on 155+ still applies to a
-user on an older build, and no command reports the DLL's build except `features`.
+user on an older build. Up to build 175 no command reports the DLL's build except `features`.
 
 **When a request ships:**
 1. Write the AOBMaker commit into its row in the summary table.
 2. Flip the UE5CEDumper todo row it unblocks.
 
 AOBMaker file paths below are relative to the AOBMaker repository. Line numbers in the requests are pinned to
-`2528712`; line numbers in the **AOBMaker's answer** lines are at `9431370`.
+`2528712`; line numbers in the **AOBMaker's answer** lines are at `9bb34461`.
 Everything was read from source; nothing was run. Where a claim is inferred, it says so.
 
 ## Ground rules for every request
@@ -48,22 +71,22 @@ Everything was read from source; nothing was run. Where a claim is inferred, it 
 
 | ID | Asked | Kind | Request | AOBMaker (reply §1) | Unblocks in UE5CEDumper | Shipped in |
 |---|---|---|---|---|---|---|
-| R1 | P1 | new command | Capability discovery on the CE bridge | Accepted, narrowed · P1 · bulk `features[]` shipped: 4 names on build 155, 8 on 156 | every row below — feature gating | `d34abac` (155), `3f09138` `00a3ec0` `db934b6` (156) · v20260930 -- bulk only |
-| R2 | P1 | defect / schema | Import keeps bit fields, dropdowns, colours, string flags; reports what it drops | Partly shipped: bits, child options (155); symbolic pointer offsets, `ByteLength`, `Async`, header type, verbatim scripts (156) · not started: `dropped`, dropdown, colour, `codePage` | `[AOBM-CEXML-PUSH]` | `d34abac` `f383dd1` (155), `3f09138` `e69a8fb` `00a3ec0` `db934b6` (156) · v20260930 |
-| R3 | P1 | defect | An address-less `GroupHeader` imports as a plain folder | Shipped (`EXT-2`); import needs AOBMaker.UI + DLL of the same build, 155+ (156 for symbolic offsets, `ByteLength`, `Async`; reply §3 rule 15) | `[AOBM-CT-PUSH]` | `d34abac` · v20260930 |
-| R4 | P1 | defect | `autoActivate` reports whether CE actually enabled the script | Shipped (`EXT-4`): `activated` tri-state + CE's reason in `message`; `symbolRegistered` on `CreateSymbolScript` (reply §3 rule 8) | `[AOBM-ACTIVATE-RESULT]` | `ad247a2` `f383dd1` · v20260930 |
-| R5 | P1 | new commands | Record IDs in replies; find, delete, and skip-or-replace on create | IDs accepted under other names · P1; `FindRecords` scoped · P2; delete and `replace` on hold · not started | `[AOBM-DEDUP-TABLE]` | |
-| R6 | P2 | schema | `CreateMemoryRecord` carries bits, dropdowns, string flags, offsets, colour | Not extended: R2's node fields in a one-node batch · P3 · not started | `[AOBM-PLUSCE-FIDELITY]` | |
-| R7 | P2 | defect / schema | `group` matches headers only; nested group paths; colour on AA scripts | Partly shipped: steps 1–2 (a failed call cleans up; plain `group` matches root-level headers only) · `groupPath`, `color` not started | `[AOBM-CT-PUSH]` | `d28a4d0` · v20260930 -- steps 1–2 |
-| R8 | P2 | defect / limit | Imports over 10 MiB; honest partial-failure counts; a reply to oversize requests | Partly shipped: the count fix, an oversize reply on both pipes, a chunk's `created` on a Lua error · streaming import not started | `[AOBM-CEXML-PUSH]` | `f5c57da` `f2730bb` `7e26152` `89c8edd` · v20260930 |
-| R9 | P2 | defect / schema | `FindMostAccessed`: every hit, read vs write, size, the right instruction, no long hold | Partly shipped: 30 s clamp, own-hit filter, failure replies (155); an exited process and a failed attach get their own replies, navigation on CE's main thread (156) · extension not started | `[AOBM-FIND-ACCESS]` | `5276da8` (155), `1bbcac6` (156) · v20260930 |
+| R1 | P1 | new command | Capability discovery on the CE bridge | Shipped: `GetCapabilities` (176); bulk `features[]` 4 names on build 155, 8 on 156 | every row below — feature gating | `318e3f8d` (155), `1a53f5db` `4de78efa` `fa3c739e` (156) · v20260930 -- bulk only; `5a1450b4` (176) · v20261227 |
+| R2 | P1 | defect / schema | Import keeps bit fields, dropdowns, colours, string flags; reports what it drops | Shipped: bits, child options (155); symbolic pointer offsets, `ByteLength`, `Async`, header type, verbatim scripts (156); `dropped` (161, AOBMaker.UI); dropdown, colour, `codePage` (201) · `zeroTerminate` declined | `[AOBM-CEXML-PUSH]` | `318e3f8d` `567c4e0e` (155), `1a53f5db` `06f68ebd` `4de78efa` `fa3c739e` (156) · v20260930; `82d9a585` `9899df79` (161) · v20261125; `1ece04f3` (201) · v20261227 |
+| R3 | P1 | defect | An address-less `GroupHeader` imports as a plain folder | Shipped (`EXT-2`); import needs AOBMaker.UI + DLL of the same build, 155+ (156 for symbolic offsets, `ByteLength`, `Async`; reply §3 rule 15) | `[AOBM-CT-PUSH]` | `318e3f8d` · v20260930 |
+| R4 | P1 | defect | `autoActivate` reports whether CE actually enabled the script | Shipped (`EXT-4`): `activated` tri-state + CE's reason in `message`; `symbolRegistered` on `CreateSymbolScript` (reply §3 rule 8) | `[AOBM-ACTIVATE-RESULT]` | `c2ec0da3` `567c4e0e` · v20260930 |
+| R5 | P1 | new commands | Record IDs in replies; find, delete, and skip-or-replace on create | Partly shipped (176): IDs, `FindRecords`, `ifExists:"skip"` · delete and `replace` on hold | `[AOBM-DEDUP-TABLE]` | `5a1450b4` `adfb8a9e` · v20261227 |
+| R6 | P2 | schema | `CreateMemoryRecord` carries bits, dropdowns, string flags, offsets, colour | Not extended: a one-node batch carries every R2 field (all of them on 201) | `[AOBM-PLUSCE-FIDELITY]` | through R2 |
+| R7 | P2 | defect / schema | `group` matches headers only; nested group paths; colour on AA scripts | Partly shipped: steps 1–2 (a failed call cleans up; plain `group` matches root-level headers only) · `groupPath`, `color` not started | `[AOBM-CT-PUSH]` | `57775660` · v20260930 -- steps 1–2 |
+| R8 | P2 | defect / limit | Imports over 10 MiB; honest partial-failure counts; a reply to oversize requests | Partly shipped: the count fix, an oversize reply on both pipes, a chunk's `created` on a Lua error · streaming import not started; over 10 MiB, send a record tree to the CE plugin instead (201) | `[AOBM-CEXML-PUSH]` | `fb9c2374` `c11dfaaa` `107a8fb5` `b43d6e3e` · v20260930; `1ece04f3` · v20261227 |
+| R9 | P2 | defect / schema | `FindMostAccessed`: every hit, read vs write, size, the right instruction, no long hold | Partly shipped: 30 s clamp, own-hit filter, failure replies (155); an exited process and a failed attach get their own replies, navigation on CE's main thread (156) · extension not started | `[AOBM-FIND-ACCESS]` | `b0d62f80` (155), `44844d7f` (156) · v20260930 |
 | R10 | P3 | schema | A record-level hotkey at creation — only if proven reliable | Not accepted for now: the creating Lua call is unverified · on hold | `[AOBM-RECORD-HOTKEYS]` | |
 | R11 | P3 | new command | Attach CE to a process id | Accepted · P3 · not started | `[AOBM-ATTACH-CHECK]` (its one-click fix) | |
 | R12 | P3 | new command | Create a Structure Dissect structure from CSX XML | Declined as specified; the workaround is ours | `[AOBM-DISSECT-INJECT]` (the CSX half — now our own work) | |
 | R13 | P3 | new command | An injection AA script from an address, over the UI pipe | Accepted in principle, design first · P3 · not started | `[DENKEN-WRITE-SITES]` | |
 | R14 | P3 | new command | Find the instructions that reference an address | Accepted, C# only · P2 · not started | `[AOBM-EXPORT-GWORLD-AOB]` | |
-| R15 | P3 | schema | `customType` on records | Shipped for bulk nodes and import (`EXT-15`); `CreateMemoryRecord` has none -- use a one-node batch | `[AOBM-CUSTOMTYPE]` | `d34abac` · v20260930 |
-| R16 | P2 | defects / docs | Protocol hygiene: whitespace, key order, number types, nulls, missing replies, doc drift | Shipped (a)–(e), (g); (f) closed as docs (AOBMaker's own colours are correct) | any client of the bridge | `3ba4729` `9b3f522` `7e26152` `b9af932` · v20260930 |
+| R15 | P3 | schema | `customType` on records | Shipped for bulk nodes and import (`EXT-15`); `CreateMemoryRecord` has none -- use a one-node batch | `[AOBM-CUSTOMTYPE]` | `318e3f8d` · v20260930 |
+| R16 | P2 | defects / docs | Protocol hygiene: whitespace, key order, number types, nulls, missing replies, doc drift | Shipped (a)–(e), (g); (f) closed as docs (AOBMaker's own colours are correct) | any client of the bridge | `b7f00133` `09e081b4` `107a8fb5` `5778b841` · v20260930 |
 | R17 | P3 | schema | `CreateSymbolScript` adds a constant after the RIP resolution | Not in the reply: filed after it | `[AOBM-GWORLD-GENAOB]` (adjusted signatures) | |
 
 ---
@@ -80,11 +103,12 @@ Everything was read from source; nothing was run. Where a claim is inferred, it 
   - We had asked for a per-command `fields` map. The plugin's JSON builder writes only strings, ints, bools and string
     arrays, so it cannot write one.
   - There is no `protocolVersion`. The bridge has none; `"2.0"` is the AOBMaker.UI pipe's `Pong` (AOBMaker `EV-5`,
-    whose `API-CEPlugin.md` Versioning fix is in `e75562d`; `PipeProtocol.cs:70`).
+    whose `API-CEPlugin.md` Versioning fix is in `fc478e7f`; `PipeProtocol.cs:70`).
 - **Compatibility:** an older plugin answers `Unknown type`. The client reads that as "baseline 2.0, features unknown".
 - **Limit:** R1 covers the CE bridge only. For the AOBMaker.UI pipe (R13, R14) the plan is `features[]` on `Pong`
   (batch A). An older AOBMaker.UI never replies to a type it does not know, so probe it with a read timeout.
 - **AOBMaker's answer:** accepted, narrowed; P1, batch B; not started.
+- **Shipped since:** `5a1450b4`, build 176, release `v20261227`: `success`, `build`, `commands[]`, `features[]`.
 - **Acceptance:** the reply lists every dispatched command, and a feature string for each new field from R2–R15 once
   it ships.
 
@@ -116,7 +140,7 @@ Everything was read from source; nothing was run. Where a claim is inferred, it 
   - Add `dropped: { "<Element>": count }` to the `ImportCheatTableXml` reply, so nothing is lost silently.
 - **AOBMaker's answer (reply §2.2):** split; not started.
   - Bit fields (`EXT-3`) and `dropped`: accepted, P1. Its `Known-Scope-Limits.md` no longer calls bit parameters
-    display metadata (`e75562d`, `Known-Scope-Limits.md:118-124`).
+    display metadata (`fc478e7f`, `Known-Scope-Limits.md:118-124`).
   - Dropdown, colour and `codePage`: later, P2–P3. Dropdown only after R3.
   - **`zeroTerminate`: declined.** CE 7.5 and 7.7 Lua expose only `Size`, `Unicode` and `Codepage` on a record's
     `String`, so setting `ZeroTerminate` is a no-op (AOBMaker row `G3-MED-11`, measured on CE's `lua53-64.dll`).
@@ -125,6 +149,10 @@ Everything was read from source; nothing was run. Where a claim is inferred, it 
       `[moHideChildren,moDeactivateChildrenAsWell]` on every collapsed node (`EV-1`).
     - `ByteLength`, `ShowAsBinary`, `Hotkeys`, and `VariableType=Custom` (`EXT-15`).
   - Until R1 ships, `dropped` cannot see what an older plugin ignores.
+- **Shipped since:** everything accepted. `dropped` is an array of objects (`element`, `recordCount`, `firstNodeId`,
+  `firstDescription`), not the map we asked for. The node fields are `dropDown` (text, one `value:text` per line),
+  `dropDownLink`, `dropDownReadOnly`, `dropDownDescriptionOnly`, `dropDownDisplayAsItem` (feature `bulk.dropDown`), `color`
+  (`bulk.color`) and `codePage` (`bulk.codePage`): its `docs/Bulk-Records-Protocol-Spec.md` §2.1.1 and §3.1.
 - **Acceptance:** on the DumperTest fixture, import Live Walker's "Copy CE XML" output of a class that has a
   bit-field bool, an enum and a string. The CE tree must equal the one the same XML produces through a paste:
   same bits, same dropdowns, same colours.
@@ -228,6 +256,10 @@ Everything was read from source; nothing was run. Where a claim is inferred, it 
 - **AOBMaker's answer (reply §2.5):** IDs accepted under the names above, P1; `FindRecords` scoped, P2;
   `DeleteRecords` and `"replace"` on hold, because nobody knows whether CE runs `[DISABLE]` when Lua destroys an
   active script (our B26 case), and deactivation can raise a dialog. Not started.
+- **Shipped since:** `5a1450b4` + `adfb8a9e`, build 176, release `v20261227`: `id` / `parentId` + `childIds` / `recordIds`;
+  `FindRecords { description, group, valueType?, limit? }`; `ifExists:"skip"` on the four single create commands, not on the
+  record tree. A search stops at 10,000 record objects and says so. CE gives a deleted record's ID out again, so do not
+  keep one for long. `DeleteRecords` and `"replace"` stay on hold.
 - **Acceptance:** push Teleport's actions twice with `ifExists:"skip"`. The table holds one copy, and `FindRecords`
   (scoped to that group) returns those IDs. The `DeleteRecords` step waits until AOBMaker lifts its hold.
 
@@ -286,7 +318,7 @@ Everything was read from source; nothing was run. Where a claim is inferred, it 
     AOBMaker (`EXT-5`):** the plugin's recovery `End` does report the real count; AOBMaker.UI's
     `SendRecoveryEndAsync` throws it away.
   - An oversize request gets no reply at all, on **both pipes**: the CE bridge (`pipe_server.cpp:140-141`) and the
-    AOBMaker.UI pipe (`WindowsPipeServer.cs:784-788`, then `:283`), lines at `9431370`. UE5CEDumper already has a
+    AOBMaker.UI pipe (`WindowsPipeServer.cs:784-788`, then `:283`), lines at `9bb34461`. UE5CEDumper already has a
     client-side pre-flight check open for that in [todo.md](todo.md); AOBMaker asks us to keep it.
   - Splitting one export into several `ImportCheatTableXml` calls does not help: each call builds a new tree at the
     root, and no call attaches under a node an earlier call made.
@@ -450,7 +482,7 @@ say which part is already fixed.
   - With `"nodes": [`, a chunk replies success with `created:0`.
   - A spaced `offsets` or `records` key silently drops the offsets or the child records.
 
-  `docs/API-CEPlugin.md` said whitespace is fine. **Fixed in the doc** (AOBMaker `e75562d`, `API-CEPlugin.md:41-52`):
+  `docs/API-CEPlugin.md` said whitespace is fine. **Fixed in the doc** (AOBMaker `fc478e7f`, `API-CEPlugin.md:41-52`):
   whitespace after the colon is fine for string, int and bool values on plugins built 2026-09-08 or later; after the
   colon of an array key, or before any colon, it still breaks. The code fix is open (`EXT-7`, P1).
 - **(b) Key order.** `JsonParse::ExtractString` returns the first string-valued `"type"` in the document. So the
@@ -460,7 +492,7 @@ say which part is already fixed.
     child's `description`, and the self-check still passes (`EXT-8`, P2).
 - **(c) Numeric types.** A bulk node's `type` is read as a string only, so `"type": 2` is ignored and the record gets
   CE's default type. `docs/Bulk-Records-Protocol-Spec.md` used to allow "a bare numeric CE vt". **Fixed in the doc**
-  (`e75562d`): a numeric vt must be sent as a string (spec §5; `API-CEPlugin.md:211-213`). The plan is to accept both
+  (`fc478e7f`): a numeric vt must be sent as a string (spec §5; `API-CEPlugin.md:211-213`). The plan is to accept both
   (`EXT-9`, P3).
 - **(d) `"parent": null`.** It counts as present (`o.find("\"parent\":")`). The node then attaches under node 0 **only
   when a node with id 0 exists** in the batch; otherwise it stays at the root (`EXT-10`, partly true as filed). The
@@ -475,11 +507,11 @@ say which part is already fixed.
   characters.
 - **(f) `color` format.** `CreateAAScriptWithRecords` writes `child.Color = 0x<hex>` raw (`pipe_server.cpp` 1914). CE
   reads that as a BGR TColor. `docs/API-CEPlugin.md` and `PipeMessage` said "RRGGBB". **Fixed in the docs**
-  (`e75562d`): both now say BGR `TColor` (`API-CEPlugin.md:186-187`). The plugin will not convert, because that would
+  (`fc478e7f`): both now say BGR `TColor` (`API-CEPlugin.md:186-187`). The plugin will not convert, because that would
   change every colour an existing client has pushed (`EXT-12`).
 - **(g) Doc drift, reported by the research pass and checked in code.**
   - ✅ `maxBackwardBytes` omitted means a 256-byte default capped at 4096, not "uncapped". **Fixed in the doc**
-    (`e75562d`, `EXT-13`): `API-CEPlugin.md:82-84` now gives the 256 default, the 4096 clamp and the 512 count clamp.
+    (`fc478e7f`, `EXT-13`): `API-CEPlugin.md:82-84` now gives the 256 default, the 4096 clamp and the 512 count clamp.
   - ✅ A second `CreateRecordTreeEnd` on a finished batch replies `success:true, totalCreated:0`, not the failure
     the spec described. **Settled in the doc:** the spec now documents that reply, and it stays
     (`Bulk-Records-Protocol-Spec.md:44-47`); a failure reply would break AOBMaker's own recovery path.

@@ -29,6 +29,23 @@ builds ≤696 in
 
 -----
 
+## 2026-12-27 (build 3827) — The scripts that look for GWorld work on Cheat Engine 7.5 `[CE75-MODULE-SIZE]`
+
+- **On Cheat Engine 7.5, three generated scripts stopped with an error** (`attempt to perform arithmetic on a nil value
+  (field 'Size')`): Copy CE XML and Copy CE AA Script when they find GWorld by its AOB, and the Setup record of the
+  Standalone Trainer. 7.5 does not give the size of a module where 7.6 and later do. They now ask for it another way, and
+  when Cheat Engine does not know it at all they say so and stay unticked. Scripts made before this build keep the error:
+  make them again. On 7.6 and later nothing changes.
+- **A table opened earlier can no longer replace the scan these scripts use.** It was a global function, and the first
+  definition in the session won; now each script has its own.
+- Checked: each script's whole enable part on Cheat Engine's own Lua, twelve failing tests before the fix. In Cheat
+  Engine 7.7 on DumperTest Shipping, the same address with the size there and with it hidden, as 7.5 shows it. Not run on
+  a real 7.5: there is none here.
+- Docs: what AOBMaker `v20261227` ships for our requests ([aobmaker-requests.md](aobmaker-requests.md)). Its record IDs
+  with "skip if it exists" and its drop-down lists open two of our rows. The ids of its commits were replaced: its history was
+  rewritten in October.
+- `dist\UE5DumpUI.exe` 67,126,272 bytes (64.0 MB, AOT) `1da461119265`; `UE5Dumper.dll` `63cae833f8b8`.
+
 ## 2026-12-24 (no build change) — A C++ test that failed about once in thousands of runs reads the same memory every time
 
 - **What changes:** the test only. `frieren_export_test` failed on GitHub (`DECOY.03`, `DECOY.04`) on a branch that changes

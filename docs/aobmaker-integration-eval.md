@@ -4,12 +4,12 @@
 AOT-trimmed on Windows as build 3599 (`21687f7c`); not yet checked on a running game —
 [verification-register.md](verification-register.md) `[AOBMAKER-A1-A9-LIVE]`. Each A item's **Done** line says what
 shipped and where it differs from the plan below. The evaluation itself was code reading only.
-**AOBMaker replied in `9431370`** (its `docs/UE5CEDumper-Requests-Reply.md`). The B and C items below carry its
+**AOBMaker replied in `9bb34461`** (its `docs/UE5CEDumper-Requests-Reply.md`). The B and C items below carry its
 verdicts; [aobmaker-requests.md](aobmaker-requests.md) has them per request. **AOBMaker release `v20260930` (build 157)** ships
 R3, R4, R15 and most of R16, and parts of R1, R2, R7, R8, R9; the per-request status is in aobmaker-requests.md,
 and the B rows it unblocks are flipped in [todo.md](todo.md).
 Baseline: UE5CEDumper `dev` at build 3598, AOBMaker `dev` at `2528712`. AOBMaker line numbers are
-pinned to that commit, except in the notes taken from AOBMaker's answer, which cite `9431370`.
+pinned to that commit, except in the notes taken from AOBMaker's answer, which cite `9bb34461`.
 UE5CEDumper sites are named by `Type.Method`, which survives edits.
 
 The question was where UE5CEDumper can still use AOBMaker. It covers three kinds of place:
@@ -269,7 +269,7 @@ by the toolbar ⟳) and one set of actions, `Helpers/AobMakerActions`.
     client's encoder; `AobMakerUiClient` uses the default one today), the XML should need fewer bytes per entry; not
     measured.
 - **AOBMaker's side:** its `docs/Known-Scope-Limits.md` records these drops as a scope decision. The importer
-  "targets structural tree rebuild … not byte-perfect display-metadata fidelity". Since `e75562d` it carries a
+  "targets structural tree rebuild … not byte-perfect display-metadata fidelity". Since `fc478e7f` it carries a
   correction: bit parameters and the child-activation options are not display metadata (`Known-Scope-Limits.md:118-124`).
   The drops themselves are unchanged.
 - **AOBMaker change (R2, R8):**
@@ -284,7 +284,7 @@ by the toolbar ⟳) and one set of actions, `Helpers/AobMakerActions`.
   `[AOBM-CEXML-PUSH]` blocked on R3 too without saying why; that reject is our reading of it (reply §2.3).
 - **Verdict:** hold the push until at least bits and dropdowns survive. A push that shows wrong bools is worse than a paste.
 - **Findings 2026-10-01 (item on hold, recorded for when it resumes).** The maintainer asked for the push, then held
-  it the same day in favour of `[CEXML-CAP-60K]`. Two read-only research passes (CE source; AOBMaker at `f8cad7d`,
+  it the same day in favour of `[CEXML-CAP-60K]`. Two read-only research passes (CE source; AOBMaker at `69376cc6`,
   whose `src` equals the `v20260930` tag) found:
   - **The design the maintainer set.** The clipboard route stays. AOBMaker.UI is preferred only while it runs, and
     the three buttons show it the way SYM does (`AobMakerUiAccent` border, a "UI" tag). Anything else falls back to
@@ -568,7 +568,7 @@ AOBMaker's reply §3 is the current client contract; the list below follows it.
   - with `"nodes": [`, a chunk replies success with `created:0`;
   - a spaced `offsets` or `records` key silently drops the offsets or the child records.
 
-  AOBMaker's `docs/API-CEPlugin.md` used to claim whitespace is fine. Since `e75562d` it states the real rule
+  AOBMaker's `docs/API-CEPlugin.md` used to claim whitespace is fine. Since `fc478e7f` it states the real rule
   (`API-CEPlugin.md:41-52`): whitespace after the colon is fine for string, int and bool values on plugins built
   2026-09-08 or later; after an array key's colon, or before any colon, it breaks.
 - **The envelope `type` (and `description`) must come before any nested object.** The extractor takes the first

@@ -28,10 +28,11 @@ UE5DumpUI (C# Avalonia)                AOBMaker CE Plugin (C++ DLL)
 
 The plugin is a C++ DLL. It parses JSON in C++ (`json_parse.h`), and its handlers run CE Lua on CE's main thread
 through `synchronize`. AOBMaker's answer to our requests, and the rules a client must follow today, are its
-`docs/UE5CEDumper-Requests-Reply.md` (first `9431370`; updated for release `v20260930` (build 157) at `f8cad7d`); ours are
+`docs/UE5CEDumper-Requests-Reply.md` (first `9bb34461`; updated for release `v20260930` (build 157) at `69376cc6`, and for `v20261227` (build 201) at `9f01cd2b`); ours are
 [aobmaker-requests.md](aobmaker-requests.md). Its §3 is the current client contract, one rule per build range: a
-user may still run a DLL from `v20260925` or earlier ("build 153 and earlier"), and the only build signal the
-bridge gives is the bulk `features[]` list, so a client that cannot tell keeps the old-build form of each rule.
+user may still run a DLL from `v20260925` or earlier ("build 153 and earlier"). `GetCapabilities` gives the build number
+and a feature list from build 176 on; before it the only signal is the bulk `features[]` list. UE5CEDumper reads only
+the latter today, and a client that cannot tell keeps the old-build form of each rule.
 
 ---
 
@@ -89,6 +90,9 @@ Navigate CE Memory Viewer hex dump (bottom pane) to a specific address.
 { "type": "NavigateHexViewResult", "success": true }
 ```
 
+From AOBMaker `v20261223` (build 173) on, this command and the next open CE's Memory View, bring it to the front, and
+answer `success:false` with a `message` when CE could not navigate. An older DLL answers `success:true` even then.
+
 **Used by:**
 - PointerPanel: HEX buttons for GObjects / GNames / GWorld data addresses
 - LiveWalker: Field address HEX, pointer target HEX, object address HEX
@@ -131,7 +135,7 @@ Create an Auto Assembler script entry in CE's address list.
 | `description` | string | Display name in CE address list |
 | `script` | string | Full AA script content (`[ENABLE]`/`[DISABLE]` sections) |
 | `autoActivate` | bool | Whether to activate immediately after creation. ⚠ `success` means "created", not "enabled". AOBMaker v20260930 (build 155) and later read `Active` back and add `activated` (plus `symbolRegistered` on `CreateSymbolScript`) and CE's reason in `message`; a missing `activated` -- every older plugin -- is "not known", never true (its reply §3 rule 8, `EXT-4`). On those older plugins a `CreateSymbolScript` whose AOB scan fails still ends ticked, because the template only prints the warning; from build 155 the script raises and the record stays unticked. UE5CEDumper reads all of it: `[AOBM-ACTIVATE-RESULT]`. |
-| `group` | string | *(optional)* Target group description. Non-empty → the record goes **under the first record, at any depth, whose description matches and that is not an AA script** (Type 11). That can be a value record or an `IsAddressGroupHeader`, and the plugin's parent self-check passes even on such a wrong match. Only when none matches is a new plain `IsGroupHeader` folder created, at the root (`pipe_server.cpp:1201-1217` at AOBMaker `9431370`; its `K7-13` and reply rule 11). AOBMaker's own `API-CEPlugin.md:142` and `:191` still say "single-level". Our Teleport, trainer and Dissect pushes use `group`, so keep "UE5CEDumper (DLL)" and "UE5CEDumper (no-DLL trainer)" unique across the whole table. Empty/omitted → address-list **root** (back-compatible). **Requires an AOBMaker CE plugin whose `CreateAAScript` handler reads `group`** — older builds ignore the field and land the record at root. |
+| `group` | string | *(optional)* Target group description. Non-empty → the record goes **under the first record, at any depth, whose description matches and that is not an AA script** (Type 11). That can be a value record or an `IsAddressGroupHeader`, and the plugin's parent self-check passes even on such a wrong match. Only when none matches is a new plain `IsGroupHeader` folder created, at the root (`pipe_server.cpp:1201-1217` at AOBMaker `9bb34461`; its `K7-13` and reply rule 11). AOBMaker's own `API-CEPlugin.md:142` and `:191` still say "single-level". Our Teleport, trainer and Dissect pushes use `group`, so keep "UE5CEDumper (DLL)" and "UE5CEDumper (no-DLL trainer)" unique across the whole table. Empty/omitted → address-list **root** (back-compatible). **Requires an AOBMaker CE plugin whose `CreateAAScript` handler reads `group`** — older builds ignore the field and land the record at root. |
 
 **Used by:**
 - LiveWalker: `GenerateInvokeScriptAsync` sends UFunction invoke scripts directly to CE (falls back to clipboard if AOBMaker unavailable)
@@ -207,7 +211,7 @@ Create an AOB-scan-based symbol registration AA script. The CE Plugin's `BuildSy
 | `module` | string | Module name for `AOBScanModule` |
 | `autoActivate` | bool | Whether to activate immediately. `success` means "created", not "enabled"; `activated` / `symbolRegistered` on build 155+ (see `CreateAAScript`) |
 
-The generated script performs: `AOBScanModule` → read the signed 32-bit displacement at `match + pos` → calculate `final = [match + pos] + match + aoblen` → register as CE symbol (`pipe_server.cpp:1449-1450` at AOBMaker `9431370`; `API-CEPlugin.md:153`). That equals `match + pos + 4 + [displacement]` only when no immediate follows the disp32. Survives game restarts (re-scans on script enable). A failed scan prints `[SymbolScanner] WARNING: AOB scan failed for <name>` and registers nothing, yet the record stays ticked.
+The generated script performs: `AOBScanModule` → read the signed 32-bit displacement at `match + pos` → calculate `final = [match + pos] + match + aoblen` → register as CE symbol (`pipe_server.cpp:1449-1450` at AOBMaker `9bb34461`; `API-CEPlugin.md:153`). That equals `match + pos + 4 + [displacement]` only when no immediate follows the disp32. Survives game restarts (re-scans on script enable). A failed scan prints `[SymbolScanner] WARNING: AOB scan failed for <name>` and registers nothing, yet the record stays ticked.
 
 **Used by:**
 - PointerPanel: SYM buttons register GWorld and &GEngine from the DLL's own AOB triple.
@@ -282,7 +286,7 @@ Which process Cheat Engine has open. The plugin reads CE's `OpenedProcessID` and
 | Field | Type | Description |
 |-------|------|-------------|
 | `processId` | int | CE's open process; `0` when it has none |
-| `processName` | string | Image file name, or empty. Read through the ANSI API (`QueryFullProcessImageNameA`, `pipe_server.cpp:491-519` at AOBMaker `9431370`). A character the system code page cannot represent arrives as `?`. One it can represent (Big5 on code page 950) arrives as raw ANSI bytes: the plugin's `json.h` does not transcode them, so the JSON is not valid UTF-8, and our `Encoding.UTF8.GetString` (`AobMakerBridgeService.ReadMessageAsync`) garbles them: U+FFFD, or wrong characters where a Big5 pair happens to be a valid UTF-8 pair. Compare by id, never by name |
+| `processName` | string | Image file name, or empty. Read through the ANSI API (`QueryFullProcessImageNameA`, `pipe_server.cpp:491-519` at AOBMaker `9bb34461`). A character the system code page cannot represent arrives as `?`. One it can represent (Big5 on code page 950) arrives as raw ANSI bytes: the plugin's `json.h` does not transcode them, so the JSON is not valid UTF-8, and our `Encoding.UTF8.GetString` (`AobMakerBridgeService.ReadMessageAsync`) garbles them: U+FFFD, or wrong characters where a Big5 pair happens to be a valid UTF-8 pair. Compare by id, never by name |
 
 **Used by** (`[AOBM-ATTACH-CHECK]`, `AobMakerStatus.CheckAttachAsync`): the toolbar's **⚠ CE is not on this game**,
 checked at connect and on ⟳, and the text of a +CE that CE refused. A warning only — a push into a CE with nothing
@@ -302,7 +306,7 @@ only while that app is open. UE5DumpUI uses one command on it, through `Services
 | Framing | the same: 4-byte LE length + UTF-8 JSON, one request per connection |
 | Caller check | same user, integrity at least the server's; otherwise a message starting `Rejected:` |
 | Missing `success` | left out whenever it is false (`PipeMessage.Success` is `JsonIgnore(WhenWritingDefault)`), a `Rejected:` reply included. `Pong` never carries it: detect `Pong` by its `type`. Treat a missing `success` as false (AOBMaker `EXT-11`, reply rule 7) |
-| No reply at all | an unknown `type`, malformed JSON, a length mismatch, a JSON `null` body, and an oversize request (`WindowsPipeServer.cs:283`, `:366-368`, `:784-788` at AOBMaker `9431370`; `EXT-11`, `EXT-5`) |
+| No reply at all | an unknown `type`, malformed JSON, a length mismatch, a JSON `null` body, and an oversize request (`WindowsPipeServer.cs:283`, `:366-368`, `:784-788` at AOBMaker `9bb34461`; `EXT-11`, `EXT-5`) |
 | Idle timeout | the server drops a connection that makes no I/O progress for 5 s, so send the request right after connecting (`API-AOBMaker-UI.md:17-25`) |
 | One client at a time | a single pipe instance: a slow `GenerateAob` makes every other client wait (`GenerateAob-Pipe-Command.md:96`) |
 | Deadlines | connect 2 s; reply 30 s (the uniqueness scan is handler work and can be slow) |
@@ -547,7 +551,7 @@ AOBMaker CE Plugin
 
 ## JSON Encoding Note
 
-The CE plugin parses JSON in C++ (`json_parse.h`), not in Lua. It has decoded `\uXXXX` escapes to UTF-8 since AOBMaker `3ac12c2` (2026-03-05), and surrogate pairs since `56b308f` (2026-08-29). A string value that decodes to a NUL is refused whole (`json_parse.h:186-197` at `9431370`). So a single quote sent as `\u0027` arrives as `'`.
+The CE plugin parses JSON in C++ (`json_parse.h`), not in Lua. It has decoded `\uXXXX` escapes to UTF-8 since AOBMaker `3ac12c2` (2026-03-05), and surrogate pairs since `56b308f` (2026-08-29). A string value that decodes to a NUL is refused whole (`json_parse.h:186-197` at `9bb34461`). So a single quote sent as `\u0027` arrives as `'`.
 
 `AobMakerJsonContext.Relaxed` still uses `JavaScriptEncoder.UnsafeRelaxedJsonEscaping` to emit literal characters instead of escape sequences. That is harmless and helps a plugin built before March 2026, but it is not required:
 
