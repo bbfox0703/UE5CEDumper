@@ -150,7 +150,7 @@ public static class CeXmlExportService
         (_fabricateByLiveCount || _fabricateArrayCount > 0) && _emitPointerDepth == 0 && _containerItemDepth == 0;
 
     /// <summary>
-    /// Tracks emitted DropDownList owners by UEnum address → parent group's Description.
+    /// Tracks emitted DropDownList owners by <see cref="EnumListKey"/> → parent group's Description.
     /// Reset per Generate* call. Enables DropDownListLink sharing for same-enum arrays.
     /// </summary>
     [ThreadStatic]
@@ -2612,21 +2612,28 @@ public static class CeXmlExportService
         var maxDd = _maxDropDownEntries > 0 ? _maxDropDownEntries : 512;
         if (field.EnumEntries.Count > maxDd) return (null, null, null);
 
-        var enumKey = field.EnumAddr;
+        var width = (MapCeField(field) ?? new CeFieldInfo("8 Bytes")).VariableType;
+        var enumKey = EnumListKey(field.EnumAddr, width);
 
-        if (!string.IsNullOrEmpty(enumKey) && DropDownOwners.TryGetValue(enumKey, out var existing))
+        if (enumKey.Length > 0 && DropDownOwners.TryGetValue(enumKey, out var existing))
         {
             // Shared: link to first occurrence
             return (null, existing, _inPadRow ? EnsureUniqueDropDownDesc(baseDesc) : null);
         }
 
         // First occurrence: emit DropDownList content; use unique description for link matching
-        var content = BuildDropDownContent(field.EnumEntries.Select(e => (e.Value, e.Name)));
+        var content = BuildDropDownContent(field.EnumEntries.Select(e => (e.Value, e.Name)), width);
+        if (content == null) return (null, null, null);
         var desc = EnsureUniqueDropDownDesc(baseDesc);
-        if (!string.IsNullOrEmpty(enumKey))
+        if (enumKey.Length > 0)
             DropDownOwners[enumKey] = desc;
         return (content, null, desc);
     }
+
+    /// <summary>[CEXML-ENUM-VALUE-WIDTH] What records must have in common to share one list: the enum, and the width,
+    /// because the same enumerator reads as another number at another width. "" when the enum has no address.</summary>
+    private static string EnumListKey(string enumAddr, string variableType) =>
+        string.IsNullOrEmpty(enumAddr) ? "" : $"{enumAddr}/{variableType}";
 
     /// <summary>
     /// Emit an ObjectProperty / Class / Weak / Soft / Lazy / Interface field whose
@@ -3174,8 +3181,8 @@ public static class CeXmlExportService
 
         if (isEnumArray)
         {
-            var enumKey = field.ArrayEnumAddr;
-            if (!string.IsNullOrEmpty(enumKey) && DropDownOwners.TryGetValue(enumKey, out var existing))
+            var enumKey = EnumListKey(field.ArrayEnumAddr, ceElem.VariableType);
+            if (enumKey.Length > 0 && DropDownOwners.TryGetValue(enumKey, out var existing))
             {
                 // Shared: this parent and all children link to first occurrence's parent
                 dropDownLinkTarget = existing;
@@ -3186,11 +3193,14 @@ public static class CeXmlExportService
                 // First occurrence: parent gets DropDownList, children link to this parent.
                 // Ensure unique description (CE uses Description text as DropDownListLink key).
                 dropDownContent = BuildDropDownContent(
-                    field.ArrayEnumEntries!.Select(e => (e.Value, e.Name)));
-                desc = EnsureUniqueDropDownDesc(desc);
-                dropDownLinkTarget = desc;
-                if (!string.IsNullOrEmpty(enumKey))
-                    DropDownOwners[enumKey] = desc;
+                    field.ArrayEnumEntries!.Select(e => (e.Value, e.Name)), ceElem.VariableType);
+                if (dropDownContent != null)
+                {
+                    desc = EnsureUniqueDropDownDesc(desc);
+                    dropDownLinkTarget = desc;
+                    if (enumKey.Length > 0)
+                        DropDownOwners[enumKey] = desc;
+                }
             }
         }
         else if (isEnumFallback)
@@ -3203,9 +3213,9 @@ public static class CeXmlExportService
                 if (seen.Add(e.RawIntValue) && !string.IsNullOrEmpty(e.EnumName))
                     pairs.Add((e.RawIntValue, e.EnumName));
             }
-            if (pairs.Count > 0)
+            dropDownContent = BuildDropDownContent(pairs, ceElem.VariableType);
+            if (dropDownContent != null)
             {
-                dropDownContent = BuildDropDownContent(pairs);
                 desc = EnsureUniqueDropDownDesc(desc);
                 dropDownLinkTarget = desc;
             }
@@ -3220,9 +3230,9 @@ public static class CeXmlExportService
                 if (seen.Add(e.RawIntValue) && !string.IsNullOrEmpty(e.Value))
                     pairs.Add((e.RawIntValue, e.Value));
             }
-            if (pairs.Count > 0)
+            dropDownContent = BuildDropDownContent(pairs, ceElem.VariableType);
+            if (dropDownContent != null)
             {
-                dropDownContent = BuildDropDownContent(pairs);
                 desc = EnsureUniqueDropDownDesc(desc);
                 dropDownLinkTarget = desc;
             }
@@ -3440,6 +3450,7 @@ public static class CeXmlExportService
         // ComparisonIndex (set by ReadSoftObjectArrayElements when the path
         // resolves); fall back to no DropDown if values are missing.
         var maxDd = _maxDropDownEntries > 0 ? _maxDropDownEntries : 512;
+        var ceFNameIdx = new CeFieldInfo("4 Bytes");
         string? sharedDropDown = null;
         if (field.ArrayElements is { Count: > 0 } && field.ArrayElements.Count <= maxDd)
         {
@@ -3451,12 +3462,10 @@ public static class CeXmlExportService
                 if (seen.Add(e.RawIntValue))
                     pairs.Add((e.RawIntValue, e.Value));
             }
-            if (pairs.Count > 0)
-                sharedDropDown = BuildDropDownContent(pairs);
+            sharedDropDown = BuildDropDownContent(pairs, ceFNameIdx.VariableType);
         }
 
         var ceWeakPtr  = new CeFieldInfo("8 Bytes", ShowAsHex: true);
-        var ceFNameIdx = new CeFieldInfo("4 Bytes");
 
         var softItems = field.ArrayElements ?? new List<ArrayElementValue>();
         foreach (var elem in WithPads(softItems, PadSlots(field.ArrayCount, softItems.Select(e => e.Index))))
@@ -3751,9 +3760,10 @@ public static class CeXmlExportService
                 long raw = ParseHexLeInt(e.ValueHex, ddBytes);
                 if (seen.Add(raw)) pairs.Add((raw, e.Value));
             }
-            if (pairs.Count > 0 && pairs.Count <= maxDd)
+            if (pairs.Count <= maxDd && MapInnerTypeToCeField(field.MapValueType, field.MapValueSize) is { } ceValue)
+                valueDropDown = BuildDropDownContent(pairs, ceValue.VariableType);
+            if (valueDropDown != null)
             {
-                valueDropDown = BuildDropDownContent(pairs);
                 desc = EnsureUniqueDropDownDesc(desc);
                 valueDropLink = desc;
             }
@@ -4471,8 +4481,9 @@ public static class CeXmlExportService
     }
 
     /// <summary>
-    /// Build DropDownList content string from value:name pairs.
-    /// Format: newline-separated "value:name" entries (decimal values, no leading zeros).
+    /// Build DropDownList content string from value:name pairs, for a record of this <paramref name="variableType"/>;
+    /// null when no pair fits one.
+    /// Format: newline-separated "value:name" entries (<see cref="UnsignedValueText"/>).
     ///
     /// <para><b>The names are arbitrary GAME memory</b> — FName entries, enum member names,
     /// formatted container element values — so they get the same treatment as
@@ -4490,13 +4501,32 @@ public static class CeXmlExportService
     /// which is exactly why it needs handling here rather than being left to the escaper — it is
     /// silent. Collapsed to a space.</para>
     /// </summary>
-    private static string BuildDropDownContent(IEnumerable<(long value, string name)> entries)
+    private static string? BuildDropDownContent(IEnumerable<(long value, string name)> entries, string variableType)
     {
+        int valueType = KeywordToValueType(variableType);
         var sb = new StringBuilder();
         sb.AppendLine();  // newline after opening tag
+        bool any = false;
         foreach (var (v, n) in entries)
-            sb.AppendLine($"{v}:{EscapeXmlContent(CollapseLineBreaks(n))}");
-        return sb.ToString().TrimEnd();
+        {
+            if (UnsignedValueText(v, valueType) is not { } text) continue;
+            sb.AppendLine($"{text}:{EscapeXmlContent(CollapseLineBreaks(n))}");
+            any = true;
+        }
+        return any ? sb.ToString().TrimEnd() : null;
+    }
+
+    /// <summary>[CEXML-ENUM-VALUE-WIDTH] The text an unsigned integer record of this <c>TVariableType</c> shows for
+    /// <paramref name="value"/>, or null when the record cannot hold it.
+    /// <para>CE finds a value's name by comparing that TEXT with the text before the colon, so a negative enumerator is
+    /// listed as the unsigned number of the record's width. One past the width can never be shown, and picking it would
+    /// write its low bytes, which may be another enumerator's.</para></summary>
+    private static string? UnsignedValueText(long value, int valueType)
+    {
+        int bits = valueType switch { CeVtByte => 8, CeVtWord => 16, CeVtDword => 32, _ => 64 };
+        ulong mask = ulong.MaxValue >> (64 - bits);
+        bool fits = value < 0 ? value >= long.MinValue >> (64 - bits) : (ulong)value <= mask;
+        return fits ? ((ulong)value & mask).ToString(CultureInfo.InvariantCulture) : null;
     }
 
     /// <summary>
@@ -4800,21 +4830,14 @@ public static class CeXmlExportService
     }
 
     /// <summary>[AOBM-PLUSCE-DROPDOWN] An enum field's names as the text of a CE drop-down list, one <c>value:name</c> a
-    /// line, or null when the field has none or too many. Not XML: CE escapes the text itself when it saves the table.
-    /// <para>CE finds the name by comparing the TEXT of the value with the text before the colon, and an enum's record is
-    /// unsigned, so a negative enumerator is listed as the unsigned number of the record's width. A value that does not
-    /// fit the width is left out: the record can never show it, and picking it would write its low bytes, which may be
-    /// another enumerator's.</para></summary>
+    /// line (<see cref="UnsignedValueText"/>), or null when the field has none or too many. Not XML: CE escapes the text
+    /// itself when it saves the table.</summary>
     private static string? EnumDropDownText(LiveFieldValue field, int valueType, int maxEntries)
     {
         if (field.TypeName is not ("EnumProperty" or "ByteProperty")) return null;
         if (field.EnumEntries is not { Count: > 0 } entries || entries.Count > maxEntries) return null;
-        int bits = valueType switch { CeVtByte => 8, CeVtWord => 16, CeVtDword => 32, _ => 64 };
-        ulong mask = ulong.MaxValue >> (64 - bits);
-        long lowest = long.MinValue >> (64 - bits);
-        var lines = entries.Where(e => e.Value < 0 ? e.Value >= lowest : (ulong)e.Value <= mask)
-            .Select(e => ((ulong)e.Value & mask).ToString(CultureInfo.InvariantCulture) + ":" + CollapseLineBreaks(e.Name))
-            .ToList();
+        var lines = entries.Select(e => (Text: UnsignedValueText(e.Value, valueType), e.Name))
+            .Where(e => e.Text != null).Select(e => $"{e.Text}:{CollapseLineBreaks(e.Name)}").ToList();
         return lines.Count > 0 ? string.Join('\n', lines) : null;
     }
 
