@@ -128,11 +128,15 @@ Create an Auto Assembler script entry in CE's address list.
 
 // Response
 { "type": "CreateAAScriptResult", "success": true }
+
+// Response when ifExists is "skip" and the record is there (build 176 and later)
+{ "type": "CreateAAScriptResult", "success": true, "skipped": true, "existingIds": [12], "id": 12, "message": "…" }
 ```
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `description` | string | Display name in CE address list |
+| `ifExists` | string | *(optional)* `"skip"`: make nothing when the same `group` already holds a record of this `description`, compared exactly. The script is **not** compared. ⚠ A plugin of build 175 or earlier ignores the field, makes the copy and answers success, so send it only when `GetCapabilities` lists `CreateAAScript.ifExists` (reply §3 rule 23). |
 | `script` | string | Full AA script content (`[ENABLE]`/`[DISABLE]` sections) |
 | `autoActivate` | bool | Whether to activate immediately after creation. ⚠ `success` means "created", not "enabled". AOBMaker v20260930 (build 155) and later read `Active` back and add `activated` (plus `symbolRegistered` on `CreateSymbolScript`) and CE's reason in `message`; a missing `activated` -- every older plugin -- is "not known", never true (its reply §3 rule 8, `EXT-4`). On those older plugins a `CreateSymbolScript` whose AOB scan fails still ends ticked, because the template only prints the warning; from build 155 the script raises and the record stays unticked. UE5CEDumper reads all of it: `[AOBM-ACTIVATE-RESULT]`. |
 | `group` | string | *(optional)* Target group description. Non-empty → the record goes **under the first record, at any depth, whose description matches and that is not an AA script** (Type 11). That can be a value record or an `IsAddressGroupHeader`, and the plugin's parent self-check passes even on such a wrong match. Only when none matches is a new plain `IsGroupHeader` folder created, at the root (`pipe_server.cpp:1201-1217` at AOBMaker `9bb34461`; its `K7-13` and reply rule 11). AOBMaker's own `API-CEPlugin.md:142` and `:191` still say "single-level". Our Teleport, trainer and Dissect pushes use `group`, so keep "UE5CEDumper (DLL)" and "UE5CEDumper (no-DLL trainer)" unique across the whole table. Empty/omitted → address-list **root** (back-compatible). **Requires an AOBMaker CE plugin whose `CreateAAScript` handler reads `group`** — older builds ignore the field and land the record at root. |
@@ -140,6 +144,12 @@ Create an Auto Assembler script entry in CE's address list.
 **Used by:**
 - LiveWalker: `GenerateInvokeScriptAsync` sends UFunction invoke scripts directly to CE (falls back to clipboard if AOBMaker unavailable)
 - Teleport tab: **Add records to CE** nests the DLL-mailbox Teleport / Movement / Fly scripts under `group` = `"UE5CEDumper (DLL)"`, and **Export standalone trainer** nests the no-DLL trainer entries under `"UE5CEDumper (no-DLL trainer)"` — so the many pushed scripts collapse into two folders (pure-Lua vs DLL-call), not littering the address-list root.
+- One copy of a record (`[AOBM-DEDUP-TABLE]`, `Helpers/CeAddOnce`, asked once per button press):
+  - **Skipped when it is there:** the Teleport action records and their reminder row, God Mode, Keep Foreground,
+    See-through, the two global pointers and Auto Structure Dissect. Their names say everything their scripts depend on:
+    "To cursor", "TP facing direction" and "TP to coordinates" carry their values in the name for this.
+  - **Always added:** the coordinate pickers, the standalone trainer and the inject bootstrap. Their content changes under
+    one name, so a skip would leave the old entries, offsets or DLL path in the table and call it done.
 - Instance Finder: **AA** (register a symbol at the instance) pushes like Live Walker's AA and falls back to the clipboard (`[AOBM-INSTFINDER-AA]`, `AobMakerActions.PushAaScriptOrCopyAsync`).
 - Tools menu **Add Auto Structure Dissect to Current CE Table**: the unticked record that switches `ue5_dissect.lua`'s auto mode, under `"UE5CEDumper (DLL)"` (`[AOBM-DISSECT-INJECT]`, `DissectScriptGenerator`).
 

@@ -29,6 +29,21 @@ builds ≤696 in
 
 -----
 
+## 2026-12-27 (build 3828) — A second press no longer fills the Cheat Engine table with copies `[AOBM-DEDUP-TABLE]`
+
+- **Adding records to Cheat Engine leaves the ones already there alone** and says how many it found: "Add action records to
+  CE" on the Teleport tab, God Mode, Keep Foreground, See-through, the two global pointers and Auto Structure Dissect. It
+  looks in the table itself, so it also works after a restart of this app, and a record you deleted comes back.
+- **Needs the AOBMaker plugin v20261227 or later.** With an older one everything works as before, copies included.
+- **Three Teleport records now show their values in their names**: "To cursor", "TP facing direction" and "TP to
+  coordinates", such as `Teleport: TP to coordinates (12.5, 0, 0)`. Change the values and press again to get a second record
+  beside the first. Movement, gravity and time records show their exact value for the same reason.
+- **Some are added every time, on purpose**: the coordinate pickers, the standalone trainer and the inject bootstrap. What is
+  inside them changes while the name stays, so keeping the old one would be wrong.
+- Checked: 33 tests against a stand-in plugin, 31 of them failing before. In Cheat Engine 7.7 with plugin build 201, the 27
+  action records pressed three times stay 27 and no record is there twice.
+- `dist\UE5DumpUI.exe` 67,153,408 bytes (64.0 MB, AOT) `726a6347884a`; `UE5Dumper.dll` `bc550adacb8f`.
+
 ## 2026-12-27 (build 3827) — The scripts that look for GWorld work on Cheat Engine 7.5 `[CE75-MODULE-SIZE]`
 
 - **On Cheat Engine 7.5, three generated scripts stopped with an error** (`attempt to perform arithmetic on a nil value

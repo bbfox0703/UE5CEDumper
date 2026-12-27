@@ -15,7 +15,8 @@ The reply answers R1–R16. R17 was filed after it and is still not answered (20
 the **Shipped since** lines are current.
 
 **Updated for AOBMaker release `v20261227` (build 201), 2026-12-27** (reply at AOBMaker `dev` `9f01cd2b`). New since
-v20260930, read from its reply, specs and source; UE5CEDumper uses none of it yet:
+v20260930, read from its reply, specs and source. UE5CEDumper uses `GetCapabilities` and
+`ifExists:"skip"` on `CreateAAScript` since build 3828 (`[AOBM-DEDUP-TABLE]`), and none of the rest yet:
 - **R1 shipped** (build 176): `GetCapabilities` gives the DLL's build number, `commands[]` and `features[]`. `Unknown type`
   = build 175 or earlier. Send it before any field of build 176 or later (reply §3 rule 23).
 - **R5 shipped except delete and `replace`** (build 176): record IDs in the replies, `FindRecords`, `ifExists:"skip"`.
@@ -262,6 +263,7 @@ Everything was read from source; nothing was run. Where a claim is inferred, it 
   keep one for long. `DeleteRecords` and `"replace"` stay on hold.
 - **Acceptance:** push Teleport's actions twice with `ifExists:"skip"`. The table holds one copy, and `FindRecords`
   (scoped to that group) returns those IDs. The `DeleteRecords` step waits until AOBMaker lifts its hold.
+  **First half met 2026-12-27** (build 3828, CE 7.7, plugin build 201): one copy. We do not call `FindRecords`.
 
 ## R6 — `CreateMemoryRecord` fidelity (P2, schema)
 
