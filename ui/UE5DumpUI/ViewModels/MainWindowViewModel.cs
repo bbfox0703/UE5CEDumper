@@ -3873,14 +3873,17 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            bool pushed = await _aobMaker.CreateAAScriptAsync(
+            var add = await Helpers.CeAddOnce.StartAsync(_aobMaker);
+            var pushed = await add.AddAsync(
                 Services.DissectScriptGenerator.RecordDescription, Services.DissectScriptGenerator.Generate(),
-                autoActivate: false, group: Services.DissectScriptGenerator.RecordGroup);
-            StatusText = pushed
+                Services.DissectScriptGenerator.RecordGroup);
+            StatusText = pushed.Skipped
+                ? Helpers.AobMakerActions.DissectThereText()
+                : pushed.Created
                 ? Helpers.AobMakerActions.DissectAddedText()
                 : Helpers.AobMakerActions.DissectRecordFailedText();
             _log.Info($"Auto Structure Dissect: {Services.DissectLuaResource.DefaultFileName} embedded " +
-                      $"({content.Length:N0} chars), record {(pushed ? "added" : "NOT added")}");
+                      $"({content.Length:N0} chars), record {(pushed.Skipped ? "already there" : pushed.Created ? "added" : "NOT added")}");
         }
         catch (Exception ex)
         {

@@ -471,6 +471,27 @@ public static class TeleportScriptGenerator
         Line(sb, indent + "end");
     }
 
+    /// <summary>
+    /// [AOBM-DEDUP-TABLE] The name of a pushed record, with every value its script carries from the panel: a record is
+    /// told from one already in the table by its name alone (<see cref="Helpers.CeAddOnce"/>). The numbers keep every
+    /// digit the script keeps, so equal names mean scripts that do the same. A rotation that is off is not named: the
+    /// script carries its numbers and does not apply them.
+    /// </summary>
+    internal static string PushedRecordName(Action action, string name, double zOffset, int channel,
+        bool fallbackCenter, double distance, bool horizontal, double coordX, double coordY, double coordZ,
+        bool hasRot, double pitch, double yaw, double roll) => action switch
+    {
+        Action.Cursor => $"{name} (Z +{Num(zOffset)}, trace channel {channel & 0xFF}" +
+                         $"{(fallbackCenter ? "" : ", no center fallback")})",
+        Action.Relative => $"{name} ({Num(distance)} uu, {(horizontal ? "horizontal" : "3D")})",
+        Action.Explicit => $"{name} ({Num(coordX)}, {Num(coordY)}, {Num(coordZ)}" +
+                           (hasRot ? $"; rotation {Num(pitch)}, {Num(yaw)}, {Num(roll)}" : "") + ")",
+        _ => name,
+    };
+
+    /// <summary>A baked value as a record name prints it: every digit the script keeps, no trailing zero.</summary>
+    internal static string Num(double v) => v.ToString("0.####", CultureInfo.InvariantCulture);
+
     private static string Lua(double v) => v.ToString("0.0###", CultureInfo.InvariantCulture);
 
     private static void Line(StringBuilder sb, string text = "")

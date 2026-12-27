@@ -346,13 +346,13 @@ public class AobMakerSkipExistingTests : IDisposable
         private async Task ServeAsync()
         {
             var ct = _stop.Token;
-            using var server = new NamedPipeServerStream(_pipe, PipeDirection.InOut, Instances, PipeTransmissionMode.Byte,
-                                                         PipeOptions.Asynchronous);
             while (!ct.IsCancellationRequested)
             {
-                await server.WaitForConnectionAsync(ct);
+                using var server = new NamedPipeServerStream(_pipe, PipeDirection.InOut, Instances,
+                                                             PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
                 try
                 {
+                    await server.WaitForConnectionAsync(ct);
                     var len = new byte[4];
                     await server.ReadExactlyAsync(len, ct);
                     var body = new byte[BitConverter.ToUInt32(len, 0)];
@@ -365,7 +365,6 @@ public class AobMakerSkipExistingTests : IDisposable
                     server.WaitForPipeDrain();
                 }
                 catch (IOException) { /* the availability probe connects and leaves without asking */ }
-                server.Disconnect();
             }
         }
 

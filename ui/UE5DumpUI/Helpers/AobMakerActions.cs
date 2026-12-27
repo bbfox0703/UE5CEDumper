@@ -513,6 +513,7 @@ internal static class AobMakerActions
 
     internal const string KeyDissectInjecting = "str.AobMaker.Dissect.Injecting";
     internal const string KeyDissectAdded = "str.AobMaker.Dissect.Added";
+    internal const string KeyDissectThere = "str.AobMaker.Dissect.There";
     internal const string KeyDissectFileFailed = "str.AobMaker.Dissect.FileFailed";
     internal const string KeyDissectRecordFailed = "str.AobMaker.Dissect.RecordFailed";
     internal const string KeyDissectUnavailable = "str.AobMaker.Dissect.Unavailable";
@@ -526,6 +527,12 @@ internal static class AobMakerActions
             "Auto Structure Dissect added to the current CE table: tick '{0}' to turn it on. While ticked it stands " +
             "in for CE's own Unreal Engine → Use when dissecting structures, and puts it back when unticked",
             DissectScriptGenerator.RecordDescription);
+
+    /// <summary>[AOBM-DEDUP-TABLE] The record was there; the file it runs was replaced by this build's.</summary>
+    internal static string DissectThereText()
+        => AobMakerStatus.Say(KeyDissectThere,
+            "'{0}' is already in the Cheat Engine table: {1} was updated and no second record was added",
+            DissectScriptGenerator.RecordDescription, DissectLuaResource.DefaultFileName);
 
     /// <param name="pluginError">The plugin's own reason, or null when the failure was a connect or timeout here.</param>
     internal static string DissectFileFailedText(string? pluginError)

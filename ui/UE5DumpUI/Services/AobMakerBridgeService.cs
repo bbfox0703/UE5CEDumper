@@ -29,6 +29,10 @@ public sealed class AobMakerBridgeService : IAobMakerBridge, IDisposable
     private const string TypeCreateMemoryRecord = "CreateMemoryRecord";
     private const string TypeInjectTableFile = "InjectTableFile";
     private const string TypeGetAttachedProcess = "GetAttachedProcess";
+    private const string TypeGetCapabilities = "GetCapabilities";
+    /// <summary>The name <c>GetCapabilities</c> lists when <c>CreateAAScript</c> reads <c>ifExists</c>.</summary>
+    private const string FeatureAAScriptIfExists = "CreateAAScript.ifExists";
+    private const string IfExistsSkip = "skip";
     private const string TypeRecordTreeBegin = "CreateRecordTreeBegin";
     private const string TypeRecordTreeChunk = "CreateRecordTreeChunk";
     private const string TypeRecordTreeEnd = "CreateRecordTreeEnd";
@@ -323,7 +327,8 @@ public sealed class AobMakerBridgeService : IAobMakerBridge, IDisposable
         if (response is null) return new SymbolScriptResult(false, null, null, null);
         var reason = string.IsNullOrEmpty(response.Message) ? null : response.Message;
         return response.Success
-            ? new SymbolScriptResult(true, response.Activated, response.SymbolRegistered, reason)
+            ? new SymbolScriptResult(true, response.Activated, response.SymbolRegistered, reason,
+                                     Skipped: response.Skipped == true)
             : new SymbolScriptResult(false, null, null, reason);
     }
 
@@ -470,8 +475,37 @@ public sealed class AobMakerBridgeService : IAobMakerBridge, IDisposable
     }
 
     /// <inheritdoc/>
-    public async Task<SymbolScriptResult> CreateAAScriptDetailedAsync(string description, string script,
+    public Task<SymbolScriptResult> CreateAAScriptDetailedAsync(string description, string script,
         bool autoActivate = true, string? group = null, CancellationToken ct = default)
+        => SendAAScriptAsync(description, script, autoActivate, group, ifExists: null, ct);
+
+    /// <inheritdoc/>
+    public Task<SymbolScriptResult> CreateAAScriptIfAbsentAsync(string description, string script,
+        string? group = null, CancellationToken ct = default)
+        => SendAAScriptAsync(description, script, autoActivate: false, group, IfExistsSkip, ct);
+
+    /// <inheritdoc/>
+    public async Task<bool> CanSkipExistingAsync(CancellationToken ct = default)
+    {
+        await _opLock.WaitAsync(ct);
+        try
+        {
+            var (reply, _) = await RoundTripAsync(new AobMakerMessage { Type = TypeGetCapabilities },
+                                                  ResponseTimeoutMs, ct);
+            bool can = reply is { Success: true, Features: { } features } && features.Contains(FeatureAAScriptIfExists);
+            _log?.Debug(Constants.LogCatInit, can
+                ? "AOBMaker: this CE plugin can leave existing records alone"
+                : $"AOBMaker: this CE plugin cannot leave existing records alone ({reply?.Message ?? "not listed"})");
+            return can;
+        }
+        finally
+        {
+            _opLock.Release();
+        }
+    }
+
+    private async Task<SymbolScriptResult> SendAAScriptAsync(string description, string script, bool autoActivate,
+        string? group, string? ifExists, CancellationToken ct)
     {
         await _opLock.WaitAsync(ct);
         try
@@ -483,13 +517,14 @@ public sealed class AobMakerBridgeService : IAobMakerBridge, IDisposable
                 Script = script,
                 AutoActivate = autoActivate,
                 Group = string.IsNullOrEmpty(group) ? null : group,
+                IfExists = ifExists,
             }, ResponseTimeoutMs, ct);
             if (!reached) return new SymbolScriptResult(false, null, null, null);
             // No reply in time: the plugin may still have made the record (reply §3 rule 8).
             if (reply == null) return new SymbolScriptResult(false, null, null, null, TimedOut: true);
             var result = ToSymbolScriptResult(reply);
             _log?.Info(Constants.LogCatInit,
-                $"AOBMaker: AA script '{description}': created={result.Created}, activated={result.Activated?.ToString() ?? "unknown"}"
+                $"AOBMaker: AA script '{description}': created={result.Created}{(result.Skipped ? " (was there)" : "")}, activated={result.Activated?.ToString() ?? "unknown"}"
                 + (result.Message != null ? $" ({result.Message})" : ""));
             return result;
         }
