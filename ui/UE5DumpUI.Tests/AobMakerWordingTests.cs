@@ -76,6 +76,8 @@ public class AobMakerWordingTests
              new GenerateAobResult(null, GenerateAobFailure.NoReply, null), "s"));
         Same(AobMakerActions.KeyGenAobFailed, AobMakerActions.GenerateAobFailureText(
              new GenerateAobResult(null, GenerateAobFailure.Failed, "why"), "s"), "s", "why");
+        Same(AobMakerActions.KeyGenAobElsewhere, AobMakerActions.GenerateAobElsewhereText("s", 0xAB), "s", 0xABUL);
+        Same(AobMakerActions.KeyGenAobWarned, AobMakerActions.GenerateAobWarnedText("s", "w"), "s", "w");
         Same(AobMakerActions.KeyGenAobNotRip, AobMakerActions.GenerateAobNotRipText("s", 0xAB), "s", 0xABUL);
         Same(AobMakerActions.KeyGenAobNoDirectRip, AobMakerActions.GenerateAobNoDirectRipText("s"), "s");
         Same(AobMakerActions.KeyGenAobUnreadable, AobMakerActions.GenerateAobUnreadableText("s", 0xAB), "s", 0xABUL);
@@ -331,7 +333,7 @@ public class AobMakerWordingTests
              "BP_PC_C_0", "BP_PC_C", "GWorld");
 
         Assert.True(mismatches.Count == 0, string.Join("\n", mismatches));
-        Assert.Equal(126, checkedCount);   // guard the guard: a skipped block must not pass silently
+        Assert.Equal(128, checkedCount);   // guard the guard: a skipped block must not pass silently
     }
 
     [Fact]

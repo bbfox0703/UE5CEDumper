@@ -102,43 +102,34 @@ public class PointerPanelAobMakerTests
     private const string Warned = "Unique AOB found in Game.exe (+C). Warning: " + Warning;
 
     [Fact]
-    public async Task A_warning_that_came_with_the_AOB_is_shown_beside_the_success()
+    public async Task An_AOB_that_comes_with_a_warning_is_not_pushed_and_the_warning_is_shown()
     {
-        var rig = Build(Answer(message: Warned), Code());
+        // The AOB matches the instruction again by now, but AOBMaker's one match was elsewhere: there can be two, and
+        // Cheat Engine's script takes the first it finds.
+        foreach (var state in new[] { State(), AdjustedState() })
+        {
+            var rig = Build(Answer(message: Warned), Code(), state);
 
-        await rig.Vm.RegisterGObjectsSymbolCommand.ExecuteAsync(null);
+            await rig.Vm.RegisterGObjectsSymbolCommand.ExecuteAsync(null);
 
-        // The AOB does match the instruction it was asked for, so the symbol is right and is added.
-        Assert.Single(rig.Bridge.Symbols);
-        Assert.Null(rig.Vm.ErrorMessage);
-        Assert.StartsWith("Registered CE symbol 'gobjects_addr'", rig.Vm.SymbolStatusText);
-        Assert.EndsWith($"AOBMaker.UI warns: {Warning}", rig.Vm.SymbolStatusText);
+            Assert.Empty(rig.Bridge.Symbols);
+            Assert.Empty(rig.Bridge.AaScripts);
+            Assert.StartsWith("Not pushed: AOBMaker.UI made an AOB for 'gobjects_addr' but warns about it", rig.Vm.ErrorMessage);
+            Assert.EndsWith(Warning, rig.Vm.ErrorMessage);
+            Assert.Equal("", rig.Vm.SymbolStatusText);
+        }
     }
 
     [Fact]
-    public async Task A_warning_is_shown_beside_a_refusal_too()
+    public async Task An_AOB_that_is_not_at_the_instruction_is_not_pushed()
     {
-        var rig = Build(Answer(aoblen: 4 + 8, message: Warned), Code());
-
-        await rig.Vm.RegisterGObjectsSymbolCommand.ExecuteAsync(null);
-
-        Assert.StartsWith("Not pushed: the AOB would register 'gobjects_addr' at 0x", rig.Vm.ErrorMessage);
-        Assert.EndsWith($"AOBMaker.UI warns: {Warning}", rig.Vm.ErrorMessage);
-        Assert.Equal("", rig.Vm.SymbolStatusText);
-    }
-
-    [Theory]
-    [InlineData(Warned)]
-    [InlineData("Unique AOB found in Game.exe (+C)")]   // an AOBMaker that does not check where the match is
-    public async Task An_AOB_that_is_not_at_the_instruction_is_not_pushed(string message)
-    {
-        // The code changed while AOBMaker searched: its one match is somewhere else. Cheat Engine's script would find
-        // that place and register whatever the displacement there points at.
+        // No warning: an AOBMaker that does not check where the match is, or code that changed after it answered.
+        // Cheat Engine's script would find another place and register whatever the displacement there points at.
         var code = Code();
         code[Context - 1] = 0x90;
         foreach (var state in new[] { State(), AdjustedState() })
         {
-            var rig = Build(Answer(message: message), code, state);
+            var rig = Build(Answer(), code, state);
 
             await rig.Vm.RegisterGObjectsSymbolCommand.ExecuteAsync(null);
 
@@ -149,6 +140,25 @@ public class PointerPanelAobMakerTests
             Assert.Equal("", rig.Vm.SymbolStatusText);
         }
     }
+
+    [Theory]
+    [InlineData("48 8B 05 ?? ??", true)]
+    [InlineData("48 8b 05", true)]
+    [InlineData("48 8B 06", false)]
+    [InlineData("48 8B 05 ?? ?? ??", false)]   // longer than what was read
+    [InlineData("", false)]
+    [InlineData("48 ZZ 05", false)]
+    public void An_AOB_matches_its_bytes_or_it_does_not(string aob, bool matches)
+        => Assert.Equal(matches, AobMakerActions.AobMatches(aob, new byte[] { 0x48, 0x8B, 0x05, 0x11, 0x22 }));
+
+    [Theory]
+    [InlineData("Unique AOB found in Game.exe (+C)", null)]
+    [InlineData("Unique AOB found in Game.exe (+C). Warning: one. Warning: two.", "one. Warning: two.")]
+    [InlineData("Warning: only this", "only this")]
+    [InlineData("Unique AOB found. Warning:  ", null)]
+    [InlineData(null, null)]
+    public void The_warning_is_the_end_of_a_successful_message(string? message, string? warning)
+        => Assert.Equal(warning, AobMakerActions.GenerateAobWarning(message));
 
     [Fact]
     public async Task An_answer_without_pos_is_not_pushed()

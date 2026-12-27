@@ -358,6 +358,8 @@ internal static class AobMakerActions
     internal const string KeyGenAobRefused = "str.AobMaker.GenAob.Refused";
     internal const string KeyGenAobNoReply = "str.AobMaker.GenAob.NoReply";
     internal const string KeyGenAobFailed = "str.AobMaker.GenAob.Failed";
+    internal const string KeyGenAobElsewhere = "str.AobMaker.GenAob.Elsewhere";
+    internal const string KeyGenAobWarned = "str.AobMaker.GenAob.Warned";
     internal const string KeyGenAobNotRip = "str.AobMaker.GenAob.NotRipRelative";
     internal const string KeyGenAobNoDirectRip = "str.AobMaker.GenAob.NoDirectRip";
     internal const string KeyGenAobUnreadable = "str.AobMaker.GenAob.Unreadable";
@@ -381,6 +383,44 @@ internal static class AobMakerActions
         _ => AobMakerStatus.Say(KeyGenAobFailed, "AOBMaker.UI could not make a unique AOB for '{0}': {1}",
             symbol, result.ServerMessage ?? "no reason given"),
     };
+
+    /// <summary>How AOBMaker.UI introduces the warning at the end of a successful <c>message</c>; the protocol has no
+    /// field of its own for it.</summary>
+    private const string GenerateAobWarningMark = "Warning:";
+
+    /// <summary>[AOBM-GENAOB-WARNING] The warning a successful GenerateAob came with, or null.</summary>
+    internal static string? GenerateAobWarning(string? message)
+    {
+        int at = message?.IndexOf(GenerateAobWarningMark, StringComparison.Ordinal) ?? -1;
+        if (at < 0) return null;
+        var warning = message![(at + GenerateAobWarningMark.Length)..].Trim();
+        return warning.Length > 0 ? warning : null;
+    }
+
+    internal static string GenerateAobWarnedText(string symbol, string warning)
+        => AobMakerStatus.Say(KeyGenAobWarned,
+            "Not pushed: AOBMaker.UI made an AOB for '{0}' but warns about it. Try again. Its warning: {1}", symbol, warning);
+
+    /// <summary>Whether <paramref name="bytes"/> start with what <paramref name="aob"/> describes. A pattern that is
+    /// empty, longer than the bytes or not plain hex and <c>??</c> matches nothing.</summary>
+    internal static bool AobMatches(string aob, ReadOnlySpan<byte> bytes)
+    {
+        var tokens = aob.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length == 0 || tokens.Length > bytes.Length) return false;
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            if (tokens[i] == "??") continue;
+            if (!byte.TryParse(tokens[i], System.Globalization.NumberStyles.AllowHexSpecifier,
+                               System.Globalization.CultureInfo.InvariantCulture, out var b) || b != bytes[i])
+                return false;
+        }
+        return true;
+    }
+
+    internal static string GenerateAobElsewhereText(string symbol, ulong aobAddr)
+        => AobMakerStatus.Say(KeyGenAobElsewhere,
+            "Not pushed: AOBMaker.UI's AOB for '{0}' does not match the code at 0x{1:X} it was made from, so Cheat Engine would find another place or nothing: the code may have changed during the search. Try again",
+            symbol, aobAddr);
 
     internal static string GenerateAobNotRipText(string symbol, ulong seedAddr)
         => AobMakerStatus.Say(KeyGenAobNotRip,
