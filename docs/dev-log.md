@@ -29,6 +29,15 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3832) — Library updates: Avalonia 12.2.2 and Serilog.Sinks.File 8.0.0
+
+- **Avalonia 12.2.1 to 12.2.2**, a bug-fix release: smoother redraw on several displays and while a window is resized, and
+  a text box no longer loses its undo history when its bound value echoes back late.
+- **Serilog.Sinks.File 7.0.0 to 8.0.0**: a fatal error reaches the log file at once.
+- SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3 stay, because they are what Avalonia 12.2.2 was built against.
+  Microsoft.Data.Sqlite stays on 10.0 with .NET 10. No package has a known vulnerability.
+- Checked: 9,062 and 74 C# tests pass, every C++ self-test passes. `UE5DumpUI.exe` is 67,242,496 bytes, AOT-trimmed.
+
 ## 2026-12-29 (no build change) — One page lists everything still open `[OPEN-INDEX-2026-12-29]`
 
 - **[open-items.md](open-items.md) is the one list of open work**: a line per defect, live check, idea, recorded decision
