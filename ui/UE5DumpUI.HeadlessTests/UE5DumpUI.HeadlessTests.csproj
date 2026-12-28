@@ -25,10 +25,10 @@
     <PackageReference Include="xunit.v3" Version="4.*" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.*" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
-    <!-- Must be the app's Avalonia version exactly (UE5DumpUI.csproj pins Avalonia 12.2.1):
+    <!-- Must be the app's Avalonia version exactly (UE5DumpUI.csproj pins Avalonia 12.2.2):
          the headless platform replaces the app's windowing backend in-process, and a
          mismatched Avalonia.Base would be two copies of the framework in one test run. -->
-    <PackageReference Include="Avalonia.Headless" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
   </ItemGroup>
 
   <ItemGroup>
