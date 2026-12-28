@@ -630,10 +630,11 @@ awk '/^## Pending live-game verification/,0' docs/verification-register.md \
 
 Run the commands above for the counts; numbers written into this file go stale.
 
-⭐ **Every open item, ranked, is one section: `todo.md`'s `[OPEN-CENSUS-2026-10-28]`** (open defects and UX, live
-checks owed, ideas, recorded deferrals), each row naming where the item is recorded. Read it before scanning
-`todo.md`'s `⬜` markers: most of those are history, and re-deriving them took six agents. Keep it current -- a
-commit that opens, fixes or re-scopes an item edits its census row.
+⭐ **Every open item is one line of [`open-items.md`](open-items.md)**: defects, live checks owed, ideas, recorded
+decisions and things to watch, each with the key to grep for its detail. Do not scan `todo.md` or the register for open
+markers. Keep it current: a commit that opens, closes or re-scopes an item edits its row, and
+`tools/check_open_index.py` fails when a heading marked open has none. Its tidy log says when the files were last read
+in full; read them again only when the maintainer asks.
 
 **Current work** is not written here: the current-programme line at the top of [`todo.md`](todo.md)
 names it by tag. Each programme's live-check order and per-row status is in its live plan or build

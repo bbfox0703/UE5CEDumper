@@ -1436,7 +1436,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`14` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`9` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:
@@ -2184,7 +2184,9 @@ step named (packed bitfields read as mask 0, per `[A3-BOOL-NATIVE-NOWRITE]`) res
 so the unresolved arm stays covered by the unit tests only (`FreezeScriptGenerator.IsUnresolvedBool` and its red
 tests) until a title whose probe misses turns up.
 
-### ⬜ SHIPPED 2026-09-08/09, NEEDS A LIVE CHECK — the blind-spot sweep's residue: D2 · clipboard delivery · CE Lua · the CE-side delegate pad · the refusal arms
+### ✅ CLOSED — SHIPPED 2026-09-08/09, NEEDS A LIVE CHECK — the blind-spot sweep's residue: D2 · clipboard delivery · CE Lua · the CE-side delegate pad · the refusal arms
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Rows SW1-SW9 are all closed 2026-09-09 in this section's table; SW4's side finding `[CEPATHS-UNPADDED-2026-09-09]` fixed, archive/todo-closed-2026-09-26-build-3559.md
 
 *The sweep and its follow-ups closed a lot on a running game — D1, D3, D4, D4b/D3b, D5, the sixth
 delegate site and the pad derivation across five engine versions, each with its own
@@ -2410,7 +2412,9 @@ matters is simply "do normal mailbox commands still work".
 | 1 | `MB3` | **B** | Inject, then run any two `.CT` rows that use the mailbox (Teleport save/recall, and an Invoke). Cheaper first step: `tools/verify/mailbox_addr.py` resolves `g_invokeMailbox` with **no CE**, so a scripted poke of one command is category **A**. | Both succeed exactly as before. `pipe-0.log` / `init-0.log` show no `Mailbox: tick threw` and no `result=-11`. A `-11` with a message means a handler really did throw — capture the log, that is a genuine find. |
 | 2 | `MB3` | ✅ **CLOSED 2026-08-23** | The throw path itself. Needs a handler that actually throws — no way to force one on demand today. | If it ever fires: the mailbox keeps polling (subsequent commands still work) and the script reports `-11` + "the operation did NOT complete" rather than hanging at `status=PROCESSING`. |
 
-> ### ✅ AE27 PASSES / 🟡 AC15 HALF 2026-08-21 `[AE27-AC15-2026-08-21]`
+> ### ✅ AE27 PASSES / ✅ CLOSED — AC15 HALF 2026-08-21 `[AE27-AC15-2026-08-21]`
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* AC15's other half closed by `[AC15-ORACLE-2026-08-22]`, this file
 >
 > **`AE27` — PASS, and the fixture really can falsify it.** DumperTest, Classes tab, **3,942
 > classes**. The first look was misleading: the top of the list is all `//Script`, which would make
@@ -2743,7 +2747,9 @@ cannot go stale, the under-count is stated, and a `static_assert` guards the pre
 **Do the interning together with a raise of `kMaxGroupSessionLeaves`, not before it** — the cap is the
 only thing that makes the per-leaf cost matter, and today's cap is far above any observed scan.
 
-### ⬜ FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L11 (U1/U4 + stragglers): V8 / V10 / V11 / W8 / Y10 / Y11 / Y12 / Y13 / F5
+### ✅ CLOSED — FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L11 (U1/U4 + stragglers): V8 / V10 / V11 / W8 / Y10 / Y11 / Y12 / Y13 / F5
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* V8 `[V8-PAINTED-2026-08-23]` archive/todo-closed-2026-08-25-build-3356.md and `[V8-DLLHALF-2026-08-23]`; V10/Y11 closed 2026-11-20 (todo.md); V11/W8/Y12 `[ZHTW-SWEEP-2026-08-22]`; Y10 `[Y10-UNTICK-BYCONSTRUCTION-2026-08-24]`; F5 `[F5-WIRE]`
 
 ✅ **V10 (row 5) CLOSED 2026-11-20** `[LIVEPASS-2026-11-20]`: the "no sample" verdict of 2026-08-22 is superseded --
 since build 3775 a GObjects that reads no objects is a sample, and the staged decoy makes one. DumperTest Shipping
@@ -2930,7 +2936,9 @@ contract **3** (min 1). A `.CT` saved before this batch stays valid.
 >
 > ▶ So 7a is **exercisable here**; what remains is the UI half (Batch 2.3), not a fixture hunt.
 >
-> ### 🟡 Y13 PASSES / Y10's CE HALF IS 3-OF-4 2026-08-20 `[Y10-Y13-CE-2026-08-20]` — and the miss is `[FREEZEUNTICK]` in a SECOND generator
+> ### ✅ CLOSED — Y13 PASSES / Y10's CE HALF IS 3-OF-4 2026-08-20 `[Y10-Y13-CE-2026-08-20]` — and the miss is `[FREEZEUNTICK]` in a SECOND generator
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* The fourth case closed by `[Y10-UNTICK-BYCONSTRUCTION-2026-08-24]`, this file
 >
 > Driven end to end in CE for the first time. Subject: **`KismetMathLibrary::MakeTransform`**
 > (`ParmsSize=176`, params `Location` off=0 / `Rotation` off=24 / `Scale` off=48), chosen because the
@@ -3285,7 +3293,9 @@ contract **3** (min 1). A `.CT` saved before this batch stays valid.
 > | 9 | **B** | **Y11.** Find a UFunction taking an `FText`, `TArray` or `TMap` parameter and press **FIRE**. | An `FText` param is refused by name whatever the box holds. A `TArray`/`TMap`/`TSet`/struct param fires with the slot **left zeroed** when its box is untouched, and is refused with a message when you type a value into it. Before the fix the textbox was written as a raw int32 over the structure's Data pointer and handed to ProcessEvent. ⚠ Sample-blocked if no installed title exposes such a UFunction. |
 > | 10 | **B** | **V8.** Walk a `UDataTable` with **more than 64 rows** in Live Walker and drill into its **RowMap**. | The breadcrumb, the header and the RowMap preview row all carry "⚠ showing 64 of N", and the status line says the view is capped per fetch — **without** naming the Array Limit slider, which does not govern this view. A DataTable with ≤64 rows must show none of that. |
 
-### ⬜ FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L10 (T1e Views/app root): AF7 / AF8 / AF10 / AF11 / AF12 / AF13 / AF16–AF23
+### ✅ CLOSED — FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L10 (T1e Views/app root): AF7 / AF8 / AF10 / AF11 / AF12 / AF13 / AF16–AF23
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* `[L10-OWNER-2026-08-21]`, `[L10-HEADLESS-2026-08-20]`, `[AF7-BUDGET-2026-08-22]` (archive/todo-closed-2026-08-23-build-3337.md), `[AF21-HIDPI-2026-08-21]`, `[AF16-XREF-2026-08-23]`, `[AF16-PROPSSORT-2026-08-22]`, `[AE4-TIMING-2026-08-24]`
 
 *Most of L10 needs NO live check. **AF9** (log-folder count cap removed) is pinned by three tests
 driving the real `LoggingService` against real directories — 30 in-window folders survive, a
@@ -3532,7 +3542,9 @@ spot-check rather than a 30-column sweep.
 > ⇒ AOT-verified grids: **Interesting Funcs · Classes** (below) **+ Live Funcs · Detect Stats**.
 > Still unchecked: Live Walker Params, Class Pivot, Snapshot, SPC, Invoke picker.
 
-> ### 🟡 THE AOT SORT (steps 1–3) — WORKING, on 2 grids of the named set `[AOTSORT-2026-08-20]`
+> ### ✅ CLOSED — THE AOT SORT (steps 1–3) — WORKING, on 2 grids of the named set `[AOTSORT-2026-08-20]`
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* The remaining grids closed by `[AOTSORT2-2026-08-20]` and its follow-ups and by `[L10-OWNER-2026-08-21]`, all in this file
 >
 > Run against the **`-Mode Publish` AOT binary** in `dist/`, which is the only build that can answer
 > this: the whole defect class is "the reflection sort survives JIT and is **trimmed away in the
@@ -3637,7 +3649,9 @@ spot-check rather than a 30-column sweep.
 > Funcs, Detect Stats, Live Walker, two dialogs, Class Pivot, Snapshot and the Invoke picker.
 
 > | # | cat | 做什麼 | 預期 |
-> ### 🟡 STEP 1 — 2 of its 3 grids PASS 2026-08-20 `[AOTSORT2-2026-08-20]`, on the `dist` AOT binary
+> ### ✅ CLOSED — STEP 1 — 2 of its 3 grids PASS 2026-08-20 `[AOTSORT2-2026-08-20]`, on the `dist` AOT binary
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* Its own body records the third grid verified on DQ7R; also `[L10-OWNER-2026-08-21]` step 1, this file
 >
 > Same build class as `[AOTSORT-2026-08-20]` above — the **`-Mode Publish` binary in `dist/`**, the
 > only one that can answer an AOT-trimming question. DumperTest Development, connected.
@@ -3679,7 +3693,9 @@ spot-check rather than a 30-column sweep.
 >
 > **With this, all three of step 1's grids are verified on the AOT binary.**
 > |---|-----|--------|------|
-> ### 🟡 STEPS 2 + 3 — partial 2026-08-20 `[AOTSORT3-2026-08-20]`; step 2 has NO ROWS to sort on this title
+> ### ✅ CLOSED — STEPS 2 + 3 — partial 2026-08-20 `[AOTSORT3-2026-08-20]`; step 2 has NO ROWS to sort on this title
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* Closed by `[AF16-XREF-2026-08-23]`, `[AF16-PROPSSORT-2026-08-22]` and `[L10-OWNER-2026-08-21]` step 3
 >
 > **Step 3 — the Snapshot group grid's `Class` header PASSES.** With the Snapshot group match showing
 > 12 rows: ascending `ArchVisCharacter`, `ArchVisCharMovementCom`, `ArchVisCharMovementCom`…;
@@ -4296,7 +4312,9 @@ it. The rewrite ships in **3263**, so only 3263 rows count as a regression check
 | 3 | Force the AD10 path if a title ever resolves GWorld via the DEREF arm (or a future entry gains a non-zero `adjustment`). | `scan-0.log` (or `init-0.log`) carries the new WARN `replaying its published AOB triple does not reproduce it` and the CE export offers **no** AOB — instead of exporting a triple that resolves to the wrong address. ⚠ Not reproducible on demand; watch for the line rather than trying to cause it. |
 | 4 | **AD18** — launch a game with each of the four proxies (`version` / `dinput8` / `dxgi` / `winmm`) in turn. | Each still loads its real System32 DLL and the game starts normally. The refusal path is unreachable on a healthy system, so this is a **regression check on the rewrite**, not a test of the fix: the point is that routing all four through `Lugner::SystemDllPath` did not break the ordinary case. |
 
-### ⬜ FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L1 (D1/D2/D3 DLL engine): U11 / G6 / G7 / A7 / A8 / A9
+### ✅ CLOSED — FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L1 (D1/D2/D3 DLL engine): U11 / G6 / G7 / A7 / A8 / A9
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* The six rows are closed in this section, each under its own tag. A10 stays open by a decision: `[A10-SCOPE-2026-08-24]`.
 
 *The pure rules of this batch are unit-pinned in `dll_helpers_test` and need NO live check: **U9**
 (`ReadEnumRawValue` — byte enums unsigned), **U10** (`IsPlausibleStringCount` — 8192 cap), **G4**
@@ -4379,7 +4397,9 @@ the in-situ fixes that only a running game / obfuscated fork can prove.*
 > it needs a pool roughly two orders of magnitude larger, or a much slower per-object read. The fix
 > itself is correct-by-construction and matches its siblings.
 
-> ### 🟡 A9 — no stall, but the budget was never stressed 2026-08-19 `[A9-DEEP-2026-08-19]`
+> ### ✅ CLOSED — A9 — no stall, but the budget was never stressed 2026-08-19 `[A9-DEEP-2026-08-19]`
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* Closed at the end of the same block: `[A9-BUDGET-2026-11-17]`, tools/verify/a9_deep_budget_live.py 6/6 on build 3732.
 >
 > Group Scan over the pipe on **Avowed** (92,036 objects, 7,404 classes), two `NumericAll` slots:
 >
@@ -4476,7 +4496,9 @@ unit-tested); AB9 stays OPEN (loader-lock, out of L2 scope).*
 > question; this is the answer, recorded as a negative rather than left implicit.
 > | AB13 | ~~(maintainer) place the CE plugin DLL under a path with **non-ASCII characters** and Inject & Connect~~ **SUPERSEDED** (noted 2026-11-17): the 8.3 narrowing was replaced by `Methode::NarrowForAnsiLoad`, and its live check found this scenario unreachable — CE's own plugin loader refuses any non-ASCII plugin path first (todo.md `[PATH-METHODE-NO8DOT3]`, 2026-09-26) | injection succeeds (8.3 short-path fallback) and the log shows the exact UTF-8 path | needs a non-ASCII install path; ASCII paths are unchanged |
 
-### ⬜ FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L8 (U5 VMs + scoring): Z8 / Z12 / Z13
+### ✅ CLOSED — FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L8 (U5 VMs + scoring): Z8 / Z12 / Z13
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Z8: DLL half `[Z8-TRUNCATED-2026-08-23]`, picker `[Z8-PICKER-2026-11-18]`, Console half L60 passed 2026-09-23 (archive/todo-closed-2026-09-26-build-3559.md). Z12 `[Z12-DEEPHIT-2026-08-21]`. Z13 `[Z13-ELLIOT-2026-08-20]`.
 
 *Thirteen findings closed (Z4–Z16); **ten need nothing live**. Z4/Z5/Z6/Z7/Z9/Z10/Z11/Z15 are all
 unit-pinned at the VM level with a negative control each (reverting the eleven behaviours at once
@@ -4511,7 +4533,9 @@ repo's.
 > ⬜ **Still needs a big title:** the UI-wording half — Console reading *"…this scan did not
 > finish…"* — is a Console/Interesting-Functions render and remains SEED/FF7R-class work.
 
-> ### 🟡 Z8 regression half PASS 2026-08-20 — no spurious warning under the cap; the POSITIVE case still needs a big title
+> ### ✅ CLOSED — Z8 regression half PASS 2026-08-20 — no spurious warning under the cap; the POSITIVE case still needs a big title
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* The positive case was unblocked by UE5DUMP_ALLFUNCS_LIMIT and closed: `[Z8-PICKER-2026-11-18]`, with L60 for the Console half.
 >
 > **Elliot** (84,990 objects), with **Game Only OFF** on Console — the setting the row names as the
 > way to make the cap easiest to reach:
@@ -4630,7 +4654,9 @@ repo's.
 > even the dominant cost, and the largest pool available is three orders of magnitude short of a
 > window a client could disconnect inside. **A7 stays ⛔ on five measurements now, not two.**
 > | Z12 | Instance Finder → **Address → Instance** on an address that lives in a deeply-nested container (the `SaveSlotList[].MsTuneData…` shape the deep descent was written for), and on a plainly-bogus address | on a deep HIT the suffix reads `[scanned (incl. deep descent) X/Y in Zms]` with the DEEP pass's counters and the SUMMED duration; on a deep MISS it adds `⚠ the deep descent probes at most 256 element(s) per container, so this miss is not proof of absence` | before, a deep success reported the SHALLOW pass's numbers (describing a pass unrelated to the answer) and dropped the deep pass's deadline flag; a deep miss never mentioned the element cap at all. Change the Options element cap and re-run — the suffix must name the value you set, not a constant |
-> ### 🟡 Z12 deep-MISS half PASS · Z13 NOT RUNNABLE on DumperTest — 2026-08-20 `[L8-Z12-Z13-2026-08-20]`
+> ### ✅ CLOSED — Z12 deep-MISS half PASS · Z13 NOT RUNNABLE on DumperTest — 2026-08-20 `[L8-Z12-Z13-2026-08-20]`
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* Z12's deep-hit half passed `[Z12-DEEPHIT-2026-08-21]`; Z13 passed on Elliot `[Z13-ELLIOT-2026-08-20]`.
 >
 > **Z12, the deep-MISS caveat — PASS, including the part that could have been faked.** Instances →
 > `Lookup` on a plainly-bogus `0x1234567800`, DumperTest / dist 3263:
@@ -4966,7 +4992,9 @@ Elliot and DragonSword Awakening) and an Avowed injection (step 2). Neither is a
 
 > 📦 **Archived 2026-12-29:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-12-29-build-3831.md](archive/verification-register-closed-2026-12-29-build-3831.md): `[AF25-OPCODE-2026-08-22]`. Grep the tag; tags resolve across files.
 
-### 🟡 第 3 步 CE batch — opened 2026-08-22 `[STEP3-BATCH-2026-08-22]`, three rows re-scoped before a single CE click
+### ✅ CLOSED — 第 3 步 CE batch — opened 2026-08-22 `[STEP3-BATCH-2026-08-22]`, three rows re-scoped before a single CE click
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* MB3 `[MB3-CT-2026-08-22]`; U16 `[U16-ENUM65-2026-08-22]`; .CT DLL discovery `[CTDISC-SLOTS-2026-08-22]` (archive/todo-closed-2026-08-25-build-3356.md); B18 `[B18-CORETEST-2026-08-25]` (archive/todo-closed-2026-10-28-build-3661.md); M1-M5 all closed (archive/verification-register-closed-2026-12-29-build-3831.md).
 
 > **Where the batch stands at the end of 2026-08-22.** ✅ `MB3` **CLOSED** the same day (`[MB3-CT-2026-08-22]` — Save / TP-facing-dir / Recall plus a baked Invoke, all through real `.CT` records, with the pawn's pose as the witness). ✅ `AA12/AA13` and `Y10/Y13` also closed. ⛔ `.CT DLL discovery` is still blocked exactly as written below. ✅ `U16` **CLOSED 2026-08-22** (`[U16-ENUM65-2026-08-22]`). 🟡 `B18` and the `M1–M5` remainder are unchanged. The triage below is kept because its *reasoning* is what saved the CE session, not because every verdict is still current — check the per-row entries above before acting on any line of it.
 
@@ -5793,7 +5821,9 @@ contain none of those entries. Do not extend the table to an editor build.
 
 -----
 
-### 🔲 U3 + U17 — original checklist (kept for the steps)
+### ✅ CLOSED — U3 + U17 — original checklist (kept for the steps)
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Step 5 `[U17-STEP5-2026-08-24]` just below; GAS step `[U3U17-GAS-2026-08-23]` and LWC step `[U3U17-LWC-2026-08-24]`, both in this file; steps 1-2 verified 2026-08-19 in archive/todo-closed-2026-08-23-build-3337.md.
 
 *Needs a connected game. See dev-log builds 3169 and 3171. **The decode RULES are unit-pinned
 (35 assertions, four negative controls); the LOOKUP half is not** — resolving a `UScriptStruct*` and
@@ -5853,7 +5883,9 @@ contain none of those entries. Do not extend the table to an editor build.
 > 1 Hz decrement (`DumperTestActor.h:242`), and it incidentally proves both surfaces are reading the
 > same live memory rather than a cache.
 
-### 🟡 STEPS 1-2 CLOSED 2026-11-23 OFFLINE `[A3-SCANSIBLING-2026-11-23]` — A3 — one FVector per class was ever indexed (build 3168); step 4 is left
+### ✅ CLOSED — STEPS 1-2 CLOSED 2026-11-23 OFFLINE `[A3-SCANSIBLING-2026-11-23]` — A3 — one FVector per class was ever indexed (build 3168); step 4 is left
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Step 4 had already passed: `[A3-DOUBLE-2026-08-19]` in archive/todo-closed-2026-08-23-build-3337.md (0 'scan-field cap' lines in every scan log); step 3 is a diagnostic, not a check.
 
 > ✅ **CLOSED 2026-11-23 `[A3-SCANSIBLING-2026-11-23]`, steps 1 and 2, offline.** `dll_core_test`'s
 > SCANSIBLING block (`3f3543d3`) builds a class with two fields of one Vector struct (Location at +0x30,
@@ -5883,7 +5915,9 @@ compiles `Aura.cpp`, so `expandFields` calling the guard has never run against a
 > ⚠ **Do not verify with an FVector scan.** It is the one data type the defect never touched, so a
 > green FVector run proves nothing — that is what step 2 is for, as a control rather than as evidence.
 
-### 🟡 NEW 2026-08-17 — AA12 / AA13: the freeze script must stop lying about success (key: FreezeOutcome) — **the LYING is fixed and verified; STEP 5 CLOSED 2026-08-24, only step 4 is left**
+### ✅ CLOSED — NEW 2026-08-17 — AA12 / AA13: the freeze script must stop lying about success (key: FreezeOutcome) — **the LYING is fixed and verified; STEP 5 CLOSED 2026-08-24, only step 4 is left**
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* `[AA12-STEP4-TYPO-2026-08-24]` below, `[UNTICKPAIR-2026-08-22]` and `[AA12-STEP3-EMPTY-2026-08-23]`; steps 1, 5 and 6 pass in this section.
 
 *Needs a **real Cheat Engine** plus a connected game. See dev-log build 3125. The Lua rig stubs every
 CE global, so what is unproven is precisely the CE-side behaviour: whether the window stays up and
@@ -6042,7 +6076,9 @@ whether the record ends ticked or unticked.*
 > freeze defect; it is an artifact of driving CE the way a verification session drives it.
 
 >
-> ### 🟡 STEP 3 ATTEMPTED 2026-08-20 — the fixture was WRONG, and finding out is itself a result
+> ### ✅ CLOSED — STEP 3 ATTEMPTED 2026-08-20 — the fixture was WRONG, and finding out is itself a result
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* `[AA12-STEP3-EMPTY-2026-08-23]`, archive/todo-closed-2026-08-25-build-3356.md. Its side finding `[CDOSCOPE-2026-08-20]` was fixed and live-verified 2026-08-21 (archive/todo-closed-2026-08-23-build-3337.md).
 >
 > Step 3 needs *"a class with **zero live instances** right now"*. `NiagaraComponent.WarmupTickCount`
 > looked ideal: Property Search previews it as **`0 (CDO default)`**, which reads as "nothing live".
@@ -6072,7 +6108,9 @@ whether the record ends ticked or unticked.*
 > `local DEBUG = UE5_DEBUG or 0` contract CLAUDE.md requires of every emitted script.
 
 >
-> ### 🟡 STEP 2 — THE MESSAGE HALF PASSES, THE UNTICK HALF FAILS 2026-08-20 `[AA12-STEP2-2026-08-20]`
+> ### ✅ CLOSED — STEP 2 — THE MESSAGE HALF PASSES, THE UNTICK HALF FAILS 2026-08-20 `[AA12-STEP2-2026-08-20]`
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* `[FREEZEUNTICK-2026-08-20]` fixed 2026-08-21, and this exact step re-run with both halves passing: `[UNTICKPAIR-2026-08-22]`, archive/todo-closed-2026-08-23-build-3337.md.
 >
 > The row calls this *"the hard failure — the whole point"*, and it is now run properly: the freeze
 > script and the helper were both created **while the DLL was injected**, then DumperTest was killed
@@ -6429,7 +6467,9 @@ is not, because no test target compiles `Genau.cpp` or `Ubel.cpp`. (Corrected 20
 
 </details>
 
-### 🟡 GROUP 5 opened 2026-08-18 `[CE-2026-08-18]` — plugin bridge live, freeze record reaches CE
+### ✅ CLOSED — GROUP 5 opened 2026-08-18 `[CE-2026-08-18]` — plugin bridge live, freeze record reaches CE
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Every bullet in the section is a pass; AB1/AB2 is recorded 5-of-5 closed 2026-08-18; the defect it filed, `[FREEZESTUCK-2026-08-18]`, is verified at archive/todo-closed-2026-08-23-build-3337.md.
 
 The AOBMaker CE plugin **is installed** (maintainer, 2026-08-18). With Cheat Engine 64-bit running:
 
@@ -6496,7 +6536,9 @@ the Suggested column, and (2) a per-game "Loaded?" column read from the log fold
 shows "not observed"; DQ7R/DQ I&II confirm "loaded") is under
 `[PROXYLOAD-2026-08-17]` in **"Pending live-game verification"**.
 
-### 🟡 GROUP 7 SWEEP DONE 2026-08-19 `[SWEEP9-2026-08-19]` — nine titles, headless, one at a time
+### ✅ CLOSED — GROUP 7 SWEEP DONE 2026-08-19 `[SWEEP9-2026-08-19]` — nine titles, headless, one at a time
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* The two titles left out were swept: `[G11-STVOYAGER-2026-08-23]` and `[G11-RSG-2026-08-23]`, with `[G11-AVOWED-2026-08-23]`, all in the section. The case-preserving escalation is noted as superseded. The unexercised Tier 2 is carried by `[G11-TIERS-2026-08-22]`.
 
 Rig: `tools/verify/title_sweep.py` (+ `proxy_refresh.py`). Every title: refresh the stale proxy →
 **clear the hint entry so `DetectVersion` actually runs** → launch the shipping exe directly → wait
@@ -6939,7 +6981,9 @@ once a scan enters `AOBScanAllModules` every poll added here is unreachable.
 ✅ **MA1 since fixed** (noted 2026-11-17): builds 3091 / 3095, verified live as `[ELLIOT-MA1-2026-08-18]`
 (docs/archive/todo-closed-2026-08-23-build-3337.md); this section's own log quote shows `AOB scan CANCELLED`.
 
-### 🟡 5-of-6 (step 4 closed 2026-11-18) `[AE23-UI-2026-08-17]` — AE2 / AE3: the Class/Struct panel under fast selection
+### ✅ CLOSED — 5-of-6 (step 4 closed 2026-11-18) `[AE23-UI-2026-08-17]` — AE2 / AE3: the Class/Struct panel under fast selection
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Step 5, the only one left, was run, found a defect, and passed after the fix 2026-08-23 (build 3322): `[TREERECLICK-2026-08-22]`, this file and archive/todo-closed-2026-08-23-build-3337.md.
 
 Run on **Lushfoil Photography Sim** (UE 5.6, 58,093/58,618 objects), dist 3262.
 
@@ -7088,7 +7132,9 @@ class-to-class recycling (a recycled address whose new occupant has a *sane* `Pr
 
 > 📦 **Archived 2026-12-29:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-12-29-build-3831.md](archive/verification-register-closed-2026-12-29-build-3831.md): `[AE4S2-BUSYBAR-2026-08-24] / [AE4-TIMING-2026-08-24] / [ORPHANBUSYMSG-2026-08-24]`. Grep the tag; tags resolve across files.
 
-### 🟡 4-of-5 CLOSED 2026-08-19 — A6: Force now holds the class AND its subclasses
+### ✅ CLOSED — 4-of-5 CLOSED 2026-08-19 — A6: Force now holds the class AND its subclasses
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Step 5 closed: `[A6-CDO-2026-08-22]` and `[A6-SPAWN-DQ7R-2026-08-23]`, archive/todo-closed-2026-08-23-build-3337.md.
 
 *Any game. See dev-log build 3036. This one changes what an already-shipped, in-game-verified
 feature WRITES TO (the Stealth Meter card), so the regression half matters as much as the fix.*
@@ -7114,7 +7160,9 @@ feature WRITES TO (the Stealth Meter card), so the regression half matters as mu
    `reset_all_fields` — that would mean a class-default object was written. (The CDO skip moved
    inside Aura's walk; the local skip in `Solide` stayed as the invariant.)
 
-> ### 🟡 STEPS 1, 2 AND 4 CLOSED 2026-08-19 — by the maintainer, on their own machine
+> ### ✅ CLOSED — STEPS 1, 2 AND 4 CLOSED 2026-08-19 — by the maintainer, on their own machine
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* Step 3 `[A6-DERIV-2026-08-19]`; step 5 `[A6-SPAWN-DQ7R-2026-08-23]`, archive/todo-closed-2026-08-23-build-3337.md.
 >
 > Ticked in the 繁中 checklist, whose five rows are 1:1 with the five steps above.
 >
@@ -7171,7 +7219,9 @@ feature WRITES TO (the Stealth Meter card), so the regression half matters as mu
 > ⚠ **Evidence class:** the maintainer's ticks. No log line or screenshot reached this repo, and
 > step 2's actual count and step 4's actual numbers were not recorded. Reported, not re-observed.
 
-### 🟡 A5 + AE9 CLOSED, V6 corrected to a HALF-pass 2026-08-19 — the fourteen-MED batch, all UI-visible: A5 / V6 / AE9 / U8 / V7 / U7 / G1 / X3 / AB6 / AF4 / AF2 / AF6 / AE8 / AF1 (builds 3016-3031)
+### ✅ CLOSED — A5 + AE9 CLOSED, V6 corrected to a HALF-pass 2026-08-19 — the fourteen-MED batch, all UI-visible: A5 / V6 / AE9 / U8 / V7 / U7 / G1 / X3 / AB6 / AF4 / AF2 / AF6 / AE8 / AF1 (builds 3016-3031)
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* V6 `[V6U8-FNAMEPAIR-2026-08-22]` (archive/todo-closed-2026-08-25-build-3356.md); U7 `[U7-CJKCUT-2026-08-24]`; G1 and X3 `[G1-AMBER-2026-08-24]`; AF2 `[AF2-CLASSCAP-2026-08-23]` (this file); AF1 `[AF1-ENUMCOUNT-2026-08-23]` (archive/todo-closed-2026-08-25-build-3356.md); A5, AE9, U8, V7, AB6, AF4, AF6 and AE8 pass in the section. The deep-row preview lead is by design: `[LEAD-PROPSEARCH-TOPTIONAL-LEAVES]`.
 
 > ### ✅ U7 and X3 CLOSED 2026-08-24 — the batch's last two residues
 >
@@ -7297,7 +7347,9 @@ when something ELSE goes wrong.
 > open-coded `memcpy(&idx, p, 4); Serie::GetString(idx)`), which is what this run confirms is gone.
 
 
-> ### ✅ A5 · AE9 PASS · 🟡 V6 HALF-PASS 2026-08-17 `[GRP4-UI-2026-08-17]` — DumperTest Development, 3262
+> ### ✅ A5 · AE9 PASS · ✅ CLOSED — V6 HALF-PASS 2026-08-17 `[GRP4-UI-2026-08-17]` — DumperTest Development, 3262
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* V6's auto-refresh half passed: `[V6U8-FNAMEPAIR-2026-08-22]`, archive/todo-closed-2026-08-25-build-3356.md; also this file.
 >
 > ⚠ **Corrected 2026-08-19: this block originally read "A5 · V6 · AE9 all PASS".** A5 and AE9 are
 > unaffected. **V6's evidence covers the manual-Refresh half only** — the auto-refresh half its step
@@ -7437,7 +7489,9 @@ when something ELSE goes wrong.
 7. **U7 — a CJK string preview.** Property Search a `StrProperty` holding non-ASCII text longer than
    50 bytes on a localized game. Before the fix the whole search returned zero rows with an error;
    success = rows come back and the preview ends in `…`.
-> ### 🟡 U7 — TWO HALVES PASS, THE COMBINED CASE HAS NO FIXTURE 2026-08-20 `[U7-DQ7R-2026-08-20]`
+> ### ✅ CLOSED — U7 — TWO HALVES PASS, THE COMBINED CASE HAS NO FIXTURE 2026-08-20 `[U7-DQ7R-2026-08-20]`
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* The combined case passed on a field added to DumperTest: `[U7-CJKCUT-2026-08-24]`.
 >
 > **DQ7R (localized, UE 4.27), headless over the pipe.** The step wants a `StrProperty` holding
 > non-ASCII text **longer than 50 bytes**; success = *rows come back and the preview ends in `…`*.
@@ -7477,7 +7531,9 @@ refusal naming the substitute, NOT a silent nothing), AE8 (a rejected scan click
 appear in the diagnostics measurement list), AF1 (needs a malformed UEnum — not reproducible on
 demand), U7's sibling paths.
 
-### 🟡 STEPS 1-4, 7, 8, 9 DONE — `[FREEZESCOPE-2026-08-18]` — Freeze must hold the subclasses too (**8 CLOSED 2026-08-24**; **5 CLOSED 2026-08-24** `[FZ5-PAWNBIT-2026-08-24]` — headless, no damage needed; 6 has no fixture)
+### ✅ CLOSED — STEPS 1-4, 7, 8, 9 DONE — `[FREEZESCOPE-2026-08-18]` — Freeze must hold the subclasses too (**8 CLOSED 2026-08-24**; **5 CLOSED 2026-08-24** `[FZ5-PAWNBIT-2026-08-24]` — headless, no damage needed; 6 has no fixture)
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* All nine steps closed in the section: step 5 `[FZ5-PAWNBIT-2026-08-24]`; step 6 `[FZ6-ENABLE-2026-08-24]` and `[FZ6-CAP-2026-08-24]` (the heading's 'no fixture' is superseded); step 8 `[FREEZESCOPE-8-OLDCONTRACT-2026-08-24]`; step 4's large pool closed 2026-11-17.
 
 *Needs a game with a **player pawn** and any inherited `AActor` bool (`bCanBeDamaged`, `bHidden`,
 `bReplicates`) — i.e. any UE game. Runs in the same sitting as `[FREEZESTUCK-2026-08-18]` above.*
@@ -8069,7 +8125,9 @@ changed: `scripts/ue5_dissect.lua`'s `callDLL` (was an INFINITE timeout, now 500
 > did not recover. No table was open and nothing was saved, so nothing was lost — but a session that
 > tries this form should expect to lose its CE instance, and should not have an unsaved `.CT` in it.
 
-### 🟡 PARTIAL 2026-08-10 — GObjects layout fix (build 2782), DragonSword Awakening
+### ✅ CLOSED — PARTIAL 2026-08-10 — GObjects layout fix (build 2782), DragonSword Awakening
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Closed by `[DSLAYOUT-BASEANCHOR-2026-08-23]` (archive/todo-closed-2026-08-25-build-3356.md) and `[DSLAYOUT-GREP-2026-08-24]`; the two open bullets below are what those answer.
 
 > ### ✅ Bullet 2 CLOSED 2026-08-24 `[DSLAYOUT-GREP-2026-08-24]` — the cross-title grep finds NO regression
 >
@@ -8472,7 +8530,9 @@ and `Health.CurrentValue` falling, so the values genuinely change.
 > exists for: `DumperTestActor_0 — Health.CurrentValue=23, PrimaryActorTick.TickInterval=0`. One
 > value moving, one holding still, in the same object.
 >
-> ### 🟡 Related, and NOT a scan bug: the row showed a leaf the filter had not matched
+> ### ✅ CLOSED — Related, and NOT a scan bug: the row showed a leaf the filter had not matched
+>
+> *Marker corrected 2026-12-29, nothing here is open. Closed by:* Fixed in builds 2690/2695/2719 and verified in-game 2026-08-05, recorded in the same section.
 >
 > Reported the same session: `FrozenInt=424242` never appeared in the list, and filtering for
 > `424242` returned two rows that visibly contained no such value. Both are the same cause, and
@@ -9086,7 +9146,9 @@ errors. See [[project-vendor-zydis-ue58-status]] in memory.*
 > ⬜ does **not** mean "probably fine". It means nobody has looked. Most of the fourteen were
 > simply not exercised (no wrapper installed, no UI killed mid-command, no Extra Scan).
 
-#### ① Log-derivable — still open: B29 (log half) / B18 / B19 / B10 / B8 (🟡 deferred half)
+#### ① Log-derivable — still open: B29 (log half) / B18 / B19 / B10 / B8 (✅ CLOSED — deferred half)
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* All five closed: `[B29-LIVE-2026-08-23]`, B18 `[LIVEPASS-2026-11-20]`, `[B19-LOCKED-2026-08-22]`, `[B10-2026-08-22]`, `[B8-DEFERRED-2026-08-23]`.
 
 - ✅ **`Fern::Stop` no longer waits for a client that may never come** (build 2569, B49) —
   **VERIFIED 2026-08-04 session logs (DQ7R / Elliot / CE), build 2622.** The CE session hit the exact wedge condition, `Stop entry (conns=0)`,
@@ -10331,7 +10393,9 @@ on it read dead memory.
     misses" caveat this row already carried. Leave that half ⬜. See the finding below for what it
     resolved *to*.
 
-### ⛔ NEW 2026-08-19 `[CACHEWIPE-DLL-2026-08-19]` — the DLL half of AC4/AC5 is still there (found while fixing the UI half)
+### ✅ CLOSED — NEW 2026-08-19 `[CACHEWIPE-DLL-2026-08-19]` — the DLL half of AC4/AC5 is still there (found while fixing the UI half)
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Fixed in `4a723481` (2026-12-23): `SetCorruptCacheAside` in `Flamme.cpp` moves the document aside, and the HINTCACHE tests pin it.
 
 > The C# side is fixed (audit L7, build 3262): a corrupt `UE5CEDumper.{Machine}.json` is now moved
 > aside as `<name>.corrupt-<stamp>` before anything may write, and an Error names the file and the
@@ -10355,7 +10419,9 @@ on it read dead memory.
 > Not folded into L7 because that batch is scoped to `ui/UE5DumpUI/Services/`, and a DLL change
 > needs a `-Target DLL` build to mean anything.
 
-### ⛔ NEW 2026-08-18 `[STALEDLL-2026-08-18]` — a 6-month-old `UE5Dumper.dll` sits in CE's install folder and the `.CT` will pick it
+### ✅ CLOSED — NEW 2026-08-18 `[STALEDLL-2026-08-18]` — a 6-month-old `UE5Dumper.dll` sits in CE's install folder and the `.CT` will pick it
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* the file was deleted 2026-08-22 and is absent from the CE folder today; the .CT discovery half closed as `[CTDISC-SLOTS-2026-08-22]` (archive todo-closed-2026-08-25-build-3356.md).
 
 > **(b) FIXED 2026-08-19** — the `.CT` now reports the resolved DLL's SIZE beside its path, so a
 > stale build no longer resolves silently; live-check under `[STALEDLL-2026-08-18]` in "Pending
@@ -11002,7 +11068,8 @@ audit #5 **D3**/Aura's, which was never renamed, so it stands.
     control's 3.43/s. L3 and L4 are untouched — annotate this bullet, do not tick it.
   - **Solide LOWs L3 / L4** (substring class + fuzzy field
     match tightened; per-instance restore bases instead of one representative). L4's prune guard was
-    touched again in build 2531 — see the Solide pool-truncation entry below, verify them together. ⬜
+    touched again in build 2531 — see the Solide pool-truncation entry below, verify them together.
+    ✅ Both passed live 2026-08-23: `[SOLIDE-L3L4-2026-08-23]`.
 
 - ✅ **Value Search `TSet<T>` / `TMap<K,V>` scan (key: V1a)** — **VERIFIED 2026-08-05 (DumperTest,
   build 2650), ⬜ since build 927.** Scanning `4242` returned `DumperTestActor.Set_Int[1]`
@@ -11060,7 +11127,8 @@ audit #5 **D3**/Aura's, which was never renamed, so it stands.
 - **Build-648 ProcessEvent fix** re-verify on ES2 (UE 5.5) + Geri (UE 4.27): look for
   `GameThreadDispatch: validation OK — hook fired N times`; previously-`-5`-timing-out
   instance invokes should now succeed. Lower-priority extras: a UE 4.18-4.24 game (smaller
-  vtable / lower slot) + a heavily-modified publisher fork.
+  vtable / lower slot) + a heavily-modified publisher fork (✅ met 2026-11-20 on DQ XI S, Square Enix's engine build:
+  `[LIVEPASS-2026-11-20]`).
   ✅ **Extra (a) CLOSED 2026-11-17 on 3732** (UE423_Flying Shipping, UE 4.23): `DetectProcessEvent (pattern): match
   at vtable+0x210`, `GameThreadDispatch: validation OK — hook fired 910 times in 1500ms`, no `fired 0 times in`;
   `pe_profile_get` after 4 s on one connection: 10 distinct UFunctions and 2,460 calls (`FlyingPawn_C::ReceiveTick`,
@@ -11417,7 +11485,9 @@ not discriminated** on this dialog. It needs a field with a >=10 reference count
 | 1 | ✅ **2026-08-22 通過**（DumperTest，AOT 3315）。篩選字 `Name`、`6 matches`、高亮列 `Layers`、選取列 `Tags` 在 6 秒 × 約 3 拍 auto-refresh 後全部保留，捲軸沒有回到最上方，auto 跑完後按 ▼ 仍正確跳到下一個命中 `Name_Cjk`。⚠ **這次「不跳回最上方」才是有效檢查** —— 先把表格捲到 `0x1C8` 才開始量；同日稍早那次表格本來就在頂端，那條是空的。 | 高亮保留、↑/↓ 步進仍落在高亮列、表格不跳回最上方。<br>⚠⚠ **量具本身才是先前的阻礙**：Live Walker 工具列會**重排兩次**（載入物件後、AOBMaker 連上後），先前記下的按鈕座標會無聲失效。**每次點擊前重新從當下畫面讀座標。** |
 | 2 | ✅ **2026-08-22 通過**，而且缺的樣本是**做出來的、不是等來的**。DumperTest 全機沒有帶數字尾碼的 NameProperty（三種方法量過），所以用 CE 對 `DumperTestActor_0::NetDriverName` @ `0x1A0039C7A58` 寫入 `Number=2` 再還原：CE 讀到 `1D 04 00 00 02 00 00 00`，Live Walker 顯示 **`GameNetDriver_1`**（`Number-1` 是 UE 的正確慣例），Value Search 掃 `GameNetDriver_1` **剛好 1 筆**、同位址同 offset。⭐ **負控制有開火**：掃 `GameNetDriver` 的命中數從 **267 掉到 266**，那一列消失 —— 證明 Value Search 的 FName 比對**真的讀 Number**，不是只比 ComparisonIndex。 | 面板與 Value Search 顯示同一組 8 bytes、尾碼數字一致。<br>⚠ 物件／實例「名稱」被截斷是另一條未修的線，不要當成這項失敗。（本次確實又看到：Instances 面板寫 `DumperTestActor`，Live Walker 與 Value Search 寫 `DumperTestActor_0`。） |
 
-### 🟡 AE2 / AE3 —— Class/Struct 面板在快速切換選取下的同步（**步驟 1、2、6 通過;步驟 5 發現缺陷;步驟 3 半、步驟 4 前提做不出來**）
+### ✅ CLOSED — AE2 / AE3 —— Class/Struct 面板在快速切換選取下的同步（**步驟 1、2、6 通過;步驟 5 發現缺陷;步驟 3 半、步驟 4 前提做不出來**）
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Step 4 PASS `[AE23-STEP4-2026-11-18]` (this file), step 3 `[AE23-SPINNER-2026-08-25]`, step 5 `[TREERECLICK-2026-08-22]`.
 
 *優先度 **中** · 2026-08-22 於 DQ7R 實跑(`dist` AOT v1.0.0.3315／DLL 3315／UE427／149,370 objects)*
 
@@ -11430,7 +11500,9 @@ not discriminated** on this dialog. It needs a field with a >=10 reference count
 | 5 | ✅ **2026-08-23 通過（缺陷已修，build 3322）**。原本是 ❌ 失敗並開出 `[TREERECLICK-2026-08-22]`；修法是 handoff 先清掉樹狀選取，因此樹不再宣稱一個畫面上沒有的選取，而且再點同一節點變成真正的變更、會重新載入。實測：選 `Actor`(544) → `Walk Class` 推 `DOLLSoubiState`(168)、**`Actor` 高亮消失** → 再點 `Actor` → 高亮回來且面板重載 544。wire 佐證 `ui-pipe-0.log` id=90 `walk_class` 與 id=88 同位址（缺陷時這一筆完全不存在）。詳見 `[TREERECLICK-2026-08-22]` 一節。 |
 | 6 | ✅ **2026-08-22 通過,而且有線上證據**。選中節點後在樹狀 Filter 框連續打 `Def` → `ault`(兩段、中間停頓),樹縮成 `Filtered: 1 / 3`,**面板沒有被清空**(仍是 `DOLLPlayerController` 2224、欄位齊全)。⭐ 更強的證據在 `pipe-0.log`:打字期間**完全沒有新的 `walk_class`**,所以「不會重複重走 class」是量到的,不是看起來沒事。 | 不會重複重走 class，面板也不會被清空。 |
 
-### 🟡 G2 —— 版本掃描加速後結果仍正確（步驟 1 **2026-08-23 答出**，見 `[UE3-GALGUN-2026-08-23]`；步驟 2 的 UE5 分支仍無宿主）
+### ✅ CLOSED — G2 —— 版本掃描加速後結果仍正確（步驟 1 **2026-08-23 答出**，見 `[UE3-GALGUN-2026-08-23]`；步驟 2 的 UE5 分支仍無宿主）
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Step 1 `[UE3-GALGUN-2026-08-23]`; the UE5 branch of step 2 passed as `[G2-TIER1-UE5-2026-09-07]` (this file).
 
 *優先度 **中** · 原步驟 3、4 已於 2026-08-18 驗畢並刪除*
 
@@ -11500,7 +11572,7 @@ post 側三次都選 `0x7FF74B0BC264`,pre 側選過 `0x7FF74B0CAC34` 和 `0x7FF7
 |---|--------|------|
 | 1 | 手上若有 GObjects AOB 真的掃不到的 UE 遊戲,對它跑 `uv run python tools/verify/genau_rip_recovery_ab.py`(rig 對任何宿主都能跑)。 | 兩側 GObjects 逐 byte 相同。<br>⚠ **先確認它解出來的是真的**:比對 `Objects=` 和該遊戲實際物件數;數字離譜就跟 DumperTest 一樣是假陽性,那樣的相同或不同都不算數。 |
 
-### ⬜ AC13 / AC14 —— Pipe 傳輸計時、關閉時的 reader
+### ⬜ AC13 / AC14 —— Pipe 傳輸計時、關閉時的 reader（剩下的一件見 `[AC13-STEP4-2026-08-23]`）
 
 *優先度 **低***
 
@@ -11518,7 +11590,9 @@ post 側三次都選 `0x7FF74B0BC264`,pre 側選過 `0x7FF74B0CAC34` 和 `0x7FF7
 
 > 📦 **Archived 2026-11-20:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-11-20-build-3776.md](archive/verification-register-closed-2026-11-20-build-3776.md): `[U16-ENUM65-2026-08-22]`. Grep the tag; tags resolve across files.
 
-### ⛔ NO SAMPLE ON THIS MACHINE 2026-08-22 `[EXTRASCAN-NOSAMPLE-2026-08-22]` — B18 —— Extra Scan 跑到一半被取消要立刻收工（**Fern::Stop graceful 已完成，只剩這一步**）
+### ✅ CLOSED — NO SAMPLE ON THIS MACHINE 2026-08-22 `[EXTRASCAN-NOSAMPLE-2026-08-22]` — B18 —— Extra Scan 跑到一半被取消要立刻收工（**Fern::Stop graceful 已完成，只剩這一步**）
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* B18 closed by `[LIVEPASS-2026-11-20]` (this file).
 
 *優先度 **中** · 需要：**GObjects 無法用 AOB 一次解出**的遊戲，否則 Extra Scan 根本不會跑久*
 
@@ -11609,7 +11683,9 @@ failed for a tooling reason (`search_properties` rejects an empty `name`), not b
 so this is "not yet looked for properly", not "not there".
 
 
-#### 🟡 …and the LWC half's blocker is now MEASURED rather than assumed `[U3U17-LWC-BLOCKER-2026-08-23]`
+#### ✅ CLOSED — …and the LWC half's blocker is now MEASURED rather than assumed `[U3U17-LWC-BLOCKER-2026-08-23]`
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* The LWC half closed the next day: `[U3U17-LWC-2026-08-24]` (this file).
 
 Searched Elliot (UE504, LWC confirmed) for the one thing step 1 still needs: a **struct-valued
 `TMap`/`TSet` whose element carries an `FVector`, with at least one entry**. It is not there **at the
@@ -11681,7 +11757,9 @@ visible — that is what unblocked the save load here. Its keystrokes DO land wh
 cannot be verified visually, so use the pipe (world name, object count) as the feedback channel.
 
 
-### 🟡 U3 / U17 —— struct 預覽的 LWC 寬度與 GAS 樣本（GAS 半 **CLOSED 2026-08-23**；LWC 半只差容器樣本）—— 證據見 `[U3U17-GAS-2026-08-23]` 一節
+### ✅ CLOSED — U3 / U17 —— struct 預覽的 LWC 寬度與 GAS 樣本（GAS 半 **CLOSED 2026-08-23**；LWC 半只差容器樣本）—— 證據見 `[U3U17-GAS-2026-08-23]` 一節
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Both halves closed: `[U3U17-GAS-2026-08-23]` and `[U3U17-LWC-2026-08-24]` (this file).
 
 *build 3169 / 3171 · 優先度 **中** · 需要：一個 UE5 LWC（24-byte FVector）遊戲、一個使用 GAS 的遊戲*
 
@@ -11690,7 +11768,9 @@ cannot be verified visually, so use the pipe (world name, object count) as the f
 | 1 | 在 UE5 LWC（24-byte FVector）遊戲上展開一個 struct-valued 的 TMap/TSet 元素。 | 三個分量都出現，數量級正確。 |
 | 2 | 在使用 GAS 的遊戲上做同樣展開（CDO 走訪即可，主選單就夠）。 | 成員完整、寬度正確。 |
 
-### 🟡 G1 / X3 / U7 / AF2 — step 3 CLOSED 2026-08-23 `[AF2-CLASSCAP-2026-08-23]`; step 2 reproduced on a 2nd host; step 1 has no fixture on the shipped build
+### ✅ CLOSED — G1 / X3 / U7 / AF2 — step 3 CLOSED 2026-08-23 `[AF2-CLASSCAP-2026-08-23]`; step 2 reproduced on a 2nd host; step 1 has no fixture on the shipped build
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* The other steps closed later: step 1 `[G1-AMBER-2026-08-24]`, step 2 `[U7-CJKCUT-2026-08-24]` (this file).
 
 **Step 3 (AF2, the class-probe cap) — ✅ CLOSED, both halves, which is what the row insists on.**
 
@@ -11782,7 +11862,9 @@ The staged source was reverted **before** the test ran (the staged DLL was copie
 but dist is '3345'"*) -- the stale-build guard doing its job on a deliberately mismatched build.
 
 
-### 🟡 G1 / X3 / U7 / AF2 —— 三個要碰到特定遊戲才看得到的顯示（步驟 3 **CLOSED 2026-08-23**；步驟 2 第二個宿主複現同一半；步驟 1 出貨版無樣本）—— 見 `[AF2-CLASSCAP-2026-08-23]`
+### ✅ CLOSED — G1 / X3 / U7 / AF2 —— 三個要碰到特定遊戲才看得到的顯示（步驟 3 **CLOSED 2026-08-23**；步驟 2 第二個宿主複現同一半；步驟 1 出貨版無樣本）—— 見 `[AF2-CLASSCAP-2026-08-23]`
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* The same item as the section above it: `[G1-AMBER-2026-08-24]`, `[U7-CJKCUT-2026-08-24]`, `[AF2-CLASSCAP-2026-08-23]`.
 
 *build 3016-3031 · 優先度 **中** · 需要：三種樣本：offset 偵測只量到一部分的遊戲、含超過 50 bytes 非 ASCII StrProperty 的在地化遊戲、以及候選 class 超過 30 與少於 30 各一款的遊戲。*
 
@@ -11792,7 +11874,9 @@ but dist is '3345'"*) -- the stale-build guard doing its job on a deliberately m
 | 2 | 在在地化遊戲用 Property Search 找一個超過 50 bytes 的非 ASCII（CJK）StrProperty。 | 有結果列回來，preview 以「…」結尾（修正前是整個搜尋 0 列並報錯）。 |
 | 3 | Experimental → Detect Player Stats，先在候選 class 超過 30 的遊戲跑一次。 | 超過上限的列以琥珀色顯示「? not checked」（不是「· guess」），狀態列顯示「30 of N classes live-probed」。<br>⚠ 再到候選 class 少於 30 的遊戲跑一次，正確結果是完全沒有這個後綴——兩邊都做才算測完。 |
 
-### 🟡 AE10 —— 🌍 要能用（步驟 1／2／4 **CLOSED 2026-08-23**，步驟 3 前提不成立）—— 證據見 `[AE10-LOCATE-2026-08-23]` 一節（grep 該 tag）；原標題「AOB 掃不到 &GWorld 的遊戲上」
+### ✅ CLOSED — AE10 —— 🌍 要能用（步驟 1／2／4 **CLOSED 2026-08-23**，步驟 3 前提不成立）—— 證據見 `[AE10-LOCATE-2026-08-23]` 一節（grep 該 tag）；原標題「AOB 掃不到 &GWorld 的遊戲上」
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Steps 1, 2 and 4 closed by `[AE10-LOCATE-2026-08-23]` (archive/todo-closed-2026-09-03-build-3369.md); step 3's premise is recorded as impossible to meet.
 
 *build 2961 · 優先度 **中** · 需要：AOB 掃不到 &GWorld 的遊戲（Pointers 面板沒有 GWorld 位址，或以 proxy 模式執行，例如 TQ2），外加一款 GWorld 正常解析的遊戲做回歸。*
 
@@ -11958,7 +12042,9 @@ nothing else). ⚠ CE rewrites `Plugins64` on exit, so the removal must happen *
 doing it while CE runs would be undone.
 
 
-### ⚠ NEW 2026-08-24 `[INJECTOWNER-2026-08-24]` (MED) — `inject.py` still uses the pre-fix rule B29 removed from the DLL
+### ✅ CLOSED — NEW 2026-08-24 `[INJECTOWNER-2026-08-24]` (MED) — `inject.py` still uses the pre-fix rule B29 removed from the DLL
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* fixed in commit 53e8b8fc; already_ours() in tools/verify/inject.py tests ownership by ProductName.
 
 Found while staging `[B29-NONASCII-FIXTURE-2026-08-24]`: injecting into a game that has a
 third-party ReShade `dxgi.dll` is **refused outright**.
@@ -12072,7 +12158,9 @@ the same day** — three separate rigs carried it for months after the product s
 | 2 | 確認同一份 log 中的 preset 行內容。 | 讀到 preset UE5-Extended，不是 relaxed B。 |
 | 3 | 回歸檢查：對其他原本就能解析成功的測試遊戲各注入一次，grep log 中的 Could not detect layout, using default。 | 完全沒有這一行；原本能解出的 layout 仍照舊解出。 |
 
-### ⬜ G12（heuristic 分支）—— 走 fallback 時 offset 仍正確
+### ✅ CLOSED — G12（heuristic 分支）—— 走 fallback 時 offset 仍正確
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Closed by staging: `[G12S2-STAGE-2026-08-23]` (this file).
 
 *build 3119 · 優先度 **低** · 需要：offset 驗證走 heuristic fallback 的遊戲：scan-0.log / offsets-0.log 出現 Cannot find Guid or Vector struct（Solarpunk 是紀錄中的案例，但後續 build 可能改走 Guid）。*
 
@@ -12081,7 +12169,9 @@ the same day** — three separate rigs carried it for months after the product s
 | 1 | 注入候選遊戲後 grep scan-0.log / offsets-0.log 的 Cannot find Guid or Vector struct 與 ValidateAndFixOffsets: Using struct。 | 確認走的是 heuristic fallback，而非 Using struct 'Guid'。<br>⚠ 走到 Guid 分支就等於沒測到，要把實際分支記下來。 |
 | 2 | 在該遊戲上用 Live Walker 檢查 enum 名稱與 TArray inner type。 | 兩者皆正確，不再偏移 8 bytes。 |
 
-### ⛔ NO SAMPLE ON THIS MACHINE 2026-08-22 `[EXTRASCAN-NOSAMPLE-2026-08-22]` — V10 —— Extra Scan 找到的結果不會被它自己觸發的 refresh 擦掉
+### ✅ CLOSED — NO SAMPLE ON THIS MACHINE 2026-08-22 `[EXTRASCAN-NOSAMPLE-2026-08-22]` — V10 —— Extra Scan 找到的結果不會被它自己觸發的 refresh 擦掉
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* V10 closed by `[LIVEPASS-2026-11-20]` (this file).
 
 *優先度 **中** · **需要**：一款第一次掃描後 GObjects 或 GWorld **仍未解出**的遊戲。都解得出來就是無樣本可測。*
 

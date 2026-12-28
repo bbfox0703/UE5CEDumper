@@ -1,11 +1,11 @@
 # Todo
 
-Open work only. **Read this when deciding what to do next.**
+The detail of the open work. **To see what is open, read [open-items.md](open-items.md)**: one line per item, with the key to
+grep for here.
 
 > 🤝 **How to work here: [handover.md](handover.md)** — the runbook (procedures only).
 >
-> ▶ **Current programme:** none; the maintainer picks each item. Open work is `[OPEN-CENSUS-2026-10-28]`, the first
-> section below. Waiting for the maintainer: `VND10-A3` of `[VENDOR-AUDIT10-2026-11-19]`, and
+> ▶ **Current programme:** none; the maintainer picks each item from [open-items.md](open-items.md). Waiting for the maintainer: `VND10-A3` of `[VENDOR-AUDIT10-2026-11-19]`, and
 > `[I18N-READINESS-2026-11-04]` (its P2 comes before any option list moves). Parked: `[CE-WEAKPTR-SYMBOL-LUA]`, the last
 > part of `[HANDLE-HOP-2026-12-12]` (a resolve through the DLL's mailbox was rejected: it makes a DLL-free table depend
 > on the DLL). On hold: `[AOBM-CEXML-PUSH]` and `[AOBM-CT-PUSH]`. The programmes before this are in
@@ -17,7 +17,7 @@ Open work only. **Read this when deciding what to do next.**
 > `grep` its tag across all of `docs/`; when you close a step, edit its heading in the same commit
 > ([working-lessons.md](working-lessons.md) §1.ab).
 >
-> **Live checks:** [verification-register.md](verification-register.md) holds **14 open batches** needing a running game.
+> **Live checks:** [verification-register.md](verification-register.md) holds **9 open batches** needing a running game.
 > The number is derived, never hand-adjusted (`tools/check_derived_counts.py` prints the command). Offer them whenever
 > the maintainer has a game up.
 >
@@ -42,7 +42,11 @@ Open work only. **Read this when deciding what to do next.**
 
 -----
 
-## 📋 Open-work census 2026-10-28 (build 3661) `[OPEN-CENSUS-2026-10-28]` — every open item in one place, so nobody re-scans
+## 📋 Open-work census 2026-10-28 (build 3661) `[OPEN-CENSUS-2026-10-28]` — the detail of its items; the index is open-items.md
+
+> ▶ **The one list of open work is [open-items.md](open-items.md)** (2026-12-29): one line per item of this whole file
+> and of the verification register. This section keeps the detail of the items it holds. A commit that opens, closes or
+> re-scopes an item edits its line there, and its row here when it has one.
 
 > **Why this section exists.** The maintainer asked (2026-10-28) what is still unfixed besides the four AOBMaker rows,
 > and asked that the answer be **written down so the next session does not send agents to re-scan** this file.
@@ -119,7 +123,7 @@ Open work only. **Read this when deciding what to do next.**
 | ✅ `[LAND-HANDOFF-GAPS-2026-12-22]` | MED (found by Land.cpp's first C++ test and its critics) | **✅ Fixed 2026-12-22, build 3813.** One copy of the dumper taking over from another: (1) a hand-off whose thread could not start, or that the earlier copy refused, was recorded as taken over and never asked again, and the pass went on to the mailbox of a copy that one may serve; (2) a hand-off that crashed left a mailbox saying READY with nobody polling it; (3) three copies, the first a build without the yield: taken over while that one shut down, its mailbox said IDLE and the last copy left it; (4) a copy unticked during its scan or its take-over pass still took a serving copy over, started its pipe and said READY with no mailbox poller; (5) a copy started again beside a later one polled a mailbox that one serves. Three review findings on the first version of these fixes were regressions of it (a re-tick lost while a cut-short scan unwinds; a mailbox dropped for good; the wait of a script polling that start) and are fixed too. Live: register row of the same tag. **Left as it is:** an earlier build's mailbox served by a later copy is not picked up by a middle copy that still runs when the later one is unticked; starting the middle copy again picks it up. | `Land.cpp`, `Mimic.cpp`, `Frieren.cpp`, `Routine.h` (`OneStart`); land_handoff_test, mimic_mailbox_test LIFECYCLE, dll_helpers_test |
 | 🆕 `[CEXML-DISCRETE-PORT-2026-12-13]` | unrated (ideas) | discrete-public's Copy CE XML / Copy CE Field work of 2026-12-13 (its builds 1601-1613), weighed for this tool. ✅ 1. A character XML 1.0 forbids in game text reaches a table as `\uXXXX`: build 3798, `[CE-XML-FORBIDDEN-CHARS]`. ✅ 2. **Count records** (build 3800, `[CEXML-COUNT-RECORDS]`): a TArray's `Num` (+0x8), a TMap's / TSet's `Num` of its element array (+0x8) and `NumFreeIndices` (+0x34, the offsets `Macht.h` reads the header at; the live count is the difference, which CE cannot compute, so both). The maintainer, 2026-12-13: label them in the Description as not to be edited ("Num (read only - do not edit)" or the like) -- a `Num` written past `Max` crashes the game -- rather than build a read-only mechanism. Beside the fabricated slots, they tell the user which rows are live. ✅ 3. **Find entry** (build 3801, `[CEXML-FIND-ENTRY]`): with the Options switch on (off by default), Copy CE XML / Copy CE Field put an AA record first in each array, map, set and DataTable group. Ticked, it asks for text, selects the first record after it in its group whose name or value holds it (any case; a drop-down item's name counts, a leading `[N]` index label does not), ticks and opens the groups on the way, and unticks itself; it finds its group through `memrec.Parent`. A flat list of numbers, strings or enums with at most the skip count of rows (8 by default, padded rows counted) gets none. The maintainer tested discrete's by hand on 2026-12-13 and it works; its Lua pasted onto a node that had none worked there too. Ours runs on `lua53ce` against a model of the address list, a copy pasted into another group included. The maintainer ticked it in a live CE table on 2026-12-18: build 3801 found the record but lost the selection to CE's own click handling; build 3802 (selection from a timer) tested OK. ✅ 4. **Pad by the live count** (build 3804, `[CEXML-PAD-ROWS]`): an Options switch (off by default) pads each container Copy CE Field copies to twice the smallest power of two that holds its items, at most 512, instead of to the slider's one count; and both ways now pad TMap / TSet too, every free slot below the row count included, because `TSparseArray`'s Add takes the free list first. Not checked in a live CE table yet. Noticed, not fixed, `[CEXML-SET-OBJECT-FLAT]` (LOW, read from source): a `TSet` of object pointers never opens its items in the export although the resolver walks them, because the set emitter writes every element type it has a CE type for as a flat leaf. ✅ 5. **Collapse a pointer to an object of up to N simple fields** (`[CEXML-COLLAPSE-FIELDS]`): the existing "Collapse single-leaf pointers" switch takes a count, 1 to 8 (discrete starts at 2; ours at 1, which still collapses only a pointer to a single shown value; build 3805). Fields the export hides are not counted, an enum row keeps its names, and past 1 an array item's rows take the Record Colors. Checked in Cheat Engine 7.7 on 2026-12-22 (register). ✅ `[CEXML-FLATTEN-ENUM-NAMES]` (build 3806): a flattened struct's enum has its drop-down list, as in its folder. Not ported, already here or Unity-only: one String record per string, map entries named `[i] Key`, the colour Reset, the 4096 cap, the copy status line, gchandle v2, the instance class check, the array header's `max_length`. | discrete-public `20f3caf`..`6bd64d0` |
 | ✅ `[CEXML-DROPDOWN-SELF-LINK]` | LOW (found 2026-12-22) | ✅ Build 3806. Cheat Engine finds a `DropDownListLink`'s target by Description, letter case ignored, and the last record of a name answers (`TAddresslist.rebuildDescriptionCache` over a `TStringHashList` made with `Create(false)`). The enum of a container's second item (`State`) therefore linked to itself and showed a number, and any later record of a list's name took the links to it. A record that would repeat a list owner's name is now written with a `.001`, wherever it is; a list is never kept under a type name Cheat Engine leaves out of that lookup (`Short`, `Float`); and the Find entry does not search the added number. Seen in Cheat Engine 7.7 before and after: register row of the same tag. Outside this: at Drill Depth 0 a struct array's items carry no enum entries and show numbers; two exports pasted into one table can still repeat each other's names. | `RowDescription`, the four record writers |
-| 🆕 `[CACHEWIPE-DLL-2026-08-19]` | LOW | The DLL still replaces a corrupt hint-cache document with an empty one: `UpdateCacheRecord` in `Flamme.cpp` parses with `allow_exceptions=false`, and a document that is not an object becomes `json::object()` and is published, so every other game's record is lost. The UI half was fixed in build 3262; this half was recorded only in the verification register. | verification-register.md `[CACHEWIPE-DLL-2026-08-19]` |
+| 🆕 `[CACHEWIPE-DLL-2026-08-19]` | LOW | ✅ **FIXED 2026-12-23** `4a723481`: a document that does not read is moved aside (`SetCorruptCacheAside`), and the HINTCACHE tests pin it. As found: the DLL still replaces a corrupt hint-cache document with an empty one: `UpdateCacheRecord` in `Flamme.cpp` parses with `allow_exceptions=false`, and a document that is not an object becomes `json::object()` and is published, so every other game's record is lost. The UI half was fixed in build 3262; this half was recorded only in the verification register. | verification-register.md `[CACHEWIPE-DLL-2026-08-19]` |
 | 🆕 `[RESCAN-SPARSE-TABLE-2026-11-24]` | ✅ **FIXED 2026-11-24** (test fixture) · ✅ **its lead, a product bug, FIXED 2026-11-24** (`f84c35a7`, build 3780, approved by the maintainer) | `[CEPTR-FAIL-ONCE-2026-11-23]`'s whole chunk did not close RESCAN's setup check "...and its head names objects only here and there": it failed once in ten runs of the 2026-11-23 `dll_core_test` ("0 of 28"). **Measured:** 6 of 50 runs of that exe failed it (0 of 4086, 0 of 1673, 0 of 18, 1 of 1635, 0 of 4074, 0 of 4062), the only check that failed. **Cause, measured:** the sparse structure's chunk table was a six-slot, 48-byte heap block. On that head Aura's +0x00 item pass is weak (past slot 0 every slot holds an object with no class, which reads as bad) and its +0x08 pass finds no object in the chunk, so the last phase of `DetectStrideForCurrentObjOffset` probes the chunk table itself as a flat item array, up to ~28 KB of it: the heap past the block. Three heap pointers there with a two-level class chain were taken as a flat array that named nothing (`Lineal::StrideQualityOk` passes `named == 0`), and the scorer read that heap as items. A new setup check, "...read through its chunk table, not the table read as an item array", whose detail names the layout, failed in 4 of 30 runs (`detected, item 16/24/32/40 at +0x08, flat`): every run the names check failed, and one where the heap happened to resolve enough names. **Fixed:** the table is `OBJECTS_PER_CHUNK` slots, zeros past the six chunk pointers. 0 of 50 runs failed (`dll_core_test` 2025 checks), and the ASan run with its negative control is clean. **The lead, decided 2026-11-24: a product bug, not intended.** With FNamePool up, `DetectItemSize` takes a +0x08 pass that resolved no name outright (`threshold` 3 on the count, `Lineal::StrideQualityOk(0, bad)` true) although the +0x00 pass resolved names. That verdict on objects counted without names is there for a pool whose names do not resolve: both its comments say so, and the flat route for a pool that does resolve, P0-flat, demands two names. Working-lessons §6 settles nothing about it. Once a pass has resolved names, a pass of objects that name nothing is not the item array. It takes a chunk-0 head that the +0x00 pass refuses and that holds no object at +0x08 in 200 probes and 100 deep ones. A real game's master array is densely named at its head and is taken at +0x00 first. The arrays Aura is pointed at while choosing are not (Extra Scan's candidates in `Genau::ChooseGObjectsCandidate`, UE5_Init's heap-fallback candidates), and neither is any array whose first chunk is sparse. There, whatever heap follows the chunk table decides the layout, and `GetByIndex` reads it. **Red test** `62c4f73b`, `dll_core_test` NAMELESSFLAT, owned memory only: three named items among classless ones at +0x00, none at +0x08, three nameless objects past a one-chunk table. Red in 9 of 9 runs, both ⭐ checks `detected, item 16 at +0x08, flat`. Its control (no pass names, so the nameless flat read stays the item array) is green. **Gate** (`f84c35a7`; it changes detection for every game, so it waited for the maintainer, who approved it 2026-11-24): `DetectItemSize` does not take a pass with no resolved name outright once a pass has resolved one. It logs the refusal, and the weak fallback keeps the pass that named (here tentative, at +0x00). With the gate all nine C++ self-tests are green (`dll_core_test` 2030 checks, `dll_helpers_test` 4456, the other seven unchanged). An instrumented run shows it fires in no existing check of `dll_core_test`, `dll_helpers_test` or the three `ue5_testcore` tests, only in NAMELESSFLAT, so no existing check moves. It also closes the original flake: with the gate, and RESCAN's sparse structure put back on its old six-slot heap table for the experiment only, 40 of 40 runs passed. In 5 of them the heap past the table gave nameless +0x08 flat passes of 3 to 142 objects, six per run, and the gate refused every one (without the gate that table failed 6 of 50). **What the gate does not cover:** a +0x00 pass that names nothing is still taken before the +0x08 pass runs (a UE 5.7+ item behind a sparse head), and a flat read whose heap pointers resolve names passes as named. Its live checks are `docs/verification-register.md`'s row for this tag. | this row |
 | 🆕 `[CEXML-HANDLE-HOP]` | MED (a wrong CE chain; reported by the maintainer on PUKEY GODDESS SHOT TRICK, 2026-12-11) · ✅ **FIXED 2026-12-11** (red `e3fad473` DLL, `2526dbd2` UI; green: `c87a03d5` and the commit that marks this row; ships in the next build). Review follow-up the same day: a manual drill through a set `TOptional<TWeakObjectPtr>` (its row says only `OptionalProperty`) is marked by the walker (`ptr_via_handle`), and the weak-array and deep struct-element edges are pinned (both mutations caught). Not yet seen on the game: re-run Locate on the bartender and Copy CE XML. | Locate in GWorld followed a delegate binding (`OnUpdatedAlcohol`, a multicast delegate's invocation list) and Copy CE XML turned that hop into an ordinary pointer offset: `0xD0` is an `FWeakObjectPtr` (object index + serial), not an address, so CE showed `??`. The same hole exists for every handle the dumper resolves: weak / soft / lazy pointers and delegate bindings, as fields, array elements or inside a struct element, on a Locate path or a manual drill. Short-term fix (this row): the DLL marks each such edge (`via_handle`), the UI marks the crumb, and every CE export re-roots at the object the handle points to, with a warning, the way an offset-less GWorld actor hop already does. The AA script refuses the GWorld walk through it. | `Aura::EnumerateOutgoingObjectPtrs`, `GraphPathJson.h`; `LiveWalkerViewModel.PathStepToBreadcrumbs`, `CeXmlExportService.AnchorAtLastUnchainableHop` |
 | 🆕 `[FINDINST-FNAME-NUMBER]` | LOW, measured live | 🟡 FIXED 2026-12-12, first DLL with it build 3791 (find_instances: red `e8c2b272`, green `783088d4`; the other walks and lookups: red `71d7e144`, green `e19ff932`; `dll_core_test`); not yet seen on the game. Found on PUKEY GODDESS SHOT TRICK (build 3789): `find_instances class_name=BCS_PlayerProgressSubsystem` named its row `BCS_PlayerProgressSubsystem` where Live Walker and `find_objects_with_outer` name the same object `BCS_PlayerProgressSubsystem_2147482475`: `Aura::FindInstancesByClass` decoded the ComparisonIndex alone and dropped the FName number. Now each row's name carries the number, read at the measured `DynOff::FNAME_NUMBER`, and the `name_filter` gate sees that numbered name (a name copied from the walker finds its object; a filter without the number still matches, as before). The `Default__` template test reads a prefix, so a numbered class default object is still skipped. No C# caller compares the name for equality (Instance Finder's keyword box, the DataTable picker, the instance picker, the MCP tool, the legacy live-instance fallback's `Default__` prefix test). The same ComparisonIndex-only decode was swept out of the rest of `Aura.cpp` wherever an object's name is shown or matched: `search_objects` (rows and terms), `FindInstancesDerivedFrom` (rows; `Default__` still a prefix test), `find_by_address`, Find Refs and both container searches (the owner, through one helper), the live-instance pick's log lines, and `find_object`: `FindByName` takes the object whose numbered name is the query and falls back to the first whose name without its number is, so a bare name typed by hand or kept in a script still resolves; `FindByFullName`'s leaf gate compares the numbered leaf, so a path to a numbered object, which never resolved, now does. Left as they are, deliberately: class names (a UClass's FName carries no number), the name-validity probes (they test that a name decodes, not what it is) and delegate function names. **To close:** on PUKEY, Instance Finder for `BCS_PlayerProgressSubsystem` shows `_2147482475`, and `find_object` with that name returns the subsystem. | `Aura.cpp` (FindInstancesByClass, SearchByName, FindInstancesDerivedFrom, FindByName, FindByFullName, FillLookupResult, ReadOwnerNames), `dll_core_test` |
@@ -154,10 +158,10 @@ Open work only. **Read this when deciding what to do next.**
   a full buffer; budgets on a busier game), LIVEFUNCS-STEP3 (a frame-time hitch trace; the rig's mutations on a real DLL).
 - Teleport: TPREL-ZEROPOSE / FP2 (a relative teleport whose
   landing cannot be re-read says "landing unknown"; hard to stage).
-- `verification-register.md` batches: L1 A9 (deep group-scan budget); L2 AB12
-  (more than 1,024 modules) and AB13 (a non-ASCII CE plugin path); L8 Z8 (probably exercised by L60, never recorded);
-  the b719 freeze on respawning NPCs; FreezeOutcome step 4; ~~Locate in GWorld's drill to HP through level-list
-  recovery~~ (closed 2026-11-20 `[LIVEPASS-2026-11-20]`); the dinput8 proxy in a game.
+- `verification-register.md` batches: ~~L1 A9~~ (closed 2026-11-17 `[A9-BUDGET-2026-11-17]`); L2 AB12
+  (more than 1,024 modules); ~~L8 Z8~~ (closed 2026-11-18 `[Z8-PICKER-2026-11-18]`);
+  the b719 freeze on respawning NPCs; ~~FreezeOutcome step 4~~ (closed 2026-08-24 `[AA12-STEP4-TYPO-2026-08-24]`); ~~Locate in GWorld's drill to HP through level-list
+  recovery~~ (closed 2026-11-20 `[LIVEPASS-2026-11-20]`); ~~the dinput8 proxy in a game~~ (closed 2026-11-18 `[AD18-DINPUT8-2026-11-18]`).
 - Never registered at all: audit #3's 10 UI fixes and about 25 audit #4 fixes rest on unit tests alone.
 - `[VENDOR-AUDIT9-2026-11-05]` (build 3687): `[VND9-01]` a REAL soft reference to an actor on UE 5.6+ reads
   `…:PersistentLevel.<actor>` (the width is measured live on 5.6 / 5.8, the display only through a synthetic
@@ -4687,7 +4691,7 @@ test pins them. Each names its own evidence; the live check that raised it is in
 | `[INV-TOOLTIP-CLIPBOARD]` | LOW | ✅ **FIXED 2026-10-27** (red `9d7b3c15` / green `98975f21`): the tooltip says the button needs AOBMaker and is greyed out without it; `AobMakerWordingTests` pins it and the IsEnabled binding together. Live check owed. **Decided 2026-10-27 (the maintainer): (b), correct the tooltip text only; the button stays AOBMaker-only.** Live Walker's **INV** tooltip promises *"push it to CE (or clipboard if AOBMaker is off)"*, but the button is `IsEnabled` only while `IsAobMakerAvailable`, so with AOBMaker offline it is greyed out and the clipboard route cannot be reached from it — observed greyed for the whole first half of L10. Either enable the fallback or correct the string | `en.axaml:1445`, `LiveWalkerPanel.axaml:951` [L10] |
 | `[CSX-STRCHILD-BYTESIZE]` | ✅ **FIXED 2026-09-16** (the window is the export's String Len, the same option the CE XML path has always used; red 3 → green, UI 5300/5300) — LOW | Every CSX string child is emitted with the literal `Bytesize="18"` (`CsxExportService.cs:411`), i.e. 9 wide characters, whatever the string's real length — so CE's Structure Dissect shows only the first 9 characters of a longer FString. Measured on `Arr_Str`, whose elements are 12, 15 and 22 characters. Related but separate: an element label longer than 20 characters is dropped entirely (`:838`), so `[2]` exports with no text at all | `CsxExportService.cs:411`, `:838` [L29 session] |
 | `[PIVOT-ARRAY-LOADID]` | LOW | ✅ **FIXED 2026-10-27** (red `d672f214` / green `01751bd1`): the Snapshot Array field load takes its own load id. Live check owed. **Raised by L59's run, 2026-09-23 (code-read, not measured).** `[W1-PIVOT-LOADCTS]` (`8037bc94`) split the class-list and field-list CancellationTokenSources, so a scalar field load no longer cancels an in-flight class load. In **Snapshot Array** source, though, a class click runs `LoadArrayFieldsAsync`, and its first line is `int id = ++_classLoadId;` (`ClassPivotViewModel.cs:966`). That is the same counter `LoadClassesAsync` takes at `:680` and checks before applying its list at `:714` (`if (id != _classLoadId) return;`). So switching the snapshot and clicking a class in the still-visible old list discards the NEW snapshot's class list, and the old list stays. That is the `[W1-PIVOT-LOADCTS]` symptom by a different counter, and the fix's scalar-only unit test does not cover it. L59's live step 4 ran in Array source and could not show it: B's snapshots share one class set, and `class_counts` is prebuilt, so the window is milliseconds. **Safe fix:** give the array-field load its own id (as the scalar field load has `_fieldLoadId`), so a class click never supersedes the class-list load. Red test: in Array source, start a class-list load for snapshot B, fire `LoadArrayFieldsAsync` for a class before it completes, and B's list must still be applied. | `ui/UE5DumpUI/ViewModels/ClassPivotViewModel.cs` `LoadArrayFieldsAsync` (:966), `LoadClassesAsync` (:680, :714) |
-| `[PARTIAL-CAP-COMPLETE]` | LOW | **Raised by L66's run, 2026-09-23 (status measured on `025dc031^`, whose loop is byte-identical; the persisted half is code-read).** The size cap is checked only after a NON-EMPTY chunk (`SnapshotViewModel.cs:926` skips empty ones before `:943-950`). When every capturable object sits in the LAST chunk (Game objects only ON: DumperTest's 717 objects are indices 19,510-24,515 of 24,516), the cap first trips after the final chunk, when the producer has already scanned everything. Nothing checks `_capOffset < total`: `partialReason` (`:978-981`) and `wasCapped` (`:990`) key on `capReached` alone. So a COMPLETE capture reports `stopped at 1.3 GB cap (partial: first 24,516 of 24,516 objects)` (measured, L66 red, id 11: its counts equal the uncapped ids 2 and 10), and at HEAD it would also persist `partial_reason='cap'` and show `(partial: stopped at the size cap)` on a complete snapshot: a false marker. **Safe fix:** treat the stop as partial only when the producer had not reached the end (`_capOffset < total`) when the cap tripped; otherwise finalise with no reason and no cap note. Red test: a capture whose only non-empty chunk is the last one, with the DB already over `Max size`, persists `partial_reason=''`. | `ui/UE5DumpUI/ViewModels/SnapshotViewModel.cs` (:926, :943-950, :978-981, :990) |
+| `[PARTIAL-CAP-COMPLETE]` | LOW | ✅ **FIXED** `07a4b8ac` as `[R7-D-06]`: a capture that fetched every chunk is complete, whatever the size poll said. **Raised by L66's run, 2026-09-23 (status measured on `025dc031^`, whose loop is byte-identical; the persisted half is code-read).** The size cap is checked only after a NON-EMPTY chunk (`SnapshotViewModel.cs:926` skips empty ones before `:943-950`). When every capturable object sits in the LAST chunk (Game objects only ON: DumperTest's 717 objects are indices 19,510-24,515 of 24,516), the cap first trips after the final chunk, when the producer has already scanned everything. Nothing checks `_capOffset < total`: `partialReason` (`:978-981`) and `wasCapped` (`:990`) key on `capReached` alone. So a COMPLETE capture reports `stopped at 1.3 GB cap (partial: first 24,516 of 24,516 objects)` (measured, L66 red, id 11: its counts equal the uncapped ids 2 and 10), and at HEAD it would also persist `partial_reason='cap'` and show `(partial: stopped at the size cap)` on a complete snapshot: a false marker. **Safe fix:** treat the stop as partial only when the producer had not reached the end (`_capOffset < total`) when the cap tripped; otherwise finalise with no reason and no cap note. Red test: a capture whose only non-empty chunk is the last one, with the DB already over `Max size`, persists `partial_reason=''`. | `ui/UE5DumpUI/ViewModels/SnapshotViewModel.cs` (:926, :943-950, :978-981, :990) |
 | `[CABI-EXECCODEEX-RC-COMMENT]` | LOW | **Raised by L78's run, 2026-09-23 (measured).** `Frieren.h:189-190` says "executeCodeEx cannot retrieve these return values — CE Lua integration goes through the Mimic mailbox". L78 read them: `executeCodeEx(0, 10000, UE5_TeleportGetLast, …)` returned `4294967290` = `0xFFFFFFFA` = -6 (`TP_ERR_EMPTY_MARKER`), and the pose getters returned 0. CE's x64 stub stores RAX (`mov [result],rax`, `LuaHandler.pas:11804`, pushed at `:11867` in the local CE clone), so the int32 rc arrives in the low 32 bits. The upper half is not ABI-defined for an int32 return, so a caller must sign-extend the low 32 bits. **Safe fix:** reword the note: CE's `executeCodeEx` returns RAX; take the low 32 bits and sign-extend them; the mailbox is still the route when remote threads are blocked. Comment-only, no test. | `dll/src/Frieren.h` (:189-190) |
 | `[QUERYPTR-LOG-ABSENT-LABEL]` | LOW | ✅ **FIXED 2026-10-27** (red `67467464` / green `93e7ca53`): the log names the branch taken: already pushed / refused / absent. Live check owed. **Raised by L80's run, 2026-09-23 (measured).** A second **Get GWorld** click in one session takes the already-pushed branch: `available = !alreadyPushed && …` (`TeleportViewModel.cs:2040`) is false, so the record is copied to the clipboard, and the status line correctly says it "was already pushed to Cheat Engine this session". But the shared log line at `:2067` prints `Teleport query-ptr -> clipboard XML (AOBMaker {(available ? "refused" : "absent")})`, so it logs `(AOBMaker absent)` while AOBMaker is connected. Measured in both L80 arms (`ui-view-20260923-152434.log` 15:24:34.076 and the red UI's 15:30:12.467), with the toolbar reading `AOBMaker Connected`. A log reader chasing a failed push is sent after a disconnect that did not happen. **Safe fix:** log the branch that was taken: `already pushed`, `refused`, or `absent`. Log text only; a VM test can pin the three strings. | `ui/UE5DumpUI/ViewModels/TeleportViewModel.cs` (:2040, :2067) |
 | `[METHODE-STALE-LOGPATH]` | LOW | ✅ **FIXED 2026-10-27** (red `1beb2d96` / green `ed960442`): one `METHODE_LOG_DETAILS` literal names init-0.log under `%LOCALAPPDATA%\UE5CEDumper\Logs\` in Cheat Engine's folder and the game's. Live check owed. **Raised by L53's run, 2026-09-23 (measured).** Every CE-plugin injection dialog in `Methode.cpp` ends `Details: Logs\UE5Dumper-*.log` (`:433`, `:442`), a layout that no longer exists: logs are per process, `Logs\<process>\<category>-0.log` (`Sein.cpp:582-600`). L53 read the string on both the new two-possibility dialog and the pre-fix one; the lines it points at were in `Logs\cheatengine-x86_64\init-0.log` (the CE process, where the `CEPlugin:` lines go) and `Logs\DumperTest-Win64-Shipping\init-0.log` (the game). **Safe fix:** name the two real places, `%LOCALAPPDATA%\UE5CEDumper\Logs\<CE process>\init-0.log` and `…\Logs\<game process>\init-0.log`, in one shared constant. The Methode.cpp source pin can assert the new text. | `dll/src/Methode.cpp` (:433, :442) |
@@ -5397,7 +5401,7 @@ baseline **is** #3's endpoint `af2ce50`, and #5's predicate is *authored before 
    above), `Grausam.cpp` first — the lowest-coverage code in the repo.
 3. **⬜ Give the 10 UI-side fixes register rows**, `H1` first with a real acceptance test.
 
-### ⚠ Two stale register rows found on the way (fix when next editing the register)
+### ✅ Two stale register rows found on the way (both corrected; the long-tail bullet on 2026-12-29)
 
 `docs/verification-register.md:10451` still marks **Solide `L3`/`L4` ⬜**, and `:9894`'s long-tail
 heading still names them unproven — both superseded by `[SOLIDE-L3L4-2026-08-23]`
@@ -5483,7 +5487,9 @@ hand-grep in unvisited regions.
   `CeLuaHygiene` = 10,308 lines with **101 `showMessage(`/`print(` sites**, plus `scripts/*.lua` 2,762
   lines and `UE5CEDumper.CT` 929 lines.
 
-### ⬜ Round 2 — ranked by the critic, and the ranking follows the 0/154 measurement
+### ✅ CLOSED — Round 2 — ranked by the critic, and the ranking follows the 0/154 measurement
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Round 2 was run and has its own results section below; round 3 followed it.
 
 1. **CE Lua emission layer + the C# status surface.** Highest value *and* cheapest to adjudicate: a
    hit is a **CLAUDE.md rule violation with a named test file** (`CeMailboxBailoutTests` /
@@ -5499,7 +5505,9 @@ hand-grep in unvisited regions.
    the same question unanswered.
 3. **The 30-item unverified tail LAST** — but promote the two family duplicates named above now.
 
-### ⬜ Proposed gate #17 — `tools/check_effect_result.py` (design only, not built)
+### ✅ CLOSED — Proposed gate #17 — `tools/check_effect_result.py` (design only, not built)
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* The design is refuted further down and gate #17 is declined in the census's Table D; three narrower gates were built instead.
 
 A blanket "bool results must be consumed" rule is **noise**: 209 of 256 C++ bool discards are
 read/query calls (`ReadSafe` 165 alone) and it would open with ~209 waivers. What is maintainable:
@@ -5616,7 +5624,9 @@ a hand-counted writer list is what failed; counting them mechanically is the fix
    is in the declaration. Population 104, ≥24 within reach of a claim.
 3. **17c** — the `Fern.cpp` outcome-field cut, if the first two prove maintainable.
 
-### ⬜ ROUND 3 — finish two ENUMERATED families, 59 sites. Not another sweep.
+### ✅ CLOSED — ROUND 3 — finish two ENUMERATED families, 59 sites. Not another sweep.
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Round 3 was done; its results section follows.
 
 Both first members were **3-for-3**, and both lists already exist:
 
@@ -5774,7 +5784,9 @@ Every one was green before the control said otherwise. See [working-lessons.md](
 
 > 📦 **Archived 2026-10-28:** 1 closed unit(s) moved byte-identical to [archive/todo-closed-2026-10-28-build-3661.md](archive/todo-closed-2026-10-28-build-3661.md): (no own tag) blind-spot sweep round 3: D1-D5 + CE Lua fixes, gates 17a/17b. Grep the tag; tags resolve across files.
 
-### ⬜ FILED, not forgotten — the Fly report publishes the WISH, not the FACT
+### ✅ CLOSED — FILED, not forgotten — the Fly report publishes the WISH, not the FACT
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Fixed as `[FLY-REPORTS-WISH]` (archive/todo-closed-2026-12-29-build-3831.md); fly_get_state now publishes the pawn's own collision flag, checked by tools/verify/census_pass2_pipe_checks.py.
 
 Found by D1's checker alongside the defect, and deliberately **not** folded into the fix
 because it is a pipe-contract + UI change rather than a correctness one:
@@ -5834,7 +5846,9 @@ zeros a dead engine reports.
 
 > 📦 **Archived 2026-10-28:** 2 closed unit(s) moved byte-identical to [archive/todo-closed-2026-10-28-build-3661.md](archive/todo-closed-2026-10-28-build-3661.md): D5-LAZYGUID-2026-09-08, D3-DELEGATEARR-2026-09-08. Grep the tag; tags resolve across files.
 
-### 🟡 D4 — the fix FIRES, and immediately surfaced a real defect underneath it
+### ✅ CLOSED — D4 — the fix FIRES, and immediately surfaced a real defect underneath it
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* The defect underneath was fixed as `[D4B-DELEGATEPAD-2026-09-09]`, archived 2026-12-29 as closed.
 
 `OnActorHit` (now bound) reads **`(sparse, bound — invocation list unreadable)`**. That is the
 new string, replacing what would have been `(0 bindings, sparse)` — so the repair does what it
@@ -5973,7 +5987,9 @@ suspicion is not a hypothesis, it is on file:
 …plus **B14+R5 needing three attempts**, whose lesson the audit wrote down itself: *a fix verified
 against the LIST it was written from is not verified.*
 
-### 🟡 3. The UI↔DLL wire — the loud axis is CLEAN, the silent axes are UNMEASURED
+### ✅ CLOSED — 3. The UI↔DLL wire — the loud axis is CLEAN, the silent axes are UNMEASURED
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Phases 2 and 3 measured the silent axes; what they left over has its own rows.
 
 ⭐ **Say the good news first, because it is real.** The coarse axis measures perfect in both
 directions:
@@ -6035,7 +6051,9 @@ audit #4 never did.
   that is valid for command X and a silent no-op for command Y matches in a global comparison. The
   `l12` failure lived in exactly that layer.
 
-### ⬜ The plan — four phases, run ONE AT A TIME, fixes deferred to the end
+### ✅ CLOSED — The plan — four phases, run ONE AT A TIME, fixes deferred to the end
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* All four phases have a DONE section.
 
 Ordered by evidence-value per unit cost. ⛔ **Fixes are NOT applied inside a phase** — each phase
 records what it found and the next one starts; the repairs are a separate pass with their own
@@ -6145,7 +6163,9 @@ CoordLibraryScriptGenerator.cs:227/261                   GUARDED by: if (dll)   
 `enable ? UntickAndReturn : SilentReturn` to an **unconditional** call — proving the intended shape.
 SeeThrough is a copy that lost one level of indentation.
 
-#### 🟡 FIX 3 — `[B33-SPELLING]` two emit sites resolve only the bare `g_invokeMailbox`
+#### ✅ CLOSED — FIX 3 — `[B33-SPELLING]` two emit sites resolve only the bare `g_invokeMailbox`
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Fixed in 22a95b91 and marked verified.
 
 B33's rule is *"resolve both spellings everywhere you look the mailbox up"*. At HEAD, 17 of 19 sites
 obey. The two that do not are both the "already loaded" pre-check that **B30 added**:
@@ -6160,7 +6180,9 @@ three routes have drifted apart. ⭐ **And it COUPLES WITH FIX 1**: on a miss, `
 SERVING branch is skipped, and the script calls `UE5_AutoStart` on an already-serving DLL instead.
 Whichever way the spelling lands, one of the two defects fires. Fix them together.
 
-#### 🟡 FIX 4 — `[B21-DOCROW]` the summary row strikes three holes; one shipped
+#### ✅ CLOSED — FIX 4 — `[B21-DOCROW]` the summary row strikes three holes; one shipped
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* The two remaining parser holes were fixed as `[B21-CSV-QUOTE-HOLES]` (census table A); the document row needs no run.
 
 B21 was three independent import-parser holes. Only **AllowThousands** shipped (and it is properly
 pinned — `CoordCsvCodecTests.CoordPrecision_RejectsAnyCommaInANumber`). The quote-state hole is
@@ -6300,7 +6322,9 @@ code — because `Invoke() == 0` means "ProcessEvent dispatched without faulting
 `bHidden` moved. Gating on the return code would reproduce audit #4's own root cause: the report and
 the reality computed by the same code path.
 
-#### ⬜ SURVIVOR 1 — `[POSEATTACH]` 🟠 MED: the spec REQUIRES a flag that was never created
+#### ✅ CLOSED — SURVIVOR 1 — `[POSEATTACH]` 🟠 MED: the spec REQUIRES a flag that was never created
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Fixed and verified live 2026-09-16; the reply carries parent_relative.
 
 `docs/teleport-spec.md:218-220`, verbatim: *"If the invoke fails (game-thread idle), return the raw
 values anyway with `source = raw` **and a warning flag** — better an approximate display than an
@@ -6338,7 +6362,9 @@ horizontally → (0.0, 0.0, 0.0)"* and overwrites the live X/Y/Z the user can co
 display, it self-corrects on the next pose refresh, and the trigger needs the pawn or world to
 vanish inside one locked call.
 
-#### ⬜ SURVIVOR 3 — `[SOLIDE-REFUSAL]` 🟡 LOW: a re-arm refused everywhere replies `held:0, code:0`
+#### ✅ CLOSED — SURVIVOR 3 — `[SOLIDE-REFUSAL]` LOW: a re-arm refused everywhere replies `held:0, code:0`
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* Fixed and verified before and after on rebuilt DLLs.
 
 `Solide.cpp:352` recomputes `job.lastRefusal` every 300 ms tick, and `:453` returns it **only when
 `newlyAdded`**. Neither `GetState` (`:493-508`, 8 fields) nor `get_forced_fields`
@@ -6558,7 +6584,9 @@ the same commit as that fix** — a gate that lands red is worse than no gate.
 `tools/verify/ce_emitter_guard_scope.py` (phase 1) already does the brace-depth analysis; the gate
 is that tool with an exit code and a negative control.
 
-#### 🟡 E — real, but it must follow `[BADGEPRIME]`, not lead it
+#### ✅ CLOSED — E — real, but it must follow `[BADGEPRIME]`, not lead it
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* `[BADGEPRIME]` is fixed and the gate exists: tools/check_badge_prime_symmetry.py.
 
 > every `Apply*State(-1)` in `SetConnected(false)` has a corresponding prime in `SetConnected(true)`
 
@@ -7010,7 +7038,9 @@ A refactor that touches five rendering sites is exactly the change where "the te
 enough — the live strings are the acceptance, and they are unchanged except where they were
 wrong.
 
-### ⬜ Still open
+### ✅ CLOSED — Still open
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* `serie_names_test` NUMBER.02 pins `None` for name index 0, and `ubel_walk_test`'s delegate rows pin unbound against stale.
 
 * **The `"None"` string itself is a Serie-level convention**, not a checked constant. If
   `ReadFName` ever returned something else for index 0 — a localisation, a different pool
@@ -7091,7 +7121,7 @@ new C# test file and both docs were corrected **from the tree**, 187 → 188.
 
 ### ⬜ Found while fixing, deliberately NOT fixed
 
-* **A scalar `DelegateProperty` produces NO CE entry at all** — the multicast path emits, the
+* **A scalar `DelegateProperty` produces NO CE entry at all** (`[CEXML-SCALAR-DELEGATE]`) — the multicast path emits, the
   single-cast one is silently absent from the exported table. Found while writing the tests
   (the unicast assertion could never pass because nothing is emitted); it is a missing feature,
   not a wrong value, and unrelated to the pad.
@@ -7174,7 +7204,9 @@ to override), listing what it found. The image names are enumerated in `FIXTURE_
 because the exe name is not derivable from the flavour: only Development is plain
 `DumperTest.exe`.
 
-### ⬜ Still open
+### ✅ CLOSED — Still open
+
+*Marker corrected 2026-12-29, nothing here is open. Closed by:* D2 was proven live by register row SW1 (`[SW1-WORKERFAULT-2026-09-09]`); the collision flag is now read back on the pawn by fly_get_state and tools/verify/census_pass2_pipe_checks.py.
 
 * **D2 is the one sweep fix still unverified live.** It needs a scan worker to actually THROW,
   which nothing in the pipe surface can induce — no fault-injection hook exists. Its pure core is

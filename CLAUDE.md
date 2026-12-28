@@ -254,7 +254,8 @@ line, trim a row, do not grow.
 | Document | Contents |
 |----------|----------|
 | [docs/handover.md](docs/handover.md) | 🤝 **START HERE — the runbook.** Open it first in a fresh session, and again whenever you grant an app, launch a fixture or a game, run a rig, drive CE or need a session rule. Procedures only; what is open is in `docs/todo.md`. |
-| [docs/todo.md](docs/todo.md) | **What's next** — open work only, with effort/risk tags. |
+| [docs/open-items.md](docs/open-items.md) | ⭐ **What is still open** — every open item, one line each, and when it was last tidied. Read it instead of scanning the next two files; a commit that opens, closes or re-scopes an item edits its row (`tools/check_open_index.py` gates it). |
+| [docs/todo.md](docs/todo.md) | The detail of each open item, with effort/risk tags. |
 | [docs/verification-register.md](docs/verification-register.md) | **What is shipped but not yet proven on a running game** — one row per check, each naming its acceptance test. ⛔ Read its charter before proposing to delete a row. |
 | [docs/dev-log.md](docs/dev-log.md) | **What shipped** — append-only, newest-first milestone history per build number. Read when investigating when or why X was added. |
 | [docs/architecture.md](docs/architecture.md) | Directory structure (**33 .cpp + 46 .h** DLL files, **298** test files, and what each does), git submodules, build environment, component interaction + startup sequence, log layout + retention. |

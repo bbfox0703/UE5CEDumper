@@ -4113,8 +4113,8 @@ being silently truncated past ~140 lines, so the section map went too).
 |---|---|
 | A verification method, a trap in our stack, a UE/CE fact, a settled decision, a comment-style rule | **This file** (§1–§6, §8) |
 | What shipped, when, and why | `dev-log.md` (append-only) |
-| Open work, effort/risk | `todo.md` |
-| A pending live check | while its programme runs: that programme's ledger in `todo.md`; when the programme closes, the backlog moves to `verification-register.md` **byte-identical**. A check outside any programme goes to the register directly; closing a row: the register's "How to close a row" A programme started before 2026-10-08 keeps its backlog where it already is (Live Funcs keeps its register batches). |
+| Open work, effort/risk | `todo.md`, plus one line in `open-items.md` |
+| A pending live check | while its programme runs: that programme's ledger in `todo.md`; when the programme closes, the backlog moves to `verification-register.md` **byte-identical**. A check outside any programme goes to the register directly, plus one line in `open-items.md`; closing a row: the register's "How to close a row" A programme started before 2026-10-08 keeps its backlog where it already is (Live Funcs keeps its register batches). |
 | What a *game* does differently | `lessons-learned.md` |
 | A standing instruction from the maintainer on how to work, whose loss costs something | **This file**, §7.3 |
 | How to operate this machine, the fixtures, Cheat Engine and the rigs; the session rules | `handover.md` — procedures only: no open work, no counts, no current state |
@@ -4259,6 +4259,17 @@ the file to a target (an existing one or a new one), or move the decision into a
 
 *Why.* CLAUDE.md lists which files the test targets compile so that a green run is not mistaken for coverage of the
 rest, not to mark the rest as untestable.
+
+**7. `open-items.md` is kept current in every commit.** (2026-12-29)
+
+The maintainer wants open work in one place, so that no session scans `todo.md` and the register again to answer what
+is still open. A commit that finds, closes or re-scopes an item adds, removes or rewrites its line in
+[open-items.md](open-items.md), whatever else the commit is about; the detail stays in the other two files. A closed
+item's line is deleted, not ticked. A full re-read of both files happens only when the maintainer asks for it, and adds
+a row to the page's tidy log.
+
+*How.* `tools/check_open_index.py` catches a heading or a census row marked open without a line, and a line whose item
+is gone. It cannot see an open item written into a paragraph, so that one depends on the author.
 
 ## 8. Writing code comments
 

@@ -29,6 +29,18 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (no build change) — One page lists everything still open `[OPEN-INDEX-2026-12-29]`
+
+- **[open-items.md](open-items.md) is the one list of open work**: a line per defect, live check, idea, recorded decision
+  and thing to wait for, 305 in all, each with the key to grep for its detail. It carries a log of when the files were
+  last read in full, so nobody reads them again to answer what is left.
+- **A new gate keeps it true** (`tools/check_open_index.py`, in `check_all.py` and CI): a heading or a census row marked
+  open without a line fails, and so does a line whose item is gone.
+- **58 headings said open about finished work** and now say closed, each with the tag that closed it. The register's
+  open batches went from 14 to 9.
+- **4,175 closed lines moved to `docs/archive/`**, byte-identical: `todo.md` 1.46 MB to 0.97 MB, the register 1.06 MB to
+  1.00 MB. `todo.md`'s old opening passages are retired with them.
+
 ## 2026-12-27 (build 3831) — Enum lists in Copy CE XML name negative values too `[CEXML-ENUM-VALUE-WIDTH]`
 
 - **A negative enum value shows its name in Cheat Engine**, such as `255 : None` for a one-byte `-1`. In tables from Copy
