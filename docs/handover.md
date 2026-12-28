@@ -624,13 +624,9 @@ preconditions and a few refuse to run in the wrong state rather than degrading i
 
 ```bash
 uv run python tools/check_audit_register.py --list          # audit #5 register (manual since 2026-09-03; no longer a gate)
-grep -c '^> | `\[' docs/todo.md                  # OPEN FIXES INDEX rows -- the defect queue (still todo.md)
 awk '/^## Pending live-game verification/,0' docs/verification-register.md \
   | awk '/^## /&&!/^## Pending live-game/{exit}1' | grep '^### ' | grep -c ⬜
 ```
-
-⚠ **The OPEN FIXES INDEX table near the top of `todo.md` sits inside a blockquote** (`> ###`, `> |`),
-so any `grep '^### '` misses it; the second command above counts its rows.
 
 Run the commands above for the counts; numbers written into this file go stale.
 

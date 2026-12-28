@@ -16,13 +16,8 @@ state.
 > One owner, so there is nothing to keep in sync.
 >
 > ⚠ **The rows below were last swept at build 797 (2026-05-29); the repo is well past it.**
-> A 2026-08-06 audit sampled 14 rows: 8 still true, **6 false**. Verify against the tree
-> before acting on any row here. Known-false as of that audit, not yet rewritten:
-> - Native C++ (non-`UPROPERTY`) fields are **not** excluded from Value Search — Native-C
->   scanning shipped; the banner now offers it.
-> - The value-scan deadline is **not** a hard 15 s — it is user-adjustable 10-90 s, default 25.
-> - MulticastSparseDelegate at UE 4.23 is **not** untested — PDB-confirmed 2026-07-28.
-> - The verified engine floor is **4.11** (NEKOPALIVE), not 4.15.
+> A 2026-08-06 audit sampled 14 rows: 8 still true, **6 false**. Four of the six have since been
+> rewritten (checked 2026-12-29). Verify against the tree before acting on any row here. Still wrong:
 > - Per-game counts and the tested-games list disagree with
 >   [test-games.md](test-games.md), which is the authority for both.
 > - Nothing shipped after build 797 is described below at all (Coordinate Library,
@@ -34,16 +29,15 @@ state.
 
 ## Current release
 
-**[v3397](https://github.com/bbfox0703/UE5CEDumper/releases/tag/v3397)** (2026-09-06), previous
-[v3362](https://github.com/bbfox0703/UE5CEDumper/releases/tag/v3362) (2026-08-26).
+**[The latest release](https://github.com/bbfox0703/UE5CEDumper/releases/latest)** is what a user has; its number is
+not written here, because a copy of it went stale for fifteen releases. `gh release list --limit 1` prints it.
 
-This is STATE, not history -- it says what a user running the latest download actually has. The
-commit trail is in [dev-log.md](dev-log.md); do not summarise the fixes here, for the reason the
-banner above gives.
+This is STATE, not history. The commit trail is in [dev-log.md](dev-log.md); do not summarise the
+fixes here, for the reason the banner above gives.
 
-⚠ **A user on v3397 is not on `main`.** Between a release and the next one, `main` carries fixes
+⚠ **A user on the latest release is not on `main`.** Between a release and the next one, `main` carries fixes
 nobody has downloaded, so "is this fixed?" has two different answers. Derive the gap:
-`git log --oneline v3397..origin/main`.
+`git log --oneline v<release>..origin/main`.
 
 ### What changed in BEHAVIOUR at v3397 (not a changelog -- these alter the rows below)
 
