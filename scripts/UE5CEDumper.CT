@@ -683,6 +683,11 @@ function ue5_findMailbox()
 end
 
 function ue5_inject()
+    -- [INJECT-CLICK-IN-WAIT] Where the wait below pumps every message, a click on the record runs this inside the first
+    -- one's wait. Let that one finish: the bail-out for a running scan would untick the record it is starting. The
+    -- deadline keeps an error inside the wait from blocking the record for good.
+    if UE5_CtWaitingTill and getTickCount() &lt; UE5_CtWaitingTill then return true end
+
     ue5_log("Starting UE5 Dumper...")
 
     -- [A3-B30-STALE-FLAG] An [ENABLE] runs only on an UNTICKED record, and an unticked record owns nothing:
@@ -872,6 +877,7 @@ function ue5_inject()
     -- in between, because a single failed read is not an exit. [READY-WAIT-GAME-EXITED]
     local GONE_POLLS = 5
     local gone, unread = false, 0
+    UE5_CtWaitingTill = tickAvailable and (startTick + TIMEOUT_MS) or nil
     while waited &lt; TIMEOUT_MS do
         if mb == nil then
             mb = ue5_findMailbox()
@@ -912,6 +918,7 @@ function ue5_inject()
         if tickAvailable then waited = getTickCount() - startTick
         else waited = waited + POLL_MS end
     end
+    UE5_CtWaitingTill = nil
 
     if gone then
         ue5_logError("The game exited while the DLL was starting up.")

@@ -3759,7 +3759,8 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
   `[A1-SLOTSYM-FAILED]`.
 - **`CeReadinessLua`** (out of band, `:79`/`:84`).
   - ✅ **Done 2026-12-29, red then green; in build 3838.** `[READY-WAIT-GAME-EXITED]` The next bullet as well, and
-    `UE5CEDumper.CT`'s own copy of the wait, which claimed success over the dead game.
+    `UE5CEDumper.CT`'s own copy of the wait, which claimed success over the dead game. `[INJECT-CLICK-IN-WAIT]` The
+    wait now takes clicks on a Cheat Engine without `processMessagesPaintOnly`; a second one on the record is ignored.
     An unreadable mailbox (the game has exited) is reported as *"AOB scan may be wedged"*. That is the
     guess-instead-of-read shape the MUST rule forbids.
   - The 250 ms poll does not pump messages, so CE freezes for up to 25 s.
@@ -4148,13 +4149,15 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   MCP tool `read_ce_pointer` (`McpTools.cs`) sends it and forwards the DLL's reply as is (`McpTools.Pipe` strips only
   `id`, `ok` and the timing keys), so `flat_layout`, `warning` and the chain reach the AI unparsed.
 - **CE generators:**
-  - ✅ **Done 2026-12-29, red then green; in build 3838.** `[FREEZE-KEY-SHARED]` Each record keeps its own handle; the
-    last tick on a field takes over, and the record it took over from is unticked. Freezes narrowed to other classes
-    (`className` edited in the script) or by a `filter` run side by side. Scripts already in a table keep the old key.
+  - ✅ **Done 2026-12-29, red then green; in build 3838.** `[FREEZE-KEY-SHARED]` The last tick on a field takes over,
+    and the record it took over from is unticked, one saved by an older build too (an older one ticked last takes over
+    without unticking, as before). Freezes narrowed to other classes (`className` edited in the script) or by a `filter`
+    run side by side; nothing notices that a class and its subclass share instances, where both then write.
     `FreezeScriptGenerator`'s `FREEZE_KEY` is shared by two freeze records on the same field, so
     enabling the second silently stops the first;
   - ✅ **Done 2026-12-29, red then green; in build 3838.** `[DISABLE-OFF-LOST-UNSAID]` In every stateful toggle, not Time
-    Dilation alone: an OFF a running game did not take is printed (never a dialog), and says how to repeat it.
+    Dilation alone: an OFF a running game did not take is printed (never a dialog), and says how to repeat it. Not
+    after the DLL was stopped: it let go of everything then.
     TimeDilation's `[DISABLE]` uses SilentReturn, so a busy mailbox leaves the cheat running with the
     record unticked;
   - several generators hand-roll closes or unticks (B15-class exposure against the MUST rule; they

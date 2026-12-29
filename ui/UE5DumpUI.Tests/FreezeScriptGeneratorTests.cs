@@ -226,7 +226,7 @@ public class FreezeScriptGeneratorTests
         Assert.Contains("handleOrErr.start", enableBlock);
         Assert.Contains("h.stop", disableBlock);
         // Per-script key includes the class + prop + offset
-        Assert.Contains("BP_Teammate_C::CurrentHealth@0x4F8", script);
+        Assert.Contains("(tostring(CFG.className) .. '::CurrentHealth@0x4F8')", script);
         // Shared global table -- avoids one script's [DISABLE] killing another's handle
         Assert.Contains("_ue5_freeze_handles", script);
     }
@@ -572,14 +572,12 @@ public class FreezeScriptGeneratorTests
     {
         var enable = EnableBlockOf(FreezeScriptGenerator.Generate(SampleParams()));
 
-        // The handle slot must not be dropped without stopping first: start() has
-        // already created both timers, so nil'ing the slot alone strands them
-        // writing into the game with nothing able to reach them.
-        var stopIdx   = enable.IndexOf("pcall(handleOrErr.stop)", System.StringComparison.Ordinal);
-        var clearIdx  = enable.IndexOf("_ue5_freeze_handles[FREEZE_KEY] = nil",
-                                       stopIdx < 0 ? 0 : stopIdx, System.StringComparison.Ordinal);
-        Assert.True(stopIdx >= 0, "hard-failure branch must stop the timers");
-        Assert.True(clearIdx > stopIdx, "stop() must come before the slot is cleared");
+        // start() has already created both timers and no slot holds the handle, so leaving
+        // without a stop strands them writing into the game with nothing able to reach them.
+        var failIdx   = enable.IndexOf("elseif not sok2 then", System.StringComparison.Ordinal);
+        var stopIdx   = enable.IndexOf("pcall(handleOrErr.stop)", failIdx, System.StringComparison.Ordinal);
+        var returnIdx = enable.IndexOf("return", failIdx, System.StringComparison.Ordinal);
+        Assert.True(stopIdx > failIdx && stopIdx < returnIdx, "hard-failure branch must stop the timers");
         // ⚠ Not the literal `if memrec then memrec.Active = false end`: that is the BROKEN shape.
         // CE ignores an in-[ENABLE] untick entirely, because setActive exits early while fActive is
         // still false and then sets it true after the script returns ([FREEZEUNTICK-2026-08-20]),

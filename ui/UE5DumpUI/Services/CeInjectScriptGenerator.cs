@@ -123,6 +123,16 @@ public static class CeInjectScriptGenerator
         Line(sb, "-- ================================================================");
         Line(sb);
 
+        // [INJECT-CLICK-IN-WAIT] Where the wait below pumps every message, a click on this record runs its enable inside
+        // the first one's wait. It must not get as far as the bail-out for a scan somebody else started: that unticks,
+        // and by the time the timer fires the first run owns the pipe. The deadline keeps an error inside the wait from
+        // blocking the record for good.
+        Line(sb, "-- A second click while this record is still waiting for the DLL: let the first one finish.");
+        Line(sb, "local clock = (type(getTickCount) == 'function') and getTickCount or function() return 0 end");
+        Line(sb, "local waiting = UE5_InjectWaiting");
+        Line(sb, "if waiting and memrec and waiting.id == memrec.ID and clock() < waiting.till then return end");
+        Line(sb);
+
         // [A3-B30-STALE-FLAG] An enable runs only on an UNTICKED record, which owns nothing -- whatever the
         // global says was left by a record no longer active. CE drops records WITHOUT running [DISABLE] on a File >
         // Open and on a process switch (MainUnit.pas: disableAllWithoutExecute), and every bail-out below defers an
@@ -231,7 +241,9 @@ public static class CeInjectScriptGenerator
         Line(sb);
 
         // ── 2. Poll for readiness (shared emitter — see CeReadinessLua) ──
+        Line(sb, $"UE5_InjectWaiting = {{ id = memrec and memrec.ID, till = clock() + {CeReadinessLua.ReadyTimeoutMs} }}");
         CeReadinessLua.AppendPollLoop(sb);
+        Line(sb, "UE5_InjectWaiting = nil");
         Line(sb);
 
         // ── 3. Report. Every failure path returns BEFORE the success-close. ──

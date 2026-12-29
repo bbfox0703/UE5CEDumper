@@ -47,18 +47,20 @@ do
   fn()
 end
 
--- One handle per CE record, so multiple Freeze scripts coexist in the same
--- Lua engine and each untick stops its own freeze.
+-- One freeze per field, whichever record started it; each untick stops its own.
 _ue5_freeze_handles = _ue5_freeze_handles or {}
-local FREEZE_KEY = memrec and ('record ' .. tostring(memrec.ID)) or 'DumperTestActor::TickCount@0x6A8'
--- What this freezes. A filtered freeze has instances of its own, so it is never the same as another.
-local FREEZE_FIELD = not CFG.filter and (tostring(CFG.className) .. '::TickCount@0x6A8') or nil
+local FREEZE_RECORD = memrec and memrec.ID or 'no record'
+-- A filtered freeze has instances of its own, so it is never the same as another.
+local FREEZE_KEY = CFG.filter and ('record ' .. tostring(FREEZE_RECORD))
+  or (tostring(CFG.className) .. '::TickCount@0x6A8')
 
 -- Defensive stop: if a previous activation didn't clean up
 -- (rare -- AA Script reload while active), drop the stale handle.
-if _ue5_freeze_handles[FREEZE_KEY] then
-  pcall(_ue5_freeze_handles[FREEZE_KEY].stop)
-  _ue5_freeze_handles[FREEZE_KEY] = nil
+for key, h in pairs(_ue5_freeze_handles) do
+  if h.recordId == FREEZE_RECORD then
+    pcall(h.stop)
+    _ue5_freeze_handles[key] = nil
+  end
 end
 
 -- An abandoned freeze unticks this record instead of lying about it.
@@ -71,19 +73,37 @@ if not ok then
   if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
   return
 end
-_ue5_freeze_handles[FREEZE_KEY] = handleOrErr
+handleOrErr.recordId = FREEZE_RECORD
 local sok, sok2, serr, scount, scapped = pcall(handleOrErr.start)
 if not sok then
-  _ue5_freeze_handles[FREEZE_KEY] = nil
+  pcall(handleOrErr.stop)
   showMessage('[Freeze] start error:\n' .. tostring(sok2))
   if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
   return
+end
+-- Another record that froze this same field: this one takes over, so that one stops and unticks.
+if sok2 ~= false then
+  local other = _ue5_freeze_handles[FREEZE_KEY]
+  _ue5_freeze_handles[FREEZE_KEY] = nil
+  if other then
+    pcall(other.stop)
+    pcall(synchronize, function()
+      local list = getAddressList()
+      local marker = other.recordId and 'TickCount@0x6A8' or ("FREEZE_KEY = '" .. FREEZE_KEY .. "'")
+      for i = 0, list.Count - 1 do
+        local rec = list.getMemoryRecord(i)
+        if rec.Active and rec.ID ~= FREEZE_RECORD and (other.recordId or rec.ID) == rec.ID
+           and tostring(rec.Script):find(marker, 1, true) then rec.Active = false end
+      end
+    end)
+    dbg('[Freeze] took over ' .. FREEZE_KEY .. ' from another record, now unticked')
+  end
+  _ue5_freeze_handles[FREEZE_KEY] = handleOrErr
 end
 if sok2 == nil then
   print('[Freeze] this table has an older ue5_freeze_helper.lua: it cannot report whether anything was frozen. Re-inject it via UE5DumpUI -> Tools -> Inject Freeze Helper into Current CE Table.')
 elseif not sok2 then
   pcall(handleOrErr.stop)
-  _ue5_freeze_handles[FREEZE_KEY] = nil
   showMessage('[Freeze] nothing was frozen:\n' .. tostring(serr))
   if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
   return
@@ -91,19 +111,6 @@ elseif scount == 0 then
   print('[Freeze] armed: no live instances of ' .. tostring(CFG.className) .. ' (or any subclass) right now -- the freeze applies as they spawn.')
 elseif scapped then
   print('[Freeze] armed on ' .. tostring(scount) .. ' instance(s) of ' .. tostring(CFG.className) .. ' or a subclass -- CAP REACHED, so that is a floor, not a total: more instances exist and are NOT held. Narrow className in CFG to cover the ones you want.')
-end
-
--- Another record that froze this same field: this one takes over, so that one stops and unticks.
-handleOrErr.field, handleOrErr.recordId = FREEZE_FIELD, memrec and memrec.ID
-for key, other in pairs(_ue5_freeze_handles) do
-  if FREEZE_FIELD and key ~= FREEZE_KEY and other.field == FREEZE_FIELD then
-    pcall(other.stop)
-    _ue5_freeze_handles[key] = nil
-    local memrec = other.recordId and getAddressList().getMemoryRecordByID(other.recordId)
-    if memrec and not (memrec.Active and tostring(memrec.Script):find('TickCount@0x6A8', 1, true)) then memrec = nil end
-    if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
-    dbg('[Freeze] took over ' .. FREEZE_FIELD .. ' from another record, now unticked')
-  end
 end
 
 dbg(string.format('[Freeze] Started: %s::TickCount = %s (int32@0x6A8) on %s instance(s)', tostring(CFG.className), tostring(CFG.value), tostring(scount)))
@@ -116,12 +123,13 @@ if syntaxcheck then return end
 local DEBUG = UE5_DEBUG or 0   -- 1 = show diagnostics + keep this window open
 local function dbg(...) if DEBUG ~= 0 then print(...) end end
 _ue5_freeze_handles = _ue5_freeze_handles or {}
-local FREEZE_KEY = memrec and ('record ' .. tostring(memrec.ID)) or 'DumperTestActor::TickCount@0x6A8'
-local h = _ue5_freeze_handles[FREEZE_KEY]
-if h then
-  pcall(h.stop)
-  _ue5_freeze_handles[FREEZE_KEY] = nil
-  dbg('[Freeze] Stopped: DumperTestActor::TickCount')
+local FREEZE_RECORD = memrec and memrec.ID or 'no record'
+for key, h in pairs(_ue5_freeze_handles) do
+  if h.recordId == FREEZE_RECORD then
+    pcall(h.stop)
+    _ue5_freeze_handles[key] = nil
+    dbg('[Freeze] Stopped: DumperTestActor::TickCount')
+  end
 end
 if DEBUG == 0 then synchronize(function() getLuaEngine().Close() end) end
 {$asm}
