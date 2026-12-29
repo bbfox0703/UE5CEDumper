@@ -30,12 +30,27 @@ public class RedialAfterLossTests
         /// <summary>The DLL closes the connection.</summary>
         public void Lose() => Move(false);
 
-        public Task ConnectAsync(string pipeName, CancellationToken ct = default)
+        /// <summary>How many of the next dials find no free instance.</summary>
+        public int Refuse;
+
+        /// <summary>The next dial waits for this.</summary>
+        public TaskCompletionSource? Hold;
+
+        public async Task ConnectAsync(string pipeName, CancellationToken ct = default)
         {
             Dialed.Add(pipeName);
+            if (Hold is { } hold)
+            {
+                Hold = null;
+                await hold.Task;
+            }
+            if (Refuse > 0)
+            {
+                Refuse--;
+                throw new TimeoutException();
+            }
             Name = pipeName;
             Move(true);
-            return Task.CompletedTask;
         }
 
         public Task DisconnectAsync()
@@ -59,7 +74,15 @@ public class RedialAfterLossTests
     private sealed class Platform : IPlatformService
     {
         public volatile string[] Pipes = Array.Empty<string>();
-        public IReadOnlyList<string>? ListNamedPipes() => Pipes;
+
+        /// <summary>Closed, a listing waits, as a slow one or an open picker would.</summary>
+        public ManualResetEventSlim Listing { get; } = new(true);
+
+        public IReadOnlyList<string>? ListNamedPipes()
+        {
+            Listing.Wait(5000);
+            return Pipes;
+        }
         public bool TryAcquireSingleInstance() => true;
         public void ReleaseSingleInstance() { }
         public string GetAppDataPath() => "";
@@ -93,6 +116,7 @@ public class RedialAfterLossTests
         Dll.Pid = () => int.Parse(pipe.Name["UE5DumpBfx_".Length..]);
         var main = new MainWindowViewModel(pipe, DispatchProxy.Create<IDumpService, Dll>(),
                                            DispatchProxy.Create<ILoggingService, Canned>(), platform,
+                                           proxyDeploy: DispatchProxy.Create<IProxyDeployService, Canned>(),
                                            experimentalGate: new SwitchGate(false));
         main.ConnectCommand.ExecuteAsync(Game);
         Assert.True(Until(() => main.IsConnected && !main.ConnectCommand.IsRunning), "the first connect did not land");
@@ -154,6 +178,65 @@ public class RedialAfterLossTests
         platform.Pipes = [NameOf(Game), NameOf(OtherGame)];
         Until(() => false, 1500);
         Assert.Equal([NameOf(Game), NameOf(OtherGame)], pipe.Dialed);
+        main.Dispose();
+    });
+
+    [Fact]
+    public Task Lost_while_another_game_is_already_being_connected_that_game_is_kept() => Headless.Run(() =>
+    {
+        var (main, pipe, platform) = Connected();
+        platform.Listing.Reset();
+        main.ConnectCommand.ExecuteAsync(OtherGame);
+        pipe.Lose();
+        Assert.True(Until(() => !main.IsConnected));
+        platform.Pipes = [NameOf(Game), NameOf(OtherGame)];
+        platform.Listing.Set();
+        Assert.True(Until(() => main.IsConnected));
+        Until(() => false, 1500);
+        Assert.Equal([NameOf(Game), NameOf(OtherGame)], pipe.Dialed);
+        main.Dispose();
+    });
+
+    [Fact]
+    public Task A_dial_that_meets_the_pipe_still_closing_is_tried_again() => Headless.Run(() =>
+    {
+        var (main, pipe, _) = Connected();
+        pipe.Refuse = 1;
+        pipe.Lose();
+        Assert.True(Until(() => pipe.Dialed.Count == 3 && main.IsConnected), "one refused dial ended it");
+        Assert.Null(main.ErrorMessage);
+        main.Dispose();
+    });
+
+    [Fact]
+    public Task A_pipe_that_refuses_every_dial_is_left_silently() => Headless.Run(() =>
+    {
+        var (main, pipe, _) = Connected();
+        pipe.Refuse = 100;
+        pipe.Lose();
+        Assert.True(Until(() => pipe.Dialed.Count == 4), "it stopped before its third dial");
+        Until(() => false, 1500);
+        Assert.Equal(4, pipe.Dialed.Count);
+        Assert.Equal("Disconnected", main.StatusText);
+        Assert.Null(main.ErrorMessage);
+        main.Dispose();
+    });
+
+    [Fact]
+    public Task A_connect_after_an_injection_waits_for_the_dial_under_way() => Headless.Run(() =>
+    {
+        var (main, pipe, platform) = Connected();
+        platform.Pipes = [NameOf(Game), NameOf(OtherGame)];
+        var dial = pipe.Hold = new TaskCompletionSource();
+        pipe.Lose();
+        Assert.True(Until(() => pipe.Dialed.Count == 2), "the loss was not dialled again");
+        main.ProxyDeploy!.RequestConnectAsync!(OtherGame);
+        Until(() => false, 300);
+        Assert.Equal(2, pipe.Dialed.Count);      // two dials at once would share one pipe client
+        dial.SetResult();
+        Assert.True(Until(() => pipe.Dialed.Count == 3 && main.IsConnected && !main.ConnectCommand.IsRunning));
+        Assert.Equal(NameOf(OtherGame), pipe.Name);
+        Assert.NotEqual("Disconnected", main.StatusText);
         main.Dispose();
     });
 

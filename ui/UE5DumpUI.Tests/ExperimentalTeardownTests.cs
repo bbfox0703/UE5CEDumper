@@ -329,6 +329,29 @@ public class ExperimentalTeardownTests : IDisposable
     }
 
     [Fact]
+    public async Task Ticked_again_while_the_untick_still_waits_what_runs_is_left_alone()
+    {
+        var (vm, dll, _, gate) = Make(enabled: true);
+        await Connect(vm);
+        var answer = dll.HoldOn = new TaskCompletionSource<bool>();
+        var on = vm.ApplySeeThroughCommand.ExecuteAsync(null);
+
+        gate.IsEnabled = false;
+        var teardown = vm.ExperimentalTeardown;
+        await Task.Yield();
+        gate.IsEnabled = true;
+        await vm.ForceForegroundLockOnCommand.ExecuteAsync(null);
+        answer.SetResult(true);
+        await on;
+        await teardown;
+
+        Assert.True(dll.SeeThrough);
+        Assert.Equal(1, dll.Foreground);
+        Assert.Equal("ON", vm.ForegroundLockState);
+        Assert.False(gate.TeardownOwed);
+    }
+
+    [Fact]
     public async Task Unticked_while_connected_everything_the_features_run_goes_off_at_once()
     {
         var (vm, dll, _, gate) = Make(enabled: true);
