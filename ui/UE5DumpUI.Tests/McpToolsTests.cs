@@ -387,12 +387,31 @@ public sealed class McpToolsTests
         ClassField("Where", "StructProperty", 0x2A8, 12, structType: "Vector"),
         ClassField("Ints", "IntProperty", 0x2B4, 4, arrayDim: 3),
         // A bitfield bool whose storage word starts at 0x2C0, its bit in that word's third byte.
-        ClassField("bDeep", "BoolProperty", 0x2C0, 4, boolMask: 0x10));
+        ClassField("bDeep", "BoolProperty", 0x2C0, 4, boolMask: 0x10),
+        ClassField("bSlots", "BoolProperty", 0x2C8, 1, arrayDim: 2),
+        ClassField("Wheres", "StructProperty", 0x2D0, 12, arrayDim: 2, structType: "Vector"));
+
+    private static JsonObject FixedArray(string name, string type, int offset, int size, bool native, params string[] values)
+        => new()
+        {
+            ["name"] = name, ["type"] = type, ["offset"] = offset, ["size"] = size, ["fixed_count"] = values.Length,
+            ["fixed_elements"] = new JsonArray(values.Select((v, i) =>
+            {
+                var o = new JsonObject
+                {
+                    ["name"] = $"{name}[{i}]", ["type"] = type, ["offset"] = offset + size * i, ["size"] = size, ["value"] = v,
+                };
+                if (native) o["bool_native"] = true;
+                return (JsonNode)o;
+            }).ToArray()),
+        };
 
     /// <summary>The live fields of the object at 0x1000 (a DumperTestDerivedHolder), as walk_instance sends them.
     /// </summary>
     private static JsonArray LiveFields() => new(
         new JsonObject { ["name"] = "HolderValue", ["type"] = "IntProperty", ["offset"] = 0x2A0, ["size"] = 4, ["value"] = "41" },
+        FixedArray("Ints", "IntProperty", 0x2B4, 4, false, "5", "6", "7"),
+        FixedArray("bSlots", "BoolProperty", 0x2C8, 1, true, "false", "false"),
         new JsonObject
         {
             ["name"] = "bHolderFlag", ["type"] = "BoolProperty", ["offset"] = 0x2A4, ["size"] = 1, ["value"] = "false",
@@ -423,7 +442,7 @@ public sealed class McpToolsTests
         // 0x12C2: bDeep's byte, a sibling bit (0x01) and another (0x20) already set.
         var memory = new Dictionary<ulong, string>
         {
-            [0x12A0] = "29000000", [0x12A4] = "00", [0x12A5] = "00", [0x12C2] = "21", [0x52A0] = "07000000",
+            [0x12A0] = "29000000", [0x12A4] = "00", [0x12A5] = "00", [0x12C2] = "21", [0x12B8] = "06000000", [0x12C9] = "00", [0x52A0] = "07000000",
         };
         game.Answers["find_object"] = r => new JsonObject
         {
@@ -556,7 +575,12 @@ public sealed class McpToolsTests
     [Theory]
     [InlineData("Where", HolderPath)]          // a struct: not a scalar
     [InlineData("Ints", HolderPath)]           // a static array (ArrayDim 3)
-    [InlineData("Ints[1]", HolderPath)]        // one value of it
+    [InlineData("Ints[3]", HolderPath)]        // a value past its last
+    [InlineData("Ints[01]", HolderPath)]       // no name any row has
+    [InlineData("Ints[-1]", HolderPath)]
+    [InlineData("Ints[]", HolderPath)]
+    [InlineData("HolderValue[0]", HolderPath)] // a value of a field that is no array
+    [InlineData("Wheres[1]", HolderPath)]      // one value of an array, and a struct
     [InlineData("NoSuchField", HolderPath)]
     [InlineData("HolderValue", "DumperTestHolder")]   // a short class name, not a path
     // The DLL's path lookup answers another class (the fake's DumperTestDerivedHolder), which has the field too: only the
@@ -585,6 +609,36 @@ public sealed class McpToolsTests
             (sent["addr"]!.GetValue<string>(), sent["bytes"]!.GetValue<string>(), sent["expect"]!.GetValue<string>()));
         Assert.Equal(1, game.Grants.List().Single(g => g.Kind == McpGrantKind.Field).Uses);
         Assert.False(McpGrants.IsMarked(Tool(Constants.McpFieldGrantedTool, game).EffectiveRole, McpHostDecision.Grants));
+    }
+
+    [Theory]   // [FIXED-ARRAY-REST-2026-12-23]
+    [InlineData("Ints[1]", "9", "0x12B8", "09000000", "06000000")]
+    [InlineData("bSlots[1]", "true", "0x12C9", "01", "00")]
+    public async Task WriteField_OneValueOfAFixedArray_IsGrantedByItsName_AndWrittenAtItsPlace(string field, string value,
+        string addr, string bytes, string expect)
+    {
+        var game = FieldGame();
+        var (granted, grant) = await Call(game, Constants.McpGrantToolField, FieldGrantArgs(field));
+        Assert.False(grant.IsError, granted?.ToJsonString());
+        Assert.Equal(HolderPath + ":" + field, granted!["field"]!.GetValue<string>());
+        var (payload, result) = await Call(game, Constants.McpFieldGrantedTool, FieldWrite(field, value));
+        Assert.False(result.IsError, payload?.ToJsonString());
+        var sent = SentWrite(game);
+        Assert.Equal((addr, bytes, expect),
+            (sent["addr"]!.GetValue<string>(), sent["bytes"]!.GetValue<string>(), sent["expect"]!.GetValue<string>()));
+        // The grant is of that value alone.
+        string other = field.Replace("[1]", "[0]");
+        Assert.True((await Call(game, Constants.McpFieldGrantedTool, FieldWrite(other, value))).Result.IsError);
+    }
+
+    [Fact]
+    public async Task WriteField_AValueFarInItsArray_AsksTheWalkForThatMany()
+    {
+        var game = FieldGame();
+        await Call(game, Constants.McpGrantToolField, FieldGrantArgs("Ints[1]"));
+        await Call(game, Constants.McpFieldGrantedTool, FieldWrite("Ints[1]", 9));
+        var walk = game.Sent.Last(r => r["cmd"]!.GetValue<string>() == "walk_instance");
+        Assert.Equal(2, walk["array_limit"]!.GetValue<int>());
     }
 
     [Fact]

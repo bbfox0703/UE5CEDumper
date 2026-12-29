@@ -225,8 +225,9 @@ too long for the AI is cut by whole entries, and a note says how much was left o
   name and its class's full path, as `read_class` shows them (`HolderValue` and `//Script/DumperTest/DumperTestHolder`);
   a struct's or a function's path is refused, since no object is one of those. After you
   approve it, `write_field` writes that field on any live instance of the class or a subclass (other characters too),
-  with any value its type allows, until the game run or the session ends. Only a number, a bool or an enum field, one
-  element: the server refuses the grant for a struct, a string, an object reference, a container or a static array.
+  with any value its type allows, until the game run or the session ends. Only a number, a bool or an enum field, or one
+  value of a static array of them, named as `Stats[2]`: the server refuses the grant for a struct, a string, an object
+  reference, a container or a whole static array.
   Each write reads the bytes first and sends them along, so a value the game or you changed in between is not
   overwritten. An enum takes only one of its own entries, by its name (short or qualified) or its value, never its
   `_MAX` marker, and nothing when the game's enum names could not be read; a whole number written as `42.0` counts as

@@ -177,7 +177,7 @@ internal static class McpGrantTools
         "Asks the user for one grant, for one game run: afterwards " + Constants.McpFieldGrantedTool + " writes this "
         + "one field on every live instance of this class and its subclasses (NPCs included), with any value its type "
         + "allows, without asking again. field and class name it as read_class shows them: the field's name, and the "
-        + "class's full_path, e.g. //Script/Engine/Character. Only a number, a bool or an enum field, one element. Call it "
+        + "class's full_path, e.g. //Script/Engine/Character. Only a number, a bool or an enum field, or one value of a static array of them (Stats[2]). Call it "
         + "only after the user asked for changes of this field, never in advance, and first say in chat what it allows "
         + "and how long it lasts. scope_ack must be exactly the sentence its schema gives. write_memory asks every call "
         + "instead, for anything else.",
