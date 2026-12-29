@@ -8298,7 +8298,10 @@ Pick up when the active plan finishes or when blocked.
   redundancy rather than a gap; the walker's runtime key-shape probe remains the real mitigation
   and is what covers licensee forks no sample can.
 
-- **Find Refs v4 — TMap / TSet weak-like inner sides** — Effort: **M** · Risk: **low**.
+- ✅ **Find Refs v4 — TMap / TSet weak-like inner sides** `[REFS-HANDLE-IN-BAG-2026-12-29]` — **done 2026-12-29, red
+  then green.** Weak, soft and lazy pointers, interfaces and delegates are read as the key or value of a map and as the
+  element of a set, by Find References and by every search that follows outgoing pointers (Locate in GWorld, Related
+  Objects, current-target detection). Not checked on a running game. What was filed:
   Currently Object/Class only; weak/soft pointer collections (`TMap<UObject*,
   FWeakObjectPtr>` etc.) silently miss target hits. Reuse the v3 weak-resolve helper
   inside the existing TMap/TSet walkers in `Aura::FindReferencesToUObject`.

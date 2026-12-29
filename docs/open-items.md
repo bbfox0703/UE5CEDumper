@@ -155,7 +155,6 @@ Wanted, not built.
 | `hand-maintained list of 8` | LOW | The CE Lua hygiene test feeds a hand-kept list of script generators, so Freeze, Invoke, Baked and others are not checked by it. | nothing | todo |
 | `[CLASSCACHE-FRONTED-2026-09-09]` | LOW | The bounded class cache sits behind an unbounded one, and no command forces a class layout to be read again. | nothing | todo |
 | `container prev-value refine (stable key)` | LOW | Changed / Unchanged on container items follows a raw address that can go stale; build a stable key only if someone asks. | nothing | todo |
-| `Find Refs v4` | LOW | Find References misses weak and soft pointers held in a map or a set. | nothing | todo |
 | `FieldPathProperty drill-down + Find Refs` | LOW | A single FieldPath field cannot be drilled into or found by Find References; array elements already show. | nothing | todo |
 | `CE Lua AA Script activation hang` | LOW | Make a script that never reaches the mailbox show itself, for example by checking the injected helper again on connect. | Cheat Engine | todo |
 | `Camera/POV doesn't follow on hard-cooked games` | LOW | After a teleport on HD-2D titles the camera stays behind; no universal fix is known and a failed nudge can make it worse. | OCTOPATH TRAVELER | todo |
