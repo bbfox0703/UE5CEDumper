@@ -2053,6 +2053,25 @@ public class CsxExportServiceTests
                 ct: TestContext.Current.CancellationToken));
     }
 
+    /// <summary>A connection that is gone ends the export: the file it would write is missing everything after it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GenerateCsx_AConnectionLost_EndsTheExport(bool midRequest)
+    {
+        var dump = new ThrowingWalkStub(() => midRequest ? new System.IO.IOException("Pipe disconnected") : new UE5DumpUI.Core.PipeNotConnectedException());
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "Ptr", TypeName = "ObjectProperty", Offset = 0, PtrAddress = "0xAAA" },
+        };
+
+        var ex = await Record.ExceptionAsync(() => CsxExportService.GenerateCsxAsync(dump, "TestStruct", fields,
+            drilldownDepth: 1, ct: TestContext.Current.CancellationToken));
+
+        Assert.True(ex != null && UE5DumpUI.Core.PipeLoss.EndsTheWork(ex), ex?.ToString() ?? "no error");
+    }
+
     [Fact]
     public async Task GenerateCsx_OrdinaryWalkError_StillSwallowed()
     {

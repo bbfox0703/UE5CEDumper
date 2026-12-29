@@ -3600,6 +3600,28 @@ public class CeXmlExportServiceTests
                 ct: TestContext.Current.CancellationToken));
     }
 
+    /// <summary>A connection that is gone is not one bad target: every walk after it fails too, and what is left would be
+    /// copied as a finished export.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task ResolveDrilldown_AConnectionLost_EndsTheExport(bool isStruct, bool midRequest)
+    {
+        var stub = new ThrowingWalkStub(() => midRequest ? new System.IO.IOException("Pipe disconnected") : new UE5DumpUI.Core.PipeNotConnectedException());
+        var field = isStruct
+            ? new LiveFieldValue { Name = "S", TypeName = "StructProperty", Offset = 0, StructClassAddr = "0xCLS", StructDataAddr = "0xDATA" }
+            : new LiveFieldValue { Name = "Ptr", TypeName = "ObjectProperty", Offset = 0, PtrAddress = "0xAAA" };
+        var rs = new Dictionary<string, List<LiveFieldValue>>(StringComparer.Ordinal);
+        var ri = new Dictionary<string, List<LiveFieldValue>>(StringComparer.Ordinal);
+
+        var ex = await Record.ExceptionAsync(() => CeXmlExportService.ResolveDrilldownAsync(
+            stub, new List<LiveFieldValue> { field }, rs, ri, depth: 1, ct: TestContext.Current.CancellationToken));
+
+        Assert.True(ex != null && UE5DumpUI.Core.PipeLoss.EndsTheWork(ex), ex?.ToString() ?? "no error");
+    }
+
     [Fact]
     public async Task ResolveDrilldown_OrdinaryWalkError_StillSwallowed()
     {

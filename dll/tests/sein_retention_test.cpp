@@ -650,6 +650,21 @@ int main() {
     }
 
     {   Fixture fx;
+        blk("LONG - a folder with no room for the dated name: nothing holds the file, so it is not kept growing");
+        starts(fx);
+        const std::wstring game(242 - fx.root.wstring().size() - 1, L'g');   // the live name fits in MAX_PATH, the dated one does not
+        const fs::path dir = fx.root / game;
+        Sein::InitProcessMirror((game + L".exe").c_str());
+        auto& pipe = Sein::s_files[Sein::LF_Pipe];
+        Sein::Info("PIPE", "early");
+        pipe.written = Grimoire::LOG_MAX_SIZE;
+        Sein::Info("PIPE", "the next");
+        const auto live = Lines(dir / "pipe-0.log");
+        check("LONG: started again", live.size() == 2 && Said(live[0]).find("Log rotated") != std::string::npos && Said(live[1]) == "[INFO] [PIPE] the next", Joined(live).c_str());
+        ends(fx);
+    }
+
+    {   Fixture fx;
         blk("CLOSED - a file that cannot be opened at the start");
         starts(fx);
         const fs::path dir = fx.root / "Game";

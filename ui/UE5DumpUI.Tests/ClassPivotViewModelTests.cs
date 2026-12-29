@@ -60,9 +60,9 @@ public class ClassPivotViewModelTests : IDisposable
     /// class load it ends with, settle. The refresh runs on the thread pool: a test that went straight on would race it,
     /// and if it landed after a DataTable was picked, its class reload would replace PendingLoad and, with a class still
     /// picked from a snapshot source, clear the table's fields.</summary>
-    private static async Task ConnectAsync(ClassPivotViewModel vm)
+    private static async Task ConnectAsync(ClassPivotViewModel vm, string peHash = "")
     {
-        vm.SetEngineState(new EngineState());
+        vm.SetEngineState(new EngineState { PeHash = peHash });
         await vm.PendingRefresh!;
         await SettleLoadsAsync(vm);
     }
@@ -1652,7 +1652,7 @@ public class ClassPivotViewModelTests : IDisposable
     {
         await SeedInventoryAsync();
         var vm = new ClassPivotViewModel(_store, new MockLoggingService(), null, new DtDumpService());
-        await ConnectAsync(vm);
+        await ConnectAsync(vm, "G");
         vm.SelectedSource = "DataTable";
         await SettleLoadsAsync(vm);
         vm.SelectedDataTable = vm.DataTables[0];
@@ -1675,7 +1675,7 @@ public class ClassPivotViewModelTests : IDisposable
     {
         await SeedInventoryAsync();
         var vm = new ClassPivotViewModel(_store, new MockLoggingService(), null, new DtDumpService());
-        await ConnectAsync(vm);
+        await ConnectAsync(vm, "G");
         vm.SelectedSource = "DataTable";
         await SettleLoadsAsync(vm);
         vm.SelectedDataTable = vm.DataTables[0];
@@ -1702,7 +1702,7 @@ public class ClassPivotViewModelTests : IDisposable
     {
         await SeedInventoryAsync();
         var vm = new ClassPivotViewModel(_store, new MockLoggingService(), null, new DtDumpService());
-        await ConnectAsync(vm);
+        await ConnectAsync(vm, "G");
         vm.SelectedSource = "DataTable";
         await SettleLoadsAsync(vm);
         vm.SelectedDataTable = vm.DataTables[0];
