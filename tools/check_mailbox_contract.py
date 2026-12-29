@@ -46,8 +46,9 @@ WHAT ELSE MIRRORS THE LAYOUT
 
   And `check_cs_mirrors` does the same for the C# generators: `CeMailboxLayout.cs`, the
   constants a generator declares for itself, and an offset written straight into the Lua
-  text it emits (`mb + 0x340`). Their unit tests compare them with their own literals, so
-  a moved field that went through the bump procedure would leave them all green.
+  text it emits (`mb + 0x340`); a command or op id written there as a bare number fails.
+  Their unit tests compare them with their own literals, so a moved field that went
+  through the bump procedure would leave them all green.
 
   The registry below is deliberately CLOSED: a layout-shaped constant in a mirrored file
   that is not registered here is a hard failure, not a skip. That is what stops the gap
@@ -148,6 +149,7 @@ GOLDEN_VERSION = 9
 GOLDEN_HASH = "e47d01698e530071c5de8cc11f7d5a2b341ea2f2569da1c2468cced81acc3ee7"
 
 MIMIC_H = os.path.join("dll", "src", "Mimic.h")
+LAUFEN_H = os.path.join("dll", "src", "Laufen.h")
 LAYOUT_CS = os.path.join("ui", "UE5DumpUI", "Services", "CeMailboxLayout.cs")
 
 # Enums whose VALUES a generated script depends on.
@@ -222,12 +224,18 @@ LUA_CONSTEXPR_ALIASES = {
     "MAILBOX_CONTRACT_INVOKE_OUT": "MAILBOX_CONTRACT_INVOKE_OUT",
 }
 
+# An offset added to the mailbox's address in the emitted text, its fallback form (`mb + (OVERRIDE or 0x328)`) included.
+CS_INLINE_OFFSET = re.compile(
+    r"\b(?:_?mb\w*|mailbox|g_invokeMailbox)\s*\+\s*(?:\(\s*\w+\s+or\s+)?(0[xX][0-9a-fA-F]+|\d+)")
+# A command id, or an op / knob id, written into the emitted text as a bare number. 0 is the cleared word.
+CS_BARE_ID = re.compile(r"\{(?:CeMailboxLayout\.)?(OffCmd|OffInstanceAddr)\},\s*([1-9]\d*|0[xX][0-9a-fA-F]+)\b")
+
 # ---- the C# generators ----------------------------------------------------------------
 CS_SERVICES = os.path.join("ui", "UE5DumpUI", "Services")
 # A C# file with one of these in it writes to, or reads from, the mailbox.
 CS_MAILBOX_MARKS = ("CeMailboxLayout", "g_invokeMailbox")
 # A numeric constant of such a file whose name starts like this is layout surface.
-CS_LAYOUT_NAME = re.compile(r"(?:Off|Cmd|Op|Init|Status|TimeOp|InvOut|Contract|ParamsData)(?=[A-Z0-9]|Bytes)")
+CS_LAYOUT_NAME = re.compile(r"(?:Off|Cmd|Op|Init|Status|TimeOp|InvOut|Contract|ParamsData|Knob)(?=[A-Z0-9]|Bytes)")
 
 # (file, constant) -> what it copies: ("field", MailboxData field, bytes into it),
 # ("enum", enum, member), ("const", Mimic.h constexpr), ("size", MailboxData array field)
@@ -251,6 +259,9 @@ CS_LAYOUT_ALIASES = {
         ("InitReady", ("enum", "InitState", "INIT_READY")),
         ("InitFailed", ("enum", "InitState", "INIT_FAILED")),
         ("InitSkipped", ("enum", "InitState", "INIT_SKIPPED")),
+        ("CmdInvoke", ("enum", "Cmd", "CMD_INVOKE")),
+        ("CmdFindInstance", ("enum", "Cmd", "CMD_FIND_INSTANCE")),
+        ("CmdFindFunction", ("enum", "Cmd", "CMD_FIND_FUNCTION")),
         ("CmdSetDebugCamera", ("enum", "Cmd", "CMD_SET_DEBUG_CAMERA")),
         ("CmdTeleport", ("enum", "Cmd", "CMD_TELEPORT")),
         ("CmdProtect", ("enum", "Cmd", "CMD_PROTECT")),
@@ -283,13 +294,31 @@ CS_LAYOUT_ALIASES.update({
     ("CoordLibraryScriptGenerator.cs", "OpExplicit"): ("enum", "TeleportOp", "TP_OP_EXPLICIT"),
     ("CoordLibraryScriptGenerator.cs", "OpGetPose"): ("enum", "TeleportOp", "TP_OP_GET_POSE"),
     ("FlyScriptGenerator.cs", "OpSetPreset"): ("enum", "FlyOp", "FLY_OP_SET_PRESET"),
+    ("FlyScriptGenerator.cs", "OpSetEnabled"): ("enum", "FlyOp", "FLY_OP_SET_ENABLED"),
+    ("FlyScriptGenerator.cs", "OpSetNoclip"): ("enum", "FlyOp", "FLY_OP_SET_NOCLIP"),
+    ("MovementScriptGenerator.cs", "KnobGravityDirection"): ("knobs",),
     ("ForegroundScriptGenerator.cs", "OpSet"): ("enum", "ForegroundOp", "FG_OP_SET"),
     ("ProtectionScriptGenerator.cs", "OpSetGodMode"): ("enum", "ProtectOp", "PROTECT_OP_SET_GODMODE"),
+})
+CS_LAYOUT_ALIASES.update({
+    ("TeleportScriptGenerator.cs", name): ("enum", "TeleportOp", "TP_OP_" + op) for name, op in (
+        ("OpGetPose", "GET_POSE"),
+        ("OpSave", "SAVE"),
+        ("OpRecall", "RECALL"),
+        ("OpCursor", "CURSOR"),
+        ("OpClearMarker", "CLEAR_MARKER"),
+        ("OpRecallLast", "RECALL_LAST"),
+        ("OpBugItSave", "BUGIT_SAVE"),
+        ("OpBugItGo", "BUGIT_GO"),
+        ("OpGetPov", "GET_POV"),
+        ("OpRelative", "RELATIVE"),
+        ("OpExplicit", "EXPLICIT"),
+        ("OpSetCursor", "SET_CURSOR"),
+    )
 })
 
 # (file, offset written into the emitted text) -> the byte of paramsData it stands for.
 CS_INLINE_PARAMS = {
-    ("BakedScriptGenerator.cs", 0x328): 0,
     ("TeleportScriptGenerator.cs", 0x331): 9,
     ("TeleportScriptGenerator.cs", 0x340): 24,
     ("TeleportScriptGenerator.cs", 0x348): 32,
@@ -522,6 +551,9 @@ def check_cs_mirrors(root, mimic, offsets):
         return [f"MailboxContract: {err or 'struct not found in Mimic.h'}"], 0
     sizes = dict(re.findall(r"\b(\w+)\s*\[\s*(\d+)\s*\]", mimic))
 
+    # CMD_MOVEMENT's gravity direction takes the knobId after the last of Laufen's knobs.
+    knobs = len(re.findall(r"^\s*KNOB_\w+\s*=\s*\d+", read(os.path.join(root, LAUFEN_H)), re.M))
+
     def expected(what):
         kind = what[0]
         if kind == "field":
@@ -531,6 +563,8 @@ def check_cs_mirrors(root, mimic, offsets):
             return enums.get(what[1], {}).get(what[2])
         if kind == "size":
             return int(sizes[what[1]]) if what[1] in sizes else None
+        if kind == "knobs":
+            return knobs
         if kind == "contract":
             return contract.get(what[1])
         return const_int(mimic, r"\b" + what[1] + r"\s*=\s*(0[xX][0-9a-fA-F]+|\d+)")
@@ -561,7 +595,10 @@ def check_cs_mirrors(root, mimic, offsets):
                                     f"{'gone' if want is None else hex(want)}.")
             if line.lstrip().startswith("//"):
                 continue
-            for lit in re.findall(r"\b(?:mb|mailbox|g_invokeMailbox)\s*\+\s*(0[xX][0-9a-fA-F]+|\d+)", line):
+            for field, lit in CS_BARE_ID.findall(line):
+                problems.append(f"{where}: the emitted text writes {lit} into {field}. Name it: a constant can be "
+                                "registered and checked, a bare number cannot.")
+            for lit in CS_INLINE_OFFSET.findall(line):
                 key, value = (name, int(lit, 0)), int(lit, 0)
                 if key not in CS_INLINE_PARAMS:
                     problems.append(f"{where}: the emitted text reads or writes mailbox + {lit}, which is not in "

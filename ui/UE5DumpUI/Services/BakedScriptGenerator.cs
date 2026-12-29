@@ -284,7 +284,7 @@ public static class BakedScriptGenerator
             Line(sb, "  if not a or a == 0 then a = getAddressSafe('UE5Dumper.g_invokeMailbox') end");
             Line(sb, "  return a or 0");
             Line(sb, "end)()");
-            Line(sb, $"local _PD_dbg = _mb_dbg + (UE5_INVOKE_PARAMS_OFFSET or 0x328)");
+            Line(sb, $"local _PD_dbg = _mb_dbg + (UE5_INVOKE_PARAMS_OFFSET or {CeMailboxLayout.OffParamsData})");
             Line(sb, $"local _DUMP_LEN = {dumpLen}  -- sized to reach the return slot; see ComputeDumpLength");
             Line(sb, "local function _dumpHex(label)");
             Line(sb, "  if _mb_dbg == 0 then");
@@ -386,7 +386,7 @@ public static class BakedScriptGenerator
                         ? "complex return; see After: dump above"
                         : $"complex return at +{returnParam.Offset}, past the "
                           + $"{dumpLen}-byte dump window above -- read it in CE's memory "
-                          + "viewer at g_invokeMailbox + 0x328";
+                          + $"viewer at g_invokeMailbox + {CeMailboxLayout.OffParamsData}";
                     // hint MUST go through EscapeLua like every other interpolated piece
                     // on this line: the does-not-fit branch above contains an apostrophe
                     // ("CE's"), which unescaped closes the single-quoted Lua string
@@ -450,7 +450,7 @@ public static class BakedScriptGenerator
                 Line(sb, "  local _mbret = getAddressSafe('g_invokeMailbox')");
                 Line(sb, "  if not _mbret or _mbret == 0 then _mbret = getAddressSafe('UE5Dumper.g_invokeMailbox') end");
                 Line(sb, "  if _mbret and _mbret ~= 0 then");
-                Line(sb, "    local _PDret = _mbret + (UE5_INVOKE_PARAMS_OFFSET or 0x328)");
+                Line(sb, $"    local _PDret = _mbret + (UE5_INVOKE_PARAMS_OFFSET or {CeMailboxLayout.OffParamsData})");
                 CeInvokeReturn.AppendDecodeAndPrint(sb, className, funcName,
                     returnParam.ParamName, returnParam.UeTypeName,
                     returnParam.Size, returnParam.Offset, "_PDret", "    ");

@@ -217,7 +217,7 @@ public static class InvokeScriptGenerator
         AppendBusyBail(sb, "instance lookup");
         Line(sb, $"writeMbStr({OffClassName}, OWNER_CLASS)");
         Line(sb, $"writeInteger(mb + {OffStatus}, 0)");
-        Line(sb, $"writeInteger(mb + {OffCmd}, 2)");
+        Line(sb, $"writeInteger(mb + {OffCmd}, {CeMailboxLayout.CmdFindInstance})");
         Line(sb, "waitDone()");
         Line(sb);
 
@@ -239,7 +239,7 @@ public static class InvokeScriptGenerator
         Line(sb, $"writeQword(mb + {OffInstanceAddr}, instanceAddr)");
         Line(sb, $"writeMbStr({OffFuncName}, FUNC_NAME)");
         Line(sb, $"writeInteger(mb + {OffStatus}, 0)");
-        Line(sb, $"writeInteger(mb + {OffCmd}, 3)");
+        Line(sb, $"writeInteger(mb + {OffCmd}, {CeMailboxLayout.CmdFindFunction})");
         Line(sb, "waitDone()");
         Line(sb);
 
@@ -338,7 +338,7 @@ public static class InvokeScriptGenerator
         Line(sb, $"writeQword(mb + {OffInstanceAddr}, instanceAddr)");
         Line(sb, $"writeQword(mb + {OffUfuncAddr}, ufuncPtr)");
         Line(sb, $"writeInteger(mb + {OffStatus}, 0)");
-        Line(sb, $"writeInteger(mb + {OffCmd}, 1)");
+        Line(sb, $"writeInteger(mb + {OffCmd}, {CeMailboxLayout.CmdInvoke})");
         Line(sb, "dbg('  Invoking via mailbox...')");
         Line(sb, "waitDone()");
         Line(sb);
@@ -550,7 +550,7 @@ public static class InvokeScriptGenerator
         Line(sb, $"    writeQword(mb + {OffInstanceAddr}, instanceAddr)");
         Line(sb, $"    writeQword(mb + {OffUfuncAddr}, ufuncPtr)");
         Line(sb, $"    writeInteger(mb + {OffStatus}, 0)");
-        Line(sb, $"    writeInteger(mb + {OffCmd}, 1)");
+        Line(sb, $"    writeInteger(mb + {OffCmd}, {CeMailboxLayout.CmdInvoke})");
         Line(sb, "    dbg('  Invoking via mailbox...')");
         Line(sb, "    waitDone()");
         Line(sb, $"    local result = readInteger(mb + {OffResult}, true)");

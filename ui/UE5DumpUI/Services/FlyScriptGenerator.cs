@@ -30,12 +30,14 @@ public static class FlyScriptGenerator
     //   0x18 ufuncAddr    = value (enable 1|0 / preset 0|1|2 / noclip 1|0)
     private const int CmdFly = CeMailboxLayout.CmdFly;
     private const int OpSetPreset = 2;   // FLY_OP_SET_PRESET
+    private const int OpSetEnabled = 0;  // FLY_OP_SET_ENABLED
+    private const int OpSetNoclip = 4;   // FLY_OP_SET_NOCLIP
 
     /// <summary>Which Fly toggle to emit — the enum value IS the mailbox op.</summary>
     public enum FlyToggle
     {
-        Enabled = 0,   // FLY_OP_SET_ENABLED
-        Noclip  = 4,   // FLY_OP_SET_NOCLIP
+        Enabled = OpSetEnabled,
+        Noclip  = OpSetNoclip,
     }
 
     /// <summary>Keyboard presets (index = Dunste::Preset / FLY_OP_SET_PRESET value).</summary>

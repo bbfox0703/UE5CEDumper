@@ -26,6 +26,20 @@ public static class TeleportScriptGenerator
     // Mailbox layout — see dll/src/Mimic.h (MailboxData / TeleportOp).
     private const int CmdTeleport = CeMailboxLayout.CmdTeleport;
 
+    // Mimic.h TeleportOp, TP_OP_ and the same words.
+    private const int OpGetPose = 0;
+    private const int OpSave = 1;
+    private const int OpRecall = 2;
+    private const int OpCursor = 4;
+    private const int OpClearMarker = 6;
+    private const int OpRecallLast = 7;
+    private const int OpBugItSave = 9;
+    private const int OpBugItGo = 10;
+    private const int OpGetPov = 11;
+    private const int OpRelative = 12;
+    private const int OpExplicit = 13;
+    private const int OpSetCursor = 14;
+
     public enum Action
     {
         Save, Recall, RecallLast, BugIt, BugItGo, Cursor, GetPov, ClearAll,
@@ -48,19 +62,19 @@ public static class TeleportScriptGenerator
 
         int op = action switch
         {
-            Action.Save => 1,
-            Action.Recall => 2,
-            Action.RecallLast => 7,   // TP_OP_RECALL_LAST (slot ignored)
-            Action.BugIt => 9,        // TP_OP_BUGIT_SAVE  (store current pose)
-            Action.BugItGo => 10,     // TP_OP_BUGIT_GO    (go to stored pose)
-            Action.Cursor => 4,
-            Action.GetPov => 11,      // TP_OP_GET_POV     (read camera POV)
-            Action.Relative => 12,    // TP_OP_RELATIVE    (move along facing)
-            Action.Explicit => 13,    // TP_OP_EXPLICIT    (go to coordinates)
-            Action.CursorOn => 14,    // TP_OP_SET_CURSOR  (slot field = 1)
-            Action.CursorOff => 14,   // TP_OP_SET_CURSOR  (slot field = 0)
-            Action.GetPose => 0,      // TP_OP_GET_POSE    (read current coords)
-            _ => 2,
+            Action.Save => OpSave,
+            Action.Recall => OpRecall,
+            Action.RecallLast => OpRecallLast,   // slot ignored
+            Action.BugIt => OpBugItSave,         // store current pose
+            Action.BugItGo => OpBugItGo,         // go to stored pose
+            Action.Cursor => OpCursor,
+            Action.GetPov => OpGetPov,           // read camera POV
+            Action.Relative => OpRelative,       // move along facing
+            Action.Explicit => OpExplicit,       // go to coordinates
+            Action.CursorOn => OpSetCursor,      // slot field = 1
+            Action.CursorOff => OpSetCursor,     // slot field = 0
+            Action.GetPose => OpGetPose,         // read current coords
+            _ => OpRecall,
         };
         // For SET_CURSOR the slot/ufuncAddr field carries the show flag (1/0).
         int slotField = action switch
@@ -319,7 +333,7 @@ public static class TeleportScriptGenerator
         AppendLeaveSlotLoopOnError(sb, "  ");
         Line(sb, $"  if readInteger(mb + {CeMailboxLayout.OffCmd}) == 0 then");
         Line(sb, $"    writeQword(mb + {CeMailboxLayout.OffUfuncAddr}, slot)            -- slot");
-        Line(sb, $"    writeQword(mb + {CeMailboxLayout.OffInstanceAddr}, 6)               -- op = CLEAR_MARKER");
+        Line(sb, $"    writeQword(mb + {CeMailboxLayout.OffInstanceAddr}, {OpClearMarker})               -- op = CLEAR_MARKER");
         Line(sb, $"    writeInteger(mb + {CeMailboxLayout.OffStatus}, 0)             -- clear status");
         Line(sb, $"    writeInteger(mb + {CeMailboxLayout.OffCmd}, {CmdTeleport})  -- CMD_TELEPORT (write LAST)");
         // Same shape as the single-op wait above: momentary row, so flag and break.
