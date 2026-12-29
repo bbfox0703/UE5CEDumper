@@ -4330,7 +4330,7 @@ inner's type, struct and object class, never its enum: nothing named `inner_enum
 - **Solide SOLIDE-REFUSAL:** a refused re-arm has already changed the job's value. Unreachable from the
   UI today. (✅ Fixed 2026-12-22, `[SOLIDE-HOLD-GAPS-2026-12-22]`: a refused re-arm puts the hold back as it was.)
 - **Laufen's B22 refusal** lands on the "no pawn" message, widening `[W2-MS-PROMISE]`. (✅ Covered by B21: that message no longer promises anything.)
-- **`UsmapExportService.GenerateUsmapAsync`** drops classes whose walk throws, without counting them
+- ✅ **Done 2026-12-29, red then green; in build 3833.** **`UsmapExportService.GenerateUsmapAsync`** drops classes whose walk throws, without counting them
   (P1).
 - **Interesting Functions / Properties / Console / Property Search `ClearOnDisconnect`** do not
   supersede an in-flight Task.Run scoring pass. The window is sub-second.

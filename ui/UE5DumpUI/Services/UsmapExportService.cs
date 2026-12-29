@@ -122,7 +122,7 @@ public static class UsmapExportService
     /// Generate a complete USMAP binary file from the connected game's data.
     /// </summary>
     /// <param name="warnings">[P1-ENUMNAMES] Collects what the finished export must still say -- the enum
-    /// warning, which a progress line alone loses one pipe round-trip later. Null to ignore.</param>
+    /// warning, which a progress line alone loses one pipe round-trip later, and how many classes are missing. Null to ignore.</param>
     public static async Task<byte[]> GenerateUsmapAsync(
         IDumpService dump, IProgress<string>? progress = null,
         CancellationToken ct = default, ICollection<string>? warnings = null)
@@ -170,7 +170,7 @@ public static class UsmapExportService
 
         // 3. Walk each class to get field definitions
         var classInfos = new List<ClassInfoModel>();
-        int walked = 0;
+        int walked = 0, unreadable = 0;
 
         foreach (var (addr, name) in structTargets)
         {
@@ -184,11 +184,15 @@ public static class UsmapExportService
                 var classInfo = await dump.WalkClassAsync(addr, ct);
                 classInfos.Add(classInfo);
             }
-            catch
+            // A cancel and a lost connection end the export: every class after them would count as unreadable too.
+            catch (Exception ex) when (ex is not (OperationCanceledException or IOException))
             {
-                // Skip classes that fail to walk
+                unreadable++;
             }
         }
+        if (unreadable > 0)
+            warnings?.Add($"⚠ {unreadable:N0} of {structTargets.Count:N0} classes could not be read and are missing "
+                          + "from the .usmap");
 
         // 4. Build binary
         progress?.Report("Writing USMAP...");
