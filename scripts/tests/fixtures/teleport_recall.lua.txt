@@ -83,7 +83,7 @@ while _idleCmd ~= 0 do
   else _idleOver = (_idleIters >= 100) end
   if _idleOver then hadError = true; break end
 end
-if readInteger(mb + 0x00) == 0 then
+if not hadError and readInteger(mb + 0x00) == 0 then
   writeQword(mb + 0x18, 1)           -- slot / show flag
   writeQword(mb + 0x10, 2)             -- op
   writeInteger(mb + 0x04, 0)             -- clear status

@@ -3791,12 +3791,12 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
   - ✅ **Done 2026-12-29; in build 3839.** `PropertyScoringTable.cs:93-95` claims "Max" does not fire on `ChannelMaxIndex`, but the tokenizer
     splits that name so it does.
   - ✅ **Done 2026-12-29.** `ProxyImportAnalyzer.cs` spoke of three DLLs where it tracks four.
-  - `DumperDllPathStore` writes UTF-8 without a BOM; CE-side ANSI path handling for a non-ASCII folder
-    was not checked.
-  - `TeleportScriptGenerator.cs:126-127` has a ~15 ms boundary where a busy flag suppresses the
-    command's own error message.
-  - Stale comments at `CeLuaHygiene.cs:324-329`, `MainWindow.axaml.cs:290` and
-    `Constants.cs:199-261`.
+  - ✅ **Checked 2026-12-29: handled.** `DumperDllPathStore` writes UTF-8 without a BOM; the `.CT` turns each path into
+    the bytes CE needs (`ue5_pathForms`, `scripts/tests/ct_ansi_path_test.lua`).
+  - ✅ **Done 2026-12-29, red then green; in build 3842.** `TeleportScriptGenerator.cs:126-127` has a ~15 ms boundary where
+    a busy flag suppresses the command's own error message. Clear all passed over a slot in silence there too.
+  - ✅ **Read again 2026-12-29; in build 3842.** Stale comments at `CeLuaHygiene.cs:324-329`, `MainWindow.axaml.cs:290` and
+    `Constants.cs:199-261`: gone, but for one wrong word in the last.
 
 ⬜ **For the fix pass:**
 - `[A1-COORD-RESURRECT]` and `[A1-COORD-BACKUP]` land together (same store).

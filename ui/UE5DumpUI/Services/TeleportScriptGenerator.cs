@@ -134,9 +134,10 @@ public static class TeleportScriptGenerator
         // hadError is set AT the break, not only in the else below: a bare `then break end`
         // is exactly the silent-timeout shape CeLuaHygieneTests forbids, and the rule is
         // right — the flag has to be true from the moment the wait gives up. The message
-        // lives in the else so it is emitted once.
+        // lives in the else so it is emitted once. The gate asks for hadError too: a mailbox that frees itself between
+        // the two reads would otherwise take the command with every message about it switched off.
         CeLuaHygiene.AppendIdleWait(sb, "mb", "hadError = true; break");
-        Line(sb, $"if readInteger(mb + {CeMailboxLayout.OffCmd}) == 0 then");
+        Line(sb, $"if not hadError and readInteger(mb + {CeMailboxLayout.OffCmd}) == 0 then");
         if (op == 4)
         {
             Line(sb, $"  writeDouble(mb + {CeMailboxLayout.OffParamsData}, {Lua(zOffset)})   -- zOffset");
@@ -360,6 +361,11 @@ public static class TeleportScriptGenerator
                  + ".. tostring(code) .. ')')");
         Line(sb, "      break");
         Line(sb, "    end");
+        // Another command got in after the wait: this slot was not sent, so "all cleared" would be untrue.
+        Line(sb, "  else");
+        Line(sb, "    hadError = true");
+        Line(sb, "    showMessage('[Teleport] mailbox busy -- slot ' .. slot .. ' was NOT cleared')");
+        Line(sb, "    break");
         Line(sb, "  end");
         Line(sb, "end");
         Line(sb, "if not hadError then dbg('[Teleport] all markers cleared') end");
