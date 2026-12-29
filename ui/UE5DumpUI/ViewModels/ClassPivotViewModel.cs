@@ -428,8 +428,20 @@ public partial class ClassPivotViewModel : ViewModelBase
         {
             // Snapshot vs Snapshot-Array have different class lists (array classes
             // are a subset) — reload for the new source.
-            PendingLoad = LoadClassesAsync();
+            PendingLoad = LoadClassesThenKeptFieldsAsync();
         }
+    }
+
+    /// <summary>Load the source's classes, then the fields of the class that stayed picked. The switch cleared its
+    /// fields, and a class list equal to the one on screen is not rebuilt, so no selection change asks for them.
+    /// </summary>
+    private async Task LoadClassesThenKeptFieldsAsync()
+    {
+        var kept = SelectedClass;
+        int load = _classLoadId + 1;      // the load started on the next line
+        await LoadClassesAsync();
+        if (load != _classLoadId || kept == null || !ReferenceEquals(kept, SelectedClass)) return;
+        PendingLoad = IsArraySource ? LoadArrayFieldsAsync() : LoadFieldsAsync();
     }
 
     partial void OnSelectedKeyModeChanged(string value)
@@ -442,6 +454,9 @@ public partial class ClassPivotViewModel : ViewModelBase
     partial void OnSelectedClassChanged(PivotClassInfo? value)
     {
         OnPropertyChanged(nameof(CanRunPivot));
+        // Under the DataTable source the field list is the table's: a class reload landing there changes the class
+        // behind it, and leaving that source loads the class's own fields. [CLASSPIVOT-DT-CONNECT-RACE]
+        if (IsDataTableSource) return;
         PendingLoad = IsArraySource ? LoadArrayFieldsAsync() : LoadFieldsAsync();
     }
 
