@@ -2663,6 +2663,21 @@ static std::string FieldList(const ClassInfo& c) {
     for (const FieldInfo& f : c.Fields) s += (s.empty() ? "" : " ") + f.Name;
     return s;
 }
+static void Names() {
+    blk("NAMES: the names kept are let go once there are too many, not only when the last client leaves");
+    Reset(true);
+    const uintptr_t hero = Obj(g_heroClass, "Hero_1"), other = Obj(g_heroClass, "Hero_2");
+    ClearNameCache();
+    for (size_t i = 1; s_nameCache.size() < kMaxNameCacheEntries - 1; ++i) s_nameCache.emplace(i, NameCacheEntry{});   // addresses nothing has
+    check("names.up-to-the-bound", GetName(hero) == "Hero_1" && s_nameCache.size() == kMaxNameCacheEntries, std::to_string(s_nameCache.size()));
+    check("names.one-kept-stays-at-it", GetName(hero) == "Hero_1" && s_nameCache.size() == kMaxNameCacheEntries, std::to_string(s_nameCache.size()));
+    Put<int32_t>(hero + Grimoire::OFF_UOBJECT_NAME, FName("Hero_9"));
+    check("names.another-in-its-place-needs-no-room", GetName(hero) == "Hero_9" && s_nameCache.size() == kMaxNameCacheEntries, std::to_string(s_nameCache.size()));
+    check("names.one-more", GetName(other) == "Hero_2" && s_nameCache.size() == 1, std::to_string(s_nameCache.size()));
+    check("names.and-on", GetName(hero) == "Hero_9" && s_nameCache.size() == 2, std::to_string(s_nameCache.size()));
+    ClearNameCache();
+}
+
 static void Memos() {
     blk("MEMO: a class is walked once, until another takes its place or it is the one longest unasked for");
     const auto sized = [](uintptr_t cls, int32_t size) { Put(cls + DynOff::USTRUCT_PROPSSIZE, size); };   // nothing the memo looks at
@@ -2785,7 +2800,7 @@ static const Block kBlocks[] = {
     { "delegates", Delegates }, { "optionals", Optionals },
     { "objects", Objects }, { "gaps", Gaps }, { "previews", Previews }, { "tables", Tables }, { "subsystems", Subsystems },
     { "layouts", Layouts }, { "searches", Searches }, { "pages", Pages }, { "classes", Classes }, { "calls", Calls }, { "snapshots", Snapshots }, { "measures", Measures }, { "words", Words },
-    { "memos", Memos },
+    { "memos", Memos }, { "names", Names },
 };
 
 int main(int argc, char** argv) {

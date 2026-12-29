@@ -1622,6 +1622,54 @@ public class ClassPivotViewModelTests : IDisposable
         Assert.Equal(new[] { "Damage" }, vm.Fields.Select(f => f.Name));
     }
 
+    /// <summary>[CLASSPIVOT-DT-CONNECT-RACE] A class reload that lands while a table is shown changes the class behind
+    /// it; the fields on screen are the table's.</summary>
+    [Fact]
+    public async Task InDataTableSource_AClassReload_LeavesTheTablesFieldsAlone()
+    {
+        var store = new ArrayFieldGatedStore();
+        var vm = new ClassPivotViewModel(store, new MockLoggingService(), null, new DtDumpService());
+        store.ArrayFieldsOfA.SetResult(ItemsArray);
+        await PickArrayClassAAsync(vm);
+        await SettleLoadsAsync(vm);
+        await ConnectAsync(vm);
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        vm.SelectedDataTable = vm.DataTables[0];
+        await SettleLoadsAsync(vm);
+        Assert.Equal(new[] { "Damage" }, vm.Fields.Select(f => f.Name));
+
+        await vm.RefreshAsync();                        // lists the scalar classes: A is not one, so it is let go
+        await SettleLoadsAsync(vm);
+
+        Assert.Equal(new[] { "Damage" }, vm.Fields.Select(f => f.Name));
+        Assert.True(vm.CanRunPivot);
+    }
+
+    /// <summary>A look at the DataTable source and back: the class is still picked, so its fields are shown again.
+    /// </summary>
+    [Fact]
+    public async Task BackFromTheDataTableSource_AClassStillPicked_ShowsItsFields()
+    {
+        await SeedInventoryAsync();
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        await SettleLoadsAsync(vm);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+        var fields = vm.Fields.Select(f => f.Name).ToList();
+        Assert.NotEmpty(fields);
+
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        Assert.Empty(vm.Fields);
+        vm.SelectedSource = "Snapshot";
+        await SettleLoadsAsync(vm);
+
+        Assert.NotNull(vm.SelectedClass);
+        Assert.Equal(fields, vm.Fields.Select(f => f.Name));
+    }
+
     [Fact]
     public async Task InArraySource_ASnapshotSwitch_SupersedesTheOldSnapshotsArrayFieldLoad()
     {

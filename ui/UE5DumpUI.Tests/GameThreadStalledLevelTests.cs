@@ -45,6 +45,27 @@ public class GameThreadStalledLevelTests
         Assert.Null(level.Observe(false));   // already false — no spurious OFF
     }
 
+    /// <summary>Each lane's read loop raises from its own thread. One held up between its reading and its raise must not
+    /// deliver a level the other lane has already ended.</summary>
+    [Fact]
+    public async Task ARaiseHeldUp_IsNotOvertakenByTheOtherLanes()
+    {
+        var level = new GameThreadStalledLevel();
+        var raised = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        using var inRaise = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+
+        var ct = TestContext.Current.CancellationToken;
+        var bulk = Task.Run(() => level.Observe(true, v => { inRaise.Set(); goOn.Wait(ct); raised.Enqueue(v); }), ct);
+        inRaise.Wait(ct);
+        var interactive = Task.Run(() => level.Observe(false, raised.Enqueue), ct);
+        await Task.WhenAny(interactive, Task.Delay(300, ct));   // it may have to wait for the first
+        goOn.Set();
+        await Task.WhenAll(bulk, interactive);
+
+        Assert.Equal(new[] { true, false }, raised);   // the last word is that the game runs
+    }
+
     [Fact]
     public void Reset_MakesTheFirstObservationRaiseAgain()
     {

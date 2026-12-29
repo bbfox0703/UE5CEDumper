@@ -248,4 +248,85 @@ public class DisconnectLeftoversTests
         Assert.NotNull(cleared);                        // the disconnect did happen inside the batch
         Assert.Equal(cleared, status());
     }
+
+    // ── A list still being scored when the game goes ─────────────────────────────────────────────────────────────
+
+    private sealed class ListingDump : StubDumpService
+    {
+        public TaskCompletionSource Reply { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Fail { get; init; }
+
+        public override async Task<AllFunctionsResult> ListAllFunctionsAsync(
+            bool gameOnly = true, int limit = 100000, CancellationToken ct = default)
+        {
+            await Reply.Task;
+            if (Fail) throw new System.IO.IOException("Pipe disconnected");
+            return new AllFunctionsResult
+            {
+                Total = 1, ScannedClasses = 1,
+                Functions = new() { new AllFunctionEntry { ClassName = "APawn", FuncName = "SetHealth", FunctionFlags = 0x0400_0200 } },
+            };
+        }
+
+        public override async Task<PropertySearchBatchResult> SearchPropertiesBatchAsync(
+            string[] queries, string[]? types = null, bool gameOnly = true, int limitPerQuery = 200, CancellationToken ct = default)
+        {
+            await Reply.Task;
+            if (Fail) throw new System.IO.IOException("Pipe disconnected");
+            return new PropertySearchBatchResult
+            {
+                Total = 1, ScannedClasses = 1,
+                PerQuery = new() { new() { Query = "health", MatchCount = 1,
+                    Results = new() { new PropertySearchMatch { ClassName = "APawn", PropName = "Health", PropType = "FloatProperty" } } } },
+            };
+        }
+    }
+
+    /// <summary>The scoring runs after the last reply, on another thread: a disconnect in between clears the panel, and
+    /// the rows of the game that is gone must not come back into it.</summary>
+    [Theory]
+    [InlineData("functions", false)]
+    [InlineData("properties", false)]
+    [InlineData("console", false)]
+    [InlineData("functions", true)]
+    [InlineData("properties", true)]
+    [InlineData("console", true)]
+    public async Task A_load_the_disconnect_overtook_leaves_the_panel_cleared(string panel, bool fails)
+    {
+        async Task<(int Rows, string Status, string? Error, bool Loading)> Run(bool disconnect)
+        {
+            var dump = new ListingDump { Fail = fails };
+            var log = new MockLoggingService();
+            (Func<Task> load, Action clear, Func<(int, string, string?, bool)> shown) = panel switch
+            {
+                "functions" => Of(new InterestingFunctionsViewModel(dump, log)),
+                "properties" => Of2(new InterestingPropertiesViewModel(dump, log)),
+                _ => Of3(new ConsoleViewModel(dump, log)),
+            };
+            var loading = load();
+            if (disconnect) clear();
+            var cleared = shown();
+            dump.Reply.SetResult();
+            await loading;
+            var after = shown();
+            if (disconnect) Assert.Equal(cleared.Item2, after.Item2);
+            return after;
+        }
+
+        var (rows, _, error, busy) = await Run(disconnect: true);
+        Assert.Equal(0, rows);
+        Assert.True(string.IsNullOrEmpty(error), error);
+        Assert.False(busy);
+
+        var normal = await Run(disconnect: false);      // the control: the same reply without the disconnect is shown
+        Assert.Equal(fails ? 0 : 1, normal.Rows);
+        Assert.Equal(fails, !string.IsNullOrEmpty(normal.Error));
+
+        static (Func<Task>, Action, Func<(int, string, string?, bool)>) Of(InterestingFunctionsViewModel vm)
+            => (() => vm.LoadCommand.ExecuteAsync(null), vm.ClearOnDisconnect, () => (vm.Results.Count, vm.StatusText, vm.ErrorMessage, vm.IsLoading));
+        static (Func<Task>, Action, Func<(int, string, string?, bool)>) Of2(InterestingPropertiesViewModel vm)
+            => (() => vm.LoadCommand.ExecuteAsync(null), vm.ClearOnDisconnect, () => (vm.Results.Count, vm.StatusText, vm.ErrorMessage, vm.IsLoading));
+        static (Func<Task>, Action, Func<(int, string, string?, bool)>) Of3(ConsoleViewModel vm)
+            => (() => vm.LoadCommand.ExecuteAsync(null), vm.ClearOnDisconnect, () => (vm.Results.Count, vm.StatusText, vm.ErrorMessage, vm.IsLoading));
+    }
 }

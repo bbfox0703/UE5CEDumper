@@ -38,6 +38,12 @@ internal sealed class GameThreadStalledLevel
         }
     }
 
+    /// <summary>As <see cref="Observe(bool)"/>, and hands a change to <paramref name="raise"/>.</summary>
+    public void Observe(bool stalled, Action<bool> raise)
+    {
+        if (Observe(stalled) is bool level) raise(level);
+    }
+
     /// <summary>Reset to "not stalled" on a (re)connect so a fresh session starts
     /// clean and the first observation after connect always raises.</summary>
     public void Reset()

@@ -65,6 +65,7 @@ struct NameCacheEntry {
     std::string       name;
 };
 static std::unordered_map<uintptr_t, NameCacheEntry> s_nameCache;
+static constexpr size_t kMaxNameCacheEntries = 1'000'000;   // some 100 MB
 
 // ── Cache mutexes (thread-safety for parallel GObjects walks) ──────────────
 // Aura's value/reference/container scans walk the whole GObjects array across

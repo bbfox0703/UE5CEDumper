@@ -3220,6 +3220,43 @@ public class TeleportViewModelTests
         Assert.DoesNotContain("UE5.3", vm.StatusText);
     }
 
+    /// <summary>A refusal says what it is. -10 is a hold the DLL keeps and writes again every tick, -4 a value it could
+    /// not find or read, -1 a DLL that is not ready; none of them is "no pawn".</summary>
+    [Theory]
+    [InlineData(-10, "held")]
+    [InlineData(-4, "read")]
+    [InlineData(-1, "not ready")]
+    public async Task An_override_the_DLL_did_not_apply_says_why(int state, string says)
+    {
+        var live = new MovementKnob { Resolved = true };
+        var fake = new FakeDumpService
+        {
+            NextGravDir = new MovementVectorResult { State = state, Resolved = true },
+            NextMovementSet = new MovementSetResult { State = state },
+            NextTimeSet = new TimeDilationSetResult { State = state },
+            NextMovementParams = new MovementParams
+            {
+                HasCmc = true, WalkSpeed = live, Gravity = live, Jump = live,
+                GravityDirection = new MovementVectorKnob { Resolved = true },
+            },
+        };
+        var vm = CreateVm(fake, out _);
+        vm.SetConnected(true);
+
+        foreach (var (name, apply) in new (string, CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)[]
+                 {
+                     ("walk", vm.ApplyMoveSpeedCommand), ("gravity", vm.ApplyGravityCommand),
+                     ("direction", vm.ApplyGravDirCommand), ("jump", vm.ForceSuperJumpOnCommand),
+                     ("world", vm.ApplyWorldTimeCommand), ("player", vm.ApplyPawnTimeCommand),
+                 })
+        {
+            await apply.ExecuteAsync(null);
+            Assert.True(vm.StatusText.Contains(says), $"{name}: {vm.StatusText}");
+            Assert.True(!vm.StatusText.Contains("enter gameplay") && !vm.StatusText.Contains("enter a level"),
+                        $"{name}: {vm.StatusText}");
+        }
+    }
+
     [Fact]
     public async Task LocateGravDir_without_a_pawn_is_not_a_version_verdict()
     {
@@ -3533,6 +3570,39 @@ public class TeleportViewModelTests
         Assert.False(saved.ContainsKey("save0"));
         Assert.True(recall2.Conflicted);                  // still flagged: nothing has registered it
         Assert.Equal("Ctrl+F6", recall2.Label);
+    }
+
+    /// <summary>The banner says to free the combo and reconnect: so a connect tries the refused ones again, and only
+    /// those.</summary>
+    [Fact]
+    public void A_combo_taken_at_startup_is_tried_again_on_a_connect()
+    {
+        var platform = new FakePlatform();
+        new TeleportHotkeyStore(platform).Save(new Dictionary<string, TeleportHotkeyBinding>
+        {
+            ["save0"] = new TeleportHotkeyBinding(HotkeyModifiers.Control, 0x74),
+            ["recall2"] = new TeleportHotkeyBinding(HotkeyModifiers.Control, 0x75),
+            ["recall1"] = new TeleportHotkeyBinding(HotkeyModifiers.Control, 0x76),
+            ["fly_toggle"] = new TeleportHotkeyBinding(HotkeyModifiers.Control, 0x78),
+        });
+        var hk = new OsHotkeyService();
+        hk.Taken.Add((HotkeyModifiers.Control, 0x75));
+        hk.Taken.Add((HotkeyModifiers.Control, 0x76));
+        var vm = new TeleportViewModel(new FakeDumpService(), new NoopLogger(), platform,
+            aobMaker: null, globalHotkeys: hk, experimentalGate: new FakeExperimentalGate(enabled: false));
+        var freed = vm.HotkeyRows.First(r => r.ActionId == "recall2");
+        var held = vm.HotkeyRows.First(r => r.ActionId == "recall1");
+        Assert.True(freed.Conflicted && held.Conflicted);
+
+        hk.Taken.Remove((HotkeyModifiers.Control, 0x75));  // the other app let one of them go
+        vm.SetConnected(true);
+        vm.SetConnected(true);                             // the main window says it twice for one connect
+
+        Assert.Equal(new[] { (HotkeyModifiers.Control, 0x74u), (HotkeyModifiers.Control, 0x75u) }, hk.Live);
+        Assert.False(freed.Conflicted);
+        Assert.True(held.Conflicted);
+        Assert.Contains(held.DisplayName, vm.HotkeyWarning);
+        Assert.DoesNotContain(freed.DisplayName, vm.HotkeyWarning);
     }
 
     [Fact]

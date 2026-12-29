@@ -617,6 +617,39 @@ int main() {
     }
 
     {   Fixture fx;
+        blk("HELD - another program has the file open and does not let it be renamed");
+        starts(fx);
+        const fs::path dir = fx.root / "Game";
+        const auto hold = [&](const char* leaf) {   // as a log viewer that asks for no delete sharing
+            return ::CreateFileW((dir / leaf).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        };
+        Write(dir / "init-0.log", "last run\r\n");
+        HANDLE viewer = hold("init-0.log");
+        Sein::InitProcessMirror(L"Game.exe");
+        const auto first = Lines(dir / "init-0.log");
+        check("HELD ⭐: at the start, the last run's lines stay and this run's follow", first.size() == 2 && first[0] == "last run" && Said(first[1]) == started, Joined(first).c_str());
+        ::CloseHandle(viewer);
+
+        auto& pipe = Sein::s_files[Sein::LF_Pipe];
+        Sein::Info("PIPE", "early");
+        viewer = hold("pipe-0.log");
+        pipe.written = Grimoire::LOG_MAX_SIZE;
+        Sein::Info("PIPE", "the next");
+        const auto live = Lines(dir / "pipe-0.log");
+        check("HELD ⭐: at the limit, what was written is kept and the lines go on", live.size() == 4 && Said(live[1]) == "[INFO] [PIPE] early" && Said(live[3]) == "[INFO] [PIPE] the next", Joined(live).c_str());
+        check("HELD: ...and it says it was not archived", live.size() == 4 && Said(live[2]).find("could not be archived") != std::string::npos, Joined(live).c_str());
+        check("HELD: counted from there, so it is not tried again on every line", pipe.written > 0 && pipe.written < 1000, std::to_string(pipe.written).c_str());
+        ::CloseHandle(viewer);
+        pipe.written = Grimoire::LOG_MAX_SIZE;
+        Sein::Info("PIPE", "let go");
+        const auto after = Lines(dir / "pipe-0.log");
+        int kept = 0;
+        for (const auto& e : fs::directory_iterator(dir)) if (e.path().filename().wstring().rfind(L"pipe-2", 0) == 0) kept += static_cast<int>(Lines(e.path()).size());
+        check("HELD: once let go, the next time archives all of it", kept == 4 && after.size() == 2 && Said(after[1]) == "[INFO] [PIPE] let go", Joined(after).c_str());
+        ends(fx);
+    }
+
+    {   Fixture fx;
         blk("CLOSED - a file that cannot be opened at the start");
         starts(fx);
         const fs::path dir = fx.root / "Game";

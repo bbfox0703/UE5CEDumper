@@ -557,6 +557,39 @@ public sealed class PipePerProcessConnectTests
         Assert.False(lanes.IsConnected);
     }
 
+    /// <summary>One lane's pipe dies, and the router takes the other down with it. Nobody cancelled anything: what was
+    /// waiting on the other lane ends as a lost connection too, or a game exit reads as "First Scan cancelled". The
+    /// user's own Disconnect is still a cancel.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_waits_on_either_lane_ends_as_a_lost_connection_only_when_it_was_lost(bool lost)
+    {
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        using var a = new NamedPipeServerStream(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte,
+                                                PipeOptions.Asynchronous, 65536, 65536);
+        using var b = new NamedPipeServerStream(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte,
+                                                PipeOptions.Asynchronous, 65536, 65536);
+        var ct = TestContext.Current.CancellationToken;
+        var accepted = Task.WhenAll(a.WaitForConnectionAsync(ct), b.WaitForConnectionAsync(ct));
+        using var lanes = new LaneRoutingPipeClient(new MockLoggingService());
+        await lanes.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.True(LaneRoutingPipeClient.IsBulk("list_classes") && !LaneRoutingPipeClient.IsBulk("get_pointers"));
+        var bulk = lanes.SendAsync(new JsonObject { ["cmd"] = "list_classes" }, ct);
+        var interactive = lanes.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, ct);
+
+        if (lost) a.Dispose();                          // one lane only; which one does not matter
+        else await lanes.DisconnectAsync();
+
+        foreach (var waiting in new[] { bulk, interactive })
+        {
+            var ex = await Record.ExceptionAsync(() => waiting.WaitAsync(TimeSpan.FromSeconds(10), ct));
+            if (lost) Assert.IsType<IOException>(ex);
+            else Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        }
+    }
+
     [Fact]
     public async Task A_pipe_this_user_may_only_read_refuses_the_first_lane_with_UnauthorizedAccess()
     {

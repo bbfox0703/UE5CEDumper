@@ -95,10 +95,7 @@ public sealed class LaneRoutingPipeClient : IPipeClient
     }
 
     private void RaiseStalledIfChanged(bool stalled)
-    {
-        if (_stalled.Observe(stalled) is bool level)
-            GameThreadStalledChanged?.Invoke(level);
-    }
+        => _stalled.Observe(stalled, level => GameThreadStalledChanged?.Invoke(level));
 
     public bool IsConnected => _interactive.IsConnected && _bulk.IsConnected;
     public event Action<bool>? ConnectionStateChanged;
