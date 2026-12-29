@@ -304,8 +304,9 @@ injected beside a proxy, or another instance of the same game -- writes `<Proces
 instead (`init-0.log` says why). After a take-over, the copy that serves the process is usually that
 second one. The UI's folder lookup does not follow it.
 
-**Retention is age-based (21 days), not a generation count.** `<cat>-0.log` is always the current
-run; at startup the previous one is renamed `<cat>-YYYYMMDD-HHMMSS.log` — stamped from the file's
+**Retention is age-based (21 days), not a generation count.** `<cat>-0.log` is where the current
+run writes (after the last run's lines, if a program held that file at the start and it could not be
+renamed); at startup the previous one is renamed `<cat>-YYYYMMDD-HHMMSS.log` — stamped from the file's
 *own* last-write time, never "now", or archiving would reset a stale log's clock and it would
 survive another full window. Archives past `Grimoire::LOG_RETENTION_DAYS` (DLL) /
 `Constants.LogMaxAgeDays` (UI), and whole per-process folders whose newest file is that old, are

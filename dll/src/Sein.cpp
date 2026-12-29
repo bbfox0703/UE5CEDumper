@@ -189,8 +189,10 @@ static std::string GetTimestamp() {
 //
 // The scheme here is:
 //
-//   <base>-0.log                 ALWAYS the current run. Readers, docs and the UI
-//                                depend on this, so it is deliberately unchanged.
+//   <base>-0.log                 where the current run writes. Readers, docs and the UI
+//                                depend on this, so it is deliberately unchanged. It starts
+//                                with the last run's lines when a program held that file at the
+//                                start; the newest "Logger started" line is where this run begins.
 //   <base>-YYYYMMDD-HHMMSS.log   an archived earlier run
 //   anything older than Grimoire::LOG_RETENTION_DAYS is deleted at startup
 //
@@ -266,8 +268,8 @@ static std::wstring StampFor(const FILETIME& ft) {
     return std::wstring(buf);
 }
 
-// Rename `src` to <base>-<its own mtime>.log. On any failure the file is removed
-// rather than left behind: an un-archivable log would otherwise be invisible to
+// Rename `src` to <base>-<its own mtime>.log. A file another program holds stays where it is; on any other failure
+// it is removed rather than left behind: an un-archivable log would otherwise be invisible to
 // the age prune (which keys on the dated name's mtime) and accumulate forever.
 static void ArchiveByWriteTime(const fs::path& src, const fs::path& dir,
                                const wchar_t* baseName) {
@@ -289,7 +291,10 @@ static void ArchiveByWriteTime(const fs::path& src, const fs::path& dir,
         if (!fs::exists(dst, ec)) {
             fs::rename(src, dst, ec);
             if (!ec) return;
-            break;                 // rename failed (locked?) — fall through to remove
+            // Another program has it open: kept, its next opening appends to it, and the next rotation tries again. A
+            // remove here could succeed if the program let go meanwhile, and take everything written so far.
+            if (ec.value() == ERROR_SHARING_VIOLATION) return;
+            break;                 // it would fail every time (a path too long): removed, or it grows for good
         }
     }
     fs::remove(src, ec);
@@ -383,7 +388,7 @@ static void RotateIfNeeded(LogFileState& fs_state) {
     if (fs_state.file) {
         auto ts = GetTimestamp();
         int n = fprintf(fs_state.file, stillThere
-                            ? "[%s] [WARN] [INIT] Log could not be archived (another program holds it): it goes on here | build: %s\n"
+                            ? "[%s] [WARN] [INIT] Log could not be archived (another program may hold it): it goes on here | build: %s\n"
                             : "[%s] [INFO] [INIT] Log rotated | build: %s\n",
                         ts.c_str(), BuildStamp::VersionString());
         if (n > 0) fs_state.written += static_cast<size_t>(n);
