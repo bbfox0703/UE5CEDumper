@@ -3751,7 +3751,8 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
   committed in 4f2f2dec). No current assertion reads that path:
   `BuildReport_ListsEveryPathAndTheFileDetail` passes on `DllNames`. So the test would not notice if
   the authorised-file line vanished from the report.
-- **The mailbox gate pins only `ContractVersion` on the C# side.** `check_mailbox_contract.py` hashes
+- ✅ **Done 2026-12-29; in build 3839.** The gate reads the C# generators' own copies, inline offsets included, against Mimic.h, and
+  a new one nobody registered fails. **The mailbox gate pins only `ContractVersion` on the C# side.** `check_mailbox_contract.py` hashes
   the DLL surface, but nothing compares these against `Mimic.h`: `CeMailboxLayout`'s offsets and
   command ids, `InvokeScriptGenerator`'s private offsets, or Teleport's inline `0x331` /
   `0x340-0x358`. The tests pin them to their own literals. Today they all agree. But a layout change
