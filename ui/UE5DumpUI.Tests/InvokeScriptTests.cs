@@ -451,6 +451,51 @@ public class InvokeScriptTests
         Assert.Contains("(int32@0)", script);
     }
 
+    // [INVOKE-RETURN-SIGN-2026-12-29] CE reads unsigned unless told otherwise, and the UE type says which it is.
+    [Theory]
+    [InlineData("Int8Property", 1, 0xFF, "-1")]
+    [InlineData("ByteProperty", 1, 0xFF, "255")]
+    [InlineData("Int16Property", 2, 0xFFFE, "-2")]
+    [InlineData("UInt16Property", 2, 0xFFFE, "65534")]
+    [InlineData("IntProperty", 4, 0xFFFFFFFF, "-1")]
+    [InlineData("UInt32Property", 4, 3000000000, "3000000000")]
+    [InlineData("Int64Property", 8, 5, "5")]
+    public void AReturnValueIsPrintedWithTheSignOfItsType(string ueType, int size, long bits, string shown)
+    {
+        string Tail(string s) => s[(s.LastIndexOf(") = ", StringComparison.Ordinal) + 4)..].Trim();
+        string readers = $$"""
+            local function rd(w) return function(_, signed)
+              local v = {{bits}} & ((1 << (8 * w)) - 1)
+              if signed and v >= (1 << (8 * w - 1)) then v = v - (1 << (8 * w)) end
+              return v
+            end end
+            readByte, readSmallInteger, readInteger, readQword = rd(1), rd(2), rd(4), function() return {{bits}} end
+
+            """;
+        var fired = new System.Text.StringBuilder();
+        CeInvokeReturn.AppendDecodeAndPrint(fired, "Pawn", "Get%d", "ReturnValue", ueType, size, 0, "0", "");
+        var (exit, o) = CeLua53Host.Run(readers + fired);
+        Assert.True(exit == 0, o);
+        Assert.Equal(shown, Tail(o));
+
+        // The verify path reads through the helper, whose readers these are.
+        string baked = BakedScriptGenerator.Generate("Pawn", "Get%d", 8, new List<BakedParamValue>(),
+            returnParam: new BakedParamValue("Return%s", ueType, size, 0, ""), verifyReturn: true);
+        string line = string.Join("\n", baked.Split('\n').SkipWhile(l => !l.Contains("local _ret = ")).TakeWhile(l => l.Trim() != "else"));
+        (exit, o) = CeLua53Host.Run(readers + """
+            local function readUFunctionReturn(_, t)
+              if t == 'byte' then return readByte(0) elseif t == 'int16' then return readSmallInteger(0, true)
+              elseif t == 'uint16' then return readSmallInteger(0) elseif t == 'uint32' then return readInteger(0)
+              elseif t == 'int64' then return readQword(0) end
+              return readInteger(0, true)
+            end
+
+            """ + line);
+        Assert.True(exit == 0, o);
+        Assert.Equal(shown, Tail(o));
+        Assert.Contains("Get%d", o);
+    }
+
     [Fact]
     public void Generate_VoidReturn_NoDebugReturnBlock()
     {

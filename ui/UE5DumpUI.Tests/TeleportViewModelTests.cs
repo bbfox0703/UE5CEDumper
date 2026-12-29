@@ -3133,6 +3133,56 @@ public class TeleportViewModelTests
         Assert.Equal("OFF", vm.GravDirState);
     }
 
+    // [HELD-NO-PAWN-2026-12-29] The DLL reports a hold as active while no pawn or world resolves, and applies it to the
+    // next one: the card says so, and the hotkey still turns it off.
+    [Fact]
+    public async Task AHoldWithNoPawnRightNow_IsPending_AndItsHotkeyTurnsItOff()
+    {
+        MovementKnob Held(double x) => new() { Active = true, Multiplier = x, Base = 600 };
+        var fake = new FakeDumpService
+        {
+            NextMovementParams = new MovementParams
+            {
+                HasCmc = false, WalkSpeed = Held(3), Gravity = Held(0.5), Jump = Held(2),
+                GravityDirection = new MovementVectorKnob { Active = true },
+            },
+            NextTimeState = new TimeState { Global = new TimeDilationKnob { Active = true, Value = 0.5 }, Pawn = new TimeDilationKnob() },
+        };
+        var vm = CreateVm(fake, out _);
+        vm.SetConnected(true);
+
+        await vm.RefreshMoveSpeedCommand.ExecuteAsync(null);
+        await vm.RefreshGravityCommand.ExecuteAsync(null);
+        await vm.RefreshSuperJumpCommand.ExecuteAsync(null);
+        await vm.RefreshGravDirCommand.ExecuteAsync(null);
+        await vm.RefreshTimeStateCommand.ExecuteAsync(null);
+
+        foreach (var badge in new[] { vm.MoveSpeedState, vm.GravityState, vm.SuperJumpState, vm.GravDirState, vm.WorldTimeState })
+            Assert.Equal("ON (pending)", badge);
+        Assert.Equal("Unavailable", vm.PawnTimeState);
+        Assert.Contains("3", vm.MoveSpeedCurrentText);
+        Assert.Contains("0.5", vm.WorldTimeCurrentText);
+
+        vm.RunHotkeyAction("movespeed_toggle");
+        Assert.Equal(1.0, fake.LastMovementMultiplier);
+    }
+
+    // [GODMODE-OFF-NO-PAWN-2026-12-29] An OFF is stored nowhere: nothing will "apply once a pawn exists".
+    [Fact]
+    public async Task ForceGodModeOff_WithNoPawn_PromisesNothing()
+    {
+        var fake = new FakeDumpService { NextGodModeState = -3 };
+        var vm = CreateVm(fake, out _);
+        vm.SetConnected(true);
+
+        await vm.ForceGodModeOffCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("will apply", vm.StatusText);
+        Assert.Contains("off", vm.StatusText, StringComparison.OrdinalIgnoreCase);
+
+        await vm.ForceGodModeOnCommand.ExecuteAsync(null);
+        Assert.Contains("will apply once a pawn exists", vm.StatusText);
+    }
+
     [Fact]
     public async Task GravDir_unavailable_when_not_reflected()
     {

@@ -19,6 +19,20 @@ namespace UE5DumpUI.Tests;
 /// </summary>
 public class FreezeScriptGeneratorTests
 {
+    // [SCRIPT-NAME-PERCENT-2026-12-29] The line runs after the freeze has started: an error there leaves CE's row unticked
+    // over a freeze that nothing can stop.
+    [Fact]
+    public void AnEmittedNameIsNeverPartOfAFormatString()
+    {
+        string script = FreezeScriptGenerator.Generate(new FreezeScriptParams
+        {
+            ClassName = "BP_Hero_C", PropertyName = "Crit%d", PropertyOffset = 0x10, UeTypeName = "FloatProperty",
+            PropertySize = 4, BoolFieldMask = 0, BoolNative = false, ValueLiteral = "1.0",
+        });
+        Assert.Contains("Crit%d", script);
+        Assert.DoesNotMatch(@"string\.format\('[^']*Crit%d", script);
+    }
+
     [Theory]
     [InlineData("BoolProperty",    "bool")]
     [InlineData("ByteProperty",    "uint8")]

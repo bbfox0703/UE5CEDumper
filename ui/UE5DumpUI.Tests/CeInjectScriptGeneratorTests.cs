@@ -397,7 +397,8 @@ public class CeInjectScriptGeneratorTests
     /// <summary>Ticks and unticks the generated record on CE's VM. <paramref name="loaded"/> and
     /// <paramref name="initState"/> are what the game holds at the tick; <paramref name="pidAtUntick"/> is the process CE
     /// has open at the untick (it is 100 at the tick).</summary>
-    private static string TickThenUntick(bool loaded, int initState, int pidAtUntick)
+    /// <param name="sleep">What each wait of the script does to the game: by default a scan in flight finishes.</param>
+    private static string TickThenUntick(bool loaded, int initState, int pidAtUntick, string? sleep = null)
     {
         string script = CeInjectScriptGenerator.Generate(Dll);
         string Block(string part) => System.Text.RegularExpressions.Regex.Match(part, @"\{\$lua\}\r?\n(.*?)\r?\n\{\$asm\}",
@@ -410,7 +411,7 @@ public class CeInjectScriptGeneratorTests
             function readInteger(a) return a == 0x1000 + {{CeMailboxLayout.OffInitState}} and STATE or 0 end
             function getOpenedProcessID() return PID end
             function getTickCount() TICK = TICK + 100 return TICK end
-            function sleep() if STATE == {{CeMailboxLayout.InitRunning}} then STATE = {{CeMailboxLayout.InitReady}} end end
+            function sleep() {{sleep ?? $"if STATE == {CeMailboxLayout.InitRunning} then STATE = {CeMailboxLayout.InitReady} end"}} end
             function processMessages() end
             function processMessagesPaintOnly() end
             function reinitializeSymbolhandler() end
@@ -453,6 +454,17 @@ public class CeInjectScriptGeneratorTests
         // Controls: in the same process the record shuts down what it injected, and what it revived.
         Assert.Contains("ticked=true dialogs=0\ncalls=UE5_Shutdown\n", TickThenUntick(loaded: false, 0, pidAtUntick: 100));
         Assert.Contains("calls=UE5_AutoStart,UE5_Shutdown\n", TickThenUntick(loaded: true, 0, pidAtUntick: 100));
+    }
+
+    // [INJECT-ROW-OWNS-NOTHING-2026-12-29] The DLL is in the game, and a scan slower than the wait still ends in a pipe server.
+    [Theory]
+    [InlineData("")]                                                 // the wait runs out
+    [InlineData("STATE = 3")]                                        // start-up failed; the server may be up all the same
+    public void A_start_that_did_not_finish_in_time_is_still_this_records_to_shut_down(string sleep)
+    {
+        Assert.Equal(3, CeMailboxLayout.InitFailed);
+        Assert.Contains("ticked=true dialogs=1\ncalls=UE5_Shutdown\n", TickThenUntick(loaded: false, 0, pidAtUntick: 100, sleep));
+        Assert.Contains("calls=\n", TickThenUntick(loaded: false, 0, pidAtUntick: 200, sleep));   // never in another game
     }
 
     /// <summary>On a Cheat Engine without processMessagesPaintOnly the wait pumps every message, so a second click on the

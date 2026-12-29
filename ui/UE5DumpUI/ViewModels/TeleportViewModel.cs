@@ -5824,71 +5824,72 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     }
 
     private void OnMarkerHotkeyPressed(string actionId)
-    {
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            // Belt-and-suspenders: an experimental-feature hotkey must never fire
-            // while the gate is off (it's normally unregistered — guard a straggler).
-            if (s_experimentalHotkeyIds.Contains(actionId) && !ExperimentalEnabled) return;
+        => Avalonia.Threading.Dispatcher.UIThread.Post(() => RunHotkeyAction(actionId));
 
-            var row = AllHotkeyRows.FirstOrDefault(r => r.ActionId == actionId);
-            string what = row?.DisplayName ?? actionId;
-            if (!CanOperate)
-            {
-                // Honest feedback: the hotkey fired but nothing was sent.
-                MarkHotkeyFired(what, ran: false);
+    /// <summary>What a hotkey does, on the UI thread.</summary>
+    internal void RunHotkeyAction(string actionId)
+    {
+        // Belt-and-suspenders: an experimental-feature hotkey must never fire
+        // while the gate is off (it's normally unregistered — guard a straggler).
+        if (s_experimentalHotkeyIds.Contains(actionId) && !ExperimentalEnabled) return;
+
+        var row = AllHotkeyRows.FirstOrDefault(r => r.ActionId == actionId);
+        string what = row?.DisplayName ?? actionId;
+        if (!CanOperate)
+        {
+            // Honest feedback: the hotkey fired but nothing was sent.
+            MarkHotkeyFired(what, ran: false);
+            return;
+        }
+        MarkHotkeyFired(what, ran: true);
+        // Non-slot actions first (must precede the digit-suffix parse below;
+        // "recall_last" also starts with "recall" but has no slot).
+        switch (actionId)
+        {
+            case "recall_last":  _ = RecallLastCommand.ExecuteAsync(null); return;
+            case "bugit":        _ = CopyAsBugItGoCommand.ExecuteAsync(null); return;
+            case "bugitgo":      _ = RunBugItGoCommand.ExecuteAsync(null); return;
+            case "debugcam_on":  _ = ForceDebugCameraOnCommand.ExecuteAsync(null); return;
+            case "debugcam_off": _ = ForceDebugCameraOffCommand.ExecuteAsync(null); return;
+            case "godmode_on":   _ = ForceGodModeOnCommand.ExecuteAsync(null); return;
+            case "godmode_off":  _ = ForceGodModeOffCommand.ExecuteAsync(null); return;
+            case "superjump_toggle":
+                _ = (_superJumpActive ? ForceSuperJumpOffCommand : ForceSuperJumpOnCommand)
+                    .ExecuteAsync(null);
                 return;
-            }
-            MarkHotkeyFired(what, ran: true);
-            // Non-slot actions first (must precede the digit-suffix parse below;
-            // "recall_last" also starts with "recall" but has no slot).
-            switch (actionId)
-            {
-                case "recall_last":  _ = RecallLastCommand.ExecuteAsync(null); return;
-                case "bugit":        _ = CopyAsBugItGoCommand.ExecuteAsync(null); return;
-                case "bugitgo":      _ = RunBugItGoCommand.ExecuteAsync(null); return;
-                case "debugcam_on":  _ = ForceDebugCameraOnCommand.ExecuteAsync(null); return;
-                case "debugcam_off": _ = ForceDebugCameraOffCommand.ExecuteAsync(null); return;
-                case "godmode_on":   _ = ForceGodModeOnCommand.ExecuteAsync(null); return;
-                case "godmode_off":  _ = ForceGodModeOffCommand.ExecuteAsync(null); return;
-                case "superjump_toggle":
-                    _ = (_superJumpActive ? ForceSuperJumpOffCommand : ForceSuperJumpOnCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "movespeed_toggle":
-                    _ = (_moveSpeedActive ? ResetMoveSpeedCommand : ApplyMoveSpeedCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "gravity_toggle":
-                    _ = (_gravityActive ? ResetGravityCommand : ApplyGravityCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "gravdir_toggle":
-                    _ = (_gravDirActive ? ResetGravDirCommand : ApplyGravDirCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "fly_toggle":
-                    _ = (_flyActive ? ResetFlyCommand : ApplyFlyCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "seethrough_toggle":
-                    _ = (_seeThroughActive ? ResetSeeThroughCommand : ApplySeeThroughCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "pov_get":      _ = GetPovCommand.ExecuteAsync(null); return;
-                case "relative":     _ = TeleportRelativeCommand.ExecuteAsync(null); return;
-                case "coords":       _ = TeleportToCoordsCommand.ExecuteAsync(null); return;
-                case "cursor_on":    _ = ForceCursorOnCommand.ExecuteAsync(null); return;
-                case "cursor_off":   _ = ForceCursorOffCommand.ExecuteAsync(null); return;
-                case "foreground_on":  _ = ForceForegroundLockOnCommand.ExecuteAsync(null); return;
-                case "foreground_off": _ = ForceForegroundLockOffCommand.ExecuteAsync(null); return;
-            }
-            int slot = actionId[^1] - '0';
-            if (actionId.StartsWith("save", StringComparison.Ordinal))
-                _ = SaveMarkerCommand.ExecuteAsync(slot);
-            else if (actionId.StartsWith("recall", StringComparison.Ordinal))
-                _ = RecallMarkerCommand.ExecuteAsync(slot);
-        });
+            case "movespeed_toggle":
+                _ = (_moveSpeedActive ? ResetMoveSpeedCommand : ApplyMoveSpeedCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "gravity_toggle":
+                _ = (_gravityActive ? ResetGravityCommand : ApplyGravityCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "gravdir_toggle":
+                _ = (_gravDirActive ? ResetGravDirCommand : ApplyGravDirCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "fly_toggle":
+                _ = (_flyActive ? ResetFlyCommand : ApplyFlyCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "seethrough_toggle":
+                _ = (_seeThroughActive ? ResetSeeThroughCommand : ApplySeeThroughCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "pov_get":      _ = GetPovCommand.ExecuteAsync(null); return;
+            case "relative":     _ = TeleportRelativeCommand.ExecuteAsync(null); return;
+            case "coords":       _ = TeleportToCoordsCommand.ExecuteAsync(null); return;
+            case "cursor_on":    _ = ForceCursorOnCommand.ExecuteAsync(null); return;
+            case "cursor_off":   _ = ForceCursorOffCommand.ExecuteAsync(null); return;
+            case "foreground_on":  _ = ForceForegroundLockOnCommand.ExecuteAsync(null); return;
+            case "foreground_off": _ = ForceForegroundLockOffCommand.ExecuteAsync(null); return;
+        }
+        int slot = actionId[^1] - '0';
+        if (actionId.StartsWith("save", StringComparison.Ordinal))
+            _ = SaveMarkerCommand.ExecuteAsync(slot);
+        else if (actionId.StartsWith("recall", StringComparison.Ordinal))
+            _ = RecallMarkerCommand.ExecuteAsync(slot);
     }
 
     private void MarkHotkeyFired(string what, bool ran)

@@ -1143,6 +1143,20 @@ public class DumpServiceTests
         Assert.False(status.EngineState.VersionDetected);
     }
 
+    // [SCAN-OFFSETS-VERDICT-2026-12-29] scan_status does not say whether the offsets were measured, so it is asked for:
+    // without it the state reads "validated" and the warning never shows after a Start Scan.
+    [Fact]
+    public async Task GetScanStatusAsync_CompletionCarriesTheOffsetsVerdict()
+    {
+        _pipe.SetHandler(req => (string?)req["cmd"] == "get_offsets"
+            ? new JsonObject { ["ok"] = true, ["validated"] = false }
+            : new JsonObject { ["ok"] = true, ["running"] = false, ["phase"] = 7, ["scanned"] = true, ["ue_version"] = 504 });
+
+        var status = await CreateService().GetScanStatusAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(status.EngineState!.OffsetsValidated);
+    }
+
     [Fact]
     public async Task GetObjectCountAsync_ReturnsCount()
     {

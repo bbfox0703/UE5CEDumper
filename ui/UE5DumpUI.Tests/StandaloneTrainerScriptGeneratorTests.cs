@@ -285,6 +285,112 @@ public class StandaloneTrainerScriptGeneratorTests
         }
     }
 
+    /// <summary>One Cheat Engine session running the emitted records: <c>rec(i)</c> is a new row of entry i,
+    /// <c>tick</c>/<c>untick</c> are the user's clicks, <c>timers()</c> lets every live timer fire once, and
+    /// <c>restart()</c> is a new game process, on which CE unticks every row without running its script.</summary>
+    private static string RunSession(string scenario)
+    {
+        var src = new System.Text.StringBuilder($"local SRC, DESC = {{}}, '{StandaloneTrainerScriptGenerator.SetupDescription}'\n");
+        foreach (var e in StandaloneTrainerScriptGenerator.Generate(Usable()))
+        {
+            string Block(string head) => System.Text.RegularExpressions.Regex.Match(e.Script,
+                head + @"\]\n\{\$lua\}\n(.*?)\n\{\$asm\}", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value
+                .Replace("ue5_scan_module(mod, UE5T.aob)", "'500000'");
+            src.Append("SRC['").Append(e.Description).Append("'] = { on = [==[").Append(Block(@"\[ENABLE"))
+               .Append("]==], off = [==[").Append(Block(@"\[DISABLE")).Append("]==] }\n");
+        }
+        var (exit, output) = CeLua53Host.Run(src + """
+            local PID, Q, FL, BY, SYM, TIMERS, ROWS, NEXT = 100, {}, {}, {}, {}, {}, {}, 0
+            local SLOT, C, P = 0x500000 + 0x100 + 7, 0x7000, 0x6000
+            local function world()
+              Q = { [SLOT] = 0x1000, [0x11B8] = 0x2000, [0x2038] = 0x3000, [0x3000] = 0x4000, [0x4030] = 0x5000,
+                    [0x52A8] = P, [P + 0x520] = C }
+              FL, BY = { [C + 0x1B0] = 600.0 }, { [P + 0x9C] = 1 }
+            end
+            world()
+            function getOpenedProcessID() return PID end
+            function synchronize(f) f() end
+            function enumModules() return { { Name = 'Game.exe', Address = 0x400000, Size = 0x1000 } } end
+            function ansiToUTF8(s) return s end
+            function readInteger() return 0x100 end
+            function readQword(a) return Q[SYM[a] or a] end
+            function readFloat(a) return FL[a] end
+            function writeFloat(a, v) FL[a] = v end
+            function readByte(a) return BY[a] end
+            function writeByte(a, v) BY[a] = v end
+            function registerSymbol(n, a) SYM[n] = a end
+            function unregisterSymbol(n) SYM[n] = nil end
+            function getLuaEngine() return { Close = function() end } end
+            function showMessage(m) print('dialog: ' .. m) end
+            function createTimer() local t = {} t.destroy = function() TIMERS[t] = nil end TIMERS[t] = true return t end
+            local function run(src, mr) assert(load('local syntaxcheck,memrec=...\n' .. src))(false, mr) end
+            local function rec(name)
+              NEXT = NEXT + 1
+              local on, id = false, NEXT
+              local mr = setmetatable({}, {
+                __index = function(_, k)
+                  if k == 'ID' then return id elseif k == 'Active' then return on elseif k == 'Description' then return name end
+                  if k == 'disableWithoutExecute' then return function() on = false end end
+                end,
+                __newindex = function(self, k, v)
+                  if k ~= 'Active' or v == on then return end
+                  if v then run(SRC[name].on, self) on = true else on = false run(SRC[name].off, self) end
+                end })
+              ROWS[id] = mr
+              return mr
+            end
+            function getAddressList() return { getMemoryRecordByID = function(id) return ROWS[id] end } end
+            local function tick(mr) mr.Active = true end
+            local function untick(mr) mr.Active = false end
+            local function timers() local l = {} for t in pairs(TIMERS) do l[#l + 1] = t end for _, t in ipairs(l) do t.OnTimer(t) end end
+            local function restart() PID = PID + 1 world() for _, mr in pairs(ROWS) do mr.disableWithoutExecute() end end
+            local function open() ROWS = {} end   -- File > Open: the rows go, no [DISABLE] runs
+            local function speed() timers() return math.floor(FL[C + 0x1B0] + 0.5) end
+            local SETUP, SPEED, GOD = DESC, 'UE5 Trainer: Move Speed x3', 'UE5 Trainer: God Mode'
+
+            """ + scenario);
+        Assert.True(exit == 0, output);
+        return output.Replace("\r\n", "\n");
+    }
+
+    // [TRAINER-SETUP-AGAIN-2026-12-29] The trainer's state and timers are CE's, not the table's: they outlive the game's
+    // process and a File > Open, and Setup starts anew.
+    [Theory]
+    [InlineData("restart()")]
+    [InlineData("open() setup, fast = rec(SETUP), rec(SPEED)")]
+    public void Ticking_Setup_again_ends_what_the_last_one_started(string between)
+    {
+        var o = RunSession($$"""
+            local setup, fast = rec(SETUP), rec(SPEED)
+            tick(setup) tick(fast)
+            print('ticked ' .. speed())
+            {{between}}
+            tick(setup)
+            print('setup again ' .. speed())
+            tick(fast)
+            print('ticked again ' .. speed())
+            untick(fast)
+            print('unticked ' .. speed())
+            """);
+        Assert.Equal("ticked 1800\nsetup again 600\nticked again 1800\nunticked 600\n", o);
+    }
+
+    // [TRAINER-SETUP-UNTICK-2026-12-29] Unticking Setup turns every cheat off, so no row may go on saying it is on.
+    [Fact]
+    public void Unticking_Setup_unticks_the_rows_it_turned_off()
+    {
+        var o = RunSession("""
+            local setup, fast, god = rec(SETUP), rec(SPEED), rec(GOD)
+            tick(setup) tick(fast) tick(god)
+            print(speed(), BY[P + 0x9C])
+            untick(setup)
+            print(speed(), BY[P + 0x9C], fast.Active, god.Active)
+            tick(setup) tick(fast)
+            print(speed(), BY[P + 0x9C], fast.Active, god.Active)
+            """);
+        Assert.Equal("1800\t0\n600\t1\tfalse\tfalse\n1800\t1\ttrue\tfalse\n", o);
+    }
+
     [Fact]
     public void Every_entry_has_enable_and_disable_and_is_lf_only()
     {
