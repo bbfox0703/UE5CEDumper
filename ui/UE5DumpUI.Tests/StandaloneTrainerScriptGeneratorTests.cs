@@ -160,7 +160,7 @@ public class StandaloneTrainerScriptGeneratorTests
         string config = setup[setup.IndexOf("UE5T = {", System.StringComparison.Ordinal)..];
         config = config[..(config.IndexOf("\n}\n", System.StringComparison.Ordinal) + 3)];
         string globals = setup[setup.IndexOf("function UE5T_pawn()", System.StringComparison.Ordinal)..];
-        globals = globals[..globals.IndexOf("UE5T_ready = true", System.StringComparison.Ordinal)];
+        globals = globals[..globals.IndexOf("-- End what an earlier Setup", System.StringComparison.Ordinal)];
 
         string lua = $$"""
             local M = { ue5t_gworld = 0x10000, [0x10000 + 0x1B8] = 0x20000, [0x20000 + 0x38] = 0x30000, [0x30000] = 0x40000,
@@ -224,8 +224,8 @@ public class StandaloneTrainerScriptGeneratorTests
         // that applied something is undone.
         string setup = StandaloneTrainerScriptGenerator.Generate(Usable())[0].Script;
         string off = setup[setup.IndexOf("[DISABLE]", System.StringComparison.Ordinal)..];
-        Assert.Matches(new Regex(@"if t then\n[^\n]*god_timer = nil\n\s*if UE5T_restoreGod then UE5T_restoreGod\(\) end\n\s*end"), off);
-        Assert.Matches(new Regex(@"if ft then\n[^\n]*fly_timer = nil\n\s*if UE5T_restoreFly then UE5T_restoreFly\(\) end\n\s*end"), off);
+        Assert.Matches(new Regex(@"if t then\n[^\n]*god_timer = nil\n\s*UE5T_restoreGod\(\)\n\s*end"), off);
+        Assert.Matches(new Regex(@"if ft then\n[^\n]*fly_timer = nil\n\s*UE5T_restoreFly\(\)\n\s*end"), off);
         Assert.True(off.IndexOf("UE5T_restoreFly", System.StringComparison.Ordinal)
                     < off.IndexOf("unregisterSymbol", System.StringComparison.Ordinal), "the pawn is found through the symbol");
     }
@@ -317,6 +317,7 @@ public class StandaloneTrainerScriptGeneratorTests
             function readQword(a) return Q[SYM[a] or a] end
             function readFloat(a) return FL[a] end
             function writeFloat(a, v) FL[a] = v end
+            readDouble, writeDouble = readFloat, writeFloat
             function readByte(a) return BY[a] end
             function writeByte(a, v) BY[a] = v end
             function registerSymbol(n, a) SYM[n] = a end

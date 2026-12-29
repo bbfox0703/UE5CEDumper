@@ -79,7 +79,11 @@ public static class StandaloneTrainerScriptGenerator
 
         // [TRAINER-SETUP-AGAIN-2026-12-29] UE5T and its timers live in CE's Lua state, which outlasts the game's process and
         // the table: replaced as they are, the timers would write on with nothing left that can stop them.
+        // The functions come first: the state can be an older version's trainer, which had no restore functions and no pid.
+        AppendGlobals(sb);
+        Line(sb);
         Line(sb, "-- End what an earlier Setup started: Cheat Engine keeps it when the game restarts or a table is opened.");
+        Line(sb, "if UE5T and not UE5T.pid then UE5T.pid = getOpenedProcessID() end");
         AppendTurnEverythingOff(sb);
         Line(sb);
         // Config table (baked)
@@ -145,9 +149,6 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "dbg(string.format('[UE5 Trainer] gworld slot = %X', gworldSlot))");
         Line(sb);
 
-        // Shared globals (re-walk + read/write + freeze helpers)
-        AppendGlobals(sb);
-
         Line(sb, "UE5T_ready = true");
         AppendRowIsOn(sb);   // a second Setup takes over from this one, and unticks it
         Line(sb, "dbg('[UE5 Trainer] setup OK')");
@@ -166,21 +167,20 @@ public static class StandaloneTrainerScriptGenerator
 
     /// <summary>Stops every timer and puts back what each one held. God Mode and Fly are undone here and not left to their
     /// own records: those need the symbol and the preset tag. Only when the timer ran -- otherwise the values are the
-    /// game's own. In another process nothing is written: <c>UE5T_pawn</c> answers nil there. The state can be an older
-    /// version's trainer, so what that one may not have is asked for first.</summary>
+    /// game's own. In another process nothing is written: <c>UE5T_pawn</c> answers nil there.</summary>
     private static void AppendTurnEverythingOff(StringBuilder sb)
     {
         Line(sb, "if UE5T then");
-        Line(sb, "  if UE5T_stopKnob then UE5T_stopKnob('speed'); UE5T_stopKnob('grav'); UE5T_stopKnob('jump') end");
+        Line(sb, "  UE5T_stopKnob('speed'); UE5T_stopKnob('grav'); UE5T_stopKnob('jump')");
         Line(sb, "  local t = UE5T.god_timer");
         Line(sb, "  if t then");
         Line(sb, "    t.destroy(); UE5T.god_timer = nil");
-        Line(sb, "    if UE5T_restoreGod then UE5T_restoreGod() end");
+        Line(sb, "    UE5T_restoreGod()");
         Line(sb, "  end");
         Line(sb, "  local ft = UE5T.fly_timer");
         Line(sb, "  if ft then");
         Line(sb, "    ft.destroy(); UE5T.fly_timer = nil");
-        Line(sb, "    if UE5T_restoreFly then UE5T_restoreFly() end");
+        Line(sb, "    UE5T_restoreFly()");
         Line(sb, "  end");
         Line(sb, "  UE5T.fly_preset = nil");
         // [TRAINER-SETUP-UNTICK-2026-12-29] Their own [DISABLE] has nothing left to undo, so it is not run.

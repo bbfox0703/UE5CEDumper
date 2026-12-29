@@ -4154,7 +4154,8 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   Engine twice made two records of one name, and unticking either removed the symbol the other still used. The name is counted now, as the
   other pointer scripts count theirs.
   The count also let go of nothing after a game restart or a File > Open, where Cheat Engine drops the rows without their untick:
-  the symbol, and for Get GameEngine its buffer, then stayed for good. A row that is no longer ticked holds nothing now.
+  the symbol, and for Get GameEngine its buffer, then stayed for good. A row that is no longer ticked, or whose ID is another
+  record's by now, holds nothing.
 - ✅ `[HELD-NO-PAWN-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): Move Speed, Gravity, Super Jump, Gravity Direction and both
   time cards said "Unavailable" for a hold that was on while no pawn or level existed (menu, loading). The DLL applies it to the next
   one, and the hotkey sent another ON where the user wanted OFF. They now read "ON (pending)".
@@ -4168,7 +4169,8 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   up later. The row now owns what it loaded. Where the DLL never showed its state the row is unticked. `UE5CEDumper.CT`'s own record
   already unticks in both cases.
 - ✅ `[FLY-PRESET-OFF-2026-12-29]` (LOW-MED, found and done 2026-12-29, red then green; in build 3843): with two Fly key presets ticked,
-  unticking the older one stopped the flight the newer one had taken over. A record now ends only its own.
+  unticking the older one stopped the flight the newer one had taken over. A record now ends only its own, and that of a row
+  which was deleted while it flew.
 - ✅ `[COORDLIB-SECOND-RECORD-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): ticking a newer Coordinate Library record
   while an older one's window was open brought up the old window, with the old list, and both rows stayed ticked. It now closes that
   window, which unticks its record, and opens its own. Checked live in Cheat Engine, two records ticked in turn: each showed its
@@ -4179,7 +4181,7 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   nothing to stop them: speed was forced with its row off, and ticking the row multiplied it twice. Setup now ends them first, and
   nothing is written in a process other than the one Setup ran in.
   The rows of the last Setup are unticked with it, a row ticked before Setup after a restart is refused, and the state of an
-  older version's trainer no longer stops Setup with an error.
+  older version's trainer no longer stops Setup with an error: its God Mode and Fly are put back.
 - ✅ `[TRAINER-SETUP-UNTICK-2026-12-29]` (LOW, found and done 2026-12-29, red then green; in build 3843): unticking Setup turned every cheat off
   and left their rows ticked. It now unticks them.
 - ✅ `[SCRIPT-NAME-PERCENT-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): the Freeze script put the
