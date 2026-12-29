@@ -82,7 +82,9 @@ public static class SnapshotNumeric
 
     /// <summary>A typed bound as the field's own width holds it: a FloatProperty stores the float nearest to the number
     /// typed (513.36 is 513.35998535... there), so a bound left as a double would equal none, as the DLL's scan knows
-    /// too. A bound no float holds (it would become infinity, or 0) stays as typed, and is then still a bound.</summary>
+    /// too. A bound no float holds (it would become infinity, or 0) stays as typed, and is then still a bound.
+    /// Whether the bound is a whole number is asked of the typed one: 99.999999 is 100 in a float, and is not a search
+    /// by displayed integers.</summary>
     private static double AtFieldWidth(double bound, string declaredType)
     {
         if (declaredType != "FloatProperty") return bound;
@@ -104,8 +106,9 @@ public static class SnapshotNumeric
                                   FloatRoundMode mode = FloatRoundMode.Round)
     {
         if (!IsFloatType(declaredType)) return v == CoerceIntTarget(target, mode);
+        bool whole = IsWhole(target);
         target = AtFieldWidth(target, declaredType);
-        return IsWhole(target) ? Reduce(v, mode) == target : v == target;
+        return whole ? Reduce(v, mode) == target : v == target;
     }
 
     /// <summary>Displayed-integer Bigger (<paramref name="bigger"/>=true) / Smaller
@@ -117,8 +120,8 @@ public static class SnapshotNumeric
     {
         if (IsFloatType(declaredType))
         {
-            target = AtFieldWidth(target, declaredType);
             double lhs = IsWhole(target) ? Reduce(v, mode) : v;
+            target = AtFieldWidth(target, declaredType);
             return bigger ? lhs > target : lhs < target;
         }
         double t = CoerceIntTarget(target, mode);
@@ -135,9 +138,10 @@ public static class SnapshotNumeric
         double a = System.Math.Min(lo, hi), b = System.Math.Max(lo, hi);
         if (IsFloatType(declaredType))
         {
+            bool whole = IsWhole(a) && IsWhole(b);
             a = AtFieldWidth(a, declaredType);
             b = AtFieldWidth(b, declaredType);
-            if (IsWhole(a) && IsWhole(b)) { double rv = Reduce(v, mode); return rv >= a && rv <= b; }
+            if (whole) { double rv = Reduce(v, mode); return rv >= a && rv <= b; }
             return v >= a && v <= b;
         }
         double la = CoerceIntTarget(a, mode), lb = CoerceIntTarget(b, mode);
@@ -151,8 +155,8 @@ public static class SnapshotNumeric
     {
         if (IsFloatType(declaredType))
         {
-            low = AtFieldWidth(low, declaredType);
-            return (IsWhole(low) ? Reduce(v, mode) : v) >= low;
+            double shown = IsWhole(low) ? Reduce(v, mode) : v;
+            return shown >= AtFieldWidth(low, declaredType);
         }
         return v >= CoerceIntTarget(low, mode);
     }
@@ -163,8 +167,8 @@ public static class SnapshotNumeric
     {
         if (IsFloatType(declaredType))
         {
-            high = AtFieldWidth(high, declaredType);
-            return (IsWhole(high) ? Reduce(v, mode) : v) <= high;
+            double shown = IsWhole(high) ? Reduce(v, mode) : v;
+            return shown <= AtFieldWidth(high, declaredType);
         }
         return v <= CoerceIntTarget(high, mode);
     }
