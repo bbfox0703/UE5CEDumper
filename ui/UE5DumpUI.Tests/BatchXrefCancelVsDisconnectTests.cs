@@ -640,6 +640,21 @@ public class BatchXrefCancelVsDisconnectTests
         AssertCappedCell(rows[0].XrefInfo, vm.StatusText);
     }
 
+    // The question before a long batch counts the classes it will scan, and a failed one is scanned again. With no window
+    // to ask in, the answer is no, so nothing may be scanned.
+    [Theory]
+    [InlineData("—")]
+    [InlineData("0 ⚠ partial")]
+    public async Task InstanceFinder_batch_asks_first_when_many_classes_are_scanned_again(string cell)
+    {
+        var rows = Enumerable.Range(0, Constants.XrefBatchWarnThreshold + 1).Select(i => new InstanceResult
+        { Address = "0x1000", Name = "E", ClassName = $"C{i}", ClassAddress = $"0xC{i}", XrefInfo = cell }).ToList();
+
+        await new InstanceFinderViewModel(new CappedDump(), new NoopLog(), new NoopPlatform()).BatchFindFuncsCommand.ExecuteAsync(rows);
+
+        Assert.All(rows, r => Assert.Equal(cell, r.XrefInfo));
+    }
+
     [Fact]
     public async Task ClassFilter_batch_marks_a_capped_cell_as_a_lower_bound()
     {
