@@ -645,7 +645,8 @@ public static class CoordLibraryScriptGenerator
         Line(sb, $"  {formVar}.OnClose = function(sender)");
         Line(sb, $"    {formVar} = nil");
         Line(sb, "    local mr = recId and getAddressList().getMemoryRecordByID(recId)");
-        Line(sb, $"    if mr and mr.Active and (mr.Script or ''):find('{formVar}', 1, true) then mr.Active = false end");
+        // An ID can be another record's by now; the text looked for is this flavour's and not the start of the other's.
+        Line(sb, $"    if mr and mr.Active and (mr.Script or ''):find('{formVar}.OnClose', 1, true) then mr.Active = false end");
         Line(sb, "    return caFree");
         Line(sb, "  end");
         Line(sb);
