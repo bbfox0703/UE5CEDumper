@@ -242,6 +242,57 @@ public sealed class McpGameLinkTests
         }
     }
 
+    /// <summary>[LAND-MCP-FLOOR-AT-SEND] A tool reads the DLL's build with its own get_pointers. A copy of another build
+    /// can take the game over before the write is sent, so the build of the connection that carries it decides.</summary>
+    [Theory]
+    [InlineData("set_god_mode", 3704, 3705)]
+    [InlineData("write_mem", 3705, 3706)]
+    [InlineData("invoke_function", 3705, 3706)]
+    public async Task AWriteTheConnectedDllIsTooOldFor_IsRefusedAtTheSend(string cmd, int build, int needs)
+    {
+        var rig = new Rig(4242);
+        rig.Pipe.BuildNumber = needs;
+        await rig.Send(cmd: "get_object");       // what the tool's own check saw
+        rig.Pipe.Die();
+        rig.Pipe.BuildNumber = build;            // an older copy took the game over
+        var request = cmd == "set_god_mode" ? GodOn() : new JsonObject { ["cmd"] = cmd };
+        var cap = cmd == "set_god_mode" ? Admitted(rig.Grants, 4242, RunA) : PerCall(rig);
+        var e = await Assert.ThrowsAsync<McpToolError>(() => Write(rig, request, cap));
+        Assert.Contains(needs.ToString(), e.Message);
+        Assert.Contains(build.ToString(), e.Message);
+        Assert.DoesNotContain(cmd, rig.Pipe.Sent);
+    }
+
+    [Theory]
+    [InlineData("set_god_mode", 3705)]
+    [InlineData("write_mem", 3706)]
+    [InlineData("invoke_function", 3706)]
+    public async Task AWriteAtItsFloor_IsNotRefusedForTheBuild(string cmd, int build)
+    {
+        var rig = new Rig(4242);
+        rig.Pipe.BuildNumber = build;
+        var request = cmd == "set_god_mode" ? GodOn() : new JsonObject { ["cmd"] = cmd };
+        var cap = cmd == "set_god_mode" ? Admitted(rig.Grants, 4242, RunA) : PerCall(rig);
+        await Write(rig, request, cap);
+        Assert.Contains(cmd, rig.Pipe.Sent);
+    }
+
+    [Fact]
+    public async Task AnOldDllStillAnswersReadsAndTheScan()
+    {
+        var rig = new Rig(4242);
+        rig.Pipe.BuildNumber = 3000;
+        await rig.Send(cmd: "get_object");
+        rig.Pipe.ScanStatus = new JsonObject { ["running"] = false, ["phase"] = 0 };
+        var (_, started) = await rig.Link.StartScanAsync(null, Ct);
+        Assert.NotNull(started);
+    }
+
+    /// <summary>An admission for one call, which a raw write and an invoke take.</summary>
+    private static McpGrantCapability PerCall(Rig rig)
+        => rig.Grants.Admit(McpToolRole.PerCallWrite, McpGrantKind.None,
+            new JsonObject { ["ok"] = true, ["pid"] = 4242, ["process_creation_time"] = RunA }, out _)!;
+
     /// <summary>get_holds naming god mode as held by this client or by Cheat Engine; any other command echoed.</summary>
     private static JsonObject HoldsReply(JsonObject request, bool you)
         => request["cmd"]!.GetValue<string>() != "get_holds"

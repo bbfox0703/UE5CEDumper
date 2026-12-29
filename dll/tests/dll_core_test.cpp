@@ -17050,14 +17050,14 @@ int main(int argc, char** argv) {
             // Offsets from the FUObjectArray base; -1 where the layout has no such field (or none known here). `at`: the
             // addresses ValidateGObjects takes around the array, one string per number set below (in its order) and the
             // same for both item shapes. Pinned, not a goal: they are what each shape validated at before the
-            // UE58-ADJ10 guard, less 5.8's base-0x10, so a change that moves one must do it on purpose. Among them, 5.8's
-            // preallocated base+0x08 is `[UE58-ADJ14-PREALLOC]`, open.
+            // UE58-ADJ10 guard, less 5.8's base-0x10 and its preallocated base+0x08 (`[UE58-ADJ14-PREALLOC]`), so a change
+            // that moves one must do it on purpose.
             struct Shape { const char* name; int obj, maxE, num, maxC, numC, preAlloc, gc; const char* at[4]; };
             const Shape shapes[] = {
                 { "UE 4.20-5.7",        0x10, 0x20, 0x24, 0x28, 0x2C, 0x18, 0x00,
                   { "+00 +10",         "+00 +08 +10 +18", "+00 +10",         "+00 +10" } },
                 { "UE 5.8",             0x00, 0x0C, 0x08, 0x14, 0x10, 0x18, 0x20,
-                  { "+00",             "+00 +08 +18",     "+00",             "+00"     } },
+                  { "+00",             "+00 +18",         "+00",             "+00"     } },
                 { "UE4-Extended",       0x10, 0x18, 0x1C, 0x20, 0x24,   -1, 0x00,
                   { "+00 +10",         "+00 +10",         "+00 +10",         "+00"     } },
                 { "flat 4.11-4.19",     0x10, 0x18, 0x1C,   -1,   -1,   -1, 0x00,
@@ -17148,18 +17148,16 @@ int main(int argc, char** argv) {
                               got == B, fromBase(got).c_str());
                     }
                     check("UE58-ADJ10 setup: the -0x10 GObjects rows are there to try", rows >= 5);
-                    // The other adjusted rows, pinned as they resolve today. -0x14 targets ObjObjects.NumElements, which
-                    // 5.8 moved to +0x08: the adjusted candidate (base-0x0C) misses, and the target itself validates
-                    // on a preallocated array (`[UE58-ADJ14-PREALLOC]`, open). +0x0C targets ObjLastNonGCIndex, at
-                    // +0x24 on 5.8: both candidates miss.
+                    // The other adjusted rows resolve nothing. -0x14 targets ObjObjects.NumElements, which 5.8 moved to
+                    // +0x08: the adjusted candidate (base-0x0C) misses, and the target itself is the count, not the
+                    // array, preallocated or not (`[UE58-ADJ14-PREALLOC]`). +0x0C targets ObjLastNonGCIndex, at +0x24
+                    // on 5.8: both candidates miss.
                     for (const AobSignature& sig : Sig::GOBJECTS_PATTERNS) {
                         if (sig.adjustment != -0x14 && sig.adjustment != 0x0C) continue;
                         const bool adj14 = sig.adjustment == -0x14;
                         const uintptr_t got = viaRow(sig, B + (adj14 ? 0x08 : 0x24));
-                        const uintptr_t want = adj14 && n.prealloc ? B + 0x08 : 0;
-                        check(("UE58-ADJ10 pin: " + std::string(sig.id) + " on a 5.8 array resolves "
-                               + (want ? "base+0x08" : "nothing") + tag).c_str(),
-                              got == want, fromBase(got).c_str());
+                        check(("UE58-ADJ14 ⭐: " + std::string(sig.id) + " on a 5.8 array resolves nothing" + tag).c_str(),
+                              got == 0, fromBase(got).c_str());
                     }
                     // Why Genau must refuse it: Aura reads base-0x10 with a non-zero count that is not the array's, so
                     // nothing downstream notices. Pinned, not a goal.

@@ -981,12 +981,17 @@ static void Leaves() {
     check("LEAVE.01 both are at work", waitFor([&] { return slow.inside == 1 && other.inside == 1; }, 2000));
     Sleep(450);
     check("LEAVE.02 nobody is cut while both are there", !slow.cut && !other.cut);
+    // A call Cheat Engine makes into the DLL: a thread no connection owns.
+    std::atomic<bool> done{false}, ownerlessCut{false};
+    std::thread ownerless([&] { while (!done) { if (Tot::Requested()) ownerlessCut = true; Sleep(1); } });
     leaves.Close();
     check("LEAVE.03 the command of the one that left is cut", waitFor([&] { return slow.cut.load(); }, 1500));
     check("LEAVE.04 ...and the other client's goes on", !other.cut && other.inside == 1);
-    check("LEAVE.05 a thread no client owns was asked too, until that client is gone",
-          waitFor([] { return !Tot::g_perCommand.load(); }, 1500) && Logged("client gone mid-command") == 1
-          && Logged("per-command cancel cleared") == 1);
+    Sleep(450);
+    done = true;
+    ownerless.join();
+    check("LEAVE.05 ...and so does a thread no client owns; the leaving is said once",
+          !ownerlessCut && Logged("client gone mid-command") == 1);
     other.open = true;
     const json r = stays.Reply();
     check("LEAVE.06 its reply arrives whole", Ok(r) && Get(r, "/state", false), r.dump());
