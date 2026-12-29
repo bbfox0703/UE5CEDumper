@@ -77,17 +77,18 @@ public class CoordLibraryNoDllScriptTests
     [Fact]
     public void Closing_a_window_whose_record_is_gone_does_not_touch_the_record()
     {
-        var s = CoordLibraryScriptGenerator.Generate(new[] { E("A") }, CoordLibraryScriptGenerator.Flavour.NoDll, 0, out _);
+        var s = CoordLibraryScriptGenerator.Generate(new[] { E("A") }, CoordLibraryScriptGenerator.Flavour.Dll, 0, out _);
         string onClose = System.Text.RegularExpressions.Regex.Match(s, @"\.OnClose = function\(sender\)\n(.*?)\n  end\n",
             System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
         string id = System.Text.RegularExpressions.Regex.Match(s, @"^ *local recId = .*$", System.Text.RegularExpressions.RegexOptions.Multiline).Value;
         var (exit, o) = CeLua53Host.Run($$"""
             local freed, rows = false, {}
+            local SCRIPT = [==[{{s}}]==]
             caFree = 2
             function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
             local memrec = setmetatable({}, { __index = function(_, k)
               if freed then print('read a freed record') end
-              return k == 'ID' and 4 or k == 'Active' and true or k == 'Script' and 'UE5CD_form_nodll' or nil
+              return k == 'ID' and 4 or k == 'Active' and true or k == 'Script' and SCRIPT or nil
             end, __newindex = function(_, k, v) print('unticked') end })
             rows[4] = memrec
             {{id}}
@@ -97,12 +98,14 @@ public class CoordLibraryNoDllScriptTests
             onClose()
             freed, rows = true, {}
             onClose()
-            rows[4] = setmetatable({ Active = true, Script = 'my own script' }, { __newindex = function() print('unticked mine') end })
+            for _, theirs in ipairs({ 'my own script', [==[{{CoordLibraryScriptGenerator.Generate(new[] { E("A") }, CoordLibraryScriptGenerator.Flavour.NoDll, 0, out _)}}]==] }) do
+            rows[4] = setmetatable({ Active = true, Script = theirs }, { __newindex = function() print('unticked mine') end })
             onClose()
             print(rows[4].Active)
+            end
             """);
         Assert.True(exit == 0, o);
-        Assert.Equal("unticked\ntrue", o.Replace("\r\n", "\n").Trim());
+        Assert.Equal("unticked\ntrue\ntrue", o.Replace("\r\n", "\n").Trim());
     }
 
     private static CoordEntry E(string label, string group = "G", string map = "Map01")

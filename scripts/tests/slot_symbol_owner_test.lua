@@ -43,7 +43,7 @@ local function session()
   local s, rows = {}, {}
   env.getAddressList = function() return { getMemoryRecordByID = function(id) return rows[id] end } end
   local function run(src, id)
-    if id then rows[id] = rows[id] or { ID = id, Active = false } end
+    if id then rows[id] = rows[id] or { ID = id, Active = false, Script = raw } end
     env.memrec = id and rows[id] or nil
     assert(load(src, 'emitted', 't', env))()
   end
@@ -51,6 +51,7 @@ local function session()
   function s.disable(id) said = {}; run(release, id); if id then rows[id].Active = false end; return table.concat(said, '\n') end
   function s.attach() for _, r in pairs(rows) do r.Active = false end end   -- CE unticks every row and runs no [DISABLE]
   function s.open() rows = {} end                                           -- File > Open
+  function s.stranger(id) rows[id] = { ID = id, Active = true, Script = 'another script' } end
   function s.has() return syms['UE_GWorld'] ~= nil end
   return s
 end
@@ -93,6 +94,12 @@ s.disable(5)
 check('rows of an earlier table hold nothing: the other row of this one does', s.has(), 'the symbol is gone')
 s.disable(6)
 check('...and the last one takes it', not s.has(), 'the symbol is still there')
+
+s = session()
+s.enable(1); s.open(); s.stranger(1)
+s.enable(5)
+s.disable(5)
+check('a ticked row that took the ID of a holder holds nothing', not s.has(), 'the symbol is still there')
 
 s = session()
 s.enable(nil)

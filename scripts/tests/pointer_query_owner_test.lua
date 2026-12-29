@@ -90,7 +90,7 @@ local function session()
   end
   -- Ticks a record as CE does: a script that asked for the untick gets its [DISABLE] run once the timer fires.
   function s.tick(id)
-    local rec = { ID = id, Active = false }
+    local rec = { ID = id, Active = false, Script = raw }
     records[id] = rec
     timers = {}
     run(enableSrc, rec)

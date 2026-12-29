@@ -418,22 +418,28 @@ public class StandaloneTrainerScriptGeneratorTests
         Assert.Equal("600\tfalse\tfalse\ttrue\ndialog: [UE5 Trainer] Enable Setup first.\n600\tfalse\n1800\ttrue\n", o);
     }
 
-    // The table before may be one of an older version of this tool: its UE5T has no rows, no pid and no restore functions.
+    // The table before may be one of an older version of this tool: its UE5T has no rows and no pid, and that version had no
+    // restore functions. What its God Mode and Fly hold is put back all the same.
     [Fact]
     public void Setup_takes_over_from_a_trainer_of_an_older_version()
     {
         var o = RunSession("""
             local stopped = 0
-            UE5T_ready = true
-            UE5T = { sym = 'ue5t_gworld', god_timer = { destroy = function() stopped = stopped + 1 end },
-                     fly_timer = { destroy = function() stopped = stopped + 1 end } }
             local setup, fast = rec(SETUP), rec(SPEED)
+            tick(setup)
+            UE5T_restoreGod, UE5T_restoreFly, UE5T.pid, UE5T.rows = nil, nil, nil, nil
+            local mode = C + UE5T.moveModeOff
+            BY[mode], BY[P + 0x9C] = 5, 0
+            UE5T.fly_pawn, UE5T.fly_baseMode, UE5T.fly_preset = P, 1, 1
+            UE5T.god_timer = { destroy = function() stopped = stopped + 1 end }
+            UE5T.fly_timer = { destroy = function() stopped = stopped + 1 end }
+            setup.disableWithoutExecute()
             tick(fast) fire()
             print(fast.Active, next(TIMERS) == nil)
             tick(setup) tick(fast)
-            print(speed(), stopped, setup.Active, fast.Active)
+            print(speed(), stopped, setup.Active, fast.Active, BY[mode], BY[P + 0x9C])
             """);
-        Assert.Equal("dialog: [UE5 Trainer] Enable Setup first.\nfalse\ttrue\n1800\t2\ttrue\ttrue\n", o);
+        Assert.Equal("dialog: [UE5 Trainer] Enable Setup first.\nfalse\ttrue\n1800\t2\ttrue\ttrue\t1\t1\n", o);
     }
 
     // CE gives a new record the ID after the highest, so a deleted row's ID comes back on one that is not ours.

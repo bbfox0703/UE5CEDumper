@@ -18,6 +18,9 @@ public class FlyScriptGeneratorTests
     [InlineData("untick(1) untick(2)", "on on - off")]
     [InlineData("untick(2) untick(1)", "on on off -")]
     [InlineData("pawn = false tick(3) untick(1) untick(2)", "on on refused - off")]
+    [InlineData("rows[2] = nil untick(1)", "on on off")]                                      // the row that flies was deleted
+    [InlineData("rows[2] = { Active = true, Script = 'mine' } untick(1)", "on on off")]       // ...and its ID is another record's
+    [InlineData("rows[2] = nil untick(1) tick(1) untick(1)", "on on off on off")]
     public void Unticking_a_preset_ends_the_flight_only_when_it_is_that_presets(string after, string expected)
     {
         var lua = new System.Text.StringBuilder("local SRC = {}\n");
@@ -56,13 +59,16 @@ public class FlyScriptGeneratorTests
             function showMessage() end
             function getLuaEngine() return { Close = function() end } end
             function createTimer() return { destroy = function() end } end
+            local rows = {}
+            function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
             local function run(i, part)
+              rows[i] = rows[i] or { ID = i, Script = SRC[i].on }
               local n = #said
-              assert(load('local syntaxcheck,memrec=...\n' .. SRC[i][part]))(false, { ID = i })
+              assert(load('local syntaxcheck,memrec=...\n' .. SRC[i][part]))(false, rows[i])
               if #said == n then said[n + 1] = '-' end
             end
-            local function tick(i) run(i, 'on') end
-            local function untick(i) run(i, 'off') end
+            local function tick(i) run(i, 'on') rows[i].Active = said[#said] == 'on' end
+            local function untick(i) run(i, 'off') rows[i].Active = false end
             tick(1) tick(2) {{after}}
             io.write(table.concat(said, ' '))
             """);

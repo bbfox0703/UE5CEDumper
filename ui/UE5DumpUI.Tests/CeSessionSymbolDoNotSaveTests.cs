@@ -93,7 +93,7 @@ public class CeSessionSymbolDoNotSaveTests
             function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
             local function run(src, id) return pcall(assert(load('local syntaxcheck,memrec=...\n' .. src)), false, rows[id]) end
             local function on(id)
-              rows[id] = rows[id] or { ID = id }
+              rows[id] = rows[id] or { ID = id, Script = [==[{{script}}]==] }
               local ok = run([==[{{Block(@"\[ENABLE")}}]==], id)
               rows[id].Active = ok
               return ok
