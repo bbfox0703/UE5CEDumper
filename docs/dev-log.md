@@ -29,6 +29,27 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3839) — The UI comes back after a second dumper copy, and a client that leaves cuts no one else short
+
+- **The UI connects again by itself when a second dumper copy takes the game over** `[LAND-UI-RECONNECT]`. It stayed
+  Disconnected, though the same game served its pipe a moment later. It tries for ten seconds, says nothing when the game has
+  simply closed, and never acts after a Disconnect or once you connect to another game.
+- **A pipe client that leaves no longer cuts a Cheat Engine call short** `[MCP-DROP-GLOBAL-CANCEL]`. Its leaving stopped, for a
+  moment, all work not tied to a connection; now it stops only what was being done for it.
+- **Unticking the experimental features also turns off an ON that was still on its way** `[EXPOFF-ROUND3-PAUSED]`, for Fly,
+  See-through, Stealth and Keep Foreground. It could land afterwards and run behind hidden cards. Ticking the box again
+  meanwhile leaves everything on.
+- **An AI client's write is checked against the DLL that will carry it out** `[LAND-MCP-FLOOR-AT-SEND]`. An older copy that took
+  over in between could receive a write it cannot do safely.
+- **On UE 5.8 with a preallocated object array, the object list is no longer read 8 bytes off** `[UE58-ADJ14-PREALLOC]`. Two
+  patterns could hand over that address, with an object count that never moved.
+- See-through's log lines are in `walk-0.log` now, beside Fly's; they were in `init-0.log` `[SEIN-UNROUTED-CATS]`.
+- For developers: the mailbox gate also checks the numbers in the C# script generators, the generated winmm proxy files are
+  checked against their generator, and `call_export.py` finds a packaged game by its short name.
+- Checked: the behaviour changes have tests that failed before them. A second read of the changes found four gaps in them,
+  fixed the same way, and one in the new gate. Not tried in Cheat Engine or on a running game; the UE 5.8 case is a synthetic
+  array. 9,170 and 95 C# tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,293,184 bytes, AOT-trimmed.
+
 ## 2026-12-29 (build 3838) — Cheat Engine records that say what is true, Keep Foreground after a second copy
 
 - **Two freeze records on one field no longer get in each other's way** `[FREEZE-KEY-SHARED]`. The one ticked last takes over
