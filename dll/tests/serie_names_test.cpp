@@ -195,13 +195,13 @@ static void Refused() {
     Ptr(p.base + 0x10 + 8 * 2, Unreadable());
     check("REFUSED.08 a block that is not there", Serie::GetEntry(3 << 16) == 0 && Serie::GetString((3 << 16) | 5).empty());
     check("REFUSED.09 one that cannot be read has entries and no names", Serie::GetEntry(2 << 16) != 0 && Serie::GetString((2 << 16) | 5).empty());
-    uint8_t* table = Edge(0x10 + 8 * 8194);
+    uint8_t* table = Edge(0x10 + 8 * 8193);
     Ptr(table + 0x10, p.blocks[0]);
-    Ptr(table + 0x10 + 8 * 8192, p.blocks[0]);
-    Ptr(table + 0x10 + 8 * 8193, p.blocks[0]);
+    Ptr(table + 0x10 + 8 * 8191, p.blocks[0]);
+    Ptr(table + 0x10 + 8 * 8192, p.blocks[0]);   // the word after the last one: not a block
     Serie::Init(reinterpret_cast<uintptr_t>(table));
-    check("REFUSED.10 the last block a pool can have, and one more", Serie::GetEntry(8192 << 16) == reinterpret_cast<uintptr_t>(p.blocks[0])
-          && Serie::GetEntry(8193 << 16) == 0);
+    check("REFUSED.10 the last block a pool can have, and one more", Serie::GetEntry(8191 << 16) == reinterpret_cast<uintptr_t>(p.blocks[0])
+          && Serie::GetEntry(8192 << 16) == 0);
     Serie::s_initialized = false;
     check("REFUSED.11 before a pool is known there is no entry", Serie::GetEntry(1) == 0 && !Serie::IsInitialized());
     Serie::s_initialized = true;

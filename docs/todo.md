@@ -4353,7 +4353,7 @@ inner's type, struct and object class, never its enum: nothing named `inner_enum
   (P1).
 - ✅ **Done 2026-12-29, red then green; in build 3836.** Property Search has no such pass. **Interesting Functions / Properties / Console / Property Search `ClearOnDisconnect`** do not
   supersede an in-flight Task.Run scoring pass. The window is sub-second.
-- **Serie off-by-one** at `maxChunks`. Effect near nil.
+- ✅ **Done 2026-12-29, red then green; in build 3838.** **Serie off-by-one** at `maxChunks`. Effect near nil.
 - **A third `[A2-TOPTIONAL-INTRUSIVE]` twin** in Value Search's V1c gate. String scans only.
 - **Stale comments** say no test compiles `Aura.cpp`.
 

@@ -133,7 +133,7 @@ inline bool UE4NameIndexInBounds(int32_t nameIndex, int32_t chunkSize, int32_t m
 
 // UE5 FNamePool chunk bounds. maxChunks is the caller's UE5 constant.
 inline bool UE5ChunkInBounds(int32_t chunkIndex, int32_t maxChunks) {
-    return chunkIndex >= 0 && chunkIndex <= maxChunks;
+    return chunkIndex >= 0 && chunkIndex < maxChunks;
 }
 
 // [UE4-WIDE-FNAME] Is the pre-4.23 FNameEntry behind table slot `nameIndex` a wide (UTF-16) one? `indexWord` is the
