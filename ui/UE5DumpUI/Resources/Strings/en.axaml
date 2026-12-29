@@ -1519,6 +1519,8 @@
     <sys:String x:Key="str.LF.Save.Done">Saved {0} row(s) to {1}</sys:String>
     <sys:String x:Key="str.LF.Save.Failed">Save failed: {0}</sys:String>
     <!-- [EXTPR-539-540-2026-10-02] Remedies for a cut page, offered only when the fetch limit is what cut it. -->
+    <sys:String x:Key="str.LF.Baseline.OtherGame">The baseline was recorded on another game, so it was dropped. Record this game idle, then Set Baseline.</sys:String>
+    <sys:String x:Key="str.LF.Baseline.RowsOtherGame">These rows are from another game. Record this game idle first, then Set Baseline.</sys:String>
     <sys:String x:Key="str.LF.Cap.MoreRows">; a higher Fetch limit shows more</sys:String>
     <sys:String x:Key="str.LF.Cap.BaselineRemedy">Raise the Fetch limit and record the baseline again to avoid it.</sys:String>
     <sys:String x:Key="str.LF.Cap.DiffRaise">A higher Fetch limit brings it back (Refresh after Stop; a partial baseline must be recorded again), as does a shorter recording window.</sys:String>

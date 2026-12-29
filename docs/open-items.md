@@ -52,7 +52,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `**DataTable objects.** The RowMap row` | LOW | Each refresh of a DataTable in Live Walker rebuilds the grid and scrolls it to the top, because the added RowMap row never matches the fresh field list. | nothing | todo |
 | `` **The mailbox gate pins only `ContractVersion` `` | LOW | No gate compares the C# mailbox offsets and command ids, or Teleport's inline ones, with Mimic.h. | nothing | todo |
 | `An unreadable mailbox (the game has exited)` | LOW | Scripts report a wedged scan when the game has exited, and their wait freezes Cheat Engine for up to 25 s. | nothing | todo |
-| `**Live Funcs' Diff baseline survives a reconnect` | LOW | A Live Funcs baseline taken on one game stays in use after connecting to another. | nothing | todo |
 | `` **`Sein` rotation:** `` | LOW | When a log rename fails because another program holds the file, the reopen erases the previous 8 MB. | nothing | todo |
 | `**Two-lane stall banner can stick ON:**` | LOW | The stall banner is raised outside its lock with a stale value, so it can stay on after the stall ends. | nothing | todo |
 | `**The router's reconnect-both teardown** cancels` | LOW | A game exit can read as a user cancel, for example First Scan cancelled, on the pipe lane that survived. | nothing | todo |

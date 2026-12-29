@@ -3066,6 +3066,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         Spc?.SetEngineState(state);
         Pivot?.SetEngineState(state);
         CallTrace.SetEngineState(state);
+        LiveFuncs.SetEngineState(state);
 
         // Fire-and-forget: check AOBMaker availability for Live Walker + Teleport
         _ = LiveWalker.CheckAobMakerAsync();

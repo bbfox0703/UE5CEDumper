@@ -1188,6 +1188,12 @@ public partial class LiveFuncsViewModel : ViewModelBase
             StatusText = "Record an idle window first (Start → wait → Stop), then Set Baseline.";
             return;
         }
+        if (IsAnotherGame(_rowsGame, _game))
+        {
+            StatusText = StringLookup("str.LF.Baseline.RowsOtherGame");
+            return;
+        }
+        _baselineGame = _rowsGame;
         // Max, not First: _allEntries is re-sorted in place by ApplyDiffAndFilter, and the
         // Earliest-first toggle orders it by FirstSeq rather than by count — so First() would make
         // the captured baseline value depend on a VIEW setting. Max is the highest count First()
@@ -1524,6 +1530,7 @@ public partial class LiveFuncsViewModel : ViewModelBase
         _lastPerFrameAddrs     = new(_lastPerFrameEffective ? result.PerFrameFuncs : Array.Empty<string>(),
                                      StringComparer.OrdinalIgnoreCase);
         _allEntries   = result.Entries;
+        _rowsGame     = _game;
         if (_rowsFromEarlierConnection)
         {
             _rowsFromEarlierConnection = false;
@@ -1794,8 +1801,29 @@ public partial class LiveFuncsViewModel : ViewModelBase
         DropTraceClause();
     }
 
-    /// <summary>Tell the panel which game the session is on.</summary>
-    public void SetEngineState(EngineState? state) { }
+    /// <summary>The game of the session, of the rows on screen and of the baseline. Rows and baseline outlive a
+    /// disconnect, so that a restart of the game can be compared with the run before it.</summary>
+    private (string PeHash, string Module) _game, _rowsGame, _baselineGame;
+
+    /// <summary>The PE hash tells two games with one exe name apart; the name decides when either side has no hash. An
+    /// unknown side says nothing, so it is no reason to drop a baseline.</summary>
+    private static bool IsAnotherGame((string PeHash, string Module) a, (string PeHash, string Module) b)
+    {
+        if (!string.IsNullOrEmpty(a.PeHash) && !string.IsNullOrEmpty(b.PeHash))
+            return !string.Equals(a.PeHash, b.PeHash, StringComparison.OrdinalIgnoreCase);
+        return !string.IsNullOrEmpty(a.Module) && !string.IsNullOrEmpty(b.Module)
+            && !string.Equals(a.Module, b.Module, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Tell the panel which game the session is on. A baseline of another game is dropped: every function
+    /// would read as NEW or increased against it.</summary>
+    public void SetEngineState(EngineState state)
+    {
+        _game = (state.PeHash, state.ModuleName);
+        if (_baseline.Count == 0 || !IsAnotherGame(_baselineGame, _game)) return;
+        ClearBaseline();
+        StatusText = StringLookup("str.LF.Baseline.OtherGame");
+    }
 
     /// <summary>[LF-EXPOFF-TRACE] The Stop's trace sentences go with the trace: left, they would send the user to a trace
     /// the DLL no longer holds, and turning the switch off and on again would compose them back. The Stop's own line stays.
