@@ -5660,6 +5660,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 // reset: what it then found running would stay on. It is quiet and catches its own failures.
                 await ConnectPrime;
                 await ExperimentalCommandsInFlightAsync();
+                // Ticked again while this waited: the cards are back, and show what runs.
+                if (ExperimentalEnabled) return;
                 bool done = await TurnOffRunningExperimentalAsync();
                 // Keep Foreground last: an untick is a click in the UI, so the game is unfocused, and a game that idles
                 // then could not run the un-hide and collision restore above, which need its game thread.
