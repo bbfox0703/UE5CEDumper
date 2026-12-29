@@ -4119,6 +4119,14 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   consumer posts the event ARGUMENT. That is X7's symptom via a microsecond race.
 - ✅ **Done 2026-12-29, red then green; in build 3835.** **The router's reconnect-both teardown** cancels the SURVIVING lane's requests with `TrySetCanceled`,
   so a bare OCE catch reads a game exit as a user cancel (AC10's promise, on that lane).
+- 🆕 `[PIPE-DISCONNECT-LATE-SEND]` (LOW, read from source 2026-12-29): a request sent while the user's own Disconnect runs.
+  `PipeClient.TearDownAsync` completes `_pending` and then clears it: one registered between the two is removed
+  uncompleted, and a caller with no token waits for good; one registered after it ends as an `IOException`, not a
+  cancel. **Fix:** remove the entries one by one, and let the late-death reap ask what kind of teardown it was.
+- 🆕 `[STALL-BANNER-AFTER-DISCONNECT]` (LOW, read from source 2026-12-29): the interactive lane goes down first and the
+  banner is cleared; a first "stalled" reply on the bulk lane then puts it back. `GameThreadStalledLevel.Reset` on the
+  next connect raises nothing, so it stays until the next stall ends. **Fix:** clear the banner on connect too, and
+  ignore a level that arrives while disconnected.
 - **`Fern::RunScan` ignores `UE5_Init`'s return** and publishes `scanned:true` over an aborted scan: a
   P3 twin of FR1/D5, reachable only via the unbound RunScan thread.
 - **`Mimic::StopThread` runs before `Stark::Shutdown`.** A CE invoke pending on a paused game adds
