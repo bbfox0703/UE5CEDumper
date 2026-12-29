@@ -853,7 +853,8 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
     private async Task BatchFindFuncsAsync(IList<PropertySearchMatch>? selected)
     {
         var targets = ((selected != null && selected.Count > 0) ? selected : (IList<PropertySearchMatch>)Results)
-            .Where(m => !string.IsNullOrEmpty(m.FieldAddr)).ToList();
+            .Where(m => !string.IsNullOrEmpty(m.FieldAddr))
+            .GroupBy(m => m.FieldAddr).Select(g => g.ToList()).ToList();   // the values of an array are rows of one property
         if (targets.Count == 0) { StatusText = "No rows with a field address to scan."; return; }
 
         if (targets.Count > Constants.XrefBatchWarnThreshold)
@@ -879,25 +880,26 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
         int done = 0, withFuncs = 0, cached = 0, partial = 0, cappedRows = 0, xrefCap = 0;
         try
         {
-            foreach (var match in targets)
+            foreach (var rows in targets)
             {
                 ct.ThrowIfCancellationRequested();
                 // Skip rows already scanned (XrefInfo persists across filter changes) —
                 // but NOT a row whose previous sweep hit the deadline: re-running that
                 // one can still find something, so treating it as done would make the
                 // partial answer permanent.
-                if (!string.IsNullOrEmpty(match.XrefInfo) && !XrefFormat.IsPartialCell(match.XrefInfo))
-                { cached++; continue; }
+                if (rows.Find(m => !string.IsNullOrEmpty(m.XrefInfo) && !XrefFormat.IsPartialCell(m.XrefInfo)) is { } known)
+                { rows.ForEach(m => m.XrefInfo = known.XrefInfo); cached++; continue; }
                 try
                 {
-                    var res = await _dump.FindPropertyXrefsAsync(match.FieldAddr, true, 200, ct);
+                    var res = await _dump.FindPropertyXrefsAsync(rows[0].FieldAddr, true, 200, ct);
                     // res.Scan.DeadlineHit is the whole reason this isn't just res.Xrefs:
                     // the DLL latches it on a real 30 s budget, and a timed-out sweep
                     // written as a bare "0" reads as "no function touches this field, so
                     // freezing it is safe".
                     bool deadline = res.Scan?.DeadlineHit ?? false;
                     bool capped = res.Scan?.CapHit ?? false;   // [W3-XREF-CAP] its own cause, never the deadline's
-                    match.XrefInfo = XrefFormat.FunctionsSummary(res.Xrefs, deadline, capped);
+                    var info = XrefFormat.FunctionsSummary(res.Xrefs, deadline, capped);
+                    rows.ForEach(m => m.XrefInfo = info);
                     if (res.Xrefs.Count > 0) withFuncs++;
                     if (deadline) partial++;
                     if (capped) { cappedRows++; xrefCap = res.Scan!.Cap; }
@@ -905,8 +907,8 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
-                    match.XrefInfo = "—";
-                    _log.Error($"Batch Find Funcs failed for {match.PropName}", ex);
+                    rows.ForEach(m => m.XrefInfo = "—");
+                    _log.Error($"Batch Find Funcs failed for {rows[0].PropName}", ex);
                 }
                 done++;
                 if (OnPanel()) StatusText = $"Find Funcs: {done}/{targets.Count} scanned ({withFuncs} referenced)…";

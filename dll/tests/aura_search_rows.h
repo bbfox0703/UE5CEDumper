@@ -4790,30 +4790,46 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
   1 in 24 objects of 3 classes
     //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>)~~" },
     { "properties.fixed-arrays",
-      R"~~(6 in 31 objects of 2 classes
+      R"~~(6 in 31 objects of 3 classes
     /BP_Gun_C .Ammo[0]:IntProperty@48x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo> shows='10'
     /BP_Gun_C .Ammo[1]:IntProperty@52x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo> shows='20'
     /BP_Gun_C .Ammo[2]:IntProperty@56x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo> shows='30'
     /BP_Gun_C .bAmmoUsed[0]:BoolProperty@976x1 others=1 native in=<BP_BigGun_C> bytes=1040 prop=<prop bAmmoUsed> shows='false'
     /BP_Gun_C .bAmmoUsed[1]:BoolProperty@977x1 others=1 native in=<BP_BigGun_C> bytes=1040 prop=<prop bAmmoUsed> shows='true'
     /BP_Gun_C .AmmoWrong:IntProperty@1020x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop AmmoWrong> shows='0'
-   one: 1 in 31 objects of 2 classes
+   one: 1 in 31 objects of 3 classes
     /BP_Gun_C .Ammo[1]:IntProperty@52x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo> shows='20'
    at most 2: 2 in 21 objects of 1 classes, full
     /BP_Gun_C .Ammo[0]:IntProperty@48x4 in=<BP_Gun_C> bytes=1024 prop=<prop Ammo> shows='10'
     /BP_Gun_C .Ammo[1]:IntProperty@52x4 in=<BP_Gun_C> bytes=1024 prop=<prop Ammo> shows='20'
    a long one: 32
-   far in it: 1 in 31 objects of 2 classes
+   far in it: 1 in 31 objects of 3 classes
     /BP_Gun_C .Track[99]:FloatProperty@460x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Track> shows='0'
-   past it: 0 in 31 objects of 2 classes
+   past it: 0 in 31 objects of 3 classes
+   a very long one: 1 in 31 objects of 3 classes
+    /BP_Tape_C .Tape[1500]:ByteProperty@1756x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>1 in 31 objects of 3 classes
+    /BP_Tape_C .Tape[1023]:ByteProperty@1279x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+   part of a place: 11 in 31 objects of 3 classes
+    /BP_Tape_C .Tape[99]:ByteProperty@355x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[990]:ByteProperty@1246x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[991]:ByteProperty@1247x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[992]:ByteProperty@1248x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[993]:ByteProperty@1249x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[994]:ByteProperty@1250x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[995]:ByteProperty@1251x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[996]:ByteProperty@1252x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[997]:ByteProperty@1253x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[998]:ByteProperty@1254x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+    /BP_Tape_C .Tape[999]:ByteProperty@1255x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
+   past that: 0 in 31 objects of 3 classes
    together: 
-  3 in 31 objects of 2 classes
+  3 in 31 objects of 3 classes
     /BP_Gun_C .Ammo:IntProperty@48x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo>
     /BP_Gun_C .bAmmoUsed:BoolProperty@976x1 others=1 native in=<BP_BigGun_C> bytes=1040 prop=<prop bAmmoUsed>
     /BP_Gun_C .AmmoWrong:IntProperty@1020x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop AmmoWrong>
-  1 in 31 objects of 2 classes
+  1 in 31 objects of 3 classes
     /BP_Gun_C .Track:FloatProperty@64x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Track>
-  0 in 31 objects of 2 classes)~~" },
+  0 in 31 objects of 3 classes)~~" },
     { "properties.metadata",
       R"~~(5 in 21 objects of 1 classes
     /BP_Kinds_C .AtStruct:StructProperty@48x24 struct='Vector' flags=16777220 in=<BP_Kinds_C> bytes=512 prop=<prop AtStruct>

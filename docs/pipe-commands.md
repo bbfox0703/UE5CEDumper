@@ -3628,14 +3628,14 @@ No keys beyond `id` and `cmd`.
 
 ### `force_field`
 
-Forces a reflected field to a value on every live instance of a class and of every class derived from it, and holds it with a background worker that looks at it every 300 ms and writes it where it changed. Instances are found again on each tick, so new spawns are covered. Templates (class default objects, their subobjects, Blueprint component templates) are never written. CHANGES the game (raw memory writes; no game-thread call). Holds a value; takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
+Forces a reflected field to a value on every live instance of a class and of every class derived from it, and holds it with a background worker that looks at it every 300 ms and writes it where it changed. Instances are found again on each tick, so new spawns are covered. Templates (class default objects, their subobjects, Blueprint component templates) are never written. CHANGES the game (raw memory writes; no game-thread call). Holds a value; takes part in holds under the hold name `force_field:<class_name>::<field_name>` (`Stats[0]` is named `Stats`).
 
 **Request**
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `class_name` | string | yes | Class name; the class and all subclasses are covered (a derivation test, not a substring match). |
-| `field_name` | string | yes | Reflected property name on that class. For a property that is a fixed-length array, `Stats[2]` is its third value; the name alone is the first, the same field as `Stats[0]`. |
+| `field_name` | string | yes | Reflected property name on that class. For a property that is a fixed-length array, `Stats[2]` is its third value; the name alone is the first, the same field and the same hold as `Stats[0]`. |
 | `kind` | string | no (default `"bool"`) | `bool` (a bool property, uses `on`), `object_null` (an object pointer forced to null; `value` is ignored), `numeric` (a float, double, int, int64, int8 or byte property held at `value`). |
 | `on` | bool | no (default false) | For `kind: "bool"`: the value to hold. |
 | `value` | number | no (default 0.0) | For `kind: "numeric"`: the absolute value to hold. |

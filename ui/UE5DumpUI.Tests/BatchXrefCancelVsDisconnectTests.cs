@@ -73,7 +73,7 @@ public class BatchXrefCancelVsDisconnectTests
     {
         Match = new PropertySearchMatch
         {
-            ClassName = "BP_Enemy_C", PropName = name, FieldAddr = "0xDEAD0000",
+            ClassName = "BP_Enemy_C", PropName = name, FieldAddr = name == "Mana" ? "0xDEAD0100" : "0xDEAD0000",
         },
         FinalScore = 10, Category = PropertyCategory.Stats,
         KeywordHits = 1, ClassBonus = 0, IsUnusualLocation = false,

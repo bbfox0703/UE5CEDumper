@@ -271,11 +271,12 @@ uintptr_t ResolvePawn(uintptr_t pc) {
 
 // What two holds on one field share: its name, letter case ignored. A fixed array's first value goes by two names, the
 // property's own and `Stats[0]`, and is one field.
-std::string FieldKeyOf(const char* fieldName) {
-    std::string key = ToLower(fieldName), property;
+std::string PlainNameOf(const std::string& fieldName) {
+    std::string property;
     int32_t index = -1;
-    return Ubel::SplitValueName(key, property, index) && index == 0 ? property : key;
+    return Ubel::SplitValueName(fieldName, property, index) && index == 0 ? property : fieldName;
 }
+std::string FieldKeyOf(const char* fieldName) { return PlainNameOf(ToLower(fieldName)); }
 
 // Solitar finds a bool by its property's name and adds that property's offset to the object. For a later value of a
 // fixed array the address it adds to is that many values on.
@@ -483,9 +484,11 @@ void ReleaseEveryJobLocked(bool restore) {
     }
 }
 
+// By either name of an array's first value: two jobs on it would write it in turn.
 std::vector<Job>::iterator FindJobLocked(const std::string& cls, const std::string& field) {
+    const std::string plain = PlainNameOf(field);
     return std::find_if(s_jobs.begin(), s_jobs.end(), [&](const Job& j) {
-        return j.className == cls && j.fieldName == field;
+        return j.className == cls && PlainNameOf(j.fieldName) == plain;
     });
 }
 
@@ -560,6 +563,7 @@ int32_t AddForce(const char* className, const char* fieldName, int32_t kind, dou
         } else {
             // Re-arm an existing hold with a new value/kind; the originals stay as first captured.
             before = *it;
+            it->fieldName = PlainNameOf(fieldName);   // the name that finds the field whether it is an array or not
             it->kind = kind;
             it->value = value;
         }

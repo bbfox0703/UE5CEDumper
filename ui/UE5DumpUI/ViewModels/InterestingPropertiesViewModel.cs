@@ -208,7 +208,8 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
     private async Task BatchFindFuncsAsync(IList<ScoredPropertyRow>? selected)
     {
         var targets = ((selected != null && selected.Count > 0) ? selected : (IList<ScoredPropertyRow>)Results)
-            .Where(r => !string.IsNullOrEmpty(r.Match.FieldAddr)).ToList();
+            .Where(r => !string.IsNullOrEmpty(r.Match.FieldAddr))
+            .GroupBy(r => r.Match.FieldAddr).Select(g => g.ToList()).ToList();   // one property can have several rows
         if (targets.Count == 0) { StatusText = "No rows with a field address to scan."; return; }
 
         if (targets.Count > Constants.XrefBatchWarnThreshold)
@@ -234,19 +235,20 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
         int done = 0, withFuncs = 0, cached = 0, partial = 0, cappedRows = 0, xrefCap = 0;
         try
         {
-            foreach (var row in targets)
+            foreach (var rows in targets)
             {
                 ct.ThrowIfCancellationRequested();
                 // Skip rows already scanned (XrefInfo persists across filter changes) —
                 // but NOT one whose previous sweep hit the deadline.
-                if (!string.IsNullOrEmpty(row.XrefInfo) && !XrefFormat.IsPartialCell(row.XrefInfo))
-                { cached++; continue; }
+                if (rows.Find(r => !string.IsNullOrEmpty(r.XrefInfo) && !XrefFormat.IsPartialCell(r.XrefInfo)) is { } known)
+                { rows.ForEach(r => r.XrefInfo = known.XrefInfo); cached++; continue; }
                 try
                 {
-                    var res = await _dump.FindPropertyXrefsAsync(row.Match.FieldAddr, true, 200, ct);
+                    var res = await _dump.FindPropertyXrefsAsync(rows[0].Match.FieldAddr, true, 200, ct);
                     bool deadline = res.Scan?.DeadlineHit ?? false;   // a partial cell, re-scanned next batch
                     bool capped = res.Scan?.CapHit ?? false;           // [W3-XREF-CAP] its own cause
-                    row.XrefInfo = XrefFormat.FunctionsSummary(res.Xrefs, deadline, capped);
+                    var info = XrefFormat.FunctionsSummary(res.Xrefs, deadline, capped);
+                    rows.ForEach(r => r.XrefInfo = info);
                     if (res.Xrefs.Count > 0) withFuncs++;
                     if (deadline) partial++;
                     if (capped) { cappedRows++; xrefCap = res.Scan!.Cap; }
@@ -254,8 +256,8 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
-                    row.XrefInfo = "—";
-                    _log.Error($"Batch Find Funcs failed for {row.PropName}", ex);
+                    rows.ForEach(r => r.XrefInfo = "—");
+                    _log.Error($"Batch Find Funcs failed for {rows[0].PropName}", ex);
                 }
                 done++;
                 if (OnPanel()) StatusText = $"Find Funcs: {done}/{targets.Count} scanned ({withFuncs} referenced)…";

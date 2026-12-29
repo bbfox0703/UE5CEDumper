@@ -65,8 +65,11 @@ public static class FreezeScriptGenerator
         // Handles are stashed in a shared global table, one slot per field, so multiple freeze scripts coexist in the
         // same CE Lua engine and one field has one freeze. Each handle also carries its record's ID, and an untick goes
         // by that: the user edits className in CFG, which [DISABLE], a chunk of its own, does not see. The slot's
-        // spelling is shared with the freezes already saved in people's tables. [FREEZE-KEY-SHARED]
-        var fieldName = $"{p.PropertyName}@0x{p.PropertyOffset:X}";
+        // spelling is shared with the freezes already saved in people's tables, where an array's first value goes by the
+        // property's name alone. [FREEZE-KEY-SHARED]
+        const string first = "[0]";
+        var slotName = p.PropertyName.EndsWith(first, StringComparison.Ordinal) ? p.PropertyName[..^first.Length] : p.PropertyName;
+        var fieldName = $"{slotName}@0x{p.PropertyOffset:X}";
 
         Line(sb, "-- One freeze per field, whichever record started it; each untick stops its own.");
         Line(sb, "_ue5_freeze_handles = _ue5_freeze_handles or {}");

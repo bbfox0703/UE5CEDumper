@@ -638,7 +638,7 @@ std::vector<std::string> ForceFieldJobs() {
     std::vector<Solide::ForcedFieldInfo> fields;
     std::vector<std::string> out;
     if (Solide::GetState(fields) == Solide::FR_OK)
-        for (const auto& f : fields) out.push_back(f.className + "::" + f.fieldName);
+        for (const auto& f : fields) out.push_back(Voll::ForceFieldJob(f.className, f.fieldName));
     return out;
 }
 

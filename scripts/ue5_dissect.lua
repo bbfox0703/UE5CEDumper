@@ -292,8 +292,11 @@ local function readArrayDims(fields)
         end
         if f.size > 0 and (nextStart == nil or nextStart - f.offset >= 2 * f.size) then
             local dim = callDLL("UE5_GetFieldArrayDim", f.faddr)
-            -- A count that runs into the next field is no count.
-            if nextStart == nil or f.offset + dim * f.size <= nextStart then f.dim = dim end
+            -- A count that runs into the next field is no count, nor is one out of the export's range: a copy of
+            -- the DLL that hands its calls on to one without the export answers -1.
+            if dim >= 1 and dim <= 0x10000 and (nextStart == nil or f.offset + dim * f.size <= nextStart) then
+                f.dim = dim
+            end
         end
     end
 end
