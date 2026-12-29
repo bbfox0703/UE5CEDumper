@@ -325,7 +325,7 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
                 // Skip rows already scanned (XrefInfo persists across filter changes
                 // since the row instance is reused) — re-batch after a new filter only
                 // does the newly-included, not-yet-done rows.
-                if (!string.IsNullOrEmpty(row.XrefInfo)) { cached++; continue; }
+                if (!string.IsNullOrEmpty(row.XrefInfo) && row.XrefInfo != XrefFormat.FailedCell) { cached++; continue; }
                 if (string.IsNullOrEmpty(row.FuncAddr)) { row.XrefInfo = "—"; continue; }
                 try
                 {

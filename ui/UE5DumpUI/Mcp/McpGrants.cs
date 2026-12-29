@@ -348,6 +348,8 @@ public sealed partial class McpGrants
                 return target is "global" or "pawn" ? Constants.HoldTimePrefix + target : null;
             case "reset_field":
                 string? cls = Str("class_name"), field = Str("field_name");
+                const string first = "[0]";   // an array's first value is held by the property's name (Voll::ForceFieldJob)
+                if (field?.Length > first.Length && field.EndsWith(first, StringComparison.Ordinal)) field = field[..^first.Length];
                 return string.IsNullOrEmpty(cls) || string.IsNullOrEmpty(field)
                     ? null
                     : Constants.HoldForceFieldPrefix + cls + Constants.HoldForceFieldSeparator + field;

@@ -256,7 +256,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
-                    rows.ForEach(r => r.XrefInfo = "—");
+                    rows.ForEach(r => r.XrefInfo = XrefFormat.FailedCell);
                     _log.Error($"Batch Find Funcs failed for {rows[0].PropName}", ex);
                 }
                 done++;

@@ -5973,7 +5973,7 @@ static std::vector<Ubel::FieldPlace> PlacesNamed(const FieldInfo& field, int32_t
         // A whole name is one value, past the most of an array that are listed too.
         std::string property;
         int32_t index = -1;
-        if (Ubel::SplitValueName(lowerName + lowerQuery.substr(open), property, index)
+        if (Ubel::SplitValueName(lowerName + lowerQuery.substr(open), property, index) && property == lowerName
             && lowerName.size() >= open && lowerName.compare(lowerName.size() - open, open, lowerQuery, 0, open) == 0) {
             if (index < count) places.push_back({ &field, index, count, field.Offset + index * field.Size });
             return places;

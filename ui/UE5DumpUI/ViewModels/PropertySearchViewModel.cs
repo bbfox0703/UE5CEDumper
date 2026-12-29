@@ -907,7 +907,7 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
-                    rows.ForEach(m => m.XrefInfo = "—");
+                    rows.ForEach(m => m.XrefInfo = XrefFormat.FailedCell);
                     _log.Error($"Batch Find Funcs failed for {rows[0].PropName}", ex);
                 }
                 done++;

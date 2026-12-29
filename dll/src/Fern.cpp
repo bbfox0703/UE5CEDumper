@@ -8145,7 +8145,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     std::vector<Solide::ForcedFieldInfo> st;
                     if (Solide::GetState(st) == Solide::FR_OK) {
                         for (const auto& f : st) {
-                            if (f.className == className && f.fieldName == fieldName) {
+                            if (Voll::ForceFieldJob(f.className, f.fieldName) == Voll::ForceFieldJob(className, fieldName)) {
                                 if (held > 0) data["truncated"] = f.poolTruncated;
                                 data["templates_skipped"] = f.templatesSkipped;
                                 break;

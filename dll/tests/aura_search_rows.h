@@ -4822,6 +4822,9 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     /BP_Tape_C .Tape[998]:ByteProperty@1254x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
     /BP_Tape_C .Tape[999]:ByteProperty@1255x1 in=<BP_Tape_C> bytes=2304 prop=<prop Tape>
    past that: 0 in 31 objects of 3 classes
+   a place of a place: 0 in 31 objects of 3 classes0 in 31 objects of 3 classes
+   a place alone: 1 in 31 objects of 3 classes
+    /BP_Gun_C .Ammo[2]:IntProperty@56x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo> shows='30'
    together: 
   3 in 31 objects of 3 classes
     /BP_Gun_C .Ammo:IntProperty@48x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo>
