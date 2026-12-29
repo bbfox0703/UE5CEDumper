@@ -254,8 +254,9 @@ public sealed class PipeClient : IPipeClient
 
         // The IsConnected guard at entry is a TOCTOU: the connection can have ended, and ended the requests it found,
         // before this one was put down. Every ending says so (the cancel, or IsConnected) before it collects them, so
-        // one of the two sees this request. Asked before the write, which may never end.
-        if (!IsConnected || _cts.IsCancellationRequested)
+        // one of the two sees this request. Asked before the write, which may never end. A writer that is no longer the
+        // client's belongs to a connection that ended whole, and another may be up by now.
+        if (!IsConnected || _cts.IsCancellationRequested || !ReferenceEquals(writer, _writer))
         {
             _txMeta.TryRemove(id, out _);
             if (_pending.TryRemove(id, out var orphan))

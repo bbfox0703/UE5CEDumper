@@ -4145,8 +4145,8 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
 - ✅ `[PIPE-WRITE-NEVER-ENDS-2026-12-29]` (LOW-MED, found and done 2026-12-29, red then green; in build 3842): now and then
   a write whose pipe is closed under it is never told that it ended (seen in the test below, which hung about once in 55 runs under
   load). It kept the write lock, so every request behind it waited for good though the disconnect had finished, and so did
-  every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. Left, by reading only: a sender
-  stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, still has the old lock. Tests:
+  every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
+  stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
 - ✅ `[STALL-BANNER-AFTER-DISCONNECT]` (LOW, found and done 2026-12-29, red then green; in build 3837): the interactive lane goes down first and the
   banner is cleared; a first "stalled" reply on the bulk lane then puts it back. `GameThreadStalledLevel.Reset` on the
