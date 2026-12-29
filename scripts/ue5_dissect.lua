@@ -20,6 +20,7 @@
 --   * StructProperty    — recursive flattening via UE5_GetFieldStructClass
 --   * BoolProperty      — ChildStructStart bitmask via UE5_GetFieldBoolMask
 --   * Array/Map/Set     — pointer child stubs
+--   * Fixed-size arrays — a row for each value (`int32 Stats[4]`), via UE5_GetFieldArrayDim
 -- ============================================================
 
 -- ----------------------------------------------------------------
@@ -273,6 +274,31 @@ local function maskToBitIndex(mask)
 end
 
 -- ----------------------------------------------------------------
+-- How many values each field holds: `int32 Stats[4]` is ONE field, and its values lie side by
+-- side from its offset. Each question is a remote thread in the game, so a field is asked about
+-- only where a second value would fit before the next field starts; the last one always is, since
+-- what follows it is not known here. A DLL without the export says nothing: one row each.
+-- ----------------------------------------------------------------
+local function readArrayDims(fields)
+    local known, fn = pcall(getAddress, "UE5_GetFieldArrayDim")
+    if not known or fn == nil or fn == 0 then return end
+    local starts = {}
+    for _, f in ipairs(fields) do starts[#starts + 1] = f.offset end
+    table.sort(starts)
+    for _, f in ipairs(fields) do
+        local nextStart = nil
+        for _, at in ipairs(starts) do
+            if at > f.offset then nextStart = at; break end
+        end
+        if f.size > 0 and (nextStart == nil or nextStart - f.offset >= 2 * f.size) then
+            local dim = callDLL("UE5_GetFieldArrayDim", f.faddr)
+            -- A count that runs into the next field is no count.
+            if nextStart == nil or f.offset + dim * f.size <= nextStart then f.dim = dim end
+        end
+    end
+end
+
+-- ----------------------------------------------------------------
 -- Walk a UClass via DLL and return a Lua field table
 -- ----------------------------------------------------------------
 local function walkClassFields(classAddr)
@@ -317,6 +343,7 @@ local function walkClassFields(classAddr)
             end
         end
         callDLL("UE5_WalkClassEnd")
+        readArrayDims(fields)
         return fields
     end)
 
@@ -325,12 +352,110 @@ local function walkClassFields(classAddr)
     return result
 end
 
+local addFieldsToStruct   -- a struct's row is its fields' rows
+
+-- The rows of one value of the field `f`: the field itself, or one place of a fixed-size array.
+local function addValue(ceStruct, f, absOffset, displayName, depth, maxDepth, walks)
+    -- StructProperty: recurse into inner struct fields
+    if f.typeName == "StructProperty" then
+        f.inner = f.inner or callDLL("UE5_GetFieldStructClass", f.faddr)
+        if f.inner ~= 0 then
+            -- Recurse into the inner struct. The prefix is displayName, not the
+            -- struct's TYPE name, so no target buffer and no CreateRemoteThread
+            -- round-trip (UE5_GetObjectName) per StructProperty field is spent
+            -- reading a type name the recursion would not use.
+            addFieldsToStruct(ceStruct, f.inner, absOffset,
+                displayName .. "." , depth + 1, maxDepth, walks)
+        else
+            -- Unresolved struct: emit as raw bytes
+            local e = ceStruct.addElement()
+            e.Offset  = absOffset
+            e.Name    = displayName
+            e.Vartype = vtDword
+            if f.size > 4 then e.Bytesize = f.size end
+        end
+
+    -- BoolProperty: a packed bitfield bool is shown as its single bit.
+    elseif f.typeName == "BoolProperty" then
+        local e = ceStruct.addElement()
+        e.Offset  = absOffset
+        e.Name    = displayName
+        e.Vartype = vtByte
+        f.mask = f.mask or callDLL("UE5_GetFieldBoolMask", f.faddr)
+        local mask = f.mask
+        -- CE renders a single bit via vtBinary + BitStart + BitSize (celua.txt,
+        -- StructureElement). Not ChildStructStart: that means "byte offset inside
+        -- a child struct", NOT a bitmask, so CE ignores a mask stored there and
+        -- the row shows the whole byte. Only a genuine single-bit packed mask
+        -- (0x01..0x80) gets the bit treatment; 0 / 0xFF (a native bool, which a
+        -- bit-index loop would mis-label "(bit 7, mask 0xFF)") keep the
+        -- whole-byte vtByte.
+        if isPackedBoolMask(mask) then
+            local bitIdx = maskToBitIndex(mask)
+            e.Vartype  = vtBinary
+            e.BitStart = bitIdx
+            e.BitSize  = 1
+            e.Name = string.format("%s (bit %d, mask 0x%02X)", displayName, bitIdx, mask)
+        end
+
+    -- Array/Map/Set: pointer + size helpers
+    elseif f.typeName == "ArrayProperty" or f.typeName == "MapProperty"
+        or f.typeName == "SetProperty" then
+        local e = ceStruct.addElement()
+        e.Offset  = absOffset
+        e.Name    = displayName
+        e.Vartype = vtPointer
+        -- Emit _count field (TArray::Num at pointer + 8)
+        local e2 = ceStruct.addElement()
+        e2.Offset  = absOffset + 8
+        e2.Name    = displayName .. "_count"
+        e2.Vartype = vtDword
+        -- For Map: extra _capacity at +12
+        if f.typeName == "MapProperty" or f.typeName == "SetProperty" then
+            local e3 = ceStruct.addElement()
+            e3.Offset  = absOffset + 12
+            e3.Name    = displayName .. "_capacity"
+            e3.Vartype = vtDword
+        end
+
+    -- Delegates: one row on the payload -- a unicast's bound object, a multicast's
+    -- InvocationList.Data. A size no build has keeps the field offset and says so, since
+    -- the first 8 bytes may then be the detector.
+    elseif DELEGATE_PAYLOAD_SIZES[f.typeName] then
+        local vt, _, dm = getTypeInfo(f.typeName, f.size)
+        local pad = delegatePayloadPad(f.typeName, f.size)
+        local e = ceStruct.addElement()
+        e.Offset  = absOffset + (pad or 0)
+        e.Name    = pad and displayName
+            or string.format("%s (ElementSize %d: payload start unknown)", displayName, f.size)
+        e.Vartype = vt
+        if dm then e.DisplayMethod = dm end
+
+    -- Standard scalar / pointer types
+    else
+        local vt, vtSize, dm = getTypeInfo(f.typeName, f.size)
+        local e = ceStruct.addElement()
+        e.Offset  = absOffset
+        e.Name    = displayName
+        e.Vartype = vt
+        -- After Vartype: CE's setVartype resets the display method of a float row.
+        if dm then e.DisplayMethod = dm end
+        if vtSize ~= nil and vtSize > 8 then
+            e.Bytesize = vtSize
+        end
+    end
+end
+
+-- Values of one fixed-size array that get rows; a note stands for the rest.
+local MAX_ARRAY_ROWS = 64
+
 -- ----------------------------------------------------------------
 -- Add fields to a CE Structure, with optional name prefix and
 -- offset base (for StructProperty flattening).
 -- depth: current recursion depth (guards infinite loops).
+-- walks: the fields of each class already walked for this structure, by address.
 -- ----------------------------------------------------------------
-local function addFieldsToStruct(ceStruct, classAddr, offsetBase, namePrefix, depth, maxDepth)
+function addFieldsToStruct(ceStruct, classAddr, offsetBase, namePrefix, depth, maxDepth, walks)
     depth = depth or 0
     offsetBase = offsetBase or 0
     namePrefix = namePrefix or ""
@@ -349,98 +474,24 @@ local function addFieldsToStruct(ceStruct, classAddr, offsetBase, namePrefix, de
         return
     end
 
-    local fields = walkClassFields(classAddr)
+    walks = walks or {}
+    local fields = walks[classAddr]
+    if fields == nil then
+        fields = walkClassFields(classAddr)
+        walks[classAddr] = fields
+    end
 
     for _, f in ipairs(fields) do
-        local absOffset = offsetBase + f.offset
-        local displayName = namePrefix .. f.name
-
-        -- StructProperty: recurse into inner struct fields
-        if f.typeName == "StructProperty" then
-            local innerClass = callDLL("UE5_GetFieldStructClass", f.faddr)
-            if innerClass ~= 0 then
-                -- Recurse into the inner struct. The prefix is displayName, not the
-                -- struct's TYPE name, so no target buffer and no CreateRemoteThread
-                -- round-trip (UE5_GetObjectName) per StructProperty field is spent
-                -- reading a type name the recursion would not use.
-                addFieldsToStruct(ceStruct, innerClass, absOffset,
-                    displayName .. "." , depth + 1, maxDepth)
-            else
-                -- Unresolved struct: emit as raw bytes
-                local e = ceStruct.addElement()
-                e.Offset  = absOffset
-                e.Name    = displayName
-                e.Vartype = vtDword
-                if f.size > 4 then e.Bytesize = f.size end
-            end
-
-        -- BoolProperty: a packed bitfield bool is shown as its single bit.
-        elseif f.typeName == "BoolProperty" then
+        local dim = f.dim or 1
+        for i = 0, math.min(dim, MAX_ARRAY_ROWS) - 1 do
+            addValue(ceStruct, f, offsetBase + f.offset + i * f.size,
+                namePrefix .. f.name .. (dim > 1 and string.format("[%d]", i) or ""), depth, maxDepth, walks)
+        end
+        if dim > MAX_ARRAY_ROWS then
             local e = ceStruct.addElement()
-            e.Offset  = absOffset
-            e.Name    = displayName
+            e.Offset  = offsetBase + f.offset + MAX_ARRAY_ROWS * f.size
+            e.Name    = string.format("%s%s (%d more values)", namePrefix, f.name, dim - MAX_ARRAY_ROWS)
             e.Vartype = vtByte
-            local mask = callDLL("UE5_GetFieldBoolMask", f.faddr)
-            -- CE renders a single bit via vtBinary + BitStart + BitSize (celua.txt,
-            -- StructureElement). Not ChildStructStart: that means "byte offset inside
-            -- a child struct", NOT a bitmask, so CE ignores a mask stored there and
-            -- the row shows the whole byte. Only a genuine single-bit packed mask
-            -- (0x01..0x80) gets the bit treatment; 0 / 0xFF (a native bool, which a
-            -- bit-index loop would mis-label "(bit 7, mask 0xFF)") keep the
-            -- whole-byte vtByte.
-            if isPackedBoolMask(mask) then
-                local bitIdx = maskToBitIndex(mask)
-                e.Vartype  = vtBinary
-                e.BitStart = bitIdx
-                e.BitSize  = 1
-                e.Name = string.format("%s (bit %d, mask 0x%02X)", displayName, bitIdx, mask)
-            end
-
-        -- Array/Map/Set: pointer + size helpers
-        elseif f.typeName == "ArrayProperty" or f.typeName == "MapProperty"
-            or f.typeName == "SetProperty" then
-            local e = ceStruct.addElement()
-            e.Offset  = absOffset
-            e.Name    = displayName
-            e.Vartype = vtPointer
-            -- Emit _count field (TArray::Num at pointer + 8)
-            local e2 = ceStruct.addElement()
-            e2.Offset  = absOffset + 8
-            e2.Name    = displayName .. "_count"
-            e2.Vartype = vtDword
-            -- For Map: extra _capacity at +12
-            if f.typeName == "MapProperty" or f.typeName == "SetProperty" then
-                local e3 = ceStruct.addElement()
-                e3.Offset  = absOffset + 12
-                e3.Name    = displayName .. "_capacity"
-                e3.Vartype = vtDword
-            end
-
-        -- Delegates: one row on the payload -- a unicast's bound object, a multicast's
-        -- InvocationList.Data. A size no build has keeps the field offset and says so, since
-        -- the first 8 bytes may then be the detector.
-        elseif DELEGATE_PAYLOAD_SIZES[f.typeName] then
-            local vt, _, dm = getTypeInfo(f.typeName, f.size)
-            local pad = delegatePayloadPad(f.typeName, f.size)
-            local e = ceStruct.addElement()
-            e.Offset  = absOffset + (pad or 0)
-            e.Name    = pad and displayName
-                or string.format("%s (ElementSize %d: payload start unknown)", displayName, f.size)
-            e.Vartype = vt
-            if dm then e.DisplayMethod = dm end
-
-        -- Standard scalar / pointer types
-        else
-            local vt, vtSize, dm = getTypeInfo(f.typeName, f.size)
-            local e = ceStruct.addElement()
-            e.Offset  = absOffset
-            e.Name    = displayName
-            e.Vartype = vt
-            -- After Vartype: CE's setVartype resets the display method of a float row.
-            if dm then e.DisplayMethod = dm end
-            if vtSize ~= nil and vtSize > 8 then
-                e.Bytesize = vtSize
-            end
         end
     end
 end

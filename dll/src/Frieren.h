@@ -2,7 +2,7 @@
 
 // ============================================================
 // Frieren — 芙莉蓮, 葬送のフリーレン (主角 — Protagonist) ◅(´⌯⩊⌯`)▻
-// ExportAPI: 65 C ABI exports for CE Lua bridge
+// ExportAPI: 66 C ABI exports for CE Lua bridge
 //
 // ⚠ That number is DERIVED, not maintained by hand: it is a count of this file's own
 // export declarations, asserted by `tools/check_derived_counts.py` (CI-gated). Add an
@@ -95,6 +95,11 @@ __declspec(dllexport) void      UE5_SetObjectDecryption(uintptr_t (*decryptFunc)
 // Returns the FieldMask byte for a BoolProperty field (0 if not a bool).
 // fieldAddr: FProperty* address from UE5_WalkClassGetField.
 __declspec(dllexport) int32_t   UE5_GetFieldBoolMask(uintptr_t fieldAddr);
+
+// How many values the field holds: 4 for `int32 Stats[4]`, whose values lie side by side from the field's offset, each of
+// the size UE5_WalkClassGetField gives; 1 for any other field, and where no count can be read.
+// fieldAddr: FProperty* address from UE5_WalkClassGetField.
+__declspec(dllexport) int32_t   UE5_GetFieldArrayDim(uintptr_t fieldAddr);
 
 // Returns the UScriptStruct* for a StructProperty (0 if not a struct).
 // fieldAddr: FProperty* address from UE5_WalkClassGetField.

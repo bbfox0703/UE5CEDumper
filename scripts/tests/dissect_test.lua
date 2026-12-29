@@ -826,6 +826,14 @@ do
   eq(callsOf('UE5_GetFieldArrayDim'), 2, 'only a field with room after it is asked about: each call is a remote thread')
 end
 
+case('FIXED-ARRAY-REST-2026-12-23: a count that runs into the next field is no count')
+do
+  resetWorld(); dissect.clearAll(); injectDll()
+  serveWalk({ { name = 'Odd', typeName = 'IntProperty', offset = 0x30, size = 4, dim = 9 },
+              { name = 'Next', typeName = 'IntProperty', offset = 0x40, size = 4 } })
+  eq(rowsOf(dissect.createFromClass(0xC1A55, 'Odd'), 0, 1), 'Odd@30 Next@40', 'one row each')
+end
+
 case('FIXED-ARRAY-REST-2026-12-23: a DLL without the export gives one row, as before')
 do
   resetWorld(); dissect.clearAll(); injectDll(); serveWalk(AMMO)
@@ -864,7 +872,11 @@ do
   end
   local s = dissect.createFromClass(OUTER, 'Bag')
   eq(rowsOf(s, 0, 3), 'Slots[0].Id@40 Slots[0].Num@44 Slots[1].Id@48 Slots[1].Num@4C', 'each struct at its own place')
-  eq(callsOf('UE5_WalkClassBegin'), 2, 'the struct\'s own fields are read once')
+  local inner = 0
+  for _, c in ipairs(CALLS) do
+    if c.name == 'UE5_WalkClassBegin' and c.args[1] == INNER then inner = inner + 1 end
+  end
+  eq(inner, 1, 'the struct\'s own fields are read once')
 end
 
 -- ============================================================

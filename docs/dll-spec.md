@@ -564,8 +564,9 @@ extern "C" {
     // === Object Decryption (1) ===
     __declspec(dllexport) void      UE5_SetObjectDecryption(/* callback */);
 
-    // === Property Detail Queries (4) ===
+    // === Property Detail Queries (5) ===
     __declspec(dllexport) uint8_t   UE5_GetFieldBoolMask(uintptr_t fieldAddr);
+    __declspec(dllexport) int32_t   UE5_GetFieldArrayDim(uintptr_t fieldAddr);   // 4 for `int32 Stats[4]`, else 1
     __declspec(dllexport) uintptr_t UE5_GetFieldStructClass(uintptr_t fieldAddr);
     __declspec(dllexport) uintptr_t UE5_GetFieldPropertyClass(uintptr_t fieldAddr);
     __declspec(dllexport) int32_t   UE5_GetClassPropsSize(uintptr_t classAddr);

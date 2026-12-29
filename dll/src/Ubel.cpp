@@ -1175,16 +1175,9 @@ static void WalkFFieldChain(uintptr_t firstField, std::vector<FieldInfo>& fields
                                "read as a TSparseArray", fi.TypeName.c_str(), fi.Name.c_str(), fi.Size);
             }
         }
-        // ArrayDim sits immediately before ElementSize (adjacent int32s) on every
-        // UE 4.18-5.7 layout (see Genau Step 9). Reading it lets a static C-array
-        // UPROPERTY (Type Foo[N]) report its full Size*ArrayDim footprint so the
-        // Native-C hole scan doesn't treat its tail as unmanaged. Garbage/zero -> 1.
-        {
-            int32_t arrayDim = 1;
-            if (Macht::ReadSafe<int32_t>(current + DynOff::FPROPERTY_ELEMSIZE - 4, arrayDim)
-                && arrayDim >= 1 && arrayDim <= 0x10000)
-                fi.ArrayDim = arrayDim;
-        }
+        // It lets a static C-array UPROPERTY (Type Foo[N]) report its full Size*ArrayDim footprint, so the
+        // Native-C hole scan doesn't treat its tail as unmanaged.
+        fi.ArrayDim = ReadArrayDim(current);
         Macht::ReadSafe<uint64_t>(current + DynOff::FPROPERTY_FLAGS, fi.PropertyFlags);
 
         // Alignment sanity warning. See Scharf.h for the per-type rules — uses
@@ -1253,14 +1246,7 @@ static void WalkUPropertyChain(uintptr_t firstField, std::vector<FieldInfo>& fie
         // Read UProperty-specific fields
         Macht::ReadSafe<int32_t>(current + DynOff::UPROPERTY_OFFSET, fi.Offset);
         Macht::ReadSafe<int32_t>(current + DynOff::UPROPERTY_ELEMSIZE, fi.Size);
-        // ArrayDim precedes ElementSize on the UProperty layout too (UE4 <4.25);
-        // see the FProperty path above. Garbage/zero -> keep the default 1.
-        {
-            int32_t arrayDim = 1;
-            if (Macht::ReadSafe<int32_t>(current + DynOff::UPROPERTY_ELEMSIZE - 4, arrayDim)
-                && arrayDim >= 1 && arrayDim <= 0x10000)
-                fi.ArrayDim = arrayDim;
-        }
+        fi.ArrayDim = ReadArrayDim(current);
         Macht::ReadSafe<uint64_t>(current + DynOff::UPROPERTY_FLAGS, fi.PropertyFlags);
 
         // UE4 UBoolProperty -> FieldMask byte
@@ -2233,6 +2219,12 @@ bool FindField(uintptr_t classAddr, const char* exact,
     }
     if (fuzzy) { out = *fuzzy; return true; }
     return false;
+}
+
+int32_t ReadArrayDim(uintptr_t propAddr) {
+    const int32_t sizeAt = DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE;
+    int32_t dim = 1;
+    return propAddr && Macht::ReadSafe<int32_t>(propAddr + sizeAt - 4, dim) && dim >= 1 && dim <= 0x10000 ? dim : 1;
 }
 
 bool FindValue(uintptr_t classAddr, const std::string& name, FieldInfo& out, int32_t& index) {

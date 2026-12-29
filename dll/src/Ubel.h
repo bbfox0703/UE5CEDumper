@@ -296,6 +296,10 @@ bool FindField(uintptr_t classAddr, const char* exact,
                const char* contains, const char* excluding,
                const char* typeFilter, FieldInfo& out);
 
+// A property's ArrayDim, the int32 just before its ElementSize on every layout (see Genau Step 9), FProperty or UProperty.
+// 1 where it cannot be read or is no count.
+int32_t ReadArrayDim(uintptr_t propAddr);
+
 // The place `name` names on a class, letter case ignored: a property, or one value of a fixed array by the name its row
 // has (`Stats[2]`). `out` is the property, with Offset the value's own; `index` is -1 for a name without a place, which
 // for an array means its first value.

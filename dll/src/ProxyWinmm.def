@@ -228,6 +228,7 @@ EXPORTS
     UE5_ResolveFName
     UE5_SetObjectDecryption
     UE5_GetFieldBoolMask
+    UE5_GetFieldArrayDim
     UE5_GetFieldStructClass
     UE5_GetFieldPropertyClass
     UE5_GetClassPropsSize

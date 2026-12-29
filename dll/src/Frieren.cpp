@@ -1,6 +1,6 @@
 ﻿// ============================================================
 // Frieren — 芙莉蓮, 葬送のフリーレン (主角 — Protagonist)
-// ExportAPI: 65 C ABI exports for CE Lua bridge
+// ExportAPI: 66 C ABI exports for CE Lua bridge
 // ============================================================
 
 #include "Frieren.h"
@@ -1361,6 +1361,11 @@ int32_t UE5_GetFieldBoolMask(uintptr_t fieldAddr) {
         }
     }
     return 0;
+}
+
+int32_t UE5_GetFieldArrayDim(uintptr_t fieldAddr) {
+    LAND_FORWARD(UE5_GetFieldArrayDim, fieldAddr);
+    return Ubel::ReadArrayDim(fieldAddr);
 }
 
 uintptr_t UE5_GetFieldStructClass(uintptr_t fieldAddr) {
