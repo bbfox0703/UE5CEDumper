@@ -241,6 +241,8 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
     /// UClass* addresses) from the previous game. Client-side only.</summary>
     public void ClearOnDisconnect()
     {
+        _session++;
+        Interlocked.Increment(ref _rescoreGeneration);   // ...nor does a re-score still running
         _xrefBatchCts?.Cancel();
         _xrefBatchCts = null;   // a batch still unwinding writes nothing over what this clears
         _allRows = new List<ScoredFunctionRow>();
@@ -477,9 +479,14 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
         _ = CheckAobMakerAsync();
     }
 
+    /// <summary>Moved by a disconnect. A load that began before it writes nothing into the cleared panel: its reply is
+    /// in, and the work on it runs on another thread.</summary>
+    private int _session;
+
     [RelayCommand]
     private async Task LoadAsync()
     {
+        int session = _session;
         try
         {
             ClearError();
@@ -493,13 +500,17 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
 
             // Cache the raw entries so the Gameplay-Action opt-in can
             // re-score without re-fetching (see RescoreAsync).
+            if (session != _session) return;
             _entries = result.Functions;
             bool includeActions = GameplayActions;
 
             // Score on the worker thread to keep the UI responsive when
             // the result set is in the tens-of-thousands range.
             _scoredWithGameplayActions = includeActions;
-            _allRows = await Task.Run(() => ScoreEntries(_entries, includeActions));
+            var entries = _entries;
+            var scored = await Task.Run(() => ScoreEntries(entries, includeActions));
+            if (session != _session) return;
+            _allRows = scored;
 
             // Keep the scan facts so RescoreAsync can rewrite the SAME status line
             // rather than leaving the previous scoring's numbers on screen.
@@ -533,6 +544,10 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
             // CheckAobMakerAsync swallows its own exceptions into
             // IsAobMakerAvailable = false.
             _ = CheckAobMakerAsync();
+        }
+        catch (Exception ex) when (session != _session)
+        {
+            _log.Info($"A load ended after its game did: {ex.Message}");
         }
         catch (Exception ex)
         {

@@ -74,7 +74,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `` **Gate gap:** `check_all.py` does not run `` | INFO | No gate checks that the generated winmm forwarder files match their generator. | nothing | todo |
 | `**Invoke error texts:**` | INFO | Error -3 is shown as ProcessEvent offset not found when it can also mean the offset is distrusted. | nothing | todo |
 | `` **`AddressHelper.TryNormalizeAddress`** (out of band) `` | INFO | A base that starts with a hex letter is taken as a module name and never compared with the game's module. | nothing | todo |
-| `supersede an in-flight Task.Run scoring pass` | INFO | Unverified: a scoring pass running at a disconnect can fill the cleared grid again. | nothing | todo |
 | `` **Serie off-by-one** at `maxChunks` `` | INFO | The UE5 name lookup accepts one chunk index past the maximum of 8192 (Serie.cpp tests with > instead of >=); almost no effect. | nothing | todo |
 | `the test pins substring ORDER, not the ownership gate` | INFO | The test for releasing a shared CE symbol checks only text order, so a script that skips the ownership check would still pass. | nothing | todo |
 | `ErrorMessage line, Start Scan` | INFO | The error line, Start Scan and the attach warning can still move the AOBMaker refresh button on the toolbar. | nothing | todo |

@@ -4332,7 +4332,7 @@ inner's type, struct and object class, never its enum: nothing named `inner_enum
 - **Laufen's B22 refusal** lands on the "no pawn" message, widening `[W2-MS-PROMISE]`. (✅ Covered by B21: that message no longer promises anything.)
 - ✅ **Done 2026-12-29, red then green; in build 3834.** **`UsmapExportService.GenerateUsmapAsync`** drops classes whose walk throws, without counting them
   (P1).
-- **Interesting Functions / Properties / Console / Property Search `ClearOnDisconnect`** do not
+- ✅ **Done 2026-12-29, red then green; in build 3835.** Property Search has no such pass. **Interesting Functions / Properties / Console / Property Search `ClearOnDisconnect`** do not
   supersede an in-flight Task.Run scoring pass. The window is sub-second.
 - **Serie off-by-one** at `maxChunks`. Effect near nil.
 - **A third `[A2-TOPTIONAL-INTRUSIVE]` twin** in Value Search's V1c gate. String scans only.

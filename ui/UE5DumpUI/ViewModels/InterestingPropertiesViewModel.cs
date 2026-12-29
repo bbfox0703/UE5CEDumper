@@ -158,6 +158,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
     /// FProperty* addresses) from the previous game. Client-side only.</summary>
     public void ClearOnDisconnect()
     {
+        _session++;
         _xrefBatchCts?.Cancel();
         _xrefBatchCts = null;   // a batch still unwinding writes nothing over what this clears
         _allRows = new List<ScoredPropertyRow>();
@@ -192,6 +193,10 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
     // Find Funcs is the EXPENSIVE direction — each call is a full game-wide
     // bytecode sweep — so warn past a low row count and update progress per row.
     private CancellationTokenSource? _xrefBatchCts;
+
+    /// <summary>Moved by a disconnect. A load that began before it writes nothing into the cleared panel: its reply is
+    /// in, and the work on it runs on another thread.</summary>
+    private int _session;
 
     /// <summary>
     /// Batch "Find Funcs": run find_property_xrefs for the selected rows (or all
@@ -304,6 +309,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
     [RelayCommand]
     private async Task LoadAsync()
     {
+        int session = _session;
         try
         {
             ClearError();
@@ -315,6 +321,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
             var batch = await _dump.SearchPropertiesBatchAsync(
                 queries, types: null, gameOnly: GameOnly, limitPerQuery: PerQueryLimit);
 
+            if (session != _session) return;
             StatusText = $"Scoring + dedup ({batch.Total:N0} raw hits across " +
                          $"{batch.ScannedClasses:N0} classes)...";
 
@@ -340,7 +347,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
 
             // Score + dedup happens off the UI thread; on huge games the
             // pre-dedup set can hit ~6000 entries.
-            _allRows = await Task.Run(() =>
+            var scored = await Task.Run(() =>
             {
                 // Pass 1 — dedup by (defining class, prop name, offset). Keep
                 // the first occurrence + its base ScoreResult; the seed-query
@@ -403,6 +410,8 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
 
                 return rows;
             });
+            if (session != _session) return;
+            _allRows = scored;
 
             // Build the class histogram over the FULL deduped set, then filter.
             //
@@ -443,6 +452,10 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
             _log.Info($"InterestingProperties load: queries={queries.Length} " +
                       $"unique={_allRows.Count} interesting={interesting} unusual={unusual} " +
                       $"(gameOnly={GameOnly})");
+        }
+        catch (Exception ex) when (session != _session)
+        {
+            _log.Info($"A load ended after its game did: {ex.Message}");
         }
         catch (Exception ex)
         {
