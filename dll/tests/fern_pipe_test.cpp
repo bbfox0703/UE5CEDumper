@@ -1863,6 +1863,15 @@ static void State() {
     check("STATE.07 the process", Get(r, "/process/thread_count", 0) > 2 && Get(r, "/process/working_set_bytes", 0) > 1000000, r["process"].dump());
     check("STATE.08 the game thread", Str(r, "/game_thread/liveness") == "responsive" && Get(r, "/game_thread/hook_fire_count", 0) == 77
           && Get(r, "/game_thread/ms_since_last_fire", 0) == 10 && Get(r, "/game_thread/invoke_timeout_ms", 0) == 5000, r["game_thread"].dump());
+    Sense::RecordDispatch("walk_class", 9000000, GetCurrentProcessId() + 4);   // another client's
+    auto lists = [&](const json& args) {
+        std::string s;
+        for (const auto& c : a.Ask("get_diagnostics", args)["commands"]) if (c.value("cmd", "") != "get_diagnostics") s += c.value("cmd", "") + " ";
+        return s;
+    };
+    const std::string own = lists({ { "own_commands", true } }), all = lists({ { "own_commands", false } });
+    check("STATE.12 the commands of the asking process alone, when it asks for them", own.find("fly_get_state") != std::string::npos && own.find("walk_class") == std::string::npos, own);
+    check("STATE.13 ...every client's otherwise", all.rfind("walk_class ", 0) == 0 && all.find("fly_get_state") != std::string::npos && lists(json::object()) == all, all);
     g_sinceFire = UINT64_MAX;
     Stark::g_live = Stark::GameThreadLiveness::Unknown;
     r = a.Ask("get_diagnostics", { { "limit", 1 } });

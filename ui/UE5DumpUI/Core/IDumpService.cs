@@ -496,7 +496,8 @@ public interface IDumpService
     /// occupied the DLL's dispatcher, plus Win32 process facts and game-thread
     /// health. Read-only and safe to poll.
     /// </summary>
-    Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, CancellationToken ct = default);
+    /// <param name="ownCommands">List only what this process sent, not what every client of the DLL did.</param>
+    Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, bool ownCommands = false, CancellationToken ct = default);
 
     /// <summary>Clear the dispatch counters and restart the uptime clock, so a
     /// measurement can be scoped to one deliberate action.</summary>

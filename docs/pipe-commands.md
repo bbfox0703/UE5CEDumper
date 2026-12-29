@@ -657,6 +657,7 @@ game-thread facts. Read-only; safe to poll.
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `limit` | int | no (default 25; negative becomes 0) | Most entries in `commands`; 0 = all. |
+| `own_commands` | bool | no (default false) | `commands` lists only what the asking process sent, on any of its connections. The totals stay every client's. |
 
 **Response**
 

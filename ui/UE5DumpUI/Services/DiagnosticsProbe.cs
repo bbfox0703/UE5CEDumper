@@ -29,6 +29,9 @@ namespace UE5DumpUI.Services;
 /// locally rather than from the DLL's uptime, so a <c>reset_diagnostics</c>
 /// landing mid-operation cannot produce a negative duration.</para>
 ///
+/// <para><b>This process's commands only.</b> The MCP server and other clients share the DLL,
+/// and what they ran meanwhile is no cost of this operation [SENSE-COUNTERS-PROCESS-WIDE].</para>
+///
 /// <para><b>Never affects the operation.</b> Every failure path is swallowed:
 /// no connection, an older DLL that doesn't know the command, a mid-operation
 /// disconnect. A diagnostic that breaks the thing it measures is worse than no
@@ -76,7 +79,7 @@ internal sealed class DiagnosticsProbe : IAsyncDisposable
         DiagnosticsResult? before = null;
         if (dump != null)
         {
-            try { before = await dump.GetDiagnosticsAsync(limit: 0, ct); }
+            try { before = await dump.GetDiagnosticsAsync(limit: 0, ownCommands: true, ct); }
             catch { /* no connection / older DLL / cancelled — probe degrades to no-op */ }
         }
         return new DiagnosticsProbe(dump, log, label, before);
@@ -98,7 +101,7 @@ internal sealed class DiagnosticsProbe : IAsyncDisposable
         var txAfter = PipeTransportStats.Snapshot();
 
         DiagnosticsResult after;
-        try { after = await _dump.GetDiagnosticsAsync(limit: 0); }
+        try { after = await _dump.GetDiagnosticsAsync(limit: 0, ownCommands: true); }
         catch { return; }   // disconnected mid-operation: nothing to report
 
         // Nothing to subtract. _txBefore is a FIELD INITIALIZER, so it runs at

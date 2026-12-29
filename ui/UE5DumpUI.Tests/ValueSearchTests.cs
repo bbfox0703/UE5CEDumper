@@ -1262,9 +1262,12 @@ public class ValueSearchTests
         // NotImplementedException here and the probe swallows it, so counting is the only
         // way to see whether the probe was opened at all.
         public int DiagnosticsCalls { get; private set; }
-        public override Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, CancellationToken ct = default)
+        /// <summary>A probe's cost is this process's commands: another client of the same DLL is no part of it.</summary>
+        public bool AllAskedForOwnCommands { get; private set; } = true;
+        public override Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, bool ownCommands = false, CancellationToken ct = default)
         {
             DiagnosticsCalls++;
+            AllAskedForOwnCommands &= ownCommands;
             return Task.FromResult(new DiagnosticsResult());
         }
 
@@ -2928,6 +2931,7 @@ public class ValueSearchTests
 
         Assert.Single(fake.Begins);
         Assert.True(fake.DiagnosticsCalls > 0);
+        Assert.True(fake.AllAskedForOwnCommands);
     }
 
     [Fact]

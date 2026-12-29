@@ -24,7 +24,7 @@ public class DisconnectLeftoversTests
     {
         public bool FailRead { get; set; }
         public override Task ResetDiagnosticsAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public override Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, CancellationToken ct = default)
+        public override Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, bool ownCommands = false, CancellationToken ct = default)
             => FailRead ? throw new System.IO.IOException("pipe is broken") : Task.FromResult(new DiagnosticsResult());
     }
 

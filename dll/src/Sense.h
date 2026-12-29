@@ -57,9 +57,9 @@ struct ProcessStat {
     double   cpuPercent       = -1.0;
 };
 
-/// Record one completed dispatch, in MICROSECONDS. Called from Fern's chokepoint;
-/// safe from any thread (the two-connection lane split means two can land at once).
-void RecordDispatch(const std::string& cmd, uint64_t elapsedUs);
+/// Record one completed dispatch, in MICROSECONDS, for the client process that sent it (0 = not known). Called from
+/// Fern's chokepoint; safe from any thread (the two-connection lane split means two can land at once).
+void RecordDispatch(const std::string& cmd, uint64_t elapsedUs, uint32_t clientPid = 0);
 
 /// QueryPerformanceCounter ticks, for bracketing a dispatch.
 uint64_t NowTicks();
@@ -69,8 +69,9 @@ uint64_t TicksToUs(uint64_t deltaTicks);
 
 /// Per-command stats, heaviest TOTAL time first — total, not max, because the
 /// question is which command owns the dispatcher, not which one spiked once.
-/// limit == 0 returns everything.
-std::vector<CommandStat> TopCommands(size_t limit);
+/// limit == 0 returns everything. A clientPid narrows it to what that process sent: several clients share one DLL, and
+/// what one of them did must not count as another's cost. 0 is every client.
+std::vector<CommandStat> TopCommands(size_t limit, uint32_t clientPid = 0);
 
 /// Totals across every command since the last Reset.
 uint64_t TotalDispatches();

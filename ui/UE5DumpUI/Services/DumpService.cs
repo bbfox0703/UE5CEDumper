@@ -3614,10 +3614,11 @@ public sealed class DumpService : IDumpService
         };
     }
 
-    public async Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, CancellationToken ct = default)
+    public async Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, bool ownCommands = false, CancellationToken ct = default)
     {
-        var res = await _pipe.SendAsync(
-            new JsonObject { ["cmd"] = "get_diagnostics", ["limit"] = limit }, ct);
+        var req = new JsonObject { ["cmd"] = "get_diagnostics", ["limit"] = limit };
+        if (ownCommands) req["own_commands"] = true;   // a DLL that does not know it lists every client's
+        var res = await _pipe.SendAsync(req, ct);
         CheckResponse(res);
 
         var cmds = new List<DiagnosticsCommandEntry>();

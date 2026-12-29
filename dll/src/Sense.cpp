@@ -20,7 +20,9 @@ namespace {
 // and borrowing a lock that a long scan also holds would make the diagnostics
 // contend with exactly the thing they exist to measure.
 std::mutex                                  g_mutex;
-std::unordered_map<std::string, CommandStat> g_stats;
+using StatTable = std::unordered_map<std::string, CommandStat>;
+StatTable                                   g_stats;           // every client's
+std::unordered_map<uint32_t, StatTable>     g_byClient;        // the same, by the client process
 uint64_t                                    g_totalDispatches = 0;
 uint64_t                                    g_totalBusyUs     = 0;
 uint64_t                                    g_startTick       = GetTickCount64();
@@ -87,25 +89,31 @@ uint64_t TicksToUs(uint64_t deltaTicks) {
     return deltaTicks / f * 1000000ULL + deltaTicks % f * 1000000ULL / f;
 }
 
-void RecordDispatch(const std::string& cmd, uint64_t elapsedUs) {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    auto& s = g_stats[cmd];
+static void AddTo(StatTable& table, const std::string& cmd, uint64_t elapsedUs) {
+    auto& s = table[cmd];
     if (s.cmd.empty()) s.cmd = cmd;
     s.count   += 1;
     s.totalUs += elapsedUs;
     s.lastUs   = elapsedUs;
     if (elapsedUs > s.maxUs) s.maxUs = elapsedUs;
+}
+
+void RecordDispatch(const std::string& cmd, uint64_t elapsedUs, uint32_t clientPid) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    AddTo(g_stats, cmd, elapsedUs);
+    if (clientPid != 0) AddTo(g_byClient[clientPid], cmd, elapsedUs);
 
     g_totalDispatches += 1;
     g_totalBusyUs     += elapsedUs;
 }
 
-std::vector<CommandStat> TopCommands(size_t limit) {
+std::vector<CommandStat> TopCommands(size_t limit, uint32_t clientPid) {
     std::vector<CommandStat> out;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        out.reserve(g_stats.size());
-        for (const auto& kv : g_stats) out.push_back(kv.second);
+        const auto own = g_byClient.find(clientPid);
+        if (clientPid == 0 || own != g_byClient.end())
+            for (const auto& kv : clientPid == 0 ? g_stats : own->second) out.push_back(kv.second);
     }
     // Heaviest TOTAL first: the question is which command OWNS the dispatcher.
     // Tie-break on max then name so the order is stable between polls (an
@@ -139,6 +147,7 @@ void Reset() {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_stats.clear();
+        g_byClient.clear();
         g_totalDispatches = 0;
         g_totalBusyUs     = 0;
         g_startTick       = GetTickCount64();

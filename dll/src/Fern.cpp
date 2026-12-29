@@ -1418,7 +1418,7 @@ void Fern::ServeRequests(const std::shared_ptr<Connection>& conn) {
         std::string response = DispatchCommand(conn, line);
         const uint64_t dispatchUs = Sense::TicksToUs(Sense::NowTicks() - dispatchStart);
         conn->inFlight.store(false, std::memory_order_relaxed);
-        Sense::RecordDispatch(cmd.empty() ? std::string("(unparsed)") : cmd, dispatchUs);
+        Sense::RecordDispatch(cmd.empty() ? std::string("(unparsed)") : cmd, dispatchUs, conn->clientPid);
 
         // This connection's watch samples go out here, on its own thread, ahead of the reply, so a client collects
         // them while it waits for that reply. The sampling threads never touch the pipe (Kanne.h).
@@ -5496,7 +5496,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 ? (busyMs * 100.0 / double(uptimeMs)) : 0.0;
 
             json cmds = json::array();
-            for (const auto& s : Sense::TopCommands(static_cast<size_t>(limit))) {
+            const uint32_t onlyOf = request.value("own_commands", false) ? conn->clientPid : 0;
+            for (const auto& s : Sense::TopCommands(static_cast<size_t>(limit), onlyOf)) {
                 json e;
                 e["cmd"]      = s.cmd;
                 e["count"]    = s.count;
