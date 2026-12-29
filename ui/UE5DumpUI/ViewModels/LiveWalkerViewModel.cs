@@ -2704,6 +2704,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // WalkDataTableRowsAsync, not the Array Limit, so it is said apart from the slider's containers.
             if (f.DataTableRowData is { } rows && f.DataTableRowCount > rows.Count)
                 tables.Add(TableCutEntryText(f.Name, f.DataTableRowCount, rows.Count));
+            // Every row cuts the same columns.
+            foreach (var column in (f.DataTableRowData ?? new()).SelectMany(r => r.Fields).Select(v => v.FixedArrayCut).OfType<(string Name, int Loaded, int Total)>().Distinct())
+                cut.Add($"{f.Name}.{column.Name} (Fixed array: {column.Total} total, {column.Loaded} loaded");
             if (f.ArrayCount > arrayLimit)
                 cut.Add($"{f.Name} (Array: {f.ArrayCount} total, {f.ArrayElements?.Count ?? 0} loaded");
             if (f.MapCount > arrayLimit)
