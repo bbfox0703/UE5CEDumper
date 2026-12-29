@@ -40,13 +40,17 @@ local function session()
   env.getAddressSafe = function(n) return syms[n] end
   env.registerSymbol = function(n, a) syms[n] = a end
   env.unregisterSymbol = function(n) syms[n] = nil end
-  local s = {}
+  local s, rows = {}, {}
+  env.getAddressList = function() return { getMemoryRecordByID = function(id) return rows[id] end } end
   local function run(src, id)
-    env.memrec = id and { ID = id } or nil
+    if id then rows[id] = rows[id] or { ID = id, Active = false } end
+    env.memrec = id and rows[id] or nil
     assert(load(src, 'emitted', 't', env))()
   end
-  function s.enable(id) run(register, id) end
-  function s.disable(id) said = {}; run(release, id); return table.concat(said, '\n') end
+  function s.enable(id) run(register, id); if id then rows[id].Active = true end end
+  function s.disable(id) said = {}; run(release, id); if id then rows[id].Active = false end; return table.concat(said, '\n') end
+  function s.attach() for _, r in pairs(rows) do r.Active = false end end   -- CE unticks every row and runs no [DISABLE]
+  function s.open() rows = {} end                                           -- File > Open
   function s.has() return syms['UE_GWorld'] ~= nil end
   return s
 end
@@ -75,6 +79,20 @@ s.enable(1)
 check('...and a later enable starts at one', s.has())
 s.disable(1)
 check('......and ends at none', not s.has(), 'the symbol is still there')
+
+s = session()
+s.enable(1); s.enable(2); s.attach()
+s.enable(1)
+s.disable(1)
+check('rows Cheat Engine unticked on its own hold nothing', not s.has(), 'the symbol is still there')
+
+s = session()
+s.enable(1); s.open()
+s.enable(5); s.enable(6)
+s.disable(5)
+check('rows of an earlier table hold nothing: the other row of this one does', s.has(), 'the symbol is gone')
+s.disable(6)
+check('...and the last one takes it', not s.has(), 'the symbol is still there')
 
 s = session()
 s.enable(nil)

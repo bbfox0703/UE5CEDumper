@@ -89,18 +89,33 @@ public class CeSessionSymbolDoNotSaveTests
             function unregisterSymbol(n) SYM[n] = nil end
             function synchronize(f) f() end
             function getLuaEngine() return { Close = function() end } end
-            local function run(src, id) return pcall(assert(load('local syntaxcheck,memrec=...\n' .. src)), false, { ID = id }) end
-            local function on(id) return run([==[{{Block(@"\[ENABLE")}}]==], id) end
-            local function off(id) assert(run([==[{{Block(@"\[DISABLE")}}]==], id)) end
+            local rows = {}
+            function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
+            local function run(src, id) return pcall(assert(load('local syntaxcheck,memrec=...\n' .. src)), false, rows[id]) end
+            local function on(id)
+              rows[id] = rows[id] or { ID = id }
+              local ok = run([==[{{Block(@"\[ENABLE")}}]==], id)
+              rows[id].Active = ok
+              return ok
+            end
+            local function off(id) assert(run([==[{{Block(@"\[DISABLE")}}]==], id)) rows[id].Active = false end
             on(1) on(2) off(1)
             io.write(tostring(SYM.gobjects_addr), ' ')
             off(2)
             io.write(tostring(SYM.gobjects_addr), ' ')
             on(1) hit = nil
-            io.write(tostring(on(2)), ' ', tostring(SYM.gobjects_addr))
+            io.write(tostring(on(2)), ' ', tostring(SYM.gobjects_addr), ' ')
+            -- the game is restarted: Cheat Engine unticks the row and runs no [DISABLE]
+            hit = 0x1000 rows[1].Active = false
+            on(1) off(1)
+            io.write(tostring(SYM.gobjects_addr), ' ')
+            -- File > Open: the row is gone, and the new table's has another ID
+            on(1) rows = {}
+            on(7) off(7)
+            io.write(tostring(SYM.gobjects_addr))
             """);
         Assert.True(exit == 0, o);
-        Assert.Equal((0x1000 + 7 + 0x100 - 0x10) + " nil false " + (0x1000 + 7 + 0x100 - 0x10), o.Trim());
+        Assert.Equal((0x1000 + 7 + 0x100 - 0x10) + " nil false " + (0x1000 + 7 + 0x100 - 0x10) + " nil nil", o.Trim());
     }
 
     [Theory]

@@ -105,6 +105,43 @@ public class SnapshotStoreTests : IDisposable
                      Render(await _store.ListPivotArrayClassesAsync(idA, ct)));
     }
 
+    // [SNAPCAP-WHOLE-DB-2026-12-29] Rows go into the pages a deleted snapshot left before the file grows, and are the capture's all the same.
+    [Fact]
+    public async Task CaptureSession_CurrentSizeBytes_CountsWhatGoesIntoFreedPages()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        SnapshotCapturedObject[] Rows(int chunk) => Enumerable.Range(chunk * 1000, 1000)
+            .Select(i => MakeObject(i, ("Field" + i, "IntProperty", "0A000000"))).ToArray();
+        long Used()
+        {
+            using var c = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + _store.DatabasePath);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT (page_count - freelist_count) * page_size FROM pragma_page_count, pragma_freelist_count, pragma_page_size;";
+            return (long)cmd.ExecuteScalar()!;
+        }
+        long old = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = "old", Scope = "NumericNoByte" }, ct);
+        await using (var first = await _store.BeginCaptureSessionAsync(ct))
+        {
+            for (int i = 0; i < 64; i++) first.WriteChunk(old, Rows(i), ct);
+            await first.CompleteSnapshotAsync(old, 64000, 64000, ct: ct);
+        }
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + _store.DatabasePath))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "DELETE FROM fields;";   // no VACUUM: the pages stay in the file
+            cmd.ExecuteNonQuery();
+        }
+
+        long id = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = "new", Scope = "NumericNoByte" }, ct);
+        await using var s = await _store.BeginCaptureSessionAsync(ct);
+        long before = s.CurrentSizeBytes(), usedBefore = Used();
+        for (int i = 0; i < 64; i++) s.WriteChunk(id, Rows(i), ct);   // a multiple of the commit batch: all of it is in the file
+        long counted = s.CurrentSizeBytes() - before, took = Used() - usedBefore;
+        Assert.InRange(counted, took * 9 / 10, took * 11 / 10);
+    }
+
     [Fact]
     public async Task CaptureSession_CurrentSizeBytes_ReflectsUncommittedRows()
     {

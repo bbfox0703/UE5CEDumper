@@ -83,20 +83,23 @@ local function session()
   end
 
   local records = {}
+  env.getAddressList = function() return { getMemoryRecordByID = function(id) return records[id] end } end
   local function run(src, rec)
     env.memrec = rec
     assert(load(src, 'emitted', 't', env))()
   end
   -- Ticks a record as CE does: a script that asked for the untick gets its [DISABLE] run once the timer fires.
   function s.tick(id)
-    local rec = { ID = id, Active = true }
+    local rec = { ID = id, Active = false }
     records[id] = rec
     timers = {}
     run(enableSrc, rec)
+    rec.Active = true
     for _, t in ipairs(timers) do if t.OnTimer then t.OnTimer(t) end end
     if not rec.Active then run(disableSrc, rec) end
     return rec.Active
   end
+  function s.restart(pid) s.pid = pid; for _, rec in pairs(records) do rec.Active = false end end
   function s.untick(id) records[id].Active = false; run(disableSrc, records[id]) end
   -- What a chain on [UE_GameEngine] reads: the engine, or nil when the symbol is gone or its memory is.
   function s.reads()
@@ -148,7 +151,13 @@ check('...the first one keeps the symbol', s.reads() == 'slot', s.reads())
 s.untick(1)
 check('...and releases it', s.reads() == nil, s.reads())
 
--- The game was restarted: a buffer of the old process is not this one's to free.
+-- The game was restarted: a buffer of the old process is not this one's to free. CE unticked the row and ran nothing.
+s = session()
+s.tick(1)
+s.restart(200)
+s.tick(1); s.untick(1)
+check('after a game restart, ticked again and unticked: nothing is left', s.reads() == nil and s.marker() == nil and s.buffers() == 1, s.reads())
+
 s = session()
 s.tick(1)
 s.pid = 200

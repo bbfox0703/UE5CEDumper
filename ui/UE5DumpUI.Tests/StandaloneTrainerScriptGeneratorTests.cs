@@ -346,6 +346,12 @@ public class StandaloneTrainerScriptGeneratorTests
             local function timers() local l = {} for t in pairs(TIMERS) do l[#l + 1] = t end for _, t in ipairs(l) do t.OnTimer(t) end end
             local function restart() PID = PID + 1 world() for _, mr in pairs(ROWS) do mr.disableWithoutExecute() end end
             local function open() ROWS = {} end   -- File > Open: the rows go, no [DISABLE] runs
+            local function fire()   -- the timers that are no cheat's: a refused row's own untick
+              local held, due = {}, {}
+              for _, v in pairs(UE5T or {}) do held[v] = true end
+              for t in pairs(TIMERS) do if not held[t] then due[#due + 1] = t end end
+              for _, t in ipairs(due) do t.OnTimer(t) end
+            end
             local function speed() timers() return math.floor(FL[C + 0x1B0] + 0.5) end
             local SETUP, SPEED, GOD = DESC, 'UE5 Trainer: Move Speed x3', 'UE5 Trainer: God Mode'
 
@@ -390,6 +396,60 @@ public class StandaloneTrainerScriptGeneratorTests
             print(speed(), BY[P + 0x9C], fast.Active, god.Active)
             """);
         Assert.Equal("1800\t0\n600\t1\tfalse\tfalse\n1800\t1\ttrue\tfalse\n", o);
+    }
+
+    // Setup starts anew, so a row of the last one is off, and says so: pushed twice, or ticked before Setup after a restart.
+    [Fact]
+    public void Ticking_Setup_again_unticks_the_rows_of_the_last_one()
+    {
+        var o = RunSession("""
+            local setup, fast = rec(SETUP), rec(SPEED)
+            tick(setup) tick(fast)
+            local setup2 = rec(SETUP)
+            tick(setup2)
+            print(speed(), setup.Active, fast.Active, setup2.Active)
+            restart()
+            tick(fast)
+            fire()
+            print(speed(), fast.Active)
+            tick(setup2) tick(fast)
+            print(speed(), fast.Active)
+            """);
+        Assert.Equal("600\tfalse\tfalse\ttrue\ndialog: [UE5 Trainer] Enable Setup first.\n600\tfalse\n1800\ttrue\n", o);
+    }
+
+    // The table before may be one of an older version of this tool: its UE5T has no rows, no pid and no restore functions.
+    [Fact]
+    public void Setup_takes_over_from_a_trainer_of_an_older_version()
+    {
+        var o = RunSession("""
+            local stopped = 0
+            UE5T_ready = true
+            UE5T = { sym = 'ue5t_gworld', god_timer = { destroy = function() stopped = stopped + 1 end },
+                     fly_timer = { destroy = function() stopped = stopped + 1 end } }
+            local setup, fast = rec(SETUP), rec(SPEED)
+            tick(fast) fire()
+            print(fast.Active, next(TIMERS) == nil)
+            tick(setup) tick(fast)
+            print(speed(), stopped, setup.Active, fast.Active)
+            """);
+        Assert.Equal("dialog: [UE5 Trainer] Enable Setup first.\nfalse\ttrue\n1800\t2\ttrue\ttrue\n", o);
+    }
+
+    // CE gives a new record the ID after the highest, so a deleted row's ID comes back on one that is not ours.
+    [Fact]
+    public void Unticking_Setup_leaves_a_record_that_took_a_rows_ID()
+    {
+        var o = RunSession("""
+            local setup, fast, god = rec(SETUP), rec(SPEED), rec(GOD)
+            tick(setup) tick(fast) untick(fast) tick(god)
+            local mine = { ID = 2, Active = true, Description = SPEED, disableWithoutExecute = function() print('unticked') end }
+            local other = { ID = 3, Active = true, Description = 'my own script', disableWithoutExecute = function() print('unticked') end }
+            ROWS[2], ROWS[3] = mine, other
+            untick(setup)
+            print(setup.Active)
+            """);
+        Assert.Equal("false\n", o);
     }
 
     [Fact]

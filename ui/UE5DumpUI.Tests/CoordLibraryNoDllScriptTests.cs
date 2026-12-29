@@ -51,6 +51,7 @@ public class CoordLibraryNoDllScriptTests
             function synchronize(f) f() end
             function showMessage() end
             local rows = {}
+            function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
             for i = 1, 2 do
               local on = false
               local function run(part) assert(load('local syntaxcheck,memrec=...\n' .. SRC[i][part]))(false, rows[i]) end
@@ -70,6 +71,35 @@ public class CoordLibraryNoDllScriptTests
         Assert.True(exit == 0, o);
         Assert.Equal("first: window Alpha, ticked true false\nsecond: window Beta, ticked false true\n"
                      + "unticked: window , ticked false false\nclosed: window , ticked false false\n", o.Replace("\r\n", "\n"));
+    }
+
+    // The window outlives its record (File > Open, or the row deleted), and CE's Lua keeps a pointer to the freed one.
+    [Fact]
+    public void Closing_a_window_whose_record_is_gone_does_not_touch_the_record()
+    {
+        var s = CoordLibraryScriptGenerator.Generate(new[] { E("A") }, CoordLibraryScriptGenerator.Flavour.NoDll, 0, out _);
+        string onClose = System.Text.RegularExpressions.Regex.Match(s, @"\.OnClose = function\(sender\)\n(.*?)\n  end\n",
+            System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        string id = System.Text.RegularExpressions.Regex.Match(s, @"^ *local recId = .*$", System.Text.RegularExpressions.RegexOptions.Multiline).Value;
+        var (exit, o) = CeLua53Host.Run($$"""
+            local freed, rows = false, {}
+            caFree = 2
+            function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
+            local memrec = setmetatable({}, { __index = function(_, k)
+              if freed then print('read a freed record') end
+              return k == 'ID' and 4 or k == 'Active' and true or nil
+            end, __newindex = function(_, k, v) print('unticked') end })
+            rows[4] = memrec
+            {{id}}
+            local function onClose()
+            {{onClose}}
+            end
+            onClose()
+            freed, rows = true, {}
+            onClose()
+            """);
+        Assert.True(exit == 0, o);
+        Assert.Equal("unticked", o.Trim());
     }
 
     private static CoordEntry E(string label, string group = "G", string map = "Map01")
