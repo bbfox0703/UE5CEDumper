@@ -212,10 +212,6 @@ static bool ParseEnumTable(uintptr_t enumAddr, std::vector<std::pair<int64_t, st
 // Uses a per-UEnum cache (static unordered_map) for performance.
 // Triggers lazy DetectUEnumNames() on first call.
 // ============================================================
-static std::string ResolveEnumValue(uintptr_t enumAddr, int64_t value);
-static auto NamesOf(uintptr_t enumAddr) {   // for ReadEnumNamed
-    return [enumAddr](int64_t value) { return enumAddr ? ResolveEnumValue(enumAddr, value) : std::string(); };
-}
 static std::string ResolveEnumValue(uintptr_t enumAddr, int64_t value) {
     if (!enumAddr) return "";
     // [RESCAN-DECOY-REINIT] Taken before the layout is read: a reset during the parse moves it (see the publish below).
@@ -280,6 +276,11 @@ static std::string ResolveEnumValue(uintptr_t enumAddr, int64_t value) {
             if (v == value) return n;
         return "";  // Value not in enum
     }
+}
+
+/// The lookup ReadEnumNamed asks: the name of a value of this enum, "" for none.
+static auto NamesOf(uintptr_t enumAddr) {
+    return [enumAddr](int64_t value) { return ResolveEnumValue(enumAddr, value); };
 }
 
 // ============================================================
