@@ -127,9 +127,8 @@ public static class CoordLibraryScriptGenerator
         var shownGroups = groups.Take(MaxGroupButtons).ToList();
         foldedGroups = groups.Skip(MaxGroupButtons).ToList();
 
-        // Each flavour owns its OWN form global. Sharing one would make the second record
-        // to be enabled re-show the first's window and return, so its own picker would
-        // never be built -- and leave [DISABLE] able to touch a caFree'd form.
+        // Each flavour owns its OWN form global: they are two features, and ticking one must
+        // not close the other's window.
         string formVar = FormGlobal(flavour);
 
         var sb = new StringBuilder(4096 + list.Count * 128);
@@ -236,10 +235,10 @@ public static class CoordLibraryScriptGenerator
         }
         Line(sb, "local DISPLAY_CAP = 2000   -- rows rendered at once; filter to narrow");
         Line(sb);
-        Line(sb, "-- Reuse the window if it is already open (re-enabling the record).");
-        Line(sb, $"if {formVar} ~= nil and not {formVar}.Destroyed then");
-        Line(sb, $"  {formVar}.show(); {formVar}.BringToFront(); return");
-        Line(sb, "end");
+        // [COORDLIB-SECOND-RECORD-2026-12-29] This record's own window closes with its untick, so one that is open is another
+        // record's, or an earlier table's: its list is not this one's.
+        Line(sb, "-- A window that is still open is another record's list: close it, which unticks that record.");
+        Line(sb, $"if {formVar} ~= nil and not {formVar}.Destroyed then {formVar}.close() end");
         Line(sb);
         if (dll)
         {

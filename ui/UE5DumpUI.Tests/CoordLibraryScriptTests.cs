@@ -207,11 +207,11 @@ public class CoordLibraryScriptTests
     }
 
     [Fact]
-    public void Generate_ReusesAnAlreadyOpenWindow()
+    public void Generate_ClosesAnAlreadyOpenWindowBeforeItMakesItsOwn()
     {
         var s = Gen(E("A"));
-        Assert.Contains("Destroyed", s);
-        Assert.Contains("BringToFront", s);
+        Assert.InRange(s.IndexOf("UE5CD_form.close() end", StringComparison.Ordinal), 0,
+            s.IndexOf("UE5CD_form = createForm", StringComparison.Ordinal));
     }
 
     // ── Close path and layout, as a real CE window behaves ───────────────
