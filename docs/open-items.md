@@ -41,7 +41,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
 | `**Smaller doc and code mismatches:**` | INFO | Leads: a non-ASCII DLL folder, a ~15 ms boundary in the teleport script, three stale comments. | nothing | todo |
 | `ErrorMessage line, Start Scan` | INFO | The error line, Start Scan and the attach warning can still move the AOBMaker refresh button on the toolbar. | nothing | todo |
-| `` `DeferAndWatch` returns INIT_READY where `Mimic.h` defines INIT_SKIPPED `` | INFO | A log line names the wrong init state when the pipe start is deferred to another copy. | nothing | todo |
 | `` **`Genau` Step 6.5:** `` | INFO | Field name offset 0x28 can be marked as measured after Step 5 disproved it; no known title reaches this. | no host known | todo |
 
 ## 2. Live checks owed

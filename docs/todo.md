@@ -4149,7 +4149,8 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   3 s to Disable and repopulates the mailbox.
 - **Invoke error texts:**
   - ✅ **Done 2026-12-29, red then green; in build 3837.** `-3` renders as "(ProcessEvent offset not found)", but also means "distrusted";
-  - `DeferAndWatch` returns INIT_READY where `Mimic.h` defines INIT_SKIPPED (log wording only).
+  - ✅ **Done 2026-12-29:** `DeferAndWatch` publishes INIT_READY where `Mimic.h` defined INIT_SKIPPED. It is deliberate
+    (another copy does serve the pipe), so `Mimic.h` now says so.
 - **`get_ce_pointer_info`'s `flat_layout` is never parsed by the UI:** `DumpService.GetCePointerInfoAsync`
   drops it, and no production code calls that method -- UNDECIDED over an empty host. ⚠ **Corrected 2026-11-19
   (`[CEPTR-OBJECTS-2026-11-19]`): the pipe command itself HAS a production caller.** Since Stage D1 (2026-11-11) the

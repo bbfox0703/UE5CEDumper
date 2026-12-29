@@ -331,7 +331,8 @@ enum Status : int32_t {
 enum InitState : int32_t {
     INIT_IDLE    = 0, // DLL mapped; the auto-start thread has not begun work
     INIT_RUNNING = 1, // AOB scan / pipe-server start in progress
-    INIT_READY   = 2, // init finished AND the pipe server is up
+    INIT_READY   = 2, // init finished AND the pipe is served: by this copy, or by another UE5CEDumper instance that
+                      // held it when this copy's CE start asked (this one takes it once that one lets go)
     INIT_FAILED  = 3, // start-up did not complete: init aborted (a shutdown landed mid-scan; the
                       // pipe server may still have started), or the pipe server failed to start
     INIT_SKIPPED = 4, // auto-start deliberately skipped — CE plugin host, or

@@ -467,7 +467,7 @@ public static class Constants
     // constant on purpose: this is user data, not logs, so the two windows must be free
     // to diverge without one silently dragging the other along.
     //
-    // BOOKMARKS ARE DEDUCTIBLY EXEMPT — BookmarkStore passes maxAgeDays: 0. A snapshot DB
+    // BOOKMARKS ARE DELIBERATELY EXEMPT — BookmarkStore passes maxAgeDays: 0. A snapshot DB
     // is a regenerable multi-GB capture, which is what makes a disk-reclaiming sweep worth
     // its risk; a bookmark file is a few KB of hand-placed navigation nobody can replay
     // their way back to. Same folder scheme, deliberately different retention.
