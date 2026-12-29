@@ -1003,7 +1003,7 @@ public partial class SnapshotViewModel : ViewModelBase
                             _capObjects = objectCount;   // display-only
                             _capFields  = fieldCount;
 
-                            // Max-dataset cap: once this capture's own db+WAL footprint crosses the
+                            // Max-dataset cap: once what this capture itself takes in the database crosses the
                             // ceiling, signal the producer to stop. We KEEP what's written
                             // (a partial snapshot of the first-N objects), so this finalises
                             // normally below — distinct from the user-cancel delete path.

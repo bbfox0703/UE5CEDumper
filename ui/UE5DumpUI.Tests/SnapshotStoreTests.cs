@@ -151,14 +151,11 @@ public class SnapshotStoreTests : IDisposable
 
         long before = s.CurrentSizeBytes();
         // A single chunk written into the OPEN transaction (no commit yet, < CommitEveryChunks).
-        s.WriteChunk(id, new[]
-        {
-            MakeObject(1, ("HP", "IntProperty", "0A000000"), ("MP", "FloatProperty", "0000803F")),
-            MakeObject(2, ("HP", "IntProperty", "14000000")),
-        }, ct);
+        s.WriteChunk(id, Enumerable.Range(1, 500)
+            .Select(i => MakeObject(i, ("HP", "IntProperty", "0A000000"), ("MP", "FloatProperty", "0000803F"))).ToArray(), ct);
 
-        // The gauge must rise immediately — the cap can't wait for the every-16 commit to
-        // flush the page cache to the -wal, or it would overshoot by up to one commit batch.
+        // The gauge must rise immediately — the cap can't wait for the every-16 commit, or it
+        // would overshoot by up to one commit batch.
         Assert.True(s.CurrentSizeBytes() > before,
             $"CurrentSizeBytes should grow with uncommitted rows (before={before}, after={s.CurrentSizeBytes()})");
     }

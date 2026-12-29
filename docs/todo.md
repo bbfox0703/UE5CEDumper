@@ -3493,6 +3493,8 @@ into freed heap and still prints `Written: …` (`:5406`, `:5418`).
   Once the file is above the cap, every later auto capture may stop after one chunk and still count
   as captured. Each stop IS disclosed. Whether FIFO eviction brings the file back under the cap was
   not traced.
+  Rows that went into pages a deleted snapshot had left were not counted: 135 KB of 9 MB in the test. The gauge asks the
+  database for the pages in use now.
 - **Live Walker status messages.** `RefreshAsync` opens with `ClearStatus()`, so with Auto on, a
   message from another action stays up for at most one interval (≥ 6 s). No warning whose loss matters
   was found.

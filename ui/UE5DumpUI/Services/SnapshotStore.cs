@@ -404,7 +404,7 @@ public sealed class SnapshotStore : ISnapshotStore
             // A kept partial [W1-PARTIAL-MARK] completes the same way as a whole capture; in WAL mode NORMAL does
             // not sync a commit, and a completion that is lost leaves the row in progress again.
             await ExecAsync(conn, "PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-262144;", ct);
-            return new CaptureSession(conn, _log, DatabasePath);
+            return new CaptureSession(conn, _log);
         }
         catch
         {
@@ -557,7 +557,6 @@ public sealed class SnapshotStore : ISnapshotStore
         private const int CommitEveryChunks = 16;
         private readonly ILoggingService? _log;
         private readonly SqliteConnection _conn;
-        private readonly string _dbPath;   // for CurrentSizeBytes (db + WAL file size)
         private SqliteTransaction? _tx;
         private readonly ChunkInserter _ins;
         private int _sinceCommit;
@@ -570,30 +569,26 @@ public sealed class SnapshotStore : ISnapshotStore
         private readonly Dictionary<(string cls, int isArray), HashSet<long>> _pivot = new();
         private readonly Dictionary<string, string> _intern = new(StringComparer.Ordinal);
 
-        public CaptureSession(SqliteConnection conn, ILoggingService? log, string dbPath)
+        public CaptureSession(SqliteConnection conn, ILoggingService? log)
         {
             _conn   = conn;
             _log    = log;
-            _dbPath = dbPath;
             _tx     = (SqliteTransaction)_conn.BeginTransaction();
             _ins    = new ChunkInserter(_conn, _tx);
         }
 
-        // Live capture footprint = committed on-disk bytes (db + WAL) + an estimate of the
-        // rows written SINCE the last commit. The on-disk files only reflect committed data:
-        // rows of the open transaction sit in the page cache (synchronous=OFF, commit-every-16)
-        // and don't hit the -wal until the next commit, so a bare file-size read lags by up to
-        // one commit batch — letting the cap overshoot. Adding the uncommitted estimate keeps
-        // the cap tight (within ~one chunk). The on-disk part is monotonic non-decreasing:
-        // passive autocheckpoints DO run during capture but recycle WAL frames in place without
-        // shrinking the -wal file — only the post-capture wal_checkpoint(TRUNCATE) truncates it,
-        // and that never overlaps a live capture. No SQL, no checkpoint here. Single-consumer
-        // only (same thread as WriteChunk), so _uncommittedBytes needs no synchronisation.
-        public long CurrentSizeBytes() =>
-            FileSizeOf(_dbPath) + FileSizeOf(_dbPath + "-wal") + _uncommittedBytes;
-
-        // Estimated bytes of rows inserted into the OPEN transaction (reset on each commit).
-        private long _uncommittedBytes;
+        // The pages in use, as the open transaction sees them. Not the files' size: rows go into the pages a deleted
+        // snapshot left before the file grows, the -wal is written over in place, and what is not committed yet is in
+        // neither. All three are read from the database header, so asking after every chunk costs nothing to speak of.
+        // Same thread as WriteChunk.
+        public long CurrentSizeBytes()
+        {
+            using var cmd = _conn.CreateCommand();
+            cmd.Transaction = _tx;
+            cmd.CommandText = "SELECT (page_count - freelist_count) * page_size " +
+                              "FROM pragma_page_count, pragma_freelist_count, pragma_page_size;";
+            return (long)cmd.ExecuteScalar()!;
+        }
 
         private string Intern(string s) { if (_intern.TryGetValue(s, out var v)) return v; _intern[s] = s; return s; }
 
@@ -617,10 +612,6 @@ public sealed class SnapshotStore : ISnapshotStore
             }
 
             int rows = _ins.Insert(snapshotId, objects, ct);
-            // Track the open transaction's footprint so CurrentSizeBytes (the max-dataset
-            // cap's gauge) reflects rows not yet flushed to the -wal — the same row model
-            // the pre-flight "Estimate size" uses, so the cap and the estimate agree.
-            _uncommittedBytes += SnapshotSizeEstimate.EstimateChunkBytes(objects);
             // Commit every N chunks so the WAL doesn't grow to the whole capture before
             // the single final commit (bounds disk + lets a later checkpoint reclaim).
             if (++_sinceCommit >= CommitEveryChunks)
@@ -630,7 +621,6 @@ public sealed class SnapshotStore : ISnapshotStore
                 _tx = (SqliteTransaction)_conn.BeginTransaction();
                 _ins.Rebind(_tx);
                 _sinceCommit = 0;
-                _uncommittedBytes = 0;   // committed rows are now in the on-disk size
             }
             return rows;
         }
