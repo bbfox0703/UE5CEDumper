@@ -4151,6 +4151,8 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
 - ✅ `[ADJSYM-SHARED-2026-12-29]` (LOW, found and done 2026-12-29, red then green; in build 3843): pushing a pointer's adjusted symbol to Cheat
   Engine twice made two records of one name, and unticking either removed the symbol the other still used. The name is counted now, as the
   other pointer scripts count theirs.
+  The count also let go of nothing after a game restart or a File > Open, where Cheat Engine drops the rows without their untick:
+  the symbol, and for Get GameEngine its buffer, then stayed for good. A row that is no longer ticked holds nothing now.
 - ✅ `[HELD-NO-PAWN-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): Move Speed, Gravity, Super Jump, Gravity Direction and both
   time cards said "Unavailable" for a hold that was on while no pawn or level existed (menu, loading). The DLL applies it to the next
   one, and the hotkey sent another ON where the user wanted OFF. They now read "ON (pending)".

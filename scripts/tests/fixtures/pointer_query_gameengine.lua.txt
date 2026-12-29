@@ -151,9 +151,16 @@ if not usedSlot then
   writeQword(mem, addr)
 end
 UE5_slotSymRefcount = UE5_slotSymRefcount or {}
-UE5_slotSymRefcount['UE_GameEngine'] = (UE5_slotSymRefcount['UE_GameEngine'] or 0) + 1
 UE5_slotSymHolders = UE5_slotSymHolders or {}
 UE5_slotSymHolders['UE_GameEngine'] = UE5_slotSymHolders['UE_GameEngine'] or {}
+for _id in pairs(UE5_slotSymHolders['UE_GameEngine']) do
+  local _mr = getAddressList().getMemoryRecordByID(_id)
+  if not (_mr and _mr.Active) then
+    UE5_slotSymHolders['UE_GameEngine'][_id] = nil
+    UE5_slotSymRefcount['UE_GameEngine'] = (UE5_slotSymRefcount['UE_GameEngine'] or 1) - 1
+  end
+end
+UE5_slotSymRefcount['UE_GameEngine'] = (UE5_slotSymRefcount['UE_GameEngine'] or 0) + 1
 if memrec then UE5_slotSymHolders['UE_GameEngine'][memrec.ID] = true end
 if getAddressSafe('UE_GameEngine') then unregisterSymbol('UE_GameEngine') end
 registerSymbol('UE_GameEngine', mem or addr, true)
@@ -185,6 +192,15 @@ if memrec then _mine = (_hs ~= nil and _hs[memrec.ID] == true); if _mine then _h
 if not _mine then
   dbg('[GameEngine] UE_GameEngine was never registered by this record (its enable failed) -- nothing to release')
 else
+  if _hs then
+    for _id in pairs(UE5_slotSymHolders['UE_GameEngine']) do
+      local _mr = getAddressList().getMemoryRecordByID(_id)
+      if not (_mr and _mr.Active) then
+        UE5_slotSymHolders['UE_GameEngine'][_id] = nil
+        UE5_slotSymRefcount['UE_GameEngine'] = (UE5_slotSymRefcount['UE_GameEngine'] or 1) - 1
+      end
+    end
+  end
   local _rc = (UE5_slotSymRefcount['UE_GameEngine'] or 0) - 1
   if _rc < 0 then _rc = 0 end
   UE5_slotSymRefcount['UE_GameEngine'] = _rc

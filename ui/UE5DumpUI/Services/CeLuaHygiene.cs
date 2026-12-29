@@ -973,16 +973,31 @@ public static class CeLuaHygiene
         StringBuilder sb, string sym, string addrExpr, string indent = "")
     {
         Line(sb, indent, $"{SlotSymRefTable} = {SlotSymRefTable} or {{}}");
-        Line(sb, indent, $"{SlotSymRefTable}['{sym}'] = ({SlotSymRefTable}['{sym}'] or 0) + 1");
-        // [A1-SLOTSYM-FAILED] ...and which RECORD holds it. Only a successful enable reaches this step.
         Line(sb, indent, $"{SlotSymHolders} = {SlotSymHolders} or {{}}");
         Line(sb, indent, $"{SlotSymHolders}['{sym}'] = {SlotSymHolders}['{sym}'] or {{}}");
+        AppendDropUntickedHolders(sb, sym, indent);
+        Line(sb, indent, $"{SlotSymRefTable}['{sym}'] = ({SlotSymRefTable}['{sym}'] or 0) + 1");
+        // [A1-SLOTSYM-FAILED] ...and which RECORD holds it. Only a successful enable reaches this step.
         Line(sb, indent, $"if memrec then {SlotSymHolders}['{sym}'][memrec.ID] = true end");
         // Clear any prior registration before republishing so registerSymbol can never
         // stack a second entry for this name (the case AppendSlotSymbolRelease's loop
         // also defends against on the way out).
         Line(sb, indent, $"if getAddressSafe('{sym}') then unregisterSymbol('{sym}') end");
         Line(sb, indent, RegisterSessionSymbol($"'{sym}'", addrExpr));
+    }
+
+    /// <summary>[ADJSYM-SHARED-2026-12-29] A holder that is no ticked row any more holds nothing. CE unticks rows without
+    /// their [DISABLE] when another process is opened, and File &gt; Open drops them, while these tables live on. A row
+    /// that is being ticked is not Active yet, so what it held before goes too.</summary>
+    private static void AppendDropUntickedHolders(StringBuilder sb, string sym, string indent)
+    {
+        Line(sb, indent, $"for _id in pairs({SlotSymHolders}['{sym}']) do");
+        Line(sb, indent, "  local _mr = getAddressList().getMemoryRecordByID(_id)");
+        Line(sb, indent, "  if not (_mr and _mr.Active) then");
+        Line(sb, indent, $"    {SlotSymHolders}['{sym}'][_id] = nil");
+        Line(sb, indent, $"    {SlotSymRefTable}['{sym}'] = ({SlotSymRefTable}['{sym}'] or 1) - 1");
+        Line(sb, indent, "  end");
+        Line(sb, indent, "end");
     }
 
     /// <summary>
@@ -1021,6 +1036,9 @@ public static class CeLuaHygiene
         Line(sb, indent, "if not _mine then");
         Line(sb, indent, $"  dbg('[{tag}] {sym} was never registered by this record (its enable failed) -- nothing to release')");
         Line(sb, indent, "else");
+        Line(sb, indent, "  if _hs then");
+        AppendDropUntickedHolders(sb, sym, indent + "    ");
+        Line(sb, indent, "  end");
         Line(sb, indent, $"  local _rc = ({SlotSymRefTable}['{sym}'] or 0) - 1");
         Line(sb, indent, "  if _rc < 0 then _rc = 0 end");
         Line(sb, indent, $"  {SlotSymRefTable}['{sym}'] = _rc");
