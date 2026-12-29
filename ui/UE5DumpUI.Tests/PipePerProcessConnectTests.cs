@@ -590,6 +590,34 @@ public sealed class PipePerProcessConnectTests
         }
     }
 
+    /// <summary>[PIPE-DISCONNECT-LATE-SEND] The user's Disconnect stops the reader too, which has its own word for the
+    /// requests it leaves behind. Whichever gets to a request first, it is a cancel, and none is left waiting.</summary>
+    [Fact]
+    public async Task A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        for (int round = 0; round < 25; round++)
+        {
+            string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+            using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                                                         PipeOptions.Asynchronous, 65536, 65536);
+            var accepted = server.WaitForConnectionAsync(ct);
+            using var client = new PipeClient(new MockLoggingService());
+            await client.ConnectAsync(name, ct);
+            await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            // Enough of them that both ends of the race get to some; they fit the pipe's buffer, so none waits to be sent.
+            var waiting = Enumerable.Range(0, 400)
+                .Select(_ => client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None)).ToList();
+
+            await client.DisconnectAsync();
+
+            var ends = new List<Exception?>();
+            foreach (var one in waiting)
+                ends.Add(await Record.ExceptionAsync(() => one.WaitAsync(TimeSpan.FromSeconds(10), ct)));
+            Assert.All(ends, e => Assert.IsAssignableFrom<OperationCanceledException>(e));
+        }
+    }
+
     [Fact]
     public async Task A_pipe_this_user_may_only_read_refuses_the_first_lane_with_UnauthorizedAccess()
     {
