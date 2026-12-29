@@ -118,6 +118,24 @@ public class AddressHelperTests
         Assert.Equal("0x7FF700001A2B", result);
     }
 
+    [Theory]
+    [InlineData("ABCD0000+10")]
+    [InlineData("0xABCD0000+0x10")]
+    [InlineData("\"ABCD0000\"+10")]
+    public void An_address_plus_an_offset_is_their_sum_not_the_games_base_plus_the_offset(string input)
+    {
+        foreach (var gameBase in new[] { "0x7FF700000000", null })
+            Assert.Equal("0xABCD0010", AddressHelper.NormalizeAddress(input, gameBase));
+    }
+
+    [Fact]
+    public void An_address_of_digits_alone_takes_an_offset_too()
+    {
+        Assert.Equal("0x12345688", AddressHelper.NormalizeAddress("12345678+10", "0x7FF700000000"));
+        Assert.False(AddressHelper.TryNormalizeAddress("12345678+zz", null, out _));
+        Assert.False(AddressHelper.TryNormalizeAddress("12345678901234567+10", null, out _));   // no 64-bit address
+    }
+
     [Fact]
     public void TryNormalize_QuotedModuleWithSpaces_Succeeds()
     {

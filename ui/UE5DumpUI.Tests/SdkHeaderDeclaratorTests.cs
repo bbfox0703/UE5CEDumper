@@ -111,6 +111,43 @@ public class SdkHeaderDeclaratorTests
     }
 
     // ------------------------------------------------------------------
+    // [FIXED-ARRAY-REST-2026-12-23] A C array property: one declaration of every value.
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void AnArrayProperty_IsDeclaredWithItsCount_OnBothPaths()
+    {
+        var schema = SdkExportService.GenerateClassHeaderFromSchema(new ClassInfoModel
+        {
+            Name = "AThing", SuperName = "", PropertiesSize = 0x68,
+            Fields =
+            {
+                new FieldInfoModel { Name = "Stats", TypeName = "FloatProperty", Offset = 0, Size = 4, ArrayDim = 5 },
+                new FieldInfoModel { Name = "Corners", TypeName = "StructProperty", StructType = "FVector", Offset = 0x18, Size = 0x18, ArrayDim = 2 },
+                new FieldInfoModel { Name = "Maybe", TypeName = "OptionalProperty", Offset = 0x48, Size = 8, ArrayDim = 3 },
+                new FieldInfoModel { Name = "One", TypeName = "FloatProperty", Offset = 0x60, Size = 4, ArrayDim = 1 },
+            },
+        });
+        var live = SdkExportService.GenerateClassHeader("AThing", "", 0x68, new List<LiveFieldValue>
+        {
+            new() { Name = "Stats", TypeName = "FloatProperty", Offset = 0, Size = 4, FixedCount = 5 },
+            new() { Name = "Corners", TypeName = "StructProperty", StructTypeName = "FVector", Offset = 0x18, Size = 0x18, FixedCount = 2 },
+            new() { Name = "Maybe", TypeName = "OptionalProperty", Offset = 0x48, Size = 8, FixedCount = 3 },
+            new() { Name = "One", TypeName = "FloatProperty", Offset = 0x60, Size = 4 },
+        });
+        foreach (var header in new[] { schema, live })
+        {
+            Assert.Contains("float Stats[0x5]; // 0x0000 (0x0014) FloatProperty", header);
+            Assert.Contains("struct FVector Corners[0x2]; // 0x0018 (0x0030) StructProperty", header);
+            Assert.Contains("uint8_t Maybe[0x3][0x8]; // 0x0048 (0x0018) OptionalProperty", header);
+            Assert.Contains("float One;", header);
+            Assert.Contains("uint8_t Pad_0014[0x0004]", header);   // the alignment gap, not values 1 to 4
+            Assert.Contains("uint8_t Pad_0064[0x0004]", header);
+            Assert.Equal(2, header.Split("PADDING").Length - 1);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Negative controls — the paths that resolve plainly must not move.
     // ------------------------------------------------------------------
 
@@ -176,7 +213,7 @@ public class SdkHeaderDeclaratorTests
     /// half is separately required to carry no '[' — that single rule is the whole defect.
     /// </summary>
     private static readonly Regex MemberRe = new(
-        @"^(?<type>.+?)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)(?<arr>\[0x[0-9A-Fa-f]+\])?$",
+        @"^(?<type>.+?)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)(?<arr>(\[0x[0-9A-Fa-f]+\])*)$",
         RegexOptions.CultureInvariant);
 
     private static List<string> BadDeclarators(string header)

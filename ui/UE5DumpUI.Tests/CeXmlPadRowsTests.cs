@@ -95,7 +95,13 @@ public class CeXmlPadRowsTests
         SetCount = slots.Length, SetElemType = elemType, SetElemSize = elemSize, SetStride = 0x18, SetDataAddr = "0x9000",
         SetElemStructAddr = elemType == "StructProperty" ? "0x700" : "",
         SetElemStructType = elemType == "StructProperty" ? "FSeen" : "",
-        SetElements = slots.Select(i => new ContainerElementValue { Index = i, Key = $"key{i}" }).ToList(),
+        SetElements = slots.Select(i => new ContainerElementValue
+        {
+            Index = i, Key = $"key{i}",
+            KeyPtrAddress = elemType == "ObjectProperty" ? $"0x{0xC0000 + i * 0x100:X}" : "",
+            KeyPtrName = elemType == "ObjectProperty" ? $"Item_{i}" : "",
+            KeyPtrClassName = elemType == "ObjectProperty" ? "Item" : "",
+        }).ToList(),
     };
 
     // ----- the count ------------------------------------------------------------------------------------------------
@@ -233,6 +239,77 @@ public class CeXmlPadRowsTests
         }
         Assert.DoesNotContain("(shared)", doc.ToString());
         Assert.DoesNotContain("fab:", doc.ToString());
+    }
+
+    // [CEXML-SET-OBJECT-FLAT] A set's object pointers open as an array's and a map's do.
+
+    private static List<LiveFieldValue> LevelAndExp() => new() { Int("Level", 0x58), Int("Exp", 0x5C) };
+
+    private static void OpensAt(XElement row, string address)
+    {
+        Assert.Equal(address, (string?)row.Element("Address"));
+        Assert.Equal("0", (string?)row.Element("Offsets")!.Element("Offset"));
+        Assert.Equal(new[] { ("Level", "+58"), ("Exp", "+5C") },
+            Rows(row).Select(r => (Desc(r), (string)r.Element("Address")!)));
+    }
+
+    private static void IsFlatPointer(XElement row)
+    {
+        Assert.Null(row.Element("CheatEntries"));
+        Assert.Equal("8 Bytes", (string?)row.Element("VariableType"));
+    }
+
+    [Fact]
+    public void A_set_of_objects_opens_each_item_that_was_resolved_and_keeps_the_rest_flat()
+    {
+        var set = Set("ObjectProperty", 8, 0, 2, 3);
+        set.SetElements![2] = new ContainerElementValue { Index = 3, Key = "none" };   // a null pointer
+        var doc = Export(set, instances: new() { ["0xC0000"] = LevelAndExp() });
+        Assert.Equal(new[] { 0, 2, 3 }, Slots(doc, "Seen"));
+        OpensAt(Slot(doc, "Seen", 0), "+0");
+        IsFlatPointer(Slot(doc, "Seen", 2));
+        IsFlatPointer(Slot(doc, "Seen", 3));
+    }
+
+    [Fact]
+    public void A_padded_set_slot_of_an_object_opens_like_an_item_and_is_never_called_shared()
+    {
+        var doc = Export(Set("ObjectProperty", 8, 0, 2), pad: 4, dedup: true,
+            instances: new() { ["0xC0000"] = LevelAndExp(), ["0xC0200"] = LevelAndExp() });
+        foreach (int slot in Enumerable.Range(0, 4)) OpensAt(Slot(doc, "Seen", slot), $"+{slot * 0x18:X}");
+        Assert.DoesNotContain("(shared)", doc.ToString());
+        Assert.DoesNotContain("fab:", doc.ToString());
+
+        foreach (int slot in Enumerable.Range(0, 4))   // no item was resolved: no layout to give
+            IsFlatPointer(Slot(Export(Set("ObjectProperty", 8, 0, 2), pad: 4), "Seen", slot));
+    }
+
+    [Fact]
+    public void A_set_does_not_open_an_asset_the_export_leaves_out()
+    {
+        var set = Set("ObjectProperty", 8, 0, 1);
+        set.SetElements![0] = new ContainerElementValue
+            { Index = 0, KeyPtrAddress = "0xC0000", KeyPtrName = "Icon", KeyPtrClassName = "Texture2D" };
+        var targets = new Dictionary<string, List<LiveFieldValue>>
+            { ["0xC0000"] = new() { Int("SizeX", 0), Int("SizeY", 4) }, ["0xC0100"] = LevelAndExp() };
+        XDocument Doc(bool exclude) => XDocument.Parse(CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj",
+            new[] { set }, resolvedInstances: targets, excludeSystemComponents: exclude, fabricateArrayCount: 3));
+        Assert.Contains("SizeX", Doc(exclude: false).ToString());
+        var doc = Doc(exclude: true);
+        Assert.DoesNotContain("SizeX", doc.ToString());
+        IsFlatPointer(Slot(doc, "Seen", 0));
+        OpensAt(Slot(doc, "Seen", 1), "+18");
+        OpensAt(Slot(doc, "Seen", 2), "+30");   // the layout comes from the item the export shows
+    }
+
+    [Fact]
+    public void A_set_whose_items_open_always_gets_a_Find_entry_and_a_flat_one_follows_the_row_rule()
+    {
+        bool Finds(XDocument doc) => Rows(doc, "Seen").Any(r => Desc(r) == CeFindScriptGenerator.Description);
+        var set = Set("ObjectProperty", 8, 0, 1);
+        Assert.True(Finds(Export(set, find: true, instances: new() { ["0xC0000"] = LevelAndExp() })));
+        Assert.False(Finds(Export(set, find: true)));
+        Assert.True(Finds(Export(set, find: true, skip: 1)));
     }
 
     [Fact]
@@ -654,6 +731,7 @@ public class CeXmlPadRowsTests
     [InlineData("map of structs")]
     [InlineData("map of objects")]
     [InlineData("set of structs")]
+    [InlineData("set of objects")]
     [InlineData("object array")]
     [InlineData("struct array")]
     public void Padded_rows_leave_room_for_the_items_and_the_fields_after_them(string kind)
@@ -667,12 +745,14 @@ public class CeXmlPadRowsTests
             [$"0x{0x9000 + 40 * 0x18:X}"] = body, [$"0x{0x9000 + 41 * 0x18:X}"] = body,
             ["0x2000"] = body, ["0x2020"] = body,
         };
-        var instances = new Dictionary<string, List<LiveFieldValue>> { ["0xB2800"] = body, ["0xB2900"] = body, ["0xA2800"] = body, ["0xA2900"] = body };
+        var instances = new Dictionary<string, List<LiveFieldValue>> { ["0xB2800"] = body, ["0xB2900"] = body, ["0xA2800"] = body, ["0xA2900"] = body,
+            ["0xC2800"] = body, ["0xC2900"] = body };
         var field = kind switch
         {
             "map of structs" => Map("StructProperty", 0x10, 40, 41),
             "map of objects" => Map("ObjectProperty", 8, 40, 41),
             "set of structs" => Set("StructProperty", 0x10, 40, 41),
+            "set of objects" => Set("ObjectProperty", 8, 40, 41),
             "object array" => ObjectArray(42),
             _ => StructArray(2),
         };
@@ -846,6 +926,7 @@ public class CeXmlPadRowsTests
         OneRowEach(Export(Set("StructProperty", 0x58, 0), pad: 4, structs: new() { ["0x9000"] = body }));
         OneRowEach(Export(ObjectArray(1), pad: 4, instances: new() { ["0xA0000"] = body }));
         OneRowEach(Export(Map("ObjectProperty", 8, 0), pad: 4, instances: new() { ["0xB0000"] = body }));
+        OneRowEach(Export(Set("ObjectProperty", 8, 0), pad: 4, instances: new() { ["0xC0000"] = body }));
     }
 
     [Fact]

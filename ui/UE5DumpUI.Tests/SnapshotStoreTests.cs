@@ -684,6 +684,42 @@ public class SnapshotStoreTests : IDisposable
         Assert.Equal(296, row.PropOffset);
     }
 
+    [Theory]
+    [InlineData(0x18, 0)]   // a snapshot from before build 1205 kept the member's offset on an array item's row
+    [InlineData(0, 0x18)]
+    public async Task An_array_items_row_joins_whatever_offset_it_was_stored_with(int offsetA, int offsetB)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _store.SetActiveGame("OLDARRAYROWS");
+        async Task<long> Seed(string label, int offset, string hex)
+        {
+            var ship = ShipWithCargo("64000000", hex);
+            foreach (var f in ship.Arrays[0].Elements.SelectMany(e => e.Fields)) f.Offset = offset;
+            long id = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = label }, ct);
+            int rows = await _store.WriteChunkAsync(id, new[] { ship }, ct);
+            await _store.FinalizeSnapshotAsync(id, 1, rows, ct);
+            return id;
+        }
+        long a = await Seed("a", offsetA, "64000000"), b = await Seed("b", offsetB, "50000000");   // Fuel 100 -> 80
+
+        var diff = await _store.DiffSnapshotsAsync(a, b, new SnapshotDiffFilter(), ct);
+        Assert.Equal("Cargo[0].Quantity", Assert.Single(diff.Changed).PropName);
+        Assert.Equal((0, 0), (diff.AddedCount, diff.RemovedCount));
+
+        foreach (var mode in new[] { SpcJoinMode.Strict, SpcJoinMode.InSession })
+        {
+            var res = await _store.SpcQueryAsync(new SpcQuery
+            {
+                SnapshotIds = { a, b }, Predicates = { SpcPredicateKind.Any, SpcPredicateKind.Decreased },
+                AbsolutePredicates = { new SpcAbsolutePredicate(), new SpcAbsolutePredicate() }, JoinMode = mode,
+            }, ct);
+            Assert.Equal(new[] { "100", "80" }, Assert.Single(res.Rows).Values.ToArray());
+        }
+
+        var found = await _store.DiscoverChangesAsync(new DiscoveryQuery { SnapshotIds = { a, b } }, ct);
+        Assert.Equal("Cargo[0].Quantity", Assert.Single(found.Rows).PropName);
+    }
+
     private async Task<long> SeedSnapshotAsync(string label, int idx, CancellationToken ct)
     {
         long id = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = label }, ct);
