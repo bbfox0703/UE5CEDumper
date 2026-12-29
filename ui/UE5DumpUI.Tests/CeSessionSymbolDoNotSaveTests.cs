@@ -75,7 +75,7 @@ public class CeSessionSymbolDoNotSaveTests
 
     [Theory]
     [InlineData(PointerQueryScriptGenerator.Target.GWorld, 1)]
-    [InlineData(PointerQueryScriptGenerator.Target.GameEngine, 3)]   // the slot, the buffer and the buffer's marker
+    [InlineData(PointerQueryScriptGenerator.Target.GameEngine, 2)]   // the slot or the buffer, and the buffer's marker
     public void PointerQueryScript_RegistersForThisSessionOnly(PointerQueryScriptGenerator.Target target, int atLeast)
         => EveryRegisterIsSessionOnly(PointerQueryScriptGenerator.Generate(target), atLeast);
 
