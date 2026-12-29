@@ -29,6 +29,27 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3840) — Wide enums are searched whole, and a set of objects opens in a Cheat Engine table
+
+- **An enum wider than one byte is searched and captured with its whole value** `[WIDE-ENUM-LOW-BYTE]`. Value Search, Group Scan
+  and snapshots read only its lowest byte, so 24000 was found as 192. An unsigned one also finds its name now, and shows the
+  same number everywhere. A snapshot taken before this build keeps the one-byte values: take it again to compare such a field.
+- **Copy CE XML and Copy CE Field open the items of a set of objects** `[CEXML-SET-OBJECT-FLAT]`, as they do for an array or a
+  map. Each was a bare pointer. The extra rows of Copy CE Field get the same layout.
+- **The SDK header declares a fixed-size C array with its count** `[FIXED-ARRAY-REST-2026-12-23]`, `float Stats[0x5];`. It wrote
+  the first value and padding.
+- **An address with an offset is added up** in the Live Walker's Go box and the address lookup: `ABCD0000+10` was taken as a
+  module name and gave the game's base plus 10. An offset from another module, such as `other.dll+10`, is refused; it gave a wrong
+  address without a word.
+- **A Strict SPC query, a snapshot diff and Discover join array items across old and new snapshots**, those from before build
+  1205 included.
+- **A leftover proxy DLL larger than the drive's Recycle Bin is not removed.** Windows deletes such a file for good and reports
+  success.
+- **The log's PERF line counts this UI's own commands only** `[SENSE-COUNTERS-PROCESS-WIDE]`, not what an AI client ran meanwhile.
+- Checked: the scan, enum, SDK, address, snapshot and set changes have tests that failed before them. The refusal of another
+  module's offset, the Recycle Bin size and the PERF line got theirs together with the fix. A second read of the changes found no error, and one display difference, fixed. Not tried in Cheat Engine or
+  on a running game. 9,192 and 95 C# tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,300,864 bytes, AOT-trimmed.
+
 ## 2026-12-29 (build 3839) — The UI comes back after a second dumper copy, and a client that leaves cuts no one else short
 
 - **The UI connects again by itself when a second dumper copy takes the game over** `[LAND-UI-RECONNECT]`. It stayed
