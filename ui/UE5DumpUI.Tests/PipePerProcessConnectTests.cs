@@ -751,6 +751,38 @@ public sealed class PipePerProcessConnectTests
         Assert.IsAssignableFrom<OperationCanceledException>(await Record.ExceptionAsync(() => late.WaitAsync(TimeSpan.FromSeconds(5), ct)));
     }
 
+    /// <summary>[PIPE-WRITE-NEVER-ENDS-2026-12-29] ...nor one let in on the last connection and put down on the next: it
+    /// has the old connection's writer, so it is answered as lost and nothing of it reaches the new one.</summary>
+    [Fact]
+    public async Task A_request_let_in_before_a_reconnect_is_not_carried_over_to_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        NamedPipeServerStream Server() => new(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
+        using var server = Server();
+        var accepted = server.WaitForConnectionAsync(ct);
+        using var client = new PipeClient(new MockLoggingService()) { WritesTo = _ => new NeverEndingWrites() };
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        _ = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+        using var next = Server();
+        var again = next.WaitForConnectionAsync(ct);
+        bool back = false;
+        client.Activity += _ =>
+        {
+            if (back) return;
+            client.WritesTo = null;
+            back = Task.Run(async () => { await client.DisconnectAsync(); await client.ConnectAsync(name, ct); }, ct).Wait(TimeSpan.FromSeconds(10), ct);
+        };
+
+        var late = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+
+        Assert.True(back);
+        await again.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.IsType<IOException>(await Record.ExceptionAsync(() => late.WaitAsync(TimeSpan.FromSeconds(5), ct)));
+        Assert.True(client.IsConnected);
+    }
+
     private sealed class NeverEndingWrites : MemoryStream
     {
         public override bool CanSeek => false;
