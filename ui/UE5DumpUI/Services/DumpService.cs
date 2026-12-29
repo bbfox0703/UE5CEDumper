@@ -1,5 +1,6 @@
 ﻿using System.Text.Json.Nodes;
 using UE5DumpUI.Core;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 
 namespace UE5DumpUI.Services;
@@ -1625,14 +1626,9 @@ public sealed class DumpService : IDumpService
                     RowName = ro["row_name"]?.GetValue<string>() ?? "",
                     DataAddr = ro["data_addr"]?.GetValue<string>() ?? "",
                 };
+                // A row is read column by column, so each value of a fixed array stands in its own.
                 if (ro["fields"] is JsonArray rowFields)
-                {
-                    foreach (var f in rowFields)
-                    {
-                        if (f is not JsonObject fo) continue;
-                        row.Fields.Add(ParseLiveFieldValue(fo));
-                    }
-                }
+                    row.Fields.AddRange(FixedArrays.Expand(rowFields.OfType<JsonObject>().Select(ParseLiveFieldValue).ToList()));
                 result.Rows.Add(row);
             }
         }

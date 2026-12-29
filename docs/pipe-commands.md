@@ -2159,6 +2159,7 @@ Reads the rows of a `UDataTable`: finds its RowMap, then returns a page of rows 
 | `rows[].fields[].enum_value` | int | With `enum_name`: the raw value. |
 | `rows[].fields[].enum_addr` | hex string | Present when the field's `UEnum` was found. |
 | `rows[].fields[].str_value` | string | Present for a non-empty `StrProperty`, `Utf8StrProperty`, `AnsiStrProperty` or `TextProperty`: the decoded text. |
+| `rows[].fields[].fixed_count`, `rows[].fields[].fixed_elements[]` | | As in `walk_instance`: a column declared as an array, up to 64 of its values. |
 | `enum_names_failed` | bool | Present (`true`) only when the DLL could not locate enum name tables in this game, so enum fields carry no names. |
 
 **Errors and notes**

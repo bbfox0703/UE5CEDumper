@@ -4993,7 +4993,7 @@ struct CachedStructField {
     bool        enumUnsigned = false; // EnumProperty: stored as an unsigned integer
 };
 
-static constexpr int32_t kMaxFixedSubFields = 64;   // of one fixed array, in the sub-fields each element of a list repeats
+static constexpr int32_t kMaxFixedSubFields = 64;   // of one fixed array, in the sub-fields each element of a list repeats, or a table's row
 static std::unordered_map<uintptr_t, std::vector<CachedStructField>> s_structFieldCache;
 
 static const std::vector<CachedStructField>& GetCachedStructFields(uintptr_t structAddr) {
@@ -9689,12 +9689,17 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
         const bool rowBufOk = Macht::ReadBytesSafe(rowPtr, rowBuf.data(), rowSize);
 
         // Read fields using RowStruct layout
-        for (const auto& fi : rowCI.Fields) {
+        for (const FieldPlace& pl : FieldPlaces(rowCI, kMaxFixedSubFields)) {
+            FieldInfo moved;
+            if (pl.Past()) { moved = *pl.field; moved.Offset = pl.offset; }
+            const FieldInfo& fi = pl.Past() ? moved : *pl.field;
             LiveFieldValue fv;
             fv.name     = fi.Name;
             fv.typeName = fi.TypeName;
             fv.offset   = fi.Offset;
             fv.size     = fi.Size;
+            fv.fixedIndex = pl.index;
+            fv.fixedCount = pl.count;
 
             // Extended type info
             if (!fi.structType.empty())
@@ -9790,6 +9795,7 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
 
             row.fields.push_back(std::move(fv));
         }
+        FoldFixedArrays(row.fields);
 
         result.rows.push_back(std::move(row));
         ++read;
