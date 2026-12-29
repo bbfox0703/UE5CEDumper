@@ -4169,8 +4169,9 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
     record unticked;
   - several generators hand-roll closes or unticks (B15-class exposure against the MUST rule; they
     behave the same today).
-- **`RecycleBinPolicy` leads:** whether Explorer still honours `UseGlobalSettings`; `MoveToRecycleBin`
-  lacks `FOF_WANTNUKEWARNING`, so a file larger than the bin is nuked with rc=0.
+- **`RecycleBinPolicy` leads:** whether Explorer still honours `UseGlobalSettings`; ✅ `MoveToRecycleBin`
+  lacks `FOF_WANTNUKEWARNING`, so a file larger than the bin is nuked with rc=0 (**fixed 2026-12-29:** such a file is
+  refused before the call, by the bin's `MaxCapacity`; read from the settings, not tried on a bin made small).
 - **`ContainerGeometry.SetStrideOf`** repeats A2's TSet `alignof >= 16` claim, so the UI inherits the
   DLL's under-stride. Fix the two together.
 - ✅ **`AddressHelper.TryNormalizeAddress`** (out of band) treats a hex-letter base as a module name and

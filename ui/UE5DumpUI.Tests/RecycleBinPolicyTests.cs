@@ -122,6 +122,21 @@ public class RecycleBinPolicyTests
         Assert.Contains("volumeLookupFailed: guid.Length == 0", src!);
     }
 
+    // ── a file the bin cannot hold ───────────────────────────────────────────
+
+    [Theory]
+    [InlineData(5L << 20, null, null, null, false)]   // nobody set a size
+    [InlineData(5L << 20, null, null, 5, false)]      // it just fits
+    [InlineData((5L << 20) + 1, null, null, 5, true)]
+    [InlineData(1L, null, null, 0, true)]             // a bin of no size holds nothing
+    [InlineData(6L << 20, 0, 5, null, false)]         // the global size does not apply
+    [InlineData(6L << 20, 1, 5, null, true)]
+    [InlineData(6L << 20, 1, 9, 5, true)]             // either of the two is enough to refuse
+    [InlineData(6L << 20, 1, 9, 9, false)]
+    [InlineData(6L << 20, null, null, -1, false)]     // a DWORD past 2^31 is a large size, not a negative one
+    public void A_file_larger_than_its_bin_is_told(long bytes, int? useGlobal, int? globalMb, int? volumeMb, bool tooBig)
+        => Assert.Equal(tooBig, RecycleBinPolicy.IsTooBig(bytes, useGlobal, globalMb, volumeMb));
+
     // ── Group Policy outranks the property sheet ─────────────────────────────
 
     [Fact]
