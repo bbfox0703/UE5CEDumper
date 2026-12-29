@@ -419,7 +419,7 @@ public class MainWindowInjectHelperTests
         Assert.Equal(MainWindowViewModel.NoLiveInstanceToLocateText("AMyActor", "GWorld", new UE5DumpUI.Models.LiveInstanceResult()), vm.LiveWalker.StatusText);
     }
 
-    private static MainWindowViewModel BuildVm(IAobMakerBridge? aobMaker, IDumpService? dump = null)
+    internal static MainWindowViewModel BuildVm(IAobMakerBridge? aobMaker, IDumpService? dump = null)
         => new MainWindowViewModel(
             pipeClient: new NoopPipeClient(),
             dump: dump ?? new StubDumpService(),

@@ -4572,8 +4572,7 @@ public class CeXmlExportServiceTests
             moduleName: "Game.exe");
 
         Assert.Contains("Auto Assembler Script", xml);
-        Assert.Contains("AOBScanModuleUE", xml);
-        Assert.Contains("registerLuaFunctionHighlight('AOBScanModuleUE')", xml);
+        Assert.Contains("ue5_scan_module", xml);
         Assert.Contains("registerSymbol", xml);
         Assert.Contains("unregisterSymbol", xml);
         Assert.Contains("\"base\"", xml);

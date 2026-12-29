@@ -4,7 +4,7 @@ namespace UE5DumpUI.Core;
 /// [AOBM-PLUSCE-FIDELITY] One record for the CE plugin's <c>CreateRecordTreeBegin</c> / <c>Chunk</c> / <c>End</c> batch.
 /// It exists because <c>CreateMemoryRecord</c> carries only an address, a type and two display flags, so a bit-field
 /// bool could only arrive as its whole byte and an FString as its 8-byte data pointer. A tree node carries the bits,
-/// the pointer hop and the string length as well.
+/// the pointer hop, the string length and a drop-down list (<see cref="DropDown"/>, one <c>value:text</c> a line) as well.
 /// <para><see cref="Offsets"/> is in CE's .CT order: element 0 is the offset CE adds last.</para>
 /// </summary>
 public sealed record CeRecordNode(
@@ -17,11 +17,13 @@ public sealed record CeRecordNode(
     int? StringLength = null,
     bool Unicode = false,
     int? BitStart = null,
-    int? BitLength = null)
+    int? BitLength = null,
+    string? DropDown = null)
 {
     /// <summary>The plugin feature a node needs beyond the base batch, or null. A plugin that does not list it would
     /// build the record without the field it does not know and still answer success.</summary>
-    public string? RequiredFeature => BitStart != null ? CeRecordTreeFeatures.BinaryBits : null;
+    public string? RequiredFeature => BitStart != null ? CeRecordTreeFeatures.BinaryBits
+                                    : DropDown != null ? CeRecordTreeFeatures.DropDown : null;
 }
 
 /// <summary>[AOBM-PLUSCE-FIDELITY] The feature names the plugin lists in its <c>CreateRecordTreeBegin</c> reply.</summary>
@@ -29,6 +31,10 @@ public static class CeRecordTreeFeatures
 {
     /// <summary>Since AOBMaker build 155: <c>bitStart</c> / <c>bitLength</c> reach <c>Binary.Startbit</c> / <c>Size</c>.</summary>
     public const string BinaryBits = "bulk.binaryBits";
+
+    /// <summary>[AOBM-PLUSCE-DROPDOWN] Since AOBMaker build 201 (v20261227): <c>dropDown</c> reaches
+    /// <c>DropDownList</c>.</summary>
+    public const string DropDown = "bulk.dropDown";
 }
 
 /// <summary>[AOBM-PLUSCE-FIDELITY] How a record-tree push ended.</summary>

@@ -106,6 +106,21 @@ public interface IAobMakerBridge
         => SymbolScriptResult.FromCreated(await CreateAAScriptAsync(description, script, autoActivate, group, ct));
 
     /// <summary>
+    /// [AOBM-DEDUP-TABLE] Can the plugin leave a record alone that is already in the table? Asked of the plugin each
+    /// time, because Cheat Engine may have been restarted with another one. False when it cannot be known.
+    /// </summary>
+    Task<bool> CanSkipExistingAsync(CancellationToken ct = default) => Task.FromResult(false);
+
+    /// <summary>
+    /// [AOBM-DEDUP-TABLE] <see cref="CreateAAScriptDetailedAsync"/>, unticked, unless <paramref name="group"/> already
+    /// holds a record of this description: then nothing is made and <c>Skipped</c> is set. Only after
+    /// <see cref="CanSkipExistingAsync"/> said yes: an older plugin makes the copy and answers success.
+    /// </summary>
+    Task<SymbolScriptResult> CreateAAScriptIfAbsentAsync(string description, string script, string? group = null,
+        CancellationToken ct = default)
+        => CreateAAScriptDetailedAsync(description, script, autoActivate: false, group: group, ct: ct);
+
+    /// <summary>
     /// [AOBM-ACTIVATE-RESULT] <see cref="CreateSymbolScriptAsync"/>, keeping what the reply says about activation.
     /// A client that cannot read it answers "created, activation not known".
     /// </summary>

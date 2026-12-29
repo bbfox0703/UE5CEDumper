@@ -54,9 +54,12 @@ public class PointerPanelAobMakerTests
     }
 
     /// <summary>What AOBMaker.UI answers for the seed, with <paramref name="lead"/> bytes of context before it.</summary>
-    private static GenerateAobResult Answer(int lead = 4, int? pos = 4 + 3, int? aoblen = 4 + 7)
-        => new(new GeneratedAob("48 89 5C 24 ?? 48 8B 05 ?? ?? ?? ??", lead, pos, aoblen, 1, "Game.exe"),
-               GenerateAobFailure.None, "Unique AOB found");
+    private static GenerateAobResult Answer(int lead = 4, int? pos = 4 + 3, int? aoblen = 4 + 7,
+                                            string message = "Unique AOB found in Game.exe (+C)")
+        => new(new GeneratedAob(Aob, lead, pos, aoblen, 1, "Game.exe"), GenerateAobFailure.None, message);
+
+    /// <summary>The bytes <see cref="Code"/> has 4 before its RIP instruction, and the instruction.</summary>
+    private const string Aob = "EC 20 8B F9 48 8B 05 ?? ?? ?? ??";
 
     [Fact]
     public async Task A_replay_that_lands_on_GObjects_is_pushed_as_the_symbol()
@@ -71,7 +74,7 @@ public class PointerPanelAobMakerTests
         Assert.Equal(4242, call.Pid);
         var sym = Assert.Single(rig.Bridge.Symbols);
         Assert.Equal("gobjects_addr", sym.Symbol);
-        Assert.Equal("48 89 5C 24 ?? 48 8B 05 ?? ?? ?? ??", sym.Aob);
+        Assert.Equal(Aob, sym.Aob);
         Assert.Equal((7, 11), (sym.Pos, sym.AobLen));
         Assert.Equal("Game.exe", sym.Module);
         Assert.True(sym.AutoActivate);
@@ -92,6 +95,70 @@ public class PointerPanelAobMakerTests
         Assert.StartsWith("Not pushed: the AOB would register 'gobjects_addr' at 0x", rig.Vm.ErrorMessage);
         Assert.Equal("", rig.Vm.SymbolStatusText);
     }
+
+    // ---- [AOBM-GENAOB-WARNING] an AOB that comes with a warning, or that is not where it was asked for ----
+
+    private const string Warning = "The AOB matches one place in the process, but that place is not at the injection point.";
+    private const string Warned = "Unique AOB found in Game.exe (+C). Warning: " + Warning;
+
+    [Fact]
+    public async Task An_AOB_that_comes_with_a_warning_is_not_pushed_and_the_warning_is_shown()
+    {
+        // The AOB matches the instruction again by now, but AOBMaker's one match was elsewhere: there can be two, and
+        // Cheat Engine's script takes the first it finds.
+        foreach (var state in new[] { State(), AdjustedState() })
+        {
+            var rig = Build(Answer(message: Warned), Code(), state);
+
+            await rig.Vm.RegisterGObjectsSymbolCommand.ExecuteAsync(null);
+
+            Assert.Empty(rig.Bridge.Symbols);
+            Assert.Empty(rig.Bridge.AaScripts);
+            Assert.StartsWith("Not pushed: AOBMaker.UI made an AOB for 'gobjects_addr' but warns about it", rig.Vm.ErrorMessage);
+            Assert.EndsWith(Warning, rig.Vm.ErrorMessage);
+            Assert.Equal("", rig.Vm.SymbolStatusText);
+        }
+    }
+
+    [Fact]
+    public async Task An_AOB_that_is_not_at_the_instruction_is_not_pushed()
+    {
+        // No warning: an AOBMaker that does not check where the match is, or code that changed after it answered.
+        // Cheat Engine's script would find another place and register whatever the displacement there points at.
+        var code = Code();
+        code[Context - 1] = 0x90;
+        foreach (var state in new[] { State(), AdjustedState() })
+        {
+            var rig = Build(Answer(), code, state);
+
+            await rig.Vm.RegisterGObjectsSymbolCommand.ExecuteAsync(null);
+
+            Assert.Empty(rig.Bridge.Symbols);
+            Assert.Empty(rig.Bridge.AaScripts);
+            Assert.StartsWith($"Not pushed: AOBMaker.UI's AOB for 'gobjects_addr' does not match the code at 0x{Match + Context - 4:X}",
+                              rig.Vm.ErrorMessage);
+            Assert.Equal("", rig.Vm.SymbolStatusText);
+        }
+    }
+
+    [Theory]
+    [InlineData("48 8B 05 ?? ??", true)]
+    [InlineData("48 8b 05", true)]
+    [InlineData("48 8B 06", false)]
+    [InlineData("48 8B 05 ?? ?? ??", false)]   // longer than what was read
+    [InlineData("", false)]
+    [InlineData("48 ZZ 05", false)]
+    public void An_AOB_matches_its_bytes_or_it_does_not(string aob, bool matches)
+        => Assert.Equal(matches, AobMakerActions.AobMatches(aob, new byte[] { 0x48, 0x8B, 0x05, 0x11, 0x22 }));
+
+    [Theory]
+    [InlineData("Unique AOB found in Game.exe (+C)", null)]
+    [InlineData("Unique AOB found in Game.exe (+C). Warning: one. Warning: two.", "one. Warning: two.")]
+    [InlineData("Warning: only this", "only this")]
+    [InlineData("Unique AOB found. Warning:  ", null)]
+    [InlineData(null, null)]
+    public void The_warning_is_the_end_of_a_successful_message(string? message, string? warning)
+        => Assert.Equal(warning, AobMakerActions.GenerateAobWarning(message));
 
     [Fact]
     public async Task An_answer_without_pos_is_not_pushed()
@@ -351,7 +418,7 @@ public class PointerPanelAobMakerTests
         var aa = Assert.Single(rig.Bridge.AaScripts);
         Assert.Equal("GObjects → gobjects_addr", aa.Description);
         Assert.True(aa.AutoActivate);
-        Assert.Contains("AOBScanModuleUnique('Game.exe', '48 89 5C 24 ?? 48 8B 05 ?? ?? ?? ??'", aa.Script);
+        Assert.Contains($"AOBScanModuleUnique('Game.exe', '{Aob}'", aa.Script);
         Assert.Contains("-0x10", aa.Script);
         Assert.Null(rig.Vm.ErrorMessage);
         Assert.Contains("gobjects_addr", rig.Vm.SymbolStatusText);

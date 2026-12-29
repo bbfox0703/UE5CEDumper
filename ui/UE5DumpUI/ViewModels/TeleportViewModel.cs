@@ -2340,14 +2340,21 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             // Do not push the SAME symbol twice. Both symbols this record registers are global,
             // so a second record shares them — and while its DISABLE is safe (it checks
             // ownership before freeing), a duplicate pair of records is still confusing and there
-            // is no reason to create one. A repeat click falls through to the clipboard instead of
+            // is no reason to create one. The plugin looks in the table when it can; for one that cannot,
+            // the session's own memory answers, and a repeat click falls through to the clipboard instead of
             // being refused, because the legitimate reason to click again is "I deleted the record
             // and want it back", and pasting satisfies that without a second AOBMaker push.
-            bool alreadyPushed = _pushedQuerySymbols.Contains(sym);
-            bool available = !alreadyPushed
-                             && _aobMaker != null && await _aobMaker.CheckAvailabilityAsync();
-            if (available && await _aobMaker!.CreateAAScriptAsync(
-                    desc, script, autoActivate: false, group: CeGroupDll))
+            bool available = _aobMaker != null && await _aobMaker.CheckAvailabilityAsync();
+            var add = available ? await CeAddOnce.StartAsync(_aobMaker!) : null;
+            bool alreadyPushed = add?.CanSkip != true && _pushedQuerySymbols.Contains(sym);
+            var pushed = add != null && !alreadyPushed ? await add.AddAsync(desc, script, CeGroupDll) : null;
+            if (pushed?.Skipped == true)
+            {
+                StatusText = CeAddOnce.OneText(desc);
+                _log.Info($"Teleport query-ptr: '{desc}' is already in CE's table, nothing added");
+                return;
+            }
+            if (pushed?.Created == true)
             {
                 _pushedQuerySymbols.Add(sym);
                 StatusText = $"Added '{desc}' to Cheat Engine via AOBMaker — enable it in-game to " +
@@ -2372,8 +2379,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 : $"AOBMaker not connected — copied '{desc}' as CE memory-record XML to the clipboard. ")
                 + $"Paste into Cheat Engine's address list (right-click → Paste), then enable it to register '{sym}'.";
             // [QUERYPTR-LOG-ABSENT-LABEL] Name the branch, the same three the status line tells apart. The
-            // already-pushed branch never asks AOBMaker, so `available` is false there too, and reading it alone
-            // would log "absent" with AOBMaker connected -- sending a log reader after a disconnect that did not happen.
+            // already-pushed branch comes first: AOBMaker was not asked for the record there, so neither "refused" nor
+            // "absent" is what happened.
             string branch = alreadyPushed ? "already pushed this session"
                           : available ? "AOBMaker refused"
                           : "AOBMaker absent";
@@ -2400,8 +2407,16 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         {
             ClearError();
             bool available = _aobMaker != null && await _aobMaker.CheckAvailabilityAsync();
-            if (available && await _aobMaker!.CreateAAScriptAsync(
-                    desc, script, autoActivate: false, group: CeGroupDll))
+            var pushed = available
+                ? await (await CeAddOnce.StartAsync(_aobMaker!)).AddAsync(desc, script, CeGroupDll)
+                : null;
+            if (pushed?.Skipped == true)
+            {
+                StatusText = CeAddOnce.OneText(desc);
+                _log.Info($"Teleport toggle-script: '{desc}' is already in CE's table, nothing added");
+                return;
+            }
+            if (pushed?.Created == true)
             {
                 StatusText = $"Added '{desc}' to Cheat Engine via AOBMaker — enable it in-game " +
                              "(tick = ON, untick = OFF).";
@@ -3419,13 +3434,14 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         {
             ClearError();
             const string desc = "See-through occluders (toggle)";
-            bool ok = await _aobMaker.CreateAAScriptAsync(
-                desc, UE5DumpUI.Services.SeeThroughScriptGenerator.Generate(),
-                autoActivate: false, group: CeGroupDll);
-            StatusText = ok
+            var pushed = await (await CeAddOnce.StartAsync(_aobMaker)).AddAsync(
+                desc, UE5DumpUI.Services.SeeThroughScriptGenerator.Generate(), CeGroupDll);
+            StatusText = pushed.Skipped
+                ? CeAddOnce.OneText(desc)
+                : pushed.Created
                 ? $"Added '{desc}' to Cheat Engine via AOBMaker — enable it in-game (tick = ON, untick = OFF)."
                 : $"AOBMaker refused '{desc}'.";
-            _log.Info($"Teleport See-through toggle-script -> CE via AOBMaker (ok={ok})");
+            _log.Info($"Teleport See-through toggle-script -> CE via AOBMaker (ok={pushed.Created}, was there={pushed.Skipped})");
         }
         catch (Exception ex) { SetError(ex); _log.Error("Teleport push See-through script failed", ex); }
     }
@@ -4286,9 +4302,10 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     // CoordResults, so the editor fields are not rewritten from the stored entry.
     private bool _suppressCoordEditorSync;
 
-    /// <summary>Global-pointer symbols already pushed to CE via AOBMaker this session. Both
+    /// <summary>Global-pointer symbols already pushed to CE via AOBMaker this session, for a plugin
+    /// that cannot look in the table itself (<see cref="CeAddOnce.CanSkip"/>). Both
     /// symbols such a record registers are GLOBAL, so a second record for the same symbol shares
-    /// them; one push per symbol per session is enough, and a repeat click gets the clipboard
+    /// them; one push per symbol per session is enough there, and a repeat click gets the clipboard
     /// fallback instead. Cleared on disconnect — a new game is a new table.</summary>
     private readonly HashSet<string> _pushedQuerySymbols = new(StringComparer.Ordinal);
 
@@ -5267,7 +5284,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             }
 
             bool available = _aobMaker != null && await _aobMaker.CheckAvailabilityAsync();
-            if (available) await PushGameThreadReminderAsync();   // one per button press
+            if (available) await PushGameThreadReminderAsync(await CeAddOnce.StartAsync(_aobMaker!));
+            // A plain create: the entries change under one record name, so an earlier picker must not stand in for this one.
             if (available && await _aobMaker!.CreateAAScriptAsync(
                     CoordLibraryScriptGenerator.RecordDescription, script,
                     autoActivate: false, group: CeGroupDll))
@@ -5921,23 +5939,19 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     /// <summary>
     /// Push the game-thread reminder row. Called once per button press, unconditionally.
     ///
-    /// <para>No de-duplication, deliberately. Whether CE's table already holds one cannot be
-    /// known from here: we cannot read CE's table, the plugin drops the pipe after every
-    /// request so a fresh connection means nothing, and the UI outlives CE. Two attempts at
-    /// inferring it both misfired -- one silently stopped emitting the row after the first
-    /// push of the session, the other put a copy in front of EVERY record. A duplicate row
+    /// <para>Only the plugin may decide that the row is there already. It cannot be inferred from here: the plugin
+    /// drops the pipe after every request so a fresh connection means nothing, and the UI outlives CE. With a plugin
+    /// that cannot look, a press adds another: a duplicate row
     /// is one click to delete; a missing safety note is not something the user can notice.</para>
     /// </summary>
-    private async Task PushGameThreadReminderAsync()
+    private async Task PushGameThreadReminderAsync(CeAddOnce add)
     {
-        if (_aobMaker == null) return;
         try
         {
-            await _aobMaker.CreateAAScriptAsync(
+            await add.AddAsync(
                 Services.CeInjectScriptGenerator.ReminderDescription,
                 Services.CeInjectScriptGenerator.GenerateReminder(),
-                autoActivate: false,
-                group: Services.CeInjectScriptGenerator.RecordGroup);
+                Services.CeInjectScriptGenerator.RecordGroup);
         }
         catch (Exception ex)
         {
@@ -5953,14 +5967,21 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         {
             ClearError();
             bool available = _aobMaker != null && await _aobMaker.CheckAvailabilityAsync();
-            if (available) await PushGameThreadReminderAsync();   // one per button press
             if (!available)
             {
                 // [W1-PIPEBUSY-STATUS] busy ≠ "open Cheat Engine" — the remedy comes from the bridge.
                 StatusText = AobMakerUnavailable.Text(_aobMaker) + ", or use 'Save .CT' instead.";
                 return;
             }
-            int ok = 0;
+            var add = await CeAddOnce.StartAsync(_aobMaker!);
+            await PushGameThreadReminderAsync(add);
+            int ok = 0, there = 0;
+            async Task AddAsync(string desc, string script)
+            {
+                var pushed = await add.AddAsync(desc, script, CeGroupDll);
+                if (pushed.Skipped) there++;
+                else if (pushed.Created) ok++;
+            }
             // 17 momentary auto-unticking records: Save 1-3, Recall 1-3, Recall
             // last, BugIt, BugItGo, Cursor, Get POV, Get coords, TP facing dir,
             // TP to coords, Cursor ON, Cursor OFF, Clear all. The directional/
@@ -5992,44 +6013,43 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                     RelativeDistance, RelativeHorizontal,
                     CoordX, CoordY, CoordZ, CoordSetRotation,
                     CoordPitch, CoordYaw, CoordRoll);
-                if (await _aobMaker!.CreateAAScriptAsync(s.Desc, script, autoActivate: false, group: CeGroupDll))
-                    ok++;
+                await AddAsync(TeleportScriptGenerator.PushedRecordName(
+                    s.Act, s.Desc, ZOffset, TraceChannel, FallbackToCenter,
+                    RelativeDistance, RelativeHorizontal,
+                    CoordX, CoordY, CoordZ, CoordSetRotation,
+                    CoordPitch, CoordYaw, CoordRoll), script);
             }
             // Movement-tuning toggles (Laufen) baked at the current slider % —
             // stateful records (tick = apply %, untick = OFF). 100% = OFF.
+            // Here and below a name keeps every digit its script keeps: the name is what tells two records apart.
             var moveSpecs = new (string Desc, MovementScriptGenerator.Knob Knob, double Percent)[]
             {
-                ($"Movement: Move Speed ({MoveSpeedMultiplier * 100:0}%)",
+                ($"Movement: Move Speed ({TeleportScriptGenerator.Num(MoveSpeedMultiplier * 100)}%)",
                     MovementScriptGenerator.Knob.WalkSpeed, MoveSpeedMultiplier * 100),
-                ($"Movement: Gravity ({GravityMultiplier * 100:0}%)",
+                ($"Movement: Gravity ({TeleportScriptGenerator.Num(GravityMultiplier * 100)}%)",
                     MovementScriptGenerator.Knob.Gravity, GravityMultiplier * 100),
-                ($"Movement: Super Jump ({SuperJumpHeightMultiplier * 100:0}% height)",
+                ($"Movement: Super Jump ({TeleportScriptGenerator.Num(SuperJumpHeightMultiplier * 100)}% height)",
                     MovementScriptGenerator.Knob.Jump, SuperJumpHeightMultiplier * 100),
             };
             foreach (var s in moveSpecs)
             {
-                string script = MovementScriptGenerator.Generate(s.Knob, s.Percent);
-                if (await _aobMaker!.CreateAAScriptAsync(s.Desc, script, autoActivate: false, group: CeGroupDll))
-                    ok++;
+                await AddAsync(s.Desc, MovementScriptGenerator.Generate(s.Knob, s.Percent));
             }
             // Gravity Direction vector (UE5.3+) baked at the current sliders.
             string gdDesc = string.Format(CultureInfo.InvariantCulture,
-                "Movement: Gravity Direction ({0:0.0#}, {1:0.0#}, {2:0.0#})", GravDirX, GravDirY, GravDirZ);
+                "Movement: Gravity Direction ({0:0.0###}, {1:0.0###}, {2:0.0###})", GravDirX, GravDirY, GravDirZ);
             string gdScript = MovementScriptGenerator.GenerateGravityDirection(GravDirX, GravDirY, GravDirZ);
-            if (await _aobMaker!.CreateAAScriptAsync(gdDesc, gdScript, autoActivate: false, group: CeGroupDll))
-                ok++;
+            await AddAsync(gdDesc, gdScript);
             // Time dilation (Hemmung) — one record per lever baked at the current
             // slider value; stateful (tick = hold value, untick = RESET to natural).
             var timeSpecs = new (string Desc, TimeDilationScriptGenerator.Target Target, double Value)[]
             {
-                ($"Time: World ({WorldTimeDilation:0.0##}x)",  TimeDilationScriptGenerator.Target.Global, WorldTimeDilation),
-                ($"Time: Player ({PawnTimeDilation:0.0##}x)", TimeDilationScriptGenerator.Target.Pawn, PawnTimeDilation),
+                ($"Time: World ({TeleportScriptGenerator.Num(WorldTimeDilation)}x)",  TimeDilationScriptGenerator.Target.Global, WorldTimeDilation),
+                ($"Time: Player ({TeleportScriptGenerator.Num(PawnTimeDilation)}x)", TimeDilationScriptGenerator.Target.Pawn, PawnTimeDilation),
             };
             foreach (var s in timeSpecs)
             {
-                string script = TimeDilationScriptGenerator.Generate(s.Target, s.Value);
-                if (await _aobMaker!.CreateAAScriptAsync(s.Desc, script, autoActivate: false, group: CeGroupDll))
-                    ok++;
+                await AddAsync(s.Desc, TimeDilationScriptGenerator.Generate(s.Target, s.Value));
             }
             // Fly (Dunste) — one row per key preset (WASD often collides with the game's
             // own movement) + a Noclip toggle. DLL-driven; stateful on/off. Only while
@@ -6046,15 +6066,17 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             }
             foreach (var s in flySpecs)
             {
-                if (await _aobMaker!.CreateAAScriptAsync(s.Desc, s.Script, autoActivate: false, group: CeGroupDll))
-                    ok++;
+                await AddAsync(s.Desc, s.Script);
             }
             int total = specs.Length + moveSpecs.Length + 1 + timeSpecs.Length + flySpecs.Count;
             string groups = flySpecs.Count > 0 ? "Teleport + Movement + Time + Fly" : "Teleport + Movement + Time";
             string toggles = flySpecs.Count > 0 ? "movement/time/fly" : "movement/time";
-            StatusText = $"Added {ok}/{total} {groups} records to CE " +
-                         $"(teleport = momentary; {toggles} = on/off toggle; bind CE hotkeys as you like).";
-            _log.Info($"{groups} actions -> CE via AOBMaker ({ok}/{total})");
+            StatusText = there == total
+                ? CeAddOnce.AllText(total)
+                : $"Added {ok}/{total} {groups} records to CE " +
+                         $"(teleport = momentary; {toggles} = on/off toggle; bind CE hotkeys as you like)." +
+                         (there > 0 ? " " + CeAddOnce.SomeText(there) : "");
+            _log.Info($"{groups} actions -> CE via AOBMaker ({ok}/{total}, {there} already there)");
         }
         catch (Exception ex)
         {

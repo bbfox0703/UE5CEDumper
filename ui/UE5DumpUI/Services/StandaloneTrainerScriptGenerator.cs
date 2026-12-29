@@ -100,9 +100,8 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "}");
         Line(sb);
 
-        // Self-contained AOB scanner (pure CE, no DLL) — a copy of the GWorld-walk
-        // export's (CeXmlExportService) so behaviour matches.
-        AppendAobScanHelper(sb);
+        foreach (var line in CeLuaHygiene.ModuleScanLua) Line(sb, line);
+        Line(sb);
 
         Line(sb, "UE5T_ready = false");
         Line(sb, "if UE5T.aob == '' or #UE5T.toPawn == 0 then");
@@ -119,7 +118,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, CeLuaHygiene.DeferredUntickLua("  "));
         Line(sb, "  return");
         Line(sb, "end");
-        Line(sb, "local hit = AOBScanModuleUE(mod, UE5T.aob)");
+        Line(sb, "local hit = ue5_scan_module(mod, UE5T.aob)");
         Line(sb, "if not hit then");
         Line(sb, "  showMessage('[UE5 Trainer] GWorld AOB scan FAILED in '..tostring(ansiToUTF8(mod) or mod)..'. Baked for one game+version; aborting (no fallback).')");
         Line(sb, CeLuaHygiene.DeferredUntickLua("  "));
@@ -556,46 +555,6 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, $"  local mr = getAddressList().getMemoryRecordByDescription('{CeLuaHygiene.EscapeLuaString(desc)}')");
         Line(sb, "  if mr then mr.Active = false end");
         Line(sb, "end)");
-    }
-
-    // AOBScanModuleUE — idempotent self-contained AOB scanner (mirrors the GWorld-walk
-    // export's helper so behaviour matches).
-    private static void AppendAobScanHelper(StringBuilder sb)
-    {
-        Line(sb, "if not AOBScanModuleUE then");
-        Line(sb, "  function AOBScanModuleUE(moduleName, signature)");
-        Line(sb, "    local baseAddr = nil");
-        Line(sb, "    local maxAddr = 0");
-        Line(sb, "    local modList");
-        Line(sb, "    synchronize(function() modList = enumModules() end)");
-        Line(sb, "    for _, mod in ipairs(modList) do");
-        // [PATH-CE-MODULE-VIEW] Name is ANSI bytes; a caller may hold CE's UTF-8 name (the symbol handler's).
-        Line(sb, "      if string.lower(mod.Name) == string.lower(moduleName)");
-        Line(sb, "         or string.lower(ansiToUTF8(mod.Name) or '') == string.lower(moduleName) then");
-        Line(sb, "        baseAddr = mod.Address");
-        Line(sb, "        maxAddr = baseAddr + mod.Size");
-        Line(sb, "        break");
-        Line(sb, "      end");
-        Line(sb, "    end");
-        Line(sb, "    if not baseAddr then return nil end");
-        Line(sb, "    local ms = createMemScan()");
-        Line(sb, "    synchronize(function()");
-        Line(sb, "      ms.firstScan(soExactValue, vtByteArray, nil, signature,");
-        Line(sb, "        nil, baseAddr, maxAddr, '+X-C-W', fsmNotAligned, '1', true, true, false, false)");
-        Line(sb, "    end)");
-        Line(sb, "    ms.waitTillDone()");
-        Line(sb, "    local results = createFoundList(ms)");
-        Line(sb, "    results.initialize()");
-        Line(sb, "    local addr");
-        Line(sb, "    synchronize(function()");
-        Line(sb, "      if results.getCount() ~= 0 then addr = results[0] end");
-        Line(sb, "    end)");
-        Line(sb, "    results.destroy()");
-        Line(sb, "    ms.destroy()");
-        Line(sb, "    return addr");
-        Line(sb, "  end");
-        Line(sb, "end");
-        Line(sb);
     }
 
     private static string LuaModule(string? module) =>

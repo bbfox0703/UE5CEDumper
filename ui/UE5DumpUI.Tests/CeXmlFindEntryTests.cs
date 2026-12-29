@@ -251,7 +251,7 @@ public class CeXmlFindEntryTests
             AssertFindFirstIn(Entry(XDocument.Parse(xml), "Stock"));
 
         var extracted = CeXmlExportService.ExtractAssemblerScript(aob);
-        Assert.Contains("aobscanmodule", extracted, System.StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ue5_scan_module", extracted, System.StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("inputQuery", extracted, System.StringComparison.Ordinal);
     }
 

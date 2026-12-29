@@ -57,7 +57,7 @@ block never executes. Adopting CCODE is therefore not a block swap — it is *"i
 injection into CE-emitted artifacts for the first time"*, and next to that decision the
 CCODE-vs-LUACODE question is a rounding error.
 
-> **A note on false positives.** `registerSymbol` / `allocateMemory` / `deAlloc` / `AOBScanModuleUE`
+> **A note on false positives.** `registerSymbol` / `allocateMemory` / `deAlloc` / `ue5_scan_module`
 > do appear in our generators. Those are **CE-side Lua API calls**, not AA directives — they run in
 > CE's process and allocate in CE or publish a symbol. They look like injection in a grep and are
 > not. This is the specific misreading to guard against when re-auditing this question.

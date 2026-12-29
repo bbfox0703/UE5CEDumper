@@ -61,6 +61,8 @@ Docs-only and tools-only changes skip this step and are logged as "(no build cha
 ## 4. Commit and push
 
 - One row or one item per commit; a fix that has a test goes red commit, then green commit.
+- If the commit finds, closes or re-scopes an open item, its line in `docs/open-items.md` changes in the same commit
+  (`docs/working-lessons.md` §7.3, item 7).
 - End the message with the `Co-Authored-By:` line this session was given. Never `--no-verify`.
 - `git push origin dev`, then re-run the `rev-list` line from step 1 and report `0 0`.
 

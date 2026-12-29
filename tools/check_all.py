@@ -82,6 +82,12 @@ GATES = [
      "a roadmap 'In-game verification pending' caveat is untagged or untracked in "
      "the verification register", False),
 
+    ("check_open_index",
+     ["tools/check_open_index.py"],
+     "docs/open-items.md, the one index of open work, disagrees with docs/todo.md or docs/verification-register.md: an "
+     "open heading or census row with no row in the index, or a row whose item is gone. The output names each line",
+     False),
+
     ("aob_specificity --check",
      ["tools/pe/aob_specificity.py", "--tsv", TSV,
       "--baseline", "tools/pe/aob-specificity-baseline.tsv", "--check"],

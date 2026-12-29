@@ -624,20 +624,17 @@ preconditions and a few refuse to run in the wrong state rather than degrading i
 
 ```bash
 uv run python tools/check_audit_register.py --list          # audit #5 register (manual since 2026-09-03; no longer a gate)
-grep -c '^> | `\[' docs/todo.md                  # OPEN FIXES INDEX rows -- the defect queue (still todo.md)
 awk '/^## Pending live-game verification/,0' docs/verification-register.md \
   | awk '/^## /&&!/^## Pending live-game/{exit}1' | grep '^### ' | grep -c ⬜
 ```
 
-⚠ **The OPEN FIXES INDEX table near the top of `todo.md` sits inside a blockquote** (`> ###`, `> |`),
-so any `grep '^### '` misses it; the second command above counts its rows.
-
 Run the commands above for the counts; numbers written into this file go stale.
 
-⭐ **Every open item, ranked, is one section: `todo.md`'s `[OPEN-CENSUS-2026-10-28]`** (open defects and UX, live
-checks owed, ideas, recorded deferrals), each row naming where the item is recorded. Read it before scanning
-`todo.md`'s `⬜` markers: most of those are history, and re-deriving them took six agents. Keep it current -- a
-commit that opens, fixes or re-scopes an item edits its census row.
+⭐ **Every open item is one line of [`open-items.md`](open-items.md)**: defects, live checks owed, ideas, recorded
+decisions and things to watch, each with the key to grep for its detail. Do not scan `todo.md` or the register for open
+markers. Keep it current: a commit that opens, closes or re-scopes an item edits its row, and
+`tools/check_open_index.py` fails when a heading marked open has none. Its tidy log says when the files were last read
+in full; read them again only when the maintainer asks.
 
 **Current work** is not written here: the current-programme line at the top of [`todo.md`](todo.md)
 names it by tag. Each programme's live-check order and per-row status is in its live plan or build

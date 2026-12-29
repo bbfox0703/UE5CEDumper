@@ -181,6 +181,7 @@ internal static class AobMakerActions
 
     internal const string KeyRecordAsByte = "str.AobMaker.Record.AsByte";
     internal const string KeyRecordAsPointer = "str.AobMaker.Record.AsPointer";
+    internal const string KeyRecordAsNumber = "str.AobMaker.Record.AsNumber";
 
     /// <summary>[AOBM-PLUSCE-FIDELITY] What a +CE push did. <c>Degraded</c> is set when the record went in, but in the
     /// <c>CreateMemoryRecord</c> form because the plugin could not build it as it is (see
@@ -189,8 +190,8 @@ internal static class AobMakerActions
 
     /// <summary>
     /// [AOBM-PLUSCE-FIDELITY] The one +CE push every site shares. A record <c>CreateMemoryRecord</c> cannot express goes
-    /// through the plugin's record tree; only a plugin that cannot build it -- no tree at all, or no bits -- gets the
-    /// <c>CreateMemoryRecord</c> form instead, flagged <c>Degraded</c> so the status can say what arrived.
+    /// through the plugin's record tree; only a plugin that cannot build it -- no tree at all, or not the feature it
+    /// needs -- gets the <c>CreateMemoryRecord</c> form instead, flagged <c>Degraded</c> so the status can say what arrived.
     /// <para>A tree Cheat Engine refused is NOT retried in the old form: the refusal is the answer the user needs, and
     /// a byte record on top of it would read as success.</para>
     /// </summary>
@@ -244,7 +245,8 @@ internal static class AobMakerActions
     internal static string DegradedSuffix(RecordPush push)
     {
         if (!push.Added || !push.Degraded) return "";
-        return " — " + (push.Type.BitStart >= 0 ? AsByteText() : AsPointerText());
+        return " — " + (push.Type.DropDown != null ? AsNumberText()
+                      : push.Type.BitStart >= 0 ? AsByteText() : AsPointerText());
     }
 
     internal static string AsByteText() => AobMakerStatus.Say(KeyRecordAsByte,
@@ -253,11 +255,15 @@ internal static class AobMakerActions
     internal static string AsPointerText() => AobMakerStatus.Say(KeyRecordAsPointer,
         "as its data pointer: this AOBMaker plugin cannot build a string record (update AOBMaker)");
 
+    /// <summary>[AOBM-PLUSCE-DROPDOWN]</summary>
+    internal static string AsNumberText() => AobMakerStatus.Say(KeyRecordAsNumber,
+        "as a plain number: this AOBMaker plugin cannot add an enum's names (needs AOBMaker v20261227 or later)");
+
     /// <summary>
     /// [AOBM-PLUSCE-FIDELITY] The record-tree node for a +CE record that needs one, shaped like the Copy CE XML leaf for
     /// the same field: a string reads through the FString's data pointer (<c>Offsets [0]</c>) at the String Len the
     /// exports use (<paramref name="stringLength"/>, or their default when 0); a bit-field bool is a Binary record at
-    /// its byte.
+    /// its byte; an enum is a number of its own width with a list of its names.
     /// </summary>
     internal static CeRecordNode ToRecordNode(string description, string address,
         CeXmlExportService.CeRecordType type, int stringLength)
@@ -267,6 +273,9 @@ internal static class AobMakerActions
             return new CeRecordNode(description, bare, "String", Offsets: new[] { 0 },
                 StringLength: stringLength > 0 ? stringLength : Constants.DefaultCeStringLength,
                 Unicode: type.String == CeXmlExportService.CeStringKind.Utf16);
+        if (type.DropDown != null)
+            return new CeRecordNode(description, bare, CeXmlExportService.ValueTypeKeyword(type.ValueType),
+                ShowAsHex: type.ShowAsHex, IsSigned: type.IsSigned, DropDown: type.DropDown);
         return new CeRecordNode(description, bare, "Binary", ShowAsHex: type.ShowAsHex, IsSigned: type.IsSigned,
                                 BitStart: type.BitStart, BitLength: type.BitLength);
     }
@@ -275,7 +284,7 @@ internal static class AobMakerActions
 
     /// <summary>[AOBM-PLUSCE-FIDELITY] The batch form of <see cref="DegradedSuffix"/>, or "" when none was.</summary>
     internal static string DegradedCountText(int degraded) => degraded <= 0 ? "" : AobMakerStatus.Say(KeyRecordsDegraded,
-        "{0} of them as a whole byte or a data pointer: this AOBMaker plugin cannot build them as they are (update AOBMaker)",
+        "{0} of them as a whole byte, a data pointer or a plain number: this AOBMaker plugin cannot build them as they are (update AOBMaker)",
         degraded);
 
     internal const string KeyDisasmNoCode = "str.AobMaker.Disasm.NoCode";
@@ -349,6 +358,8 @@ internal static class AobMakerActions
     internal const string KeyGenAobRefused = "str.AobMaker.GenAob.Refused";
     internal const string KeyGenAobNoReply = "str.AobMaker.GenAob.NoReply";
     internal const string KeyGenAobFailed = "str.AobMaker.GenAob.Failed";
+    internal const string KeyGenAobElsewhere = "str.AobMaker.GenAob.Elsewhere";
+    internal const string KeyGenAobWarned = "str.AobMaker.GenAob.Warned";
     internal const string KeyGenAobNotRip = "str.AobMaker.GenAob.NotRipRelative";
     internal const string KeyGenAobNoDirectRip = "str.AobMaker.GenAob.NoDirectRip";
     internal const string KeyGenAobUnreadable = "str.AobMaker.GenAob.Unreadable";
@@ -372,6 +383,44 @@ internal static class AobMakerActions
         _ => AobMakerStatus.Say(KeyGenAobFailed, "AOBMaker.UI could not make a unique AOB for '{0}': {1}",
             symbol, result.ServerMessage ?? "no reason given"),
     };
+
+    /// <summary>How AOBMaker.UI introduces the warning at the end of a successful <c>message</c>; the protocol has no
+    /// field of its own for it.</summary>
+    private const string GenerateAobWarningMark = "Warning:";
+
+    /// <summary>[AOBM-GENAOB-WARNING] The warning a successful GenerateAob came with, or null.</summary>
+    internal static string? GenerateAobWarning(string? message)
+    {
+        int at = message?.IndexOf(GenerateAobWarningMark, StringComparison.Ordinal) ?? -1;
+        if (at < 0) return null;
+        var warning = message![(at + GenerateAobWarningMark.Length)..].Trim();
+        return warning.Length > 0 ? warning : null;
+    }
+
+    internal static string GenerateAobWarnedText(string symbol, string warning)
+        => AobMakerStatus.Say(KeyGenAobWarned,
+            "Not pushed: AOBMaker.UI made an AOB for '{0}' but warns about it. Try again. Its warning: {1}", symbol, warning);
+
+    /// <summary>Whether <paramref name="bytes"/> start with what <paramref name="aob"/> describes. A pattern that is
+    /// empty, longer than the bytes or not plain hex and <c>??</c> matches nothing.</summary>
+    internal static bool AobMatches(string aob, ReadOnlySpan<byte> bytes)
+    {
+        var tokens = aob.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length == 0 || tokens.Length > bytes.Length) return false;
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            if (tokens[i] == "??") continue;
+            if (!byte.TryParse(tokens[i], System.Globalization.NumberStyles.AllowHexSpecifier,
+                               System.Globalization.CultureInfo.InvariantCulture, out var b) || b != bytes[i])
+                return false;
+        }
+        return true;
+    }
+
+    internal static string GenerateAobElsewhereText(string symbol, ulong aobAddr)
+        => AobMakerStatus.Say(KeyGenAobElsewhere,
+            "Not pushed: AOBMaker.UI's AOB for '{0}' does not match the code at 0x{1:X} it was made from, so Cheat Engine would find another place or nothing: the code may have changed during the search. Try again",
+            symbol, aobAddr);
 
     internal static string GenerateAobNotRipText(string symbol, ulong seedAddr)
         => AobMakerStatus.Say(KeyGenAobNotRip,
@@ -513,6 +562,7 @@ internal static class AobMakerActions
 
     internal const string KeyDissectInjecting = "str.AobMaker.Dissect.Injecting";
     internal const string KeyDissectAdded = "str.AobMaker.Dissect.Added";
+    internal const string KeyDissectThere = "str.AobMaker.Dissect.There";
     internal const string KeyDissectFileFailed = "str.AobMaker.Dissect.FileFailed";
     internal const string KeyDissectRecordFailed = "str.AobMaker.Dissect.RecordFailed";
     internal const string KeyDissectUnavailable = "str.AobMaker.Dissect.Unavailable";
@@ -526,6 +576,12 @@ internal static class AobMakerActions
             "Auto Structure Dissect added to the current CE table: tick '{0}' to turn it on. While ticked it stands " +
             "in for CE's own Unreal Engine → Use when dissecting structures, and puts it back when unticked",
             DissectScriptGenerator.RecordDescription);
+
+    /// <summary>[AOBM-DEDUP-TABLE] The record was there; the file it runs was replaced by this build's.</summary>
+    internal static string DissectThereText()
+        => AobMakerStatus.Say(KeyDissectThere,
+            "'{0}' is already in the Cheat Engine table: {1} was updated and no second record was added",
+            DissectScriptGenerator.RecordDescription, DissectLuaResource.DefaultFileName);
 
     /// <param name="pluginError">The plugin's own reason, or null when the failure was a connect or timeout here.</param>
     internal static string DissectFileFailedText(string? pluginError)

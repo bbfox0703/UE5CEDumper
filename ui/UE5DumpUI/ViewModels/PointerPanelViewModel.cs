@@ -1357,7 +1357,9 @@ public partial class PointerPanelViewModel : ViewModelBase
     /// make a unique AOB around the instruction our scan hit resolved through, then have the CE plugin register it the
     /// same way the GWorld button does.
     /// <para>Nothing is pushed unless the replay lands where the DLL resolved the pointer: a signature that
-    /// dereferences or adjusts after the RIP target would otherwise register a plausible, wrong address.</para>
+    /// dereferences or adjusts after the RIP target would otherwise register a plausible, wrong address. And nothing is
+    /// pushed when AOBMaker.UI warns about the AOB, or when the AOB does not match the code it was made from: the replay
+    /// reads that code, CE's script goes wherever the AOB matches. [AOBM-GENAOB-WARNING]</para>
     /// </summary>
     internal async Task RegisterSymbolViaGenerateAobAsync(string label, string symbolName, string scanAddr,
                                                           string resolvedAddr, int adjustment = 0)
@@ -1401,14 +1403,36 @@ public partial class PointerPanelViewModel : ViewModelBase
             FailSymbol(AobMakerActions.GenerateAobFailureText(result, symbolName));
             return;
         }
+        // A warning means the code moved under the search, so where the one match is cannot be told from here.
+        if (AobMakerActions.GenerateAobWarning(result.ServerMessage) is { } warning)
+        {
+            _log?.Warn(Constants.LogCatInit, $"[AOBM-GENAOB-WARNING] {symbolName}: {warning}; not pushed");
+            FailSymbol(AobMakerActions.GenerateAobWarnedText(symbolName, warning));
+            return;
+        }
         if (aob.Pos is not int pos || aob.AobLen is not int len)
         {
             FailSymbol(AobMakerActions.GenerateAobNotRipText(symbolName, seed.InstructionAddr));
             return;
         }
 
+        var aobAddr = unchecked(seed.InstructionAddr - (ulong)(long)aob.InjectionOffset);
+        var code = await TryReadAsync(aobAddr, aob.Aob.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length);
+        if (code == null)
+        {
+            FailSymbol(AobMakerActions.GenerateAobUnreadableText(symbolName, aobAddr));
+            return;
+        }
+        if (!AobMakerActions.AobMatches(aob.Aob, code))
+        {
+            _log?.Warn(Constants.LogCatInit,
+                $"[AOBM-GENAOB-WARNING] {symbolName}: AOB {aob.Aob} is not at 0x{aobAddr:X}, which holds {Convert.ToHexString(code)}; not pushed");
+            FailSymbol(AobMakerActions.GenerateAobElsewhereText(symbolName, aobAddr));
+            return;
+        }
+
         // Re-derive the target from what AOBMaker.UI decoded, not from our own guess at the instruction start.
-        var dispAddr = seed.InstructionAddr - (ulong)aob.InjectionOffset + (ulong)pos;
+        var dispAddr = unchecked(aobAddr + (ulong)pos);
         var dispBytes = await TryReadAsync(dispAddr, 4);
         if (dispBytes == null)
         {

@@ -267,6 +267,16 @@ check rather than silently disabling it.
 uv run python tools/check_live_verification.py
 ```
 
+## `check_open_index.py` — the open-work index (runs in CI)
+
+`docs/open-items.md` lists every open item in one line; the detail stays in `docs/todo.md` and
+`docs/verification-register.md`. The gate fails when a heading marked open, or an open row of the census, has no row in
+the index, and when a row of the index names something its file no longer holds. It reads markers and tags, not prose.
+
+```bash
+uv run python tools/check_open_index.py
+```
+
 ## Behaviour probes (manual — not CI gates)
 
 Neither of these is wired into `build.ps1` or CI, and that is deliberate: each needs something CI does

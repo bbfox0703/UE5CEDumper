@@ -141,8 +141,12 @@ elementAddr = sparseIndex * stride
 ### DropDownList (Enum Support)
 
 - **First occurrence** of a UEnum: parent emits `<DropDownList DisplayValueAsItem="1">` with `value:name` pairs
-- **Subsequent occurrences**: parent emits `<DropDownListLink>` referencing the first description
-- Tracked by `enumAddr` to avoid duplicates
+- **Subsequent occurrences**: parent emits `<DropDownListLink>` referencing the first description, when their record is of
+  the same width; another width gets a list of its own
+- **Values** are the text the record shows, because that text is what CE compares: unsigned, of the record's width, so `-1`
+  is `255` in a Byte and `4294967295` in 4 Bytes. A value past the width (an automatic `_MAX` of 256 in a Byte) is left
+  out `[CEXML-ENUM-VALUE-WIDTH]`
+- Tracked by `enumAddr` and width to avoid duplicates
 
 ### CollapsePointerNodes Option
 

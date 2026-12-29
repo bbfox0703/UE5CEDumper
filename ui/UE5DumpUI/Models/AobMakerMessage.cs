@@ -133,9 +133,22 @@ public class AobMakerMessage
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? SymbolRegistered { get; set; }
 
+    // --- one copy of a record [AOBM-DEDUP-TABLE] ---
+    // Sent only to a plugin whose GetCapabilities reply lists the feature: an older one ignores the field and makes the
+    // copy. "skipped" comes back only when a record was there, so absent reads as "made".
+
+    [JsonPropertyName("ifExists")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IfExists { get; set; }
+
+    [JsonPropertyName("skipped")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Skipped { get; set; }
+
     // --- CreateRecordTreeBegin / Chunk / End [AOBM-PLUSCE-FIDELITY] ---
     // The batch outlives the connection: Begin's reply names it, and Chunk and End quote it back. Begin's reply also
-    // lists the plugin's features; a plugin from before build 155 lists none, which reads as an empty list.
+    // lists the plugin's features; a plugin from before build 155 lists none, which reads as an empty list. A
+    // GetCapabilities reply uses the same field for its own, longer list.
 
     [JsonPropertyName("totalNodes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -214,6 +227,16 @@ public class AobMakerRecordNode
     [JsonPropertyName("bitLength")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BitLength { get; set; }
+
+    /// <summary>[AOBM-PLUSCE-DROPDOWN] The record's drop-down list, one <c>value:text</c> a line.</summary>
+    [JsonPropertyName("dropDown")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DropDown { get; set; }
+
+    /// <summary>The value column shows the list's text beside the value, as the exports' lists do.</summary>
+    [JsonPropertyName("dropDownDisplayAsItem")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DropDownDisplayAsItem { get; set; }
 
     /// <summary>A copy of every field, so a property added later is never left behind.</summary>
     internal AobMakerRecordNode ShallowCopy() => (AobMakerRecordNode)MemberwiseClone();

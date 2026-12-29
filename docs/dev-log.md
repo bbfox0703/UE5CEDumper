@@ -29,6 +29,98 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3832) — Library updates: Avalonia 12.2.2 and Serilog.Sinks.File 8.0.0
+
+- **Avalonia 12.2.1 to 12.2.2**, a bug-fix release: smoother redraw on several displays and while a window is resized, and
+  a text box no longer loses its undo history when its bound value echoes back late.
+- **Serilog.Sinks.File 7.0.0 to 8.0.0**: a fatal error reaches the log file at once.
+- SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3 stay, because they are what Avalonia 12.2.2 was built against.
+  Microsoft.Data.Sqlite stays on 10.0 with .NET 10. No package has a known vulnerability.
+- Checked: 9,062 and 74 C# tests pass, every C++ self-test passes. `UE5DumpUI.exe` is 67,242,496 bytes, AOT-trimmed.
+
+## 2026-12-29 (no build change) — One page lists everything still open `[OPEN-INDEX-2026-12-29]`
+
+- **[open-items.md](open-items.md) is the one list of open work**: a line per defect, live check, idea, recorded decision
+  and thing to wait for, 305 in all, each with the key to grep for its detail. It carries a log of when the files were
+  last read in full, so nobody reads them again to answer what is left.
+- **A new gate keeps it true** (`tools/check_open_index.py`, in `check_all.py` and CI): a heading or a census row marked
+  open without a line fails, and so does a line whose item is gone.
+- **58 headings said open about finished work** and now say closed, each with the tag that closed it. The register's
+  open batches went from 14 to 9.
+- **4,175 closed lines moved to `docs/archive/`**, byte-identical: `todo.md` 1.46 MB to 0.97 MB, the register 1.06 MB to
+  1.00 MB. `todo.md`'s old opening passages are retired with them.
+
+## 2026-12-27 (build 3831) — Enum lists in Copy CE XML name negative values too `[CEXML-ENUM-VALUE-WIDTH]`
+
+- **A negative enum value shows its name in Cheat Engine**, such as `255 : None` for a one-byte `-1`. In tables from Copy
+  CE XML and Copy CE Field it was a bare number, because the list said `-1` and Cheat Engine shows 255.
+- **A value the field cannot hold is no longer offered.** Picking one, such as the automatic `_MAX` of 256 in a one-byte
+  field, wrote another value.
+- **The same enum at two sizes gets a list for each.** They shared one before.
+- Tables you already saved keep their old lists; copy them again to get the new ones.
+- Checked: 10 new tests failed before the change. Cheat Engine 7.7 loaded an exported table and showed the right name at
+  1, 2, 4 and 8 bytes and in an array; picking an entry wrote the right value.
+- `dist\UE5DumpUI.exe` 67,184,128 bytes (64.1 MB, AOT) `8ca98982cb3c`; `UE5Dumper.dll` `b69f4fdfa541`.
+
+## 2026-12-27 (build 3830) — SYM no longer trusts an AOB that AOBMaker.UI warns about `[AOBM-GENAOB-WARNING]`
+
+- **SYM on GObjects and GNames could register a wrong address and say it worked.** It happened when the game's code
+  changed while AOBMaker.UI searched, so that its AOB matched another place. AOBMaker.UI warned about it, and this app did
+  not show the warning.
+- **Now nothing is added in that case**, and the panel says why, in AOBMaker.UI's own words when it gave a warning. Pressing
+  SYM again makes a new AOB. An AOB that no longer matches the code it was made from is refused too, also with an AOBMaker
+  that gives no warning.
+- Checked: the new tests failed before the change. On DumperTest 5.4 Shipping with the real AOBMaker.UI, both symbols are
+  still made and accepted.
+- `dist\UE5DumpUI.exe` 67,170,816 bytes (64.1 MB, AOT) `0fe434e19569`; `UE5Dumper.dll` `e0790b4b5e04`.
+
+## 2026-12-27 (build 3829) — +CE on an enum shows the names of its values `[AOBM-PLUSCE-DROPDOWN]`
+
+- **An enum added to Cheat Engine with +CE shows its name**, such as `2 : EDumperTestGrade::Elite`, and offers the other
+  names when you change it; before, it was a bare number. In Live Walker (one field, or several with "+CE Field (flat)"),
+  in Instance Finder, and for one element of an enum array. Any number can still be typed.
+- **Needs the AOBMaker plugin v20261227 or later.** With an older one you get the number as before, and the status line says
+  why. An enum with more names than the DropDown Limit setting is a number too, as in Copy CE XML.
+- **Still numbers:** the rows of Value Search, Snapshot and SPC, and the enum values of a map or a set. Their rows do not
+  hold the names.
+- **An enum array that was empty when its object was opened has its names after a refresh.**
+- Checked: 22 tests against a stand-in plugin, 20 of them failing before. On DumperTest 5.4 Shipping with Cheat Engine 7.7
+  and plugin build 201, all 11 enum fields of an actor show the name Live Walker shows; a new value written from Cheat
+  Engine reached the game, and a negative value finds its name.
+- `dist\UE5DumpUI.exe` 67,164,160 bytes (64.1 MB, AOT) `aa31ef50aa0a`; `UE5Dumper.dll` `011539a2f277`.
+
+## 2026-12-27 (build 3828) — A second press no longer fills the Cheat Engine table with copies `[AOBM-DEDUP-TABLE]`
+
+- **Adding records to Cheat Engine leaves the ones already there alone** and says how many it found: "Add action records to
+  CE" on the Teleport tab, God Mode, Keep Foreground, See-through, the two global pointers and Auto Structure Dissect. It
+  looks in the table itself, so it also works after a restart of this app, and a record you deleted comes back.
+- **Needs the AOBMaker plugin v20261227 or later.** With an older one everything works as before, copies included.
+- **Three Teleport records now show their values in their names**: "To cursor", "TP facing direction" and "TP to
+  coordinates", such as `Teleport: TP to coordinates (12.5, 0, 0)`. Change the values and press again to get a second record
+  beside the first. Movement, gravity and time records show their exact value for the same reason.
+- **Some are added every time, on purpose**: the coordinate pickers, the standalone trainer and the inject bootstrap. What is
+  inside them changes while the name stays, so keeping the old one would be wrong.
+- Checked: 33 tests against a stand-in plugin, 31 of them failing before. In Cheat Engine 7.7 with plugin build 201, the 27
+  action records pressed three times stay 27 and no record is there twice.
+- `dist\UE5DumpUI.exe` 67,153,408 bytes (64.0 MB, AOT) `726a6347884a`; `UE5Dumper.dll` `bc550adacb8f`.
+
+## 2026-12-27 (build 3827) — The scripts that look for GWorld work on Cheat Engine 7.5 `[CE75-MODULE-SIZE]`
+
+- **On Cheat Engine 7.5, three generated scripts stopped with an error** (`attempt to perform arithmetic on a nil value
+  (field 'Size')`): Copy CE XML and Copy CE AA Script when they find GWorld by its AOB, and the Setup record of the
+  Standalone Trainer. 7.5 does not give the size of a module where 7.6 and later do. They now ask for it another way, and
+  when Cheat Engine does not know it at all they say so and stay unticked. Scripts made before this build keep the error:
+  make them again. On 7.6 and later nothing changes.
+- **A table opened earlier can no longer replace the scan these scripts use.** It was a global function, and the first
+  definition in the session won; now each script has its own.
+- Checked: each script's whole enable part on Cheat Engine's own Lua, twelve failing tests before the fix. In Cheat
+  Engine 7.7 on DumperTest Shipping, the same address with the size there and with it hidden, as 7.5 shows it. Not run on
+  a real 7.5: there is none here.
+- Docs: what AOBMaker `v20261227` ships for our requests ([aobmaker-requests.md](aobmaker-requests.md)). Its record IDs
+  with "skip if it exists" and its drop-down lists open two of our rows. The ids of its commits were replaced: its history was
+  rewritten in October.
+- `dist\UE5DumpUI.exe` 67,126,272 bytes (64.0 MB, AOT) `1da461119265`; `UE5Dumper.dll` `63cae833f8b8`.
+
 ## 2026-12-24 (no build change) — A C++ test that failed about once in thousands of runs reads the same memory every time
 
 - **What changes:** the test only. `frieren_export_test` failed on GitHub (`DECOY.03`, `DECOY.04`) on a branch that changes

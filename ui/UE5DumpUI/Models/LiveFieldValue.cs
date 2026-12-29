@@ -110,8 +110,8 @@ public sealed class ArrayElementsResult
 /// <c>StructDataAddr</c> among them. [P4-OTHER-INSTANCE] [P4-GUESS-SHIFT]</para>
 ///
 /// <para>⚠ A few members CAN change on the same object with the same layout — the map/set element
-/// lists, the container data addresses with the map/set geometry published beside them, and
-/// <c>PtrClassAddr</c>. They are <c>init</c> to the outside but backed by plain fields that
+/// lists, the container data addresses with the map/set geometry published beside them,
+/// <c>PtrClassAddr</c> and the names of an enum. They are <c>init</c> to the outside but backed by plain fields that
 /// <see cref="CopyLiveValuesFrom"/> refreshes, so a same-object refresh takes them too.
 /// <c>ArrayElements</c> is publicly settable (the array drill persists fetched elements onto it)
 /// and is refreshed there as well. [W1-CONTAINER-STALE] [P4-CONTAINER-BASE] [P4-PTRCLASS]</para>
@@ -291,10 +291,12 @@ public sealed partial class LiveFieldValue : ObservableObject
     public List<ArrayElementValue>? ArrayElements { get; set; }
 
     /// <summary>For ArrayProperty (enum/byte-with-enum): UEnum* address for CE DropDownList sharing.</summary>
-    public string ArrayEnumAddr { get; init; } = "";
+    public string ArrayEnumAddr { get => _arrayEnumAddr; init => _arrayEnumAddr = value; }
+    private string _arrayEnumAddr = "";
 
     /// <summary>For ArrayProperty (enum/byte-with-enum): full UEnum entries for CE DropDownList.</summary>
-    public List<EnumEntryValue>? ArrayEnumEntries { get; init; }
+    public List<EnumEntryValue>? ArrayEnumEntries { get => _arrayEnumEntries; init => _arrayEnumEntries = value; }
+    private List<EnumEntryValue>? _arrayEnumEntries;
 
     /// <summary>For MapProperty: entry count (-1 = not a map).</summary>
     [NotifyPropertyChangedFor(nameof(DisplayValue))]
@@ -446,10 +448,12 @@ public sealed partial class LiveFieldValue : ObservableObject
     public long EnumValue { get; init; }
 
     /// <summary>For non-array EnumProperty/ByteProperty: UEnum* address for CE DropDownList sharing.</summary>
-    public string EnumAddr { get; init; } = "";
+    public string EnumAddr { get => _enumAddr; init => _enumAddr = value; }
+    private string _enumAddr = "";
 
     /// <summary>For non-array EnumProperty/ByteProperty: full UEnum entries for CE DropDownList.</summary>
-    public List<EnumEntryValue>? EnumEntries { get; init; }
+    public List<EnumEntryValue>? EnumEntries { get => _enumEntries; init => _enumEntries = value; }
+    private List<EnumEntryValue>? _enumEntries;
 
     /// <summary>For StrProperty: decoded UTF-8 string value.</summary>
     public string StrValue { get; init; } = "";
@@ -518,6 +522,12 @@ public sealed partial class LiveFieldValue : ObservableObject
         _setStride      = src.SetStride;
         _ptrClassAddr   = src.PtrClassAddr;
         _ptrViaHandle   = src.PtrViaHandle;   // [CEXML-HANDLE-HOP]
+        // [AOBM-PLUSCE-DROPDOWN] An enum belongs to the type, so a walk that names it is right for good, and one that
+        // does not (the DLL sends an array's only with elements in it) says nothing about it.
+        if (src.EnumAddr.Length > 0) _enumAddr = src.EnumAddr;
+        if (src.EnumEntries != null) _enumEntries = src.EnumEntries;
+        if (src.ArrayEnumAddr.Length > 0) _arrayEnumAddr = src.ArrayEnumAddr;
+        if (src.ArrayEnumEntries != null) _arrayEnumEntries = src.ArrayEnumEntries;
 
         HexValue     = src.HexValue;
         TypedValue   = src.TypedValue;

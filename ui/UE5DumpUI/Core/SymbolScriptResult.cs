@@ -12,8 +12,10 @@ namespace UE5DumpUI.Core;
 /// <param name="Message">The plugin's reason: what failed, or why a created record is not active or not usable.</param>
 /// <param name="TimedOut">No reply in time. The record may exist and may be active, so a blind retry can add a
 /// second one (AOBMaker reply §3 rule 8).</param>
+/// <param name="Skipped">[AOBM-DEDUP-TABLE] The record was there before the call, which made nothing and changed nothing.
+/// <see cref="Created"/> is true beside it: the record exists.</param>
 public sealed record SymbolScriptResult(bool Created, bool? Activated, bool? SymbolRegistered, string? Message,
-                                        bool TimedOut = false)
+                                        bool TimedOut = false, bool Skipped = false)
 {
     /// <summary>A plugin client that only reports creation: activation not known.</summary>
     public static SymbolScriptResult FromCreated(bool created) => new(created, null, null, null);
