@@ -4149,7 +4149,9 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
     (`className` edited in the script) or by a `filter` run side by side. Scripts already in a table keep the old key.
     `FreezeScriptGenerator`'s `FREEZE_KEY` is shared by two freeze records on the same field, so
     enabling the second silently stops the first;
-  - TimeDilation's `[DISABLE]` uses SilentReturn, so a busy mailbox leaves the cheat running with the
+  - ✅ **Done 2026-12-29, red then green; in build 3838.** `[DISABLE-OFF-LOST-UNSAID]` In every stateful toggle, not Time
+    Dilation alone: an OFF a running game did not take is printed (never a dialog), and says how to repeat it.
+    TimeDilation's `[DISABLE]` uses SilentReturn, so a busy mailbox leaves the cheat running with the
     record unticked;
   - several generators hand-roll closes or unticks (B15-class exposure against the MUST rule; they
     behave the same today).

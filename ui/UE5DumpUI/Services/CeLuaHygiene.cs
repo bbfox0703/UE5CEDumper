@@ -35,9 +35,11 @@ public enum MailboxTimeout
     /// <summary>Momentary action: set <c>hadError</c> and break, leaving the caller's
     /// deferred untick + close-suppression to run.</summary>
     FlagAndBreak,
-    /// <summary>A <c>[DISABLE]</c> block: <c>dbg</c> the reason and return. There is no
-    /// record to untick (it is already going false) and a dialog over the game on an
-    /// untick is noise — but a DEBUG session still gets to see WHY it gave up.</summary>
+    /// <summary>A <c>[DISABLE]</c> block: never a dialog over the game, and no record to untick
+    /// (it is already going false). An OFF that a running game did not take is
+    /// printed: the row is unticked and the feature may still be on. The rest --
+    /// a game that has exited, a DLL this script cannot talk to -- leaves nothing on that the user
+    /// could turn off, so only a DEBUG session sees it. [DISABLE-OFF-LOST-UNSAID]</summary>
     SilentReturn,
     /// <summary>A helper function that answers its caller by value: emits
     /// <c>return nil, _msg</c>, matching the <c>nil, reason</c> contract
@@ -609,6 +611,9 @@ public static class CeLuaHygiene
         sb.Append(indent).Append("end\n");
     }
 
+    /// <summary>What an untick says when a running game did not take the OFF; goes inside a single-quoted Lua string.</summary>
+    private const string OffLostLua = "this OFF did not go through, so it may still be on: tick the record and untick it again";
+
     /// <summary>
     /// The bail-out half of the contract check, shared so its three failures cannot end
     /// differently by accident.
@@ -670,6 +675,7 @@ public static class CeLuaHygiene
 
         bool announce = onBusy != MailboxTimeout.SilentReturn;
         string say = announce ? "showMessage" : "dbg";
+        string busy = $"the DLL mailbox is busy with another command -- {(announce ? "try again in a moment" : OffLostLua)}";
 
         Line(sb, indent, "if _idleGone then");
         Line(sb, indent, $"  {say}('[{tag}] the mailbox could not be read -- the game process has "
@@ -678,8 +684,7 @@ public static class CeLuaHygiene
         Line(sb, indent, "end");
 
         Line(sb, indent, "if _idleBusy then");
-        Line(sb, indent, $"  {say}('[{tag}] the DLL mailbox is busy with another command -- "
-                         + "try again in a moment')");
+        Line(sb, indent, $"  {(announce ? "showMessage" : "print")}('[{tag}] {busy}')");
         AppendBail(sb, onBusy, indent + "  ");
         Line(sb, indent, "end");
     }
@@ -796,8 +801,10 @@ public static class CeLuaHygiene
                 sb.Append(indent).Append("    error('[").Append(tag).Append("] ' .. _msg)\n");
                 break;
             default:
-                // SilentReturn: no dialog on an untick, but DEBUG still sees the reason.
-                sb.Append(indent).Append("    dbg('[").Append(tag).Append("] ' .. _msg)\n");
+                // SilentReturn: no dialog on an untick. A game that has exited has nothing left on.
+                sb.Append(indent).Append("    if _st == nil then dbg('[").Append(tag).Append("] ' .. _msg)\n");
+                sb.Append(indent).Append("    else print('[").Append(tag).Append("] ").Append(OffLostLua)
+                  .Append(".\\n' .. _msg) end\n");
                 sb.Append(indent).Append("    return\n");
                 break;
         }
