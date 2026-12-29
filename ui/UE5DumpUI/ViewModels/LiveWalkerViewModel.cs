@@ -8460,7 +8460,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // Everything else takes the rebuild below; a jump to the top when the object changes is
         // the honest cost.
         // [DATATABLE-REFRESH-REBUILD] A DataTable's RowMap row is the UI's own and no walk returns it: it stays, last,
-        // with what it shows, until the row read below brings its new values.
+        // with what it shows, until the row read below brings its new values or fails.
         var rowMap = ShownRowMap();
         bool sameRows = IsSameObject(prevAddr, prevClassName, prevClassAddr, baseAddr, result)
                         && HasSameRowLayout(Fields, newFields, Fields.Count - (rowMap == null ? 0 : 1));
@@ -8714,6 +8714,14 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             _log.Error($"Failed to load DataTable rows for {start.DataTableAddr}", ex);
+            // The DLL answers so for a table that has emptied, too. The last reading's rows may be freed by now, and a
+            // kept RowMap row would still open them.
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!RowMapLoadStillCurrent(start)) return;
+                _cachedDataTableRows = null;
+                if (ShownRowMap() != null) Fields.RemoveAt(Fields.Count - 1);
+            });
         }
     }
 

@@ -2100,7 +2100,7 @@ public partial class PointerPanelViewModel : ViewModelBase
                         SelfTestPassed = true;
                         SelfTestResultText = string.Format(
                             CultureInfo.InvariantCulture,
-                            "✓ {0} = {1}  →  PE hook verified",
+                            "✓ {0} = {1}  →  function calls work",
                             cand.DisplayLabel, FormatActual(actual, cand.ReturnType));
                     }
                     else
@@ -2220,7 +2220,7 @@ public partial class PointerPanelViewModel : ViewModelBase
 
         // Decode return value from result_hex (DLL returns full params buffer
         // post-call). result=0 means ProcessEvent dispatch reported success;
-        // we still verify by reading the return slot to catch wrong-hook cases.
+        // we still verify by reading the return slot to catch a wrong vtable slot.
         // A non-zero result means the call never happened — the caller needs that
         // to avoid explaining an untouched buffer as a no-op.
         double actual = DecodeReturnFromHex(res.ResultHex, cand.ReturnOffset, cand.ReturnType);

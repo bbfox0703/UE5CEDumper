@@ -48,12 +48,4 @@ internal sealed class GameThreadStalledLevel
             if (Observe(stalled) is bool level) raise(level);
         }
     }
-
-    /// <summary>Reset to "not stalled" on a (re)connect, so that a game already paused raises on its first
-    /// observation. It raises nothing itself, and neither does a running game after it: whoever shows the level clears
-    /// what it shows when the connection ends.</summary>
-    public void Reset()
-    {
-        lock (_gate) { _level = false; }
-    }
 }

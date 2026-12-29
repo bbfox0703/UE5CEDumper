@@ -2134,7 +2134,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         // to the UI understands why live-camera features time out (and that memory
         // scans still work). Marshalled to the UI thread — raised off a pipe thread.
         // [STALL-BANNER-AFTER-DISCONNECT] One lane can still report a stall after the other's end cleared the banner.
-        // It is not shown: the next connect starts from "not stalled", so a running game would never clear it.
+        // It is not shown: there is no game to be paused.
         _pipeClient.GameThreadStalledChanged += (stalled) =>
             Avalonia.Threading.Dispatcher.UIThread.Post(() => GameThreadStalled = stalled && IsConnected);
     }

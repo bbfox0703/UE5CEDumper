@@ -67,16 +67,16 @@ public class GameThreadStalledLevelTests
     }
 
     [Fact]
-    public void Reset_MakesTheFirstObservationRaiseAgain()
+    public void Forgetting_the_level_says_so_and_the_next_stall_raises_again()
     {
         var level = new GameThreadStalledLevel();
         Assert.Equal((bool?)true, level.Observe(true));
         Assert.Null(level.Observe(true));    // steady ON
 
-        level.Reset();                       // (re)connect
+        Assert.Equal((bool?)false, level.Observe(false));   // what a (re)connect observes
 
-        // Without Reset this would be suppressed as unchanged; after Reset the
-        // first post-connect observation must raise even if the game was already paused.
+        // Without it this would be suppressed as unchanged: the first observation after
+        // a connect must raise even if the game was already paused.
         Assert.Equal((bool?)true, level.Observe(true));
     }
 }
