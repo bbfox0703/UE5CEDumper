@@ -135,6 +135,7 @@ UE5CEDumper/
 │       │   ├── SdkExportService.cs  ← SDK C++ header export
 │       │   ├── SymbolExportService.cs ← x64dbg/Ghidra/IDA symbol export
 │       │   ├── UsmapExportService.cs ← USMAP export
+│       │   ├── ExportFile.cs       ← an export replaces its file only when complete
 │       │   ├── LoggingService.cs   ← Serilog setup (3 loggers: init/pipe/view)
 │       │   ├── WindowsPlatformService.cs ← Registry, env vars (platform abstraction)
 │       │   ├── VdfParser.cs         ← Valve VDF format parser (Steam library detection)

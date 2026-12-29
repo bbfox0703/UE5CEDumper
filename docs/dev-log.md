@@ -29,6 +29,26 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3834) — Eight small UI defects: exports, Snapshot search, Live Funcs, status lines
+
+- **SDK, symbol and USMAP exports no longer spoil the file you had.** The export is written beside it first and takes its
+  name only when complete. A disconnect or a full disk used to leave half a file under that name.
+- **A game that closes during an SDK export, a USMAP export or Dump All ends it.** Every class after that moment counted as
+  unreadable, and the result could be saved nearly empty.
+- **A USMAP export says how many classes it could not read.** They were left out silently.
+- **Snapshot Group Match and SPC find a fractional number in a float field**, such as `513.36`. It never matched, though
+  Value Search found it.
+- **Live Funcs drops its baseline when another game connects**, and says so. Every function would have read as NEW. The same
+  game started again keeps it.
+- **The System tab no longer shows the last game's error** `[POINTERS-DISCONNECT-STALE-ERROR]`, and **Reset counters** keeps
+  its confirmation on screen.
+- **Live Walker says "Showing the first N" once** when the Array Limit slider moves several steps `[LW-REFRESH-STATUS-DUP]`.
+- **A disconnect during Find Func or Props** leaves no "cancelled at N of M" over the emptied list, in all five panels that
+  have such a batch.
+- Checked: each has tests that failed before the change. A second read of the changes found four gaps, fixed the same way.
+  Not tried on a running game. 9,104 and 74 C# tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,253,760 bytes,
+  AOT-trimmed.
+
 ## 2026-12-29 (no build change) — A C++ test that hung now and then starts its two threads in order
 
 - **What changes:** the test only. `proxy_forward_test` ran into its own 60-second limit in the CI run on `main` after the
