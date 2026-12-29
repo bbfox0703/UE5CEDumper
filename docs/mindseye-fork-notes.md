@@ -90,7 +90,7 @@ All three steps run **offline against the exe**, with the game closed. capstone 
 ### 0. Confirm the anchors survived
 
 ```
-uv run python find_anchors.py <exe>
+uv run python tools/pe/find_anchors.py <exe>
 ```
 Looks for `UnrealNames.cpp` / `UObjectArray.cpp` / `UObjectHash.cpp` / `UObjectGlobals.cpp` in
 `.rdata`. If these are gone the fork has started stripping `__FILE__`, and steps 1–2 need a
@@ -98,8 +98,8 @@ different anchor (fall back to [reversing-nonstandard-ue-games.md](reversing-non
 
 ### 1. GObjects layout — from `AllocateObjectPool`
 
-Parse `.pdata` for exact function bounds, xref the `UObjectArray.cpp` string, disassemble the
-containing functions. The init function stores the five fields in order:
+Step 0's list already names, for each file, the functions that refer to it (bounds from `.pdata`). Disassemble the
+ones under `UObjectArray.cpp` with `tools/pe/disasm_function.py`. The init function stores the five fields in order:
 
 ```asm
 lea  rcx, [rip + <"…UObjectArray.cpp">]

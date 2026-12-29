@@ -8235,7 +8235,8 @@ full context + the re-derivation playbook is in [mindseye-fork-notes.md](mindsey
   reads the UI's experimental switch again, so switching it on needs a rescan and no re-inject.
   *Parent: MindsEye GNames, dev-log 2026-07-19 (build 2238).*
 
-- **`find_anchors.py` from the re-derivation playbook is not committed** — Effort: **S** · Risk: low.
+- ✅ **`find_anchors.py` from the re-derivation playbook is not committed** — **done 2026-12-29:** `tools/pe/find_anchors.py`
+  lists the engine files a PE names and the functions that refer to each. As found:
   [mindseye-fork-notes.md](mindseye-fork-notes.md) step 0 tells the reader to run
   `uv run python find_anchors.py <exe>`, but `tools/pe/` only has `disasm_function.py` (which takes explicit
   VAs — it neither parses `.pdata` nor searches for `__FILE__` anchors), `minidump_triage.py` and
