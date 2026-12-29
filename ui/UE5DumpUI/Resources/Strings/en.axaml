@@ -2196,7 +2196,7 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.LiveWalker.NoRowAddress">⚠ {0}: nothing done — no address was read for this row, and none is worked out from its offset.</sys:String>
     <!-- A movement override or a time lever the DLL did not apply. {0} = its name. -->
     <sys:String x:Key="str.TP.StOverrideHeldNotWritten">⚠ {0}: the value could not be written, but the override is held and written again every tick. Reset releases it.</sys:String>
-    <sys:String x:Key="str.TP.StOverrideUnreadable">⚠ {0}: the value could not be found or read in the game. Nothing was changed.</sys:String>
+    <sys:String x:Key="str.TP.StOverrideUnreadable">⚠ {0}: the value was not found, could not be read, or is 0 right now (as in a cutscene, or while swimming or riding). Nothing was changed; try again in normal play.</sys:String>
     <sys:String x:Key="str.TP.StOverrideNotReady">⚠ {0}: the DLL is not ready (no world yet, or it is shutting down). Nothing was changed.</sys:String>
     <sys:String x:Key="str.TP.FlyNoclipNotApplied">noclip asked, collision still on</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionNotRestored">noclip off, collision still off</sys:String>

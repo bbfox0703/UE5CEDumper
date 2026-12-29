@@ -392,7 +392,18 @@ public partial class ClassPivotViewModel : ViewModelBase
         PendingLoad = LoadClassesAsync();
     }
     partial void OnSelectedKeyFieldChanged(string? value) => OnPropertyChanged(nameof(CanRunPivot));
-    partial void OnSelectedDataTableChanged(DataTablePick? value) => PendingLoad = LoadDataTableFieldsAsync();
+    partial void OnSelectedDataTableChanged(DataTablePick? value)
+    {
+        if (IsDataTableSource)
+        {
+            PendingLoad = LoadDataTableFieldsAsync();
+            return;
+        }
+        // The field list on screen is a snapshot class's: only what was read of the table goes. Coming back to the
+        // DataTable source reads the picked one again.
+        _dataTable = null;
+        OnPropertyChanged(nameof(CanRunPivot));
+    }
     partial void OnSelectedArrayFieldChanged(PivotArrayFieldInfo? value)
     {
         OnPropertyChanged(nameof(CanRunPivot));
@@ -422,7 +433,8 @@ public partial class ClassPivotViewModel : ViewModelBase
         StatusText = "";
         if (IsDataTableSource)
         {
-            if (DataTables.Count == 0 && _connected) PendingLoad = RefreshDataTablesAsync();
+            if (SelectedDataTable != null) PendingLoad = LoadDataTableFieldsAsync();   // still picked, its fields cleared above
+            else if (DataTables.Count == 0 && _connected) PendingLoad = RefreshDataTablesAsync();
         }
         else
         {
@@ -441,7 +453,8 @@ public partial class ClassPivotViewModel : ViewModelBase
         int load = _classLoadId + 1;      // the load started on the next line
         await LoadClassesAsync();
         if (load != _classLoadId || kept == null || !ReferenceEquals(kept, SelectedClass)) return;
-        PendingLoad = IsArraySource ? LoadArrayFieldsAsync() : LoadFieldsAsync();
+        if (IsDataTableSource) return;    // the source moved on meanwhile
+        await (IsArraySource ? LoadArrayFieldsAsync() : LoadFieldsAsync());
     }
 
     partial void OnSelectedKeyModeChanged(string value)
