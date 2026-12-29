@@ -400,15 +400,10 @@ bool TryDataTypeFromPropertyTypeName(const std::string& propTypeName, DataType& 
     if (propTypeName == "FloatProperty")  { out = DataType::Float;  return true; }
     if (propTypeName == "DoubleProperty") { out = DataType::Double; return true; }
     // EnumProperty. Without this mapping, enum-backed state fields are invisible to
-    // every value scan: the meta scan skips a name that maps to nothing. An enum's
-    // storage width is NOT encoded in the type name — it
-    // is the underlying integer's ElementSize (Scharf reads FPROPERTY_ELEMSIZE for
-    // exactly this reason) — but the overwhelming majority of UE enums are 1 byte
-    // (`enum class : uint8`, and TEnumAsByte reflects as ByteProperty which is
-    // already UInt8), so resolve to UInt8 here. A rare wider enum (`enum class :
-    // int32`) is then read at its LOW byte, which still matches the small indices
-    // enums actually hold and is strictly better than the field being unscannable;
-    // it is NOT the garbage a guessed vector width produces. This is 1-byte, so it
+    // every value scan: the meta scan skips a name that maps to nothing. The name does
+    // not say a width, and it does not have to: a wider enum (`enum class : int32`)
+    // reaches a scan under the name of the integer it is stored as
+    // (FieldInfo::ValueType, [WIDE-ENUM-LOW-BYTE]), so this name is a byte's. That
     // joins NumericAll (which includes ByteProperty) and stays out of NumericNoByte
     // — see PropertyTypeNames' kNumericAll, kept in lock-step per the note there.
     if (propTypeName == "EnumProperty")   { out = DataType::UInt8;  return true; }

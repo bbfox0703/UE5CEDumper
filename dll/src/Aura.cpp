@@ -3043,10 +3043,11 @@ struct ContainerCacheEntry {
     // SCALAR map key/value (e.g. TMap<Name,int>: keyLeafType="NameProperty",
     // valueLeafType="IntProperty"). Set only for Maps; "" when that side is a
     // StructProperty (then *Struct above is used) and unused for Array/Set (whose
-    // single leaf type is `innerType`). Lets WalkContainerLeaves emit scalar map
+    // single leaf type is `elemLeafType`). Lets WalkContainerLeaves emit scalar map
     // values/keys as leaves — `innerType` is the "K -> V" label, NOT a leaf type.
     std::string   keyLeafType;       // scalar-keyed maps
     std::string   valueLeafType;     // scalar-valued maps
+    std::string   elemLeafType;      // Array/Set: the same for its one side, `innerType` but for a wide enum
     std::vector<int32_t> setFlags;   // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
     bool          pastFirst = false;    // in a fixed array's value past its first (Ubel::FieldPlace)
 };
@@ -3093,6 +3094,7 @@ static void CollectContainersRecursive(
             ContainerCacheEntry e{ absOffset, fullName, f.innerType, es, ContainerKind::Array };
             if (f.innerType == "StructProperty")
                 e.elemStruct = Ubel::GetContainerInnerStructAddr(f.Address);
+            e.elemLeafType = f.InnerValueType();
             e.setFlags = underGates;
             e.pastFirst = past;
             out.push_back(std::move(e));
@@ -3103,6 +3105,7 @@ static void CollectContainersRecursive(
             ContainerCacheEntry e{ absOffset, fullName, f.elemType, st, ContainerKind::Set };
             if (f.elemType == "StructProperty")
                 e.elemStruct = Ubel::GetContainerInnerStructAddr(f.Address);
+            e.elemLeafType = f.ElemValueType();
             e.setFlags = underGates;
             e.pastFirst = past;
             out.push_back(std::move(e));
@@ -3118,8 +3121,8 @@ static void CollectContainersRecursive(
             // Real leaf type per side (used by WalkContainerLeaves when the side is
             // scalar, i.e. *Struct == 0). Harmless when the side is a struct — the
             // emit gate keys on *Struct == 0, and "StructProperty" is non-scalar.
-            e.keyLeafType   = f.keyType;
-            e.valueLeafType = f.valueType;
+            e.keyLeafType   = f.KeyValueType();
+            e.valueLeafType = f.ValueValueType();
             e.setFlags = underGates;
             e.pastFirst = past;
             out.push_back(std::move(e));
@@ -3271,13 +3274,13 @@ struct HeldValue {
 };
 static HeldValue HeldBy(const FieldInfo& f) {
     static const std::string kNone;
-    HeldValue h{ &f.TypeName, &f.structType, 0, f.Size, f.boolFieldMask, -1 };
+    HeldValue h{ &f.ValueType(), &f.structType, 0, f.Size, f.boolFieldMask, -1 };
     uintptr_t prop = f.Address;
     if (f.TypeName == "OptionalProperty") {
         const auto ol = Ubel::ResolveOptionalLayout(f.Address, f.Size, f.innerType);
         if (ol.layout != Ubel::OptionalLayout::TrailingFlag || !ol.innerProp) return { &kNone, &kNone };
         prop = ol.innerProp;
-        h = { &f.innerType, &f.innerStructType, 0, ol.innerSize, 0xFF, ol.innerSize };
+        h = { &f.InnerValueType(), &f.innerStructType, 0, ol.innerSize, 0xFF, ol.innerSize };
     }
     if (*h.type == "StructProperty" && prop && !Macht::ReadSafe(prop + DynOff::FSTRUCTPROP_STRUCT, h.structAddr))
         h.structAddr = 0;
@@ -3525,15 +3528,15 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     trail->to.pop_back();
                     trail->to.back() -= cfe.offset;
                 } else if (s == 0 && cfe.kind != ContainerKind::Map
-                           && IsScalarLeafType(cfe.innerType)) {
+                           && IsScalarLeafType(cfe.elemLeafType)) {
                     // Leaf-container element (TArray<int> / TSet<int>): the element
-                    // IS the value at slotBase, and cfe.innerType is its real type.
+                    // IS the value at slotBase, and cfe.elemLeafType is its real type.
                     // (Map scalar sides are handled below — for a Map, cfe.innerType
                     // is the "K -> V" label, not a leaf type, and the two sides live
                     // at distinct offsets, so they need the per-side handling.)
                     const std::string empty;
                     ContainerLeaf lf{ containerPath, e, 0, slotBase, empty,
-                                      slotBase, cfe.innerType, 0 /*caller resolves size*/, 0xFF,
+                                      slotBase, cfe.elemLeafType, 0 /*caller resolves size*/, 0xFF,
                                       cfe.kind, leafAnchor, depth + 1, false, &flags };
                     visit(lf);
                 }
@@ -8442,7 +8445,7 @@ ValueScanResult ScanForValue(
             // Leaf-type match: emit a ScanField at the cumulative offset.
             bool accepted = false;
             for (const auto& t : acceptedTypes) {
-                if (f.TypeName == t) { accepted = true; break; }
+                if (f.ValueType() == t) { accepted = true; break; }
             }
 
             // Vector data types additionally require the inner struct
@@ -8470,7 +8473,7 @@ ValueScanResult ScanForValue(
                 sf.offset        = baseOffset + pl.offset;
                 sf.size          = f.Size;
                 sf.name          = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
-                sf.typeName      = f.TypeName;
+                sf.typeName      = f.ValueType();
                 sf.boolFieldMask = f.boolFieldMask;
                 sf.vectorWidth   = vecWidth;
                 out.push_back(std::move(sf));
@@ -8492,7 +8495,7 @@ ValueScanResult ScanForValue(
                     // Inner matches a leaf-property type the scan
                     // wants, but vectors also need StructProperty inner
                     // (and the struct name check below).
-                    if (f.innerType == t) {
+                    if (f.InnerValueType() == t) {
                         innerAccepted = true;
                         break;
                     }
@@ -8528,7 +8531,7 @@ ValueScanResult ScanForValue(
                         sf.boolFieldMask = 0xFF;
                         sf.container     = ScanContainer::Array;
                         sf.elemStride    = stride;
-                        sf.elemTypeName  = f.innerType;
+                        sf.elemTypeName  = f.InnerValueType();
                         sf.vectorWidth   = arrVecWidth;
                         out.push_back(std::move(sf));
                         return;
@@ -8564,7 +8567,7 @@ ValueScanResult ScanForValue(
             if (f.TypeName == "OptionalProperty" && !f.innerType.empty()) {
                 bool innerAccepted = false;
                 for (const auto& t : acceptedTypes) {
-                    if (f.innerType == t) { innerAccepted = true; break; }
+                    if (f.InnerValueType() == t) { innerAccepted = true; break; }
                 }
                 // Vector inner additionally requires the struct name to match
                 // (mirrors the leaf + TArray-inner StructProperty filter).
@@ -8593,7 +8596,7 @@ ValueScanResult ScanForValue(
                     sf.size          = f.Size;
                     sf.name          = namePrefix.empty()
                         ? pl.Name() : (namePrefix + "." + pl.Name());
-                    sf.typeName      = f.innerType;             // read as the inner leaf type
+                    sf.typeName      = f.InnerValueType();      // read as the inner leaf type
                     sf.boolFieldMask = 0xFF;                    // optionals never bitfield-pack
                     // [A2-TOPTIONAL-VALUESCAN] The optional's RESOLVED layout, not "bigger than T means a trailing
                     // flag" (the loose rule [A2-TOPTIONAL-INTRUSIVE] names unsafe). A trailing-flag optional gates on
@@ -8617,7 +8620,7 @@ ValueScanResult ScanForValue(
             // loop walks the FSetProperty's TSparseArray (allocated slots
             // only); each element is read at slot+0.
             if (f.TypeName == "SetProperty" && !f.elemType.empty()
-                && ContainerInnerAccepted(f.elemType, f.elemStructType,
+                && ContainerInnerAccepted(f.ElemValueType(), f.elemStructType,
                                           acceptedTypes, acceptedStructNames)) {
                 int32_t stride = Ubel::GetSetElementStride(f.Address);
                 // TSet<FVector>: the SLOT stride is padded out by the sparse
@@ -8642,7 +8645,7 @@ ValueScanResult ScanForValue(
                     sf.boolFieldMask = 0xFF;
                     sf.container     = ScanContainer::Set;
                     sf.elemStride    = stride;
-                    sf.elemTypeName  = f.elemType;
+                    sf.elemTypeName  = f.ElemValueType();
                     sf.vectorWidth   = setVecWidth;
                     out.push_back(std::move(sf));
                     // fall through is unnecessary; a SetProperty is never
@@ -8659,10 +8662,10 @@ ValueScanResult ScanForValue(
             if (f.TypeName == "MapProperty"
                 && (!f.keyType.empty() || !f.valueType.empty())) {
                 const bool keyOk = !f.keyType.empty()
-                    && ContainerInnerAccepted(f.keyType, f.keyStructType,
+                    && ContainerInnerAccepted(f.KeyValueType(), f.keyStructType,
                                               acceptedTypes, acceptedStructNames);
                 const bool valOk = !f.valueType.empty()
-                    && ContainerInnerAccepted(f.valueType, f.valueStructType,
+                    && ContainerInnerAccepted(f.ValueValueType(), f.valueStructType,
                                               acceptedTypes, acceptedStructNames);
                 if (keyOk || valOk) {
                     Ubel::MapPairLayout layout;
@@ -8683,7 +8686,7 @@ ValueScanResult ScanForValue(
                             sf.container     = ScanContainer::MapKey;
                             sf.elemStride    = layout.pairStride;
                             sf.valueOffset   = 0;
-                            sf.elemTypeName  = f.keyType;
+                            sf.elemTypeName  = f.KeyValueType();
                             sf.vectorWidth   = vecScan ? layout.keySize : 0;
                             out.push_back(std::move(sf));
                         }
@@ -8697,7 +8700,7 @@ ValueScanResult ScanForValue(
                             sf.container     = ScanContainer::MapValue;
                             sf.elemStride    = layout.pairStride;
                             sf.valueOffset   = layout.valueOffset;
-                            sf.elemTypeName  = f.valueType;
+                            sf.elemTypeName  = f.ValueValueType();
                             sf.vectorWidth   = vecScan ? layout.valueSize : 0;
                             out.push_back(std::move(sf));
                         }
@@ -11459,7 +11462,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
 
             typeNames.clear();
             typeNames.reserve(ci.Fields.size());
-            for (const auto& f : ci.Fields) typeNames.push_back(f.TypeName);
+            for (const auto& f : ci.Fields) typeNames.push_back(f.ValueType());
 
             auto picks = Radar::SelectSnapshotNumericFields(typeNames, numericScope);
 
@@ -11489,7 +11492,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
                     SnapshotField sf;
                     sf.name   = pl.Name();
                     sf.offset = pl.offset;
-                    sf.type   = fi.TypeName;
+                    sf.type   = fi.ValueType();
                     sf.hex    = SnapshotBytesToHex(buf, sz);
                     so.fields.push_back(std::move(sf));
                 }

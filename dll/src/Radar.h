@@ -287,14 +287,13 @@ bool IsMultiNumericDataType(DataType dt);
 // Empty for non-meta data types.
 const std::vector<DataType>& MultiNumericMembers(DataType dt);
 
-// Map a UE property type-name string (as it appears in
-// ClassInfo.Fields[].TypeName) to its concrete scalar DataType. The
+// Map a UE property type-name string (as
+// ClassInfo.Fields[].ValueType() gives it) to its concrete scalar DataType. The
 // full numeric member set is recognised — "IntProperty"->Int32,
 // "FloatProperty"->Float, "Int16Property"->Int16, "Int8Property"->Int8,
-// "ByteProperty"->UInt8, etc. "EnumProperty"->UInt8: enums are
-// 1-byte in the overwhelming majority; the underlying width is not in the name, so
-// a rare wider enum is read at its low byte — acceptable for the small indices
-// enums hold, and unmapped an enum field is unscannable. Returns false for BoolProperty +
+// "ByteProperty"->UInt8, etc. "EnumProperty"->UInt8: the name does not say the
+// width, and a wider enum comes here under the name of the integer it is stored as
+// (FieldInfo::ValueType). Returns false for BoolProperty +
 // non-numeric names. (NumericNoByte simply never feeds byte-width names
 // here because its PropertyTypeNames union excludes them.) Used by the
 // scan + refine engines to resolve each candidate's own width.

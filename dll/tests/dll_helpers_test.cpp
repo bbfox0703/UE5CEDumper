@@ -12668,6 +12668,28 @@ static void Test_Ubel_ReadEnumRawValue() {
     // Guards: null and unusual size are 0, never a crash.
     EXPECT_EQ_U64("null -> 0",   Ubel::ReadEnumRawValue(nullptr, 1), 0);
     EXPECT_EQ_U64("size 3 -> 0", Ubel::ReadEnumRawValue(&b_ff, 3), 0);
+
+    // With its name: a negative that names nothing is asked for again as the unsigned number of its width.
+    const auto named = [](int64_t v) { return std::string(v == 65535 ? "Max" : v == -2 ? "Low" : v == 65533 ? "High" : v == 4294967295 ? "All" : ""); };
+    const auto read = [&](std::initializer_list<uint8_t> bytes) {
+        std::string name;
+        const int64_t raw = Ubel::ReadEnumNamed(bytes.begin(), static_cast<int32_t>(bytes.size()), named, name);
+        return std::to_string(raw) + " " + name;
+    };
+    EXPECT_EQ_STR("uint16 0xFFFF finds its name", read({ 0xFF, 0xFF }), "65535 Max");
+    EXPECT_EQ_STR("a negative that names something stays one", read({ 0xFE, 0xFF }), "-2 Low");
+    EXPECT_EQ_STR("uint16 0xFFFD", read({ 0xFD, 0xFF }), "65533 High");
+    EXPECT_EQ_STR("one that names nothing either way stays signed", read({ 0xF0, 0xFF }), "-16 ");
+    EXPECT_EQ_STR("uint32 0xFFFFFFFF", read({ 0xFF, 0xFF, 0xFF, 0xFF }), "4294967295 All");
+    EXPECT_EQ_STR("eight bytes have no wider reading", read({ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }), "-1 ");
+    EXPECT_EQ_STR("a byte is unsigned already", read({ 0xFF }), "255 ");
+
+    // The integer a wide enum is stored as.
+    const auto stored = [](int32_t size, const char* under) { return FieldInfo::StoredAs("EnumProperty", FieldInfo::WideEnumCode(size, under)); };
+    EXPECT_EQ_STR("a byte stays an enum", stored(1, "ByteProperty"), "EnumProperty");
+    EXPECT_EQ_STR("its underlying type", stored(4, "UInt32Property") + " " + stored(2, "UInt16Property") + " " + stored(8, "UInt64Property"), "UInt32Property UInt16Property UInt64Property");
+    EXPECT_EQ_STR("none, or one of another size: signed", stored(2, "") + " " + stored(4, "ByteProperty") + " " + stored(8, ""), "Int16Property IntProperty Int64Property");
+    EXPECT_EQ_STR("no integer has this size", stored(3, "IntProperty") + " " + stored(0, "") + " " + stored(70000, ""), "EnumProperty EnumProperty EnumProperty");
 }
 
 // The FString/FUtf8String count cap bounds a GARBAGE Count, not display length: a

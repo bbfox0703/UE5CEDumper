@@ -50,7 +50,8 @@ public static class SnapshotNumeric
             case "Int8Property":   value = (sbyte)b[0]; return true;
             case "ByteProperty":   value = b[0];        return true;
             // [P3-SNAPNUM-ENUM] An enum is captured as ONE unsigned byte (the DLL's
-            // Radar::TryDataTypeFromPropertyTypeName maps EnumProperty -> UInt8). Decode it unsigned
+            // Radar::TryDataTypeFromPropertyTypeName maps EnumProperty -> UInt8; a wider one is captured
+            // under the integer property it is stored as, [WIDE-ENUM-LOW-BYTE]). Decode it unsigned
             // at whatever length was captured -- `b` is zero-filled past byteLen, so this is the
             // zero-extended little-endian value. Without this arm every enum field gets a NULL
             // numeric_value, so SPC and Group Match skip it and the grid shows raw hex.

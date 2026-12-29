@@ -70,6 +70,36 @@ struct FieldInfo {
     std::string valueEnumName;   // MapProperty value
     uint8_t     boolFieldMask = 0; // BoolProperty -> FieldMask byte (0 = not resolved)
     bool        boolNative = false; // BoolProperty -> native whole-byte layout (FieldMask 0xFF) [A3-BOOL-NATIVE-NOWRITE]
+    // [WIDE-ENUM-LOW-BYTE] The integer an enum wider than a byte is stored as, as a WideEnumCode: the field's own, and a
+    // container's sides. 0 for every other property. "EnumProperty" alone says no width, so a scan or a snapshot goes by
+    // the *ValueType names below, which are the declared ones for all but such an enum.
+    uint8_t     wideEnum = 0, innerWideEnum = 0, elemWideEnum = 0, keyWideEnum = 0, valueWideEnum = 0;
+    const std::string& ValueType() const      { return StoredAs(TypeName, wideEnum); }
+    const std::string& InnerValueType() const { return StoredAs(innerType, innerWideEnum); }
+    const std::string& ElemValueType() const  { return StoredAs(elemType, elemWideEnum); }
+    const std::string& KeyValueType() const   { return StoredAs(keyType, keyWideEnum); }
+    const std::string& ValueValueType() const { return StoredAs(valueType, valueWideEnum); }
+
+    struct WideType { std::string name; int32_t size; bool natural; };   // natural: what an enum that names none is
+    static const std::vector<WideType>& WideTypes() {
+        static const std::vector<WideType> kTypes = {
+            { "", 0, false }, { "Int16Property", 2, true }, { "UInt16Property", 2, false }, { "IntProperty", 4, true },
+            { "UInt32Property", 4, false }, { "Int64Property", 8, true }, { "UInt64Property", 8, false } };
+        return kTypes;
+    }
+    static const std::string& StoredAs(const std::string& declared, uint8_t code) { return code ? WideTypes()[code].name : declared; }
+    // An enum of `size` bytes whose UnderlyingProp is `underlying` ("" or one of another size: the signed integer of
+    // that size, as ReadEnumRawValue reads it). 0 for a byte, and for a size no integer has.
+    static uint8_t WideEnumCode(int32_t size, const std::string& underlying) {
+        const auto& all = WideTypes();
+        uint8_t natural = 0;
+        for (size_t i = 1; i < all.size(); ++i) {
+            if (all[i].size != size) continue;
+            if (all[i].name == underlying) return static_cast<uint8_t>(i);
+            if (all[i].natural) natural = static_cast<uint8_t>(i);
+        }
+        return natural;
+    }
 };
 
 struct ClassInfo {
@@ -1661,6 +1691,19 @@ inline int64_t ReadEnumRawValue(const uint8_t* p, int32_t size) {
         case 8: { int64_t  v; std::memcpy(&v, p, 8); return v; }
         default: return 0;
     }
+}
+
+// The same value with the name its enum gives it. The width does not say an unsigned underlying type (`enum class :
+// uint16`), whose upper half the read above makes negative: a negative that names nothing is looked up once more without
+// its sign, and is that number when that names something. `nameOf`: a value's name, "" for none.
+template <typename NameOf>
+int64_t ReadEnumNamed(const uint8_t* p, int32_t size, NameOf&& nameOf, std::string& name) {
+    const int64_t raw = ReadEnumRawValue(p, size);
+    name = nameOf(raw);
+    if (raw >= 0 || !name.empty() || (size != 2 && size != 4)) return raw;
+    const int64_t whole = size == 2 ? static_cast<int64_t>(static_cast<uint16_t>(raw)) : static_cast<int64_t>(static_cast<uint32_t>(raw));
+    name = nameOf(whole);
+    return name.empty() ? raw : whole;
 }
 
 // === FString / FUtf8String length cap ===

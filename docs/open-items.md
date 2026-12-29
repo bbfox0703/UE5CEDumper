@@ -34,7 +34,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[CEXML-SET-OBJECT-FLAT]` | LOW | In a CE table export, a set of object pointers lists its items as flat values that cannot be opened. | nothing | todo |
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists; at Drill Depth 0 struct array enums show numbers. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | LOW | A file larger than the Recycle Bin is deleted for good without a warning. | nothing | todo |
-| `WideGrade` | LOW | A 4-byte enum is captured and scanned as its low byte only, so 24000 reads as 192. | nothing | todo |
 | `migration edge` | LOW | A Strict SPC query that mixes a snapshot from before build 1205 with a newer one gives the same struct-array field two different keys, so the rows do not join. | nothing | todo |
 | `from the re-derivation playbook is not committed` | LOW | The MindsEye playbook tells the reader to run find_anchors.py, which is not in the repo; commit it or rewrite steps 0 to 2. | nothing | todo |
 | `` **`PointerQueryScriptGenerator.cs:161-162`** `` | LOW | Unmeasured: enabling a pointer record may free the buffer of another live record that uses the same symbol. | Cheat Engine | todo |
@@ -46,7 +45,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `Frieren retries a refused ProcessEvent up to 8 times` | INFO | A refused ProcessEvent hook is retried and logged up to 8 times, and bytes patched between the vet and the hook go unvetted. | nothing | todo |
 | `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
 | `**Smaller doc and code mismatches:**` | INFO | Leads on the proxy analyzer and a non-ASCII DLL folder. | nothing | todo |
-| `` `ReadEnumRawValue` picks signedness from width `` | INFO | An enum's raw value takes its sign from its width, not from the underlying property. | nothing | todo |
 | `` **`AddressHelper.TryNormalizeAddress`** (out of band) `` | INFO | A base that starts with a hex letter is taken as a module name and never compared with the game's module. | nothing | todo |
 | `the test pins substring ORDER, not the ownership gate` | INFO | The test for releasing a shared CE symbol checks only text order, so a script that skips the ownership check would still pass. | nothing | todo |
 | `ErrorMessage line, Start Scan` | INFO | The error line, Start Scan and the attach warning can still move the AOBMaker refresh button on the toolbar. | nothing | todo |
