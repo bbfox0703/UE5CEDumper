@@ -103,14 +103,13 @@ public static class StandaloneTrainerScriptGenerator
             Line(sb, $"    {{ off = {Hex(b.ByteOffset)}, mask = {Hex(b.Mask)}, protect = {b.Protect} }},   -- {b.Name}");
         Line(sb, "  },");
         Line(sb, "  tickMs = 50,");
-        Line(sb, "  rows = {},   -- the feature rows ticked since, by record ID");
+        Line(sb, "  rows = {},   -- this row and the feature rows ticked since, by record ID");
         Line(sb, "}");
         Line(sb);
 
         foreach (var line in CeLuaHygiene.ModuleScanLua) Line(sb, line);
         Line(sb);
 
-        Line(sb, "UE5T_ready = false");
         Line(sb, "if UE5T.aob == '' or #UE5T.toPawn == 0 then");
         Line(sb, "  showMessage('[UE5 Trainer] Config missing (no AOB / chain). Regenerate from UE5CEDumper.')");
         Line(sb, CeLuaHygiene.DeferredUntickLua("  "));
@@ -150,26 +149,16 @@ public static class StandaloneTrainerScriptGenerator
         AppendGlobals(sb);
 
         Line(sb, "UE5T_ready = true");
+        AppendRowIsOn(sb);   // a second Setup takes over from this one, and unticks it
         Line(sb, "dbg('[UE5 Trainer] setup OK')");
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndEnable(sb);
 
         // DISABLE: stop everything + drop the symbol
         BeginDisable(sb);
+        AppendRowIsOff(sb);
         AppendTurnEverythingOff(sb);
-        Line(sb, "UE5T_ready = false");
-        Line(sb, "if UE5T then");
-        Line(sb, "  synchronize(function() unregisterSymbol(UE5T.sym) end)");
-        // [TRAINER-SETUP-UNTICK-2026-12-29] Their own [DISABLE] has nothing left to undo, so it is not run where CE can say so.
-        Line(sb, "  -- The rows whose cheats just went off: none may go on showing as on.");
-        Line(sb, "  for id in pairs(UE5T.rows) do");
-        Line(sb, "    local mr = getAddressList().getMemoryRecordByID(id)");
-        Line(sb, "    if mr and mr.Active then");
-        Line(sb, "      if mr.disableWithoutExecute then mr.disableWithoutExecute() else mr.Active = false end");
-        Line(sb, "    end");
-        Line(sb, "  end");
-        Line(sb, "  UE5T.rows = {}");
-        Line(sb, "end");
+        Line(sb, "if UE5T then synchronize(function() unregisterSymbol(UE5T.sym) end) end");
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndDisable(sb);
         return sb.ToString();
@@ -177,7 +166,8 @@ public static class StandaloneTrainerScriptGenerator
 
     /// <summary>Stops every timer and puts back what each one held. God Mode and Fly are undone here and not left to their
     /// own records: those need the symbol and the preset tag. Only when the timer ran -- otherwise the values are the
-    /// game's own. In another process nothing is written: <c>UE5T_pawn</c> answers nil there.</summary>
+    /// game's own. In another process nothing is written: <c>UE5T_pawn</c> answers nil there. The state can be an older
+    /// version's trainer, so what that one may not have is asked for first.</summary>
     private static void AppendTurnEverythingOff(StringBuilder sb)
     {
         Line(sb, "if UE5T then");
@@ -185,20 +175,35 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "  local t = UE5T.god_timer");
         Line(sb, "  if t then");
         Line(sb, "    t.destroy(); UE5T.god_timer = nil");
-        Line(sb, "    UE5T_restoreGod()");
+        Line(sb, "    if UE5T_restoreGod then UE5T_restoreGod() end");
         Line(sb, "  end");
         Line(sb, "  local ft = UE5T.fly_timer");
         Line(sb, "  if ft then");
         Line(sb, "    ft.destroy(); UE5T.fly_timer = nil");
-        Line(sb, "    UE5T_restoreFly()");
+        Line(sb, "    if UE5T_restoreFly then UE5T_restoreFly() end");
         Line(sb, "  end");
         Line(sb, "  UE5T.fly_preset = nil");
+        // [TRAINER-SETUP-UNTICK-2026-12-29] Their own [DISABLE] has nothing left to undo, so it is not run.
+        // An ID can be another record's by now: CE gives a new one the ID after the highest.
+        Line(sb, "  -- The rows whose cheats just went off: none may go on showing as on.");
+        Line(sb, "  for id in pairs(UE5T.rows or {}) do");
+        Line(sb, "    local mr = getAddressList().getMemoryRecordByID(id)");
+        Line(sb, "    if mr and mr.Active and (mr.Script or ''):find('UE5T', 1, true) then mr.disableWithoutExecute() end");
+        Line(sb, "  end");
+        Line(sb, "  UE5T.rows = {}");
         Line(sb, "end");
+        Line(sb, "UE5T_ready = false");
     }
 
-    /// <summary>The feature is on: Setup's untick turns it off and unticks this row.</summary>
+    /// <summary>The row is on: Setup, when it is unticked or ticked again, turns it off and unticks it.</summary>
     private static void AppendRowIsOn(StringBuilder sb) =>
         Line(sb, "if memrec then UE5T.rows[memrec.ID] = true end");
+
+    private static void AppendRowIsOff(StringBuilder sb) =>
+        Line(sb, "if memrec and UE5T and UE5T.rows then UE5T.rows[memrec.ID] = nil end");
+
+    /// <summary>What Setup left lives on in Cheat Engine after the game restarts, for a game that is not there.</summary>
+    private const string SetupIsNotOn = "if not UE5T_ready or UE5T.pid ~= getOpenedProcessID() then";
 
     private static void AppendGlobals(StringBuilder sb)
     {
@@ -291,7 +296,7 @@ public static class StandaloneTrainerScriptGenerator
     {
         var sb = new StringBuilder(1024);
         BeginEnable(sb);
-        Line(sb, "if not UE5T_ready then");
+        Line(sb, SetupIsNotOn);
         Line(sb, "  showMessage('[UE5 Trainer] Enable Setup first.')");
         Line(sb, CeLuaHygiene.DeferredUntickLua("  "));
         Line(sb, "  return");
@@ -301,6 +306,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndEnable(sb);
         BeginDisable(sb);
+        AppendRowIsOff(sb);
         Line(sb, $"if UE5T_stopKnob then UE5T_stopKnob('{key}') end");
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndDisable(sb);
@@ -312,7 +318,7 @@ public static class StandaloneTrainerScriptGenerator
     {
         var sb = new StringBuilder(1024);
         BeginEnable(sb);
-        Line(sb, "if not UE5T_ready then");
+        Line(sb, SetupIsNotOn);
         Line(sb, "  showMessage('[UE5 Trainer] Enable Setup first.')");
         Line(sb, CeLuaHygiene.DeferredUntickLua("  "));
         Line(sb, "  return");
@@ -324,6 +330,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndEnable(sb);
         BeginDisable(sb);
+        AppendRowIsOff(sb);
         Line(sb, "if UE5T_stopKnob then UE5T_stopKnob('jump') end");
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndDisable(sb);
@@ -335,7 +342,7 @@ public static class StandaloneTrainerScriptGenerator
     {
         var sb = new StringBuilder(1024);
         BeginEnable(sb);
-        Line(sb, "if not UE5T_ready then");
+        Line(sb, SetupIsNotOn);
         Line(sb, "  showMessage('[UE5 Trainer] Enable Setup first.')");
         Line(sb, CeLuaHygiene.DeferredUntickLua("  "));
         Line(sb, "  return");
@@ -360,6 +367,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndEnable(sb);
         BeginDisable(sb);
+        AppendRowIsOff(sb);
         Line(sb, "local t = UE5T and UE5T.god_timer");
         Line(sb, "if t then t.destroy(); UE5T.god_timer = nil end");
         Line(sb, "if UE5T_ready then UE5T_restoreGod() end");
@@ -391,7 +399,7 @@ public static class StandaloneTrainerScriptGenerator
     {
         var sb = new StringBuilder(2048);
         BeginEnable(sb);
-        Line(sb, "if not UE5T_ready then");
+        Line(sb, SetupIsNotOn);
         Line(sb, "  showMessage('[UE5 Trainer] Enable Setup first.')");
         Line(sb, CeLuaHygiene.DeferredUntickLua("  "));
         Line(sb, "  return");
@@ -446,6 +454,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndEnable(sb);
         BeginDisable(sb);
+        AppendRowIsOff(sb);
         Line(sb, $"if UE5T and UE5T.fly_preset == {idx} then   -- only tear down if we still own it");
         Line(sb, "  local t = UE5T.fly_timer");
         Line(sb, "  if t then t.destroy(); UE5T.fly_timer = nil end");
@@ -466,7 +475,7 @@ public static class StandaloneTrainerScriptGenerator
         // [INVOKE-SAMPLE-UNTICK-BEFORE-MODAL] Every path falls through to ONE message and then the untick: armed above a
         // showMessage, the timer fires inside the modal, before CE has ticked the row, and the untick does nothing.
         Line(sb, "local msg");
-        Line(sb, "if not UE5T_ready then");
+        Line(sb, SetupIsNotOn);
         Line(sb, "  msg = '[UE5 Trainer] Enable Setup first.'");
         Line(sb, "else");
         Line(sb, "  local p = UE5T_pawn()");
@@ -499,7 +508,7 @@ public static class StandaloneTrainerScriptGenerator
         AppendTpWeakNote(sb);
         // [INVOKE-SAMPLE-UNTICK-BEFORE-MODAL] One message, then the untick -- see BuildTpSave.
         Line(sb, "local msg");
-        Line(sb, "if not UE5T_ready then");
+        Line(sb, SetupIsNotOn);
         Line(sb, "  msg = '[UE5 Trainer] Enable Setup first.'");
         Line(sb, "elseif not UE5T.savedX then");
         Line(sb, "  msg = '[UE5 Trainer] No saved position -- run TP Save first.'");

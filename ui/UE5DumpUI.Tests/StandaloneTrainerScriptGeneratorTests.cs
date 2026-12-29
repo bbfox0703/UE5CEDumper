@@ -224,8 +224,8 @@ public class StandaloneTrainerScriptGeneratorTests
         // that applied something is undone.
         string setup = StandaloneTrainerScriptGenerator.Generate(Usable())[0].Script;
         string off = setup[setup.IndexOf("[DISABLE]", System.StringComparison.Ordinal)..];
-        Assert.Matches(new Regex(@"if t then\n[^\n]*god_timer = nil\n\s*UE5T_restoreGod\(\)\n\s*end"), off);
-        Assert.Matches(new Regex(@"if ft then\n[^\n]*fly_timer = nil\n\s*UE5T_restoreFly\(\)\n\s*end"), off);
+        Assert.Matches(new Regex(@"if t then\n[^\n]*god_timer = nil\n\s*if UE5T_restoreGod then UE5T_restoreGod\(\) end\n\s*end"), off);
+        Assert.Matches(new Regex(@"if ft then\n[^\n]*fly_timer = nil\n\s*if UE5T_restoreFly then UE5T_restoreFly\(\) end\n\s*end"), off);
         Assert.True(off.IndexOf("UE5T_restoreFly", System.StringComparison.Ordinal)
                     < off.IndexOf("unregisterSymbol", System.StringComparison.Ordinal), "the pawn is found through the symbol");
     }
@@ -330,7 +330,7 @@ public class StandaloneTrainerScriptGeneratorTests
               local on, id = false, NEXT
               local mr = setmetatable({}, {
                 __index = function(_, k)
-                  if k == 'ID' then return id elseif k == 'Active' then return on elseif k == 'Description' then return name end
+                  if k == 'ID' then return id elseif k == 'Active' then return on elseif k == 'Script' then return 'UE5T' end
                   if k == 'disableWithoutExecute' then return function() on = false end end
                 end,
                 __newindex = function(self, k, v)
@@ -443,8 +443,8 @@ public class StandaloneTrainerScriptGeneratorTests
         var o = RunSession("""
             local setup, fast, god = rec(SETUP), rec(SPEED), rec(GOD)
             tick(setup) tick(fast) untick(fast) tick(god)
-            local mine = { ID = 2, Active = true, Description = SPEED, disableWithoutExecute = function() print('unticked') end }
-            local other = { ID = 3, Active = true, Description = 'my own script', disableWithoutExecute = function() print('unticked') end }
+            local mine = { ID = 2, Active = true, Script = 'UE5T', disableWithoutExecute = function() print('unticked') end }
+            local other = { ID = 3, Active = true, Script = 'my own script', disableWithoutExecute = function() print('unticked') end }
             ROWS[2], ROWS[3] = mine, other
             untick(setup)
             print(setup.Active)

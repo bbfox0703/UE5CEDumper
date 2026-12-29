@@ -4176,6 +4176,8 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   Cheat Engine, not in the game or the table. Ticking Setup again after a game restart or a reopened table left the old ones running with
   nothing to stop them: speed was forced with its row off, and ticking the row multiplied it twice. Setup now ends them first, and
   nothing is written in a process other than the one Setup ran in.
+  The rows of the last Setup are unticked with it, a row ticked before Setup after a restart is refused, and the state of an
+  older version's trainer no longer stops Setup with an error.
 - ✅ `[TRAINER-SETUP-UNTICK-2026-12-29]` (LOW, found and done 2026-12-29, red then green; in build 3843): unticking Setup turned every cheat off
   and left their rows ticked. It now unticks them.
 - ✅ `[SCRIPT-NAME-PERCENT-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): the Freeze script put the
