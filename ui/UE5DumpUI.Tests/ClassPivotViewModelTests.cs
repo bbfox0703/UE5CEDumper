@@ -1646,6 +1646,82 @@ public class ClassPivotViewModelTests : IDisposable
         Assert.True(vm.CanRunPivot);
     }
 
+    /// <summary>...and the other way round: a look at Snapshot and back, with the table still picked.</summary>
+    [Fact]
+    public async Task BackToTheDataTableSource_ATableStillPicked_ShowsItsFields()
+    {
+        await SeedInventoryAsync();
+        var vm = new ClassPivotViewModel(_store, new MockLoggingService(), null, new DtDumpService());
+        await ConnectAsync(vm);
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        vm.SelectedDataTable = vm.DataTables[0];
+        await SettleLoadsAsync(vm);
+
+        vm.SelectedSource = "Snapshot";
+        await SettleLoadsAsync(vm);
+        Assert.DoesNotContain(vm.Fields, f => f.Name == "Damage");
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+
+        Assert.NotNull(vm.SelectedDataTable);
+        Assert.Equal(new[] { "Damage" }, vm.Fields.Select(f => f.Name));
+        Assert.True(vm.CanRunPivot);
+    }
+
+    /// <summary>The table goes with the game; the fields shown under Snapshot are the class's, from the disk.</summary>
+    [Fact]
+    public async Task ADisconnect_WithATablePickedBehindIt_LeavesTheClassesFieldsAlone()
+    {
+        await SeedInventoryAsync();
+        var vm = new ClassPivotViewModel(_store, new MockLoggingService(), null, new DtDumpService());
+        await ConnectAsync(vm);
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        vm.SelectedDataTable = vm.DataTables[0];
+        await SettleLoadsAsync(vm);
+        vm.SelectedSource = "Snapshot";
+        await SettleLoadsAsync(vm);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+        var fields = vm.Fields.Select(f => f.Name).ToList();
+        Assert.NotEmpty(fields);
+
+        vm.ClearOnDisconnect();
+        await SettleLoadsAsync(vm);
+
+        Assert.Null(vm.SelectedDataTable);
+        Assert.NotNull(vm.SelectedClass);
+        Assert.Equal(fields, vm.Fields.Select(f => f.Name));
+    }
+
+    /// <summary>A class list still loading when the source becomes the DataTable one: what follows it is not the
+    /// table's.</summary>
+    [Fact]
+    public async Task AClassListStillLoading_WhenTheDataTableSourceIsPicked_PutsNoClassFieldsThere()
+    {
+        await SeedInventoryAsync();
+        var vm = new ClassPivotViewModel(_store, new MockLoggingService(), null, new DtDumpService());
+        await ConnectAsync(vm);
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        vm.SelectedDataTable = vm.DataTables[0];
+        await SettleLoadsAsync(vm);
+        vm.SelectedSource = "Snapshot";
+        await SettleLoadsAsync(vm);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+
+        vm.SelectedSource = "Snapshot Array";       // the first scan for this source: not cached
+        var scan = vm.PendingLoad!;
+        vm.SelectedSource = "DataTable";
+        vm.CancelPendingWork();                     // and it ends without a list
+        await scan;
+        await SettleLoadsAsync(vm);
+
+        Assert.DoesNotContain(vm.Fields, f => f.Name != "Damage");
+    }
+
     /// <summary>A look at the DataTable source and back: the class is still picked, so its fields are shown again.
     /// </summary>
     [Fact]

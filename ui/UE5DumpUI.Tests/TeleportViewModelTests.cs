@@ -3221,10 +3221,10 @@ public class TeleportViewModelTests
     }
 
     /// <summary>A refusal says what it is. -10 is a hold the DLL keeps and writes again every tick, -4 a value it could
-    /// not find or read, -1 a DLL that is not ready; none of them is "no pawn".</summary>
+    /// not find or read or that is 0 (nothing to multiply), -1 a DLL that is not ready; none of them is "no pawn".</summary>
     [Theory]
     [InlineData(-10, "held")]
-    [InlineData(-4, "read")]
+    [InlineData(-4, "is 0 right now")]
     [InlineData(-1, "not ready")]
     public async Task An_override_the_DLL_did_not_apply_says_why(int state, string says)
     {
