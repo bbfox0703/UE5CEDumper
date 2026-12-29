@@ -4148,6 +4148,8 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
+- ✅ `[FLY-PRESET-OFF-2026-12-29]` (LOW-MED, found and done 2026-12-29, red then green; in build 3843): with two Fly key presets ticked,
+  unticking the older one stopped the flight the newer one had taken over. A record now ends only its own.
 - ✅ `[COORDLIB-SECOND-RECORD-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): ticking a newer Coordinate Library record
   while an older one's window was open brought up the old window, with the old list, and both rows stayed ticked. It now closes that
   window, which unticks its record, and opens its own. Live in Cheat Engine: owed, one row in the register.
