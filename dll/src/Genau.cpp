@@ -4906,12 +4906,10 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
     DynOff::bOffsetsProbeRan.store(true, std::memory_order_release);
 
     // Publish the validated verdict on EVERY run and flag a state CHANGE. The
-    // one-time UE5_Init "DynOff: ... validated=..." scan-log summary goes stale the moment
-    // apply_rescan (Fern) re-runs this and flips NO->YES, so a reader following
-    // log-verification-checklist would read validated=NO while get_offsets on the live process
-    // returns validated=true. Re-emitting here — the single writer
-    // of bOffsetsValidated, reached by BOTH the init and apply_rescan call sites — keeps
-    // the log's last DynOff record honest.
+    // one-time UE5_Init "DynOff: ... validated=..." scan-log summary goes stale when a later
+    // detection answers otherwise, so a reader following log-verification-checklist would read
+    // one verdict while get_offsets on the live process returns another. Re-emitting here — the
+    // single writer of bOffsetsValidated — keeps the log's last DynOff record honest.
     static int s_lastPublishedValidated = -1;   // -1 = never published, 0 = NO, 1 = YES
     const int nowValidated = allMeasured ? 1 : 0;
     DynOff::bOffsetsValidated.store(allMeasured, std::memory_order_release);

@@ -534,11 +534,11 @@ int main() {
         starts(fx);
         Sein::InitProcessMirror(L"Game.exe");
         const struct { const char* cat; const char* file; } to[] = {
-            { "INIT", "init" }, { "CEP", "init" }, { "SUMMARY", "init" }, { "GOD", "init" }, { "PIP", "init" },
+            { "INIT", "init" }, { "CEP", "init" }, { "SUMMARY", "init" }, { "GOD", "init" }, { "PIP", "init" }, { "PROXY", "init" },
             { "SCAN", "scan" }, { "SCAN:GObj", "scan" }, { "SCAN:GNam", "scan" }, { "SCAN:GWld", "scan" }, { "SCAN:Ver", "scan" }, { "MEM", "scan" },
             { "DYNO", "offsets" }, { "DYNO:Enum", "offsets" }, { "OARR", "offsets" }, { "FNAM", "offsets" },
             { "PIPE", "pipe" }, { "PIPE:svr", "pipe" }, { "PIPE:cmd", "pipe" }, { "PIPE:world", "pipe" }, { "PIPE:watch", "pipe" },
-            { "WALK", "walk" }, { "WALK:StructP", "walk" }, { "WALK:ArrayP", "walk" }, { "FLY", "walk" } };
+            { "WALK", "walk" }, { "WALK:StructP", "walk" }, { "WALK:ArrayP", "walk" }, { "FLY", "walk" }, { "SEETHRU", "walk" } };
         for (const auto& t : to) Sein::Info(t.cat, "routed");
         for (const auto& t : to) {
             std::string in;

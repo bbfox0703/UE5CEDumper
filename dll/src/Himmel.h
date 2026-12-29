@@ -1110,15 +1110,16 @@ constexpr const char* AOB_SPARSE_DI427_2 =
 // Ground truth was established without a PDB: the SPARSE_ES2_1 site disassembles to
 // FSparseDelegateStorage::NotifyUObjectDeleted — `lea rcx,[crit]; call EnterCriticalSection;
 // lea rcx,[0x148FB66B0]; call TMap::Remove; mov eax,[+0x8]; cmp eax,[+0x34]` — i.e. the address
-// is passed as `this` to a TMap method and its +0x8 / +0x34 int32s are the very fields the
-// validator checks. (The same function then does `lea rcx,[GUObjectArray]; call
+// is passed as `this` to a TMap method and its +0x8 / +0x34 int32s are that map's element count and
+// free count, compared as TSet::Num does. (ValidateSparseDelegates range-checks two others, +0x0C and
+// +0x2C, and reads the elements through +0x00 and +0x08.) (The same function then does `lea rcx,[GUObjectArray]; call
 // RemoveUObjectDeleteListener`, which independently confirmed Palworld's GObjects too.)
 //
 // This pattern anchors a DIFFERENT site — the element-address computation:
 //   lea rdi,[rax+rax*2]; shl rdi,5      <- element stride 0x60
 //   add rdi,[SparseDelegates]           <- ADD, not the MOV that SP57_1/2 use
 //   lea rdi,[rdi+8]; cmovz rdi,rbp; test rdi,rdi; jz near
-//   mov eax,[rdi+8]; cmp eax,[rdi+0x34] <- the TSet Num-vs-Max compare
+//   mov eax,[rdi+8]; cmp eax,[rdi+0x34] <- the TSet element count against its free count
 // SPARSE_DI427_2 models the same semantics but with a SHORT jz and a different instruction
 // order, which is why it takes 0 hits here. 29 literal bytes.
 //

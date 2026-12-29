@@ -87,6 +87,8 @@ static constexpr CatMapping s_catMap[] = {
     { "FLY",            3, LF_Walk    },   // Dunste fly worker (movement-related)
     { "PIPE",           4, LF_Pipe    },
     { "CEP",            3, LF_Init    },
+    { "PROXY",          5, LF_Init    },   // what the loaded proxy DLL is, said at start
+    { "SEETHRU",        7, LF_Walk    },   // Schlacht's worker, beside the other gameplay workers
     { "MEM",            3, LF_Scan    },
 };
 

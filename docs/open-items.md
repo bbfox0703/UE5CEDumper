@@ -37,7 +37,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `` **The mailbox gate pins only `ContractVersion` `` | LOW | No gate compares the C# mailbox offsets and command ids, or Teleport's inline ones, with Mimic.h. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | LOW | A file larger than the Recycle Bin is deleted for good without a warning. | nothing | todo |
 | `WideGrade` | LOW | A 4-byte enum is captured and scanned as its low byte only, so 24000 reads as 192. | nothing | todo |
-| `[CABI-EXECCODEEX-RC-COMMENT]` | LOW | Four comments in Frieren.h still say executeCodeEx cannot read a return value, which was measured false. | nothing | todo |
 | `migration edge` | LOW | A Strict SPC query that mixes a snapshot from before build 1205 with a newer one gives the same struct-array field two different keys, so the rows do not join. | nothing | todo |
 | `from the re-derivation playbook is not committed` | LOW | The MindsEye playbook tells the reader to run find_anchors.py, which is not in the repo; commit it or rewrite steps 0 to 2. | nothing | todo |
 | `` **`PointerQueryScriptGenerator.cs:161-162`** `` | LOW | Unmeasured: enabling a pointer record may free the buffer of another live record that uses the same symbol. | Cheat Engine | todo |
@@ -47,12 +46,8 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `payloads are not de-obfuscated` | LOW | On the MindsEye fork a wide name resolves to empty, because only the narrow branch removes the obfuscation. | MindsEye | todo |
 | `[AOBM-LISTING-FLAKE]` | INFO | A C# test that lists a live pipe within 150 ms failed once under the full suite; measure how often, and give it a budget it does not race. | nothing | todo |
 | `Frieren retries a refused ProcessEvent up to 8 times` | INFO | A refused ProcessEvent hook is retried and logged up to 8 times, and bytes patched between the vet and the hook go unvetted. | nothing | todo |
-| `[HIMMEL-PAL51-OFFSETS]` | INFO | The PAL51 note in Himmel.h names offsets that ValidateSparseDelegates does not read. | nothing | todo |
-| `[SEIN-UNROUTED-CATS]` | INFO | The PROXY and SEETHRU log categories have no route and land in init.log only by the fallback. | nothing | todo |
 | `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
-| `Two stale comments` | INFO | A Genau comment says a re-scan flips the validated line from NO to YES, which it does not do. | nothing | todo |
-| `**A comment contradicts the code**` | INFO | Unverified lead: the Find Refs sparse-delegate comment names a gate the code does not test. | nothing | todo |
-| `**Smaller doc and code mismatches:**` | INFO | Small mismatches: the PropertyScoringTable comment on Max against ChannelMaxIndex, and leads on the proxy analyzer and a non-ASCII DLL folder. | nothing | todo |
+| `**Smaller doc and code mismatches:**` | INFO | Leads on the proxy analyzer and a non-ASCII DLL folder. | nothing | todo |
 | `` `ReadEnumRawValue` picks signedness from width `` | INFO | An enum's raw value takes its sign from its width, not from the underlying property. | nothing | todo |
 | `` **Gate gap:** `check_all.py` does not run `` | INFO | No gate checks that the generated winmm forwarder files match their generator. | nothing | todo |
 | `` **`AddressHelper.TryNormalizeAddress`** (out of band) `` | INFO | A base that starts with a hex letter is taken as a module name and never compared with the game's module. | nothing | todo |

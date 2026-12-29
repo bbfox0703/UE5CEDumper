@@ -4914,9 +4914,8 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
     // plain bool (the atomic lived inside ParallelGObjectsScan). The sparse pass
     // may set it if IT runs long; the epilogue reports the final value.
     // incomplete(), not deadlineHit: the epilogue REPORTS this, and a faulted chunk makes
-    // the answer partial just as surely. (The sparse pass below is gated separately on
-    // scan.deadlineHit — that gate asks "should I keep spending time", which a fault in an
-    // already-finished parallel phase does not answer.)
+    // the answer partial just as surely. The sparse pass below is gated on the same bool, so
+    // a scan that is already partial, for either reason, does not go on to it.
     bool deadlineHit = scan.incomplete();
     // [P1-SPARSEDELEGATE-REFS] Sparse delegates the pass below found but could not read. Reported, because a sweep that
     // skipped any is not complete, and the UI must not blame the game for what we missed.

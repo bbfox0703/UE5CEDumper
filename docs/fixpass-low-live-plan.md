@@ -558,7 +558,7 @@ Decided 2026-09-22. Sources in `tools/ue-sample/`; acceptance values in `tools/u
 |---|---|---|
 | See-through ON — hiding the nearest {SeeThroughPierce} occluder(s) in the view. | ui/UE5DumpUI/ViewModels/TeleportViewModel.cs:2967 | UI status line after 'See-through ON' |
 | Active — hiding the occluder in front of your character. | ui/UE5DumpUI/ViewModels/TeleportViewModel.cs:2952 | See-through card after ↻, game focused and a wall in view |
-| SeeThrough: enabled (pierce=%d) | dll/src/Schlacht.cpp:763 | Logs\DumperTest-Win64-Shipping\init-0.log (LOG_CAT "SEETHRU" matches no prefix in Sein.cpp:66-89, so it falls back to init.log) |
+| SeeThrough: enabled (pierce=%d) | dll/src/Schlacht.cpp:763 | Logs\DumperTest-Win64-Shipping\init-0.log (LOG_CAT "SEETHRU" matches no prefix in Sein.cpp:66-89, so it falls back to init.log). From build 3839 every SeeThrough line of this plan is in walk-0.log |
 | SeeThrough: refusing to enable — %s not found (cooked out?), so nothing could be hidden | dll/src/Schlacht.cpp:734-735 | init-0.log. Must be ABSENT in step 1 |
 | SeeThrough: refusing to enable — game-thread hook unavailable (the tracing invokes would have to run off the game thread) | dll/src/Schlacht.cpp:718-719 | init-0.log. Must be ABSENT |
 | seethrough_set: enable=%s count=%d | dll/src/Fern.cpp:6188 | pipe-0.log (PIPE:cmd) for every ON/OFF |
