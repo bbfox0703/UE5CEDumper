@@ -3,7 +3,7 @@ UE5_slotSymHolders = UE5_slotSymHolders or {}
 UE5_slotSymHolders['UE_GWorld'] = UE5_slotSymHolders['UE_GWorld'] or {}
 for _id in pairs(UE5_slotSymHolders['UE_GWorld']) do
   local _mr = getAddressList().getMemoryRecordByID(_id)
-  if not (_mr and _mr.Active) then
+  if not (_mr and _mr.Active and (_mr.Script or ''):find("UE5_slotSymHolders['UE_GWorld']", 1, true)) then
     UE5_slotSymHolders['UE_GWorld'][_id] = nil
     UE5_slotSymRefcount['UE_GWorld'] = (UE5_slotSymRefcount['UE_GWorld'] or 1) - 1
   end
@@ -24,7 +24,7 @@ else
   if _hs then
     for _id in pairs(UE5_slotSymHolders['UE_GWorld']) do
       local _mr = getAddressList().getMemoryRecordByID(_id)
-      if not (_mr and _mr.Active) then
+      if not (_mr and _mr.Active and (_mr.Script or ''):find("UE5_slotSymHolders['UE_GWorld']", 1, true)) then
         UE5_slotSymHolders['UE_GWorld'][_id] = nil
         UE5_slotSymRefcount['UE_GWorld'] = (UE5_slotSymRefcount['UE_GWorld'] or 1) - 1
       end

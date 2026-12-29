@@ -988,12 +988,13 @@ public static class CeLuaHygiene
 
     /// <summary>[ADJSYM-SHARED-2026-12-29] A holder that is no ticked row any more holds nothing. CE unticks rows without
     /// their [DISABLE] when another process is opened, and File &gt; Open drops them, while these tables live on. A row
-    /// that is being ticked is not Active yet, so what it held before goes too.</summary>
+    /// that is being ticked is not Active yet, so what it held before goes too. An ID can be another record's by now, so
+    /// the row has to be one whose script holds this symbol.</summary>
     private static void AppendDropUntickedHolders(StringBuilder sb, string sym, string indent)
     {
         Line(sb, indent, $"for _id in pairs({SlotSymHolders}['{sym}']) do");
         Line(sb, indent, "  local _mr = getAddressList().getMemoryRecordByID(_id)");
-        Line(sb, indent, "  if not (_mr and _mr.Active) then");
+        Line(sb, indent, $"  if not (_mr and _mr.Active and (_mr.Script or ''):find(\"{SlotSymHolders}['{sym}']\", 1, true)) then");
         Line(sb, indent, $"    {SlotSymHolders}['{sym}'][_id] = nil");
         Line(sb, indent, $"    {SlotSymRefTable}['{sym}'] = ({SlotSymRefTable}['{sym}'] or 1) - 1");
         Line(sb, indent, "  end");
