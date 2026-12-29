@@ -480,6 +480,73 @@ public class UsmapExportServiceTests
         Assert.Contains("enum member names are unavailable", w, StringComparison.Ordinal);
     }
 
+    /// <summary>Three classes, of which <see cref="Bad"/> cannot be walked.</summary>
+    private sealed class UnreadableClassesStub : EmptyObjectsStub
+    {
+        public required string[] Bad { get; init; }
+        public Exception Error { get; init; } = new InvalidOperationException("DLL error: walk failed");
+        public Action? OnWalk { get; init; }
+        public override Task<ObjectListResult> GetObjectListAsync(
+            int offset, int limit, CancellationToken ct = default, bool includePath = false)
+            => Task.FromResult(new ObjectListResult
+            {
+                Total = 3, Scanned = 3,
+                Objects = offset > 0 ? new() : new()
+                {
+                    new UObjectNode { Address = "0x1000", Name = "A", ClassName = "Class" },
+                    new UObjectNode { Address = "0x2000", Name = "B", ClassName = "Class" },
+                    new UObjectNode { Address = "0x3000", Name = "C", ClassName = "Class" },
+                },
+            });
+        public override Task<ClassInfoModel> WalkClassAsync(string addr, CancellationToken ct = default)
+        {
+            OnWalk?.Invoke();
+            ct.ThrowIfCancellationRequested();
+            return Bad.Contains(addr) ? throw Error : Task.FromResult(new ClassInfoModel { Name = "K" + addr });
+        }
+    }
+
+    [Fact]
+    public async Task GenerateUsmapAsync_ClassesItCouldNotRead_AreCountedInAWarning()
+    {
+        var warnings = new List<string>();
+
+        var bytes = await UsmapExportService.GenerateUsmapAsync(
+            new UnreadableClassesStub { Bad = new[] { "0x1000", "0x3000" } },
+            ct: TestContext.Current.CancellationToken, warnings: warnings);
+
+        Assert.NotEmpty(bytes);                          // the file is still written: one class out of three is in it
+        var w = Assert.Single(warnings);
+        Assert.Contains("2 of 3", w, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GenerateUsmapAsync_EveryClassRead_LeavesNoWarning()
+    {
+        var warnings = new List<string>();
+
+        await UsmapExportService.GenerateUsmapAsync(new UnreadableClassesStub { Bad = Array.Empty<string>() },
+            ct: TestContext.Current.CancellationToken, warnings: warnings);
+
+        Assert.Empty(warnings);
+    }
+
+    /// <summary>A lost connection is not a class that could not be read: every class after it would be "skipped" too.</summary>
+    [Fact]
+    public async Task GenerateUsmapAsync_ALostConnection_FailsTheExport()
+        => await Assert.ThrowsAsync<IOException>(() => UsmapExportService.GenerateUsmapAsync(
+            new UnreadableClassesStub { Bad = new[] { "0x2000" }, Error = new IOException("pipe is broken") },
+            ct: TestContext.Current.CancellationToken));
+
+    [Fact]
+    public async Task GenerateUsmapAsync_ACancelDuringTheWalk_IsACancel_NotASkippedClass()
+    {
+        using var cts = new CancellationTokenSource();
+        var dump = new UnreadableClassesStub { Bad = Array.Empty<string>(), OnWalk = cts.Cancel };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => UsmapExportService.GenerateUsmapAsync(dump, ct: cts.Token));
+    }
+
     [Fact]
     public async Task GenerateUsmapAsync_AHealthyEnumList_LeavesNoWarning()
     {
@@ -620,6 +687,9 @@ public class UsmapExportServiceTests
         var body = src[start..end];
 
         Assert.Contains("StatusProgress(", body);
+        // An export replaces a file only once it is complete (ExportFileTests has the behaviour). Read as text: the
+        // command's token is its own, so no test can stop its write half-way.
+        Assert.DoesNotContain("File.WriteAll", body);
         int call = body.IndexOf(serviceCall, StringComparison.Ordinal);
         Assert.True(call >= 0, $"{method} no longer calls {serviceCall}");
         var afterService = body[call..];

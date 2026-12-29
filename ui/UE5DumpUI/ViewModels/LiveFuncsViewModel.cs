@@ -1794,6 +1794,9 @@ public partial class LiveFuncsViewModel : ViewModelBase
         DropTraceClause();
     }
 
+    /// <summary>Tell the panel which game the session is on.</summary>
+    public void SetEngineState(EngineState? state) { }
+
     /// <summary>[LF-EXPOFF-TRACE] The Stop's trace sentences go with the trace: left, they would send the user to a trace
     /// the DLL no longer holds, and turning the switch off and on again would compose them back. The Stop's own line stays.
     /// Cleared here rather than left to the status write, which raises nothing when the switch already took them

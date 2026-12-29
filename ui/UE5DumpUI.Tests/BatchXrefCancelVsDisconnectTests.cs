@@ -69,7 +69,7 @@ public class BatchXrefCancelVsDisconnectTests
         }
     }
 
-    private static ScoredPropertyRow PropRow(string name) => new()
+    internal static ScoredPropertyRow PropRow(string name) => new()
     {
         Match = new PropertySearchMatch
         {
@@ -137,7 +137,7 @@ public class BatchXrefCancelVsDisconnectTests
         }
     }
 
-    private static ScoredFunctionRow FuncRow(string name) => new()
+    internal static ScoredFunctionRow FuncRow(string name) => new()
     {
         Entry = new AllFunctionEntry
         {

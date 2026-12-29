@@ -378,17 +378,23 @@ public class ContainerTruncationTests
         public int ElementReads { get; private set; }
         /// <summary>When set, every walk answers this instead: the parent object is gone.</summary>
         public InstanceWalkResult? Gone { get; set; }
+        /// <summary>When set, a walk waits for it: two refreshes can then be in flight at once.</summary>
+        public Task? Gate { get; set; }
         /// <summary>When set, the count the element READ sees: the array changed between the walk and the read.</summary>
         public int? ReadSees { get; set; }
 
         public override Task<InstanceWalkResult> WalkInstanceAsync(string addr, string? classAddr = null,
             int arrayLimit = 64, int previewLimit = 2, bool fillGaps = false, bool lean = false,
             CancellationToken ct = default)
-            => Task.FromResult(Gone ?? new InstanceWalkResult
+        {
+            var answer = Gone ?? new InstanceWalkResult
             {
                 Address = Parent,
                 Fields = new List<LiveFieldValue> { Row(Count, Math.Min(Count, Math.Min(arrayLimit, DllCap))) },
-            });
+            };
+            return Gate is null ? Task.FromResult(answer) : After(Gate, answer);
+            static async Task<InstanceWalkResult> After(Task gate, InstanceWalkResult r) { await gate; return r; }
+        }
 
         public override Task<ArrayElementsResult> ReadArrayElementsAsync(string addr, int fieldOffset, string innerAddr,
             string innerType, int elemSize, int offset = 0, int limit = 64, CancellationToken ct = default)
@@ -455,6 +461,30 @@ public class ContainerTruncationTests
 
         Assert.Equal(4_096, vm.Fields.Count);
         Assert.Contains("capped at 4,096 per fetch", vm.StatusText);
+    }
+
+    /// <summary>[LW-REFRESH-STATUS-DUP] A slider dragged over several steps starts a refresh per step.</summary>
+    [Fact]
+    public async Task Refresh_OverlappingRefreshes_WriteTheStatusLineOnce()
+    {
+        var (vm, dump) = await DrillLiveAsync(ScalarRow, count: 5_004, arrayLimit: 16384);
+        var gate = new TaskCompletionSource();
+        dump.Gate = gate.Task;
+        var running = new List<Task>();
+        foreach (int step in new[] { 8192, 4096, 2048 })
+        {
+            vm.ArrayLimit = step;
+            running.Add(vm.RefreshCommand.ExecutionTask!);
+        }
+        Assert.All(running, t => Assert.False(t.IsCompleted));               // the precondition: all three in flight
+        Assert.True(vm.IsLoading);
+
+        gate.SetResult();
+        await Task.WhenAll(running);
+
+        Assert.Equal(2, vm.StatusText.Split("capped at 4,096 per fetch").Length);   // said exactly once
+        Assert.Equal(4_096, vm.Fields.Count);
+        Assert.False(vm.IsLoading);
     }
 
     [Fact]

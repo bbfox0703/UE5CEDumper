@@ -99,6 +99,40 @@ public class SnapshotNumericTests
         Assert.Equal(expected, SnapshotNumeric.OrderedMatch(value, target, "FloatProperty", mode, bigger));
     }
 
+    // A FloatProperty holds the float nearest to the number typed, so a typed bound is that float too, as in the DLL's
+    // scan: 513.36 is 513.35998535... in the field.
+    [Fact]
+    public void AFractionalTarget_IsComparedAsTheFloatTheFieldHolds()
+    {
+        const string F = "FloatProperty";
+        const FloatRoundMode R = FloatRoundMode.Round;
+        double v = 513.36f, w = 0.1f;                       // one below the typed number, one above it
+        Assert.True(v < 513.36 && w > 0.1);                 // the precondition
+
+        Assert.True(SnapshotNumeric.ExactMatch(v, 513.36, F, R));
+        Assert.True(SnapshotNumeric.AtLeastMatch(v, 513.36, F, R));
+        Assert.True(SnapshotNumeric.AtMostMatch(w, 0.1, F, R));
+        Assert.True(SnapshotNumeric.BetweenMatch(v, 513.36, 514.5, F, R));
+        Assert.True(SnapshotNumeric.BetweenMatch(w, 0.05, 0.1, F, R));
+        Assert.False(SnapshotNumeric.OrderedMatch(v, 513.36, F, R, bigger: false));
+        Assert.False(SnapshotNumeric.OrderedMatch(w, 0.1, F, R, bigger: true));
+    }
+
+    [Fact]
+    public void AFractionalTarget_StaysAsTyped_WhereAFloatDoesNotHoldIt()
+    {
+        const FloatRoundMode R = FloatRoundMode.Round;
+        // A double field holds the typed number itself.
+        Assert.True(SnapshotNumeric.ExactMatch(513.36, 513.36, "DoubleProperty", R));
+        Assert.False(SnapshotNumeric.ExactMatch(513.36f, 513.36, "DoubleProperty", R));
+        // Its neighbours are other values.
+        Assert.False(SnapshotNumeric.ExactMatch(System.MathF.BitIncrement(513.36f), 513.36, "FloatProperty", R));
+        // Too small or too big for a float: not a search for 0, and still an upper bound.
+        Assert.False(SnapshotNumeric.ExactMatch(0.0, 1e-60, "FloatProperty", R));
+        Assert.True(SnapshotNumeric.AtMostMatch(float.MaxValue, 1e60, "FloatProperty", R));
+        Assert.False(SnapshotNumeric.AtLeastMatch(float.MaxValue, 1e60, "FloatProperty", R));
+    }
+
     [Theory]
     // BetweenMatch on an INTEGER field with fractional bounds: the bounds are coerced
     // to integers per the mode, giving CE-style ranges (10.9..11.1):

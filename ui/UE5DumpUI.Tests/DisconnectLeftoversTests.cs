@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using UE5DumpUI.Core;
+using UE5DumpUI.Models;
+using UE5DumpUI.ViewModels;
+using Xunit;
+
+namespace UE5DumpUI.Tests;
+
+/// <summary>
+/// What one game leaves on screen must not be read as the next one's: an error line, a baseline, and the status of a
+/// batch the disconnect ended. Also the two status lines a refresh of the same panel would spoil.
+/// </summary>
+public class DisconnectLeftoversTests
+{
+    private static MockPlatformService Platform() => new(System.IO.Path.GetTempPath());
+
+    // ── [POINTERS-DISCONNECT-STALE-ERROR] ───────────────────────────────────────────────────────────────────────
+
+    private sealed class PointersDump : StubDumpService
+    {
+        public bool FailRead { get; set; }
+        public override Task ResetDiagnosticsAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public override Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, CancellationToken ct = default)
+            => FailRead ? throw new System.IO.IOException("pipe is broken") : Task.FromResult(new DiagnosticsResult());
+    }
+
+    [Fact]
+    public void Pointers_a_disconnect_takes_the_error_line_with_it()
+    {
+        var vm = new PointerPanelViewModel(Platform(), new PointersDump(), new MockLoggingService());
+        vm.ErrorMessage = "DLL error: UE 4.17 does not fit this game";
+
+        vm.ClearOnDisconnect();
+
+        Assert.True(string.IsNullOrEmpty(vm.ErrorMessage));
+    }
+
+    // ── Reset counters: the confirmation outlives the refresh the reset itself runs ──────────────────────────────
+
+    [Fact]
+    public async Task Diagnostics_reset_still_says_so_after_its_own_refresh()
+    {
+        var vm = new PointerPanelViewModel(Platform(), new PointersDump(), new MockLoggingService());
+
+        await vm.ResetDiagnosticsCommand.ExecuteAsync(null);
+
+        Assert.Equal(Res.Get("str.System.Diag.Reset.Done"), vm.DiagStatus);
+        await vm.RefreshDiagnosticsCommand.ExecuteAsync(null);   // the user's own Refresh does clear it
+        Assert.Equal("", vm.DiagStatus);
+    }
+
+    [Fact]
+    public async Task Diagnostics_reset_does_not_cover_a_refresh_that_failed()
+    {
+        var vm = new PointerPanelViewModel(Platform(), new PointersDump { FailRead = true }, new MockLoggingService());
+
+        await vm.ResetDiagnosticsCommand.ExecuteAsync(null);
+
+        Assert.NotEqual(Res.Get("str.System.Diag.Reset.Done"), vm.DiagStatus);
+        Assert.NotEqual("", vm.DiagStatus);
+    }
+
+    // ── A Live Funcs baseline belongs to the game it was recorded on ─────────────────────────────────────────────
+
+    private sealed class ProfileDump : StubDumpService
+    {
+        public string Func { get; set; } = "Tick";
+        public override Task<PeProfileResult> PeProfileGetAsync(int limit = 200, CancellationToken ct = default)
+            => Task.FromResult(new PeProfileResult
+            {
+                Entries = new() { new PeProfileEntry { ClassName = "APawn", FuncName = Func, Count = 900 } },
+                DistinctFuncs = 1, TotalCalls = 900,
+            });
+    }
+
+    private static EngineState Game(string hash, string module) => new() { PeHash = hash, ModuleName = module };
+
+    private static async Task<(LiveFuncsViewModel Vm, ProfileDump Dump)> WithBaselineOn(EngineState game)
+    {
+        var dump = new ProfileDump();
+        var vm = new LiveFuncsViewModel(dump, new MockLoggingService());
+        vm.SetEngineState(game);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.SetBaselineCommand.Execute(null);
+        Assert.True(vm.DiffMode);                       // the precondition
+        Assert.StartsWith("Baseline: 1", vm.BaselineStatus);
+        vm.ResetOnDisconnect();
+        return (vm, dump);
+    }
+
+    [Fact]
+    public async Task LiveFuncs_another_game_drops_the_baseline_and_says_which_it_was()
+    {
+        var (vm, _) = await WithBaselineOn(Game("AAAA", "GameA.exe"));
+
+        vm.SetEngineState(Game("BBBB", "GameB.exe"));
+
+        Assert.False(vm.DiffMode);
+        Assert.False(vm.BaselineStatusVisible);
+        Assert.DoesNotContain("Baseline: 1", vm.BaselineStatus);
+        Assert.Contains("another game", vm.StatusText);
+    }
+
+    [Theory]
+    [InlineData("AAAA", "GameA.exe")]     // the game restarted, or the pipe dropped and came back
+    [InlineData("", "GameA.exe")]         // no hash this time: the exe name decides
+    public async Task LiveFuncs_the_same_game_keeps_the_baseline(string hash, string module)
+    {
+        var (vm, _) = await WithBaselineOn(Game("AAAA", "GameA.exe"));
+
+        vm.SetEngineState(Game(hash, module));
+
+        Assert.True(vm.DiffMode);
+        Assert.StartsWith("Baseline: 1", vm.BaselineStatus);
+    }
+
+    [Fact]
+    public async Task LiveFuncs_two_games_with_one_exe_name_are_told_apart_by_their_hash()
+    {
+        var (vm, _) = await WithBaselineOn(Game("AAAA", "Game-Win64-Shipping.exe"));
+
+        vm.SetEngineState(Game("BBBB", "Game-Win64-Shipping.exe"));
+
+        Assert.False(vm.DiffMode);
+    }
+
+    [Fact]
+    public async Task LiveFuncs_rows_left_from_another_game_cannot_become_this_games_baseline()
+    {
+        var dump = new ProfileDump();
+        var vm = new LiveFuncsViewModel(dump, new MockLoggingService());
+        vm.SetEngineState(Game("AAAA", "GameA.exe"));
+        await vm.RefreshCommand.ExecuteAsync(null);
+        vm.ResetOnDisconnect();
+        vm.SetEngineState(Game("BBBB", "GameB.exe"));
+        Assert.Single(vm.Results);                      // the precondition: A's rows are still listed
+
+        vm.SetBaselineCommand.Execute(null);
+        Assert.False(vm.DiffMode);
+        Assert.Contains("another game", vm.StatusText);
+
+        await vm.RefreshCommand.ExecuteAsync(null);     // B's own rows can
+        vm.SetBaselineCommand.Execute(null);
+        Assert.True(vm.DiffMode);
+    }
+
+    // ── A batch the disconnect ended writes nothing over the emptied panel ───────────────────────────────────────
+
+    /// <summary>Ends the connection inside the first scan. "die": the pipe's own error; "cancel": the call
+    /// sees the cancelled token, as PipeClient's does; "answer": the reply had already arrived.</summary>
+    private sealed class DroppingDump(string how) : StubDumpService
+    {
+        public Action? Drop { get; set; }
+        private Task<T> Scan<T>(CancellationToken ct) where T : new()
+        {
+            Drop!();
+            if (how == "die") throw new System.IO.IOException("pipe is broken");
+            if (how == "cancel") throw new OperationCanceledException(ct);
+            return Task.FromResult(new T());
+        }
+        public override Task<FindPropertyXrefsResult> FindFunctionsByClassAsync(string classAddr, bool gameOnly = true,
+            int maxResults = 200, CancellationToken ct = default) => Scan<FindPropertyXrefsResult>(ct);
+        public override Task<FindPropertyXrefsResult> FindPropertyXrefsAsync(string propAddr, bool gameOnly = true,
+            int maxResults = 200, CancellationToken ct = default) => Scan<FindPropertyXrefsResult>(ct);
+        public override Task<FunctionPropRefsResult> WalkFunctionPropsAsync(string funcAddr, CancellationToken ct = default)
+            => Scan<FunctionPropRefsResult>(ct);
+    }
+
+    public static TheoryData<string, string> Batches()
+    {
+        var d = new TheoryData<string, string>();
+        foreach (var panel in new[] { "classes", "instances", "functions", "properties", "propsearch" })
+            foreach (var how in new[] { "cancel", "die", "answer" })
+                d.Add(panel, how);
+        return d;
+    }
+
+    [Theory]
+    [MemberData(nameof(Batches))]
+    public async Task A_batch_ended_by_a_disconnect_leaves_the_cleared_panel_alone(string panel, string how)
+    {
+        var dump = new DroppingDump(how);
+        var log = new MockLoggingService();
+        Func<string?> status;
+        Func<Task> run;
+        Action clear;
+        switch (panel)
+        {
+            case "classes":
+            {
+                var vm = new GameClassFilterViewModel(dump, log, Platform());
+                var rows = new List<GameClassEntry> { new() { ClassName = "A", ClassAddr = "0x1000" }, new() { ClassName = "B", ClassAddr = "0x2000" } };
+                (status, run, clear) = (() => vm.StatusText, () => vm.BatchFindFuncCommand.ExecuteAsync(rows), vm.ClearOnDisconnect);
+                break;
+            }
+            case "instances":
+            {
+                var vm = new InstanceFinderViewModel(dump, log, Platform());
+                var rows = new List<InstanceResult> { new() { ClassName = "A", ClassAddress = "0x1000" }, new() { ClassName = "B", ClassAddress = "0x2000" } };
+                (status, run, clear) = (() => vm.StatusText, () => vm.BatchFindFuncsCommand.ExecuteAsync(rows), vm.ClearOnDisconnect);
+                break;
+            }
+            case "functions":
+            {
+                var vm = new InterestingFunctionsViewModel(dump, log);
+                var rows = Enumerable.Range(1, 2).Select(i => BatchXrefCancelVsDisconnectTests.FuncRow("F" + i)).ToList();
+                (status, run, clear) = (() => vm.StatusText, () => vm.BatchFindFuncPropsCommand.ExecuteAsync(rows), vm.ClearOnDisconnect);
+                break;
+            }
+            case "properties":
+            {
+                var vm = new InterestingPropertiesViewModel(dump, log);
+                var rows = new List<ScoredPropertyRow> { BatchXrefCancelVsDisconnectTests.PropRow("P"), BatchXrefCancelVsDisconnectTests.PropRow("Q") };
+                (status, run, clear) = (() => vm.StatusText, () => vm.BatchFindFuncsCommand.ExecuteAsync(rows), vm.ClearOnDisconnect);
+                break;
+            }
+            default:
+            {
+                var vm = new PropertySearchViewModel(dump, log);
+                var rows = new List<PropertySearchMatch> { new() { PropName = "P", FieldAddr = "0x1000" }, new() { PropName = "Q", FieldAddr = "0x2000" } };
+                (status, run, clear) = (() => vm.StatusText, () => vm.BatchFindFuncsCommand.ExecuteAsync(rows), vm.ClearOnDisconnect);
+                break;
+            }
+        }
+        string? cleared = null;
+        dump.Drop = () => { if (cleared != null) return; clear(); cleared = status(); };
+
+        await run();
+
+        Assert.NotNull(cleared);                        // the disconnect did happen inside the batch
+        Assert.Equal(cleared, status());
+    }
+}
