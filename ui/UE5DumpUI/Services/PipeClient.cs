@@ -176,7 +176,7 @@ public sealed class PipeClient : IPipeClient
         // ObjectDisposedException, which IS filtered.
         var writer = _writer;
         if (!IsConnected || writer == null)
-            throw new InvalidOperationException("Not connected to pipe server");
+            throw new PipeNotConnectedException();
 
         // Transport timing starts here and ends at the response — the ONE extra
         // measurement that lets DiagnosticsProbe split a heavy operation into

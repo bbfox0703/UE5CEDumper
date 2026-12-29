@@ -39,6 +39,20 @@ public class DisconnectLeftoversTests
         Assert.True(string.IsNullOrEmpty(vm.ErrorMessage));
     }
 
+    /// <summary>An Extra Scan sleeps between its polls: its next one finds the pipe gone after the panel was cleared, and
+    /// writes that. The next game's session must not start under it.</summary>
+    [Fact]
+    public void Pointers_a_new_session_starts_without_an_error_written_after_the_disconnect()
+    {
+        var vm = new PointerPanelViewModel(Platform(), new PointersDump(), new MockLoggingService());
+        vm.ClearOnDisconnect();
+        vm.ErrorMessage = "Not connected to pipe server";
+
+        vm.ResetScanState();                            // what the main window does for every fresh session
+
+        Assert.True(string.IsNullOrEmpty(vm.ErrorMessage));
+    }
+
     // ── Reset counters: the confirmation outlives the refresh the reset itself runs ──────────────────────────────
 
     [Fact]

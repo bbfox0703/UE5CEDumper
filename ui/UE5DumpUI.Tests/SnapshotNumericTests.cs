@@ -127,6 +127,15 @@ public class SnapshotNumericTests
         Assert.False(SnapshotNumeric.ExactMatch(513.36f, 513.36, "DoubleProperty", R));
         // Its neighbours are other values.
         Assert.False(SnapshotNumeric.ExactMatch(System.MathF.BitIncrement(513.36f), 513.36, "FloatProperty", R));
+        // A number typed with a fraction is meant exactly, also where the nearest float is a whole number: 99.999999 is
+        // 100 in a float, which must not turn "at most" into a search by displayed integers.
+        const string F = "FloatProperty";
+        Assert.False(SnapshotNumeric.AtMostMatch(100.4f, 99.999999, F, R));
+        Assert.False(SnapshotNumeric.AtLeastMatch(99.5f, 99.999999, F, R));
+        Assert.False(SnapshotNumeric.ExactMatch(100.4f, 99.999999, F, R));
+        Assert.True(SnapshotNumeric.ExactMatch(100f, 99.999999, F, R));
+        Assert.True(SnapshotNumeric.OrderedMatch(0.6f, 0.99999999, F, R, bigger: false));
+        Assert.False(SnapshotNumeric.BetweenMatch(100.4f, 99.999999, 100, F, R));
         // Too small or too big for a float: not a search for 0, and still an upper bound.
         Assert.False(SnapshotNumeric.ExactMatch(0.0, 1e-60, "FloatProperty", R));
         Assert.True(SnapshotNumeric.AtMostMatch(float.MaxValue, 1e60, "FloatProperty", R));

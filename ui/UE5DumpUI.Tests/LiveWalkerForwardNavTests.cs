@@ -742,7 +742,7 @@ public class LiveWalkerForwardNavTests
     // container's data address or count moved, so an unchanged view keeps the scroll it came back to.
 
     /// <summary>The owner's Gear array moved to a new allocation, now holding <see cref="Other"/>.</summary>
-    private static void ReallocateGear(OwnerStub dump)
+    private static void ReallocateGear(OwnerStub dump, int count = 1)
     {
         var gear = OwnerStub.GearField();
         dump.RegisterStruct(Owner, new InstanceWalkResult
@@ -753,7 +753,7 @@ public class LiveWalkerForwardNavTests
                 new()
                 {
                     Name = gear.Name, TypeName = gear.TypeName, Offset = gear.Offset, Size = gear.Size,
-                    ArrayInnerType = "ObjectProperty", ArrayCount = 1, ArrayElemSize = 8, ArrayDataAddr = "0x58000",
+                    ArrayInnerType = "ObjectProperty", ArrayCount = count, ArrayElemSize = 8, ArrayDataAddr = "0x58000",
                     ArrayElements = new()
                     {
                         new() { Index = 0, PtrAddress = Other, PtrName = "Other_0", PtrClassName = "BP_Other_C" },
@@ -797,6 +797,31 @@ public class LiveWalkerForwardNavTests
         await vm.GoForwardCommand.ExecuteAsync(null);
         await vm.ReentryRecheck;
 
+        AssertGearShowsTheMovedAllocation(vm);
+    }
+
+    /// <summary>[LW-REFRESH-STATUS-DUP] A Refresh pressed while the re-check still reads: the Refresh is the newer
+    /// reading, and both would write the container's status sentence.</summary>
+    [Fact]
+    public async Task ARefreshDuringTheRecheck_TakesItsPlace()
+    {
+        var (dump, vm, _) = OwnerWalker();
+        await OnOwnersContainer(vm, "Gear");
+        await vm.NavigateToFieldCommand.ExecuteAsync(vm.Fields.Single());   // → [0]
+        ReallocateGear(dump, count: 200);
+
+        var gate = dump.GateWalk(Owner);                // the re-check's own read
+        await vm.GoBackCommand.ExecuteAsync(null);
+        Assert.False(vm.ReentryRecheck.IsCompleted);    // the precondition: it is still reading
+        dump.UngateWalk(Owner);
+        await vm.RefreshCommand.ExecuteAsync(null);
+        string status = vm.StatusText;
+        Assert.Contains("200", status);
+
+        gate.SetResult(await dump.WalkInstanceAsync(Owner, OwnerCls, ct: TestContext.Current.CancellationToken));
+        await vm.ReentryRecheck;
+
+        Assert.Equal(status, vm.StatusText);
         AssertGearShowsTheMovedAllocation(vm);
     }
 

@@ -531,12 +531,33 @@ public class UsmapExportServiceTests
         Assert.Empty(warnings);
     }
 
-    /// <summary>A lost connection is not a class that could not be read: every class after it would be "skipped" too.</summary>
-    [Fact]
-    public async Task GenerateUsmapAsync_ALostConnection_FailsTheExport()
-        => await Assert.ThrowsAsync<IOException>(() => UsmapExportService.GenerateUsmapAsync(
-            new UnreadableClassesStub { Bad = new[] { "0x2000" }, Error = new IOException("pipe is broken") },
-            ct: TestContext.Current.CancellationToken));
+    /// <summary>A lost connection is not a class that could not be read: every class after it would be "skipped" too. The
+    /// pipe can go under a request, or between two of them, which only the next request then reports.</summary>
+    [Theory]
+    [MemberData(nameof(LostConnections))]
+    public async Task ALostConnection_FailsEveryWholePoolExport(string export, bool betweenRequests)
+    {
+        Exception lost = betweenRequests ? new PipeNotConnectedException() : new IOException("Pipe disconnected");
+        var dump = new UnreadableClassesStub { Bad = new[] { "0x2000" }, Error = lost };
+        var ct = TestContext.Current.CancellationToken;
+
+        var seen = await Assert.ThrowsAnyAsync<Exception>(() => export switch
+        {
+            "usmap" => UsmapExportService.GenerateUsmapAsync(dump, ct: ct),
+            "sdk" => SdkExportService.GenerateFullSdkAsync(dump, ct: ct),
+            _ => DumpAllService.GenerateAsync(dump, new EngineState(), new MemoryStream(),
+                                              new DumpOptions(IncludeInstanceCounts: false), ct: ct),
+        });
+
+        Assert.Same(lost, seen);
+    }
+
+    public static TheoryData<string, bool> LostConnections()
+    {
+        var d = new TheoryData<string, bool>();
+        foreach (var export in new[] { "usmap", "sdk", "dumpall" }) { d.Add(export, false); d.Add(export, true); }
+        return d;
+    }
 
     [Fact]
     public async Task GenerateUsmapAsync_ACancelDuringTheWalk_IsACancel_NotASkippedClass()
