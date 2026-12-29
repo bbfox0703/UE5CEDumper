@@ -4319,7 +4319,7 @@ inner's type, struct and object class, never its enum: nothing named `inner_enum
 
 ##### Leads, not filed
 
-- **Float Exact twin:** live Value Search matches `513.36` against a float `513.36f`; Snapshot Group
+- ✅ **Done 2026-12-29, red then green; in build 3833.** **Float Exact twin:** live Value Search matches `513.36` against a float `513.36f`; Snapshot Group
   / SPC never do. `SnapshotNumeric.ExactMatch` compares the float against the user's double.
   Unmeasured.
 - **Value Search on a two-lane disconnect:** a game crash mid-scan may read "First Scan cancelled."

@@ -80,12 +80,23 @@ public static class SnapshotNumeric
     public static double CoerceIntTarget(double target, FloatRoundMode mode) =>
         RoundModePreview.CoerceIntTarget(target, mode);
 
+    /// <summary>A typed bound as the field's own width holds it: a FloatProperty stores the float nearest to the number
+    /// typed (513.36 is 513.35998535... there), so a bound left as a double would equal none, as the DLL's scan knows
+    /// too. A bound no float holds (it would become infinity, or 0) stays as typed, and is then still a bound.</summary>
+    private static double AtFieldWidth(double bound, string declaredType)
+    {
+        if (declaredType != "FloatProperty") return bound;
+        float f = (float)bound;
+        return float.IsFinite(f) && (f != 0 || bound == 0) ? f : bound;
+    }
+
     /// <summary>
     /// Displayed-integer Exact match of a decoded numeric value <paramref name="v"/>
     /// against a <paramref name="target"/> (no tolerance band).
     /// Float/double fields: a WHOLE target matches any value whose DISPLAYED integer
     /// (reduce via <paramref name="mode"/>) equals it (513 finds 513.36 under Round /
-    /// Trunc; 514 finds it under Ceil); a FRACTIONAL target keeps exact-literal compare.
+    /// Trunc; 514 finds it under Ceil); a FRACTIONAL target keeps exact-literal compare, at the
+    /// field's own width (<see cref="AtFieldWidth"/>).
     /// Integer fields stay strict — a fractional target is first coerced to an integer
     /// via the mode. Pure.
     /// </summary>
@@ -93,6 +104,7 @@ public static class SnapshotNumeric
                                   FloatRoundMode mode = FloatRoundMode.Round)
     {
         if (!IsFloatType(declaredType)) return v == CoerceIntTarget(target, mode);
+        target = AtFieldWidth(target, declaredType);
         return IsWhole(target) ? Reduce(v, mode) == target : v == target;
     }
 
@@ -105,6 +117,7 @@ public static class SnapshotNumeric
     {
         if (IsFloatType(declaredType))
         {
+            target = AtFieldWidth(target, declaredType);
             double lhs = IsWhole(target) ? Reduce(v, mode) : v;
             return bigger ? lhs > target : lhs < target;
         }
@@ -122,6 +135,8 @@ public static class SnapshotNumeric
         double a = System.Math.Min(lo, hi), b = System.Math.Max(lo, hi);
         if (IsFloatType(declaredType))
         {
+            a = AtFieldWidth(a, declaredType);
+            b = AtFieldWidth(b, declaredType);
             if (IsWhole(a) && IsWhole(b)) { double rv = Reduce(v, mode); return rv >= a && rv <= b; }
             return v >= a && v <= b;
         }
@@ -134,7 +149,11 @@ public static class SnapshotNumeric
     /// fractional bound via the mode. Pure.</summary>
     public static bool AtLeastMatch(double v, double low, string declaredType, FloatRoundMode mode)
     {
-        if (IsFloatType(declaredType)) return (IsWhole(low) ? Reduce(v, mode) : v) >= low;
+        if (IsFloatType(declaredType))
+        {
+            low = AtFieldWidth(low, declaredType);
+            return (IsWhole(low) ? Reduce(v, mode) : v) >= low;
+        }
         return v >= CoerceIntTarget(low, mode);
     }
 
@@ -142,7 +161,11 @@ public static class SnapshotNumeric
     /// <see cref="AtLeastMatch"/>. Pure.</summary>
     public static bool AtMostMatch(double v, double high, string declaredType, FloatRoundMode mode)
     {
-        if (IsFloatType(declaredType)) return (IsWhole(high) ? Reduce(v, mode) : v) <= high;
+        if (IsFloatType(declaredType))
+        {
+            high = AtFieldWidth(high, declaredType);
+            return (IsWhole(high) ? Reduce(v, mode) : v) <= high;
+        }
         return v <= CoerceIntTarget(high, mode);
     }
 

@@ -60,7 +60,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `` `FREEZE_KEY` is shared by two freeze records `` | LOW | Two freeze records on one field share a key, so enabling the second silently stops the first. | nothing | todo |
 | `` TimeDilation's `[DISABLE]` uses SilentReturn `` | LOW | Unticking a time dilation record while the mailbox is busy leaves the cheat running and says nothing. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | LOW | A file larger than the Recycle Bin is deleted for good without a warning. | nothing | todo |
-| `**Float Exact twin:**` | LOW | An exact fractional value typed in Snapshot Group Match or SPC never matches a float field; Value Search does. | nothing | todo |
 | `` **`UsmapExportService.GenerateUsmapAsync`** drops classes `` | LOW | A USMAP export leaves out classes whose walk failed and does not report how many. | nothing | todo |
 | `WideGrade` | LOW | A 4-byte enum is captured and scanned as its low byte only, so 24000 reads as 192. | nothing | todo |
 | `[CABI-EXECCODEEX-RC-COMMENT]` | LOW | Four comments in Frieren.h still say executeCodeEx cannot read a return value, which was measured false. | nothing | todo |
