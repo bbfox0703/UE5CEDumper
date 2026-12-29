@@ -9587,6 +9587,15 @@ static int32_t ProbeRowMapOffset(uintptr_t dataTableAddr, const ClassInfo& ci) {
     return -1;
 }
 
+// The bytes a checked build's access detector takes before a delegate's own, for a field of any type. A size that is
+// neither shape gives 0: its record stays where the field is.
+static int32_t DetectorPad(const FieldInfo& fi) {
+    int32_t base = 0;
+    if (fi.TypeName == "DelegateProperty") base = 8 + DynOff::SizeofFName();
+    else if (fi.TypeName == "MulticastInlineDelegateProperty" || fi.TypeName == "MulticastDelegateProperty") base = 16;
+    return (std::max)(0, DynOff::DelegatePadFromElementSize(fi.Size, base));
+}
+
 DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, int32_t limit) {
     DataTableWalkResult result;
     if (!dataTableAddr) {
@@ -9712,6 +9721,7 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
             fv.size     = fi.Size;
             fv.fixedIndex = pl.index;
             fv.fixedCount = pl.count;
+            fv.delegatePad = DetectorPad(fi);
 
             // Extended type info
             if (!fi.structType.empty())

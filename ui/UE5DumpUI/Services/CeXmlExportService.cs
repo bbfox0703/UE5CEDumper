@@ -1191,6 +1191,7 @@ public static class CeXmlExportService
                     PtrName = f.PtrName,
                     PtrClassName = f.PtrClassName,
                     PtrClassAddr = f.PtrClassAddr,
+                    DelegatePad = f.DelegatePad,   // a bound delegate has a target and comes this way
                     FixedArrayCut = said,
                 });
             }
