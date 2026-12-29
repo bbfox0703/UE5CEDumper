@@ -2203,6 +2203,7 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.TP.FlyCollisionNotRestored">noclip off, collision still off</sys:String>
     <!-- [SOLIDE-RELATED-STOPS] Detect Stealth Meter whose search of the player's objects stopped short. {0} = the causes. -->
     <sys:String x:Key="str.TP.StealthStopsLead"> ⚠ Not every object the player owns was searched, so a meter may have been missed: {0}.</sys:String>
+    <sys:String x:Key="str.TP.FlyAlreadyFlying">Fly is off, but the pawn is already in flying mode (MovementMode = {0}{1}): the game's own flight, or a Fly that has not landed yet.</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOn">, collision on</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOff">, collision off</sys:String>
     <sys:String x:Key="str.ValueSearch.GroupDropped">⚠ {0:N0} more matching object(s) were let go to save the game's memory and are not in this list — use more distinctive values, or tick "Game classes only"</sys:String>

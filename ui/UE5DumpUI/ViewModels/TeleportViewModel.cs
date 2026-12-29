@@ -3104,6 +3104,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             ? string.Format(CultureInfo.InvariantCulture,
                 "Flying at {0:0} uu/s (MovementMode = {1}{2}).", st.Speed, st.CurrentMode,
                 Helpers.FlyText.CollisionClause(st.Collision))
+            : st.CurrentMode == Helpers.FlyText.MoveFlying ? Helpers.FlyText.AlreadyFlying(st.CurrentMode, st.Collision)
             : string.Format(CultureInfo.InvariantCulture,
                 "Ready (MovementMode = {0}{1}). Toggle Fly ON to take off.", st.CurrentMode,
                 Helpers.FlyText.CollisionClause(st.Collision));

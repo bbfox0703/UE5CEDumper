@@ -11,6 +11,17 @@ public static class FlyText
     internal const string KeyCollisionNotRestored = "str.TP.FlyCollisionNotRestored";
     internal const string KeyCollisionOn = "str.TP.FlyCollisionOn";
     internal const string KeyCollisionOff = "str.TP.FlyCollisionOff";
+    internal const string KeyAlreadyFlying = "str.TP.FlyAlreadyFlying";
+
+    /// <summary>EMovementMode's MOVE_Flying.</summary>
+    internal const int MoveFlying = 5;
+
+    /// <summary>The readout while Fly is off over a pawn that flies anyway: the game's own flight, or what a Fly just
+    /// turned off leaves until the pawn lands. There is nothing to take off from.</summary>
+    public static string AlreadyFlying(int mode, int collision)
+        => string.Format(System.Globalization.CultureInfo.InvariantCulture, AobMakerStatus.Say(KeyAlreadyFlying,
+            "Fly is off, but the pawn is already in flying mode (MovementMode = {0}{1}): the game's own flight, or a Fly that has not landed yet."),
+            mode, CollisionClause(collision));
 
     /// <summary>The enable line's mode word: the one asked for when the pawn reads that way, else the request and what
     /// happened -- in both directions, as a pawn an earlier noclip left not colliding can stay so when its restore is

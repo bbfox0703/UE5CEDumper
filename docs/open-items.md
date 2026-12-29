@@ -64,7 +64,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `the test pins substring ORDER, not the ownership gate` | INFO | The test for releasing a shared CE symbol checks only text order, so a script that skips the ownership check would still pass. | nothing | todo |
 | `ErrorMessage line, Start Scan` | INFO | The error line, Start Scan and the attach warning can still move the AOBMaker refresh button on the toolbar. | nothing | todo |
 | `` `DeferAndWatch` returns INIT_READY where `Mimic.h` defines INIT_SKIPPED `` | INFO | A log line names the wrong init state when the pipe start is deferred to another copy. | nothing | todo |
-| `is confusing, and that is a UI copy fix` | INFO | The Fly card says Ready and Toggle Fly ON to take off over a pawn that is already in flying mode. | nothing | todo |
 | `` **`Genau` Step 6.5:** `` | INFO | Field name offset 0x28 can be marked as measured after Step 5 disproved it; no known title reaches this. | no host known | todo |
 
 ## 2. Live checks owed

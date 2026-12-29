@@ -6412,6 +6412,7 @@ both strings are on screen and the user sees `MovementMode = 5`.
 
 ⚠ What is left is **wording**, not plumbing: "Ready (MovementMode = 5). Toggle Fly ON to take off."
 over a pawn still in `MOVE_Flying` is confusing, and that is a UI copy fix at most.
+✅ **Done 2026-12-29, red then green; in build 3838.** The card says the pawn already flies, and why that can be.
 
 #### ⬜ Carried into the fix pass (NOT done here)
 
