@@ -29,6 +29,24 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3841) — Find References reaches into maps and sets, and fixed-size arrays are shown whole
+
+- **Find References finds an object held by a weak, soft or lazy pointer, an interface or a delegate inside a map or a set**
+  `[REFS-HANDLE-IN-BAG-2026-12-29]`. It looked only at plain pointers there. Locate in GWorld and Related Objects follow them too.
+- **A DataTable column that is a fixed-size C array lists every value** `[FIXED-ARRAY-REST-2026-12-23]`, not the first alone, in the
+  Live Walker and in the table's exports. A column of more than 64 values is cut there, and the copy status says so.
+- **Dump Explorer and Compare show the count of such an array**, `IntProperty[3]`. A changed count is reported as a moved field, when
+  both dumps are from build 2022 or later.
+- **Copy CE XML and Copy CE Field have a record for a single-cast delegate** `[CEXML-SCALAR-DELEGATE]`, also inside a struct or a
+  table row, on its own bytes when the game is a checked build.
+- **An array of structs shows its enum members by name without being opened first** `[CEXML-DROPDOWN-SELF-LINK]`. They were numbers.
+- **The search for the name pool by a string reference works again** `[GNAMES-STRINGREF-FINDS-NOTHING]`. It is the fallback for a game
+  no known pattern fits, and it found nothing; it now finds the pool in all nine builds with symbols it was tried on, read from disk.
+- **A delegate in a map is read at the right place on UE 4.11 to 4.21** `[VND583-03]`.
+- Checked: every change has tests that failed before it. A second read of the changes found four errors, all fixed: the delegate in a
+  struct, in a table row and in an old engine's map, and the missing note on a cut column. Not tried in Cheat Engine or on a running
+  game. 9,212 and 95 C# tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,343,872 bytes, AOT-trimmed.
+
 ## 2026-12-29 (build 3840) — Wide enums are searched whole, and a set of objects opens in a Cheat Engine table
 
 - **An enum wider than one byte is searched and captured with its whole value** `[WIDE-ENUM-LOW-BYTE]`. Value Search, Group Scan
