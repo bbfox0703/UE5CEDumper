@@ -1130,7 +1130,7 @@ void Fern::AcceptLoop() {
                     LOG_INFO("PipeServer: all %lu %s, waiting for a free slot -- %s%s%s",
                              (unsigned long)m_capInForce.load(), Grimoire::PIPE_AT_CAPACITY_TEXT,
                              Utf8Helpers::EncodeUtf16(Voll::OwnPipeName().c_str(), Voll::OwnPipeName().size()).c_str(),
-                             Grimoire::PIPE_HOLDERS_TOKEN, Voll::HoldersJson(SnapshotHolders(0)).c_str());
+                             Grimoire::PIPE_HOLDERS_TOKEN, Voll::HoldersJson(SnapshotHolders(0), Voll::kHoldersLineBudget, m_capInForce.load()).c_str());
                     break;
                 case Voll::AcceptLog::Error:
                     // A genuinely unexpected failure — always surfaced, never suppressed by

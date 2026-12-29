@@ -67,6 +67,7 @@ constexpr unsigned long  PIPE_BUF_SIZE    = 65536;
 // cannot connect reads: the UI's Constants.cs and tools/verify/pipe_client.py match these words, and
 // PipePerProcessSourceTests pins the three copies equal. The line reads
 //   all <n> pipe instances in use, waiting for a free slot -- <pipe> holders=[...] more=<k>
+// (k: how many of the n are not in the list, and absent when none)
 // and the recovery line names the pipe after "slot freed".
 constexpr const char*    PIPE_AT_CAPACITY_TEXT   = "pipe instances in use";
 constexpr const char*    PIPE_HOLDERS_TOKEN      = " holders=";

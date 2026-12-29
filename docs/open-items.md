@@ -35,7 +35,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[MCP-DROP-GLOBAL-CANCEL]` | LOW | A dropped pipe connection briefly cancels work of every thread not tied to a connection, so a Cheat Engine call then returns cut short. | nothing | todo |
 | `[SENSE-COUNTERS-PROCESS-WIDE]` | LOW | The UI's PERF line for an operation also counts commands the MCP server ran in the meantime. | nothing | todo |
 | `[GNAMES-STRINGREF-FINDS-NOTHING]` | LOW | The fallback that looks for GNames through a known string found nothing on any Everspace 2 build; fix it or remove it. | nothing | todo |
-| `[PIPE-HOLDERS-PARTIAL-UNSAID]` | LOW | The 'pipe is busy' list can miss a client held by another dumper copy, and does not say that the list is incomplete. | nothing | todo |
 | `[FIXED-ARRAY-REST-2026-12-23]` | LOW | Fixed-size C arrays still show only the first value in the SDK header, Dump Explorer, DataTable rows, dissect, Freeze and Force. | nothing | todo |
 | `[CEXML-SET-OBJECT-FLAT]` | LOW | In a CE table export, a set of object pointers lists its items as flat values that cannot be opened. | nothing | todo |
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists; at Drill Depth 0 struct array enums show numbers. | nothing | todo |

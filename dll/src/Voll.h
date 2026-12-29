@@ -302,11 +302,13 @@ inline nlohmann::json HolderToJson(const Holder& h) {
     return j;
 }
 
-// The holders as one compact JSON array, at most `budget` bytes, then " more=N" when some did not fit. Never throws:
+// The holders as one compact JSON array, at most `budget` bytes, then " more=N" for the ones left out: those that did
+// not fit, and those of `inUse` connections that are not among `holders` at all -- another copy of the DLL in this
+// process has them, or they are closing. Never throws:
 // invalid UTF-8 in a name is replaced, not thrown on -- on the accept thread, a throw would end the server.
-inline std::string HoldersJson(const std::vector<Holder>& holders, size_t budget = kHoldersLineBudget) {
+inline std::string HoldersJson(const std::vector<Holder>& holders, size_t budget = kHoldersLineBudget, size_t inUse = 0) {
     std::string out = "[";
-    size_t listed = 0, more = 0;
+    size_t listed = 0, more = inUse > holders.size() ? inUse - holders.size() : 0;
     for (const auto& h : holders) {
         const std::string item = HolderToJson(h).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         if (out.size() + (listed ? 1 : 0) + item.size() + 1 > budget) { ++more; continue; }
