@@ -106,6 +106,17 @@ public class DumpDiffServiceTests
         Assert.DoesNotContain("A<b>", html);
     }
 
+    // [FIXED-ARRAY-REST-2026-12-23]
+    [Fact]
+    public async Task A_fixed_array_is_shown_with_its_count()
+    {
+        var html = DumpDiffHtmlRenderer.Render(await DiffCaseAsync("fixed_arrays"), minimal: false);
+        Assert.Contains("<code>Stats</code></td><td>0x10 → 0x10</td><td>4 x 3 → 4 x 4</td>", html);
+        Assert.Contains("<code>Slots</code></td><td>0x20 → 0x20</td><td>8 → 8 x 2</td>", html);
+        Assert.Contains("IntProperty[2] → FloatProperty[2]", html);
+        Assert.DoesNotContain("<code>Same</code>", html);
+    }
+
     [Fact]
     public async Task The_full_report_lists_added_removed_and_changed_types_with_their_members()
     {

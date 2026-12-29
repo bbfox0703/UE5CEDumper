@@ -23,7 +23,8 @@ WHAT IT DOES
     3. For each pair of matching classes, computes:
          - props_size delta
          - per-property change set:
-             added / removed / moved (offset OR size delta)
+             added / removed / moved (offset, size OR, for a fixed
+             C array, number of values)
              type changed (e.g. FloatProperty -> DoubleProperty)
          - per-function change set:
              added / removed / signature changed (return_type,
@@ -162,7 +163,7 @@ class ObjectIndexFile(Exception):
 _PARAM_KEYS = {"name": "str", "type": "str", "struct_type": "str", "obj_class": "str", "out": "bool", "ret": "bool",
                "offset": "int", "size": "int"}
 _PROP_KEYS = {"name": "str", "type": "str", "inner_type": "str", "struct_type": "str", "obj_class": "str",
-              "enum": "str", "offset": "int", "size": "int"}
+              "enum": "str", "offset": "int", "size": "int", "array_dim": "int"}
 _FUNC_KEYS = {"name": "str", "return_type": "str", "num_parms": "int", "parms_size": "int", "flags": "any",
               "params": _PARAM_KEYS}
 _ENTRY_KEYS = {"name": "str", "value": "int"}
@@ -325,7 +326,7 @@ class ClassDiff:
     @property
     def has_breaking_change(self) -> bool:
         """`--minimal` mode emits ONLY classes with breaking changes —
-        prop moves (offset/size) or function signature changes. Added /
+        prop moves (offset/size/count) or function signature changes. Added /
         removed fields aren't 'breaking' a working table (the table
         just references an offset that's still there or no longer
         there). A struct whose size changed is breaking too: the size
@@ -422,8 +423,18 @@ def _index_by_path(records: list[dict], label: str, include_engine: bool, what: 
     return out
 
 
-def _diff_props(old_cls: dict, new_cls: dict) -> list[PropChange]:
-    """Per-property change set. Match by name within the class."""
+def _dim(p: dict) -> int:
+    """How many values a property holds: `int Stats[3]` has one entry, whose size is one value's."""
+    return p.get("array_dim", 1)
+
+
+# The first build whose Dump All writes array_dim. An older file has every fixed C array as a plain property.
+_COUNTS_SINCE = 2022
+
+
+def _diff_props(old_cls: dict, new_cls: dict, counts: bool) -> list[PropChange]:
+    """Per-property change set. Match by name within the class. counts: both files say how many values a
+    property holds."""
     old_props = {p["name"]: p for p in old_cls.get("props", []) if p.get("name")}
     new_props = {p["name"]: p for p in new_cls.get("props", []) if p.get("name")}
 
@@ -446,10 +457,11 @@ def _diff_props(old_cls: dict, new_cls: dict) -> list[PropChange]:
                         or op.get("enum") != np.get("enum"))
         offset_changed = op.get("offset") != np.get("offset")
         size_changed = op.get("size") != np.get("size")
+        count_changed = counts and _dim(op) != _dim(np)
         if type_changed:
             changes.append(PropChange(name=name, kind="type_changed",
                                       old=op, new=np))
-        elif offset_changed or size_changed:
+        elif offset_changed or size_changed or count_changed:
             changes.append(PropChange(name=name, kind="moved",
                                       old=op, new=np))
 
@@ -506,7 +518,7 @@ def _diff_funcs(old_cls: dict, new_cls: dict) -> list[FuncChange]:
 
 
 def _diff_types(old_records: list[dict], new_records: list[dict], old_label: str, new_label: str,
-                include_engine: bool, what: str):
+                include_engine: bool, what: str, counts: bool):
     """Classes and structs share a shape (a struct has no functions): (added, removed, changed, unchanged)."""
     old_idx = _index_by_path(old_records, old_label, include_engine, what)
     new_idx = _index_by_path(new_records, new_label, include_engine, what)
@@ -519,7 +531,7 @@ def _diff_types(old_records: list[dict], new_records: list[dict], old_label: str
             added.append(new_cls)
             continue
         old_cls = old_idx[path]
-        prop_changes = _diff_props(old_cls, new_cls)
+        prop_changes = _diff_props(old_cls, new_cls, counts)
         func_changes = _diff_funcs(old_cls, new_cls)
         size_delta = new_cls.get("props_size", 0) - old_cls.get("props_size", 0)
         if prop_changes or func_changes or size_delta != 0:
@@ -621,15 +633,16 @@ def _diff_enums(out: DumpDiff, old_dump: Dump, new_dump: Dump, include_engine: b
 def diff_dumps(old_dump: Dump, new_dump: Dump,
                include_engine: bool = False) -> DumpDiff:
     out = DumpDiff(old_dump=old_dump, new_dump=new_dump)
+    counts = min(old_dump.dumper_build, new_dump.dumper_build) >= _COUNTS_SINCE
     (out.added_classes, out.removed_classes, out.changed,
      out.unchanged_count) = _diff_types(old_dump.classes, new_dump.classes, old_dump.label, new_dump.label,
-                                        include_engine, "class")
+                                        include_engine, "class", counts)
 
     out.structs_skipped = _skip_reason(old_dump, new_dump, "struct")
     if not out.structs_skipped:
         (out.added_structs, out.removed_structs, out.changed_structs,
          out.unchanged_structs) = _diff_types(old_dump.structs, new_dump.structs, old_dump.label,
-                                              new_dump.label, include_engine, "struct")
+                                              new_dump.label, include_engine, "struct", counts)
 
     out.enums_skipped = _skip_reason(old_dump, new_dump, "enum")
     if not out.enums_skipped:
@@ -674,7 +687,7 @@ def _fmt_offset(v: int | None) -> str:
 def _fmt_prop_typestr(p: dict) -> str:
     """Compact type label for a prop — includes inner / struct / object
     qualifier so type-changed entries are unambiguous."""
-    t = p.get("type", "?")
+    t = p.get("type", "?") + (f"[{_dim(p)}]" if _dim(p) > 1 else "")
     extras = []
     if p.get("inner_type"):
         extras.append(f"inner={p['inner_type']}")
@@ -687,6 +700,11 @@ def _fmt_prop_typestr(p: dict) -> str:
     if extras:
         return f"{t} ({', '.join(extras)})"
     return t
+
+
+def _fmt_size(p: dict) -> str:
+    """A property's size: one value's, and how many of them there are."""
+    return f"{p.get('size', '?')}" + (f" x {_dim(p)}" if _dim(p) > 1 else "")
 
 
 def _fmt_params(f: dict) -> str:
@@ -934,7 +952,7 @@ def _render_type_diff(lines: list[str], cd: ClassDiff, minimal: bool) -> None:
             n = pc.new or {}
             lines.append(f"| `{pc.name}` | "
                          f"{_fmt_offset(o.get('offset'))} → {_fmt_offset(n.get('offset'))} | "
-                         f"{o.get('size','?')} → {n.get('size','?')} |")
+                         f"{_fmt_size(o)} → {_fmt_size(n)} |")
         lines.append("")
 
     if type_changed:
@@ -1667,6 +1685,19 @@ def fixture_cases() -> list[tuple[str, Dump, Dump, bool]]:
     norm_old = _make_dump("FakeGame", [_fx_class("X", "//Script/CoreUObject/X", 16)])
     norm_new = _make_dump("FakeGame", [_fx_class("X", "/Script/CoreUObject/X", 16)])
 
+    # [FIXED-ARRAY-REST-2026-12-23] The number of values is a property's too, where both files say it.
+    def dims(build: int, stats: int | None, slots: int | None, last: str) -> Dump:
+        def prop(name: str, kind: str, offset: int, size: int, dim: int | None) -> dict:
+            return {"name": name, "type": kind, "offset": offset, "size": size, **({} if dim is None else {"array_dim": dim})}
+        d = _make_dump("FakeGame", [_fx_class("AShelf", "/Game/X/AShelf", 64, [
+            prop("Stats", "IntProperty", 0x10, 4, stats), prop("Slots", "ObjectProperty", 0x20, 8, slots),
+            prop("Same", "ByteProperty", 0x34, 1, 4), prop("Last", last, 0x38, 4, 2)])])
+        d.meta["dumper_build"] = build
+        return d
+
+    dim_old, dim_new = dims(3000, 3, None, "IntProperty"), dims(3100, 4, 2, "FloatProperty")
+    dim_pre = dims(2021, None, None, "IntProperty")
+
     retype_old = _make_dump("FakeGame", [_fx_class("AHP", "/Game/X/AHP", 16, [
         {"name": "Val", "type": "FloatProperty", "offset": 0x10, "size": 4},
         {"name": "Arr", "type": "ArrayProperty", "offset": 0x18, "size": 16, "inner_type": "IntProperty"},
@@ -1841,6 +1872,8 @@ def fixture_cases() -> list[tuple[str, Dump, Dump, bool]]:
         ("path_normalization", norm_old, norm_new, True),
         ("prop_retyped", retype_old, retype_new, False),
         ("add_only", add_only_old, add_only_new, False),
+        ("fixed_arrays", dim_old, dim_new, False),
+        ("fixed_arrays_old_dump_predates", dim_pre, dim_new, False),
         ("structs", s_old, s_new, False),
         ("structs_include_engine", s_old, s_new, True),
         ("structs_old_dump_predates", pre, s_new, False),

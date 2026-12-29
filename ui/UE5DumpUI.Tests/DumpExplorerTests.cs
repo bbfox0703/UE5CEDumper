@@ -44,6 +44,23 @@ public class DumpExplorerTests
 
     // ---- Reader ----
 
+    // [FIXED-ARRAY-REST-2026-12-23]
+    [Fact]
+    public async Task Reader_ShowsAFixedArrayWithItsCount()
+    {
+        var path = await WriteTempAsync(SampleJsonl.Replace("\"props\":[{\"name\":\"Mana\",\"type\":\"FloatProperty\",",
+            "\"props\":[{\"name\":\"Kits\",\"type\":\"StructProperty\",\"offset\":80,\"size\":8,\"array_dim\":2,\"struct_type\":\"FKit\"}," +
+            "{\"name\":\"Mana\",\"type\":\"FloatProperty\",\"array_dim\":3,"));
+        try
+        {
+            var model = await DumpJsonlReader.ReadAsync(path, ct: TestContext.Current.CancellationToken);
+            Assert.Equal("FloatProperty[3]", model.Entries.Single(e => e.Name == "Mana").TypeInfo);
+            Assert.Equal("StructProperty<FKit>[2]", model.Entries.Single(e => e.Name == "Kits").TypeInfo);
+            Assert.Equal("FloatProperty", model.Entries.Single(e => e.Name == "Health").TypeInfo);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public async Task Reader_FlattensClassesPropsFuncs_AndMeta()
     {
