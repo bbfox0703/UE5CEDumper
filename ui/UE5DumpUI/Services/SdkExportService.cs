@@ -130,7 +130,7 @@ public static class SdkExportService
                 if (fetched.Count == chunkLen)
                     batchResult = fetched;
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (PipeLoss.EndsTheWork(ex))
             {
                 throw;
             }
@@ -160,7 +160,7 @@ public static class SdkExportService
                     {
                         walks[chunkStart + i] = await dump.WalkClassAsync(addr, ct);
                     }
-                    catch (OperationCanceledException)
+                    catch (Exception ex) when (PipeLoss.EndsTheWork(ex))
                     {
                         throw;
                     }

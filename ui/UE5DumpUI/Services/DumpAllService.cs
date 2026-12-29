@@ -265,7 +265,7 @@ public static class DumpAllService
         {
             enumList = await dump.ListEnumsDetailedAsync(ct);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (PipeLoss.EndsTheWork(ex))
         {
             throw;
         }
@@ -354,7 +354,7 @@ public static class DumpAllService
             if (fetched.Count == chunk.Count)
                 batchResult = fetched;
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (PipeLoss.EndsTheWork(ex))
         {
             throw;
         }
@@ -437,7 +437,7 @@ public static class DumpAllService
                         Total: -1));
                 }
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (PipeLoss.EndsTheWork(ex))
             {
                 throw;
             }

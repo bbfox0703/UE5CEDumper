@@ -184,8 +184,7 @@ public static class UsmapExportService
                 var classInfo = await dump.WalkClassAsync(addr, ct);
                 classInfos.Add(classInfo);
             }
-            // A cancel and a lost connection end the export: every class after them would count as unreadable too.
-            catch (Exception ex) when (ex is not (OperationCanceledException or IOException))
+            catch (Exception ex) when (!PipeLoss.EndsTheWork(ex))
             {
                 unreadable++;
             }

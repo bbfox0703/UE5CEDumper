@@ -13,5 +13,5 @@ public static class PipeLoss
     /// <summary>True when the work is over rather than one item of it failed: the caller cancelled, the connection broke
     /// under the request, or it was gone before the request. A loop that takes such a failure for a bad item
     /// fails every item after it too, and publishes a file with little in it.</summary>
-    public static bool EndsTheWork(Exception ex) => ex is OperationCanceledException;
+    public static bool EndsTheWork(Exception ex) => ex is OperationCanceledException or IOException or PipeNotConnectedException;
 }
