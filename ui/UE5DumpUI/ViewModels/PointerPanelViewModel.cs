@@ -777,7 +777,6 @@ public partial class PointerPanelViewModel : ViewModelBase
     public void ClearOnDisconnect()
     {
         HasData = false;
-        ClearError();   // the error of the game that is gone
         ResetScanState();
         NotifyComputedProperties();
     }
@@ -808,6 +807,9 @@ public partial class PointerPanelViewModel : ViewModelBase
     /// </summary>
     public void ResetScanState()
     {
+        // The error of the game that is gone. Here, for both ends of a session: a scan that slept through the disconnect
+        // writes its own after the disconnect's clear.
+        ClearError();
         IsScanning = false;
         ScanComplete = false;
         ScanStatusText = "";
