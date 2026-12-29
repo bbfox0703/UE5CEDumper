@@ -557,6 +557,43 @@ public sealed class PipePerProcessConnectTests
         Assert.False(lanes.IsConnected);
     }
 
+    /// <summary>Connect while connected (Inject on the game already open) forgets the last game-thread level, so it says
+    /// so: a banner it left up would stay, since a running game is then no change.</summary>
+    [Fact]
+    public async Task Connecting_again_withdraws_a_stall_it_forgets()
+    {
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        using var a = new NamedPipeServerStream(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte,
+                                                PipeOptions.Asynchronous, 65536, 65536);
+        using var b = new NamedPipeServerStream(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte,
+                                                PipeOptions.Asynchronous, 65536, 65536);
+        var ct = TestContext.Current.CancellationToken;
+        var accepted = Task.WhenAll(a.WaitForConnectionAsync(ct), b.WaitForConnectionAsync(ct));
+        using var lanes = new LaneRoutingPipeClient(new MockLoggingService());
+        var levels = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        lanes.GameThreadStalledChanged += levels.Enqueue;
+        await lanes.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        // Either server can have the interactive lane: each answers what it is asked.
+        async Task Answer(NamedPipeServerStream server)
+        {
+            using var reader = new StreamReader(server, leaveOpen: true);
+            if (await reader.ReadLineAsync(ct) is not { } asked) return;
+            int id = JsonNode.Parse(asked.TrimStart('\uFEFF'))!["id"]!.GetValue<int>();
+            var reply = $"{{\"id\":{id},\"ok\":true,\"game_thread_stalled\":true}}\n";
+            await server.WriteAsync(System.Text.Encoding.UTF8.GetBytes(reply), ct);
+        }
+        _ = Answer(a);
+        _ = Answer(b);
+        await lanes.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.Equal(new[] { true }, levels);
+
+        await lanes.ConnectAsync(name, ct);
+
+        Assert.True(lanes.IsConnected);
+        Assert.Equal(new[] { true, false }, levels);
+    }
+
     /// <summary>One lane's pipe dies, and the router takes the other down with it. Nobody cancelled anything: what was
     /// waiting on the other lane ends as a lost connection too, or a game exit reads as "First Scan cancelled". The
     /// user's own Disconnect is still a cancel.</summary>

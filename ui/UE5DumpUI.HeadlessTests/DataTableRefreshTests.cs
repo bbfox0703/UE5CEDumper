@@ -105,10 +105,43 @@ public class DataTableRefreshTests
         var vm = Opened();
         var said = new List<string?>();
         vm.Fields[^1].PropertyChanged += (_, e) => said.Add(e.PropertyName);
-        TableDump.RowCount = 0;
+        TableDump.RowCount = 0;                                      // the DLL's own answer is an error; see the next test
         vm.RefreshCommand.Execute(null);
         Dispatcher.UIThread.RunJobs();
         Assert.False(vm.Fields[^1].IsContainerNavigable);
         Assert.Contains(nameof(LiveFieldValue.IsContainerNavigable), said);
+    });
+
+    [Fact]
+    public Task Rows_that_can_no_longer_be_read_leave_the_grid() => Headless.Run(() =>
+    {
+        // The DLL finds the RowMap by its rows, so it answers for an emptied table with an error. The rows of the last
+        // reading may be freed memory by now: nothing may lead to them.
+        var vm = Opened();
+        var rowMap = vm.Fields[^1];
+        TableDump.RowsFail = new InvalidOperationException("RowMap not found by probing");
+        vm.RefreshCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new[] { "RowStruct", "Version" }, vm.Fields.Select(f => f.Name));
+        vm.NavigateToContainerCommand.Execute(rowMap);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("DataTable", vm.CurrentClassName);
+
+        TableDump.RowsFail = null;                                   // ...and it is back once it has rows again
+        vm.RefreshCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new[] { "RowStruct", "Version", "RowMap" }, vm.Fields.Select(f => f.Name));
+    });
+
+    [Fact]
+    public Task A_failed_read_for_a_table_left_since_touches_nothing() => Headless.Run(() =>
+    {
+        var vm = Opened();
+        TableDump.RowsFail = new InvalidOperationException("RowMap not found by probing");
+        vm.RefreshCommand.Execute(null);                             // fails, and has not landed yet
+        vm.NavigateToContainerCommand.Execute(vm.Fields[^1]);
+        Dispatcher.UIThread.RunJobs();
+        Assert.StartsWith("DataTable<", vm.CurrentClassName);
+        Assert.Equal(2, vm.Fields.Count);
     });
 }
