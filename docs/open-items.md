@@ -36,7 +36,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[CEXML-SET-OBJECT-FLAT]` | LOW | In a CE table export, a set of object pointers lists its items as flat values that cannot be opened. | nothing | todo |
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists; at Drill Depth 0 struct array enums show numbers. | nothing | todo |
 | `[CALLEXPORT-PROCESS-NAME]` | LOW | The call_export rig does not find a Shipping process by its short name and dies on the localized empty tasklist reply. | nothing | todo |
-| `[EXPOFF-ROUND3-PAUSED]` | LOW | An Apply or Hold in flight when the experimental features are unticked can land after the teardown, and the fly_toggle hotkey path has no test. | nothing | todo |
 | `` **The mailbox gate pins only `ContractVersion` `` | LOW | No gate compares the C# mailbox offsets and command ids, or Teleport's inline ones, with Mimic.h. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | LOW | A file larger than the Recycle Bin is deleted for good without a warning. | nothing | todo |
 | `WideGrade` | LOW | A 4-byte enum is captured and scanned as its low byte only, so 24000 reads as 192. | nothing | todo |

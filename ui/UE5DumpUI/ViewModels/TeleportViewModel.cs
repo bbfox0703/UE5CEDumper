@@ -5659,6 +5659,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 // A connect's prime may still be reading the DLL, and until it lands the cards hold what the disconnect
                 // reset: what it then found running would stay on. It is quiet and catches its own failures.
                 await ConnectPrime;
+                await ExperimentalCommandsInFlightAsync();
                 bool done = await TurnOffRunningExperimentalAsync();
                 // Keep Foreground last: an untick is a click in the UI, so the game is unfocused, and a game that idles
                 // then could not run the un-hide and collision restore above, which need its game thread.
@@ -5684,6 +5685,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         try
         {
             await prime;
+            await ExperimentalCommandsInFlightAsync();
             if (gen != _connectTeardownGen || !IsConnected || ExperimentalEnabled) return;
             int gateGen = _hotkeyReleaseGen;
             bool done = _foregroundKnown;
@@ -5695,6 +5697,24 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             if (done && gen == _connectTeardownGen) PayOwedTeardown(gateGen);
         }
         catch (Exception ex) { _log.Error("Teleport connect-time experimental teardown failed", ex); }
+    }
+
+    /// <summary>[EXPOFF-ROUND3-PAUSED] Waits for every experimental ON or OFF the DLL has not answered yet: a card says
+    /// its feature runs once the answer is in, so a teardown that read the cards before it would leave an ON running.
+    /// None starts meanwhile: the cards are hidden and their hotkeys dropped while the gate is off.</summary>
+    private async Task ExperimentalCommandsInFlightAsync()
+    {
+        CommunityToolkit.Mvvm.Input.IAsyncRelayCommand[] commands =
+        [
+            ApplyFlyCommand, ResetFlyCommand, ApplySeeThroughCommand, ResetSeeThroughCommand,
+            HoldStealthCommand, ResetStealthCommand, ForceForegroundLockOnCommand, ForceForegroundLockOffCommand,
+        ];
+        foreach (var command in commands)
+        {
+            // Each command reports its own failure; here only its end counts.
+            if (command.ExecutionTask is { } running)
+                await running.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+        }
     }
 
     /// <summary>[EXPOFF-ROUND3-PAUSED] A teardown knew what ran and every OFF it sent landed (its caller decides that):

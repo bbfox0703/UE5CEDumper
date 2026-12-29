@@ -980,7 +980,8 @@ source and editor are installed for when they are needed.
   only reads, and the release follows the card's own armed hold (new badge `Armed @0`, `str.TP.StArmed` /
   `str.TP.StRearmRefused`); an untick gives Live Funcs' kept trace back at once (`pe_trace_release`), also when the
   Stop's reply lands after it; the tabs that lock the box are one answer the tooltip and the view share. On dev: C# 6641
-  (6640 passed, 1 skipped), headless 68 / 68. Live check owed: `[LF-EXPOFF-TRACE]`'s list below. Noted by the builder,
+  (6640 passed, 1 skipped), headless 68 / 68. Live check owed: `[LF-EXPOFF-TRACE]`'s list below. ✅ **Both below done 2026-12-29, red then green; in build 3839:** the untick waits for the ON still on its way, and
+  the fly_toggle path has its tests. Noted by the builder,
   not taken: an Apply / Hold still in flight at the untick can land after the teardown read the card; the fly_toggle
   hotkey path has no test. **Decided 2026-10-14 (the maintainer: accepted):** a connect with the features off now
   tears down only an owed untick, so a Fly or Keep Foreground started from a CE record while the features are off is left alone (reverting
