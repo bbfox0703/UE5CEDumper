@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <MinHook.h>
 #include <atomic>
+#include <cwchar>
 #include <mutex>
 #include <utility>
 
@@ -39,8 +40,15 @@ std::atomic<HWND>      g_gameWindow{nullptr};
 bool                   g_hookInstalled = false;
 bool                   g_mhInitialized = false;
 
-// Per-window property key holding the original WNDPROC of a window we subclassed.
-constexpr const wchar_t* kOrigProcProp = L"UE5CEDumper_Grausam_OrigProc";
+// Per-window property key holding the original WNDPROC of a window we subclassed. The name carries an address in this
+// module, so each copy of the dumper in the process has its own: a copy that took over must still hook a window an
+// earlier copy left hooked, and the earlier handler, switched off, passes on to what it kept itself.
+// [GRAUSAM-SUBCLASS-PROP-SHARED]
+const wchar_t* const kOrigProcProp = [] {
+    static wchar_t name[64];
+    swprintf_s(name, L"UE5CEDumper_Grausam_OrigProc_%p", static_cast<const void*>(name));
+    return static_cast<const wchar_t*>(name);
+}();
 
 // ── Window enumeration ───────────────────────────────────────────────
 
@@ -165,7 +173,7 @@ BOOL CALLBACK SubclassEnumProc(HWND hwnd, LPARAM /*lp*/) {
     if (pid != ::GetCurrentProcessId()) return TRUE;
     if (!::IsWindowVisible(hwnd)) return TRUE;
     if (::GetWindow(hwnd, GW_OWNER) != nullptr) return TRUE;
-    if (::GetPropW(hwnd, kOrigProcProp)) return TRUE;  // already subclassed by us
+    if (::GetPropW(hwnd, kOrigProcProp)) return TRUE;  // already subclassed by this copy
 
     WNDPROC orig = reinterpret_cast<WNDPROC>(
         static_cast<LONG_PTR>(::GetWindowLongPtrW(hwnd, GWLP_WNDPROC)));
