@@ -854,8 +854,8 @@ uintptr_t GetOuter(uintptr_t uobjectAddr);
 // Get the FName-based name of a UObject
 std::string GetName(uintptr_t uobjectAddr);
 
-// Release the per-UObject GetName cache (bounds long-session growth + clears
-// stale names after UObject address reuse). Call at snapshot/re-scan start.
+// Release the per-UObject GetName cache: gives its memory back (GetName bounds it on its own) and covers a name table
+// read again. Call at snapshot/re-scan start.
 void ClearNameCache();
 
 // Lazy UE5.5+ version marker: true once any class walk has encountered a reflected

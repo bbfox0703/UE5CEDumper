@@ -869,7 +869,11 @@ std::string GetName(uintptr_t uobjectAddr) {
     // with the copy made under the lock, so no reference into this map ever escapes.
     // (The two class caches do hand out references, which is why they cannot do this.)
     if (!name.empty()) {
+        std::unordered_map<uintptr_t, NameCacheEntry> full;   // freed after the lock: other threads need not wait for it
         std::lock_guard<std::mutex> lk(s_nameCacheMutex);
+        // Bounded here and not only by ClearNameCache: a client that stays connected (the MCP server) keeps the last
+        // disconnect from coming. All of it goes at once -- a name let go is only decoded again.
+        if (s_nameCache.size() >= kMaxNameCacheEntries && !s_nameCache.count(uobjectAddr)) full.swap(s_nameCache);
         s_nameCache[uobjectAddr] = NameCacheEntry{live, name};
     }
 
@@ -884,8 +888,7 @@ void ClearNameCache() {
     // Two reasons to purge, and STALENESS IS NOT ONE OF THEM: every hit is
     // witnessed against the FName bytes it was decoded from, so a recycled address
     // cannot return a destroyed object's name even between purges.
-    // The reasons are (a) bounding growth — one entry per GObjects slot ever named,
-    // millions of strings and ~150-200 MB on a 2M-object game — and (b) covering a
+    // The reasons are (a) giving the memory back — GetName itself bounds it, at kMaxNameCacheEntries — and (b) covering a
     // Serie::Init re-run, the one event that can remap a ComparisonIndex and so make
     // an unchanged witness decode to a different string.
     //
