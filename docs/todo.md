@@ -4148,6 +4148,12 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
+- ✅ `[TRAINER-SETUP-AGAIN-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): the standalone trainer's timers live in
+  Cheat Engine, not in the game or the table. Ticking Setup again after a game restart or a reopened table left the old ones running with
+  nothing to stop them: speed was forced with its row off, and ticking the row multiplied it twice. Setup now ends them first, and
+  nothing is written in a process other than the one Setup ran in.
+- ✅ `[TRAINER-SETUP-UNTICK-2026-12-29]` (LOW, found and done 2026-12-29, red then green; in build 3843): unticking Setup turned every cheat off
+  and left their rows ticked. It now unticks them.
 - ✅ `[SCRIPT-NAME-PERCENT-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): the Freeze script put the
   property's name into a `string.format` text that runs after the freeze has started, so a name with a `%` raised there: Cheat Engine
   left the row unticked and the freeze ran on with nothing to stop it. The baked invoke's return line had the same. No game with such a

@@ -77,8 +77,14 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "-- Offsets go stale if the game is patched -- regenerate from UE5CEDumper.");
         Line(sb, "-- ============================================================");
 
+        // [TRAINER-SETUP-AGAIN-2026-12-29] UE5T and its timers live in CE's Lua state, which outlasts the game's process and
+        // the table: replaced as they are, the timers would write on with nothing left that can stop them.
+        Line(sb, "-- End what an earlier Setup started: Cheat Engine keeps it when the game restarts or a table is opened.");
+        AppendTurnEverythingOff(sb);
+        Line(sb);
         // Config table (baked)
         Line(sb, "UE5T = {");
+        Line(sb, "  pid = getOpenedProcessID(),   -- every address below is this process's");
         Line(sb, $"  module = {LuaModule(o.Module)},");
         Line(sb, $"  aob = '{o.GWorldAob}', pos = {o.GWorldAobPos}, aoblen = {o.GWorldAobLen},");
         Line(sb, "  sym = 'ue5t_gworld',");
@@ -97,6 +103,7 @@ public static class StandaloneTrainerScriptGenerator
             Line(sb, $"    {{ off = {Hex(b.ByteOffset)}, mask = {Hex(b.Mask)}, protect = {b.Protect} }},   -- {b.Name}");
         Line(sb, "  },");
         Line(sb, "  tickMs = 50,");
+        Line(sb, "  rows = {},   -- the feature rows ticked since, by record ID");
         Line(sb, "}");
         Line(sb);
 
@@ -149,11 +156,33 @@ public static class StandaloneTrainerScriptGenerator
 
         // DISABLE: stop everything + drop the symbol
         BeginDisable(sb);
+        AppendTurnEverythingOff(sb);
+        Line(sb, "UE5T_ready = false");
+        Line(sb, "if UE5T then");
+        Line(sb, "  synchronize(function() unregisterSymbol(UE5T.sym) end)");
+        // [TRAINER-SETUP-UNTICK-2026-12-29] Their own [DISABLE] has nothing left to undo, so it is not run where CE can say so.
+        Line(sb, "  -- The rows whose cheats just went off: none may go on showing as on.");
+        Line(sb, "  for id in pairs(UE5T.rows) do");
+        Line(sb, "    local mr = getAddressList().getMemoryRecordByID(id)");
+        Line(sb, "    if mr and mr.Active then");
+        Line(sb, "      if mr.disableWithoutExecute then mr.disableWithoutExecute() else mr.Active = false end");
+        Line(sb, "    end");
+        Line(sb, "  end");
+        Line(sb, "  UE5T.rows = {}");
+        Line(sb, "end");
+        Line(sb, $"if DEBUG == 0 then {Close} end");
+        EndDisable(sb);
+        return sb.ToString();
+    }
+
+    /// <summary>Stops every timer and puts back what each one held. God Mode and Fly are undone here and not left to their
+    /// own records: those need the symbol and the preset tag. Only when the timer ran -- otherwise the values are the
+    /// game's own. In another process nothing is written: <c>UE5T_pawn</c> answers nil there.</summary>
+    private static void AppendTurnEverythingOff(StringBuilder sb)
+    {
         Line(sb, "if UE5T then");
         Line(sb, "  if UE5T_stopKnob then UE5T_stopKnob('speed'); UE5T_stopKnob('grav'); UE5T_stopKnob('jump') end");
         Line(sb, "  local t = UE5T.god_timer");
-        // God Mode and Fly are undone here and not left to their own records: those need the symbol and the preset
-        // tag, which go below. Only when the timer ran -- otherwise the values are the game's own.
         Line(sb, "  if t then");
         Line(sb, "    t.destroy(); UE5T.god_timer = nil");
         Line(sb, "    UE5T_restoreGod()");
@@ -164,17 +193,17 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "    UE5T_restoreFly()");
         Line(sb, "  end");
         Line(sb, "  UE5T.fly_preset = nil");
-        Line(sb, "  synchronize(function() unregisterSymbol(UE5T.sym) end)");
         Line(sb, "end");
-        Line(sb, "UE5T_ready = false");
-        Line(sb, $"if DEBUG == 0 then {Close} end");
-        EndDisable(sb);
-        return sb.ToString();
     }
+
+    /// <summary>The feature is on: Setup's untick turns it off and unticks this row.</summary>
+    private static void AppendRowIsOn(StringBuilder sb) =>
+        Line(sb, "if memrec then UE5T.rows[memrec.ID] = true end");
 
     private static void AppendGlobals(StringBuilder sb)
     {
         Line(sb, "function UE5T_pawn()");
+        Line(sb, "  if UE5T.pid ~= getOpenedProcessID() then return nil end   -- another game, or this one restarted: tick Setup again");
         Line(sb, "  local addr = readQword(UE5T.sym)   -- *(gworld slot) = UWorld*");
         Line(sb, "  if not addr or addr == 0 then return nil end");
         Line(sb, "  for _, h in ipairs(UE5T.toPawn) do");
@@ -268,6 +297,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "  return");
         Line(sb, "end");
         Line(sb, $"UE5T_startKnob('{key}', {Hex(off)}, {mult})");
+        AppendRowIsOn(sb);
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndEnable(sb);
         BeginDisable(sb);
@@ -290,6 +320,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, $"local HEIGHT = {height}            -- edit: jump-height multiplier");
         Line(sb, "local MULT = math.sqrt(HEIGHT)   -- velocity scales with sqrt(height)");
         Line(sb, $"UE5T_startKnob('jump', {Hex(off)}, MULT)");
+        AppendRowIsOn(sb);
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndEnable(sb);
         BeginDisable(sb);
@@ -324,6 +355,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "end");
         Line(sb, "t.Enabled = true");
         Line(sb, "UE5T.god_timer = t");
+        AppendRowIsOn(sb);
         Line(sb, "dbg('[UE5 Trainer] GodMode ON')");
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndEnable(sb);
@@ -409,6 +441,7 @@ public static class StandaloneTrainerScriptGenerator
         Line(sb, "end");
         Line(sb, "t.Enabled = true");
         Line(sb, "UE5T.fly_timer = t");
+        AppendRowIsOn(sb);
         Line(sb, $"dbg('[UE5 Trainer] Fly ON ({k.Name}, turn with mouse)')");
         Line(sb, $"if DEBUG == 0 then {Close} end");
         EndEnable(sb);

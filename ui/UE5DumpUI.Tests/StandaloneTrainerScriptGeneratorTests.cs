@@ -177,6 +177,7 @@ public class StandaloneTrainerScriptGeneratorTests
             function isKeyPressed(k) return k == 0x5A end          -- Z, up
             function getForegroundProcess() return 1 end
             function getOpenedProcessID() return 1 end
+            function getAddressList() return { getMemoryRecordByID = function() return nil end } end
             function synchronize(f) f() end
             function unregisterSymbol(s) M[s] = nil end
             function getLuaEngine() return { Close = function() end } end
