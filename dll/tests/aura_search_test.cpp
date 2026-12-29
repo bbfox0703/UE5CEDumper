@@ -58,7 +58,10 @@ struct Vault {
     int32_t at = 0x30;
     int32_t Take(int32_t size) { const int32_t o = (at + 7) & ~7; at = o + size; return o; }
 };
-static uintptr_t Leaf(const Kind& k, const char* name, int32_t off, uintptr_t meta) { return P(k.prop, name, off, k.size, meta); }
+// An enum's `meta` is its UnderlyingProp, which is read once its Enum slot holds one.
+static uintptr_t Leaf(const Kind& k, const char* name, int32_t off, uintptr_t meta) {
+    return P(k.prop, name, off, k.size, meta, meta && std::string(k.prop) == "EnumProperty" ? Enum("EWide", { { "EWide::None", 0 } }) : 0);
+}
 
 // `where`: which of the places, in this order; empty means all.
 static uintptr_t Many(uintptr_t prop, int32_t count) {
@@ -250,6 +253,11 @@ static void Values() {
         { "uint64", DataType::UInt64, "14242424242424242424", { "UInt64Property", 8, Num<uint64_t>(14242424242424242424ull), {} } },
         { "float", DataType::Float, "42.5", { "FloatProperty", 4, Num<float>(42.5f), {} } },
         { "double", DataType::Double, "42.25", { "DoubleProperty", 8, Num<double>(42.25), {} } },
+        // [WIDE-ENUM-LOW-BYTE] An enum is the integer it is stored as: a byte, or a wider one by its underlying type, or by its size alone.
+        { "enum", DataType::UInt8, "242", { "EnumProperty", 1, Num<uint8_t>(242), [] { return P("ByteProperty", "Under", 0, 1); } } },
+        { "wide-enum", DataType::Int32, "24000", { "EnumProperty", 4, Num<int32_t>(24000), [] { return P("IntProperty", "Under", 0, 4); } } },
+        { "wide-enum.unsigned", DataType::UInt16, "42424", { "EnumProperty", 2, Num<uint16_t>(42424), [] { return P("UInt16Property", "Under", 0, 2); } } },
+        { "wide-enum.of-its-size", DataType::Int64, "-4242424242", { "EnumProperty", 8, Num<int64_t>(-4242424242), {} } },
         { "string", DataType::FString, "Sword", { "StrProperty", 16, [](uintptr_t at) { Wide(at, L"A sword"); }, {}, 8 } },
         { "utf8", DataType::FString, "Sword", { "Utf8StrProperty", 16, [](uintptr_t at) { Narrow(at, "A sword"); }, {}, 8 } },
         { "name", DataType::FName, "Sword", { "NameProperty", 8, [](uintptr_t at) { Name(at, "Sword"); }, {}, 4 } },
@@ -456,6 +464,16 @@ static void Snapshots() {
     blk("SNAPSHOT: what is written down of every object");
     Row("snapshot.everything", FU, [&] { Keep(Int()); return Taken(); });
     Row("snapshot.fixed-array", FU, [&] { Shelf(); return Taken(); });
+    // [WIDE-ENUM-LOW-BYTE] All of its bytes, as the integer it is; beside a one-byte enum, which a scope without bytes leaves out.
+    Row("snapshot.wide-enum", FU, [&] { Keep({ "EnumProperty", 4, Num<int32_t>(24000), [] { return P("IntProperty", "Under", 0, 4); } }); return Taken(); });
+    Row("snapshot.wide-enum.no-byte", F, [&] {
+        const uintptr_t o = Obj(Class("BP_Door_C", 0x40, { P("EnumProperty", "Wide", 0x30, 4), P("EnumProperty", "Small", 0x34, 1) }), "Door");
+        Put<int32_t>(o + 0x30, 24000); B(o)[0x34] = 7;
+        Slot(20, o, 0);
+        std::string s = Taken();
+        Capture q; q.scope = DataType::NumericNoByte;
+        return s + "\n  " + Taken(q);
+    });
     Row("snapshot.fixed-array.many", F, [&] {   // 512 of an object past the first, in structs and out; the field after them is there
         const uintptr_t pair = Struct("Pair", 8, 4, { P("IntProperty", "A", 0, 4), P("IntProperty", "B", 4, 4) });
         const uintptr_t o = Obj(Class("BP_Long_C", 0x3000, { Many(P("IntProperty", "Long", 0x30, 4), 600), Many(P("StructProperty", "Pairs", 0x1000, 8, pair), 600), P("IntProperty", "Last", 0x2FF0, 4) }), "Long", 0, 0x3000);
@@ -1923,6 +1941,16 @@ static void Groups() {
         Slot(20, o, 0);
         Group q{ { { "100", "" }, { "50", "" } } }; q.deep = true;
         return Together(q);
+    });
+    Row("groups.wide-enum", F, [&] {   // [WIDE-ENUM-LOW-BYTE] of the object, and of an element of an array
+        const auto kind = [] { return P("EnumProperty", "Kind", 0, 4); };
+        const uintptr_t unit = Struct("Unit", 8, 4, { kind(), P("IntProperty", "Life", 4, 4) });
+        const uintptr_t o = Obj(Class("BP_Squad_C", 0x60, { P("ArrayProperty", "Units", 0x30, 16, P("StructProperty", "Units", 0, 8, unit)), P("EnumProperty", "Kind", 0x40, 4), P("IntProperty", "Life", 0x44, 4) }), "Squad"), units = Data(16);
+        for (const uintptr_t at : { o + 0x40, units + 8 }) { Put<int32_t>(at, 24000); Put<int32_t>(at + 4, 100); }
+        Head(o + 0x30, units, 2, 2);
+        Slot(20, o, 0);
+        Group q{ { { "24000", "" }, { "100", "" } } }; q.deep = true;
+        return Together(q) + "\n   its low byte: " + Together({ { { "192", "", ScanType::Exact, DataType::NumericAll }, { "100", "" } } });
     });
     Row("groups.missing-one", F, [&] { Hero(); return Together({ { { "100", "" }, { "18", "" } } }) + "\n   the same value twice: " + Together({ { { "17", "" }, { "17", "" } } }); });
     Row("groups.ill-asked", F, [&] { Hero(); return Together({ { { "17", "" } } }) + "\n   " + Together({ {} }) + "\n   " + Together({ { { "17", "" }, { "", "" } } }) + "\n   " + Together({ { { "17", "" }, { "x", "" } } }); });

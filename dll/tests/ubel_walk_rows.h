@@ -291,6 +291,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     el[0] value='EColor::Green' hex='01' enum='EColor::Green' raw=1
     el[1] value='EColor::MAX' hex='FF' enum='EColor::MAX' raw=255
     el[2] value='9' hex='09' raw=9)~~" },
+    { "array.enum.wide",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000002 00000004' count=2 inner='EnumProperty' elemSize=2 innerProp=<prop It> data=<#1> elemEnum=<EHigh>
+    elemEntry EHigh::Max=65535
+    el[0] value='EHigh::Max' hex='FFFF' enum='EHigh::Max' raw=65535
+    el[1] value='-2' hex='FEFF' raw=-2)~~" },
     { "array.fieldpath",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000004 00000006' count=4 inner='FieldPathProperty' elemSize=32 innerProp=<prop It> data=<#1>
     el[0] value='Health.BP_Hero_C' hex='00000000000000000000000000000000<#2>0200000002000000'
@@ -565,6 +570,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     el[1] value='{First=5, Last=6}' hex='05000000000000000000000000000000'
       .First:IntProperty@0/4 value='5'
       .Last:IntProperty@2040/4 value='6')~~" },
+    { "array.struct.wide-enum",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000001 00000003' count=1 inner='StructProperty' innerStruct='Wide' elemSize=8 innerProp=<prop It> innerStructAt=<Wide> data=<#1>
+    el[0] value='{Kind=EHigh::Max, Num=0}' hex='FFFF000000000000'
+      .Kind:EnumProperty@0/2 value='EHigh::Max'
+      .Num:IntProperty@4/4 value='0')~~" },
     { "array.weak",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000005 00000007' count=5 inner='WeakObjectProperty' elemSize=8 innerProp=<prop It> data=<#1>
     el[0] value='Hero (BP_Hero_C)' hex='0000000700000046' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
@@ -1098,9 +1108,29 @@ Num:IntProperty@1C/4)~~" },
     entry EColor::Red=0
     entry EColor::Green=1
     entry EColor::MAX=255)~~" },
+    { "enum.2.max",
+      R"~~(It:EnumProperty@30/2 typed='EHigh::Max' hex='FFFF' enum=65535 enumName='EHigh::Max' enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
+    { "enum.2.negative",
+      R"~~(It:EnumProperty@30/2 typed='EHigh::Low' hex='FEFF' enum=-2 enumName='EHigh::Low' enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
+    { "enum.4.max",
+      R"~~(It:EnumProperty@30/4 typed='EHigh::All' hex='FFFFFFFF' enum=4294967295 enumName='EHigh::All' enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
     { "enum.4.negative",
       R"~~(It:EnumProperty@30/4 typed='EDebt::Owed' hex='FBFFFFFF' enum=-5 enumName='EDebt::Owed' enumAt=<EDebt>
     entry EDebt::Owed=-5)~~" },
+    { "enum.4.unknown",
+      R"~~(It:EnumProperty@30/4 typed='-7' hex='F9FFFFFF' enum=-7 enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
     { "enum.8",
       R"~~(It:EnumProperty@30/8 typed='EColor::Green' hex='0100000000000000' enum=1 enumName='EColor::Green' enumAt=<EColor>
     entry EColor::Red=0
@@ -3500,6 +3530,8 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~('EColor::Green')~~" },
     { "shown.enum.8",
       R"~~('EColor::Green')~~" },
+    { "shown.enum.max",
+      R"~~('EHigh::Max')~~" },
     { "shown.enum.negative",
       R"~~('-5')~~" },
     { "shown.enum.unknown",
@@ -3666,6 +3698,8 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~('Green (1)')~~" },
     { "snap.EnumProperty.2.7",
       R"~~('7 (not in EColor)')~~" },
+    { "snap.EnumProperty.2.max",
+      R"~~('Max (65535)')~~" },
     { "snap.EnumProperty.8.-1",
       R"~~('Less (-1)')~~" },
     { "snap.EnumProperty.8.1",
@@ -4339,6 +4373,11 @@ Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "table.tiny",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.wide-enum",
+      R"~~(table ok rows=1 mapAt=48 struct=<Wide> structName='Wide' fname=8 stride=24
+  row[0] 'One' at <#2>
+Kind:EnumProperty@0/2 hex='FFFF' enum=65535 enumName='EHigh::Max' enumAt=<EHigh>
+Num:IntProperty@4/4 typed='0' hex='00000000')~~" },
     { "text",
       R"~~(It:TextProperty@30/24 typed='Press Start' hex='<#1>' str='Press Start')~~" },
     { "text.behind-pointer",

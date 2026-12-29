@@ -1899,6 +1899,15 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
   300 and 55: 0 in 11 objects of 9 classes
   700 and 12: 0 in 11 objects of 9 classes
   700 and 9: 0 in 11 objects of 9 classes)~~" },
+    { "groups.wide-enum",
+      R"~~(2 in 5 objects of 3 classes
+    Squad#20
+      - BP_Squad_C.Kind:IntProperty@64=C05D0000 at=<Squad+40> anchor=1 mask=0
+      - BP_Squad_C.Life:IntProperty@68=64000000 at=<Squad+44> anchor=1 mask=0
+    Squad#20
+      - BP_Squad_C.Units[1].Kind:IntProperty@0=C05D0000 at=<#1+8> anchor=2 num=2 mask=0
+      - BP_Squad_C.Units[1].Life:IntProperty@0=64000000 at=<#1+C> anchor=2 num=2 mask=0
+   its low byte: 0 in 5 objects of 3 classes)~~" },
     { "held.any",
       R"~~(found 9 in 5 objects of 1 classes
     Packed#20 BP_Packed_C.Kit.Count:IntProperty@56 = 4242 at=<Packed+38> anchor=1 mask=0
@@ -7403,6 +7412,51 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
   took 25 of 25
     #20 BP_Good_C Vault in  /Vault at=<Vault>
         Direct:IntProperty@48=92100000)~~" },
+    { "snapshot.wide-enum",
+      R"~~(took 21 of 21
+    #20 BP_Vault_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=C05D0000
+        Outer.Middle.Other:DoubleProperty@64=0000000000000000
+        Outer.Middle.Inner:IntProperty@72=C05D0000
+        Maybe:IntProperty@80=C05D0000
+        Items[0]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Items[1]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=C05D0000
+        Items[2]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Parts[0]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Parts[2]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=C05D0000
+        Stock[0]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Stock[2]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=C05D0000
+        Known.Key[0]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Known.Key[2]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=C05D0000
+        Slots[1].Held[0]: :IntProperty@0=00000000
+        Slots[1].Held[1]: :IntProperty@0=00000000
+        Slots[1].Held[2]: :IntProperty@0=C05D0000)~~" },
+    { "snapshot.wide-enum [U]",
+      R"~~(took 21 of 21
+    #20 BP_Vault_C Vault in  /Vault at=<Vault>
+        Direct:IntProperty@48=C05D0000
+        Outer.Middle.Other:DoubleProperty@64=0000000000000000
+        Outer.Middle.Inner:IntProperty@72=C05D0000
+        Items[0]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Items[1]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=C05D0000
+        Items[2]: Part.Other:DoubleProperty@0=0000000000000000 Part.Inner:IntProperty@0=00000000
+        Parts[0]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Parts[2]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=C05D0000
+        Stock[0]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Stock[2]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=C05D0000
+        Known.Key[0]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=00000000
+        Known.Key[2]: Other:DoubleProperty@0=0000000000000000 Inner:IntProperty@0=C05D0000
+        Slots[1].Held[0]: :IntProperty@0=00000000
+        Slots[1].Held[1]: :IntProperty@0=00000000
+        Slots[1].Held[2]: :IntProperty@0=C05D0000)~~" },
+    { "snapshot.wide-enum.no-byte",
+      R"~~(took 21 of 21
+    #20 BP_Door_C Door in  /Door at=<Door>
+        Wide:IntProperty@48=C05D0000
+        Small:EnumProperty@52=07
+  took 21 of 21
+    #20 BP_Door_C Door in  /Door at=<Door>
+        Wide:IntProperty@48=C05D0000)~~" },
     { "snapshot.wide-struct",
       R"~~(512, the last S5.N11@2092)~~" },
     { "subsystems.all-free",
@@ -7589,6 +7643,20 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.Stock[2].Inner:DoubleProperty@0 = 42.25 at=<#7+50> mask=0
     Vault#20 BP_Vault_C.Known.Key[2].Inner:DoubleProperty@0 = 42.25 at=<#8+48> mask=0
     Vault#20 BP_Vault_C.Slots[1].Held[2]:DoubleProperty@0 = 42.25 at=<#10+10>)~~" },
+    { "values.any.enum",
+      R"~~(found 12 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:EnumProperty@48 = 242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:EnumProperty@72 = 242 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:EnumProperty@80 = 242 at=<Vault+50> anchor=1 flag=1
+    Vault#20 BP_Vault_C.List[2]:EnumProperty@96 = 242 at=<#1+2> num=3 anchor=2 stride=1
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:EnumProperty@112 = 242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:EnumProperty@128 = 242 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:EnumProperty@208 = 242 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:EnumProperty@288 = 242 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Parts[2].Inner:EnumProperty@0 = 242 at=<#6+38> mask=0
+    Vault#20 BP_Vault_C.Stock[2].Inner:EnumProperty@0 = 242 at=<#7+50> mask=0
+    Vault#20 BP_Vault_C.Known.Key[2].Inner:EnumProperty@0 = 242 at=<#8+48> mask=0
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:EnumProperty@0 = 242 at=<#10+2>)~~" },
     { "values.any.float",
       R"~~(found 12 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:FloatProperty@48 = 42.5 at=<Vault+30> anchor=1 mask=0
@@ -7715,6 +7783,48 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.Stock[2].Inner:ByteProperty@0 = 242 at=<#7+50> mask=0
     Vault#20 BP_Vault_C.Known.Key[2].Inner:ByteProperty@0 = 242 at=<#8+48> mask=0
     Vault#20 BP_Vault_C.Slots[1].Held[2]:ByteProperty@0 = 242 at=<#10+2>)~~" },
+    { "values.any.wide-enum",
+      R"~~(found 12 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 24000 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:IntProperty@72 = 24000 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@80 = 24000 at=<Vault+50> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@96 = 24000 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@112 = 24000 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@128 = 24000 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@208 = 24000 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@288 = 24000 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Parts[2].Inner:IntProperty@0 = 24000 at=<#6+38> mask=0
+    Vault#20 BP_Vault_C.Stock[2].Inner:IntProperty@0 = 24000 at=<#7+50> mask=0
+    Vault#20 BP_Vault_C.Known.Key[2].Inner:IntProperty@0 = 24000 at=<#8+48> mask=0
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 24000 at=<#10+8>)~~" },
+    { "values.any.wide-enum.of-its-size",
+      R"~~(found 12 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -4242424242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:Int64Property@72 = -4242424242 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@80 = -4242424242 at=<Vault+50> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@112 = -4242424242 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@128 = -4242424242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@144 = -4242424242 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@224 = -4242424242 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@304 = -4242424242 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Parts[2].Inner:Int64Property@0 = -4242424242 at=<#6+38> mask=0
+    Vault#20 BP_Vault_C.Stock[2].Inner:Int64Property@0 = -4242424242 at=<#7+50> mask=0
+    Vault#20 BP_Vault_C.Known.Key[2].Inner:Int64Property@0 = -4242424242 at=<#8+48> mask=0
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -4242424242 at=<#10+10>)~~" },
+    { "values.any.wide-enum.unsigned",
+      R"~~(found 12 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:UInt16Property@48 = 42424 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:UInt16Property@72 = 42424 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:UInt16Property@80 = 42424 at=<Vault+50> anchor=1 flag=2
+    Vault#20 BP_Vault_C.List[2]:UInt16Property@96 = 42424 at=<#1+4> num=3 anchor=2 stride=2
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:UInt16Property@112 = 42424 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:UInt16Property@128 = 42424 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:UInt16Property@208 = 42424 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:UInt16Property@288 = 42424 at=<#5+30> num=3 anchor=3 stride=24
+    Vault#20 BP_Vault_C.Parts[2].Inner:UInt16Property@0 = 42424 at=<#6+38> mask=0
+    Vault#20 BP_Vault_C.Stock[2].Inner:UInt16Property@0 = 42424 at=<#7+50> mask=0
+    Vault#20 BP_Vault_C.Known.Key[2].Inner:UInt16Property@0 = 42424 at=<#8+48> mask=0
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:UInt16Property@0 = 42424 at=<#10+4>)~~" },
     { "values.double",
       R"~~(found 8 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:DoubleProperty@48 = 42.25 at=<Vault+30> anchor=1 mask=0
@@ -7741,6 +7851,10 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Vault#20 BP_Vault_C.Stock[2].Inner:DoubleProperty@0 = 42.25 at=<#2+50> mask=0
     Vault#20 BP_Vault_C.Known.Key[2].Inner:DoubleProperty@0 = 42.25 at=<#3+48> mask=0
     Vault#20 BP_Vault_C.Slots[1].Held[2]:DoubleProperty@0 = 42.25 at=<#5+10>)~~" },
+    { "values.enum",
+      R"~~(found 0 in 5 objects of 0 classes)~~" },
+    { "values.enum.deep",
+      R"~~(found 0 in 5 objects of 1 classes)~~" },
     { "values.fixed-array",
       R"~~(found 2 in 5 objects of 3 classes
     Row#20 BP_Row_C.Stats[0]:IntProperty@48 = 4242 at=<Row+30> anchor=1 mask=0
@@ -8251,6 +8365,84 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Trip#20 BP_Trip_C.Routes[1].Stops[1]:StructProperty@0 = 1, 2, 4 at=<#3+C> width=12
     Trip#20 BP_Trip_C.Routes[1].ByNumber.Value[0]:StructProperty@0 = 1, 2, 4 at=<#4+8> width=12
     Trip#20 BP_Trip_C.Routes[1].Bends[1].Place.Translation:StructProperty@0 = 1, 2, 4 at=<#5+90> mask=0 width=12)~~" },
+    { "values.wide-enum",
+      R"~~(found 8 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 24000 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:IntProperty@72 = 24000 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:IntProperty@80 = 24000 at=<Vault+50> anchor=1 flag=4
+    Vault#20 BP_Vault_C.List[2]:IntProperty@96 = 24000 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@112 = 24000 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@128 = 24000 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@208 = 24000 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@288 = 24000 at=<#5+30> num=3 anchor=3 stride=24)~~" },
+    { "values.wide-enum [U]",
+      R"~~(found 7 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 24000 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:IntProperty@72 = 24000 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.List[2]:IntProperty@80 = 24000 at=<#1+8> num=3 anchor=2 stride=4
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:IntProperty@96 = 24000 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:IntProperty@112 = 24000 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:IntProperty@192 = 24000 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:IntProperty@272 = 24000 at=<#5+30> num=3 anchor=3 stride=24)~~" },
+    { "values.wide-enum.deep",
+      R"~~(found 5 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:IntProperty@48 = 24000 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Parts[2].Inner:IntProperty@0 = 24000 at=<#1+38> mask=0
+    Vault#20 BP_Vault_C.Stock[2].Inner:IntProperty@0 = 24000 at=<#2+50> mask=0
+    Vault#20 BP_Vault_C.Known.Key[2].Inner:IntProperty@0 = 24000 at=<#3+48> mask=0
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:IntProperty@0 = 24000 at=<#5+8>)~~" },
+    { "values.wide-enum.of-its-size",
+      R"~~(found 8 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -4242424242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:Int64Property@72 = -4242424242 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:Int64Property@80 = -4242424242 at=<Vault+50> anchor=1 flag=8
+    Vault#20 BP_Vault_C.List[2]:Int64Property@112 = -4242424242 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@128 = -4242424242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@144 = -4242424242 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@224 = -4242424242 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@304 = -4242424242 at=<#5+30> num=3 anchor=3 stride=24)~~" },
+    { "values.wide-enum.of-its-size [U]",
+      R"~~(found 7 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -4242424242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:Int64Property@72 = -4242424242 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.List[2]:Int64Property@80 = -4242424242 at=<#1+10> num=3 anchor=2 stride=8
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:Int64Property@96 = -4242424242 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:Int64Property@112 = -4242424242 at=<#3+20> num=3 anchor=3 stride=16
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:Int64Property@192 = -4242424242 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:Int64Property@272 = -4242424242 at=<#5+30> num=3 anchor=3 stride=24)~~" },
+    { "values.wide-enum.of-its-size.deep",
+      R"~~(found 5 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:Int64Property@48 = -4242424242 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Parts[2].Inner:Int64Property@0 = -4242424242 at=<#1+38> mask=0
+    Vault#20 BP_Vault_C.Stock[2].Inner:Int64Property@0 = -4242424242 at=<#2+50> mask=0
+    Vault#20 BP_Vault_C.Known.Key[2].Inner:Int64Property@0 = -4242424242 at=<#3+48> mask=0
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:Int64Property@0 = -4242424242 at=<#5+10>)~~" },
+    { "values.wide-enum.unsigned",
+      R"~~(found 8 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:UInt16Property@48 = 42424 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:UInt16Property@72 = 42424 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Maybe:UInt16Property@80 = 42424 at=<Vault+50> anchor=1 flag=2
+    Vault#20 BP_Vault_C.List[2]:UInt16Property@96 = 42424 at=<#1+4> num=3 anchor=2 stride=2
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:UInt16Property@112 = 42424 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:UInt16Property@128 = 42424 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:UInt16Property@208 = 42424 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:UInt16Property@288 = 42424 at=<#5+30> num=3 anchor=3 stride=24)~~" },
+    { "values.wide-enum.unsigned [U]",
+      R"~~(found 7 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:UInt16Property@48 = 42424 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Outer.Middle.Inner:UInt16Property@72 = 42424 at=<Vault+48> anchor=1 mask=0
+    Vault#20 BP_Vault_C.List[2]:UInt16Property@80 = 42424 at=<#1+4> num=3 anchor=2 stride=2
+    Vault#20 BP_Vault_C.Items[1].Part.Inner:UInt16Property@96 = 42424 at=<#2+28> num=3 anchor=2 stride=24 intra=16 mask=0
+    Vault#20 BP_Vault_C.Bag[2]:UInt16Property@112 = 42424 at=<#3+18> num=3 anchor=3 stride=12
+    Vault#20 BP_Vault_C.ByNumber.Value[2]:UInt16Property@192 = 42424 at=<#4+38> num=3 anchor=3 stride=24 intra=8
+    Vault#20 BP_Vault_C.OfNumber.Key[2]:UInt16Property@272 = 42424 at=<#5+30> num=3 anchor=3 stride=24)~~" },
+    { "values.wide-enum.unsigned.deep",
+      R"~~(found 5 in 5 objects of 1 classes
+    Vault#20 BP_Vault_C.Direct:UInt16Property@48 = 42424 at=<Vault+30> anchor=1 mask=0
+    Vault#20 BP_Vault_C.Parts[2].Inner:UInt16Property@0 = 42424 at=<#1+38> mask=0
+    Vault#20 BP_Vault_C.Stock[2].Inner:UInt16Property@0 = 42424 at=<#2+50> mask=0
+    Vault#20 BP_Vault_C.Known.Key[2].Inner:UInt16Property@0 = 42424 at=<#3+48> mask=0
+    Vault#20 BP_Vault_C.Slots[1].Held[2]:UInt16Property@0 = 42424 at=<#5+4>)~~" },
     { "values.wide-vector",
       R"~~(found 8 in 5 objects of 1 classes
     Vault#20 BP_Vault_C.Direct:StructProperty@48 = 1, 2, 3 at=<Vault+30> anchor=1 mask=0 width=24
