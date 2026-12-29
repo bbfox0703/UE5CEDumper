@@ -4126,7 +4126,7 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
 - ✅ `[PIPE-CLOSE-WRITE-IN-FLIGHT]` (LOW-MED, found and done 2026-12-29, red then green; in build 3836): a disconnect with a
   request still being written threw out of the teardown (the writer refuses to be disposed), so the pipe stayed open and
   the client stayed "connected".
-- 🆕 `[STALL-BANNER-AFTER-DISCONNECT]` (LOW, read from source 2026-12-29): the interactive lane goes down first and the
+- ✅ `[STALL-BANNER-AFTER-DISCONNECT]` (LOW, found and done 2026-12-29, red then green; in build 3837): the interactive lane goes down first and the
   banner is cleared; a first "stalled" reply on the bulk lane then puts it back. `GameThreadStalledLevel.Reset` on the
   next connect raises nothing, so it stays until the next stall ends. **Fix:** clear the banner on connect too, and
   ignore a level that arrives while disconnected.

@@ -49,8 +49,9 @@ internal sealed class GameThreadStalledLevel
         }
     }
 
-    /// <summary>Reset to "not stalled" on a (re)connect so a fresh session starts
-    /// clean and the first observation after connect always raises.</summary>
+    /// <summary>Reset to "not stalled" on a (re)connect, so that a game already paused raises on its first
+    /// observation. It raises nothing itself, and neither does a running game after it: whoever shows the level clears
+    /// what it shows when the connection ends.</summary>
     public void Reset()
     {
         lock (_gate) { _level = false; }

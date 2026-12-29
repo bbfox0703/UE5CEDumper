@@ -109,9 +109,8 @@ public sealed class LaneRoutingPipeClient : IPipeClient
         // never run half-connected. Both dial the one game's own name
         // [PIPE-PER-PROCESS-2026-11-06]: with a shared name the two lanes could
         // land in different games.
-        // Reset the combined stall level so the first observation after a
-        // (re)connect always raises, even if the game was already paused before
-        // this connection.
+        // Reset the combined stall level, so that a game already paused before this
+        // connection raises on its first observation.
         _stalled.Reset();
         try
         {
