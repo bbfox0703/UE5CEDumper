@@ -443,13 +443,18 @@ int main() {
         release("Enemy", "Ammo[2]");
         check("ARRAY ...and one's release leaves the other", ammo(e1) == "10 6 30 ", ammo(e1));
         clear(); fresh();
-        // The first value has two names, and is one field: the hold that stays keeps it, and its end restores the game's.
-        check("ARRAY both names hold", AddForce("Enemy", "Ammo", K_NUMERIC, 7) == 3 && AddForce("Enemy", "Ammo[0]", K_NUMERIC, 8) == 3);
-        release("Enemy", "Ammo");
-        check("ARRAY the first value by its two names is one field", ammo(e1) == "8 20 30 ", ammo(e1));
-        release("Enemy", "Ammo[0]");
-        check("ARRAY ...whose original is the game's", ammo(e1) == "10 20 30 ", ammo(e1));
-        clear(); fresh();
+        // The first value has two names, and is one field: one hold, whichever of them it is asked for and released by.
+        for (const bool plainFirst : { true, false }) {
+            const char* const one = plainFirst ? "Ammo" : "Ammo[0]";
+            const char* const two = plainFirst ? "Ammo[0]" : "Ammo";
+            check("ARRAY both names hold", AddForce("Enemy", one, K_NUMERIC, 7) == 3 && AddForce("Enemy", two, K_NUMERIC, 8) == 3);
+            std::vector<ForcedFieldInfo> all;
+            check("ARRAY ...one hold, by the property's own name", GetState(all) == FR_OK && all.size() == 1 && all[0].fieldName == "Ammo" && all[0].value == 8, num(static_cast<int64_t>(all.size())));
+            check("ARRAY ...at the later value", ammo(e1) == "8 20 30 ", ammo(e1));
+            release("Enemy", one);
+            check("ARRAY ...and either name ends it", ammo(e1) == "10 20 30 " && GetState(all) == FR_OK && all.empty(), ammo(e1));
+            clear(); fresh();
+        }
     }
 
     {   blk("NUMERIC - every numeric type is written at its own width and put back");

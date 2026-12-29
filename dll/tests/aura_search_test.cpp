@@ -1745,6 +1745,7 @@ static void Properties() {
         const auto many = [](uintptr_t p, int32_t dim) { Put<int32_t>(p + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, dim); return p; };
         const uintptr_t base = Class("BP_Gun_C", 0x400, { many(P("IntProperty", "Ammo", 0x30, 4), 3), many(P("FloatProperty", "Track", 0x40, 4), 100), many(P("IntProperty", "AmmoWrong", 0x3FC, 4), 9),
             many(Bits(P("BoolProperty", "bAmmoUsed", 0x3D0, 1), 1, 0, 1, 0xFF), 2) });
+        Slot(22, Class("BP_Tape_C", 0x900, { many(P("ByteProperty", "Tape", 0x100, 1), 2000) }), 0);
         Slot(20, base, 0);
         Slot(21, Class("BP_BigGun_C", 0x410, {}, base), 0);
         const uintptr_t gun = Obj(base, "Gun");
@@ -1753,7 +1754,8 @@ static void Properties() {
         Slot(30, gun, 0);
         return Props({ "ammo" }) + "\n   one: " + Props({ "ammo[1]" }) + "\n   at most 2: " + Props({ "ammo", {}, false, 2 })
             + "\n   a long one: " + N(static_cast<int64_t>(Aura::SearchProperties("track", {}, false).results.size())) + "\n   far in it: " + Props({ "track[99]" })
-            + "\n   past it: " + Props({ "track[100]" }) + "\n   together: " + Batch(std::vector<std::string>{ "ammo", "track", "ammo[1]" });
+            + "\n   past it: " + Props({ "track[100]" })
+            + "\n   a very long one: " + Props({ "tape[1500]" }) + Props({ "tape[1023]" }) + "\n   part of a place: " + Props({ "tape[99" }) + "\n   past that: " + Props({ "tape[2000]" }) + "\n   together: " + Batch(std::vector<std::string>{ "ammo", "track", "ammo[1]" });
     });
     Row("properties.cancelled", F, [] {
         Family();

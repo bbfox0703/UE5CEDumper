@@ -834,6 +834,17 @@ do
   eq(rowsOf(dissect.createFromClass(0xC1A55, 'Odd'), 0, 1), 'Odd@30 Next@40', 'one row each')
 end
 
+case('FIXED-ARRAY-REST-2026-12-23: an answer that is no count is none')
+do
+  -- -1, as CE hands a refusal on (unsigned or not), from a copy whose successor lacks the export; and a count out of range.
+  for _, no in ipairs({ 0xFFFFFFFF, -1, 0, 0x10001 }) do
+    resetWorld(); dissect.clearAll(); injectDll()
+    serveWalk({ { name = 'Last', typeName = 'IntProperty', offset = 0x30, size = 4, dim = no } })
+    local s = dissect.createFromClass(0xC1A55, 'Last')
+    eq(s.Count .. ' ' .. rowsOf(s, 0, 0), '7 Last@30', 'one row, and the header')
+  end
+end
+
 case('FIXED-ARRAY-REST-2026-12-23: a DLL without the export gives one row, as before')
 do
   resetWorld(); dissect.clearAll(); injectDll(); serveWalk(AMMO)

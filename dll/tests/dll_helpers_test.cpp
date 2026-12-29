@@ -924,6 +924,17 @@ static void Test_Voll_HoldLedger() {
     EXPECT("holds: a force-field job is its class and field",
            changed(R"({"cmd":"force_field","class_name":"BP_Hero_C","field_name":"bGodMode"})")
            == std::vector<std::string>({"force_field:BP_Hero_C::bGodMode"}));
+    // [FIXED-ARRAY-REST-2026-12-23] An array's first value has two names, and one lock and one owner.
+    EXPECT("holds * : the first value of an array is one hold by either of its names",
+           changed(R"({"cmd":"force_field","class_name":"Gun","field_name":"Ammo[0]"})")
+           == std::vector<std::string>({"force_field:Gun::Ammo"})
+           && changed(R"({"cmd":"reset_field","class_name":"Gun","field_name":"Ammo[0]"})")
+           == std::vector<std::string>({"force_field:Gun::Ammo"}));
+    EXPECT("holds: any other value is its own",
+           changed(R"({"cmd":"force_field","class_name":"Gun","field_name":"Ammo[10]"})")
+           == std::vector<std::string>({"force_field:Gun::Ammo[10]"})
+           && changed(R"({"cmd":"force_field","class_name":"Gun","field_name":"[0]"})")
+           == std::vector<std::string>({"force_field:Gun::[0]"}));
     EXPECT("holds * : reset_all_fields changes every job there is",
            changed(R"({"cmd":"reset_all_fields"})", {"A::x", "B::y"})
            == std::vector<std::string>({"force_field:A::x", "force_field:B::y"}));

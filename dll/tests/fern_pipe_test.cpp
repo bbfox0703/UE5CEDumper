@@ -1229,6 +1229,22 @@ static void Owners() {
         check("OWN.09 the user's own outlives the connection", Called(h.offCall) == 0 && HoldRow(b.Ask("get_holds"), h.hold).value("active", false), at + Joined());
     }
 
+    for (const bool plainFirst : { true, false }) {   // [FIXED-ARRAY-REST-2026-12-23]
+        Serve();
+        Client a(8001), b(8002);
+        json args = { { "class_name", "Gun" }, { "field_name", plainFirst ? "Ammo" : "Ammo[0]" }, { "kind", "numeric" }, { "value", 5.0 } };
+        a.Ask("force_field", args);
+        const json row = HoldRow(b.Ask("get_holds"), "force_field:Gun::Ammo");
+        check("OWN.13 a hold on an array's first value is listed by the property's name", Get(row, "/holder/pid", 0u) == 8001, row.dump());
+        args["field_name"] = plainFirst ? "Ammo[0]" : "Ammo";
+        args["if_free"] = true;
+        json r = b.Ask("force_field", args);
+        check("OWN.14 ...and not free by its other one", Get(r, "/code", 0) == -20 && Get(r, "/holder/pid", 0u) == 8001, r.dump());
+        args["field_name"] = "Ammo[1]";
+        r = b.Ask("force_field", args);
+        check("OWN.15 ...where the next value is", Ok(r) && Get(r, "/code", 0) != -20, r.dump());
+    }
+
     for (const HoldCase& h : HoldCases()) {
         const std::string hold = h.hold, at = hold + ": ";
         const bool job = hold.rfind("force_field:", 0) == 0;

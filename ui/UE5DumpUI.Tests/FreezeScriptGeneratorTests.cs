@@ -899,6 +899,24 @@ public class FreezeScriptGeneratorTests
         return d!.FullName;
     }
 
+    // [FIXED-ARRAY-REST-2026-12-23] An array's first value is `Stats[0]` in a row and was `Stats` in the records people
+    // saved: one field, so one slot, or two ticked records write it in turn.
+    [Theory]
+    [InlineData("Stats[0]", "Stats@0x40")]
+    [InlineData("Stats", "Stats@0x40")]
+    [InlineData("Stats[2]", "Stats[2]@0x40")]
+    public void Generate_AnArraysFirstValue_SharesTheSlotOfItsPlainName(string name, string slot)
+    {
+        var script = FreezeScriptGenerator.Generate(new FreezeScriptParams
+        {
+            ClassName = "Gun", PropertyName = name, PropertyOffset = 0x40, UeTypeName = "IntProperty", PropertySize = 4,
+            BoolFieldMask = 0, BoolNative = false, ValueLiteral = "5",
+        });
+
+        Assert.Contains($"(tostring(CFG.className) .. '::{slot}')", script);
+        Assert.Contains($"-- Property Freeze: Gun::{name}\n", script);
+    }
+
     [Fact]
     public void TheCheckedInFixture_IsStillWhatTheGeneratorEmits()
     {

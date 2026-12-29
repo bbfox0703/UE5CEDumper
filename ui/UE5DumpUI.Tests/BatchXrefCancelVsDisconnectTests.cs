@@ -340,6 +340,33 @@ public class BatchXrefCancelVsDisconnectTests
         Assert.Equal("0", rows[0].XrefInfo);  // ...and the clean result replaced the marker
     }
 
+    // [FIXED-ARRAY-REST-2026-12-23] The values of one array are rows of one property, and a sweep answers for it.
+    [Fact]
+    public async Task Batch_sweeps_a_property_once_for_all_its_rows()
+    {
+        ScoredPropertyRow Row(string name, string addr) => new()
+        {
+            Match = new PropertySearchMatch { ClassName = "Gun", PropName = name, FieldAddr = addr },
+            FinalScore = 10, Category = PropertyCategory.Stats, KeywordHits = 1, ClassBonus = 0, IsUnusualLocation = false,
+        };
+        var dump = new XrefDump();
+        var props = new List<ScoredPropertyRow> { Row("Ammo[0]", "0xA0"), Row("Speed", "0xB0"), Row("Ammo[1]", "0xA0") };
+        var vm = new InterestingPropertiesViewModel(dump, new NoopLog());
+        await vm.BatchFindFuncsCommand.ExecuteAsync(props);
+        Assert.Equal(2, dump.Calls);
+        Assert.All(props, r => Assert.Equal("0", r.XrefInfo));
+        Assert.Contains("0/2 referenced", vm.StatusText);
+
+        var found = props.Select(r => new PropertySearchMatch
+            { ClassName = "Gun", PropName = r.PropName, FieldAddr = r.Match.FieldAddr }).ToList();
+        found[2].XrefInfo = "2 · A, B";   // one row of Ammo already has the answer, which is the other's too
+        var search = new PropertySearchViewModel(dump, new NoopLog());
+        await search.BatchFindFuncsCommand.ExecuteAsync(found);
+        Assert.Equal(3, dump.Calls);
+        Assert.Equal(new[] { "2 · A, B", "0", "2 · A, B" }, found.Select(m => m.XrefInfo));
+        Assert.Contains("1 cached", search.StatusText);
+    }
+
     /// <summary>Negative control: a COMPLETE cell is still cached, so the change above
     /// cannot be "the cache stopped working".</summary>
     [Fact]
