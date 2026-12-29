@@ -172,6 +172,19 @@ GATES = [
      "the CE Lua mailbox contract changed without a version bump, or "
      "CeMailboxLayout.ContractVersion disagrees with Mimic::MAILBOX_CONTRACT", False),
 
+    # The .cpp / .asm / .def trio of the winmm proxy is generated: a hand edit to one of them, or to a template, is lost
+    # or comes back at the next run
+    ("gen_proxy_forwarders --check",
+     ["scripts/gen_proxy_forwarders.py", "winmm", "--check", "--from-def"],
+     "a tracked winmm proxy file is not what scripts/gen_proxy_forwarders.py writes. Change the template there and "
+     "re-run it, never the generated file", False),
+
+    # The rig that calls an export in the game picks its process by name: an exact name first, then a name's start
+    ("call_export_selftest",
+     ["tools/verify/call_export.py", "--selftest"],
+     "call_export.py no longer finds the process it is asked for. Run 'uv run python tools/verify/call_export.py --selftest'",
+     False),
+
     ("check_derived_counts",
      ["tools/check_derived_counts.py"],
      "a doc states a count that disagrees with the tree, or a registered claim was "

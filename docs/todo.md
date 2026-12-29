@@ -365,7 +365,8 @@ row" says, one commit per row; its census Table B entry is edited in the same co
   a previous game process's DLL error across a disconnect and a reconnect.
 - `[FTEXT-NEIGHBOR-GARBAGE]` (LOW, 2026-11-20, while closing B28 on Star Trek Voyager): 10 of 1,616 FTexts read a heap
   neighbour's pointer bytes as text.
-- `[CALLEXPORT-PROCESS-NAME]` (tools, 2026-11-20, while running B18): `tools/verify/call_export.py --process DumperTest`
+- ✅ **Done 2026-12-29; in build 3839.** `[CALLEXPORT-PROCESS-NAME]` A short name finds the packaged build, two that fit are
+  asked about, and a self-test is a gate. (tools, 2026-11-20, while running B18): `tools/verify/call_export.py --process DumperTest`
   matches only `DumperTest.exe`, so on a Shipping fixture it finds nothing, and under `py -X utf8` the localized
   `tasklist` "no tasks" text fails to decode, so it dies with `'NoneType' object has no attribute 'splitlines'`
   instead of "no process named …". Pass `--process DumperTest-Win64-Shipping`; a fix would decode with the console

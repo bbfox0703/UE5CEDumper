@@ -28,12 +28,14 @@ blocking forever.
 from __future__ import annotations
 
 import argparse
+import csv
 import ctypes
 import ctypes.wintypes as wt
+import subprocess
 import sys
 import time
 
-k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+k32 = ctypes.WinDLL("kernel32", use_last_error=True) if sys.platform == "win32" else None
 
 TH32CS_SNAPMODULE = 0x08
 TH32CS_SNAPMODULE32 = 0x10
@@ -48,15 +50,68 @@ class MODULEENTRY32W(ctypes.Structure):
                 ("hModule", wt.HMODULE), ("szModule", wt.WCHAR * 256), ("szExePath", wt.WCHAR * 260)]
 
 
+def pick_pid(listing: str, name: str) -> int | None:
+    """The process `name` stands for in a `tasklist /FO CSV /NH` listing, or None.
+
+    The exact image name wins. Failing that, `name` is the start of a packaged build's name (DumperTest for
+    DumperTest-Win64-Shipping.exe), ended by a dash so DumperTest never takes DumperTest58's. Two of those is a
+    question for the caller, not a pick: the thread would start in whichever came first.
+    """
+    want = name.lower().removesuffix(".exe")
+    exact, packaged = [], []
+    for row in csv.reader(listing.splitlines()):
+        if len(row) < 2 or not row[1].isdigit():
+            continue
+        stem = row[0].lower().removesuffix(".exe")
+        if stem == want:
+            exact.append((row[0], int(row[1])))
+        elif stem.startswith(want + "-"):
+            packaged.append((row[0], int(row[1])))
+    found = exact or packaged
+    if len(found) > 1:
+        raise SystemExit("call_export: %s is more than one process: %s. Name one exactly, or close the others."
+                         % (name, ", ".join("%s (pid %d)" % f for f in found)))
+    return found[0][1] if found else None
+
+
 def pid_of(name: str) -> int:
-    import subprocess
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq %s.exe" % name, "/FO", "CSV", "/NH"],
-                         capture_output=True, text=True).stdout
-    for line in out.splitlines():
-        parts = [p.strip('"') for p in line.split('","')]
-        if len(parts) > 1 and parts[0].lower().startswith(name.lower()):
-            return int(parts[1])
-    raise SystemExit("call_export: no process named %s" % name)
+    # tasklist writes in the console's code page, which is not Python's: another program's name in the list must not
+    # stop the search for this one.
+    out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace").stdout
+    pid = pick_pid(out or "", name)
+    if pid is None:
+        raise SystemExit("call_export: no process named %s" % name)
+    return pid
+
+
+def selftest() -> int:
+    def row(exe, pid):
+        return '"%s","%d","Console","1","1,234,567 K"' % (exe, pid)
+    listing = "\n".join([row("System", 4), row("DumperTest58-Win64-Shipping.exe", 58),
+                         row("DumperTest-Win64-Shipping.exe", 7), row("\ufffd\ufffd.exe", 9), "INFO: a line, not a row"])
+
+    def asks_which(text, name):
+        try:
+            pick_pid(text, name)
+        except SystemExit as e:
+            return "more than one" in str(e)
+        return False
+    checks = [
+        ("a short name finds the packaged build", pick_pid(listing, "DumperTest") == 7),
+        ("...whatever its case", pick_pid(listing, "dumpertest") == 7),
+        ("the full name, with or without .exe", pick_pid(listing, "DumperTest-Win64-Shipping") == 7
+         and pick_pid(listing, "DumperTest-Win64-Shipping.exe") == 7),
+        ("the exact name wins over a longer one", pick_pid(listing + "\n" + row("DumperTest.exe", 5), "DumperTest") == 5),
+        ("a name nothing has finds nothing", pick_pid(listing, "Dumper") is None and pick_pid("", "DumperTest") is None),
+        ("two that fit are asked about, not picked from",
+         asks_which(listing + "\n" + row("DumperTest-Win64-Test.exe", 8), "DumperTest")
+         and asks_which(listing + "\n" + row("DumperTest-Win64-Shipping.exe", 8), "DumperTest-Win64-Shipping")),
+    ]
+    for what, ok in checks:
+        print("%s %s" % ("PASS" if ok else "FAIL", what))
+    bad = sum(not ok for _, ok in checks)
+    print("call_export selftest: %d checks, %d failed" % (len(checks), bad))
+    return 1 if bad else 0
 
 
 def module_base(pid: int, modname: str) -> int:
@@ -92,7 +147,8 @@ def export_rva(dll_path: str, export: str) -> int:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("export")
+    ap.add_argument("export", nargs="?")
+    ap.add_argument("--selftest", action="store_true", help="check how a process is picked by name; touches no process")
     ap.add_argument("--process", default="DumperTest")
     ap.add_argument("--dll", default="dist/UE5Dumper.dll")
     ap.add_argument("--module", default="UE5Dumper.dll")
@@ -101,6 +157,10 @@ def main(argv=None):
     # parameter lands in RCX, the first argument under the x64 convention. Without it the parameter is NULL (0).
     ap.add_argument("--arg", type=lambda s: int(s, 0), default=None)
     a = ap.parse_args(argv)
+    if a.selftest:
+        return selftest()
+    if not a.export:
+        ap.error("name an export, or use --selftest")
 
     pid = pid_of(a.process)
     base = module_base(pid, a.module)
