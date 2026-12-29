@@ -728,6 +728,29 @@ public sealed class PipePerProcessConnectTests
         client.Dispose();
     }
 
+    /// <summary>[PIPE-WRITE-NEVER-ENDS-2026-12-29] ...nor a request that is put down only after the disconnect has ended
+    /// all it found.</summary>
+    [Fact]
+    public async Task A_request_put_down_after_the_disconnect_is_not_left_behind_such_a_write()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
+        var accepted = server.WaitForConnectionAsync(ct);
+        using var client = new PipeClient(new MockLoggingService()) { WritesTo = _ => new NeverEndingWrites() };
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        _ = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+        // The activity line comes after the request was let in and before it is put down.
+        bool down = false;
+        client.Activity += _ => down = Task.Run(client.DisconnectAsync, ct).Wait(TimeSpan.FromSeconds(10), ct);
+
+        var late = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+
+        Assert.True(down);
+        Assert.IsAssignableFrom<OperationCanceledException>(await Record.ExceptionAsync(() => late.WaitAsync(TimeSpan.FromSeconds(5), ct)));
+    }
+
     private sealed class NeverEndingWrites : MemoryStream
     {
         public override bool CanSeek => false;
