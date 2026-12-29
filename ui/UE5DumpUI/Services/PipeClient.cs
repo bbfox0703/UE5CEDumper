@@ -47,6 +47,9 @@ public sealed class PipeClient : IPipeClient
     private readonly string _laneTag;
 
     public bool IsConnected { get; private set; }
+
+    /// <summary>The teardown under way, or the last one, was a lost connection's.</summary>
+    private volatile bool _lost;
     public event Action<bool>? ConnectionStateChanged;
     public event Action<JsonObject>? EventReceived;
     public event Action<PipeLogEntry>? Activity;
@@ -123,6 +126,7 @@ public sealed class PipeClient : IPipeClient
         // Dispose previous CTS before creating a new one (prevent WaitHandle leak)
         _cts.Dispose();
         _cts = new CancellationTokenSource();
+        _lost = false;
 
         _pipe = new NamedPipeClientStream(".", pipeName,
             PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -140,17 +144,24 @@ public sealed class PipeClient : IPipeClient
         _readLoopTask = Task.Run(ReadLoopAsync, _cts.Token);
     }
 
-    public async Task DisconnectAsync()
+    public Task DisconnectAsync() => TearDownAsync(lost: false);
+
+    /// <summary>Take this lane down because the connection it belongs to is gone. As <see cref="DisconnectAsync"/>, but
+    /// nobody asked for it: a request in flight ends as a lost connection, not as a cancel.</summary>
+    public Task DisconnectLostAsync() => TearDownAsync(lost: true);
+
+    private async Task TearDownAsync(bool lost)
     {
         if (!IsConnected) return;
 
         _log.Info(Constants.LogCatPipe, "Disconnecting pipe...");
+        _lost = lost;   // before the cancel: a write failing on it reads this
         _cts.Cancel();
 
-        // Complete all pending requests with cancellation
         foreach (var kvp in _pending)
         {
-            kvp.Value.TrySetCanceled();
+            if (lost) kvp.Value.TrySetException(new IOException("Pipe disconnected"));
+            else kvp.Value.TrySetCanceled();
         }
         _pending.Clear();
         _txMeta.Clear();
@@ -266,7 +277,7 @@ public sealed class PipeClient : IPipeClient
             _txMeta.TryRemove(id, out _);
             _pending.TryRemove(id, out _);
 
-            switch (ClassifySendFailure(ct.IsCancellationRequested, _cts.IsCancellationRequested, IsConnected))
+            switch (ClassifySendFailure(ct.IsCancellationRequested, _cts.IsCancellationRequested && !_lost, IsConnected && !_lost))
             {
                 // The CALLER cancelled. Carry ct, so a caller matching on
                 // `oce.CancellationToken == ct` recognises its own cancellation (the

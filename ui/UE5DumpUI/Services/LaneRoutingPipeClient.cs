@@ -127,13 +127,17 @@ public sealed class LaneRoutingPipeClient : IPipeClient
         RaiseCombined();
     }
 
-    public async Task DisconnectAsync()
+    public Task DisconnectAsync() => TearDownAsync(lost: false);
+
+    /// <param name="lost">One lane dropped by itself: what still waits on the other ends as a lost connection too, so a
+    /// game exit does not read as the user's own cancel.</param>
+    private async Task TearDownAsync(bool lost)
     {
         _tearingDown = true;
         try
         {
-            await _interactive.DisconnectAsync().ConfigureAwait(false);
-            await _bulk.DisconnectAsync().ConfigureAwait(false);
+            await (lost ? _interactive.DisconnectLostAsync() : _interactive.DisconnectAsync()).ConfigureAwait(false);
+            await (lost ? _bulk.DisconnectLostAsync() : _bulk.DisconnectAsync()).ConfigureAwait(false);
         }
         finally
         {
@@ -150,14 +154,14 @@ public sealed class LaneRoutingPipeClient : IPipeClient
     }
 
     // A child connection changed state. If one lane dropped unexpectedly (not
-    // during our own DisconnectAsync), tear BOTH down so the next connect is a
+    // during our own teardown), tear BOTH down so the next connect is a
     // clean both-lane reconnect (see class remarks). Always re-raise combined.
     private void OnChildStateChanged()
     {
         if (!_tearingDown && _lastReported && !IsConnected)
         {
             _log.Warn(Constants.LogCatPipe, "Pipe lane dropped — tearing down both lanes for a clean reconnect");
-            _ = DisconnectAsync();   // fire-and-forget; RaiseCombined runs inside
+            _ = TearDownAsync(lost: true);   // fire-and-forget; RaiseCombined runs inside
             return;
         }
         RaiseCombined();

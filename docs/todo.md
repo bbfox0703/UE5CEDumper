@@ -4117,7 +4117,7 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   holder exits. That is RELAUNCHPIPE's permanent deferral again.
 - ✅ **Done 2026-12-29, red then green; in build 3835.** **Two-lane stall banner can stick ON:** `RaiseStalledIfChanged` fires outside its lock, and the
   consumer posts the event ARGUMENT. That is X7's symptom via a microsecond race.
-- **The router's reconnect-both teardown** cancels the SURVIVING lane's requests with `TrySetCanceled`,
+- ✅ **Done 2026-12-29, red then green; in build 3835.** **The router's reconnect-both teardown** cancels the SURVIVING lane's requests with `TrySetCanceled`,
   so a bare OCE catch reads a game exit as a user cancel (AC10's promise, on that lane).
 - **`Fern::RunScan` ignores `UE5_Init`'s return** and publishes `scanned:true` over an aborted scan: a
   P3 twin of FR1/D5, reachable only via the unbound RunScan thread.
