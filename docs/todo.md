@@ -4148,6 +4148,12 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
+- ✅ `[SCRIPT-NAME-PERCENT-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): the Freeze script put the
+  property's name into a `string.format` text that runs after the freeze has started, so a name with a `%` raised there: Cheat Engine
+  left the row unticked and the freeze ran on with nothing to stop it. The baked invoke's return line had the same. No game with such a
+  name is known here. Names are concatenated now.
+- ✅ `[INVOKE-RETURN-SIGN-2026-12-29]` (LOW, found and done 2026-12-29, red then green; in build 3843): an invoke script printed a return of
+  -1 as 4294967295 (int32), 65535 (int16) or 255 (int8), and the verify path a large uint32 as negative. The UE type now picks the read.
 - ✅ `[STALL-BANNER-AFTER-DISCONNECT]` (LOW, found and done 2026-12-29, red then green; in build 3837): the interactive lane goes down first and the
   banner is cleared; a first "stalled" reply on the bulk lane then puts it back. `GameThreadStalledLevel.Reset` on the
   next connect raises nothing, so it stays until the next stall ends. Connecting again while connected (Inject on the open

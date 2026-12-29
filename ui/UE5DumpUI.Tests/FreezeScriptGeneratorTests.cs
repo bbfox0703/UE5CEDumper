@@ -938,14 +938,15 @@ public class FreezeScriptGeneratorTests
             FindRepoDir(), "scripts", "tests", "fixtures", "freeze_enable.lua.txt");
         Assert.True(System.IO.File.Exists(path), "fixture missing: " + path);
 
-        string onDisk = Norm(System.IO.File.ReadAllText(path));
         string fresh  = Norm(FreezeScriptGenerator.Generate(FreezeFixtureParams()));
+        if (System.Environment.GetEnvironmentVariable("UE5_WRITE_FIXTURE") == "1") System.IO.File.WriteAllText(path, fresh);
+        string onDisk = Norm(System.IO.File.ReadAllText(path));
 
         Assert.True(onDisk == fresh,
             "scripts/tests/fixtures/freeze_enable.lua.txt no longer matches what "
             + "FreezeScriptGenerator emits, so freeze_enable_capped_test.lua is running an OLD "
             + "script and its result means nothing about the current generator. Regenerate it "
-            + "with FreezeScriptGenerator.Generate(FreezeFixtureParams()) and re-run that rig.");
+            + "(UE5_WRITE_FIXTURE=1 in the environment of this test) and re-run that rig.");
 
         // Line endings only -- the rig normalises the same way when it reads the file, so a
         // CRLF/LF difference must not fail this and a CONTENT difference must.

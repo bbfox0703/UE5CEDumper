@@ -651,9 +651,9 @@ public class CeLuaHygieneTests
         var s = FreezeScriptGenerator.Generate(p);
 
         Assert.Contains("local DEBUG = UE5_DEBUG or 0", s);
-        Assert.Contains("dbg(string.format('[Freeze] Started:", s);
+        Assert.Contains("dbg('[Freeze] Started:", s);
         Assert.Contains("dbg('[Freeze] Stopped:", s);
-        Assert.DoesNotContain("print(string.format('[Freeze] Started:", s);
+        Assert.DoesNotContain("print('[Freeze] Started:", s);
         Assert.DoesNotContain("print('[Freeze] Stopped:", s);
         // Both ENABLE (start) and DISABLE (stop) close on a clean, DEBUG-off run.
         var closes = s.Split(CeLuaHygiene.CloseCall).Length - 1;

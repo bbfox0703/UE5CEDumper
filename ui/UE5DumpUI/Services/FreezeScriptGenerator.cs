@@ -190,10 +190,10 @@ public static class FreezeScriptGenerator
         Line(sb, "end");
         Line(sb);
         Line(sb,
-            $"dbg(string.format('[Freeze] Started: %s::" +
-            $"{EscapeLua(p.PropertyName)} = %s ({helperType}@0x{p.PropertyOffset:X}) " +
-            "on %s instance(s)', tostring(CFG.className), tostring(CFG.value), " +
-            "tostring(scount)))");
+            // [SCRIPT-NAME-PERCENT-2026-12-29] Concatenated, never formatted: a '%' in the name would raise here, with the
+            // freeze already running and the row left unticked over it.
+            $"dbg('[Freeze] Started: ' .. tostring(CFG.className) .. '::{EscapeLua(p.PropertyName)} = ' .. " +
+            $"tostring(CFG.value) .. ' ({helperType}@0x{p.PropertyOffset:X}) on ' .. tostring(scount) .. ' instance(s)')");
         // Close ONLY on a start that reported an outcome, froze something, and froze
         // ALL of it. nil (old helper), 0 (armed, empty) and a capped pool all keep the
         // window up, because each just printed something the user needs to read —

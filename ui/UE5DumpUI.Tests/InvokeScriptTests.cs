@@ -447,7 +447,7 @@ public class InvokeScriptTests
         var script = InvokeScriptGenerator.Generate("Pawn_C", "GetScore", func);
 
         Assert.Contains("if result == 0 and DEBUG ~= 0 then", script);
-        Assert.Contains("readInteger(_PDret + 0)", script);
+        Assert.Contains("readInteger(_PDret + 0, true)", script);
         Assert.Contains("(int32@0)", script);
     }
 
@@ -574,7 +574,7 @@ public class InvokeScriptTests
         Assert.Contains("if ok and DEBUG ~= 0 then", script);
         Assert.Contains("getAddressSafe('g_invokeMailbox')", script);
         Assert.Contains("local _PDret = _mbret + (UE5_INVOKE_PARAMS_OFFSET or 0x328)", script);
-        Assert.Contains("readInteger(_PDret + 0)", script);
+        Assert.Contains("readInteger(_PDret + 0, true)", script);
         // Non-verify path must NOT use verify-mode readUFunctionReturn, and the
         // success-close must still be present (DEBUG==0-gated).
         Assert.DoesNotContain("readUFunctionReturn", script);

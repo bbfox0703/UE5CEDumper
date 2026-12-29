@@ -113,7 +113,7 @@ elseif scapped then
   print('[Freeze] armed on ' .. tostring(scount) .. ' instance(s) of ' .. tostring(CFG.className) .. ' or a subclass -- CAP REACHED, so that is a floor, not a total: more instances exist and are NOT held. Narrow className in CFG to cover the ones you want.')
 end
 
-dbg(string.format('[Freeze] Started: %s::TickCount = %s (int32@0x6A8) on %s instance(s)', tostring(CFG.className), tostring(CFG.value), tostring(scount)))
+dbg('[Freeze] Started: ' .. tostring(CFG.className) .. '::TickCount = ' .. tostring(CFG.value) .. ' (int32@0x6A8) on ' .. tostring(scount) .. ' instance(s)')
 if sok2 == true and scount ~= 0 and not scapped and DEBUG == 0 then synchronize(function() getLuaEngine().Close() end) end
 
 {$asm}

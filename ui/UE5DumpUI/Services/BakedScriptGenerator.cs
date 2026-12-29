@@ -349,12 +349,12 @@ public static class BakedScriptGenerator
             Line(sb, "if ok then");
             if (returnParam != null)
             {
-                var displayType = MapToHelperType(returnParam.UeTypeName, returnParam.Size);
-                // The helper's readUFunctionReturn doesn't recognise 'pointer'
+                var displayType = MapReturnType(returnParam.UeTypeName, returnParam.Size);
+                // The helper's readUFunctionReturn doesn't recognise 'pointer' or 'int8'
                 // (defaults to int32 = 4-byte read on the 8-byte pointer slot).
                 // Send 'qword' on the wire while showing 'pointer' in the
                 // human-readable label so the user still sees the UE-side type.
-                var readType = displayType == "pointer" ? "qword" : displayType;
+                var readType = displayType switch { "pointer" => "qword", "int8" => "byte", _ => displayType };
                 var fmt = ReturnPrintFormat(returnParam.UeTypeName);
 
                 if (IsWeakPairType(returnParam.UeTypeName))
@@ -404,10 +404,13 @@ public static class BakedScriptGenerator
                 {
                     Line(sb,
                         $"  local _ret = readUFunctionReturn({returnParam.Offset}, '{readType}')");
+                    if (displayType == "int8")
+                        Line(sb, "  if _ret and _ret > 127 then _ret = _ret - 256 end   -- the helper reads a byte unsigned");
+                    // The names are concatenated, never formatted [SCRIPT-NAME-PERCENT-2026-12-29].
                     Line(sb,
-                        $"  print(string.format('[Invoke] OK: {EscapeLua(className)}::{EscapeLua(funcName)} " +
-                        $"-> {EscapeLua(returnParam.ParamName)} ({displayType}@{returnParam.Offset}) = " +
-                        $"{fmt}', _ret))");
+                        $"  print('[Invoke] OK: {EscapeLua(className)}::{EscapeLua(funcName)} " +
+                        $"-> {EscapeLua(returnParam.ParamName)} ({displayType}@{returnParam.Offset}) = ' .. " +
+                        $"string.format('{fmt}', _ret))");
                 }
             }
             else
@@ -546,6 +549,18 @@ public static class BakedScriptGenerator
     /// </summary>
     public static string MapToHelperType(string ueTypeName)
         => MapToHelperType(ueTypeName, 0);
+
+    /// <summary>
+    /// [INVOKE-RETURN-SIGN-2026-12-29] The token a RETURN value is read and named with. A write puts down the same bytes
+    /// whatever the sign, so <see cref="MapToHelperType(string, int)"/> names a width; a read has to know which it is.
+    /// </summary>
+    public static string MapReturnType(string ueTypeName, int size) => ueTypeName switch
+    {
+        "Int8Property"   => "int8",
+        "UInt16Property" => "uint16",
+        "UInt32Property" => "uint32",
+        _                => MapToHelperType(ueTypeName, size),
+    };
 
     public static string MapToHelperType(string ueTypeName, int size) => ueTypeName switch
     {
