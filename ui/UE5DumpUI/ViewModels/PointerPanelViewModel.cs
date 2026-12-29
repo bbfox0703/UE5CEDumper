@@ -777,6 +777,7 @@ public partial class PointerPanelViewModel : ViewModelBase
     public void ClearOnDisconnect()
     {
         HasData = false;
+        ClearError();   // the error of the game that is gone
         ResetScanState();
         NotifyComputedProperties();
     }
