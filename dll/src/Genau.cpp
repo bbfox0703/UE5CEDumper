@@ -1019,6 +1019,31 @@ static bool IsExecutablePage(uintptr_t addr) {
     return (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
 }
 
+// The functions called in the `limit` bytes at `from`, the first four of them, each given to `scan`.
+static uintptr_t ScanCallees(uintptr_t from, int limit, const char* sigId, ValidatorFn validate,
+                             uintptr_t (*scan)(uintptr_t, const char*, ValidatorFn)) {
+    int followed = 0;
+    for (int off = 0; off + 5 <= limit && followed < 4; ++off) {
+        uint8_t op = 0;
+        if (!Macht::ReadSafe(from + off, op)) break;
+        if (op != 0xE8) continue;
+        int32_t rel = 0;
+        if (!Macht::ReadSafe(from + off + 1, rel)) break;
+        const uintptr_t callee = from + off + 5 + static_cast<intptr_t>(rel);
+        if (!IsExecutablePage(callee)) continue;
+        // With .pdata a real call lands on a function START; a mid-instruction E8 does not.
+        uintptr_t cBegin = 0, cEnd = 0;
+        if (Macht::GetFunctionExtent(callee, cBegin, cEnd) && cBegin != callee) continue;
+        ++followed;
+        if (uintptr_t hit = scan(callee, sigId, validate)) {
+            LOG_INFO("FuncBodyScan [%s]: ...reached through the call at 0x%llX+0x%X (callee 0x%llX)",
+                     sigId, (unsigned long long)from, off, (unsigned long long)callee);
+            return hit;
+        }
+    }
+    return 0;
+}
+
 static uintptr_t ScanFunctionAndCalleesForRipRef(uintptr_t funcAddr, const char* sigId, ValidatorFn validate) {
     if (uintptr_t hit = ScanFunctionBodyForRipRef(funcAddr, sigId, validate)) return hit;
 
@@ -1028,27 +1053,8 @@ static uintptr_t ScanFunctionAndCalleesForRipRef(uintptr_t funcAddr, const char*
     if (Macht::GetFunctionExtent(funcAddr, fnBegin, fnEnd) && fnEnd > funcAddr
         && static_cast<uintptr_t>(limit) > (fnEnd - funcAddr))
         limit = static_cast<int>(fnEnd - funcAddr);
-
-    int followed = 0;
-    for (int off = 0; off + 5 <= limit && followed < 4; ++off) {
-        uint8_t op = 0;
-        if (!Macht::ReadSafe(funcAddr + off, op)) break;
-        if (op != 0xE8) continue;
-        int32_t rel = 0;
-        if (!Macht::ReadSafe(funcAddr + off + 1, rel)) break;
-        const uintptr_t callee = funcAddr + off + 5 + static_cast<intptr_t>(rel);
-        if (!IsExecutablePage(callee)) continue;
-        // With .pdata a real call lands on a function START; a mid-instruction E8 does not.
-        uintptr_t cBegin = 0, cEnd = 0;
-        if (Macht::GetFunctionExtent(callee, cBegin, cEnd) && cBegin != callee) continue;
-        ++followed;
-        if (uintptr_t hit = ScanFunctionBodyForRipRef(callee, sigId, validate)) {
-            LOG_INFO("FuncBodyScan [%s]: ...reached through the call at func+0x%X (callee 0x%llX)",
-                     sigId, off, (unsigned long long)callee);
-            return hit;
-        }
-    }
-    return 0;
+    return ScanCallees(funcAddr, limit, sigId, validate,
+                       [](uintptr_t f, const char* id, ValidatorFn v) { return ScanFunctionBodyForRipRef(f, id, v); });
 }
 
 // Follow a CALL instruction at callOffset within the matched pattern,
@@ -2347,18 +2353,16 @@ static bool ValidateGNamesAny(uintptr_t addr) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FindGNamesByStringRef — fallback: search .rdata for a known UE string
-// literal, find XREF in .text (LEA pointing to it), then scan nearby code
-// for LEA reg,[rip+disp] instructions that load FNamePool address.
+// literal, find XREF in .text (LEA pointing to it), then look for the pool's
+// address where that code leads.
 //
 // Strategy: The FName constructor is called with string literals like
-// "ForwardShadingQuality_" or "bInitializedSerializeFromMismatchedTag".
-// The call site typically has:
-//   LEA rcx, [rip+FNamePool]    ; load FNamePool address
+// "ForwardShadingQuality_":
 //   LEA rdx, [rip+StringLit]    ; load the string literal
-//   CALL FName::Init / FName::FName
+//   CALL FName::FName           ; which loads the FNamePool address, or calls what does
 //
-// We find the string literal XREF, then scan ±0x60 bytes around it for
-// another LEA that resolves to a valid FNamePool in the .data section.
+// The ±0x60 bytes around the XREF are looked at first, for a build that inlines the
+// constructor; then the functions called right after it, and what those call.
 //
 // Source: Dumper-7 UnrealTypes.cpp:69-204 (adapted approach)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2498,6 +2502,14 @@ static uintptr_t FindGNamesByStringRef() {
                                  (unsigned long long)cs, (unsigned long long)ns);
                         return candidate;
                     }
+                }
+
+                // The name's own constructor: [GNAMES-STRINGREF-FINDS-NOTHING]
+                if (uintptr_t pool = ScanCallees(cs + 7, 0x40, marker, ValidateGNamesAny, ScanFunctionAndCalleesForRipRef)) {
+                    Sein::Info("SCAN:GNam", "FindGNamesByStringRef: Valid FNamePool at 0x%llX "
+                             "(via '%s' XREF at 0x%llX, in what is called there)",
+                             (unsigned long long)pool, marker, (unsigned long long)cs);
+                    return pool;
                 }
             }
 

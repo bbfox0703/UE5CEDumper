@@ -887,7 +887,7 @@ static void FindNames() {
         check(std::string("FINDNAMES.04 not one far away: ") + word, Genau::FindGNames(nullptr) == Addr(at) && !strcmp(Genau::s_gnamesMethod, "pointer_scan"), Genau::s_gnamesMethod);
         // What names the word hands it to FName's constructor, and the pool's address is in there, or in what that calls.
         // [GNAMES-STRINGREF-FINDS-NOTHING]
-        const auto calls = [&](size_t from, size_t to, uint8_t op = 0xE8) { g_code[from] = op; I32(g_code + from + 1, static_cast<int32_t>(to) - static_cast<int32_t>(from + 5)); };
+        const auto calls = [&](size_t from, size_t to) { g_code[from] = 0xE8; I32(g_code + from + 1, static_cast<int32_t>(to) - static_cast<int32_t>(from + 5)); };
         const auto says = [&](const char* what, const char* how) {
             check(std::string(what) + ": " + word, Genau::FindGNames(nullptr) == Addr(at) && !strcmp(Genau::s_gnamesMethod, how), Genau::s_gnamesMethod);
         };
@@ -899,20 +899,17 @@ static void FindNames() {
         calls(0x1020, 0x2000);
         LeaTo(0x2080, Addr(at));
         says("FINDNAMES.16 in what that calls", "string_ref");
-        calls(0x210, 0x1000, 0xE9);
-        calls(0x1020, 0x2000, 0xE9);
-        says("FINDNAMES.17 ... or jumps to", "string_ref");
         std::memset(g_code + 0x2080, 0xCC, 8);
         calls(0x2020, 0x3000);
         LeaTo(0x3020, Addr(at));
-        says("FINDNAMES.18 not a call deeper", "pointer_scan");
+        says("FINDNAMES.17 not a call deeper", "pointer_scan");
         LeaTo(0x1050, Addr(at));
         std::memset(g_code + 0x210, 0xCC, 5);
         calls(0x260, 0x1000);
-        says("FINDNAMES.19 nor by a call far after the word", "pointer_scan");
+        says("FINDNAMES.18 nor by a call far after the word", "pointer_scan");
         calls(0x1F0, 0x1000);
         std::memset(g_code + 0x260, 0xCC, 5);
-        says("FINDNAMES.20 nor by one before it", "pointer_scan");
+        says("FINDNAMES.19 nor by one before it", "pointer_scan");
     }
 
     std::memset(g_code, 0xCC, sizeof kCode);

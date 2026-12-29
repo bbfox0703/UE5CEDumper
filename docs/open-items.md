@@ -28,7 +28,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
-| `[GNAMES-STRINGREF-FINDS-NOTHING]` | LOW | The fallback that looks for GNames through a known string found nothing on any Everspace 2 build; fix it or remove it. | nothing | todo |
 | `[FIXED-ARRAY-REST-2026-12-23]` | LOW | Fixed-size C arrays still show only the first value in Dump Explorer, DataTable rows, dissect, Freeze and Force. | nothing | todo |
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists; at Drill Depth 0 struct array enums show numbers. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | INFO | Not checked whether Explorer still follows the Recycle Bin's one-setting-for-all-drives switch, which our check obeys. | a change to this PC's bin settings | todo |
