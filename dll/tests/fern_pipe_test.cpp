@@ -417,12 +417,13 @@ namespace Solide {
 int32_t AddForce(const char* cls, const char* field, int32_t kind, double value) {
     Call("force %s.%s %d %g", cls, field, kind, value);
     if (g_rc < 0) return g_rc;
+    const auto plain = [](std::string s) { return s.size() > 3 && s.substr(s.size() - 3) == "[0]" ? s.substr(0, s.size() - 3) : s; };
     ForcedFieldInfo f;
     f.className = cls; f.fieldName = field; f.kind = kind; f.value = value; f.held = g_heldCount;
     f.poolTruncated = true; f.templatesSkipped = 4; f.sampleOwner = g_half == 2 ? 0 : 0x3000; f.sampleOffset = g_half >= 3 ? 3 - g_half + (g_half == 3 ? -1 : 1) : 0x50;
     std::lock_guard<std::mutex> lk(g_forceMu);
     for (auto& was : g_forced)
-        if (was.className == f.className && was.fieldName == f.fieldName) { was = f; return g_heldCount; }
+        if (was.className == f.className && plain(was.fieldName) == plain(field)) { f.fieldName = plain(field); was = f; return g_heldCount; }
     g_forced.push_back(f);
     return g_heldCount;
 }
@@ -1240,6 +1241,11 @@ static void Owners() {
         args["if_free"] = true;
         json r = b.Ask("force_field", args);
         check("OWN.14 ...and not free by its other one", Get(r, "/code", 0) == -20 && Get(r, "/holder/pid", 0u) == 8001, r.dump());
+        for (const char* name : { "Ammo[0]", "Ammo" }) {
+            args["field_name"] = name;
+            r = a.Ask("force_field", args);
+            check("OWN.16 ...and its holder's next set says all the first did", Get(r, "/truncated", false) && Get(r, "/templates_skipped", 0) == 4, r.dump());
+        }
         args["field_name"] = "Ammo[1]";
         r = b.Ask("force_field", args);
         check("OWN.15 ...where the next value is", Ok(r) && Get(r, "/code", 0) != -20, r.dump());

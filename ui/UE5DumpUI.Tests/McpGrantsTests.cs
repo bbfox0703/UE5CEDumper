@@ -569,6 +569,8 @@ public sealed class McpGrantsTests
     [InlineData("""{"cmd":"reset_time_dilation","if_free":true}""", "time:global")]
     [InlineData("""{"cmd":"reset_field","class_name":"Pawn","field_name":"bCanBeDamaged","if_free":true}""",
         "force_field:Pawn::bCanBeDamaged")]
+    [InlineData("{\"cmd\":\"reset_field\",\"class_name\":\"Gun\",\"field_name\":\"Ammo[0]\",\"if_free\":true}", "force_field:Gun::Ammo")]
+    [InlineData("{\"cmd\":\"reset_field\",\"class_name\":\"Gun\",\"field_name\":\"Ammo[10]\",\"if_free\":true}", "force_field:Gun::Ammo[10]")]
     public void AReleaseNeedsNoAdmission_OnlyWhileThisServerHoldsWhatItEnds(string request, string hold)
     {
         var g = Decided();

@@ -367,6 +367,27 @@ public class BatchXrefCancelVsDisconnectTests
         Assert.Contains("1 cached", search.StatusText);
     }
 
+    // A row whose scan failed holds no answer: it is scanned again, and its property's other rows with it.
+    [Fact]
+    public async Task Batch_scans_a_failed_row_again()
+    {
+        var dump = new XrefDump();
+        var props = new List<ScoredPropertyRow> { PropRow("Ammo[0]"), PropRow("Ammo[1]") };
+        props[0].XrefInfo = "—";
+        await new InterestingPropertiesViewModel(dump, new NoopLog()).BatchFindFuncsCommand.ExecuteAsync(props);
+        Assert.Equal(1, dump.Calls);
+        Assert.All(props, r => Assert.Equal("0", r.XrefInfo));
+
+        var found = new List<PropertySearchMatch>
+        {
+            new() { ClassName = "Gun", PropName = "Ammo[0]", FieldAddr = "0xA0", XrefInfo = "—" },
+            new() { ClassName = "Gun", PropName = "Ammo[1]", FieldAddr = "0xA0" },
+        };
+        await new PropertySearchViewModel(dump, new NoopLog()).BatchFindFuncsCommand.ExecuteAsync(found);
+        Assert.Equal(2, dump.Calls);
+        Assert.All(found, m => Assert.Equal("0", m.XrefInfo));
+    }
+
     /// <summary>Negative control: a COMPLETE cell is still cached, so the change above
     /// cannot be "the cache stopped working".</summary>
     [Fact]

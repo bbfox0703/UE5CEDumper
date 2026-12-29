@@ -1755,7 +1755,8 @@ static void Properties() {
         return Props({ "ammo" }) + "\n   one: " + Props({ "ammo[1]" }) + "\n   at most 2: " + Props({ "ammo", {}, false, 2 })
             + "\n   a long one: " + N(static_cast<int64_t>(Aura::SearchProperties("track", {}, false).results.size())) + "\n   far in it: " + Props({ "track[99]" })
             + "\n   past it: " + Props({ "track[100]" })
-            + "\n   a very long one: " + Props({ "tape[1500]" }) + Props({ "tape[1023]" }) + "\n   part of a place: " + Props({ "tape[99" }) + "\n   past that: " + Props({ "tape[2000]" }) + "\n   together: " + Batch(std::vector<std::string>{ "ammo", "track", "ammo[1]" });
+            + "\n   a very long one: " + Props({ "tape[1500]" }) + Props({ "tape[1023]" }) + "\n   part of a place: " + Props({ "tape[99" }) + "\n   past that: " + Props({ "tape[2000]" })
+            + "\n   a place of a place: " + Props({ "ammo[1][2]" }) + Props({ "[1][2]" }) + "\n   a place alone: " + Props({ "[2]", { "IntProperty" } }) + "\n   together: " + Batch(std::vector<std::string>{ "ammo", "track", "ammo[1]" });
     });
     Row("properties.cancelled", F, [] {
         Family();
