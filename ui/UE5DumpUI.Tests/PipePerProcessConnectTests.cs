@@ -618,6 +618,37 @@ public sealed class PipePerProcessConnectTests
         }
     }
 
+    /// <summary>[PIPE-CLOSE-WRITE-IN-FLIGHT] The game reads nothing any more and a request is still being written: the
+    /// connection is taken down all the same, and the request ends as what the teardown was.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_teardown_with_a_request_still_being_written_closes_the_pipe(bool lost)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                                                     PipeOptions.Asynchronous, 256, 256);
+        var accepted = server.WaitForConnectionAsync(ct);
+        using var client = new PipeClient(new MockLoggingService());
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var writing = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers", ["x"] = new string('a', 1 << 20) }, CancellationToken.None);
+        var queued = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+
+        var down = await Record.ExceptionAsync(() => (lost ? client.DisconnectLostAsync() : client.DisconnectAsync())
+            .WaitAsync(TimeSpan.FromSeconds(10), ct));
+
+        Assert.Null(down);
+        Assert.False(client.IsConnected);
+        foreach (var one in new[] { writing, queued })
+        {
+            var ex = await Record.ExceptionAsync(() => one.WaitAsync(TimeSpan.FromSeconds(10), ct));
+            if (lost) Assert.IsType<IOException>(ex);
+            else Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        }
+    }
+
     [Fact]
     public async Task A_pipe_this_user_may_only_read_refuses_the_first_lane_with_UnauthorizedAccess()
     {
