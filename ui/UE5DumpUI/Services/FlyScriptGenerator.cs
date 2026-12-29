@@ -113,7 +113,10 @@ public static class FlyScriptGenerator
         // to turn off. No owner (Fly was turned on in the UI, or the record has no ID) means an OFF as asked.
         if (!enable && toggle == FlyToggle.Enabled)
         {
-            Line(sb, $"if memrec and {FlyOwner} and {FlyOwner} ~= memrec.ID then");
+            // An owner that is no ticked row of ours any more (deleted, or its ID is another record's) flies nothing.
+            Line(sb, $"local owner = memrec and {FlyOwner} or memrec and memrec.ID");
+            Line(sb, "local other = owner and owner ~= 0 and owner ~= memrec.ID and getAddressList().getMemoryRecordByID(owner)");
+            Line(sb, $"if owner == 0 or (other and other.Active and (other.Script or ''):find('{FlyOwner}', 1, true)) then");
             Line(sb, $"  dbg('[{name}] another Fly record is flying now -- nothing to turn off')");
             CeLuaHygiene.AppendCloseOnSuccess(sb, indent: "  ");
             Line(sb, "  return");
