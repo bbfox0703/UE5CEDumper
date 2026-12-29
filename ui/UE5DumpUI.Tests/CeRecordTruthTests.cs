@@ -34,11 +34,11 @@ public class CeRecordTruthTests
           { on = [==[{{Block(first, "[ENABLE]")}}]==], off = [==[{{Block(first, "[DISABLE]")}}]==] },
           { on = [==[{{Block(second, "[ENABLE]")}}]==], off = [==[{{Block(second, "[DISABLE]")}}]==] },
         }
-        local FAILS = false
+        local FAILS, FOUND = false, 3
         local HELPER = 'function freezeProperty(cfg) return MAKE(cfg) end'
         function MAKE(cfg)
           local h = {}
-          h.start = function() if FAILS then return false, 'no DLL' end RUNNING[h] = cfg.className .. '=' .. cfg.value return true, nil, 3, false end
+          h.start = function() if FAILS then return false, 'no DLL' end RUNNING[h] = cfg.className .. '=' .. cfg.value return true, nil, FOUND, false end
           h.stop = function() RUNNING[h] = nil end
           return h
         end
@@ -46,7 +46,7 @@ public class CeRecordTruthTests
         function createStringStream() return { copyFrom = function() end, DataString = HELPER, destroy = function() end } end
         function createTimer() local t = { destroy = function(self) end } TIMERS[#TIMERS + 1] = t return t end
         function synchronize(f) f() end
-        function getLuaEngine() return { Close = function() end } end
+        function getLuaEngine() return { Close = function() PRINTS = {} end } end   -- closed: nothing left to read
         function showMessage() end
         function print(...) PRINTS[#PRINTS + 1] = tostring((...)) end
         local function run(src, rec) assert(load('local syntaxcheck,memrec=...\n' .. src))(false, rec) end
@@ -61,7 +61,7 @@ public class CeRecordTruthTests
             end })
         end
         function getAddressList()
-          return { getMemoryRecordByID = function(id) for _, r in ipairs(RECS) do if r.ID == id then return r end end end }
+          return { Count = #RECS, getMemoryRecord = function(i) return RECS[i + 1] end, getMemoryRecordByID = function(id) for _, r in ipairs(RECS) do if r.ID == id then return r end end end }
         end
         local function pump() local due = TIMERS TIMERS = {} for _, t in ipairs(due) do if t.OnTimer then t.OnTimer(t) end end end
         local function tick(i) RECS[i].Active = true pump() end
@@ -119,6 +119,54 @@ public class CeRecordTruthTests
         => Assert.Equal("first only: true false [Pawn=100]\n",
             Freezes(Freeze("Pawn", "100"), Freeze("Pawn", "999"), "tick(1) FAILS = true tick(2) say('first only')"));
 
+    [Fact]
+    public void What_the_second_freeze_has_to_say_stays_on_screen()
+        => Assert.Equal("two: false true [Pawn=999]\nsaid: true\n", Freezes(Freeze("Pawn", "100"), Freeze("Pawn", "999"), """
+            tick(1) FOUND = 0 tick(2) say('two')
+            io.write('said: ', tostring(#PRINTS == 1 and PRINTS[1]:find('no live instances', 1, true) ~= nil), '\n')
+            """));
+
+    /// <summary>A freeze saved in a table before each record had its own handle: the slot is the field, in both blocks.
+    /// Reduced to what touches the shared handles.</summary>
+    private static string SavedFreeze(string cls, string value) => $$"""
+        [ENABLE]
+        {$lua}
+        if syntaxcheck then return end
+        _ue5_freeze_handles = _ue5_freeze_handles or {}
+        local FREEZE_KEY = '{{cls}}::Health@0x100'
+        if _ue5_freeze_handles[FREEZE_KEY] then
+          pcall(_ue5_freeze_handles[FREEZE_KEY].stop)
+          _ue5_freeze_handles[FREEZE_KEY] = nil
+        end
+        local h = MAKE({ className = '{{cls}}', value = {{value}}, memrec = memrec })
+        _ue5_freeze_handles[FREEZE_KEY] = h
+        h.start()
+        {$asm}
+        [DISABLE]
+        {$lua}
+        if syntaxcheck then return end
+        _ue5_freeze_handles = _ue5_freeze_handles or {}
+        local FREEZE_KEY = '{{cls}}::Health@0x100'
+        local h = _ue5_freeze_handles[FREEZE_KEY]
+        if h then
+          pcall(h.stop)
+          _ue5_freeze_handles[FREEZE_KEY] = nil
+        end
+        synchronize(function() getLuaEngine().Close() end)
+        {$asm}
+        """;
+
+    [Fact]
+    public void A_freeze_saved_by_an_older_build_never_runs_beside_a_new_one()
+    {
+        // The new one takes over, unticks the old one, and outlives that untick.
+        Assert.Equal("new: false true [Pawn=999]\noff: false false []\n",
+            Freezes(SavedFreeze("Pawn", "100"), Freeze("Pawn", "999"), "tick(1) tick(2) say('new') untick(2) say('off')"));
+        // The old one takes over as it always did; it cannot untick a row, and the untick of that row leaves it alone.
+        Assert.Equal("old: true true [Pawn=100]\nold only: true false [Pawn=100]\noff: false false []\n",
+            Freezes(SavedFreeze("Pawn", "100"), Freeze("Pawn", "999"), "tick(2) tick(1) say('old') untick(2) say('old only') untick(1) say('off')"));
+    }
+
     // ── An OFF that did not reach the DLL ───────────────────────────────────────────────────────────────────────
 
     public static TheoryData<string> Toggles => new() { "time", "movement", "gravity", "god", "camera", "fly", "foreground", "see-through" };
@@ -147,6 +195,7 @@ public class CeRecordTruthTests
           if MODE == 'gone' then return nil end
           if a == 0x1000 then return MODE == 'busy' and 7 or 0 end
           if a == 0x1000 + {{CeMailboxLayout.OffStatus}} then return MODE == 'answers' and {{CeMailboxLayout.StatusDone}} or {{CeMailboxLayout.StatusProcessing}} end
+          if a == 0x1000 + {{CeMailboxLayout.OffInitState}} then return MODE == 'stopped' and {{CeMailboxLayout.InitIdle}} or {{CeMailboxLayout.InitReady}} end
           return 0
         end
         function writeInteger() end writeQword = writeInteger writeDouble = writeInteger writeFloat = writeInteger writeBytes = writeInteger
@@ -176,6 +225,8 @@ public class CeRecordTruthTests
         // Controls: nothing to say when it went through, and nothing is left on in a game that has exited.
         Assert.StartsWith("dialogs=0 closed=1 prints=0", Untick(which, "answers"));
         Assert.StartsWith("dialogs=0 closed=0 prints=0", Untick(which, "gone"));
+        // A DLL that was stopped let go of everything it held, and no longer answers: ticking again would not help.
+        Assert.StartsWith("dialogs=0 closed=0 prints=0", Untick(which, "stopped"));
     }
 
     // ── The start-up wait ───────────────────────────────────────────────────────────────────────────────────────

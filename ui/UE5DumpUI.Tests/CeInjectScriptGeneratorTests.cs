@@ -455,6 +455,45 @@ public class CeInjectScriptGeneratorTests
         Assert.Contains("calls=UE5_AutoStart,UE5_Shutdown\n", TickThenUntick(loaded: true, 0, pidAtUntick: 100));
     }
 
+    /// <summary>On a Cheat Engine without processMessagesPaintOnly the wait pumps every message, so a second click on the
+    /// record runs its [ENABLE] inside the first one's wait.</summary>
+    [Fact]
+    public void A_click_during_the_wait_does_not_untick_the_record_that_is_starting()
+    {
+        string enable = System.Text.RegularExpressions.Regex.Match(Enable(CeInjectScriptGenerator.Generate(Dll)),
+            @"\{\$lua\}\r?\n(.*?)\r?\n\{\$asm\}", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        var (exit, o) = CeLua53Host.Run($$"""
+            local LOADED, STATE, TICK, MSG, TIMERS, CLICKED = false, 0, 0, 0, {}, false
+            function getAddress(n) if not LOADED then return 0 end return 0x1000 end
+            function getAddressSafe(n) return LOADED and 0x1000 or nil end
+            function readInteger(a) return a == 0x1000 + {{CeMailboxLayout.OffInitState}} and STATE or 0 end
+            function getOpenedProcessID() return 100 end
+            function getTickCount() TICK = TICK + 100 return TICK end
+            function sleep() end
+            function reinitializeSymbolhandler() end
+            function showMessage() MSG = MSG + 1 end
+            function injectDLL() LOADED, STATE = true, {{CeMailboxLayout.InitRunning}} return true end
+            function executeCodeEx() return 1 end
+            function createTimer() local t = { destroy = function() end } TIMERS[#TIMERS + 1] = t return t end
+            function synchronize(f) f() end
+            function getLuaEngine() return { Close = function() end } end
+            local memrec = { Active = false, ID = 1 }
+            local function run() assert(load('local syntaxcheck,memrec=...\n' .. [==[{{enable}}]==]))(false, memrec) memrec.Active = true end
+            function processMessages()
+              if not CLICKED then CLICKED = true run() STATE = {{CeMailboxLayout.InitReady}} end
+            end
+            run()
+            for _, t in ipairs(TIMERS) do if t.OnTimer then t.OnTimer(t) end end
+            io.write('ticked=', tostring(memrec.Active), ' owns=', tostring(UE5_StartedByThisRecord), ' dialogs=', MSG, '\n')
+            memrec.Active = false
+            UE5_StartedByThisRecord, CLICKED, LOADED, STATE, TIMERS = nil, true, false, 0, {}
+            run()   -- the next tick is not taken for a click during a wait
+            io.write('again: owns=', tostring(UE5_StartedByThisRecord), '\n')
+            """.Replace("run()   -- the next", "function processMessages() STATE = " + CeMailboxLayout.InitReady + " end\n            run()   -- the next"));
+        Assert.True(exit == 0, o);
+        Assert.Equal("ticked=true owns=true dialogs=0\nagain: owns=true\n", o.Replace("\r\n", "\n"));
+    }
+
     [Fact]
     public void Disable_releases_ownership_after_tearing_down()
     {

@@ -89,6 +89,21 @@ PID = 100
 ue5_shutdown()
 eq(called('UE5_Shutdown'), false, 'and the claim ended with that untick')
 
+print('-- a second click while the record waits, on a Cheat Engine whose wait takes clicks --')
+do
+  local paint, slept = processMessagesPaintOnly, sleep
+  processMessagesPaintOnly = nil
+  world(false, IDLE)
+  local inner
+  function sleep() end
+  function processMessages() if inner == nil then inner = 'running'; inner = ue5_inject(); STATE = READY end end
+  eq(ue5_inject(), true, 'the start goes on')
+  eq(inner, true, 'and the click does not untick it')
+  eq(#MESSAGES, 0, 'without a dialog')
+  eq(UE5_StartedByThisRecord, true, 'the record owns what it started')
+  processMessagesPaintOnly, sleep, processMessages = paint, slept, nil
+end
+
 print('-- the game exits while its scan runs --')
 local steady = sleep
 for _, before in ipairs({ RUNNING, IDLE }) do
