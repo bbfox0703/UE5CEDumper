@@ -45,7 +45,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists; at Drill Depth 0 struct array enums show numbers. | nothing | todo |
 | `[CALLEXPORT-PROCESS-NAME]` | LOW | The call_export rig does not find a Shipping process by its short name and dies on the localized empty tasklist reply. | nothing | todo |
 | `[EXPOFF-ROUND3-PAUSED]` | LOW | An Apply or Hold in flight when the experimental features are unticked can land after the teardown, and the fly_toggle hotkey path has no test. | nothing | todo |
-| `[HOTKEY-REBIND-DEAD]` | LOW | The startup hotkey conflict banner says to reconnect, but a reconnect registers no hotkey again. | nothing | todo |
 | `` Residual, not this row: any other refusal (`MR_ERR_WRITE` `` | LOW | A gravity direction write or read failure is reported as no pawn or no CharacterMovement. | nothing | todo |
 | `**DataTable objects.** The RowMap row` | LOW | Each refresh of a DataTable in Live Walker rebuilds the grid and scrolls it to the top, because the added RowMap row never matches the fresh field list. | nothing | todo |
 | `` **The mailbox gate pins only `ContractVersion` `` | LOW | No gate compares the C# mailbox offsets and command ids, or Teleport's inline ones, with Mimic.h. | nothing | todo |

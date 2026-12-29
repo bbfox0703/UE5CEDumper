@@ -1044,6 +1044,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         if (connected)
         {
             StatusText = "Connected";
+            RetryRefusedHotkeys();
             _ = RefreshMarkersAsync();
             // Reflect whatever the DLL is ALREADY holding — a dilation, a god-mode
             // `want`, a Fly or Move Speed hold from a previous UI session or a CE
@@ -5726,6 +5727,21 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             else { row.Conflicted = true; failed.Add($"{row.DisplayName} ({b.Label})"); }
         }
         RecomputeHotkeyWarning();
+    }
+
+    /// <summary>Try the saved combos another program held once more, on a connect: the banner says to free the combo
+    /// and reconnect. A row the experimental gate keeps unregistered is not flagged, so it is not tried here.</summary>
+    private void RetryRefusedHotkeys()
+    {
+        bool any = false;
+        foreach (var row in AllHotkeyRows)
+        {
+            if (!row.Conflicted || !_bindings.TryGetValue(row.ActionId, out var b)) continue;
+            if (!RegisterMarkerHotkey(row.ActionId, b)) continue;
+            row.Conflicted = false;
+            any = true;
+        }
+        if (any) RecomputeHotkeyWarning();
     }
 
     /// <summary>Release the experimental-feature hotkey registrations (gate off).
