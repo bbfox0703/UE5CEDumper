@@ -2420,7 +2420,7 @@ filed, so Track A's "P7: 0 new" counted a row that did not exist:
      both-signals theory, red against the first cut: -4 with no live CMC, and -4 from a failed read.
      Its third row (-3, then a pre-5.4 CMC by the read) pins the code half. The pre-5.4 apply is the
      control, green both ways, beside the existing not-reflected readout test.
-   - ⚠ Residual, not this row: any other refusal (`MR_ERR_WRITE` -10, a transient read failure) still
+   - ✅ **Done 2026-12-29, red then green; in build 3835.** Walk speed, Gravity, Super Jump and both time levers said the same and are fixed with it. Residual, not this row: any other refusal (`MR_ERR_WRITE` -10, a transient read failure) still
      lands on the generic "no pawn / no CharacterMovement" text. That wording predates B21.
    - ✅ **Review follow-up 2026-09-11** (adversarial review of B14–B21, finding `gravdir-locate-twin`,
      MED, CONFIRMED). **A third entrance B21 missed:** the card's Locate-in-GWorld command re-read

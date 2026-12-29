@@ -325,6 +325,10 @@ public static class Constants
     // [DBGCAM-ENABLE-BLOCKED-UNTICK-REENTERS-DISABLE]
     public const int OverrideHeldWriteFailedResult = -10;
 
+    // A `state` of -1 from a movement knob or a time lever (MR_ / TR_ERR_NOT_INIT): the DLL has no world yet, or it is
+    // shutting down and starts nothing new.
+    public const int OverrideNotReadyResult = -1;
+
     public const int LogCompressMaxArgChars = 24000;
 
     // Leftover-proxy cleanup reports (Reports/leftover-proxies-<stamp>.txt).

@@ -2506,6 +2506,19 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         finally { IsBusy = false; }
     }
 
+    private const string NoPawnText = "No pawn / no CharacterMovement — enter gameplay first.";
+
+    /// <summary>What a negative state of a movement override or a time lever means. <paramref name="noTarget"/> is the
+    /// sentence for the pawn or world not being there; the other states are something else, and one of them is a hold
+    /// that stays on.</summary>
+    private static string OverrideRefused(string what, int state, string noTarget) => state switch
+    {
+        Constants.OverrideHeldWriteFailedResult => Res.Format("str.TP.StOverrideHeldNotWritten", what),
+        Constants.LaufenErrReflect              => Res.Format("str.TP.StOverrideUnreadable", what),
+        Constants.OverrideNotReadyResult        => Res.Format("str.TP.StOverrideNotReady", what),
+        _                                       => noTarget,
+    };
+
     /// <summary>Apply the slider multiplier to MaxWalkSpeed and hold it via the
     /// DLL re-assert worker (base is captured DLL-side on first apply, so the
     /// multiplier never compounds and Reset restores the true original).</summary>
@@ -2527,9 +2540,9 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 1   => string.Format(CultureInfo.InvariantCulture,
                          "✓ Walk speed held at {0:0}% ({1:0.#} cm/s). Drag + Apply to change; Reset to restore.",
                          mult * 100.0, mp.WalkSpeed.Current),
-                // [W2-MS-PROMISE] Laufen returns before storing anything, so nothing is queued to
+                // [W2-MS-PROMISE] With no pawn Laufen stores nothing, so nothing is queued to
                 // "apply once a pawn exists" -- worded like its Gravity and Super Jump siblings.
-                < 0 => "No pawn / no CharacterMovement — enter gameplay first.",
+                < 0 => OverrideRefused("Walk speed", r.State, NoPawnText),
                 _   => "Walk speed override is off.",
             };
         }
@@ -2866,9 +2879,9 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                          scope, value, value * 100.0),
                 // [W2-MS-PROMISE] twin: Hemmung::SetDilation returns before storing anything when the
                 // owner does not resolve, so nothing is queued to "apply once" it exists either.
-                < 0 => lane == TimeLane.Pawn
+                < 0 => OverrideRefused($"{scope} time", r.State, lane == TimeLane.Pawn
                          ? "No player pawn — enter gameplay first."
-                         : "No WorldSettings — enter a level first.",
+                         : "No WorldSettings — enter a level first."),
                 _   => $"{scope} time override is off.",
             };
         }
@@ -2997,7 +3010,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             {
                 1   => string.Format(CultureInfo.InvariantCulture,
                          "✓ Gravity held at {0:0}% ({1:0.###}× GravityScale).", mult * 100.0, mp.Gravity.Current),
-                < 0 => "No pawn / no CharacterMovement — enter gameplay first.",
+                < 0 => OverrideRefused("Gravity", r.State, NoPawnText),
                 _   => "Gravity override is off.",
             };
         }
@@ -3537,7 +3550,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             {
                 1   => string.Format(CultureInfo.InvariantCulture,
                          "✓ Super Jump ON — ~{0:0}% jump height (JumpZVelocity ×{1:0.##}).", heightPct, velMult),
-                < 0 => "No pawn / no CharacterMovement — enter gameplay first.",
+                < 0 => OverrideRefused("Super Jump", r.State, NoPawnText),
                 _   => "Super Jump is off.",
             };
         }
@@ -3690,7 +3703,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 // number (Laufen.cpp ResolveCtx, SetGravityDirection). So: the set refused on reflection AND a live CMC lacks the field.
                 _ when r.State == Constants.LaufenErrReflect && mp.HasCmc && !g.Resolved
                     => "Gravity direction unavailable — needs UE5.3+ (no reflected GravityDirection).",
-                _ => "Gravity direction: no pawn / no CharacterMovement (enter gameplay first).",
+                _ => OverrideRefused("Gravity direction", r.State,
+                         "Gravity direction: no pawn / no CharacterMovement (enter gameplay first)."),
             };
         }
         catch (Exception ex)
