@@ -2310,6 +2310,23 @@ public class TeleportViewModelTests
         Assert.Contains("collision on", vm.FlyCurrentText, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(5, true)]     // MOVE_Flying: the game's own, or what a Fly just turned off leaves until it lands
+    [InlineData(1, false)]
+    public async Task A_pawn_already_flying_is_not_told_to_take_off(int mode, bool flying)
+    {
+        var fake = new FakeDumpService();
+        var vm = CreateVm(fake, out _);
+        vm.IsConnected = true;
+        fake.NextFlyStatus = new FlyStatus { HasCmc = true, Active = false, CurrentMode = mode, State = 0, Collision = 1 };
+
+        await vm.RefreshFlyCommand.ExecuteAsync(null);
+
+        Assert.Contains($"MovementMode = {mode}, collision on", vm.FlyCurrentText, StringComparison.Ordinal);
+        Assert.Equal(!flying, vm.FlyCurrentText.Contains("take off", StringComparison.Ordinal));
+        Assert.Equal(flying, vm.FlyCurrentText.Contains("already in flying mode", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Fly_noclip_with_collision_off_says_noclip()
     {

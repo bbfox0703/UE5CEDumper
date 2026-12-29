@@ -131,6 +131,11 @@ inline bool UE4NameIndexInBounds(int32_t nameIndex, int32_t chunkSize, int32_t m
     return chunkIndex < maxChunks;   // the word after the last chunk pointer is a count
 }
 
+// UE5 FNamePool chunk bounds. maxChunks is the caller's UE5 constant.
+inline bool UE5ChunkInBounds(int32_t chunkIndex, int32_t maxChunks) {
+    return chunkIndex >= 0 && chunkIndex <= maxChunks;
+}
+
 // [UE4-WIDE-FNAME] Is the pre-4.23 FNameEntry behind table slot `nameIndex` a wide (UTF-16) one? `indexWord` is the
 // entry's first int32. NameTypes.h (UE 4.10 and 4.18 alike) declares `NAME_INDEX Index` first -- then HashNext, then
 // the AnsiName / WideName union, at +0x10 on x64 -- with NAME_WIDE_MASK 0x1 and NAME_INDEX_SHIFT 1, and

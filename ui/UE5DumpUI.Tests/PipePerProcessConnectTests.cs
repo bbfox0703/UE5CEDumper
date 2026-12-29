@@ -151,6 +151,33 @@ public sealed class PipePerProcessConnectTests
         }
     }
 
+    [Fact]
+    public async Task A_pipe_that_another_copy_fills_says_so()
+    {
+        // The DLL can name its own connections only: with every one another copy's, the list on its line is empty.
+        var logRoot = Path.Combine(Path.GetTempPath(), "UE5DumpHolders_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(logRoot, "Game"));
+        try
+        {
+            File.WriteAllText(Path.Combine(logRoot, "Game", "pipe-0.log"),
+                "[2026-11-10 20:47:40.123] [INFO] [PIPE:svr] PipeServer: all 6 pipe instances in use, waiting for a free slot"
+                + " -- \\\\.\\pipe\\UE5DumpBfx_100 holders=[] more=6\n");
+            var rig = new Rig("UE5DumpBfx_100");
+            rig.Platform.LogRoot = logRoot;
+            rig.Platform.Processes[100] = ("Game.exe", "Game");
+            rig.Pipe.Busy = new HashSet<string> { "UE5DumpBfx_100" };
+            await rig.Vm.ConnectCommand.ExecuteAsync(null);
+            var msg = rig.Vm.ErrorMessage ?? "";
+            Assert.StartsWith(Res.Format("str.Connect.Busy", 100), msg);
+            Assert.Contains("20:47:40", msg);
+            Assert.Contains("another copy", msg);
+        }
+        finally
+        {
+            Directory.Delete(logRoot, recursive: true);
+        }
+    }
+
     // ── The main window's Connect ───────────────────────────────────────────────────────────────────────────────
 
     private sealed class Rig

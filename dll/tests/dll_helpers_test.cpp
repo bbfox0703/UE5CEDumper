@@ -12913,6 +12913,14 @@ static void Test_Serie_UE4NameIndexInBounds() {
            !Serie::UE4NameIndexInBounds((maxChunks + 1) * chunkSize, chunkSize, maxChunks));
 }
 
+// A UE5 name pool of N chunk pointers has chunks 0 to N-1: the word after the last one is another field.
+static void Test_Serie_UE5ChunkInBounds() {
+    EXPECT("chunk 0 ok",             Serie::UE5ChunkInBounds(0, 8192));
+    EXPECT("last chunk ok",          Serie::UE5ChunkInBounds(8191, 8192));
+    EXPECT("past the last rejected", !Serie::UE5ChunkInBounds(8192, 8192));
+    EXPECT("negative rejected",      !Serie::UE5ChunkInBounds(-1, 8192));
+}
+
 // Print the test about to run, when DLL_TEST_TRACE is set. build.ps1 sets it under
 // CI. Off locally so the ordinary run stays two lines.
 static bool g_trace = false;
@@ -15031,6 +15039,7 @@ int main() {
     RUN(Test_Serie_UE4EntryIsWide);           // [UE4-WIDE-FNAME] the pre-4.23 entry's wide bit, beside its own slot
     RUN(Test_Aura_IsCleanFName);              // [UE4-WIDE-FNAME-CLEANCHECK] the backward scan's name gate keeps wide names
     RUN(Test_Serie_UE4NameIndexInBounds);     // reject negative UE4 name index
+    RUN(Test_Serie_UE5ChunkInBounds);
 
     // [INVOKEINHERIT-2026-08-20] by-name resolution must climb SuperStruct
     RUN(Test_Ubel_ResolveFunctionInChain);

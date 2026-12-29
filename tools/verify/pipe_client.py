@@ -590,7 +590,12 @@ def selftest_resolve() -> int:
              .get("superseded") is True),
             ("holders: another pipe is not read", latest_holders(full, "UE5DumpBfx_66") is None),
             ("holders: 'more=N' is counted", (latest_holders(full + " more=2", "UE5DumpBfx_668") or {}).get("more") == 2),
-            ("holders: a line cut mid-JSON is no answer", latest_holders(full[:-10], "UE5DumpBfx_668") is None)):
+            ("holders: a line cut mid-JSON is no answer", latest_holders(full[:-10], "UE5DumpBfx_668") is None),
+            ("holders: named, and the rest counted", holders_note(latest_holders(full + " more=2", "UE5DumpBfx_668"))
+             .endswith("held by: python.exe (PID 4321, last get_pointers); and 2 more")),
+            ("holders: none this copy can name -> another copy has them", "another copy" in holders_note(
+                latest_holders(full[:full.index("[{")] + "[] more=6", "UE5DumpBfx_668"))),
+            ("holders: freed since -> no note", holders_note(latest_holders(full + "\n" + freed, "UE5DumpBfx_668")) == "")):
         bad += not ok
         print(f"{'OK ' if ok else 'BAD'}  {label}")
 

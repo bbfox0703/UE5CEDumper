@@ -89,5 +89,18 @@ PID = 100
 ue5_shutdown()
 eq(called('UE5_Shutdown'), false, 'and the claim ended with that untick')
 
+print('-- the game exits while its scan runs --')
+local steady = sleep
+for _, before in ipairs({ RUNNING, IDLE }) do
+  world(false, IDLE)
+  function injectDLL() LOADED, STATE = true, before; return true end
+  function sleep() if TICK > 1000 then STATE = nil end end
+  eq(ue5_inject(), false, 'the record does not stay ticked')
+  eq(TICK < 5000, true, 'the wait ends well before its limit')
+  eq(#MESSAGES, 1, 'it says so')
+  eq((MESSAGES[1] or ''):find('exited', 1, true) ~= nil and not MESSAGES[1]:find('AOB', 1, true), true, 'and says what happened')
+end
+sleep = steady
+
 print(string.format('\n%d checks, %d failure(s)', checks, fails))
 os.exit(fails == 0 and 0 or 1)

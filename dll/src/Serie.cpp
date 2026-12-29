@@ -505,7 +505,7 @@ uintptr_t GetEntry(int32_t nameIndex) {
     int32_t chunkOffset = (nameIndex & s_blockOffsetMask) * s_stride;
 
     // Bounds guard: FNamePool typically has < 8192 chunks (each 128KB = 1GB total max)
-    if (chunkIndex < 0 || chunkIndex > UE5_NAME_MAX_CHUNKS) return 0;
+    if (!UE5ChunkInBounds(chunkIndex, UE5_NAME_MAX_CHUNKS)) return 0;
 
     // Read chunk pointer
     uintptr_t chunkPtr = 0;

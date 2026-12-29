@@ -121,6 +121,12 @@ static LRESULT CALLBACK TestWndProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     return ::DefWindowProcW(h, msg, w, l);
 }
 
+static std::atomic<int> g_earlierCopySeen{0};
+static LRESULT CALLBACK EarlierCopyProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if (msg == WM_ACTIVATEAPP) g_earlierCopySeen.fetch_add(1);
+    return ::CallWindowProcW(reinterpret_cast<WNDPROC>(::GetPropW(h, L"UE5CEDumper_Grausam_OrigProc")), h, msg, w, l);
+}
+
 static const wchar_t* kClass = L"UE5CEDumperGrausamTestWnd";
 
 static void RegisterTestClass() {
@@ -472,6 +478,24 @@ int main() {
         check("re-find: WM_ACTIVATEAPP(FALSE) was rewritten to TRUE",
               g_lastActivateApp.load() == TRUE);
         DestroyAndSettle(b);
+    }
+
+    {   // [GRAUSAM-SUBCLASS-PROP-SHARED] Another copy of the dumper had this window, and then handed over: its handler
+        // stays on it, switched off, and passes on to what it kept under a name of its own -- or, an older build's, under
+        // the one name every copy used.
+        ResetGrausam();
+        HWND a = MakeWindow();
+        ::SetPropW(a, L"UE5CEDumper_Grausam_OrigProc", reinterpret_cast<HANDLE>(::GetWindowLongPtrW(a, GWLP_WNDPROC)));
+        ::SetWindowLongPtrW(a, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&EarlierCopyProc));
+        Grausam::SubclassAllGameWindows();
+        Grausam::g_enabled.store(true);
+        g_lastActivateApp.store(0xDEAD); g_activateAppSeen.store(0); g_earlierCopySeen.store(0);
+        ::SendMessageW(a, WM_ACTIVATEAPP, FALSE, 0);
+        check("second copy: a window an earlier copy had is told it is active", g_lastActivateApp.load() == TRUE);
+        check("second copy: once, through the earlier copy's handler",
+              g_activateAppSeen.load() == 1 && g_earlierCopySeen.load() == 1);
+        ::SetPropW(a, L"UE5CEDumper_Grausam_OrigProc", nullptr);
+        DestroyAndSettle(a);
     }
 
     {   // 3. CONTROL (a): without the hook call, nothing re-subclasses. Proves case 2's

@@ -19,7 +19,7 @@ public sealed class McpGameLinkTests
     {
         public IReadOnlyList<string>? Pipes { get; set; } = Array.Empty<string>();
         public Dictionary<int, (string, string?)> Processes { get; } = new();
-        public string LogRoot { get; } = Path.Combine(Path.GetTempPath(), "McpLinkNoLogs");
+        public string LogRoot { get; set; } = Path.Combine(Path.GetTempPath(), "McpLinkNoLogs");
         public IReadOnlyList<string>? ListNamedPipes() => Pipes;
         public (string ImageName, string? WindowTitle) DescribeProcess(int pid)
             => Processes.TryGetValue(pid, out var p) ? p : ("", null);
@@ -558,6 +558,28 @@ public sealed class McpGameLinkTests
         rig.Pipe.Busy.Add("UE5DumpBfx_100");
         var e = await Assert.ThrowsAsync<McpToolError>(() => rig.Send());
         Assert.Contains("Every connection", e.Message);
+    }
+
+    [Fact]
+    public async Task AFullPipe_ThatAnotherCopyFills_SaysSo()
+    {
+        var rig = new Rig(100);
+        rig.Pipe.Busy.Add("UE5DumpBfx_100");
+        rig.Platform.LogRoot = Path.Combine(Path.GetTempPath(), "McpLinkHolders_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(rig.Platform.LogRoot, "Game100"));
+        try
+        {
+            File.WriteAllText(Path.Combine(rig.Platform.LogRoot, "Game100", "pipe-0.log"),
+                "[2026-11-10 20:47:40.123] [INFO] [PIPE:svr] PipeServer: all 6 pipe instances in use, waiting for a free slot"
+                + " -- \\\\.\\pipe\\UE5DumpBfx_100 holders=[] more=6\n");
+            var e = await Assert.ThrowsAsync<McpToolError>(() => rig.Send());
+            Assert.Contains("20:47:40", e.Message);
+            Assert.Contains("another copy", e.Message);
+        }
+        finally
+        {
+            Directory.Delete(rig.Platform.LogRoot, recursive: true);
+        }
     }
 
     [Fact]
