@@ -188,6 +188,26 @@ def latest_holders(text: str, name: str):
     return latest if saw_full else None
 
 
+def holders_note(seen) -> str:
+    """What to add to "every connection is in use" from latest_holders' answer, or "" when it tells nothing."""
+    if seen is None or seen["superseded"]:
+        return ""
+    if not seen["holders"]:
+        # [PIPE-HOLDERS-NONE-NAMED] A copy of the DLL can name its own connections only.
+        return (f". When the pipe filled ({seen['time']}), the copy of UE5Dumper that logged it held none of the "
+                f"{seen['more']} connections in use: another copy of UE5Dumper in the same game holds them, or they "
+                "were just closing") if seen["more"] else ""
+    me = os.getpid()
+    who = "; ".join(
+        f"{h.get('exe', '?')} (PID {h.get('pid', 0)}"
+        + (f", {'running' if h.get('in_flight') else 'last'} {h['last_cmd']}" if h.get("last_cmd") else "")
+        + (", this process" if h.get("pid") == me else "") + ")"
+        for h in seen["holders"])
+    if seen["more"]:
+        who += f"; and {seen['more']} more"
+    return f". When the pipe filled ({seen['time']}), its connections were held by: {who}"
+
+
 def _read_pipe_logs() -> list[str]:
     """The text of every game's pipe-0.log (a selftest seam). Two processes of one exe share a folder, so a reader
     filters by pipe name, never by folder."""
@@ -287,16 +307,7 @@ class PipeClient:
                 got = latest_holders(text, name)
                 if got is not None and (seen is None or got["time"] > seen["time"]):
                     seen = got
-            if seen is not None and not seen["superseded"] and seen["holders"]:
-                me = os.getpid()
-                who = "; ".join(
-                    f"{h.get('exe', '?')} (PID {h.get('pid', 0)}"
-                    + (f", {'running' if h.get('in_flight') else 'last'} {h['last_cmd']}" if h.get("last_cmd") else "")
-                    + (", this process" if h.get("pid") == me else "") + ")"
-                    for h in seen["holders"])
-                if seen["more"]:
-                    who += f"; and {seen['more']} more"
-                hint += f". When the pipe filled ({seen['time']}), its connections were held by: {who}"
+            hint += holders_note(seen)
         raise PipeError(f"could not open {path or 'a UE5Dumper pipe'}: {last}{hint}")
 
     def close(self) -> None:

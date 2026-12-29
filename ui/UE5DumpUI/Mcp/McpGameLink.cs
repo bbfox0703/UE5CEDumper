@@ -463,7 +463,13 @@ internal sealed class McpGameLink : IMcpGame, IDisposable
         if (string.IsNullOrEmpty(image)) return "";
         var seen = PipeHolders.ParseLatest(
             DumperLogTail.Read(_platform.GetLogDirectoryPath(), image, "pipe"), PipeTargets.NameFor(pid));
-        if (seen is null || seen.Superseded || seen.Holders.Count == 0) return "";
+        if (seen is null || seen.Superseded) return "";
+        // [PIPE-HOLDERS-NONE-NAMED] A copy of the DLL can name its own connections only.
+        if (seen.Holders.Count == 0)
+            return seen.More > 0
+                ? $" At {seen.Time} the copy of UE5Dumper that logged it held none of the {seen.More} connections in use: "
+                  + "another copy of UE5Dumper in the same game holds them, or they were just closing."
+                : "";
         var list = seen.Holders.Select(h => string.IsNullOrEmpty(h.LastCmd)
             ? $"{h.Exe} ({h.Pid})"
             : $"{h.Exe} ({h.Pid}, {(h.InFlight ? "running" : "last")} {h.LastCmd})");

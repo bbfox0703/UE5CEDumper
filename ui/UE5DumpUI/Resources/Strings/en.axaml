@@ -17,6 +17,7 @@
     <sys:String x:Key="str.Connect.BusyHolderRunning">{0} (PID {1}, running {2})</sys:String>
     <sys:String x:Key="str.Connect.BusyHolderNoCmd">{0} (PID {1})</sys:String>
     <sys:String x:Key="str.Connect.BusyHoldersMore">; and {0} more</sys:String>
+    <sys:String x:Key="str.Connect.BusyHoldersOtherCopy">When the pipe filled ({0}), the copy of UE5Dumper that logged it held none of the {1} connections in use: another copy of UE5Dumper in the same game holds them, or they were just closing. If this keeps happening, restart the game and load only one copy.</sys:String>
     <sys:String x:Key="str.Connect.PipeGone">PID {0}'s pipe is gone: the game exited, or its UE5Dumper DLL stopped serving, after the list of games was read. Connect again to see what is running now.</sys:String>
     <sys:String x:Key="str.Connect.Elevated">PID {0} runs as administrator (elevated) or under another Windows account, so Windows refused this UI its pipe. Close UE5DumpUI and start it as administrator, or start the game normally, then connect again.</sys:String>
     <sys:String x:Key="str.Connect.Denied">PID {0}'s pipe refused this UI although it runs as administrator. UE5Dumper's DLL always lets an administrator in, so another process may have created that game's pipe name with its own permissions. Close that process, or restart the game, then connect again.</sys:String>

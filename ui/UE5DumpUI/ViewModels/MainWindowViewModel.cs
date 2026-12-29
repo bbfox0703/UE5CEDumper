@@ -2384,7 +2384,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (string.IsNullOrEmpty(image)) return "";
         var seen = PipeHolders.ParseLatest(
             DumperLogTail.Read(_platform.GetLogDirectoryPath(), image, "pipe"), PipeTargets.NameFor(pid));
-        if (seen is null || seen.Superseded || seen.Holders.Count == 0) return "";
+        if (seen is null || seen.Superseded) return "";
+        // [PIPE-HOLDERS-NONE-NAMED] A copy of the DLL can name its own connections only.
+        if (seen.Holders.Count == 0)
+            return seen.More > 0 ? " " + Res.Format("str.Connect.BusyHoldersOtherCopy", seen.Time, seen.More) : "";
         string list = string.Join("; ", seen.Holders.Select(h =>
             string.IsNullOrEmpty(h.LastCmd) ? Res.Format("str.Connect.BusyHolderNoCmd", h.Exe, h.Pid)
             : h.InFlight ? Res.Format("str.Connect.BusyHolderRunning", h.Exe, h.Pid, h.LastCmd)
