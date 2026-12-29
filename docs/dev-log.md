@@ -29,6 +29,26 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3837) — Live Walker's DataTable refresh, Detect Stats sorting, and what Disable leaves behind
+
+- **Refresh shows a DataTable's current rows** `[DATATABLE-REFRESH-REBUILD]`. The rows of the first reading stayed. The row list
+  now takes the new reading in place, and leaves the grid when the rows cannot be read, as for a table that has emptied.
+- **The paused-game banner goes when the game disconnects** `[STALL-BANNER-AFTER-DISCONNECT]`, and when you connect again. It
+  could stay on over a game that ran.
+- **Detect Stats sorts its Confirmed column by all three states** `[DETECT-SORT-THREE-STATES]`: confirmed, a common default
+  value, not confirmed.
+- **A long Value Search refine no longer holds up other searches** `[RADAR-REFINE-HOLDS-MU]`, those of another client included.
+- **Disable takes the game-thread hook off for good** `[SHUTDOWN-HOOK-REARM]`. A command still finishing could put it back.
+  Enabled again, the DLL tries the hook at once.
+- **Disable turns off a debug camera that an AI session left on** `[DBGCAM-RELEASE-SHUTDOWN]`. It stayed on, and the log said it
+  was released.
+- **The busy-pipe message counts the connections it cannot name** `[PIPE-HOLDERS-PARTIAL-UNSAID]`, those of another dumper copy.
+- **The Self-Test's hint and result say what it tests**: that the DLL can call this game's functions. It never tested the
+  game-thread hook, which both claimed. The message for a game with no usable ProcessEvent now gives both possible reasons.
+- Checked: the behaviour changes have tests that failed before them. A second read of the changes found six gaps: five are
+  fixed the same way, and one is now in [open-items.md](open-items.md). Not tried on a running game. 9,134 and 84 C# tests
+  pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,262,976 bytes, AOT-trimmed.
+
 ## 2026-12-29 (build 3836) — Ten more small defects: Class Pivot, hotkeys, status lines, a game exit, logs
 
 - **Class Pivot's field list follows what is shown** `[CLASSPIVOT-DT-CONNECT-RACE]`. A class reload emptied the list of the
