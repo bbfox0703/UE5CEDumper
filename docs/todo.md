@@ -4148,6 +4148,10 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
+- ✅ `[INJECT-ROW-OWNS-NOTHING-2026-12-29]` (LOW, found and done 2026-12-29, red then green; in build 3843): when the scan took longer than the inject
+  script waits, or start-up failed, the row stayed ticked and its untick did nothing, though the DLL was in the game and its server came
+  up later. The row now owns what it loaded. Where the DLL never showed its state the row is unticked. `UE5CEDumper.CT`'s own record
+  already unticks in both cases.
 - ✅ `[FLY-PRESET-OFF-2026-12-29]` (LOW-MED, found and done 2026-12-29, red then green; in build 3843): with two Fly key presets ticked,
   unticking the older one stopped the flight the newer one had taken over. A record now ends only its own.
 - ✅ `[COORDLIB-SECOND-RECORD-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): ticking a newer Coordinate Library record

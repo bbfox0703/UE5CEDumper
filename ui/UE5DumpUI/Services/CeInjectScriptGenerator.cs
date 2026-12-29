@@ -254,8 +254,19 @@ public static class CeInjectScriptGenerator
         Line(sb, "  return");
         Line(sb, "elseif mb == nil then");
         Line(sb, $"  showMessage({CeReadinessLua.SymbolNeverAppearedMessage})");
+        // Nothing the untick could shut down either: UE5_Shutdown is found the way the mailbox was not.
+        Line(sb, CeLuaHygiene.DeferredUntickLua("  "));
         Line(sb, "  return");
-        Line(sb, "elseif state == INIT_FAILED then");
+        Line(sb, "end");
+        Line(sb);
+        // ⛔ OWNERSHIP. Only reached when THIS record put the DLL to work -- a fresh inject, or a revive of a parked
+        // DLL. The "already loaded and serving" path returned first. Claimed before the outcome is reported
+        // [INJECT-ROW-OWNS-NOTHING-2026-12-29]: a scan slower than the wait still ends in a pipe server, and the row,
+        // which stays ticked, is what stops it. A GLOBAL on purpose: locals do not cross the enable/disable chunk
+        // boundary. The process goes with it: CE can have another game open by the time of the untick.
+        Line(sb, "UE5_StartedByThisRecord = true");
+        Line(sb, "UE5_StartedInPid = getOpenedProcessID()");
+        Line(sb, "if state == INIT_FAILED then");
         Line(sb, $"  showMessage({CeReadinessLua.InitFailedMessage})");
         Line(sb, "  return");
         Line(sb, "elseif state ~= INIT_READY and state ~= INIT_SKIPPED then");
@@ -270,13 +281,6 @@ public static class CeInjectScriptGenerator
         Line(sb, "  dbg(string.format('[UE5CEDumper] ready in %.1f sec', waited / 1000))");
         Line(sb, "end");
         Line(sb, "dbg('[UE5CEDumper] pipe: \\\\\\\\.\\\\pipe\\\\UE5DumpBfx_(game PID) -- launch UE5DumpUI.exe and click Connect')");
-        // ⛔ OWNERSHIP. Only reached when THIS record brought the pipe up -- a fresh
-        // inject, or a revive of a parked DLL. Every bail-out above returns first, so
-        // the "already loaded and serving" path never gets here. A GLOBAL on purpose:
-        // locals do not cross the enable/disable chunk boundary.
-        // The process goes with it: CE can have another game open by the time of the untick.
-        Line(sb, "UE5_StartedByThisRecord = true");
-        Line(sb, "UE5_StartedInPid = getOpenedProcessID()");
         CeLuaHygiene.AppendCloseOnSuccess(sb);
         Line(sb, "{$asm}");
     }
