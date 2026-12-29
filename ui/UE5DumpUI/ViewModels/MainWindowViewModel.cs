@@ -755,7 +755,14 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             ProxyDeploy = new ProxyDeployViewModel(proxyDeploy, log, platform);
             // Auto-connect the pipe after a successful in-UI DLL injection: to that game's own pipe, by pid.
             // Through ConnectCommand, so the toolbar's Connect stays disabled while the post-inject retry runs.
-            ProxyDeploy.RequestConnectAsync = pid => ConnectCommand.ExecuteAsync(pid);
+            ProxyDeploy.RequestConnectAsync = async pid =>
+            {
+                // [LAND-UI-RECONNECT] Not beside a redial: ExecuteAsync does not ask whether the command runs already, and
+                // two connects share one pipe client. A redial reports its own failure.
+                if (_redialing && ConnectCommand.ExecutionTask is { } redial)
+                    await redial.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                await ConnectCommand.ExecuteAsync(pid);
+            };
             // Lets the post-inject retry ASK whether it worked instead of assuming.
             ProxyDeploy.IsConnectedProbe = () => IsConnected;
             ProxyDeploy.SetConnectErrorSuppression = v => SuppressConnectErrors = v;
@@ -2219,25 +2226,32 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     /// window: a wait that began before gives way to it.</summary>
     private int _dialGen;
 
+    /// <summary>[LAND-UI-RECONNECT] <see cref="_dialGen"/> as the connection was made. A loss that finds it moved came while
+    /// the user was already connecting elsewhere.</summary>
+    private int _connectedGen;
+
     private long? _redialedAtMs;
     private bool _redialing;
 
     private const int RedialPollMs = 250;
     private const int RedialWindowMs = 10_000;
     private const int RedialAgainAfterMs = 30_000;
+    private const int RedialDials = 3;
 
     /// <summary>[LAND-UI-RECONNECT] The connection was lost, not closed. A second copy of the dumper that takes the game
-    /// over does that, and serves the same pipe name a moment later, so that name is dialled once when it is there. A
-    /// game that exited never lists it again and the wait ends silently, as does a dial that fails: the user asked for
-    /// neither. A connection lost again right after a redial is left alone, or two copies could trade it for ever.</summary>
+    /// over does that, and serves the same pipe name a moment later, so that name is dialled when it is there. The first
+    /// copy's pipe can still be listed while it closes, so a dial that fails is tried again, <see cref="RedialDials"/> in
+    /// all. A game that exited never lists it again and the wait ends silently, as do dials that all fail: the user asked
+    /// for neither. A connection lost again right after a redial is left alone, or two copies could trade it for
+    /// ever.</summary>
     private async Task RedialAfterLossAsync(int pid)
     {
         if (_disposed || (_redialedAtMs is { } last && Environment.TickCount64 - last < RedialAgainAfterMs)) return;
-        int gen = _dialGen;
+        int gen = _connectedGen;
         long deadline = Environment.TickCount64 + RedialWindowMs;
         try
         {
-            while (true)
+            for (int dials = 0; dials < RedialDials;)
             {
                 // The wait comes first: the listing can still name the pipe that is closing.
                 await Task.Delay(RedialPollMs);
@@ -2245,14 +2259,20 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
                 if (ConnectCommand.IsRunning) continue;   // the connect that was lost is still finishing
                 var names = await Task.Run(() => _platform.ListNamedPipes());
                 if (gen != _dialGen || ConnectCommand.IsRunning) continue;
-                if (names is not null && PipeTargets.Scan(names).Pids.Contains(pid)) break;
+                if (names is null || !PipeTargets.Scan(names).Pids.Contains(pid)) continue;
+                _log.Info(Constants.LogCatInit, $"The connection to game {pid} was lost and its pipe is served: connecting again.");
+                dials++;
+                _redialing = true;
+                try { await ConnectCommand.ExecuteAsync(pid); }
+                finally { _redialing = false; }
+                if (_dialGen != ++gen) return;   // another connect or a Disconnect followed: the status line is its own
+                if (_connectedPid != 0)
+                {
+                    _redialedAtMs = Environment.TickCount64;
+                    return;
+                }
+                StatusText = Res.Get("str.Connect.Disconnected");
             }
-            _log.Info(Constants.LogCatInit, $"The connection to game {pid} was lost and its pipe is served again: connecting again.");
-            _redialedAtMs = Environment.TickCount64;
-            _redialing = true;
-            try { await ConnectCommand.ExecuteAsync(pid); }
-            finally { _redialing = false; }
-            if (!IsConnected) StatusText = "Disconnected";
         }
         catch (Exception ex) { _log.Warn(Constants.LogCatInit, $"Connecting again to game {pid} failed: {ex.Message}"); }
     }
@@ -2328,6 +2348,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             }
             _engineState = state;
             _connectedPid = targetPid;
+            _connectedGen = _dialGen;
             IsConnected = true;
 
             // Detect proxy DLL mode: connected but scan not yet done

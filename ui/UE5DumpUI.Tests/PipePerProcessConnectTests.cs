@@ -508,7 +508,10 @@ public sealed class PipePerProcessConnectTests
     public void The_post_inject_connect_is_wired_through_the_Connect_command()
     {
         var vm = File.ReadAllText(NumericInputCoercionTests.RepoFile("ui/UE5DumpUI/ViewModels/MainWindowViewModel.cs"));
-        Assert.Contains("ProxyDeploy.RequestConnectAsync = pid => ConnectCommand.ExecuteAsync(pid);", vm);
+        // RedialAfterLossTests runs the wiring; that it is the command, which disables the toolbar's Connect, is read here.
+        int wired = vm.IndexOf("ProxyDeploy.RequestConnectAsync = async pid =>", StringComparison.Ordinal);
+        Assert.True(wired >= 0);
+        Assert.Contains("await ConnectCommand.ExecuteAsync(pid);", vm[wired..vm.IndexOf("};", wired, StringComparison.Ordinal)]);
         // [UI-ELEVATED-ACCESS-DENIED] ...and asks why a refused attempt failed: unwired, the retry spins its 45 s again.
         Assert.Contains("ProxyDeploy.ConnectRefusedProbe = RefusalFor;", vm);
     }
