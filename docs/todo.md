@@ -4115,7 +4115,7 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
 - **Pipe-claim watcher never re-arms:** `s_claimWatcherStarted` (`Frieren.cpp:2298`) is never reset.
   After a Disable/re-enable, a deferring `UE5_StartPipeServer` never claims the pipe when the other
   holder exits. That is RELAUNCHPIPE's permanent deferral again.
-- **Two-lane stall banner can stick ON:** `RaiseStalledIfChanged` fires outside its lock, and the
+- ✅ **Done 2026-12-29, red then green; in build 3835.** **Two-lane stall banner can stick ON:** `RaiseStalledIfChanged` fires outside its lock, and the
   consumer posts the event ARGUMENT. That is X7's symptom via a microsecond race.
 - **The router's reconnect-both teardown** cancels the SURVIVING lane's requests with `TrySetCanceled`,
   so a bare OCE catch reads a game exit as a user cancel (AC10's promise, on that lane).

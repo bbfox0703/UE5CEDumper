@@ -38,10 +38,15 @@ internal sealed class GameThreadStalledLevel
         }
     }
 
-    /// <summary>As <see cref="Observe(bool)"/>, and hands a change to <paramref name="raise"/>.</summary>
+    /// <summary>As <see cref="Observe(bool)"/>, and hands a change to <paramref name="raise"/> before another lane's
+    /// observation is taken: raised outside the lock, a level could be delivered after the one that ended it, and the
+    /// banner would stay on. <paramref name="raise"/> must not wait on the other lane.</summary>
     public void Observe(bool stalled, Action<bool> raise)
     {
-        if (Observe(stalled) is bool level) raise(level);
+        lock (_gate)
+        {
+            if (Observe(stalled) is bool level) raise(level);
+        }
     }
 
     /// <summary>Reset to "not stalled" on a (re)connect so a fresh session starts

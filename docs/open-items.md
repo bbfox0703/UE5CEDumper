@@ -48,7 +48,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `` **The mailbox gate pins only `ContractVersion` `` | LOW | No gate compares the C# mailbox offsets and command ids, or Teleport's inline ones, with Mimic.h. | nothing | todo |
 | `An unreadable mailbox (the game has exited)` | LOW | Scripts report a wedged scan when the game has exited, and their wait freezes Cheat Engine for up to 25 s. | nothing | todo |
 | `` **`Sein` rotation:** `` | LOW | When a log rename fails because another program holds the file, the reopen erases the previous 8 MB. | nothing | todo |
-| `**Two-lane stall banner can stick ON:**` | LOW | The stall banner is raised outside its lock with a stale value, so it can stay on after the stall ends. | nothing | todo |
 | `**The router's reconnect-both teardown** cancels` | LOW | A game exit can read as a user cancel, for example First Scan cancelled, on the pipe lane that survived. | nothing | todo |
 | `` `FREEZE_KEY` is shared by two freeze records `` | LOW | Two freeze records on one field share a key, so enabling the second silently stops the first. | nothing | todo |
 | `` TimeDilation's `[DISABLE]` uses SilentReturn `` | LOW | Unticking a time dilation record while the mailbox is busy leaves the cheat running and says nothing. | nothing | todo |
