@@ -1,0 +1,230 @@
+[ENABLE]
+{$lua}
+if syntaxcheck then return end
+local DEBUG = UE5_DEBUG or 0   -- 1 = show diagnostics + keep this window open
+local function dbg(...) if DEBUG ~= 0 then print(...) end end
+-- ================================================================
+-- Get GameEngine -> CE symbol 'UE_GameEngine' | https://github.com/bbfox0703/UE5CEDumper
+-- ENABLE : ask UE5Dumper.dll (CMD_QUERY_PTR=13) for the &GEngine SLOT
+--          (op 2) and registerSymbol('UE_GameEngine', slot) -- [UE_GameEngine]
+--          then derefs to the CURRENT UEngine, so it auto-follows
+--          engine recreation across a restart.
+--          If no GEngine AOB validated on this game, fall back to
+--          op 1 (live UEngine* found by walking GObjects), copy it
+--          into an 8-byte buffer and register THAT -- a SNAPSHOT,
+--          so re-tick to refresh.
+-- DISABLE: unregisterSymbol('UE_GameEngine'), and deAlloc the buffer only if
+--          the 'UE_GameEngine_buf' marker says we allocated one.
+-- Requires the DLL injected (version.dll proxy or CE inject).
+-- ================================================================
+
+local mb = getAddressSafe('g_invokeMailbox')
+if not mb or mb == 0 then mb = getAddressSafe('UE5Dumper.g_invokeMailbox') end
+if not mb or mb == 0 then
+  showMessage('[GameEngine] g_invokeMailbox not found -- is UE5Dumper.dll injected?')
+  if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+  return
+end
+local _cv = getAddressSafe('g_mailboxContract')
+if not _cv or _cv == 0 then _cv = getAddressSafe('UE5Dumper.g_mailboxContract') end
+if not _cv or _cv == 0 then
+  reinitializeSymbolhandler()
+  _cv = getAddressSafe('g_mailboxContract')
+  if not _cv or _cv == 0 then _cv = getAddressSafe('UE5Dumper.g_mailboxContract') end
+end
+local _want = 9   -- contract this script was generated against
+if not _cv or _cv == 0 then
+  showMessage('[GameEngine] could not resolve g_mailboxContract, even after re-reading the module list.\n\nThe usual cause -- CE having opened the process BEFORE the DLL was injected -- was already retried automatically and did not fix it, so one of these is true instead:\n  - UE5Dumper.dll is not injected into the process CE has open\n  - CE is attached to a different process, or to a stale PID from an earlier run (that looks identical to being attached)\n  - the DLL predates this script -- replace UE5Dumper.dll with a build at least as new as this table\n\nIf you inject with a proxy (version.dll / dinput8.dll / dxgi.dll / winmm.dll), check UE5Dumper.dll actually sits beside the game exe: a proxy that loads but cannot find it leaves the game running with no mailbox at all.')
+  if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+  return
+end
+local _cmagic = readInteger(_cv + 0x00)
+if _cmagic == nil then
+  showMessage('[GameEngine] the contract symbol resolved to ' .. string.format('%X', _cv) .. ' but that memory could not be READ.\n\nIs Cheat Engine still attached to the game? If the process is running, re-open it in CE, then untick and re-tick this table.')
+  if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+  return
+end
+if _cmagic == 0 then
+  local _tc, _tm = readInteger(_cv + 0x04), readInteger(_cv + 0x08)
+  if _tc and _tm and _tm >= 1 and _tc >= _tm and _tc < 1000 then
+    showMessage('[GameEngine] another copy of UE5Dumper took over this game process, and this table resolved the copy it replaced, whose mailbox the new copy cannot serve.\n\nOne of the two copies is out of date -- the proxy DLL in the game folder or the DLL injected later (the later one takes over even when it is the older): update the older one, or remove the proxy, then restart the game.')
+    if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+    return
+  end
+end
+if _cmagic ~= 1127564629 then
+  showMessage('[GameEngine] the contract symbol resolved to the wrong memory (stale address).\n\nRe-inject UE5Dumper.dll, or untick and re-tick this table so CE re-resolves it.')
+  if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+  return
+end
+local _cur = readInteger(_cv + 0x04)
+local _min = readInteger(_cv + 0x08)
+if _cur == nil or _min == nil then
+  showMessage('[GameEngine] the contract block became unreadable while it was being checked.\n\nThe game most likely exited. Untick and re-tick this table.')
+  if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+  return
+end
+if _want < _min then
+  showMessage('[GameEngine] this script is too old for the DLL (script contract ' .. _want .. ', DLL needs ' .. _min .. ' or newer).\n\nRegenerate this table from UE5DumpUI.')
+  if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+  return
+elseif _want > _cur then
+  showMessage('[GameEngine] the DLL is older than this script (script contract ' .. _want .. ', DLL speaks ' .. _cur .. ').\n\nUpdate UE5Dumper.dll.')
+  if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+  return
+end
+
+local function query(op)
+  -- Bounded wait for IDLE, not a single sample: the DLL publishes status=DONE
+  -- BEFORE clearing cmd, so a second back-to-back command can still see the
+  -- previous one for an instant and would spuriously report 'busy'.
+  local _idlePump = (type(processMessagesPaintOnly) == 'function') and processMessagesPaintOnly or processMessages
+  local _idleTick = (type(getTickCount) == 'function') and getTickCount or nil
+  local _idleT0, _idleIters = _idleTick and _idleTick() or 0, 0
+  local _idleCmd = readInteger(mb + 0x00)
+  while _idleCmd ~= 0 do
+    if _idleCmd == nil then return nil, 'the mailbox could not be read -- the game process has most likely exited (re-inject UE5Dumper.dll if it is still running)' end
+    sleep(1); _idlePump(); _idleIters = _idleIters + 1
+    _idleCmd = readInteger(mb + 0x00)
+    local _idleOver
+    if _idleTick then _idleOver = (_idleTick() - _idleT0 >= 1500)
+    else _idleOver = (_idleIters >= 100) end
+    if _idleOver then return nil, 'the DLL mailbox is busy -- try again in a moment' end
+  end
+  writeQword(mb + 0x10, op)
+  writeInteger(mb + 0x04, 0)             -- clear status
+  writeInteger(mb + 0x00, 13)  -- CMD_QUERY_PTR (write LAST)
+  local _pump = (type(processMessagesPaintOnly) == 'function') and processMessagesPaintOnly or processMessages
+  local _tick = (type(getTickCount) == 'function') and getTickCount or nil
+  local _t0, _iters = _tick and _tick() or 0, 0
+  local _st = readInteger(mb + 0x04)
+  while _st ~= 1 do
+    sleep(1); _pump(); _iters = _iters + 1
+    _st = readInteger(mb + 0x04)
+    local _over
+    if _st == nil then _over = true
+    elseif _tick then _over = (_tick() - _t0 >= 10000)
+    else _over = (_iters >= 650) end
+    if _st ~= 1 and _over then
+      local _msg
+      if _st == nil then
+        _msg = 'the mailbox could not be read.\n\nThe game process has most likely exited. If it is still running, re-inject UE5Dumper.dll, or untick and re-tick this table so CE re-resolves g_invokeMailbox.'
+      elseif _st == 0 then
+        _msg = 'timed out and the DLL never saw this command.\n\nMost likely a stale g_invokeMailbox address: re-inject UE5Dumper.dll, or untick and re-tick this table so CE re-resolves the symbol.'
+      elseif _st == 255 then
+        _msg = 'the DLL took this command but never finished it.\n\nIs the game paused, or the game thread stalled?'
+      else
+        _msg = 'timed out on an unexpected mailbox status: ' .. tostring(_st)
+      end
+      return nil, _msg
+    end
+  end
+  local code = readInteger(mb + 0x08, true)
+  if code ~= 0 then return nil, 'not resolved (code=' .. code .. ') -- enter gameplay first?' end
+  local a = readQword(mb + 0x328)
+  if not a or a == 0 then return nil, 'address is 0 -- not available yet; enter gameplay first?' end
+  return a
+end
+
+local stale = getAddressSafe('UE_GameEngine_buf')
+if stale and stale ~= 0 then unregisterSymbol('UE_GameEngine_buf'); deAlloc(stale) end
+
+-- Prefer the SLOT (op 2). Only a game with no validated GEngine AOB
+-- falls through to the snapshot (op 1).
+local addr, err = query(2)
+local usedSlot = addr ~= nil
+if not usedSlot then
+  dbg('[GameEngine] &GEngine slot unavailable (' .. tostring(err) .. ') -- using a UEngine* snapshot')
+  addr, err = query(1)
+end
+if not addr then
+  showMessage('[GameEngine] ' .. tostring(err))
+  if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+  return
+end
+
+if usedSlot then
+  UE5_slotSymRefcount = UE5_slotSymRefcount or {}
+  UE5_slotSymRefcount['UE_GameEngine'] = (UE5_slotSymRefcount['UE_GameEngine'] or 0) + 1
+  UE5_slotSymHolders = UE5_slotSymHolders or {}
+  UE5_slotSymHolders['UE_GameEngine'] = UE5_slotSymHolders['UE_GameEngine'] or {}
+  if memrec then UE5_slotSymHolders['UE_GameEngine'][memrec.ID] = true end
+  if getAddressSafe('UE_GameEngine') then unregisterSymbol('UE_GameEngine') end
+  registerSymbol('UE_GameEngine', addr, true)
+  dbg(string.format('[GameEngine] UE_GameEngine -> &GEngine slot 0x%X (auto-follows)', addr))
+else
+  local mem = allocateMemory(8)
+  if not mem or mem == 0 then
+    showMessage('[GameEngine] allocateMemory failed')
+    if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+    return
+  end
+  writeQword(mem, addr)
+  if getAddressSafe('UE_GameEngine') then unregisterSymbol('UE_GameEngine') end
+  registerSymbol('UE_GameEngine', mem, true)
+  registerSymbol('UE_GameEngine_buf', mem, true)   -- marker: DISABLE must free this
+  dbg(string.format('[GameEngine] UE_GameEngine -> 0x%X (snapshot, buffer 0x%X)', addr, mem))
+end
+if DEBUG == 0 then synchronize(function() getLuaEngine().Close() end) end
+{$asm}
+[DISABLE]
+{$lua}
+if syntaxcheck then return end
+local DEBUG = UE5_DEBUG or 0   -- 1 = show diagnostics + keep this window open
+local function dbg(...) if DEBUG ~= 0 then print(...) end end
+-- Free the buffer ONLY when the 'UE_GameEngine_buf' marker says we allocated one;
+-- on the slot path the symbol points at a game address that is not ours.
+--
+-- AND only when it is still OUR buffer. Both symbols are global, so two of
+-- these records in one table share them: unticking the OLDER record used to
+-- deAlloc the NEWER one's live buffer and unregister the symbol while that
+-- record was still ticked, leaving its pointer chain resolving to ??. The
+-- newer ENABLE overwrote the marker, so a mismatch here means someone else
+-- owns it now — leave both alone and let the owner clean up. (B26)
+local mem = getAddressSafe('UE_GameEngine_buf')
+local cur = getAddressSafe('UE_GameEngine')
+if mem and mem ~= 0 and cur == mem then
+  -- BUFFER path, still ours: unregister and free the allocation.
+  unregisterSymbol('UE_GameEngine_buf')
+  unregisterSymbol('UE_GameEngine')
+  deAlloc(mem)
+  if getAddressSafe('UE_GameEngine') then
+    dbg('[GameEngine] UE_GameEngine could NOT be unregistered -- it still resolves')
+  else
+    dbg('[GameEngine] UE_GameEngine unregistered')
+  end
+elseif mem and mem ~= 0 then
+  dbg('[GameEngine] another record owns UE_GameEngine now -- leaving it alone')
+else
+  -- SLOT path (no buffer): reference-counted release, so a second live
+  -- record keeps the symbol. This branch is the SLOTSYM fix -- the old
+  -- code left UE_GameEngine registered here while printing 'unregistered'.
+  UE5_slotSymRefcount = UE5_slotSymRefcount or {}
+  UE5_slotSymHolders = UE5_slotSymHolders or {}
+  local _hs = UE5_slotSymHolders['UE_GameEngine']
+  local _mine = true
+  if memrec then _mine = (_hs ~= nil and _hs[memrec.ID] == true); if _mine then _hs[memrec.ID] = nil end end
+  if not _mine then
+    dbg('[GameEngine] UE_GameEngine was never registered by this record (its enable failed) -- nothing to release')
+  else
+    local _rc = (UE5_slotSymRefcount['UE_GameEngine'] or 0) - 1
+    if _rc < 0 then _rc = 0 end
+    UE5_slotSymRefcount['UE_GameEngine'] = _rc
+    if _rc > 0 then
+      dbg('[GameEngine] UE_GameEngine still held by ' .. _rc .. ' other record(s) -- left registered')
+    else
+      local _tries = 0
+      while getAddressSafe('UE_GameEngine') and _tries < 8 do
+        unregisterSymbol('UE_GameEngine')
+        _tries = _tries + 1
+      end
+      if getAddressSafe('UE_GameEngine') then
+        dbg('[GameEngine] UE_GameEngine could NOT be unregistered after ' .. _tries .. ' attempt(s) -- it still resolves')
+      else
+        dbg('[GameEngine] UE_GameEngine unregistered')
+      end
+    end
+  end
+end
+if DEBUG == 0 then synchronize(function() getLuaEngine().Close() end) end
+{$asm}

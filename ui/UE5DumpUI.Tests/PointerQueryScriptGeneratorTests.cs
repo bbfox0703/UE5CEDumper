@@ -61,6 +61,19 @@ public class PointerQueryScriptGeneratorTests
         Assert.Contains("registerSymbol('UE_GameEngine', addr, true)", s);
     }
 
+    // scripts/tests/pointer_query_owner_test.lua runs this file: a change to the script means writing it anew
+    // (UE5_WRITE_FIXTURE=1) and running that rig.
+    [Fact]
+    public void ThePointerQueryFixture_IsWhatTheGeneratorEmits()
+    {
+        string fresh = PointerQueryScriptGenerator.Generate(PointerQueryScriptGenerator.Target.GameEngine).Replace("\r", "");
+        var d = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "build.ps1"))) d = d.Parent;
+        string path = System.IO.Path.Combine(d!.FullName, "scripts", "tests", "fixtures", "pointer_query_gameengine.lua.txt");
+        if (System.Environment.GetEnvironmentVariable("UE5_WRITE_FIXTURE") == "1") System.IO.File.WriteAllText(path, fresh);
+        Assert.Equal(fresh, System.IO.File.ReadAllText(path).Replace("\r", ""));
+    }
+
     [Fact]
     public void GameEngine_falls_back_to_a_buffered_snapshot()
     {
