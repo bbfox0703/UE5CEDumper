@@ -940,16 +940,16 @@ public static class CeLuaHygiene
     }
 
     /// <summary>
-    /// A CE Lua GLOBAL table that reference-counts SLOT-backed registered symbols
+    /// A CE Lua GLOBAL table that reference-counts registered symbols several records can share
     /// across the separate <c>[ENABLE]</c>/<c>[DISABLE]</c> Lua chunks (chunk locals
     /// do not cross, and CE's Lua state persists for the whole session — see
     /// docs/CE-Bugs-Minesweeper.md §5).
     ///
     /// <para>A count is required, not an address marker: two records that both resolve
     /// the same <c>&amp;GWorld</c>/<c>&amp;GEngine</c> slot register the IDENTICAL
-    /// address, so the buffer branch's <c>cur == marker</c> ownership test cannot tell
-    /// one holder from another and would let the FIRST record's disable unregister the
-    /// symbol out from under a second still-ticked one. Refcounting is the only thing
+    /// address, and a buffer's marker symbol is as global as the symbol itself, so no
+    /// comparison of addresses can tell one holder from another: the FIRST record's disable
+    /// would unregister the symbol out from under a second still-ticked one. Refcounting is the only thing
     /// that makes "a second live record's symbol survives" true here.</para>
     /// </summary>
     private const string SlotSymRefTable = "UE5_slotSymRefcount";
@@ -962,9 +962,9 @@ public static class CeLuaHygiene
     private const string SlotSymHolders = "UE5_slotSymHolders";
 
     /// <summary>
-    /// Emit the ENABLE half of a SLOT-backed CE symbol: bump the per-symbol reference
+    /// Emit the ENABLE half of a shared CE symbol: bump the per-symbol reference
     /// count, then (re)register <paramref name="sym"/> to <paramref name="addrExpr"/>
-    /// (a game address, never freed). Self-contained — it clears any prior registration
+    /// (freeing it, where it is not the game's own, is the caller's). Self-contained — it clears any prior registration
     /// of the same name itself, so the caller need not pre-unregister. Pairs with
     /// <see cref="AppendSlotSymbolRelease"/>; both go through here so the slot paths in
     /// different generators (and the two ends of one record) cannot drift.
@@ -996,7 +996,7 @@ public static class CeLuaHygiene
         $"registerSymbol({nameExpr}, {addrExpr}, true)";
 
     /// <summary>
-    /// Emit the DISABLE half of a SLOT-backed CE symbol: drop the per-symbol reference
+    /// Emit the DISABLE half of a shared CE symbol: drop the per-symbol reference
     /// count and unregister the symbol ONLY when the last holder releases it, so a
     /// second still-ticked record keeps resolving.
     ///

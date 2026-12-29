@@ -30,7 +30,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 |---|---|---|---|---|
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | INFO | Not checked whether Explorer still follows the Recycle Bin's one-setting-for-all-drives switch, which our check obeys. | a change to this PC's bin settings | todo |
-| `` **`PointerQueryScriptGenerator.cs:161-162`** `` | LOW | Unmeasured: enabling a pointer record may free the buffer of another live record that uses the same symbol. | Cheat Engine | todo |
 | `the fallback answered correctly` | LOW | If every GObjects pattern fails, the fallback scan can accept a wrong table and init still reports Complete with no warning (seen on a staged DLL only). | DumperTest 5.4 with a staged DLL | register |
 | `[SEETHRU-PIERCE-LAST-WRITER]` | LOW | When Cheat Engine and the UI both hold See-through, whoever wrote last sets the depth for both; keep one depth each, or record it as intended. | maintainer's decision | todo |
 | `payloads are not de-obfuscated` | LOW | On the MindsEye fork a wide name resolves to empty, because only the narrow branch removes the obfuscation. | MindsEye | todo |

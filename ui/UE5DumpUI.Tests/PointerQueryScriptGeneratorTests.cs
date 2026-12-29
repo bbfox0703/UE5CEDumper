@@ -57,8 +57,8 @@ public class PointerQueryScriptGeneratorTests
         Assert.True(s.IndexOf("query(2)", System.StringComparison.Ordinal)
                   < s.IndexOf("query(1)", System.StringComparison.Ordinal),
             "the slot must be attempted BEFORE the snapshot");
-        // On the slot path the symbol binds straight to the returned address.
-        Assert.Contains("registerSymbol('UE_GameEngine', addr, true)", s);
+        // On the slot path there is no buffer and the symbol binds straight to the returned address.
+        Assert.Contains("registerSymbol('UE_GameEngine', mem or addr, true)", s);
     }
 
     // scripts/tests/pointer_query_owner_test.lua runs this file: a change to the script means writing it anew
@@ -78,9 +78,8 @@ public class PointerQueryScriptGeneratorTests
     public void GameEngine_falls_back_to_a_buffered_snapshot()
     {
         var s = PointerQueryScriptGenerator.Generate(PointerQueryScriptGenerator.Target.GameEngine);
-        Assert.Contains("local mem = allocateMemory(8)", s);
+        Assert.Contains("mem = allocateMemory(8)", s);
         Assert.Contains("writeQword(mem, addr)", s);
-        Assert.Contains("registerSymbol('UE_GameEngine', mem, true)", s);
         // The marker is what lets [DISABLE] tell "we allocated this" from "this is a
         // game address" — without it, deAlloc could be called on the slot.
         Assert.Contains("registerSymbol('UE_GameEngine_buf', mem, true)", s);
@@ -122,14 +121,14 @@ public class PointerQueryScriptGeneratorTests
     }
 
     [Fact]
-    public void GameEngine_enable_clears_a_stale_buffer_before_republishing()
+    public void GameEngine_enable_frees_the_buffer_it_replaces_after_republishing()
     {
-        // An enable that takes the slot path must not orphan the allocation a
-        // previous snapshot-path enable made.
+        // An enable must not orphan the allocation a previous snapshot-path enable made, nor free it
+        // while the symbol still points there.
         var s = PointerQueryScriptGenerator.Generate(PointerQueryScriptGenerator.Target.GameEngine);
         var enable = s.Substring(0, s.IndexOf("[DISABLE]", System.StringComparison.Ordinal));
-        Assert.Contains("local stale = getAddressSafe('UE_GameEngine_buf')", enable);
-        Assert.Contains("deAlloc(stale)", enable);
+        Assert.InRange(enable.IndexOf("deAlloc(old)", System.StringComparison.Ordinal),
+            enable.IndexOf("registerSymbol('UE_GameEngine', mem or addr, true)", System.StringComparison.Ordinal), int.MaxValue);
     }
 
     [Fact]
@@ -156,11 +155,7 @@ public class PointerQueryScriptGeneratorTests
         var s = PointerQueryScriptGenerator.Generate(PointerQueryScriptGenerator.Target.GameEngine);
         var disable = s.Substring(s.IndexOf("[DISABLE]", System.StringComparison.Ordinal));
 
-        // The buffer guard is still there (the two other arms) …
-        Assert.Contains("if mem and mem ~= 0 and cur == mem then", disable);
-        Assert.Contains("elseif mem and mem ~= 0 then", disable);
-        // … and an ELSE (mem == nil = slot path) that reference-counts and
-        // actually unregisters, instead of falling through doing nothing.
+        // Whatever backs the symbol, the release counts and actually unregisters.
         Assert.Contains("UE5_slotSymRefcount['UE_GameEngine']", disable);
         Assert.Contains("while getAddressSafe('UE_GameEngine') and _tries < 8 do", disable);
         Assert.Contains("unregisterSymbol('UE_GameEngine')", disable);
@@ -212,20 +207,20 @@ public class PointerQueryScriptGeneratorTests
     }
 
     [Theory]
-    [InlineData(PointerQueryScriptGenerator.Target.GWorld, "UE_GWorld")]
-    [InlineData(PointerQueryScriptGenerator.Target.GameEngine, "UE_GameEngine")]
+    [InlineData(PointerQueryScriptGenerator.Target.GWorld, "UE_GWorld", "addr")]
+    [InlineData(PointerQueryScriptGenerator.Target.GameEngine, "UE_GameEngine", "mem or addr")]
     public void Slot_enable_bumps_the_reference_count_before_registering(
-        PointerQueryScriptGenerator.Target target, string sym)
+        PointerQueryScriptGenerator.Target target, string sym, string at)
     {
         var s = PointerQueryScriptGenerator.Generate(target);
         var enable = s.Substring(0, s.IndexOf("[DISABLE]", System.StringComparison.Ordinal));
         Assert.Contains($"UE5_slotSymRefcount['{sym}'] = (UE5_slotSymRefcount['{sym}'] or 0) + 1", enable);
-        Assert.Contains($"registerSymbol('{sym}', addr, true)", enable);
+        Assert.Contains($"registerSymbol('{sym}', {at}, true)", enable);
         // The increment must precede the register so the count and the registration move
         // together.
         Assert.True(
             enable.IndexOf($"UE5_slotSymRefcount['{sym}'] = (", System.StringComparison.Ordinal)
-            < enable.IndexOf($"registerSymbol('{sym}', addr, true)", System.StringComparison.Ordinal),
+            < enable.IndexOf($"registerSymbol('{sym}', {at}, true)", System.StringComparison.Ordinal),
             "the refcount bump must come before the registerSymbol");
     }
 

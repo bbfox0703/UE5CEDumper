@@ -3760,7 +3760,10 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
   `0x340-0x358`. The tests pin them to their own literals. Today they all agree. But a layout change
   made by the gate's own procedure would bump the version and pass, while UI scripts kept writing the
   old offsets.
-- **`PointerQueryScriptGenerator.cs:161-162`** (out of band): the ENABLE-side stale-buffer clear may
+- ✅ `[PTRQUERY-SHARED-BUFFER-2026-12-29]` **Done 2026-12-29, red then green; in build 3843.** It did, and the disable's own guard
+  against it compared two symbols that are both shared, so unticking one record always freed the other's buffer. The symbol is counted on
+  the buffer path too, and the buffer goes with the last holder. `scripts/tests/pointer_query_owner_test.lua` runs the emitted record.
+  **`PointerQueryScriptGenerator.cs:161-162`** (out of band): the ENABLE-side stale-buffer clear may
   free a buffer that belongs to another live record. It is the same two-record family as
   `[A1-SLOTSYM-FAILED]`.
 - **`CeReadinessLua`** (out of band, `:79`/`:84`).
