@@ -57,7 +57,7 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
 | `Two stale comments` | INFO | A Genau comment says a re-scan flips the validated line from NO to YES, which it does not do. | nothing | todo |
 | `**A comment contradicts the code**` | INFO | Unverified lead: the Find Refs sparse-delegate comment names a gate the code does not test. | nothing | todo |
-| `**Smaller doc and code mismatches:**` | INFO | Small mismatches: the PropertyScoringTable comment on Max against ChannelMaxIndex, and leads on the proxy analyzer, retention and a non-ASCII DLL folder. | nothing | todo |
+| `**Smaller doc and code mismatches:**` | INFO | Small mismatches: the PropertyScoringTable comment on Max against ChannelMaxIndex, and leads on the proxy analyzer and a non-ASCII DLL folder. | nothing | todo |
 | `` `ReadEnumRawValue` picks signedness from width `` | INFO | An enum's raw value takes its sign from its width, not from the underlying property. | nothing | todo |
 | `` **Gate gap:** `check_all.py` does not run `` | INFO | No gate checks that the generated winmm forwarder files match their generator. | nothing | todo |
 | `` **`AddressHelper.TryNormalizeAddress`** (out of band) `` | INFO | A base that starts with a hex letter is taken as a module name and never compared with the game's module. | nothing | todo |

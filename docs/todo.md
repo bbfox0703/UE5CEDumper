@@ -3764,11 +3764,13 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
     guess-instead-of-read shape the MUST rule forbids.
   - The 250 ms poll does not pump messages, so CE freezes for up to 25 s.
 - **`en.axaml` contradicts itself or overclaims.**
-  - `:143` and `:156` disagree on the Value Search timeout ("10–60 s, default 15" vs "10–90 s,
+  - ✅ **Closed 2026-12-29 by re-reading:** one text is left, and it matches the code (10–90 s, default 25).
+    `:143` and `:156` disagree on the Value Search timeout ("10–60 s, default 15" vs "10–90 s,
     default 25").
   - ✅ **Done 2026-12-29, red then green; in build 3837.** It calls ProcessEvent directly, so it never tested the hook at all; the text of a pass no longer says so either. `:429` says the Self-Test "confirms the ProcessEvent hook is on the correct vtable slot", which
     `SelfTestAdvice`'s own doc says it cannot establish.
-- **`AppDataRetentionPolicy.cs:13-15`**: the parameter doc says "unused" means max(write, access), but
+- ✅ **Closed 2026-12-29 by re-reading:** the parameter doc already says the write time, never the last access.
+  **`AppDataRetentionPolicy.cs:13-15`**: the parameter doc says "unused" means max(write, access), but
   the method it points to deliberately uses write time only. A maintainer who "restores" the doc's
   version would silently disable the `Snapshots\` sweep.
 - ✅ **Done 2026-12-29, red then green; in build 3834.** The symbol exports too. **SDK / USMAP exports** write straight to the final file name (`MainWindowViewModel.cs` ~3512/3660).
