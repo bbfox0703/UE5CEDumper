@@ -99,6 +99,7 @@ public partial class GameClassFilterViewModel : ViewModelBase
     public void ClearOnDisconnect()
     {
         _xrefBatchCts?.Cancel();
+        _xrefBatchCts = null;   // a batch still unwinding writes nothing over what this clears
         _allResults = new List<GameClassEntry>();
         SelectedResult = null;       // detach before clearing the selection-bound grid
         Results.Clear();
@@ -336,7 +337,10 @@ public partial class GameClassFilterViewModel : ViewModelBase
         _xrefBatchCts = new CancellationTokenSource();
         oldCts?.Cancel();
         oldCts?.Dispose();
-        var ct = _xrefBatchCts.Token;
+        var run = _xrefBatchCts;
+        var ct = run.Token;
+        // A disconnect takes the batch off the panel, whose rows are gone by then: it writes nothing there after that.
+        bool OnPanel() => ReferenceEquals(_xrefBatchCts, run);
         IsXrefBatchRunning = true;
         int done = 0, withFuncs = 0, cached = 0, partial = 0, cappedRows = 0, xrefCap = 0;
         try
@@ -371,16 +375,16 @@ public partial class GameClassFilterViewModel : ViewModelBase
                     _log.Error($"Batch Find Func failed for {entry.ClassName}", ex);
                 }
                 done++;
-                StatusText = $"Find Func: {done}/{targets.Count} scanned ({withFuncs} taken by a function)…";
+                if (OnPanel()) StatusText = $"Find Func: {done}/{targets.Count} scanned ({withFuncs} taken by a function)…";
             }
-            StatusText = $"Find Func done: {withFuncs}/{targets.Count} taken by a function"
+            if (OnPanel()) StatusText = $"Find Func done: {withFuncs}/{targets.Count} taken by a function"
                        + (cached > 0 ? $" ({cached} cached)." : ".")
                        + PartialResultNotice.BatchPartialClause(partial, targets.Count, "class", units: "classes")
                        + PartialResultNotice.BatchCapClause(cappedRows, targets.Count, xrefCap, "class", units: "classes");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            StatusText = $"Find Func cancelled at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Find Func cancelled at {done}/{targets.Count}.";
         }
         catch (Exception ex)
         {
@@ -391,7 +395,7 @@ public partial class GameClassFilterViewModel : ViewModelBase
             // them as "Find Func cancelled at N/M", so a dead game would read as "you
             // pressed Cancel" and nothing would be logged.
             _log.Error("Batch Find Func failed", ex);
-            StatusText = $"Find Func failed at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Find Func failed at {done}/{targets.Count}.";
         }
         finally { IsXrefBatchRunning = false; }
     }

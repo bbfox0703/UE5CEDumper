@@ -242,6 +242,7 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
     public void ClearOnDisconnect()
     {
         _xrefBatchCts?.Cancel();
+        _xrefBatchCts = null;   // a batch still unwinding writes nothing over what this clears
         _allRows = new List<ScoredFunctionRow>();
         _entries = Array.Empty<AllFunctionEntry>();
         _scoredWithGameplayActions = false;
@@ -308,7 +309,10 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
         _xrefBatchCts = new CancellationTokenSource();
         oldCts?.Cancel();
         oldCts?.Dispose();
-        var ct = _xrefBatchCts.Token;
+        var run = _xrefBatchCts;
+        var ct = run.Token;
+        // A disconnect takes the batch off the panel, whose rows are gone by then: it writes nothing there after that.
+        bool OnPanel() => ReferenceEquals(_xrefBatchCts, run);
         IsXrefBatchRunning = true;
         int done = 0, withFields = 0, cached = 0, budgetTruncated = 0, notAnalysed = 0;
         try
@@ -359,10 +363,10 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
                     _log.Error($"Batch props failed for {row.FuncName}", ex);
                 }
                 done++;
-                if ((done & 0x7) == 0)
+                if ((done & 0x7) == 0 && OnPanel())
                     StatusText = $"Props: {done}/{targets.Count} scanned ({withFields} use class fields)…";
             }
-            StatusText = $"Props done: {withFields}/{targets.Count} use class fields"
+            if (OnPanel()) StatusText = $"Props done: {withFields}/{targets.Count} use class fields"
                        + (cached > 0 ? $" ({cached} cached)." : ".")
                        + PartialResultNotice.BatchPartialClause(
                              budgetTruncated, targets.Count,
@@ -371,7 +375,7 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            StatusText = $"Props batch cancelled at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Props batch cancelled at {done}/{targets.Count}.";
         }
         catch (Exception ex)
         {
@@ -383,7 +387,7 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
             // "Props batch cancelled at N/M", so a dead game would read as "you pressed
             // Cancel" and nothing would be logged at all.
             _log.Error("Batch props failed", ex);
-            StatusText = $"Props batch failed at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Props batch failed at {done}/{targets.Count}.";
         }
         finally { IsXrefBatchRunning = false; }
     }

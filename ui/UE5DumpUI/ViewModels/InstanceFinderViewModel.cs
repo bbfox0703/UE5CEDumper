@@ -289,6 +289,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
     {
         _reRunCts?.Cancel();
         try { _xrefBatchCts?.Cancel(); } catch { /* already disposed */ }
+        _xrefBatchCts = null;   // a batch still unwinding writes nothing over what this clears
         SupersedeClassSearch();
         _fieldLoadId++;
         _hasActiveClassSearch = false;
@@ -1147,7 +1148,10 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
         _xrefBatchCts = new CancellationTokenSource();
         oldCts?.Cancel();
         oldCts?.Dispose();
-        var ct = _xrefBatchCts.Token;
+        var run = _xrefBatchCts;
+        var ct = run.Token;
+        // A disconnect takes the batch off the panel, whose rows are gone by then: it writes nothing there after that.
+        bool OnPanel() => ReferenceEquals(_xrefBatchCts, run);
         IsXrefBatchRunning = true;
         var classCache = new Dictionary<string, string>();
         int rows = 0, classesScanned = 0, reused = 0, partial = 0, cappedClasses = 0, xrefCap = 0;
@@ -1181,10 +1185,10 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
                     inst.XrefInfo = "—";
                     _log.Error($"Batch Find Func failed for {inst.ClassName}", ex);
                 }
-                if ((rows & 0x7) == 0)
+                if ((rows & 0x7) == 0 && OnPanel())
                     StatusText = $"Find Func: {classesScanned} classes scanned ({rows}/{targets.Count} rows)…";
             }
-            StatusText = $"Find Func done: {classesScanned} classes scanned across {targets.Count} rows"
+            if (OnPanel()) StatusText = $"Find Func done: {classesScanned} classes scanned across {targets.Count} rows"
                        + (reused > 0 ? $" ({reused} reused/cached)." : ".")
                        // Counted per CLASS, not per row: one scan serves every row sharing
                        // a ClassAddress, so a partial verdict stamps all of them.
@@ -1193,12 +1197,12 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            StatusText = $"Find Func cancelled ({classesScanned} classes scanned).";
+            if (OnPanel()) StatusText = $"Find Func cancelled ({classesScanned} classes scanned).";
         }
         catch (Exception ex)   // incl. a bare disconnect-OCE (token NOT cancelled)
         {
             _log.Error("Batch Find Func failed", ex);
-            StatusText = $"Find Func failed ({classesScanned} classes scanned).";
+            if (OnPanel()) StatusText = $"Find Func failed ({classesScanned} classes scanned).";
         }
         finally { IsXrefBatchRunning = false; }
     }

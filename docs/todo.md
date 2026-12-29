@@ -3774,7 +3774,7 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
 - ✅ **Done 2026-12-29, red then green; in build 3833.** **Live Funcs' Diff baseline survives a reconnect to a different game** (`ResetOnDisconnect` keeps
   `_baseline`). Also, `SetBaseline` sets `DiffMode = true` expecting a refresh, which does not fire
   when it is already true.
-- **Game Class Filter:** a disconnect cancels the batch, and its catch then writes "Find Func cancelled
+- ✅ **Done 2026-12-29, red then green; in build 3833.** The same shape in Instance Finder, Interesting Functions / Properties and Property Search is fixed too. **Game Class Filter:** a disconnect cancels the batch, and its catch then writes "Find Func cancelled
   at N/M" on an emptied grid.
 - **Detect Stats' ✓ column** sorts on a two-state bool under a three-state badge.
 - **Smaller doc and code mismatches:**
