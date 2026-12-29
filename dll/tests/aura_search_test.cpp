@@ -1741,6 +1741,20 @@ static void Properties() {
         Slot(slot++, Obj(Edge(0, 8, "short class"), "OfShort"), 0);
         return Props({ "gold" }) + Batch(std::vector<std::string>{ "gold" });
     });
+    Row("properties.fixed-arrays", FU, [] {   // [FIXED-ARRAY-REST-2026-12-23] a row for each value, in one place each
+        const auto many = [](uintptr_t p, int32_t dim) { Put<int32_t>(p + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, dim); return p; };
+        const uintptr_t base = Class("BP_Gun_C", 0x400, { many(P("IntProperty", "Ammo", 0x30, 4), 3), many(P("FloatProperty", "Track", 0x40, 4), 100), many(P("IntProperty", "AmmoWrong", 0x3FC, 4), 9),
+            many(Bits(P("BoolProperty", "bAmmoUsed", 0x3D0, 1), 1, 0, 1, 0xFF), 2) });
+        Slot(20, base, 0);
+        Slot(21, Class("BP_BigGun_C", 0x410, {}, base), 0);
+        const uintptr_t gun = Obj(base, "Gun");
+        for (int i = 0; i < 3; ++i) Put<int32_t>(gun + 0x30 + 4 * i, 10 * (i + 1));
+        Put<uint8_t>(gun + 0x3D1, 1);
+        Slot(30, gun, 0);
+        return Props({ "ammo" }) + "\n   one: " + Props({ "ammo[1]" }) + "\n   at most 2: " + Props({ "ammo", {}, false, 2 })
+            + "\n   a long one: " + N(static_cast<int64_t>(Aura::SearchProperties("track", {}, false).results.size())) + "\n   far in it: " + Props({ "track[99]" })
+            + "\n   past it: " + Props({ "track[100]" }) + "\n   together: " + Batch(std::vector<std::string>{ "ammo", "track", "ammo[1]" });
+    });
     Row("properties.cancelled", F, [] {
         Family();
         Tot::g_perCommand.store(true);

@@ -17267,6 +17267,24 @@ int main(int argc, char** argv) {
               hpRow && hpRow->writeSites == hp.writeSites && hpRow->writeSitesViaThis == 1 && !hpRow->writeSitesTruncated);
         check("control: a field alone at its offset shares it with nobody", hpRow && hpRow->sharedOffset == 0);
         check("control: an access at no field's offset is unmapped", unmapped == 1 && refs.size() == 3);
+
+        // [FIXED-ARRAY-REST-2026-12-23] A property of a fixed number of values has one offset, its first value's.
+        ClassInfo owner;
+        owner.PropertiesSize = 0x90;
+        FieldInfo stats = field("Stats", "FloatProperty", 0x70, 4), wrong = field("Wrong", "FloatProperty", 0x80, 4);
+        stats.ArrayDim = 3;
+        wrong.ArrayDim = 5;   // more than the class has room for: not an array's count
+        owner.Fields = { stats, wrong };
+        const auto at = [](uint32_t off) { Denken::NativeFieldAccess a; a.offset = off; a.accessSize = 4; a.occurrences = 1; a.writeCount = 1; return a; };
+        const auto named = [&](uint32_t off) {
+            int32_t none = 0;
+            const auto r = Aura::MapNativeAccesses({ at(off) }, owner.Fields, none);
+            return r.empty() ? std::string("none ") + std::to_string(none) : r[0].name + "@" + std::to_string(r[0].offset);
+        };
+        check("* DWS-DLL-3: a write to a fixed array's later value is that value's", named(0x78) == "Stats[2]@120", named(0x78).c_str());
+        check("* DWS-DLL-3: ...and its first value says which it is", named(0x70) == "Stats[0]@112", named(0x70).c_str());
+        check("DWS-DLL-3: past the last value, and between two, it is nobody's", named(0x7C) == "none 1" && named(0x72) == "none 1");
+        check("DWS-DLL-3: a count that does not fit the class is no array's", named(0x80) == "Wrong@128" && named(0x84) == "none 1");
     }
 
     // [GROUP-DEEP-INDEX-TWICE] A deep group leaf's field_name is FieldDisplayName(descriptor, elementIndex), the call
