@@ -29,6 +29,24 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3842) — A later value of a fixed-size array can be searched, held and dissected, and a disconnect strands no request
+
+- **Property Search, Force and Find Funcs reach every value of a fixed-size C array** `[FIXED-ARRAY-REST-2026-12-23]`, `Stats[3]`,
+  not the first alone. A cheat table made from a row has a record for each value, and the row's tooltip says which array it belongs
+  to. At most 32 values of an array are listed, each counts toward the search limit, and the exact name finds one past that. The
+  deep search and the batch search still name such an array once. An AI client can be allowed to write one value only.
+- **Structure Dissect in Cheat Engine has a row for each value of such an array**, through a new DLL export,
+  `UE5_GetFieldArrayDim`.
+- **A disconnect no longer leaves requests waiting for good** `[PIPE-WRITE-NEVER-ENDS-2026-12-29]`. Now and then a request being sent is
+  never reported as ended when its pipe is closed. Every request behind it then waited for ever, and so did all of the next
+  connection's. Our own test hung on it about once in 55 runs under load, and not once in 750 since.
+- **A teleport record that gives up on a busy mailbox no longer sends its command without a word**, and Clear all says so when it
+  could not clear.
+- **A Find Funcs row whose scan failed is scanned again by the next batch**, not taken as done.
+- Checked: every fix has tests that failed before it. Two more reads of the changes found errors in how the first value's two
+  names, `Stats` and `Stats[0]`, were held, released and frozen; all fixed. Not tried in Cheat Engine or on a running game. 9,246 and 95 C#
+  tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,393,536 bytes, AOT-trimmed.
+
 ## 2026-12-29 (build 3841) — Find References reaches into maps and sets, and fixed-size arrays are shown whole
 
 - **Find References finds an object held by a weak, soft or lazy pointer, an interface or a delegate inside a map or a set**
