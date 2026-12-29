@@ -1442,7 +1442,7 @@ uint64_t SessionManager::Begin(uint64_t owner, DataType dt,
     ExpireOldSessionsLocked(owner);
     EvictOwnedBeyond(sessions_, owner, kMaxSessionsPerOwner);
     uint64_t id = nextId_++;
-    auto sess = std::make_unique<Session>();
+    auto sess = std::make_shared<Session>();
     sess->id          = id;
     sess->owner       = owner;
     sess->dt          = dt;
@@ -1928,7 +1928,7 @@ uint64_t GroupSessionManager::Begin(uint64_t                     owner,
     ExpireOldSessionsLocked(owner);
     EvictOwnedBeyond(sessions_, owner, kMaxSessionsPerOwner);
     uint64_t id = nextId_++;
-    auto sess = std::make_unique<GroupSession>();
+    auto sess = std::make_shared<GroupSession>();
     sess->id          = id;
     sess->owner       = owner;
     sess->slots       = std::move(slots);

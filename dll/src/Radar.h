@@ -770,7 +770,8 @@ struct Session {
     std::vector<Candidate>                candidates;
     std::vector<FieldDescriptor>          descriptors;  // shared via Candidate::descriptorIdx
     std::vector<InstanceRecord>           instances;    // shared via Candidate::instanceIdx
-    std::chrono::steady_clock::time_point lastUse;
+    std::chrono::steady_clock::time_point lastUse;        // the manager's lock
+    std::mutex                            use;            // everything above but owner and lastUse, and the view below
 
     // Cached ordered view (filtered + sorted candidate indices) so pure
     // paging doesn't re-sort. Recomputed by SessionManager::QueryWith only when a
@@ -929,7 +930,8 @@ public:
                    std::vector<FieldDescriptor> descriptors,
                    std::vector<InstanceRecord>  instances);
 
-    // Run `fn(Session&)` under the manager's lock. Returns false if the
+    // Run `fn(Session&)` under the session's own lock, so other sessions stay usable while it runs, and one ended
+    // meanwhile stays whole until it returns. Returns false if the
     // session doesn't exist or another connection began it (caller should map
     // to wire error "session_not_found"). `fn` may mutate the session's candidates
     // vector (typical Refine behavior is to prune entries that no longer
@@ -937,28 +939,31 @@ public:
     // be treated as read-only by the callback.
     template <typename Fn>
     bool RefineWith(uint64_t owner, uint64_t sessionId, Fn&& fn) {
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = FindOwnedLocked(owner, sessionId);
-        if (it == sessions_.end()) return false;
-        it->second->lastUse = std::chrono::steady_clock::now();
-        fn(*it->second);
-        // The candidate vector may have been pruned — drop the cached view
-        // so the next QueryWith rebuilds the order against the surviving set.
-        it->second->viewValid = false;
-        // Reap OTHER idle sessions too. Runs AFTER the bump above
-        // so it can never drop the session being refined — a user stepping away
+        const auto s = Take(owner, sessionId);
+        if (!s) return false;
+        {
+            std::lock_guard<std::mutex> use(s->use);
+            fn(*s);
+            // The candidate vector may have been pruned — drop the cached view
+            // so the next QueryWith rebuilds the order against the surviving set.
+            s->viewValid = false;
+        }
+        // Reap OTHER idle sessions too. Runs AFTER the bump here
+        // so it can never drop the session just refined — a user stepping away
         // mid-refine keeps their candidates, which is the whole point of the 300s.
+        std::lock_guard<std::mutex> lk(mu_);
+        s->lastUse = std::chrono::steady_clock::now();
         ExpireOldSessionsLocked(owner);
         return true;
     }
 
-    // Read-only access — same lock as RefineWith. `fn(const Session&)`.
+    // Read-only access — same locks as RefineWith, so it waits for a refine of the same session. `fn(const Session&)`.
     template <typename Fn>
     bool ViewWith(uint64_t owner, uint64_t sessionId, Fn&& fn) {
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = FindOwnedLocked(owner, sessionId);
-        if (it == sessions_.end()) return false;
-        fn(static_cast<const Session&>(*it->second));
+        const auto s = Take(owner, sessionId, false);
+        if (!s) return false;
+        std::lock_guard<std::mutex> use(s->use);
+        fn(static_cast<const Session&>(*s));
         return true;
     }
 
@@ -968,18 +973,17 @@ public:
     // recomputing via BuildOrderedView only when one of them changed or the view
     // was invalidated by a refine —
     // then calls `fn(const Session&, const std::vector<uint32_t>& order)` under
-    // the lock; the caller slices the requested window out of `order`. Returns
+    // the session's lock; the caller slices the requested window out of `order`. Returns
     // false if the session doesn't exist. Reads only the DLL's own pools (no
     // game memory), so it never touches the game thread.
     template <typename Fn>
     bool QueryWith(uint64_t owner, uint64_t sessionId, const std::string& filter,
                    SortKey sortKey, bool sortDesc,
                    const std::vector<std::string>& excludeClasses, Fn&& fn) {
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = FindOwnedLocked(owner, sessionId);
-        if (it == sessions_.end()) return false;
-        Session& s = *it->second;
-        s.lastUse = std::chrono::steady_clock::now();
+        const auto held = Take(owner, sessionId);
+        if (!held) return false;
+        Session& s = *held;
+        std::lock_guard<std::mutex> use(s.use);
         const uint8_t keyRaw = static_cast<uint8_t>(sortKey);
         const std::string exclKey = CanonicalExcludeKey(excludeClasses);
         if (!s.viewValid || s.viewFilter != filter
@@ -1025,13 +1029,23 @@ private:
     static constexpr std::chrono::seconds kExpirySeconds = kScanSessionIdleExpiry;
 
     std::mutex                                                  mu_;
-    std::unordered_map<uint64_t, std::unique_ptr<Session>>      sessions_;
+    std::unordered_map<uint64_t, std::shared_ptr<Session>>      sessions_;
     uint64_t                                                    nextId_ = 1;
 
     // mu_ held. A session another connection began is not found: its id names nothing to this one.
-    std::unordered_map<uint64_t, std::unique_ptr<Session>>::iterator FindOwnedLocked(uint64_t owner, uint64_t sessionId) {
+    std::unordered_map<uint64_t, std::shared_ptr<Session>>::iterator FindOwnedLocked(uint64_t owner, uint64_t sessionId) {
         auto it = sessions_.find(sessionId);
         return (it != sessions_.end() && it->second->owner != owner) ? sessions_.end() : it;
+    }
+
+    // [RADAR-REFINE-HOLDS-MU] The session, kept alive by the caller, and mu_ let go: a refine re-reads the game for as
+    // long as it takes. Null when there is none. Lock order: never mu_ while a session's `use` is held.
+    std::shared_ptr<Session> Take(uint64_t owner, uint64_t sessionId, bool markUsed = true) {
+        std::lock_guard<std::mutex> lk(mu_);
+        const auto it = FindOwnedLocked(owner, sessionId);
+        if (it == sessions_.end()) return nullptr;
+        if (markUsed) it->second->lastUse = std::chrono::steady_clock::now();
+        return it->second;
     }
 };
 
@@ -1171,7 +1185,8 @@ struct GroupSession {
     std::vector<GroupCandidate>           candidates;
     std::vector<FieldDescriptor>          descriptors;  // shared via GroupSlotMatch::descriptorIdx
     std::vector<InstanceRecord>           instances;    // shared via GroupCandidate::instanceIdx
-    std::chrono::steady_clock::time_point lastUse;
+    std::chrono::steady_clock::time_point lastUse;      // the manager's lock
+    std::mutex                            use;          // see Session::use
     // Candidates the memory backstop dropped at Begin: `total` is without them. Normally 0
     // (kMaxGroupSessionLeaves). Carried for the commands that read the session later.
     size_t                                candidatesDroppedForMemory = 0;
@@ -1325,18 +1340,21 @@ public:
                    bool                         perSlotCapHit,
                    int                          perSlotCap);
 
-    // Run `fn(GroupSession&)` under the lock; may prune candidates. Invalidates
+    // Run `fn(GroupSession&)` under the session's lock; may prune candidates. Invalidates
     // the cached view afterwards.
     template <typename Fn>
     bool RefineWith(uint64_t owner, uint64_t sessionId, Fn&& fn) {
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = FindOwnedLocked(owner, sessionId);
-        if (it == sessions_.end()) return false;
-        it->second->lastUse = std::chrono::steady_clock::now();
-        fn(*it->second);
-        it->second->viewValid = false;
+        const auto s = Take(owner, sessionId);
+        if (!s) return false;
+        {
+            std::lock_guard<std::mutex> use(s->use);
+            fn(*s);
+            s->viewValid = false;
+        }
         // Reap OTHER idle group sessions — after the bump, so the
-        // session being refined is protected.
+        // session just refined is protected.
+        std::lock_guard<std::mutex> lk(mu_);
+        s->lastUse = std::chrono::steady_clock::now();
         ExpireOldSessionsLocked(owner);
         return true;
     }
@@ -1347,11 +1365,10 @@ public:
     bool QueryWith(uint64_t owner, uint64_t sessionId, const std::string& filter,
                    SortKey sortKey, bool sortDesc,
                    const std::vector<std::string>& excludeClasses, Fn&& fn) {
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = FindOwnedLocked(owner, sessionId);
-        if (it == sessions_.end()) return false;
-        GroupSession& s = *it->second;
-        s.lastUse = std::chrono::steady_clock::now();
+        const auto held = Take(owner, sessionId);
+        if (!held) return false;
+        GroupSession& s = *held;
+        std::lock_guard<std::mutex> use(s.use);
         const uint8_t keyRaw = static_cast<uint8_t>(sortKey);
         const std::string exclKey = CanonicalExcludeKey(excludeClasses);
         if (!s.viewValid || s.viewFilter != filter
@@ -1378,11 +1395,10 @@ public:
     // cached order every time a user expands a row.
     template <typename Fn>
     bool WithSession(uint64_t owner, uint64_t sessionId, Fn&& fn) {
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = FindOwnedLocked(owner, sessionId);
-        if (it == sessions_.end()) return false;
-        it->second->lastUse = std::chrono::steady_clock::now();
-        fn(static_cast<const GroupSession&>(*it->second));
+        const auto s = Take(owner, sessionId);
+        if (!s) return false;
+        std::lock_guard<std::mutex> use(s->use);
+        fn(static_cast<const GroupSession&>(*s));
         return true;
     }
 
@@ -1401,15 +1417,25 @@ private:
     static constexpr std::chrono::seconds kExpirySeconds = kScanSessionIdleExpiry;
 
     std::mutex                                                      mu_;
-    std::unordered_map<uint64_t, std::unique_ptr<GroupSession>>     sessions_;
+    std::unordered_map<uint64_t, std::shared_ptr<GroupSession>>     sessions_;
     std::atomic<size_t>                                             leafBudget_{ kMaxGroupSessionLeaves };
     uint64_t                                                        nextId_ = 1;
 
     // mu_ held — see SessionManager::FindOwnedLocked.
-    std::unordered_map<uint64_t, std::unique_ptr<GroupSession>>::iterator FindOwnedLocked(uint64_t owner,
+    std::unordered_map<uint64_t, std::shared_ptr<GroupSession>>::iterator FindOwnedLocked(uint64_t owner,
                                                                                           uint64_t sessionId) {
         auto it = sessions_.find(sessionId);
         return (it != sessions_.end() && it->second->owner != owner) ? sessions_.end() : it;
+    }
+
+    // [RADAR-REFINE-HOLDS-MU] The session, kept alive by the caller, and mu_ let go: a refine re-reads the game for as
+    // long as it takes. Null when there is none. Lock order: never mu_ while a session's `use` is held.
+    std::shared_ptr<GroupSession> Take(uint64_t owner, uint64_t sessionId, bool markUsed = true) {
+        std::lock_guard<std::mutex> lk(mu_);
+        const auto it = FindOwnedLocked(owner, sessionId);
+        if (it == sessions_.end()) return nullptr;
+        if (markUsed) it->second->lastUse = std::chrono::steady_clock::now();
+        return it->second;
     }
 };
 
