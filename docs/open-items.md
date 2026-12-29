@@ -62,11 +62,9 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
 | `Two stale comments` | INFO | A Genau comment says a re-scan flips the validated line from NO to YES, which it does not do. | nothing | todo |
 | `**A comment contradicts the code**` | INFO | Unverified lead: the Find Refs sparse-delegate comment names a gate the code does not test. | nothing | todo |
-| `` `:429` says the Self-Test `` | INFO | The Self-Test hint claims it confirms the ProcessEvent slot, which the test cannot establish. | nothing | todo |
 | `**Smaller doc and code mismatches:**` | INFO | Small mismatches: the PropertyScoringTable comment on Max against ChannelMaxIndex, and leads on the proxy analyzer, retention and a non-ASCII DLL folder. | nothing | todo |
 | `` `ReadEnumRawValue` picks signedness from width `` | INFO | An enum's raw value takes its sign from its width, not from the underlying property. | nothing | todo |
 | `` **Gate gap:** `check_all.py` does not run `` | INFO | No gate checks that the generated winmm forwarder files match their generator. | nothing | todo |
-| `**Invoke error texts:**` | INFO | Error -3 is shown as ProcessEvent offset not found when it can also mean the offset is distrusted. | nothing | todo |
 | `` **`AddressHelper.TryNormalizeAddress`** (out of band) `` | INFO | A base that starts with a hex letter is taken as a module name and never compared with the game's module. | nothing | todo |
 | `` **Serie off-by-one** at `maxChunks` `` | INFO | The UE5 name lookup accepts one chunk index past the maximum of 8192 (Serie.cpp tests with > instead of >=); almost no effect. | nothing | todo |
 | `the test pins substring ORDER, not the ownership gate` | INFO | The test for releasing a shared CE symbol checks only text order, so a script that skips the ownership check would still pass. | nothing | todo |
@@ -339,5 +337,6 @@ Nothing to do until something outside happens or a thing seen once comes back.
 | `The DLL arms need a faulted read or an implausible Num` | INFO | The delegate reader's texts for an unreadable or implausible binding count rest on unit tests; no running game has shown them. | no host known | todo |
 | `is hardcoded, so a second fork needs a code change` | INFO | The obfuscated name gap is fixed at 2; generalise it only when a second fork with another shape appears. | no host known | todo |
 | `table additions` | INFO | Add a publisher to the version bias table only after three misdetected titles with a clear pattern. | no host known | todo |
+| `` `DeferAndWatch` returns INIT_READY where `Mimic.h` defines INIT_SKIPPED `` | INFO | A log line names the wrong init state when the pipe start is deferred to another copy. | nothing | todo |
 | `[L3-AD10-2026-08-20]` | INFO | Watch scan logs for "replaying its published AOB triple does not reproduce it"; on such a game the Cheat Engine export must offer no AOB. | no host known | register |
 | `[G11-TIERS-2026-08-22]` | INFO | The engine version detector's last two fallbacks (Tier 2 and Tier 3) have never run on a real game; record it if a scan log ever shows one. | no host known | register |

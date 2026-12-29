@@ -676,7 +676,7 @@
     <sys:String x:Key="str.Tip.AobMaker.RowAddCe">Add this address to Cheat Engine's address list as a typed memory record (via the AOBMaker CE plugin), then use CE's "Find out what accesses this address"</sys:String>
     <sys:String x:Key="str.Toolbar.AobMakerWrongProcess">&#x26A0; CE is not on this game</sys:String>
     <sys:String x:Key="str.System.SelfTest.Button">Run Self-Test</sys:String>
-    <sys:String x:Key="str.System.SelfTest.Hint">Auto-picks a KismetMathLibrary helper, invokes it via static-native fast path, and verifies the return value. Confirms the ProcessEvent hook is on the correct vtable slot.</sys:String>
+    <sys:String x:Key="str.System.SelfTest.Hint">Picks a KismetMathLibrary helper, calls it directly and checks the value it returns. A pass shows that the DLL can call this game's functions. It does not test the game-thread hook.</sys:String>
     <sys:String x:Key="str.System.SelfTest.Running">Probing KismetMathLibrary helpers...</sys:String>
     <sys:String x:Key="str.System.SelfTest.NoCandidate">No testable BlueprintFunctionLibrary helper found in this game.</sys:String>
     <sys:String x:Key="str.System.SelfTest.Error">Self-Test failed: {0}</sys:String>

@@ -7842,7 +7842,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 std::string errMsg = "ProcessEvent error code " + std::to_string(callResult);
                 if (callResult == -1)      errMsg += " (invalid args)";
                 else if (callResult == -2) errMsg += " (vtable read failed)";
-                else if (callResult == -3) errMsg += " (ProcessEvent offset not found)";
+                else if (callResult == -3) errMsg += " (no usable ProcessEvent slot: none was found, or the one found was rejected because the game never called it)";
                 else if (callResult == -4) errMsg += " (exception during call)";
                 else if (callResult == -5) errMsg += " (game-thread dispatch timeout)";
                 // -7 does NOT mean "a direct call was made". It is produced ONLY by

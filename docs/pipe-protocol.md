@@ -2440,7 +2440,7 @@ Error codes (`result`, on an `ok:true` reply):
 - `0` = success
 - `-1` = invalid args
 - `-2` = vtable read failed
-- `-3` = ProcessEvent offset not found
+- `-3` = no usable ProcessEvent slot: none was found, or the one found was rejected because the game never called it
 - `-4` = SEH exception during call
 - `-5` = game-thread dispatch timeout (the invoke timeout, 5 s by default; see `set_invoke_timeout`) — game may be
   paused or unresponsive. The call stays queued and runs later: do not resend it.

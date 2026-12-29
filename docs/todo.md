@@ -3764,7 +3764,7 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
 - **`en.axaml` contradicts itself or overclaims.**
   - `:143` and `:156` disagree on the Value Search timeout ("10–60 s, default 15" vs "10–90 s,
     default 25").
-  - `:429` says the Self-Test "confirms the ProcessEvent hook is on the correct vtable slot", which
+  - ✅ **Done 2026-12-29, red then green; in build 3837.** It calls ProcessEvent directly, so it never tested the hook at all. `:429` says the Self-Test "confirms the ProcessEvent hook is on the correct vtable slot", which
     `SelfTestAdvice`'s own doc says it cannot establish.
 - **`AppDataRetentionPolicy.cs:13-15`**: the parameter doc says "unused" means max(write, access), but
   the method it points to deliberately uses write time only. A maintainer who "restores" the doc's
@@ -4135,7 +4135,7 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
 - **`Mimic::StopThread` runs before `Stark::Shutdown`.** A CE invoke pending on a paused game adds
   3 s to Disable and repopulates the mailbox.
 - **Invoke error texts:**
-  - `-3` renders as "(ProcessEvent offset not found)", but also means "distrusted";
+  - ✅ **Done 2026-12-29, red then green; in build 3837.** `-3` renders as "(ProcessEvent offset not found)", but also means "distrusted";
   - `DeferAndWatch` returns INIT_READY where `Mimic.h` defines INIT_SKIPPED (log wording only).
 - **`get_ce_pointer_info`'s `flat_layout` is never parsed by the UI:** `DumpService.GetCePointerInfoAsync`
   drops it, and no production code calls that method -- UNDECIDED over an empty host. ⚠ **Corrected 2026-11-19
