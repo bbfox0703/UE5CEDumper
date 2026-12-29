@@ -555,12 +555,11 @@ public static class CsxExportService
                         dump, rows, resolved, remainingDepth - 1, arrayLimit, visited, ct);
                 }
             }
-            // Let a cancel unwind the export; only genuine pipe/target failures leave the
-            // pointer without a child structure. OperationCanceledException covers its
-            // TaskCanceledException subclass too.
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // A cancel or a lost connection ends the export; one target that failed leaves its
+            // pointer without a child structure.
+            catch (Exception ex) when (!PipeLoss.EndsTheWork(ex))
             {
-                // Skip on pipe error — pointer will have no child structure
+                // Skip it — pointer will have no child structure
             }
         }
     }

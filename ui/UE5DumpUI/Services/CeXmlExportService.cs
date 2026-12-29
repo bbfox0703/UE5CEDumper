@@ -797,12 +797,10 @@ public static class CeXmlExportService
                     resolvedInstances, depth, arrayLimit, visited, onWalk, lean, ct);
             }
         }
-        // Let a cancel abort the whole export; only real pipe/target failures fall through
-        // to a leaf. TaskCanceledException derives from OperationCanceledException, so this
-        // single guard covers both.
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // A cancel or a lost connection ends the whole export; one target that failed falls through to a leaf.
+        catch (Exception ex) when (!PipeLoss.EndsTheWork(ex))
         {
-            // Pipe error / reclaimed target — leave unresolved; emit falls back to a leaf.
+            // Reclaimed target — leave unresolved; emit falls back to a leaf.
         }
     }
 
@@ -1131,12 +1129,11 @@ public static class CeXmlExportService
                 await ResolveStructRecursiveAsync(dump, field.StructDataAddr, field.StructClassAddr,
                     "", 0, subResolved, 0, arrayLimit, lean, ct, prefetch);
             }
-            // A cancel unwinds the whole export; only genuine failures leave the struct
-            // empty (emit falls back to a placeholder). OperationCanceledException covers
-            // its TaskCanceledException subclass too.
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // A cancel or a lost connection ends the whole export; one struct that failed stays
+            // empty (emit falls back to a placeholder).
+            catch (Exception ex) when (!PipeLoss.EndsTheWork(ex))
             {
-                // If resolution fails (pipe error, etc.), leave empty — will fall back to placeholder
+                // If resolution fails, leave empty — will fall back to placeholder
             }
 
             if (subResolved.Count > 0)
