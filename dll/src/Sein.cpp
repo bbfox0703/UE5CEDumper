@@ -371,18 +371,25 @@ static void RotateIfNeeded(LogFileState& fs_state) {
     // deprecated ISO name, raises no C4996 in the test target. errno is read only on the
     // failure path and immediately, so the clobber window the sibling call site documents
     // cannot open either.
-    fs_state.file = _wfsopen(fs_state.currentPath.c_str(), L"w", _SH_DENYWR);
+    //
+    // Appending, not truncating: a reader that does not share deletion makes the rename AND the remove above fail, and
+    // the file still holds everything written so far. It goes on in place, and the next time at the limit tries again.
+    std::error_code ec;
+    const bool stillThere = fs::exists(fs_state.currentPath, ec);
+    fs_state.file = _wfsopen(fs_state.currentPath.c_str(), L"a", _SH_DENYWR);
     const errno_t reopenErr = fs_state.file ? 0 : errno;
     fs_state.written = 0;
 
     if (fs_state.file) {
         auto ts = GetTimestamp();
-        int n = fprintf(fs_state.file, "[%s] [INFO] [INIT] Log rotated | build: %s\n",
+        int n = fprintf(fs_state.file, stillThere
+                            ? "[%s] [WARN] [INIT] Log could not be archived (another program holds it): it goes on here | build: %s\n"
+                            : "[%s] [INFO] [INIT] Log rotated | build: %s\n",
                         ts.c_str(), BuildStamp::VersionString());
         if (n > 0) fs_state.written += static_cast<size_t>(n);
         fflush(fs_state.file);
     } else {
-        // The truncating reopen failed (disk full, a viewer holding the file). The
+        // The reopen failed (disk full, a viewer holding the file). The
         // category is dead for the rest of the process: WriteToFile's leading null
         // check means RotateIfNeeded is never reached again, so `written = 0` above
         // is not what strands it — the handle is. WriteLog reroutes this
@@ -418,8 +425,9 @@ static void RotateIfNeeded(LogFileState& fs_state) {
     // and makes the live log unreadable to every other process for the life of the game.
     // _SH_DENYWR keeps us the sole writer while leaving the file readable. errno is
     // captured on the spot: the failure notice is written only after the later open
-    // attempts, which would clobber it.
-    fs_state.file = _wfsopen(fs_state.currentPath.c_str(), L"w", _SH_DENYWR);
+    // attempts, which would clobber it. Appending: the last run's file is still there when a reader kept it from being
+    // archived, and its lines are worth keeping.
+    fs_state.file = _wfsopen(fs_state.currentPath.c_str(), L"a", _SH_DENYWR);
     const errno_t openErr = fs_state.file ? 0 : errno;
     if (!fs_state.file) {
         if (outErr) *outErr = (openErr != 0) ? openErr : EACCES;
@@ -464,7 +472,7 @@ static void WriteToFile(LogFileState& fs_state, const char* line) {
     if (!fs_state.file) return;
     RotateIfNeeded(fs_state);
     // RotateIfNeeded RETURNS VOID and can leave `file` null: it closes the old handle
-    // unconditionally, and the truncating reopen can fail (disk full — the 21-day
+    // unconditionally, and the reopen can fail (disk full — the 21-day
     // retention has no size cap — or a viewer holding the file open). fprintf on a NULL
     // FILE* hits the UCRT invalid-parameter handler, which terminates the INJECTED GAME
     // with no message. Logging is best-effort; the game is not.

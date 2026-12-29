@@ -3977,7 +3977,7 @@ the three reads therefore land one field late:
   take the lock.
 - **`[P1-ENUMNAMES]` widening:** when `bUEnumNamesFailed` is latched, `GetEnumEntries` warns "truncated
   read, retry pending", which is false. The warning is unthrottled: one line per enum field per walk.
-- **`Sein` rotation:** a tailer that holds `-0.log` without delete-share makes the rename fail. The
+- ✅ **Done 2026-12-29, red then green; in build 3835.** The start of a run had the same shape and is fixed too. **`Sein` rotation:** a tailer that holds `-0.log` without delete-share makes the rename fail. The
   truncating reopen then silently destroys the previous 8 MB.
 - **`Flamme`:** the scan thread and the pipe threads share `<cache>.tmp.<pid>` with no serialization.
 - **`Dunste.SetEnabled(true)`** kills a pending collision restore before `ResolveCtx` can fail, and
