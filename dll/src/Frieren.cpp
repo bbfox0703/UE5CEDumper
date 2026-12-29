@@ -912,6 +912,10 @@ static void ShutdownBody(bool handingOver) {
     // blocked on EnqueueInvoke receives its -7 result and unwinds cleanly.
     Stark::Shutdown();
     s_pipeServer.Stop();
+    // [SHUTDOWN-HOOK-REARM] Stopping the server releases what a background client held, and its debug camera goes off
+    // through an invoke, which hooks again. Left to: without the hook that call would run on the connection's own
+    // thread, beside the game's. The hook goes once nobody is left to need it.
+    if (Stark::IsHookActive()) Stark::Shutdown();
     // Deliberately NOT under s_initMutex: taking it here would make a Disable block for
     // the full remaining scan, a wedged teardown.
     // Tot::RequestShutdown() above is the interlock — a scan still running past this
