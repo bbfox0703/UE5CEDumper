@@ -73,6 +73,36 @@ public class CeSessionSymbolDoNotSaveTests
         => EveryRegisterIsSessionOnly(
             AdjustedSymbolScriptGenerator.Generate("gobjects_addr", "Game.exe", "48 8B 05 ?? ?? ?? ??", 3, 7, -0x10), 1);
 
+    // [ADJSYM-SHARED-2026-12-29] A second push makes a second record of the one symbol name.
+    [Fact]
+    public void UntickingOneOfTwoAdjustedSymbolRecords_LeavesTheOthersSymbol()
+    {
+        string script = AdjustedSymbolScriptGenerator.Generate("gobjects_addr", "Game.exe", "48 8B 05 ?? ?? ?? ??", 3, 7, -0x10);
+        string Block(string head) => System.Text.RegularExpressions.Regex.Match(script, head + @"\]\n\{\$lua\}\n(.*?)\n\{\$asm\}",
+            System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        var (exit, o) = CeLua53Host.Run($$"""
+            local SYM, hit = {}, 0x1000
+            function AOBScanModuleUnique() return hit end
+            function readInteger() return 0x100 end
+            function getAddressSafe(n) return SYM[n] end
+            function registerSymbol(n, a) SYM[n] = a end
+            function unregisterSymbol(n) SYM[n] = nil end
+            function synchronize(f) f() end
+            function getLuaEngine() return { Close = function() end } end
+            local function run(src, id) return pcall(assert(load('local syntaxcheck,memrec=...\n' .. src)), false, { ID = id }) end
+            local function on(id) return run([==[{{Block(@"\[ENABLE")}}]==], id) end
+            local function off(id) assert(run([==[{{Block(@"\[DISABLE")}}]==], id)) end
+            on(1) on(2) off(1)
+            io.write(tostring(SYM.gobjects_addr), ' ')
+            off(2)
+            io.write(tostring(SYM.gobjects_addr), ' ')
+            on(1) hit = nil
+            io.write(tostring(on(2)), ' ', tostring(SYM.gobjects_addr))
+            """);
+        Assert.True(exit == 0, o);
+        Assert.Equal((0x1000 + 7 + 0x100 - 0x10) + " nil false " + (0x1000 + 7 + 0x100 - 0x10), o.Trim());
+    }
+
     [Theory]
     [InlineData(PointerQueryScriptGenerator.Target.GWorld, 1)]
     [InlineData(PointerQueryScriptGenerator.Target.GameEngine, 2)]   // the slot or the buffer, and the buffer's marker
