@@ -29,6 +29,18 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (no build change) — A C++ test that hung now and then starts its two threads in order
+
+- **What changes:** the test only. `proxy_forward_test` ran into its own 60-second limit in the CI run on `main` after the
+  merge of PR 588; the same files had passed on the PR.
+- One case has thread A call a proxy while thread B sits in another DLL's entry point, each waiting for the other. When B
+  got there first it held the loader lock, which A needs in order to start, so B waited out its whole limit: 10,000 calls
+  of `Sleep(1)`, each up to a timer tick long. A had not reached the proxy, so no proxy DLL was at fault.
+- B now starts once A is inside the proxy, and the wait is limited by the clock. Here the old test hung in 9 of about 390
+  runs, with that stack in each of the three that were looked at; the new one passed 868 of 868, the slowest in 1.0 s.
+- It still finds what it is for: with a lock of its own put into the version.dll proxy, the test hangs with the two threads
+  waiting for each other.
+
 ## 2026-12-29 (build 3832) — Library updates: Avalonia 12.2.2 and Serilog.Sinks.File 8.0.0
 
 - **Avalonia 12.2.1 to 12.2.2**, a bug-fix release: smoother redraw on several displays and while a window is resized, and

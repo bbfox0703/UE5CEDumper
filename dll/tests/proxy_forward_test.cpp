@@ -347,9 +347,13 @@ static void testManyThreads(const Flavour& f) {
 static std::atomic<int> g_first{0}, g_inEntry{0};
 static void* g_probeFn = nullptr;
 static Result g_fromEntry;
-static void meetThere(std::atomic<int>& mine, std::atomic<int>& other) {
+// Bounded by the clock: a Sleep(1) can last a whole timer tick, so a count of them is no limit the watchdog can rely on.
+static void waitFor(const std::atomic<int>& flag) {
+    for (const ULONGLONG end = GetTickCount64() + 10000; !flag.load() && GetTickCount64() < end;) Sleep(1);
+}
+static void meetThere(std::atomic<int>& mine, const std::atomic<int>& other) {
     mine = 1;
-    for (int i = 0; i < 10000 && !other.load(); ++i) Sleep(1);
+    waitFor(other);
 }
 static void testFromAnEntryPoint(const Flavour& f, const Flavour& other) {
     Proxy p(f);
@@ -365,6 +369,7 @@ static void testFromAnEntryPoint(const Flavour& f, const Flavour& other) {
     });
     Result first;
     std::thread a([&] { first = call(g_probeFn); });
+    waitFor(g_first);   // a thread takes the loader lock to start, so one started while b holds it would never get here
     std::thread b([&] { LoadLibraryW(host.c_str()); });
     a.join();
     b.join();
