@@ -1817,6 +1817,9 @@
     <sys:String x:Key="str.Force.TemplatesOnly">Only templates of {0} exist right now ({1}: class default objects and their subobjects), and a Force never writes a template, since every later spawn copies it. To change one anyway, edit its address from the Instances tab.</sys:String>
     <sys:String x:Key="str.TP.StArmed">⏳ Hold @0 on {0} is ARMED but holding nothing yet — no live instance of {1} or any subclass exists right now. It applies as soon as one spawns; Reset releases it.</sys:String>
     <sys:String x:Key="str.TP.StGodModeNotWritten">⚠ Force {0}: the pawn was found, but its protection flag could not be written (DLL error {1}).</sys:String>
+    <sys:String x:Key="str.TP.StGodModeOffNoPawn">✓ God Mode is off: nothing is held any more. There was no pawn to set back (it is made as the game makes it).</sys:String>
+    <sys:String x:Key="str.TP.StHeldPending">Held at {0}×, and nothing to hold it on right now (menu or loading): the next pawn or level gets it.</sys:String>
+    <sys:String x:Key="str.TP.StDirHeldPending">Held, and no pawn to hold it on right now (menu or loading): the next one gets it.</sys:String>
     <sys:String x:Key="str.TP.StRearmRefused">Hold @0 refused (DLL error {0}). The earlier hold on {1} stays armed; Reset releases it.</sys:String>
     <sys:String x:Key="str.TP.FgHeader">Keep Foreground</sys:String>
     <sys:String x:Key="str.TP.FgState">State:</sys:String>

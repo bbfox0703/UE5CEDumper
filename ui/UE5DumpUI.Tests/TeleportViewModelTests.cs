@@ -3164,7 +3164,7 @@ public class TeleportViewModelTests
         Assert.Contains("0.5", vm.WorldTimeCurrentText);
 
         vm.RunHotkeyAction("movespeed_toggle");
-        Assert.Equal(1.0, fake.LastMovementMultiplier);
+        Assert.Equal((1, 0), (fake.ResetMovementCalls, fake.SetMovementCalls));
     }
 
     // [GODMODE-OFF-NO-PAWN-2026-12-29] An OFF is stored nowhere: nothing will "apply once a pawn exists".

@@ -1969,6 +1969,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 1 when wantOn  => "✓ God Mode forced ON (bCanBeDamaged = false).",
                 0 when !wantOn => "✓ God Mode forced OFF.",
                 Constants.OverrideHeldWriteFailedResult => Res.Format("str.TP.StGodModeNotWritten", want, state),
+                // An OFF is stored nowhere [GODMODE-OFF-NO-PAWN-2026-12-29].
+                < 0 when !wantOn => Res.Get("str.TP.StGodModeOffNoPawn"),
                 < 0 => $"Force {want}: no pawn / unreadable (enter gameplay first) — " +
                        "the flag will apply once a pawn exists.",
                 _  => $"⚠ Force {want}: state is now {(state == 1 ? "ON" : "OFF")}.",
@@ -2452,13 +2454,19 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     /// hotkey can toggle it).</summary>
     private bool _moveSpeedActive;
 
+    /// <summary>[HELD-NO-PAWN-2026-12-29] A badge state beside 1 / 0 / negative: the DLL holds the value, and there is no
+    /// pawn or world to write it to right now. The next one gets it, so the hold is on, and a toggle turns it off.</summary>
+    private const int HeldPending = 2;
+    private static readonly (string, string) HeldPendingBadge = ("ON (pending)", "#E0A050");   // as God Mode's
+
     /// <summary>Map the override state (1 = held, 0 = off, &lt;0 = no pawn / no
     /// CMC) onto the badge.</summary>
     private void ApplyMoveSpeedState(int state)
     {
-        _moveSpeedActive = state == 1;
+        _moveSpeedActive = state is 1 or HeldPending;
         (MoveSpeedState, MoveSpeedBadgeColor) = state switch
         {
+            HeldPending => HeldPendingBadge,
             1 => ("ON",          "#4EC9B0"),   // green — override held
             0 => ("OFF",         "#999999"),   // grey — base restored
             _ => ("Unavailable", "#C9A04E"),   // amber — no pawn / no CharacterMovement
@@ -2469,6 +2477,12 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private void ApplyMoveSpeedReadout(MovementParams mp)
     {
         var k = mp.WalkSpeed;
+        if ((!mp.HasCmc || !k.Resolved) && k.Active)
+        {
+            MoveSpeedCurrentText = Res.Format("str.TP.StHeldPending", k.Multiplier.ToString("0.###", CultureInfo.InvariantCulture));
+            ApplyMoveSpeedState(HeldPending);
+            return;
+        }
         if (!mp.HasCmc || !k.Resolved)
         {
             MoveSpeedCurrentText = "Current: unavailable (no CharacterMovement on this pawn)";
@@ -2616,6 +2630,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     {
         var (label, color) = state switch
         {
+            HeldPending => HeldPendingBadge,
             1 => ("ON",          "#4EC9B0"),   // green — override held
             0 => ("OFF",         "#999999"),   // grey — natural value restored
             _ => ("Unavailable", "#C9A04E"),   // amber — no WorldSettings / no pawn
@@ -2637,6 +2652,13 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private void FillLaneReadout(TimeLane lane, TimeDilationKnob k)
     {
         bool pawn = lane == TimeLane.Pawn;
+        if (!k.Resolved && k.Active)
+        {
+            string held = Res.Format("str.TP.StHeldPending", k.Value.ToString("0.###", CultureInfo.InvariantCulture));
+            if (pawn) PawnTimeCurrentText = held; else WorldTimeCurrentText = held;
+            ApplyLaneState(lane, HeldPending);
+            return;
+        }
         if (!k.Resolved)
         {
             string txt = pawn
@@ -2945,9 +2967,10 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     private void ApplyGravityState(int state)
     {
-        _gravityActive = state == 1;
+        _gravityActive = state is 1 or HeldPending;
         (GravityState, GravityBadgeColor) = state switch
         {
+            HeldPending => HeldPendingBadge,
             1 => ("ON",          "#4EC9B0"),
             0 => ("OFF",         "#999999"),
             _ => ("Unavailable", "#C9A04E"),
@@ -2957,6 +2980,12 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private void ApplyGravityReadout(MovementParams mp)
     {
         var k = mp.Gravity;
+        if ((!mp.HasCmc || !k.Resolved) && k.Active)
+        {
+            GravityCurrentText = Res.Format("str.TP.StHeldPending", k.Multiplier.ToString("0.###", CultureInfo.InvariantCulture));
+            ApplyGravityState(HeldPending);
+            return;
+        }
         if (!mp.HasCmc || !k.Resolved)
         {
             GravityCurrentText = "Current: unavailable (no CharacterMovement on this pawn)";
@@ -3465,9 +3494,10 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     private void ApplySuperJumpState(int state)
     {
-        _superJumpActive = state == 1;
+        _superJumpActive = state is 1 or HeldPending;
         (SuperJumpState, SuperJumpBadgeColor) = state switch
         {
+            HeldPending => HeldPendingBadge,
             1 => ("ON",          "#4EC9B0"),
             0 => ("OFF",         "#999999"),
             _ => ("Unavailable", "#C9A04E"),
@@ -3477,6 +3507,12 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private void ApplySuperJumpReadout(MovementParams mp)
     {
         var k = mp.Jump;
+        if ((!mp.HasCmc || !k.Resolved) && k.Active)
+        {
+            SuperJumpCurrentText = Res.Format("str.TP.StHeldPending", k.Multiplier.ToString("0.###", CultureInfo.InvariantCulture));
+            ApplySuperJumpState(HeldPending);
+            return;
+        }
         if (!mp.HasCmc || !k.Resolved)
         {
             SuperJumpCurrentText = "Current: unavailable (no CharacterMovement on this pawn)";
@@ -3620,9 +3656,10 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     private void ApplyGravDirState(int state)
     {
-        _gravDirActive = state == 1;
+        _gravDirActive = state is 1 or HeldPending;
         (GravDirState, GravDirBadgeColor) = state switch
         {
+            HeldPending        => HeldPendingBadge,
             1                  => ("ON",          "#4EC9B0"),
             0                  => ("OFF",         "#999999"),
             GravDirUnavailable => ("Unavailable", "#C9A04E"),   // pre-5.3 / no reflected GravityDirection
@@ -3636,6 +3673,12 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         // [W2-GRAVDIR-VERDICT] Two different answers, and only one is about the engine. No CMC at this
         // instant (menu, loading, cutscene, spectator, vehicle pawn) is transient; a CMC WITHOUT a
         // reflected GravityDirection is the pre-5.3 verdict.
+        if (!mp.HasCmc && g.Active)
+        {
+            GravDirCurrentText = Res.Get("str.TP.StDirHeldPending");
+            ApplyGravDirState(HeldPending);
+            return;
+        }
         if (!mp.HasCmc)
         {
             GravDirCurrentText = "Current: — (no pawn / no CharacterMovement right now; enter gameplay).";
