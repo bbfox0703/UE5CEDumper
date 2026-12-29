@@ -62,17 +62,18 @@ public static class FreezeScriptGenerator
         // Helper loader -- mirrors BakedScriptGenerator's prologue.
         AppendHelperLoader(sb);
 
-        // Handles are stashed in a shared global table keyed by the
-        // (class, prop, offset) tuple so multiple freeze scripts coexist
-        // in the same CE Lua engine without clobbering each other's
-        // handle. The key string is deterministic -- re-enabling the
-        // same script re-uses the same slot.
-        var handleKey = $"{p.ClassName}::{p.PropertyName}@0x{p.PropertyOffset:X}";
+        // Handles are stashed in a shared global table, one slot per CE record, so multiple freeze scripts coexist in
+        // the same CE Lua engine and each untick stops its own freeze. The slot cannot be keyed by what is frozen: the
+        // user edits className in CFG, which [DISABLE], a chunk of its own, does not see. What is frozen is kept on the
+        // handle instead, for the take-over below. [FREEZE-KEY-SHARED]
+        var fieldName = $"{p.PropertyName}@0x{p.PropertyOffset:X}";
 
-        Line(sb, "-- Per-script keyed handle storage so multiple Freeze scripts");
-        Line(sb, "-- coexist in the same Lua engine without clobbering each other.");
+        Line(sb, "-- One handle per CE record, so multiple Freeze scripts coexist in the same");
+        Line(sb, "-- Lua engine and each untick stops its own freeze.");
         Line(sb, "_ue5_freeze_handles = _ue5_freeze_handles or {}");
-        Line(sb, $"local FREEZE_KEY = '{EscapeLua(handleKey)}'");
+        Line(sb, FreezeKeyLua(p));
+        Line(sb, "-- What this freezes. A filtered freeze has instances of its own, so it is never the same as another.");
+        Line(sb, $"local FREEZE_FIELD = not CFG.filter and (tostring(CFG.className) .. '::{EscapeLua(fieldName)}') or nil");
         Line(sb);
         Line(sb, "-- Defensive stop: if a previous activation didn't clean up");
         Line(sb, "-- (rare -- AA Script reload while active), drop the stale handle.");
@@ -164,6 +165,22 @@ public static class FreezeScriptGenerator
                  "Narrow className in CFG to cover the ones you want.')");
         Line(sb, "end");
         Line(sb);
+        // A field holds one value, and the last tick decides it. The other record is found again by its ID, and only
+        // while it is still a freeze of this field: opening another table frees the records without running [DISABLE],
+        // so an ID kept from before can be some other record's by now.
+        Line(sb, "-- Another record that froze this same field: this one takes over, so that one stops and unticks.");
+        Line(sb, "handleOrErr.field, handleOrErr.recordId = FREEZE_FIELD, memrec and memrec.ID");
+        Line(sb, "for key, other in pairs(_ue5_freeze_handles) do");
+        Line(sb, "  if FREEZE_FIELD and key ~= FREEZE_KEY and other.field == FREEZE_FIELD then");
+        Line(sb, "    pcall(other.stop)");
+        Line(sb, "    _ue5_freeze_handles[key] = nil");
+        Line(sb, "    local memrec = other.recordId and getAddressList().getMemoryRecordByID(other.recordId)");
+        Line(sb, $"    if memrec and not (memrec.Active and tostring(memrec.Script):find('{EscapeLua(fieldName)}', 1, true)) then memrec = nil end");
+        Line(sb, CeLuaHygiene.DeferredUntickLua("    "));
+        Line(sb, "    dbg('[Freeze] took over ' .. FREEZE_FIELD .. ' from another record, now unticked')");
+        Line(sb, "  end");
+        Line(sb, "end");
+        Line(sb);
         Line(sb,
             $"dbg(string.format('[Freeze] Started: %s::" +
             $"{EscapeLua(p.PropertyName)} = %s ({helperType}@0x{p.PropertyOffset:X}) " +
@@ -182,7 +199,7 @@ public static class FreezeScriptGenerator
         Line(sb, "if syntaxcheck then return end");
         CeLuaHygiene.AppendDebugPreamble(sb);
         Line(sb, "_ue5_freeze_handles = _ue5_freeze_handles or {}");
-        Line(sb, $"local FREEZE_KEY = '{EscapeLua(handleKey)}'");
+        Line(sb, FreezeKeyLua(p));
         Line(sb, "local h = _ue5_freeze_handles[FREEZE_KEY]");
         Line(sb, "if h then");
         Line(sb, "  pcall(h.stop)");
@@ -201,6 +218,12 @@ public static class FreezeScriptGenerator
     // ------------------------------------------------------------------
     // Section emitters
     // ------------------------------------------------------------------
+
+    /// <summary>The slot of this record's handle, the same in both blocks. A script run outside a record has no ID, and
+    /// goes by what it was generated for.</summary>
+    private static string FreezeKeyLua(FreezeScriptParams p) =>
+        "local FREEZE_KEY = memrec and ('record ' .. tostring(memrec.ID)) or "
+        + $"'{EscapeLua($"{p.ClassName}::{p.PropertyName}@0x{p.PropertyOffset:X}")}'";
 
     private static void AppendCfgBlock(
         StringBuilder sb, FreezeScriptParams p, string helperType)

@@ -52,7 +52,7 @@ public class CeRecordTruthTests
         local function run(src, rec) assert(load('local syntaxcheck,memrec=...\n' .. src))(false, rec) end
         local TICKED, RECS = { false, false }, {}
         for i = 1, 2 do
-          RECS[i] = setmetatable({ ID = 40 + i }, {
+          RECS[i] = setmetatable({ ID = 40 + i, Script = SRC[i].on }, {
             __index = function(_, k) if k == 'Active' then return TICKED[i] end end,
             __newindex = function(r, k, v)
               if k ~= 'Active' or v == TICKED[i] then return end

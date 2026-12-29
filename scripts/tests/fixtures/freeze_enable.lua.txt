@@ -47,10 +47,12 @@ do
   fn()
 end
 
--- Per-script keyed handle storage so multiple Freeze scripts
--- coexist in the same Lua engine without clobbering each other.
+-- One handle per CE record, so multiple Freeze scripts coexist in the same
+-- Lua engine and each untick stops its own freeze.
 _ue5_freeze_handles = _ue5_freeze_handles or {}
-local FREEZE_KEY = 'DumperTestActor::TickCount@0x6A8'
+local FREEZE_KEY = memrec and ('record ' .. tostring(memrec.ID)) or 'DumperTestActor::TickCount@0x6A8'
+-- What this freezes. A filtered freeze has instances of its own, so it is never the same as another.
+local FREEZE_FIELD = not CFG.filter and (tostring(CFG.className) .. '::TickCount@0x6A8') or nil
 
 -- Defensive stop: if a previous activation didn't clean up
 -- (rare -- AA Script reload while active), drop the stale handle.
@@ -91,6 +93,19 @@ elseif scapped then
   print('[Freeze] armed on ' .. tostring(scount) .. ' instance(s) of ' .. tostring(CFG.className) .. ' or a subclass -- CAP REACHED, so that is a floor, not a total: more instances exist and are NOT held. Narrow className in CFG to cover the ones you want.')
 end
 
+-- Another record that froze this same field: this one takes over, so that one stops and unticks.
+handleOrErr.field, handleOrErr.recordId = FREEZE_FIELD, memrec and memrec.ID
+for key, other in pairs(_ue5_freeze_handles) do
+  if FREEZE_FIELD and key ~= FREEZE_KEY and other.field == FREEZE_FIELD then
+    pcall(other.stop)
+    _ue5_freeze_handles[key] = nil
+    local memrec = other.recordId and getAddressList().getMemoryRecordByID(other.recordId)
+    if memrec and not (memrec.Active and tostring(memrec.Script):find('TickCount@0x6A8', 1, true)) then memrec = nil end
+    if memrec then local _u=createTimer(nil,false) _u.Interval=50 _u.OnTimer=function(x) x.destroy() memrec.Active = false end _u.Enabled=true end  -- deferred: CE sets Active AFTER this block, so an immediate untick is a no-op
+    dbg('[Freeze] took over ' .. FREEZE_FIELD .. ' from another record, now unticked')
+  end
+end
+
 dbg(string.format('[Freeze] Started: %s::TickCount = %s (int32@0x6A8) on %s instance(s)', tostring(CFG.className), tostring(CFG.value), tostring(scount)))
 if sok2 == true and scount ~= 0 and not scapped and DEBUG == 0 then synchronize(function() getLuaEngine().Close() end) end
 
@@ -101,7 +116,7 @@ if syntaxcheck then return end
 local DEBUG = UE5_DEBUG or 0   -- 1 = show diagnostics + keep this window open
 local function dbg(...) if DEBUG ~= 0 then print(...) end end
 _ue5_freeze_handles = _ue5_freeze_handles or {}
-local FREEZE_KEY = 'DumperTestActor::TickCount@0x6A8'
+local FREEZE_KEY = memrec and ('record ' .. tostring(memrec.ID)) or 'DumperTestActor::TickCount@0x6A8'
 local h = _ue5_freeze_handles[FREEZE_KEY]
 if h then
   pcall(h.stop)
