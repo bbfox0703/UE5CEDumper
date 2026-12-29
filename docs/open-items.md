@@ -34,7 +34,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[CEXML-SET-OBJECT-FLAT]` | LOW | In a CE table export, a set of object pointers lists its items as flat values that cannot be opened. | nothing | todo |
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists; at Drill Depth 0 struct array enums show numbers. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | LOW | A file larger than the Recycle Bin is deleted for good without a warning. | nothing | todo |
-| `migration edge` | LOW | A Strict SPC query that mixes a snapshot from before build 1205 with a newer one gives the same struct-array field two different keys, so the rows do not join. | nothing | todo |
 | `from the re-derivation playbook is not committed` | LOW | The MindsEye playbook tells the reader to run find_anchors.py, which is not in the repo; commit it or rewrite steps 0 to 2. | nothing | todo |
 | `` **`PointerQueryScriptGenerator.cs:161-162`** `` | LOW | Unmeasured: enabling a pointer record may free the buffer of another live record that uses the same symbol. | Cheat Engine | todo |
 | `**Snapshot auto loop.**` | LOW | Unmeasured: once the database file is over the cap, each later auto capture may stop after one chunk and still count. | DumperTest 5.4 | todo |

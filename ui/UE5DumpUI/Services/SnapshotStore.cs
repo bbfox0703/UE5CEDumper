@@ -998,7 +998,8 @@ public sealed class SnapshotStore : ISnapshotStore
         // self-join over ~1.8M rows, which only stays quick with a perfect
         // single-table composite covering index. Key = (class_fqn, gobjects_index,
         // prop_name, prop_offset): the offset because a class can shadow a property name
-        // ([SNAPDIFF-SHADOWED-PROP]: PrerollTime at +196 and +296 on DumperTest).
+        // ([SNAPDIFF-SHADOWED-PROP]: PrerollTime at +196 and +296 on DumperTest). An array item's row joins without
+        // it: which offset it was stored with depends on the build that took the snapshot.
 
         // Intern the high-repetition class/prop strings to cut allocations.
         var intern = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1026,7 +1027,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 var key = (Intern(aCls),
                            r.IsDBNull(1) ? -1L : r.GetInt64(1),
                            Intern(FixedArrays.JoinName(r.IsDBNull(2) ? "" : r.GetString(2))),
-                           r.IsDBNull(7) ? -1 : r.GetInt32(7),
+                           !r.IsDBNull(5) ? 0 : r.IsDBNull(7) ? -1 : r.GetInt32(7),
                            Intern(FixedArrays.JoinName(r.IsDBNull(5) ? "" : r.GetString(5))),
                            r.IsDBNull(6) ? -1 : r.GetInt32(6));
                 aMap[key] = (r.IsDBNull(3) ? "" : r.GetString(3),
@@ -1058,7 +1059,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 string prop = r.IsDBNull(2) ? "" : r.GetString(2);
                 string arr  = r.IsDBNull(9) ? "" : r.GetString(9);
                 int    elem = r.IsDBNull(10) ? -1 : r.GetInt32(10);
-                int    off  = r.IsDBNull(7) ? -1 : r.GetInt32(7);
+                int    off  = !r.IsDBNull(9) ? 0 : r.IsDBNull(7) ? -1 : r.GetInt32(7);
                 if (!aMap.TryGetValue((Intern(cls), idx, Intern(FixedArrays.JoinName(prop)), off, Intern(FixedArrays.JoinName(arr)), elem), out var a)) continue;  // B-only (added)
                 matched++;
 
@@ -1791,10 +1792,15 @@ public sealed class SnapshotStore : ISnapshotStore
         // [SNAPDIFF-SHADOWED-PROP] The offset, as Strict's: a class can shadow a property name. Loose stays
         // name-only on purpose -- it matches across sessions and game patches, where an offset may move.
         SpcJoinMode.InSession => cls + "\u0001" + (r.IsDBNull(9) ? -1L : r.GetInt64(9)) + "\u0001" + prop +
-                                 "\u0001" + (r.IsDBNull(5) ? 0 : r.GetInt32(5)),
+                                 "\u0001" + SpcKeyOffset(r),
         _ /* Strict */        => cls + "\u0001" + (r.IsDBNull(1) ? "" : r.GetString(1)) + "\u0001" + prop +
-                                 "\u0001" + (r.IsDBNull(5) ? 0 : r.GetInt32(5)),
+                                 "\u0001" + SpcKeyOffset(r),
     };
+
+    /// <summary>The offset a key carries: 0 for an array item's row (array_field, col 10). Which offset such a row was
+    /// stored with depends on the build that took the snapshot, and array_field + elem_index already tell it apart.
+    /// </summary>
+    private static int SpcKeyOffset(SqliteDataReader r) => !r.IsDBNull(10) || r.IsDBNull(5) ? 0 : r.GetInt32(5);
 
     // Append array_field + elem_index so SaveSlotList[0].GP and SaveSlotList[1].GP
     // (same class/owner/inner prop) stay distinct; direct fields contribute ""/-1.
@@ -2121,7 +2127,8 @@ public sealed class SnapshotStore : ISnapshotStore
     private static string BuildDiscoverSql(IReadOnlyList<long> ids, IReadOnlyList<string>? deny)
     {
         int n = ids.Count;
-        string KEY = $"class_fqn, norm_path, {FixedArrays.JoinNameSql("prop_name")}, COALESCE(prop_offset,0), " +
+        const string OFF = "CASE WHEN array_field IS NULL THEN COALESCE(prop_offset,0) ELSE 0 END";   // as SpcKeyOffset
+        string KEY = $"class_fqn, norm_path, {FixedArrays.JoinNameSql("prop_name")}, {OFF}, " +
                      $"{FixedArrays.JoinNameSql("COALESCE(array_field,'')")}, COALESCE(elem_index,-1)";
         string newest = $"CASE WHEN snapshot_id=$s{n - 1} THEN";
         var sb = new StringBuilder();
@@ -2144,7 +2151,7 @@ public sealed class SnapshotStore : ISnapshotStore
         for (int i = 0; i < n; i++)
             sb.Append($", MIN(CASE WHEN snapshot_id=$s{i} THEN numeric_value END) AS v{i}");
         // [PIVOT-HANDOFF-SHADOWED] The offset is part of KEY, so one value per group: "Use →" ticks that copy.
-        sb.Append(", COALESCE(prop_offset,0) AS off");
+        sb.Append($", {OFF} AS off");
         sb.Append(" FROM dedup WHERE rn=1 GROUP BY ").Append(KEY).Append(' ');
         // present in ALL snapshots (intersection)
         sb.Append("HAVING ");

@@ -7965,7 +7965,8 @@ prev-value refine) and **V1c live-verify**.
   depth≥2 and ARE caught.) Fix: add a Set/Map analogue to `collectStructArrayInner`,
   or relax `deepEmit` to `depth>=1` for the Set/Map element side only. Audit #2.
 
-- **SPC Strict-join `prop_offset` migration edge** — Effort: **S** · Risk: low.
+- ✅ **SPC Strict-join `prop_offset` migration edge** — Effort: **S** · Risk: low. **Fixed 2026-12-29:** an array item's
+  row joins without its stored offset, in the Strict and In-session keys, the snapshot diff and the pivot's discovery.
   1-level struct-array element rows now store `prop_offset=0` (build 1205, was
   `nf.Offset`); a Strict-mode SPC query that mixes a pre-1205 and a post-1205
   snapshot keys the same logical field differently. Either zero `prop_offset` for
