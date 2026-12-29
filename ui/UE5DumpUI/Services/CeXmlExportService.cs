@@ -3664,10 +3664,14 @@ public static class CeXmlExportService
                     var ceField = MapInnerTypeToCeField(sf.TypeName, sf.Size);
                     if (ceField != null)
                     {
-                        EmitLeaf(sb, fieldIndent,
-                            DecorateDesc(sf.Name, sf.Offset,
-                                !string.IsNullOrEmpty(sf.PtrClassName) ? sf.PtrClassName : null),
-                            ceField, $"+{sf.Offset:X}", null);
+                        var leafDesc = DecorateDesc(sf.Name, sf.Offset,
+                            !string.IsNullOrEmpty(sf.PtrClassName) ? sf.PtrClassName : null);
+                        var names = TryGetEnumDropDown(new LiveFieldValue
+                        {
+                            TypeName = sf.TypeName, Size = sf.Size, EnumAddr = sf.EnumAddr, EnumEntries = sf.EnumEntries,
+                        }, leafDesc);
+                        EmitLeaf(sb, fieldIndent, names.desc ?? leafDesc, ceField, $"+{sf.Offset:X}", null,
+                            dropDownContent: names.content, dropDownListLink: names.link);
                     }
                     else
                     {
@@ -4611,7 +4615,8 @@ public static class CeXmlExportService
 
     private static bool HoldsEnum(LiveFieldValue f)
         => f.TypeName == "EnumProperty" || !string.IsNullOrEmpty(f.EnumAddr)
-           || f.ArrayInnerType == "EnumProperty" || !string.IsNullOrEmpty(f.ArrayEnumAddr);
+           || f.ArrayInnerType == "EnumProperty" || !string.IsNullOrEmpty(f.ArrayEnumAddr)
+           || f.ArrayElements?.Any(e => e.StructFields?.Any(s => !string.IsNullOrEmpty(s.EnumAddr)) == true) == true;
 
     /// <summary>One XML comment line per non-empty note, or "" for none. A comment cannot hold "--".</summary>
     internal static string XmlCommentLines(IReadOnlyList<string>? notes)

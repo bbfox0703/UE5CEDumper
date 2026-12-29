@@ -1877,6 +1877,7 @@ static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
                             sfj["pc"] = sf.ptrClassName;
                             sfj["pca"] = Renge::AddrToStr(sf.ptrClassAddr);
                         }
+                        if (sf.enumAddr != 0) sfj["ea"] = Renge::AddrToStr(sf.enumAddr);
                         sfs.push_back(sfj);
                     }
                     ej["sf"] = sfs;
@@ -1884,6 +1885,17 @@ static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
                 elems.push_back(ej);
             }
             fj["elements"] = elems;
+        }
+        // The names of the enums those members hold, once for the whole array: a member's "ea" says which is its own.
+        if (!fv.memberEnums.empty()) {
+            json tables = json::array();
+            for (const auto& table : fv.memberEnums) {
+                json entries = json::array();
+                for (const auto& ee : table.entries)
+                    entries.push_back({{"v", ee.value}, {"n", ee.name}});
+                tables.push_back({{"addr", Renge::AddrToStr(table.addr)}, {"entries", entries}});
+            }
+            fj["member_enums"] = tables;
         }
 
         // CE DropDownList: full enum entries for this array field. [CEXPORT-ENUMNAMES-NOTE] The UEnum's address goes

@@ -5126,6 +5126,13 @@ ReadArrayResult ReadStructArrayElements(
         return result;
     }
 
+    for (const auto& cf : cachedFields) {
+        if (!cf.enumAddr || std::any_of(result.memberEnums.begin(), result.memberEnums.end(),
+                                        [&](const auto& t) { return t.addr == cf.enumAddr; })) continue;
+        if (auto names = GetEnumEntries(cf.enumAddr); !names.empty())
+            result.memberEnums.push_back({ cf.enumAddr, std::move(names) });
+    }
+
     // The whole element: a member past the buffer would go missing from the row with nothing said.
     const int32_t readSize = elemSize;
 
@@ -5167,6 +5174,7 @@ ReadArrayResult ReadStructArrayElements(
             sf.typeName = cf.typeName;
             sf.offset   = cf.offset;
             sf.size     = cf.size;
+            sf.enumAddr = cf.enumAddr;
 
             // Interpret based on type
             if (cf.typeName == "BoolProperty") {
@@ -7108,6 +7116,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                         fv.arrayInnerStructAddr, fv.arrayElemSize, 0, arrayLimit);
                     if (structResult.ok && !structResult.elements.empty()) {
                         fv.arrayElements = std::move(structResult.elements);
+                        fv.memberEnums = std::move(structResult.memberEnums);
                         Sein::Debug("WALK:ArrayP", "Struct elements: %d read for '%s'",
                             static_cast<int>(fv.arrayElements.size()), fi.Name.c_str());
                     }
@@ -7334,6 +7343,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                         fv.arrayInnerStructAddr, fv.arrayElemSize, 0, arrayLimit);
                     if (structResult.ok && !structResult.elements.empty()) {
                         fv.arrayElements = std::move(structResult.elements);
+                        fv.memberEnums = std::move(structResult.memberEnums);
                     }
                 }
                 // Soft object arrays (UProperty mode)

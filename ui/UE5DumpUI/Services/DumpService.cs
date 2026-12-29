@@ -1707,7 +1707,7 @@ public sealed class DumpService : IDumpService
             // An older DLL omits it and assumes 0x10, so 0x10 is the only fallback
             // that cannot make an older pairing worse.
             SoftArrayPathOffset = fo["soft_path_offset"]?.GetValue<int>() ?? 0x10,
-            ArrayElements = ParseArrayElements(fo["elements"]),
+            ArrayElements = ParseArrayElements(fo["elements"], ParseMemberEnums(fo["member_enums"])),
             ArrayEnumAddr = fo["enum_addr"]?.GetValue<string>() ?? "",
             ArrayEnumEntries = ParseEnumEntries(fo["enum_entries"]),
             MapCount = fo["map_count"]?.GetValue<int>() ?? -1,
@@ -1742,7 +1742,19 @@ public sealed class DumpService : IDumpService
         };
     }
 
-    private static List<ArrayElementValue>? ParseArrayElements(JsonNode? node)
+    /// <summary>The names of the enums an array of structs' members hold, by UEnum address.</summary>
+    private static Dictionary<string, List<EnumEntryValue>>? ParseMemberEnums(JsonNode? node)
+    {
+        if (node is not JsonArray arr) return null;
+        var result = new Dictionary<string, List<EnumEntryValue>>();
+        foreach (var item in arr)
+            if (item is JsonObject o && o["addr"]?.GetValue<string>() is { } addr && ParseEnumEntries(o["entries"]) is { } names)
+                result[addr] = names;
+        return result;
+    }
+
+    private static List<ArrayElementValue>? ParseArrayElements(JsonNode? node,
+        Dictionary<string, List<EnumEntryValue>>? memberEnums = null)
     {
         if (node is not JsonArray arr || arr.Count == 0) return null;
 
@@ -1762,13 +1774,14 @@ public sealed class DumpService : IDumpService
                 PtrName = eo["pn"]?.GetValue<string>() ?? "",
                 PtrClassName = eo["pc"]?.GetValue<string>() ?? "",
                 // Struct sub-fields
-                StructFields = ParseStructSubFields(eo["sf"]),
+                StructFields = ParseStructSubFields(eo["sf"], memberEnums),
             });
         }
         return result;
     }
 
-    private static List<StructSubFieldValue>? ParseStructSubFields(JsonNode? node)
+    private static List<StructSubFieldValue>? ParseStructSubFields(JsonNode? node,
+        Dictionary<string, List<EnumEntryValue>>? memberEnums)
     {
         if (node is not JsonArray arr || arr.Count == 0) return null;
 
@@ -1776,6 +1789,7 @@ public sealed class DumpService : IDumpService
         foreach (var item in arr)
         {
             if (item is not JsonObject sfObj) continue;
+            var enumAddr = sfObj["ea"]?.GetValue<string>() ?? "";
             result.Add(new StructSubFieldValue
             {
                 Name = sfObj["n"]?.GetValue<string>() ?? "",
@@ -1788,6 +1802,8 @@ public sealed class DumpService : IDumpService
                 PtrName = sfObj["pn"]?.GetValue<string>() ?? "",
                 PtrClassName = sfObj["pc"]?.GetValue<string>() ?? "",
                 PtrClassAddr = sfObj["pca"]?.GetValue<string>() ?? "",
+                EnumAddr = enumAddr,
+                EnumEntries = memberEnums?.GetValueOrDefault(enumAddr),
             });
         }
         return result;

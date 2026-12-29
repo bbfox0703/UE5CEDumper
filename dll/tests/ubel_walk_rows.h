@@ -468,13 +468,14 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     el[2] value='???')~~" },
     { "array.struct.kit",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000001 00000003' count=1 inner='StructProperty' innerStruct='Kit' elemSize=632 innerProp=<prop It> innerStructAt=<Kit> data=<#1>
+    memberEnum at=<EColor> EColor::Red=0 EColor::Green=1 EColor::MAX=255
     el[0] value='{Count=3, Weight=2.5000000000, bOn=true, bRaw=true, Tint=EColor::Green, Shade=EColor::MAX, Plain=6, Place={Vector}, Lost={Struct}, Weak=Hero, Stale=null (stale), Dying=Dying [garbage], NoName=None, Owner=Hero, Nobody=null, Kind=BP_Hero_C, NoName2=None, Iface=Hero, Soft=/Game/Map.Map, SoftNull=(none), Asset=/Game/Map.Map, AssetNull=(none), Lazy={00000001-00000002-00000003-00000004}, Title=Title, TitleNull=(empty), Note=Note, NoteNull=(empty), Note8=Note8, NoteA=NoteA, List=(Array), Table=(Map), Bag=(Set), Tag=Tag_2, Call=0700000046000000, Odd=AA00BB, Nothing=, WrongSize=Hero, WrongWeak=Hero, WrongInt=42}' hex='0300000000002040020101FF06000000'
       .Count:IntProperty@0/4 value='3'
       .Weight:FloatProperty@4/4 value='2.5000000000'
       .bOn:BoolProperty@8/1 value='true'
       .bRaw:BoolProperty@9/1 value='true'
-      .Tint:EnumProperty@10/1 value='EColor::Green'
-      .Shade:ByteProperty@11/1 value='EColor::MAX'
+      .Tint:EnumProperty@10/1 value='EColor::Green' enumAt=<EColor>
+      .Shade:ByteProperty@11/1 value='EColor::MAX' enumAt=<EColor>
       .Plain:ByteProperty@12/1 value='6'
       .Place:StructProperty@16/12 value='{Vector}'
       .Lost:StructProperty@28/4 value='{Struct}'
@@ -510,13 +511,14 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       .WrongInt:IntProperty@624/4 value='42')~~" },
     { "array.struct.kit [U]",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000001 00000003' count=1 inner='StructProperty' innerStruct='Kit' elemSize=632 innerProp=<prop It> innerStructAt=<Kit> data=<#1>
+    memberEnum at=<EColor> EColor::Red=0 EColor::Green=1 EColor::MAX=255
     el[0] value='{Count=3, Weight=2.5000000000, bOn=true, bRaw=true, Tint=EColor::Green, Shade=EColor::MAX, Plain=6, Place={Vector}, Lost={Struct}, Weak=Hero, Stale=null (stale), Dying=Dying [garbage], NoName=None, Owner=Hero, Nobody=null, Kind=BP_Hero_C, NoName2=None, Iface=Hero, Soft=/Game/Map.Map, SoftNull=(none), Asset=/Game/Map.Map, AssetNull=(none), Lazy={00000001-00000002-00000003-00000004}, Title=Title, TitleNull=(empty), Note=Note, NoteNull=(empty), Note8=Note8, NoteA=NoteA, List=(Array), Table=(Map), Bag=(Set), Tag=Tag_2, Call=0700000046000000, Odd=AA00BB, Nothing=, WrongSize=Hero, WrongWeak=Hero, WrongInt=42}' hex='0300000000002040020101FF06000000'
       .Count:IntProperty@0/4 value='3'
       .Weight:FloatProperty@4/4 value='2.5000000000'
       .bOn:BoolProperty@8/1 value='true'
       .bRaw:BoolProperty@9/1 value='true'
-      .Tint:EnumProperty@10/1 value='EColor::Green'
-      .Shade:ByteProperty@11/1 value='EColor::MAX'
+      .Tint:EnumProperty@10/1 value='EColor::Green' enumAt=<EColor>
+      .Shade:ByteProperty@11/1 value='EColor::MAX' enumAt=<EColor>
       .Plain:ByteProperty@12/1 value='6'
       .Place:StructProperty@16/12 value='{Vector}'
       .Lost:StructProperty@28/4 value='{Struct}'
@@ -572,11 +574,12 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       .Last:IntProperty@2040/4 value='6')~~" },
     { "array.struct.wide-enum",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000002 00000004' count=2 inner='StructProperty' innerStruct='Wide' elemSize=8 innerProp=<prop It> innerStructAt=<Wide> data=<#1>
+    memberEnum at=<EHigh> EHigh::Max=65535
     el[0] value='{Kind=EHigh::Max, Num=0}' hex='FFFF000000000000'
-      .Kind:EnumProperty@0/2 value='EHigh::Max'
+      .Kind:EnumProperty@0/2 value='EHigh::Max' enumAt=<EHigh>
       .Num:IntProperty@4/4 value='0'
     el[1] value='{Kind=32769, Num=0}' hex='0180000000000000'
-      .Kind:EnumProperty@0/2 value='32769'
+      .Kind:EnumProperty@0/2 value='32769' enumAt=<EHigh>
       .Num:IntProperty@4/4 value='0')~~" },
     { "array.weak",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000005 00000007' count=5 inner='WeakObjectProperty' elemSize=8 innerProp=<prop It> data=<#1>

@@ -1961,7 +1961,8 @@ both shapes and present only under the stated condition:
 | `elements[].rv` | int | Raw integer (enum value or FName index), present when non-zero or when `en` is present. |
 | `elements[].pa` / `elements[].pc` | hex string / string | Pointer element, non-null: target address and class name. |
 | `elements[].pn` | string | Full only, pointer element: target name. |
-| `elements[].sf[]` | array | Struct element: its members, each `n` (name), `t` (type), `o` (offset in the element), `s` (size), `v` (value text; full only), and for a non-null object member `pa`, `pn`, `pc`, `pca` (target address, name, class, class address). |
+| `elements[].sf[]` | array | Struct element: its members, each `n` (name), `t` (type), `o` (offset in the element), `s` (size), `v` (value text; full only), and for a non-null object member `pa`, `pn`, `pc`, `pca` (target address, name, class, class address); an enum member has `ea` (its UEnum address). |
+| `member_enums[]` | array | Array of structs with enum members whose names could be read: each enum once, `addr` (an `ea`) and `entries[]` (`{v: int, n: string}`). |
 | `enum_addr` | hex string | Enum-typed field or array of enums: the UEnum address. |
 | `enum_entries[]` | array | With `enum_addr`, when the entries could be read: each `{v: int, n: string}`. |
 | `enum_name` / `enum_value` | string / int | Full only, enum-typed field: the current entry name and raw value. |

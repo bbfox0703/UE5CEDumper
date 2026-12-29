@@ -2002,7 +2002,7 @@ public class DumpServiceTests
                 {
                     ["name"] = "Items", ["type"] = "ArrayProperty", ["offset"] = 0xA0, ["size"] = 16,
                     ["count"] = 2, ["array_inner_type"] = "StructProperty", ["array_elem_size"] = 8,
-                    ["member_enums"] = new JsonArray { new JsonObject { ["addr"] = "0xE000", ["entries"] = new JsonArray { new JsonObject { ["v"] = 1, ["n"] = "Busy" } } } },
+                    ["member_enums"] = new JsonArray { new JsonObject { ["addr"] = "0xE000", ["entries"] = new JsonArray { new JsonObject { ["v"] = 1L, ["n"] = "Busy" } } } },
                     ["elements"] = new JsonArray
                     {
                         new JsonObject { ["i"] = 0, ["sf"] = new JsonArray { Member("State", "0xE000"), Member("Kind", "0xE100"), Member("Plain", null) } },
