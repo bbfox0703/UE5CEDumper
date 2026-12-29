@@ -329,6 +329,8 @@ public class SdkHeaderDeclaratorTests
                 new FieldInfoModel { Name = "bFlagA", TypeName = "BoolProperty", Offset = 0x109, Size = 1, BoolFieldMask = 0x01 },
                 new FieldInfoModel { Name = "bFlagB", TypeName = "BoolProperty", Offset = 0x109, Size = 1, BoolFieldMask = 0x04 },
                 new FieldInfoModel { Name = "bPlainBool", TypeName = "BoolProperty", Offset = 0x10A, Size = 1, BoolFieldMask = 0xFF },
+                new FieldInfoModel { Name = "Stats", TypeName = "FloatProperty", Offset = 0x10C, Size = 4, ArrayDim = 3 },
+                new FieldInfoModel { Name = "Raw", TypeName = "OptionalProperty", Offset = 0x118, Size = 8, ArrayDim = 2 },
                 // tail gap to 0x140 → tail padding
             },
         };

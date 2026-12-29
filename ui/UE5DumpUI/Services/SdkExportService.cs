@@ -499,7 +499,8 @@ public static class SdkExportService
         EmitStructBody(
             sb,
             classInfo.Fields.Select(f => new SdkField(
-                f.Name, f.Offset, f.Size, f.TypeName, f.BoolFieldMask, MapCppDecl(f, names, fullPath))).ToList(),
+                f.Name, f.Offset, f.Size * Math.Max(1, f.ArrayDim), f.TypeName, f.BoolFieldMask,
+                MapCppDecl(f, names, fullPath), Count: f.ArrayDim)).ToList(),
             superName, classInfo.SuperPropertiesSize, classInfo.PropertiesSize, classInfo.OwnPropertiesStart);
     }
 
@@ -520,11 +521,13 @@ public static class SdkExportService
 
     /// <summary>
     /// One field, normalised so the schema and live emitters share the layout logic instead of
-    /// keeping two copies of it.
+    /// keeping two copies of it. <paramref name="Size"/> covers all <paramref name="Count"/> values of a C array
+    /// property (<c>Type Name[N]</c>; 1 for any other).
     /// </summary>
     private readonly record struct SdkField(
         string Name, int Offset, int Size, string TypeName, int BoolMask, CppDecl Decl,
-        string? UeName = null);   // set only when Name had to differ from the UE name
+        string? UeName = null,   // set only when Name had to differ from the UE name
+        int Count = 1);
 
     /// <summary>
     /// Emit the member list, padding and closing brace for one struct.
@@ -608,7 +611,9 @@ public static class SdkExportService
                 foreach (var f in group)
                 {
                     // `type name[extent];` — the extent MUST follow the identifier. See CppDecl.
+                    // A C array's count comes before the extent of one value: `uint8_t Name[3][0x8];`.
                     sb.Append("    ").Append(f.Decl.Type).Append(' ').Append(f.Name)
+                      .Append(f.Count > 1 ? $"[0x{f.Count:X}]" : "")
                       .Append(f.Decl.ArraySuffix).Append(';')
                       .Append(BuildFieldComment(f.Offset, f.Size, f.TypeName, f.BoolMask, f.UeName))
                       .AppendLine();
@@ -688,8 +693,9 @@ public static class SdkExportService
             // their "?0x..." names do not compile. Their bytes stay covered, as padding.
             // [LW-SUBSYSTEM-COLLECTION] A synthetic row is no declared member either, and its name does not compile.
             fields.Where(f => !f.IsGuessed && !f.IsSynthetic).Select(f => new SdkField(
-                f.Name, f.Offset, f.Size, f.TypeName, (f.FixedElements?.FirstOrDefault() ?? f).BoolFieldMask,
-                MapCppDecl(f, names, fullPath))).ToList(),
+                f.Name, f.Offset, f.Size * Math.Max(1, f.FixedCount), f.TypeName,
+                (f.FixedElements?.FirstOrDefault() ?? f).BoolFieldMask,
+                MapCppDecl(f, names, fullPath), Count: f.FixedCount)).ToList(),
             superName, superPropsSize, propsSize, ownPropsStart);
     }
 
