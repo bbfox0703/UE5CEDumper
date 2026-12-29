@@ -1314,6 +1314,19 @@ static void Owners() {
     }
     Serve();
     {
+        // The server stops with the client still there. The shutdown cuts scans short, and this read is no scan.
+        std::atomic<bool> read{false}, asked{false};
+        Client ai(8003);
+        ai.Ask("set_debug_camera", { { "enable", true }, { "background", true } });
+        g_onCameraRead = [&] { read = true; if (Tot::Requested()) asked = true; };
+        Forget();
+        g_server->Stop(true);
+        check("LANE.07 a stop reads and turns off the camera of a background client too", Called("camera 0") == 1 && read && !asked
+              && Tot::ShutdownRequested(), Joined());
+        g_onCameraRead = nullptr;
+    }
+    Serve();
+    {
         g_pidUnreadable = true;
         Client a, b;
         g_pidUnreadable = false;

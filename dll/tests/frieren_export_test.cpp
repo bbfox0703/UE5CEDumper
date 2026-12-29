@@ -1096,6 +1096,10 @@ int main() {
         UE5_Shutdown();
         g_onServerStop = nullptr;
         check("STOP.05 a release that hooked again leaves no hook behind", Called("install 7700") == 1 && !g_hookActive, Joined());
+        s_hookAttempts = 5;
+        s_lastHookAttemptMs = GetTickCount64();
+        UE5_Shutdown();
+        check("STOP.06 the next start tries the hook at once, with every attempt", s_hookAttempts == 0 && s_lastHookAttemptMs == 0);
     }
 
     {   blk("CUTSTART - a start that did not finish");
