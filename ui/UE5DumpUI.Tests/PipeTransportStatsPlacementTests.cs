@@ -71,7 +71,7 @@ public class PipeTransportStatsPlacementTests
         using var client = new PipeClient(new NoopLog(), "T");
         var before = PipeTransportStats.Snapshot();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<PipeNotConnectedException>(
             () => client.SendAsync(new JsonObject { ["cmd"] = "ping" },
                                    TestContext.Current.CancellationToken));
 
