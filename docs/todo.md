@@ -4148,6 +4148,9 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
+- ✅ `[ADJSYM-SHARED-2026-12-29]` (LOW, found and done 2026-12-29, red then green; in build 3843): pushing a pointer's adjusted symbol to Cheat
+  Engine twice made two records of one name, and unticking either removed the symbol the other still used. The name is counted now, as the
+  other pointer scripts count theirs.
 - ✅ `[HELD-NO-PAWN-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): Move Speed, Gravity, Super Jump, Gravity Direction and both
   time cards said "Unavailable" for a hold that was on while no pawn or level existed (menu, loading). The DLL applies it to the next
   one, and the hotkey sent another ON where the user wanted OFF. They now read "ON (pending)".

@@ -41,8 +41,8 @@ public static class AdjustedSymbolScriptGenerator
         Line(sb, $"  error(string.format('[UE5CEDumper] {sym}: could not read the instruction at %X', hit), 0)");
         Line(sb, "end");
         Line(sb, $"local addr = hit + {aobLen.ToString(CultureInfo.InvariantCulture)} + disp + ({adj})");
-        Line(sb, $"unregisterSymbol('{sym}')");
-        Line(sb, CeLuaHygiene.RegisterSessionSymbol($"'{sym}'", "addr"));
+        // Counted [ADJSYM-SHARED-2026-12-29]: each push makes a record of the same name.
+        CeLuaHygiene.AppendSlotSymbolRegister(sb, sym, "addr");
         Line(sb, $"dbg(string.format('[UE5CEDumper] {sym} = %X', addr))");
         CeLuaHygiene.AppendCloseOnSuccess(sb);
         Line(sb, "{$asm}");
@@ -50,7 +50,7 @@ public static class AdjustedSymbolScriptGenerator
         Line(sb, "{$lua}");
         Line(sb, "if syntaxcheck then return end");
         CeLuaHygiene.AppendDebugPreamble(sb);
-        Line(sb, $"unregisterSymbol('{sym}')");
+        CeLuaHygiene.AppendSlotSymbolRelease(sb, sym, "UE5CEDumper");
         CeLuaHygiene.AppendCloseOnSuccess(sb);
         Line(sb, "{$asm}");
         return sb.ToString();
