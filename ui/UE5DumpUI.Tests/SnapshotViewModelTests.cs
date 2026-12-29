@@ -618,6 +618,23 @@ public class SnapshotViewModelTests : IDisposable
         Assert.True(saved.ObjectCount > 0, "partial snapshot should hold the captured objects");
     }
 
+    // [SNAPCAP-WHOLE-DB-2026-12-29] The cap is one capture's: what the database already holds is not the capture's size, or every
+    // capture into a database past the cap keeps its first chunk alone.
+    [Fact]
+    public async Task Capture_MaxDatasetCap_DoesNotCountWhatTheDatabaseHeldBefore()
+    {
+        var dump = new ManyChunkStub();
+        var store = new CapDecoratorStore(_store, fakeBytes: 10L * 1024 * 1024, heldBefore: 600L * 1024 * 1024);
+        var vm = new SnapshotViewModel(dump, store, new MockLoggingService()) { SelectedMaxDataset = "512 MB", Label = "second" };
+        vm.SetEngineState(new EngineState { PeHash = "PEHASH", UEVersion = 504, ModuleBase = "7FF600000000", ProcessCreationTime = "01D9ABCDEF012345" });
+
+        await vm.CaptureCommand.ExecuteAsync(null);
+
+        var saved = Assert.Single(await _store.ListSnapshotsAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("", saved.PartialReason);
+        Assert.DoesNotContain("cap", vm.StatusText.Replace("Captured", ""), StringComparison.OrdinalIgnoreCase);
+    }
+
     // ---- [W1-PARTIAL-MARK] a kept partial carries a PERSISTED marker, not only a status line ----
 
     [Fact]
@@ -782,16 +799,16 @@ public class SnapshotViewModelTests : IDisposable
     }
 
     // Wraps a real ISnapshotStore but hands out capture sessions whose CurrentSizeBytes
-    // is forced to a fixed value, so a test can drive the max-dataset cap deterministically
-    // without writing hundreds of MB. All other calls pass through to the inner store.
+    // is what the database held before, and from the first write on that plus a fixed value, so a test can drive the
+    // max-dataset cap deterministically without writing hundreds of MB. All other calls pass through to the inner store.
     private sealed class CapDecoratorStore : ISnapshotStore
     {
         private readonly ISnapshotStore _inner;
-        private readonly long _fakeBytes;
-        public CapDecoratorStore(ISnapshotStore inner, long fakeBytes) { _inner = inner; _fakeBytes = fakeBytes; }
+        private readonly long _fakeBytes, _heldBefore;
+        public CapDecoratorStore(ISnapshotStore inner, long fakeBytes, long heldBefore = 0) { _inner = inner; _fakeBytes = fakeBytes; _heldBefore = heldBefore; }
 
         public async Task<ICaptureSession> BeginCaptureSessionAsync(CancellationToken ct = default)
-            => new CapSession(await _inner.BeginCaptureSessionAsync(ct), _fakeBytes);
+            => new CapSession(await _inner.BeginCaptureSessionAsync(ct), _fakeBytes, _heldBefore);
 
         public string DatabasePath => _inner.DatabasePath;
         public void SetActiveGame(string? p) => _inner.SetActiveGame(p);
@@ -823,9 +840,10 @@ public class SnapshotViewModelTests : IDisposable
     {
         private readonly ICaptureSession _inner;
         private readonly long _fakeBytes;
-        public CapSession(ICaptureSession inner, long fakeBytes) { _inner = inner; _fakeBytes = fakeBytes; }
-        public long CurrentSizeBytes() => _fakeBytes;   // force the cap to trip on the first poll
-        public int WriteChunk(long s, IReadOnlyList<SnapshotCapturedObject> o, CancellationToken ct = default) => _inner.WriteChunk(s, o, ct);
+        private long _size;
+        public CapSession(ICaptureSession inner, long fakeBytes, long heldBefore) { _inner = inner; _fakeBytes = heldBefore + fakeBytes; _size = heldBefore; }
+        public long CurrentSizeBytes() => _size;
+        public int WriteChunk(long s, IReadOnlyList<SnapshotCapturedObject> o, CancellationToken ct = default) { _size = _fakeBytes; return _inner.WriteChunk(s, o, ct); }
         public Task CompleteSnapshotAsync(long s, int oc, int fc, bool isUsable = true, string partialReason = "", CancellationToken ct = default) => _inner.CompleteSnapshotAsync(s, oc, fc, isUsable, partialReason, ct);
         public ValueTask DisposeAsync() => _inner.DisposeAsync();
     }
