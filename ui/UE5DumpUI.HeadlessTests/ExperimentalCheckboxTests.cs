@@ -56,7 +56,7 @@ internal sealed class SwitchGate(bool enabled) : IExperimentalGate
 public class ExperimentalCheckboxTests
 {
     /// <summary>App data paths are never read here: nothing in these tests saves.</summary>
-    private sealed class BlankPlatform : IPlatformService
+    internal sealed class BlankPlatform : IPlatformService
     {
         public bool TryAcquireSingleInstance() => true;
         public void ReleaseSingleInstance() { }
@@ -72,13 +72,15 @@ public class ExperimentalCheckboxTests
 
     /// <summary>A pipe whose connection state the test moves, raised on the calling thread as the real one raises it
     /// on its own.</summary>
-    private sealed class StatePipe : IPipeClient
+    internal sealed class StatePipe : IPipeClient
     {
         public bool IsConnected { get; private set; }
         public event Action<bool>? ConnectionStateChanged;
         public event Action<JsonObject>? EventReceived { add { } remove { } }
         public event Action<PipeLogEntry>? Activity { add { } remove { } }
-        public event Action<bool>? GameThreadStalledChanged { add { } remove { } }
+        public event Action<bool>? GameThreadStalledChanged;
+
+        public void RaiseStalled(bool stalled) => GameThreadStalledChanged?.Invoke(stalled);
 
         public void Raise(bool connected)
         {

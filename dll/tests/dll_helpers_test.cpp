@@ -71,6 +71,7 @@ extern "C" {
 #include <memory>   // getenv for DLL_TEST_TRACE
 #include <cstdint>
 #include <cstring>
+#include <future>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -13891,6 +13892,50 @@ static void Test_Radar_SessionsLeftIdle() {
     run(many, [&] { return many.Begin(A, {}, {}, {}, {}, false, 8); }, [&](uint64_t id, auto fn) { return many.WithSession(A, id, fn); });
 }
 
+// [RADAR-REFINE-HOLDS-MU] A refine re-reads the game and can take long: it may hold its own session, never the others.
+static void Test_Radar_ARefineHoldsOnlyItsOwnSession() {
+    using namespace Radar;
+    const uint64_t A = 0xA401, B = 0xA402;
+    auto run = [&](auto& mgr, auto begin, auto view) {
+        const uint64_t mine = begin(A), ended = begin(A);
+        // Runs one refine until told to go on, and `meanwhile` beside it; true when `meanwhile` did not wait for it.
+        auto during = [&](uint64_t id, auto meanwhile, auto after) {
+            std::promise<void> entered, go;
+            std::thread refine([&] {
+                mgr.RefineWith(A, id, [&](auto& s) { entered.set_value(); go.get_future().wait(); after(s); });
+            });
+            entered.get_future().wait();
+            auto other = std::async(std::launch::async, meanwhile);
+            const bool free = other.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+            go.set_value();
+            refine.join();
+            other.wait();
+            return free;
+        };
+        bool all = false;
+        EXPECT("refine: another client's scan, view, refine, end and leaving do not wait for it", during(mine, [&] {
+            const uint64_t b = begin(B);
+            all = view(B, b, [](auto&) {}) && mgr.RefineWith(B, b, [](auto&) {}) && mgr.End(B, b) && mgr.DropOwner(B) == 0;
+        }, [](auto&) {}) && all);
+        bool gone = false;
+        size_t left = 99;
+        EXPECT("refine: its own session can be ended meanwhile", during(ended, [&] { gone = mgr.End(A, ended); },
+               [&](auto& s) { s.instances.resize(3); left = s.instances.size(); }) && gone);
+        EXPECT("refine: ...and stays whole for it until it is done", left == 3 && !view(A, ended, [](auto&) {}));
+        size_t seen = 0;
+        EXPECT("refine: a view of the session being refined waits for the result",
+               !during(mine, [&] { view(A, mine, [&](auto& s) { seen = s.instances.size(); }); },
+                       [](auto& s) { s.instances.resize(5); }) && seen == 5);
+        mgr.DropAll();
+    };
+    auto& one = SessionManager::Instance();
+    run(one, [&](uint64_t o) { return one.Begin(o, DataType::Int32, {}, {}, {}); },
+        [&](uint64_t o, uint64_t id, auto fn) { return one.ViewWith(o, id, fn); });
+    auto& many = GroupSessionManager::Instance();
+    run(many, [&](uint64_t o) { return many.Begin(o, {}, {}, {}, {}, false, 8); },
+        [&](uint64_t o, uint64_t id, auto fn) { return many.WithSession(o, id, fn); });
+}
+
 #define RUN(fn) do { if (g_trace) std::printf("[run] %s\n", #fn); fn(); } while (0)
 
 // [PATH-MODULE-NAME-UTF8] get_ce_pointer_info's ce_base is never cut: snprintf'd into a char[128], a long stem
@@ -14779,6 +14824,7 @@ int main() {
     RUN(Test_Radar_GridColumns);
     RUN(Test_Radar_GroupColumnsAndPicks);
     RUN(Test_Radar_SessionsLeftIdle);
+    RUN(Test_Radar_ARefineHoldsOnlyItsOwnSession);
     RUN(Test_Macht_IsRipRelativeModRM);
     RUN(Test_ValueScan_SparseContainerGeometry);
 

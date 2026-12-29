@@ -952,6 +952,21 @@ static void Connections() {
     all.front()->Close();
     Client late(6000);
     check("FULL.05 a freed place is taken by the next", Ok(late.Ask("get_god_mode")) && Logged("slot freed") == 1);
+    all.clear();
+    late.Close();
+
+    // [PIPE-HOLDERS-PARTIAL-UNSAID] An instance this copy did not make: a second copy of the DLL in the game has it.
+    Fresh();
+    const HANDLE theirs = CreateNamedPipeW(Voll::OwnPipeName().c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 6, 512, 512, 0, nullptr);
+    const HANDLE itsClient = CreateFileW(Voll::OwnPipeName().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    check("FULL.06 set up: a client on another copy's instance", theirs != INVALID_HANDLE_VALUE && itsClient != INVALID_HANDLE_VALUE);
+    g_server->Start();
+    for (int i = 0; i < 5; ++i) all.push_back(std::make_unique<Client>(static_cast<DWORD>(7000 + i)));
+    for (auto& c : all) check("FULL.07 the five left are served", Ok(c->Ask("get_god_mode")));
+    check("FULL.08 the list of holders says one is not on it", waitFor([] { return Logged("pipe instances in use") == 1; }, 2500)
+          && Logged("\"pid\":7004") == 1 && Logged(" more=1") == 1, std::to_string(Logged(" more=")));
+    CloseHandle(itsClient);
+    CloseHandle(theirs);
 }
 
 static void Leaves() {
@@ -3249,7 +3264,7 @@ static void Invokes() {
     r = c.Ask("invoke_function", call);
     check("INV.10 a call the game has not made yet: its string stays, nothing is read back", Ok(r) && Get(r, "/result", 0) == -5 && Str(r, "/error").find("game-thread dispatch timeout") != std::string::npos
           && !Has(r, "message") && !Has(r, "str_results") && kept && std::wstring(kept) == L"Later", Body(r).dump());
-    for (const auto& [rc, text] : std::vector<std::pair<int, const char*>>{ { -1, "invalid args" }, { -2, "vtable read failed" }, { -3, "ProcessEvent offset not found" }, { -4, "exception during call" },
+    for (const auto& [rc, text] : std::vector<std::pair<int, const char*>>{ { -1, "invalid args" }, { -2, "vtable read failed" }, { -3, "rejected" }, { -4, "exception during call" },
                                                                             { -7, "never dispatched" }, { -8, "repeating worker invoke refused" }, { -99, "error code -99" } }) {
         g_invokeRc = rc;
         r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" } });

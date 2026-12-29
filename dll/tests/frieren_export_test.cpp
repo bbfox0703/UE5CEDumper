@@ -257,6 +257,7 @@ int32_t EnqueueInvoke(uintptr_t i, uintptr_t f, uintptr_t p, size_t n, bool drop
 // ── the fakes: the pipe server, the mailbox and the later copy ──────────────────────────────────────────────────
 
 static bool g_serverStarts = true, g_stopLeavesStraggler = false;
+static std::function<void()> g_onServerStop;   // what a connection does while the server stops
 bool Fern::Start() {
     Call("server start");
     if (!g_serverStarts) return false;
@@ -266,6 +267,7 @@ bool Fern::Start() {
 }
 void Fern::Stop(bool) {
     Call("server stop");
+    if (g_onServerStop) g_onServerStop();
     m_running = false;
     m_conns.clear();
     if (g_stopLeavesStraggler) m_conns.push_back(std::make_shared<Connection>());
@@ -1088,6 +1090,12 @@ int main() {
         UE5_Shutdown();
         g_throwIn = "";
         check("STOP.03 one hold that throws does not keep the others", Called("fly ends") == 1 && Called("server stop") == 1, Joined());
+        // [SHUTDOWN-HOOK-REARM] A background client's camera is released as its connection goes: an invoke, which hooks.
+        Forget();
+        g_onServerStop = [] { std::ignore = Stark::InstallHook(0x7700); };
+        UE5_Shutdown();
+        g_onServerStop = nullptr;
+        check("STOP.05 a release that hooked again leaves no hook behind", Called("install 7700") == 1 && !g_hookActive, Joined());
     }
 
     {   blk("CUTSTART - a start that did not finish");
