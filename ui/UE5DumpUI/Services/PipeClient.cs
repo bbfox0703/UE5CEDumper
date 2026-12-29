@@ -150,6 +150,26 @@ public sealed class PipeClient : IPipeClient
     /// nobody asked for it: a request in flight ends as a lost connection, not as a cancel.</summary>
     public Task DisconnectLostAsync() => TearDownAsync(lost: true);
 
+    /// <summary>End every request in flight. The teardown and the read loop it stops both come here, in either order,
+    /// so what a request ends as is decided by why the connection ends, not by who got to it first. Each entry is taken
+    /// out before it is completed: a request registered meanwhile keeps its entry for the reap in SendCoreAsync.
+    /// </summary>
+    private void EndPending()
+    {
+        foreach (var id in _pending.Keys)
+        {
+            _txMeta.TryRemove(id, out _);
+            if (_pending.TryRemove(id, out var tcs)) End(tcs, "Pipe disconnected");
+        }
+    }
+
+    /// <summary>A cancel when somebody took this client down, a lost connection otherwise.</summary>
+    private void End(TaskCompletionSource<JsonObject> tcs, string lostText)
+    {
+        if (_cts.IsCancellationRequested && !_lost) tcs.TrySetCanceled();
+        else tcs.TrySetException(new IOException(lostText));
+    }
+
     private async Task TearDownAsync(bool lost)
     {
         if (!IsConnected) return;
@@ -158,13 +178,7 @@ public sealed class PipeClient : IPipeClient
         _lost = lost;   // before the cancel: a write failing on it reads this
         _cts.Cancel();
 
-        foreach (var kvp in _pending)
-        {
-            if (lost) kvp.Value.TrySetException(new IOException("Pipe disconnected"));
-            else kvp.Value.TrySetCanceled();
-        }
-        _pending.Clear();
-        _txMeta.Clear();
+        EndPending();
 
         if (_readLoopTask != null)
         {
@@ -255,8 +269,11 @@ public sealed class PipeClient : IPipeClient
                 _writeLock.Release();
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
+            // (A write whose pipe is closed under it ends as a cancel that names no token; it is classified like the
+            // others, or a lost connection would read as somebody's cancel.)
             // A write can fail for reasons that callers must be able to tell apart,
             // so each is thrown as its own exception, a cancel carrying the token that
             // caused it -- never one token-less OperationCanceledException for all.
@@ -312,7 +329,7 @@ public sealed class PipeClient : IPipeClient
         {
             _txMeta.TryRemove(id, out _);
             if (_pending.TryRemove(id, out var orphan))
-                orphan.TrySetException(new IOException("Pipe disconnected during send"));
+                End(orphan, "Pipe disconnected during send");
         }
 
         // The transport-time record lives in SendAsync's finally, which wraps this whole
@@ -427,18 +444,11 @@ public sealed class PipeClient : IPipeClient
         finally
         {
             // Fail every in-flight request so awaiting callers don't hang forever
-            // when the pipe dies unexpectedly (game closed / DLL unloaded). On the
-            // deliberate DisconnectAsync path this is a no-op — that method already
-            // drains + clears _pending before awaiting this loop. An IOException
-            // (vs DisconnectAsync's cancellation) signals a genuine connection loss
-            // so callers surface it as an error rather than a silent cancel.
-            if (!_pending.IsEmpty)
-            {
-                foreach (var kvp in _pending)
-                    kvp.Value.TrySetException(new IOException("Pipe disconnected"));
-                _pending.Clear();
-                _txMeta.Clear();
-            }
+            // when the pipe dies unexpectedly (game closed / DLL unloaded): an IOException,
+            // so callers surface it as an error rather than a silent cancel. A deliberate
+            // teardown cancels this loop before it ends the requests itself, so this can
+            // run first; EndPending then makes them the cancel they are.
+            EndPending();
 
             // If we exit the read loop unexpectedly, mark disconnected
             if (IsConnected)
@@ -458,12 +468,14 @@ public sealed class PipeClient : IPipeClient
     /// on exit while connected. Dispose the WRITER first (flush while the pipe
     /// is still open), then the reader, then the pipe — and guard each: a broken pipe at
     /// teardown (game closed / connection dropped) is expected, never fatal.
+    /// A writer with a request still being written refuses to be disposed (InvalidOperationException, which
+    /// ObjectDisposedException is one of): closing the pipe under it ends that write. [PIPE-CLOSE-WRITE-IN-FLIGHT]
     /// </summary>
     private void CloseStreams()
     {
-        try { _writer?.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-        try { _reader?.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-        try { _pipe?.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        try { _writer?.Dispose(); } catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
+        try { _reader?.Dispose(); } catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
+        try { _pipe?.Dispose(); } catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
         _reader = null;
         _writer = null;
         _pipe = null;
@@ -473,13 +485,7 @@ public sealed class PipeClient : IPipeClient
     {
         _cts.Cancel();
 
-        // Cancel all pending requests so callers don't hang
-        foreach (var kvp in _pending)
-        {
-            kvp.Value.TrySetCanceled();
-        }
-        _pending.Clear();
-        _txMeta.Clear();
+        EndPending();   // so callers don't hang
 
         CloseStreams();
         _cts.Dispose();

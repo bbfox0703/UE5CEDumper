@@ -49,7 +49,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `` `FREEZE_KEY` is shared by two freeze records `` | LOW | Two freeze records on one field share a key, so enabling the second silently stops the first. | nothing | todo |
 | `` TimeDilation's `[DISABLE]` uses SilentReturn `` | LOW | Unticking a time dilation record while the mailbox is busy leaves the cheat running and says nothing. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | LOW | A file larger than the Recycle Bin is deleted for good without a warning. | nothing | todo |
-| `[PIPE-DISCONNECT-LATE-SEND]` | LOW | A request sent in the instant the user disconnects can wait for good, or end as an error instead of a cancel. | nothing | todo |
 | `[STALL-BANNER-AFTER-DISCONNECT]` | LOW | A stall first reported while the user disconnects leaves the paused-game banner on after the next connect. | nothing | todo |
 | `WideGrade` | LOW | A 4-byte enum is captured and scanned as its low byte only, so 24000 reads as 192. | nothing | todo |
 | `[CABI-EXECCODEEX-RC-COMMENT]` | LOW | Four comments in Frieren.h still say executeCodeEx cannot read a return value, which was measured false. | nothing | todo |
