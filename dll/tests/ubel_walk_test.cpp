@@ -197,6 +197,8 @@ static void Scalars() {
     Row("enum.2.negative", FU, [&] { const uintptr_t e = high(); return One("EnumProperty", 2, [](uintptr_t at) { Put(at, int16_t(-2)); }, Prop("Int16Property", "Under", 0, 2), e); });
     Row("enum.4.max", FU, [&] { const uintptr_t e = high(); return One("EnumProperty", 4, [](uintptr_t at) { Put(at, uint32_t(4294967295)); }, Prop("UInt32Property", "Under", 0, 4), e); });
     Row("enum.4.unknown", FU, [&] { const uintptr_t e = high(); return One("EnumProperty", 4, [](uintptr_t at) { Put(at, int32_t(-7)); }, Prop("IntProperty", "Under", 0, 4), e); });
+    Row("enum.2.unknown.unsigned", FU, [&] { const uintptr_t e = high(); return One("EnumProperty", 2, [](uintptr_t at) { Put(at, uint16_t(0x8001)); }, Prop("UInt16Property", "Under", 0, 2), e); });
+    Row("enum.4.unknown.unsigned", FU, [&] { const uintptr_t e = high(); return One("EnumProperty", 4, [](uintptr_t at) { Put(at, uint32_t(0x80000001)); }, Prop("UInt32Property", "Under", 0, 4), e); });
     Row("enum.8", FU, [] { const uintptr_t e = Color(); return One("EnumProperty", 8, [](uintptr_t at) { Put(at, int64_t(1)); }, Prop("Int64Property", "Under", 0, 8), e); });
     Row("enum.no-size", FU, [] { const uintptr_t e = Color(); return One("EnumProperty", 0, [](uintptr_t at) { Put(at, uint8_t(1)); }, 0, e); });
     Row("enum.huge-size", FU, [] { const uintptr_t e = Color(); return One("EnumProperty", 70000, [](uintptr_t at) { Put(at, uint8_t(1)); }, 0, e); });
@@ -336,7 +338,7 @@ static void Arrays() {
         Row(std::string("array.wrong-size.") + s.type, FU, [&] { return Arr(s.type, 524808, 2, [&](uintptr_t d) { B(d)[0] = 1; B(d)[s.size] = 2; }, 0, 0, 8); });
     }
     Row("array.name", FU, [] { return Arr("NameProperty", 8, 2, [](uintptr_t d) { Name(d, "Sword"); Name(d + 8, "Shield", 2); }); });
-    Row("array.enum.wide", FU, [] { const uintptr_t e = Enum("EHigh", { { "EHigh::Max", 65535 } }); return Arr("EnumProperty", 2, 2, [](uintptr_t d) { Put(d, uint16_t(65535)); Put(d + 2, int16_t(-2)); }, Prop("UInt16Property", "Under", 0, 2), e); });
+    Row("array.enum.wide", FU, [] { const uintptr_t e = Enum("EHigh", { { "EHigh::Max", 65535 } }); return Arr("EnumProperty", 2, 2, [](uintptr_t d) { Put(d, uint16_t(65535)); Put(d + 2, uint16_t(0x8001)); }, Prop("UInt16Property", "Under", 0, 2), e); });
     Row("array.enum", FU, [] { const uintptr_t e = Color(); return Arr("EnumProperty", 1, 3, [](uintptr_t d) { B(d)[0] = 1; B(d)[1] = 255; B(d)[2] = 9; }, Prop("ByteProperty", "Under", 0, 1), e); });
     Row("array.byte-enum", FU, [] { const uintptr_t e = Color(); return Arr("ByteProperty", 1, 2, [](uintptr_t d) { B(d)[0] = 0; B(d)[1] = 1; }, e); });
 
@@ -1075,6 +1077,10 @@ static void Previews() {
         shown(("enum." + std::to_string(size)).c_str(), "EnumProperty", size, [](uintptr_t at) { Put(at, 1ull); }, [](M& m) { m.enumAddr = Color(); });
     shown("enum.negative", "EnumProperty", 4, [](uintptr_t at) { Put(at, -5); });
     shown("enum.max", "EnumProperty", 2, [](uintptr_t at) { Put(at, uint16_t(65535)); }, [](M& m) { m.enumAddr = Enum("EHigh", { { "EHigh::Max", 65535 } }); });
+    shown("enum.unknown.unsigned", "EnumProperty", 2, [](uintptr_t at) { Put(at, uint16_t(0x8001)); }, [](M& m) {
+        m.enumAddr = Enum("EHigh", { { "EHigh::Max", 65535 } });
+        m.fieldAddr = Prop("EnumProperty", "It", 0, 2, Prop("UInt16Property", "Under", 0, 2), m.enumAddr);
+    });
     shown("enum.unknown", "EnumProperty", 1, [](uintptr_t at) { Put(at, uint8_t(9)); }, [](M& m) { m.enumAddr = Color(); });
     for (const char* t : { "WeakObjectProperty", "LazyObjectProperty" }) {
         const std::string n = t;
@@ -1264,7 +1270,7 @@ static void Tables() {
     });
     Row("table.wide-enum", FU, [] {
         const uintptr_t s = Struct("Wide", 8, 4, { Prop("EnumProperty", "Kind", 0, 2, Prop("UInt16Property", "Under", 0, 2), Enum("EHigh", { { "EHigh::Max", 65535 } })), Prop("IntProperty", "Num", 4, 4) });
-        TableKit k; k.rows = { { "One", [](uintptr_t at) { Put(at, uint16_t(65535)); } } };
+        TableKit k; k.rows = { { "One", [](uintptr_t at) { Put(at, uint16_t(65535)); } }, { "Two", [](uintptr_t at) { Put(at, uint16_t(0x8001)); } } };
         return Table(s, k);
     });
     // Text whose memory has gone is not the empty one: in a row, and in the structs of an array.
@@ -1277,7 +1283,7 @@ static void Tables() {
     Row("array.struct.freed", FU, [&] { return Arr("StructProperty", 0x48, 1, [&](uintptr_t d) { gone(d); gone(d + 0x10); gone(d + 0x20); }, texts()); });
     Row("array.struct.wide-enum", FU, [] {
         const uintptr_t s = Struct("Wide", 8, 4, { Prop("EnumProperty", "Kind", 0, 2, Prop("UInt16Property", "Under", 0, 2), Enum("EHigh", { { "EHigh::Max", 65535 } })), Prop("IntProperty", "Num", 4, 4) });
-        return Arr("StructProperty", 8, 1, [](uintptr_t d) { Put(d, uint16_t(65535)); }, s);
+        return Arr("StructProperty", 8, 2, [](uintptr_t d) { Put(d, uint16_t(65535)); Put(d + 8, uint16_t(0x8001)); }, s);
     });
     // A row larger than a page is read whole, and one whose size makes no sense not at all.
     Row("table.row.5000", FU, [] {
@@ -1649,7 +1655,7 @@ static std::string Kept(const std::vector<ParamField>& list, const std::string& 
         Line l;
         l.s = pad + kKinds[static_cast<int>(p.kind)] + " " + p.name + ":" + p.typeName + "@" + std::to_string(p.offset) + "/" + std::to_string(p.size);
         l.Int("dim", p.arrayDim, 1); l.Int("flags", static_cast<int64_t>(p.flags)); l.Int("mask", p.boolMask); l.Yes("native", p.boolNative); l.Str("struct", p.structType); l.Str("class", p.objClass);
-        l.Ptr("interface", p.interfaceClass); l.Str("enum", p.enumName); l.Int("optional", p.optLayout); l.Str("optInner", p.optInnerType); l.Int("optSize", p.optInnerSize);
+        l.Ptr("interface", p.interfaceClass); l.Str("enum", p.enumName); l.Yes("unsigned", p.enumUnsigned); l.Int("optional", p.optLayout); l.Str("optInner", p.optInnerType); l.Int("optSize", p.optInnerSize);
         for (const auto& [value, name] : p.enumEntries) l.s += " " + name + "=" + std::to_string(value);
         s += l.s + Kept(p.sub, pad + "  ");
     }
@@ -1773,6 +1779,7 @@ static void Calls() {
             in("ByteProperty", "Tint", 13, 1, kParm, Color()), in("ByteProperty", "Plain", 14, 1, kParm), in("InterfaceProperty", "Face", 16, 16, kParm, g_heroClass),
             in("ObjectProperty", "Who", 32, 8, kParm, g_heroClass), in("ObjectProperty", "NotAClass", 40, 8, kParm, g_hero), in("StructProperty", "NotAStruct", 48, 8, kParm, g_heroClass) }));
     });
+    Row("call.kept.enum-unsigned", FU, [&] { return Layed(Func("Take", g_heroClass, { 1, 1, 2, 0xFFFF }, { in("EnumProperty", "Flags", 0, 2, kParm, Prop("UInt16Property", "Under", 0, 2), Color()) })); });
     Row("call.kept.optional", F, [&] { return Layed(Func("Take", g_heroClass, { 1, 1, 8, 0xFFFF }, { in("OptionalProperty", "Maybe", 0, 8, kParm, Prop("IntProperty", "Maybe", 0, 4)) })); });
     Row("call.kept.static-array", FU, [&] { const uintptr_t p = in("IntProperty", "Four", 8, 4, kParm); Put(p + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, 4); return Layed(Func("Take", g_heroClass, { 1, 1, 24, 0xFFFF }, { p })); });
     Row("call.kept.none", FU, [&] { return Layed(Func("Open", g_heroClass, { 1, 0, 0, 0xFFFF })); });
@@ -2009,6 +2016,7 @@ static void Snapshots() {
             for (const int value : { 1, 7, -1 })
                 Row(std::string("snap.") + type + "." + std::to_string(size) + "." + std::to_string(value), F, [&] { return snap(type, size, [=](uintptr_t at) { const int64_t v = value; memcpy(B(at), &v, static_cast<size_t>(size)); }, color); });
     Row("snap.EnumProperty.2.max", F, [&] { return snap("EnumProperty", 2, [](uintptr_t at) { Put(at, uint16_t(65535)); }, [](ParamField& f) { f.enumName = "EHigh"; f.enumEntries = { { 65535, "Max" } }; }); });
+    Row("snap.EnumProperty.2.unsigned", F, [&] { return snap("EnumProperty", 2, [](uintptr_t at) { Put(at, uint16_t(0x8001)); }, [](ParamField& f) { f.enumName = "EHigh"; f.enumUnsigned = true; f.enumEntries = { { 65535, "Max" } }; }); });
     for (const char* type : { "EnumProperty", "ByteProperty" }) Row(std::string("snap.") + type + ".unnamed", F, [&] { return snap(type, 1, [](uintptr_t at) { *B(at) = 7; }); });
 
     const auto part = [](const char* name, const char* type, int32_t off, int32_t size) { ParamField f; f.name = name; f.typeName = type; f.offset = off; f.size = size; return f; };

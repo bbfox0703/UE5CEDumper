@@ -295,7 +295,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000002 00000004' count=2 inner='EnumProperty' elemSize=2 innerProp=<prop It> data=<#1> elemEnum=<EHigh>
     elemEntry EHigh::Max=65535
     el[0] value='EHigh::Max' hex='FFFF' enum='EHigh::Max' raw=65535
-    el[1] value='-2' hex='FEFF' raw=-2)~~" },
+    el[1] value='32769' hex='0180' raw=32769)~~" },
     { "array.fieldpath",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000004 00000006' count=4 inner='FieldPathProperty' elemSize=32 innerProp=<prop It> data=<#1>
     el[0] value='Health.BP_Hero_C' hex='00000000000000000000000000000000<#2>0200000002000000'
@@ -571,9 +571,12 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       .First:IntProperty@0/4 value='5'
       .Last:IntProperty@2040/4 value='6')~~" },
     { "array.struct.wide-enum",
-      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000001 00000003' count=1 inner='StructProperty' innerStruct='Wide' elemSize=8 innerProp=<prop It> innerStructAt=<Wide> data=<#1>
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000002 00000004' count=2 inner='StructProperty' innerStruct='Wide' elemSize=8 innerProp=<prop It> innerStructAt=<Wide> data=<#1>
     el[0] value='{Kind=EHigh::Max, Num=0}' hex='FFFF000000000000'
       .Kind:EnumProperty@0/2 value='EHigh::Max'
+      .Num:IntProperty@4/4 value='0'
+    el[1] value='{Kind=32769, Num=0}' hex='0180000000000000'
+      .Kind:EnumProperty@0/2 value='32769'
       .Num:IntProperty@4/4 value='0')~~" },
     { "array.weak",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000005 00000007' count=5 inner='WeakObjectProperty' elemSize=8 innerProp=<prop It> data=<#1>
@@ -698,6 +701,9 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "call.kept.edge",
       R"~~(layout ok at=<Ask> name='Ask' flags=1 size=8 parms=1 end=65540
     in Amount:IntProperty@65536/4 flags=128)~~" },
+    { "call.kept.enum-unsigned",
+      R"~~(layout ok at=<Take> name='Take' class='BP_Hero_C' flags=1 size=2 parms=1 end=2
+    in Flags:EnumProperty@0/2 flags=128 enum='EColor' unsigned EColor::Red=0 EColor::Green=1 EColor::MAX=255)~~" },
     { "call.kept.far",
       R"~~(layout why='implausible parameter 'Amount'' at=<Ask> name='Ask' flags=1 size=8 parms=1)~~" },
     { "call.kept.huge",
@@ -1118,6 +1124,11 @@ Num:IntProperty@1C/4)~~" },
     entry EHigh::Low=-2
     entry EHigh::Max=65535
     entry EHigh::All=4294967295)~~" },
+    { "enum.2.unknown.unsigned",
+      R"~~(It:EnumProperty@30/2 typed='32769' hex='0180' enum=32769 enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
     { "enum.4.max",
       R"~~(It:EnumProperty@30/4 typed='EHigh::All' hex='FFFFFFFF' enum=4294967295 enumName='EHigh::All' enumAt=<EHigh>
     entry EHigh::Low=-2
@@ -1128,6 +1139,11 @@ Num:IntProperty@1C/4)~~" },
     entry EDebt::Owed=-5)~~" },
     { "enum.4.unknown",
       R"~~(It:EnumProperty@30/4 typed='-7' hex='F9FFFFFF' enum=-7 enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
+    { "enum.4.unknown.unsigned",
+      R"~~(It:EnumProperty@30/4 typed='2147483649' hex='01000080' enum=2147483649 enumAt=<EHigh>
     entry EHigh::Low=-2
     entry EHigh::Max=65535
     entry EHigh::All=4294967295)~~" },
@@ -3536,6 +3552,8 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~('-5')~~" },
     { "shown.enum.unknown",
       R"~~('9')~~" },
+    { "shown.enum.unknown.unsigned",
+      R"~~('32769')~~" },
     { "shown.float",
       R"~~('1.5000000000')~~" },
     { "shown.gone.ArrayProperty.16",
@@ -3700,6 +3718,8 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~('7 (not in EColor)')~~" },
     { "snap.EnumProperty.2.max",
       R"~~('Max (65535)')~~" },
+    { "snap.EnumProperty.2.unsigned",
+      R"~~('32769 (not in EHigh)')~~" },
     { "snap.EnumProperty.8.-1",
       R"~~('Less (-1)')~~" },
     { "snap.EnumProperty.8.1",
@@ -4374,9 +4394,12 @@ Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
     { "table.tiny",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "table.wide-enum",
-      R"~~(table ok rows=1 mapAt=48 struct=<Wide> structName='Wide' fname=8 stride=24
+      R"~~(table ok rows=2 mapAt=48 struct=<Wide> structName='Wide' fname=8 stride=24
   row[0] 'One' at <#2>
 Kind:EnumProperty@0/2 hex='FFFF' enum=65535 enumName='EHigh::Max' enumAt=<EHigh>
+Num:IntProperty@4/4 typed='0' hex='00000000'
+  row[1] 'Two' at <#3>
+Kind:EnumProperty@0/2 hex='0180' enum=32769 enumAt=<EHigh>
 Num:IntProperty@4/4 typed='0' hex='00000000')~~" },
     { "text",
       R"~~(It:TextProperty@30/24 typed='Press Start' hex='<#1>' str='Press Start')~~" },

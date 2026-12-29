@@ -12684,6 +12684,10 @@ static void Test_Ubel_ReadEnumRawValue() {
     EXPECT_EQ_STR("eight bytes have no wider reading", read({ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }), "-1 ");
     EXPECT_EQ_STR("a byte is unsigned already", read({ 0xFF }), "255 ");
 
+    std::string none;
+    const uint8_t flags[2] = { 0x01, 0x80 };
+    EXPECT("one known to be unsigned is that number, named or not", Ubel::ReadEnumNamed(flags, 2, named, none, true) == 0x8001 && none.empty());
+
     // The integer a wide enum is stored as.
     const auto stored = [](int32_t size, const char* under) { return FieldInfo::StoredAs("EnumProperty", FieldInfo::WideEnumCode(size, under)); };
     EXPECT_EQ_STR("a byte stays an enum", stored(1, "ByteProperty"), "EnumProperty");

@@ -643,6 +643,7 @@ struct ParamField {
     uintptr_t   interfaceClass = 0;
     std::vector<ParamField> sub;  // a struct's members, its supers' first, kParamStructDepth deep at most
     std::string enumName;         // an EnumProperty's UEnum, or a ByteProperty's with one
+    bool        enumUnsigned = false;   // an EnumProperty stored as an unsigned integer
     std::vector<std::pair<int64_t, std::string>> enumEntries;   // that enum's table, read fresh (never a cache's)
     uint8_t     optLayout    = 0; // an OptionalProperty's OptionalLayout (UE 5.4+), its wrapped type and size
     std::string optInnerType;
@@ -1695,15 +1696,16 @@ inline int64_t ReadEnumRawValue(const uint8_t* p, int32_t size) {
 
 // The same value with the name its enum gives it. The width does not say an unsigned underlying type (`enum class :
 // uint16`), whose upper half the read above makes negative: a negative that names nothing is looked up once more without
-// its sign, and is that number when that names something. `nameOf`: a value's name, "" for none.
+// its sign, and is that number when that names something, or when the caller knows the type is unsigned: a scan reads
+// such a field as that number, and the two must agree. `nameOf`: a value's name, "" for none.
 template <typename NameOf>
-int64_t ReadEnumNamed(const uint8_t* p, int32_t size, NameOf&& nameOf, std::string& name) {
+int64_t ReadEnumNamed(const uint8_t* p, int32_t size, NameOf&& nameOf, std::string& name, bool isUnsigned = false) {
     const int64_t raw = ReadEnumRawValue(p, size);
     name = nameOf(raw);
     if (raw >= 0 || !name.empty() || (size != 2 && size != 4)) return raw;
     const int64_t whole = size == 2 ? static_cast<int64_t>(static_cast<uint16_t>(raw)) : static_cast<int64_t>(static_cast<uint32_t>(raw));
     name = nameOf(whole);
-    return name.empty() ? raw : whole;
+    return name.empty() && !isUnsigned ? raw : whole;
 }
 
 // === FString / FUtf8String length cap ===

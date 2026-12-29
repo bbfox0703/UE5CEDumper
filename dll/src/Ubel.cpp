@@ -1784,6 +1784,11 @@ static std::string ReadEnumUnderlyingType(uintptr_t enumPropAddr) {
     return std::string();
 }
 
+/// Whether this property is an enum stored as an unsigned integer. Asked only once its UEnum validated, as above.
+static bool IsUnsignedEnum(uintptr_t prop, const std::string& typeName) {
+    return typeName == "EnumProperty" && prop && ReadEnumUnderlyingType(prop).rfind("UInt", 0) == 0;
+}
+
 static bool IsPrintableName(const std::string& n) {
     return Utf8Helpers::IsPlausibleNameStart(n);
 }
@@ -2767,6 +2772,7 @@ static void EnrichParam(uintptr_t prop, ParamField& p, int depth, int& leaves) {
     } else if (p.typeName == "EnumProperty" || p.typeName == "ByteProperty") {
         if (const uintptr_t e = ParamEnumObject(prop, p.typeName)) {
             p.enumName = GetName(e);
+            p.enumUnsigned = IsUnsignedEnum(prop, p.typeName);
             if (DynOff::bUEnumNamesDetected.load(std::memory_order_acquire) &&
                 !DynOff::bUEnumNamesFailed.load(std::memory_order_acquire))
                 ParseEnumTable(e, p.enumEntries);
@@ -3186,7 +3192,7 @@ static SnapValue DecodeSnapElement(const ParamField& f, const uint8_t* p, uint32
         const int64_t raw = ReadEnumNamed(p, f.size, [&](int64_t want) {
             for (const auto& [value, text] : f.enumEntries) if (value == want) return text;
             return std::string();
-        }, name);
+        }, name, f.enumUnsigned);
         v.text = std::to_string(raw);
         v.text = name.empty() ? v.text + " (not in " + f.enumName + ")" : name + " (" + v.text + ")";
         return v;
@@ -4630,6 +4636,7 @@ ReadArrayResult ReadArrayElements(
     // For enum arrays: read UEnum* once from Inner FProperty
     const uintptr_t enumPtr = ReadPropertyEnum(innerFFieldAddr, innerTypeName);   // [ENUMSLOT-ANY-NAME]
     result.enumAddr = enumPtr;  // Expose for CE DropDownList sharing
+    const bool enumUnsigned = enumPtr && IsUnsignedEnum(innerFFieldAddr, innerTypeName);
 
     // Read elements
     std::vector<uint8_t> buf(elemSize, 0);
@@ -4663,7 +4670,7 @@ ReadArrayResult ReadArrayElements(
             // unsigned rule as the struct-field path via ReadEnumRawValue; this path
             // reads size 1 unsigned either way, so routing it here only shares the rule
             // so the two enum readers cannot drift.
-            int64_t rawVal = ReadEnumNamed(buf.data(), elemSize, NamesOf(enumPtr), elem.enumName);
+            int64_t rawVal = ReadEnumNamed(buf.data(), elemSize, NamesOf(enumPtr), elem.enumName, enumUnsigned);
             elem.rawIntValue = rawVal;
             elem.value = elem.enumName.empty() ? std::to_string(rawVal) : elem.enumName;
         } else {
@@ -4983,6 +4990,7 @@ struct CachedStructField {
     uint8_t     boolFieldMask = 0;   // BoolProperty: FieldMask byte
     uintptr_t   enumAddr = 0;        // EnumProperty / ByteProperty-with-enum: UEnum*
     std::string nestedTypeName;      // StructProperty: struct type name
+    bool        enumUnsigned = false; // EnumProperty: stored as an unsigned integer
 };
 
 static constexpr int32_t kMaxFixedSubFields = 64;   // of one fixed array, in the sub-fields each element of a list repeats
@@ -5062,6 +5070,7 @@ static const std::vector<CachedStructField>& GetCachedStructFields(uintptr_t str
         // EnumProperty / ByteProperty-with-enum: the UEnum*, kept only if it IS one (ReadPropertyEnum)
         if (fi.TypeName == "EnumProperty" || fi.TypeName == "ByteProperty")
             cf.enumAddr = ReadPropertyEnum(fi.Address, fi.TypeName);
+        cf.enumUnsigned = cf.enumAddr && IsUnsignedEnum(fi.Address, fi.TypeName);
 
         // StructProperty: read nested struct type name -- only a struct's ([OPTSTRUCT-ANY-NAME])
         if (fi.TypeName == "StructProperty" && fi.Address)
@@ -5171,7 +5180,7 @@ ReadArrayResult ReadStructArrayElements(
                 // sign-extend the UHT MAX=255 sentinel (and any enumerator >= 128) to a
                 // negative int that never matches the UEnum table. ReadEnumRawValue keeps
                 // size 1 unsigned and 2/4/8 signed, matching the array-enum sibling below.
-                int64_t rawVal = ReadEnumNamed(buf.data() + cf.offset, cf.size, NamesOf(cf.enumAddr), sf.value);
+                int64_t rawVal = ReadEnumNamed(buf.data() + cf.offset, cf.size, NamesOf(cf.enumAddr), sf.value, cf.enumUnsigned);
                 if (sf.value.empty()) sf.value = std::to_string(rawVal);
             } else if (cf.typeName == "StructProperty") {
                 sf.value = cf.nestedTypeName.empty() ? "{Struct}" : "{" + cf.nestedTypeName + "}";
@@ -8206,7 +8215,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                 continue;
             }
 
-            const int64_t rawVal = ReadEnumNamed(valueBytes, enumSize, NamesOf(enumPtr), fv.enumName);
+            const int64_t rawVal = ReadEnumNamed(valueBytes, enumSize, NamesOf(enumPtr), fv.enumName,
+                                                 enumPtr && IsUnsignedEnum(fi.Address, fi.TypeName));
             fv.enumValue = rawVal;
             fv.typedValue = fv.enumName.empty() ? std::to_string(rawVal) : fv.enumName;
 
@@ -9276,7 +9286,8 @@ void ResolvePropertyPreviews(
         if (t == "EnumProperty") {
             uint8_t raw[8] = {};
             if ((sz != 1 && sz != 2 && sz != 4 && sz != 8) || !Macht::ReadBytesSafe(inst + off, raw, sz)) continue;
-            const int64_t rawVal = ReadEnumNamed(raw, sz, NamesOf(m.enumAddr), m.preview);
+            const int64_t rawVal = ReadEnumNamed(raw, sz, NamesOf(m.enumAddr), m.preview,
+                                                 m.enumAddr && IsUnsignedEnum(m.fieldAddr, t));
             if (m.preview.empty()) m.preview = std::to_string(rawVal);
             continue;
         }
@@ -9772,7 +9783,8 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
                     // one pointer past the end of an FByteProperty.
                     const uintptr_t enumAddr = ReadPropertyEnum(fi.Address, fi.TypeName);
                     if (enumAddr) fv.enumAddr = enumAddr;
-                    fv.enumValue = ReadEnumNamed(p, readSize, NamesOf(enumAddr), fv.enumName);
+                    fv.enumValue = ReadEnumNamed(p, readSize, NamesOf(enumAddr), fv.enumName,
+                                                 enumAddr && IsUnsignedEnum(fi.Address, fi.TypeName));
                 }
             }
 
