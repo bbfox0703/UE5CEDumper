@@ -3488,7 +3488,8 @@ into freed heap and still prints `Written: …` (`:5406`, `:5418`).
   takes the **rebuild** branch and scrolls to the top. An auto tick that lands before the previous
   row load finishes could take the in-place branch, and both loads pass the `:6662` guard, which
   would append two RowMap rows.
-- **Snapshot auto loop.** The dataset cap measures the whole db+WAL file (`SnapshotStore.cs:546`).
+- ✅ `[SNAPCAP-WHOLE-DB-2026-12-29]` **Done 2026-12-29, red then green; in build 3843.** The cap now measures what the capture itself
+  added; nothing brought the file back under it while the quota was larger. **Snapshot auto loop.** The dataset cap measures the whole db+WAL file (`SnapshotStore.cs:546`).
   Once the file is above the cap, every later auto capture may stop after one chunk and still count
   as captured. Each stop IS disclosed. Whether FIFO eviction brings the file back under the cap was
   not traced.

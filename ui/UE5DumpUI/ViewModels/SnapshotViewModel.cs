@@ -79,8 +79,8 @@ public partial class SnapshotViewModel : ViewModelBase
     /// coords; integers = counts/flags/IDs) that shrinks the DB without touching the
     /// scope. Lossy by design — re-capture to bring the other family back.</summary>
     [ObservableProperty] private string _selectedFamily = "All numeric";
-    /// <summary>Opt-in max-dataset cap: when the capture's live on-disk
-    /// size (db + WAL) crosses this, the paging loop stops gracefully and KEEPS the
+    /// <summary>Opt-in max-dataset cap: when what the capture has added to the
+    /// database on disk (db + WAL) crosses this, the paging loop stops gracefully and KEEPS the
     /// partial snapshot (first-N objects). "Off" = no cap (prior behaviour). This is
     /// the in-capture ceiling the per-game quota lacks (quota only evicts whole older
     /// snapshots AFTER a capture finishes).</summary>
@@ -804,8 +804,8 @@ public partial class SnapshotViewModel : ViewModelBase
         int  guardGb     = SnapshotMinFreeGb;
         bool guardActive = _platform != null;
         string dbPath    = _store.DatabasePath;
-        // Max-dataset cap: the consumer sets capReached=1 when the live
-        // db+WAL size crosses maxBytes; the producer then stops gracefully and the
+        // Max-dataset cap: the consumer sets capReached=1 when what this capture
+        // added to db+WAL crosses maxBytes; the producer then stops gracefully and the
         // PARTIAL snapshot is kept + finalised (NOT deleted like a user-cancel).
         int  capReached      = 0;
         // [R7-D-06] Set by the producer when it reached the END of the object array (its natural break), i.e. every
@@ -911,6 +911,7 @@ public partial class SnapshotViewModel : ViewModelBase
             await using (var session = await _store.BeginCaptureSessionAsync(ct))
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
+                long heldBefore = session.CurrentSizeBytes();   // the earlier snapshots' [SNAPCAP-WHOLE-DB-2026-12-29]
                 var lct = linked.Token;
                 var channel = Channel.CreateBounded<SnapshotChunkResult>(
                     new BoundedChannelOptions(2) { SingleReader = true, SingleWriter = true });
@@ -1002,7 +1003,7 @@ public partial class SnapshotViewModel : ViewModelBase
                             _capObjects = objectCount;   // display-only
                             _capFields  = fieldCount;
 
-                            // Max-dataset cap: once the live db+WAL footprint crosses the
+                            // Max-dataset cap: once this capture's own db+WAL footprint crosses the
                             // ceiling, signal the producer to stop. We KEEP what's written
                             // (a partial snapshot of the first-N objects), so this finalises
                             // normally below — distinct from the user-cancel delete path.
@@ -1012,9 +1013,9 @@ public partial class SnapshotViewModel : ViewModelBase
                             if (Volatile.Read(ref capReached) == 0)
                             {
                                 long live = session.CurrentSizeBytes();
-                                if (maxBytes > 0 && live >= maxBytes)
+                                if (maxBytes > 0 && live - heldBefore >= maxBytes)
                                 {
-                                    cappedAtBytes = live;
+                                    cappedAtBytes = live - heldBefore;
                                     Volatile.Write(ref capReached, 1);
                                 }
                                 else if (guardActive &&
