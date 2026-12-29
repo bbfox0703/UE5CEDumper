@@ -265,8 +265,23 @@ static constexpr uint32_t kStrictMaxCeiling  = 0x2000000;  // 33,554,432
 // Looser bound for the relaxed (Tier 2) fallback, deliberately weaker than Tier 1's.
 static constexpr uint32_t kRelaxedMaxCeiling = 0x4000000;  // 67,108,864
 
+/// [UE58-ADJ14-PREALLOC] Whether `addr` is a UE 5.8 ObjObjects.NumElements, 8 bytes into the array: NumElements,
+/// MaxElements, NumChunks and MaxChunks follow one another there, and the two chunk counts fit the two element counts
+/// (all of them allocated on a preallocated array, else as many as its objects need).
+/// The rows that read a flat array would take PreAllocatedObjects behind them as its items and a frozen index as its
+/// count. NumElements below MaxElements keeps an array that leads with MaxElements ("Back4Blood") out of it.
+static bool IsUe58ElementCount(uintptr_t addr) {
+    int32_t num = 0, max = 0, numC = 0, maxC = 0;
+    if (!Macht::ReadSafe(addr, num) || !Macht::ReadSafe(addr + 0x04, max)
+        || !Macht::ReadSafe(addr + 0x08, numC) || !Macht::ReadSafe(addr + 0x0C, maxC)) return false;
+    return num >= 0x1000 && num < max && numC >= 1
+        && static_cast<int64_t>(max) == static_cast<int64_t>(maxC) * Grimoire::OBJECTS_PER_CHUNK
+        && (numC == maxC || Grimoire::ChunksMatchCount(num, numC, Grimoire::OBJECTS_PER_CHUNK));
+}
+
 static bool ValidateGObjects(uintptr_t addr) {
     if (!addr) return false;
+    if (IsUe58ElementCount(addr)) return false;
 
     // --- Tier 1: Try all known presets with full validation ---
     // Includes chunk consistency checks and decryption support.

@@ -169,9 +169,8 @@
 // target itself) is pinned by dll_core_test's UE58-ADJ10 block:
 //   * `-0x10` — base-0x10 is refused (relaxed D's `ue58Early`, [UE58-ADJ10-WRONG-ANCHOR]
 //     2026-11-19), so the target, the base itself, validates: the right answer.
-//   * `-0x14` — base-0x0C misses; the target, NumElements at base+0x08, misses on a
-//     default-config array but validates on a preallocated one: a WRONG answer, open as
-//     [UE58-ADJ14-PREALLOC].
+//   * `-0x14` — base-0x0C and the target, NumElements at base+0x08, both miss
+//     ([UE58-ADJ14-PREALLOC]).
 //   * `+0x0C` — base+0x30 and the target, ObjLastNonGCIndex at base+0x24, both miss.
 // So a pattern mined ON 5.8 should anchor the BASE — which is what the 5.8 oracle actually lands on
 // (GOBJ_ES53_1, adjustment 0). Same reason `sweep.sh`'s 5.8 row carries ONE truth value instead
