@@ -29,6 +29,27 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3838) — Cheat Engine records that say what is true, Keep Foreground after a second copy
+
+- **Two freeze records on one field no longer get in each other's way** `[FREEZE-KEY-SHARED]`. The one ticked last takes over
+  and unticks the other, one saved by an older build included; before, the first stopped and stayed ticked. The same script
+  narrowed to two classes, or by two filters, now runs side by side.
+- **An untick that did not reach the DLL says so** `[DISABLE-OFF-LOST-UNSAID]`, in the Lua window, never in a dialog: the feature
+  may still be on. For Time Dilation, movement, God Mode, debug camera, Fly, Keep Foreground and See-Through.
+- **The inject record notices when the game exits during start-up** `[READY-WAIT-GAME-EXITED]`, says so, and unticks. It waited
+  25 seconds and blamed the scan; the one in `UE5CEDumper.CT` could even stay ticked over the dead game. Cheat Engine's window
+  no longer freezes during the wait, and a second click on the record in that time is ignored `[INJECT-CLICK-IN-WAIT]`.
+- **Keep Foreground works fully after a second dumper copy takes over** `[GRAUSAM-SUBCLASS-PROP-SHARED]`. It skipped the windows the
+  first copy had hooked.
+- **The busy-pipe message says when another copy of the dumper holds every connection** `[PIPE-HOLDERS-NONE-NAMED]`. It named no one.
+- **The Fly card no longer says "take off" over a pawn that is already flying.** It says so, and why that can be.
+- The UE5 name lookup stops at the last block a pool can have. It read one further.
+- Records already in your tables keep their old script: push them again from the UI to get these changes.
+- Checked: each has tests that failed before the change; the record scripts ran on Cheat Engine's own Lua, not in Cheat
+  Engine itself, and nothing was tried on a running game. A second read of the changes found five gaps: four are fixed the
+  same way, and one, a class and its subclass both frozen on one field, is noted in [todo.md](todo.md). 9,156 and 84 C# tests
+  pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,275,776 bytes, AOT-trimmed.
+
 ## 2026-12-29 (build 3837) — Live Walker's DataTable refresh, Detect Stats sorting, and what Disable leaves behind
 
 - **Refresh shows a DataTable's current rows** `[DATATABLE-REFRESH-REBUILD]`. The rows of the first reading stayed. The row list
