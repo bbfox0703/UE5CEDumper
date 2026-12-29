@@ -29,6 +29,30 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3836) — Ten more small defects: Class Pivot, hotkeys, status lines, a game exit, logs
+
+- **Class Pivot's field list follows what is shown** `[CLASSPIVOT-DT-CONNECT-RACE]`. A class reload emptied the list of the
+  DataTable on screen, and a look at the other source and back left a class or a table that was still picked with no fields.
+- **A hotkey another program held at startup is tried again when you connect** `[HOTKEY-REBIND-DEAD]`, as the banner says.
+- **A movement or time override that did not apply says why.** Every reason read as "no pawn", including a write that failed
+  but is held and tried again every tick, and a value that is 0 right now.
+- **The paused-game banner no longer stays on** when the two connections report at the same moment.
+- **A game that closes no longer reads as your own cancel**, for example "First Scan cancelled". Copy CE XML and CSX export
+  end with an error when the connection is lost, where they could hand over an incomplete result as a finished one.
+- **Disconnect always disconnects** `[PIPE-CLOSE-WRITE-IN-FLIGHT]`. With a request still being sent it stopped half way, and the
+  UI stayed connected. What was waiting now always ends as a cancel, never as an error `[PIPE-DISCONNECT-LATE-SEND]`.
+- **A list still being scored when the game closes stays out of the emptied panel** (Interesting Functions, Interesting
+  Properties, Console).
+- **A DLL log that another program holds open is added to, not emptied.** Up to 8 MB of lines was lost. `-0.log` can then
+  start with the last run's lines; the newest "Logger started" line is where the current run begins.
+- **The DLL's name cache is limited to 1,000,000 names** `[NAMECACHE-LONG-CLIENT-UNBOUNDED]`. It grew without limit while a
+  client such as the MCP server stayed connected.
+- Checked: each has tests that failed before the change, except the timing gap where a log is let go while it is being
+  renamed. A second read of the changes found six more gaps, fixed the same way, and an older one now in
+  [open-items.md](open-items.md). Build 3835 is not used: one of these tests failed in it, which is how the two disconnect
+  defects were found. Not tried on a running game. 9,132 and 74 C# tests
+  pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,260,928 bytes, AOT-trimmed.
+
 ## 2026-12-29 (build 3834) — Eight small UI defects: exports, Snapshot search, Live Funcs, status lines
 
 - **SDK, symbol and USMAP exports no longer spoil the file you had.** The export is written beside it first and takes its
