@@ -1132,7 +1132,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
 
         // Cost is driven by DISTINCT not-yet-done classes, not raw row count.
         int distinctClasses = targets
-            .Where(i => !string.IsNullOrEmpty(i.ClassAddress) && string.IsNullOrEmpty(i.XrefInfo))
+            .Where(i => !string.IsNullOrEmpty(i.ClassAddress) && !XrefFormat.IsAnswer(i.XrefInfo))
             .Select(i => i.ClassAddress).Distinct().Count();
         if (distinctClasses > Constants.XrefBatchWarnThreshold)
         {
