@@ -29,6 +29,30 @@ builds ≤696 in
 
 -----
 
+## 2026-12-29 (build 3843) — Cheat Engine records survive a game restart and a second copy, and a hold in a menu reads as on
+
+- **The standalone trainer's Setup ends what an earlier one started** `[TRAINER-SETUP-AGAIN-2026-12-29]`. After a game restart or a
+  reopened table the old timers ran on with nothing to stop them, and ticking Move Speed then multiplied it twice. Unticking Setup, or
+  ticking another one, also unticks the rows it turned off `[TRAINER-SETUP-UNTICK-2026-12-29]`.
+- **Two records of one kind no longer get in each other's way.** A second Coordinate Library record shows its own list and not the first
+  one's `[COORDLIB-SECOND-RECORD-2026-12-29]`; unticking one Fly preset does not end another's flight
+  `[FLY-PRESET-OFF-2026-12-29]`; Get GameEngine `[PTRQUERY-SHARED-BUFFER-2026-12-29]` and an adjusted pointer
+  `[ADJSYM-SHARED-2026-12-29]` keep their symbol until the last record goes.
+- **An invoke script prints a negative return value as negative**, and a large unsigned one as positive
+  `[INVOKE-RETURN-SIGN-2026-12-29]`. A `%` in a property's name no longer breaks its Freeze script
+  `[SCRIPT-NAME-PERCENT-2026-12-29]`.
+- **An inject record whose start-up took longer than the wait can still shut the DLL down** `[INJECT-ROW-OWNS-NOTHING-2026-12-29]`.
+- **A speed, gravity, jump or time hold with no character or level right now reads "ON (pending)"**, not "Unavailable", and its hotkey
+  turns it off `[HELD-NO-PAWN-2026-12-29]`. God Mode's OFF no longer says that it will apply later
+  `[GODMODE-OFF-NO-PAWN-2026-12-29]`.
+- **Start Scan shows the warning for offsets that were not measured**, as connecting does `[SCAN-OFFSETS-VERDICT-2026-12-29]`.
+- **A snapshot's max size is that snapshot's** `[SNAPCAP-WHOLE-DB-2026-12-29]`. The earlier ones in the database counted too, so a full
+  database stopped every new capture at once.
+- A request sent just as the connection is replaced is reported as lost `[PIPE-WRITE-NEVER-ENDS-2026-12-29]`.
+- Checked: every fix has tests that failed before it. Two reads of the changes found nine more gaps, all fixed. The Coordinate Library, the
+  shared symbols and Setup's untick were run in Cheat Engine; nothing was tried on a running game. 9,279 and 95 C# tests pass, every C++
+  self-test passes. `dist\UE5DumpUI.exe` is 67,402,752 bytes, AOT-trimmed.
+
 ## 2026-12-29 (build 3842) — A later value of a fixed-size array can be searched, held and dissected, and a disconnect strands no request
 
 - **Property Search, Force and Find Funcs reach every value of a fixed-size C array** `[FIXED-ARRAY-REST-2026-12-23]`, `Stats[3]`,
