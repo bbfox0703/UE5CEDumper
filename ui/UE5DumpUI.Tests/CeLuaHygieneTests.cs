@@ -143,6 +143,25 @@ public class CeLuaHygieneTests
         Assert.Contains("never registered by this record", d);
     }
 
+    // The order above stays right under an ownership test that is always true. What the blocks DO is
+    // scripts/tests/slot_symbol_owner_test.lua's, which runs this file: a change here means writing it anew
+    // (UE5_WRITE_FIXTURE=1) and running that rig.
+    [Fact]
+    public void TheSlotSymbolFixture_IsWhatTheEmittersEmit()
+    {
+        var sb = new StringBuilder();
+        CeLuaHygiene.AppendSlotSymbolRegister(sb, "UE_GWorld", "addr");
+        sb.Append("-- [DISABLE]\n");
+        CeLuaHygiene.AppendSlotSymbolRelease(sb, "UE_GWorld", "GWorld");
+        string fresh = sb.ToString().Replace("\r", "");
+
+        var d = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "build.ps1"))) d = d.Parent;
+        string path = System.IO.Path.Combine(d!.FullName, "scripts", "tests", "fixtures", "slot_symbol.lua.txt");
+        if (System.Environment.GetEnvironmentVariable("UE5_WRITE_FIXTURE") == "1") System.IO.File.WriteAllText(path, fresh);
+        Assert.Equal(fresh, System.IO.File.ReadAllText(path).Replace("\r", ""));
+    }
+
     /// <summary>The idle wait and the status wait land in the SAME Lua scope in three
     /// generators (Teleport, CoordLibrary, PointerQuery), so their locals must not
     /// collide — the second declaration would shadow the first's deadline.</summary>

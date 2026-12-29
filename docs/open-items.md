@@ -40,7 +40,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `Frieren retries a refused ProcessEvent up to 8 times` | INFO | A refused ProcessEvent hook is retried and logged up to 8 times, and bytes patched between the vet and the hook go unvetted. | nothing | todo |
 | `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
 | `**Smaller doc and code mismatches:**` | INFO | Leads: a non-ASCII DLL folder, a ~15 ms boundary in the teleport script, three stale comments. | nothing | todo |
-| `the test pins substring ORDER, not the ownership gate` | INFO | The test for releasing a shared CE symbol checks only text order, so a script that skips the ownership check would still pass. | nothing | todo |
 | `ErrorMessage line, Start Scan` | INFO | The error line, Start Scan and the attach warning can still move the AOBMaker refresh button on the toolbar. | nothing | todo |
 | `` `DeferAndWatch` returns INIT_READY where `Mimic.h` defines INIT_SKIPPED `` | INFO | A log line names the wrong init state when the pipe start is deferred to another copy. | nothing | todo |
 | `` **`Genau` Step 6.5:** `` | INFO | Field name offset 0x28 can be marked as measured after Step 5 disproved it; no known title reaches this. | no host known | todo |

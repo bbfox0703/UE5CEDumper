@@ -4472,7 +4472,8 @@ mailbox the DLL still owns — the exact overwrite audit #5 AA19 exists to preve
   stale scale of 1.0 the guard computes exactly the pre-commit expression, so no state is discarded
   that was not already discarded. `_screens` has identical cadence from the same two call sites.
 - **`[A1-SLOTSYM-FAILED]` "the test pins substring ORDER, not the ownership gate"**. The shipped
-  behaviour is correct and was walked through end to end. ⬜ The **test-strength half stands as a
+  behaviour is correct and was walked through end to end. ✅ **Done 2026-12-29:** `scripts/tests/slot_symbol_owner_test.lua`
+  runs the emitted blocks and fails on both mutants. As found, the **test-strength half stands as a
   lead**: the refuter agrees the two named mutants (`if false then`, `_mine = (_hs ~= nil)`) would
   leave the pin green, because both keep the pinned substrings in order.
 - **`[A4-AB4-BETWEEN]` "the pin counts call sites, so a mis-wired bound stays green"**. All four
