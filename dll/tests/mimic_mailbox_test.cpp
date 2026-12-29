@@ -1794,19 +1794,6 @@ int main() {
         g_onInfo = nullptr;
         check("SAID ⭐: a command under way reads PROCESSING, so another poller leaves it alone", during == Mimic::STATUS_PROCESSING, num(during));
 
-        // A pipe client that died mid-command leaves its cancel latched: said once a latch.
-        const int latched = warned("per-command cancel", [&] {
-            Tot::g_perCommand.store(true);
-            Send(mb, Mimic::CMD_OFFSETS_VERDICT);
-            Send(mb, Mimic::CMD_OFFSETS_VERDICT);
-            Tot::g_perCommand.store(false);
-            Send(mb, Mimic::CMD_OFFSETS_VERDICT);
-            Tot::g_perCommand.store(true);
-            Send(mb, Mimic::CMD_OFFSETS_VERDICT);
-            Tot::g_perCommand.store(false);
-        });
-        check("SAID latched: the log says a client's cancel is latched, once a latch", latched == 2, num(latched));
-
         // Names that fill their field to the last byte, no terminator: read to the field's end and no further.
         std::string longest;
         for (int32_t cmd : { Mimic::CMD_FIND_INSTANCE, Mimic::CMD_LIST_FUNCTIONS, Mimic::CMD_LIST_INSTANCES }) {
@@ -1964,7 +1951,7 @@ int main() {
         post(mb, Mimic::CMD_FIND_INSTANCE);
         const bool found = waitFor([&] { return Answered(mb); }) && mb.result == 0 && mb.instanceAddr == Fx::A(Fx::bHero0);
         Tot::g_perCommand.store(false);
-        check("LIFECYCLE immune ⭐: a pipe client's cancel does not cut CE's lookup short", found, Msg(mb).c_str());
+        check("LIFECYCLE immune ⭐: a per-command cancel does not cut CE's lookup short", found, Msg(mb).c_str());
 
         mb.initState = Mimic::INIT_FAILED;
         const bool mirroredFailed = waitFor([&] { return fwd.initState == Mimic::INIT_FAILED; })

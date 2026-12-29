@@ -1069,11 +1069,11 @@ int main() {
         FreshSession(); findsAll();
         int during = -1;
         g_onScan = [&] { during = state(); };
-        Tot::RequestShutdown(); Tot::RequestPerCommand();   // left by the last stop and the last client
+        Tot::RequestShutdown();   // left by the last stop
         check("START.01 the caller gets its answer at once", UE5_AutoStart());
         check("START.02 READY once the pipe is up", waitFor([&] { return state() == Mimic::INIT_READY; }, 5000)
               && s_pipeServer.IsRunning() && during == Mimic::INIT_RUNNING, num(state()));
-        check("START.03 the flags of the last stop are down before the scan", !Tot::ShutdownRequested() && !Tot::Requested());
+        check("START.03 the flag of the last stop is down before the scan", !Tot::ShutdownRequested() && !Tot::Requested());
         check("START.04 the poller, the scan, the earlier copies, the pipe", Joined().find("poller start | scan | ") == 0
               && Joined().find("retire earlier copies | server start") != std::string::npos, Joined());
         Forget();

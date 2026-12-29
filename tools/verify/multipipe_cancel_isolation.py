@@ -9,9 +9,9 @@ and the router tears both down, so a whole-process death cannot show that one la
 surviving the other's drop keeps working, and it says nothing at all about the
 cancellation clause.
 
-THE DEFECT IT DETECTS. `Fern::MonitorLoop` raises the per-command cancel
-(`Tot::RequestPerCommand()`) for a broken in-flight connection. If that cancel is one
-process-wide flag OR-ed into every `Tot::Requested()`, it is global by construction, and
+THE DEFECT IT DETECTS. `Fern::MonitorLoop` raises the broken connection's own cancel. If a
+build raises one process-wide flag instead (`Tot::RequestPerCommand()`), OR-ed into every
+`Tot::Requested()`, the cancel is global by construction, and
 the only argument that it is safe is a TIMING one:
 
     only the bulk lane runs cancellable scans, and a fast light command finishes
@@ -77,9 +77,7 @@ magnitude; nothing else comes close to half.
 
 ⛔ THE SEVERITY IS NOT THE TRUNCATION, IT IS THAT THE TRUNCATED REPLIES SAY `ok: true`.
 A caller gets a few dozen bytes where 720 KB was due and cannot tell it from a complete
-answer. The window is bounded because `ReevaluatePerCommandCancel` clears the latch once
-no raiser is live -- so the defect is silent partial data loss in a narrow window, not a
-wedge.
+answer.
 """
 import json
 import os
@@ -302,8 +300,8 @@ def main():
             return 3
         if short:
             print("*** DEFECT REPRODUCED *** a foreign client dying mid-command cancelled")
-            print("  this connection's scan. Fern.cpp MonitorLoop trips the GLOBAL")
-            print("  Tot::RequestPerCommand() for ANY broken in-flight connection.")
+            print("  this connection's scan: this build's MonitorLoop cancels more than the")
+            print("  connection that broke.")
             return 1
         print("PASS -- the monitor DID observe the foreign death (see count above) and")
         print("  this connection's scans were unaffected across all samples.")

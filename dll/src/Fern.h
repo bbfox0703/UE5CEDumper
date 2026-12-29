@@ -78,10 +78,8 @@ private:
     // Writes to DIFFERENT connections need no shared lock.
     struct Connection {
         HANDLE             pipe{INVALID_HANDLE_VALUE};
-        // Monotonic id, assigned under m_connMutex at accept. Needed
-        // because the per-command cancel is owned by the connections that RAISED it,
-        // and a raw pointer cannot answer "is that same connection still live" once
-        // the object is gone and the allocator has reused the address.
+        // Monotonic id, assigned under m_connMutex at accept: what names this connection once the object is gone and
+        // the allocator may have reused its address.
         uint64_t           seq{0};
         // Who connected, and when ([PIPE-PER-PROCESS-2026-11-06]: pipe_clients and the at-capacity line).
         // Written by the accept thread BEFORE the connection is registered in m_conns and never again, so a reader that
@@ -156,11 +154,7 @@ private:
     // only that thread may close it.
     std::vector<std::shared_ptr<Connection>> m_conns;
     std::mutex              m_connMutex;     // guards m_conns + m_clientConnected
-                                             // + m_cancelOwners + m_connSeq + m_tearingDown
-    // Which connections raised the per-command cancel. Cleared when none of them is
-    // still registered — NOT when the registry merely goes empty, which a lane dropping
-    // beside a still-connected sibling never reaches.
-    std::vector<uint64_t>   m_cancelOwners;
+                                             // + m_connSeq + m_tearingDown
     uint64_t                m_connSeq{0};    // assigned under m_connMutex at accept
     // Connections already erased from m_conns whose teardown still runs -- releasing what they owned can wait on the
     // game thread. Stop's drain waits for these too, so its own resets never run beside one.
@@ -190,10 +184,6 @@ private:
     // line. `selfSeq` marks the asking connection (0: none). Takes m_connMutex only to copy the list.
     std::vector<Voll::Holder> SnapshotHolders(uint64_t selfSeq);
 
-    // Clear the per-command cancel once no connection that raised it is still live.
-    // MUST be called with m_connMutex ALREADY HELD.
-    void ReevaluatePerCommandCancel();
-
     // [PIPE-PER-PROCESS-2026-11-06] What a client process turned on is its own, and goes when the last
     // connection of that process does. A connection's teardown calls this with its ownerKey. Takes m_profileMu and
     // m_connMutex (in that order) and Schlacht's lock; call it holding none of them.
@@ -215,7 +205,7 @@ private:
     // Disconnect monitor (cooperative cancellation). A bulk-lane scan blocks its
     // connection thread inside DispatchCommand, so that thread can't notice the
     // client vanishing. The monitor peeks each in-flight connection every ~200ms
-    // and trips per-command cancellation on a broken pipe so the orphaned scan
+    // and raises that connection's cancel on a broken pipe so the orphaned scan
     // bails. It peeks ONLY while a connection's inFlight flag is set (the thread
     // is then CPU-bound in DispatchCommand, not in ReadFile/WriteFile), so there
     // is no concurrent read/write on the handle.

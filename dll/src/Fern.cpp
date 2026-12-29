@@ -418,7 +418,6 @@ bool Fern::Start() {
     }
 
     Tot::ResetShutdown();
-    Tot::ResetPerCommand();
 
     m_serverIo.Reset();
     m_running = true;
@@ -607,27 +606,6 @@ void Fern::Stop(bool graceful) {
     LOG_INFO("PipeServer: Stopped");
 }
 
-// Disconnect monitor: while a command is in-flight, peek the pipe to detect
-// the client vanishing and request per-command cancellation so the orphaned
-// scan bails. Peeks only while m_commandInFlight (handler is CPU-bound in
-// DispatchCommand, not touching the pipe) — no concurrent read/write.
-void Fern::ReevaluatePerCommandCancel() {
-    // Caller MUST hold m_connMutex.
-    if (m_cancelOwners.empty()) return;
-
-    std::vector<uint64_t> live;
-    live.reserve(m_conns.size());
-    for (const auto& c : m_conns) live.push_back(c->seq);
-
-    if (Tot::PerCommandStillOwed(m_cancelOwners.data(), m_cancelOwners.size(),
-                                 live.data(), live.size())) {
-        return;   // a connection that raised the cancel is still registered
-    }
-    m_cancelOwners.clear();
-    Tot::ResetPerCommand();
-    LOG_INFO("PipeServer: per-command cancel cleared — no connection that raised it is still live");
-}
-
 // ── Holds and their owners ─────────────────────────────────────────────────
 // [PIPE-PER-PROCESS-2026-11-06] The ledger (Voll::HoldLedger) keeps who holds what; these read whether a
 // hold is active, and release one, from the module that runs it.
@@ -790,8 +768,7 @@ void ServeOwedCameraRelease() {
     if (owedBy == 0) return;
     // Every read below gives up under shutdown: the record waits, and Fern::Stop drops it.
     if (Tot::ShutdownRequested()) return;
-    // Its reads answer to shutdown alone: on this unbound thread, a per-command cancel latched by another client's
-    // mid-command disconnect would read the camera as unknown and drop the release.
+    // Its reads answer to shutdown alone: one cut short would read the camera as unknown and drop the release.
     const Tot::CancelContextScope immune(Tot::CancelContext{nullptr, true});
     std::unique_lock<std::mutex> holdLock(Voll::Holds().LockFor(Grimoire::HOLD_DEBUG_CAMERA), std::try_to_lock);
     if (!holdLock.owns_lock()) return;
@@ -985,39 +962,13 @@ void Fern::MonitorLoop() {
                 DWORD e = GetLastError();
                 if (e == ERROR_BROKEN_PIPE || e == ERROR_PIPE_NOT_CONNECTED
                     || e == ERROR_INVALID_HANDLE) {
-                    // Global per-command cancel: only the bulk lane runs
-                    // cancellable scans, and a fast light command finishes before
-                    // a 200ms peek catches it in-flight, so in practice this only
-                    // ever fires for a broken bulk scan. The UI must reconnect
-                    // BOTH lanes together so g_perCommand is reset (AcceptLoop
-                    // firstConn) before the next session's scans.
-                    // Record WHICH connection raised this, unconditionally. The
-                    // latch is owned by its raisers, so a second
-                    // lane dropping while the flag is already set must still be
-                    // recorded — otherwise clearing on the first one's exit would
-                    // free a cancel the second still needs. Only the LOG stays
-                    // once-per-latch: that is a noise concern, not a correctness one.
-                    {
-                        std::lock_guard<std::mutex> lock(m_connMutex);
-                        if (std::find(m_cancelOwners.begin(), m_cancelOwners.end(), c->seq)
-                            == m_cancelOwners.end()) {
-                            m_cancelOwners.push_back(c->seq);
-                        }
-                    }
-                    if (!Tot::g_perCommand.load(std::memory_order_relaxed)) {
+                    // Its handler thread is bound to this flag, and the workers that thread spawns and joins adopt the
+                    // binding (Tot::CancelContextScope), so everything done for the client that left stops, and
+                    // nothing else does: another client's scan and a call Cheat Engine makes into the DLL are not its
+                    // work. [MCP-DROP-GLOBAL-CANCEL] Said once a connection: it is peeked again until the handler
+                    // returns.
+                    if (!c->cancel.exchange(true, std::memory_order_relaxed))
                         LOG_WARN("PipeServer: client gone mid-command (err=%lu) — aborting in-flight op", e);
-                    }
-                    // The connection that actually broke. Its handler thread is bound to
-                    // this flag, so it -- and only it -- aborts promptly.
-                    c->cancel.store(true, std::memory_order_relaxed);
-                    // And the global, STILL, for every thread no connection owns. (A worker
-                    // a handler spawns and joins adopts the handler's binding, Tot::
-                    // CancelContextScope, and follows the connection instead.) Dropping this
-                    // would silently make the unbound ones uncancellable, which is the
-                    // failure Tot.h's t_connCancel note documents at length.
-                    // ⚠ A bound thread never reads g_perCommand, so setting it here does
-                    // NOT truncate another connection's scans.
-                    Tot::RequestPerCommand();
                 }
             }
         }
@@ -1242,9 +1193,6 @@ void Fern::AcceptLoop() {
             m_conns.push_back(conn);
             connCount = m_conns.size();
             m_clientConnected = true;
-            // On every connect, not only into an empty registry: a lane that dropped while its sibling stays connected
-            // would leave the latch set for the life of the process.
-            ReevaluatePerCommandCancel();
         }
         // Registered with no thread to serve it, the connection would stay for the life of the process.
         struct Unserved {
@@ -1521,10 +1469,6 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
         if (it != m_conns.end()) m_conns.erase(it);
         last = m_conns.empty();
         m_clientConnected = !m_conns.empty();
-        // Safe to clear here: this runs strictly AFTER the handler returned, so an
-        // orphaned scan on this connection has already unwound and can no longer
-        // need the cancel it raised.
-        ReevaluatePerCommandCancel();
     }
 
     CloseConnOnce(*conn);
