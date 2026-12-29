@@ -19,8 +19,8 @@ public static class FlyText
     /// <summary>The readout while Fly is off over a pawn that flies anyway: the game's own flight, or what a Fly just
     /// turned off leaves until the pawn lands. There is nothing to take off from.</summary>
     public static string AlreadyFlying(int mode, int collision)
-        => string.Format(System.Globalization.CultureInfo.InvariantCulture, AobMakerStatus.Say(KeyAlreadyFlying,
-            "Fly is off, but the pawn is already in flying mode (MovementMode = {0}{1}): the game's own flight, or a Fly that has not landed yet."),
+        => AobMakerStatus.Say(KeyAlreadyFlying,
+            "Fly is off, but the pawn is already in flying mode (MovementMode = {0}{1}): the game's own flight, or a Fly that has not landed yet.",
             mode, CollisionClause(collision));
 
     /// <summary>The enable line's mode word: the one asked for when the pawn reads that way, else the request and what
