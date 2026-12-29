@@ -259,6 +259,7 @@ public sealed class PipeClient : IPipeClient
                 removed.TrySetCanceled(ct);
         });
 
+        bool ended = false;
         var json = request.ToJsonString();
         _log.Debug(Constants.LogCatPipe, $"Pipe TX: {LogBody(json)}");
 
@@ -267,13 +268,12 @@ public sealed class PipeClient : IPipeClient
             // [PIPE-WRITE-NEVER-ENDS-2026-12-29] A write whose pipe is closed under it may never be told that it
             // ended, and those behind it then wait for its lock. So the request's own end is waited for beside it.
             var writing = WriteAsync();
-            if (await Task.WhenAny(writing, tcs.Task) != writing)
-            {
+            ended = await Task.WhenAny(writing, tcs.Task) != writing;
+            if (ended)
                 _ = writing.ContinueWith(static w => _ = w.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                return await tcs.Task;
-            }
-            await writing;
+            else
+                await writing;
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException
                                    || (ex is OperationCanceledException && !ct.IsCancellationRequested))
@@ -311,7 +311,7 @@ public sealed class PipeClient : IPipeClient
                 // A deliberate DisconnectAsync/Dispose. Still a cancel — the behaviour
                 // callers already rely on — but with the token that caused it.
                 case SendFailure.Disconnecting:
-                    throw new OperationCanceledException("Pipe disconnected during send", ex, _cts.Token);
+                    throw new OperationCanceledException("Pipe disconnected during send", ex, new CancellationToken(canceled: true));
 
                 // The pipe died under us. Same exception type the read loop's finally
                 // hands to every other in-flight request for the same event.
@@ -331,7 +331,7 @@ public sealed class PipeClient : IPipeClient
         // buffered), neither the IOException filters nor the loop's one-shot drain
         // will ever complete this tcs, so a ct=None caller would await it forever.
         // Re-check now that the entry is registered and fail the orphan ourselves.
-        if (!IsConnected || _cts.IsCancellationRequested)
+        if (!ended && (!IsConnected || _cts.IsCancellationRequested))
         {
             _txMeta.TryRemove(id, out _);
             if (_pending.TryRemove(id, out var orphan))

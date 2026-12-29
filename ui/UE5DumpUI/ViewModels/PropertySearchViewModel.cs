@@ -887,7 +887,7 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
                 // but NOT a row whose previous sweep hit the deadline: re-running that
                 // one can still find something, so treating it as done would make the
                 // partial answer permanent.
-                if (rows.Find(m => !string.IsNullOrEmpty(m.XrefInfo) && !XrefFormat.IsPartialCell(m.XrefInfo)) is { } known)
+                if (rows.Find(m => XrefFormat.IsAnswer(m.XrefInfo)) is { } known)
                 { rows.ForEach(m => m.XrefInfo = known.XrefInfo); cached++; continue; }
                 try
                 {

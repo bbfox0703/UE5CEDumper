@@ -323,6 +323,16 @@ public class PartialResultNoticeTests
     public void IsPartialCell_only_flags_cells_the_deadline_truncated(string? cell, bool expected)
         => Assert.Equal(expected, XrefFormat.IsPartialCell(cell));
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("—", false)]
+    [InlineData("0 ⚠ partial", false)]
+    [InlineData("0", true)]
+    [InlineData("200+ · A, B, …", true)]
+    public void IsAnswer_keeps_what_a_second_scan_would_not_better(string? cell, bool expected)
+        => Assert.Equal(expected, XrefFormat.IsAnswer(cell));
+
     // ---- [PARTIAL-UNIT-PLURAL] a counted noun is passed whole, singular and plural, never built from "s" ----
     //
     // The clauses wrote "{unit}(s)" and "{unit}s", so Find Func's "class" read "2 of 5 class(s) ... a 0 on those

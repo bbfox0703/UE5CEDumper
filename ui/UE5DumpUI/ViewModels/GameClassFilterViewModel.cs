@@ -351,7 +351,7 @@ public partial class GameClassFilterViewModel : ViewModelBase
                 // Skip rows already scanned (XrefInfo persists across filter changes) —
                 // but NOT one whose previous sweep hit the deadline, or the partial answer
                 // becomes permanent for the session and a re-run cannot improve it.
-                if (!string.IsNullOrEmpty(entry.XrefInfo) && !XrefFormat.IsPartialCell(entry.XrefInfo))
+                if (XrefFormat.IsAnswer(entry.XrefInfo))
                 { cached++; continue; }
                 try
                 {

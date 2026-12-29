@@ -240,7 +240,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
                 ct.ThrowIfCancellationRequested();
                 // Skip rows already scanned (XrefInfo persists across filter changes) —
                 // but NOT one whose previous sweep hit the deadline.
-                if (rows.Find(r => !string.IsNullOrEmpty(r.XrefInfo) && !XrefFormat.IsPartialCell(r.XrefInfo)) is { } known)
+                if (rows.Find(r => XrefFormat.IsAnswer(r.XrefInfo)) is { } known)
                 { rows.ForEach(r => r.XrefInfo = known.XrefInfo); cached++; continue; }
                 try
                 {

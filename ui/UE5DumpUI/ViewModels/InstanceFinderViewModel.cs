@@ -1164,7 +1164,7 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
                 rows++;
                 // A partial cell is not a finished answer — re-running it can still find
                 // more, so it must not be treated as cached.
-                if (!string.IsNullOrEmpty(inst.XrefInfo) && !XrefFormat.IsPartialCell(inst.XrefInfo))
+                if (XrefFormat.IsAnswer(inst.XrefInfo))
                 { reused++; continue; }
                 if (string.IsNullOrEmpty(inst.ClassAddress)) { inst.XrefInfo = "—"; continue; }
                 if (classCache.TryGetValue(inst.ClassAddress, out var hit)) { inst.XrefInfo = hit; reused++; continue; }
