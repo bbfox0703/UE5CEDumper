@@ -501,8 +501,8 @@ internal static class McpWriteTools
         Constants.McpMinDllBuildForInvokeGrants =>
             "its invoke_function cannot check a call against the function a grant names",
         Constants.McpMinDllBuildForRawWrites =>
-            "its write_mem could write code or read-only memory and ignores the bytes read first, and its invoke queue "
-            + "would run this server's call beside the user's",
+            "its write_mem could write code or read-only memory and ignores the bytes read first, its invoke queue would "
+            + "run this server's call beside the user's, and it does not record who turned the debug camera on",
         _ => "it cannot keep this server's changes off the user's",
     };
 

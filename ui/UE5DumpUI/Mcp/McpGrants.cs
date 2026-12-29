@@ -725,7 +725,7 @@ public sealed partial class McpGrants
         return cmd switch
         {
             "write_mem" when cap?.Kind == McpGrantKind.Field => Constants.McpMinDllBuildForFieldWrites,
-            "write_mem" or "invoke_function" => Constants.McpMinDllBuildForRawWrites,
+            "write_mem" or "invoke_function" or "set_debug_camera" => Constants.McpMinDllBuildForRawWrites,
             _ => Constants.McpMinDllBuildForWrites,
         };
     }
