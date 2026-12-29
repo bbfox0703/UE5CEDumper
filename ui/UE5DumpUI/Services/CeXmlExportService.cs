@@ -3938,7 +3938,8 @@ public static class CeXmlExportService
     ///
     /// TSparseArray addressing:
     /// - Group header: Address=+{fieldOffset}, Offsets=[0] → dereferences TSparseArray.Data pointer
-    /// - Element leaf: Address=+{allocatedIndex * stride}, type from SetElemType
+    /// - Element: Address=+{allocatedIndex * stride}, a leaf of the type SetElemType, a struct's fields, or, for an
+    ///   object pointer the resolver walked, that object's fields as <see cref="EmitObjectArrayProperty"/> writes them
     /// </summary>
     private static void EmitSetProperty(StringBuilder sb, string indent, LiveFieldValue field)
     {
@@ -3972,8 +3973,18 @@ public static class CeXmlExportService
         var padSet = new HashSet<int>(pads);
         string padStruct = elemStruct && pads.Count > 0
             ? ResolvedStructTemplate(field.SetElements.Select(e => e.Index), dataBase, stride, 0) : "";
+
+        // [CEXML-SET-OBJECT-FLAT] The fields of the object an item points at. Null when the item stays a flat pointer:
+        // not resolved, or an asset the noise filter keeps out.
+        List<LiveFieldValue>? OpenedBy(ContainerElementValue e) =>
+            IsRawObjectPtrSlot(field.SetElemType) && !string.IsNullOrEmpty(e.KeyPtrAddress)
+            && !(_excludeSystemComponents && CeExportNoiseFilter.IsSystemComponent(e.KeyPtrClassName))
+            && _resolvedInstancesState != null
+            && _resolvedInstancesState.TryGetValue(e.KeyPtrAddress, out var t) && t.Count > 0 ? t : null;
+        var layout = field.SetElements.Find(e => OpenedBy(e) != null);   // what a padded slot is laid out like
+
         EmitFindEntry(sb, childIndent,
-            !IsAssetPtrType(field.SetElemType) && (ceElem != null || IsStringProperty(field.SetElemType))
+            layout == null && !IsAssetPtrType(field.SetElemType) && (ceElem != null || IsStringProperty(field.SetElemType))
                 ? field.SetElements.Count + pads.Count : null);
 
         bool outerPad = _inPadRow;   // this container may itself be inside a padded row
@@ -3997,6 +4008,18 @@ public static class CeXmlExportService
             {
                 // [UE4-ASSETPTR-EXPORTS] Before the scalar leaf: the weak pair names nothing while unloaded.
                 EmitAssetPtrGroup(sb, childIndent, DecorateDesc(bareName, elemByteOffset, null), $"+{elemByteOffset:X}");
+            }
+            else if ((isPad ? layout : elem) is { } opened && OpenedBy(opened) is { } children)
+            {
+                _curRowColor = CollapsedItemColor(children, elem.Index);
+                EmitDrilledPointer(sb, childIndent, new LiveFieldValue
+                {
+                    Name = $"[{elem.Index}]", TypeName = field.SetElemType, Offset = elemByteOffset, Size = field.SetElemSize,
+                    PtrAddress = isPad ? PadPointerKey(field, dataBase, elemByteOffset) : elem.KeyPtrAddress,
+                    PtrName = isPad ? "" : elem.KeyPtrName,
+                    PtrClassName = opened.KeyPtrClassName,
+                }, children, _resolvedStructsState, _resolvedInstancesState!);
+                _curRowColor = null;
             }
             else if (ceElem != null)
             {

@@ -31,7 +31,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[SENSE-COUNTERS-PROCESS-WIDE]` | LOW | The UI's PERF line for an operation also counts commands the MCP server ran in the meantime. | nothing | todo |
 | `[GNAMES-STRINGREF-FINDS-NOTHING]` | LOW | The fallback that looks for GNames through a known string found nothing on any Everspace 2 build; fix it or remove it. | nothing | todo |
 | `[FIXED-ARRAY-REST-2026-12-23]` | LOW | Fixed-size C arrays still show only the first value in Dump Explorer, DataTable rows, dissect, Freeze and Force. | nothing | todo |
-| `[CEXML-SET-OBJECT-FLAT]` | LOW | In a CE table export, a set of object pointers lists its items as flat values that cannot be opened. | nothing | todo |
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists; at Drill Depth 0 struct array enums show numbers. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | LOW | A file larger than the Recycle Bin is deleted for good without a warning. | nothing | todo |
 | `from the re-derivation playbook is not committed` | LOW | The MindsEye playbook tells the reader to run find_anchors.py, which is not in the repo; commit it or rewrite steps 0 to 2. | nothing | todo |
