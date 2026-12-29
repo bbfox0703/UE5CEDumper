@@ -3769,7 +3769,7 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
 - **`AppDataRetentionPolicy.cs:13-15`**: the parameter doc says "unused" means max(write, access), but
   the method it points to deliberately uses write time only. A maintainer who "restores" the doc's
   version would silently disable the `Snapshots\` sweep.
-- **SDK / USMAP exports** write straight to the final file name (`MainWindowViewModel.cs` ~3512/3660).
+- ✅ **Done 2026-12-29, red then green; in build 3833.** The symbol exports too. **SDK / USMAP exports** write straight to the final file name (`MainWindowViewModel.cs` ~3512/3660).
   A disconnect mid-write can leave a truncated file, where DumpAll uses `.partial`.
 - **Live Funcs' Diff baseline survives a reconnect to a different game** (`ResetOnDisconnect` keeps
   `_baseline`). Also, `SetBaseline` sets `DiffMode = true` expecting a refresh, which does not fire

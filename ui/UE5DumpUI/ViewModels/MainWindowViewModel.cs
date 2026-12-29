@@ -3919,7 +3919,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             progress.Report("Writing file...");
             var content = generator(symbols, moduleName);
-            await File.WriteAllTextAsync(filePath, content);
+            await ExportFile.WriteTextAsync(filePath, content);
 
             progress.Complete($"Exported {symbols.Count} symbols");
             _log.Info($"Symbols exported to {filePath} ({symbols.Count} entries)");
@@ -3956,7 +3956,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             // the service's per-class walk.
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_connectionCts.Token);
             var content = await SdkExportService.GenerateFullSdkAsync(_dump, progress, cts.Token);
-            await File.WriteAllTextAsync(filePath, content, cts.Token);
+            await ExportFile.WriteTextAsync(filePath, content, cts.Token);
 
             progress.Complete("SDK exported");
             _log.Info($"Full SDK exported to {filePath}");
@@ -4180,7 +4180,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_connectionCts.Token);
             var warnings = new List<string>();
             var bytes = await UsmapExportService.GenerateUsmapAsync(_dump, progress, cts.Token, warnings);
-            await File.WriteAllBytesAsync(filePath, bytes, cts.Token);
+            await ExportFile.WriteBytesAsync(filePath, bytes, cts.Token);
 
             // [P1-ENUMNAMES] The enum warning stays on the final status, and in the log: a progress line is overwritten
             // one round-trip later, so the export would end on a bare "USMAP exported" over a file whose enums were all
