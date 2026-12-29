@@ -3778,7 +3778,8 @@ public sealed class DumpService : IDumpService
             // scan_status completion carries the full FillPointerSnapshot payload, so
             // BuildEngineState reads ue_version / version_detected straight off `res`.
             // Re-parsing them here to pass back in would just be a second copy that can drift.
-            engineState = BuildEngineState(res);
+            // The offsets verdict is not in it [SCAN-OFFSETS-VERDICT-2026-12-29].
+            engineState = BuildEngineState(res, offsets: await TryGetOffsetsAsync(ct));
         }
 
         return new ScanStatusResult
