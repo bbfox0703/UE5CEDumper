@@ -3492,7 +3492,7 @@ into freed heap and still prints `Written: …` (`:5406`, `:5418`).
 - **Live Walker status messages.** `RefreshAsync` opens with `ClearStatus()`, so with Auto on, a
   message from another action stays up for at most one interval (≥ 6 s). No warning whose loss matters
   was found.
-- **Pointer panel.** `ResetDiagnosticsAsync`'s "Reset done" is erased at once by the refresh it
+- ✅ **Done 2026-12-29, red then green; in build 3833.** **Pointer panel.** `ResetDiagnosticsAsync`'s "Reset done" is erased at once by the refresh it
   awaits (`PointerPanelViewModel.cs:1480-1483 → :1458`). It is a confirmation, not a warning.
 
 ⬜ **For the fix pass:** `[P4-OTHER-INSTANCE]` and `[P4-GUESS-SHIFT]` share one gate and land

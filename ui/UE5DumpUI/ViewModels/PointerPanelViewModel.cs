@@ -1881,10 +1881,11 @@ public partial class PointerPanelViewModel : ViewModelBase
             await _dump.ResetDiagnosticsAsync();
             DiagCommands.Clear();
             DiagSummary = DiagProcess = DiagGameThread = "";
-            DiagStatus = Res.Get("str.System.Diag.Reset.Done");
             // Immediately re-read so the card shows a live (empty) baseline rather
             // than looking broken until the user clicks Refresh.
             await RefreshDiagnosticsAsync();
+            // After the re-read, which empties the line when it succeeds and says so when it fails.
+            if (DiagStatus.Length == 0) DiagStatus = Res.Get("str.System.Diag.Reset.Done");
         }
         catch (Exception ex)
         {

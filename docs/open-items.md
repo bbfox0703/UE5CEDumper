@@ -72,7 +72,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[SEIN-UNROUTED-CATS]` | INFO | The PROXY and SEETHRU log categories have no route and land in init.log only by the fallback. | nothing | todo |
 | `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
 | `Two stale comments` | INFO | A Genau comment says a re-scan flips the validated line from NO to YES, which it does not do. | nothing | todo |
-| `` **Pointer panel.** `ResetDiagnosticsAsync` `` | INFO | The Reset done message in the Pointer panel is erased at once by the refresh that follows it. | nothing | todo |
 | `**A comment contradicts the code**` | INFO | Unverified lead: the Find Refs sparse-delegate comment names a gate the code does not test. | nothing | todo |
 | `` `:429` says the Self-Test `` | INFO | The Self-Test hint claims it confirms the ProcessEvent slot, which the test cannot establish. | nothing | todo |
 | `**Game Class Filter:** a disconnect cancels the batch` | INFO | A disconnect during Find Func leaves a cancelled at N of M message over an emptied grid. | nothing | todo |
