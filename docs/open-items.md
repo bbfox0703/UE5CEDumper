@@ -53,7 +53,6 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `[VND9-01]` | MED | Check that a real soft reference to an actor on UE 5.6 or later shows the actor's path, not only its level. | DumperTest 5.8 with a new field | todo |
 | `[VND10-A1]` | MED | Phantom Blade Zero's own object layout was only tested on made-up memory; run it on the game once, including map, set and enum fields. | Phantom Blade Zero | register |
 | `[CEXML-HANDLE-HOP]` | MED | Locate an object reachable only through a weak pointer or delegate, Copy CE XML, and check the table starts at that object with a warning. | PUKEY GODDESS SHOT TRICK + Cheat Engine | todo |
-| `[AC13-STEP4-2026-08-23]` | INFO | No test or screen shows that a pipe request failing while it is sent still counts in the transport time; add an in-process pipe test or show the figure in the UI. | nothing | register |
 | `W3-XREF-CAP` | LOW | See a '200+' reference count in Property Search, on a field that more than 200 functions touch. | a Blueprint-heavy game in gameplay | todo |
 | `[USMAP-ENUM-SIGNEDNESS]` | LOW | Parse a cooked asset that holds a signed enum with our .usmap, to prove the enum type we now write is right. | a cooked asset with a signed enum | todo |
 | `LW-CRUMB-UNDERSCORE` | LOW | Check that Proxy Deploy's drive boxes keep the underscore in a volume label. | a drive with an underscore in its label | todo |

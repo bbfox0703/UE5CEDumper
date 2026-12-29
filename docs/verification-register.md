@@ -4810,7 +4810,12 @@ repo's.
 
 > 📦 **Archived 2026-12-29:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-12-29-build-3831.md](archive/verification-register-closed-2026-12-29-build-3831.md): `[SOLIDEHOLD-2026-08-22]`. Grep the tag; tags resolve across files.
 
-### 🟡 AC13 step 4 — PARTIALLY CLOSED 2026-08-23 `[AC13-STEP4-2026-08-23]`: option (2) was attempted, one half landed, and the other hit a wall worth writing down
+### ✅ AC13 step 4 — CLOSED 2026-12-29 `[AC13-STEP4-2026-08-23]`: a request that dies in its write counts in the transport time
+
+`PipeTransportStatsPlacementTests.ARequestThatDiesInTheWrite_IsCountedAsTransport` connects a `PipeClient` to a pipe server in the test
+process and lets the write fail after 200 ms. The second wall below was the test server's zero-byte buffer: the client's writer sends
+its byte-order mark while it connects, and that write waits for a reader. The first was gone, `ConnectAsync` takes a name. The entry of
+2026-08-23 as it was:
 
 **`PipeTransportStats` is no longer untested.** `ui/UE5DumpUI.Tests/PipeTransportStatsPlacementTests.cs`
 adds two deterministic tests, **both negative-controlled against a deliberately broken build**:
@@ -11574,7 +11579,7 @@ post 側三次都選 `0x7FF74B0BC264`,pre 側選過 `0x7FF74B0CAC34` 和 `0x7FF7
 |---|--------|------|
 | 1 | 手上若有 GObjects AOB 真的掃不到的 UE 遊戲,對它跑 `uv run python tools/verify/genau_rip_recovery_ab.py`(rig 對任何宿主都能跑)。 | 兩側 GObjects 逐 byte 相同。<br>⚠ **先確認它解出來的是真的**:比對 `Objects=` 和該遊戲實際物件數;數字離譜就跟 DumperTest 一樣是假陽性,那樣的相同或不同都不算數。 |
 
-### ⬜ AC13 / AC14 —— Pipe 傳輸計時、關閉時的 reader（剩下的一件見 `[AC13-STEP4-2026-08-23]`）
+### ✅ AC13 / AC14 —— Pipe 傳輸計時、關閉時的 reader — **CLOSED 2026-12-29**（最後一件見 `[AC13-STEP4-2026-08-23]`）
 
 *優先度 **低***
 
