@@ -354,7 +354,7 @@ local EXPORTS = {
   'UE5_WalkClassBegin', 'UE5_WalkClassGetField', 'UE5_WalkClassEnd',
   'UE5_GetFieldStructClass', 'UE5_GetFieldBoolMask', 'UE5_GetClassPropsSize',
   'UE5_GetObjectName', 'UE5_GetObjectClass', 'UE5_FindObject', 'UE5_FindClass',
-  'UE5_GetObjectOuter',
+  'UE5_GetObjectOuter', 'UE5_GetFieldArrayDim',
 }
 local function injectDll()
   for _, n in ipairs(EXPORTS) do SYMBOLS[n] = { export = n } end
@@ -374,6 +374,7 @@ local function serveWalk(fields, failIndex, failMode)
   -- back to 0x20 rather than treat "no evidence" as evidence. Individual cases
   -- override this to model a case-preserving-FName build.
   RESULTS['UE5_GetObjectOuter'] = function() return 0 end
+  RESULTS['UE5_GetFieldArrayDim'] = function(_, faddr) return fields[faddr - 0xF000 + 1].dim or 1 end
   RESULTS['UE5_WalkClassGetField'] = function(_, i, addrBuf, nameBuf, _n, typeBuf, _t, offBuf, sizeBuf)
     if failIndex ~= nil and i == failIndex then
       -- Leave every buffer exactly as the previous field left it.
@@ -791,6 +792,79 @@ do
   RESULTS['UE5_GetFieldBoolMask'] = function() return 0 end
   local s = dissect.createFromClass(0xC1A55, 'Plain')
   eq(s.Element[0].Vartype, vtByte, 'no mask -> whole byte')
+end
+
+-- ============================================================
+-- FIXED-ARRAY-REST-2026-12-23: a property of a fixed number of values has a row for each.
+-- ============================================================
+
+local function rowsOf(s, from, to)
+  local out = {}
+  for i = from, to do out[#out + 1] = string.format('%s@%X', s.Element[i].Name, s.Element[i].Offset) end
+  return table.concat(out, ' ')
+end
+local function callsOf(name)
+  local n = 0
+  for _, c in ipairs(CALLS) do if c.name == name then n = n + 1 end end
+  return n
+end
+local AMMO = {
+  { name = 'Ammo',   typeName = 'IntProperty',   offset = 0x30, size = 4, dim = 3 },
+  { name = 'Speed',  typeName = 'FloatProperty', offset = 0x3C, size = 4 },
+  { name = 'Mana',   typeName = 'FloatProperty', offset = 0x40, size = 4 },
+  { name = 'bSlots', typeName = 'BoolProperty',  offset = 0x44, size = 1, dim = 2 },
+}
+
+case('FIXED-ARRAY-REST-2026-12-23: every value of an array property has its row')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(AMMO)
+  RESULTS['UE5_GetFieldBoolMask'] = function() return 0xFF end
+  local s = dissect.createFromClass(0xC1A55, 'Gun')
+  eq(s.Count, 7 + 6, 'three, one, one and two rows, and the UObject header')
+  eq(rowsOf(s, 0, 6), 'Ammo[0]@30 Ammo[1]@34 Ammo[2]@38 Speed@3C Mana@40 bSlots[0]@44 bSlots[1]@45', 'each at its own offset')
+  eq(s.Element[2].Vartype, vtDword, 'of the property\'s own type')
+  eq(callsOf('UE5_GetFieldArrayDim'), 2, 'only a field with room after it is asked about: each call is a remote thread')
+end
+
+case('FIXED-ARRAY-REST-2026-12-23: a DLL without the export gives one row, as before')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(AMMO)
+  SYMBOLS['UE5_GetFieldArrayDim'] = nil
+  RESULTS['UE5_GetFieldBoolMask'] = function() return 0xFF end
+  local s = dissect.createFromClass(0xC1A55, 'Gun')
+  eq(s and rowsOf(s, 0, 3), 'Ammo@30 Speed@3C Mana@40 bSlots@44', 'the names and places of a DLL that says no count')
+end
+
+case('FIXED-ARRAY-REST-2026-12-23: a long array is cut and says so')
+do
+  resetWorld(); dissect.clearAll(); injectDll()
+  serveWalk({ { name = 'Track', typeName = 'FloatProperty', offset = 0x40, size = 4, dim = 100 } })
+  local s = dissect.createFromClass(0xC1A55, 'Long')
+  eq(s.Count, 64 + 1 + 6, 'sixty-four values, one note, the header')
+  eq(s.Element[63].Name, 'Track[63]', 'the last value listed')
+  contains(s.Element[64].Name, '36 more', 'the note counts the rest')
+  eq(s.Element[64].Offset, 0x40 + 64 * 4, 'and stands where they start')
+end
+
+case('FIXED-ARRAY-REST-2026-12-23: an array of structs is each struct\'s fields, walked once')
+do
+  resetWorld(); dissect.clearAll(); injectDll()
+  local OUTER, INNER = 0x17E5, 0x14EE5
+  local begun = nil
+  serveWalk({ { name = 'Slots', typeName = 'StructProperty', offset = 0x40, size = 8, dim = 2 } })
+  local outerField = RESULTS['UE5_WalkClassGetField']
+  RESULTS['UE5_WalkClassBegin'] = function(_, addr) begun = addr; return addr == OUTER and 1 or 2 end
+  RESULTS['UE5_GetFieldStructClass'] = function() return INNER end
+  RESULTS['UE5_GetFieldArrayDim'] = function(_, faddr) return faddr == 0xF000 and 2 or 1 end
+  RESULTS['UE5_WalkClassGetField'] = function(st, i, addrBuf, nameBuf, n, typeBuf, t, offBuf, sizeBuf)
+    if begun == OUTER then return outerField(st, i, addrBuf, nameBuf, n, typeBuf, t, offBuf, sizeBuf) end
+    MEM[nameBuf] = i == 0 and 'Id' or 'Num'; MEM[typeBuf] = 'IntProperty'; MEM[offBuf] = i * 4; MEM[sizeBuf] = 4
+    MEM[addrBuf] = 0xE000 + i
+    return 1
+  end
+  local s = dissect.createFromClass(OUTER, 'Bag')
+  eq(rowsOf(s, 0, 3), 'Slots[0].Id@40 Slots[0].Num@44 Slots[1].Id@48 Slots[1].Num@4C', 'each struct at its own place')
+  eq(callsOf('UE5_WalkClassBegin'), 2, 'the struct\'s own fields are read once')
 end
 
 -- ============================================================

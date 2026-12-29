@@ -1789,6 +1789,21 @@ int main() {
         check("READ.12 a class's size", UE5_GetClassPropsSize(cActor) == 0x50 && UE5_GetClassPropsSize(0) == 0);
         check("READ.13 a bool's bit, and none for a float", UE5_GetFieldBoolMask(g_field["bHidden"]) == 4
               && UE5_GetFieldBoolMask(g_field["Health"]) == 0 && UE5_GetFieldBoolMask(0) == 0);
+        {   // [FIXED-ARRAY-REST-2026-12-23]
+            const auto dimOf = [&](int32_t dim) {
+                const uintptr_t f = Blob();
+                Put32(f, DynOff::FPROPERTY_ELEMSIZE - 4, dim);
+                return UE5_GetFieldArrayDim(f);
+            };
+            check("READ.13a how many values a field holds", UE5_GetFieldArrayDim(g_field["Health"]) == 1 && dimOf(3) == 3 && dimOf(0x10000) == 0x10000);
+            check("READ.13b one where the count is no count", dimOf(0) == 1 && dimOf(-1) == 1 && dimOf(0x10001) == 1 && UE5_GetFieldArrayDim(0) == 1 && UE5_GetFieldArrayDim(0x10) == 1);
+            DynOff::bUseFProperty = false;
+            const uintptr_t old = Blob();
+            Put32(old, DynOff::UPROPERTY_ELEMSIZE - 4, 5);
+            const int32_t was = UE5_GetFieldArrayDim(old);
+            DynOff::bUseFProperty = true;
+            check("READ.13c UProperty's own place", was == 5, num(was));
+        }
         check("READ.14 a field's struct and a field's class", UE5_GetFieldStructClass(g_field["Stats"]) == sHealth
               && UE5_GetFieldPropertyClass(g_field["Owner"]) == cActor && UE5_GetFieldPropertyClass(g_field["Stats"]) == 0);
         check("READ.15 the mailbox's address", UE5_GetMailboxAddr() == reinterpret_cast<uintptr_t>(&g_invokeMailbox)
@@ -2328,6 +2343,7 @@ int main() {
         FORWARDED(UE5_ResolveFName, 77ull, cp, 5);
         FORWARDED(UE5_AutoStart);
         FORWARDED(UE5_GetFieldBoolMask, a1);
+        FORWARDED(UE5_GetFieldArrayDim, a1);
         FORWARDED(UE5_GetFieldStructClass, a1);
         FORWARDED(UE5_GetFieldPropertyClass, a1);
         FORWARDED(UE5_GetClassPropsSize, a1);
