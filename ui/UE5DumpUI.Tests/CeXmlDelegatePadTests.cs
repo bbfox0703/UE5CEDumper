@@ -232,6 +232,27 @@ public class CeXmlDelegatePadTests
         Assert.Null(entry.Element("GroupHeader"));
     }
 
+    /// <summary>A bound one has a target, which the walk into a struct copies apart from the plain values.</summary>
+    [Theory]
+    [InlineData("0x1ED06BBD460")]
+    [InlineData("")]
+    public async System.Threading.Tasks.Task ADelegateInsideAStruct_IsARecordOnItsPayload(string target)
+    {
+        var dump = new StubDumpService();
+        dump.RegisterStruct("0x70000", new InstanceWalkResult
+        {
+            Address = "0x70000", Name = "Set", ClassName = "Set",
+            Fields = new() { new LiveFieldValue { Name = "OnPicked", TypeName = "DelegateProperty", Offset = 0x20, Size = 24, DelegatePad = 8, PtrAddress = target } },
+        });
+        var set = new LiveFieldValue
+        {
+            Name = "Set", TypeName = "StructProperty", Offset = 0x80, Size = 72, StructDataAddr = "0x70000", StructClassAddr = "0x902", StructTypeName = "Set",
+        };
+        var row = Assert.Single(Assert.Single(await CeXmlExportService.ResolveStructFieldsAsync(dump, new[] { set })).Value);
+
+        Assert.Equal((0x20, 8), (row.Offset, row.DelegatePad));
+    }
+
     /// <summary>A DataTable row's fields take a path of their own to the same record.</summary>
     [Fact]
     public void ADelegateInADataTableRow_IsARecordOnItsPayload()

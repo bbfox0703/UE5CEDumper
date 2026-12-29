@@ -1267,6 +1267,14 @@ static void Tables() {
         k.rows = { { "First", [](uintptr_t at) { for (int i = 0; i < 4; ++i) Put(at + 4u * static_cast<uintptr_t>(i), 10 + i); Put(at + 0x1C, 7.5f); Wide(at + 0x38, L"two"); Put(at + 0x50, g_hero); Put<int32_t>(at + 0x190, 5); } } };
         return Table(s, k);
     });
+    // A checked build's detector stands before a delegate's own bytes, and the row says so.
+    Row("table.delegates", FU, [] {
+        const uintptr_t s = Struct("Calls", 0x70, 8, {
+            Prop("DelegateProperty", "OnPicked", 0, 24), Prop("DelegateProperty", "OnPlain", 0x18, 16), Prop("MulticastInlineDelegateProperty", "OnMany", 0x28, 24),
+            Prop("MulticastDelegateProperty", "OnOld", 0x40, 16), Prop("DelegateProperty", "OnOdd", 0x50, 20) });
+        TableKit k; k.rows = { { "One", [](uintptr_t at) { Bound(at + 8, kHero, kHeroSerial, "OnHit"); } } };
+        return Table(s, k);
+    });
     // One row with a field of every kind.
     Row("table.kinds", FU, [] {
         const uintptr_t v = Vec(), e = Color();
@@ -1386,6 +1394,8 @@ static void Layouts() {
     const auto p = [](const char* type, int32_t size, uintptr_t a = 0) { return Prop(type, "It", 0, size, a); };
     Row("layout.map.name-int", FU, [&] { return map(p("NameProperty", 8), p("IntProperty", 4)); });
     Row("layout.map.name-int.4.21", U, [&] { g_cachedUEVersion = 421; return map(p("NameProperty", 8), p("IntProperty", 4)); });   // an FName was 8-aligned until 4.22
+    Row("layout.map.int-delegate", FU, [&] { return map(p("IntProperty", 4), p("DelegateProperty", 16)); });
+    Row("layout.map.int-delegate.4.21", U, [&] { g_cachedUEVersion = 421; return map(p("IntProperty", 4), p("DelegateProperty", 16)); });
     Row("layout.map.byte-double", FU, [&] { return map(p("ByteProperty", 1), p("DoubleProperty", 8)); });
     Row("layout.map.int-struct", FU, [&] { return map(p("IntProperty", 4), p("StructProperty", 12, Vec())); });
     Row("layout.map.struct-object", FU, [&] { return map(p("StructProperty", 12, Vec()), p("ObjectProperty", 8)); });

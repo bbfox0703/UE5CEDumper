@@ -8187,9 +8187,13 @@ int main(int argc, char** argv) {
         g_cachedUEVersion = 418;
         const int a418 = Ubel::ResolveElementAlignment("NameProperty", 8, 0);
         check("FNAMEALIGN ⭐: non-CPN 4.18 -> 8", a418 == 8, std::to_string(a418).c_str());
+        const int d418 = Ubel::ResolveElementAlignment("DelegateProperty", 16, 0);
+        check("FNAMEALIGN: a delegate holds a name, non-CPN 4.18 -> 8", d418 == 8, std::to_string(d418).c_str());
         g_cachedUEVersion = 427;
         const int a427 = Ubel::ResolveElementAlignment("NameProperty", 8, 0);
         check("FNAMEALIGN control: 4.27 -> 4", a427 == 4, std::to_string(a427).c_str());
+        const int d427 = Ubel::ResolveElementAlignment("DelegateProperty", 16, 0), d427c = Ubel::ResolveElementAlignment("DelegateProperty", 24, 0);
+        check("FNAMEALIGN control: a delegate, 4.27 -> 4, and 8 behind a detector", d427 == 4 && d427c == 8, (std::to_string(d427) + "/" + std::to_string(d427c)).c_str());
         g_cachedUEVersion = 418; DynOff::bCasePreservingName = true;
         const int a418c = Ubel::ResolveElementAlignment("NameProperty", 12, 0);
         check("FNAMEALIGN control: case-preserving 4.18 -> 4", a418c == 4, std::to_string(a418c).c_str());

@@ -1622,6 +1622,10 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
       R"~~(layout elemSize=32 setStride=48 elemStruct=<Quat> map key=32 value=1 valueAt=32 stride=64 keyStruct=<Quat> pairStride=64)~~" },
     { "layout.map.byte-double",
       R"~~(layout elemSize=1 setStride=12 map key=1 value=8 valueAt=8 stride=24 pairStride=24)~~" },
+    { "layout.map.int-delegate",
+      R"~~(layout elemSize=4 setStride=12 map key=4 value=16 valueAt=4 stride=28 pairStride=28)~~" },
+    { "layout.map.int-delegate.4.21 [U]",
+      R"~~(layout elemSize=4 setStride=12 map key=4 value=16 valueAt=8 stride=32 pairStride=32)~~" },
     { "layout.map.int-struct",
       R"~~(layout elemSize=4 setStride=12 map key=4 value=12 valueAt=4 stride=24 valueStruct=<Vector> pairStride=24)~~" },
     { "layout.map.name-int",
@@ -4199,6 +4203,14 @@ Weight:FloatProperty@4/4 typed='10' hex='00002041'
   row[2] 'Potion' at <#4>
 Price:IntProperty@0/4 typed='30' hex='1E000000'
 Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.delegates",
+      R"~~(table ok rows=1 mapAt=48 struct=<Calls> structName='Calls' fname=8 stride=24
+  row[0] 'One' at <#2>
+OnPicked:DelegateProperty@0/24 hex='000000000000000007000000460000001400000000000000' pad=8
+OnPlain:DelegateProperty@18/16 hex='00000000000000000000000000000000'
+OnMany:MulticastInlineDelegateProperty@28/24 hex='000000000000000000000000000000000000000000000000' pad=8
+OnOld:MulticastDelegateProperty@40/16 hex='00000000000000000000000000000000'
+OnOdd:DelegateProperty@50/20 hex='0000000000000000000000000000000000000000')~~" },
     { "table.elements-gone",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "table.elsewhere",
