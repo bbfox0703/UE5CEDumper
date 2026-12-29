@@ -4461,6 +4461,26 @@ public class DumpServiceTests
     // [BOOL-NATIVE-SEARCH] -- both search parsers must carry the DLL's bool_native. Without it a
     // mask-less bool is native OR unresolved, and every freeze path downstream read it as native.
     [Fact]
+    public async Task BothPropertySearches_ParseHowManyValuesAFixedArrayHas()   // [FIXED-ARRAY-REST-2026-12-23]
+    {
+        _pipe.SetHandler(_ => JsonNode.Parse("""
+            {"ok":true,"total":2,"results":[
+              {"class_name":"Gun","prop_name":"Ammo[1]","prop_type":"IntProperty","prop_offset":52,"prop_size":4,"array_dim":3},
+              {"class_name":"Gun","prop_name":"Clip","prop_type":"IntProperty","prop_offset":64,"prop_size":4}]}
+            """)!.AsObject());
+        var res = await CreateService().SearchPropertiesAsync("m", ct: TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { 3, 1 }, res.Results.Select(m => m.ArrayDim));
+
+        var batch = DumpService.ParseSearchPropertiesBatchForTest("""
+            {"per_query":[{"query":"m","match_count":2,"results":[
+              {"class_name":"Gun","prop_name":"Ammo","prop_type":"IntProperty","prop_offset":48,"prop_size":4,"array_dim":3},
+              {"class_name":"Gun","prop_name":"Clip","prop_type":"IntProperty","prop_offset":64,"prop_size":4}]}],
+             "query_count":1,"total":2,"scanned_classes":1,"scanned_objects":1}
+            """);
+        Assert.Equal(new[] { 3, 1 }, batch.PerQuery[0].Results.Select(m => m.ArrayDim));
+    }
+
+    [Fact]
     public async Task SearchPropertiesAsync_ParsesBoolNative()
     {
         _pipe.SetHandler(_ => new JsonObject

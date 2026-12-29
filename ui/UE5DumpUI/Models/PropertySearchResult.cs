@@ -31,6 +31,11 @@ public partial class PropertySearchMatch : ObservableObject
     public string PropType { get; set; } = "";
     public int PropOffset { get; set; }
     public int PropSize { get; set; }
+
+    /// <summary>How many values the property holds (<c>int Stats[4]</c>); 1 for any other, and from an older DLL.
+    /// search_properties sends a row for each value, named <c>Stats[2]</c> and at its own offset; search_properties_batch
+    /// sends the property once, at its first.</summary>
+    public int ArrayDim { get; set; } = 1;
     public string StructType { get; set; } = "";
     public string InnerType { get; set; } = "";
     public string Preview { get; set; } = "";
@@ -98,6 +103,8 @@ public partial class PropertySearchMatch : ObservableObject
     public bool ShowScalarActions => !IsNested;
 
     internal const string KeyNestedNoAction = "str.PropertySearch.NestedNoAction";
+    internal const string KeyArrayValue = "str.PropertySearch.ArrayValue";
+    internal const string KeyArrayValueOfMany = "str.PropertySearch.ArrayValueOfMany";
 
     /// <summary>[LEAD-PROPSEARCH-TOPTIONAL-LEAVES] Why Copy Offset / Freeze / Force did nothing on a nested row. Past a
     /// container its offset is the element struct's, not the class's; inside a TOptional&lt;FStruct&gt; it is the
@@ -132,6 +139,7 @@ public partial class PropertySearchMatch : ObservableObject
 
     /// <summary>
     /// Tooltip for the Property column. Empty for a normal direct field;
+    /// for one value of a fixed array it says of how many;
     /// for a nested (deep) match it explains the dotted path is a drill
     /// route, not a directly-addressable field, and points at how to reach
     /// a live value.
@@ -142,6 +150,14 @@ public partial class PropertySearchMatch : ObservableObject
           "class-absolute address. Use finder to list instances of the owning " +
           "class, then Value Search (by value) or Live Walker (drill the path) " +
           "to reach a live value."
+        : ArrayDim > Constants.MaxArrayValueRows
+        ? Helpers.AobMakerStatus.Say(KeyArrayValueOfMany,
+            "One of the {1} values of {0}, an array of a fixed length. A search lists the first {2}: for a later one, search "
+            + "for its own name, up to {0}[{3}].",
+            Helpers.FixedArrays.PropertyName(PropName), ArrayDim, Constants.MaxArrayValueRows, ArrayDim - 1)
+        : ArrayDim > 1
+        ? Helpers.AobMakerStatus.Say(KeyArrayValue, "One of the {1} values of {0}, an array of a fixed length.",
+            Helpers.FixedArrays.PropertyName(PropName), ArrayDim)
         : null;  // null => no tooltip popup on plain direct-field rows
 
     /// <summary>Display-friendly offset as hex.</summary>

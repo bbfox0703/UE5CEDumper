@@ -614,13 +614,15 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
         List<CheatTableRow> rows,
         int skippedUnsupported,
         int skippedMissingOffset,
-        int skippedUnresolvedBool) BuildRowsFromSelection(
+        int skippedUnresolvedBool,
+        int arrayValuesLeftOut) BuildRowsFromSelection(
             IEnumerable<ScoredPropertyRow> selected)
     {
         var rows = new List<CheatTableRow>();
         int skippedUnsupported = 0;
         int skippedMissingOffset = 0;
         int skippedUnresolvedBool = 0;
+        int arrayValuesLeftOut = 0;
         foreach (var sr in selected)
         {
             if (sr is null) continue;
@@ -647,28 +649,35 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
                 continue;
             }
 
-            var fp = new FreezeScriptParams
+            // A record freezes one value, and the row of a fixed array stands for all it has.
+            int values = Math.Clamp(sr.Match.ArrayDim, 1, Constants.MaxArrayValueRows);
+            arrayValuesLeftOut += Math.Max(sr.Match.ArrayDim - values, 0);
+            for (int i = 0; i < values; i++)
             {
-                ClassName       = targetClass,
-                PropertyName    = sr.PropName,
-                PropertyOffset  = sr.PropOffset,
-                UeTypeName      = sr.PropType,
-                PropertySize    = sr.PropSize,
-                BoolFieldMask   = sr.BoolFieldMask,
-                BoolNative      = sr.BoolNative,
-                ValueLiteral    = DefaultFreezeLiteral(sr.PropType),
-            };
-            string desc = targetClass == sr.ClassName
-                ? $"{sr.ClassName}::{sr.PropName}"
-                : $"{sr.ClassName}::{sr.PropName} (defined on {sr.DefiningClassName})";
-            rows.Add(new CtPropertyRow
-            {
-                Category     = PropertyScoringTable.CtGroupName(sr.Category),   // the CT's group, not the chip's label
-                Description  = desc,
-                FreezeParams = fp,
-            });
+                string name = sr.Match.ArrayDim > 1 ? $"{sr.PropName}[{i}]" : sr.PropName;
+                var fp = new FreezeScriptParams
+                {
+                    ClassName       = targetClass,
+                    PropertyName    = name,
+                    PropertyOffset  = sr.PropOffset + i * sr.PropSize,
+                    UeTypeName      = sr.PropType,
+                    PropertySize    = sr.PropSize,
+                    BoolFieldMask   = sr.BoolFieldMask,
+                    BoolNative      = sr.BoolNative,
+                    ValueLiteral    = DefaultFreezeLiteral(sr.PropType),
+                };
+                string desc = targetClass == sr.ClassName
+                    ? $"{sr.ClassName}::{name}"
+                    : $"{sr.ClassName}::{name} (defined on {sr.DefiningClassName})";
+                rows.Add(new CtPropertyRow
+                {
+                    Category     = PropertyScoringTable.CtGroupName(sr.Category),   // the CT's group, not the chip's label
+                    Description  = desc,
+                    FreezeParams = fp,
+                });
+            }
         }
-        return (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool);
+        return (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool, arrayValuesLeftOut);
     }
 
     /// <summary>"Generate Cheat Table from Selection" command. The
@@ -686,7 +695,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
             return;
         }
 
-        var (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool) =
+        var (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool, arrayValuesLeftOut) =
             BuildRowsFromSelection(selected);
 
         if (rows.Count == 0)
@@ -714,6 +723,8 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
             + (skipped > 0 ? $" (skipped {skipped} unsupported / malformed)" : "")
             + (skippedUnresolvedBool > 0
                 ? $" (skipped {skippedUnresolvedBool} bool(s) whose bit could not be resolved)" : "")
+            + (arrayValuesLeftOut > 0
+                ? Res.Format("str.InterestingProps.ArrayValuesLeftOut", arrayValuesLeftOut, Constants.MaxArrayValueRows) : "")
             + ".";
 
         RequestSaveCheatTable?.Invoke(defaultName, ct);

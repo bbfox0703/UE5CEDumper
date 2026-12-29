@@ -603,6 +603,10 @@ public static class Constants
     // (and 5,102 game-only), so a real title genuinely lands past it.
     public const int DefaultClassListCap = 5000;
 
+    // [FIXED-ARRAY-REST-2026-12-23] Values of one fixed array (`int Stats[4]`) that a property search lists, and that a
+    // cheat table gets a record for. The DLL's search has the same number: Aura::kMaxValueRows.
+    public const int MaxArrayValueRows = 32;
+
     // Shared floor/ceiling for EVERY row cap the user can set — Instance Finder, Property
     // Search, Classes. The ceiling is also enforced DLL-side in Fern.cpp per command; the UI
     // clamp is a convenience, not the guarantee. Keep this in step with those clamps —
