@@ -166,7 +166,6 @@ Wanted, not built.
 | `request-param parity` | INFO | Build the two gates: every command and every request key the UI sends is read by the DLL; the rig needs its reader pattern widened first. | nothing | todo |
 | `only 4.26` | INFO | UE 4.26 is the one version without a symbolised monolithic sample for sparse delegates; redundancy, not a gap. | no host known | todo |
 | `[PDB-ORACLE-IDEAS-2026-12-24]` | - | Use the Everspace 2 PDB to check reflection offline, native analysis and Guess? types, and add a string-table text to DumperTest58. | nothing | todo |
-| `[CEXML-SCALAR-DELEGATE]` | - | A CE table export leaves out single-cast delegate fields; only multicast delegates appear. | nothing | todo |
 | `[W4-BOOKMARK-DT]` | - | After a game restart, a bookmark on a DataTable row says the table is gone instead of finding it again. | nothing | todo |
 | `CSX array-of-struct elements are not re-walked` | - | In a CSX export, structs and maps nested inside a struct array's elements stay shallow; CE XML already opens them. | nothing | todo |
 | `Snapshot capture of one chosen class's instances` | - | Let a snapshot capture only one chosen class, for games too large to capture whole, and show a clearer percent captured. | nothing | todo |

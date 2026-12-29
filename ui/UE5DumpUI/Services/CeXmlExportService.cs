@@ -4130,7 +4130,7 @@ public static class CeXmlExportService
                     var baseDesc = DecorateDesc(rowField.Name, rowField.Offset, LeafTypeLabel(rowField));
                     var ddLink = TryGetEnumDropDown(rowField, baseDesc);
                     EmitLeaf(sb, fieldIndent, ddLink.desc ?? baseDesc, ceField,
-                        $"+{rowField.Offset:X}", null,
+                        $"+{CeOffset(rowField):X}", null,
                         dropDownContent: ddLink.content,
                         dropDownListLink: ddLink.link);
                 }
@@ -4701,7 +4701,7 @@ public static class CeXmlExportService
 
     /// <summary>
     /// Map UE property type + field metadata to CE field info.
-    /// Returns null for unsupported/unknown types (struct, array, delegate, etc.).
+    /// Returns null for unsupported/unknown types (struct, array, etc.).
     ///
     /// Signedness rules:
     /// - Signed: IntProperty (int32), Int8Property, Int16Property, Int64Property
@@ -4767,6 +4767,16 @@ public static class CeXmlExportService
 
             // Interface: first 8 bytes is UObject*, show as pointer
             "InterfaceProperty" => new CeFieldInfo("8 Bytes", ShowAsHex: true),
+
+            // [CEXML-SCALAR-DELEGATE] The payload's first 8 bytes: a single-cast delegate's bound object as a weak
+            // pair, a multicast's list pointer where no list came with the field. The caller's offset carries the
+            // access-detector pad (CeOffset). A sparse one is its bIsBound byte; the bindings live elsewhere.
+            "DelegateProperty" or "MulticastDelegateProperty" or "MulticastInlineDelegateProperty"
+                => new CeFieldInfo("8 Bytes", ShowAsHex: true),
+            "MulticastSparseDelegateProperty" => new CeFieldInfo("Byte"),
+
+            // The FField a TFieldPath resolved to, its first member.
+            "FieldPathProperty" => new CeFieldInfo("8 Bytes", ShowAsHex: true),
 
             // "Guess What" heuristic labels (Ubel::GuessGapTypes) — produced for the
             // Live Walker "Guess?" toggle AND the auto-fill_gaps fallback for structs/

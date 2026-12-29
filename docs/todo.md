@@ -179,7 +179,7 @@ grep for here.
 
 > 📦 **Archived 2026-11-20:** 1 closed unit(s) moved byte-identical to [archive/todo-census-closed-2026-11-20-build-3776.md](archive/todo-census-closed-2026-11-20-build-3776.md): `[DENKEN-WRITE-SITES]`. Grep the tag; tags resolve across files.
 
-- 🆕 `[CEXML-SCALAR-DELEGATE]`: a CE table export drops single-cast delegate fields; only multicast ones appear.
+- ✅ `[CEXML-SCALAR-DELEGATE]`: a CE table export dropped single-cast delegate fields; only multicast ones appeared. **Done 2026-12-29, red then green:** a single-cast delegate is its bound object's weak pair (8 Bytes, hex), a sparse one its `bIsBound` byte, a `TFieldPath` the field it resolved to; in a DataTable row too.
 - `[W4-BOOKMARK-DT]` follow-up: after a restart a DataTable-row bookmark reports the table gone instead of finding it.
 - `[CLASSCACHE-FRONTED-2026-09-09]`: no way to force a class layout to be re-read (normal use unaffected).
 - CE export drilldown: CSX array-of-struct elements are not re-walked; a "UE FName to String" CE custom type (M–L).
