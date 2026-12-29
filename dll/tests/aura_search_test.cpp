@@ -980,6 +980,8 @@ static std::vector<Tie> Ties() {
     const auto many = [](const char* type, const char* name, int32_t size) { return [=](int32_t o) { return P("ArrayProperty", name, o, 16, P(type, name, 0, size)); }; };
     const auto maybe = [](const char* type, const char* name, int32_t size, int32_t inner) { return [=](int32_t o) { return P("OptionalProperty", name, o, size, P(type, name, 0, inner)); }; };
     const auto map = [](const char* k, int32_t ks, const char* v, int32_t vs, const char* name) { return [=](int32_t o) { return P("MapProperty", name, o, 80, P(k, "K", 0, ks), P(v, "V", 0, vs)); }; };
+    const auto set = [](const char* type, const char* name, int32_t size) { return [=](int32_t o) { return P("SetProperty", name, o, 80, P(type, name, 0, size)); }; };
+    const auto bound = [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); };
     const int32_t soft = 0x28, lazy = DynOff::bUseFProperty ? 0x18 : 0x1C;
     const auto flagged = [](int32_t flag, bool set, const std::function<void(uintptr_t)>& put) { return [=](uintptr_t at) { put(at); B(at)[flag] = set; }; };
     // A struct with an object, a weak one and a list, for the ties that hold a struct.
@@ -1013,6 +1015,20 @@ static std::vector<Tie> Ties() {
         { "map-key", 80, map("ObjectProperty", 8, "IntProperty", 4, "ByObject"), bag(24, hero) },
         { "map-value", 80, map("IntProperty", 4, "ClassProperty", 8, "ByNumber"), bag(24, [=](uintptr_t at) { hero(at + 8); }) },
         { "map-both", 80, map("ObjectProperty", 8, "ObjectProperty", 8, "Pairs"), bag(24, [=](uintptr_t at) { hero(at); hero(at + 8); }) },
+        // [REFS-HANDLE-IN-BAG-2026-12-29] A handle or an interface on a side of one: read as a field of that kind is.
+        { "set-of-weaks", 80, set("WeakObjectProperty", "WeakBag", 8), bag(16, weak) },
+        { "set-of-softs", 80, set("SoftObjectProperty", "SoftBag", soft), bag(soft + 8, weak) },
+        { "set-of-lazies", 80, set("LazyObjectProperty", "LazyBag", lazy), bag(lazy + 8, weak) },
+        { "set-of-interfaces", 80, set("InterfaceProperty", "FaceBag", 16), bag(24, hero) },
+        { "set-of-delegates", 80, set("DelegateProperty", "CallBag", 16), bag(24, bound) },
+        { "set-of-delegates-checked", 80, set("DelegateProperty", "CallBagChecked", 24), bag(32, [=](uintptr_t at) { bound(at + 8); }) },
+        { "map-weak-key", 80, map("WeakObjectProperty", 8, "IntProperty", 4, "ByWeak"), bag(20, weak) },
+        { "map-weak-value", 80, map("NameProperty", 8, "WeakObjectProperty", 8, "WeakByName"), bag(24, [=](uintptr_t at) { weak(at + 8); }) },
+        { "map-soft-value", 80, map("IntProperty", 4, "SoftObjectProperty", soft, "SoftByNumber"), bag(soft + 16, [=](uintptr_t at) { weak(at + 8); }) },
+        { "map-soft-class-key", 80, map("SoftClassProperty", soft, "ObjectProperty", 8, "BySoftKind"), bag(soft + 16, [=](uintptr_t at) { weak(at); hero(at + soft); }) },
+        { "map-interface-value", 80, map("IntProperty", 4, "InterfaceProperty", 16, "FaceByNumber"), bag(32, [=](uintptr_t at) { hero(at + 8); }) },
+        { "map-delegate-value", 80, map("IntProperty", 4, "DelegateProperty", 16, "CallByNumber"), bag(28, [=](uintptr_t at) { bound(at + 4); }) },
+        { "map-delegate-value-checked", 80, map("IntProperty", 4, "DelegateProperty", 24, "CallByNumberChecked"), bag(40, [=](uintptr_t at) { bound(at + 16); }) },
         { "struct", 40, [=](int32_t o) { return P("StructProperty", "Outer", o, 40, Struct("Outer", 40, 8, { P("StructProperty", "Pack", 8, 32, pack("Pack")) })); }, [=](uintptr_t at) { packed(at + 8); } },
         { "structs", 16, [=](int32_t o) { return P("ArrayProperty", "Packs", o, 16, P("StructProperty", "Packs", 0, 32, pack("Pack2"))); }, list(32, packed) },
         { "set-of-structs", 80, [=](int32_t o) { return P("SetProperty", "PackSet", o, 80, P("StructProperty", "PackSet", 0, 32, pack("Pack3"))); }, bag(40, packed) },

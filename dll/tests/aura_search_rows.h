@@ -4176,6 +4176,59 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     <Holder>.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
    deep: ok, 1 steps, 2 seen
     <Holder>.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+  set-of-weaks: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.WeakBag[2]@48:SetProperty<WeakObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.WeakBag[2]@48:SetProperty<WeakObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16 by handle
+  set-of-softs: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.SoftBag[2]@48:SetProperty<SoftObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 48 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.SoftBag[2]@48:SetProperty<SoftObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 48 by handle
+  set-of-lazies: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.LazyBag[2]@48:SetProperty<LazyObjectProperty> -> <Hero> 'Hero' BP_Hero_C pi)~~"
+      R"~~(tch 32 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.LazyBag[2]@48:SetProperty<LazyObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32 by handle
+  set-of-interfaces: ok, 1 steps, 2 seen
+    <Holder>.FaceBag[2]@48:SetProperty<InterfaceProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+   deep: ok, 1 steps, 2 seen
+    <Holder>.FaceBag[2]@48:SetProperty<InterfaceProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+  set-of-delegates: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallBag[2]@48:SetProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallBag[2]@48:SetProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 by handle
+  set-of-delegates-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallBagChecked[2]@48:SetProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallBagChecked[2]@48:SetProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32 by handle
+  map-weak-key: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.ByWeak.Key[2]@48:MapProperty<WeakObjectProperty → IntProperty> -> <Hero> 'Hero' BP_Hero_C pitch 20 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.ByWeak.Key[2]@48:MapProperty<WeakObjectProperty → IntProperty> -> <Hero> 'Hero' BP_Hero_C pitch 20 by handle
+  map-weak-value: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.WeakByName.Value[2]@48:MapProperty<NameProperty → WeakObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 +8 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.WeakByName.Value[2]@48:MapProperty<NameProperty → WeakObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 +8 by handle
+  map-soft-value: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.SoftByNumber.Value[2]@48:MapProperty<IntProperty → SoftObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 56 +8 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.SoftByNumber.Value[2]@48:MapProperty<IntProperty → SoftObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 56 +8 by handle
+  map-soft-class-key: ok, 1 steps, 4 seen, raw replaced, 1 handles left out
+    <Holder>.BySoftKind.Value[2]@48:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 56 +40
+   deep: ok, 1 steps, 4 seen, raw replaced, 1 handles left out
+    <Holder>.BySoftKind.Value[2]@48:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 56 +40
+  map-interface-value: ok, 1 steps, 2 seen
+    <Holder>.FaceByNumber.Value[2]@48:MapProperty<IntProperty → InterfaceProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32 +8
+   deep: ok, 1 steps, 2 seen
+    <Holder>.FaceByNumber.Value[2]@48:MapProperty<IntProperty → InterfaceProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32 +8
+  map-delegate-value: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallByNumber.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 28 +4 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallByNumber.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 28 +4 by handle
+  map-delegate-value-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallByNumberChecked.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 40 +8 by handle
+   deep: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallByNumberChecked.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 40 +8 by handle
   struct: ok, 1 steps, 2 seen
     <Holder>.Outer.Pack.Item@56:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
    deep: ok, 1 steps, 2 seen
@@ -4189,8 +4242,7 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
   map-of-structs: not_reachable, none, 0 steps, 1 seen
    deep: ok, 1 steps, 2 seen
     <Holder>.PackMap.Value[2]@48:MapProperty<StructProperty> -> <Hero> 'Hero' BP_Hero_C pitch 72 +32
-  maybe-object: ok, 1 steps, 2 seen)~~"
-      R"~~(
+  maybe-object: ok, 1 steps, 2 seen
     <Holder>.MaybeObject@48:OptionalProperty -> <Hero> 'Hero' BP_Hero_C
    deep: ok, 1 steps, 2 seen
     <Holder>.MaybeObject@48:OptionalProperty -> <Hero> 'Hero' BP_Hero_C
@@ -4268,6 +4320,32 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     <Holder>.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 +8
   map-both: ok, 1 steps, 2 seen
     <Holder>.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+  set-of-weaks: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.WeakBag[2]@48:SetProperty<WeakObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 16 by handle
+  set-of-softs: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.SoftBag[2]@48:SetProperty<SoftObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 48 by handle
+  set-of-lazies: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.LazyBag[2]@48:SetProperty<LazyObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 36 by handle
+  set-of-interfaces: ok, 1 steps, 2 seen
+    <Holder>.FaceBag[2]@48:SetProperty<InterfaceProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24
+  set-of-delegates: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallBag[2]@48:SetProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 by handle
+  set-of-delegates-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallBagChecked[2]@48:SetProperty<DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32 by handle
+  map-weak-key: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.ByWeak.Key[2]@48:MapProperty<WeakObjectProperty → IntProperty> -> <Hero> 'Hero' BP_Hero_C pitch 20 by handle
+  map-weak-value: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.WeakByName.Value[2]@48:MapProperty<NameProperty → WeakObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 24 +8 by handle
+  map-soft-value: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.SoftByNumber.Value[2]@48:MapProperty<IntProperty → SoftObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 56 +8 by handle
+  map-soft-class-key: ok, 1 steps, 4 seen, raw replaced, 1 handles left out
+    <Holder>.BySoftKind.Value[2]@48:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> 'Hero' BP_Hero_C pitch 56 +40
+  map-interface-value: ok, 1 steps, 2 seen
+    <Holder>.FaceByNumber.Value[2]@48:MapProperty<IntProperty → InterfaceProperty> -> <Hero> 'Hero' BP_Hero_C pitch 32 +8
+  map-delegate-value: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallByNumber.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 28 +4 by handle
+  map-delegate-value-checked: ok, 1 steps, 3 seen, raw not_reachable
+    <Holder>.CallByNumberChecked.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> 'Hero' BP_Hero_C pitch 40 +8 by handle
   struct: ok, 1 steps, 2 seen
     <Holder>.Outer.Pack.Item@56:ObjectProperty -> <Hero> 'Hero' BP_Hero_C
   structs: ok, 1 steps, 2 seen
@@ -4962,14 +5040,14 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Weaks[0]@48:ArrayProperty<WeakObjectProperty> -> <Dying> by handle
     Weaks[2]@48:ArrayProperty<WeakObjectProperty> -> <Hero> by handle)~~" },
     { "references.every",
-      R"~~(37 of 21/21 objects, 1 with ties, sparse delegates not read
+      R"~~(51 of 21/21 objects, 1 with ties, sparse delegates not read
     Holder#20 BP_Holder_C.Object@48:ObjectProperty
     Holder#20 BP_Holder_C.Kind@56:ClassProperty
     Holder#20 BP_Holder_C.Face@64:InterfaceProperty
-    Holder#20 BP_Holder_C.Outer.Pack.Item@808:ObjectProperty
-    Holder#20 BP_Holder_C.MaybeObject@1016:OptionalProperty
-    Holder#20 BP_Holder_C.MaybeFace@1056:OptionalProperty
-    Holder#20 BP_Holder_C.MaybePack.Item@1104:ObjectProperty
+    Holder#20 BP_Holder_C.Outer.Pack.Item@1848:ObjectProperty
+    Holder#20 BP_Holder_C.MaybeObject@2056:OptionalProperty
+    Holder#20 BP_Holder_C.MaybeFace@2096:OptionalProperty
+    Holder#20 BP_Holder_C.MaybePack.Item@2144:ObjectProperty
     Holder#20 BP_Holder_C.Weak@80:WeakObjectProperty
     Holder#20 BP_Holder_C.Soft@88:SoftObjectProperty
     Holder#20 BP_Holder_C.SoftKind@128:SoftClassProperty
@@ -4977,13 +5055,13 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Holder#20 BP_Holder_C.Call@192:DelegateProperty
     Holder#20 BP_Holder_C.CallChecked@208:DelegateProperty
     Holder#20 BP_Holder_C.CallOdd@232:DelegateProperty
-    Holder#20 BP_Holder_C.Outer.Pack.Mark@816:WeakObjectProperty
-    Holder#20 BP_Holder_C.MaybeWeak@1024:OptionalProperty
-    Holder#20 BP_Holder_C.MaybePack.Mark@1112:WeakObjectProperty
+    Holder#20 BP_Holder_C.Outer.Pack.Mark@1856:WeakObjectProperty
+    Holder#20 BP_Holder_C.MaybeWeak@2064:OptionalProperty
+    Holder#20 BP_Holder_C.MaybePack.Mark@2152:WeakObjectProperty
     Holder#20 BP_Holder_C.Objects[2]@336:ArrayProperty<ObjectProperty>
     Holder#20 BP_Holder_C.Kinds[2]@352:ArrayProperty<ClassProperty>
-    Holder#20 BP_Holder_C.Outer.Pack.Row[2]@824:ArrayProperty<ObjectProperty>
-    Holder#20 BP_Holder_C.MaybePack.Row[2]@1120:ArrayProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.Outer.Pack.Row[2]@1864:ArrayProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.MaybePack.Row[2]@2160:ArrayProperty<ObjectProperty>
     Holder#20 BP_Holder_C.Faces[2]@368:ArrayProperty<InterfaceProperty>
     Holder#20 BP_Holder_C.Calls[2]@256:ArrayProperty<MulticastInlineDelegateProperty>
     Holder#20 BP_Holder_C.OldCalls[2]@272:ArrayProperty<MulticastDelegateProperty>
@@ -4999,13 +5077,27 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Holder#20 BP_Holder_C.ByNumber.Value[2]@640:MapProperty<IntProperty → ClassProperty>
     Holder#20 BP_Holder_C.Pairs.Key[2]@720:MapProperty<ObjectProperty → ObjectProperty>
     Holder#20 BP_Holder_C.Pairs.Value[2]@720:MapProperty<ObjectProperty → ObjectProperty>
-    Holder#20 BP_Holder_C.Bag[2]@480:SetProperty<ObjectProperty>)~~" },
+    Holder#20 BP_Holder_C.ByWeak.Key[2]@1280:MapProperty<WeakObjectProperty → IntProperty>
+    Holder#20 BP_Holder_C.WeakByName.Value[2]@1360:MapProperty<NameProperty → WeakObjectProperty>
+    Holder#20 BP_Holder_C.SoftByNumber.Value[2]@1440:MapProperty<IntProperty → SoftObjectProperty>
+    Holder#20 BP_Holder_C.BySoftKind.Key[2]@1520:MapProperty<SoftClassProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.BySoftKind.Value[2]@1520:MapProperty<SoftClassProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.FaceByNumber.Value[2]@1600:MapProperty<IntProperty → InterfaceProperty>
+    Holder#20 BP_Holder_C.CallByNumber.Value[2]@1680:MapProperty<IntProperty → DelegateProperty>
+    Holder#20 BP_Holder_C.CallByNumberChecked.Value[2]@1760:MapProperty<IntProperty → DelegateProperty>
+    Holder#20 BP_Holder_C.Bag[2]@480:SetProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.WeakBag[2]@800:SetProperty<WeakObjectProperty>
+    Holder#20 BP_Holder_C.SoftBag[2]@880:SetProperty<SoftObjectProperty>
+    Holder#20 BP_Holder_C.LazyBag[2]@960:SetProperty<LazyObjectProperty>
+    Holder#20 BP_Holder_C.FaceBag[2]@1040:SetProperty<InterfaceProperty>
+    Holder#20 BP_Holder_C.CallBag[2]@1120:SetProperty<DelegateProperty>
+    Holder#20 BP_Holder_C.CallBagChecked[2]@1200:SetProperty<DelegateProperty>)~~" },
     { "references.every [U]",
-      R"~~(31 of 21/21 objects, 1 with ties
+      R"~~(45 of 21/21 objects, 1 with ties
     Holder#20 BP_Holder_C.Object@48:ObjectProperty
     Holder#20 BP_Holder_C.Kind@56:ClassProperty
     Holder#20 BP_Holder_C.Face@64:InterfaceProperty
-    Holder#20 BP_Holder_C.Outer.Pack.Item@816:ObjectProperty
+    Holder#20 BP_Holder_C.Outer.Pack.Item@1856:ObjectProperty
     Holder#20 BP_Holder_C.Weak@80:WeakObjectProperty
     Holder#20 BP_Holder_C.Soft@88:SoftObjectProperty
     Holder#20 BP_Holder_C.SoftKind@128:SoftClassProperty
@@ -5013,10 +5105,10 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Holder#20 BP_Holder_C.Call@200:DelegateProperty
     Holder#20 BP_Holder_C.CallChecked@216:DelegateProperty
     Holder#20 BP_Holder_C.CallOdd@240:DelegateProperty
-    Holder#20 BP_Holder_C.Outer.Pack.Mark@824:WeakObjectProperty
+    Holder#20 BP_Holder_C.Outer.Pack.Mark@1864:WeakObjectProperty
     Holder#20 BP_Holder_C.Objects[2]@344:ArrayProperty<ObjectProperty>
     Holder#20 BP_Holder_C.Kinds[2]@360:ArrayProperty<ClassProperty>
-    Holder#20 BP_Holder_C.Outer.Pack.Row[2]@832:ArrayProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.Outer.Pack.Row[2]@1872:ArrayProperty<ObjectProperty>
     Holder#20 BP_Holder_C.Faces[2]@376:ArrayProperty<InterfaceProperty>
     Holder#20 BP_Holder_C.Calls[2]@264:ArrayProperty<MulticastInlineDelegateProperty>
     Holder#20 BP_Holder_C.OldCalls[2]@280:ArrayProperty<MulticastDelegateProperty>
@@ -5032,7 +5124,21 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Holder#20 BP_Holder_C.ByNumber.Value[2]@648:MapProperty<IntProperty → ClassProperty>
     Holder#20 BP_Holder_C.Pairs.Key[2]@728:MapProperty<ObjectProperty → ObjectProperty>
     Holder#20 BP_Holder_C.Pairs.Value[2]@728:MapProperty<ObjectProperty → ObjectProperty>
-    Holder#20 BP_Holder_C.Bag[2]@488:SetProperty<ObjectProperty>)~~" },
+    Holder#20 BP_Holder_C.ByWeak.Key[2]@1288:MapProperty<WeakObjectProperty → IntProperty>
+    Holder#20 BP_Holder_C.WeakByName.Value[2]@1368:MapProperty<NameProperty → WeakObjectProperty>
+    Holder#20 BP_Holder_C.SoftByNumber.Value[2]@1448:MapProperty<IntProperty → SoftObjectProperty>
+    Holder#20 BP_Holder_C.BySoftKind.Key[2]@1528:MapProperty<SoftClassProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.BySoftKind.Value[2]@1528:MapProperty<SoftClassProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.FaceByNumber.Value[2]@1608:MapProperty<IntProperty → InterfaceProperty>
+    Holder#20 BP_Holder_C.CallByNumber.Value[2]@1688:MapProperty<IntProperty → DelegateProperty>
+    Holder#20 BP_Holder_C.CallByNumberChecked.Value[2]@1768:MapProperty<IntProperty → DelegateProperty>
+    Holder#20 BP_Holder_C.Bag[2]@488:SetProperty<ObjectProperty>
+    Holder#20 BP_Holder_C.WeakBag[2]@808:SetProperty<WeakObjectProperty>
+    Holder#20 BP_Holder_C.SoftBag[2]@888:SetProperty<SoftObjectProperty>
+    Holder#20 BP_Holder_C.LazyBag[2]@968:SetProperty<LazyObjectProperty>
+    Holder#20 BP_Holder_C.FaceBag[2]@1048:SetProperty<InterfaceProperty>
+    Holder#20 BP_Holder_C.CallBag[2]@1128:SetProperty<DelegateProperty>
+    Holder#20 BP_Holder_C.CallBagChecked[2]@1208:SetProperty<DelegateProperty>)~~" },
     { "references.first.class",
       R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
     Holder#20 BP_Holder_C.Kind@48:ClassProperty)~~" },
@@ -5072,14 +5178,35 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.first.map-both",
       R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
     Holder#20 BP_Holder_C.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty>)~~" },
+    { "references.first.map-delegate-value",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.CallByNumber.Value[2]@48:MapProperty<IntProperty → DelegateProperty>)~~" },
+    { "references.first.map-delegate-value-checked",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.CallByNumberChecked.Value[2]@48:MapProperty<IntProperty → DelegateProperty>)~~" },
+    { "references.first.map-interface-value",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.FaceByNumber.Value[2]@48:MapProperty<IntProperty → InterfaceProperty>)~~" },
     { "references.first.map-key",
       R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
     Holder#20 BP_Holder_C.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty>)~~" },
     { "references.first.map-of-structs",
       R"~~(0 of 22/22 objects, 0 with ties, sparse delegates not read)~~" },
+    { "references.first.map-soft-class-key",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.BySoftKind.Key[2]@48:MapProperty<SoftClassProperty → ObjectProperty>)~~" },
+    { "references.first.map-soft-value",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.SoftByNumber.Value[2]@48:MapProperty<IntProperty → SoftObjectProperty>)~~" },
     { "references.first.map-value",
       R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
     Holder#20 BP_Holder_C.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty>)~~" },
+    { "references.first.map-weak-key",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.ByWeak.Key[2]@48:MapProperty<WeakObjectProperty → IntProperty>)~~" },
+    { "references.first.map-weak-value",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.WeakByName.Value[2]@48:MapProperty<NameProperty → WeakObjectProperty>)~~" },
     { "references.first.maybe-interface",
       R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
     Holder#20 BP_Holder_C.MaybeFace@48:OptionalProperty)~~" },
@@ -5119,8 +5246,26 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.first.set",
       R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
     Holder#20 BP_Holder_C.Bag[2]@48:SetProperty<ObjectProperty>)~~" },
+    { "references.first.set-of-delegates",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.CallBag[2]@48:SetProperty<DelegateProperty>)~~" },
+    { "references.first.set-of-delegates-checked",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.CallBagChecked[2]@48:SetProperty<DelegateProperty>)~~" },
+    { "references.first.set-of-interfaces",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.FaceBag[2]@48:SetProperty<InterfaceProperty>)~~" },
+    { "references.first.set-of-lazies",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.LazyBag[2]@48:SetProperty<LazyObjectProperty>)~~" },
+    { "references.first.set-of-softs",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.SoftBag[2]@48:SetProperty<SoftObjectProperty>)~~" },
     { "references.first.set-of-structs",
       R"~~(0 of 22/22 objects, 0 with ties, sparse delegates not read)~~" },
+    { "references.first.set-of-weaks",
+      R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
+    Holder#20 BP_Holder_C.WeakBag[2]@48:SetProperty<WeakObjectProperty>)~~" },
     { "references.first.soft",
       R"~~(1 of 21/22 objects, 1 with ties, at the limit of 1
     Holder#20 BP_Holder_C.Soft@48:SoftObjectProperty)~~" },
@@ -5241,6 +5386,21 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     out: 2
     There.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24
     There.Pairs.Value[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.in-optional.map-delegate-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.CallByNumber.Value[2]@48:MapProperty<IntProperty → DelegateProperty>
+    out: 1
+    There.CallByNumber.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 28 +4 by handle)~~" },
+    { "references.in-optional.map-delegate-value-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.CallByNumberChecked.Value[2]@48:MapProperty<IntProperty → DelegateProperty>
+    out: 1
+    There.CallByNumberChecked.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 40 +8 by handle)~~" },
+    { "references.in-optional.map-interface-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.FaceByNumber.Value[2]@48:MapProperty<IntProperty → InterfaceProperty>
+    out: 1
+    There.FaceByNumber.Value[2]@48:MapProperty<IntProperty → InterfaceProperty> -> <Hero> pitch 32 +8)~~" },
     { "references.in-optional.map-key",
       R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
     Holder#20 BP_Holder_C.There.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty>
@@ -5249,11 +5409,33 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.in-optional.map-of-structs",
       R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
     out: 0)~~" },
+    { "references.in-optional.map-soft-class-key",
+      R"~~(2 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.BySoftKind.Key[2]@48:MapProperty<SoftClassProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.There.BySoftKind.Value[2]@48:MapProperty<SoftClassProperty → ObjectProperty>
+    out: 2
+    There.BySoftKind.Key[2]@48:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> pitch 56 by handle
+    There.BySoftKind.Value[2]@48:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> pitch 56 +40)~~" },
+    { "references.in-optional.map-soft-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.SoftByNumber.Value[2]@48:MapProperty<IntProperty → SoftObjectProperty>
+    out: 1
+    There.SoftByNumber.Value[2]@48:MapProperty<IntProperty → SoftObjectProperty> -> <Hero> pitch 56 +8 by handle)~~" },
     { "references.in-optional.map-value",
       R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
     Holder#20 BP_Holder_C.There.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty>
     out: 1
     There.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.in-optional.map-weak-key",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.ByWeak.Key[2]@48:MapProperty<WeakObjectProperty → IntProperty>
+    out: 1
+    There.ByWeak.Key[2]@48:MapProperty<WeakObjectProperty → IntProperty> -> <Hero> pitch 20 by handle)~~" },
+    { "references.in-optional.map-weak-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.WeakByName.Value[2]@48:MapProperty<NameProperty → WeakObjectProperty>
+    out: 1
+    There.WeakByName.Value[2]@48:MapProperty<NameProperty → WeakObjectProperty> -> <Hero> pitch 24 +8 by handle)~~" },
     { "references.in-optional.multicast",
       R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
     Holder#20 BP_Holder_C.There.Calls[2]@48:ArrayProperty<MulticastInlineDelegateProperty>
@@ -5289,9 +5471,39 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Holder#20 BP_Holder_C.There.Bag[2]@48:SetProperty<ObjectProperty>
     out: 1
     There.Bag[2]@48:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    { "references.in-optional.set-of-delegates",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.CallBag[2]@48:SetProperty<DelegateProperty>
+    out: 1
+    There.CallBag[2]@48:SetProperty<DelegateProperty> -> <Hero> pitch 24 by handle)~~" },
+    { "references.in-optional.set-of-delegates-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.CallBagChecked[2]@48:SetProperty<DelegateProperty>
+    out: 1
+    There.CallBagChecked[2]@48:SetProperty<DelegateProperty> -> <Hero> pitch 32 by handle)~~" },
+    { "references.in-optional.set-of-interfaces",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.FaceBag[2]@48:SetProperty<InterfaceProperty>
+    out: 1
+    There.FaceBag[2]@48:SetProperty<InterfaceProperty> -> <Hero> pitch 24)~~" },
+    { "references.in-optional.set-of-lazies",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.LazyBag[2]@48:SetProperty<LazyObjectProperty>
+    out: 1
+    There.LazyBag[2]@48:SetProperty<LazyObjectProperty> -> <Hero> pitch 32 by handle)~~" },
+    { "references.in-optional.set-of-softs",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.SoftBag[2]@48:SetProperty<SoftObjectProperty>
+    out: 1
+    There.SoftBag[2]@48:SetProperty<SoftObjectProperty> -> <Hero> pitch 48 by handle)~~" },
     { "references.in-optional.set-of-structs",
       R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
     out: 0)~~" },
+    { "references.in-optional.set-of-weaks",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.There.WeakBag[2]@48:SetProperty<WeakObjectProperty>
+    out: 1
+    There.WeakBag[2]@48:SetProperty<WeakObjectProperty> -> <Hero> pitch 16 by handle)~~" },
     { "references.in-optional.soft",
       R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
     Holder#20 BP_Holder_C.There.Soft@48:SoftObjectProperty
@@ -5396,6 +5608,21 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     out: 2
     Both.In.Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24
     Both.In.Pairs.Value[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.in-two-optionals.map-delegate-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.CallByNumber.Value[2]@48:MapProperty<IntProperty → DelegateProperty>
+    out: 1
+    Both.In.CallByNumber.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 28 +4 by handle)~~" },
+    { "references.in-two-optionals.map-delegate-value-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.CallByNumberChecked.Value[2]@48:MapProperty<IntProperty → DelegateProperty>
+    out: 1
+    Both.In.CallByNumberChecked.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 40 +8 by handle)~~" },
+    { "references.in-two-optionals.map-interface-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.FaceByNumber.Value[2]@48:MapProperty<IntProperty → InterfaceProperty>
+    out: 1
+    Both.In.FaceByNumber.Value[2]@48:MapProperty<IntProperty → InterfaceProperty> -> <Hero> pitch 32 +8)~~" },
     { "references.in-two-optionals.map-key",
       R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
     Holder#20 BP_Holder_C.Both.In.ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty>
@@ -5404,11 +5631,33 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.in-two-optionals.map-of-structs",
       R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
     out: 0)~~" },
+    { "references.in-two-optionals.map-soft-class-key",
+      R"~~(2 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.BySoftKind.Key[2]@48:MapProperty<SoftClassProperty → ObjectProperty>
+    Holder#20 BP_Holder_C.Both.In.BySoftKind.Value[2]@48:MapProperty<SoftClassProperty → ObjectProperty>
+    out: 2
+    Both.In.BySoftKind.Key[2]@48:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> pitch 56 by handle
+    Both.In.BySoftKind.Value[2]@48:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> pitch 56 +40)~~" },
+    { "references.in-two-optionals.map-soft-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.SoftByNumber.Value[2]@48:MapProperty<IntProperty → SoftObjectProperty>
+    out: 1
+    Both.In.SoftByNumber.Value[2]@48:MapProperty<IntProperty → SoftObjectProperty> -> <Hero> pitch 56 +8 by handle)~~" },
     { "references.in-two-optionals.map-value",
       R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
     Holder#20 BP_Holder_C.Both.In.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty>
     out: 1
     Both.In.ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.in-two-optionals.map-weak-key",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.ByWeak.Key[2]@48:MapProperty<WeakObjectProperty → IntProperty>
+    out: 1
+    Both.In.ByWeak.Key[2]@48:MapProperty<WeakObjectProperty → IntProperty> -> <Hero> pitch 20 by handle)~~" },
+    { "references.in-two-optionals.map-weak-value",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.WeakByName.Value[2]@48:MapProperty<NameProperty → WeakObjectProperty>
+    out: 1
+    Both.In.WeakByName.Value[2]@48:MapProperty<NameProperty → WeakObjectProperty> -> <Hero> pitch 24 +8 by handle)~~" },
     { "references.in-two-optionals.maybe-interface",
       R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
     Holder#20 BP_Holder_C.Both.In.MaybeFace@48:OptionalProperty
@@ -5477,9 +5726,39 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Holder#20 BP_Holder_C.Both.In.Bag[2]@48:SetProperty<ObjectProperty>
     out: 1
     Both.In.Bag[2]@48:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    { "references.in-two-optionals.set-of-delegates",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.CallBag[2]@48:SetProperty<DelegateProperty>
+    out: 1
+    Both.In.CallBag[2]@48:SetProperty<DelegateProperty> -> <Hero> pitch 24 by handle)~~" },
+    { "references.in-two-optionals.set-of-delegates-checked",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.CallBagChecked[2]@48:SetProperty<DelegateProperty>
+    out: 1
+    Both.In.CallBagChecked[2]@48:SetProperty<DelegateProperty> -> <Hero> pitch 32 by handle)~~" },
+    { "references.in-two-optionals.set-of-interfaces",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.FaceBag[2]@48:SetProperty<InterfaceProperty>
+    out: 1
+    Both.In.FaceBag[2]@48:SetProperty<InterfaceProperty> -> <Hero> pitch 24)~~" },
+    { "references.in-two-optionals.set-of-lazies",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.LazyBag[2]@48:SetProperty<LazyObjectProperty>
+    out: 1
+    Both.In.LazyBag[2]@48:SetProperty<LazyObjectProperty> -> <Hero> pitch 32 by handle)~~" },
+    { "references.in-two-optionals.set-of-softs",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.SoftBag[2]@48:SetProperty<SoftObjectProperty>
+    out: 1
+    Both.In.SoftBag[2]@48:SetProperty<SoftObjectProperty> -> <Hero> pitch 48 by handle)~~" },
     { "references.in-two-optionals.set-of-structs",
       R"~~(0 of 21/21 objects, 0 with ties, sparse delegates not read
     out: 0)~~" },
+    { "references.in-two-optionals.set-of-weaks",
+      R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
+    Holder#20 BP_Holder_C.Both.In.WeakBag[2]@48:SetProperty<WeakObjectProperty>
+    out: 1
+    Both.In.WeakBag[2]@48:SetProperty<WeakObjectProperty> -> <Hero> pitch 16 by handle)~~" },
     { "references.in-two-optionals.soft",
       R"~~(1 of 21/21 objects, 1 with ties, sparse delegates not read
     Holder#20 BP_Holder_C.Both.In.Soft@48:SoftObjectProperty
@@ -5525,14 +5804,14 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     out: 1
     Known.Item@120:ObjectProperty -> <Hero>)~~" },
     { "references.out.every",
-      R"~~(37
+      R"~~(51
     Object@48:ObjectProperty -> <Hero>
     Kind@56:ClassProperty -> <Hero>
     Face@64:InterfaceProperty -> <Hero>
-    Outer.Pack.Item@808:ObjectProperty -> <Hero>
-    MaybeObject@1016:OptionalProperty -> <Hero>
-    MaybeFace@1056:OptionalProperty -> <Hero>
-    MaybePack.Item@1104:ObjectProperty -> <Hero>
+    Outer.Pack.Item@1848:ObjectProperty -> <Hero>
+    MaybeObject@2056:OptionalProperty -> <Hero>
+    MaybeFace@2096:OptionalProperty -> <Hero>
+    MaybePack.Item@2144:ObjectProperty -> <Hero>
     Weak@80:WeakObjectProperty -> <Hero> by handle
     Soft@88:SoftObjectProperty -> <Hero> by handle
     SoftKind@128:SoftClassProperty -> <Hero> by handle
@@ -5540,13 +5819,13 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Call@192:DelegateProperty -> <Hero> by handle
     CallChecked@208:DelegateProperty -> <Hero> by handle
     CallOdd@232:DelegateProperty -> <Hero> by handle
-    Outer.Pack.Mark@816:WeakObjectProperty -> <Hero> by handle
-    MaybeWeak@1024:OptionalProperty -> <Hero> by handle
-    MaybePack.Mark@1112:WeakObjectProperty -> <Hero> by handle
+    Outer.Pack.Mark@1856:WeakObjectProperty -> <Hero> by handle
+    MaybeWeak@2064:OptionalProperty -> <Hero> by handle
+    MaybePack.Mark@2152:WeakObjectProperty -> <Hero> by handle
     Objects[2]@336:ArrayProperty<ObjectProperty> -> <Hero>
     Kinds[2]@352:ArrayProperty<ClassProperty> -> <Hero>
-    Outer.Pack.Row[2]@824:ArrayProperty<ObjectProperty> -> <Hero>
-    MaybePack.Row[2]@1120:ArrayProperty<ObjectProperty> -> <Hero>
+    Outer.Pack.Row[2]@1864:ArrayProperty<ObjectProperty> -> <Hero>
+    MaybePack.Row[2]@2160:ArrayProperty<ObjectProperty> -> <Hero>
     Faces[2]@368:ArrayProperty<InterfaceProperty> -> <Hero> pitch 16
     Calls[2]@256:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle
     OldCalls[2]@272:ArrayProperty<MulticastDelegateProperty> -> <Hero> by handle
@@ -5562,13 +5841,27 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     ByNumber.Value[2]@640:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8
     Pairs.Key[2]@720:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24
     Pairs.Value[2]@720:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24 +8
-    Bag[2]@480:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    ByWeak.Key[2]@1280:MapProperty<WeakObjectProperty → IntProperty> -> <Hero> pitch 20 by handle
+    WeakByName.Value[2]@1360:MapProperty<NameProperty → WeakObjectProperty> -> <Hero> pitch 24 +8 by handle
+    SoftByNumber.Value[2]@1440:MapProperty<IntProperty → SoftObjectProperty> -> <Hero> pitch 56 +8 by handle
+    BySoftKind.Key[2]@1520:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> pitch 56 by handle
+    BySoftKind.Value[2]@1520:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> pitch 56 +40
+    FaceByNumber.Value[2]@1600:MapProperty<IntProperty → InterfaceProperty> -> <Hero> pitch 32 +8
+    CallByNumber.Value[2]@1680:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 28 +4 by handle
+    CallByNumberChecked.Value[2]@1760:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 40 +8 by handle
+    Bag[2]@480:SetProperty<ObjectProperty> -> <Hero> pitch 16
+    WeakBag[2]@800:SetProperty<WeakObjectProperty> -> <Hero> pitch 16 by handle
+    SoftBag[2]@880:SetProperty<SoftObjectProperty> -> <Hero> pitch 48 by handle
+    LazyBag[2]@960:SetProperty<LazyObjectProperty> -> <Hero> pitch 32 by handle
+    FaceBag[2]@1040:SetProperty<InterfaceProperty> -> <Hero> pitch 24
+    CallBag[2]@1120:SetProperty<DelegateProperty> -> <Hero> pitch 24 by handle
+    CallBagChecked[2]@1200:SetProperty<DelegateProperty> -> <Hero> pitch 32 by handle)~~" },
     { "references.out.every [U]",
-      R"~~(31
+      R"~~(45
     Object@48:ObjectProperty -> <Hero>
     Kind@56:ClassProperty -> <Hero>
     Face@64:InterfaceProperty -> <Hero>
-    Outer.Pack.Item@816:ObjectProperty -> <Hero>
+    Outer.Pack.Item@1856:ObjectProperty -> <Hero>
     Weak@80:WeakObjectProperty -> <Hero> by handle
     Soft@88:SoftObjectProperty -> <Hero> by handle
     SoftKind@128:SoftClassProperty -> <Hero> by handle
@@ -5576,10 +5869,10 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     Call@200:DelegateProperty -> <Hero> by handle
     CallChecked@216:DelegateProperty -> <Hero> by handle
     CallOdd@240:DelegateProperty -> <Hero> by handle
-    Outer.Pack.Mark@824:WeakObjectProperty -> <Hero> by handle
+    Outer.Pack.Mark@1864:WeakObjectProperty -> <Hero> by handle
     Objects[2]@344:ArrayProperty<ObjectProperty> -> <Hero>
     Kinds[2]@360:ArrayProperty<ClassProperty> -> <Hero>
-    Outer.Pack.Row[2]@832:ArrayProperty<ObjectProperty> -> <Hero>
+    Outer.Pack.Row[2]@1872:ArrayProperty<ObjectProperty> -> <Hero>
     Faces[2]@376:ArrayProperty<InterfaceProperty> -> <Hero> pitch 16
     Calls[2]@264:ArrayProperty<MulticastInlineDelegateProperty> -> <Hero> by handle
     OldCalls[2]@280:ArrayProperty<MulticastDelegateProperty> -> <Hero> by handle
@@ -5595,7 +5888,21 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     ByNumber.Value[2]@648:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8
     Pairs.Key[2]@728:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24
     Pairs.Value[2]@728:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24 +8
-    Bag[2]@488:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    ByWeak.Key[2]@1288:MapProperty<WeakObjectProperty → IntProperty> -> <Hero> pitch 20 by handle
+    WeakByName.Value[2]@1368:MapProperty<NameProperty → WeakObjectProperty> -> <Hero> pitch 24 +8 by handle
+    SoftByNumber.Value[2]@1448:MapProperty<IntProperty → SoftObjectProperty> -> <Hero> pitch 56 +8 by handle
+    BySoftKind.Key[2]@1528:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> pitch 56 by handle
+    BySoftKind.Value[2]@1528:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> pitch 56 +40
+    FaceByNumber.Value[2]@1608:MapProperty<IntProperty → InterfaceProperty> -> <Hero> pitch 32 +8
+    CallByNumber.Value[2]@1688:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 28 +4 by handle
+    CallByNumberChecked.Value[2]@1768:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 40 +8 by handle
+    Bag[2]@488:SetProperty<ObjectProperty> -> <Hero> pitch 16
+    WeakBag[2]@808:SetProperty<WeakObjectProperty> -> <Hero> pitch 16 by handle
+    SoftBag[2]@888:SetProperty<SoftObjectProperty> -> <Hero> pitch 48 by handle
+    LazyBag[2]@968:SetProperty<LazyObjectProperty> -> <Hero> pitch 36 by handle
+    FaceBag[2]@1048:SetProperty<InterfaceProperty> -> <Hero> pitch 24
+    CallBag[2]@1128:SetProperty<DelegateProperty> -> <Hero> pitch 24 by handle
+    CallBagChecked[2]@1208:SetProperty<DelegateProperty> -> <Hero> pitch 32 by handle)~~" },
     { "references.out.first.class",
       R"~~(1
     Kind@48:ClassProperty -> <Hero>)~~" },
@@ -5635,14 +5942,35 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.out.first.map-both",
       R"~~(1
     Pairs.Key[2]@48:MapProperty<ObjectProperty → ObjectProperty> -> <Hero> pitch 24)~~" },
+    { "references.out.first.map-delegate-value",
+      R"~~(1
+    CallByNumber.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 28 +4 by handle)~~" },
+    { "references.out.first.map-delegate-value-checked",
+      R"~~(1
+    CallByNumberChecked.Value[2]@48:MapProperty<IntProperty → DelegateProperty> -> <Hero> pitch 40 +8 by handle)~~" },
+    { "references.out.first.map-interface-value",
+      R"~~(1
+    FaceByNumber.Value[2]@48:MapProperty<IntProperty → InterfaceProperty> -> <Hero> pitch 32 +8)~~" },
     { "references.out.first.map-key",
       R"~~(1
     ByObject.Key[2]@48:MapProperty<ObjectProperty → IntProperty> -> <Hero> pitch 24)~~" },
     { "references.out.first.map-of-structs",
       R"~~(0)~~" },
+    { "references.out.first.map-soft-class-key",
+      R"~~(1
+    BySoftKind.Key[2]@48:MapProperty<SoftClassProperty → ObjectProperty> -> <Hero> pitch 56 by handle)~~" },
+    { "references.out.first.map-soft-value",
+      R"~~(1
+    SoftByNumber.Value[2]@48:MapProperty<IntProperty → SoftObjectProperty> -> <Hero> pitch 56 +8 by handle)~~" },
     { "references.out.first.map-value",
       R"~~(1
     ByNumber.Value[2]@48:MapProperty<IntProperty → ClassProperty> -> <Hero> pitch 24 +8)~~" },
+    { "references.out.first.map-weak-key",
+      R"~~(1
+    ByWeak.Key[2]@48:MapProperty<WeakObjectProperty → IntProperty> -> <Hero> pitch 20 by handle)~~" },
+    { "references.out.first.map-weak-value",
+      R"~~(1
+    WeakByName.Value[2]@48:MapProperty<NameProperty → WeakObjectProperty> -> <Hero> pitch 24 +8 by handle)~~" },
     { "references.out.first.maybe-interface",
       R"~~(1
     MaybeFace@48:OptionalProperty -> <Hero>)~~" },
@@ -5682,8 +6010,26 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "references.out.first.set",
       R"~~(1
     Bag[2]@48:SetProperty<ObjectProperty> -> <Hero> pitch 16)~~" },
+    { "references.out.first.set-of-delegates",
+      R"~~(1
+    CallBag[2]@48:SetProperty<DelegateProperty> -> <Hero> pitch 24 by handle)~~" },
+    { "references.out.first.set-of-delegates-checked",
+      R"~~(1
+    CallBagChecked[2]@48:SetProperty<DelegateProperty> -> <Hero> pitch 32 by handle)~~" },
+    { "references.out.first.set-of-interfaces",
+      R"~~(1
+    FaceBag[2]@48:SetProperty<InterfaceProperty> -> <Hero> pitch 24)~~" },
+    { "references.out.first.set-of-lazies",
+      R"~~(1
+    LazyBag[2]@48:SetProperty<LazyObjectProperty> -> <Hero> pitch 32 by handle)~~" },
+    { "references.out.first.set-of-softs",
+      R"~~(1
+    SoftBag[2]@48:SetProperty<SoftObjectProperty> -> <Hero> pitch 48 by handle)~~" },
     { "references.out.first.set-of-structs",
       R"~~(0)~~" },
+    { "references.out.first.set-of-weaks",
+      R"~~(1
+    WeakBag[2]@48:SetProperty<WeakObjectProperty> -> <Hero> pitch 16 by handle)~~" },
     { "references.out.first.soft",
       R"~~(1
     Soft@48:SoftObjectProperty -> <Hero> by handle)~~" },
