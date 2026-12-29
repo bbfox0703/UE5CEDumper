@@ -4051,7 +4051,9 @@ static int32_t ResolveElementAlignment(const std::string& typeName, int32_t size
         return GetStructAlignment(structAddr);
     if (typeName == "NameProperty")   // [VND583-03] measured; else 8 on non-CPN 4.11-4.21, 4 elsewhere
         return FNameAlignment();
-    return Scharf::RequiredAlignment(typeName, size, DynOff::bCasePreservingName);
+    const int32_t align = Scharf::RequiredAlignment(typeName, size, DynOff::bCasePreservingName);
+    // A delegate holds a name, and is aligned as it is.
+    return typeName == "DelegateProperty" ? (std::max)(align, static_cast<int32_t>(FNameAlignment())) : align;
 }
 
 // [A2-TOPTIONAL-INTRUSIVE] See OptionalLayoutInfo (Ubel.h). The wrapped value property sits where

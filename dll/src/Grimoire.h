@@ -812,7 +812,7 @@ inline std::atomic<int> UFUNCTION_TAIL_MEASURED{-1};
 // RepIndex at 0x40; 4.10 at 0x44). A case-preserving build has no such union (4), and 4.22+
 // dropped it (4). Below our 4.11 floor, or with an unknown version, the answer stays 4 -- the value
 // Scharf::RequiredAlignment gives. Ubel::ResolveElementAlignment applies this for
-// NameProperty -- AFTER a measurement (below), which wins when it exists; Scharf stays
+// NameProperty and for a delegate, which holds a name -- AFTER a measurement (below), which wins when it exists; Scharf stays
 // version-agnostic.
 constexpr int FNameAlignFor(unsigned ueVersion, bool casePreservingName) {
     return (!casePreservingName && ueVersion >= 411 && ueVersion < 422) ? 8 : 4;
