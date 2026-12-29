@@ -5956,6 +5956,25 @@ static std::string SuperNameOf(uintptr_t classAddr) {
     return Macht::ReadSafe(classAddr + DynOff::USTRUCT_SUPER, super) && super ? Ubel::GetName(super) : std::string();
 }
 
+// The rows a search by name lists of one property: itself, or each value of a fixed array (Aura::kMaxValueRows of them).
+// A query that names a value (`stats[70]`) finds it wherever it is in the array.
+static std::vector<Ubel::FieldPlace> PlacesNamed(const FieldInfo& field, int32_t structSize, const std::string& lowerQuery) {
+    std::vector<Ubel::FieldPlace> places;
+    const std::string lowerName = ToLower(field.Name);
+    const bool    named = lowerName.find(lowerQuery) != std::string::npos;
+    const int32_t count = Ubel::FixedCount(field, structSize);
+    if (count <= 1) {
+        if (named) places.push_back({ &field, -1, 1, field.Offset });
+        return places;
+    }
+    if (!named && lowerQuery.find('[') == std::string::npos) return places;
+    for (int32_t i = 0; i < (std::min)(count, Ubel::kMaxFixedPlaces) && static_cast<int32_t>(places.size()) < kMaxValueRows; ++i) {
+        if (named || (lowerName + "[" + std::to_string(i) + "]").find(lowerQuery) != std::string::npos)
+            places.push_back({ &field, i, count, field.Offset + i * field.Size });
+    }
+    return places;
+}
+
 PropertySearchResult SearchProperties(
     const std::string& query,
     const std::vector<std::string>& typeFilter,
@@ -6065,9 +6084,9 @@ PropertySearchResult SearchProperties(
         for (const auto& field : ci.Fields) {
             if (static_cast<int>(result.results.size()) >= maxResults) break;
 
-            // Case-insensitive substring match on property name
-            std::string lowerPropName = ToLower(field.Name);
-            if (lowerPropName.find(lowerQuery) == std::string::npos) continue;
+            // Case-insensitive substring match on the name of the property, or of one of its values
+            const std::vector<Ubel::FieldPlace> places = PlacesNamed(field, ci.PropertiesSize, lowerQuery);
+            if (places.empty()) continue;
 
             // Optional type filter
             if (!typeSet.empty()) {
@@ -6087,80 +6106,86 @@ PropertySearchResult SearchProperties(
             }
             if (!definingAddr) definingAddr = obj;  // safety net
 
-            // Dedup: have we seen this defining-class+name+offset combo?
-            DedupKey dk{ definingAddr, field.Name, field.Offset };
-            auto dedupIt = dedupIndex.find(dk);
-            if (dedupIt != dedupIndex.end()) {
-                // This class inherits a field we've already emitted.
-                // Bump the inheritedByCount on the existing match.
-                auto& existing = result.results[dedupIt->second];
-                if (obj != definingAddr) existing.inheritedByCount++;
-                // Update preview-source if THIS subclass is more derived
-                // (bigger PropertiesSize) than the previous best -- bias
-                // toward leaf classes that actually have live instances.
-                if (ci.PropertiesSize > existing.previewPropertiesSize) {
-                    existing.previewClassAddr      = obj;
-                    existing.previewPropertiesSize = ci.PropertiesSize;
+            for (const Ubel::FieldPlace& pl : places) {
+                if (static_cast<int>(result.results.size()) >= maxResults) break;
+
+                // Dedup: have we seen this defining-class+name+offset combo?
+                const std::string placeName = pl.Name();
+                DedupKey dk{ definingAddr, placeName, pl.offset };
+                auto dedupIt = dedupIndex.find(dk);
+                if (dedupIt != dedupIndex.end()) {
+                    // This class inherits a field we've already emitted.
+                    // Bump the inheritedByCount on the existing match.
+                    auto& existing = result.results[dedupIt->second];
+                    if (obj != definingAddr) existing.inheritedByCount++;
+                    // Update preview-source if THIS subclass is more derived
+                    // (bigger PropertiesSize) than the previous best -- bias
+                    // toward leaf classes that actually have live instances.
+                    if (ci.PropertiesSize > existing.previewPropertiesSize) {
+                        existing.previewClassAddr      = obj;
+                        existing.previewPropertiesSize = ci.PropertiesSize;
+                    }
+                    continue;
                 }
-                continue;
+
+                // First time seeing this (definingClass, propName, offset)
+                // triple -- emit a representative row keyed by the defining
+                // class, NOT the iterated class. That way the user sees
+                // "bCanBeDamaged @ AActor (inherited by 4822)" instead of
+                // "bCanBeDamaged @ BP_RandomChild_C" depending on iteration
+                // order.
+                std::string definingName;
+                std::string definingPath;
+                if (definingAddr == obj) {
+                    // Defining class is the one we're iterating -- already have its name/path.
+                    definingName = ci.Name;
+                    definingPath = classPath;
+                } else {
+                    // Defining class is somewhere up the chain -- read its name + path.
+                    definingName = Ubel::GetName(definingAddr);
+                    definingPath = Ubel::GetFullName(definingAddr);
+                }
+
+                PropertyMatch match;
+                // The headline className/classAddr/classPath/superName all
+                // reflect the DEFINING class -- the user wants to see the
+                // canonical home of the field, not whichever subclass we
+                // happened to iterate first.
+                match.className   = definingName;
+                match.classAddr   = definingAddr;
+                match.classPath   = definingPath;
+                match.superName   = SuperNameOf(definingAddr);
+                match.propName    = placeName;
+                match.propType    = field.TypeName;
+                match.propOffset  = pl.offset;
+                match.propSize    = field.Size;
+                match.arrayDim    = pl.count;
+                match.structType  = field.structType;
+                match.innerType   = field.innerType;
+                // Inheritance fields
+                match.definingClassName = definingName;
+                match.definingClassAddr = definingAddr;
+                match.definingClassPath = definingPath;
+                match.inheritedByCount  = definingAddr == obj ? 0 : 1;  // [INHERIT-COUNT-GAME-ONLY-2026-12-23]
+                // Preview metadata (read from any class -- the defining
+                // class CDO would be most "canonical" but the iterated
+                // class's preview is still valid since the field is
+                // identical).
+                match.fieldAddr      = field.Address;
+                match.propertyFlags  = field.PropertyFlags;
+                match.boolFieldMask  = field.boolFieldMask;
+                match.boolNative     = field.boolNative;
+                match.keyType        = field.keyType;
+                match.valueType      = field.valueType;
+                // Seed preview source with the iterated class -- guaranteed
+                // to have the field (we're walking its property chain). Will
+                // be replaced by a more-derived subclass on later count bumps.
+                match.previewClassAddr      = obj;
+                match.previewPropertiesSize = ci.PropertiesSize;
+
+                dedupIndex[dk] = result.results.size();
+                result.results.push_back(std::move(match));
             }
-
-            // First time seeing this (definingClass, propName, offset)
-            // triple -- emit a representative row keyed by the defining
-            // class, NOT the iterated class. That way the user sees
-            // "bCanBeDamaged @ AActor (inherited by 4822)" instead of
-            // "bCanBeDamaged @ BP_RandomChild_C" depending on iteration
-            // order.
-            std::string definingName;
-            std::string definingPath;
-            if (definingAddr == obj) {
-                // Defining class is the one we're iterating -- already have its name/path.
-                definingName = ci.Name;
-                definingPath = classPath;
-            } else {
-                // Defining class is somewhere up the chain -- read its name + path.
-                definingName = Ubel::GetName(definingAddr);
-                definingPath = Ubel::GetFullName(definingAddr);
-            }
-
-            PropertyMatch match;
-            // The headline className/classAddr/classPath/superName all
-            // reflect the DEFINING class -- the user wants to see the
-            // canonical home of the field, not whichever subclass we
-            // happened to iterate first.
-            match.className   = definingName;
-            match.classAddr   = definingAddr;
-            match.classPath   = definingPath;
-            match.superName   = SuperNameOf(definingAddr);
-            match.propName    = field.Name;
-            match.propType    = field.TypeName;
-            match.propOffset  = field.Offset;
-            match.propSize    = field.Size;
-            match.structType  = field.structType;
-            match.innerType   = field.innerType;
-            // Inheritance fields
-            match.definingClassName = definingName;
-            match.definingClassAddr = definingAddr;
-            match.definingClassPath = definingPath;
-            match.inheritedByCount  = definingAddr == obj ? 0 : 1;  // [INHERIT-COUNT-GAME-ONLY-2026-12-23]
-            // Preview metadata (read from any class -- the defining
-            // class CDO would be most "canonical" but the iterated
-            // class's preview is still valid since the field is
-            // identical).
-            match.fieldAddr      = field.Address;
-            match.propertyFlags  = field.PropertyFlags;
-            match.boolFieldMask  = field.boolFieldMask;
-            match.boolNative     = field.boolNative;
-            match.keyType        = field.keyType;
-            match.valueType      = field.valueType;
-            // Seed preview source with the iterated class -- guaranteed
-            // to have the field (we're walking its property chain). Will
-            // be replaced by a more-derived subclass on later count bumps.
-            match.previewClassAddr      = obj;
-            match.previewPropertiesSize = ci.PropertiesSize;
-
-            dedupIndex[dk] = result.results.size();
-            result.results.push_back(std::move(match));
         }
 
         // === Deep descent: nested struct + container-element leaves ===
@@ -6630,6 +6655,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
                 match.propType    = field.TypeName;
                 match.propOffset  = field.Offset;
                 match.propSize    = field.Size;
+                match.arrayDim    = Ubel::FixedCount(field, ci.PropertiesSize);
                 match.structType  = field.structType;
                 match.innerType   = field.innerType;
                 match.definingClassName = definingName;
@@ -7686,24 +7712,24 @@ static uintptr_t IndexFuncSlot(uintptr_t funcAddr) {
 // [DENKEN-WRITE-SITES] Path 2's mapping, pure (Aura.h). WalkClass includes the full inherited super chain with absolute
 // Offset_Internal.
 std::vector<FunctionPropRef> MapNativeAccesses(const std::vector<Denken::NativeFieldAccess>& accesses,
-                                               const std::vector<FieldInfo>& fields, int32_t& unmapped) {
+                                               const ClassInfo& owner, int32_t& unmapped) {
     std::vector<FunctionPropRef> refs;
     // Every property at an offset: bitfield bools packed into one byte share Offset_Internal, and an access to that byte
     // may be to any of them -- each gets the row, and says how many share it, so the bool actually written always has
     // one.
-    std::unordered_map<int32_t, std::vector<const FieldInfo*>> byOff;
-    byOff.reserve(fields.size());
-    for (const auto& f : fields) byOff[f.Offset].push_back(&f);
+    std::unordered_map<int32_t, std::vector<Ubel::FieldPlace>> byOff;
+    byOff.reserve(owner.Fields.size());
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(owner)) byOff[pl.offset].push_back(pl);
 
     for (const auto& acc : accesses) {
         auto it = byOff.find(static_cast<int32_t>(acc.offset));
         if (it == byOff.end()) { unmapped++; continue; }
         const int32_t shared = it->second.size() > 1 ? static_cast<int32_t>(it->second.size()) : 0;
-        for (const FieldInfo* f : it->second) {
+        for (const Ubel::FieldPlace& pl : it->second) {
             FunctionPropRef ref;
-            ref.propAddr    = f->Address;
-            ref.name        = f->Name;
-            ref.type        = f->TypeName;
+            ref.propAddr    = pl.field->Address;
+            ref.name        = pl.Name();
+            ref.type        = pl.field->TypeName;
             ref.offset      = static_cast<int32_t>(acc.offset);
             ref.occurrences = acc.occurrences;
             ref.writeCount  = acc.writeCount;
@@ -7795,7 +7821,7 @@ static std::string AnalyzeNativeFunctionProps(uintptr_t funcAddr,
     uintptr_t owner = Ubel::GetOuter(funcAddr);
     if (owner) {
         ClassInfo ci = Ubel::WalkClass(owner);
-        out.refs = MapNativeAccesses(r.accesses, ci.Fields, out.unmappedAccesses);
+        out.refs = MapNativeAccesses(r.accesses, ci, out.unmappedAccesses);
     }
 
     LOG_INFO("AnalyzeNativeFunctionProps: 0x%llX exec=0x%llX -> %zu mapped props "

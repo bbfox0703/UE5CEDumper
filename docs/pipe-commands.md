@@ -1782,10 +1782,11 @@ Searches the reflected properties of every class by property name and/or propert
 | `results[].class_addr` | hex string | That class's `UClass`. |
 | `results[].class_path` | string | Full path of the class. |
 | `results[].super_name` | string | Super class name. |
-| `results[].prop_name` | string | Property name (a dotted path when `is_nested`). |
+| `results[].prop_name` | string | Property name (a dotted path when `is_nested`; `Stats[2]` for one value of a fixed-length array). |
 | `results[].prop_type` | string | Property type, e.g. `FloatProperty`. |
 | `results[].prop_offset` | int | Byte offset in the object. Informational only for nested rows. |
 | `results[].prop_size` | int | Element size in bytes. |
+| `results[].array_dim` | int | How many values the property holds, for a property of a fixed-length array (`int Stats[4]`). Absent otherwise. |
 | `results[].struct_type` | string | Struct name for a `StructProperty`, else `""`. |
 | `results[].inner_type` | string | Element type for a container, else `""`. |
 | `results[].prop_flags` | hex string | The property's `CPF_*` flags (64-bit). Absent when 0. |
@@ -1806,6 +1807,7 @@ Searches the reflected properties of every class by property name and/or propert
 
 **Errors and notes**
 - `"Missing query or type filter"` when `query` is empty and `types` is empty or absent.
+- A property that is a fixed-length array has a row for each of its values, at the value's own `prop_offset`, up to 32 of them. A later one is found by its own name (`Stats[70]`), as is a single one. Each row counts towards `limit`. A `deep` row names such an array once, at its first value.
 
 **Example**
 ```json
@@ -1831,7 +1833,7 @@ The same search as `search_properties` for several name queries in one walk, wit
 |---|---|---|
 | `per_query` | array of object | One entry per kept query, in request order. |
 | `per_query[].query` | string | The query. |
-| `per_query[].results` | array of object | Rows with the same keys as `search_properties` `results[]`, except `preview` and `is_nested`, which never appear. |
+| `per_query[].results` | array of object | Rows with the same keys as `search_properties` `results[]`, except `preview` and `is_nested`, which never appear. A fixed-length array is ONE row here, under its plain name and at its first value, with `array_dim`. |
 | `per_query[].match_count` | int | Length of that `results`. |
 | `per_query[].truncated` | bool | This query hit `limit`. |
 | `query_count` | int | Number of kept queries. |
@@ -3633,7 +3635,7 @@ Forces a reflected field to a value on every live instance of a class and of eve
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `class_name` | string | yes | Class name; the class and all subclasses are covered (a derivation test, not a substring match). |
-| `field_name` | string | yes | Reflected property name on that class. |
+| `field_name` | string | yes | Reflected property name on that class. For a property that is a fixed-length array, `Stats[2]` is its third value; the name alone is the first, the same field as `Stats[0]`. |
 | `kind` | string | no (default `"bool"`) | `bool` (a bool property, uses `on`), `object_null` (an object pointer forced to null; `value` is ignored), `numeric` (a float, double, int, int64, int8 or byte property held at `value`). |
 | `on` | bool | no (default false) | For `kind: "bool"`: the value to hold. |
 | `value` | number | no (default 0.0) | For `kind: "numeric"`: the absolute value to hold. |

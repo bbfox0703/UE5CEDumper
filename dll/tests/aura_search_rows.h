@@ -4789,6 +4789,31 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     //Script/Engine/Actor .Life:FloatProperty@52x4 others=3 in=<BP_Boss_C> bytes=96 prop=<prop Life>
   1 in 24 objects of 3 classes
     //Game/Pawns/BP_Boss_C : BP_Enemy_C .HealthBars:ArrayProperty@72x16 inner='FloatProperty' in=<BP_Boss_C> bytes=96 prop=<prop HealthBars>)~~" },
+    { "properties.fixed-arrays",
+      R"~~(6 in 31 objects of 2 classes
+    /BP_Gun_C .Ammo[0]:IntProperty@48x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo> shows='10'
+    /BP_Gun_C .Ammo[1]:IntProperty@52x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo> shows='20'
+    /BP_Gun_C .Ammo[2]:IntProperty@56x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo> shows='30'
+    /BP_Gun_C .bAmmoUsed[0]:BoolProperty@976x1 others=1 native in=<BP_BigGun_C> bytes=1040 prop=<prop bAmmoUsed> shows='false'
+    /BP_Gun_C .bAmmoUsed[1]:BoolProperty@977x1 others=1 native in=<BP_BigGun_C> bytes=1040 prop=<prop bAmmoUsed> shows='true'
+    /BP_Gun_C .AmmoWrong:IntProperty@1020x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop AmmoWrong> shows='0'
+   one: 1 in 31 objects of 2 classes
+    /BP_Gun_C .Ammo[1]:IntProperty@52x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo> shows='20'
+   at most 2: 2 in 21 objects of 1 classes, full
+    /BP_Gun_C .Ammo[0]:IntProperty@48x4 in=<BP_Gun_C> bytes=1024 prop=<prop Ammo> shows='10'
+    /BP_Gun_C .Ammo[1]:IntProperty@52x4 in=<BP_Gun_C> bytes=1024 prop=<prop Ammo> shows='20'
+   a long one: 32
+   far in it: 1 in 31 objects of 2 classes
+    /BP_Gun_C .Track[99]:FloatProperty@460x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Track> shows='0'
+   past it: 0 in 31 objects of 2 classes
+   together: 
+  3 in 31 objects of 2 classes
+    /BP_Gun_C .Ammo:IntProperty@48x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Ammo>
+    /BP_Gun_C .bAmmoUsed:BoolProperty@976x1 others=1 native in=<BP_BigGun_C> bytes=1040 prop=<prop bAmmoUsed>
+    /BP_Gun_C .AmmoWrong:IntProperty@1020x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop AmmoWrong>
+  1 in 31 objects of 2 classes
+    /BP_Gun_C .Track:FloatProperty@64x4 others=1 in=<BP_BigGun_C> bytes=1040 prop=<prop Track>
+  0 in 31 objects of 2 classes)~~" },
     { "properties.metadata",
       R"~~(5 in 21 objects of 1 classes
     /BP_Kinds_C .AtStruct:StructProperty@48x24 struct='Vector' flags=16777220 in=<BP_Kinds_C> bytes=512 prop=<prop AtStruct>

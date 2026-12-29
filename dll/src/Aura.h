@@ -782,6 +782,9 @@ GraphPathResult FindObjectGraphPath(uintptr_t rootObj, uintptr_t targetObj,
 
 // === Property Keyword Search ===
 
+// Rows one search lists of a fixed array's values. A longer array's later values are found by the name of their row.
+constexpr int32_t kMaxValueRows = 32;
+
 struct PropertyMatch {
     std::string className;        // The class this match was emitted from
                                   // (= definingClassName after dedup, since
@@ -793,6 +796,9 @@ struct PropertyMatch {
     std::string propType;
     int32_t     propOffset = 0;
     int32_t     propSize   = 0;
+    // How many values the property holds (`int32 Stats[4]`), 1 for all others. SearchProperties lists a row for each,
+    // propName `Stats[2]` at that value's propOffset; SearchPropertiesBatch lists the property once, at its first.
+    int32_t     arrayDim   = 1;
     std::string structType;   // StructProperty -> inner struct name
     std::string innerType;    // ArrayProperty -> inner element type
 
@@ -1718,10 +1724,10 @@ struct FunctionPropRefResult {
 FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr);
 
 // [DENKEN-WRITE-SITES] Path 2's mapping of Denken's [this+off] accesses onto the owning class's properties: one row per
-// property at an access's offset, sorted high-confidence first, then writers, frequency, name. Pure, so a test target
+// property at an access's offset, or per value of a fixed array (`Stats[2]`), sorted high-confidence first, then writers, frequency, name. Pure, so a test target
 // can feed it. Returns the rows; `unmapped` counts accesses at no property's offset.
 std::vector<FunctionPropRef> MapNativeAccesses(const std::vector<Denken::NativeFieldAccess>& accesses,
-                                               const std::vector<FieldInfo>& fields, int32_t& unmapped);
+                                               const ClassInfo& owner, int32_t& unmapped);
 
 // === Sparse Delegate Storage Walker ===
 //

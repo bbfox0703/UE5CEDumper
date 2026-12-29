@@ -17235,7 +17235,8 @@ int main(int argc, char** argv) {
             f.Size = size;
             return f;
         };
-        std::vector<FieldInfo> fields = {
+        ClassInfo packedOwner;
+        packedOwner.Fields = {
             field("bCanBeDamaged", "BoolProperty", 0x5A, 1),
             field("bBlockInput", "BoolProperty", 0x5A, 1),
             field("Health", "FloatProperty", 0x60, 4),
@@ -17250,7 +17251,7 @@ int main(int argc, char** argv) {
         Denken::NativeFieldAccess stray;
         stray.offset = 0x70; stray.occurrences = 1;
         int32_t unmapped = 0;
-        auto refs = Aura::MapNativeAccesses({ packed, hp, stray }, fields, unmapped);
+        auto refs = Aura::MapNativeAccesses({ packed, hp, stray }, packedOwner, unmapped);
         auto row = [&](const char* name) -> const Aura::FunctionPropRef* {
             for (const auto& r : refs) if (r.name == name) return &r;
             return nullptr;
@@ -17278,7 +17279,7 @@ int main(int argc, char** argv) {
         const auto at = [](uint32_t off) { Denken::NativeFieldAccess a; a.offset = off; a.accessSize = 4; a.occurrences = 1; a.writeCount = 1; return a; };
         const auto named = [&](uint32_t off) {
             int32_t none = 0;
-            const auto r = Aura::MapNativeAccesses({ at(off) }, owner.Fields, none);
+            const auto r = Aura::MapNativeAccesses({ at(off) }, owner, none);
             return r.empty() ? std::string("none ") + std::to_string(none) : r[0].name + "@" + std::to_string(r[0].offset);
         };
         check("* DWS-DLL-3: a write to a fixed array's later value is that value's", named(0x78) == "Stats[2]@120", named(0x78).c_str());

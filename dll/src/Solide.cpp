@@ -269,6 +269,20 @@ uintptr_t ResolvePawn(uintptr_t pc) {
 
 // ---- per-instance apply ----
 
+// What two holds on one field share: its name, letter case ignored. A fixed array's first value goes by two names, the
+// property's own and `Stats[0]`, and is one field.
+std::string FieldKeyOf(const char* fieldName) {
+    std::string key = ToLower(fieldName), property;
+    int32_t index = -1;
+    return Ubel::SplitValueName(key, property, index) && index == 0 ? property : key;
+}
+
+// Solitar finds a bool by its property's name and adds that property's offset to the object. For a later value of a
+// fixed array the address it adds to is that many values on.
+uintptr_t BoolBase(uintptr_t obj, const FieldInfo& fi, int32_t index) {
+    return index > 0 ? obj + static_cast<uintptr_t>(index) * static_cast<uintptr_t>(fi.Size) : obj;
+}
+
 // Apply one job on one live object. Returns true when the field
 // resolved on this object and every write it needed succeeded (counts toward
 // "N held"); fills sample owner/offset. `refusal` says why a field that IS there is not held.
@@ -283,16 +297,16 @@ bool ApplyToInstance(Job& job, uintptr_t obj, const Place& place,
     // finder as an exact leaf name, so the fuzzy "contains" fallback (which could hit a
     // same-prefix field like HealthRegenRate) is refused.
     FieldInfo fi{};
-    if (!Ubel::FindField(cls, job.fieldName.c_str(), /*contains=*/nullptr, nullptr, nullptr, fi)
-        || fi.Offset < 0)
-        return false;
+    int32_t index = -1;
+    if (!Ubel::FindValue(cls, job.fieldName, fi, index) || fi.Offset < 0) return false;
     uintptr_t addr = obj + static_cast<uintptr_t>(fi.Offset);
 
     if (job.kind == K_BOOL) {
         // Solitar's own lookup falls back to a name that merely contains this one, and does not ask an exact match for
         // its type: both are settled here, before it is called.
         if (fi.TypeName != "BoolProperty") { refusal = FR_ERR_REFLECT; return false; }
-        int32_t cur = Solitar::GetActorBool(obj, cls, job.fieldName.c_str());
+        const uintptr_t base = BoolBase(obj, fi, index);
+        int32_t cur = Solitar::GetActorBool(base, cls, fi.Name.c_str());
         if (cur < 0) {
             // A readable byte whose bit cannot be told is a refusal; an unreadable one is an instance going away.
             uint8_t probe = 0;
@@ -305,7 +319,7 @@ bool ApplyToInstance(Job& job, uintptr_t obj, const Place& place,
         // re-writing it" LOG_WARN is the in-field "this lever is a no-op" signal.
         const bool gameWrote = GameWroteLocked(job, obj, place, static_cast<uint64_t>(cur));
         if (((cur != 0) != desired) && gameWrote && drifted) *drifted = true;
-        int32_t rc = Solitar::SetActorBool(obj, cls, job.fieldName.c_str(), desired);
+        int32_t rc = Solitar::SetActorBool(base, cls, fi.Name.c_str(), desired);
         if (rc < 0) {
             if (rc == Solitar::PR_ERR_WRITE) refusal = FR_ERR_WRITE;
             return false;
@@ -376,11 +390,13 @@ bool ApplyToInstance(Job& job, uintptr_t obj, const Place& place,
 bool RestoreInstance(const Job& job, uintptr_t obj, const Original& o) {
     const uintptr_t cls = o.place.cls;
     FieldInfo fi{};
-    if (!Ubel::FindField(cls, job.fieldName.c_str(), nullptr, nullptr, nullptr, fi) || fi.Offset < 0) return true;
+    int32_t index = -1;
+    if (!Ubel::FindValue(cls, job.fieldName, fi, index) || fi.Offset < 0) return true;
     if (fi.TypeName == "BoolProperty") {
-        const int32_t cur = Solitar::GetActorBool(obj, cls, job.fieldName.c_str());
+        const uintptr_t base = BoolBase(obj, fi, index);
+        const int32_t cur = Solitar::GetActorBool(base, cls, fi.Name.c_str());
         if (cur < 0 || !IsOriginalOf(o, obj, o.place, static_cast<uint64_t>(cur))) return true;
-        return Solitar::SetActorBool(obj, cls, job.fieldName.c_str(), o.raw != 0) != Solitar::PR_ERR_WRITE;
+        return Solitar::SetActorBool(base, cls, fi.Name.c_str(), o.raw != 0) != Solitar::PR_ERR_WRITE;
     }
     const size_t width = static_cast<size_t>(NumericWidthOf(fi.TypeName));
     const uintptr_t addr = obj + static_cast<uintptr_t>(fi.Offset);
@@ -535,7 +551,7 @@ int32_t AddForce(const char* className, const char* fieldName, int32_t kind, dou
             Job j;
             j.className = className;
             j.fieldName = fieldName;
-            j.fieldKey = ToLower(fieldName);
+            j.fieldKey = FieldKeyOf(fieldName);
             j.kind = kind;
             j.value = value;
             s_jobs.push_back(std::move(j));

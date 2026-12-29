@@ -2235,6 +2235,25 @@ bool FindField(uintptr_t classAddr, const char* exact,
     return false;
 }
 
+bool FindValue(uintptr_t classAddr, const std::string& name, FieldInfo& out, int32_t& index) {
+    index = -1;
+    if (FindField(classAddr, name.c_str(), nullptr, nullptr, nullptr, out)) return true;
+    std::string property;
+    int32_t place = 0;
+    if (!SplitValueName(name, property, place)) return false;
+    const ClassInfo ci = WalkClass(classAddr);
+    for (const auto& f : ci.Fields) {
+        if (!FieldNameIEquals(f.Name, property.c_str())) continue;
+        const int32_t count = FixedCount(f, ci.PropertiesSize);
+        if (count <= 1 || place >= count) return false;
+        out = f;
+        out.Offset += place * f.Size;
+        index = place;
+        return true;
+    }
+    return false;
+}
+
 int32_t FindFieldOffset(uintptr_t classAddr, const char* exact,
                         const char* contains, const char* excluding,
                         const char* typeFilter) {

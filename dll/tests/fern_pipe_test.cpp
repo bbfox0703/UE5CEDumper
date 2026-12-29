@@ -2725,6 +2725,20 @@ static void Instances() {
     // [FIXED-ARRAY-PAST-FIRST-2026-12-23]
     const uintptr_t rowClass = Class("BP_Row_C", 0, Props({ { "IntProperty", "Stats", 0x40, 4 }, { "IntProperty", "Last", 0x50, 4 } }), 0x60);
     Put32(g_field["Stats"], DynOff::FPROPERTY_ELEMSIZE - 4, 3);
+    {
+        std::vector<uintptr_t> with = g.all;
+        with.push_back(rowClass);
+        g.objects.Fill(with);
+        const auto found = [&](const char* query) { return c.Ask("search_properties", { { "query", query }, { "game_only", false } })["results"]; };
+        const json rows = found("stats"), one = found("stats[2]"), last = found("last");
+        const json second = RowOf(rows, "prop_name", "Stats[1]");
+        check("PROP.17 a fixed array has a row for each value, and each says how many", second.value("prop_offset", 0) == 0x44 && second.value("array_dim", 0) == 3
+              && second.value("prop_size", 0) == 4 && !RowOf(rows, "prop_name", "Stats[2]").empty() && one.size() == 1 && one[0].value("prop_offset", 0) == 0x48
+              && last.size() == 1 && !Has(last[0], "array_dim"), rows.dump() + one.dump());
+        const json batch = c.Ask("search_properties_batch", { { "queries", { "stats" } }, { "game_only", false } })["per_query"][0]["results"];
+        check("PROP.18 the searches together name it once, with its count", RowOf(batch, "class_name", "BP_Row_C").value("prop_name", "") == "Stats" && RowOf(batch, "class_name", "BP_Row_C").value("array_dim", 0) == 3 && RowOf(batch, "prop_name", "Stats[1]").empty(), batch.dump());
+        g.objects.Fill(g.all);
+    }
     const uintptr_t shelf = Obj(rowClass, "Shelf", 0);
     for (int i = 0; i < 3; ++i) Put32(shelf, 0x40 + 4 * i, 10 * i + 10);
     r = c.Ask("walk_instance", { { "addr", Hex(shelf) } });

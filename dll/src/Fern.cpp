@@ -3949,6 +3949,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (m.boolFieldMask != 0)
                     item["bool_mask"] = m.boolFieldMask;
                 if (m.boolNative) item["bool_native"] = true;
+                if (m.arrayDim > 1) item["array_dim"] = m.arrayDim;   // the row is one value of that many
                 // Deep-mode nested leaf: prop_name carries a dotted path and
                 // there is no class-absolute address. UI gates Copy Offset /
                 // Freeze off this flag and keeps finder + Find Funcs. Omitted
@@ -4049,6 +4050,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     if (m.boolFieldMask != 0)
                         item["bool_mask"] = m.boolFieldMask;
                     if (m.boolNative) item["bool_native"] = true;
+                    if (m.arrayDim > 1) item["array_dim"] = m.arrayDim;   // the row is the property: its first value
                     // Note: preview omitted intentionally — batch path skips
                     // Phase-2 instance scan; no caller of the batch path
                     // displays a preview.

@@ -296,6 +296,11 @@ bool FindField(uintptr_t classAddr, const char* exact,
                const char* contains, const char* excluding,
                const char* typeFilter, FieldInfo& out);
 
+// The place `name` names on a class, letter case ignored: a property, or one value of a fixed array by the name its row
+// has (`Stats[2]`). `out` is the property, with Offset the value's own; `index` is -1 for a name without a place, which
+// for an array means its first value.
+bool FindValue(uintptr_t classAddr, const std::string& name, FieldInfo& out, int32_t& index);
+
 // Offset-only convenience wrapper over FindField. Returns -1 when not found.
 int32_t FindFieldOffset(uintptr_t classAddr, const char* exact,
                         const char* contains = nullptr,
@@ -1313,6 +1318,22 @@ constexpr int32_t kMaxPastFirst   = 4000;    // a class's places past its arrays
 inline int32_t FixedCount(const FieldInfo& f, int32_t structSize) {
     if (f.ArrayDim <= 1 || f.Size <= 0 || f.Offset < 0) return 1;
     return static_cast<int64_t>(f.Offset) + static_cast<int64_t>(f.Size) * f.ArrayDim <= structSize ? f.ArrayDim : 1;
+}
+
+// `Stats[2]` split into the property's name and the value's place in it. False for a name that names no such value.
+inline bool SplitValueName(const std::string& name, std::string& property, int32_t& index) {
+    if (name.size() < 4 || name.back() != ']') return false;
+    const size_t open = name.rfind('[');
+    if (open == std::string::npos || open == 0) return false;
+    const std::string digits = name.substr(open + 1, name.size() - open - 2);
+    if (digits.empty() || digits.size() > 6 || (digits.size() > 1 && digits[0] == '0')) return false;
+    index = 0;
+    for (const char c : digits) {
+        if (c < '0' || c > '9') return false;
+        index = index * 10 + (c - '0');
+    }
+    property = name.substr(0, open);
+    return true;
 }
 
 struct FieldPlace {
