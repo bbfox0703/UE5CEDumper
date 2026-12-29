@@ -28,18 +28,17 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
-| `[SENSE-COUNTERS-PROCESS-WIDE]` | LOW | The UI's PERF line for an operation also counts commands the MCP server ran in the meantime. | nothing | todo |
 | `[GNAMES-STRINGREF-FINDS-NOTHING]` | LOW | The fallback that looks for GNames through a known string found nothing on any Everspace 2 build; fix it or remove it. | nothing | todo |
 | `[FIXED-ARRAY-REST-2026-12-23]` | LOW | Fixed-size C arrays still show only the first value in Dump Explorer, DataTable rows, dissect, Freeze and Force. | nothing | todo |
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists; at Drill Depth 0 struct array enums show numbers. | nothing | todo |
-| `` **`RecycleBinPolicy` leads:** `` | LOW | A file larger than the Recycle Bin is deleted for good without a warning. | nothing | todo |
+| `` **`RecycleBinPolicy` leads:** `` | INFO | Not checked whether Explorer still follows the Recycle Bin's one-setting-for-all-drives switch, which our check obeys. | a change to this PC's bin settings | todo |
 | `from the re-derivation playbook is not committed` | LOW | The MindsEye playbook tells the reader to run find_anchors.py, which is not in the repo; commit it or rewrite steps 0 to 2. | nothing | todo |
 | `` **`PointerQueryScriptGenerator.cs:161-162`** `` | LOW | Unmeasured: enabling a pointer record may free the buffer of another live record that uses the same symbol. | Cheat Engine | todo |
 | `**Snapshot auto loop.**` | LOW | Unmeasured: once the database file is over the cap, each later auto capture may stop after one chunk and still count. | DumperTest 5.4 | todo |
 | `the fallback answered correctly` | LOW | If every GObjects pattern fails, the fallback scan can accept a wrong table and init still reports Complete with no warning (seen on a staged DLL only). | DumperTest 5.4 with a staged DLL | register |
 | `[SEETHRU-PIERCE-LAST-WRITER]` | LOW | When Cheat Engine and the UI both hold See-through, whoever wrote last sets the depth for both; keep one depth each, or record it as intended. | maintainer's decision | todo |
 | `payloads are not de-obfuscated` | LOW | On the MindsEye fork a wide name resolves to empty, because only the narrow branch removes the obfuscation. | MindsEye | todo |
-| `[AOBM-LISTING-FLAKE]` | INFO | A C# test that lists a live pipe within 150 ms failed once under the full suite; measure how often, and give it a budget it does not race. | nothing | todo |
+| `[AOBM-LISTING-FLAKE]` | INFO | A C# test that lists a live pipe failed once under the full suite. Not the listing itself: it missed none of 4,485. | to fail again | todo |
 | `Frieren retries a refused ProcessEvent up to 8 times` | INFO | A refused ProcessEvent hook is retried and logged up to 8 times, and bytes patched between the vet and the hook go unvetted. | nothing | todo |
 | `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
 | `**Smaller doc and code mismatches:**` | INFO | Leads on the proxy analyzer and a non-ASCII DLL folder. | nothing | todo |
