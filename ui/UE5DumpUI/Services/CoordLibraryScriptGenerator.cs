@@ -638,9 +638,14 @@ public static class CoordLibraryScriptGenerator
         Line(sb, "  -- can still see -- re-entering OnClose and hanging CE (observed 2269).");
         Line(sb, "  -- Nil-ing it first makes [DISABLE]'s guard fail, so the close happens once.");
         Line(sb, "  -- It also stops [DISABLE] touching a caFree'd form object later.");
+        Line(sb, "  --");
+        // [COORDLIB-SECOND-RECORD-2026-12-29] Deleting the row or File > Open frees the record under the open window.
+        Line(sb, "  -- The record is looked up again: it can be gone by then, and memrec would point at freed memory.");
+        Line(sb, "  local recId = memrec and memrec.ID");
         Line(sb, $"  {formVar}.OnClose = function(sender)");
         Line(sb, $"    {formVar} = nil");
-        Line(sb, "    if memrec ~= nil and memrec.Active then memrec.Active = false end");
+        Line(sb, "    local mr = recId and getAddressList().getMemoryRecordByID(recId)");
+        Line(sb, $"    if mr and mr.Active and (mr.Script or ''):find('{formVar}', 1, true) then mr.Active = false end");
         Line(sb, "    return caFree");
         Line(sb, "  end");
         Line(sb);

@@ -219,7 +219,7 @@ public class CoordLibraryScriptTests
     [Fact]
     public void Generate_OnClose_DropsTheGlobalBeforeUntickingTheRecord()
     {
-        // OnClose sets memrec.Active = false, which runs the [DISABLE] block, which
+        // OnClose sets the record's Active = false, which runs the [DISABLE] block, which
         // would close the form it can still see through the global -- re-entering
         // OnClose and HANGING Cheat Engine. Nil-ing the global first makes
         // [DISABLE]'s guard fail, so the close happens once. It also stops
@@ -228,7 +228,7 @@ public class CoordLibraryScriptTests
         int nilGlobal = s.IndexOf("UE5CD_form = nil", StringComparison.Ordinal);
         // Match the CODE line, not the explanatory comment above it (which also
         // contains the words "memrec.Active = false").
-        int untick = s.IndexOf("if memrec ~= nil and memrec.Active then", StringComparison.Ordinal);
+        int untick = s.IndexOf("then mr.Active = false end", StringComparison.Ordinal);
         Assert.True(nilGlobal > 0, "OnClose must drop the global");
         Assert.True(untick > nilGlobal,
             "the global must be nil-ed BEFORE the untick that triggers [DISABLE]");

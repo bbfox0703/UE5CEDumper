@@ -4171,6 +4171,7 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   while an older one's window was open brought up the old window, with the old list, and both rows stayed ticked. It now closes that
   window, which unticks its record, and opens its own. Checked live in Cheat Engine, two records ticked in turn: each showed its
   own list, the other row unticked, and no window was left.
+  A window left open by a row that is deleted since no longer reads that row when it closes.
 - ✅ `[TRAINER-SETUP-AGAIN-2026-12-29]` (MED, found and done 2026-12-29, red then green; in build 3843): the standalone trainer's timers live in
   Cheat Engine, not in the game or the table. Ticking Setup again after a game restart or a reopened table left the old ones running with
   nothing to stop them: speed was forced with its row off, and ticking the row multiplied it twice. Setup now ends them first, and

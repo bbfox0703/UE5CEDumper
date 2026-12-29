@@ -55,7 +55,7 @@ public class CoordLibraryNoDllScriptTests
             for i = 1, 2 do
               local on = false
               local function run(part) assert(load('local syntaxcheck,memrec=...\n' .. SRC[i][part]))(false, rows[i]) end
-              rows[i] = setmetatable({ ID = i }, { __index = function(_, k) if k == 'Active' then return on end end,
+              rows[i] = setmetatable({ ID = i }, { __index = function(_, k) if k == 'Active' then return on elseif k == 'Script' then return SRC[i][1] end end,
                 __newindex = function(_, k, v) if v == on then return end if v then run(1) on = true else on = false run(2) end end })
             end
             local function say(what)
@@ -87,7 +87,7 @@ public class CoordLibraryNoDllScriptTests
             function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
             local memrec = setmetatable({}, { __index = function(_, k)
               if freed then print('read a freed record') end
-              return k == 'ID' and 4 or k == 'Active' and true or nil
+              return k == 'ID' and 4 or k == 'Active' and true or k == 'Script' and 'UE5CD_form_nodll' or nil
             end, __newindex = function(_, k, v) print('unticked') end })
             rows[4] = memrec
             {{id}}
@@ -97,9 +97,12 @@ public class CoordLibraryNoDllScriptTests
             onClose()
             freed, rows = true, {}
             onClose()
+            rows[4] = setmetatable({ Active = true, Script = 'my own script' }, { __newindex = function() print('unticked mine') end })
+            onClose()
+            print(rows[4].Active)
             """);
         Assert.True(exit == 0, o);
-        Assert.Equal("unticked", o.Trim());
+        Assert.Equal("unticked\ntrue", o.Replace("\r\n", "\n").Trim());
     }
 
     private static CoordEntry E(string label, string group = "G", string map = "Map01")
