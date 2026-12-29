@@ -625,7 +625,8 @@ public partial class InstanceFinderViewModel : ViewModelBase, IDisposable
             // Reject malformed input up-front. The DLL silently parses "0xajsd;jald"
             // to 0 (noexcept StrToAddr) and searches for a UObject at 0, so sending it
             // would surface a misleading "No UObject found at this address".
-            if (!AddressHelper.TryNormalizeAddress(LookupAddress, _engineState?.ModuleBase, out var addrStr))
+            if (!AddressHelper.TryNormalizeAddress(LookupAddress, _engineState?.ModuleBase, out var addrStr,
+                    _engineState?.ModuleName, _engineState?.CeModuleName))
             {
                 LookupStatusText = "Invalid address — expected hex (e.g. 0x7FF... or module.exe+RVA)";
                 SelectedInstance = null;   // detach before clearing the bound collection

@@ -129,6 +129,22 @@ public class AddressHelperTests
     }
 
     [Fact]
+    public void Another_modules_offset_is_refused_when_the_games_module_is_known()
+    {
+        bool Take(string input, out string at, params string?[] game) =>
+            AddressHelper.TryNormalizeAddress(input, "0x7FF700000000", out at, game);
+
+        Assert.True(Take("\"game.EXE\"+10", out var at, "Game.exe", "Game.exe"));
+        Assert.Equal("0x7FF700000010", at);
+        Assert.True(Take("Spiel_.exe+10", out _, "Spiel\u30B9.exe", "Spiel_.exe"));   // the name as CE spells it
+        Assert.False(Take("UE5Dumper.dll+10", out at, "Game.exe", "Game.exe"));
+        Assert.Equal("0x0", at);
+        Assert.True(Take("UE5Dumper.dll+10", out _, "", null));   // the game's name is not known: as before
+        Assert.True(Take("0xABCD0000+10", out at, "Game.exe"));   // an address needs no module
+        Assert.Equal("0xABCD0010", at);
+    }
+
+    [Fact]
     public void An_address_of_digits_alone_takes_an_offset_too()
     {
         Assert.Equal("0x12345688", AddressHelper.NormalizeAddress("12345678+10", "0x7FF700000000"));

@@ -3758,7 +3758,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // quoted module names ("module.exe"+offset), and plain hex.
             // Strict validation — garbage like "0xlkaskdlaj" surfaces as a clean
             // status message instead of silently navigating to address 0.
-            if (!AddressHelper.TryNormalizeAddress(addr, _engineState?.ModuleBase, out var normalizedAddr))
+            if (!AddressHelper.TryNormalizeAddress(addr, _engineState?.ModuleBase, out var normalizedAddr,
+                    _engineState?.ModuleName, _engineState?.CeModuleName))
             {
                 StatusText = "Invalid address — expected hex (e.g. 0x7FF... or module.exe+RVA)";
                 ReleaseLeftoverGrid(reRoot);

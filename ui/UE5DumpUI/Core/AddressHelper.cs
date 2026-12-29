@@ -120,7 +120,8 @@ public static class AddressHelper
     /// <summary>
     /// Parse a user-provided address string into a normalized "0x..." hex address.
     /// When a module+offset format is detected and <paramref name="moduleBase"/> is available,
-    /// the absolute address is computed as moduleBase + offset.
+    /// the absolute address is computed as moduleBase + offset. A base that is itself hex is an address, and the
+    /// result is its sum with the offset.
     /// </summary>
     /// <param name="input">Raw address input from user (CE format, hex, etc.)</param>
     /// <param name="moduleBase">Optional module base address (e.g., "0x7FF700000000")</param>
@@ -142,10 +143,15 @@ public static class AddressHelper
     ///   - input is empty / whitespace only
     ///   - the hex body has non-hex characters (e.g. "0xajsd;jald", CE placeholders like "0x[ply_base]")
     ///   - the module+offset path produces an unparseable offset
+    ///   - the module named is not one of <paramref name="gameModules"/>: only the game's own base is known here, and
+    ///     another module's offset from it is a wrong address, not a near one
     /// Mirrors the DLL's Renge::TryStrToAddr — UI rejects bad addresses before round-tripping
     /// through the pipe so the user gets a clearer error than "No UObject found".
     /// </summary>
-    public static bool TryNormalizeAddress(string input, string? moduleBase, out string normalized)
+    /// <param name="gameModules">The names the module of <paramref name="moduleBase"/> goes by, as Windows and as CE
+    /// spell it. With none (or only empty ones) any name is taken for it.</param>
+    public static bool TryNormalizeAddress(string input, string? moduleBase, out string normalized,
+        params string?[] gameModules)
     {
         normalized = "0x0";
         if (string.IsNullOrWhiteSpace(input)) return false;
@@ -156,13 +162,24 @@ public static class AddressHelper
         if (plusIdx >= 0 && plusIdx < s.Length - 1)
         {
             var beforePlus = s[..plusIdx].Trim().Trim('"');
+            var offsetHex = StripHexPrefix(s[(plusIdx + 1)..].Trim());
+
+            // A loaded module's name always has its extension, so letters that are all hex digits are an address.
+            var address = StripHexPrefix(beforePlus);
+            if (IsAllHex(address))
+            {
+                if (!IsAllHex(offsetHex) || !TryParseHex(address, out var from) || !TryParseHex(offsetHex, out var by))
+                    return false;
+                normalized = "0x" + unchecked(from + by).ToString("X");
+                return true;
+            }
             if (beforePlus.Contains('.') || beforePlus.Any(char.IsLetter))
             {
-                var offsetHex = s[(plusIdx + 1)..].Trim();
-                if (offsetHex.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-                    offsetHex = offsetHex[2..];
-
                 if (!IsAllHex(offsetHex)) return false;
+
+                if (gameModules.Any(m => !string.IsNullOrEmpty(m))
+                    && !gameModules.Any(m => string.Equals(m, beforePlus, StringComparison.OrdinalIgnoreCase)))
+                    return false;
 
                 if (!string.IsNullOrEmpty(moduleBase))
                 {
@@ -171,12 +188,7 @@ public static class AddressHelper
                         baseHex = baseHex[2..];
 
                     if (!IsAllHex(baseHex)) return false;
-                    if (!ulong.TryParse(baseHex, System.Globalization.NumberStyles.HexNumber,
-                                        System.Globalization.CultureInfo.InvariantCulture, out var baseAddr))
-                        return false;
-                    if (!ulong.TryParse(offsetHex, System.Globalization.NumberStyles.HexNumber,
-                                        System.Globalization.CultureInfo.InvariantCulture, out var offset))
-                        return false;
+                    if (!TryParseHex(baseHex, out var baseAddr) || !TryParseHex(offsetHex, out var offset)) return false;
                     var absolute = unchecked(baseAddr + offset);
                     normalized = "0x" + absolute.ToString("X");
                     return true;
@@ -202,6 +214,10 @@ public static class AddressHelper
     /// malformed input <see cref="TryGetModuleRva"/> has to reject rather than mangle.</summary>
     private static string StripHexPrefix(string s)
         => s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s[2..] : s;
+
+    private static bool TryParseHex(string s, out ulong value) =>
+        ulong.TryParse(s, System.Globalization.NumberStyles.HexNumber,
+                       System.Globalization.CultureInfo.InvariantCulture, out value);
 
     private static bool IsAllHex(string s)
     {

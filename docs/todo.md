@@ -4173,8 +4173,9 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   lacks `FOF_WANTNUKEWARNING`, so a file larger than the bin is nuked with rc=0.
 - **`ContainerGeometry.SetStrideOf`** repeats A2's TSet `alignof >= 16` claim, so the UI inherits the
   DLL's under-stride. Fix the two together.
-- **`AddressHelper.TryNormalizeAddress`** (out of band) treats a hex-letter base as a module name and
-  never compares that name to the game module. Its consumers only read.
+- ✅ **`AddressHelper.TryNormalizeAddress`** (out of band) treats a hex-letter base as a module name and
+  never compares that name to the game module. Its consumers only read. **Fixed 2026-12-29:** a base that is all hex is
+  an address and takes the offset, and the name of another module is refused as an invalid address.
 - **Latent:** `list_enums` / `pe_profile_get` emit `truncated` and nothing reads it. The harm is
   unreachable while handlers stay connection-bound.
 - **Stale comments:**
