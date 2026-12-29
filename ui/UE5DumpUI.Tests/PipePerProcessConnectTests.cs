@@ -695,15 +695,14 @@ public sealed class PipePerProcessConnectTests
     {
         var ct = TestContext.Current.CancellationToken;
         string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
-        NamedPipeServerStream Server() => new(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        NamedPipeServerStream Server() => new(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
         using var server = Server();
         var accepted = server.WaitForConnectionAsync(ct);
-        using var client = new PipeClient(new MockLoggingService()) { WritesTo = _ => new NeverEndingWrites() };
+        var client = new PipeClient(new MockLoggingService()) { WritesTo = _ => new NeverEndingWrites() };
         await client.ConnectAsync(name, ct);
         await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
-        using var queuedCts = new CancellationTokenSource();
         var writing = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
-        var queued = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, queuedCts.Token);
+        var queued = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
 
         if (how == "dispose") client.Dispose();
         else await (how == "lost" ? client.DisconnectLostAsync() : client.DisconnectAsync()).WaitAsync(TimeSpan.FromSeconds(10), ct);
@@ -726,6 +725,7 @@ public sealed class PipePerProcessConnectTests
         Assert.Contains("get_pointers", await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct));
         await client.DisconnectAsync();
         await Record.ExceptionAsync(() => after.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        client.Dispose();
     }
 
     private sealed class NeverEndingWrites : MemoryStream

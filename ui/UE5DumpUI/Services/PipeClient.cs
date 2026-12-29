@@ -140,6 +140,8 @@ public sealed class PipeClient : IPipeClient
         _reader = new StreamReader(_pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: PipeReadBufferBytes);
         _writer = new StreamWriter(WritesTo?.Invoke(_pipe) ?? _pipe, Encoding.UTF8) { AutoFlush = true };
 
+        _writeLock = new SemaphoreSlim(1, 1);
+
         IsConnected = true;
         ConnectionStateChanged?.Invoke(true);
         _log.Info(Constants.LogCatPipe, "Pipe connected");
@@ -246,6 +248,7 @@ public sealed class PipeClient : IPipeClient
             Activity.Invoke(new PipeLogEntry { Time = NowStr(), Lane = _laneTag, Dir = "→", Cmd = cmd, Id = id });
         }
 
+        var writeLock = _writeLock;
         var tcs = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = tcs;
 
@@ -253,7 +256,7 @@ public sealed class PipeClient : IPipeClient
         await using var reg = ct.Register(() => {
             _txMeta.TryRemove(id, out _);
             if (_pending.TryRemove(id, out var removed))
-                removed.TrySetCanceled();
+                removed.TrySetCanceled(ct);
         });
 
         var json = request.ToJsonString();
@@ -261,16 +264,16 @@ public sealed class PipeClient : IPipeClient
 
         try
         {
-            // Serialize writes to prevent interleaved JSON on the pipe
-            await _writeLock.WaitAsync(ct);
-            try
+            // [PIPE-WRITE-NEVER-ENDS-2026-12-29] A write whose pipe is closed under it may never be told that it
+            // ended, and those behind it then wait for its lock. So the request's own end is waited for beside it.
+            var writing = WriteAsync();
+            if (await Task.WhenAny(writing, tcs.Task) != writing)
             {
-                await writer.WriteLineAsync(json);
+                _ = writing.ContinueWith(static w => _ = w.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                return await tcs.Task;
             }
-            finally
-            {
-                _writeLock.Release();
-            }
+            await writing;
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException
                                    || (ex is OperationCanceledException && !ct.IsCancellationRequested))
@@ -338,6 +341,20 @@ public sealed class PipeClient : IPipeClient
         // The transport-time record lives in SendAsync's finally, which wraps this whole
         // method — so a cancel or fault HERE is counted, and so is one in the write above.
         return await tcs.Task;
+
+        // Serialize writes to prevent interleaved JSON on the pipe. A request that ended while it waited is not sent.
+        async Task WriteAsync()
+        {
+            await writeLock.WaitAsync(ct);
+            try
+            {
+                if (!tcs.Task.IsCompleted) await writer.WriteLineAsync(json);
+            }
+            finally
+            {
+                writeLock.Release();
+            }
+        }
     }
 
     private async Task ReadLoopAsync()
