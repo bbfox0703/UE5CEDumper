@@ -1039,6 +1039,10 @@ struct LiveFieldValue {
     uintptr_t   arrayEnumAddr = 0;        // UEnum* for CE DropDownList sharing key
     struct EnumEntry { int64_t value; std::string name; };
     std::vector<EnumEntry> arrayEnumEntries;  // Full UEnum entries for CE DropDownList
+    // Array of structs: each enum its elements' members hold, once, whose names could be read. The UEnum's address
+    // (StructSubField::enumAddr) is the key.
+    struct EnumTable { uintptr_t addr; std::vector<EnumEntry> entries; };
+    std::vector<EnumTable> memberEnums;
 
     // For ArrayProperty: base address of TArray::Data (for computing element addresses)
     uintptr_t   arrayDataAddr = 0;
@@ -1066,6 +1070,7 @@ struct LiveFieldValue {
             std::string ptrName;          // Object name
             std::string ptrClassName;     // Class name
             uintptr_t   ptrClassAddr = 0; // UClass* for CSX drilldown
+            uintptr_t   enumAddr = 0;     // the member's UEnum*, 0 = not an enum
         };
         std::vector<StructSubField> structFields;
     };
@@ -1844,6 +1849,7 @@ struct ReadArrayResult {
     int32_t     totalCount = 0;
     int32_t     readCount  = 0;
     uintptr_t   enumAddr = 0;  // UEnum* address (for CE DropDownList sharing)
+    std::vector<LiveFieldValue::EnumTable> memberEnums;   // structs: LiveFieldValue::memberEnums
     std::vector<LiveFieldValue::ArrayElement> elements;
 };
 

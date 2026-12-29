@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
@@ -211,6 +212,37 @@ public class CeXmlDropDownLinkTests
         var doc = Export(new[] { items }, structs);
         Assert.Equal(new[] { "Level", "Level", "Level" }, Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(Desc));
         Assert.Single(Records(doc), e => Desc(e) == "Items");
+    }
+
+    /// <summary>At Drill Depth 0 no item is re-walked: its fields are the walk's own preview.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]   // two padded rows, laid out as the items are
+    public void The_items_of_an_array_that_is_not_opened_show_them_too(int pad)
+    {
+        var names = new List<EnumEntryValue> { new() { Value = 0, Name = "None" }, new() { Value = 1, Name = "Busy" } };
+        var items = new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "StructProperty", ArrayStructType = "FItem", ArrayCount = 2,
+            ArrayElemSize = 0x10, Offset = 0x20, ArrayDataAddr = "0x100000",
+            ArrayElements = Enumerable.Range(0, 2).Select(i => new ArrayElementValue
+            {
+                Index = i,
+                StructFields = new()
+                {
+                    new() { Name = "Level", TypeName = "IntProperty", Size = 4 },
+                    new() { Name = "State", TypeName = "EnumProperty", Offset = 4, Size = 1, EnumAddr = "0xE000", EnumEntries = names },
+                    new() { Name = "Next", TypeName = "ByteProperty", Offset = 5, Size = 1, EnumAddr = "0xE000", EnumEntries = names },
+                    new() { Name = "Kind", TypeName = "EnumProperty", Offset = 6, Size = 1, EnumAddr = "0xE100" },
+                },
+            }).ToList(),
+        };
+        var doc = Export(new[] { items, Enum("Mode", 0x930) }, pad: pad);
+
+        AssertNamed(doc, "Busy", Math.Max(2, pad) * 2 + 1, "+4", "+5", "+930");
+        // One list for the items and what follows them; the padded rows keep one of their own.
+        Assert.Equal(pad == 0 ? 1 : 2, Records(doc).Count(e => e.Element("DropDownList") != null));
+        Assert.All(Records(doc).Where(e => (string?)e.Element("Address") == "+6"), e => Assert.Equal("", Lists(doc)[e]));
     }
 
     [Fact]

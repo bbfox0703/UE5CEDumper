@@ -266,6 +266,14 @@ public class CeExportStrideNoteTests
             Name = "Modes", TypeName = "ArrayProperty", ArrayInnerType = "ByteProperty", ArrayEnumAddr = "0xE000",
         };
         Assert.Equal(CeXmlExportService.EnumNamesUnavailableNote, CeXmlExportService.EnumNamesNote(true, new[] { arr }));
+        // An array of structs with such a member.
+        LiveFieldValue structs(string addr) => new()
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "StructProperty",
+            ArrayElements = new() { new() { StructFields = new() { new() { Name = "Mode", TypeName = "ByteProperty", EnumAddr = addr } } } },
+        };
+        Assert.Equal(CeXmlExportService.EnumNamesUnavailableNote, CeXmlExportService.EnumNamesNote(true, new[] { structs("0xE000") }));
+        Assert.Equal("", CeXmlExportService.EnumNamesNote(true, new[] { structs("") }));
         // Control: a plain byte array holds no enum.
         Assert.Equal("", CeXmlExportService.EnumNamesNote(true,
             new[] { new LiveFieldValue { Name = "Bytes", TypeName = "ArrayProperty", ArrayInnerType = "ByteProperty" } }));

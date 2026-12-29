@@ -3447,8 +3447,11 @@ static void Fields() {
     Put32(reinterpret_cast<uintptr_t>(g.objects.items.get()), Ubel::GetIndex(h0) * 24 + 16, kSerial);
 
     const uintptr_t sLink = Obj(g_metaStruct, "ItemLink", game);
-    PutP(sLink, DynOff::USTRUCT_CHILDPROPS, Props({ { "ObjectProperty", "To", 0, 8 }, { "IntProperty", "Weight", 8, 4 } }));
+    PutP(sLink, DynOff::USTRUCT_CHILDPROPS, Props({ { "ObjectProperty", "To", 0, 8 }, { "IntProperty", "Weight", 8, 4 }, { "ByteProperty", "Hue", 12, 1 }, { "ByteProperty", "Dye", 13, 1 },
+                                                    { "EnumProperty", "Sort", 14, 1 } }));
     PutP(g_field["To"], DynOff::FSTRUCTPROP_STRUCT, cActor);
+    for (const char* hue : { "Hue", "Dye" }) PutP(g_field[hue], DynOff::FBYTEPROP_ENUM, g["EColor"]);
+    PutP(g_field["Sort"], DynOff::FENUMPROP_ENUM, g["EEmpty"]);
     Put32(sLink, DynOff::USTRUCT_PROPSSIZE, 16);
 
     const uintptr_t cChest = Class("BP_Chest_C", g["Object"], Props({
@@ -3495,7 +3498,7 @@ static void Fields() {
     const uintptr_t hooks = Blob(48), links = Blob(32), guests = Blob(16), tints = Blob(8), assets = Blob(0x50);
     PutWeak(hooks, 8, h0, kSerial); Put32(hooks, 16, FName("Hooked"));
     PutArray(chest, 0x60, hooks, 2);
-    PutP(links, 0, h1); Put32(links, 8, 30); Put32(links, 24, 40);
+    PutP(links, 0, h1); Put32(links, 8, 30); Put32(links, 12, 5); Put32(links, 24, 40);
     PutArray(chest, 0x70, links, 2);
     PutP(guests, 0, h1);
     PutArray(chest, 0x80, guests, 2);
@@ -3551,13 +3554,19 @@ static void Fields() {
     is("FIELD.11 delegates: the pad is each element's, not the field's", "Hooks", array("Hooks", "DelegateProperty", 24, 2, hooks, { { "array_elem_delegate_pad", 8 }, { "elements", {
         { { "i", 0 }, { "v", "Hero0::Hooked" }, { "h", field("Hooks")["elements"][0]["h"] }, { "pa", Hex(h0) }, { "pn", "Hero0" }, { "pc", "BP_Hero_C" } },
         { { "i", 1 }, { "v", "(unbound)" }, { "h", field("Hooks")["elements"][1]["h"] } } } } }));
-    is("FIELD.12 structs: their members, and what a member leads to", "Links", array("Links", "StructProperty", 16, 2, links, { { "array_struct_type", "ItemLink" }, { "array_struct_class_addr", Hex(sLink) }, { "elements", {
-        { { "i", 0 }, { "v", "{To=Hero1, Weight=30}" }, { "h", field("Links")["elements"][0]["h"] }, { "sf", {
+    // Each enum member says which enum it is; the names are sent once for the whole array, and not at all where unknown.
+    auto hues = [&](const char* hue) { return json{ { { "n", "Hue" }, { "t", "ByteProperty" }, { "o", 12 }, { "s", 1 }, { "v", hue }, { "ea", Hex(g["EColor"]) } },
+                                                    { { "n", "Dye" }, { "t", "ByteProperty" }, { "o", 13 }, { "s", 1 }, { "v", "EColor::Red" }, { "ea", Hex(g["EColor"]) } },
+                                                    { { "n", "Sort" }, { "t", "EnumProperty" }, { "o", 14 }, { "s", 1 }, { "v", "0" }, { "ea", Hex(g["EEmpty"]) } } }; };
+    auto plus = [](json a, const json& b) { for (const json& x : b) a.push_back(x); return a; };
+    is("FIELD.12 structs: their members, and what a member leads to", "Links", array("Links", "StructProperty", 16, 2, links, { { "array_struct_type", "ItemLink" }, { "array_struct_class_addr", Hex(sLink) },
+        { "member_enums", { { { "addr", Hex(g["EColor"]) }, { "entries", colours } } } }, { "elements", {
+        { { "i", 0 }, { "v", "{To=Hero1, Weight=30, Hue=EColor::Green, Dye=EColor::Red, Sort=0}" }, { "h", field("Links")["elements"][0]["h"] }, { "sf", plus({
             { { "n", "To" }, { "t", "ObjectProperty" }, { "o", 0 }, { "s", 8 }, { "v", "Hero1" }, { "pa", Hex(h1) }, { "pn", "Hero1" }, { "pc", "BP_Hero_C" }, { "pca", Hex(g["BP_Hero_C"]) } },
-            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "30" } } } } },
-        { { "i", 1 }, { "v", "{To=null, Weight=40}" }, { "h", "00000000000000002800000000000000" }, { "sf", {
+            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "30" } } }, hues("EColor::Green")) } },
+        { { "i", 1 }, { "v", "{To=null, Weight=40, Hue=EColor::Red, Dye=EColor::Red, Sort=0}" }, { "h", "00000000000000002800000000000000" }, { "sf", plus({
             { { "n", "To" }, { "t", "ObjectProperty" }, { "o", 0 }, { "s", 8 }, { "v", "null" } },
-            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "40" } } } } } } } }));
+            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "40" } } }, hues("EColor::Red")) } } } } }));
     is("FIELD.13 objects, and none", "Guests", array("Guests", "ObjectProperty", 8, 2, guests, { { "elements", {
         { { "i", 0 }, { "v", "Hero1 (BP_Hero_C)" }, { "h", field("Guests")["elements"][0]["h"] }, { "pa", Hex(h1) }, { "pn", "Hero1" }, { "pc", "BP_Hero_C" } },
         { { "i", 1 }, { "v", "null" }, { "h", "0000000000000000" } } } } }));

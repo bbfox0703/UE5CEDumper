@@ -20,6 +20,10 @@ public sealed class StructSubFieldValue
     public string PtrName { get; init; } = "";
     public string PtrClassName { get; init; } = "";
     public string PtrClassAddr { get; init; } = "";
+    /// <summary>The member's UEnum, or "" when it is not an enum.</summary>
+    public string EnumAddr { get; init; } = "";
+    /// <summary>That enum's names, one list for every member of the array that holds it; null when not read.</summary>
+    public List<EnumEntryValue>? EnumEntries { get; init; }
 }
 
 /// <summary>

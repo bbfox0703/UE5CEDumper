@@ -1986,6 +1986,42 @@ public class DumpServiceTests
         Assert.Equal(0, result.Fields[0].DelegatePad);
     }
 
+    // [CEXML-DROPDOWN-SELF-LINK]
+    [Fact]
+    public async Task WalkInstanceAsync_GivesEachEnumMemberOfAStructItsNames()
+    {
+        static JsonObject Member(string name, string? addr) =>
+            new() { ["n"] = name, ["t"] = "ByteProperty", ["o"] = 4, ["s"] = 1, ["ea"] = addr };
+        _pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true, ["addr"] = "0x100", ["name"] = "TestObj", ["class"] = "Actor", ["class_addr"] = "0x200",
+            ["outer"] = "0x0", ["outer_name"] = "", ["outer_class"] = "",
+            ["fields"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["name"] = "Items", ["type"] = "ArrayProperty", ["offset"] = 0xA0, ["size"] = 16,
+                    ["count"] = 2, ["array_inner_type"] = "StructProperty", ["array_elem_size"] = 8,
+                    ["member_enums"] = new JsonArray { new JsonObject { ["addr"] = "0xE000", ["entries"] = new JsonArray { new JsonObject { ["v"] = 1, ["n"] = "Busy" } } } },
+                    ["elements"] = new JsonArray
+                    {
+                        new JsonObject { ["i"] = 0, ["sf"] = new JsonArray { Member("State", "0xE000"), Member("Kind", "0xE100"), Member("Plain", null) } },
+                        new JsonObject { ["i"] = 1, ["sf"] = new JsonArray { Member("State", "0xE000") } },
+                    },
+                },
+            },
+        });
+
+        var rows = (await CreateService().WalkInstanceAsync("0x100", ct: TestContext.Current.CancellationToken)).Fields[0].ArrayElements!;
+
+        var first = rows[0].StructFields!;
+        Assert.Equal(new[] { "0xE000", "0xE100", "" }, first.Select(f => f.EnumAddr));
+        Assert.Equal((1, "Busy"), (first[0].EnumEntries![0].Value, first[0].EnumEntries![0].Name));
+        Assert.Null(first[1].EnumEntries);
+        Assert.Null(first[2].EnumEntries);
+        Assert.Same(first[0].EnumEntries, rows[1].StructFields![0].EnumEntries);
+    }
+
     [Fact]
     public async Task FindReferencesToUObjectAsync_ParsesSparseUnlocated()
     {

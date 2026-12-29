@@ -46,7 +46,7 @@ static std::string Elements(const std::vector<LiveFieldValue::ArrayElement>& lis
         l.Ptr("ptr", e.ptrAddr); l.Str("ptrName", e.ptrName); l.Str("ptrClass", e.ptrClassName);
         for (const auto& f : e.structFields) {
             l.s += "\n      ." + f.name + ":" + f.typeName + "@" + std::to_string(f.offset) + "/" + std::to_string(f.size);
-            l.Str("value", f.value); l.Ptr("ptr", f.ptrAddr); l.Str("ptrName", f.ptrName); l.Str("ptrClass", f.ptrClassName); l.Ptr("ptrClassAt", f.ptrClassAddr);
+            l.Str("value", f.value); l.Ptr("ptr", f.ptrAddr); l.Str("ptrName", f.ptrName); l.Str("ptrClass", f.ptrClassName); l.Ptr("ptrClassAt", f.ptrClassAddr); l.Ptr("enumAt", f.enumAddr);
         }
     });
     return out;
@@ -76,6 +76,10 @@ static std::string Field(const LiveFieldValue& f) {
     if (!f.fixedElements.empty()) l.s += "\n  {\n" + Fields(f.fixedElements) + "\n  }";
     Each(l.s, "entry", f.enumEntries, [](Line& e, const LiveFieldValue::EnumEntry& v) { e.s += " " + v.name + "=" + std::to_string(v.value); });
     Each(l.s, "elemEntry", f.arrayEnumEntries, [](Line& e, const LiveFieldValue::EnumEntry& v) { e.s += " " + v.name + "=" + std::to_string(v.value); });
+    for (const auto& table : f.memberEnums) {
+        l.s += "\n    memberEnum"; l.Ptr("at", table.addr);
+        for (const auto& v : table.entries) l.s += " " + v.name + "=" + std::to_string(v.value);
+    }
     l.s += Elements(f.arrayElements);
     Each(l.s, "pair", f.containerElements, [](Line& e, const LiveFieldValue::ContainerElement& c) {
         e.s += "[" + std::to_string(c.index) + "]";
