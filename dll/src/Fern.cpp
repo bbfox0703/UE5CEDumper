@@ -916,10 +916,11 @@ void Fern::ReleaseOwnedBy(uint64_t owner) {
     if (const int32_t dropped = Stark::DropQueuedInvokesOf(owner); dropped > 0)
         LOG_INFO("PipeServer: background client %llu left -- %d queued invoke(s) of it dropped, never run",
                  (unsigned long long)owner, dropped);
-    // [DBGCAM-RELEASE-STALLED] The release's reads answer to shutdown alone. A client that left mid-command
-    // still has its connection's cancel flag raised, and this thread is bound to it: a read under it gives up (the
-    // camera "unknown"), so nothing would be released, or owed.
-    const Tot::CancelContextScope immune(Tot::CancelContext{nullptr, true});
+    // [DBGCAM-RELEASE-STALLED] The release's reads answer to no cancel. A client that left mid-command
+    // still has its connection's cancel flag raised, and this thread is bound to it; and when the server stops, the
+    // shutdown flag is up: a read under either gives up (the camera "unknown"), so nothing would be released, or owed.
+    // [DBGCAM-RELEASE-SHUTDOWN]
+    const Tot::CancelContextScope restoring(Tot::CancelContext{nullptr, true, true});
     for (const auto& hold : Voll::Holds().OwnedBy(owner)) {
         std::lock_guard<std::mutex> holdLock(Voll::Holds().LockFor(hold));
         if (Voll::Holds().Owner(hold) != owner) continue;

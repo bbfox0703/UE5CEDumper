@@ -884,6 +884,27 @@ static void ReleaseWorkerHolds() {
     Routine::RunThreadGuarded("Shutdown: fly",           [] { Dunste::Shutdown(); });
 }
 
+// Hook-install RETRY policy.
+//
+// `MH_CreateHook` can fail with MH_ERROR_MEMORY_ALLOC — MinHook could not place a
+// trampoline within reach of ProcessEvent, which depends on the process's VM
+// layout at that instant, so the same address can hook fine later in the same
+// game. A one-shot latch would let one unlucky allocation force every later
+// invoke in the process onto the unsafe direct call.
+//
+// So: bounded, rate-limited retries instead of a permanent latch. Cheap enough to
+// sit on the lazy invoke path (a 10 Hz worker adds at most one attempt per
+// cooldown), and bounded so a genuinely unhookable game stops trying.
+static constexpr int      kMaxHookAttempts    = 8;
+static constexpr uint64_t kHookRetryCooldownMs = 5000;
+static std::atomic<int>      s_hookAttempts{0};
+static std::atomic<uint64_t> s_lastHookAttemptMs{0};
+// Did the PREVIOUS install attempt fail? Set on any failed attempt, cleared on success -- the one signal that a
+// success is a RECOVERY. The automatic counter cannot stand in: a forced attempt does not spend it and a
+// recovery that skips the cooldown's automatic attempt leaves it at 1, so gating RECOVERED on `attempts > 1` drops
+// the case where two Starts fail and the third succeeds. ([MH-PRERESERVE-PROXY])
+static std::atomic<bool>     s_lastInstallFailed{false};
+
 // One auto-start at a time. Both entry points funnel through here, and they DO overlap in the ordinary CE-plugin flow:
 // LoadLibrary spawns DllMain's auto-start thread, and CE's stub then calls the export a moment later. A re-tick that
 // lands while an unticked start still unwinds runs after it.
@@ -916,6 +937,10 @@ static void ShutdownBody(bool handingOver) {
     // through an invoke, which hooks again. Left to: without the hook that call would run on the connection's own
     // thread, beside the game's. The hook goes once nobody is left to need it.
     if (Stark::IsHookActive()) Stark::Shutdown();
+    // The next start begins with every attempt and no cooldown, which that release may have used up: declined, a user's
+    // call would go to the game from this DLL's own thread.
+    s_hookAttempts.store(0, std::memory_order_relaxed);
+    s_lastHookAttemptMs.store(0, std::memory_order_relaxed);
     // Deliberately NOT under s_initMutex: taking it here would make a Disable block for
     // the full remaining scan, a wedged teardown.
     // Tot::RequestShutdown() above is the interlock — a scan still running past this
@@ -2343,27 +2368,6 @@ static uintptr_t ResolveProcessEventAddr() {
 /// reading after 1.5s is strong evidence we hooked an adjacent virtual
 /// rather than PE itself. Logs ERROR loudly when that happens — a vtable
 /// misdetection must never be silent.
-// Hook-install RETRY policy.
-//
-// `MH_CreateHook` can fail with MH_ERROR_MEMORY_ALLOC — MinHook could not place a
-// trampoline within reach of ProcessEvent, which depends on the process's VM
-// layout at that instant, so the same address can hook fine later in the same
-// game. A one-shot latch would let one unlucky allocation force every later
-// invoke in the process onto the unsafe direct call.
-//
-// So: bounded, rate-limited retries instead of a permanent latch. Cheap enough to
-// sit on the lazy invoke path (a 10 Hz worker adds at most one attempt per
-// cooldown), and bounded so a genuinely unhookable game stops trying.
-static constexpr int      kMaxHookAttempts    = 8;
-static constexpr uint64_t kHookRetryCooldownMs = 5000;
-static std::atomic<int>      s_hookAttempts{0};
-static std::atomic<uint64_t> s_lastHookAttemptMs{0};
-// Did the PREVIOUS install attempt fail? Set on any failed attempt, cleared on success -- the one signal that a
-// success is a RECOVERY. The automatic counter cannot stand in: a forced attempt does not spend it and a
-// recovery that skips the cooldown's automatic attempt leaves it at 1, so gating RECOVERED on `attempts > 1` drops
-// the case where two Starts fail and the third succeeds. ([MH-PRERESERVE-PROXY])
-static std::atomic<bool>     s_lastInstallFailed{false};
-
 // ---------------------------------------------------------------------------
 // DETECTION retry state — deliberately its OWN budget, separate from the
 // install-retry counters above. An install failure means "MinHook could not
