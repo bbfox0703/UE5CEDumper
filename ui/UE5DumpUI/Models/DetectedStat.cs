@@ -63,6 +63,10 @@ public sealed class DetectedStat
     public string ConfirmBadge =>
         IsConfirmed ? "✓ confirmed" : WasProbed ? "· guess" : "? not checked";
 
+    /// <summary>The badge's three states in order, for the column's sort: a confirmed field first when descending, then
+    /// a guess, then one nobody checked.</summary>
+    public int ConfirmRank => IsConfirmed ? 2 : WasProbed ? 1 : 0;
+
     /// <summary>Foreground colour for the badge — green confirmed, grey guess, amber unchecked.</summary>
     public string ConfirmColor =>
         IsConfirmed ? "#6A9955" : WasProbed ? "#808080" : "#C08A3E";

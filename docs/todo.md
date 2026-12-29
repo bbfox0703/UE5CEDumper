@@ -3776,7 +3776,7 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
   when it is already true.
 - ✅ **Done 2026-12-29, red then green; in build 3834.** The same shape in Instance Finder, Interesting Functions / Properties and Property Search is fixed too. **Game Class Filter:** a disconnect cancels the batch, and its catch then writes "Find Func cancelled
   at N/M" on an emptied grid.
-- **Detect Stats' ✓ column** sorts on a two-state bool under a three-state badge.
+- ✅ **Done 2026-12-29, red then green; in build 3837.** `[DETECT-SORT-THREE-STATES]` **Detect Stats' ✓ column** sorts on a two-state bool under a three-state badge.
 - **Smaller doc and code mismatches:**
   - `PropertyScoringTable.cs:93-95` claims "Max" does not fire on `ChannelMaxIndex`, but the tokenizer
     splits that name so it does.

@@ -65,7 +65,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `Two stale comments` | INFO | A Genau comment says a re-scan flips the validated line from NO to YES, which it does not do. | nothing | todo |
 | `**A comment contradicts the code**` | INFO | Unverified lead: the Find Refs sparse-delegate comment names a gate the code does not test. | nothing | todo |
 | `` `:429` says the Self-Test `` | INFO | The Self-Test hint claims it confirms the ProcessEvent slot, which the test cannot establish. | nothing | todo |
-| `**Detect Stats' ✓ column** sorts on a two-state bool` | INFO | The Detect Stats tick column sorts on two states while its badge shows three. | nothing | todo |
 | `**Smaller doc and code mismatches:**` | INFO | Small mismatches: the PropertyScoringTable comment on Max against ChannelMaxIndex, and leads on the proxy analyzer, retention and a non-ASCII DLL folder. | nothing | todo |
 | `` `ReadEnumRawValue` picks signedness from width `` | INFO | An enum's raw value takes its sign from its width, not from the underlying property. | nothing | todo |
 | `` **Gate gap:** `check_all.py` does not run `` | INFO | No gate checks that the generated winmm forwarder files match their generator. | nothing | todo |

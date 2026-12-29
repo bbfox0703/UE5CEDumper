@@ -18,7 +18,7 @@ public partial class DetectStatsPanel : UserControl
 {
     // AOT-safe sort comparers. Every column here sets
     // CanUserSort="True", but two of the seven sort on a path NO column binding
-    // roots — "✓" renders ConfirmBadge while sorting on IsConfirmed, and "Offset"
+    // roots — "✓" renders ConfirmBadge while sorting on ConfirmRank, and "Offset"
     // renders OffsetHex while sorting on PropOffset. Under trimming the reflection
     // sort cannot resolve either path, so without a comparer those two headers would
     // be live and inert in the shipped build. The other five sort on their own Binding
@@ -30,7 +30,7 @@ public partial class DetectStatsPanel : UserControl
     private static readonly IReadOnlyDictionary<string, IComparer> DetectSortComparers =
         new Dictionary<string, IComparer>
         {
-            ["IsConfirmed"] = DataGridSortComparers.Bool<DetectedStat>(r => r.IsConfirmed),
+            ["ConfirmRank"] = DataGridSortComparers.Number<DetectedStat>(r => r.ConfirmRank),
             ["PropOffset"]  = DataGridSortComparers.Number<DetectedStat>(r => r.PropOffset),
         };
 

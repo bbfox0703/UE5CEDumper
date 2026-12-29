@@ -58,7 +58,7 @@
       <DataGrid.Columns>
         <DataGridTextColumn Header="{StaticResource str.Detect.ColConfirm}"
                             Binding="{Binding ConfirmBadge}"
-                            SortMemberPath="IsConfirmed"
+                            SortMemberPath="ConfirmRank"
                             Width="110" CanUserSort="True"/>
         <DataGridTextColumn Header="{StaticResource str.Detect.ColConfidence}"
                             Binding="{Binding Confidence}"
