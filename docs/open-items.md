@@ -47,7 +47,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
 | `**Smaller doc and code mismatches:**` | INFO | Leads on the proxy analyzer and a non-ASCII DLL folder. | nothing | todo |
 | `` `ReadEnumRawValue` picks signedness from width `` | INFO | An enum's raw value takes its sign from its width, not from the underlying property. | nothing | todo |
-| `` **Gate gap:** `check_all.py` does not run `` | INFO | No gate checks that the generated winmm forwarder files match their generator. | nothing | todo |
 | `` **`AddressHelper.TryNormalizeAddress`** (out of band) `` | INFO | A base that starts with a hex letter is taken as a module name and never compared with the game's module. | nothing | todo |
 | `the test pins substring ORDER, not the ownership gate` | INFO | The test for releasing a shared CE symbol checks only text order, so a script that skips the ownership check would still pass. | nothing | todo |
 | `ErrorMessage line, Start Scan` | INFO | The error line, Start Scan and the attach warning can still move the AOBMaker refresh button on the toolbar. | nothing | todo |

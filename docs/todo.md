@@ -3993,7 +3993,8 @@ the three reads therefore land one field late:
   never re-arms it.
 - **`Genau` Step 6.5:** can mark as measured an `FFIELD_NAME=0x28` that Step 5 had disproved. No known
   title reaches it.
-- **Gate gap:** `check_all.py` does not run `gen_proxy_forwarders.py winmm --check`, though the winmm
+- ✅ **Done 2026-12-29; in build 3839.** The templates carry the tracked comments again, and the gate reads the exports from the tracked
+  `.def`, not from the machine's System32. **Gate gap:** `check_all.py` does not run `gen_proxy_forwarders.py winmm --check`, though the winmm
   files are generated.
 - **Stale comments:**
   - ~~four places still say no test target compiles `Ubel.cpp` (`dll_core_test` has since 2026-08-25);~~
