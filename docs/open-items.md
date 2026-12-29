@@ -43,7 +43,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists; at Drill Depth 0 struct array enums show numbers. | nothing | todo |
 | `[CALLEXPORT-PROCESS-NAME]` | LOW | The call_export rig does not find a Shipping process by its short name and dies on the localized empty tasklist reply. | nothing | todo |
 | `[EXPOFF-ROUND3-PAUSED]` | LOW | An Apply or Hold in flight when the experimental features are unticked can land after the teardown, and the fly_toggle hotkey path has no test. | nothing | todo |
-| `**DataTable objects.** The RowMap row` | LOW | Each refresh of a DataTable in Live Walker rebuilds the grid and scrolls it to the top, because the added RowMap row never matches the fresh field list. | nothing | todo |
 | `` **The mailbox gate pins only `ContractVersion` `` | LOW | No gate compares the C# mailbox offsets and command ids, or Teleport's inline ones, with Mimic.h. | nothing | todo |
 | `An unreadable mailbox (the game has exited)` | LOW | Scripts report a wedged scan when the game has exited, and their wait freezes Cheat Engine for up to 25 s. | nothing | todo |
 | `` `FREEZE_KEY` is shared by two freeze records `` | LOW | Two freeze records on one field share a key, so enabling the second silently stops the first. | nothing | todo |

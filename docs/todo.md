@@ -3481,7 +3481,7 @@ into freed heap and still prints `Written: …` (`:5406`, `:5418`).
 
 ##### Leads, not filed (unmeasured)
 
-- **DataTable objects.** The RowMap row is appended after `UpdateDisplay`, so every refresh of one
+- ✅ **Done 2026-12-29, red then green; in build 3837.** `[DATATABLE-REFRESH-REBUILD]`: a refresh keeps the RowMap row and copies the new reading onto it. **DataTable objects.** The RowMap row is appended after `UpdateDisplay`, so every refresh of one
   takes the **rebuild** branch and scrolls to the top. An auto tick that lands before the previous
   row load finishes could take the in-place branch, and both loads pass the `:6662` guard, which
   would append two RowMap rows.

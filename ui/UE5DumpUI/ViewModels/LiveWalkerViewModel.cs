@@ -8459,8 +8459,12 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // owner's address, and a freed slot can be reused by another class -- hence the class too.
         // Everything else takes the rebuild below; a jump to the top when the object changes is
         // the honest cost.
-        if (IsSameObject(prevAddr, prevClassName, prevClassAddr, baseAddr, result)
-            && HasSameRowLayout(Fields, newFields))
+        // [DATATABLE-REFRESH-REBUILD] A DataTable's RowMap row is the UI's own and no walk returns it: it stays, last,
+        // with what it shows, until the row read below brings its new values.
+        var rowMap = ShownRowMap();
+        bool sameRows = IsSameObject(prevAddr, prevClassName, prevClassAddr, baseAddr, result)
+                        && HasSameRowLayout(Fields, newFields, Fields.Count - (rowMap == null ? 0 : 1));
+        if (sameRows)
         {
             // Same object, same layout — copy the fresh values ONTO the existing rows.
             //
@@ -8559,7 +8563,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // DataTable detection: if this is a DataTable, fetch rows and inject synthetic RowMap field.
         // Record what the view is now, so the fire-and-forget load can detect a
         // navigation that happened during its round-trip.
-        _cachedDataTableRows = null;
+        // The rows on screen can be opened until the new ones land.
+        if (!sameRows || rowMap == null) _cachedDataTableRows = null;
         if (LooksLikeDataTable(result) && !string.IsNullOrEmpty(result.Address))
         {
             LastRowMapLoad = new RowMapLoadStart(result.Address, Breadcrumbs.Count, CurrentCrumb);
@@ -8595,7 +8600,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
 
     /// <summary>
     /// Every row lines up: the same <c>Name</c>, <c>Offset</c>, <c>TypeName</c>, <c>Size</c> and
-    /// guessed-ness at every index -- not just the same count and first name. [P4-GUESS-SHIFT]
+    /// guessed-ness at every index of the first <paramref name="shownCount"/> shown -- not just the same count and first
+    /// name. [P4-GUESS-SHIFT]
     /// </summary>
     /// <remarks>
     /// <para>Guess? rows are re-derived from the bytes on every walk (padding-run length, a pointer
@@ -8612,10 +8618,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// already in the Name, and a guessed row is never editable or navigable, so the only cost is
     /// that a reused row keeps the first walk's label.</para>
     /// </remarks>
-    private static bool HasSameRowLayout(IList<LiveFieldValue> shown, IList<LiveFieldValue> fresh)
+    private static bool HasSameRowLayout(IList<LiveFieldValue> shown, IList<LiveFieldValue> fresh, int shownCount)
     {
-        if (shown.Count == 0 || shown.Count != fresh.Count) return false;
-        for (int i = 0; i < shown.Count; i++)
+        if (shownCount == 0 || shownCount != fresh.Count) return false;
+        for (int i = 0; i < shownCount; i++)
         {
             var a = shown[i];
             var b = fresh[i];
@@ -8630,6 +8636,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         return true;
     }
 
+    /// <summary>The type name of the RowMap row, which no reflected field has.</summary>
+    private const string RowMapTypeName = "DataTableRows";
+
     /// <summary>The synthetic "RowMap" field a DataTable's grid carries: the row the user clicks to drill
     /// into its rows, and the row view's <see cref="BreadcrumbItem.ContainerField"/>. A row view's crumb holds
     /// this shape however the view was reached ([W4-BOOKMARK-DT], [WALK-REFRESH-SCALAR-SHRINK]), so whatever
@@ -8641,7 +8650,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     internal static LiveFieldValue SyntheticRowMapField(DataTableWalkResult dtResult, string? tableAddr = null) => new()
     {
         Name = "RowMap",
-        TypeName = "DataTableRows",
+        TypeName = RowMapTypeName,
         Offset = dtResult.RowMapOffset,
         FieldAddress = ParseHexAddr(tableAddr ?? "") is var table and not 0
             ? $"0x{table + (ulong)dtResult.RowMapOffset:X}" : "",
@@ -8698,7 +8707,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     return;
                 }
                 _cachedDataTableRows = dtResult;
-                Fields.Add(syntheticField);
+                if (ShownRowMap() is { } shown) shown.CopyLiveValuesFrom(syntheticField);
+                else Fields.Add(syntheticField);
             });
         }
         catch (Exception ex)
@@ -8706,6 +8716,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             _log.Error($"Failed to load DataTable rows for {start.DataTableAddr}", ex);
         }
     }
+
+    /// <summary>The RowMap row at the end of a DataTable's grid, or null when there is none yet.</summary>
+    private LiveFieldValue? ShownRowMap()
+        => Fields.Count > 0 && Fields[^1] is { TypeName: RowMapTypeName } last ? last : null;
 
     /// <summary>What a RowMap row load was started on: the table, the spine's depth and the crumb on top.</summary>
     internal sealed record RowMapLoadStart(string DataTableAddr, int Depth, BreadcrumbItem? Crumb);
