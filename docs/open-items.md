@@ -36,7 +36,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[UE58-ADJ14-PREALLOC]` | LOW | On UE 5.8 with a preallocated object array, two GObjects patterns hand over an address 8 bytes off with a frozen object count. | nothing | todo |
 | `[MCP-DROP-GLOBAL-CANCEL]` | LOW | A dropped pipe connection briefly cancels work of every thread not tied to a connection, so a Cheat Engine call then returns cut short. | nothing | todo |
 | `[SENSE-COUNTERS-PROCESS-WIDE]` | LOW | The UI's PERF line for an operation also counts commands the MCP server ran in the meantime. | nothing | todo |
-| `[LW-REFRESH-STATUS-DUP]` | LOW | Overlapping refreshes of a container in Live Walker repeat the same 'Showing the first N' sentence in the status line. | nothing | todo |
 | `[GNAMES-STRINGREF-FINDS-NOTHING]` | LOW | The fallback that looks for GNames through a known string found nothing on any Everspace 2 build; fix it or remove it. | nothing | todo |
 | `[RADAR-REFINE-HOLDS-MU]` | LOW | While one client refines a value scan, every other client's scan command waits, because the refine holds the shared lock. | nothing | todo |
 | `[NAMECACHE-LONG-CLIENT-UNBOUNDED]` | LOW | The object name cache grows without limit while a long-lived client such as the MCP server stays connected. | nothing | todo |

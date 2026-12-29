@@ -6639,6 +6639,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    /// <summary>The number of the newest refresh. Each step of a dragged slider starts one, and only the newest may
+    /// write: two that both cleared the status line would each add their sentence to it.</summary>
+    private int _refreshSeq;
+
     [RelayCommand]
     private async Task RefreshAsync()
     {
@@ -6654,7 +6658,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // [A4-NAV-BACKFIRST-GRAFT] A spine swap can keep the address AND the count (a
         // re-rooted Back, a Forward spine step), so the crumb's identity is checked too.
         var crumbAtStart = CurrentCrumb;
-        bool Superseded() => CurrentAddress != addressAtStart
+        int refresh = ++_refreshSeq;
+        bool Superseded() => refresh != _refreshSeq
+                          || CurrentAddress != addressAtStart
                           || Breadcrumbs.Count != breadcrumbCountAtStart
                           || !ReferenceEquals(CurrentCrumb, crumbAtStart);
 
@@ -6762,6 +6768,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             UpdateDisplay(result, clearFieldSearch: false, restampRenderedCrumb: false);
             RestoreSelectedField(keepFieldName, keepFieldOffset);
         }
+        // Before the timeout's catch: what became of an older refresh is no news once a newer one runs.
+        catch (Exception) when (refresh != _refreshSeq) { }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
             SetError(new TimeoutException(
@@ -6774,7 +6782,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         }
         finally
         {
-            IsLoading = false;
+            if (refresh == _refreshSeq) IsLoading = false;   // a newer refresh is still loading
         }
     }
 
