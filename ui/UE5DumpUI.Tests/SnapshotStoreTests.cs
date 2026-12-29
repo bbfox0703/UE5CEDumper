@@ -685,7 +685,7 @@ public class SnapshotStoreTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0x18, 0)]   // a snapshot from before build 1205 kept the member's offset on an array item's row
+    [InlineData(0x18, 0)]   // an array item's row may carry the member's offset, or 0
     [InlineData(0, 0x18)]
     public async Task An_array_items_row_joins_whatever_offset_it_was_stored_with(int offsetA, int offsetB)
     {
