@@ -3758,7 +3758,9 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
   free a buffer that belongs to another live record. It is the same two-record family as
   `[A1-SLOTSYM-FAILED]`.
 - **`CeReadinessLua`** (out of band, `:79`/`:84`).
-  - An unreadable mailbox (the game has exited) is reported as *"AOB scan may be wedged"*. That is the
+  - ✅ **Done 2026-12-29, red then green; in build 3838.** `[READY-WAIT-GAME-EXITED]` The next bullet as well, and
+    `UE5CEDumper.CT`'s own copy of the wait, which claimed success over the dead game.
+    An unreadable mailbox (the game has exited) is reported as *"AOB scan may be wedged"*. That is the
     guess-instead-of-read shape the MUST rule forbids.
   - The 250 ms poll does not pump messages, so CE freezes for up to 25 s.
 - **`en.axaml` contradicts itself or overclaims.**

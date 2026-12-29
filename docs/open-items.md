@@ -41,7 +41,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `[CALLEXPORT-PROCESS-NAME]` | LOW | The call_export rig does not find a Shipping process by its short name and dies on the localized empty tasklist reply. | nothing | todo |
 | `[EXPOFF-ROUND3-PAUSED]` | LOW | An Apply or Hold in flight when the experimental features are unticked can land after the teardown, and the fly_toggle hotkey path has no test. | nothing | todo |
 | `` **The mailbox gate pins only `ContractVersion` `` | LOW | No gate compares the C# mailbox offsets and command ids, or Teleport's inline ones, with Mimic.h. | nothing | todo |
-| `An unreadable mailbox (the game has exited)` | LOW | Scripts report a wedged scan when the game has exited, and their wait freezes Cheat Engine for up to 25 s. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | LOW | A file larger than the Recycle Bin is deleted for good without a warning. | nothing | todo |
 | `WideGrade` | LOW | A 4-byte enum is captured and scanned as its low byte only, so 24000 reads as 192. | nothing | todo |
 | `[CABI-EXECCODEEX-RC-COMMENT]` | LOW | Four comments in Frieren.h still say executeCodeEx cannot read a return value, which was measured false. | nothing | todo |

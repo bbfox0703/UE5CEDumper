@@ -24,9 +24,11 @@ namespace UE5DumpUI.Services;
 ///     start-up.</item>
 /// </list>
 ///
-/// <para>Callers own the verdict. On exit the emitted Lua leaves three locals in
-/// scope: <c>mb</c> (mailbox address, or <c>nil</c> if the symbol never appeared),
-/// <c>state</c> (a <see cref="CeMailboxLayout"/> <c>Init*</c> value) and
+/// <para>Callers own the verdict. On exit the emitted Lua leaves four locals in
+/// scope: <c>gone</c> (the mailbox was there and stopped being readable: ask this FIRST,
+/// the other three then describe a game that no longer exists), <c>mb</c> (mailbox address,
+/// or <c>nil</c> if the symbol never appeared), <c>state</c> (the last
+/// <see cref="CeMailboxLayout"/> <c>Init*</c> value read) and
 /// <c>waited</c> (elapsed ms). <c>INIT_READY</c> / <c>INIT_FAILED</c> /
 /// <c>INIT_SKIPPED</c> are also in scope for the verdict to compare against.</para>
 /// </summary>
@@ -45,6 +47,11 @@ public static class CeReadinessLua
     /// readiness flag, or a symbol handler that is not cooperating).</summary>
     public const int SymbolGraceMs = 5000;
 
+    /// <summary>Unreadable polls in a row that mean the game has exited. More than one, because a
+    /// single failed read is not an exit; the symbol is resolved again in between.
+    /// [READY-WAIT-GAME-EXITED]</summary>
+    public const int GonePolls = 5;
+
     /// <summary>
     /// Emit the shared constants and the poll loop. See the class remarks for the
     /// locals left in scope afterwards.
@@ -58,6 +65,9 @@ public static class CeReadinessLua
         Line(sb, indent, $"local INIT_READY, INIT_FAILED, INIT_SKIPPED = {CeMailboxLayout.InitReady}, " +
                          $"{CeMailboxLayout.InitFailed}, {CeMailboxLayout.InitSkipped}");
         Line(sb, indent, $"local mb, waited, state = nil, 0, {CeMailboxLayout.InitIdle}");
+        Line(sb, indent, "local gone, unread = false, 0   -- the game exited; unreadable polls in a row");
+        Line(sb, indent, "-- CE's sleep pumps no messages, so without this its window is frozen for the whole wait.");
+        Line(sb, indent, "local readyPump = (type(processMessagesPaintOnly) == 'function') and processMessagesPaintOnly or processMessages");
         Line(sb, indent, $"while waited < {ReadyTimeoutMs} do");
         Line(sb, indent, "  if mb == nil then");
         // Resolve inside the loop — CE's symbol handler may not see the fresh module yet.
@@ -70,22 +80,36 @@ public static class CeReadinessLua
         Line(sb, indent, "      if okSym and addr and addr ~= 0 then mb = addr break end");
         Line(sb, indent, "    end");
         Line(sb, indent, $"    if mb == nil and waited >= {SymbolGraceMs} then");
-        Line(sb, indent, "      break   -- symbol never appeared");
+        Line(sb, indent, "      gone = unread > 0");
+        Line(sb, indent, "      break   -- symbol never appeared, or went away with the game");
         Line(sb, indent, "    end");
         Line(sb, indent, "  end");
-        Line(sb, indent, "  if mb ~= nil then");
-        Line(sb, indent, $"    local okRead, v = pcall(readInteger, mb + {CeMailboxLayout.OffInitState})");
-        Line(sb, indent, $"    state = (okRead and v) or {CeMailboxLayout.InitIdle}");
+        Line(sb, indent, "  if mb ~= nil or unread > 0 then");
+        Line(sb, indent, "    local okRead, v = false, nil");
+        Line(sb, indent, $"    if mb ~= nil then okRead, v = pcall(readInteger, mb + {CeMailboxLayout.OffInitState}) end");
+        Line(sb, indent, "    if okRead and v then");
+        Line(sb, indent, "      state, unread = v, 0");
+        Line(sb, indent, "    else");
+        Line(sb, indent, "      mb, unread = nil, unread + 1");
+        Line(sb, indent, $"      if unread >= {GonePolls} then gone = true break end");
+        Line(sb, indent, "    end");
         Line(sb, indent, "    if state == INIT_READY or state == INIT_FAILED or state == INIT_SKIPPED then");
         Line(sb, indent, "      break");
         Line(sb, indent, "    end");
         Line(sb, indent, "  end");
         Line(sb, indent, $"  sleep({PollIntervalMs})");
+        Line(sb, indent, "  readyPump()");
         Line(sb, indent, $"  waited = waited + {PollIntervalMs}");
         Line(sb, indent, "end");
     }
 
-    /// <summary>The three failure messages, shared so both routes report the same
+    /// <summary>The game went away during the wait: nothing is wedged, and there is nothing to look for.</summary>
+    public static string GameExitedMessage =>
+        "'[UE5CEDumper] The game exited while the DLL was starting up.\\n\\n' ..\n" +
+        "    'Start it again, open it in Cheat Engine, then try again.\\n' ..\n" +
+        "    'If it exits every time, check the DLL log:\\n  %LOCALAPPDATA%\\\\UE5CEDumper\\\\Logs'";
+
+    /// <summary>The failure messages, shared so both routes report the same
     /// diagnosis for the same state. Returned as Lua string expressions (already
     /// quoted and concatenated), ready to hand to <c>showMessage</c> or
     /// <c>print</c>.</summary>

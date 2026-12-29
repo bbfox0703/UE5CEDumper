@@ -156,7 +156,10 @@ public static class CeAutorunScriptGenerator
         Line(sb);
         CeReadinessLua.AppendPollLoop(sb, indent: "  ");
         Line(sb);
-        Line(sb, "  if mb == nil then");
+        Line(sb, "  if gone then");
+        Line(sb, $"    showMessage({Indent(CeReadinessLua.GameExitedMessage)})");
+        Line(sb, "    return false");
+        Line(sb, "  elseif mb == nil then");
         Line(sb, $"    showMessage({Indent(CeReadinessLua.SymbolNeverAppearedMessage)})");
         Line(sb, "    return false");
         Line(sb, "  elseif state == INIT_FAILED then");

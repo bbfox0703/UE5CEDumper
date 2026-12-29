@@ -235,7 +235,12 @@ public static class CeInjectScriptGenerator
         Line(sb);
 
         // ── 3. Report. Every failure path returns BEFORE the success-close. ──
-        Line(sb, "if mb == nil then");
+        Line(sb, "if gone then");
+        Line(sb, $"  showMessage({CeReadinessLua.GameExitedMessage})");
+        // Nothing is left for the record to manage, and the ownership flag is still false: a plain untick.
+        Line(sb, CeLuaHygiene.DeferredUntickLua("  "));
+        Line(sb, "  return");
+        Line(sb, "elseif mb == nil then");
         Line(sb, $"  showMessage({CeReadinessLua.SymbolNeverAppearedMessage})");
         Line(sb, "  return");
         Line(sb, "elseif state == INIT_FAILED then");

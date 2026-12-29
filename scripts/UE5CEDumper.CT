@@ -868,16 +868,27 @@ function ue5_inject()
     --                          Reporting that as a timeout would put a modal error
     --                          on a perfectly healthy injection.
     local sawProgress = false
+    -- An unreadable mailbox is not an idle one: the game has exited. Several polls in a row, resolving the symbol again
+    -- in between, because a single failed read is not an exit. [READY-WAIT-GAME-EXITED]
+    local GONE_POLLS = 5
+    local gone, unread = false, 0
     while waited &lt; TIMEOUT_MS do
         if mb == nil then
             mb = ue5_findMailbox()
             if mb == nil and waited &gt;= SYMBOL_GRACE_MS then
+                gone = unread &gt; 0   -- it was there before: it went away with the game
                 break   -- symbol never appeared → fall back below
             end
         end
-        if mb ~= nil then
-            local okRead, v = pcall(readInteger, mb + MAILBOX_INITSTATE_OFF)
-            state = (okRead and v) or INIT_IDLE
+        if mb ~= nil or unread &gt; 0 then
+            local okRead, v = false, nil
+            if mb ~= nil then okRead, v = pcall(readInteger, mb + MAILBOX_INITSTATE_OFF) end
+            if okRead and v then
+                state, unread = v, 0
+            else
+                mb, unread = nil, unread + 1
+                if unread &gt;= GONE_POLLS then gone = true break end
+            end
             if state ~= INIT_IDLE then sawProgress = true end
             if state == INIT_READY or state == INIT_FAILED or state == INIT_SKIPPED then
                 break
@@ -900,6 +911,12 @@ function ue5_inject()
         -- script's timeout follows the same rule.
         if tickAvailable then waited = getTickCount() - startTick
         else waited = waited + POLL_MS end
+    end
+
+    if gone then
+        ue5_logError("The game exited while the DLL was starting up.")
+        showMessage("UE5 Dumper Error:\n\nThe game exited while the DLL was starting up.\n\nStart it again, open it in Cheat Engine, then tick this record again.\nIf it exits every time, check the DLL log:\n  %LOCALAPPDATA%\\UE5CEDumper\\Logs")
+        return false
     end
 
     if mb == nil then
