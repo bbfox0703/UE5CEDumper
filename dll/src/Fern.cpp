@@ -963,9 +963,9 @@ void Fern::MonitorLoop() {
                 if (e == ERROR_BROKEN_PIPE || e == ERROR_PIPE_NOT_CONNECTED
                     || e == ERROR_INVALID_HANDLE) {
                     // Its handler thread is bound to this flag, and the workers that thread spawns and joins adopt the
-                    // binding (Tot::CancelContextScope), so everything done for the client that left stops, and
-                    // nothing else does: another client's scan and a call Cheat Engine makes into the DLL are not its
-                    // work. [MCP-DROP-GLOBAL-CANCEL] Said once a connection: it is peeked again until the handler
+                    // binding (Tot::CancelContextScope), so the command it was serving stops, and nothing
+                    // else does: another client's scan, a background scan and a call Cheat Engine makes into the DLL
+                    // are not its work. [MCP-DROP-GLOBAL-CANCEL] Said once a connection: it is peeked again until the handler
                     // returns.
                     if (!c->cancel.exchange(true, std::memory_order_relaxed))
                         LOG_WARN("PipeServer: client gone mid-command (err=%lu) — aborting in-flight op", e);

@@ -802,13 +802,14 @@ bool UE5_Init() {
     // whole session on them. Refuse the latch instead; the next enable re-scans. Safe
     // against a false positive: UE5_AutoStart calls Tot::ResetShutdown() before this.
     //
-    // The same argument covers a scan its own client's leaving cut short, which g_shutdown alone does not show.
+    // `ptrs.bScanCancelled` covers a stop that is over: the next start may have cleared g_shutdown while the scan it
+    // cut short was still unwinding.
     // ⚠ Do NOT "simplify" `ptrs.bScanCancelled` to Tot::Requested(): it says "THIS run actually aborted", which is the
     // predicate the guard needs. A cancel raised after the last poll cut nothing, and would refuse a complete scan.
     if (Tot::ShutdownRequested() || ptrs.bScanCancelled) {
         LOG_WARN("UE5_Init: scan was cancelled (%s) — results are partial, "
                  "NOT latching initialized so the next enable re-scans",
-                 Tot::ShutdownRequested() ? "shutdown" : "client disconnect");
+                 Tot::ShutdownRequested() ? "shutdown" : "a shutdown that is over");
         Sein::SetChannel(LogChannel::Pipe);
         return false;
     }

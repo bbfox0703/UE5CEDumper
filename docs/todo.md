@@ -556,7 +556,8 @@ an elevated game) closed 2026-11-11; 16 (a large game) and 17 (the UI itself bes
 
 **Open, LOW, found by that review and left for the DLL side:**
 
-- A dropped connection raises the process-wide per-command cancel (`Tot::RequestPerCommand`, in Fern's monitor) until
+- ✅ **Done 2026-12-29; in build 3839** (`[MCP-DROP-GLOBAL-CANCEL]`).
+  A dropped connection raises the process-wide per-command cancel (`Tot::RequestPerCommand`, in Fern's monitor) until
   its orphaned handler unwinds. Every thread not bound to a connection reads it, Cheat Engine's remote export calls
   among them, so one running at that moment returns truncated. The MCP server drops its connection only on a timeout
   or a client cancel. Fix: raise the global only when unbound work is running.

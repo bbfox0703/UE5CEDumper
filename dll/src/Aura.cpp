@@ -325,10 +325,10 @@ void ParallelIndexRanges(int32_t count, int nthreads, BodyFn&& body) {
     // Workers inherit NEITHER the caller's connection binding nor its cancel immunity --
     // thread_locals do not propagate -- so chunk 0 (which runs inline on the caller) and
     // chunks 1..N-1 would answer Tot::Requested() differently. That split is not academic:
-    // it is the heavy-scan half of [MULTIPIPE-CANCEL-2026-09-07]. Without this, a FOREIGN
-    // client's death still aborts every worker through the global flag while the caller's
-    // own chunk carries on -- and ScanThreadCount picks the parallel path for every real
-    // game (>= 8192 objects), i.e. for exactly the scans that matter.
+    // it is the heavy-scan half of [MULTIPIPE-CANCEL-2026-09-07]. Without this, the caller's
+    // client leaving stops the caller's own chunk while every worker scans on to the end --
+    // and ScanThreadCount picks the parallel path for every real game (>= 8192 objects),
+    // i.e. for exactly the scans that matter.
     // ⭐ Safe to pass the raw pointer: this function JOINS the pool below, so the caller's
     // binding strictly outlives every worker. See Tot::CancelContextScope's warning for
     // why the same trick is NOT valid for a thread that outlives its starter.
@@ -414,8 +414,8 @@ ParallelScanResult<PerThreadT> ParallelGObjectsScan(int32_t count, BodyFn&& body
     std::thread cancelWatcher;
     // Same inheritance problem as the workers, and worse here: this watcher is the
     // parallel path's ONLY bridge from "a client went away" to deadlineHit, so an
-    // unadopted watcher answers for the wrong client entirely -- aborting the whole scan
-    // when someone else's connection dropped. Joined below, so the raw pointer is safe.
+    // unadopted watcher never sees this scan's client leave, and the scan runs on to its
+    // deadline. Joined below, so the raw pointer is safe.
     const Tot::CancelContext watcherCtx = Tot::CaptureCancelContext();
     if (nthreads > 1) {
         cancelWatcher = std::thread([&] {

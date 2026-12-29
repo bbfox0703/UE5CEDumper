@@ -10,8 +10,8 @@ WHAT IT DOES. It schedules the CE action on CE's main thread, --ce-delay-ms from
 [DISABLE] runs UE5_Shutdown), `stop` calls the export UE5_StopPipeServer through executeCodeEx (a Stop with no
 UE5_Shutdown in front of it). Then it freezes the game thread through a handle opened beforehand, so the See-through
 worker's next trace waits on it, and 0.3 s later posts WM_CLOSE to the UI's windows: the UI's teardown releases
-See-through, which joins that worker. It waits for the UI to exit and for "PipeServer: Stopped", prints init-0.log and
-pipe-0.log merged by their own stamps from the start, and resumes the game thread (always, in a finally).
+See-through, which joins that worker. It waits for the UI to exit and for "PipeServer: Stopped", prints init-0.log,
+pipe-0.log and walk-0.log (See-through's lines) merged by their own stamps from the start, and resumes the game thread (always, in a finally).
 
 Read the timeline for: the drain line ("satisfied|TIMEOUT, X left, Y still tearing down"), the WARN naming a teardown
 still running, and how long "UE5_Shutdown: Cleaning up" (or the Stop) took to reach "Stopped".
@@ -70,7 +70,7 @@ def stamp() -> str:
 
 def lines(folder: pathlib.Path, since: str) -> list[str]:
     out = []
-    for name in ("init-0.log", "pipe-0.log"):
+    for name in ("init-0.log", "pipe-0.log", "walk-0.log"):
         try:
             text = (folder / name).read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -191,7 +191,7 @@ def main() -> int:
         k32.CloseHandle(h)
     time.sleep(1.0)
     timeline = lines(folder, since)
-    print("\nTIMELINE (init-0.log + pipe-0.log):", flush=True)
+    print("\nTIMELINE (init-0.log + pipe-0.log + walk-0.log):", flush=True)
     for l in timeline:
         if any(k in l for k in KEYS):
             print("  " + l[:220], flush=True)

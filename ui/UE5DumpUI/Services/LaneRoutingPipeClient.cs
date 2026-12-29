@@ -18,8 +18,8 @@ namespace UE5DumpUI.Services;
 ///
 /// Reconnect policy: if EITHER lane drops unexpectedly, BOTH are torn down so a
 /// reconnect re-establishes both together, and the app only ever sees one
-/// connection state. (The DLL's per-command cancel does not depend on it: it clears
-/// once no connection that raised it is registered.)
+/// connection state. (The DLL's cancel does not depend on it: a lane that drops cancels
+/// only the command it was serving.)
 /// </summary>
 public sealed class LaneRoutingPipeClient : IPipeClient
 {

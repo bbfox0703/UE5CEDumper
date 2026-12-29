@@ -6807,6 +6807,7 @@ no test target compiles `Genau.cpp`. (Corrected 2026-11-23: `dll_core_test` has 
    latch, so a stale one would abort recovery at offset 0. Connect the UI, disconnect it mid-command,
    reconnect, and confirm a fresh scan still resolves GObjects/GNames normally and that **no**
    `aborted` line appears. This is exactly what `Tot::ResetPerCommand()` in `AutoStartWork` is for.
+   (Up to build 3838. From 3839 a client's leaving raises no process-wide latch, so there is none to reset.)
 
 > ### ✅ STEPS 4 + 5 CLOSED, STEP 3 PARTIAL `[G2-ELLIOT-2026-08-18]` — and step 4's PRESCRIBED VEHICLE IS REFUTED
 >
@@ -9799,7 +9800,8 @@ errors. See [[project-vendor-zydis-ue58-status]] in memory.*
   the log, so it lives here: connect the UI, start something long (Property Search deep, or a full
   Instance Finder scan), **kill the UI process while it runs**, then use any CE-side lookup — the
   `.CT`'s Find Instance, or a teleport/GodMode hotkey on a game that resolves through the class-scan
-  fallback. Grep `pipe-0.log` for `per-command cancel is latched`.
+  fallback. Grep `pipe-0.log` for `per-command cancel is latched`. (Up to build 3838. From 3839 nothing raises
+  that latch and the WARN is gone: judge by the result count alone.)
   **PASS** = that WARN appears **and** the command that follows it reports a non-zero result count.
   **FAIL** = the old signature: no WARN, and a lookup answering `0` with `scanned=<full pool>` —
   the message that made this bug read like "the object isn't there".

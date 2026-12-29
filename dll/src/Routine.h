@@ -328,8 +328,8 @@ public:
         m_token = token;
         m_thread = std::thread([this, token, body = std::forward<Body>(body)]() mutable {
             // Bound to the job's own token, which this thread co-owns, so Tot::Requested() here -- and in any worker
-            // it spawns with the captured context and joins -- answers this token or shutdown, never the per-command
-            // cancel another client's death raises.
+            // it spawns with the captured context and joins -- answers this token or shutdown, never the
+            // cancel of the client that asked for the job: others wait for its result too.
             Tot::CancelContextScope scope(Tot::CancelContext{token.get(), false});
             bool ok = false;
             RunThreadGuarded(m_tag, [&] { ok = body(); });
