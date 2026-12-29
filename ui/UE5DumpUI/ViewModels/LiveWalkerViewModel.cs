@@ -1556,6 +1556,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         var held = bc.ContainerField;
         if (held == null || bc.IsDataTableView || string.IsNullOrEmpty(bc.Address)
             || !ReferenceEquals(CurrentCrumb, bc)) return;
+        // A refresh started since is the newer reading of this same view.
+        int refresh = _refreshSeq;
+        bool Superseded() => !ReferenceEquals(CurrentCrumb, bc) || refresh != _refreshSeq;
         string? ownerClassAddr = Breadcrumbs.Count >= 2 && !string.IsNullOrEmpty(Breadcrumbs[^2].ClassAddr)
             ? Breadcrumbs[^2].ClassAddr : null;
         using var timeoutCts = new CancellationTokenSource(
@@ -1565,7 +1568,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             var owner = await _dump.WalkInstanceAsync(bc.Address, ownerClassAddr, arrayLimit: ArrayLimit,
                                                       previewLimit: PreviewLimit, fillGaps: FillGaps,
                                                       ct: timeoutCts.Token);
-            if (!ReferenceEquals(CurrentCrumb, bc)) return;   // moved on while it read
+            if (Superseded()) return;   // moved on while it read
             var fresh = FixedArrays.WithElements(owner.Fields).FirstOrDefault(f => f.Offset == held.Offset
                 && string.Equals(f.Name, held.Name, StringComparison.Ordinal)
                 && string.Equals(f.TypeName, held.TypeName, StringComparison.Ordinal));
@@ -1573,7 +1576,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             if (GoneObjectStatus(owner) is null && fresh != null && !ContainerChanged(held, fresh)) return;
             _log.Info($"NAV re-entered '{held.Name}': its owner or container changed since it was read — rendering the new reading");
             await ApplyOwnerReadingAsync(bc, owner, SelectedField?.Name, SelectedField?.Offset ?? int.MinValue,
-                                         () => !ReferenceEquals(CurrentCrumb, bc), timeoutCts.Token);
+                                         Superseded, timeoutCts.Token);
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
