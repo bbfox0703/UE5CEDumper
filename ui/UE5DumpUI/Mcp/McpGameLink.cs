@@ -259,22 +259,15 @@ internal sealed class McpGameLink : IMcpGame, IDisposable
         // Whether a release ends this server's own hold is read here, on this connection under this lock, right before
         // it: get_holds is a read, so this does not recurse.
         JsonObject? holds = null;
-        if (McpGrants.IsOwnClaimRelease(request) && _build < Constants.McpMinDllBuildForOwnClaim)
+        // [LAND-MCP-FLOOR-AT-SEND] Asked of the DLL this connection reached: another build of it may have taken the game
+        // over since the tool read get_pointers.
+        int floor = McpGrants.MinDllBuildFor(request, grant);
+        if (_build < floor)
         {
-            // An older DLL ignores own_claim and runs an explicit OFF, which ends everyone's See-through.
             throw new McpToolError("Not sent: the game's DLL is build "
                                    + _build.ToString(CultureInfo.InvariantCulture) + ", older than "
-                                   + Constants.McpMinDllBuildForOwnClaim.ToString(CultureInfo.InvariantCulture)
-                                   + ", where an OFF of this server's See-through claim would end every claim.");
-        }
-        if (request["grant"] is JsonValue g && g.TryGetValue<bool>(out bool underGrant) && underGrant
-            && _build < Constants.McpMinDllBuildForInvokeGrants)
-        {
-            // An older DLL ignores grant and expect_func_full, and would run whatever function it resolves.
-            throw new McpToolError("Not sent: the game's DLL is build "
-                                   + _build.ToString(CultureInfo.InvariantCulture) + ", older than "
-                                   + Constants.McpMinDllBuildForInvokeGrants.ToString(CultureInfo.InvariantCulture)
-                                   + ", which cannot check a call under an invoke grant.");
+                                   + floor.ToString(CultureInfo.InvariantCulture) + ": "
+                                   + McpWriteTools.WhyFloor(floor) + ".");
         }
         if (McpGrants.IsRelease(request) && !McpGrants.IsOwnClaimRelease(request)
             && _grants.Decision != McpHostDecision.ReadOnly)

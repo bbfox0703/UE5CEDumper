@@ -491,8 +491,10 @@ internal static class McpWriteTools
 
     /// <summary>What a DLL below a floor lacks, as the floor's own constant documents it: the model repeats this to the
     /// user, so a later floor must not borrow an earlier one's reason.</summary>
-    private static string WhyFloor(int minBuild) => minBuild switch
+    internal static string WhyFloor(int minBuild) => minBuild switch
     {
+        Constants.McpMinDllBuildForOwnClaim =>
+            "its OFF of this server's See-through claim would end every claim",
         Constants.McpMinDllBuildForFieldWrites =>
             "its get_object does not say whether an object is a template, so a write could reach a class default or an "
             + "archetype",

@@ -714,6 +714,22 @@ public sealed partial class McpGrants
 
     // ── The gate's check ────────────────────────────────────────────────────────────────────────────────
 
+    /// <summary>The oldest DLL build that keeps this request's promises, 0 for a read: a DLL ignores a key it does not
+    /// know, so an older one would run the change without the check the key asks for.</summary>
+    public static int MinDllBuildFor(JsonObject request, McpGrantCapability? cap)
+    {
+        string? cmd = McpJson.GetString(request, "cmd");
+        if (cmd is null || Reads.Contains(cmd)) return 0;
+        if (IsOwnClaimRelease(request)) return Constants.McpMinDllBuildForOwnClaim;
+        if (IsTrue(request["grant"])) return Constants.McpMinDllBuildForInvokeGrants;
+        return cmd switch
+        {
+            "write_mem" when cap?.Kind == McpGrantKind.Field => Constants.McpMinDllBuildForFieldWrites,
+            "write_mem" or "invoke_function" => Constants.McpMinDllBuildForRawWrites,
+            _ => Constants.McpMinDllBuildForWrites,
+        };
+    }
+
     /// <summary>The gate's verdict on one request about to be sent to the connected game run: null to send it, or why
     /// not. A read passes; on a host that writes, a release of what this server holds (<paramref name="holds"/>, the
     /// get_holds reply read right before) passes; anything else needs a capability for this run and this command, whose

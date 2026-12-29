@@ -29,7 +29,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
 | `[LAND-UI-RECONNECT]` | LOW | When a second dumper copy takes over a game, the UI shows Disconnected and never redials, though the same pipe name is served again. | nothing | todo |
-| `[LAND-MCP-FLOOR-AT-SEND]` | LOW | The MCP server checks a write's minimum DLL build before sending, not at the send, so an older copy taking over in between can receive it. | nothing | todo |
 | `[UE58-ADJ14-PREALLOC]` | LOW | On UE 5.8 with a preallocated object array, two GObjects patterns hand over an address 8 bytes off with a frozen object count. | nothing | todo |
 | `[MCP-DROP-GLOBAL-CANCEL]` | LOW | A dropped pipe connection briefly cancels work of every thread not tied to a connection, so a Cheat Engine call then returns cut short. | nothing | todo |
 | `[SENSE-COUNTERS-PROCESS-WIDE]` | LOW | The UI's PERF line for an operation also counts commands the MCP server ran in the meantime. | nothing | todo |
