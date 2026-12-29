@@ -20,7 +20,10 @@ public sealed class PipeClient : IPipeClient
     private int _nextId = 1;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonObject>> _pending = new();
     private readonly ILoggingService _log;
-    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private SemaphoreSlim _writeLock = new(1, 1);   // one per connection: a write that never ends keeps its own
+
+    /// <summary>For a test: what the requests are written to, given the pipe.</summary>
+    internal Func<Stream, Stream>? WritesTo { get; set; }
 
     // A snapshot_chunk response is multi-MB JSON; logging the FULL body cost ~98 s of a
     // ~100 s capture in-game (verified by the parse+pipe split — the "Pipe RX" debug log
@@ -135,7 +138,7 @@ public sealed class PipeClient : IPipeClient
         await _pipe.ConnectAsync(Constants.PipeConnectTimeoutMs, ct);
 
         _reader = new StreamReader(_pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: PipeReadBufferBytes);
-        _writer = new StreamWriter(_pipe, Encoding.UTF8) { AutoFlush = true };
+        _writer = new StreamWriter(WritesTo?.Invoke(_pipe) ?? _pipe, Encoding.UTF8) { AutoFlush = true };
 
         IsConnected = true;
         ConnectionStateChanged?.Invoke(true);

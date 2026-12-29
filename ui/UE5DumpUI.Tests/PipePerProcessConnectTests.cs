@@ -676,13 +676,62 @@ public sealed class PipePerProcessConnectTests
             var waiting = Enumerable.Range(0, 400)
                 .Select(_ => client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None)).ToList();
 
-            await client.DisconnectAsync();
-
-            var ends = new List<Exception?>();
-            foreach (var one in waiting)
-                ends.Add(await Record.ExceptionAsync(() => one.WaitAsync(TimeSpan.FromSeconds(10), ct)));
-            Assert.All(ends, e => Assert.IsAssignableFrom<OperationCanceledException>(e));
+            var down = client.DisconnectAsync();
+            var all = Task.WhenAll(waiting);
+            await Task.WhenAny(Task.WhenAll(down, all), Task.Delay(TimeSpan.FromSeconds(10), ct));
+            Assert.True(down.IsCompletedSuccessfully && all.IsCompleted, $"round {round}: the disconnect is {down.Status}, and "
+                        + $"{waiting.Count(w => !w.IsCompleted)} of {waiting.Count} requests are left waiting");
+            Assert.All(waiting, w => Assert.Equal(TaskStatus.Canceled, w.Status));
         }
+    }
+
+    /// <summary>[PIPE-WRITE-NEVER-ENDS-2026-12-29] A write under way when its pipe is closed can be one that is never
+    /// told how it ended. The requests end all the same, the one behind it too, and the next connection writes.</summary>
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("lost")]
+    [InlineData("dispose")]
+    public async Task A_write_that_never_ends_holds_nothing_up(string how)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        NamedPipeServerStream Server() => new(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var server = Server();
+        var accepted = server.WaitForConnectionAsync(ct);
+        using var client = new PipeClient(new MockLoggingService()) { WritesTo = _ => new NeverEndingWrites() };
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        using var queuedCts = new CancellationTokenSource();
+        var writing = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+        var queued = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, queuedCts.Token);
+
+        if (how == "dispose") client.Dispose();
+        else await (how == "lost" ? client.DisconnectLostAsync() : client.DisconnectAsync()).WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        foreach (var one in new[] { writing, queued })
+        {
+            var ex = await Record.ExceptionAsync(() => one.WaitAsync(TimeSpan.FromSeconds(5), ct));
+            if (how == "lost") Assert.IsType<IOException>(ex);
+            else Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        }
+        if (how == "dispose") return;
+
+        client.WritesTo = null;
+        using var next = Server();
+        accepted = next.WaitForConnectionAsync(ct);
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var after = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+        using var reader = new StreamReader(next);
+        Assert.Contains("get_pointers", await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct));
+        await client.DisconnectAsync();
+        await Record.ExceptionAsync(() => after.WaitAsync(TimeSpan.FromSeconds(5), ct));
+    }
+
+    private sealed class NeverEndingWrites : MemoryStream
+    {
+        public override bool CanSeek => false;
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) => new(new TaskCompletionSource().Task);
     }
 
     /// <summary>[PIPE-CLOSE-WRITE-IN-FLIGHT] The game reads nothing any more and a request is still being written: the
