@@ -47,6 +47,8 @@ public sealed class DumpDiffProp
     [JsonPropertyName("type")]        public string? Type { get; set; }
     [JsonPropertyName("offset")]      public long? Offset { get; set; }
     [JsonPropertyName("size")]        public long? Size { get; set; }
+    /// <summary>How many values the property holds (<c>int Stats[3]</c>); absent for one. Size is one value's.</summary>
+    [JsonPropertyName("array_dim")]   public long? ArrayDim { get; set; }
     [JsonPropertyName("inner_type")]  public string? InnerType { get; set; }
     [JsonPropertyName("struct_type")] public string? StructType { get; set; }
     [JsonPropertyName("obj_class")]   public string? ObjClass { get; set; }

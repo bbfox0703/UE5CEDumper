@@ -40,6 +40,8 @@ public sealed class DumpPropLine
     [JsonPropertyName("type")]              public string  Type            { get; set; } = "";
     [JsonPropertyName("offset")]            public int     Offset          { get; set; }
     [JsonPropertyName("size")]              public int     Size            { get; set; }
+    /// <summary>How many values the property holds (<c>int Stats[3]</c>); absent for one.</summary>
+    [JsonPropertyName("array_dim")]         public int?    ArrayDim        { get; set; }
     [JsonPropertyName("struct_type")]       public string? StructType      { get; set; }
     [JsonPropertyName("inner_type")]        public string? InnerType       { get; set; }
     [JsonPropertyName("inner_struct_type")] public string? InnerStructType { get; set; }

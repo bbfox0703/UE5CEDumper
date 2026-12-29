@@ -282,6 +282,8 @@ public static class DumpJsonlReader
             sb.Append(':').Append(p.ObjClass);
         if (!string.IsNullOrEmpty(p.Enum))
             sb.Append('(').Append(p.Enum).Append(')');
+        if (p.ArrayDim > 1)
+            sb.Append('[').Append(p.ArrayDim.Value).Append(']');
         return sb.ToString();
     }
 

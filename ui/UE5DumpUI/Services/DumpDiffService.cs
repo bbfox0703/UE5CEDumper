@@ -73,16 +73,21 @@ public static class DumpDiffService
 
     // ---------------------------------------------------------------- the diff
 
+    /// <summary>The first build whose Dump All writes array_dim. An older file has every fixed C array as a plain
+    /// property.</summary>
+    private const int CountsSince = 2022;
+
     public static DumpDiffResult Diff(DumpDiffInput oldDump, DumpDiffInput newDump, bool includeEngine)
     {
         var r = new DumpDiffResult { OldDump = oldDump, NewDump = newDump, IncludeEngine = includeEngine };
+        bool counts = Math.Min(oldDump.DumperBuild, newDump.DumperBuild) >= CountsSince;
         (r.AddedClasses, r.RemovedClasses, r.ChangedClasses, r.UnchangedClasses) =
-            DiffTypes(oldDump.Classes, newDump.Classes, includeEngine, isStruct: false);
+            DiffTypes(oldDump.Classes, newDump.Classes, includeEngine, isStruct: false, counts);
 
         r.StructsSkipped = SkipReason(oldDump, newDump, "struct");
         if (r.StructsSkipped.Length == 0)
             (r.AddedStructs, r.RemovedStructs, r.ChangedStructs, r.UnchangedStructs) =
-                DiffTypes(oldDump.Structs, newDump.Structs, includeEngine, isStruct: true);
+                DiffTypes(oldDump.Structs, newDump.Structs, includeEngine, isStruct: true, counts);
 
         r.EnumsSkipped = SkipReason(oldDump, newDump, "enum");
         if (r.EnumsSkipped.Length == 0)
@@ -141,7 +146,7 @@ public static class DumpDiffService
     }
 
     private static (List<DumpDiffLine> Added, List<DumpDiffLine> Removed, List<DumpDiffTypeChange> Changed, int Unchanged)
-        DiffTypes(List<DumpDiffLine> oldRecords, List<DumpDiffLine> newRecords, bool includeEngine, bool isStruct)
+        DiffTypes(List<DumpDiffLine> oldRecords, List<DumpDiffLine> newRecords, bool includeEngine, bool isStruct, bool counts)
     {
         var oldIdx = IndexByPath(oldRecords, includeEngine);
         var newIdx = IndexByPath(newRecords, includeEngine);
@@ -156,7 +161,7 @@ public static class DumpDiffService
                 added.Add(newCls);
                 continue;
             }
-            var props = DiffProps(oldCls, newCls);
+            var props = DiffProps(oldCls, newCls, counts);
             var funcs = DiffFuncs(oldCls, newCls);
             long sizeDelta = (newCls.PropsSize ?? 0) - (oldCls.PropsSize ?? 0);
             if (props.Count > 0 || funcs.Count > 0 || sizeDelta != 0)
@@ -180,8 +185,12 @@ public static class DumpDiffService
                 unchanged);
     }
 
-    /// <summary>Per-property changes, matched by name within the type.</summary>
-    private static List<DumpDiffPropChange> DiffProps(DumpDiffLine oldCls, DumpDiffLine newCls)
+    /// <summary>How many values a property holds.</summary>
+    private static long Dim(DumpDiffProp p) => p.ArrayDim ?? 1;
+
+    /// <summary>Per-property changes, matched by name within the type. <paramref name="counts"/>: both files say how
+    /// many values a property holds.</summary>
+    private static List<DumpDiffPropChange> DiffProps(DumpDiffLine oldCls, DumpDiffLine newCls, bool counts)
     {
         var oldProps = ByName(oldCls.Props, p => p.Name);
         var newProps = ByName(newCls.Props, p => p.Name);
@@ -196,7 +205,7 @@ public static class DumpDiffService
             // A type change is its own kind: FloatProperty -> DoubleProperty is not binary-compatible.
             bool typeChanged = op.Type != np.Type || op.InnerType != np.InnerType || op.StructType != np.StructType
                                || op.ObjClass != np.ObjClass || op.Enum != np.Enum;
-            bool moved = op.Offset != np.Offset || op.Size != np.Size;
+            bool moved = op.Offset != np.Offset || op.Size != np.Size || (counts && Dim(op) != Dim(np));
             if (typeChanged) changes.Add(new(name, DumpDiffPropKind.TypeChanged, op, np));
             else if (moved) changes.Add(new(name, DumpDiffPropKind.Moved, op, np));
         }
@@ -386,10 +395,14 @@ public static class DumpDiffService
 
     internal static string FormatNumber(long? v) => v?.ToString(CultureInfo.InvariantCulture) ?? "?";
 
+    /// <summary>A property's size: one value's, and how many of them there are.</summary>
+    internal static string FormatSize(DumpDiffProp? p) =>
+        FormatNumber(p?.Size) + (p is not null && Dim(p) > 1 ? " x " + FormatNumber(p.ArrayDim) : "");
+
     /// <summary>A property's type with its inner / struct / object / enum qualifier, so a type change is unambiguous.</summary>
     internal static string FormatPropType(DumpDiffProp p)
     {
-        var t = p.Type ?? "?";
+        var t = (p.Type ?? "?") + (Dim(p) > 1 ? $"[{FormatNumber(p.ArrayDim)}]" : "");
         var extras = new List<string>(4);
         if (!string.IsNullOrEmpty(p.InnerType)) extras.Add("inner=" + p.InnerType);
         if (!string.IsNullOrEmpty(p.StructType)) extras.Add("struct=" + p.StructType);

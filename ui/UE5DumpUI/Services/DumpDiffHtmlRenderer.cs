@@ -253,8 +253,8 @@ public static class DumpDiffHtmlRenderer
                 sb.Append("<tr><td><code>").Append(H(pc.Name)).Append("</code></td><td>")
                   .Append(DumpDiffService.FormatOffset(pc.Old?.Offset)).Append(" → ")
                   .Append(DumpDiffService.FormatOffset(pc.New?.Offset)).Append("</td><td>")
-                  .Append(DumpDiffService.FormatNumber(pc.Old?.Size)).Append(" → ")
-                  .Append(DumpDiffService.FormatNumber(pc.New?.Size)).Append("</td></tr>\n");
+                  .Append(DumpDiffService.FormatSize(pc.Old)).Append(" → ")
+                  .Append(DumpDiffService.FormatSize(pc.New)).Append("</td></tr>\n");
             sb.Append("</table>\n");
         }
 
