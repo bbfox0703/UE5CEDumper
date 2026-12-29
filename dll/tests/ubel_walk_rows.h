@@ -4230,6 +4230,99 @@ Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "table.first-unnamed",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.fixed",
+      R"~~(table ok rows=1 mapAt=48 struct=<Levels> structName='Levels' fname=8 stride=24
+  row[0] 'First' at <#2>
+Costs:IntProperty@0/4 typed='10' hex='0A000000' of=3
+  {
+Costs[0]:IntProperty@0/4 typed='10' hex='0A000000'
+Costs[1]:IntProperty@4/4 typed='11' hex='0B000000'
+Costs[2]:IntProperty@8/4 typed='12' hex='0C000000'
+  }
+Tier:IntProperty@C/4 typed='13' hex='0D000000'
+Spots:StructProperty@10/12 typed='{X=0, Y=0, Z=0}' hex='000000000000000000000000' structAt=<#2+10> structClass=<Vector> struct='Vector' of=2
+  {
+Spots[0]:StructProperty@10/12 typed='{X=0, Y=0, Z=0}' hex='000000000000000000000000' structAt=<#2+10> structClass=<Vector> struct='Vector'
+Spots[1]:StructProperty@1C/12 typed='{X=7.5, Y=0, Z=0}' hex='0000F0400000000000000000' structAt=<#2+1C> structClass=<Vector> struct='Vector'
+  }
+Notes:StrProperty@28/16 hex='00000000000000000000000000000000' of=2
+  {
+Notes[0]:StrProperty@28/16 hex='00000000000000000000000000000000'
+Notes[1]:StrProperty@38/16 hex='<#3>0400000004000000' str='two'
+  }
+Gear:ObjectProperty@48/8 hex='0000000000000000' of=2
+  {
+Gear[0]:ObjectProperty@48/8 hex='0000000000000000'
+Gear[1]:ObjectProperty@50/8 hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>
+  }
+Blob:ByteProperty@58/1 typed='0' hex='00' of=70
+  {
+Blob[0]:ByteProperty@58/1 typed='0' hex='00'
+Blob[1]:ByteProperty@59/1 typed='0' hex='00'
+Blob[2]:ByteProperty@5A/1 typed='0' hex='00'
+Blob[3]:ByteProperty@5B/1 typed='0' hex='00'
+Blob[4]:ByteProperty@5C/1 typed='0' hex='00'
+Blob[5]:ByteProperty@5D/1 typed='0' hex='00'
+Blob[6]:ByteProperty@5E/1 typed='0' hex='00'
+Blob[7]:ByteProperty@5F/1 typed='0' hex='00'
+Blob[8]:ByteProperty@60/1 typed='0' hex='00'
+Blob[9]:ByteProperty@61/1 typed='0' hex='00'
+Blob[10]:ByteProperty@62/1 typed='0' hex='00'
+Blob[11]:ByteProperty@63/1 typed='0' hex='00'
+Blob[12]:ByteProperty@64/1 typed='0' hex='00'
+Blob[13]:ByteProperty@65/1 typed='0' hex='00'
+Blob[14]:ByteProperty@66/1 typed='0' hex='00'
+Blob[15]:ByteProperty@67/1 typed='0' hex='00'
+Blob[16]:ByteProperty@68/1 typed='0' hex='00'
+Blob[17]:ByteProperty@69/1 typed='0' hex='00'
+Blob[18]:ByteProperty@6A/1 typed='0' hex='00'
+Blob[19]:ByteProperty@6B/1 typed='0' hex='00'
+Blob[20]:ByteProperty@6C/1 typed='0' hex='00'
+Blob[21]:ByteProperty@6D/1 typed='0' hex='00'
+Blob[22]:ByteProperty@6E/1 typed='0' hex='00'
+Blob[23]:ByteProperty@6F/1 typed='0' hex='00'
+Blob[24]:ByteProperty@70/1 typed='0' hex='00'
+Blob[25]:ByteProperty@71/1 typed='0' hex='00'
+Blob[26]:ByteProperty@72/1 typed='0' hex='00'
+Blob[27]:ByteProperty@73/1 typed='0' hex='00'
+Blob[28]:ByteProperty@74/1 typed='0' hex='00'
+Blob[29]:ByteProperty@75/1 typed='0' hex='00'
+Blob[30]:ByteProperty@76/1 typed='0' hex='00'
+Blob[31]:ByteProperty@77/1 typed='0' hex='00'
+Blob[32]:ByteProperty@78/1 typed='0' hex='00'
+Blob[33]:ByteProperty@79/1 typed='0' hex='00'
+Blob[34]:ByteProperty@7A/1 typed='0' hex='00'
+Blob[35]:ByteProperty@7B/1 typed='0' hex='00'
+Blob[36]:ByteProperty@7C/1 typed='0' hex='00'
+Blob[37]:ByteProperty@7D/1 typed='0' hex='00'
+Blob[38]:ByteProperty@7E/1 typed='0' hex='00'
+Blob[39]:ByteProperty@7F/1 typed='0' hex='00'
+Blob[40]:ByteProperty@80/1 typed='0' hex='00'
+Blob[41]:ByteProperty@81/1 typed='0' hex='00'
+Blob[42]:ByteProperty@82/1 typed='0' hex='00'
+Blob[43]:ByteProperty@83/1 typed='0' hex='00'
+Blob[44]:ByteProperty@84/1 typed='0' hex='00'
+Blob[45]:ByteProperty@85/1 typed='0' hex='00'
+Blob[46]:ByteProperty@86/1 typed='0' hex='00'
+Blob[47]:ByteProperty@87/1 typed='0' hex='00'
+Blob[48]:ByteProperty@88/1 typed='0' hex='00'
+Blob[49]:ByteProperty@89/1 typed='0' hex='00'
+Blob[50]:ByteProperty@8A/1 typed='0' hex='00'
+Blob[51]:ByteProperty@8B/1 typed='0' hex='00'
+Blob[52]:ByteProperty@8C/1 typed='0' hex='00'
+Blob[53]:ByteProperty@8D/1 typed='0' hex='00'
+Blob[54]:ByteProperty@8E/1 typed='0' hex='00'
+Blob[55]:ByteProperty@8F/1 typed='0' hex='00'
+Blob[56]:ByteProperty@90/1 typed='0' hex='00'
+Blob[57]:ByteProperty@91/1 typed='0' hex='00'
+Blob[58]:ByteProperty@92/1 typed='0' hex='00'
+Blob[59]:ByteProperty@93/1 typed='0' hex='00'
+Blob[60]:ByteProperty@94/1 typed='0' hex='00'
+Blob[61]:ByteProperty@95/1 typed='0' hex='00'
+Blob[62]:ByteProperty@96/1 typed='0' hex='00'
+Blob[63]:ByteProperty@97/1 typed='0' hex='00'
+  }
+Beyond:IntProperty@190/4 typed='5' hex='05000000')~~" },
     { "table.freed",
       R"~~(table ok rows=1 mapAt=48 struct=<Texts> structName='Texts' fname=8 stride=24
   row[0] 'One' at <#2>

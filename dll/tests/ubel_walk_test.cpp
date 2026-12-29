@@ -1252,6 +1252,17 @@ static void Tables() {
     Row("table.fieldless-struct", FU, [&] { TableKit k; k.rows = three; return Table(Struct("Bare", 8, 4, {}), k); });
     Row("table.padded-names", F, [&] { DynOff::bCasePreservingName = true; TableKit k; k.rows = three; return Table(Item(), k); });
 
+    // [FIXED-ARRAY-REST-2026-12-23] A column of a fixed number of values: a value each, as an object's field has.
+    Row("table.fixed", FU, [&] {
+        const auto many = [](uintptr_t p, int32_t n) { Put<int32_t>(p + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, n); return p; };
+        const uintptr_t s = Struct("Levels", 0x198, 8, {
+            many(Prop("IntProperty", "Costs", 0, 4), 3), Prop("IntProperty", "Tier", 0xC, 4), many(Prop("StructProperty", "Spots", 0x10, 12, Vec()), 2),
+            many(Prop("StrProperty", "Notes", 0x28, 16), 2), many(Prop("ObjectProperty", "Gear", 0x48, 8, g_heroClass), 2), many(Prop("ByteProperty", "Blob", 0x58, 1), 70),
+            many(Prop("IntProperty", "Beyond", 0x190, 4), 9) });
+        TableKit k;
+        k.rows = { { "First", [](uintptr_t at) { for (int i = 0; i < 4; ++i) Put(at + 4u * static_cast<uintptr_t>(i), 10 + i); Put(at + 0x1C, 7.5f); Wide(at + 0x38, L"two"); Put(at + 0x50, g_hero); Put<int32_t>(at + 0x190, 5); } } };
+        return Table(s, k);
+    });
     // One row with a field of every kind.
     Row("table.kinds", FU, [] {
         const uintptr_t v = Vec(), e = Color();

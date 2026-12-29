@@ -2140,6 +2140,41 @@ public class DumpServiceTests
         Assert.True(left.Count == 0, "raw first-byte name checks left: " + string.Join(" | ", left));
     }
 
+    // [FIXED-ARRAY-REST-2026-12-23] A row is a list of columns wherever it is read, so a column of a fixed number of
+    // values is there as its values.
+    [Fact]
+    public async Task WalkDataTableRowsAsync_GivesEachValueOfAFixedColumnItsPlace()
+    {
+        static JsonObject Cost(string name, int offset, string value) => new()
+        {
+            ["name"] = name, ["type"] = "IntProperty", ["offset"] = offset, ["size"] = 4, ["value"] = value,
+        };
+        _pipe.SetHandler(_ =>
+        {
+            var costs = Cost("Costs", 0, "10");
+            costs["fixed_count"] = 2;
+            costs["fixed_elements"] = new JsonArray { Cost("Costs[0]", 0, "10"), Cost("Costs[1]", 4, "11") };
+            return new JsonObject
+            {
+                ["ok"] = true, ["row_count"] = 1,
+                ["rows"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["sparse_index"] = 0, ["row_name"] = "Sword", ["data_addr"] = "0x5000",
+                        ["fields"] = new JsonArray { costs, Cost("Tier", 8, "3") },
+                    },
+                },
+            };
+        });
+
+        var dt = await CreateService().WalkDataTableRowsAsync("0x1", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { ("Costs[0]", 0, "10"), ("Costs[1]", 4, "11"), ("Tier", 8, "3") },
+                     dt.Rows[0].Fields.Select(f => (f.Name, f.Offset, f.TypedValue)));
+        Assert.Equal("Costs[0]=10   ·   Costs[1]=11   ·   Tier=3", DataTablePivotEngine.Build(dt, []).Rows[0].ValuesDisplay);
+    }
+
     [Fact]
     public async Task WalkDataTableRowsAsync_CarriesTheFailedLatch()
     {
