@@ -3790,7 +3790,7 @@ disconnect finishes anyway and republishes its rows at `:250-255`.
 - **Smaller doc and code mismatches:**
   - ✅ **Done 2026-12-29; in build 3839.** `PropertyScoringTable.cs:93-95` claims "Max" does not fire on `ChannelMaxIndex`, but the tokenizer
     splits that name so it does.
-  - `ProxyImportAnalyzer.cs:20-25`'s doc contradicts `:57-65`.
+  - ✅ **Done 2026-12-29.** `ProxyImportAnalyzer.cs` spoke of three DLLs where it tracks four.
   - `DumperDllPathStore` writes UTF-8 without a BOM; CE-side ANSI path handling for a non-ASCII folder
     was not checked.
   - `TeleportScriptGenerator.cs:126-127` has a ~15 ms boundary where a busy flag suppresses the
