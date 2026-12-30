@@ -735,6 +735,20 @@ int main() {
               num(GetF(hero2, kCustomTd)));
         reset(P);
         check("OWNER: ...and its own 1.5 restored", GetF(hero2, kCustomTd) == 1.5f, num(GetF(hero2, kCustomTd)));
+
+        // There and back: the first pawn still holds our 2.0 when the player returns to it.
+        PutP(pc, kPawnPtr, hero);
+        PutF(hero, kCustomTd, 1.0f);
+        check("OWNER: held again on the first pawn", SetDilation(P, 2.0) == 1);
+        PutP(pc, kPawnPtr, hero2);
+        check("OWNER: the other pawn is held", waitFor([&] { return GetF(hero2, kCustomTd) == 2.0f; }, 3000));
+        PutP(pc, kPawnPtr, hero);
+        DilationInfo back;
+        check("OWNER: ...the worker meets the first pawn again",
+              waitFor([&] { GetDilation(P, back); return back.base != 1.5; }, 3000), num(back.base));
+        check("OWNER ⭐: its base is its own 1.0, not the value we left on it", back.base == 1.0, num(back.base));
+        reset(P);
+        check("OWNER ⭐: ...and the reset restores it", GetF(hero, kCustomTd) == 1.0f, num(GetF(hero, kCustomTd)));
         PutP(pc, kPawnPtr, hero);
     }
 

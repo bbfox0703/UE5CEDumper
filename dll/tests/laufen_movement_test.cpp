@@ -752,6 +752,56 @@ int main() {
         resetCmc(cmc, 600.0f, 1.0f, 420.0f);
     }
 
+    {   blk("RETURN - a pawn the player comes back to is held from the base it was first met with, not from our own write");
+        const auto [other, cmcB] = mkHero("BP_Horse_C_0", "CharMoveComp_H", cCmc, 500.0f);
+        setDir(cmcB, 0, 1, 0);
+        check("RETURN: held x2, and a direction", SetMultiplier(W, 2.0) == 1 && SetGravityDirection(1, 0, 0) == 1
+                                                      && GetF(cmc, kWalk) == 1200.0f);
+        PutP(pc, kPawnPtr, other);
+        check("RETURN: the other pawn is held x2 from its own 500",
+              waitFor([&] { return GetF(cmcB, kWalk) == 1000.0f && dirIs(cmcB, 1, 0, 0); }, 3000), num(GetF(cmcB, kWalk)));
+        PutP(pc, kPawnPtr, hero);   // back, the first pawn still as we left it: 1200 and (1,0,0)
+        KnobInfo k;
+        check("RETURN: ...the worker meets the first pawn again",
+              waitFor([&] { GetKnob(W, k); return k.base != 500.0; }, 3000), num(k.base));
+        settle();
+        GetKnob(W, k);
+        check("RETURN ⭐: it stays at 1200 from base 600 -- not doubled again", GetF(cmc, kWalk) == 1200.0f && k.base == 600.0,
+              num(GetF(cmc, kWalk)) + " base " + num(k.base));
+
+        // The same, met by a Set and by a reset before the worker.
+        g_initInProgress.store(true);
+        settle();
+        PutP(pc, kPawnPtr, other);
+        check("RETURN: a Set that meets a pawn again scales its first base", SetMultiplier(W, 3.0) == 1);
+        GetKnob(W, k);
+        check("RETURN ⭐: ...500 x3", k.base == 500.0 && GetF(cmcB, kWalk) == 1500.0f, num(GetF(cmcB, kWalk)));
+        PutP(pc, kPawnPtr, hero);
+        reset(W);
+        check("RETURN ⭐: a reset that meets a pawn again restores its first base", GetF(cmc, kWalk) == 600.0f,
+              num(GetF(cmc, kWalk)));
+        resetDir();
+        check("RETURN ⭐: ...and its first direction", dirIs(cmc, 0, 0, -1), dirStr(cmc));
+        g_initInProgress.store(false);
+
+        // A pawn object another one replaced at the same address is met as new.
+        PutF(cmc, kWalk, 600.0f);
+        check("RETURN: held x2 again", SetMultiplier(W, 2.0) == 1);
+        PutP(pc, kPawnPtr, other);
+        PutF(cmcB, kWalk, 500.0f);
+        check("RETURN: the other pawn is held", waitFor([&] { return GetF(cmcB, kWalk) == 1000.0f; }, 3000));
+        const int32_t oldIndex = Get32(hero, Grimoire::OFF_UOBJECT_INDEX);
+        Put32(hero, Grimoire::OFF_UOBJECT_INDEX, oldIndex + 1000);
+        PutF(cmc, kWalk, 700.0f);
+        PutP(pc, kPawnPtr, hero);
+        check("RETURN ⭐: another object at a known address is held from its own 700",
+              waitFor([&] { return GetF(cmc, kWalk) == 1400.0f; }, 3000), num(GetF(cmc, kWalk)));
+        reset(W);
+        Put32(hero, Grimoire::OFF_UOBJECT_INDEX, oldIndex);
+        resetCmc(cmc, 600.0f, 1.0f, 420.0f);
+        setDir(cmc, 0, 0, -1);
+    }
+
     {   blk("OWNERGAP - a reset before the worker has met a new pawn leaves that pawn as the game set it");
         check("OWNERGAP: walk held x2", SetMultiplier(W, 2.0) == 1);
         check("OWNERGAP: direction held", SetGravityDirection(1, 0, 0) == 1);
