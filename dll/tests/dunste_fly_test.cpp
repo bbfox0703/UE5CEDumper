@@ -75,7 +75,8 @@ struct Invoke { uintptr_t instance; uintptr_t ufunc; std::vector<uint8_t> params
 static std::mutex g_invokesMu;
 static std::vector<Invoke> g_invokes;
 static std::atomic<int32_t> g_invokeRc{0};
-static uint8_t* g_collisionByte = nullptr;   // the pawn's bActorEnableCollision byte
+static std::atomic<uintptr_t> g_refuseFor{0};  // calls on this one are refused
+static std::atomic<bool> g_gameRuns{false};    // a call that ran writes the pawn's bActorEnableCollision byte
 static constexpr uint8_t kCollisionBit = 0x02;
 static std::atomic<bool> g_askedByWorker{false};   // whether the last call came from a thread marked as a worker
 
@@ -86,10 +87,11 @@ extern "C" int32_t UE5_CallProcessEventEx(uintptr_t instance, uintptr_t ufunc, u
                                           reinterpret_cast<const uint8_t*>(params) + size);
     g_invokes.push_back(rec);
     g_askedByWorker = Tot::IsBackgroundWorker();
-    const int32_t rc = g_invokeRc.load();
-    if (rc == 0 && g_collisionByte && !rec.params.empty())   // the game runs SetActorEnableCollision
-        *g_collisionByte = static_cast<uint8_t>(rec.params[0] ? (*g_collisionByte | kCollisionBit)
-                                                              : (*g_collisionByte & ~kCollisionBit));
+    const int32_t rc = instance == g_refuseFor ? -8 : g_invokeRc.load();
+    if (rc == 0 && g_gameRuns && !rec.params.empty()) {   // the game runs SetActorEnableCollision
+        uint8_t* byte = reinterpret_cast<uint8_t*>(instance) + 0x40;
+        *byte = static_cast<uint8_t>(rec.params[0] ? (*byte | kCollisionBit) : (*byte & ~kCollisionBit));
+    }
     return rc;
 }
 
@@ -239,7 +241,25 @@ int main() {
     putP(lp, 0x30, A(pc));
     putP(pc, 0x30, A(pawn));
     pawn[0x40] = 0xFF;                       // eight packed bools, bActorEnableCollision (0x02) among them: on
-    g_collisionByte = &pawn[0x40];
+    g_gameRuns = true;
+    // A second character of the same class, and the object array both are in.
+    static uint8_t pawnB[0x60] = {}, cmcB[0x60] = {};
+    putP(pawnB, Grimoire::OFF_UOBJECT_CLASS, A(cPawn));
+    putP(cmcB,  Grimoire::OFF_UOBJECT_CLASS, A(cCmc));
+    putP(pawnB, 0x30, A(cmcB));
+    pawnB[0x40] = 0xFF;
+    static uint8_t pawnItems[Grimoire::OBJECTS_PER_CHUNK * 24] = {}, pawnHeader[0x40] = {};
+    static uintptr_t pawnTable[1] = { A(pawnItems) };
+    auto inArray = [&](int32_t i, uint8_t* obj) {
+        const uintptr_t at = A(obj);
+        memcpy(pawnItems + i * 24, &at, sizeof at);
+        memcpy(pawnItems + i * 24 + 12, &i, sizeof i);
+        if (obj) put32(obj, Grimoire::OFF_UOBJECT_INDEX, i);
+    };
+    inArray(0, pawn); inArray(1, pawnB);
+    putP(pawnHeader, 0x10, A(pawnTable));
+    put32(pawnHeader, 0x20, 2); put32(pawnHeader, 0x24, 2); put32(pawnHeader, 0x28, 1); put32(pawnHeader, 0x2C, 1);
+    Aura::InitWithExtendedLayout(A(pawnHeader), 24);
     static uintptr_t gworldSlot = 0;
     gworldSlot = A(world);
 
@@ -375,6 +395,97 @@ int main() {
               waitFor([&] { return !collisionOn(); }, 200 * tick));
         check("REFUSED: the disable returns 0", Dunste::SetEnabled(false) == 0);
         check("REFUSED: the pawn collides again", collisionOn());
+    }
+
+    // [FLY-NOCLIP-SWITCH-2026-12-30] The engine does not give a pawn its collision back when it is possessed.
+    {   blk("SWITCH - every pawn whose collision Noclip took gets it back, not only the last one");
+        auto collides = [&](const uint8_t* p) { return (p[0x40] & kCollisionBit) != 0; };
+        auto callsOn = [&](const uint8_t* p, size_t from) {
+            std::lock_guard<std::mutex> lk(g_invokesMu);
+            size_t n = 0;
+            for (size_t i = from; i < g_invokes.size(); ++i) n += g_invokes[i].instance == A(p);
+            return n;
+        };
+        cmc[0x30] = cmcB[0x30] = 1;
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1 && waitFor([&] { return !collides(pawn); }, 40 * tick));
+        putP(pc, 0x30, A(pawnB));
+        check("SWITCH: the new pawn passes through walls", waitFor([&] { return !collides(pawnB); }, 40 * tick));
+        check("SWITCH ⭐: the one left behind collides again while Fly goes on",
+              waitFor([&] { return collides(pawn); }, 40 * tick) && Dunste::IsActive() && !collides(pawnB));
+        putP(pc, 0x30, A(pawn));
+        check("SWITCH ⭐: ...and back again, the same the other way",
+              waitFor([&] { return !collides(pawn) && collides(pawnB); }, 80 * tick));
+        // An OFF with two owed at once: the first one's restore was refused, and then the game thread stalls.
+        g_refuseFor = A(pawn);
+        putP(pc, 0x30, A(pawnB));
+        check("setup: neither collides", waitFor([&] { return !collides(pawnB); }, 40 * tick) && !collides(pawn));
+        g_responsive.store(false);
+        std::ignore = Dunste::SetEnabled(false);
+        g_refuseFor = 0;
+        g_responsive.store(true);
+        check("SWITCH ⭐: the deferred restore gives both their collision",
+              waitFor([&] { return collides(pawn) && collides(pawnB); }, 8 * pendingTick) && waitFor([&] { return !s_pendingRunning; }, 40 * tick));
+
+        // An OFF before the worker saw the switch.
+        putP(pc, 0x30, A(pawn));
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1 && waitFor([&] { return !collides(pawn); }, 40 * tick));
+        g_responsive.store(false);
+        putP(pc, 0x30, A(pawnB));
+        Sleep(static_cast<DWORD>(5 * tick));
+        std::ignore = Dunste::SetEnabled(false);
+        g_responsive.store(true);
+        check("SWITCH ⭐: an OFF right after the switch gives it back to the one it was taken from",
+              waitFor([&] { return collides(pawn); }, 8 * pendingTick) && collides(pawnB));
+
+        // A pawn that is gone is owed nothing: its memory belongs to somebody else.
+        putP(pc, 0x30, A(pawn));
+        std::ignore = Dunste::SetEnabled(false);
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1 && waitFor([&] { return !collides(pawn); }, 40 * tick));
+        g_responsive.store(false);
+        putP(pc, 0x30, A(pawnB));
+        inArray(0, nullptr);
+        size_t n = invokeCount();
+        g_responsive.store(true);
+        check("SWITCH: the new pawn is taken", waitFor([&] { return !collides(pawnB); }, 40 * tick));
+        Sleep(static_cast<DWORD>(10 * tick));
+        std::ignore = Dunste::SetEnabled(false);
+        check("SWITCH ⭐: a destroyed pawn is not called", callsOn(pawn, n) == 0 && collides(pawnB), num(static_cast<long long>(callsOn(pawn, n))));
+        // The respawn comes at the same address, with its own collision on.
+        pawn[0x40] = 0xFF;
+        inArray(0, pawn);
+        putP(pc, 0x30, A(pawn));
+        check("setup: Fly on with Noclip", Dunste::SetEnabled(true) == 1 && waitFor([&] { return !collides(pawn); }, 40 * tick));
+        { const int32_t number = 7; memcpy(pawn + Grimoire::OFF_UOBJECT_NAME + 4, &number, 4); }
+        pawn[0x40] = 0xFF;
+        check("SWITCH ⭐: a new pawn at the old one's address is asked for as well", waitFor([&] { return !collides(pawn); }, 40 * tick));
+        std::ignore = Dunste::SetEnabled(false);
+        put32(pawn, Grimoire::OFF_UOBJECT_NAME + 4, 0);
+        check("SWITCH: off, and it collides", collides(pawn) && collides(pawnB));
+    }
+
+    // [FLY-MODE-NONE-2026-12-30] MOVE_None is the engine's DisableMovement: nothing moves a pawn out of it but the game.
+    {   blk("MODE - what an OFF gives back is a mode the pawn can move in");
+        auto comesBackAs = [&](uint8_t at, int game) {
+            cmc[0x30] = at;
+            std::ignore = Dunste::SetEnabled(true);
+            if (game >= 0) {
+                cmc[0x30] = static_cast<uint8_t>(game);
+                std::ignore = waitFor([&] { return mode() == Grimoire::MOVE_FLYING; }, 40 * tick);
+            }
+            std::ignore = Dunste::SetEnabled(false);
+            return mode();
+        };
+        Dunste::SetNoclip(false);
+        int m = comesBackAs(0, 1);
+        check("MODE ⭐: turned on in a cutscene that ended meanwhile, the pawn walks", m == 1, num(m));
+        m = comesBackAs(0, -1);
+        check("MODE ⭐: ...and when the game never said so", m == 1, num(m));
+        m = comesBackAs(1, 4);
+        check("MODE ⭐: the mode the game last asked for is the one to give back", m == 4, num(m));
+        m = comesBackAs(3, 0);
+        check("MODE: ...but not that nothing may move", m == 3, num(m));
+        cmc[0x30] = 1;
+        Dunste::SetNoclip(true);
     }
 
     // The MovementMode write IS the effect, so a write that fails must not read as a pawn flying, nor a restore that
@@ -983,8 +1094,8 @@ int main() {
         // The object array: a widget and another controller before the local player's.
         static uint8_t items[Grimoire::OBJECTS_PER_CHUNK * 24] = {}, header[0x40] = {};
         static uintptr_t table[1] = {};
-        uint8_t* pool[] = { panel, bot, hero };
-        for (int32_t i = 0; i < 3; ++i) {
+        uint8_t* pool[] = { panel, bot, hero, pawn, otherPawn };
+        for (int32_t i = 0; i < 5; ++i) {
             const uintptr_t at = A(pool[i]);
             memcpy(items + i * 24, &at, sizeof at);
             memcpy(items + i * 24 + 12, &i, sizeof i);
@@ -992,7 +1103,7 @@ int main() {
         }
         table[0] = A(items);
         putP(header, 0x10, A(table));
-        put32(header, 0x20, 3); put32(header, 0x24, 3); put32(header, 0x28, 1); put32(header, 0x2C, 1);
+        put32(header, 0x20, 5); put32(header, 0x24, 5); put32(header, 0x28, 1); put32(header, 0x2C, 1);
         Aura::InitWithExtendedLayout(A(header), 24);
 
         putP(world, 0x30, 0);

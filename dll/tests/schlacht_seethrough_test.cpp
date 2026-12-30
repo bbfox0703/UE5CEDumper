@@ -1470,6 +1470,8 @@ static void FxBuildWorld() {
     g_poolDefault[kIdxNpc] = g_npc;
     g_poolDefault[kIdxMaterial] = g_material;
     g_poolDefault[kIdxSpectator] = g_spectator;
+    for (int32_t i = 0; i < kPoolSlots; ++i)
+        if (g_poolDefault[i]) FxPut32(g_poolDefault[i], Grimoire::OFF_UOBJECT_INDEX, static_cast<uint32_t>(i));
 
     // ── the world graph ──
     g_world0 = FxObj(g_cWorld, "World_0", 0);
@@ -2892,12 +2894,81 @@ static void G2Hidden() {
     FxReset();
 }
 
+// [SEETHRU-FREED-ACTOR-2026-12-30] A level travel destroys what see-through hid, and the engine gives the memory to
+// another object: the record is of objects, not of addresses.
+static void G2Gone() {
+    blk("GONE - an actor that was destroyed, or replaced at its address, is dropped from the record without a call");
+    auto hidden = [](const char* who) { G2Start(who); G2GoodTick(who); };
+    auto renamed = [](bool on) { FxPut32(g_wallA, Grimoire::OFF_UOBJECT_NAME + 4, on ? 7u : 0u); };
+    {
+        hidden("GONE.01");
+        FxPoolPut(kIdxWallA, 0);
+        FxScene({});
+        const size_t mark = FxCallMark();
+        FxTickNow();
+        check("GONE.01 destroyed: the next tick drops it and calls nothing on it",
+              FxHides(g_wallA, -1, mark) == 0 && FxRecordNow().empty(), G2Got(mark));
+        FxPool(FxPoolVariant::Default);
+    }
+    {
+        hidden("GONE.02");
+        renamed(true);
+        FxGameHides(g_wallA, true);
+        FxScene({ FxHitAt(kIdxWallA, kG2NearT), FxHitAt(kIdxWallB, kG2NearT + kG2WallStep) });
+        size_t mark = FxCallMark();
+        FxTickNow();
+        check("GONE.02 another actor at its address, hidden by the game: not taken for ours, and WallB behind it is hidden",
+              FxHides(g_wallA, -1, mark) == 0 && FxHides(g_wallB, 1, mark) == 1 && G2RecordIs(FxSet({ g_wallB })),
+              G2Got(mark));
+        FxScene({});
+        mark = FxCallMark();
+        FxTickNow();
+        check("GONE.02 looking away: the game's actor stays hidden", FxHides(g_wallA, -1, mark) == 0, G2Got(mark));
+        renamed(false);
+        FxGameHides(g_wallA, false);
+    }
+    {
+        hidden("GONE.03");
+        renamed(true);
+        const size_t mark = FxCallMark();
+        std::ignore = Schlacht::SetEnabled(false, Schlacht::kOwnerNone);
+        check("GONE.03 an OFF un-hides nothing that is not ours", FxHides(g_wallA, -1, mark) == 0 && FxRecordNow().empty(),
+              G2Got(mark));
+        renamed(false);
+    }
+    {
+        hidden("GONE.04");
+        g_responsive.store(false);
+        std::ignore = Schlacht::SetEnabled(false, Schlacht::kOwnerNone);
+        FxPoolPut(kIdxWallA, 0);
+        const size_t mark = FxCallMark();
+        g_responsive.store(true);
+        const bool ended = waitFor([] { return !FxRestorePending(); }, 5000);
+        check("GONE.04 the deferred restore finds it gone: no call, and the wait ends",
+              ended && FxHides(g_wallA, -1, mark) == 0 && FxRecordNow().empty(), G2Got(mark));
+        FxPool(FxPoolVariant::Default);
+    }
+    {
+        hidden("GONE.05");
+        renamed(true);                 // the wall is gone and a new actor stands there
+        FxTickNow();                   // ... which is in the way too: hidden, and now ours
+        FxScene({});
+        const size_t mark = FxCallMark();
+        FxTickNow();
+        check("GONE.05 the new actor at that address, once hidden by us, is shown again",
+              FxHides(g_wallA, 0, mark) == 1 && FxRecordNow().empty(), G2Got(mark));
+        renamed(false);
+    }
+    FxReset();
+}
+
 // RESOLVE, then HIT, then DIFF, then HIDDEN: the order main runs them in, after TRACE and before HIDECODES.
 static void Blocks_G2() {
     G2Resolve();
     G2Hit();
     G2Diff();
     G2Hidden();
+    G2Gone();
 }
 
 // ══ G3: HIDECODES, DISPATCHFAIL, ENABLE, DISABLE, PENDING, GIVEUP ══════════════════════════════════════════════════
