@@ -643,9 +643,9 @@ the bool a Blueprint class declares is a whole byte.
 | `Table_Composite` | a `UCompositeDataTable` whose parent is `Table_Small`: the same 8 rows | A UDataTable subclass is walked as a table |
 | `BpFieldActors` | one `BP_FieldsA_C`, one `BP_FieldsB_C` | Two sibling classes under AActor with a variable of one name |
 | `Shared` on each | `11.0` on A, `22.0` on B | A field search or a Force for one class leaves the other alone |
-| `bBpFlag` on each | true | `[SOLIDE-NATIVE-BOOL]`: a whole-byte bool of a Blueprint; reads 01 or 00, never FF |
+| `BP_FieldsA.bBpFlag` · `BP_FieldsB.bBpFlag` | true | `[SOLIDE-NATIVE-BOOL]`: a whole-byte bool of a Blueprint; reads 01 or 00, never FF |
 | `生命值` on each; `能力` (struct `屬性`) on A | `4177` / `4178` | `[UBEL-ASCII-FIRSTCHAR]`: property and struct names that start with a Chinese character are listed |
-| `bInvincible` on `BP_ThirdPersonCharacter` | false | `[SOLIDE-NATIVE-BOOL]`: God Mode takes it for a protection flag |
+| `BP_ThirdPersonCharacter.bInvincible` | false | `[SOLIDE-NATIVE-BOOL]`: God Mode takes it for a protection flag |
 
 ### DumperTest58 (2026-09-16) — the 5.5+ half of the optional family, and ONLY that
 
