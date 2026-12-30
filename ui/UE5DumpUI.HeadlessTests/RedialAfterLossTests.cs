@@ -278,4 +278,16 @@ public class RedialAfterLossTests
         Until(() => false, 1500);
         Assert.Single(pipe.Dialed);
     });
+
+    /// <summary>[CLOSED-WINDOW-LOSS-2026-12-31] The window goes first and the pipe client after it, so the loss is still
+    /// reported to a view model that has given its resources back.</summary>
+    [Fact]
+    public Task A_loss_after_the_window_closed_changes_nothing() => Headless.Run(() =>
+    {
+        var (main, pipe, _) = Connected();
+        main.Dispose();
+        pipe.Lose();
+        Assert.Null(Record.Exception(() => Until(() => false, 100)));
+        Assert.True(main.IsConnected);
+    });
 }
