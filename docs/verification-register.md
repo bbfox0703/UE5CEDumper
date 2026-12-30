@@ -1027,9 +1027,9 @@ Steps 1 and 2 are unit-tested only. Any host with a TMap whose items can be remo
    padded ones from a list of their own. *Was:* a map or array whose item struct has an enum, padded; the first item's
    enum shows its name, and a padded row's does once an item is there.
 
-### ⬜ Two exports in one table keep their own enum lists (build 3847) — `[CEXML-DROPDOWN-SELF-LINK]`
+### ✅ Two exports in one table keep their own enum lists (build 3847) — `[CEXML-DROPDOWN-SELF-LINK]` — **CLOSED 2026-12-30**
 
-Unit-tested against a model of Cheat Engine's lookup only. **Test:** export two objects of different classes that have a
+✅ Seen in Cheat Engine 7.7 (todo.md `[LIVEPASS-2026-12-30]`). **Test:** export two objects of different classes that have a
 field of the same name with different enums, each enum shared by a second field; paste both into one table. Every linked
 row shows its own enum's names, whichever export was pasted last, and still does after the other one is deleted.
 
@@ -1069,7 +1069,7 @@ must not move, and the release notes say it is untested.
    the rest are derived from sizeof(FProperty) as on stock. Acceptance: a map, a set and an enum field read right in
    the Live Walker.
 
-### ⬜ A GObjects CE pointer resolves in Cheat Engine (built 2026-11-19, ships in the next build) — `[CEPTR-OBJECTS-2026-11-19]`
+### 🟡 A GObjects CE pointer resolves in Cheat Engine (built 2026-11-19, ships in the next build) — `[CEPTR-OBJECTS-2026-11-19]`
 
 `get_ce_pointer_info` (the MCP tool `read_ce_pointer`) on a chunked direct-layout array: `ce_base` is the latched
 row's Objects field (`gobjects_rva` + `objects_offset`), then three offsets `[field, item, chunk*8]`, because CE reads
@@ -1083,7 +1083,9 @@ opened on a running game.
    count reaches it, else any) carries `objects_offset: 16`, a `ce_base` 0x10 past `gobjects_rva` and three offsets;
    a CE pointer record made of exactly `ce_base` + `ce_offsets` shows the address `addr + field_offset`, and its value
    equals what `read_instance` reports for that field.
-2. ⬜ **An array published at ObjObjects** (a title whose scan log latches the Default row, `objects_offset: 0`).
+2. ✅ **An array published at ObjObjects** (2026-12-30, build 3847, DumperTest Shipping with `GOBJ_V13` from the hint
+   cache: `objects_offset` 0): records made from the reply for `I32` and `FixedArr` showed the field's address and value.
+   *Was:* a title whose scan log latches the Default row, `objects_offset: 0`.
    Same acceptance. A PBZ or MindsEye array is not installed here; dll_core_test holds those rows.
 
 ### ⬜ Extra Scan replaces a GObjects that reads no objects (build 3775) — `[RESCAN-DECOY-REINIT]`
@@ -1115,7 +1117,8 @@ up, and its weak fallback keeps the pass that named. It changes detection for ev
 NAMELESSFLAT (red without the gate, in 9 of 9 runs) and its control, and RESCAN's sparse structure; in the C++
 self-tests the gate fires only in NAMELESSFLAT, so no existing check moved.
 
-1. ⬜ **No standard title moves.** Acceptance: on DumperTest Shipping (UE 5.4), DumperTest58 Shipping (UE 5.8) and
+1. 🟡 **No standard title moves.** ✅ UE 5.4 (2026-12-30, build 3847): 24-byte items, 24,552 objects, no "not trusted
+   outright" line. UE 5.8 and a UE4 title left. Acceptance: on DumperTest Shipping (UE 5.4), DumperTest58 Shipping (UE 5.8) and
    one UE4 title, the DLL log's `ObjectArray: FUObjectItem size ...` line (item size, object offset) and the object
    count match the last build's run, no `pass validated ... that name nothing ... -- not trusted outright` line
    appears, and the object tree fills as before.
@@ -1224,8 +1227,8 @@ proxy put in `Binaries\Win64` for the runs and removed after, `tools/verify/seco
 - **Re-run on 3730** (review round 3: the poller's mailbox per thread, the finishing window): a 3730 proxy, then the
   3730 injection (pid 27180), 14/14, and `mailbox_poke.py --repeat 5` PASS through the adopted mailbox; one injected copy
   alone (pid 42132), build 3730, 24,530 objects, `mailbox_poke.py --repeat 5` PASS, no `Land:` line.
-**Not reached live, by decision or for want of a case:** an export call forwarded by a copy that yielded (Cheat Engine
-was in use by another session; the maintainer asked for tests -- `SecondCopySourceTests`, `Test_Land_SecondCopy`); an
+✅ 2026-12-30: an export call from Cheat Engine forwarded by a copy that yielded (todo.md `[LIVEPASS-2026-12-30]`).
+**Not reached live, by decision or for want of a case:** an
 earlier copy whose mailbox cannot be served (contract 1-2, or newer than the later copy: none exists to load), its
 SKIPPED and cleared magic and the CE take-over message (pinned by the same tests); three or more copies; a revival of
 the earlier copy by CE.
@@ -1446,7 +1449,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`10` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`8` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:
@@ -8066,6 +8069,9 @@ changed: `scripts/ue5_dissect.lua`'s `callDLL` (was an INFINITE timeout, now 500
   for the call: the remote thread never entered the export. Full evidence and what a third form would
   need: `[EXECCODEEX-NEGCTL-2026-08-24]` below.
 
+> ✅ **MEASURED 2026-12-30, a third form that works:** the helper called with `kernel32.Sleep`, which starts and then
+> blocks, gave up at 5,015 ms with "Execution timeout" (todo.md `[LIVEPASS-2026-12-30]`).
+>
 > ### ⛔ THE REWRITTEN NEGATIVE CONTROL ALSO DOES NOT WORK 2026-08-24 `[EXECCODEEX-NEGCTL-2026-08-24]` — a SECOND non-viable form, for a different reason
 >
 > The row's prescribed control was refuted in 2026-08-18 (suspend the **process** — cannot fail,

@@ -42,8 +42,8 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 |---|---|---|---|---|
 | `[FTEXT-DISPLAYED-2026-12-23]` | MED | Check that a translated text shows as displayed on UE 5.0 to 5.4 and UE4, and that a string-table text does on any version. | a translated UE4 or UE 5.0-5.4 game | todo |
 | `[BOOL-NATIVE-SEARCH]` | MED | Freeze a whole-byte bool and a packed bool from Property Search; only the packed one's script may carry a bit mask. | AOBMaker | register |
-| `[CEPTR-OBJECTS-2026-11-19]` | MED | A Cheat Engine pointer record made from the tool's object pointer reply must land on the object's field and show its value. | Cheat Engine | register |
-| `[RESCAN-SPARSE-TABLE-2026-11-24]` | MED | Confirm the stricter object-list check changes nothing on normal games: same layout and object count on UE 5.4, UE 5.8 and one UE4 title. | DumperTest 5.4, 5.8 and a UE4 game | register |
+| `[CEPTR-OBJECTS-2026-11-19]` | MED | A Cheat Engine pointer record made from the tool's reply must land on the field, on a game whose object list is found by its outer base (the inner form passed). | Cheat Engine | register |
+| `[RESCAN-SPARSE-TABLE-2026-11-24]` | MED | Confirm the stricter object-list check changes nothing on normal games: same layout and object count on UE 5.8 and one UE4 title (5.4 passed). | DumperTest 5.8 and a UE4 game | register |
 | `[STARK-DRAIN-OFF-GAME-THREAD]` | MED | See one queued request left for the game thread when a worker thread calls ProcessEvent first; stark_drain_suspend.py can force it. | DumperTest 5.8 Development | todo |
 | `[VND9-01]` | MED | Check that a real soft reference to an actor on UE 5.6 or later shows the actor's path, not only its level. | DumperTest 5.8 with a new field | todo |
 | `[VND10-A1]` | MED | Phantom Blade Zero's own object layout was only tested on made-up memory; run it on the game once, including map, set and enum fields. | Phantom Blade Zero | register |
@@ -52,7 +52,6 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `[USMAP-ENUM-SIGNEDNESS]` | LOW | Parse a cooked asset that holds a signed enum with our .usmap, to prove the enum type we now write is right. | a cooked asset with a signed enum | todo |
 | `LW-CRUMB-UNDERSCORE` | LOW | Check that Proxy Deploy's drive boxes keep the underscore in a volume label. | a drive with an underscore in its label | todo |
 | `the same variable name on a SIBLING Blueprint class` | INFO | A write grant for one Blueprint class's variable must refuse the same variable name on a sibling Blueprint class; seen live on native classes only. | a fixture with two such Blueprint classes | register |
-| `[DATATABLE-SUBCLASS-2026-12-23]` | LOW | Open the rows of a CompositeDataTable or MirrorDataTable on a running game. | a game or fixture with such a table | todo |
 | `FindGObjectsStaticStruct` | INFO | Of the three scan steps that stop when the DLL shuts down, the search for a static object array has never been seen to log its 'aborted' line. | a game or staged DLL that reaches that fallback | register |
 | `Phase 2 Edel — HALF VERIFIED` | LOW | Detect target has never been seen picking the enemy the player is locked on to and loading its attributes. | a lock-on action game (Jedi Fallen Order) | todo |
 | `was not run; the rig starts` | INFO | Set up the MCP server in Claude Code with ssh as its command and see that it connects and works; only the test rig started ssh so far. | a second PC or a local ssh server | register |
@@ -66,28 +65,18 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `[LW-CONTAINER-VIEW-CLASSNAME-ACTIONS]` | LOW | The INV button on a container view, and a Locate that ends inside a non-empty container, were never tried on a running game. | AOBMaker + Cheat Engine + DumperTest 5.4 | todo |
 | `[LIVEFUNCS-STEP3]` | LOW | Record a frame-time trace while Live Funcs captures call stacks; there must be no once-a-second hitch. | Avowed | register |
 | `METHODE-STALE-LOGPATH` | LOW | Read the CE plugin's injection failure dialog and check that it points at the log folder that exists today. | Cheat Engine | todo |
-| `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Paste two exports with same-named enum fields into one cheat table; each enum field must keep its own names. | Cheat Engine | register |
 | `[CEXML-PAD-ROWS]` | LOW | Paste a Copy CE Field with live-count padding into Cheat Engine: the row count must match, and a freed map slot must show the next item put there. | Cheat Engine | register |
-| `[DUMPER-SECOND-COPY-AUTOSTART]` | LOW | With two DLL copies in one game, a Cheat Engine call to the copy that stepped aside must be passed on to the active one. | Cheat Engine | register |
 | `[AOBM-DISSECT-INJECT]` | INFO | Compare the injected structure side by side with Cheat Engine's own CSX import. | Cheat Engine | todo |
 | `[W5-OFFSETS-MAILBOX]` | LOW | See getOffsetsVerdict answer dll-not-initialised (-10) on a game whose scan fails. | Cheat Engine | todo |
 | `DataGrid behaviour at scale` | LOW | Import about 4,000 coordinates and check scrolling and filtering in the app, and where the CE picker's list starts to stutter. | Cheat Engine | todo |
 | `[CE-CLEARALL-3DIALOGS]` | LOW | See in Cheat Engine that Clear all markers raises one dialog, not three, when the mailbox is stuck. | Cheat Engine | todo |
-| `[EXECCODEEX-NEGCTL-2026-08-24]` | INFO | Not measured: that Cheat Engine gives up after 5 seconds on a DLL call that has started and then blocks; both ways tried to stage it failed. | Cheat Engine + a slow DumperTest function | register |
-| `[SEETHRU-HANDOFF-LEFTOVER]` | LOW | Check on a game that actors hidden by See-through reappear after a second dumper copy takes over from the first. | Cheat Engine + DumperTest 5.4 | todo |
 | `[VND9-02]` | LOW | Check that CE's Structure Dissect shows a UE 5.5+ Utf8 or Ansi string field as a pointer row. | Cheat Engine + DumperTest 5.8 with a new field | todo |
 | `Step 6 — DQ III HD-2D (A1 falsification probe)` | INFO | Optional: log which soft-pointer layout DQ III HD-2D reports, since its engine badge and its real layout may disagree. | DQ III HD-2D | register |
 | `[LEAD-USMAP-UDS-SHADOW]` | LOW | Export a .usmap and check that no AnimBlueprintGeneratedConstantData struct names itself as its own parent. | DumperTest 5.1 | todo |
-| `[SOLIDE-NATIVE-BOOL]` | LOW | Force a Blueprint bool from the UI, and run God Mode on a Blueprint bool. | DumperTest 5.4 | todo |
 | `[W2-MS-PROMISE]` | LOW | See the refusal message of the world time lever on a real game. | DumperTest 5.4 | todo |
-| `[A2-CABI-TELEPORT-PARENTREL]` | LOW | Check that GetLastEx reports the parent-relative flag of the last slot after a jump. | DumperTest 5.4 | todo |
 | `Give the 10 UI-side fixes register rows` | LOW | Ten UI fixes of audit 3 (H1 first, a truncated snapshot kept as usable) have unit tests but no register row and no live run. | DumperTest 5.4 | todo |
 | `25 register rows` | LOW | About 25 audit 4 fixes rest on unit tests or code reading alone; write their register rows and run them. | DumperTest 5.4 | todo |
 | `two deliberate hostile cases` | INFO | Round-trip a group named 1-2 and a label starting with = through Excel; only if a real library is ever corrupted. | DumperTest 5.4 | todo |
-| `the teleport itself, from the APP` | LOW | Save a position, walk away, teleport back from the app, then check that another map is refused unless Force is used. | DumperTest 5.4 | todo |
-| `VERIFY — experimental gating` | LOW | The coordinate card must hide and show with the experimental switch, leave the quick-jump menu, and drop a pending import. | DumperTest 5.4 | todo |
-| `[UBEL-ASCII-FIRSTCHAR]` | LOW | Check on a game that a property or struct whose name starts with a Chinese or Japanese character is listed. | DumperTest 5.4 with a new CJK-named property | todo |
-| `INT8-PREVIEW` | LOW | Check that a negative Int8 inside a struct preview shows as negative; no fixture struct has an Int8 member yet. | DumperTest 5.4 with a new struct member | todo |
 | `[TRACE-UI-READ-SPEED]` | LOW | Time the load of a 512 MB call trace in the UI; it took about 38 s before the pipe reader's buffer was enlarged. | DumperTest 5.8 | todo |
 | `LIVEFUNCS-TIMELINE` | LOW | Load a large call trace while little memory is free and check that the UI collects memory more often and does not fail. | DumperTest 5.8 | todo |
 | `[VND9-04]` | LOW | Check a UE 5.5+ Utf8 or Ansi string in an optional, in a struct array and in a value search. | DumperTest 5.8 with new fields | todo |

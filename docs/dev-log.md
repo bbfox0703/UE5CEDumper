@@ -29,6 +29,18 @@ builds ≤696 in
 
 -----
 
+## 2026-12-30 (build 3847) — Two exports in one cheat table keep their own lists, and names read as the game spells them
+
+- **Two Copy CE XML / Copy CE Field exports pasted into one cheat table no longer take each other's drop-down lists**
+  `[CEXML-DROPDOWN-SELF-LINK]`. A list that other rows use now has a short mark in its name, such as `State #4F1C`.
+- **Names on games built to keep letter case show each object's own spelling** `[VND583-07]`, not the first spelling the game used.
+- **The game-thread hook is safer on a game that changes itself while it runs**: its target is checked again just before
+  it is switched on, and a refusal is not asked about again and again `[HOOK-REFUSAL-STANDS-2026-12-30]`; when the target
+  moves, the old place gets its own code back `[HOOK-MOVED-ADDRESS-2026-12-30]`.
+- Checked: every fix has tests that failed before it; 9,327 and 95 C# tests pass, and every C++ and Lua self-test. On
+  DumperTest and in Cheat Engine 7.7 a round of owed checks passed `[LIVEPASS-2026-12-30]`, the first item among them.
+  `dist\UE5DumpUI.exe` is 68,144,640 bytes, AOT-trimmed.
+
 ## 2026-12-30 (build 3846) — A party swap no longer multiplies your speed twice, and a snapshot stays with its own game
 
 - **Movement and time holds survive switching characters and back** `[HOLD-RETURNING-PAWN-2026-12-30]`. Coming back to a character took
