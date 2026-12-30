@@ -4155,6 +4155,13 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
+- ✅ The second code re-read of 2026-12-30, 22 defects, red then green; the panels first:
+  - `[VS-CANCELLED-REFINE-2026-12-30]`: a cancelled Next Scan was finished by the DLL all the same, so Load More put rows of the pruned
+    set under the old page. The panel now waits for it and shows what the session holds, single and group.
+  - `[LIVEFUNCS-LEFT-DURING-START-2026-12-30]`: leaving the tab while Start was still being answered left the recording running.
+  - `[DETECT-OLD-ROWS-BACK-2026-12-30]`: typing in Detect Stats' filter brought back the rows of the run before.
+  - `[VS-DISCONNECT-STALE-ERROR-2026-12-30]`: Value Search and Game Classes showed the last game's error to the next one.
+  - `[CLASSSTRUCT-SPARSE-SIGNATURE-2026-12-30]`: a sparse delegate's signature showed the fields of its class, not its parameters.
 - ✅ **A .usmap could not be read when a class had an optional list `[USMAP-NESTED-CONTAINER-2026-12-30]`** (2026-12-30, found
   by the live pass on DumperTest59, red then green, C++ and C#). `TOptional<TArray<X>>`, and an optional map, set or
   optional, was written as "optional, list" with nothing said of what the list holds, so a reader took the next record's
@@ -4162,7 +4169,8 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   container itself as a field of its own (`inner_of` / `elem_of` / `key_of` / `value_of`), to a depth of 4, and the
   export writes it whole. An enum wider than a byte inside a container comes the same way, so it is no longer written as
   a byte, a width that put a reader off by the rest of each element. With an older DLL a nested container is written as
-  one of bytes: wrong for that property, and the rest of the file reads. **Live check owed:** the 5.9 export reads.
+  one of bytes: wrong for that property, and the rest of the file reads. **Live check done** (build 3848, UE 5.9
+  Shipping fixture): the export reads whole, 13,304 structs, the optional arrays among them.
 - ✅ **Live pass `[LIVEPASS-2026-12-30]`** (build 3847, DumperTest Shipping, UE 5.4, 24,575 objects, unless a line says
   otherwise; the fixture was repackaged that day with the new fields its README lists):
   - `[INT8-PREVIEW]`: `Int8Box` previews as `{Low=-7, High=250, ...}`, an array item of it as `{Low=-128, High=128, ...}`.

@@ -270,6 +270,8 @@
     <sys:String x:Key="str.VS.Col.Address">Address</sys:String>
     <sys:String x:Key="str.VS.Col.Instance">Instance</sys:String>
     <sys:String x:Key="str.VS.ValueHint">value</sys:String>
+    <sys:String x:Key="str.VS.Refine.Finishing">Cancelled here, but the game finishes a Next Scan once it has begun. Reading what is left…</sys:String>
+    <sys:String x:Key="str.VS.Refine.Finished">The cancelled Next Scan was finished by the game: {0} candidates left. New Scan starts over.</sys:String>
     <sys:String x:Key="str.VS.ToHint">to</sys:String>
     <sys:String x:Key="str.VS.Col.Class">Class</sys:String>
     <sys:String x:Key="str.VS.Col.MatchedValues">Matched values</sys:String>

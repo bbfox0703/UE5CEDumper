@@ -1326,6 +1326,7 @@ public partial class LiveFuncsViewModel : ViewModelBase
             }
             if (snapNote.Length > 0) StatusText += " " + snapNote;
             _log.Info($"LivePEProfiler: start (hook_active={start.HookActive}, trace={(trace == null ? "off" : $"{TraceBufferMb} MB, {trace.Ticked.Count} ticked, {trace.TickedNames.Count} by name, {trace.Snapshots?.Funcs.Count ?? 0} chosen, {trace.Snapshots?.Stacks?.Funcs.Count ?? 0} for a stack, exclude_per_frame={trace.ExcludePerFrame}")})");
+            if (_tabLeft && IsRecording) PendingAutoStop = AutoStopOnLeaveAsync();
         }
         catch (Exception ex)
         {
@@ -1740,13 +1741,22 @@ public partial class LiveFuncsViewModel : ViewModelBase
     }
 
     /// <summary>Called when the Live Funcs tab is shown: the trace slider's memory line reads the free memory again.</summary>
-    public void OnEnteringTab() => RefreshAvailableMemory();
+    public void OnEnteringTab()
+    {
+        _tabLeft = false;
+        RefreshAvailableMemory();
+    }
+
+    /// <summary>The tab was left and not come back to. A Start still being answered then has no tab to be stopped from,
+    /// so it is stopped as soon as it answers.</summary>
+    private bool _tabLeft;
 
     /// <summary>Called when the user navigates away from the Live Funcs tab. Flushes
     /// the keyword memory and auto-stops any live recording so a forgotten session
     /// doesn't keep the game thread taking the profile mutex on every PE call.</summary>
     public void OnLeavingTab()
     {
+        _tabLeft = true;
         _filterMemory.Flush();
         if (IsRecording) PendingAutoStop = AutoStopOnLeaveAsync();
     }

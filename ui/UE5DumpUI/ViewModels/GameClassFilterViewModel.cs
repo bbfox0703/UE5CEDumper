@@ -107,6 +107,8 @@ public partial class GameClassFilterViewModel : ViewModelBase
         PackageSuggestions = new List<string>();
         SuggestionsNote = "";
         StatusText = "";
+        ClearError();
+        _connection++;           // a load still running belongs to the game that is gone, its failure too
     }
 
     partial void OnFilterTextChanged(string value)
@@ -117,9 +119,13 @@ public partial class GameClassFilterViewModel : ViewModelBase
     partial void OnSuperFilterChanged(string value) => ApplyFilter();
     partial void OnPackageFilterChanged(string value) => ApplyFilter();
 
+    /// <summary>Moved by a disconnect, so a load can tell that its answer is about a game that is gone.</summary>
+    private int _connection;
+
     [RelayCommand]
     private async Task LoadAsync()
     {
+        int connection = _connection;
         try
         {
             ClearError();
@@ -131,6 +137,7 @@ public partial class GameClassFilterViewModel : ViewModelBase
             bool gameOnlySent = GameClassesOnly;
             var result = await _dump.ListClassesAsync(gameOnly: gameOnlySent,
                                                       limit: ClassListCap);
+            if (connection != _connection) return;
 
             _allResults = result.Classes;
             RebuildSuggestions(result.Truncated, result.Total, result.TotalClasses);
@@ -158,9 +165,10 @@ public partial class GameClassFilterViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            _log.Error("ListClasses failed", ex);
+            if (connection != _connection) return;
             SetError(ex);
             StatusText = "Load failed";
-            _log.Error("ListClasses failed", ex);
         }
         finally
         {

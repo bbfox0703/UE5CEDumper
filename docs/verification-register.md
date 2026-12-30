@@ -1085,7 +1085,7 @@ opened on a running game.
    equals what `read_instance` reports for that field.
 2. ✅ **An array published at ObjObjects** (2026-12-30, build 3847, DumperTest Shipping with `GOBJ_V13` from the hint
    cache: `objects_offset` 0): records made from the reply for `I32` and `FixedArr` showed the field's address and value.
-   *Was:* a title whose scan log latches the Default row, `objects_offset: 0`.
+   *Was:* a title whose scan log latches the Default row, `objects_offset: 0`. UE 5.9 (build 3848, `GOBJ_ES53_1`) gives 0 too.
    Same acceptance. A PBZ or MindsEye array is not installed here; dll_core_test holds those rows.
 
 ### ⬜ Extra Scan replaces a GObjects that reads no objects (build 3775) — `[RESCAN-DECOY-REINIT]`
