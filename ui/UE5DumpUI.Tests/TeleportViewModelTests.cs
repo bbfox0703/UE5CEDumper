@@ -218,14 +218,22 @@ public class TeleportViewModelTests
         { SaveCalls++; return Task.FromResult(NextPose); }
 
         public override Task<TeleportResult> TeleportRecallMarkerAsync(int slot, bool force, CancellationToken ct = default)
-        { RecallCalls++; LastForce = force; return Task.FromResult(NextResult); }
+        { RecallCalls++; LastForce = force; return Moved(); }
+
+        /// <summary>Where the player stands once a move succeeds; null leaves <see cref="NextPose"/> as it is.</summary>
+        public TeleportPose? PoseAfterMove { get; set; }
+        private Task<TeleportResult> Moved()
+        {
+            if (NextResult.Code == TeleportCodes.Ok && PoseAfterMove is { } p) NextPose = p;
+            return Task.FromResult(NextResult);
+        }
 
         public override Task<TeleportResult> TeleportRecallExplicitAsync(double x, double y, double z,
             double? pitch = null, double? yaw = null, double? roll = null, CancellationToken ct = default)
-        { LastExplicit = (x, y, z, pitch); return Task.FromResult(NextResult); }
+        { LastExplicit = (x, y, z, pitch); return Moved(); }
 
         public override Task<TeleportResult> TeleportToCursorAsync(double zOffset, int channel, bool fallbackCenter, CancellationToken ct = default)
-        { CursorCalls++; return Task.FromResult(NextResult); }
+        { CursorCalls++; return Moved(); }
 
         public override Task<List<TeleportMarker>> TeleportGetMarkersAsync(CancellationToken ct = default)
         { GetMarkersCalls++; return Task.FromResult(NextMarkers); }
@@ -234,7 +242,7 @@ public class TeleportViewModelTests
         { ClearCalls++; return Task.FromResult(0); }
 
         public override Task<TeleportResult> TeleportRecallLastAsync(CancellationToken ct = default)
-        { RecallLastCalls++; return Task.FromResult(NextResult); }
+        { RecallLastCalls++; return Moved(); }
 
         public override Task<TeleportPov> TeleportGetPovAsync(CancellationToken ct = default)
         { GetPovCalls++; return Task.FromResult(NextPov); }
@@ -5466,5 +5474,46 @@ public class TeleportViewModelTests
         vm.ApplyCoordImportCommand.Execute(null);
         Assert.Equal(new[] { "Beach", "Castle", "Cave" }, vm.CoordEntries.Select(e => e.Label).OrderBy(s => s, StringComparer.Ordinal));
         Assert.False(vm.HasPendingCoordImport);
+    }
+
+    /// <summary>[TPCOORD-DIST-STALE-2026-12-30] The pose card and the library's distances are where the player now is
+    /// after every kind of teleport, with the pose poll off too.</summary>
+    [Theory]
+    [InlineData("library")]
+    [InlineData("library force")]
+    [InlineData("marker")]
+    [InlineData("marker force")]
+    [InlineData("last")]
+    [InlineData("cursor")]
+    [InlineData("coords")]
+    [InlineData("bugitgo")]
+    public async Task A_teleport_reads_the_new_place(string how)
+    {
+        static TeleportPose At(double x) => new() { Code = TeleportCodes.Ok, X = x, Y = 0, Z = 0, Map = "M", Source = "raw", HasMovement = true };
+        var fake = new FakeDumpService { NextPose = At(0), NextResult = new TeleportResult { Code = TeleportCodes.Ok, Tier = 1 } };
+        var vm = CreateVm(fake, out _);
+        vm.LoadCoordLibraryForGame("Game.exe");
+        vm.SetConnected(true);
+        await vm.SaveCurrentPosToLibraryCommand.ExecuteAsync(null);
+        vm.SelectedCoord = vm.CoordResults.Single();
+        Assert.Equal("0", vm.SelectedCoord.DistanceText);
+
+        fake.PoseAfterMove = At(300);
+        switch (how)
+        {
+            case "library": await vm.TeleportToSelectedCoordCommand.ExecuteAsync(null); break;
+            case "library force": await vm.ForceTeleportToSelectedCoordCommand.ExecuteAsync(null); break;
+            case "marker": await vm.RecallMarkerCommand.ExecuteAsync(0); break;
+            case "marker force": await vm.ForceRecallMarkerCommand.ExecuteAsync(0); break;
+            case "last": await vm.RecallLastCommand.ExecuteAsync(null); break;
+            case "cursor": await vm.TeleportToCursorCommand.ExecuteAsync(null); break;
+            case "bugitgo": vm.BugItGoInput = "300 0 0"; await vm.RunBugItGoCommand.ExecuteAsync(null); break;
+            default: await vm.TeleportToCoordsCommand.ExecuteAsync(null); break;
+        }
+
+        Assert.Equal("300.000", vm.PoseX);
+        Assert.Equal("300", vm.CoordResults.Single().DistanceText);
+        Assert.StartsWith(how.StartsWith("library") ? "Teleported to '" : how is "marker" or "marker force" or "last" ? "Recalled to" : "Teleported to",
+            how.StartsWith("library") ? vm.CoordStatus : vm.StatusText);
     }
 }
