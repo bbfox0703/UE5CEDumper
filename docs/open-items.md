@@ -50,15 +50,12 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `FindGObjectsStaticStruct` | INFO | Of the three scan steps that stop when the DLL shuts down, the search for a static object array has never been seen to log its 'aborted' line. | a game or staged DLL that reaches that fallback | register |
 | `Phase 2 Edel — HALF VERIFIED` | LOW | Detect target has never been seen picking the enemy the player is locked on to and loading its attributes. | a lock-on action game (Jedi Fallen Order) | todo |
 | `was not run; the rig starts` | INFO | Set up the MCP server in Claude Code with ssh as its command and see that it connects and works; only the test rig started ssh so far. | a second PC or a local ssh server | register |
-| `UE4-USTRUCT-GIVEUP` | LOW | Run a DLL staged to skip FindStructByName on a Shipping UE 4.x build and check the struct offsets and walk sizes. | a UE 4.11-4.24 Shipping build + a staged DLL | todo |
 | `Not run live: a proxy-loaded DLL` | LOW | Check that the elevated combinations also refuse remote pipe clients (a proxy-loaded DLL does). | an elevated game or UI | todo |
-| `[AOBMAKER-A1-A9-LIVE]` | LOW | Press the ASM button on a native function in Live Funcs and see Cheat Engine open at that function. | AOBMaker | register |
 | `[LIVEFUNCS-STEP3]` | LOW | Record a frame-time trace while Live Funcs captures call stacks; there must be no once-a-second hitch. | Avowed | register |
 | `Step 6 — DQ III HD-2D (A1 falsification probe)` | INFO | Optional: log which soft-pointer layout DQ III HD-2D reports, since its engine badge and its real layout may disagree. | DQ III HD-2D | register |
 | `Give the 10 UI-side fixes register rows` | LOW | Ten UI fixes of audit 3 (H1 first, a truncated snapshot kept as usable) have unit tests but no register row and no live run. | DumperTest 5.4 | todo |
 | `25 register rows` | LOW | About 25 audit 4 fixes rest on unit tests or code reading alone; write their register rows and run them. | DumperTest 5.4 | todo |
 | `two deliberate hostile cases` | INFO | Round-trip a group named 1-2 and a label starting with = through Excel; only if a real library is ever corrupted. | DumperTest 5.4 | todo |
-| `[TRACE-UI-READ-SPEED]` | LOW | Time the load of a 512 MB call trace in the UI; it took about 38 s before the pipe reader's buffer was enlarged. | DumperTest 5.8 | todo |
 | `LIVEFUNCS-TIMELINE` | LOW | Load a large call trace while little memory is free and check that the UI collects memory more often and does not fail. | DumperTest 5.8 | todo |
 | `[LIVE-3646]` | LOW | Exercise stack-frame naming on a UE 4.15 game (the mailbox invoke passed). | Extinction | todo |
 | `Snapshot capture too slow on huge games` | LOW | Time a snapshot capture on the original 433,000-object case after the parallel capture, larger chunk and noise-skip changes. | FINAL FANTASY VII REBIRTH | todo |
@@ -70,7 +67,6 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `multi-level 🌍 drill` | LOW | Locate in GWorld on a deep Tunes[N] hit must land on the value itself, not on a parent struct. | SEED BATTLE DESTINY REMASTERED | todo |
 | `Star Wars Jedi: Survivor` | LOW | Global pointer discovery was never tried on this UE 4.26 title. | Star Wars Jedi: Survivor | todo |
 | `Tower of Mask remains untested` | LOW | The rewritten path was confirmed on one of its two named hosts; Tower of Mask was never run. | Tower of Mask | todo |
-| `[UE4-USTRUCT-GIVEUP-STATS]` | LOW | Run a DLL staged to skip FindStructByName on a Development UE 4.x build and check that struct walks keep the right offsets. | UE423_Flying Development + a staged DLL | todo |
 | `[CEXPORT-ENUMNAMES-NOTE]` | LOW | The export note that enum dropdowns are missing was never seen on a game, because no host fails to find the enum names. | no host known | todo |
 | `[DEBUGCAM-FORCEON-CDO]` | INFO | The refusal to force the Debug Camera on with no live CheatManager was never seen on a UE4 game. | no host known | todo |
 | `AOB-SKIP-OWN-DLL` | LOW | See the scan skip our own proxy DLL on a game whose pattern scan has to fall back to the other modules. | no host known | todo |
