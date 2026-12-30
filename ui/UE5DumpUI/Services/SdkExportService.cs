@@ -255,17 +255,18 @@ public static class SdkExportService
         var t = names ?? SdkTypeNames.None;
         string S(string n, int size = 0) => t.Reference(n, SdkTypeNames.Kind.Struct, fromPath, size);
         string C(string n) => t.Reference(n, SdkTypeNames.Kind.Class, fromPath);
+        string E(string n) => t.Reference(n, SdkTypeNames.Kind.Enum, fromPath);
         return MapCppDeclCore(
             field.TypeName, S(field.StructType, field.Size), C(field.ObjClassName),
             field.InnerType, S(field.InnerStructType), C(field.InnerObjClass),
             field.KeyType, S(field.KeyStructType), field.ValueType, S(field.ValueStructType),
-            field.ElemType, S(field.ElemStructType), t.Reference(field.EnumName, SdkTypeNames.Kind.Enum, fromPath),
+            field.ElemType, S(field.ElemStructType), E(field.EnumName),
             field.BoolFieldMask, field.Size,
             ClassValuedCpp(field.TypeName, field.ObjClassName, field.MetaClassName, C),
-            ClassValuedCpp(field.InnerType, field.InnerObjClass, field.InnerMetaClass, C),
-            ClassValuedCpp(field.KeyType, field.KeyObjClass, field.KeyMetaClass, C),
-            ClassValuedCpp(field.ValueType, field.ValueObjClass, field.ValueMetaClass, C),
-            ClassValuedCpp(field.ElemType, field.ElemObjClass, field.ElemMetaClass, C),
+            ClassValuedCpp(field.InnerType, field.InnerObjClass, field.InnerMetaClass, C) ?? ContainedEnumCpp(field.InnerType, field.InnerEnumName, field.InnerOf, E),
+            ClassValuedCpp(field.KeyType, field.KeyObjClass, field.KeyMetaClass, C) ?? ContainedEnumCpp(field.KeyType, field.KeyEnumName, field.KeyOf, E),
+            ClassValuedCpp(field.ValueType, field.ValueObjClass, field.ValueMetaClass, C) ?? ContainedEnumCpp(field.ValueType, field.ValueEnumName, field.ValueOf, E),
+            ClassValuedCpp(field.ElemType, field.ElemObjClass, field.ElemMetaClass, C) ?? ContainedEnumCpp(field.ElemType, field.ElemEnumName, field.ElemOf, E),
             C(field.KeyObjClass), C(field.ValueObjClass), C(field.ElemObjClass));
     }
 
@@ -314,6 +315,17 @@ public static class SdkExportService
             _ => null,
         };
     }
+
+    /// <summary>
+    /// [SDK-CONTAINER-ENUM-2026-12-30] The C++ of an enum a container holds, or null for any other type: its name, else an
+    /// integer of its own size, as the scalar path has it. The DLL describes one wider than a byte (<paramref name="of"/>);
+    /// one it says nothing of is a byte.
+    /// </summary>
+    private static string? ContainedEnumCpp(string type, string enumName, FieldInfoModel? of, Func<string, string> resolve) =>
+        type is not ("EnumProperty" or "ByteProperty") ? null
+        : !string.IsNullOrEmpty(enumName) ? resolve(enumName)
+        : type == "EnumProperty" && of is not null ? UnsignedOfSize(of.Size)
+        : null;
 
     /// <summary>An unsigned integer of the given byte size, or null for a size no integer has.</summary>
     private static string? UnsignedOfSize(int size) => size switch
@@ -427,23 +439,25 @@ public static class SdkExportService
         return $"{prefix} {name}*";
     }
 
+    /// <param name="decided">The spelling of a class-valued or enum inner, which takes more than its type to tell.</param>
     private static string MapInnerCppType(string innerType, string structType, string objClass,
-                                          string? classCpp = null)
+                                          string? decided = null)
     {
         if (string.IsNullOrEmpty(innerType)) return "uint8_t";
+        if (decided is not null) return decided;
 
         return innerType switch
         {
             "StructProperty" => !string.IsNullOrEmpty(structType) ? $"struct {structType}" : "uint8_t",
             "ObjectProperty" => FormatPtrType("class", objClass, "UObject"),
-            "ClassProperty" => classCpp ?? "UClass*",
+            "ClassProperty" => "UClass*",
             "WeakObjectProperty" => !string.IsNullOrEmpty(objClass) ? $"TWeakObjectPtr<class {objClass}>" : "TWeakObjectPtr<UObject>",
             "SoftObjectProperty" => !string.IsNullOrEmpty(objClass) ? $"TSoftObjectPtr<class {objClass}>" : "TSoftObjectPtr<UObject>",
             // [P3-SDK-INNERS] The scalar path's spellings, copied: otherwise a container of these is declared uint8_t.
-            "SoftClassProperty" => classCpp ?? "TSoftClassPtr<UObject>",
+            "SoftClassProperty" => "TSoftClassPtr<UObject>",
             "LazyObjectProperty" => !string.IsNullOrEmpty(objClass) ? $"TLazyObjectPtr<class {objClass}>" : "TLazyObjectPtr<UObject>",
             "AssetObjectProperty" => !string.IsNullOrEmpty(objClass) ? $"TAssetPtr<class {objClass}>" : "TAssetPtr<UObject>",   // [UE4-ASSETPTR-EXPORTS]
-            "AssetClassProperty" => classCpp ?? "TAssetSubclassOf<UObject>",
+            "AssetClassProperty" => "TAssetSubclassOf<UObject>",
             "InterfaceProperty" => !string.IsNullOrEmpty(objClass) ? $"TScriptInterface<class {objClass}>" : "TScriptInterface<IInterface>",
             _ => MapScalarInnerType(innerType),
         };
@@ -490,18 +504,43 @@ public static class SdkExportService
     {
         var superName = classInfo.SuperName;
         var fullPath = classInfo.FullPath;
+        var fields = classInfo.Fields.Select(f => new SdkField(
+            f.Name, f.Offset, f.Size * Math.Max(1, f.ArrayDim), f.TypeName, f.BoolFieldMask,
+            MapCppDecl(f, names, fullPath), Count: f.ArrayDim)).ToList();
 
+        bool packed = NeedsPacking(fullPath, fields, classInfo.PropertiesSize);
+        if (packed) sb.AppendLine("#pragma pack(push, 1)");
         EmitStructOpening(sb, !string.IsNullOrEmpty(fullPath) ? fullPath : classInfo.Name,
             names.NameAt(index),
             string.IsNullOrEmpty(superName) ? "" : names.Super(index, classInfo.SuperAddress, superName));
 
         // The RAW super name still decides whether there is a super at all (PropertyOwnership).
-        EmitStructBody(
-            sb,
-            classInfo.Fields.Select(f => new SdkField(
-                f.Name, f.Offset, f.Size * Math.Max(1, f.ArrayDim), f.TypeName, f.BoolFieldMask,
-                MapCppDecl(f, names, fullPath), Count: f.ArrayDim)).ToList(),
-            superName, classInfo.SuperPropertiesSize, classInfo.PropertiesSize, classInfo.OwnPropertiesStart);
+        EmitStructBody(sb, fields, superName, classInfo.SuperPropertiesSize, classInfo.PropertiesSize,
+                       classInfo.OwnPropertiesStart);
+        if (packed) sb.AppendLine("#pragma pack(pop)");
+    }
+
+    /// <summary>
+    /// [SDK-BP-UNALIGNED-TAIL-2026-12-30] Whether a compiler would round the struct up past its reflected size. The engine lays a
+    /// Blueprint class out itself: it ends where its last variable does, and a child's first variable follows at once,
+    /// which a rounded base pushes off its offset. Packed, it ends where it says; every gap is a member of its own, so no
+    /// other offset moves. A native type's size is a compiler's own already.
+    /// <para>The alignment is an upper bound, since a struct member's is not on the wire; packing one that did not need it
+    /// changes no offset. <paramref name="fields"/> is the whole chain, base classes included.</para>
+    /// </summary>
+    private static bool NeedsPacking(string fullPath, List<SdkField> fields, int propsSize)
+    {
+        if (fullPath.TrimStart('/').StartsWith("Script/", StringComparison.Ordinal)) return false;
+        int align = 1;
+        foreach (var f in fields)
+        {
+            int one = f.Size / Math.Max(1, f.Count);
+            int a = f.TypeName is "OptionalProperty" ? 1     // raw bytes
+                  : f.TypeName is "NameProperty" or "WeakObjectProperty" ? 4
+                  : one > 0 ? Math.Min(8, one & -one) : 1;
+            align = Math.Max(align, a);
+        }
+        return propsSize % align != 0;
     }
 
     /// <summary>
@@ -673,7 +712,10 @@ public static class SdkExportService
               .Append(BuildFieldComment(field.Offset, field.Size, field.TypeName, field.BoolMask, field.UeName))
               .AppendLine();
         }
-        // Trailing unused bits need no filler: the next member starts on a fresh byte anyway.
+        // [SDK-FLAG-BYTES-RUN-TOGETHER-2026-12-30] The byte is closed: the next one's flags would otherwise start in its unused bits.
+        if (pendingFiller > 0)
+            sb.Append("    uint8_t : ").Append(pendingFiller).Append(';')
+              .Append(" // unused bit").Append(pendingFiller > 1 ? "s" : "").AppendLine();
     }
 
     private static void EmitClassHeaderFromLive(
@@ -683,20 +725,22 @@ public static class SdkExportService
     {
         // One struct, no pool: its own name is the only one references can resolve to.
         var names = SdkTypeNames.Single(className, fullPath, superName);
+        // [P3-SDK-GUESSED] Live Walker's "Guess?" rows are excluded from every export, and
+        // their "?0x..." names do not compile. Their bytes stay covered, as padding.
+        // [LW-SUBSYSTEM-COLLECTION] A synthetic row is no declared member either, and its name does not compile.
+        var declared = fields.Where(f => !f.IsGuessed && !f.IsSynthetic).Select(f => new SdkField(
+            f.Name, f.Offset, f.Size * Math.Max(1, f.FixedCount), f.TypeName,
+            (f.FixedElements?.FirstOrDefault() ?? f).BoolFieldMask,
+            MapCppDecl(f, names, fullPath), Count: f.FixedCount)).ToList();
+
+        // Rows with no path are a view that is no class on screen: nothing says the engine laid it out.
+        bool packed = fullPath is not null && NeedsPacking(fullPath, declared, propsSize);
+        if (packed) sb.AppendLine("#pragma pack(push, 1)");
         EmitStructOpening(sb, !string.IsNullOrEmpty(fullPath) ? fullPath : className,
             names.NameAt(0),
             string.IsNullOrEmpty(superName) ? "" : names.Super(0, null, superName));
-
-        EmitStructBody(
-            sb,
-            // [P3-SDK-GUESSED] Live Walker's "Guess?" rows are excluded from every export, and
-            // their "?0x..." names do not compile. Their bytes stay covered, as padding.
-            // [LW-SUBSYSTEM-COLLECTION] A synthetic row is no declared member either, and its name does not compile.
-            fields.Where(f => !f.IsGuessed && !f.IsSynthetic).Select(f => new SdkField(
-                f.Name, f.Offset, f.Size * Math.Max(1, f.FixedCount), f.TypeName,
-                (f.FixedElements?.FirstOrDefault() ?? f).BoolFieldMask,
-                MapCppDecl(f, names, fullPath), Count: f.FixedCount)).ToList(),
-            superName, superPropsSize, propsSize, ownPropsStart);
+        EmitStructBody(sb, declared, superName, superPropsSize, propsSize, ownPropsStart);
+        if (packed) sb.AppendLine("#pragma pack(pop)");
     }
 
     private static void EmitPadding(StringBuilder sb, int offset, int size)

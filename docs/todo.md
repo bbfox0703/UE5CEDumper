@@ -4162,6 +4162,10 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   - `[DETECT-OLD-ROWS-BACK-2026-12-30]`: typing in Detect Stats' filter brought back the rows of the run before.
   - `[VS-DISCONNECT-STALE-ERROR-2026-12-30]`: Value Search and Game Classes showed the last game's error to the next one.
   - `[CLASSSTRUCT-SPARSE-SIGNATURE-2026-12-30]`: a sparse delegate's signature showed the fields of its class, not its parameters.
+  - `[SDK-FLAG-BYTES-RUN-TOGETHER-2026-12-30]`, `[SDK-BP-UNALIGNED-TAIL-2026-12-30]`, `[SDK-CONTAINER-ENUM-2026-12-30]`: the SDK header put
+    the flags of a second byte in the first one's unused bits, a Blueprint child's first variable past its parent's rounded size, and
+    a 4-byte enum in an array as bytes. `compile_sdk_header.py` holds the first two to `static_assert`s; the 2026-09-05 audit's
+    "skip packing" was measured on native classes.
 - ✅ **A .usmap could not be read when a class had an optional list `[USMAP-NESTED-CONTAINER-2026-12-30]`** (2026-12-30, found
   by the live pass on DumperTest59, red then green, C++ and C#). `TOptional<TArray<X>>`, and an optional map, set or
   optional, was written as "optional, list" with nothing said of what the list holds, so a reader took the next record's

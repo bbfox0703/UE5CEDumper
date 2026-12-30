@@ -420,6 +420,17 @@ still gets its padding.
 that is the Itanium rule, and the same translation units compiled for Linux do show reuse — so
 EBO is the only shape that intrudes on a derived member's offset.*
 
+### A Blueprint class with an unaligned end is packed `[SDK-BP-UNALIGNED-TAIL-2026-12-30]`
+
+The measurement above is about native classes, which a compiler laid out. The engine lays a Blueprint class out itself:
+its `PropertiesSize` is where the last variable ends (0x291, say), and a child's first variable follows at once. A compiler
+rounds such a base up to 0x298 and pushes the child's variable off its offset. So a non-native type whose size is not a
+multiple of its members' alignment is written inside `#pragma pack(push, 1)` / `#pragma pack(pop)`; every gap is already a
+padding member, so no other offset moves. `tools/verify/compile_sdk_header.py` holds the shape to `static_assert`s.
+
+Each byte of `: 1` flags is closed with an unnamed filler `[SDK-FLAG-BYTES-RUN-TOGETHER-2026-12-30]`, or the flags of a byte
+that follows at once would start in its unused top bits.
+
 ### Member names are made valid C++ `[SDK-MEMBER-NAMES]`
 
 A UE property name is not a C++ identifier, and `cl.exe` rejected the header when one was emitted
@@ -591,7 +602,7 @@ layout those parsers need to read a game's assets, saves and network traffic.
 | ArrayProperty | `TArray<{InnerType}>` |
 | MapProperty | `TMap<{KeyType}, {ValueType}>` |
 | SetProperty | `TSet<{ElemType}>` |
-| EnumProperty | `{EnumName}` or `uint8_t` |
+| EnumProperty (also inside a container) | `{EnumName}`, or an unsigned integer of its size |
 
 ---
 
