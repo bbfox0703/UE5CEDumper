@@ -233,7 +233,8 @@ public static class CoordLibraryScriptGenerator
             Line(sb, $"local MB_UFUNC, MB_INST, MB_PARAMS = {CeMailboxLayout.OffUfuncAddr}, " +
                      $"{CeMailboxLayout.OffInstanceAddr}, {CeMailboxLayout.OffParamsData}");
         }
-        Line(sb, "local DISPLAY_CAP = 2000   -- rows rendered at once; filter to narrow");
+        // CE's list view takes about a millisecond a row to fill. [COORDPICKER-FILTER-SLOW-2026-12-30]
+        Line(sb, "local DISPLAY_CAP = 500   -- rows rendered at once; filter to narrow");
         Line(sb);
         // [COORDLIB-SECOND-RECORD-2026-12-29] This record's own window closes with its untick, so one that is open is another
         // record's, or an earlier table's: its list is not this one's.
@@ -622,7 +623,12 @@ public static class CoordLibraryScriptGenerator
         Line(sb, "    if not ok then error(err_) end");
         Line(sb, "  end");
         Line(sb);
-        Line(sb, "  edtFilter.OnChange = rebuild");
+        // One fill for the word, not one for each key: the window does nothing else while the list fills. [COORDPICKER-FILTER-SLOW-2026-12-30]
+        Line(sb, "  -- The list is filled once the typing stops. The window owns the timer, so closing it ends the wait.");
+        Line(sb, $"  local tmrFilter = createTimer({formVar}, false)");
+        Line(sb, "  tmrFilter.Interval = 250");
+        Line(sb, "  tmrFilter.OnTimer = function(t) t.Enabled = false; rebuild() end");
+        Line(sb, "  edtFilter.OnChange = function() tmrFilter.Enabled = false; tmrFilter.Enabled = true end");
         if (dll) Line(sb, "  rgMap.OnClick = rebuild");
         if (groupCount > 0) Line(sb, "  rgGroup.OnClick = rebuild");
         Line(sb, "  btnGo.OnClick = function() go(false) end");

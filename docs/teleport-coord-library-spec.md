@@ -505,9 +505,11 @@ ComboBox, no CheckBox.**
   `pnlTop` → `pnlStatus` → `pnlBottom` → `lv`.
 * Re-open guard: `if frm ~= nil and not frm.Destroyed then frm.show(); frm.BringToFront(); return end`.
 * A status label doubles as the live match counter.
-* Display cap **2 000 rows** with *"Matched N (showing first 2000) — type more to
-  narrow"* (`:9552`). Note this is the reference's **hardcoded guess**; no
-  measurement of where a CE ListView stutters exists.
+* Display cap **500 rows** with *"Matched N (showing first 500) — type more to
+  narrow"* (`:9552`). The reference's 2 000 was a guess. Measured in CE 7.7 on
+  2026-12-30: filling costs about 1 ms a row and clearing about 0.3 ms, so 2 000
+  rows held the window for about 3 s. The filter box fills the list once, 250 ms
+  after the last key.
 
 ### Two facets, two RadioGroups
 
