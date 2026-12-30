@@ -73,7 +73,7 @@ def find_cl():
                 [str(vswhere), "-latest", "-products", "*", "-prerelease",
                  "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
                  "-property", "installationPath"],
-                capture_output=True, text=True, timeout=60)
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         except (OSError, subprocess.SubprocessError) as e:
             return None, "vswhere failed: %s" % e
         install = out.stdout.strip().splitlines()
@@ -140,7 +140,7 @@ def main():
     cmd = [str(cl), "/nologo", "/Zs", "/TP", "/permissive-", "/W3", "/EHsc", "/utf-8", str(src)]
     print("command  : %s" % " ".join(cmd[1:]))
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=300)
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=300)
     except (OSError, subprocess.SubprocessError) as e:
         return fail("could not run cl.exe: %s" % e)
 
