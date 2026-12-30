@@ -775,6 +775,35 @@ static int ScoreGObjectsStaticBase(uintptr_t base, int* outStride, int* outObjOf
     return bestClean;
 }
 
+// What ScoreGObjectsStaticBase said of the best base so far.
+struct StaticBasePick {
+    uintptr_t base = 0;
+    int  score = 0, stride = 0, objOff = 0;
+    bool ue58 = false, licensee = false;
+};
+
+// Scores a window around each referenced slot and keeps the best base. False when a cancel cut it short: what was found
+// until then is no answer.
+static bool PickStaticBase(const std::vector<uintptr_t>& targets, StaticBasePick& best) {
+    // A code ref may point at any member of the struct, so step back up to ObjAvailableList (+0x58) to find the base.
+    for (uintptr_t tgt : targets) {
+        if (Tot::Requested()) return false;
+        for (int off = -0x58; off <= 0x10; off += 8) {
+            StaticBasePick p;
+            p.base = tgt + off;
+            p.score = ScoreGObjectsStaticBase(p.base, &p.stride, &p.objOff, &p.ue58, &p.licensee);
+            // [VND10-A1] A stock geometry also takes a tie from a licensee one, so where both read the same objects
+            // the stock reading stands.
+            if (p.score > best.score || (p.score > 0 && p.score == best.score && best.licensee && !p.licensee)) best = p;
+        }
+        // [VND583-10] Unambiguous: a dense run of clean core objects -- but decided only once this
+        // target's WHOLE window is scored. Deciding inside it would let a base 0x10 too low, just at
+        // the bar, return before the true one was ever read.
+        if (best.score >= 32) break;
+    }
+    return true;
+}
+
 uintptr_t FindGObjectsStaticStruct(int* outItemStride, bool* outCancelled, int* outItemObjOffset, bool* outUE58Array,
                                    bool* outLicenseeArray) {
     if (outItemStride) *outItemStride = 0;
@@ -835,50 +864,24 @@ uintptr_t FindGObjectsStaticStruct(int* outItemStride, bool* outCancelled, int* 
     targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
     Sein::Info("SCAN:GObj", "FindGObjectsStaticStruct: probing %zu unique .data refs", targets.size());
 
-    // Probe a small window around each referenced slot — a code ref may point at any
-    // member of the struct, so step back up to ObjAvailableList (+0x58) to find the base.
-    uintptr_t bestBase = 0;
-    int bestScore = 0, bestStride = 0, bestObjOff = 0;
-    bool bestUE58 = false, bestLicensee = false;
-    auto publish = [&]() {
-        if (outItemStride) *outItemStride = bestStride;
-        if (outItemObjOffset) *outItemObjOffset = bestObjOff;
-        if (outUE58Array) *outUE58Array = bestUE58;
-        if (outLicenseeArray) *outLicenseeArray = bestLicensee;
-        Sein::Info("SCAN:GObj", "FindGObjectsStaticStruct: static GObjects at 0x%llX (clean=%d, stride=%d, "
-                   "item object @+0x%02X, %s array)", static_cast<unsigned long long>(bestBase), bestScore,
-                   bestStride, bestObjOff, bestLicensee ? "licensee" : bestUE58 ? "UE5.8" : "UE5.0-5.7");
-    };
-    for (uintptr_t tgt : targets) {
-        for (int off = -0x58; off <= 0x10; off += 8) {
-            int stride = 0, objOff = 0;
-            bool ue58 = false, licensee = false;
-            int score = ScoreGObjectsStaticBase(tgt + off, &stride, &objOff, &ue58, &licensee);
-            // [VND10-A1] A stock geometry also takes a tie from a licensee one, so where both read the same objects
-            // the stock reading stands.
-            if (score > bestScore || (score > 0 && score == bestScore && bestLicensee && !licensee)) {
-                bestScore = score;
-                bestBase = tgt + off;
-                bestStride = stride;
-                bestObjOff = objOff;
-                bestUE58 = ue58;
-                bestLicensee = licensee;
-            }
-        }
-        // [VND583-10] Unambiguous: a dense run of clean core objects -- but decided only once this
-        // target's WHOLE window is scored. Deciding inside it would let a base 0x10 too low, just at
-        // the bar, return before the true one was ever read.
-        if (bestScore >= 32) {
-            publish();
-            return bestBase;
-        }
+    StaticBasePick best;
+    if (!PickStaticBase(targets, best)) {
+        Sein::Warn("SCAN:GObj", "FindGObjectsStaticStruct: aborted (client gone / shutdown)");
+        if (outCancelled) *outCancelled = true;   // [P1-GENAU-ABORT] recorded AT THE BAIL
+        return 0;
     }
-    if (bestBase) {
-        publish();
+    if (best.base) {
+        if (outItemStride) *outItemStride = best.stride;
+        if (outItemObjOffset) *outItemObjOffset = best.objOff;
+        if (outUE58Array) *outUE58Array = best.ue58;
+        if (outLicenseeArray) *outLicenseeArray = best.licensee;
+        Sein::Info("SCAN:GObj", "FindGObjectsStaticStruct: static GObjects at 0x%llX (clean=%d, stride=%d, "
+                   "item object @+0x%02X, %s array)", static_cast<unsigned long long>(best.base), best.score,
+                   best.stride, best.objOff, best.licensee ? "licensee" : best.ue58 ? "UE5.8" : "UE5.0-5.7");
     } else {
         Sein::Warn("SCAN:GObj", "FindGObjectsStaticStruct: no static FUObjectArray found");
     }
-    return bestBase;
+    return best.base;
 }
 
 // ============================================================

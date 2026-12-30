@@ -9044,6 +9044,21 @@ int main(int argc, char** argv) {
                   score >= 32 && stride == k.stride && objOff == k.objOff && ue58 == k.ue58, got.c_str());
         }
 
+        // [STATIC-PROBE-NO-CANCEL-2026-12-30] The probe runs far longer than the walk before it, so a shutdown must stop it.
+        {
+            Built b;
+            const uintptr_t base = build(b, false, 0x18, 0x00);
+            const std::vector<uintptr_t> refs = { base + 0x10 };
+            Genau::StaticBasePick pick, cut;
+            const bool whole = Genau::PickStaticBase(refs, pick);
+            check("STATICGOBJ: a slot inside the array leads to its base", whole && pick.base == base && pick.stride == 0x18
+                  && pick.score >= 32 && !pick.ue58 && !pick.licensee, std::to_string(pick.score).c_str());
+            Tot::g_perCommand.store(true);
+            const bool cutWhole = Genau::PickStaticBase(refs, cut);
+            ResetCancel();
+            check("STATICGOBJ: a cancel stops the probe, and it says so", !cutWhole && !cut.base);
+        }
+
         // ⭐ The DumperTest58 (5.8 Shipping) decoy: probed 0x10 BELOW a real 5.8 array, the 5.0-5.7
         // geometry finds the real Objects pointer at +0x10, and reads the 5.8 array's MaxChunks (33) at
         // +0x24 as NumElements. 33 clean names would clear the early-exit bar of 32, so the true base,
