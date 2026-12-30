@@ -29,6 +29,35 @@ builds ≤696 in
 
 -----
 
+## 2026-12-30 (build 3846) — A party swap no longer multiplies your speed twice, and a snapshot stays with its own game
+
+- **Movement and time holds survive switching characters and back** `[HOLD-RETURNING-PAWN-2026-12-30]`. Coming back to a character took
+  the held speed for its normal one, so x2 became x4 and Reset did not bring the normal speed
+  back. A speed that the game itself gave the character meanwhile is kept as the new normal one.
+- **A snapshot that ends after another game connected is saved in its own game's database** `[SNAPCAP-OTHER-GAMES-DB-2026-12-30]`. It could
+  be finished, or thrown away, in the other game's. One whose game changes before it is read through stops.
+- **Teleport to cursor no longer tips the character over** when the camera looks down `[TELEPORT-ROT-TILTS-2026-12-30]`, and the camera
+  card shows a mounted character's real position `[POV-ATTACHED-RELATIVE-2026-12-30]`.
+- **See-through leaves alone what the game itself hides** `[SEETHRU-GAME-HIDDEN-2026-12-30]`. Such a wall used up the depth and was shown
+  again when you looked away.
+- **Current target says that it is unsure when it is**, with a result limit of 1 too `[EDEL-CUT-BEFORE-MARGIN-2026-12-30]`. A value scan
+  over every number type no longer finds 0 for 1e-50, or infinity for 1e39 `[FLOAT-RANGE-EXACT-2026-12-30]`.
+- **Coordinate library**: a script with Windows line ends imports `[COORDLUA-CRLF-2026-12-30]`; a CSV saved by Excel keeps its names
+  `[COORDCSV-ANSI-2026-12-30]`; a blank coordinate is an error and not 0 `[COORDCSV-BLANK-XYZ-2026-12-30]`; the preview follows the Replace
+  box and your edits `[COORDIMPORT-STALE-2026-12-30]`; a library that could not be opened is copied aside before a save replaces it
+  `[COORDSTORE-LOCKED-2026-12-30]`.
+- **Call Trace and Live Funcs**: a trace built across a disconnect is marked as an earlier one and no longer frees the next game's recording, the filter box follows the list, a failed
+  export leaves no half file, and Start waits for the stop before it `[TRACE-DISCONNECT-DURING-BUILD-2026-12-30]`
+  `[TRACE-ONLY-PARAMS-BOX-2026-12-30]` `[TRACE-EXPORT-HALF-2026-12-30]` `[TRACE-OFFER-FREED-2026-12-30]`.
+- **Snapshot, SPC and Class Pivot rows belong to the run that made them**: the buttons on a row go by its own launch
+  `[SNAPROW-GATE-PICKS-2026-12-30]`, a filter brings no earlier rows back `[SPC-OLD-ROWS-BACK-2026-12-30]`
+  `[PIVOT-OLD-ROWS-BACK-2026-12-30]`, and Use says so when its snapshot is gone `[PIVOT-USE-STALE-SNAPSHOT-2026-12-30]`. A live match that
+  fails in the Dump Explorer leaves the file's rows up and says why `[DUMPEXP-MATCH-FAILED-EMPTY-2026-12-30]`.
+- Negative numbers show as negative in invoke results and structure exports `[INVOKE-RESULT-SIGN-2026-12-30]`
+  `[CSX-INT32-SIGN-2026-12-30]`, and a new game starts without the last one's Self-Test `[SELFTEST-OLD-GAME-2026-12-30]`.
+- Checked: every fix has tests that failed before it. A second reading of the changes found some gaps in them, fixed in this build too. 9,325 and 95 C# tests pass, and every C++ and Lua self-test passes. Nothing was tried
+  on a running game or in Cheat Engine. `dist\UE5DumpUI.exe` is 68,143,104 bytes, AOT-trimmed.
+
 ## 2026-12-29 (build 3843) — Cheat Engine records survive a game restart and a second copy, and a hold in a menu reads as on
 
 - **The standalone trainer's Setup ends what an earlier one started** `[TRAINER-SETUP-AGAIN-2026-12-29]`. After a game restart or a
