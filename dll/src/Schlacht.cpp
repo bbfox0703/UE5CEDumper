@@ -19,6 +19,7 @@
 #include "Tot.h"     // Tot::MarkBackgroundWorker — see-through worker ignores per-command cancel
 #include "Routine.h"   // Routine::RunTickGuarded — a throw out of a thread proc is std::terminate
 #include "Ubel.h"
+#include "Solitar.h"    // GetActorBool: an actor's own bHidden
 #include "Stark.h"      // IsGameThreadResponsive — gate the game-thread invokes
 
 #include <algorithm>
@@ -414,10 +415,14 @@ std::atomic<int> s_enableGen{0};
 // one surface at a time — no LineTraceMulti / TArray<FHitResult> (which would leak
 // the engine-allocated OutHits every tick). Pawns/Characters (and the pawn itself)
 // are skipped: kept visible, passed through, and do NOT consume the pierce depth.
+// So is an actor the GAME hides: hidden actors keep their collision, and un-hiding it
+// later would show what the game meant to stay hidden. `ours` are the ones we hid.
+// [SEETHRU-GAME-HIDDEN-2026-12-30]
 // `dispatchFailed`: a trace did not run (timed out, cut by a shutdown, no hook). That says nothing about what occludes,
 // so it must not read as a miss. [SHUTDOWN-SEETHRU-WAIT]
 void CollectOccluders(uintptr_t pawn, const double start0[3], const double fwd[3],
                       const double end[3], int32_t pierceN,
+                      const std::unordered_set<uintptr_t>& ours,
                       std::unordered_set<uintptr_t>& out, bool& dispatchFailed) {
     out.clear();
     dispatchFailed = false;
@@ -486,8 +491,9 @@ void CollectOccluders(uintptr_t pawn, const double start0[3], const double fwd[3
                     LOG_INFO("  FHitResult.%s : %s  @+%d sz=%d", sf.name.c_str(), sf.typeName.c_str(), sf.offset, sf.size);
             }
         } else if (actor != pawn &&
-                   !Aura::ClassDerivesFromAny(Ubel::GetClass(actor), {"Pawn", "Character"})) {
-            out.insert(actor);   // occluder → hide (Pawns / self skipped + pierced through)
+                   !Aura::ClassDerivesFromAny(Ubel::GetClass(actor), {"Pawn", "Character"}) &&
+                   (ours.count(actor) || Solitar::GetActorBool(actor, Ubel::GetClass(actor), "bHidden") != 1)) {
+            out.insert(actor);   // occluder → hide (the rest skipped + pierced through)
         }
         if (!haveImpact) break;   // can't advance the ray → stop here
         for (int i = 0; i < 3; ++i) curStart[i] = impact[i] + fwd[i] * Grimoire::SCHLACHT_TRACE_STEP;
@@ -555,11 +561,12 @@ void Tick() {
     double end[3] = { camLoc[0] + fwd[0] * D, camLoc[1] + fwd[1] * D, camLoc[2] + fwd[2] * D };
 
     int32_t pierceN;
-    { std::lock_guard<std::mutex> lk(s_mutex); pierceN = s_state.pierceCount; }
+    std::unordered_set<uintptr_t> ours;
+    { std::lock_guard<std::mutex> lk(s_mutex); pierceN = s_state.pierceCount; ours = s_state.hiddenActors; }
 
     std::unordered_set<uintptr_t> desired;
     bool dispatchFailed = false;
-    CollectOccluders(pawn, camLoc, fwd, end, pierceN, desired, dispatchFailed);
+    CollectOccluders(pawn, camLoc, fwd, end, pierceN, ours, desired, dispatchFailed);
     // A trace that did not run, or a stop under way: leave the record as it is. The diff would un-hide and drop every
     // recorded actor, and the disabler decides what happens to them. [SHUTDOWN-SEETHRU-WAIT]
     if (!ShouldApplyOccluderDiff(dispatchFailed, s_workerStop.load())) { SetCode(STR_OK, false); return; }

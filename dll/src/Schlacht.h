@@ -6,7 +6,8 @@
 // Each worker tick traces a ray from the CAMERA along its view direction
 // (UKismetSystemLibrary::LineTraceSingle, game thread via Stark), takes the
 // NEAREST blocking hit, and — only if that actor is NOT a Pawn/Character (so
-// enemies / NPCs / the player itself are never touched) — hides it via
+// enemies / NPCs / the player itself are never touched) and the game does not
+// hide it already — hides it via
 // AActor::SetActorHiddenInGame(true). The previously-hidden actor is restored
 // as the camera moves; everything is un-hidden on disable, or when the last
 // client that turned it on disconnects.
