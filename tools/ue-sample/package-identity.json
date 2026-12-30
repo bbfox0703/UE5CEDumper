@@ -1,15 +1,15 @@
 {
   "engine": "UE 5.4",
-  "source_commit": "717232ce",
-  "source_sha256": "98c77ada77dce6522eaae873c50c4284be66d3bb65646018a07e220f7b6aaa8d",
-  "captured_utc": "2026-12-12T08:08:52+00:00",
+  "source_commit": "5ecbb2c6",
+  "source_sha256": "51ab4fc5b0e0f44f51cb4fe86f0b11f195a931a0bfdbe37a4bac4fb431b07048",
+  "captured_utc": "2026-12-30T09:30:46+00:00",
   "build_command": "\"<DRIVE>\\Program Files\\Epic Games\\UE_5.4\\Engine\\Build\\BatchFiles\\Build.bat\" DumperTestEditor Win64 Development -Project=\"<project>\\DumperTest.uproject\" -WaitMutex",
   "packaged_root": "<CORPUS>\\DumperTest",
   "configs": {
     "Development": {
       "file": "DumperTest.exe",
-      "size": 279327744,
-      "sha256": "790a3c50eefdd6af851580df2e8b6c515427013d4193ae823e3b092576e2881c",
+      "size": 279358464,
+      "sha256": "7db3d30783517d2175c21191adc62371ebfa3bbb7b54a6bf814e5b67dc1ddf09",
       "reflected_present": {
         "DumperTestActor": 7,
         "DumperTestSubsystem": 2,
@@ -25,12 +25,12 @@
         "RawFloat": 0,
         "RawDouble": 0
       },
-      "exe_mtime": "2026-10-27T03:55:42+00:00"
+      "exe_mtime": "2026-12-30T09:28:50+00:00"
     },
     "Shipping": {
       "file": "DumperTest-Win64-Shipping.exe",
-      "size": 132393984,
-      "sha256": "78d584c60898d9d55dfbee92f46dc391e431f7911874970b6fa0e3c38933ad62",
+      "size": 132400640,
+      "sha256": "c20d05d23b29d96b921a2d02e463b94d2037f755c300f1031e4c3b3e1934f5dc",
       "reflected_present": {
         "DumperTestActor": 4,
         "DumperTestSubsystem": 1,
@@ -46,12 +46,12 @@
         "RawFloat": 0,
         "RawDouble": 0
       },
-      "exe_mtime": "2026-12-12T08:07:41+00:00"
+      "exe_mtime": "2026-12-30T09:23:12+00:00"
     },
     "DebugGame": {
       "file": "DumperTest-Win64-DebugGame.exe",
-      "size": 279522304,
-      "sha256": "b3a52a5831ad27b9a0e2d2e5c4ccfaf2ef6302db50cb2d4ba1737eb1a35ac7cd",
+      "size": 279568384,
+      "sha256": "69607b46b91ca8a17ecd4842b94a251aab18c7d71e6f0b8f0d5398156f0fc548",
       "reflected_present": {
         "DumperTestActor": 11,
         "DumperTestSubsystem": 3,
@@ -67,12 +67,12 @@
         "RawFloat": 0,
         "RawDouble": 0
       },
-      "exe_mtime": "2026-10-27T04:00:35+00:00"
+      "exe_mtime": "2026-12-30T09:30:07+00:00"
     }
   },
   "problems": [],
   "built_from": {
     "path": "<PROJECT>\\Source\\DumperTest",
-    "source_sha256": "98c77ada77dce6522eaae873c50c4284be66d3bb65646018a07e220f7b6aaa8d"
+    "source_sha256": "51ab4fc5b0e0f44f51cb4fe86f0b11f195a931a0bfdbe37a4bac4fb431b07048"
   }
 }

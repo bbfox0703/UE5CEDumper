@@ -626,10 +626,26 @@ repackaged; their PE hashes changed. The rig is `tools/verify/vnd584_invoke_obje
 | function | parameter | check |
 |---|---|---|
 | `Vnd584_EchoWeak(TWeakObjectPtr<AActor> Target)` → `AActor*` | `Target` = a picked actor | **VND584-01**: returns that actor. A pre-fix DLL wrote the address into the weak pair, so it returned null while ProcessEvent said OK |
-| `Vnd584_EchoSoftSpec(const FDumperTestSoftSpec& Spec)` → `UObject*` | `Spec` → `Count` (`int32`) = 3, `Icon` (`TSoftObjectPtr<UObject>`) = a picked actor |
+| `Vnd584_EchoSoftSpec(const FDumperTestSoftSpec& Spec)` → `UObject*` | `Spec` → `Count` (`int32`) = 3, `Icon` (`TSoftObjectPtr<UObject>`) = a picked actor | **VND584-01**: returns that actor -- a soft MEMBER of a struct parameter is converted too |
 | `Vnd584_EchoWeakRef(const TWeakObjectPtr<AActor>& Target)` → `AActor*` | `Target` = a picked actor | **VND584-01**: returns that actor. A const reference is CPF_OutParm, so its thunk reads the caller's block -- the shape that shows on 5.4 (before UE 5.8 the by-value form above loses the pointer in the engine itself) |
 | `Vnd584_CallIface(const TScriptInterface<IDumperTestIface>& Target)` → `int32` | `Target` = `Vnd584_IfaceActor` (an `ADumperTestIfaceActor`, spawned in BeginPlay, implementing the native `IDumperTestIface` in C++) | **VND584-04**: returns 584 -- the interface half is the object + its PointerOffset. A pre-fix DLL sent the object half only, so `Target` read as null and it returned -1 |
-| `IDumperTestIface::Vnd584_IfaceMagic()` → `int32`, invoked by NAME on `Vnd584_IfaceActor` | -- | **VND584-04**: found through the class's implemented interfaces (it lives only on `UDumperTestIface`) and returns 584; a pre-fix DLL answered "Function not found" | **VND584-01**: returns that actor -- a soft MEMBER of a struct parameter is converted too |
+| `IDumperTestIface::Vnd584_IfaceMagic()` → `int32`, invoked by NAME on `Vnd584_IfaceActor` | -- | **VND584-04**: found through the class's implemented interfaces (it lives only on `UDumperTestIface`) and returns 584; a pre-fix DLL answered "Function not found" |
+
+### Blueprint-made fields, a composite table and a signed byte in a struct (2026-12-30)
+
+Appended to `ADumperTestActor`; all three configs repackaged. The Blueprint half is assets, written by
+`make_blueprint_fields.py` (run it once the editor target is compiled, then repackage): UHT takes ASCII names only, and
+the bool a Blueprint class declares is a whole byte.
+
+| field | value | check |
+|---|---|---|
+| `Int8Box` · `Arr_Int8Box` (`FDumperTestInt8Box`: `Low`, `High`, `After`) | `-7` `250` `4177`; `[0]` the same, `[1]` `-128` `128` `4177` | `INT8-PREVIEW`: the one-line preview shows `Low` negative and `High` not |
+| `Table_Composite` | a `UCompositeDataTable` whose parent is `Table_Small`: the same 8 rows | A UDataTable subclass is walked as a table |
+| `BpFieldActors` | one `BP_FieldsA_C`, one `BP_FieldsB_C` | Two sibling classes under AActor with a variable of one name |
+| `Shared` on each | `11.0` on A, `22.0` on B | A field search or a Force for one class leaves the other alone |
+| `bBpFlag` on each | true | `[SOLIDE-NATIVE-BOOL]`: a whole-byte bool of a Blueprint; reads 01 or 00, never FF |
+| `生命值` on each; `能力` (struct `屬性`) on A | `4177` / `4178` | `[UBEL-ASCII-FIRSTCHAR]`: property and struct names that start with a Chinese character are listed |
+| `bInvincible` on `BP_ThirdPersonCharacter` | false | `[SOLIDE-NATIVE-BOOL]`: God Mode takes it for a protection flag |
 
 ### DumperTest58 (2026-09-16) — the 5.5+ half of the optional family, and ONLY that
 
@@ -657,6 +673,10 @@ name, and two `DumperTestActor`s on two engines is how a run reports the wrong f
 | `Opt_Struct_Set` · `Opt_Struct_Unset` | `Tag` `58001` with the actor in `Obj` and in `Objs`, and never assigned | `[A2-TOPTIONAL-STRUCT-DESCENT]` — a reset struct optional must report neither the pointer nor the array |
 | `Opt_Two_Both` · `Opt_Two_InnerReset` · `Opt_Two_OuterReset` · `Opt_Two_Unset` (`TOptional<FDumperTest58OptOuter>`: `In`, an optional `FDumperTest58OptInner`; `Near`, an optional pointer; `Tag`) | outer / inner `Tag` `58010`/`58011`, `58020`/`58021`, `58030`/`58031`, none; every pointer is `Anchor` | `[REFS-OPTIONAL-IN-OPTIONAL-2026-12-23]` (added 2026-12-23, after every other member) — Find Refs to `Anchor` and a Value Search must take `Both` only, plus the outer `Tag` of `InnerReset`. `s6_optionals.py two` |
 | `Opt_Places` (`TArray<FDumperTest58OptPlace>`: `Number`, its own index; `Out`, an optional `FDumperTest58OptOuter`) | `[0]` nothing, `[1]` `58040`/`58041`, `[2]` `58050`/`58051` with `In` and `Near` reset | The same inside an array's element, for a Deep search and Find Path. `Opt_MovePlaces()` grows it until its buffer moves; `[0]` to `[2]` stay |
+| `Str8_Plain` · `StrA_Plain` | `Utf8Plain58` · `AnsiPlain58` | `[VND9-02]` `[VND9-04]` (added 2026-12-30, after every other member): `FUtf8String` / `FAnsiString`, one byte a character |
+| `Opt_Str8_Set` · `Opt_Str8_Unset` · `Opt_StrA_Set` | `Utf8Optional58`, never assigned, `AnsiOptional58` | `[VND9-04]`: decoded inside an optional |
+| `Arr_Str8` · `Arr_Narrow` (`FDumperTest58NarrowRow`: `Number`, `Text8`, `TextA`) | `Utf8Elem0` `Utf8Elem1`; row i is `i`, `Utf8Row<i>`, `AnsiRow<i>` | `[VND9-04]`: an array element and a struct array's member, in the preview and in a value search |
+| `Soft_Anchor` (`TSoftObjectPtr<AActor>`) | `Anchor` | `[VND9-01]`: reads `<map>.<map>:PersistentLevel.<the anchor's name>` |
 | `Opt_Obj` + `Anchor` | seeded to `ADumperTest58Anchor` (`AnchorIndex` `58000`) | **L12 steps 1 and 4** on 5.8. Non-intrusive on every version. `Opt_SetObject()` / `Opt_ResetObject()` / `Opt_SetObjectNull()` reach the three states; `Reset()` writes no value bytes, and set-to-null is still *set* |
 | `FrameCountReflected` | counts Ticks | Liveness, as on 5.4: a frozen count separates "the fixture never spawned" from "the engine is not ticking" |
 | `Opt_Tail` (on `UDumperTest58OptTail`) | `Opt58TailName`, on every instance `OptTail_Spawn` creates | ⭐ **L86** (`[A2-SENTINEL-OVERREAD]`, added 2026-09-22). An intrusive `TOptional<FName>` as the object's LAST eight bytes. Value Search → FName → Exact `Opt58TailName` must hit EVERY instance; pre-fix, the gate's 16-byte read ran past the object and missed exactly the instances that end at an unreadable page |
