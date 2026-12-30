@@ -33,8 +33,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | `the fallback answered correctly` | LOW | If every GObjects pattern fails, the fallback scan can accept a wrong table and init still reports Complete with no warning (seen on a staged DLL only). | DumperTest 5.4 with a staged DLL | register |
 | `payloads are not de-obfuscated` | LOW | On the MindsEye fork a wide name resolves to empty, because only the narrow branch removes the obfuscation. | MindsEye (not owned; last run on a free weekend) | todo |
 | `[AOBM-LISTING-FLAKE]` | INFO | A C# test that lists a live pipe failed once under the full suite. Not the listing itself: it missed none of 4,485. | to fail again | todo |
-| `[VND583-07]` | INFO | On a case-preserving build, names use the comparison spelling where UE shows the display spelling. | nothing | todo |
-| `ErrorMessage line, Start Scan` | INFO | The error line, Start Scan and the attach warning can still move the AOBMaker refresh button on the toolbar. | nothing | todo |
 | `` **`Genau` Step 6.5:** `` | INFO | Field name offset 0x28 can be marked as measured after Step 5 disproved it; no known title reaches this. | no host known | todo |
 
 ## 2. Live checks owed

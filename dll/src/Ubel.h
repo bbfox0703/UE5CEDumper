@@ -207,12 +207,14 @@ namespace Ubel {
 // *** UNVERIFIED ***.
 //
 // `number` is load-bearing: without it Slot_1 / Slot_2 / Slot_3 all render as "Slot".
+// `displayIndex` is the spelling a case-preserving build shows, and stays 0 on any other.
 struct NameWitness {
     int32_t comparisonIndex = 0;
     int32_t number = 0;
+    int32_t displayIndex = 0;
 
     bool operator==(const NameWitness& other) const {
-        return comparisonIndex == other.comparisonIndex && number == other.number;
+        return comparisonIndex == other.comparisonIndex && number == other.number && displayIndex == other.displayIndex;
     }
     bool operator!=(const NameWitness& other) const { return !(*this == other); }
 };

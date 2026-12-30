@@ -1670,6 +1670,13 @@ inline int SizeofFName() {          // packed FName[] strides, stepping to an ad
     return bCasePreservingName      // FScriptDelegate, anything vs an engine ElementSize.
         ? 0x0C : 0x08;              // three int32, alignof 4, NO trailing pad.
 }
+// [VND583-07] Where an FName's DisplayIndex sits: the entry with the name's own capitals, which is what the engine's
+// ToString prints. -1 on a build without one. A 4-byte Number moved out of the FName leaves the two indices side by side.
+constexpr int FNameDisplayOffsetFor(bool casePreserving, int fnameSize, int numberOffset) {
+    if (!casePreserving) return -1;
+    return fnameSize == 8 || numberOffset == 8 ? 4 : 8;
+}
+inline int FNameDisplayOffset() { return FNameDisplayOffsetFor(bCasePreservingName, SizeofFName(), FNAME_NUMBER); }
 inline int FNameSlotIn8Aligned() {  // UOBJECT_OUTER, UFIELD_NEXT, a TPair<FName, 8-aligned-T>
     return bCasePreservingName      // value offset -- the FName is PADDED by what follows it.
         ? 0x10 : 0x08;

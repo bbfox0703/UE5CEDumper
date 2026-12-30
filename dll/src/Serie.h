@@ -42,6 +42,10 @@ void InitUE4(uintptr_t nameArrayAddr, int stringOffset = 0x10);
 // number:    FName::Number (for _N suffix when > 0)
 std::string GetString(int32_t nameIndex, int32_t number = 0);
 
+// The index whose text is an FName's: its DisplayIndex, unless that does not read or is not the same name in other
+// capitals (ASCII letters), and then its ComparisonIndex.
+int32_t TextIndex(int32_t comparisonIndex, int32_t displayIndex);
+
 // Get the raw FNameEntry address for a given index
 uintptr_t GetEntry(int32_t nameIndex);
 

@@ -1837,6 +1837,10 @@ uintptr_t FindByName(const std::string& name, bool* aborted) {
         if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, comp)) return true;
         Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, number);
 
+        if (const int at = DynOff::FNameDisplayOffset(); at >= 0) {   // [VND583-07] as the walker names it
+            int32_t display = 0;
+            if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME + at, display)) comp = Serie::TextIndex(comp, display);
+        }
         const std::string base = Serie::GetString(comp);
         if (number == 0) {
             if (base != name) return true;

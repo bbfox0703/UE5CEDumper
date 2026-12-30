@@ -129,6 +129,35 @@ static bool IsSubclassSlotConfirmed() {
 // follows it is another field, or padding.
 static bool FNameHasNumber() { return DynOff::SizeofFName() >= DynOff::FNAME_NUMBER + 4; }
 
+// [VND583-07] The index whose text the FName at an address shows, given its ComparisonIndex: another one only on a
+// case-preserving build.
+static int32_t ShownIndex(uintptr_t fnameAddr, int32_t comparisonIndex) {
+    const int at = DynOff::FNameDisplayOffset();
+    int32_t display = 0;
+    if (at < 0 || !Macht::ReadSafe(fnameAddr + at, display)) return comparisonIndex;
+    return Serie::TextIndex(comparisonIndex, display);
+}
+static int32_t ShownIndexIn(const uint8_t* bytes, int32_t size, int32_t comparisonIndex) {
+    const int at = DynOff::FNameDisplayOffset();
+    int32_t display = 0;
+    if (at < 0 || size < at + 4) return comparisonIndex;
+    memcpy(&display, bytes + at, 4);
+    return Serie::TextIndex(comparisonIndex, display);
+}
+
+// An FName as the two integers it is named and told apart by: the index whose text it shows, and its Number. Loads only,
+// for a thread of the game's, so the index is taken as it stands.
+static bool ReadNameInts(uintptr_t fnameAddr, int32_t& index, int32_t& number) {
+    if (!Macht::ReadSafe(fnameAddr, index)) return false;
+    if (const int at = DynOff::FNameDisplayOffset(); at >= 0) {
+        int32_t display = 0;
+        if (Macht::ReadSafe(fnameAddr + at, display) && display > 0) index = display;
+    }
+    number = 0;
+    Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);   // may fail and stay 0, as GetName allows
+    return true;
+}
+
 // Read FName from an address and resolve to string
 static std::string ReadFName(uintptr_t fnameAddr) {
     // FName is typically: int32 ComparisonIndex, int32 Number
@@ -138,7 +167,7 @@ static std::string ReadFName(uintptr_t fnameAddr) {
     if (!Macht::ReadSafe(fnameAddr, compIndex)) return "";
     if (FNameHasNumber()) Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);
 
-    return Serie::GetString(compIndex, number);
+    return Serie::GetString(ShownIndex(fnameAddr, compIndex), number);
 }
 
 // The same decode, from BYTES already in hand rather than from a live address.
@@ -157,7 +186,7 @@ static std::string DecodeFNameBytes(const uint8_t* bytes, int32_t size) {
     int32_t compIndex = 0, number = 0;
     memcpy(&compIndex, bytes, 4);
     if (size >= DynOff::FNAME_NUMBER + 4) memcpy(&number, bytes + DynOff::FNAME_NUMBER, 4);
-    return Serie::GetString(compIndex, number);
+    return Serie::GetString(ShownIndexIn(bytes, size, compIndex), number);
 }
 
 // ============================================================
@@ -193,7 +222,8 @@ static bool ParseEnumTable(uintptr_t enumAddr, std::vector<std::pair<int64_t, st
             int32_t nameIdx = 0;
             int64_t val = 0;
             if (!Neu::ReadEntry(readMem, layout, i, nameIdx, val)) break;
-            std::string name = Serie::GetString(nameIdx, Neu::ReadEntryNumber(readMem, layout, i, DynOff::FNAME_NUMBER));
+            std::string name = Serie::GetString(ShownIndex(Neu::EntryNameAddr(layout, i), nameIdx),
+                                                Neu::ReadEntryNumber(readMem, layout, i, DynOff::FNAME_NUMBER));
             entries.push_back({val, std::move(name)});
         }
         tableComplete = ShouldPublishEnumTable(true, layout.count, entries.size());
@@ -855,6 +885,7 @@ std::string GetName(uintptr_t uobjectAddr) {
     NameWitness live{};
     if (!Macht::ReadSafe(fnameAddr, live.comparisonIndex)) return "";
     if (FNameHasNumber()) Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, live.number);
+    if (const int at = DynOff::FNameDisplayOffset(); at >= 0) Macht::ReadSafe(fnameAddr + at, live.displayIndex);
 
     // Check name cache first — avoids repeated FNamePool lookups. The key is an
     // address the engine recycles, so a hit is only served when the bytes it was
@@ -866,7 +897,8 @@ std::string GetName(uintptr_t uobjectAddr) {
             return it->second.name;
     }
 
-    std::string name = Serie::GetString(live.comparisonIndex, live.number);
+    std::string name = Serie::GetString(DynOff::FNameDisplayOffset() < 0 ? live.comparisonIndex
+        : Serie::TextIndex(live.comparisonIndex, live.displayIndex), live.number);
 
     // Only cache non-empty names (empty could be transient read failure).
     // Assign, not try_emplace: a stale entry MUST be replaced, and that is safe here
@@ -2671,15 +2703,12 @@ void SetFunctionCapture(const FunctionCaptureSetup& setup) {
 
 bool CaptureFunctionIdentity(uintptr_t func, Linie::FuncIdentity& out) {
     if (!func) return false;
-    const uintptr_t fname = func + Grimoire::OFF_UOBJECT_NAME;
-    if (!Macht::ReadSafe(fname, out.nameIndex)) return false;
-    Macht::ReadSafe(fname + DynOff::FNAME_NUMBER, out.nameNumber);   // may fail and stay 0, as GetName allows
+    if (!ReadNameInts(func + Grimoire::OFF_UOBJECT_NAME, out.nameIndex, out.nameNumber)) return false;
 
     uintptr_t cls = 0;
     if (Macht::ReadSafe(func + DynOff::UOBJECT_OUTER, cls) && cls) {   // a UFunction's Outer is its UClass
         out.outer = cls;
-        Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, out.classIndex);
-        Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, out.classNumber);
+        ReadNameInts(cls + Grimoire::OFF_UOBJECT_NAME, out.classIndex, out.classNumber);
         uintptr_t bases[kMaxWidgetBases];
         size_t nb = 0;
         for (size_t i = 0; i < kMaxWidgetBases; ++i)
@@ -2710,10 +2739,7 @@ bool CaptureFunctionIdentity(uintptr_t func, Linie::FuncIdentity& out) {
 
 bool ReadFunctionKey(uintptr_t func, int32_t& nameIndex, int32_t& nameNumber, uint64_t& outer) {
     if (!func) return false;
-    const uintptr_t fname = func + Grimoire::OFF_UOBJECT_NAME;
-    if (!Macht::ReadSafe(fname, nameIndex)) return false;
-    nameNumber = 0;
-    Macht::ReadSafe(fname + DynOff::FNAME_NUMBER, nameNumber);
+    if (!ReadNameInts(func + Grimoire::OFF_UOBJECT_NAME, nameIndex, nameNumber)) return false;
     uintptr_t cls = 0;
     outer = Macht::ReadSafe(func + DynOff::UOBJECT_OUTER, cls) ? cls : 0;
     return true;
@@ -3212,7 +3238,7 @@ static SnapValue DecodeSnapElement(const ParamField& f, const uint8_t* p, uint32
         int32_t idx = 0, num = 0;
         memcpy(&idx, p, 4);
         if (f.size >= DynOff::FNAME_NUMBER + 4) memcpy(&num, p + DynOff::FNAME_NUMBER, 4);
-        v.text = ctx.fname ? ctx.fname(idx, num) : std::to_string(idx) + "_" + std::to_string(num);
+        v.text = ctx.fname ? ctx.fname(ShownIndexIn(p, f.size, idx), num) : std::to_string(idx) + "_" + std::to_string(num);
         return v;
     }
     if (t == "StructProperty" && !f.sub.empty()) {
@@ -3243,7 +3269,7 @@ static SnapValue DecodeSnapElement(const ParamField& f, const uint8_t* p, uint32
     auto fnameAt = [&](int off, int fsz) {
         const int32_t idx = load32(off);
         const int32_t num = fsz >= DynOff::FNAME_NUMBER + 4 ? load32(off + DynOff::FNAME_NUMBER) : 0;
-        return ctx.fname ? ctx.fname(idx, num) : std::to_string(idx);
+        return ctx.fname ? ctx.fname(off >= 0 && off + fsz <= f.size ? ShownIndexIn(p + off, fsz, idx) : idx, num) : std::to_string(idx);
     };
     auto header = [&](int64_t num, uint64_t data) {
         char buf[64];
@@ -3435,12 +3461,7 @@ std::vector<SnapValue> DecodeParamSnapshot(const ParamLayout& layout, const uint
 // [LIVEFUNCS-STEP2] The FName at an object's NamePrivate, wherever this header keeps its Number (DynOff::FNAME_NUMBER:
 // +4 standard, +4 or +8 case-preserving). Loads only.
 bool ReadObjectNameKey(uint64_t obj, int32_t& nameIndex, int32_t& nameNumber) {
-    if (!obj) return false;
-    const uintptr_t fname = static_cast<uintptr_t>(obj) + Grimoire::OFF_UOBJECT_NAME;
-    if (!Macht::ReadSafe(fname, nameIndex)) return false;
-    nameNumber = 0;
-    Macht::ReadSafe(fname + DynOff::FNAME_NUMBER, nameNumber);
-    return true;
+    return obj && ReadNameInts(static_cast<uintptr_t>(obj) + Grimoire::OFF_UOBJECT_NAME, nameIndex, nameNumber);
 }
 
 bool ReadNameKey(uintptr_t func, Linie::NameKey& out) {
@@ -3479,13 +3500,10 @@ FuncState ClassifyFunction(uintptr_t func, const Linie::FuncIdentity& ident) {
     const int32_t idx = func ? GetIndex(func) : -1;
     const bool slotLive = idx >= 0 && Aura::GetByIndex(idx) == func;
     NameWitness now{}, nowClass{};
-    const bool read = slotLive && Macht::ReadSafe(func + Grimoire::OFF_UOBJECT_NAME, now.comparisonIndex);
+    const bool read = slotLive && ReadNameInts(func + Grimoire::OFF_UOBJECT_NAME, now.comparisonIndex, now.number);
     if (read) {
-        Macht::ReadSafe(func + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, now.number);
-        if (const uintptr_t cls = GetOuter(func)) {
-            if (!Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, nowClass.comparisonIndex)) nowClass = {};
-            else Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, nowClass.number);
-        }
+        const uintptr_t cls = GetOuter(func);
+        if (cls && !ReadNameInts(cls + Grimoire::OFF_UOBJECT_NAME, nowClass.comparisonIndex, nowClass.number)) nowClass = {};
     }
     return ClassifyFunctionState(slotLive, read, now, nowClass, ident);
 }

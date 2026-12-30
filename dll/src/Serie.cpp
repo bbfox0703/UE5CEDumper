@@ -692,6 +692,17 @@ std::string GetString(int32_t nameIndex, int32_t number) {
     return result;
 }
 
+static bool SameButForCase(const std::string& a, const std::string& b) {
+    const auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return low(x) == low(y); });
+}
+
+int32_t TextIndex(int32_t comparisonIndex, int32_t displayIndex) {
+    if (displayIndex == comparisonIndex || displayIndex <= 0) return comparisonIndex;
+    const std::string shown = GetString(displayIndex);
+    return !shown.empty() && SameButForCase(shown, GetString(comparisonIndex)) ? displayIndex : comparisonIndex;
+}
+
 bool IsInitialized() {
     return s_initialized.load(std::memory_order_acquire);
 }

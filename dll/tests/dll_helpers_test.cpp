@@ -9063,6 +9063,10 @@ static void Test_FNameNumberOffset() {
     EXPECT("A9-11: CPN with the DisplayIndex at +4 (UE4 / 5.0) -> Number at +8", DynOff::PickFNameNumberOffset(true, 100, 0) == 8);
     EXPECT("A9-11: CPN with the DisplayIndex at +8 (5.1+) -> Number at +4", DynOff::PickFNameNumberOffset(true, 0, 745) == 4);
     EXPECT("A9-11: CPN with no evidence keeps +4", DynOff::PickFNameNumberOffset(true, 0, 0) == 4);
+    EXPECT("VND583-07: a standard FName has no DisplayIndex", DynOff::FNameDisplayOffsetFor(false, 8, 4) == -1);
+    EXPECT("VND583-07: CPN 5.1+ has it last", DynOff::FNameDisplayOffsetFor(true, 12, 4) == 8);
+    EXPECT("VND583-07: CPN UE4 / 5.0 has it before Number", DynOff::FNameDisplayOffsetFor(true, 12, 8) == 4);
+    EXPECT("VND583-07: CPN with Number moved out has it beside the comparison index", DynOff::FNameDisplayOffsetFor(true, 8, 4) == 4);
 }
 
 // [VND583-07] sizeof(FName) is measured from the engine's NameProperty ElementSize, within the family.
