@@ -1590,6 +1590,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"Recall {slot + 1}: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             StatusText = r.Tier == 2
                 ? $"Recalled to marker {slot + 1} (raw write — game may snap back)."
                 : $"Recalled to marker {slot + 1}.";
@@ -1644,6 +1645,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"Recall last: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             StatusText = r.Tier == 2
                 ? "Recalled to last position (raw write — game may snap back)."
                 : "Recalled to last position.";
@@ -1670,6 +1672,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"Cursor teleport: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             string where = r.UsedCenter ? "screen center" : "cursor";
             StatusText = r.Tier == 2
                 ? $"Teleported to {where} (raw write — game may snap back)."
@@ -1750,6 +1753,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"BugItGo: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             StatusText = r.Tier == 2
                 ? $"Teleported to ({t.X:0.0}, {t.Y:0.0}, {t.Z:0.0}) (raw write)."
                 : $"Teleported to ({t.X:0.0}, {t.Y:0.0}, {t.Z:0.0}).";
@@ -3884,6 +3888,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"TP to coords: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             StatusText = string.Format(CultureInfo.InvariantCulture,
                 r.Tier == 2
                     ? "Teleported to ({0:0.0}, {1:0.0}, {2:0.0}) (raw write — game may snap back)."
@@ -5015,8 +5020,9 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private Task ForceTeleportToSelectedCoordAsync() => TeleportToCoordRowAsync(force: true);
 
     /// <summary>
-    /// Pull the live map name so the guard compares against reality rather than the
-    /// last poll. Cheap, and safe to call from any explicit user action. Leaves
+    /// Read where the player is now: before a jump, so the map guard compares against reality
+    /// rather than the last poll; after one, so the pose card and the library's distances are
+    /// of the new place with the poll off too. Cheap, and safe to call from any explicit user action. Leaves
     /// <see cref="PoseMap"/> untouched when the DLL cannot answer, so the guard
     /// degrades to "last known" instead of to "no map at all".
     /// </summary>
@@ -5071,6 +5077,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 CoordStatus = $"Teleport to '{e.Label}': {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             var lift = CoordZTolerance != 0
                 ? $" (+{CoordPrecision.Text(CoordZTolerance)} uu Z tolerance)"
                 : "";
