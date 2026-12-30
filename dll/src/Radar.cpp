@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <sstream>
 
 namespace Radar {
@@ -674,6 +675,23 @@ bool EncodeNumeric(DataType dt, const BoundReadings& r, uint8_t out[8]) {
     }
 }
 
+// Whether a float can hold `v`: neither past its range (the cast gives infinity) nor nearer 0 than its smallest (the
+// cast gives 0). Infinity and 0 themselves can be held.
+bool FitsFloat(double v) {
+    if (!std::isfinite(v)) return true;
+    const float f = static_cast<float>(v);
+    return std::isfinite(f) && (f != 0.0f || v == 0.0);
+}
+
+// The float to order a number against that no float can hold: the smallest of its sign for one nearer 0, so that 0 stays
+// on its own side of it; infinity for one past the range, every float being inside it.
+float OrderingFloat(double v) {
+    const float f = static_cast<float>(v);
+    if (FitsFloat(v) || !std::isfinite(f)) return f;
+    const float least = std::numeric_limits<float>::denorm_min();
+    return v < 0 ? -least : least;
+}
+
 }  // namespace
 
 bool BuildNumericTarget(DataType dt, const std::string& raw, uint8_t out[8], RoundMode roundMode) {
@@ -686,10 +704,7 @@ bool BuildNumericTarget(DataType dt, const std::string& raw, uint8_t out[8], Rou
         r.dv = r.hasSigned ? static_cast<double>(r.sv) : static_cast<double>(r.uv);
     }
     // A number a float cannot hold is refused, not searched for as infinity or as 0.
-    if (dt == DataType::Float && r.hasFloat && std::isfinite(r.dv)) {
-        const float f = static_cast<float>(r.dv);
-        if (!std::isfinite(f) || (f == 0.0f && r.dv != 0.0)) return false;
-    }
+    if (dt == DataType::Float && r.hasFloat && !FitsFloat(r.dv)) return false;
     return EncodeNumeric(dt, r, out);
 }
 
@@ -724,6 +739,15 @@ bool BuildNumericTargets(DataType metaDt, const std::string& raw, NumericTargetS
     for (DataType m : members) {
         const size_t beforeCount = out.entries.size();
         uint8_t bytes[8];
+        if (m == DataType::Float && hasFloat && !FitsFloat(dv)) {
+            // Nothing of this width equals it; what is above or below it is still known. [FLOAT-RANGE-EXACT-2026-12-30]
+            if (st == ScanType::Exact) continue;
+            const float f = OrderingFloat(dv);
+            std::memset(bytes, 0, sizeof(bytes));
+            std::memcpy(bytes, &f, sizeof(f));
+            push(m, bytes);
+            continue;
+        }
         if (EncodeNumeric(m, rd, bytes)) push(m, bytes);
 
         // The member emitted nothing: the value has no encoding at this width.
@@ -766,6 +790,15 @@ bool BuildNumericTargets(DataType metaDt, const std::string& raw, NumericTargetS
     return !out.entries.empty();
 }
 
+namespace {
+constexpr float kFloatMax = (std::numeric_limits<float>::max)();
+// A Between bound as a float: one past the range is the last float inside it, so that infinity is not.
+float BetweenFloat(double v) {
+    const float f = OrderingFloat(v);
+    return (std::isfinite(v) && !std::isfinite(f)) ? std::copysign(kFloatMax, f) : f;
+}
+}  // namespace
+
 bool BuildNumericBetweenTargets(DataType metaDt, const std::string& rawLo, const std::string& rawHi,
                                 NumericTargetSet& outLo, NumericTargetSet& outHi, RoundMode roundMode) {
     outLo.entries.clear();
@@ -791,10 +824,12 @@ bool BuildNumericBetweenTargets(DataType metaDt, const std::string& rawLo, const
 
     for (DataType m : members) {
         if (m == DataType::Float || m == DataType::Double) {
-            // A float width holds each bound as typed -- exactly BuildNumericTargets' float entries; no clamp.
+            // Each bound as typed. One a float cannot hold is moved inside the range, and a range past every float
+            // has no entry.
             if (!a.hasFloat || !b.hasFloat) continue;
             if (m == DataType::Float) {
-                float x = static_cast<float>(a.dv), y = static_cast<float>(b.dv);
+                const float x = BetweenFloat(a.dv), y = BetweenFloat(b.dv);
+                if (!FitsFloat(a.dv) && !FitsFloat(b.dv) && std::fabs(x) == kFloatMax && x == y) continue;
                 push(outLo, m, &x, 4); push(outHi, m, &y, 4);
             } else {
                 double x = a.dv, y = b.dv;

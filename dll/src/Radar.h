@@ -409,7 +409,8 @@ struct NumericTargetSet {
 // `st` decides what a value that does NOT fit a member's width means:
 // for Exact it means "no field of this width can match" and the member is dropped;
 // for Smaller/Bigger it may instead mean "EVERY field of this width matches", which
-// is emitted as a Fit::AlwaysTrue entry. Defaulted to Exact, the rule every
+// is emitted as a Fit::AlwaysTrue entry. A number no Float can hold (1e39, 1e-50) has no Float entry for Exact, and
+// for the others the float that orders every Float the same way. Defaulted to Exact, the rule every
 // Exact/Changed/Unchanged path needs.
 // Between is NOT handled here: its two bounds are built JOINTLY by BuildNumericBetweenTargets
 // below ([A4-AB4-BETWEEN]), which clamps each into every width instead of dropping the width.
@@ -429,7 +430,7 @@ bool BuildNumericTarget(DataType dt, const std::string& raw, uint8_t out[8],
 // into the width's own range and both bounds are emitted as Encoded entries; a width the range misses entirely gets
 // none. Between is inclusive, so a clamped bound loses no row: every uint16 >= -5 is every uint16 >= 0. The clamp runs
 // on exact integer readings (int64 / uint64, and +/-infinity for a float bound beyond both), never on a double.
-// Float / Double take each bound's float reading unchanged. NEVER emits AlwaysTrue: ComparePredicate's entry overload
+// Float / Double take each bound's float reading; one a Float cannot hold is moved to the nearest it can. NEVER emits AlwaysTrue: ComparePredicate's entry overload
 // accepts a verdict without reading the upper bound. False when either bound is unparseable or no width survives.
 bool BuildNumericBetweenTargets(DataType metaDt, const std::string& rawLo, const std::string& rawHi,
                                 NumericTargetSet& outLo, NumericTargetSet& outHi,
