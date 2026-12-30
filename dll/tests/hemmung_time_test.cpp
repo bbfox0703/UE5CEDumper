@@ -749,6 +749,43 @@ int main() {
         check("OWNER ⭐: its base is its own 1.0, not the value we left on it", back.base == 1.0, num(back.base));
         reset(P);
         check("OWNER ⭐: ...and the reset restores it", GetF(hero, kCustomTd) == 1.0f, num(GetF(hero, kCustomTd)));
+
+        // The game may change a pawn left behind: what it then holds is the game's again.
+        g_initInProgress.store(true);
+        settle();
+        const auto meet = [&](uintptr_t pawn, double v) { PutP(pc, kPawnPtr, pawn); return SetDilation(P, v); };
+        check("OWNER: held, then the other pawn", meet(hero, 2.0) == 1 && meet(hero2, 2.0) == 1);
+        PutF(hero, kCustomTd, 0.8f);
+        PutP(pc, kPawnPtr, hero);
+        reset(P);
+        check("OWNER ⭐: a reset leaves the game's own 0.8 alone", GetF(hero, kCustomTd) == 0.8f, num(GetF(hero, kCustomTd)));
+
+        check("OWNER: held, then the other pawn again", meet(hero, 2.0) == 1 && meet(hero2, 2.0) == 1);
+        PutF(hero, kCustomTd, 0.6f);
+        check("OWNER: back by a Set", meet(hero, 2.0) == 1);
+        reset(P);
+        check("OWNER ⭐: ...and the reset restores the game's 0.6", std::fabs(GetF(hero, kCustomTd) - 0.6f) < 1e-6f,
+              num(GetF(hero, kCustomTd)));
+
+        PutF(hero, kCustomTd, 1.0f);
+        check("OWNER: held, and the value changed while away", meet(hero, 2.0) == 1 && meet(hero2, 3.0) == 1);
+        PutP(pc, kPawnPtr, hero);
+        g_initInProgress.store(false);
+        check("OWNER: the worker holds it at the new 3.0", waitFor([&] { return GetF(hero, kCustomTd) == 3.0f; }, 3000));
+        reset(P);
+        check("OWNER ⭐: our old 2.0 was still known as ours -- 1.0 is restored", GetF(hero, kCustomTd) == 1.0f,
+              num(GetF(hero, kCustomTd)));
+
+        g_initInProgress.store(true);
+        settle();
+        check("OWNER: held, then away once more", meet(hero, 2.0) == 1 && meet(hero2, 2.0) == 1);
+        PutF(hero, kCustomTd, 0.5f);
+        PutP(pc, kPawnPtr, hero);
+        g_initInProgress.store(false);
+        check("OWNER: the worker meets it", waitFor([&] { return GetF(hero, kCustomTd) == 2.0f; }, 3000));
+        reset(P);
+        check("OWNER ⭐: ...and its base was the game's 0.5", GetF(hero, kCustomTd) == 0.5f, num(GetF(hero, kCustomTd)));
+        PutF(hero, kCustomTd, 1.0f);
         PutP(pc, kPawnPtr, hero);
     }
 

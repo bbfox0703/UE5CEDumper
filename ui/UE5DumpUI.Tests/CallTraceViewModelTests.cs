@@ -2127,6 +2127,20 @@ public class CallTraceViewModelTests
         Assert.True(dump.PageCalls.Count > pages + 1, "the new trace was taken for the one on screen");
     }
 
+    /// <summary>[TRACE-DISCONNECT-DURING-BUILD-2026-12-30] The number is one process's: sent to the next game it would free
+    /// that game's own recording.</summary>
+    [Fact]
+    public async Task A_trace_of_an_earlier_connection_is_not_released_in_the_game_connected_now()
+    {
+        var dump = Dump();
+        var (vm, _) = MakeVm(dump);
+        dump.DuringObjNames = () => vm.ClearOnDisconnect();   // the last thing asked before the build
+        await vm.LoadCommand.ExecuteAsync(null);
+        Assert.True(vm.HasTrace);
+        Assert.Equal(Res.Get("str.CT.Status.EarlierConnection"), vm.StatusText);
+        Assert.Equal(0, dump.ReleaseCalls);
+    }
+
     /// <summary>[TRACE-ONLY-PARAMS-BOX-2026-12-30] The box says what the list shows.</summary>
     [Fact]
     public async Task Show_in_tree_and_a_new_trace_untick_only_calls_with_parameters()

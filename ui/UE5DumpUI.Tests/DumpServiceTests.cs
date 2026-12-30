@@ -68,7 +68,10 @@ public sealed class MockLoggingService : ILoggingService
     /// <summary>A point-in-time copy — safe to enumerate while the subject keeps logging.</summary>
     public List<string> Messages { get { lock (_gate) return new List<string>(_messages); } }
 
-    private void Add(string line) { lock (_gate) _messages.Add(line); }
+    /// <summary>Runs on the logging thread after each line: what else happens at that point of the subject's work.</summary>
+    public Action<string>? OnMessage { get; set; }
+
+    private void Add(string line) { lock (_gate) _messages.Add(line); OnMessage?.Invoke(line); }
 
     public void Info(string message) => Add($"[INFO] {message}");
     public void Warn(string message) => Add($"[WARN] {message}");

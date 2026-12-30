@@ -1677,6 +1677,68 @@ public class SnapshotViewModelTests : IDisposable
         Assert.Equal("mine", Assert.Single(await _store.ListSnapshotsAsync(ct)).Label);
     }
 
+    /// <summary>Counts what is asked of the connected game; <see cref="DuringBegin"/> runs inside the first question.</summary>
+    private sealed class AskedStub : StubDumpService
+    {
+        public int Begins, Chunks;
+        public Action? DuringBegin;
+
+        public override Task<int> BeginSnapshotAsync(string dataType, CancellationToken ct = default)
+        {
+            Begins++;
+            DuringBegin?.Invoke();
+            return Task.FromResult(1);
+        }
+
+        public override Task<SnapshotChunkResult> SnapshotChunkAsync(
+            string dataType, bool gameOnly, int offset, int limit,
+            bool nativeC = false, bool autoSkipNoise = true,
+            string numericFamily = "Any", CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Chunks);
+            var r = new SnapshotChunkResult { Total = 1, Scanned = 1 };
+            r.Objects.Add(GMakeObj(1, "BP_OfTheOtherGame_C", ("A", "IntProperty", 0x10, "01000000")));
+            return Task.FromResult(r);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]   // while the earlier unusable snapshots are being removed
+    [InlineData(true)]    // while the capture is being announced
+    public async Task Capture_AnotherGameConnectedBeforeTheFirstFetch_SavesNothingOfItAsItsOwn(bool duringBegin)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _store.SetActiveGame("A");
+        long unusable = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = "old", PeHash = "A" }, ct);
+        await _store.FinalizeSnapshotAsync(unusable, 0, 0, ct);
+        await using (var conn = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = _store.DatabasePath, Pooling = false }.ToString()))
+        {
+            await conn.OpenAsync(ct);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE snapshots SET is_usable=0;";
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        var dump = new AskedStub();
+        var log = new MockLoggingService();
+        var vm = new SnapshotViewModel(dump, _store, log) { SelectedScope = "NumericNoByte" };
+        vm.SetEngineState(GameState("A"));
+        await DrainAsync(vm.PendingRefresh, "A's refresh");
+        bool switched = false;
+        void ConnectB() { switched = true; vm.ClearOnDisconnect(); vm.SetEngineState(GameState("B")); }
+        if (duringBegin) dump.DuringBegin = ConnectB;
+        else log.OnMessage = line => { if (!switched && line.Contains("before capture")) ConnectB(); };
+
+        await vm.CaptureCommand.ExecuteAsync(null).WaitAsync(HangBound, ct);
+        await DrainAsync(vm.PendingRefresh, "B's refresh");
+
+        Assert.True(switched);
+        Assert.Equal(duringBegin ? 1 : 0, dump.Begins);
+        Assert.Equal(0, dump.Chunks);
+        _store.SetActiveGame("A");
+        Assert.Equal((0L, 0L), await RawRowsAsync(ct));
+    }
+
     // ---- [SNAPROW-GATE-PICKS-2026-12-30] a row's address belongs to the snapshot it came from, not to the pick on screen ----
 
     /// <summary>#1 and #2 from an earlier launch of game G, #3 and #4 from the live one.</summary>

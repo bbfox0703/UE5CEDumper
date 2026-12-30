@@ -800,6 +800,78 @@ int main() {
         Put32(hero, Grimoire::OFF_UOBJECT_INDEX, oldIndex);
         resetCmc(cmc, 600.0f, 1.0f, 420.0f);
         setDir(cmc, 0, 0, -1);
+        resetCmc(cmcB, 500.0f, 1.0f, 420.0f);
+
+        // The game may change a pawn left behind: what it then holds is the game's again.
+        const auto meet = [&](uintptr_t pawn, double mult) { PutP(pc, kPawnPtr, pawn); return SetMultiplier(W, mult); };
+        g_initInProgress.store(true);
+        settle();
+        check("LEFT: held x2, then the other pawn", meet(hero, 2.0) == 1 && meet(other, 2.0) == 1 && GetF(cmc, kWalk) == 1200.0f);
+        PutF(cmc, kWalk, 800.0f);
+        check("LEFT: back by a Set", meet(hero, 2.0) == 1);
+        GetKnob(W, k);
+        check("LEFT ⭐: the game's own 800 is the base, not the 600 it was first met with",
+              k.base == 800.0 && GetF(cmc, kWalk) == 1600.0f, num(GetF(cmc, kWalk)) + " base " + num(k.base));
+
+        check("LEFT: the multiplier is changed while away", meet(other, 3.0) == 1);
+        PutP(pc, kPawnPtr, hero);
+        g_initInProgress.store(false);
+        check("LEFT ⭐: back by the worker, our old write is still known as ours -- 800 x3",
+              waitFor([&] { return GetF(cmc, kWalk) != 1600.0f; }, 3000) && GetF(cmc, kWalk) == 2400.0f, num(GetF(cmc, kWalk)));
+
+        g_initInProgress.store(true);
+        settle();
+        check("LEFT: away again", meet(other, 3.0) == 1);
+        PutF(cmc, kWalk, 700.0f);
+        PutP(pc, kPawnPtr, hero);
+        g_initInProgress.store(false);
+        check("LEFT ⭐: back by the worker, from the game's 700",
+              waitFor([&] { return GetF(cmc, kWalk) != 700.0f; }, 3000) && GetF(cmc, kWalk) == 2100.0f, num(GetF(cmc, kWalk)));
+
+        g_initInProgress.store(true);
+        settle();
+        check("LEFT: away again", meet(other, 3.0) == 1);
+        PutF(cmc, kWalk, 0.0f);
+        PutP(pc, kPawnPtr, hero);
+        g_initInProgress.store(false);
+        check("LEFT: a 0 on the way back is no base -- the one it was met with stands",
+              waitFor([&] { return GetF(cmc, kWalk) != 0.0f; }, 3000) && GetF(cmc, kWalk) == 2100.0f, num(GetF(cmc, kWalk)));
+
+        g_initInProgress.store(true);
+        settle();
+        check("LEFT: a direction too, then away", SetGravityDirection(1, 0, 0) == 1 && meet(other, 3.0) == 1
+                                                     && SetGravityDirection(1, 0, 0) == 1);
+        PutF(cmc, kWalk, 650.0f);
+        setDir(cmc, 0, 1, 0);
+        PutP(pc, kPawnPtr, hero);
+        reset(W);
+        resetDir();
+        check("LEFT ⭐: a reset leaves the game's own speed alone", GetF(cmc, kWalk) == 650.0f, num(GetF(cmc, kWalk)));
+        check("LEFT ⭐: ...and its own direction", dirIs(cmc, 0, 1, 0), dirStr(cmc));
+
+        setDir(cmc, 0, 0, -1);
+        check("LEFT: a direction, then away", SetGravityDirection(1, 0, 0) == 1);
+        PutP(pc, kPawnPtr, other);
+        check("LEFT: ...on the other pawn", SetGravityDirection(1, 0, 0) == 1);
+        setDir(cmc, 0, 1, 0);
+        PutP(pc, kPawnPtr, hero);
+        check("LEFT: back by a Set", SetGravityDirection(1, 0, 0) == 1);
+        resetDir();
+        check("LEFT ⭐: the reset restores the direction the game gave it meanwhile", dirIs(cmc, 0, 1, 0), dirStr(cmc));
+
+        // A long session meets more pawns than a hold remembers.
+        resetCmc(cmc, 600.0f, 1.0f, 420.0f);
+        bool ok = meet(hero, 2.0) == 1;
+        for (int i = 0; i < 70; ++i) {
+            const uintptr_t mount = mkHero("BP_Mount_C_0", "CharMoveComp_M", cCmc, 500.0f).first;
+            ok = ok && meet(mount, 2.0) == 1 && meet(hero, 2.0) == 1;
+        }
+        GetKnob(W, k);
+        check("MANY ⭐: the pawn the player keeps coming back to is not the one forgotten",
+              ok && k.base == 600.0 && GetF(cmc, kWalk) == 1200.0f, num(GetF(cmc, kWalk)) + " base " + num(k.base));
+        reset(W);
+        g_initInProgress.store(false);
+        resetCmc(cmc, 600.0f, 1.0f, 420.0f);
     }
 
     {   blk("OWNERGAP - a reset before the worker has met a new pawn leaves that pawn as the game set it");
