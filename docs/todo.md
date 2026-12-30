@@ -4158,6 +4158,17 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
+- ✅ **A decoy GObjects that has a count is replaced too** `[DECOY-WITH-A-COUNT-2026-12-30]` — found by the live re-check of
+  "the fallback answered correctly" (register), fixed the same day. When every GObjects pattern failed, the data scan took a
+  heap structure on DumperTest 5.4 Shipping; `UE5_Init`'s two recoveries ran only for a count of 0, and that structure
+  read as 331-647 objects, none of them with a name, so init reported Complete on it. The recoveries now also run when no item layout fits
+  the array and nothing in it has a name. Live, with a DLL whose pattern result is thrown away: before, 3 launches of 3 had
+  0 named objects; after, 3 of 3 have the real array (24,575 objects, the first 200 all named), and DumperTest58 as before. `frieren_export_test`
+  DECOY.07-.10; .10 holds the other side, objects whose names do not read are not a decoy.
+- ✅ **A shutdown stops the static array's probe** `[STATIC-PROBE-NO-CANCEL-2026-12-30]` — `FindGObjectsStaticStruct` asked for a
+  cancel only in its walk of the code (0.4 s), not in the probe after it (1.5 s on DumperTest 5.4, longer where nothing is found).
+  Live, same staged DLL: `UE5_Shutdown` during the probe, twice, logs "FindGObjectsStaticStruct: aborted" at once, returns in
+  0.07-0.13 s, and init says it was cancelled. That was also the last of the three abort lines never seen (`[P1-GENAU-ABORT]`).
 - ✅ **Live pass, third part `[LIVEPASS-C-2026-12-30]`** (build 3849, Shipping builds, through the pipe unless a line says otherwise):
   - `[FLY-NOCLIP-SWITCH-2026-12-30]`, `[FLY-MODE-NONE-2026-12-30]`, `[SEETHRU-FREED-ACTOR-2026-12-30]` (`fly_switch_live.py`, DumperTest, UE 5.4, all
     checks passed): with two characters, the one switched away from collides again while Fly goes on, both ways round; an OFF

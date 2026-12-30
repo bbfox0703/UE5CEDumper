@@ -5139,6 +5139,8 @@ reachable when *every* GObjects AOB pattern fails — an exotic or forked engine
 bespoke work — and `s_gobjectsMethod` does record `data_scan`, so it is not wholly silent. But
 "the fallback answered" is not the same as "the fallback answered correctly", and nothing downstream
 distinguishes them.
+✅ **Fixed 2026-12-30** `[DECOY-WITH-A-COUNT-2026-12-30]`: an array with no object in it is now replaced by the static array or
+a better candidate, whatever its count; live on DumperTest 5.4 with a staged DLL, 3 launches of 3 (todo.md has the detail).
 
 
 ### ✅ FOUND + FIXED 2026-08-22 `[PARAMSSORT-2026-08-22]` — three "Params" columns sorted the LABEL, and the audit that fixed the fourth could not see them
@@ -6967,7 +6969,8 @@ no test target compiles `Genau.cpp`. (Corrected 2026-11-23: `dll_core_test` has 
 > **Step 4 — ✅ THE LINES FIRE, but NOT by the route this row prescribes.** Witnessed on 3262, in
 > `Logs/Elliot-Win64-Shipping/scan-20260818-13*.log`: **`DataScanGObjectsCandidates: aborted (client
 > gone / shutdown)`** (×1) and **`FindGNamesByStringRef: aborted (client gone / shutdown)`** (×3).
-> `FindGObjectsStaticStruct` remains unwitnessed, so this is 2 of 3.
+> `FindGObjectsStaticStruct` remains unwitnessed, so this is 2 of 3. ✅ **3 of 3 since 2026-12-30**: a staged DLL on
+> DumperTest 5.4, `UE5_Shutdown` during its probe, the line logged twice of two (`[STATIC-PROBE-NO-CANCEL-2026-12-30]`).
 >
 > ⛔ **"Close the UI mid-scan" cannot produce them, and this is structural, not luck:**
 > * `Tot::RequestPerCommand()` has exactly one caller — `Fern::MonitorLoop`, which peeks **only**

@@ -29,7 +29,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
 | `` **`RecycleBinPolicy` leads:** `` | INFO | Not checked whether Explorer still follows the Recycle Bin's one-setting-for-all-drives switch, which our check obeys. | a change to this PC's bin settings | todo |
-| `the fallback answered correctly` | LOW | If every GObjects pattern fails, the fallback scan can accept a wrong table and init still reports Complete with no warning (seen on a staged DLL only). | DumperTest 5.4 with a staged DLL | register |
 | `payloads are not de-obfuscated` | LOW | On the MindsEye fork a wide name resolves to empty, because only the narrow branch removes the obfuscation. | MindsEye (not owned; last run on a free weekend) | todo |
 | `[AOBM-LISTING-FLAKE]` | INFO | A C# test that lists a live pipe failed once under the full suite. Not the listing itself: it missed none of 4,485. | to fail again | todo |
 | `` **`Genau` Step 6.5:** `` | INFO | Field name offset 0x28 can be marked as measured after Step 5 disproved it; no known title reaches this. | no host known | todo |
@@ -37,6 +36,10 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 ## 2. Live checks owed
 
 Shipped and tested offline, not yet seen on a running game. Sorted by what they need, so one session can take a group.
+
+**Not installed on 2026-12-30** (the maintainer removed some games): Phantom Blade Zero, Star Wars Jedi: Survivor, Jedi Fallen
+Order, Mistfall Hunter, Tower of Mask, Lushfoil Photography Sim, Geri, FINAL FANTASY VII REBIRTH, DQ III HD-2D. MindsEye is not
+owned. Their rows stay until a game is back or another one shows the same thing; look in the Steam libraries before planning.
 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
@@ -47,7 +50,6 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `[USMAP-ENUM-SIGNEDNESS]` | LOW | Parse a cooked asset that holds a signed enum with our .usmap, to prove the enum type we now write is right. | a cooked asset with a signed enum | todo |
 | `LW-CRUMB-UNDERSCORE` | LOW | Check that Proxy Deploy's drive boxes keep the underscore in a volume label. | a drive with an underscore in its label | todo |
 | `the same variable name on a SIBLING Blueprint class` | INFO | A write grant for one Blueprint class's variable must refuse the same variable name on a sibling Blueprint class; seen live on native classes only. | a fixture with two such Blueprint classes | register |
-| `FindGObjectsStaticStruct` | INFO | Of the three scan steps that stop when the DLL shuts down, the search for a static object array has never been seen to log its 'aborted' line. | a game or staged DLL that reaches that fallback | register |
 | `Phase 2 Edel — HALF VERIFIED` | LOW | Detect target has never been seen picking the enemy the player is locked on to and loading its attributes. | a lock-on action game (Jedi Fallen Order) | todo |
 | `was not run; the rig starts` | INFO | Set up the MCP server in Claude Code with ssh as its command and see that it connects and works; only the test rig started ssh so far. | a second PC or a local ssh server | register |
 | `Not run live: a proxy-loaded DLL` | LOW | Check that the elevated combinations also refuse remote pipe clients (a proxy-loaded DLL does). | an elevated game or UI | todo |
