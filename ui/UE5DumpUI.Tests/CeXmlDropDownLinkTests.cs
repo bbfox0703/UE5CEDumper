@@ -74,6 +74,39 @@ public class CeXmlDropDownLinkTests
             { Index = i, StructFields = new() { new() { Name = "Any", TypeName = "IntProperty", Size = 4 } } }).ToList(),
     }, Enumerable.Range(0, items).ToDictionary(i => $"0x{0x100000 + i * 0x100:X}", _ => body.ToList()));
 
+    /// <summary>Exports pasted one after another into one cheat table.</summary>
+    private static XDocument Pasted(params XDocument[] exports) => new(new XElement("CheatTable",
+        new XElement("CheatEntries", exports.SelectMany(d => d.Root!.Element("CheatEntries")!.Elements()))));
+
+    [Fact]
+    public void Two_exports_in_one_table_keep_their_own_lists()
+    {
+        // Two classes, each with a State of its own enum that a second field shares, and a third with a State that is a
+        // number: whichever is pasted last must not answer the others' links.
+        XDocument One(string enumAddr, string value, int at) => Export(new[] { Enum("State", at, enumAddr, value), Enum("Mode", at + 4, enumAddr, value) });
+        var a = One("0xE000", "Busy", 0x30);
+        var b = One("0xE100", "Asleep", 0x50);
+        var plain = Export(new[] { Leaf("State", "IntProperty", 0x70) });
+        foreach (var doc in new[] { Pasted(a, b, plain), Pasted(plain, b, a), Pasted(b, plain, a, a) })
+        {
+            AssertNamed(doc, "Busy", doc.Descendants("CheatEntry").Count(e => (string?)e.Element("Address") is "+30" or "+34"), "+30", "+34");
+            AssertNamed(doc, "Asleep", 2, "+50", "+54");
+        }
+    }
+
+    [Fact]
+    public void A_list_is_given_the_mark_only_when_another_record_links_to_it()
+    {
+        // The mark is part of the name the user sees, so it is written where it does something.
+        var doc = Export(new[] { Enum("State", 0x30), Enum("Mode", 0x34), Enum("Kind", 0x38, "0xE200", "Metal"), Leaf("Level", "IntProperty", 0x3C) });
+        string At(string address) => Desc(Records(doc).Single(e => (string?)e.Element("Address") == address));
+        Assert.Matches("^State #[0-9A-F]{4}$", At("+30"));
+        Assert.Equal(new[] { "Mode", "Kind", "Level" }, new[] { At("+34"), At("+38"), At("+3C") });
+        Assert.Equal(At("+30"), (string?)Records(doc).Single(e => (string?)e.Element("Address") == "+34").Element("DropDownListLink"));
+        // The same export twice reads the same.
+        Assert.Equal(doc.ToString(), Export(new[] { Enum("State", 0x30), Enum("Mode", 0x34), Enum("Kind", 0x38, "0xE200", "Metal"), Leaf("Level", "IntProperty", 0x3C) }).ToString());
+    }
+
     [Fact]
     public void Every_item_of_an_array_of_structs_shows_the_enums_names()
     {
