@@ -2007,6 +2007,33 @@ static void HookBlocks() {
         check("HOOK not switched on ⭐: nothing of it is kept -- no original to call, and the next try hooks it", !okE
               && Stark::s_originalPE == nullptr && !Stark::HasOriginal() && Stark::InstallHook(En) && CallTarget(En) == 0x12345678);
 
+        {
+            // A slot guessed wrong and found again elsewhere: the first address goes back to the game's own code, or its
+            // calls would run the second one's original with the wrong arguments.
+            HookReset();
+            const uintptr_t A = CodePage(kSafePE), B = CodePage(kOther);
+            const bool okA = Stark::InstallHook(A);
+            Stark::RemoveHook();
+            const bool okB = Stark::InstallHook(B);
+            const uint32_t vA = CallTarget(A), vB = CallTarget(B);
+            check("HOOK moved ⭐: hooked at a second address, each still runs its own code and only the second counts", okA && okB
+                  && vA == 0x12345678 && vB == 1 && Stark::GetHookFireCount() == 1 && Stark::HookedAddress() == B,
+                  F("A=%X B=%X fires=%llu", vA, vB, (unsigned long long)Stark::GetHookFireCount()).c_str());
+            Stark::RemoveHook();
+            const bool back = Stark::InstallHook(A);
+            const uint32_t wA = CallTarget(A), wB = CallTarget(B);
+            check("HOOK moved: ...and back to the first", back && wA == 0x12345678 && wB == 1 && Stark::GetHookFireCount() == 2
+                  && Stark::HookedAddress() == A, FirstLog('E', "").c_str());
+            Stark::RemoveHook();
+            g_enableRefused = reinterpret_cast<LPVOID>(B);
+            const bool okF = Stark::InstallHook(B);
+            g_enableRefused = nullptr;
+            const uint32_t xA = CallTarget(A), xB = CallTarget(B);
+            check("HOOK moved ⭐: a second address that will not switch on leaves both with their own code, and either can be hooked",
+                  !okF && xA == 0x12345678 && xB == 1 && Stark::InstallHook(A) && CallTarget(A) == 0x12345678
+                  && Stark::GetHookFireCount() == 3, F("A=%X B=%X", xA, xB).c_str());
+        }
+
         HookReset();
         const uintptr_t Hd = CodePage(kHdeError);
         const Falsch::Report hr = Falsch::VetHookTarget(Hd);
