@@ -4608,7 +4608,7 @@ then It:EnumProperty@30/1 typed='EColor::Blue' hex='02' enum=2 enumName='EColor:
     { "word.name.edge",
       R"~~('Sword' '')~~" },
     { "word.name.preserving",
-      R"~~('Sword_2' 'Sword_4')~~" },
+      R"~~('SWORD_2' 'Sword_4')~~" },
     { "word.object",
       R"~~('Sword' again 'Sword' then 'Shield_3' of nothing '' gone '' index 321 of nothing -1 gone -1)~~" },
     { "word.object.four-byte-names",

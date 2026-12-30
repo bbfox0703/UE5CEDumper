@@ -8424,8 +8424,8 @@ int main(int argc, char** argv) {
     // 5 on every one, so the right read renders "Thing_4". Own pool and name pool, like FNAMEMEASURE.
     {
         blk("FNAMENUMBER - FName::Number is read where the build keeps it");
-        enum : int32_t { nClass = 1, nThing, nNames };
-        const char* fnNames[nNames] = { "", "Class", "Thing" };
+        enum : int32_t { nClass = 1, nThing, nShown, nOther, nNames };
+        const char* fnNames[nNames] = { "", "Class", "Thing", "ThInG", "Other" };
         static uint8_t fnEntry[nNames][0x40] = {};
         static uintptr_t fnChunk[nNames + 1] = {};
         for (int i = 1; i < nNames; ++i) {
@@ -8439,6 +8439,7 @@ int main(int argc, char** argv) {
         const int  svNumN   = DynOff::FNAME_NUMBER;
 
         constexpr int kObjs = 17;   // [0] the metaclass, [1..16] Things
+        std::string shown;
         auto runCase = [&](bool ue4Order, uint8_t (&objs)[kObjs][0x40]) -> std::string {
             for (auto& o : objs) memset(o, 0, sizeof(o));
             const uintptr_t meta = reinterpret_cast<uintptr_t>(objs[0]);
@@ -8460,9 +8461,21 @@ int main(int argc, char** argv) {
                 const uintptr_t a = reinterpret_cast<uintptr_t>(objs[i]);
                 memcpy(fnPool.chunks[0].data() + static_cast<size_t>(i) * FakePool::kItemSize, &a, 8);
             }
+            // The object's own spelling is the DisplayIndex's; an index that is not this name in another case is none.
+            const auto shows = [&](int i, int32_t display) { memcpy(objs[i] + (ue4Order ? 0x1C : 0x20), &display, 4); };
+            shows(4, nShown); shows(5, nOther); shows(6, 0x7FFFFFF0);
             Aura::InitWithExtendedLayout(fnPool.Addr(), FakePool::kItemSize);
             Genau::DetectCasePreservingName();
             const std::string name = Ubel::GetName(reinterpret_cast<uintptr_t>(objs[3]));
+            const auto at = [&](int i) { return reinterpret_cast<uintptr_t>(objs[i]); };
+            shown = Ubel::GetName(at(4)) + " " + Ubel::ReadFNameAt(at(4), 0x18) + " " + Ubel::DecodeFNameBytes(objs[4] + 0x18, 12)
+                + " " + Ubel::DecodeFNameBytes(objs[4] + 0x18, 4) + " " + Ubel::GetName(at(5)) + " " + Ubel::GetName(at(6));
+            shows(3, nShown);   // the object at the address is another one, spelled another way
+            shown += " " + Ubel::GetName(at(3));
+            shows(3, nThing);
+            Linie::NameKey key;
+            shown += Ubel::ReadNameKey(at(4), key) && Ubel::NameKeyMatches(key, "Class", "ThInG_4") ? " key" : " no key";
+            shown += Aura::FindByName("ThInG_4") == at(4) && Aura::FindByName("Thing_4") == at(1) ? " found" : " lost";
             Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);   // before fnPool goes away
             return name;
         };
@@ -8472,10 +8485,13 @@ int main(int argc, char** argv) {
         check("FNAMENUMBER ⭐ A9-11: UE4 / 5.0 order -> FName::Number measured at +8", DynOff::FNAME_NUMBER == 8,
               std::to_string(DynOff::FNAME_NUMBER).c_str());
         check("FNAMENUMBER ⭐ A9-11: ...and the name renders with ITS number, Thing_4", n4 == "Thing_4", n4.c_str());
+        const char* asShown = "ThInG_4 ThInG_4 ThInG_4 Thing Thing_4 Thing_4 ThInG_4 key found";
+        check("FNAMENUMBER ⭐ UE4 / 5.0 order: each name in its object's own spelling, as the engine prints it", shown == asShown, shown.c_str());
         static uint8_t fnUe51[kObjs][0x40] = {};
         const std::string n51 = runCase(false, fnUe51);
         check("FNAMENUMBER control: 5.1+ order -> Number at +4 and Thing_4 too",
               DynOff::FNAME_NUMBER == 4 && n51 == "Thing_4", n51.c_str());
+        check("FNAMENUMBER ⭐ 5.1+ order: ...and there", shown == asShown, shown.c_str());
 
         DynOff::bCasePreservingName = svCpnN;
         DynOff::UOBJECT_OUTER       = svOuterN;
