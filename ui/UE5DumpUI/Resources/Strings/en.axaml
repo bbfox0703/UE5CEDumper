@@ -110,6 +110,8 @@
     <sys:String x:Key="str.Dump.Recheck">🔄 Re-check live</sys:String>
     <sys:String x:Key="str.Dump.Cancel">Cancel</sys:String>
     <!-- [DUMPDIFF-UI] Compare: the loaded dump against another Dump All file, as an HTML report. -->
+    <sys:String x:Key="str.Dump.MatchFailed">The file is loaded, but matching it with the live game failed: {0}. Use Re-check live to try again.</sys:String>
+    <sys:String x:Key="str.Dump.MatchCancelled">The file is loaded; matching it with the live game was cancelled. Use Re-check live to try again.</sys:String>
     <sys:String x:Key="str.Dump.Compare">Compare…</sys:String>
     <sys:String x:Key="str.Dump.Compare.IncludeEngine">Include engine types</sys:String>
     <sys:String x:Key="str.Dump.Compare.BreakingOnly">Breaking changes only</sys:String>
@@ -956,6 +958,7 @@
     <sys:String x:Key="str.Tip.ClassFilter.AutoDetect">Pre-tick classes that are provably engine/system noise — UI widgets, sound, textures, materials, particles, anim instances, or classes in an engine package. Safe by construction (never your gameplay classes); the picks are reversible — untick any you want to keep.</sys:String>
 
     <!-- Class Pivot: right-click hide + hidden-class chips -->
+    <sys:String x:Key="str.Pivot.Discover.SnapshotGone">The snapshot these targets came from is no longer in the list. Search for changed targets again.</sys:String>
     <sys:String x:Key="str.Pivot.HideClass">Hide selected class from picker</sys:String>
     <sys:String x:Key="str.Pivot.HiddenHeader">Hidden classes (Pivot only):</sys:String>
 
