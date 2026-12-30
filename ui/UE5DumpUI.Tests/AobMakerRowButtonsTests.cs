@@ -156,7 +156,10 @@ public class AobMakerRowButtonsTests : IDisposable
                                        aobMaker: status);
         vm.SetEngineState(Game);
         await vm.PendingRefresh!;
-        vm.DiffB = new SnapshotMeta { Label = "B", PeHash = "PE", GameSessionId = diffBSession };
+        // The rows' own diff says which launch their addresses are of, so one is run.
+        vm.DiffA = new SnapshotMeta { Id = 1, Label = "A", PeHash = "PE", GameSessionId = diffBSession };
+        vm.DiffB = new SnapshotMeta { Id = 2, Label = "B", PeHash = "PE", GameSessionId = diffBSession };
+        await vm.RunDiffCommand.ExecuteAsync(null);
         return vm;
     }
 
@@ -224,22 +227,27 @@ public class AobMakerRowButtonsTests : IDisposable
     // ---- [AOBM-VALUE-ROWS-CE] SPC ----
 
     [Fact]
-    public async Task Spc_result_row_plus_CE_needs_the_newest_pick_to_be_this_launch()
+    public async Task Spc_result_row_plus_CE_needs_the_run_that_filled_it_to_be_this_launchs()
     {
         var store = new SnapshotStore(new MockPlatformService(_dir));
         var ct = TestContext.Current.CancellationToken;
         store.SetActiveGame("PE");
-        long id = await store.CreateSnapshotAsync(new SnapshotMeta { Label = "S1", PeHash = "PE", GameSessionId = "PE-T" }, ct);
-        var o = new SnapshotCapturedObject { Index = 1, Addr = "0x7FF600001000", Name = "O_1", ClassName = "C", Path = "/G.M:L.O_1" };
-        o.Fields.Add(new SnapshotCapturedField { Name = "HP", Type = "IntProperty", Hex = "64000000", Offset = 0x10 });
-        await store.WriteChunkAsync(id, new[] { o }, ct);
-        await store.FinalizeSnapshotAsync(id, 1, 1, ct);
+        foreach (var label in new[] { "S1", "S2" })
+        {
+            long id = await store.CreateSnapshotAsync(new SnapshotMeta { Label = label, PeHash = "PE", GameSessionId = "PE-T" }, ct);
+            var o = new SnapshotCapturedObject { Index = 1, Addr = "0x7FF600001000", Name = "O_1", ClassName = "C", Path = "/G.M:L.O_1" };
+            o.Fields.Add(new SnapshotCapturedField { Name = "HP", Type = "IntProperty", Hex = "64000000", Offset = 0x10 });
+            await store.WriteChunkAsync(id, new[] { o }, ct);
+            await store.FinalizeSnapshotAsync(id, 1, 1, ct);
+        }
 
         var bridge = new ScriptedAobMakerBridge { Available = true };
         var vm = new SpcQueryViewModel(store, _log, aobMaker: Up(bridge));
         vm.SetEngineState(Game);
         await vm.PendingRefresh!;
         foreach (var p in vm.SnapshotPicks) p.IsSelected = true;
+        Assert.False(vm.CanPushResultRowToCe);   // no run has filled the rows yet
+        await vm.RunQueryCommand.ExecuteAsync(null);
         Assert.True(vm.CanPushResultRowToCe);
 
         var row = new SpcResultRow
