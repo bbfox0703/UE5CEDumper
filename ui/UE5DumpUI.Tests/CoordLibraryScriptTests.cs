@@ -387,7 +387,21 @@ public class CoordLibraryScriptTests
 
     [Fact]
     public void Generate_CapsRenderedRows()
-        => Assert.Contains("DISPLAY_CAP", Gen(E("A")));
+        => Assert.Contains("local DISPLAY_CAP = 500 ", Gen(E("A")));
+
+    // A fill costs CE about a millisecond a row, so one per key pressed holds the window up. [COORDPICKER-FILTER-SLOW-2026-12-30]
+    [Theory]
+    [InlineData(CoordLibraryScriptGenerator.Flavour.Dll)]
+    [InlineData(CoordLibraryScriptGenerator.Flavour.NoDll)]
+    public void Typing_fills_the_list_once_the_typing_stops(CoordLibraryScriptGenerator.Flavour flavour)
+    {
+        var s = CoordLibraryScriptGenerator.Generate(new[] { E("A") }, flavour, out _);
+        Assert.DoesNotContain("edtFilter.OnChange = rebuild", s);
+        Assert.Contains("edtFilter.OnChange = function() tmrFilter.Enabled = false; tmrFilter.Enabled = true end", s);
+        // The window owns the timer, so closing it ends the wait too.
+        Assert.Contains($"local tmrFilter = createTimer({CoordLibraryScriptGenerator.FormGlobal(flavour)}, false)", s);
+        Assert.Contains("tmrFilter.OnTimer = function(t) t.Enabled = false; rebuild() end", s);
+    }
 
     // ── Sorting + groups ─────────────────────────────────────────────────
 
