@@ -967,6 +967,32 @@ int main() {
         g_candidates = { unnamed.Addr() };
         check("DECOY.05 none qualifies: the decoy stays, and reads none", UE5_Init() && g_cachedGObjects == decoy.Addr()
               && UE5_GetObjectCount() == 0 && std::string(g_cachedGObjectsMethod) == "aob");
+        // [DECOY-WITH-A-COUNT-2026-12-30] A structure with a count of its own, and nothing in it that is an object.
+        FreshSession(); findsAll();
+        g_found.GObjects = unnamed.Addr();
+        g_static = real.Addr();
+        check("DECOY.07 a decoy that has a count is replaced by the static array", UE5_Init() && g_cachedGObjects == real.Addr()
+              && std::string(g_cachedGObjectsMethod) == "static_struct_recovery" && UE5_GetObjectByIndex(14) == hero && !Aura::PoolInFlux(),
+              std::string(g_cachedGObjectsMethod) + " " + num(UE5_GetObjectCount()) + " " + Aura::GetItemDetect());
+        FreshSession(); findsAll();
+        g_found.GObjects = unnamed.Addr();
+        g_candidates = { small.Addr(), real.Addr() };
+        check("DECOY.08 ...and by the heap's", UE5_Init() && g_cachedGObjects == real.Addr()
+              && std::string(g_cachedGObjectsMethod) == "data_scan_recovery", std::string(g_cachedGObjectsMethod));
+        FreshSession(); findsAll();
+        g_found.GObjects = unnamed.Addr();
+        check("DECOY.09 with nothing to take its place it stays, count and all", UE5_Init() && g_cachedGObjects == unnamed.Addr()
+              && UE5_GetObjectCount() == 200 && std::string(g_cachedGObjectsMethod) == "aob", num(UE5_GetObjectCount()));
+        // Objects whose names do not read are objects: the names are what is wrong, and another array would not help.
+        ArrayFx mute;
+        const uintptr_t nobody = Obj(cActor, "None");
+        Put32(nobody, Grimoire::OFF_UOBJECT_NAME, 0);
+        mute.Fill(std::vector<uintptr_t>(200, nobody), 0, false);
+        FreshSession(); findsAll();
+        g_found.GObjects = mute.Addr();
+        g_static = real.Addr();
+        check("DECOY.10 an array of objects with no readable name is not a decoy", UE5_Init() && g_cachedGObjects == mute.Addr()
+              && std::string(g_cachedGObjectsMethod) == "aob", std::string(g_cachedGObjectsMethod) + " " + Aura::GetItemDetect());
     }
 
     {   blk("GWORLD - a slot that holds no World is recovered, and its pattern's data go with it");
