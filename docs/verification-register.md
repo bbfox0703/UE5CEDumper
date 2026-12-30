@@ -1069,7 +1069,7 @@ must not move, and the release notes say it is untested.
    the rest are derived from sizeof(FProperty) as on stock. Acceptance: a map, a set and an enum field read right in
    the Live Walker.
 
-### 🟡 A GObjects CE pointer resolves in Cheat Engine (built 2026-11-19, ships in the next build) — `[CEPTR-OBJECTS-2026-11-19]`
+### ✅ A GObjects CE pointer resolves in Cheat Engine (built 2026-11-19; done 2026-12-30, build 3849) — `[CEPTR-OBJECTS-2026-11-19]`
 
 `get_ce_pointer_info` (the MCP tool `read_ce_pointer`) on a chunked direct-layout array: `ce_base` is the latched
 row's Objects field (`gobjects_rva` + `objects_offset`), then three offsets `[field, item, chunk*8]`, because CE reads
@@ -1078,8 +1078,10 @@ row's Objects field (`gobjects_rva` + `objects_offset`), then three offsets `[fi
 chain for each row Aura latches on a fake array reaches `Aura::GetByIndex`). No CE record built from the reply has been
 opened on a running game.
 
-1. ⬜ **A base-anchored array** (DumperTest Shipping, where GOBJ_ES53_1 publishes the FUObjectArray base; the scan log
-   latches UE5-Extended). Acceptance, both sides: the pipe reply for a live object (one in chunk 1 or later if the
+1. ✅ **A base-anchored array** (2026-12-30, build 3849, DumperTest56 Shipping, UE 5.6, `GOBJ_ES53_1`): `gobjects_rva`
+   0x89710C0, `ce_base` +0x89710D0, `objects_offset` 16, three offsets; in Cheat Engine 7.7 the records made of them for
+   `MaxWalkSpeed`, `GravityScale` and `JumpZVelocity` showed each field's address and value. *Was:* DumperTest Shipping, where
+   GOBJ_ES53_1 publishes the FUObjectArray base and the scan log latches UE5-Extended. Acceptance, both sides: the pipe reply for a live object (one in chunk 1 or later if the
    count reaches it, else any) carries `objects_offset: 16`, a `ce_base` 0x10 past `gobjects_rva` and three offsets;
    a CE pointer record made of exactly `ce_base` + `ce_offsets` shows the address `addr + field_offset`, and its value
    equals what `read_instance` reports for that field.
@@ -1110,16 +1112,18 @@ dll_helpers_test `RESCANPLAN` / `RESCANAPPLY` / `NAMEORDER`, `RescanReinitSource
    `init-*.log` `apply_rescan: GObjects=0x... (data_heuristic) Objects=<large>, ... offsets measured`; the object tree
    fills. A `none_qualified` answer with the log's candidate lines is the case to reopen.
 
-### ⬜ A pass that names nothing is not trusted once a pass named (build 3780) — `[RESCAN-SPARSE-TABLE-2026-11-24]`
+### 🟡 A pass that names nothing is not trusted once a pass named (build 3780) — `[RESCAN-SPARSE-TABLE-2026-11-24]`
 
 Aura's item-layout detection refuses a pass that resolved no name, once another pass resolved names with FNamePool
 up, and its weak fallback keeps the pass that named. It changes detection for every game. Unit tests: dll_core_test
 NAMELESSFLAT (red without the gate, in 9 of 9 runs) and its control, and RESCAN's sparse structure; in the C++
 self-tests the gate fires only in NAMELESSFLAT, so no existing check moved.
 
-1. 🟡 **No standard title moves.** ✅ UE 5.4 (2026-12-30, build 3847): 24-byte items, 24,552 objects, no "not trusted
-   outright" line. ✅ UE 5.8 (the same day and build): 24-byte items, object at +0x08, 34,596 objects, no such line. A UE4
-   title left. Acceptance: on DumperTest Shipping (UE 5.4), DumperTest58 Shipping (UE 5.8) and
+1. ✅ **No standard title moves.** UE 4 (2026-12-30, build 3849): UE 4.23 and 4.27 fixtures (Shipping), 24-byte items, 39,225
+   and 15,909 objects; NEKOPALIVE (UE 4.11), 16-byte items, 25,749 objects; the first 200 of each all named, no "not trusted
+   outright" line, and on 4.27 the item size of its December logs. UE 5.4 (2026-12-30, build 3847): 24-byte items, 24,552 objects, no "not trusted
+   outright" line. UE 5.8 (the same day and build): 24-byte items, object at +0x08, 34,596 objects, no such line.
+   Acceptance: on DumperTest Shipping (UE 5.4), DumperTest58 Shipping (UE 5.8) and
    one UE4 title, the DLL log's `ObjectArray: FUObjectItem size ...` line (item size, object offset) and the object
    count match the last build's run, no `pass validated ... that name nothing ... -- not trusted outright` line
    appears, and the object tree fills as before.

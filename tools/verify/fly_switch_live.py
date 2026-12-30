@@ -2,7 +2,7 @@
 
     uv run python tools/verify/fly_switch_live.py [--pid N]
 
-Needs a DumperTest (its third-person map) with build 3849 or later injected, and no other client that flies. It makes a
+Needs a DumperTest (its third-person map) with the DLL injected, and no other client that flies. It makes a
 second pawn with the game's own functions (UnPossess, then the game mode's RestartPlayer), so nothing but the running game
 answers. It destroys the first pawn and one wall at the end, so the game must be closed afterwards.
 

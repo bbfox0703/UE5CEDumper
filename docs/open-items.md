@@ -41,8 +41,7 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
 | `[FTEXT-DISPLAYED-2026-12-23]` | MED | Check that a translated text shows as displayed on UE 5.0 to 5.4 and UE4, and that a string-table text does on any version. | a translated UE4 or UE 5.0-5.4 game | todo |
-| `[CEPTR-OBJECTS-2026-11-19]` | MED | A Cheat Engine pointer record made from the tool's reply must land on the field, on a game whose object list is found by its outer base (the inner form passed). | Cheat Engine | register |
-| `[RESCAN-SPARSE-TABLE-2026-11-24]` | MED | Confirm the stricter object-list check changes nothing on normal games: same layout and object count on one UE4 title (5.4 and 5.8 passed). | a UE4 game | register |
+| `[RESCAN-SPARSE-TABLE-2026-11-24]` | LOW | See the stricter object-list check refuse a layout on a real title and keep the right one; no title here logs it (UE 4.11 to 5.8 pass unchanged). | a user's log | register |
 | `[STARK-DRAIN-OFF-GAME-THREAD]` | MED | See one queued request left for the game thread when a worker thread calls ProcessEvent first; stark_drain_suspend.py can force it. | DumperTest 5.8 Development | todo |
 | `[VND10-A1]` | MED | Phantom Blade Zero's own object layout was only tested on made-up memory; run it on the game once, including map, set and enum fields. | Phantom Blade Zero | register |
 | `[CEXML-HANDLE-HOP]` | MED | Locate an object reachable only through a weak pointer or delegate, Copy CE XML, and check the table starts at that object with a warning. | PUKEY GODDESS SHOT TRICK + Cheat Engine | todo |
@@ -69,10 +68,9 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `Snapshot capture too slow on huge games` | LOW | Time a snapshot capture on the original 433,000-object case after the parallel capture, larger chunk and noise-skip changes. | FINAL FANTASY VII REBIRTH | todo |
 | `[PEHOOK-2026-08-17]` | LOW | The table of ProcessEvent slots has no live witness for UE 5.2 and for its 4.11-4.14, 4.16, 4.21-4.22 and 4.26 rows; note the slot when such a game runs. | games on UE 5.2, 4.11-4.14, 4.16, 4.21, 4.22, 4.26 | register |
 | `Property freeze (Route B)` | - | Run a property freeze while enemies die, respawn and the level changes: watch frame rate, re-scan timing and that no stale object is written. | Geri (UE 4.27) or a game with respawns; Cheat Engine | register |
-| `[VER-410-GATE]` | LOW | Run the two version marker programs, check that a UE 4.11 game still scans, and re-run tier1_host_survey over both Steam libraries. | NEKOPALIVE | todo |
-| `[UE-OVERRIDE-411]` | LOW | Check the -13 reply past 1 KB of parameters and which version overrides a UE 4.x title accepts or refuses. | NEKOPALIVE | todo |
+| `[UE-OVERRIDE-411]` | LOW | See the mailbox refuse (-13) a function whose parameters take more than 1 KB (the overrides passed on UE 4.11, 4.23 and 4.27). | a game with such a function | todo |
 | `A second, FREE readout this run did NOT take` | INFO | Read a void function's ret_offset on a UE 4.11-4.17 title; it should be 65535. | NEKOPALIVE | todo |
-| `[UE-OVERRIDE-HINT-AUTO]` | LOW | Check the Auto version choice on a UE4 title, the pending note when nothing is detected, and the fallback climbing back. | NEKOPALIVE or Extinction, and Elliot | todo |
+| `[UE-OVERRIDE-HINT-AUTO]` | LOW | Check the pending note of the Auto version choice when nothing is detected, and the fallback climbing back (Auto passed on UE 4.11, 4.23 and 4.27). | Elliot | todo |
 | `[CT-UE4-MULTICAST-SPELLING]` | LOW | See a multicast delegate parameter decoded in Call Trace on UE 4.18-4.22. | OCTOPATH or DQ XI S | todo |
 | `[FINDINST-FNAME-NUMBER]` | LOW | Check that Instance Finder shows BCS_PlayerProgressSubsystem with its number, and that find_object accepts that full name. | PUKEY GODDESS SHOT TRICK | todo |
 | `Between first-scan live-verify` | LOW | Run a group scan whose first round uses Between on a slot, on a running game. | SEED BATTLE DESTINY REMASTERED | todo |

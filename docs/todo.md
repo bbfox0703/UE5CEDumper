@@ -17,7 +17,7 @@ grep for here.
 > `grep` its tag across all of `docs/`; when you close a step, edit its heading in the same commit
 > ([working-lessons.md](working-lessons.md) §1.ab).
 >
-> **Live checks:** [verification-register.md](verification-register.md) holds **8 open batches** needing a running game.
+> **Live checks:** [verification-register.md](verification-register.md) holds **7 open batches** needing a running game.
 > The number is derived, never hand-adjusted (`tools/check_derived_counts.py` prints the command). Offer them whenever
 > the maintainer has a game up.
 >
@@ -991,7 +991,7 @@ source and editor are installed for when they are needed.
   hotkey path has no test. **Decided 2026-10-14 (the maintainer: accepted):** a connect with the features off now
   tears down only an owed untick, so a Fly or Keep Foreground started from a CE record while the features are off is left alone (reverting
   the narrowing restores the broad teardown).
-- ✅ `[VER-410-GATE]` **BUILT 2026-10-08, in source; refused live on IS Defense 2026-10-09, `[LIVE-3646]`** (red `3b4e5e4d`, green `d0260b4f`, rig `5af81317` /
+- ✅ `[VER-410-GATE]` **BUILT 2026-10-08, in source; refused live on IS Defense 2026-10-09, `[LIVE-3646]`; the rest done 2026-12-30, `[LIVEPASS-C-2026-12-30]`** (red `3b4e5e4d`, green `d0260b4f`, rig `5af81317` /
   `9ade3939`; 6 / 6 mutants killed) -- live check owed: `uv run python tools/verify/b25_marker_exes.py build`, run each exe,
   inject, trigger the scan, then `check` (C refused, D scanned, A and B as before); then IS Defense through a
   refreshed proxy (the corroboration line, "SKIPPING the scan", no GObjects batch, `is_version_too_old: true`,
@@ -4155,6 +4155,23 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
+- ✅ **Live pass, third part `[LIVEPASS-C-2026-12-30]`** (build 3849, Shipping builds, through the pipe unless a line says otherwise):
+  - `[FLY-NOCLIP-SWITCH-2026-12-30]`, `[FLY-MODE-NONE-2026-12-30]`, `[SEETHRU-FREED-ACTOR-2026-12-30]` (`fly_switch_live.py`, DumperTest, UE 5.4, all
+    checks passed): with two characters, the one switched away from collides again while Fly goes on, both ways round; an OFF
+    after a destroyed first one gives the second its collision; Fly turned on with the movement disabled gives back a mode the
+    pawn moves in; a wall See-through hid and the game then destroyed left the record at once.
+  - `[CEPTR-OBJECTS-2026-11-19]`: DumperTest56 (UE 5.6), in the register.
+  - In Cheat Engine 7.7 on the same game: the invoke helper 1.8 called `KismetStringLibrary.Len` with "hello world" and read 11; the
+    dissect module made a structure of 411 rows for `CharacterMovementComponent`, gave the same one the second time, and a new
+    one after it was deleted `[DISSECT-FREED-STRUCTURE-2026-12-30]`.
+  - `[RESCAN-SPARSE-TABLE-2026-11-24]`: UE 4.11, 4.23 and 4.27, in the register.
+  - `[UE-OVERRIDE-411]`, `[UE-OVERRIDE-HINT-AUTO]`: on UE 4.23 and 4.27, 4.11 and 4.15 are refused and 4.18 to 5.4 accepted; on NEKOPALIVE
+    (UE 4.11) 4.11, 4.15 and 4.17 are accepted and 4.18 to 5.4 refused, each time with the two offsets named and the version left as it
+    was. Auto gave 423, 427 and 411 back at once.
+  - `[VER-410-GATE]`, its last three checks: the six marker programs pass (A, D and F scanned, B, C and E refused); NEKOPALIVE is
+    scanned, reads 4.11, and a function call works; the survey of both Steam libraries reads 23 programs, IS Defense
+    alone below the floor.
+  - `[SCANDRIVES-FLAT-PROJECT-2026-12-30]`: a scan of a real drive and `ac15_drive_oracle.py` gave the same 79 rows with the same names.
 - ✅ The second code re-read of 2026-12-30, 22 defects, red then green; the panels first:
   - `[VS-CANCELLED-REFINE-2026-12-30]`: a cancelled Next Scan was finished by the DLL all the same, so Load More put rows of the pruned
     set under the old page. The panel now waits for it and shows what the session holds, single and group.
