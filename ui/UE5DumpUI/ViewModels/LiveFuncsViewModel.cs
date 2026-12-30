@@ -1246,6 +1246,8 @@ public partial class LiveFuncsViewModel : ViewModelBase
         {
             ClearError();
             IsBusy = true;
+            // The stop sent on leaving the tab is answered first: this Start frees the trace that answer offers.
+            await PendingAutoStop;
             var refusal = new Ref<string?>();
             var trace = await TraceOptionsForStartAsync(refusal);
             if (refusal.Value != null)
