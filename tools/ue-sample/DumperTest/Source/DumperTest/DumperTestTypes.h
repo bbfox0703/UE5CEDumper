@@ -151,6 +151,19 @@ struct FDumperTestStat
 	UPROPERTY() FText Label;
 };
 
+/// [INT8-PREVIEW] A signed byte in a struct, for the one-line preview of the struct: `Low` is negative and `High` is the
+/// same kind of byte unsigned, so a preview that reads either the wrong way shows it. No other fixture struct has an
+/// Int8 member.
+USTRUCT(BlueprintType)
+struct FDumperTestInt8Box
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int8  Low  = -7;
+	UPROPERTY() uint8 High = 250;
+	UPROPERTY() int32 After = 4177;
+};
+
 // ============================================================
 // FDumperTestVec3f — deliberately 4-ALIGNED POD (audit #5 M3).
 //

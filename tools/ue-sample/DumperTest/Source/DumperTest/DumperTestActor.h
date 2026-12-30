@@ -1278,4 +1278,15 @@ public:
 	}
 	UFUNCTION()
 	UObject* Vnd584_EchoSoftSpec(const FDumperTestSoftSpec& Spec) const { return Spec.Icon.Get(); }
+
+	// ⚠ AFTER every other member, so no earlier field moves.
+	/// [INT8-PREVIEW] previews as Low -7, High 250, After 4177.
+	UPROPERTY() FDumperTestInt8Box Int8Box;
+	UPROPERTY() TArray<FDumperTestInt8Box> Arr_Int8Box;
+	/// [DATATABLE-SUBCLASS-2026-12-23] A UDataTable subclass whose rows are those of Table_Small, its parent table.
+	UPROPERTY() TObjectPtr<UDataTable> Table_Composite;
+	/// The Blueprint-made classes of Content/BpFields (make_blueprint_fields.py), one actor each: two siblings with a
+	/// variable of one name, a bool that is a whole byte, and names that start with a Chinese character. Empty when the
+	/// package was cooked without them.
+	UPROPERTY() TArray<TObjectPtr<AActor>> BpFieldActors;
 };

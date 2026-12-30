@@ -22,5 +22,11 @@ public class DumperTest : ModuleRules
 		// DINPUT8.dll. If it does not, the reference was optimised away and a launch would waste
 		// a whole session proving nothing.
 		PublicSystemLibraries.AddRange(new string[] { "dinput8.lib", "dxguid.lib" });
+
+		// DumperTestAuthoring adds Blueprint variables, in the editor only.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "BlueprintGraph" });
+		}
 	}
 }
