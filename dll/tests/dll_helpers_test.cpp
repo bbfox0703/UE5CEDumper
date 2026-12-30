@@ -71,6 +71,7 @@ extern "C" {
 #include <memory>   // getenv for DLL_TEST_TRACE
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <future>
 #include <map>
 #include <stdexcept>
@@ -3036,6 +3037,46 @@ static void Test_ValueScan_BuildNumericTargets() {
         EXPECT("-5 has NO UInt16", ts.Find(DT::UInt16) == nullptr);
         EXPECT("-5 has NO UInt32", ts.Find(DT::UInt32) == nullptr);
         EXPECT("-5 has NO UInt64", ts.Find(DT::UInt64) == nullptr);
+    }
+    // A number no float can hold: nothing of that width equals it -- not 0, not infinity.
+    {
+        using ST = Radar::ScanType;
+        auto matches = [&](const char* text, ST st, float cur) {
+            Radar::NumericTargetSet ts;
+            if (!Radar::BuildNumericTargets(DT::NumericNoByte, text, ts, Radar::RoundMode::Round, st)) return false;
+            return Radar::ComparePredicate(DT::Float, st, reinterpret_cast<const uint8_t*>(&cur),
+                                           ts.FindEntry(DT::Float), nullptr);
+        };
+        const float inf = std::numeric_limits<float>::infinity();
+        EXPECT("float range: Exact 1e-50 is not a float 0", !matches("1e-50", ST::Exact, 0.0f));
+        EXPECT("float range: Exact 1e39 is not a float infinity", !matches("1e39", ST::Exact, inf));
+        EXPECT("float range: Exact -1e39 is not a float -infinity", !matches("-1e39", ST::Exact, -inf));
+        EXPECT("float range: Exact 0 still finds a float 0", matches("0", ST::Exact, 0.0f));
+        EXPECT("float range: Exact inf still finds infinity", matches("inf", ST::Exact, inf));
+        EXPECT("float range: Smaller 1e39 takes every float", matches("1e39", ST::Smaller, 3.0e38f));
+        EXPECT("float range: Bigger -1e39 takes every float", matches("-1e39", ST::Bigger, -3.0e38f));
+        EXPECT("float range: Bigger 1e39 takes none", !matches("1e39", ST::Bigger, 3.0e38f));
+        EXPECT("float range: Bigger 1e-50 takes 0.3", matches("1e-50", ST::Bigger, 0.3f));
+        EXPECT("float range: Bigger 1e-50 does not take 0", !matches("1e-50", ST::Bigger, 0.0f));
+        EXPECT("float range: Smaller 1e-50 takes 0", matches("1e-50", ST::Smaller, 0.0f));
+        EXPECT("float range: Bigger -1e-50 takes 0", matches("-1e-50", ST::Bigger, 0.0f));
+        Radar::NumericTargetSet ts;
+        EXPECT("float range: 1e-50 ok", Radar::BuildNumericTargets(DT::NumericNoByte, "1e-50", ts));
+        EXPECT("float range: 1e-50 keeps its Double", ts.Find(DT::Double) != nullptr);
+
+        auto between = [&](const char* a, const char* b, float cur) {
+            Radar::NumericTargetSet l, h;
+            if (!Radar::BuildNumericBetweenTargets(DT::NumericNoByte, a, b, l, h)) return false;
+            return Radar::ComparePredicate(DT::Float, ST::Between, reinterpret_cast<const uint8_t*>(&cur),
+                                           l.FindEntry(DT::Float), h.Find(DT::Float));
+        };
+        EXPECT("float range: 1e-50..0.5 leaves 0 out", !between("1e-50", "0.5", 0.0f));
+        EXPECT("float range: 1e-50..0.5 takes 0.3", between("1e-50", "0.5", 0.3f));
+        EXPECT("float range: 10..1e39 takes 3e38", between("10", "1e39", 3.0e38f));
+        EXPECT("float range: 10..1e39 leaves infinity out", !between("10", "1e39", inf));
+        EXPECT("float range: 1e39..1e40 takes no infinity", !between("1e39", "1e40", inf));
+        EXPECT("float range: ...nor the largest float", !between("1e40", "1e39", (std::numeric_limits<float>::max)()));
+        EXPECT("float range: -1e39..1e39 takes 0", between("-1e39", "1e39", 0.0f));
     }
     // ---- ordered predicates against a target outside a width's range ---------
     // "Does the target fit this width" is right for Exact and WRONG for the
