@@ -1509,7 +1509,7 @@ public class InvokeScriptTests
         var script = PointerParamScript();
         var expr = script.Substring(script.IndexOf("local h = s:match", System.StringComparison.Ordinal));
 
-        int decimalFirst = expr.IndexOf("tonumber(s))", System.StringComparison.Ordinal);
+        int decimalFirst = expr.IndexOf("math.tointeger(tonumber(s))", System.StringComparison.Ordinal);
         int hexFallback = expr.IndexOf("tonumber(s,16)", System.StringComparison.Ordinal);
 
         Assert.True(decimalFirst >= 0, "decimal parse missing");
@@ -3246,6 +3246,9 @@ public class InvokeScriptTests
               check('0xFFFFFFFFFFFFFFFF', isName, -1)
               check('0x1FFFFFFFFFFFFFFFF', isName, nil)
               check('99999999999999999999', isName, nil)
+              check('9999999999999999999', isName, nil)
+              check('9223372036854775807', isName, math.maxinteger)
+              check('-1', isName, -1)
               check('Head', isName, nil)
               check('0x1F2G', isName, nil)
               check('1.5', isName, nil)

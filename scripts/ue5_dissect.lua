@@ -40,9 +40,11 @@
 _ue5_dissect_state = _ue5_dissect_state or {
   structList  = {},   -- saved CE structure references
   structCache = {},   -- process, class address, depth and name -> CE structure (avoids duplicates)
+  structNames = {},   -- the name each of them was given (see isListed)
   -- auto-mode state is added on demand and is nil while auto mode is off
 }
 local ST = _ue5_dissect_state
+ST.structNames = ST.structNames or {}   -- a table an older copy of this file made has none
 local dissect = {}            -- public API table (re-created per load; state is global)
 local MAX_STRUCT_DEPTH = 6    -- prevent infinite StructProperty recursion
 local UOBJECT_VTABLE_SIZE = 8 -- 64-bit pointer
@@ -205,6 +207,15 @@ local TYPE_MAP = {
 
 -- Fallback for unknown property types
 local function getTypeInfo(typeName, fieldSize)
+    -- The value is at the front of an optional, and the walk does not say which type it is: one hex row, 8 bytes
+    -- where there are 8 (it may be a pointer), as the CE XML export writes it. CE takes a dword row's width from its
+    -- type and not from Bytesize. [DISSECT-OPTIONAL-WIDTH-2026-12-30]
+    if typeName == "OptionalProperty" and fieldSize > 0 then
+        if     fieldSize >= 8 then return vtQword, 8, "dtHexadecimal"
+        elseif fieldSize >= 4 then return vtDword, 4, "dtHexadecimal"
+        elseif fieldSize >= 2 then return vtWord,  2, "dtHexadecimal"
+        else                       return vtByte,  1, "dtHexadecimal" end
+    end
     local entry = TYPE_MAP[typeName]
     if entry then
         -- For EnumProperty, prefer the actual field size
@@ -605,6 +616,18 @@ local function addUObjectHeader(ceStruct, probeAddr)
     addIfMissing(detectOuterOffset(probeAddr), "Outer", vtPointer)
 end
 
+-- True while CE still has the structure under the name we gave it. CE frees one the user deletes, and all of them when
+-- a table is loaded over them; our reference to it then points at freed memory, or at a structure of the user's that
+-- got the same address. Nothing may be read from it before this. [DISSECT-FREED-STRUCTURE-2026-12-30]
+local function isListed(s)
+    local name = ST.structNames[s]
+    for i = 0, getStructureCount() - 1 do
+        local listed = getStructure(i)
+        if listed == s then return name == nil or listed.Name == name end
+    end
+    return false
+end
+
 -- ----------------------------------------------------------------
 -- PUBLIC: Create a CE Structure from a UClass address or object instance
 --
@@ -658,9 +681,14 @@ function dissect.createFromClass(classAddr, structName, maxDepth)
     -- Check cache — reuse if already built. The name alone does not identify a structure: this table outlives the
     -- process CE is attached to, two packages can hold a class of one name, and the depth decides the rows.
     local cacheKey = string.format("%d|%X|%d|%s", getOpenedProcessID(), classAddr, maxDepth, structName)
-    if ST.structCache[cacheKey] then
-        log("Reusing cached struct: %s", structName)
-        return ST.structCache[cacheKey]
+    local cached = ST.structCache[cacheKey]
+    if cached then
+        if isListed(cached) then
+            log("Reusing cached struct: %s", structName)
+            return cached
+        end
+        ST.structCache[cacheKey] = nil
+        ST.structNames[cached] = false     -- no structure has this name: clearAll must leave it alone
     end
 
     log("Creating struct: %s (class=0x%X)", structName, classAddr)
@@ -701,6 +729,7 @@ function dissect.createFromClass(classAddr, structName, maxDepth)
     -- Register globally
     ceStruct.addToGlobalStructureList()
     ST.structList[#ST.structList + 1] = ceStruct
+    ST.structNames[ceStruct] = structName
     -- Not kept when the offsets were unmeasured: the warning above tells the user to re-scan and build it again, and
     -- a kept one would come back with the old rows.
     if not (okV and verdict and not verdict.measured) then ST.structCache[cacheKey] = ceStruct end
@@ -1257,11 +1286,14 @@ end
 -- ----------------------------------------------------------------
 function dissect.clearAll()
     for _, s in ipairs(ST.structList) do
-        pcall(function() s:removeFromGlobalStructureList() end)
-        pcall(function() s:Destroy() end)
+        if isListed(s) then
+            pcall(function() s:removeFromGlobalStructureList() end)
+            pcall(function() s:Destroy() end)
+        end
     end
     ST.structList = {}
     ST.structCache = {}
+    ST.structNames = {}
     log("All structures cleared")
 end
 

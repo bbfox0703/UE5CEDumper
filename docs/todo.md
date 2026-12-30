@@ -4169,6 +4169,11 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   - `[DUMP-CONTAINER-TYPES-2026-12-30]`, `[DUMP-BOOL-BIT-2026-12-30]`: Dump All did not say what a map or set holds, nor which bit a packed
     flag is, so Compare called a retyped map or a flag that moved within its byte unchanged. It writes both from build 3849 on, Compare
     and `diff_dumps.py` compare them when both files have them, and Dump Explorer shows and searches them.
+  - `[INVOKE-QUEUED-STRING-FREED-2026-12-30]`, `[INVOKE-BUSY-MAILBOX-2026-12-30]` (invoke helper 1.8): a call that ended as "still queued" lost its
+    string buffers to the next one, and a command a generated script had left running was overwritten and reported as a success.
+  - `[DISSECT-FREED-STRUCTURE-2026-12-30]`, `[DISSECT-OPTIONAL-WIDTH-2026-12-30]`: the dissect module returned a structure Cheat Engine had
+    freed, and showed the low half of an optional's pointer as a decimal number.
+  - `[CEFORM-UNREAD-ADDRESS-2026-12-30]`: the CE invoke form sent a null pointer or None for text it could not read in an address or FName box.
 - ✅ **A .usmap could not be read when a class had an optional list `[USMAP-NESTED-CONTAINER-2026-12-30]`** (2026-12-30, found
   by the live pass on DumperTest59, red then green, C++ and C#). `TOptional<TArray<X>>`, and an optional map, set or
   optional, was written as "optional, list" with nothing said of what the list holds, so a reader took the next record's
