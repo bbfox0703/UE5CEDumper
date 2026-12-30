@@ -2457,6 +2457,9 @@ static void TryInstallGameThreadHook(bool force = false) {
         uint64_t last = s_lastHookAttemptMs.load(std::memory_order_relaxed);
         if (now - last < kHookRetryCooldownMs) return;   // too soon — stay quiet
     }
+    const uintptr_t peAddr = ResolveProcessEventAddr();
+    // The pre-flight refused this very code, and said so then. A user's own attempt still asks, and hears it again.
+    if (!force && Stark::RefusalStands(peAddr)) return;
     // Only the AUTOMATIC path spends the budget. A forced attempt already skips the
     // cap and the cooldown, so counting it there would burn the automatic retries on
     // the user's behalf: two clicks of a feature that forces a hook would exhaust
@@ -2469,7 +2472,6 @@ static void TryInstallGameThreadHook(bool force = false) {
     }
     s_lastHookAttemptMs.store(GetTickCount64(), std::memory_order_relaxed);
 
-    uintptr_t peAddr = ResolveProcessEventAddr();
     if (!peAddr) {
         LOG_WARN("GameThreadDispatch: cannot resolve ProcessEvent address for hooking");
         return;
@@ -2482,7 +2484,8 @@ static void TryInstallGameThreadHook(bool force = false) {
         LOG_WARN("GameThreadDispatch: hook install failed (%s), invoke will "
                  "use direct call (unsafe)%s",
                  attemptLabel.c_str(),
-                 attempts < kMaxHookAttempts ? " — will retry" : " — giving up");
+                 Stark::RefusalStands(peAddr) ? " — not retried by itself while that code is there"
+                 : attempts < kMaxHookAttempts ? " — will retry" : " — giving up");
         return;
     }
     // A success that follows a failed attempt is a recovery, whichever path reached it (forced, or an automatic

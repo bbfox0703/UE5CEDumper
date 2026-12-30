@@ -30,6 +30,10 @@ namespace Stark {
 /// @return true if hook installed successfully
 [[nodiscard]] bool InstallHook(uintptr_t processEventAddr);
 
+/// Whether the last answer InstallHook had for this address was the trampoline pre-flight's refusal, and the code there
+/// is still what it refused: asking again would get the same answer. False once the code changed.
+bool RefusalStands(uintptr_t processEventAddr);
+
 /// [MH-PRERESERVE-PROXY] Take a MinHook trampoline block next to the main image now, and keep it for the process
 /// lifetime. MinHook reuses a block that serves a new target before it allocates one, so the ProcessEvent hook later
 /// lands in this block instead of needing a free block start within +-1 GB of ProcessEvent at install time -- which

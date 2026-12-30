@@ -120,6 +120,10 @@ static std::atomic<bool> s_hookActive{false};
 static std::atomic<bool> s_mhInitialized{false};
 static uintptr_t s_hookedAddr = 0;
 
+// The address the trampoline pre-flight last refused, 0 for none, and what it read there.
+static uintptr_t s_refusedAddr = 0;
+static Falsch::Report s_refusedVet;
+
 // Every MinHook call Stark makes runs under this one mutex. It does NOT guard MinHook's own tables -- every MH_* call
 // already holds MinHook's spin lock, and a second MH_CreateHook on one target simply returns MH_ERROR_ALREADY_CREATED.
 // What it guards is STARK's state and its check-then-act: s_originalPE / s_hookedAddr / s_heldTarget / s_heldBlock and
@@ -768,8 +772,11 @@ bool InstallHook(uintptr_t processEventAddr) {
     if (vet.verdict == Falsch::Verdict::Unsafe) {
         LOG_ERROR("GameThreadDispatch: ProcessEvent hook NOT installed at 0x%llX -- the trampoline pre-flight refused "
                   "it at +%d: %s", (unsigned long long)processEventAddr, vet.offset, vet.why.c_str());
+        s_refusedAddr = processEventAddr;
+        s_refusedVet = vet;
         return false;
     }
+    s_refusedAddr = 0;
     if (vet.verdict == Falsch::Verdict::MinHookRefuses)
         LOG_WARN("GameThreadDispatch: ProcessEvent 0x%llX: %s", (unsigned long long)processEventAddr, vet.why.c_str());
 
@@ -803,6 +810,7 @@ bool InstallHook(uintptr_t processEventAddr) {
     // Create hook. Clear LastError first and read it back immediately: on MH_ERROR_MEMORY_ALLOC it is the only thing
     // that separates a full window from a VirtualAlloc/heap refusal, and the LOG_ERROR below would overwrite it.
     SetLastError(0);
+    const FnProcessEvent before = s_originalPE;
     MH_STATUS status = MH_CreateHook(
         reinterpret_cast<LPVOID>(processEventAddr),
         reinterpret_cast<LPVOID>(&HookedProcessEvent),
@@ -816,12 +824,22 @@ bool InstallHook(uintptr_t processEventAddr) {
         return false;
     }
 
+    // MinHook copied the target after the pre-flight read it; a patch in between went unchecked.
+    if (!Falsch::StillAsVetted(processEventAddr, vet)) {
+        LOG_ERROR("GameThreadDispatch: ProcessEvent hook NOT installed at 0x%llX -- its code changed after the trampoline "
+                  "pre-flight read it", (unsigned long long)processEventAddr);
+        MH_RemoveHook(reinterpret_cast<LPVOID>(processEventAddr));
+        s_originalPE = before;   // the trampoline it named is gone
+        return false;
+    }
+
     // Enable hook
     status = MH_EnableHook(reinterpret_cast<LPVOID>(processEventAddr));
     if (status != MH_OK) {
         LOG_ERROR("GameThreadDispatch: MH_EnableHook failed: %s",
                   MH_StatusToString(status));
         MH_RemoveHook(reinterpret_cast<LPVOID>(processEventAddr));
+        s_originalPE = before;
         return false;
     }
 
@@ -864,6 +882,11 @@ bool InstallHook(uintptr_t processEventAddr) {
                  (unsigned long long)reinterpret_cast<uintptr_t>(s_originalPE), (unsigned long long)peBlock);
     }
     return true;
+}
+
+bool RefusalStands(uintptr_t processEventAddr) {
+    std::lock_guard<std::mutex> lock(s_mhMutex);
+    return processEventAddr != 0 && s_refusedAddr == processEventAddr && Falsch::StillAsVetted(processEventAddr, s_refusedVet);
 }
 
 void RemoveHook() {

@@ -187,7 +187,7 @@ OwnerRelease Release(uint64_t owner, const std::function<bool(uint64_t)>& stillL
 // [1, SCHLACHT_PIERCE_MAX]). Takes effect on the next tick; safe to call while
 // active. Pawns/Characters on the ray are skipped (kept visible) and do NOT
 // count toward the pierce depth. One depth for every holder, the last one set:
-// there is one view to clear. [SEETHRU-PIERCE-LAST-WRITER-2026-12-30]
+// there is one view to clear. [SEETHRU-PIERCE-LAST-WRITER]
 void SetPierceCount(int32_t count);
 
 // Poll the live status (safe to call from the pipe thread). `caller` fills callerClaimed.

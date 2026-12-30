@@ -772,10 +772,13 @@ chose (2026-11-06): guard on the pin first, then bump.
   upstream.
 - Falsch is Zydis's second user. `tools/verify/zydis_bump_diff` replays its verdicts against both Zydis revisions
   (the FALSCH line).
-- Open, INFO, not taken:
-  - Frieren retries a refused ProcessEvent up to 8 times and logs each refusal.
-  - Falsch vets a copy and MinHook re-reads the live bytes. A patch that lands in between would go unvetted; a
-    re-read and compare before `MH_EnableHook` would narrow that.
+- ✅ The two INFO notes left open then, **done 2026-12-30, red then green** (`[HOOK-REFUSAL-STANDS-2026-12-30]`):
+  - A ProcessEvent the pre-flight refused is not asked about again by itself while its code is what was refused
+    (`Stark::RefusalStands`): one log line, no budget spent. A feature switched on by the user still asks.
+  - The target is read again after MinHook copied it, before it is switched on (`Falsch::StillAsVetted`); a patch that
+    landed in between refuses the hook, takes it back and leaves the other tool's bytes alone. The foreground lock's
+    three hooks do the same. Tests: `stark_dispatch_test` HOOK unsafe / changed / not switched on, `grausam_window_test`
+    REFUSED / CURSOR, `frieren_export_test` HOOK.08-10.
 - ✅ **Live, build 3693** (`tools/verify/falsch_live.py`): DumperTest Shipping (UE 5.4) and DumperTest58 Shipping
   (UE 5.8). ProcessEvent's hook installs through the pre-flight ("4 instruction(s) copied, Zydis agrees"), FIRE
   `Conv_IntToString(42)` returns "42", and the foreground lock goes on (1) and off (0) with no refusal logged.

@@ -1624,6 +1624,7 @@ static void HookReset() {
     Stark::s_hookActive.store(false);
     Stark::s_hookedAddr = 0;
     Stark::s_originalPE = nullptr;
+    Stark::s_refusedAddr = 0;
     Stark::s_hookFireCount.store(0);
     Stark::s_lastHookFireMs.store(0);
     Stark::s_gameThreadId.store(0);
@@ -1978,6 +1979,10 @@ static void HookBlocks() {
               rep.why.c_str())) && memcmp(reinterpret_cast<const void*>(U), kUnsafe, 8) == 0
               && Stark::s_originalPE == nullptr && !Stark::IsHookActive() && CountContaining("MH_CreateHook failed") == 0,
               FirstLog('E', "").c_str());
+        const bool stands = Stark::RefusalStands(U) && !Stark::RefusalStands(0) && !Stark::RefusalStands(U + 1);
+        Repatch(U, kSafePE);
+        check("HOOK unsafe ⭐: the refusal stands for that address and that code, and ends with the code", stands
+              && !Stark::RefusalStands(U) && Stark::InstallHook(U) && !Stark::RefusalStands(U));
 
         // A patch that lands after the pre-flight read the code: MinHook copied bytes nobody checked.
         HookReset();
