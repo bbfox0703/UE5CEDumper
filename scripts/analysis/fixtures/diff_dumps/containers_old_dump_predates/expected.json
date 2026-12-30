@@ -1,0 +1,73 @@
+{
+ "include_engine": false,
+ "diff": {
+  "classes": {
+   "added": [],
+   "removed": [],
+   "changed": [
+    {
+     "path": "Game/X/ABag",
+     "name": "ABag",
+     "old_size": 512,
+     "new_size": 512,
+     "breaking": true,
+     "props": [
+      {
+       "name": "Rows",
+       "kind": "type_changed",
+       "old": {
+        "offset": 272,
+        "size": 16,
+        "type": "ArrayProperty (inner=StructProperty:RowA)"
+       },
+       "new": {
+        "offset": 272,
+        "size": 16,
+        "type": "ArrayProperty (inner=StructProperty:RowB)"
+       }
+      },
+      {
+       "name": "bPlaced",
+       "kind": "moved",
+       "old": {
+        "offset": 370,
+        "size": 1,
+        "type": "BoolProperty"
+       },
+       "new": {
+        "offset": 371,
+        "size": 1,
+        "type": "BoolProperty (bit=1)"
+       }
+      }
+     ],
+     "funcs": []
+    }
+   ],
+   "unchanged": 0,
+   "counts": {
+    "prop_added": 0,
+    "prop_removed": 0,
+    "prop_moved": 1,
+    "prop_type_changed": 1,
+    "func_added": 0,
+    "func_removed": 0,
+    "func_signature_changed": 0,
+    "classes_with_moved_fields": 1,
+    "classes_with_sig_changes": 0,
+    "classes_with_size_delta": 0
+   }
+  },
+  "structs": {
+   "skipped": "the old dump has no struct lines (Dump All writes them from build 3620)"
+  },
+  "enums": {
+   "skipped": "the old dump has no enum lines (Dump All writes them from build 3621)"
+  },
+  "notes": {
+   "dump": [],
+   "enum": [],
+   "param": []
+  }
+ }
+}

@@ -598,7 +598,7 @@ public static class DumpAllService
     }
 
     /// <summary>The <c>"props"</c> array, the same for a class line and a struct line.</summary>
-    private static void AppendProps(StringBuilder sb, ClassInfoModel classInfo)
+    internal static void AppendProps(StringBuilder sb, ClassInfoModel classInfo)
     {
         sb.Append(",\"props\":[");
         for (int i = 0; i < classInfo.Fields.Count; i++)

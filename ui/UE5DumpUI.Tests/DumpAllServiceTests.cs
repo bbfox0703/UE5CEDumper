@@ -1200,4 +1200,43 @@ public class DumpAllServiceTests
 
         Assert.Equal(2, result.ParamsFromNumParms);
     }
+
+    /// <summary>[DUMP-CONTAINER-TYPES-2026-12-30] [DUMP-BOOL-BIT-2026-12-30] What a container holds and which bit a flag is are part of the
+    /// layout: without them a retyped map, or a flag that moved within its byte, compares equal.</summary>
+    [Fact]
+    public void Dump_NamesWhatAContainerHolds_AndAFlagsBit()
+    {
+        var info = new ClassInfoModel
+        {
+            Name = "ABag", FullPath = "/Game/ABag",
+            Fields =
+            {
+                new() { Name = "Ammo", TypeName = "MapProperty", KeyType = "EnumProperty", KeyEnumName = "ESlot", ValueType = "StructProperty", ValueStructType = "ItemA", Size = 80 },
+                new() { Name = "Foes", TypeName = "ArrayProperty", InnerType = "ObjectProperty", InnerObjClass = "Foe", Size = 16 },
+                new() { Name = "Tags", TypeName = "SetProperty", ElemType = "ByteProperty", ElemEnumName = "ETag", Size = 80 },
+                new() { Name = "bFlag", TypeName = "BoolProperty", BoolFieldMask = 8, Size = 1 },
+                new() { Name = "Hp", TypeName = "IntProperty", Size = 4 },
+            },
+        };
+        var sb = new System.Text.StringBuilder();
+        DumpAllService.AppendProps(sb.Append('{').Append("\"kind\":\"class\""), info);
+        using var doc = System.Text.Json.JsonDocument.Parse(sb.Append('}').ToString());
+        var props = doc.RootElement.GetProperty("props").EnumerateArray().ToDictionary(p => p.GetProperty("name").GetString()!);
+
+        Assert.Equal("EnumProperty", props["Ammo"].GetProperty("key_type").GetString());
+        Assert.Equal("ESlot", props["Ammo"].GetProperty("key_enum").GetString());
+        Assert.Equal("ItemA", props["Ammo"].GetProperty("value_struct_type").GetString());
+        Assert.Equal("Foe", props["Foes"].GetProperty("inner_obj_class").GetString());
+        Assert.Equal("ETag", props["Tags"].GetProperty("elem_enum").GetString());
+        Assert.Equal(8, props["bFlag"].GetProperty("bool_mask").GetInt32());
+        Assert.Equal(4, props["Hp"].EnumerateObject().Count());      // nothing that does not apply
+
+        // The Explorer's row says it, so a search for the struct a map holds finds the map.
+        string Row(string name) => DumpJsonlReader.ComposePropType(System.Text.Json.JsonSerializer.Deserialize<DumpPropLine>(props[name].GetRawText())!);
+        Assert.Equal("MapProperty<EnumProperty(ESlot), StructProperty:ItemA>", Row("Ammo"));
+        Assert.Equal("ArrayProperty<ObjectProperty:Foe>", Row("Foes"));
+        Assert.Equal("SetProperty<ByteProperty(ETag)>", Row("Tags"));
+        Assert.Equal("BoolProperty bit 3", Row("bFlag"));
+        Assert.Equal("IntProperty", Row("Hp"));
+    }
 }
