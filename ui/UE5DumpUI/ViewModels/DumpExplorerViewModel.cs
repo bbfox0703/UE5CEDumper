@@ -238,25 +238,25 @@ public partial class DumpExplorerViewModel : ViewModelBase
                       $"{model.ClassCount} classes / {model.StructCount} structs / {model.EnumCount} enums / " +
                       $"{model.PropertyCount} props / {model.FunctionCount} funcs");
 
-            // Auto-classify against the live game if one is connected; otherwise
-            // everything lands in "Not in current game" until the user Re-checks.
+            // The file's rows go up first, all "not checked yet": the live match below can be refused, cancelled or cut
+            // off, and the file is loaded either way [DUMPEXP-MATCH-FAILED-EMPTY-2026-12-30].
+            ApplyFilter();
             if (IsGameConnected)
             {
                 await RunLiveMatchAsync(ct);
             }
             else
             {
-                ApplyFilter();
                 StatusText = "Loaded. Connect a game and click “Re-check live” to split by what's in the current game.";
             }
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            progress.Complete("Load cancelled.");
+            progress.Complete(HasFile ? Res.Get("str.Dump.MatchCancelled") : "Load cancelled.");
         }
         catch (Exception ex)
         {
-            progress.Complete($"Load failed: {ex.Message}");
+            progress.Complete(HasFile ? Res.Format("str.Dump.MatchFailed", ex.Message.TrimEnd('.')) : $"Load failed: {ex.Message}");
             SetError(ex);
             _log.Error("DumpExplorer load failed", ex);
         }
