@@ -95,7 +95,8 @@ int32_t GetSnapshot(Snapshot& out);
 int32_t GetKnob(int32_t knobId, KnobInfo& out);
 
 // Apply a multiplier (of the captured base) to a knob. Captures the base on
-// first activation (and re-captures when the pawn changes — respawn). Starts
+// first activation (and re-captures when the pawn changes — respawn; a pawn the
+// player comes back to keeps the base it was first met with). Starts
 // the re-assert worker. Returns the observed active state (1) or a negative
 // MoveResult. multiplier is clamped to [MOVE_MULT_MIN, MOVE_MULT_MAX]; one that is
 // not a finite number is refused with MR_ERR_REFLECT and changes nothing. A knob
@@ -104,7 +105,7 @@ int32_t GetKnob(int32_t knobId, KnobInfo& out);
 [[nodiscard]] int32_t SetMultiplier(int32_t knobId, double multiplier);
 
 // Disable a knob: best-effort restore the captured base to the pawn it was read
-// from (a pawn the worker has not met yet is left as it is), clear the override.
+// from (a pawn this hold has not met is left as it is), clear the override.
 // Stops the worker when no knob remains active. Returns MR_OK or a negative
 // MoveResult.
 [[nodiscard]] int32_t ResetKnob(int32_t knobId);

@@ -22,6 +22,7 @@
 
 #include "Sein.h"
 #include "Grimoire.h"
+#include "Macht.h"
 #include "Tot.h"
 
 #include <Windows.h>
@@ -32,6 +33,8 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 
 // Frieren.cpp: true while an init or an apply_rescan is settling the object array and the offsets. ReassertLoop reads
 // it; a translation unit that never instantiates ReassertLoop needs no definition.
@@ -371,6 +374,55 @@ private:
     std::mutex         m_life;    // TryStart's join-and-replace against StopAndJoin
     std::shared_ptr<std::atomic<bool>> m_token;
     SafeThread         m_thread;
+};
+
+// ============================================================
+// OwnerBases — what each object a hold has written held before the hold first met it.
+// ============================================================
+//
+// The player can leave a pawn and come back to it (a party swap, a mount), and the pawn left behind keeps the held
+// value. Read again on the way back, that value is the hold's own write, not the game's: a multiplier taken of it
+// compounds, and a reset restores it. A hold therefore asks here before it samples an owner, and forgets everything when
+// it ends. The caller's own lock guards it.
+
+// One object, not one address: the engine gives a freed object's memory to the next one.
+struct OwnerId {
+    uintptr_t addr = 0, cls = 0;
+    int32_t   index = -1;
+    uint64_t  name = 0;
+    bool operator==(const OwnerId&) const = default;
+};
+inline OwnerId IdentifyOwner(uintptr_t obj) {
+    OwnerId id;
+    id.addr = obj;
+    if (!obj) return id;
+    Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, id.cls);
+    Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_INDEX, id.index);
+    Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, id.name);
+    return id;
+}
+
+template <typename Base>
+class OwnerBases {
+public:
+    // Null for an object this hold has not met.
+    const Base* Find(uintptr_t obj) const {
+        const OwnerId id = IdentifyOwner(obj);
+        for (const auto& m : m_met) if (m.first == id) return &m.second;
+        return nullptr;
+    }
+    // The oldest is dropped past kMax: a long session respawns without end.
+    void Remember(uintptr_t obj, const Base& base) {
+        const OwnerId id = IdentifyOwner(obj);
+        for (auto& m : m_met) if (m.first == id) { m.second = base; return; }
+        if (m_met.size() >= kMax) m_met.erase(m_met.begin());
+        m_met.emplace_back(id, base);
+    }
+    void Clear() { m_met.clear(); }
+
+private:
+    static constexpr size_t kMax = 64;
+    std::vector<std::pair<OwnerId, Base>> m_met;
 };
 
 } // namespace Routine
