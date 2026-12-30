@@ -2082,6 +2082,8 @@ constexpr double  FLY_SPEED_MIN          = 50.0;     // uu/s — UI slider floor
 constexpr double  FLY_SPEED_MAX          = 20000.0;  // uu/s — UI slider ceiling
 constexpr double  FLY_SPEED_DEFAULT      = 1200.0;   // uu/s (~2× default walk speed)
 constexpr double  FLY_TURN_DEG_PER_S     = 120.0;    // yaw rate for the turn keys (deg/s)
+constexpr uint8_t MOVE_NONE              = 0;        // EMovementMode::MOVE_None: DisableMovement, no physics at all
+constexpr uint8_t MOVE_WALKING           = 1;        // EMovementMode::MOVE_Walking; the engine makes it Falling in the air
 constexpr uint8_t MOVE_FLYING            = 5;        // EMovementMode::MOVE_Flying (UE4/UE5 stable)
 
 // --- See-through occluders (Schlacht) ---

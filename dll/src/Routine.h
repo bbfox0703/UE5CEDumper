@@ -39,6 +39,8 @@
 // Frieren.cpp: true while an init or an apply_rescan is settling the object array and the offsets. ReassertLoop reads
 // it; a translation unit that never instantiates ReassertLoop needs no definition.
 extern std::atomic<bool> g_initInProgress;
+namespace Aura { uintptr_t GetByIndex(int32_t index); int32_t GetCount(); }
+namespace Ubel { bool IsDestroyedPick(uintptr_t target, int32_t objectIndex); }
 
 namespace Routine {
 
@@ -403,6 +405,15 @@ inline OwnerId IdentifyOwner(uintptr_t obj) {
     return id;
 }
 inline bool IsOwner(const OwnerId& id, uintptr_t obj) { return id.addr == obj && id == IdentifyOwner(obj); }
+
+// Does the object still exist? For one a hold means to call later: a freed object's own bytes can stay as they were, and
+// only the object array says that it is gone. True while the array is being settled or was not found: nothing can be told
+// then, and a caller forgets the object on a false.
+inline bool StillExists(const OwnerId& id) {
+    if (!IsOwner(id, id.addr)) return false;
+    if (::g_initInProgress.load(std::memory_order_acquire) || ::Aura::GetCount() <= 0) return true;
+    return ::Aura::GetByIndex(id.index) == id.addr && !::Ubel::IsDestroyedPick(id.addr, id.index);
+}
 
 template <typename Value>
 class OwnerBases {

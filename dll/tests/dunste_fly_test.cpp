@@ -651,17 +651,21 @@ int main() {
         s_state.noclip = true;
         once();
         check("TICK ⭐: Noclip asks for it to go off", askPawn == A(pawn) && askOn == 0);
-        s_state.collisionOff = true; s_state.collisionPawn = A(pawn);
+        RecordCollisionLocked(A(pawn), true);
         once();
         check("TICK: ...and off it is asked for no more", askPawn == 0);
-        s_state.collisionPawn = A(cmc);
+        s_state.ghosts.clear(); RecordCollisionLocked(A(pawnB), true);
         once();
         check("TICK ⭐: a new pawn is asked for again", askPawn == A(pawn) && askOn == 0);
+        RecordCollisionLocked(A(pawn), true);
+        once();
+        check("TICK ⭐: ...and then the old one's is asked back", askPawn == A(pawnB) && askOn == 1);
+        RecordCollisionLocked(A(pawnB), false);
         s_state.noclip = false;
         once();
         check("TICK ⭐: Noclip off asks for it back", askPawn == A(pawn) && askOn == 1);
         // The pawn that respawns brings its own mode.
-        s_state.collisionOff = false;
+        s_state.ghosts.clear();
         s_state.capturedPawn = A(cmc); s_state.baseMode = 9; s_state.baseCaptured = false;
         cmc[0x30] = 3;
         once();
@@ -714,7 +718,7 @@ int main() {
         check("WORKER: refused, it says so and when it asks again", waitFor([&] { return Logged("collision restore REFUSED by the dispatcher") == 1; }, 40 * tick));
         g_invokeRc.store(0);
         check("WORKER ⭐: ...and it is given back while still flying", waitFor([&] { return collisionOn(); }, 200 * tick) && mode() == Grimoire::MOVE_FLYING
-              && waitFor([&] { std::lock_guard<std::mutex> lk(s_mutex); return !s_state.collisionOff && s_state.collisionPawn == 0; }, 40 * tick));
+              && waitFor([&] { std::lock_guard<std::mutex> lk(s_mutex); return s_state.ghosts.empty(); }, 40 * tick));
         // Every success starts the count of refusals and deferrals anew.
         g_invokeRc.store(-8);
         ForgetLog();
@@ -807,14 +811,14 @@ int main() {
         const size_t n = invokeCount();
         g_invokeRc.store(0);
         check("GIVEUP ⭐: ...and once it lands the record goes and the wait ends", waitFor([&] { return Logged("pawn collision restored") == 1; }, 8 * pendingTick)
-              && waitFor([&] { return !s_pendingRunning; }, 40 * tick) && collisionOn() && !s_state.collisionOff && s_state.collisionPawn == 0 && g_askedByWorker
+              && waitFor([&] { return !s_pendingRunning; }, 40 * tick) && collisionOn() && s_state.ghosts.empty() && g_askedByWorker
               && invokeCount() == n + 1);
         // One wait at a time, and none for a pawn somebody put back meanwhile.
         check("setup: no collision", ghosted());
         g_responsive.store(false);
         std::ignore = Dunste::SetEnabled(false);
         ForgetLog();
-        { std::lock_guard<std::mutex> lk(s_mutex); s_state.collisionOff = false; }
+        { std::lock_guard<std::mutex> lk(s_mutex); s_state.ghosts.clear(); }
         check("GIVEUP: nothing left to put back: the wait ends without a call", waitFor([&] { return !s_pendingRunning; }, 8 * pendingTick)
               && !Logged("gave up") && !Logged("collision restored"));
         s_state = FlyState{};

@@ -4174,6 +4174,9 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   - `[DISSECT-FREED-STRUCTURE-2026-12-30]`, `[DISSECT-OPTIONAL-WIDTH-2026-12-30]`: the dissect module returned a structure Cheat Engine had
     freed, and showed the low half of an optional's pointer as a decimal number.
   - `[CEFORM-UNREAD-ADDRESS-2026-12-30]`: the CE invoke form sent a null pointer or None for text it could not read in an address or FName box.
+  - `[FLY-NOCLIP-SWITCH-2026-12-30]`, `[FLY-MODE-NONE-2026-12-30]`: Noclip across a character switch left the first pawn without collision for
+    good, and Fly turned on in a cutscene gave back "no movement" when it was turned off.
+  - `[SEETHRU-FREED-ACTOR-2026-12-30]`: after a level travel See-through un-hid by address, on freed actors or on ones the new level hides.
 - ✅ **A .usmap could not be read when a class had an optional list `[USMAP-NESTED-CONTAINER-2026-12-30]`** (2026-12-30, found
   by the live pass on DumperTest59, red then green, C++ and C#). `TOptional<TArray<X>>`, and an optional map, set or
   optional, was written as "optional, list" with nothing said of what the list holds, so a reader took the next record's

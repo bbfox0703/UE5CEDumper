@@ -2951,6 +2951,7 @@ static void G2Gone() {
     {
         hidden("GONE.05");
         renamed(true);                 // the wall is gone and a new actor stands there
+        FxGameHides(g_wallA, false);
         FxTickNow();                   // ... which is in the way too: hidden, and now ours
         FxScene({});
         const size_t mark = FxCallMark();
