@@ -66,7 +66,7 @@ def main() -> int:
 
     def read() -> dict:
         t, m = ui.request("get_time_state")["dilation"], ui.request("get_movement_params")
-        m = m.get("params", m)
+        m = m["knobs"]
         out = {"god: bCanBeDamaged": field(ui, pawn, "bCanBeDamaged"),
                "time:global": number(ui, t["global"]), "time:pawn": number(ui, t["pawn"]),
                "foreground_lock": ui.request("get_foreground_lock").get("state")}

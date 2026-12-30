@@ -78,10 +78,7 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `[VND9-02]` | LOW | Check that CE's Structure Dissect shows a UE 5.5+ Utf8 or Ansi string field as a pointer row. | Cheat Engine + DumperTest 5.8 with a new field | todo |
 | `Step 6 — DQ III HD-2D (A1 falsification probe)` | INFO | Optional: log which soft-pointer layout DQ III HD-2D reports, since its engine badge and its real layout may disagree. | DQ III HD-2D | register |
 | `[LEAD-USMAP-UDS-SHADOW]` | LOW | Export a .usmap and check that no AnimBlueprintGeneratedConstantData struct names itself as its own parent. | DumperTest 5.1 | todo |
-| `Other holds' releases under a stall` | LOW | Only the debug camera was released while the game thread was frozen; try the other gameplay holds the same way when their client exits. | DumperTest 5.4 | register |
-| `that the occluders stay hidden` | INFO | With something between camera and pawn, an AI session turning See-through off must leave it hidden while the UI still holds See-through. | DumperTest 5.4 | register |
-| `[SOLIDE-NATIVE-BOOL]` | LOW | Force a Blueprint bool from the UI, force a packed actor bit, and run God Mode on a Blueprint bool. | DumperTest 5.4 | todo |
-| `[A3-PTR-NAV-REPAINT]` | LOW | See a pointer that gains a target after a refresh show its arrow button. | DumperTest 5.4 | todo |
+| `[SOLIDE-NATIVE-BOOL]` | LOW | Force a Blueprint bool from the UI, and run God Mode on a Blueprint bool. | DumperTest 5.4 | todo |
 | `[W2-MS-PROMISE]` | LOW | See the refusal message of the world time lever on a real game. | DumperTest 5.4 | todo |
 | `[A2-CABI-TELEPORT-PARENTREL]` | LOW | Check that GetLastEx reports the parent-relative flag of the last slot after a jump. | DumperTest 5.4 | todo |
 | `Give the 10 UI-side fixes register rows` | LOW | Ten UI fixes of audit 3 (H1 first, a truncated snapshot kept as usable) have unit tests but no register row and no live run. | DumperTest 5.4 | todo |
@@ -89,7 +86,6 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `two deliberate hostile cases` | INFO | Round-trip a group named 1-2 and a label starting with = through Excel; only if a real library is ever corrupted. | DumperTest 5.4 | todo |
 | `the teleport itself, from the APP` | LOW | Save a position, walk away, teleport back from the app, then check that another map is refused unless Force is used. | DumperTest 5.4 | todo |
 | `VERIFY — experimental gating` | LOW | The coordinate card must hide and show with the experimental switch, leave the quick-jump menu, and drop a pending import. | DumperTest 5.4 | todo |
-| `live-exercised (verify opportunistically)` | LOW | Set the whole-world time dilation on a running game; only the player's own lever was ever seen working. | DumperTest 5.4 | todo |
 | `[UBEL-ASCII-FIRSTCHAR]` | LOW | Check on a game that a property or struct whose name starts with a Chinese or Japanese character is listed. | DumperTest 5.4 with a new CJK-named property | todo |
 | `INT8-PREVIEW` | LOW | Check that a negative Int8 inside a struct preview shows as negative; no fixture struct has an Int8 member yet. | DumperTest 5.4 with a new struct member | todo |
 | `[TRACE-UI-READ-SPEED]` | LOW | Time the load of a 512 MB call trace in the UI; it took about 38 s before the pipe reader's buffer was enlarged. | DumperTest 5.8 | todo |

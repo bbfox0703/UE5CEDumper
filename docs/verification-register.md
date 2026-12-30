@@ -790,7 +790,10 @@ force-field job and See-through. Not reached:
       DLL log reads "release is done" with no "sent again" line. I: the owed release was abandoned once the UI took
       the camera. After the resume, the release's queued OFF ran and turned the camera off. The UI's Force ON had
       answered -6, "not sent: send it again once the game responds", so this is the advertised behaviour.
-    - Other holds' releases under a stall.
+    - ✅ **Other holds' releases under a stall** (2026-12-30, DumperTest Shipping, build 3847; `stall_release_live.py`,
+      27/27): with the main thread frozen, an AI session's exit ended god mode, the foreground lock, the three movement
+      knobs, both time levers, Fly and a forced field within 3.0 s, every value read back from memory at what it was
+      before. See-through was off at once too; the one actor it had hidden showed again when the thread was resumed.
 
 Stage D2-3, build 3706 (`write_memory`, `write_invoke`; `write_mem` data only; the invoke queue's owners) -- dev-log
 3706. `tools/verify/mcp_client.py raw` 25/25 on DumperTest Shipping with the published DLL and AOT exe, the game thread
@@ -938,8 +941,9 @@ session yet. `[MCP-WRITE-GRANTS-2026-11-14]`
     - **Beside the UI's claim:** OFF answered `released: still_held`, `active: true` with the note "See-through stays
       on: the UE5DumpUI window or a Cheat Engine record also has it on"; the DLL logged `own claim released (1)`
       (`StillHeld`); the stand-in then read `active: true, claims: 1, you: true`, its own claim intact.
-    - **Not measured live:** that the occluders stay hidden (none stood between the fixture's camera and pawn:
-      `hidden_count` 0 throughout), and the refusal on a DLL of 3705-3713 (no such DLL is kept; on 3695 `olddll`
+    - ✅ **The occluders stay hidden** (2026-12-30, build 3847): one actor hidden under both claims kept its own
+      `bHidden` bit after the AI's OFF (`still_held`), and lost it when the stand-in turned See-through off.
+    - **Not measured live:** the refusal on a DLL of 3705-3713 (no such DLL is kept; on 3695 `olddll`
       refuses every write with the general build text first). `McpToolsTests.SeeThroughOff_OnAnOlderDll_IsRefused_AndNothingIsSent`
       and `McpGameLinkTests.AnOwnClaimOff_GoesOnlyToADllThatKnowsIt` cover the refusal.
 
@@ -1442,7 +1446,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`9` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`10` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:
