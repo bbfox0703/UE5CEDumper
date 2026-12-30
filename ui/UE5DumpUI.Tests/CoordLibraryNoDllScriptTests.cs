@@ -48,6 +48,7 @@ public class CoordLibraryNoDllScriptTests
               windows[#windows + 1] = f
               return f
             end
+            function createTimer() return control() end
             function synchronize(f) f() end
             function showMessage() end
             local rows = {}

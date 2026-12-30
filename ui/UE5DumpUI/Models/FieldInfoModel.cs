@@ -43,6 +43,12 @@ public sealed class FieldInfoModel
     public string ElemEnumName { get; init; } = "";      // SetProperty element
     public string KeyEnumName { get; init; } = "";       // MapProperty key
     public string ValueEnumName { get; init; } = "";     // MapProperty value
+    // [USMAP-NESTED-CONTAINER-2026-12-30] A container inner that is a container itself, or an enum wider than a byte, as a
+    // field of its own (its type, size and the metadata here; no name). Null for any other, and from an older DLL.
+    public FieldInfoModel? InnerOf { get; init; }        // ArrayProperty / OptionalProperty inner
+    public FieldInfoModel? ElemOf { get; init; }         // SetProperty element
+    public FieldInfoModel? KeyOf { get; init; }          // MapProperty key
+    public FieldInfoModel? ValueOf { get; init; }        // MapProperty value
     // [SDK-METACLASS] a ClassProperty's / SoftClassProperty's MetaClass (the class it holds a subclass of); "" when
     // the DLL did not send it (older DLL, or a read that did not validate)
     public string MetaClassName { get; init; } = "";     // the field itself

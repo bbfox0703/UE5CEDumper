@@ -2345,6 +2345,53 @@ constexpr size_t kSnapPageBytes = 1u << 20;   // a reply line stays small enough
 
 }  // namespace
 
+// What a property is of, beyond its type name: walk_class's extended keys. Each only when it has something to say.
+static void PutTypeMetadata(json& fj, const FieldInfo& f) {
+    // Extended type metadata (only emit non-empty values)
+    if (!f.structType.empty())      fj["struct_type"]       = f.structType;
+    if (!f.objClassName.empty())     fj["obj_class"]         = f.objClassName;
+    if (!f.innerType.empty())        fj["inner_type"]        = f.innerType;
+    if (!f.innerStructType.empty())  fj["inner_struct_type"] = f.innerStructType;
+    if (!f.innerObjClass.empty())    fj["inner_obj_class"]   = f.innerObjClass;
+    // [SDK-CONTAINER-OBJCLASS] a Map key / value's and a Set element's class (additive keys)
+    if (!f.keyObjClass.empty())      fj["key_obj_class"]     = f.keyObjClass;
+    if (!f.valueObjClass.empty())    fj["value_obj_class"]   = f.valueObjClass;
+    if (!f.elemObjClass.empty())     fj["elem_obj_class"]    = f.elemObjClass;
+    if (!f.keyType.empty())          fj["key_type"]          = f.keyType;
+    if (!f.keyStructType.empty())    fj["key_struct_type"]   = f.keyStructType;
+    if (!f.valueType.empty())        fj["value_type"]        = f.valueType;
+    if (!f.valueStructType.empty())  fj["value_struct_type"] = f.valueStructType;
+    if (!f.elemType.empty())         fj["elem_type"]         = f.elemType;
+    if (!f.elemStructType.empty())   fj["elem_struct_type"]  = f.elemStructType;
+    if (!f.enumName.empty())         fj["enum_name"]         = f.enumName;
+    // [USMAP-ENUM-SIGNEDNESS] an EnumProperty's UnderlyingProp type (additive key)
+    if (!f.enumUnderlyingType.empty()) fj["enum_underlying"] = f.enumUnderlyingType;
+    // [A4-USMAP-CONTAINER-ENUM] a container inner's own UEnum (additive keys)
+    if (!f.innerEnumName.empty())    fj["inner_enum"]        = f.innerEnumName;
+    if (!f.elemEnumName.empty())     fj["elem_enum"]         = f.elemEnumName;
+    if (!f.keyEnumName.empty())      fj["key_enum"]          = f.keyEnumName;
+    if (!f.valueEnumName.empty())    fj["value_enum"]        = f.valueEnumName;
+    // [SDK-METACLASS] a Class/SoftClass property's MetaClass (additive keys; obj_class stays
+    // its PropertyClass)
+    if (!f.metaClassName.empty())    fj["meta_class"]        = f.metaClassName;
+    if (!f.innerMetaClass.empty())   fj["inner_meta_class"]  = f.innerMetaClass;
+    if (!f.keyMetaClass.empty())     fj["key_meta_class"]    = f.keyMetaClass;
+    if (!f.valueMetaClass.empty())   fj["value_meta_class"]  = f.valueMetaClass;
+    if (!f.elemMetaClass.empty())    fj["elem_meta_class"]   = f.elemMetaClass;
+    if (f.boolFieldMask != 0)        fj["bool_mask"]         = f.boolFieldMask;
+    // [USMAP-NESTED-CONTAINER-2026-12-30] an inner that is a container itself, or an enum wider than a byte (additive keys)
+    const auto side = [&](const char* key, const std::shared_ptr<const FieldInfo>& inner) {
+        if (!inner) return;
+        json of = { {"type", inner->TypeName}, {"size", inner->Size} };
+        PutTypeMetadata(of, *inner);
+        fj[key] = std::move(of);
+    };
+    side("inner_of", f.innerOf);
+    side("elem_of", f.elemOf);
+    side("key_of", f.keyOf);
+    side("value_of", f.valueOf);
+}
+
 std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const std::string& jsonLine) {
     json request;
     try {
@@ -3062,38 +3109,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // keep the wire lean.
                 if (f.PropertyFlags != 0) fj["prop_flags"] = Renge::AddrToStr(f.PropertyFlags);
                 if (f.ArrayDim != 1)      fj["array_dim"]  = f.ArrayDim;
-                // Extended type metadata (only emit non-empty values)
-                if (!f.structType.empty())      fj["struct_type"]       = f.structType;
-                if (!f.objClassName.empty())     fj["obj_class"]         = f.objClassName;
-                if (!f.innerType.empty())        fj["inner_type"]        = f.innerType;
-                if (!f.innerStructType.empty())  fj["inner_struct_type"] = f.innerStructType;
-                if (!f.innerObjClass.empty())    fj["inner_obj_class"]   = f.innerObjClass;
-                // [SDK-CONTAINER-OBJCLASS] a Map key / value's and a Set element's class (additive keys)
-                if (!f.keyObjClass.empty())      fj["key_obj_class"]     = f.keyObjClass;
-                if (!f.valueObjClass.empty())    fj["value_obj_class"]   = f.valueObjClass;
-                if (!f.elemObjClass.empty())     fj["elem_obj_class"]    = f.elemObjClass;
-                if (!f.keyType.empty())          fj["key_type"]          = f.keyType;
-                if (!f.keyStructType.empty())    fj["key_struct_type"]   = f.keyStructType;
-                if (!f.valueType.empty())        fj["value_type"]        = f.valueType;
-                if (!f.valueStructType.empty())  fj["value_struct_type"] = f.valueStructType;
-                if (!f.elemType.empty())         fj["elem_type"]         = f.elemType;
-                if (!f.elemStructType.empty())   fj["elem_struct_type"]  = f.elemStructType;
-                if (!f.enumName.empty())         fj["enum_name"]         = f.enumName;
-                // [USMAP-ENUM-SIGNEDNESS] an EnumProperty's UnderlyingProp type (additive key)
-                if (!f.enumUnderlyingType.empty()) fj["enum_underlying"] = f.enumUnderlyingType;
-                // [A4-USMAP-CONTAINER-ENUM] a container inner's own UEnum (additive keys)
-                if (!f.innerEnumName.empty())    fj["inner_enum"]        = f.innerEnumName;
-                if (!f.elemEnumName.empty())     fj["elem_enum"]         = f.elemEnumName;
-                if (!f.keyEnumName.empty())      fj["key_enum"]          = f.keyEnumName;
-                if (!f.valueEnumName.empty())    fj["value_enum"]        = f.valueEnumName;
-                // [SDK-METACLASS] a Class/SoftClass property's MetaClass (additive keys; obj_class stays
-                // its PropertyClass)
-                if (!f.metaClassName.empty())    fj["meta_class"]        = f.metaClassName;
-                if (!f.innerMetaClass.empty())   fj["inner_meta_class"]  = f.innerMetaClass;
-                if (!f.keyMetaClass.empty())     fj["key_meta_class"]    = f.keyMetaClass;
-                if (!f.valueMetaClass.empty())   fj["value_meta_class"]  = f.valueMetaClass;
-                if (!f.elemMetaClass.empty())    fj["elem_meta_class"]   = f.elemMetaClass;
-                if (f.boolFieldMask != 0)        fj["bool_mask"]         = f.boolFieldMask;
+                PutTypeMetadata(fj, f);
                 fields.push_back(fj);
             }
             classData["fields"] = fields;

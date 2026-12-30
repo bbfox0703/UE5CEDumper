@@ -68,6 +68,9 @@ struct FieldInfo {
     std::string elemEnumName;    // SetProperty element
     std::string keyEnumName;     // MapProperty key
     std::string valueEnumName;   // MapProperty value
+    // [USMAP-NESTED-CONTAINER-2026-12-30] A container inner that is a container itself, or an enum wider than a byte, as a
+    // field of its own (type, size and the metadata here; no name): what the flat names above cannot say. Null otherwise.
+    std::shared_ptr<const FieldInfo> innerOf, elemOf, keyOf, valueOf;
     uint8_t     boolFieldMask = 0; // BoolProperty -> FieldMask byte (0 = not resolved)
     bool        boolNative = false; // BoolProperty -> native whole-byte layout (FieldMask 0xFF) [A3-BOOL-NATIVE-NOWRITE]
     // [WIDE-ENUM-LOW-BYTE] The integer an enum wider than a byte is stored as, as a WideEnumCode: the field's own, and a

@@ -1128,7 +1128,7 @@ self-tests the gate fires only in NAMELESSFLAT, so no existing check moved.
    trusted outright`, and the layout kept is the pass that named. A refusal on the master array of a title that
    read before is the case to reopen.
 
-### 🟡 UE 5.9 reads as 509 (build 3772) — `[VND9-05]`
+### ✅ UE 5.9 reads as 509 (build 3772) — `[VND9-05]`
 
 A `"5.9."` needle, the override list's "UE 5.9" and `/Script/CascadeRuntime` as an engine package; unit-tested
 (dll_helpers_test, dll_core_test, PointerPanelVersionGateTests, DumpAllServiceTests) and swept over 174 exes (84 read a version
@@ -1139,8 +1139,9 @@ string at some tier) with no reading changed.
    ProcessEvent pattern scan finds `0x250`, so the table is not consulted (its 5.9 row is measured since build 3781) and
    the hook works; `ParticleSystemComponent` is left out of a game-only Property Search; the AOB run, `GWLD_SF_2`
    included, moves no winner.
-2. ⬜ **Dump All's own GameOnly skip** (C#, `DumpAllService`) on a 5.9 fixture. Acceptance: no `/Script/CascadeRuntime`
-   class in the dump, and one with GameOnly off. Only DumpAllServiceTests covers it so far.
+2. ✅ **Dump All's own GameOnly skip** (C#, `DumpAllService`), 2026-12-30, build 3847, DumperTest59 Shipping (39,202
+   objects), the service run over the live pipe: 0 of 9,378 lines name `/Script/CascadeRuntime` with GameOnly on, 195 of
+   15,816 with it off.
 
 ### 🟡 The scan log's linker and Wine lines (build 3770) — `[SCAN-LINKER-LOG-2026-11-19]`
 

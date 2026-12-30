@@ -1935,6 +1935,174 @@ void GetParkedClassWalks(size_t& outParked, size_t& outStoppedAddresses) {
 }
 
 
+// [USMAP-NESTED-CONTAINER-2026-12-30] How deep a container's inner is described. Unreal nests three at most (a list of
+// optional lists); an inner that is no property at all can lead back to itself.
+static constexpr int kMaxInnerDepth = 4;
+static void EnrichField(FieldInfo& fi, int depth = 0);
+
+// The inner property of one side of a container, described as a field of its own: what a type name, a struct, a class
+// and an enum cannot say, which is what a container holds and how wide an enum is. Null when those say it all.
+static std::shared_ptr<const FieldInfo> DescribeInner(uintptr_t prop, const std::string& type, int depth) {
+    const bool container = type == "ArrayProperty" || type == "SetProperty" || type == "MapProperty" || type == "OptionalProperty";
+    if (!prop || depth >= kMaxInnerDepth || (!container && type != "EnumProperty")) return nullptr;
+    auto inner = std::make_shared<FieldInfo>();
+    inner->Address = prop;
+    inner->TypeName = type;
+    inner->Offset = 0;
+    inner->Size = 0;
+    inner->PropertyFlags = 0;
+    Macht::ReadSafe(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE), inner->Size);
+    if (!container && !FieldInfo::WideEnumCode(inner->Size, std::string())) return nullptr;
+    EnrichField(*inner, depth + 1);
+    return inner;
+}
+
+// A property's extended type metadata.
+static void EnrichField(FieldInfo& fi, int depth) {
+    if (!fi.Address) return;
+
+    const auto& tn = fi.TypeName;
+
+    // [A4-USMAP-CONTAINER-ENUM] A container inner's UEnum: a TEnumAsByte inner carries it at FBYTEPROP_ENUM, an
+    // EnumProperty inner at FENUMPROP_ENUM. Read and validated exactly like the field's own enumName below.
+    auto innerEnumOf = [](uintptr_t prop, const std::string& ptn) -> std::string {
+        const uintptr_t e = ReadPropertyEnum(prop, ptn);   // [ENUMSLOT-ANY-NAME]
+        if (!e) return std::string();
+        std::string n = GetName(e);
+        return (Utf8Helpers::IsPlausibleNameStart(n)) ? n : std::string();
+    };
+    // [WIDE-ENUM-LOW-BYTE]
+    auto wideEnumOf = [](uintptr_t prop, const std::string& ptn) -> uint8_t {
+        int32_t size = 0;
+        if (ptn != "EnumProperty") return 0;
+        Macht::ReadSafe(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE), size);
+        if (!FieldInfo::WideEnumCode(size, std::string())) return 0;
+        return FieldInfo::WideEnumCode(size, ReadPropertyEnum(prop, ptn) ? ReadEnumUnderlyingType(prop) : std::string());
+    };
+
+    // StructProperty -> UScriptStruct name
+    if (tn == "StructProperty") {
+        fi.structType = ReadStructTypeName(fi.Address);
+    }
+
+    // The object family -> target UClass name. FObjectPropertyBase::PropertyClass is at the same offset as
+    // FStructProperty::Struct; a container slot reads the same way through the same helper.
+    else if (IsObjectFamilyProperty(tn)) {
+        ReadSlotClassNames(fi.Address, tn, fi.objClassName, fi.metaClassName);
+    }
+
+    // ArrayProperty -> inner type
+    else if (tn == "ArrayProperty") {
+        auto [innerProp, innerTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
+        if (innerProp) {
+            fi.innerType = innerTn;
+            if (innerTn == "StructProperty")
+                fi.innerStructType = ReadStructTypeName(innerProp);
+            ReadSlotClassNames(innerProp, innerTn, fi.innerObjClass, fi.innerMetaClass);
+            fi.innerEnumName = innerEnumOf(innerProp, innerTn);   // [A4-USMAP-CONTAINER-ENUM]
+            fi.innerWideEnum = wideEnumOf(innerProp, innerTn);
+            fi.innerOf = DescribeInner(innerProp, innerTn, depth);
+        }
+    }
+
+    // OptionalProperty (UE 5.2+) -> wrapped value type.
+    // FOptionalProperty is FProperty + FProperty* ValueProperty — same
+    // shape as FArrayProperty, so reuse the same Inner offset probe.
+    else if (tn == "OptionalProperty") {
+        auto [innerProp, innerTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
+        if (innerProp) {
+            fi.innerType = innerTn;
+            if (innerTn == "StructProperty")
+                fi.innerStructType = ReadStructTypeName(innerProp);
+            ReadSlotClassNames(innerProp, innerTn, fi.innerObjClass, fi.innerMetaClass);
+            fi.innerEnumName = innerEnumOf(innerProp, innerTn);   // [A4-USMAP-CONTAINER-ENUM]
+            fi.innerWideEnum = wideEnumOf(innerProp, innerTn);
+            fi.innerOf = DescribeInner(innerProp, innerTn, depth);
+        }
+    }
+
+    // MapProperty -> key type + value type
+    // FMapProperty layout: KeyProp at ext+0, ValueProp at ext+8 (same probe as WalkInstance)
+    else if (tn == "MapProperty") {
+        static const int kProbeDeltas[] = { 0, 8, 4, 0xC, -4, -8, 0x10, -0x10 };
+        for (int delta : kProbeDeltas) {
+            int tryOff = DynOff::FSTRUCTPROP_STRUCT + delta;
+            if (tryOff < 0) continue;
+            uintptr_t keyProp = 0;
+            if (!Macht::ReadSafe(fi.Address + tryOff, keyProp) || !keyProp) continue;
+            std::string keyTn = GetPropertyTypeNameForMode(keyProp);
+            if (keyTn.empty() || keyTn == "Unknown" || keyTn.find("Property") == std::string::npos)
+                continue;
+            // Found KeyProp — ValueProp is at +8
+            uintptr_t valueProp = 0;
+            Macht::ReadSafe(fi.Address + tryOff + 8, valueProp);
+            std::string valTn = valueProp ? GetPropertyTypeNameForMode(valueProp) : "";
+            if (valTn.empty() || valTn.find("Property") == std::string::npos) continue;
+
+            fi.keyType = keyTn;
+            fi.valueType = valTn;
+            if (keyTn == "StructProperty")   fi.keyStructType = ReadStructTypeName(keyProp);
+            if (valTn == "StructProperty")   fi.valueStructType = ReadStructTypeName(valueProp);
+            fi.keyEnumName   = innerEnumOf(keyProp, keyTn);     // [A4-USMAP-CONTAINER-ENUM]
+            fi.valueEnumName = innerEnumOf(valueProp, valTn);
+            fi.keyWideEnum   = wideEnumOf(keyProp, keyTn);
+            fi.valueWideEnum = wideEnumOf(valueProp, valTn);
+            fi.keyOf   = DescribeInner(keyProp, keyTn, depth);
+            fi.valueOf = DescribeInner(valueProp, valTn, depth);
+            ReadSlotClassNames(keyProp, keyTn, fi.keyObjClass, fi.keyMetaClass);
+            ReadSlotClassNames(valueProp, valTn, fi.valueObjClass, fi.valueMetaClass);
+            break;
+        }
+    }
+
+    // SetProperty -> element type
+    else if (tn == "SetProperty") {
+        auto [elemProp, elemTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
+        if (elemProp) {
+            fi.elemType = elemTn;
+            if (elemTn == "StructProperty")
+                fi.elemStructType = ReadStructTypeName(elemProp);
+            ReadSlotClassNames(elemProp, elemTn, fi.elemObjClass, fi.elemMetaClass);
+            fi.elemEnumName = innerEnumOf(elemProp, elemTn);   // [A4-USMAP-CONTAINER-ENUM]
+            fi.elemWideEnum = wideEnumOf(elemProp, elemTn);
+            fi.elemOf = DescribeInner(elemProp, elemTn, depth);
+        }
+    }
+
+    // EnumProperty -> UEnum name
+    else if (tn == "EnumProperty") {
+        fi.wideEnum = wideEnumOf(fi.Address, tn);
+        if (const uintptr_t enumPtr = ReadPropertyEnum(fi.Address, tn)) {   // [ENUMSLOT-ANY-NAME]
+            std::string ename = GetName(enumPtr);
+            if (Utf8Helpers::IsPlausibleNameStart(ename))
+                fi.enumName = ename;
+            fi.enumUnderlyingType = ReadEnumUnderlyingType(fi.Address);   // [USMAP-ENUM-SIGNEDNESS]
+        }
+    }
+
+    // ByteProperty -> check if it has an associated UEnum
+    else if (tn == "ByteProperty") {
+        if (const uintptr_t enumPtr = ReadPropertyEnum(fi.Address, tn)) {   // [ENUMSLOT-ANY-NAME]
+            std::string ename = GetName(enumPtr);
+            if (Utf8Helpers::IsPlausibleNameStart(ename))
+                fi.enumName = ename;
+        }
+    }
+
+    // BoolProperty -> FieldMask byte
+    else if (tn == "BoolProperty") {
+        uint8_t boolBytes[4] = {};
+        int baseOff = DynOff::bUseFProperty ? DynOff::FBOOLPROP_FIELDSIZE : DynOff::UBOOLPROP_FIELDSIZE;
+        for (int tryOff : { baseOff, baseOff - 4, baseOff + 4, baseOff + 8, baseOff - 8 }) {
+            if (tryOff < 0) continue;
+            if (!Macht::ReadBytesSafe(fi.Address + tryOff, boolBytes, 4)) continue;
+            auto layout = ClassifyBoolLayout(boolBytes[0], boolBytes[1], boolBytes[2], boolBytes[3]);
+            if (layout == BoolLayout::Packed) { fi.boolFieldMask = boolBytes[3]; break; }
+            if (layout == BoolLayout::Native) { fi.boolNative = true; break; }   // [A3-BOOL-NATIVE-NOWRITE]
+        }
+    }
+}
+
 const ClassInfo& WalkClassEx(uintptr_t uclassAddr) {
     // Reference-return needs a stable object for the failure case too.
     static const ClassInfo s_emptyClassInfo{};
@@ -2057,146 +2225,7 @@ const ClassInfo& WalkClassEx(uintptr_t uclassAddr) {
     // when one ends mid-walk.
     if (DynOff::g_offsetValidations.load(std::memory_order_acquire) != validations) return WalkClassEx(uclassAddr);
 
-    // Enrich each field with extended type metadata
-    for (auto& fi : info.Fields) {
-        if (!fi.Address) continue;
-
-        const auto& tn = fi.TypeName;
-
-        // [A4-USMAP-CONTAINER-ENUM] A container inner's UEnum: a TEnumAsByte inner carries it at FBYTEPROP_ENUM, an
-        // EnumProperty inner at FENUMPROP_ENUM. Read and validated exactly like the field's own enumName below.
-        auto innerEnumOf = [](uintptr_t prop, const std::string& ptn) -> std::string {
-            const uintptr_t e = ReadPropertyEnum(prop, ptn);   // [ENUMSLOT-ANY-NAME]
-            if (!e) return std::string();
-            std::string n = GetName(e);
-            return (Utf8Helpers::IsPlausibleNameStart(n)) ? n : std::string();
-        };
-        // [WIDE-ENUM-LOW-BYTE]
-        auto wideEnumOf = [](uintptr_t prop, const std::string& ptn) -> uint8_t {
-            int32_t size = 0;
-            if (ptn != "EnumProperty") return 0;
-            Macht::ReadSafe(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE), size);
-            if (!FieldInfo::WideEnumCode(size, std::string())) return 0;
-            return FieldInfo::WideEnumCode(size, ReadPropertyEnum(prop, ptn) ? ReadEnumUnderlyingType(prop) : std::string());
-        };
-
-        // StructProperty -> UScriptStruct name
-        if (tn == "StructProperty") {
-            fi.structType = ReadStructTypeName(fi.Address);
-        }
-
-        // The object family -> target UClass name. FObjectPropertyBase::PropertyClass is at the same offset as
-        // FStructProperty::Struct; a container slot reads the same way through the same helper.
-        else if (IsObjectFamilyProperty(tn)) {
-            ReadSlotClassNames(fi.Address, tn, fi.objClassName, fi.metaClassName);
-        }
-
-        // ArrayProperty -> inner type
-        else if (tn == "ArrayProperty") {
-            auto [innerProp, innerTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
-            if (innerProp) {
-                fi.innerType = innerTn;
-                if (innerTn == "StructProperty")
-                    fi.innerStructType = ReadStructTypeName(innerProp);
-                ReadSlotClassNames(innerProp, innerTn, fi.innerObjClass, fi.innerMetaClass);
-                fi.innerEnumName = innerEnumOf(innerProp, innerTn);   // [A4-USMAP-CONTAINER-ENUM]
-                fi.innerWideEnum = wideEnumOf(innerProp, innerTn);
-            }
-        }
-
-        // OptionalProperty (UE 5.2+) -> wrapped value type.
-        // FOptionalProperty is FProperty + FProperty* ValueProperty — same
-        // shape as FArrayProperty, so reuse the same Inner offset probe.
-        else if (tn == "OptionalProperty") {
-            auto [innerProp, innerTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
-            if (innerProp) {
-                fi.innerType = innerTn;
-                if (innerTn == "StructProperty")
-                    fi.innerStructType = ReadStructTypeName(innerProp);
-                ReadSlotClassNames(innerProp, innerTn, fi.innerObjClass, fi.innerMetaClass);
-                fi.innerEnumName = innerEnumOf(innerProp, innerTn);   // [A4-USMAP-CONTAINER-ENUM]
-                fi.innerWideEnum = wideEnumOf(innerProp, innerTn);
-            }
-        }
-
-        // MapProperty -> key type + value type
-        // FMapProperty layout: KeyProp at ext+0, ValueProp at ext+8 (same probe as WalkInstance)
-        else if (tn == "MapProperty") {
-            static const int kProbeDeltas[] = { 0, 8, 4, 0xC, -4, -8, 0x10, -0x10 };
-            for (int delta : kProbeDeltas) {
-                int tryOff = DynOff::FSTRUCTPROP_STRUCT + delta;
-                if (tryOff < 0) continue;
-                uintptr_t keyProp = 0;
-                if (!Macht::ReadSafe(fi.Address + tryOff, keyProp) || !keyProp) continue;
-                std::string keyTn = GetPropertyTypeNameForMode(keyProp);
-                if (keyTn.empty() || keyTn == "Unknown" || keyTn.find("Property") == std::string::npos)
-                    continue;
-                // Found KeyProp — ValueProp is at +8
-                uintptr_t valueProp = 0;
-                Macht::ReadSafe(fi.Address + tryOff + 8, valueProp);
-                std::string valTn = valueProp ? GetPropertyTypeNameForMode(valueProp) : "";
-                if (valTn.empty() || valTn.find("Property") == std::string::npos) continue;
-
-                fi.keyType = keyTn;
-                fi.valueType = valTn;
-                if (keyTn == "StructProperty")   fi.keyStructType = ReadStructTypeName(keyProp);
-                if (valTn == "StructProperty")   fi.valueStructType = ReadStructTypeName(valueProp);
-                fi.keyEnumName   = innerEnumOf(keyProp, keyTn);     // [A4-USMAP-CONTAINER-ENUM]
-                fi.valueEnumName = innerEnumOf(valueProp, valTn);
-                fi.keyWideEnum   = wideEnumOf(keyProp, keyTn);
-                fi.valueWideEnum = wideEnumOf(valueProp, valTn);
-                ReadSlotClassNames(keyProp, keyTn, fi.keyObjClass, fi.keyMetaClass);
-                ReadSlotClassNames(valueProp, valTn, fi.valueObjClass, fi.valueMetaClass);
-                break;
-            }
-        }
-
-        // SetProperty -> element type
-        else if (tn == "SetProperty") {
-            auto [elemProp, elemTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
-            if (elemProp) {
-                fi.elemType = elemTn;
-                if (elemTn == "StructProperty")
-                    fi.elemStructType = ReadStructTypeName(elemProp);
-                ReadSlotClassNames(elemProp, elemTn, fi.elemObjClass, fi.elemMetaClass);
-                fi.elemEnumName = innerEnumOf(elemProp, elemTn);   // [A4-USMAP-CONTAINER-ENUM]
-                fi.elemWideEnum = wideEnumOf(elemProp, elemTn);
-            }
-        }
-
-        // EnumProperty -> UEnum name
-        else if (tn == "EnumProperty") {
-            fi.wideEnum = wideEnumOf(fi.Address, tn);
-            if (const uintptr_t enumPtr = ReadPropertyEnum(fi.Address, tn)) {   // [ENUMSLOT-ANY-NAME]
-                std::string ename = GetName(enumPtr);
-                if (Utf8Helpers::IsPlausibleNameStart(ename))
-                    fi.enumName = ename;
-                fi.enumUnderlyingType = ReadEnumUnderlyingType(fi.Address);   // [USMAP-ENUM-SIGNEDNESS]
-            }
-        }
-
-        // ByteProperty -> check if it has an associated UEnum
-        else if (tn == "ByteProperty") {
-            if (const uintptr_t enumPtr = ReadPropertyEnum(fi.Address, tn)) {   // [ENUMSLOT-ANY-NAME]
-                std::string ename = GetName(enumPtr);
-                if (Utf8Helpers::IsPlausibleNameStart(ename))
-                    fi.enumName = ename;
-            }
-        }
-
-        // BoolProperty -> FieldMask byte
-        else if (tn == "BoolProperty") {
-            uint8_t boolBytes[4] = {};
-            int baseOff = DynOff::bUseFProperty ? DynOff::FBOOLPROP_FIELDSIZE : DynOff::UBOOLPROP_FIELDSIZE;
-            for (int tryOff : { baseOff, baseOff - 4, baseOff + 4, baseOff + 8, baseOff - 8 }) {
-                if (tryOff < 0) continue;
-                if (!Macht::ReadBytesSafe(fi.Address + tryOff, boolBytes, 4)) continue;
-                auto layout = ClassifyBoolLayout(boolBytes[0], boolBytes[1], boolBytes[2], boolBytes[3]);
-                if (layout == BoolLayout::Packed) { fi.boolFieldMask = boolBytes[3]; break; }
-                if (layout == BoolLayout::Native) { fi.boolNative = true; break; }   // [A3-BOOL-NATIVE-NOWRITE]
-            }
-        }
-    }
+    for (auto& fi : info.Fields) EnrichField(fi);
 
     // try_emplace, never assign: a concurrent builder of the same class may already
     // have published an entry whose reference another thread is reading. The two

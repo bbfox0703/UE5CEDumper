@@ -455,52 +455,60 @@ public sealed class DumpService : IDumpService
             foreach (var f in fields)
             {
                 if (f is not JsonObject fo) continue;
-                model.Fields.Add(new FieldInfoModel
-                {
-                    Address = fo["addr"]?.GetValue<string>() ?? "",
-                    Name = fo["name"]?.GetValue<string>() ?? "",
-                    TypeName = fo["type"]?.GetValue<string>() ?? "",
-                    Offset = fo["offset"]?.GetValue<int>() ?? 0,
-                    Size = fo["size"]?.GetValue<int>() ?? 0,
-                    // Extended type metadata
-                    StructType = fo["struct_type"]?.GetValue<string>() ?? "",
-                    ObjClassName = fo["obj_class"]?.GetValue<string>() ?? "",
-                    InnerType = fo["inner_type"]?.GetValue<string>() ?? "",
-                    InnerStructType = fo["inner_struct_type"]?.GetValue<string>() ?? "",
-                    InnerObjClass = fo["inner_obj_class"]?.GetValue<string>() ?? "",
-                    // [SDK-CONTAINER-OBJCLASS] additive keys; an older DLL sends none
-                    KeyObjClass   = fo["key_obj_class"]?.GetValue<string>() ?? "",
-                    ValueObjClass = fo["value_obj_class"]?.GetValue<string>() ?? "",
-                    ElemObjClass  = fo["elem_obj_class"]?.GetValue<string>() ?? "",
-                    KeyType = fo["key_type"]?.GetValue<string>() ?? "",
-                    KeyStructType = fo["key_struct_type"]?.GetValue<string>() ?? "",
-                    ValueType = fo["value_type"]?.GetValue<string>() ?? "",
-                    ValueStructType = fo["value_struct_type"]?.GetValue<string>() ?? "",
-                    ElemType = fo["elem_type"]?.GetValue<string>() ?? "",
-                    ElemStructType = fo["elem_struct_type"]?.GetValue<string>() ?? "",
-                    EnumName = fo["enum_name"]?.GetValue<string>() ?? "",
-                    // [USMAP-ENUM-SIGNEDNESS] an EnumProperty's UnderlyingProp type; absent from an older DLL
-                    EnumUnderlyingType = fo["enum_underlying"]?.GetValue<string>() ?? "",
-                    // [A4-USMAP-CONTAINER-ENUM] each container inner's own UEnum; absent from an older DLL
-                    InnerEnumName = fo["inner_enum"]?.GetValue<string>() ?? "",
-                    ElemEnumName  = fo["elem_enum"]?.GetValue<string>() ?? "",
-                    KeyEnumName   = fo["key_enum"]?.GetValue<string>() ?? "",
-                    ValueEnumName = fo["value_enum"]?.GetValue<string>() ?? "",
-                    // [SDK-METACLASS] a class-valued property's MetaClass; absent from an older DLL
-                    MetaClassName  = fo["meta_class"]?.GetValue<string>() ?? "",
-                    InnerMetaClass = fo["inner_meta_class"]?.GetValue<string>() ?? "",
-                    KeyMetaClass   = fo["key_meta_class"]?.GetValue<string>() ?? "",
-                    ValueMetaClass = fo["value_meta_class"]?.GetValue<string>() ?? "",
-                    ElemMetaClass  = fo["elem_meta_class"]?.GetValue<string>() ?? "",
-                    BoolFieldMask = fo["bool_mask"]?.GetValue<int>() ?? 0,
-                    PropertyFlags = ParseFlagsHex(fo["prop_flags"]?.GetValue<string>()),
-                    ArrayDim = fo["array_dim"]?.GetValue<int>() ?? 1,
-                });
+                model.Fields.Add(ParseFieldInfo(fo));
             }
         }
 
         return model;
     }
+
+    /// <summary>One entry of <c>walk_class</c>'s fields, or a container inner's description inside one.</summary>
+    private static FieldInfoModel ParseFieldInfo(JsonObject fo) => new()
+    {
+        Address = fo["addr"]?.GetValue<string>() ?? "",
+        Name = fo["name"]?.GetValue<string>() ?? "",
+        TypeName = fo["type"]?.GetValue<string>() ?? "",
+        Offset = fo["offset"]?.GetValue<int>() ?? 0,
+        Size = fo["size"]?.GetValue<int>() ?? 0,
+        // Extended type metadata
+        StructType = fo["struct_type"]?.GetValue<string>() ?? "",
+        ObjClassName = fo["obj_class"]?.GetValue<string>() ?? "",
+        InnerType = fo["inner_type"]?.GetValue<string>() ?? "",
+        InnerStructType = fo["inner_struct_type"]?.GetValue<string>() ?? "",
+        InnerObjClass = fo["inner_obj_class"]?.GetValue<string>() ?? "",
+        // [SDK-CONTAINER-OBJCLASS] additive keys; an older DLL sends none
+        KeyObjClass   = fo["key_obj_class"]?.GetValue<string>() ?? "",
+        ValueObjClass = fo["value_obj_class"]?.GetValue<string>() ?? "",
+        ElemObjClass  = fo["elem_obj_class"]?.GetValue<string>() ?? "",
+        KeyType = fo["key_type"]?.GetValue<string>() ?? "",
+        KeyStructType = fo["key_struct_type"]?.GetValue<string>() ?? "",
+        ValueType = fo["value_type"]?.GetValue<string>() ?? "",
+        ValueStructType = fo["value_struct_type"]?.GetValue<string>() ?? "",
+        ElemType = fo["elem_type"]?.GetValue<string>() ?? "",
+        ElemStructType = fo["elem_struct_type"]?.GetValue<string>() ?? "",
+        EnumName = fo["enum_name"]?.GetValue<string>() ?? "",
+        // [USMAP-ENUM-SIGNEDNESS] an EnumProperty's UnderlyingProp type; absent from an older DLL
+        EnumUnderlyingType = fo["enum_underlying"]?.GetValue<string>() ?? "",
+        // [A4-USMAP-CONTAINER-ENUM] each container inner's own UEnum; absent from an older DLL
+        InnerEnumName = fo["inner_enum"]?.GetValue<string>() ?? "",
+        ElemEnumName  = fo["elem_enum"]?.GetValue<string>() ?? "",
+        KeyEnumName   = fo["key_enum"]?.GetValue<string>() ?? "",
+        ValueEnumName = fo["value_enum"]?.GetValue<string>() ?? "",
+        // [SDK-METACLASS] a class-valued property's MetaClass; absent from an older DLL
+        MetaClassName  = fo["meta_class"]?.GetValue<string>() ?? "",
+        InnerMetaClass = fo["inner_meta_class"]?.GetValue<string>() ?? "",
+        KeyMetaClass   = fo["key_meta_class"]?.GetValue<string>() ?? "",
+        ValueMetaClass = fo["value_meta_class"]?.GetValue<string>() ?? "",
+        ElemMetaClass  = fo["elem_meta_class"]?.GetValue<string>() ?? "",
+        BoolFieldMask = fo["bool_mask"]?.GetValue<int>() ?? 0,
+        PropertyFlags = ParseFlagsHex(fo["prop_flags"]?.GetValue<string>()),
+        ArrayDim = fo["array_dim"]?.GetValue<int>() ?? 1,
+        // [USMAP-NESTED-CONTAINER-2026-12-30] absent when the flat keys say it all, and from an older DLL
+        InnerOf = fo["inner_of"] is JsonObject inner ? ParseFieldInfo(inner) : null,
+        ElemOf  = fo["elem_of"] is JsonObject elem ? ParseFieldInfo(elem) : null,
+        KeyOf   = fo["key_of"] is JsonObject key ? ParseFieldInfo(key) : null,
+        ValueOf = fo["value_of"] is JsonObject value ? ParseFieldInfo(value) : null,
+    };
 
     /// <summary>Parse a "0x…"-prefixed (or bare) hex string into a
     /// <see cref="ulong"/>; empty/null/malformed → 0. Used for the

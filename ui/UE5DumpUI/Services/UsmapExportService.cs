@@ -446,27 +446,27 @@ public static class UsmapExportService
 
             case EPropertyType.ArrayProperty:
                 WriteInnerPropertyTypeFromField(w, f.InnerType, f.InnerStructType,
-                    f.InnerObjClass, f.InnerEnumName, nameTable);
+                    f.InnerEnumName, f.InnerOf, nameTable);
                 break;
 
             case EPropertyType.SetProperty:
                 WriteInnerPropertyTypeFromField(w, f.ElemType, f.ElemStructType,
-                    "", f.ElemEnumName, nameTable);
+                    f.ElemEnumName, f.ElemOf, nameTable);
                 break;
 
             case EPropertyType.MapProperty:
                 WriteInnerPropertyTypeFromField(w, f.KeyType, f.KeyStructType,
-                    "", f.KeyEnumName, nameTable);
+                    f.KeyEnumName, f.KeyOf, nameTable);
                 WriteInnerPropertyTypeFromField(w, f.ValueType, f.ValueStructType,
-                    "", f.ValueEnumName, nameTable);
+                    f.ValueEnumName, f.ValueOf, nameTable);
                 break;
 
             case EPropertyType.OptionalProperty:
                 // TOptional<T>: write the wrapped value type recursively (mirrors UE4SS
-                // FOptionalProperty / CUE4Parse). The DLL fills InnerType/InnerStructType/
-                // InnerObjClass for OptionalProperty exactly as it does for ArrayProperty.
+                // FOptionalProperty / CUE4Parse). The DLL fills the Inner* metadata for OptionalProperty
+                // exactly as it does for ArrayProperty.
                 WriteInnerPropertyTypeFromField(w, f.InnerType, f.InnerStructType,
-                    f.InnerObjClass, f.InnerEnumName, nameTable);
+                    f.InnerEnumName, f.InnerOf, nameTable);
                 break;
 
             // Simple types: no extra data needed
@@ -508,9 +508,17 @@ public static class UsmapExportService
     };
 
     private static void WriteInnerPropertyTypeFromField(
-        BinaryWriter w, string innerType, string structType, string objClass,
-        string enumName, NameTable nameTable)
+        BinaryWriter w, string innerType, string structType,
+        string enumName, FieldInfoModel? described, NameTable nameTable)
     {
+        // [USMAP-NESTED-CONTAINER-2026-12-30] A container inside a container has a type of its own after it, and an enum
+        // wider than a byte its real width: the DLL sends both as a field of their own.
+        if (described is not null)
+        {
+            WritePropertyType(w, described, nameTable);
+            return;
+        }
+
         // [A4-USMAP-CONTAINER-ENUM] Arm 3 for an INNER: a TEnumAsByte inner takes the canonical [26][0][enumName], as
         // both vendored writers emit (Dumper-7 recurses into the inner; RE-UE4SS maps it to EnumProperty). UE 5.8
         // serializes each element of such an array BY NAME, so a bare [0] misaligned every consumer.
@@ -533,19 +541,23 @@ public static class UsmapExportService
                 break;
 
             case EPropertyType.EnumProperty:
-                // Arm 2 of [A4-USMAP-ENUM-UNDERLYING]: the UNDERLYING stays Byte, as an inner carries no size to
-                // derive it from. The enum NAME is the inner's own ([A4-USMAP-CONTAINER-ENUM]), "None" when it has none.
+                // Arm 2 of [A4-USMAP-ENUM-UNDERLYING]: a byte, as a wider one comes described (above). The enum NAME is the inner's own ([A4-USMAP-CONTAINER-ENUM]), "None" when it has none.
                 WriteInnerPropertyType(w, "ByteProperty");
                 w.Write(nameTable.IndexOf(
                     !string.IsNullOrEmpty(enumName) ? enumName : "None"));
                 break;
 
-            case EPropertyType.ObjectProperty:
-            case EPropertyType.WeakObjectProperty:
-            case EPropertyType.LazyObjectProperty:
-            case EPropertyType.AssetObjectProperty:
-            case EPropertyType.SoftObjectProperty:
-                // These don't need extra data in USMAP
+            // A container the DLL did not describe (an older one): a reader takes the type of what it holds next, so one
+            // must be there, or every record after this one is read from the wrong place.
+            case EPropertyType.ArrayProperty:
+            case EPropertyType.SetProperty:
+            case EPropertyType.OptionalProperty:
+                WriteInnerPropertyType(w, "ByteProperty");
+                break;
+
+            case EPropertyType.MapProperty:
+                WriteInnerPropertyType(w, "ByteProperty");
+                WriteInnerPropertyType(w, "ByteProperty");
                 break;
         }
     }
@@ -617,6 +629,8 @@ public static class UsmapExportService
         if (!string.IsNullOrEmpty(f.ElemStructType)) table.GetOrAdd(f.ElemStructType);
         if (!string.IsNullOrEmpty(f.KeyStructType)) table.GetOrAdd(f.KeyStructType);
         if (!string.IsNullOrEmpty(f.ValueStructType)) table.GetOrAdd(f.ValueStructType);
+        foreach (var inner in new[] { f.InnerOf, f.ElemOf, f.KeyOf, f.ValueOf })
+            if (inner is not null) RegisterPropertyNames(table, inner);
     }
 
     /// <summary>

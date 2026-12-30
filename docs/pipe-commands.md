@@ -1426,6 +1426,7 @@ included), with types and offsets. Read-only. The result is cached per address.
 | `class.fields[].key_type` / `key_struct_type` / `key_obj_class` / `key_meta_class` / `key_enum` | string | MapProperty: the same for the key. |
 | `class.fields[].value_type` / `value_struct_type` / `value_obj_class` / `value_meta_class` / `value_enum` | string | MapProperty: the same for the value. |
 | `class.fields[].elem_type` / `elem_struct_type` / `elem_obj_class` / `elem_meta_class` / `elem_enum` | string | SetProperty: the same for the element. |
+| `class.fields[].inner_of` / `key_of` / `value_of` / `elem_of` | object | A side that is a container itself, or an enum wider than a byte: that side as a field of its own, with `type`, `size` and any of the extended keys in this table, these included. Absent for every other side. |
 
 Every optional field key is present only when it has a non-empty / non-default value.
 

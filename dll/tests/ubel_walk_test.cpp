@@ -1523,6 +1523,16 @@ static void Pages() {
 
 // ── a class or a struct as it is described ─────────────────────────────────────────────
 
+// A container's side, as the property it is.
+static std::string Side(const std::shared_ptr<const FieldInfo>& of) {
+    if (!of) return {};
+    std::string s = of->TypeName + "/" + std::to_string(of->Size);
+    for (const std::string* t : { &of->innerType, &of->elemType, &of->keyType, &of->valueType, &of->structType, &of->innerStructType, &of->enumName, &of->enumUnderlyingType })
+        if (!t->empty()) s += " " + *t;
+    for (const auto* deeper : { &of->innerOf, &of->elemOf, &of->keyOf, &of->valueOf })
+        if (*deeper) s += " (" + Side(*deeper) + ")";
+    return s;
+}
 static std::string Described(const ClassInfo& c) {
     Line l;
     l.Str("name", c.Name); l.Str("path", c.FullPath); l.Ptr("at", c.Address); l.Ptr("super", c.SuperClass); l.Str("superName", c.SuperName);
@@ -1535,6 +1545,7 @@ static std::string Described(const ClassInfo& c) {
         f.Str("key", i.keyType); f.Str("keyStruct", i.keyStructType); f.Str("keyClass", i.keyObjClass); f.Str("keyMeta", i.keyMetaClass); f.Str("keyEnum", i.keyEnumName);
         f.Str("value", i.valueType); f.Str("valueStruct", i.valueStructType); f.Str("valueClass", i.valueObjClass); f.Str("valueMeta", i.valueMetaClass); f.Str("valueEnum", i.valueEnumName);
         f.Str("enum", i.enumName); f.Str("under", i.enumUnderlyingType); f.Int("mask", i.boolFieldMask); f.Yes("native", i.boolNative);
+        f.Str("innerOf", Side(i.innerOf)); f.Str("elemOf", Side(i.elemOf)); f.Str("keyOf", Side(i.keyOf)); f.Str("valueOf", Side(i.valueOf));
     });
     return "class" + l.s;
 }
@@ -1583,6 +1594,10 @@ static void Classes() {
         Row(t + ".byte-enum", engines, [&] { return in("ByteProperty", 1, Color()); });
         Row(t + ".enum", engines, [&] { return in("EnumProperty", 1, 0, Color()); });
         Row(t + ".none", engines, [&] { return one(p(type, 16)); });
+        // [USMAP-NESTED-CONTAINER-2026-12-30]
+        Row(t + ".wide-enum", engines, [&] { return in("EnumProperty", 4, Prop("UInt32Property", "Under", 0, 4), Color()); });
+        Row(t + ".list", engines, [&] { return in("ArrayProperty", 16, Prop("StructProperty", "It", 0, 12, Vec())); });
+        Row(t + ".map", engines, [&] { return in("MapProperty", 80, Prop("NameProperty", "K", 0, 8), Prop("EnumProperty", "V", 0, 2, Prop("Int16Property", "Under", 0, 2), Color())); });
     }
     const auto map = [&](uintptr_t k, uintptr_t v) { return one(p("MapProperty", 80, k, v)); };
     Row("class.map.name-int", FU, [&] { return map(Prop("NameProperty", "K", 0, 8), Prop("IntProperty", "V", 0, 4)); });
