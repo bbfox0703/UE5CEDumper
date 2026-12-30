@@ -1,6 +1,7 @@
 r"""Audit 4's DLL-side fixes on a running fixture: B22, B24, B46 and B11, in one session.
 
     uv run python tools/verify/audit4_dll_rows.py            # DumperTest Shipping, launched and killed here
+    uv run python tools/verify/audit4_dll_rows.py --log      # B11 alone
 
 B24  the automatic hook budget (8) survives more than 8 forced attempts that failed.
      Staged before the injection: ProcessEvent's first bytes become `jrcxz +7F` (never taken: rcx is `this`) and a jump
@@ -128,7 +129,22 @@ def kill(pid):
     time.sleep(1)
 
 
+def log_only():
+    pid = launch()
+    try:
+        run(HERE / "inject.py", "--pid", pid)
+        with PipeClient(pid=pid, timeout=60) as c:
+            rotation(c, pid)
+    finally:
+        subprocess.run(["icacls", str(LOGS), "/remove:d", getpass.getuser()], capture_output=True)
+        kill(pid)
+    print("ALL PASS" if not FAILS else "FAILED: %s" % FAILS)
+    return bool(FAILS)
+
+
 def main():
+    if sys.argv[1:] == ["--log"]:
+        return log_only()
     rva = int(sys.argv[1], 16) if len(sys.argv) > 1 else probe()
     print("ProcessEvent at exe+0x%X" % rva)
     pid = launch()
@@ -258,10 +274,11 @@ def rotation(c, pid):
         raise SystemExit("the folder still takes new files")
     except PermissionError:
         pass
-    pipe, t, big = LOGS / "pipe-0.log", time.time(), "x" * 60000
-    while time.time() - t < 60 and "could not be reopened" not in log("init"):
-        for _ in range(40):
+    pipe, t, big = LOGS / "pipe-0.log", time.time(), "x" * 4000
+    while time.time() - t < 90 and pipe.exists():
+        for _ in range(50):         # two commands in turn: the log folds a run of one into a count
             c.request("read_mem", addr=big, size=4)
+            c.request("write_mem", addr=big, bytes=big)
     note = re.findall(r"category '\w+' could not be reopened.*", log("init"))
     check("B11", bool(note) and not pipe.exists(), "%s (after %.0f s)" % (note, time.time() - t))
     c.request("get_protect_state")
