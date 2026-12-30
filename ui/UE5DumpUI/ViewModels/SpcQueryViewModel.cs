@@ -393,6 +393,8 @@ public partial class SpcQueryViewModel : ViewModelBase
     /// Gates the per-row Live / Addr actions (a cross-session address is stale).</summary>
     public bool CanUseResultRowActions =>
         !string.IsNullOrEmpty(_currentSessionId) && NewestSelectedSessionId == _currentSessionId;
+    /// <summary><see cref="CanUseResultRowActions"/> for the group candidates.</summary>
+    public bool CanUseGroupRowActions => CanUseResultRowActions;
     /// <summary>Gates the per-row 🌍 button: the same session gate as
     /// <see cref="CanUseResultRowActions"/>, with no GWorld requirement of its own.</summary>
     // NOT gated on the client IsGWorldAvailable flag, which can be stale: the DLL's path

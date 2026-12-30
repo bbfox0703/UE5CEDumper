@@ -2334,4 +2334,84 @@ public class ClassPivotViewModelTests : IDisposable
         Assert.NotEqual(doomed, vm.SelectedSnapshot!.Id);
         Assert.Equal(vm.Snapshots[0].Id, vm.SelectedSnapshot!.Id);
     }
+
+    // ---- [PIVOT-USE-STALE-SNAPSHOT-2026-12-30] "Use" names a snapshot of the list on screen ----
+
+    [Fact]
+    public async Task UseDiscoverCandidate_AfterARefresh_PicksTheListsOwnSnapshot()
+    {
+        await SeedBeforeAfterAsync();
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        await vm.RunDiscoverCommand.ExecuteAsync(null);
+        var gold = vm.DiscoverResults.First(c => c.PropName == "Gold");
+        await vm.RefreshAsync();                            // the list holds new instances of the same snapshots
+
+        await vm.UseDiscoverCandidateAsync(gold);
+
+        Assert.Contains(vm.Snapshots, s => ReferenceEquals(s, vm.SelectedSnapshot));
+        Assert.NotEmpty(vm.Results);
+    }
+
+    [Fact]
+    public async Task UseDiscoverCandidate_WhoseSnapshotWasDeleted_SaysSoAndRunsNothing()
+    {
+        await SeedBeforeAfterAsync();
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        await vm.RunDiscoverCommand.ExecuteAsync(null);
+        var gold = vm.DiscoverResults.First(c => c.PropName == "Gold");
+        await _store.DeleteSnapshotAsync(2, ct: TestContext.Current.CancellationToken);
+        await vm.RefreshAsync();
+
+        await vm.UseDiscoverCandidateAsync(gold);
+
+        Assert.Empty(vm.Results);
+        Assert.Equal(1, vm.SelectedSnapshot?.Id);
+        Assert.Contains("no longer", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task ADifferentGame_TakesDownTheDiscoveredTargets()
+    {
+        _store.SetActiveGame("A");
+        await SeedBeforeAfterAsync();
+        await SeedGameAsync("B", 2, "BP_B_C");
+        var vm = NewVm();
+        vm.SetEngineState(Game("A"));
+        await vm.PendingRefresh!;
+        await vm.RunDiscoverCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.DiscoverResults);
+
+        vm.SetEngineState(Game("A"));                       // a same-game re-scan keeps them
+        await vm.PendingRefresh!;
+        Assert.NotEmpty(vm.DiscoverResults);
+        vm.SetEngineState(Game("B"));
+        await vm.PendingRefresh!;
+
+        Assert.Empty(vm.DiscoverResults);
+        Assert.Equal("", vm.DiscoverStatus);
+    }
+
+    // ---- [PIVOT-OLD-ROWS-BACK-2026-12-30] rows taken down stay down ----
+
+    [Theory]
+    [InlineData("class")]
+    [InlineData("source")]
+    public async Task AResultFilterTypedAfterTheTargetChanged_DoesNotBringTheOldRowsBack(string what)
+    {
+        await SeedSessionAsync("G-T");
+        var vm = await PivotAfterConnectAsync("T");
+        Assert.True(vm.CanUseResultRowActions);
+        if (what == "class") vm.SelectedClass = null;
+        else vm.SelectedSource = "Snapshot Array";
+        if (vm.PendingLoad != null) await vm.PendingLoad;
+        Assert.Empty(vm.Results);
+
+        vm.ResultFilter = "1";
+        vm.ResultFilter = "";
+
+        Assert.Empty(vm.Results);
+        Assert.False(vm.CanUseResultRowActions);
+    }
 }

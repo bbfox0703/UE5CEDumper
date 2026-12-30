@@ -387,4 +387,83 @@ public class SpcQueryViewModelTests : IDisposable
         await vm.CopyAddressCommand.ExecuteAsync(row);
         Assert.Equal("7FF600001040", platform.LastClipboard);
     }
+
+    // ---- [SNAPROW-GATE-PICKS-2026-12-30] the rows' handoffs follow the snapshots the rows came from, not the ticks ----
+
+    private async Task<SpcQueryViewModel> TwoLaunchesVmAsync()
+    {
+        _store.SetActiveGame("G");
+        await SeedInSessionAsync("a", "G-OLD", 100);
+        await SeedInSessionAsync("b", "G-OLD", 90);
+        await SeedInSessionAsync("c", "G-T", 80);
+        var vm = NewVm();
+        vm.SetEngineState(GameState("G"));
+        await vm.PendingRefresh!;
+        return vm;
+    }
+
+    private static void Tick(SpcQueryViewModel vm, params long[] ids)
+    {
+        foreach (var p in vm.SnapshotPicks) p.IsSelected = ids.Contains(p.Id);
+    }
+
+    [Fact]
+    public async Task ResultRowActions_StayWithTheQueriedSnapshots_WhenTheTicksChange()
+    {
+        var vm = await TwoLaunchesVmAsync();
+        Tick(vm, 1, 2);
+        await vm.RunQueryCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.Results);
+        Tick(vm, 1, 2, 3);                                  // ticked, not run: the rows are the old launch's
+        Assert.False(vm.CanUseResultRowActions);
+
+        await vm.RunQueryCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.Results);
+        Assert.True(vm.CanUseResultRowActions);
+        Tick(vm, 1, 2);
+        Assert.True(vm.CanUseResultRowActions);
+    }
+
+    [Fact]
+    public async Task GroupRowActions_HaveTheirOwnRows_NotTheSingleModeOnes()
+    {
+        var vm = await TwoLaunchesVmAsync();
+        Tick(vm, 1, 2, 3);
+        await vm.RunQueryCommand.ExecuteAsync(null);
+        Assert.True(vm.CanUseResultRowActions);
+        vm.IsGroupMode = true;
+
+        Assert.False(vm.CanUseGroupRowActions);             // no group rows yet
+        var panel = File.ReadAllText(NumericInputCoercionTests.RepoFile("ui/UE5DumpUI/Views/SpcPanel.axaml"));
+        int slots = panel.IndexOf("CopyGroupSlotAddressCommand", StringComparison.Ordinal);
+        Assert.True(slots >= 0, "the group slot buttons are missing from SpcPanel.axaml");
+        Assert.DoesNotContain("ResultRow", panel[slots..], StringComparison.Ordinal);
+    }
+
+    // ---- [SPC-OLD-ROWS-BACK-2026-12-30] a run that did not end leaves no rows to bring back ----
+
+    [Fact]
+    public async Task AFilterTypedAfterAFailedRun_DoesNotBringTheRunBeforeBack()
+    {
+        var vm = await TwoLaunchesVmAsync();
+        Tick(vm, 1, 2);
+        await vm.RunQueryCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.Results);
+        await using (var conn = new Microsoft.Data.Sqlite.SqliteConnection(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = _store.DatabasePath, Pooling = false }.ToString()))
+        {
+            await conn.OpenAsync(TestContext.Current.CancellationToken);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "ALTER TABLE fields RENAME TO gone;";
+            await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+        await vm.RunQueryCommand.ExecuteAsync(null);
+        Assert.Empty(vm.Results);                           // precondition: the run failed
+        var status = vm.StatusText;
+
+        vm.ResultGlobalFilter = "HP";
+
+        Assert.Empty(vm.Results);
+        Assert.Equal(status, vm.StatusText);
+    }
 }
