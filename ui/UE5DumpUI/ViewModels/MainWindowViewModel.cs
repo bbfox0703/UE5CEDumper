@@ -2105,6 +2105,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (!connected) _log.StopProcessMirror();
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
+                // [CLOSED-WINDOW-LOSS-2026-12-31] The pipe client is closed after the window, which has given back what
+                // the lines below use.
+                if (_disposed) return;
                 IsConnected = connected;
                 StatusText = connected ? "Connected" : "Disconnected";
                 Teleport.SetConnected(connected);
