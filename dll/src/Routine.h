@@ -402,6 +402,7 @@ inline OwnerId IdentifyOwner(uintptr_t obj) {
     Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, id.name);
     return id;
 }
+inline bool IsOwner(const OwnerId& id, uintptr_t obj) { return id.addr == obj && id == IdentifyOwner(obj); }
 
 template <typename Value>
 class OwnerBases {

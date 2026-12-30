@@ -4150,7 +4150,7 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
-- ✅ Batch of 2026-12-30, 26 defects, each red then green, in build 3845. Coordinate library:
+- ✅ Batch of 2026-12-30, 26 defects, each red then green, in build 3846. Coordinate library:
   - `[COORDLUA-CRLF-2026-12-30]`: the Lua import refused a script whose lines end in CR LF.
   - `[COORDCSV-BLANK-XYZ-2026-12-30]`: a blank x, y or z in a CSV was read as 0. It is a bad line now.
   - `[COORDCSV-ANSI-2026-12-30]`: a CSV that Excel saved in the PC's code page came in with broken names. It is read in that code page, with
@@ -4175,8 +4175,10 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
 - ✅ The same batch, the DLL:
   - `[HOLD-RETURNING-PAWN-2026-12-30]` (HIGH for Movement, and Time the same): a party swap there and back multiplied the held value
     again, and a reset then restored the held value. Each object a hold has written keeps its own base, for as long as it still holds
-    that write: a value the game gave it meanwhile is a new base, and a reset leaves it alone. A pawn left behind at the
-    reset still keeps the held value: it may be freed already.
+    that write: a value the game gave it meanwhile is a new base, and a reset leaves it alone. A new pawn at the
+    held one's address is met as new. A pawn left behind at the reset still keeps the held value: it may be freed already. One left for a
+    vehicle without a movement component, or for no pawn at all, keeps its base whatever the game wrote meanwhile: a cutscene's slow walk
+    would otherwise become the normal speed.
   - `[SEETHRU-GAME-HIDDEN-2026-12-30]`: a wall the game itself hides took See-through's depth, and was shown again when the view moved.
   - `[TELEPORT-ROT-TILTS-2026-12-30]`: a cursor jump handed the view's pitch to the body. It keeps its own rotation.
   - `[POV-ATTACHED-RELATIVE-2026-12-30]`: the camera card gave a mounted pawn's parent-relative position as its world one.

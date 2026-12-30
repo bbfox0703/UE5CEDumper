@@ -41,7 +41,7 @@ struct DilState {
     bool      active        = false; // override engaged (worker holding it)
     double    value         = 1.0;   // desired ABSOLUTE dilation (1.0 = normal)
     double    base          = 1.0;   // captured natural value (restored on reset)
-    uintptr_t capturedOwner = 0;     // owner the base was captured from (re-capture on change)
+    Routine::OwnerId capturedOwner;  // owner the base was captured from (re-capture on change)
     Routine::OwnerBases<double> bases;   // every owner this hold has written [HOLD-RETURNING-PAWN-2026-12-30]
 };
 DilState s_dils[DIL_COUNT];
@@ -265,10 +265,10 @@ void ApplyDilLocked(int32_t target, bool* drifted) {
     // Unlike Laufen the base is not a multiplicand here — it is what Reset RESTORES,
     // so capturing 0 means Reset leaves the game permanently frozen. Fall back to the
     // engine default rather than store a value we know is unusable.
-    if (f.owner != d.capturedOwner) {
+    if (!Routine::IsOwner(d.capturedOwner, f.owner)) {
         if (const double* known = KnownDilBase(d, f.owner, current)) d.base = *known;
         else d.base = UsableDilBase(current) ? current : 1.0;
-        d.capturedOwner = f.owner;
+        d.capturedOwner = Routine::IdentifyOwner(f.owner);
     }
     if (!AtDilation(current, d.value)) {
         if (!WriteFloatAt(f.addr, f.size, d.value)) return;
@@ -291,7 +291,7 @@ void ReleaseDilLocked(int32_t target, bool restore) {
         // behind is not written either, since it may already be freed. [HEMMUNG-VALUE-FIELD-OWNERGAP]
         if (ResolveDilField(target, f) == TR_OK) {
             double live = 0;
-            const double* met = (f.owner == d.capturedOwner) ? &d.base
+            const double* met = Routine::IsOwner(d.capturedOwner, f.owner) ? &d.base
                               : ReadFloatAt(f.addr, f.size, live) ? KnownDilBase(d, f.owner, live) : nullptr;
             if (!met)
                 LOG_INFO("Time: reset target %d -- the owner changed before the worker reached it; the new one "
@@ -426,7 +426,7 @@ int32_t SetDilation(int32_t target, double value) {
         // Capture the untouched natural base only when (re)activating or the owner
         // changed — NOT when merely changing the value on the same active owner, or
         // we would fold our own write into the restore base.
-        if (!d.active || f.owner != d.capturedOwner) {
+        if (!d.active || !Routine::IsOwner(d.capturedOwner, f.owner)) {
             // See the worker's note: base is the RESTORE value, so 0 / NaN would make
             // Reset freeze the game forever. 1.0 is the engine default for both
             // AWorldSettings::TimeDilation and AActor::CustomTimeDilation.
@@ -440,7 +440,7 @@ int32_t SetDilation(int32_t target, double value) {
                          target, f.name.c_str(), current);
                 d.base = 1.0;
             }
-            d.capturedOwner = f.owner;
+            d.capturedOwner = Routine::IdentifyOwner(f.owner);
         }
         d.value = value;
         d.active = true;
