@@ -1361,6 +1361,8 @@ public partial class ClassPivotViewModel : ViewModelBase
                 target = Snapshots.FirstOrDefault(s => s.Id == newest);
                 if (target == null)
                 {
+                    // A class list still loading ends with a status of its own, over this one.
+                    if (PendingLoad is { } loading) { try { await loading; } catch { /* surfaced via SetError */ } }
                     StatusText = Res.Get("str.Pivot.Discover.SnapshotGone");
                     return;
                 }
