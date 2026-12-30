@@ -805,6 +805,12 @@ public partial class SnapshotViewModel : ViewModelBase
         // database of the game it started on: another game can connect before it ends.
         var store        = _store.ForGame(engine.PeHash);
         string dbPath    = store.DatabasePath;
+        // The pipe is not the capture's own: between two requests it can be another game's by now, which would answer with
+        // its own objects. A bare cancel, as the pipe client reports a disconnect.
+        void ThrowIfGameChanged()
+        {
+            if (_currentSessionId != engine.GameSessionId) throw new OperationCanceledException();
+        }
         // Max-dataset cap: the consumer sets capReached=1 when what this capture
         // added to db+WAL crosses maxBytes; the producer then stops gracefully and the
         // PARTIAL snapshot is kept + finalised (NOT deleted like a user-cancel).
@@ -871,6 +877,7 @@ public partial class SnapshotViewModel : ViewModelBase
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) { _log.Warn(Constants.LogCatView, $"Snapshot: unusable cleanup skipped: {ex.Message}"); }
 
+            ThrowIfGameChanged();
             int total = await _dump.BeginSnapshotAsync(dataType, ct);
             _capTotal = total;
             StartCaptureHeartbeat();
@@ -926,6 +933,7 @@ public partial class SnapshotViewModel : ViewModelBase
                         // the buffered chunks already in the channel still drain + persist).
                         while (!lct.IsCancellationRequested && Volatile.Read(ref capReached) == 0)
                         {
+                            ThrowIfGameChanged();
                             var fetchSw = System.Diagnostics.Stopwatch.StartNew();
                             var chunk = await _dump.SnapshotChunkAsync(
                                 dataType, gameOnly, offset, Constants.SnapshotChunkSize,
