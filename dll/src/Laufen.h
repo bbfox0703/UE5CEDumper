@@ -96,7 +96,7 @@ int32_t GetKnob(int32_t knobId, KnobInfo& out);
 
 // Apply a multiplier (of the captured base) to a knob. Captures the base on
 // first activation (and re-captures when the pawn changes — respawn; a pawn the
-// player comes back to keeps the base it was first met with). Starts
+// player comes back to keeps its known base while it still holds our write). Starts
 // the re-assert worker. Returns the observed active state (1) or a negative
 // MoveResult. multiplier is clamped to [MOVE_MULT_MIN, MOVE_MULT_MAX]; one that is
 // not a finite number is refused with MR_ERR_REFLECT and changes nothing. A knob

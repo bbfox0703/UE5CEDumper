@@ -4150,7 +4150,7 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
-- ✅ Batch of 2026-12-30, 26 defects, each red then green, in build 3844. Coordinate library:
+- ✅ Batch of 2026-12-30, 26 defects, each red then green, in build 3845. Coordinate library:
   - `[COORDLUA-CRLF-2026-12-30]`: the Lua import refused a script whose lines end in CR LF.
   - `[COORDCSV-BLANK-XYZ-2026-12-30]`: a blank x, y or z in a CSV was read as 0. It is a bad line now.
   - `[COORDCSV-ANSI-2026-12-30]`: a CSV that Excel saved in the PC's code page came in with broken names. It is read in that code page, with
@@ -4159,21 +4159,23 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   - `[COORDIMPORT-STALE-2026-12-30]`: an import preview did not follow the Replace box or an edit made under it.
 - ✅ The same batch, Call Trace, Self-Test and exports:
   - `[TRACE-DISCONNECT-DURING-BUILD-2026-12-30]`, `[TRACE-ONLY-PARAMS-BOX-2026-12-30]`, `[TRACE-EXPORT-HALF-2026-12-30]`,
-    `[TRACE-OFFER-FREED-2026-12-30]`: a trace built across a disconnect read as the new connection's; the filter box did not follow the
+    `[TRACE-OFFER-FREED-2026-12-30]`: a trace built across a disconnect read as the new connection's, and its
+    release could free that game's own recording; the filter box did not follow the
     list; a failed export left half a file; Start offered a trace that the pending stop then freed.
   - `[SELFTEST-OLD-GAME-2026-12-30]`: the last game's Self-Test and process figures stayed up for the next one.
   - `[INVOKE-RESULT-SIGN-2026-12-30]`, `[CSX-INT32-SIGN-2026-12-30]`: an int8 result read unsigned and a uint32 one signed; structure exports
     showed a negative int32 as a large number.
 - ✅ The same batch, snapshots and search pages:
   - `[SNAPCAP-OTHER-GAMES-DB-2026-12-30]` (HIGH): a capture that ended after another game connected was finished, or thrown away, in the
-    other game's database.
+    other game's database; one whose game changed before the first fetch saved the other game's objects as its own. It stops.
   - `[SNAPROW-GATE-PICKS-2026-12-30]`: the per-row buttons went by the snapshots picked now, not by those the rows came from.
   - `[SPC-OLD-ROWS-BACK-2026-12-30]`, `[PIVOT-OLD-ROWS-BACK-2026-12-30]`: typing in a filter brought back the rows of an earlier run.
   - `[PIVOT-USE-STALE-SNAPSHOT-2026-12-30]`: Use on a found target could pick a snapshot that is no longer in the list.
   - `[DUMPEXP-MATCH-FAILED-EMPTY-2026-12-30]`: a live match that failed left the list empty with no reason.
 - ✅ The same batch, the DLL:
   - `[HOLD-RETURNING-PAWN-2026-12-30]` (HIGH for Movement, and Time the same): a party swap there and back multiplied the held value
-    again, and a reset then restored the held value. Each object a hold has met keeps the base it was met with. A pawn left behind at the
+    again, and a reset then restored the held value. Each object a hold has written keeps its own base, for as long as it still holds
+    that write: a value the game gave it meanwhile is a new base, and a reset leaves it alone. A pawn left behind at the
     reset still keeps the held value: it may be freed already.
   - `[SEETHRU-GAME-HIDDEN-2026-12-30]`: a wall the game itself hides took See-through's depth, and was shown again when the view moved.
   - `[TELEPORT-ROT-TILTS-2026-12-30]`: a cursor jump handed the view's pitch to the body. It keeps its own rotation.

@@ -377,13 +377,14 @@ private:
 };
 
 // ============================================================
-// OwnerBases — what each object a hold has written held before the hold first met it.
+// OwnerBases — for each object a hold has written: the game's own value, and the hold's last write.
 // ============================================================
 //
 // The player can leave a pawn and come back to it (a party swap, a mount), and the pawn left behind keeps the held
 // value. Read again on the way back, that value is the hold's own write, not the game's: a multiplier taken of it
 // compounds, and a reset restores it. A hold therefore asks here before it samples an owner, and forgets everything when
-// it ends. The caller's own lock guards it.
+// it ends. The game may write a pawn left behind too, so the base stands only while the object still holds `held`, which
+// is that object's own: the hold's value can change while the player is away. The caller's own lock guards it.
 
 // One object, not one address: the engine gives a freed object's memory to the next one.
 struct OwnerId {
@@ -402,27 +403,29 @@ inline OwnerId IdentifyOwner(uintptr_t obj) {
     return id;
 }
 
-template <typename Base>
+template <typename Value>
 class OwnerBases {
 public:
-    // Null for an object this hold has not met.
-    const Base* Find(uintptr_t obj) const {
+    struct Met { Value base{}, held{}; };
+    // Null for an object this hold has not written. Good until the next Remember.
+    const Met* Find(uintptr_t obj) const {
         const OwnerId id = IdentifyOwner(obj);
         for (const auto& m : m_met) if (m.first == id) return &m.second;
         return nullptr;
     }
-    // The oldest is dropped past kMax: a long session respawns without end.
-    void Remember(uintptr_t obj, const Base& base) {
+    // Called for every value that landed. The one written longest ago is dropped past kMax: a long session respawns
+    // without end, and the pawn the player keeps coming back to must not be the one forgotten.
+    void Remember(uintptr_t obj, const Value& base, const Value& held) {
         const OwnerId id = IdentifyOwner(obj);
-        for (auto& m : m_met) if (m.first == id) { m.second = base; return; }
+        std::erase_if(m_met, [&](const auto& m) { return m.first == id; });
         if (m_met.size() >= kMax) m_met.erase(m_met.begin());
-        m_met.emplace_back(id, base);
+        m_met.emplace_back(id, Met{ base, held });
     }
     void Clear() { m_met.clear(); }
 
 private:
     static constexpr size_t kMax = 64;
-    std::vector<std::pair<OwnerId, Base>> m_met;
+    std::vector<std::pair<OwnerId, Met>> m_met;
 };
 
 } // namespace Routine
