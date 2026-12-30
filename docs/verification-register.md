@@ -1455,7 +1455,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`8` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`6` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:
@@ -4463,7 +4463,7 @@ the in-situ fixes that only a running game / obfuscated fork can prove.*
 > stopped the walk before. Seen in passing: the slot names read `Leaves[26][26]`, the index twice — filed as
 > `[GROUP-DEEP-INDEX-TWICE]` in todo.md.
 
-### ⬜ FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L2 (T1a Radar) end-to-end: AB12 / AB13 / AB14 / AB16 / AB17
+### ✅ FIXED 2026-08-19, LIVE CHECKS DONE 2026-12-30 — audit L2 (T1a Radar) end-to-end: AB12 / AB13 / AB14 / AB16 / AB17
 
 *The pure logic of each is unit-tested in `dll_helpers_test` (AB14 resolution, AB15 octal, AB16
 `FormatCandidateOrigin`, AB18 witness distinctness, AB19 leaf budget), and AB8/AB10/AB11 are
@@ -4513,6 +4513,8 @@ unit-tested); AB9 stays OPEN (loader-lock, out of L2 scope).*
 > bitness) — but those are protected/system processes that are not injection targets anyway, so
 > they cannot satisfy the row either. And this is a snapshot with **no game running**; a very
 > large title could in principle differ, though nothing observed here is within 2.5x of the cap.
+> ✅ **AB12 PASSED 2026-12-30:** `methode_plugin_test`'s MANY-MODULES loads 1,100 more modules into its own process and then our DLL;
+> the plugin finds it there and does not inject again. With the list cut at 1,024 the two checks fail.
 > ⇒ Stop looking for a host. The row needs a **fixture that loads >1024 modules**, not a survey.
 > The classification doc's advice to *"screen before assuming a fixture is needed"* was the right
 > question; this is the answer, recorded as a negative rather than left implicit.
@@ -5841,7 +5843,7 @@ times in 1500ms`, 0 fallback, 0 VALIDATION FAILED. Still without a live witness:
 Enix, its winmm.dll proxy refreshed to 3776, `trigger_scan`, 273,956 objects) `DetectProcessEvent (pattern): match at
 vtable+0x1F8` -- the table's 4.17-4.19 row -- Add_IntInt(3,4) = 7, `validation OK — hook fired 5400 times in
 1500ms`, 0 fallback, 0 VALIDATION FAILED. So the 4.18 row holds on a shipped title, and DQ XI S's 0x210 above is that
-build's own fork. Still without a live witness: 5.2 and the 4.x rows other than 4.15, 4.18, 4.20, 4.23 and 4.27.
+build's own fork. Still without a live witness: 5.2 and the 4.x rows other than 4.11 (0x1A8, NEKOPALIVE, 2026-12-30), 4.15, 4.18, 4.20, 4.23 and 4.27.
 ⚠ The oracle is a **non-editor** dump. UE 5.8's `Object.h` declares 33 `WITH_EDITOR` virtuals
 *before* `ProcessEvent`, so an editor process does not share these slots; the templates simply
 contain none of those entries. Do not extend the table to an editor build.

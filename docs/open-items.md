@@ -42,9 +42,7 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 |---|---|---|---|---|
 | `[FTEXT-DISPLAYED-2026-12-23]` | MED | Check that a translated text shows as displayed on UE 5.0 to 5.4 and UE4, and that a string-table text does on any version. | a translated UE4 or UE 5.0-5.4 game | todo |
 | `[RESCAN-SPARSE-TABLE-2026-11-24]` | LOW | See the stricter object-list check refuse a layout on a real title and keep the right one; no title here logs it (UE 4.11 to 5.8 pass unchanged). | a user's log | register |
-| `[STARK-DRAIN-OFF-GAME-THREAD]` | MED | See one queued request left for the game thread when a worker thread calls ProcessEvent first; stark_drain_suspend.py can force it. | DumperTest 5.8 Development | todo |
 | `[VND10-A1]` | MED | Phantom Blade Zero's own object layout was only tested on made-up memory; run it on the game once, including map, set and enum fields. | Phantom Blade Zero | register |
-| `[CEXML-HANDLE-HOP]` | MED | Locate an object reachable only through a weak pointer or delegate, Copy CE XML, and check the table starts at that object with a warning. | PUKEY GODDESS SHOT TRICK + Cheat Engine | todo |
 | `W3-XREF-CAP` | LOW | See a '200+' reference count in Property Search, on a field that more than 200 functions touch. | a Blueprint-heavy game in gameplay | todo |
 | `[USMAP-ENUM-SIGNEDNESS]` | LOW | Parse a cooked asset that holds a signed enum with our .usmap, to prove the enum type we now write is right. | a cooked asset with a signed enum | todo |
 | `LW-CRUMB-UNDERSCORE` | LOW | Check that Proxy Deploy's drive boxes keep the underscore in a volume label. | a drive with an underscore in its label | todo |
@@ -52,11 +50,9 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `FindGObjectsStaticStruct` | INFO | Of the three scan steps that stop when the DLL shuts down, the search for a static object array has never been seen to log its 'aborted' line. | a game or staged DLL that reaches that fallback | register |
 | `Phase 2 Edel — HALF VERIFIED` | LOW | Detect target has never been seen picking the enemy the player is locked on to and loading its attributes. | a lock-on action game (Jedi Fallen Order) | todo |
 | `was not run; the rig starts` | INFO | Set up the MCP server in Claude Code with ssh as its command and see that it connects and works; only the test rig started ssh so far. | a second PC or a local ssh server | register |
-| `[AB12-SCREEN-2026-08-23]` | LOW | Prove that Inject & Connect still recognises our DLL in a process that has loaded more than 1,024 modules. | a test program that loads over 1,024 modules | register |
 | `UE4-USTRUCT-GIVEUP` | LOW | Run a DLL staged to skip FindStructByName on a Shipping UE 4.x build and check the struct offsets and walk sizes. | a UE 4.11-4.24 Shipping build + a staged DLL | todo |
-| `Not run live: a proxy-loaded DLL` | LOW | Check that a proxy-loaded DLL and the elevated combinations also refuse remote pipe clients. | any game with a proxy deployed | todo |
+| `Not run live: a proxy-loaded DLL` | LOW | Check that the elevated combinations also refuse remote pipe clients (a proxy-loaded DLL does). | an elevated game or UI | todo |
 | `[AOBMAKER-A1-A9-LIVE]` | LOW | Press the ASM button on a native function in Live Funcs and see Cheat Engine open at that function. | AOBMaker | register |
-| `[LW-CONTAINER-VIEW-CLASSNAME-ACTIONS]` | LOW | A Locate that ends inside a non-empty container was never tried on a running game (the INV button passed). | a game or a fixture with such an object | todo |
 | `[LIVEFUNCS-STEP3]` | LOW | Record a frame-time trace while Live Funcs captures call stacks; there must be no once-a-second hitch. | Avowed | register |
 | `Step 6 — DQ III HD-2D (A1 falsification probe)` | INFO | Optional: log which soft-pointer layout DQ III HD-2D reports, since its engine badge and its real layout may disagree. | DQ III HD-2D | register |
 | `Give the 10 UI-side fixes register rows` | LOW | Ten UI fixes of audit 3 (H1 first, a truncated snapshot kept as usable) have unit tests but no register row and no live run. | DumperTest 5.4 | todo |
@@ -64,15 +60,11 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `two deliberate hostile cases` | INFO | Round-trip a group named 1-2 and a label starting with = through Excel; only if a real library is ever corrupted. | DumperTest 5.4 | todo |
 | `[TRACE-UI-READ-SPEED]` | LOW | Time the load of a 512 MB call trace in the UI; it took about 38 s before the pipe reader's buffer was enlarged. | DumperTest 5.8 | todo |
 | `LIVEFUNCS-TIMELINE` | LOW | Load a large call trace while little memory is free and check that the UI collects memory more often and does not fail. | DumperTest 5.8 | todo |
-| `[LIVE-3646]` | LOW | Exercise stack-frame naming and the Cheat Engine mailbox invoke on a UE 4.15 game. | Extinction | todo |
+| `[LIVE-3646]` | LOW | Exercise stack-frame naming on a UE 4.15 game (the mailbox invoke passed). | Extinction | todo |
 | `Snapshot capture too slow on huge games` | LOW | Time a snapshot capture on the original 433,000-object case after the parallel capture, larger chunk and noise-skip changes. | FINAL FANTASY VII REBIRTH | todo |
-| `[PEHOOK-2026-08-17]` | LOW | The table of ProcessEvent slots has no live witness for UE 5.2 and for its 4.11-4.14, 4.16, 4.21-4.22 and 4.26 rows; note the slot when such a game runs. | games on UE 5.2, 4.11-4.14, 4.16, 4.21, 4.22, 4.26 | register |
+| `[PEHOOK-2026-08-17]` | LOW | The table of ProcessEvent slots has no live witness for UE 5.2 and for its 4.12-4.14, 4.16, 4.21-4.22 and 4.26 rows; note the slot when such a game runs. | games on UE 5.2, 4.12-4.14, 4.16, 4.21, 4.22, 4.26 | register |
 | `Property freeze (Route B)` | - | Run a property freeze while enemies die, respawn and the level changes: watch frame rate, re-scan timing and that no stale object is written. | Geri (UE 4.27) or a game with respawns; Cheat Engine | register |
-| `[UE-OVERRIDE-411]` | LOW | See the mailbox refuse (-13) a function whose parameters take more than 1 KB (the overrides passed on UE 4.11, 4.23 and 4.27). | a game with such a function | todo |
-| `A second, FREE readout this run did NOT take` | INFO | Read a void function's ret_offset on a UE 4.11-4.17 title; it should be 65535. | NEKOPALIVE | todo |
-| `[UE-OVERRIDE-HINT-AUTO]` | LOW | Check the pending note of the Auto version choice when nothing is detected, and the fallback climbing back (Auto passed on UE 4.11, 4.23 and 4.27). | Elliot | todo |
 | `[CT-UE4-MULTICAST-SPELLING]` | LOW | See a multicast delegate parameter decoded in Call Trace on UE 4.18-4.22. | OCTOPATH or DQ XI S | todo |
-| `[FINDINST-FNAME-NUMBER]` | LOW | Check that Instance Finder shows BCS_PlayerProgressSubsystem with its number, and that find_object accepts that full name. | PUKEY GODDESS SHOT TRICK | todo |
 | `Between first-scan live-verify` | LOW | Run a group scan whose first round uses Between on a slot, on a running game. | SEED BATTLE DESTINY REMASTERED | todo |
 | `in-game verify of the Deep path` | LOW | Run the Deep group scan live on a nested numeric array and on a scalar map. | SEED BATTLE DESTINY REMASTERED | todo |
 | `multi-level 🌍 drill` | LOW | Locate in GWorld on a deep Tunes[N] hit must land on the value itself, not on a parent struct. | SEED BATTLE DESTINY REMASTERED | todo |
