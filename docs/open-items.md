@@ -28,7 +28,6 @@ Something is wrong and not fixed. Rows that need nothing come first within a sev
 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
-| `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Two exports pasted into one CE table can repeat each other's names and mix up their enum lists. | nothing | todo |
 | `` **`RecycleBinPolicy` leads:** `` | INFO | Not checked whether Explorer still follows the Recycle Bin's one-setting-for-all-drives switch, which our check obeys. | a change to this PC's bin settings | todo |
 | `the fallback answered correctly` | LOW | If every GObjects pattern fails, the fallback scan can accept a wrong table and init still reports Complete with no warning (seen on a staged DLL only). | DumperTest 5.4 with a staged DLL | register |
 | `payloads are not de-obfuscated` | LOW | On the MindsEye fork a wide name resolves to empty, because only the narrow branch removes the obfuscation. | MindsEye (not owned; last run on a free weekend) | todo |
@@ -67,6 +66,7 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `[LW-CONTAINER-VIEW-CLASSNAME-ACTIONS]` | LOW | The INV button on a container view, and a Locate that ends inside a non-empty container, were never tried on a running game. | AOBMaker + Cheat Engine + DumperTest 5.4 | todo |
 | `[LIVEFUNCS-STEP3]` | LOW | Record a frame-time trace while Live Funcs captures call stacks; there must be no once-a-second hitch. | Avowed | register |
 | `METHODE-STALE-LOGPATH` | LOW | Read the CE plugin's injection failure dialog and check that it points at the log folder that exists today. | Cheat Engine | todo |
+| `[CEXML-DROPDOWN-SELF-LINK]` | LOW | Paste two exports with same-named enum fields into one cheat table; each enum field must keep its own names. | Cheat Engine | register |
 | `[CEXML-PAD-ROWS]` | LOW | Paste a Copy CE Field with live-count padding into Cheat Engine: the row count must match, and a freed map slot must show the next item put there. | Cheat Engine | register |
 | `[DUMPER-SECOND-COPY-AUTOSTART]` | LOW | With two DLL copies in one game, a Cheat Engine call to the copy that stepped aside must be passed on to the active one. | Cheat Engine | register |
 | `[AOBM-DISSECT-INJECT]` | INFO | Compare the injected structure side by side with Cheat Engine's own CSX import. | Cheat Engine | todo |

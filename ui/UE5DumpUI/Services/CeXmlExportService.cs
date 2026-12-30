@@ -189,6 +189,61 @@ public static class CeXmlExportService
         _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         _padDropDownOwners = null;
         _padDropDownNames = 0;
+        _listMarks = new Dictionary<string, string>(StringComparer.Ordinal);
+        _linkedLists = new HashSet<string>(StringComparer.Ordinal);
+    }
+
+    /// <summary>The mark each list owner's name (as written in the XML) gets if another record links to it.</summary>
+    [ThreadStatic]
+    private static Dictionary<string, string>? _listMarks;
+
+    /// <summary>The list owners' names (as written in the XML) that a record links to.</summary>
+    [ThreadStatic]
+    private static HashSet<string>? _linkedLists;
+
+    /// <summary>Stand in for a mark while the document is written: whether an owner is linked to is known at its end.
+    /// No name holds either, as neither is a character XML allows.</summary>
+    private const char OwnerMarkSlot = '\u0001', LinkMarkSlot = '\u0002';
+
+    /// <summary>
+    /// [CEXML-DROPDOWN-SELF-LINK] The Description to write for a record. One that others will link to is told apart from
+    /// the records of every other export pasted into the same cheat table by a mark made from its list, <c>#4F1C</c>:
+    /// Cheat Engine looks a link up by name in the whole table. Two lists with the same name and mark are the same list,
+    /// so it does not matter which one answers.
+    /// </summary>
+    private static string ListOwnerName(string description, string? list)
+    {
+        var name = EscapeXmlContent(RowDescription(description, ownsList: list != null));
+        if (list == null) return name;
+        uint h = 2166136261;   // FNV-1a, folded: the same list has the same mark in every run
+        foreach (char c in list) h = (h ^ c) * 16777619;
+        (_listMarks ??= new(StringComparer.Ordinal))[name] = $" #{(h ^ (h >> 16)) & 0xFFFF:X4}";
+        return name + OwnerMarkSlot;
+    }
+
+    private static string ListLinkName(string owner)
+    {
+        var name = EscapeXmlContent(owner);
+        (_linkedLists ??= new(StringComparer.Ordinal)).Add(name);
+        return name + LinkMarkSlot;
+    }
+
+    /// <summary>Put the marks in: on each list owner that a record links to, and on those links.</summary>
+    private static string SettleListNames(string xml)
+    {
+        int at = xml.IndexOfAny([OwnerMarkSlot, LinkMarkSlot]);
+        if (at < 0) return xml;
+        var sb = new StringBuilder(xml.Length + 1024);
+        int from = 0;
+        for (; at >= 0; at = xml.IndexOfAny([OwnerMarkSlot, LinkMarkSlot], from))
+        {
+            sb.Append(xml, from, at - from);
+            var name = xml[(xml.LastIndexOf('>', at) + 1)..at];
+            if (xml[at] == OwnerMarkSlot) name = name[1..];   // the quote a Description opens with
+            if (_linkedLists?.Contains(name) == true && _listMarks?.TryGetValue(name, out var mark) == true) sb.Append(mark);
+            from = at + 1;
+        }
+        return sb.Append(xml, from, xml.Length - from).ToString();
     }
 
     /// <summary>The Descriptions Cheat Engine keeps out of its lookup, in any letter case, as they read as type names
@@ -1452,7 +1507,7 @@ public static class CeXmlExportService
         sb.AppendLine("  </CheatEntries>");
         sb.AppendLine("</CheatTable>");
 
-        return sb.ToString();
+        return SettleListNames(sb.ToString());
     }
 
     /// <summary>
@@ -1545,7 +1600,7 @@ public static class CeXmlExportService
         sb.AppendLine("  </CheatEntries>");
         sb.AppendLine("</CheatTable>");
 
-        return sb.ToString();
+        return SettleListNames(sb.ToString());
     }
 
     /// <summary>
@@ -1783,7 +1838,7 @@ public static class CeXmlExportService
         sb.AppendLine("  </CheatEntries>");
         sb.AppendLine("</CheatTable>");
 
-        return sb.ToString();
+        return SettleListNames(sb.ToString());
     }
 
     /// <summary>
@@ -4173,12 +4228,12 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description, ownsList: dropDownContent != null))}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{ListOwnerName(description, dropDownContent)}\"</Description>");
         // CE DropDownList: inline list on this group, or link to another group's list
         if (dropDownContent != null)
             sb.AppendLine($"{indent}  <DropDownList DisplayValueAsItem=\"1\">{dropDownContent}</DropDownList>");
         else if (dropDownListLink != null)
-            sb.AppendLine($"{indent}  <DropDownListLink>{EscapeXmlContent(dropDownListLink)}</DropDownListLink>");
+            sb.AppendLine($"{indent}  <DropDownListLink>{ListLinkName(dropDownListLink)}</DropDownListLink>");
         if (showAsHex)
             sb.AppendLine($"{indent}  <ShowAsHex>1</ShowAsHex>");
         sb.AppendLine($"{indent}  <ShowAsSigned>0</ShowAsSigned>");
@@ -4349,13 +4404,13 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description, ownsList: dropDownContent != null))}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{ListOwnerName(description, dropDownContent)}\"</Description>");
         // CE DropDownList: inline list content (first occurrence of this enum)
         if (dropDownContent != null)
             sb.AppendLine($"{indent}  <DropDownList DisplayValueAsItem=\"1\">{dropDownContent}</DropDownList>");
         // CE DropDownListLink: reference to another entry's DropDownList
         else if (dropDownListLink != null)
-            sb.AppendLine($"{indent}  <DropDownListLink>{EscapeXmlContent(dropDownListLink)}</DropDownListLink>");
+            sb.AppendLine($"{indent}  <DropDownListLink>{ListLinkName(dropDownListLink)}</DropDownListLink>");
         if (ceField.ShowAsHex)
             sb.AppendLine($"{indent}  <ShowAsHex>1</ShowAsHex>");
         sb.AppendLine($"{indent}  <ShowAsSigned>{(ceField.IsSigned ? 1 : 0)}</ShowAsSigned>");

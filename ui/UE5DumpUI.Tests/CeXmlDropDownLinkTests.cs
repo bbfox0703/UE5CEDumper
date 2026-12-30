@@ -25,6 +25,10 @@ public class CeXmlDropDownLinkTests
             resolvedStructs: structs, resolvedInstances: targets,
             flattenLeafStructs: flattenStructs, flattenLeafRecords: flattenRecords, fabricateArrayCount: pad));
 
+    /// <summary>The text with the marks of linked lists (<c>#4F1C</c>) left out, in one name or in a whole export.</summary>
+    internal static string Unmarked(string text) =>
+        System.Text.RegularExpressions.Regex.Replace(text, " #[0-9A-F]{4}(?=\"?<|$)", "");
+
     private static string Desc(XElement e) => ((string?)e.Element("Description") ?? "").Trim('"');
 
     private static List<XElement> Records(XDocument doc) => doc.Descendants("CheatEntry").ToList();
@@ -114,7 +118,7 @@ public class CeXmlDropDownLinkTests
         var doc = Export(new[] { items, Enum("Mode", 0x930) }, structs);
         AssertNamed(doc, "Busy", 4, "+77", "+930");   // and so does a later field of the enum
         Assert.Equal(new[] { "State", "State.001", "State.002" },
-            Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(Desc));
+            Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(e => Unmarked(Desc(e))));
     }
 
     [Fact]
@@ -284,7 +288,7 @@ public class CeXmlDropDownLinkTests
         var (items, structs) = StructArray(2, Enum("State", 0x77));
         Export(new[] { items }, structs);
         Assert.Equal(new[] { "State", "State.001" },
-            Records(Export(new[] { items }, structs)).Where(e => (string?)e.Element("Address") == "+77").Select(Desc));
+            Records(Export(new[] { items }, structs)).Where(e => (string?)e.Element("Address") == "+77").Select(e => Unmarked(Desc(e))));
     }
 
     // ----- [CEXML-FLATTEN-ENUM-NAMES] A flattened struct ----------------------------------------------------------------
@@ -298,7 +302,7 @@ public class CeXmlDropDownLinkTests
         var doc = Export(new[] { stats, Enum("Mode", 0x200) },
             new() { ["0x7000"] = new() { Leaf("Level", "IntProperty", 0), Enum("State", 4) } },
             flattenStructs: primitiveOnly, flattenRecords: !primitiveOnly);
-        Assert.Equal(new[] { "UObj: Obj", "Stats ▸ Level", "Stats ▸ State", "Mode" }, Records(doc).Select(Desc));
+        Assert.Equal(new[] { "UObj: Obj", "Stats ▸ Level", "Stats ▸ State", "Mode" }, Records(doc).Select(e => Unmarked(Desc(e))));
         AssertNamed(doc, "Busy", 2, "+44", "+200");
     }
 

@@ -2453,8 +2453,8 @@ public class CeXmlExportServiceTests
             },
         };
 
-        var xml = CeXmlExportService.GenerateInstanceXml(
-            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
+        var xml = CeXmlDropDownLinkTests.Unmarked(CeXmlExportService.GenerateInstanceXml(
+            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields));
 
         // DropDownList on parent GroupHeader (not on first child)
         Assert.Contains("<DropDownList DisplayValueAsItem=\"1\">", xml);
@@ -2513,8 +2513,8 @@ public class CeXmlExportServiceTests
             },
         };
 
-        var xml = CeXmlExportService.GenerateInstanceXml(
-            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
+        var xml = CeXmlDropDownLinkTests.Unmarked(CeXmlExportService.GenerateInstanceXml(
+            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields));
 
         // First array's parent GroupHeader has the DropDownList
         Assert.Contains("<DropDownList DisplayValueAsItem=\"1\">", xml);
@@ -2550,8 +2550,8 @@ public class CeXmlExportServiceTests
             },
         };
 
-        var xml = CeXmlExportService.GenerateInstanceXml(
-            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
+        var xml = CeXmlDropDownLinkTests.Unmarked(CeXmlExportService.GenerateInstanceXml(
+            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields));
 
         // DropDownList on parent GroupHeader (not on first child)
         Assert.Contains("<DropDownList DisplayValueAsItem=\"1\">", xml);
@@ -2601,8 +2601,8 @@ public class CeXmlExportServiceTests
             },
         };
 
-        var xml = CeXmlExportService.GenerateInstanceXml(
-            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
+        var xml = CeXmlDropDownLinkTests.Unmarked(CeXmlExportService.GenerateInstanceXml(
+            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields));
 
         // Exactly 2 DropDownList entries (each NameProperty array gets its own, no sharing)
         int listCount = CountOccurrences(xml, "<DropDownList ");

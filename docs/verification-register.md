@@ -1023,6 +1023,12 @@ Steps 1 and 2 are unit-tested only. Any host with a TMap whose items can be remo
    padded ones from a list of their own. *Was:* a map or array whose item struct has an enum, padded; the first item's
    enum shows its name, and a padded row's does once an item is there.
 
+### ⬜ Two exports in one table keep their own enum lists (build 3847) — `[CEXML-DROPDOWN-SELF-LINK]`
+
+Unit-tested against a model of Cheat Engine's lookup only. **Test:** export two objects of different classes that have a
+field of the same name with different enums, each enum shared by a second field; paste both into one table. Every linked
+row shows its own enum's names, whichever export was pasted last, and still does after the other one is deleted.
+
 ### ✅ Every item's enum shows its names (build 3806) — `[CEXML-DROPDOWN-SELF-LINK]`, `[CEXML-FLATTEN-ENUM-NAMES]` — **CLOSED 2026-12-22**
 
 ✅ CLOSED 2026-12-22 `[CEXML-LISTS-LIVE-2026-12-22]`, in Cheat Engine 7.7, without a game. The exporter wrote the same

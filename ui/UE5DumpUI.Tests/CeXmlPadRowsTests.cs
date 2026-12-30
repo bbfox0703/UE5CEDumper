@@ -30,7 +30,7 @@ public class CeXmlPadRowsTests
     private static string Desc(XElement e) => ((string?)e.Element("Description") ?? "").Trim('"');
 
     private static XElement Entry(XDocument doc, string desc) =>
-        doc.Descendants("CheatEntry").Single(e => Desc(e) == desc);
+        doc.Descendants("CheatEntry").Single(e => CeXmlDropDownLinkTests.Unmarked(Desc(e)) == desc);
 
     private static List<XElement> Rows(XElement group) =>
         group.Element("CheatEntries")!.Elements("CheatEntry").ToList();
@@ -404,7 +404,8 @@ public class CeXmlPadRowsTests
     {
         var doc = Export(Map("NameProperty", 8, 0, 1), pad: 3);
         var link = (string?)Rows(Slot(doc, "Stock", 0)).Single(r => Desc(r) == "Value").Element("DropDownListLink");
-        Assert.Equal("Stock", link);
+        Assert.Equal("Stock", CeXmlDropDownLinkTests.Unmarked(link!));
+        Assert.Equal(link, doc.Descendants("CheatEntry").Where(e => e.Element("DropDownList") != null).Select(Desc).First());
         Assert.Equal(link, (string?)Rows(Slot(doc, "Stock", 2)).Single(r => Desc(r) == "Value").Element("DropDownListLink"));
     }
 

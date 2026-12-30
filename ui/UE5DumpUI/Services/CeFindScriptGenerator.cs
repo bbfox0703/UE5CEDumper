@@ -21,7 +21,8 @@ namespace UE5DumpUI.Services;
 ///
 /// <para>Nor is the number an export adds to keep two records' names apart, <c>.001</c> or <c>(padded 1)</c>: in a
 /// container it follows the item's index. It is searched only when the text typed ends the same way, and it stays in
-/// an index-labelled name such as <c>[3] Quest.001</c>, where it is the map key's own.</para>
+/// an index-labelled name such as <c>[3] Quest.001</c>, where it is the map key's own. Nor is a linked list's mark,
+/// <c>#4F1C</c>, by the same rule.</para>
 ///
 /// <para>A record at <c>+X</c> is read through its parent's address as CE last computed it, and CE recomputes a
 /// group's address only when it draws the row or on its periodic pass. A collapsed or off-screen group of a list the
@@ -84,12 +85,13 @@ public static class CeFindScriptGenerator
             end
             return v
           end
-          -- The name without CE's quotes, a leading [N] index label, any offset label, or (unless whole) the number
-          -- that keeps two names apart. In "[3] Quest.001" that number is the map key's own; after a UTF-8 triangle
+          -- The name without CE's quotes, a leading [N] index label, any offset label, or (unless whole) a linked list's
+          -- mark (#4F1C) and the number that keeps two names apart. In "[3] Quest.001" that number is the map key's own; after a UTF-8 triangle
           -- it is a field's.
           local function name(r, whole)
             local d = tostring(r.Description or '')
             d = d:gsub('^"', ''):gsub('"$', '')
+            if not whole then d = d:gsub('%s#%x%x%x%x$', '') end
             if not whole and (not d:match('^%[%d+%]') or d:find('\xE2\x96\xB8', 1, true)) then
               d = d:gsub('%.%d%d%d+$', ''):gsub('%s*%(padded %d+%)$', '')
             end
@@ -104,6 +106,7 @@ public static class CeFindScriptGenerator
           -- The first record after this entry, in list order, whose name or value holds the needle.
           local function first(rec, needle)
             local whole = needle:match('%.%d%d%d+$') ~= nil or needle:match('%(padded %d+%)$') ~= nil
+              or needle:match('#%x%x%x%x$') ~= nil
             for i = 0, (rec.Count or 0) - 1 do
               local c = rec.Child[i]
               if c ~= nil and c.Type ~= vtAutoAssembler then

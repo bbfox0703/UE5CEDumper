@@ -178,7 +178,7 @@ public class CeXmlCollapseFieldsTests
         var targets = To(Enum("State", 0x30));
         targets["0xA0100"] = new() { Enum("State", 0x30) };
         var rows = Rows(Export(new[] { Pointer(), Pointer("Rival", 0x2D0, "0xA0100") }, targets, max));
-        Assert.Equal(new[] { "Owner ▸ State", "Rival ▸ State" }, Names(rows));
+        Assert.Equal(new[] { "Owner ▸ State", "Rival ▸ State" }, Names(rows).Select(CeXmlDropDownLinkTests.Unmarked));
         Assert.Contains("1:Busy", (string?)rows[0].Element("DropDownList") ?? "");
         Assert.Equal(Desc(rows[0]), ((string?)rows[1].Element("DropDownListLink") ?? "").Trim('"'));
     }
@@ -211,7 +211,7 @@ public class CeXmlCollapseFieldsTests
         };
         var fields = targets.Keys.Select((t, i) => Items($"Items{i}", 0x20 + i * 0x10, t)).Append(Enum("Mode", 0x100)).ToArray();
         var records = XDocument.Parse(Export(fields, targets, 1)).Descendants("CheatEntry").ToList();
-        Assert.Equal("[0] ▸ State", Desc(records.First(e => e.Element("DropDownList") != null)));
+        Assert.Equal("[0] ▸ State", CeXmlDropDownLinkTests.Unmarked(Desc(records.First(e => e.Element("DropDownList") != null))));
         var linking = records.Where(e => e.Element("DropDownListLink") != null).ToList();
         Assert.Equal(2, linking.Count);   // the second State and Mode
         Assert.All(linking, e =>
