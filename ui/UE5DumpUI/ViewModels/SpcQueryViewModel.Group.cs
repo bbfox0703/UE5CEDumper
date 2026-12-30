@@ -176,6 +176,8 @@ public partial class SpcQueryViewModel
             if (!string.IsNullOrEmpty(res.Error)) { GroupStatusText = res.Error!; return; }
 
             foreach (var c in res.Candidates) GroupCandidates.Add(c);
+            _groupSessionId = selected[^1].Meta.GameSessionId;
+            RaiseResultRowActionGates();
             var trunc = res.Truncated ? $" (showing first {GroupCandidates.Count:N0})" : "";
             var spanSessions = selected.Select(p => p.Meta.GameSessionId).Distinct().Count();
             var sess = spanSessions > 1 ? $", {spanSessions} sessions" : "";
@@ -204,7 +206,7 @@ public partial class SpcQueryViewModel
         }
     }
 
-    // ---- per-row / per-slot handoffs (reuse the events + the single-mode session gates) ----
+    // ---- per-row / per-slot handoffs (reuse the events; the gate is the group rows' own) ----
 
     /// <summary>Open the matched object in the Live Walker tab.</summary>
     [RelayCommand]
@@ -256,7 +258,7 @@ public partial class SpcQueryViewModel
     [RelayCommand]
     private async Task HexGroupSlotAsync(GroupSlotMatch? slot)
     {
-        if (slot == null || !CanUseResultRowActions || string.IsNullOrEmpty(slot.Addr)) return;
+        if (slot == null || !CanUseGroupRowActions || string.IsNullOrEmpty(slot.Addr)) return;
         var addr = SlotCeAddress(slot);
         if (addr.Length == 0) return;
         var label = slot.ClassName + "::" + slot.FieldName;
@@ -266,7 +268,7 @@ public partial class SpcQueryViewModel
     [RelayCommand]
     private async Task AddGroupSlotToCeAsync(GroupSlotMatch? slot)
     {
-        if (slot == null || !CanUseResultRowActions || string.IsNullOrEmpty(slot.Addr)) return;
+        if (slot == null || !CanUseGroupRowActions || string.IsNullOrEmpty(slot.Addr)) return;
         var addr = SlotCeAddress(slot);
         if (addr.Length == 0) return;
         var label = slot.ClassName + "::" + slot.FieldName;

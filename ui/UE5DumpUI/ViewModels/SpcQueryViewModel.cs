@@ -375,26 +375,25 @@ public partial class SpcQueryViewModel : ViewModelBase
     /// <summary>True when GWorld is available — gates the per-row "Locate in GWorld" button.</summary>
 
     // Live game session id (PeHash-CreationTime; unique per launch even on
-    // no-ASLR games). Result rows carry the NEWEST selected snapshot's live
-    // ObjAddr (the store hands the last id's address), so the per-row
-    // Live/Addr/GWorld actions are only valid when that newest snapshot belongs
+    // no-ASLR games). Result rows carry the live ObjAddr of the NEWEST snapshot their
+    // run selected (the store hands the last id's address), so the per-row
+    // Live/Addr/GWorld actions are only valid when that snapshot belongs
     // to the current live session. See EngineState.GameSessionId.
     private string _currentSessionId = "";
     // [A4-PIVOT-CROSSGAME-ID] The game whose snapshot list is shown: ids are per-game-DB AUTOINCREMENT.
     private string? _listedPe;
 
-    /// <summary>GameSessionId of the newest selected snapshot (by Id == capture
-    /// time) — the one whose live ObjAddr the result rows carry.</summary>
-    private string NewestSelectedSessionId =>
-        SnapshotPicks.Where(p => p.IsSelected).OrderBy(p => p.Id).LastOrDefault()?.Meta.GameSessionId ?? "";
+    // [SNAPROW-GATE-PICKS-2026-12-30] The launch each mode's rows belong to, set by the run that filled them: the ticks
+    // can change without a new run.
+    private string _resultsSessionId = "", _groupSessionId = "";
 
-    /// <summary>True only when the newest selected snapshot belongs to the CURRENT
-    /// live session, so the result rows' ObjAddr is still valid in the running game.
-    /// Gates the per-row Live / Addr actions (a cross-session address is stale).</summary>
+    /// <summary>True only when the result rows' ObjAddr belongs to the CURRENT live session, so it is still valid in
+    /// the running game. Gates the per-row Live / Addr actions (a cross-session address is stale).</summary>
     public bool CanUseResultRowActions =>
-        !string.IsNullOrEmpty(_currentSessionId) && NewestSelectedSessionId == _currentSessionId;
+        !string.IsNullOrEmpty(_currentSessionId) && _resultsSessionId == _currentSessionId;
     /// <summary><see cref="CanUseResultRowActions"/> for the group candidates.</summary>
-    public bool CanUseGroupRowActions => CanUseResultRowActions;
+    public bool CanUseGroupRowActions =>
+        !string.IsNullOrEmpty(_currentSessionId) && _groupSessionId == _currentSessionId;
     /// <summary>Gates the per-row 🌍 button: the same session gate as
     /// <see cref="CanUseResultRowActions"/>, with no GWorld requirement of its own.</summary>
     // NOT gated on the client IsGWorldAvailable flag, which can be stale: the DLL's path
@@ -405,15 +404,19 @@ public partial class SpcQueryViewModel : ViewModelBase
     /// without a bridge it simply stays unavailable.</summary>
     public AobMakerStatus AobMaker { get; }
 
-    /// <summary>[AOBM-VALUE-ROWS-CE] The result rows' and slots' HEX / +CE buttons: the SAME session gate as Copy (a
+    /// <summary>[AOBM-VALUE-ROWS-CE] The result rows' HEX / +CE buttons: the SAME session gate as Copy (a
     /// row's address means nothing in a later launch) and a reachable plugin.</summary>
     public bool CanPushResultRowToCe => CanUseResultRowActions && AobMaker.IsAvailable;
+    /// <summary><see cref="CanPushResultRowToCe"/> for the group slots.</summary>
+    public bool CanPushGroupRowToCe => CanUseGroupRowActions && AobMaker.IsAvailable;
 
     private void RaiseResultRowActionGates()
     {
         OnPropertyChanged(nameof(CanUseResultRowActions));
         OnPropertyChanged(nameof(CanLocateResultRowInGWorld));
         OnPropertyChanged(nameof(CanPushResultRowToCe));
+        OnPropertyChanged(nameof(CanUseGroupRowActions));
+        OnPropertyChanged(nameof(CanPushGroupRowToCe));
     }
 
     public int SelectedCount => SnapshotPicks.Count(p => p.IsSelected);
@@ -545,7 +548,6 @@ public partial class SpcQueryViewModel : ViewModelBase
             OnPropertyChanged(nameof(SelectedCount));
             OnPropertyChanged(nameof(CanRunQuery));
             OnPropertyChanged(nameof(CanRunGroupQuery));
-            RaiseResultRowActionGates();   // newest-selected snapshot may have changed
             UpdateWarning();
         }
     }
@@ -655,6 +657,10 @@ public partial class SpcQueryViewModel : ViewModelBase
         IsQuerying = true;
         StatusText = "Running SPC query… (intersecting fields across snapshots)";
         SelectedResult = null;   // detach before clearing the bound results grid
+        // [SPC-OLD-ROWS-BACK-2026-12-30] The rows behind the grid go too: a filter typed while this runs, or after it
+        // failed, reads them.
+        _allResults.Clear();
+        _resultSummary = "";
         Results.Clear();
         try
         {
@@ -683,6 +689,8 @@ public partial class SpcQueryViewModel : ViewModelBase
             var res = await Task.Run(() => _store.SpcQueryAsync(query, ct), ct);
             _allResults.Clear();
             _allResults.AddRange(res.Rows);
+            _resultsSessionId = selected[^1].Meta.GameSessionId;
+            RaiseResultRowActionGates();
             RebuildResultOptions();
             RebuildNoiseRows(res.TopContributors);
 
@@ -719,7 +727,11 @@ public partial class SpcQueryViewModel : ViewModelBase
 
     private void ApplyResultFilter()
     {
-        if (_allResults.Count == 0 && Results.Count == 0) { StatusText = _resultSummary; return; }
+        if (_allResults.Count == 0 && Results.Count == 0)
+        {
+            if (_resultSummary.Length > 0) StatusText = _resultSummary;   // none: no run has ended, its own status stands
+            return;
+        }
         // Space-separated terms are ANDed per box (each term must hit the box's field;
         // the global box ORs across all displayed columns) — the shared Object Tree
         // filter semantics.

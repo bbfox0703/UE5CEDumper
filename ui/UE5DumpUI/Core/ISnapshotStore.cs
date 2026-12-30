@@ -63,6 +63,12 @@ public interface ISnapshotStore
     /// </summary>
     void SetActiveGame(string? peHash);
 
+    /// <summary>
+    /// This store bound to one game's database, whatever game <see cref="SetActiveGame"/> names later. Work that
+    /// outlives a connection holds one: a snapshot id names a different snapshot in each game's file.
+    /// </summary>
+    ISnapshotStore ForGame(string? peHash) => this;
+
     /// <summary>Insert a new snapshot row; returns its generated id. The row is a capture in progress, listed nowhere,
     /// until <see cref="ICaptureSession.CompleteSnapshotAsync"/> or <see cref="FinalizeSnapshotAsync"/> ends it: a
     /// process that dies before then leaves no snapshot, only rows the next capture removes, at its start

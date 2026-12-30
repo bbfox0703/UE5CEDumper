@@ -102,6 +102,18 @@ public sealed class SnapshotStore : ISnapshotStore
         _captureOwner = captureOwner;
     }
 
+    // The copy ForGame hands out: the same folder, log and capture owner, its own game.
+    private SnapshotStore(SnapshotStore from, string? peHash)
+    {
+        _dir = from._dir;
+        _legacyDir = from._legacyDir;
+        _log = from._log;
+        _captureOwner = from._captureOwner;
+        _peHash = SanitizePeHash(peHash);
+    }
+
+    public ISnapshotStore ForGame(string? peHash) => new SnapshotStore(this, peHash);
+
     public void SetActiveGame(string? peHash)
     {
         _peHash = SanitizePeHash(peHash);
