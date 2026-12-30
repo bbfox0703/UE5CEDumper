@@ -4544,6 +4544,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     private void PersistCoordLibrary()
     {
+        RefreshImportPreview();
         if (_coordStore == null || _suppressCoordPersist) return;
         if (string.IsNullOrEmpty(_activeCoordKey)) return;
         _coordStore.Save(_activeCoordKey, CurrentCoordFile());
@@ -4993,6 +4994,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         _coordAll.Clear();
         SelectedCoord = null;
         _coordStore?.Delete(_activeCoordKey);
+        RefreshImportPreview();
         RebuildCoordGroups();
         ApplyCoordFilter();
 
@@ -5099,6 +5101,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     /// (commit). Null when no import is awaiting confirmation.</summary>
     private List<CoordEntry>? _pendingImport;
     private List<CoordChange>? _pendingChanges;
+    private CoordCsvParseResult? _pendingParsed;   // what the preview is written from, again after each library edit
+    private string _pendingSource = "";
 
     /// <summary>Z tolerance carried by a pending LUA import (the CSV has none), applied
     /// only when the import is committed.</summary>
@@ -5110,6 +5114,14 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     /// <summary>Replace (delete anything not in the file) vs merge (add + update only).</summary>
     [ObservableProperty] private bool _coordImportReplace;
+    partial void OnCoordImportReplaceChanged(bool value) => RefreshImportPreview();
+
+    /// <summary>Apply commits the diff the preview shows, so both are made again whenever the library or the Replace
+    /// choice changes under them.</summary>
+    private void RefreshImportPreview()
+    {
+        if (_pendingImport != null && _pendingParsed != null) BuildImportPreview(_pendingParsed, _pendingSource);
+    }
 
     public bool HasPendingCoordImport => _pendingImport != null;
 
@@ -5185,6 +5197,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        (_pendingParsed, _pendingSource) = (parsed, sourceName);
         _pendingImportZTolerance = parsed.ZTolerance;
         var changes = CoordCsvCodec.Diff(_coordAll, parsed.Entries, CoordImportReplace);
         _pendingImport = parsed.Entries;
@@ -5277,16 +5290,15 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             }
         }
 
+        int n = _pendingImport.Count;
+        _pendingImport = null;
+        _pendingChanges = null;
+        CoordImportPreview = "";
         if (_pendingImportZTolerance.HasValue)
         {
             CoordZTolerance = _pendingImportZTolerance.Value;
             _pendingImportZTolerance = null;
         }
-
-        int n = _pendingImport.Count;
-        _pendingImport = null;
-        _pendingChanges = null;
-        CoordImportPreview = "";
         SelectedCoord = null;
         PersistCoordLibrary();
         RebuildCoordGroups();
