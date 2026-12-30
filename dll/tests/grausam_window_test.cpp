@@ -66,6 +66,7 @@ static FARPROC g_gfw = nullptr, g_clip = nullptr, g_setPos = nullptr;
 static HWND g_foreground = nullptr;                 // what Windows says is in front
 static MH_STATUS g_initRc = MH_OK;                  // MH_OK: the real call's own answer
 static LPVOID g_createFails = nullptr, g_enableFails = nullptr;
+static LPVOID g_changes = nullptr;                  // another tool's patch lands here once MinHook has read it
 static int g_created = 0;
 static FARPROC WINAPI FxProc(HMODULE, const char* name) {
     return !strcmp(name, "GetForegroundWindow") ? g_gfw : !strcmp(name, "ClipCursor") ? g_clip : !strcmp(name, "SetCursorPos") ? g_setPos : nullptr;
@@ -74,7 +75,9 @@ static HWND WINAPI FxForeground() { return g_foreground; }
 static MH_STATUS FxInitialize() { return g_initRc != MH_OK ? g_initRc : MH_Initialize(); }
 static MH_STATUS FxCreate(LPVOID target, LPVOID detour, LPVOID* orig) {
     ++g_created;
-    return target == g_createFails ? MH_ERROR_MEMORY_ALLOC : MH_CreateHook(target, detour, orig);
+    const MH_STATUS st = target == g_createFails ? MH_ERROR_MEMORY_ALLOC : MH_CreateHook(target, detour, orig);
+    if (target == g_changes) static_cast<uint8_t*>(target)[0x20] ^= 1;
+    return st;
 }
 static MH_STATUS FxEnable(LPVOID target) { return target == g_enableFails ? MH_ERROR_MEMORY_PROTECT : MH_EnableHook(target); }
 
@@ -211,7 +214,7 @@ static void ResetLock() {
     g_setPos = Export(reinterpret_cast<const void*>(&SystemSetPos));
     g_foreground = GetDesktopWindow();   // another process's
     g_initRc = MH_OK;
-    g_createFails = g_enableFails = nullptr;
+    g_createFails = g_enableFails = g_changes = nullptr;
     g_created = 0;
     g_answer = TRUE;
     g_asked.clear();
@@ -345,7 +348,7 @@ static void Block_Refusals() {
         const bool told = Lines(says) == 1;
         const int offRc = Grausam::SetForegroundLock(false);
         g_initRc = MH_OK;
-        g_createFails = g_enableFails = nullptr;
+        g_createFails = g_enableFails = g_changes = nullptr;
         if (!g_gfw || said.find("pre-flight") != std::string::npos || said.find("GetForegroundWindow: ") != std::string::npos)
             g_gfw = Export(reinterpret_cast<const void*>(&FxForeground));
         const int again = Grausam::SetForegroundLock(true);
@@ -359,6 +362,8 @@ static void Block_Refusals() {
     refused("REFUSED the hook is not made: -3", -3, "E MH_CreateHook(GetForegroundWindow) failed: MH_ERROR_MEMORY_ALLOC", [] { g_createFails = reinterpret_cast<LPVOID>(g_gfw); });
     refused("REFUSED ⭐ the hook is not switched on: -4, and nothing of it is left in the way of the next try", -4, "E MH_EnableHook(GetForegroundWindow) failed: MH_ERROR_MEMORY_PROTECT",
             [] { g_enableFails = reinterpret_cast<LPVOID>(g_gfw); });
+    refused("REFUSED ⭐ the export is patched after the pre-flight read it: -3, and the next try checks it anew", -3,
+            "E GetForegroundWindow hook refused: its code changed after the trampoline pre-flight read it", [] { g_changes = reinterpret_cast<LPVOID>(g_gfw); });
 
     ResetLock();
     MH_Initialize();
@@ -372,6 +377,7 @@ static void Block_Refusals() {
         { "unreadable", [](FARPROC& p) { p = Export(&g_answer, Entry::Unreadable); } },
         { "not made", [](FARPROC& p) { g_createFails = reinterpret_cast<LPVOID>(p); } },
         { "not switched on", [](FARPROC& p) { g_enableFails = reinterpret_cast<LPVOID>(p); } },
+        { "patched since the pre-flight", [](FARPROC& p) { g_changes = reinterpret_cast<LPVOID>(p); } },
     };
     for (const Cause& c : causes)
         for (bool clip : { true, false }) {

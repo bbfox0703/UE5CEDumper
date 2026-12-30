@@ -206,7 +206,7 @@ namespace Flamme { void FxMethod(const char*, const char* method) { Call("hint c
 // ── the fakes: Stark ────────────────────────────────────────────────────────────────────────────────────────────
 
 static std::atomic<bool> g_hookActive{false};
-static bool g_installOk = true, g_hasOriginal = false;
+static bool g_installOk = true, g_hasOriginal = false, g_refusalStands = false;
 static uintptr_t g_hookedAt = 0;
 static std::atomic<uint64_t> g_fires{0};
 static uint64_t g_owner = 0;
@@ -223,6 +223,7 @@ bool InstallHook(uintptr_t at) {
     g_hookActive = true;
     return true;
 }
+bool RefusalStands(uintptr_t) { return g_refusalStands; }
 void RemoveHook() { Call("remove hook"); g_hookActive = false; }
 void Shutdown() { Call("stark shutdown"); g_hookActive = false; }
 bool IsHookActive() { return g_hookActive; }
@@ -622,7 +623,7 @@ static void FreshPe() {
     s_hookAttempts = 0; s_lastHookAttemptMs = 0; s_lastInstallFailed = false;
     s_peDetectAttempts = 0; s_lastPeDetectMs = 0; s_peValidationFailures = 0; s_peOffsetDistrusted = false;
     s_reportedHookState = -1; s_unsafeCallsSinceDown = 0;
-    g_hookActive = false; g_installOk = true; g_hasOriginal = false; g_hookedAt = 0;
+    g_hookActive = false; g_installOk = true; g_hasOriginal = false; g_refusalStands = false; g_hookedAt = 0;
     g_owner = 0; g_ifFree = false;
     g_enqueued.clear();
     g_onEnqueue = nullptr;
@@ -1371,6 +1372,22 @@ int main() {
         g_fires = 12;
         check("HOOK.06 fired within the window: validated, and the game thread's share passed on",
               waitFor([] { return Called("game thread 12/0") == 1 && Logged("validation OK") == 1; }, 4000), Joined());
+        // Code the pre-flight refused is the same code at the next look: asking again answers the same, and says it again.
+        FreshPe();
+        RunPeDetection(true);
+        g_installOk = false; g_refusalStands = true;
+        TryInstallGameThreadHook();
+        const int first = s_hookAttempts;
+        for (int i = 0; i < 20; ++i) { s_lastHookAttemptMs = 0; TryInstallGameThreadHook(); }
+        check("HOOK.08 ⭐ refused by the pre-flight: not tried again by itself, and no budget spent on it", Calls().size() <= 1
+              && s_hookAttempts == first && Logged("will retry") == 0, Joined());
+        const size_t before = Calls().size();
+        TryInstallGameThreadHook(true);
+        check("HOOK.09 ...a user's own attempt still asks", Calls().size() == before + 1);
+        g_installOk = true; g_refusalStands = false; g_fires = 0;
+        s_hookAttempts = 1; s_lastHookAttemptMs = 0;
+        TryInstallGameThreadHook();
+        check("HOOK.10 ...and other code there is tried", g_hookActive && waitFor([] { return Logged("The hook is KEPT") == 1; }, 4000));
         // A pattern's slot whose hook never fires is kept: an idle game reads the same.
         FreshPe();
         g_fires = 0;
