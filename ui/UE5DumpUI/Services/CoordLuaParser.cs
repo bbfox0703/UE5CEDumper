@@ -62,7 +62,8 @@ public static class CoordLuaParser
             return result;
         }
 
-        var text = script!;
+        // Cheat Engine's editor and its .CT files end lines with CR LF, and the fences are anchored on the LF.
+        var text = script!.Replace("\r\n", "\n");
 
         // A pasted CE .CT clipboard fragment carries the script XML-ESCAPED. Our own
         // exporter escapes FIVE entities (CheatTableBuilder.EscapeXml) while
