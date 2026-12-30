@@ -57,7 +57,15 @@ def main() -> int:
         suspend.act_tid(a.name, tid, resume=False)
         time.sleep(0.5)
         inject.inject(pid, a.second, inject.default_exe())
-        first.close()   # after the hand-off: closed before it, this client's leaving would end See-through first
+        # The first copy's pipe ends with the hand-off, after the later copy's own scan; until then a new connection
+        # reaches the first copy. Not closed before: this client's leaving would end See-through first.
+        for _ in range(120):
+            time.sleep(0.25)
+            try:
+                first.request("get_pointers")
+            except Exception:  # noqa: BLE001 -- the wait's end
+                break
+        first.close()
         later = None
         for _ in range(60):
             time.sleep(0.5)
