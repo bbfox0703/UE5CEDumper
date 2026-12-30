@@ -145,6 +145,8 @@ function createStructure(name)
   STRUCTS[#STRUCTS + 1] = s
   return s
 end
+function getStructureCount() return #GLOBAL_LIST end
+function getStructure(i) return GLOBAL_LIST[i + 1] end
 -- CE selects by name: the FIRST structure of that name in its list (LuaStructureFrm.pas).
 function createStructureForm(_, _, name)
   FORM = {}
@@ -2020,6 +2022,50 @@ do
     eq(n, 8, 'UE4-ASSETPTR-EXPORTS: ' .. t .. ' row is 8 bytes, not the field size')
     eq(dm, 'dtHexadecimal', 'UE4-ASSETPTR-EXPORTS: ' .. t .. ' is shown in hex')
   end
+end
+
+-- ============================================================
+-- [DISSECT-FREED-STRUCTURE-2026-12-30] CE frees a structure the user deletes or a table load replaces
+-- ============================================================
+case('DISSECT-FREED-STRUCTURE: a structure that left CE\'s list is built again, not returned from the cache')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(THREE)
+  local first = dissect.createFromClass(0xC1A55, 'Actor')
+  eq(dissect.createFromClass(0xC1A55, 'Actor'), first, 'while it is listed it is reused')
+  GLOBAL_LIST = {}                                       -- the user cleared CE's structures
+  local second = dissect.createFromClass(0xC1A55, 'Actor')
+  check(second ~= first, 'the freed one is not returned')
+  eq(#GLOBAL_LIST, 1, 'the new one is listed')
+  dissect.clearAll()
+  eq(first._destroyed, false, 'clearAll leaves the freed one alone')
+  eq(second._destroyed, true, 'and destroys the one still listed')
+end
+
+case('DISSECT-FREED-STRUCTURE: a structure of the user\'s at the freed one\'s address is not ours')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(THREE)
+  local first = dissect.createFromClass(0xC1A55, 'Actor')
+  first.Name = 'Mine'                                    -- one address, another structure
+  check(dissect.createFromClass(0xC1A55, 'Actor') ~= first, 'not returned')
+  dissect.clearAll()
+  eq(first._destroyed, false, 'and not destroyed')
+end
+
+-- ============================================================
+-- [DISSECT-OPTIONAL-WIDTH-2026-12-30] CE takes a dword row's width from its type, not from Bytesize
+-- ============================================================
+case('DISSECT-OPTIONAL-WIDTH: an optional shows its first 8 bytes in hex, as the CE XML export does')
+do
+  local gti = dissect._getTypeInfo
+  for _, size in ipairs({ 8, 16, 24 }) do
+    local vt, n, dm = gti('OptionalProperty', size)
+    eq(vt, vtQword, 'an optional of ' .. size .. ' bytes is a qword')
+    eq(n, 8, 'one 8-byte row')
+    eq(dm, 'dtHexadecimal', 'in hex: it may be a pointer')
+  end
+  eq((gti('OptionalProperty', 2)), vtWord, 'a small one does not run into the next field')
+  eq((gti('OptionalProperty', 1)), vtByte, 'nor does a single byte')
+  eq((gti('OptionalProperty', 4)), vtDword, 'four bytes stay a dword')
 end
 
 -- ============================================================
