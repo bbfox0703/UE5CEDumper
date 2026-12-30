@@ -43,9 +43,8 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `[FTEXT-DISPLAYED-2026-12-23]` | MED | Check that a translated text shows as displayed on UE 5.0 to 5.4 and UE4, and that a string-table text does on any version. | a translated UE4 or UE 5.0-5.4 game | todo |
 | `[BOOL-NATIVE-SEARCH]` | MED | Freeze a whole-byte bool and a packed bool from Property Search; only the packed one's script may carry a bit mask. | AOBMaker | register |
 | `[CEPTR-OBJECTS-2026-11-19]` | MED | A Cheat Engine pointer record made from the tool's reply must land on the field, on a game whose object list is found by its outer base (the inner form passed). | Cheat Engine | register |
-| `[RESCAN-SPARSE-TABLE-2026-11-24]` | MED | Confirm the stricter object-list check changes nothing on normal games: same layout and object count on UE 5.8 and one UE4 title (5.4 passed). | DumperTest 5.8 and a UE4 game | register |
+| `[RESCAN-SPARSE-TABLE-2026-11-24]` | MED | Confirm the stricter object-list check changes nothing on normal games: same layout and object count on one UE4 title (5.4 and 5.8 passed). | a UE4 game | register |
 | `[STARK-DRAIN-OFF-GAME-THREAD]` | MED | See one queued request left for the game thread when a worker thread calls ProcessEvent first; stark_drain_suspend.py can force it. | DumperTest 5.8 Development | todo |
-| `[VND9-01]` | MED | Check that a real soft reference to an actor on UE 5.6 or later shows the actor's path, not only its level. | DumperTest 5.8 with a new field | todo |
 | `[VND10-A1]` | MED | Phantom Blade Zero's own object layout was only tested on made-up memory; run it on the game once, including map, set and enum fields. | Phantom Blade Zero | register |
 | `[CEXML-HANDLE-HOP]` | MED | Locate an object reachable only through a weak pointer or delegate, Copy CE XML, and check the table starts at that object with a warning. | PUKEY GODDESS SHOT TRICK + Cheat Engine | todo |
 | `W3-XREF-CAP` | LOW | See a '200+' reference count in Property Search, on a field that more than 200 functions touch. | a Blueprint-heavy game in gameplay | todo |
@@ -64,13 +63,8 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `[AOBMAKER-A1-A9-LIVE]` | LOW | Press the ASM button on a native function in Live Funcs and see Cheat Engine open at that function. | AOBMaker | register |
 | `[LW-CONTAINER-VIEW-CLASSNAME-ACTIONS]` | LOW | The INV button on a container view, and a Locate that ends inside a non-empty container, were never tried on a running game. | AOBMaker + Cheat Engine + DumperTest 5.4 | todo |
 | `[LIVEFUNCS-STEP3]` | LOW | Record a frame-time trace while Live Funcs captures call stacks; there must be no once-a-second hitch. | Avowed | register |
-| `METHODE-STALE-LOGPATH` | LOW | Read the CE plugin's injection failure dialog and check that it points at the log folder that exists today. | Cheat Engine | todo |
-| `[CEXML-PAD-ROWS]` | LOW | Paste a Copy CE Field with live-count padding into Cheat Engine: the row count must match, and a freed map slot must show the next item put there. | Cheat Engine | register |
 | `[AOBM-DISSECT-INJECT]` | INFO | Compare the injected structure side by side with Cheat Engine's own CSX import. | Cheat Engine | todo |
 | `[W5-OFFSETS-MAILBOX]` | LOW | See getOffsetsVerdict answer dll-not-initialised (-10) on a game whose scan fails. | Cheat Engine | todo |
-| `DataGrid behaviour at scale` | LOW | Import about 4,000 coordinates and check scrolling and filtering in the app, and where the CE picker's list starts to stutter. | Cheat Engine | todo |
-| `[CE-CLEARALL-3DIALOGS]` | LOW | See in Cheat Engine that Clear all markers raises one dialog, not three, when the mailbox is stuck. | Cheat Engine | todo |
-| `[VND9-02]` | LOW | Check that CE's Structure Dissect shows a UE 5.5+ Utf8 or Ansi string field as a pointer row. | Cheat Engine + DumperTest 5.8 with a new field | todo |
 | `Step 6 — DQ III HD-2D (A1 falsification probe)` | INFO | Optional: log which soft-pointer layout DQ III HD-2D reports, since its engine badge and its real layout may disagree. | DQ III HD-2D | register |
 | `[LEAD-USMAP-UDS-SHADOW]` | LOW | Export a .usmap and check that no AnimBlueprintGeneratedConstantData struct names itself as its own parent. | DumperTest 5.1 | todo |
 | `[W2-MS-PROMISE]` | LOW | See the refusal message of the world time lever on a real game. | DumperTest 5.4 | todo |
@@ -79,7 +73,6 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `two deliberate hostile cases` | INFO | Round-trip a group named 1-2 and a label starting with = through Excel; only if a real library is ever corrupted. | DumperTest 5.4 | todo |
 | `[TRACE-UI-READ-SPEED]` | LOW | Time the load of a 512 MB call trace in the UI; it took about 38 s before the pipe reader's buffer was enlarged. | DumperTest 5.8 | todo |
 | `LIVEFUNCS-TIMELINE` | LOW | Load a large call trace while little memory is free and check that the UI collects memory more often and does not fail. | DumperTest 5.8 | todo |
-| `[VND9-04]` | LOW | Check a UE 5.5+ Utf8 or Ansi string in an optional, in a struct array and in a value search. | DumperTest 5.8 with new fields | todo |
 | `[VND9-05]` | LOW | Dump All with game-only on must leave out the engine's /Script/CascadeRuntime package on a UE 5.9 game. | DumperTest 5.9 | register |
 | `[LIVE-3646]` | LOW | Exercise stack-frame naming and the Cheat Engine mailbox invoke on a UE 4.15 game. | Extinction | todo |
 | `Snapshot capture too slow on huge games` | LOW | Time a snapshot capture on the original 433,000-object case after the parallel capture, larger chunk and noise-skip changes. | FINAL FANTASY VII REBIRTH | todo |

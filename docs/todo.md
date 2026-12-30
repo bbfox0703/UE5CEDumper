@@ -166,7 +166,7 @@ grep for here.
 - Never registered at all: audit #3's 10 UI fixes and about 25 audit #4 fixes rest on unit tests alone.
 - `[VENDOR-AUDIT9-2026-11-05]` (build 3687): `[VND9-01]` a REAL soft reference to an actor on UE 5.6+ reads
   `…:PersistentLevel.<actor>` (the width is measured live on 5.6 / 5.8, the display only through a synthetic
-  sub-path on 5.4: no fixture field holds an actor reference); `[VND9-02]` CE's Structure Dissect shows a UE 5.5+
+  sub-path on 5.4: no fixture field holds an actor reference). ✅ All three seen `[LIVEPASS-B-2026-12-30]`. `[VND9-02]` CE's Structure Dissect shows a UE 5.5+
   Utf8Str / AnsiStr field as a pointer row (needs CE and a class with one); `[VND9-04]` (build 3688) a UE 5.5+ narrow
   string in a TOptional, a struct array and a value search (no fixture holds one; FString's half passed live).
   ⏸ Hunted 2026-11-20 `[LIVEPASS-2026-11-20]` on Star Trek Voyager (UE 506, title screen, 58,050 objects): 0 of 245
@@ -4181,6 +4181,27 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
     2 s sleep, and for a 12 s one gave up at 5,015 ms with "Execution timeout". The next call worked at once.
   - `[CEXML-DROPDOWN-SELF-LINK]`: two exports with a `State` of different enums, pasted through Cheat Engine 7.7's paste
     window in either order; all four rows show their own enum's name, and still do after the other export is deleted.
+- ✅ **Live pass, second part `[LIVEPASS-B-2026-12-30]`** (build 3847; DumperTest58 Shipping, UE 5.8, 34,596 objects, for the
+  first four, then DumperTest Shipping, UE 5.4, with Cheat Engine 7.7):
+  - `[VND9-01]`: a soft reference to an actor reads
+    `/Game/ThirdPerson/Lvl_ThirdPerson.Lvl_ThirdPerson:PersistentLevel.DumperTest58Anchor_<n>` and resolves to it.
+  - `[VND9-04]`: Utf8 and Ansi strings show their text as plain fields, in an optional, in an array and in a struct array;
+    a value search finds each one and a next scan keeps it.
+  - `[VND9-02]`: Structure Dissect shows `Str8_Plain` and `StrA_Plain` as 8-byte pointer rows whose target is the text.
+  - `[RESCAN-SPARSE-TABLE-2026-11-24]`: 24-byte items, object at +0x08, 200 of 200 named, no "not trusted" line.
+  - `METHODE-STALE-LOGPATH`: the CE plugin's inject menu item on a 32-bit process. Its dialog names init-0.log under
+    `%LOCALAPPDATA%\UE5CEDumper\Logs\`, in Cheat Engine's folder and in the game's, and both folders exist.
+  - `[CE-CLEARALL-3DIALOGS]`: with the game paused, Clear all markers waited 10,000 ms, raised one dialog and unticked;
+    before and after that it took 47 ms with none, and the pipe then listed every marker as empty.
+  - `[CEXML-PAD-ROWS]`: with "Pad by the live count" on, an array of 4 came as 8 rows and a map of 6 slots as 16, each live
+    row equal to Live Walker's. The map's removed first slot read -1; once the game added an item, that row read the new
+    key and value, and the array's rows followed the array to its new block.
+  - The app with 4,005 coordinates: importing them held the window for 151 ms, scrolling and a two-word filter for 73 ms at
+    most. Cheat Engine's picker did stutter: `[COORDPICKER-FILTER-SLOW-2026-12-30]`.
+- ✅ `[COORDPICKER-FILTER-SLOW-2026-12-30]` **done 2026-12-30, red then green.** The Coordinate Library picker in Cheat Engine
+  filled up to 2,000 rows again for every key typed in its filter box, about 3 s each at 1 ms a row. It now shows 500 rows
+  at most and fills once, 250 ms after the last key. In CE 7.7 with 4,005 entries, six keys took 62 ms and the list was
+  right 0.6 s later; closing the window during the wait leaves nothing behind. A table saved before keeps the old list.
 - ✅ `[HOOK-MOVED-ADDRESS-2026-12-30]` **done 2026-12-30, red then green.** When the version table's guess for ProcessEvent's
   slot never fired and the next detection found another address, the first address stayed patched while the detour ran the
   new address's original: a later call of the first function ran ProcessEvent with that function's arguments. The first
@@ -7995,7 +8016,7 @@ Write-up: [dev-log.md](dev-log.md) 2026-07-23. All five phases are on `dev`, 277
   map A, load map B; plain Teleport must refuse and Force must be the only way through). Watch for
   `Tier == 2` (raw-write fallback) in the status line. *Parent: P1.*
 
-- **VERIFY — DataGrid behaviour at scale** — Effort: **S** · Risk: med.
+- ✅ **DataGrid behaviour at scale** (done `[LIVEPASS-B-2026-12-30]`) — Effort: **S** · Risk: med.
   The grid carries `MaxHeight="260"` precisely because `ContentRoot` is a vertically unbounded
   ScrollViewer and an unconstrained DataGrid would not virtualize. Load ~4 000 entries (import a
   generated CSV) and confirm scrolling and filtering stay responsive. Also measure where CE's

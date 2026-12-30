@@ -1014,13 +1014,13 @@ One field of one class per grant: `grant_write_field_one_property_every_instance
 
 > 📦 **Archived 2026-12-29:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-12-29-build-3831.md](archive/verification-register-closed-2026-12-29-build-3831.md): `[LW-SUBSYSTEM-COLLECTION]`. Grep the tag; tags resolve across files.
 
-### 🟡 Copy CE Field pads by the live count, and maps and sets too (build 3804): steps 1 and 2 left — `[CEXML-PAD-ROWS]`
+### ✅ Copy CE Field pads by the live count, and maps and sets too (build 3804) — `[CEXML-PAD-ROWS]` — **CLOSED 2026-12-30**
 
-Steps 1 and 2 are unit-tested only. Any host with a TMap whose items can be removed and added.
+✅ Steps 1 and 2 seen on DumperTest Shipping with Cheat Engine 7.7 (todo.md `[LIVEPASS-B-2026-12-30]`).
 
-1. ⬜ **Rows by the live count.** Options, "Pad by the live count" on; Copy CE Field on a TArray of N items and paste.
+1. ✅ **Rows by the live count.** Options, "Pad by the live count" on; Copy CE Field on a TArray of N items and paste.
    Pass: twice the smallest power of two that holds N, and rows `[0]` to `[N-1]` read what Live Walker shows.
-2. ⬜ **A free slot is the next item's.** Remove an item from a TMap that is not its last, copy the map, paste, then add
+2. ✅ **A free slot is the next item's.** Remove an item from a TMap that is not its last, copy the map, paste, then add
    an item in the game. Pass: the row at the removed item's slot now reads the new item.
 3. ✅ **Lists stay apart.** CLOSED 2026-12-22 `[CEXML-LISTS-LIVE-2026-12-22]`: an array of three structs padded to five,
    in Cheat Engine 7.7 over a helper process's memory. The three items' enums and both padded rows' show names, the
@@ -1118,7 +1118,8 @@ NAMELESSFLAT (red without the gate, in 9 of 9 runs) and its control, and RESCAN'
 self-tests the gate fires only in NAMELESSFLAT, so no existing check moved.
 
 1. 🟡 **No standard title moves.** ✅ UE 5.4 (2026-12-30, build 3847): 24-byte items, 24,552 objects, no "not trusted
-   outright" line. UE 5.8 and a UE4 title left. Acceptance: on DumperTest Shipping (UE 5.4), DumperTest58 Shipping (UE 5.8) and
+   outright" line. ✅ UE 5.8 (the same day and build): 24-byte items, object at +0x08, 34,596 objects, no such line. A UE4
+   title left. Acceptance: on DumperTest Shipping (UE 5.4), DumperTest58 Shipping (UE 5.8) and
    one UE4 title, the DLL log's `ObjectArray: FUObjectItem size ...` line (item size, object offset) and the object
    count match the last build's run, no `pass validated ... that name nothing ... -- not trusted outright` line
    appears, and the object tree fills as before.
