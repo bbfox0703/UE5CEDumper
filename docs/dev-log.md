@@ -29,6 +29,36 @@ builds ≤696 in
 
 -----
 
+## 2026-12-30 (build 3849) — A `.usmap` reads whole, the SDK header matches the game, and a drive scan stops losing games
+
+Builds 3848 and 3849.
+
+- **A `.usmap` is readable again on a game with an optional list** `[USMAP-NESTED-CONTAINER-2026-12-30]`. A container inside a container is
+  written whole, and an enum inside one at its own width.
+- **The C++ SDK header puts fields where the game has them**: flags of a second byte `[SDK-FLAG-BYTES-RUN-TOGETHER-2026-12-30]`, the
+  first variable of a Blueprint child `[SDK-BP-UNALIGNED-TAIL-2026-12-30]`, a wide enum in a list `[SDK-CONTAINER-ENUM-2026-12-30]`.
+- **Dump All says what a map, a set or a list holds, and which bit a flag is** `[DUMP-CONTAINER-TYPES-2026-12-30]`
+  `[DUMP-BOOL-BIT-2026-12-30]`, and Compare reports a change of either. Two dumps must both be from this build or later for that.
+- **Scan Drives finds more games** `[SCANDRIVES-FLAT-PROJECT-2026-12-30]`: one still in its package folder `Windows`, and those beside or
+  below a lone project folder. Rows are named after the game, not `WindowsNoEditor`. A helper program is no longer taken for the game
+  `[PROXY-SCAN-HELPER-EXE-2026-12-30]`, and "last used" is not shown for two games of one name `[PROXY-LASTUSED-SHARED-NAME-2026-12-30]`.
+- **Fly and See-through**: with Noclip on, a character you switch away from gets its collision back
+  `[FLY-NOCLIP-SWITCH-2026-12-30]`; Fly turned on in a cutscene no longer leaves you unable to move `[FLY-MODE-NONE-2026-12-30]`; after a
+  level change See-through touches nothing of the new level `[SEETHRU-FREED-ACTOR-2026-12-30]`.
+- **Cheat Engine scripts**: a call that is still queued keeps its text, and a busy command channel is left alone
+  `[INVOKE-QUEUED-STRING-FREED-2026-12-30]` `[INVOKE-BUSY-MAILBOX-2026-12-30]`; the invoke form refuses an address or a name that it cannot read
+  `[CEFORM-UNREAD-ADDRESS-2026-12-30]`; Structure Dissect no longer returns a structure Cheat Engine has freed
+  `[DISSECT-FREED-STRUCTURE-2026-12-30]` and shows an optional's pointer as one `[DISSECT-OPTIONAL-WIDTH-2026-12-30]`; the coordinate picker stays
+  quick with 2,000 places `[COORDPICKER-FILTER-SLOW-2026-12-30]`.
+- **Panels**: a cancelled Next Scan shows what is really left `[VS-CANCELLED-REFINE-2026-12-30]`, leaving Live Funcs during Start stops the
+  recording `[LIVEFUNCS-LEFT-DURING-START-2026-12-30]`, Detect Stats' filter brings no earlier rows back `[DETECT-OLD-ROWS-BACK-2026-12-30]`, an
+  error does not outlive its game `[VS-DISCONNECT-STALE-ERROR-2026-12-30]`, a sparse delegate shows its own parameters
+  `[CLASSSTRUCT-SPARSE-SIGNATURE-2026-12-30]`, and the coordinate library's distances follow every teleport
+  `[TPCOORD-DIST-STALE-2026-12-30]`.
+- Checked: every fix has tests that failed before it; 9,397 and 95 C# tests pass, and every C++ and Lua self-test. The `.usmap`
+  of the UE 5.9 test game was read back whole (13,304 structs), and a scan of a real drive gave the same 79 games as an independent script.
+  The Fly, See-through and Cheat Engine changes were not tried on a running game. `dist\UE5DumpUI.exe` is 68,214,784 bytes, AOT-trimmed.
+
 ## 2026-12-30 (build 3847) — Two exports in one cheat table keep their own lists, and names read as the game spells them
 
 - **Two Copy CE XML / Copy CE Field exports pasted into one cheat table no longer take each other's drop-down lists**
