@@ -32,6 +32,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "TimerManager.h"
+#include "Containers/AnsiString.h"
+#include "Containers/Utf8String.h"
 #include "DumperTest58Actor.generated.h"
 
 /// [LIVEFUNCS-TIMELINE-2026-10-04] The trace chain's last link: a dynamic delegate's broadcast reaches each binding
@@ -86,6 +88,17 @@ struct FDumperTest58OptOuter
 	UPROPERTY() TOptional<FDumperTest58OptInner> In;
 	UPROPERTY() TOptional<TObjectPtr<AActor>> Near;
 	UPROPERTY() int32 Tag = 0;
+};
+
+/// [VND9-04] A row whose strings are one byte a character.
+USTRUCT()
+struct FDumperTest58NarrowRow
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Number = 0;
+	UPROPERTY() FUtf8String Text8;
+	UPROPERTY() FAnsiString TextA;
 };
 
 /// The same two flags inside an element of an array, whose buffer a game may move.
@@ -353,6 +366,19 @@ public:
 	/// Grow Opt_Places until its buffer moves. Returns whether it did; the first three elements stay as they are.
 	UFUNCTION(BlueprintCallable, Category = "DumperTest58|Opt")
 	bool Opt_MovePlaces();
+
+	// ---- [VND9-01] [VND9-04] narrow strings, and a soft reference to an actor ----------------------------------------
+	// ⚠ AFTER every other member, so no earlier field moves.
+
+	UPROPERTY() FUtf8String Str8_Plain;                     // "Utf8Plain58"
+	UPROPERTY() FAnsiString StrA_Plain;                     // "AnsiPlain58"
+	UPROPERTY() TOptional<FUtf8String> Opt_Str8_Set;        // "Utf8Optional58"
+	UPROPERTY() TOptional<FUtf8String> Opt_Str8_Unset;      // never assigned
+	UPROPERTY() TOptional<FAnsiString> Opt_StrA_Set;        // "AnsiOptional58"
+	UPROPERTY() TArray<FUtf8String> Arr_Str8;               // "Utf8Elem0", "Utf8Elem1"
+	UPROPERTY() TArray<FDumperTest58NarrowRow> Arr_Narrow;  // [i] = Number i, "Utf8Row<i>", "AnsiRow<i>"
+	/// Points at Anchor, so its sub-path is "PersistentLevel.<the anchor's name>".
+	UPROPERTY() TSoftObjectPtr<AActor> Soft_Anchor;
 
 private:
 	/// Outer Tag = `Tag`, In = { Anchor, { Anchor }, `Tag` + 1 }, Near = Anchor.

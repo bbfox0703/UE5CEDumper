@@ -104,6 +104,20 @@ void ADumperTest58Actor::BeginPlay()
 	Opt_Places[2].Out->In.Reset();
 	Opt_Places[2].Out->Near.Reset();
 
+	Str8_Plain = UTF8TEXT("Utf8Plain58");
+	StrA_Plain = "AnsiPlain58";
+	Opt_Str8_Set = FUtf8String(UTF8TEXT("Utf8Optional58"));
+	Opt_StrA_Set = FAnsiString("AnsiOptional58");
+	Arr_Str8 = { FUtf8String(UTF8TEXT("Utf8Elem0")), FUtf8String(UTF8TEXT("Utf8Elem1")) };
+	Arr_Narrow.SetNum(2);
+	for (int32 i = 0; i < Arr_Narrow.Num(); ++i)
+	{
+		Arr_Narrow[i].Number = i;
+		Arr_Narrow[i].Text8 = FUtf8String::Printf(UTF8TEXT("Utf8Row%d"), i);
+		Arr_Narrow[i].TextA = FAnsiString::Printf("AnsiRow%d", i);
+	}
+	Soft_Anchor = Anchor.Get();
+
 	// [LIVEFUNCS-TIMELINE-2026-10-04] The trace chain. The timer calls a plain C++ method (no ProcessEvent), which
 	// dispatches Outer through ProcessEvent: the trace sees Outer as a root.
 	OnTraceNestLeaf.AddDynamic(this, &ADumperTest58Actor::TraceNest_Leaf);
