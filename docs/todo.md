@@ -4166,6 +4166,9 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
     the flags of a second byte in the first one's unused bits, a Blueprint child's first variable past its parent's rounded size, and
     a 4-byte enum in an array as bytes. `compile_sdk_header.py` holds the first two to `static_assert`s; the 2026-09-05 audit's
     "skip packing" was measured on native classes.
+  - `[DUMP-CONTAINER-TYPES-2026-12-30]`, `[DUMP-BOOL-BIT-2026-12-30]`: Dump All did not say what a map or set holds, nor which bit a packed
+    flag is, so Compare called a retyped map or a flag that moved within its byte unchanged. It writes both from build 3849 on, Compare
+    and `diff_dumps.py` compare them when both files have them, and Dump Explorer shows and searches them.
 - ✅ **A .usmap could not be read when a class had an optional list `[USMAP-NESTED-CONTAINER-2026-12-30]`** (2026-12-30, found
   by the live pass on DumperTest59, red then green, C++ and C#). `TOptional<TArray<X>>`, and an optional map, set or
   optional, was written as "optional, list" with nothing said of what the list holds, so a reader took the next record's

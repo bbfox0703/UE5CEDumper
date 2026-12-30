@@ -251,8 +251,8 @@ public static class DumpDiffHtmlRenderer
               .Append("<table>\n<tr><th>Field</th><th>Old offset → New</th><th>Old size → New</th></tr>\n");
             foreach (var pc in moved)
                 sb.Append("<tr><td><code>").Append(H(pc.Name)).Append("</code></td><td>")
-                  .Append(DumpDiffService.FormatOffset(pc.Old?.Offset)).Append(" → ")
-                  .Append(DumpDiffService.FormatOffset(pc.New?.Offset)).Append("</td><td>")
+                  .Append(DumpDiffService.FormatPlace(pc.Old, pc.New)).Append(" → ")
+                  .Append(DumpDiffService.FormatPlace(pc.New, pc.Old)).Append("</td><td>")
                   .Append(DumpDiffService.FormatSize(pc.Old)).Append(" → ")
                   .Append(DumpDiffService.FormatSize(pc.New)).Append("</td></tr>\n");
             sb.Append("</table>\n");

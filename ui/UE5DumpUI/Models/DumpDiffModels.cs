@@ -50,9 +50,27 @@ public sealed class DumpDiffProp
     /// <summary>How many values the property holds (<c>int Stats[3]</c>); absent for one. Size is one value's.</summary>
     [JsonPropertyName("array_dim")]   public long? ArrayDim { get; set; }
     [JsonPropertyName("inner_type")]  public string? InnerType { get; set; }
+    [JsonPropertyName("inner_struct_type")] public string? InnerStructType { get; set; }
     [JsonPropertyName("struct_type")] public string? StructType { get; set; }
     [JsonPropertyName("obj_class")]   public string? ObjClass { get; set; }
     [JsonPropertyName("enum")]        public string? Enum { get; set; }
+    // [DUMP-CONTAINER-TYPES-2026-12-30] what a container holds: its type, and the struct, class or enum of that type
+    [JsonPropertyName("inner_obj_class")] public string? InnerObjClass { get; set; }
+    [JsonPropertyName("inner_enum")] public string? InnerEnum { get; set; }
+    [JsonPropertyName("key_type")] public string? KeyType { get; set; }
+    [JsonPropertyName("key_struct_type")] public string? KeyStructType { get; set; }
+    [JsonPropertyName("key_obj_class")] public string? KeyObjClass { get; set; }
+    [JsonPropertyName("key_enum")] public string? KeyEnum { get; set; }
+    [JsonPropertyName("value_type")] public string? ValueType { get; set; }
+    [JsonPropertyName("value_struct_type")] public string? ValueStructType { get; set; }
+    [JsonPropertyName("value_obj_class")] public string? ValueObjClass { get; set; }
+    [JsonPropertyName("value_enum")] public string? ValueEnum { get; set; }
+    [JsonPropertyName("elem_type")] public string? ElemType { get; set; }
+    [JsonPropertyName("elem_struct_type")] public string? ElemStructType { get; set; }
+    [JsonPropertyName("elem_obj_class")] public string? ElemObjClass { get; set; }
+    [JsonPropertyName("elem_enum")] public string? ElemEnum { get; set; }
+    /// <summary>[DUMP-BOOL-BIT-2026-12-30] A bool's bits in its byte: one bit for a packed flag, 0xFF for a byte of its own.</summary>
+    [JsonPropertyName("bool_mask")] public long? BoolMask { get; set; }
 }
 
 /// <summary>A function of a class line. <see cref="Params"/> is null in a dump written without parameters, which is
