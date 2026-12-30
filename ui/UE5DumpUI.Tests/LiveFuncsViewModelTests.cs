@@ -32,10 +32,14 @@ public class LiveFuncsViewModelTests
         public int LastLimit { get; private set; }
         public PeProfileResult NextGet { get; set; } = new();
 
-        public override Task<PeProfileStartResult> PeProfileStartAsync(CancellationToken ct = default)
+        /// <summary>When set, the start answers only once it completes.</summary>
+        public TaskCompletionSource? HoldStart { get; set; }
+
+        public override async Task<PeProfileStartResult> PeProfileStartAsync(CancellationToken ct = default)
         {
             StartCalls++;
-            return Task.FromResult(new PeProfileStartResult { HookActive = StartHookActive, Detail = StartDetail });
+            if (HoldStart is { } hold) await hold.Task;
+            return new PeProfileStartResult { HookActive = StartHookActive, Detail = StartDetail };
         }
         public override Task PeProfileStopAsync(CancellationToken ct = default)
         {
@@ -544,6 +548,28 @@ public class LiveFuncsViewModelTests
 
         Assert.False(vm.IsRecording);
         Assert.True(dump.StopCalls >= 1);
+    }
+
+    /// <summary>[LIVEFUNCS-LEFT-DURING-START-2026-12-30] The first Start installs the hook, which takes a moment: a user
+    /// who has moved on by the time it answers has left the tab, and a recording never outlives that.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnLeavingTab_WhileStartIsInFlight_StopsWhenItAnswers(bool cameBack)
+    {
+        var (vm, dump) = MakeVm();
+        dump.HoldStart = new();
+        var start = vm.StartCommand.ExecuteAsync(null);
+        vm.OnLeavingTab();
+        if (cameBack) vm.OnEnteringTab();
+        Assert.Equal(0, dump.StopCalls);                     // nothing to stop yet
+
+        dump.HoldStart.SetResult();
+        await start;
+        await vm.PendingAutoStop;
+
+        Assert.Equal(cameBack, vm.IsRecording);
+        Assert.Equal(cameBack ? 0 : 1, dump.StopCalls);
     }
 
     [Fact]

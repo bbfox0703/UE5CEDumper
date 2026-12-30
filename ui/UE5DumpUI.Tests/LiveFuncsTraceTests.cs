@@ -1092,6 +1092,7 @@ public class LiveFuncsTraceTests
         var stop = new TaskCompletionSource<TraceInfo?>();
         dump.HeldStop = stop;
         vm.OnLeavingTab();
+        vm.OnEnteringTab();
 
         vm.TraceEnabled = false;
         var starting = vm.StartCommand.ExecuteAsync(null);

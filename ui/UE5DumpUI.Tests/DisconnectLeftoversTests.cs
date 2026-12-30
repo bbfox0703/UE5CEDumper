@@ -349,4 +349,53 @@ public class DisconnectLeftoversTests
         Assert.Equal("", vm.DiagSummary + vm.DiagProcess + vm.DiagGameThread + vm.DiagStatus);
         Assert.Empty(vm.DiagCommands);
     }
+
+    // ── [VS-DISCONNECT-STALE-ERROR-2026-12-30] ──────────────────────────────────────────────────────────────────
+
+    private sealed class ClassesDump : StubDumpService
+    {
+        public TaskCompletionSource<ClassListResult> Answer { get; } = new();
+        public override Task<ClassListResult> ListClassesAsync(bool gameOnly = true, int limit = 5000, CancellationToken ct = default)
+            => Answer.Task;
+    }
+
+    [Fact]
+    public void ValueSearch_the_next_game_starts_without_the_last_ones_error()
+    {
+        var vm = new ValueSearchViewModel(new StubDumpService(), new MockLoggingService()) { ErrorMessage = "First Scan failed: pipe" };
+
+        vm.ClearOnDisconnect();
+        Assert.True(string.IsNullOrEmpty(vm.ErrorMessage));
+
+        vm.ErrorMessage = "First Scan failed: pipe";       // the running scan's own catch, after the panel was cleared
+        vm.SetEngineState(new EngineState());
+        Assert.True(string.IsNullOrEmpty(vm.ErrorMessage));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GameClasses_a_load_the_disconnect_ended_leaves_nothing_behind(bool failsAfter)
+    {
+        var dump = new ClassesDump();
+        var vm = new GameClassFilterViewModel(dump, new MockLoggingService(), Platform());
+        var load = vm.LoadCommand.ExecuteAsync(null);
+        if (failsAfter)
+        {
+            vm.ClearOnDisconnect();
+            dump.Answer.SetException(new System.IO.IOException("pipe is broken"));
+            await load;
+        }
+        else
+        {
+            dump.Answer.SetException(new System.IO.IOException("pipe is broken"));
+            await load;
+            Assert.False(string.IsNullOrEmpty(vm.ErrorMessage));     // precondition: the load did fail
+            vm.ClearOnDisconnect();
+        }
+
+        Assert.True(string.IsNullOrEmpty(vm.ErrorMessage));
+        Assert.Equal("", vm.StatusText);
+        Assert.False(vm.IsLoading);
+    }
 }
