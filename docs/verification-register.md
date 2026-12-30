@@ -1014,6 +1014,65 @@ One field of one class per grant: `grant_write_field_one_property_every_instance
 
 > 📦 **Archived 2026-12-29:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-12-29-build-3831.md](archive/verification-register-closed-2026-12-29-build-3831.md): `[LW-SUBSYSTEM-COLLECTION]`. Grep the tag; tags resolve across files.
 
+### ✅ Audit 3's ten UI fixes and audit 4's twenty-seven without a row, run live — `[AUDIT34-LIVE-2026-12-31]` — **CLOSED 2026-12-31**
+
+DumperTest 5.4 Shipping, DLL 3850, one game at a time. Three rigs: `tools/verify/audit4_dll_rows.py` (B11, B22, B24, B46); a
+headless run of the whole window's view models (composed as the app composes them) over the real pipe client, DLL and game;
+and the generated scripts and the shipped `.CT`'s own Lua run inside Cheat Engine. "Lost" is a connection dropped both ways,
+by the Disconnect button and by killing the game. Each row gives what was seen, then its control.
+
+**Audit 3**
+
+| id | seen | control |
+|---|---|---|
+| H1 | a capture lost a third of the way in: "incomplete data removed", the database back to the one snapshot it had, that one listed | a whole capture: 24,003 objects, 358,144 fields, listed |
+| M7 | the auto loop ends with the connection, auto is off, a manual capture can be started | the loop was running and held the manual button before |
+| M8 | a game under a `winmm.dll` proxy died inside the 20 s wait and an injected one was connected next: no proxy recorded as working 44 s later | the same proxy with the game left up is recorded |
+| M9 | experimental features unticked with a stealth hold on: the DLL's forced fields go 1 to 0 | the hold was in the DLL's own list before |
+| M10 | two words matching two columns find the row (1 of 200) and the pair is remembered | as one phrase the pair is in no column |
+| L13 | after the game died the stealth badge reads Unknown with no field; Off in the next game | it read Holding before |
+| L14 | a batch Find Funcs that loses the connection does not say "cancelled", in both panels | pressing Cancel says so, at 2 of 20 |
+| L15 | a size estimate that loses the connection says "failed", not "cancelled" | left alone it gives 69.4 MB |
+| L16 | Live Funcs left and re-entered at once still records; lost, it stops saying it does; Start works in the next game | - |
+| L17 | Load right after typing remembers the keyword | one that matched nothing is not remembered |
+
+**Audit 4**
+
+| id | seen | control |
+|---|---|---|
+| B3 | a map key named `R&D<>` in the game: Copy CE XML parses, and Cheat Engine adds all 614 records with that name | the same file with that one `&` left bare: Cheat Engine adds 0 |
+| B11 | the log folder closed to new files, then 8 MB of log: "could not be reopened after rotation", later lines go to the init log, the game goes on | the folder refused a file of the rig's own first |
+| B15, R3 | a frozen game: one message after 10 s, the record unticked, the Lua window left open. A second script while the first is in flight says "busy" and the mailbox still holds the first; so does unticking See-through | on the running game the same scripts say nothing and close the window |
+| B17, B20, B27 | after a reconnect "current map only" shows 2 of 2 saved positions; a half-typed label survives typing in the filter; a new window loads both | another map's name shows 0 |
+| B21 | an unpaired quote refuses the file and names the line; a comma inside a number is refused with its line | - |
+| B22 | walk speed at 0: refused with the reason in the log, and the game's own 500 stands; a pawn time hold taken at 0 is released to 1.0 | at 500 it engages and is put back |
+| B23 | NaN, Infinity and 1e999 become 0 with a note in a baked script; `UE5_DEBUG` set after the autorun script loaded is obeyed | 2.5 stays 2.5; unset, nothing is printed |
+| B24 | 10 forced hook attempts failed, more than the budget of 8, and an ordinary invoke then installed the hook ("RECOVERED on attempt 2/8") | the staged entry was put back in between |
+| B32 | a readiness field that stays 0 for the whole wait: no message, the record stays on | one that stays at "scanning": the time-out message |
+| B33 | the plain mailbox name refused, the module-qualified one finds the same address | both refused: none |
+| B39 | the DLL (564) and the UI (844) writing the one hint file for 15 s: 3,282 reads, none unreadable, the last value stands, no temporary file left | - |
+| B40 | `ue5_callDLL` on a missing export returns nil with Cheat Engine set to raise on a failed lookup | the bare lookup raises |
+| B43 | the game runs with the proxy and Windows' own `winmm.dll` both loaded | - |
+| B46 | four malformed patterns are refused by name and the bytes do not change | a well-formed one is written |
+| R4 | a real dump of 112,508 entries: two words give the 2 entries that hold both | as one phrase, none |
+
+**With nothing to see in a game**, closed on what holds them: B9 (the warning went away with the one shared pipe name), B37
+(the count-based folder clean-up is gone; age alone decides), B12 (its two sentences: `ProxyOrphanScannerTests`), B44 (a
+comment), B48 (`gen_proxy_forwarders.py` refuses a 32-bit system DLL), R1 and R7 (documents), R2 (one shared escaper; the
+scripts above ran with it), R6 (`check_axaml_strings`: 2,051 keys, 2,051 used).
+
+**The two hostile coordinate-library cells**, through Excel 16 itself, saved both as "CSV UTF-8" and as plain CSV: labels
+starting `=`, `@` and `+` come back whole, and so does every coordinate, although Excel shows it rounded. A group `1-2` or
+`3/4` comes back as a date (`1月2日`), as [the spec](teleport-coord-library-spec.md) says it must, and the import preview
+shows those rows as changed before anything is applied.
+
+**`[LIVEFUNCS-TIMELINE]`, a load with little memory free** (DumperTest58, a full 128 MB ring, 1,677,721 calls): told that
+600 MB is free the UI collects every 2 pages (52 collections), at 420 MB every page (104), with plenty every 16 (7). Each load
+is whole in under 4 s. The heap was held to the same 600 and 420 MB, so running out would have failed the load; the figure for
+free memory was given by the rig, not made by filling the PC.
+
+Found by the rig and fixed the same day: `[CLOSED-WINDOW-LOSS-2026-12-31]`, in todo.md.
+
 ### ✅ Copy CE Field pads by the live count, and maps and sets too (build 3804) — `[CEXML-PAD-ROWS]` — **CLOSED 2026-12-30**
 
 ✅ Steps 1 and 2 seen on DumperTest Shipping with Cheat Engine 7.7 (todo.md `[LIVEPASS-B-2026-12-30]`).

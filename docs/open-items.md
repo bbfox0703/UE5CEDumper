@@ -55,10 +55,6 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 | `Not run live: a proxy-loaded DLL` | LOW | Check that the elevated combinations also refuse remote pipe clients (a proxy-loaded DLL does). | an elevated game or UI | todo |
 | `[LIVEFUNCS-STEP3]` | LOW | Record a frame-time trace while Live Funcs captures call stacks; there must be no once-a-second hitch. | Avowed | register |
 | `Step 6 — DQ III HD-2D (A1 falsification probe)` | INFO | Optional: log which soft-pointer layout DQ III HD-2D reports, since its engine badge and its real layout may disagree. | DQ III HD-2D | register |
-| `Give the 10 UI-side fixes register rows` | LOW | Ten UI fixes of audit 3 (H1 first, a truncated snapshot kept as usable) have unit tests but no register row and no live run. | DumperTest 5.4 | todo |
-| `25 register rows` | LOW | About 25 audit 4 fixes rest on unit tests or code reading alone; write their register rows and run them. | DumperTest 5.4 | todo |
-| `two deliberate hostile cases` | INFO | Round-trip a group named 1-2 and a label starting with = through Excel; only if a real library is ever corrupted. | DumperTest 5.4 | todo |
-| `LIVEFUNCS-TIMELINE` | LOW | Load a large call trace while little memory is free and check that the UI collects memory more often and does not fail. | DumperTest 5.8 | todo |
 | `[LIVE-3646]` | LOW | Exercise stack-frame naming on a UE 4.15 game (the mailbox invoke passed). | Extinction | todo |
 | `Snapshot capture too slow on huge games` | LOW | Time a snapshot capture on the original 433,000-object case after the parallel capture, larger chunk and noise-skip changes. | FINAL FANTASY VII REBIRTH | todo |
 | `[PEHOOK-2026-08-17]` | LOW | The table of ProcessEvent slots has no live witness for UE 5.2 and for its 4.12-4.14, 4.16, 4.21-4.22 and 4.26 rows; note the slot when such a game runs. | games on UE 5.2, 4.12-4.14, 4.16, 4.21, 4.22, 4.26 | register |

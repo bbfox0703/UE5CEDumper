@@ -1275,8 +1275,8 @@ source and editor are installed for when they are needed.
     508): a 10 s Live Funcs trace (2,568 records, 1,284 calls, 9 functions) opened in Call Trace logged *"CallTrace:
     memory -- at the load's start heap 133 MB, working set 436 MB; working set at its peak (sampled per page) 436 MB,
     1 collections while it read (96 ms in all, as often as every 16 page(s) by the free memory); after it heap
-    130->129 MB, working set 431->314 MB (after the compacting collection)"*. ⬜ Live, still open: a load with little
-    memory free. `[TRACE-UI-READ-SPEED]`: about 19 MB/s against the rig's 31–36.
+    130->129 MB, working set 431->314 MB (after the compacting collection)"*. ✅ A load with little memory free: live
+    2026-12-31, `[AUDIT34-LIVE-2026-12-31]`. `[TRACE-UI-READ-SPEED]`: about 19 MB/s against the rig's 31–36.
 
   Folded into step 2 (maintainer, 2026-10-07): the Call Trace list's columns and detail pane resizable, the
   detail pane's addresses labelled as object addresses with the function's native entry as a CE address, and
@@ -4169,6 +4169,9 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   cancel only in its walk of the code (0.4 s), not in the probe after it (1.5 s on DumperTest 5.4, longer where nothing is found).
   Live, same staged DLL: `UE5_Shutdown` during the probe, twice, logs "FindGObjectsStaticStruct: aborted" at once, returns in
   0.07-0.13 s, and init says it was cancelled. That was also the last of the three abort lines never seen (`[P1-GENAU-ABORT]`).
+- ✅ `[CLOSED-WINDOW-LOSS-2026-12-31]` **LOW, FIXED 2026-12-31** (build 3851; found by the live rig of `[AUDIT34-LIVE-2026-12-31]`): the
+  window closes first and the pipe client after it, so the lost connection reached a view model that had given its resources
+  back and threw on the UI thread. Not seen by a user; the app is on its way out by then. `RedialAfterLossTests`.
 - ✅ **Live pass, third part `[LIVEPASS-C-2026-12-30]`** (build 3849, Shipping builds, through the pipe unless a line says otherwise):
   - `[FLY-NOCLIP-SWITCH-2026-12-30]`, `[FLY-MODE-NONE-2026-12-30]`, `[SEETHRU-FREED-ACTOR-2026-12-30]` (`fly_switch_live.py`, DumperTest, UE 5.4, all
     checks passed): with two characters, the one switched away from collides again while Fly goes on, both ways round; an OFF
@@ -5697,7 +5700,7 @@ baseline **is** #3's endpoint `af2ce50`, and #5's predicate is *authored before 
    audit #3 is the wrong spend given 23/23 and 0 reopens above.
 2. **⬜ Sweep the 4,648-line hard core** (80 files, list derivable with the `git blame` recipe
    above), `Grausam.cpp` first — the lowest-coverage code in the repo.
-3. **⬜ Give the 10 UI-side fixes register rows**, `H1` first with a real acceptance test.
+3. **✅ Give the 10 UI-side fixes register rows**, `H1` first with a real acceptance test: written and run live 2026-12-31, `[AUDIT34-LIVE-2026-12-31]`.
 
 ### ✅ Two stale register rows found on the way (both corrected; the long-tail bullet on 2026-12-29)
 
@@ -6546,10 +6549,10 @@ finding"* rather than invent one. Those nine are UI-local fixes whose effect nev
 the pipe: **that absence is the same family as phase 2's dead reply keys**, and the two should be
 adjudicated together rather than separately.
 
-#### ⬜ Carried into the fix pass (NOT done here)
+#### ✅ Carried into the fix pass: 1 to 5 done, 6 settled in phase 4 (below)
 
 1. `[B30-REOPEN]` 🔴 · 2. `[R3-SEETHRU]` 🟠 · 3. `[B33-SPELLING]` 🟡 (with 1) · 4. `[B21-DOCROW]` 🟡
-5. 25 register rows to write · 6. the three latent enumerations, if a gate is cheap (phase 4)
+5. ✅ 25 register rows, written and run live 2026-12-31 `[AUDIT34-LIVE-2026-12-31]` · 6. the three latent enumerations, if a gate is cheap (phase 4)
 
 ### ✅ PHASE 2 DONE 2026-09-10 — the wire's two comparable axes are CLEAN; the defects are in fields that were never created
 
@@ -8118,7 +8121,7 @@ Write-up: [dev-log.md](dev-log.md) 2026-07-23. All five phases are on `dev`, 277
 
 - **✅ VERIFIED — CSV export/import (2026-07-23).** Round trip exercised. NOT separately confirmed:
   the two deliberate hostile cases (a group named `1-2` that Excel mangles into a date; a label
-  starting `=` surviving the formula armouring). Retry those only if a real library corrupts.
+  starting `=` surviving the formula armouring). ✅ Both run through Excel 2026-12-31, `[AUDIT34-LIVE-2026-12-31]`.
 
 - **BUG / LIMIT — the no-DLL (standalone) flavour does not teleport on the tested title** —
   Effort: **M** · Risk: med. Confirmed by the user 2026-07-23. The spec already carries the caveat
