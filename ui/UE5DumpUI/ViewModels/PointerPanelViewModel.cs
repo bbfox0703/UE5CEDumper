@@ -816,6 +816,10 @@ public partial class PointerPanelViewModel : ViewModelBase
         ScanResultText = "";
         CacheStatusText = "";
         SymbolStatusText = "";
+        SelfTestPassed = SelfTestFailed = SelfTestHasResult = false;
+        SelfTestResultText = "";
+        DiagSummary = DiagProcess = DiagGameThread = DiagStatus = "";
+        DiagCommands.Clear();
         OnPropertyChanged(nameof(CanExtraScan));
     }
 
