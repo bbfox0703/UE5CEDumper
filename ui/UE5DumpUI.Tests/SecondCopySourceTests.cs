@@ -185,7 +185,7 @@ public sealed class SecondCopySourceTests
         string loop = FunctionBody(CodeOnly(DllSrc("Schlacht.cpp")), "void PendingRestoreLoop() {");
         // Each flag store INSIDE the section that decides the exit -- moved after its closing brace, or left to the store
         // at the loop's end, it races an adoption. One regex per section, braces included.
-        Assert.Matches(@"std::lock_guard<std::mutex> lk\(s_mutex\);\s*nothingToDo = s_state\.active \|\| " +
+        Assert.Matches(@"std::lock_guard<std::mutex> lk\(s_mutex\);\s*if \(!s_state\.active\) DropGoneLocked\(\);\s*nothingToDo = s_state\.active \|\| " +
                        @"s_state\.hiddenActors\.empty\(\);\s*if \(nothingToDo\) s_pendingRunning\.store\(false\); \}", loop);
         Assert.Matches(@"\{\s*std::lock_guard<std::mutex> lk\(s_mutex\);\s*RecordUnhideLeftoversLocked\(kept\);\s*" +
                        @"done = s_state\.active \|\| s_state\.hiddenActors\.empty\(\);\s*left = s_state\.hiddenActors\.size\(\);\s*" +

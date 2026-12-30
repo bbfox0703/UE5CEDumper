@@ -13,10 +13,14 @@ The walk rules it mirrors (ProxyDeployService.cs `WalkDrive` / `LooksLikeUeGameR
   * reparse points (junctions/symlinks) are not followed;
   * anything at-or-under a resolved Steam library root is excluded, and `steamapps` is
     additionally hard-skipped by name — so the Steam titles on this drive MUST be absent;
-  * `$Recycle.Bin`, `System Volume Information`, `Windows`, `WinSxS`, `$SysReset`, `Recovery`,
-    `node_modules`, `.git`, `WindowsApps` are hard-skipped by name;
-  * PRUNE-ON-MATCH: the first directory that looks like a UE game root is handed to the same
-    per-game detector the Steam scan uses, and the walk does NOT descend past it;
+  * `$Recycle.Bin`, `System Volume Information`, `WinSxS`, `$SysReset`, `node_modules`, `.git`,
+    `WindowsApps` are hard-skipped by name, `Windows` and `Recovery` at the drive root only;
+  * PRUNE-ON-MATCH: the first directory that looks like a PACKAGED game (an Engine folder beside the
+    project, or a flattened shipping exe) is handed to the same per-game detector the Steam scan uses,
+    and the walk does NOT descend past it. A drive's root is never one;
+  * a project folder that lies on its own is a game of its own, and its siblings are still walked;
+  * a packaging folder name (Windows, WindowsNoEditor, Package, ...) is not a game's name: the nearest
+    other one above it is;
   * dedupe by Binaries\Win64 across the whole run.
 
 ⚠ The four "looks like a game root" tiers are checked in order and any one of them is enough:
@@ -37,8 +41,11 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 VERBOSE = "--verbose" in sys.argv
 MAX_WALK_DEPTH = 6
 
-HARD_SKIP = {"$recycle.bin", "system volume information", "windows", "winsxs",
-             "$sysreset", "recovery", "node_modules", ".git", "windowsapps", "steamapps"}
+ROOT_SKIP = {"windows", "recovery"}
+PACKAGING = {"windows", "windowsnoeditor", "windowsclient", "wingdk", "win64", "package", "shipping", "development",
+             "debuggame"}
+HARD_SKIP = {"$recycle.bin", "system volume information", "winsxs",
+             "$sysreset", "node_modules", ".git", "windowsapps", "steamapps"}
 
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
@@ -101,6 +108,21 @@ def looks_like_ue_game_root(d):
     return has_any_file(d, "*-win64-shipping.exe")
 
 
+def is_shipped_project(d):
+    if os.path.basename(d).lower() == "engine":
+        return False
+    return (has_any_file(os.path.join(d, "Content", "Paks"), "*.pak", "*.utoc", "*.ucas")
+            or has_any_file(os.path.join(d, "Binaries", "Win64"), "*-win64-shipping.exe"))
+
+
+def game_name_of(d):
+    while d and os.path.basename(d):
+        if os.path.basename(d).lower() not in PACKAGING:
+            return os.path.basename(d)
+        d = os.path.dirname(d)
+    return ""
+
+
 def is_reparse(d):
     try:
         return bool(os.stat(d, follow_symlinks=False).st_file_attributes
@@ -117,13 +139,22 @@ def walk(d, depth, games, seen, steam_roots, rejects):
     if excluded_by_steam(d, steam_roots):
         rejects.append((d, "under a Steam library root"))
         return
-    if looks_like_ue_game_root(d):
-        scan_game_folder(d, games, seen, rejects)
+    if depth and looks_like_ue_game_root(d) and (
+            os.path.isdir(os.path.join(d, "Engine")) or has_any_file(d, "*-win64-shipping.exe")):
+        scan_game_folder(d, games, seen, rejects, game_name_of(d))
         return                                   # prune-on-match
-    for child in subdirs(d):
-        if os.path.basename(child).lower() in HARD_SKIP:
-            continue
-        walk(child, depth + 1, games, seen, steam_roots, rejects)
+    children = [c for c in subdirs(d)
+                if os.path.basename(c).lower() not in (HARD_SKIP if depth else HARD_SKIP | ROOT_SKIP)]
+    projects = set()
+    if any(is_shipped_project(c) for c in children):
+        projects = {c for c in children if os.path.basename(c).lower() != "engine"
+                    and (is_shipped_project(c) or os.path.isdir(os.path.join(c, "Binaries", "Win64")))}
+    package = depth and len(projects) == 1 and has_any_file(d, "*.exe")
+    for child in children:
+        if child not in projects:
+            walk(child, depth + 1, games, seen, steam_roots, rejects)
+        elif not is_reparse(child) and not excluded_by_steam(child, steam_roots):
+            scan_game_folder(child, games, seen, rejects, game_name_of(d if package else child))
 
 
 def main():

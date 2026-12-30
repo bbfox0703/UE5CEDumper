@@ -137,7 +137,7 @@ public sealed class ProxyDeployService : IProxyDeployService
                     foreach (string gameDir in Directory.EnumerateDirectories(commonDir))
                     {
                         ct.ThrowIfCancellationRequested();
-                        ScanGameFolder(gameDir, games, seenBinDirs);
+                        ScanGameFolder(gameDir, Path.GetFileName(gameDir), games, seenBinDirs);
                     }
                 }
                 catch (OperationCanceledException) { throw; }
@@ -152,10 +152,9 @@ public sealed class ProxyDeployService : IProxyDeployService
         }, ct);
     }
 
-    private void ScanGameFolder(string gameDir, List<DetectedGame> games, HashSet<string> seenBinDirs)
+    /// <param name="gameName">What the rows are called. Empty: each is named after its own exe.</param>
+    private void ScanGameFolder(string gameDir, string gameName, List<DetectedGame> games, HashSet<string> seenBinDirs)
     {
-        string gameName = Path.GetFileName(gameDir);
-
         // Two-tier search to handle three different UE shipping layouts:
         //   1. Monolithic (DQ7R, Hogwarts, Stray, etc.)
         //         <Game>\<Sub>\Binaries\Win64\<Game>-Win64-Shipping.exe   ← real
@@ -203,7 +202,7 @@ public sealed class ProxyDeployService : IProxyDeployService
         foreach (var group in primary.GroupBy(r => r.Depth).OrderBy(g => g.Key))
         {
             foreach (var (root, _) in group)
-                ScanBinariesDir(gameName, gameDir, root, games, seenBinDirs);
+                ScanBinariesDir(gameName, root, games, seenBinDirs);
             if (games.Count != gamesBefore)
                 break;
         }
@@ -215,7 +214,7 @@ public sealed class ProxyDeployService : IProxyDeployService
             foreach (var group in engineRoots.GroupBy(r => r.Depth).OrderBy(g => g.Key))
             {
                 foreach (var (root, _) in group)
-                    ScanBinariesDir(gameName, gameDir, root, games, seenBinDirs);
+                    ScanBinariesDir(gameName, root, games, seenBinDirs);
                 if (games.Count != gamesBefore)
                     break;
             }
@@ -279,8 +278,10 @@ public sealed class ProxyDeployService : IProxyDeployService
                   .Any(part => string.Equals(part, "Engine", StringComparison.OrdinalIgnoreCase));
     }
 
+    private const string ShippingExeMark = "-Win64-Shipping";
+
     private void ScanBinariesDir(
-        string gameName, string gameDir, string root,
+        string gameName, string root,
         List<DetectedGame> games, HashSet<string> seenBinDirs)
     {
         string binDir = Path.Combine(root, "Binaries", "Win64");
@@ -293,58 +294,29 @@ public sealed class ProxyDeployService : IProxyDeployService
 
         try
         {
-            // Find executables in Binaries/Win64. Stub .exes (CrashReportClient,
-            // launcher helpers) are filtered up front so they never win against
-            // a real game exe even when sorted earlier alphabetically.
-            bool foundUe = false;
-            foreach (string exePath in Directory.EnumerateFiles(binDir, "*.exe"))
+            // One exe per BinariesDir is enough: the shipping one if there is one, wherever it sorts, else any that is no
+            // known helper. A row's Load, Suggested and Confirmed data are all read by this exe.
+            string? exePath = null;
+            foreach (string candidate in Directory.EnumerateFiles(binDir, "*.exe"))
             {
-                string exeName = Path.GetFileName(exePath);
-                if (IsKnownStubExe(exeName))
-                    continue;
-
-                // Standard UE: xxx-Win64-Shipping.exe
-                bool isStandardUe = exeName.Contains("-Win64-Shipping", StringComparison.OrdinalIgnoreCase);
-
-                // Check for Engine folder nearby (UE indicator)
-                bool hasEngineFolder = Directory.Exists(Path.Combine(root, "Engine"))
-                                    || Directory.Exists(Path.Combine(gameDir, "Engine"));
-
-                if (isStandardUe || hasEngineFolder)
-                {
-                    games.Add(new DetectedGame
-                    {
-                        Name = gameName,
-                        ExePath = exePath,
-                        BinariesDir = binDir,
-                        UeVersion = TryDetectUeVersion(exePath),
-                    });
-                    foundUe = true;
-                    break; // One exe per BinariesDir is enough
-                }
+                string exeName = Path.GetFileName(candidate);
+                if (IsKnownStubExe(exeName)) continue;
+                exePath ??= candidate;
+                if (!exeName.Contains(ShippingExeMark, StringComparison.OrdinalIgnoreCase)) continue;
+                exePath = candidate;
+                break;
             }
+            if (exePath == null) return;
 
-            // Fallback: any non-stub exe in Binaries/Win64 is likely a UE
-            // game even without standard naming. Same stub filter applies
-            // so we never surface CrashReportClient as a "game".
-            if (!foundUe)
+            games.Add(new DetectedGame
             {
-                foreach (string exePath in Directory.EnumerateFiles(binDir, "*.exe"))
-                {
-                    string exeName = Path.GetFileName(exePath);
-                    if (IsKnownStubExe(exeName))
-                        continue;
-
-                    games.Add(new DetectedGame
-                    {
-                        Name = gameName,
-                        ExePath = exePath,
-                        BinariesDir = binDir,
-                        UeVersion = TryDetectUeVersion(exePath),
-                    });
-                    break;
-                }
-            }
+                Name = gameName.Length > 0
+                    ? gameName
+                    : Path.GetFileNameWithoutExtension(exePath).Replace(ShippingExeMark, "", StringComparison.OrdinalIgnoreCase),
+                ExePath = exePath,
+                BinariesDir = binDir,
+                UeVersion = TryDetectUeVersion(exePath),
+            });
         }
         catch (Exception ex)
         {
@@ -353,22 +325,13 @@ public sealed class ProxyDeployService : IProxyDeployService
     }
 
     /// <summary>
-    /// Known non-game UE helper executables that ship inside Binaries/Win64
-    /// folders. These would otherwise be picked up as the "game .exe" on
-    /// modular UE builds where Engine/Binaries/Win64 holds both the real
-    /// game launcher and CrashReportClient side-by-side (e.g. Satisfactory).
-    /// Case-insensitive match.
+    /// Known non-game executables that ship inside Binaries/Win64 folders. On a modular
+    /// build Engine/Binaries/Win64 holds the real game launcher and these side by side.
+    /// The Inject picker leaves out the same ones.
     /// </summary>
     internal static bool IsKnownStubExe(string exeName)
     {
-        // CrashReportClient ships next to the real game exe on modular builds.
-        // UnrealEditor / UE4Editor / UnrealFrontend only matter for the generic
-        // drive walk (a Steam library never contains an editor install) — filter
-        // them so an engine/editor tree is never surfaced as a "game".
-        return string.Equals(exeName, "CrashReportClient.exe", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(exeName, "UnrealEditor.exe", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(exeName, "UE4Editor.exe", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(exeName, "UnrealFrontend.exe", StringComparison.OrdinalIgnoreCase);
+        return UeProcessDetector.IsHelperExe(exeName);
     }
 
     /// <summary>
@@ -435,11 +398,21 @@ public sealed class ProxyDeployService : IProxyDeployService
     /// <summary>Directory names hard-skipped during the generic drive walk —
     /// system/junk trees plus "steamapps" (Steam is scanned by the dedicated
     /// path; the resolved Steam roots are also excluded explicitly). Matched by
-    /// directory name, case-insensitive.</summary>
+    /// directory name, case-insensitive, at any depth.</summary>
     private static readonly HashSet<string> HardSkipDirs = new(StringComparer.OrdinalIgnoreCase)
     {
-        "$Recycle.Bin", "System Volume Information", "Windows", "WinSxS",
-        "$SysReset", "Recovery", "node_modules", ".git", "WindowsApps", "steamapps",
+        "$Recycle.Bin", "System Volume Information", "WinSxS",
+        "$SysReset", "node_modules", ".git", "WindowsApps", "steamapps",
+    };
+
+    /// <summary>Skipped only at a drive's root, where they are the system's. Deeper they are ordinary names: UE5
+    /// packages a Windows build into a folder called "Windows".</summary>
+    private static readonly HashSet<string> RootSkipDirs = new(StringComparer.OrdinalIgnoreCase) { "Windows", "Recovery" };
+
+    /// <summary>Folder names that say how a build was packaged, not what the game is called.</summary>
+    private static readonly HashSet<string> PackagingDirs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Windows", "WindowsNoEditor", "WindowsClient", "WinGDK", "Win64", "Package", "Shipping", "Development", "DebugGame",
     };
 
     // UE game roots are shallow (<Drive>\...\<Game>\<Project>\Binaries\Win64); 6
@@ -554,10 +527,11 @@ public sealed class ProxyDeployService : IProxyDeployService
     }
 
     /// <summary>
-    /// Bounded, prune-on-match recursive walk. When a directory looks like a UE
-    /// game root it is handed to the EXISTING ScanGameFolder (all layout logic
+    /// Bounded, prune-on-match recursive walk. When a directory looks like a packaged
+    /// UE game it is handed to the EXISTING ScanGameFolder (all layout logic
     /// stays there) and NOT descended into (its Content\Paks is the multi-GB
-    /// payload). Inaccessible folders are skipped and the walk continues
+    /// payload). A project folder without an Engine folder beside it is a game of its
+    /// own: only that folder is handed over, and its siblings are still walked. Inaccessible folders are skipped and the walk continues
     /// (requirement 3). Writes only to the caller's local list/set — safe to run
     /// on a worker thread.
     /// </summary>
@@ -573,37 +547,14 @@ public sealed class ProxyDeployService : IProxyDeployService
         if (depth > MaxWalkDepth)
             return;
 
-        // Skip reparse points (junctions/symlinks) to avoid cycles + drive re-entry.
-        try
-        {
-            if ((new DirectoryInfo(dir).Attributes & FileAttributes.ReparsePoint) != 0)
-                return;
-        }
-        catch
-        {
-            return;
-        }
-
-        if (IsExcludedBySteam(dir, steamRoots))
+        if (IsPruned(dir, steamRoots, excludedNames))
             return;
 
-        // [PROXYDEPLOY-SCANDRIVES-CORPUS] Prune by folder NAME, before the game-shape test: a corpus
-        // of unpacked game copies IS game-shaped, so a detector cannot tell it apart -- only its name
-        // can. Checked on this directory alone; every child is unreachable once we return.
-        if (excludedNames.Count > 0 && excludedNames.Contains(Path.GetFileName(dir.TrimEnd(
-                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))))
+        // Prune-on-match: reuse the Steam-path per-game-dir detector, then stop. A drive's root is never a game.
+        if (depth > 0 && LooksLikeUeGameRoot(dir)
+            && (Directory.Exists(Path.Combine(dir, "Engine")) || HasAnyFile(dir, "*-Win64-Shipping.exe")))
         {
-            _log.Info("ProxyDeploy", $"Scan: pruned excluded folder '{dir}'");
-            return;
-        }
-
-        // Prune-on-match: reuse the Steam-path per-game-dir detector, then stop.
-        if (LooksLikeUeGameRoot(dir))
-        {
-            int before = games.Count;
-            ScanGameFolder(dir, games, seenBinDirs);
-            if (games.Count > before)
-                progress?.Report(new DriveScanProgress(games.Count, driveLabel, Path.GetFileName(dir)));
+            Scan(dir, GameNameOf(dir));
             return;
         }
 
@@ -623,13 +574,75 @@ public sealed class ProxyDeployService : IProxyDeployService
             return; // access denied / gone — skip subtree (requirement 3)
         }
 
+        children.RemoveAll(c => IsHardSkipDir(Path.GetFileName(c), depth));
+
+        // [SCANDRIVES-FLAT-PROJECT-2026-12-30] Project folders that lie here on their own. Beside one that has shipped,
+        // a folder with any Binaries\Win64 is one too: a folder of the user's own projects.
+        var projects = new HashSet<string>(StringComparer.Ordinal);
+        if (children.Any(IsShippedProject))
+            foreach (string c in children)
+                if (!IsEngineDir(c) && (IsShippedProject(c) || Directory.Exists(Path.Combine(c, "Binaries", "Win64"))))
+                    projects.Add(c);
+        // One project beside an exe is a package whose Engine folder was left out: the folder is the game's.
+        bool isPackage = depth > 0 && projects.Count == 1 && HasAnyFile(dir, "*.exe");
+
         foreach (string child in children)
         {
             ct.ThrowIfCancellationRequested();
-            if (HardSkipDirs.Contains(Path.GetFileName(child)))
-                continue;
-            WalkDrive(child, depth + 1, games, seenBinDirs, steamRoots, excludedNames, progress, driveLabel, ct);
+            if (!projects.Contains(child))
+                WalkDrive(child, depth + 1, games, seenBinDirs, steamRoots, excludedNames, progress, driveLabel, ct);
+            else if (!IsPruned(child, steamRoots, excludedNames))
+                Scan(child, GameNameOf(isPackage ? dir : child));
         }
+
+        void Scan(string gameDir, string name)
+        {
+            int before = games.Count;
+            ScanGameFolder(gameDir, name, games, seenBinDirs);
+            if (games.Count > before)
+                progress?.Report(new DriveScanProgress(games.Count, driveLabel, games[^1].Name));
+        }
+    }
+
+    /// <summary>Whether the walk stays out of <paramref name="dir"/>, whatever it holds.</summary>
+    private bool IsPruned(string dir, IReadOnlyList<string> steamRoots, IReadOnlySet<string> excludedNames)
+    {
+        // Reparse points (junctions/symlinks): cycles + drive re-entry.
+        try
+        {
+            if ((new DirectoryInfo(dir).Attributes & FileAttributes.ReparsePoint) != 0)
+                return true;
+        }
+        catch
+        {
+            return true;
+        }
+
+        if (IsExcludedBySteam(dir, steamRoots))
+            return true;
+
+        // [PROXYDEPLOY-SCANDRIVES-CORPUS] Prune by folder NAME, before the game-shape test: a corpus
+        // of unpacked game copies IS game-shaped, so a detector cannot tell it apart -- only its name
+        // can.
+        if (excludedNames.Count > 0 && excludedNames.Contains(Path.GetFileName(dir.TrimEnd(
+                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))))
+        {
+            _log.Info("ProxyDeploy", $"Scan: pruned excluded folder '{dir}'");
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The game's name for a folder the drive walk found: the folder's own, or the nearest one above it that is
+    /// not a packaging name. Empty when there is none.</summary>
+    internal static string GameNameOf(string? dir)
+    {
+        for (; !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+        {
+            string name = Path.GetFileName(dir);
+            if (!PackagingDirs.Contains(name)) return name;
+        }
+        return string.Empty;
     }
 
     // ---- Pure helpers (unit-testable, no shared state / IO side effects) ----
@@ -667,8 +680,24 @@ public sealed class ProxyDeployService : IProxyDeployService
         return false;
     }
 
-    /// <summary>Whether a directory name is hard-skipped by the generic walk.</summary>
-    internal static bool IsHardSkipDir(string dirName) => HardSkipDirs.Contains(dirName);
+    /// <summary>Whether the generic walk stays out of a directory of this name, found in one that is
+    /// <paramref name="parentDepth"/> levels below the drive's root.</summary>
+    internal static bool IsHardSkipDir(string dirName, int parentDepth)
+        => HardSkipDirs.Contains(dirName) || (parentDepth == 0 && RootSkipDirs.Contains(dirName));
+
+    private static bool IsEngineDir(string dir) =>
+        string.Equals(Path.GetFileName(dir), "Engine", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A project folder with cooked content (Content\Paks holding *.pak/*.utoc/*.ucas) or a shipping exe in its
+    /// Binaries\Win64. Stat-only: never enumerates the (huge) Content tree.</summary>
+    private static bool IsShippedProject(string dir)
+    {
+        if (IsEngineDir(dir)) return false;
+        string paks = Path.Combine(dir, "Content", "Paks");
+        if (Directory.Exists(paks) && HasAnyFile(paks, "*.pak", "*.utoc", "*.ucas")) return true;
+        string bin = Path.Combine(dir, "Binaries", "Win64");
+        return Directory.Exists(bin) && HasAnyFile(bin, "*-Win64-Shipping.exe");
+    }
 
     /// <summary>Requirement 4: cheap, stat-only structural test for a UE shipping
     /// game root. Tiers, most→least reliable: (1) a sibling Engine\Binaries\Win64
@@ -685,28 +714,15 @@ public sealed class ProxyDeployService : IProxyDeployService
             {
                 foreach (string sub in Directory.EnumerateDirectories(dir))
                 {
-                    if (string.Equals(Path.GetFileName(sub), "Engine", StringComparison.OrdinalIgnoreCase))
+                    if (IsEngineDir(sub))
                         continue;
                     if (Directory.Exists(Path.Combine(sub, "Binaries", "Win64")))
                         return true;
                 }
             }
-            // Tier 2 — <Project>\Content\Paks\*.pak|*.utoc|*.ucas
-            foreach (string sub in Directory.EnumerateDirectories(dir))
-            {
-                if (string.Equals(Path.GetFileName(sub), "Engine", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                string paks = Path.Combine(sub, "Content", "Paks");
-                if (Directory.Exists(paks) && HasAnyFile(paks, "*.pak", "*.utoc", "*.ucas"))
-                    return true;
-            }
-            // Tier 3 — <Project>\Binaries\Win64\*-Win64-Shipping.exe
-            foreach (string sub in Directory.EnumerateDirectories(dir))
-            {
-                string bin = Path.Combine(sub, "Binaries", "Win64");
-                if (Directory.Exists(bin) && HasAnyFile(bin, "*-Win64-Shipping.exe"))
-                    return true;
-            }
+            // Tiers 2 and 3 — a shipped project one level down.
+            if (Directory.EnumerateDirectories(dir).Any(IsShippedProject))
+                return true;
             // Tier 4 — flattened top-level shipping exe (some repacks).
             if (HasAnyFile(dir, "*-Win64-Shipping.exe"))
                 return true;
@@ -2087,6 +2103,11 @@ public sealed class ProxyDeployService : IProxyDeployService
     {
         var targets = games.ToList();
         var shared = SharedExeNames(targets);
+        // The remembered pick is keyed by the game's name, and a drive scan can find two games of one name.
+        var sharedNames = targets.GroupBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(grp => grp.Select(g => g.BinariesDir).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+            .Select(grp => grp.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var suggestions = await Task.Run(() =>
         {
@@ -2108,7 +2129,7 @@ public sealed class ProxyDeployService : IProxyDeployService
                 ProxyType? confirmed =
                     !ambiguous && confirmedByExe.TryGetValue(exeName, out var c) ? c : null;
                 ProxyType? remembered =
-                    rememberedByGame.TryGetValue(game.Name, out var p) ? p : null;
+                    !sharedNames.Contains(game.Name) && rememberedByGame.TryGetValue(game.Name, out var p) ? p : null;
                 bool injected = !ambiguous && injectedExes.Contains(exeName);
 
                 var imports = ReadProxyImports(game.ExePath);

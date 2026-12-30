@@ -1319,15 +1319,16 @@ public class ProxyDeployTests
     // ---- IsHardSkipDir ----
 
     [Theory]
-    [InlineData("Windows", true)]
-    [InlineData("$Recycle.Bin", true)]
-    [InlineData("steamapps", true)]
-    [InlineData("STEAMAPPS", true)]      // case-insensitive
-    [InlineData("node_modules", true)]
-    [InlineData("MyCoolGame", false)]
-    public void IsHardSkipDir_MatchesSystemAndSteamNames(string name, bool expected)
+    [InlineData("Windows", 0, true)]
+    [InlineData("Windows", 2, false)]       // UE5's own package folder
+    [InlineData("$Recycle.Bin", 0, true)]
+    [InlineData("steamapps", 0, true)]
+    [InlineData("STEAMAPPS", 3, true)]      // case-insensitive
+    [InlineData("node_modules", 4, true)]
+    [InlineData("MyCoolGame", 0, false)]
+    public void IsHardSkipDir_MatchesSystemAndSteamNames(string name, int parentDepth, bool expected)
     {
-        Assert.Equal(expected, ProxyDeployService.IsHardSkipDir(name));
+        Assert.Equal(expected, ProxyDeployService.IsHardSkipDir(name, parentDepth));
     }
 
     // ---- IsExcludedBySteam ----
@@ -1737,11 +1738,17 @@ public class ProxyDeployTests
     {
         var rows = await ScanTree([
             .. Packaged("Games/Alpha/Windows", "A"), .. Packaged("Games/Beta/WindowsNoEditor", "B"),
-            .. Packaged("Games/Gamma/Package", "C"), .. Packaged("Games/Delta/Shipping/Windows", "D"),
-            .. Packaged("WindowsNoEditor", "Epsilon")]);
+            .. Packaged("Games/Gamma/Package", "C"), .. Packaged("Games/Delta/Shipping/Windows", "D")]);
         Assert.Equal(["Alpha = A-Win64-Shipping.exe", "Beta = B-Win64-Shipping.exe", "Delta = D-Win64-Shipping.exe",
-                      "Epsilon = Epsilon-Win64-Shipping.exe", "Gamma = C-Win64-Shipping.exe"], rows);
+                      "Gamma = C-Win64-Shipping.exe"], rows);
     }
+
+    [Theory]
+    [InlineData(@"D:\Games\Alpha", "Alpha")]
+    [InlineData(@"D:\Games\Alpha\Shipping\Windows", "Alpha")]
+    [InlineData(@"D:\WindowsNoEditor", "")]      // straight on the drive: the rows are named after their exe
+    [InlineData(@"D:\", "")]
+    public void GameNameOf_SkipsPackagingFolders(string dir, string expected) => Assert.Equal(expected, ProxyDeployService.GameNameOf(dir));
 
     [Fact]
     public async Task DriveScan_TheSystemFolders_AtTheRoot_AreStillSkipped()

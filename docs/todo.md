@@ -4177,6 +4177,11 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   - `[FLY-NOCLIP-SWITCH-2026-12-30]`, `[FLY-MODE-NONE-2026-12-30]`: Noclip across a character switch left the first pawn without collision for
     good, and Fly turned on in a cutscene gave back "no movement" when it was turned off.
   - `[SEETHRU-FREED-ACTOR-2026-12-30]`: after a level travel See-through un-hid by address, on freed actors or on ones the new level hides.
+  - `[SCANDRIVES-FLAT-PROJECT-2026-12-30]`: a drive scan never found a UE5 game left in its package folder `Windows`, and one project folder lying
+    on its own hid every other game beside or below it. A game in `WindowsNoEditor` or `Package` is now called by the folder above.
+  - `[PROXY-SCAN-HELPER-EXE-2026-12-30]`: on a modular build a helper that sorts first (`EpicWebHelper.exe`) was taken for the game, so Load,
+    Suggested and Confirmed described the wrong program. `[PROXY-LASTUSED-SHARED-NAME-2026-12-30]`: two listed games of one name no longer share
+    a "last used" proxy.
 - ✅ **A .usmap could not be read when a class had an optional list `[USMAP-NESTED-CONTAINER-2026-12-30]`** (2026-12-30, found
   by the live pass on DumperTest59, red then green, C++ and C#). `TOptional<TArray<X>>`, and an optional map, set or
   optional, was written as "optional, list" with nothing said of what the list holds, so a reader took the next record's
