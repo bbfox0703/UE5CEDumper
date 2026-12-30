@@ -2441,12 +2441,13 @@ static void FxPlantPawn(uintptr_t pawn, uintptr_t cls, uintptr_t root, uintptr_t
     FxSetPtr(pawn, FxOff::kCharacterMovement, cmc);
     FxSetPtr(pawn, FxOff::kMesh, mesh);
 }
-static void FxPlantRoot(uintptr_t root, uintptr_t cls, const double pos[3], int32_t width) {
+// `rotation` false: a root whose readable memory ends with its RelativeLocation.
+static void FxPlantRoot(uintptr_t root, uintptr_t cls, const double pos[3], int32_t width, bool rotation = true) {
     FxClearBody(root);
     FxSetClass(root, cls);
     FxSetPtr(root, FxOff::kAttachParent, 0);
     FxSetVecAt(root + FxOff::kRelativeLocation, width, pos);
-    FxSetVecAt(root + FxOff::kRelativeRotation, width, kBodyRot);
+    if (rotation) FxSetVecAt(root + FxOff::kRelativeRotation, width, kBodyRot);
 }
 // The cached POV a raw read takes: Location, Rotation, and a float FOV whose next 4 bytes stay zero.
 static void FxPlantRawPov(uintptr_t cam, int32_t width) {
@@ -9236,17 +9237,21 @@ static void Move() {
               G3Got(o) + " pos " + FxArrStr(FxPos()));
     }
 
-    // MOVE.15: K2_TeleportTo carries the recall's rotation as its DestRotation, roll included.
+    // MOVE.15: a rolled view rolls the view (SetControlRotation), not the body K2_TeleportTo turns.
     FxReset();
     FxActorFns(tpOnly);
     FxClearRecorders();
     {
         const G3Out o = RecallRolled();
         const FxCall tp = FxNth(K::TeleportTo);
-        check("MOVE.15 roll: a recall of a rolled pose sends K2_TeleportTo's DestRotation (5.5, -30.5, 12.5) -- the "
-              "roll kept",
-              o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kRolledPyr),
+        const FxCall view = FxNth(K::SetCtrlRot);
+        check("MOVE.15 roll: a recall of a rolled pose sends K2_TeleportTo's DestRotation with the body's own pitch "
+              "and roll (1.5, -30.5, -2.5)",
+              o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kBodyFacingDest),
               FxCallStr(tp) + " rot " + FxArrStr(FxVec(tp, kTp5.rot, kVecD)));
+        check("MOVE.15 roll: ... and SetControlRotation the whole saved view (5.5, -30.5, 12.5)",
+              view.seq != 0 && FxEq3(FxVec(view, g3::kNewRotationAt, kVecD), kRolledPyr),
+              FxCallStr(view) + " rot " + FxArrStr(FxVec(view, g3::kNewRotationAt, kVecD)));
     }
 }
 
@@ -10569,7 +10574,7 @@ static void PoseEdgeFloat() {
     const uintptr_t edge = RootEdgeF();
     FxReset();
     FxUE4World();
-    FxPlantRoot(edge, g_cCapsuleF, kStart, kVecF);
+    FxPlantRoot(edge, g_cCapsuleF, kStart, kVecF, false);
     FxSetPtr(g_heroF0, FxOff::kRootComponent, edge);
     FxClearRecorders();
     {
