@@ -425,6 +425,46 @@ public class UsmapExportServiceTests
         Assert.Equal(new byte[] { 8, 0 }, ms.ToArray());
     }
 
+    // ---- [USMAP-NESTED-CONTAINER-2026-12-30] a container's own inner is written whole ----
+
+    /// <summary>What the DLL says of one property, exported and read back. Array 8, Set 25, Map 24, Optional 28, Int 2,
+    /// Name 5, Object 4, Byte 0, UInt32 19, UInt16 20.</summary>
+    [Theory]
+    [InlineData("28<8<Item>>", """{"type":"OptionalProperty","inner_type":"ArrayProperty","inner_of":{"type":"ArrayProperty","size":16,"inner_type":"StructProperty","inner_struct_type":"Item"}}""")]
+    [InlineData("28<24<5,Enum(EColor:0)>>", """{"type":"OptionalProperty","inner_type":"MapProperty","inner_of":{"type":"MapProperty","size":80,"key_type":"NameProperty","value_type":"ByteProperty","value_enum":"EColor"}}""")]
+    [InlineData("28<25<4>>", """{"type":"OptionalProperty","inner_type":"SetProperty","inner_of":{"type":"SetProperty","size":80,"elem_type":"ObjectProperty"}}""")]
+    [InlineData("28<28<2>>", """{"type":"OptionalProperty","inner_type":"OptionalProperty","inner_of":{"type":"OptionalProperty","size":8,"inner_type":"IntProperty"}}""")]
+    [InlineData("8<28<8<2>>>", """{"type":"ArrayProperty","inner_type":"OptionalProperty","inner_of":{"type":"OptionalProperty","size":16,"inner_type":"ArrayProperty","inner_of":{"type":"ArrayProperty","size":16,"inner_type":"IntProperty"}}}""")]
+    [InlineData("24<5,28<2>>", """{"type":"MapProperty","key_type":"NameProperty","value_type":"OptionalProperty","value_of":{"type":"OptionalProperty","size":8,"inner_type":"IntProperty"}}""")]
+    // An enum wider than a byte: the width a reader takes for each element.
+    [InlineData("8<Enum(EFlags:19)>", """{"type":"ArrayProperty","inner_type":"EnumProperty","inner_enum":"EFlags","inner_of":{"type":"EnumProperty","size":4,"enum_name":"EFlags","enum_underlying":"UInt32Property"}}""")]
+    [InlineData("25<Enum(EFlags:20)>", """{"type":"SetProperty","elem_type":"EnumProperty","elem_enum":"EFlags","elem_of":{"type":"EnumProperty","size":2,"enum_name":"EFlags"}}""")]
+    [InlineData("24<Enum(EFlags:19),2>", """{"type":"MapProperty","key_type":"EnumProperty","key_enum":"EFlags","value_type":"IntProperty","key_of":{"type":"EnumProperty","size":4,"enum_name":"EFlags","enum_underlying":"UInt32Property"}}""")]
+    // A DLL that says only what is inside: one more type follows, or nothing after it can be read.
+    [InlineData("28<8<0>>", """{"type":"OptionalProperty","inner_type":"ArrayProperty"}""")]
+    [InlineData("28<24<0,0>>", """{"type":"OptionalProperty","inner_type":"MapProperty"}""")]
+    // The controls: one level, as it always was.
+    [InlineData("8<Item>", """{"type":"ArrayProperty","inner_type":"StructProperty","inner_struct_type":"Item"}""")]
+    [InlineData("8<Enum(EColor:0)>", """{"type":"ArrayProperty","inner_type":"EnumProperty","inner_enum":"EColor"}""")]
+    public async Task AContainersInner_IsWrittenWhole_AndWhatFollowsItCanStillBeRead(string shape, string field)
+    {
+        var pipe = new MockPipeClient();
+        var first = System.Text.Json.Nodes.JsonNode.Parse(field)!.AsObject();
+        first["name"] = "First";
+        pipe.SetHandler(_ => new System.Text.Json.Nodes.JsonObject
+        {
+            ["ok"] = true,
+            ["class"] = new System.Text.Json.Nodes.JsonObject { ["name"] = "C", ["fields"] = new System.Text.Json.Nodes.JsonArray(first,
+                new System.Text.Json.Nodes.JsonObject { ["name"] = "Next", ["type"] = "FloatProperty", ["offset"] = 0x100, ["size"] = 4 }) },
+        });
+        var cls = await new DumpService(pipe, new MockLoggingService(), UE5DumpUI.Core.IdentityCodePage.Instance)
+            .WalkClassAsync("0x1", TestContext.Current.CancellationToken);
+
+        var props = Assert.Single(UsmapFile.Parse(UsmapExportService.BuildUsmap([], [cls])).Structs).Props;
+
+        Assert.Equal(new[] { ("First", shape), ("Next", "3") }, props.Select(p => (p.Name, p.Shape)));
+    }
+
     // ---- [P1-ENUMNAMES] a .usmap with every enum empty says why ----
 
     [Fact]
@@ -1289,7 +1329,7 @@ internal sealed class UsmapFile
 {
     internal sealed record UsmapEnum(string Name, List<(long Value, string Name)> Members);
     internal sealed record UsmapProp(ushort SchemaIndex, byte ArrayDim, string Name,
-        byte Type = 0, byte Underlying = 0xFF, string? EnumName = null);
+        byte Type = 0, byte Underlying = 0xFF, string? EnumName = null, string Shape = "");
     internal sealed record UsmapStruct(string Name, string? Super, ushort SlotCount, List<UsmapProp> Props);
 
     public byte Version;
@@ -1350,33 +1390,27 @@ internal sealed class UsmapFile
             f.Enums.Add(new UsmapEnum(enumName, members));
         }
 
-        // Mirrors WritePropertyType / WriteInnerPropertyTypeFromField. An enum's underlying type is itself a
-        // property type, read through the inner reader -- skipping it as ONE byte would hide
-        // what was written there. [A4-USMAP-ENUM-UNDERLYING]
-        (byte Type, byte Underlying, string? EnumName) ReadInner()
+        // As every reader of the format does: a container's inner is a whole type of its own, however deep, and so is
+        // an enum's underlying type -- skipping that as ONE byte would hide what was written there.
+        // [A4-USMAP-ENUM-UNDERLYING] [USMAP-NESTED-CONTAINER-2026-12-30]
+        (byte Type, byte Underlying, string? EnumName, string Shape) ReadPropertyType()
         {
             var t = r.ReadByte();
             switch (t)
             {
-                case 9:  r.ReadInt32(); break;                                   // StructProperty -> name index
-                case 26: { var u = ReadInner().Type; return (t, u, NameAt(r.ReadInt32())); }   // Enum -> underlying + name
+                case 26:
+                {
+                    var u = ReadPropertyType();
+                    var e = NameAt(r.ReadInt32());
+                    return (t, u.Type, e, $"Enum({e}:{u.Shape})");
+                }
+                case 9: return (t, 0xFF, null, NameAt(r.ReadInt32()));                  // StructProperty -> its name
+                case 8:                                                                 // Array, Set, Optional
+                case 25:
+                case 28: return (t, 0xFF, null, $"{t}<{ReadPropertyType().Shape}>");
+                case 24: return (t, 0xFF, null, $"24<{ReadPropertyType().Shape},{ReadPropertyType().Shape}>");
             }
-            return (t, 0xFF, null);
-        }
-
-        (byte Type, byte Underlying, string? EnumName) ReadPropertyType()
-        {
-            var t = r.ReadByte();
-            switch (t)
-            {
-                case 26: { var u = ReadInner().Type; return (t, u, NameAt(r.ReadInt32())); }   // EnumProperty
-                case 9:  r.ReadInt32(); break;                    // StructProperty
-                case 8:                                            // ArrayProperty
-                case 25:                                           // SetProperty
-                case 28: ReadInner(); break;                       // OptionalProperty
-                case 24: ReadInner(); ReadInner(); break;          // MapProperty (key, value)
-            }
-            return (t, 0xFF, null);
+            return (t, 0xFF, null, t.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         var structCount = r.ReadUInt32();
@@ -1395,8 +1429,8 @@ internal sealed class UsmapFile
                 var schemaIdx = r.ReadUInt16();
                 var arrayDim = r.ReadByte();     // ONE byte
                 var propName = NameAt(r.ReadInt32());
-                var (type, underlying, enumName) = ReadPropertyType();
-                props.Add(new UsmapProp(schemaIdx, arrayDim, propName, type, underlying, enumName));
+                var (type, underlying, enumName, shape) = ReadPropertyType();
+                props.Add(new UsmapProp(schemaIdx, arrayDim, propName, type, underlying, enumName, shape));
             }
             f.Structs.Add(new UsmapStruct(name, super, slotCount, props));
         }

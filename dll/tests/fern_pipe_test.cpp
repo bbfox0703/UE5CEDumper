@@ -2571,6 +2571,62 @@ static void Classes() {
     check("CLASS.28 ...and its interfaces' when asked, each named", Get(r, "/count", 0) == 4 && RowOf(r["functions"], "name", "Talk").value("interface", "") == "Talker"
           && !Has(RowOf(r["functions"], "name", "GiveGold"), "interface"), Body(r).dump());
 
+    {   // [USMAP-NESTED-CONTAINER-2026-12-30] an inner that is a container itself, or an enum wider than a byte
+        const std::vector<uintptr_t> was = g.all;
+        const uintptr_t cVault = Class("BP_Vault_C", g["Object"], Props({
+            { "OptionalProperty", "Loot", 0x28, 16 }, { "OptionalProperty", "Index", 0x38, 80 }, { "OptionalProperty", "Twice", 0x88, 8 },
+            { "MapProperty", "Table", 0x90, 80 }, { "SetProperty", "Seen", 0xE0, 80 }, { "ArrayProperty", "Flags", 0x130, 16 },
+            { "ArrayProperty", "Ranks", 0x140, 16 }, { "OptionalProperty", "Deep", 0x150, 40 } }), 0x178, g["/Game/Hero"]);
+        const auto inner = [](const char* type, int32_t size, uintptr_t a = 0, uintptr_t b = 0) {
+            const uintptr_t p = Props({ { type, "Inner", 0, size } });
+            if (a) PutP(p, DynOff::FSTRUCTPROP_STRUCT, a);
+            if (b) PutP(p, DynOff::FSTRUCTPROP_STRUCT + 8, b);
+            return p;
+        };
+        const auto of = [&](const char* name, uintptr_t a, uintptr_t b = 0) {
+            PutP(g_field[name], DynOff::FARRAYPROP_INNER, a);
+            if (b) PutP(g_field[name], DynOff::FSTRUCTPROP_STRUCT + 8, b);
+        };
+        const auto enumOf = [&](const char* under, int32_t size) {
+            const uintptr_t p = Props({ { "EnumProperty", "Inner", 0, size } });
+            PutP(p, DynOff::FENUMPROP_ENUM, g["EColor"]);
+            PutP(p, DynOff::FENUMPROP_ENUM - 8, Props({ { under, "UnderlyingType", 0, size } }));
+            return p;
+        };
+        of("Loot", inner("ArrayProperty", 16, inner("StructProperty", 8, g["StatSet"])));
+        of("Index", inner("MapProperty", 80, inner("NameProperty", 8), enumOf("UInt32Property", 4)));
+        of("Twice", inner("OptionalProperty", 8, inner("IntProperty", 4)));
+        of("Table", inner("NameProperty", 8), inner("OptionalProperty", 16, inner("ObjectProperty", 8, g["Actor"])));
+        of("Seen", enumOf("Int16Property", 2));
+        of("Flags", enumOf("UInt32Property", 4));
+        of("Ranks", enumOf("ByteProperty", 1));
+        uintptr_t deep = inner("IntProperty", 4);
+        for (int i = 0; i < 20; ++i) deep = inner("OptionalProperty", 8, deep);
+        PutP(deep, DynOff::FARRAYPROP_INNER, deep);   // one that holds itself, as what is no property may read
+        of("Deep", deep);
+        g.all.push_back(cVault);
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        const json vault = c.Ask("walk_class", { { "addr", Hex(cVault) } }).value("class", json::object());
+        g.all = was;
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        const auto have = [&](const char* name) { return RowOf(vault["fields"], "name", name); };
+        const json loot = have("Loot"), index = have("Index"), table = have("Table");
+        check("CLASS.29 what an optional's list, map or optional holds", Str(loot, "/inner_type") == "ArrayProperty" && Str(loot, "/inner_of/type") == "ArrayProperty"
+              && Get(loot, "/inner_of/size", 0) == 16 && Str(loot, "/inner_of/inner_type") == "StructProperty" && Str(loot, "/inner_of/inner_struct_type") == "StatSet"
+              && Str(index, "/inner_of/key_type") == "NameProperty" && Str(index, "/inner_of/value_type") == "EnumProperty" && Str(index, "/inner_of/value_enum") == "EColor"
+              && Str(index, "/inner_of/value_of/enum_underlying") == "UInt32Property"
+              && Str(have("Twice"), "/inner_of/inner_type") == "IntProperty", loot.dump() + index.dump() + have("Twice").dump());
+        check("CLASS.30 ...or a map's optional", !Has(table, "key_of") && Str(table, "/value_of/inner_type") == "ObjectProperty"
+              && Str(table, "/value_of/inner_obj_class") == "Actor", table.dump());
+        check("CLASS.31 an enum wider than a byte, how wide", Get(have("Flags"), "/inner_of/size", 0) == 4 && Str(have("Flags"), "/inner_of/enum_underlying") == "UInt32Property"
+              && Str(have("Flags"), "/inner_of/enum_name") == "EColor" && Get(have("Seen"), "/elem_of/size", 0) == 2
+              && Str(have("Seen"), "/elem_of/enum_underlying") == "Int16Property", have("Flags").dump() + have("Seen").dump());
+        check("CLASS.32 a plain inner says nothing more", !Has(have("Ranks"), "inner_of") && !Has(field("Bag"), "inner_of"), have("Ranks").dump());
+        check("CLASS.33 one that never ends is cut", Str(have("Deep"), "/inner_of/inner_of/type") == "OptionalProperty" && have("Deep").dump().size() < 4000, have("Deep").dump());
+    }
+
     r = c.Ask("list_classes", { { "game_only", true } });
     json row = RowOf(r["classes"], "class_name", "BP_Hero_C");
     check("CLASS.19 the game's classes", row.value("class_addr", "") == hero && row.value("super_name", "") == "Actor" && row.value("property_count", 0) == 11
