@@ -2075,9 +2075,9 @@ do
     { name = 'SoftClass', typeName = 'SoftClassProperty',  offset = 0x58, size = 0x28 },
     { name = 'LazyRef',   typeName = 'LazyObjectProperty', offset = 0x80, size = 0x18 },
     { name = 'WeakRef',   typeName = 'WeakObjectProperty', offset = 0x98, size = 8 },
-    -- CONTROLS: a real 64-bit integer stays CE's unsigned default, and the pointer rows -- which CE
+    -- CONTROLS: an unsigned 64-bit integer stays CE's default, and the pointer rows -- which CE
     -- renders as "P->" addresses whatever the DisplayMethod -- are left alone.
-    { name = 'Big',       typeName = 'Int64Property',      offset = 0xA0, size = 8 },
+    { name = 'Big',       typeName = 'UInt64Property',     offset = 0xA0, size = 8 },
     { name = 'Target',    typeName = 'ObjectProperty',     offset = 0xA8, size = 8 },
     { name = 'Iface',     typeName = 'InterfaceProperty',  offset = 0xB0, size = 16 },
   })
@@ -2090,6 +2090,29 @@ do
   for i = 4, 6 do
     local e = s.Element[i]
     eq(e.DisplayMethod, nil, 'VND584-02 control: ' .. e.Name .. ' keeps CE\'s default display')
+  end
+end
+
+-- ============================================================
+-- DISSECT-INT-SIGN -- a signed integer is shown signed, as the CSX export shows it
+-- ============================================================
+case('DISSECT-INT-SIGN: signed integers are signed rows, unsigned ones keep CE\'s default')
+do
+  resetWorld(); dissect.clearAll(); injectDll()
+  serveWalk({
+    { name = 'I8',  typeName = 'Int8Property',   offset = 0x30, size = 1 },
+    { name = 'I16', typeName = 'Int16Property',  offset = 0x32, size = 2 },
+    { name = 'I32', typeName = 'IntProperty',    offset = 0x34, size = 4 },
+    { name = 'I64', typeName = 'Int64Property',  offset = 0x38, size = 8 },
+    { name = 'U8',  typeName = 'ByteProperty',   offset = 0x40, size = 1 },
+    { name = 'U16', typeName = 'UInt16Property', offset = 0x42, size = 2 },
+    { name = 'U32', typeName = 'UInt32Property', offset = 0x44, size = 4 },
+    { name = 'U64', typeName = 'UInt64Property', offset = 0x48, size = 8 },
+  })
+  local s = dissect.createFromClass(0xC1A55, 'IntSign')
+  for i = 0, 7 do
+    local e = s.Element[i]
+    eq(e.DisplayMethod, i < 4 and 'dtSignedInteger' or nil, 'DISSECT-INT-SIGN: ' .. e.Name)
   end
 end
 

@@ -329,4 +329,24 @@ public class DisconnectLeftoversTests
         static (Func<Task>, Action, Func<(int, string, string?, bool)>) Of3(ConsoleViewModel vm)
             => (() => vm.LoadCommand.ExecuteAsync(null), vm.ClearOnDisconnect, () => (vm.Results.Count, vm.StatusText, vm.ErrorMessage, vm.IsLoading));
     }
+
+    /// <summary>[SELFTEST-OLD-GAME-2026-12-30] The Self-Test verdict and the process figures are about the game they were read
+    /// from.</summary>
+    [Fact]
+    public async Task A_new_session_starts_without_the_last_games_self_test_and_figures()
+    {
+        var vm = new PointerPanelViewModel(Platform(), new PointersDump(), new MockLoggingService());
+        await vm.RefreshDiagnosticsCommand.ExecuteAsync(null);
+        Assert.NotEqual("", vm.DiagSummary);
+        vm.DiagCommands.Add(new DiagnosticsCommandEntry());
+        vm.SelfTestPassed = vm.SelfTestFailed = vm.SelfTestHasResult = true;
+        vm.SelfTestResultText = "Add_IntInt(3,4) = 7";
+
+        vm.ClearOnDisconnect();
+
+        Assert.False(vm.SelfTestPassed || vm.SelfTestFailed || vm.SelfTestHasResult);
+        Assert.Equal("", vm.SelfTestResultText);
+        Assert.Equal("", vm.DiagSummary + vm.DiagProcess + vm.DiagGameThread + vm.DiagStatus);
+        Assert.Empty(vm.DiagCommands);
+    }
 }

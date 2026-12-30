@@ -1079,4 +1079,32 @@ public class LiveFuncsTraceTests
         Assert.False(vm.CanOpenCallTrace);
         Assert.StartsWith(vm.StatusText + " str.LF.Trace.KeptAll", on, StringComparison.Ordinal);
     }
+
+    /// <summary>[TRACE-OFFER-FREED-2026-12-30] A Start sent before the leave-the-tab stop has answered: the DLL frees that stop's
+    /// trace, so its late reply offers nothing to open.</summary>
+    [Fact]
+    public async Task A_Start_before_the_auto_stop_has_answered_offers_no_freed_trace()
+    {
+        var (vm, dump) = MakeVm();
+        vm.TraceEnabled = true;
+        var kept = new TraceInfo { Allocated = true, Quiesced = true, Written = 50, Gen = 3 };
+        await vm.StartCommand.ExecuteAsync(null);
+        var stop = new TaskCompletionSource<TraceInfo?>();
+        dump.HeldStop = stop;
+        vm.OnLeavingTab();
+
+        vm.TraceEnabled = false;
+        var starting = vm.StartCommand.ExecuteAsync(null);
+        stop.SetResult(kept);
+        await starting;
+        await vm.PendingAutoStop;
+        Assert.True(vm.IsRecording);
+        Assert.False(vm.HasTraceToOpen);
+        Assert.Null(vm.LastTraceInfo);
+        Assert.DoesNotContain("auto-stopped", vm.StatusText, StringComparison.Ordinal);
+
+        dump.HeldStop = null;
+        await vm.StopCommand.ExecuteAsync(null);
+        Assert.False(vm.HasTraceToOpen);
+    }
 }

@@ -1239,11 +1239,10 @@ public partial class CallTraceViewModel : ViewModelBase
             string? path = await _platform.ShowSaveFileDialogAsync(name, Res.Get(typeKey), ext);
             if (string.IsNullOrEmpty(path)) return;
             IsExporting = true;
-            await Task.Run(() =>
+            // CSV carries a BOM so a spreadsheet reads non-ASCII names, as the coordinate CSV does; JSONL does
+            // not, like Live Funcs' Save .jsonl.
+            await WriteExportAsync(path, bom: !jsonl, w =>
             {
-                // CSV carries a BOM so a spreadsheet reads non-ASCII names, as the coordinate CSV does; JSONL does
-                // not, like Live Funcs' Save .jsonl.
-                using var w = new StreamWriter(path, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: !jsonl), 1 << 20);
                 switch (kind)
                 {
                     case ExportKind.Jsonl: CallTraceExport.WriteJsonl(t, w, DateTime.UtcNow); break;
@@ -1270,6 +1269,13 @@ public partial class CallTraceViewModel : ViewModelBase
         }
         finally { IsExporting = false; }
     }
+
+    /// <summary>One export, written off the UI thread.</summary>
+    internal static Task WriteExportAsync(string path, bool bom, Action<StreamWriter> write) => Task.Run(() =>
+    {
+        using var w = new StreamWriter(path, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: bom), 1 << 20);
+        write(w);
+    });
 
     /// <summary>The pipe dropped. Every game process numbers its traces from 1, so the generation already shown means
     /// nothing in the next one: forget it, so the next process's first trace is read. The trace on screen stays, marked

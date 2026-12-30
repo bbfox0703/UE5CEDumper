@@ -205,7 +205,25 @@ public class CsxExportServiceTests
         Assert.Contains("Offset=\"288\"", csx); // 0x120 = 288
         Assert.Contains("OffsetHex=\"00000120\"", csx);
         Assert.Contains("Description=\"Health\"", csx);
-        Assert.Contains("DisplayMethod=\"unsigned integer\"", csx);
+        Assert.Contains("DisplayMethod=\"signed integer\"", csx);
+    }
+
+    /// <summary>[CSX-INT32-SIGN-2026-12-30] A signed integer is shown signed: an index that holds -1 (INDEX_NONE) read as
+    /// 4294967295.</summary>
+    [Theory]
+    [InlineData("Int8Property", 1, "signed integer")]
+    [InlineData("Int16Property", 2, "signed integer")]
+    [InlineData("IntProperty", 4, "signed integer")]
+    [InlineData("Int64Property", 8, "signed integer")]
+    [InlineData("ByteProperty", 1, "unsigned integer")]
+    [InlineData("UInt16Property", 2, "unsigned integer")]
+    [InlineData("UInt32Property", 4, "unsigned integer")]
+    [InlineData("UInt64Property", 8, "unsigned integer")]
+    public async Task GenerateCsx_shows_each_integer_with_its_own_sign(string type, int size, string display)
+    {
+        var fields = new List<LiveFieldValue> { new() { Name = "N", TypeName = type, Offset = 0x20, Size = size, HexValue = "00" } };
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "T", fields, ct: TestContext.Current.CancellationToken);
+        Assert.Contains($"Description=\"N\" DisplayMethod=\"{display}\"", csx);
     }
 
     [Fact]
