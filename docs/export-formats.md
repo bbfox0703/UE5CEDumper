@@ -555,7 +555,8 @@ layout those parsers need to read a game's assets, saves and network traffic.
 
 | UE Property | Vartype | Bytesize | DisplayMethod |
 |-------------|---------|----------|---------------|
-| IntProperty | 4 Bytes | 4 | unsigned integer |
+| Int8 / Int16 / Int / Int64Property | Byte / 2 / 4 / 8 Bytes | 1 / 2 / 4 / 8 | signed integer |
+| UInt16 / UInt32 / UInt64Property | 2 / 4 / 8 Bytes | 2 / 4 / 8 | unsigned integer |
 | FloatProperty | Float | 4 | unsigned integer |
 | DoubleProperty | Double | 8 | unsigned integer |
 | ByteProperty | Byte | 1 | unsigned integer |

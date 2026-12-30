@@ -360,7 +360,7 @@ public static class CsxExportService
     {
         return typeName switch
         {
-            "IntProperty"       => new CsxTypeInfo("4 Bytes", 4, "unsigned integer"),
+            "IntProperty"       => new CsxTypeInfo("4 Bytes", 4, "signed integer"),
             "UInt32Property"    => new CsxTypeInfo("4 Bytes", 4, "unsigned integer"),
             "Int16Property"     => new CsxTypeInfo("2 Bytes", 2, "signed integer"),
             "UInt16Property"    => new CsxTypeInfo("2 Bytes", 2, "unsigned integer"),

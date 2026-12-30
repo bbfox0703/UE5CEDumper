@@ -144,12 +144,12 @@ local TYPE_MAP = {
     -- Integer types
     BoolProperty     = { vt = vtByte,    size = 1 },
     ByteProperty     = { vt = vtByte,    size = 1 },
-    Int8Property     = { vt = vtByte,    size = 1 },
-    Int16Property    = { vt = vtWord,    size = 2 },
+    Int8Property     = { vt = vtByte,    size = 1, dm = "dtSignedInteger" },
+    Int16Property    = { vt = vtWord,    size = 2, dm = "dtSignedInteger" },
     UInt16Property   = { vt = vtWord,    size = 2 },
-    IntProperty      = { vt = vtDword,   size = 4 },
+    IntProperty      = { vt = vtDword,   size = 4, dm = "dtSignedInteger" },
     UInt32Property   = { vt = vtDword,   size = 4 },
-    Int64Property    = { vt = vtQword,   size = 8 },
+    Int64Property    = { vt = vtQword,   size = 8, dm = "dtSignedInteger" },
     UInt64Property   = { vt = vtQword,   size = 8 },
 
     -- Float types
