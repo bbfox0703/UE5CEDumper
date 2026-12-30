@@ -91,6 +91,7 @@ public class ClassPivotViewModelTests : IDisposable
         public int ClassCalls;
         public int FieldCalls;
         public bool FailList;
+        public int ArrayPropsDelayMs;
         public CountingStore(ISnapshotStore inner) => _inner = inner;
 
         public Task<IReadOnlyList<PivotClassInfo>> ListPivotClassesAsync(long s, CancellationToken ct = default)
@@ -117,7 +118,11 @@ public class ClassPivotViewModelTests : IDisposable
         public Task<PivotResult> PivotAsync(PivotQuery q, CancellationToken ct = default) => _inner.PivotAsync(q, ct);
         public Task<IReadOnlyList<PivotClassInfo>> ListPivotArrayClassesAsync(long s, CancellationToken ct = default) => _inner.ListPivotArrayClassesAsync(s, ct);
         public Task<IReadOnlyList<PivotArrayFieldInfo>> ListPivotArrayFieldsAsync(long s, string c, CancellationToken ct = default) => _inner.ListPivotArrayFieldsAsync(s, c, ct);
-        public Task<IReadOnlyList<PivotFieldInfo>> ListPivotArrayPropsAsync(long s, string c, string af, CancellationToken ct = default) => _inner.ListPivotArrayPropsAsync(s, c, af, ct);
+        public async Task<IReadOnlyList<PivotFieldInfo>> ListPivotArrayPropsAsync(long s, string c, string af, CancellationToken ct = default)
+        {
+            await Task.Delay(ArrayPropsDelayMs, ct);
+            return await _inner.ListPivotArrayPropsAsync(s, c, af, ct);
+        }
         public Task<PivotResult> PivotArrayAsync(ArrayPivotQuery q, CancellationToken ct = default) => _inner.PivotArrayAsync(q, ct);
         public Task<int> EnforceQuotaAsync(long b, CancellationToken ct = default) => _inner.EnforceQuotaAsync(b, ct);
         public HashSet<string> GetClassDenylist(DenylistScope scope) => _inner.GetClassDenylist(scope);
@@ -2368,6 +2373,26 @@ public class ClassPivotViewModelTests : IDisposable
 
         Assert.Empty(vm.Results);
         Assert.Equal(1, vm.SelectedSnapshot?.Id);
+        Assert.Contains("no longer", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task UseDiscoverCandidate_WhoseSnapshotWasDeleted_SaysSoAfterAChainOfLoads()
+    {
+        await SeedCargoBeforeAfterAsync();
+        var vm = new ClassPivotViewModel(new CountingStore(_store) { ArrayPropsDelayMs = 200 }, new MockLoggingService());
+        await vm.RefreshAsync();
+        await vm.RunDiscoverCommand.ExecuteAsync(null);
+        var cand = vm.DiscoverResults.First(c => c.PropName == "Cargo[1].Quantity");
+        await _store.DeleteSnapshotAsync(2, ct: TestContext.Current.CancellationToken);
+        await vm.RefreshAsync();
+        vm.SelectedSource = "Snapshot Array";
+        await SettleLoadsAsync(vm);
+
+        vm.SelectedClass = vm.Classes.First(c => c.ClassName == "PlayerState");   // its arrays, then the first one's fields
+        await vm.UseDiscoverCandidateAsync(cand);
+        await SettleLoadsAsync(vm);
+
         Assert.Contains("no longer", vm.StatusText);
     }
 

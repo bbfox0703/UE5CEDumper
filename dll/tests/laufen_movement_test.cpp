@@ -859,6 +859,36 @@ int main() {
         resetDir();
         check("LEFT ⭐: the reset restores the direction the game gave it meanwhile", dirIs(cmc, 0, 1, 0), dirStr(cmc));
 
+        // The next pawn can be given the address of the one held, with no other pawn met in between.
+        const auto replaceHero = [&](float walk, float dx, float dy) {
+            Put32(hero, Grimoire::OFF_UOBJECT_INDEX, Get32(hero, Grimoire::OFF_UOBJECT_INDEX) + 1000);
+            PutF(cmc, kWalk, walk);
+            setDir(cmc, dx, dy, 0);
+        };
+        resetCmc(cmc, 600.0f, 1.0f, 420.0f);
+        setDir(cmc, 0, 0, -1);
+        check("SAMEADDR: held", SetMultiplier(W, 2.0) == 1 && SetGravityDirection(1, 0, 0) == 1);
+        replaceHero(500.0f, 0, 1);
+        check("SAMEADDR: a Set meets the new pawn", SetMultiplier(W, 2.0) == 1 && SetGravityDirection(1, 0, 0) == 1);
+        GetKnob(W, k);
+        check("SAMEADDR ⭐: it is held from its own 500", k.base == 500.0 && GetF(cmc, kWalk) == 1000.0f, num(k.base));
+        replaceHero(400.0f, 0, -1);
+        g_initInProgress.store(false);
+        check("SAMEADDR ⭐: the worker meets the next one, from its own 400",
+              waitFor([&] { return GetF(cmc, kWalk) != 400.0f && dirIs(cmc, 1, 0, 0); }, 3000) && GetF(cmc, kWalk) == 800.0f);
+        g_initInProgress.store(true);
+        settle();
+        resetDir();
+        check("SAMEADDR ⭐: ...and the reset restores its own direction", dirIs(cmc, 0, -1, 0), dirStr(cmc));
+        check("SAMEADDR: a direction again", SetGravityDirection(1, 0, 0) == 1);
+        replaceHero(300.0f, 0, 1);
+        reset(W);
+        resetDir();
+        check("SAMEADDR ⭐: a reset leaves a pawn that was never written alone",
+              GetF(cmc, kWalk) == 300.0f && dirIs(cmc, 0, 1, 0), num(GetF(cmc, kWalk)) + " " + dirStr(cmc));
+        Put32(hero, Grimoire::OFF_UOBJECT_INDEX, oldIndex);
+        setDir(cmc, 0, 0, -1);
+
         // A long session meets more pawns than a hold remembers.
         resetCmc(cmc, 600.0f, 1.0f, 420.0f);
         bool ok = meet(hero, 2.0) == 1;

@@ -785,6 +785,36 @@ int main() {
         check("OWNER: the worker meets it", waitFor([&] { return GetF(hero, kCustomTd) == 2.0f; }, 3000));
         reset(P);
         check("OWNER ⭐: ...and its base was the game's 0.5", GetF(hero, kCustomTd) == 0.5f, num(GetF(hero, kCustomTd)));
+
+        // The next pawn can be given the address of the one held, with no other pawn met in between.
+        const int32_t heroIndex = Get32(hero, Grimoire::OFF_UOBJECT_INDEX);
+        const auto replaceHero = [&](float v) {
+            Put32(hero, Grimoire::OFF_UOBJECT_INDEX, Get32(hero, Grimoire::OFF_UOBJECT_INDEX) + 1000);
+            PutF(hero, kCustomTd, v);
+        };
+        g_initInProgress.store(true);
+        settle();
+        PutF(hero, kCustomTd, 1.0f);
+        check("SAMEADDR: held", SetDilation(P, 2.0) == 1);
+        replaceHero(0.5f);
+        check("SAMEADDR: a Set meets the new pawn", SetDilation(P, 2.0) == 1);
+        reset(P);
+        check("SAMEADDR ⭐: the reset restores its own 0.5", GetF(hero, kCustomTd) == 0.5f, num(GetF(hero, kCustomTd)));
+        check("SAMEADDR: held again", SetDilation(P, 2.0) == 1);
+        replaceHero(0.25f);
+        g_initInProgress.store(false);
+        check("SAMEADDR: the worker meets the next one", waitFor([&] { return GetF(hero, kCustomTd) == 2.0f; }, 3000));
+        g_initInProgress.store(true);
+        settle();
+        reset(P);
+        check("SAMEADDR ⭐: ...and its own 0.25 is restored", GetF(hero, kCustomTd) == 0.25f, num(GetF(hero, kCustomTd)));
+        check("SAMEADDR: held once more", SetDilation(P, 2.0) == 1);
+        replaceHero(0.75f);
+        reset(P);
+        check("SAMEADDR ⭐: a reset leaves a pawn that was never written alone", GetF(hero, kCustomTd) == 0.75f,
+              num(GetF(hero, kCustomTd)));
+        g_initInProgress.store(false);
+        Put32(hero, Grimoire::OFF_UOBJECT_INDEX, heroIndex);
         PutF(hero, kCustomTd, 1.0f);
         PutP(pc, kPawnPtr, hero);
     }
