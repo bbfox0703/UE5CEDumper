@@ -64,6 +64,7 @@ static void Throwing() {
     throw std::bad_alloc();
 }
 static void ThrowAtLog(const char* text) { std::lock_guard<std::mutex> lk(g_mu); g_throwAtLog = text; }
+static bool Threw() { std::lock_guard<std::mutex> lk(g_mu); return g_throwAtLog.empty(); }
 namespace Sein {
 void Info(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); Throwing(); }
 void Warn(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); }
@@ -928,6 +929,8 @@ static void Connections() {
     ThrowAtLog("Waiting for client connection");
     g_server->Start();
     {
+        // The throw first: a client that takes the instance made before it is hung up on with that instance.
+        check("CONN.12 set up: it threw", waitFor([] { return Threw(); }, 3000));
         Client c(4244);
         check("CONN.12 a throw before a client came costs nobody the server", Ok(c.Ask("get_god_mode")));
         ThrowAtLog("Client connected (conns=2)");
