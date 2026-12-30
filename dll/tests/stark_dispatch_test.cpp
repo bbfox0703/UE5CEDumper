@@ -1625,6 +1625,7 @@ static void HookReset() {
     Stark::s_hookedAddr = 0;
     Stark::s_originalPE = nullptr;
     Stark::s_refusedAddr = 0;
+    Stark::s_parkedAddrs.clear();
     Stark::s_hookFireCount.store(0);
     Stark::s_lastHookFireMs.store(0);
     Stark::s_gameThreadId.store(0);

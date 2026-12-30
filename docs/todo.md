@@ -4153,6 +4153,11 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   every request of the next connection. A request now waits for its own end beside its write, and each connection has its own lock. A sender
   stopped between taking its writer and putting its request down, for a whole disconnect and reconnect, is told so too (in build 3843). Tests:
   `A_write_that_never_ends_holds_nothing_up`, `A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends`.
+- ✅ `[HOOK-MOVED-ADDRESS-2026-12-30]` **done 2026-12-30, red then green.** When the version table's guess for ProcessEvent's
+  slot never fired and the next detection found another address, the first address stayed patched while the detour ran the
+  new address's original: a later call of the first function ran ProcessEvent with that function's arguments. The first
+  address is now switched off (its own code back, its trampoline kept) before the second is hooked, and it can be hooked
+  again. Tests: `stark_dispatch_test` HOOK moved. Not seen on a game: it needs a wrong guess followed by a right one.
 - ✅ Batch of 2026-12-30, 26 defects, each red then green, in build 3846. Coordinate library:
   - `[COORDLUA-CRLF-2026-12-30]`: the Lua import refused a script whose lines end in CR LF.
   - `[COORDCSV-BLANK-XYZ-2026-12-30]`: a blank x, y or z in a CSV was read as 0. It is a bad line now.
