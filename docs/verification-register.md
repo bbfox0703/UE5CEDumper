@@ -1204,7 +1204,7 @@ written field rows, every one with write sites, none on a read-only row, none re
 74 of 74 sites read back over the pipe have, as THEIR OWN memory operand's displacement (decoded from the encoding, no
 disassembler), the field's offset; 42 of the 73 rows have sites through `this`. A census of the same walk found 30 rows
 carrying `shared_offset` (bools packed into one byte). On 3731 the first version passed 4/4 (71 rows, 72/72 by a looser
-byte search the review replaced). **Not reached live:** the "Write site in CE" button (Cheat Engine was in use by
+byte search the review replaced). **Not reached live then** (the button passed 2026-12-30, todo.md `[LIVEPASS-B-2026-12-30]`): the "Write site in CE" button (Cheat Engine was in use by
 another session; `DenkenWriteSitesSourceTests` pins it through `AobMakerActions.MoveViewAsync`, which the dialog's
 "Disassemble in CE" already uses live); an EVEX site (none met).
 
@@ -2156,7 +2156,7 @@ from offset 4 on, among them `CallFunc_GetOwningActor_ReturnValue` (Actor, +16) 
 Needs: DumperTest + the new DLL (steps 1-2), the UI (steps 2-3), CE + the AOBMaker bridge (step 2b), a title with
 callable Blueprint functions (step 3).
 
-### 🟡 STEP 1 CLOSED 2026-11-17 — FIXED 2026-09-26 — `[BOOL-NATIVE-SEARCH]`: search rows carry `bool_native`, and no Freeze whole-byte-writes an unresolved bool
+### 🟡 STEPS 1 AND 2 CLOSED (2026-12-30) — FIXED 2026-09-26 — `[BOOL-NATIVE-SEARCH]`: search rows carry `bool_native`, and no Freeze whole-byte-writes an unresolved bool
 
 Fixed in `2093ea91` (red `85c9e8ed`); the row and its mechanism are in `todo.md`. Unit tests pin the UI half and
 a source pin holds the DLL half (Fern.cpp is in no test target); what is owed is the wire. On DumperTest with the
@@ -2180,6 +2180,9 @@ log `out/register/bool_v1c.log`): `search_properties` gives `DumperTestActor.bPl
 The batch over the 87 Interesting Properties seed queries (`game_only` false) holds 144 native, 210 masked and 0
 unresolved bools. Step 2b's target: `TestMovieSceneTrack.bHighPassFilter` (seed `HP`), and beside it the packed
 `SceneComponent.bUseAttachParentBound` (mask 0x20). Steps 2 and 3 stay open.
+
+✅ **Step 2's Property Search half CLOSED 2026-12-30** on 3847 with Cheat Engine 7.7 (todo.md `[LIVEPASS-B-2026-12-30]`).
+Step 3 has no host.
 
 ✅ **Step 2's Interesting Properties half CLOSED 2026-11-18 on 3733** (DumperTest Shipping, AOT UE5DumpUI 3733, no
 CE): Interesting Props with Game Only off and Show All on, Load, filtered to `LightComponentBase` (the panel's filter

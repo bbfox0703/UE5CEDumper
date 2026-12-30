@@ -4198,6 +4198,24 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
     key and value, and the array's rows followed the array to its new block.
   - The app with 4,005 coordinates: importing them held the window for 151 ms, scrolling and a two-word filter for 73 ms at
     most. Cheat Engine's picker did stutter: `[COORDPICKER-FILTER-SLOW-2026-12-30]`.
+  - `[AOBM-DISSECT-INJECT]`: the structure "Push to CE Structure Dissect" builds against the same export read by Cheat
+    Engine's own Import: 5,526 rows, 1,206 of them single bits, equal in path, offset, name, type, size, bit place and
+    display. Rows that are not bits keep CE's default bit size, which CE uses for bits only.
+  - `[W5-OFFSETS-MAILBOX]`: inside Cheat Engine the helper answers `false, dll-not-initialised` for -10 and `dll-too-old`
+    for -1. The replies were put in by hand: a DLL of today never gives -10 here, because the command needs no scan.
+  - `[BOOL-NATIVE-SEARCH]` step 2: Freeze from Property Search on `bPlainBool` made a script without a mask, on `bFlagA`
+    one with `boolMask = 0x01`. Both ticked, the bytes went 01 to 00 and 05 to 04. Without the freeze helper in the table
+    each says so and unticks.
+  - `[DENKEN-WRITE-SITES]`: "Write site in CE" on `StartFrameOffset` of `SetStartOffset` put CE's disassembler on
+    `mov [rsi+00000100],eax`, the address the dialog lists.
+  - `[LW-CONTAINER-VIEW-CLASSNAME-ACTIONS]`: INV on the view of `Map_Churn` made a record for `DumperTestActor`; run, it took
+    one item out of the map. A Locate that ends inside a container still has no host.
+  - `[QUERYPTR-LOG-ABSENT-LABEL]`: Get GWorld twice logs the push, then "already in CE's table, nothing added"; with Cheat
+    Engine closed it logs `clipboard XML (AOBMaker absent)`.
+  - `[INV-TOOLTIP-CLIPBOARD]`: with Cheat Engine closed INV is grey and its tooltip says it needs the AOBMaker plugin.
+  - `[W2-MS-PROMISE]`: with the level's WorldSettings pointer null and the object itself marked as a template (both put
+    back after), Apply on the world lever says "No WorldSettings — enter a level first.", the badge reads Unavailable and
+    nothing is held. With the pointer alone null the lever still works, through the live object.
 - ✅ `[COORDPICKER-FILTER-SLOW-2026-12-30]` **done 2026-12-30, red then green.** The Coordinate Library picker in Cheat Engine
   filled up to 2,000 rows again for every key typed in its filter box, about 3 s each at 1 ms a row. It now shows 500 rows
   at most and fills once, 250 ms after the last key. In CE 7.7 with 4,005 entries, six keys took 62 ms and the list was

@@ -41,7 +41,6 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
 | `[FTEXT-DISPLAYED-2026-12-23]` | MED | Check that a translated text shows as displayed on UE 5.0 to 5.4 and UE4, and that a string-table text does on any version. | a translated UE4 or UE 5.0-5.4 game | todo |
-| `[BOOL-NATIVE-SEARCH]` | MED | Freeze a whole-byte bool and a packed bool from Property Search; only the packed one's script may carry a bit mask. | AOBMaker | register |
 | `[CEPTR-OBJECTS-2026-11-19]` | MED | A Cheat Engine pointer record made from the tool's reply must land on the field, on a game whose object list is found by its outer base (the inner form passed). | Cheat Engine | register |
 | `[RESCAN-SPARSE-TABLE-2026-11-24]` | MED | Confirm the stricter object-list check changes nothing on normal games: same layout and object count on one UE4 title (5.4 and 5.8 passed). | a UE4 game | register |
 | `[STARK-DRAIN-OFF-GAME-THREAD]` | MED | See one queued request left for the game thread when a worker thread calls ProcessEvent first; stark_drain_suspend.py can force it. | DumperTest 5.8 Development | todo |
@@ -57,17 +56,11 @@ Shipped and tested offline, not yet seen on a running game. Sorted by what they 
 | `[AB12-SCREEN-2026-08-23]` | LOW | Prove that Inject & Connect still recognises our DLL in a process that has loaded more than 1,024 modules. | a test program that loads over 1,024 modules | register |
 | `UE4-USTRUCT-GIVEUP` | LOW | Run a DLL staged to skip FindStructByName on a Shipping UE 4.x build and check the struct offsets and walk sizes. | a UE 4.11-4.24 Shipping build + a staged DLL | todo |
 | `Not run live: a proxy-loaded DLL` | LOW | Check that a proxy-loaded DLL and the elevated combinations also refuse remote pipe clients. | any game with a proxy deployed | todo |
-| `INV-TOOLTIP-CLIPBOARD` | LOW | See on screen that the INV button is greyed out, and its tooltip says AOBMaker is needed, when AOBMaker is off. | AOBMaker | todo |
-| `QUERYPTR-LOG-ABSENT-LABEL` | LOW | Check that the UI log says why a pointer record went to the clipboard: already pushed, refused, or AOBMaker absent. | AOBMaker | todo |
-| `[DENKEN-WRITE-SITES]` | LOW | Press "Write site in CE" in the Props dialog and see Cheat Engine's disassembler land on the instruction that writes the field. | AOBMaker | register |
 | `[AOBMAKER-A1-A9-LIVE]` | LOW | Press the ASM button on a native function in Live Funcs and see Cheat Engine open at that function. | AOBMaker | register |
-| `[LW-CONTAINER-VIEW-CLASSNAME-ACTIONS]` | LOW | The INV button on a container view, and a Locate that ends inside a non-empty container, were never tried on a running game. | AOBMaker + Cheat Engine + DumperTest 5.4 | todo |
+| `[LW-CONTAINER-VIEW-CLASSNAME-ACTIONS]` | LOW | A Locate that ends inside a non-empty container was never tried on a running game (the INV button passed). | a game or a fixture with such an object | todo |
 | `[LIVEFUNCS-STEP3]` | LOW | Record a frame-time trace while Live Funcs captures call stacks; there must be no once-a-second hitch. | Avowed | register |
-| `[AOBM-DISSECT-INJECT]` | INFO | Compare the injected structure side by side with Cheat Engine's own CSX import. | Cheat Engine | todo |
-| `[W5-OFFSETS-MAILBOX]` | LOW | See getOffsetsVerdict answer dll-not-initialised (-10) on a game whose scan fails. | Cheat Engine | todo |
 | `Step 6 — DQ III HD-2D (A1 falsification probe)` | INFO | Optional: log which soft-pointer layout DQ III HD-2D reports, since its engine badge and its real layout may disagree. | DQ III HD-2D | register |
 | `[LEAD-USMAP-UDS-SHADOW]` | LOW | Export a .usmap and check that no AnimBlueprintGeneratedConstantData struct names itself as its own parent. | DumperTest 5.1 | todo |
-| `[W2-MS-PROMISE]` | LOW | See the refusal message of the world time lever on a real game. | DumperTest 5.4 | todo |
 | `Give the 10 UI-side fixes register rows` | LOW | Ten UI fixes of audit 3 (H1 first, a truncated snapshot kept as usable) have unit tests but no register row and no live run. | DumperTest 5.4 | todo |
 | `25 register rows` | LOW | About 25 audit 4 fixes rest on unit tests or code reading alone; write their register rows and run them. | DumperTest 5.4 | todo |
 | `two deliberate hostile cases` | INFO | Round-trip a group named 1-2 and a label starting with = through Excel; only if a real library is ever corrupted. | DumperTest 5.4 | todo |
