@@ -5069,7 +5069,7 @@ still in the twenties cannot press this row either — and knowing that costs on
 a CE session.
 
 
-### 🟡 Genau RIP decode — GNames CLOSED 2026-08-22 `[GENAURIP-RECOVERY-2026-08-22]`, GObjects shown UNCLOSABLE on this host
+### ✅ Genau RIP decode — GNames CLOSED 2026-08-22 `[GENAURIP-RECOVERY-2026-08-22]`, GObjects CLOSED 2026-12-30 (`[LIVEPASS-C-2026-12-30]`)
 
 Follows `[GENAURIP-AB-2026-08-19]`, which measured the win on notepad++ but could satisfy the
 acceptance criterion for **GWorld only**: on a non-UE host GObjects and GNames never resolve, so
@@ -11576,7 +11576,7 @@ not discriminated** on this dialog. It needs a field with a >=10 reference count
 | 3 | 展開該列按 All fields，再按一次收合 | 列出該 slot 保留的所有 leaf，且物件自己的欄位排在最前面（FrozenInt 不必往下捲）；第二次按會收合，重開會重新查詢<br>⚠ 某個值「沒出現在列上」不代表沒 match — 先看 (+N) 與 All fields 再下結論 |
 | 4 | 對 All fields 裡任一 leaf 依序按 Live / Addr / Pivot / Locate | 四個都能正常跳轉；deep 或 Snapshot 來源的列若取不到 leaf 位址則整個省略 → 0x… 箭頭，而不是印 → 0x0 或物件 base |
 
-### 🟡 Genau RIP decode (b2544) —— **只剩 GObjects**;GNames / GWorld 已於 2026-08-22 關閉
+### ✅ Genau RIP decode (b2544) —— GNames / GWorld 於 2026-08-22、GObjects 於 2026-12-30 關閉（`[LIVEPASS-C-2026-12-30]`）
 
 *優先度 **低** · 需要：一款 GObjects AOB **真的掃不到**、而且 data-section scan 能找出**真正**
 object pool 的 UE 遊戲。DumperTest 做不到 —— 原因見下,那才是重點。*

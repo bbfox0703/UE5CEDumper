@@ -29,6 +29,17 @@ builds ≤696 in
 
 -----
 
+## 2026-12-30 (build 3850) — A game no signature fits still gets its object list, and turning the DLL off stops the search
+
+- **The object list is found when every GObjects signature fails, also where a wrong table looked filled**
+  `[DECOY-WITH-A-COUNT-2026-12-30]`. Such a table was kept if it seemed to hold objects, and the tree stayed empty beside a scan that said
+  Complete. A table with no object in it is now replaced. On UE 5.4 with the signatures switched off: no named object in 3 launches of 3
+  before, all 24,575 objects in 3 of 3 after.
+- **Turning the DLL off during that search stops it at once** `[STATIC-PROBE-NO-CANCEL-2026-12-30]`, not after the rest of the search.
+- **Checked on running games**: 20 more rows of the live list closed, on UE 4.11 to 5.8 `[LIVEPASS-C-2026-12-30]`. A full 512 MB call
+  trace opens in about 8 seconds (it took about 38), and group scans inside arrays and maps, with ranges, find what they should.
+- UE5DumpUI.exe (AOT-trimmed) 68,214,784 bytes; UE5Dumper.dll 4,132,864 bytes.
+
 ## 2026-12-30 (build 3849) — A `.usmap` reads whole, the SDK header matches the game, and a drive scan stops losing games
 
 Builds 3848 and 3849.

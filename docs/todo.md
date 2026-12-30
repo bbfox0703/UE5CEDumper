@@ -4212,6 +4212,14 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
     Call Trace in 8.2 s, 6.7 s of it the read; it was about 38 s. The real view model in a test process, not the trimmed build.
   - `[AOBMAKER-A1-A9-LIVE]`: Live Funcs' ASM command, on `KismetSystemLibrary.IsPackagedForDistribution`: Cheat Engine's disassembler opened at the
     function's code address and the `(code)` record was made.
+  - **On build 3850** (DumperTest 5.4 Shipping):
+  - Group scan: Deep matched `10, 20, 50` inside `Arr_Int`, `7200, 7202, 7204` inside `Arr_TuneBlocks[2].Tunes`, the values of a
+    `TMap<FName, int32>` and the keys of a `TMap<int32, int32>`; two values from two `Tunes` blocks matched nothing. A first round with Between
+    (100-120, 330-340 beside 222; and 1234560-1234570 beside `U16`) found the actor, and ranges just off the values found nothing.
+  - Locate in GWorld and Open in Live Walker on the deep hits `Arr_TuneBlocks[2].Tunes[4]`, `[0].Tunes[0]` and
+    `Map_NameToInt.Value[1]`: the right element was selected each time (7204, 7000, 222), through the real view model.
+  - `[GENAURIP-RECOVERY-2026-08-22]` GObjects: with every pattern result thrown away, the array found was the patterns' own, on DumperTest58 at
+    the same address and on DumperTest 5.4 at its base, 0x10 before the member the pattern gives.
 - ✅ The second code re-read of 2026-12-30, 22 defects, red then green; the panels first:
   - `[VS-CANCELLED-REFINE-2026-12-30]`: a cancelled Next Scan was finished by the DLL all the same, so Load More put rows of the pruned
     set under the old page. The panel now waits for it and shows what the session holds, single and group.
@@ -8028,9 +8036,9 @@ P1 (object-aware group scan, direct numeric leaves + one-level struct descent, e
 > 📦 **Archived 2026-12-29:** 1 closed unit(s) moved byte-identical to [archive/todo-closed-2026-12-29-build-3831.md](archive/todo-closed-2026-12-29-build-3831.md): Group Scan P1 in-game verification. Grep the tag; tags resolve across files.
 
 
-- ~~**P2 — prev-value per slot + offset-table**~~ **DONE (builds 1295-1302)** — per-slot scan type now on `Orden::SlotTarget` (`st`+`tolerance`+`targets2`, routed through `ComparePredicate`) + `RefineGroupCandidates`: First Scan takes Exact/Bigger/Smaller/**Between** per slot (Between = bounded-unknown entry, e.g. HP in [1,100]), Next Scan also takes the prev-value four (Changed/Unchanged/Increased/Decreased — compare each leaf vs its own previous round). Locked-offset table (`🔒 Class — Str@0x20, Def@0x24`) shows once all slots lock. **"Copy CE Script" / export is a deliberate WON'T-DO (not pending work)** — the owner exports the resolved chain from Live Walker (which already does it); do not re-add a group-side CE/export button. **prev-value group refine in-game VERIFIED on SEED** (Unchanged/Unchanged/Increased ran clean); Between first-scan live-verify still nice-to-have. *(dev-log 2026-06-18.)*
+- ~~**P2 — prev-value per slot + offset-table**~~ **DONE (builds 1295-1302)** — per-slot scan type now on `Orden::SlotTarget` (`st`+`tolerance`+`targets2`, routed through `ComparePredicate`) + `RefineGroupCandidates`: First Scan takes Exact/Bigger/Smaller/**Between** per slot (Between = bounded-unknown entry, e.g. HP in [1,100]), Next Scan also takes the prev-value four (Changed/Unchanged/Increased/Decreased — compare each leaf vs its own previous round). Locked-offset table (`🔒 Class — Str@0x20, Def@0x24`) shows once all slots lock. **"Copy CE Script" / export is a deliberate WON'T-DO (not pending work)** — the owner exports the resolved chain from Live Walker (which already does it); do not re-add a group-side CE/export button. **prev-value group refine in-game VERIFIED on SEED** (Unchanged/Unchanged/Increased ran clean); Between first-scan live-verify ✅ 2026-12-30 (`[LIVEPASS-C-2026-12-30]`). *(dev-log 2026-06-18.)*
 
-- **P3 — numeric containers as blocks — DONE (opt-in Deep, builds 1283-1285; scalar maps builds 1561-1562)**. The "Deep" toggle treats each numeric `TArray/TSet` + each struct-array/map element as its own block via the recursive `WalkContainerLeaves`, matching the group WITHIN one array (finds the SEED `Tunes[N]` case); single-value Deep forces the existing deep pass on all classes. The scalar-map follow-up added **scalar-valued + scalar-keyed maps** (`TMap<Name,int>` → value block `<map>.Value`, key block `<map>.Key`) by extending `ContainerCacheEntry` with `keyLeafType`/`valueLeafType` — closes the walker TODO **and** the Value Search "Proper scalar-map value/key capture" item (one shared fix); struct sides byte-identical, adversarial 4-lens review 0-confirmed. *Remaining (verify only):* in-game verify of the Deep path + a scalar-map (`Map<Name,int>`) game on SEED. *Parent: dev-log 2026-06-18 deep entry + 2026-06-22 scalar-map entry.*
+- **P3 — numeric containers as blocks — DONE (opt-in Deep, builds 1283-1285; scalar maps builds 1561-1562)**. The "Deep" toggle treats each numeric `TArray/TSet` + each struct-array/map element as its own block via the recursive `WalkContainerLeaves`, matching the group WITHIN one array (finds the SEED `Tunes[N]` case); single-value Deep forces the existing deep pass on all classes. The scalar-map follow-up added **scalar-valued + scalar-keyed maps** (`TMap<Name,int>` → value block `<map>.Value`, key block `<map>.Key`) by extending `ContainerCacheEntry` with `keyLeafType`/`valueLeafType` — closes the walker TODO **and** the Value Search "Proper scalar-map value/key capture" item (one shared fix); struct sides byte-identical, adversarial 4-lens review 0-confirmed. ✅ In-game verify of the Deep path and of scalar maps: 2026-12-30, DumperTest (`[LIVEPASS-C-2026-12-30]`). *Parent: dev-log 2026-06-18 deep entry + 2026-06-22 scalar-map entry.*
 
 - **Snapshot Group Match follow-ups — feature S1-S5 SHIPPED + MERGED main PR #348, in-game VERIFIED on SEED** (spec: [snapshot-group-match-spec.md](snapshot-group-match-spec.md); dev-log 2026-06-23). Remaining optional work, same `Orden` matcher: ~~**(1)** SPC Query "N-field intersection"~~ **DONE — SPC Group** (Single/Group toggle in the SPC tab; the N-snapshot, per-slot predicate-CHAIN generalisation of Snapshot Group Mode B; builds 1575-1584, in-game VERIFIED on SEED, dev-log 2026-06-23). Still open: **(2)** Class Pivot "co-varying tuples" (spec §3.1 row 3); **(3)** array-AS-BLOCK deep (each nested array its own block, like the live deep — both snapshot reuses shipped object-flat: array elements as the owner's leaves); **(4)** the snapshot-wide >2^53 double-precision limitation (carry exact target bytes per width like the DLL's `NumericTargetSet` — affects SPC/Diff/Pivot too, not just group match). All low priority — pick up if a real case motivates it.
 
@@ -8212,8 +8220,8 @@ prev-value refine) and **V1c live-verify**.
   `LocateInGWorldAsync` reach branch AND `NavigateToInstanceFieldAsync`
   (Open-in-Live-Walker — also fixes the offset-0 mis-select for deep candidates).
   Verified by a 4-agent audit (drill-sites + scan/capture correctness); the value
-  was always FOUND — this was the land-ON-it polish. ⚠ in-game live-verify pending
-  (multi-`[N]` 🌍 should land exactly on the SEED `...Tunes[N]` value).
+  was always FOUND — this was the land-ON-it polish. ✅ Live 2026-12-30 on DumperTest's
+  `Arr_TuneBlocks[2].Tunes[4]` (`[LIVEPASS-C-2026-12-30]`).
 
 - **Top-level `TSet<FStruct>` / `TMap<K,FStruct>` depth-1 inner leaves (Value Search)** —
   Effort: **S/M** · Risk: low. The static depth-1 collector (`collectStructArrayInner`)

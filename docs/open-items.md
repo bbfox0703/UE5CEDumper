@@ -64,9 +64,6 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 | `[PEHOOK-2026-08-17]` | LOW | The table of ProcessEvent slots has no live witness for UE 5.2 and for its 4.12-4.14, 4.16, 4.21-4.22 and 4.26 rows; note the slot when such a game runs. | games on UE 5.2, 4.12-4.14, 4.16, 4.21, 4.22, 4.26 | register |
 | `Property freeze (Route B)` | - | Run a property freeze while enemies die, respawn and the level changes: watch frame rate, re-scan timing and that no stale object is written. | Geri (UE 4.27) or a game with respawns; Cheat Engine | register |
 | `[CT-UE4-MULTICAST-SPELLING]` | LOW | See a multicast delegate parameter decoded in Call Trace on UE 4.18-4.22. | OCTOPATH or DQ XI S | todo |
-| `Between first-scan live-verify` | LOW | Run a group scan whose first round uses Between on a slot, on a running game. | SEED BATTLE DESTINY REMASTERED | todo |
-| `in-game verify of the Deep path` | LOW | Run the Deep group scan live on a nested numeric array and on a scalar map. | SEED BATTLE DESTINY REMASTERED | todo |
-| `multi-level 🌍 drill` | LOW | Locate in GWorld on a deep Tunes[N] hit must land on the value itself, not on a parent struct. | SEED BATTLE DESTINY REMASTERED | todo |
 | `Star Wars Jedi: Survivor` | LOW | Global pointer discovery was never tried on this UE 4.26 title. | Star Wars Jedi: Survivor | todo |
 | `Tower of Mask remains untested` | LOW | The rewritten path was confirmed on one of its two named hosts; Tower of Mask was never run. | Tower of Mask | todo |
 | `[CEXPORT-ENUMNAMES-NOTE]` | LOW | The export note that enum dropdowns are missing was never seen on a game, because no host fails to find the enum names. | no host known | todo |
@@ -85,7 +82,6 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 | `[W5-CEXML-FSTRING]` | LOW | Check a string map key inside a flattened record, and the code page of a UE 5.5+ FUtf8String record. | no host known | todo |
 | `[A4-USMAP-CONTAINER-ENUM]` | LOW | See a named enum inside an optional and as a map value in a real USMAP export. | no host known | todo |
 | `[W4-HEXSORT]` | LOW | Six other address columns were never seen with addresses of different length, so their numeric sort is unproven live. | no host known | todo |
-| `[GENAURIP-RECOVERY-2026-08-22]` | LOW | Check that the stricter instruction decode still finds the right object table (GObjects) when only the fallback scan can find it; GNames and GWorld are proven. | no host known | register |
 | `UE5.7+ packed FUObjectItem` | LOW | Packed object items are parsed but never met on a real game; verify and calibrate when one appears. | no host known | todo |
 
 ## 3. Ideas
