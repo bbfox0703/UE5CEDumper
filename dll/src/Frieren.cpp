@@ -609,8 +609,9 @@ bool UE5_Init() {
     ScanProgress::Set(6, "Validating offsets...");
     if (ptrs.GObjects && ptrs.GNames) {
         // Quick sanity check: verify name resolution works for a few objects
+        int verified = 0;
         {
-            int verified = 0, tested = 0;
+            int tested = 0;
             for (int32_t i = 0; i < Aura::GetCount() && tested < 10; ++i) {
                 uintptr_t obj = Aura::GetByIndex(i);
                 if (!obj) continue;
@@ -644,15 +645,20 @@ bool UE5_Init() {
         // list, e.g. Count~1.4K). Instead score every candidate by a spread name-
         // resolution sample and pick the qualifying one with the LARGEST object
         // count: the master GObjects (~millions) dwarfs partial lists (~thousands).
-        // STRICTLY ADDITIVE: runs only when Count==0, so titles that already
+        // STRICTLY ADDITIVE: runs only when no object was read, so titles that already
         // resolve objects are never affected. See docs/avowed-gobjects-fix.md.
+        // [DECOY-WITH-A-COUNT-2026-12-30] A decoy can hold a number that passes for a count. It is one when no item
+        // layout fits what it points at and nothing in it has a name; names alone do not say so, since with a wrong
+        // GNames a real array has none either.
+        bool noObjects = Aura::GetCount() == 0
+                         || (verified == 0 && std::strcmp(Aura::GetItemDetect(), "undetected") == 0);
         // [RESCAN-DECOY-REINIT] Both recoveries move Aura from candidate to candidate (Aura::PoolInFlux); raised only
         // when they run.
-        Aura::PoolInFluxScope recovering(Aura::GetCount() == 0);
-        if (Aura::GetCount() == 0) {
-            LOG_WARN("UE5_Init: GObjects=0x%llX produced 0 objects — likely a decoy match; "
+        Aura::PoolInFluxScope recovering(noObjects);
+        if (noObjects) {
+            LOG_WARN("UE5_Init: GObjects=0x%llX produced 0 objects (Count=%d) — likely a decoy match; "
                      "attempting recovery...",
-                     static_cast<unsigned long long>(ptrs.GObjects));
+                     static_cast<unsigned long long>(ptrs.GObjects), Aura::GetCount());
 
             // Primary recovery: a STATIC FUObjectArray in the module's .data/BSS that
             // no AOB matches (Avowed / Obsidian UE5.3 — even patternsleuth fails). The
@@ -667,6 +673,7 @@ bool UE5_Init() {
             if (staticBase) {
                 Aura::InitRecoveredStaticArray(staticBase, staticStride, staticObjOff, staticUE58, staticLicensee);
                 if (Aura::GetCount() > 0) {
+                    noObjects = false;
                     LOG_INFO("UE5_Init: Recovery SUCCESS (static struct scan) — GObjects 0x%llX -> 0x%llX (Count=%d, stride=%d)",
                              static_cast<unsigned long long>(ptrs.GObjects),
                              static_cast<unsigned long long>(staticBase), Aura::GetCount(), staticStride);
@@ -685,7 +692,7 @@ bool UE5_Init() {
         // Fallback recovery: GObjects genuinely HEAP-allocated (the .data slot holds a
         // pointer to it). Evaluate the data-scan candidates and pick the largest array
         // whose first slots resolve to names — a small partial list must not win.
-        if (Aura::GetCount() == 0) {
+        if (noObjects) {
             std::vector<uintptr_t> candidates;
             bool heapCancelled = false;   // [P1-GENAU-ABORT]
             Genau::CollectGObjectsCandidates(candidates, ptrs.GObjects, 16, &heapCancelled);
@@ -748,7 +755,7 @@ bool UE5_Init() {
             } else {
                 LOG_WARN("UE5_Init: Recovery failed — no candidate qualified as an object array; "
                          "restoring original GObjects");
-                Aura::Init(ptrs.GObjects);  // keep state consistent (Count stays 0)
+                Aura::Init(ptrs.GObjects);  // keep state consistent
             }
         }
         recovering.End();

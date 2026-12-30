@@ -1643,7 +1643,7 @@ uintptr_t GetFunctionCodeAddr(uintptr_t funcAddr);
 // Aura reads now. An empty pool latches "not found" for the process.
 void ResetUFunctionFuncDetection();
 
-// [RESCAN-DECOY-REINIT] True while a recovery moves Aura from candidate array to candidate array (UE5_Init's Count == 0
+// [RESCAN-DECOY-REINIT] True while a recovery moves Aura from candidate array to candidate array (UE5_Init's
 // recoveries, apply_rescan's choice): what Aura reads then is a candidate, not the session's pool, and a one-shot
 // detection must not take it for one.
 bool PoolInFlux();
