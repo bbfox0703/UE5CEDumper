@@ -377,9 +377,13 @@ public partial class CallTraceViewModel : ViewModelBase
             }
             var trace = read.Trace;
 
-            // Read: give the game its memory back now, not at the next Start or when the UI disconnects.
-            try { await _dump.PeTraceReleaseAsync(info.Gen, CancellationToken.None); }
-            catch (Exception ex) { _log.Warn($"CallTrace: release failed ({ex.Message})"); }
+            // Read: give the game its memory back now, not at the next Start or when the UI disconnects. Only that game: the
+            // number is one process's, and in the next one it is another recording. The DLL frees a trace whose client left.
+            if (connection == _connection)
+            {
+                try { await _dump.PeTraceReleaseAsync(info.Gen, CancellationToken.None); }
+                catch (Exception ex) { _log.Warn($"CallTrace: release failed ({ex.Message})"); }
+            }
 
             _trace = trace;
             _traceModule = module;
