@@ -48,6 +48,27 @@ public class CoordLuaParserTests
         Assert.Empty(r.Issues);
     }
 
+    /// <summary>[COORDLUA-CRLF-2026-12-30] What Cheat Engine's script editor copies, and every .CT it saves, ends its lines
+    /// with CR LF.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Parse_reads_a_script_whose_lines_end_in_CRLF(bool asTableXml)
+    {
+        var script = CoordLibraryScriptGenerator.Generate(
+            new[]
+            {
+                new CoordEntry { Uid = "a", Label = "One", Map = "M", X = 1, Y = 2, Z = 3 },
+                new CoordEntry { Uid = "b", Label = "Two", Map = "M", X = 4, Y = 5, Z = 6 },
+            }, CoordLibraryScriptGenerator.Flavour.Dll, 100, out _);
+        if (asTableXml) script = CheatTableBuilder.WrapAaScriptXml("Coordinate Library", script);
+
+        var r = CoordLuaParser.Parse(script.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+
+        Assert.Empty(r.Issues);
+        Assert.Equal(new[] { "One", "Two" }, r.Entries.Select(e => e.Label));
+    }
+
     [Fact]
     public void GenerateThenParse_IsLosslessAcrossTheHardCases()
     {

@@ -5426,4 +5426,45 @@ public class TeleportViewModelTests
         Assert.Contains("Pose read (raw)", vm.StatusText, StringComparison.Ordinal);
     }
 
+    private static string CoordCsv(IEnumerable<CoordEntry> rows) =>
+        "uid,label,group,map,x,y,z,pitch,yaw,roll\n"
+        + string.Concat(rows.Select(e => System.FormattableString.Invariant(
+            $"{e.Uid},{e.Label},{e.Group},{e.Map},{e.X},{e.Y},{e.Z},{e.Pitch},{e.Yaw},{e.Roll}\n")));
+
+    /// <summary>[COORDIMPORT-STALE-2026-12-30] The preview says what Apply will do, also after "Replace" is ticked.</summary>
+    [Fact]
+    public async Task Ticking_Replace_rewrites_the_import_preview()
+    {
+        var vm = await CoordLibraryVmAsync();
+        vm.BuildImportPreview(CoordCsvCodec.Parse("label,map,x,y,z\nNew,M,1,2,3\n"), "t.csv");
+        Assert.DoesNotContain("removed", vm.CoordImportPreview);
+
+        vm.CoordImportReplace = true;
+        Assert.Contains("3 removed", vm.CoordImportPreview);
+
+        vm.CoordImportReplace = false;
+        Assert.DoesNotContain("removed", vm.CoordImportPreview);
+        Assert.Contains("1 added", vm.CoordImportPreview);
+    }
+
+    /// <summary>[COORDIMPORT-STALE-2026-12-30] A library edit between the preview and Apply: the rows deleted since are added
+    /// again, and the preview says so.</summary>
+    [Fact]
+    public async Task An_import_after_a_delete_brings_the_deleted_rows_back()
+    {
+        var vm = await CoordLibraryVmAsync();
+        vm.BuildImportPreview(CoordCsvCodec.Parse(CoordCsv(vm.CoordEntries)), "t.csv");
+        Assert.Contains("3 unchanged", vm.CoordImportPreview);
+
+        foreach (var label in new[] { "Cave", "Castle" })
+        {
+            vm.SelectedCoord = vm.CoordResults.First(r => r.Label == label);
+            vm.DeleteCoordCommand.Execute(null);
+        }
+        Assert.Contains("2 added", vm.CoordImportPreview);
+
+        vm.ApplyCoordImportCommand.Execute(null);
+        Assert.Equal(new[] { "Beach", "Castle", "Cave" }, vm.CoordEntries.Select(e => e.Label).OrderBy(s => s, StringComparer.Ordinal));
+        Assert.False(vm.HasPendingCoordImport);
+    }
 }

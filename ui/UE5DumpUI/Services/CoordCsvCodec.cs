@@ -205,7 +205,7 @@ public static class CoordCsvCodec
     // ── Read ────────────────────────────────────────────────────────────
 
     /// <summary>Read a CSV file, tolerating a UTF-8 BOM and any line ending.</summary>
-    public static CoordCsvParseResult ParseFile(string path)
+    public static CoordCsvParseResult ParseFile(string path, Encoding? ansi = null)
         => Parse(File.ReadAllText(path, Encoding.UTF8));   // .NET strips a leading BOM
 
     /// <summary>
