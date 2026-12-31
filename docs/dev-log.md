@@ -29,6 +29,18 @@ builds ≤696 in
 
 -----
 
+## 2026-12-31 (build 3852) — Maps, sets and optionals show their text and enum names
+
+- **A string or a text inside a map or a set shows as text, and an enum there or in an optional by its name**
+  `[CONTAINER-ELEMENT-TEXT-2026-12-31]`. Before, a map keyed by a string showed raw bytes, an enum value showed as `02`, and an optional
+  enum as `(set)`. It shows in Live Walker, in the exports' row names, and as the dropdown of a map's enum value in Copy CE XML.
+- **A text taken from a string table shows on UE 5.8**; it read `(empty)`.
+- **Cheat Engine shows a UTF-8 string's characters** `[CEXML-UTF8-CODEPAGE-2026-12-31]`: a copied record of a UE 5.5+ UTF-8 string turned
+  every character outside ASCII into others. Copy the record again; one already in a table has *Codepage* to untick.
+- **Checked on the test projects** `[DUMPERTEST-LIVE-2026-12-31]`: seven more rows of the open list closed. A snapshot of a very large
+  container is the same with 90% of the processor taken by something else; past that it is cut short, and says so.
+- UE5DumpUI.exe (AOT-trimmed) 68,212,736 bytes; UE5Dumper.dll 4,133,888 bytes.
+
 ## 2026-12-31 (build 3851) — Two audits' owed checks run live, and closing the window with a game connected stays quiet
 
 - Closing UE5DumpUI while a game was connected could raise an error in the background as the connection went after the
