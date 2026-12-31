@@ -312,8 +312,8 @@ TArray header, only the char width differs):
 | UE Property | Child Vartype | Note |
 |-------------|---------------|------|
 | `StrProperty` (FString, wchar_t*) | `Unicode String` | wide / UTF-16 |
-| `Utf8StrProperty` (FUtf8String, UTF-8) | `String` | CE Structure Dissect has only `String` / `Unicode String` (no CodePage option), so UTF-8 multibyte cannot be decoded here — a CSX format limitation. Use CE XML (CodePage=1) for correct UTF-8 display. |
-| `AnsiStrProperty` (FAnsiString, ANSI) | `String` | 1-byte ANSI |
+| `Utf8StrProperty` (FUtf8String, UTF-8) | `String` | CE shows a `String`'s bytes as UTF-8, so multibyte text is right |
+| `AnsiStrProperty` (FAnsiString, ANSI) | `String` | 1-byte ANSI. Structure Dissect has no CodePage option, so non-ASCII characters are taken for UTF-8; CE XML (CodePage=1) shows them |
 
 ### Format Version: Pre-CE-7.7 vs CE-7.7+ (bit-field bools)
 
@@ -553,8 +553,8 @@ layout those parsers need to read a game's assets, saves and network traffic.
 | NameProperty | 4 Bytes | | | FName index |
 | EnumProperty | Byte / 2 / 4 / 8 Bytes | | | width = property byte size; + DropDownList |
 | StrProperty | String | | | Unicode=1, CodePage=0, Offsets=[0]; read-only DropDownList unless Options ▸ Editable string records |
-| Utf8StrProperty | String | | | Unicode=0, **CodePage=1**, Offsets=[0] (UE5.5+ FUtf8String); read-only DropDownList unless Options ▸ Editable string records |
-| AnsiStrProperty | String | | | Unicode=0, CodePage=0, Offsets=[0] (UE5.5+ FAnsiString); read-only DropDownList unless Options ▸ Editable string records |
+| Utf8StrProperty | String | | | Unicode=0, CodePage=0, Offsets=[0] (UE5.5+ FUtf8String; CE's own text is UTF-8, so nothing is converted); read-only DropDownList unless Options ▸ Editable string records |
+| AnsiStrProperty | String | | | Unicode=0, **CodePage=1**, Offsets=[0] (UE5.5+ FAnsiString; CE converts from this PC's code page); read-only DropDownList unless Options ▸ Editable string records |
 | ObjectProperty | 8 Bytes | | ✓ | Pointer |
 | ClassProperty | 8 Bytes | | ✓ | Pointer |
 | WeakObjectProperty | 8 Bytes | | ✓ | |

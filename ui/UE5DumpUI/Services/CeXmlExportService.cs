@@ -2609,13 +2609,11 @@ public static class CeXmlExportService
                 ? field.Name : DecorateDesc(field.Name, field.Offset, LeafTypeLabel(field));
 
             // FString-family (StrProperty / Utf8StrProperty / AnsiStrProperty): emit as a
-            // CE String leaf with pointer deref to the Data buffer. Wide (UTF-16) vs byte,
-            // and UTF-8 byte (CodePage), are selected by the Unicode/CodePage flags.
+            // CE String leaf with pointer deref to the Data buffer, its Unicode / CodePage flags from the type.
             if (IsStringProperty(field.TypeName))
             {
                 EmitStringLeaf(sb, indent, ScalarDesc(), $"+{CeOffset(field):X}",
-                    offsets: [0], unicode: field.TypeName == "StrProperty",
-                    codepage: field.TypeName == "Utf8StrProperty");
+                    offsets: [0], typeName: field.TypeName);
                 continue;
             }
 
@@ -2936,8 +2934,7 @@ public static class CeXmlExportService
             if (IsStringProperty(child.TypeName))
             {
                 EmitStringLeaf(sb, indent, desc, $"+{combinedOffset:X}",
-                    offsets: [0], unicode: child.TypeName == "StrProperty",
-                    codepage: child.TypeName == "Utf8StrProperty");
+                    offsets: [0], typeName: child.TypeName);
                 continue;
             }
 
@@ -3001,8 +2998,7 @@ public static class CeXmlExportService
             if (IsStringProperty(child.TypeName))
             {
                 EmitStringLeaf(sb, indent, desc, address,
-                    offsets: [0, child.Offset], unicode: child.TypeName == "StrProperty",
-                    codepage: child.TypeName == "Utf8StrProperty");
+                    offsets: [0, child.Offset], typeName: child.TypeName);
                 continue;
             }
             var ceField = MapCeField(child) ?? new CeFieldInfo("8 Bytes", ShowAsHex: true);
@@ -4171,8 +4167,7 @@ public static class CeXmlExportService
                     EmitStringLeaf(sb, fieldIndent,
                         DecorateDesc(rowField.Name, rowField.Offset, LeafTypeLabel(rowField)),
                         $"+{rowField.Offset:X}", offsets: [0],
-                        unicode: rowField.TypeName == "StrProperty",
-                        codepage: rowField.TypeName == "Utf8StrProperty");
+                        typeName: rowField.TypeName);
                     continue;
                 }
 
@@ -4456,14 +4451,16 @@ public static class CeXmlExportService
     /// Emit a CE String leaf with proper Length/Unicode/CodePage/ZeroTerminate.
     /// CE's String type encodes three modes via the Unicode + CodePage flags:
     ///   StrProperty     = FString (wchar_t*, UTF-16)  -> Unicode=1, CodePage=0
-    ///   AnsiStrProperty = FAnsiString (char*, ANSI)   -> Unicode=0, CodePage=0
-    ///   Utf8StrProperty = FUtf8String (char*, UTF-8)  -> Unicode=0, CodePage=1
+    ///   AnsiStrProperty = FAnsiString (char*, ANSI)   -> Unicode=0, CodePage=1
+    ///   Utf8StrProperty = FUtf8String (char*, UTF-8)  -> Unicode=0, CodePage=0
+    /// CodePage=1 converts from this PC's code page to the UTF-8 CE's own text is in, so a UTF-8 string must not have it:
+    /// it would be converted a second time. [CEXML-UTF8-CODEPAGE-2026-12-31]
     /// All three share the FString TArray header { Data ptr, int32 Count, int32 Max },
     /// so Offsets=[0] dereferences the Data pointer to reach the character buffer.
     /// CE's value editor cannot write the record unless the export allows it: <see cref="StringRecordReadOnlyList"/>.
     /// </summary>
     private static void EmitStringLeaf(StringBuilder sb, string indent, string description,
-        string address, int[]? offsets, bool unicode, bool codepage = false)
+        string address, int[]? offsets, string typeName)
     {
         _emitChars = sb.Length;
         // CE String display window: the per-export "String Length" option (default 256,
@@ -4478,8 +4475,8 @@ public static class CeXmlExportService
         EmitRowColor(sb, indent);
         sb.AppendLine($"{indent}  <VariableType>String</VariableType>");
         sb.AppendLine($"{indent}  <Length>{length}</Length>");
-        sb.AppendLine($"{indent}  <Unicode>{(unicode ? 1 : 0)}</Unicode>");
-        sb.AppendLine($"{indent}  <CodePage>{(codepage ? 1 : 0)}</CodePage>");
+        sb.AppendLine($"{indent}  <Unicode>{(typeName == "StrProperty" ? 1 : 0)}</Unicode>");
+        sb.AppendLine($"{indent}  <CodePage>{(typeName == "AnsiStrProperty" ? 1 : 0)}</CodePage>");
         sb.AppendLine($"{indent}  <ZeroTerminate>1</ZeroTerminate>");
         if (!_ceEditableStrings)
             sb.AppendLine($"{indent}  <DropDownList ReadOnly=\"1\">{EscapeXmlContent(StringRecordReadOnlyList)}</DropDownList>");
@@ -4499,7 +4496,7 @@ public static class CeXmlExportService
     private static void EmitContainerStringLeaf(StringBuilder sb, string indent, string description,
         string address, string typeName) =>
         EmitStringLeaf(sb, indent, description, address, offsets: [0],
-            unicode: typeName == "StrProperty", codepage: typeName == "Utf8StrProperty");
+            typeName: typeName);
 
     /// <summary>
     /// Emit a CE &lt;Color&gt; element for the entry currently being written, when an alternating
@@ -4879,7 +4876,7 @@ public static class CeXmlExportService
     }
 
     /// <summary>[AOBM-PLUSCE-FIDELITY] Which FString-family string a record reads. CE's String type can say UTF-16 or
-    /// one-byte; the plugin cannot set <c>CodePage</c>, so a UTF-8 string arrives as a one-byte one.</summary>
+    /// one-byte; the plugin cannot set <c>CodePage</c>, so an ANSI string arrives as one CE shows as UTF-8.</summary>
     public enum CeStringKind { None, Utf16, Ansi, Utf8 }
 
     // CE TVariableType numeric codes for AOBMaker CreateMemoryRecord.

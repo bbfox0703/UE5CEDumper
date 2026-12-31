@@ -424,9 +424,8 @@ public static class CsxExportService
     /// <summary>
     /// Build a child Structure for an FString-family pointer (Data ptr → string buffer).
     /// FString uses the wide "Unicode String"; FUtf8String/FAnsiString are 1-byte "String".
-    /// CE's Structure Dissect has only these two string Vartypes (no CodePage option), so a
-    /// UTF-8 FUtf8String falls back to "String" — CE renders it byte-wise and cannot decode
-    /// multibyte UTF-8 (a CSX format limitation; CE XML's CodePage flag has no CSX equivalent).
+    /// CE's Structure Dissect has only these two string Vartypes: it takes a "String"'s bytes for UTF-8, so a
+    /// FUtf8String is right and a FAnsiString's non-ASCII characters are not (CE XML's CodePage flag has no CSX equivalent).
     /// </summary>
     /// [CSX-STRCHILD-BYTESIZE] The string child's display window, in CHARACTERS -- the toolbar "String Len",
     /// the same unit as CE XML's &lt;Length&gt;. Set once per export; never read before GenerateCsxAsync assigns it.
