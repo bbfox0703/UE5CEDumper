@@ -2513,6 +2513,17 @@ static void Words() {
             Put(ref + 0x30, uintptr_t(0));
             s += " not asked for yet " + read(t);
         }
+        const auto counts = [&](uintptr_t of) { const uintptr_t c = of - 0x10; Put(c, kVt()); Put(c + 8, 1); Put(c + 12, 2); return c; };
+        const auto inBlock = [&](size_t n) { return Data(n + 0x10) + 0x10; };   // an object right after its counts
+        {   // 5.8: one pointer fewer in front, and no translation in the entry
+            const uintptr_t t = Data(0x28), ref = inBlock(0x60), e = inBlock(0x28);
+            Put(t, kVt()); Put(t + 8, 1); Put(t + 0x18, ref); Put(t + 0x20, counts(ref));
+            Put(ref, counts(ref)); Name(ref + 8, "Menu"); Put(ref + 0x10, 0x536D8); Put(ref + 0x14, 2); Put(ref + 0x18, e); Put(ref + 0x20, counts(e));
+            Put(e, Data(8)); Put(e + 8, Data(8)); Wide(e + 0x10, L"Attack"); Put(e + 0x20, 0x536D8);
+            s += " 5.8 not asked for yet " + read(t);
+            Put(ref + 0x28, counted(L"Angriff"));
+            s += " " + read(t);
+        }
         const uintptr_t late = Data(0x28), ref = Data(0x60);   // 4.22 to 4.27
         Put(late, kVt()); Put(late + 8, kVt()); Put(late + 0x18, ref); Wide(ref + 0x20, L"MENU_ATTACK"); Put(ref + 0x30, entry(L"Attack", shared(L"Angriff")));
         s += " 4.27 " + read(late);

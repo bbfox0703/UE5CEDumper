@@ -1729,8 +1729,8 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
       R"~~(It:MapProperty@30/80 hex='0000000000000000 00000000 00000000' mapCount=0 key='IntProperty' val='FloatProperty' keySize=4 valSize=4)~~" },
     { "map.enum-enum",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='EnumProperty' val='ByteProperty' keySize=1 valSize=1 mapData=<#1> valAt=1 stride=12
-    pair[0] keyHex='01' value='255' valueHex='FF'
-    pair[1] keyHex='09' value='8' valueHex='08')~~" },
+    pair[0] key='EColor::Green' keyHex='01' value='EColor::MAX' valueHex='FF'
+    pair[1] key='9' keyHex='09' value='8' valueHex='08')~~" },
     { "map.gone",
       R"~~(It:MapProperty@30/80 typed='(TMap — unreadable at +0x30, not read)' mapCount=0 key='IntProperty' val='FloatProperty' keySize=4 valSize=4)~~" },
     { "map.half-gone",
@@ -1799,7 +1799,7 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
     pair[1] keyHex='00000000000000000000000000000000' valueHex='00000000000000000000000000000000')~~" },
     { "map.string-text",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='StrProperty' val='TextProperty' keySize=16 valSize=24 mapData=<#1> valAt=16 stride=48
-    pair[0] keyHex='<#2>0400000004000000' valueHex='<#3>0000000000000000'
+    pair[0] key='key' keyHex='<#2>0400000004000000' value='value' valueHex='<#3>0000000000000000'
     pair[1] keyHex='00000000000000000000000000000000' valueHex='00000000000000000000000000000000')~~" },
     { "map.struct-struct",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='StructProperty' val='StructProperty' keySize=12 valSize=12 mapData=<#1> keyStructAt=<Vector> keyStruct='Vector' valStructAt=<Vector> valStruct='Vector' valAt=12 stride=32
@@ -1809,7 +1809,7 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
       R"~~(It:MapProperty@30/80 typed='(TMap - FStructProperty::Struct unread, pairs not read)' hex='<#1> 00000001 00000000' mapCount=1 key='StructProperty' val='IntProperty' keySize=12 valSize=4 mapData=<#1>)~~" },
     { "map.utf8-ansi",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='Utf8StrProperty' val='AnsiStrProperty' keySize=16 valSize=16 mapData=<#1> valAt=16 stride=40
-    pair[0] keyHex='<#2>0400000004000000' valueHex='<#3>0600000006000000'
+    pair[0] key='key' keyHex='<#2>0400000004000000' value='value' valueHex='<#3>0600000006000000'
     pair[1] keyHex='00000000000000000000000000000000' valueHex='00000000000000000000000000000000')~~" },
     { "map.weak-weak",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='WeakObjectProperty' val='WeakObjectProperty' keySize=8 valSize=8 mapData=<#1> valAt=8 stride=24
@@ -2236,7 +2236,7 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.bool.unset",
       R"~~(It:OptionalProperty@30/2 typed='(unset)' hex='0100')~~" },
     { "optional.byte-enum.blank",
-      R"~~(It:OptionalProperty@30/2 typed='0' hex='0001')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::Red' hex='0001')~~" },
     { "optional.byte-enum.gone",
       R"~~(It:OptionalProperty@30/2 typed='(optional — unreadable at +0x30, not read)')~~" },
     { "optional.byte-enum.intrusive",
@@ -2244,7 +2244,7 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.byte-enum.intrusive.blank",
       R"~~(It:OptionalProperty@30/1 typed='(optional: the unset state of an intrusive ByteProperty is not decoded)' hex='00')~~" },
     { "optional.byte-enum.set",
-      R"~~(It:OptionalProperty@30/2 typed='255' hex='FF01')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::MAX' hex='FF01')~~" },
     { "optional.byte-enum.unset",
       R"~~(It:OptionalProperty@30/2 typed='(unset)' hex='FF00')~~" },
     { "optional.byte.blank",
@@ -2296,7 +2296,7 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.double.unset",
       R"~~(It:OptionalProperty@30/16 typed='(unset)' hex='00000000000004400000000000000000')~~" },
     { "optional.enum.blank",
-      R"~~(It:OptionalProperty@30/2 typed='(set)' hex='0001')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::Red' hex='0001')~~" },
     { "optional.enum.gone",
       R"~~(It:OptionalProperty@30/2 typed='(optional — unreadable at +0x30, not read)')~~" },
     { "optional.enum.intrusive",
@@ -2304,9 +2304,9 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.enum.intrusive.blank",
       R"~~(It:OptionalProperty@30/1 typed='(optional: the unset state of an intrusive EnumProperty is not decoded)' hex='00')~~" },
     { "optional.enum.set",
-      R"~~(It:OptionalProperty@30/2 typed='(set)' hex='0101')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::Green' hex='0101')~~" },
     { "optional.enum.unknown.blank",
-      R"~~(It:OptionalProperty@30/2 typed='(set)' hex='0001')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::Red' hex='0001')~~" },
     { "optional.enum.unknown.gone",
       R"~~(It:OptionalProperty@30/2 typed='(optional — unreadable at +0x30, not read)')~~" },
     { "optional.enum.unknown.intrusive",
@@ -2314,7 +2314,7 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.enum.unknown.intrusive.blank",
       R"~~(It:OptionalProperty@30/1 typed='(optional: the unset state of an intrusive EnumProperty is not decoded)' hex='00')~~" },
     { "optional.enum.unknown.set",
-      R"~~(It:OptionalProperty@30/2 typed='(set)' hex='0901')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='9' hex='0901')~~" },
     { "optional.enum.unknown.unset",
       R"~~(It:OptionalProperty@30/2 typed='(unset)' hex='0900')~~" },
     { "optional.enum.unset",
@@ -3393,8 +3393,8 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~(It:SetProperty@30/80 hex='0000000000000000 00000000 00000000' setCount=0 elem='IntProperty' setElemSize=4)~~" },
     { "set.enum",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='EnumProperty' setElemSize=1 setStride=12 setData=<#1>
-    pair[0] keyHex='01'
-    pair[1] keyHex='09')~~" },
+    pair[0] key='EColor::Green' keyHex='01'
+    pair[1] key='9' keyHex='09')~~" },
     { "set.gone",
       R"~~(It:SetProperty@30/80 typed='(TSet — unreadable at +0x30, not read)' setCount=0 elem='IntProperty' setElemSize=4)~~" },
     { "set.int",
@@ -3425,8 +3425,8 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
     pair[0] keyHex='00000000000000000000000000000000')~~" },
     { "set.string",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StrProperty' setElemSize=16 setStride=24 setData=<#1>
-    pair[0] keyHex='<#2>0400000004000000'
-    pair[1] keyHex='<#3>0400000004000000')~~" },
+    pair[0] key='one' keyHex='<#2>0400000004000000'
+    pair[1] key='two' keyHex='<#3>0400000004000000')~~" },
     { "set.struct",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StructProperty' setElemSize=12 setStride=20 setData=<#1> elemStructAt=<Vector> elemStruct='Vector'
     pair[0] key='{X=1, Y=0, Z=0}' keyHex='0000803F0000000000000000'
@@ -3455,7 +3455,7 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
     pair[1] key='{X=2.5, W=3.5}' keyHex='00000000000004400000000000000000')~~" },
     { "set.utf8",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000001 00000000' setCount=1 elem='Utf8StrProperty' setElemSize=16 setStride=24 setData=<#1>
-    pair[0] keyHex='<#2>0400000004000000')~~" },
+    pair[0] key='one' keyHex='<#2>0400000004000000')~~" },
     { "set.weak",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000003 00000000' setCount=3 elem='WeakObjectProperty' setElemSize=8 setStride=16 setData=<#1>
     pair[0] keyHex='0700000046000000'
@@ -4787,7 +4787,7 @@ Hi, said to be 200 ''
     { "word.text.neighbour",
       R"~~(empty '' a pointer's bytes '')~~" },
     { "word.text.table",
-      R"~~(5.6 'Angriff' not asked for yet 'Attack' 5.0 'Angriff' not asked for yet 'Attack' 4.27 'Angriff' 4.21 'Angriff' unloaded '' 4.18 'Attack' unloaded '')~~" },
+      R"~~(5.6 'Angriff' not asked for yet 'Attack' 5.0 'Angriff' not asked for yet 'Attack' 5.8 not asked for yet 'Attack' 'Angriff' 4.27 'Angriff' 4.21 'Angriff' unloaded '' 4.18 'Attack' unloaded '')~~" },
     { "word.text.transformed",
       R"~~('SAVE')~~" },
     { "word.text.translated",
