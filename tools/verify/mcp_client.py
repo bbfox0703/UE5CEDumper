@@ -2481,7 +2481,7 @@ ARCHETYPE_CLASS, ARCHETYPE_FIELD = "CharacterMovementComponent", "MaxWalkSpeed"
 PACKED_FIELD = "bCanBeDamaged"
 # The third-person template's anim Blueprints: ABP_Quinn_C derives from ABP_Manny_C, whose own variable this is.
 BP_CLASS, BP_SUBCLASS, BP_FIELD = "ABP_Manny_C", "ABP_Quinn_C", "GroundSpeed"
-# tools/ue-sample/make_blueprint_fields.py: two siblings under AActor, each with an int of this name; one of each spawned.
+# tools/ue-sample/make_blueprint_fields.py: two siblings under AActor, each with a float of this name; one of each spawned.
 BP_SIBLINGS, BP_SHARED = ("BP_FieldsA_C", "BP_FieldsB_C"), "Shared"
 
 
@@ -2740,13 +2740,14 @@ def run_field_grant(exe: str, pid: int | None) -> int:
             a_target = paths[a_cls] + ":" + BP_SHARED
             r, d, _ = call(GRANT_FIELD, {"field": BP_SHARED, "class": paths[a_cls], "scope_ack": ack})
             ck.check(not r.get("isError"), f"{a_target} granted", d)
+            as_hex = lambda v: struct.pack("<f", v).hex().upper()
             r, d = write(sib[a_cls][0], BP_SHARED, "7711")
             wrote("sibling", sib[a_cls][0], BP_SHARED, r, d)
-            ck.check(not r.get("isError") and d.get("after") == _le_hex(7711, 4), f"written on {a_cls}", d)
-            refused("sibling-b", sib[b_cls][0], BP_SHARED, "7711", "",
+            ck.check(not r.get("isError") and d.get("after") == as_hex(7711.0), f"written on {a_cls}", d)
+            refused("sibling-b", sib[b_cls][0], BP_SHARED, "7711", GRANT_FIELD,
                     f"{b_cls}'s {BP_SHARED}, the sibling's own variable of that name: refused, nothing written")
             if "sibling" in changed:
-                put_back("sibling", BP_SHARED, lambda b: str(int.from_bytes(bytes.fromhex(b), "little", signed=True)))
+                put_back("sibling", BP_SHARED, lambda b: repr(struct.unpack("<f", bytes.fromhex(b))[0]))
             r, d, _ = call("revoke_grants", {"kind": "field", "field": a_target})
             ck.check(not r.get("isError") and d.get("revoked") == 1, f"{a_target}'s grant revoked", d)
 
