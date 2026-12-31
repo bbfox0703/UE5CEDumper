@@ -148,7 +148,7 @@ def log_only():
 def write_fails():
     """Windows refuses the DLL one protection change: its own import of VirtualProtect answers 0 for one command."""
     import pefile
-    dll = HERE.parent.parent / "build/bin/UE5Dumper.dll"
+    dll = HERE.parent.parent / "dist/UE5Dumper.dll"
     pe = pefile.PE(str(dll), fast_load=True)
     pe.parse_data_directories([pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
     slot = next(i.address - pe.OPTIONAL_HEADER.ImageBase for e in pe.DIRECTORY_ENTRY_IMPORT for i in e.imports
