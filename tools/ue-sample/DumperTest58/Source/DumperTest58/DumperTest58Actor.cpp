@@ -12,6 +12,7 @@
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <Windows.h>
 #include "Windows/HideWindowsPlatformTypes.h"
+#include "Internationalization/StringTableRegistry.h"
 
 namespace
 {
@@ -117,6 +118,19 @@ void ADumperTest58Actor::BeginPlay()
 		Arr_Narrow[i].TextA = FAnsiString::Printf("AnsiRow%d", i);
 	}
 	Soft_Anchor = Anchor.Get();
+
+	Opt_Kind = EDumperTest58SnapKind::Beta;
+	Map_NameToKind.Add(TEXT("KindA"), EDumperTest58SnapKind::Alpha);
+	Map_NameToKind.Add(TEXT("KindG"), EDumperTest58SnapKind::Gamma);
+	Opt_ByteKind = TEnumAsByte<EDumperTest58ByteKind>(DT58BK_Two);
+	Map_NameToByteKind.Add(TEXT("ByteO"), DT58BK_One);
+	Map_NameToByteKind.Add(TEXT("ByteT"), DT58BK_Three);
+	Map_StrToRecord.Add(TEXT("Rec One")).A = 58101;
+	Map_StrToRecord.Add(TEXT("Rec Two")).A = 58102;
+	LOCTABLE_NEW("DT58Table", "DumperTest58");
+	LOCTABLE_SETSTRING("DT58Table", "Line", "From the table 58");
+	Text_Table = LOCTABLE("DT58Table", "Line");
+	Text_Plain = FText::FromString(TEXT("Not from a table 58"));
 
 	// [LIVEFUNCS-TIMELINE-2026-10-04] The trace chain. The timer calls a plain C++ method (no ProcessEvent), which
 	// dispatches Outer through ProcessEvent: the trace sees Outer as a root.
