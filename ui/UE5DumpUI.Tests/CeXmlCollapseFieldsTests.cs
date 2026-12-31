@@ -160,8 +160,8 @@ public class CeXmlCollapseFieldsTests
 
     [Theory]
     [InlineData("StrProperty", "1", "0")]
-    [InlineData("Utf8StrProperty", "0", "1")]
-    [InlineData("AnsiStrProperty", "0", "0")]
+    [InlineData("Utf8StrProperty", "0", "0")]
+    [InlineData("AnsiStrProperty", "0", "1")]
     public void A_string_keeps_its_encoding(string type, string unicode, string codePage)
     {
         var text = new LiveFieldValue { Name = "Title", TypeName = type, Offset = 0x30, Size = 16 };
