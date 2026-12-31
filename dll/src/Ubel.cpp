@@ -759,15 +759,18 @@ static std::string TextOfTableEntry(uintptr_t entry) {
 static std::string TextOfTableReference(uintptr_t ref) {
     if (!ref) return "";
     constexpr int kFirst = 0x20, kLast = 0x40;
+    constexpr int kEntryFrom58 = 0x18;   // one pointer earlier from 5.8 on, where the object's weak link to itself is one
     for (int off = kFirst; off <= kLast; off += 8) {
         std::string s = TextOfDisplayBlock(PtrAt(ref + off));
         if (!s.empty()) return s;
     }
     for (int off = kFirst; off <= kLast; off += 8) {
-        std::string s = TextOfTableEntry(PtrAt(ref + off));
+        const uintptr_t entry = PtrAt(ref + off);
+        if (HoldsVtable(entry)) continue;   // the count of who holds the entry, not an entry
+        std::string s = TextOfTableEntry(entry);
         if (!s.empty()) return s;
     }
-    return "";
+    return TextOfTableEntry(PtrAt(ref + kEntryFrom58));
 }
 
 // UE4's TTextData<history> at `data`.
@@ -4427,6 +4430,20 @@ static std::string PreferLayout(const uint8_t* buf, int32_t size,
     return InterpretValue(typeName, buf, size);
 }
 
+// What an element of a map or a set shows, or an optional's value: `prop` declares it and `addr` is where it lies. A
+// string's or a text's own bytes are only a header, so it is read at `addr`; an enum shows its name, or its number when
+// the value has none. [CONTAINER-ELEMENT-TEXT-2026-12-31]
+static std::string ElementText(uintptr_t prop, const std::string& typeName, const uint8_t* buf, int32_t size,
+                               uintptr_t structAddr, uintptr_t addr) {
+    if (StringPropertyWidth(typeName)) return ReadStringPropertyAt(typeName, addr, 0);
+    if (typeName == "TextProperty") return ReadFTextString(addr);
+    if (const uintptr_t e = ReadPropertyEnum(prop, typeName)) {
+        std::string name;
+        const int64_t raw = ReadEnumNamed(buf, size, NamesOf(e), name, IsUnsignedEnum(prop, typeName));
+        return name.empty() ? std::to_string(raw) : name;
+    }
+    return PreferLayout(buf, size, structAddr, typeName);
+}
 
 // ============================================================
 // IsScalarArrayType — check if an inner type name supports inline
@@ -7667,8 +7684,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                 // Read key bytes
                                 std::vector<uint8_t> keyBuf(fv.mapKeySize);
                                 if (Macht::ReadBytesSafe(elemAddr, keyBuf.data(), fv.mapKeySize)) {
-                                    ce.key = PreferLayout(keyBuf.data(), fv.mapKeySize, fv.mapKeyStructAddr,
-                                                                  keyTypeName);
+                                    ce.key = ElementText(keyProp, keyTypeName, keyBuf.data(), fv.mapKeySize,
+                                                         fv.mapKeyStructAddr, elemAddr);
                                     // Hex
                                     std::string kh;
                                     int klen = (std::min)(fv.mapKeySize, 16);
@@ -7698,8 +7715,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                 // Read value bytes (at aligned offset within pair)
                                 std::vector<uint8_t> valBuf(fv.mapValueSize);
                                 if (Macht::ReadBytesSafe(elemAddr + valOffset, valBuf.data(), fv.mapValueSize)) {
-                                    ce.value = PreferLayout(valBuf.data(), fv.mapValueSize, fv.mapValueStructAddr,
-                                                                    valueTypeName);
+                                    ce.value = ElementText(valueProp, valueTypeName, valBuf.data(), fv.mapValueSize,
+                                                           fv.mapValueStructAddr, elemAddr + valOffset);
                                     std::string vh;
                                     int vlen = (std::min)(fv.mapValueSize, 16);
                                     for (int h = 0; h < vlen; ++h) {
@@ -7855,8 +7872,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                 ce.index = idx;
                                 std::vector<uint8_t> keyBuf(fv.mapKeySize);
                                 if (Macht::ReadBytesSafe(elemAddr, keyBuf.data(), fv.mapKeySize)) {
-                                    ce.key = PreferLayout(keyBuf.data(), fv.mapKeySize, fv.mapKeyStructAddr,
-                                                                  keyTypeName);
+                                    ce.key = ElementText(keyProp, keyTypeName, keyBuf.data(), fv.mapKeySize,
+                                                         fv.mapKeyStructAddr, elemAddr);
                                     std::string kh;
                                     int klen = (std::min)(fv.mapKeySize, 16);
                                     for (int h = 0; h < klen; ++h) {
@@ -7882,8 +7899,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                 }
                                 std::vector<uint8_t> valBuf(fv.mapValueSize);
                                 if (Macht::ReadBytesSafe(elemAddr + valOffset, valBuf.data(), fv.mapValueSize)) {
-                                    ce.value = PreferLayout(valBuf.data(), fv.mapValueSize, fv.mapValueStructAddr,
-                                                                    valueTypeName);
+                                    ce.value = ElementText(valueProp, valueTypeName, valBuf.data(), fv.mapValueSize,
+                                                           fv.mapValueStructAddr, elemAddr + valOffset);
                                     std::string vh;
                                     int vlen = (std::min)(fv.mapValueSize, 16);
                                     for (int h = 0; h < vlen; ++h) {
@@ -7998,8 +8015,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                             ce.index = idx;
                             std::vector<uint8_t> elemBuf(fv.setElemSize);
                             if (Macht::ReadBytesSafe(elemAddr, elemBuf.data(), fv.setElemSize)) {
-                                ce.key = PreferLayout(elemBuf.data(), fv.setElemSize, fv.setElemStructAddr,
-                                                              elemTypeName);
+                                ce.key = ElementText(elemProp, elemTypeName, elemBuf.data(), fv.setElemSize,
+                                                     fv.setElemStructAddr, elemAddr);
                                 std::string eh;
                                 int elen = (std::min)(fv.setElemSize, 16);
                                 for (int h = 0; h < elen; ++h) {
@@ -8083,8 +8100,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                             ce.index = idx;
                             std::vector<uint8_t> elemBuf(fv.setElemSize);
                             if (Macht::ReadBytesSafe(elemAddr, elemBuf.data(), fv.setElemSize)) {
-                                ce.key = PreferLayout(elemBuf.data(), fv.setElemSize, fv.setElemStructAddr,
-                                                              elemTypeName);
+                                ce.key = ElementText(elemProp, elemTypeName, elemBuf.data(), fv.setElemSize,
+                                                     fv.setElemStructAddr, elemAddr);
                                 std::string eh;
                                 int elen = (std::min)(fv.setElemSize, 16);
                                 for (int h = 0; h < elen; ++h) {
@@ -8768,7 +8785,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             } else if (innerSize > 0) {
                 std::vector<uint8_t> buf(innerSize, 0);
                 if (Macht::ReadBytesSafe(fieldAddr, buf.data(), innerSize)) {
-                    std::string interp = InterpretValue(innerTn, buf.data(), innerSize);
+                    std::string interp = ElementText(innerProp, innerTn, buf.data(), innerSize, 0, fieldAddr);
                     fv.typedValue = interp.empty() ? "(set)" : interp;
                 } else {
                     fv.typedValue = "(set)";
