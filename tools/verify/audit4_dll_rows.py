@@ -2,7 +2,7 @@ r"""Audit 4's DLL-side fixes on a running fixture: B22, B24, B46 and B11, in one
 
     uv run python tools/verify/audit4_dll_rows.py            # DumperTest Shipping, launched and killed here
     uv run python tools/verify/audit4_dll_rows.py --log      # B11 alone
-    uv run python tools/verify/audit4_dll_rows.py --readonly # a hold whose write fails, alone
+    uv run python tools/verify/audit4_dll_rows.py --write-fails # a hold whose write fails, alone
 
 B24  the automatic hook budget (8) survives more than 8 forced attempts that failed.
      Staged before the injection: ProcessEvent's first bytes become `jrcxz +7F` (never taken: rcx is `this`) and a jump
@@ -13,7 +13,7 @@ B46  write_mem refuses a pattern that is not hex, and writes nothing.
 B11  a log that cannot be opened again after its 8 MB rotation does not end the game; its lines go to init.
      Staged with a deny entry on this fixture's own log folder ("no new files"), removed on the way out.
 [MOVE-TIME-WRITEFAIL-LEAVES-ACTIVE]  a movement or time hold whose first write fails answers -10 and stays on, and the
-     worker writes it once it can. Staged by making the field's page read-only while the game's threads are frozen.
+     worker writes it once it can. Staged by the DLL's own import of VirtualProtect answering "no" for that command.
 """
 import ctypes
 import getpass
@@ -145,49 +145,50 @@ def log_only():
     return bool(FAILS)
 
 
-def readonly():
-    """The DLL's own threads are the ones that run; every other thread stands still, so only the DLL meets the page."""
-    sys.path.insert(0, str(HERE))
+def write_fails():
+    """Windows refuses the DLL one protection change: its own import of VirtualProtect answers 0 for one command."""
+    import pefile
+    dll = HERE.parent.parent / "build/bin/UE5Dumper.dll"
+    pe = pefile.PE(str(dll), fast_load=True)
+    pe.parse_data_directories([pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]])
+    slot = next(i.address - pe.OPTIONAL_HEADER.ImageBase for e in pe.DIRECTORY_ENTRY_IMPORT for i in e.imports
+                if i.name == b"VirtualProtect")
     pid = launch()
-    k32.OpenThread.restype = ctypes.c_void_p
-    k32.SuspendThread.argtypes = k32.ResumeThread.argtypes = [ctypes.c_void_p]
     try:
-        before = set(threads(pid))
         run(HERE / "inject.py", "--pid", pid)
         h = k32.OpenProcess(0x1F0FFF, False, pid)
+        iat = dll_base(h) + slot
+        real = rd(h, iat, 8)
+        no = k32.VirtualAllocEx(h, None, 0x1000, 0x3000, 0x40)
+        wr(h, no, bytes.fromhex("31C0C3"))        # xor eax, eax; ret
+        f4 = lambda at: struct.unpack("<f", rd(h, at, 4))[0]
         with PipeClient(pid=pid, timeout=30) as c:
             c.ensure_scanned()
-            for name, cmd, off, key in (
-                    ("movement", dict(cmd="set_movement_multiplier", knob="walk_speed", multiplier=2.0),
-                     dict(cmd="reset_movement", knob="walk_speed"), None),
-                    ("time", dict(cmd="set_time_dilation", target="pawn", value=2.0),
-                     dict(cmd="reset_time_dilation", target="pawn"), "dilation")):
-                info = lambda r: r[key] if key else r
-                ask = lambda q: c.request(q["cmd"], **{k: v for k, v in q.items() if k != "cmd"})
-                r = info(ask(cmd))
-                at = int(r["owner_addr"], 16) + r["field_offset"]
-                ask(off)
-                base = struct.unpack("<f", rd(h, at, 4))[0]
-                held = [t for t in (k32.OpenThread(2, False, i) for i in threads(pid) if i in before) if t]
-                for t in held:
-                    k32.SuspendThread(t)
-                old = ctypes.c_uint32()
+            for name, on, off, key in (
+                    ("movement", ("set_movement_multiplier", dict(knob="walk_speed", multiplier=2.0)),
+                     ("reset_movement", dict(knob="walk_speed")), None),
+                    ("time", ("set_time_dilation", dict(target="pawn", value=2.0)),
+                     ("reset_time_dilation", dict(target="pawn")), "dilation")):
+                r = c.request(on[0], **on[1])
+                info = r[key] if key else r
+                at = int(info["owner_addr"], 16) + info["field_offset"]
+                check("-10", r["code"] == 0, "%s, the control: code %s, the game holds %.2f" % (name, r["code"], f4(at)))
+                c.request(off[0], **off[1])
+                base = f4(at)
+                wr(h, iat, struct.pack("<Q", no))
                 try:
-                    k32.VirtualProtectEx(h, at, 4, 0x02, ctypes.byref(old))
-                    raw = ask(cmd)
-                    r = info(raw)
-                    stuck = struct.unpack("<f", rd(h, at, 4))[0]
+                    r = c.request(on[0], **on[1])
+                    time.sleep(1)
+                    stuck = f4(at)
                 finally:
-                    k32.VirtualProtectEx(h, at, 4, old.value, ctypes.byref(old))
+                    wr(h, iat, real)
+                info = r[key] if key else r
+                check("-10", r["code"] == -10 and info["active"] and stuck == base,
+                      "%s, refused: code %s, active %s, the game's %.2f stands a second" % (name, r["code"], info["active"], stuck))
                 time.sleep(1)
-                later = struct.unpack("<f", rd(h, at, 4))[0]
-                for t in held:
-                    k32.ResumeThread(t)
-                check("-10", raw["code"] == -10 and r["active"] and stuck == base,
-                      "%s: the write fails: code %s, active %s, the game's %.2f stands" % (name, raw["code"], r["active"], stuck))
-                check("-10", abs(later - 2 * base) < 1e-3, "%s: a second after the page is writable: %.2f" % (name, later))
-                ask(off)
-                check("-10", abs(struct.unpack("<f", rd(h, at, 4))[0] - base) < 1e-3, "%s: put back" % name)
+                check("-10", abs(f4(at) - 2 * base) < 1e-3, "%s, a second after: %.2f" % (name, f4(at)))
+                c.request(off[0], **off[1])
+                check("-10", abs(f4(at) - base) < 1e-3, "%s, reset: %.2f" % (name, f4(at)))
         check("-10", alive(pid), "the game goes on")
     finally:
         kill(pid)
@@ -195,21 +196,23 @@ def readonly():
     return bool(FAILS)
 
 
-def threads(pid):
-    k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
-    k32.Thread32Next.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-    snap = k32.CreateToolhelp32Snapshot(4, 0)
-    entry, out = (ctypes.c_uint32 * 7)(28), []        # THREADENTRY32: [2] the thread, [3] its process
-    while k32.Thread32Next(snap, entry):
-        if entry[3] == pid:
-            out.append(entry[2])
-    k32.CloseHandle(ctypes.c_void_p(snap))
-    return out
+def dll_base(h):
+    """Where the injected DLL sits: EnumProcessModules has every module's base, and its name is asked for each."""
+    psapi = ctypes.WinDLL("psapi")
+    psapi.EnumProcessModules.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    psapi.GetModuleBaseNameW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    mods, need, name = (ctypes.c_void_p * 1024)(), ctypes.c_uint32(), ctypes.create_unicode_buffer(260)
+    psapi.EnumProcessModules(h, mods, ctypes.sizeof(mods), ctypes.byref(need))
+    for m in mods[:need.value // 8]:
+        psapi.GetModuleBaseNameW(h, m, name, 260)
+        if name.value.lower() == "ue5dumper.dll":
+            return m
+    raise SystemExit("UE5Dumper.dll is not loaded")
 
 
 def main():
-    if sys.argv[1:] == ["--readonly"]:
-        return readonly()
+    if sys.argv[1:] == ["--write-fails"]:
+        return write_fails()
     if sys.argv[1:] == ["--log"]:
         return log_only()
     rva = int(sys.argv[1], 16) if len(sys.argv) > 1 else probe()
@@ -266,7 +269,8 @@ def whole(head):
 
 
 def alive(pid):
-    return str(pid) in subprocess.run(["tasklist", "/FI", "PID eq %d" % pid], capture_output=True, text=True).stdout
+    return str(pid) in subprocess.run(["tasklist", "/FI", "PID eq %d" % pid], capture_output=True, text=True,
+                                     errors="replace").stdout
 
 
 def hook(c, h, pe, orig):
