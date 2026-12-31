@@ -2229,8 +2229,8 @@ public class CeXmlExportServiceTests
 
     [Theory]
     [InlineData("StrProperty",     1, 0)]   // FString:     UTF-16
-    [InlineData("Utf8StrProperty", 0, 1)]   // FUtf8String: UTF-8 bytes (CodePage)
-    [InlineData("AnsiStrProperty", 0, 0)]   // FAnsiString: ANSI bytes
+    [InlineData("Utf8StrProperty", 0, 0)]   // FUtf8String: UTF-8 bytes, which CE shows as they are
+    [InlineData("AnsiStrProperty", 0, 1)]   // FAnsiString: this PC's code page, which CE converts from
     public void StringArray_elements_are_CE_Strings(string inner, int unicode, int codepage)
     {
         var fields = new[]
@@ -2308,10 +2308,10 @@ public class CeXmlExportServiceTests
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
         Assert.Equal(2, CountOf(xml, "<VariableType>String</VariableType>"));
-        // The key (FString, UTF-16) at +0; the value (FUtf8String, CodePage) at +keySize = +10.
+        // The key (FString, UTF-16) at +0; the value (FUtf8String, one byte a character) at +keySize = +10.
         Assert.Matches(@"""Key[^""]*""</Description>(?:(?!</CheatEntry>)[\s\S])*<Unicode>1</Unicode>", xml);
         Assert.Matches(
-            @"""Value[^""]*""</Description>(?:(?!</CheatEntry>)[\s\S])*<CodePage>1</CodePage>"
+            @"""Value[^""]*""</Description>(?:(?!</CheatEntry>)[\s\S])*<Unicode>0</Unicode>\s*<CodePage>0</CodePage>"
             + @"(?:(?!</CheatEntry>)[\s\S])*<Address>\+10</Address>", xml);
     }
 
@@ -4450,7 +4450,7 @@ public class CeXmlExportServiceTests
     }
 
     [Fact]
-    public void GenerateInstanceXml_Utf8StrProperty_EmitsByteStringWithCodePage()
+    public void GenerateInstanceXml_Utf8StrProperty_EmitsByteStringNoCodePage()
     {
         var fields = new[]
         {
@@ -4460,15 +4460,15 @@ public class CeXmlExportServiceTests
         var xml = CeXmlExportService.GenerateInstanceXml(
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
-        // FUtf8String (1-byte UTF-8) → Unicode=0, CodePage=1 (CE decodes multibyte UTF-8)
+        // CE's own text is UTF-8, so it shows these bytes right only when it converts nothing. [CEXML-UTF8-CODEPAGE-2026-12-31]
         Assert.Contains("<VariableType>String</VariableType>", xml);
         Assert.Contains("<Unicode>0</Unicode>", xml);
-        Assert.Contains("<CodePage>1</CodePage>", xml);
+        Assert.Contains("<CodePage>0</CodePage>", xml);
         Assert.Contains("Utf8Name", xml);
     }
 
     [Fact]
-    public void GenerateInstanceXml_AnsiStrProperty_EmitsByteStringNoCodePage()
+    public void GenerateInstanceXml_AnsiStrProperty_EmitsByteStringWithCodePage()
     {
         var fields = new[]
         {
@@ -4478,10 +4478,10 @@ public class CeXmlExportServiceTests
         var xml = CeXmlExportService.GenerateInstanceXml(
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
-        // FAnsiString (1-byte ANSI) → Unicode=0, CodePage=0
+        // FAnsiString (this PC's code page) → Unicode=0, CodePage=1: CE converts from that code page
         Assert.Contains("<VariableType>String</VariableType>", xml);
         Assert.Contains("<Unicode>0</Unicode>", xml);
-        Assert.Contains("<CodePage>0</CodePage>", xml);
+        Assert.Contains("<CodePage>1</CodePage>", xml);
         Assert.Contains("AnsiName", xml);
     }
 
