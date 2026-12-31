@@ -31,16 +31,16 @@ run is archived as `<cat>-YYYYMMDD-HHMMSS.log` stamped from *its own* mtime.
 
 | File | Categories |
 |---|---|
-| `init-0.log` | `INIT`, `CEP`, **`SUMMARY`**, **+ every unmatched category** |
+| `init-0.log` | `INIT`, `CEP`, `PROXY`, **`SUMMARY`**, **+ every unmatched category** |
 | `scan-0.log` | `SCAN`, `SCAN:GObj/GNam/GWld/Ver/Eng/Sparse`, `MEM` |
 | `offsets-0.log` | `DYNO*`, `OARR`, `FNAM` |
 | `pipe-0.log` | `PIPE`, `PIPE:*` |
-| `walk-0.log` | `WALK*`, `FLY` |
+| `walk-0.log` | `WALK*`, `FLY`, `SEETHRU` (build 3839 on) |
 
-> ⚠ **Four categories fall through to `init-0.log`.** `ResolveFile` ends in
+> ⚠ **Two categories fall through to `init-0.log`.** `ResolveFile` ends in
 > `return LF_Init;  // fallback: unknown categories go to init.log`, and `s_catMap` has no entry for
-> `SEETHRU` (Schlacht / See-Through), `Grausam` (Foreground Lock), `SENSE`, or `PROXY`.
-> **All See-Through and Foreground-Lock evidence is in `init-0.log`**, not `walk`/`pipe`.
+> `Grausam` (Foreground Lock) or `SENSE`. **All Foreground-Lock evidence is in `init-0.log`**, not
+> `walk`/`pipe`. See-Through's (`SEETHRU`) was there too up to build 3838; it is in `walk-0.log` since.
 > `Grausam` is also the only **mixed-case** category — grep case-sensitively or you will miss it.
 
 UI logs live in `Logs\UE5DumpUI\{init,pipe,view}-0.log`. The `ui-*.log` files inside the *game*
@@ -130,7 +130,7 @@ measured".
 (b) while the game is paused / the game thread is stalled, (c) by yanking the UI connection,
 (d) by closing the game.
 
-**Then:** in **`init-0.log`** (not walk!) grep `SeeThrough: `.
+**Then:** in **`walk-0.log`** (`init-0.log` on a build before 3839) grep `SeeThrough: `.
 
 - `SeeThrough: disabled but %zu actor(s) remain hidden` → **M1/M2 not fixed**
 - `SeeThrough: gave up waiting for the game thread` → the stall path was exercised
@@ -209,7 +209,7 @@ Traps. Do not read a missing line here as a negative result.
 | `Experimental features: ` | Has exactly **one** caller in the DLL, deep inside `TryObfuscatedPool`, reached only after *both* stock FNamePool layouts are rejected. On a normal game it never runs — **with experimental fully enabled**. It also has nothing to do with the UI's experimental gate (See-Through / Force / Stealth), which is enforced C#-side. |
 | `FindGObjectsStaticStruct: ` | Only reached when `Aura::GetCount() == 0`. A healthy session skips it. |
 | Linie periodic summary (`~%.0fms cv=`) | Gated on `meanPeriodMs <= 30000`. Audit **L5**'s underflow bug produces ~1.8e19 ms, which is *filtered out* — so a poisoned function can never appear. This line cannot detect L5. |
-| `SeeThrough: ` in `walk-0.log` | Wrong file — `SEETHRU` falls through to `init-0.log`. |
+| `SeeThrough: ` in `walk-0.log`, on a build before 3839 | Wrong file — `SEETHRU` fell through to `init-0.log` there. |
 
 ---
 

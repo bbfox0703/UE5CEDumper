@@ -4396,11 +4396,10 @@ static void BlockPick() {
     {
         Begin(g_pcParty);
         const auto& r = Detect(kTopOnly);
-        CandsAre("PICK.06 margin after the cut: one record, Party_00", r, PartyRecords(kTopOnly));
-        check("PICK.06 margin after the cut: a lone survivor resolves (FIND-2, pinned as today)", r.resolved,
+        CandsAre("PICK.06 the cut: one record, Party_00", r, PartyRecords(kTopOnly));
+        check("PICK.06 the cut: a list cut to one of several equals does not resolve, as the whole list does not", !r.resolved,
               FxResultStr(r));
-        NoteIs("PICK.06 margin after the cut: the pick note names Party_00", r,
-               PickNote(g_party[0], kScoreRootPawn, "Party"));
+        NoteIs("PICK.06 the cut: N5", r, FxNote::kN5);
     }
 
     // ── PICK.05: nothing target-like; N6 names the Instances tab by its UI label ──

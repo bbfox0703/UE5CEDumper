@@ -29,9 +29,11 @@
 // submodule bump that changes it fails the gates until this model is re-read.
 // ============================================================
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <tuple>
 
 namespace Falsch {
 
@@ -70,12 +72,16 @@ struct Report {
     int         offset = 0;   // bytes from the target to the instruction the verdict is about
     int         copied = 0;   // instructions MinHook copies into the trampoline, when Safe
     std::string why;          // empty when Safe
+    // What VetHookTarget read at the target: the verdict is about these bytes. False when they could not be read.
+    bool                       read = false;
+    std::array<uint8_t, 64>    code{};
 };
 
 /// How many bytes of a target the replay reads. CreateTrampolineFunction's last decode starts below 5 + 15 and
 /// hde64 reads at most 15 bytes of an instruction; this is the span Lager derives for the holder (kHolderReadSpan),
 /// because it is the same read.
 constexpr size_t kSpan = 64;
+static_assert(std::tuple_size_v<decltype(Report::code)> == kSpan, "a report keeps every byte the replay read");
 
 /// Replays MinHook's trampoline walk over `code` (`len` bytes copied from `address`). `hde` defaults to LinkedHde.
 Report CheckTrampoline(const uint8_t* code, size_t len, uint64_t address, HdeDecode hde = nullptr,
@@ -89,5 +95,10 @@ bool ReadTarget(uintptr_t target, uint8_t (&out)[kSpan], std::string& why);
 /// ReadTarget, then CheckTrampoline with the linked hde64: what every hook that gets ENABLED runs before
 /// MH_CreateHook (EveryEnabledHook_IsVettedBeforeMinHookBuildsItsTrampoline pins it).
 Report VetHookTarget(uintptr_t target);
+
+/// Whether the target still holds the code `vet` was about. MinHook reads the target again when it builds the
+/// trampoline, so a patch that lands after the vet is copied unchecked: ask between MH_CreateHook and MH_EnableHook.
+/// False when either read failed.
+bool StillAsVetted(uintptr_t target, const Report& vet);
 
 }  // namespace Falsch

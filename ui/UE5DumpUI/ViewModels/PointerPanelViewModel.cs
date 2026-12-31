@@ -807,12 +807,19 @@ public partial class PointerPanelViewModel : ViewModelBase
     /// </summary>
     public void ResetScanState()
     {
+        // The error of the game that is gone. Here, for both ends of a session: a scan that slept through the disconnect
+        // writes its own after the disconnect's clear.
+        ClearError();
         IsScanning = false;
         ScanComplete = false;
         ScanStatusText = "";
         ScanResultText = "";
         CacheStatusText = "";
         SymbolStatusText = "";
+        SelfTestPassed = SelfTestFailed = SelfTestHasResult = false;
+        SelfTestResultText = "";
+        DiagSummary = DiagProcess = DiagGameThread = DiagStatus = "";
+        DiagCommands.Clear();
         OnPropertyChanged(nameof(CanExtraScan));
     }
 
@@ -1880,10 +1887,11 @@ public partial class PointerPanelViewModel : ViewModelBase
             await _dump.ResetDiagnosticsAsync();
             DiagCommands.Clear();
             DiagSummary = DiagProcess = DiagGameThread = "";
-            DiagStatus = Res.Get("str.System.Diag.Reset.Done");
             // Immediately re-read so the card shows a live (empty) baseline rather
             // than looking broken until the user clicks Refresh.
             await RefreshDiagnosticsAsync();
+            // After the re-read, which empties the line when it succeeds and says so when it fails.
+            if (DiagStatus.Length == 0) DiagStatus = Res.Get("str.System.Diag.Reset.Done");
         }
         catch (Exception ex)
         {
@@ -2096,7 +2104,7 @@ public partial class PointerPanelViewModel : ViewModelBase
                         SelfTestPassed = true;
                         SelfTestResultText = string.Format(
                             CultureInfo.InvariantCulture,
-                            "✓ {0} = {1}  →  PE hook verified",
+                            "✓ {0} = {1}  →  function calls work",
                             cand.DisplayLabel, FormatActual(actual, cand.ReturnType));
                     }
                     else
@@ -2216,7 +2224,7 @@ public partial class PointerPanelViewModel : ViewModelBase
 
         // Decode return value from result_hex (DLL returns full params buffer
         // post-call). result=0 means ProcessEvent dispatch reported success;
-        // we still verify by reading the return slot to catch wrong-hook cases.
+        // we still verify by reading the return slot to catch a wrong vtable slot.
         // A non-zero result means the call never happened — the caller needs that
         // to avoid explaining an untouched buffer as a no-op.
         double actual = DecodeReturnFromHex(res.ResultHex, cand.ReturnOffset, cand.ReturnType);

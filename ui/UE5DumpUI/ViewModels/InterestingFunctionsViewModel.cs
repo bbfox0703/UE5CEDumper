@@ -241,7 +241,10 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
     /// UClass* addresses) from the previous game. Client-side only.</summary>
     public void ClearOnDisconnect()
     {
+        _session++;
+        Interlocked.Increment(ref _rescoreGeneration);   // ...nor does a re-score still running
         _xrefBatchCts?.Cancel();
+        _xrefBatchCts = null;   // a batch still unwinding writes nothing over what this clears
         _allRows = new List<ScoredFunctionRow>();
         _entries = Array.Empty<AllFunctionEntry>();
         _scoredWithGameplayActions = false;
@@ -308,7 +311,10 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
         _xrefBatchCts = new CancellationTokenSource();
         oldCts?.Cancel();
         oldCts?.Dispose();
-        var ct = _xrefBatchCts.Token;
+        var run = _xrefBatchCts;
+        var ct = run.Token;
+        // A disconnect takes the batch off the panel, whose rows are gone by then: it writes nothing there after that.
+        bool OnPanel() => ReferenceEquals(_xrefBatchCts, run);
         IsXrefBatchRunning = true;
         int done = 0, withFields = 0, cached = 0, budgetTruncated = 0, notAnalysed = 0;
         try
@@ -319,7 +325,7 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
                 // Skip rows already scanned (XrefInfo persists across filter changes
                 // since the row instance is reused) — re-batch after a new filter only
                 // does the newly-included, not-yet-done rows.
-                if (!string.IsNullOrEmpty(row.XrefInfo)) { cached++; continue; }
+                if (!string.IsNullOrEmpty(row.XrefInfo) && row.XrefInfo != XrefFormat.FailedCell) { cached++; continue; }
                 if (string.IsNullOrEmpty(row.FuncAddr)) { row.XrefInfo = "—"; continue; }
                 try
                 {
@@ -359,10 +365,10 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
                     _log.Error($"Batch props failed for {row.FuncName}", ex);
                 }
                 done++;
-                if ((done & 0x7) == 0)
+                if ((done & 0x7) == 0 && OnPanel())
                     StatusText = $"Props: {done}/{targets.Count} scanned ({withFields} use class fields)…";
             }
-            StatusText = $"Props done: {withFields}/{targets.Count} use class fields"
+            if (OnPanel()) StatusText = $"Props done: {withFields}/{targets.Count} use class fields"
                        + (cached > 0 ? $" ({cached} cached)." : ".")
                        + PartialResultNotice.BatchPartialClause(
                              budgetTruncated, targets.Count,
@@ -371,7 +377,7 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            StatusText = $"Props batch cancelled at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Props batch cancelled at {done}/{targets.Count}.";
         }
         catch (Exception ex)
         {
@@ -383,7 +389,7 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
             // "Props batch cancelled at N/M", so a dead game would read as "you pressed
             // Cancel" and nothing would be logged at all.
             _log.Error("Batch props failed", ex);
-            StatusText = $"Props batch failed at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Props batch failed at {done}/{targets.Count}.";
         }
         finally { IsXrefBatchRunning = false; }
     }
@@ -473,9 +479,14 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
         _ = CheckAobMakerAsync();
     }
 
+    /// <summary>Moved by a disconnect. A load that began before it writes nothing into the cleared panel: its reply is
+    /// in, and the work on it runs on another thread.</summary>
+    private int _session;
+
     [RelayCommand]
     private async Task LoadAsync()
     {
+        int session = _session;
         try
         {
             ClearError();
@@ -489,13 +500,17 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
 
             // Cache the raw entries so the Gameplay-Action opt-in can
             // re-score without re-fetching (see RescoreAsync).
+            if (session != _session) return;
             _entries = result.Functions;
             bool includeActions = GameplayActions;
 
             // Score on the worker thread to keep the UI responsive when
             // the result set is in the tens-of-thousands range.
             _scoredWithGameplayActions = includeActions;
-            _allRows = await Task.Run(() => ScoreEntries(_entries, includeActions));
+            var entries = _entries;
+            var scored = await Task.Run(() => ScoreEntries(entries, includeActions));
+            if (session != _session) return;
+            _allRows = scored;
 
             // Keep the scan facts so RescoreAsync can rewrite the SAME status line
             // rather than leaving the previous scoring's numbers on screen.
@@ -529,6 +544,10 @@ public partial class InterestingFunctionsViewModel : ViewModelBase
             // CheckAobMakerAsync swallows its own exceptions into
             // IsAobMakerAvailable = false.
             _ = CheckAobMakerAsync();
+        }
+        catch (Exception ex) when (session != _session)
+        {
+            _log.Info($"A load ended after its game did: {ex.Message}");
         }
         catch (Exception ex)
         {

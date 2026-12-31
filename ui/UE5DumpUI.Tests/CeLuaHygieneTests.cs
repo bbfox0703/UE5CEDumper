@@ -143,6 +143,25 @@ public class CeLuaHygieneTests
         Assert.Contains("never registered by this record", d);
     }
 
+    // The order above stays right under an ownership test that is always true. What the blocks DO is
+    // scripts/tests/slot_symbol_owner_test.lua's, which runs this file: a change here means writing it anew
+    // (UE5_WRITE_FIXTURE=1) and running that rig.
+    [Fact]
+    public void TheSlotSymbolFixture_IsWhatTheEmittersEmit()
+    {
+        var sb = new StringBuilder();
+        CeLuaHygiene.AppendSlotSymbolRegister(sb, "UE_GWorld", "addr");
+        sb.Append("-- [DISABLE]\n");
+        CeLuaHygiene.AppendSlotSymbolRelease(sb, "UE_GWorld", "GWorld");
+        string fresh = sb.ToString().Replace("\r", "");
+
+        var d = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory);
+        while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "build.ps1"))) d = d.Parent;
+        string path = System.IO.Path.Combine(d!.FullName, "scripts", "tests", "fixtures", "slot_symbol.lua.txt");
+        if (System.Environment.GetEnvironmentVariable("UE5_WRITE_FIXTURE") == "1") System.IO.File.WriteAllText(path, fresh);
+        Assert.Equal(fresh, System.IO.File.ReadAllText(path).Replace("\r", ""));
+    }
+
     /// <summary>The idle wait and the status wait land in the SAME Lua scope in three
     /// generators (Teleport, CoordLibrary, PointerQuery), so their locals must not
     /// collide — the second declaration would shadow the first's deadline.</summary>
@@ -381,6 +400,26 @@ public class CeLuaHygieneTests
     // Every self-contained generator carries the convention
     // ==================================================================
 
+    /// <summary>The ungated prints of a stateful toggle: an untick the DLL did not take, over a busy mailbox and after a
+    /// timeout [DISABLE-OFF-LOST-UNSAID], and the generator's own warnings. Each is a genuine problem, each is said once,
+    /// and all belong to [DISABLE].</summary>
+    private static void OnlyTheLostOffIsPrinted(string s, string tag, params string[] own)
+    {
+        var allowed = own.Append(" the DLL mailbox is busy with another command -- this OFF did not go through")
+                         .Append(" this OFF did not go through").ToList();
+        int disableAt = s.IndexOf("[DISABLE]", System.StringComparison.Ordinal);
+        string start = $"print('[{tag}]";
+        for (int p = s.IndexOf(start, System.StringComparison.Ordinal); p >= 0;
+             p = s.IndexOf(start, p + 1, System.StringComparison.Ordinal))
+        {
+            string text = s[(p + start.Length)..];
+            Assert.True(allowed.RemoveAll(a => text.StartsWith(a, System.StringComparison.Ordinal)) == 1,
+                        "an ungated print that is not one of the allowed warnings: " + text[..60]);
+            Assert.True(p > disableAt, "the warnings belong to [DISABLE]");
+        }
+        Assert.Empty(allowed);
+    }
+
     [Fact]
     public void GodMode_gates_state_print_and_closes_on_success()
     {
@@ -388,7 +427,7 @@ public class CeLuaHygieneTests
 
         Assert.Contains("local DEBUG = UE5_DEBUG or 0", s);
         Assert.Contains("dbg('[GodMode]", s);                    // diagnostic gated
-        Assert.DoesNotContain("print('[GodMode]", s);           // no bare diagnostic print
+        OnlyTheLostOffIsPrinted(s, "GodMode");                  // no bare diagnostic print
         Assert.Contains(CeLuaHygiene.CloseCall, s);             // closes on success
         Assert.Contains("elseif DEBUG == 0 then", s);           // ...only when not an error
         Assert.Contains("showMessage('[GodMode]", s);           // errors still surface
@@ -403,20 +442,8 @@ public class CeLuaHygieneTests
         Assert.Contains("dbg('[DebugCamera]", s);
         // [DEBUGCAM-QUEUED-OFF-NOESCALATE] Ungated prints are allowed only for warnings that flag a genuine problem
         // (CLAUDE.md's rule), both in [DISABLE]: a queued OFF leaves the camera on, and [DBGCAM-OFF-OVER-QUEUED-ON] an OFF
-        // not sent over a queued ON leaves it to turn on. No other ungated [DebugCamera] print.
-        string[] allowed = { "print('[DebugCamera] OFF did not complete", "print('[DebugCamera] OFF not sent" };
-        int disableAt = s.IndexOf("[DISABLE]", System.StringComparison.Ordinal);
-        var prints = new List<int>();
-        for (int p = s.IndexOf("print('[DebugCamera]", System.StringComparison.Ordinal); p >= 0;
-             p = s.IndexOf("print('[DebugCamera]", p + 1, System.StringComparison.Ordinal))
-            prints.Add(p);
-        Assert.Equal(allowed.Length, prints.Count);
-        foreach (var p in prints)
-        {
-            Assert.True(allowed.Any(a => string.CompareOrdinal(s, p, a, 0, a.Length) == 0),
-                        "an ungated [DebugCamera] print that is not one of the allowed warnings: " + s.Substring(p, 60));
-            Assert.True(p > disableAt, "the warnings belong to [DISABLE]");
-        }
+        // not sent over a queued ON leaves it to turn on. No other ungated [DebugCamera] print but the ones every toggle has.
+        OnlyTheLostOffIsPrinted(s, "DebugCamera", " OFF did not complete", " OFF not sent");
         Assert.Contains(CeLuaHygiene.CloseCall, s);
         Assert.Contains("elseif DEBUG == 0 then", s);
         Assert.Contains("showMessage('[DebugCamera]", s);
@@ -433,7 +460,7 @@ public class CeLuaHygieneTests
 
         Assert.Contains("local DEBUG = UE5_DEBUG or 0", s);
         Assert.Contains("dbg('[Movement]", s);
-        Assert.DoesNotContain("print('[Movement]", s);
+        OnlyTheLostOffIsPrinted(s, "Movement");
         Assert.Contains(CeLuaHygiene.CloseCall, s);
         // [DISABLE] also closes on a clean untick.
         Assert.Contains("if DEBUG == 0 then synchronize(function() getLuaEngine().Close() end) end", s);
@@ -500,7 +527,7 @@ public class CeLuaHygieneTests
 
         Assert.Contains("local DEBUG = UE5_DEBUG or 0", s);
         Assert.Contains("dbg('[Movement] Gravity Direction", s);
-        Assert.DoesNotContain("print('[Movement]", s);
+        OnlyTheLostOffIsPrinted(s, "Movement");
         Assert.Contains(CeLuaHygiene.CloseCall, s);
     }
 
@@ -624,9 +651,9 @@ public class CeLuaHygieneTests
         var s = FreezeScriptGenerator.Generate(p);
 
         Assert.Contains("local DEBUG = UE5_DEBUG or 0", s);
-        Assert.Contains("dbg(string.format('[Freeze] Started:", s);
+        Assert.Contains("dbg('[Freeze] Started:", s);
         Assert.Contains("dbg('[Freeze] Stopped:", s);
-        Assert.DoesNotContain("print(string.format('[Freeze] Started:", s);
+        Assert.DoesNotContain("print('[Freeze] Started:", s);
         Assert.DoesNotContain("print('[Freeze] Stopped:", s);
         // Both ENABLE (start) and DISABLE (stop) close on a clean, DEBUG-off run.
         var closes = s.Split(CeLuaHygiene.CloseCall).Length - 1;

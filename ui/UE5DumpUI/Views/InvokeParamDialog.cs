@@ -1182,7 +1182,8 @@ public sealed class InvokeParamDialog : Window
         return p.TypeName switch
         {
             "BoolProperty" => buf[p.Offset] != 0 ? "true" : "false",
-            "ByteProperty" or "Int8Property" => buf[p.Offset].ToString(),
+            "ByteProperty" => buf[p.Offset].ToString(),
+            "Int8Property" => ((sbyte)buf[p.Offset]).ToString(CultureInfo.InvariantCulture),
             "Int16Property" when available >= 2
                 => BinaryPrimitives.ReadInt16LittleEndian(span).ToString(),
             "UInt16Property" when available >= 2
@@ -1191,8 +1192,10 @@ public sealed class InvokeParamDialog : Window
                 => BinaryPrimitives.ReadSingleLittleEndian(span).ToString(CultureInfo.InvariantCulture),
             "DoubleProperty" when available >= 8
                 => BinaryPrimitives.ReadDoubleLittleEndian(span).ToString(CultureInfo.InvariantCulture),
-            "IntProperty" or "UInt32Property" when available >= 4
+            "IntProperty" when available >= 4
                 => BinaryPrimitives.ReadInt32LittleEndian(span).ToString(),
+            "UInt32Property" when available >= 4
+                => BinaryPrimitives.ReadUInt32LittleEndian(span).ToString(),
             // EnumProperty is decoded at the width the ENGINE reported, never 4, so it
             // is not grouped with IntProperty above: UE's dominant shape
             // — `enum class E : uint8` — read as 4 bytes would return the enum byte

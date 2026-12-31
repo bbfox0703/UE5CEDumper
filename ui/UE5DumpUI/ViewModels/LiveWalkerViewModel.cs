@@ -1556,6 +1556,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         var held = bc.ContainerField;
         if (held == null || bc.IsDataTableView || string.IsNullOrEmpty(bc.Address)
             || !ReferenceEquals(CurrentCrumb, bc)) return;
+        // A refresh started since is the newer reading of this same view.
+        int refresh = _refreshSeq;
+        bool Superseded() => !ReferenceEquals(CurrentCrumb, bc) || refresh != _refreshSeq;
         string? ownerClassAddr = Breadcrumbs.Count >= 2 && !string.IsNullOrEmpty(Breadcrumbs[^2].ClassAddr)
             ? Breadcrumbs[^2].ClassAddr : null;
         using var timeoutCts = new CancellationTokenSource(
@@ -1565,7 +1568,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             var owner = await _dump.WalkInstanceAsync(bc.Address, ownerClassAddr, arrayLimit: ArrayLimit,
                                                       previewLimit: PreviewLimit, fillGaps: FillGaps,
                                                       ct: timeoutCts.Token);
-            if (!ReferenceEquals(CurrentCrumb, bc)) return;   // moved on while it read
+            if (Superseded()) return;   // moved on while it read
             var fresh = FixedArrays.WithElements(owner.Fields).FirstOrDefault(f => f.Offset == held.Offset
                 && string.Equals(f.Name, held.Name, StringComparison.Ordinal)
                 && string.Equals(f.TypeName, held.TypeName, StringComparison.Ordinal));
@@ -1573,7 +1576,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             if (GoneObjectStatus(owner) is null && fresh != null && !ContainerChanged(held, fresh)) return;
             _log.Info($"NAV re-entered '{held.Name}': its owner or container changed since it was read — rendering the new reading");
             await ApplyOwnerReadingAsync(bc, owner, SelectedField?.Name, SelectedField?.Offset ?? int.MinValue,
-                                         () => !ReferenceEquals(CurrentCrumb, bc), timeoutCts.Token);
+                                         Superseded, timeoutCts.Token);
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
@@ -2701,6 +2704,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // WalkDataTableRowsAsync, not the Array Limit, so it is said apart from the slider's containers.
             if (f.DataTableRowData is { } rows && f.DataTableRowCount > rows.Count)
                 tables.Add(TableCutEntryText(f.Name, f.DataTableRowCount, rows.Count));
+            // Every row cuts the same columns.
+            foreach (var column in (f.DataTableRowData ?? new()).SelectMany(r => r.Fields).Select(v => v.FixedArrayCut).OfType<(string Name, int Loaded, int Total)>().Distinct())
+                cut.Add($"{f.Name}.{column.Name} (Fixed array: {column.Total} total, {column.Loaded} loaded");
             if (f.ArrayCount > arrayLimit)
                 cut.Add($"{f.Name} (Array: {f.ArrayCount} total, {f.ArrayElements?.Count ?? 0} loaded");
             if (f.MapCount > arrayLimit)
@@ -3755,7 +3761,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             // quoted module names ("module.exe"+offset), and plain hex.
             // Strict validation — garbage like "0xlkaskdlaj" surfaces as a clean
             // status message instead of silently navigating to address 0.
-            if (!AddressHelper.TryNormalizeAddress(addr, _engineState?.ModuleBase, out var normalizedAddr))
+            if (!AddressHelper.TryNormalizeAddress(addr, _engineState?.ModuleBase, out var normalizedAddr,
+                    _engineState?.ModuleName, _engineState?.CeModuleName))
             {
                 StatusText = "Invalid address — expected hex (e.g. 0x7FF... or module.exe+RVA)";
                 ReleaseLeftoverGrid(reRoot);
@@ -6639,6 +6646,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         }
     }
 
+    /// <summary>The number of the newest refresh. Each step of a dragged slider starts one, and only the newest may
+    /// write: two that both cleared the status line would each add their sentence to it.</summary>
+    private int _refreshSeq;
+
     [RelayCommand]
     private async Task RefreshAsync()
     {
@@ -6654,7 +6665,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // [A4-NAV-BACKFIRST-GRAFT] A spine swap can keep the address AND the count (a
         // re-rooted Back, a Forward spine step), so the crumb's identity is checked too.
         var crumbAtStart = CurrentCrumb;
-        bool Superseded() => CurrentAddress != addressAtStart
+        int refresh = ++_refreshSeq;
+        bool Superseded() => refresh != _refreshSeq
+                          || CurrentAddress != addressAtStart
                           || Breadcrumbs.Count != breadcrumbCountAtStart
                           || !ReferenceEquals(CurrentCrumb, crumbAtStart);
 
@@ -6762,6 +6775,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
             UpdateDisplay(result, clearFieldSearch: false, restampRenderedCrumb: false);
             RestoreSelectedField(keepFieldName, keepFieldOffset);
         }
+        // Before the timeout's catch: what became of an older refresh is no news once a newer one runs.
+        catch (Exception) when (refresh != _refreshSeq) { }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
             SetError(new TimeoutException(
@@ -6774,7 +6789,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         }
         finally
         {
-            IsLoading = false;
+            if (refresh == _refreshSeq) IsLoading = false;   // a newer refresh is still loading
         }
     }
 
@@ -8448,8 +8463,12 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // owner's address, and a freed slot can be reused by another class -- hence the class too.
         // Everything else takes the rebuild below; a jump to the top when the object changes is
         // the honest cost.
-        if (IsSameObject(prevAddr, prevClassName, prevClassAddr, baseAddr, result)
-            && HasSameRowLayout(Fields, newFields))
+        // [DATATABLE-REFRESH-REBUILD] A DataTable's RowMap row is the UI's own and no walk returns it: it stays, last,
+        // with what it shows, until the row read below brings its new values or fails.
+        var rowMap = ShownRowMap();
+        bool sameRows = IsSameObject(prevAddr, prevClassName, prevClassAddr, baseAddr, result)
+                        && HasSameRowLayout(Fields, newFields, Fields.Count - (rowMap == null ? 0 : 1));
+        if (sameRows)
         {
             // Same object, same layout — copy the fresh values ONTO the existing rows.
             //
@@ -8548,7 +8567,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         // DataTable detection: if this is a DataTable, fetch rows and inject synthetic RowMap field.
         // Record what the view is now, so the fire-and-forget load can detect a
         // navigation that happened during its round-trip.
-        _cachedDataTableRows = null;
+        // The rows on screen can be opened until the new ones land.
+        if (!sameRows || rowMap == null) _cachedDataTableRows = null;
         if (LooksLikeDataTable(result) && !string.IsNullOrEmpty(result.Address))
         {
             LastRowMapLoad = new RowMapLoadStart(result.Address, Breadcrumbs.Count, CurrentCrumb);
@@ -8584,7 +8604,8 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
 
     /// <summary>
     /// Every row lines up: the same <c>Name</c>, <c>Offset</c>, <c>TypeName</c>, <c>Size</c> and
-    /// guessed-ness at every index -- not just the same count and first name. [P4-GUESS-SHIFT]
+    /// guessed-ness at every index of the first <paramref name="shownCount"/> shown -- not just the same count and first
+    /// name. [P4-GUESS-SHIFT]
     /// </summary>
     /// <remarks>
     /// <para>Guess? rows are re-derived from the bytes on every walk (padding-run length, a pointer
@@ -8601,10 +8622,10 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     /// already in the Name, and a guessed row is never editable or navigable, so the only cost is
     /// that a reused row keeps the first walk's label.</para>
     /// </remarks>
-    private static bool HasSameRowLayout(IList<LiveFieldValue> shown, IList<LiveFieldValue> fresh)
+    private static bool HasSameRowLayout(IList<LiveFieldValue> shown, IList<LiveFieldValue> fresh, int shownCount)
     {
-        if (shown.Count == 0 || shown.Count != fresh.Count) return false;
-        for (int i = 0; i < shown.Count; i++)
+        if (shownCount == 0 || shownCount != fresh.Count) return false;
+        for (int i = 0; i < shownCount; i++)
         {
             var a = shown[i];
             var b = fresh[i];
@@ -8619,6 +8640,9 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
         return true;
     }
 
+    /// <summary>The type name of the RowMap row, which no reflected field has.</summary>
+    private const string RowMapTypeName = "DataTableRows";
+
     /// <summary>The synthetic "RowMap" field a DataTable's grid carries: the row the user clicks to drill
     /// into its rows, and the row view's <see cref="BreadcrumbItem.ContainerField"/>. A row view's crumb holds
     /// this shape however the view was reached ([W4-BOOKMARK-DT], [WALK-REFRESH-SCALAR-SHRINK]), so whatever
@@ -8630,7 +8654,7 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
     internal static LiveFieldValue SyntheticRowMapField(DataTableWalkResult dtResult, string? tableAddr = null) => new()
     {
         Name = "RowMap",
-        TypeName = "DataTableRows",
+        TypeName = RowMapTypeName,
         Offset = dtResult.RowMapOffset,
         FieldAddress = ParseHexAddr(tableAddr ?? "") is var table and not 0
             ? $"0x{table + (ulong)dtResult.RowMapOffset:X}" : "",
@@ -8687,14 +8711,27 @@ public partial class LiveWalkerViewModel : ViewModelBase, IDisposable
                     return;
                 }
                 _cachedDataTableRows = dtResult;
-                Fields.Add(syntheticField);
+                if (ShownRowMap() is { } shown) shown.CopyLiveValuesFrom(syntheticField);
+                else Fields.Add(syntheticField);
             });
         }
         catch (Exception ex)
         {
             _log.Error($"Failed to load DataTable rows for {start.DataTableAddr}", ex);
+            // The DLL answers so for a table that has emptied, too. The last reading's rows may be freed by now, and a
+            // kept RowMap row would still open them.
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!RowMapLoadStillCurrent(start)) return;
+                _cachedDataTableRows = null;
+                if (ShownRowMap() != null) Fields.RemoveAt(Fields.Count - 1);
+            });
         }
     }
+
+    /// <summary>The RowMap row at the end of a DataTable's grid, or null when there is none yet.</summary>
+    private LiveFieldValue? ShownRowMap()
+        => Fields.Count > 0 && Fields[^1] is { TypeName: RowMapTypeName } last ? last : null;
 
     /// <summary>What a RowMap row load was started on: the table, the spine's depth and the crumb on top.</summary>
     internal sealed record RowMapLoadStart(string DataTableAddr, int Depth, BreadcrumbItem? Crumb);

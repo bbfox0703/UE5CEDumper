@@ -156,6 +156,7 @@ public partial class DetectStatsViewModel : ViewModelBase
         {
             IsBusy = true;
             SelectedResult = null;   // detach before clearing the selection-bound list
+            _allResults = new List<DetectedStat>();   // or a filter typed meanwhile brings the earlier run's rows back
             Results.Clear();
             StatusText = "Scanning candidate stat fields…";
 

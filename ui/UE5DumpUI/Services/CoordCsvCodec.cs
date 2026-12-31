@@ -12,6 +12,7 @@ namespace UE5DumpUI.Services;
 public sealed record CoordCsvIssue(int Line, string Column, string RawText, string Reason)
 {
     public override string ToString() =>
+        Line == 0 ? Reason :   // about the whole file
         string.IsNullOrEmpty(Column)
             ? $"line {Line}: {Reason}"
             : $"line {Line} [{Column}]: {Reason} — '{Truncate(RawText)}'";
@@ -204,9 +205,43 @@ public static class CoordCsvCodec
 
     // ── Read ────────────────────────────────────────────────────────────
 
-    /// <summary>Read a CSV file, tolerating a UTF-8 BOM and any line ending.</summary>
-    public static CoordCsvParseResult ParseFile(string path)
-        => Parse(File.ReadAllText(path, Encoding.UTF8));   // .NET strips a leading BOM
+    /// <summary>
+    /// Read a CSV file: UTF-8 or UTF-16 by its mark, else UTF-8, else the PC's own code page, which is what Excel's plain
+    /// "CSV (Comma delimited)" writes. The last is a reading that can be wrong (the file may come from another PC), so an
+    /// issue says it was used; a file it cannot read either is refused, never imported with its names replaced.
+    /// </summary>
+    /// <param name="ansi">The code page to use instead of this PC's.</param>
+    public static CoordCsvParseResult ParseFile(string path, Encoding? ansi = null)
+    {
+        string Read(Encoding e)
+        {
+            using var reader = new StreamReader(path, e, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+
+        try { return Parse(Read(new UTF8Encoding(false, throwOnInvalidBytes: true))); }
+        catch (DecoderFallbackException) { }
+
+        ansi ??= CodePagesEncodingProvider.Instance.GetEncoding(0);   // 0: the active one
+        if (ansi != null)
+        {
+            try
+            {
+                var strict = (Encoding)ansi.Clone();
+                strict.DecoderFallback = DecoderFallback.ExceptionFallback;
+                var read = Parse(Read(strict));
+                read.Issues.Insert(0, new CoordCsvIssue(0, "", "",
+                    $"the file is not UTF-8; it was read in this PC's code page ({ansi.CodePage}), so check the names"));
+                return read;
+            }
+            catch (DecoderFallbackException) { }
+        }
+
+        var refused = new CoordCsvParseResult();
+        refused.Issues.Add(new CoordCsvIssue(0, "", "",
+            "the file is not UTF-8 text -- nothing was imported; in Excel save it as \"CSV UTF-8 (Comma delimited)\""));
+        return refused;
+    }
 
     /// <summary>
     /// Parse CSV text into entries plus per-line diagnostics. Never throws and never
@@ -339,7 +374,17 @@ public static class CoordCsvCodec
             {
                 if (!index.ContainsKey(col)) { set(0); continue; }   // optional rotation columns
                 var cell = Cell(col).Trim();
-                if (cell.Length == 0) { set(0); continue; }
+                if (cell.Length == 0)
+                {
+                    // A blank rotation is no rotation; a blank coordinate would send the player to a world axis.
+                    if (col is "x" or "y" or "z")
+                    {
+                        result.Issues.Add(new CoordCsvIssue(lineNo, col, raw, "x, y and z are required"));
+                        bad = true;
+                    }
+                    else set(0);
+                    continue;
+                }
                 var normalized = commaDecimals ? cell.Replace(',', '.') : cell;
                 if (!CoordPrecision.TryParse(normalized, out var v))
                 {

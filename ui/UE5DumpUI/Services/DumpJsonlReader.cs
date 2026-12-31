@@ -271,19 +271,32 @@ public static class DumpJsonlReader
         var sb = new StringBuilder(p.Type);
         if (!string.IsNullOrEmpty(p.StructType))
             sb.Append('<').Append(p.StructType).Append('>');
-        if (!string.IsNullOrEmpty(p.InnerType))
+        // An array's or optional's inner, a set's element, or a map's key and value: a property has one kind of the three.
+        var held = new[]
         {
-            sb.Append('<').Append(p.InnerType);
-            if (!string.IsNullOrEmpty(p.InnerStructType))
-                sb.Append(':').Append(p.InnerStructType);
-            sb.Append('>');
-        }
+            Held(p.InnerType, p.InnerStructType, p.InnerObjClass, p.InnerEnum),
+            Held(p.KeyType, p.KeyStructType, p.KeyObjClass, p.KeyEnum),
+            Held(p.ValueType, p.ValueStructType, p.ValueObjClass, p.ValueEnum),
+            Held(p.ElemType, p.ElemStructType, p.ElemObjClass, p.ElemEnum),
+        }.Where(h => h.Length > 0).ToList();
+        if (held.Count > 0)
+            sb.Append('<').AppendJoin(", ", held).Append('>');
         if (!string.IsNullOrEmpty(p.ObjClass))
             sb.Append(':').Append(p.ObjClass);
         if (!string.IsNullOrEmpty(p.Enum))
             sb.Append('(').Append(p.Enum).Append(')');
+        if (p.ArrayDim > 1)
+            sb.Append('[').Append(p.ArrayDim.Value).Append(']');
+        if (DumpDiffService.BitOf(p.BoolMask) is { } bit)
+            sb.Append(" bit ").Append(bit);
         return sb.ToString();
     }
+
+    private static string Held(string? type, string? structType, string? objClass, string? enumName) =>
+        string.IsNullOrEmpty(type) ? ""
+        : type + (string.IsNullOrEmpty(structType) ? "" : ":" + structType)
+               + (string.IsNullOrEmpty(objClass) ? "" : ":" + objClass)
+               + (string.IsNullOrEmpty(enumName) ? "" : "(" + enumName + ")");
 
     /// <summary>Space-joined, lower-cased once at parse time so live filtering is a cheap Contains.</summary>
     private static string BuildHaystack(string a, string b, string c, string d)

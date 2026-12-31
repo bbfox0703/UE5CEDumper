@@ -2729,6 +2729,12 @@ both drive `build/`), and fail loudly rather than falling back to a guess. Relat
 about the console code page, this one is about which VS you entered. Getting the code page right
 does not save you from the wrong toolset.
 
+⚠ **Never run a C++ build and a `dotnet build` at the same time in one shell call.** Measured 2026-12-29, twice: the
+log of one ninja run held cl's "including file" note in UTF-8 first and in Big5 after, and the object compiled across the
+change recorded no header dependencies. The likely cause is dotnet changing the shared console's code page. Two C++
+targets, or two test programs, side by side are fine. `build_dll.py` catches it (exit 1, "record NO header deps", another
+object each time): delete the object it names and build it alone.
+
 ### 3.8c `build.cmd` runs Windows PowerShell **5.1**, and exactly ONE command in `build.ps1` is fragile there
 
 Two facts that only bite together.

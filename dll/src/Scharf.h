@@ -72,6 +72,7 @@ inline int32_t RequiredAlignment(const std::string& typeName, int32_t elemSize,
     // A standalone FScriptDelegate is a FWeakObjectPtr + an FName, alignof 4 -- 12, 16 or 20 bytes. On a UE 5.3+
     // checked build the 8-aligned std::atomic<uint64> access detector leads it, which makes it alignof 8 and rounds
     // it to 24 or 32 (DynOff::DelegatePaddedSize); the two size sets do not meet, so the size says which.
+    // Where an FName is 8-aligned the delegate is too: the caller raises this answer, as it does for NameProperty below.
     if (typeName == "DelegateProperty") return elemSize >= 24 ? 8 : 4;
     // A multicast is a TArray header (a pointer first) in both spellings, UE4's and 4.23+'s inline one.
     if (typeName == "MulticastInlineDelegateProperty" || typeName == "MulticastDelegateProperty") return 8;

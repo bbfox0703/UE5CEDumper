@@ -197,6 +197,82 @@ public class CeXmlDelegatePadTests
     // [A4-DELEGATE-ARRAY-PAD] A TArray<FScriptDelegate>'s ELEMENTS: the pad is per element.
     // ---------------------------------------------------------------------------------
 
+    // [CEXML-SCALAR-DELEGATE] A field of its own: the bound object's weak pair, where a table shows a weak pointer too.
+    [Theory]
+    [InlineData("DelegateProperty", 0, "+100", "8 Bytes")]
+    [InlineData("DelegateProperty", 8, "+108", "8 Bytes")]
+    [InlineData("MulticastSparseDelegateProperty", 0, "+100", "Byte")]          // bIsBound, the whole field
+    [InlineData("MulticastInlineDelegateProperty", 8, "+108", "8 Bytes")]       // no list came with it: its Data pointer
+    [InlineData("MulticastDelegateProperty", 0, "+100", "8 Bytes")]
+    [InlineData("FieldPathProperty", 0, "+100", "8 Bytes")]                     // the FField it resolved to
+    public void ADelegateField_IsARecordOnItsPayload(string type, int pad, string address, string ceType)
+    {
+        var entry = System.Xml.Linq.XDocument.Parse(Xml(new LiveFieldValue
+        {
+            Name = "OnPicked", TypeName = type, Offset = 0x100, Size = 16 + pad, DelegatePad = pad, ArrayCount = -1,
+        })).Descendants("CheatEntry").Single(e => e.Element("Description")!.Value.Contains("OnPicked"));
+
+        Assert.Equal(address, entry.Element("Address")!.Value);
+        Assert.Equal(ceType, entry.Element("VariableType")!.Value);
+        Assert.Null(entry.Element("Offsets"));
+    }
+
+    /// <summary>A bound one navigates to its object, but its slot is no address: still a record, never a folder.</summary>
+    [Fact]
+    public void ABoundDelegate_IsTheSameRecord()
+    {
+        var entry = System.Xml.Linq.XDocument.Parse(Xml(new LiveFieldValue
+        {
+            Name = "OnPicked", TypeName = "DelegateProperty", Offset = 0x100, Size = 24, DelegatePad = 8,
+            PtrAddress = "0x1ED06BBD460", PtrName = "Hero", PtrClassName = "BP_Hero_C",
+        })).Descendants("CheatEntry").Single(e => e.Element("Description")!.Value.Contains("OnPicked"));
+
+        Assert.Equal("+108", entry.Element("Address")!.Value);
+        Assert.Equal("8 Bytes", entry.Element("VariableType")!.Value);
+        Assert.Null(entry.Element("GroupHeader"));
+    }
+
+    /// <summary>A bound one has a target, which the walk into a struct copies apart from the plain values.</summary>
+    [Theory]
+    [InlineData("0x1ED06BBD460")]
+    [InlineData("")]
+    public async System.Threading.Tasks.Task ADelegateInsideAStruct_IsARecordOnItsPayload(string target)
+    {
+        var dump = new StubDumpService();
+        dump.RegisterStruct("0x70000", new InstanceWalkResult
+        {
+            Address = "0x70000", Name = "Set", ClassName = "Set",
+            Fields = new() { new LiveFieldValue { Name = "OnPicked", TypeName = "DelegateProperty", Offset = 0x20, Size = 24, DelegatePad = 8, PtrAddress = target } },
+        });
+        var set = new LiveFieldValue
+        {
+            Name = "Set", TypeName = "StructProperty", Offset = 0x80, Size = 72, StructDataAddr = "0x70000", StructClassAddr = "0x902", StructTypeName = "Set",
+        };
+        var row = Assert.Single(Assert.Single(await CeXmlExportService.ResolveStructFieldsAsync(dump, new[] { set })).Value);
+
+        Assert.Equal((0x20, 8), (row.Offset, row.DelegatePad));
+    }
+
+    /// <summary>A DataTable row's fields take a path of their own to the same record.</summary>
+    [Fact]
+    public void ADelegateInADataTableRow_IsARecordOnItsPayload()
+    {
+        var doc = System.Xml.Linq.XDocument.Parse(Xml(new LiveFieldValue
+        {
+            Name = "RowMap", TypeName = "DataTableRows", Offset = 0x30, DataTableRowCount = 1, DataTableStride = 24,
+            DataTableFNameSize = 8, DataTableStructName = "FRow",
+            DataTableRowData = new()
+            {
+                new DataTableRowInfo { RowName = "First", Fields = new() { new LiveFieldValue
+                    { Name = "OnPicked", TypeName = "DelegateProperty", Offset = 0x20, Size = 24, DelegatePad = 8 } } },
+            },
+        }));
+        var entry = doc.Descendants("CheatEntry").Single(e => e.Element("Description")!.Value.Contains("OnPicked"));
+
+        Assert.Equal("+28", entry.Element("Address")!.Value);
+        Assert.Equal("8 Bytes", entry.Element("VariableType")!.Value);
+    }
+
     /// <summary>A TArray of the standalone unicast delegate, shaped the way the DLL sends it: the pad on the ELEMENTS
     /// (<c>array_elem_delegate_pad</c>), never on the array field, whose own bytes are its TArray header.</summary>
     private static LiveFieldValue DelegateArray(int elemPad) => new()

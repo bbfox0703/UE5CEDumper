@@ -6,7 +6,8 @@
 // Each worker tick traces a ray from the CAMERA along its view direction
 // (UKismetSystemLibrary::LineTraceSingle, game thread via Stark), takes the
 // NEAREST blocking hit, and — only if that actor is NOT a Pawn/Character (so
-// enemies / NPCs / the player itself are never touched) — hides it via
+// enemies / NPCs / the player itself are never touched) and the game does not
+// hide it already — hides it via
 // AActor::SetActorHiddenInGame(true). The previously-hidden actor is restored
 // as the camera moves; everything is un-hidden on disable, or when the last
 // client that turned it on disconnects.
@@ -185,7 +186,8 @@ OwnerRelease Release(uint64_t owner, const std::function<bool(uint64_t)>& stillL
 // How many nearest occluders to hide along the view ray (clamped to
 // [1, SCHLACHT_PIERCE_MAX]). Takes effect on the next tick; safe to call while
 // active. Pawns/Characters on the ray are skipped (kept visible) and do NOT
-// count toward the pierce depth.
+// count toward the pierce depth. One depth for every holder, the last one set:
+// there is one view to clear. [SEETHRU-PIERCE-LAST-WRITER]
 void SetPierceCount(int32_t count);
 
 // Poll the live status (safe to call from the pipe thread). `caller` fills callerClaimed.

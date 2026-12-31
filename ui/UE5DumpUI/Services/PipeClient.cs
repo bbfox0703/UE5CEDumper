@@ -20,7 +20,10 @@ public sealed class PipeClient : IPipeClient
     private int _nextId = 1;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonObject>> _pending = new();
     private readonly ILoggingService _log;
-    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private SemaphoreSlim _writeLock = new(1, 1);   // one per connection: a write that never ends keeps its own
+
+    /// <summary>For a test: what the requests are written to, given the pipe.</summary>
+    internal Func<Stream, Stream>? WritesTo { get; set; }
 
     // A snapshot_chunk response is multi-MB JSON; logging the FULL body cost ~98 s of a
     // ~100 s capture in-game (verified by the parse+pipe split — the "Pipe RX" debug log
@@ -47,6 +50,9 @@ public sealed class PipeClient : IPipeClient
     private readonly string _laneTag;
 
     public bool IsConnected { get; private set; }
+
+    /// <summary>The teardown under way, or the last one, was a lost connection's.</summary>
+    private volatile bool _lost;
     public event Action<bool>? ConnectionStateChanged;
     public event Action<JsonObject>? EventReceived;
     public event Action<PipeLogEntry>? Activity;
@@ -123,6 +129,7 @@ public sealed class PipeClient : IPipeClient
         // Dispose previous CTS before creating a new one (prevent WaitHandle leak)
         _cts.Dispose();
         _cts = new CancellationTokenSource();
+        _lost = false;
 
         _pipe = new NamedPipeClientStream(".", pipeName,
             PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -131,7 +138,9 @@ public sealed class PipeClient : IPipeClient
         await _pipe.ConnectAsync(Constants.PipeConnectTimeoutMs, ct);
 
         _reader = new StreamReader(_pipe, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: PipeReadBufferBytes);
-        _writer = new StreamWriter(_pipe, Encoding.UTF8) { AutoFlush = true };
+        _writer = new StreamWriter(WritesTo?.Invoke(_pipe) ?? _pipe, Encoding.UTF8) { AutoFlush = true };
+
+        _writeLock = new SemaphoreSlim(1, 1);
 
         IsConnected = true;
         ConnectionStateChanged?.Invoke(true);
@@ -140,20 +149,41 @@ public sealed class PipeClient : IPipeClient
         _readLoopTask = Task.Run(ReadLoopAsync, _cts.Token);
     }
 
-    public async Task DisconnectAsync()
+    public Task DisconnectAsync() => TearDownAsync(lost: false);
+
+    /// <summary>Take this lane down because the connection it belongs to is gone. As <see cref="DisconnectAsync"/>, but
+    /// nobody asked for it: a request in flight ends as a lost connection, not as a cancel.</summary>
+    public Task DisconnectLostAsync() => TearDownAsync(lost: true);
+
+    /// <summary>End every request in flight. The teardown and the read loop it stops both come here, in either order,
+    /// so what a request ends as is decided by why the connection ends, not by who got to it first. Each entry is taken
+    /// out before it is completed: a request registered meanwhile keeps its entry for its own check in SendCoreAsync.
+    /// </summary>
+    private void EndPending()
+    {
+        foreach (var id in _pending.Keys)
+        {
+            _txMeta.TryRemove(id, out _);
+            if (_pending.TryRemove(id, out var tcs)) End(tcs, "Pipe disconnected");
+        }
+    }
+
+    /// <summary>A cancel when somebody took this client down, a lost connection otherwise.</summary>
+    private void End(TaskCompletionSource<JsonObject> tcs, string lostText)
+    {
+        if (_cts.IsCancellationRequested && !_lost) tcs.TrySetCanceled();
+        else tcs.TrySetException(new IOException(lostText));
+    }
+
+    private async Task TearDownAsync(bool lost)
     {
         if (!IsConnected) return;
 
         _log.Info(Constants.LogCatPipe, "Disconnecting pipe...");
+        _lost = lost;   // before the cancel: a write failing on it reads this
         _cts.Cancel();
 
-        // Complete all pending requests with cancellation
-        foreach (var kvp in _pending)
-        {
-            kvp.Value.TrySetCanceled();
-        }
-        _pending.Clear();
-        _txMeta.Clear();
+        EndPending();
 
         if (_readLoopTask != null)
         {
@@ -176,7 +206,7 @@ public sealed class PipeClient : IPipeClient
         // ObjectDisposedException, which IS filtered.
         var writer = _writer;
         if (!IsConnected || writer == null)
-            throw new InvalidOperationException("Not connected to pipe server");
+            throw new PipeNotConnectedException();
 
         // Transport timing starts here and ends at the response — the ONE extra
         // measurement that lets DiagnosticsProbe split a heavy operation into
@@ -218,14 +248,26 @@ public sealed class PipeClient : IPipeClient
             Activity.Invoke(new PipeLogEntry { Time = NowStr(), Lane = _laneTag, Dir = "→", Cmd = cmd, Id = id });
         }
 
+        var writeLock = _writeLock;
         var tcs = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = tcs;
+
+        // The IsConnected guard at entry is a TOCTOU: the connection can have ended, and ended the requests it found,
+        // before this one was put down. Every ending says so (the cancel, or IsConnected) before it collects them, so
+        // one of the two sees this request. Asked before the write, which may never end. A writer that is no longer the
+        // client's belongs to a connection that ended whole, and another may be up by now.
+        if (!IsConnected || _cts.IsCancellationRequested || !ReferenceEquals(writer, _writer))
+        {
+            _txMeta.TryRemove(id, out _);
+            if (_pending.TryRemove(id, out var orphan))
+                End(orphan, "Pipe disconnected during send");
+        }
 
         // Register cancellation
         await using var reg = ct.Register(() => {
             _txMeta.TryRemove(id, out _);
             if (_pending.TryRemove(id, out var removed))
-                removed.TrySetCanceled();
+                removed.TrySetCanceled(ct);
         });
 
         var json = request.ToJsonString();
@@ -233,19 +275,20 @@ public sealed class PipeClient : IPipeClient
 
         try
         {
-            // Serialize writes to prevent interleaved JSON on the pipe
-            await _writeLock.WaitAsync(ct);
-            try
-            {
-                await writer.WriteLineAsync(json);
-            }
-            finally
-            {
-                _writeLock.Release();
-            }
+            // [PIPE-WRITE-NEVER-ENDS-2026-12-29] A write whose pipe is closed under it may never be told that it
+            // ended, and those behind it then wait for its lock. So the request's own end is waited for beside it.
+            var writing = WriteAsync();
+            if (await Task.WhenAny(writing, tcs.Task) != writing)
+                _ = writing.ContinueWith(static w => _ = w.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            else
+                await writing;
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                                   || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
+            // (A write whose pipe is closed under it ends as a cancel that names no token; it is classified like the
+            // others, or a lost connection would read as somebody's cancel.)
             // A write can fail for reasons that callers must be able to tell apart,
             // so each is thrown as its own exception, a cancel carrying the token that
             // caused it -- never one token-less OperationCanceledException for all.
@@ -257,16 +300,15 @@ public sealed class PipeClient : IPipeClient
             // finally on an unplanned exit. That is precisely the case this file's
             // own finally at the bottom of ReadLoopAsync says must surface as an
             // IOException, "so callers surface it as an error rather than a silent
-            // cancel" — and the late-death reap below does exactly that when the
-            // write happens to SUCCEED on the dying pipe, so the write reports the
-            // same failure whether it loses the race or wins it.
+            // cancel", so the write reports the same failure whether it loses the
+            // race with that ending or wins it.
             //
             // Drain the bookkeeping first, or _pending/_txMeta keep an orphaned
             // entry until the next disconnect.
             _txMeta.TryRemove(id, out _);
             _pending.TryRemove(id, out _);
 
-            switch (ClassifySendFailure(ct.IsCancellationRequested, _cts.IsCancellationRequested, IsConnected))
+            switch (ClassifySendFailure(ct.IsCancellationRequested, _cts.IsCancellationRequested && !_lost, IsConnected && !_lost))
             {
                 // The CALLER cancelled. Carry ct, so a caller matching on
                 // `oce.CancellationToken == ct` recognises its own cancellation (the
@@ -277,7 +319,7 @@ public sealed class PipeClient : IPipeClient
                 // A deliberate DisconnectAsync/Dispose. Still a cancel — the behaviour
                 // callers already rely on — but with the token that caused it.
                 case SendFailure.Disconnecting:
-                    throw new OperationCanceledException("Pipe disconnected during send", ex, _cts.Token);
+                    throw new OperationCanceledException("Pipe disconnected during send", ex, new CancellationToken(canceled: true));
 
                 // The pipe died under us. Same exception type the read loop's finally
                 // hands to every other in-flight request for the same event.
@@ -290,23 +332,23 @@ public sealed class PipeClient : IPipeClient
             }
         }
 
-        // Late-death reap: the IsConnected guard at entry is a TOCTOU —
-        // ReadLoopAsync's finally can drain+clear _pending and flip IsConnected to
-        // false in the window between that guard and the `_pending[id] = tcs` insert
-        // above. If the write then happens to succeed on the just-dying pipe (OS
-        // buffered), neither the IOException filters nor the loop's one-shot drain
-        // will ever complete this tcs, so a ct=None caller would await it forever.
-        // Re-check now that the entry is registered and fail the orphan ourselves.
-        if (!IsConnected || _cts.IsCancellationRequested)
-        {
-            _txMeta.TryRemove(id, out _);
-            if (_pending.TryRemove(id, out var orphan))
-                orphan.TrySetException(new IOException("Pipe disconnected during send"));
-        }
-
         // The transport-time record lives in SendAsync's finally, which wraps this whole
         // method — so a cancel or fault HERE is counted, and so is one in the write above.
         return await tcs.Task;
+
+        // Serialize writes to prevent interleaved JSON on the pipe. A request that ended while it waited is not sent.
+        async Task WriteAsync()
+        {
+            await writeLock.WaitAsync(ct);
+            try
+            {
+                if (!tcs.Task.IsCompleted) await writer.WriteLineAsync(json);
+            }
+            finally
+            {
+                writeLock.Release();
+            }
+        }
     }
 
     private async Task ReadLoopAsync()
@@ -416,25 +458,15 @@ public sealed class PipeClient : IPipeClient
         finally
         {
             // Fail every in-flight request so awaiting callers don't hang forever
-            // when the pipe dies unexpectedly (game closed / DLL unloaded). On the
-            // deliberate DisconnectAsync path this is a no-op — that method already
-            // drains + clears _pending before awaiting this loop. An IOException
-            // (vs DisconnectAsync's cancellation) signals a genuine connection loss
-            // so callers surface it as an error rather than a silent cancel.
-            if (!_pending.IsEmpty)
-            {
-                foreach (var kvp in _pending)
-                    kvp.Value.TrySetException(new IOException("Pipe disconnected"));
-                _pending.Clear();
-                _txMeta.Clear();
-            }
-
-            // If we exit the read loop unexpectedly, mark disconnected
-            if (IsConnected)
-            {
-                IsConnected = false;
-                ConnectionStateChanged?.Invoke(false);
-            }
+            // when the pipe dies unexpectedly (game closed / DLL unloaded): an IOException,
+            // so callers surface it as an error rather than a silent cancel. A deliberate
+            // teardown cancels this loop before it ends the requests itself, so this can
+            // run first; EndPending then makes them the cancel they are.
+            // Marked disconnected first: a request put down from here on ends itself in SendCoreAsync.
+            bool was = IsConnected;
+            IsConnected = false;
+            EndPending();
+            if (was) ConnectionStateChanged?.Invoke(false);
         }
     }
 
@@ -447,12 +479,14 @@ public sealed class PipeClient : IPipeClient
     /// on exit while connected. Dispose the WRITER first (flush while the pipe
     /// is still open), then the reader, then the pipe — and guard each: a broken pipe at
     /// teardown (game closed / connection dropped) is expected, never fatal.
+    /// A writer with a request still being written refuses to be disposed (InvalidOperationException, which
+    /// ObjectDisposedException is one of): closing the pipe under it ends that write. [PIPE-CLOSE-WRITE-IN-FLIGHT]
     /// </summary>
     private void CloseStreams()
     {
-        try { _writer?.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-        try { _reader?.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
-        try { _pipe?.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        try { _writer?.Dispose(); } catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
+        try { _reader?.Dispose(); } catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
+        try { _pipe?.Dispose(); } catch (Exception ex) when (ex is IOException or InvalidOperationException) { }
         _reader = null;
         _writer = null;
         _pipe = null;
@@ -462,13 +496,7 @@ public sealed class PipeClient : IPipeClient
     {
         _cts.Cancel();
 
-        // Cancel all pending requests so callers don't hang
-        foreach (var kvp in _pending)
-        {
-            kvp.Value.TrySetCanceled();
-        }
-        _pending.Clear();
-        _txMeta.Clear();
+        EndPending();   // so callers don't hang
 
         CloseStreams();
         _cts.Dispose();

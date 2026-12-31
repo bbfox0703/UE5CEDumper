@@ -907,6 +907,7 @@ public partial class ValueSearchViewModel : ViewModelBase
     public void SetEngineState(EngineState state)
     {
         _engineState = state;
+        ErrorMessage = "";       // a scan the disconnect ended reports its failure after ClearOnDisconnect ran
     }
 
     /// <summary>Forget both live scan sessions + drop their candidate windows so a
@@ -916,6 +917,9 @@ public partial class ValueSearchViewModel : ViewModelBase
     /// are zeroed first so any selection-changed reload early-returns on !HasSession.</summary>
     public void ClearOnDisconnect()
     {
+        // The sessions go before the cancels: a refine that is cancelled asks its session what is left of it.
+        SessionId = 0;             // flips HasSession off (no pipe End_* call)
+        GroupSessionId = 0;        // flips HasGroupSession off
         // Cancel all in-flight scan / view / filter work.
         _scanCts?.Cancel();
         _viewCts?.Cancel();
@@ -924,8 +928,6 @@ public partial class ValueSearchViewModel : ViewModelBase
         _groupFilterCts?.Cancel();
         _groupLeafLoadId++;
 
-        SessionId = 0;             // flips HasSession off (no pipe End_* call)
-        GroupSessionId = 0;        // flips HasGroupSession off
         SelectedCandidate = null;
         SelectedGroupCandidate = null;
         Candidates.Clear();
@@ -950,6 +952,7 @@ public partial class ValueSearchViewModel : ViewModelBase
         ClassFilter.Reset();
         GroupClassFilter.Reset();
         StatusText = "Click First Scan to scan for a value across all UPROPERTY fields.";
+        ErrorMessage = "";
     }
 
     // Shared auto-detect provider for both class filters: classify the facet
@@ -1115,6 +1118,7 @@ public partial class ValueSearchViewModel : ViewModelBase
         // Same ordering as First Scan above, and for the same reason.
         await using var _perf = await Services.DiagnosticsProbe.BeginAsync(_dump, _log, "Value Scan (Next)");
 
+        bool cancelled = false;
         var cts = _scanCts = new System.Threading.CancellationTokenSource();
         try
         {
@@ -1145,7 +1149,7 @@ public partial class ValueSearchViewModel : ViewModelBase
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            StatusText = "Next Scan cancelled.";
+            cancelled = HasSession;
         }
         catch (Exception ex)
         {
@@ -1157,6 +1161,15 @@ public partial class ValueSearchViewModel : ViewModelBase
         {
             IsScanning = false;
             if (ReferenceEquals(_scanCts, cts)) { _scanCts?.Dispose(); _scanCts = null; }
+        }
+        if (cancelled)
+        {
+            // [VS-CANCELLED-REFINE-2026-12-30] The cancel ends this side's wait alone: a refine has no way to stop, so the
+            // session is pruned and its baseline moved all the same. The query queues behind it and shows what is left.
+            _loadedWindow = null;
+            StatusText = Core.Res.Get("str.VS.Refine.Finishing");
+            await LoadWindowAsync(reset: true);
+            if (_loadedWindow != null) StatusText = Core.Res.Format("str.VS.Refine.Finished", Total);
         }
     }
 
@@ -1544,6 +1557,7 @@ public partial class ValueSearchViewModel : ViewModelBase
         if (IsScanning || !HasGroupSession) return;
         if (!GroupValuesValid(firstScan: false, out var err)) { ErrorMessage = err; return; }
 
+        bool cancelled = false;
         var cts = _scanCts = new System.Threading.CancellationTokenSource();
         try
         {
@@ -1571,7 +1585,7 @@ public partial class ValueSearchViewModel : ViewModelBase
                        + PartialResultNotice.GroupObjectsDropped(result.CandidatesDropped);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
-        { StatusText = "Group Next Scan cancelled."; }
+        { cancelled = HasGroupSession; }
         catch (Exception ex)
         {
             // A token-less OCE is a pipe death, not a user cancel.
@@ -1582,6 +1596,13 @@ public partial class ValueSearchViewModel : ViewModelBase
         {
             IsScanning = false;
             if (ReferenceEquals(_scanCts, cts)) { _scanCts?.Dispose(); _scanCts = null; }
+        }
+        if (cancelled)
+        {
+            _loadedGroupWindow = null;       // as NextScanAsync does
+            StatusText = Core.Res.Get("str.VS.Refine.Finishing");
+            await LoadGroupWindowAsync(reset: true);
+            if (_loadedGroupWindow != null) StatusText = Core.Res.Format("str.VS.Refine.Finished", GroupTotal);
         }
     }
 

@@ -145,6 +145,8 @@ function createStructure(name)
   STRUCTS[#STRUCTS + 1] = s
   return s
 end
+function getStructureCount() return #GLOBAL_LIST end
+function getStructure(i) return GLOBAL_LIST[i + 1] end
 -- CE selects by name: the FIRST structure of that name in its list (LuaStructureFrm.pas).
 function createStructureForm(_, _, name)
   FORM = {}
@@ -354,7 +356,7 @@ local EXPORTS = {
   'UE5_WalkClassBegin', 'UE5_WalkClassGetField', 'UE5_WalkClassEnd',
   'UE5_GetFieldStructClass', 'UE5_GetFieldBoolMask', 'UE5_GetClassPropsSize',
   'UE5_GetObjectName', 'UE5_GetObjectClass', 'UE5_FindObject', 'UE5_FindClass',
-  'UE5_GetObjectOuter',
+  'UE5_GetObjectOuter', 'UE5_GetFieldArrayDim',
 }
 local function injectDll()
   for _, n in ipairs(EXPORTS) do SYMBOLS[n] = { export = n } end
@@ -374,6 +376,7 @@ local function serveWalk(fields, failIndex, failMode)
   -- back to 0x20 rather than treat "no evidence" as evidence. Individual cases
   -- override this to model a case-preserving-FName build.
   RESULTS['UE5_GetObjectOuter'] = function() return 0 end
+  RESULTS['UE5_GetFieldArrayDim'] = function(_, faddr) return fields[faddr - 0xF000 + 1].dim or 1 end
   RESULTS['UE5_WalkClassGetField'] = function(_, i, addrBuf, nameBuf, _n, typeBuf, _t, offBuf, sizeBuf)
     if failIndex ~= nil and i == failIndex then
       -- Leave every buffer exactly as the previous field left it.
@@ -791,6 +794,102 @@ do
   RESULTS['UE5_GetFieldBoolMask'] = function() return 0 end
   local s = dissect.createFromClass(0xC1A55, 'Plain')
   eq(s.Element[0].Vartype, vtByte, 'no mask -> whole byte')
+end
+
+-- ============================================================
+-- FIXED-ARRAY-REST-2026-12-23: a property of a fixed number of values has a row for each.
+-- ============================================================
+
+local function rowsOf(s, from, to)
+  local out = {}
+  for i = from, to do out[#out + 1] = string.format('%s@%X', s.Element[i].Name, s.Element[i].Offset) end
+  return table.concat(out, ' ')
+end
+local function callsOf(name)
+  local n = 0
+  for _, c in ipairs(CALLS) do if c.name == name then n = n + 1 end end
+  return n
+end
+local AMMO = {
+  { name = 'Ammo',   typeName = 'IntProperty',   offset = 0x30, size = 4, dim = 3 },
+  { name = 'Speed',  typeName = 'FloatProperty', offset = 0x3C, size = 4 },
+  { name = 'Mana',   typeName = 'FloatProperty', offset = 0x40, size = 4 },
+  { name = 'bSlots', typeName = 'BoolProperty',  offset = 0x44, size = 1, dim = 2 },
+}
+
+case('FIXED-ARRAY-REST-2026-12-23: every value of an array property has its row')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(AMMO)
+  RESULTS['UE5_GetFieldBoolMask'] = function() return 0xFF end
+  local s = dissect.createFromClass(0xC1A55, 'Gun')
+  eq(s.Count, 7 + 6, 'three, one, one and two rows, and the UObject header')
+  eq(rowsOf(s, 0, 6), 'Ammo[0]@30 Ammo[1]@34 Ammo[2]@38 Speed@3C Mana@40 bSlots[0]@44 bSlots[1]@45', 'each at its own offset')
+  eq(s.Element[2].Vartype, vtDword, 'of the property\'s own type')
+  eq(callsOf('UE5_GetFieldArrayDim'), 2, 'only a field with room after it is asked about: each call is a remote thread')
+end
+
+case('FIXED-ARRAY-REST-2026-12-23: a count that runs into the next field is no count')
+do
+  resetWorld(); dissect.clearAll(); injectDll()
+  serveWalk({ { name = 'Odd', typeName = 'IntProperty', offset = 0x30, size = 4, dim = 9 },
+              { name = 'Next', typeName = 'IntProperty', offset = 0x40, size = 4 } })
+  eq(rowsOf(dissect.createFromClass(0xC1A55, 'Odd'), 0, 1), 'Odd@30 Next@40', 'one row each')
+end
+
+case('FIXED-ARRAY-REST-2026-12-23: an answer that is no count is none')
+do
+  -- -1, as CE hands a refusal on (unsigned or not), from a copy whose successor lacks the export; and a count out of range.
+  for _, no in ipairs({ 0xFFFFFFFF, -1, 0, 0x10001 }) do
+    resetWorld(); dissect.clearAll(); injectDll()
+    serveWalk({ { name = 'Last', typeName = 'IntProperty', offset = 0x30, size = 4, dim = no } })
+    local s = dissect.createFromClass(0xC1A55, 'Last')
+    eq(s.Count .. ' ' .. rowsOf(s, 0, 0), '7 Last@30', 'one row, and the header')
+  end
+end
+
+case('FIXED-ARRAY-REST-2026-12-23: a DLL without the export gives one row, as before')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(AMMO)
+  SYMBOLS['UE5_GetFieldArrayDim'] = nil
+  RESULTS['UE5_GetFieldBoolMask'] = function() return 0xFF end
+  local s = dissect.createFromClass(0xC1A55, 'Gun')
+  eq(s and rowsOf(s, 0, 3), 'Ammo@30 Speed@3C Mana@40 bSlots@44', 'the names and places of a DLL that says no count')
+end
+
+case('FIXED-ARRAY-REST-2026-12-23: a long array is cut and says so')
+do
+  resetWorld(); dissect.clearAll(); injectDll()
+  serveWalk({ { name = 'Track', typeName = 'FloatProperty', offset = 0x40, size = 4, dim = 100 } })
+  local s = dissect.createFromClass(0xC1A55, 'Long')
+  eq(s.Count, 64 + 1 + 6, 'sixty-four values, one note, the header')
+  eq(s.Element[63].Name, 'Track[63]', 'the last value listed')
+  contains(s.Element[64].Name, '36 more', 'the note counts the rest')
+  eq(s.Element[64].Offset, 0x40 + 64 * 4, 'and stands where they start')
+end
+
+case('FIXED-ARRAY-REST-2026-12-23: an array of structs is each struct\'s fields, walked once')
+do
+  resetWorld(); dissect.clearAll(); injectDll()
+  local OUTER, INNER = 0x17E5, 0x14EE5
+  local begun = nil
+  serveWalk({ { name = 'Slots', typeName = 'StructProperty', offset = 0x40, size = 8, dim = 2 } })
+  local outerField = RESULTS['UE5_WalkClassGetField']
+  RESULTS['UE5_WalkClassBegin'] = function(_, addr) begun = addr; return addr == OUTER and 1 or 2 end
+  RESULTS['UE5_GetFieldStructClass'] = function() return INNER end
+  RESULTS['UE5_GetFieldArrayDim'] = function(_, faddr) return faddr == 0xF000 and 2 or 1 end
+  RESULTS['UE5_WalkClassGetField'] = function(st, i, addrBuf, nameBuf, n, typeBuf, t, offBuf, sizeBuf)
+    if begun == OUTER then return outerField(st, i, addrBuf, nameBuf, n, typeBuf, t, offBuf, sizeBuf) end
+    MEM[nameBuf] = i == 0 and 'Id' or 'Num'; MEM[typeBuf] = 'IntProperty'; MEM[offBuf] = i * 4; MEM[sizeBuf] = 4
+    MEM[addrBuf] = 0xE000 + i
+    return 1
+  end
+  local s = dissect.createFromClass(OUTER, 'Bag')
+  eq(rowsOf(s, 0, 3), 'Slots[0].Id@40 Slots[0].Num@44 Slots[1].Id@48 Slots[1].Num@4C', 'each struct at its own place')
+  local inner = 0
+  for _, c in ipairs(CALLS) do
+    if c.name == 'UE5_WalkClassBegin' and c.args[1] == INNER then inner = inner + 1 end
+  end
+  eq(inner, 1, 'the struct\'s own fields are read once')
 end
 
 -- ============================================================
@@ -1926,6 +2025,50 @@ do
 end
 
 -- ============================================================
+-- [DISSECT-FREED-STRUCTURE-2026-12-30] CE frees a structure the user deletes or a table load replaces
+-- ============================================================
+case('DISSECT-FREED-STRUCTURE: a structure that left CE\'s list is built again, not returned from the cache')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(THREE)
+  local first = dissect.createFromClass(0xC1A55, 'Actor')
+  eq(dissect.createFromClass(0xC1A55, 'Actor'), first, 'while it is listed it is reused')
+  GLOBAL_LIST = {}                                       -- the user cleared CE's structures
+  local second = dissect.createFromClass(0xC1A55, 'Actor')
+  check(second ~= first, 'the freed one is not returned')
+  eq(#GLOBAL_LIST, 1, 'the new one is listed')
+  dissect.clearAll()
+  eq(first._destroyed, false, 'clearAll leaves the freed one alone')
+  eq(second._destroyed, true, 'and destroys the one still listed')
+end
+
+case('DISSECT-FREED-STRUCTURE: a structure of the user\'s at the freed one\'s address is not ours')
+do
+  resetWorld(); dissect.clearAll(); injectDll(); serveWalk(THREE)
+  local first = dissect.createFromClass(0xC1A55, 'Actor')
+  first.Name = 'Mine'                                    -- one address, another structure
+  check(dissect.createFromClass(0xC1A55, 'Actor') ~= first, 'not returned')
+  dissect.clearAll()
+  eq(first._destroyed, false, 'and not destroyed')
+end
+
+-- ============================================================
+-- [DISSECT-OPTIONAL-WIDTH-2026-12-30] CE takes a dword row's width from its type, not from Bytesize
+-- ============================================================
+case('DISSECT-OPTIONAL-WIDTH: an optional shows its first 8 bytes in hex, as the CE XML export does')
+do
+  local gti = dissect._getTypeInfo
+  for _, size in ipairs({ 8, 16, 24 }) do
+    local vt, n, dm = gti('OptionalProperty', size)
+    eq(vt, vtQword, 'an optional of ' .. size .. ' bytes is a qword')
+    eq(n, 8, 'one 8-byte row')
+    eq(dm, 'dtHexadecimal', 'in hex: it may be a pointer')
+  end
+  eq((gti('OptionalProperty', 2)), vtWord, 'a small one does not run into the next field')
+  eq((gti('OptionalProperty', 1)), vtByte, 'nor does a single byte')
+  eq((gti('OptionalProperty', 4)), vtDword, 'four bytes stay a dword')
+end
+
+-- ============================================================
 -- VND9-02 -- UE 5.5's narrow strings are pointer rows, like FString
 -- ============================================================
 -- FUtf8String and FAnsiString (Utf8StrProperty / AnsiStrProperty, UE 5.5+) come from the same template
@@ -1978,9 +2121,9 @@ do
     { name = 'SoftClass', typeName = 'SoftClassProperty',  offset = 0x58, size = 0x28 },
     { name = 'LazyRef',   typeName = 'LazyObjectProperty', offset = 0x80, size = 0x18 },
     { name = 'WeakRef',   typeName = 'WeakObjectProperty', offset = 0x98, size = 8 },
-    -- CONTROLS: a real 64-bit integer stays CE's unsigned default, and the pointer rows -- which CE
+    -- CONTROLS: an unsigned 64-bit integer stays CE's default, and the pointer rows -- which CE
     -- renders as "P->" addresses whatever the DisplayMethod -- are left alone.
-    { name = 'Big',       typeName = 'Int64Property',      offset = 0xA0, size = 8 },
+    { name = 'Big',       typeName = 'UInt64Property',     offset = 0xA0, size = 8 },
     { name = 'Target',    typeName = 'ObjectProperty',     offset = 0xA8, size = 8 },
     { name = 'Iface',     typeName = 'InterfaceProperty',  offset = 0xB0, size = 16 },
   })
@@ -1993,6 +2136,29 @@ do
   for i = 4, 6 do
     local e = s.Element[i]
     eq(e.DisplayMethod, nil, 'VND584-02 control: ' .. e.Name .. ' keeps CE\'s default display')
+  end
+end
+
+-- ============================================================
+-- DISSECT-INT-SIGN -- a signed integer is shown signed, as the CSX export shows it
+-- ============================================================
+case('DISSECT-INT-SIGN: signed integers are signed rows, unsigned ones keep CE\'s default')
+do
+  resetWorld(); dissect.clearAll(); injectDll()
+  serveWalk({
+    { name = 'I8',  typeName = 'Int8Property',   offset = 0x30, size = 1 },
+    { name = 'I16', typeName = 'Int16Property',  offset = 0x32, size = 2 },
+    { name = 'I32', typeName = 'IntProperty',    offset = 0x34, size = 4 },
+    { name = 'I64', typeName = 'Int64Property',  offset = 0x38, size = 8 },
+    { name = 'U8',  typeName = 'ByteProperty',   offset = 0x40, size = 1 },
+    { name = 'U16', typeName = 'UInt16Property', offset = 0x42, size = 2 },
+    { name = 'U32', typeName = 'UInt32Property', offset = 0x44, size = 4 },
+    { name = 'U64', typeName = 'UInt64Property', offset = 0x48, size = 8 },
+  })
+  local s = dissect.createFromClass(0xC1A55, 'IntSign')
+  for i = 0, 7 do
+    local e = s.Element[i]
+    eq(e.DisplayMethod, i < 4 and 'dtSignedInteger' or nil, 'DISSECT-INT-SIGN: ' .. e.Name)
   end
 end
 

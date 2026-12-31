@@ -618,6 +618,23 @@ public class SnapshotViewModelTests : IDisposable
         Assert.True(saved.ObjectCount > 0, "partial snapshot should hold the captured objects");
     }
 
+    // [SNAPCAP-WHOLE-DB-2026-12-29] The cap is one capture's: what the database already holds is not the capture's size, or every
+    // capture into a database past the cap keeps its first chunk alone.
+    [Fact]
+    public async Task Capture_MaxDatasetCap_DoesNotCountWhatTheDatabaseHeldBefore()
+    {
+        var dump = new ManyChunkStub();
+        var store = new CapDecoratorStore(_store, fakeBytes: 10L * 1024 * 1024, heldBefore: 600L * 1024 * 1024);
+        var vm = new SnapshotViewModel(dump, store, new MockLoggingService()) { SelectedMaxDataset = "512 MB", Label = "second" };
+        vm.SetEngineState(new EngineState { PeHash = "PEHASH", UEVersion = 504, ModuleBase = "7FF600000000", ProcessCreationTime = "01D9ABCDEF012345" });
+
+        await vm.CaptureCommand.ExecuteAsync(null);
+
+        var saved = Assert.Single(await _store.ListSnapshotsAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("", saved.PartialReason);
+        Assert.DoesNotContain("cap", vm.StatusText.Replace("Captured", ""), StringComparison.OrdinalIgnoreCase);
+    }
+
     // ---- [W1-PARTIAL-MARK] a kept partial carries a PERSISTED marker, not only a status line ----
 
     [Fact]
@@ -782,16 +799,16 @@ public class SnapshotViewModelTests : IDisposable
     }
 
     // Wraps a real ISnapshotStore but hands out capture sessions whose CurrentSizeBytes
-    // is forced to a fixed value, so a test can drive the max-dataset cap deterministically
-    // without writing hundreds of MB. All other calls pass through to the inner store.
+    // is what the database held before, and from the first write on that plus a fixed value, so a test can drive the
+    // max-dataset cap deterministically without writing hundreds of MB. All other calls pass through to the inner store.
     private sealed class CapDecoratorStore : ISnapshotStore
     {
         private readonly ISnapshotStore _inner;
-        private readonly long _fakeBytes;
-        public CapDecoratorStore(ISnapshotStore inner, long fakeBytes) { _inner = inner; _fakeBytes = fakeBytes; }
+        private readonly long _fakeBytes, _heldBefore;
+        public CapDecoratorStore(ISnapshotStore inner, long fakeBytes, long heldBefore = 0) { _inner = inner; _fakeBytes = fakeBytes; _heldBefore = heldBefore; }
 
         public async Task<ICaptureSession> BeginCaptureSessionAsync(CancellationToken ct = default)
-            => new CapSession(await _inner.BeginCaptureSessionAsync(ct), _fakeBytes);
+            => new CapSession(await _inner.BeginCaptureSessionAsync(ct), _fakeBytes, _heldBefore);
 
         public string DatabasePath => _inner.DatabasePath;
         public void SetActiveGame(string? p) => _inner.SetActiveGame(p);
@@ -823,9 +840,10 @@ public class SnapshotViewModelTests : IDisposable
     {
         private readonly ICaptureSession _inner;
         private readonly long _fakeBytes;
-        public CapSession(ICaptureSession inner, long fakeBytes) { _inner = inner; _fakeBytes = fakeBytes; }
-        public long CurrentSizeBytes() => _fakeBytes;   // force the cap to trip on the first poll
-        public int WriteChunk(long s, IReadOnlyList<SnapshotCapturedObject> o, CancellationToken ct = default) => _inner.WriteChunk(s, o, ct);
+        private long _size;
+        public CapSession(ICaptureSession inner, long fakeBytes, long heldBefore) { _inner = inner; _fakeBytes = heldBefore + fakeBytes; _size = heldBefore; }
+        public long CurrentSizeBytes() => _size;
+        public int WriteChunk(long s, IReadOnlyList<SnapshotCapturedObject> o, CancellationToken ct = default) { _size = _fakeBytes; return _inner.WriteChunk(s, o, ct); }
         public Task CompleteSnapshotAsync(long s, int oc, int fc, bool isUsable = true, string partialReason = "", CancellationToken ct = default) => _inner.CompleteSnapshotAsync(s, oc, fc, isUsable, partialReason, ct);
         public ValueTask DisposeAsync() => _inner.DisposeAsync();
     }
@@ -1582,5 +1600,214 @@ public class SnapshotViewModelTests : IDisposable
         public void CloseImeForWindow(IntPtr windowHandle) { }
         public Task<string?> ShowSaveFileDialogAsync(string defaultFileName, string filterName, string filterExtension)
             => Task.FromResult<string?>(null);
+    }
+
+    // ---- [SNAPCAP-OTHER-GAMES-DB-2026-12-30] a capture belongs to the game it started on ----
+
+    /// <summary>Delivers one chunk, then holds the second fetch until the test releases it as the pipe client surfaces a
+    /// disconnect: a bare cancel, no token.</summary>
+    private sealed class HeldDisconnectStub : StubDumpService
+    {
+        public readonly TaskCompletionSource Reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>The second fetch ends the capture normally instead of dropping it.</summary>
+        public bool Finish;
+
+        public override Task<int> BeginSnapshotAsync(string dataType, CancellationToken ct = default) => Task.FromResult(4);
+
+        public override async Task<SnapshotChunkResult> SnapshotChunkAsync(
+            string dataType, bool gameOnly, int offset, int limit,
+            bool nativeC = false, bool autoSkipNoise = true,
+            string numericFamily = "Any", CancellationToken ct = default)
+        {
+            var r = new SnapshotChunkResult { Total = 4, Scanned = offset < 4 ? 2 : 0 };
+            if (offset >= 2)
+            {
+                Reached.TrySetResult();
+                await Release.Task;
+                if (!Finish) throw new OperationCanceledException();
+                return r;
+            }
+            r.Objects.Add(GMakeObj(1, "BP_Thing_C", ("A", "IntProperty", 0x10, "01000000")));
+            return r;
+        }
+    }
+
+    private async Task<(SnapshotViewModel Vm, Task Capture, HeldDisconnectStub Dump)> CaptureInAThenConnectBAsync(
+        bool finish, CancellationToken ct)
+    {
+        await SeedGameAsync("B", 1);                       // B#1, a finished snapshot
+        _store.SetActiveGame("A");
+        var dump = new HeldDisconnectStub { Finish = finish };
+        var vm = new SnapshotViewModel(dump, _store, new MockLoggingService()) { SelectedScope = "NumericNoByte", Label = "mine" };
+        vm.SetEngineState(GameState("A"));
+        await DrainAsync(vm.PendingRefresh, "A's refresh");
+        var capture = vm.CaptureCommand.ExecuteAsync(null);  // A#1
+        await dump.Reached.Task.WaitAsync(HangBound, ct);
+
+        vm.SetEngineState(GameState("B"));
+        await DrainAsync(vm.PendingRefresh, "B's refresh");
+        dump.Release.TrySetResult();
+        await capture.WaitAsync(HangBound, ct);
+        return (vm, capture, dump);
+    }
+
+    [Fact]
+    public async Task Capture_DroppedAfterAnotherGameConnected_DeletesItsOwnPartial_NotTheOtherGamesSnapshot()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        await CaptureInAThenConnectBAsync(finish: false, ct);
+
+        Assert.Equal("B0", Assert.Single(await _store.ListSnapshotsAsync(ct)).Label);   // B is the active game
+        _store.SetActiveGame("A");
+        Assert.Equal((0L, 0L), await RawRowsAsync(ct));                                 // A keeps no partial
+    }
+
+    [Fact]
+    public async Task Capture_EndingAfterAnotherGameConnected_IsItsOwnGames_AndTheOtherKeepsItsOwn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedGameAsync("B", 2);                       // with the helper's own: three of B's
+
+        await CaptureInAThenConnectBAsync(finish: true, ct);
+
+        Assert.Equal(3, (await _store.ListSnapshotsAsync(ct)).Count);
+        _store.SetActiveGame("A");
+        Assert.Equal("mine", Assert.Single(await _store.ListSnapshotsAsync(ct)).Label);
+    }
+
+    /// <summary>Counts what is asked of the connected game; <see cref="DuringBegin"/> runs inside the first question.</summary>
+    private sealed class AskedStub : StubDumpService
+    {
+        public int Begins, Chunks;
+        public Action? DuringBegin;
+
+        public override Task<int> BeginSnapshotAsync(string dataType, CancellationToken ct = default)
+        {
+            Begins++;
+            DuringBegin?.Invoke();
+            return Task.FromResult(1);
+        }
+
+        public override Task<SnapshotChunkResult> SnapshotChunkAsync(
+            string dataType, bool gameOnly, int offset, int limit,
+            bool nativeC = false, bool autoSkipNoise = true,
+            string numericFamily = "Any", CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Chunks);
+            var r = new SnapshotChunkResult { Total = 1, Scanned = 1 };
+            r.Objects.Add(GMakeObj(1, "BP_OfTheOtherGame_C", ("A", "IntProperty", 0x10, "01000000")));
+            return Task.FromResult(r);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]   // while the earlier unusable snapshots are being removed
+    [InlineData(true)]    // while the capture is being announced
+    public async Task Capture_AnotherGameConnectedBeforeTheFirstFetch_SavesNothingOfItAsItsOwn(bool duringBegin)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _store.SetActiveGame("A");
+        long unusable = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = "old", PeHash = "A" }, ct);
+        await _store.FinalizeSnapshotAsync(unusable, 0, 0, ct);
+        await using (var conn = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = _store.DatabasePath, Pooling = false }.ToString()))
+        {
+            await conn.OpenAsync(ct);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE snapshots SET is_usable=0;";
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        var dump = new AskedStub();
+        var log = new MockLoggingService();
+        var vm = new SnapshotViewModel(dump, _store, log) { SelectedScope = "NumericNoByte" };
+        vm.SetEngineState(GameState("A"));
+        await DrainAsync(vm.PendingRefresh, "A's refresh");
+        bool switched = false;
+        void ConnectB() { switched = true; vm.ClearOnDisconnect(); vm.SetEngineState(GameState("B")); }
+        if (duringBegin) dump.DuringBegin = ConnectB;
+        else log.OnMessage = line => { if (!switched && line.Contains("before capture")) ConnectB(); };
+
+        await vm.CaptureCommand.ExecuteAsync(null).WaitAsync(HangBound, ct);
+        await DrainAsync(vm.PendingRefresh, "B's refresh");
+
+        Assert.True(switched);
+        Assert.Equal(duringBegin ? 1 : 0, dump.Begins);
+        Assert.Equal(0, dump.Chunks);
+        _store.SetActiveGame("A");
+        Assert.Equal((0L, 0L), await RawRowsAsync(ct));
+    }
+
+    // ---- [SNAPROW-GATE-PICKS-2026-12-30] a row's address belongs to the snapshot it came from, not to the pick on screen ----
+
+    /// <summary>#1 and #2 from an earlier launch of game G, #3 and #4 from the live one.</summary>
+    private async Task<SnapshotViewModel> TwoLaunchesVmAsync(CancellationToken ct)
+    {
+        _store.SetActiveGame("G");
+        string[] sessions = { "G-OLD", "G-OLD", "G-T", "G-T" };
+        for (int i = 0; i < sessions.Length; i++)
+        {
+            long id = await _store.CreateSnapshotAsync(
+                new SnapshotMeta { Label = $"s{i + 1}", PeHash = "G", GameSessionId = sessions[i] }, ct);
+            await _store.WriteChunkAsync(id, new[] { GMakeObj(1, "BP_Player_C",
+                ("HP", "IntProperty", 0x20, $"0{i + 1}000000"), ("Def", "IntProperty", 0x24, "0A000000")) }, ct);
+            await _store.FinalizeSnapshotAsync(id, 1, 2, ct);
+        }
+        var vm = new SnapshotViewModel(new CaptureStub(), _store, new MockLoggingService());
+        vm.SetEngineState(GameState("G"));
+        await DrainAsync(vm.PendingRefresh, "SetEngineState refresh");
+        return vm;
+    }
+
+    [Fact]
+    public async Task DiffRowActions_FollowTheRowsOwnSnapshot_NotTheNewPick()
+    {
+        var vm = await TwoLaunchesVmAsync(TestContext.Current.CancellationToken);
+        vm.DiffA = vm.Snapshots.First(s => s.Id == 1);
+        vm.DiffB = vm.Snapshots.First(s => s.Id == 2);
+        await vm.RunDiffCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.DiffRows);
+
+        vm.DiffB = vm.Snapshots.First(s => s.Id == 4);     // picked, not run: the rows are still the old launch's
+
+        Assert.False(vm.CanUseDiffRowActions);
+        Assert.False(vm.CanLocateDiffRowInGWorld);
+    }
+
+    [Fact]
+    public async Task DiffRowActions_AfterASwappedDiff_FollowTheNewerSnapshot()
+    {
+        var vm = await TwoLaunchesVmAsync(TestContext.Current.CancellationToken);
+        vm.DiffA = vm.Snapshots.First(s => s.Id == 4);
+        vm.DiffB = vm.Snapshots.First(s => s.Id == 1);     // Old newer than New: the diff swaps them
+        await vm.RunDiffCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.DiffRows);
+
+        Assert.True(vm.CanUseDiffRowActions);
+        vm.ClearOnDisconnect();
+        Assert.False(vm.CanUseDiffRowActions);
+    }
+
+    [Fact]
+    public async Task GroupRowActions_FollowTheCandidatesOwnSnapshot_NotThePick()
+    {
+        var vm = await TwoLaunchesVmAsync(TestContext.Current.CancellationToken);
+        vm.IsGroupMode = true;
+        vm.GroupCompareSnapshot = null;
+        vm.GroupSnapshot = vm.Snapshots.First(s => s.Id == 1);
+        vm.GroupInputs[0].ScanType = ValueScanType.Exact; vm.GroupInputs[0].Value = "1";
+        vm.GroupInputs[1].ScanType = ValueScanType.Exact; vm.GroupInputs[1].Value = "10";
+        await vm.RunGroupMatchCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.GroupCandidates);
+
+        vm.GroupSnapshot = vm.Snapshots.First(s => s.Id == 4);
+        Assert.False(vm.CanUseGroupRowActions);
+
+        vm.GroupInputs[0].Value = "4";
+        await vm.RunGroupMatchCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.GroupCandidates);
+        vm.GroupSnapshot = vm.Snapshots.First(s => s.Id == 1);
+        Assert.True(vm.CanUseGroupRowActions);             // the rows are the live launch's whatever is picked
     }
 }

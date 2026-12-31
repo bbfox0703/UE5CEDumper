@@ -360,7 +360,7 @@ public static class CsxExportService
     {
         return typeName switch
         {
-            "IntProperty"       => new CsxTypeInfo("4 Bytes", 4, "unsigned integer"),
+            "IntProperty"       => new CsxTypeInfo("4 Bytes", 4, "signed integer"),
             "UInt32Property"    => new CsxTypeInfo("4 Bytes", 4, "unsigned integer"),
             "Int16Property"     => new CsxTypeInfo("2 Bytes", 2, "signed integer"),
             "UInt16Property"    => new CsxTypeInfo("2 Bytes", 2, "unsigned integer"),
@@ -424,9 +424,8 @@ public static class CsxExportService
     /// <summary>
     /// Build a child Structure for an FString-family pointer (Data ptr → string buffer).
     /// FString uses the wide "Unicode String"; FUtf8String/FAnsiString are 1-byte "String".
-    /// CE's Structure Dissect has only these two string Vartypes (no CodePage option), so a
-    /// UTF-8 FUtf8String falls back to "String" — CE renders it byte-wise and cannot decode
-    /// multibyte UTF-8 (a CSX format limitation; CE XML's CodePage flag has no CSX equivalent).
+    /// CE's Structure Dissect has only these two string Vartypes: it takes a "String"'s bytes for UTF-8, so a
+    /// FUtf8String is right and a FAnsiString's non-ASCII characters are not (CE XML's CodePage flag has no CSX equivalent).
     /// </summary>
     /// [CSX-STRCHILD-BYTESIZE] The string child's display window, in CHARACTERS -- the toolbar "String Len",
     /// the same unit as CE XML's &lt;Length&gt;. Set once per export; never read before GenerateCsxAsync assigns it.
@@ -555,12 +554,11 @@ public static class CsxExportService
                         dump, rows, resolved, remainingDepth - 1, arrayLimit, visited, ct);
                 }
             }
-            // Let a cancel unwind the export; only genuine pipe/target failures leave the
-            // pointer without a child structure. OperationCanceledException covers its
-            // TaskCanceledException subclass too.
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // A cancel or a lost connection ends the export; one target that failed leaves its
+            // pointer without a child structure.
+            catch (Exception ex) when (!PipeLoss.EndsTheWork(ex))
             {
-                // Skip on pipe error — pointer will have no child structure
+                // Skip it — pointer will have no child structure
             }
         }
     }

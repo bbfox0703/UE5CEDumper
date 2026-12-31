@@ -35,9 +35,11 @@ public enum MailboxTimeout
     /// <summary>Momentary action: set <c>hadError</c> and break, leaving the caller's
     /// deferred untick + close-suppression to run.</summary>
     FlagAndBreak,
-    /// <summary>A <c>[DISABLE]</c> block: <c>dbg</c> the reason and return. There is no
-    /// record to untick (it is already going false) and a dialog over the game on an
-    /// untick is noise — but a DEBUG session still gets to see WHY it gave up.</summary>
+    /// <summary>A <c>[DISABLE]</c> block: never a dialog over the game, and no record to untick
+    /// (it is already going false). An OFF that a running game did not take is
+    /// printed: the row is unticked and the feature may still be on. The rest --
+    /// a game that has exited, a DLL that was stopped, one this script cannot talk to -- leaves nothing on that the user
+    /// could turn off, so only a DEBUG session sees it. [DISABLE-OFF-LOST-UNSAID]</summary>
     SilentReturn,
     /// <summary>A helper function that answers its caller by value: emits
     /// <c>return nil, _msg</c>, matching the <c>nil, reason</c> contract
@@ -609,6 +611,14 @@ public static class CeLuaHygiene
         sb.Append(indent).Append("end\n");
     }
 
+    /// <summary>What an untick says when a running game did not take the OFF; goes inside a single-quoted Lua string.</summary>
+    private const string OffLostLua = "this OFF did not go through, so it may still be on: tick the record and untick it again";
+
+    /// <summary>Lua: was the DLL stopped (the inject record unticked)? It let go of what it held and answers nothing
+    /// more, so an untick has nothing to say.</summary>
+    private static string StoppedLua(string mbExpr) =>
+        $"readInteger({mbExpr} + {CeMailboxLayout.OffInitState}) == {CeMailboxLayout.InitIdle}";
+
     /// <summary>
     /// The bail-out half of the contract check, shared so its three failures cannot end
     /// differently by accident.
@@ -670,6 +680,7 @@ public static class CeLuaHygiene
 
         bool announce = onBusy != MailboxTimeout.SilentReturn;
         string say = announce ? "showMessage" : "dbg";
+        string busy = $"the DLL mailbox is busy with another command -- {(announce ? "try again in a moment" : OffLostLua)}";
 
         Line(sb, indent, "if _idleGone then");
         Line(sb, indent, $"  {say}('[{tag}] the mailbox could not be read -- the game process has "
@@ -678,8 +689,8 @@ public static class CeLuaHygiene
         Line(sb, indent, "end");
 
         Line(sb, indent, "if _idleBusy then");
-        Line(sb, indent, $"  {say}('[{tag}] the DLL mailbox is busy with another command -- "
-                         + "try again in a moment')");
+        Line(sb, indent, announce ? $"  showMessage('[{tag}] {busy}')"
+                                  : $"  if {StoppedLua(mbExpr)} then dbg('[{tag}] the DLL is stopped') else print('[{tag}] {busy}') end");
         AppendBail(sb, onBusy, indent + "  ");
         Line(sb, indent, "end");
     }
@@ -796,8 +807,11 @@ public static class CeLuaHygiene
                 sb.Append(indent).Append("    error('[").Append(tag).Append("] ' .. _msg)\n");
                 break;
             default:
-                // SilentReturn: no dialog on an untick, but DEBUG still sees the reason.
-                sb.Append(indent).Append("    dbg('[").Append(tag).Append("] ' .. _msg)\n");
+                // SilentReturn: no dialog on an untick. A game that has exited has nothing left on, and neither has
+                // a DLL that was stopped.
+                sb.Append(indent).Append("    if _st == nil or ").Append(StoppedLua("mb")).Append(" then dbg('[").Append(tag).Append("] ' .. _msg)\n");
+                sb.Append(indent).Append("    else print('[").Append(tag).Append("] ").Append(OffLostLua)
+                  .Append(".\\n' .. _msg) end\n");
                 sb.Append(indent).Append("    return\n");
                 break;
         }
@@ -926,16 +940,16 @@ public static class CeLuaHygiene
     }
 
     /// <summary>
-    /// A CE Lua GLOBAL table that reference-counts SLOT-backed registered symbols
+    /// A CE Lua GLOBAL table that reference-counts registered symbols several records can share
     /// across the separate <c>[ENABLE]</c>/<c>[DISABLE]</c> Lua chunks (chunk locals
     /// do not cross, and CE's Lua state persists for the whole session — see
     /// docs/CE-Bugs-Minesweeper.md §5).
     ///
     /// <para>A count is required, not an address marker: two records that both resolve
     /// the same <c>&amp;GWorld</c>/<c>&amp;GEngine</c> slot register the IDENTICAL
-    /// address, so the buffer branch's <c>cur == marker</c> ownership test cannot tell
-    /// one holder from another and would let the FIRST record's disable unregister the
-    /// symbol out from under a second still-ticked one. Refcounting is the only thing
+    /// address, and a buffer's marker symbol is as global as the symbol itself, so no
+    /// comparison of addresses can tell one holder from another: the FIRST record's disable
+    /// would unregister the symbol out from under a second still-ticked one. Refcounting is the only thing
     /// that makes "a second live record's symbol survives" true here.</para>
     /// </summary>
     private const string SlotSymRefTable = "UE5_slotSymRefcount";
@@ -948,9 +962,9 @@ public static class CeLuaHygiene
     private const string SlotSymHolders = "UE5_slotSymHolders";
 
     /// <summary>
-    /// Emit the ENABLE half of a SLOT-backed CE symbol: bump the per-symbol reference
+    /// Emit the ENABLE half of a shared CE symbol: bump the per-symbol reference
     /// count, then (re)register <paramref name="sym"/> to <paramref name="addrExpr"/>
-    /// (a game address, never freed). Self-contained — it clears any prior registration
+    /// (freeing it, where it is not the game's own, is the caller's). Self-contained — it clears any prior registration
     /// of the same name itself, so the caller need not pre-unregister. Pairs with
     /// <see cref="AppendSlotSymbolRelease"/>; both go through here so the slot paths in
     /// different generators (and the two ends of one record) cannot drift.
@@ -959,16 +973,32 @@ public static class CeLuaHygiene
         StringBuilder sb, string sym, string addrExpr, string indent = "")
     {
         Line(sb, indent, $"{SlotSymRefTable} = {SlotSymRefTable} or {{}}");
-        Line(sb, indent, $"{SlotSymRefTable}['{sym}'] = ({SlotSymRefTable}['{sym}'] or 0) + 1");
-        // [A1-SLOTSYM-FAILED] ...and which RECORD holds it. Only a successful enable reaches this step.
         Line(sb, indent, $"{SlotSymHolders} = {SlotSymHolders} or {{}}");
         Line(sb, indent, $"{SlotSymHolders}['{sym}'] = {SlotSymHolders}['{sym}'] or {{}}");
+        AppendDropUntickedHolders(sb, sym, indent);
+        Line(sb, indent, $"{SlotSymRefTable}['{sym}'] = ({SlotSymRefTable}['{sym}'] or 0) + 1");
+        // [A1-SLOTSYM-FAILED] ...and which RECORD holds it. Only a successful enable reaches this step.
         Line(sb, indent, $"if memrec then {SlotSymHolders}['{sym}'][memrec.ID] = true end");
         // Clear any prior registration before republishing so registerSymbol can never
         // stack a second entry for this name (the case AppendSlotSymbolRelease's loop
         // also defends against on the way out).
         Line(sb, indent, $"if getAddressSafe('{sym}') then unregisterSymbol('{sym}') end");
         Line(sb, indent, RegisterSessionSymbol($"'{sym}'", addrExpr));
+    }
+
+    /// <summary>[ADJSYM-SHARED-2026-12-29] A holder that is no ticked row any more holds nothing. CE unticks rows without
+    /// their [DISABLE] when another process is opened, and File &gt; Open drops them, while these tables live on. A row
+    /// that is being ticked is not Active yet, so what it held before goes too. An ID can be another record's by now, so
+    /// the row has to be one whose script holds this symbol.</summary>
+    private static void AppendDropUntickedHolders(StringBuilder sb, string sym, string indent)
+    {
+        Line(sb, indent, $"for _id in pairs({SlotSymHolders}['{sym}']) do");
+        Line(sb, indent, "  local _mr = getAddressList().getMemoryRecordByID(_id)");
+        Line(sb, indent, $"  if not (_mr and _mr.Active and (_mr.Script or ''):find(\"{SlotSymHolders}['{sym}']\", 1, true)) then");
+        Line(sb, indent, $"    {SlotSymHolders}['{sym}'][_id] = nil");
+        Line(sb, indent, $"    {SlotSymRefTable}['{sym}'] = ({SlotSymRefTable}['{sym}'] or 1) - 1");
+        Line(sb, indent, "  end");
+        Line(sb, indent, "end");
     }
 
     /// <summary>
@@ -982,7 +1012,7 @@ public static class CeLuaHygiene
         $"registerSymbol({nameExpr}, {addrExpr}, true)";
 
     /// <summary>
-    /// Emit the DISABLE half of a SLOT-backed CE symbol: drop the per-symbol reference
+    /// Emit the DISABLE half of a shared CE symbol: drop the per-symbol reference
     /// count and unregister the symbol ONLY when the last holder releases it, so a
     /// second still-ticked record keeps resolving.
     ///
@@ -1007,6 +1037,9 @@ public static class CeLuaHygiene
         Line(sb, indent, "if not _mine then");
         Line(sb, indent, $"  dbg('[{tag}] {sym} was never registered by this record (its enable failed) -- nothing to release')");
         Line(sb, indent, "else");
+        Line(sb, indent, "  if _hs then");
+        AppendDropUntickedHolders(sb, sym, indent + "    ");
+        Line(sb, indent, "  end");
         Line(sb, indent, $"  local _rc = ({SlotSymRefTable}['{sym}'] or 0) - 1");
         Line(sb, indent, "  if _rc < 0 then _rc = 0 end");
         Line(sb, indent, $"  {SlotSymRefTable}['{sym}'] = _rc");

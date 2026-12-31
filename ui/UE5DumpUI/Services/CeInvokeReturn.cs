@@ -95,16 +95,18 @@ public static class CeInvokeReturn
         }
 
         // Everything else is classified via the same table the baked helper uses,
-        // so scalar reads stay consistent with writeBakedParams.
+        // so both invoke paths print one value alike.
         // `size` is already a parameter of this method; without it a 1-byte enum
         // RETURN would be reported from a 4-byte read.
-        var helperType = BakedScriptGenerator.MapToHelperType(ueType, size);
+        var helperType = BakedScriptGenerator.MapReturnType(ueType, size);
         var (readFn, fmt) = ScalarRead(helperType);
+        // CE's readers are unsigned unless the second argument says otherwise; readQword needs none, a Lua integer has 64 bits.
+        string signed = helperType is "int8" or "int16" or "int32" ? ", true" : "";
         if (readFn != null)
         {
             Line(sb,
                 $"{indent}print('[Invoke] return: {label} ({helperType}@{offset}) = ' .. " +
-                $"string.format('{fmt}', {readFn}({pdLocal} + {offset}) or 0))");
+                $"string.format('{fmt}', {readFn}({pdLocal} + {offset}{signed}) or 0))");
             return;
         }
 
@@ -149,9 +151,9 @@ public static class CeInvokeReturn
     /// </summary>
     private static (string? readFn, string? fmt) ScalarRead(string helperType) => helperType switch
     {
-        "bool" or "byte" => ("readByte",         "%d"),
-        "int16"          => ("readSmallInteger", "%d"),
-        "int32"          => ("readInteger",      "%d"),
+        "bool" or "byte" or "int8" => ("readByte", "%d"),
+        "int16" or "uint16" => ("readSmallInteger", "%d"),
+        "int32" or "uint32" => ("readInteger",   "%d"),
         "int64"          => ("readQword",        "%d"),
         "float"          => ("readFloat",        "%.10g"),
         "double"         => ("readDouble",       "%.10g"),

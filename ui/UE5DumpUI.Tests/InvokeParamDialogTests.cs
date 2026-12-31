@@ -713,4 +713,17 @@ public class InvokeParamDialogTests
 
         Assert.Equal("-860116473", InvokeParamDialog.DecodeParamValue(buf, p));
     }
+
+    /// <summary>[INVOKE-RESULT-SIGN-2026-12-30] Each integer is read with its own sign, as the generated script prints it.</summary>
+    [Theory]
+    [InlineData("Int8Property", "FF", "-1")]
+    [InlineData("ByteProperty", "FF", "255")]
+    [InlineData("UInt32Property", "005ED0B2", "3000000000")]
+    [InlineData("IntProperty", "FFFFFFFF", "-1")]
+    public void DecodeParamValue_reads_an_integer_with_its_own_sign(string type, string hex, string shown)
+    {
+        var buf = Convert.FromHexString(hex);
+        Assert.Equal(shown, InvokeParamDialog.DecodeParamValue(buf,
+            new FunctionParamModel { Name = "R", TypeName = type, Size = buf.Length, Offset = 0 }));
+    }
 }

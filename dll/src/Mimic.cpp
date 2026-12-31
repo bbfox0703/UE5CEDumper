@@ -309,24 +309,6 @@ static void ServeOne(MailboxData* box, bool& warnedThrow) {
 
         LOG_INFO("Mailbox: received cmd=%d", cmd);
 
-        // The state this thread's cancel immunity exists for is otherwise invisible: a
-        // UI client that died mid-command leaves the per-command cancel latched in a
-        // CE-only session, and a thread that honoured it would answer every lookup with
-        // an empty set while reporting scanned=<full pool>. Log the FIRST command that
-        // runs under a latched cancel — once per latch, so the whole session costs one line.
-        {
-            static bool s_loggedCancelLatch = false;
-            const bool latched = Tot::g_perCommand.load(std::memory_order_relaxed);
-            if (latched && !s_loggedCancelLatch) {
-                s_loggedCancelLatch = true;
-                LOG_WARN("Mailbox: cmd=%d runs while a pipe client's per-command cancel is "
-                         "latched — this thread is cancel-immune, so lookups still scan (B4)",
-                         cmd);
-            } else if (!latched) {
-                s_loggedCancelLatch = false;
-            }
-        }
-
         // Auto-init if needed (proxy DLL mode: UE5_Init not called yet).
         //
         // Skipped entirely for the commands CommandRequiresInit() exempts —
@@ -453,13 +435,9 @@ static DWORD WINAPI PollingThreadProc(LPVOID /*param*/) {
 static void PollingThreadBody() {
     LOG_INFO("Mailbox: polling thread started (poll=%ums)", kPollIntervalMs);
 
-    // This thread serves CE, not the pipe. Fern's disconnect monitor LATCHES the
-    // per-command cancel when a UI client dies mid-command, and it stays set until that
-    // connection has unregistered (Fern::ReevaluatePerCommandCancel) — and a pipe client's
-    // death is no reason to cancel CE's work at all. Without this line every object
-    // lookup below would bail at n==0 while it is set —
-    // FIND_INSTANCE / LIST_INSTANCES / INVOKE_BY_NAME plus the class-scan fallback
-    // resolvers in Wirbel/Solitar/Laufen/Hemmung — and still report scanned=<full pool>.
+    // This thread serves CE, and its lookups must not be cut by a per-command cancel: every one below would bail at
+    // n==0 while it is up — FIND_INSTANCE / LIST_INSTANCES / INVOKE_BY_NAME plus the class-scan fallback resolvers in
+    // Wirbel/Solitar/Laufen/Hemmung — and still report scanned=<full pool>.
     // NOT MarkBackgroundWorker(): that also refuses (-8) the off-game-thread invoke
     // fallback, a policy scoped to repeating workers. These are the user's one-shot
     // CE invokes.

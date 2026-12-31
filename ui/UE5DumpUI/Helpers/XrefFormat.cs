@@ -43,8 +43,13 @@ public static class XrefFormat
     /// loops use it to decide whether a cached cell may be skipped on a re-run.
     /// </summary>
     public static bool IsPartialCell(string? cell)
-        => !string.IsNullOrEmpty(cell) && cell.EndsWith(PartialResultNotice.CellMarker,
-                                                        System.StringComparison.Ordinal);
+        => !string.IsNullOrEmpty(cell) && cell.EndsWith(PartialResultNotice.CellMarker, System.StringComparison.Ordinal);
+
+    /// <summary>Whether a batch may keep the cell: there is one, and asking again would find no more.</summary>
+    public static bool IsAnswer(string? cell) => !string.IsNullOrEmpty(cell) && cell != FailedCell && !IsPartialCell(cell);
+
+    /// <summary>The cell of a row whose scan failed: no answer, so the next batch asks again.</summary>
+    public const string FailedCell = "—";
 
     /// <summary>[W3-XREF-CAP] The Find Funcs dialog's status line. A capped scan says so as its own clause,
     /// beside (never inside) the deadline's, and its counts read as lower bounds: "200+ function(s)", and in

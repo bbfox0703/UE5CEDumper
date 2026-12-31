@@ -2229,8 +2229,8 @@ public class CeXmlExportServiceTests
 
     [Theory]
     [InlineData("StrProperty",     1, 0)]   // FString:     UTF-16
-    [InlineData("Utf8StrProperty", 0, 1)]   // FUtf8String: UTF-8 bytes (CodePage)
-    [InlineData("AnsiStrProperty", 0, 0)]   // FAnsiString: ANSI bytes
+    [InlineData("Utf8StrProperty", 0, 0)]   // FUtf8String: UTF-8 bytes, which CE shows as they are
+    [InlineData("AnsiStrProperty", 0, 1)]   // FAnsiString: this PC's code page, which CE converts from
     public void StringArray_elements_are_CE_Strings(string inner, int unicode, int codepage)
     {
         var fields = new[]
@@ -2308,10 +2308,10 @@ public class CeXmlExportServiceTests
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
         Assert.Equal(2, CountOf(xml, "<VariableType>String</VariableType>"));
-        // The key (FString, UTF-16) at +0; the value (FUtf8String, CodePage) at +keySize = +10.
+        // The key (FString, UTF-16) at +0; the value (FUtf8String, one byte a character) at +keySize = +10.
         Assert.Matches(@"""Key[^""]*""</Description>(?:(?!</CheatEntry>)[\s\S])*<Unicode>1</Unicode>", xml);
         Assert.Matches(
-            @"""Value[^""]*""</Description>(?:(?!</CheatEntry>)[\s\S])*<CodePage>1</CodePage>"
+            @"""Value[^""]*""</Description>(?:(?!</CheatEntry>)[\s\S])*<Unicode>0</Unicode>\s*<CodePage>0</CodePage>"
             + @"(?:(?!</CheatEntry>)[\s\S])*<Address>\+10</Address>", xml);
     }
 
@@ -2453,8 +2453,8 @@ public class CeXmlExportServiceTests
             },
         };
 
-        var xml = CeXmlExportService.GenerateInstanceXml(
-            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
+        var xml = CeXmlDropDownLinkTests.Unmarked(CeXmlExportService.GenerateInstanceXml(
+            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields));
 
         // DropDownList on parent GroupHeader (not on first child)
         Assert.Contains("<DropDownList DisplayValueAsItem=\"1\">", xml);
@@ -2513,8 +2513,8 @@ public class CeXmlExportServiceTests
             },
         };
 
-        var xml = CeXmlExportService.GenerateInstanceXml(
-            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
+        var xml = CeXmlDropDownLinkTests.Unmarked(CeXmlExportService.GenerateInstanceXml(
+            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields));
 
         // First array's parent GroupHeader has the DropDownList
         Assert.Contains("<DropDownList DisplayValueAsItem=\"1\">", xml);
@@ -2550,8 +2550,8 @@ public class CeXmlExportServiceTests
             },
         };
 
-        var xml = CeXmlExportService.GenerateInstanceXml(
-            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
+        var xml = CeXmlDropDownLinkTests.Unmarked(CeXmlExportService.GenerateInstanceXml(
+            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields));
 
         // DropDownList on parent GroupHeader (not on first child)
         Assert.Contains("<DropDownList DisplayValueAsItem=\"1\">", xml);
@@ -2601,8 +2601,8 @@ public class CeXmlExportServiceTests
             },
         };
 
-        var xml = CeXmlExportService.GenerateInstanceXml(
-            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
+        var xml = CeXmlDropDownLinkTests.Unmarked(CeXmlExportService.GenerateInstanceXml(
+            "\"Game.exe\"+1000", "MyObj", "UMyClass", fields));
 
         // Exactly 2 DropDownList entries (each NameProperty array gets its own, no sharing)
         int listCount = CountOccurrences(xml, "<DropDownList ");
@@ -3600,6 +3600,28 @@ public class CeXmlExportServiceTests
                 ct: TestContext.Current.CancellationToken));
     }
 
+    /// <summary>A connection that is gone is not one bad target: every walk after it fails too, and what is left would be
+    /// copied as a finished export.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task ResolveDrilldown_AConnectionLost_EndsTheExport(bool isStruct, bool midRequest)
+    {
+        var stub = new ThrowingWalkStub(() => midRequest ? new System.IO.IOException("Pipe disconnected") : new UE5DumpUI.Core.PipeNotConnectedException());
+        var field = isStruct
+            ? new LiveFieldValue { Name = "S", TypeName = "StructProperty", Offset = 0, StructClassAddr = "0xCLS", StructDataAddr = "0xDATA" }
+            : new LiveFieldValue { Name = "Ptr", TypeName = "ObjectProperty", Offset = 0, PtrAddress = "0xAAA" };
+        var rs = new Dictionary<string, List<LiveFieldValue>>(StringComparer.Ordinal);
+        var ri = new Dictionary<string, List<LiveFieldValue>>(StringComparer.Ordinal);
+
+        var ex = await Record.ExceptionAsync(() => CeXmlExportService.ResolveDrilldownAsync(
+            stub, new List<LiveFieldValue> { field }, rs, ri, depth: 1, ct: TestContext.Current.CancellationToken));
+
+        Assert.True(ex != null && UE5DumpUI.Core.PipeLoss.EndsTheWork(ex), ex?.ToString() ?? "no error");
+    }
+
     [Fact]
     public async Task ResolveDrilldown_OrdinaryWalkError_StillSwallowed()
     {
@@ -4428,7 +4450,7 @@ public class CeXmlExportServiceTests
     }
 
     [Fact]
-    public void GenerateInstanceXml_Utf8StrProperty_EmitsByteStringWithCodePage()
+    public void GenerateInstanceXml_Utf8StrProperty_EmitsByteStringNoCodePage()
     {
         var fields = new[]
         {
@@ -4438,15 +4460,15 @@ public class CeXmlExportServiceTests
         var xml = CeXmlExportService.GenerateInstanceXml(
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
-        // FUtf8String (1-byte UTF-8) → Unicode=0, CodePage=1 (CE decodes multibyte UTF-8)
+        // CE's own text is UTF-8, so it shows these bytes right only when it converts nothing. [CEXML-UTF8-CODEPAGE-2026-12-31]
         Assert.Contains("<VariableType>String</VariableType>", xml);
         Assert.Contains("<Unicode>0</Unicode>", xml);
-        Assert.Contains("<CodePage>1</CodePage>", xml);
+        Assert.Contains("<CodePage>0</CodePage>", xml);
         Assert.Contains("Utf8Name", xml);
     }
 
     [Fact]
-    public void GenerateInstanceXml_AnsiStrProperty_EmitsByteStringNoCodePage()
+    public void GenerateInstanceXml_AnsiStrProperty_EmitsByteStringWithCodePage()
     {
         var fields = new[]
         {
@@ -4456,10 +4478,10 @@ public class CeXmlExportServiceTests
         var xml = CeXmlExportService.GenerateInstanceXml(
             "\"Game.exe\"+1000", "MyObj", "UMyClass", fields);
 
-        // FAnsiString (1-byte ANSI) → Unicode=0, CodePage=0
+        // FAnsiString (this PC's code page) → Unicode=0, CodePage=1: CE converts from that code page
         Assert.Contains("<VariableType>String</VariableType>", xml);
         Assert.Contains("<Unicode>0</Unicode>", xml);
-        Assert.Contains("<CodePage>0</CodePage>", xml);
+        Assert.Contains("<CodePage>1</CodePage>", xml);
         Assert.Contains("AnsiName", xml);
     }
 

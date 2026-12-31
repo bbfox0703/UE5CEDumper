@@ -94,7 +94,8 @@ byte on stdout (a stray log line, a CR) fails the run, because a real client dro
         no derivation), nor on the class default, nor on an archetype (Default__Character's movement component), and
         refuses a float past its range; a packed bool on a live object (Actor's bCanBeDamaged on the holder) cleared and
         set by its own bit; a Blueprint class's field (ABP_Manny_C's GroundSpeed, by its //Game path) written on the
-        live ABP_Quinn_C, its subclass; a native bool set and cleared, a 4-byte enum set by its short name and only to
+        live ABP_Quinn_C, its subclass; one of two sibling
+        Blueprint classes' field of the same name, never the other's; a native bool set and cleared, a 4-byte enum set by its short name and only to
         one of its entries, each put back; one field's grant revoked while the others stand. Every write expected
         refused has its bytes recorded first; the clean-up puts back anything still changed, newest first, checks each
         restore's reply, and destroys the spawned holders.
@@ -2480,6 +2481,8 @@ ARCHETYPE_CLASS, ARCHETYPE_FIELD = "CharacterMovementComponent", "MaxWalkSpeed"
 PACKED_FIELD = "bCanBeDamaged"
 # The third-person template's anim Blueprints: ABP_Quinn_C derives from ABP_Manny_C, whose own variable this is.
 BP_CLASS, BP_SUBCLASS, BP_FIELD = "ABP_Manny_C", "ABP_Quinn_C", "GroundSpeed"
+# tools/ue-sample/make_blueprint_fields.py: two siblings under AActor, each with a float of this name; one of each spawned.
+BP_SIBLINGS, BP_SHARED = ("BP_FieldsA_C", "BP_FieldsB_C"), "Shared"
 
 
 def run_field_grant(exe: str, pid: int | None) -> int:
@@ -2726,6 +2729,27 @@ def run_field_grant(exe: str, pid: int | None) -> int:
                          f"{BP_FIELD} written back ({before_bp}); the anim graph owns it from the next tick", d)
             r, d, _ = call("revoke_grants", {"kind": "field", "field": bp_target})
             ck.check(not r.get("isError") and d.get("revoked") == 1, f"{bp_target}'s grant revoked", d)
+
+        # 4e. Two sibling Blueprint classes with a variable of the same name: A's grant writes A's and never B's.
+        sib = {n: live_of(n) for n in BP_SIBLINGS}
+        a_cls, b_cls = BP_SIBLINGS
+        paths = {n: klass(call("read_object", {"addr": v[0]})[1].get("class_addr", "0x0")).get("full_path", "")
+                 for n, v in sib.items() if v}
+        if ck.check(len(paths) == 2 and all(p.startswith("//Game/") for p in paths.values()),
+                    f"two live sibling Blueprint classes: {paths}", sib):
+            a_target = paths[a_cls] + ":" + BP_SHARED
+            r, d, _ = call(GRANT_FIELD, {"field": BP_SHARED, "class": paths[a_cls], "scope_ack": ack})
+            ck.check(not r.get("isError"), f"{a_target} granted", d)
+            as_hex = lambda v: struct.pack("<f", v).hex().upper()
+            r, d = write(sib[a_cls][0], BP_SHARED, "7711")
+            wrote("sibling", sib[a_cls][0], BP_SHARED, r, d)
+            ck.check(not r.get("isError") and d.get("after") == as_hex(7711.0), f"written on {a_cls}", d)
+            refused("sibling-b", sib[b_cls][0], BP_SHARED, "7711", GRANT_FIELD,
+                    f"{b_cls}'s {BP_SHARED}, the sibling's own variable of that name: refused, nothing written")
+            if "sibling" in changed:
+                put_back("sibling", BP_SHARED, lambda b: repr(struct.unpack("<f", bytes.fromhex(b))[0]))
+            r, d, _ = call("revoke_grants", {"kind": "field", "field": a_target})
+            ck.check(not r.get("isError") and d.get("revoked") == 1, f"{a_target}'s grant revoked", d)
 
         # 5. A native bool: granted, set and cleared (so neither write can pass as a no-op), put back.
         r, d, _ = call(GRANT_FIELD, {"field": FIXTURE_FLAG, "class": holder_path, "scope_ack": ack})

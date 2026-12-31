@@ -146,6 +146,8 @@ BINARIES_SEARCH_SKIP_DIRS = {
 # ProxyDeployService.IsKnownStubExe
 STUB_EXES = {
     "crashreportclient.exe", "unrealeditor.exe", "ue4editor.exe", "unrealfrontend.exe",
+    "unrealcefsubprocess.exe", "epicwebhelper.exe", "eosoverlayrenderer-win64-shipping.exe",
+    "crashpad_handler.exe", "postcrashdump.exe", "ue5dumpui.exe",
 }
 
 EXIT_OK, EXIT_ERROR, EXIT_NOGO, EXIT_DRIFT, EXIT_GAPS = 0, 1, 2, 3, 4

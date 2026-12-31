@@ -152,15 +152,6 @@ public static class PointerQueryScriptGenerator
 
         if (mayFallBack)
         {
-            // Clear a buffer left by a PREVIOUS enable before republishing — otherwise an
-            // enable that now takes the slot path would leak the old allocation.
-            Line(sb, $"local stale = getAddressSafe('{bufSym}')");
-            Line(sb, $"if stale and stale ~= 0 then unregisterSymbol('{bufSym}'); deAlloc(stale) end");
-        }
-        Line(sb);
-
-        if (mayFallBack)
-        {
             Line(sb, "-- Prefer the SLOT (op 2). Only a game with no validated GEngine AOB");
             Line(sb, "-- falls through to the snapshot (op 1).");
             Line(sb, "local addr, err = query(2)");
@@ -178,26 +169,28 @@ public static class PointerQueryScriptGenerator
             Line(sb, "  return");
             Line(sb, "end");
             Line(sb);
-            Line(sb, "if usedSlot then");
-            // Slot path: register straight to the game slot, reference-counted so a second
-            // live record keeps the symbol when the first is unticked (SLOTSYM).
-            CeLuaHygiene.AppendSlotSymbolRegister(sb, sym, "addr", "  ");
-            Line(sb, $"  dbg(string.format('[{tag}] {sym} -> &GEngine slot 0x%X (auto-follows)', addr))");
-            Line(sb, "else");
-            Line(sb, "  local mem = allocateMemory(8)");
+            // Every record of a table shares the two global names, so what is behind them is replaced before it is freed:
+            // a chain on the symbol never reads freed memory, and an enable that failed above has touched nothing.
+            Line(sb, "local mem = nil");
+            Line(sb, "if not usedSlot then");
+            Line(sb, "  mem = allocateMemory(8)");
             Line(sb, "  if not mem or mem == 0 then");
             Line(sb, $"    showMessage('[{tag}] allocateMemory failed')");
             Line(sb, CeLuaHygiene.DeferredUntickLua("    "));
             Line(sb, "    return");
             Line(sb, "  end");
             Line(sb, "  writeQword(mem, addr)");
-            // Buffer path keeps its own marker-based ownership model (NOT the refcount) —
-            // each snapshot record owns a DISTINCT allocation that DISABLE must free. Clear
-            // any prior registration first: the slot emitter's pre-unregister does not run on
-            // this branch, so it does its own.
-            Line(sb, $"  if getAddressSafe('{sym}') then unregisterSymbol('{sym}') end");
-            Line(sb, "  " + CeLuaHygiene.RegisterSessionSymbol($"'{sym}'", "mem"));
-            Line(sb, "  " + CeLuaHygiene.RegisterSessionSymbol($"'{bufSym}'", "mem") + "   -- marker: DISABLE must free this");
+            Line(sb, "end");
+            // Reference-counted on both paths, so a second live record keeps the symbol when the first is
+            // unticked (SLOTSYM).
+            CeLuaHygiene.AppendSlotSymbolRegister(sb, sym, "mem or addr");
+            Line(sb, $"local old = getAddressSafe('{bufSym}')");
+            AppendFreeBuffer(sb, bufSym, "old", "old and old ~= 0");
+            Line(sb, "if usedSlot then");
+            Line(sb, $"  dbg(string.format('[{tag}] {sym} -> &GEngine slot 0x%X (auto-follows)', addr))");
+            Line(sb, "else");
+            Line(sb, "  " + CeLuaHygiene.RegisterSessionSymbol($"'{bufSym}'", "mem") + "   -- marker: this memory is ours to free");
+            Line(sb, $"  {BufferPid} = getOpenedProcessID()");
             Line(sb, $"  dbg(string.format('[{tag}] {sym} -> 0x%X (snapshot, buffer 0x%X)', addr, mem))");
             Line(sb, "end");
         }
@@ -227,36 +220,12 @@ public static class PointerQueryScriptGenerator
         CeLuaHygiene.AppendDebugPreamble(sb);
         if (mayFallBack)
         {
-            Line(sb, $"-- Free the buffer ONLY when the '{bufSym}' marker says we allocated one;");
-            Line(sb, "-- on the slot path the symbol points at a game address that is not ours.");
-            Line(sb, "--");
-            Line(sb, "-- AND only when it is still OUR buffer. Both symbols are global, so two of");
-            Line(sb, "-- these records in one table share them: unticking the OLDER record used to");
-            Line(sb, "-- deAlloc the NEWER one's live buffer and unregister the symbol while that");
-            Line(sb, "-- record was still ticked, leaving its pointer chain resolving to ??. The");
-            Line(sb, "-- newer ENABLE overwrote the marker, so a mismatch here means someone else");
-            Line(sb, "-- owns it now — leave both alone and let the owner clean up. (B26)");
+            Line(sb, "-- Reference-counted: a second live record keeps the symbol, and the buffer behind it.");
+            CeLuaHygiene.AppendSlotSymbolRelease(sb, sym, tag);
+            Line(sb, $"-- Free the buffer once nothing reads it, and ONLY when the '{bufSym}' marker says we allocated");
+            Line(sb, "-- one: on the slot path the symbol pointed at a game address that is not ours.");
             Line(sb, $"local mem = getAddressSafe('{bufSym}')");
-            Line(sb, $"local cur = getAddressSafe('{sym}')");
-            Line(sb, "if mem and mem ~= 0 and cur == mem then");
-            Line(sb, "  -- BUFFER path, still ours: unregister and free the allocation.");
-            Line(sb, $"  unregisterSymbol('{bufSym}')");
-            Line(sb, $"  unregisterSymbol('{sym}')");
-            Line(sb, "  deAlloc(mem)");
-            // Message follows the fact: re-read AFTER unregistering.
-            Line(sb, $"  if getAddressSafe('{sym}') then");
-            Line(sb, $"    dbg('[{tag}] {sym} could NOT be unregistered -- it still resolves')");
-            Line(sb, "  else");
-            Line(sb, $"    dbg('[{tag}] {sym} unregistered')");
-            Line(sb, "  end");
-            Line(sb, "elseif mem and mem ~= 0 then");
-            Line(sb, $"  dbg('[{tag}] another record owns {sym} now -- leaving it alone')");
-            Line(sb, "else");
-            Line(sb, "  -- SLOT path (no buffer): reference-counted release, so a second live");
-            Line(sb, "  -- record keeps the symbol. This branch is the SLOTSYM fix -- the old");
-            Line(sb, $"  -- code left {sym} registered here while printing 'unregistered'.");
-            CeLuaHygiene.AppendSlotSymbolRelease(sb, sym, tag, "  ");
-            Line(sb, "end");
+            AppendFreeBuffer(sb, bufSym, "mem", $"mem and mem ~= 0 and not getAddressSafe('{sym}')");
             Line(sb, $"if DEBUG == 0 then {CeLuaHygiene.CloseCall} end");
             Line(sb, "{$asm}");
             return sb.ToString();
@@ -269,6 +238,18 @@ public static class PointerQueryScriptGenerator
         Line(sb, $"if DEBUG == 0 then {CeLuaHygiene.CloseCall} end");
         Line(sb, "{$asm}");
         return sb.ToString();
+    }
+
+    /// <summary>[PTRQUERY-SHARED-BUFFER-2026-12-29] The CE Lua global that says which game the buffer was allocated in. The
+    /// symbol outlives a game restart in CE's session, and that address may be anything in the next process.</summary>
+    private const string BufferPid = "UE5_ptrBufferPid";
+
+    private static void AppendFreeBuffer(StringBuilder sb, string bufSym, string mem, string when)
+    {
+        Line(sb, $"if {when} then");
+        Line(sb, $"  unregisterSymbol('{bufSym}')");
+        Line(sb, $"  if {BufferPid} == nil or {BufferPid} == getOpenedProcessID() then deAlloc({mem}) end");
+        Line(sb, "end");
     }
 
     private static void Line(StringBuilder sb, string text = "")

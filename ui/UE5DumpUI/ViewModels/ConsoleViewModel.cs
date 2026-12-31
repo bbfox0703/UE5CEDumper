@@ -184,6 +184,7 @@ public partial class ConsoleViewModel : ViewModelBase
     /// <c>_stickyInstance</c> on a re-discover; this covers the disconnect gap.</summary>
     public void ClearOnDisconnect()
     {
+        _session++;
         _allExec = new List<AllFunctionEntry>();
         SelectedResult = null;
         Results.Clear();
@@ -250,9 +251,14 @@ public partial class ConsoleViewModel : ViewModelBase
         return ClassMatches(entry.ClassName) || ClassMatches(entry.SuperName);
     }
 
+    /// <summary>Moved by a disconnect. A load that began before it writes nothing into the cleared panel: its reply is
+    /// in, and the work on it runs on another thread.</summary>
+    private int _session;
+
     [RelayCommand]
     private async Task LoadAsync()
     {
+        int session = _session;
         try
         {
             ClearError();
@@ -267,7 +273,7 @@ public partial class ConsoleViewModel : ViewModelBase
             bool gameOnly = GameOnly;
             var result = await _dump.ListAllFunctionsAsync(gameOnly: gameOnly);
 
-            _allExec = await Task.Run(() =>
+            var exec = await Task.Run(() =>
             {
                 var list = new List<AllFunctionEntry>();
                 foreach (var entry in result.Functions)
@@ -287,6 +293,8 @@ public partial class ConsoleViewModel : ViewModelBase
                 });
                 return list;
             });
+            if (session != _session) return;
+            _allExec = exec;
 
             ApplyFilter();
             DetectDebugCameraToggle();
@@ -332,6 +340,10 @@ public partial class ConsoleViewModel : ViewModelBase
             _log.Info($"Console.Load: exec={_allExec.Count} of total={result.Total} " +
                       $"(gameOnly={GameOnly}, scanned={result.ScannedObjects:N0} objects, " +
                       $"truncated={result.Truncated}, aborted={result.Aborted})");
+        }
+        catch (Exception ex) when (session != _session)
+        {
+            _log.Info($"A load ended after its game did: {ex.Message}");
         }
         catch (Exception ex)
         {
@@ -520,7 +532,7 @@ public partial class ConsoleViewModel : ViewModelBase
                     directCall: false,
                     expectClassAddr: usedPin && pin.ClassAddr.Length > 0 ? pin.ClassAddr : null);
             }
-            catch (Exception ex) when (usedPin && ex is not OperationCanceledException)
+            catch (Exception ex) when (usedPin && !PipeLoss.EndsTheWork(ex))
             {
                 // [CONSOLE-PIN-THROWS] A dead pin does NOT come back as a failed result, which is
                 // what the retry below catches. The DLL reads the class from the
@@ -535,7 +547,8 @@ public partial class ConsoleViewModel : ViewModelBase
                 // EVERY `ok:false` in Fern.cpp's invoke_function handler is returned before the
                 // dispatch begins. An `ok:false` therefore always means the
                 // function was never dispatched. The queued case -- `ok:true` with result -5 -- is a
-                // RESULT, not a throw, and is still excluded by `!dispatchTimedOut` below.
+                // RESULT, not a throw, and is still excluded by `!dispatchTimedOut` below. A lost
+                // connection says nothing about the dispatch, so the filter lets it through.
                 _log.Info($"Console.Run: pinned invoke threw for {entry.ClassName}::{entry.FuncName} " +
                           $"(pin {pinnedAddr}) — dropping the pin and re-resolving once: {ex.Message}");
                 _stickyInstance.Remove(entry.ClassName);

@@ -534,11 +534,11 @@ int main() {
         starts(fx);
         Sein::InitProcessMirror(L"Game.exe");
         const struct { const char* cat; const char* file; } to[] = {
-            { "INIT", "init" }, { "CEP", "init" }, { "SUMMARY", "init" }, { "GOD", "init" }, { "PIP", "init" },
+            { "INIT", "init" }, { "CEP", "init" }, { "SUMMARY", "init" }, { "GOD", "init" }, { "PIP", "init" }, { "PROXY", "init" },
             { "SCAN", "scan" }, { "SCAN:GObj", "scan" }, { "SCAN:GNam", "scan" }, { "SCAN:GWld", "scan" }, { "SCAN:Ver", "scan" }, { "MEM", "scan" },
             { "DYNO", "offsets" }, { "DYNO:Enum", "offsets" }, { "OARR", "offsets" }, { "FNAM", "offsets" },
             { "PIPE", "pipe" }, { "PIPE:svr", "pipe" }, { "PIPE:cmd", "pipe" }, { "PIPE:world", "pipe" }, { "PIPE:watch", "pipe" },
-            { "WALK", "walk" }, { "WALK:StructP", "walk" }, { "WALK:ArrayP", "walk" }, { "FLY", "walk" } };
+            { "WALK", "walk" }, { "WALK:StructP", "walk" }, { "WALK:ArrayP", "walk" }, { "FLY", "walk" }, { "SEETHRU", "walk" } };
         for (const auto& t : to) Sein::Info(t.cat, "routed");
         for (const auto& t : to) {
             std::string in;
@@ -613,6 +613,54 @@ int main() {
         Sein::Summary("nowhere");
         Sein::EmergencyNote("nowhere");
         check("ROTATE: with none open, no crash and nothing written", Count(Lines(dir / "scan-0.log"), "[INFO] [INIT] nowhere") == 0);
+        ends(fx);
+    }
+
+    {   Fixture fx;
+        blk("HELD - another program has the file open and does not let it be renamed");
+        starts(fx);
+        const fs::path dir = fx.root / "Game";
+        const auto hold = [&](const char* leaf) {   // as a log viewer that asks for no delete sharing
+            return ::CreateFileW((dir / leaf).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        };
+        Write(dir / "init-0.log", "last run\r\n");
+        HANDLE viewer = hold("init-0.log");
+        Sein::InitProcessMirror(L"Game.exe");
+        const auto first = Lines(dir / "init-0.log");
+        check("HELD ⭐: at the start, the last run's lines stay and this run's follow", first.size() == 2 && first[0] == "last run" && Said(first[1]) == started, Joined(first).c_str());
+        ::CloseHandle(viewer);
+
+        auto& pipe = Sein::s_files[Sein::LF_Pipe];
+        Sein::Info("PIPE", "early");
+        viewer = hold("pipe-0.log");
+        pipe.written = Grimoire::LOG_MAX_SIZE;
+        Sein::Info("PIPE", "the next");
+        const auto live = Lines(dir / "pipe-0.log");
+        check("HELD ⭐: at the limit, what was written is kept and the lines go on", live.size() == 4 && Said(live[1]) == "[INFO] [PIPE] early" && Said(live[3]) == "[INFO] [PIPE] the next", Joined(live).c_str());
+        check("HELD: ...and it says it was not archived", live.size() == 4 && Said(live[2]).find("could not be archived") != std::string::npos, Joined(live).c_str());
+        check("HELD: counted from there, so it is not tried again on every line", pipe.written > 0 && pipe.written < 1000, std::to_string(pipe.written).c_str());
+        ::CloseHandle(viewer);
+        pipe.written = Grimoire::LOG_MAX_SIZE;
+        Sein::Info("PIPE", "let go");
+        const auto after = Lines(dir / "pipe-0.log");
+        int kept = 0;
+        for (const auto& e : fs::directory_iterator(dir)) if (e.path().filename().wstring().rfind(L"pipe-2", 0) == 0) kept += static_cast<int>(Lines(e.path()).size());
+        check("HELD: once let go, the next time archives all of it", kept == 4 && after.size() == 2 && Said(after[1]) == "[INFO] [PIPE] let go", Joined(after).c_str());
+        ends(fx);
+    }
+
+    {   Fixture fx;
+        blk("LONG - a folder with no room for the dated name: nothing holds the file, so it is not kept growing");
+        starts(fx);
+        const std::wstring game(242 - fx.root.wstring().size() - 1, L'g');   // the live name fits in MAX_PATH, the dated one does not
+        const fs::path dir = fx.root / game;
+        Sein::InitProcessMirror((game + L".exe").c_str());
+        auto& pipe = Sein::s_files[Sein::LF_Pipe];
+        Sein::Info("PIPE", "early");
+        pipe.written = Grimoire::LOG_MAX_SIZE;
+        Sein::Info("PIPE", "the next");
+        const auto live = Lines(dir / "pipe-0.log");
+        check("LONG: started again", live.size() == 2 && Said(live[0]).find("Log rotated") != std::string::npos && Said(live[1]) == "[INFO] [PIPE] the next", Joined(live).c_str());
         ends(fx);
     }
 

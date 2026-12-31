@@ -22,6 +22,7 @@
 
 #include "Sein.h"
 #include "Grimoire.h"
+#include "Macht.h"
 #include "Tot.h"
 
 #include <Windows.h>
@@ -32,10 +33,14 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 
 // Frieren.cpp: true while an init or an apply_rescan is settling the object array and the offsets. ReassertLoop reads
 // it; a translation unit that never instantiates ReassertLoop needs no definition.
 extern std::atomic<bool> g_initInProgress;
+namespace Aura { uintptr_t GetByIndex(int32_t index); int32_t GetCount(); }
+namespace Ubel { bool IsDestroyedPick(uintptr_t target, int32_t objectIndex); }
 
 namespace Routine {
 
@@ -328,8 +333,8 @@ public:
         m_token = token;
         m_thread = std::thread([this, token, body = std::forward<Body>(body)]() mutable {
             // Bound to the job's own token, which this thread co-owns, so Tot::Requested() here -- and in any worker
-            // it spawns with the captured context and joins -- answers this token or shutdown, never the per-command
-            // cancel another client's death raises.
+            // it spawns with the captured context and joins -- answers this token or shutdown, never the
+            // cancel of the client that asked for the job: others wait for its result too.
             Tot::CancelContextScope scope(Tot::CancelContext{token.get(), false});
             bool ok = false;
             RunThreadGuarded(m_tag, [&] { ok = body(); });
@@ -371,6 +376,68 @@ private:
     std::mutex         m_life;    // TryStart's join-and-replace against StopAndJoin
     std::shared_ptr<std::atomic<bool>> m_token;
     SafeThread         m_thread;
+};
+
+// ============================================================
+// OwnerBases — for each object a hold has written: the game's own value, and the hold's last write.
+// ============================================================
+//
+// The player can leave a pawn and come back to it (a party swap, a mount), and the pawn left behind keeps the held
+// value. Read again on the way back, that value is the hold's own write, not the game's: a multiplier taken of it
+// compounds, and a reset restores it. A hold therefore asks here before it samples an owner, and forgets everything when
+// it ends. The game may write a pawn left behind too, so the base stands only while the object still holds `held`, which
+// is that object's own: the hold's value can change while the player is away. The caller's own lock guards it.
+
+// One object, not one address: the engine gives a freed object's memory to the next one.
+struct OwnerId {
+    uintptr_t addr = 0, cls = 0;
+    int32_t   index = -1;
+    uint64_t  name = 0;
+    bool operator==(const OwnerId&) const = default;
+};
+inline OwnerId IdentifyOwner(uintptr_t obj) {
+    OwnerId id;
+    id.addr = obj;
+    if (!obj) return id;
+    Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_CLASS, id.cls);
+    Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_INDEX, id.index);
+    Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, id.name);
+    return id;
+}
+inline bool IsOwner(const OwnerId& id, uintptr_t obj) { return id.addr == obj && id == IdentifyOwner(obj); }
+
+// Does the object still exist? For one a hold means to call later: a freed object's own bytes can stay as they were, and
+// only the object array says that it is gone. True while the array is being settled or was not found: nothing can be told
+// then, and a caller forgets the object on a false.
+inline bool StillExists(const OwnerId& id) {
+    if (!IsOwner(id, id.addr)) return false;
+    if (::g_initInProgress.load(std::memory_order_acquire) || ::Aura::GetCount() <= 0) return true;
+    return ::Aura::GetByIndex(id.index) == id.addr && !::Ubel::IsDestroyedPick(id.addr, id.index);
+}
+
+template <typename Value>
+class OwnerBases {
+public:
+    struct Met { Value base{}, held{}; };
+    // Null for an object this hold has not written. Good until the next Remember.
+    const Met* Find(uintptr_t obj) const {
+        const OwnerId id = IdentifyOwner(obj);
+        for (const auto& m : m_met) if (m.first == id) return &m.second;
+        return nullptr;
+    }
+    // Called for every value that landed. The one written longest ago is dropped past kMax: a long session respawns
+    // without end, and the pawn the player keeps coming back to must not be the one forgotten.
+    void Remember(uintptr_t obj, const Value& base, const Value& held) {
+        const OwnerId id = IdentifyOwner(obj);
+        std::erase_if(m_met, [&](const auto& m) { return m.first == id; });
+        if (m_met.size() >= kMax) m_met.erase(m_met.begin());
+        m_met.emplace_back(id, Met{ base, held });
+    }
+    void Clear() { m_met.clear(); }
+
+private:
+    static constexpr size_t kMax = 64;
+    std::vector<std::pair<OwnerId, Met>> m_met;
 };
 
 } // namespace Routine

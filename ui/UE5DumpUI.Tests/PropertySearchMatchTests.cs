@@ -137,6 +137,18 @@ public class PropertySearchMatchTests
         Assert.Null(m.PropNameTooltip);
     }
 
+    [Theory]   // [FIXED-ARRAY-REST-2026-12-23]
+    [InlineData("Ammo[1]", 3, false)]
+    [InlineData("Track[31]", 100, true)]   // more than a search lists: how to find a later one
+    public void OneValueOfAFixedArray_SaysWhatItIsPartOf_AndTakesEveryAction(string name, int count, bool more)
+    {
+        var m = new PropertySearchMatch { ClassName = "Gun", PropName = name, PropType = "IntProperty", ArrayDim = count };
+        Assert.True(m.ShowScalarActions && m.CanForceNumeric);
+        string tip = m.PropNameTooltip!;
+        Assert.Contains($"{count} values of {name[..name.IndexOf('[')]}", tip);
+        Assert.Equal(more, tip.Contains($"[{count - 1}]"));
+    }
+
     [Fact]
     public void NestedMatch_HidesScalarActions_AndExplainsPath()
     {

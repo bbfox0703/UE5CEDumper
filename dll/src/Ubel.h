@@ -68,8 +68,41 @@ struct FieldInfo {
     std::string elemEnumName;    // SetProperty element
     std::string keyEnumName;     // MapProperty key
     std::string valueEnumName;   // MapProperty value
+    // [USMAP-NESTED-CONTAINER-2026-12-30] A container inner that is a container itself, or an enum wider than a byte, as a
+    // field of its own (type, size and the metadata here; no name): what the flat names above cannot say. Null otherwise.
+    std::shared_ptr<const FieldInfo> innerOf, elemOf, keyOf, valueOf;
     uint8_t     boolFieldMask = 0; // BoolProperty -> FieldMask byte (0 = not resolved)
     bool        boolNative = false; // BoolProperty -> native whole-byte layout (FieldMask 0xFF) [A3-BOOL-NATIVE-NOWRITE]
+    // [WIDE-ENUM-LOW-BYTE] The integer an enum wider than a byte is stored as, as a WideEnumCode: the field's own, and a
+    // container's sides. 0 for every other property. "EnumProperty" alone says no width, so a scan or a snapshot goes by
+    // the *ValueType names below, which are the declared ones for all but such an enum.
+    uint8_t     wideEnum = 0, innerWideEnum = 0, elemWideEnum = 0, keyWideEnum = 0, valueWideEnum = 0;
+    const std::string& ValueType() const      { return StoredAs(TypeName, wideEnum); }
+    const std::string& InnerValueType() const { return StoredAs(innerType, innerWideEnum); }
+    const std::string& ElemValueType() const  { return StoredAs(elemType, elemWideEnum); }
+    const std::string& KeyValueType() const   { return StoredAs(keyType, keyWideEnum); }
+    const std::string& ValueValueType() const { return StoredAs(valueType, valueWideEnum); }
+
+    struct WideType { std::string name; int32_t size; bool natural; };   // natural: what an enum that names none is
+    static const std::vector<WideType>& WideTypes() {
+        static const std::vector<WideType> kTypes = {
+            { "", 0, false }, { "Int16Property", 2, true }, { "UInt16Property", 2, false }, { "IntProperty", 4, true },
+            { "UInt32Property", 4, false }, { "Int64Property", 8, true }, { "UInt64Property", 8, false } };
+        return kTypes;
+    }
+    static const std::string& StoredAs(const std::string& declared, uint8_t code) { return code ? WideTypes()[code].name : declared; }
+    // An enum of `size` bytes whose UnderlyingProp is `underlying` ("" or one of another size: the signed integer of
+    // that size, as ReadEnumRawValue reads it). 0 for a byte, and for a size no integer has.
+    static uint8_t WideEnumCode(int32_t size, const std::string& underlying) {
+        const auto& all = WideTypes();
+        uint8_t natural = 0;
+        for (size_t i = 1; i < all.size(); ++i) {
+            if (all[i].size != size) continue;
+            if (all[i].name == underlying) return static_cast<uint8_t>(i);
+            if (all[i].natural) natural = static_cast<uint8_t>(i);
+        }
+        return natural;
+    }
 };
 
 struct ClassInfo {
@@ -177,12 +210,14 @@ namespace Ubel {
 // *** UNVERIFIED ***.
 //
 // `number` is load-bearing: without it Slot_1 / Slot_2 / Slot_3 all render as "Slot".
+// `displayIndex` is the spelling a case-preserving build shows, and stays 0 on any other.
 struct NameWitness {
     int32_t comparisonIndex = 0;
     int32_t number = 0;
+    int32_t displayIndex = 0;
 
     bool operator==(const NameWitness& other) const {
-        return comparisonIndex == other.comparisonIndex && number == other.number;
+        return comparisonIndex == other.comparisonIndex && number == other.number && displayIndex == other.displayIndex;
     }
     bool operator!=(const NameWitness& other) const { return !(*this == other); }
 };
@@ -265,6 +300,15 @@ void GetParkedClassWalks(size_t& outParked, size_t& outStoppedAddresses);
 bool FindField(uintptr_t classAddr, const char* exact,
                const char* contains, const char* excluding,
                const char* typeFilter, FieldInfo& out);
+
+// A property's ArrayDim, the int32 just before its ElementSize on every layout (see Genau Step 9), FProperty or UProperty.
+// 1 where it cannot be read or is no count.
+int32_t ReadArrayDim(uintptr_t propAddr);
+
+// The place `name` names on a class, letter case ignored: a property, or one value of a fixed array by the name its row
+// has (`Stats[2]`). `out` is the property, with Offset the value's own; `index` is -1 for a name without a place, which
+// for an array means its first value.
+bool FindValue(uintptr_t classAddr, const std::string& name, FieldInfo& out, int32_t& index);
 
 // Offset-only convenience wrapper over FindField. Returns -1 when not found.
 int32_t FindFieldOffset(uintptr_t classAddr, const char* exact,
@@ -613,6 +657,7 @@ struct ParamField {
     uintptr_t   interfaceClass = 0;
     std::vector<ParamField> sub;  // a struct's members, its supers' first, kParamStructDepth deep at most
     std::string enumName;         // an EnumProperty's UEnum, or a ByteProperty's with one
+    bool        enumUnsigned = false;   // an EnumProperty stored as an unsigned integer
     std::vector<std::pair<int64_t, std::string>> enumEntries;   // that enum's table, read fresh (never a cache's)
     uint8_t     optLayout    = 0; // an OptionalProperty's OptionalLayout (UE 5.4+), its wrapped type and size
     std::string optInnerType;
@@ -854,8 +899,8 @@ uintptr_t GetOuter(uintptr_t uobjectAddr);
 // Get the FName-based name of a UObject
 std::string GetName(uintptr_t uobjectAddr);
 
-// Release the per-UObject GetName cache (bounds long-session growth + clears
-// stale names after UObject address reuse). Call at snapshot/re-scan start.
+// Release the per-UObject GetName cache: gives its memory back (GetName bounds it on its own) and covers a name table
+// read again. Call at snapshot/re-scan start.
 void ClearNameCache();
 
 // Lazy UE5.5+ version marker: true once any class walk has encountered a reflected
@@ -1008,6 +1053,10 @@ struct LiveFieldValue {
     uintptr_t   arrayEnumAddr = 0;        // UEnum* for CE DropDownList sharing key
     struct EnumEntry { int64_t value; std::string name; };
     std::vector<EnumEntry> arrayEnumEntries;  // Full UEnum entries for CE DropDownList
+    // Array of structs: each enum its elements' members hold, once, whose names could be read. The UEnum's address
+    // (StructSubField::enumAddr) is the key.
+    struct EnumTable { uintptr_t addr; std::vector<EnumEntry> entries; };
+    std::vector<EnumTable> memberEnums;
 
     // For ArrayProperty: base address of TArray::Data (for computing element addresses)
     uintptr_t   arrayDataAddr = 0;
@@ -1035,6 +1084,7 @@ struct LiveFieldValue {
             std::string ptrName;          // Object name
             std::string ptrClassName;     // Class name
             uintptr_t   ptrClassAddr = 0; // UClass* for CSX drilldown
+            uintptr_t   enumAddr = 0;     // the member's UEnum*, 0 = not an enum
         };
         std::vector<StructSubField> structFields;
     };
@@ -1277,6 +1327,22 @@ constexpr int32_t kMaxPastFirst   = 4000;    // a class's places past its arrays
 inline int32_t FixedCount(const FieldInfo& f, int32_t structSize) {
     if (f.ArrayDim <= 1 || f.Size <= 0 || f.Offset < 0) return 1;
     return static_cast<int64_t>(f.Offset) + static_cast<int64_t>(f.Size) * f.ArrayDim <= structSize ? f.ArrayDim : 1;
+}
+
+// `Stats[2]` split into the property's name and the value's place in it. False for a name that names no such value.
+inline bool SplitValueName(const std::string& name, std::string& property, int32_t& index) {
+    if (name.size() < 4 || name.back() != ']') return false;
+    const size_t open = name.rfind('[');
+    if (open == std::string::npos || open == 0) return false;
+    const std::string digits = name.substr(open + 1, name.size() - open - 2);
+    if (digits.empty() || digits.size() > 6 || (digits.size() > 1 && digits[0] == '0')) return false;
+    index = 0;
+    for (const char c : digits) {
+        if (c < '0' || c > '9') return false;
+        index = index * 10 + (c - '0');
+    }
+    property = name.substr(0, open);
+    return true;
 }
 
 struct FieldPlace {
@@ -1663,6 +1729,20 @@ inline int64_t ReadEnumRawValue(const uint8_t* p, int32_t size) {
     }
 }
 
+// The same value with the name its enum gives it. The width does not say an unsigned underlying type (`enum class :
+// uint16`), whose upper half the read above makes negative: a negative that names nothing is looked up once more without
+// its sign, and is that number when that names something, or when the caller knows the type is unsigned: a scan reads
+// such a field as that number, and the two must agree. `nameOf`: a value's name, "" for none.
+template <typename NameOf>
+int64_t ReadEnumNamed(const uint8_t* p, int32_t size, NameOf&& nameOf, std::string& name, bool isUnsigned = false) {
+    const int64_t raw = ReadEnumRawValue(p, size);
+    name = nameOf(raw);
+    if (raw >= 0 || !name.empty() || (size != 2 && size != 4)) return raw;
+    const int64_t whole = size == 2 ? static_cast<int64_t>(static_cast<uint16_t>(raw)) : static_cast<int64_t>(static_cast<uint32_t>(raw));
+    name = nameOf(whole);
+    return name.empty() && !isUnsigned ? raw : whole;
+}
+
 // === FString / FUtf8String length cap ===
 //
 // The largest character count ReadFString / ReadFUtf8String will accept. The cap's
@@ -1799,6 +1879,7 @@ struct ReadArrayResult {
     int32_t     totalCount = 0;
     int32_t     readCount  = 0;
     uintptr_t   enumAddr = 0;  // UEnum* address (for CE DropDownList sharing)
+    std::vector<LiveFieldValue::EnumTable> memberEnums;   // structs: LiveFieldValue::memberEnums
     std::vector<LiveFieldValue::ArrayElement> elements;
 };
 

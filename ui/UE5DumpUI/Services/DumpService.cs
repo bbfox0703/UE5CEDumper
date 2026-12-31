@@ -1,5 +1,6 @@
 ﻿using System.Text.Json.Nodes;
 using UE5DumpUI.Core;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 
 namespace UE5DumpUI.Services;
@@ -454,52 +455,60 @@ public sealed class DumpService : IDumpService
             foreach (var f in fields)
             {
                 if (f is not JsonObject fo) continue;
-                model.Fields.Add(new FieldInfoModel
-                {
-                    Address = fo["addr"]?.GetValue<string>() ?? "",
-                    Name = fo["name"]?.GetValue<string>() ?? "",
-                    TypeName = fo["type"]?.GetValue<string>() ?? "",
-                    Offset = fo["offset"]?.GetValue<int>() ?? 0,
-                    Size = fo["size"]?.GetValue<int>() ?? 0,
-                    // Extended type metadata
-                    StructType = fo["struct_type"]?.GetValue<string>() ?? "",
-                    ObjClassName = fo["obj_class"]?.GetValue<string>() ?? "",
-                    InnerType = fo["inner_type"]?.GetValue<string>() ?? "",
-                    InnerStructType = fo["inner_struct_type"]?.GetValue<string>() ?? "",
-                    InnerObjClass = fo["inner_obj_class"]?.GetValue<string>() ?? "",
-                    // [SDK-CONTAINER-OBJCLASS] additive keys; an older DLL sends none
-                    KeyObjClass   = fo["key_obj_class"]?.GetValue<string>() ?? "",
-                    ValueObjClass = fo["value_obj_class"]?.GetValue<string>() ?? "",
-                    ElemObjClass  = fo["elem_obj_class"]?.GetValue<string>() ?? "",
-                    KeyType = fo["key_type"]?.GetValue<string>() ?? "",
-                    KeyStructType = fo["key_struct_type"]?.GetValue<string>() ?? "",
-                    ValueType = fo["value_type"]?.GetValue<string>() ?? "",
-                    ValueStructType = fo["value_struct_type"]?.GetValue<string>() ?? "",
-                    ElemType = fo["elem_type"]?.GetValue<string>() ?? "",
-                    ElemStructType = fo["elem_struct_type"]?.GetValue<string>() ?? "",
-                    EnumName = fo["enum_name"]?.GetValue<string>() ?? "",
-                    // [USMAP-ENUM-SIGNEDNESS] an EnumProperty's UnderlyingProp type; absent from an older DLL
-                    EnumUnderlyingType = fo["enum_underlying"]?.GetValue<string>() ?? "",
-                    // [A4-USMAP-CONTAINER-ENUM] each container inner's own UEnum; absent from an older DLL
-                    InnerEnumName = fo["inner_enum"]?.GetValue<string>() ?? "",
-                    ElemEnumName  = fo["elem_enum"]?.GetValue<string>() ?? "",
-                    KeyEnumName   = fo["key_enum"]?.GetValue<string>() ?? "",
-                    ValueEnumName = fo["value_enum"]?.GetValue<string>() ?? "",
-                    // [SDK-METACLASS] a class-valued property's MetaClass; absent from an older DLL
-                    MetaClassName  = fo["meta_class"]?.GetValue<string>() ?? "",
-                    InnerMetaClass = fo["inner_meta_class"]?.GetValue<string>() ?? "",
-                    KeyMetaClass   = fo["key_meta_class"]?.GetValue<string>() ?? "",
-                    ValueMetaClass = fo["value_meta_class"]?.GetValue<string>() ?? "",
-                    ElemMetaClass  = fo["elem_meta_class"]?.GetValue<string>() ?? "",
-                    BoolFieldMask = fo["bool_mask"]?.GetValue<int>() ?? 0,
-                    PropertyFlags = ParseFlagsHex(fo["prop_flags"]?.GetValue<string>()),
-                    ArrayDim = fo["array_dim"]?.GetValue<int>() ?? 1,
-                });
+                model.Fields.Add(ParseFieldInfo(fo));
             }
         }
 
         return model;
     }
+
+    /// <summary>One entry of <c>walk_class</c>'s fields, or a container inner's description inside one.</summary>
+    private static FieldInfoModel ParseFieldInfo(JsonObject fo) => new()
+    {
+        Address = fo["addr"]?.GetValue<string>() ?? "",
+        Name = fo["name"]?.GetValue<string>() ?? "",
+        TypeName = fo["type"]?.GetValue<string>() ?? "",
+        Offset = fo["offset"]?.GetValue<int>() ?? 0,
+        Size = fo["size"]?.GetValue<int>() ?? 0,
+        // Extended type metadata
+        StructType = fo["struct_type"]?.GetValue<string>() ?? "",
+        ObjClassName = fo["obj_class"]?.GetValue<string>() ?? "",
+        InnerType = fo["inner_type"]?.GetValue<string>() ?? "",
+        InnerStructType = fo["inner_struct_type"]?.GetValue<string>() ?? "",
+        InnerObjClass = fo["inner_obj_class"]?.GetValue<string>() ?? "",
+        // [SDK-CONTAINER-OBJCLASS] additive keys; an older DLL sends none
+        KeyObjClass   = fo["key_obj_class"]?.GetValue<string>() ?? "",
+        ValueObjClass = fo["value_obj_class"]?.GetValue<string>() ?? "",
+        ElemObjClass  = fo["elem_obj_class"]?.GetValue<string>() ?? "",
+        KeyType = fo["key_type"]?.GetValue<string>() ?? "",
+        KeyStructType = fo["key_struct_type"]?.GetValue<string>() ?? "",
+        ValueType = fo["value_type"]?.GetValue<string>() ?? "",
+        ValueStructType = fo["value_struct_type"]?.GetValue<string>() ?? "",
+        ElemType = fo["elem_type"]?.GetValue<string>() ?? "",
+        ElemStructType = fo["elem_struct_type"]?.GetValue<string>() ?? "",
+        EnumName = fo["enum_name"]?.GetValue<string>() ?? "",
+        // [USMAP-ENUM-SIGNEDNESS] an EnumProperty's UnderlyingProp type; absent from an older DLL
+        EnumUnderlyingType = fo["enum_underlying"]?.GetValue<string>() ?? "",
+        // [A4-USMAP-CONTAINER-ENUM] each container inner's own UEnum; absent from an older DLL
+        InnerEnumName = fo["inner_enum"]?.GetValue<string>() ?? "",
+        ElemEnumName  = fo["elem_enum"]?.GetValue<string>() ?? "",
+        KeyEnumName   = fo["key_enum"]?.GetValue<string>() ?? "",
+        ValueEnumName = fo["value_enum"]?.GetValue<string>() ?? "",
+        // [SDK-METACLASS] a class-valued property's MetaClass; absent from an older DLL
+        MetaClassName  = fo["meta_class"]?.GetValue<string>() ?? "",
+        InnerMetaClass = fo["inner_meta_class"]?.GetValue<string>() ?? "",
+        KeyMetaClass   = fo["key_meta_class"]?.GetValue<string>() ?? "",
+        ValueMetaClass = fo["value_meta_class"]?.GetValue<string>() ?? "",
+        ElemMetaClass  = fo["elem_meta_class"]?.GetValue<string>() ?? "",
+        BoolFieldMask = fo["bool_mask"]?.GetValue<int>() ?? 0,
+        PropertyFlags = ParseFlagsHex(fo["prop_flags"]?.GetValue<string>()),
+        ArrayDim = fo["array_dim"]?.GetValue<int>() ?? 1,
+        // [USMAP-NESTED-CONTAINER-2026-12-30] absent when the flat keys say it all, and from an older DLL
+        InnerOf = fo["inner_of"] is JsonObject inner ? ParseFieldInfo(inner) : null,
+        ElemOf  = fo["elem_of"] is JsonObject elem ? ParseFieldInfo(elem) : null,
+        KeyOf   = fo["key_of"] is JsonObject key ? ParseFieldInfo(key) : null,
+        ValueOf = fo["value_of"] is JsonObject value ? ParseFieldInfo(value) : null,
+    };
 
     /// <summary>Parse a "0x…"-prefixed (or bare) hex string into a
     /// <see cref="ulong"/>; empty/null/malformed → 0. Used for the
@@ -1625,14 +1634,9 @@ public sealed class DumpService : IDumpService
                     RowName = ro["row_name"]?.GetValue<string>() ?? "",
                     DataAddr = ro["data_addr"]?.GetValue<string>() ?? "",
                 };
+                // A row is read column by column, so each value of a fixed array stands in its own.
                 if (ro["fields"] is JsonArray rowFields)
-                {
-                    foreach (var f in rowFields)
-                    {
-                        if (f is not JsonObject fo) continue;
-                        row.Fields.Add(ParseLiveFieldValue(fo));
-                    }
-                }
+                    row.Fields.AddRange(FixedArrays.Expand(rowFields.OfType<JsonObject>().Select(ParseLiveFieldValue).ToList()));
                 result.Rows.Add(row);
             }
         }
@@ -1711,7 +1715,7 @@ public sealed class DumpService : IDumpService
             // An older DLL omits it and assumes 0x10, so 0x10 is the only fallback
             // that cannot make an older pairing worse.
             SoftArrayPathOffset = fo["soft_path_offset"]?.GetValue<int>() ?? 0x10,
-            ArrayElements = ParseArrayElements(fo["elements"]),
+            ArrayElements = ParseArrayElements(fo["elements"], ParseMemberEnums(fo["member_enums"])),
             ArrayEnumAddr = fo["enum_addr"]?.GetValue<string>() ?? "",
             ArrayEnumEntries = ParseEnumEntries(fo["enum_entries"]),
             MapCount = fo["map_count"]?.GetValue<int>() ?? -1,
@@ -1746,7 +1750,19 @@ public sealed class DumpService : IDumpService
         };
     }
 
-    private static List<ArrayElementValue>? ParseArrayElements(JsonNode? node)
+    /// <summary>The names of the enums an array of structs' members hold, by UEnum address.</summary>
+    private static Dictionary<string, List<EnumEntryValue>>? ParseMemberEnums(JsonNode? node)
+    {
+        if (node is not JsonArray arr) return null;
+        var result = new Dictionary<string, List<EnumEntryValue>>();
+        foreach (var item in arr)
+            if (item is JsonObject o && o["addr"]?.GetValue<string>() is { } addr && ParseEnumEntries(o["entries"]) is { } names)
+                result[addr] = names;
+        return result;
+    }
+
+    private static List<ArrayElementValue>? ParseArrayElements(JsonNode? node,
+        Dictionary<string, List<EnumEntryValue>>? memberEnums = null)
     {
         if (node is not JsonArray arr || arr.Count == 0) return null;
 
@@ -1766,13 +1782,14 @@ public sealed class DumpService : IDumpService
                 PtrName = eo["pn"]?.GetValue<string>() ?? "",
                 PtrClassName = eo["pc"]?.GetValue<string>() ?? "",
                 // Struct sub-fields
-                StructFields = ParseStructSubFields(eo["sf"]),
+                StructFields = ParseStructSubFields(eo["sf"], memberEnums),
             });
         }
         return result;
     }
 
-    private static List<StructSubFieldValue>? ParseStructSubFields(JsonNode? node)
+    private static List<StructSubFieldValue>? ParseStructSubFields(JsonNode? node,
+        Dictionary<string, List<EnumEntryValue>>? memberEnums)
     {
         if (node is not JsonArray arr || arr.Count == 0) return null;
 
@@ -1780,6 +1797,7 @@ public sealed class DumpService : IDumpService
         foreach (var item in arr)
         {
             if (item is not JsonObject sfObj) continue;
+            var enumAddr = sfObj["ea"]?.GetValue<string>() ?? "";
             result.Add(new StructSubFieldValue
             {
                 Name = sfObj["n"]?.GetValue<string>() ?? "",
@@ -1792,6 +1810,8 @@ public sealed class DumpService : IDumpService
                 PtrName = sfObj["pn"]?.GetValue<string>() ?? "",
                 PtrClassName = sfObj["pc"]?.GetValue<string>() ?? "",
                 PtrClassAddr = sfObj["pca"]?.GetValue<string>() ?? "",
+                EnumAddr = enumAddr,
+                EnumEntries = memberEnums?.GetValueOrDefault(enumAddr),
             });
         }
         return result;
@@ -2014,6 +2034,7 @@ public sealed class DumpService : IDumpService
                     PropType   = obj["prop_type"]?.GetValue<string>() ?? "",
                     PropOffset = obj["prop_offset"]?.GetValue<int>() ?? 0,
                     PropSize   = obj["prop_size"]?.GetValue<int>() ?? 0,
+                    ArrayDim   = obj["array_dim"]?.GetValue<int>() ?? 1,
                     StructType = obj["struct_type"]?.GetValue<string>() ?? "",
                     InnerType  = obj["inner_type"]?.GetValue<string>() ?? "",
                     PropertyFlags = ParseFlagsHex(obj["prop_flags"]?.GetValue<string>()),
@@ -2118,6 +2139,7 @@ public sealed class DumpService : IDumpService
                             PropType   = obj["prop_type"]?.GetValue<string>() ?? "",
                             PropOffset = obj["prop_offset"]?.GetValue<int>() ?? 0,
                             PropSize   = obj["prop_size"]?.GetValue<int>() ?? 0,
+                            ArrayDim   = obj["array_dim"]?.GetValue<int>() ?? 1,
                             StructType = obj["struct_type"]?.GetValue<string>() ?? "",
                             InnerType  = obj["inner_type"]?.GetValue<string>() ?? "",
                             PropertyFlags = ParseFlagsHex(obj["prop_flags"]?.GetValue<string>()),
@@ -3614,10 +3636,11 @@ public sealed class DumpService : IDumpService
         };
     }
 
-    public async Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, CancellationToken ct = default)
+    public async Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, bool ownCommands = false, CancellationToken ct = default)
     {
-        var res = await _pipe.SendAsync(
-            new JsonObject { ["cmd"] = "get_diagnostics", ["limit"] = limit }, ct);
+        var req = new JsonObject { ["cmd"] = "get_diagnostics", ["limit"] = limit };
+        if (ownCommands) req["own_commands"] = true;   // a DLL that does not know it lists every client's
+        var res = await _pipe.SendAsync(req, ct);
         CheckResponse(res);
 
         var cmds = new List<DiagnosticsCommandEntry>();
@@ -3763,7 +3786,8 @@ public sealed class DumpService : IDumpService
             // scan_status completion carries the full FillPointerSnapshot payload, so
             // BuildEngineState reads ue_version / version_detected straight off `res`.
             // Re-parsing them here to pass back in would just be a second copy that can drift.
-            engineState = BuildEngineState(res);
+            // The offsets verdict is not in it [SCAN-OFFSETS-VERDICT-2026-12-29].
+            engineState = BuildEngineState(res, offsets: await TryGetOffsetsAsync(ct));
         }
 
         return new ScanStatusResult

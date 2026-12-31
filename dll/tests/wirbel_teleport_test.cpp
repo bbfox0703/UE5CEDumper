@@ -224,11 +224,15 @@ constexpr int32_t kPtrBytes = static_cast<int32_t>(sizeof(uintptr_t));
 // Every coordinate is exact in a float as well as a double, so a UE4 read widens to the very double a check compares
 // against, and a log line formats it the same way.
 constexpr double kStart[3] = { 1000.5, -2000.5, 300.5 };          // Root_0.RelativeLocation: where the hero stands
+constexpr double kBodyRot[3] = { 1.5, 45.5, -2.5 };               // every root's RelativeRotation: not where the view looks
+constexpr double kAttachedRot[3] = { 3.5, -75.5, 4.5 };           // K2_GetActorRotation of a pawn riding its parent
 constexpr double kRot[3] = { -10.5, 90.5, 0.0 };                  // PC_0.ControlRotation: Pitch, Yaw, Roll
 constexpr Wirbel::Pose kStartPose{ 1000.5, -2000.5, 300.5, -10.5, 90.5, 0.0 };   // what a default GetPose answers
 constexpr Wirbel::Pose kDest{ 1500.5, -2500.5, 350.5, 5.5, -30.5, 0.0 };         // a jump target with a facing
 constexpr double kDestXyz[3] = { kDest.X, kDest.Y, kDest.Z };
 constexpr double kDestPyr[3] = { kDest.Pitch, kDest.Yaw, kDest.Roll };
+constexpr double kBodyFacingDest[3] = { kBodyRot[0], kDest.Yaw, kBodyRot[2] };   // the body turned to a recall's yaw
+constexpr double kUprightView[3] = { 0.0, kRot[1], 0.0 };                        // the view's yaw alone
 constexpr double kFullTurn = 360.0;
 constexpr double kDestYawStored = 329.5;   // Yaw -30.5 as SetControlRotation keeps it, normalised to [0, 360)
 constexpr double kAttachedWorld[3] = { 5000.5, 6000.5, 700.5 };   // the world position of a pawn riding its parent
@@ -311,6 +315,7 @@ constexpr int kPropMesh = 0x30;            // BP_Prop_C
 constexpr int kAttachParent = 0x30;        // SceneComponent
 constexpr int kRelativeLocation = 0x40;    // SceneComponent
 constexpr int kRelLocGuard = 0x4C;         // UE4: the 12 bytes after a float RelativeLocation (RelativeRotation's)
+constexpr int kRelativeRotation = 0x58;    // SceneComponent
 constexpr int kGuardBytes = 12;
 constexpr int kComponentLocationCache = 0x40;   // RootNoRelLoc: a vector that is not RelativeLocation
 constexpr int kC2W = 0x100;                // Root_0: an unreflected ComponentToWorld translation, doubles
@@ -335,7 +340,7 @@ constexpr int kWidgetPlayer = 0x60;        // WBP_PlayerControllerHUD_C
 constexpr int32_t kUObjectHeaderBytes = 0x28;   // a UObject's own header: vtable, flags, index, class, name, outer
 constexpr int32_t kPcBytes = FxOff::kShowCursor + 8;           // every controller class's PropertiesSize
 constexpr int32_t kDccBytes = FxOff::kOriginalController + 8;
-constexpr int32_t kSceneBytes = 0x58;                          // USceneComponent's slice the fixture reflects
+constexpr int32_t kSceneBytes = 0x70;                          // USceneComponent's slice the fixture reflects
 constexpr int32_t kCmcBytes = 0x70;
 constexpr int32_t kViewTargetBytes = 0x10;                     // FTViewTarget
 constexpr int32_t kMviBytes = 0x40, kMviBytesF = 0x20;         // FMinimalViewInfo, double / float
@@ -786,13 +791,14 @@ constexpr size_t kCamEdgeLocBytes = FxOff::kPovBase;                        // P
 
 // ══ the fake engine's vocabulary ═════════════════════════════════════════════════════════════════════════════════
 enum class FxKind {
-    Other, GetLoc, SetActorLoc, TeleportTo, SetWorldLoc, SetRelLoc, SetCtrlRot, SetMoveMode, StopMove, StopMoveNow,
+    Other, GetLoc, GetRot, SetActorLoc, TeleportTo, SetWorldLoc, SetRelLoc, SetCtrlRot, SetMoveMode, StopMove, StopMoveNow,
     CamLoc, CamRot, Fov, Forward, MousePos, Viewport, HitCursor, HitScreen, Deproject, Trace, InputGameOnly,
     InputGameAndUI,
 };
 static const char* FxKindName(FxKind k) {
     switch (k) {
     case FxKind::GetLoc: return "GetLoc";
+    case FxKind::GetRot: return "GetRot";
     case FxKind::SetActorLoc: return "SetActorLoc";
     case FxKind::TeleportTo: return "TeleportTo";
     case FxKind::SetWorldLoc: return "SetWorldLoc";
@@ -1085,6 +1091,7 @@ static void FxRun(const FxFnSpec& s, uintptr_t instance, uint8_t* buf, uint32_t 
     const bool silent = g_silent.count(s.kind) != 0;
     switch (s.kind) {
     case FxKind::GetLoc:
+    case FxKind::GetRot:
     case FxKind::Forward:
     case FxKind::CamLoc:
     case FxKind::CamRot: {
@@ -1543,10 +1550,12 @@ struct FxActorFnOpts {
     FxSalShape setActorLoc = FxSalShape::Ok;
     bool teleportTo = true;
     bool ue4 = false;
+    bool getRot = false;
 };
 static uintptr_t FxActorFnList(const FxActorFnOpts& o) {
-    const std::string key = FxFmt("actor/%d/%d/%d/%d/%d", static_cast<int>(o.getLoc), o.forward ? 1 : 0,
-                                  static_cast<int>(o.setActorLoc), o.teleportTo ? 1 : 0, o.ue4 ? 1 : 0);
+    const std::string key = FxFmt("actor/%d/%d/%d/%d/%d/%d", static_cast<int>(o.getLoc), o.forward ? 1 : 0,
+                                  static_cast<int>(o.setActorLoc), o.teleportTo ? 1 : 0, o.ue4 ? 1 : 0,
+                                  o.getRot ? 1 : 0);
     return FxList(key, [&] {
         const uintptr_t owner = o.ue4 ? g_cActorF : g_cActor;
         const int32_t w = o.ue4 ? kVecF : kVecD;
@@ -1589,6 +1598,7 @@ static uintptr_t FxActorFnList(const FxActorFnOpts& o) {
             o.forward ? FxFnVecGetter(FxKind::Forward, "GetActorForwardVector", owner, vs, w, true, kFwd) : 0,
             setLoc,
             o.teleportTo ? FxFnTeleportTo(owner, o.ue4 ? kTp4 : kTp5) : 0,
+            o.getRot ? FxFnVecGetter(FxKind::GetRot, "K2_GetActorRotation", owner, vs, w, true, kAttachedRot) : 0,
         };
     });
 }
@@ -1957,7 +1967,8 @@ static void FxBuildClasses() {
     g_cActorComponent = FxClass("ActorComponent", g_cObject, kUObjectHeaderBytes);
     g_cSceneComponent = FxClass("SceneComponent", g_cActorComponent, kSceneBytes);
     FxSetProps(g_cSceneComponent, FxChainFields({ FxObjF("AttachParent", kAttachParent),
-                                                  FxStructF("RelativeLocation", kRelativeLocation, kVecD, g_sVector) }));
+                                                  FxStructF("RelativeLocation", kRelativeLocation, kVecD, g_sVector),
+                                                  FxStructF("RelativeRotation", kRelativeRotation, kVecD, g_sVector) }));
     g_cPrimitive = FxClass("PrimitiveComponent", g_cSceneComponent, kSceneBytes);
     g_cCapsule = FxClass("CapsuleComponent", g_cPrimitive, kSceneBytes);
     g_cSkeletalMesh = FxClass("SkeletalMeshComponent", g_cPrimitive, kSceneBytes);
@@ -2064,7 +2075,8 @@ static void FxBuildClasses() {
     g_cGameCtrlF = FxClass("BP_GameCtrlF_C", g_cPlayerControllerF, kPcBytes);
     g_cSceneCompF = FxClass("SceneComponentF", g_cActorComponent, kSceneBytes);
     FxSetProps(g_cSceneCompF, FxChainFields({ FxObjF("AttachParent", kAttachParent),
-                                              FxStructF("RelativeLocation", kRelativeLocation, kVecF, g_sVectorF) }));
+                                              FxStructF("RelativeLocation", kRelativeLocation, kVecF, g_sVectorF),
+                                              FxStructF("RelativeRotation", kRelativeRotation, kVecF, g_sVectorF) }));
     g_cCapsuleF = FxClass("CapsuleComponentF", g_cSceneCompF, kSceneBytes);
     g_cCmcF = FxClass("CharacterMovementComponentF", g_cActorComponent, kCmcBytes);
     FxSetProps(g_cCmcF, FxCmcOwnFields(kVecF, true));
@@ -2429,11 +2441,13 @@ static void FxPlantPawn(uintptr_t pawn, uintptr_t cls, uintptr_t root, uintptr_t
     FxSetPtr(pawn, FxOff::kCharacterMovement, cmc);
     FxSetPtr(pawn, FxOff::kMesh, mesh);
 }
-static void FxPlantRoot(uintptr_t root, uintptr_t cls, const double pos[3], int32_t width) {
+// `rotation` false: a root whose readable memory ends with its RelativeLocation.
+static void FxPlantRoot(uintptr_t root, uintptr_t cls, const double pos[3], int32_t width, bool rotation = true) {
     FxClearBody(root);
     FxSetClass(root, cls);
     FxSetPtr(root, FxOff::kAttachParent, 0);
     FxSetVecAt(root + FxOff::kRelativeLocation, width, pos);
+    if (rotation) FxSetVecAt(root + FxOff::kRelativeRotation, width, kBodyRot);
 }
 // The cached POV a raw read takes: Location, Rotation, and a float FOV whose next 4 bytes stay zero.
 static void FxPlantRawPov(uintptr_t cam, int32_t width) {
@@ -4765,16 +4779,29 @@ static void PovBlock() {
               OffsetsAre(r.p, kUnresolved, kUnresolved, kUnresolved) && r.p.CamOwnerAddr == g_cam0, PovStr(r.p));
     }
 
-    // POV.11: the pawn delta is the raw RelativeLocation, even on an attached pawn whose world getter would differ.
+    // POV.11: an attached pawn's RelativeLocation is relative to its parent, so its delta takes the world getter.
     {
         FxReset();
         FxAttach(true);
         FxClearRecorders();
         const PovRun r = RunPov();
-        check("POV.11 pawn delta: HasPawn with Pawn == kStart (raw), not kAttachedWorld",
-              r.rc == Wirbel::TP_OK && r.p.HasPawn && FxPoseIs(r.p.Pawn, kStart), RcStr(r.rc) + " " + PovStr(r.p));
-        check("POV.11 pawn delta: K2_GetActorLocation was not invoked", FxCount(FxKind::GetLoc) == 0,
-              FxCallsStr(FxCalls()));
+        check("POV.11 attached: HasPawn with Pawn == kAttachedWorld, not the parent-relative kStart",
+              r.rc == Wirbel::TP_OK && r.p.HasPawn && FxPoseIs(r.p.Pawn, kAttachedWorld),
+              RcStr(r.rc) + " " + PovStr(r.p));
+        FxReset();
+        FxAttach(true);
+        FxActorFns(FxActorFnList({ .getLoc = FxGetLocShape::Missing }));
+        const PovRun none = RunPov();
+        check("POV.11 attached, no world getter: the camera is answered and HasPawn is false -- no parent-relative "
+              "position is given for a world one",
+              none.rc == Wirbel::TP_OK && !none.p.HasPawn, RcStr(none.rc) + " " + PovStr(none.p));
+        FxReset();
+        FxClearRecorders();
+        const PovRun free = RunPov();
+        check("POV.11 unattached: HasPawn with Pawn == kStart, and K2_GetActorLocation was not invoked",
+              free.rc == Wirbel::TP_OK && free.p.HasPawn && FxPoseIs(free.p.Pawn, kStart)
+                  && FxCount(FxKind::GetLoc) == 0,
+              RcStr(free.rc) + " " + PovStr(free.p) + " " + FxCallsStr(FxCalls()));
     }
 
     // POV.12: the summary line, both sources.
@@ -5433,16 +5460,18 @@ static void G3Move() {
               G3Got(o));
     }
 
-    // MOVE.04: K2_TeleportTo's DestRotation -- the recall's own rotation, else the current facing, else zeros.
+    // MOVE.04: K2_TeleportTo's DestRotation turns the ACTOR: its own rotation, with the recall's yaw when it has one. A
+    // view's pitch would tip the body over.
     FxReset();
     FxActorFns(tpOnly);
     FxClearRecorders();
     {
         const G3Out o = G3Recall(/*hasRot=*/true);
         const FxCall tp = FxNth(K::TeleportTo);
-        check("MOVE.04 TeleportTo rotation: a recall with a rotation sends DestRotation = kDest's (5.5, -30.5, 0) and "
-              "DestLocation = kDest",
-              o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kDestPyr) &&
+        check("MOVE.04 TeleportTo rotation: a recall with a rotation sends the actor's own pitch and roll with "
+              "kDest's yaw, and DestLocation = kDest",
+              o.rc == Wirbel::TP_OK && tp.seq != 0 &&
+                  FxEq3(FxVec(tp, kTp5.rot, kVecD), kBodyFacingDest) &&
                   FxEq3(FxVec(tp, kTp5.loc, kVecD), kDestXyz),
               FxCallStr(tp) + " rot " + FxArrStr(FxVec(tp, kTp5.rot, kVecD)) + " loc " +
                   FxArrStr(FxVec(tp, kTp5.loc, kVecD)));
@@ -5453,9 +5482,9 @@ static void G3Move() {
     {
         const G3Out o = G3Recall(/*hasRot=*/false);
         const FxCall tp = FxNth(K::TeleportTo);
-        check("MOVE.04 TeleportTo rotation: a recall without one keeps the current facing -- DestRotation = PC_0's "
-              "ControlRotation kRot",
-              o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kRot) &&
+        check("MOVE.04 TeleportTo rotation: a recall without one keeps the actor as it stands -- DestRotation = "
+              "kBodyRot, not the view's kRot",
+              o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kBodyRot) &&
                   FxEq3(FxVec(tp, kTp5.loc, kVecD), kDestXyz),
               FxCallStr(tp) + " rot " + FxArrStr(FxVec(tp, kTp5.rot, kVecD)));
     }
@@ -5464,21 +5493,47 @@ static void G3Move() {
     {
         const G3Out o = G3Cursor();
         const FxCall tp = FxNth(K::TeleportTo);
-        check("MOVE.04 TeleportTo rotation: a cursor jump keeps the current facing -- DestRotation kRot, DestLocation "
-              "the hit raised by zOffset",
-              o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kRot) &&
+        check("MOVE.04 TeleportTo rotation: a cursor jump keeps the actor as it stands -- DestRotation kBodyRot, "
+              "DestLocation the hit raised by zOffset",
+              o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kBodyRot) &&
                   FxEq3(FxVec(tp, kTp5.loc, kVecD), g3::kCursorDest),
               FxCallStr(tp) + " rot " + FxArrStr(FxVec(tp, kTp5.rot, kVecD)) + " loc " +
                   FxArrStr(FxVec(tp, kTp5.loc, kVecD)));
     }
     FxReset();
     FxActorFns(tpOnly);
+    FxAttach(true);
+    FxClearRecorders();
+    {
+        const G3Out o = G3Recall(/*hasRot=*/false);
+        const FxCall tp = FxNth(K::TeleportTo);
+        check("MOVE.04 TeleportTo rotation: an attached pawn whose rotation cannot be asked keeps the view's yaw, "
+              "upright",
+              tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kUprightView),
+              G3Got(o) + " rot " + FxArrStr(FxVec(tp, kTp5.rot, kVecD)));
+    }
+    FxReset();
+    FxActorFns(FxActorFnList({ .setActorLoc = FxSalShape::Missing, .getRot = true }));
+    FxAttach(true);
+    FxClearRecorders();
+    {
+        const G3Out o = G3Recall(/*hasRot=*/false);
+        const FxCall tp = FxNth(K::TeleportTo);
+        check("MOVE.04 TeleportTo rotation: an attached pawn's is asked of the engine -- DestRotation kAttachedRot, not "
+              "the parent-relative kBodyRot",
+              tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kAttachedRot),
+              G3Got(o) + " rot " + FxArrStr(FxVec(tp, kTp5.rot, kVecD)));
+    }
+    FxReset();
+    FxActorFns(tpOnly);
+    FxAttach(true);
     FxSetClass(g_pc0, g_cPcNoRot);
     FxClearRecorders();
     {
         const G3Out o = G3Recall(/*hasRot=*/false);
         const FxCall tp = FxNth(K::TeleportTo);
-        check("MOVE.04 TeleportTo rotation: a controller with no reflected ControlRotation sends DestRotation zeros",
+        check("MOVE.04 TeleportTo rotation: an attached pawn whose rotation cannot be asked, and no ControlRotation "
+              "either, sends DestRotation zeros",
               o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), g3::kZero) &&
                   FxEq3(FxVec(tp, kTp5.loc, kVecD), kDestXyz),
               FxCallStr(tp) + " rot " + FxArrStr(FxVec(tp, kTp5.rot, kVecD)));
@@ -7096,7 +7151,7 @@ static void BlockExp() {
               FxS(rc) + " " + FxArrStr(FirstNewLocation(calls)));
     }
 
-    // ── EXP.02: hasRot false: no SetControlRotation; a K2_TeleportTo keeps the current facing ──
+    // ── EXP.02: hasRot false: no SetControlRotation; a K2_TeleportTo keeps the actor's rotation ──
     {
         FxReset();
         uint8_t tier = kTierSentinel;
@@ -7120,8 +7175,8 @@ static void BlockExp() {
         check("EXP.02 TeleportTo-only pawn: answers 0, K2_TeleportTo on the hero carrying DestLocation kDest",
               rc == Wirbel::TP_OK && tp.seq != 0 && tp.instance == g_hero0 && FxEq3(destLoc, kDestXyz),
               FxS(rc) + " " + FxCallsStr(FxCalls(calls)));
-        check("EXP.02 TeleportTo-only pawn: DestRotation is the current ControlRotation kRot, not zeros",
-              FxEq3(destRot, kRot), FxArrStr(destRot));
+        check("EXP.02 TeleportTo-only pawn: DestRotation is the actor's own kBodyRot, neither the view's nor zeros",
+              FxEq3(destRot, kBodyRot), FxArrStr(destRot));
         check("EXP.02 TeleportTo-only pawn: still no SetControlRotation", FxCount(FxKind::SetCtrlRot, calls) == 0,
               FxCallsStr(FxCalls(calls)));
     }
@@ -8129,9 +8184,9 @@ static void BlockCur() {
                   FxEq3(dest, kCursorDest),
               RunStr(r) + " dest=" + FxArrStr(dest) + " " + FxCallStr(tp));
         const auto rot = FxVec(tp, kTp4.rot, kVecF);
-        check("CUR.14 UE4 facing: with no explicit rotation the twin's DestRotation floats @0x0C are PCF_0's float "
-              "ControlRotation (-10.5, 90.5, 0)",
-              tp.seq != 0 && FxEq3(rot, kRot), FxArrStr(rot));
+        check("CUR.14 UE4 facing: with no explicit rotation the twin's DestRotation floats @0x0C are the actor's "
+              "own (1.5, 45.5, -2.5)",
+              tp.seq != 0 && FxEq3(rot, kBodyRot), FxArrStr(rot));
     }
     {
         FxReset();
@@ -8398,8 +8453,8 @@ static void BlockCur() {
         const auto dest = FxVec(tp, kTp5.loc, kVecD);
         const auto rot = FxVec(tp, kTp5.rot, kVecD);
         check("CUR.14 jump: K2_TeleportTo on BP_Hero_C_0 -- DestLocation the hit raised by 90.5 (3000.5, 3100.5, "
-              "141.0), DestRotation the current ControlRotation (-10.5, 90.5, 0)",
-              tp.instance == g_hero0 && tp.ufunc == g_fnTeleportTo && FxEq3(dest, kCursorDest) && FxEq3(rot, kRot),
+              "141.0), DestRotation the actor's own (1.5, 45.5, -2.5)",
+              tp.instance == g_hero0 && tp.ufunc == g_fnTeleportTo && FxEq3(dest, kCursorDest) && FxEq3(rot, kBodyRot),
               FxCallStr(tp) + " dest=" + FxArrStr(dest) + " rot=" + FxArrStr(rot));
         check("CUR.14 jump: the calls are exactly GetMousePosition, the hit, K2_TeleportTo, K2_GetActorLocation, "
               "StopMovement, StopMovementImmediately -- no K2_SetActorLocation, no SetControlRotation",
@@ -9182,17 +9237,21 @@ static void Move() {
               G3Got(o) + " pos " + FxArrStr(FxPos()));
     }
 
-    // MOVE.15: K2_TeleportTo carries the recall's rotation as its DestRotation, roll included.
+    // MOVE.15: a rolled view rolls the view (SetControlRotation), not the body K2_TeleportTo turns.
     FxReset();
     FxActorFns(tpOnly);
     FxClearRecorders();
     {
         const G3Out o = RecallRolled();
         const FxCall tp = FxNth(K::TeleportTo);
-        check("MOVE.15 roll: a recall of a rolled pose sends K2_TeleportTo's DestRotation (5.5, -30.5, 12.5) -- the "
-              "roll kept",
-              o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kRolledPyr),
+        const FxCall view = FxNth(K::SetCtrlRot);
+        check("MOVE.15 roll: a recall of a rolled pose sends K2_TeleportTo's DestRotation with the body's own pitch "
+              "and roll (1.5, -30.5, -2.5)",
+              o.rc == Wirbel::TP_OK && tp.seq != 0 && FxEq3(FxVec(tp, kTp5.rot, kVecD), kBodyFacingDest),
               FxCallStr(tp) + " rot " + FxArrStr(FxVec(tp, kTp5.rot, kVecD)));
+        check("MOVE.15 roll: ... and SetControlRotation the whole saved view (5.5, -30.5, 12.5)",
+              view.seq != 0 && FxEq3(FxVec(view, g3::kNewRotationAt, kVecD), kRolledPyr),
+              FxCallStr(view) + " rot " + FxArrStr(FxVec(view, g3::kNewRotationAt, kVecD)));
     }
 }
 
@@ -10515,7 +10574,7 @@ static void PoseEdgeFloat() {
     const uintptr_t edge = RootEdgeF();
     FxReset();
     FxUE4World();
-    FxPlantRoot(edge, g_cCapsuleF, kStart, kVecF);
+    FxPlantRoot(edge, g_cCapsuleF, kStart, kVecF, false);
     FxSetPtr(g_heroF0, FxOff::kRootComponent, edge);
     FxClearRecorders();
     {

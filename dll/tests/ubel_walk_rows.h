@@ -291,6 +291,11 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     el[0] value='EColor::Green' hex='01' enum='EColor::Green' raw=1
     el[1] value='EColor::MAX' hex='FF' enum='EColor::MAX' raw=255
     el[2] value='9' hex='09' raw=9)~~" },
+    { "array.enum.wide",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000002 00000004' count=2 inner='EnumProperty' elemSize=2 innerProp=<prop It> data=<#1> elemEnum=<EHigh>
+    elemEntry EHigh::Max=65535
+    el[0] value='EHigh::Max' hex='FFFF' enum='EHigh::Max' raw=65535
+    el[1] value='32769' hex='0180' raw=32769)~~" },
     { "array.fieldpath",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000004 00000006' count=4 inner='FieldPathProperty' elemSize=32 innerProp=<prop It> data=<#1>
     el[0] value='Health.BP_Hero_C' hex='00000000000000000000000000000000<#2>0200000002000000'
@@ -463,13 +468,14 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     el[2] value='???')~~" },
     { "array.struct.kit",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000001 00000003' count=1 inner='StructProperty' innerStruct='Kit' elemSize=632 innerProp=<prop It> innerStructAt=<Kit> data=<#1>
+    memberEnum at=<EColor> EColor::Red=0 EColor::Green=1 EColor::MAX=255
     el[0] value='{Count=3, Weight=2.5000000000, bOn=true, bRaw=true, Tint=EColor::Green, Shade=EColor::MAX, Plain=6, Place={Vector}, Lost={Struct}, Weak=Hero, Stale=null (stale), Dying=Dying [garbage], NoName=None, Owner=Hero, Nobody=null, Kind=BP_Hero_C, NoName2=None, Iface=Hero, Soft=/Game/Map.Map, SoftNull=(none), Asset=/Game/Map.Map, AssetNull=(none), Lazy={00000001-00000002-00000003-00000004}, Title=Title, TitleNull=(empty), Note=Note, NoteNull=(empty), Note8=Note8, NoteA=NoteA, List=(Array), Table=(Map), Bag=(Set), Tag=Tag_2, Call=0700000046000000, Odd=AA00BB, Nothing=, WrongSize=Hero, WrongWeak=Hero, WrongInt=42}' hex='0300000000002040020101FF06000000'
       .Count:IntProperty@0/4 value='3'
       .Weight:FloatProperty@4/4 value='2.5000000000'
       .bOn:BoolProperty@8/1 value='true'
       .bRaw:BoolProperty@9/1 value='true'
-      .Tint:EnumProperty@10/1 value='EColor::Green'
-      .Shade:ByteProperty@11/1 value='EColor::MAX'
+      .Tint:EnumProperty@10/1 value='EColor::Green' enumAt=<EColor>
+      .Shade:ByteProperty@11/1 value='EColor::MAX' enumAt=<EColor>
       .Plain:ByteProperty@12/1 value='6'
       .Place:StructProperty@16/12 value='{Vector}'
       .Lost:StructProperty@28/4 value='{Struct}'
@@ -505,13 +511,14 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
       .WrongInt:IntProperty@624/4 value='42')~~" },
     { "array.struct.kit [U]",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000001 00000003' count=1 inner='StructProperty' innerStruct='Kit' elemSize=632 innerProp=<prop It> innerStructAt=<Kit> data=<#1>
+    memberEnum at=<EColor> EColor::Red=0 EColor::Green=1 EColor::MAX=255
     el[0] value='{Count=3, Weight=2.5000000000, bOn=true, bRaw=true, Tint=EColor::Green, Shade=EColor::MAX, Plain=6, Place={Vector}, Lost={Struct}, Weak=Hero, Stale=null (stale), Dying=Dying [garbage], NoName=None, Owner=Hero, Nobody=null, Kind=BP_Hero_C, NoName2=None, Iface=Hero, Soft=/Game/Map.Map, SoftNull=(none), Asset=/Game/Map.Map, AssetNull=(none), Lazy={00000001-00000002-00000003-00000004}, Title=Title, TitleNull=(empty), Note=Note, NoteNull=(empty), Note8=Note8, NoteA=NoteA, List=(Array), Table=(Map), Bag=(Set), Tag=Tag_2, Call=0700000046000000, Odd=AA00BB, Nothing=, WrongSize=Hero, WrongWeak=Hero, WrongInt=42}' hex='0300000000002040020101FF06000000'
       .Count:IntProperty@0/4 value='3'
       .Weight:FloatProperty@4/4 value='2.5000000000'
       .bOn:BoolProperty@8/1 value='true'
       .bRaw:BoolProperty@9/1 value='true'
-      .Tint:EnumProperty@10/1 value='EColor::Green'
-      .Shade:ByteProperty@11/1 value='EColor::MAX'
+      .Tint:EnumProperty@10/1 value='EColor::Green' enumAt=<EColor>
+      .Shade:ByteProperty@11/1 value='EColor::MAX' enumAt=<EColor>
       .Plain:ByteProperty@12/1 value='6'
       .Place:StructProperty@16/12 value='{Vector}'
       .Lost:StructProperty@28/4 value='{Struct}'
@@ -565,6 +572,15 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     el[1] value='{First=5, Last=6}' hex='05000000000000000000000000000000'
       .First:IntProperty@0/4 value='5'
       .Last:IntProperty@2040/4 value='6')~~" },
+    { "array.struct.wide-enum",
+      R"~~(It:ArrayProperty@30/16 hex='<#1> 00000002 00000004' count=2 inner='StructProperty' innerStruct='Wide' elemSize=8 innerProp=<prop It> innerStructAt=<Wide> data=<#1>
+    memberEnum at=<EHigh> EHigh::Max=65535
+    el[0] value='{Kind=EHigh::Max, Num=0}' hex='FFFF000000000000'
+      .Kind:EnumProperty@0/2 value='EHigh::Max' enumAt=<EHigh>
+      .Num:IntProperty@4/4 value='0'
+    el[1] value='{Kind=32769, Num=0}' hex='0180000000000000'
+      .Kind:EnumProperty@0/2 value='32769' enumAt=<EHigh>
+      .Num:IntProperty@4/4 value='0')~~" },
     { "array.weak",
       R"~~(It:ArrayProperty@30/16 hex='<#1> 00000005 00000007' count=5 inner='WeakObjectProperty' elemSize=8 innerProp=<prop It> data=<#1>
     el[0] value='Hero (BP_Hero_C)' hex='0000000700000046' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C'
@@ -688,6 +704,9 @@ static constexpr std::pair<const char*, const char*> kRows[] = {
     { "call.kept.edge",
       R"~~(layout ok at=<Ask> name='Ask' flags=1 size=8 parms=1 end=65540
     in Amount:IntProperty@65536/4 flags=128)~~" },
+    { "call.kept.enum-unsigned",
+      R"~~(layout ok at=<Take> name='Take' class='BP_Hero_C' flags=1 size=2 parms=1 end=2
+    in Flags:EnumProperty@0/2 flags=128 enum='EColor' unsigned EColor::Red=0 EColor::Green=1 EColor::MAX=255)~~" },
     { "call.kept.far",
       R"~~(layout why='implausible parameter 'Amount'' at=<Ask> name='Ask' flags=1 size=8 parms=1)~~" },
     { "call.kept.huge",
@@ -848,12 +867,18 @@ function Open flags=400 full='/BP_Door_C/Open' at=<Open>)~~" },
       R"~~(    It:ArrayProperty@48/16 inner='EnumProperty' innerEnum='EColor')~~" },
     { "class.ArrayProperty.int",
       R"~~(    It:ArrayProperty@48/16 inner='IntProperty')~~" },
+    { "class.ArrayProperty.list",
+      R"~~(    It:ArrayProperty@48/16 inner='ArrayProperty' innerOf='ArrayProperty/16 StructProperty Vector')~~" },
+    { "class.ArrayProperty.map",
+      R"~~(    It:ArrayProperty@48/16 inner='MapProperty' innerOf='MapProperty/80 NameProperty EnumProperty (EnumProperty/2 EColor Int16Property)')~~" },
     { "class.ArrayProperty.none",
       R"~~(    It:ArrayProperty@48/16)~~" },
     { "class.ArrayProperty.object",
       R"~~(    It:ArrayProperty@48/16 inner='ObjectProperty' innerClass='BP_Hero_C')~~" },
     { "class.ArrayProperty.struct",
       R"~~(    It:ArrayProperty@48/16 inner='StructProperty' innerStruct='Vector')~~" },
+    { "class.ArrayProperty.wide-enum",
+      R"~~(    It:ArrayProperty@48/16 inner='EnumProperty' innerEnum='EColor' innerOf='EnumProperty/4 EColor UInt32Property')~~" },
     { "class.AssetClassProperty [U]",
       R"~~(    It:AssetClassProperty@48/32 class='Class' meta='BP_Hero_C')~~" },
     { "class.AssetObjectProperty [U]",
@@ -882,12 +907,18 @@ function Open flags=400 full='/BP_Door_C/Open' at=<Open>)~~" },
       R"~~(    It:OptionalProperty@48/16 inner='EnumProperty' innerEnum='EColor')~~" },
     { "class.OptionalProperty.int",
       R"~~(    It:OptionalProperty@48/16 inner='IntProperty')~~" },
+    { "class.OptionalProperty.list",
+      R"~~(    It:OptionalProperty@48/16 inner='ArrayProperty' innerOf='ArrayProperty/16 StructProperty Vector')~~" },
+    { "class.OptionalProperty.map",
+      R"~~(    It:OptionalProperty@48/16 inner='MapProperty' innerOf='MapProperty/80 NameProperty EnumProperty (EnumProperty/2 EColor Int16Property)')~~" },
     { "class.OptionalProperty.none",
       R"~~(    It:OptionalProperty@48/16)~~" },
     { "class.OptionalProperty.object",
       R"~~(    It:OptionalProperty@48/16 inner='ObjectProperty' innerClass='BP_Hero_C')~~" },
     { "class.OptionalProperty.struct",
       R"~~(    It:OptionalProperty@48/16 inner='StructProperty' innerStruct='Vector')~~" },
+    { "class.OptionalProperty.wide-enum",
+      R"~~(    It:OptionalProperty@48/16 inner='EnumProperty' innerEnum='EColor' innerOf='EnumProperty/4 EColor UInt32Property')~~" },
     { "class.SetProperty.byte-enum",
       R"~~(    It:SetProperty@48/16 elem='ByteProperty' elemEnum='EColor')~~" },
     { "class.SetProperty.class",
@@ -896,12 +927,18 @@ function Open flags=400 full='/BP_Door_C/Open' at=<Open>)~~" },
       R"~~(    It:SetProperty@48/16 elem='EnumProperty' elemEnum='EColor')~~" },
     { "class.SetProperty.int",
       R"~~(    It:SetProperty@48/16 elem='IntProperty')~~" },
+    { "class.SetProperty.list",
+      R"~~(    It:SetProperty@48/16 elem='ArrayProperty' elemOf='ArrayProperty/16 StructProperty Vector')~~" },
+    { "class.SetProperty.map",
+      R"~~(    It:SetProperty@48/16 elem='MapProperty' elemOf='MapProperty/80 NameProperty EnumProperty (EnumProperty/2 EColor Int16Property)')~~" },
     { "class.SetProperty.none",
       R"~~(    It:SetProperty@48/16)~~" },
     { "class.SetProperty.object",
       R"~~(    It:SetProperty@48/16 elem='ObjectProperty' elemClass='BP_Hero_C')~~" },
     { "class.SetProperty.struct",
       R"~~(    It:SetProperty@48/16 elem='StructProperty' elemStruct='Vector')~~" },
+    { "class.SetProperty.wide-enum",
+      R"~~(    It:SetProperty@48/16 elem='EnumProperty' elemEnum='EColor' elemOf='EnumProperty/4 EColor UInt32Property')~~" },
     { "class.SoftClassProperty",
       R"~~(    It:SoftClassProperty@48/8 class='Class' meta='BP_Hero_C')~~" },
     { "class.SoftClassProperty.any",
@@ -1098,9 +1135,39 @@ Num:IntProperty@1C/4)~~" },
     entry EColor::Red=0
     entry EColor::Green=1
     entry EColor::MAX=255)~~" },
+    { "enum.2.max",
+      R"~~(It:EnumProperty@30/2 typed='EHigh::Max' hex='FFFF' enum=65535 enumName='EHigh::Max' enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
+    { "enum.2.negative",
+      R"~~(It:EnumProperty@30/2 typed='EHigh::Low' hex='FEFF' enum=-2 enumName='EHigh::Low' enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
+    { "enum.2.unknown.unsigned",
+      R"~~(It:EnumProperty@30/2 typed='32769' hex='0180' enum=32769 enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
+    { "enum.4.max",
+      R"~~(It:EnumProperty@30/4 typed='EHigh::All' hex='FFFFFFFF' enum=4294967295 enumName='EHigh::All' enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
     { "enum.4.negative",
       R"~~(It:EnumProperty@30/4 typed='EDebt::Owed' hex='FBFFFFFF' enum=-5 enumName='EDebt::Owed' enumAt=<EDebt>
     entry EDebt::Owed=-5)~~" },
+    { "enum.4.unknown",
+      R"~~(It:EnumProperty@30/4 typed='-7' hex='F9FFFFFF' enum=-7 enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
+    { "enum.4.unknown.unsigned",
+      R"~~(It:EnumProperty@30/4 typed='2147483649' hex='01000080' enum=2147483649 enumAt=<EHigh>
+    entry EHigh::Low=-2
+    entry EHigh::Max=65535
+    entry EHigh::All=4294967295)~~" },
     { "enum.8",
       R"~~(It:EnumProperty@30/8 typed='EColor::Green' hex='0100000000000000' enum=1 enumName='EColor::Green' enumAt=<EColor>
     entry EColor::Red=0
@@ -1573,6 +1640,10 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
       R"~~(layout elemSize=32 setStride=48 elemStruct=<Quat> map key=32 value=1 valueAt=32 stride=64 keyStruct=<Quat> pairStride=64)~~" },
     { "layout.map.byte-double",
       R"~~(layout elemSize=1 setStride=12 map key=1 value=8 valueAt=8 stride=24 pairStride=24)~~" },
+    { "layout.map.int-delegate",
+      R"~~(layout elemSize=4 setStride=12 map key=4 value=16 valueAt=4 stride=28 pairStride=28)~~" },
+    { "layout.map.int-delegate.4.21 [U]",
+      R"~~(layout elemSize=4 setStride=12 map key=4 value=16 valueAt=8 stride=32 pairStride=32)~~" },
     { "layout.map.int-struct",
       R"~~(layout elemSize=4 setStride=12 map key=4 value=12 valueAt=4 stride=24 valueStruct=<Vector> pairStride=24)~~" },
     { "layout.map.name-int",
@@ -1658,8 +1729,8 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
       R"~~(It:MapProperty@30/80 hex='0000000000000000 00000000 00000000' mapCount=0 key='IntProperty' val='FloatProperty' keySize=4 valSize=4)~~" },
     { "map.enum-enum",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='EnumProperty' val='ByteProperty' keySize=1 valSize=1 mapData=<#1> valAt=1 stride=12
-    pair[0] keyHex='01' value='255' valueHex='FF'
-    pair[1] keyHex='09' value='8' valueHex='08')~~" },
+    pair[0] key='EColor::Green' keyHex='01' value='EColor::MAX' valueHex='FF'
+    pair[1] key='9' keyHex='09' value='8' valueHex='08')~~" },
     { "map.gone",
       R"~~(It:MapProperty@30/80 typed='(TMap — unreadable at +0x30, not read)' mapCount=0 key='IntProperty' val='FloatProperty' keySize=4 valSize=4)~~" },
     { "map.half-gone",
@@ -1728,7 +1799,7 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
     pair[1] keyHex='00000000000000000000000000000000' valueHex='00000000000000000000000000000000')~~" },
     { "map.string-text",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='StrProperty' val='TextProperty' keySize=16 valSize=24 mapData=<#1> valAt=16 stride=48
-    pair[0] keyHex='<#2>0400000004000000' valueHex='<#3>0000000000000000'
+    pair[0] key='key' keyHex='<#2>0400000004000000' value='value' valueHex='<#3>0000000000000000'
     pair[1] keyHex='00000000000000000000000000000000' valueHex='00000000000000000000000000000000')~~" },
     { "map.struct-struct",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='StructProperty' val='StructProperty' keySize=12 valSize=12 mapData=<#1> keyStructAt=<Vector> keyStruct='Vector' valStructAt=<Vector> valStruct='Vector' valAt=12 stride=32
@@ -1738,7 +1809,7 @@ Num:IntProperty@30/4 typed='0' hex='00000000')~~" },
       R"~~(It:MapProperty@30/80 typed='(TMap - FStructProperty::Struct unread, pairs not read)' hex='<#1> 00000001 00000000' mapCount=1 key='StructProperty' val='IntProperty' keySize=12 valSize=4 mapData=<#1>)~~" },
     { "map.utf8-ansi",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='Utf8StrProperty' val='AnsiStrProperty' keySize=16 valSize=16 mapData=<#1> valAt=16 stride=40
-    pair[0] keyHex='<#2>0400000004000000' valueHex='<#3>0600000006000000'
+    pair[0] key='key' keyHex='<#2>0400000004000000' value='value' valueHex='<#3>0600000006000000'
     pair[1] keyHex='00000000000000000000000000000000' valueHex='00000000000000000000000000000000')~~" },
     { "map.weak-weak",
       R"~~(It:MapProperty@30/80 hex='<#1> 00000002 00000000' mapCount=2 key='WeakObjectProperty' val='WeakObjectProperty' keySize=8 valSize=8 mapData=<#1> valAt=8 stride=24
@@ -2165,7 +2236,7 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.bool.unset",
       R"~~(It:OptionalProperty@30/2 typed='(unset)' hex='0100')~~" },
     { "optional.byte-enum.blank",
-      R"~~(It:OptionalProperty@30/2 typed='0' hex='0001')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::Red' hex='0001')~~" },
     { "optional.byte-enum.gone",
       R"~~(It:OptionalProperty@30/2 typed='(optional — unreadable at +0x30, not read)')~~" },
     { "optional.byte-enum.intrusive",
@@ -2173,7 +2244,7 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.byte-enum.intrusive.blank",
       R"~~(It:OptionalProperty@30/1 typed='(optional: the unset state of an intrusive ByteProperty is not decoded)' hex='00')~~" },
     { "optional.byte-enum.set",
-      R"~~(It:OptionalProperty@30/2 typed='255' hex='FF01')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::MAX' hex='FF01')~~" },
     { "optional.byte-enum.unset",
       R"~~(It:OptionalProperty@30/2 typed='(unset)' hex='FF00')~~" },
     { "optional.byte.blank",
@@ -2225,7 +2296,7 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.double.unset",
       R"~~(It:OptionalProperty@30/16 typed='(unset)' hex='00000000000004400000000000000000')~~" },
     { "optional.enum.blank",
-      R"~~(It:OptionalProperty@30/2 typed='(set)' hex='0001')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::Red' hex='0001')~~" },
     { "optional.enum.gone",
       R"~~(It:OptionalProperty@30/2 typed='(optional — unreadable at +0x30, not read)')~~" },
     { "optional.enum.intrusive",
@@ -2233,9 +2304,9 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.enum.intrusive.blank",
       R"~~(It:OptionalProperty@30/1 typed='(optional: the unset state of an intrusive EnumProperty is not decoded)' hex='00')~~" },
     { "optional.enum.set",
-      R"~~(It:OptionalProperty@30/2 typed='(set)' hex='0101')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::Green' hex='0101')~~" },
     { "optional.enum.unknown.blank",
-      R"~~(It:OptionalProperty@30/2 typed='(set)' hex='0001')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='EColor::Red' hex='0001')~~" },
     { "optional.enum.unknown.gone",
       R"~~(It:OptionalProperty@30/2 typed='(optional — unreadable at +0x30, not read)')~~" },
     { "optional.enum.unknown.intrusive",
@@ -2243,7 +2314,7 @@ New:IntProperty@38/4 typed='4' hex='04000000')~~" },
     { "optional.enum.unknown.intrusive.blank",
       R"~~(It:OptionalProperty@30/1 typed='(optional: the unset state of an intrusive EnumProperty is not decoded)' hex='00')~~" },
     { "optional.enum.unknown.set",
-      R"~~(It:OptionalProperty@30/2 typed='(set)' hex='0901')~~" },
+      R"~~(It:OptionalProperty@30/2 typed='9' hex='0901')~~" },
     { "optional.enum.unknown.unset",
       R"~~(It:OptionalProperty@30/2 typed='(unset)' hex='0900')~~" },
     { "optional.enum.unset",
@@ -3322,8 +3393,8 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~(It:SetProperty@30/80 hex='0000000000000000 00000000 00000000' setCount=0 elem='IntProperty' setElemSize=4)~~" },
     { "set.enum",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='EnumProperty' setElemSize=1 setStride=12 setData=<#1>
-    pair[0] keyHex='01'
-    pair[1] keyHex='09')~~" },
+    pair[0] key='EColor::Green' keyHex='01'
+    pair[1] key='9' keyHex='09')~~" },
     { "set.gone",
       R"~~(It:SetProperty@30/80 typed='(TSet — unreadable at +0x30, not read)' setCount=0 elem='IntProperty' setElemSize=4)~~" },
     { "set.int",
@@ -3354,8 +3425,8 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
     pair[0] keyHex='00000000000000000000000000000000')~~" },
     { "set.string",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StrProperty' setElemSize=16 setStride=24 setData=<#1>
-    pair[0] keyHex='<#2>0400000004000000'
-    pair[1] keyHex='<#3>0400000004000000')~~" },
+    pair[0] key='one' keyHex='<#2>0400000004000000'
+    pair[1] key='two' keyHex='<#3>0400000004000000')~~" },
     { "set.struct",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000002 00000000' setCount=2 elem='StructProperty' setElemSize=12 setStride=20 setData=<#1> elemStructAt=<Vector> elemStruct='Vector'
     pair[0] key='{X=1, Y=0, Z=0}' keyHex='0000803F0000000000000000'
@@ -3384,7 +3455,7 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
     pair[1] key='{X=2.5, W=3.5}' keyHex='00000000000004400000000000000000')~~" },
     { "set.utf8",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000001 00000000' setCount=1 elem='Utf8StrProperty' setElemSize=16 setStride=24 setData=<#1>
-    pair[0] keyHex='<#2>0400000004000000')~~" },
+    pair[0] key='one' keyHex='<#2>0400000004000000')~~" },
     { "set.weak",
       R"~~(It:SetProperty@30/80 hex='<#1> 00000003 00000000' setCount=3 elem='WeakObjectProperty' setElemSize=8 setStride=16 setData=<#1>
     pair[0] keyHex='0700000046000000'
@@ -3500,10 +3571,14 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~('EColor::Green')~~" },
     { "shown.enum.8",
       R"~~('EColor::Green')~~" },
+    { "shown.enum.max",
+      R"~~('EHigh::Max')~~" },
     { "shown.enum.negative",
       R"~~('-5')~~" },
     { "shown.enum.unknown",
       R"~~('9')~~" },
+    { "shown.enum.unknown.unsigned",
+      R"~~('32769')~~" },
     { "shown.float",
       R"~~('1.5000000000')~~" },
     { "shown.gone.ArrayProperty.16",
@@ -3666,6 +3741,10 @@ Z:FloatProperty@8/4 typed='0' hex='00000000')~~" },
       R"~~('Green (1)')~~" },
     { "snap.EnumProperty.2.7",
       R"~~('7 (not in EColor)')~~" },
+    { "snap.EnumProperty.2.max",
+      R"~~('Max (65535)')~~" },
+    { "snap.EnumProperty.2.unsigned",
+      R"~~('32769 (not in EHigh)')~~" },
     { "snap.EnumProperty.8.-1",
       R"~~('Less (-1)')~~" },
     { "snap.EnumProperty.8.1",
@@ -4142,6 +4221,14 @@ Weight:FloatProperty@4/4 typed='10' hex='00002041'
   row[2] 'Potion' at <#4>
 Price:IntProperty@0/4 typed='30' hex='1E000000'
 Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
+    { "table.delegates",
+      R"~~(table ok rows=1 mapAt=48 struct=<Calls> structName='Calls' fname=8 stride=24
+  row[0] 'One' at <#2>
+OnPicked:DelegateProperty@0/24 hex='000000000000000007000000460000001400000000000000' pad=8
+OnPlain:DelegateProperty@18/16 hex='00000000000000000000000000000000'
+OnMany:MulticastInlineDelegateProperty@28/24 hex='000000000000000000000000000000000000000000000000' pad=8
+OnOld:MulticastDelegateProperty@40/16 hex='00000000000000000000000000000000'
+OnOdd:DelegateProperty@50/20 hex='0000000000000000000000000000000000000000')~~" },
     { "table.elements-gone",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "table.elsewhere",
@@ -4176,6 +4263,99 @@ Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "table.first-unnamed",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.fixed",
+      R"~~(table ok rows=1 mapAt=48 struct=<Levels> structName='Levels' fname=8 stride=24
+  row[0] 'First' at <#2>
+Costs:IntProperty@0/4 typed='10' hex='0A000000' of=3
+  {
+Costs[0]:IntProperty@0/4 typed='10' hex='0A000000'
+Costs[1]:IntProperty@4/4 typed='11' hex='0B000000'
+Costs[2]:IntProperty@8/4 typed='12' hex='0C000000'
+  }
+Tier:IntProperty@C/4 typed='13' hex='0D000000'
+Spots:StructProperty@10/12 typed='{X=0, Y=0, Z=0}' hex='000000000000000000000000' structAt=<#2+10> structClass=<Vector> struct='Vector' of=2
+  {
+Spots[0]:StructProperty@10/12 typed='{X=0, Y=0, Z=0}' hex='000000000000000000000000' structAt=<#2+10> structClass=<Vector> struct='Vector'
+Spots[1]:StructProperty@1C/12 typed='{X=7.5, Y=0, Z=0}' hex='0000F0400000000000000000' structAt=<#2+1C> structClass=<Vector> struct='Vector'
+  }
+Notes:StrProperty@28/16 hex='00000000000000000000000000000000' of=2
+  {
+Notes[0]:StrProperty@28/16 hex='00000000000000000000000000000000'
+Notes[1]:StrProperty@38/16 hex='<#3>0400000004000000' str='two'
+  }
+Gear:ObjectProperty@48/8 hex='0000000000000000' of=2
+  {
+Gear[0]:ObjectProperty@48/8 hex='0000000000000000'
+Gear[1]:ObjectProperty@50/8 hex='<Hero>' ptr=<Hero> ptrName='Hero' ptrClass='BP_Hero_C' ptrClassAt=<BP_Hero_C>
+  }
+Blob:ByteProperty@58/1 typed='0' hex='00' of=70
+  {
+Blob[0]:ByteProperty@58/1 typed='0' hex='00'
+Blob[1]:ByteProperty@59/1 typed='0' hex='00'
+Blob[2]:ByteProperty@5A/1 typed='0' hex='00'
+Blob[3]:ByteProperty@5B/1 typed='0' hex='00'
+Blob[4]:ByteProperty@5C/1 typed='0' hex='00'
+Blob[5]:ByteProperty@5D/1 typed='0' hex='00'
+Blob[6]:ByteProperty@5E/1 typed='0' hex='00'
+Blob[7]:ByteProperty@5F/1 typed='0' hex='00'
+Blob[8]:ByteProperty@60/1 typed='0' hex='00'
+Blob[9]:ByteProperty@61/1 typed='0' hex='00'
+Blob[10]:ByteProperty@62/1 typed='0' hex='00'
+Blob[11]:ByteProperty@63/1 typed='0' hex='00'
+Blob[12]:ByteProperty@64/1 typed='0' hex='00'
+Blob[13]:ByteProperty@65/1 typed='0' hex='00'
+Blob[14]:ByteProperty@66/1 typed='0' hex='00'
+Blob[15]:ByteProperty@67/1 typed='0' hex='00'
+Blob[16]:ByteProperty@68/1 typed='0' hex='00'
+Blob[17]:ByteProperty@69/1 typed='0' hex='00'
+Blob[18]:ByteProperty@6A/1 typed='0' hex='00'
+Blob[19]:ByteProperty@6B/1 typed='0' hex='00'
+Blob[20]:ByteProperty@6C/1 typed='0' hex='00'
+Blob[21]:ByteProperty@6D/1 typed='0' hex='00'
+Blob[22]:ByteProperty@6E/1 typed='0' hex='00'
+Blob[23]:ByteProperty@6F/1 typed='0' hex='00'
+Blob[24]:ByteProperty@70/1 typed='0' hex='00'
+Blob[25]:ByteProperty@71/1 typed='0' hex='00'
+Blob[26]:ByteProperty@72/1 typed='0' hex='00'
+Blob[27]:ByteProperty@73/1 typed='0' hex='00'
+Blob[28]:ByteProperty@74/1 typed='0' hex='00'
+Blob[29]:ByteProperty@75/1 typed='0' hex='00'
+Blob[30]:ByteProperty@76/1 typed='0' hex='00'
+Blob[31]:ByteProperty@77/1 typed='0' hex='00'
+Blob[32]:ByteProperty@78/1 typed='0' hex='00'
+Blob[33]:ByteProperty@79/1 typed='0' hex='00'
+Blob[34]:ByteProperty@7A/1 typed='0' hex='00'
+Blob[35]:ByteProperty@7B/1 typed='0' hex='00'
+Blob[36]:ByteProperty@7C/1 typed='0' hex='00'
+Blob[37]:ByteProperty@7D/1 typed='0' hex='00'
+Blob[38]:ByteProperty@7E/1 typed='0' hex='00'
+Blob[39]:ByteProperty@7F/1 typed='0' hex='00'
+Blob[40]:ByteProperty@80/1 typed='0' hex='00'
+Blob[41]:ByteProperty@81/1 typed='0' hex='00'
+Blob[42]:ByteProperty@82/1 typed='0' hex='00'
+Blob[43]:ByteProperty@83/1 typed='0' hex='00'
+Blob[44]:ByteProperty@84/1 typed='0' hex='00'
+Blob[45]:ByteProperty@85/1 typed='0' hex='00'
+Blob[46]:ByteProperty@86/1 typed='0' hex='00'
+Blob[47]:ByteProperty@87/1 typed='0' hex='00'
+Blob[48]:ByteProperty@88/1 typed='0' hex='00'
+Blob[49]:ByteProperty@89/1 typed='0' hex='00'
+Blob[50]:ByteProperty@8A/1 typed='0' hex='00'
+Blob[51]:ByteProperty@8B/1 typed='0' hex='00'
+Blob[52]:ByteProperty@8C/1 typed='0' hex='00'
+Blob[53]:ByteProperty@8D/1 typed='0' hex='00'
+Blob[54]:ByteProperty@8E/1 typed='0' hex='00'
+Blob[55]:ByteProperty@8F/1 typed='0' hex='00'
+Blob[56]:ByteProperty@90/1 typed='0' hex='00'
+Blob[57]:ByteProperty@91/1 typed='0' hex='00'
+Blob[58]:ByteProperty@92/1 typed='0' hex='00'
+Blob[59]:ByteProperty@93/1 typed='0' hex='00'
+Blob[60]:ByteProperty@94/1 typed='0' hex='00'
+Blob[61]:ByteProperty@95/1 typed='0' hex='00'
+Blob[62]:ByteProperty@96/1 typed='0' hex='00'
+Blob[63]:ByteProperty@97/1 typed='0' hex='00'
+  }
+Beyond:IntProperty@190/4 typed='5' hex='05000000')~~" },
     { "table.freed",
       R"~~(table ok rows=1 mapAt=48 struct=<Texts> structName='Texts' fname=8 stride=24
   row[0] 'One' at <#2>
@@ -4339,6 +4519,14 @@ Weight:FloatProperty@4/4 typed='15' hex='00007041')~~" },
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
     { "table.tiny",
       R"~~(table error='RowMap not found by probing' struct=<Item> structName='Item')~~" },
+    { "table.wide-enum",
+      R"~~(table ok rows=2 mapAt=48 struct=<Wide> structName='Wide' fname=8 stride=24
+  row[0] 'One' at <#2>
+Kind:EnumProperty@0/2 hex='FFFF' enum=65535 enumName='EHigh::Max' enumAt=<EHigh>
+Num:IntProperty@4/4 typed='0' hex='00000000'
+  row[1] 'Two' at <#3>
+Kind:EnumProperty@0/2 hex='0180' enum=32769 enumAt=<EHigh>
+Num:IntProperty@4/4 typed='0' hex='00000000')~~" },
     { "text",
       R"~~(It:TextProperty@30/24 typed='Press Start' hex='<#1>' str='Press Start')~~" },
     { "text.behind-pointer",
@@ -4438,7 +4626,7 @@ then It:EnumProperty@30/1 typed='EColor::Blue' hex='02' enum=2 enumName='EColor:
     { "word.name.edge",
       R"~~('Sword' '')~~" },
     { "word.name.preserving",
-      R"~~('Sword_2' 'Sword_4')~~" },
+      R"~~('SWORD_2' 'Sword_4')~~" },
     { "word.object",
       R"~~('Sword' again 'Sword' then 'Shield_3' of nothing '' gone '' index 321 of nothing -1 gone -1)~~" },
     { "word.object.four-byte-names",
@@ -4599,7 +4787,7 @@ Hi, said to be 200 ''
     { "word.text.neighbour",
       R"~~(empty '' a pointer's bytes '')~~" },
     { "word.text.table",
-      R"~~(5.6 'Angriff' not asked for yet 'Attack' 5.0 'Angriff' not asked for yet 'Attack' 4.27 'Angriff' 4.21 'Angriff' unloaded '' 4.18 'Attack' unloaded '')~~" },
+      R"~~(5.6 'Angriff' not asked for yet 'Attack' 5.0 'Angriff' not asked for yet 'Attack' 5.8 not asked for yet 'Attack' 'Angriff' 4.27 'Angriff' 4.21 'Angriff' unloaded '' 4.18 'Attack' unloaded '')~~" },
     { "word.text.transformed",
       R"~~('SAVE')~~" },
     { "word.text.translated",

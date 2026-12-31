@@ -30,12 +30,14 @@ public static class FlyScriptGenerator
     //   0x18 ufuncAddr    = value (enable 1|0 / preset 0|1|2 / noclip 1|0)
     private const int CmdFly = CeMailboxLayout.CmdFly;
     private const int OpSetPreset = 2;   // FLY_OP_SET_PRESET
+    private const int OpSetEnabled = 0;  // FLY_OP_SET_ENABLED
+    private const int OpSetNoclip = 4;   // FLY_OP_SET_NOCLIP
 
     /// <summary>Which Fly toggle to emit — the enum value IS the mailbox op.</summary>
     public enum FlyToggle
     {
-        Enabled = 0,   // FLY_OP_SET_ENABLED
-        Noclip  = 4,   // FLY_OP_SET_NOCLIP
+        Enabled = OpSetEnabled,
+        Noclip  = OpSetNoclip,
     }
 
     /// <summary>Keyboard presets (index = Dunste::Preset / FLY_OP_SET_PRESET value).</summary>
@@ -107,6 +109,22 @@ public static class FlyScriptGenerator
         CeLuaHygiene.AppendContractCheck(sb, name, bail);
         Line(sb);
 
+        // [FLY-PRESET-OFF-2026-12-29] The DLL flies one preset at a time, so a row another one took over from has nothing
+        // to turn off. No owner (Fly was turned on in the UI, or the record has no ID) means an OFF as asked.
+        if (!enable && toggle == FlyToggle.Enabled)
+        {
+            // An owner that is no ticked row of ours any more (deleted, or its ID is another record's) flies nothing.
+            Line(sb, $"local owner = memrec and {FlyOwner} or memrec and memrec.ID");
+            Line(sb, "local other = owner and owner ~= 0 and owner ~= memrec.ID and getAddressList().getMemoryRecordByID(owner)");
+            Line(sb, $"if owner == 0 or (other and other.Active and (other.Script or ''):find('{FlyOwner}', 1, true)) then");
+            Line(sb, $"  dbg('[{name}] another Fly record is flying now -- nothing to turn off')");
+            CeLuaHygiene.AppendCloseOnSuccess(sb, indent: "  ");
+            Line(sb, "  return");
+            Line(sb, "end");
+            Line(sb, $"{FlyOwner} = 0   -- the flight ends with this row; one still ticked from before it ends nothing");
+            Line(sb);
+        }
+
         // In [ENABLE] of a preset Fly, pick the key set first (poll-only round-trip).
         if (enable && hasPreset)
             EmitCall(sb, name, OpSetPreset, preset, readState: false,
@@ -114,8 +132,13 @@ public static class FlyScriptGenerator
         // Main round-trip: enable/disable (or noclip on/off) — reads the result.
         EmitCall(sb, name, (int)toggle, enable ? 1 : 0, readState: true,
                  comment: $"op: FLY_OP_SET_{(toggle == FlyToggle.Noclip ? "NOCLIP" : "ENABLED")}", enable: enable);
+        if (enable && toggle == FlyToggle.Enabled)
+            Line(sb, $"if state >= 0 and memrec then {FlyOwner} = memrec.ID end   -- the row whose untick ends the flight");
         Line(sb, "{$asm}");
     }
+
+    /// <summary>The CE Lua global naming the record that flies: locals do not cross from [ENABLE] to [DISABLE].</summary>
+    private const string FlyOwner = "UE5_flyOwner";
 
     // One mailbox round-trip: write op+value, trigger CMD_FLY (last), poll status.
     // readState=true also reads the result, dbg's it, surfaces a failure, and

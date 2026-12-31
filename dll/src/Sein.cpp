@@ -87,6 +87,8 @@ static constexpr CatMapping s_catMap[] = {
     { "FLY",            3, LF_Walk    },   // Dunste fly worker (movement-related)
     { "PIPE",           4, LF_Pipe    },
     { "CEP",            3, LF_Init    },
+    { "PROXY",          5, LF_Init    },   // what the loaded proxy DLL is, said at start
+    { "SEETHRU",        7, LF_Walk    },   // Schlacht's worker, beside the other gameplay workers
     { "MEM",            3, LF_Scan    },
 };
 
@@ -189,8 +191,10 @@ static std::string GetTimestamp() {
 //
 // The scheme here is:
 //
-//   <base>-0.log                 ALWAYS the current run. Readers, docs and the UI
-//                                depend on this, so it is deliberately unchanged.
+//   <base>-0.log                 where the current run writes. Readers, docs and the UI
+//                                depend on this, so it is deliberately unchanged. It starts
+//                                with the last run's lines when a program held that file at the
+//                                start; the newest "Logger started" line is where this run begins.
 //   <base>-YYYYMMDD-HHMMSS.log   an archived earlier run
 //   anything older than Grimoire::LOG_RETENTION_DAYS is deleted at startup
 //
@@ -266,8 +270,8 @@ static std::wstring StampFor(const FILETIME& ft) {
     return std::wstring(buf);
 }
 
-// Rename `src` to <base>-<its own mtime>.log. On any failure the file is removed
-// rather than left behind: an un-archivable log would otherwise be invisible to
+// Rename `src` to <base>-<its own mtime>.log. A file another program holds stays where it is; on any other failure
+// it is removed rather than left behind: an un-archivable log would otherwise be invisible to
 // the age prune (which keys on the dated name's mtime) and accumulate forever.
 static void ArchiveByWriteTime(const fs::path& src, const fs::path& dir,
                                const wchar_t* baseName) {
@@ -289,7 +293,10 @@ static void ArchiveByWriteTime(const fs::path& src, const fs::path& dir,
         if (!fs::exists(dst, ec)) {
             fs::rename(src, dst, ec);
             if (!ec) return;
-            break;                 // rename failed (locked?) — fall through to remove
+            // Another program has it open: kept, its next opening appends to it, and the next rotation tries again. A
+            // remove here could succeed if the program let go meanwhile, and take everything written so far.
+            if (ec.value() == ERROR_SHARING_VIOLATION) return;
+            break;                 // it would fail every time (a path too long): removed, or it grows for good
         }
     }
     fs::remove(src, ec);
@@ -371,18 +378,25 @@ static void RotateIfNeeded(LogFileState& fs_state) {
     // deprecated ISO name, raises no C4996 in the test target. errno is read only on the
     // failure path and immediately, so the clobber window the sibling call site documents
     // cannot open either.
-    fs_state.file = _wfsopen(fs_state.currentPath.c_str(), L"w", _SH_DENYWR);
+    //
+    // Appending, not truncating: a reader that does not share deletion makes the rename AND the remove above fail, and
+    // the file still holds everything written so far. It goes on in place, and the next time at the limit tries again.
+    std::error_code ec;
+    const bool stillThere = fs::exists(fs_state.currentPath, ec);
+    fs_state.file = _wfsopen(fs_state.currentPath.c_str(), L"a", _SH_DENYWR);
     const errno_t reopenErr = fs_state.file ? 0 : errno;
     fs_state.written = 0;
 
     if (fs_state.file) {
         auto ts = GetTimestamp();
-        int n = fprintf(fs_state.file, "[%s] [INFO] [INIT] Log rotated | build: %s\n",
+        int n = fprintf(fs_state.file, stillThere
+                            ? "[%s] [WARN] [INIT] Log could not be archived (another program may hold it): it goes on here | build: %s\n"
+                            : "[%s] [INFO] [INIT] Log rotated | build: %s\n",
                         ts.c_str(), BuildStamp::VersionString());
         if (n > 0) fs_state.written += static_cast<size_t>(n);
         fflush(fs_state.file);
     } else {
-        // The truncating reopen failed (disk full, a viewer holding the file). The
+        // The reopen failed (disk full, a viewer holding the file). The
         // category is dead for the rest of the process: WriteToFile's leading null
         // check means RotateIfNeeded is never reached again, so `written = 0` above
         // is not what strands it — the handle is. WriteLog reroutes this
@@ -418,8 +432,9 @@ static void RotateIfNeeded(LogFileState& fs_state) {
     // and makes the live log unreadable to every other process for the life of the game.
     // _SH_DENYWR keeps us the sole writer while leaving the file readable. errno is
     // captured on the spot: the failure notice is written only after the later open
-    // attempts, which would clobber it.
-    fs_state.file = _wfsopen(fs_state.currentPath.c_str(), L"w", _SH_DENYWR);
+    // attempts, which would clobber it. Appending: the last run's file is still there when a reader kept it from being
+    // archived, and its lines are worth keeping.
+    fs_state.file = _wfsopen(fs_state.currentPath.c_str(), L"a", _SH_DENYWR);
     const errno_t openErr = fs_state.file ? 0 : errno;
     if (!fs_state.file) {
         if (outErr) *outErr = (openErr != 0) ? openErr : EACCES;
@@ -464,7 +479,7 @@ static void WriteToFile(LogFileState& fs_state, const char* line) {
     if (!fs_state.file) return;
     RotateIfNeeded(fs_state);
     // RotateIfNeeded RETURNS VOID and can leave `file` null: it closes the old handle
-    // unconditionally, and the truncating reopen can fail (disk full — the 21-day
+    // unconditionally, and the reopen can fail (disk full — the 21-day
     // retention has no size cap — or a viewer holding the file open). fprintf on a NULL
     // FILE* hits the UCRT invalid-parameter handler, which terminates the INJECTED GAME
     // with no message. Logging is best-effort; the game is not.

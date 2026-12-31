@@ -2,7 +2,7 @@
 
 // ============================================================
 // Frieren — 芙莉蓮, 葬送のフリーレン (主角 — Protagonist) ◅(´⌯⩊⌯`)▻
-// ExportAPI: 65 C ABI exports for CE Lua bridge
+// ExportAPI: 66 C ABI exports for CE Lua bridge
 //
 // ⚠ That number is DERIVED, not maintained by hand: it is a count of this file's own
 // export declarations, asserted by `tools/check_derived_counts.py` (CI-gated). Add an
@@ -95,6 +95,11 @@ __declspec(dllexport) void      UE5_SetObjectDecryption(uintptr_t (*decryptFunc)
 // Returns the FieldMask byte for a BoolProperty field (0 if not a bool).
 // fieldAddr: FProperty* address from UE5_WalkClassGetField.
 __declspec(dllexport) int32_t   UE5_GetFieldBoolMask(uintptr_t fieldAddr);
+
+// How many values the field holds: 4 for `int32 Stats[4]`, whose values lie side by side from the field's offset, each of
+// the size UE5_WalkClassGetField gives; 1 for any other field, and where no count can be read.
+// fieldAddr: FProperty* address from UE5_WalkClassGetField.
+__declspec(dllexport) int32_t   UE5_GetFieldArrayDim(uintptr_t fieldAddr);
 
 // Returns the UScriptStruct* for a StructProperty (0 if not a struct).
 // fieldAddr: FProperty* address from UE5_WalkClassGetField.
@@ -211,8 +216,9 @@ __declspec(dllexport) int32_t   UE5_SetDebugCamera(int32_t enable);
 // All return Wirbel result codes (0 = OK, negatives per docs/teleport-spec.md
 // §8). Pose arrays are X,Y,Z,Pitch,Yaw,Roll as doubles regardless of the
 // engine's FVector width (UE4 floats are widened at the boundary).
-// NOTE for CE: executeCodeEx cannot retrieve these return values — CE Lua
-// integration goes through the Mimic mailbox (CMD_TELEPORT=8) instead.
+// NOTE for CE: executeCodeEx returns RAX, and an int32_t defines only its low 32 bits: take those and sign-extend
+// them (0xFFFFFFFA is -6). CE Lua uses the Mimic mailbox (CMD_TELEPORT=8), which also works where a game blocks
+// remote threads.
 __declspec(dllexport) int32_t   UE5_TeleportGetPose(double* outPose6,
                                     char* outMapName, int32_t mapNameCap);
 __declspec(dllexport) int32_t   UE5_TeleportSaveMarker(int32_t slot);
@@ -263,7 +269,7 @@ __declspec(dllexport) int32_t   UE5_GetMouseCursor(int32_t* outState);
 // and re-asserted on a timer (survives respawns). Pure memory write — no invoke.
 // Returns the OBSERVED live state (1 = immune, 0 = can be damaged) or a negative
 // Solitar::ProtectResult (docs/godmode-spec.md §6.3). CE Lua uses the Mimic
-// mailbox (CMD_PROTECT=9) — executeCodeEx cannot read these return values.
+// mailbox (CMD_PROTECT=9); through executeCodeEx, see the Teleport NOTE for CE.
 __declspec(dllexport) int32_t   UE5_SetGodMode(int32_t enable);
 __declspec(dllexport) int32_t   UE5_GetGodMode();
 // Combined state for the UI badge: *outWant = desired toggle (1/0, survives
@@ -283,7 +289,7 @@ __declspec(dllexport) int32_t   UE5_GetProtectState(int32_t* outWant,
 // user-facing slider value — 100 (±0.5) means OFF (restore base). For knobId 2
 // (jump) `percent` is jump HEIGHT % (applied JumpZVelocity multiplier = sqrt).
 // Returns 1 (active) / 0 (off) / negative Laufen::MoveResult. CE Lua uses the
-// Mimic mailbox (CMD_MOVEMENT=10) — executeCodeEx cannot read return values.
+// Mimic mailbox (CMD_MOVEMENT=10); through executeCodeEx, see the Teleport NOTE for CE.
 __declspec(dllexport) int32_t   UE5_SetMovementPercent(int32_t knobId, double percent);
 
 // Set the pawn's UCharacterMovementComponent::GravityDirection (UE5.3+) to the
@@ -299,8 +305,8 @@ __declspec(dllexport) int32_t   UE5_SetGravityDirection(double x, double y, doub
 // 1 (local pawn AActor::CustomTimeDilation, per-actor). `value` = dilation
 // (1.0 = normal, 0.5 = half, 0 = frozen, 2.0 = double), clamped DLL-side to
 // [TIME_DILATION_MIN, TIME_DILATION_MAX]. Returns 1 (active) or a negative
-// Hemmung::TimeResult. CE Lua uses the Mimic mailbox (CMD_TIME=15) — executeCodeEx
-// cannot read return values. Reset via UE5_ResetTimeDilation.
+// Hemmung::TimeResult. CE Lua uses the Mimic mailbox (CMD_TIME=15); through executeCodeEx,
+// see the Teleport NOTE for CE. Reset via UE5_ResetTimeDilation.
 __declspec(dllexport) int32_t   UE5_SetTimeDilation(int32_t target, double value);
 
 // Restore `target` to its captured natural value and stop holding it. Returns

@@ -67,6 +67,7 @@ constexpr unsigned long  PIPE_BUF_SIZE    = 65536;
 // cannot connect reads: the UI's Constants.cs and tools/verify/pipe_client.py match these words, and
 // PipePerProcessSourceTests pins the three copies equal. The line reads
 //   all <n> pipe instances in use, waiting for a free slot -- <pipe> holders=[...] more=<k>
+// (k: how many of the n are not in the list, and absent when none)
 // and the recovery line names the pipe after "slot freed".
 constexpr const char*    PIPE_AT_CAPACITY_TEXT   = "pipe instances in use";
 constexpr const char*    PIPE_HOLDERS_TOKEN      = " holders=";
@@ -811,7 +812,7 @@ inline std::atomic<int> UFUNCTION_TAIL_MEASURED{-1};
 // RepIndex at 0x40; 4.10 at 0x44). A case-preserving build has no such union (4), and 4.22+
 // dropped it (4). Below our 4.11 floor, or with an unknown version, the answer stays 4 -- the value
 // Scharf::RequiredAlignment gives. Ubel::ResolveElementAlignment applies this for
-// NameProperty -- AFTER a measurement (below), which wins when it exists; Scharf stays
+// NameProperty and for a delegate, which holds a name -- AFTER a measurement (below), which wins when it exists; Scharf stays
 // version-agnostic.
 constexpr int FNameAlignFor(unsigned ueVersion, bool casePreservingName) {
     return (!casePreservingName && ueVersion >= 411 && ueVersion < 422) ? 8 : 4;
@@ -1669,6 +1670,13 @@ inline int SizeofFName() {          // packed FName[] strides, stepping to an ad
     return bCasePreservingName      // FScriptDelegate, anything vs an engine ElementSize.
         ? 0x0C : 0x08;              // three int32, alignof 4, NO trailing pad.
 }
+// [VND583-07] Where an FName's DisplayIndex sits: the entry with the name's own capitals, which is what the engine's
+// ToString prints. -1 on a build without one. A 4-byte Number moved out of the FName leaves the two indices side by side.
+constexpr int FNameDisplayOffsetFor(bool casePreserving, int fnameSize, int numberOffset) {
+    if (!casePreserving) return -1;
+    return fnameSize == 8 || numberOffset == 8 ? 4 : 8;
+}
+inline int FNameDisplayOffset() { return FNameDisplayOffsetFor(bCasePreservingName, SizeofFName(), FNAME_NUMBER); }
 inline int FNameSlotIn8Aligned() {  // UOBJECT_OUTER, UFIELD_NEXT, a TPair<FName, 8-aligned-T>
     return bCasePreservingName      // value offset -- the FName is PADDED by what follows it.
         ? 0x10 : 0x08;
@@ -2074,6 +2082,8 @@ constexpr double  FLY_SPEED_MIN          = 50.0;     // uu/s — UI slider floor
 constexpr double  FLY_SPEED_MAX          = 20000.0;  // uu/s — UI slider ceiling
 constexpr double  FLY_SPEED_DEFAULT      = 1200.0;   // uu/s (~2× default walk speed)
 constexpr double  FLY_TURN_DEG_PER_S     = 120.0;    // yaw rate for the turn keys (deg/s)
+constexpr uint8_t MOVE_NONE              = 0;        // EMovementMode::MOVE_None: DisableMovement, no physics at all
+constexpr uint8_t MOVE_WALKING           = 1;        // EMovementMode::MOVE_Walking; the engine makes it Falling in the air
 constexpr uint8_t MOVE_FLYING            = 5;        // EMovementMode::MOVE_Flying (UE4/UE5 stable)
 
 // --- See-through occluders (Schlacht) ---

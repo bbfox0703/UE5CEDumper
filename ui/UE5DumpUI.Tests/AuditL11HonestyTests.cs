@@ -893,6 +893,27 @@ public class AuditL11HonestyTests
     }
 
     [Fact]
+    public void AColumnOfATableCutToItsFirstValues_IsSaidOnce()
+    {
+        DataTableRowInfo Entry(string name) => new()
+        {
+            RowName = name,
+            Fields = new()
+            {
+                new() { Name = "Costs[0]", TypeName = "IntProperty", Size = 4, IsFixedElement = true, FixedArrayCut = ("Costs", 64, 100) },
+                new() { Name = "Costs[1]", TypeName = "IntProperty", Offset = 4, Size = 4, IsFixedElement = true },
+            },
+        };
+        var rowMap = LiveWalkerViewModel.SyntheticRowMapField(
+            new DataTableWalkResult { RowStructName = "FRow", RowCount = 2, Rows = new() { Entry("A"), Entry("B") } }, "0x1000");
+
+        var warn = LiveWalkerViewModel.BuildContainerLimitWarning(new[] { rowMap }, arrayLimit: 128);
+
+        Assert.NotNull(warn);
+        Assert.Equal(2, warn!.Split("RowMap.Costs (Fixed array: 100 total, 64 loaded)").Length);
+    }
+
+    [Fact]
     public void LeadDtExport64_TheAobFallbackNote_DoesNotReplaceTheLimitWarning()
     {
         // With Use AOB Symbol on and the export re-anchored below GWorld, Copy CE XML and Copy CE Field say "AOB skipped

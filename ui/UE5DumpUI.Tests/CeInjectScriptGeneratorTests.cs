@@ -397,7 +397,8 @@ public class CeInjectScriptGeneratorTests
     /// <summary>Ticks and unticks the generated record on CE's VM. <paramref name="loaded"/> and
     /// <paramref name="initState"/> are what the game holds at the tick; <paramref name="pidAtUntick"/> is the process CE
     /// has open at the untick (it is 100 at the tick).</summary>
-    private static string TickThenUntick(bool loaded, int initState, int pidAtUntick)
+    /// <param name="sleep">What each wait of the script does to the game: by default a scan in flight finishes.</param>
+    private static string TickThenUntick(bool loaded, int initState, int pidAtUntick, string? sleep = null)
     {
         string script = CeInjectScriptGenerator.Generate(Dll);
         string Block(string part) => System.Text.RegularExpressions.Regex.Match(part, @"\{\$lua\}\r?\n(.*?)\r?\n\{\$asm\}",
@@ -410,7 +411,7 @@ public class CeInjectScriptGeneratorTests
             function readInteger(a) return a == 0x1000 + {{CeMailboxLayout.OffInitState}} and STATE or 0 end
             function getOpenedProcessID() return PID end
             function getTickCount() TICK = TICK + 100 return TICK end
-            function sleep() if STATE == {{CeMailboxLayout.InitRunning}} then STATE = {{CeMailboxLayout.InitReady}} end end
+            function sleep() {{sleep ?? $"if STATE == {CeMailboxLayout.InitRunning} then STATE = {CeMailboxLayout.InitReady} end"}} end
             function processMessages() end
             function processMessagesPaintOnly() end
             function reinitializeSymbolhandler() end
@@ -453,6 +454,56 @@ public class CeInjectScriptGeneratorTests
         // Controls: in the same process the record shuts down what it injected, and what it revived.
         Assert.Contains("ticked=true dialogs=0\ncalls=UE5_Shutdown\n", TickThenUntick(loaded: false, 0, pidAtUntick: 100));
         Assert.Contains("calls=UE5_AutoStart,UE5_Shutdown\n", TickThenUntick(loaded: true, 0, pidAtUntick: 100));
+    }
+
+    // [INJECT-ROW-OWNS-NOTHING-2026-12-29] The DLL is in the game, and a scan slower than the wait still ends in a pipe server.
+    [Theory]
+    [InlineData("")]                                                 // the wait runs out
+    [InlineData("STATE = 3")]                                        // start-up failed; the server may be up all the same
+    public void A_start_that_did_not_finish_in_time_is_still_this_records_to_shut_down(string sleep)
+    {
+        Assert.Equal(3, CeMailboxLayout.InitFailed);
+        Assert.Contains("ticked=true dialogs=1\ncalls=UE5_Shutdown\n", TickThenUntick(loaded: false, 0, pidAtUntick: 100, sleep));
+        Assert.Contains("calls=\n", TickThenUntick(loaded: false, 0, pidAtUntick: 200, sleep));   // never in another game
+    }
+
+    /// <summary>On a Cheat Engine without processMessagesPaintOnly the wait pumps every message, so a second click on the
+    /// record runs its [ENABLE] inside the first one's wait.</summary>
+    [Fact]
+    public void A_click_during_the_wait_does_not_untick_the_record_that_is_starting()
+    {
+        string enable = System.Text.RegularExpressions.Regex.Match(Enable(CeInjectScriptGenerator.Generate(Dll)),
+            @"\{\$lua\}\r?\n(.*?)\r?\n\{\$asm\}", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        var (exit, o) = CeLua53Host.Run($$"""
+            local LOADED, STATE, TICK, MSG, TIMERS, CLICKED = false, 0, 0, 0, {}, false
+            function getAddress(n) if not LOADED then return 0 end return 0x1000 end
+            function getAddressSafe(n) return LOADED and 0x1000 or nil end
+            function readInteger(a) return a == 0x1000 + {{CeMailboxLayout.OffInitState}} and STATE or 0 end
+            function getOpenedProcessID() return 100 end
+            function getTickCount() TICK = TICK + 100 return TICK end
+            function sleep() end
+            function reinitializeSymbolhandler() end
+            function showMessage() MSG = MSG + 1 end
+            function injectDLL() LOADED, STATE = true, {{CeMailboxLayout.InitRunning}} return true end
+            function executeCodeEx() return 1 end
+            function createTimer() local t = { destroy = function() end } TIMERS[#TIMERS + 1] = t return t end
+            function synchronize(f) f() end
+            function getLuaEngine() return { Close = function() end } end
+            local memrec = { Active = false, ID = 1 }
+            local function run() assert(load('local syntaxcheck,memrec=...\n' .. [==[{{enable}}]==]))(false, memrec) memrec.Active = true end
+            function processMessages()
+              if not CLICKED then CLICKED = true run() STATE = {{CeMailboxLayout.InitReady}} end
+            end
+            run()
+            for _, t in ipairs(TIMERS) do if t.OnTimer then t.OnTimer(t) end end
+            io.write('ticked=', tostring(memrec.Active), ' owns=', tostring(UE5_StartedByThisRecord), ' dialogs=', MSG, '\n')
+            memrec.Active = false
+            UE5_StartedByThisRecord, CLICKED, LOADED, STATE, TIMERS = nil, true, false, 0, {}
+            run()   -- the next tick is not taken for a click during a wait
+            io.write('again: owns=', tostring(UE5_StartedByThisRecord), '\n')
+            """.Replace("run()   -- the next", "function processMessages() STATE = " + CeMailboxLayout.InitReady + " end\n            run()   -- the next"));
+        Assert.True(exit == 0, o);
+        Assert.Equal("ticked=true owns=true dialogs=0\nagain: owns=true\n", o.Replace("\r\n", "\n"));
     }
 
     [Fact]

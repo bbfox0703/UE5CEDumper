@@ -1018,6 +1018,19 @@ public sealed class WindowsPlatformService : IPlatformService, IDisposable
         }
     }
 
+    /// <summary>Whether the file is larger than the Recycle Bin of its volume: see <see cref="RecycleBinPolicy.IsTooBig"/>.
+    /// Asked after <see cref="VolumeHasRecycleBin"/>, which refuses a volume whose settings cannot be read.</summary>
+    private static bool IsTooBigForItsBin(string path)
+    {
+        string? root = VolumeRoot.Resolve(Path.GetFullPath(path));
+        var guid = root is null ? "" : RecycleBinPolicy.VolumeGuidFromVolumeName(VolumeNameFor(root));
+        return RecycleBinPolicy.IsTooBig(new FileInfo(path).Length,
+            ReadDword(Registry.CurrentUser, RecycleBinPolicy.BitBucketKey, "UseGlobalSettings"),
+            ReadDword(Registry.CurrentUser, RecycleBinPolicy.BitBucketKey, "MaxCapacity"),
+            guid.Length == 0 ? null
+                : ReadDword(Registry.CurrentUser, RecycleBinPolicy.BitBucketKey + @"\Volume\" + guid, "MaxCapacity"));
+    }
+
     /// <summary>
     /// <c>\\?\Volume{guid}\</c> for a volume ROOT path ("D:\"), or "" on failure.
     /// Distinct from <c>GetVolumePathNameW</c>, which maps a file to its mount point;
@@ -1099,6 +1112,7 @@ public sealed class WindowsPlatformService : IPlatformService, IDisposable
             // Policy), and then FOF_ALLOWUNDO is best-effort with no way to tell after the fact.
             // Ask the shell directly instead, via the volume the path actually lives on.
             if (!VolumeHasRecycleBin(Path.GetFullPath(path))) return false;
+            if (IsTooBigForItsBin(path)) return false;
 
             var op = new SHFILEOPSTRUCTW
             {

@@ -23,6 +23,7 @@
 #include "Ubel.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -54,7 +55,8 @@ struct KnobState {
     bool      active       = false;  // override engaged (worker holding it)
     double    multiplier   = 1.0;    // desired multiplier of base
     double    base         = 0.0;    // captured untouched base value
-    uintptr_t capturedPawn = 0;      // pawn the base was captured from (respawn re-capture)
+    Routine::OwnerId capturedPawn;   // pawn the base was captured from (respawn re-capture)
+    Routine::OwnerBases<double> bases;   // every pawn this hold has written [HOLD-RETURNING-PAWN-2026-12-30]
 };
 KnobState s_knobs[KNOB_COUNT];
 
@@ -64,7 +66,8 @@ struct GravDirState {
     bool      active       = false;
     double    x = 0, y = 0, z = -1;   // desired (normalized) unit vector
     double    baseX = 0, baseY = 0, baseZ = -1;   // captured default
-    uintptr_t capturedPawn = 0;
+    Routine::OwnerId capturedPawn;
+    Routine::OwnerBases<std::array<double, 3>> bases;   // as KnobState's
 };
 GravDirState s_gravDir;
 
@@ -282,6 +285,20 @@ bool AnyActiveLocked() {
     return s_gravDir.active;
 }
 
+// Is the field at `value`, as near as a float keeps it?
+bool AtKnobValue(double live, double value) {
+    return std::fabs(live - value) <= (std::max)(1e-3, std::fabs(value) * 1e-5);
+}
+
+bool UsableKnobBase(double v) { return v > 0.0 && std::isfinite(v); }
+
+// The base of a pawn this hold wrote before and that still holds the write; null when the live value is the game's own.
+// A value no base can be taken from does not outweigh the one already known.
+const double* KnownKnobBase(const KnobState& k, uintptr_t pawn, double live) {
+    const auto* met = k.bases.Find(pawn);
+    return met && (AtKnobValue(live, met->held) || !UsableKnobBase(live)) ? &met->base : nullptr;
+}
+
 // Apply one knob's desired value to the live CMC (caller holds s_mutex).
 // Write-on-drift: only writes when the live value differs from base*multiplier.
 void ApplyKnobLocked(const Ctx& c, int knobId, bool* drifted) {
@@ -291,20 +308,45 @@ void ApplyKnobLocked(const Ctx& c, int knobId, bool* drifted) {
     if (!ResolveField(c, knobId, f)) return;   // field gone this tick
     double current = 0;
     if (!ReadFloatAt(f.addr, f.size, current)) return;
-    // Re-capture base on pawn change (respawn): the new CMC's value is untouched
-    // by us, so it is the genuine base to scale. But KEEP the previous base if the
+    // Re-capture base on pawn change (respawn): a value we did not write is the genuine base to
+    // scale; a pawn the player came back to may still hold our write, and then its base is the
+    // one known from before. KEEP the previous base if a
     // fresh pawn reads 0 / non-finite — otherwise a respawn that lands mid-cutscene
     // silently converts the hold into "pin at zero". The pawn is still adopted,
     // so a later tick with a sane value is not re-captured over our own write.
-    if (c.pawn != k.capturedPawn) {
-        if (current > 0.0 && std::isfinite(current)) k.base = current;
-        k.capturedPawn = c.pawn;
+    if (!Routine::IsOwner(k.capturedPawn, c.pawn)) {
+        if (const double* known = KnownKnobBase(k, c.pawn, current)) k.base = *known;
+        else if (UsableKnobBase(current)) k.base = current;
+        k.capturedPawn = Routine::IdentifyOwner(c.pawn);
     }
     double target = k.base * k.multiplier;
-    double eps = (std::max)(1e-3, std::fabs(target) * 1e-5);
-    if (std::fabs(current - target) > eps) {
-        if (WriteFloatAt(f.addr, f.size, target) && drifted) *drifted = true;
+    if (!AtKnobValue(current, target)) {
+        if (!WriteFloatAt(f.addr, f.size, target)) return;
+        if (drifted) *drifted = true;
     }
+    k.bases.Remember(c.pawn, k.base, target);
+}
+
+void SetGravBaseLocked(double x, double y, double z) {
+    s_gravDir.baseX = x; s_gravDir.baseY = y; s_gravDir.baseZ = z;
+}
+
+using Dir3 = std::array<double, 3>;
+
+bool AtDir(const double live[3], const Dir3& dir) {
+    const double dx = live[0] - dir[0], dy = live[1] - dir[1], dz = live[2] - dir[2];
+    return dx * dx + dy * dy + dz * dz <= 1e-6;
+}
+
+// As KnownKnobBase.
+const Dir3* KnownDirBase(uintptr_t pawn, const double live[3]) {
+    const auto* met = s_gravDir.bases.Find(pawn);
+    return met && (AtDir(live, met->held) || !UsableDir(live)) ? &met->base : nullptr;
+}
+
+void RememberDirLocked(uintptr_t pawn) {
+    s_gravDir.bases.Remember(pawn, { s_gravDir.baseX, s_gravDir.baseY, s_gravDir.baseZ },
+                             { s_gravDir.x, s_gravDir.y, s_gravDir.z });
 }
 
 // Apply the gravity-direction override to the live CMC (caller holds s_mutex).
@@ -315,15 +357,17 @@ void ApplyGravDirLocked(const Ctx& c, bool* drifted) {
     if (!ResolveGravDirField(c, addr, size)) return;
     double cur[3] = {};
     if (!ReadVec3At(addr, size, cur)) return;
-    if (c.pawn != s_gravDir.capturedPawn) {
-        if (UsableDir(cur)) { s_gravDir.baseX = cur[0]; s_gravDir.baseY = cur[1]; s_gravDir.baseZ = cur[2]; }
-        s_gravDir.capturedPawn = c.pawn;
+    if (!Routine::IsOwner(s_gravDir.capturedPawn, c.pawn)) {
+        if (const Dir3* known = KnownDirBase(c.pawn, cur)) SetGravBaseLocked((*known)[0], (*known)[1], (*known)[2]);
+        else if (UsableDir(cur)) SetGravBaseLocked(cur[0], cur[1], cur[2]);
+        s_gravDir.capturedPawn = Routine::IdentifyOwner(c.pawn);
     }
-    double target[3] = { s_gravDir.x, s_gravDir.y, s_gravDir.z };
-    double dx = cur[0] - target[0], dy = cur[1] - target[1], dz = cur[2] - target[2];
-    if (dx * dx + dy * dy + dz * dz > 1e-6) {
-        if (WriteVec3At(addr, size, target) && drifted) *drifted = true;
+    const Dir3 target{ s_gravDir.x, s_gravDir.y, s_gravDir.z };
+    if (!AtDir(cur, target)) {
+        if (!WriteVec3At(addr, size, target.data())) return;
+        if (drifted) *drifted = true;
     }
+    RememberDirLocked(c.pawn);
 }
 
 // Ends one knob's hold, whether or not it could be put back; `restore` false writes nothing (caller holds s_mutex).
@@ -336,20 +380,25 @@ void ReleaseKnobLocked(int knobId, bool restore) {
         // Best-effort restore. A failed write still ends the hold, and the reset still answers MR_OK: MR_ERR_WRITE (-10)
         // means "the override is held" to every caller, and after a reset it is not. The reply's
         // current-against-base shows what the field holds; the log says the restore did not land.
-        // The base belongs to the pawn it was read from. A pawn the worker has not met yet (a respawn inside
-        // one tick) was never written; the old pawn is not written either, since it may already be freed.
-        // [LAUFEN-VALUE-FIELD-OWNERGAP]
-        if (c.pawn != k.capturedPawn)
+        // The base belongs to the pawn it was read from. A pawn this hold has not written (a respawn inside
+        // one tick), or one the game wrote since, holds the game's own value; a pawn left behind is not written
+        // either, since it may already be freed. [LAUFEN-VALUE-FIELD-OWNERGAP]
+        double live = 0;
+        const bool found = ResolveField(c, knobId, f);
+        const double* met = Routine::IsOwner(k.capturedPawn, c.pawn) ? &k.base
+                          : found && ReadFloatAt(f.addr, f.size, live) ? KnownKnobBase(k, c.pawn, live) : nullptr;
+        if (!met)
             LOG_INFO("Movement: reset knob %d -- the pawn changed before the worker reached it; the new "
-                     "one was never written, so nothing is restored", knobId);
-        else if (ResolveField(c, knobId, f) && !WriteFloatAt(f.addr, f.size, k.base))
+                     "one does not hold our value, so nothing is restored", knobId);
+        else if (found && !WriteFloatAt(f.addr, f.size, *met))
             LOG_WARN("Movement: reset knob %d -- the restore write of base %.3f FAILED at 0x%llX; the "
                      "field may still hold the multiplied value, and nothing re-asserts it now",
-                     knobId, k.base, (unsigned long long)f.addr);
+                     knobId, *met, (unsigned long long)f.addr);
     }
     k.active = false;
     k.multiplier = 1.0;
-    k.capturedPawn = 0;
+    k.capturedPawn = {};
+    k.bases.Clear();
 }
 
 // The same for the gravity direction.
@@ -358,19 +407,24 @@ void ReleaseGravDirLocked(bool restore) {
     Ctx c;
     if (s_gravDir.active && restore && ResolveCtx(c) == MR_OK) {
         uintptr_t addr = 0; int32_t size = 0;
-        if (c.pawn != s_gravDir.capturedPawn) {
+        const Dir3 own{ s_gravDir.baseX, s_gravDir.baseY, s_gravDir.baseZ };
+        double live[3] = {};
+        const bool found = ResolveGravDirField(c, addr, size);
+        const Dir3* met = Routine::IsOwner(s_gravDir.capturedPawn, c.pawn) ? &own
+                        : found && ReadVec3At(addr, size, live) ? KnownDirBase(c.pawn, live) : nullptr;
+        if (!met) {
             LOG_INFO("Movement: gravity dir reset -- the pawn changed before the worker reached it; "
                      "nothing is restored");
-        } else if (ResolveGravDirField(c, addr, size)) {
-            double base[3] = { s_gravDir.baseX, s_gravDir.baseY, s_gravDir.baseZ };
-            if (!WriteVec3At(addr, size, base))
+        } else if (found) {
+            if (!WriteVec3At(addr, size, met->data()))
                 LOG_WARN("Movement: gravity dir reset -- the restore write FAILED at 0x%llX; the vector "
                          "may still be the modified one, and nothing re-asserts it now",
                          (unsigned long long)addr);
         }
     }
     s_gravDir.active = false;
-    s_gravDir.capturedPawn = 0;
+    s_gravDir.capturedPawn = {};
+    s_gravDir.bases.Clear();
 }
 
 // Fill a GravDirInfo for the UI from the live CMC + stored desired state.
@@ -521,7 +575,7 @@ int32_t SetMultiplier(int32_t knobId, double multiplier) {
         // active" — the knob is pinning the value AT ZERO. Games really do park these
         // at 0 (cutscene, swim, mount, ragdoll), so refuse the capture rather than the
         // command: the pawn/field are fine, just not sampleable right now.
-        if (!(current > 0.0) || !std::isfinite(current)) {
+        if (!UsableKnobBase(current)) {
             LOG_WARN("Movement: knob %d ('%s') base reads %.3f — not a usable base "
                      "(cutscene / swim / mount?). Not engaging; try again in normal play.",
                      knobId, f.name.c_str(), current);
@@ -530,15 +584,16 @@ int32_t SetMultiplier(int32_t knobId, double multiplier) {
         // Capture an untouched base only when (re)activating or the pawn changed —
         // NOT when merely changing the multiplier on the same active pawn, or we
         // would fold our own write into the base and compound.
-        if (!k.active || c.pawn != k.capturedPawn) {
-            k.base = current;
-            k.capturedPawn = c.pawn;
+        if (!k.active || !Routine::IsOwner(k.capturedPawn, c.pawn)) {
+            const double* known = k.active ? KnownKnobBase(k, c.pawn, current) : nullptr;
+            k.base = known ? *known : current;
+            k.capturedPawn = Routine::IdentifyOwner(c.pawn);
         }
         k.multiplier = multiplier;
         k.active = true;
         double target = k.base * multiplier;
-        if (!WriteFloatAt(f.addr, f.size, target))
-            rc = MR_ERR_WRITE;   // leave active; the worker will retry next tick
+        if (WriteFloatAt(f.addr, f.size, target)) k.bases.Remember(c.pawn, k.base, target);
+        else rc = MR_ERR_WRITE;   // leave active; the worker will retry next tick
         LOG_INFO("Movement: knob %d ('%s') base=%.3f x%.3f -> %.3f (rc=%d)",
                  knobId, f.name.c_str(), k.base, multiplier, target, rc);
     }
@@ -605,21 +660,24 @@ int32_t SetGravityDirection(double x, double y, double z) {
         double cur[3] = {};
         if (!ReadVec3At(addr, size, cur)) return MR_ERR_REFLECT;
         // Capture the untouched default only on (re)activation or pawn change.
-        if (!s_gravDir.active || c.pawn != s_gravDir.capturedPawn) {
-            if (UsableDir(cur)) {
-                s_gravDir.baseX = cur[0]; s_gravDir.baseY = cur[1]; s_gravDir.baseZ = cur[2];
+        if (!s_gravDir.active || !Routine::IsOwner(s_gravDir.capturedPawn, c.pawn)) {
+            if (const Dir3* known = s_gravDir.active ? KnownDirBase(c.pawn, cur) : nullptr) {
+                SetGravBaseLocked((*known)[0], (*known)[1], (*known)[2]);
+            } else if (UsableDir(cur)) {
+                SetGravBaseLocked(cur[0], cur[1], cur[2]);
             } else {
                 LOG_WARN("Movement: gravity dir reads (%.3f, %.3f, %.3f) -- not a usable default; the reset "
                          "will restore straight down (0,0,-1) instead", cur[0], cur[1], cur[2]);
-                s_gravDir.baseX = 0; s_gravDir.baseY = 0; s_gravDir.baseZ = -1;
+                SetGravBaseLocked(0, 0, -1);
             }
-            s_gravDir.capturedPawn = c.pawn;
+            s_gravDir.capturedPawn = Routine::IdentifyOwner(c.pawn);
         }
         double v[3] = { x, y, z };
         Normalize3(v);
         s_gravDir.x = v[0]; s_gravDir.y = v[1]; s_gravDir.z = v[2];
         s_gravDir.active = true;
-        if (!WriteVec3At(addr, size, v)) rc = MR_ERR_WRITE;
+        if (WriteVec3At(addr, size, v)) RememberDirLocked(c.pawn);
+        else rc = MR_ERR_WRITE;
         LOG_INFO("Movement: gravity dir -> (%.3f, %.3f, %.3f) (rc=%d)", v[0], v[1], v[2], rc);
     }
     StartWorkerLocked();   // s_workerMutex held, s_mutex released

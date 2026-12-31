@@ -325,6 +325,10 @@ public static class Constants
     // [DBGCAM-ENABLE-BLOCKED-UNTICK-REENTERS-DISABLE]
     public const int OverrideHeldWriteFailedResult = -10;
 
+    // A `state` of -1 from a movement knob or a time lever (MR_ / TR_ERR_NOT_INIT): the DLL has no world yet, or it is
+    // shutting down and starts nothing new.
+    public const int OverrideNotReadyResult = -1;
+
     public const int LogCompressMaxArgChars = 24000;
 
     // Leftover-proxy cleanup reports (Reports/leftover-proxies-<stamp>.txt).
@@ -463,7 +467,7 @@ public static class Constants
     // constant on purpose: this is user data, not logs, so the two windows must be free
     // to diverge without one silently dragging the other along.
     //
-    // BOOKMARKS ARE DEDUCTIBLY EXEMPT — BookmarkStore passes maxAgeDays: 0. A snapshot DB
+    // BOOKMARKS ARE DELIBERATELY EXEMPT — BookmarkStore passes maxAgeDays: 0. A snapshot DB
     // is a regenerable multi-GB capture, which is what makes a disk-reclaiming sweep worth
     // its risk; a bookmark file is a few KB of hand-placed navigation nobody can replay
     // their way back to. Same folder scheme, deliberately different retention.
@@ -598,6 +602,10 @@ public static class Constants
     // walked property/function summary, so a big pool is not free. Avowed has 7,409 game classes
     // (and 5,102 game-only), so a real title genuinely lands past it.
     public const int DefaultClassListCap = 5000;
+
+    // [FIXED-ARRAY-REST-2026-12-23] Values of one fixed array (`int Stats[4]`) that a property search lists, and that a
+    // cheat table gets a record for. The DLL's search has the same number: Aura::kMaxValueRows.
+    public const int MaxArrayValueRows = 32;
 
     // Shared floor/ceiling for EVERY row cap the user can set — Instance Finder, Property
     // Search, Classes. The ceiling is also enforced DLL-side in Fern.cpp per command; the UI

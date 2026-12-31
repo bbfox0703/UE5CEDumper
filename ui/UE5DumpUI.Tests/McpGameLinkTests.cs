@@ -19,7 +19,7 @@ public sealed class McpGameLinkTests
     {
         public IReadOnlyList<string>? Pipes { get; set; } = Array.Empty<string>();
         public Dictionary<int, (string, string?)> Processes { get; } = new();
-        public string LogRoot { get; } = Path.Combine(Path.GetTempPath(), "McpLinkNoLogs");
+        public string LogRoot { get; set; } = Path.Combine(Path.GetTempPath(), "McpLinkNoLogs");
         public IReadOnlyList<string>? ListNamedPipes() => Pipes;
         public (string ImageName, string? WindowTitle) DescribeProcess(int pid)
             => Processes.TryGetValue(pid, out var p) ? p : ("", null);
@@ -241,6 +241,66 @@ public sealed class McpGameLinkTests
             Assert.DoesNotContain("seethrough_set", rig.Pipe.Sent);
         }
     }
+
+    /// <summary>[LAND-MCP-FLOOR-AT-SEND] A tool reads the DLL's build with its own get_pointers. A copy of another build
+    /// can take the game over before the write is sent, so the build of the connection that carries it decides.</summary>
+    [Theory]
+    [InlineData("set_god_mode", 3704, 3705)]
+    [InlineData("write_mem", 3705, 3706)]
+    [InlineData("invoke_function", 3705, 3706)]
+    [InlineData("set_debug_camera", 3705, 3706)]   // 3706 records who turned the camera on
+    public async Task AWriteTheConnectedDllIsTooOldFor_IsRefusedAtTheSend(string cmd, int build, int needs)
+    {
+        var rig = new Rig(4242);
+        rig.Pipe.BuildNumber = needs;
+        await rig.Send(cmd: "get_object");       // what the tool's own check saw
+        rig.Pipe.Die();
+        rig.Pipe.BuildNumber = build;            // an older copy took the game over
+        var (request, cap) = WriteOf(rig, cmd);
+        var e = await Assert.ThrowsAsync<McpToolError>(() => Write(rig, request, cap));
+        Assert.Contains(needs.ToString(), e.Message);
+        Assert.Contains(build.ToString(), e.Message);
+        Assert.DoesNotContain(cmd, rig.Pipe.Sent);
+    }
+
+    [Theory]
+    [InlineData("set_god_mode", 3705)]
+    [InlineData("write_mem", 3706)]
+    [InlineData("invoke_function", 3706)]
+    [InlineData("set_debug_camera", 3706)]
+    public async Task AWriteAtItsFloor_IsNotRefusedForTheBuild(string cmd, int build)
+    {
+        var rig = new Rig(4242);
+        rig.Pipe.BuildNumber = build;
+        var (request, cap) = WriteOf(rig, cmd);
+        await Write(rig, request, cap);
+        Assert.Contains(cmd, rig.Pipe.Sent);
+    }
+
+    [Fact]
+    public async Task AnOldDllStillAnswersReadsAndTheScan()
+    {
+        var rig = new Rig(4242);
+        rig.Pipe.BuildNumber = 3000;
+        await rig.Send(cmd: "get_object");
+        rig.Pipe.ScanStatus = new JsonObject { ["running"] = false, ["phase"] = 0 };
+        var (_, started) = await rig.Link.StartScanAsync(null, Ct);
+        Assert.NotNull(started);
+    }
+
+    /// <summary>A command's request and what admits it: a toggle by its grant, anything else by the call.</summary>
+    private static (JsonObject Request, McpGrantCapability Cap) WriteOf(Rig rig, string cmd) => cmd switch
+    {
+        "set_god_mode" => (GodOn(), Admitted(rig.Grants, 4242, RunA)),
+        "set_debug_camera" => (new JsonObject { ["cmd"] = cmd, ["enable"] = true, ["if_free"] = true },
+                               Admitted(rig.Grants, 4242, RunA)),
+        _ => (new JsonObject { ["cmd"] = cmd }, PerCall(rig)),
+    };
+
+    /// <summary>An admission for one call, which a raw write and an invoke take.</summary>
+    private static McpGrantCapability PerCall(Rig rig)
+        => rig.Grants.Admit(McpToolRole.PerCallWrite, McpGrantKind.None,
+            new JsonObject { ["ok"] = true, ["pid"] = 4242, ["process_creation_time"] = RunA }, out _)!;
 
     /// <summary>get_holds naming god mode as held by this client or by Cheat Engine; any other command echoed.</summary>
     private static JsonObject HoldsReply(JsonObject request, bool you)
@@ -558,6 +618,28 @@ public sealed class McpGameLinkTests
         rig.Pipe.Busy.Add("UE5DumpBfx_100");
         var e = await Assert.ThrowsAsync<McpToolError>(() => rig.Send());
         Assert.Contains("Every connection", e.Message);
+    }
+
+    [Fact]
+    public async Task AFullPipe_ThatAnotherCopyFills_SaysSo()
+    {
+        var rig = new Rig(100);
+        rig.Pipe.Busy.Add("UE5DumpBfx_100");
+        rig.Platform.LogRoot = Path.Combine(Path.GetTempPath(), "McpLinkHolders_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(rig.Platform.LogRoot, "Game100"));
+        try
+        {
+            File.WriteAllText(Path.Combine(rig.Platform.LogRoot, "Game100", "pipe-0.log"),
+                "[2026-11-10 20:47:40.123] [INFO] [PIPE:svr] PipeServer: all 6 pipe instances in use, waiting for a free slot"
+                + " -- \\\\.\\pipe\\UE5DumpBfx_100 holders=[] more=6\n");
+            var e = await Assert.ThrowsAsync<McpToolError>(() => rig.Send());
+            Assert.Contains("20:47:40", e.Message);
+            Assert.Contains("another copy", e.Message);
+        }
+        finally
+        {
+            Directory.Delete(rig.Platform.LogRoot, recursive: true);
+        }
     }
 
     [Fact]

@@ -99,6 +99,19 @@ static void Blocks_Dispatch() {
           TopCommands(0).empty() && TotalDispatches() == 0 && TotalBusyUs() == 0 && UptimeMs() == 0 && g_resetLines == 1);
     RecordDispatch("walk", 3);
     check("DISP.10 and counting starts over", TopCommands(0)[0].maxUs == 3 && TopCommands(0)[0].count == 1);
+    RecordDispatch("walk", 10, 71);
+    RecordDispatch("scan", 20, 71);
+    RecordDispatch("walk", 500, 72);
+    auto of = [](uint32_t client) {
+        std::string s;
+        for (auto& c : TopCommands(0, client)) s += c.cmd + " " + std::to_string(c.count) + "x" + std::to_string(c.totalUs) + " ";
+        return s;
+    };
+    check("DISP.11 a client's own commands leave another's out", of(71) == "scan 1x20 walk 1x10 " && of(72) == "walk 1x500 ", of(71) + "| " + of(72));
+    check("DISP.12 without a client, every one's, those of a client not known included", of(0) == "walk 3x513 scan 1x20 ", of(0));
+    check("DISP.13 one that sent nothing has none, and the limit holds", of(73).empty() && TopCommands(1, 71).size() == 1);
+    Reset();
+    check("DISP.14 a reset drops them too", of(71).empty() && of(0).empty());
 }
 
 static void Blocks_Clock() {

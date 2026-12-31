@@ -68,7 +68,10 @@ public sealed class MockLoggingService : ILoggingService
     /// <summary>A point-in-time copy — safe to enumerate while the subject keeps logging.</summary>
     public List<string> Messages { get { lock (_gate) return new List<string>(_messages); } }
 
-    private void Add(string line) { lock (_gate) _messages.Add(line); }
+    /// <summary>Runs on the logging thread after each line: what else happens at that point of the subject's work.</summary>
+    public Action<string>? OnMessage { get; set; }
+
+    private void Add(string line) { lock (_gate) _messages.Add(line); OnMessage?.Invoke(line); }
 
     public void Info(string message) => Add($"[INFO] {message}");
     public void Warn(string message) => Add($"[WARN] {message}");
@@ -1143,6 +1146,20 @@ public class DumpServiceTests
         Assert.False(status.EngineState.VersionDetected);
     }
 
+    // [SCAN-OFFSETS-VERDICT-2026-12-29] scan_status does not say whether the offsets were measured, so it is asked for:
+    // without it the state reads "validated" and the warning never shows after a Start Scan.
+    [Fact]
+    public async Task GetScanStatusAsync_CompletionCarriesTheOffsetsVerdict()
+    {
+        _pipe.SetHandler(req => (string?)req["cmd"] == "get_offsets"
+            ? new JsonObject { ["ok"] = true, ["validated"] = false }
+            : new JsonObject { ["ok"] = true, ["running"] = false, ["phase"] = 7, ["scanned"] = true, ["ue_version"] = 504 });
+
+        var status = await CreateService().GetScanStatusAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(status.EngineState!.OffsetsValidated);
+    }
+
     [Fact]
     public async Task GetObjectCountAsync_ReturnsCount()
     {
@@ -1986,6 +2003,42 @@ public class DumpServiceTests
         Assert.Equal(0, result.Fields[0].DelegatePad);
     }
 
+    // [CEXML-DROPDOWN-SELF-LINK]
+    [Fact]
+    public async Task WalkInstanceAsync_GivesEachEnumMemberOfAStructItsNames()
+    {
+        static JsonObject Member(string name, string? addr) =>
+            new() { ["n"] = name, ["t"] = "ByteProperty", ["o"] = 4, ["s"] = 1, ["ea"] = addr };
+        _pipe.SetHandler(_ => new JsonObject
+        {
+            ["ok"] = true, ["addr"] = "0x100", ["name"] = "TestObj", ["class"] = "Actor", ["class_addr"] = "0x200",
+            ["outer"] = "0x0", ["outer_name"] = "", ["outer_class"] = "",
+            ["fields"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["name"] = "Items", ["type"] = "ArrayProperty", ["offset"] = 0xA0, ["size"] = 16,
+                    ["count"] = 2, ["array_inner_type"] = "StructProperty", ["array_elem_size"] = 8,
+                    ["member_enums"] = new JsonArray { new JsonObject { ["addr"] = "0xE000", ["entries"] = new JsonArray { new JsonObject { ["v"] = 1L, ["n"] = "Busy" } } } },
+                    ["elements"] = new JsonArray
+                    {
+                        new JsonObject { ["i"] = 0, ["sf"] = new JsonArray { Member("State", "0xE000"), Member("Kind", "0xE100"), Member("Plain", null) } },
+                        new JsonObject { ["i"] = 1, ["sf"] = new JsonArray { Member("State", "0xE000") } },
+                    },
+                },
+            },
+        });
+
+        var rows = (await CreateService().WalkInstanceAsync("0x100", ct: TestContext.Current.CancellationToken)).Fields[0].ArrayElements!;
+
+        var first = rows[0].StructFields!;
+        Assert.Equal(new[] { "0xE000", "0xE100", "" }, first.Select(f => f.EnumAddr));
+        Assert.Equal((1, "Busy"), (first[0].EnumEntries![0].Value, first[0].EnumEntries![0].Name));
+        Assert.Null(first[1].EnumEntries);
+        Assert.Null(first[2].EnumEntries);
+        Assert.Same(first[0].EnumEntries, rows[1].StructFields![0].EnumEntries);
+    }
+
     [Fact]
     public async Task FindReferencesToUObjectAsync_ParsesSparseUnlocated()
     {
@@ -2138,6 +2191,41 @@ public class DumpServiceTests
                          File.ReadAllText(file), @"\w+\[0\]\)?\s*(<|>=)\s*0x(20|7F)\b"))
                 left.Add($"{Path.GetFileName(file)}: {m.Value}");
         Assert.True(left.Count == 0, "raw first-byte name checks left: " + string.Join(" | ", left));
+    }
+
+    // [FIXED-ARRAY-REST-2026-12-23] A row is a list of columns wherever it is read, so a column of a fixed number of
+    // values is there as its values.
+    [Fact]
+    public async Task WalkDataTableRowsAsync_GivesEachValueOfAFixedColumnItsPlace()
+    {
+        static JsonObject Cost(string name, int offset, string value) => new()
+        {
+            ["name"] = name, ["type"] = "IntProperty", ["offset"] = offset, ["size"] = 4, ["value"] = value,
+        };
+        _pipe.SetHandler(_ =>
+        {
+            var costs = Cost("Costs", 0, "10");
+            costs["fixed_count"] = 2;
+            costs["fixed_elements"] = new JsonArray { Cost("Costs[0]", 0, "10"), Cost("Costs[1]", 4, "11") };
+            return new JsonObject
+            {
+                ["ok"] = true, ["row_count"] = 1,
+                ["rows"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["sparse_index"] = 0, ["row_name"] = "Sword", ["data_addr"] = "0x5000",
+                        ["fields"] = new JsonArray { costs, Cost("Tier", 8, "3") },
+                    },
+                },
+            };
+        });
+
+        var dt = await CreateService().WalkDataTableRowsAsync("0x1", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { ("Costs[0]", 0, "10"), ("Costs[1]", 4, "11"), ("Tier", 8, "3") },
+                     dt.Rows[0].Fields.Select(f => (f.Name, f.Offset, f.TypedValue)));
+        Assert.Equal("Costs[0]=10   ·   Costs[1]=11   ·   Tier=3", DataTablePivotEngine.Build(dt, []).Rows[0].ValuesDisplay);
     }
 
     [Fact]
@@ -4389,6 +4477,26 @@ public class DumpServiceTests
 
     // [BOOL-NATIVE-SEARCH] -- both search parsers must carry the DLL's bool_native. Without it a
     // mask-less bool is native OR unresolved, and every freeze path downstream read it as native.
+    [Fact]
+    public async Task BothPropertySearches_ParseHowManyValuesAFixedArrayHas()   // [FIXED-ARRAY-REST-2026-12-23]
+    {
+        _pipe.SetHandler(_ => JsonNode.Parse("""
+            {"ok":true,"total":2,"results":[
+              {"class_name":"Gun","prop_name":"Ammo[1]","prop_type":"IntProperty","prop_offset":52,"prop_size":4,"array_dim":3},
+              {"class_name":"Gun","prop_name":"Clip","prop_type":"IntProperty","prop_offset":64,"prop_size":4}]}
+            """)!.AsObject());
+        var res = await CreateService().SearchPropertiesAsync("m", ct: TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { 3, 1 }, res.Results.Select(m => m.ArrayDim));
+
+        var batch = DumpService.ParseSearchPropertiesBatchForTest("""
+            {"per_query":[{"query":"m","match_count":2,"results":[
+              {"class_name":"Gun","prop_name":"Ammo","prop_type":"IntProperty","prop_offset":48,"prop_size":4,"array_dim":3},
+              {"class_name":"Gun","prop_name":"Clip","prop_type":"IntProperty","prop_offset":64,"prop_size":4}]}],
+             "query_count":1,"total":2,"scanned_classes":1,"scanned_objects":1}
+            """);
+        Assert.Equal(new[] { 3, 1 }, batch.PerQuery[0].Results.Select(m => m.ArrayDim));
+    }
+
     [Fact]
     public async Task SearchPropertiesAsync_ParsesBoolNative()
     {

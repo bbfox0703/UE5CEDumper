@@ -111,6 +111,43 @@ public class SdkHeaderDeclaratorTests
     }
 
     // ------------------------------------------------------------------
+    // [FIXED-ARRAY-REST-2026-12-23] A C array property: one declaration of every value.
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void AnArrayProperty_IsDeclaredWithItsCount_OnBothPaths()
+    {
+        var schema = SdkExportService.GenerateClassHeaderFromSchema(new ClassInfoModel
+        {
+            Name = "AThing", SuperName = "", PropertiesSize = 0x68,
+            Fields =
+            {
+                new FieldInfoModel { Name = "Stats", TypeName = "FloatProperty", Offset = 0, Size = 4, ArrayDim = 5 },
+                new FieldInfoModel { Name = "Corners", TypeName = "StructProperty", StructType = "FVector", Offset = 0x18, Size = 0x18, ArrayDim = 2 },
+                new FieldInfoModel { Name = "Maybe", TypeName = "OptionalProperty", Offset = 0x48, Size = 8, ArrayDim = 3 },
+                new FieldInfoModel { Name = "One", TypeName = "FloatProperty", Offset = 0x60, Size = 4, ArrayDim = 1 },
+            },
+        });
+        var live = SdkExportService.GenerateClassHeader("AThing", "", 0x68, new List<LiveFieldValue>
+        {
+            new() { Name = "Stats", TypeName = "FloatProperty", Offset = 0, Size = 4, FixedCount = 5 },
+            new() { Name = "Corners", TypeName = "StructProperty", StructTypeName = "FVector", Offset = 0x18, Size = 0x18, FixedCount = 2 },
+            new() { Name = "Maybe", TypeName = "OptionalProperty", Offset = 0x48, Size = 8, FixedCount = 3 },
+            new() { Name = "One", TypeName = "FloatProperty", Offset = 0x60, Size = 4 },
+        });
+        foreach (var header in new[] { schema, live })
+        {
+            Assert.Contains("float Stats[0x5]; // 0x0000 (0x0014) FloatProperty", header);
+            Assert.Contains("struct FVector Corners[0x2]; // 0x0018 (0x0030) StructProperty", header);
+            Assert.Contains("uint8_t Maybe[0x3][0x8]; // 0x0048 (0x0018) OptionalProperty", header);
+            Assert.Contains("float One;", header);
+            Assert.Contains("uint8_t Pad_0014[0x0004]", header);   // the alignment gap, not values 1 to 4
+            Assert.Contains("uint8_t Pad_0064[0x0004]", header);
+            Assert.Equal(2, header.Split("PADDING").Length - 1);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Negative controls — the paths that resolve plainly must not move.
     // ------------------------------------------------------------------
 
@@ -176,7 +213,7 @@ public class SdkHeaderDeclaratorTests
     /// half is separately required to carry no '[' — that single rule is the whole defect.
     /// </summary>
     private static readonly Regex MemberRe = new(
-        @"^(?<type>.+?)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)(?<arr>\[0x[0-9A-Fa-f]+\])?$",
+        @"^(?<type>.+?)\s+(?<name>[A-Za-z_][A-Za-z0-9_]*)(?<arr>(\[0x[0-9A-Fa-f]+\])*)$",
         RegexOptions.CultureInvariant);
 
     private static List<string> BadDeclarators(string header)
@@ -292,6 +329,8 @@ public class SdkHeaderDeclaratorTests
                 new FieldInfoModel { Name = "bFlagA", TypeName = "BoolProperty", Offset = 0x109, Size = 1, BoolFieldMask = 0x01 },
                 new FieldInfoModel { Name = "bFlagB", TypeName = "BoolProperty", Offset = 0x109, Size = 1, BoolFieldMask = 0x04 },
                 new FieldInfoModel { Name = "bPlainBool", TypeName = "BoolProperty", Offset = 0x10A, Size = 1, BoolFieldMask = 0xFF },
+                new FieldInfoModel { Name = "Stats", TypeName = "FloatProperty", Offset = 0x10C, Size = 4, ArrayDim = 3 },
+                new FieldInfoModel { Name = "Raw", TypeName = "OptionalProperty", Offset = 0x118, Size = 8, ArrayDim = 2 },
                 // tail gap to 0x140 → tail padding
             },
         };
@@ -382,7 +421,128 @@ public class SdkHeaderDeclaratorTests
              + "\n"
              + SdkExportService.GenerateClassHeaderFromSchema(clash)
              + "\n"
-             + poolHeader;
+             + poolHeader
+             + string.Concat(BlueprintPair().Select(c => SdkExportService.GenerateClassHeaderFromSchema(c) + "\n"))
+             + SdkExportService.GenerateClassHeaderFromSchema(TwoFlagBytes())
+             + "\n"
+             + LayoutAsserts;
+    }
+
+    // [SDK-BP-UNALIGNED-TAIL-2026-12-30] A Blueprint class ends where its last variable does, and its child's first variable
+    // follows at once: the engine lays both out, not a compiler.
+    private static ClassInfoModel[] BlueprintPair() => new[]
+    {
+        new ClassInfoModel
+        {
+            Name = "BP_Base_C", FullPath = "//Game/BP/BP_Base.BP_Base_C", SuperName = "AActor",
+            SuperPropertiesSize = 0x28, OwnPropertiesStart = 0x28, PropertiesSize = 0x31,
+            Fields =
+            {
+                new FieldInfoModel { Name = "Target", TypeName = "ObjectProperty", ObjClassName = "AActor", Offset = 0x28, Size = 8 },
+                new FieldInfoModel { Name = "bOne", TypeName = "BoolProperty", Offset = 0x30, Size = 1, BoolFieldMask = 0xFF },
+            },
+        },
+        new ClassInfoModel
+        {
+            Name = "BP_Child_C", FullPath = "//Game/BP/BP_Child.BP_Child_C", SuperName = "BP_Base_C",
+            SuperPropertiesSize = 0x31, OwnPropertiesStart = 0x31, PropertiesSize = 0x38,
+            Fields =
+            {
+                new FieldInfoModel { Name = "Target", TypeName = "ObjectProperty", ObjClassName = "AActor", Offset = 0x28, Size = 8 },
+                new FieldInfoModel { Name = "bOne", TypeName = "BoolProperty", Offset = 0x30, Size = 1, BoolFieldMask = 0xFF },
+                new FieldInfoModel { Name = "bNew", TypeName = "BoolProperty", Offset = 0x31, Size = 1, BoolFieldMask = 0xFF },
+                new FieldInfoModel { Name = "Count", TypeName = "IntProperty", Offset = 0x34, Size = 4 },
+            },
+        },
+    };
+
+    // [SDK-FLAG-BYTES-RUN-TOGETHER-2026-12-30] Two bytes of flags side by side, the first with its top bit unreflected.
+    private static ClassInfoModel TwoFlagBytes()
+    {
+        var c = new ClassInfoModel { Name = "FSdkTwoFlagBytes", FullPath = "/Script/SdkSmoke.SdkTwoFlagBytes", PropertiesSize = 3 };
+        for (int bit = 0; bit < 7; bit++)
+            c.Fields.Add(new FieldInfoModel { Name = $"bA{bit}", TypeName = "BoolProperty", Offset = 0, Size = 1, BoolFieldMask = 1 << bit });
+        c.Fields.Add(new FieldInfoModel { Name = "bB0", TypeName = "BoolProperty", Offset = 1, Size = 1, BoolFieldMask = 1 });
+        c.Fields.Add(new FieldInfoModel { Name = "After", TypeName = "ByteProperty", Offset = 2, Size = 1 });
+        return c;
+    }
+
+    /// <summary>What a compiler makes of the layout, held to the reflected offsets.</summary>
+    private const string LayoutAsserts = """
+static_assert(sizeof(BP_Base_C) == 0x31, "a Blueprint class ends where its last variable does");
+static_assert(__builtin_offsetof(BP_Child_C, bNew) == 0x31, "the child's first variable follows at once");
+static_assert(__builtin_offsetof(BP_Child_C, Count) == 0x34, "and the ones after it stay put");
+static_assert(__builtin_offsetof(FSdkTwoFlagBytes, After) == 2, "each byte of flags is a byte of its own");
+static_assert(sizeof(FSdkTwoFlagBytes) == 3, "each byte of flags is a byte of its own");
+
+""";
+
+    [Fact]
+    public void ABlueprintClassWithAnUnalignedEnd_IsPacked_AndANativeOneNever()
+    {
+        var pair = BlueprintPair();
+        var baseHeader = SdkExportService.GenerateClassHeaderFromSchema(pair[0]);
+        int push = baseHeader.IndexOf("#pragma pack(push, 1)", StringComparison.Ordinal);
+        int open = baseHeader.IndexOf("struct BP_Base_C", StringComparison.Ordinal);
+        int pop = baseHeader.IndexOf("#pragma pack(pop)", StringComparison.Ordinal);
+        Assert.True(push >= 0 && push < open && open < pop, baseHeader);
+
+        // The child ends on an 8-byte boundary, so the compiler's own size is the engine's.
+        Assert.DoesNotContain("#pragma pack", SdkExportService.GenerateClassHeaderFromSchema(pair[1]));
+
+        // A native class's size is what a compiler gave it: 12 is right for three ints whatever its members look like here.
+        var native = new ClassInfoModel
+        {
+            Name = "FTwelve", FullPath = "//Script/Engine/FTwelve", PropertiesSize = 0xC,
+            Fields = { new FieldInfoModel { Name = "Ref", TypeName = "ObjectProperty", Offset = 0, Size = 8 } },
+        };
+        Assert.DoesNotContain("#pragma pack", SdkExportService.GenerateClassHeaderFromSchema(native));
+    }
+
+    [Fact]
+    public void ABlueprintClassOfSmallMembersAlone_NeedsNoPacking()
+    {
+        var c = new ClassInfoModel
+        {
+            Name = "BP_Flags_C", FullPath = "//Game/BP/BP_Flags.BP_Flags_C", PropertiesSize = 6,
+            Fields =
+            {
+                new FieldInfoModel { Name = "Short", TypeName = "Int16Property", Offset = 0, Size = 2 },
+                new FieldInfoModel { Name = "bOne", TypeName = "BoolProperty", Offset = 5, Size = 1, BoolFieldMask = 0xFF },
+            },
+        };
+        Assert.DoesNotContain("#pragma pack", SdkExportService.GenerateClassHeaderFromSchema(c));
+    }
+
+    [Fact]
+    public void AFlagByteWithUnusedTopBits_IsClosed()
+    {
+        var lines = SdkExportService.GenerateClassHeaderFromSchema(TwoFlagBytes()).Split('\n').Select(l => l.Trim()).ToList();
+        int last = lines.FindIndex(l => l.StartsWith("uint8_t bA6 : 1;", StringComparison.Ordinal));
+        Assert.StartsWith("uint8_t : 1;", lines[last + 1]);
+        Assert.StartsWith("uint8_t bB0 : 1;", lines[last + 2]);
+        Assert.StartsWith("uint8_t : 7;", lines[last + 3]);
+    }
+
+    /// <summary>[SDK-CONTAINER-ENUM-2026-12-30] An enum a container holds is declared as an enum member is: by name, else by an
+    /// integer of its own size, or every element after the first is read from the wrong place.</summary>
+    [Theory]
+    [InlineData("EnumProperty", "EMyState", 0, "EMyState")]
+    [InlineData("EnumProperty", "EMyState", 4, "EMyState")]
+    [InlineData("EnumProperty", "", 4, "uint32_t")]
+    [InlineData("EnumProperty", "", 0, "uint8_t")]
+    [InlineData("ByteProperty", "EMyState", 0, "EMyState")]
+    [InlineData("ByteProperty", "", 0, "uint8_t")]
+    public void AnEnumInAContainer_KeepsItsNameOrItsWidth(string type, string name, int size, string cpp)
+    {
+        var of = size == 0 ? null : new FieldInfoModel { TypeName = type, Size = size };
+        string Cpp(FieldInfoModel f) => SdkExportService.MapCppDecl(f).Type;
+        Assert.Equal($"TArray<{cpp}>", Cpp(new() { TypeName = "ArrayProperty", InnerType = type, InnerEnumName = name, InnerOf = of }));
+        Assert.Equal($"TSet<{cpp}>", Cpp(new() { TypeName = "SetProperty", ElemType = type, ElemEnumName = name, ElemOf = of }));
+        Assert.Equal($"TMap<{cpp}, {cpp}>", Cpp(new()
+        {
+            TypeName = "MapProperty", KeyType = type, KeyEnumName = name, KeyOf = of, ValueType = type, ValueEnumName = name, ValueOf = of,
+        }));
     }
 
     /// <summary>

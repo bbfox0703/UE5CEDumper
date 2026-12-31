@@ -1,0 +1,50 @@
+UE5_slotSymRefcount = UE5_slotSymRefcount or {}
+UE5_slotSymHolders = UE5_slotSymHolders or {}
+UE5_slotSymHolders['UE_GWorld'] = UE5_slotSymHolders['UE_GWorld'] or {}
+for _id in pairs(UE5_slotSymHolders['UE_GWorld']) do
+  local _mr = getAddressList().getMemoryRecordByID(_id)
+  if not (_mr and _mr.Active and (_mr.Script or ''):find("UE5_slotSymHolders['UE_GWorld']", 1, true)) then
+    UE5_slotSymHolders['UE_GWorld'][_id] = nil
+    UE5_slotSymRefcount['UE_GWorld'] = (UE5_slotSymRefcount['UE_GWorld'] or 1) - 1
+  end
+end
+UE5_slotSymRefcount['UE_GWorld'] = (UE5_slotSymRefcount['UE_GWorld'] or 0) + 1
+if memrec then UE5_slotSymHolders['UE_GWorld'][memrec.ID] = true end
+if getAddressSafe('UE_GWorld') then unregisterSymbol('UE_GWorld') end
+registerSymbol('UE_GWorld', addr, true)
+-- [DISABLE]
+UE5_slotSymRefcount = UE5_slotSymRefcount or {}
+UE5_slotSymHolders = UE5_slotSymHolders or {}
+local _hs = UE5_slotSymHolders['UE_GWorld']
+local _mine = true
+if memrec then _mine = (_hs ~= nil and _hs[memrec.ID] == true); if _mine then _hs[memrec.ID] = nil end end
+if not _mine then
+  dbg('[GWorld] UE_GWorld was never registered by this record (its enable failed) -- nothing to release')
+else
+  if _hs then
+    for _id in pairs(UE5_slotSymHolders['UE_GWorld']) do
+      local _mr = getAddressList().getMemoryRecordByID(_id)
+      if not (_mr and _mr.Active and (_mr.Script or ''):find("UE5_slotSymHolders['UE_GWorld']", 1, true)) then
+        UE5_slotSymHolders['UE_GWorld'][_id] = nil
+        UE5_slotSymRefcount['UE_GWorld'] = (UE5_slotSymRefcount['UE_GWorld'] or 1) - 1
+      end
+    end
+  end
+  local _rc = (UE5_slotSymRefcount['UE_GWorld'] or 0) - 1
+  if _rc < 0 then _rc = 0 end
+  UE5_slotSymRefcount['UE_GWorld'] = _rc
+  if _rc > 0 then
+    dbg('[GWorld] UE_GWorld still held by ' .. _rc .. ' other record(s) -- left registered')
+  else
+    local _tries = 0
+    while getAddressSafe('UE_GWorld') and _tries < 8 do
+      unregisterSymbol('UE_GWorld')
+      _tries = _tries + 1
+    end
+    if getAddressSafe('UE_GWorld') then
+      dbg('[GWorld] UE_GWorld could NOT be unregistered after ' .. _tries .. ' attempt(s) -- it still resolves')
+    else
+      dbg('[GWorld] UE_GWorld unregistered')
+    end
+  end
+end

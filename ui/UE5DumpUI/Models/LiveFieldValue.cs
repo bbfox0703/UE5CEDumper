@@ -20,6 +20,10 @@ public sealed class StructSubFieldValue
     public string PtrName { get; init; } = "";
     public string PtrClassName { get; init; } = "";
     public string PtrClassAddr { get; init; } = "";
+    /// <summary>The member's UEnum, or "" when it is not an enum.</summary>
+    public string EnumAddr { get; init; } = "";
+    /// <summary>That enum's names, one list for every member of the array that holds it; null when not read.</summary>
+    public List<EnumEntryValue>? EnumEntries { get; init; }
 }
 
 /// <summary>
@@ -459,25 +463,31 @@ public sealed partial class LiveFieldValue : ObservableObject
     public string StrValue { get; init; } = "";
 
     /// <summary>For DataTable RowMap: number of rows (-1 = not a DataTable).</summary>
-    public int DataTableRowCount { get; init; } = -1;
+    public int DataTableRowCount { get => _dataTableRowCount; init => _dataTableRowCount = value; }
+    private int _dataTableRowCount = -1;
 
     /// <summary>For DataTable RowMap: row struct name (e.g., "JackDataTableRecipeBook").</summary>
-    public string DataTableStructName { get; init; } = "";
+    public string DataTableStructName { get => _dataTableStructName; init => _dataTableStructName = value; }
+    private string _dataTableStructName = "";
 
     /// <summary>For DataTable RowMap: the FName's PADDED SLOT inside the TPair (8, or 16 with CasePreservingName).
     /// ⚠ NOT sizeof(FName), which is 12 under CasePreservingName — RowMap is TMap&lt;FName, uint8*&gt; and the
     /// pointer makes the pair alignof 8, so the 12-byte key pads up to 16. Deliberately different from
     /// SoftArrayFNameSize above, which IS a sizeof. Do not "make them consistent".</summary>
-    public int DataTableFNameSize { get; init; }
+    public int DataTableFNameSize { get => _dataTableFNameSize; init => _dataTableFNameSize = value; }
+    private int _dataTableFNameSize;
 
     /// <summary>For DataTable RowMap: TSparseArray element stride (for CE XML offset calculation).</summary>
-    public int DataTableStride { get; init; }
+    public int DataTableStride { get => _dataTableStride; init => _dataTableStride = value; }
+    private int _dataTableStride;
 
     /// <summary>For DataTable RowMap: UScriptStruct* address for row struct definition.</summary>
-    public string DataTableRowStructAddr { get; init; } = "";
+    public string DataTableRowStructAddr { get => _dataTableRowStructAddr; init => _dataTableRowStructAddr = value; }
+    private string _dataTableRowStructAddr = "";
 
     /// <summary>For DataTable RowMap: row data for CE XML / CSX export (from WalkDataTableRowsAsync).</summary>
-    public List<DataTableRowInfo>? DataTableRowData { get; init; }
+    public List<DataTableRowInfo>? DataTableRowData { get => _dataTableRowData; init => _dataTableRowData = value; }
+    private List<DataTableRowInfo>? _dataTableRowData;
 
     /// <summary>
     /// Take the freshly-walked values from <paramref name="src"/> without replacing this object.
@@ -510,6 +520,14 @@ public sealed partial class LiveFieldValue : ObservableObject
                          || !ReferenceEquals(_mapElements, src.MapElements)
                          || !ReferenceEquals(_setElements, src.SetElements)
                          || !ReferenceEquals(_fixedElements, src.FixedElements);
+        // [DATATABLE-REFRESH-REBUILD] A RowMap row's reading is one: the rows and the layout they were read with.
+        bool tableRowsChanged = !ReferenceEquals(_dataTableRowData, src.DataTableRowData);
+        _dataTableRowCount      = src.DataTableRowCount;
+        _dataTableStructName    = src.DataTableStructName;
+        _dataTableFNameSize     = src.DataTableFNameSize;
+        _dataTableStride        = src.DataTableStride;
+        _dataTableRowStructAddr = src.DataTableRowStructAddr;
+        _dataTableRowData       = src.DataTableRowData;
         _fixedElements  = src.FixedElements;
         ArrayElements   = src.ArrayElements;
         _arrayDataAddr  = src.ArrayDataAddr;
@@ -542,11 +560,12 @@ public sealed partial class LiveFieldValue : ObservableObject
 
         // A list whose CONTENT changed at an unchanged count raised nothing above. Repaint the cell
         // AND its hover: ValueTooltip is the 200 px cell's overflow, so both or neither.
-        if (listsChanged)
+        if (listsChanged || tableRowsChanged)
         {
             OnPropertyChanged(nameof(DisplayValue));
             OnPropertyChanged(nameof(ValueTooltip));
         }
+        if (tableRowsChanged) OnPropertyChanged(nameof(IsContainerNavigable));   // a table can empty, or fill
     }
 
     /// <summary>Display-friendly value string.</summary>

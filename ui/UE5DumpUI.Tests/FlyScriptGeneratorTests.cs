@@ -13,6 +13,70 @@ namespace UE5DumpUI.Tests;
 /// </summary>
 public class FlyScriptGeneratorTests
 {
+    // [FLY-PRESET-OFF-2026-12-29] The DLL has one flight. The preset ticked last flies; the row it took over from ends nothing.
+    [Theory]
+    [InlineData("untick(1) untick(2)", "on on - off")]
+    [InlineData("untick(2) untick(1)", "on on off -")]
+    [InlineData("pawn = false tick(3) untick(1) untick(2)", "on on refused - off")]
+    [InlineData("rows[2] = nil untick(1)", "on on off")]                                      // the row that flies was deleted
+    [InlineData("rows[2] = { Active = true, Script = 'mine' } untick(1)", "on on off")]       // ...and its ID is another record's
+    [InlineData("rows[2] = nil untick(1) tick(1) untick(1)", "on on off on off")]
+    public void Unticking_a_preset_ends_the_flight_only_when_it_is_that_presets(string after, string expected)
+    {
+        var lua = new System.Text.StringBuilder("local SRC = {}\n");
+        for (int p = 0; p < 3; p++)
+        {
+            string s = FlyScriptGenerator.Generate(FlyScriptGenerator.FlyToggle.Enabled, p);
+            string Block(string head) => System.Text.RegularExpressions.Regex.Match(s, head + @"\]\s*\{\$lua\}\n(.*?)\n\{\$asm\}",
+                System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+            lua.Append($"SRC[{p + 1}] = {{ on = [==[{Block(@"\[ENABLE")}]==], off = [==[{Block(@"\[DISABLE")}]==] }}\n");
+        }
+        lua.Append($$"""
+            local MB, CV, said, pawn, op, val, state = 0x10000, 0x20000, {}, true, 0, 0, 0
+            function getAddressSafe(n) return n:find('Contract') and CV or MB end
+            function readInteger(a)
+              if a == CV then return 1127564629 elseif a == CV + 4 then return 999 elseif a == CV + 8 then return 1 end
+              if a == MB + {{CeMailboxLayout.OffStatus}} then return 1 end
+              if a == MB + {{CeMailboxLayout.OffResult}} then return state end
+              return 0
+            end
+            function writeQword(a, v)
+              if a == MB + {{CeMailboxLayout.OffInstanceAddr}} then op = v elseif a == MB + {{CeMailboxLayout.OffUfuncAddr}} then val = v end
+            end
+            function writeInteger(a, v)
+              if a ~= MB + {{CeMailboxLayout.OffCmd}} then return end
+              state = val
+              if op == {{(int)FlyScriptGenerator.FlyToggle.Enabled}} then
+                if val == 1 and not pawn then state = -3 end
+                said[#said + 1] = state < 0 and 'refused' or val == 1 and 'on' or 'off'
+              end
+            end
+            function getTickCount() return 0 end
+            function sleep() end
+            function processMessages() end
+            function processMessagesPaintOnly() end
+            function synchronize(f) f() end
+            function showMessage() end
+            function getLuaEngine() return { Close = function() end } end
+            function createTimer() return { destroy = function() end } end
+            local rows = {}
+            function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
+            local function run(i, part)
+              rows[i] = rows[i] or { ID = i, Script = SRC[i].on }
+              local n = #said
+              assert(load('local syntaxcheck,memrec=...\n' .. SRC[i][part]))(false, rows[i])
+              if #said == n then said[n + 1] = '-' end
+            end
+            local function tick(i) run(i, 'on') rows[i].Active = said[#said] == 'on' end
+            local function untick(i) run(i, 'off') rows[i].Active = false end
+            tick(1) tick(2) {{after}}
+            io.write(table.concat(said, ' '))
+            """);
+        var (exit, o) = CeLua53Host.Run(lua.ToString());
+        Assert.True(exit == 0, o);
+        Assert.Equal(expected, o.Trim());
+    }
+
     [Fact]
     public void Generate_emits_enable_and_disable_blocks()
     {

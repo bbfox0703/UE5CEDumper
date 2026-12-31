@@ -84,7 +84,7 @@ public class StubDumpService : IDumpService
     public virtual Task PeProfileStopAsync(CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<PeProfileResult> PeProfileGetAsync(int limit = 200, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<IReadOnlyList<InstanceWalkResult>> WalkInstanceBatchAsync(IReadOnlyList<(string Addr, string? ClassAddr)> items, int arrayLimit = 64, int previewLimit = 2, bool fillGaps = false, bool lean = false, CancellationToken ct = default) => throw new NotImplementedException();
-    public virtual Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, CancellationToken ct = default) => throw new NotImplementedException();
+    public virtual Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, bool ownCommands = false, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task ResetDiagnosticsAsync(CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<byte[]> ReadMemAsync(string addr, int size, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task WriteMemAsync(string addr, byte[] data, CancellationToken ct = default) => throw new NotImplementedException();
@@ -205,7 +205,25 @@ public class CsxExportServiceTests
         Assert.Contains("Offset=\"288\"", csx); // 0x120 = 288
         Assert.Contains("OffsetHex=\"00000120\"", csx);
         Assert.Contains("Description=\"Health\"", csx);
-        Assert.Contains("DisplayMethod=\"unsigned integer\"", csx);
+        Assert.Contains("DisplayMethod=\"signed integer\"", csx);
+    }
+
+    /// <summary>[CSX-INT32-SIGN-2026-12-30] A signed integer is shown signed: an index that holds -1 (INDEX_NONE) read as
+    /// 4294967295.</summary>
+    [Theory]
+    [InlineData("Int8Property", 1, "signed integer")]
+    [InlineData("Int16Property", 2, "signed integer")]
+    [InlineData("IntProperty", 4, "signed integer")]
+    [InlineData("Int64Property", 8, "signed integer")]
+    [InlineData("ByteProperty", 1, "unsigned integer")]
+    [InlineData("UInt16Property", 2, "unsigned integer")]
+    [InlineData("UInt32Property", 4, "unsigned integer")]
+    [InlineData("UInt64Property", 8, "unsigned integer")]
+    public async Task GenerateCsx_shows_each_integer_with_its_own_sign(string type, int size, string display)
+    {
+        var fields = new List<LiveFieldValue> { new() { Name = "N", TypeName = type, Offset = 0x20, Size = size, HexValue = "00" } };
+        var csx = await CsxExportService.GenerateCsxAsync(_dump, "T", fields, ct: TestContext.Current.CancellationToken);
+        Assert.Contains($"Description=\"N\" DisplayMethod=\"{display}\"", csx);
     }
 
     [Fact]
@@ -2051,6 +2069,25 @@ public class CsxExportServiceTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             CsxExportService.GenerateCsxAsync(dump, "TestStruct", fields, drilldownDepth: 1,
                 ct: TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>A connection that is gone ends the export: the file it would write is missing everything after it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GenerateCsx_AConnectionLost_EndsTheExport(bool midRequest)
+    {
+        var dump = new ThrowingWalkStub(() => midRequest ? new System.IO.IOException("Pipe disconnected") : new UE5DumpUI.Core.PipeNotConnectedException());
+        var fields = new List<LiveFieldValue>
+        {
+            new() { Name = "Ptr", TypeName = "ObjectProperty", Offset = 0, PtrAddress = "0xAAA" },
+        };
+
+        var ex = await Record.ExceptionAsync(() => CsxExportService.GenerateCsxAsync(dump, "TestStruct", fields,
+            drilldownDepth: 1, ct: TestContext.Current.CancellationToken));
+
+        Assert.True(ex != null && UE5DumpUI.Core.PipeLoss.EndsTheWork(ex), ex?.ToString() ?? "no error");
     }
 
     [Fact]

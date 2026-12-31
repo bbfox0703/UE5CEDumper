@@ -1044,6 +1044,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         if (connected)
         {
             StatusText = "Connected";
+            RetryRefusedHotkeys();
             _ = RefreshMarkersAsync();
             // Reflect whatever the DLL is ALREADY holding — a dilation, a god-mode
             // `want`, a Fly or Move Speed hold from a previous UI session or a CE
@@ -1589,6 +1590,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"Recall {slot + 1}: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             StatusText = r.Tier == 2
                 ? $"Recalled to marker {slot + 1} (raw write — game may snap back)."
                 : $"Recalled to marker {slot + 1}.";
@@ -1643,6 +1645,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"Recall last: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             StatusText = r.Tier == 2
                 ? "Recalled to last position (raw write — game may snap back)."
                 : "Recalled to last position.";
@@ -1669,6 +1672,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"Cursor teleport: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             string where = r.UsedCenter ? "screen center" : "cursor";
             StatusText = r.Tier == 2
                 ? $"Teleported to {where} (raw write — game may snap back)."
@@ -1749,6 +1753,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"BugItGo: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             StatusText = r.Tier == 2
                 ? $"Teleported to ({t.X:0.0}, {t.Y:0.0}, {t.Z:0.0}) (raw write)."
                 : $"Teleported to ({t.X:0.0}, {t.Y:0.0}, {t.Z:0.0}).";
@@ -1968,6 +1973,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 1 when wantOn  => "✓ God Mode forced ON (bCanBeDamaged = false).",
                 0 when !wantOn => "✓ God Mode forced OFF.",
                 Constants.OverrideHeldWriteFailedResult => Res.Format("str.TP.StGodModeNotWritten", want, state),
+                // An OFF is stored nowhere [GODMODE-OFF-NO-PAWN-2026-12-29].
+                < 0 when !wantOn => Res.Get("str.TP.StGodModeOffNoPawn"),
                 < 0 => $"Force {want}: no pawn / unreadable (enter gameplay first) — " +
                        "the flag will apply once a pawn exists.",
                 _  => $"⚠ Force {want}: state is now {(state == 1 ? "ON" : "OFF")}.",
@@ -2451,13 +2458,19 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     /// hotkey can toggle it).</summary>
     private bool _moveSpeedActive;
 
+    /// <summary>[HELD-NO-PAWN-2026-12-29] A badge state beside 1 / 0 / negative: the DLL holds the value, and there is no
+    /// pawn or world to write it to right now. The next one gets it, so the hold is on, and a toggle turns it off.</summary>
+    private const int HeldPending = 2;
+    private static readonly (string, string) HeldPendingBadge = ("ON (pending)", "#E0A050");   // as God Mode's
+
     /// <summary>Map the override state (1 = held, 0 = off, &lt;0 = no pawn / no
     /// CMC) onto the badge.</summary>
     private void ApplyMoveSpeedState(int state)
     {
-        _moveSpeedActive = state == 1;
+        _moveSpeedActive = state is 1 or HeldPending;
         (MoveSpeedState, MoveSpeedBadgeColor) = state switch
         {
+            HeldPending => HeldPendingBadge,
             1 => ("ON",          "#4EC9B0"),   // green — override held
             0 => ("OFF",         "#999999"),   // grey — base restored
             _ => ("Unavailable", "#C9A04E"),   // amber — no pawn / no CharacterMovement
@@ -2468,6 +2481,12 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private void ApplyMoveSpeedReadout(MovementParams mp)
     {
         var k = mp.WalkSpeed;
+        if ((!mp.HasCmc || !k.Resolved) && k.Active)
+        {
+            MoveSpeedCurrentText = Res.Format("str.TP.StHeldPending", k.Multiplier.ToString("0.###", CultureInfo.InvariantCulture));
+            ApplyMoveSpeedState(HeldPending);
+            return;
+        }
         if (!mp.HasCmc || !k.Resolved)
         {
             MoveSpeedCurrentText = "Current: unavailable (no CharacterMovement on this pawn)";
@@ -2505,6 +2524,19 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         finally { IsBusy = false; }
     }
 
+    private const string NoPawnText = "No pawn / no CharacterMovement — enter gameplay first.";
+
+    /// <summary>What a negative state of a movement override or a time lever means. <paramref name="noTarget"/> is the
+    /// sentence for the pawn or world not being there; the other states are something else, and one of them is a hold
+    /// that stays on.</summary>
+    private static string OverrideRefused(string what, int state, string noTarget) => state switch
+    {
+        Constants.OverrideHeldWriteFailedResult => Res.Format("str.TP.StOverrideHeldNotWritten", what),
+        Constants.LaufenErrReflect              => Res.Format("str.TP.StOverrideUnreadable", what),
+        Constants.OverrideNotReadyResult        => Res.Format("str.TP.StOverrideNotReady", what),
+        _                                       => noTarget,
+    };
+
     /// <summary>Apply the slider multiplier to MaxWalkSpeed and hold it via the
     /// DLL re-assert worker (base is captured DLL-side on first apply, so the
     /// multiplier never compounds and Reset restores the true original).</summary>
@@ -2526,9 +2558,9 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 1   => string.Format(CultureInfo.InvariantCulture,
                          "✓ Walk speed held at {0:0}% ({1:0.#} cm/s). Drag + Apply to change; Reset to restore.",
                          mult * 100.0, mp.WalkSpeed.Current),
-                // [W2-MS-PROMISE] Laufen returns before storing anything, so nothing is queued to
+                // [W2-MS-PROMISE] With no pawn Laufen stores nothing, so nothing is queued to
                 // "apply once a pawn exists" -- worded like its Gravity and Super Jump siblings.
-                < 0 => "No pawn / no CharacterMovement — enter gameplay first.",
+                < 0 => OverrideRefused("Walk speed", r.State, NoPawnText),
                 _   => "Walk speed override is off.",
             };
         }
@@ -2602,6 +2634,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     {
         var (label, color) = state switch
         {
+            HeldPending => HeldPendingBadge,
             1 => ("ON",          "#4EC9B0"),   // green — override held
             0 => ("OFF",         "#999999"),   // grey — natural value restored
             _ => ("Unavailable", "#C9A04E"),   // amber — no WorldSettings / no pawn
@@ -2623,6 +2656,13 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private void FillLaneReadout(TimeLane lane, TimeDilationKnob k)
     {
         bool pawn = lane == TimeLane.Pawn;
+        if (!k.Resolved && k.Active)
+        {
+            string held = Res.Format("str.TP.StHeldPending", k.Value.ToString("0.###", CultureInfo.InvariantCulture));
+            if (pawn) PawnTimeCurrentText = held; else WorldTimeCurrentText = held;
+            ApplyLaneState(lane, HeldPending);
+            return;
+        }
         if (!k.Resolved)
         {
             string txt = pawn
@@ -2865,9 +2905,9 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                          scope, value, value * 100.0),
                 // [W2-MS-PROMISE] twin: Hemmung::SetDilation returns before storing anything when the
                 // owner does not resolve, so nothing is queued to "apply once" it exists either.
-                < 0 => lane == TimeLane.Pawn
+                < 0 => OverrideRefused($"{scope} time", r.State, lane == TimeLane.Pawn
                          ? "No player pawn — enter gameplay first."
-                         : "No WorldSettings — enter a level first.",
+                         : "No WorldSettings — enter a level first."),
                 _   => $"{scope} time override is off.",
             };
         }
@@ -2931,9 +2971,10 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     private void ApplyGravityState(int state)
     {
-        _gravityActive = state == 1;
+        _gravityActive = state is 1 or HeldPending;
         (GravityState, GravityBadgeColor) = state switch
         {
+            HeldPending => HeldPendingBadge,
             1 => ("ON",          "#4EC9B0"),
             0 => ("OFF",         "#999999"),
             _ => ("Unavailable", "#C9A04E"),
@@ -2943,6 +2984,12 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private void ApplyGravityReadout(MovementParams mp)
     {
         var k = mp.Gravity;
+        if ((!mp.HasCmc || !k.Resolved) && k.Active)
+        {
+            GravityCurrentText = Res.Format("str.TP.StHeldPending", k.Multiplier.ToString("0.###", CultureInfo.InvariantCulture));
+            ApplyGravityState(HeldPending);
+            return;
+        }
         if (!mp.HasCmc || !k.Resolved)
         {
             GravityCurrentText = "Current: unavailable (no CharacterMovement on this pawn)";
@@ -2996,7 +3043,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             {
                 1   => string.Format(CultureInfo.InvariantCulture,
                          "✓ Gravity held at {0:0}% ({1:0.###}× GravityScale).", mult * 100.0, mp.Gravity.Current),
-                < 0 => "No pawn / no CharacterMovement — enter gameplay first.",
+                < 0 => OverrideRefused("Gravity", r.State, NoPawnText),
                 _   => "Gravity override is off.",
             };
         }
@@ -3090,6 +3137,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             ? string.Format(CultureInfo.InvariantCulture,
                 "Flying at {0:0} uu/s (MovementMode = {1}{2}).", st.Speed, st.CurrentMode,
                 Helpers.FlyText.CollisionClause(st.Collision))
+            : st.CurrentMode == Helpers.FlyText.MoveFlying ? Helpers.FlyText.AlreadyFlying(st.CurrentMode, st.Collision)
             : string.Format(CultureInfo.InvariantCulture,
                 "Ready (MovementMode = {0}{1}). Toggle Fly ON to take off.", st.CurrentMode,
                 Helpers.FlyText.CollisionClause(st.Collision));
@@ -3450,9 +3498,10 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     private void ApplySuperJumpState(int state)
     {
-        _superJumpActive = state == 1;
+        _superJumpActive = state is 1 or HeldPending;
         (SuperJumpState, SuperJumpBadgeColor) = state switch
         {
+            HeldPending => HeldPendingBadge,
             1 => ("ON",          "#4EC9B0"),
             0 => ("OFF",         "#999999"),
             _ => ("Unavailable", "#C9A04E"),
@@ -3462,6 +3511,12 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private void ApplySuperJumpReadout(MovementParams mp)
     {
         var k = mp.Jump;
+        if ((!mp.HasCmc || !k.Resolved) && k.Active)
+        {
+            SuperJumpCurrentText = Res.Format("str.TP.StHeldPending", k.Multiplier.ToString("0.###", CultureInfo.InvariantCulture));
+            ApplySuperJumpState(HeldPending);
+            return;
+        }
         if (!mp.HasCmc || !k.Resolved)
         {
             SuperJumpCurrentText = "Current: unavailable (no CharacterMovement on this pawn)";
@@ -3536,7 +3591,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             {
                 1   => string.Format(CultureInfo.InvariantCulture,
                          "✓ Super Jump ON — ~{0:0}% jump height (JumpZVelocity ×{1:0.##}).", heightPct, velMult),
-                < 0 => "No pawn / no CharacterMovement — enter gameplay first.",
+                < 0 => OverrideRefused("Super Jump", r.State, NoPawnText),
                 _   => "Super Jump is off.",
             };
         }
@@ -3605,9 +3660,10 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     private void ApplyGravDirState(int state)
     {
-        _gravDirActive = state == 1;
+        _gravDirActive = state is 1 or HeldPending;
         (GravDirState, GravDirBadgeColor) = state switch
         {
+            HeldPending        => HeldPendingBadge,
             1                  => ("ON",          "#4EC9B0"),
             0                  => ("OFF",         "#999999"),
             GravDirUnavailable => ("Unavailable", "#C9A04E"),   // pre-5.3 / no reflected GravityDirection
@@ -3621,6 +3677,12 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         // [W2-GRAVDIR-VERDICT] Two different answers, and only one is about the engine. No CMC at this
         // instant (menu, loading, cutscene, spectator, vehicle pawn) is transient; a CMC WITHOUT a
         // reflected GravityDirection is the pre-5.3 verdict.
+        if (!mp.HasCmc && g.Active)
+        {
+            GravDirCurrentText = Res.Get("str.TP.StDirHeldPending");
+            ApplyGravDirState(HeldPending);
+            return;
+        }
         if (!mp.HasCmc)
         {
             GravDirCurrentText = "Current: — (no pawn / no CharacterMovement right now; enter gameplay).";
@@ -3689,7 +3751,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 // number (Laufen.cpp ResolveCtx, SetGravityDirection). So: the set refused on reflection AND a live CMC lacks the field.
                 _ when r.State == Constants.LaufenErrReflect && mp.HasCmc && !g.Resolved
                     => "Gravity direction unavailable — needs UE5.3+ (no reflected GravityDirection).",
-                _ => "Gravity direction: no pawn / no CharacterMovement (enter gameplay first).",
+                _ => OverrideRefused("Gravity direction", r.State,
+                         "Gravity direction: no pawn / no CharacterMovement (enter gameplay first)."),
             };
         }
         catch (Exception ex)
@@ -3825,6 +3888,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 StatusText = $"TP to coords: {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             StatusText = string.Format(CultureInfo.InvariantCulture,
                 r.Tier == 2
                     ? "Teleported to ({0:0.0}, {1:0.0}, {2:0.0}) (raw write — game may snap back)."
@@ -4485,6 +4549,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     private void PersistCoordLibrary()
     {
+        RefreshImportPreview();
         if (_coordStore == null || _suppressCoordPersist) return;
         if (string.IsNullOrEmpty(_activeCoordKey)) return;
         _coordStore.Save(_activeCoordKey, CurrentCoordFile());
@@ -4934,6 +4999,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         _coordAll.Clear();
         SelectedCoord = null;
         _coordStore?.Delete(_activeCoordKey);
+        RefreshImportPreview();
         RebuildCoordGroups();
         ApplyCoordFilter();
 
@@ -4954,8 +5020,9 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     private Task ForceTeleportToSelectedCoordAsync() => TeleportToCoordRowAsync(force: true);
 
     /// <summary>
-    /// Pull the live map name so the guard compares against reality rather than the
-    /// last poll. Cheap, and safe to call from any explicit user action. Leaves
+    /// Read where the player is now: before a jump, so the map guard compares against reality
+    /// rather than the last poll; after one, so the pose card and the library's distances are
+    /// of the new place with the poll off too. Cheap, and safe to call from any explicit user action. Leaves
     /// <see cref="PoseMap"/> untouched when the DLL cannot answer, so the guard
     /// degrades to "last known" instead of to "no map at all".
     /// </summary>
@@ -5010,6 +5077,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 CoordStatus = $"Teleport to '{e.Label}': {TeleportCodes.Describe(r.Code)}";
                 return;
             }
+            await RefreshCurrentMapAsync();   // [TPCOORD-DIST-STALE-2026-12-30]
             var lift = CoordZTolerance != 0
                 ? $" (+{CoordPrecision.Text(CoordZTolerance)} uu Z tolerance)"
                 : "";
@@ -5040,6 +5108,8 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     /// (commit). Null when no import is awaiting confirmation.</summary>
     private List<CoordEntry>? _pendingImport;
     private List<CoordChange>? _pendingChanges;
+    private CoordCsvParseResult? _pendingParsed;   // what the preview is written from, again after each library edit
+    private string _pendingSource = "";
 
     /// <summary>Z tolerance carried by a pending LUA import (the CSV has none), applied
     /// only when the import is committed.</summary>
@@ -5051,6 +5121,14 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
 
     /// <summary>Replace (delete anything not in the file) vs merge (add + update only).</summary>
     [ObservableProperty] private bool _coordImportReplace;
+    partial void OnCoordImportReplaceChanged(bool value) => RefreshImportPreview();
+
+    /// <summary>Apply commits the diff the preview shows, so both are made again whenever the library or the Replace
+    /// choice changes under them.</summary>
+    private void RefreshImportPreview()
+    {
+        if (_pendingImport != null && _pendingParsed != null) BuildImportPreview(_pendingParsed, _pendingSource);
+    }
 
     public bool HasPendingCoordImport => _pendingImport != null;
 
@@ -5126,6 +5204,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        (_pendingParsed, _pendingSource) = (parsed, sourceName);
         _pendingImportZTolerance = parsed.ZTolerance;
         var changes = CoordCsvCodec.Diff(_coordAll, parsed.Entries, CoordImportReplace);
         _pendingImport = parsed.Entries;
@@ -5218,16 +5297,15 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             }
         }
 
+        int n = _pendingImport.Count;
+        _pendingImport = null;
+        _pendingChanges = null;
+        CoordImportPreview = "";
         if (_pendingImportZTolerance.HasValue)
         {
             CoordZTolerance = _pendingImportZTolerance.Value;
             _pendingImportZTolerance = null;
         }
-
-        int n = _pendingImport.Count;
-        _pendingImport = null;
-        _pendingChanges = null;
-        CoordImportPreview = "";
         SelectedCoord = null;
         PersistCoordLibrary();
         RebuildCoordGroups();
@@ -5643,6 +5721,9 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
                 // A connect's prime may still be reading the DLL, and until it lands the cards hold what the disconnect
                 // reset: what it then found running would stay on. It is quiet and catches its own failures.
                 await ConnectPrime;
+                await ExperimentalCommandsInFlightAsync();
+                // Ticked again while this waited: the cards are back, and show what runs.
+                if (ExperimentalEnabled) return;
                 bool done = await TurnOffRunningExperimentalAsync();
                 // Keep Foreground last: an untick is a click in the UI, so the game is unfocused, and a game that idles
                 // then could not run the un-hide and collision restore above, which need its game thread.
@@ -5668,6 +5749,7 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         try
         {
             await prime;
+            await ExperimentalCommandsInFlightAsync();
             if (gen != _connectTeardownGen || !IsConnected || ExperimentalEnabled) return;
             int gateGen = _hotkeyReleaseGen;
             bool done = _foregroundKnown;
@@ -5679,6 +5761,24 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
             if (done && gen == _connectTeardownGen) PayOwedTeardown(gateGen);
         }
         catch (Exception ex) { _log.Error("Teleport connect-time experimental teardown failed", ex); }
+    }
+
+    /// <summary>[EXPOFF-ROUND3-PAUSED] Waits for every experimental ON or OFF the DLL has not answered yet: a card says
+    /// its feature runs once the answer is in, so a teardown that read the cards before it would leave an ON running.
+    /// None starts meanwhile: the cards are hidden and their hotkeys dropped while the gate is off.</summary>
+    private async Task ExperimentalCommandsInFlightAsync()
+    {
+        CommunityToolkit.Mvvm.Input.IAsyncRelayCommand[] commands =
+        [
+            ApplyFlyCommand, ResetFlyCommand, ApplySeeThroughCommand, ResetSeeThroughCommand,
+            HoldStealthCommand, ResetStealthCommand, ForceForegroundLockOnCommand, ForceForegroundLockOffCommand,
+        ];
+        foreach (var command in commands)
+        {
+            // Each command reports its own failure; here only its end counts.
+            if (command.ExecutionTask is { } running)
+                await running.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+        }
     }
 
     /// <summary>[EXPOFF-ROUND3-PAUSED] A teardown knew what ran and every OFF it sent landed (its caller decides that):
@@ -5728,6 +5828,21 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
         RecomputeHotkeyWarning();
     }
 
+    /// <summary>Try the saved combos another program held once more, on a connect: the banner says to free the combo
+    /// and reconnect. A row the experimental gate keeps unregistered is not flagged, so it is not tried here.</summary>
+    private void RetryRefusedHotkeys()
+    {
+        bool any = false;
+        foreach (var row in AllHotkeyRows)
+        {
+            if (!row.Conflicted || !_bindings.TryGetValue(row.ActionId, out var b)) continue;
+            if (!RegisterMarkerHotkey(row.ActionId, b)) continue;
+            row.Conflicted = false;
+            any = true;
+        }
+        if (any) RecomputeHotkeyWarning();
+    }
+
     /// <summary>Release the experimental-feature hotkey registrations (gate off).
     /// Keeps <see cref="_bindings"/> intact so re-enabling restores the combos.</summary>
     private void UnregisterExperimentalHotkeys()
@@ -5771,71 +5886,72 @@ public partial class TeleportViewModel : ViewModelBase, IDisposable
     }
 
     private void OnMarkerHotkeyPressed(string actionId)
-    {
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            // Belt-and-suspenders: an experimental-feature hotkey must never fire
-            // while the gate is off (it's normally unregistered — guard a straggler).
-            if (s_experimentalHotkeyIds.Contains(actionId) && !ExperimentalEnabled) return;
+        => Avalonia.Threading.Dispatcher.UIThread.Post(() => RunHotkeyAction(actionId));
 
-            var row = AllHotkeyRows.FirstOrDefault(r => r.ActionId == actionId);
-            string what = row?.DisplayName ?? actionId;
-            if (!CanOperate)
-            {
-                // Honest feedback: the hotkey fired but nothing was sent.
-                MarkHotkeyFired(what, ran: false);
+    /// <summary>What a hotkey does, on the UI thread.</summary>
+    internal void RunHotkeyAction(string actionId)
+    {
+        // Belt-and-suspenders: an experimental-feature hotkey must never fire
+        // while the gate is off (it's normally unregistered — guard a straggler).
+        if (s_experimentalHotkeyIds.Contains(actionId) && !ExperimentalEnabled) return;
+
+        var row = AllHotkeyRows.FirstOrDefault(r => r.ActionId == actionId);
+        string what = row?.DisplayName ?? actionId;
+        if (!CanOperate)
+        {
+            // Honest feedback: the hotkey fired but nothing was sent.
+            MarkHotkeyFired(what, ran: false);
+            return;
+        }
+        MarkHotkeyFired(what, ran: true);
+        // Non-slot actions first (must precede the digit-suffix parse below;
+        // "recall_last" also starts with "recall" but has no slot).
+        switch (actionId)
+        {
+            case "recall_last":  _ = RecallLastCommand.ExecuteAsync(null); return;
+            case "bugit":        _ = CopyAsBugItGoCommand.ExecuteAsync(null); return;
+            case "bugitgo":      _ = RunBugItGoCommand.ExecuteAsync(null); return;
+            case "debugcam_on":  _ = ForceDebugCameraOnCommand.ExecuteAsync(null); return;
+            case "debugcam_off": _ = ForceDebugCameraOffCommand.ExecuteAsync(null); return;
+            case "godmode_on":   _ = ForceGodModeOnCommand.ExecuteAsync(null); return;
+            case "godmode_off":  _ = ForceGodModeOffCommand.ExecuteAsync(null); return;
+            case "superjump_toggle":
+                _ = (_superJumpActive ? ForceSuperJumpOffCommand : ForceSuperJumpOnCommand)
+                    .ExecuteAsync(null);
                 return;
-            }
-            MarkHotkeyFired(what, ran: true);
-            // Non-slot actions first (must precede the digit-suffix parse below;
-            // "recall_last" also starts with "recall" but has no slot).
-            switch (actionId)
-            {
-                case "recall_last":  _ = RecallLastCommand.ExecuteAsync(null); return;
-                case "bugit":        _ = CopyAsBugItGoCommand.ExecuteAsync(null); return;
-                case "bugitgo":      _ = RunBugItGoCommand.ExecuteAsync(null); return;
-                case "debugcam_on":  _ = ForceDebugCameraOnCommand.ExecuteAsync(null); return;
-                case "debugcam_off": _ = ForceDebugCameraOffCommand.ExecuteAsync(null); return;
-                case "godmode_on":   _ = ForceGodModeOnCommand.ExecuteAsync(null); return;
-                case "godmode_off":  _ = ForceGodModeOffCommand.ExecuteAsync(null); return;
-                case "superjump_toggle":
-                    _ = (_superJumpActive ? ForceSuperJumpOffCommand : ForceSuperJumpOnCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "movespeed_toggle":
-                    _ = (_moveSpeedActive ? ResetMoveSpeedCommand : ApplyMoveSpeedCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "gravity_toggle":
-                    _ = (_gravityActive ? ResetGravityCommand : ApplyGravityCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "gravdir_toggle":
-                    _ = (_gravDirActive ? ResetGravDirCommand : ApplyGravDirCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "fly_toggle":
-                    _ = (_flyActive ? ResetFlyCommand : ApplyFlyCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "seethrough_toggle":
-                    _ = (_seeThroughActive ? ResetSeeThroughCommand : ApplySeeThroughCommand)
-                        .ExecuteAsync(null);
-                    return;
-                case "pov_get":      _ = GetPovCommand.ExecuteAsync(null); return;
-                case "relative":     _ = TeleportRelativeCommand.ExecuteAsync(null); return;
-                case "coords":       _ = TeleportToCoordsCommand.ExecuteAsync(null); return;
-                case "cursor_on":    _ = ForceCursorOnCommand.ExecuteAsync(null); return;
-                case "cursor_off":   _ = ForceCursorOffCommand.ExecuteAsync(null); return;
-                case "foreground_on":  _ = ForceForegroundLockOnCommand.ExecuteAsync(null); return;
-                case "foreground_off": _ = ForceForegroundLockOffCommand.ExecuteAsync(null); return;
-            }
-            int slot = actionId[^1] - '0';
-            if (actionId.StartsWith("save", StringComparison.Ordinal))
-                _ = SaveMarkerCommand.ExecuteAsync(slot);
-            else if (actionId.StartsWith("recall", StringComparison.Ordinal))
-                _ = RecallMarkerCommand.ExecuteAsync(slot);
-        });
+            case "movespeed_toggle":
+                _ = (_moveSpeedActive ? ResetMoveSpeedCommand : ApplyMoveSpeedCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "gravity_toggle":
+                _ = (_gravityActive ? ResetGravityCommand : ApplyGravityCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "gravdir_toggle":
+                _ = (_gravDirActive ? ResetGravDirCommand : ApplyGravDirCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "fly_toggle":
+                _ = (_flyActive ? ResetFlyCommand : ApplyFlyCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "seethrough_toggle":
+                _ = (_seeThroughActive ? ResetSeeThroughCommand : ApplySeeThroughCommand)
+                    .ExecuteAsync(null);
+                return;
+            case "pov_get":      _ = GetPovCommand.ExecuteAsync(null); return;
+            case "relative":     _ = TeleportRelativeCommand.ExecuteAsync(null); return;
+            case "coords":       _ = TeleportToCoordsCommand.ExecuteAsync(null); return;
+            case "cursor_on":    _ = ForceCursorOnCommand.ExecuteAsync(null); return;
+            case "cursor_off":   _ = ForceCursorOffCommand.ExecuteAsync(null); return;
+            case "foreground_on":  _ = ForceForegroundLockOnCommand.ExecuteAsync(null); return;
+            case "foreground_off": _ = ForceForegroundLockOffCommand.ExecuteAsync(null); return;
+        }
+        int slot = actionId[^1] - '0';
+        if (actionId.StartsWith("save", StringComparison.Ordinal))
+            _ = SaveMarkerCommand.ExecuteAsync(slot);
+        else if (actionId.StartsWith("recall", StringComparison.Ordinal))
+            _ = RecallMarkerCommand.ExecuteAsync(slot);
     }
 
     private void MarkHotkeyFired(string what, bool ran)

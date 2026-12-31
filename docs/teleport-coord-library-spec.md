@@ -368,8 +368,10 @@ long-bracket level automatically and gets 15 s).
 * **Encoding: UTF-8 WITH BOM** — a deliberate, documented exception to the house
   rule (`DumpAllService.cs:99-103` pins `UTF8Encoding(false)`). Without a BOM,
   double-clicking a CJK export on a zh-TW machine hands Excel the ANSI codepage and
-  every label is mojibake. Read with `detectEncodingFromByteOrderMarks: true`
-  (`DumpJsonlReader.cs:36` precedent).
+  every label is mojibake. Read by its BOM when it has one, else as strict UTF-8,
+  else in the PC's own code page (what Excel's plain "CSV" saves), and say so; a
+  file that is none of these is refused, never read with replacement characters.
+* **A blank `x`, `y` or `z` is a bad line**, not 0: `0, 0, 0` is a real place.
 * **Write `\n`** (per `DumpAllService`); **accept** CRLF and LF, trimming a trailing
   `\r` before any ordinal header comparison — Excel writes CRLF.
 * **Sniff the delimiter** from the header among `, ; \t`. When it is `;`, accept
@@ -430,6 +432,8 @@ So the only real defence is to make changes **visible before they commit**:
   a **diff against the current library**: added / changed / removed / mutated
   (trimmed, truncated, control-char stripped). Show cell-level changes:
   `row 812 Group: 1-2 → 2001/1/2`.
+  It is computed again when the Replace box or the library changes, so what is
+  applied is what is shown.
 * **Stage 2 — commit or cancel.** *"Import 3 998, skip 2, update 14, add 27?"*
 * Write `teleport-coords.{module}.preimport.bak` **before** the commit, and offer
   session-scoped Undo. A botched Replace is one click deep, and this is
@@ -501,9 +505,11 @@ ComboBox, no CheckBox.**
   `pnlTop` → `pnlStatus` → `pnlBottom` → `lv`.
 * Re-open guard: `if frm ~= nil and not frm.Destroyed then frm.show(); frm.BringToFront(); return end`.
 * A status label doubles as the live match counter.
-* Display cap **2 000 rows** with *"Matched N (showing first 2000) — type more to
-  narrow"* (`:9552`). Note this is the reference's **hardcoded guess**; no
-  measurement of where a CE ListView stutters exists.
+* Display cap **500 rows** with *"Matched N (showing first 500) — type more to
+  narrow"* (`:9552`). The reference's 2 000 was a guess. Measured in CE 7.7 on
+  2026-12-30: filling costs about 1 ms a row and clearing about 0.3 ms, so 2 000
+  rows held the window for about 3 s. The filter box fills the list once, 250 ms
+  after the last key.
 
 ### Two facets, two RadioGroups
 
@@ -617,6 +623,7 @@ atomic temp+rename, swallow-and-log with empty defaults, `Delete()` as clear-all
 |---|---|
 | File key | **exe module name**, not PE hash (D1) |
 | `DefaultIgnoreCondition` | **MUST NOT** be `WhenWritingDefault`. Follow the `BookmarkFile` / `UiOptionsSettings` dialect — a legitimately-saved coordinate of exactly `0.0` would otherwise be dropped and reload as 0 *by accident rather than by record* |
+| A library that could not be read | copied aside before the next save replaces it |
 | Backups | `.bak` alongside the atomic rename, **plus** `.preimport.bak` before any import commits (§5.3) |
 | Model | `public sealed class`, plain get/set POCOs, `Version` int (v1), `List<CoordEntry>`, each with `uid` (D3) |
 | Context | `internal partial class CoordinateLibraryJsonContext : JsonSerializerContext` in `Models/` (never `Services/`) |

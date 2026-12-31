@@ -371,6 +371,21 @@ public class TeleportScriptGeneratorTests
         return s[from..s.IndexOf("{$asm}", from, StringComparison.Ordinal)];
     }
 
+    // scripts/tests/teleport_busy_test.lua runs these files. A change here means writing them anew
+    // (UE5_WRITE_FIXTURE=1) and running that rig.
+    [Theory]
+    [InlineData(TeleportScriptGenerator.Action.Recall, "teleport_recall.lua.txt")]
+    [InlineData(TeleportScriptGenerator.Action.ClearAll, "teleport_clear_all.lua.txt")]
+    public void TheTeleportFixtures_AreWhatTheGeneratorEmits(TeleportScriptGenerator.Action action, string file)
+    {
+        string fresh = TeleportScriptGenerator.Generate(action, 1).Replace("\r", "");
+        var d = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (d != null && !System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "build.ps1"))) d = d.Parent;
+        string path = System.IO.Path.Combine(d!.FullName, "scripts", "tests", "fixtures", file);
+        if (Environment.GetEnvironmentVariable("UE5_WRITE_FIXTURE") == "1") System.IO.File.WriteAllText(path, fresh);
+        Assert.Equal(fresh, System.IO.File.ReadAllText(path).Replace("\r", ""));
+    }
+
     [Fact]
     public void ClearAll_leaves_the_slot_loop_as_soon_as_either_wait_fails()
     {

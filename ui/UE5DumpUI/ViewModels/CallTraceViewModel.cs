@@ -79,6 +79,7 @@ public partial class CallTraceViewModel : ViewModelBase
     private CallTraceTree? _tree;
     private int[] _matches = Array.Empty<int>();
     private ulong _loadedGen;
+    private int _connection;   // moved by every disconnect: a load that outlived one brings an earlier connection's trace
     private CancellationTokenSource? _loadCts;
     /// <summary>An export is writing a file. Its own flag: an export that shared IsLoading cleared it under a running
     /// load, which re-enabled Load and started a second reader on the same ring.</summary>
@@ -335,6 +336,8 @@ public partial class CallTraceViewModel : ViewModelBase
         _loadCts?.Dispose();
         _loadCts = new CancellationTokenSource();
         var ct = _loadCts.Token;
+        int connection = _connection;
+        var module = _engineState;
         bool reclaim = false;
         try
         {
@@ -374,22 +377,29 @@ public partial class CallTraceViewModel : ViewModelBase
             }
             var trace = read.Trace;
 
-            // Read: give the game its memory back now, not at the next Start or when the UI disconnects.
-            try { await _dump.PeTraceReleaseAsync(info.Gen, CancellationToken.None); }
-            catch (Exception ex) { _log.Warn($"CallTrace: release failed ({ex.Message})"); }
+            // Read: give the game its memory back now, not at the next Start or when the UI disconnects. Only that game: the
+            // number is one process's, and in the next one it is another recording. The DLL frees a trace whose client left.
+            if (connection == _connection)
+            {
+                try { await _dump.PeTraceReleaseAsync(info.Gen, CancellationToken.None); }
+                catch (Exception ex) { _log.Warn($"CallTrace: release failed ({ex.Message})"); }
+            }
 
             _trace = trace;
-            _traceModule = _engineState;
+            _traceModule = module;
             _tree = new CallTraceTree(trace);
-            _loadedGen = info.Gen;
+            // The build and the release do not stop for a disconnect: the trace is then the last process's, and what Live
+            // Funcs offers belongs to the one connected now.
+            bool live = connection == _connection;
+            _loadedGen = live ? info.Gen : 0;
             HasTrace = true;
             ShownIsOlder = false;
-            LiveFuncs.HasTraceToOpen = false;
+            if (live) LiveFuncs.HasTraceToOpen = false;
             _filterMemory.Flush();
-            FilterText = "";
+            ResetFilter();
             ShowTree(-1);
             Progress = 1;
-            StatusText = Summary(trace);
+            StatusText = live ? Summary(trace) : Res.Get("str.CT.Status.EarlierConnection");
             _log.Info($"CallTrace: loaded {trace.Count} calls ({kept} records, gen {info.Gen}), " +
                       $"{read.Funcs} functions, {read.Objs} objects, dropped {trace.EntriesDropped} entries / " +
                       $"{trace.OtherDropped} other" +
@@ -688,6 +698,17 @@ public partial class CallTraceViewModel : ViewModelBase
 
     partial void OnFilterTextChanged(string value) => ApplyCallFilter(value);
 
+    private bool _resettingFilter;
+
+    /// <summary>Empty the filter box and untick "only calls with parameters" for a caller that shows the tree itself.</summary>
+    private void ResetFilter()
+    {
+        _resettingFilter = true;
+        try { FilterText = ""; OnlyWithParams = false; }
+        finally { _resettingFilter = false; }
+        _matches = Array.Empty<int>();
+    }
+
     /// <summary>[LIVEFUNCS-STEP2] List only the calls that carry a parameter copy -- with the filter's text, or alone
     /// with none (an empty box would otherwise mean "the tree").</summary>
     [ObservableProperty] private bool _onlyWithParams;
@@ -695,7 +716,7 @@ public partial class CallTraceViewModel : ViewModelBase
 
     private void ApplyCallFilter(string value)
     {
-        if (_trace == null || _tree == null) return;
+        if (_trace == null || _tree == null || _resettingFilter) return;
         var terms = ObjectTreeFilter.SplitTerms(value);
         if (terms.Length == 0 && !OnlyWithParams)
         {
@@ -1096,10 +1117,10 @@ public partial class CallTraceViewModel : ViewModelBase
         int call = SelectedCall();
         if (_tree == null || call < 0) return;
         _filterMemory.Flush();
-        _matches = Array.Empty<int>();
         _tree.Reveal(call);
-        FilterText = "";        // shows the tree
+        ResetFilter();
         ShowTree(call);
+        StatusText = Summary(_tree.Trace);
     }
 
     /// <summary>What the detail pane says about one call: what ran and where its code is, on what, when and for how
@@ -1239,11 +1260,10 @@ public partial class CallTraceViewModel : ViewModelBase
             string? path = await _platform.ShowSaveFileDialogAsync(name, Res.Get(typeKey), ext);
             if (string.IsNullOrEmpty(path)) return;
             IsExporting = true;
-            await Task.Run(() =>
+            // CSV carries a BOM so a spreadsheet reads non-ASCII names, as the coordinate CSV does; JSONL does
+            // not, like Live Funcs' Save .jsonl.
+            await WriteExportAsync(path, bom: !jsonl, w =>
             {
-                // CSV carries a BOM so a spreadsheet reads non-ASCII names, as the coordinate CSV does; JSONL does
-                // not, like Live Funcs' Save .jsonl.
-                using var w = new StreamWriter(path, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: !jsonl), 1 << 20);
                 switch (kind)
                 {
                     case ExportKind.Jsonl: CallTraceExport.WriteJsonl(t, w, DateTime.UtcNow); break;
@@ -1271,6 +1291,14 @@ public partial class CallTraceViewModel : ViewModelBase
         finally { IsExporting = false; }
     }
 
+    /// <summary>One export, written off the UI thread. It takes the chosen name once it is whole (<see cref="ExportFile"/>).</summary>
+    internal static Task WriteExportAsync(string path, bool bom, Action<StreamWriter> write) =>
+        ExportFile.WriteAsync(path, partial => Task.Run(() =>
+        {
+            using var w = new StreamWriter(partial, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: bom), 1 << 20);
+            write(w);
+        }));
+
     /// <summary>The pipe dropped. Every game process numbers its traces from 1, so the generation already shown means
     /// nothing in the next one: forget it, so the next process's first trace is read. The trace on screen stays, marked
     /// as from an earlier connection, and its frames' absolute addresses are no longer sent to CE; a load in progress
@@ -1278,6 +1306,7 @@ public partial class CallTraceViewModel : ViewModelBase
     public void ClearOnDisconnect()
     {
         _loadedGen = 0;
+        _connection++;
         _loadCts?.Cancel();
         if (_trace != null) StatusText = Res.Get("str.CT.Status.EarlierConnection");
     }

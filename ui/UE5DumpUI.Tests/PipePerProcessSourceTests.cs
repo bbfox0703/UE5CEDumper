@@ -492,14 +492,14 @@ public sealed class PipePerProcessSourceTests
         int dropAt = stop.IndexOf("DropOwedCameraRelease();", StringComparison.Ordinal);
         Assert.True(joined > 0 && dropAt > joined, "dropped once the monitor and every handler are joined");
         Assert.Contains("s_cameraReleaseOwedBy.exchange(0)", Between(fern, "void DropOwedCameraRelease() {", "\n}"));
-        // The release's reads answer only to shutdown: a connection that left mid-command still has its own cancel
+        // The release's reads answer to no cancel, a shutdown's included: a connection that left mid-command still has its own cancel
         // flag raised, and a read under it gives up (the camera "unknown"), releasing nothing and owing nothing.
         int gate = flatRelease.IndexOf("if (!IsBackgroundOwner(owner) || OwnerStillConnected(owner)) return;",
             StringComparison.Ordinal);
-        int immuneRelease = flatRelease.IndexOf("const Tot::CancelContextScope immune(Tot::CancelContext{nullptr, true});",
+        int immuneRelease = flatRelease.IndexOf("const Tot::CancelContextScope restoring(Tot::CancelContext{nullptr, true, true});",
             StringComparison.Ordinal);
         int loopAt = flatRelease.IndexOf("for (const auto& hold : Voll::Holds().OwnedBy(owner))", StringComparison.Ordinal);
-        Assert.True(gate > 0 && immuneRelease > gate && loopAt > immuneRelease, "cancel-immune before the release loop");
+        Assert.True(gate > 0 && immuneRelease > gate && loopAt > immuneRelease, "no cancel, a shutdown included, reaches the release loop");
 
         // Served on every tick, after the running check, before the in-flight snapshot, and a throw costs one tick.
         string loop = Between(fern, "void Fern::MonitorLoop() {", "static std::string ClientExeName(");

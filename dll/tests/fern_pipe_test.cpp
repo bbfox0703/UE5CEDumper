@@ -64,6 +64,7 @@ static void Throwing() {
     throw std::bad_alloc();
 }
 static void ThrowAtLog(const char* text) { std::lock_guard<std::mutex> lk(g_mu); g_throwAtLog = text; }
+static bool Threw() { std::lock_guard<std::mutex> lk(g_mu); return g_throwAtLog.empty(); }
 namespace Sein {
 void Info(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); Throwing(); }
 void Warn(const char*, const char* fmt, ...) { va_list ap; va_start(ap, fmt); Line(g_log, fmt, ap); va_end(ap); }
@@ -417,12 +418,13 @@ namespace Solide {
 int32_t AddForce(const char* cls, const char* field, int32_t kind, double value) {
     Call("force %s.%s %d %g", cls, field, kind, value);
     if (g_rc < 0) return g_rc;
+    const auto plain = [](std::string s) { return s.size() > 3 && s.substr(s.size() - 3) == "[0]" ? s.substr(0, s.size() - 3) : s; };
     ForcedFieldInfo f;
     f.className = cls; f.fieldName = field; f.kind = kind; f.value = value; f.held = g_heldCount;
     f.poolTruncated = true; f.templatesSkipped = 4; f.sampleOwner = g_half == 2 ? 0 : 0x3000; f.sampleOffset = g_half >= 3 ? 3 - g_half + (g_half == 3 ? -1 : 1) : 0x50;
     std::lock_guard<std::mutex> lk(g_forceMu);
     for (auto& was : g_forced)
-        if (was.className == f.className && was.fieldName == f.fieldName) { was = f; return g_heldCount; }
+        if (was.className == f.className && plain(was.fieldName) == plain(field)) { f.fieldName = plain(field); was = f; return g_heldCount; }
     g_forced.push_back(f);
     return g_heldCount;
 }
@@ -927,6 +929,8 @@ static void Connections() {
     ThrowAtLog("Waiting for client connection");
     g_server->Start();
     {
+        // The throw first: a client that takes the instance made before it is hung up on with that instance.
+        check("CONN.12 set up: it threw", waitFor([] { return Threw(); }, 3000));
         Client c(4244);
         check("CONN.12 a throw before a client came costs nobody the server", Ok(c.Ask("get_god_mode")));
         ThrowAtLog("Client connected (conns=2)");
@@ -952,6 +956,21 @@ static void Connections() {
     all.front()->Close();
     Client late(6000);
     check("FULL.05 a freed place is taken by the next", Ok(late.Ask("get_god_mode")) && Logged("slot freed") == 1);
+    all.clear();
+    late.Close();
+
+    // [PIPE-HOLDERS-PARTIAL-UNSAID] An instance this copy did not make: a second copy of the DLL in the game has it.
+    Fresh();
+    const HANDLE theirs = CreateNamedPipeW(Voll::OwnPipeName().c_str(), PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE, 6, 512, 512, 0, nullptr);
+    const HANDLE itsClient = CreateFileW(Voll::OwnPipeName().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    check("FULL.06 set up: a client on another copy's instance", theirs != INVALID_HANDLE_VALUE && itsClient != INVALID_HANDLE_VALUE);
+    g_server->Start();
+    for (int i = 0; i < 5; ++i) all.push_back(std::make_unique<Client>(static_cast<DWORD>(7000 + i)));
+    for (auto& c : all) check("FULL.07 the five left are served", Ok(c->Ask("get_god_mode")));
+    check("FULL.08 the list of holders says one is not on it", waitFor([] { return Logged("pipe instances in use") == 1; }, 2500)
+          && Logged("\"pid\":7004") == 1 && Logged(" more=1") == 1, std::to_string(Logged(" more=")));
+    CloseHandle(itsClient);
+    CloseHandle(theirs);
 }
 
 static void Leaves() {
@@ -966,12 +985,17 @@ static void Leaves() {
     check("LEAVE.01 both are at work", waitFor([&] { return slow.inside == 1 && other.inside == 1; }, 2000));
     Sleep(450);
     check("LEAVE.02 nobody is cut while both are there", !slow.cut && !other.cut);
+    // A call Cheat Engine makes into the DLL: a thread no connection owns.
+    std::atomic<bool> done{false}, ownerlessCut{false};
+    std::thread ownerless([&] { while (!done) { if (Tot::Requested()) ownerlessCut = true; Sleep(1); } });
     leaves.Close();
     check("LEAVE.03 the command of the one that left is cut", waitFor([&] { return slow.cut.load(); }, 1500));
     check("LEAVE.04 ...and the other client's goes on", !other.cut && other.inside == 1);
-    check("LEAVE.05 a thread no client owns was asked too, until that client is gone",
-          waitFor([] { return !Tot::g_perCommand.load(); }, 1500) && Logged("client gone mid-command") == 1
-          && Logged("per-command cancel cleared") == 1);
+    Sleep(450);
+    done = true;
+    ownerless.join();
+    check("LEAVE.05 ...and so does a thread no client owns; the leaving is said once",
+          !ownerlessCut && Logged("client gone mid-command") == 1);
     other.open = true;
     const json r = stays.Reply();
     check("LEAVE.06 its reply arrives whole", Ok(r) && Get(r, "/state", false), r.dump());
@@ -1209,6 +1233,27 @@ static void Owners() {
         check("OWN.09 the user's own outlives the connection", Called(h.offCall) == 0 && HoldRow(b.Ask("get_holds"), h.hold).value("active", false), at + Joined());
     }
 
+    for (const bool plainFirst : { true, false }) {   // [FIXED-ARRAY-REST-2026-12-23]
+        Serve();
+        Client a(8001), b(8002);
+        json args = { { "class_name", "Gun" }, { "field_name", plainFirst ? "Ammo" : "Ammo[0]" }, { "kind", "numeric" }, { "value", 5.0 } };
+        a.Ask("force_field", args);
+        const json row = HoldRow(b.Ask("get_holds"), "force_field:Gun::Ammo");
+        check("OWN.13 a hold on an array's first value is listed by the property's name", Get(row, "/holder/pid", 0u) == 8001, row.dump());
+        args["field_name"] = plainFirst ? "Ammo[0]" : "Ammo";
+        args["if_free"] = true;
+        json r = b.Ask("force_field", args);
+        check("OWN.14 ...and not free by its other one", Get(r, "/code", 0) == -20 && Get(r, "/holder/pid", 0u) == 8001, r.dump());
+        for (const char* name : { "Ammo[0]", "Ammo" }) {
+            args["field_name"] = name;
+            r = a.Ask("force_field", args);
+            check("OWN.16 ...and its holder's next set says all the first did", Get(r, "/truncated", false) && Get(r, "/templates_skipped", 0) == 4, r.dump());
+        }
+        args["field_name"] = "Ammo[1]";
+        r = b.Ask("force_field", args);
+        check("OWN.15 ...where the next value is", Ok(r) && Get(r, "/code", 0) != -20, r.dump());
+    }
+
     for (const HoldCase& h : HoldCases()) {
         const std::string hold = h.hold, at = hold + ": ";
         const bool job = hold.rfind("force_field:", 0) == 0;
@@ -1295,6 +1340,19 @@ static void Owners() {
         check("LANE.06 a client that left in the middle of a command: its camera is read to the end, and turned off",
               waitFor([] { return Called("camera 0") == 1; }, 2500) && g.cut && read && !asked, Joined());
         waitFor([] { return Logged("Client disconnected") == 1; }, 2000);
+        g_onCameraRead = nullptr;
+    }
+    Serve();
+    {
+        // The server stops with the client still there. The shutdown cuts scans short, and this read is no scan.
+        std::atomic<bool> read{false}, asked{false};
+        Client ai(8003);
+        ai.Ask("set_debug_camera", { { "enable", true }, { "background", true } });
+        g_onCameraRead = [&] { read = true; if (Tot::Requested()) asked = true; };
+        Forget();
+        g_server->Stop(true);
+        check("LANE.07 a stop reads and turns off the camera of a background client too", Called("camera 0") == 1 && read && !asked
+              && Tot::ShutdownRequested(), Joined());
         g_onCameraRead = nullptr;
     }
     Serve();
@@ -1830,6 +1888,15 @@ static void State() {
     check("STATE.07 the process", Get(r, "/process/thread_count", 0) > 2 && Get(r, "/process/working_set_bytes", 0) > 1000000, r["process"].dump());
     check("STATE.08 the game thread", Str(r, "/game_thread/liveness") == "responsive" && Get(r, "/game_thread/hook_fire_count", 0) == 77
           && Get(r, "/game_thread/ms_since_last_fire", 0) == 10 && Get(r, "/game_thread/invoke_timeout_ms", 0) == 5000, r["game_thread"].dump());
+    Sense::RecordDispatch("walk_class", 9000000, GetCurrentProcessId() + 4);   // another client's
+    auto lists = [&](const json& args) {
+        std::string s;
+        for (const auto& c : a.Ask("get_diagnostics", args)["commands"]) if (c.value("cmd", "") != "get_diagnostics") s += c.value("cmd", "") + " ";
+        return s;
+    };
+    const std::string own = lists({ { "own_commands", true } }), all = lists({ { "own_commands", false } });
+    check("STATE.12 the commands of the asking process alone, when it asks for them", own.find("fly_get_state") != std::string::npos && own.find("walk_class") == std::string::npos, own);
+    check("STATE.13 ...every client's otherwise", all.rfind("walk_class ", 0) == 0 && all.find("fly_get_state") != std::string::npos && lists(json::object()) == all, all);
     g_sinceFire = UINT64_MAX;
     Stark::g_live = Stark::GameThreadLiveness::Unknown;
     r = a.Ask("get_diagnostics", { { "limit", 1 } });
@@ -2504,6 +2571,62 @@ static void Classes() {
     check("CLASS.28 ...and its interfaces' when asked, each named", Get(r, "/count", 0) == 4 && RowOf(r["functions"], "name", "Talk").value("interface", "") == "Talker"
           && !Has(RowOf(r["functions"], "name", "GiveGold"), "interface"), Body(r).dump());
 
+    {   // [USMAP-NESTED-CONTAINER-2026-12-30] an inner that is a container itself, or an enum wider than a byte
+        const std::vector<uintptr_t> was = g.all;
+        const uintptr_t cVault = Class("BP_Vault_C", g["Object"], Props({
+            { "OptionalProperty", "Loot", 0x28, 16 }, { "OptionalProperty", "Index", 0x38, 80 }, { "OptionalProperty", "Twice", 0x88, 8 },
+            { "MapProperty", "Table", 0x90, 80 }, { "SetProperty", "Seen", 0xE0, 80 }, { "ArrayProperty", "Flags", 0x130, 16 },
+            { "ArrayProperty", "Ranks", 0x140, 16 }, { "OptionalProperty", "Deep", 0x150, 40 } }), 0x178, g["/Game/Hero"]);
+        const auto inner = [](const char* type, int32_t size, uintptr_t a = 0, uintptr_t b = 0) {
+            const uintptr_t p = Props({ { type, "Inner", 0, size } });
+            if (a) PutP(p, DynOff::FSTRUCTPROP_STRUCT, a);
+            if (b) PutP(p, DynOff::FSTRUCTPROP_STRUCT + 8, b);
+            return p;
+        };
+        const auto of = [&](const char* name, uintptr_t a, uintptr_t b = 0) {
+            PutP(g_field[name], DynOff::FARRAYPROP_INNER, a);
+            if (b) PutP(g_field[name], DynOff::FSTRUCTPROP_STRUCT + 8, b);
+        };
+        const auto enumOf = [&](const char* under, int32_t size) {
+            const uintptr_t p = Props({ { "EnumProperty", "Inner", 0, size } });
+            PutP(p, DynOff::FENUMPROP_ENUM, g["EColor"]);
+            PutP(p, DynOff::FENUMPROP_ENUM - 8, Props({ { under, "UnderlyingType", 0, size } }));
+            return p;
+        };
+        of("Loot", inner("ArrayProperty", 16, inner("StructProperty", 8, g["StatSet"])));
+        of("Index", inner("MapProperty", 80, inner("NameProperty", 8), enumOf("UInt32Property", 4)));
+        of("Twice", inner("OptionalProperty", 8, inner("IntProperty", 4)));
+        of("Table", inner("NameProperty", 8), inner("OptionalProperty", 16, inner("ObjectProperty", 8, g["Actor"])));
+        of("Seen", enumOf("Int16Property", 2));
+        of("Flags", enumOf("UInt32Property", 4));
+        of("Ranks", enumOf("ByteProperty", 1));
+        uintptr_t deep = inner("IntProperty", 4);
+        for (int i = 0; i < 20; ++i) deep = inner("OptionalProperty", 8, deep);
+        PutP(deep, DynOff::FARRAYPROP_INNER, deep);   // one that holds itself, as what is no property may read
+        of("Deep", deep);
+        g.all.push_back(cVault);
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        const json vault = c.Ask("walk_class", { { "addr", Hex(cVault) } }).value("class", json::object());
+        g.all = was;
+        g.objects.Fill(g.all);
+        Aura::InitWithExtendedLayout(g.objects.Addr(), 24);
+        const auto have = [&](const char* name) { return RowOf(vault["fields"], "name", name); };
+        const json loot = have("Loot"), index = have("Index"), table = have("Table");
+        check("CLASS.29 what an optional's list, map or optional holds", Str(loot, "/inner_type") == "ArrayProperty" && Str(loot, "/inner_of/type") == "ArrayProperty"
+              && Get(loot, "/inner_of/size", 0) == 16 && Str(loot, "/inner_of/inner_type") == "StructProperty" && Str(loot, "/inner_of/inner_struct_type") == "StatSet"
+              && Str(index, "/inner_of/key_type") == "NameProperty" && Str(index, "/inner_of/value_type") == "EnumProperty" && Str(index, "/inner_of/value_enum") == "EColor"
+              && Str(index, "/inner_of/value_of/enum_underlying") == "UInt32Property"
+              && Str(have("Twice"), "/inner_of/inner_type") == "IntProperty", loot.dump() + index.dump() + have("Twice").dump());
+        check("CLASS.30 ...or a map's optional", !Has(table, "key_of") && Str(table, "/value_of/inner_type") == "ObjectProperty"
+              && Str(table, "/value_of/inner_obj_class") == "Actor", table.dump());
+        check("CLASS.31 an enum wider than a byte, how wide", Get(have("Flags"), "/inner_of/size", 0) == 4 && Str(have("Flags"), "/inner_of/enum_underlying") == "UInt32Property"
+              && Str(have("Flags"), "/inner_of/enum_name") == "EColor" && Get(have("Seen"), "/elem_of/size", 0) == 2
+              && Str(have("Seen"), "/elem_of/enum_underlying") == "Int16Property", have("Flags").dump() + have("Seen").dump());
+        check("CLASS.32 a plain inner says nothing more", !Has(have("Ranks"), "inner_of") && !Has(field("Bag"), "inner_of"), have("Ranks").dump());
+        check("CLASS.33 one that never ends is cut", Str(have("Deep"), "/inner_of/inner_of/type") == "OptionalProperty" && have("Deep").dump().size() < 4000, have("Deep").dump());
+    }
+
     r = c.Ask("list_classes", { { "game_only", true } });
     json row = RowOf(r["classes"], "class_name", "BP_Hero_C");
     check("CLASS.19 the game's classes", row.value("class_addr", "") == hero && row.value("super_name", "") == "Actor" && row.value("property_count", 0) == 11
@@ -2683,6 +2806,20 @@ static void Instances() {
     // [FIXED-ARRAY-PAST-FIRST-2026-12-23]
     const uintptr_t rowClass = Class("BP_Row_C", 0, Props({ { "IntProperty", "Stats", 0x40, 4 }, { "IntProperty", "Last", 0x50, 4 } }), 0x60);
     Put32(g_field["Stats"], DynOff::FPROPERTY_ELEMSIZE - 4, 3);
+    {
+        std::vector<uintptr_t> with = g.all;
+        with.push_back(rowClass);
+        g.objects.Fill(with);
+        const auto found = [&](const char* query) { return c.Ask("search_properties", { { "query", query }, { "game_only", false } })["results"]; };
+        const json rows = found("stats"), one = found("stats[2]"), last = found("last");
+        const json second = RowOf(rows, "prop_name", "Stats[1]");
+        check("PROP.17 a fixed array has a row for each value, and each says how many", second.value("prop_offset", 0) == 0x44 && second.value("array_dim", 0) == 3
+              && second.value("prop_size", 0) == 4 && !RowOf(rows, "prop_name", "Stats[2]").empty() && one.size() == 1 && one[0].value("prop_offset", 0) == 0x48
+              && last.size() == 1 && !Has(last[0], "array_dim"), rows.dump() + one.dump());
+        const json batch = c.Ask("search_properties_batch", { { "queries", { "stats" } }, { "game_only", false } })["per_query"][0]["results"];
+        check("PROP.18 the searches together name it once, with its count", RowOf(batch, "class_name", "BP_Row_C").value("prop_name", "") == "Stats" && RowOf(batch, "class_name", "BP_Row_C").value("array_dim", 0) == 3 && RowOf(batch, "prop_name", "Stats[1]").empty(), batch.dump());
+        g.objects.Fill(g.all);
+    }
     const uintptr_t shelf = Obj(rowClass, "Shelf", 0);
     for (int i = 0; i < 3; ++i) Put32(shelf, 0x40 + 4 * i, 10 * i + 10);
     r = c.Ask("walk_instance", { { "addr", Hex(shelf) } });
@@ -3249,7 +3386,7 @@ static void Invokes() {
     r = c.Ask("invoke_function", call);
     check("INV.10 a call the game has not made yet: its string stays, nothing is read back", Ok(r) && Get(r, "/result", 0) == -5 && Str(r, "/error").find("game-thread dispatch timeout") != std::string::npos
           && !Has(r, "message") && !Has(r, "str_results") && kept && std::wstring(kept) == L"Later", Body(r).dump());
-    for (const auto& [rc, text] : std::vector<std::pair<int, const char*>>{ { -1, "invalid args" }, { -2, "vtable read failed" }, { -3, "ProcessEvent offset not found" }, { -4, "exception during call" },
+    for (const auto& [rc, text] : std::vector<std::pair<int, const char*>>{ { -1, "invalid args" }, { -2, "vtable read failed" }, { -3, "rejected" }, { -4, "exception during call" },
                                                                             { -7, "never dispatched" }, { -8, "repeating worker invoke refused" }, { -99, "error code -99" } }) {
         g_invokeRc = rc;
         r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" } });
@@ -3405,8 +3542,11 @@ static void Fields() {
     Put32(reinterpret_cast<uintptr_t>(g.objects.items.get()), Ubel::GetIndex(h0) * 24 + 16, kSerial);
 
     const uintptr_t sLink = Obj(g_metaStruct, "ItemLink", game);
-    PutP(sLink, DynOff::USTRUCT_CHILDPROPS, Props({ { "ObjectProperty", "To", 0, 8 }, { "IntProperty", "Weight", 8, 4 } }));
+    PutP(sLink, DynOff::USTRUCT_CHILDPROPS, Props({ { "ObjectProperty", "To", 0, 8 }, { "IntProperty", "Weight", 8, 4 }, { "ByteProperty", "Hue", 12, 1 }, { "ByteProperty", "Dye", 13, 1 },
+                                                    { "EnumProperty", "Sort", 14, 1 } }));
     PutP(g_field["To"], DynOff::FSTRUCTPROP_STRUCT, cActor);
+    for (const char* hue : { "Hue", "Dye" }) PutP(g_field[hue], DynOff::FBYTEPROP_ENUM, g["EColor"]);
+    PutP(g_field["Sort"], DynOff::FENUMPROP_ENUM, g["EEmpty"]);
     Put32(sLink, DynOff::USTRUCT_PROPSSIZE, 16);
 
     const uintptr_t cChest = Class("BP_Chest_C", g["Object"], Props({
@@ -3453,7 +3593,7 @@ static void Fields() {
     const uintptr_t hooks = Blob(48), links = Blob(32), guests = Blob(16), tints = Blob(8), assets = Blob(0x50);
     PutWeak(hooks, 8, h0, kSerial); Put32(hooks, 16, FName("Hooked"));
     PutArray(chest, 0x60, hooks, 2);
-    PutP(links, 0, h1); Put32(links, 8, 30); Put32(links, 24, 40);
+    PutP(links, 0, h1); Put32(links, 8, 30); Put32(links, 12, 5); Put32(links, 24, 40);
     PutArray(chest, 0x70, links, 2);
     PutP(guests, 0, h1);
     PutArray(chest, 0x80, guests, 2);
@@ -3509,13 +3649,19 @@ static void Fields() {
     is("FIELD.11 delegates: the pad is each element's, not the field's", "Hooks", array("Hooks", "DelegateProperty", 24, 2, hooks, { { "array_elem_delegate_pad", 8 }, { "elements", {
         { { "i", 0 }, { "v", "Hero0::Hooked" }, { "h", field("Hooks")["elements"][0]["h"] }, { "pa", Hex(h0) }, { "pn", "Hero0" }, { "pc", "BP_Hero_C" } },
         { { "i", 1 }, { "v", "(unbound)" }, { "h", field("Hooks")["elements"][1]["h"] } } } } }));
-    is("FIELD.12 structs: their members, and what a member leads to", "Links", array("Links", "StructProperty", 16, 2, links, { { "array_struct_type", "ItemLink" }, { "array_struct_class_addr", Hex(sLink) }, { "elements", {
-        { { "i", 0 }, { "v", "{To=Hero1, Weight=30}" }, { "h", field("Links")["elements"][0]["h"] }, { "sf", {
+    // Each enum member says which enum it is; the names are sent once for the whole array, and not at all where unknown.
+    auto hues = [&](const char* hue) { return json{ { { "n", "Hue" }, { "t", "ByteProperty" }, { "o", 12 }, { "s", 1 }, { "v", hue }, { "ea", Hex(g["EColor"]) } },
+                                                    { { "n", "Dye" }, { "t", "ByteProperty" }, { "o", 13 }, { "s", 1 }, { "v", "EColor::Red" }, { "ea", Hex(g["EColor"]) } },
+                                                    { { "n", "Sort" }, { "t", "EnumProperty" }, { "o", 14 }, { "s", 1 }, { "v", "0" }, { "ea", Hex(g["EEmpty"]) } } }; };
+    auto plus = [](json a, const json& b) { for (const json& x : b) a.push_back(x); return a; };
+    is("FIELD.12 structs: their members, and what a member leads to", "Links", array("Links", "StructProperty", 16, 2, links, { { "array_struct_type", "ItemLink" }, { "array_struct_class_addr", Hex(sLink) },
+        { "member_enums", { { { "addr", Hex(g["EColor"]) }, { "entries", colours } } } }, { "elements", {
+        { { "i", 0 }, { "v", "{To=Hero1, Weight=30, Hue=EColor::Green, Dye=EColor::Red, Sort=0}" }, { "h", field("Links")["elements"][0]["h"] }, { "sf", plus({
             { { "n", "To" }, { "t", "ObjectProperty" }, { "o", 0 }, { "s", 8 }, { "v", "Hero1" }, { "pa", Hex(h1) }, { "pn", "Hero1" }, { "pc", "BP_Hero_C" }, { "pca", Hex(g["BP_Hero_C"]) } },
-            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "30" } } } } },
-        { { "i", 1 }, { "v", "{To=null, Weight=40}" }, { "h", "00000000000000002800000000000000" }, { "sf", {
+            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "30" } } }, hues("EColor::Green")) } },
+        { { "i", 1 }, { "v", "{To=null, Weight=40, Hue=EColor::Red, Dye=EColor::Red, Sort=0}" }, { "h", "00000000000000002800000000000000" }, { "sf", plus({
             { { "n", "To" }, { "t", "ObjectProperty" }, { "o", 0 }, { "s", 8 }, { "v", "null" } },
-            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "40" } } } } } } } }));
+            { { "n", "Weight" }, { "t", "IntProperty" }, { "o", 8 }, { "s", 4 }, { "v", "40" } } }, hues("EColor::Red")) } } } } }));
     is("FIELD.13 objects, and none", "Guests", array("Guests", "ObjectProperty", 8, 2, guests, { { "elements", {
         { { "i", 0 }, { "v", "Hero1 (BP_Hero_C)" }, { "h", field("Guests")["elements"][0]["h"] }, { "pa", Hex(h1) }, { "pn", "Hero1" }, { "pc", "BP_Hero_C" } },
         { { "i", 1 }, { "v", "null" }, { "h", "0000000000000000" } } } } }));

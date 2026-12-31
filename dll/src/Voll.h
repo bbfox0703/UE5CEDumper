@@ -302,11 +302,13 @@ inline nlohmann::json HolderToJson(const Holder& h) {
     return j;
 }
 
-// The holders as one compact JSON array, at most `budget` bytes, then " more=N" when some did not fit. Never throws:
+// The holders as one compact JSON array, at most `budget` bytes, then " more=N" for the ones left out: those that did
+// not fit, and those of `inUse` connections that are not among `holders` at all -- another copy of the DLL in this
+// process has them, or they are closing. Never throws:
 // invalid UTF-8 in a name is replaced, not thrown on -- on the accept thread, a throw would end the server.
-inline std::string HoldersJson(const std::vector<Holder>& holders, size_t budget = kHoldersLineBudget) {
+inline std::string HoldersJson(const std::vector<Holder>& holders, size_t budget = kHoldersLineBudget, size_t inUse = 0) {
     std::string out = "[";
-    size_t listed = 0, more = 0;
+    size_t listed = 0, more = inUse > holders.size() ? inUse - holders.size() : 0;
     for (const auto& h : holders) {
         const std::string item = HolderToJson(h).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         if (out.size() + (listed ? 1 : 0) + item.size() + 1 > budget) { ++more; continue; }
@@ -441,6 +443,15 @@ inline bool IsDebugCameraFunction(const std::string& funcName) {
     return n == "toggledebugcamera" || n == "enabledebugcamera" || n == "disabledebugcamera";
 }
 
+// "<class>::<field>" of a force-field job, as its hold is named. A fixed array's first value goes by two names, `Stats`
+// and `Stats[0]`: one hold, by the first.
+inline std::string ForceFieldJob(const std::string& cls, std::string field) {
+    constexpr std::string_view first = "[0]";
+    if (field.size() > first.size() && field.compare(field.size() - first.size(), first.size(), first) == 0)
+        field.resize(field.size() - first.size());
+    return cls + "::" + field;
+}
+
 // The names of the holds a pipe request changes, from its command and keys; empty for a command that changes none.
 // `reset_all_fields` changes every force-field job, which the caller lists (`forceFieldJobs`, "<class>::<field>").
 inline std::vector<std::string> HoldsChangedBy(const std::string& cmd, const nlohmann::json& request,
@@ -477,7 +488,7 @@ inline std::vector<std::string> HoldsChangedBy(const std::string& cmd, const nlo
     if (cmd == "force_field" || cmd == "reset_field") {
         const std::string cls = str("class_name"), field = str("field_name");
         if (cls.empty() || field.empty()) return {};
-        return {std::string(Grimoire::HOLD_FORCE_FIELD_PREFIX) + cls + "::" + field};
+        return {std::string(Grimoire::HOLD_FORCE_FIELD_PREFIX) + ForceFieldJob(cls, field)};
     }
     if (cmd == "reset_all_fields") {
         std::vector<std::string> out;

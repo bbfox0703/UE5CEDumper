@@ -303,6 +303,24 @@ public class CoordinateLibraryStoreTests : IDisposable
         Assert.False(File.Exists(_store.FilePathFor("game")));
     }
 
+    /// <summary>[COORDSTORE-LOCKED-2026-12-30] A library that could not be opened for a moment (an antivirus, a backup) is not
+    /// lost to the edits made on the empty list shown instead.</summary>
+    [Fact]
+    public void A_library_that_could_not_be_read_once_is_kept_when_it_is_saved_over()
+    {
+        _store.Save("game", FileWith(new CoordEntry { Uid = "a", Label = "Imported" }));   // one save: no .bak yet
+        var path = _store.FilePathFor("game");
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Empty(_store.Load("game").Entries);
+
+        _store.Save("game", FileWith(new CoordEntry { Uid = "b", Label = "First" }));
+        _store.Save("game", FileWith(new CoordEntry { Uid = "b", Label = "Second" }));
+
+        Assert.Contains(Directory.GetFiles(Path.GetDirectoryName(path)!), f => File.ReadAllText(f).Contains("Imported"));
+        // One copy: a save after the first knows what the file holds.
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.corrupt-*"));
+    }
+
     [Fact]
     public void SavePreClearBackup_SurvivesTheDeleteItGuards()
     {

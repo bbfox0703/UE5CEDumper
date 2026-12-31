@@ -58,6 +58,9 @@ internal static class CeMailboxLayout
                                         // another instance already owns the pipe
 
     // Cmd opcodes (must match Mimic.h Cmd enum).
+    public const int CmdInvoke         = 1;   // CMD_INVOKE
+    public const int CmdFindInstance   = 2;   // CMD_FIND_INSTANCE
+    public const int CmdFindFunction   = 3;   // CMD_FIND_FUNCTION
     public const int CmdSetDebugCamera = 7;   // CMD_SET_DEBUG_CAMERA
     // Teleport's opcode lives here like the rest (the class summary above names Teleport as
     // a consumer): a generator that keeps a private copy of it gives the most-used opcode

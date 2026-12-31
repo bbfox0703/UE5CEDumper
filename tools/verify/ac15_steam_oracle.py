@@ -21,7 +21,7 @@ scan still do what it is specified to do", not "is the specification good":
   * `Engine\` roots are a fallback used only when the primary tiers yielded nothing for that game;
   * `seenBinDirs` is global across every library and every game, not per-game;
   * one exe per Binaries\Win64, first match wins in directory order;
-  * the stub list is exactly four names.
+  * the helper list is UeProcessDetector.SkipExe, and a *-Win64-Shipping.exe wins over whatever sorts before it.
 
 Source of every rule: ui/UE5DumpUI/Services/ProxyDeployService.cs
 (`ScanGameFolder` / `CollectBinariesRoots` / `ScanBinariesDir` / `IsKnownStubExe`) and
@@ -51,7 +51,8 @@ SKIP_DIRS = {"binaries", "content", "saved", "intermediate",
 
 # ── ProxyDeployService.cs (IsKnownStubExe) ─────────────────────
 STUB_EXES = {"crashreportclient.exe", "unrealeditor.exe",
-             "ue4editor.exe", "unrealfrontend.exe"}
+             "ue4editor.exe", "unrealfrontend.exe", "unrealcefsubprocess.exe", "epicwebhelper.exe",
+             "eosoverlayrenderer-win64-shipping.exe", "crashpad_handler.exe", "postcrashdump.exe", "ue5dumpui.exe"}
 
 
 def steam_install_path():
@@ -101,7 +102,7 @@ def collect_roots(d, game_dir, depth, primary, engine_roots):
         pass  # permission / reparse point — contributes nothing, as in the C#
 
 
-def scan_binaries_dir(game_name, game_dir, root, games, seen, rejects):
+def scan_binaries_dir(game_name, root, games, seen, rejects):
     """ScanBinariesDir — returns True if it added a row."""
     bin_dir = os.path.join(root, "Binaries", "Win64")
     if not os.path.isdir(bin_dir):
@@ -118,33 +119,34 @@ def scan_binaries_dir(game_name, game_dir, root, games, seen, rejects):
         rejects.append((game_name, bin_dir, f"enumerate failed: {ex}"))
         return False
 
-    has_engine = (os.path.isdir(os.path.join(root, "Engine"))
-                  or os.path.isdir(os.path.join(game_dir, "Engine")))
+    def add(exe):
+        stem = os.path.splitext(os.path.basename(exe))[0]
+        games.append((game_name or stem.replace("-Win64-Shipping", ""), exe, bin_dir))
+        return True
 
-    # Pass 1: standard UE naming, or an Engine folder nearby.
+    # Pass 1: standard UE naming.
     for exe in exes:
         name = os.path.basename(exe)
         if name.lower() in STUB_EXES:
             rejects.append((game_name, name, "known stub"))
             continue
-        if "-win64-shipping" in name.lower() or has_engine:
-            games.append((game_name, exe, bin_dir))
-            return True
+        if "-win64-shipping" in name.lower():
+            return add(exe)
     # Pass 2: any non-stub exe at all.
     for exe in exes:
         name = os.path.basename(exe)
         if name.lower() in STUB_EXES:
             continue
-        games.append((game_name, exe, bin_dir))
-        return True
+        return add(exe)
     if exes:
         rejects.append((game_name, bin_dir, "only stub exes"))
     return False
 
 
-def scan_game_folder(game_dir, games, seen, rejects):
+def scan_game_folder(game_dir, games, seen, rejects, game_name=None):
     """ScanGameFolder — shallowest primary depth wins, Engine only as fallback."""
-    game_name = os.path.basename(game_dir)
+    if game_name is None:
+        game_name = os.path.basename(game_dir)
     primary, engine_roots = [], []
     collect_roots(game_dir, game_dir, 0, primary, engine_roots)
 
@@ -155,7 +157,7 @@ def scan_game_folder(game_dir, games, seen, rejects):
             by_depth.setdefault(depth, []).append(d)
         for depth in sorted(by_depth):
             for root in by_depth[depth]:
-                scan_binaries_dir(game_name, game_dir, root, games, seen, rejects)
+                scan_binaries_dir(game_name, root, games, seen, rejects)
             if len(games) != before:
                 break
         if len(games) != before:

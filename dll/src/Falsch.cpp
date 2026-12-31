@@ -360,7 +360,16 @@ Report VetHookTarget(uintptr_t target) {
         r.verdict = Verdict::Unsafe;
         return r;
     }
-    return CheckTrampoline(bytes, sizeof(bytes), target);
+    r = CheckTrampoline(bytes, sizeof(bytes), target);
+    r.read = true;
+    std::copy(std::begin(bytes), std::end(bytes), r.code.begin());
+    return r;
+}
+
+bool StillAsVetted(uintptr_t target, const Report& vet) {
+    uint8_t now[kSpan];
+    std::string why;
+    return vet.read && ReadTarget(target, now, why) && std::equal(std::begin(now), std::end(now), vet.code.begin());
 }
 
 }  // namespace Falsch

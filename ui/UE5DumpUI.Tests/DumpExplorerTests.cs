@@ -44,6 +44,23 @@ public class DumpExplorerTests
 
     // ---- Reader ----
 
+    // [FIXED-ARRAY-REST-2026-12-23]
+    [Fact]
+    public async Task Reader_ShowsAFixedArrayWithItsCount()
+    {
+        var path = await WriteTempAsync(SampleJsonl.Replace("\"props\":[{\"name\":\"Mana\",\"type\":\"FloatProperty\",",
+            "\"props\":[{\"name\":\"Kits\",\"type\":\"StructProperty\",\"offset\":80,\"size\":8,\"array_dim\":2,\"struct_type\":\"FKit\"}," +
+            "{\"name\":\"Mana\",\"type\":\"FloatProperty\",\"array_dim\":3,"));
+        try
+        {
+            var model = await DumpJsonlReader.ReadAsync(path, ct: TestContext.Current.CancellationToken);
+            Assert.Equal("FloatProperty[3]", model.Entries.Single(e => e.Name == "Mana").TypeInfo);
+            Assert.Equal("StructProperty<FKit>[2]", model.Entries.Single(e => e.Name == "Kits").TypeInfo);
+            Assert.Equal("FloatProperty", model.Entries.Single(e => e.Name == "Health").TypeInfo);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public async Task Reader_FlattensClassesPropsFuncs_AndMeta()
     {
@@ -923,6 +940,57 @@ public class DumpExplorerTests
             Assert.DoesNotContain("classes", vm.HeaderText);
             Assert.DoesNotContain("6", vm.UnmatchedHeader);
             Assert.Empty(vm.Unmatched);
+        }
+        finally { File.Delete(path); }
+    }
+
+    // ---- [DUMPEXP-MATCH-FAILED-EMPTY-2026-12-30] a live match that fails leaves the file loaded ----
+
+    private sealed class FailingListDump(Exception fail) : StubDumpService
+    {
+        public override Task<EngineState> GetPointersAsync(CancellationToken ct = default)
+            => Task.FromResult(new EngineState { ModuleName = "Game.exe" });
+
+        public override Task<ObjectListResult> GetObjectListAsync(int offset, int limit, CancellationToken ct = default, bool includePath = false)
+            => Task.FromException<ObjectListResult>(fail);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]      // a disconnect: the pipe client cancels the request with no token
+    public async Task Vm_load_whose_live_match_fails_keeps_the_files_rows_and_says_the_match_failed(bool dropped)
+    {
+        var path = await WriteTempAsync(SampleJsonl);
+        try
+        {
+            Exception fail = dropped ? new OperationCanceledException() : new IOException("pipe down");
+            var vm = new DumpExplorerViewModel(new FailingListDump(fail), new NoopLogger(), new MockPlatformService(Path.GetTempPath()));
+            vm.SetConnected(true);
+
+            await vm.LoadFromPathAsync(path);
+
+            Assert.True(vm.HasFile);
+            Assert.Equal(6, vm.Unmatched.Count);
+            Assert.DoesNotContain("Load failed", vm.StatusText);
+            Assert.StartsWith("The file is loaded", vm.StatusText);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Vm_load_whose_identity_probe_fails_keeps_the_files_rows()
+    {
+        var path = await WriteTempAsync(SampleJsonl);
+        try
+        {
+            var dump = LiveGameWithPlayer();
+            dump.FailPointers = true;
+            var vm = CreateVm(dump, new MockPlatformService(Path.GetTempPath()));
+            vm.SetConnected(true);
+
+            await vm.LoadFromPathAsync(path);
+
+            Assert.Equal(6, vm.Unmatched.Count);
         }
         finally { File.Delete(path); }
     }

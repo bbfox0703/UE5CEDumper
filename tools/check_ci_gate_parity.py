@@ -46,7 +46,7 @@ EXIT_CHECK = re.compile(r"^if\s*\(\s*\$LASTEXITCODE\s+-ne\s+0\s*\)\s*\{\s*throw\
 
 
 def ci_invocations(text: str):
-    """-> [(command, checked)] for every `& $py tools/...` line of the CI text. `checked`: the very next non-blank
+    """-> [(command, checked)] for every `& $py tools/...` or `& $py scripts/...` line of the CI text. `checked`: the very next non-blank
     line throws on a non-zero $LASTEXITCODE."""
     lines = text.splitlines()
     runs = []
@@ -54,7 +54,7 @@ def ci_invocations(text: str):
         s = line.strip()
         if s.startswith("#"):
             continue
-        m = re.match(r"&\s*\$py\s+(tools/\S+\.py(?:\s+[^;|]*?)?)\s*$", s)
+        m = re.match(r"&\s*\$py\s+((?:tools|scripts)/\S+\.py(?:\s+[^;|]*?)?)\s*$", s)
         if m:
             nxt = next((ln.strip() for ln in lines[i + 1:] if ln.strip()), "")
             runs.append((normalise(re.sub(r"\s+", " ", m.group(1)).strip()), bool(EXIT_CHECK.match(nxt))))
@@ -90,6 +90,9 @@ _SELFTEST = [
     ("a CI gate check_all lacks",
      "\n".join(["  & $py tools/a.py", _THROW, "  & $py tools/b.py --x", _THROW, "  & $py tools/c.py", _THROW]),
      ([], ["tools/c.py"], [])),
+    ("a script under scripts/ is a gate as well",
+     "\n".join(["  & $py tools/a.py", _THROW, "  & $py tools/b.py --x", _THROW, "  & $py scripts/c.py", _THROW]),
+     ([], ["scripts/c.py"], [])),
     ("a commented-out gate line does not count",
      "\n".join(["  & $py tools/a.py", _THROW, "  # & $py tools/b.py --x", _THROW]), ([("b", "tools/b.py --x")], [], [])),
     ("a gate line with NO exit check after it",

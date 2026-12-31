@@ -61,8 +61,18 @@ public class ExperimentalTeardownTests : IDisposable
             ClassName = "BP_Player_C", FieldName = "Visibility", Kind = "numeric", Value = 0, Held = 1,
         });
 
+        /// <summary>[EXPOFF-ROUND3-PAUSED] The next ON of any feature waits on this before the DLL takes it.</summary>
+        public TaskCompletionSource<bool>? HoldOn;
+        private async Task HeldOn()
+        {
+            if (HoldOn is not { } hold) return;
+            HoldOn = null;
+            await hold.Task;
+        }
+
         public override async Task<int> SetForegroundLockAsync(bool enable, CancellationToken ct = default)
         {
+            if (enable) await HeldOn();
             if (!enable)
             {
                 Off.Add("foreground");
@@ -99,9 +109,10 @@ public class ExperimentalTeardownTests : IDisposable
 
         private FlyStatus FlyNow => new() { HasCmc = !NoPawn, Active = Fly, State = Fly ? 1 : 0 };
 
-        public override Task<FlyStatus> FlySetAsync(bool? enable, double? speed, int? preset, bool? noclip,
+        public override async Task<FlyStatus> FlySetAsync(bool? enable, double? speed, int? preset, bool? noclip,
                                                     CancellationToken ct = default)
         {
+            if (enable == true) await HeldOn();
             if (enable is bool on)
             {
                 if (!on)
@@ -111,7 +122,7 @@ public class ExperimentalTeardownTests : IDisposable
                 }
                 Fly = on;
             }
-            return Task.FromResult(FlyNow);
+            return FlyNow;
         }
 
         public override Task<FlyStatus> FlyGetStateAsync(CancellationToken ct = default)
@@ -120,8 +131,9 @@ public class ExperimentalTeardownTests : IDisposable
             return Task.FromResult(FlyNow);
         }
 
-        public override Task<SeeThroughStatus> SeeThroughSetAsync(bool? enable, int? count, CancellationToken ct = default)
+        public override async Task<SeeThroughStatus> SeeThroughSetAsync(bool? enable, int? count, CancellationToken ct = default)
         {
+            if (enable == true) await HeldOn();
             if (enable is bool on)
             {
                 if (!on)
@@ -131,7 +143,7 @@ public class ExperimentalTeardownTests : IDisposable
                 }
                 SeeThrough = on;
             }
-            return Task.FromResult(new SeeThroughStatus { Active = SeeThrough, HasTarget = true });
+            return new SeeThroughStatus { Active = SeeThrough, HasTarget = true };
         }
 
         public override Task<SeeThroughStatus> SeeThroughGetStateAsync(CancellationToken ct = default)
@@ -163,10 +175,11 @@ public class ExperimentalTeardownTests : IDisposable
         /// <summary>The hold reaches Solide, which arms it, and its answer is lost.</summary>
         public bool HoldThrows;
 
-        public override Task<ForceFieldResult> ForceFieldAsync(string className, string fieldName, string kind,
+        public override async Task<ForceFieldResult> ForceFieldAsync(string className, string fieldName, string kind,
                                                                double value = 0, bool on = false, CancellationToken ct = default)
         {
-            if (RefuseCode < 0) return Task.FromResult(new ForceFieldResult { Code = RefuseCode });
+            await HeldOn();
+            if (RefuseCode < 0) return new ForceFieldResult { Code = RefuseCode };
             if (HoldThrows)
             {
                 Forced.Add(new ForcedFieldInfo { ClassName = className, FieldName = fieldName, Kind = "numeric", Value = 0, Held = 1 });
@@ -177,7 +190,7 @@ public class ExperimentalTeardownTests : IDisposable
                 {
                     ClassName = className, FieldName = fieldName, Kind = "numeric", Value = 0, Held = NoInstance ? 0 : 1,
                 });
-            return Task.FromResult(new ForceFieldResult { Held = NoInstance ? 0 : 1, Resolved = !NoInstance });
+            return new ForceFieldResult { Held = NoInstance ? 0 : 1, Resolved = !NoInstance };
         }
 
         public override Task<int> ResetFieldAsync(string className, string fieldName, CancellationToken ct = default)
@@ -279,6 +292,64 @@ public class ExperimentalTeardownTests : IDisposable
     /// click in the UI, so the game is unfocused, and a game that idles when unfocused could no longer run the
     /// See-through un-hide or the noclip collision restore, which need its game thread.</summary>
     private static readonly string[] AllOff = { "fly", "seethrough", "reset_field " + FakeDll.Meter, "foreground" };
+
+    /// <summary>[EXPOFF-ROUND3-PAUSED] A card's ON the DLL has not answered yet: the card does not say it runs, so an
+    /// untick that read the card at once would leave it on behind the hidden card.</summary>
+    [Theory]
+    [InlineData("fly")]
+    [InlineData("seethrough")]
+    [InlineData("stealth")]
+    [InlineData("foreground")]
+    public async Task Unticked_while_an_ON_is_still_on_its_way_that_goes_off_too(string which)
+    {
+        var (vm, dll, _, gate) = Make(enabled: true);
+        await Connect(vm);
+        await vm.DetectStealthMeterCommand.ExecuteAsync(null);
+        var answer = dll.HoldOn = new TaskCompletionSource<bool>();
+        var on = (which switch
+        {
+            "fly" => vm.ApplyFlyCommand,
+            "seethrough" => vm.ApplySeeThroughCommand,
+            "stealth" => vm.HoldStealthCommand,
+            _ => vm.ForceForegroundLockOnCommand,
+        }).ExecuteAsync(null);
+
+        gate.IsEnabled = false;
+        var teardown = vm.ExperimentalTeardown;
+        await Task.Yield();
+        answer.SetResult(true);
+        await on;
+        await teardown;
+
+        Assert.False(dll.Fly);
+        Assert.False(dll.SeeThrough);
+        Assert.Empty(dll.Forced);
+        Assert.Equal(0, dll.Foreground);
+        Assert.False(gate.TeardownOwed);
+    }
+
+    [Fact]
+    public async Task Ticked_again_while_the_untick_still_waits_what_runs_is_left_alone()
+    {
+        var (vm, dll, _, gate) = Make(enabled: true);
+        await Connect(vm);
+        var answer = dll.HoldOn = new TaskCompletionSource<bool>();
+        var on = vm.ApplySeeThroughCommand.ExecuteAsync(null);
+
+        gate.IsEnabled = false;
+        var teardown = vm.ExperimentalTeardown;
+        await Task.Yield();
+        gate.IsEnabled = true;
+        await vm.ForceForegroundLockOnCommand.ExecuteAsync(null);
+        answer.SetResult(true);
+        await on;
+        await teardown;
+
+        Assert.True(dll.SeeThrough);
+        Assert.Equal(1, dll.Foreground);
+        Assert.Equal("ON", vm.ForegroundLockState);
+        Assert.False(gate.TeardownOwed);
+    }
 
     [Fact]
     public async Task Unticked_while_connected_everything_the_features_run_goes_off_at_once()

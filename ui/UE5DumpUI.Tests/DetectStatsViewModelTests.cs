@@ -400,4 +400,26 @@ public class DetectStatsViewModelTests
         await run;
         Assert.Single(vm.Results);
     }
+
+    /// <summary>[DETECT-OLD-ROWS-BACK-2026-12-30] A detection that failed or is still running has no rows; typing in the
+    /// filter must not bring back the run before it.</summary>
+    [Fact]
+    public async Task Detect_TypingInTheFilterWhileItRuns_DoesNotBringBackTheRunBefore()
+    {
+        var dump = new FakeDump();
+        dump.Matches.Add(M("Health", "PlayerCharacter"));
+        var vm = Vm(dump);
+        await vm.DetectCommand.ExecuteAsync(null);
+        Assert.Single(vm.Results);
+
+        dump.HoldSearch = new();
+        var second = vm.DetectCommand.ExecuteAsync(null);
+        vm.FilterText = "health";
+        Assert.Empty(vm.Results);
+
+        dump.HoldSearch.SetException(new IOException("pipe is broken"));
+        await second;
+        vm.FilterText = "";
+        Assert.Empty(vm.Results);
+    }
 }

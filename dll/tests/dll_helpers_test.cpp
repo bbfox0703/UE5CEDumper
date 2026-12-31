@@ -71,6 +71,8 @@ extern "C" {
 #include <memory>   // getenv for DLL_TEST_TRACE
 #include <cstdint>
 #include <cstring>
+#include <limits>
+#include <future>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -923,6 +925,17 @@ static void Test_Voll_HoldLedger() {
     EXPECT("holds: a force-field job is its class and field",
            changed(R"({"cmd":"force_field","class_name":"BP_Hero_C","field_name":"bGodMode"})")
            == std::vector<std::string>({"force_field:BP_Hero_C::bGodMode"}));
+    // [FIXED-ARRAY-REST-2026-12-23] An array's first value has two names, and one lock and one owner.
+    EXPECT("holds * : the first value of an array is one hold by either of its names",
+           changed(R"({"cmd":"force_field","class_name":"Gun","field_name":"Ammo[0]"})")
+           == std::vector<std::string>({"force_field:Gun::Ammo"})
+           && changed(R"({"cmd":"reset_field","class_name":"Gun","field_name":"Ammo[0]"})")
+           == std::vector<std::string>({"force_field:Gun::Ammo"}));
+    EXPECT("holds: any other value is its own",
+           changed(R"({"cmd":"force_field","class_name":"Gun","field_name":"Ammo[10]"})")
+           == std::vector<std::string>({"force_field:Gun::Ammo[10]"})
+           && changed(R"({"cmd":"force_field","class_name":"Gun","field_name":"[0]"})")
+           == std::vector<std::string>({"force_field:Gun::[0]"}));
     EXPECT("holds * : reset_all_fields changes every job there is",
            changed(R"({"cmd":"reset_all_fields"})", {"A::x", "B::y"})
            == std::vector<std::string>({"force_field:A::x", "force_field:B::y"}));
@@ -1324,75 +1337,6 @@ static void Test_Alignment_WeakAndSparseDelegate() {
     // MulticastSparseDelegateProperty: only 1 byte stored on the field.
     EXPECT("SparseDelegate @ 0x5 OK",
            !Scharf::IsAlignmentSuspicious("MulticastSparseDelegateProperty", 0x5, 1, false));
-}
-
-// ----- Tot: when the per-command cancel is still owed ------------------------
-//
-// A cancel latch cleared only when a session connects into an EMPTY connection
-// registry ("firstConn") fits one connection, not the two-lane split: if the
-// BULK lane drops mid-scan while the LIGHT lane stays up, the registry is never
-// empty, so the latch is never cleared and every subsequent scan on the
-// surviving lane aborts instantly -- for the life of the process.
-//
-// Ownership is the right question, not emptiness.
-
-static void Test_Tot_PerCommandStillOwed() {
-    // The two-lane case. Lane 1 (bulk) raised the cancel and is gone;
-    // lane 2 (light) is still connected, so the registry is NOT empty -- but the
-    // raiser is not in it, so the cancel is no longer owed.
-    {
-        const uint64_t owners[] = { 1 };
-        const uint64_t live[]   = { 2 };
-        EXPECT("raiser gone, sibling lane still up -> NOT owed",
-               !Tot::PerCommandStillOwed(owners, 1, live, 1));
-    }
-
-    // Must NOT clear while the raiser is still registered: its orphaned scan has
-    // to keep seeing the cancel until it unwinds.
-    {
-        const uint64_t owners[] = { 1 };
-        const uint64_t live[]   = { 1, 2 };
-        EXPECT("raiser still registered -> still owed",
-               Tot::PerCommandStillOwed(owners, 1, live, 2));
-    }
-
-    // BOTH lanes dropped mid-command. Clearing on the first one's exit would free
-    // a cancel the second still needs -- which is why the monitor records owners
-    // unconditionally rather than only on the first raise.
-    {
-        const uint64_t owners[] = { 1, 2 };
-        const uint64_t live[]   = { 2 };
-        EXPECT("second raiser still live -> still owed",
-               Tot::PerCommandStillOwed(owners, 2, live, 1));
-        const uint64_t none[] = { 9 };
-        EXPECT("neither raiser live -> NOT owed",
-               !Tot::PerCommandStillOwed(owners, 2, none, 1));
-    }
-
-    // The case a firstConn rule DOES handle -- an empty registry. The ownership
-    // rule must still catch it.
-    {
-        const uint64_t owners[] = { 1, 2, 3 };
-        EXPECT("empty registry -> NOT owed (subsumes the old firstConn rule)",
-               !Tot::PerCommandStillOwed(owners, 3, nullptr, 0));
-    }
-
-    // Nobody raised anything: never owed, whatever is connected.
-    {
-        const uint64_t live[] = { 1, 2, 3 };
-        EXPECT("no owners -> never owed",
-               !Tot::PerCommandStillOwed(nullptr, 0, live, 3));
-    }
-
-    // Ids are monotonic and never reused, so a NEW connection that happens to sit
-    // where an old one did must not inherit its cancel. (This is why the owner set
-    // stores a seq and not a pointer -- the allocator reuses addresses.)
-    {
-        const uint64_t owners[] = { 7 };
-        const uint64_t live[]   = { 8 };
-        EXPECT("a later connection does not inherit an earlier one's cancel",
-               !Tot::PerCommandStillOwed(owners, 1, live, 1));
-    }
 }
 
 // ----- Aura: which deep leaves the static scan index already covers -----------
@@ -3093,6 +3037,46 @@ static void Test_ValueScan_BuildNumericTargets() {
         EXPECT("-5 has NO UInt16", ts.Find(DT::UInt16) == nullptr);
         EXPECT("-5 has NO UInt32", ts.Find(DT::UInt32) == nullptr);
         EXPECT("-5 has NO UInt64", ts.Find(DT::UInt64) == nullptr);
+    }
+    // A number no float can hold: nothing of that width equals it -- not 0, not infinity.
+    {
+        using ST = Radar::ScanType;
+        auto matches = [&](const char* text, ST st, float cur) {
+            Radar::NumericTargetSet ts;
+            if (!Radar::BuildNumericTargets(DT::NumericNoByte, text, ts, Radar::RoundMode::Round, st)) return false;
+            return Radar::ComparePredicate(DT::Float, st, reinterpret_cast<const uint8_t*>(&cur),
+                                           ts.FindEntry(DT::Float), nullptr);
+        };
+        const float inf = std::numeric_limits<float>::infinity();
+        EXPECT("float range: Exact 1e-50 is not a float 0", !matches("1e-50", ST::Exact, 0.0f));
+        EXPECT("float range: Exact 1e39 is not a float infinity", !matches("1e39", ST::Exact, inf));
+        EXPECT("float range: Exact -1e39 is not a float -infinity", !matches("-1e39", ST::Exact, -inf));
+        EXPECT("float range: Exact 0 still finds a float 0", matches("0", ST::Exact, 0.0f));
+        EXPECT("float range: Exact inf still finds infinity", matches("inf", ST::Exact, inf));
+        EXPECT("float range: Smaller 1e39 takes every float", matches("1e39", ST::Smaller, 3.0e38f));
+        EXPECT("float range: Bigger -1e39 takes every float", matches("-1e39", ST::Bigger, -3.0e38f));
+        EXPECT("float range: Bigger 1e39 takes none", !matches("1e39", ST::Bigger, 3.0e38f));
+        EXPECT("float range: Bigger 1e-50 takes 0.3", matches("1e-50", ST::Bigger, 0.3f));
+        EXPECT("float range: Bigger 1e-50 does not take 0", !matches("1e-50", ST::Bigger, 0.0f));
+        EXPECT("float range: Smaller 1e-50 takes 0", matches("1e-50", ST::Smaller, 0.0f));
+        EXPECT("float range: Bigger -1e-50 takes 0", matches("-1e-50", ST::Bigger, 0.0f));
+        Radar::NumericTargetSet ts;
+        EXPECT("float range: 1e-50 ok", Radar::BuildNumericTargets(DT::NumericNoByte, "1e-50", ts));
+        EXPECT("float range: 1e-50 keeps its Double", ts.Find(DT::Double) != nullptr);
+
+        auto between = [&](const char* a, const char* b, float cur) {
+            Radar::NumericTargetSet l, h;
+            if (!Radar::BuildNumericBetweenTargets(DT::NumericNoByte, a, b, l, h)) return false;
+            return Radar::ComparePredicate(DT::Float, ST::Between, reinterpret_cast<const uint8_t*>(&cur),
+                                           l.FindEntry(DT::Float), h.Find(DT::Float));
+        };
+        EXPECT("float range: 1e-50..0.5 leaves 0 out", !between("1e-50", "0.5", 0.0f));
+        EXPECT("float range: 1e-50..0.5 takes 0.3", between("1e-50", "0.5", 0.3f));
+        EXPECT("float range: 10..1e39 takes 3e38", between("10", "1e39", 3.0e38f));
+        EXPECT("float range: 10..1e39 leaves infinity out", !between("10", "1e39", inf));
+        EXPECT("float range: 1e39..1e40 takes no infinity", !between("1e39", "1e40", inf));
+        EXPECT("float range: ...nor the largest float", !between("1e40", "1e39", (std::numeric_limits<float>::max)()));
+        EXPECT("float range: -1e39..1e39 takes 0", between("-1e39", "1e39", 0.0f));
     }
     // ---- ordered predicates against a target outside a width's range ---------
     // "Does the target fit this width" is right for Exact and WRONG for the
@@ -9079,6 +9063,10 @@ static void Test_FNameNumberOffset() {
     EXPECT("A9-11: CPN with the DisplayIndex at +4 (UE4 / 5.0) -> Number at +8", DynOff::PickFNameNumberOffset(true, 100, 0) == 8);
     EXPECT("A9-11: CPN with the DisplayIndex at +8 (5.1+) -> Number at +4", DynOff::PickFNameNumberOffset(true, 0, 745) == 4);
     EXPECT("A9-11: CPN with no evidence keeps +4", DynOff::PickFNameNumberOffset(true, 0, 0) == 4);
+    EXPECT("VND583-07: a standard FName has no DisplayIndex", DynOff::FNameDisplayOffsetFor(false, 8, 4) == -1);
+    EXPECT("VND583-07: CPN 5.1+ has it last", DynOff::FNameDisplayOffsetFor(true, 12, 4) == 8);
+    EXPECT("VND583-07: CPN UE4 / 5.0 has it before Number", DynOff::FNameDisplayOffsetFor(true, 12, 8) == 4);
+    EXPECT("VND583-07: CPN with Number moved out has it beside the comparison index", DynOff::FNameDisplayOffsetFor(true, 8, 4) == 4);
 }
 
 // [VND583-07] sizeof(FName) is measured from the engine's NameProperty ElementSize, within the family.
@@ -12736,6 +12724,32 @@ static void Test_Ubel_ReadEnumRawValue() {
     // Guards: null and unusual size are 0, never a crash.
     EXPECT_EQ_U64("null -> 0",   Ubel::ReadEnumRawValue(nullptr, 1), 0);
     EXPECT_EQ_U64("size 3 -> 0", Ubel::ReadEnumRawValue(&b_ff, 3), 0);
+
+    // With its name: a negative that names nothing is asked for again as the unsigned number of its width.
+    const auto named = [](int64_t v) { return std::string(v == 65535 ? "Max" : v == -2 ? "Low" : v == 65533 ? "High" : v == 4294967295 ? "All" : ""); };
+    const auto read = [&](std::initializer_list<uint8_t> bytes) {
+        std::string name;
+        const int64_t raw = Ubel::ReadEnumNamed(bytes.begin(), static_cast<int32_t>(bytes.size()), named, name);
+        return std::to_string(raw) + " " + name;
+    };
+    EXPECT_EQ_STR("uint16 0xFFFF finds its name", read({ 0xFF, 0xFF }), "65535 Max");
+    EXPECT_EQ_STR("a negative that names something stays one", read({ 0xFE, 0xFF }), "-2 Low");
+    EXPECT_EQ_STR("uint16 0xFFFD", read({ 0xFD, 0xFF }), "65533 High");
+    EXPECT_EQ_STR("one that names nothing either way stays signed", read({ 0xF0, 0xFF }), "-16 ");
+    EXPECT_EQ_STR("uint32 0xFFFFFFFF", read({ 0xFF, 0xFF, 0xFF, 0xFF }), "4294967295 All");
+    EXPECT_EQ_STR("eight bytes have no wider reading", read({ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }), "-1 ");
+    EXPECT_EQ_STR("a byte is unsigned already", read({ 0xFF }), "255 ");
+
+    std::string none;
+    const uint8_t flags[2] = { 0x01, 0x80 };
+    EXPECT("one known to be unsigned is that number, named or not", Ubel::ReadEnumNamed(flags, 2, named, none, true) == 0x8001 && none.empty());
+
+    // The integer a wide enum is stored as.
+    const auto stored = [](int32_t size, const char* under) { return FieldInfo::StoredAs("EnumProperty", FieldInfo::WideEnumCode(size, under)); };
+    EXPECT_EQ_STR("a byte stays an enum", stored(1, "ByteProperty"), "EnumProperty");
+    EXPECT_EQ_STR("its underlying type", stored(4, "UInt32Property") + " " + stored(2, "UInt16Property") + " " + stored(8, "UInt64Property"), "UInt32Property UInt16Property UInt64Property");
+    EXPECT_EQ_STR("none, or one of another size: signed", stored(2, "") + " " + stored(4, "ByteProperty") + " " + stored(8, ""), "Int16Property IntProperty Int64Property");
+    EXPECT_EQ_STR("no integer has this size", stored(3, "IntProperty") + " " + stored(0, "") + " " + stored(70000, ""), "EnumProperty EnumProperty EnumProperty");
 }
 
 // The FString/FUtf8String count cap bounds a GARBAGE Count, not display length: a
@@ -12910,6 +12924,14 @@ static void Test_Serie_UE4NameIndexInBounds() {
     EXPECT("large negative rejected", !Serie::UE4NameIndexInBounds(-100000, chunkSize, maxChunks));
     EXPECT("past max chunks rejected",
            !Serie::UE4NameIndexInBounds((maxChunks + 1) * chunkSize, chunkSize, maxChunks));
+}
+
+// A UE5 name pool of N chunk pointers has chunks 0 to N-1: the word after the last one is another field.
+static void Test_Serie_UE5ChunkInBounds() {
+    EXPECT("chunk 0 ok",             Serie::UE5ChunkInBounds(0, 8192));
+    EXPECT("last chunk ok",          Serie::UE5ChunkInBounds(8191, 8192));
+    EXPECT("past the last rejected", !Serie::UE5ChunkInBounds(8192, 8192));
+    EXPECT("negative rejected",      !Serie::UE5ChunkInBounds(-1, 8192));
 }
 
 // Print the test about to run, when DLL_TEST_TRACE is set. build.ps1 sets it under
@@ -13891,6 +13913,50 @@ static void Test_Radar_SessionsLeftIdle() {
     run(many, [&] { return many.Begin(A, {}, {}, {}, {}, false, 8); }, [&](uint64_t id, auto fn) { return many.WithSession(A, id, fn); });
 }
 
+// [RADAR-REFINE-HOLDS-MU] A refine re-reads the game and can take long: it may hold its own session, never the others.
+static void Test_Radar_ARefineHoldsOnlyItsOwnSession() {
+    using namespace Radar;
+    const uint64_t A = 0xA401, B = 0xA402;
+    auto run = [&](auto& mgr, auto begin, auto view) {
+        const uint64_t mine = begin(A), ended = begin(A);
+        // Runs one refine until told to go on, and `meanwhile` beside it; true when `meanwhile` did not wait for it.
+        auto during = [&](uint64_t id, auto meanwhile, auto after) {
+            std::promise<void> entered, go;
+            std::thread refine([&] {
+                mgr.RefineWith(A, id, [&](auto& s) { entered.set_value(); go.get_future().wait(); after(s); });
+            });
+            entered.get_future().wait();
+            auto other = std::async(std::launch::async, meanwhile);
+            const bool free = other.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+            go.set_value();
+            refine.join();
+            other.wait();
+            return free;
+        };
+        bool all = false;
+        EXPECT("refine: another client's scan, view, refine, end and leaving do not wait for it", during(mine, [&] {
+            const uint64_t b = begin(B);
+            all = view(B, b, [](auto&) {}) && mgr.RefineWith(B, b, [](auto&) {}) && mgr.End(B, b) && mgr.DropOwner(B) == 0;
+        }, [](auto&) {}) && all);
+        bool gone = false;
+        size_t left = 99;
+        EXPECT("refine: its own session can be ended meanwhile", during(ended, [&] { gone = mgr.End(A, ended); },
+               [&](auto& s) { s.instances.resize(3); left = s.instances.size(); }) && gone);
+        EXPECT("refine: ...and stays whole for it until it is done", left == 3 && !view(A, ended, [](auto&) {}));
+        size_t seen = 0;
+        EXPECT("refine: a view of the session being refined waits for the result",
+               !during(mine, [&] { view(A, mine, [&](auto& s) { seen = s.instances.size(); }); },
+                       [](auto& s) { s.instances.resize(5); }) && seen == 5);
+        mgr.DropAll();
+    };
+    auto& one = SessionManager::Instance();
+    run(one, [&](uint64_t o) { return one.Begin(o, DataType::Int32, {}, {}, {}); },
+        [&](uint64_t o, uint64_t id, auto fn) { return one.ViewWith(o, id, fn); });
+    auto& many = GroupSessionManager::Instance();
+    run(many, [&](uint64_t o) { return many.Begin(o, {}, {}, {}, {}, false, 8); },
+        [&](uint64_t o, uint64_t id, auto fn) { return many.WithSession(o, id, fn); });
+}
+
 #define RUN(fn) do { if (g_trace) std::printf("[run] %s\n", #fn); fn(); } while (0)
 
 // [PATH-MODULE-NAME-UTF8] get_ce_pointer_info's ce_base is never cut: snprintf'd into a char[128], a long stem
@@ -14665,7 +14731,6 @@ int main() {
     RUN(Test_Alignment_UnknownTypesNotValidated);
     RUN(Test_Alignment_WeakAndSparseDelegate);
 
-    RUN(Test_Tot_PerCommandStillOwed);
     RUN(Test_Aura_DeepLeafCoverage);
     RUN(Test_Ubel_ClassCacheBound);
     RUN(Test_Ubel_EstimateClassInfoBytes);
@@ -14779,6 +14844,7 @@ int main() {
     RUN(Test_Radar_GridColumns);
     RUN(Test_Radar_GroupColumnsAndPicks);
     RUN(Test_Radar_SessionsLeftIdle);
+    RUN(Test_Radar_ARefineHoldsOnlyItsOwnSession);
     RUN(Test_Macht_IsRipRelativeModRM);
     RUN(Test_ValueScan_SparseContainerGeometry);
 
@@ -14985,6 +15051,7 @@ int main() {
     RUN(Test_Serie_UE4EntryIsWide);           // [UE4-WIDE-FNAME] the pre-4.23 entry's wide bit, beside its own slot
     RUN(Test_Aura_IsCleanFName);              // [UE4-WIDE-FNAME-CLEANCHECK] the backward scan's name gate keeps wide names
     RUN(Test_Serie_UE4NameIndexInBounds);     // reject negative UE4 name index
+    RUN(Test_Serie_UE5ChunkInBounds);
 
     // [INVOKEINHERIT-2026-08-20] by-name resolution must climb SuperStruct
     RUN(Test_Ubel_ResolveFunctionInChain);

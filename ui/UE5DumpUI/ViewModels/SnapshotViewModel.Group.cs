@@ -40,11 +40,6 @@ public partial class SnapshotViewModel
     partial void OnGroupCompareSnapshotChanged(SnapshotMeta? value)
     {
         OnPropertyChanged(nameof(IsGroupCompareMode));
-        // The result rows' obj_addr come from the NEWER of the two snapshots, so the
-        // session-validity gate must re-evaluate when the compare pick changes.
-        OnPropertyChanged(nameof(CanUseGroupRowActions));
-        OnPropertyChanged(nameof(CanLocateGroupRowInGWorld));
-        OnPropertyChanged(nameof(CanPushGroupRowToCe));
     }
 
     [ObservableProperty] private bool _isGroupMatching;
@@ -114,20 +109,22 @@ public partial class SnapshotViewModel
     public bool CanRunGroupMatch =>
         GroupSnapshot != null && GroupInputs.Count is >= 2 and <= 4 && !IsGroupMatching;
 
-    /// <summary>The NEWER of the two selected snapshots — the one whose (current-session)
-    /// obj_addr the result rows carry in Mode B (the store reads display fields from
+    /// <summary>The NEWER of the two selected snapshots — the one whose obj_addr a match run
+    /// now would give its rows in Mode B (the store reads display fields from
     /// max(id)). Mode A = the single snapshot.</summary>
     private SnapshotMeta? NewestGroupSnapshot =>
         GroupCompareSnapshot == null ? GroupSnapshot
         : GroupSnapshot == null ? GroupCompareSnapshot
         : (GroupCompareSnapshot.Id > GroupSnapshot.Id ? GroupCompareSnapshot : GroupSnapshot);
 
+    // [SNAPROW-GATE-PICKS-2026-12-30] The launch the candidates' addresses belong to, set by the match that filled them.
+    private string _groupSessionId = "";
+
     /// <summary>The group results' obj_addr is only live in the CURRENT session — gate
     /// the per-slot Live / Copy handoffs (a cross-session address is stale), mirroring
-    /// the diff rows. Validates the NEWER snapshot (the address source), so a larger-id
-    /// compare snapshot from a stale session can't be mis-gated as live.</summary>
+    /// the diff rows. The rows' own launch, not the picks': those can change without a new match.</summary>
     public bool CanUseGroupRowActions =>
-        !string.IsNullOrEmpty(_currentSessionId) && NewestGroupSnapshot?.GameSessionId == _currentSessionId;
+        !string.IsNullOrEmpty(_currentSessionId) && _groupSessionId == _currentSessionId;
 
     // NOT gated on the client IsGWorldAvailable flag: the DLL is the source of truth for GWorld,
     // and a stale/false flag would disable the button on games where GWorld IS resolved.
@@ -140,9 +137,6 @@ public partial class SnapshotViewModel
     partial void OnGroupSnapshotChanged(SnapshotMeta? value)
     {
         OnPropertyChanged(nameof(CanRunGroupMatch));
-        OnPropertyChanged(nameof(CanUseGroupRowActions));
-        OnPropertyChanged(nameof(CanLocateGroupRowInGWorld));
-        OnPropertyChanged(nameof(CanPushGroupRowToCe));
         OnPropertyChanged(nameof(IsGroupCompareMode));   // depends on both snapshots
     }
 
@@ -236,6 +230,7 @@ public partial class SnapshotViewModel
             query.SnapshotIds.Add(GroupSnapshot!.Id);
             if (GroupCompareSnapshot != null && GroupCompareSnapshot.Id != GroupSnapshot!.Id)
                 query.SnapshotIds.Add(GroupCompareSnapshot.Id);   // Mode B (store orders oldest→newest)
+            string rowsSession = NewestGroupSnapshot?.GameSessionId ?? "";
             var res = await Task.Run(() => _store.GroupMatchAsync(query, ct), ct);
 
             SelectedGroupCandidate = null;
@@ -246,6 +241,8 @@ public partial class SnapshotViewModel
                 return;
             }
             foreach (var c in res.Candidates) GroupCandidates.Add(c);
+            _groupSessionId = rowsSession;
+            RaiseDiffRowActionGates();
             var trunc = res.Truncated ? $" (showing first {GroupCandidates.Count:N0})" : "";
             // Say when a slot's witness list hit the cap, as the DLL sibling does: the
             // snapshot corpus truncates it at the same cap, and without this note a field

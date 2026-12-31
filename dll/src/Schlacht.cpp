@@ -19,6 +19,7 @@
 #include "Tot.h"     // Tot::MarkBackgroundWorker — see-through worker ignores per-command cancel
 #include "Routine.h"   // Routine::RunTickGuarded — a throw out of a thread proc is std::terminate
 #include "Ubel.h"
+#include "Solitar.h"    // GetActorBool: an actor's own bHidden
 #include "Stark.h"      // IsGameThreadResponsive — gate the game-thread invokes
 
 #include <algorithm>
@@ -31,6 +32,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -414,10 +416,14 @@ std::atomic<int> s_enableGen{0};
 // one surface at a time — no LineTraceMulti / TArray<FHitResult> (which would leak
 // the engine-allocated OutHits every tick). Pawns/Characters (and the pawn itself)
 // are skipped: kept visible, passed through, and do NOT consume the pierce depth.
+// So is an actor the GAME hides: hidden actors keep their collision, and un-hiding it
+// later would show what the game meant to stay hidden. `ours` are the ones we hid.
+// [SEETHRU-GAME-HIDDEN-2026-12-30]
 // `dispatchFailed`: a trace did not run (timed out, cut by a shutdown, no hook). That says nothing about what occludes,
 // so it must not read as a miss. [SHUTDOWN-SEETHRU-WAIT]
 void CollectOccluders(uintptr_t pawn, const double start0[3], const double fwd[3],
                       const double end[3], int32_t pierceN,
+                      const std::unordered_set<uintptr_t>& ours,
                       std::unordered_set<uintptr_t>& out, bool& dispatchFailed) {
     out.clear();
     dispatchFailed = false;
@@ -486,8 +492,9 @@ void CollectOccluders(uintptr_t pawn, const double start0[3], const double fwd[3
                     LOG_INFO("  FHitResult.%s : %s  @+%d sz=%d", sf.name.c_str(), sf.typeName.c_str(), sf.offset, sf.size);
             }
         } else if (actor != pawn &&
-                   !Aura::ClassDerivesFromAny(Ubel::GetClass(actor), {"Pawn", "Character"})) {
-            out.insert(actor);   // occluder → hide (Pawns / self skipped + pierced through)
+                   !Aura::ClassDerivesFromAny(Ubel::GetClass(actor), {"Pawn", "Character"}) &&
+                   (ours.count(actor) || Solitar::GetActorBool(actor, Ubel::GetClass(actor), "bHidden") != 1)) {
+            out.insert(actor);   // occluder → hide (the rest skipped + pierced through)
         }
         if (!haveImpact) break;   // can't advance the ray → stop here
         for (int i = 0; i < 3; ++i) curStart[i] = impact[i] + fwd[i] * Grimoire::SCHLACHT_TRACE_STEP;
@@ -502,6 +509,9 @@ struct State {
     // [SHUTDOWN-SEETHRU-WAIT] Recorded actors whose last un-hide did not run: it may still, and the actor then shows
     // while recorded hidden. A tick that finds one still occluding hides it again.
     std::unordered_set<uintptr_t> unhideQueued;
+    // [SEETHRU-FREED-ACTOR-2026-12-30] Which object each of them is: a level travel destroys them, and the engine gives
+    // their memory to other actors. Kept in step by IdentifyRecordLocked, used by DropGoneLocked.
+    std::unordered_map<uintptr_t, Routine::OwnerId> identities;
     int32_t   code        = 0;
     bool      hasTarget   = false;
     int32_t   hiddenCount = 0;
@@ -515,11 +525,33 @@ struct State {
 State s_state;
 std::mutex s_mutex;
 
+// s_mutex held. After a change of the record: an identity for each actor that has none yet, and none for one no longer in it.
+void IdentifyRecordLocked() {
+    std::erase_if(s_state.identities, [](const auto& i) { return !s_state.hiddenActors.count(i.first); });
+    for (uintptr_t a : s_state.hiddenActors)
+        if (!s_state.identities.count(a)) s_state.identities.emplace(a, Routine::IdentifyOwner(a));
+}
+
+// s_mutex held. Before the record is used: drops an actor that was destroyed, with whatever has its address now. Nothing
+// may be called on it, and what stands there is not ours to show.
+void DropGoneLocked() {
+    IdentifyRecordLocked();
+    const size_t dropped = std::erase_if(s_state.hiddenActors, [](uintptr_t a) {
+        return !Routine::StillExists(s_state.identities.at(a));
+    });
+    if (!dropped) return;
+    std::erase_if(s_state.unhideQueued, [](uintptr_t a) { return !s_state.hiddenActors.count(a); });
+    IdentifyRecordLocked();
+    s_state.hiddenCount = static_cast<int32_t>(s_state.hiddenActors.size());
+    LOG_INFO("SeeThrough: %zu hidden actor(s) no longer exist (a level change?) - dropped", dropped);
+}
+
 // s_mutex held. What a restore's un-hides left hidden (RestoreHidden) goes back in the record, marked as un-hides that
 // may still run. [SHUTDOWN-SEETHRU-WAIT]
 void RecordUnhideLeftoversLocked(const std::unordered_set<uintptr_t>& kept) {
     s_state.hiddenActors.insert(kept.begin(), kept.end());
     s_state.unhideQueued.insert(kept.begin(), kept.end());
+    IdentifyRecordLocked();
     s_state.hiddenCount = static_cast<int32_t>(s_state.hiddenActors.size());
 }
 
@@ -555,11 +587,12 @@ void Tick() {
     double end[3] = { camLoc[0] + fwd[0] * D, camLoc[1] + fwd[1] * D, camLoc[2] + fwd[2] * D };
 
     int32_t pierceN;
-    { std::lock_guard<std::mutex> lk(s_mutex); pierceN = s_state.pierceCount; }
+    std::unordered_set<uintptr_t> ours;
+    { std::lock_guard<std::mutex> lk(s_mutex); DropGoneLocked(); pierceN = s_state.pierceCount; ours = s_state.hiddenActors; }
 
     std::unordered_set<uintptr_t> desired;
     bool dispatchFailed = false;
-    CollectOccluders(pawn, camLoc, fwd, end, pierceN, desired, dispatchFailed);
+    CollectOccluders(pawn, camLoc, fwd, end, pierceN, ours, desired, dispatchFailed);
     // A trace that did not run, or a stop under way: leave the record as it is. The diff would un-hide and drop every
     // recorded actor, and the disabler decides what happens to them. [SHUTDOWN-SEETHRU-WAIT]
     if (!ShouldApplyOccluderDiff(dispatchFailed, s_workerStop.load())) { SetCode(STR_OK, false); return; }
@@ -602,6 +635,7 @@ void Tick() {
     KeepAddedDuringTick(applied, s_state.hiddenActors, old);
     s_state.hiddenActors = std::move(applied);
     s_state.unhideQueued = kept;
+    IdentifyRecordLocked();
     s_state.code = STR_OK;
     s_state.hasTarget = true;
     s_state.hiddenCount = static_cast<int32_t>(s_state.hiddenActors.size());
@@ -689,6 +723,7 @@ void PendingRestoreLoop() {
             // own.
             bool nothingToDo;
             { std::lock_guard<std::mutex> lk(s_mutex);
+              if (!s_state.active) DropGoneLocked();
               nothingToDo = s_state.active || s_state.hiddenActors.empty();
               if (nothingToDo) s_pendingRunning.store(false); }
             if (nothingToDo) { done = true; return; }
@@ -826,6 +861,7 @@ static int32_t ApplyLocked(bool enable) {
             std::lock_guard<std::mutex> lk(s_mutex);
             if (s_state.active) return 1;   // already on
             if (responsive) {
+                DropGoneLocked();
                 leftover = std::move(s_state.hiddenActors);
                 s_state.hiddenActors.clear(); s_state.unhideQueued.clear();
             }
@@ -866,6 +902,7 @@ static int32_t ApplyLocked(bool enable) {
         std::unordered_set<uintptr_t> restore;
         {
             std::lock_guard<std::mutex> lk(s_mutex);
+            DropGoneLocked();
             restore = std::move(s_state.hiddenActors);
             s_state.hiddenActors.clear(); s_state.unhideQueued.clear();
             s_state.hiddenCount = 0;
@@ -914,6 +951,7 @@ int32_t TakeLeftovers(uint64_t* out, int32_t cap) {
     if (!out || cap <= 0) return 0;
     std::lock_guard<std::mutex> lk(s_mutex);
     if (s_state.active) return 0;
+    DropGoneLocked();
     const int32_t n = TakeHiddenRecord(s_state.hiddenActors, s_state.unhideQueued, out, cap);
     s_state.hiddenCount = static_cast<int32_t>(s_state.hiddenActors.size());
     if (s_state.hiddenActors.empty()) s_state.restoreAbandoned = false;
@@ -929,6 +967,7 @@ void AdoptLeftovers(const uint64_t* actors, int32_t n) {
         std::lock_guard<std::mutex> lk(s_mutex);
         for (int32_t i = 0; i < n; ++i)
             if (actors[i]) s_state.hiddenActors.insert(static_cast<uintptr_t>(actors[i]));
+        IdentifyRecordLocked();
         s_state.hiddenCount = static_cast<int32_t>(s_state.hiddenActors.size());
         active = s_state.active;
     }

@@ -5,8 +5,8 @@ namespace UE5DumpUI.Core;
 /// <summary>One holder of a game's pipe connections, as the DLL logged it.</summary>
 public sealed record PipeHolder(int Pid, string Exe, string LastCmd, bool InFlight);
 
-/// <summary>The holders of the DLL's latest at-capacity line for one pipe: when it was logged, who, how many did not
-/// fit the line, and whether a later "slot freed" line has superseded it.</summary>
+/// <summary>The holders of the DLL's latest at-capacity line for one pipe: when it was logged, who, how many are
+/// not named on it, and whether a later "slot freed" line has superseded it.</summary>
 public sealed record PipeHoldersSeen(string Time, IReadOnlyList<PipeHolder> Holders, int More, bool Superseded);
 
 /// <summary>

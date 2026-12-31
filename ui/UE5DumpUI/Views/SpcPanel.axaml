@@ -445,7 +445,7 @@
                 <Button Content="{StaticResource str.Spc.OpenWalker}"
                         Command="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).OpenGroupInLiveWalkerCommand}"
                         CommandParameter="{Binding}"
-                        IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanUseResultRowActions}"
+                        IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanUseGroupRowActions}"
                         Foreground="#4EC9B0" Background="Transparent" BorderThickness="1" BorderBrush="#4EC9B0"
                         Padding="6,2" FontSize="11" Cursor="Hand"/>
               </DataTemplate>
@@ -471,34 +471,34 @@
                       <Button Content="{StaticResource str.Spc.CopyAddr}"
                               Command="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CopyGroupSlotAddressCommand}"
                               CommandParameter="{Binding}"
-                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanUseResultRowActions}"
+                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanUseGroupRowActions}"
                               Foreground="#DCDCAA" Background="Transparent" BorderThickness="1" BorderBrush="#DCDCAA"
                               Padding="6,2" FontSize="11" Cursor="Hand"/>
                       <Button Content="{StaticResource str.Pointers.AobMakerHex}"
                               Command="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).HexGroupSlotCommand}"
                               CommandParameter="{Binding}"
-                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanPushResultRowToCe}"
+                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanPushGroupRowToCe}"
                               ToolTip.Tip="{StaticResource str.Tip.AobMaker.RowHex}"
                               Foreground="#569CD6" Background="Transparent" BorderThickness="1" BorderBrush="#569CD6"
                               Padding="6,2" FontSize="11" Cursor="Hand"/>
                       <Button Content="{StaticResource str.LiveWalker.AddToCe}"
                               Command="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).AddGroupSlotToCeCommand}"
                               CommandParameter="{Binding}"
-                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanPushResultRowToCe}"
+                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanPushGroupRowToCe}"
                               ToolTip.Tip="{StaticResource str.Tip.AobMaker.RowAddCe}"
                               Foreground="#C586C0" Background="Transparent" BorderThickness="1" BorderBrush="#C586C0"
                               Padding="6,2" FontSize="11" Cursor="Hand"/>
                       <Button Content="{StaticResource str.Spc.LocateGWorld}"
                               Command="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).LocateGroupSlotInGWorldCommand}"
                               CommandParameter="{Binding}"
-                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanLocateResultRowInGWorld}"
+                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanUseGroupRowActions}"
                               ToolTip.Tip="{StaticResource str.Tip.Spc.LocateGWorld}"
                               Foreground="#C586C0" Background="Transparent" BorderThickness="1" BorderBrush="#C586C0"
                               Padding="6,2" FontSize="11" Cursor="Hand"/>
                       <Button Content="{StaticResource str.Spc.LocateGameEngine}"
                               Command="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).LocateGroupSlotInGameEngineCommand}"
                               CommandParameter="{Binding}"
-                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanUseResultRowActions}"
+                              IsEnabled="{Binding $parent[UserControl].((vm:SpcQueryViewModel)DataContext).CanUseGroupRowActions}"
                               ToolTip.Tip="{StaticResource str.Tip.Spc.LocateGameEngine}"
                               Foreground="#C586C0" Background="Transparent" BorderThickness="1" BorderBrush="#C586C0"
                               Padding="6,2" FontSize="11" Cursor="Hand"/>

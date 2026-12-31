@@ -79,8 +79,8 @@ public partial class SnapshotViewModel : ViewModelBase
     /// coords; integers = counts/flags/IDs) that shrinks the DB without touching the
     /// scope. Lossy by design — re-capture to bring the other family back.</summary>
     [ObservableProperty] private string _selectedFamily = "All numeric";
-    /// <summary>Opt-in max-dataset cap: when the capture's live on-disk
-    /// size (db + WAL) crosses this, the paging loop stops gracefully and KEEPS the
+    /// <summary>Opt-in max-dataset cap: when what the capture has added to the
+    /// database on disk (db + WAL) crosses this, the paging loop stops gracefully and KEEPS the
     /// partial snapshot (first-N objects). "Off" = no cap (prior behaviour). This is
     /// the in-capture ceiling the per-game quota lacks (quota only evicts whole older
     /// snapshots AFTER a capture finishes).</summary>
@@ -339,12 +339,14 @@ public partial class SnapshotViewModel : ViewModelBase
     /// <summary>Two distinct snapshots picked and not mid-diff.</summary>
     public bool CanRunDiff => DiffA != null && DiffB != null && DiffA != DiffB && !IsDiffing && !IsCapturing;
 
-    /// <summary>True only when the New (DiffB) snapshot — whose session-local
-    /// ObjAddr the diff rows carry — belongs to the CURRENT live session, so its
-    /// addresses are still valid in the running game. Gates the per-row Live / Addr
-    /// actions (a cross-session address is stale).</summary>
+    // [SNAPROW-GATE-PICKS-2026-12-30] The launch the diff rows' addresses belong to: the newer snapshot's of the diff
+    // that filled them. The pickers can name other snapshots since.
+    private string _diffSessionId = "";
+
+    /// <summary>True only when the diff rows' addresses belong to the CURRENT live session, so they are still valid in
+    /// the running game. Gates the per-row Live / Addr actions (a cross-session address is stale).</summary>
     public bool CanUseDiffRowActions =>
-        !string.IsNullOrEmpty(_currentSessionId) && DiffB?.GameSessionId == _currentSessionId;
+        !string.IsNullOrEmpty(_currentSessionId) && _diffSessionId == _currentSessionId;
     /// <summary>As above, additionally requiring GWorld for the 🌍 button.</summary>
     // NOT gated on the client IsGWorldAvailable flag — see ClassPivotViewModel.CanLocateResultInGWorld.
     public bool CanLocateDiffRowInGWorld => CanUseDiffRowActions;
@@ -364,11 +366,7 @@ public partial class SnapshotViewModel : ViewModelBase
     }
 
     partial void OnDiffAChanged(SnapshotMeta? value)   => OnPropertyChanged(nameof(CanRunDiff));
-    partial void OnDiffBChanged(SnapshotMeta? value)
-    {
-        OnPropertyChanged(nameof(CanRunDiff));
-        RaiseDiffRowActionGates();
-    }
+    partial void OnDiffBChanged(SnapshotMeta? value)   => OnPropertyChanged(nameof(CanRunDiff));
     private void RaiseDiffRowActionGates()
     {
         OnPropertyChanged(nameof(CanUseDiffRowActions));
@@ -803,9 +801,18 @@ public partial class SnapshotViewModel : ViewModelBase
         int  guardPct    = SnapshotMinFreePercent;
         int  guardGb     = SnapshotMinFreeGb;
         bool guardActive = _platform != null;
-        string dbPath    = _store.DatabasePath;
-        // Max-dataset cap: the consumer sets capReached=1 when the live
-        // db+WAL size crosses maxBytes; the producer then stops gracefully and the
+        // [SNAPCAP-OTHER-GAMES-DB-2026-12-30] Everything this capture writes, and deletes when it fails, is in the
+        // database of the game it started on: another game can connect before it ends.
+        var store        = _store.ForGame(engine.PeHash);
+        string dbPath    = store.DatabasePath;
+        // The pipe is not the capture's own: between two requests it can be another game's by now, which would answer with
+        // its own objects. A bare cancel, as the pipe client reports a disconnect.
+        void ThrowIfGameChanged()
+        {
+            if (_currentSessionId != engine.GameSessionId) throw new OperationCanceledException();
+        }
+        // Max-dataset cap: the consumer sets capReached=1 when what this capture
+        // added to db+WAL crosses maxBytes; the producer then stops gracefully and the
         // PARTIAL snapshot is kept + finalised (NOT deleted like a user-cancel).
         int  capReached      = 0;
         // [R7-D-06] Set by the producer when it reached the END of the object array (its natural break), i.e. every
@@ -847,7 +854,7 @@ public partial class SnapshotViewModel : ViewModelBase
         async Task RemovePartialAsync()
         {
             StatusText = "Removing incomplete snapshot…";
-            try { await Task.Run(() => _store.DeleteSnapshotAsync(snapshotId, reclaim: true)); }
+            try { await Task.Run(() => store.DeleteSnapshotAsync(snapshotId, reclaim: true)); }
             catch (Exception ex) { _log.Warn(Constants.LogCatView, $"Snapshot: partial cleanup failed: {ex.Message}"); }
             await RefreshAsync();
             await UpdateUsageAsync();   // reflect the reclaimed space in the usage bar
@@ -862,7 +869,7 @@ public partial class SnapshotViewModel : ViewModelBase
             // cleanup hiccup must never block a new capture.
             try
             {
-                int purged = await Task.Run(() => _store.DeleteUnusableSnapshotsAsync(ct), ct);
+                int purged = await Task.Run(() => store.DeleteUnusableSnapshotsAsync(ct), ct);
                 if (purged > 0)
                     _log.Info(Constants.LogCatView,
                         $"Snapshot: auto-removed {purged} unusable or unfinished snapshot(s) before capture");
@@ -870,6 +877,7 @@ public partial class SnapshotViewModel : ViewModelBase
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) { _log.Warn(Constants.LogCatView, $"Snapshot: unusable cleanup skipped: {ex.Message}"); }
 
+            ThrowIfGameChanged();
             int total = await _dump.BeginSnapshotAsync(dataType, ct);
             _capTotal = total;
             StartCaptureHeartbeat();
@@ -887,7 +895,7 @@ public partial class SnapshotViewModel : ViewModelBase
                 UeVersion     = engine.UEVersion,
                 Scope         = dataType,
             };
-            snapshotId = await _store.CreateSnapshotAsync(meta, ct);
+            snapshotId = await store.CreateSnapshotAsync(meta, ct);
 
             // Producer/consumer: fetch chunk N+1 over the pipe while chunk N is written
             // to SQLite, so the DLL walk and the DB write OVERLAP instead of running
@@ -908,9 +916,10 @@ public partial class SnapshotViewModel : ViewModelBase
             // range the DLL still reports as scanned.
             bool faultDetected = false;
             int arraysCut = 0;   // the producer's too: objects whose containers were not read to the end
-            await using (var session = await _store.BeginCaptureSessionAsync(ct))
+            await using (var session = await store.BeginCaptureSessionAsync(ct))
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
+                long heldBefore = session.CurrentSizeBytes();   // the earlier snapshots' [SNAPCAP-WHOLE-DB-2026-12-29]
                 var lct = linked.Token;
                 var channel = Channel.CreateBounded<SnapshotChunkResult>(
                     new BoundedChannelOptions(2) { SingleReader = true, SingleWriter = true });
@@ -924,6 +933,7 @@ public partial class SnapshotViewModel : ViewModelBase
                         // the buffered chunks already in the channel still drain + persist).
                         while (!lct.IsCancellationRequested && Volatile.Read(ref capReached) == 0)
                         {
+                            ThrowIfGameChanged();
                             var fetchSw = System.Diagnostics.Stopwatch.StartNew();
                             var chunk = await _dump.SnapshotChunkAsync(
                                 dataType, gameOnly, offset, Constants.SnapshotChunkSize,
@@ -1002,7 +1012,7 @@ public partial class SnapshotViewModel : ViewModelBase
                             _capObjects = objectCount;   // display-only
                             _capFields  = fieldCount;
 
-                            // Max-dataset cap: once the live db+WAL footprint crosses the
+                            // Max-dataset cap: once what this capture itself takes in the database crosses the
                             // ceiling, signal the producer to stop. We KEEP what's written
                             // (a partial snapshot of the first-N objects), so this finalises
                             // normally below — distinct from the user-cancel delete path.
@@ -1012,9 +1022,9 @@ public partial class SnapshotViewModel : ViewModelBase
                             if (Volatile.Read(ref capReached) == 0)
                             {
                                 long live = session.CurrentSizeBytes();
-                                if (maxBytes > 0 && live >= maxBytes)
+                                if (maxBytes > 0 && live - heldBefore >= maxBytes)
                                 {
-                                    cappedAtBytes = live;
+                                    cappedAtBytes = live - heldBefore;
                                     Volatile.Write(ref capReached, 1);
                                 }
                                 else if (guardActive &&
@@ -1065,7 +1075,7 @@ public partial class SnapshotViewModel : ViewModelBase
             string evicted = "";
             if (!isAuto)
             {
-                int dropped = await Task.Run(() => _store.EnforceQuotaAsync(QuotaBytes, ct), ct);
+                int dropped = await Task.Run(() => store.EnforceQuotaAsync(QuotaBytes, ct), ct);
                 evicted = dropped > 0 ? $" — dropped {dropped} oldest (quota)" : "";
             }
             var cappedNote = wasCapped
@@ -1582,10 +1592,13 @@ public partial class SnapshotViewModel : ViewModelBase
             // meaningful instead of silently inverted.
             long idA = DiffA!.Id, idB = DiffB!.Id;
             bool swapped = false;
-            if (idA > idB) { (idA, idB) = (idB, idA); swapped = true; }
+            string rowsSession = DiffB.GameSessionId;
+            if (idA > idB) { (idA, idB) = (idB, idA); swapped = true; rowsSession = DiffA.GameSessionId; }
             var diff = await Task.Run(() => _store.DiffSnapshotsAsync(idA, idB, filter, ct), ct);
             _allDiff.Clear();
             _allDiff.AddRange(diff.Changed);
+            _diffSessionId = rowsSession;
+            RaiseDiffRowActionGates();
             RebuildDiffOptions();
             RebuildNoiseRows(diff.TopContributors);
             var trunc = diff.Truncated ? $" (capped at {filter.MaxRows:N0})" : "";

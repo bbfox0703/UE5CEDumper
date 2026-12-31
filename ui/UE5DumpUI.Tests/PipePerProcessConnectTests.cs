@@ -151,6 +151,33 @@ public sealed class PipePerProcessConnectTests
         }
     }
 
+    [Fact]
+    public async Task A_pipe_that_another_copy_fills_says_so()
+    {
+        // The DLL can name its own connections only: with every one another copy's, the list on its line is empty.
+        var logRoot = Path.Combine(Path.GetTempPath(), "UE5DumpHolders_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(logRoot, "Game"));
+        try
+        {
+            File.WriteAllText(Path.Combine(logRoot, "Game", "pipe-0.log"),
+                "[2026-11-10 20:47:40.123] [INFO] [PIPE:svr] PipeServer: all 6 pipe instances in use, waiting for a free slot"
+                + " -- \\\\.\\pipe\\UE5DumpBfx_100 holders=[] more=6\n");
+            var rig = new Rig("UE5DumpBfx_100");
+            rig.Platform.LogRoot = logRoot;
+            rig.Platform.Processes[100] = ("Game.exe", "Game");
+            rig.Pipe.Busy = new HashSet<string> { "UE5DumpBfx_100" };
+            await rig.Vm.ConnectCommand.ExecuteAsync(null);
+            var msg = rig.Vm.ErrorMessage ?? "";
+            Assert.StartsWith(Res.Format("str.Connect.Busy", 100), msg);
+            Assert.Contains("20:47:40", msg);
+            Assert.Contains("another copy", msg);
+        }
+        finally
+        {
+            Directory.Delete(logRoot, recursive: true);
+        }
+    }
+
     // ── The main window's Connect ───────────────────────────────────────────────────────────────────────────────
 
     private sealed class Rig
@@ -481,7 +508,10 @@ public sealed class PipePerProcessConnectTests
     public void The_post_inject_connect_is_wired_through_the_Connect_command()
     {
         var vm = File.ReadAllText(NumericInputCoercionTests.RepoFile("ui/UE5DumpUI/ViewModels/MainWindowViewModel.cs"));
-        Assert.Contains("ProxyDeploy.RequestConnectAsync = pid => ConnectCommand.ExecuteAsync(pid);", vm);
+        // RedialAfterLossTests runs the wiring; that it is the command, which disables the toolbar's Connect, is read here.
+        int wired = vm.IndexOf("ProxyDeploy.RequestConnectAsync = async pid =>", StringComparison.Ordinal);
+        Assert.True(wired >= 0);
+        Assert.Contains("await ConnectCommand.ExecuteAsync(pid);", vm[wired..vm.IndexOf("};", wired, StringComparison.Ordinal)]);
         // [UI-ELEVATED-ACCESS-DENIED] ...and asks why a refused attempt failed: unwired, the retry spins its 45 s again.
         Assert.Contains("ProxyDeploy.ConnectRefusedProbe = RefusalFor;", vm);
     }
@@ -555,6 +585,239 @@ public sealed class PipePerProcessConnectTests
         b.Dispose();
         for (int i = 0; i < 100 && lanes.IsConnected; i++) await Task.Delay(50, ct);
         Assert.False(lanes.IsConnected);
+    }
+
+    /// <summary>Connect while connected (Inject on the game already open) forgets the last game-thread level, so it says
+    /// so: a banner it left up would stay, since a running game is then no change.</summary>
+    [Fact]
+    public async Task Connecting_again_withdraws_a_stall_it_forgets()
+    {
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        using var a = new NamedPipeServerStream(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte,
+                                                PipeOptions.Asynchronous, 65536, 65536);
+        using var b = new NamedPipeServerStream(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte,
+                                                PipeOptions.Asynchronous, 65536, 65536);
+        var ct = TestContext.Current.CancellationToken;
+        var accepted = Task.WhenAll(a.WaitForConnectionAsync(ct), b.WaitForConnectionAsync(ct));
+        using var lanes = new LaneRoutingPipeClient(new MockLoggingService());
+        var levels = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        lanes.GameThreadStalledChanged += levels.Enqueue;
+        await lanes.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        // Either server can have the interactive lane: each answers what it is asked.
+        async Task Answer(NamedPipeServerStream server)
+        {
+            using var reader = new StreamReader(server, leaveOpen: true);
+            if (await reader.ReadLineAsync(ct) is not { } asked) return;
+            int id = JsonNode.Parse(asked.TrimStart('\uFEFF'))!["id"]!.GetValue<int>();
+            var reply = $"{{\"id\":{id},\"ok\":true,\"game_thread_stalled\":true}}\n";
+            await server.WriteAsync(System.Text.Encoding.UTF8.GetBytes(reply), ct);
+        }
+        _ = Answer(a);
+        _ = Answer(b);
+        await lanes.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.Equal(new[] { true }, levels);
+
+        await lanes.ConnectAsync(name, ct);
+
+        Assert.True(lanes.IsConnected);
+        Assert.Equal(new[] { true, false }, levels);
+    }
+
+    /// <summary>One lane's pipe dies, and the router takes the other down with it. Nobody cancelled anything: what was
+    /// waiting on the other lane ends as a lost connection too, or a game exit reads as "First Scan cancelled". The
+    /// user's own Disconnect is still a cancel.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_waits_on_either_lane_ends_as_a_lost_connection_only_when_it_was_lost(bool lost)
+    {
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        using var a = new NamedPipeServerStream(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte,
+                                                PipeOptions.Asynchronous, 65536, 65536);
+        using var b = new NamedPipeServerStream(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte,
+                                                PipeOptions.Asynchronous, 65536, 65536);
+        var ct = TestContext.Current.CancellationToken;
+        var accepted = Task.WhenAll(a.WaitForConnectionAsync(ct), b.WaitForConnectionAsync(ct));
+        using var lanes = new LaneRoutingPipeClient(new MockLoggingService());
+        await lanes.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.True(LaneRoutingPipeClient.IsBulk("list_classes") && !LaneRoutingPipeClient.IsBulk("get_pointers"));
+        var bulk = lanes.SendAsync(new JsonObject { ["cmd"] = "list_classes" }, ct);
+        var interactive = lanes.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, ct);
+
+        if (lost) a.Dispose();                          // one lane only; which one does not matter
+        else await lanes.DisconnectAsync();
+
+        foreach (var waiting in new[] { bulk, interactive })
+        {
+            var ex = await Record.ExceptionAsync(() => waiting.WaitAsync(TimeSpan.FromSeconds(10), ct));
+            if (lost) Assert.IsType<IOException>(ex);
+            else Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        }
+    }
+
+    /// <summary>[PIPE-DISCONNECT-LATE-SEND] The user's Disconnect stops the reader too, which has its own word for the
+    /// requests it leaves behind. Whichever gets to a request first, it is a cancel, and none is left waiting.</summary>
+    [Fact]
+    public async Task A_disconnect_ends_every_request_as_a_cancel_however_the_reader_ends()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        for (int round = 0; round < 25; round++)
+        {
+            string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+            using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                                                         PipeOptions.Asynchronous, 65536, 65536);
+            var accepted = server.WaitForConnectionAsync(ct);
+            using var client = new PipeClient(new MockLoggingService());
+            await client.ConnectAsync(name, ct);
+            await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            // Enough of them that both ends of the race get to some; they fit the pipe's buffer, so none waits to be sent.
+            var waiting = Enumerable.Range(0, 400)
+                .Select(_ => client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None)).ToList();
+
+            var down = client.DisconnectAsync();
+            var all = Task.WhenAll(waiting);
+            await Task.WhenAny(Task.WhenAll(down, all), Task.Delay(TimeSpan.FromSeconds(10), ct));
+            Assert.True(down.IsCompletedSuccessfully && all.IsCompleted, $"round {round}: the disconnect is {down.Status}, and "
+                        + $"{waiting.Count(w => !w.IsCompleted)} of {waiting.Count} requests are left waiting");
+            Assert.All(waiting, w => Assert.Equal(TaskStatus.Canceled, w.Status));
+        }
+    }
+
+    /// <summary>[PIPE-WRITE-NEVER-ENDS-2026-12-29] A write under way when its pipe is closed can be one that is never
+    /// told how it ended. The requests end all the same, the one behind it too, and the next connection writes.</summary>
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("lost")]
+    [InlineData("dispose")]
+    public async Task A_write_that_never_ends_holds_nothing_up(string how)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        NamedPipeServerStream Server() => new(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
+        using var server = Server();
+        var accepted = server.WaitForConnectionAsync(ct);
+        var client = new PipeClient(new MockLoggingService()) { WritesTo = _ => new NeverEndingWrites() };
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var writing = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+        var queued = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+
+        if (how == "dispose") client.Dispose();
+        else await (how == "lost" ? client.DisconnectLostAsync() : client.DisconnectAsync()).WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        foreach (var one in new[] { writing, queued })
+        {
+            var ex = await Record.ExceptionAsync(() => one.WaitAsync(TimeSpan.FromSeconds(5), ct));
+            if (how == "lost") Assert.IsType<IOException>(ex);
+            else Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        }
+        if (how == "dispose") return;
+
+        client.WritesTo = null;
+        using var next = Server();
+        accepted = next.WaitForConnectionAsync(ct);
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var after = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+        using var reader = new StreamReader(next);
+        Assert.Contains("get_pointers", await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct));
+        await client.DisconnectAsync();
+        await Record.ExceptionAsync(() => after.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        client.Dispose();
+    }
+
+    /// <summary>[PIPE-WRITE-NEVER-ENDS-2026-12-29] ...nor a request that is put down only after the disconnect has ended
+    /// all it found.</summary>
+    [Fact]
+    public async Task A_request_put_down_after_the_disconnect_is_not_left_behind_such_a_write()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
+        var accepted = server.WaitForConnectionAsync(ct);
+        using var client = new PipeClient(new MockLoggingService()) { WritesTo = _ => new NeverEndingWrites() };
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        _ = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+        // The activity line comes after the request was let in and before it is put down.
+        bool down = false;
+        client.Activity += _ => down = Task.Run(client.DisconnectAsync, ct).Wait(TimeSpan.FromSeconds(10), ct);
+
+        var late = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+
+        Assert.True(down);
+        Assert.IsAssignableFrom<OperationCanceledException>(await Record.ExceptionAsync(() => late.WaitAsync(TimeSpan.FromSeconds(5), ct)));
+    }
+
+    /// <summary>[PIPE-WRITE-NEVER-ENDS-2026-12-29] ...nor one let in on the last connection and put down on the next: it
+    /// has the old connection's writer, so it is answered as lost and nothing of it reaches the new one.</summary>
+    [Fact]
+    public async Task A_request_let_in_before_a_reconnect_is_not_carried_over_to_it()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        NamedPipeServerStream Server() => new(name, PipeDirection.InOut, 2, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
+        using var server = Server();
+        var accepted = server.WaitForConnectionAsync(ct);
+        using var client = new PipeClient(new MockLoggingService()) { WritesTo = _ => new NeverEndingWrites() };
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        _ = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+        using var next = Server();
+        var again = next.WaitForConnectionAsync(ct);
+        bool back = false;
+        client.Activity += _ =>
+        {
+            if (back) return;
+            client.WritesTo = null;
+            back = Task.Run(async () => { await client.DisconnectAsync(); await client.ConnectAsync(name, ct); }, ct).Wait(TimeSpan.FromSeconds(10), ct);
+        };
+
+        var late = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+
+        Assert.True(back);
+        await again.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.IsType<IOException>(await Record.ExceptionAsync(() => late.WaitAsync(TimeSpan.FromSeconds(5), ct)));
+        Assert.True(client.IsConnected);
+    }
+
+    private sealed class NeverEndingWrites : MemoryStream
+    {
+        public override bool CanSeek => false;
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) => new(new TaskCompletionSource().Task);
+    }
+
+    /// <summary>[PIPE-CLOSE-WRITE-IN-FLIGHT] The game reads nothing any more and a request is still being written: the
+    /// connection is taken down all the same, and the request ends as what the teardown was.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_teardown_with_a_request_still_being_written_closes_the_pipe(bool lost)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string name = "UE5DumpTest_" + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                                                     PipeOptions.Asynchronous, 256, 256);
+        var accepted = server.WaitForConnectionAsync(ct);
+        using var client = new PipeClient(new MockLoggingService());
+        await client.ConnectAsync(name, ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var writing = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers", ["x"] = new string('a', 1 << 20) }, CancellationToken.None);
+        var queued = client.SendAsync(new JsonObject { ["cmd"] = "get_pointers" }, CancellationToken.None);
+
+        var down = await Record.ExceptionAsync(() => (lost ? client.DisconnectLostAsync() : client.DisconnectAsync())
+            .WaitAsync(TimeSpan.FromSeconds(10), ct));
+
+        Assert.Null(down);
+        Assert.False(client.IsConnected);
+        foreach (var one in new[] { writing, queued })
+        {
+            var ex = await Record.ExceptionAsync(() => one.WaitAsync(TimeSpan.FromSeconds(10), ct));
+            if (lost) Assert.IsType<IOException>(ex);
+            else Assert.IsAssignableFrom<OperationCanceledException>(ex);
+        }
     }
 
     [Fact]

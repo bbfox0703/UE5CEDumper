@@ -26,6 +26,7 @@ public static class MovementScriptGenerator
     //   0x10 instanceAddr = knobId (0 MaxWalkSpeed / 1 GravityScale / 2 JumpZVelocity)
     //   0x328 paramsData[0..7] = double percent (100 = off; knob 2 = jump HEIGHT %)
     private const int CmdMovement = CeMailboxLayout.CmdMovement;
+    private const int KnobGravityDirection = 3;   // the knobId after Laufen.h's last one
 
     /// <summary>The three tunable knobs — value is the mailbox knobId.</summary>
     public enum Knob { WalkSpeed = 0, Gravity = 1, Jump = 2 }
@@ -176,7 +177,7 @@ public static class MovementScriptGenerator
         // flight just as surely -- the same reason the contract check sits here.
         CeLuaHygiene.AppendIdleWaitOrBail(sb, "mb", "Movement",
             enable ? MailboxTimeout.UntickWithoutDisableAndReturn : MailboxTimeout.SilentReturn);
-        Line(sb, $"writeQword(mb + {CeMailboxLayout.OffInstanceAddr}, 3)        -- knobId 3 = GravityDirection");
+        Line(sb, $"writeQword(mb + {CeMailboxLayout.OffInstanceAddr}, {KnobGravityDirection})        -- knobId 3 = GravityDirection");
         Line(sb, $"writeDouble(mb + {CeMailboxLayout.OffParamsData}, {Lua(sx)})   -- X");
         Line(sb, $"writeDouble(mb + {CeMailboxLayout.OffParamsData1}, {Lua(sy)})   -- Y");
         Line(sb, $"writeDouble(mb + {CeMailboxLayout.OffParamsData2}, {Lua(sz)})   -- Z");

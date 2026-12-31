@@ -265,7 +265,7 @@ public static class DumpAllService
         {
             enumList = await dump.ListEnumsDetailedAsync(ct);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (PipeLoss.EndsTheWork(ex))
         {
             throw;
         }
@@ -354,7 +354,7 @@ public static class DumpAllService
             if (fetched.Count == chunk.Count)
                 batchResult = fetched;
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (PipeLoss.EndsTheWork(ex))
         {
             throw;
         }
@@ -437,7 +437,7 @@ public static class DumpAllService
                         Total: -1));
                 }
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (PipeLoss.EndsTheWork(ex))
             {
                 throw;
             }
@@ -598,7 +598,7 @@ public static class DumpAllService
     }
 
     /// <summary>The <c>"props"</c> array, the same for a class line and a struct line.</summary>
-    private static void AppendProps(StringBuilder sb, ClassInfoModel classInfo)
+    internal static void AppendProps(StringBuilder sb, ClassInfoModel classInfo)
     {
         sb.Append(",\"props\":[");
         for (int i = 0; i < classInfo.Fields.Count; i++)
@@ -627,9 +627,32 @@ public static class DumpAllService
                 AppendJsonString(sb, ",\"obj_class\":", f.ObjClassName);
             if (!string.IsNullOrEmpty(f.EnumName))
                 AppendJsonString(sb, ",\"enum\":", f.EnumName);
+            // [DUMP-CONTAINER-TYPES-2026-12-30] A container's size is the same whatever it holds.
+            AppendIfSet(sb, ",\"inner_obj_class\":", f.InnerObjClass);
+            AppendIfSet(sb, ",\"inner_enum\":", f.InnerEnumName);
+            AppendIfSet(sb, ",\"key_type\":", f.KeyType);
+            AppendIfSet(sb, ",\"key_struct_type\":", f.KeyStructType);
+            AppendIfSet(sb, ",\"key_obj_class\":", f.KeyObjClass);
+            AppendIfSet(sb, ",\"key_enum\":", f.KeyEnumName);
+            AppendIfSet(sb, ",\"value_type\":", f.ValueType);
+            AppendIfSet(sb, ",\"value_struct_type\":", f.ValueStructType);
+            AppendIfSet(sb, ",\"value_obj_class\":", f.ValueObjClass);
+            AppendIfSet(sb, ",\"value_enum\":", f.ValueEnumName);
+            AppendIfSet(sb, ",\"elem_type\":", f.ElemType);
+            AppendIfSet(sb, ",\"elem_struct_type\":", f.ElemStructType);
+            AppendIfSet(sb, ",\"elem_obj_class\":", f.ElemObjClass);
+            AppendIfSet(sb, ",\"elem_enum\":", f.ElemEnumName);
+            // [DUMP-BOOL-BIT-2026-12-30] The offset of a packed flag is its byte's.
+            if (f.BoolFieldMask != 0)
+                sb.Append(CultureInfo.InvariantCulture, $",\"bool_mask\":{f.BoolFieldMask}");
             sb.Append('}');
         }
         sb.Append(']');
+    }
+
+    private static void AppendIfSet(StringBuilder sb, string key, string value)
+    {
+        if (!string.IsNullOrEmpty(value)) AppendJsonString(sb, key, value);
     }
 
     /// <summary>[EXTPR-539-540-2026-10-02] An enum's line, entries in the DLL's order.</summary>

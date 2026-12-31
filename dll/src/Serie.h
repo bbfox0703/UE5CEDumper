@@ -42,6 +42,10 @@ void InitUE4(uintptr_t nameArrayAddr, int stringOffset = 0x10);
 // number:    FName::Number (for _N suffix when > 0)
 std::string GetString(int32_t nameIndex, int32_t number = 0);
 
+// The index whose text is an FName's: its DisplayIndex, unless that does not read or is not the same name in other
+// capitals (ASCII letters), and then its ComparisonIndex.
+int32_t TextIndex(int32_t comparisonIndex, int32_t displayIndex);
+
 // Get the raw FNameEntry address for a given index
 uintptr_t GetEntry(int32_t nameIndex);
 
@@ -129,6 +133,11 @@ inline bool UE4NameIndexInBounds(int32_t nameIndex, int32_t chunkSize, int32_t m
     if (nameIndex < 0 || chunkSize <= 0) return false;
     int32_t chunkIndex = nameIndex / chunkSize;
     return chunkIndex < maxChunks;   // the word after the last chunk pointer is a count
+}
+
+// UE5 FNamePool chunk bounds. maxChunks is the caller's UE5 constant.
+inline bool UE5ChunkInBounds(int32_t chunkIndex, int32_t maxChunks) {
+    return chunkIndex >= 0 && chunkIndex < maxChunks;
 }
 
 // [UE4-WIDE-FNAME] Is the pre-4.23 FNameEntry behind table slot `nameIndex` a wide (UTF-16) one? `indexWord` is the

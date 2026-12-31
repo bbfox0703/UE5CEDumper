@@ -287,6 +287,13 @@ public class AobMakerWordingTests
              new UE5DumpUI.Models.PropertySearchMatch { PropName = "A.B", IsNested = true }.NestedActionRefusedText,
              "A.B");
 
+        // [FIXED-ARRAY-REST-2026-12-23] a Property Search row that is one value of an array
+        Same(UE5DumpUI.Models.PropertySearchMatch.KeyArrayValue,
+             new UE5DumpUI.Models.PropertySearchMatch { PropName = "A[1]", ArrayDim = 3 }.PropNameTooltip!, "A", "3");
+        Same(UE5DumpUI.Models.PropertySearchMatch.KeyArrayValueOfMany,
+             new UE5DumpUI.Models.PropertySearchMatch { PropName = "A[1]", ArrayDim = 99 }.PropNameTooltip!,
+             "A", "99", Constants.MaxArrayValueRows.ToString(), "98");
+
         // [CONSOLE-ROWRUN-SELECTED] a Console run refused while another is in flight
         Same(ConsoleRunText.KeyStillRunning, ConsoleRunText.StillRunningText("Fly"), "Fly");
 
@@ -333,7 +340,7 @@ public class AobMakerWordingTests
              "BP_PC_C_0", "BP_PC_C", "GWorld");
 
         Assert.True(mismatches.Count == 0, string.Join("\n", mismatches));
-        Assert.Equal(128, checkedCount);   // guard the guard: a skipped block must not pass silently
+        Assert.Equal(130, checkedCount);   // guard the guard: a skipped block must not pass silently
     }
 
     [Fact]

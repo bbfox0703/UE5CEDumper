@@ -563,4 +563,22 @@ public class ClassStructViewModelConcurrencyTests
 
         release.TrySetResult();
     }
+
+    /// <summary>[CLASSSTRUCT-SPARSE-SIGNATURE-2026-12-30] A signature is itself what the panel shows, whichever of the
+    /// engine's three function classes it is.</summary>
+    [Theory]
+    [InlineData("Function")]
+    [InlineData("DelegateFunction")]
+    [InlineData("SparseDelegateFunction")]
+    public async Task ASignatureNode_IsWalkedItself_NotItsClass(string meta)
+    {
+        var dump = new GatedDumpService();
+        dump.RegisterClass("0xF", Class("Fired__DelegateSignature"));
+        var vm = NewVm(dump);
+
+        await vm.OnObjectSelected(new UObjectNode { Address = "0xF", Name = "Fired__DelegateSignature", ClassName = meta });
+
+        Assert.Equal("Fired__DelegateSignature", vm.ClassName);
+        Assert.Equal(new[] { "0xF" }, dump.WalkCalls);
+    }
 }

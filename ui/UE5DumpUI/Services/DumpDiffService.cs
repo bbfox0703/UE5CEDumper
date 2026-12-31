@@ -73,16 +73,25 @@ public static class DumpDiffService
 
     // ---------------------------------------------------------------- the diff
 
+    /// <summary>The first build whose Dump All writes array_dim. An older file has every fixed C array as a plain
+    /// property.</summary>
+    private const int CountsSince = 2022;
+
+    /// <summary>[DUMP-CONTAINER-TYPES-2026-12-30] The first build whose Dump All names what a container holds: a map's key and value, a
+    /// set's element, and the class or enum of any of them.</summary>
+    private const int HeldSince = 3849;
+
     public static DumpDiffResult Diff(DumpDiffInput oldDump, DumpDiffInput newDump, bool includeEngine)
     {
         var r = new DumpDiffResult { OldDump = oldDump, NewDump = newDump, IncludeEngine = includeEngine };
+        long since = Math.Min(oldDump.DumperBuild, newDump.DumperBuild);
         (r.AddedClasses, r.RemovedClasses, r.ChangedClasses, r.UnchangedClasses) =
-            DiffTypes(oldDump.Classes, newDump.Classes, includeEngine, isStruct: false);
+            DiffTypes(oldDump.Classes, newDump.Classes, includeEngine, isStruct: false, since);
 
         r.StructsSkipped = SkipReason(oldDump, newDump, "struct");
         if (r.StructsSkipped.Length == 0)
             (r.AddedStructs, r.RemovedStructs, r.ChangedStructs, r.UnchangedStructs) =
-                DiffTypes(oldDump.Structs, newDump.Structs, includeEngine, isStruct: true);
+                DiffTypes(oldDump.Structs, newDump.Structs, includeEngine, isStruct: true, since);
 
         r.EnumsSkipped = SkipReason(oldDump, newDump, "enum");
         if (r.EnumsSkipped.Length == 0)
@@ -141,7 +150,7 @@ public static class DumpDiffService
     }
 
     private static (List<DumpDiffLine> Added, List<DumpDiffLine> Removed, List<DumpDiffTypeChange> Changed, int Unchanged)
-        DiffTypes(List<DumpDiffLine> oldRecords, List<DumpDiffLine> newRecords, bool includeEngine, bool isStruct)
+        DiffTypes(List<DumpDiffLine> oldRecords, List<DumpDiffLine> newRecords, bool includeEngine, bool isStruct, long since)
     {
         var oldIdx = IndexByPath(oldRecords, includeEngine);
         var newIdx = IndexByPath(newRecords, includeEngine);
@@ -156,7 +165,7 @@ public static class DumpDiffService
                 added.Add(newCls);
                 continue;
             }
-            var props = DiffProps(oldCls, newCls);
+            var props = DiffProps(oldCls, newCls, since);
             var funcs = DiffFuncs(oldCls, newCls);
             long sizeDelta = (newCls.PropsSize ?? 0) - (oldCls.PropsSize ?? 0);
             if (props.Count > 0 || funcs.Count > 0 || sizeDelta != 0)
@@ -180,9 +189,29 @@ public static class DumpDiffService
                 unchanged);
     }
 
-    /// <summary>Per-property changes, matched by name within the type.</summary>
-    private static List<DumpDiffPropChange> DiffProps(DumpDiffLine oldCls, DumpDiffLine newCls)
+    private static bool HeldDiffers(DumpDiffProp a, DumpDiffProp b) =>
+        a.InnerObjClass != b.InnerObjClass || a.InnerEnum != b.InnerEnum
+        || a.KeyType != b.KeyType || a.KeyStructType != b.KeyStructType || a.KeyObjClass != b.KeyObjClass || a.KeyEnum != b.KeyEnum
+        || a.ValueType != b.ValueType || a.ValueStructType != b.ValueStructType || a.ValueObjClass != b.ValueObjClass || a.ValueEnum != b.ValueEnum
+        || a.ElemType != b.ElemType || a.ElemStructType != b.ElemStructType || a.ElemObjClass != b.ElemObjClass || a.ElemEnum != b.ElemEnum;
+
+    /// <summary>[DUMP-BOOL-BIT-2026-12-30] A flag's offset is its byte's; which bit it is only the mask says. A file without it says
+    /// nothing.</summary>
+    private static bool BitMoved(DumpDiffProp? a, DumpDiffProp? b) =>
+        a?.BoolMask is { } x && b?.BoolMask is { } y && x != y;
+
+    /// <summary>The bit a packed flag is, or null: 0xFF is a whole byte's bool.</summary>
+    internal static int? BitOf(long? mask) =>
+        mask is { } m && m > 0 && (m & (m - 1)) == 0 ? System.Numerics.BitOperations.Log2((ulong)m) : null;
+
+    /// <summary>How many values a property holds.</summary>
+    private static long Dim(DumpDiffProp p) => p.ArrayDim ?? 1;
+
+    /// <summary>Per-property changes, matched by name within the type. <paramref name="since"/>: the older of the
+    /// two files' builds, which decides what an absent key means.</summary>
+    private static List<DumpDiffPropChange> DiffProps(DumpDiffLine oldCls, DumpDiffLine newCls, long since)
     {
+        bool counts = since >= CountsSince, held = since >= HeldSince;
         var oldProps = ByName(oldCls.Props, p => p.Name);
         var newProps = ByName(newCls.Props, p => p.Name);
         var changes = new List<DumpDiffPropChange>();
@@ -195,8 +224,10 @@ public static class DumpDiffService
             }
             // A type change is its own kind: FloatProperty -> DoubleProperty is not binary-compatible.
             bool typeChanged = op.Type != np.Type || op.InnerType != np.InnerType || op.StructType != np.StructType
-                               || op.ObjClass != np.ObjClass || op.Enum != np.Enum;
-            bool moved = op.Offset != np.Offset || op.Size != np.Size;
+                               || op.ObjClass != np.ObjClass || op.Enum != np.Enum
+                               || (counts && op.InnerStructType != np.InnerStructType)
+                               || (held && HeldDiffers(op, np));
+            bool moved = op.Offset != np.Offset || op.Size != np.Size || (counts && Dim(op) != Dim(np)) || BitMoved(op, np);
             if (typeChanged) changes.Add(new(name, DumpDiffPropKind.TypeChanged, op, np));
             else if (moved) changes.Add(new(name, DumpDiffPropKind.Moved, op, np));
         }
@@ -384,17 +415,34 @@ public static class DumpDiffService
         v is not { } x ? "?" : x < 0 ? "0x-" + (-x).ToString("X", CultureInfo.InvariantCulture)
                                      : "0x" + x.ToString("X", CultureInfo.InvariantCulture);
 
+    /// <summary>A property's offset, with its bit when that is what differs from the other side.</summary>
+    internal static string FormatPlace(DumpDiffProp? p, DumpDiffProp? other) =>
+        FormatOffset(p?.Offset) + (!BitMoved(p, other) ? "" : BitOf(p!.BoolMask) is { } bit ? " bit " + FormatNumber(bit) : " (whole byte)");
+
     internal static string FormatNumber(long? v) => v?.ToString(CultureInfo.InvariantCulture) ?? "?";
+
+    /// <summary>A property's size: one value's, and how many of them there are.</summary>
+    internal static string FormatSize(DumpDiffProp? p) =>
+        FormatNumber(p?.Size) + (p is not null && Dim(p) > 1 ? " x " + FormatNumber(p.ArrayDim) : "");
 
     /// <summary>A property's type with its inner / struct / object / enum qualifier, so a type change is unambiguous.</summary>
     internal static string FormatPropType(DumpDiffProp p)
     {
-        var t = p.Type ?? "?";
+        var t = (p.Type ?? "?") + (Dim(p) > 1 ? $"[{FormatNumber(p.ArrayDim)}]" : "");
         var extras = new List<string>(4);
-        if (!string.IsNullOrEmpty(p.InnerType)) extras.Add("inner=" + p.InnerType);
+        void Held(string side, string? type, string? structType, string? objClass, string? enumName)
+        {
+            if (string.IsNullOrEmpty(type)) return;
+            extras.Add(side + "=" + string.Join(":", new[] { type, structType, objClass, enumName }.Where(x => !string.IsNullOrEmpty(x))));
+        }
+        Held("inner", p.InnerType, p.InnerStructType, p.InnerObjClass, p.InnerEnum);
+        Held("key", p.KeyType, p.KeyStructType, p.KeyObjClass, p.KeyEnum);
+        Held("value", p.ValueType, p.ValueStructType, p.ValueObjClass, p.ValueEnum);
+        Held("elem", p.ElemType, p.ElemStructType, p.ElemObjClass, p.ElemEnum);
         if (!string.IsNullOrEmpty(p.StructType)) extras.Add("struct=" + p.StructType);
         if (!string.IsNullOrEmpty(p.ObjClass)) extras.Add("obj=" + p.ObjClass);
         if (!string.IsNullOrEmpty(p.Enum)) extras.Add("enum=" + p.Enum);
+        if (BitOf(p.BoolMask) is { } bit) extras.Add("bit=" + FormatNumber(bit));
         return extras.Count > 0 ? $"{t} ({string.Join(", ", extras)})" : t;
     }
 

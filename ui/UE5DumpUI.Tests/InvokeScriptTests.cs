@@ -447,8 +447,53 @@ public class InvokeScriptTests
         var script = InvokeScriptGenerator.Generate("Pawn_C", "GetScore", func);
 
         Assert.Contains("if result == 0 and DEBUG ~= 0 then", script);
-        Assert.Contains("readInteger(_PDret + 0)", script);
+        Assert.Contains("readInteger(_PDret + 0, true)", script);
         Assert.Contains("(int32@0)", script);
+    }
+
+    // [INVOKE-RETURN-SIGN-2026-12-29] CE reads unsigned unless told otherwise, and the UE type says which it is.
+    [Theory]
+    [InlineData("Int8Property", 1, 0xFF, "-1")]
+    [InlineData("ByteProperty", 1, 0xFF, "255")]
+    [InlineData("Int16Property", 2, 0xFFFE, "-2")]
+    [InlineData("UInt16Property", 2, 0xFFFE, "65534")]
+    [InlineData("IntProperty", 4, 0xFFFFFFFF, "-1")]
+    [InlineData("UInt32Property", 4, 3000000000, "3000000000")]
+    [InlineData("Int64Property", 8, 5, "5")]
+    public void AReturnValueIsPrintedWithTheSignOfItsType(string ueType, int size, long bits, string shown)
+    {
+        string Tail(string s) => s[(s.LastIndexOf(") = ", StringComparison.Ordinal) + 4)..].Trim();
+        string readers = $$"""
+            local function rd(w) return function(_, signed)
+              local v = {{bits}} & ((1 << (8 * w)) - 1)
+              if signed and v >= (1 << (8 * w - 1)) then v = v - (1 << (8 * w)) end
+              return v
+            end end
+            readByte, readSmallInteger, readInteger, readQword = rd(1), rd(2), rd(4), function() return {{bits}} end
+
+            """;
+        var fired = new System.Text.StringBuilder();
+        CeInvokeReturn.AppendDecodeAndPrint(fired, "Pawn", "Get%d", "ReturnValue", ueType, size, 0, "0", "");
+        var (exit, o) = CeLua53Host.Run(readers + fired);
+        Assert.True(exit == 0, o);
+        Assert.Equal(shown, Tail(o));
+
+        // The verify path reads through the helper, whose readers these are.
+        string baked = BakedScriptGenerator.Generate("Pawn", "Get%d", 8, new List<BakedParamValue>(),
+            returnParam: new BakedParamValue("Return%s", ueType, size, 0, ""), verifyReturn: true);
+        string line = string.Join("\n", baked.Split('\n').SkipWhile(l => !l.Contains("local _ret = ")).TakeWhile(l => l.Trim() != "else"));
+        (exit, o) = CeLua53Host.Run(readers + """
+            local function readUFunctionReturn(_, t)
+              if t == 'byte' then return readByte(0) elseif t == 'int16' then return readSmallInteger(0, true)
+              elseif t == 'uint16' then return readSmallInteger(0) elseif t == 'uint32' then return readInteger(0)
+              elseif t == 'int64' then return readQword(0) end
+              return readInteger(0, true)
+            end
+
+            """ + line);
+        Assert.True(exit == 0, o);
+        Assert.Equal(shown, Tail(o));
+        Assert.Contains("Get%d", o);
     }
 
     [Fact]
@@ -529,7 +574,7 @@ public class InvokeScriptTests
         Assert.Contains("if ok and DEBUG ~= 0 then", script);
         Assert.Contains("getAddressSafe('g_invokeMailbox')", script);
         Assert.Contains("local _PDret = _mbret + (UE5_INVOKE_PARAMS_OFFSET or 0x328)", script);
-        Assert.Contains("readInteger(_PDret + 0)", script);
+        Assert.Contains("readInteger(_PDret + 0, true)", script);
         // Non-verify path must NOT use verify-mode readUFunctionReturn, and the
         // success-close must still be present (DEBUG==0-gated).
         Assert.DoesNotContain("readUFunctionReturn", script);
@@ -800,7 +845,7 @@ public class InvokeScriptTests
         Assert.Contains("t == 'fstring'", content);
         Assert.Contains("t == 'fstringn'", content);
         Assert.Contains("t == 'fstruct'", content);               // by-value struct param support
-        Assert.Contains("THIS_HELPER_VERSION = '1.7'", content);   // [R7-X5] the version gate; 1.7 (UTF-16 strings) replaces a resident 1.6
+        Assert.Contains("THIS_HELPER_VERSION = '1.8'", content);   // [R7-X5] the version gate; 1.8 (queued calls keep their strings) replaces a resident 1.7
         Assert.Contains("t == 'asset'", content);
     }
 
@@ -1412,7 +1457,7 @@ public class InvokeScriptTests
     //
     // In Cheat Engine's own lua53-64.dll (Lua 5.3), the emitted parse gives:
     //   0x1F2A3B4C5D0 -> 2141640246736, bare 1F2A3B4C5D0 -> 2141640246736
-    //   decimal 1234 -> 1234 (FName indices keep decimal meaning), junk -> 0
+    //   decimal 1234 -> 1234 (FName indices keep decimal meaning), junk -> nil, which FIRE refuses
     // These tests pin the emitted SHAPE; the semantics above are what that shape buys.
 
     private static string PointerParamScript()
@@ -1464,7 +1509,7 @@ public class InvokeScriptTests
         var script = PointerParamScript();
         var expr = script.Substring(script.IndexOf("local h = s:match", System.StringComparison.Ordinal));
 
-        int decimalFirst = expr.IndexOf("tonumber(s)", System.StringComparison.Ordinal);
+        int decimalFirst = expr.IndexOf("math.tointeger(tonumber(s))", System.StringComparison.Ordinal);
         int hexFallback = expr.IndexOf("tonumber(s,16)", System.StringComparison.Ordinal);
 
         Assert.True(decimalFirst >= 0, "decimal parse missing");
@@ -2726,7 +2771,7 @@ public class InvokeScriptTests
         Assert.Contains("local ok, err, warn = invokeUFunction(", baked, StringComparison.Ordinal);
         Assert.Contains("if ok and not warn and DEBUG == 0 then", baked, StringComparison.Ordinal);
         var helper = HelperLuaResource.Read();
-        Assert.Contains("local THIS_HELPER_VERSION = '1.7'", helper, StringComparison.Ordinal);
+        Assert.Contains("local THIS_HELPER_VERSION = '1.8'", helper, StringComparison.Ordinal);
         Assert.Contains("local MAILBOX_CONTRACT_INVOKE_OUT = 7", helper, StringComparison.Ordinal);
     }
 
@@ -3154,5 +3199,68 @@ public class InvokeScriptTests
             }
         }
         Assert.True(sites >= 1, "no CreateNamedPipe call found under dll/src -- re-point this pin");
+    }
+
+    /// <summary>[CEFORM-UNREAD-ADDRESS-2026-12-30] A box for an object or an FName the form cannot read is refused before the
+    /// mailbox is touched, as a number box is; it is not sent as a null pointer or None.</summary>
+    [Theory]
+    [InlineData("ObjectProperty", "false")]
+    [InlineData("NameProperty", "true")]
+    public void CeForm_AnAddressBoxItCannotRead_IsRefusedNotSentAsNull(string typeName, string isName)
+    {
+        var fire = FireHandler(InvokeScriptGenerator.Generate("C_C", "Take", OneParamFunc(typeName, 8)));
+        var lines = BeforeTheMailbox(fire).Split('\n').Select(l => l.Trim()).ToList();
+        int read = lines.IndexOf($"_num[1] = _readAddress(edits[1].Text, {isName})");
+        Assert.True(read >= 0, "the box is not read before the mailbox is touched");
+        Assert.Equal("if _num[1] == nil then", lines[read + 1]);
+        Assert.StartsWith("showMessage('[Invoke] Arg: ", lines[read + 2], StringComparison.Ordinal);
+        Assert.Contains("nothing was sent", lines[read + 2], StringComparison.Ordinal);
+        Assert.Equal("return", lines[read + 3]);
+        Assert.Contains(fire.Split('\n'), l => l.Contains("writeQword(PD + 0, _num[1])", StringComparison.Ordinal));
+    }
+
+    /// <summary>[CEFORM-UNREAD-ADDRESS-2026-12-30] The address reader on CE's own Lua VM.</summary>
+    [Fact]
+    public void CeForm_TheAddressReader_OnCesLua()
+    {
+        CeLua53Host.RequireHost();
+        var script = InvokeScriptGenerator.Generate("C_C", "Take", OneParamFunc("ObjectProperty", 8));
+        int from = script.IndexOf("local function _readAddress(", StringComparison.Ordinal);
+        Assert.True(from >= 0, "the address reader is gone");
+        int to = script.IndexOf("\nend\n", from, StringComparison.Ordinal);
+        var (exit, output) = CeLua53Host.Run($$"""
+            {{script[from..(to + "\nend\n".Length)]}}
+            local function check(text, isName, want)
+              local got = _readAddress(text, isName)
+              if got ~= want or (want ~= nil and math.type(got) ~= 'integer') then
+                io.write('FAIL [' .. tostring(text) .. '] ' .. tostring(isName) .. ' got ' .. tostring(got) .. '\n')
+              end
+            end
+            for _, isName in ipairs({ false, true }) do
+              check('0x1F2A3B4C5D0', isName, 0x1F2A3B4C5D0)
+              check(' 0X10 ', isName, 16)
+              check('1234', isName, 1234)
+              check('0x0', isName, 0)
+              check('', isName, 0)
+              check(nil, isName, 0)
+              check('0xFFFFFFFFFFFFFFFF', isName, -1)
+              check('0x1FFFFFFFFFFFFFFFF', isName, nil)
+              check('99999999999999999999', isName, nil)
+              check('9999999999999999999', isName, nil)
+              check('9223372036854775807', isName, math.maxinteger)
+              check('-1', isName, -1)
+              check('Head', isName, nil)
+              check('0x1F2G', isName, nil)
+              check('1.5', isName, nil)
+            end
+            check('1F2A3B4C5D0', false, 0x1F2A3B4C5D0)
+            check('1E3', false, 0x1E3)
+            check('Face', true, nil)
+            check('1E3', true, nil)
+            io.write('DONE\n')
+            """);
+        Assert.True(exit == 0, output);
+        Assert.Contains("DONE", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("FAIL", output, StringComparison.Ordinal);
     }
 }

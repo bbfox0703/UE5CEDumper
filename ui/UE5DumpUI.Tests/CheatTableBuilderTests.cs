@@ -303,7 +303,7 @@ public class CheatTableBuilderTests
             MakeScoredProp("Pos",        "StructProperty", PropertyCategory.Movement),
             MakeScoredProp("IsDead",     "BoolProperty",   PropertyCategory.Stats, boolNative: true),
         };
-        var (rows, skippedUnsupported, _, _) =
+        var (rows, skippedUnsupported, _, _, _) =
             InterestingPropertiesViewModel.BuildRowsFromSelection(selection);
 
         Assert.Equal(2, rows.Count);
@@ -316,6 +316,27 @@ public class CheatTableBuilderTests
     }
 
     [Fact]
+    public void PropsBuildRows_AFixedArrayIsARecordForEachValue()   // [FIXED-ARRAY-REST-2026-12-23]
+    {
+        var ammo = MakeScoredProp("Ammo", "IntProperty", PropertyCategory.Resources);
+        ammo.Match.PropOffset = 0x30;
+        ammo.Match.PropSize = 4;
+        ammo.Match.ArrayDim = 3;
+        var track = MakeScoredProp("Track", "FloatProperty", PropertyCategory.Stats);
+        track.Match.ArrayDim = Constants.MaxArrayValueRows + 5;
+
+        var (rows, _, _, _, arrayValuesLeftOut) =
+            InterestingPropertiesViewModel.BuildRowsFromSelection(new[] { ammo, track });
+
+        var made = rows.OfType<CtPropertyRow>().ToList();
+        Assert.Equal(3 + Constants.MaxArrayValueRows, made.Count);
+        Assert.Equal(5, arrayValuesLeftOut);
+        Assert.Equal(new[] { ("Ammo[0]", 0x30), ("Ammo[1]", 0x34), ("Ammo[2]", 0x38) },
+            made.Take(3).Select(r => (r.FreezeParams.PropertyName, r.FreezeParams.PropertyOffset)));
+        Assert.EndsWith("::Ammo[2]", made[2].Description);
+    }
+
+    [Fact]
     public void PropsBuildRows_UsesDefiningClassWhenPresent()
     {
         var row = MakeScoredProp("Health", "FloatProperty",
@@ -323,7 +344,7 @@ public class CheatTableBuilderTests
         row.Match.DefiningClassName = "ACharacter";  // declared on engine super
         row.Match.ClassName         = "BP_Player_C"; // user picked the BP subclass
 
-        var (rows, _, _, _) = InterestingPropertiesViewModel
+        var (rows, _, _, _, _) = InterestingPropertiesViewModel
             .BuildRowsFromSelection(new[] { row });
 
         Assert.Single(rows);
@@ -346,7 +367,7 @@ public class CheatTableBuilderTests
     {
         var row = MakeScoredProp("X", ueType, PropertyCategory.Stats,
                                  boolNative: ueType == "BoolProperty");
-        var (rows, _, _, _) = InterestingPropertiesViewModel
+        var (rows, _, _, _, _) = InterestingPropertiesViewModel
             .BuildRowsFromSelection(new[] { row });
         Assert.Single(rows);
         Assert.Equal(expectedLiteral,
@@ -372,7 +393,7 @@ public class CheatTableBuilderTests
         var row = MakeScoredProp("Stance", "EnumProperty", PropertyCategory.Stats,
                                  propSize: propSize);
 
-        var (rows, _, _, _) = InterestingPropertiesViewModel
+        var (rows, _, _, _, _) = InterestingPropertiesViewModel
             .BuildRowsFromSelection(new[] { row });
 
         Assert.Single(rows);
@@ -448,7 +469,7 @@ public class CheatTableBuilderTests
         var row = MakeScoredProp("bIsInvulnerable", "BoolProperty", PropertyCategory.Stats,
                                  propSize: 1, boolNative: false, boolMask: 0);
 
-        var (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool) =
+        var (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool, _) =
             InterestingPropertiesViewModel.BuildRowsFromSelection(new[] { row });
 
         Assert.Empty(rows);
@@ -463,7 +484,7 @@ public class CheatTableBuilderTests
         var row = MakeScoredProp("bCanBeDamaged", "BoolProperty", PropertyCategory.Stats,
                                  propSize: 1, boolNative: true, boolMask: 0);
 
-        var (rows, _, _, skippedUnresolvedBool) =
+        var (rows, _, _, skippedUnresolvedBool, _) =
             InterestingPropertiesViewModel.BuildRowsFromSelection(new[] { row });
 
         Assert.Single(rows);
@@ -478,7 +499,7 @@ public class CheatTableBuilderTests
         var row = MakeScoredProp("bIsInvulnerable", "BoolProperty", PropertyCategory.Stats,
                                  propSize: 1, boolNative: false, boolMask: 0x04);
 
-        var (rows, _, _, skippedUnresolvedBool) =
+        var (rows, _, _, skippedUnresolvedBool, _) =
             InterestingPropertiesViewModel.BuildRowsFromSelection(new[] { row });
 
         Assert.Single(rows);

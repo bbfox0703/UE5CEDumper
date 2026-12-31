@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <MinHook.h>
 #include <atomic>
+#include <cwchar>
 #include <mutex>
 #include <utility>
 
@@ -39,8 +40,15 @@ std::atomic<HWND>      g_gameWindow{nullptr};
 bool                   g_hookInstalled = false;
 bool                   g_mhInitialized = false;
 
-// Per-window property key holding the original WNDPROC of a window we subclassed.
-constexpr const wchar_t* kOrigProcProp = L"UE5CEDumper_Grausam_OrigProc";
+// Per-window property key holding the original WNDPROC of a window we subclassed. The name carries an address in this
+// module, so each copy of the dumper in the process has its own: a copy that took over must still hook a window an
+// earlier copy left hooked, and the earlier handler, switched off, passes on to what it kept itself.
+// [GRAUSAM-SUBCLASS-PROP-SHARED]
+const wchar_t* const kOrigProcProp = [] {
+    static wchar_t name[64];
+    swprintf_s(name, L"UE5CEDumper_Grausam_OrigProc_%p", static_cast<const void*>(name));
+    return static_cast<const wchar_t*>(name);
+}();
 
 // ── Window enumeration ───────────────────────────────────────────────
 
@@ -165,7 +173,7 @@ BOOL CALLBACK SubclassEnumProc(HWND hwnd, LPARAM /*lp*/) {
     if (pid != ::GetCurrentProcessId()) return TRUE;
     if (!::IsWindowVisible(hwnd)) return TRUE;
     if (::GetWindow(hwnd, GW_OWNER) != nullptr) return TRUE;
-    if (::GetPropW(hwnd, kOrigProcProp)) return TRUE;  // already subclassed by us
+    if (::GetPropW(hwnd, kOrigProcProp)) return TRUE;  // already subclassed by this copy
 
     WNDPROC orig = reinterpret_cast<WNDPROC>(
         static_cast<LONG_PTR>(::GetWindowLongPtrW(hwnd, GWLP_WNDPROC)));
@@ -190,12 +198,22 @@ void SubclassAllGameWindows() {
 
 // [MH-TRAMPOLINE-PREFLIGHT] A user32 export MinHook would trampoline wrongly -- a Windows build whose export opens
 // with an instruction MinHook's decoder misreads -- must cost the feature, not the game. Logs why when it refuses.
-bool VetForHook(FARPROC p, const char* name) {
-    const Falsch::Report r = Falsch::VetHookTarget(reinterpret_cast<uintptr_t>(p));
+// `r` is what it read, for UnchangedSince once MinHook has copied the export.
+bool VetForHook(FARPROC p, const char* name, Falsch::Report& r) {
+    r = Falsch::VetHookTarget(reinterpret_cast<uintptr_t>(p));
     if (r.verdict == Falsch::Verdict::MinHookRefuses)   // MH_CreateHook will fail by itself; say why it will
         Sein::Warn("Grausam", "%s: %s", name, r.why.c_str());
     if (r.verdict != Falsch::Verdict::Unsafe) return true;
     Sein::Error("Grausam", "%s hook refused by the trampoline pre-flight at +%d: %s", name, r.offset, r.why.c_str());
+    return false;
+}
+
+// Another tool hooking the same export between the pre-flight and MinHook's copy leaves a trampoline nobody checked.
+// Takes the hook back when that happened, so the export can be tried again.
+bool UnchangedSince(const Falsch::Report& r, FARPROC p, const char* name) {
+    if (Falsch::StillAsVetted(reinterpret_cast<uintptr_t>(p), r)) return true;
+    Sein::Error("Grausam", "%s hook refused: its code changed after the trampoline pre-flight read it", name);
+    MH_RemoveHook(reinterpret_cast<LPVOID>(p));
     return false;
 }
 
@@ -225,7 +243,8 @@ int SetForegroundLock(bool enable) {
             }
 
             // (1) GetForegroundWindow — the primary illusion (idle/pause defeat).
-            if (!VetForHook(pGfw, "GetForegroundWindow")) return -3;
+            Falsch::Report vet;
+            if (!VetForHook(pGfw, "GetForegroundWindow", vet)) return -3;
             MH_STATUS st = MH_CreateHook(reinterpret_cast<LPVOID>(pGfw),
                                          reinterpret_cast<LPVOID>(&HookedGetForegroundWindow),
                                          reinterpret_cast<LPVOID*>(&g_origGetForegroundWindow));
@@ -233,6 +252,7 @@ int SetForegroundLock(bool enable) {
                 Sein::Error("Grausam", "MH_CreateHook(GetForegroundWindow) failed: %s", MH_StatusToString(st));
                 return -3;
             }
+            if (!UnchangedSince(vet, pGfw, "GetForegroundWindow")) return -3;
             st = MH_EnableHook(reinterpret_cast<LPVOID>(pGfw));
             if (st != MH_OK) {
                 Sein::Error("Grausam", "MH_EnableHook(GetForegroundWindow) failed: %s", MH_StatusToString(st));
@@ -245,18 +265,20 @@ int SetForegroundLock(bool enable) {
             // and a failure to hook them must NOT abort the (primary) lock. Enable
             // per-target, NOT MH_ALL_HOOKS — every module that hooks shares this one
             // MinHook instance, and the holder's hook must never be enabled.
-            const bool clipHooked = pClip && VetForHook(pClip, "ClipCursor")
+            const bool clipHooked = pClip && VetForHook(pClip, "ClipCursor", vet)
                 && MH_CreateHook(reinterpret_cast<LPVOID>(pClip),
                                  reinterpret_cast<LPVOID>(&HookedClipCursor),
                                  reinterpret_cast<LPVOID*>(&g_origClipCursor)) == MH_OK
+                && UnchangedSince(vet, pClip, "ClipCursor")
                 && MH_EnableHook(reinterpret_cast<LPVOID>(pClip)) == MH_OK;
             if (!clipHooked)
                 Sein::Error("Grausam", "ClipCursor hook unavailable — cursor may stay locked when backgrounded");
 
-            const bool setPosHooked = pSetP && VetForHook(pSetP, "SetCursorPos")
+            const bool setPosHooked = pSetP && VetForHook(pSetP, "SetCursorPos", vet)
                 && MH_CreateHook(reinterpret_cast<LPVOID>(pSetP),
                                  reinterpret_cast<LPVOID>(&HookedSetCursorPos),
                                  reinterpret_cast<LPVOID*>(&g_origSetCursorPos)) == MH_OK
+                && UnchangedSince(vet, pSetP, "SetCursorPos")
                 && MH_EnableHook(reinterpret_cast<LPVOID>(pSetP)) == MH_OK;
             if (!setPosHooked)
                 Sein::Error("Grausam", "SetCursorPos hook unavailable — the game may pull the cursor back when backgrounded");

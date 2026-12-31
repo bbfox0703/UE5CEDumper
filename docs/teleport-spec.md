@@ -243,7 +243,10 @@ falls back or degrades):
      a zeroed out-`FHitResult` is valid input.
    - CURSOR: `AActor::K2_TeleportTo(DestLocation, DestRotation)` — runs
      `FindTeleportSpot` so the pawn lands beside/atop geometry instead of
-     inside it. `DestRotation` = current ControlRotation (keep facing).
+     inside it. `DestRotation` turns the actor itself, so it is the actor's own
+     rotation (root `RelativeRotation`, or `K2_GetActorRotation` when
+     attached); a RECALL that falls back to this call takes the saved yaw only.
+     A ControlRotation's pitch would tip the body over.
    - Tier 2 fallback: raw-write `RelativeLocation` (engine-width respected).
      Return code marks the degradation (see §8 result codes / `tier` field).
 2. **Rotation** (RECALL only) — invoke `AController::SetControlRotation`
@@ -355,7 +358,7 @@ int32_t ClearMarker(int32_t slot);
    ScriptStruct via reflection (note: leading bBlockingHit/bStartPenetrating
    are bitfields; never assume member offsets; LWC width per §5.3).
 6. dest = ImpactPoint + (0, 0, zOffset). Teleport per §5.5 (K2_TeleportTo,
-   keep current ControlRotation). Velocity reset.
+   the actor keeps its own rotation). Velocity reset.
 ```
 
 `traceChannel` is the **ETraceTypeQuery byte value** (default `0` =
@@ -973,8 +976,9 @@ Shipping build that **cooks the getters out of reflection** (`FindFunc` returns
 nothing) this fires immediately with no game-thread round-trip; `GetPovImpl`
 `LOG_WARN`s the camera-manager class + per-getter found-flags + whether
 `CameraCache` is reflected (build 1112 diagnostics). FOV is best-effort (0 when
-absent). A best-effort pawn world location (root `RelativeLocation`, resolving
-the pawn through the debug-camera hop) is included for the **camera↔pawn delta**
+absent). A best-effort pawn world location (root `RelativeLocation`, or
+`K2_GetActorLocation` when the pawn is attached; none when that cannot be asked;
+the pawn is resolved through the debug-camera hop) is included for the **camera↔pawn delta**
 the UI shows — a large delta that barely changes after a teleport flags an
 independent camera.
 

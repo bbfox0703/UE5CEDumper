@@ -105,6 +105,43 @@ public class SnapshotStoreTests : IDisposable
                      Render(await _store.ListPivotArrayClassesAsync(idA, ct)));
     }
 
+    // [SNAPCAP-WHOLE-DB-2026-12-29] Rows go into the pages a deleted snapshot left before the file grows, and are the capture's all the same.
+    [Fact]
+    public async Task CaptureSession_CurrentSizeBytes_CountsWhatGoesIntoFreedPages()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        SnapshotCapturedObject[] Rows(int chunk) => Enumerable.Range(chunk * 1000, 1000)
+            .Select(i => MakeObject(i, ("Field" + i, "IntProperty", "0A000000"))).ToArray();
+        long Used()
+        {
+            using var c = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + _store.DatabasePath);
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "SELECT (page_count - freelist_count) * page_size FROM pragma_page_count, pragma_freelist_count, pragma_page_size;";
+            return (long)cmd.ExecuteScalar()!;
+        }
+        long old = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = "old", Scope = "NumericNoByte" }, ct);
+        await using (var first = await _store.BeginCaptureSessionAsync(ct))
+        {
+            for (int i = 0; i < 64; i++) first.WriteChunk(old, Rows(i), ct);
+            await first.CompleteSnapshotAsync(old, 64000, 64000, ct: ct);
+        }
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + _store.DatabasePath))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "DELETE FROM fields;";   // no VACUUM: the pages stay in the file
+            cmd.ExecuteNonQuery();
+        }
+
+        long id = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = "new", Scope = "NumericNoByte" }, ct);
+        await using var s = await _store.BeginCaptureSessionAsync(ct);
+        long before = s.CurrentSizeBytes(), usedBefore = Used();
+        for (int i = 0; i < 64; i++) s.WriteChunk(id, Rows(i), ct);   // a multiple of the commit batch: all of it is in the file
+        long counted = s.CurrentSizeBytes() - before, took = Used() - usedBefore;
+        Assert.InRange(counted, took * 9 / 10, took * 11 / 10);
+    }
+
     [Fact]
     public async Task CaptureSession_CurrentSizeBytes_ReflectsUncommittedRows()
     {
@@ -114,14 +151,11 @@ public class SnapshotStoreTests : IDisposable
 
         long before = s.CurrentSizeBytes();
         // A single chunk written into the OPEN transaction (no commit yet, < CommitEveryChunks).
-        s.WriteChunk(id, new[]
-        {
-            MakeObject(1, ("HP", "IntProperty", "0A000000"), ("MP", "FloatProperty", "0000803F")),
-            MakeObject(2, ("HP", "IntProperty", "14000000")),
-        }, ct);
+        s.WriteChunk(id, Enumerable.Range(1, 500)
+            .Select(i => MakeObject(i, ("HP", "IntProperty", "0A000000"), ("MP", "FloatProperty", "0000803F"))).ToArray(), ct);
 
-        // The gauge must rise immediately — the cap can't wait for the every-16 commit to
-        // flush the page cache to the -wal, or it would overshoot by up to one commit batch.
+        // The gauge must rise immediately — the cap can't wait for the every-16 commit, or it
+        // would overshoot by up to one commit batch.
         Assert.True(s.CurrentSizeBytes() > before,
             $"CurrentSizeBytes should grow with uncommitted rows (before={before}, after={s.CurrentSizeBytes()})");
     }
@@ -682,6 +716,42 @@ public class SnapshotStoreTests : IDisposable
         var row = Assert.Single(res.Rows);   // only the +296 copy changed
         Assert.Equal("PrerollTime", row.PropName);
         Assert.Equal(296, row.PropOffset);
+    }
+
+    [Theory]
+    [InlineData(0x18, 0)]   // an array item's row may carry the member's offset, or 0
+    [InlineData(0, 0x18)]
+    public async Task An_array_items_row_joins_whatever_offset_it_was_stored_with(int offsetA, int offsetB)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _store.SetActiveGame("OLDARRAYROWS");
+        async Task<long> Seed(string label, int offset, string hex)
+        {
+            var ship = ShipWithCargo("64000000", hex);
+            foreach (var f in ship.Arrays[0].Elements.SelectMany(e => e.Fields)) f.Offset = offset;
+            long id = await _store.CreateSnapshotAsync(new SnapshotMeta { Label = label }, ct);
+            int rows = await _store.WriteChunkAsync(id, new[] { ship }, ct);
+            await _store.FinalizeSnapshotAsync(id, 1, rows, ct);
+            return id;
+        }
+        long a = await Seed("a", offsetA, "64000000"), b = await Seed("b", offsetB, "50000000");   // Fuel 100 -> 80
+
+        var diff = await _store.DiffSnapshotsAsync(a, b, new SnapshotDiffFilter(), ct);
+        Assert.Equal("Cargo[0].Quantity", Assert.Single(diff.Changed).PropName);
+        Assert.Equal((0, 0), (diff.AddedCount, diff.RemovedCount));
+
+        foreach (var mode in new[] { SpcJoinMode.Strict, SpcJoinMode.InSession })
+        {
+            var res = await _store.SpcQueryAsync(new SpcQuery
+            {
+                SnapshotIds = { a, b }, Predicates = { SpcPredicateKind.Any, SpcPredicateKind.Decreased },
+                AbsolutePredicates = { new SpcAbsolutePredicate(), new SpcAbsolutePredicate() }, JoinMode = mode,
+            }, ct);
+            Assert.Equal(new[] { "100", "80" }, Assert.Single(res.Rows).Values.ToArray());
+        }
+
+        var found = await _store.DiscoverChangesAsync(new DiscoveryQuery { SnapshotIds = { a, b } }, ct);
+        Assert.Equal("Cargo[0].Quantity", Assert.Single(found.Rows).PropName);
     }
 
     private async Task<long> SeedSnapshotAsync(string label, int idx, CancellationToken ct)

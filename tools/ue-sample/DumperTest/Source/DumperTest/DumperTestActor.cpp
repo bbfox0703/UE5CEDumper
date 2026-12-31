@@ -19,6 +19,7 @@
 #include "Misc/Parse.h"
 #include "TimerManager.h"
 #include "Engine/DataTable.h"          // runtime-built tables (V8 / MG2)
+#include "Engine/CompositeDataTable.h" // Table_Composite
 #include "GameFramework/Pawn.h"        // AD4 contention target
 #include "Kismet/GameplayStatics.h"    // GetPlayerPawn
 #include "Components/SceneComponent.h" // Spawn_ManyComponents (ActorComponent is abstract)
@@ -383,6 +384,18 @@ void ADumperTestActor::BeginPlay()
 	// and the row count is a parameter rather than a content decision.
 	Table_Small = BuildTable(TEXT("DumperTestTable_Small"), 8);
 	Table_Big   = BuildTable(TEXT("DumperTestTable_Big"), 100);
+	UCompositeDataTable* Composite = NewObject<UCompositeDataTable>(this, TEXT("DumperTestTable_Composite"));
+	Composite->RowStruct = Table_Small->RowStruct;
+	Composite->AppendParentTables({ Table_Small });
+	Table_Composite = Composite;
+	Arr_Int8Box.SetNum(2);
+	Arr_Int8Box[1].Low = -128;
+	Arr_Int8Box[1].High = 128;
+	for (const TCHAR* Path : { TEXT("/Game/BpFields/BP_FieldsA.BP_FieldsA_C"), TEXT("/Game/BpFields/BP_FieldsB.BP_FieldsB_C") })
+	{
+		UClass* Class = LoadClass<AActor>(nullptr, Path);
+		if (Class && GetWorld()) BpFieldActors.Add(GetWorld()->SpawnActor<AActor>(Class));
+	}
 
 	if (UWorld* W = GetWorld())
 	{

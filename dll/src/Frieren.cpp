@@ -1,6 +1,6 @@
 ﻿// ============================================================
 // Frieren — 芙莉蓮, 葬送のフリーレン (主角 — Protagonist)
-// ExportAPI: 65 C ABI exports for CE Lua bridge
+// ExportAPI: 66 C ABI exports for CE Lua bridge
 // ============================================================
 
 #include "Frieren.h"
@@ -609,8 +609,9 @@ bool UE5_Init() {
     ScanProgress::Set(6, "Validating offsets...");
     if (ptrs.GObjects && ptrs.GNames) {
         // Quick sanity check: verify name resolution works for a few objects
+        int verified = 0;
         {
-            int verified = 0, tested = 0;
+            int tested = 0;
             for (int32_t i = 0; i < Aura::GetCount() && tested < 10; ++i) {
                 uintptr_t obj = Aura::GetByIndex(i);
                 if (!obj) continue;
@@ -644,15 +645,20 @@ bool UE5_Init() {
         // list, e.g. Count~1.4K). Instead score every candidate by a spread name-
         // resolution sample and pick the qualifying one with the LARGEST object
         // count: the master GObjects (~millions) dwarfs partial lists (~thousands).
-        // STRICTLY ADDITIVE: runs only when Count==0, so titles that already
+        // STRICTLY ADDITIVE: runs only when no object was read, so titles that already
         // resolve objects are never affected. See docs/avowed-gobjects-fix.md.
+        // [DECOY-WITH-A-COUNT-2026-12-30] A decoy can hold a number that passes for a count. It is one when no item
+        // layout fits what it points at and nothing in it has a name; names alone do not say so, since with a wrong
+        // GNames a real array has none either.
+        bool noObjects = Aura::GetCount() == 0
+                         || (verified == 0 && std::strcmp(Aura::GetItemDetect(), "undetected") == 0);
         // [RESCAN-DECOY-REINIT] Both recoveries move Aura from candidate to candidate (Aura::PoolInFlux); raised only
         // when they run.
-        Aura::PoolInFluxScope recovering(Aura::GetCount() == 0);
-        if (Aura::GetCount() == 0) {
-            LOG_WARN("UE5_Init: GObjects=0x%llX produced 0 objects — likely a decoy match; "
+        Aura::PoolInFluxScope recovering(noObjects);
+        if (noObjects) {
+            LOG_WARN("UE5_Init: GObjects=0x%llX produced 0 objects (Count=%d) — likely a decoy match; "
                      "attempting recovery...",
-                     static_cast<unsigned long long>(ptrs.GObjects));
+                     static_cast<unsigned long long>(ptrs.GObjects), Aura::GetCount());
 
             // Primary recovery: a STATIC FUObjectArray in the module's .data/BSS that
             // no AOB matches (Avowed / Obsidian UE5.3 — even patternsleuth fails). The
@@ -667,6 +673,7 @@ bool UE5_Init() {
             if (staticBase) {
                 Aura::InitRecoveredStaticArray(staticBase, staticStride, staticObjOff, staticUE58, staticLicensee);
                 if (Aura::GetCount() > 0) {
+                    noObjects = false;
                     LOG_INFO("UE5_Init: Recovery SUCCESS (static struct scan) — GObjects 0x%llX -> 0x%llX (Count=%d, stride=%d)",
                              static_cast<unsigned long long>(ptrs.GObjects),
                              static_cast<unsigned long long>(staticBase), Aura::GetCount(), staticStride);
@@ -685,7 +692,7 @@ bool UE5_Init() {
         // Fallback recovery: GObjects genuinely HEAP-allocated (the .data slot holds a
         // pointer to it). Evaluate the data-scan candidates and pick the largest array
         // whose first slots resolve to names — a small partial list must not win.
-        if (Aura::GetCount() == 0) {
+        if (noObjects) {
             std::vector<uintptr_t> candidates;
             bool heapCancelled = false;   // [P1-GENAU-ABORT]
             Genau::CollectGObjectsCandidates(candidates, ptrs.GObjects, 16, &heapCancelled);
@@ -748,7 +755,7 @@ bool UE5_Init() {
             } else {
                 LOG_WARN("UE5_Init: Recovery failed — no candidate qualified as an object array; "
                          "restoring original GObjects");
-                Aura::Init(ptrs.GObjects);  // keep state consistent (Count stays 0)
+                Aura::Init(ptrs.GObjects);  // keep state consistent
             }
         }
         recovering.End();
@@ -802,19 +809,14 @@ bool UE5_Init() {
     // whole session on them. Refuse the latch instead; the next enable re-scans. Safe
     // against a false positive: UE5_AutoStart calls Tot::ResetShutdown() before this.
     //
-    // The same argument covers a PER-COMMAND cancel — a pipe client dropping
-    // mid-scan — which g_shutdown alone does not show.
-    // ⚠ Do NOT "simplify" `ptrs.bScanCancelled` to Tot::Requested(). g_perCommand stays latched
-    // until Fern::ReevaluatePerCommandCancel finds no connection that raised it still
-    // registered, so a flag from an EARLIER disconnect can still be set here and would make the auto-start UE5_Init refuse the latch on a scan that
-    // completed perfectly — permanently disabling the DLL for that process. The note above
-    // about ResetShutdown protecting against a false positive has no g_perCommand
-    // equivalent; that asymmetry is the trap. `ptrs.bScanCancelled` says "THIS run actually
-    // aborted", which is the predicate the guard needs.
+    // `ptrs.bScanCancelled` covers a stop that is over: the next start may have cleared g_shutdown while the scan it
+    // cut short was still unwinding.
+    // ⚠ Do NOT "simplify" `ptrs.bScanCancelled` to Tot::Requested(): it says "THIS run actually aborted", which is the
+    // predicate the guard needs. A cancel raised after the last poll cut nothing, and would refuse a complete scan.
     if (Tot::ShutdownRequested() || ptrs.bScanCancelled) {
         LOG_WARN("UE5_Init: scan was cancelled (%s) — results are partial, "
                  "NOT latching initialized so the next enable re-scans",
-                 Tot::ShutdownRequested() ? "shutdown" : "client disconnect");
+                 Tot::ShutdownRequested() ? "shutdown" : "a shutdown that is over");
         Sein::SetChannel(LogChannel::Pipe);
         return false;
     }
@@ -884,6 +886,27 @@ static void ReleaseWorkerHolds() {
     Routine::RunThreadGuarded("Shutdown: fly",           [] { Dunste::Shutdown(); });
 }
 
+// Hook-install RETRY policy.
+//
+// `MH_CreateHook` can fail with MH_ERROR_MEMORY_ALLOC — MinHook could not place a
+// trampoline within reach of ProcessEvent, which depends on the process's VM
+// layout at that instant, so the same address can hook fine later in the same
+// game. A one-shot latch would let one unlucky allocation force every later
+// invoke in the process onto the unsafe direct call.
+//
+// So: bounded, rate-limited retries instead of a permanent latch. Cheap enough to
+// sit on the lazy invoke path (a 10 Hz worker adds at most one attempt per
+// cooldown), and bounded so a genuinely unhookable game stops trying.
+static constexpr int      kMaxHookAttempts    = 8;
+static constexpr uint64_t kHookRetryCooldownMs = 5000;
+static std::atomic<int>      s_hookAttempts{0};
+static std::atomic<uint64_t> s_lastHookAttemptMs{0};
+// Did the PREVIOUS install attempt fail? Set on any failed attempt, cleared on success -- the one signal that a
+// success is a RECOVERY. The automatic counter cannot stand in: a forced attempt does not spend it and a
+// recovery that skips the cooldown's automatic attempt leaves it at 1, so gating RECOVERED on `attempts > 1` drops
+// the case where two Starts fail and the third succeeds. ([MH-PRERESERVE-PROXY])
+static std::atomic<bool>     s_lastInstallFailed{false};
+
 // One auto-start at a time. Both entry points funnel through here, and they DO overlap in the ordinary CE-plugin flow:
 // LoadLibrary spawns DllMain's auto-start thread, and CE's stub then calls the export a moment later. A re-tick that
 // lands while an unticked start still unwinds runs after it.
@@ -912,6 +935,14 @@ static void ShutdownBody(bool handingOver) {
     // blocked on EnqueueInvoke receives its -7 result and unwinds cleanly.
     Stark::Shutdown();
     s_pipeServer.Stop();
+    // [SHUTDOWN-HOOK-REARM] Stopping the server releases what a background client held, and its debug camera goes off
+    // through an invoke, which hooks again. Left to: without the hook that call would run on the connection's own
+    // thread, beside the game's. The hook goes once nobody is left to need it.
+    if (Stark::IsHookActive()) Stark::Shutdown();
+    // The next start begins with every attempt and no cooldown, which that release may have used up: declined, a user's
+    // call would go to the game from this DLL's own thread.
+    s_hookAttempts.store(0, std::memory_order_relaxed);
+    s_lastHookAttemptMs.store(0, std::memory_order_relaxed);
     // Deliberately NOT under s_initMutex: taking it here would make a Disable block for
     // the full remaining scan, a wedged teardown.
     // Tot::RequestShutdown() above is the interlock — a scan still running past this
@@ -1130,7 +1161,10 @@ bool UE5_ResolveFName(uint64_t fname, char* buf, int32_t bufLen) {
     // [VND583-07] The caller hands the FName's first 8 bytes. On a case-preserving UE4 / 5.0 build the
     // high dword is the DisplayIndex (Number is at +8, which this signature cannot carry), so a
     // suffix decoded from it would be a wrong one; the base name is the honest answer there.
-    if (DynOff::FNAME_NUMBER != 4) number = 0;
+    if (DynOff::FNAME_NUMBER != 4) {
+        if (DynOff::FNameDisplayOffset() == 4) compIndex = Serie::TextIndex(compIndex, number);
+        number = 0;
+    }
 
     std::string name = Serie::GetString(compIndex, number);
     return CopyToBuffer(name, buf, bufLen);
@@ -1192,16 +1226,6 @@ static bool AutoStartWork() {
         return false;
     }
     Tot::ResetShutdown();
-    // Same argument, other flag.
-    // Tot::Requested() is ALSO true for g_perCommand, the mid-command client-disconnect
-    // latch, which Tot deliberately keeps set until no connection that raised it is
-    // still registered (Fern::ReevaluatePerCommandCancel), so an orphaned scan keeps
-    // aborting. That reset can therefore run AFTER this scan, exactly like ResetShutdown's. Genau's
-    // recovery sweeps honour Tot::Requested(), so without this line a stale latch
-    // from a previous session's UI disconnect would abort a healthy game's GObjects/
-    // GNames recovery at offset 0 — a scan that never ran, reported as one that found
-    // nothing. No-op on a first start.
-    Tot::ResetPerCommand();
     Mimic::StartThread();   // early-returns when the poller is already running
     // Publish progress into the mailbox so a CE Lua poller can stop sleeping a
     // fixed budget and react the moment we are actually ready (Mimic::InitState).
@@ -1347,6 +1371,11 @@ int32_t UE5_GetFieldBoolMask(uintptr_t fieldAddr) {
         }
     }
     return 0;
+}
+
+int32_t UE5_GetFieldArrayDim(uintptr_t fieldAddr) {
+    LAND_FORWARD(UE5_GetFieldArrayDim, fieldAddr);
+    return Ubel::ReadArrayDim(fieldAddr);
 }
 
 uintptr_t UE5_GetFieldStructClass(uintptr_t fieldAddr) {
@@ -2339,27 +2368,6 @@ static uintptr_t ResolveProcessEventAddr() {
 /// reading after 1.5s is strong evidence we hooked an adjacent virtual
 /// rather than PE itself. Logs ERROR loudly when that happens — a vtable
 /// misdetection must never be silent.
-// Hook-install RETRY policy.
-//
-// `MH_CreateHook` can fail with MH_ERROR_MEMORY_ALLOC — MinHook could not place a
-// trampoline within reach of ProcessEvent, which depends on the process's VM
-// layout at that instant, so the same address can hook fine later in the same
-// game. A one-shot latch would let one unlucky allocation force every later
-// invoke in the process onto the unsafe direct call.
-//
-// So: bounded, rate-limited retries instead of a permanent latch. Cheap enough to
-// sit on the lazy invoke path (a 10 Hz worker adds at most one attempt per
-// cooldown), and bounded so a genuinely unhookable game stops trying.
-static constexpr int      kMaxHookAttempts    = 8;
-static constexpr uint64_t kHookRetryCooldownMs = 5000;
-static std::atomic<int>      s_hookAttempts{0};
-static std::atomic<uint64_t> s_lastHookAttemptMs{0};
-// Did the PREVIOUS install attempt fail? Set on any failed attempt, cleared on success -- the one signal that a
-// success is a RECOVERY. The automatic counter cannot stand in: a forced attempt does not spend it and a
-// recovery that skips the cooldown's automatic attempt leaves it at 1, so gating RECOVERED on `attempts > 1` drops
-// the case where two Starts fail and the third succeeds. ([MH-PRERESERVE-PROXY])
-static std::atomic<bool>     s_lastInstallFailed{false};
-
 // ---------------------------------------------------------------------------
 // DETECTION retry state — deliberately its OWN budget, separate from the
 // install-retry counters above. An install failure means "MinHook could not
@@ -2459,6 +2467,9 @@ static void TryInstallGameThreadHook(bool force = false) {
         uint64_t last = s_lastHookAttemptMs.load(std::memory_order_relaxed);
         if (now - last < kHookRetryCooldownMs) return;   // too soon — stay quiet
     }
+    const uintptr_t peAddr = ResolveProcessEventAddr();
+    // The pre-flight refused this very code, and said so then. A user's own attempt still asks, and hears it again.
+    if (!force && Stark::RefusalStands(peAddr)) return;
     // Only the AUTOMATIC path spends the budget. A forced attempt already skips the
     // cap and the cooldown, so counting it there would burn the automatic retries on
     // the user's behalf: two clicks of a feature that forces a hook would exhaust
@@ -2471,7 +2482,6 @@ static void TryInstallGameThreadHook(bool force = false) {
     }
     s_lastHookAttemptMs.store(GetTickCount64(), std::memory_order_relaxed);
 
-    uintptr_t peAddr = ResolveProcessEventAddr();
     if (!peAddr) {
         LOG_WARN("GameThreadDispatch: cannot resolve ProcessEvent address for hooking");
         return;
@@ -2484,7 +2494,8 @@ static void TryInstallGameThreadHook(bool force = false) {
         LOG_WARN("GameThreadDispatch: hook install failed (%s), invoke will "
                  "use direct call (unsafe)%s",
                  attemptLabel.c_str(),
-                 attempts < kMaxHookAttempts ? " — will retry" : " — giving up");
+                 Stark::RefusalStands(peAddr) ? " — not retried by itself while that code is there"
+                 : attempts < kMaxHookAttempts ? " — will retry" : " — giving up");
         return;
     }
     // A success that follows a failed attempt is a recovery, whichever path reached it (forced, or an automatic

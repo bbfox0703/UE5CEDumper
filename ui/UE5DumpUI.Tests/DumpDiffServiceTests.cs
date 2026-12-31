@@ -106,6 +106,17 @@ public class DumpDiffServiceTests
         Assert.DoesNotContain("A<b>", html);
     }
 
+    // [FIXED-ARRAY-REST-2026-12-23]
+    [Fact]
+    public async Task A_fixed_array_is_shown_with_its_count()
+    {
+        var html = DumpDiffHtmlRenderer.Render(await DiffCaseAsync("fixed_arrays"), minimal: false);
+        Assert.Contains("<code>Stats</code></td><td>0x10 → 0x10</td><td>4 x 3 → 4 x 4</td>", html);
+        Assert.Contains("<code>Slots</code></td><td>0x20 → 0x20</td><td>8 → 8 x 2</td>", html);
+        Assert.Contains("IntProperty[2] → FloatProperty[2]", html);
+        Assert.DoesNotContain("<code>Same</code>", html);
+    }
+
     [Fact]
     public async Task The_full_report_lists_added_removed_and_changed_types_with_their_members()
     {
@@ -290,5 +301,19 @@ public class DumpDiffServiceTests
         var html = DumpDiffHtmlRenderer.Render(await DiffCaseAsync("classes_self"), minimal: false);
         Assert.Contains("scripts/analysis/diff_dumps.py", html);
         Assert.Contains("clone of the repository", html);
+    }
+
+    /// <summary>[DUMP-BOOL-BIT-2026-12-30] The offsets of a flag that moved within its byte are the same; the report says the bit.</summary>
+    [Theory]
+    [InlineData(4L, 8L, "0x5A bit 2", "0x5A bit 3")]
+    [InlineData(255L, 1L, "0x5A (whole byte)", "0x5A bit 0")]
+    [InlineData(4L, 4L, "0x5A", "0x5A")]
+    [InlineData(null, 8L, "0x5A", "0x5A")]
+    public void A_moved_flags_place_names_its_bit(long? oldMask, long? newMask, string oldPlace, string newPlace)
+    {
+        var a = new DumpDiffProp { Offset = 0x5A, BoolMask = oldMask };
+        var b = new DumpDiffProp { Offset = 0x5A, BoolMask = newMask };
+        Assert.Equal(oldPlace, DumpDiffService.FormatPlace(a, b));
+        Assert.Equal(newPlace, DumpDiffService.FormatPlace(b, a));
     }
 }

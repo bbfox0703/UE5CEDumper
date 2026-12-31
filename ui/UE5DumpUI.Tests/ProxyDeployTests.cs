@@ -1319,15 +1319,16 @@ public class ProxyDeployTests
     // ---- IsHardSkipDir ----
 
     [Theory]
-    [InlineData("Windows", true)]
-    [InlineData("$Recycle.Bin", true)]
-    [InlineData("steamapps", true)]
-    [InlineData("STEAMAPPS", true)]      // case-insensitive
-    [InlineData("node_modules", true)]
-    [InlineData("MyCoolGame", false)]
-    public void IsHardSkipDir_MatchesSystemAndSteamNames(string name, bool expected)
+    [InlineData("Windows", 0, true)]
+    [InlineData("Windows", 2, false)]       // UE5's own package folder
+    [InlineData("$Recycle.Bin", 0, true)]
+    [InlineData("steamapps", 0, true)]
+    [InlineData("STEAMAPPS", 3, true)]      // case-insensitive
+    [InlineData("node_modules", 4, true)]
+    [InlineData("MyCoolGame", 0, false)]
+    public void IsHardSkipDir_MatchesSystemAndSteamNames(string name, int parentDepth, bool expected)
     {
-        Assert.Equal(expected, ProxyDeployService.IsHardSkipDir(name));
+        Assert.Equal(expected, ProxyDeployService.IsHardSkipDir(name, parentDepth));
     }
 
     // ---- IsExcludedBySteam ----
@@ -1705,5 +1706,97 @@ public class ProxyDeployTests
             new FileNotFoundException("source missing")));
         Assert.False(ProxyDeployService.IsTargetUnreplaceable(
             new InvalidOperationException("boom")));
+    }
+
+    // ---- [SCANDRIVES-FLAT-PROJECT-2026-12-30] what the drive walk finds, and what it calls it ----
+
+    /// <summary>Builds the files under a temp folder that stands for a drive's root, scans it, and gives the rows as
+    /// "Name = exe name", in order.</summary>
+    private static async Task<List<string>> ScanTree(params string[] files)
+    {
+        string root = MakeTempDir();
+        try
+        {
+            foreach (string f in files) MakeEmptyFile(Path.Combine(root, f.Replace('/', Path.DirectorySeparatorChar)));
+            var svc = new ProxyDeployService(new NoopLog(), new NoopPlatform());
+            var found = await svc.FindUeGamesOnDrivesAsync(
+                new[] { new DriveDescriptor { Root = root, Letter = 'Z', PhysicalDiskNumber = 0 } }, progress: null, ct: TestContext.Current.CancellationToken);
+            return found.Select(g => $"{g.Name} = {Path.GetFileName(g.ExePath)}").Order(StringComparer.Ordinal).ToList();
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static string[] Packaged(string folder, string proj) => new[]
+    {
+        $"{folder}/{proj}.exe",
+        $"{folder}/Engine/Binaries/Win64/CrashReportClient.exe",
+        $"{folder}/{proj}/Binaries/Win64/{proj}-Win64-Shipping.exe",
+    };
+
+    [Fact]
+    public async Task DriveScan_TheEnginesOwnPackageFolder_IsFound_AndNamedAfterTheGame()
+    {
+        var rows = await ScanTree([
+            .. Packaged("Games/Alpha/Windows", "A"), .. Packaged("Games/Beta/WindowsNoEditor", "B"),
+            .. Packaged("Games/Gamma/Package", "C"), .. Packaged("Games/Delta/Shipping/Windows", "D")]);
+        Assert.Equal(["Alpha = A-Win64-Shipping.exe", "Beta = B-Win64-Shipping.exe", "Delta = D-Win64-Shipping.exe",
+                      "Gamma = C-Win64-Shipping.exe"], rows);
+    }
+
+    [Theory]
+    [InlineData(@"D:\Games\Alpha", "Alpha")]
+    [InlineData(@"D:\Games\Alpha\Shipping\Windows", "Alpha")]
+    [InlineData(@"D:\WindowsNoEditor", "")]      // straight on the drive: the rows are named after their exe
+    [InlineData(@"D:\", "")]
+    public void GameNameOf_SkipsPackagingFolders(string dir, string expected) => Assert.Equal(expected, ProxyDeployService.GameNameOf(dir));
+
+    [Fact]
+    public async Task DriveScan_TheSystemFolders_AtTheRoot_AreStillSkipped()
+        => Assert.Empty(await ScanTree([.. Packaged("Windows/Temp/Alpha", "A"), .. Packaged("Recovery/Beta", "B"),
+                                        .. Packaged("Games/node_modules/Gamma", "C")]));
+
+    [Fact]
+    public async Task DriveScan_AProjectFolderAtTheRoot_DoesNotHideTheRestOfTheDrive()
+    {
+        var rows = await ScanTree([
+            "MyProject/Binaries/Win64/MyProject-Win64-Shipping.exe", .. Packaged("Games/Foo", "F"), .. Packaged("Other/Deep/er/Bar", "B")]);
+        Assert.Equal(["Bar = B-Win64-Shipping.exe", "Foo = F-Win64-Shipping.exe", "MyProject = MyProject-Win64-Shipping.exe"], rows);
+    }
+
+    [Fact]
+    public async Task DriveScan_AFlatGame_DoesNotHideItsNeighbours()
+    {
+        var rows = await ScanTree([
+            "Games/Flat/Binaries/Win64/Flat-Win64-Shipping.exe", "Games/Flat/Content/Paks/p.pak",
+            "Games/Dev/Binaries/Win64/Dev.exe", "Games/setup.exe", .. Packaged("Games/Foo", "F")]);
+        Assert.Equal(["Dev = Dev.exe", "Flat = Flat-Win64-Shipping.exe", "Foo = F-Win64-Shipping.exe"], rows);
+    }
+
+    [Fact]
+    public async Task DriveScan_AGameWithoutItsEngineFolder_KeepsTheNameOfItsOwnFolder()
+        => Assert.Equal(["Stellar = SB-Win64-Shipping.exe"], await ScanTree(
+            "Games/Stellar/SB.exe", "Games/Stellar/SB/Binaries/Win64/SB-Win64-Shipping.exe", "Games/Stellar/Redist/x.txt"));
+
+    [Theory]
+    [InlineData("EpicWebHelper.exe")]
+    [InlineData("EOSOverlayRenderer-Win64-Shipping.exe")]
+    [InlineData("crashpad_handler.exe")]
+    [InlineData("PostCrashDump.exe")]
+    [InlineData("BootTool.exe")]            // not known as a helper: the shipping exe still wins
+    public async Task DriveScan_TheShippingExe_IsTheGame_WhateverSortsBeforeIt(string helper)
+        => Assert.Equal(["Satis = FactoryGame-Win64-Shipping.exe"], await ScanTree(
+            "Games/Satis/FactoryGame/Binaries/Win64/x.modules", "Games/Satis/Engine/Binaries/Win64/" + helper,
+            "Games/Satis/Engine/Binaries/Win64/FactoryGame-Win64-Shipping.exe"));
+
+    [Fact]
+    public async Task ApplyProxySuggestions_ANameTwoFoldersShare_DoesNotUseThePick()
+    {
+        DetectedGame At(string name, string dir) => new() { Name = name, ExePath = $@"Z:\none\{dir}\{dir}.exe", BinariesDir = $@"Z:\none\{dir}" };
+        var a = At("Same", "a"); var b = At("Same", "b"); var c = At("Own", "c");
+        var remembered = new Dictionary<string, ProxyType>(StringComparer.OrdinalIgnoreCase) { ["Same"] = ProxyType.Dxgi, ["Own"] = ProxyType.Dxgi };
+        await new ProxyDeployService(new NoopLog(), new NoopPlatform()).ApplyProxySuggestionsAsync([a, b, c],
+            new Dictionary<string, ProxyType>(), remembered, new HashSet<string>(), enabled: true, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("last used", (a.SuggestedProxy ?? "") + b.SuggestedProxy);
+        Assert.Contains("last used", c.SuggestedProxy);
     }
 }

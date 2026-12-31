@@ -259,7 +259,9 @@ internal static class McpTools
 
             Pipe(game, "read_search_properties", "Search properties by name",
                 "Classes that have a property whose name matches the query, with its type, offset and the class "
-                + "that defines it. deep also searches inside struct members and struct containers.",
+                + "that defines it. deep also searches inside struct members and struct containers. A static array has a "
+                + "row for each value (Stats[2]) at its own offset, at most 32, with array_dim its length: search for a "
+                + "later value's own name to find it.",
                 [("query", McpSchema.Str("Property name or part of it, e.g. \"Health\"."), true),
                  ("game_only", McpSchema.Bool("Game classes only.", true), false),
                  ("deep", McpSchema.Bool("Search nested struct members too.", false), false),

@@ -325,10 +325,10 @@ void ParallelIndexRanges(int32_t count, int nthreads, BodyFn&& body) {
     // Workers inherit NEITHER the caller's connection binding nor its cancel immunity --
     // thread_locals do not propagate -- so chunk 0 (which runs inline on the caller) and
     // chunks 1..N-1 would answer Tot::Requested() differently. That split is not academic:
-    // it is the heavy-scan half of [MULTIPIPE-CANCEL-2026-09-07]. Without this, a FOREIGN
-    // client's death still aborts every worker through the global flag while the caller's
-    // own chunk carries on -- and ScanThreadCount picks the parallel path for every real
-    // game (>= 8192 objects), i.e. for exactly the scans that matter.
+    // it is the heavy-scan half of [MULTIPIPE-CANCEL-2026-09-07]. Without this, the caller's
+    // client leaving stops the caller's own chunk while every worker scans on to the end --
+    // and ScanThreadCount picks the parallel path for every real game (>= 8192 objects),
+    // i.e. for exactly the scans that matter.
     // ⭐ Safe to pass the raw pointer: this function JOINS the pool below, so the caller's
     // binding strictly outlives every worker. See Tot::CancelContextScope's warning for
     // why the same trick is NOT valid for a thread that outlives its starter.
@@ -414,8 +414,8 @@ ParallelScanResult<PerThreadT> ParallelGObjectsScan(int32_t count, BodyFn&& body
     std::thread cancelWatcher;
     // Same inheritance problem as the workers, and worse here: this watcher is the
     // parallel path's ONLY bridge from "a client went away" to deadlineHit, so an
-    // unadopted watcher answers for the wrong client entirely -- aborting the whole scan
-    // when someone else's connection dropped. Joined below, so the raw pointer is safe.
+    // unadopted watcher never sees this scan's client leave, and the scan runs on to its
+    // deadline. Joined below, so the raw pointer is safe.
     const Tot::CancelContext watcherCtx = Tot::CaptureCancelContext();
     if (nthreads > 1) {
         cancelWatcher = std::thread([&] {
@@ -1837,6 +1837,10 @@ uintptr_t FindByName(const std::string& name, bool* aborted) {
         if (!Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME, comp)) return true;
         Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, number);
 
+        if (const int at = DynOff::FNameDisplayOffset(); at >= 0) {   // [VND583-07] as the walker names it
+            int32_t display = 0;
+            if (Macht::ReadSafe(obj + Grimoire::OFF_UOBJECT_NAME + at, display)) comp = Serie::TextIndex(comp, display);
+        }
         const std::string base = Serie::GetString(comp);
         if (number == 0) {
             if (base != name) return true;
@@ -3043,10 +3047,11 @@ struct ContainerCacheEntry {
     // SCALAR map key/value (e.g. TMap<Name,int>: keyLeafType="NameProperty",
     // valueLeafType="IntProperty"). Set only for Maps; "" when that side is a
     // StructProperty (then *Struct above is used) and unused for Array/Set (whose
-    // single leaf type is `innerType`). Lets WalkContainerLeaves emit scalar map
+    // single leaf type is `elemLeafType`). Lets WalkContainerLeaves emit scalar map
     // values/keys as leaves — `innerType` is the "K -> V" label, NOT a leaf type.
     std::string   keyLeafType;       // scalar-keyed maps
     std::string   valueLeafType;     // scalar-valued maps
+    std::string   elemLeafType;      // Array/Set: the same for its one side, `innerType` but for a wide enum
     std::vector<int32_t> setFlags;   // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
     bool          pastFirst = false;    // in a fixed array's value past its first (Ubel::FieldPlace)
 };
@@ -3093,6 +3098,7 @@ static void CollectContainersRecursive(
             ContainerCacheEntry e{ absOffset, fullName, f.innerType, es, ContainerKind::Array };
             if (f.innerType == "StructProperty")
                 e.elemStruct = Ubel::GetContainerInnerStructAddr(f.Address);
+            e.elemLeafType = f.InnerValueType();
             e.setFlags = underGates;
             e.pastFirst = past;
             out.push_back(std::move(e));
@@ -3103,6 +3109,7 @@ static void CollectContainersRecursive(
             ContainerCacheEntry e{ absOffset, fullName, f.elemType, st, ContainerKind::Set };
             if (f.elemType == "StructProperty")
                 e.elemStruct = Ubel::GetContainerInnerStructAddr(f.Address);
+            e.elemLeafType = f.ElemValueType();
             e.setFlags = underGates;
             e.pastFirst = past;
             out.push_back(std::move(e));
@@ -3118,8 +3125,8 @@ static void CollectContainersRecursive(
             // Real leaf type per side (used by WalkContainerLeaves when the side is
             // scalar, i.e. *Struct == 0). Harmless when the side is a struct — the
             // emit gate keys on *Struct == 0, and "StructProperty" is non-scalar.
-            e.keyLeafType   = f.keyType;
-            e.valueLeafType = f.valueType;
+            e.keyLeafType   = f.KeyValueType();
+            e.valueLeafType = f.ValueValueType();
             e.setFlags = underGates;
             e.pastFirst = past;
             out.push_back(std::move(e));
@@ -3271,13 +3278,13 @@ struct HeldValue {
 };
 static HeldValue HeldBy(const FieldInfo& f) {
     static const std::string kNone;
-    HeldValue h{ &f.TypeName, &f.structType, 0, f.Size, f.boolFieldMask, -1 };
+    HeldValue h{ &f.ValueType(), &f.structType, 0, f.Size, f.boolFieldMask, -1 };
     uintptr_t prop = f.Address;
     if (f.TypeName == "OptionalProperty") {
         const auto ol = Ubel::ResolveOptionalLayout(f.Address, f.Size, f.innerType);
         if (ol.layout != Ubel::OptionalLayout::TrailingFlag || !ol.innerProp) return { &kNone, &kNone };
         prop = ol.innerProp;
-        h = { &f.innerType, &f.innerStructType, 0, ol.innerSize, 0xFF, ol.innerSize };
+        h = { &f.InnerValueType(), &f.innerStructType, 0, ol.innerSize, 0xFF, ol.innerSize };
     }
     if (*h.type == "StructProperty" && prop && !Macht::ReadSafe(prop + DynOff::FSTRUCTPROP_STRUCT, h.structAddr))
         h.structAddr = 0;
@@ -3525,15 +3532,15 @@ static void WalkContainerLeaves(uintptr_t structBase, uintptr_t structAddr,
                     trail->to.pop_back();
                     trail->to.back() -= cfe.offset;
                 } else if (s == 0 && cfe.kind != ContainerKind::Map
-                           && IsScalarLeafType(cfe.innerType)) {
+                           && IsScalarLeafType(cfe.elemLeafType)) {
                     // Leaf-container element (TArray<int> / TSet<int>): the element
-                    // IS the value at slotBase, and cfe.innerType is its real type.
+                    // IS the value at slotBase, and cfe.elemLeafType is its real type.
                     // (Map scalar sides are handled below — for a Map, cfe.innerType
                     // is the "K -> V" label, not a leaf type, and the two sides live
                     // at distinct offsets, so they need the per-side handling.)
                     const std::string empty;
                     ContainerLeaf lf{ containerPath, e, 0, slotBase, empty,
-                                      slotBase, cfe.innerType, 0 /*caller resolves size*/, 0xFF,
+                                      slotBase, cfe.elemLeafType, 0 /*caller resolves size*/, 0xFF,
                                       cfe.kind, leafAnchor, depth + 1, false, &flags };
                     visit(lf);
                 }
@@ -4110,27 +4117,37 @@ struct WeakLikeArrayEntry {
     int32_t     headerOffset = 0;
 };
 
-// TMap with at least one Object/Class side. Both flags can be true for a
-// TMap<UObject*, UObject*> — scan emits one match per matching side.
+// The object on one side of a TMap's pair, or in a TSet's element: a pointer, or a handle to resolve (weak, soft and
+// lazy pointers, a delegate's target).
+struct ObjectSide {
+    enum class Kind : uint8_t { None, Pointer, Handle };
+    Kind    kind   = Kind::None;
+    int32_t within = 0;   // where the side starts in the slot
+    int32_t pad    = 0;   // the access detector in front of a delegate, on a checked build
+
+    explicit operator bool() const { return kind != Kind::None; }
+    bool IsHandle() const { return kind == Kind::Handle; }
+};
+
+// TMap with an object on at least one side. A TMap<UObject*, UObject*> has it on
+// both — scan emits one match per matching side.
 struct ObjectMapEntry {
     int32_t     offset;
     std::string name;
     int32_t     pairStride;
-    int32_t     valueOffset;  // Within each pair
-    bool        keyIsObject;
-    bool        valueIsObject;
-    std::string keyTypeName;    // "ObjectProperty" / "ClassProperty" (for matched side)
-    std::string valueTypeName;
+    ObjectSide  key;
+    ObjectSide  value;
     std::string innerLabel;     // "<keyType> → <valueType>" for UI
     std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
-// TSet with Object/Class element type.
+// TSet whose element holds an object.
 struct ObjectSetEntry {
     int32_t     offset;
     std::string name;
     int32_t     elemStride;
-    std::string elemTypeName;   // "ObjectProperty" / "ClassProperty"
+    ObjectSide  elem;
+    std::string elemTypeName;
     std::vector<int32_t> setFlags;    // [A2-TOPTIONAL-STRUCT-DESCENT] each enclosing struct optional's bIsSet, relative to offset
 };
 
@@ -4162,6 +4179,18 @@ static bool IsWeakLikeProp(const std::string& tn) {
 }
 static bool IsDirectObjectProp(const std::string& tn) {
     return tn == "ObjectProperty" || tn == "ClassProperty";
+}
+
+// What a side of a pair, or a set's element, of this type and size holds.
+static ObjectSide SideOf(const std::string& typeName, int32_t size, int32_t within) {
+    if (IsDirectObjectProp(typeName) || typeName == "InterfaceProperty") return { ObjectSide::Kind::Pointer, within, 0 };
+    if (IsWeakLikeProp(typeName)) return { ObjectSide::Kind::Handle, within, 0 };
+    if (typeName == "DelegateProperty") {
+        // A size that is neither layout's is read unpadded, as a delegate array's element is.
+        const int32_t pad = DynOff::DelegatePadFromElementSize(size, 8 + DynOff::SizeofFName());
+        return { ObjectSide::Kind::Handle, within, pad < 0 ? 0 : pad };
+    }
+    return {};
 }
 
 static std::unordered_map<uintptr_t, ClassReferenceMeta> s_classRefCache;
@@ -4311,9 +4340,7 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
         }
         // --- Map with pointer-shaped key and/or value ---
         else if (f.TypeName == "MapProperty") {
-            bool keyIsObj = IsDirectObjectProp(f.keyType);
-            bool valIsObj = IsDirectObjectProp(f.valueType);
-            if (keyIsObj || valIsObj) {
+            if (SideOf(f.keyType, 0, 0) || SideOf(f.valueType, 0, 0)) {
                 Ubel::MapPairLayout layout;
                 if (Ubel::GetMapPairLayout(f.Address, layout)
                     && layout.pairStride > 0) {
@@ -4321,11 +4348,8 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
                     e.offset        = absOffset;
                     e.name          = fullName;
                     e.pairStride    = layout.pairStride;
-                    e.valueOffset   = layout.valueOffset;
-                    e.keyIsObject   = keyIsObj;
-                    e.valueIsObject = valIsObj;
-                    e.keyTypeName   = f.keyType;
-                    e.valueTypeName = f.valueType;
+                    e.key           = SideOf(f.keyType, layout.keySize, 0);
+                    e.value         = SideOf(f.valueType, layout.valueSize, layout.valueOffset);
                     e.innerLabel    = f.keyType + " → " + f.valueType;
                     e.setFlags      = underGates;
                     out.objectMaps.push_back(std::move(e));
@@ -4334,11 +4358,12 @@ static void CollectRefMetaRecursive(uintptr_t structAddr,
         }
         // --- Set with pointer-shaped element ---
         else if (f.TypeName == "SetProperty") {
-            if (IsDirectObjectProp(f.elemType)) {
+            // GetArrayInnerElemSize reads the element of a set as well: its property is where an array's is.
+            if (const ObjectSide elem = SideOf(f.elemType, Ubel::GetArrayInnerElemSize(f.Address), 0)) {
                 int32_t st = Ubel::GetSetElementStride(f.Address);
                 if (st > 0) {
                     out.objectSets.push_back({ absOffset, fullName,
-                                                st, f.elemType, underGates });
+                                                st, elem, f.elemType, underGates });
                 }
             }
         }
@@ -4426,6 +4451,14 @@ static uintptr_t ResolveWeakAt(uintptr_t addr) {
     if (!Macht::ReadSafe(addr,     objIdx))  return 0;
     if (!Macht::ReadSafe(addr + 4, serial))  return 0;
     return Ubel::ResolveWeakObjectPtr(objIdx, serial);
+}
+
+// The object on `side` of the slot at `slot`, or 0.
+static uintptr_t ObjectIn(const ObjectSide& side, uintptr_t slot) {
+    const uintptr_t at = slot + side.within + side.pad;
+    if (side.IsHandle()) return ResolveWeakAt(at);
+    uintptr_t ptr = 0;
+    return side && Macht::ReadSafe(at, ptr) ? ptr : 0;
 }
 
 // ============================================================
@@ -4816,7 +4849,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
         }
         if (hitMaxThisObj) break;
 
-        // --- TMap<UObject*, V> / TMap<K, UObject*> (allocated slots only) ---
+        // --- TMap with an object as key or value (allocated slots only) ---
         for (const auto& ome : meta.objectMaps) {
             Macht::TSparseArrayView sa;
             if (!IsHeld(ome, obj) || !Macht::ReadTSparseArray(obj + ome.offset, sa)) continue;
@@ -4826,48 +4859,42 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
                 if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
                 uintptr_t pair = sa.Data + static_cast<int64_t>(e) * ome.pairStride;
 
-                if (ome.keyIsObject) {
-                    uintptr_t kp = 0;
-                    if (Macht::ReadSafe(pair, kp) && kp == target) {
-                        ReferenceMatch m;
-                        FillRefMatchOwner(m, obj, i, cls);
-                        m.fieldOffset  = ome.offset;
-                        m.fieldName    = ome.name + ".Key";
-                        m.fieldType    = "MapProperty";
-                        m.innerType    = ome.innerLabel;
-                        m.elementIndex = e;
-                        LOG_INFO("FindReferencesToUObject: hit %s.%s.Key[%d] (Map<%s>, owner=0x%llX, %s)",
-                                 m.ownerName.c_str(), ome.name.c_str(), e,
-                                 ome.innerLabel.c_str(),
-                                 static_cast<unsigned long long>(obj),
-                                 m.ownerClassName.c_str());
-                        if (pushMatch(std::move(m))) { hitMaxThisObj = true; break; }
-                    }
+                if (ome.key && ObjectIn(ome.key, pair) == target) {
+                    ReferenceMatch m;
+                    FillRefMatchOwner(m, obj, i, cls);
+                    m.fieldOffset  = ome.offset;
+                    m.fieldName    = ome.name + ".Key";
+                    m.fieldType    = "MapProperty";
+                    m.innerType    = ome.innerLabel;
+                    m.elementIndex = e;
+                    LOG_INFO("FindReferencesToUObject: hit %s.%s.Key[%d] (Map<%s>, owner=0x%llX, %s)",
+                             m.ownerName.c_str(), ome.name.c_str(), e,
+                             ome.innerLabel.c_str(),
+                             static_cast<unsigned long long>(obj),
+                             m.ownerClassName.c_str());
+                    if (pushMatch(std::move(m))) { hitMaxThisObj = true; break; }
                 }
-                if (ome.valueIsObject) {
-                    uintptr_t vp = 0;
-                    if (Macht::ReadSafe(pair + ome.valueOffset, vp) && vp == target) {
-                        ReferenceMatch m;
-                        FillRefMatchOwner(m, obj, i, cls);
-                        m.fieldOffset  = ome.offset;
-                        m.fieldName    = ome.name + ".Value";
-                        m.fieldType    = "MapProperty";
-                        m.innerType    = ome.innerLabel;
-                        m.elementIndex = e;
-                        LOG_INFO("FindReferencesToUObject: hit %s.%s.Value[%d] (Map<%s>, owner=0x%llX, %s)",
-                                 m.ownerName.c_str(), ome.name.c_str(), e,
-                                 ome.innerLabel.c_str(),
-                                 static_cast<unsigned long long>(obj),
-                                 m.ownerClassName.c_str());
-                        if (pushMatch(std::move(m))) { hitMaxThisObj = true; break; }
-                    }
+                if (ome.value && ObjectIn(ome.value, pair) == target) {
+                    ReferenceMatch m;
+                    FillRefMatchOwner(m, obj, i, cls);
+                    m.fieldOffset  = ome.offset;
+                    m.fieldName    = ome.name + ".Value";
+                    m.fieldType    = "MapProperty";
+                    m.innerType    = ome.innerLabel;
+                    m.elementIndex = e;
+                    LOG_INFO("FindReferencesToUObject: hit %s.%s.Value[%d] (Map<%s>, owner=0x%llX, %s)",
+                             m.ownerName.c_str(), ome.name.c_str(), e,
+                             ome.innerLabel.c_str(),
+                             static_cast<unsigned long long>(obj),
+                             m.ownerClassName.c_str());
+                    if (pushMatch(std::move(m))) { hitMaxThisObj = true; break; }
                 }
             }
             if (hitMaxThisObj) break;
         }
         if (hitMaxThisObj) break;
 
-        // --- TSet<UObject*> (allocated slots only) ---
+        // --- TSet of objects (allocated slots only) ---
         for (const auto& ose : meta.objectSets) {
             Macht::TSparseArrayView sa;
             if (!IsHeld(ose, obj) || !Macht::ReadTSparseArray(obj + ose.offset, sa)) continue;
@@ -4876,9 +4903,7 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
             for (int32_t e = 0; e < sa.MaxIndex; ++e) {
                 if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
                 uintptr_t elem = sa.Data + static_cast<int64_t>(e) * ose.elemStride;
-                uintptr_t ptr = 0;
-                if (!Macht::ReadSafe(elem, ptr)) continue;
-                if (ptr != target) continue;
+                if (ObjectIn(ose.elem, elem) != target) continue;
 
                 ReferenceMatch m;
                 FillRefMatchOwner(m, obj, i, cls);
@@ -4914,9 +4939,8 @@ std::vector<ReferenceMatch> FindReferencesToUObject(uintptr_t target,
     // plain bool (the atomic lived inside ParallelGObjectsScan). The sparse pass
     // may set it if IT runs long; the epilogue reports the final value.
     // incomplete(), not deadlineHit: the epilogue REPORTS this, and a faulted chunk makes
-    // the answer partial just as surely. (The sparse pass below is gated separately on
-    // scan.deadlineHit — that gate asks "should I keep spending time", which a fault in an
-    // already-finished parallel phase does not answer.)
+    // the answer partial just as surely. The sparse pass below is gated on the same bool, so
+    // a scan that is already partial, for either reason, does not go on to it.
     bool deadlineHit = scan.incomplete();
     // [P1-SPARSEDELEGATE-REFS] Sparse delegates the pass below found but could not read. Reported, because a sweep that
     // skipped any is not complete, and the UI must not blame the game for what we missed.
@@ -5187,34 +5211,28 @@ static void EnumerateOutgoingObjectPtrs(uintptr_t obj, EmitFn&& emit, bool deep 
             if (emit(r, wae.offset, wae.name, kArrayProp, wae.innerType, e, 0, 0, true)) return;
         }
     }
-    // --- TMap<UObject*, V> / TMap<K, UObject*> (allocated slots only) ---
+    // --- TMap with an object as key or value (allocated slots only) ---
     for (const auto& ome : meta.objectMaps) {
         Macht::TSparseArrayView sa;
         if (!IsHeld(ome, obj) || !Macht::ReadTSparseArray(obj + ome.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ome.pairStride <= 0) continue;
         for (int32_t e = 0; e < sa.MaxIndex; ++e) {
             if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
             uintptr_t pair = sa.Data + static_cast<int64_t>(e) * ome.pairStride;
-            if (ome.keyIsObject) {
-                uintptr_t kp = 0;
-                if (Macht::ReadSafe(pair, kp) && kp)
-                    if (emit(kp, ome.offset, ome.name + ".Key", kMapProp, ome.innerLabel, e, ome.pairStride, 0, false)) return;
-            }
-            if (ome.valueIsObject) {
-                uintptr_t vp = 0;
-                if (Macht::ReadSafe(pair + ome.valueOffset, vp) && vp)
-                    if (emit(vp, ome.offset, ome.name + ".Value", kMapProp, ome.innerLabel, e, ome.pairStride, ome.valueOffset, false)) return;
-            }
+            if (const uintptr_t kp = ObjectIn(ome.key, pair))
+                if (emit(kp, ome.offset, ome.name + ".Key", kMapProp, ome.innerLabel, e, ome.pairStride, ome.key.within, ome.key.IsHandle())) return;
+            if (const uintptr_t vp = ObjectIn(ome.value, pair))
+                if (emit(vp, ome.offset, ome.name + ".Value", kMapProp, ome.innerLabel, e, ome.pairStride, ome.value.within, ome.value.IsHandle())) return;
         }
     }
-    // --- TSet<UObject*> (allocated slots only) ---
+    // --- TSet of objects (allocated slots only) ---
     for (const auto& ose : meta.objectSets) {
         Macht::TSparseArrayView sa;
         if (!IsHeld(ose, obj) || !Macht::ReadTSparseArray(obj + ose.offset, sa) || sa.MaxIndex <= 0 || !sa.Data || ose.elemStride <= 0) continue;
         for (int32_t e = 0; e < sa.MaxIndex; ++e) {
             if (!Macht::IsSparseIndexAllocated(sa, e)) continue;
-            uintptr_t ptr = 0;
-            if (!Macht::ReadSafe(sa.Data + static_cast<int64_t>(e) * ose.elemStride, ptr) || !ptr) continue;
-            if (emit(ptr, ose.offset, ose.name, kSetProp, ose.elemTypeName, e, ose.elemStride, 0, false)) return;
+            const uintptr_t ptr = ObjectIn(ose.elem, sa.Data + static_cast<int64_t>(e) * ose.elemStride);
+            if (!ptr) continue;
+            if (emit(ptr, ose.offset, ose.name, kSetProp, ose.elemTypeName, e, ose.elemStride, 0, ose.elem.IsHandle())) return;
         }
     }
 
@@ -5942,6 +5960,36 @@ static std::string SuperNameOf(uintptr_t classAddr) {
     return Macht::ReadSafe(classAddr + DynOff::USTRUCT_SUPER, super) && super ? Ubel::GetName(super) : std::string();
 }
 
+// The rows a search by name lists of one property: itself, or each value of a fixed array (Aura::kMaxValueRows of them).
+// A query that names a value (`stats[70]`) finds it wherever it is in the array.
+static std::vector<Ubel::FieldPlace> PlacesNamed(const FieldInfo& field, int32_t structSize, const std::string& lowerQuery) {
+    std::vector<Ubel::FieldPlace> places;
+    const std::string lowerName = ToLower(field.Name);
+    const bool    named = lowerName.find(lowerQuery) != std::string::npos;
+    const int32_t count = Ubel::FixedCount(field, structSize);
+    if (count <= 1) {
+        if (named) places.push_back({ &field, -1, 1, field.Offset });
+        return places;
+    }
+    if (!named) {
+        const size_t open = lowerQuery.find('[');
+        if (open == std::string::npos) return places;
+        // A whole name is one value, past the most of an array that are listed too.
+        std::string property;
+        int32_t index = -1;
+        if (Ubel::SplitValueName(lowerName + lowerQuery.substr(open), property, index) && property == lowerName
+            && lowerName.size() >= open && lowerName.compare(lowerName.size() - open, open, lowerQuery, 0, open) == 0) {
+            if (index < count) places.push_back({ &field, index, count, field.Offset + index * field.Size });
+            return places;
+        }
+    }
+    for (int32_t i = 0; i < (std::min)(count, Ubel::kMaxFixedPlaces) && static_cast<int32_t>(places.size()) < kMaxValueRows; ++i) {
+        if (named || (lowerName + "[" + std::to_string(i) + "]").find(lowerQuery) != std::string::npos)
+            places.push_back({ &field, i, count, field.Offset + i * field.Size });
+    }
+    return places;
+}
+
 PropertySearchResult SearchProperties(
     const std::string& query,
     const std::vector<std::string>& typeFilter,
@@ -6051,9 +6099,9 @@ PropertySearchResult SearchProperties(
         for (const auto& field : ci.Fields) {
             if (static_cast<int>(result.results.size()) >= maxResults) break;
 
-            // Case-insensitive substring match on property name
-            std::string lowerPropName = ToLower(field.Name);
-            if (lowerPropName.find(lowerQuery) == std::string::npos) continue;
+            // Case-insensitive substring match on the name of the property, or of one of its values
+            const std::vector<Ubel::FieldPlace> places = PlacesNamed(field, ci.PropertiesSize, lowerQuery);
+            if (places.empty()) continue;
 
             // Optional type filter
             if (!typeSet.empty()) {
@@ -6073,80 +6121,86 @@ PropertySearchResult SearchProperties(
             }
             if (!definingAddr) definingAddr = obj;  // safety net
 
-            // Dedup: have we seen this defining-class+name+offset combo?
-            DedupKey dk{ definingAddr, field.Name, field.Offset };
-            auto dedupIt = dedupIndex.find(dk);
-            if (dedupIt != dedupIndex.end()) {
-                // This class inherits a field we've already emitted.
-                // Bump the inheritedByCount on the existing match.
-                auto& existing = result.results[dedupIt->second];
-                if (obj != definingAddr) existing.inheritedByCount++;
-                // Update preview-source if THIS subclass is more derived
-                // (bigger PropertiesSize) than the previous best -- bias
-                // toward leaf classes that actually have live instances.
-                if (ci.PropertiesSize > existing.previewPropertiesSize) {
-                    existing.previewClassAddr      = obj;
-                    existing.previewPropertiesSize = ci.PropertiesSize;
+            for (const Ubel::FieldPlace& pl : places) {
+                if (static_cast<int>(result.results.size()) >= maxResults) break;
+
+                // Dedup: have we seen this defining-class+name+offset combo?
+                const std::string placeName = pl.Name();
+                DedupKey dk{ definingAddr, placeName, pl.offset };
+                auto dedupIt = dedupIndex.find(dk);
+                if (dedupIt != dedupIndex.end()) {
+                    // This class inherits a field we've already emitted.
+                    // Bump the inheritedByCount on the existing match.
+                    auto& existing = result.results[dedupIt->second];
+                    if (obj != definingAddr) existing.inheritedByCount++;
+                    // Update preview-source if THIS subclass is more derived
+                    // (bigger PropertiesSize) than the previous best -- bias
+                    // toward leaf classes that actually have live instances.
+                    if (ci.PropertiesSize > existing.previewPropertiesSize) {
+                        existing.previewClassAddr      = obj;
+                        existing.previewPropertiesSize = ci.PropertiesSize;
+                    }
+                    continue;
                 }
-                continue;
+
+                // First time seeing this (definingClass, propName, offset)
+                // triple -- emit a representative row keyed by the defining
+                // class, NOT the iterated class. That way the user sees
+                // "bCanBeDamaged @ AActor (inherited by 4822)" instead of
+                // "bCanBeDamaged @ BP_RandomChild_C" depending on iteration
+                // order.
+                std::string definingName;
+                std::string definingPath;
+                if (definingAddr == obj) {
+                    // Defining class is the one we're iterating -- already have its name/path.
+                    definingName = ci.Name;
+                    definingPath = classPath;
+                } else {
+                    // Defining class is somewhere up the chain -- read its name + path.
+                    definingName = Ubel::GetName(definingAddr);
+                    definingPath = Ubel::GetFullName(definingAddr);
+                }
+
+                PropertyMatch match;
+                // The headline className/classAddr/classPath/superName all
+                // reflect the DEFINING class -- the user wants to see the
+                // canonical home of the field, not whichever subclass we
+                // happened to iterate first.
+                match.className   = definingName;
+                match.classAddr   = definingAddr;
+                match.classPath   = definingPath;
+                match.superName   = SuperNameOf(definingAddr);
+                match.propName    = placeName;
+                match.propType    = field.TypeName;
+                match.propOffset  = pl.offset;
+                match.propSize    = field.Size;
+                match.arrayDim    = pl.count;
+                match.structType  = field.structType;
+                match.innerType   = field.innerType;
+                // Inheritance fields
+                match.definingClassName = definingName;
+                match.definingClassAddr = definingAddr;
+                match.definingClassPath = definingPath;
+                match.inheritedByCount  = definingAddr == obj ? 0 : 1;  // [INHERIT-COUNT-GAME-ONLY-2026-12-23]
+                // Preview metadata (read from any class -- the defining
+                // class CDO would be most "canonical" but the iterated
+                // class's preview is still valid since the field is
+                // identical).
+                match.fieldAddr      = field.Address;
+                match.propertyFlags  = field.PropertyFlags;
+                match.boolFieldMask  = field.boolFieldMask;
+                match.boolNative     = field.boolNative;
+                match.keyType        = field.keyType;
+                match.valueType      = field.valueType;
+                // Seed preview source with the iterated class -- guaranteed
+                // to have the field (we're walking its property chain). Will
+                // be replaced by a more-derived subclass on later count bumps.
+                match.previewClassAddr      = obj;
+                match.previewPropertiesSize = ci.PropertiesSize;
+
+                dedupIndex[dk] = result.results.size();
+                result.results.push_back(std::move(match));
             }
-
-            // First time seeing this (definingClass, propName, offset)
-            // triple -- emit a representative row keyed by the defining
-            // class, NOT the iterated class. That way the user sees
-            // "bCanBeDamaged @ AActor (inherited by 4822)" instead of
-            // "bCanBeDamaged @ BP_RandomChild_C" depending on iteration
-            // order.
-            std::string definingName;
-            std::string definingPath;
-            if (definingAddr == obj) {
-                // Defining class is the one we're iterating -- already have its name/path.
-                definingName = ci.Name;
-                definingPath = classPath;
-            } else {
-                // Defining class is somewhere up the chain -- read its name + path.
-                definingName = Ubel::GetName(definingAddr);
-                definingPath = Ubel::GetFullName(definingAddr);
-            }
-
-            PropertyMatch match;
-            // The headline className/classAddr/classPath/superName all
-            // reflect the DEFINING class -- the user wants to see the
-            // canonical home of the field, not whichever subclass we
-            // happened to iterate first.
-            match.className   = definingName;
-            match.classAddr   = definingAddr;
-            match.classPath   = definingPath;
-            match.superName   = SuperNameOf(definingAddr);
-            match.propName    = field.Name;
-            match.propType    = field.TypeName;
-            match.propOffset  = field.Offset;
-            match.propSize    = field.Size;
-            match.structType  = field.structType;
-            match.innerType   = field.innerType;
-            // Inheritance fields
-            match.definingClassName = definingName;
-            match.definingClassAddr = definingAddr;
-            match.definingClassPath = definingPath;
-            match.inheritedByCount  = definingAddr == obj ? 0 : 1;  // [INHERIT-COUNT-GAME-ONLY-2026-12-23]
-            // Preview metadata (read from any class -- the defining
-            // class CDO would be most "canonical" but the iterated
-            // class's preview is still valid since the field is
-            // identical).
-            match.fieldAddr      = field.Address;
-            match.propertyFlags  = field.PropertyFlags;
-            match.boolFieldMask  = field.boolFieldMask;
-            match.boolNative     = field.boolNative;
-            match.keyType        = field.keyType;
-            match.valueType      = field.valueType;
-            // Seed preview source with the iterated class -- guaranteed
-            // to have the field (we're walking its property chain). Will
-            // be replaced by a more-derived subclass on later count bumps.
-            match.previewClassAddr      = obj;
-            match.previewPropertiesSize = ci.PropertiesSize;
-
-            dedupIndex[dk] = result.results.size();
-            result.results.push_back(std::move(match));
         }
 
         // === Deep descent: nested struct + container-element leaves ===
@@ -6616,6 +6670,7 @@ std::vector<PropertySearchResult> SearchPropertiesBatch(
                 match.propType    = field.TypeName;
                 match.propOffset  = field.Offset;
                 match.propSize    = field.Size;
+                match.arrayDim    = Ubel::FixedCount(field, ci.PropertiesSize);
                 match.structType  = field.structType;
                 match.innerType   = field.innerType;
                 match.definingClassName = definingName;
@@ -7672,24 +7727,24 @@ static uintptr_t IndexFuncSlot(uintptr_t funcAddr) {
 // [DENKEN-WRITE-SITES] Path 2's mapping, pure (Aura.h). WalkClass includes the full inherited super chain with absolute
 // Offset_Internal.
 std::vector<FunctionPropRef> MapNativeAccesses(const std::vector<Denken::NativeFieldAccess>& accesses,
-                                               const std::vector<FieldInfo>& fields, int32_t& unmapped) {
+                                               const ClassInfo& owner, int32_t& unmapped) {
     std::vector<FunctionPropRef> refs;
     // Every property at an offset: bitfield bools packed into one byte share Offset_Internal, and an access to that byte
     // may be to any of them -- each gets the row, and says how many share it, so the bool actually written always has
     // one.
-    std::unordered_map<int32_t, std::vector<const FieldInfo*>> byOff;
-    byOff.reserve(fields.size());
-    for (const auto& f : fields) byOff[f.Offset].push_back(&f);
+    std::unordered_map<int32_t, std::vector<Ubel::FieldPlace>> byOff;
+    byOff.reserve(owner.Fields.size());
+    for (const Ubel::FieldPlace& pl : Ubel::FieldPlaces(owner)) byOff[pl.offset].push_back(pl);
 
     for (const auto& acc : accesses) {
         auto it = byOff.find(static_cast<int32_t>(acc.offset));
         if (it == byOff.end()) { unmapped++; continue; }
         const int32_t shared = it->second.size() > 1 ? static_cast<int32_t>(it->second.size()) : 0;
-        for (const FieldInfo* f : it->second) {
+        for (const Ubel::FieldPlace& pl : it->second) {
             FunctionPropRef ref;
-            ref.propAddr    = f->Address;
-            ref.name        = f->Name;
-            ref.type        = f->TypeName;
+            ref.propAddr    = pl.field->Address;
+            ref.name        = pl.Name();
+            ref.type        = pl.field->TypeName;
             ref.offset      = static_cast<int32_t>(acc.offset);
             ref.occurrences = acc.occurrences;
             ref.writeCount  = acc.writeCount;
@@ -7781,7 +7836,7 @@ static std::string AnalyzeNativeFunctionProps(uintptr_t funcAddr,
     uintptr_t owner = Ubel::GetOuter(funcAddr);
     if (owner) {
         ClassInfo ci = Ubel::WalkClass(owner);
-        out.refs = MapNativeAccesses(r.accesses, ci.Fields, out.unmappedAccesses);
+        out.refs = MapNativeAccesses(r.accesses, ci, out.unmappedAccesses);
     }
 
     LOG_INFO("AnalyzeNativeFunctionProps: 0x%llX exec=0x%llX -> %zu mapped props "
@@ -8443,7 +8498,7 @@ ValueScanResult ScanForValue(
             // Leaf-type match: emit a ScanField at the cumulative offset.
             bool accepted = false;
             for (const auto& t : acceptedTypes) {
-                if (f.TypeName == t) { accepted = true; break; }
+                if (f.ValueType() == t) { accepted = true; break; }
             }
 
             // Vector data types additionally require the inner struct
@@ -8471,7 +8526,7 @@ ValueScanResult ScanForValue(
                 sf.offset        = baseOffset + pl.offset;
                 sf.size          = f.Size;
                 sf.name          = namePrefix.empty() ? pl.Name() : (namePrefix + "." + pl.Name());
-                sf.typeName      = f.TypeName;
+                sf.typeName      = f.ValueType();
                 sf.boolFieldMask = f.boolFieldMask;
                 sf.vectorWidth   = vecWidth;
                 out.push_back(std::move(sf));
@@ -8493,7 +8548,7 @@ ValueScanResult ScanForValue(
                     // Inner matches a leaf-property type the scan
                     // wants, but vectors also need StructProperty inner
                     // (and the struct name check below).
-                    if (f.innerType == t) {
+                    if (f.InnerValueType() == t) {
                         innerAccepted = true;
                         break;
                     }
@@ -8529,7 +8584,7 @@ ValueScanResult ScanForValue(
                         sf.boolFieldMask = 0xFF;
                         sf.container     = ScanContainer::Array;
                         sf.elemStride    = stride;
-                        sf.elemTypeName  = f.innerType;
+                        sf.elemTypeName  = f.InnerValueType();
                         sf.vectorWidth   = arrVecWidth;
                         out.push_back(std::move(sf));
                         return;
@@ -8565,7 +8620,7 @@ ValueScanResult ScanForValue(
             if (f.TypeName == "OptionalProperty" && !f.innerType.empty()) {
                 bool innerAccepted = false;
                 for (const auto& t : acceptedTypes) {
-                    if (f.innerType == t) { innerAccepted = true; break; }
+                    if (f.InnerValueType() == t) { innerAccepted = true; break; }
                 }
                 // Vector inner additionally requires the struct name to match
                 // (mirrors the leaf + TArray-inner StructProperty filter).
@@ -8594,7 +8649,7 @@ ValueScanResult ScanForValue(
                     sf.size          = f.Size;
                     sf.name          = namePrefix.empty()
                         ? pl.Name() : (namePrefix + "." + pl.Name());
-                    sf.typeName      = f.innerType;             // read as the inner leaf type
+                    sf.typeName      = f.InnerValueType();      // read as the inner leaf type
                     sf.boolFieldMask = 0xFF;                    // optionals never bitfield-pack
                     // [A2-TOPTIONAL-VALUESCAN] The optional's RESOLVED layout, not "bigger than T means a trailing
                     // flag" (the loose rule [A2-TOPTIONAL-INTRUSIVE] names unsafe). A trailing-flag optional gates on
@@ -8618,7 +8673,7 @@ ValueScanResult ScanForValue(
             // loop walks the FSetProperty's TSparseArray (allocated slots
             // only); each element is read at slot+0.
             if (f.TypeName == "SetProperty" && !f.elemType.empty()
-                && ContainerInnerAccepted(f.elemType, f.elemStructType,
+                && ContainerInnerAccepted(f.ElemValueType(), f.elemStructType,
                                           acceptedTypes, acceptedStructNames)) {
                 int32_t stride = Ubel::GetSetElementStride(f.Address);
                 // TSet<FVector>: the SLOT stride is padded out by the sparse
@@ -8643,7 +8698,7 @@ ValueScanResult ScanForValue(
                     sf.boolFieldMask = 0xFF;
                     sf.container     = ScanContainer::Set;
                     sf.elemStride    = stride;
-                    sf.elemTypeName  = f.elemType;
+                    sf.elemTypeName  = f.ElemValueType();
                     sf.vectorWidth   = setVecWidth;
                     out.push_back(std::move(sf));
                     // fall through is unnecessary; a SetProperty is never
@@ -8660,10 +8715,10 @@ ValueScanResult ScanForValue(
             if (f.TypeName == "MapProperty"
                 && (!f.keyType.empty() || !f.valueType.empty())) {
                 const bool keyOk = !f.keyType.empty()
-                    && ContainerInnerAccepted(f.keyType, f.keyStructType,
+                    && ContainerInnerAccepted(f.KeyValueType(), f.keyStructType,
                                               acceptedTypes, acceptedStructNames);
                 const bool valOk = !f.valueType.empty()
-                    && ContainerInnerAccepted(f.valueType, f.valueStructType,
+                    && ContainerInnerAccepted(f.ValueValueType(), f.valueStructType,
                                               acceptedTypes, acceptedStructNames);
                 if (keyOk || valOk) {
                     Ubel::MapPairLayout layout;
@@ -8684,7 +8739,7 @@ ValueScanResult ScanForValue(
                             sf.container     = ScanContainer::MapKey;
                             sf.elemStride    = layout.pairStride;
                             sf.valueOffset   = 0;
-                            sf.elemTypeName  = f.keyType;
+                            sf.elemTypeName  = f.KeyValueType();
                             sf.vectorWidth   = vecScan ? layout.keySize : 0;
                             out.push_back(std::move(sf));
                         }
@@ -8698,7 +8753,7 @@ ValueScanResult ScanForValue(
                             sf.container     = ScanContainer::MapValue;
                             sf.elemStride    = layout.pairStride;
                             sf.valueOffset   = layout.valueOffset;
-                            sf.elemTypeName  = f.valueType;
+                            sf.elemTypeName  = f.ValueValueType();
                             sf.vectorWidth   = vecScan ? layout.valueSize : 0;
                             out.push_back(std::move(sf));
                         }
@@ -11460,7 +11515,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
 
             typeNames.clear();
             typeNames.reserve(ci.Fields.size());
-            for (const auto& f : ci.Fields) typeNames.push_back(f.TypeName);
+            for (const auto& f : ci.Fields) typeNames.push_back(f.ValueType());
 
             auto picks = Radar::SelectSnapshotNumericFields(typeNames, numericScope);
 
@@ -11490,7 +11545,7 @@ SnapshotChunkResult CaptureSnapshotChunk(int32_t offset, int32_t limit,
                     SnapshotField sf;
                     sf.name   = pl.Name();
                     sf.offset = pl.offset;
-                    sf.type   = fi.TypeName;
+                    sf.type   = fi.ValueType();
                     sf.hex    = SnapshotBytesToHex(buf, sz);
                     so.fields.push_back(std::move(sf));
                 }

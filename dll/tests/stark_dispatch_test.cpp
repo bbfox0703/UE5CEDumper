@@ -83,7 +83,22 @@ ULONGLONG WINAPI StarkGetTickCount64();
 #define GetModuleHandleW StarkGetModuleHandleW
 #define VirtualQuery StarkVirtualQuery
 #define GetTickCount64 StarkGetTickCount64
+// What another tool does to a target between MinHook's create and its enable; armed for one create.
+static void (*g_afterCreate)(LPVOID) = nullptr;
+static MH_STATUS StarkMhCreate(LPVOID target, LPVOID detour, LPVOID* original) {
+    const MH_STATUS st = MH_CreateHook(target, detour, original);
+    if (auto* then = g_afterCreate) { g_afterCreate = nullptr; then(target); }
+    return st;
+}
+static LPVOID g_enableRefused = nullptr;
+static MH_STATUS StarkMhEnable(LPVOID target) {
+    return target == g_enableRefused ? MH_ERROR_MEMORY_PROTECT : MH_EnableHook(target);
+}
+#define MH_CreateHook StarkMhCreate
+#define MH_EnableHook StarkMhEnable
 #include "../src/Stark.cpp"  // NOLINT -- see "WHY IT #includes THE .cpp" above
+#undef MH_CreateHook
+#undef MH_EnableHook
 #undef CreateToolhelp32Snapshot
 #undef GetModuleHandleW
 #undef VirtualQuery
@@ -1609,6 +1624,8 @@ static void HookReset() {
     Stark::s_hookActive.store(false);
     Stark::s_hookedAddr = 0;
     Stark::s_originalPE = nullptr;
+    Stark::s_refusedAddr = 0;
+    Stark::s_parkedAddrs.clear();
     Stark::s_hookFireCount.store(0);
     Stark::s_lastHookFireMs.store(0);
     Stark::s_gameThreadId.store(0);
@@ -1629,6 +1646,13 @@ static uintptr_t CodePage(const uint8_t (&code)[8]) {
     FlushInstructionCache(GetCurrentProcess(), p, 0x1000);
     g_fixtures.push_back(p);
     return reinterpret_cast<uintptr_t>(p);
+}
+static void Repatch(uintptr_t at, const uint8_t (&code)[8]) {
+    DWORD old = 0;
+    VirtualProtect(reinterpret_cast<LPVOID>(at), 8, PAGE_EXECUTE_READWRITE, &old);
+    memcpy(reinterpret_cast<void*>(at), code, sizeof code);
+    VirtualProtect(reinterpret_cast<LPVOID>(at), 8, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<LPCVOID>(at), 8);
 }
 // Calls a target as the game calls ProcessEvent; kSafePE writes 0x12345678 through its third argument.
 static uint32_t CallTarget(uintptr_t t) {
@@ -1956,6 +1980,60 @@ static void HookBlocks() {
               rep.why.c_str())) && memcmp(reinterpret_cast<const void*>(U), kUnsafe, 8) == 0
               && Stark::s_originalPE == nullptr && !Stark::IsHookActive() && CountContaining("MH_CreateHook failed") == 0,
               FirstLog('E', "").c_str());
+        const bool stands = Stark::RefusalStands(U) && !Stark::RefusalStands(0) && !Stark::RefusalStands(U + 1);
+        Repatch(U, kSafePE);
+        check("HOOK unsafe ⭐: the refusal stands for that address and that code, and ends with the code", stands
+              && !Stark::RefusalStands(U) && Stark::InstallHook(U) && !Stark::RefusalStands(U));
+
+        // A patch that lands after the pre-flight read the code: MinHook copied bytes nobody checked.
+        HookReset();
+        static const uint8_t kOther[8] = { 0x41, 0xC7, 0x00, 0x01, 0x00, 0x00, 0x00, 0xC3 };   // mov dword [r8], 1; ret
+        const uintptr_t Ch = CodePage(kSafePE);
+        g_afterCreate = [](LPVOID at) { Repatch(reinterpret_cast<uintptr_t>(at), kOther); };
+        const bool okCh = Stark::InstallHook(Ch);
+        const bool untouched = memcmp(reinterpret_cast<const void*>(Ch), kOther, 8) == 0;
+        check("HOOK changed ⭐: code patched since the pre-flight is not hooked, and the other patch is left as it is", !okCh && untouched
+              && !Stark::IsHookActive() && Stark::s_originalPE == nullptr && HasLog('E', F("GameThreadDispatch: ProcessEvent hook "
+              "NOT installed at 0x%llX -- its code changed after the trampoline pre-flight read it", (unsigned long long)Ch)),
+              FirstLog('E', "").c_str());
+        const bool okCh2 = Stark::InstallHook(Ch);
+        check("HOOK changed: the next try checks the code that is there now, and hooks it", okCh2 && CallTarget(Ch) == 1
+              && Stark::GetHookFireCount() == 1, FirstLog('E', "").c_str());
+
+        HookReset();
+        const uintptr_t En = CodePage(kSafePE);
+        g_enableRefused = reinterpret_cast<LPVOID>(En);
+        const bool okE = Stark::InstallHook(En);
+        g_enableRefused = nullptr;
+        check("HOOK not switched on ⭐: nothing of it is kept -- no original to call, and the next try hooks it", !okE
+              && Stark::s_originalPE == nullptr && !Stark::HasOriginal() && Stark::InstallHook(En) && CallTarget(En) == 0x12345678);
+
+        {
+            // A slot guessed wrong and found again elsewhere: the first address goes back to the game's own code, or its
+            // calls would run the second one's original with the wrong arguments.
+            HookReset();
+            const uintptr_t A = CodePage(kSafePE), B = CodePage(kOther);
+            const bool okA = Stark::InstallHook(A);
+            Stark::RemoveHook();
+            const bool okB = Stark::InstallHook(B);
+            const uint32_t vA = CallTarget(A), vB = CallTarget(B);
+            check("HOOK moved ⭐: hooked at a second address, each still runs its own code and only the second counts", okA && okB
+                  && vA == 0x12345678 && vB == 1 && Stark::GetHookFireCount() == 1 && Stark::HookedAddress() == B,
+                  F("A=%X B=%X fires=%llu", vA, vB, (unsigned long long)Stark::GetHookFireCount()).c_str());
+            Stark::RemoveHook();
+            const bool back = Stark::InstallHook(A);
+            const uint32_t wA = CallTarget(A), wB = CallTarget(B);
+            check("HOOK moved: ...and back to the first", back && wA == 0x12345678 && wB == 1 && Stark::GetHookFireCount() == 2
+                  && Stark::HookedAddress() == A, FirstLog('E', "").c_str());
+            Stark::RemoveHook();
+            g_enableRefused = reinterpret_cast<LPVOID>(B);
+            const bool okF = Stark::InstallHook(B);
+            g_enableRefused = nullptr;
+            const uint32_t xA = CallTarget(A), xB = CallTarget(B);
+            check("HOOK moved ⭐: a second address that will not switch on leaves both with their own code, and either can be hooked",
+                  !okF && xA == 0x12345678 && xB == 1 && Stark::InstallHook(A) && CallTarget(A) == 0x12345678
+                  && Stark::GetHookFireCount() == 3, F("A=%X B=%X", xA, xB).c_str());
+        }
 
         HookReset();
         const uintptr_t Hd = CodePage(kHdeError);

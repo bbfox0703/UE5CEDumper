@@ -790,7 +790,10 @@ force-field job and See-through. Not reached:
       DLL log reads "release is done" with no "sent again" line. I: the owed release was abandoned once the UI took
       the camera. After the resume, the release's queued OFF ran and turned the camera off. The UI's Force ON had
       answered -6, "not sent: send it again once the game responds", so this is the advertised behaviour.
-    - Other holds' releases under a stall.
+    - ✅ **Other holds' releases under a stall** (2026-12-30, DumperTest Shipping, build 3847; `stall_release_live.py`,
+      27/27): with the main thread frozen, an AI session's exit ended god mode, the foreground lock, the three movement
+      knobs, both time levers, Fly and a forced field within 3.0 s, every value read back from memory at what it was
+      before. See-through was off at once too; the one actor it had hidden showed again when the thread was resumed.
 
 Stage D2-3, build 3706 (`write_memory`, `write_invoke`; `write_mem` data only; the invoke queue's owners) -- dev-log
 3706. `tools/verify/mcp_client.py raw` 25/25 on DumperTest Shipping with the published DLL and AOT exe, the game thread
@@ -938,8 +941,9 @@ session yet. `[MCP-WRITE-GRANTS-2026-11-14]`
     - **Beside the UI's claim:** OFF answered `released: still_held`, `active: true` with the note "See-through stays
       on: the UE5DumpUI window or a Cheat Engine record also has it on"; the DLL logged `own claim released (1)`
       (`StillHeld`); the stand-in then read `active: true, claims: 1, you: true`, its own claim intact.
-    - **Not measured live:** that the occluders stay hidden (none stood between the fixture's camera and pawn:
-      `hidden_count` 0 throughout), and the refusal on a DLL of 3705-3713 (no such DLL is kept; on 3695 `olddll`
+    - ✅ **The occluders stay hidden** (2026-12-30, build 3847): one actor hidden under both claims kept its own
+      `bHidden` bit after the AI's OFF (`still_held`), and lost it when the stand-in turned See-through off.
+    - **Not measured live:** the refusal on a DLL of 3705-3713 (no such DLL is kept; on 3695 `olddll`
       refuses every write with the general build text first). `McpToolsTests.SeeThroughOff_OnAnOlderDll_IsRefused_AndNothingIsSent`
       and `McpGameLinkTests.AnOwnClaimOff_GoesOnlyToADllThatKnowsIt` cover the refusal.
 
@@ -996,7 +1000,7 @@ One field of one class per grant: `grant_write_field_one_property_every_instance
     Blueprint `//Game/Characters/Mannequins/Animations/ABP_Manny/ABP_Manny_C`, was granted by that path and written
     (12345.0, read back `00000000801CC840`) on the live `ABP_Quinn_C`, a Blueprint subclass of it (an
     AnimBlueprintGeneratedClass, which the grant's class check takes); written back 0.0, and its grant revoked.
-    **Not reached:** the same variable name on a SIBLING Blueprint class -- the fixture has none with one; the
+    The same variable name on a SIBLING Blueprint class: seen 2026-12-31, `[DUMPERTEST-LIVE-2026-12-31]`. Before that the
     refusal of a same-named field outside the grant's derivation was seen live on native classes only (the Decoy,
     row 1) and is pinned by `McpToolsTests.WriteField_ASameNamedFieldOnAClassOutsideTheGrant_IsRefused_AndNothingWritten`.
     *Was:* "...and the same variable name on a sibling Blueprint class is refused." 
@@ -1010,18 +1014,99 @@ One field of one class per grant: `grant_write_field_one_property_every_instance
 
 > 📦 **Archived 2026-12-29:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-12-29-build-3831.md](archive/verification-register-closed-2026-12-29-build-3831.md): `[LW-SUBSYSTEM-COLLECTION]`. Grep the tag; tags resolve across files.
 
-### 🟡 Copy CE Field pads by the live count, and maps and sets too (build 3804): steps 1 and 2 left — `[CEXML-PAD-ROWS]`
+### ✅ What the DumperTest fixtures could still show — `[DUMPERTEST-LIVE-2026-12-31]` — **CLOSED 2026-12-31**
 
-Steps 1 and 2 are unit-tested only. Any host with a TMap whose items can be removed and added.
+Shipping builds, the DLL and the UI of build 3852's source, one game at a time. A row marked *staged* had its cause made by the rig.
 
-1. ⬜ **Rows by the live count.** Options, "Pad by the live count" on; Copy CE Field on a TArray of N items and paste.
+| row | seen | control |
+|---|---|---|
+| `MOVE-TIME-WRITEFAIL-LEAVES-ACTIVE` | *staged* (`audit4_dll_rows.py --write-fails`: the DLL's own page-protection call refuses during one command), UE 5.4: a movement and a time hold answer -10 and stay on, the game's value untouched for a second | writes allowed again: the hold applies it (500 to 1000, 1 to 2) and a reset puts it back |
+| the same variable name on a sibling Blueprint class | UE 5.4, `mcp_client.py fieldgrant`: with `BP_FieldsA_C`'s `Shared` granted, the write to `BP_FieldsB_C`'s is refused, names the grant tool, and leaves the bytes | A's is written and put back; 50 passed, 0 failed |
+| `[CEXPORT-ENUMNAMES-NOTE]` | *staged* (the name of the enum the DLL looks for changed in the name pool before injection), UE 5.4: the export opens with the note, the status says it, and Cheat Engine loads the table (614 records) | with the name left alone: enum names shown, no note |
+| `[DEBUGCAM-FORCEON-CDO]` on UE 4.27 | *staged* (the live CheatManager given the class default object's flag): ON answers -17 in 13 ms, OFF 0, the camera stays off | flag put back: ON 1, OFF 0 |
+| `[A4-USMAP-CONTAINER-ENUM]` | DumperTest58's export (11,759 classes in 8 s): an enum class and a `TEnumAsByte`, each in an optional and as a map's value, all four with the enum's name | the map with a struct value beside them |
+| `[W5-CEXML-FSTRING]`, a string key in a flattened record | DumperTest58's table in Cheat Engine: `[0] Rec One ▸ Key` = `Rec One` and `▸ A` = 58101, the same for `Rec Two` / 58102 | without the flatten options the key is a row under `[0] Rec One` |
+| `[W5-CEXML-FSTRING]`, a `FUtf8String`'s code page | wrong, fixed: `[CEXML-UTF8-CODEPAGE-2026-12-31]`; then `中文é` shows as it is | the same bytes in the `FAnsiString` record come out converted |
+| `[FTEXT-DISPLAYED-2026-12-23]`, a string-table text on UE 5.8 | "(empty)", fixed: `[CONTAINER-ELEMENT-TEXT-2026-12-31]`; then `From the table 58` | the plain text beside it was right before |
+| `[W4-DEEPWALK-750MS]` | `snapshot_busy_pc.py`, UE 5.4: a container of 40,000 numbers takes 33 to 40 ms to read. With 80% and 90% of the game's one processor taken it takes 110 to 405 ms and gives the same elements; at 97% it passes the 750 ms limit and is cut, and each cut capture says so. One past the count limit gives the same elements at 80% and 90% too | the idle capture before each |
+
+### ✅ Audit 3's ten UI fixes and audit 4's twenty-seven without a row, run live — `[AUDIT34-LIVE-2026-12-31]` — **CLOSED 2026-12-31**
+
+DumperTest 5.4 Shipping, DLL 3850, one game at a time. Three rigs: `tools/verify/audit4_dll_rows.py` (B11, B22, B24, B46); a
+headless run of the whole window's view models (composed as the app composes them) over the real pipe client, DLL and game;
+and the generated scripts and the shipped `.CT`'s own Lua run inside Cheat Engine. "Lost" is a connection dropped both ways,
+by the Disconnect button and by killing the game. Each row gives what was seen, then its control.
+
+**Audit 3**
+
+| id | seen | control |
+|---|---|---|
+| H1 | a capture lost a third of the way in: "incomplete data removed", the database back to the one snapshot it had, that one listed | a whole capture: 24,003 objects, 358,144 fields, listed |
+| M7 | the auto loop ends with the connection, auto is off, a manual capture can be started | the loop was running and held the manual button before |
+| M8 | a game under a `winmm.dll` proxy died inside the 20 s wait and an injected one was connected next: no proxy recorded as working 44 s later | the same proxy with the game left up is recorded |
+| M9 | experimental features unticked with a stealth hold on: the DLL's forced fields go 1 to 0 | the hold was in the DLL's own list before |
+| M10 | two words matching two columns find the row (1 of 200) and the pair is remembered | as one phrase the pair is in no column |
+| L13 | after the game died the stealth badge reads Unknown with no field; Off in the next game | it read Holding before |
+| L14 | a batch Find Funcs that loses the connection does not say "cancelled", in both panels | pressing Cancel says so, at 2 of 20 |
+| L15 | a size estimate that loses the connection says "failed", not "cancelled" | left alone it gives 69.4 MB |
+| L16 | Live Funcs left and re-entered at once still records; lost, it stops saying it does; Start works in the next game | - |
+| L17 | Load right after typing remembers the keyword | one that matched nothing is not remembered |
+
+**Audit 4**
+
+| id | seen | control |
+|---|---|---|
+| B3 | a map key named `R&D<>` in the game: Copy CE XML parses, and Cheat Engine adds all 614 records with that name | the same file with that one `&` left bare: Cheat Engine adds 0 |
+| B11 | the log folder closed to new files, then 8 MB of log: "could not be reopened after rotation", later lines go to the init log, the game goes on | the folder refused a file of the rig's own first |
+| B15, R3 | a frozen game: one message after 10 s, the record unticked, the Lua window left open. A second script while the first is in flight says "busy" and the mailbox still holds the first; so does unticking See-through | on the running game the same scripts say nothing and close the window |
+| B17, B20, B27 | after a reconnect "current map only" shows 2 of 2 saved positions; a half-typed label survives typing in the filter; a new window loads both | another map's name shows 0 |
+| B21 | an unpaired quote refuses the file and names the line; a comma inside a number is refused with its line | - |
+| B22 | walk speed at 0: refused with the reason in the log, and the game's own 500 stands; a pawn time hold taken at 0 is released to 1.0 | at 500 it engages and is put back |
+| B23 | NaN, Infinity and 1e999 become 0 with a note in a baked script; `UE5_DEBUG` set after the autorun script loaded is obeyed | 2.5 stays 2.5; unset, nothing is printed |
+| B24 | 10 forced hook attempts failed, more than the budget of 8, and an ordinary invoke then installed the hook ("RECOVERED on attempt 2/8") | the staged entry was put back in between |
+| B32 | a readiness field that stays 0 for the whole wait: no message, the record stays on | one that stays at "scanning": the time-out message |
+| B33 | the plain mailbox name refused, the module-qualified one finds the same address | both refused: none |
+| B39 | the DLL (564) and the UI (844) writing the one hint file for 15 s: 3,282 reads, none unreadable, the last value stands, no temporary file left | - |
+| B40 | `ue5_callDLL` on a missing export returns nil with Cheat Engine set to raise on a failed lookup | the bare lookup raises |
+| B43 | the game runs with the proxy and Windows' own `winmm.dll` both loaded | - |
+| B46 | four malformed patterns are refused by name and the bytes do not change | a well-formed one is written |
+| R4 | a real dump of 112,508 entries: two words give the 2 entries that hold both | as one phrase, none |
+
+**With nothing to see in a game**, closed on what holds them: B9 (the warning went away with the one shared pipe name), B37
+(the count-based folder clean-up is gone; age alone decides), B12 (its two sentences: `ProxyOrphanScannerTests`), B44 (a
+comment), B48 (`gen_proxy_forwarders.py` refuses a 32-bit system DLL), R1 and R7 (documents), R2 (one shared escaper; the
+scripts above ran with it), R6 (`check_axaml_strings`: 2,051 keys, 2,051 used).
+
+**The two hostile coordinate-library cells**, through Excel 16 itself, saved both as "CSV UTF-8" and as plain CSV: labels
+starting `=`, `@` and `+` come back whole, and so does every coordinate, although Excel shows it rounded. A group `1-2` or
+`3/4` comes back as a date (`1月2日`), as [the spec](teleport-coord-library-spec.md) says it must, and the import preview
+shows those rows as changed before anything is applied.
+
+**`[LIVEFUNCS-TIMELINE]`, a load with little memory free** (DumperTest58, a full 128 MB ring, 1,677,721 calls): told that
+600 MB is free the UI collects every 2 pages (52 collections), at 420 MB every page (104), with plenty every 16 (7). Each load
+is whole in under 4 s. The heap was held to the same 600 and 420 MB, so running out would have failed the load; the figure for
+free memory was given by the rig, not made by filling the PC.
+
+Found by the rig and fixed the same day: `[CLOSED-WINDOW-LOSS-2026-12-31]`, in todo.md.
+
+### ✅ Copy CE Field pads by the live count, and maps and sets too (build 3804) — `[CEXML-PAD-ROWS]` — **CLOSED 2026-12-30**
+
+✅ Steps 1 and 2 seen on DumperTest Shipping with Cheat Engine 7.7 (todo.md `[LIVEPASS-B-2026-12-30]`).
+
+1. ✅ **Rows by the live count.** Options, "Pad by the live count" on; Copy CE Field on a TArray of N items and paste.
    Pass: twice the smallest power of two that holds N, and rows `[0]` to `[N-1]` read what Live Walker shows.
-2. ⬜ **A free slot is the next item's.** Remove an item from a TMap that is not its last, copy the map, paste, then add
+2. ✅ **A free slot is the next item's.** Remove an item from a TMap that is not its last, copy the map, paste, then add
    an item in the game. Pass: the row at the removed item's slot now reads the new item.
 3. ✅ **Lists stay apart.** CLOSED 2026-12-22 `[CEXML-LISTS-LIVE-2026-12-22]`: an array of three structs padded to five,
    in Cheat Engine 7.7 over a helper process's memory. The three items' enums and both padded rows' show names, the
    padded ones from a list of their own. *Was:* a map or array whose item struct has an enum, padded; the first item's
    enum shows its name, and a padded row's does once an item is there.
+
+### ✅ Two exports in one table keep their own enum lists (build 3847) — `[CEXML-DROPDOWN-SELF-LINK]` — **CLOSED 2026-12-30**
+
+✅ Seen in Cheat Engine 7.7 (todo.md `[LIVEPASS-2026-12-30]`). **Test:** export two objects of different classes that have a
+field of the same name with different enums, each enum shared by a second field; paste both into one table. Every linked
+row shows its own enum's names, whichever export was pasted last, and still does after the other one is deleted.
 
 ### ✅ Every item's enum shows its names (build 3806) — `[CEXML-DROPDOWN-SELF-LINK]`, `[CEXML-FLATTEN-ENUM-NAMES]` — **CLOSED 2026-12-22**
 
@@ -1059,7 +1144,7 @@ must not move, and the release notes say it is untested.
    the rest are derived from sizeof(FProperty) as on stock. Acceptance: a map, a set and an enum field read right in
    the Live Walker.
 
-### ⬜ A GObjects CE pointer resolves in Cheat Engine (built 2026-11-19, ships in the next build) — `[CEPTR-OBJECTS-2026-11-19]`
+### ✅ A GObjects CE pointer resolves in Cheat Engine (built 2026-11-19; done 2026-12-30, build 3849) — `[CEPTR-OBJECTS-2026-11-19]`
 
 `get_ce_pointer_info` (the MCP tool `read_ce_pointer`) on a chunked direct-layout array: `ce_base` is the latched
 row's Objects field (`gobjects_rva` + `objects_offset`), then three offsets `[field, item, chunk*8]`, because CE reads
@@ -1068,12 +1153,16 @@ row's Objects field (`gobjects_rva` + `objects_offset`), then three offsets `[fi
 chain for each row Aura latches on a fake array reaches `Aura::GetByIndex`). No CE record built from the reply has been
 opened on a running game.
 
-1. ⬜ **A base-anchored array** (DumperTest Shipping, where GOBJ_ES53_1 publishes the FUObjectArray base; the scan log
-   latches UE5-Extended). Acceptance, both sides: the pipe reply for a live object (one in chunk 1 or later if the
+1. ✅ **A base-anchored array** (2026-12-30, build 3849, DumperTest56 Shipping, UE 5.6, `GOBJ_ES53_1`): `gobjects_rva`
+   0x89710C0, `ce_base` +0x89710D0, `objects_offset` 16, three offsets; in Cheat Engine 7.7 the records made of them for
+   `MaxWalkSpeed`, `GravityScale` and `JumpZVelocity` showed each field's address and value. *Was:* DumperTest Shipping, where
+   GOBJ_ES53_1 publishes the FUObjectArray base and the scan log latches UE5-Extended. Acceptance, both sides: the pipe reply for a live object (one in chunk 1 or later if the
    count reaches it, else any) carries `objects_offset: 16`, a `ce_base` 0x10 past `gobjects_rva` and three offsets;
    a CE pointer record made of exactly `ce_base` + `ce_offsets` shows the address `addr + field_offset`, and its value
    equals what `read_instance` reports for that field.
-2. ⬜ **An array published at ObjObjects** (a title whose scan log latches the Default row, `objects_offset: 0`).
+2. ✅ **An array published at ObjObjects** (2026-12-30, build 3847, DumperTest Shipping with `GOBJ_V13` from the hint
+   cache: `objects_offset` 0): records made from the reply for `I32` and `FixedArr` showed the field's address and value.
+   *Was:* a title whose scan log latches the Default row, `objects_offset: 0`. UE 5.9 (build 3848, `GOBJ_ES53_1`) gives 0 too.
    Same acceptance. A PBZ or MindsEye array is not installed here; dll_core_test holds those rows.
 
 ### ⬜ Extra Scan replaces a GObjects that reads no objects (build 3775) — `[RESCAN-DECOY-REINIT]`
@@ -1098,14 +1187,18 @@ dll_helpers_test `RESCANPLAN` / `RESCANAPPLY` / `NAMEORDER`, `RescanReinitSource
    `init-*.log` `apply_rescan: GObjects=0x... (data_heuristic) Objects=<large>, ... offsets measured`; the object tree
    fills. A `none_qualified` answer with the log's candidate lines is the case to reopen.
 
-### ⬜ A pass that names nothing is not trusted once a pass named (build 3780) — `[RESCAN-SPARSE-TABLE-2026-11-24]`
+### 🟡 A pass that names nothing is not trusted once a pass named (build 3780) — `[RESCAN-SPARSE-TABLE-2026-11-24]`
 
 Aura's item-layout detection refuses a pass that resolved no name, once another pass resolved names with FNamePool
 up, and its weak fallback keeps the pass that named. It changes detection for every game. Unit tests: dll_core_test
 NAMELESSFLAT (red without the gate, in 9 of 9 runs) and its control, and RESCAN's sparse structure; in the C++
 self-tests the gate fires only in NAMELESSFLAT, so no existing check moved.
 
-1. ⬜ **No standard title moves.** Acceptance: on DumperTest Shipping (UE 5.4), DumperTest58 Shipping (UE 5.8) and
+1. ✅ **No standard title moves.** UE 4 (2026-12-30, build 3849): UE 4.23 and 4.27 fixtures (Shipping), 24-byte items, 39,225
+   and 15,909 objects; NEKOPALIVE (UE 4.11), 16-byte items, 25,749 objects; the first 200 of each all named, no "not trusted
+   outright" line, and on 4.27 the item size of its December logs. UE 5.4 (2026-12-30, build 3847): 24-byte items, 24,552 objects, no "not trusted
+   outright" line. UE 5.8 (the same day and build): 24-byte items, object at +0x08, 34,596 objects, no such line.
+   Acceptance: on DumperTest Shipping (UE 5.4), DumperTest58 Shipping (UE 5.8) and
    one UE4 title, the DLL log's `ObjectArray: FUObjectItem size ...` line (item size, object offset) and the object
    count match the last build's run, no `pass validated ... that name nothing ... -- not trusted outright` line
    appears, and the object tree fills as before.
@@ -1114,7 +1207,7 @@ self-tests the gate fires only in NAMELESSFLAT, so no existing check moved.
    trusted outright`, and the layout kept is the pass that named. A refusal on the master array of a title that
    read before is the case to reopen.
 
-### 🟡 UE 5.9 reads as 509 (build 3772) — `[VND9-05]`
+### ✅ UE 5.9 reads as 509 (build 3772) — `[VND9-05]`
 
 A `"5.9."` needle, the override list's "UE 5.9" and `/Script/CascadeRuntime` as an engine package; unit-tested
 (dll_helpers_test, dll_core_test, PointerPanelVersionGateTests, DumpAllServiceTests) and swept over 174 exes (84 read a version
@@ -1125,8 +1218,9 @@ string at some tier) with no reading changed.
    ProcessEvent pattern scan finds `0x250`, so the table is not consulted (its 5.9 row is measured since build 3781) and
    the hook works; `ParticleSystemComponent` is left out of a game-only Property Search; the AOB run, `GWLD_SF_2`
    included, moves no winner.
-2. ⬜ **Dump All's own GameOnly skip** (C#, `DumpAllService`) on a 5.9 fixture. Acceptance: no `/Script/CascadeRuntime`
-   class in the dump, and one with GameOnly off. Only DumpAllServiceTests covers it so far.
+2. ✅ **Dump All's own GameOnly skip** (C#, `DumpAllService`), 2026-12-30, build 3847, DumperTest59 Shipping (39,202
+   objects), the service run over the live pipe: 0 of 9,378 lines name `/Script/CascadeRuntime` with GameOnly on, 195 of
+   15,816 with it off.
 
 ### 🟡 The scan log's linker and Wine lines (build 3770) — `[SCAN-LINKER-LOG-2026-11-19]`
 
@@ -1190,7 +1284,7 @@ written field rows, every one with write sites, none on a read-only row, none re
 74 of 74 sites read back over the pipe have, as THEIR OWN memory operand's displacement (decoded from the encoding, no
 disassembler), the field's offset; 42 of the 73 rows have sites through `this`. A census of the same walk found 30 rows
 carrying `shared_offset` (bools packed into one byte). On 3731 the first version passed 4/4 (71 rows, 72/72 by a looser
-byte search the review replaced). **Not reached live:** the "Write site in CE" button (Cheat Engine was in use by
+byte search the review replaced). **Not reached live then** (the button passed 2026-12-30, todo.md `[LIVEPASS-B-2026-12-30]`): the "Write site in CE" button (Cheat Engine was in use by
 another session; `DenkenWriteSitesSourceTests` pins it through `AobMakerActions.MoveViewAsync`, which the dialog's
 "Disassemble in CE" already uses live); an EVEX site (none met).
 
@@ -1214,8 +1308,8 @@ proxy put in `Binaries\Win64` for the runs and removed after, `tools/verify/seco
 - **Re-run on 3730** (review round 3: the poller's mailbox per thread, the finishing window): a 3730 proxy, then the
   3730 injection (pid 27180), 14/14, and `mailbox_poke.py --repeat 5` PASS through the adopted mailbox; one injected copy
   alone (pid 42132), build 3730, 24,530 objects, `mailbox_poke.py --repeat 5` PASS, no `Land:` line.
-**Not reached live, by decision or for want of a case:** an export call forwarded by a copy that yielded (Cheat Engine
-was in use by another session; the maintainer asked for tests -- `SecondCopySourceTests`, `Test_Land_SecondCopy`); an
+✅ 2026-12-30: an export call from Cheat Engine forwarded by a copy that yielded (todo.md `[LIVEPASS-2026-12-30]`).
+**Not reached live, by decision or for want of a case:** an
 earlier copy whose mailbox cannot be served (contract 1-2, or newer than the later copy: none exists to load), its
 SKIPPED and cleared magic and the CE take-over message (pinned by the same tests); three or more copies; a revival of
 the earlier copy by CE.
@@ -1436,7 +1530,7 @@ same shape the rule forbids: two `### ⬜ Original checklist (kept for the steps
 at all, so a heading-level scan could not tell you *whose* checklist they were. They now read
 `### ⬜ AE2 / AE3 — original checklist …` and `### ⬜ Y9 — original checklist …`, matching the
 `U3 + U17` block that already had it right. **Re-derive with the two commands below and expect
-`9` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
+`6` and `0`** — and as of 2026-09-03 this IS the machine check it asked to be:
 `tools/check_derived_counts.py` carries `open_verification_batches`, so the number below and
 `todo.md`'s copy of it now fail the build together if either drifts. It had drifted a third time
 (this line still said `40`) and the gate caught it in the commit that added it:
@@ -2142,7 +2236,7 @@ from offset 4 on, among them `CallFunc_GetOwningActor_ReturnValue` (Actor, +16) 
 Needs: DumperTest + the new DLL (steps 1-2), the UI (steps 2-3), CE + the AOBMaker bridge (step 2b), a title with
 callable Blueprint functions (step 3).
 
-### 🟡 STEP 1 CLOSED 2026-11-17 — FIXED 2026-09-26 — `[BOOL-NATIVE-SEARCH]`: search rows carry `bool_native`, and no Freeze whole-byte-writes an unresolved bool
+### 🟡 STEPS 1 AND 2 CLOSED (2026-12-30) — FIXED 2026-09-26 — `[BOOL-NATIVE-SEARCH]`: search rows carry `bool_native`, and no Freeze whole-byte-writes an unresolved bool
 
 Fixed in `2093ea91` (red `85c9e8ed`); the row and its mechanism are in `todo.md`. Unit tests pin the UI half and
 a source pin holds the DLL half (Fern.cpp is in no test target); what is owed is the wire. On DumperTest with the
@@ -2166,6 +2260,9 @@ log `out/register/bool_v1c.log`): `search_properties` gives `DumperTestActor.bPl
 The batch over the 87 Interesting Properties seed queries (`game_only` false) holds 144 native, 210 masked and 0
 unresolved bools. Step 2b's target: `TestMovieSceneTrack.bHighPassFilter` (seed `HP`), and beside it the packed
 `SceneComponent.bUseAttachParentBound` (mask 0x20). Steps 2 and 3 stay open.
+
+✅ **Step 2's Property Search half CLOSED 2026-12-30** on 3847 with Cheat Engine 7.7 (todo.md `[LIVEPASS-B-2026-12-30]`).
+Step 3 has no host.
 
 ✅ **Step 2's Interesting Properties half CLOSED 2026-11-18 on 3733** (DumperTest Shipping, AOT UE5DumpUI 3733, no
 CE): Interesting Props with Game Only off and Show All on, Load, filtered to `LightComponentBase` (the panel's filter
@@ -4441,7 +4538,7 @@ the in-situ fixes that only a running game / obfuscated fork can prove.*
 > stopped the walk before. Seen in passing: the slot names read `Leaves[26][26]`, the index twice — filed as
 > `[GROUP-DEEP-INDEX-TWICE]` in todo.md.
 
-### ⬜ FIXED 2026-08-19, NEEDS A LIVE CHECK — audit L2 (T1a Radar) end-to-end: AB12 / AB13 / AB14 / AB16 / AB17
+### ✅ FIXED 2026-08-19, LIVE CHECKS DONE 2026-12-30 — audit L2 (T1a Radar) end-to-end: AB12 / AB13 / AB14 / AB16 / AB17
 
 *The pure logic of each is unit-tested in `dll_helpers_test` (AB14 resolution, AB15 octal, AB16
 `FormatCandidateOrigin`, AB18 witness distinctness, AB19 leaf budget), and AB8/AB10/AB11 are
@@ -4491,6 +4588,8 @@ unit-tested); AB9 stays OPEN (loader-lock, out of L2 scope).*
 > bitness) — but those are protected/system processes that are not injection targets anyway, so
 > they cannot satisfy the row either. And this is a snapshot with **no game running**; a very
 > large title could in principle differ, though nothing observed here is within 2.5x of the cap.
+> ✅ **AB12 PASSED 2026-12-30:** `methode_plugin_test`'s MANY-MODULES loads 1,100 more modules into its own process and then our DLL;
+> the plugin finds it there and does not inject again. With the list cut at 1,024 the two checks fail.
 > ⇒ Stop looking for a host. The row needs a **fixture that loads >1024 modules**, not a survey.
 > The classification doc's advice to *"screen before assuming a fixture is needed"* was the right
 > question; this is the answer, recorded as a negative rather than left implicit.
@@ -4810,7 +4909,12 @@ repo's.
 
 > 📦 **Archived 2026-12-29:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-12-29-build-3831.md](archive/verification-register-closed-2026-12-29-build-3831.md): `[SOLIDEHOLD-2026-08-22]`. Grep the tag; tags resolve across files.
 
-### 🟡 AC13 step 4 — PARTIALLY CLOSED 2026-08-23 `[AC13-STEP4-2026-08-23]`: option (2) was attempted, one half landed, and the other hit a wall worth writing down
+### ✅ AC13 step 4 — CLOSED 2026-12-29 `[AC13-STEP4-2026-08-23]`: a request that dies in its write counts in the transport time
+
+`PipeTransportStatsPlacementTests.ARequestThatDiesInTheWrite_IsCountedAsTransport` connects a `PipeClient` to a pipe server in the test
+process and lets the write fail after 200 ms. The second wall below was the test server's zero-byte buffer: the client's writer sends
+its byte-order mark while it connects, and that write waits for a reader. The first was gone, `ConnectAsync` takes a name. The entry of
+2026-08-23 as it was:
 
 **`PipeTransportStats` is no longer untested.** `ui/UE5DumpUI.Tests/PipeTransportStatsPlacementTests.cs`
 adds two deterministic tests, **both negative-controlled against a deliberately broken build**:
@@ -5040,7 +5144,7 @@ still in the twenties cannot press this row either — and knowing that costs on
 a CE session.
 
 
-### 🟡 Genau RIP decode — GNames CLOSED 2026-08-22 `[GENAURIP-RECOVERY-2026-08-22]`, GObjects shown UNCLOSABLE on this host
+### ✅ Genau RIP decode — GNames CLOSED 2026-08-22 `[GENAURIP-RECOVERY-2026-08-22]`, GObjects CLOSED 2026-12-30 (`[LIVEPASS-C-2026-12-30]`)
 
 Follows `[GENAURIP-AB-2026-08-19]`, which measured the win on notepad++ but could satisfy the
 acceptance criterion for **GWorld only**: on a non-UE host GObjects and GNames never resolve, so
@@ -5110,6 +5214,8 @@ reachable when *every* GObjects AOB pattern fails — an exotic or forked engine
 bespoke work — and `s_gobjectsMethod` does record `data_scan`, so it is not wholly silent. But
 "the fallback answered" is not the same as "the fallback answered correctly", and nothing downstream
 distinguishes them.
+✅ **Fixed 2026-12-30** `[DECOY-WITH-A-COUNT-2026-12-30]`: an array with no object in it is now replaced by the static array or
+a better candidate, whatever its count; live on DumperTest 5.4 with a staged DLL, 3 launches of 3 (todo.md has the detail).
 
 
 ### ✅ FOUND + FIXED 2026-08-22 `[PARAMSSORT-2026-08-22]` — three "Params" columns sorted the LABEL, and the audit that fixed the fourth could not see them
@@ -5814,7 +5920,7 @@ times in 1500ms`, 0 fallback, 0 VALIDATION FAILED. Still without a live witness:
 Enix, its winmm.dll proxy refreshed to 3776, `trigger_scan`, 273,956 objects) `DetectProcessEvent (pattern): match at
 vtable+0x1F8` -- the table's 4.17-4.19 row -- Add_IntInt(3,4) = 7, `validation OK — hook fired 5400 times in
 1500ms`, 0 fallback, 0 VALIDATION FAILED. So the 4.18 row holds on a shipped title, and DQ XI S's 0x210 above is that
-build's own fork. Still without a live witness: 5.2 and the 4.x rows other than 4.15, 4.18, 4.20, 4.23 and 4.27.
+build's own fork. Still without a live witness: 5.2 and the 4.x rows other than 4.11 (0x1A8, NEKOPALIVE, 2026-12-30), 4.15, 4.18, 4.20, 4.23 and 4.27.
 ⚠ The oracle is a **non-editor** dump. UE 5.8's `Object.h` declares 33 `WITH_EDITOR` virtuals
 *before* `ProcessEvent`, so an editor process does not share these slots; the templates simply
 contain none of those entries. Do not extend the table to an editor build.
@@ -6807,6 +6913,7 @@ no test target compiles `Genau.cpp`. (Corrected 2026-11-23: `dll_core_test` has 
    latch, so a stale one would abort recovery at offset 0. Connect the UI, disconnect it mid-command,
    reconnect, and confirm a fresh scan still resolves GObjects/GNames normally and that **no**
    `aborted` line appears. This is exactly what `Tot::ResetPerCommand()` in `AutoStartWork` is for.
+   (Up to build 3838. From 3839 a client's leaving raises no process-wide latch, so there is none to reset.)
 
 > ### ✅ STEPS 4 + 5 CLOSED, STEP 3 PARTIAL `[G2-ELLIOT-2026-08-18]` — and step 4's PRESCRIBED VEHICLE IS REFUTED
 >
@@ -6937,7 +7044,8 @@ no test target compiles `Genau.cpp`. (Corrected 2026-11-23: `dll_core_test` has 
 > **Step 4 — ✅ THE LINES FIRE, but NOT by the route this row prescribes.** Witnessed on 3262, in
 > `Logs/Elliot-Win64-Shipping/scan-20260818-13*.log`: **`DataScanGObjectsCandidates: aborted (client
 > gone / shutdown)`** (×1) and **`FindGNamesByStringRef: aborted (client gone / shutdown)`** (×3).
-> `FindGObjectsStaticStruct` remains unwitnessed, so this is 2 of 3.
+> `FindGObjectsStaticStruct` remains unwitnessed, so this is 2 of 3. ✅ **3 of 3 since 2026-12-30**: a staged DLL on
+> DumperTest 5.4, `UE5_Shutdown` during its probe, the line logged twice of two (`[STATIC-PROBE-NO-CANCEL-2026-12-30]`).
 >
 > ⛔ **"Close the UI mid-scan" cannot produce them, and this is structural, not luck:**
 > * `Tot::RequestPerCommand()` has exactly one caller — `Fern::MonitorLoop`, which peeks **only**
@@ -8050,6 +8158,9 @@ changed: `scripts/ue5_dissect.lua`'s `callDLL` (was an INFINITE timeout, now 500
   for the call: the remote thread never entered the export. Full evidence and what a third form would
   need: `[EXECCODEEX-NEGCTL-2026-08-24]` below.
 
+> ✅ **MEASURED 2026-12-30, a third form that works:** the helper called with `kernel32.Sleep`, which starts and then
+> blocks, gave up at 5,015 ms with "Execution timeout" (todo.md `[LIVEPASS-2026-12-30]`).
+>
 > ### ⛔ THE REWRITTEN NEGATIVE CONTROL ALSO DOES NOT WORK 2026-08-24 `[EXECCODEEX-NEGCTL-2026-08-24]` — a SECOND non-viable form, for a different reason
 >
 > The row's prescribed control was refuted in 2026-08-18 (suspend the **process** — cannot fail,
@@ -9799,7 +9910,8 @@ errors. See [[project-vendor-zydis-ue58-status]] in memory.*
   the log, so it lives here: connect the UI, start something long (Property Search deep, or a full
   Instance Finder scan), **kill the UI process while it runs**, then use any CE-side lookup — the
   `.CT`'s Find Instance, or a teleport/GodMode hotkey on a game that resolves through the class-scan
-  fallback. Grep `pipe-0.log` for `per-command cancel is latched`.
+  fallback. Grep `pipe-0.log` for `per-command cancel is latched`. (Up to build 3838. From 3839 nothing raises
+  that latch and the WARN is gone: judge by the result count alone.)
   **PASS** = that WARN appears **and** the command that follows it reports a non-zero result count.
   **FAIL** = the old signature: no WARN, and a lookup answering `0` with `scanned=<full pool>` —
   the message that made this bug read like "the object isn't there".
@@ -11539,7 +11651,7 @@ not discriminated** on this dialog. It needs a field with a >=10 reference count
 | 3 | 展開該列按 All fields，再按一次收合 | 列出該 slot 保留的所有 leaf，且物件自己的欄位排在最前面（FrozenInt 不必往下捲）；第二次按會收合，重開會重新查詢<br>⚠ 某個值「沒出現在列上」不代表沒 match — 先看 (+N) 與 All fields 再下結論 |
 | 4 | 對 All fields 裡任一 leaf 依序按 Live / Addr / Pivot / Locate | 四個都能正常跳轉；deep 或 Snapshot 來源的列若取不到 leaf 位址則整個省略 → 0x… 箭頭，而不是印 → 0x0 或物件 base |
 
-### 🟡 Genau RIP decode (b2544) —— **只剩 GObjects**;GNames / GWorld 已於 2026-08-22 關閉
+### ✅ Genau RIP decode (b2544) —— GNames / GWorld 於 2026-08-22、GObjects 於 2026-12-30 關閉（`[LIVEPASS-C-2026-12-30]`）
 
 *優先度 **低** · 需要：一款 GObjects AOB **真的掃不到**、而且 data-section scan 能找出**真正**
 object pool 的 UE 遊戲。DumperTest 做不到 —— 原因見下,那才是重點。*
@@ -11572,7 +11684,7 @@ post 側三次都選 `0x7FF74B0BC264`,pre 側選過 `0x7FF74B0CAC34` 和 `0x7FF7
 |---|--------|------|
 | 1 | 手上若有 GObjects AOB 真的掃不到的 UE 遊戲,對它跑 `uv run python tools/verify/genau_rip_recovery_ab.py`(rig 對任何宿主都能跑)。 | 兩側 GObjects 逐 byte 相同。<br>⚠ **先確認它解出來的是真的**:比對 `Objects=` 和該遊戲實際物件數;數字離譜就跟 DumperTest 一樣是假陽性,那樣的相同或不同都不算數。 |
 
-### ⬜ AC13 / AC14 —— Pipe 傳輸計時、關閉時的 reader（剩下的一件見 `[AC13-STEP4-2026-08-23]`）
+### ✅ AC13 / AC14 —— Pipe 傳輸計時、關閉時的 reader — **CLOSED 2026-12-29**（最後一件見 `[AC13-STEP4-2026-08-23]`）
 
 *優先度 **低***
 

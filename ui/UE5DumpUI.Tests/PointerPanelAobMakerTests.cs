@@ -477,6 +477,7 @@ public class PointerPanelAobMakerTests
             function readInteger(a, signed) if a == 0x1000 + 3 and signed then return 0x200 end return nil end   -- disp32 at pos 3
             function registerSymbol(n, a, donotsave) SYMS[n] = a DONOTSAVE = donotsave end
             function unregisterSymbol(n) SYMS[n] = nil end
+            function getAddressSafe() return nil end
             function showMessage(m) SHOWN = m end
             function synchronize(f) f() end
             function getLuaEngine() return { Close = function() end } end

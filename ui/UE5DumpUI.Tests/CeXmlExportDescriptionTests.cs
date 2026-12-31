@@ -530,7 +530,9 @@ public class CeXmlExportDescriptionTests
             },
         };
 
-        var xml = Xml(fields, offset: true);
+        var marked = Xml(fields, offset: true);
+        var xml = CeXmlDropDownLinkTests.Unmarked(marked);   // the mark of a linked list is on the owner and on each link to it
+        Assert.Equal(3, marked.Split("ShipTypes (200) #").Length - 1);
 
         // The owner GroupHeader description is decorated...
         Assert.Contains("\"ShipTypes (200)\"", xml);

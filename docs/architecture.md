@@ -73,7 +73,7 @@ UE5CEDumper/
 │       ├── ProxyDinput8.def        ← dinput8.dll export forwarding
 │       ├── ProxyDxgi.def           ← dxgi.dll export forwarding
 │       │
-│       ├── Frieren.cpp / .h        ← ExportAPI — 65 C ABI exports for CE Lua bridge
+│       ├── Frieren.cpp / .h        ← ExportAPI — 66 C ABI exports for CE Lua bridge
 │       ├── Land.cpp / .h           ← SecondCopy — two copies of the dumper in one process: the later one shuts the
 │       │                             earlier down, takes the pipe and serves its CE mailbox; a copy that handed over
 │       │                             passes its export calls on
@@ -99,7 +99,7 @@ UE5CEDumper/
 │
 ├── ui/                             ← C# Avalonia UI App
 │   ├── UE5DumpUI.sln
-│   ├── UE5DumpUI.Tests/            ← xUnit test project (298 .cs test files; runs under Microsoft.Testing.Platform via global.json opt-in)
+│   ├── UE5DumpUI.Tests/            ← xUnit test project (301 .cs test files; runs under Microsoft.Testing.Platform via global.json opt-in)
 │   ├── UE5DumpUI.HeadlessTests/    ← real Avalonia controls on the headless platform (Avalonia.Headless, same version as the app); its OWN process because a headless session replaces the global UI Dispatcher the view-model tests must not share
 │   └── UE5DumpUI/
 │       ├── UE5DumpUI.csproj        ← .NET 10 windows, Avalonia 12.1.0, Native AOT
@@ -135,6 +135,7 @@ UE5CEDumper/
 │       │   ├── SdkExportService.cs  ← SDK C++ header export
 │       │   ├── SymbolExportService.cs ← x64dbg/Ghidra/IDA symbol export
 │       │   ├── UsmapExportService.cs ← USMAP export
+│       │   ├── ExportFile.cs       ← an export replaces its file only when complete
 │       │   ├── LoggingService.cs   ← Serilog setup (3 loggers: init/pipe/view)
 │       │   ├── WindowsPlatformService.cs ← Registry, env vars (platform abstraction)
 │       │   ├── VdfParser.cs         ← Valve VDF format parser (Steam library detection)
@@ -303,8 +304,9 @@ injected beside a proxy, or another instance of the same game -- writes `<Proces
 instead (`init-0.log` says why). After a take-over, the copy that serves the process is usually that
 second one. The UI's folder lookup does not follow it.
 
-**Retention is age-based (21 days), not a generation count.** `<cat>-0.log` is always the current
-run; at startup the previous one is renamed `<cat>-YYYYMMDD-HHMMSS.log` — stamped from the file's
+**Retention is age-based (21 days), not a generation count.** `<cat>-0.log` is where the current
+run writes (after the last run's lines, if a program held that file at the start and it could not be
+renamed); at startup the previous one is renamed `<cat>-YYYYMMDD-HHMMSS.log` — stamped from the file's
 *own* last-write time, never "now", or archiving would reset a stale log's clock and it would
 survive another full window. Archives past `Grimoire::LOG_RETENTION_DAYS` (DLL) /
 `Constants.LogMaxAgeDays` (UI), and whole per-process folders whose newest file is that old, are

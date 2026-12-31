@@ -65,6 +65,7 @@ struct NameCacheEntry {
     std::string       name;
 };
 static std::unordered_map<uintptr_t, NameCacheEntry> s_nameCache;
+static constexpr size_t kMaxNameCacheEntries = 1'000'000;   // some 100 MB
 
 // ── Cache mutexes (thread-safety for parallel GObjects walks) ──────────────
 // Aura's value/reference/container scans walk the whole GObjects array across
@@ -128,6 +129,35 @@ static bool IsSubclassSlotConfirmed() {
 // follows it is another field, or padding.
 static bool FNameHasNumber() { return DynOff::SizeofFName() >= DynOff::FNAME_NUMBER + 4; }
 
+// [VND583-07] The index whose text the FName at an address shows, given its ComparisonIndex: another one only on a
+// case-preserving build.
+static int32_t ShownIndex(uintptr_t fnameAddr, int32_t comparisonIndex) {
+    const int at = DynOff::FNameDisplayOffset();
+    int32_t display = 0;
+    if (at < 0 || !Macht::ReadSafe(fnameAddr + at, display)) return comparisonIndex;
+    return Serie::TextIndex(comparisonIndex, display);
+}
+static int32_t ShownIndexIn(const uint8_t* bytes, int32_t size, int32_t comparisonIndex) {
+    const int at = DynOff::FNameDisplayOffset();
+    int32_t display = 0;
+    if (at < 0 || size < at + 4) return comparisonIndex;
+    memcpy(&display, bytes + at, 4);
+    return Serie::TextIndex(comparisonIndex, display);
+}
+
+// An FName as the two integers it is named and told apart by: the index whose text it shows, and its Number. Loads only,
+// for a thread of the game's, so the index is taken as it stands.
+static bool ReadNameInts(uintptr_t fnameAddr, int32_t& index, int32_t& number) {
+    if (!Macht::ReadSafe(fnameAddr, index)) return false;
+    if (const int at = DynOff::FNameDisplayOffset(); at >= 0) {
+        int32_t display = 0;
+        if (Macht::ReadSafe(fnameAddr + at, display) && display > 0) index = display;
+    }
+    number = 0;
+    Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);   // may fail and stay 0, as GetName allows
+    return true;
+}
+
 // Read FName from an address and resolve to string
 static std::string ReadFName(uintptr_t fnameAddr) {
     // FName is typically: int32 ComparisonIndex, int32 Number
@@ -137,7 +167,7 @@ static std::string ReadFName(uintptr_t fnameAddr) {
     if (!Macht::ReadSafe(fnameAddr, compIndex)) return "";
     if (FNameHasNumber()) Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, number);
 
-    return Serie::GetString(compIndex, number);
+    return Serie::GetString(ShownIndex(fnameAddr, compIndex), number);
 }
 
 // The same decode, from BYTES already in hand rather than from a live address.
@@ -156,7 +186,7 @@ static std::string DecodeFNameBytes(const uint8_t* bytes, int32_t size) {
     int32_t compIndex = 0, number = 0;
     memcpy(&compIndex, bytes, 4);
     if (size >= DynOff::FNAME_NUMBER + 4) memcpy(&number, bytes + DynOff::FNAME_NUMBER, 4);
-    return Serie::GetString(compIndex, number);
+    return Serie::GetString(ShownIndexIn(bytes, size, compIndex), number);
 }
 
 // ============================================================
@@ -192,7 +222,8 @@ static bool ParseEnumTable(uintptr_t enumAddr, std::vector<std::pair<int64_t, st
             int32_t nameIdx = 0;
             int64_t val = 0;
             if (!Neu::ReadEntry(readMem, layout, i, nameIdx, val)) break;
-            std::string name = Serie::GetString(nameIdx, Neu::ReadEntryNumber(readMem, layout, i, DynOff::FNAME_NUMBER));
+            std::string name = Serie::GetString(ShownIndex(Neu::EntryNameAddr(layout, i), nameIdx),
+                                                Neu::ReadEntryNumber(readMem, layout, i, DynOff::FNAME_NUMBER));
             entries.push_back({val, std::move(name)});
         }
         tableComplete = ShouldPublishEnumTable(true, layout.count, entries.size());
@@ -275,6 +306,11 @@ static std::string ResolveEnumValue(uintptr_t enumAddr, int64_t value) {
             if (v == value) return n;
         return "";  // Value not in enum
     }
+}
+
+/// The lookup ReadEnumNamed asks: the name of a value of this enum, "" for none.
+static auto NamesOf(uintptr_t enumAddr) {
+    return [enumAddr](int64_t value) { return ResolveEnumValue(enumAddr, value); };
 }
 
 // ============================================================
@@ -723,15 +759,18 @@ static std::string TextOfTableEntry(uintptr_t entry) {
 static std::string TextOfTableReference(uintptr_t ref) {
     if (!ref) return "";
     constexpr int kFirst = 0x20, kLast = 0x40;
+    constexpr int kEntryFrom58 = 0x18;   // one pointer earlier from 5.8 on, where the object's weak link to itself is one
     for (int off = kFirst; off <= kLast; off += 8) {
         std::string s = TextOfDisplayBlock(PtrAt(ref + off));
         if (!s.empty()) return s;
     }
     for (int off = kFirst; off <= kLast; off += 8) {
-        std::string s = TextOfTableEntry(PtrAt(ref + off));
+        const uintptr_t entry = PtrAt(ref + off);
+        if (HoldsVtable(entry)) continue;   // the count of who holds the entry, not an entry
+        std::string s = TextOfTableEntry(entry);
         if (!s.empty()) return s;
     }
-    return "";
+    return TextOfTableEntry(PtrAt(ref + kEntryFrom58));
 }
 
 // UE4's TTextData<history> at `data`.
@@ -849,6 +888,7 @@ std::string GetName(uintptr_t uobjectAddr) {
     NameWitness live{};
     if (!Macht::ReadSafe(fnameAddr, live.comparisonIndex)) return "";
     if (FNameHasNumber()) Macht::ReadSafe(fnameAddr + DynOff::FNAME_NUMBER, live.number);
+    if (const int at = DynOff::FNameDisplayOffset(); at >= 0) Macht::ReadSafe(fnameAddr + at, live.displayIndex);
 
     // Check name cache first — avoids repeated FNamePool lookups. The key is an
     // address the engine recycles, so a hit is only served when the bytes it was
@@ -860,7 +900,8 @@ std::string GetName(uintptr_t uobjectAddr) {
             return it->second.name;
     }
 
-    std::string name = Serie::GetString(live.comparisonIndex, live.number);
+    std::string name = Serie::GetString(DynOff::FNameDisplayOffset() < 0 ? live.comparisonIndex
+        : Serie::TextIndex(live.comparisonIndex, live.displayIndex), live.number);
 
     // Only cache non-empty names (empty could be transient read failure).
     // Assign, not try_emplace: a stale entry MUST be replaced, and that is safe here
@@ -868,7 +909,11 @@ std::string GetName(uintptr_t uobjectAddr) {
     // with the copy made under the lock, so no reference into this map ever escapes.
     // (The two class caches do hand out references, which is why they cannot do this.)
     if (!name.empty()) {
+        std::unordered_map<uintptr_t, NameCacheEntry> full;   // freed after the lock: other threads need not wait for it
         std::lock_guard<std::mutex> lk(s_nameCacheMutex);
+        // Bounded here and not only by ClearNameCache: a client that stays connected (the MCP server) keeps the last
+        // disconnect from coming. All of it goes at once -- a name let go is only decoded again.
+        if (s_nameCache.size() >= kMaxNameCacheEntries && !s_nameCache.count(uobjectAddr)) full.swap(s_nameCache);
         s_nameCache[uobjectAddr] = NameCacheEntry{live, name};
     }
 
@@ -883,8 +928,7 @@ void ClearNameCache() {
     // Two reasons to purge, and STALENESS IS NOT ONE OF THEM: every hit is
     // witnessed against the FName bytes it was decoded from, so a recycled address
     // cannot return a destroyed object's name even between purges.
-    // The reasons are (a) bounding growth — one entry per GObjects slot ever named,
-    // millions of strings and ~150-200 MB on a 2M-object game — and (b) covering a
+    // The reasons are (a) giving the memory back — GetName itself bounds it, at kMaxNameCacheEntries — and (b) covering a
     // Serie::Init re-run, the one event that can remap a ComparisonIndex and so make
     // an unchanged witness decode to a different string.
     //
@@ -1166,16 +1210,9 @@ static void WalkFFieldChain(uintptr_t firstField, std::vector<FieldInfo>& fields
                                "read as a TSparseArray", fi.TypeName.c_str(), fi.Name.c_str(), fi.Size);
             }
         }
-        // ArrayDim sits immediately before ElementSize (adjacent int32s) on every
-        // UE 4.18-5.7 layout (see Genau Step 9). Reading it lets a static C-array
-        // UPROPERTY (Type Foo[N]) report its full Size*ArrayDim footprint so the
-        // Native-C hole scan doesn't treat its tail as unmanaged. Garbage/zero -> 1.
-        {
-            int32_t arrayDim = 1;
-            if (Macht::ReadSafe<int32_t>(current + DynOff::FPROPERTY_ELEMSIZE - 4, arrayDim)
-                && arrayDim >= 1 && arrayDim <= 0x10000)
-                fi.ArrayDim = arrayDim;
-        }
+        // It lets a static C-array UPROPERTY (Type Foo[N]) report its full Size*ArrayDim footprint, so the
+        // Native-C hole scan doesn't treat its tail as unmanaged.
+        fi.ArrayDim = ReadArrayDim(current);
         Macht::ReadSafe<uint64_t>(current + DynOff::FPROPERTY_FLAGS, fi.PropertyFlags);
 
         // Alignment sanity warning. See Scharf.h for the per-type rules — uses
@@ -1244,14 +1281,7 @@ static void WalkUPropertyChain(uintptr_t firstField, std::vector<FieldInfo>& fie
         // Read UProperty-specific fields
         Macht::ReadSafe<int32_t>(current + DynOff::UPROPERTY_OFFSET, fi.Offset);
         Macht::ReadSafe<int32_t>(current + DynOff::UPROPERTY_ELEMSIZE, fi.Size);
-        // ArrayDim precedes ElementSize on the UProperty layout too (UE4 <4.25);
-        // see the FProperty path above. Garbage/zero -> keep the default 1.
-        {
-            int32_t arrayDim = 1;
-            if (Macht::ReadSafe<int32_t>(current + DynOff::UPROPERTY_ELEMSIZE - 4, arrayDim)
-                && arrayDim >= 1 && arrayDim <= 0x10000)
-                fi.ArrayDim = arrayDim;
-        }
+        fi.ArrayDim = ReadArrayDim(current);
         Macht::ReadSafe<uint64_t>(current + DynOff::UPROPERTY_FLAGS, fi.PropertyFlags);
 
         // UE4 UBoolProperty -> FieldMask byte
@@ -1775,6 +1805,11 @@ static std::string ReadEnumUnderlyingType(uintptr_t enumPropAddr) {
     return std::string();
 }
 
+/// Whether this property is an enum stored as an unsigned integer. Asked only once its UEnum validated, as above.
+static bool IsUnsignedEnum(uintptr_t prop, const std::string& typeName) {
+    return typeName == "EnumProperty" && prop && ReadEnumUnderlyingType(prop).rfind("UInt", 0) == 0;
+}
+
 static bool IsPrintableName(const std::string& n) {
     return Utf8Helpers::IsPlausibleNameStart(n);
 }
@@ -1903,6 +1938,174 @@ void GetParkedClassWalks(size_t& outParked, size_t& outStoppedAddresses) {
 }
 
 
+// [USMAP-NESTED-CONTAINER-2026-12-30] How deep a container's inner is described. Unreal nests three at most (a list of
+// optional lists); an inner that is no property at all can lead back to itself.
+static constexpr int kMaxInnerDepth = 4;
+static void EnrichField(FieldInfo& fi, int depth = 0);
+
+// The inner property of one side of a container, described as a field of its own: what a type name, a struct, a class
+// and an enum cannot say, which is what a container holds and how wide an enum is. Null when those say it all.
+static std::shared_ptr<const FieldInfo> DescribeInner(uintptr_t prop, const std::string& type, int depth) {
+    const bool container = type == "ArrayProperty" || type == "SetProperty" || type == "MapProperty" || type == "OptionalProperty";
+    if (!prop || depth >= kMaxInnerDepth || (!container && type != "EnumProperty")) return nullptr;
+    auto inner = std::make_shared<FieldInfo>();
+    inner->Address = prop;
+    inner->TypeName = type;
+    inner->Offset = 0;
+    inner->Size = 0;
+    inner->PropertyFlags = 0;
+    Macht::ReadSafe(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE), inner->Size);
+    if (!container && !FieldInfo::WideEnumCode(inner->Size, std::string())) return nullptr;
+    EnrichField(*inner, depth + 1);
+    return inner;
+}
+
+// A property's extended type metadata.
+static void EnrichField(FieldInfo& fi, int depth) {
+    if (!fi.Address) return;
+
+    const auto& tn = fi.TypeName;
+
+    // [A4-USMAP-CONTAINER-ENUM] A container inner's UEnum: a TEnumAsByte inner carries it at FBYTEPROP_ENUM, an
+    // EnumProperty inner at FENUMPROP_ENUM. Read and validated exactly like the field's own enumName below.
+    auto innerEnumOf = [](uintptr_t prop, const std::string& ptn) -> std::string {
+        const uintptr_t e = ReadPropertyEnum(prop, ptn);   // [ENUMSLOT-ANY-NAME]
+        if (!e) return std::string();
+        std::string n = GetName(e);
+        return (Utf8Helpers::IsPlausibleNameStart(n)) ? n : std::string();
+    };
+    // [WIDE-ENUM-LOW-BYTE]
+    auto wideEnumOf = [](uintptr_t prop, const std::string& ptn) -> uint8_t {
+        int32_t size = 0;
+        if (ptn != "EnumProperty") return 0;
+        Macht::ReadSafe(prop + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE), size);
+        if (!FieldInfo::WideEnumCode(size, std::string())) return 0;
+        return FieldInfo::WideEnumCode(size, ReadPropertyEnum(prop, ptn) ? ReadEnumUnderlyingType(prop) : std::string());
+    };
+
+    // StructProperty -> UScriptStruct name
+    if (tn == "StructProperty") {
+        fi.structType = ReadStructTypeName(fi.Address);
+    }
+
+    // The object family -> target UClass name. FObjectPropertyBase::PropertyClass is at the same offset as
+    // FStructProperty::Struct; a container slot reads the same way through the same helper.
+    else if (IsObjectFamilyProperty(tn)) {
+        ReadSlotClassNames(fi.Address, tn, fi.objClassName, fi.metaClassName);
+    }
+
+    // ArrayProperty -> inner type
+    else if (tn == "ArrayProperty") {
+        auto [innerProp, innerTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
+        if (innerProp) {
+            fi.innerType = innerTn;
+            if (innerTn == "StructProperty")
+                fi.innerStructType = ReadStructTypeName(innerProp);
+            ReadSlotClassNames(innerProp, innerTn, fi.innerObjClass, fi.innerMetaClass);
+            fi.innerEnumName = innerEnumOf(innerProp, innerTn);   // [A4-USMAP-CONTAINER-ENUM]
+            fi.innerWideEnum = wideEnumOf(innerProp, innerTn);
+            fi.innerOf = DescribeInner(innerProp, innerTn, depth);
+        }
+    }
+
+    // OptionalProperty (UE 5.2+) -> wrapped value type.
+    // FOptionalProperty is FProperty + FProperty* ValueProperty — same
+    // shape as FArrayProperty, so reuse the same Inner offset probe.
+    else if (tn == "OptionalProperty") {
+        auto [innerProp, innerTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
+        if (innerProp) {
+            fi.innerType = innerTn;
+            if (innerTn == "StructProperty")
+                fi.innerStructType = ReadStructTypeName(innerProp);
+            ReadSlotClassNames(innerProp, innerTn, fi.innerObjClass, fi.innerMetaClass);
+            fi.innerEnumName = innerEnumOf(innerProp, innerTn);   // [A4-USMAP-CONTAINER-ENUM]
+            fi.innerWideEnum = wideEnumOf(innerProp, innerTn);
+            fi.innerOf = DescribeInner(innerProp, innerTn, depth);
+        }
+    }
+
+    // MapProperty -> key type + value type
+    // FMapProperty layout: KeyProp at ext+0, ValueProp at ext+8 (same probe as WalkInstance)
+    else if (tn == "MapProperty") {
+        static const int kProbeDeltas[] = { 0, 8, 4, 0xC, -4, -8, 0x10, -0x10 };
+        for (int delta : kProbeDeltas) {
+            int tryOff = DynOff::FSTRUCTPROP_STRUCT + delta;
+            if (tryOff < 0) continue;
+            uintptr_t keyProp = 0;
+            if (!Macht::ReadSafe(fi.Address + tryOff, keyProp) || !keyProp) continue;
+            std::string keyTn = GetPropertyTypeNameForMode(keyProp);
+            if (keyTn.empty() || keyTn == "Unknown" || keyTn.find("Property") == std::string::npos)
+                continue;
+            // Found KeyProp — ValueProp is at +8
+            uintptr_t valueProp = 0;
+            Macht::ReadSafe(fi.Address + tryOff + 8, valueProp);
+            std::string valTn = valueProp ? GetPropertyTypeNameForMode(valueProp) : "";
+            if (valTn.empty() || valTn.find("Property") == std::string::npos) continue;
+
+            fi.keyType = keyTn;
+            fi.valueType = valTn;
+            if (keyTn == "StructProperty")   fi.keyStructType = ReadStructTypeName(keyProp);
+            if (valTn == "StructProperty")   fi.valueStructType = ReadStructTypeName(valueProp);
+            fi.keyEnumName   = innerEnumOf(keyProp, keyTn);     // [A4-USMAP-CONTAINER-ENUM]
+            fi.valueEnumName = innerEnumOf(valueProp, valTn);
+            fi.keyWideEnum   = wideEnumOf(keyProp, keyTn);
+            fi.valueWideEnum = wideEnumOf(valueProp, valTn);
+            fi.keyOf   = DescribeInner(keyProp, keyTn, depth);
+            fi.valueOf = DescribeInner(valueProp, valTn, depth);
+            ReadSlotClassNames(keyProp, keyTn, fi.keyObjClass, fi.keyMetaClass);
+            ReadSlotClassNames(valueProp, valTn, fi.valueObjClass, fi.valueMetaClass);
+            break;
+        }
+    }
+
+    // SetProperty -> element type
+    else if (tn == "SetProperty") {
+        auto [elemProp, elemTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
+        if (elemProp) {
+            fi.elemType = elemTn;
+            if (elemTn == "StructProperty")
+                fi.elemStructType = ReadStructTypeName(elemProp);
+            ReadSlotClassNames(elemProp, elemTn, fi.elemObjClass, fi.elemMetaClass);
+            fi.elemEnumName = innerEnumOf(elemProp, elemTn);   // [A4-USMAP-CONTAINER-ENUM]
+            fi.elemWideEnum = wideEnumOf(elemProp, elemTn);
+            fi.elemOf = DescribeInner(elemProp, elemTn, depth);
+        }
+    }
+
+    // EnumProperty -> UEnum name
+    else if (tn == "EnumProperty") {
+        fi.wideEnum = wideEnumOf(fi.Address, tn);
+        if (const uintptr_t enumPtr = ReadPropertyEnum(fi.Address, tn)) {   // [ENUMSLOT-ANY-NAME]
+            std::string ename = GetName(enumPtr);
+            if (Utf8Helpers::IsPlausibleNameStart(ename))
+                fi.enumName = ename;
+            fi.enumUnderlyingType = ReadEnumUnderlyingType(fi.Address);   // [USMAP-ENUM-SIGNEDNESS]
+        }
+    }
+
+    // ByteProperty -> check if it has an associated UEnum
+    else if (tn == "ByteProperty") {
+        if (const uintptr_t enumPtr = ReadPropertyEnum(fi.Address, tn)) {   // [ENUMSLOT-ANY-NAME]
+            std::string ename = GetName(enumPtr);
+            if (Utf8Helpers::IsPlausibleNameStart(ename))
+                fi.enumName = ename;
+        }
+    }
+
+    // BoolProperty -> FieldMask byte
+    else if (tn == "BoolProperty") {
+        uint8_t boolBytes[4] = {};
+        int baseOff = DynOff::bUseFProperty ? DynOff::FBOOLPROP_FIELDSIZE : DynOff::UBOOLPROP_FIELDSIZE;
+        for (int tryOff : { baseOff, baseOff - 4, baseOff + 4, baseOff + 8, baseOff - 8 }) {
+            if (tryOff < 0) continue;
+            if (!Macht::ReadBytesSafe(fi.Address + tryOff, boolBytes, 4)) continue;
+            auto layout = ClassifyBoolLayout(boolBytes[0], boolBytes[1], boolBytes[2], boolBytes[3]);
+            if (layout == BoolLayout::Packed) { fi.boolFieldMask = boolBytes[3]; break; }
+            if (layout == BoolLayout::Native) { fi.boolNative = true; break; }   // [A3-BOOL-NATIVE-NOWRITE]
+        }
+    }
+}
+
 const ClassInfo& WalkClassEx(uintptr_t uclassAddr) {
     // Reference-return needs a stable object for the failure case too.
     static const ClassInfo s_emptyClassInfo{};
@@ -2025,132 +2228,7 @@ const ClassInfo& WalkClassEx(uintptr_t uclassAddr) {
     // when one ends mid-walk.
     if (DynOff::g_offsetValidations.load(std::memory_order_acquire) != validations) return WalkClassEx(uclassAddr);
 
-    // Enrich each field with extended type metadata
-    for (auto& fi : info.Fields) {
-        if (!fi.Address) continue;
-
-        const auto& tn = fi.TypeName;
-
-        // [A4-USMAP-CONTAINER-ENUM] A container inner's UEnum: a TEnumAsByte inner carries it at FBYTEPROP_ENUM, an
-        // EnumProperty inner at FENUMPROP_ENUM. Read and validated exactly like the field's own enumName below.
-        auto innerEnumOf = [](uintptr_t prop, const std::string& ptn) -> std::string {
-            const uintptr_t e = ReadPropertyEnum(prop, ptn);   // [ENUMSLOT-ANY-NAME]
-            if (!e) return std::string();
-            std::string n = GetName(e);
-            return (Utf8Helpers::IsPlausibleNameStart(n)) ? n : std::string();
-        };
-
-        // StructProperty -> UScriptStruct name
-        if (tn == "StructProperty") {
-            fi.structType = ReadStructTypeName(fi.Address);
-        }
-
-        // The object family -> target UClass name. FObjectPropertyBase::PropertyClass is at the same offset as
-        // FStructProperty::Struct; a container slot reads the same way through the same helper.
-        else if (IsObjectFamilyProperty(tn)) {
-            ReadSlotClassNames(fi.Address, tn, fi.objClassName, fi.metaClassName);
-        }
-
-        // ArrayProperty -> inner type
-        else if (tn == "ArrayProperty") {
-            auto [innerProp, innerTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
-            if (innerProp) {
-                fi.innerType = innerTn;
-                if (innerTn == "StructProperty")
-                    fi.innerStructType = ReadStructTypeName(innerProp);
-                ReadSlotClassNames(innerProp, innerTn, fi.innerObjClass, fi.innerMetaClass);
-                fi.innerEnumName = innerEnumOf(innerProp, innerTn);   // [A4-USMAP-CONTAINER-ENUM]
-            }
-        }
-
-        // OptionalProperty (UE 5.2+) -> wrapped value type.
-        // FOptionalProperty is FProperty + FProperty* ValueProperty — same
-        // shape as FArrayProperty, so reuse the same Inner offset probe.
-        else if (tn == "OptionalProperty") {
-            auto [innerProp, innerTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
-            if (innerProp) {
-                fi.innerType = innerTn;
-                if (innerTn == "StructProperty")
-                    fi.innerStructType = ReadStructTypeName(innerProp);
-                ReadSlotClassNames(innerProp, innerTn, fi.innerObjClass, fi.innerMetaClass);
-                fi.innerEnumName = innerEnumOf(innerProp, innerTn);   // [A4-USMAP-CONTAINER-ENUM]
-            }
-        }
-
-        // MapProperty -> key type + value type
-        // FMapProperty layout: KeyProp at ext+0, ValueProp at ext+8 (same probe as WalkInstance)
-        else if (tn == "MapProperty") {
-            static const int kProbeDeltas[] = { 0, 8, 4, 0xC, -4, -8, 0x10, -0x10 };
-            for (int delta : kProbeDeltas) {
-                int tryOff = DynOff::FSTRUCTPROP_STRUCT + delta;
-                if (tryOff < 0) continue;
-                uintptr_t keyProp = 0;
-                if (!Macht::ReadSafe(fi.Address + tryOff, keyProp) || !keyProp) continue;
-                std::string keyTn = GetPropertyTypeNameForMode(keyProp);
-                if (keyTn.empty() || keyTn == "Unknown" || keyTn.find("Property") == std::string::npos)
-                    continue;
-                // Found KeyProp — ValueProp is at +8
-                uintptr_t valueProp = 0;
-                Macht::ReadSafe(fi.Address + tryOff + 8, valueProp);
-                std::string valTn = valueProp ? GetPropertyTypeNameForMode(valueProp) : "";
-                if (valTn.empty() || valTn.find("Property") == std::string::npos) continue;
-
-                fi.keyType = keyTn;
-                fi.valueType = valTn;
-                if (keyTn == "StructProperty")   fi.keyStructType = ReadStructTypeName(keyProp);
-                if (valTn == "StructProperty")   fi.valueStructType = ReadStructTypeName(valueProp);
-                fi.keyEnumName   = innerEnumOf(keyProp, keyTn);     // [A4-USMAP-CONTAINER-ENUM]
-                fi.valueEnumName = innerEnumOf(valueProp, valTn);
-                ReadSlotClassNames(keyProp, keyTn, fi.keyObjClass, fi.keyMetaClass);
-                ReadSlotClassNames(valueProp, valTn, fi.valueObjClass, fi.valueMetaClass);
-                break;
-            }
-        }
-
-        // SetProperty -> element type
-        else if (tn == "SetProperty") {
-            auto [elemProp, elemTn] = ProbeInnerProperty(fi.Address, DynOff::FARRAYPROP_INNER);
-            if (elemProp) {
-                fi.elemType = elemTn;
-                if (elemTn == "StructProperty")
-                    fi.elemStructType = ReadStructTypeName(elemProp);
-                ReadSlotClassNames(elemProp, elemTn, fi.elemObjClass, fi.elemMetaClass);
-                fi.elemEnumName = innerEnumOf(elemProp, elemTn);   // [A4-USMAP-CONTAINER-ENUM]
-            }
-        }
-
-        // EnumProperty -> UEnum name
-        else if (tn == "EnumProperty") {
-            if (const uintptr_t enumPtr = ReadPropertyEnum(fi.Address, tn)) {   // [ENUMSLOT-ANY-NAME]
-                std::string ename = GetName(enumPtr);
-                if (Utf8Helpers::IsPlausibleNameStart(ename))
-                    fi.enumName = ename;
-                fi.enumUnderlyingType = ReadEnumUnderlyingType(fi.Address);   // [USMAP-ENUM-SIGNEDNESS]
-            }
-        }
-
-        // ByteProperty -> check if it has an associated UEnum
-        else if (tn == "ByteProperty") {
-            if (const uintptr_t enumPtr = ReadPropertyEnum(fi.Address, tn)) {   // [ENUMSLOT-ANY-NAME]
-                std::string ename = GetName(enumPtr);
-                if (Utf8Helpers::IsPlausibleNameStart(ename))
-                    fi.enumName = ename;
-            }
-        }
-
-        // BoolProperty -> FieldMask byte
-        else if (tn == "BoolProperty") {
-            uint8_t boolBytes[4] = {};
-            int baseOff = DynOff::bUseFProperty ? DynOff::FBOOLPROP_FIELDSIZE : DynOff::UBOOLPROP_FIELDSIZE;
-            for (int tryOff : { baseOff, baseOff - 4, baseOff + 4, baseOff + 8, baseOff - 8 }) {
-                if (tryOff < 0) continue;
-                if (!Macht::ReadBytesSafe(fi.Address + tryOff, boolBytes, 4)) continue;
-                auto layout = ClassifyBoolLayout(boolBytes[0], boolBytes[1], boolBytes[2], boolBytes[3]);
-                if (layout == BoolLayout::Packed) { fi.boolFieldMask = boolBytes[3]; break; }
-                if (layout == BoolLayout::Native) { fi.boolNative = true; break; }   // [A3-BOOL-NATIVE-NOWRITE]
-            }
-        }
-    }
+    for (auto& fi : info.Fields) EnrichField(fi);
 
     // try_emplace, never assign: a concurrent builder of the same class may already
     // have published an entry whose reference another thread is reading. The two
@@ -2204,6 +2282,31 @@ bool FindField(uintptr_t classAddr, const char* exact,
             fuzzy = &f;
     }
     if (fuzzy) { out = *fuzzy; return true; }
+    return false;
+}
+
+int32_t ReadArrayDim(uintptr_t propAddr) {
+    const int32_t sizeAt = DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE;
+    int32_t dim = 1;
+    return propAddr && Macht::ReadSafe<int32_t>(propAddr + sizeAt - 4, dim) && dim >= 1 && dim <= 0x10000 ? dim : 1;
+}
+
+bool FindValue(uintptr_t classAddr, const std::string& name, FieldInfo& out, int32_t& index) {
+    index = -1;
+    if (FindField(classAddr, name.c_str(), nullptr, nullptr, nullptr, out)) return true;
+    std::string property;
+    int32_t place = 0;
+    if (!SplitValueName(name, property, place)) return false;
+    const ClassInfo ci = WalkClass(classAddr);
+    for (const auto& f : ci.Fields) {
+        if (!FieldNameIEquals(f.Name, property.c_str())) continue;
+        const int32_t count = FixedCount(f, ci.PropertiesSize);
+        if (count <= 1 || place >= count) return false;
+        out = f;
+        out.Offset += place * f.Size;
+        index = place;
+        return true;
+    }
     return false;
 }
 
@@ -2632,15 +2735,12 @@ void SetFunctionCapture(const FunctionCaptureSetup& setup) {
 
 bool CaptureFunctionIdentity(uintptr_t func, Linie::FuncIdentity& out) {
     if (!func) return false;
-    const uintptr_t fname = func + Grimoire::OFF_UOBJECT_NAME;
-    if (!Macht::ReadSafe(fname, out.nameIndex)) return false;
-    Macht::ReadSafe(fname + DynOff::FNAME_NUMBER, out.nameNumber);   // may fail and stay 0, as GetName allows
+    if (!ReadNameInts(func + Grimoire::OFF_UOBJECT_NAME, out.nameIndex, out.nameNumber)) return false;
 
     uintptr_t cls = 0;
     if (Macht::ReadSafe(func + DynOff::UOBJECT_OUTER, cls) && cls) {   // a UFunction's Outer is its UClass
         out.outer = cls;
-        Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, out.classIndex);
-        Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, out.classNumber);
+        ReadNameInts(cls + Grimoire::OFF_UOBJECT_NAME, out.classIndex, out.classNumber);
         uintptr_t bases[kMaxWidgetBases];
         size_t nb = 0;
         for (size_t i = 0; i < kMaxWidgetBases; ++i)
@@ -2671,10 +2771,7 @@ bool CaptureFunctionIdentity(uintptr_t func, Linie::FuncIdentity& out) {
 
 bool ReadFunctionKey(uintptr_t func, int32_t& nameIndex, int32_t& nameNumber, uint64_t& outer) {
     if (!func) return false;
-    const uintptr_t fname = func + Grimoire::OFF_UOBJECT_NAME;
-    if (!Macht::ReadSafe(fname, nameIndex)) return false;
-    nameNumber = 0;
-    Macht::ReadSafe(fname + DynOff::FNAME_NUMBER, nameNumber);
+    if (!ReadNameInts(func + Grimoire::OFF_UOBJECT_NAME, nameIndex, nameNumber)) return false;
     uintptr_t cls = 0;
     outer = Macht::ReadSafe(func + DynOff::UOBJECT_OUTER, cls) ? cls : 0;
     return true;
@@ -2744,6 +2841,7 @@ static void EnrichParam(uintptr_t prop, ParamField& p, int depth, int& leaves) {
     } else if (p.typeName == "EnumProperty" || p.typeName == "ByteProperty") {
         if (const uintptr_t e = ParamEnumObject(prop, p.typeName)) {
             p.enumName = GetName(e);
+            p.enumUnsigned = IsUnsignedEnum(prop, p.typeName);
             if (DynOff::bUEnumNamesDetected.load(std::memory_order_acquire) &&
                 !DynOff::bUEnumNamesFailed.load(std::memory_order_acquire))
                 ParseEnumTable(e, p.enumEntries);
@@ -3159,17 +3257,20 @@ static SnapValue DecodeSnapElement(const ParamField& f, const uint8_t* p, uint32
         return v;
     }
     if ((t == "EnumProperty" || t == "ByteProperty") && !f.enumName.empty()) {
-        const int64_t raw = ReadEnumRawValue(p, f.size);
-        for (const auto& [value, name] : f.enumEntries)
-            if (value == raw) { v.text = name + " (" + std::to_string(raw) + ")"; return v; }
-        v.text = std::to_string(raw) + " (not in " + f.enumName + ")";
+        std::string name;
+        const int64_t raw = ReadEnumNamed(p, f.size, [&](int64_t want) {
+            for (const auto& [value, text] : f.enumEntries) if (value == want) return text;
+            return std::string();
+        }, name, f.enumUnsigned);
+        v.text = std::to_string(raw);
+        v.text = name.empty() ? v.text + " (not in " + f.enumName + ")" : name + " (" + v.text + ")";
         return v;
     }
     if (t == "NameProperty") {
         int32_t idx = 0, num = 0;
         memcpy(&idx, p, 4);
         if (f.size >= DynOff::FNAME_NUMBER + 4) memcpy(&num, p + DynOff::FNAME_NUMBER, 4);
-        v.text = ctx.fname ? ctx.fname(idx, num) : std::to_string(idx) + "_" + std::to_string(num);
+        v.text = ctx.fname ? ctx.fname(ShownIndexIn(p, f.size, idx), num) : std::to_string(idx) + "_" + std::to_string(num);
         return v;
     }
     if (t == "StructProperty" && !f.sub.empty()) {
@@ -3200,7 +3301,7 @@ static SnapValue DecodeSnapElement(const ParamField& f, const uint8_t* p, uint32
     auto fnameAt = [&](int off, int fsz) {
         const int32_t idx = load32(off);
         const int32_t num = fsz >= DynOff::FNAME_NUMBER + 4 ? load32(off + DynOff::FNAME_NUMBER) : 0;
-        return ctx.fname ? ctx.fname(idx, num) : std::to_string(idx);
+        return ctx.fname ? ctx.fname(off >= 0 && off + fsz <= f.size ? ShownIndexIn(p + off, fsz, idx) : idx, num) : std::to_string(idx);
     };
     auto header = [&](int64_t num, uint64_t data) {
         char buf[64];
@@ -3392,12 +3493,7 @@ std::vector<SnapValue> DecodeParamSnapshot(const ParamLayout& layout, const uint
 // [LIVEFUNCS-STEP2] The FName at an object's NamePrivate, wherever this header keeps its Number (DynOff::FNAME_NUMBER:
 // +4 standard, +4 or +8 case-preserving). Loads only.
 bool ReadObjectNameKey(uint64_t obj, int32_t& nameIndex, int32_t& nameNumber) {
-    if (!obj) return false;
-    const uintptr_t fname = static_cast<uintptr_t>(obj) + Grimoire::OFF_UOBJECT_NAME;
-    if (!Macht::ReadSafe(fname, nameIndex)) return false;
-    nameNumber = 0;
-    Macht::ReadSafe(fname + DynOff::FNAME_NUMBER, nameNumber);
-    return true;
+    return obj && ReadNameInts(static_cast<uintptr_t>(obj) + Grimoire::OFF_UOBJECT_NAME, nameIndex, nameNumber);
 }
 
 bool ReadNameKey(uintptr_t func, Linie::NameKey& out) {
@@ -3436,13 +3532,10 @@ FuncState ClassifyFunction(uintptr_t func, const Linie::FuncIdentity& ident) {
     const int32_t idx = func ? GetIndex(func) : -1;
     const bool slotLive = idx >= 0 && Aura::GetByIndex(idx) == func;
     NameWitness now{}, nowClass{};
-    const bool read = slotLive && Macht::ReadSafe(func + Grimoire::OFF_UOBJECT_NAME, now.comparisonIndex);
+    const bool read = slotLive && ReadNameInts(func + Grimoire::OFF_UOBJECT_NAME, now.comparisonIndex, now.number);
     if (read) {
-        Macht::ReadSafe(func + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, now.number);
-        if (const uintptr_t cls = GetOuter(func)) {
-            if (!Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME, nowClass.comparisonIndex)) nowClass = {};
-            else Macht::ReadSafe(cls + Grimoire::OFF_UOBJECT_NAME + DynOff::FNAME_NUMBER, nowClass.number);
-        }
+        const uintptr_t cls = GetOuter(func);
+        if (cls && !ReadNameInts(cls + Grimoire::OFF_UOBJECT_NAME, nowClass.comparisonIndex, nowClass.number)) nowClass = {};
     }
     return ClassifyFunctionState(slotLive, read, now, nowClass, ident);
 }
@@ -4019,7 +4112,9 @@ static int32_t ResolveElementAlignment(const std::string& typeName, int32_t size
         return GetStructAlignment(structAddr);
     if (typeName == "NameProperty")   // [VND583-03] measured; else 8 on non-CPN 4.11-4.21, 4 elsewhere
         return FNameAlignment();
-    return Scharf::RequiredAlignment(typeName, size, DynOff::bCasePreservingName);
+    const int32_t align = Scharf::RequiredAlignment(typeName, size, DynOff::bCasePreservingName);
+    // A delegate holds a name, and is aligned as it is.
+    return typeName == "DelegateProperty" ? (std::max)(align, static_cast<int32_t>(FNameAlignment())) : align;
 }
 
 // [A2-TOPTIONAL-INTRUSIVE] See OptionalLayoutInfo (Ubel.h). The wrapped value property sits where
@@ -4335,6 +4430,20 @@ static std::string PreferLayout(const uint8_t* buf, int32_t size,
     return InterpretValue(typeName, buf, size);
 }
 
+// What an element of a map or a set shows, or an optional's value: `prop` declares it and `addr` is where it lies. A
+// string's or a text's own bytes are only a header, so it is read at `addr`; an enum shows its name, or its number when
+// the value has none. [CONTAINER-ELEMENT-TEXT-2026-12-31]
+static std::string ElementText(uintptr_t prop, const std::string& typeName, const uint8_t* buf, int32_t size,
+                               uintptr_t structAddr, uintptr_t addr) {
+    if (StringPropertyWidth(typeName)) return ReadStringPropertyAt(typeName, addr, 0);
+    if (typeName == "TextProperty") return ReadFTextString(addr);
+    if (const uintptr_t e = ReadPropertyEnum(prop, typeName)) {
+        std::string name;
+        const int64_t raw = ReadEnumNamed(buf, size, NamesOf(e), name, IsUnsignedEnum(prop, typeName));
+        return name.empty() ? std::to_string(raw) : name;
+    }
+    return PreferLayout(buf, size, structAddr, typeName);
+}
 
 // ============================================================
 // IsScalarArrayType — check if an inner type name supports inline
@@ -4604,6 +4713,7 @@ ReadArrayResult ReadArrayElements(
     // For enum arrays: read UEnum* once from Inner FProperty
     const uintptr_t enumPtr = ReadPropertyEnum(innerFFieldAddr, innerTypeName);   // [ENUMSLOT-ANY-NAME]
     result.enumAddr = enumPtr;  // Expose for CE DropDownList sharing
+    const bool enumUnsigned = enumPtr && IsUnsignedEnum(innerFFieldAddr, innerTypeName);
 
     // Read elements
     std::vector<uint8_t> buf(elemSize, 0);
@@ -4637,9 +4747,8 @@ ReadArrayResult ReadArrayElements(
             // unsigned rule as the struct-field path via ReadEnumRawValue; this path
             // reads size 1 unsigned either way, so routing it here only shares the rule
             // so the two enum readers cannot drift.
-            int64_t rawVal = ReadEnumRawValue(buf.data(), elemSize);
+            int64_t rawVal = ReadEnumNamed(buf.data(), elemSize, NamesOf(enumPtr), elem.enumName, enumUnsigned);
             elem.rawIntValue = rawVal;
-            elem.enumName = ResolveEnumValue(enumPtr, rawVal);
             elem.value = elem.enumName.empty() ? std::to_string(rawVal) : elem.enumName;
         } else {
             elem.value = InterpretValue(innerTypeName, buf.data(), elemSize);
@@ -4958,9 +5067,10 @@ struct CachedStructField {
     uint8_t     boolFieldMask = 0;   // BoolProperty: FieldMask byte
     uintptr_t   enumAddr = 0;        // EnumProperty / ByteProperty-with-enum: UEnum*
     std::string nestedTypeName;      // StructProperty: struct type name
+    bool        enumUnsigned = false; // EnumProperty: stored as an unsigned integer
 };
 
-static constexpr int32_t kMaxFixedSubFields = 64;   // of one fixed array, in the sub-fields each element of a list repeats
+static constexpr int32_t kMaxFixedSubFields = 64;   // of one fixed array, in the sub-fields each element of a list repeats, or a table's row
 static std::unordered_map<uintptr_t, std::vector<CachedStructField>> s_structFieldCache;
 
 static const std::vector<CachedStructField>& GetCachedStructFields(uintptr_t structAddr) {
@@ -5037,6 +5147,7 @@ static const std::vector<CachedStructField>& GetCachedStructFields(uintptr_t str
         // EnumProperty / ByteProperty-with-enum: the UEnum*, kept only if it IS one (ReadPropertyEnum)
         if (fi.TypeName == "EnumProperty" || fi.TypeName == "ByteProperty")
             cf.enumAddr = ReadPropertyEnum(fi.Address, fi.TypeName);
+        cf.enumUnsigned = cf.enumAddr && IsUnsignedEnum(fi.Address, fi.TypeName);
 
         // StructProperty: read nested struct type name -- only a struct's ([OPTSTRUCT-ANY-NAME])
         if (fi.TypeName == "StructProperty" && fi.Address)
@@ -5092,6 +5203,13 @@ ReadArrayResult ReadStructArrayElements(
         return result;
     }
 
+    for (const auto& cf : cachedFields) {
+        if (!cf.enumAddr || std::any_of(result.memberEnums.begin(), result.memberEnums.end(),
+                                        [&](const auto& t) { return t.addr == cf.enumAddr; })) continue;
+        if (auto names = GetEnumEntries(cf.enumAddr); !names.empty())
+            result.memberEnums.push_back({ cf.enumAddr, std::move(names) });
+    }
+
     // The whole element: a member past the buffer would go missing from the row with nothing said.
     const int32_t readSize = elemSize;
 
@@ -5133,6 +5251,7 @@ ReadArrayResult ReadStructArrayElements(
             sf.typeName = cf.typeName;
             sf.offset   = cf.offset;
             sf.size     = cf.size;
+            sf.enumAddr = cf.enumAddr;
 
             // Interpret based on type
             if (cf.typeName == "BoolProperty") {
@@ -5146,8 +5265,7 @@ ReadArrayResult ReadStructArrayElements(
                 // sign-extend the UHT MAX=255 sentinel (and any enumerator >= 128) to a
                 // negative int that never matches the UEnum table. ReadEnumRawValue keeps
                 // size 1 unsigned and 2/4/8 signed, matching the array-enum sibling below.
-                int64_t rawVal = ReadEnumRawValue(buf.data() + cf.offset, cf.size);
-                sf.value = ResolveEnumValue(cf.enumAddr, rawVal);
+                int64_t rawVal = ReadEnumNamed(buf.data() + cf.offset, cf.size, NamesOf(cf.enumAddr), sf.value, cf.enumUnsigned);
                 if (sf.value.empty()) sf.value = std::to_string(rawVal);
             } else if (cf.typeName == "StructProperty") {
                 sf.value = cf.nestedTypeName.empty() ? "{Struct}" : "{" + cf.nestedTypeName + "}";
@@ -7075,6 +7193,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                         fv.arrayInnerStructAddr, fv.arrayElemSize, 0, arrayLimit);
                     if (structResult.ok && !structResult.elements.empty()) {
                         fv.arrayElements = std::move(structResult.elements);
+                        fv.memberEnums = std::move(structResult.memberEnums);
                         Sein::Debug("WALK:ArrayP", "Struct elements: %d read for '%s'",
                             static_cast<int>(fv.arrayElements.size()), fi.Name.c_str());
                     }
@@ -7301,6 +7420,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                         fv.arrayInnerStructAddr, fv.arrayElemSize, 0, arrayLimit);
                     if (structResult.ok && !structResult.elements.empty()) {
                         fv.arrayElements = std::move(structResult.elements);
+                        fv.memberEnums = std::move(structResult.memberEnums);
                     }
                 }
                 // Soft object arrays (UProperty mode)
@@ -7564,8 +7684,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                 // Read key bytes
                                 std::vector<uint8_t> keyBuf(fv.mapKeySize);
                                 if (Macht::ReadBytesSafe(elemAddr, keyBuf.data(), fv.mapKeySize)) {
-                                    ce.key = PreferLayout(keyBuf.data(), fv.mapKeySize, fv.mapKeyStructAddr,
-                                                                  keyTypeName);
+                                    ce.key = ElementText(keyProp, keyTypeName, keyBuf.data(), fv.mapKeySize,
+                                                         fv.mapKeyStructAddr, elemAddr);
                                     // Hex
                                     std::string kh;
                                     int klen = (std::min)(fv.mapKeySize, 16);
@@ -7595,8 +7715,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                 // Read value bytes (at aligned offset within pair)
                                 std::vector<uint8_t> valBuf(fv.mapValueSize);
                                 if (Macht::ReadBytesSafe(elemAddr + valOffset, valBuf.data(), fv.mapValueSize)) {
-                                    ce.value = PreferLayout(valBuf.data(), fv.mapValueSize, fv.mapValueStructAddr,
-                                                                    valueTypeName);
+                                    ce.value = ElementText(valueProp, valueTypeName, valBuf.data(), fv.mapValueSize,
+                                                           fv.mapValueStructAddr, elemAddr + valOffset);
                                     std::string vh;
                                     int vlen = (std::min)(fv.mapValueSize, 16);
                                     for (int h = 0; h < vlen; ++h) {
@@ -7752,8 +7872,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                 ce.index = idx;
                                 std::vector<uint8_t> keyBuf(fv.mapKeySize);
                                 if (Macht::ReadBytesSafe(elemAddr, keyBuf.data(), fv.mapKeySize)) {
-                                    ce.key = PreferLayout(keyBuf.data(), fv.mapKeySize, fv.mapKeyStructAddr,
-                                                                  keyTypeName);
+                                    ce.key = ElementText(keyProp, keyTypeName, keyBuf.data(), fv.mapKeySize,
+                                                         fv.mapKeyStructAddr, elemAddr);
                                     std::string kh;
                                     int klen = (std::min)(fv.mapKeySize, 16);
                                     for (int h = 0; h < klen; ++h) {
@@ -7779,8 +7899,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                                 }
                                 std::vector<uint8_t> valBuf(fv.mapValueSize);
                                 if (Macht::ReadBytesSafe(elemAddr + valOffset, valBuf.data(), fv.mapValueSize)) {
-                                    ce.value = PreferLayout(valBuf.data(), fv.mapValueSize, fv.mapValueStructAddr,
-                                                                    valueTypeName);
+                                    ce.value = ElementText(valueProp, valueTypeName, valBuf.data(), fv.mapValueSize,
+                                                           fv.mapValueStructAddr, elemAddr + valOffset);
                                     std::string vh;
                                     int vlen = (std::min)(fv.mapValueSize, 16);
                                     for (int h = 0; h < vlen; ++h) {
@@ -7895,8 +8015,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                             ce.index = idx;
                             std::vector<uint8_t> elemBuf(fv.setElemSize);
                             if (Macht::ReadBytesSafe(elemAddr, elemBuf.data(), fv.setElemSize)) {
-                                ce.key = PreferLayout(elemBuf.data(), fv.setElemSize, fv.setElemStructAddr,
-                                                              elemTypeName);
+                                ce.key = ElementText(elemProp, elemTypeName, elemBuf.data(), fv.setElemSize,
+                                                     fv.setElemStructAddr, elemAddr);
                                 std::string eh;
                                 int elen = (std::min)(fv.setElemSize, 16);
                                 for (int h = 0; h < elen; ++h) {
@@ -7980,8 +8100,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                             ce.index = idx;
                             std::vector<uint8_t> elemBuf(fv.setElemSize);
                             if (Macht::ReadBytesSafe(elemAddr, elemBuf.data(), fv.setElemSize)) {
-                                ce.key = PreferLayout(elemBuf.data(), fv.setElemSize, fv.setElemStructAddr,
-                                                              elemTypeName);
+                                ce.key = ElementText(elemProp, elemTypeName, elemBuf.data(), fv.setElemSize,
+                                                     fv.setElemStructAddr, elemAddr);
                                 std::string eh;
                                 int elen = (std::min)(fv.setElemSize, 16);
                                 for (int h = 0; h < elen; ++h) {
@@ -8163,12 +8283,8 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             // indistinguishable from a field that genuinely holds 0. The same hazard as the
             // InterfaceProperty handler above; `BoolProperty` three blocks up builds hex and
             // typedValue INSIDE `if (Macht::ReadSafe(...))`.
-            int64_t rawVal = 0;
-            bool okVal = false;
-            if (enumSize == 1) { uint8_t v = 0; okVal = Macht::ReadSafe(instanceAddr + fi.Offset, v); rawVal = v; }
-            else if (enumSize == 2) { int16_t v = 0; okVal = Macht::ReadSafe(instanceAddr + fi.Offset, v); rawVal = v; }
-            else if (enumSize == 4) { int32_t v = 0; okVal = Macht::ReadSafe(instanceAddr + fi.Offset, v); rawVal = v; }
-            else if (enumSize == 8) { int64_t v = 0; okVal = Macht::ReadSafe(instanceAddr + fi.Offset, v); rawVal = v; }
+            uint8_t valueBytes[8] = {};
+            const bool okVal = Macht::ReadBytesSafe(instanceAddr + fi.Offset, valueBytes, enumSize);
 
             fv.size = enumSize;
             // ⭐ REFUSE THE VALUE, KEEP THE METADATA. The UEnum* was read from the FIELD
@@ -8186,8 +8302,9 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
                 continue;
             }
 
+            const int64_t rawVal = ReadEnumNamed(valueBytes, enumSize, NamesOf(enumPtr), fv.enumName,
+                                                 enumPtr && IsUnsignedEnum(fi.Address, fi.TypeName));
             fv.enumValue = rawVal;
-            if (enumPtr) fv.enumName = ResolveEnumValue(enumPtr, rawVal);
             fv.typedValue = fv.enumName.empty() ? std::to_string(rawVal) : fv.enumName;
 
             // Populate hex — INSIDE the read's own success test, the shape
@@ -8668,7 +8785,7 @@ InstanceWalkResult WalkInstance(uintptr_t instanceAddr, uintptr_t classAddr, int
             } else if (innerSize > 0) {
                 std::vector<uint8_t> buf(innerSize, 0);
                 if (Macht::ReadBytesSafe(fieldAddr, buf.data(), innerSize)) {
-                    std::string interp = InterpretValue(innerTn, buf.data(), innerSize);
+                    std::string interp = ElementText(innerProp, innerTn, buf.data(), innerSize, 0, fieldAddr);
                     fv.typedValue = interp.empty() ? "(set)" : interp;
                 } else {
                     fv.typedValue = "(set)";
@@ -9256,16 +9373,9 @@ void ResolvePropertyPreviews(
         if (t == "EnumProperty") {
             uint8_t raw[8] = {};
             if ((sz != 1 && sz != 2 && sz != 4 && sz != 8) || !Macht::ReadBytesSafe(inst + off, raw, sz)) continue;
-            const int64_t rawVal = ReadEnumRawValue(raw, sz);
-
-            if (m.enumAddr) {
-                std::string enumName = ResolveEnumValue(m.enumAddr, rawVal);
-                if (!enumName.empty()) {
-                    m.preview = enumName;
-                    continue;
-                }
-            }
-            m.preview = std::to_string(rawVal);
+            const int64_t rawVal = ReadEnumNamed(raw, sz, NamesOf(m.enumAddr), m.preview,
+                                                 m.enumAddr && IsUnsignedEnum(m.fieldAddr, t));
+            if (m.preview.empty()) m.preview = std::to_string(rawVal);
             continue;
         }
 
@@ -9552,6 +9662,15 @@ static int32_t ProbeRowMapOffset(uintptr_t dataTableAddr, const ClassInfo& ci) {
     return -1;
 }
 
+// The bytes a checked build's access detector takes before a delegate's own, for a field of any type. A size that is
+// neither shape gives 0: its record stays where the field is.
+static int32_t DetectorPad(const FieldInfo& fi) {
+    int32_t base = 0;
+    if (fi.TypeName == "DelegateProperty") base = 8 + DynOff::SizeofFName();
+    else if (fi.TypeName == "MulticastInlineDelegateProperty" || fi.TypeName == "MulticastDelegateProperty") base = 16;
+    return (std::max)(0, DynOff::DelegatePadFromElementSize(fi.Size, base));
+}
+
 DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, int32_t limit) {
     DataTableWalkResult result;
     if (!dataTableAddr) {
@@ -9666,12 +9785,18 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
         const bool rowBufOk = Macht::ReadBytesSafe(rowPtr, rowBuf.data(), rowSize);
 
         // Read fields using RowStruct layout
-        for (const auto& fi : rowCI.Fields) {
+        for (const FieldPlace& pl : FieldPlaces(rowCI, kMaxFixedSubFields)) {
+            FieldInfo moved;
+            if (pl.Past()) { moved = *pl.field; moved.Offset = pl.offset; }
+            const FieldInfo& fi = pl.Past() ? moved : *pl.field;
             LiveFieldValue fv;
             fv.name     = fi.Name;
             fv.typeName = fi.TypeName;
             fv.offset   = fi.Offset;
             fv.size     = fi.Size;
+            fv.fixedIndex = pl.index;
+            fv.fixedCount = pl.count;
+            fv.delegatePad = DetectorPad(fi);
 
             // Extended type info
             if (!fi.structType.empty())
@@ -9755,21 +9880,19 @@ DataTableWalkResult WalkDataTableRows(uintptr_t dataTableAddr, int32_t offset, i
 
                 // EnumProperty: resolve enum name
                 if (fi.TypeName == "EnumProperty" || (fi.TypeName == "ByteProperty" && !fi.enumName.empty())) {
-                    const int64_t rawVal = ReadEnumRawValue(p, readSize);
-                    fv.enumValue = rawVal;
                     // Resolve enum address and name
                     // [ENUMSLOT-ANY-NAME] The TYPE's slot: a TEnumAsByte column is never read at FENUMPROP_ENUM,
                     // one pointer past the end of an FByteProperty.
                     const uintptr_t enumAddr = ReadPropertyEnum(fi.Address, fi.TypeName);
-                    if (enumAddr) {
-                        fv.enumAddr = enumAddr;
-                        fv.enumName = ResolveEnumValue(enumAddr, rawVal);
-                    }
+                    if (enumAddr) fv.enumAddr = enumAddr;
+                    fv.enumValue = ReadEnumNamed(p, readSize, NamesOf(enumAddr), fv.enumName,
+                                                 enumAddr && IsUnsignedEnum(fi.Address, fi.TypeName));
                 }
             }
 
             row.fields.push_back(std::move(fv));
         }
+        FoldFixedArrays(row.fields);
 
         result.rows.push_back(std::move(row));
         ++read;

@@ -85,9 +85,9 @@ public static class PropertyScoringTable
         // identical input and can express no such difference.
         "Dead", "IsDead", "Alive", "IsAlive",
         // General resource bars / regeneration
-        "Regen", "Regenerate", "Max",  // "Max" is per-token; only fires on
-                                        // "MaxHealth"/"MaxStamina"/etc, not
-                                        // engine words like "ChannelMaxIndex"
+        "Regen", "Regenerate", "Max",  // "Max" is per-token: it fires on
+                                        // "MaxHealth" and "MaxStamina", and on an
+                                        // engine word like "ChannelMaxIndex" too
     };
 
     public const int CombatKeywordScore = 4;

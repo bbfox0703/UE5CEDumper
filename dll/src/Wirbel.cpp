@@ -700,8 +700,10 @@ bool InvokeRetFloat(uintptr_t instance, const char* fn, double& out) {
     return false;
 }
 
-// Best-effort pawn world location for the camera-vs-pawn delta. Reads the root
-// RelativeLocation (== world when not attached); leaves out untouched on failure.
+// Best-effort world location of an actor, for the camera-vs-pawn delta. Unattached, the root's
+// RelativeLocation is world space; attached, it is relative to the parent and the engine is
+// asked instead. False when neither answers: a parent-relative position is not given for a
+// world one. [POV-ATTACHED-RELATIVE-2026-12-30]
 bool ReadPawnWorld(uintptr_t pawn, double out[3]) {
     if (!pawn) return false;
     uintptr_t pawnClass = Ubel::GetClass(pawn);
@@ -713,6 +715,9 @@ bool ReadPawnWorld(uintptr_t pawn, double out[3]) {
     if (!Ubel::FindField(Ubel::GetClass(root), "RelativeLocation",
                          nullptr, nullptr, nullptr, rfi))
         return false;
+    const int32_t parentOff = Ubel::FindFieldOffset(Ubel::GetClass(root), "AttachParent");
+    if (parentOff >= 0 && ReadPtrAt(root, parentOff) != 0)
+        return Stark::IsGameThreadResponsive() && GetActorWorld(pawn, out);
     return ReadVec3Mem(root + static_cast<uintptr_t>(rfi.Offset), rfi.Size, out);
 }
 
@@ -978,6 +983,31 @@ void DiagVisibleActor(const Chain& c) {
              pawnLoc[0], pawnLoc[1], pawnLoc[2], meshOff >= 0 ? 1 : 0, cmcOff >= 0 ? 1 : 0);
 }
 
+// Which way the ACTOR is turned, in world space: the engine is asked for an attached one, whose
+// RelativeRotation is relative to its parent.
+bool ReadActorRotation(const Chain& c, double pyr[3]) {
+    if (c.attachParentOff >= 0 && ReadPtrAt(c.root, c.attachParentOff) != 0)
+        return InvokeRetVec(c.pawn, "K2_GetActorRotation", pyr);
+    FieldInfo fi{};
+    return Ubel::FindField(Ubel::GetClass(c.root), "RelativeRotation", nullptr, nullptr, nullptr, fi)
+        && ReadVec3Mem(c.root + static_cast<uintptr_t>(fi.Offset), fi.Size, pyr);
+}
+
+// K2_TeleportTo's DestRotation, which turns the actor itself. A ControlRotation is where the view looks: its pitch would
+// tip the body over, so of `destPyr` (a saved ControlRotation, null when none) and of the view only the yaw is taken.
+// [TELEPORT-ROT-TILTS-2026-12-30]
+void TeleportToRotation(const Chain& c, const double* destPyr, double pyr[3]) {
+    pyr[0] = pyr[1] = pyr[2] = 0;
+    double view[3] = {};
+    if (!ReadActorRotation(c, pyr)) {
+        pyr[0] = pyr[1] = pyr[2] = 0;
+        if (c.ctrlRotOff >= 0
+            && ReadVec3Mem(c.pc + static_cast<uintptr_t>(c.ctrlRotOff), c.ctrlRotSize, view))
+            pyr[1] = view[1];
+    }
+    if (destPyr) pyr[1] = destPyr[1];
+}
+
 // Move the pawn to xyz. Tier 1 = invoke (preferTeleportTo: K2_TeleportTo with
 // FindTeleportSpot adjust; else K2_SetActorLocation bSweep=false bTeleport=true
 // for an exact landing). Tier 2 = raw RelativeLocation write.
@@ -1009,14 +1039,8 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
         bool packed;
         if (isTeleportTo) {
             packed = WriteVecParam(buf, fi, "DestLocation", xyz);
-            double pyr[3] = {};
-            if (destPyr) {
-                std::memcpy(pyr, destPyr, sizeof(pyr));
-            } else if (c.ctrlRotOff >= 0) {
-                // keep current facing
-                ReadVec3Mem(c.pc + static_cast<uintptr_t>(c.ctrlRotOff),
-                            c.ctrlRotSize, pyr);
-            }
+            double pyr[3];
+            TeleportToRotation(c, destPyr, pyr);
             WriteVecParam(buf, fi, "DestRotation", pyr);
         } else {
             packed = WriteVecParam(buf, fi, "NewLocation", xyz);

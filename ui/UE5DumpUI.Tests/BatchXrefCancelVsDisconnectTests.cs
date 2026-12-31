@@ -69,11 +69,11 @@ public class BatchXrefCancelVsDisconnectTests
         }
     }
 
-    private static ScoredPropertyRow PropRow(string name) => new()
+    internal static ScoredPropertyRow PropRow(string name) => new()
     {
         Match = new PropertySearchMatch
         {
-            ClassName = "BP_Enemy_C", PropName = name, FieldAddr = "0xDEAD0000",
+            ClassName = "BP_Enemy_C", PropName = name, FieldAddr = name == "Mana" ? "0xDEAD0100" : "0xDEAD0000",
         },
         FinalScore = 10, Category = PropertyCategory.Stats,
         KeywordHits = 1, ClassBonus = 0, IsUnusualLocation = false,
@@ -137,7 +137,7 @@ public class BatchXrefCancelVsDisconnectTests
         }
     }
 
-    private static ScoredFunctionRow FuncRow(string name) => new()
+    internal static ScoredFunctionRow FuncRow(string name) => new()
     {
         Entry = new AllFunctionEntry
         {
@@ -338,6 +338,54 @@ public class BatchXrefCancelVsDisconnectTests
 
         Assert.Equal(1, dump.Calls);          // re-scanned, not skipped
         Assert.Equal("0", rows[0].XrefInfo);  // ...and the clean result replaced the marker
+    }
+
+    // [FIXED-ARRAY-REST-2026-12-23] The values of one array are rows of one property, and a sweep answers for it.
+    [Fact]
+    public async Task Batch_sweeps_a_property_once_for_all_its_rows()
+    {
+        ScoredPropertyRow Row(string name, string addr) => new()
+        {
+            Match = new PropertySearchMatch { ClassName = "Gun", PropName = name, FieldAddr = addr },
+            FinalScore = 10, Category = PropertyCategory.Stats, KeywordHits = 1, ClassBonus = 0, IsUnusualLocation = false,
+        };
+        var dump = new XrefDump();
+        var props = new List<ScoredPropertyRow> { Row("Ammo[0]", "0xA0"), Row("Speed", "0xB0"), Row("Ammo[1]", "0xA0") };
+        var vm = new InterestingPropertiesViewModel(dump, new NoopLog());
+        await vm.BatchFindFuncsCommand.ExecuteAsync(props);
+        Assert.Equal(2, dump.Calls);
+        Assert.All(props, r => Assert.Equal("0", r.XrefInfo));
+        Assert.Contains("0/2 referenced", vm.StatusText);
+
+        var found = props.Select(r => new PropertySearchMatch
+            { ClassName = "Gun", PropName = r.PropName, FieldAddr = r.Match.FieldAddr }).ToList();
+        found[2].XrefInfo = "2 · A, B";   // one row of Ammo already has the answer, which is the other's too
+        var search = new PropertySearchViewModel(dump, new NoopLog());
+        await search.BatchFindFuncsCommand.ExecuteAsync(found);
+        Assert.Equal(3, dump.Calls);
+        Assert.Equal(new[] { "2 · A, B", "0", "2 · A, B" }, found.Select(m => m.XrefInfo));
+        Assert.Contains("1 cached", search.StatusText);
+    }
+
+    // A row whose scan failed holds no answer: it is scanned again, and its property's other rows with it.
+    [Fact]
+    public async Task Batch_scans_a_failed_row_again()
+    {
+        var dump = new XrefDump();
+        var props = new List<ScoredPropertyRow> { PropRow("Ammo[0]"), PropRow("Ammo[1]") };
+        props[0].XrefInfo = "—";
+        await new InterestingPropertiesViewModel(dump, new NoopLog()).BatchFindFuncsCommand.ExecuteAsync(props);
+        Assert.Equal(1, dump.Calls);
+        Assert.All(props, r => Assert.Equal("0", r.XrefInfo));
+
+        var found = new List<PropertySearchMatch>
+        {
+            new() { ClassName = "Gun", PropName = "Ammo[0]", FieldAddr = "0xA0", XrefInfo = "—" },
+            new() { ClassName = "Gun", PropName = "Ammo[1]", FieldAddr = "0xA0" },
+        };
+        await new PropertySearchViewModel(dump, new NoopLog()).BatchFindFuncsCommand.ExecuteAsync(found);
+        Assert.Equal(2, dump.Calls);
+        Assert.All(found, m => Assert.Equal("0", m.XrefInfo));
     }
 
     /// <summary>Negative control: a COMPLETE cell is still cached, so the change above
@@ -590,6 +638,21 @@ public class BatchXrefCancelVsDisconnectTests
         await vm.BatchFindFuncsCommand.ExecuteAsync(rows);
 
         AssertCappedCell(rows[0].XrefInfo, vm.StatusText);
+    }
+
+    // The question before a long batch counts the classes it will scan, and a failed one is scanned again. With no window
+    // to ask in, the answer is no, so nothing may be scanned.
+    [Theory]
+    [InlineData("—")]
+    [InlineData("0 ⚠ partial")]
+    public async Task InstanceFinder_batch_asks_first_when_many_classes_are_scanned_again(string cell)
+    {
+        var rows = Enumerable.Range(0, Constants.XrefBatchWarnThreshold + 1).Select(i => new InstanceResult
+        { Address = "0x1000", Name = "E", ClassName = $"C{i}", ClassAddress = $"0xC{i}", XrefInfo = cell }).ToList();
+
+        await new InstanceFinderViewModel(new CappedDump(), new NoopLog(), new NoopPlatform()).BatchFindFuncsCommand.ExecuteAsync(rows);
+
+        Assert.All(rows, r => Assert.Equal(cell, r.XrefInfo));
     }
 
     [Fact]

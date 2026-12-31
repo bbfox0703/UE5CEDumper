@@ -86,6 +86,7 @@ public static class GroupMatch
     //
     // [W2-GROUPMATCH-ENUM] EnumProperty is a 1-byte UNSIGNED leaf, exactly as the live matcher sees
     // it: Radar maps EnumProperty -> UInt8 and admits it under kNumericAll but NOT kNumericNoByte.
+    // A wider enum is captured under the integer property it is stored as ([WIDE-ENUM-LOW-BYTE]).
     // So it joins ALL THREE predicates below together. ⛔ Adding it to WidthBytes alone is harmful:
     // IsOneByte keys on the same set, and NumericNoByte would then admit enums the live scan
     // excludes.

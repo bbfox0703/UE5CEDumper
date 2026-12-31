@@ -41,7 +41,8 @@ struct DilState {
     bool      active        = false; // override engaged (worker holding it)
     double    value         = 1.0;   // desired ABSOLUTE dilation (1.0 = normal)
     double    base          = 1.0;   // captured natural value (restored on reset)
-    uintptr_t capturedOwner = 0;     // owner the base was captured from (re-capture on change)
+    Routine::OwnerId capturedOwner;  // owner the base was captured from (re-capture on change)
+    Routine::OwnerBases<double> bases;   // every owner this hold has written [HOLD-RETURNING-PAWN-2026-12-30]
 };
 DilState s_dils[DIL_COUNT];
 
@@ -234,6 +235,20 @@ bool AnyActiveLocked() {
     return false;
 }
 
+// Is the field at `value`, as near as a float keeps it?
+bool AtDilation(double live, double value) {
+    return std::fabs(live - value) <= (std::max)(1e-4, std::fabs(value) * 1e-5);
+}
+
+bool UsableDilBase(double v) { return v > 0.0 && std::isfinite(v); }
+
+// The base of an owner this hold wrote before and that still holds the write; null when the live value is the game's
+// own. A value no base can be taken from does not outweigh the one already known.
+const double* KnownDilBase(const DilState& d, uintptr_t owner, double live) {
+    const auto* met = d.bases.Find(owner);
+    return met && (AtDilation(live, met->held) || !UsableDilBase(live)) ? &met->base : nullptr;
+}
+
 // Apply one target's desired ABSOLUTE value to its live owner (caller holds
 // s_mutex). Write-on-drift: only writes when the live value differs from the
 // held value. Re-captures the restore base on owner change (level/respawn).
@@ -245,18 +260,21 @@ void ApplyDilLocked(int32_t target, bool* drifted) {
     double current = 0;
     if (!ReadFloatAt(f.addr, f.size, current)) return;
     // Re-capture the natural base when the owner changes (a new WorldSettings on
-    // level load, or a respawned pawn): that owner's value is untouched by us.
+    // level load, or a respawned pawn): a value we did not write is the game's own, and one the
+    // player came back to may still hold our write, so its base is the one known from before.
     // Unlike Laufen the base is not a multiplicand here — it is what Reset RESTORES,
     // so capturing 0 means Reset leaves the game permanently frozen. Fall back to the
     // engine default rather than store a value we know is unusable.
-    if (f.owner != d.capturedOwner) {
-        d.base = (current > 0.0 && std::isfinite(current)) ? current : 1.0;
-        d.capturedOwner = f.owner;
+    if (!Routine::IsOwner(d.capturedOwner, f.owner)) {
+        if (const double* known = KnownDilBase(d, f.owner, current)) d.base = *known;
+        else d.base = UsableDilBase(current) ? current : 1.0;
+        d.capturedOwner = Routine::IdentifyOwner(f.owner);
     }
-    double eps = (std::max)(1e-4, std::fabs(d.value) * 1e-5);
-    if (std::fabs(current - d.value) > eps) {
-        if (WriteFloatAt(f.addr, f.size, d.value) && drifted) *drifted = true;
+    if (!AtDilation(current, d.value)) {
+        if (!WriteFloatAt(f.addr, f.size, d.value)) return;
+        if (drifted) *drifted = true;
     }
+    d.bases.Remember(f.owner, d.base, d.value);
 }
 
 // Ends one lever's hold, whether or not it could be put back; `restore` false writes nothing (caller holds s_mutex).
@@ -268,17 +286,20 @@ void ReleaseDilLocked(int32_t target, bool restore) {
         // Best-effort restore. A failed write still ends the hold, and the reset still answers TR_OK: TR_ERR_WRITE
         // (-10) means "the override is held" to every caller, and after a reset it is not. The reply's dilation
         // object shows the live value; the log says the restore did not land.
-        // The base belongs to the owner it was read from. An owner the worker has not met yet (a level load or a
-        // respawn inside one tick) was never written, so it already holds the game's own value; the old owner
-        // is not written either, since it may already be freed. [HEMMUNG-VALUE-FIELD-OWNERGAP]
+        // The base belongs to the owner it was read from. An owner this hold has not written (a level load or a
+        // respawn inside one tick), or one the game wrote since, already holds the game's own value; an owner left
+        // behind is not written either, since it may already be freed. [HEMMUNG-VALUE-FIELD-OWNERGAP]
         if (ResolveDilField(target, f) == TR_OK) {
-            if (f.owner != d.capturedOwner)
+            double live = 0;
+            const double* met = Routine::IsOwner(d.capturedOwner, f.owner) ? &d.base
+                              : ReadFloatAt(f.addr, f.size, live) ? KnownDilBase(d, f.owner, live) : nullptr;
+            if (!met)
                 LOG_INFO("Time: reset target %d -- the owner changed before the worker reached it; the new one "
-                         "was never written, so nothing is restored", target);
-            else if (!WriteFloatAt(f.addr, f.size, d.base))
+                         "does not hold our value, so nothing is restored", target);
+            else if (!WriteFloatAt(f.addr, f.size, *met))
                 LOG_WARN("Time: reset target %d -- the restore write of %.3f FAILED at 0x%llX; the dilation may "
                          "still be the held value, and nothing re-asserts it now",
-                         target, d.base, (unsigned long long)f.addr);
+                         target, *met, (unsigned long long)f.addr);
         }
     }
     d = DilState{};
@@ -405,11 +426,13 @@ int32_t SetDilation(int32_t target, double value) {
         // Capture the untouched natural base only when (re)activating or the owner
         // changed — NOT when merely changing the value on the same active owner, or
         // we would fold our own write into the restore base.
-        if (!d.active || f.owner != d.capturedOwner) {
+        if (!d.active || !Routine::IsOwner(d.capturedOwner, f.owner)) {
             // See the worker's note: base is the RESTORE value, so 0 / NaN would make
             // Reset freeze the game forever. 1.0 is the engine default for both
             // AWorldSettings::TimeDilation and AActor::CustomTimeDilation.
-            if (current > 0.0 && std::isfinite(current)) {
+            if (const double* known = d.active ? KnownDilBase(d, f.owner, current) : nullptr) {
+                d.base = *known;
+            } else if (UsableDilBase(current)) {
                 d.base = current;
             } else {
                 LOG_WARN("Time: target %d ('%s') reads %.4f — not a usable base; "
@@ -417,12 +440,12 @@ int32_t SetDilation(int32_t target, double value) {
                          target, f.name.c_str(), current);
                 d.base = 1.0;
             }
-            d.capturedOwner = f.owner;
+            d.capturedOwner = Routine::IdentifyOwner(f.owner);
         }
         d.value = value;
         d.active = true;
-        if (!WriteFloatAt(f.addr, f.size, value))
-            rc = TR_ERR_WRITE;   // leave active; the worker will retry next tick
+        if (WriteFloatAt(f.addr, f.size, value)) d.bases.Remember(f.owner, d.base, value);
+        else rc = TR_ERR_WRITE;   // leave active; the worker will retry next tick
         LOG_INFO("Time: target %d ('%s') base=%.4f -> hold %.4f (rc=%d)",
                  target, f.name.c_str(), d.base, value, rc);
     }

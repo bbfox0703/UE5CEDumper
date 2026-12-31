@@ -217,4 +217,15 @@ public class SelfTestAdviceTests
         }
         return null;
     }
+
+    /// <summary>The test calls ProcessEvent itself, past the game-thread hook: whatever it answers, the hook was not
+    /// asked.</summary>
+    [Fact]
+    public void TheHintDoesNotClaimToTestTheHook()
+    {
+        var axaml = FindRepoFile(Path.Combine("ui", "UE5DumpUI", "Resources", "Strings", "en.axaml"));
+        var hint = File.ReadLines(axaml!).Single(l => l.Contains("\"str.System.SelfTest.Hint\"", StringComparison.Ordinal));
+        Assert.DoesNotContain("confirms the ProcessEvent hook", hint, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("does not test the game-thread hook", hint);
+    }
 }

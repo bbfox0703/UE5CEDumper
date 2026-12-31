@@ -18,8 +18,8 @@ namespace UE5DumpUI.Services;
 ///
 /// Reconnect policy: if EITHER lane drops unexpectedly, BOTH are torn down so a
 /// reconnect re-establishes both together, and the app only ever sees one
-/// connection state. (The DLL's per-command cancel does not depend on it: it clears
-/// once no connection that raised it is registered.)
+/// connection state. (The DLL's cancel does not depend on it: a lane that drops cancels
+/// only the command it was serving.)
 /// </summary>
 public sealed class LaneRoutingPipeClient : IPipeClient
 {
@@ -95,10 +95,7 @@ public sealed class LaneRoutingPipeClient : IPipeClient
     }
 
     private void RaiseStalledIfChanged(bool stalled)
-    {
-        if (_stalled.Observe(stalled) is bool level)
-            GameThreadStalledChanged?.Invoke(level);
-    }
+        => _stalled.Observe(stalled, level => GameThreadStalledChanged?.Invoke(level));
 
     public bool IsConnected => _interactive.IsConnected && _bulk.IsConnected;
     public event Action<bool>? ConnectionStateChanged;
@@ -112,10 +109,10 @@ public sealed class LaneRoutingPipeClient : IPipeClient
         // never run half-connected. Both dial the one game's own name
         // [PIPE-PER-PROCESS-2026-11-06]: with a shared name the two lanes could
         // land in different games.
-        // Reset the combined stall level so the first observation after a
-        // (re)connect always raises, even if the game was already paused before
-        // this connection.
-        _stalled.Reset();
+        // Forget the combined stall level, so that a game already paused before this
+        // connection raises on its first observation -- and say so: already connected
+        // (Inject on the game that is open), no disconnect has withdrawn it.
+        RaiseStalledIfChanged(false);
         try
         {
             await _interactive.ConnectAsync(pipeName, ct).ConfigureAwait(false);
@@ -130,13 +127,17 @@ public sealed class LaneRoutingPipeClient : IPipeClient
         RaiseCombined();
     }
 
-    public async Task DisconnectAsync()
+    public Task DisconnectAsync() => TearDownAsync(lost: false);
+
+    /// <param name="lost">One lane dropped by itself: what still waits on the other ends as a lost connection too, so a
+    /// game exit does not read as the user's own cancel.</param>
+    private async Task TearDownAsync(bool lost)
     {
         _tearingDown = true;
         try
         {
-            await _interactive.DisconnectAsync().ConfigureAwait(false);
-            await _bulk.DisconnectAsync().ConfigureAwait(false);
+            await (lost ? _interactive.DisconnectLostAsync() : _interactive.DisconnectAsync()).ConfigureAwait(false);
+            await (lost ? _bulk.DisconnectLostAsync() : _bulk.DisconnectAsync()).ConfigureAwait(false);
         }
         finally
         {
@@ -153,14 +154,14 @@ public sealed class LaneRoutingPipeClient : IPipeClient
     }
 
     // A child connection changed state. If one lane dropped unexpectedly (not
-    // during our own DisconnectAsync), tear BOTH down so the next connect is a
+    // during our own teardown), tear BOTH down so the next connect is a
     // clean both-lane reconnect (see class remarks). Always re-raise combined.
     private void OnChildStateChanged()
     {
         if (!_tearingDown && _lastReported && !IsConnected)
         {
             _log.Warn(Constants.LogCatPipe, "Pipe lane dropped — tearing down both lanes for a clean reconnect");
-            _ = DisconnectAsync();   // fire-and-forget; RaiseCombined runs inside
+            _ = TearDownAsync(lost: true);   // fire-and-forget; RaiseCombined runs inside
             return;
         }
         RaiseCombined();

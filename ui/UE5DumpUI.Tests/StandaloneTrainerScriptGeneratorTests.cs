@@ -160,7 +160,7 @@ public class StandaloneTrainerScriptGeneratorTests
         string config = setup[setup.IndexOf("UE5T = {", System.StringComparison.Ordinal)..];
         config = config[..(config.IndexOf("\n}\n", System.StringComparison.Ordinal) + 3)];
         string globals = setup[setup.IndexOf("function UE5T_pawn()", System.StringComparison.Ordinal)..];
-        globals = globals[..globals.IndexOf("UE5T_ready = true", System.StringComparison.Ordinal)];
+        globals = globals[..globals.IndexOf("-- End what an earlier Setup", System.StringComparison.Ordinal)];
 
         string lua = $$"""
             local M = { ue5t_gworld = 0x10000, [0x10000 + 0x1B8] = 0x20000, [0x20000 + 0x38] = 0x30000, [0x30000] = 0x40000,
@@ -177,6 +177,7 @@ public class StandaloneTrainerScriptGeneratorTests
             function isKeyPressed(k) return k == 0x5A end          -- Z, up
             function getForegroundProcess() return 1 end
             function getOpenedProcessID() return 1 end
+            function getAddressList() return { getMemoryRecordByID = function() return nil end } end
             function synchronize(f) f() end
             function unregisterSymbol(s) M[s] = nil end
             function getLuaEngine() return { Close = function() end } end
@@ -283,6 +284,179 @@ public class StandaloneTrainerScriptGeneratorTests
             Assert.Contains("RAW memory write", e.Script);
             Assert.Contains("WEAKER than the in-app Teleport", e.Script);
         }
+    }
+
+    /// <summary>One Cheat Engine session running the emitted records: <c>rec(i)</c> is a new row of entry i,
+    /// <c>tick</c>/<c>untick</c> are the user's clicks, <c>timers()</c> lets every live timer fire once, and
+    /// <c>restart()</c> is a new game process, on which CE unticks every row without running its script.</summary>
+    private static string RunSession(string scenario)
+    {
+        var src = new System.Text.StringBuilder($"local SRC, DESC = {{}}, '{StandaloneTrainerScriptGenerator.SetupDescription}'\n");
+        foreach (var e in StandaloneTrainerScriptGenerator.Generate(Usable()))
+        {
+            string Block(string head) => System.Text.RegularExpressions.Regex.Match(e.Script,
+                head + @"\]\n\{\$lua\}\n(.*?)\n\{\$asm\}", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value
+                .Replace("ue5_scan_module(mod, UE5T.aob)", "'500000'");
+            src.Append("SRC['").Append(e.Description).Append("'] = { on = [==[").Append(Block(@"\[ENABLE"))
+               .Append("]==], off = [==[").Append(Block(@"\[DISABLE")).Append("]==] }\n");
+        }
+        var (exit, output) = CeLua53Host.Run(src + """
+            local PID, Q, FL, BY, SYM, TIMERS, ROWS, NEXT = 100, {}, {}, {}, {}, {}, {}, 0
+            local SLOT, C, P = 0x500000 + 0x100 + 7, 0x7000, 0x6000
+            local function world()
+              Q = { [SLOT] = 0x1000, [0x11B8] = 0x2000, [0x2038] = 0x3000, [0x3000] = 0x4000, [0x4030] = 0x5000,
+                    [0x52A8] = P, [P + 0x520] = C }
+              FL, BY = { [C + 0x1B0] = 600.0 }, { [P + 0x9C] = 1 }
+            end
+            world()
+            function getOpenedProcessID() return PID end
+            function synchronize(f) f() end
+            function enumModules() return { { Name = 'Game.exe', Address = 0x400000, Size = 0x1000 } } end
+            function ansiToUTF8(s) return s end
+            function readInteger() return 0x100 end
+            function readQword(a) return Q[SYM[a] or a] end
+            function readFloat(a) return FL[a] end
+            function writeFloat(a, v) FL[a] = v end
+            readDouble, writeDouble = readFloat, writeFloat
+            function readByte(a) return BY[a] end
+            function writeByte(a, v) BY[a] = v end
+            function registerSymbol(n, a) SYM[n] = a end
+            function unregisterSymbol(n) SYM[n] = nil end
+            function getLuaEngine() return { Close = function() end } end
+            function showMessage(m) print('dialog: ' .. m) end
+            function createTimer() local t = {} t.destroy = function() TIMERS[t] = nil end TIMERS[t] = true return t end
+            local function run(src, mr) assert(load('local syntaxcheck,memrec=...\n' .. src))(false, mr) end
+            local function rec(name)
+              NEXT = NEXT + 1
+              local on, id = false, NEXT
+              local mr = setmetatable({}, {
+                __index = function(_, k)
+                  if k == 'ID' then return id elseif k == 'Active' then return on elseif k == 'Script' then return 'UE5T' end
+                  if k == 'disableWithoutExecute' then return function() on = false end end
+                end,
+                __newindex = function(self, k, v)
+                  if k ~= 'Active' or v == on then return end
+                  if v then run(SRC[name].on, self) on = true else on = false run(SRC[name].off, self) end
+                end })
+              ROWS[id] = mr
+              return mr
+            end
+            function getAddressList() return { getMemoryRecordByID = function(id) return ROWS[id] end } end
+            local function tick(mr) mr.Active = true end
+            local function untick(mr) mr.Active = false end
+            local function timers() local l = {} for t in pairs(TIMERS) do l[#l + 1] = t end for _, t in ipairs(l) do t.OnTimer(t) end end
+            local function restart() PID = PID + 1 world() for _, mr in pairs(ROWS) do mr.disableWithoutExecute() end end
+            local function open() ROWS = {} end   -- File > Open: the rows go, no [DISABLE] runs
+            local function fire()   -- the timers that are no cheat's: a refused row's own untick
+              local held, due = {}, {}
+              for _, v in pairs(UE5T or {}) do held[v] = true end
+              for t in pairs(TIMERS) do if not held[t] then due[#due + 1] = t end end
+              for _, t in ipairs(due) do t.OnTimer(t) end
+            end
+            local function speed() timers() return math.floor(FL[C + 0x1B0] + 0.5) end
+            local SETUP, SPEED, GOD = DESC, 'UE5 Trainer: Move Speed x3', 'UE5 Trainer: God Mode'
+
+            """ + scenario);
+        Assert.True(exit == 0, output);
+        return output.Replace("\r\n", "\n");
+    }
+
+    // [TRAINER-SETUP-AGAIN-2026-12-29] The trainer's state and timers are CE's, not the table's: they outlive the game's
+    // process and a File > Open, and Setup starts anew.
+    [Theory]
+    [InlineData("restart()")]
+    [InlineData("open() setup, fast = rec(SETUP), rec(SPEED)")]
+    public void Ticking_Setup_again_ends_what_the_last_one_started(string between)
+    {
+        var o = RunSession($$"""
+            local setup, fast = rec(SETUP), rec(SPEED)
+            tick(setup) tick(fast)
+            print('ticked ' .. speed())
+            {{between}}
+            tick(setup)
+            print('setup again ' .. speed())
+            tick(fast)
+            print('ticked again ' .. speed())
+            untick(fast)
+            print('unticked ' .. speed())
+            """);
+        Assert.Equal("ticked 1800\nsetup again 600\nticked again 1800\nunticked 600\n", o);
+    }
+
+    // [TRAINER-SETUP-UNTICK-2026-12-29] Unticking Setup turns every cheat off, so no row may go on saying it is on.
+    [Fact]
+    public void Unticking_Setup_unticks_the_rows_it_turned_off()
+    {
+        var o = RunSession("""
+            local setup, fast, god = rec(SETUP), rec(SPEED), rec(GOD)
+            tick(setup) tick(fast) tick(god)
+            print(speed(), BY[P + 0x9C])
+            untick(setup)
+            print(speed(), BY[P + 0x9C], fast.Active, god.Active)
+            tick(setup) tick(fast)
+            print(speed(), BY[P + 0x9C], fast.Active, god.Active)
+            """);
+        Assert.Equal("1800\t0\n600\t1\tfalse\tfalse\n1800\t1\ttrue\tfalse\n", o);
+    }
+
+    // Setup starts anew, so a row of the last one is off, and says so: pushed twice, or ticked before Setup after a restart.
+    [Fact]
+    public void Ticking_Setup_again_unticks_the_rows_of_the_last_one()
+    {
+        var o = RunSession("""
+            local setup, fast = rec(SETUP), rec(SPEED)
+            tick(setup) tick(fast)
+            local setup2 = rec(SETUP)
+            tick(setup2)
+            print(speed(), setup.Active, fast.Active, setup2.Active)
+            restart()
+            tick(fast)
+            fire()
+            print(speed(), fast.Active)
+            tick(setup2) tick(fast)
+            print(speed(), fast.Active)
+            """);
+        Assert.Equal("600\tfalse\tfalse\ttrue\ndialog: [UE5 Trainer] Enable Setup first.\n600\tfalse\n1800\ttrue\n", o);
+    }
+
+    // The table before may be one of an older version of this tool: its UE5T has no rows and no pid, and that version had no
+    // restore functions. What its God Mode and Fly hold is put back all the same.
+    [Fact]
+    public void Setup_takes_over_from_a_trainer_of_an_older_version()
+    {
+        var o = RunSession("""
+            local stopped = 0
+            local setup, fast = rec(SETUP), rec(SPEED)
+            tick(setup)
+            UE5T_restoreGod, UE5T_restoreFly, UE5T.pid, UE5T.rows = nil, nil, nil, nil
+            local mode = C + UE5T.moveModeOff
+            BY[mode], BY[P + 0x9C] = 5, 0
+            UE5T.fly_pawn, UE5T.fly_baseMode, UE5T.fly_preset = P, 1, 1
+            UE5T.god_timer = { destroy = function() stopped = stopped + 1 end }
+            UE5T.fly_timer = { destroy = function() stopped = stopped + 1 end }
+            setup.disableWithoutExecute()
+            tick(fast) fire()
+            print(fast.Active, next(TIMERS) == nil)
+            tick(setup) tick(fast)
+            print(speed(), stopped, setup.Active, fast.Active, BY[mode], BY[P + 0x9C])
+            """);
+        Assert.Equal("dialog: [UE5 Trainer] Enable Setup first.\nfalse\ttrue\n1800\t2\ttrue\ttrue\t1\t1\n", o);
+    }
+
+    // CE gives a new record the ID after the highest, so a deleted row's ID comes back on one that is not ours.
+    [Fact]
+    public void Unticking_Setup_leaves_a_record_that_took_a_rows_ID()
+    {
+        var o = RunSession("""
+            local setup, fast, god = rec(SETUP), rec(SPEED), rec(GOD)
+            tick(setup) tick(fast) untick(fast) tick(god)
+            local mine = { ID = 2, Active = true, Script = 'UE5T', disableWithoutExecute = function() print('unticked') end }
+            local other = { ID = 3, Active = true, Script = 'my own script', disableWithoutExecute = function() print('unticked') end }
+            ROWS[2], ROWS[3] = mine, other
+            untick(setup)
+            print(setup.Active)
+            """);
+        Assert.Equal("false\n", o);
     }
 
     [Fact]

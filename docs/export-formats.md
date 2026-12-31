@@ -312,8 +312,8 @@ TArray header, only the char width differs):
 | UE Property | Child Vartype | Note |
 |-------------|---------------|------|
 | `StrProperty` (FString, wchar_t*) | `Unicode String` | wide / UTF-16 |
-| `Utf8StrProperty` (FUtf8String, UTF-8) | `String` | CE Structure Dissect has only `String` / `Unicode String` (no CodePage option), so UTF-8 multibyte cannot be decoded here — a CSX format limitation. Use CE XML (CodePage=1) for correct UTF-8 display. |
-| `AnsiStrProperty` (FAnsiString, ANSI) | `String` | 1-byte ANSI |
+| `Utf8StrProperty` (FUtf8String, UTF-8) | `String` | CE shows a `String`'s bytes as UTF-8, so multibyte text is right |
+| `AnsiStrProperty` (FAnsiString, ANSI) | `String` | 1-byte ANSI. Structure Dissect has no CodePage option, so non-ASCII characters are taken for UTF-8; CE XML (CodePage=1) shows them |
 
 ### Format Version: Pre-CE-7.7 vs CE-7.7+ (bit-field bools)
 
@@ -419,6 +419,17 @@ still gets its padding.
 `/d1reportSingleClassLayout`): a non-empty base **never** has its trailing padding reused —
 that is the Itanium rule, and the same translation units compiled for Linux do show reuse — so
 EBO is the only shape that intrudes on a derived member's offset.*
+
+### A Blueprint class with an unaligned end is packed `[SDK-BP-UNALIGNED-TAIL-2026-12-30]`
+
+The measurement above is about native classes, which a compiler laid out. The engine lays a Blueprint class out itself:
+its `PropertiesSize` is where the last variable ends (0x291, say), and a child's first variable follows at once. A compiler
+rounds such a base up to 0x298 and pushes the child's variable off its offset. So a non-native type whose size is not a
+multiple of its members' alignment is written inside `#pragma pack(push, 1)` / `#pragma pack(pop)`; every gap is already a
+padding member, so no other offset moves. `tools/verify/compile_sdk_header.py` holds the shape to `static_assert`s.
+
+Each byte of `: 1` flags is closed with an unnamed filler `[SDK-FLAG-BYTES-RUN-TOGETHER-2026-12-30]`, or the flags of a byte
+that follows at once would start in its unused top bits.
 
 ### Member names are made valid C++ `[SDK-MEMBER-NAMES]`
 
@@ -542,8 +553,8 @@ layout those parsers need to read a game's assets, saves and network traffic.
 | NameProperty | 4 Bytes | | | FName index |
 | EnumProperty | Byte / 2 / 4 / 8 Bytes | | | width = property byte size; + DropDownList |
 | StrProperty | String | | | Unicode=1, CodePage=0, Offsets=[0]; read-only DropDownList unless Options ▸ Editable string records |
-| Utf8StrProperty | String | | | Unicode=0, **CodePage=1**, Offsets=[0] (UE5.5+ FUtf8String); read-only DropDownList unless Options ▸ Editable string records |
-| AnsiStrProperty | String | | | Unicode=0, CodePage=0, Offsets=[0] (UE5.5+ FAnsiString); read-only DropDownList unless Options ▸ Editable string records |
+| Utf8StrProperty | String | | | Unicode=0, CodePage=0, Offsets=[0] (UE5.5+ FUtf8String; CE's own text is UTF-8, so nothing is converted); read-only DropDownList unless Options ▸ Editable string records |
+| AnsiStrProperty | String | | | Unicode=0, **CodePage=1**, Offsets=[0] (UE5.5+ FAnsiString; CE converts from this PC's code page); read-only DropDownList unless Options ▸ Editable string records |
 | ObjectProperty | 8 Bytes | | ✓ | Pointer |
 | ClassProperty | 8 Bytes | | ✓ | Pointer |
 | WeakObjectProperty | 8 Bytes | | ✓ | |
@@ -555,7 +566,8 @@ layout those parsers need to read a game's assets, saves and network traffic.
 
 | UE Property | Vartype | Bytesize | DisplayMethod |
 |-------------|---------|----------|---------------|
-| IntProperty | 4 Bytes | 4 | unsigned integer |
+| Int8 / Int16 / Int / Int64Property | Byte / 2 / 4 / 8 Bytes | 1 / 2 / 4 / 8 | signed integer |
+| UInt16 / UInt32 / UInt64Property | 2 / 4 / 8 Bytes | 2 / 4 / 8 | unsigned integer |
 | FloatProperty | Float | 4 | unsigned integer |
 | DoubleProperty | Double | 8 | unsigned integer |
 | ByteProperty | Byte | 1 | unsigned integer |
@@ -590,7 +602,7 @@ layout those parsers need to read a game's assets, saves and network traffic.
 | ArrayProperty | `TArray<{InnerType}>` |
 | MapProperty | `TMap<{KeyType}, {ValueType}>` |
 | SetProperty | `TSet<{ElemType}>` |
-| EnumProperty | `{EnumName}` or `uint8_t` |
+| EnumProperty (also inside a container) | `{EnumName}`, or an unsigned integer of its size |
 
 ---
 

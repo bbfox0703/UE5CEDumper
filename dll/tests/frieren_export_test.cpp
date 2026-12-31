@@ -206,7 +206,7 @@ namespace Flamme { void FxMethod(const char*, const char* method) { Call("hint c
 // ── the fakes: Stark ────────────────────────────────────────────────────────────────────────────────────────────
 
 static std::atomic<bool> g_hookActive{false};
-static bool g_installOk = true, g_hasOriginal = false;
+static bool g_installOk = true, g_hasOriginal = false, g_refusalStands = false;
 static uintptr_t g_hookedAt = 0;
 static std::atomic<uint64_t> g_fires{0};
 static uint64_t g_owner = 0;
@@ -223,6 +223,7 @@ bool InstallHook(uintptr_t at) {
     g_hookActive = true;
     return true;
 }
+bool RefusalStands(uintptr_t) { return g_refusalStands; }
 void RemoveHook() { Call("remove hook"); g_hookActive = false; }
 void Shutdown() { Call("stark shutdown"); g_hookActive = false; }
 bool IsHookActive() { return g_hookActive; }
@@ -257,6 +258,7 @@ int32_t EnqueueInvoke(uintptr_t i, uintptr_t f, uintptr_t p, size_t n, bool drop
 // ── the fakes: the pipe server, the mailbox and the later copy ──────────────────────────────────────────────────
 
 static bool g_serverStarts = true, g_stopLeavesStraggler = false;
+static std::function<void()> g_onServerStop;   // what a connection does while the server stops
 bool Fern::Start() {
     Call("server start");
     if (!g_serverStarts) return false;
@@ -266,6 +268,7 @@ bool Fern::Start() {
 }
 void Fern::Stop(bool) {
     Call("server stop");
+    if (g_onServerStop) g_onServerStop();
     m_running = false;
     m_conns.clear();
     if (g_stopLeavesStraggler) m_conns.push_back(std::make_shared<Connection>());
@@ -620,7 +623,7 @@ static void FreshPe() {
     s_hookAttempts = 0; s_lastHookAttemptMs = 0; s_lastInstallFailed = false;
     s_peDetectAttempts = 0; s_lastPeDetectMs = 0; s_peValidationFailures = 0; s_peOffsetDistrusted = false;
     s_reportedHookState = -1; s_unsafeCallsSinceDown = 0;
-    g_hookActive = false; g_installOk = true; g_hasOriginal = false; g_hookedAt = 0;
+    g_hookActive = false; g_installOk = true; g_hasOriginal = false; g_refusalStands = false; g_hookedAt = 0;
     g_owner = 0; g_ifFree = false;
     g_enqueued.clear();
     g_onEnqueue = nullptr;
@@ -964,6 +967,38 @@ int main() {
         g_candidates = { unnamed.Addr() };
         check("DECOY.05 none qualifies: the decoy stays, and reads none", UE5_Init() && g_cachedGObjects == decoy.Addr()
               && UE5_GetObjectCount() == 0 && std::string(g_cachedGObjectsMethod) == "aob");
+        // [DECOY-WITH-A-COUNT-2026-12-30] A structure with a count of its own, and nothing in it that is an object.
+        ArrayFx counted;
+        counted.Fill(std::vector<uintptr_t>(200, Blob()), 0, false);
+        FreshSession(); findsAll();
+        g_found.GObjects = counted.Addr();
+        g_static = real.Addr();
+        const bool tookOver = UE5_Init();
+        check("DECOY.07 a decoy that has a count is replaced by the static array", tookOver && g_cachedGObjects == real.Addr()
+              && std::string(g_cachedGObjectsMethod) == "static_struct_recovery" && UE5_GetObjectByIndex(14) == hero && !Aura::PoolInFlux(),
+              std::string(g_cachedGObjectsMethod) + " " + num(UE5_GetObjectCount()) + " " + Aura::GetItemDetect());
+        FreshSession(); findsAll();
+        g_found.GObjects = counted.Addr();
+        g_candidates = { small.Addr(), real.Addr() };
+        const bool tookOverHeap = UE5_Init();
+        check("DECOY.08 ...and by the heap's", tookOverHeap && g_cachedGObjects == real.Addr()
+              && std::string(g_cachedGObjectsMethod) == "data_scan_recovery", std::string(g_cachedGObjectsMethod));
+        FreshSession(); findsAll();
+        g_found.GObjects = counted.Addr();
+        const bool stayed = UE5_Init();
+        check("DECOY.09 with nothing to take its place it stays, count and all", stayed && g_cachedGObjects == counted.Addr()
+              && UE5_GetObjectCount() == 200 && std::string(g_cachedGObjectsMethod) == "aob", num(UE5_GetObjectCount()));
+        // Objects whose names do not read are objects: the names are what is wrong, and another array would not help.
+        ArrayFx mute;
+        const uintptr_t nobody = Obj(cActor, "None");
+        Put32(nobody, Grimoire::OFF_UOBJECT_NAME, 0);
+        mute.Fill(std::vector<uintptr_t>(200, nobody), 0, false);
+        FreshSession(); findsAll();
+        g_found.GObjects = mute.Addr();
+        g_static = real.Addr();
+        const bool readMute = UE5_Init();
+        check("DECOY.10 an array of objects with no readable name is not a decoy", readMute && g_cachedGObjects == mute.Addr()
+              && std::string(g_cachedGObjectsMethod) == "aob", std::string(g_cachedGObjectsMethod) + " " + Aura::GetItemDetect());
     }
 
     {   blk("GWORLD - a slot that holds no World is recovered, and its pattern's data go with it");
@@ -1067,11 +1102,11 @@ int main() {
         FreshSession(); findsAll();
         int during = -1;
         g_onScan = [&] { during = state(); };
-        Tot::RequestShutdown(); Tot::RequestPerCommand();   // left by the last stop and the last client
+        Tot::RequestShutdown();   // left by the last stop
         check("START.01 the caller gets its answer at once", UE5_AutoStart());
         check("START.02 READY once the pipe is up", waitFor([&] { return state() == Mimic::INIT_READY; }, 5000)
               && s_pipeServer.IsRunning() && during == Mimic::INIT_RUNNING, num(state()));
-        check("START.03 the flags of the last stop are down before the scan", !Tot::ShutdownRequested() && !Tot::Requested());
+        check("START.03 the flag of the last stop is down before the scan", !Tot::ShutdownRequested() && !Tot::Requested());
         check("START.04 the poller, the scan, the earlier copies, the pipe", Joined().find("poller start | scan | ") == 0
               && Joined().find("retire earlier copies | server start") != std::string::npos, Joined());
         Forget();
@@ -1088,6 +1123,16 @@ int main() {
         UE5_Shutdown();
         g_throwIn = "";
         check("STOP.03 one hold that throws does not keep the others", Called("fly ends") == 1 && Called("server stop") == 1, Joined());
+        // [SHUTDOWN-HOOK-REARM] A background client's camera is released as its connection goes: an invoke, which hooks.
+        Forget();
+        g_onServerStop = [] { std::ignore = Stark::InstallHook(0x7700); };
+        UE5_Shutdown();
+        g_onServerStop = nullptr;
+        check("STOP.05 a release that hooked again leaves no hook behind", Called("install 7700") == 1 && !g_hookActive, Joined());
+        s_hookAttempts = 5;
+        s_lastHookAttemptMs = GetTickCount64();
+        UE5_Shutdown();
+        check("STOP.06 the next start tries the hook at once, with every attempt", s_hookAttempts == 0 && s_lastHookAttemptMs == 0);
     }
 
     {   blk("CUTSTART - a start that did not finish");
@@ -1359,6 +1404,22 @@ int main() {
         g_fires = 12;
         check("HOOK.06 fired within the window: validated, and the game thread's share passed on",
               waitFor([] { return Called("game thread 12/0") == 1 && Logged("validation OK") == 1; }, 4000), Joined());
+        // Code the pre-flight refused is the same code at the next look: asking again answers the same, and says it again.
+        FreshPe();
+        RunPeDetection(true);
+        g_installOk = false; g_refusalStands = true;
+        TryInstallGameThreadHook();
+        const int first = s_hookAttempts;
+        for (int i = 0; i < 20; ++i) { s_lastHookAttemptMs = 0; TryInstallGameThreadHook(); }
+        check("HOOK.08 ⭐ refused by the pre-flight: not tried again by itself, and no budget spent on it", Calls().size() <= 1
+              && s_hookAttempts == first && Logged("will retry") == 0, Joined());
+        const size_t before = Calls().size();
+        TryInstallGameThreadHook(true);
+        check("HOOK.09 ...a user's own attempt still asks", Calls().size() == before + 1);
+        g_installOk = true; g_refusalStands = false; g_fires = 0;
+        s_hookAttempts = 1; s_lastHookAttemptMs = 0;
+        TryInstallGameThreadHook();
+        check("HOOK.10 ...and other code there is tried", g_hookActive && waitFor([] { return Logged("The hook is KEPT") == 1; }, 4000));
         // A pattern's slot whose hook never fires is kept: an idle game reads the same.
         FreshPe();
         g_fires = 0;
@@ -1777,6 +1838,21 @@ int main() {
         check("READ.12 a class's size", UE5_GetClassPropsSize(cActor) == 0x50 && UE5_GetClassPropsSize(0) == 0);
         check("READ.13 a bool's bit, and none for a float", UE5_GetFieldBoolMask(g_field["bHidden"]) == 4
               && UE5_GetFieldBoolMask(g_field["Health"]) == 0 && UE5_GetFieldBoolMask(0) == 0);
+        {   // [FIXED-ARRAY-REST-2026-12-23]
+            const auto dimOf = [&](int32_t dim) {
+                const uintptr_t f = Blob();
+                Put32(f, DynOff::FPROPERTY_ELEMSIZE - 4, dim);
+                return UE5_GetFieldArrayDim(f);
+            };
+            check("READ.13a how many values a field holds", UE5_GetFieldArrayDim(g_field["Health"]) == 1 && dimOf(3) == 3 && dimOf(0x10000) == 0x10000);
+            check("READ.13b one where the count is no count", dimOf(0) == 1 && dimOf(-1) == 1 && dimOf(0x10001) == 1 && UE5_GetFieldArrayDim(0) == 1 && UE5_GetFieldArrayDim(0x10) == 1);
+            DynOff::bUseFProperty = false;
+            const uintptr_t old = Blob();
+            Put32(old, DynOff::UPROPERTY_ELEMSIZE - 4, 5);
+            const int32_t was = UE5_GetFieldArrayDim(old);
+            DynOff::bUseFProperty = true;
+            check("READ.13c UProperty's own place", was == 5, num(was));
+        }
         check("READ.14 a field's struct and a field's class", UE5_GetFieldStructClass(g_field["Stats"]) == sHealth
               && UE5_GetFieldPropertyClass(g_field["Owner"]) == cActor && UE5_GetFieldPropertyClass(g_field["Stats"]) == 0);
         check("READ.15 the mailbox's address", UE5_GetMailboxAddr() == reinterpret_cast<uintptr_t>(&g_invokeMailbox)
@@ -2316,6 +2392,7 @@ int main() {
         FORWARDED(UE5_ResolveFName, 77ull, cp, 5);
         FORWARDED(UE5_AutoStart);
         FORWARDED(UE5_GetFieldBoolMask, a1);
+        FORWARDED(UE5_GetFieldArrayDim, a1);
         FORWARDED(UE5_GetFieldStructClass, a1);
         FORWARDED(UE5_GetFieldPropertyClass, a1);
         FORWARDED(UE5_GetClassPropsSize, a1);

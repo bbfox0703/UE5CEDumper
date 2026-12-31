@@ -1230,6 +1230,29 @@ public class ConsoleViewModelTests
         Assert.Equal(new string?[] { null, "0xC0DE", null }, fake.ExpectClassHistory);
     }
 
+    /// <summary>A connection lost under a pinned run says nothing about whether the command ran: it is not sent again.
+    /// </summary>
+    [Fact]
+    public async Task APinnedRun_WhoseConnectionIsLost_IsNotSentAgain()
+    {
+        var fake = new FakeDumpService
+        {
+            NextListResult = new AllFunctionsResult { Functions = BuildSampleEntries() },
+            NextInvokeResult = new InvokeFunctionResult { Result = 0, Message = "OK", InstanceAddr = "0x1A2B3C" },
+            InvokeThrowQueue = new Queue<Exception?>(new Exception?[] { null, new System.IO.IOException("Pipe disconnected") }),
+        };
+        var vm = CreateVm(fake);
+        await vm.LoadCommand.ExecuteAsync(null);
+
+        vm.SelectedResult = vm.Results[2];
+        await vm.RunSelectedCommand.ExecuteAsync(null);   // pins
+        vm.SelectedResult = vm.Results[3];
+        await vm.RunSelectedCommand.ExecuteAsync(null);
+
+        Assert.Equal(new string?[] { null, "0x1A2B3C" }, fake.InstanceAddrHistory);
+        Assert.False(string.IsNullOrEmpty(vm.ErrorMessage));
+    }
+
     [Fact]
     public async Task APinnedRun_AgainstADllThatSendsNoClass_SendsNone_AsBefore()
     {

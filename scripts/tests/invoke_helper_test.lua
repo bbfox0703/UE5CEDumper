@@ -118,7 +118,10 @@ end
 
 function writeInteger(a, v)
   I32[a] = v
-  if a == MB + OFF_CMD and v ~= 0 and DLL then DLL(v) end
+  if a == MB + OFF_CMD and v ~= 0 and DLL then
+    DLL(v)
+    if I32[MB + OFF_STATUS] == 1 then I32[MB + OFF_CMD] = 0 end   -- the DLL clears cmd once it is done
+  end
 end
 function writeSmallInteger(a, v) I32[a] = v end
 function writeQword(a, v)        U64[a or 0] = v or 0 end
@@ -874,6 +877,89 @@ do
   eq(liveAllocs(), 1, 'one buffer live')
   eq(freeInvokeStringBuffers(), 1, 'AA32: the manual free still reports one released')
   eq(liveAllocs(), 0, 'and it is gone')
+end
+
+-- ============================================================
+-- [INVOKE-QUEUED-STRING-FREED-2026-12-30] a call that is still queued keeps its string buffers
+-- ============================================================
+
+local function stringCall(f, text)
+  return invokeUFunction('C', f, 16, { { name = 's', type = 'fstring', offset = 0, value = text } })
+end
+
+case('INVOKE-QUEUED-STRING-FREED: result -5 leaves the call queued, so nothing may free its string')
+do
+  resetWorld()
+  DLL = function() I32[MB + OFF_RESULT] = -5; I32[MB + OFF_STATUS] = 1 end
+  eq((stringCall('F', 'hello')), false, 'the queued call reports its failure')
+  eq(liveAllocs(), 1, 'its buffer is live')
+  eq(freeInvokeStringBuffers(), 0, 'the manual free leaves it')
+  DLL = function() I32[MB + OFF_RESULT] = 0; I32[MB + OFF_STATUS] = 1 end
+  eq((stringCall('G', 'world')), true, 'the next call runs')
+  eq(#FREED, 0, 'and frees nothing the queued call will read')
+  eq((stringCall('H', 'again')), true, 'a third call runs')
+  eq(#FREED, 1, 'a finished call is still reclaimed')
+end
+
+case('INVOKE-QUEUED-STRING-FREED: a wait that ran out in Lua keeps the buffer too, the DLL can still end with -5')
+do
+  resetWorld()
+  DLL = function() I32[MB + OFF_STATUS] = 2 end
+  eq((stringCall('F', 'hello')), false, 'times out')
+  I32[MB + OFF_STATUS], I32[MB + OFF_CMD] = 1, 0
+  DLL = function() I32[MB + OFF_RESULT] = 0; I32[MB + OFF_STATUS] = 1 end
+  eq((stringCall('G', 'world')), true, 'the next call runs')
+  eq(#FREED, 0, 'and frees nothing')
+end
+
+case('INVOKE-QUEUED-STRING-FREED: any other failure is over, and its buffer is reclaimed -- the control')
+do
+  resetWorld()
+  DLL = function() I32[MB + OFF_RESULT] = -3; I32[MB + OFF_STATUS] = 1 end
+  stringCall('F', 'hello')
+  DLL = function() I32[MB + OFF_RESULT] = 0; I32[MB + OFF_STATUS] = 1 end
+  stringCall('G', 'world')
+  eq(#FREED, 1, 'reclaimed')
+end
+
+-- ============================================================
+-- [INVOKE-BUSY-MAILBOX-2026-12-30] a command another script left running is not overwritten
+-- ============================================================
+
+case('INVOKE-BUSY-MAILBOX: a mailbox that stays busy is refused, and nothing is written into it')
+do
+  resetWorld()
+  I32[MB + OFF_CMD], I32[MB + OFF_STATUS] = 8, 2
+  BYTES[MB + OFF_FUNC], BYTES[MB + OFF_PARAMS] = 0x55, 0x66
+  local sent = false
+  DLL = function() sent = true end
+  local ok, e = invokeUFunction('C', 'F', 0, nil)
+  eq(ok, false, 'refused')
+  contains(e, 'busy', 'and says why')
+  eq(sent, false, 'no command was sent')
+  eq(BYTES[MB + OFF_FUNC], 0x55, 'the function name of the running command stands')
+  eq(BYTES[MB + OFF_PARAMS], 0x66, 'and so do its params')
+  eq(I32[MB + OFF_CMD], 8, 'and the command itself')
+  check(TICK < 5000, 'the wait is bounded', TICK)
+  eq(_ue5_invoke_busy, false, 'the refusal latches nothing')
+  local ok2, e2 = pcall(setDebugCamera, 1)
+  eq(ok2, false, 'setDebugCamera is refused as well')
+  contains(tostring(e2), 'busy', 'for the same reason')
+  eq(sent, false, 'and sends nothing')
+  eq(_ue5_invoke_busy, false, 'and latches nothing')
+end
+
+case('INVOKE-BUSY-MAILBOX: a command that ends during the wait lets the call through')
+do
+  resetWorld()
+  I32[MB + OFF_CMD], I32[MB + OFF_STATUS] = 8, 2
+  local pump = processMessagesPaintOnly
+  processMessagesPaintOnly = function() if TICK > 100 then I32[MB + OFF_CMD] = 0 end end
+  DLL = function() I32[MB + OFF_RESULT] = 0; I32[MB + OFF_STATUS] = 1 end
+  local ok, e = invokeUFunction('C', 'F', 0, nil)
+  processMessagesPaintOnly = pump
+  eq(ok, true, 'runs')
+  eq(e, nil, 'with no error')
 end
 
 -- ============================================================

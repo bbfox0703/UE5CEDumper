@@ -207,11 +207,11 @@ public class CoordLibraryScriptTests
     }
 
     [Fact]
-    public void Generate_ReusesAnAlreadyOpenWindow()
+    public void Generate_ClosesAnAlreadyOpenWindowBeforeItMakesItsOwn()
     {
         var s = Gen(E("A"));
-        Assert.Contains("Destroyed", s);
-        Assert.Contains("BringToFront", s);
+        Assert.InRange(s.IndexOf("UE5CD_form.close() end", StringComparison.Ordinal), 0,
+            s.IndexOf("UE5CD_form = createForm", StringComparison.Ordinal));
     }
 
     // ── Close path and layout, as a real CE window behaves ───────────────
@@ -219,7 +219,7 @@ public class CoordLibraryScriptTests
     [Fact]
     public void Generate_OnClose_DropsTheGlobalBeforeUntickingTheRecord()
     {
-        // OnClose sets memrec.Active = false, which runs the [DISABLE] block, which
+        // OnClose sets the record's Active = false, which runs the [DISABLE] block, which
         // would close the form it can still see through the global -- re-entering
         // OnClose and HANGING Cheat Engine. Nil-ing the global first makes
         // [DISABLE]'s guard fail, so the close happens once. It also stops
@@ -228,7 +228,7 @@ public class CoordLibraryScriptTests
         int nilGlobal = s.IndexOf("UE5CD_form = nil", StringComparison.Ordinal);
         // Match the CODE line, not the explanatory comment above it (which also
         // contains the words "memrec.Active = false").
-        int untick = s.IndexOf("if memrec ~= nil and memrec.Active then", StringComparison.Ordinal);
+        int untick = s.IndexOf("then mr.Active = false end", StringComparison.Ordinal);
         Assert.True(nilGlobal > 0, "OnClose must drop the global");
         Assert.True(untick > nilGlobal,
             "the global must be nil-ed BEFORE the untick that triggers [DISABLE]");
@@ -387,7 +387,21 @@ public class CoordLibraryScriptTests
 
     [Fact]
     public void Generate_CapsRenderedRows()
-        => Assert.Contains("DISPLAY_CAP", Gen(E("A")));
+        => Assert.Contains("local DISPLAY_CAP = 500 ", Gen(E("A")));
+
+    // A fill costs CE about a millisecond a row, so one per key pressed holds the window up. [COORDPICKER-FILTER-SLOW-2026-12-30]
+    [Theory]
+    [InlineData(CoordLibraryScriptGenerator.Flavour.Dll)]
+    [InlineData(CoordLibraryScriptGenerator.Flavour.NoDll)]
+    public void Typing_fills_the_list_once_the_typing_stops(CoordLibraryScriptGenerator.Flavour flavour)
+    {
+        var s = CoordLibraryScriptGenerator.Generate(new[] { E("A") }, flavour, out _);
+        Assert.DoesNotContain("edtFilter.OnChange = rebuild", s);
+        Assert.Contains("edtFilter.OnChange = function() tmrFilter.Enabled = false; tmrFilter.Enabled = true end", s);
+        // The window owns the timer, so closing it ends the wait too.
+        Assert.Contains($"local tmrFilter = createTimer({CoordLibraryScriptGenerator.FormGlobal(flavour)}, false)", s);
+        Assert.Contains("tmrFilter.OnTimer = function(t) t.Enabled = false; rebuild() end", s);
+    }
 
     // ── Sorting + groups ─────────────────────────────────────────────────
 

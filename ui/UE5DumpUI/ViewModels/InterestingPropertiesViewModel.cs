@@ -158,7 +158,9 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
     /// FProperty* addresses) from the previous game. Client-side only.</summary>
     public void ClearOnDisconnect()
     {
+        _session++;
         _xrefBatchCts?.Cancel();
+        _xrefBatchCts = null;   // a batch still unwinding writes nothing over what this clears
         _allRows = new List<ScoredPropertyRow>();
         SelectedResult = null;
         Results.Clear();
@@ -192,6 +194,10 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
     // bytecode sweep — so warn past a low row count and update progress per row.
     private CancellationTokenSource? _xrefBatchCts;
 
+    /// <summary>Moved by a disconnect. A load that began before it writes nothing into the cleared panel: its reply is
+    /// in, and the work on it runs on another thread.</summary>
+    private int _session;
+
     /// <summary>
     /// Batch "Find Funcs": run find_property_xrefs for the selected rows (or all
     /// results if none selected) and write a compact "N · func1, func2" summary
@@ -202,7 +208,8 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
     private async Task BatchFindFuncsAsync(IList<ScoredPropertyRow>? selected)
     {
         var targets = ((selected != null && selected.Count > 0) ? selected : (IList<ScoredPropertyRow>)Results)
-            .Where(r => !string.IsNullOrEmpty(r.Match.FieldAddr)).ToList();
+            .Where(r => !string.IsNullOrEmpty(r.Match.FieldAddr))
+            .GroupBy(r => r.Match.FieldAddr).Select(g => g.ToList()).ToList();   // one property can have several rows
         if (targets.Count == 0) { StatusText = "No rows with a field address to scan."; return; }
 
         if (targets.Count > Constants.XrefBatchWarnThreshold)
@@ -220,24 +227,28 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
         _xrefBatchCts = new CancellationTokenSource();
         oldCts?.Cancel();
         oldCts?.Dispose();
-        var ct = _xrefBatchCts.Token;
+        var run = _xrefBatchCts;
+        var ct = run.Token;
+        // A disconnect takes the batch off the panel, whose rows are gone by then: it writes nothing there after that.
+        bool OnPanel() => ReferenceEquals(_xrefBatchCts, run);
         IsXrefBatchRunning = true;
         int done = 0, withFuncs = 0, cached = 0, partial = 0, cappedRows = 0, xrefCap = 0;
         try
         {
-            foreach (var row in targets)
+            foreach (var rows in targets)
             {
                 ct.ThrowIfCancellationRequested();
                 // Skip rows already scanned (XrefInfo persists across filter changes) —
                 // but NOT one whose previous sweep hit the deadline.
-                if (!string.IsNullOrEmpty(row.XrefInfo) && !XrefFormat.IsPartialCell(row.XrefInfo))
-                { cached++; continue; }
+                if (rows.Find(r => XrefFormat.IsAnswer(r.XrefInfo)) is { } known)
+                { rows.ForEach(r => r.XrefInfo = known.XrefInfo); cached++; continue; }
                 try
                 {
-                    var res = await _dump.FindPropertyXrefsAsync(row.Match.FieldAddr, true, 200, ct);
+                    var res = await _dump.FindPropertyXrefsAsync(rows[0].Match.FieldAddr, true, 200, ct);
                     bool deadline = res.Scan?.DeadlineHit ?? false;   // a partial cell, re-scanned next batch
                     bool capped = res.Scan?.CapHit ?? false;           // [W3-XREF-CAP] its own cause
-                    row.XrefInfo = XrefFormat.FunctionsSummary(res.Xrefs, deadline, capped);
+                    var info = XrefFormat.FunctionsSummary(res.Xrefs, deadline, capped);
+                    rows.ForEach(r => r.XrefInfo = info);
                     if (res.Xrefs.Count > 0) withFuncs++;
                     if (deadline) partial++;
                     if (capped) { cappedRows++; xrefCap = res.Scan!.Cap; }
@@ -245,20 +256,20 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
-                    row.XrefInfo = "—";
-                    _log.Error($"Batch Find Funcs failed for {row.PropName}", ex);
+                    rows.ForEach(r => r.XrefInfo = XrefFormat.FailedCell);
+                    _log.Error($"Batch Find Funcs failed for {rows[0].PropName}", ex);
                 }
                 done++;
-                StatusText = $"Find Funcs: {done}/{targets.Count} scanned ({withFuncs} referenced)…";
+                if (OnPanel()) StatusText = $"Find Funcs: {done}/{targets.Count} scanned ({withFuncs} referenced)…";
             }
-            StatusText = $"Find Funcs done: {withFuncs}/{targets.Count} referenced by a function"
+            if (OnPanel()) StatusText = $"Find Funcs done: {withFuncs}/{targets.Count} referenced by a function"
                        + (cached > 0 ? $" ({cached} cached)." : ".")
                        + PartialResultNotice.BatchPartialClause(partial, targets.Count)
                        + PartialResultNotice.BatchCapClause(cappedRows, targets.Count, xrefCap);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            StatusText = $"Find Funcs cancelled at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Find Funcs cancelled at {done}/{targets.Count}.";
         }
         catch (Exception ex)
         {
@@ -270,7 +281,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
             // "Find Funcs cancelled at N/M", so a dead game would read as "you pressed
             // Cancel" and nothing would be logged at all.
             _log.Error("Batch Find Funcs failed", ex);
-            StatusText = $"Find Funcs failed at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Find Funcs failed at {done}/{targets.Count}.";
         }
         finally { IsXrefBatchRunning = false; }
     }
@@ -300,6 +311,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
     [RelayCommand]
     private async Task LoadAsync()
     {
+        int session = _session;
         try
         {
             ClearError();
@@ -311,6 +323,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
             var batch = await _dump.SearchPropertiesBatchAsync(
                 queries, types: null, gameOnly: GameOnly, limitPerQuery: PerQueryLimit);
 
+            if (session != _session) return;
             StatusText = $"Scoring + dedup ({batch.Total:N0} raw hits across " +
                          $"{batch.ScannedClasses:N0} classes)...";
 
@@ -336,7 +349,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
 
             // Score + dedup happens off the UI thread; on huge games the
             // pre-dedup set can hit ~6000 entries.
-            _allRows = await Task.Run(() =>
+            var scored = await Task.Run(() =>
             {
                 // Pass 1 — dedup by (defining class, prop name, offset). Keep
                 // the first occurrence + its base ScoreResult; the seed-query
@@ -399,6 +412,8 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
 
                 return rows;
             });
+            if (session != _session) return;
+            _allRows = scored;
 
             // Build the class histogram over the FULL deduped set, then filter.
             //
@@ -439,6 +454,10 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
             _log.Info($"InterestingProperties load: queries={queries.Length} " +
                       $"unique={_allRows.Count} interesting={interesting} unusual={unusual} " +
                       $"(gameOnly={GameOnly})");
+        }
+        catch (Exception ex) when (session != _session)
+        {
+            _log.Info($"A load ended after its game did: {ex.Message}");
         }
         catch (Exception ex)
         {
@@ -597,13 +616,15 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
         List<CheatTableRow> rows,
         int skippedUnsupported,
         int skippedMissingOffset,
-        int skippedUnresolvedBool) BuildRowsFromSelection(
+        int skippedUnresolvedBool,
+        int arrayValuesLeftOut) BuildRowsFromSelection(
             IEnumerable<ScoredPropertyRow> selected)
     {
         var rows = new List<CheatTableRow>();
         int skippedUnsupported = 0;
         int skippedMissingOffset = 0;
         int skippedUnresolvedBool = 0;
+        int arrayValuesLeftOut = 0;
         foreach (var sr in selected)
         {
             if (sr is null) continue;
@@ -630,28 +651,35 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
                 continue;
             }
 
-            var fp = new FreezeScriptParams
+            // A record freezes one value, and the row of a fixed array stands for all it has.
+            int values = Math.Clamp(sr.Match.ArrayDim, 1, Constants.MaxArrayValueRows);
+            arrayValuesLeftOut += Math.Max(sr.Match.ArrayDim - values, 0);
+            for (int i = 0; i < values; i++)
             {
-                ClassName       = targetClass,
-                PropertyName    = sr.PropName,
-                PropertyOffset  = sr.PropOffset,
-                UeTypeName      = sr.PropType,
-                PropertySize    = sr.PropSize,
-                BoolFieldMask   = sr.BoolFieldMask,
-                BoolNative      = sr.BoolNative,
-                ValueLiteral    = DefaultFreezeLiteral(sr.PropType),
-            };
-            string desc = targetClass == sr.ClassName
-                ? $"{sr.ClassName}::{sr.PropName}"
-                : $"{sr.ClassName}::{sr.PropName} (defined on {sr.DefiningClassName})";
-            rows.Add(new CtPropertyRow
-            {
-                Category     = PropertyScoringTable.CtGroupName(sr.Category),   // the CT's group, not the chip's label
-                Description  = desc,
-                FreezeParams = fp,
-            });
+                string name = sr.Match.ArrayDim > 1 ? $"{sr.PropName}[{i}]" : sr.PropName;
+                var fp = new FreezeScriptParams
+                {
+                    ClassName       = targetClass,
+                    PropertyName    = name,
+                    PropertyOffset  = sr.PropOffset + i * sr.PropSize,
+                    UeTypeName      = sr.PropType,
+                    PropertySize    = sr.PropSize,
+                    BoolFieldMask   = sr.BoolFieldMask,
+                    BoolNative      = sr.BoolNative,
+                    ValueLiteral    = DefaultFreezeLiteral(sr.PropType),
+                };
+                string desc = targetClass == sr.ClassName
+                    ? $"{sr.ClassName}::{name}"
+                    : $"{sr.ClassName}::{name} (defined on {sr.DefiningClassName})";
+                rows.Add(new CtPropertyRow
+                {
+                    Category     = PropertyScoringTable.CtGroupName(sr.Category),   // the CT's group, not the chip's label
+                    Description  = desc,
+                    FreezeParams = fp,
+                });
+            }
         }
-        return (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool);
+        return (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool, arrayValuesLeftOut);
     }
 
     /// <summary>"Generate Cheat Table from Selection" command. The
@@ -669,7 +697,7 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
             return;
         }
 
-        var (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool) =
+        var (rows, skippedUnsupported, skippedMissingOffset, skippedUnresolvedBool, arrayValuesLeftOut) =
             BuildRowsFromSelection(selected);
 
         if (rows.Count == 0)
@@ -697,6 +725,8 @@ public partial class InterestingPropertiesViewModel : ViewModelBase
             + (skipped > 0 ? $" (skipped {skipped} unsupported / malformed)" : "")
             + (skippedUnresolvedBool > 0
                 ? $" (skipped {skippedUnresolvedBool} bool(s) whose bit could not be resolved)" : "")
+            + (arrayValuesLeftOut > 0
+                ? Res.Format("str.InterestingProps.ArrayValuesLeftOut", arrayValuesLeftOut, Constants.MaxArrayValueRows) : "")
             + ".";
 
         RequestSaveCheatTable?.Invoke(defaultName, ct);

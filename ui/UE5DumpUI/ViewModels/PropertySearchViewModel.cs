@@ -252,6 +252,7 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
     public void ClearOnDisconnect()
     {
         _xrefBatchCts?.Cancel();
+        _xrefBatchCts = null;   // a batch still unwinding writes nothing over what this clears
         SelectedResult = null;   // detach before clearing the selection-bound grid
         _allResults = new List<PropertySearchMatch>();
         Results.Clear();
@@ -852,7 +853,8 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
     private async Task BatchFindFuncsAsync(IList<PropertySearchMatch>? selected)
     {
         var targets = ((selected != null && selected.Count > 0) ? selected : (IList<PropertySearchMatch>)Results)
-            .Where(m => !string.IsNullOrEmpty(m.FieldAddr)).ToList();
+            .Where(m => !string.IsNullOrEmpty(m.FieldAddr))
+            .GroupBy(m => m.FieldAddr).Select(g => g.ToList()).ToList();   // the values of an array are rows of one property
         if (targets.Count == 0) { StatusText = "No rows with a field address to scan."; return; }
 
         if (targets.Count > Constants.XrefBatchWarnThreshold)
@@ -870,30 +872,34 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
         _xrefBatchCts = new CancellationTokenSource();
         oldCts?.Cancel();
         oldCts?.Dispose();
-        var ct = _xrefBatchCts.Token;
+        var run = _xrefBatchCts;
+        var ct = run.Token;
+        // A disconnect takes the batch off the panel, whose rows are gone by then: it writes nothing there after that.
+        bool OnPanel() => ReferenceEquals(_xrefBatchCts, run);
         IsXrefBatchRunning = true;
         int done = 0, withFuncs = 0, cached = 0, partial = 0, cappedRows = 0, xrefCap = 0;
         try
         {
-            foreach (var match in targets)
+            foreach (var rows in targets)
             {
                 ct.ThrowIfCancellationRequested();
                 // Skip rows already scanned (XrefInfo persists across filter changes) —
                 // but NOT a row whose previous sweep hit the deadline: re-running that
                 // one can still find something, so treating it as done would make the
                 // partial answer permanent.
-                if (!string.IsNullOrEmpty(match.XrefInfo) && !XrefFormat.IsPartialCell(match.XrefInfo))
-                { cached++; continue; }
+                if (rows.Find(m => XrefFormat.IsAnswer(m.XrefInfo)) is { } known)
+                { rows.ForEach(m => m.XrefInfo = known.XrefInfo); cached++; continue; }
                 try
                 {
-                    var res = await _dump.FindPropertyXrefsAsync(match.FieldAddr, true, 200, ct);
+                    var res = await _dump.FindPropertyXrefsAsync(rows[0].FieldAddr, true, 200, ct);
                     // res.Scan.DeadlineHit is the whole reason this isn't just res.Xrefs:
                     // the DLL latches it on a real 30 s budget, and a timed-out sweep
                     // written as a bare "0" reads as "no function touches this field, so
                     // freezing it is safe".
                     bool deadline = res.Scan?.DeadlineHit ?? false;
                     bool capped = res.Scan?.CapHit ?? false;   // [W3-XREF-CAP] its own cause, never the deadline's
-                    match.XrefInfo = XrefFormat.FunctionsSummary(res.Xrefs, deadline, capped);
+                    var info = XrefFormat.FunctionsSummary(res.Xrefs, deadline, capped);
+                    rows.ForEach(m => m.XrefInfo = info);
                     if (res.Xrefs.Count > 0) withFuncs++;
                     if (deadline) partial++;
                     if (capped) { cappedRows++; xrefCap = res.Scan!.Cap; }
@@ -901,25 +907,25 @@ public partial class PropertySearchViewModel : ViewModelBase, IDisposable
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
-                    match.XrefInfo = "—";
-                    _log.Error($"Batch Find Funcs failed for {match.PropName}", ex);
+                    rows.ForEach(m => m.XrefInfo = XrefFormat.FailedCell);
+                    _log.Error($"Batch Find Funcs failed for {rows[0].PropName}", ex);
                 }
                 done++;
-                StatusText = $"Find Funcs: {done}/{targets.Count} scanned ({withFuncs} referenced)…";
+                if (OnPanel()) StatusText = $"Find Funcs: {done}/{targets.Count} scanned ({withFuncs} referenced)…";
             }
-            StatusText = $"Find Funcs done: {withFuncs}/{targets.Count} referenced by a function"
+            if (OnPanel()) StatusText = $"Find Funcs done: {withFuncs}/{targets.Count} referenced by a function"
                        + (cached > 0 ? $" ({cached} cached)." : ".")
                        + PartialResultNotice.BatchPartialClause(partial, targets.Count)
                        + PartialResultNotice.BatchCapClause(cappedRows, targets.Count, xrefCap);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            StatusText = $"Find Funcs cancelled at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Find Funcs cancelled at {done}/{targets.Count}.";
         }
         catch (Exception ex)   // incl. a bare disconnect-OCE (token NOT cancelled)
         {
             _log.Error("Batch Find Funcs failed", ex);
-            StatusText = $"Find Funcs failed at {done}/{targets.Count}.";
+            if (OnPanel()) StatusText = $"Find Funcs failed at {done}/{targets.Count}.";
         }
         finally { IsXrefBatchRunning = false; }
     }

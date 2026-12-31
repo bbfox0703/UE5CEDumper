@@ -16,9 +16,12 @@ internal static class UeProcessDetector
     {
         "CrashReportClient.exe", "UnrealEditor.exe", "UE4Editor.exe",
         "UnrealFrontend.exe", "UnrealCEFSubProcess.exe", "EpicWebHelper.exe",
-        "EOSOverlayRenderer-Win64-Shipping.exe",
+        "EOSOverlayRenderer-Win64-Shipping.exe", "crashpad_handler.exe", "PostCrashDump.exe",
         "UE5DumpUI.exe",
     };
+
+    /// <summary>True for an executable that ships beside a game, or with this tool, and is never the game.</summary>
+    internal static bool IsHelperExe(string exeName) => SkipExe.Contains(exeName);
 
     /// <summary>True when the executable at <paramref name="exePath"/> looks like a
     /// UE4/UE5 shipping game.</summary>

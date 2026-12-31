@@ -322,6 +322,49 @@ int main() {
         check("UNLOADED control: ...and fails as the fake CE says", has(LastShown(), "Injection failed"), LastShown().c_str());
     }
 
+    {   blk("MANY-MODULES - the dumper is found past a process's first 1,024 modules");
+        // [AB12-SCREEN-2026-08-23] A real process with that many modules is not at hand, so this one becomes it: copies of a
+        // small Windows DLL under other names, listed by the loader but never run. A module loaded last is listed last.
+        const int kCopies = 1100;
+        wchar_t temp[MAX_PATH] = {}, sys[MAX_PATH] = {};
+        GetTempPathW(MAX_PATH, temp);
+        GetSystemDirectoryW(sys, MAX_PATH);
+        const std::wstring source = std::wstring(sys) + L"\\version.dll";
+        const std::wstring dir = std::wstring(temp) + L"methode_modules_" + std::to_wstring(g_pid);
+        CreateDirectoryW(dir.c_str(), nullptr);
+        std::vector<HMODULE> copies;
+        std::vector<std::wstring> files;
+        for (int i = 0; i < kCopies; ++i) {
+            files.push_back(dir + L"\\m" + std::to_wstring(i) + L".dll");
+            if (!CopyFileW(source.c_str(), files.back().c_str(), FALSE)) break;
+            const HMODULE m = LoadLibraryExW(files.back().c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+            if (!m) break;
+            copies.push_back(m);
+        }
+        g_mappedDumper = LoadLibraryExW(g_dumperPath.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+        std::vector<HMODULE> all(8192);
+        DWORD bytes = 0;
+        EnumProcessModulesEx(GetCurrentProcess(), all.data(), static_cast<DWORD>(all.size() * sizeof(HMODULE)), &bytes,
+                             LIST_MODULES_ALL);
+        size_t at = 0;
+        const size_t listed = bytes / sizeof(HMODULE);
+        while (at < listed && at < all.size() && all[at] != g_mappedDumper) ++at;
+        check("setup: every copy was loaded", copies.size() == static_cast<size_t>(kCopies), num(copies.size()));
+        check("setup: the dumper is listed, past the first 1,024 modules", at < listed && at >= 1024, num(at));
+
+        const size_t before = g_injects.size();
+        menuClick();
+        check("MANY-MODULES ⭐: the dumper is found there: no second inject", g_injects.size() == before);
+        check("MANY-MODULES: ...and it is reported as already loaded", has(LastShown(), "already loaded in this process as 'UE5Dumper.dll'"),
+              LastShown().c_str());
+
+        if (g_mappedDumper) FreeLibrary(g_mappedDumper);
+        g_mappedDumper = nullptr;
+        for (HMODULE m : copies) FreeLibrary(m);
+        for (const auto& f : files) DeleteFileW(f.c_str());
+        check("cleanup: the copies are gone", RemoveDirectoryW(dir.c_str()) != FALSE);
+    }
+
     {   blk("IDENTITY - the proxy names are a pre-filter; the PE ProductName decides");
         for (const wchar_t* n : { L"version.dll", L"dinput8.dll", L"dxgi.dll", L"winmm.dll", L"DXGI.DLL" })
             check("IDENTITY: a proxy name we ship (any case) passes the pre-filter", IsProxyDllName(n));

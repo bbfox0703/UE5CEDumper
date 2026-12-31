@@ -102,6 +102,18 @@ public sealed class SnapshotStore : ISnapshotStore
         _captureOwner = captureOwner;
     }
 
+    // The copy ForGame hands out: the same folder, log and capture owner, its own game.
+    private SnapshotStore(SnapshotStore from, string? peHash)
+    {
+        _dir = from._dir;
+        _legacyDir = from._legacyDir;
+        _log = from._log;
+        _captureOwner = from._captureOwner;
+        _peHash = SanitizePeHash(peHash);
+    }
+
+    public ISnapshotStore ForGame(string? peHash) => new SnapshotStore(this, peHash);
+
     public void SetActiveGame(string? peHash)
     {
         _peHash = SanitizePeHash(peHash);
@@ -404,7 +416,7 @@ public sealed class SnapshotStore : ISnapshotStore
             // A kept partial [W1-PARTIAL-MARK] completes the same way as a whole capture; in WAL mode NORMAL does
             // not sync a commit, and a completion that is lost leaves the row in progress again.
             await ExecAsync(conn, "PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-262144;", ct);
-            return new CaptureSession(conn, _log, DatabasePath);
+            return new CaptureSession(conn, _log);
         }
         catch
         {
@@ -557,7 +569,6 @@ public sealed class SnapshotStore : ISnapshotStore
         private const int CommitEveryChunks = 16;
         private readonly ILoggingService? _log;
         private readonly SqliteConnection _conn;
-        private readonly string _dbPath;   // for CurrentSizeBytes (db + WAL file size)
         private SqliteTransaction? _tx;
         private readonly ChunkInserter _ins;
         private int _sinceCommit;
@@ -570,30 +581,26 @@ public sealed class SnapshotStore : ISnapshotStore
         private readonly Dictionary<(string cls, int isArray), HashSet<long>> _pivot = new();
         private readonly Dictionary<string, string> _intern = new(StringComparer.Ordinal);
 
-        public CaptureSession(SqliteConnection conn, ILoggingService? log, string dbPath)
+        public CaptureSession(SqliteConnection conn, ILoggingService? log)
         {
             _conn   = conn;
             _log    = log;
-            _dbPath = dbPath;
             _tx     = (SqliteTransaction)_conn.BeginTransaction();
             _ins    = new ChunkInserter(_conn, _tx);
         }
 
-        // Live capture footprint = committed on-disk bytes (db + WAL) + an estimate of the
-        // rows written SINCE the last commit. The on-disk files only reflect committed data:
-        // rows of the open transaction sit in the page cache (synchronous=OFF, commit-every-16)
-        // and don't hit the -wal until the next commit, so a bare file-size read lags by up to
-        // one commit batch — letting the cap overshoot. Adding the uncommitted estimate keeps
-        // the cap tight (within ~one chunk). The on-disk part is monotonic non-decreasing:
-        // passive autocheckpoints DO run during capture but recycle WAL frames in place without
-        // shrinking the -wal file — only the post-capture wal_checkpoint(TRUNCATE) truncates it,
-        // and that never overlaps a live capture. No SQL, no checkpoint here. Single-consumer
-        // only (same thread as WriteChunk), so _uncommittedBytes needs no synchronisation.
-        public long CurrentSizeBytes() =>
-            FileSizeOf(_dbPath) + FileSizeOf(_dbPath + "-wal") + _uncommittedBytes;
-
-        // Estimated bytes of rows inserted into the OPEN transaction (reset on each commit).
-        private long _uncommittedBytes;
+        // The pages in use, as the open transaction sees them. Not the files' size: rows go into the pages a deleted
+        // snapshot left before the file grows, the -wal is written over in place, and what is not committed yet is in
+        // neither. All three are read from the database header, so asking after every chunk costs nothing to speak of.
+        // Same thread as WriteChunk.
+        public long CurrentSizeBytes()
+        {
+            using var cmd = _conn.CreateCommand();
+            cmd.Transaction = _tx;
+            cmd.CommandText = "SELECT (page_count - freelist_count) * page_size " +
+                              "FROM pragma_page_count, pragma_freelist_count, pragma_page_size;";
+            return (long)cmd.ExecuteScalar()!;
+        }
 
         private string Intern(string s) { if (_intern.TryGetValue(s, out var v)) return v; _intern[s] = s; return s; }
 
@@ -617,10 +624,6 @@ public sealed class SnapshotStore : ISnapshotStore
             }
 
             int rows = _ins.Insert(snapshotId, objects, ct);
-            // Track the open transaction's footprint so CurrentSizeBytes (the max-dataset
-            // cap's gauge) reflects rows not yet flushed to the -wal — the same row model
-            // the pre-flight "Estimate size" uses, so the cap and the estimate agree.
-            _uncommittedBytes += SnapshotSizeEstimate.EstimateChunkBytes(objects);
             // Commit every N chunks so the WAL doesn't grow to the whole capture before
             // the single final commit (bounds disk + lets a later checkpoint reclaim).
             if (++_sinceCommit >= CommitEveryChunks)
@@ -630,7 +633,6 @@ public sealed class SnapshotStore : ISnapshotStore
                 _tx = (SqliteTransaction)_conn.BeginTransaction();
                 _ins.Rebind(_tx);
                 _sinceCommit = 0;
-                _uncommittedBytes = 0;   // committed rows are now in the on-disk size
             }
             return rows;
         }
@@ -998,7 +1000,8 @@ public sealed class SnapshotStore : ISnapshotStore
         // self-join over ~1.8M rows, which only stays quick with a perfect
         // single-table composite covering index. Key = (class_fqn, gobjects_index,
         // prop_name, prop_offset): the offset because a class can shadow a property name
-        // ([SNAPDIFF-SHADOWED-PROP]: PrerollTime at +196 and +296 on DumperTest).
+        // ([SNAPDIFF-SHADOWED-PROP]: PrerollTime at +196 and +296 on DumperTest). An array item's row joins without
+        // it: which offset it was stored with depends on the build that took the snapshot.
 
         // Intern the high-repetition class/prop strings to cut allocations.
         var intern = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1026,7 +1029,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 var key = (Intern(aCls),
                            r.IsDBNull(1) ? -1L : r.GetInt64(1),
                            Intern(FixedArrays.JoinName(r.IsDBNull(2) ? "" : r.GetString(2))),
-                           r.IsDBNull(7) ? -1 : r.GetInt32(7),
+                           !r.IsDBNull(5) ? 0 : r.IsDBNull(7) ? -1 : r.GetInt32(7),
                            Intern(FixedArrays.JoinName(r.IsDBNull(5) ? "" : r.GetString(5))),
                            r.IsDBNull(6) ? -1 : r.GetInt32(6));
                 aMap[key] = (r.IsDBNull(3) ? "" : r.GetString(3),
@@ -1058,7 +1061,7 @@ public sealed class SnapshotStore : ISnapshotStore
                 string prop = r.IsDBNull(2) ? "" : r.GetString(2);
                 string arr  = r.IsDBNull(9) ? "" : r.GetString(9);
                 int    elem = r.IsDBNull(10) ? -1 : r.GetInt32(10);
-                int    off  = r.IsDBNull(7) ? -1 : r.GetInt32(7);
+                int    off  = !r.IsDBNull(9) ? 0 : r.IsDBNull(7) ? -1 : r.GetInt32(7);
                 if (!aMap.TryGetValue((Intern(cls), idx, Intern(FixedArrays.JoinName(prop)), off, Intern(FixedArrays.JoinName(arr)), elem), out var a)) continue;  // B-only (added)
                 matched++;
 
@@ -1791,10 +1794,15 @@ public sealed class SnapshotStore : ISnapshotStore
         // [SNAPDIFF-SHADOWED-PROP] The offset, as Strict's: a class can shadow a property name. Loose stays
         // name-only on purpose -- it matches across sessions and game patches, where an offset may move.
         SpcJoinMode.InSession => cls + "\u0001" + (r.IsDBNull(9) ? -1L : r.GetInt64(9)) + "\u0001" + prop +
-                                 "\u0001" + (r.IsDBNull(5) ? 0 : r.GetInt32(5)),
+                                 "\u0001" + SpcKeyOffset(r),
         _ /* Strict */        => cls + "\u0001" + (r.IsDBNull(1) ? "" : r.GetString(1)) + "\u0001" + prop +
-                                 "\u0001" + (r.IsDBNull(5) ? 0 : r.GetInt32(5)),
+                                 "\u0001" + SpcKeyOffset(r),
     };
+
+    /// <summary>The offset a key carries: 0 for an array item's row (array_field, col 10). Which offset such a row was
+    /// stored with depends on the build that took the snapshot, and array_field + elem_index already tell it apart.
+    /// </summary>
+    private static int SpcKeyOffset(SqliteDataReader r) => !r.IsDBNull(10) || r.IsDBNull(5) ? 0 : r.GetInt32(5);
 
     // Append array_field + elem_index so SaveSlotList[0].GP and SaveSlotList[1].GP
     // (same class/owner/inner prop) stay distinct; direct fields contribute ""/-1.
@@ -2121,7 +2129,8 @@ public sealed class SnapshotStore : ISnapshotStore
     private static string BuildDiscoverSql(IReadOnlyList<long> ids, IReadOnlyList<string>? deny)
     {
         int n = ids.Count;
-        string KEY = $"class_fqn, norm_path, {FixedArrays.JoinNameSql("prop_name")}, COALESCE(prop_offset,0), " +
+        const string OFF = "CASE WHEN array_field IS NULL THEN COALESCE(prop_offset,0) ELSE 0 END";   // as SpcKeyOffset
+        string KEY = $"class_fqn, norm_path, {FixedArrays.JoinNameSql("prop_name")}, {OFF}, " +
                      $"{FixedArrays.JoinNameSql("COALESCE(array_field,'')")}, COALESCE(elem_index,-1)";
         string newest = $"CASE WHEN snapshot_id=$s{n - 1} THEN";
         var sb = new StringBuilder();
@@ -2144,7 +2153,7 @@ public sealed class SnapshotStore : ISnapshotStore
         for (int i = 0; i < n; i++)
             sb.Append($", MIN(CASE WHEN snapshot_id=$s{i} THEN numeric_value END) AS v{i}");
         // [PIVOT-HANDOFF-SHADOWED] The offset is part of KEY, so one value per group: "Use →" ticks that copy.
-        sb.Append(", COALESCE(prop_offset,0) AS off");
+        sb.Append($", {OFF} AS off");
         sb.Append(" FROM dedup WHERE rn=1 GROUP BY ").Append(KEY).Append(' ');
         // present in ALL snapshots (intersection)
         sb.Append("HAVING ");

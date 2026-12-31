@@ -44,6 +44,12 @@ WHAT ELSE MIRRORS THE LAYOUT
     * each mirror's own `UE5_SCRIPT_CONTRACT` must fall inside [MIN, MAILBOX_CONTRACT],
       which is the very range its runtime `checkContract()` asserts against the DLL.
 
+  And `check_cs_mirrors` does the same for the C# generators: `CeMailboxLayout.cs`, the
+  constants a generator declares for itself, and an offset written straight into the Lua
+  text it emits (`mb + 0x340`); a command or op id written there as a bare number fails.
+  Their unit tests compare them with their own literals, so a moved field that went
+  through the bump procedure would leave them all green.
+
   The registry below is deliberately CLOSED: a layout-shaped constant in a mirrored file
   that is not registered here is a hard failure, not a skip. That is what stops the gap
   reopening — you cannot add a sixth hand-copy, or a new offset in an existing one,
@@ -143,6 +149,7 @@ GOLDEN_VERSION = 9
 GOLDEN_HASH = "e47d01698e530071c5de8cc11f7d5a2b341ea2f2569da1c2468cced81acc3ee7"
 
 MIMIC_H = os.path.join("dll", "src", "Mimic.h")
+LAUFEN_H = os.path.join("dll", "src", "Laufen.h")
 LAYOUT_CS = os.path.join("ui", "UE5DumpUI", "Services", "CeMailboxLayout.cs")
 
 # Enums whose VALUES a generated script depends on.
@@ -215,6 +222,109 @@ LUA_CONSTEXPR_ALIASES = {
     "ENTRY_SIZE_DERIVED": "LIST_INSTANCES_ENTRY_DERIVED",
     "MAX_PAGES": "LIST_INSTANCES_MAX_PAGES",
     "MAILBOX_CONTRACT_INVOKE_OUT": "MAILBOX_CONTRACT_INVOKE_OUT",
+}
+
+# An offset added to the mailbox's address in the emitted text, its fallback form (`mb + (OVERRIDE or 0x328)`) included.
+CS_INLINE_OFFSET = re.compile(
+    r"\b(?:_?mb\w*|mailbox|g_invokeMailbox)\s*\+\s*(?:\(\s*\w+\s+or\s+)?(0[xX][0-9a-fA-F]+|\d+)")
+# A command id, or an op / knob id, written into the emitted text as a bare number. 0 is the cleared word.
+CS_BARE_ID = re.compile(r"\{(?:CeMailboxLayout\.)?(OffCmd|OffInstanceAddr)\},\s*([1-9]\d*|0[xX][0-9a-fA-F]+)\b")
+
+# ---- the C# generators ----------------------------------------------------------------
+CS_SERVICES = os.path.join("ui", "UE5DumpUI", "Services")
+# A C# file with one of these in it writes to, or reads from, the mailbox.
+CS_MAILBOX_MARKS = ("CeMailboxLayout", "g_invokeMailbox")
+# A numeric constant of such a file whose name starts like this is layout surface.
+CS_LAYOUT_NAME = re.compile(r"(?:Off|Cmd|Op|Init|Status|TimeOp|InvOut|Contract|ParamsData|Knob)(?=[A-Z0-9]|Bytes)")
+
+# (file, constant) -> what it copies: ("field", MailboxData field, bytes into it),
+# ("enum", enum, member), ("const", Mimic.h constexpr), ("size", MailboxData array field)
+# or ("contract", MailboxContract field).
+CS_LAYOUT_ALIASES = {
+    ("CeMailboxLayout.cs", name): what for name, what in (
+        ("OffCmd", ("field", "cmd", 0)),
+        ("OffStatus", ("field", "status", 0)),
+        ("OffResult", ("field", "result", 0)),
+        ("OffInitState", ("field", "initState", 0)),
+        ("OffInstanceAddr", ("field", "instanceAddr", 0)),
+        ("OffUfuncAddr", ("field", "ufuncAddr", 0)),
+        ("OffParamsData", ("field", "paramsData", 0)),
+        ("OffParamsData1", ("field", "paramsData", 8)),
+        ("OffParamsData2", ("field", "paramsData", 16)),
+        ("OffOutFlags", ("field", "cmdOutFlags", 0)),
+        ("ParamsDataBytes", ("size", "paramsData")),
+        ("InvOutNonStaticOnTemplate", ("enum", "InvokeOutFlag", "INV_OUT_NONSTATIC_ON_TEMPLATE")),
+        ("InitIdle", ("enum", "InitState", "INIT_IDLE")),
+        ("InitRunning", ("enum", "InitState", "INIT_RUNNING")),
+        ("InitReady", ("enum", "InitState", "INIT_READY")),
+        ("InitFailed", ("enum", "InitState", "INIT_FAILED")),
+        ("InitSkipped", ("enum", "InitState", "INIT_SKIPPED")),
+        ("CmdInvoke", ("enum", "Cmd", "CMD_INVOKE")),
+        ("CmdFindInstance", ("enum", "Cmd", "CMD_FIND_INSTANCE")),
+        ("CmdFindFunction", ("enum", "Cmd", "CMD_FIND_FUNCTION")),
+        ("CmdSetDebugCamera", ("enum", "Cmd", "CMD_SET_DEBUG_CAMERA")),
+        ("CmdTeleport", ("enum", "Cmd", "CMD_TELEPORT")),
+        ("CmdProtect", ("enum", "Cmd", "CMD_PROTECT")),
+        ("CmdMovement", ("enum", "Cmd", "CMD_MOVEMENT")),
+        ("CmdFly", ("enum", "Cmd", "CMD_FLY")),
+        ("CmdForeground", ("enum", "Cmd", "CMD_FOREGROUND")),
+        ("CmdQueryPtr", ("enum", "Cmd", "CMD_QUERY_PTR")),
+        ("CmdSeeThrough", ("enum", "Cmd", "CMD_SEETHROUGH")),
+        ("CmdTime", ("enum", "Cmd", "CMD_TIME")),
+        ("CmdOffsetsVerdict", ("enum", "Cmd", "CMD_OFFSETS_VERDICT")),
+        ("TimeOpSet", ("enum", "TimeOp", "TIME_OP_SET")),
+        ("TimeOpReset", ("enum", "TimeOp", "TIME_OP_RESET")),
+        ("StatusIdle", ("enum", "Status", "STATUS_IDLE")),
+        ("StatusDone", ("enum", "Status", "STATUS_DONE")),
+        ("StatusProcessing", ("enum", "Status", "STATUS_PROCESSING")),
+        ("ContractVersion", ("const", "MAILBOX_CONTRACT")),
+        ("ContractMagic", ("const", "MAILBOX_CONTRACT_MAGIC")),
+        ("OffContractMagic", ("contract", "magic")),
+        ("OffContractCur", ("contract", "current")),
+        ("OffContractMin", ("contract", "minimum")),
+    )
+}
+CS_LAYOUT_ALIASES.update({
+    ("InvokeScriptGenerator.cs", "OffParmsSize"): ("field", "parmsSize", 0),
+    ("InvokeScriptGenerator.cs", "OffNumParms"): ("field", "numParms", 0),
+    ("InvokeScriptGenerator.cs", "OffFuncFlags"): ("field", "functionFlags", 0),
+    ("InvokeScriptGenerator.cs", "OffClassName"): ("field", "className", 0),
+    ("InvokeScriptGenerator.cs", "OffFuncName"): ("field", "funcName", 0),
+    ("InvokeScriptGenerator.cs", "OffErrorMsg"): ("field", "errorMsg", 0),
+    ("CoordLibraryScriptGenerator.cs", "OpExplicit"): ("enum", "TeleportOp", "TP_OP_EXPLICIT"),
+    ("CoordLibraryScriptGenerator.cs", "OpGetPose"): ("enum", "TeleportOp", "TP_OP_GET_POSE"),
+    ("FlyScriptGenerator.cs", "OpSetPreset"): ("enum", "FlyOp", "FLY_OP_SET_PRESET"),
+    ("FlyScriptGenerator.cs", "OpSetEnabled"): ("enum", "FlyOp", "FLY_OP_SET_ENABLED"),
+    ("FlyScriptGenerator.cs", "OpSetNoclip"): ("enum", "FlyOp", "FLY_OP_SET_NOCLIP"),
+    ("MovementScriptGenerator.cs", "KnobGravityDirection"): ("knobs",),
+    ("ForegroundScriptGenerator.cs", "OpSet"): ("enum", "ForegroundOp", "FG_OP_SET"),
+    ("ProtectionScriptGenerator.cs", "OpSetGodMode"): ("enum", "ProtectOp", "PROTECT_OP_SET_GODMODE"),
+})
+CS_LAYOUT_ALIASES.update({
+    ("TeleportScriptGenerator.cs", name): ("enum", "TeleportOp", "TP_OP_" + op) for name, op in (
+        ("OpGetPose", "GET_POSE"),
+        ("OpSave", "SAVE"),
+        ("OpRecall", "RECALL"),
+        ("OpCursor", "CURSOR"),
+        ("OpClearMarker", "CLEAR_MARKER"),
+        ("OpRecallLast", "RECALL_LAST"),
+        ("OpBugItSave", "BUGIT_SAVE"),
+        ("OpBugItGo", "BUGIT_GO"),
+        ("OpGetPov", "GET_POV"),
+        ("OpRelative", "RELATIVE"),
+        ("OpExplicit", "EXPLICIT"),
+        ("OpSetCursor", "SET_CURSOR"),
+    )
+})
+
+# (file, offset written into the emitted text) -> the byte of paramsData it stands for.
+CS_INLINE_PARAMS = {
+    ("TeleportScriptGenerator.cs", 0x331): 9,
+    ("TeleportScriptGenerator.cs", 0x340): 24,
+    ("TeleportScriptGenerator.cs", 0x348): 32,
+    ("TeleportScriptGenerator.cs", 0x350): 40,
+    ("TeleportScriptGenerator.cs", 0x358): 48,
+    ("TeleportScriptGenerator.cs", 0x3DA): 178,
 }
 
 # Sizes of the scalar types MailboxData is built from. Absent type -> hard failure,
@@ -426,6 +536,87 @@ def check_lua_mirrors(root, mimic, offsets, cur, lo):
     return problems, checked
 
 
+def check_cs_mirrors(root, mimic, offsets):
+    """The C# generators' own copies, against Mimic.h. Returns (problems, checked_count).
+
+    Closed as the Lua registry is, both ways: a layout-shaped literal nobody registered
+    fails, and so does a registered one that is gone, which would leave its row checking
+    nothing.
+    """
+    problems, seen, checked = [], set(), 0
+    enums = {name: dict((m.split("=", 1)[0], int(m.split("=", 1)[1]))
+                        for m in enum_members(mimic, name) or []) for name in CONTRACT_ENUMS}
+    contract, _, err = field_offsets(struct_fields(mimic, "MailboxContract") or [])
+    if err or not contract:
+        return [f"MailboxContract: {err or 'struct not found in Mimic.h'}"], 0
+    sizes = dict(re.findall(r"\b(\w+)\s*\[\s*(\d+)\s*\]", mimic))
+
+    # CMD_MOVEMENT's gravity direction takes the knobId after the last of Laufen's knobs.
+    knobs = len(re.findall(r"^\s*KNOB_\w+\s*=\s*\d+", read(os.path.join(root, LAUFEN_H)), re.M))
+
+    def expected(what):
+        kind = what[0]
+        if kind == "field":
+            base = offsets.get(what[1])
+            return None if base is None else base + what[2]
+        if kind == "enum":
+            return enums.get(what[1], {}).get(what[2])
+        if kind == "size":
+            return int(sizes[what[1]]) if what[1] in sizes else None
+        if kind == "knobs":
+            return knobs
+        if kind == "contract":
+            return contract.get(what[1])
+        return const_int(mimic, r"\b" + what[1] + r"\s*=\s*(0[xX][0-9a-fA-F]+|\d+)")
+
+    folder = os.path.join(root, CS_SERVICES)
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".cs"):
+            continue
+        text = read(os.path.join(folder, name))
+        if not any(mark in text for mark in CS_MAILBOX_MARKS):
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            where = f"{CS_SERVICES}{os.sep}{name}:{lineno}"
+            m = re.match(r"\s*(?:public|private|internal)\s+const\s+\w+\s+(\w+)\s*=\s*"
+                         r"\"?(0[xX][0-9a-fA-F]+|\d+)[uUlL]*\"?\s*;", line)
+            if m and CS_LAYOUT_NAME.match(m.group(1)):
+                key, value = (name, m.group(1)), int(m.group(2), 0)
+                if key not in CS_LAYOUT_ALIASES:
+                    problems.append(f"{where}: {m.group(1)} = {m.group(2)} looks like mailbox layout but is not in "
+                                    "CS_LAYOUT_ALIASES. Register what it copies, or use CeMailboxLayout's.")
+                    continue
+                seen.add(key)
+                checked += 1
+                want = expected(CS_LAYOUT_ALIASES[key])
+                if want != value:
+                    problems.append(f"{where}: {m.group(1)} = {m.group(2)}, but Mimic.h's "
+                                    f"{' '.join(map(str, CS_LAYOUT_ALIASES[key]))} is "
+                                    f"{'gone' if want is None else hex(want)}.")
+            if line.lstrip().startswith("//"):
+                continue
+            for field, lit in CS_BARE_ID.findall(line):
+                problems.append(f"{where}: the emitted text writes {lit} into {field}. Name it: a constant can be "
+                                "registered and checked, a bare number cannot.")
+            for lit in CS_INLINE_OFFSET.findall(line):
+                key, value = (name, int(lit, 0)), int(lit, 0)
+                if key not in CS_INLINE_PARAMS:
+                    problems.append(f"{where}: the emitted text reads or writes mailbox + {lit}, which is not in "
+                                    "CS_INLINE_PARAMS. Use CeMailboxLayout's constant, or register the byte.")
+                    continue
+                seen.add(key)
+                checked += 1
+                want = expected(("field", "paramsData", CS_INLINE_PARAMS[key]))
+                if want != value:
+                    problems.append(f"{where}: mailbox + {lit} stands for paramsData[{CS_INLINE_PARAMS[key]}], which "
+                                    f"Mimic.h puts at {'nowhere' if want is None else hex(want)}.")
+    for key in [*CS_LAYOUT_ALIASES, *CS_INLINE_PARAMS]:
+        if key not in seen:
+            problems.append(f"{key[0]}: {key[1] if isinstance(key[1], str) else hex(key[1])} is registered here but not "
+                            "found there. Remove the row, or fix the pattern that no longer sees it.")
+    return problems, checked
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.dirname(here)
@@ -515,6 +706,8 @@ def main():
             return 1
 
     problems, checked = check_lua_mirrors(root, bare, offsets, cur, lo)
+    cs_problems, cs_checked = check_cs_mirrors(root, bare, offsets)
+    problems += cs_problems
     if problems:
         print("CHECK FAILED: a hand-copied mailbox layout disagrees with Mimic.h.")
         for p in problems:
@@ -526,7 +719,8 @@ def main():
 
     print(f"CHECK OK: mailbox contract v{cur} (min {lo}), surface hash matches, "
           f"C# mirror agrees; {checked} hand-copied literals across "
-          f"{len(LUA_MIRRORS)} Lua/CT mirrors match the {total}-byte packed layout.")
+          f"{len(LUA_MIRRORS)} Lua/CT mirrors and {cs_checked} in the C# generators match "
+          f"the {total}-byte packed layout.")
     return 0
 
 

@@ -9,6 +9,7 @@
     <!-- Connect: each game serves its own pipe, \\.\pipe\UE5DumpBfx_<pid> [PIPE-PER-PROCESS-2026-11-06] -->
     <sys:String x:Key="str.Connect.NoPipe">No game is running UE5Dumper: no \\.\pipe\UE5DumpBfx_&lt;pid&gt; was found. Start a game with a proxy deployed, or inject into a running game (Proxy Deploy tab).</sys:String>
     <sys:String x:Key="str.Connect.ListFailed">Could not list the named pipes (\\.\pipe\) to find the games running UE5Dumper. Try Connect again.</sys:String>
+    <sys:String x:Key="str.Connect.Disconnected">Disconnected</sys:String>
     <sys:String x:Key="str.Connect.WrongPid">\\.\pipe\{0} was answered by PID {1}, not by the game, PID {2}: another process created that game's pipe name first. Disconnected. Close that process, then connect again.</sys:String>
     <sys:String x:Key="str.Connect.PidUnlistedBesideLegacy">PID {0} serves no \\.\pipe\UE5DumpBfx_{0}, and a game is running an old UE5Dumper DLL (the old shared pipe, \\.\pipe\UE5DumpBfx, is up). If that is this game, close it, click Update All on the Proxy Deploy tab, and start it again.</sys:String>
     <sys:String x:Key="str.Connect.Busy">PID {0}'s pipe is up, but no connection to it came free in time. Other clients may hold all of them (a rig, an MCP client, or this UI's own earlier connections still finishing a command), or the game is not responding (paused in a debugger, or suspended). A UE5Dumper DLL older than this UI may take only 3 clients at once, and this UI uses 2. Close the other client and connect again. To raise the limit, close the game, click Update All on the Proxy Deploy tab, and start it again.</sys:String>
@@ -17,6 +18,7 @@
     <sys:String x:Key="str.Connect.BusyHolderRunning">{0} (PID {1}, running {2})</sys:String>
     <sys:String x:Key="str.Connect.BusyHolderNoCmd">{0} (PID {1})</sys:String>
     <sys:String x:Key="str.Connect.BusyHoldersMore">; and {0} more</sys:String>
+    <sys:String x:Key="str.Connect.BusyHoldersOtherCopy">When the pipe filled ({0}), the copy of UE5Dumper that logged it held none of the {1} connections in use: another copy of UE5Dumper in the same game holds them, or they were just closing. If this keeps happening, restart the game and load only one copy.</sys:String>
     <sys:String x:Key="str.Connect.PipeGone">PID {0}'s pipe is gone: the game exited, or its UE5Dumper DLL stopped serving, after the list of games was read. Connect again to see what is running now.</sys:String>
     <sys:String x:Key="str.Connect.Elevated">PID {0} runs as administrator (elevated) or under another Windows account, so Windows refused this UI its pipe. Close UE5DumpUI and start it as administrator, or start the game normally, then connect again.</sys:String>
     <sys:String x:Key="str.Connect.Denied">PID {0}'s pipe refused this UI although it runs as administrator. UE5Dumper's DLL always lets an administrator in, so another process may have created that game's pipe name with its own permissions. Close that process, or restart the game, then connect again.</sys:String>
@@ -108,6 +110,8 @@
     <sys:String x:Key="str.Dump.Recheck">🔄 Re-check live</sys:String>
     <sys:String x:Key="str.Dump.Cancel">Cancel</sys:String>
     <!-- [DUMPDIFF-UI] Compare: the loaded dump against another Dump All file, as an HTML report. -->
+    <sys:String x:Key="str.Dump.MatchFailed">The file is loaded, but matching it with the live game failed: {0}. Use Re-check live to try again.</sys:String>
+    <sys:String x:Key="str.Dump.MatchCancelled">The file is loaded; matching it with the live game was cancelled. Use Re-check live to try again.</sys:String>
     <sys:String x:Key="str.Dump.Compare">Compare…</sys:String>
     <sys:String x:Key="str.Dump.Compare.IncludeEngine">Include engine types</sys:String>
     <sys:String x:Key="str.Dump.Compare.BreakingOnly">Breaking changes only</sys:String>
@@ -266,6 +270,8 @@
     <sys:String x:Key="str.VS.Col.Address">Address</sys:String>
     <sys:String x:Key="str.VS.Col.Instance">Instance</sys:String>
     <sys:String x:Key="str.VS.ValueHint">value</sys:String>
+    <sys:String x:Key="str.VS.Refine.Finishing">Cancelled here, but the game finishes a Next Scan once it has begun. Reading what is left…</sys:String>
+    <sys:String x:Key="str.VS.Refine.Finished">The cancelled Next Scan was finished by the game: {0} candidates left. New Scan starts over.</sys:String>
     <sys:String x:Key="str.VS.ToHint">to</sys:String>
     <sys:String x:Key="str.VS.Col.Class">Class</sys:String>
     <sys:String x:Key="str.VS.Col.MatchedValues">Matched values</sys:String>
@@ -676,7 +682,7 @@
     <sys:String x:Key="str.Tip.AobMaker.RowAddCe">Add this address to Cheat Engine's address list as a typed memory record (via the AOBMaker CE plugin), then use CE's "Find out what accesses this address"</sys:String>
     <sys:String x:Key="str.Toolbar.AobMakerWrongProcess">&#x26A0; CE is not on this game</sys:String>
     <sys:String x:Key="str.System.SelfTest.Button">Run Self-Test</sys:String>
-    <sys:String x:Key="str.System.SelfTest.Hint">Auto-picks a KismetMathLibrary helper, invokes it via static-native fast path, and verifies the return value. Confirms the ProcessEvent hook is on the correct vtable slot.</sys:String>
+    <sys:String x:Key="str.System.SelfTest.Hint">Picks a KismetMathLibrary helper, calls it directly and checks the value it returns. A pass shows that the DLL can call this game's functions. It does not test the game-thread hook.</sys:String>
     <sys:String x:Key="str.System.SelfTest.Running">Probing KismetMathLibrary helpers...</sys:String>
     <sys:String x:Key="str.System.SelfTest.NoCandidate">No testable BlueprintFunctionLibrary helper found in this game.</sys:String>
     <sys:String x:Key="str.System.SelfTest.Error">Self-Test failed: {0}</sys:String>
@@ -768,7 +774,7 @@
     <sys:String x:Key="str.Snapshot.Family">Type:</sys:String>
     <sys:String x:Key="str.Tip.Snapshot.Family">Type-family narrowing applied ON TOP of Scope. "All numeric" captures every eligible width; "Integers only" keeps Int8/16/32/64 (+ unsigned) and drops Float/Double; "Floats only" keeps Float/Double and drops every integer. A source-level cut that shrinks the snapshot DB when the hunt is type-specific — floats for HP/MP/coordinates, integers for counts/flags/IDs. Lossy by design: re-capture to bring the other family back.</sys:String>
     <sys:String x:Key="str.Snapshot.MaxDataset">Max size:</sys:String>
-    <sys:String x:Key="str.Tip.Snapshot.MaxDataset">Opt-in ceiling checked during a capture. When the live database size crosses this, the capture stops early and KEEPS the partial snapshot (the first-N objects scanned). "Off" disables the cap. This is distinct from the per-game quota, which only evicts whole OLDER snapshots AFTER a capture finishes — it cannot bound a single oversized capture, so a huge game can balloon to many GB before any check. Use the cap (and Estimate size) on large games.</sys:String>
+    <sys:String x:Key="str.Tip.Snapshot.MaxDataset">Opt-in ceiling checked during a capture. When this capture alone has added more than this to the database, it stops early and KEEPS the partial snapshot (the first-N objects scanned). "Off" disables the cap. This is distinct from the per-game quota, which only evicts whole OLDER snapshots AFTER a capture finishes — it cannot bound a single oversized capture, so a huge game can balloon to many GB before any check. Use the cap (and Estimate size) on large games.</sys:String>
     <sys:String x:Key="str.Snapshot.Estimate">Estimate size</sys:String>
     <sys:String x:Key="str.Tip.Snapshot.Estimate">Pre-flight check: walks a small SAMPLE of objects (spread across the index space) with the current options, models the on-disk row cost, and extrapolates to the full object count — WITHOUT writing the database. Gives a "~X GB" go/no-go before committing to a multi-GB capture on a huge game.</sys:String>
     <sys:String x:Key="str.Snapshot.GameOnly">Game objects only</sys:String>
@@ -954,6 +960,7 @@
     <sys:String x:Key="str.Tip.ClassFilter.AutoDetect">Pre-tick classes that are provably engine/system noise — UI widgets, sound, textures, materials, particles, anim instances, or classes in an engine package. Safe by construction (never your gameplay classes); the picks are reversible — untick any you want to keep.</sys:String>
 
     <!-- Class Pivot: right-click hide + hidden-class chips -->
+    <sys:String x:Key="str.Pivot.Discover.SnapshotGone">The snapshot these targets came from is no longer in the list. Search for changed targets again.</sys:String>
     <sys:String x:Key="str.Pivot.HideClass">Hide selected class from picker</sys:String>
     <sys:String x:Key="str.Pivot.HiddenHeader">Hidden classes (Pivot only):</sys:String>
 
@@ -1136,6 +1143,11 @@
     <sys:String x:Key="str.PropertySearch.ForceValue">Force value…</sys:String>
     <!-- [LEAD-PROPSEARCH-TOPTIONAL-LEAVES] Copy Offset / Freeze / Force on a deep (nested) row. {0} = the dotted path. -->
     <sys:String x:Key="str.PropertySearch.NestedNoAction">Not done: {0} is a nested field. Copy Offset, Freeze and Force act on a class's own fields: past a container its offset is the element's, and inside an optional it may hold no value. List the class's instances with finder, then drill the path in Live Walker.</sys:String>
+    <!-- The Property column's tooltip on one value of a fixed-length array. {0} = the array's name, {1} = its length, {2} = values listed, {3} = its last index. -->
+    <sys:String x:Key="str.PropertySearch.ArrayValue">One of the {1} values of {0}, an array of a fixed length.</sys:String>
+    <sys:String x:Key="str.PropertySearch.ArrayValueOfMany">One of the {1} values of {0}, an array of a fixed length. A search lists the first {2}: for a later one, search for its own name, up to {0}[{3}].</sys:String>
+    <!-- Added to the status line after a cheat table is made. {0} = how many values got no record, {1} = the most one array gets. -->
+    <sys:String x:Key="str.InterestingProps.ArrayValuesLeftOut"> ({0} array value(s) left out: at most {1} records per array)</sys:String>
     <sys:String x:Key="str.PropertySearch.ForcedHeader">Forced fields:</sys:String>
     <sys:String x:Key="str.PropertySearch.ForcedClearAll">Clear all</sys:String>
     <sys:String x:Key="str.Tip.PropertySearch.ForcedClearAll">Release every forced-field hold (best-effort restore each numeric field's captured base; a pointer forced to null is not put back).</sys:String>
@@ -1519,6 +1531,8 @@
     <sys:String x:Key="str.LF.Save.Done">Saved {0} row(s) to {1}</sys:String>
     <sys:String x:Key="str.LF.Save.Failed">Save failed: {0}</sys:String>
     <!-- [EXTPR-539-540-2026-10-02] Remedies for a cut page, offered only when the fetch limit is what cut it. -->
+    <sys:String x:Key="str.LF.Baseline.OtherGame">The baseline was recorded on another game, so it was dropped. Record this game idle, then Set Baseline.</sys:String>
+    <sys:String x:Key="str.LF.Baseline.RowsOtherGame">These rows are from another game. Record this game idle first, then Set Baseline.</sys:String>
     <sys:String x:Key="str.LF.Cap.MoreRows">; a higher Fetch limit shows more</sys:String>
     <sys:String x:Key="str.LF.Cap.BaselineRemedy">Raise the Fetch limit and record the baseline again to avoid it.</sys:String>
     <sys:String x:Key="str.LF.Cap.DiffRaise">A higher Fetch limit brings it back (Refresh after Stop; a partial baseline must be recorded again), as does a shorter recording window.</sys:String>
@@ -1808,6 +1822,9 @@
     <sys:String x:Key="str.Force.TemplatesOnly">Only templates of {0} exist right now ({1}: class default objects and their subobjects), and a Force never writes a template, since every later spawn copies it. To change one anyway, edit its address from the Instances tab.</sys:String>
     <sys:String x:Key="str.TP.StArmed">⏳ Hold @0 on {0} is ARMED but holding nothing yet — no live instance of {1} or any subclass exists right now. It applies as soon as one spawns; Reset releases it.</sys:String>
     <sys:String x:Key="str.TP.StGodModeNotWritten">⚠ Force {0}: the pawn was found, but its protection flag could not be written (DLL error {1}).</sys:String>
+    <sys:String x:Key="str.TP.StGodModeOffNoPawn">✓ God Mode is off: nothing is held any more. There was no pawn to set back (it is made as the game makes it).</sys:String>
+    <sys:String x:Key="str.TP.StHeldPending">Held at {0}×, and nothing to hold it on right now (menu or loading): the next pawn or level gets it.</sys:String>
+    <sys:String x:Key="str.TP.StDirHeldPending">Held, and no pawn to hold it on right now (menu or loading): the next one gets it.</sys:String>
     <sys:String x:Key="str.TP.StRearmRefused">Hold @0 refused (DLL error {0}). The earlier hold on {1} stays armed; Reset releases it.</sys:String>
     <sys:String x:Key="str.TP.FgHeader">Keep Foreground</sys:String>
     <sys:String x:Key="str.TP.FgState">State:</sys:String>
@@ -2192,10 +2209,15 @@ A .preclear.bak copy is written first, so this can be recovered by hand from the
     <sys:String x:Key="str.LiveWalker.FuncCopyBaked">AA(Baked)</sys:String>
     <sys:String x:Key="str.LiveWalker.FunctionsLoading">⚠ {0}: nothing done — this object's functions are still loading, and the rows shown are the previous object's.</sys:String>
     <sys:String x:Key="str.LiveWalker.NoRowAddress">⚠ {0}: nothing done — no address was read for this row, and none is worked out from its offset.</sys:String>
+    <!-- A movement override or a time lever the DLL did not apply. {0} = its name. -->
+    <sys:String x:Key="str.TP.StOverrideHeldNotWritten">⚠ {0}: the value could not be written, but the override is held and written again every tick. Reset releases it.</sys:String>
+    <sys:String x:Key="str.TP.StOverrideUnreadable">⚠ {0}: the value was not found, could not be read, or is 0 right now (as in a cutscene, or while swimming or riding). Nothing was changed; try again in normal play.</sys:String>
+    <sys:String x:Key="str.TP.StOverrideNotReady">⚠ {0}: the DLL is not ready (no world yet, or it is shutting down). Nothing was changed.</sys:String>
     <sys:String x:Key="str.TP.FlyNoclipNotApplied">noclip asked, collision still on</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionNotRestored">noclip off, collision still off</sys:String>
     <!-- [SOLIDE-RELATED-STOPS] Detect Stealth Meter whose search of the player's objects stopped short. {0} = the causes. -->
     <sys:String x:Key="str.TP.StealthStopsLead"> ⚠ Not every object the player owns was searched, so a meter may have been missed: {0}.</sys:String>
+    <sys:String x:Key="str.TP.FlyAlreadyFlying">Fly is off, but the pawn is already in flying mode (MovementMode = {0}{1}): the game's own flight, or a Fly that has not landed yet.</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOn">, collision on</sys:String>
     <sys:String x:Key="str.TP.FlyCollisionOff">, collision off</sys:String>
     <sys:String x:Key="str.ValueSearch.GroupDropped">⚠ {0:N0} more matching object(s) were let go to save the game's memory and are not in this list — use more distinctive values, or tick "Game classes only"</sys:String>

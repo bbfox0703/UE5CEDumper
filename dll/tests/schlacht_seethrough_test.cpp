@@ -199,6 +199,7 @@ static FxSceneHit g_sticky;
 constexpr double kCamLocDefault[3] = { 100.5, 200.25, 300.125 };          // exact in float and double alike
 static double g_camLoc[3] = { kCamLocDefault[0], kCamLocDefault[1], kCamLocDefault[2] };
 static double g_camRot[3] = { 0, 0, 0 };                                  // Pitch, Yaw, Roll: forward is +X
+constexpr int32_t kActorHiddenAt = 0x28;                                   // Actor.bHidden, a native bool
 static std::unordered_map<uintptr_t, uint8_t> g_gameHidden;               // what each actor's hidden flag is now
 static std::function<void(int)> g_onTrace;                                // argument: traces since it was armed
 static int g_onTraceCalls = 0;
@@ -363,7 +364,10 @@ extern "C" int32_t UE5_CallProcessEventEx(uintptr_t instance, uintptr_t ufunc, u
                 const auto f = g_hideFallback.find(key);
                 if (f != g_hideFallback.end()) rc = f->second;
             }
-            if (rc == 0) g_gameHidden[instance] = flag;
+            if (rc == 0) {
+                g_gameHidden[instance] = flag;
+                std::ignore = Macht::WriteBytes(instance + kActorHiddenAt, &flag, 1);   // the setter writes Actor.bHidden
+            }
             onHide = g_onHide;
             break;
         }
@@ -729,6 +733,7 @@ static uintptr_t g_fnCamLoc, g_fnCamRot, g_fnCamLocF, g_fnCamRotF, g_fnCamRotNoL
 static uintptr_t g_cdoActorChannel, g_cdoKslEx, g_cdoKsl, g_cdoKsl2, g_cdoKslOther, g_cdoActor, g_cdoActorOther,
     g_cdoActor2;
 static uintptr_t g_wall[kWalls];
+static uintptr_t g_fActorHidden;   // Actor's bHidden property
 static uintptr_t g_wallA, g_wallB, g_wallC, g_wallD;
 static uintptr_t g_smc0, g_smc1;     // StaticMeshComponent_0 (outer WallC), _1 (outer WallB)
 static uintptr_t g_sub[4];           // SubComp1 (outer WallD) .. SubComp4 (outer SubComp3)
@@ -999,6 +1004,19 @@ static int FxGameHidden(uintptr_t actor) {
     const auto it = g_gameHidden.find(actor);
     return it == g_gameHidden.end() ? -1 : it->second;
 }
+// The game itself, or an earlier copy of the DLL, set the flag: no call of this run did.
+static void FxGameHides(uintptr_t actor, bool hidden) {
+    std::lock_guard<std::mutex> lk(g_engMu);
+    const uint8_t flag = hidden ? 1 : 0;
+    g_gameHidden[actor] = flag;
+    std::ignore = Macht::WriteBytes(actor + kActorHiddenAt, &flag, 1);
+}
+// g_engMu held. Every actor shows again, and no call has touched one.
+static void FxShowAllLocked() {
+    const uint8_t shown = 0;
+    for (const auto& [actor, flag] : g_gameHidden) std::ignore = Macht::WriteBytes(actor + kActorHiddenAt, &shown, 1);
+    g_gameHidden.clear();
+}
 static void FxOnTrace(std::function<void(int)> fn) {
     std::lock_guard<std::mutex> lk(g_engMu);
     g_onTrace = std::move(fn);
@@ -1022,7 +1040,7 @@ static void FxClearScripts() {
     g_camLocRc = g_camRotRc = 0;
     for (int i = 0; i < 3; ++i) g_camLoc[i] = kCamLocDefault[i];
     g_camRot[0] = g_camRot[1] = g_camRot[2] = 0;
-    g_gameHidden.clear();
+    FxShowAllLocked();
     g_onTraceCalls = 0;
 }
 static void FxClearRecorders() {
@@ -1235,7 +1253,7 @@ static void FxReset(bool defaultWorld = true) {
         // The disable above un-hides the last scenario's record into the fake game; a scenario starts from a game no
         // call has touched, so "never ran" stays readable.
         std::lock_guard<std::mutex> lk(g_engMu);
-        g_gameHidden.clear();
+        FxShowAllLocked();
     }
     if (defaultWorld) FxWorldDefault();
     {
@@ -1284,6 +1302,8 @@ static void FxBuildWorld() {
     // ── classes ──
     g_cObject = FxClass("Object", 0, kUObjectHeaderBytes);
     g_cActor = FxClass("Actor", g_cObject, kActorBytes);
+    g_fActorHidden = FxField(kBoolProperty, "bHidden", kActorHiddenAt, 1, 0);
+    FxSetPtr(g_cActor, DynOff::USTRUCT_CHILDPROPS, g_fActorHidden);
     g_cStaticMeshActor = FxClass("StaticMeshActor", g_cActor, kActorBytes);
     g_cPawn = FxClass("Pawn", g_cActor, kActorBytes);
     g_cCharacter = FxClass("Character", g_cPawn, kActorBytes);
@@ -1450,6 +1470,8 @@ static void FxBuildWorld() {
     g_poolDefault[kIdxNpc] = g_npc;
     g_poolDefault[kIdxMaterial] = g_material;
     g_poolDefault[kIdxSpectator] = g_spectator;
+    for (int32_t i = 0; i < kPoolSlots; ++i)
+        if (g_poolDefault[i]) FxPut32(g_poolDefault[i], Grimoire::OFF_UOBJECT_INDEX, static_cast<uint32_t>(i));
 
     // ── the world graph ──
     g_world0 = FxObj(g_cWorld, "World_0", 0);
@@ -2832,11 +2854,122 @@ static void G2Diff() {
     }
 }
 
-// RESOLVE, then HIT, then DIFF: the order main runs them in, after TRACE and before HIDECODES.
+// HIDDEN: a wall the game itself hides (a door that opened, a streamed-out piece) still blocks a trace.
+static void G2Hidden() {
+    blk("HIDDEN - what the game hides is not see-through's to hide or to show again");
+    {
+        G2Start("HIDDEN.01");
+        FxGameHides(g_wallA, true);
+        FxScene({ FxHitAt(kIdxWallA, kG2NearT), FxHitAt(kIdxWallB, kG2NearT + kG2WallStep) });
+        size_t mark = FxCallMark();
+        FxTickNow();
+        check("HIDDEN.01 hidden by the game: passed through, and the wall behind it is the one hidden at depth 1",
+              FxHides(g_wallA, -1, mark) == 0 && FxHides(g_wallB, 1, mark) == 1 && G2RecordIs(FxSet({ g_wallB })),
+              G2Got(mark));
+        FxScene({});
+        mark = FxCallMark();
+        FxTickNow();
+        check("HIDDEN.01 looking away: WallB is shown again, the game's own hidden wall is not",
+              FxHides(g_wallB, 0, mark) == 1 && FxHides(g_wallA, -1, mark) == 0 && FxRecordNow().empty(), G2Got(mark));
+    }
+    {
+        G2Start("HIDDEN.02");
+        G2GoodTick("HIDDEN.02");
+        FxScene({ FxHitAt(kIdxWallA, kG2NearT), FxHitAt(kIdxWallB, kG2NearT + kG2WallStep) });
+        const size_t mark = FxCallMark();
+        FxTickNow();
+        check("HIDDEN.02 hidden by see-through: it keeps its place in the depth, and WallB is left alone",
+              FxCount(FxKind::Hide, mark) == 0 && G2RecordIs(FxSet({ g_wallA })), G2Got(mark));
+    }
+    {
+        G2Start("HIDDEN.03");
+        FxSetPtr(g_cActor, DynOff::USTRUCT_CHILDPROPS, 0);
+        DynOff::RetireFamilyEpoch();
+        FxGameHides(g_wallA, true);
+        G2GoodTick("HIDDEN.03 no reflected bHidden");
+        check("HIDDEN.03 no reflected bHidden: the wall is hidden as before", G2RecordIs(FxSet({ g_wallA })), "");
+        FxSetPtr(g_cActor, DynOff::USTRUCT_CHILDPROPS, g_fActorHidden);
+        DynOff::RetireFamilyEpoch();
+    }
+    FxReset();
+}
+
+// [SEETHRU-FREED-ACTOR-2026-12-30] A level travel destroys what see-through hid, and the engine gives the memory to
+// another object: the record is of objects, not of addresses.
+static void G2Gone() {
+    blk("GONE - an actor that was destroyed, or replaced at its address, is dropped from the record without a call");
+    auto hidden = [](const char* who) { G2Start(who); G2GoodTick(who); };
+    auto renamed = [](bool on) { FxPut32(g_wallA, Grimoire::OFF_UOBJECT_NAME + 4, on ? 7u : 0u); };
+    {
+        hidden("GONE.01");
+        FxPoolPut(kIdxWallA, 0);
+        FxScene({});
+        const size_t mark = FxCallMark();
+        FxTickNow();
+        check("GONE.01 destroyed: the next tick drops it and calls nothing on it",
+              FxHides(g_wallA, -1, mark) == 0 && FxRecordNow().empty(), G2Got(mark));
+        FxPool(FxPoolVariant::Default);
+    }
+    {
+        hidden("GONE.02");
+        renamed(true);
+        FxGameHides(g_wallA, true);
+        FxScene({ FxHitAt(kIdxWallA, kG2NearT), FxHitAt(kIdxWallB, kG2NearT + kG2WallStep) });
+        size_t mark = FxCallMark();
+        FxTickNow();
+        check("GONE.02 another actor at its address, hidden by the game: not taken for ours, and WallB behind it is hidden",
+              FxHides(g_wallA, -1, mark) == 0 && FxHides(g_wallB, 1, mark) == 1 && G2RecordIs(FxSet({ g_wallB })),
+              G2Got(mark));
+        FxScene({});
+        mark = FxCallMark();
+        FxTickNow();
+        check("GONE.02 looking away: the game's actor stays hidden", FxHides(g_wallA, -1, mark) == 0, G2Got(mark));
+        renamed(false);
+        FxGameHides(g_wallA, false);
+    }
+    {
+        hidden("GONE.03");
+        renamed(true);
+        const size_t mark = FxCallMark();
+        std::ignore = Schlacht::SetEnabled(false, Schlacht::kOwnerNone);
+        check("GONE.03 an OFF un-hides nothing that is not ours", FxHides(g_wallA, -1, mark) == 0 && FxRecordNow().empty(),
+              G2Got(mark));
+        renamed(false);
+    }
+    {
+        hidden("GONE.04");
+        g_responsive.store(false);
+        std::ignore = Schlacht::SetEnabled(false, Schlacht::kOwnerNone);
+        FxPoolPut(kIdxWallA, 0);
+        const size_t mark = FxCallMark();
+        g_responsive.store(true);
+        const bool ended = waitFor([] { return !FxRestorePending(); }, 5000);
+        check("GONE.04 the deferred restore finds it gone: no call, and the wait ends",
+              ended && FxHides(g_wallA, -1, mark) == 0 && FxRecordNow().empty(), G2Got(mark));
+        FxPool(FxPoolVariant::Default);
+    }
+    {
+        hidden("GONE.05");
+        renamed(true);                 // the wall is gone and a new actor stands there
+        FxGameHides(g_wallA, false);
+        FxTickNow();                   // ... which is in the way too: hidden, and now ours
+        FxScene({});
+        const size_t mark = FxCallMark();
+        FxTickNow();
+        check("GONE.05 the new actor at that address, once hidden by us, is shown again",
+              FxHides(g_wallA, 0, mark) == 1 && FxRecordNow().empty(), G2Got(mark));
+        renamed(false);
+    }
+    FxReset();
+}
+
+// RESOLVE, then HIT, then DIFF, then HIDDEN: the order main runs them in, after TRACE and before HIDECODES.
 static void Blocks_G2() {
     G2Resolve();
     G2Hit();
     G2Diff();
+    G2Hidden();
+    G2Gone();
 }
 
 // ══ G3: HIDECODES, DISPATCHFAIL, ENABLE, DISABLE, PENDING, GIVEUP ══════════════════════════════════════════════════
@@ -3863,11 +3996,8 @@ static std::string OffUnresponsiveWaits(int kept) {
                  "resume to restore them", kept);
 }
 
-// The fake game's hidden flag, set as an earlier copy's hide would have left it: no hide of this run made it so.
-static void GameHiddenSet(uintptr_t actor, bool hidden) {
-    std::lock_guard<std::mutex> lk(g_engMu);
-    g_gameHidden[actor] = static_cast<uint8_t>(hidden ? 1 : 0);
-}
+// The fake game's hidden flag, set as an earlier copy's hide would have left it.
+static void GameHiddenSet(uintptr_t actor, bool hidden) { FxGameHides(actor, hidden); }
 
 // For `got`: the SetActorHiddenInGame calls since `from`, as Name:bNewHidden=rc, marked when made on main.
 static std::string HidesStr(size_t from) {

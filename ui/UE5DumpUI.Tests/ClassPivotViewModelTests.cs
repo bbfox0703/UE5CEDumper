@@ -60,9 +60,9 @@ public class ClassPivotViewModelTests : IDisposable
     /// class load it ends with, settle. The refresh runs on the thread pool: a test that went straight on would race it,
     /// and if it landed after a DataTable was picked, its class reload would replace PendingLoad and, with a class still
     /// picked from a snapshot source, clear the table's fields.</summary>
-    private static async Task ConnectAsync(ClassPivotViewModel vm)
+    private static async Task ConnectAsync(ClassPivotViewModel vm, string peHash = "")
     {
-        vm.SetEngineState(new EngineState());
+        vm.SetEngineState(new EngineState { PeHash = peHash });
         await vm.PendingRefresh!;
         await SettleLoadsAsync(vm);
     }
@@ -91,6 +91,7 @@ public class ClassPivotViewModelTests : IDisposable
         public int ClassCalls;
         public int FieldCalls;
         public bool FailList;
+        public int ArrayPropsDelayMs;
         public CountingStore(ISnapshotStore inner) => _inner = inner;
 
         public Task<IReadOnlyList<PivotClassInfo>> ListPivotClassesAsync(long s, CancellationToken ct = default)
@@ -117,7 +118,11 @@ public class ClassPivotViewModelTests : IDisposable
         public Task<PivotResult> PivotAsync(PivotQuery q, CancellationToken ct = default) => _inner.PivotAsync(q, ct);
         public Task<IReadOnlyList<PivotClassInfo>> ListPivotArrayClassesAsync(long s, CancellationToken ct = default) => _inner.ListPivotArrayClassesAsync(s, ct);
         public Task<IReadOnlyList<PivotArrayFieldInfo>> ListPivotArrayFieldsAsync(long s, string c, CancellationToken ct = default) => _inner.ListPivotArrayFieldsAsync(s, c, ct);
-        public Task<IReadOnlyList<PivotFieldInfo>> ListPivotArrayPropsAsync(long s, string c, string af, CancellationToken ct = default) => _inner.ListPivotArrayPropsAsync(s, c, af, ct);
+        public async Task<IReadOnlyList<PivotFieldInfo>> ListPivotArrayPropsAsync(long s, string c, string af, CancellationToken ct = default)
+        {
+            await Task.Delay(ArrayPropsDelayMs, ct);
+            return await _inner.ListPivotArrayPropsAsync(s, c, af, ct);
+        }
         public Task<PivotResult> PivotArrayAsync(ArrayPivotQuery q, CancellationToken ct = default) => _inner.PivotArrayAsync(q, ct);
         public Task<int> EnforceQuotaAsync(long b, CancellationToken ct = default) => _inner.EnforceQuotaAsync(b, ct);
         public HashSet<string> GetClassDenylist(DenylistScope scope) => _inner.GetClassDenylist(scope);
@@ -1622,6 +1627,130 @@ public class ClassPivotViewModelTests : IDisposable
         Assert.Equal(new[] { "Damage" }, vm.Fields.Select(f => f.Name));
     }
 
+    /// <summary>[CLASSPIVOT-DT-CONNECT-RACE] A class reload that lands while a table is shown changes the class behind
+    /// it; the fields on screen are the table's.</summary>
+    [Fact]
+    public async Task InDataTableSource_AClassReload_LeavesTheTablesFieldsAlone()
+    {
+        var store = new ArrayFieldGatedStore();
+        var vm = new ClassPivotViewModel(store, new MockLoggingService(), null, new DtDumpService());
+        store.ArrayFieldsOfA.SetResult(ItemsArray);
+        await PickArrayClassAAsync(vm);
+        await SettleLoadsAsync(vm);
+        await ConnectAsync(vm);
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        vm.SelectedDataTable = vm.DataTables[0];
+        await SettleLoadsAsync(vm);
+        Assert.Equal(new[] { "Damage" }, vm.Fields.Select(f => f.Name));
+
+        await vm.RefreshAsync();                        // lists the scalar classes: A is not one, so it is let go
+        await SettleLoadsAsync(vm);
+
+        Assert.Equal(new[] { "Damage" }, vm.Fields.Select(f => f.Name));
+        Assert.True(vm.CanRunPivot);
+    }
+
+    /// <summary>...and the other way round: a look at Snapshot and back, with the table still picked.</summary>
+    [Fact]
+    public async Task BackToTheDataTableSource_ATableStillPicked_ShowsItsFields()
+    {
+        await SeedInventoryAsync();
+        var vm = new ClassPivotViewModel(_store, new MockLoggingService(), null, new DtDumpService());
+        await ConnectAsync(vm, "G");
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        vm.SelectedDataTable = vm.DataTables[0];
+        await SettleLoadsAsync(vm);
+
+        vm.SelectedSource = "Snapshot";
+        await SettleLoadsAsync(vm);
+        Assert.DoesNotContain(vm.Fields, f => f.Name == "Damage");
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+
+        Assert.NotNull(vm.SelectedDataTable);
+        Assert.Equal(new[] { "Damage" }, vm.Fields.Select(f => f.Name));
+        Assert.True(vm.CanRunPivot);
+    }
+
+    /// <summary>The table goes with the game; the fields shown under Snapshot are the class's, from the disk.</summary>
+    [Fact]
+    public async Task ADisconnect_WithATablePickedBehindIt_LeavesTheClassesFieldsAlone()
+    {
+        await SeedInventoryAsync();
+        var vm = new ClassPivotViewModel(_store, new MockLoggingService(), null, new DtDumpService());
+        await ConnectAsync(vm, "G");
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        vm.SelectedDataTable = vm.DataTables[0];
+        await SettleLoadsAsync(vm);
+        vm.SelectedSource = "Snapshot";
+        await SettleLoadsAsync(vm);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+        var fields = vm.Fields.Select(f => f.Name).ToList();
+        Assert.NotEmpty(fields);
+
+        vm.ClearOnDisconnect();
+        await SettleLoadsAsync(vm);
+
+        Assert.Null(vm.SelectedDataTable);
+        Assert.NotNull(vm.SelectedClass);
+        Assert.Equal(fields, vm.Fields.Select(f => f.Name));
+    }
+
+    /// <summary>A class list still loading when the source becomes the DataTable one: what follows it is not the
+    /// table's.</summary>
+    [Fact]
+    public async Task AClassListStillLoading_WhenTheDataTableSourceIsPicked_PutsNoClassFieldsThere()
+    {
+        await SeedInventoryAsync();
+        var vm = new ClassPivotViewModel(_store, new MockLoggingService(), null, new DtDumpService());
+        await ConnectAsync(vm, "G");
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        vm.SelectedDataTable = vm.DataTables[0];
+        await SettleLoadsAsync(vm);
+        vm.SelectedSource = "Snapshot";
+        await SettleLoadsAsync(vm);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+
+        vm.SelectedSource = "Snapshot Array";       // the first scan for this source: not cached
+        var scan = vm.PendingLoad!;
+        vm.SelectedSource = "DataTable";
+        vm.CancelPendingWork();                     // and it ends without a list
+        await scan;
+        await SettleLoadsAsync(vm);
+
+        Assert.DoesNotContain(vm.Fields, f => f.Name != "Damage");
+    }
+
+    /// <summary>A look at the DataTable source and back: the class is still picked, so its fields are shown again.
+    /// </summary>
+    [Fact]
+    public async Task BackFromTheDataTableSource_AClassStillPicked_ShowsItsFields()
+    {
+        await SeedInventoryAsync();
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        await SettleLoadsAsync(vm);
+        vm.SelectedClass = vm.Classes.First();
+        await SettleLoadsAsync(vm);
+        var fields = vm.Fields.Select(f => f.Name).ToList();
+        Assert.NotEmpty(fields);
+
+        vm.SelectedSource = "DataTable";
+        await SettleLoadsAsync(vm);
+        Assert.Empty(vm.Fields);
+        vm.SelectedSource = "Snapshot";
+        await SettleLoadsAsync(vm);
+
+        Assert.NotNull(vm.SelectedClass);
+        Assert.Equal(fields, vm.Fields.Select(f => f.Name));
+    }
+
     [Fact]
     public async Task InArraySource_ASnapshotSwitch_SupersedesTheOldSnapshotsArrayFieldLoad()
     {
@@ -2209,5 +2338,105 @@ public class ClassPivotViewModelTests : IDisposable
         Assert.NotNull(vm.SelectedSnapshot);
         Assert.NotEqual(doomed, vm.SelectedSnapshot!.Id);
         Assert.Equal(vm.Snapshots[0].Id, vm.SelectedSnapshot!.Id);
+    }
+
+    // ---- [PIVOT-USE-STALE-SNAPSHOT-2026-12-30] "Use" names a snapshot of the list on screen ----
+
+    [Fact]
+    public async Task UseDiscoverCandidate_AfterARefresh_PicksTheListsOwnSnapshot()
+    {
+        await SeedBeforeAfterAsync();
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        await vm.RunDiscoverCommand.ExecuteAsync(null);
+        var gold = vm.DiscoverResults.First(c => c.PropName == "Gold");
+        await vm.RefreshAsync();                            // the list holds new instances of the same snapshots
+
+        await vm.UseDiscoverCandidateAsync(gold);
+
+        Assert.Contains(vm.Snapshots, s => ReferenceEquals(s, vm.SelectedSnapshot));
+        Assert.NotEmpty(vm.Results);
+    }
+
+    [Fact]
+    public async Task UseDiscoverCandidate_WhoseSnapshotWasDeleted_SaysSoAndRunsNothing()
+    {
+        await SeedBeforeAfterAsync();
+        var vm = NewVm();
+        await vm.RefreshAsync();
+        await vm.RunDiscoverCommand.ExecuteAsync(null);
+        var gold = vm.DiscoverResults.First(c => c.PropName == "Gold");
+        await _store.DeleteSnapshotAsync(2, ct: TestContext.Current.CancellationToken);
+        await vm.RefreshAsync();
+
+        await vm.UseDiscoverCandidateAsync(gold);
+
+        Assert.Empty(vm.Results);
+        Assert.Equal(1, vm.SelectedSnapshot?.Id);
+        Assert.Contains("no longer", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task UseDiscoverCandidate_WhoseSnapshotWasDeleted_SaysSoAfterAChainOfLoads()
+    {
+        await SeedCargoBeforeAfterAsync();
+        var vm = new ClassPivotViewModel(new CountingStore(_store) { ArrayPropsDelayMs = 200 }, new MockLoggingService());
+        await vm.RefreshAsync();
+        await vm.RunDiscoverCommand.ExecuteAsync(null);
+        var cand = vm.DiscoverResults.First(c => c.PropName == "Cargo[1].Quantity");
+        await _store.DeleteSnapshotAsync(2, ct: TestContext.Current.CancellationToken);
+        await vm.RefreshAsync();
+        vm.SelectedSource = "Snapshot Array";
+        await SettleLoadsAsync(vm);
+
+        vm.SelectedClass = vm.Classes.First(c => c.ClassName == "PlayerState");   // its arrays, then the first one's fields
+        await vm.UseDiscoverCandidateAsync(cand);
+        await SettleLoadsAsync(vm);
+
+        Assert.Contains("no longer", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task ADifferentGame_TakesDownTheDiscoveredTargets()
+    {
+        _store.SetActiveGame("A");
+        await SeedBeforeAfterAsync();
+        await SeedGameAsync("B", 2, "BP_B_C");
+        var vm = NewVm();
+        vm.SetEngineState(Game("A"));
+        await vm.PendingRefresh!;
+        await vm.RunDiscoverCommand.ExecuteAsync(null);
+        Assert.NotEmpty(vm.DiscoverResults);
+
+        vm.SetEngineState(Game("A"));                       // a same-game re-scan keeps them
+        await vm.PendingRefresh!;
+        Assert.NotEmpty(vm.DiscoverResults);
+        vm.SetEngineState(Game("B"));
+        await vm.PendingRefresh!;
+
+        Assert.Empty(vm.DiscoverResults);
+        Assert.Equal("", vm.DiscoverStatus);
+    }
+
+    // ---- [PIVOT-OLD-ROWS-BACK-2026-12-30] rows taken down stay down ----
+
+    [Theory]
+    [InlineData("class")]
+    [InlineData("source")]
+    public async Task AResultFilterTypedAfterTheTargetChanged_DoesNotBringTheOldRowsBack(string what)
+    {
+        await SeedSessionAsync("G-T");
+        var vm = await PivotAfterConnectAsync("T");
+        Assert.True(vm.CanUseResultRowActions);
+        if (what == "class") vm.SelectedClass = null;
+        else vm.SelectedSource = "Snapshot Array";
+        if (vm.PendingLoad != null) await vm.PendingLoad;
+        Assert.Empty(vm.Results);
+
+        vm.ResultFilter = "1";
+        vm.ResultFilter = "";
+
+        Assert.Empty(vm.Results);
+        Assert.False(vm.CanUseResultRowActions);
     }
 }

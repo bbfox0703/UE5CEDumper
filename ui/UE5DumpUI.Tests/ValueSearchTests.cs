@@ -1262,9 +1262,12 @@ public class ValueSearchTests
         // NotImplementedException here and the probe swallows it, so counting is the only
         // way to see whether the probe was opened at all.
         public int DiagnosticsCalls { get; private set; }
-        public override Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, CancellationToken ct = default)
+        /// <summary>A probe's cost is this process's commands: another client of the same DLL is no part of it.</summary>
+        public bool AllAskedForOwnCommands { get; private set; } = true;
+        public override Task<DiagnosticsResult> GetDiagnosticsAsync(int limit = 25, bool ownCommands = false, CancellationToken ct = default)
         {
             DiagnosticsCalls++;
+            AllAskedForOwnCommands &= ownCommands;
             return Task.FromResult(new DiagnosticsResult());
         }
 
@@ -1306,6 +1309,8 @@ public class ValueSearchTests
             CancellationToken ct = default)
         {
             Refines.Add((sessionId, scanType, value, value2, roundMode, caseSensitive));
+            if (RefineHangs) return Task.Delay(Timeout.Infinite, ct).ContinueWith<ValueScanRefineResult>(
+                _ => throw new OperationCanceledException(ct), ct, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return Task.FromResult(NextRefineResult);
         }
 
@@ -1313,6 +1318,9 @@ public class ValueSearchTests
         /// (null when the caller passed none) — lets tests assert the class
         /// filter threads its excluded set into the server window query.</summary>
         public IReadOnlyList<string>? LastQueryExclude { get; private set; }
+
+        /// <summary>A refine answers only by being cancelled, as one the user gives up on does.</summary>
+        public bool RefineHangs { get; set; }
 
         public override Task<ValueScanWindowResult> QueryCandidatesAsync(
             ulong sessionId, int offset, int limit,
@@ -1365,6 +1373,8 @@ public class ValueSearchTests
         {
             GroupRefines.Add((sessionId, slots.ToList()));
             LastGroupRefineRoundMode = roundMode;
+            if (RefineHangs) return Task.Delay(Timeout.Infinite, ct).ContinueWith<GroupScanRefineResult>(
+                _ => throw new OperationCanceledException(ct), ct, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return Task.FromResult(NextGroupRefineResult);
         }
 
@@ -2928,6 +2938,7 @@ public class ValueSearchTests
 
         Assert.Single(fake.Begins);
         Assert.True(fake.DiagnosticsCalls > 0);
+        Assert.True(fake.AllAskedForOwnCommands);
     }
 
     [Fact]
@@ -3532,6 +3543,79 @@ public class ValueSearchTests
         Assert.Equal(ValueScanType.Changed, st);
         Assert.Null(val);
         Assert.Null(val2);
+    }
+
+    /// <summary>[VS-CANCELLED-REFINE-2026-12-30] Cancel stops the wait, not the DLL: it prunes the session all the same. The
+    /// rows shown after it are the session's own, never the old page with new rows added under it.</summary>
+    [Fact]
+    public async Task NextScan_Cancelled_ShowsWhatTheSessionHoldsNow()
+    {
+        var (vm, fake) = MakeVm();
+        fake.NextBeginResult = new ValueScanBeginResult
+        {
+            SessionId = 7UL, Total = 5000,
+            Candidates = { new ValueCandidate { Addr = "0x1000" }, new ValueCandidate { Addr = "0x2000" } },
+        };
+        vm.SelectedScanType = ValueScanType.Exact;
+        vm.Value = "100";
+        await vm.FirstScanCommand.ExecuteAsync(null);
+        Assert.Empty(fake.Queries);
+
+        fake.RefineHangs = true;
+        fake.NextWindowResult = new ValueScanWindowResult
+        {
+            SessionId = 7UL, Total = 1200, FilteredTotal = 1200, Candidates = { new ValueCandidate { Addr = "0x2000" } },
+        };
+        vm.SelectedScanType = ValueScanType.Decreased;
+        var next = vm.NextScanCommand.ExecuteAsync(null);
+        vm.CancelScanCommand.Execute(null);
+        await next;
+
+        Assert.Equal(0, Assert.Single(fake.Queries).Item2);
+        Assert.Equal("0x2000", Assert.Single(vm.Candidates).Addr);
+        Assert.Equal(1200, vm.Total);
+        Assert.Contains("1200", vm.StatusText);
+        Assert.False(vm.IsScanning);
+    }
+
+    [Fact]
+    public async Task GroupNextScan_Cancelled_ShowsWhatTheSessionHoldsNow()
+    {
+        var (vm, fake) = MakeVm();
+        vm.IsGroupMode = true;
+        vm.GroupInputs[0].Value = "24";
+        vm.GroupInputs[1].Value = "10";
+        fake.NextGroupBeginResult = new GroupScanBeginResult { SessionId = 5UL, Total = 40, Candidates = { new GroupCandidate(), new GroupCandidate() } };
+        await vm.GroupFirstScanCommand.ExecuteAsync(null);
+        Assert.Equal(2, vm.GroupCandidates.Count);
+
+        fake.RefineHangs = true;
+        fake.NextGroupWindowResult = new GroupScanWindowResult { SessionId = 5UL, Total = 3, FilteredTotal = 3, Candidates = { new GroupCandidate() } };
+        var next = vm.GroupNextScanCommand.ExecuteAsync(null);
+        vm.CancelScanCommand.Execute(null);
+        await next;
+
+        Assert.Single(vm.GroupCandidates);
+        Assert.Equal(3, vm.GroupTotal);
+        Assert.Contains("3", vm.StatusText);
+    }
+
+    /// <summary>A disconnect cancels the refine too, and there is no session left to ask.</summary>
+    [Fact]
+    public async Task NextScan_EndedByADisconnect_AsksNothing()
+    {
+        var (vm, fake) = MakeVm();
+        fake.NextBeginResult = new ValueScanBeginResult { SessionId = 7UL, Total = 1 };
+        vm.Value = "100";
+        await vm.FirstScanCommand.ExecuteAsync(null);
+        fake.RefineHangs = true;
+        var next = vm.NextScanCommand.ExecuteAsync(null);
+        vm.ClearOnDisconnect();
+        var cleared = vm.StatusText;
+        await next;
+
+        Assert.Empty(fake.Queries);
+        Assert.Equal(cleared, vm.StatusText);
     }
 
     [Fact]

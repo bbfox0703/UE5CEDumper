@@ -218,14 +218,22 @@ public class TeleportViewModelTests
         { SaveCalls++; return Task.FromResult(NextPose); }
 
         public override Task<TeleportResult> TeleportRecallMarkerAsync(int slot, bool force, CancellationToken ct = default)
-        { RecallCalls++; LastForce = force; return Task.FromResult(NextResult); }
+        { RecallCalls++; LastForce = force; return Moved(); }
+
+        /// <summary>Where the player stands once a move succeeds; null leaves <see cref="NextPose"/> as it is.</summary>
+        public TeleportPose? PoseAfterMove { get; set; }
+        private Task<TeleportResult> Moved()
+        {
+            if (NextResult.Code == TeleportCodes.Ok && PoseAfterMove is { } p) NextPose = p;
+            return Task.FromResult(NextResult);
+        }
 
         public override Task<TeleportResult> TeleportRecallExplicitAsync(double x, double y, double z,
             double? pitch = null, double? yaw = null, double? roll = null, CancellationToken ct = default)
-        { LastExplicit = (x, y, z, pitch); return Task.FromResult(NextResult); }
+        { LastExplicit = (x, y, z, pitch); return Moved(); }
 
         public override Task<TeleportResult> TeleportToCursorAsync(double zOffset, int channel, bool fallbackCenter, CancellationToken ct = default)
-        { CursorCalls++; return Task.FromResult(NextResult); }
+        { CursorCalls++; return Moved(); }
 
         public override Task<List<TeleportMarker>> TeleportGetMarkersAsync(CancellationToken ct = default)
         { GetMarkersCalls++; return Task.FromResult(NextMarkers); }
@@ -234,7 +242,7 @@ public class TeleportViewModelTests
         { ClearCalls++; return Task.FromResult(0); }
 
         public override Task<TeleportResult> TeleportRecallLastAsync(CancellationToken ct = default)
-        { RecallLastCalls++; return Task.FromResult(NextResult); }
+        { RecallLastCalls++; return Moved(); }
 
         public override Task<TeleportPov> TeleportGetPovAsync(CancellationToken ct = default)
         { GetPovCalls++; return Task.FromResult(NextPov); }
@@ -2310,6 +2318,23 @@ public class TeleportViewModelTests
         Assert.Contains("collision on", vm.FlyCurrentText, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(5, true)]     // MOVE_Flying: the game's own, or what a Fly just turned off leaves until it lands
+    [InlineData(1, false)]
+    public async Task A_pawn_already_flying_is_not_told_to_take_off(int mode, bool flying)
+    {
+        var fake = new FakeDumpService();
+        var vm = CreateVm(fake, out _);
+        vm.IsConnected = true;
+        fake.NextFlyStatus = new FlyStatus { HasCmc = true, Active = false, CurrentMode = mode, State = 0, Collision = 1 };
+
+        await vm.RefreshFlyCommand.ExecuteAsync(null);
+
+        Assert.Contains($"MovementMode = {mode}, collision on", vm.FlyCurrentText, StringComparison.Ordinal);
+        Assert.Equal(!flying, vm.FlyCurrentText.Contains("take off", StringComparison.Ordinal));
+        Assert.Equal(flying, vm.FlyCurrentText.Contains("already in flying mode", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Fly_noclip_with_collision_off_says_noclip()
     {
@@ -3116,6 +3141,56 @@ public class TeleportViewModelTests
         Assert.Equal("OFF", vm.GravDirState);
     }
 
+    // [HELD-NO-PAWN-2026-12-29] The DLL reports a hold as active while no pawn or world resolves, and applies it to the
+    // next one: the card says so, and the hotkey still turns it off.
+    [Fact]
+    public async Task AHoldWithNoPawnRightNow_IsPending_AndItsHotkeyTurnsItOff()
+    {
+        MovementKnob Held(double x) => new() { Active = true, Multiplier = x, Base = 600 };
+        var fake = new FakeDumpService
+        {
+            NextMovementParams = new MovementParams
+            {
+                HasCmc = false, WalkSpeed = Held(3), Gravity = Held(0.5), Jump = Held(2),
+                GravityDirection = new MovementVectorKnob { Active = true },
+            },
+            NextTimeState = new TimeState { Global = new TimeDilationKnob { Active = true, Value = 0.5 }, Pawn = new TimeDilationKnob() },
+        };
+        var vm = CreateVm(fake, out _);
+        vm.SetConnected(true);
+
+        await vm.RefreshMoveSpeedCommand.ExecuteAsync(null);
+        await vm.RefreshGravityCommand.ExecuteAsync(null);
+        await vm.RefreshSuperJumpCommand.ExecuteAsync(null);
+        await vm.RefreshGravDirCommand.ExecuteAsync(null);
+        await vm.RefreshTimeStateCommand.ExecuteAsync(null);
+
+        foreach (var badge in new[] { vm.MoveSpeedState, vm.GravityState, vm.SuperJumpState, vm.GravDirState, vm.WorldTimeState })
+            Assert.Equal("ON (pending)", badge);
+        Assert.Equal("Unavailable", vm.PawnTimeState);
+        Assert.Contains("3", vm.MoveSpeedCurrentText);
+        Assert.Contains("0.5", vm.WorldTimeCurrentText);
+
+        vm.RunHotkeyAction("movespeed_toggle");
+        Assert.Equal((1, 0), (fake.ResetMovementCalls, fake.SetMovementCalls));
+    }
+
+    // [GODMODE-OFF-NO-PAWN-2026-12-29] An OFF is stored nowhere: nothing will "apply once a pawn exists".
+    [Fact]
+    public async Task ForceGodModeOff_WithNoPawn_PromisesNothing()
+    {
+        var fake = new FakeDumpService { NextGodModeState = -3 };
+        var vm = CreateVm(fake, out _);
+        vm.SetConnected(true);
+
+        await vm.ForceGodModeOffCommand.ExecuteAsync(null);
+        Assert.DoesNotContain("will apply", vm.StatusText);
+        Assert.Contains("off", vm.StatusText, StringComparison.OrdinalIgnoreCase);
+
+        await vm.ForceGodModeOnCommand.ExecuteAsync(null);
+        Assert.Contains("will apply once a pawn exists", vm.StatusText);
+    }
+
     [Fact]
     public async Task GravDir_unavailable_when_not_reflected()
     {
@@ -3218,6 +3293,43 @@ public class TeleportViewModelTests
         await vm.ApplyGravDirCommand.ExecuteAsync(null);
 
         Assert.DoesNotContain("UE5.3", vm.StatusText);
+    }
+
+    /// <summary>A refusal says what it is. -10 is a hold the DLL keeps and writes again every tick, -4 a value it could
+    /// not find or read or that is 0 (nothing to multiply), -1 a DLL that is not ready; none of them is "no pawn".</summary>
+    [Theory]
+    [InlineData(-10, "held")]
+    [InlineData(-4, "is 0 right now")]
+    [InlineData(-1, "not ready")]
+    public async Task An_override_the_DLL_did_not_apply_says_why(int state, string says)
+    {
+        var live = new MovementKnob { Resolved = true };
+        var fake = new FakeDumpService
+        {
+            NextGravDir = new MovementVectorResult { State = state, Resolved = true },
+            NextMovementSet = new MovementSetResult { State = state },
+            NextTimeSet = new TimeDilationSetResult { State = state },
+            NextMovementParams = new MovementParams
+            {
+                HasCmc = true, WalkSpeed = live, Gravity = live, Jump = live,
+                GravityDirection = new MovementVectorKnob { Resolved = true },
+            },
+        };
+        var vm = CreateVm(fake, out _);
+        vm.SetConnected(true);
+
+        foreach (var (name, apply) in new (string, CommunityToolkit.Mvvm.Input.IAsyncRelayCommand)[]
+                 {
+                     ("walk", vm.ApplyMoveSpeedCommand), ("gravity", vm.ApplyGravityCommand),
+                     ("direction", vm.ApplyGravDirCommand), ("jump", vm.ForceSuperJumpOnCommand),
+                     ("world", vm.ApplyWorldTimeCommand), ("player", vm.ApplyPawnTimeCommand),
+                 })
+        {
+            await apply.ExecuteAsync(null);
+            Assert.True(vm.StatusText.Contains(says), $"{name}: {vm.StatusText}");
+            Assert.True(!vm.StatusText.Contains("enter gameplay") && !vm.StatusText.Contains("enter a level"),
+                        $"{name}: {vm.StatusText}");
+        }
     }
 
     [Fact]
@@ -3533,6 +3645,39 @@ public class TeleportViewModelTests
         Assert.False(saved.ContainsKey("save0"));
         Assert.True(recall2.Conflicted);                  // still flagged: nothing has registered it
         Assert.Equal("Ctrl+F6", recall2.Label);
+    }
+
+    /// <summary>The banner says to free the combo and reconnect: so a connect tries the refused ones again, and only
+    /// those.</summary>
+    [Fact]
+    public void A_combo_taken_at_startup_is_tried_again_on_a_connect()
+    {
+        var platform = new FakePlatform();
+        new TeleportHotkeyStore(platform).Save(new Dictionary<string, TeleportHotkeyBinding>
+        {
+            ["save0"] = new TeleportHotkeyBinding(HotkeyModifiers.Control, 0x74),
+            ["recall2"] = new TeleportHotkeyBinding(HotkeyModifiers.Control, 0x75),
+            ["recall1"] = new TeleportHotkeyBinding(HotkeyModifiers.Control, 0x76),
+            ["fly_toggle"] = new TeleportHotkeyBinding(HotkeyModifiers.Control, 0x78),
+        });
+        var hk = new OsHotkeyService();
+        hk.Taken.Add((HotkeyModifiers.Control, 0x75));
+        hk.Taken.Add((HotkeyModifiers.Control, 0x76));
+        var vm = new TeleportViewModel(new FakeDumpService(), new NoopLogger(), platform,
+            aobMaker: null, globalHotkeys: hk, experimentalGate: new FakeExperimentalGate(enabled: false));
+        var freed = vm.HotkeyRows.First(r => r.ActionId == "recall2");
+        var held = vm.HotkeyRows.First(r => r.ActionId == "recall1");
+        Assert.True(freed.Conflicted && held.Conflicted);
+
+        hk.Taken.Remove((HotkeyModifiers.Control, 0x75));  // the other app let one of them go
+        vm.SetConnected(true);
+        vm.SetConnected(true);                             // the main window says it twice for one connect
+
+        Assert.Equal(new[] { (HotkeyModifiers.Control, 0x74u), (HotkeyModifiers.Control, 0x75u) }, hk.Live);
+        Assert.False(freed.Conflicted);
+        Assert.True(held.Conflicted);
+        Assert.Contains(held.DisplayName, vm.HotkeyWarning);
+        Assert.DoesNotContain(freed.DisplayName, vm.HotkeyWarning);
     }
 
     [Fact]
@@ -5289,4 +5434,86 @@ public class TeleportViewModelTests
         Assert.Contains("Pose read (raw)", vm.StatusText, StringComparison.Ordinal);
     }
 
+    private static string CoordCsv(IEnumerable<CoordEntry> rows) =>
+        "uid,label,group,map,x,y,z,pitch,yaw,roll\n"
+        + string.Concat(rows.Select(e => System.FormattableString.Invariant(
+            $"{e.Uid},{e.Label},{e.Group},{e.Map},{e.X},{e.Y},{e.Z},{e.Pitch},{e.Yaw},{e.Roll}\n")));
+
+    /// <summary>[COORDIMPORT-STALE-2026-12-30] The preview says what Apply will do, also after "Replace" is ticked.</summary>
+    [Fact]
+    public async Task Ticking_Replace_rewrites_the_import_preview()
+    {
+        var vm = await CoordLibraryVmAsync();
+        vm.BuildImportPreview(CoordCsvCodec.Parse("label,map,x,y,z\nNew,M,1,2,3\n"), "t.csv");
+        Assert.DoesNotContain("removed", vm.CoordImportPreview);
+
+        vm.CoordImportReplace = true;
+        Assert.Contains("3 removed", vm.CoordImportPreview);
+
+        vm.CoordImportReplace = false;
+        Assert.DoesNotContain("removed", vm.CoordImportPreview);
+        Assert.Contains("1 added", vm.CoordImportPreview);
+    }
+
+    /// <summary>[COORDIMPORT-STALE-2026-12-30] A library edit between the preview and Apply: the rows deleted since are added
+    /// again, and the preview says so.</summary>
+    [Fact]
+    public async Task An_import_after_a_delete_brings_the_deleted_rows_back()
+    {
+        var vm = await CoordLibraryVmAsync();
+        vm.BuildImportPreview(CoordCsvCodec.Parse(CoordCsv(vm.CoordEntries)), "t.csv");
+        Assert.Contains("3 unchanged", vm.CoordImportPreview);
+
+        foreach (var label in new[] { "Cave", "Castle" })
+        {
+            vm.SelectedCoord = vm.CoordResults.First(r => r.Label == label);
+            vm.DeleteCoordCommand.Execute(null);
+        }
+        Assert.Contains("2 added", vm.CoordImportPreview);
+
+        vm.ApplyCoordImportCommand.Execute(null);
+        Assert.Equal(new[] { "Beach", "Castle", "Cave" }, vm.CoordEntries.Select(e => e.Label).OrderBy(s => s, StringComparer.Ordinal));
+        Assert.False(vm.HasPendingCoordImport);
+    }
+
+    /// <summary>[TPCOORD-DIST-STALE-2026-12-30] The pose card and the library's distances are where the player now is
+    /// after every kind of teleport, with the pose poll off too.</summary>
+    [Theory]
+    [InlineData("library")]
+    [InlineData("library force")]
+    [InlineData("marker")]
+    [InlineData("marker force")]
+    [InlineData("last")]
+    [InlineData("cursor")]
+    [InlineData("coords")]
+    [InlineData("bugitgo")]
+    public async Task A_teleport_reads_the_new_place(string how)
+    {
+        static TeleportPose At(double x) => new() { Code = TeleportCodes.Ok, X = x, Y = 0, Z = 0, Map = "M", Source = "raw", HasMovement = true };
+        var fake = new FakeDumpService { NextPose = At(0), NextResult = new TeleportResult { Code = TeleportCodes.Ok, Tier = 1 } };
+        var vm = CreateVm(fake, out _);
+        vm.LoadCoordLibraryForGame("Game.exe");
+        vm.SetConnected(true);
+        await vm.SaveCurrentPosToLibraryCommand.ExecuteAsync(null);
+        vm.SelectedCoord = vm.CoordResults.Single();
+        Assert.Equal("0", vm.SelectedCoord.DistanceText);
+
+        fake.PoseAfterMove = At(300);
+        switch (how)
+        {
+            case "library": await vm.TeleportToSelectedCoordCommand.ExecuteAsync(null); break;
+            case "library force": await vm.ForceTeleportToSelectedCoordCommand.ExecuteAsync(null); break;
+            case "marker": await vm.RecallMarkerCommand.ExecuteAsync(0); break;
+            case "marker force": await vm.ForceRecallMarkerCommand.ExecuteAsync(0); break;
+            case "last": await vm.RecallLastCommand.ExecuteAsync(null); break;
+            case "cursor": await vm.TeleportToCursorCommand.ExecuteAsync(null); break;
+            case "bugitgo": vm.BugItGoInput = "300 0 0"; await vm.RunBugItGoCommand.ExecuteAsync(null); break;
+            default: await vm.TeleportToCoordsCommand.ExecuteAsync(null); break;
+        }
+
+        Assert.Equal("300.000", vm.PoseX);
+        Assert.Equal("300", vm.CoordResults.Single().DistanceText);
+        Assert.StartsWith(how.StartsWith("library") ? "Teleported to '" : how is "marker" or "marker force" or "last" ? "Recalled to" : "Teleported to",
+            how.StartsWith("library") ? vm.CoordStatus : vm.StatusText);
+    }
 }

@@ -29,6 +29,295 @@ builds ≤696 in
 
 -----
 
+## 2026-12-31 (build 3852) — Maps, sets and optionals show their text and enum names
+
+- **A string or a text inside a map or a set shows as text, and an enum there or in an optional by its name**
+  `[CONTAINER-ELEMENT-TEXT-2026-12-31]`. Before, a map keyed by a string showed raw bytes, an enum value showed as `02`, and an optional
+  enum as `(set)`. It shows in Live Walker, in the exports' row names, and as the dropdown of a map's enum value in Copy CE XML.
+- **A text taken from a string table shows on UE 5.8**; it read `(empty)`.
+- **Cheat Engine shows a UTF-8 string's characters** `[CEXML-UTF8-CODEPAGE-2026-12-31]`: a copied record of a UE 5.5+ UTF-8 string turned
+  every character outside ASCII into others. Copy the record again; one already in a table has *Codepage* to untick.
+- **Checked on the test projects** `[DUMPERTEST-LIVE-2026-12-31]`: seven more rows of the open list closed. A snapshot of a very large
+  container is the same with 90% of the processor taken by something else; past that it is cut short, and says so.
+- UE5DumpUI.exe (AOT-trimmed) 68,212,736 bytes; UE5Dumper.dll 4,133,888 bytes.
+
+## 2026-12-31 (build 3851) — Two audits' owed checks run live, and closing the window with a game connected stays quiet
+
+- Closing UE5DumpUI while a game was connected could raise an error in the background as the connection went after the
+  window. Nobody reported one; it is gone. `[CLOSED-WINDOW-LOSS-2026-12-31]`
+- No other change to the program. The fixes of two earlier audits that rested on unit tests or on reading the code were run on
+  a real game, the Copy CE XML and script ones inside Cheat Engine, and the coordinate library's CSV through Excel; all held.
+  `[AUDIT34-LIVE-2026-12-31]`
+
+## 2026-12-30 (build 3850) — A game no signature fits still gets its object list, and turning the DLL off stops the search
+
+- **The object list is found when every GObjects signature fails, also where a wrong table looked filled**
+  `[DECOY-WITH-A-COUNT-2026-12-30]`. Such a table was kept if it seemed to hold objects, and the tree stayed empty beside a scan that said
+  Complete. A table with no object in it is now replaced. On UE 5.4 with the signatures switched off: no named object in 3 launches of 3
+  before, all 24,575 objects in 3 of 3 after.
+- **Turning the DLL off during that search stops it at once** `[STATIC-PROBE-NO-CANCEL-2026-12-30]`, not after the rest of the search.
+- **Checked on running games**: 20 more rows of the live list closed, on UE 4.11 to 5.8 `[LIVEPASS-C-2026-12-30]`. A full 512 MB call
+  trace opens in about 8 seconds (it took about 38), and group scans inside arrays and maps, with ranges, find what they should.
+- UE5DumpUI.exe (AOT-trimmed) 68,214,784 bytes; UE5Dumper.dll 4,132,864 bytes.
+
+## 2026-12-30 (build 3849) — A `.usmap` reads whole, the SDK header matches the game, and a drive scan stops losing games
+
+Builds 3848 and 3849.
+
+- **A `.usmap` is readable again on a game with an optional list** `[USMAP-NESTED-CONTAINER-2026-12-30]`. A container inside a container is
+  written whole, and an enum inside one at its own width.
+- **The C++ SDK header puts fields where the game has them**: flags of a second byte `[SDK-FLAG-BYTES-RUN-TOGETHER-2026-12-30]`, the
+  first variable of a Blueprint child `[SDK-BP-UNALIGNED-TAIL-2026-12-30]`, a wide enum in a list `[SDK-CONTAINER-ENUM-2026-12-30]`.
+- **Dump All says what a map, a set or a list holds, and which bit a flag is** `[DUMP-CONTAINER-TYPES-2026-12-30]`
+  `[DUMP-BOOL-BIT-2026-12-30]`, and Compare reports a change of either. Two dumps must both be from this build or later for that.
+- **Scan Drives finds more games** `[SCANDRIVES-FLAT-PROJECT-2026-12-30]`: one still in its package folder `Windows`, and those beside or
+  below a lone project folder. Rows are named after the game, not `WindowsNoEditor`. A helper program is no longer taken for the game
+  `[PROXY-SCAN-HELPER-EXE-2026-12-30]`, and "last used" is not shown for two games of one name `[PROXY-LASTUSED-SHARED-NAME-2026-12-30]`.
+- **Fly and See-through**: with Noclip on, a character you switch away from gets its collision back
+  `[FLY-NOCLIP-SWITCH-2026-12-30]`; Fly turned on in a cutscene no longer leaves you unable to move `[FLY-MODE-NONE-2026-12-30]`; after a
+  level change See-through touches nothing of the new level `[SEETHRU-FREED-ACTOR-2026-12-30]`.
+- **Cheat Engine scripts**: a call that is still queued keeps its text, and a busy command channel is left alone
+  `[INVOKE-QUEUED-STRING-FREED-2026-12-30]` `[INVOKE-BUSY-MAILBOX-2026-12-30]`; the invoke form refuses an address or a name that it cannot read
+  `[CEFORM-UNREAD-ADDRESS-2026-12-30]`; Structure Dissect no longer returns a structure Cheat Engine has freed
+  `[DISSECT-FREED-STRUCTURE-2026-12-30]` and shows an optional's pointer as one `[DISSECT-OPTIONAL-WIDTH-2026-12-30]`; the coordinate picker stays
+  quick with 2,000 places `[COORDPICKER-FILTER-SLOW-2026-12-30]`.
+- **Panels**: a cancelled Next Scan shows what is really left `[VS-CANCELLED-REFINE-2026-12-30]`, leaving Live Funcs during Start stops the
+  recording `[LIVEFUNCS-LEFT-DURING-START-2026-12-30]`, Detect Stats' filter brings no earlier rows back `[DETECT-OLD-ROWS-BACK-2026-12-30]`, an
+  error does not outlive its game `[VS-DISCONNECT-STALE-ERROR-2026-12-30]`, a sparse delegate shows its own parameters
+  `[CLASSSTRUCT-SPARSE-SIGNATURE-2026-12-30]`, and the coordinate library's distances follow every teleport
+  `[TPCOORD-DIST-STALE-2026-12-30]`.
+- Checked: every fix has tests that failed before it; 9,397 and 95 C# tests pass, and every C++ and Lua self-test. The `.usmap`
+  of the UE 5.9 test game was read back whole (13,304 structs), and a scan of a real drive gave the same 79 games as an independent script.
+  The Fly, See-through and Cheat Engine changes were not tried on a running game. `dist\UE5DumpUI.exe` is 68,214,784 bytes, AOT-trimmed.
+
+## 2026-12-30 (build 3847) — Two exports in one cheat table keep their own lists, and names read as the game spells them
+
+- **Two Copy CE XML / Copy CE Field exports pasted into one cheat table no longer take each other's drop-down lists**
+  `[CEXML-DROPDOWN-SELF-LINK]`. A list that other rows use now has a short mark in its name, such as `State #4F1C`.
+- **Names on games built to keep letter case show each object's own spelling** `[VND583-07]`, not the first spelling the game used.
+- **The game-thread hook is safer on a game that changes itself while it runs**: its target is checked again just before
+  it is switched on, and a refusal is not asked about again and again `[HOOK-REFUSAL-STANDS-2026-12-30]`; when the target
+  moves, the old place gets its own code back `[HOOK-MOVED-ADDRESS-2026-12-30]`.
+- Checked: every fix has tests that failed before it; 9,327 and 95 C# tests pass, and every C++ and Lua self-test. On
+  DumperTest and in Cheat Engine 7.7 a round of owed checks passed `[LIVEPASS-2026-12-30]`, the first item among them.
+  `dist\UE5DumpUI.exe` is 68,144,640 bytes, AOT-trimmed.
+
+## 2026-12-30 (build 3846) — A party swap no longer multiplies your speed twice, and a snapshot stays with its own game
+
+- **Movement and time holds survive switching characters and back** `[HOLD-RETURNING-PAWN-2026-12-30]`. Coming back to a character took
+  the held speed for its normal one, so x2 became x4 and Reset did not bring the normal speed
+  back. A speed that the game itself gave the character meanwhile is kept as the new normal one.
+- **A snapshot that ends after another game connected is saved in its own game's database** `[SNAPCAP-OTHER-GAMES-DB-2026-12-30]`. It could
+  be finished, or thrown away, in the other game's. One whose game changes before it is read through stops.
+- **Teleport to cursor no longer tips the character over** when the camera looks down `[TELEPORT-ROT-TILTS-2026-12-30]`, and the camera
+  card shows a mounted character's real position `[POV-ATTACHED-RELATIVE-2026-12-30]`.
+- **See-through leaves alone what the game itself hides** `[SEETHRU-GAME-HIDDEN-2026-12-30]`. Such a wall used up the depth and was shown
+  again when you looked away.
+- **Current target says that it is unsure when it is**, with a result limit of 1 too `[EDEL-CUT-BEFORE-MARGIN-2026-12-30]`. A value scan
+  over every number type no longer finds 0 for 1e-50, or infinity for 1e39 `[FLOAT-RANGE-EXACT-2026-12-30]`.
+- **Coordinate library**: a script with Windows line ends imports `[COORDLUA-CRLF-2026-12-30]`; a CSV saved by Excel keeps its names
+  `[COORDCSV-ANSI-2026-12-30]`; a blank coordinate is an error and not 0 `[COORDCSV-BLANK-XYZ-2026-12-30]`; the preview follows the Replace
+  box and your edits `[COORDIMPORT-STALE-2026-12-30]`; a library that could not be opened is copied aside before a save replaces it
+  `[COORDSTORE-LOCKED-2026-12-30]`.
+- **Call Trace and Live Funcs**: a trace built across a disconnect is marked as an earlier one and no longer frees the next game's recording, the filter box follows the list, a failed
+  export leaves no half file, and Start waits for the stop before it `[TRACE-DISCONNECT-DURING-BUILD-2026-12-30]`
+  `[TRACE-ONLY-PARAMS-BOX-2026-12-30]` `[TRACE-EXPORT-HALF-2026-12-30]` `[TRACE-OFFER-FREED-2026-12-30]`.
+- **Snapshot, SPC and Class Pivot rows belong to the run that made them**: the buttons on a row go by its own launch
+  `[SNAPROW-GATE-PICKS-2026-12-30]`, a filter brings no earlier rows back `[SPC-OLD-ROWS-BACK-2026-12-30]`
+  `[PIVOT-OLD-ROWS-BACK-2026-12-30]`, and Use says so when its snapshot is gone `[PIVOT-USE-STALE-SNAPSHOT-2026-12-30]`. A live match that
+  fails in the Dump Explorer leaves the file's rows up and says why `[DUMPEXP-MATCH-FAILED-EMPTY-2026-12-30]`.
+- Negative numbers show as negative in invoke results and structure exports `[INVOKE-RESULT-SIGN-2026-12-30]`
+  `[CSX-INT32-SIGN-2026-12-30]`, and a new game starts without the last one's Self-Test `[SELFTEST-OLD-GAME-2026-12-30]`.
+- Checked: every fix has tests that failed before it. A second reading of the changes found some gaps in them, fixed in this build too. 9,325 and 95 C# tests pass, and every C++ and Lua self-test passes. Nothing was tried
+  on a running game or in Cheat Engine. `dist\UE5DumpUI.exe` is 68,143,104 bytes, AOT-trimmed.
+
+## 2026-12-29 (build 3843) — Cheat Engine records survive a game restart and a second copy, and a hold in a menu reads as on
+
+- **The standalone trainer's Setup ends what an earlier one started** `[TRAINER-SETUP-AGAIN-2026-12-29]`. After a game restart or a
+  reopened table the old timers ran on with nothing to stop them, and ticking Move Speed then multiplied it twice. Unticking Setup, or
+  ticking another one, also unticks the rows it turned off `[TRAINER-SETUP-UNTICK-2026-12-29]`.
+- **Two records of one kind no longer get in each other's way.** A second Coordinate Library record shows its own list and not the first
+  one's `[COORDLIB-SECOND-RECORD-2026-12-29]`; unticking one Fly preset does not end another's flight
+  `[FLY-PRESET-OFF-2026-12-29]`; Get GameEngine `[PTRQUERY-SHARED-BUFFER-2026-12-29]` and an adjusted pointer
+  `[ADJSYM-SHARED-2026-12-29]` keep their symbol until the last record goes.
+- **An invoke script prints a negative return value as negative**, and a large unsigned one as positive
+  `[INVOKE-RETURN-SIGN-2026-12-29]`. A `%` in a property's name no longer breaks its Freeze script
+  `[SCRIPT-NAME-PERCENT-2026-12-29]`.
+- **An inject record whose start-up took longer than the wait can still shut the DLL down** `[INJECT-ROW-OWNS-NOTHING-2026-12-29]`.
+- **A speed, gravity, jump or time hold with no character or level right now reads "ON (pending)"**, not "Unavailable", and its hotkey
+  turns it off `[HELD-NO-PAWN-2026-12-29]`. God Mode's OFF no longer says that it will apply later
+  `[GODMODE-OFF-NO-PAWN-2026-12-29]`.
+- **Start Scan shows the warning for offsets that were not measured**, as connecting does `[SCAN-OFFSETS-VERDICT-2026-12-29]`.
+- **A snapshot's max size is that snapshot's** `[SNAPCAP-WHOLE-DB-2026-12-29]`. The earlier ones in the database counted too, so a full
+  database stopped every new capture at once.
+- A request sent just as the connection is replaced is reported as lost `[PIPE-WRITE-NEVER-ENDS-2026-12-29]`.
+- Checked: every fix has tests that failed before it. Two reads of the changes found nine more gaps, all fixed. The Coordinate Library, the
+  shared symbols and Setup's untick were run in Cheat Engine; nothing was tried on a running game. 9,279 and 95 C# tests pass, every C++
+  self-test passes. `dist\UE5DumpUI.exe` is 67,402,752 bytes, AOT-trimmed.
+
+## 2026-12-29 (build 3842) — A later value of a fixed-size array can be searched, held and dissected, and a disconnect strands no request
+
+- **Property Search, Force and Find Funcs reach every value of a fixed-size C array** `[FIXED-ARRAY-REST-2026-12-23]`, `Stats[3]`,
+  not the first alone. A cheat table made from a row has a record for each value, and the row's tooltip says which array it belongs
+  to. At most 32 values of an array are listed, each counts toward the search limit, and the exact name finds one past that. The
+  deep search and the batch search still name such an array once. An AI client can be allowed to write one value only.
+- **Structure Dissect in Cheat Engine has a row for each value of such an array**, through a new DLL export,
+  `UE5_GetFieldArrayDim`.
+- **A disconnect no longer leaves requests waiting for good** `[PIPE-WRITE-NEVER-ENDS-2026-12-29]`. Now and then a request being sent is
+  never reported as ended when its pipe is closed. Every request behind it then waited for ever, and so did all of the next
+  connection's. Our own test hung on it about once in 55 runs under load, and not once in 750 since.
+- **A teleport record that gives up on a busy mailbox no longer sends its command without a word**, and Clear all says so when it
+  could not clear.
+- **A Find Funcs row whose scan failed is scanned again by the next batch**, not taken as done.
+- Checked: every fix has tests that failed before it. Two more reads of the changes found errors in how the first value's two
+  names, `Stats` and `Stats[0]`, were held, released and frozen; all fixed. Not tried in Cheat Engine or on a running game. 9,246 and 95 C#
+  tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,393,536 bytes, AOT-trimmed.
+
+## 2026-12-29 (build 3841) — Find References reaches into maps and sets, and fixed-size arrays are shown whole
+
+- **Find References finds an object held by a weak, soft or lazy pointer, an interface or a delegate inside a map or a set**
+  `[REFS-HANDLE-IN-BAG-2026-12-29]`. It looked only at plain pointers there. Locate in GWorld and Related Objects follow them too.
+- **A DataTable column that is a fixed-size C array lists every value** `[FIXED-ARRAY-REST-2026-12-23]`, not the first alone, in the
+  Live Walker and in the table's exports. A column of more than 64 values is cut there, and the copy status says so.
+- **Dump Explorer and Compare show the count of such an array**, `IntProperty[3]`. A changed count is reported as a moved field, when
+  both dumps are from build 2022 or later.
+- **Copy CE XML and Copy CE Field have a record for a single-cast delegate** `[CEXML-SCALAR-DELEGATE]`, also inside a struct or a
+  table row, on its own bytes when the game is a checked build.
+- **An array of structs shows its enum members by name without being opened first** `[CEXML-DROPDOWN-SELF-LINK]`. They were numbers.
+- **The search for the name pool by a string reference works again** `[GNAMES-STRINGREF-FINDS-NOTHING]`. It is the fallback for a game
+  no known pattern fits, and it found nothing; it now finds the pool in all nine builds with symbols it was tried on, read from disk.
+- **A delegate in a map is read at the right place on UE 4.11 to 4.21** `[VND583-03]`.
+- Checked: every change has tests that failed before it. A second read of the changes found four errors, all fixed: the delegate in a
+  struct, in a table row and in an old engine's map, and the missing note on a cut column. Not tried in Cheat Engine or on a running
+  game. 9,212 and 95 C# tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,343,872 bytes, AOT-trimmed.
+
+## 2026-12-29 (build 3840) — Wide enums are searched whole, and a set of objects opens in a Cheat Engine table
+
+- **An enum wider than one byte is searched and captured with its whole value** `[WIDE-ENUM-LOW-BYTE]`. Value Search, Group Scan
+  and snapshots read only its lowest byte, so 24000 was found as 192. An unsigned one also finds its name now, and shows the
+  same number everywhere. A snapshot taken before this build keeps the one-byte values: take it again to compare such a field.
+- **Copy CE XML and Copy CE Field open the items of a set of objects** `[CEXML-SET-OBJECT-FLAT]`, as they do for an array or a
+  map. Each was a bare pointer. The extra rows of Copy CE Field get the same layout.
+- **The SDK header declares a fixed-size C array with its count** `[FIXED-ARRAY-REST-2026-12-23]`, `float Stats[0x5];`. It wrote
+  the first value and padding.
+- **An address with an offset is added up** in the Live Walker's Go box and the address lookup: `ABCD0000+10` was taken as a
+  module name and gave the game's base plus 10. An offset from another module, such as `other.dll+10`, is refused; it gave a wrong
+  address without a word.
+- **A Strict SPC query, a snapshot diff and Discover join array items across old and new snapshots**, those from before build
+  1205 included.
+- **A leftover proxy DLL larger than the drive's Recycle Bin is not removed.** Windows deletes such a file for good and reports
+  success.
+- **The log's PERF line counts this UI's own commands only** `[SENSE-COUNTERS-PROCESS-WIDE]`, not what an AI client ran meanwhile.
+- Checked: the scan, enum, SDK, address, snapshot and set changes have tests that failed before them. The refusal of another
+  module's offset, the Recycle Bin size and the PERF line got theirs together with the fix. A second read of the changes found no error, and one display difference, fixed. Not tried in Cheat Engine or
+  on a running game. 9,192 and 95 C# tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,300,864 bytes, AOT-trimmed.
+
+## 2026-12-29 (build 3839) — The UI comes back after a second dumper copy, and a client that leaves cuts no one else short
+
+- **The UI connects again by itself when a second dumper copy takes the game over** `[LAND-UI-RECONNECT]`. It stayed
+  Disconnected, though the same game served its pipe a moment later. It tries for ten seconds, says nothing when the game has
+  simply closed, and never acts after a Disconnect or once you connect to another game.
+- **A pipe client that leaves no longer cuts a Cheat Engine call short** `[MCP-DROP-GLOBAL-CANCEL]`. Its leaving stopped, for a
+  moment, all work not tied to a connection; now it stops only what was being done for it.
+- **Unticking the experimental features also turns off an ON that was still on its way** `[EXPOFF-ROUND3-PAUSED]`, for Fly,
+  See-through, Stealth and Keep Foreground. It could land afterwards and run behind hidden cards. Ticking the box again
+  meanwhile leaves everything on.
+- **An AI client's write is checked against the DLL that will carry it out** `[LAND-MCP-FLOOR-AT-SEND]`. An older copy that took
+  over in between could receive a write it cannot do safely.
+- **On UE 5.8 with a preallocated object array, the object list is no longer read 8 bytes off** `[UE58-ADJ14-PREALLOC]`. Two
+  patterns could hand over that address, with an object count that never moved.
+- See-through's log lines are in `walk-0.log` now, beside Fly's; they were in `init-0.log` `[SEIN-UNROUTED-CATS]`.
+- For developers: the mailbox gate also checks the numbers in the C# script generators, the generated winmm proxy files are
+  checked against their generator, and `call_export.py` finds a packaged game by its short name.
+- Checked: the behaviour changes have tests that failed before them. A second read of the changes found four gaps in them,
+  fixed the same way, and one in the new gate. Not tried in Cheat Engine or on a running game; the UE 5.8 case is a synthetic
+  array. 9,170 and 95 C# tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,293,184 bytes, AOT-trimmed.
+
+## 2026-12-29 (build 3838) — Cheat Engine records that say what is true, Keep Foreground after a second copy
+
+- **Two freeze records on one field no longer get in each other's way** `[FREEZE-KEY-SHARED]`. The one ticked last takes over
+  and unticks the other, one saved by an older build included; before, the first stopped and stayed ticked. The same script
+  narrowed to two classes, or by two filters, now runs side by side.
+- **An untick that did not reach the DLL says so** `[DISABLE-OFF-LOST-UNSAID]`, in the Lua window, never in a dialog: the feature
+  may still be on. For Time Dilation, movement, God Mode, debug camera, Fly, Keep Foreground and See-Through.
+- **The inject record notices when the game exits during start-up** `[READY-WAIT-GAME-EXITED]`, says so, and unticks. It waited
+  25 seconds and blamed the scan; the one in `UE5CEDumper.CT` could even stay ticked over the dead game. Cheat Engine's window
+  no longer freezes during the wait, and a second click on the record in that time is ignored `[INJECT-CLICK-IN-WAIT]`.
+- **Keep Foreground works fully after a second dumper copy takes over** `[GRAUSAM-SUBCLASS-PROP-SHARED]`. It skipped the windows the
+  first copy had hooked.
+- **The busy-pipe message says when another copy of the dumper holds every connection** `[PIPE-HOLDERS-NONE-NAMED]`. It named no one.
+- **The Fly card no longer says "take off" over a pawn that is already flying.** It says so, and why that can be.
+- The UE5 name lookup stops at the last block a pool can have. It read one further.
+- Records already in your tables keep their old script: push them again from the UI to get these changes.
+- Checked: each has tests that failed before the change; the record scripts ran on Cheat Engine's own Lua, not in Cheat
+  Engine itself, and nothing was tried on a running game. A second read of the changes found five gaps: four are fixed the
+  same way, and one, a class and its subclass both frozen on one field, is noted in [todo.md](todo.md). 9,156 and 84 C# tests
+  pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,275,776 bytes, AOT-trimmed.
+
+## 2026-12-29 (build 3837) — Live Walker's DataTable refresh, Detect Stats sorting, and what Disable leaves behind
+
+- **Refresh shows a DataTable's current rows** `[DATATABLE-REFRESH-REBUILD]`. The rows of the first reading stayed. The row list
+  now takes the new reading in place, and leaves the grid when the rows cannot be read, as for a table that has emptied.
+- **The paused-game banner goes when the game disconnects** `[STALL-BANNER-AFTER-DISCONNECT]`, and when you connect again. It
+  could stay on over a game that ran.
+- **Detect Stats sorts its Confirmed column by all three states** `[DETECT-SORT-THREE-STATES]`: confirmed, a common default
+  value, not confirmed.
+- **A long Value Search refine no longer holds up other searches** `[RADAR-REFINE-HOLDS-MU]`, those of another client included.
+- **Disable takes the game-thread hook off for good** `[SHUTDOWN-HOOK-REARM]`. A command still finishing could put it back.
+  Enabled again, the DLL tries the hook at once.
+- **Disable turns off a debug camera that an AI session left on** `[DBGCAM-RELEASE-SHUTDOWN]`. It stayed on, and the log said it
+  was released.
+- **The busy-pipe message counts the connections it cannot name** `[PIPE-HOLDERS-PARTIAL-UNSAID]`, those of another dumper copy.
+- **The Self-Test's hint and result say what it tests**: that the DLL can call this game's functions. It never tested the
+  game-thread hook, which both claimed. The message for a game with no usable ProcessEvent now gives both possible reasons.
+- Checked: the behaviour changes have tests that failed before them. A second read of the changes found six gaps: five are
+  fixed the same way, and one is now in [open-items.md](open-items.md). Not tried on a running game. 9,134 and 84 C# tests
+  pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,262,976 bytes, AOT-trimmed.
+
+## 2026-12-29 (build 3836) — Ten more small defects: Class Pivot, hotkeys, status lines, a game exit, logs
+
+- **Class Pivot's field list follows what is shown** `[CLASSPIVOT-DT-CONNECT-RACE]`. A class reload emptied the list of the
+  DataTable on screen, and a look at the other source and back left a class or a table that was still picked with no fields.
+- **A hotkey another program held at startup is tried again when you connect** `[HOTKEY-REBIND-DEAD]`, as the banner says.
+- **A movement or time override that did not apply says why.** Every reason read as "no pawn", including a write that failed
+  but is held and tried again every tick, and a value that is 0 right now.
+- **The paused-game banner no longer stays on** when the two connections report at the same moment.
+- **A game that closes no longer reads as your own cancel**, for example "First Scan cancelled". Copy CE XML and CSX export
+  end with an error when the connection is lost, where they could hand over an incomplete result as a finished one.
+- **Disconnect always disconnects** `[PIPE-CLOSE-WRITE-IN-FLIGHT]`. With a request still being sent it stopped half way, and the
+  UI stayed connected. What was waiting now always ends as a cancel, never as an error `[PIPE-DISCONNECT-LATE-SEND]`.
+- **A list still being scored when the game closes stays out of the emptied panel** (Interesting Functions, Interesting
+  Properties, Console).
+- **A DLL log that another program holds open is added to, not emptied.** Up to 8 MB of lines was lost. `-0.log` can then
+  start with the last run's lines; the newest "Logger started" line is where the current run begins.
+- **The DLL's name cache is limited to 1,000,000 names** `[NAMECACHE-LONG-CLIENT-UNBOUNDED]`. It grew without limit while a
+  client such as the MCP server stayed connected.
+- Checked: each has tests that failed before the change, except the timing gap where a log is let go while it is being
+  renamed. A second read of the changes found six more gaps, fixed the same way, and an older one now in
+  [open-items.md](open-items.md). Build 3835 is not used: one of these tests failed in it, which is how the two disconnect
+  defects were found. Not tried on a running game. 9,132 and 74 C# tests
+  pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,260,928 bytes, AOT-trimmed.
+
+## 2026-12-29 (build 3834) — Eight small UI defects: exports, Snapshot search, Live Funcs, status lines
+
+- **SDK, symbol and USMAP exports no longer spoil the file you had.** The export is written beside it first and takes its
+  name only when complete. A disconnect or a full disk used to leave half a file under that name.
+- **A game that closes during an SDK export, a USMAP export or Dump All ends it.** Every class after that moment counted as
+  unreadable, and the result could be saved nearly empty.
+- **A USMAP export says how many classes it could not read.** They were left out silently.
+- **Snapshot Group Match and SPC find a fractional number in a float field**, such as `513.36`. It never matched, though
+  Value Search found it.
+- **Live Funcs drops its baseline when another game connects**, and says so. Every function would have read as NEW. The same
+  game started again keeps it.
+- **The System tab no longer shows the last game's error** `[POINTERS-DISCONNECT-STALE-ERROR]`, and **Reset counters** keeps
+  its confirmation on screen.
+- **Live Walker says "Showing the first N" once** when the Array Limit slider moves several steps `[LW-REFRESH-STATUS-DUP]`.
+- **A disconnect during Find Func or Props** leaves no "cancelled at N of M" over the emptied list, in all five panels that
+  have such a batch.
+- Checked: each has tests that failed before the change. A second read of the changes found four gaps, fixed the same way.
+  Not tried on a running game. 9,104 and 74 C# tests pass, every C++ self-test passes. `dist\UE5DumpUI.exe` is 67,253,760 bytes,
+  AOT-trimmed.
+
 ## 2026-12-29 (no build change) — A C++ test that hung now and then starts its two threads in order
 
 - **What changes:** the test only. `proxy_forward_test` ran into its own 60-second limit in the CI run on `main` after the

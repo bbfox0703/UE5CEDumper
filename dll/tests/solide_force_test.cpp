@@ -178,7 +178,7 @@ static uintptr_t FieldClass(const char* type) {
     return fc;
 }
 // `layout` is what the engine keeps past a bool property's common part: FieldSize, ByteOffset, ByteMask, FieldMask.
-struct Prop { const char* type; const char* name; int32_t off; int32_t size; uint8_t layout[4]; };
+struct Prop { const char* type; const char* name; int32_t off; int32_t size; uint8_t layout[4]; int32_t dim = 1; };
 static uintptr_t Props(std::initializer_list<Prop> list) {
     uintptr_t first = 0, prev = 0;
     for (const Prop& p : list) {
@@ -187,7 +187,7 @@ static uintptr_t Props(std::initializer_list<Prop> list) {
         Put32(f, DynOff::FFIELD_NAME, FName(p.name));
         Put32(f, DynOff::FPROPERTY_OFFSET, p.off);
         Put32(f, DynOff::FPROPERTY_ELEMSIZE, p.size);
-        Put32(f, DynOff::FPROPERTY_ELEMSIZE - 4, 1);   // ArrayDim
+        Put32(f, DynOff::FPROPERTY_ELEMSIZE - 4, p.dim);   // ArrayDim
         memcpy(B(f) + DynOff::FBOOLPROP_FIELDSIZE, p.layout, sizeof p.layout);
         if (prev) PutP(prev, DynOff::FFIELD_NEXT, f); else first = f;
         prev = f;
@@ -256,7 +256,8 @@ constexpr int kLevel = 0x48, kMood = 0x4C, kRank = 0x4D, kShort = 0x4E;   // int
 constexpr int kTicks = 0x50, kAfterTicks = 0x58;                // int64, and a neighbour
 constexpr int kTarget = 0x60, kWeak = 0x68, kRemoteWeak = 0x70, kSoft = 0x80;   // pointers
 constexpr int kSee = 0xA8, kNative = 0xA9, kNoLayout = 0xAA, kFlags = 0xAB;     // bools, and a byte that is none
-constexpr int kEnemySize = 0xB0;
+constexpr int kAmmo = 0xB0, kSlots = 0xBC, kLinks = 0xC0;       // int32[3], bool[2], a pointer[2]
+constexpr int kEnemySize = 0xD0;
 constexpr uint8_t kSeeBit = 0x08, kHiddenBit = 0x04;
 
 // The player's chain and the meters on it.
@@ -310,7 +311,10 @@ int main() {
         { "BoolProperty", "bNative", kNative, 1, { 1, 0, 0x01, 0xFF } },
         { "BoolProperty", "bNoLayout", kNoLayout, 1 },
         // A byte property whose memory past the property's own end reads as a bool's layout.
-        { "ByteProperty", "Flags", kFlags, 1, { 1, 0, 0x01, 0xFF } } }), kEnemySize);
+        { "ByteProperty", "Flags", kFlags, 1, { 1, 0, 0x01, 0xFF } },
+        { "IntProperty", "Ammo", kAmmo, 4, {}, 3 },
+        { "BoolProperty", "bSlots", kSlots, 1, { 1, 0, 0x01, 0xFF }, 2 },
+        { "ObjectProperty", "Links", kLinks, 8, {}, 2 } }), kEnemySize);
     const uintptr_t cBpEnemy = Class("BP_Enemy_C", cEnemy, 0, kEnemySize);
     // Named like an enemy, derived from the actor alone, with the same field.
     const uintptr_t cProjectile = Class("EnemyProjectile", cActor, Props({ { "FloatProperty", "Health", kHealth, 4 } }), 0x40);
@@ -328,6 +332,9 @@ int main() {
         PutP(e, kSoft, 0x1122334455667788ull);
         B(e)[kSee] = 0x52;   // bCanSeePlayer clear, its neighbours mixed
         B(e)[kNative] = 0; B(e)[kNoLayout] = 0; B(e)[kFlags] = 0;
+        for (int i = 0; i < 3; ++i) Put32(e, kAmmo + 4 * i, 10 * (i + 1));
+        B(e)[kSlots] = 0; B(e)[kSlots + 1] = 0; B(e)[kSlots + 2] = 0x5A;
+        PutP(e, kLinks, 0xAAAA0000ull); PutP(e, kLinks + 8, 0xBBBB0000ull);
         return e;
     };
     const uintptr_t e1 = mkEnemy("BP_Enemy_C_1", 100.0f, cBpEnemy);
@@ -408,6 +415,46 @@ int main() {
               && RemoveForce("Enemy", nullptr) == FR_ERR_BAD_ARGS);
         check("ARGS: RemoveForce of a hold that is not there -- FR_OK", RemoveForce("Enemy", "Health") == FR_OK);
         check("ARGS: nothing was written or kept", GetF(e1, kHealth) == 100.0f && jobs() == 0);
+    }
+
+    {   blk("ARRAY - one value of a property that has a fixed number of them");   // [FIXED-ARRAY-REST-2026-12-23]
+        const auto ammo = [](uintptr_t e) {
+            std::string s;
+            for (int i = 0; i < 3; ++i) s += num(Get32(e, kAmmo + 4 * i)) + " ";
+            return s;
+        };
+        roundTrip("ARRAY a number's third value", "Ammo[2]", K_NUMERIC, 99, [&](uintptr_t e) { return ammo(e) == "10 20 99 "; });
+        roundTrip("ARRAY ...in any case", "aMMO[1]", K_NUMERIC, 99, [&](uintptr_t e) { return ammo(e) == "10 99 30 "; });
+        roundTrip("ARRAY the property's name alone is its first value", "Ammo", K_NUMERIC, 99, [&](uintptr_t e) { return ammo(e) == "99 20 30 "; });
+        roundTrip("ARRAY a bool's second value", "bSlots[1]", K_BOOL, 1,
+                  [&](uintptr_t e) { return B(e)[kSlots] == 0 && B(e)[kSlots + 1] == 1 && B(e)[kSlots + 2] == 0x5A; });
+        fresh();
+        check("ARRAY a pointer's second value: held on the three", AddForce("Enemy", "Links[1]", K_OBJECT_NULL, 0) == 3);
+        check("ARRAY ...and it alone is null", static_cast<uint64_t>(Get64(e1, kLinks)) == 0xAAAA0000ull && Get64(e1, kLinks + 8) == 0);
+        clear(); fresh();
+        for (const char* none : { "Ammo[3]", "Ammo[-1]", "Ammo[]", "Ammo[x]", "Ammo[1", "Ammo[01]", "Ammo[4294967297]", "Health[0]", "[0]" }) {
+            const int32_t rc = AddForce("Enemy", none, K_NUMERIC, 99);
+            check((std::string("ARRAY no such value: ") + none).c_str(), rc == 0 && ammo(e1) == "10 20 30 " && GetF(e1, kHealth) == 100.0f, num(rc) + " " + ammo(e1));
+            clear(); fresh();
+        }
+        ForcedFieldInfo st;
+        check("ARRAY a hold names its value and where it is", AddForce("Enemy", "Ammo[2]", K_NUMERIC, 5) == 3 && state("Enemy", "Ammo[2]", st) && st.sampleOffset == kAmmo + 8, num(st.sampleOffset));
+        check("ARRAY two values are two fields", AddForce("Enemy", "Ammo[1]", K_NUMERIC, 6) == 3 && ammo(e1) == "10 6 5 ", ammo(e1));
+        release("Enemy", "Ammo[2]");
+        check("ARRAY ...and one's release leaves the other", ammo(e1) == "10 6 30 ", ammo(e1));
+        clear(); fresh();
+        // The first value has two names, and is one field: one hold, whichever of them it is asked for and released by.
+        for (const bool plainFirst : { true, false }) {
+            const char* const one = plainFirst ? "Ammo" : "Ammo[0]";
+            const char* const two = plainFirst ? "Ammo[0]" : "Ammo";
+            check("ARRAY both names hold", AddForce("Enemy", one, K_NUMERIC, 7) == 3 && AddForce("Enemy", two, K_NUMERIC, 8) == 3);
+            std::vector<ForcedFieldInfo> all;
+            check("ARRAY ...one hold, by the property's own name", GetState(all) == FR_OK && all.size() == 1 && all[0].fieldName == "Ammo" && all[0].value == 8, num(static_cast<int64_t>(all.size())));
+            check("ARRAY ...at the later value", ammo(e1) == "8 20 30 ", ammo(e1));
+            release("Enemy", one);
+            check("ARRAY ...and either name ends it", ammo(e1) == "10 20 30 " && GetState(all) == FR_OK && all.empty(), ammo(e1));
+            clear(); fresh();
+        }
     }
 
     {   blk("NUMERIC - every numeric type is written at its own width and put back");

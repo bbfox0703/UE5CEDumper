@@ -23,7 +23,7 @@ public sealed class DenkenWriteSitesSourceTests
         Assert.Matches(@"ref\.writeSitesTruncated\s+= acc\.writeSitesTruncated;", aura);
         Assert.Matches(@"ref\.sharedOffset\s+= shared;", aura);
         // The live path goes through the tested mapping.
-        Assert.Contains("out.refs = MapNativeAccesses(r.accesses, ci.Fields, out.unmappedAccesses);", aura);
+        Assert.Contains("out.refs = MapNativeAccesses(r.accesses, ci, out.unmappedAccesses);", aura);
         Assert.Matches(@"std::vector<uintptr_t>\s+writeSites;", Src("dll/src/Aura.h"));
     }
 

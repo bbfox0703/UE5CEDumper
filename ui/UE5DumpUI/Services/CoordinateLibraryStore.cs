@@ -37,6 +37,8 @@ public sealed class CoordinateLibraryStore
     private readonly string _dir;
     private readonly ILoggingService? _log;
     private readonly object _ioLock = new();
+    // Games whose file was there and could not be read: what the caller holds then is not what the file holds.
+    private readonly HashSet<string> _unread = new(StringComparer.Ordinal);
 
     private static readonly CoordinateLibraryJsonContext s_jsonCtx =
         CoordinateLibraryJsonContext.Default;
@@ -184,7 +186,9 @@ public sealed class CoordinateLibraryStore
             TryDeleteStaleTemp(path);
 
             var loaded = TryRead(path);
+            _unread.Remove(key);
             if (loaded != null) return loaded;
+            if (File.Exists(path)) _unread.Add(key);
 
             // [A1-COORD-RESURRECT] Missing is not unreadable -- see the summary.
             var fromBak = File.Exists(path) ? TryRead(path + ".bak") : null;
@@ -240,7 +244,9 @@ public sealed class CoordinateLibraryStore
                 // never leaves us with neither -- but only a main file that PARSES. After a
                 // .bak recovery the main on disk is still the corrupt one, and rolling it would
                 // overwrite the only good copy with garbage. [A1-COORD-BACKUP]
-                if (TryRead(path) != null)
+                // One nobody has seen (it could not be opened at Load, and reads now) is copied aside instead: the .bak
+                // holds one revision, and the next save would roll the list built without it over that one.
+                if (!_unread.Contains(key) && TryRead(path) != null)
                     TryRollToBackup(path, path + ".bak");
                 else if (File.Exists(path))
                     // Unparseable: not rolled over the good .bak, and not destroyed by the rename
@@ -251,6 +257,7 @@ public sealed class CoordinateLibraryStore
                     // file still holds. (reviews of 2f8d36f8, c002f6bf, b496c866)
                     QuarantineUnparseableMain(key, path);
                 File.Move(temp, path, overwrite: true);
+                _unread.Remove(key);
             }
             catch (Exception ex)
             {
@@ -328,6 +335,7 @@ public sealed class CoordinateLibraryStore
                     if (TryRead(path) == null) QuarantineUnparseableMain(key, path);
                     File.Delete(path);
                 }
+                _unread.Remove(key);
             }
             catch (Exception ex)
             {

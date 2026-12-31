@@ -755,7 +755,14 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             ProxyDeploy = new ProxyDeployViewModel(proxyDeploy, log, platform);
             // Auto-connect the pipe after a successful in-UI DLL injection: to that game's own pipe, by pid.
             // Through ConnectCommand, so the toolbar's Connect stays disabled while the post-inject retry runs.
-            ProxyDeploy.RequestConnectAsync = pid => ConnectCommand.ExecuteAsync(pid);
+            ProxyDeploy.RequestConnectAsync = async pid =>
+            {
+                // [LAND-UI-RECONNECT] Not beside a redial: ExecuteAsync does not ask whether the command runs already, and
+                // two connects share one pipe client. A redial reports its own failure.
+                if (_redialing && ConnectCommand.ExecutionTask is { } redial)
+                    await redial.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                await ConnectCommand.ExecuteAsync(pid);
+            };
             // Lets the post-inject retry ASK whether it worked instead of assuming.
             ProxyDeploy.IsConnectedProbe = () => IsConnected;
             ProxyDeploy.SetConnectErrorSuppression = v => SuppressConnectErrors = v;
@@ -2098,6 +2105,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (!connected) _log.StopProcessMirror();
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
+                // [CLOSED-WINDOW-LOSS-2026-12-31] The pipe client is closed after the window, which has given back what
+                // the lines below use.
+                if (_disposed) return;
                 IsConnected = connected;
                 StatusText = connected ? "Connected" : "Disconnected";
                 Teleport.SetConnected(connected);
@@ -2125,6 +2135,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
                     LiveFuncs.ResetOnDisconnect();   // clear stuck "recording" UI state
                     CallTrace.ClearOnDisconnect();   // [LIVEFUNCS-TIMELINE-2026-10-04] the next process numbers traces from 1
                     ResetPanelsOnDisconnect();   // clear stale process-scoped rows
+                    int lost = _connectedPid;
+                    _connectedPid = 0;
+                    if (lost != 0 && !_pipeClient.IsConnected) _ = RedialAfterLossAsync(lost);
                 }
             });
         };
@@ -2133,8 +2146,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         // it as an always-visible banner so a user who paused the game and switched
         // to the UI understands why live-camera features time out (and that memory
         // scans still work). Marshalled to the UI thread — raised off a pipe thread.
+        // [STALL-BANNER-AFTER-DISCONNECT] One lane can still report a stall after the other's end cleared the banner.
+        // It is not shown: there is no game to be paused.
         _pipeClient.GameThreadStalledChanged += (stalled) =>
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => GameThreadStalled = stalled);
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => GameThreadStalled = stalled && IsConnected);
     }
 
     /// <summary>
@@ -2148,6 +2163,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _dialGen++;
 
         // Detach from the static xref-dialog hooks so this VM doesn't leak.
         Views.PropertyXrefDialog.LocateClassInGWorldRequested -= _xrefLocateHandler;
@@ -2205,11 +2221,71 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     /// refusal from another game's dial (a toolbar Connect can run in its gaps).</summary>
     internal string? RefusalFor(int pid) => LastConnectRefusal is { } r && r.Pid == pid ? r.Text : null;
 
+    /// <summary>[LAND-UI-RECONNECT] The game the UI is connected to, or 0. Closing the connection on purpose clears it
+    /// first, so a disconnect that still finds it set was the DLL's or the game's doing.</summary>
+    private int _connectedPid;
+
+    /// <summary>[LAND-UI-RECONNECT] Moved by every connect and disconnect the user or a retry asks for, and by closing the
+    /// window: a wait that began before gives way to it.</summary>
+    private int _dialGen;
+
+    /// <summary>[LAND-UI-RECONNECT] <see cref="_dialGen"/> as the connection was made. A loss that finds it moved came while
+    /// the user was already connecting elsewhere.</summary>
+    private int _connectedGen;
+
+    private long? _redialedAtMs;
+    private bool _redialing;
+
+    private const int RedialPollMs = 250;
+    private const int RedialWindowMs = 10_000;
+    private const int RedialAgainAfterMs = 30_000;
+    private const int RedialDials = 3;
+
+    /// <summary>[LAND-UI-RECONNECT] The connection was lost, not closed. A second copy of the dumper that takes the game
+    /// over does that, and serves the same pipe name a moment later, so that name is dialled when it is there. The first
+    /// copy's pipe can still be listed while it closes, so a dial that fails is tried again, <see cref="RedialDials"/> in
+    /// all. A game that exited never lists it again and the wait ends silently, as do dials that all fail: the user asked
+    /// for neither. A connection lost again right after a redial is left alone, or two copies could trade it for
+    /// ever.</summary>
+    private async Task RedialAfterLossAsync(int pid)
+    {
+        if (_disposed || (_redialedAtMs is { } last && Environment.TickCount64 - last < RedialAgainAfterMs)) return;
+        int gen = _connectedGen;
+        long deadline = Environment.TickCount64 + RedialWindowMs;
+        try
+        {
+            for (int dials = 0; dials < RedialDials;)
+            {
+                // The wait comes first: the listing can still name the pipe that is closing.
+                await Task.Delay(RedialPollMs);
+                if (gen != _dialGen || Environment.TickCount64 > deadline) return;
+                if (ConnectCommand.IsRunning) continue;   // the connect that was lost is still finishing
+                var names = await Task.Run(() => _platform.ListNamedPipes());
+                if (gen != _dialGen || ConnectCommand.IsRunning) continue;
+                if (names is null || !PipeTargets.Scan(names).Pids.Contains(pid)) continue;
+                _log.Info(Constants.LogCatInit, $"The connection to game {pid} was lost and its pipe is served: connecting again.");
+                dials++;
+                _redialing = true;
+                try { await ConnectCommand.ExecuteAsync(pid); }
+                finally { _redialing = false; }
+                if (_dialGen != ++gen) return;   // another connect or a Disconnect followed: the status line is its own
+                if (_connectedPid != 0)
+                {
+                    _redialedAtMs = Environment.TickCount64;
+                    return;
+                }
+                StatusText = Res.Get("str.Connect.Disconnected");
+            }
+        }
+        catch (Exception ex) { _log.Warn(Constants.LogCatInit, $"Connecting again to game {pid} failed: {ex.Message}"); }
+    }
+
     /// <summary>Connect to a game's pipe. <paramref name="pid"/> names the game (one the UI just injected, or one
     /// already running the DLL); null looks under \\.\pipe\ and connects at once to a lone game, lets the user choose
     /// among several, and refuses when only an old DLL's pipe is there.</summary>
     public async Task ConnectToAsync(int? pid)
     {
+        _dialGen++;
         try
         {
             ClearError();
@@ -2268,11 +2344,14 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             // before the game did would otherwise answer for it unnoticed.
             if (state.ProcessId != 0 && state.ProcessId != targetPid)
             {
+                _connectedPid = 0;
                 await _pipeClient.DisconnectAsync();
                 throw new InvalidOperationException(Res.Format("str.Connect.WrongPid",
                     PipeTargets.NameFor(targetPid), state.ProcessId, targetPid));
             }
             _engineState = state;
+            _connectedPid = targetPid;
+            _connectedGen = _dialGen;
             IsConnected = true;
 
             // Detect proxy DLL mode: connected but scan not yet done
@@ -2306,7 +2385,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             // has not opened its pipe yet -- so shouting "Connection Error" in red is a lie
             // that then resolves itself a few seconds later. The retry owns the message
             // while it is running; a real failure still lands here once it gives up.
-            if (SuppressConnectErrors)
+            if (SuppressConnectErrors || _redialing)
             {
                 _log.Info(Constants.LogCatInit, $"Connect attempt failed while waiting for the DLL: {ex.Message}");
                 return;
@@ -2382,7 +2461,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (string.IsNullOrEmpty(image)) return "";
         var seen = PipeHolders.ParseLatest(
             DumperLogTail.Read(_platform.GetLogDirectoryPath(), image, "pipe"), PipeTargets.NameFor(pid));
-        if (seen is null || seen.Superseded || seen.Holders.Count == 0) return "";
+        if (seen is null || seen.Superseded) return "";
+        // [PIPE-HOLDERS-NONE-NAMED] A copy of the DLL can name its own connections only.
+        if (seen.Holders.Count == 0)
+            return seen.More > 0 ? " " + Res.Format("str.Connect.BusyHoldersOtherCopy", seen.Time, seen.More) : "";
         string list = string.Join("; ", seen.Holders.Select(h =>
             string.IsNullOrEmpty(h.LastCmd) ? Res.Format("str.Connect.BusyHolderNoCmd", h.Exe, h.Pid)
             : h.InFlight ? Res.Format("str.Connect.BusyHolderRunning", h.Exe, h.Pid, h.LastCmd)
@@ -2412,6 +2494,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task DisconnectAsync()
     {
+        _dialGen++;
+        _connectedPid = 0;
         try
         {
             ClearError();
@@ -3066,6 +3150,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         Spc?.SetEngineState(state);
         Pivot?.SetEngineState(state);
         CallTrace.SetEngineState(state);
+        LiveFuncs.SetEngineState(state);
 
         // Fire-and-forget: check AOBMaker availability for Live Walker + Teleport
         _ = LiveWalker.CheckAobMakerAsync();
@@ -3919,7 +4004,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             progress.Report("Writing file...");
             var content = generator(symbols, moduleName);
-            await File.WriteAllTextAsync(filePath, content);
+            await ExportFile.WriteTextAsync(filePath, content);
 
             progress.Complete($"Exported {symbols.Count} symbols");
             _log.Info($"Symbols exported to {filePath} ({symbols.Count} entries)");
@@ -3956,7 +4041,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             // the service's per-class walk.
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_connectionCts.Token);
             var content = await SdkExportService.GenerateFullSdkAsync(_dump, progress, cts.Token);
-            await File.WriteAllTextAsync(filePath, content, cts.Token);
+            await ExportFile.WriteTextAsync(filePath, content, cts.Token);
 
             progress.Complete("SDK exported");
             _log.Info($"Full SDK exported to {filePath}");
@@ -4180,7 +4265,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(_connectionCts.Token);
             var warnings = new List<string>();
             var bytes = await UsmapExportService.GenerateUsmapAsync(_dump, progress, cts.Token, warnings);
-            await File.WriteAllBytesAsync(filePath, bytes, cts.Token);
+            await ExportFile.WriteBytesAsync(filePath, bytes, cts.Token);
 
             // [P1-ENUMNAMES] The enum warning stays on the final status, and in the log: a progress line is overwritten
             // one round-trip later, so the export would end on a bare "USMAP exported" over a file whose enums were all

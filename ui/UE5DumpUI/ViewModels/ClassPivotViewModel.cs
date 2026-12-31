@@ -132,7 +132,7 @@ public partial class ClassPivotViewModel : ViewModelBase
     [ObservableProperty] private DiscoveryCandidate? _selectedDiscoverResult;
     /// <summary>The newest selected snapshot — the one the pivot targets on "Use →"
     /// (its values + addresses are current).</summary>
-    private SnapshotMeta? _discoverNewest;
+    private long? _discoverNewestId;   // by id: every refresh of the list makes new instances
     private CancellationTokenSource? _discoverCts;
 
     public ObservableCollection<DiscoveryCandidate> DiscoverResults { get; } = new();
@@ -392,7 +392,18 @@ public partial class ClassPivotViewModel : ViewModelBase
         PendingLoad = LoadClassesAsync();
     }
     partial void OnSelectedKeyFieldChanged(string? value) => OnPropertyChanged(nameof(CanRunPivot));
-    partial void OnSelectedDataTableChanged(DataTablePick? value) => PendingLoad = LoadDataTableFieldsAsync();
+    partial void OnSelectedDataTableChanged(DataTablePick? value)
+    {
+        if (IsDataTableSource)
+        {
+            PendingLoad = LoadDataTableFieldsAsync();
+            return;
+        }
+        // The field list on screen is a snapshot class's: only what was read of the table goes. Coming back to the
+        // DataTable source reads the picked one again.
+        _dataTable = null;
+        OnPropertyChanged(nameof(CanRunPivot));
+    }
     partial void OnSelectedArrayFieldChanged(PivotArrayFieldInfo? value)
     {
         OnPropertyChanged(nameof(CanRunPivot));
@@ -418,18 +429,32 @@ public partial class ClassPivotViewModel : ViewModelBase
         Fields.Clear();
         KeyFieldOptions.Clear();
         ArrayFields.Clear();
-        Results.Clear();
+        ClearResults();
         StatusText = "";
         if (IsDataTableSource)
         {
-            if (DataTables.Count == 0 && _connected) PendingLoad = RefreshDataTablesAsync();
+            if (SelectedDataTable != null) PendingLoad = LoadDataTableFieldsAsync();   // still picked, its fields cleared above
+            else if (DataTables.Count == 0 && _connected) PendingLoad = RefreshDataTablesAsync();
         }
         else
         {
             // Snapshot vs Snapshot-Array have different class lists (array classes
             // are a subset) — reload for the new source.
-            PendingLoad = LoadClassesAsync();
+            PendingLoad = LoadClassesThenKeptFieldsAsync();
         }
+    }
+
+    /// <summary>Load the source's classes, then the fields of the class that stayed picked. The switch cleared its
+    /// fields, and a class list equal to the one on screen is not rebuilt, so no selection change asks for them.
+    /// </summary>
+    private async Task LoadClassesThenKeptFieldsAsync()
+    {
+        var kept = SelectedClass;
+        int load = _classLoadId + 1;      // the load started on the next line
+        await LoadClassesAsync();
+        if (load != _classLoadId || kept == null || !ReferenceEquals(kept, SelectedClass)) return;
+        if (IsDataTableSource) return;    // the source moved on meanwhile
+        await (IsArraySource ? LoadArrayFieldsAsync() : LoadFieldsAsync());
     }
 
     partial void OnSelectedKeyModeChanged(string value)
@@ -442,6 +467,9 @@ public partial class ClassPivotViewModel : ViewModelBase
     partial void OnSelectedClassChanged(PivotClassInfo? value)
     {
         OnPropertyChanged(nameof(CanRunPivot));
+        // Under the DataTable source the field list is the table's: a class reload landing there changes the class
+        // behind it, and leaving that source loads the class's own fields. [CLASSPIVOT-DT-CONNECT-RACE]
+        if (IsDataTableSource) return;
         PendingLoad = IsArraySource ? LoadArrayFieldsAsync() : LoadFieldsAsync();
     }
 
@@ -663,6 +691,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         // some other snapshot. SetEngineState also runs on a same-game Extra Scan, which must keep the pick, so
         // the test is "did the game change", not "was there a connect".
         bool sameGame = pe == _listedPe;
+        if (!sameGame) ClearDiscovered();   // its targets name snapshots of the other game's database
         long? keepSnapshotId = sameGame ? SelectedSnapshot?.Id : null;
         var keepTicked = sameGame
             ? DiscoverPicks.Where(p => p.IsSelected).Select(p => p.Id).ToHashSet()
@@ -875,7 +904,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         {
             SelectedKeyField = null;   // detach selections before clearing bound lists
             SelectedResult = null;
-            Fields.Clear(); KeyFieldOptions.Clear(); Results.Clear();
+            Fields.Clear(); KeyFieldOptions.Clear(); ClearResults();
             return;
         }
         long snapId = SelectedSnapshot.Id;
@@ -927,7 +956,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         SelectedResult = null;
         Fields.Clear();
         KeyFieldOptions.Clear();
-        Results.Clear();
+        ClearResults();
         foreach (var f in fields)
         {
             Fields.Add(new PivotFieldPick(f,
@@ -1001,7 +1030,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         SelectedResult = null;
         Fields.Clear();
         KeyFieldOptions.Clear();
-        Results.Clear();
+        ClearResults();
         OnPropertyChanged(nameof(CanRunPivot));
         if (_dump == null || SelectedDataTable == null) return;
 
@@ -1054,7 +1083,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         ArrayFields.Clear();
         Fields.Clear();
         KeyFieldOptions.Clear();
-        Results.Clear();
+        ClearResults();
         OnPropertyChanged(nameof(CanRunPivot));
         if (SelectedSnapshot == null || SelectedClass == null) return;
         long snapId = SelectedSnapshot.Id;
@@ -1085,7 +1114,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         SelectedResult = null;
         Fields.Clear();
         KeyFieldOptions.Clear();
-        Results.Clear();
+        ClearResults();
         OnPropertyChanged(nameof(CanRunPivot));
         if (SelectedSnapshot == null || SelectedClass == null || SelectedArrayField == null) return;
         long snapId = SelectedSnapshot.Id;
@@ -1167,9 +1196,7 @@ public partial class ClassPivotViewModel : ViewModelBase
         IsBusy = true;
         StatusText = "Running pivot…";
         SelectedResult = null;   // detach before clearing the bound results grid
-        _allResults.Clear();
-        _resultsSessionId = "";
-        Results.Clear();
+        ClearResults();
         // [W1-PIVOT-SESSION] The launch this run's addresses belong to, taken BEFORE the first await:
         // a DataTable run walks the live process; a snapshot run reads the snapshot's launch.
         string runSession = IsDataTableSource ? _currentSessionId : (SelectedSnapshot?.GameSessionId ?? "");
@@ -1245,6 +1272,15 @@ public partial class ClassPivotViewModel : ViewModelBase
         }
     }
 
+    private void ClearDiscovered()
+    {
+        _discoverCts?.Cancel();
+        SelectedDiscoverResult = null;   // detach before clearing the bound grid
+        DiscoverResults.Clear();
+        _discoverNewestId = null;
+        DiscoverStatus = "";
+    }
+
     /// <summary>Change-driven discovery: rank the (class, prop) targets that moved
     /// between the two chosen snapshots. The result feeds the pivot via "Use →".</summary>
     [RelayCommand]
@@ -1267,7 +1303,7 @@ public partial class ClassPivotViewModel : ViewModelBase
             // value sequence + direction (↑/↓) read oldest → newest. The newest is the
             // pivot target (its values + addresses are current).
             var selected = DiscoverPicks.Where(p => p.IsSelected).OrderBy(p => p.Id).ToList();
-            _discoverNewest = selected[^1].Meta;
+            _discoverNewestId = selected[^1].Id;
 
             var query = new DiscoveryQuery
             {
@@ -1278,6 +1314,7 @@ public partial class ClassPivotViewModel : ViewModelBase
             foreach (var p in selected) query.SnapshotIds.Add(p.Id);
 
             var res = await Task.Run(() => _store.DiscoverChangesAsync(query, ct), ct);
+            ct.ThrowIfCancellationRequested();   // another game connected meanwhile: these are not its targets
             foreach (var row in res.Rows) DiscoverResults.Add(row);
 
             var trunc = res.Truncated ? $" (top {res.Rows.Count:N0} of {res.ChangedGroups:N0})" : "";
@@ -1317,15 +1354,27 @@ public partial class ClassPivotViewModel : ViewModelBase
         try
         {
             ClearError();
+            // [PIVOT-USE-STALE-SNAPSHOT-2026-12-30] The target is the list's own instance, and it can be gone.
+            var target = SelectedSnapshot;
+            if (_discoverNewestId is long newest)
+            {
+                target = Snapshots.FirstOrDefault(s => s.Id == newest);
+                if (target == null)
+                {
+                    // A load still running ends with a status of its own, over this one, and may start the next.
+                    await SettleLoadsAsync();
+                    StatusText = Res.Get("str.Pivot.Discover.SnapshotGone");
+                    return;
+                }
+            }
             // [W1-DISCOVER-ARRAY] A struct-array element lives in the array's rows, never in the
             // scalar field list, so it pivots through the Snapshot Array source.
             if (!string.IsNullOrEmpty(cand.ArrayField))
             {
-                await UseArrayDiscoverCandidateAsync(cand);
+                await UseArrayDiscoverCandidateAsync(cand, target);
                 return;
             }
             SelectedSource = "Snapshot";
-            var target = _discoverNewest ?? SelectedSnapshot;
             if (target != null && !ReferenceEquals(SelectedSnapshot, target))
                 SelectedSnapshot = target;    // triggers the class load
             var pending = PendingLoad;
@@ -1366,7 +1415,7 @@ public partial class ClassPivotViewModel : ViewModelBase
     // [W1-DISCOVER-ARRAY] "Use →" for a struct-array element ("Cargo[1].Quantity"): select the class in
     // the Snapshot Array source, then the candidate's OWN array (the array-field load auto-selects the
     // first one), tick its inner prop and run. Every step that finds nothing says so and runs nothing.
-    private async Task UseArrayDiscoverCandidateAsync(DiscoveryCandidate cand)
+    private async Task UseArrayDiscoverCandidateAsync(DiscoveryCandidate cand, SnapshotMeta? target)
     {
         if (!string.IsNullOrEmpty(ClassFilter))
         {
@@ -1374,7 +1423,6 @@ public partial class ClassPivotViewModel : ViewModelBase
             ClassFilter = "";   // the target class must be visible in the picker
         }
         SelectedSource = "Snapshot Array";          // reloads the class list to array classes
-        var target = _discoverNewest ?? SelectedSnapshot;
         if (target != null && !ReferenceEquals(SelectedSnapshot, target))
             SelectedSnapshot = target;
         await SettleLoadsAsync();
@@ -1438,6 +1486,16 @@ public partial class ClassPivotViewModel : ViewModelBase
 
     // Full (unfiltered) result set; Results is the filtered view bound to the grid.
     private readonly List<PivotResultRow> _allResults = new();
+
+    /// <summary>Take the pivot's rows down: the grid's, the ones the result filter reads, and the launch they came from
+    /// [PIVOT-OLD-ROWS-BACK-2026-12-30].</summary>
+    private void ClearResults()
+    {
+        _allResults.Clear();
+        _resultsSessionId = "";
+        Results.Clear();
+        RaiseResultRowActionGates();
+    }
 
     // Store the pivot output + apply the current result filter into the bound grid. `sessionId` is the
     // launch the rows' addresses belong to ([W1-PIVOT-SESSION]).

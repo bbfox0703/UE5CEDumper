@@ -431,7 +431,7 @@ public partial class ClassStructViewModel : ViewModelBase
         {
             "ScriptStruct" or "UserDefinedStruct" => true,
             "Enum" or "UserDefinedEnum" => true,
-            "Function" or "DelegateFunction" => true,
+            "Function" or "DelegateFunction" or "SparseDelegateFunction" => true,
             _ => false,
         };
     }

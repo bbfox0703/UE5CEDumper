@@ -282,6 +282,56 @@ public class CoordCsvParseTests
         Assert.Contains(r.Issues, i => i.Column == "label" && i.Reason.Contains("control characters"));
     }
 
+    /// <summary>[COORDCSV-BLANK-XYZ-2026-12-30] A missing coordinate is not 0: the teleport would land on a world axis or at
+    /// the origin. A blank rotation still is 0.</summary>
+    [Theory]
+    [InlineData(",2,3", "x")]
+    [InlineData("1,,3", "y")]
+    [InlineData("1,2, ", "z")]
+    public void Parse_refuses_a_row_with_a_blank_coordinate(string xyz, string column)
+    {
+        var r = CoordCsvCodec.Parse("label,map,x,y,z\nBoss,M," + xyz + "\nOk,M,1,2,3\n");
+        Assert.Equal("Ok", Assert.Single(r.Entries).Label);
+        Assert.Equal(column, Assert.Single(r.Issues).Column);
+
+        var rot = CoordCsvCodec.Parse("label,map,x,y,z,pitch,yaw,roll\nBoss,M,1,2,3,,,\n");
+        Assert.Empty(rot.Issues);
+        Assert.Equal(0, Assert.Single(rot.Entries).Yaw);
+    }
+
+    /// <summary>[COORDCSV-ANSI-2026-12-30] Excel's plain "CSV (Comma delimited)" writes the PC's own code page. Read as UTF-8
+    /// every name in it becomes replacement characters.</summary>
+    [Fact]
+    public void ParseFile_reads_a_file_in_the_PCs_code_page_and_says_so()
+    {
+        var big5 = System.Text.CodePagesEncodingProvider.Instance.GetEncoding(950)!;
+        var path = System.IO.Path.GetTempFileName();
+        try
+        {
+            System.IO.File.WriteAllBytes(path, big5.GetBytes("label,map,x,y,z\n寶箱,M,1,2,3\n"));
+
+            var read = CoordCsvCodec.ParseFile(path, big5);
+            Assert.Equal("寶箱", Assert.Single(read.Entries).Label);
+            Assert.Contains("950", Assert.Single(read.Issues).Reason);
+
+            // No code page to read it in: refused, never imported as unreadable names.
+            var refused = CoordCsvCodec.ParseFile(path, System.Text.Encoding.UTF8);
+            Assert.Empty(refused.Entries);
+            Assert.Contains("UTF-8", Assert.Single(refused.Issues).Reason);
+
+            // A UTF-8 file, with and without its mark, and a UTF-16 one are read as before.
+            foreach (var enc in new System.Text.Encoding[] { new System.Text.UTF8Encoding(true), new System.Text.UTF8Encoding(false),
+                                                             System.Text.Encoding.Unicode })
+            {
+                System.IO.File.WriteAllText(path, "label,map,x,y,z\n寶箱,M,1,2,3\n", enc);
+                var ok = CoordCsvCodec.ParseFile(path, big5);
+                Assert.Empty(ok.Issues);
+                Assert.Equal("寶箱", Assert.Single(ok.Entries).Label);
+            }
+        }
+        finally { System.IO.File.Delete(path); }
+    }
+
     [Fact]
     public void Parse_BlankLinesAreSkippedSilently()
     {

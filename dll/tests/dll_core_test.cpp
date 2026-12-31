@@ -8187,9 +8187,13 @@ int main(int argc, char** argv) {
         g_cachedUEVersion = 418;
         const int a418 = Ubel::ResolveElementAlignment("NameProperty", 8, 0);
         check("FNAMEALIGN ⭐: non-CPN 4.18 -> 8", a418 == 8, std::to_string(a418).c_str());
+        const int d418 = Ubel::ResolveElementAlignment("DelegateProperty", 16, 0);
+        check("FNAMEALIGN: a delegate holds a name, non-CPN 4.18 -> 8", d418 == 8, std::to_string(d418).c_str());
         g_cachedUEVersion = 427;
         const int a427 = Ubel::ResolveElementAlignment("NameProperty", 8, 0);
         check("FNAMEALIGN control: 4.27 -> 4", a427 == 4, std::to_string(a427).c_str());
+        const int d427 = Ubel::ResolveElementAlignment("DelegateProperty", 16, 0), d427c = Ubel::ResolveElementAlignment("DelegateProperty", 24, 0);
+        check("FNAMEALIGN control: a delegate, 4.27 -> 4, and 8 behind a detector", d427 == 4 && d427c == 8, (std::to_string(d427) + "/" + std::to_string(d427c)).c_str());
         g_cachedUEVersion = 418; DynOff::bCasePreservingName = true;
         const int a418c = Ubel::ResolveElementAlignment("NameProperty", 12, 0);
         check("FNAMEALIGN control: case-preserving 4.18 -> 4", a418c == 4, std::to_string(a418c).c_str());
@@ -8420,8 +8424,8 @@ int main(int argc, char** argv) {
     // 5 on every one, so the right read renders "Thing_4". Own pool and name pool, like FNAMEMEASURE.
     {
         blk("FNAMENUMBER - FName::Number is read where the build keeps it");
-        enum : int32_t { nClass = 1, nThing, nNames };
-        const char* fnNames[nNames] = { "", "Class", "Thing" };
+        enum : int32_t { nClass = 1, nThing, nShown, nOther, nNames };
+        const char* fnNames[nNames] = { "", "Class", "Thing", "ThInG", "Other" };
         static uint8_t fnEntry[nNames][0x40] = {};
         static uintptr_t fnChunk[nNames + 1] = {};
         for (int i = 1; i < nNames; ++i) {
@@ -8435,6 +8439,7 @@ int main(int argc, char** argv) {
         const int  svNumN   = DynOff::FNAME_NUMBER;
 
         constexpr int kObjs = 17;   // [0] the metaclass, [1..16] Things
+        std::string shown;
         auto runCase = [&](bool ue4Order, uint8_t (&objs)[kObjs][0x40]) -> std::string {
             for (auto& o : objs) memset(o, 0, sizeof(o));
             const uintptr_t meta = reinterpret_cast<uintptr_t>(objs[0]);
@@ -8456,9 +8461,21 @@ int main(int argc, char** argv) {
                 const uintptr_t a = reinterpret_cast<uintptr_t>(objs[i]);
                 memcpy(fnPool.chunks[0].data() + static_cast<size_t>(i) * FakePool::kItemSize, &a, 8);
             }
+            // The object's own spelling is the DisplayIndex's; an index that is not this name in another case is none.
+            const auto shows = [&](int i, int32_t display) { memcpy(objs[i] + (ue4Order ? 0x1C : 0x20), &display, 4); };
+            shows(4, nShown); shows(5, nOther); shows(6, 0x7FFFFFF0);
             Aura::InitWithExtendedLayout(fnPool.Addr(), FakePool::kItemSize);
             Genau::DetectCasePreservingName();
             const std::string name = Ubel::GetName(reinterpret_cast<uintptr_t>(objs[3]));
+            const auto at = [&](int i) { return reinterpret_cast<uintptr_t>(objs[i]); };
+            shown = Ubel::GetName(at(4)) + " " + Ubel::ReadFNameAt(at(4), 0x18) + " " + Ubel::DecodeFNameBytes(objs[4] + 0x18, 12)
+                + " " + Ubel::DecodeFNameBytes(objs[4] + 0x18, 4) + " " + Ubel::GetName(at(5)) + " " + Ubel::GetName(at(6));
+            shows(3, nShown);   // the object at the address is another one, spelled another way
+            shown += " " + Ubel::GetName(at(3));
+            shows(3, nThing);
+            Linie::NameKey key;
+            shown += Ubel::ReadNameKey(at(4), key) && Ubel::NameKeyMatches(key, "Class", "ThInG_4") ? " key" : " no key";
+            shown += Aura::FindByName("ThInG_4") == at(4) && Aura::FindByName("Thing_4") == at(1) ? " found" : " lost";
             Aura::InitWithExtendedLayout(pool.Addr(), FakePool::kItemSize);   // before fnPool goes away
             return name;
         };
@@ -8468,10 +8485,13 @@ int main(int argc, char** argv) {
         check("FNAMENUMBER ⭐ A9-11: UE4 / 5.0 order -> FName::Number measured at +8", DynOff::FNAME_NUMBER == 8,
               std::to_string(DynOff::FNAME_NUMBER).c_str());
         check("FNAMENUMBER ⭐ A9-11: ...and the name renders with ITS number, Thing_4", n4 == "Thing_4", n4.c_str());
+        const char* asShown = "ThInG_4 ThInG_4 ThInG_4 Thing Thing_4 Thing_4 ThInG_4 key found";
+        check("FNAMENUMBER ⭐ UE4 / 5.0 order: each name in its object's own spelling, as the engine prints it", shown == asShown, shown.c_str());
         static uint8_t fnUe51[kObjs][0x40] = {};
         const std::string n51 = runCase(false, fnUe51);
         check("FNAMENUMBER control: 5.1+ order -> Number at +4 and Thing_4 too",
               DynOff::FNAME_NUMBER == 4 && n51 == "Thing_4", n51.c_str());
+        check("FNAMENUMBER ⭐ 5.1+ order: ...and there", shown == asShown, shown.c_str());
 
         DynOff::bCasePreservingName = svCpnN;
         DynOff::UOBJECT_OUTER       = svOuterN;
@@ -9022,6 +9042,21 @@ int main(int argc, char** argv) {
             check((std::string(k.star ? "STATICGOBJ ⭐ VND583-10: " : "STATICGOBJ control: ") + k.what
                    + " -> read with its own stride, object offset and geometry").c_str(),
                   score >= 32 && stride == k.stride && objOff == k.objOff && ue58 == k.ue58, got.c_str());
+        }
+
+        // [STATIC-PROBE-NO-CANCEL-2026-12-30] The probe runs far longer than the walk before it, so a shutdown must stop it.
+        {
+            Built b;
+            const uintptr_t base = build(b, false, 0x18, 0x00);
+            const std::vector<uintptr_t> refs = { base + 0x10 };
+            Genau::StaticBasePick pick, cut;
+            const bool whole = Genau::PickStaticBase(refs, pick);
+            check("STATICGOBJ: a slot inside the array leads to its base", whole && pick.base == base && pick.stride == 0x18
+                  && pick.score >= 32 && !pick.ue58 && !pick.licensee, std::to_string(pick.score).c_str());
+            Tot::g_perCommand.store(true);
+            const bool cutWhole = Genau::PickStaticBase(refs, cut);
+            ResetCancel();
+            check("STATICGOBJ: a cancel stops the probe, and it says so", !cutWhole && !cut.base);
         }
 
         // ⭐ The DumperTest58 (5.8 Shipping) decoy: probed 0x10 BELOW a real 5.8 array, the 5.0-5.7
@@ -17050,14 +17085,14 @@ int main(int argc, char** argv) {
             // Offsets from the FUObjectArray base; -1 where the layout has no such field (or none known here). `at`: the
             // addresses ValidateGObjects takes around the array, one string per number set below (in its order) and the
             // same for both item shapes. Pinned, not a goal: they are what each shape validated at before the
-            // UE58-ADJ10 guard, less 5.8's base-0x10, so a change that moves one must do it on purpose. Among them, 5.8's
-            // preallocated base+0x08 is `[UE58-ADJ14-PREALLOC]`, open.
+            // UE58-ADJ10 guard, less 5.8's base-0x10 and its preallocated base+0x08 (`[UE58-ADJ14-PREALLOC]`), so a change
+            // that moves one must do it on purpose.
             struct Shape { const char* name; int obj, maxE, num, maxC, numC, preAlloc, gc; const char* at[4]; };
             const Shape shapes[] = {
                 { "UE 4.20-5.7",        0x10, 0x20, 0x24, 0x28, 0x2C, 0x18, 0x00,
                   { "+00 +10",         "+00 +08 +10 +18", "+00 +10",         "+00 +10" } },
                 { "UE 5.8",             0x00, 0x0C, 0x08, 0x14, 0x10, 0x18, 0x20,
-                  { "+00",             "+00 +08 +18",     "+00",             "+00"     } },
+                  { "+00",             "+00 +18",         "+00",             "+00"     } },
                 { "UE4-Extended",       0x10, 0x18, 0x1C, 0x20, 0x24,   -1, 0x00,
                   { "+00 +10",         "+00 +10",         "+00 +10",         "+00"     } },
                 { "flat 4.11-4.19",     0x10, 0x18, 0x1C,   -1,   -1,   -1, 0x00,
@@ -17148,18 +17183,16 @@ int main(int argc, char** argv) {
                               got == B, fromBase(got).c_str());
                     }
                     check("UE58-ADJ10 setup: the -0x10 GObjects rows are there to try", rows >= 5);
-                    // The other adjusted rows, pinned as they resolve today. -0x14 targets ObjObjects.NumElements, which
-                    // 5.8 moved to +0x08: the adjusted candidate (base-0x0C) misses, and the target itself validates
-                    // on a preallocated array (`[UE58-ADJ14-PREALLOC]`, open). +0x0C targets ObjLastNonGCIndex, at
-                    // +0x24 on 5.8: both candidates miss.
+                    // The other adjusted rows resolve nothing. -0x14 targets ObjObjects.NumElements, which 5.8 moved to
+                    // +0x08: the adjusted candidate (base-0x0C) misses, and the target itself is the count, not the
+                    // array, preallocated or not (`[UE58-ADJ14-PREALLOC]`). +0x0C targets ObjLastNonGCIndex, at +0x24
+                    // on 5.8: both candidates miss.
                     for (const AobSignature& sig : Sig::GOBJECTS_PATTERNS) {
                         if (sig.adjustment != -0x14 && sig.adjustment != 0x0C) continue;
                         const bool adj14 = sig.adjustment == -0x14;
                         const uintptr_t got = viaRow(sig, B + (adj14 ? 0x08 : 0x24));
-                        const uintptr_t want = adj14 && n.prealloc ? B + 0x08 : 0;
-                        check(("UE58-ADJ10 pin: " + std::string(sig.id) + " on a 5.8 array resolves "
-                               + (want ? "base+0x08" : "nothing") + tag).c_str(),
-                              got == want, fromBase(got).c_str());
+                        check(("UE58-ADJ14 ⭐: " + std::string(sig.id) + " on a 5.8 array resolves nothing" + tag).c_str(),
+                              got == 0, fromBase(got).c_str());
                     }
                     // Why Genau must refuse it: Aura reads base-0x10 with a non-zero count that is not the array's, so
                     // nothing downstream notices. Pinned, not a goal.
@@ -17233,7 +17266,8 @@ int main(int argc, char** argv) {
             f.Size = size;
             return f;
         };
-        std::vector<FieldInfo> fields = {
+        ClassInfo packedOwner;
+        packedOwner.Fields = {
             field("bCanBeDamaged", "BoolProperty", 0x5A, 1),
             field("bBlockInput", "BoolProperty", 0x5A, 1),
             field("Health", "FloatProperty", 0x60, 4),
@@ -17248,7 +17282,7 @@ int main(int argc, char** argv) {
         Denken::NativeFieldAccess stray;
         stray.offset = 0x70; stray.occurrences = 1;
         int32_t unmapped = 0;
-        auto refs = Aura::MapNativeAccesses({ packed, hp, stray }, fields, unmapped);
+        auto refs = Aura::MapNativeAccesses({ packed, hp, stray }, packedOwner, unmapped);
         auto row = [&](const char* name) -> const Aura::FunctionPropRef* {
             for (const auto& r : refs) if (r.name == name) return &r;
             return nullptr;
@@ -17265,6 +17299,24 @@ int main(int argc, char** argv) {
               hpRow && hpRow->writeSites == hp.writeSites && hpRow->writeSitesViaThis == 1 && !hpRow->writeSitesTruncated);
         check("control: a field alone at its offset shares it with nobody", hpRow && hpRow->sharedOffset == 0);
         check("control: an access at no field's offset is unmapped", unmapped == 1 && refs.size() == 3);
+
+        // [FIXED-ARRAY-REST-2026-12-23] A property of a fixed number of values has one offset, its first value's.
+        ClassInfo owner;
+        owner.PropertiesSize = 0x90;
+        FieldInfo stats = field("Stats", "FloatProperty", 0x70, 4), wrong = field("Wrong", "FloatProperty", 0x80, 4);
+        stats.ArrayDim = 3;
+        wrong.ArrayDim = 5;   // more than the class has room for: not an array's count
+        owner.Fields = { stats, wrong };
+        const auto at = [](uint32_t off) { Denken::NativeFieldAccess a; a.offset = off; a.accessSize = 4; a.occurrences = 1; a.writeCount = 1; return a; };
+        const auto named = [&](uint32_t off) {
+            int32_t none = 0;
+            const auto r = Aura::MapNativeAccesses({ at(off) }, owner, none);
+            return r.empty() ? std::string("none ") + std::to_string(none) : r[0].name + "@" + std::to_string(r[0].offset);
+        };
+        check("* DWS-DLL-3: a write to a fixed array's later value is that value's", named(0x78) == "Stats[2]@120", named(0x78).c_str());
+        check("* DWS-DLL-3: ...and its first value says which it is", named(0x70) == "Stats[0]@112", named(0x70).c_str());
+        check("DWS-DLL-3: past the last value, and between two, it is nobody's", named(0x7C) == "none 1" && named(0x72) == "none 1");
+        check("DWS-DLL-3: a count that does not fit the class is no array's", named(0x80) == "Wrong@128" && named(0x84) == "none 1");
     }
 
     // [GROUP-DEEP-INDEX-TWICE] A deep group leaf's field_name is FieldDisplayName(descriptor, elementIndex), the call

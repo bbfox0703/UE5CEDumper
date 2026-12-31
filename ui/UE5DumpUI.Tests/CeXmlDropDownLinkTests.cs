@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
@@ -23,6 +24,10 @@ public class CeXmlDropDownLinkTests
         XDocument.Parse(CeXmlExportService.GenerateInstanceXml("\"Game.exe\"+1000", "Obj", "UObj", fields,
             resolvedStructs: structs, resolvedInstances: targets,
             flattenLeafStructs: flattenStructs, flattenLeafRecords: flattenRecords, fabricateArrayCount: pad));
+
+    /// <summary>The text with the marks of linked lists (<c>#4F1C</c>) left out, in one name or in a whole export.</summary>
+    internal static string Unmarked(string text) =>
+        System.Text.RegularExpressions.Regex.Replace(text, " #[0-9A-F]{4}(?=\"?<|$)", "");
 
     private static string Desc(XElement e) => ((string?)e.Element("Description") ?? "").Trim('"');
 
@@ -73,6 +78,39 @@ public class CeXmlDropDownLinkTests
             { Index = i, StructFields = new() { new() { Name = "Any", TypeName = "IntProperty", Size = 4 } } }).ToList(),
     }, Enumerable.Range(0, items).ToDictionary(i => $"0x{0x100000 + i * 0x100:X}", _ => body.ToList()));
 
+    /// <summary>Exports pasted one after another into one cheat table.</summary>
+    private static XDocument Pasted(params XDocument[] exports) => new(new XElement("CheatTable",
+        new XElement("CheatEntries", exports.SelectMany(d => d.Root!.Element("CheatEntries")!.Elements()))));
+
+    [Fact]
+    public void Two_exports_in_one_table_keep_their_own_lists()
+    {
+        // Two classes, each with a State of its own enum that a second field shares, and a third with a State that is a
+        // number: whichever is pasted last must not answer the others' links.
+        XDocument One(string enumAddr, string value, int at) => Export(new[] { Enum("State", at, enumAddr, value), Enum("Mode", at + 4, enumAddr, value) });
+        var a = One("0xE000", "Busy", 0x30);
+        var b = One("0xE100", "Asleep", 0x50);
+        var plain = Export(new[] { Leaf("State", "IntProperty", 0x70) });
+        foreach (var doc in new[] { Pasted(a, b, plain), Pasted(plain, b, a), Pasted(b, plain, a, a) })
+        {
+            AssertNamed(doc, "Busy", doc.Descendants("CheatEntry").Count(e => (string?)e.Element("Address") is "+30" or "+34"), "+30", "+34");
+            AssertNamed(doc, "Asleep", 2, "+50", "+54");
+        }
+    }
+
+    [Fact]
+    public void A_list_is_given_the_mark_only_when_another_record_links_to_it()
+    {
+        // The mark is part of the name the user sees, so it is written where it does something.
+        var doc = Export(new[] { Enum("State", 0x30), Enum("Mode", 0x34), Enum("Kind", 0x38, "0xE200", "Metal"), Leaf("Level", "IntProperty", 0x3C) });
+        string At(string address) => Desc(Records(doc).Single(e => (string?)e.Element("Address") == address));
+        Assert.Matches("^State #[0-9A-F]{4}$", At("+30"));
+        Assert.Equal(new[] { "Mode", "Kind", "Level" }, new[] { At("+34"), At("+38"), At("+3C") });
+        Assert.Equal(At("+30"), (string?)Records(doc).Single(e => (string?)e.Element("Address") == "+34").Element("DropDownListLink"));
+        // The same export twice reads the same.
+        Assert.Equal(doc.ToString(), Export(new[] { Enum("State", 0x30), Enum("Mode", 0x34), Enum("Kind", 0x38, "0xE200", "Metal"), Leaf("Level", "IntProperty", 0x3C) }).ToString());
+    }
+
     [Fact]
     public void Every_item_of_an_array_of_structs_shows_the_enums_names()
     {
@@ -80,7 +118,7 @@ public class CeXmlDropDownLinkTests
         var doc = Export(new[] { items, Enum("Mode", 0x930) }, structs);
         AssertNamed(doc, "Busy", 4, "+77", "+930");   // and so does a later field of the enum
         Assert.Equal(new[] { "State", "State.001", "State.002" },
-            Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(Desc));
+            Records(doc).Where(e => (string?)e.Element("Address") == "+77").Select(e => Unmarked(Desc(e))));
     }
 
     [Fact]
@@ -213,13 +251,44 @@ public class CeXmlDropDownLinkTests
         Assert.Single(Records(doc), e => Desc(e) == "Items");
     }
 
+    /// <summary>At Drill Depth 0 no item is re-walked: its fields are the walk's own preview.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]   // two padded rows, laid out as the items are
+    public void The_items_of_an_array_that_is_not_opened_show_them_too(int pad)
+    {
+        var names = new List<EnumEntryValue> { new() { Value = 0, Name = "None" }, new() { Value = 1, Name = "Busy" } };
+        var items = new LiveFieldValue
+        {
+            Name = "Items", TypeName = "ArrayProperty", ArrayInnerType = "StructProperty", ArrayStructType = "FItem", ArrayCount = 2,
+            ArrayElemSize = 0x10, Offset = 0x20, ArrayDataAddr = "0x100000",
+            ArrayElements = Enumerable.Range(0, 2).Select(i => new ArrayElementValue
+            {
+                Index = i,
+                StructFields = new()
+                {
+                    new() { Name = "Level", TypeName = "IntProperty", Size = 4 },
+                    new() { Name = "State", TypeName = "EnumProperty", Offset = 4, Size = 1, EnumAddr = "0xE000", EnumEntries = names },
+                    new() { Name = "Next", TypeName = "ByteProperty", Offset = 5, Size = 1, EnumAddr = "0xE000", EnumEntries = names },
+                    new() { Name = "Kind", TypeName = "EnumProperty", Offset = 6, Size = 1, EnumAddr = "0xE100" },
+                },
+            }).ToList(),
+        };
+        var doc = Export(new[] { items, Enum("Mode", 0x930) }, pad: pad);
+
+        AssertNamed(doc, "Busy", Math.Max(2, pad) * 2 + 1, "+4", "+5", "+930");
+        // One list for the items and what follows them; the padded rows keep one of their own.
+        Assert.Equal(pad == 0 ? 1 : 2, Records(doc).Count(e => e.Element("DropDownList") != null));
+        Assert.All(Records(doc).Where(e => (string?)e.Element("Address") == "+6"), e => Assert.Equal("", Lists(doc)[e]));
+    }
+
     [Fact]
     public void A_second_export_starts_over()
     {
         var (items, structs) = StructArray(2, Enum("State", 0x77));
         Export(new[] { items }, structs);
         Assert.Equal(new[] { "State", "State.001" },
-            Records(Export(new[] { items }, structs)).Where(e => (string?)e.Element("Address") == "+77").Select(Desc));
+            Records(Export(new[] { items }, structs)).Where(e => (string?)e.Element("Address") == "+77").Select(e => Unmarked(Desc(e))));
     }
 
     // ----- [CEXML-FLATTEN-ENUM-NAMES] A flattened struct ----------------------------------------------------------------
@@ -233,7 +302,7 @@ public class CeXmlDropDownLinkTests
         var doc = Export(new[] { stats, Enum("Mode", 0x200) },
             new() { ["0x7000"] = new() { Leaf("Level", "IntProperty", 0), Enum("State", 4) } },
             flattenStructs: primitiveOnly, flattenRecords: !primitiveOnly);
-        Assert.Equal(new[] { "UObj: Obj", "Stats ▸ Level", "Stats ▸ State", "Mode" }, Records(doc).Select(Desc));
+        Assert.Equal(new[] { "UObj: Obj", "Stats ▸ Level", "Stats ▸ State", "Mode" }, Records(doc).Select(e => Unmarked(Desc(e))));
         AssertNamed(doc, "Busy", 2, "+44", "+200");
     }
 

@@ -35,7 +35,7 @@ internal static class ProxyImportAnalyzer
     /// downgrades the version default.</summary>
     public readonly record struct ProxyImportInfo(bool ImportsVersion, bool ImportsDinput8, bool ImportsDxgi, bool ImportsWinmm = false)
     {
-        /// <summary>True when this PE imports none of the three — which for a game's
+        /// <summary>True when this PE imports none of them — which for a game's
         /// main .exe is the signature of a MODULAR UE build's bootstrap stub, not of
         /// a game no proxy can reach. See <see cref="Merge"/>.</summary>
         public bool ImportsNone => !ImportsVersion && !ImportsDinput8 && !ImportsDxgi && !ImportsWinmm;
@@ -84,7 +84,7 @@ internal static class ProxyImportAnalyzer
 
     /// <summary>
     /// Parse the PE import + delay-import directories of <paramref name="pe"/> and
-    /// report which of {version,dinput8,dxgi}.dll it imports. Returns null on any
+    /// report which of our proxies' DLLs it imports. Returns null on any
     /// malformation (not a PE, truncated, out-of-range RVA) — the caller then
     /// simply shows no viability hint. Never throws.
     /// </summary>

@@ -92,7 +92,7 @@
     {$asm}
 
   Constants exposed:
-    UE5_INVOKE_HELPER_VERSION  = '1.7'  (a newer copy re-loaded into a session replaces the resident one)
+    UE5_INVOKE_HELPER_VERSION  = '1.8'  (a newer copy re-loaded into a session replaces the resident one)
     UE5_INVOKE_PARAMS_OFFSET   = 0x328  (params_data offset within mailbox)
 ]]
 
@@ -106,7 +106,7 @@
 -- of it, so an update never reaches a table opened before it. The public functions below are
 -- therefore gated on VERSION: redefined only when this chunk is NEWER than the resident one, so an update takes
 -- effect while a same/older re-load stays a no-op that preserves state (the shared flags keep their own nil-init).
-local THIS_HELPER_VERSION = '1.7'   -- 1.4: this gate [R7-X5], and the latch release on a reset mailbox [R7-S3]; 1.5: 'asset'; 1.6: invokeUFunction's third return, the template warning [INVOKE-NONSTATIC-ON-CDO]; 1.7: 'fstring' as UTF-16, and string buffers freed only in their own process
+local THIS_HELPER_VERSION = '1.8'   -- 1.4: this gate [R7-X5], and the latch release on a reset mailbox [R7-S3]; 1.5: 'asset'; 1.6: invokeUFunction's third return, the template warning [INVOKE-NONSTATIC-ON-CDO]; 1.7: 'fstring' as UTF-16, and string buffers freed only in their own process; 1.8: a queued call keeps its string buffers, and a busy mailbox is waited for
 -- Compare dotted versions: true iff a < b. nil (nothing resident) is the oldest.
 local function versionLess(a, b)
   if not a then return true end
@@ -181,6 +181,7 @@ local CMD_OFFSETS_VERDICT = 16  -- [W5-OFFSETS-MAILBOX] were the DynOff offsets 
 -- Default invoke timeout (ms). UE5DumpUI's per-game override only
 -- affects the DLL side; this Lua-side timeout guards against the
 -- mailbox poll loop hanging if the game thread stops responding.
+local INVOKE_QUEUED = -5           -- UE5_CallProcessEventEx: the game thread did not answer in time, the call stays queued
 local DEFAULT_TIMEOUT_MS = 10000
 
 -- Exported so callers can do `local p = mb + UE5_INVOKE_PARAMS_OFFSET`
@@ -292,6 +293,13 @@ local function releaseStringBuffers()
   end
   _ue5_invoke_str_bufs = {}
   return freed
+end
+
+-- Forget the tracked buffers without freeing them, for a call that ended without having run: it is still in the
+-- game thread's queue with their addresses in its params, and will read them when the thread comes back. A small leak
+-- instead of a use-after-free, as the pipe's own invoke does. [INVOKE-QUEUED-STRING-FREED-2026-12-30]
+local function keepStringBuffers()
+  _ue5_invoke_str_bufs = {}
 end
 
 -- Build a by-value UE string at (pd + off). wide=true -> UTF-16LE (FString);
@@ -614,6 +622,27 @@ local function waitDone(mb, timeoutMs)
   return true
 end
 
+-- Bounded wait for the DLL to be idle, before the first write of a request. _ue5_invoke_busy knows this helper's own
+-- calls only: a generated script writes the mailbox directly, and one that timed out leaves its command running there.
+-- false = still running, and nothing may be written. An unreadable mailbox is not a busy one: the call itself
+-- reports that. [INVOKE-BUSY-MAILBOX-2026-12-30]
+local IDLE_WAIT_MS = 1500        -- CeMailboxLayout.MailboxIdleWaitMs: what the generated scripts allow
+local MAILBOX_BUSY = '[ue5_invoke] the DLL mailbox is busy with another command -- nothing was sent, try again in a moment'
+local function waitIdle(mb)
+  local tick = (type(getTickCount) == 'function') and getTickCount or nil
+  local pump = (type(processMessagesPaintOnly) == 'function')
+               and processMessagesPaintOnly or processMessages
+  local t0, iters = tick and tick() or 0, 0
+  while true do
+    local cmd = readInteger(mb + OFF_CMD)
+    if cmd == nil or cmd == CMD_IDLE then return true end
+    local over
+    if tick then over = (tick() - t0 >= IDLE_WAIT_MS) else over = (iters >= IDLE_WAIT_MS // 15) end
+    if over then return false end
+    sleep(1); pump(); iters = iters + 1
+  end
+end
+
 local function readErrMsg(mb)
   local s = readString(mb + OFF_ERR, 256)
   if s and #s > 0 then return s end
@@ -708,22 +737,22 @@ if not invokeUFunction or _invokeOutdated then
     _ue5_invoke_busy = true
     local pok, ok_or_err, err_or_nil, warn_or_nil = pcall(function()
       -- Reclaim the PREVIOUS invoke's FString buffers before this one allocates more.
-      -- The mailbox is synchronous, so by the time a NEW invoke starts (we are past the
-      -- busy check, so the prior call finished) its ProcessEvent has long returned and
+      -- A call that did not finish took its buffers off the list (keepStringBuffers), so
+      -- the ones left belong to a call whose ProcessEvent has long returned, and
       -- any well-behaved callee that kept the string deep-copied it (FString assignment
       -- allocates its own storage). Freeing HERE -- not on completion -- gives maximum
       -- settle time and bounds the leak to a single invoke's worth: a one-shot cheat
       -- still leaks the same few small buffers (there is no next invoke), which is
       -- the safe default, while a repeated invoke does not accumulate unbounded.
       -- The opt-in freeInvokeStringBuffers() remains for the read-only fast
-      -- path. NOT freed on the timeout/refusal path -- see the busy guard above: while
-      -- the DLL still owns the mailbox its in-flight buffers must not be reclaimed.
+      -- path.
       releaseStringBuffers()
 
       local ok_mb, mb, dllContract = pcall(findMailbox)
       if not ok_mb then
         return false, tostring(mb)
       end
+      if not waitIdle(mb) then return false, MAILBOX_BUSY end
 
       -- Marshal the request into the mailbox.
       writeMbStr(mb, OFF_CLASS, className)
@@ -752,6 +781,7 @@ if not invokeUFunction or _invokeOutdated then
         -- className / funcName / params underneath an in-flight ProcessEvent and be
         -- reported OK though it never ran.
         _ue5_invoke_stale_mb = mb
+        keepStringBuffers()          -- the DLL can still end this call as queued
         return false, err_w
       end
 
@@ -764,6 +794,7 @@ if not invokeUFunction or _invokeOutdated then
       end
 
       local result = readInteger(mb + OFF_RESULT, true)   -- signed: rc is int32
+      if result == INVOKE_QUEUED then keepStringBuffers() end
       if result ~= 0 then
         return false, string.format(
           '%s::%s -> result=%d (%s)',
@@ -925,6 +956,7 @@ local function simpleMailboxCall(cmd, prepare)
   local latched = false
   local pok, res, mb_out, cur_out = pcall(function()
     local mb, cur = findMailbox()
+    if not waitIdle(mb) then error(MAILBOX_BUSY, 0) end
     if prepare then prepare(mb) end
     writeByte(mb + OFF_ERR, 0)            -- the DLL only writes errorMsg on a failure
     writeInteger(mb + OFF_STATUS, 0)      -- clear status

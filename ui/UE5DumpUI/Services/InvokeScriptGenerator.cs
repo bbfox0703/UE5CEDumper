@@ -217,7 +217,7 @@ public static class InvokeScriptGenerator
         AppendBusyBail(sb, "instance lookup");
         Line(sb, $"writeMbStr({OffClassName}, OWNER_CLASS)");
         Line(sb, $"writeInteger(mb + {OffStatus}, 0)");
-        Line(sb, $"writeInteger(mb + {OffCmd}, 2)");
+        Line(sb, $"writeInteger(mb + {OffCmd}, {CeMailboxLayout.CmdFindInstance})");
         Line(sb, "waitDone()");
         Line(sb);
 
@@ -239,7 +239,7 @@ public static class InvokeScriptGenerator
         Line(sb, $"writeQword(mb + {OffInstanceAddr}, instanceAddr)");
         Line(sb, $"writeMbStr({OffFuncName}, FUNC_NAME)");
         Line(sb, $"writeInteger(mb + {OffStatus}, 0)");
-        Line(sb, $"writeInteger(mb + {OffCmd}, 3)");
+        Line(sb, $"writeInteger(mb + {OffCmd}, {CeMailboxLayout.CmdFindFunction})");
         Line(sb, "waitDone()");
         Line(sb);
 
@@ -338,7 +338,7 @@ public static class InvokeScriptGenerator
         Line(sb, $"writeQword(mb + {OffInstanceAddr}, instanceAddr)");
         Line(sb, $"writeQword(mb + {OffUfuncAddr}, ufuncPtr)");
         Line(sb, $"writeInteger(mb + {OffStatus}, 0)");
-        Line(sb, $"writeInteger(mb + {OffCmd}, 1)");
+        Line(sb, $"writeInteger(mb + {OffCmd}, {CeMailboxLayout.CmdInvoke})");
         Line(sb, "dbg('  Invoking via mailbox...')");
         Line(sb, "waitDone()");
         Line(sb);
@@ -415,6 +415,10 @@ public static class InvokeScriptGenerator
         if (inputParams.Any(IsTypedNumber))
         {
             AppendNumberReader(sb);
+        }
+        if (inputParams.Any(p => IsHexAwareParse(p.TypeName)))
+        {
+            AppendAddressReader(sb);
         }
 
         // Generate labels + edit fields
@@ -550,7 +554,7 @@ public static class InvokeScriptGenerator
         Line(sb, $"    writeQword(mb + {OffInstanceAddr}, instanceAddr)");
         Line(sb, $"    writeQword(mb + {OffUfuncAddr}, ufuncPtr)");
         Line(sb, $"    writeInteger(mb + {OffStatus}, 0)");
-        Line(sb, $"    writeInteger(mb + {OffCmd}, 1)");
+        Line(sb, $"    writeInteger(mb + {OffCmd}, {CeMailboxLayout.CmdInvoke})");
         Line(sb, "    dbg('  Invoking via mailbox...')");
         Line(sb, "    waitDone()");
         Line(sb, $"    local result = readInteger(mb + {OffResult}, true)");
@@ -730,8 +734,43 @@ public static class InvokeScriptGenerator
     }
 
     /// <summary>
+    /// Emit <c>_readAddress(text, isName)</c>, which reads a box that holds an address or an FName index: the value, 0
+    /// for an empty box, or nil for text that is neither, which FIRE refuses. [CEFORM-UNREAD-ADDRESS-2026-12-30]
+    /// </summary>
+    /// <remarks>
+    /// The prefix MUST be stripped before tonumber(s, 16). Lua's base form rejects any character that is not a digit of
+    /// that base, and 'x' is not a hex digit, so tonumber('0x1F2A3B4C5D0', 16) is nil. The app formats every address as
+    /// "0x" + uppercase hex (Renge::AddrToStr), so that is every address a user pastes.
+    ///
+    /// <para>Decimal is tried BEFORE bare hex: an FName index may well be typed in decimal, and reading "1234" as hex
+    /// would silently change its meaning. A NAME is never read as bare hex, since Face and Bead are names. More than 16
+    /// hex digits would wrap round to another address, and so does a decimal past int64 on CE's Lua: 19 digits wrap at
+    /// most once, which the sign shows. Both are nil.</para>
+    /// </remarks>
+    private static void AppendAddressReader(StringBuilder sb)
+    {
+        Line(sb, "-- An address or an FName index typed into a box: 0x hex, decimal, or bare hex for an address.");
+        Line(sb, "-- An empty box is 0; nil = neither.");
+        Line(sb, "local function _readAddress(text, isName)");
+        Line(sb, "    local s = tostring(text or ''):gsub('%s+','')");
+        Line(sb, "    if s == '' then return 0 end");
+        Line(sb, "    local h = s:match('^0[xX](%x+)$')");
+        Line(sb, "    if h then return #h <= 16 and tonumber(h,16) or nil end");
+        Line(sb, "    local sign, digits = s:match('^(%-?)(%d+)$')");
+        Line(sb, "    if digits then");
+        Line(sb, "        local v = #digits <= 19 and math.tointeger(tonumber(s)) or nil");
+        Line(sb, "        if v and v ~= 0 and (v < 0) ~= (sign == '-') then return nil end");
+        Line(sb, "        return v");
+        Line(sb, "    end");
+        Line(sb, "    if not isName and #s <= 16 and s:match('^%x+$') then return tonumber(s,16) end");
+        Line(sb, "    return nil");
+        Line(sb, "end");
+        Line(sb);
+    }
+
+    /// <summary>
     /// [CE-LUA-FLOAT-LOCALE] FIRE's number gate: every box FIRE writes as a number (<see cref="IsTypedNumber"/>) is read
-    /// through <c>_readNumber</c> into <c>_num</c> before the idle wait and the zero-fill, and a box it cannot read is
+    /// through <c>_readNumber</c>, and every address or FName box through <c>_readAddress</c>, into <c>_num</c> before the idle wait and the zero-fill, and a box it cannot read is
     /// refused, naming the parameter and what the box holds, with nothing sent.
     ///
     /// <para>It bails the way the unwritable-param gate beside it does: a dialog, the form left open for another try,
@@ -747,7 +786,8 @@ public static class InvokeScriptGenerator
         for (int i = 0; i < inputParams.Count; i++)
         {
             var p = inputParams[i];
-            if (!IsTypedNumber(p)) continue;
+            bool address = IsHexAwareParse(p.TypeName), name = p.TypeName == "NameProperty";
+            if (!address && !IsTypedNumber(p)) continue;
             if (!declared)
             {
                 Line(sb, "    local _num = {}");
@@ -756,10 +796,16 @@ public static class InvokeScriptGenerator
             int idx = i + 1;
             bool whole = !IsFloatType(p.TypeName);
             string what = $"{EscapeLua(p.Name)}: {EscapeLua(ShortTypeName(p.TypeName))}";
-            string expect = whole
+            string expect = name
+                ? "is not an FName index: this form takes the number, in decimal or in hex after 0x, not the text of the name"
+                : address
+                ? "is not an address: type it in hex, or 0x0 for none"
+                : whole
                 ? "is not a whole number: type it in decimal, or in hex after 0x, with no thousands separator"
                 : "is not a number: type it with a dot as the decimal point, like 3.14, and no thousands separator";
-            Line(sb, $"    _num[{idx}] = _readNumber(edits[{idx}].Text, {(whole ? "true" : "false")})");
+            Line(sb, address
+                ? $"    _num[{idx}] = _readAddress(edits[{idx}].Text, {(name ? "true" : "false")})"
+                : $"    _num[{idx}] = _readNumber(edits[{idx}].Text, {(whole ? "true" : "false")})");
             Line(sb, $"    if _num[{idx}] == nil then");
             Line(sb, $"        showMessage('[Invoke] {what} -- \\'' .. tostring(edits[{idx}].Text) .. '\\' {expect}." +
                      "\\n\\nnothing was sent -- the form stays open.')");
@@ -913,41 +959,16 @@ public static class InvokeScriptGenerator
         };
     }
 
-    /// <summary>Lua expression for a param's value in the FIRE handler: the box's text for a string, the hex-aware
-    /// parse for an address or an FName, and otherwise the number FIRE's number gate read and checked.</summary>
+    /// <summary>Lua expression for a param's value in the FIRE handler: the box's text for a string, and otherwise the value
+    /// FIRE's number gate read and checked.</summary>
     private static string GetParseExpression(string typeName, int editIndex)
     {
         // String types: pass the raw edit text straight to writeFStr (no numeric parse).
         if (IsStringType(typeName))
             return $"edits[{editIndex}].Text or ''";
 
-        // Pointer/FName types: hex-aware parsing.
-        //
-        // The prefix MUST be stripped before tonumber(s, 16). Lua's base form rejects any
-        // character that is not a digit of that base, and 'x' is not a hex digit, so
-        // tonumber('0x1F2A3B4C5D0', 16) is nil -- and with the still-prefixed string `or 0`
-        // writes a NULL POINTER for every address the user actually pastes. The app formats
-        // every address as "0x" + uppercase hex (Renge::AddrToStr), so that is every real
-        // input; only the '0x0' default would parse "correctly", so the failure hides.
-        //
-        // In Cheat Engine's own lua53-64.dll: 0x1F2A3B4C5D0 -> 2141640246736,
-        // bare hex 1F2A3B4C5D0 -> the same, decimal 1234 -> 1234, junk -> 0, and every
-        // result is a Lua *integer* (math.type), which writeQword requires.
-        //
-        // Decimal is tried BEFORE bare hex on purpose: this branch also serves
-        // NameProperty, whose value is an FName index a user may well type in decimal.
-        // Reading "1234" as hex would silently change its meaning.
-        if (IsHexAwareParse(typeName))
-        {
-            return $"(function() local s = edits[{editIndex}].Text or ''; " +
-                   "s = s:gsub('%s+',''); " +
-                   "local h = s:match('^0[xX](%x+)$'); " +
-                   "if h then return tonumber(h,16) or 0 end; " +
-                   "return tonumber(s) or tonumber(s,16) or 0 end)()";
-        }
-
-        // [CE-LUA-FLOAT-LOCALE] A float or an integer: the value FIRE's number gate read through _readNumber, which
-        // it refuses to send when the box did not parse.
+        // [CE-LUA-FLOAT-LOCALE] A number, an address or an FName: the value FIRE's number gate read, which it refuses
+        // to send when the box did not parse.
         return $"_num[{editIndex}]";
     }
 

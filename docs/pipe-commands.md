@@ -657,6 +657,7 @@ game-thread facts. Read-only; safe to poll.
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `limit` | int | no (default 25; negative becomes 0) | Most entries in `commands`; 0 = all. |
+| `own_commands` | bool | no (default false) | `commands` lists only what the asking process sent, on any of its connections. The totals stay every client's. |
 
 **Response**
 
@@ -1425,6 +1426,7 @@ included), with types and offsets. Read-only. The result is cached per address.
 | `class.fields[].key_type` / `key_struct_type` / `key_obj_class` / `key_meta_class` / `key_enum` | string | MapProperty: the same for the key. |
 | `class.fields[].value_type` / `value_struct_type` / `value_obj_class` / `value_meta_class` / `value_enum` | string | MapProperty: the same for the value. |
 | `class.fields[].elem_type` / `elem_struct_type` / `elem_obj_class` / `elem_meta_class` / `elem_enum` | string | SetProperty: the same for the element. |
+| `class.fields[].inner_of` / `key_of` / `value_of` / `elem_of` | object | A side that is a container itself, or an enum wider than a byte: that side as a field of its own, with `type`, `size` and any of the extended keys in this table, these included. Absent for every other side. |
 
 Every optional field key is present only when it has a non-empty / non-default value.
 
@@ -1781,10 +1783,11 @@ Searches the reflected properties of every class by property name and/or propert
 | `results[].class_addr` | hex string | That class's `UClass`. |
 | `results[].class_path` | string | Full path of the class. |
 | `results[].super_name` | string | Super class name. |
-| `results[].prop_name` | string | Property name (a dotted path when `is_nested`). |
+| `results[].prop_name` | string | Property name (a dotted path when `is_nested`; `Stats[2]` for one value of a fixed-length array). |
 | `results[].prop_type` | string | Property type, e.g. `FloatProperty`. |
 | `results[].prop_offset` | int | Byte offset in the object. Informational only for nested rows. |
 | `results[].prop_size` | int | Element size in bytes. |
+| `results[].array_dim` | int | How many values the property holds, for a property of a fixed-length array (`int Stats[4]`). Absent otherwise. |
 | `results[].struct_type` | string | Struct name for a `StructProperty`, else `""`. |
 | `results[].inner_type` | string | Element type for a container, else `""`. |
 | `results[].prop_flags` | hex string | The property's `CPF_*` flags (64-bit). Absent when 0. |
@@ -1805,6 +1808,7 @@ Searches the reflected properties of every class by property name and/or propert
 
 **Errors and notes**
 - `"Missing query or type filter"` when `query` is empty and `types` is empty or absent.
+- A property that is a fixed-length array has a row for each of its values, at the value's own `prop_offset`, up to 32 of them. A later one is found by its own name (`Stats[70]`), as is a single one. Each row counts towards `limit`. A `deep` row names such an array once, at its first value.
 
 **Example**
 ```json
@@ -1830,7 +1834,7 @@ The same search as `search_properties` for several name queries in one walk, wit
 |---|---|---|
 | `per_query` | array of object | One entry per kept query, in request order. |
 | `per_query[].query` | string | The query. |
-| `per_query[].results` | array of object | Rows with the same keys as `search_properties` `results[]`, except `preview` and `is_nested`, which never appear. |
+| `per_query[].results` | array of object | Rows with the same keys as `search_properties` `results[]`, except `preview` and `is_nested`, which never appear. A fixed-length array is ONE row here, under its plain name and at its first value, with `array_dim`. |
 | `per_query[].match_count` | int | Length of that `results`. |
 | `per_query[].truncated` | bool | This query hit `limit`. |
 | `query_count` | int | Number of kept queries. |
@@ -1960,7 +1964,8 @@ both shapes and present only under the stated condition:
 | `elements[].rv` | int | Raw integer (enum value or FName index), present when non-zero or when `en` is present. |
 | `elements[].pa` / `elements[].pc` | hex string / string | Pointer element, non-null: target address and class name. |
 | `elements[].pn` | string | Full only, pointer element: target name. |
-| `elements[].sf[]` | array | Struct element: its members, each `n` (name), `t` (type), `o` (offset in the element), `s` (size), `v` (value text; full only), and for a non-null object member `pa`, `pn`, `pc`, `pca` (target address, name, class, class address). |
+| `elements[].sf[]` | array | Struct element: its members, each `n` (name), `t` (type), `o` (offset in the element), `s` (size), `v` (value text; full only), and for a non-null object member `pa`, `pn`, `pc`, `pca` (target address, name, class, class address); an enum member has `ea` (its UEnum address). |
+| `member_enums[]` | array | Array of structs with enum members whose names could be read: each enum once, `addr` (an `ea`) and `entries[]` (`{v: int, n: string}`). |
 | `enum_addr` | hex string | Enum-typed field or array of enums: the UEnum address. |
 | `enum_entries[]` | array | With `enum_addr`, when the entries could be read: each `{v: int, n: string}`. |
 | `enum_name` / `enum_value` | string / int | Full only, enum-typed field: the current entry name and raw value. |
@@ -2158,6 +2163,7 @@ Reads the rows of a `UDataTable`: finds its RowMap, then returns a page of rows 
 | `rows[].fields[].enum_value` | int | With `enum_name`: the raw value. |
 | `rows[].fields[].enum_addr` | hex string | Present when the field's `UEnum` was found. |
 | `rows[].fields[].str_value` | string | Present for a non-empty `StrProperty`, `Utf8StrProperty`, `AnsiStrProperty` or `TextProperty`: the decoded text. |
+| `rows[].fields[].fixed_count`, `rows[].fields[].fixed_elements[]` | | As in `walk_instance`: a column declared as an array, up to 64 of its values. |
 | `enum_names_failed` | bool | Present (`true`) only when the DLL could not locate enum name tables in this game, so enum fields carry no names. |
 
 **Errors and notes**
@@ -3623,14 +3629,14 @@ No keys beyond `id` and `cmd`.
 
 ### `force_field`
 
-Forces a reflected field to a value on every live instance of a class and of every class derived from it, and holds it with a background worker that looks at it every 300 ms and writes it where it changed. Instances are found again on each tick, so new spawns are covered. Templates (class default objects, their subobjects, Blueprint component templates) are never written. CHANGES the game (raw memory writes; no game-thread call). Holds a value; takes part in holds under the hold name `force_field:<class_name>::<field_name>`.
+Forces a reflected field to a value on every live instance of a class and of every class derived from it, and holds it with a background worker that looks at it every 300 ms and writes it where it changed. Instances are found again on each tick, so new spawns are covered. Templates (class default objects, their subobjects, Blueprint component templates) are never written. CHANGES the game (raw memory writes; no game-thread call). Holds a value; takes part in holds under the hold name `force_field:<class_name>::<field_name>` (`Stats[0]` is named `Stats`).
 
 **Request**
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `class_name` | string | yes | Class name; the class and all subclasses are covered (a derivation test, not a substring match). |
-| `field_name` | string | yes | Reflected property name on that class. |
+| `field_name` | string | yes | Reflected property name on that class. For a property that is a fixed-length array, `Stats[2]` is its third value; the name alone is the first, the same field and the same hold as `Stats[0]`. |
 | `kind` | string | no (default `"bool"`) | `bool` (a bool property, uses `on`), `object_null` (an object pointer forced to null; `value` is ignored), `numeric` (a float, double, int, int64, int8 or byte property held at `value`). |
 | `on` | bool | no (default false) | For `kind: "bool"`: the value to hold. |
 | `value` | number | no (default 0.0) | For `kind: "numeric"`: the absolute value to hold. |

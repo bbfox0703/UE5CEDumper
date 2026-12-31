@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.IO.Pipes;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using UE5DumpUI.Core;
@@ -8,8 +10,7 @@ using Xunit;
 namespace UE5DumpUI.Tests;
 
 /// <summary>
-/// `PipeTransportStats` placement: the half that can be tested deterministically, and why
-/// the other half cannot.
+/// `PipeTransportStats` placement: what counts as time spent in the pipe, and what does not.
 ///
 /// <para><b>The placement.</b> The `finally` in `PipeClient.SendAsync` that records a
 /// request's transport time wraps the whole send, not only the await on the response: the
@@ -17,35 +18,15 @@ namespace UE5DumpUI.Tests;
 /// count too. Without that, a request that DIED IN THE WRITE would contribute 0 ms, and
 /// the IPC average would flatter itself precisely when the pipe misbehaves.</para>
 ///
-/// <para><b>What this test pins.</b> The other half of the same intent, which is a real
-/// invariant and is deterministic: the not-connected guard sits ABOVE the timer on
+/// <para><b>The other half.</b> The not-connected guard sits ABOVE the timer on
 /// purpose — nothing was sent, so there is no transport time to attribute, and a 0 ms
 /// sample would deflate the average just as dropped write-failures would inflate it. If
 /// the timer ever drifts above the guard, every refusal starts logging a 0 ms call and
 /// this test fails.</para>
 ///
-/// <para><b>⚠ What is NOT covered, and why a connected-pipe test is not here.</b>
-/// Testing the positive half — a request that fails BEFORE the response is still counted
-/// — needs `SendAsync` to get past `IsConnected` and a live `_writer`, i.e. a real
-/// connected pipe, and that route does not work:</para>
-/// <list type="bullet">
-///   <item>`Constants.PipeName` is a hardcoded `const`, so a test server would bind the
-///     name a running game's DLL also serves — named pipes allow several server instances
-///     per name, so the test's client can reach the DLL or the UI's client can reach the
-///     test. That is the hazard behind CLAUDE.md's "never run pipe_client.py while the UI
-///     is connected".</item>
-///   <item>With a test-only name, `PipeClient.ConnectAsync` **never completes**
-///     against an in-process `NamedPipeServerStream`, while a raw `NamedPipeClientStream`
-///     built with identical arguments connects — with `maxNumberOfServerInstances` 1 or
-///     4, on or off the xUnit synchronization context, and with the server's own
-///     `WaitForConnectionAsync` reporting completed. Not diagnosed; it is not a placement
-///     defect.</item>
-/// </list>
-///
-/// <para>So the placement is covered only on the guard side. `[AC13-2026-08-22]` names the
-/// next step: surface the transport figure where a disconnect cannot destroy the
-/// observable, which makes the live row runnable again.</para>
+/// <para>The accumulator is the process's, so these run beside no other test that sends.</para>
 /// </summary>
+[Collection(nameof(PipeTransportStatsAlone))]
 public class PipeTransportStatsPlacementTests
 {
     private sealed class NoopLog : ILoggingService
@@ -71,12 +52,43 @@ public class PipeTransportStatsPlacementTests
         using var client = new PipeClient(new NoopLog(), "T");
         var before = PipeTransportStats.Snapshot();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(
+        await Assert.ThrowsAsync<PipeNotConnectedException>(
             () => client.SendAsync(new JsonObject { ["cmd"] = "ping" },
                                    TestContext.Current.CancellationToken));
 
         var after = PipeTransportStats.Snapshot();
         Assert.Equal(before.Calls, after.Calls);
+    }
+
+    // [AC13-STEP4-2026-08-23] The server needs a buffer: the writer sends its byte-order mark while it connects, and
+    // without one that write waits for a reader.
+    [Fact]
+    public async Task ARequestThatDiesInTheWrite_IsCountedAsTransport()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string name = "UE5DumpStatsTest_" + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 65536, 65536);
+        var accepted = server.WaitForConnectionAsync(ct);
+        using var client = new PipeClient(new NoopLog(), "T") { WritesTo = _ => new FailsAfter(TimeSpan.FromMilliseconds(200)) };
+        await client.ConnectAsync(name, ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await accepted.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var before = PipeTransportStats.Snapshot();
+
+        await Assert.ThrowsAsync<IOException>(() => client.SendAsync(new JsonObject { ["cmd"] = "ping" }, ct));
+
+        var after = PipeTransportStats.Snapshot();
+        Assert.Equal(before.Calls + 1, after.Calls);
+        Assert.InRange(after.Ms - before.Ms, 150, 10_000);   // the time the write took, not 0
+    }
+
+    private sealed class FailsAfter(TimeSpan delay) : MemoryStream
+    {
+        public override bool CanSeek => false;
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, System.Threading.CancellationToken ct = default)
+        {
+            await Task.Delay(delay, ct);
+            throw new IOException("the write failed");
+        }
     }
 
     [Fact]
@@ -96,3 +108,6 @@ public class PipeTransportStatsPlacementTests
         Assert.InRange(after.Ms - before.Ms, 9.0, 11.0);
     }
 }
+
+[CollectionDefinition(nameof(PipeTransportStatsAlone), DisableParallelization = true)]
+public sealed class PipeTransportStatsAlone { }

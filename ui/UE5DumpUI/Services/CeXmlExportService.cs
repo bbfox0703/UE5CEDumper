@@ -189,6 +189,61 @@ public static class CeXmlExportService
         _dropDownSuffixes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         _padDropDownOwners = null;
         _padDropDownNames = 0;
+        _listMarks = new Dictionary<string, string>(StringComparer.Ordinal);
+        _linkedLists = new HashSet<string>(StringComparer.Ordinal);
+    }
+
+    /// <summary>The mark each list owner's name (as written in the XML) gets if another record links to it.</summary>
+    [ThreadStatic]
+    private static Dictionary<string, string>? _listMarks;
+
+    /// <summary>The list owners' names (as written in the XML) that a record links to.</summary>
+    [ThreadStatic]
+    private static HashSet<string>? _linkedLists;
+
+    /// <summary>Stand in for a mark while the document is written: whether an owner is linked to is known at its end.
+    /// No name holds either, as neither is a character XML allows.</summary>
+    private const char OwnerMarkSlot = '\u0001', LinkMarkSlot = '\u0002';
+
+    /// <summary>
+    /// [CEXML-DROPDOWN-SELF-LINK] The Description to write for a record. One that others will link to is told apart from
+    /// the records of every other export pasted into the same cheat table by a mark made from its list, <c>#4F1C</c>:
+    /// Cheat Engine looks a link up by name in the whole table. Two lists with the same name and mark are the same list,
+    /// so it does not matter which one answers.
+    /// </summary>
+    private static string ListOwnerName(string description, string? list)
+    {
+        var name = EscapeXmlContent(RowDescription(description, ownsList: list != null));
+        if (list == null) return name;
+        uint h = 2166136261;   // FNV-1a, folded: the same list has the same mark in every run
+        foreach (char c in list) h = (h ^ c) * 16777619;
+        (_listMarks ??= new(StringComparer.Ordinal))[name] = $" #{(h ^ (h >> 16)) & 0xFFFF:X4}";
+        return name + OwnerMarkSlot;
+    }
+
+    private static string ListLinkName(string owner)
+    {
+        var name = EscapeXmlContent(owner);
+        (_linkedLists ??= new(StringComparer.Ordinal)).Add(name);
+        return name + LinkMarkSlot;
+    }
+
+    /// <summary>Put the marks in: on each list owner that a record links to, and on those links.</summary>
+    private static string SettleListNames(string xml)
+    {
+        int at = xml.IndexOfAny([OwnerMarkSlot, LinkMarkSlot]);
+        if (at < 0) return xml;
+        var sb = new StringBuilder(xml.Length + 1024);
+        int from = 0;
+        for (; at >= 0; at = xml.IndexOfAny([OwnerMarkSlot, LinkMarkSlot], from))
+        {
+            sb.Append(xml, from, at - from);
+            var name = xml[(xml.LastIndexOf('>', at) + 1)..at];
+            if (xml[at] == OwnerMarkSlot) name = name[1..];   // the quote a Description opens with
+            if (_linkedLists?.Contains(name) == true && _listMarks?.TryGetValue(name, out var mark) == true) sb.Append(mark);
+            from = at + 1;
+        }
+        return sb.Append(xml, from, xml.Length - from).ToString();
     }
 
     /// <summary>The Descriptions Cheat Engine keeps out of its lookup, in any letter case, as they read as type names
@@ -797,12 +852,10 @@ public static class CeXmlExportService
                     resolvedInstances, depth, arrayLimit, visited, onWalk, lean, ct);
             }
         }
-        // Let a cancel abort the whole export; only real pipe/target failures fall through
-        // to a leaf. TaskCanceledException derives from OperationCanceledException, so this
-        // single guard covers both.
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // A cancel or a lost connection ends the whole export; one target that failed falls through to a leaf.
+        catch (Exception ex) when (!PipeLoss.EndsTheWork(ex))
         {
-            // Pipe error / reclaimed target — leave unresolved; emit falls back to a leaf.
+            // Reclaimed target — leave unresolved; emit falls back to a leaf.
         }
     }
 
@@ -1131,12 +1184,11 @@ public static class CeXmlExportService
                 await ResolveStructRecursiveAsync(dump, field.StructDataAddr, field.StructClassAddr,
                     "", 0, subResolved, 0, arrayLimit, lean, ct, prefetch);
             }
-            // A cancel unwinds the whole export; only genuine failures leave the struct
-            // empty (emit falls back to a placeholder). OperationCanceledException covers
-            // its TaskCanceledException subclass too.
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // A cancel or a lost connection ends the whole export; one struct that failed stays
+            // empty (emit falls back to a placeholder).
+            catch (Exception ex) when (!PipeLoss.EndsTheWork(ex))
             {
-                // If resolution fails (pipe error, etc.), leave empty — will fall back to placeholder
+                // If resolution fails, leave empty — will fall back to placeholder
             }
 
             if (subResolved.Count > 0)
@@ -1194,6 +1246,7 @@ public static class CeXmlExportService
                     PtrName = f.PtrName,
                     PtrClassName = f.PtrClassName,
                     PtrClassAddr = f.PtrClassAddr,
+                    DelegatePad = f.DelegatePad,   // a bound delegate has a target and comes this way
                     FixedArrayCut = said,
                 });
             }
@@ -1454,7 +1507,7 @@ public static class CeXmlExportService
         sb.AppendLine("  </CheatEntries>");
         sb.AppendLine("</CheatTable>");
 
-        return sb.ToString();
+        return SettleListNames(sb.ToString());
     }
 
     /// <summary>
@@ -1547,7 +1600,7 @@ public static class CeXmlExportService
         sb.AppendLine("  </CheatEntries>");
         sb.AppendLine("</CheatTable>");
 
-        return sb.ToString();
+        return SettleListNames(sb.ToString());
     }
 
     /// <summary>
@@ -1785,7 +1838,7 @@ public static class CeXmlExportService
         sb.AppendLine("  </CheatEntries>");
         sb.AppendLine("</CheatTable>");
 
-        return sb.ToString();
+        return SettleListNames(sb.ToString());
     }
 
     /// <summary>
@@ -2556,13 +2609,11 @@ public static class CeXmlExportService
                 ? field.Name : DecorateDesc(field.Name, field.Offset, LeafTypeLabel(field));
 
             // FString-family (StrProperty / Utf8StrProperty / AnsiStrProperty): emit as a
-            // CE String leaf with pointer deref to the Data buffer. Wide (UTF-16) vs byte,
-            // and UTF-8 byte (CodePage), are selected by the Unicode/CodePage flags.
+            // CE String leaf with pointer deref to the Data buffer, its Unicode / CodePage flags from the type.
             if (IsStringProperty(field.TypeName))
             {
                 EmitStringLeaf(sb, indent, ScalarDesc(), $"+{CeOffset(field):X}",
-                    offsets: [0], unicode: field.TypeName == "StrProperty",
-                    codepage: field.TypeName == "Utf8StrProperty");
+                    offsets: [0], typeName: field.TypeName);
                 continue;
             }
 
@@ -2883,8 +2934,7 @@ public static class CeXmlExportService
             if (IsStringProperty(child.TypeName))
             {
                 EmitStringLeaf(sb, indent, desc, $"+{combinedOffset:X}",
-                    offsets: [0], unicode: child.TypeName == "StrProperty",
-                    codepage: child.TypeName == "Utf8StrProperty");
+                    offsets: [0], typeName: child.TypeName);
                 continue;
             }
 
@@ -2948,8 +2998,7 @@ public static class CeXmlExportService
             if (IsStringProperty(child.TypeName))
             {
                 EmitStringLeaf(sb, indent, desc, address,
-                    offsets: [0, child.Offset], unicode: child.TypeName == "StrProperty",
-                    codepage: child.TypeName == "Utf8StrProperty");
+                    offsets: [0, child.Offset], typeName: child.TypeName);
                 continue;
             }
             var ceField = MapCeField(child) ?? new CeFieldInfo("8 Bytes", ShowAsHex: true);
@@ -3667,10 +3716,14 @@ public static class CeXmlExportService
                     var ceField = MapInnerTypeToCeField(sf.TypeName, sf.Size);
                     if (ceField != null)
                     {
-                        EmitLeaf(sb, fieldIndent,
-                            DecorateDesc(sf.Name, sf.Offset,
-                                !string.IsNullOrEmpty(sf.PtrClassName) ? sf.PtrClassName : null),
-                            ceField, $"+{sf.Offset:X}", null);
+                        var leafDesc = DecorateDesc(sf.Name, sf.Offset,
+                            !string.IsNullOrEmpty(sf.PtrClassName) ? sf.PtrClassName : null);
+                        var names = TryGetEnumDropDown(new LiveFieldValue
+                        {
+                            TypeName = sf.TypeName, Size = sf.Size, EnumAddr = sf.EnumAddr, EnumEntries = sf.EnumEntries,
+                        }, leafDesc);
+                        EmitLeaf(sb, fieldIndent, names.desc ?? leafDesc, ceField, $"+{sf.Offset:X}", null,
+                            dropDownContent: names.content, dropDownListLink: names.link);
                     }
                     else
                     {
@@ -3941,7 +3994,8 @@ public static class CeXmlExportService
     ///
     /// TSparseArray addressing:
     /// - Group header: Address=+{fieldOffset}, Offsets=[0] → dereferences TSparseArray.Data pointer
-    /// - Element leaf: Address=+{allocatedIndex * stride}, type from SetElemType
+    /// - Element: Address=+{allocatedIndex * stride}, a leaf of the type SetElemType, a struct's fields, or, for an
+    ///   object pointer the resolver walked, that object's fields as <see cref="EmitObjectArrayProperty"/> writes them
     /// </summary>
     private static void EmitSetProperty(StringBuilder sb, string indent, LiveFieldValue field)
     {
@@ -3975,8 +4029,18 @@ public static class CeXmlExportService
         var padSet = new HashSet<int>(pads);
         string padStruct = elemStruct && pads.Count > 0
             ? ResolvedStructTemplate(field.SetElements.Select(e => e.Index), dataBase, stride, 0) : "";
+
+        // [CEXML-SET-OBJECT-FLAT] The fields of the object an item points at. Null when the item stays a flat pointer:
+        // not resolved, or an asset the noise filter keeps out.
+        List<LiveFieldValue>? OpenedBy(ContainerElementValue e) =>
+            IsRawObjectPtrSlot(field.SetElemType) && !string.IsNullOrEmpty(e.KeyPtrAddress)
+            && !(_excludeSystemComponents && CeExportNoiseFilter.IsSystemComponent(e.KeyPtrClassName))
+            && _resolvedInstancesState != null
+            && _resolvedInstancesState.TryGetValue(e.KeyPtrAddress, out var t) && t.Count > 0 ? t : null;
+        var layout = field.SetElements.Find(e => OpenedBy(e) != null);   // what a padded slot is laid out like
+
         EmitFindEntry(sb, childIndent,
-            !IsAssetPtrType(field.SetElemType) && (ceElem != null || IsStringProperty(field.SetElemType))
+            layout == null && !IsAssetPtrType(field.SetElemType) && (ceElem != null || IsStringProperty(field.SetElemType))
                 ? field.SetElements.Count + pads.Count : null);
 
         bool outerPad = _inPadRow;   // this container may itself be inside a padded row
@@ -4000,6 +4064,18 @@ public static class CeXmlExportService
             {
                 // [UE4-ASSETPTR-EXPORTS] Before the scalar leaf: the weak pair names nothing while unloaded.
                 EmitAssetPtrGroup(sb, childIndent, DecorateDesc(bareName, elemByteOffset, null), $"+{elemByteOffset:X}");
+            }
+            else if ((isPad ? layout : elem) is { } opened && OpenedBy(opened) is { } children)
+            {
+                _curRowColor = CollapsedItemColor(children, elem.Index);
+                EmitDrilledPointer(sb, childIndent, new LiveFieldValue
+                {
+                    Name = $"[{elem.Index}]", TypeName = field.SetElemType, Offset = elemByteOffset, Size = field.SetElemSize,
+                    PtrAddress = isPad ? PadPointerKey(field, dataBase, elemByteOffset) : elem.KeyPtrAddress,
+                    PtrName = isPad ? "" : elem.KeyPtrName,
+                    PtrClassName = opened.KeyPtrClassName,
+                }, children, _resolvedStructsState, _resolvedInstancesState!);
+                _curRowColor = null;
             }
             else if (ceElem != null)
             {
@@ -4091,8 +4167,7 @@ public static class CeXmlExportService
                     EmitStringLeaf(sb, fieldIndent,
                         DecorateDesc(rowField.Name, rowField.Offset, LeafTypeLabel(rowField)),
                         $"+{rowField.Offset:X}", offsets: [0],
-                        unicode: rowField.TypeName == "StrProperty",
-                        codepage: rowField.TypeName == "Utf8StrProperty");
+                        typeName: rowField.TypeName);
                     continue;
                 }
 
@@ -4110,7 +4185,7 @@ public static class CeXmlExportService
                     var baseDesc = DecorateDesc(rowField.Name, rowField.Offset, LeafTypeLabel(rowField));
                     var ddLink = TryGetEnumDropDown(rowField, baseDesc);
                     EmitLeaf(sb, fieldIndent, ddLink.desc ?? baseDesc, ceField,
-                        $"+{rowField.Offset:X}", null,
+                        $"+{CeOffset(rowField):X}", null,
                         dropDownContent: ddLink.content,
                         dropDownListLink: ddLink.link);
                 }
@@ -4148,12 +4223,12 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description, ownsList: dropDownContent != null))}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{ListOwnerName(description, dropDownContent)}\"</Description>");
         // CE DropDownList: inline list on this group, or link to another group's list
         if (dropDownContent != null)
             sb.AppendLine($"{indent}  <DropDownList DisplayValueAsItem=\"1\">{dropDownContent}</DropDownList>");
         else if (dropDownListLink != null)
-            sb.AppendLine($"{indent}  <DropDownListLink>{EscapeXmlContent(dropDownListLink)}</DropDownListLink>");
+            sb.AppendLine($"{indent}  <DropDownListLink>{ListLinkName(dropDownListLink)}</DropDownListLink>");
         if (showAsHex)
             sb.AppendLine($"{indent}  <ShowAsHex>1</ShowAsHex>");
         sb.AppendLine($"{indent}  <ShowAsSigned>0</ShowAsSigned>");
@@ -4324,13 +4399,13 @@ public static class CeXmlExportService
         _emitChars = sb.Length;
         sb.AppendLine($"{indent}<CheatEntry>");
         sb.AppendLine($"{indent}  <ID>{_nextId++}</ID>");
-        sb.AppendLine($"{indent}  <Description>\"{EscapeXmlContent(RowDescription(description, ownsList: dropDownContent != null))}\"</Description>");
+        sb.AppendLine($"{indent}  <Description>\"{ListOwnerName(description, dropDownContent)}\"</Description>");
         // CE DropDownList: inline list content (first occurrence of this enum)
         if (dropDownContent != null)
             sb.AppendLine($"{indent}  <DropDownList DisplayValueAsItem=\"1\">{dropDownContent}</DropDownList>");
         // CE DropDownListLink: reference to another entry's DropDownList
         else if (dropDownListLink != null)
-            sb.AppendLine($"{indent}  <DropDownListLink>{EscapeXmlContent(dropDownListLink)}</DropDownListLink>");
+            sb.AppendLine($"{indent}  <DropDownListLink>{ListLinkName(dropDownListLink)}</DropDownListLink>");
         if (ceField.ShowAsHex)
             sb.AppendLine($"{indent}  <ShowAsHex>1</ShowAsHex>");
         sb.AppendLine($"{indent}  <ShowAsSigned>{(ceField.IsSigned ? 1 : 0)}</ShowAsSigned>");
@@ -4376,14 +4451,16 @@ public static class CeXmlExportService
     /// Emit a CE String leaf with proper Length/Unicode/CodePage/ZeroTerminate.
     /// CE's String type encodes three modes via the Unicode + CodePage flags:
     ///   StrProperty     = FString (wchar_t*, UTF-16)  -> Unicode=1, CodePage=0
-    ///   AnsiStrProperty = FAnsiString (char*, ANSI)   -> Unicode=0, CodePage=0
-    ///   Utf8StrProperty = FUtf8String (char*, UTF-8)  -> Unicode=0, CodePage=1
+    ///   AnsiStrProperty = FAnsiString (char*, ANSI)   -> Unicode=0, CodePage=1
+    ///   Utf8StrProperty = FUtf8String (char*, UTF-8)  -> Unicode=0, CodePage=0
+    /// CodePage=1 converts from this PC's code page to the UTF-8 CE's own text is in, so a UTF-8 string must not have it:
+    /// it would be converted a second time. [CEXML-UTF8-CODEPAGE-2026-12-31]
     /// All three share the FString TArray header { Data ptr, int32 Count, int32 Max },
     /// so Offsets=[0] dereferences the Data pointer to reach the character buffer.
     /// CE's value editor cannot write the record unless the export allows it: <see cref="StringRecordReadOnlyList"/>.
     /// </summary>
     private static void EmitStringLeaf(StringBuilder sb, string indent, string description,
-        string address, int[]? offsets, bool unicode, bool codepage = false)
+        string address, int[]? offsets, string typeName)
     {
         _emitChars = sb.Length;
         // CE String display window: the per-export "String Length" option (default 256,
@@ -4398,8 +4475,8 @@ public static class CeXmlExportService
         EmitRowColor(sb, indent);
         sb.AppendLine($"{indent}  <VariableType>String</VariableType>");
         sb.AppendLine($"{indent}  <Length>{length}</Length>");
-        sb.AppendLine($"{indent}  <Unicode>{(unicode ? 1 : 0)}</Unicode>");
-        sb.AppendLine($"{indent}  <CodePage>{(codepage ? 1 : 0)}</CodePage>");
+        sb.AppendLine($"{indent}  <Unicode>{(typeName == "StrProperty" ? 1 : 0)}</Unicode>");
+        sb.AppendLine($"{indent}  <CodePage>{(typeName == "AnsiStrProperty" ? 1 : 0)}</CodePage>");
         sb.AppendLine($"{indent}  <ZeroTerminate>1</ZeroTerminate>");
         if (!_ceEditableStrings)
             sb.AppendLine($"{indent}  <DropDownList ReadOnly=\"1\">{EscapeXmlContent(StringRecordReadOnlyList)}</DropDownList>");
@@ -4419,7 +4496,7 @@ public static class CeXmlExportService
     private static void EmitContainerStringLeaf(StringBuilder sb, string indent, string description,
         string address, string typeName) =>
         EmitStringLeaf(sb, indent, description, address, offsets: [0],
-            unicode: typeName == "StrProperty", codepage: typeName == "Utf8StrProperty");
+            typeName: typeName);
 
     /// <summary>
     /// Emit a CE &lt;Color&gt; element for the entry currently being written, when an alternating
@@ -4591,7 +4668,8 @@ public static class CeXmlExportService
 
     private static bool HoldsEnum(LiveFieldValue f)
         => f.TypeName == "EnumProperty" || !string.IsNullOrEmpty(f.EnumAddr)
-           || f.ArrayInnerType == "EnumProperty" || !string.IsNullOrEmpty(f.ArrayEnumAddr);
+           || f.ArrayInnerType == "EnumProperty" || !string.IsNullOrEmpty(f.ArrayEnumAddr)
+           || f.ArrayElements?.Any(e => e.StructFields?.Any(s => !string.IsNullOrEmpty(s.EnumAddr)) == true) == true;
 
     /// <summary>One XML comment line per non-empty note, or "" for none. A comment cannot hold "--".</summary>
     internal static string XmlCommentLines(IReadOnlyList<string>? notes)
@@ -4681,7 +4759,7 @@ public static class CeXmlExportService
 
     /// <summary>
     /// Map UE property type + field metadata to CE field info.
-    /// Returns null for unsupported/unknown types (struct, array, delegate, etc.).
+    /// Returns null for unsupported/unknown types (struct, array, etc.).
     ///
     /// Signedness rules:
     /// - Signed: IntProperty (int32), Int8Property, Int16Property, Int64Property
@@ -4748,6 +4826,16 @@ public static class CeXmlExportService
             // Interface: first 8 bytes is UObject*, show as pointer
             "InterfaceProperty" => new CeFieldInfo("8 Bytes", ShowAsHex: true),
 
+            // [CEXML-SCALAR-DELEGATE] The payload's first 8 bytes: a single-cast delegate's bound object as a weak
+            // pair, a multicast's list pointer where no list came with the field. The caller's offset carries the
+            // access-detector pad (CeOffset). A sparse one is its bIsBound byte; the bindings live elsewhere.
+            "DelegateProperty" or "MulticastDelegateProperty" or "MulticastInlineDelegateProperty"
+                => new CeFieldInfo("8 Bytes", ShowAsHex: true),
+            "MulticastSparseDelegateProperty" => new CeFieldInfo("Byte"),
+
+            // The FField a TFieldPath resolved to, its first member.
+            "FieldPathProperty" => new CeFieldInfo("8 Bytes", ShowAsHex: true),
+
             // "Guess What" heuristic labels (Ubel::GuessGapTypes) — produced for the
             // Live Walker "Guess?" toggle AND the auto-fill_gaps fallback for structs/
             // objects with no reflected UPROPERTY fields. These are confidence-suffixed
@@ -4788,7 +4876,7 @@ public static class CeXmlExportService
     }
 
     /// <summary>[AOBM-PLUSCE-FIDELITY] Which FString-family string a record reads. CE's String type can say UTF-16 or
-    /// one-byte; the plugin cannot set <c>CodePage</c>, so a UTF-8 string arrives as a one-byte one.</summary>
+    /// one-byte; the plugin cannot set <c>CodePage</c>, so an ANSI string arrives as one CE shows as UTF-8.</summary>
     public enum CeStringKind { None, Utf16, Ansi, Utf8 }
 
     // CE TVariableType numeric codes for AOBMaker CreateMemoryRecord.

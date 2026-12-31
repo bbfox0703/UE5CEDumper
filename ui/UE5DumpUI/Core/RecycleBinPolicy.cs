@@ -80,6 +80,25 @@ public static class RecycleBinPolicy
     }
 
     /// <summary>
+    /// True when a file is larger than the bin it would go to. Explorer deletes such a file for good, and
+    /// <c>SHFileOperation</c> reports that as a success, so the caller must refuse before the call.
+    ///
+    /// <para><c>FOF_WANTNUKEWARNING</c> is not the way out: it asks on screen, from a call that is otherwise silent and
+    /// has no window of its own.</para>
+    /// </summary>
+    /// <param name="fileBytes">The file's size.</param>
+    /// <param name="useGlobalSettings">HKCU <c>BitBucket\UseGlobalSettings</c>, or null.</param>
+    /// <param name="globalMaxCapacityMb">HKCU <c>BitBucket\MaxCapacity</c>, or null.</param>
+    /// <param name="volumeMaxCapacityMb">HKCU <c>BitBucket\Volume\{guid}\MaxCapacity</c>, or null. It counts beside a
+    /// global one as well: refusing a delete that would have worked is recoverable.</param>
+    public static bool IsTooBig(long fileBytes, int? useGlobalSettings, int? globalMaxCapacityMb, int? volumeMaxCapacityMb)
+    {
+        // Absent is not zero: a bin nobody has set has a default of several percent of the volume.
+        static bool Over(long bytes, int? mb) => mb is { } m && bytes > (long)(uint)m * 1024 * 1024;
+        return Over(fileBytes, volumeMaxCapacityMb) || (useGlobalSettings == 1 && Over(fileBytes, globalMaxCapacityMb));
+    }
+
+    /// <summary>
     /// Extract the <c>{guid}</c> that keys the per-volume Recycle Bin settings from the
     /// volume name <c>GetVolumeNameForVolumeMountPoint</c> returns
     /// (<c>\\?\Volume{...}\</c>). Returns "" when the input is not that shape. The caller must

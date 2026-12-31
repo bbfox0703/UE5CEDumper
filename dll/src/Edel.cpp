@@ -341,17 +341,18 @@ CurrentTargetResult DetectCurrentTarget(int32_t maxCandidates) {
             if (ka != kb) return ka < kb;
             return a.addr < b.addr;
         });
-    if (static_cast<int32_t>(res.candidates.size()) > maxCandidates)
-        res.candidates.resize(maxCandidates);
-
     // Auto-pick (resolved=true) only when the top candidate has a positive score
     // AND clears the runner-up by a margin — otherwise several equally-plausible
     // actors (e.g. JRPG party members, all bare is-Pawn ~35) would yield an
     // arbitrary, wrong auto-pick. A lone candidate (no runner-up) auto-picks.
+    // Judged on the whole list, before the cut: the caller's limit is on what it is shown
+    // [EDEL-CUT-BEFORE-MARGIN-2026-12-30].
     constexpr int32_t kAutoPickMargin = 20;
     bool confident = !res.candidates.empty() && res.candidates[0].score > 0
         && (res.candidates.size() == 1
             || res.candidates[0].score - res.candidates[1].score >= kAutoPickMargin);
+    if (static_cast<int32_t>(res.candidates.size()) > maxCandidates)
+        res.candidates.resize(maxCandidates);
 
     if (confident) {
         res.resolved = true;

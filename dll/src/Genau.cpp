@@ -265,8 +265,23 @@ static constexpr uint32_t kStrictMaxCeiling  = 0x2000000;  // 33,554,432
 // Looser bound for the relaxed (Tier 2) fallback, deliberately weaker than Tier 1's.
 static constexpr uint32_t kRelaxedMaxCeiling = 0x4000000;  // 67,108,864
 
+/// [UE58-ADJ14-PREALLOC] Whether `addr` is a UE 5.8 ObjObjects.NumElements, 8 bytes into the array: NumElements,
+/// MaxElements, NumChunks and MaxChunks follow one another there, and the two chunk counts fit the two element counts
+/// (all of them allocated on a preallocated array, else as many as its objects need).
+/// The rows that read a flat array would take PreAllocatedObjects behind them as its items and a frozen index as its
+/// count. NumElements below MaxElements keeps an array that leads with MaxElements ("Back4Blood") out of it.
+static bool IsUe58ElementCount(uintptr_t addr) {
+    int32_t num = 0, max = 0, numC = 0, maxC = 0;
+    if (!Macht::ReadSafe(addr, num) || !Macht::ReadSafe(addr + 0x04, max)
+        || !Macht::ReadSafe(addr + 0x08, numC) || !Macht::ReadSafe(addr + 0x0C, maxC)) return false;
+    return num >= 0x1000 && num < max && numC >= 1
+        && static_cast<int64_t>(max) == static_cast<int64_t>(maxC) * Grimoire::OBJECTS_PER_CHUNK
+        && (numC == maxC || Grimoire::ChunksMatchCount(num, numC, Grimoire::OBJECTS_PER_CHUNK));
+}
+
 static bool ValidateGObjects(uintptr_t addr) {
     if (!addr) return false;
+    if (IsUe58ElementCount(addr)) return false;
 
     // --- Tier 1: Try all known presets with full validation ---
     // Includes chunk consistency checks and decryption support.
@@ -568,9 +583,8 @@ static void DataScanGObjectsCandidates(std::vector<uintptr_t>& out, uintptr_t av
         // decoration. void: the caller reads the (partial) bag and reports no winner.
         if ((scan & 0xFFF) == 0 && Tot::Requested()) {
             Sein::Warn("SCAN:GObj", "DataScanGObjectsCandidates: aborted (client gone / shutdown)");
-            // [P1-GENAU-ABORT] Recorded AT THE BAIL, never re-derived later: Fern clears the per-command
-            // flag once no connection that raised it is registered (ReevaluatePerCommandCancel), so a
-            // later Tot::Requested() may no longer see this abort.
+            // [P1-GENAU-ABORT] Recorded AT THE BAIL, never re-derived later: a later Tot::Requested() may answer
+            // for a cancel this pass never met, or no longer see the one it did.
             if (outCancelled) *outCancelled = true;
             return;
         }
@@ -761,6 +775,35 @@ static int ScoreGObjectsStaticBase(uintptr_t base, int* outStride, int* outObjOf
     return bestClean;
 }
 
+// What ScoreGObjectsStaticBase said of the best base so far.
+struct StaticBasePick {
+    uintptr_t base = 0;
+    int  score = 0, stride = 0, objOff = 0;
+    bool ue58 = false, licensee = false;
+};
+
+// Scores a window around each referenced slot and keeps the best base. False when a cancel cut it short: what was found
+// until then is no answer.
+static bool PickStaticBase(const std::vector<uintptr_t>& targets, StaticBasePick& best) {
+    // A code ref may point at any member of the struct, so step back up to ObjAvailableList (+0x58) to find the base.
+    for (uintptr_t tgt : targets) {
+        if (Tot::Requested()) return false;
+        for (int off = -0x58; off <= 0x10; off += 8) {
+            StaticBasePick p;
+            p.base = tgt + off;
+            p.score = ScoreGObjectsStaticBase(p.base, &p.stride, &p.objOff, &p.ue58, &p.licensee);
+            // [VND10-A1] A stock geometry also takes a tie from a licensee one, so where both read the same objects
+            // the stock reading stands.
+            if (p.score > best.score || (p.score > 0 && p.score == best.score && best.licensee && !p.licensee)) best = p;
+        }
+        // [VND583-10] Unambiguous: a dense run of clean core objects -- but decided only once this
+        // target's WHOLE window is scored. Deciding inside it would let a base 0x10 too low, just at
+        // the bar, return before the true one was ever read.
+        if (best.score >= 32) break;
+    }
+    return true;
+}
+
 uintptr_t FindGObjectsStaticStruct(int* outItemStride, bool* outCancelled, int* outItemObjOffset, bool* outUE58Array,
                                    bool* outLicenseeArray) {
     if (outItemStride) *outItemStride = 0;
@@ -821,50 +864,24 @@ uintptr_t FindGObjectsStaticStruct(int* outItemStride, bool* outCancelled, int* 
     targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
     Sein::Info("SCAN:GObj", "FindGObjectsStaticStruct: probing %zu unique .data refs", targets.size());
 
-    // Probe a small window around each referenced slot — a code ref may point at any
-    // member of the struct, so step back up to ObjAvailableList (+0x58) to find the base.
-    uintptr_t bestBase = 0;
-    int bestScore = 0, bestStride = 0, bestObjOff = 0;
-    bool bestUE58 = false, bestLicensee = false;
-    auto publish = [&]() {
-        if (outItemStride) *outItemStride = bestStride;
-        if (outItemObjOffset) *outItemObjOffset = bestObjOff;
-        if (outUE58Array) *outUE58Array = bestUE58;
-        if (outLicenseeArray) *outLicenseeArray = bestLicensee;
-        Sein::Info("SCAN:GObj", "FindGObjectsStaticStruct: static GObjects at 0x%llX (clean=%d, stride=%d, "
-                   "item object @+0x%02X, %s array)", static_cast<unsigned long long>(bestBase), bestScore,
-                   bestStride, bestObjOff, bestLicensee ? "licensee" : bestUE58 ? "UE5.8" : "UE5.0-5.7");
-    };
-    for (uintptr_t tgt : targets) {
-        for (int off = -0x58; off <= 0x10; off += 8) {
-            int stride = 0, objOff = 0;
-            bool ue58 = false, licensee = false;
-            int score = ScoreGObjectsStaticBase(tgt + off, &stride, &objOff, &ue58, &licensee);
-            // [VND10-A1] A stock geometry also takes a tie from a licensee one, so where both read the same objects
-            // the stock reading stands.
-            if (score > bestScore || (score > 0 && score == bestScore && bestLicensee && !licensee)) {
-                bestScore = score;
-                bestBase = tgt + off;
-                bestStride = stride;
-                bestObjOff = objOff;
-                bestUE58 = ue58;
-                bestLicensee = licensee;
-            }
-        }
-        // [VND583-10] Unambiguous: a dense run of clean core objects -- but decided only once this
-        // target's WHOLE window is scored. Deciding inside it would let a base 0x10 too low, just at
-        // the bar, return before the true one was ever read.
-        if (bestScore >= 32) {
-            publish();
-            return bestBase;
-        }
+    StaticBasePick best;
+    if (!PickStaticBase(targets, best)) {
+        Sein::Warn("SCAN:GObj", "FindGObjectsStaticStruct: aborted (client gone / shutdown)");
+        if (outCancelled) *outCancelled = true;   // [P1-GENAU-ABORT] recorded AT THE BAIL
+        return 0;
     }
-    if (bestBase) {
-        publish();
+    if (best.base) {
+        if (outItemStride) *outItemStride = best.stride;
+        if (outItemObjOffset) *outItemObjOffset = best.objOff;
+        if (outUE58Array) *outUE58Array = best.ue58;
+        if (outLicenseeArray) *outLicenseeArray = best.licensee;
+        Sein::Info("SCAN:GObj", "FindGObjectsStaticStruct: static GObjects at 0x%llX (clean=%d, stride=%d, "
+                   "item object @+0x%02X, %s array)", static_cast<unsigned long long>(best.base), best.score,
+                   best.stride, best.objOff, best.licensee ? "licensee" : best.ue58 ? "UE5.8" : "UE5.0-5.7");
     } else {
         Sein::Warn("SCAN:GObj", "FindGObjectsStaticStruct: no static FUObjectArray found");
     }
-    return bestBase;
+    return best.base;
 }
 
 // ============================================================
@@ -900,9 +917,8 @@ struct ScanReport {
     // is strictly worse than the freeze the cancellation exists to prevent.
     //
     // Recorded AT THE BAIL, deliberately, and never re-derived later by calling
-    // Tot::Requested() again: Fern clears the per-command flag as soon as no connection that
-    // raised it is registered (ReevaluatePerCommandCancel), which can happen while this scan
-    // is still unwinding, and the run would then silently look complete.
+    // Tot::Requested() again: the flag can go down while this scan is still unwinding, and the
+    // run would then silently look complete.
     bool                           cancelled    = false;
 };
 
@@ -1006,6 +1022,31 @@ static bool IsExecutablePage(uintptr_t addr) {
     return (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
 }
 
+// The functions called in the `limit` bytes at `from`, the first four of them, each given to `scan`.
+static uintptr_t ScanCallees(uintptr_t from, int limit, const char* sigId, ValidatorFn validate,
+                             uintptr_t (*scan)(uintptr_t, const char*, ValidatorFn)) {
+    int followed = 0;
+    for (int off = 0; off + 5 <= limit && followed < 4; ++off) {
+        uint8_t op = 0;
+        if (!Macht::ReadSafe(from + off, op)) break;
+        if (op != 0xE8) continue;
+        int32_t rel = 0;
+        if (!Macht::ReadSafe(from + off + 1, rel)) break;
+        const uintptr_t callee = from + off + 5 + static_cast<intptr_t>(rel);
+        if (!IsExecutablePage(callee)) continue;
+        // With .pdata a real call lands on a function START; a mid-instruction E8 does not.
+        uintptr_t cBegin = 0, cEnd = 0;
+        if (Macht::GetFunctionExtent(callee, cBegin, cEnd) && cBegin != callee) continue;
+        ++followed;
+        if (uintptr_t hit = scan(callee, sigId, validate)) {
+            LOG_INFO("FuncBodyScan [%s]: ...reached through the call at 0x%llX+0x%X (callee 0x%llX)",
+                     sigId, (unsigned long long)from, off, (unsigned long long)callee);
+            return hit;
+        }
+    }
+    return 0;
+}
+
 static uintptr_t ScanFunctionAndCalleesForRipRef(uintptr_t funcAddr, const char* sigId, ValidatorFn validate) {
     if (uintptr_t hit = ScanFunctionBodyForRipRef(funcAddr, sigId, validate)) return hit;
 
@@ -1015,27 +1056,8 @@ static uintptr_t ScanFunctionAndCalleesForRipRef(uintptr_t funcAddr, const char*
     if (Macht::GetFunctionExtent(funcAddr, fnBegin, fnEnd) && fnEnd > funcAddr
         && static_cast<uintptr_t>(limit) > (fnEnd - funcAddr))
         limit = static_cast<int>(fnEnd - funcAddr);
-
-    int followed = 0;
-    for (int off = 0; off + 5 <= limit && followed < 4; ++off) {
-        uint8_t op = 0;
-        if (!Macht::ReadSafe(funcAddr + off, op)) break;
-        if (op != 0xE8) continue;
-        int32_t rel = 0;
-        if (!Macht::ReadSafe(funcAddr + off + 1, rel)) break;
-        const uintptr_t callee = funcAddr + off + 5 + static_cast<intptr_t>(rel);
-        if (!IsExecutablePage(callee)) continue;
-        // With .pdata a real call lands on a function START; a mid-instruction E8 does not.
-        uintptr_t cBegin = 0, cEnd = 0;
-        if (Macht::GetFunctionExtent(callee, cBegin, cEnd) && cBegin != callee) continue;
-        ++followed;
-        if (uintptr_t hit = ScanFunctionBodyForRipRef(callee, sigId, validate)) {
-            LOG_INFO("FuncBodyScan [%s]: ...reached through the call at func+0x%X (callee 0x%llX)",
-                     sigId, off, (unsigned long long)callee);
-            return hit;
-        }
-    }
-    return 0;
+    return ScanCallees(funcAddr, limit, sigId, validate,
+                       [](uintptr_t f, const char* id, ValidatorFn v) { return ScanFunctionBodyForRipRef(f, id, v); });
 }
 
 // Follow a CALL instruction at callOffset within the matched pattern,
@@ -2334,18 +2356,16 @@ static bool ValidateGNamesAny(uintptr_t addr) {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FindGNamesByStringRef — fallback: search .rdata for a known UE string
-// literal, find XREF in .text (LEA pointing to it), then scan nearby code
-// for LEA reg,[rip+disp] instructions that load FNamePool address.
+// literal, find XREF in .text (LEA pointing to it), then look for the pool's
+// address where that code leads.
 //
 // Strategy: The FName constructor is called with string literals like
-// "ForwardShadingQuality_" or "bInitializedSerializeFromMismatchedTag".
-// The call site typically has:
-//   LEA rcx, [rip+FNamePool]    ; load FNamePool address
+// "ForwardShadingQuality_":
 //   LEA rdx, [rip+StringLit]    ; load the string literal
-//   CALL FName::Init / FName::FName
+//   CALL FName::FName           ; which loads the FNamePool address, or calls what does
 //
-// We find the string literal XREF, then scan ±0x60 bytes around it for
-// another LEA that resolves to a valid FNamePool in the .data section.
+// The ±0x60 bytes around the XREF are looked at first, for a build that inlines the
+// constructor; then the functions called right after it, and what those call.
 //
 // Source: Dumper-7 UnrealTypes.cpp:69-204 (adapted approach)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2485,6 +2505,14 @@ static uintptr_t FindGNamesByStringRef() {
                                  (unsigned long long)cs, (unsigned long long)ns);
                         return candidate;
                     }
+                }
+
+                // The name's own constructor: [GNAMES-STRINGREF-FINDS-NOTHING]
+                if (uintptr_t pool = ScanCallees(cs + 7, 0x40, marker, ValidateGNamesAny, ScanFunctionAndCalleesForRipRef)) {
+                    Sein::Info("SCAN:GNam", "FindGNamesByStringRef: Valid FNamePool at 0x%llX "
+                             "(via '%s' XREF at 0x%llX, in what is called there)",
+                             (unsigned long long)pool, marker, (unsigned long long)cs);
+                    return pool;
                 }
             }
 
@@ -4893,12 +4921,10 @@ bool ValidateAndFixOffsets(uint32_t ueVersion) {
     DynOff::bOffsetsProbeRan.store(true, std::memory_order_release);
 
     // Publish the validated verdict on EVERY run and flag a state CHANGE. The
-    // one-time UE5_Init "DynOff: ... validated=..." scan-log summary goes stale the moment
-    // apply_rescan (Fern) re-runs this and flips NO->YES, so a reader following
-    // log-verification-checklist would read validated=NO while get_offsets on the live process
-    // returns validated=true. Re-emitting here — the single writer
-    // of bOffsetsValidated, reached by BOTH the init and apply_rescan call sites — keeps
-    // the log's last DynOff record honest.
+    // one-time UE5_Init "DynOff: ... validated=..." scan-log summary goes stale when a later
+    // detection answers otherwise, so a reader following log-verification-checklist would read
+    // one verdict while get_offsets on the live process returns another. Re-emitting here — the
+    // single writer of bOffsetsValidated — keeps the log's last DynOff record honest.
     static int s_lastPublishedValidated = -1;   // -1 = never published, 0 = NO, 1 = YES
     const int nowValidated = allMeasured ? 1 : 0;
     DynOff::bOffsetsValidated.store(allMeasured, std::memory_order_release);

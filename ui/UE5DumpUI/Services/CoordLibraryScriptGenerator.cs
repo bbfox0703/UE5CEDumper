@@ -127,9 +127,8 @@ public static class CoordLibraryScriptGenerator
         var shownGroups = groups.Take(MaxGroupButtons).ToList();
         foldedGroups = groups.Skip(MaxGroupButtons).ToList();
 
-        // Each flavour owns its OWN form global. Sharing one would make the second record
-        // to be enabled re-show the first's window and return, so its own picker would
-        // never be built -- and leave [DISABLE] able to touch a caFree'd form.
+        // Each flavour owns its OWN form global: they are two features, and ticking one must
+        // not close the other's window.
         string formVar = FormGlobal(flavour);
 
         var sb = new StringBuilder(4096 + list.Count * 128);
@@ -234,12 +233,13 @@ public static class CoordLibraryScriptGenerator
             Line(sb, $"local MB_UFUNC, MB_INST, MB_PARAMS = {CeMailboxLayout.OffUfuncAddr}, " +
                      $"{CeMailboxLayout.OffInstanceAddr}, {CeMailboxLayout.OffParamsData}");
         }
-        Line(sb, "local DISPLAY_CAP = 2000   -- rows rendered at once; filter to narrow");
+        // CE's list view takes about a millisecond a row to fill. [COORDPICKER-FILTER-SLOW-2026-12-30]
+        Line(sb, "local DISPLAY_CAP = 500   -- rows rendered at once; filter to narrow");
         Line(sb);
-        Line(sb, "-- Reuse the window if it is already open (re-enabling the record).");
-        Line(sb, $"if {formVar} ~= nil and not {formVar}.Destroyed then");
-        Line(sb, $"  {formVar}.show(); {formVar}.BringToFront(); return");
-        Line(sb, "end");
+        // [COORDLIB-SECOND-RECORD-2026-12-29] This record's own window closes with its untick, so one that is open is another
+        // record's, or an earlier table's: its list is not this one's.
+        Line(sb, "-- A window that is still open is another record's list: close it, which unticks that record.");
+        Line(sb, $"if {formVar} ~= nil and not {formVar}.Destroyed then {formVar}.close() end");
         Line(sb);
         if (dll)
         {
@@ -623,7 +623,12 @@ public static class CoordLibraryScriptGenerator
         Line(sb, "    if not ok then error(err_) end");
         Line(sb, "  end");
         Line(sb);
-        Line(sb, "  edtFilter.OnChange = rebuild");
+        // One fill for the word, not one for each key: the window does nothing else while the list fills. [COORDPICKER-FILTER-SLOW-2026-12-30]
+        Line(sb, "  -- The list is filled once the typing stops. The window owns the timer, so closing it ends the wait.");
+        Line(sb, $"  local tmrFilter = createTimer({formVar}, false)");
+        Line(sb, "  tmrFilter.Interval = 250");
+        Line(sb, "  tmrFilter.OnTimer = function(t) t.Enabled = false; rebuild() end");
+        Line(sb, "  edtFilter.OnChange = function() tmrFilter.Enabled = false; tmrFilter.Enabled = true end");
         if (dll) Line(sb, "  rgMap.OnClick = rebuild");
         if (groupCount > 0) Line(sb, "  rgGroup.OnClick = rebuild");
         Line(sb, "  btnGo.OnClick = function() go(false) end");
@@ -639,9 +644,15 @@ public static class CoordLibraryScriptGenerator
         Line(sb, "  -- can still see -- re-entering OnClose and hanging CE (observed 2269).");
         Line(sb, "  -- Nil-ing it first makes [DISABLE]'s guard fail, so the close happens once.");
         Line(sb, "  -- It also stops [DISABLE] touching a caFree'd form object later.");
+        Line(sb, "  --");
+        // [COORDLIB-SECOND-RECORD-2026-12-29] Deleting the row or File > Open frees the record under the open window.
+        Line(sb, "  -- The record is looked up again: it can be gone by then, and memrec would point at freed memory.");
+        Line(sb, "  local recId = memrec and memrec.ID");
         Line(sb, $"  {formVar}.OnClose = function(sender)");
         Line(sb, $"    {formVar} = nil");
-        Line(sb, "    if memrec ~= nil and memrec.Active then memrec.Active = false end");
+        Line(sb, "    local mr = recId and getAddressList().getMemoryRecordByID(recId)");
+        // An ID can be another record's by now; the text looked for is this flavour's and not the start of the other's.
+        Line(sb, $"    if mr and mr.Active and (mr.Script or ''):find('{formVar}.OnClose', 1, true) then mr.Active = false end");
         Line(sb, "    return caFree");
         Line(sb, "  end");
         Line(sb);

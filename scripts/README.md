@@ -153,6 +153,7 @@ The script depends on these `UE5Dumper.dll` exports:
 | `UE5_WalkClassGetField` | Get field details (name, type, offset, size, address) |
 | `UE5_WalkClassEnd` | End class walk |
 | `UE5_GetFieldBoolMask` | Get BoolProperty field mask byte |
+| `UE5_GetFieldArrayDim` | How many values a field holds (`int32 Stats[4]`: 4); an older DLL without it gives one row per array |
 | `UE5_GetFieldStructClass` | Get StructProperty inner UScriptStruct* |
 | `UE5_GetClassPropsSize` | Get UStruct::PropertiesSize |
 | `UE5_GetObjectName` | Resolve object name |

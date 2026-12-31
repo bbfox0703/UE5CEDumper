@@ -118,6 +118,7 @@ def probe(path):
 SOURCES = ["DumperTestActor.h", "DumperTestActor.cpp", "DumperTestTypes.h",
            "DumperTestSubsystem.h", "DumperTestSubsystem.cpp",
            "DumperTestHUD.h", "DumperTestHUD.cpp",
+           "DumperTestAuthoring.h", "DumperTestAuthoring.cpp",
            "DumperTest.Build.cs", "DumperTest.rc"]
 
 # Template files the project generates and we never touch (DumperTest.cpp/.h,

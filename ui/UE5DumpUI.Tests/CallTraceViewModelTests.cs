@@ -79,8 +79,12 @@ public class CallTraceViewModelTests
                 { Gen = gen, Total = Objs.Count, Offset = offset, Items = Objs.Skip(offset).Take(limit).ToList() });
         }
 
+        /// <summary>Runs inside the release: what lands after the trace is read and before it is shown.</summary>
+        public Action? DuringRelease { get; set; }
+
         Task IDumpService.PeTraceReleaseAsync(ulong gen, CancellationToken ct)
         {
+            DuringRelease?.Invoke();
             ReleaseCalls++;
             ReleasedGens.Add(gen);
             CallLog.Add("release");
@@ -2097,5 +2101,92 @@ public class CallTraceViewModelTests
         var asm = grid.Descendants(Av + "Button").Single(b => (string?)b.Attribute("Command") == PanelVm + "AsmFrameCommand}");
         Assert.Equal("{Binding}", (string?)asm.Attribute("CommandParameter"));
         Assert.Equal(PanelVm + "LiveFuncs.AobMaker.IsAvailable}", (string?)asm.Attribute("IsEnabled"));
+    }
+
+    /// <summary>[TRACE-DISCONNECT-DURING-BUILD-2026-12-30] The build and the release run to their end whatever happens to the
+    /// connection: the trace is shown, as one of an earlier connection.</summary>
+    [Fact]
+    public async Task A_disconnect_while_the_trace_is_built_leaves_it_marked_as_an_earlier_one()
+    {
+        var bridge = new ScriptedAobMakerBridge { Available = true };
+        var dump = StackDump();
+        var platform = new MockPlatformService(Path.GetTempPath());
+        var (vm, _) = MakeVm(dump, platform, new UE5DumpUI.Helpers.AobMakerStatus(bridge));
+        dump.DuringRelease = () => { vm.ClearOnDisconnect(); throw new IOException("Not connected to pipe server"); };
+
+        await vm.LoadCommand.ExecuteAsync(null);
+        Assert.True(vm.HasTrace);
+        Assert.Equal(Res.Get("str.CT.Status.EarlierConnection"), vm.StatusText);
+        await vm.AsmFrameCommand.ExecuteAsync(GameRow());
+        Assert.Null(bridge.LastAsm);
+
+        // The next process's first trace has the same number.
+        dump.DuringRelease = null;
+        int pages = dump.PageCalls.Count;
+        await vm.OnActivatedAsync();
+        Assert.True(dump.PageCalls.Count > pages + 1, "the new trace was taken for the one on screen");
+    }
+
+    /// <summary>[TRACE-DISCONNECT-DURING-BUILD-2026-12-30] The number is one process's: sent to the next game it would free
+    /// that game's own recording.</summary>
+    [Fact]
+    public async Task A_trace_of_an_earlier_connection_is_not_released_in_the_game_connected_now()
+    {
+        var dump = Dump();
+        var (vm, _) = MakeVm(dump);
+        dump.DuringObjNames = () => vm.ClearOnDisconnect();   // the last thing asked before the build
+        await vm.LoadCommand.ExecuteAsync(null);
+        Assert.True(vm.HasTrace);
+        Assert.Equal(Res.Get("str.CT.Status.EarlierConnection"), vm.StatusText);
+        Assert.Equal(0, dump.ReleaseCalls);
+    }
+
+    /// <summary>[TRACE-ONLY-PARAMS-BOX-2026-12-30] The box says what the list shows.</summary>
+    [Fact]
+    public async Task Show_in_tree_and_a_new_trace_untick_only_calls_with_parameters()
+    {
+        var dump = DumpForParams();
+        var (vm, _) = MakeVm(dump);
+        await vm.LoadCommand.ExecuteAsync(null);
+        string summary = vm.StatusText;
+
+        vm.OnlyWithParams = true;
+        Assert.NotEqual(summary, vm.StatusText);
+        vm.SelectedIndex = 0;
+        vm.ShowInTreeCommand.Execute(null);
+        Assert.False(vm.IsFiltered);
+        Assert.False(vm.OnlyWithParams);
+        Assert.Equal(summary, vm.StatusText);
+        Assert.Equal(vm.Trace!.FindBySeq(1), ((CallTraceRowList)vm.Rows).CallAt(vm.SelectedIndex));
+
+        vm.OnlyWithParams = true;
+        vm.ClearOnDisconnect();
+        await vm.LoadCommand.ExecuteAsync(null);
+        Assert.Equal(vm.OnlyWithParams, vm.IsFiltered);
+    }
+
+    /// <summary>[TRACE-EXPORT-HALF-2026-12-30] An export that fails half-way leaves the user's earlier file as it was.</summary>
+    [Fact]
+    public async Task An_export_that_fails_half_way_keeps_the_earlier_file()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ue5ct-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "trace.jsonl");
+            File.WriteAllText(path, "earlier");
+            await Assert.ThrowsAsync<IOException>(() => CallTraceViewModel.WriteExportAsync(path, bom: false, w =>
+            {
+                w.WriteLine("half");
+                w.Flush();
+                throw new IOException("disk full");
+            }));
+            Assert.Equal("earlier", File.ReadAllText(path));
+            Assert.Single(Directory.GetFiles(dir));
+
+            await CallTraceViewModel.WriteExportAsync(path, bom: true, w => w.Write("whole"));
+            Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF, (byte)'w' }, File.ReadAllBytes(path)[..4]);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
     }
 }

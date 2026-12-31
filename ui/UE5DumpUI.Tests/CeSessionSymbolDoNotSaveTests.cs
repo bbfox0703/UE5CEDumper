@@ -73,9 +73,54 @@ public class CeSessionSymbolDoNotSaveTests
         => EveryRegisterIsSessionOnly(
             AdjustedSymbolScriptGenerator.Generate("gobjects_addr", "Game.exe", "48 8B 05 ?? ?? ?? ??", 3, 7, -0x10), 1);
 
+    // [ADJSYM-SHARED-2026-12-29] A second push makes a second record of the one symbol name.
+    [Fact]
+    public void UntickingOneOfTwoAdjustedSymbolRecords_LeavesTheOthersSymbol()
+    {
+        string script = AdjustedSymbolScriptGenerator.Generate("gobjects_addr", "Game.exe", "48 8B 05 ?? ?? ?? ??", 3, 7, -0x10);
+        string Block(string head) => System.Text.RegularExpressions.Regex.Match(script, head + @"\]\n\{\$lua\}\n(.*?)\n\{\$asm\}",
+            System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        var (exit, o) = CeLua53Host.Run($$"""
+            local SYM, hit = {}, 0x1000
+            function AOBScanModuleUnique() return hit end
+            function readInteger() return 0x100 end
+            function getAddressSafe(n) return SYM[n] end
+            function registerSymbol(n, a) SYM[n] = a end
+            function unregisterSymbol(n) SYM[n] = nil end
+            function synchronize(f) f() end
+            function getLuaEngine() return { Close = function() end } end
+            local rows = {}
+            function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
+            local function run(src, id) return pcall(assert(load('local syntaxcheck,memrec=...\n' .. src)), false, rows[id]) end
+            local function on(id)
+              rows[id] = rows[id] or { ID = id, Script = [==[{{script}}]==] }
+              local ok = run([==[{{Block(@"\[ENABLE")}}]==], id)
+              rows[id].Active = ok
+              return ok
+            end
+            local function off(id) assert(run([==[{{Block(@"\[DISABLE")}}]==], id)) rows[id].Active = false end
+            on(1) on(2) off(1)
+            io.write(tostring(SYM.gobjects_addr), ' ')
+            off(2)
+            io.write(tostring(SYM.gobjects_addr), ' ')
+            on(1) hit = nil
+            io.write(tostring(on(2)), ' ', tostring(SYM.gobjects_addr), ' ')
+            -- the game is restarted: Cheat Engine unticks the row and runs no [DISABLE]
+            hit = 0x1000 rows[1].Active = false
+            on(1) off(1)
+            io.write(tostring(SYM.gobjects_addr), ' ')
+            -- File > Open: the row is gone, and the new table's has another ID
+            on(1) rows = {}
+            on(7) off(7)
+            io.write(tostring(SYM.gobjects_addr))
+            """);
+        Assert.True(exit == 0, o);
+        Assert.Equal((0x1000 + 7 + 0x100 - 0x10) + " nil false " + (0x1000 + 7 + 0x100 - 0x10) + " nil nil", o.Trim());
+    }
+
     [Theory]
     [InlineData(PointerQueryScriptGenerator.Target.GWorld, 1)]
-    [InlineData(PointerQueryScriptGenerator.Target.GameEngine, 3)]   // the slot, the buffer and the buffer's marker
+    [InlineData(PointerQueryScriptGenerator.Target.GameEngine, 2)]   // the slot or the buffer, and the buffer's marker
     public void PointerQueryScript_RegistersForThisSessionOnly(PointerQueryScriptGenerator.Target target, int atLeast)
         => EveryRegisterIsSessionOnly(PointerQueryScriptGenerator.Generate(target), atLeast);
 

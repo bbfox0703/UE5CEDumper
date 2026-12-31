@@ -19,6 +19,20 @@ namespace UE5DumpUI.Tests;
 /// </summary>
 public class FreezeScriptGeneratorTests
 {
+    // [SCRIPT-NAME-PERCENT-2026-12-29] The line runs after the freeze has started: an error there leaves CE's row unticked
+    // over a freeze that nothing can stop.
+    [Fact]
+    public void AnEmittedNameIsNeverPartOfAFormatString()
+    {
+        string script = FreezeScriptGenerator.Generate(new FreezeScriptParams
+        {
+            ClassName = "BP_Hero_C", PropertyName = "Crit%d", PropertyOffset = 0x10, UeTypeName = "FloatProperty",
+            PropertySize = 4, BoolFieldMask = 0, BoolNative = false, ValueLiteral = "1.0",
+        });
+        Assert.Contains("Crit%d", script);
+        Assert.DoesNotMatch(@"string\.format\('[^']*Crit%d", script);
+    }
+
     [Theory]
     [InlineData("BoolProperty",    "bool")]
     [InlineData("ByteProperty",    "uint8")]
@@ -226,7 +240,7 @@ public class FreezeScriptGeneratorTests
         Assert.Contains("handleOrErr.start", enableBlock);
         Assert.Contains("h.stop", disableBlock);
         // Per-script key includes the class + prop + offset
-        Assert.Contains("BP_Teammate_C::CurrentHealth@0x4F8", script);
+        Assert.Contains("(tostring(CFG.className) .. '::CurrentHealth@0x4F8')", script);
         // Shared global table -- avoids one script's [DISABLE] killing another's handle
         Assert.Contains("_ue5_freeze_handles", script);
     }
@@ -572,14 +586,12 @@ public class FreezeScriptGeneratorTests
     {
         var enable = EnableBlockOf(FreezeScriptGenerator.Generate(SampleParams()));
 
-        // The handle slot must not be dropped without stopping first: start() has
-        // already created both timers, so nil'ing the slot alone strands them
-        // writing into the game with nothing able to reach them.
-        var stopIdx   = enable.IndexOf("pcall(handleOrErr.stop)", System.StringComparison.Ordinal);
-        var clearIdx  = enable.IndexOf("_ue5_freeze_handles[FREEZE_KEY] = nil",
-                                       stopIdx < 0 ? 0 : stopIdx, System.StringComparison.Ordinal);
-        Assert.True(stopIdx >= 0, "hard-failure branch must stop the timers");
-        Assert.True(clearIdx > stopIdx, "stop() must come before the slot is cleared");
+        // start() has already created both timers and no slot holds the handle, so leaving
+        // without a stop strands them writing into the game with nothing able to reach them.
+        var failIdx   = enable.IndexOf("elseif not sok2 then", System.StringComparison.Ordinal);
+        var stopIdx   = enable.IndexOf("pcall(handleOrErr.stop)", failIdx, System.StringComparison.Ordinal);
+        var returnIdx = enable.IndexOf("return", failIdx, System.StringComparison.Ordinal);
+        Assert.True(stopIdx > failIdx && stopIdx < returnIdx, "hard-failure branch must stop the timers");
         // ⚠ Not the literal `if memrec then memrec.Active = false end`: that is the BROKEN shape.
         // CE ignores an in-[ENABLE] untick entirely, because setActive exits early while fActive is
         // still false and then sets it true after the script returns ([FREEZEUNTICK-2026-08-20]),
@@ -901,6 +913,24 @@ public class FreezeScriptGeneratorTests
         return d!.FullName;
     }
 
+    // [FIXED-ARRAY-REST-2026-12-23] An array's first value is `Stats[0]` in a row and was `Stats` in the records people
+    // saved: one field, so one slot, or two ticked records write it in turn.
+    [Theory]
+    [InlineData("Stats[0]", "Stats@0x40")]
+    [InlineData("Stats", "Stats@0x40")]
+    [InlineData("Stats[2]", "Stats[2]@0x40")]
+    public void Generate_AnArraysFirstValue_SharesTheSlotOfItsPlainName(string name, string slot)
+    {
+        var script = FreezeScriptGenerator.Generate(new FreezeScriptParams
+        {
+            ClassName = "Gun", PropertyName = name, PropertyOffset = 0x40, UeTypeName = "IntProperty", PropertySize = 4,
+            BoolFieldMask = 0, BoolNative = false, ValueLiteral = "5",
+        });
+
+        Assert.Contains($"(tostring(CFG.className) .. '::{slot}')", script);
+        Assert.Contains($"-- Property Freeze: Gun::{name}\n", script);
+    }
+
     [Fact]
     public void TheCheckedInFixture_IsStillWhatTheGeneratorEmits()
     {
@@ -908,14 +938,15 @@ public class FreezeScriptGeneratorTests
             FindRepoDir(), "scripts", "tests", "fixtures", "freeze_enable.lua.txt");
         Assert.True(System.IO.File.Exists(path), "fixture missing: " + path);
 
-        string onDisk = Norm(System.IO.File.ReadAllText(path));
         string fresh  = Norm(FreezeScriptGenerator.Generate(FreezeFixtureParams()));
+        if (System.Environment.GetEnvironmentVariable("UE5_WRITE_FIXTURE") == "1") System.IO.File.WriteAllText(path, fresh);
+        string onDisk = Norm(System.IO.File.ReadAllText(path));
 
         Assert.True(onDisk == fresh,
             "scripts/tests/fixtures/freeze_enable.lua.txt no longer matches what "
             + "FreezeScriptGenerator emits, so freeze_enable_capped_test.lua is running an OLD "
             + "script and its result means nothing about the current generator. Regenerate it "
-            + "with FreezeScriptGenerator.Generate(FreezeFixtureParams()) and re-run that rig.");
+            + "(UE5_WRITE_FIXTURE=1 in the environment of this test) and re-run that rig.");
 
         // Line endings only -- the rig normalises the same way when it reads the file, so a
         // CRLF/LF difference must not fail this and a CONTENT difference must.

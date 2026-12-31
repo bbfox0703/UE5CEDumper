@@ -19,14 +19,10 @@ public interface ICaptureSession : IAsyncDisposable
     int WriteChunk(long snapshotId, IReadOnlyList<SnapshotCapturedObject> objects,
                    CancellationToken ct = default);
 
-    /// <summary>Approximate footprint of the capture so far (committed db + WAL file
-    /// bytes + an estimate of rows written since the last commit), in bytes — the live
-    /// gauge the streaming loop polls to enforce the opt-in max-dataset cap.
-    /// The on-disk part is monotonic non-decreasing during a capture (passive
-    /// autocheckpoints recycle WAL frames in place without shrinking the -wal file; only
-    /// the post-capture TRUNCATE checkpoint shrinks it, never overlapping a capture), and
-    /// the uncommitted estimate keeps the cap tight (no commit-batch lag). No SQL, no
-    /// checkpoint.</summary>
+    /// <summary>Bytes of the database in use right now, rows not yet committed included and
+    /// pages left free by a deleted snapshot not. It is the whole database's, so one capture's
+    /// own size is the difference from what it was before. The streaming loop asks after every
+    /// chunk to enforce the opt-in max-dataset cap.</summary>
     long CurrentSizeBytes();
 
     /// <summary>Finalise the captured snapshot on the session connection: commit the row
@@ -66,6 +62,12 @@ public interface ISnapshotStore
     /// sessions of a game share one file.
     /// </summary>
     void SetActiveGame(string? peHash);
+
+    /// <summary>
+    /// This store bound to one game's database, whatever game <see cref="SetActiveGame"/> names later. Work that
+    /// outlives a connection holds one: a snapshot id names a different snapshot in each game's file.
+    /// </summary>
+    ISnapshotStore ForGame(string? peHash) => this;
 
     /// <summary>Insert a new snapshot row; returns its generated id. The row is a capture in progress, listed nowhere,
     /// until <see cref="ICaptureSession.CompleteSnapshotAsync"/> or <see cref="FinalizeSnapshotAsync"/> ends it: a

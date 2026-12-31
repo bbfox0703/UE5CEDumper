@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using UE5DumpUI.Core;
+using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
 using UE5DumpUI.Services;
 
@@ -80,12 +81,7 @@ internal static partial class McpFieldTools
             requireScan: true);
         if (!McpWriteTools.Truthy(walked, "ok") || walked["class"] is not JsonObject c)
             throw new McpToolError("Not granted: " + cls + "'s layout could not be read." + Instead);
-        // "Stats[2]", as read_instance names one value of a static array, is refused as the array it is part of.
-        int subscript = field.EndsWith(']') ? field.LastIndexOf('[') : -1;
-        string named = subscript > 0 ? field[..subscript] : field;
-        var f = DumpService.DeserializeClassInfo(c).Fields
-                    .FirstOrDefault(x => string.Equals(x.Name, field, StringComparison.Ordinal)
-                                         || (x.ArrayDim > 1 && string.Equals(x.Name, named, StringComparison.Ordinal)))
+        var f = FieldNamed(DumpService.DeserializeClassInfo(c).Fields, field)
                 ?? throw new McpToolError("Not granted: " + cls + " has no field " + field + " (read_class lists them)."
                                           + Instead);
         if (!IsGrantable(f))
@@ -94,8 +90,39 @@ internal static partial class McpFieldTools
         return f;
     }
 
+    /// <summary>The field of this name in a class's layout, or one value of a static array by the name read_instance has
+    /// for it (<c>Stats[2]</c>): that value as a field of its own, at its own offset. Null for a value the array does not
+    /// have.</summary>
+    private static FieldInfoModel? FieldNamed(IReadOnlyList<FieldInfoModel> fields, string name)
+    {
+        if (fields.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.Ordinal)) is { } whole) return whole;
+        int place = PlaceOf(name);
+        if (place < 0) return null;
+        string array = name[..name.LastIndexOf('[')];
+        var f = fields.FirstOrDefault(x => string.Equals(x.Name, array, StringComparison.Ordinal));
+        if (f is null || f.ArrayDim <= 1 || place >= f.ArrayDim) return null;
+        return new FieldInfoModel
+        {
+            Address = f.Address, Name = name, TypeName = f.TypeName, Offset = f.Offset + place * f.Size, Size = f.Size,
+            StructType = f.StructType, EnumName = f.EnumName, EnumUnderlyingType = f.EnumUnderlyingType,
+            BoolFieldMask = f.BoolFieldMask, PropertyFlags = f.PropertyFlags,
+        };
+    }
+
+    /// <summary>The place in its array that a value's name says (2 for <c>Stats[2]</c>), written as the rows write it;
+    /// -1 for a name without one.</summary>
+    private static int PlaceOf(string name)
+    {
+        int open = name.EndsWith(']') ? name.LastIndexOf('[') : -1;
+        return open > 0 && int.TryParse(name.AsSpan(open + 1, name.Length - open - 2), NumberStyles.None,
+                   CultureInfo.InvariantCulture, out int place)
+               && name.AsSpan(open + 1, name.Length - open - 2).SequenceEqual(place.ToString(CultureInfo.InvariantCulture))
+            ? place : -1;
+    }
+
     private static string Kind(FieldInfoModel f) => f.ArrayDim > 1
-        ? "a static array of " + f.ArrayDim.ToString(CultureInfo.InvariantCulture)
+        ? "a static array of " + f.ArrayDim.ToString(CultureInfo.InvariantCulture) + " (name one of its values, "
+          + f.Name + "[0] to " + f.Name + "[" + (f.ArrayDim - 1).ToString(CultureInfo.InvariantCulture) + "])"
         : "a " + f.TypeName;
 
     // ── write_field ─────────────────────────────────────────────────────────────────────────────────────
@@ -111,7 +138,7 @@ internal static partial class McpFieldTools
         + "is put back by it.",
         McpSchema.Object(
             ("instance_addr", McpSchema.Addr("The live object's address, e.g. from read_find_instances."), true),
-            ("field", McpSchema.Str("The field's name, as the grant names it, e.g. \"Health\"."), true),
+            ("field", McpSchema.Str("The field's name, as the grant names it, e.g. \"Health\" or \"Stats[2]\"."), true),
             ("value", McpSchema.Str("The new value: a number (\"42\", \"0.5\"), true or false, or an enum entry's name "
                                     + "or value."), true),
             McpWriteTools.PidProp),
@@ -144,8 +171,10 @@ internal static partial class McpFieldTools
             var (target, meta) = await GrantedFieldAsync(game, targets, pid, McpJson.GetString(obj, "class_addr"), field,
                 timeout, ct);
 
-            var walked = await game.SendAsync(pid, new JsonObject { ["cmd"] = "walk_instance", ["addr"] = inst }, timeout,
-                ct, requireScan: true);
+            var walkRequest = new JsonObject { ["cmd"] = "walk_instance", ["addr"] = inst };
+            // A walk lists only so many values of a static array unless it is asked for more.
+            if (PlaceOf(field) >= 0) walkRequest["array_limit"] = PlaceOf(field) + 1;
+            var walked = await game.SendAsync(pid, walkRequest, timeout, ct, requireScan: true);
             var walk = McpWriteTools.Truthy(walked, "ok") ? DumpService.DeserializeInstanceWalk(walked) : null;
             // The walk must be of the object whose class was resolved: freed between the two reads and its slot reused,
             // the address could hold another class with a field of the same name at the same offset.
@@ -153,9 +182,9 @@ internal static partial class McpFieldTools
                 || !SameAddress(walk.ClassAddr, McpJson.GetString(obj, "class_addr")))
                 throw new McpToolError("Not changed: " + inst + " no longer reads as the object whose class was resolved "
                                        + "(freed, or another object now): find it again.");
-            var live = walk.Fields.FirstOrDefault(f =>
+            var live = FixedArrays.WithElements(walk.Fields).FirstOrDefault(f =>
                 string.Equals(f.Name, field, StringComparison.Ordinal) && f.Offset == meta.Offset
-                && f.TypeName == meta.TypeName);
+                && f.TypeName == meta.TypeName && !f.IsFixedArray);
             if (live is null)
                 throw new McpToolError("Not changed: this object's walk shows no " + field + " at 0x"
                                        + meta.Offset.ToString("X", CultureInfo.InvariantCulture)
@@ -222,7 +251,7 @@ internal static partial class McpFieldTools
             string target = info.FullPath + ":" + field;
             if (info.FullPath.Length > 0 && targets.Contains(target))
             {
-                var f = info.Fields.FirstOrDefault(x => string.Equals(x.Name, field, StringComparison.Ordinal));
+                var f = FieldNamed(info.Fields, field);
                 if (f is null || !IsGrantable(f))
                     throw new McpToolError("Not changed: " + target + " is not a field write_field can write in this "
                                            + "game's layout." + Instead);

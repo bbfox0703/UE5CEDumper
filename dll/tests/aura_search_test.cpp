@@ -58,7 +58,10 @@ struct Vault {
     int32_t at = 0x30;
     int32_t Take(int32_t size) { const int32_t o = (at + 7) & ~7; at = o + size; return o; }
 };
-static uintptr_t Leaf(const Kind& k, const char* name, int32_t off, uintptr_t meta) { return P(k.prop, name, off, k.size, meta); }
+// An enum's `meta` is its UnderlyingProp, which is read once its Enum slot holds one.
+static uintptr_t Leaf(const Kind& k, const char* name, int32_t off, uintptr_t meta) {
+    return P(k.prop, name, off, k.size, meta, meta && std::string(k.prop) == "EnumProperty" ? Enum("EWide", { { "EWide::None", 0 } }) : 0);
+}
 
 // `where`: which of the places, in this order; empty means all.
 static uintptr_t Many(uintptr_t prop, int32_t count) {
@@ -250,6 +253,11 @@ static void Values() {
         { "uint64", DataType::UInt64, "14242424242424242424", { "UInt64Property", 8, Num<uint64_t>(14242424242424242424ull), {} } },
         { "float", DataType::Float, "42.5", { "FloatProperty", 4, Num<float>(42.5f), {} } },
         { "double", DataType::Double, "42.25", { "DoubleProperty", 8, Num<double>(42.25), {} } },
+        // [WIDE-ENUM-LOW-BYTE] An enum is the integer it is stored as: a byte, or a wider one by its underlying type, or by its size alone.
+        { "enum", DataType::UInt8, "242", { "EnumProperty", 1, Num<uint8_t>(242), [] { return P("ByteProperty", "Under", 0, 1); } } },
+        { "wide-enum", DataType::Int32, "24000", { "EnumProperty", 4, Num<int32_t>(24000), [] { return P("IntProperty", "Under", 0, 4); } } },
+        { "wide-enum.unsigned", DataType::UInt16, "42424", { "EnumProperty", 2, Num<uint16_t>(42424), [] { return P("UInt16Property", "Under", 0, 2); } } },
+        { "wide-enum.of-its-size", DataType::Int64, "-4242424242", { "EnumProperty", 8, Num<int64_t>(-4242424242), {} } },
         { "string", DataType::FString, "Sword", { "StrProperty", 16, [](uintptr_t at) { Wide(at, L"A sword"); }, {}, 8 } },
         { "utf8", DataType::FString, "Sword", { "Utf8StrProperty", 16, [](uintptr_t at) { Narrow(at, "A sword"); }, {}, 8 } },
         { "name", DataType::FName, "Sword", { "NameProperty", 8, [](uintptr_t at) { Name(at, "Sword"); }, {}, 4 } },
@@ -456,6 +464,16 @@ static void Snapshots() {
     blk("SNAPSHOT: what is written down of every object");
     Row("snapshot.everything", FU, [&] { Keep(Int()); return Taken(); });
     Row("snapshot.fixed-array", FU, [&] { Shelf(); return Taken(); });
+    // [WIDE-ENUM-LOW-BYTE] All of its bytes, as the integer it is; beside a one-byte enum, which a scope without bytes leaves out.
+    Row("snapshot.wide-enum", FU, [&] { Keep({ "EnumProperty", 4, Num<int32_t>(24000), [] { return P("IntProperty", "Under", 0, 4); } }); return Taken(); });
+    Row("snapshot.wide-enum.no-byte", F, [&] {
+        const uintptr_t o = Obj(Class("BP_Door_C", 0x40, { P("EnumProperty", "Wide", 0x30, 4), P("EnumProperty", "Small", 0x34, 1) }), "Door");
+        Put<int32_t>(o + 0x30, 24000); B(o)[0x34] = 7;
+        Slot(20, o, 0);
+        std::string s = Taken();
+        Capture q; q.scope = DataType::NumericNoByte;
+        return s + "\n  " + Taken(q);
+    });
     Row("snapshot.fixed-array.many", F, [&] {   // 512 of an object past the first, in structs and out; the field after them is there
         const uintptr_t pair = Struct("Pair", 8, 4, { P("IntProperty", "A", 0, 4), P("IntProperty", "B", 4, 4) });
         const uintptr_t o = Obj(Class("BP_Long_C", 0x3000, { Many(P("IntProperty", "Long", 0x30, 4), 600), Many(P("StructProperty", "Pairs", 0x1000, 8, pair), 600), P("IntProperty", "Last", 0x2FF0, 4) }), "Long", 0, 0x3000);
@@ -962,6 +980,8 @@ static std::vector<Tie> Ties() {
     const auto many = [](const char* type, const char* name, int32_t size) { return [=](int32_t o) { return P("ArrayProperty", name, o, 16, P(type, name, 0, size)); }; };
     const auto maybe = [](const char* type, const char* name, int32_t size, int32_t inner) { return [=](int32_t o) { return P("OptionalProperty", name, o, size, P(type, name, 0, inner)); }; };
     const auto map = [](const char* k, int32_t ks, const char* v, int32_t vs, const char* name) { return [=](int32_t o) { return P("MapProperty", name, o, 80, P(k, "K", 0, ks), P(v, "V", 0, vs)); }; };
+    const auto set = [](const char* type, const char* name, int32_t size) { return [=](int32_t o) { return P("SetProperty", name, o, 80, P(type, name, 0, size)); }; };
+    const auto bound = [](uintptr_t at) { Bound(at, kHero, kHeroSerial, "OnHit"); };
     const int32_t soft = 0x28, lazy = DynOff::bUseFProperty ? 0x18 : 0x1C;
     const auto flagged = [](int32_t flag, bool set, const std::function<void(uintptr_t)>& put) { return [=](uintptr_t at) { put(at); B(at)[flag] = set; }; };
     // A struct with an object, a weak one and a list, for the ties that hold a struct.
@@ -995,6 +1015,20 @@ static std::vector<Tie> Ties() {
         { "map-key", 80, map("ObjectProperty", 8, "IntProperty", 4, "ByObject"), bag(24, hero) },
         { "map-value", 80, map("IntProperty", 4, "ClassProperty", 8, "ByNumber"), bag(24, [=](uintptr_t at) { hero(at + 8); }) },
         { "map-both", 80, map("ObjectProperty", 8, "ObjectProperty", 8, "Pairs"), bag(24, [=](uintptr_t at) { hero(at); hero(at + 8); }) },
+        // [REFS-HANDLE-IN-BAG-2026-12-29] A handle or an interface on a side of one: read as a field of that kind is.
+        { "set-of-weaks", 80, set("WeakObjectProperty", "WeakBag", 8), bag(16, weak) },
+        { "set-of-softs", 80, set("SoftObjectProperty", "SoftBag", soft), bag(soft + 8, weak) },
+        { "set-of-lazies", 80, set("LazyObjectProperty", "LazyBag", lazy), bag(lazy + 8, weak) },
+        { "set-of-interfaces", 80, set("InterfaceProperty", "FaceBag", 16), bag(24, hero) },
+        { "set-of-delegates", 80, set("DelegateProperty", "CallBag", 16), bag(24, bound) },
+        { "set-of-delegates-checked", 80, set("DelegateProperty", "CallBagChecked", 24), bag(32, [=](uintptr_t at) { bound(at + 8); }) },
+        { "map-weak-key", 80, map("WeakObjectProperty", 8, "IntProperty", 4, "ByWeak"), bag(20, weak) },
+        { "map-weak-value", 80, map("NameProperty", 8, "WeakObjectProperty", 8, "WeakByName"), bag(24, [=](uintptr_t at) { weak(at + 8); }) },
+        { "map-soft-value", 80, map("IntProperty", 4, "SoftObjectProperty", soft, "SoftByNumber"), bag(soft + 16, [=](uintptr_t at) { weak(at + 8); }) },
+        { "map-soft-class-key", 80, map("SoftClassProperty", soft, "ObjectProperty", 8, "BySoftKind"), bag(soft + 16, [=](uintptr_t at) { weak(at); hero(at + soft); }) },
+        { "map-interface-value", 80, map("IntProperty", 4, "InterfaceProperty", 16, "FaceByNumber"), bag(32, [=](uintptr_t at) { hero(at + 8); }) },
+        { "map-delegate-value", 80, map("IntProperty", 4, "DelegateProperty", 16, "CallByNumber"), bag(28, [=](uintptr_t at) { bound(at + 4); }) },
+        { "map-delegate-value-checked", 80, map("IntProperty", 4, "DelegateProperty", 24, "CallByNumberChecked"), bag(40, [=](uintptr_t at) { bound(at + 16); }) },
         { "struct", 40, [=](int32_t o) { return P("StructProperty", "Outer", o, 40, Struct("Outer", 40, 8, { P("StructProperty", "Pack", 8, 32, pack("Pack")) })); }, [=](uintptr_t at) { packed(at + 8); } },
         { "structs", 16, [=](int32_t o) { return P("ArrayProperty", "Packs", o, 16, P("StructProperty", "Packs", 0, 32, pack("Pack2"))); }, list(32, packed) },
         { "set-of-structs", 80, [=](int32_t o) { return P("SetProperty", "PackSet", o, 80, P("StructProperty", "PackSet", 0, 32, pack("Pack3"))); }, bag(40, packed) },
@@ -1707,6 +1741,23 @@ static void Properties() {
         Slot(slot++, Obj(Edge(0, 8, "short class"), "OfShort"), 0);
         return Props({ "gold" }) + Batch(std::vector<std::string>{ "gold" });
     });
+    Row("properties.fixed-arrays", FU, [] {   // [FIXED-ARRAY-REST-2026-12-23] a row for each value, in one place each
+        const auto many = [](uintptr_t p, int32_t dim) { Put<int32_t>(p + (DynOff::bUseFProperty ? DynOff::FPROPERTY_ELEMSIZE : DynOff::UPROPERTY_ELEMSIZE) - 4, dim); return p; };
+        const uintptr_t base = Class("BP_Gun_C", 0x400, { many(P("IntProperty", "Ammo", 0x30, 4), 3), many(P("FloatProperty", "Track", 0x40, 4), 100), many(P("IntProperty", "AmmoWrong", 0x3FC, 4), 9),
+            many(Bits(P("BoolProperty", "bAmmoUsed", 0x3D0, 1), 1, 0, 1, 0xFF), 2) });
+        Slot(22, Class("BP_Tape_C", 0x900, { many(P("ByteProperty", "Tape", 0x100, 1), 2000) }), 0);
+        Slot(20, base, 0);
+        Slot(21, Class("BP_BigGun_C", 0x410, {}, base), 0);
+        const uintptr_t gun = Obj(base, "Gun");
+        for (int i = 0; i < 3; ++i) Put<int32_t>(gun + 0x30 + 4 * i, 10 * (i + 1));
+        Put<uint8_t>(gun + 0x3D1, 1);
+        Slot(30, gun, 0);
+        return Props({ "ammo" }) + "\n   one: " + Props({ "ammo[1]" }) + "\n   at most 2: " + Props({ "ammo", {}, false, 2 })
+            + "\n   a long one: " + N(static_cast<int64_t>(Aura::SearchProperties("track", {}, false).results.size())) + "\n   far in it: " + Props({ "track[99]" })
+            + "\n   past it: " + Props({ "track[100]" })
+            + "\n   a very long one: " + Props({ "tape[1500]" }) + Props({ "tape[1023]" }) + "\n   part of a place: " + Props({ "tape[99" }) + "\n   past that: " + Props({ "tape[2000]" })
+            + "\n   a place of a place: " + Props({ "ammo[1][2]" }) + Props({ "[1][2]" }) + "\n   a place alone: " + Props({ "[2]", { "IntProperty" } }) + "\n   together: " + Batch(std::vector<std::string>{ "ammo", "track", "ammo[1]" });
+    });
     Row("properties.cancelled", F, [] {
         Family();
         Tot::g_perCommand.store(true);
@@ -1923,6 +1974,16 @@ static void Groups() {
         Slot(20, o, 0);
         Group q{ { { "100", "" }, { "50", "" } } }; q.deep = true;
         return Together(q);
+    });
+    Row("groups.wide-enum", F, [&] {   // [WIDE-ENUM-LOW-BYTE] of the object, and of an element of an array
+        const auto kind = [] { return P("EnumProperty", "Kind", 0, 4); };
+        const uintptr_t unit = Struct("Unit", 8, 4, { kind(), P("IntProperty", "Life", 4, 4) });
+        const uintptr_t o = Obj(Class("BP_Squad_C", 0x60, { P("ArrayProperty", "Units", 0x30, 16, P("StructProperty", "Units", 0, 8, unit)), P("EnumProperty", "Kind", 0x40, 4), P("IntProperty", "Life", 0x44, 4) }), "Squad"), units = Data(16);
+        for (const uintptr_t at : { o + 0x40, units + 8 }) { Put<int32_t>(at, 24000); Put<int32_t>(at + 4, 100); }
+        Head(o + 0x30, units, 2, 2);
+        Slot(20, o, 0);
+        Group q{ { { "24000", "" }, { "100", "" } } }; q.deep = true;
+        return Together(q) + "\n   its low byte: " + Together({ { { "192", "", ScanType::Exact, DataType::NumericAll }, { "100", "" } } });
     });
     Row("groups.missing-one", F, [&] { Hero(); return Together({ { { "100", "" }, { "18", "" } } }) + "\n   the same value twice: " + Together({ { { "17", "" }, { "17", "" } } }); });
     Row("groups.ill-asked", F, [&] { Hero(); return Together({ { { "17", "" } } }) + "\n   " + Together({ {} }) + "\n   " + Together({ { { "17", "" }, { "", "" } } }) + "\n   " + Together({ { { "17", "" }, { "x", "" } } }); });

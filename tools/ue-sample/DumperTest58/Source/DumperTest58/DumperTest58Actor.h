@@ -32,6 +32,8 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "TimerManager.h"
+#include "Containers/AnsiString.h"
+#include "Containers/Utf8String.h"
 #include "DumperTest58Actor.generated.h"
 
 /// [LIVEFUNCS-TIMELINE-2026-10-04] The trace chain's last link: a dynamic delegate's broadcast reaches each binding
@@ -46,6 +48,15 @@ enum class EDumperTest58SnapKind : uint8
 	Beta,
 	Gamma,
 	MAX UMETA(Hidden)
+};
+
+/// [AUDIT34-LIVE-2026-12-31] An old-style enum, which a property holds as a byte with an enum beside it.
+UENUM()
+enum EDumperTest58ByteKind : int
+{
+	DT58BK_One,
+	DT58BK_Two,
+	DT58BK_Three
 };
 
 /// [LIVEFUNCS-STEP2] The snapshot probe's struct parameter: an int, two packed bools sharing one byte and a vector, so
@@ -86,6 +97,17 @@ struct FDumperTest58OptOuter
 	UPROPERTY() TOptional<FDumperTest58OptInner> In;
 	UPROPERTY() TOptional<TObjectPtr<AActor>> Near;
 	UPROPERTY() int32 Tag = 0;
+};
+
+/// [VND9-04] A row whose strings are one byte a character.
+USTRUCT()
+struct FDumperTest58NarrowRow
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Number = 0;
+	UPROPERTY() FUtf8String Text8;
+	UPROPERTY() FAnsiString TextA;
 };
 
 /// The same two flags inside an element of an array, whose buffer a game may move.
@@ -353,6 +375,30 @@ public:
 	/// Grow Opt_Places until its buffer moves. Returns whether it did; the first three elements stay as they are.
 	UFUNCTION(BlueprintCallable, Category = "DumperTest58|Opt")
 	bool Opt_MovePlaces();
+
+	// ---- [VND9-01] [VND9-04] narrow strings, and a soft reference to an actor ----------------------------------------
+	// ⚠ AFTER every other member, so no earlier field moves.
+
+	UPROPERTY() FUtf8String Str8_Plain;                     // "Utf8Plain58"
+	UPROPERTY() FAnsiString StrA_Plain;                     // "AnsiPlain58"
+	UPROPERTY() TOptional<FUtf8String> Opt_Str8_Set;        // "Utf8Optional58"
+	UPROPERTY() TOptional<FUtf8String> Opt_Str8_Unset;      // never assigned
+	UPROPERTY() TOptional<FAnsiString> Opt_StrA_Set;        // "AnsiOptional58"
+	UPROPERTY() TArray<FUtf8String> Arr_Str8;               // "Utf8Elem0", "Utf8Elem1"
+	UPROPERTY() TArray<FDumperTest58NarrowRow> Arr_Narrow;  // [i] = Number i, "Utf8Row<i>", "AnsiRow<i>"
+	/// Points at Anchor, so its sub-path is "PersistentLevel.<the anchor's name>".
+	UPROPERTY() TSoftObjectPtr<AActor> Soft_Anchor;
+
+	// ---- [AUDIT34-LIVE-2026-12-31] enums inside containers, a text-keyed map of records, a string-table text ---------
+	// ⚠ AFTER every other member, so no earlier field moves.
+
+	UPROPERTY() TOptional<EDumperTest58SnapKind> Opt_Kind;                    // Beta
+	UPROPERTY() TMap<FName, EDumperTest58SnapKind> Map_NameToKind;            // KindA = Alpha, KindG = Gamma
+	UPROPERTY() TOptional<TEnumAsByte<EDumperTest58ByteKind>> Opt_ByteKind;   // DT58BK_Two
+	UPROPERTY() TMap<FName, TEnumAsByte<EDumperTest58ByteKind>> Map_NameToByteKind;   // ByteO = One, ByteT = Three
+	UPROPERTY() TMap<FString, FDumperTest58SnapStruct> Map_StrToRecord;       // "Rec One".A = 58101, "Rec Two".A = 58102
+	UPROPERTY() FText Text_Table;                                             // "From the table 58"
+	UPROPERTY() FText Text_Plain;                                             // "Not from a table 58"
 
 private:
 	/// Outer Tag = `Tag`, In = { Anchor, { Anchor }, `Tag` + 1 }, Near = Anchor.

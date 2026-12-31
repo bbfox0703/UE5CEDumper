@@ -418,7 +418,6 @@ bool Fern::Start() {
     }
 
     Tot::ResetShutdown();
-    Tot::ResetPerCommand();
 
     m_serverIo.Reset();
     m_running = true;
@@ -607,27 +606,6 @@ void Fern::Stop(bool graceful) {
     LOG_INFO("PipeServer: Stopped");
 }
 
-// Disconnect monitor: while a command is in-flight, peek the pipe to detect
-// the client vanishing and request per-command cancellation so the orphaned
-// scan bails. Peeks only while m_commandInFlight (handler is CPU-bound in
-// DispatchCommand, not touching the pipe) — no concurrent read/write.
-void Fern::ReevaluatePerCommandCancel() {
-    // Caller MUST hold m_connMutex.
-    if (m_cancelOwners.empty()) return;
-
-    std::vector<uint64_t> live;
-    live.reserve(m_conns.size());
-    for (const auto& c : m_conns) live.push_back(c->seq);
-
-    if (Tot::PerCommandStillOwed(m_cancelOwners.data(), m_cancelOwners.size(),
-                                 live.data(), live.size())) {
-        return;   // a connection that raised the cancel is still registered
-    }
-    m_cancelOwners.clear();
-    Tot::ResetPerCommand();
-    LOG_INFO("PipeServer: per-command cancel cleared — no connection that raised it is still live");
-}
-
 // ── Holds and their owners ─────────────────────────────────────────────────
 // [PIPE-PER-PROCESS-2026-11-06] The ledger (Voll::HoldLedger) keeps who holds what; these read whether a
 // hold is active, and release one, from the module that runs it.
@@ -660,7 +638,7 @@ std::vector<std::string> ForceFieldJobs() {
     std::vector<Solide::ForcedFieldInfo> fields;
     std::vector<std::string> out;
     if (Solide::GetState(fields) == Solide::FR_OK)
-        for (const auto& f : fields) out.push_back(f.className + "::" + f.fieldName);
+        for (const auto& f : fields) out.push_back(Voll::ForceFieldJob(f.className, f.fieldName));
     return out;
 }
 
@@ -790,8 +768,7 @@ void ServeOwedCameraRelease() {
     if (owedBy == 0) return;
     // Every read below gives up under shutdown: the record waits, and Fern::Stop drops it.
     if (Tot::ShutdownRequested()) return;
-    // Its reads answer to shutdown alone: on this unbound thread, a per-command cancel latched by another client's
-    // mid-command disconnect would read the camera as unknown and drop the release.
+    // Its reads answer to shutdown alone: one cut short would read the camera as unknown and drop the release.
     const Tot::CancelContextScope immune(Tot::CancelContext{nullptr, true});
     std::unique_lock<std::mutex> holdLock(Voll::Holds().LockFor(Grimoire::HOLD_DEBUG_CAMERA), std::try_to_lock);
     if (!holdLock.owns_lock()) return;
@@ -916,10 +893,11 @@ void Fern::ReleaseOwnedBy(uint64_t owner) {
     if (const int32_t dropped = Stark::DropQueuedInvokesOf(owner); dropped > 0)
         LOG_INFO("PipeServer: background client %llu left -- %d queued invoke(s) of it dropped, never run",
                  (unsigned long long)owner, dropped);
-    // [DBGCAM-RELEASE-STALLED] The release's reads answer to shutdown alone. A client that left mid-command
-    // still has its connection's cancel flag raised, and this thread is bound to it: a read under it gives up (the
-    // camera "unknown"), so nothing would be released, or owed.
-    const Tot::CancelContextScope immune(Tot::CancelContext{nullptr, true});
+    // [DBGCAM-RELEASE-STALLED] The release's reads answer to no cancel. A client that left mid-command
+    // still has its connection's cancel flag raised, and this thread is bound to it; and when the server stops, the
+    // shutdown flag is up: a read under either gives up (the camera "unknown"), so nothing would be released, or owed.
+    // [DBGCAM-RELEASE-SHUTDOWN]
+    const Tot::CancelContextScope restoring(Tot::CancelContext{nullptr, true, true});
     for (const auto& hold : Voll::Holds().OwnedBy(owner)) {
         std::lock_guard<std::mutex> holdLock(Voll::Holds().LockFor(hold));
         if (Voll::Holds().Owner(hold) != owner) continue;
@@ -984,39 +962,13 @@ void Fern::MonitorLoop() {
                 DWORD e = GetLastError();
                 if (e == ERROR_BROKEN_PIPE || e == ERROR_PIPE_NOT_CONNECTED
                     || e == ERROR_INVALID_HANDLE) {
-                    // Global per-command cancel: only the bulk lane runs
-                    // cancellable scans, and a fast light command finishes before
-                    // a 200ms peek catches it in-flight, so in practice this only
-                    // ever fires for a broken bulk scan. The UI must reconnect
-                    // BOTH lanes together so g_perCommand is reset (AcceptLoop
-                    // firstConn) before the next session's scans.
-                    // Record WHICH connection raised this, unconditionally. The
-                    // latch is owned by its raisers, so a second
-                    // lane dropping while the flag is already set must still be
-                    // recorded — otherwise clearing on the first one's exit would
-                    // free a cancel the second still needs. Only the LOG stays
-                    // once-per-latch: that is a noise concern, not a correctness one.
-                    {
-                        std::lock_guard<std::mutex> lock(m_connMutex);
-                        if (std::find(m_cancelOwners.begin(), m_cancelOwners.end(), c->seq)
-                            == m_cancelOwners.end()) {
-                            m_cancelOwners.push_back(c->seq);
-                        }
-                    }
-                    if (!Tot::g_perCommand.load(std::memory_order_relaxed)) {
+                    // Its handler thread is bound to this flag, and the workers that thread spawns and joins adopt the
+                    // binding (Tot::CancelContextScope), so the command it was serving stops, and nothing
+                    // else does: another client's scan, a background scan and a call Cheat Engine makes into the DLL
+                    // are not its work. [MCP-DROP-GLOBAL-CANCEL] Said once a connection: it is peeked again until the handler
+                    // returns.
+                    if (!c->cancel.exchange(true, std::memory_order_relaxed))
                         LOG_WARN("PipeServer: client gone mid-command (err=%lu) — aborting in-flight op", e);
-                    }
-                    // The connection that actually broke. Its handler thread is bound to
-                    // this flag, so it -- and only it -- aborts promptly.
-                    c->cancel.store(true, std::memory_order_relaxed);
-                    // And the global, STILL, for every thread no connection owns. (A worker
-                    // a handler spawns and joins adopts the handler's binding, Tot::
-                    // CancelContextScope, and follows the connection instead.) Dropping this
-                    // would silently make the unbound ones uncancellable, which is the
-                    // failure Tot.h's t_connCancel note documents at length.
-                    // ⚠ A bound thread never reads g_perCommand, so setting it here does
-                    // NOT truncate another connection's scans.
-                    Tot::RequestPerCommand();
                 }
             }
         }
@@ -1130,7 +1082,7 @@ void Fern::AcceptLoop() {
                     LOG_INFO("PipeServer: all %lu %s, waiting for a free slot -- %s%s%s",
                              (unsigned long)m_capInForce.load(), Grimoire::PIPE_AT_CAPACITY_TEXT,
                              Utf8Helpers::EncodeUtf16(Voll::OwnPipeName().c_str(), Voll::OwnPipeName().size()).c_str(),
-                             Grimoire::PIPE_HOLDERS_TOKEN, Voll::HoldersJson(SnapshotHolders(0)).c_str());
+                             Grimoire::PIPE_HOLDERS_TOKEN, Voll::HoldersJson(SnapshotHolders(0), Voll::kHoldersLineBudget, m_capInForce.load()).c_str());
                     break;
                 case Voll::AcceptLog::Error:
                     // A genuinely unexpected failure — always surfaced, never suppressed by
@@ -1241,9 +1193,6 @@ void Fern::AcceptLoop() {
             m_conns.push_back(conn);
             connCount = m_conns.size();
             m_clientConnected = true;
-            // On every connect, not only into an empty registry: a lane that dropped while its sibling stays connected
-            // would leave the latch set for the life of the process.
-            ReevaluatePerCommandCancel();
         }
         // Registered with no thread to serve it, the connection would stay for the life of the process.
         struct Unserved {
@@ -1469,7 +1418,7 @@ void Fern::ServeRequests(const std::shared_ptr<Connection>& conn) {
         std::string response = DispatchCommand(conn, line);
         const uint64_t dispatchUs = Sense::TicksToUs(Sense::NowTicks() - dispatchStart);
         conn->inFlight.store(false, std::memory_order_relaxed);
-        Sense::RecordDispatch(cmd.empty() ? std::string("(unparsed)") : cmd, dispatchUs);
+        Sense::RecordDispatch(cmd.empty() ? std::string("(unparsed)") : cmd, dispatchUs, conn->clientPid);
 
         // This connection's watch samples go out here, on its own thread, ahead of the reply, so a client collects
         // them while it waits for that reply. The sampling threads never touch the pipe (Kanne.h).
@@ -1520,10 +1469,6 @@ void Fern::HandleConnection(std::shared_ptr<Connection> conn) {
         if (it != m_conns.end()) m_conns.erase(it);
         last = m_conns.empty();
         m_clientConnected = !m_conns.empty();
-        // Safe to clear here: this runs strictly AFTER the handler returned, so an
-        // orphaned scan on this connection has already unwound and can no longer
-        // need the cancel it raised.
-        ReevaluatePerCommandCancel();
     }
 
     CloseConnOnce(*conn);
@@ -1932,6 +1877,7 @@ static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
                             sfj["pc"] = sf.ptrClassName;
                             sfj["pca"] = Renge::AddrToStr(sf.ptrClassAddr);
                         }
+                        if (sf.enumAddr != 0) sfj["ea"] = Renge::AddrToStr(sf.enumAddr);
                         sfs.push_back(sfj);
                     }
                     ej["sf"] = sfs;
@@ -1939,6 +1885,17 @@ static json SerializeField(const Ubel::LiveFieldValue& fv, bool lean = false) {
                 elems.push_back(ej);
             }
             fj["elements"] = elems;
+        }
+        // The names of the enums those members hold, once for the whole array: a member's "ea" says which is its own.
+        if (!fv.memberEnums.empty()) {
+            json tables = json::array();
+            for (const auto& table : fv.memberEnums) {
+                json entries = json::array();
+                for (const auto& ee : table.entries)
+                    entries.push_back({{"v", ee.value}, {"n", ee.name}});
+                tables.push_back({{"addr", Renge::AddrToStr(table.addr)}, {"entries", entries}});
+            }
+            fj["member_enums"] = tables;
         }
 
         // CE DropDownList: full enum entries for this array field. [CEXPORT-ENUMNAMES-NOTE] The UEnum's address goes
@@ -2387,6 +2344,53 @@ int32_t IntOf(const json& j, const char* key, int32_t def) {
 constexpr size_t kSnapPageBytes = 1u << 20;   // a reply line stays small enough to pool no buffers
 
 }  // namespace
+
+// What a property is of, beyond its type name: walk_class's extended keys. Each only when it has something to say.
+static void PutTypeMetadata(json& fj, const FieldInfo& f) {
+    // Extended type metadata (only emit non-empty values)
+    if (!f.structType.empty())      fj["struct_type"]       = f.structType;
+    if (!f.objClassName.empty())     fj["obj_class"]         = f.objClassName;
+    if (!f.innerType.empty())        fj["inner_type"]        = f.innerType;
+    if (!f.innerStructType.empty())  fj["inner_struct_type"] = f.innerStructType;
+    if (!f.innerObjClass.empty())    fj["inner_obj_class"]   = f.innerObjClass;
+    // [SDK-CONTAINER-OBJCLASS] a Map key / value's and a Set element's class (additive keys)
+    if (!f.keyObjClass.empty())      fj["key_obj_class"]     = f.keyObjClass;
+    if (!f.valueObjClass.empty())    fj["value_obj_class"]   = f.valueObjClass;
+    if (!f.elemObjClass.empty())     fj["elem_obj_class"]    = f.elemObjClass;
+    if (!f.keyType.empty())          fj["key_type"]          = f.keyType;
+    if (!f.keyStructType.empty())    fj["key_struct_type"]   = f.keyStructType;
+    if (!f.valueType.empty())        fj["value_type"]        = f.valueType;
+    if (!f.valueStructType.empty())  fj["value_struct_type"] = f.valueStructType;
+    if (!f.elemType.empty())         fj["elem_type"]         = f.elemType;
+    if (!f.elemStructType.empty())   fj["elem_struct_type"]  = f.elemStructType;
+    if (!f.enumName.empty())         fj["enum_name"]         = f.enumName;
+    // [USMAP-ENUM-SIGNEDNESS] an EnumProperty's UnderlyingProp type (additive key)
+    if (!f.enumUnderlyingType.empty()) fj["enum_underlying"] = f.enumUnderlyingType;
+    // [A4-USMAP-CONTAINER-ENUM] a container inner's own UEnum (additive keys)
+    if (!f.innerEnumName.empty())    fj["inner_enum"]        = f.innerEnumName;
+    if (!f.elemEnumName.empty())     fj["elem_enum"]         = f.elemEnumName;
+    if (!f.keyEnumName.empty())      fj["key_enum"]          = f.keyEnumName;
+    if (!f.valueEnumName.empty())    fj["value_enum"]        = f.valueEnumName;
+    // [SDK-METACLASS] a Class/SoftClass property's MetaClass (additive keys; obj_class stays
+    // its PropertyClass)
+    if (!f.metaClassName.empty())    fj["meta_class"]        = f.metaClassName;
+    if (!f.innerMetaClass.empty())   fj["inner_meta_class"]  = f.innerMetaClass;
+    if (!f.keyMetaClass.empty())     fj["key_meta_class"]    = f.keyMetaClass;
+    if (!f.valueMetaClass.empty())   fj["value_meta_class"]  = f.valueMetaClass;
+    if (!f.elemMetaClass.empty())    fj["elem_meta_class"]   = f.elemMetaClass;
+    if (f.boolFieldMask != 0)        fj["bool_mask"]         = f.boolFieldMask;
+    // [USMAP-NESTED-CONTAINER-2026-12-30] an inner that is a container itself, or an enum wider than a byte (additive keys)
+    const auto side = [&](const char* key, const std::shared_ptr<const FieldInfo>& inner) {
+        if (!inner) return;
+        json of = { {"type", inner->TypeName}, {"size", inner->Size} };
+        PutTypeMetadata(of, *inner);
+        fj[key] = std::move(of);
+    };
+    side("inner_of", f.innerOf);
+    side("elem_of", f.elemOf);
+    side("key_of", f.keyOf);
+    side("value_of", f.valueOf);
+}
 
 std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const std::string& jsonLine) {
     json request;
@@ -3105,38 +3109,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 // keep the wire lean.
                 if (f.PropertyFlags != 0) fj["prop_flags"] = Renge::AddrToStr(f.PropertyFlags);
                 if (f.ArrayDim != 1)      fj["array_dim"]  = f.ArrayDim;
-                // Extended type metadata (only emit non-empty values)
-                if (!f.structType.empty())      fj["struct_type"]       = f.structType;
-                if (!f.objClassName.empty())     fj["obj_class"]         = f.objClassName;
-                if (!f.innerType.empty())        fj["inner_type"]        = f.innerType;
-                if (!f.innerStructType.empty())  fj["inner_struct_type"] = f.innerStructType;
-                if (!f.innerObjClass.empty())    fj["inner_obj_class"]   = f.innerObjClass;
-                // [SDK-CONTAINER-OBJCLASS] a Map key / value's and a Set element's class (additive keys)
-                if (!f.keyObjClass.empty())      fj["key_obj_class"]     = f.keyObjClass;
-                if (!f.valueObjClass.empty())    fj["value_obj_class"]   = f.valueObjClass;
-                if (!f.elemObjClass.empty())     fj["elem_obj_class"]    = f.elemObjClass;
-                if (!f.keyType.empty())          fj["key_type"]          = f.keyType;
-                if (!f.keyStructType.empty())    fj["key_struct_type"]   = f.keyStructType;
-                if (!f.valueType.empty())        fj["value_type"]        = f.valueType;
-                if (!f.valueStructType.empty())  fj["value_struct_type"] = f.valueStructType;
-                if (!f.elemType.empty())         fj["elem_type"]         = f.elemType;
-                if (!f.elemStructType.empty())   fj["elem_struct_type"]  = f.elemStructType;
-                if (!f.enumName.empty())         fj["enum_name"]         = f.enumName;
-                // [USMAP-ENUM-SIGNEDNESS] an EnumProperty's UnderlyingProp type (additive key)
-                if (!f.enumUnderlyingType.empty()) fj["enum_underlying"] = f.enumUnderlyingType;
-                // [A4-USMAP-CONTAINER-ENUM] a container inner's own UEnum (additive keys)
-                if (!f.innerEnumName.empty())    fj["inner_enum"]        = f.innerEnumName;
-                if (!f.elemEnumName.empty())     fj["elem_enum"]         = f.elemEnumName;
-                if (!f.keyEnumName.empty())      fj["key_enum"]          = f.keyEnumName;
-                if (!f.valueEnumName.empty())    fj["value_enum"]        = f.valueEnumName;
-                // [SDK-METACLASS] a Class/SoftClass property's MetaClass (additive keys; obj_class stays
-                // its PropertyClass)
-                if (!f.metaClassName.empty())    fj["meta_class"]        = f.metaClassName;
-                if (!f.innerMetaClass.empty())   fj["inner_meta_class"]  = f.innerMetaClass;
-                if (!f.keyMetaClass.empty())     fj["key_meta_class"]    = f.keyMetaClass;
-                if (!f.valueMetaClass.empty())   fj["value_meta_class"]  = f.valueMetaClass;
-                if (!f.elemMetaClass.empty())    fj["elem_meta_class"]   = f.elemMetaClass;
-                if (f.boolFieldMask != 0)        fj["bool_mask"]         = f.boolFieldMask;
+                PutTypeMetadata(fj, f);
                 fields.push_back(fj);
             }
             classData["fields"] = fields;
@@ -3992,6 +3965,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 if (m.boolFieldMask != 0)
                     item["bool_mask"] = m.boolFieldMask;
                 if (m.boolNative) item["bool_native"] = true;
+                if (m.arrayDim > 1) item["array_dim"] = m.arrayDim;   // the row is one value of that many
                 // Deep-mode nested leaf: prop_name carries a dotted path and
                 // there is no class-absolute address. UI gates Copy Offset /
                 // Freeze off this flag and keeps finder + Find Funcs. Omitted
@@ -4092,6 +4066,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     if (m.boolFieldMask != 0)
                         item["bool_mask"] = m.boolFieldMask;
                     if (m.boolNative) item["bool_native"] = true;
+                    if (m.arrayDim > 1) item["array_dim"] = m.arrayDim;   // the row is the property: its first value
                     // Note: preview omitted intentionally — batch path skips
                     // Phase-2 instance scan; no caller of the batch path
                     // displays a preview.
@@ -5551,7 +5526,8 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 ? (busyMs * 100.0 / double(uptimeMs)) : 0.0;
 
             json cmds = json::array();
-            for (const auto& s : Sense::TopCommands(static_cast<size_t>(limit))) {
+            const uint32_t onlyOf = request.value("own_commands", false) ? conn->clientPid : 0;
+            for (const auto& s : Sense::TopCommands(static_cast<size_t>(limit), onlyOf)) {
                 json e;
                 e["cmd"]      = s.cmd;
                 e["count"]    = s.count;
@@ -7842,7 +7818,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                 std::string errMsg = "ProcessEvent error code " + std::to_string(callResult);
                 if (callResult == -1)      errMsg += " (invalid args)";
                 else if (callResult == -2) errMsg += " (vtable read failed)";
-                else if (callResult == -3) errMsg += " (ProcessEvent offset not found)";
+                else if (callResult == -3) errMsg += " (no usable ProcessEvent slot: none was found, or the one found was rejected because the game never called it)";
                 else if (callResult == -4) errMsg += " (exception during call)";
                 else if (callResult == -5) errMsg += " (game-thread dispatch timeout)";
                 // -7 does NOT mean "a direct call was made". It is produced ONLY by
@@ -8185,7 +8161,7 @@ std::string Fern::DispatchCommand(const std::shared_ptr<Connection>& conn, const
                     std::vector<Solide::ForcedFieldInfo> st;
                     if (Solide::GetState(st) == Solide::FR_OK) {
                         for (const auto& f : st) {
-                            if (f.className == className && f.fieldName == fieldName) {
+                            if (Voll::ForceFieldJob(f.className, f.fieldName) == Voll::ForceFieldJob(className, fieldName)) {
                                 if (held > 0) data["truncated"] = f.poolTruncated;
                                 data["templates_skipped"] = f.templatesSkipped;
                                 break;

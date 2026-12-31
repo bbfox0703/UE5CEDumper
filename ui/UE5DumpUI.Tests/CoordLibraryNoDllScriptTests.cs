@@ -13,6 +13,102 @@ namespace UE5DumpUI.Tests;
 /// </summary>
 public class CoordLibraryNoDllScriptTests
 {
+    // [COORDLIB-SECOND-RECORD-2026-12-29] The record ticked last is the list the user wants; the window belongs to it alone.
+    [Fact]
+    public void A_second_record_shows_its_own_list_and_unticks_the_first()
+    {
+        string Record(string label) => CoordLibraryScriptGenerator.Generate(
+            new[] { new CoordEntry { Label = label, X = 1, Y = 2, Z = 3 } }, CoordLibraryScriptGenerator.Flavour.NoDll, 0, out _);
+        string Block(string s, string head) => System.Text.RegularExpressions.Regex.Match(s, head + @"\]\n\{\$lua\}\n(.*?)\n\{\$asm\}",
+            System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        string a = Record("Alpha"), b = Record("Beta");
+        var (exit, o) = CeLua53Host.Run($$"""
+            local SRC = { { [==[{{Block(a, @"\[ENABLE")}}]==], [==[{{Block(a, @"\[DISABLE")}}]==] },
+                          { [==[{{Block(b, @"\[ENABLE")}}]==], [==[{{Block(b, @"\[DISABLE")}}]==] } }
+            local windows = {}
+            local function control(into)
+              local c = { Top = 0, Height = 0, Left = 0, Width = 0, ItemIndex = -1, Text = '', ClientWidth = 900 }
+              c.Items = { add = function() return { SubItems = { add = function() end } } end, clear = function() end,
+                          beginUpdate = function() end, endUpdate = function() end }
+              c.Columns = setmetatable({ add = function() return {} end }, { __index = function() return {} end })
+              return c
+            end
+            function createPanel() return control() end
+            createLabel, createEdit, createButton, createRadioGroup = createPanel, createPanel, createPanel, createPanel
+            function createListView(form)
+              local c = control()
+              c.Items.add = function() return setmetatable({ SubItems = { add = function() end } }, { __newindex = function(_, k, v) form.list = v end }) end
+              return c
+            end
+            function createForm()
+              local f = control()
+              f.show = function() f.open = true end
+              f.BringToFront = function() end
+              f.close = function() f.open = false f.OnClose(f) end
+              windows[#windows + 1] = f
+              return f
+            end
+            function createTimer() return control() end
+            function synchronize(f) f() end
+            function showMessage() end
+            local rows = {}
+            function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
+            for i = 1, 2 do
+              local on = false
+              local function run(part) assert(load('local syntaxcheck,memrec=...\n' .. SRC[i][part]))(false, rows[i]) end
+              rows[i] = setmetatable({ ID = i }, { __index = function(_, k) if k == 'Active' then return on elseif k == 'Script' then return SRC[i][1] end end,
+                __newindex = function(_, k, v) if v == on then return end if v then run(1) on = true else on = false run(2) end end })
+            end
+            local function say(what)
+              local open = {}
+              for _, w in ipairs(windows) do if w.open then open[#open + 1] = w.list end end
+              print(what .. ': window ' .. table.concat(open, '+') .. ', ticked ' .. tostring(rows[1].Active) .. ' ' .. tostring(rows[2].Active))
+            end
+            rows[1].Active = true say('first')
+            rows[2].Active = true say('second')
+            rows[2].Active = false say('unticked')
+            rows[1].Active = true windows[#windows].close() say('closed')
+            """);
+        Assert.True(exit == 0, o);
+        Assert.Equal("first: window Alpha, ticked true false\nsecond: window Beta, ticked false true\n"
+                     + "unticked: window , ticked false false\nclosed: window , ticked false false\n", o.Replace("\r\n", "\n"));
+    }
+
+    // The window outlives its record (File > Open, or the row deleted), and CE's Lua keeps a pointer to the freed one.
+    [Fact]
+    public void Closing_a_window_whose_record_is_gone_does_not_touch_the_record()
+    {
+        var s = CoordLibraryScriptGenerator.Generate(new[] { E("A") }, CoordLibraryScriptGenerator.Flavour.Dll, 0, out _);
+        string onClose = System.Text.RegularExpressions.Regex.Match(s, @"\.OnClose = function\(sender\)\n(.*?)\n  end\n",
+            System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        string id = System.Text.RegularExpressions.Regex.Match(s, @"^ *local recId = .*$", System.Text.RegularExpressions.RegexOptions.Multiline).Value;
+        var (exit, o) = CeLua53Host.Run($$"""
+            local freed, rows = false, {}
+            local SCRIPT = [==[{{s}}]==]
+            caFree = 2
+            function getAddressList() return { getMemoryRecordByID = function(id) return rows[id] end } end
+            local memrec = setmetatable({}, { __index = function(_, k)
+              if freed then print('read a freed record') end
+              return k == 'ID' and 4 or k == 'Active' and true or k == 'Script' and SCRIPT or nil
+            end, __newindex = function(_, k, v) print('unticked') end })
+            rows[4] = memrec
+            {{id}}
+            local function onClose()
+            {{onClose}}
+            end
+            onClose()
+            freed, rows = true, {}
+            onClose()
+            for _, theirs in ipairs({ 'my own script', [==[{{CoordLibraryScriptGenerator.Generate(new[] { E("A") }, CoordLibraryScriptGenerator.Flavour.NoDll, 0, out _)}}]==] }) do
+            rows[4] = setmetatable({ Active = true, Script = theirs }, { __newindex = function() print('unticked mine') end })
+            onClose()
+            print(rows[4].Active)
+            end
+            """);
+        Assert.True(exit == 0, o);
+        Assert.Equal("unticked\ntrue\ntrue", o.Replace("\r\n", "\n").Trim());
+    }
+
     private static CoordEntry E(string label, string group = "G", string map = "Map01")
         => new()
         {
