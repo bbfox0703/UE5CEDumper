@@ -2,6 +2,7 @@ r"""Audit 4's DLL-side fixes on a running fixture: B22, B24, B46 and B11, in one
 
     uv run python tools/verify/audit4_dll_rows.py            # DumperTest Shipping, launched and killed here
     uv run python tools/verify/audit4_dll_rows.py --log      # B11 alone
+    uv run python tools/verify/audit4_dll_rows.py --readonly # a hold whose write fails, alone
 
 B24  the automatic hook budget (8) survives more than 8 forced attempts that failed.
      Staged before the injection: ProcessEvent's first bytes become `jrcxz +7F` (never taken: rcx is `this`) and a jump
@@ -11,6 +12,8 @@ B22  a knob is not engaged on a base of 0, and a time hold on 0 restores the eng
 B46  write_mem refuses a pattern that is not hex, and writes nothing.
 B11  a log that cannot be opened again after its 8 MB rotation does not end the game; its lines go to init.
      Staged with a deny entry on this fixture's own log folder ("no new files"), removed on the way out.
+[MOVE-TIME-WRITEFAIL-LEAVES-ACTIVE]  a movement or time hold whose first write fails answers -10 and stays on, and the
+     worker writes it once it can. Staged by making the field's page read-only while the game's threads are frozen.
 """
 import ctypes
 import getpass
@@ -142,7 +145,71 @@ def log_only():
     return bool(FAILS)
 
 
+def readonly():
+    """The DLL's own threads are the ones that run; every other thread stands still, so only the DLL meets the page."""
+    sys.path.insert(0, str(HERE))
+    pid = launch()
+    k32.OpenThread.restype = ctypes.c_void_p
+    k32.SuspendThread.argtypes = k32.ResumeThread.argtypes = [ctypes.c_void_p]
+    try:
+        before = set(threads(pid))
+        run(HERE / "inject.py", "--pid", pid)
+        h = k32.OpenProcess(0x1F0FFF, False, pid)
+        with PipeClient(pid=pid, timeout=30) as c:
+            c.ensure_scanned()
+            for name, cmd, off, key in (
+                    ("movement", dict(cmd="set_movement_multiplier", knob="walk_speed", multiplier=2.0),
+                     dict(cmd="reset_movement", knob="walk_speed"), None),
+                    ("time", dict(cmd="set_time_dilation", target="pawn", value=2.0),
+                     dict(cmd="reset_time_dilation", target="pawn"), "dilation")):
+                info = lambda r: r[key] if key else r
+                ask = lambda q: c.request(q["cmd"], **{k: v for k, v in q.items() if k != "cmd"})
+                r = info(ask(cmd))
+                at = int(r["owner_addr"], 16) + r["field_offset"]
+                ask(off)
+                base = struct.unpack("<f", rd(h, at, 4))[0]
+                held = [t for t in (k32.OpenThread(2, False, i) for i in threads(pid) if i in before) if t]
+                for t in held:
+                    k32.SuspendThread(t)
+                old = ctypes.c_uint32()
+                try:
+                    k32.VirtualProtectEx(h, at, 4, 0x02, ctypes.byref(old))
+                    raw = ask(cmd)
+                    r = info(raw)
+                    stuck = struct.unpack("<f", rd(h, at, 4))[0]
+                finally:
+                    k32.VirtualProtectEx(h, at, 4, old.value, ctypes.byref(old))
+                time.sleep(1)
+                later = struct.unpack("<f", rd(h, at, 4))[0]
+                for t in held:
+                    k32.ResumeThread(t)
+                check("-10", raw["code"] == -10 and r["active"] and stuck == base,
+                      "%s: the write fails: code %s, active %s, the game's %.2f stands" % (name, raw["code"], r["active"], stuck))
+                check("-10", abs(later - 2 * base) < 1e-3, "%s: a second after the page is writable: %.2f" % (name, later))
+                ask(off)
+                check("-10", abs(struct.unpack("<f", rd(h, at, 4))[0] - base) < 1e-3, "%s: put back" % name)
+        check("-10", alive(pid), "the game goes on")
+    finally:
+        kill(pid)
+    print("ALL PASS" if not FAILS else "FAILED: %s" % FAILS)
+    return bool(FAILS)
+
+
+def threads(pid):
+    k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    k32.Thread32Next.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    snap = k32.CreateToolhelp32Snapshot(4, 0)
+    entry, out = (ctypes.c_uint32 * 7)(28), []        # THREADENTRY32: [2] the thread, [3] its process
+    while k32.Thread32Next(snap, entry):
+        if entry[3] == pid:
+            out.append(entry[2])
+    k32.CloseHandle(ctypes.c_void_p(snap))
+    return out
+
+
 def main():
+    if sys.argv[1:] == ["--readonly"]:
+        return readonly()
     if sys.argv[1:] == ["--log"]:
         return log_only()
     rva = int(sys.argv[1], 16) if len(sys.argv) > 1 else probe()
