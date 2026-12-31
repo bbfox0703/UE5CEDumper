@@ -43,13 +43,12 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 
 | key | severity | what is left | needs | in |
 |---|---|---|---|---|
-| `[FTEXT-DISPLAYED-2026-12-23]` | MED | Check that a translated text shows as displayed on UE 5.0 to 5.4 and UE4, and that a string-table text does on any version. | a translated UE4 or UE 5.0-5.4 game | todo |
+| `[FTEXT-DISPLAYED-2026-12-23]` | MED | Check that a translated text shows as displayed on UE 5.0 to 5.4 and UE4, and a string-table text before UE 5.8. | a translated UE4 or UE 5.0-5.4 game | todo |
 | `[RESCAN-SPARSE-TABLE-2026-11-24]` | LOW | See the stricter object-list check refuse a layout on a real title and keep the right one; no title here logs it (UE 4.11 to 5.8 pass unchanged). | a user's log | register |
 | `[VND10-A1]` | MED | Phantom Blade Zero's own object layout was only tested on made-up memory; run it on the game once, including map, set and enum fields. | Phantom Blade Zero | register |
 | `W3-XREF-CAP` | LOW | See a '200+' reference count in Property Search, on a field that more than 200 functions touch. | a Blueprint-heavy game in gameplay | todo |
 | `[USMAP-ENUM-SIGNEDNESS]` | LOW | Parse a cooked asset that holds a signed enum with our .usmap, to prove the enum type we now write is right. | a cooked asset with a signed enum | todo |
 | `LW-CRUMB-UNDERSCORE` | LOW | Check that Proxy Deploy's drive boxes keep the underscore in a volume label. | a drive with an underscore in its label | todo |
-| `the same variable name on a SIBLING Blueprint class` | INFO | A write grant for one Blueprint class's variable must refuse the same variable name on a sibling Blueprint class; seen live on native classes only. | a fixture with two such Blueprint classes | register |
 | `Phase 2 Edel — HALF VERIFIED` | LOW | Detect target has never been seen picking the enemy the player is locked on to and loading its attributes. | a lock-on action game (Jedi Fallen Order) | todo |
 | `was not run; the rig starts` | INFO | Set up the MCP server in Claude Code with ssh as its command and see that it connects and works; only the test rig started ssh so far. | a second PC or a local ssh server | register |
 | `Not run live: a proxy-loaded DLL` | LOW | Check that the elevated combinations also refuse remote pipe clients (a proxy-loaded DLL does). | an elevated game or UI | todo |
@@ -62,8 +61,6 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 | `[CT-UE4-MULTICAST-SPELLING]` | LOW | See a multicast delegate parameter decoded in Call Trace on UE 4.18-4.22. | OCTOPATH or DQ XI S | todo |
 | `Star Wars Jedi: Survivor` | LOW | Global pointer discovery was never tried on this UE 4.26 title. | Star Wars Jedi: Survivor | todo |
 | `Tower of Mask remains untested` | LOW | The rewritten path was confirmed on one of its two named hosts; Tower of Mask was never run. | Tower of Mask | todo |
-| `[CEXPORT-ENUMNAMES-NOTE]` | LOW | The export note that enum dropdowns are missing was never seen on a game, because no host fails to find the enum names. | no host known | todo |
-| `[DEBUGCAM-FORCEON-CDO]` | INFO | The refusal to force the Debug Camera on with no live CheatManager was never seen on a UE4 game. | no host known | todo |
 | `AOB-SKIP-OWN-DLL` | LOW | See the scan skip our own proxy DLL on a game whose pattern scan has to fall back to the other modules. | no host known | todo |
 | `UE4-ASSETPTR-EXPORTS` | LOW | Check the exports of a map or set of TAssetPtr (UE 4.17 and older), and the label of a loaded array element. | no host known | todo |
 | `[PIPE-PER-PROCESS-2026-11-06]` | LOW | The number of worker threads a memory walk uses was only seen on one 16-core PC; look at it on a hybrid-core or non-hyperthreaded CPU. | no host known | register |
@@ -71,12 +68,9 @@ owned. Their rows stay until a game is back or another one shows the same thing;
 | `[SCAN-LINKER-LOG-2026-11-19]` | INFO | When a game runs under Proton on Linux, the scan log must name the Wine version. | no host known | register |
 | `[UE4-WIDE-FNAME-CLEANCHECK]` | LOW | Check that find_by_address on a sub-object whose class name is a wide string finds its owner backward. | no host known | todo |
 | `[LIVEFUNCS-STEP2]` | LOW | Weigh the default snapshot budgets (10,000 copies a second in total) again on a game busier than Avowed. | no host known | register |
-| `MOVE-TIME-WRITEFAIL-LEAVES-ACTIVE` | INFO | See the write-failure (-10) branch of a held movement or time override on a real game. | no host known | todo |
 | `[VND583-11]` | INFO | Check the shifted property family offsets on a case-preserving game. | no host known | todo |
 | `TPREL-ZEROPOSE` | LOW | A relative teleport whose landing cannot be read back must say the position is unknown and keep the old coordinates, not show 0,0,0. | no host known | register |
 | `AC17` | LOW | Leftover-proxy cleanup on a drive mounted inside a folder must use that drive's own Recycle Bin rules, and refuse if it is removable. | no host known | register |
-| `[W5-CEXML-FSTRING]` | LOW | Check a string map key inside a flattened record, and the code page of a UE 5.5+ FUtf8String record. | no host known | todo |
-| `[A4-USMAP-CONTAINER-ENUM]` | LOW | See a named enum inside an optional and as a map value in a real USMAP export. | no host known | todo |
 | `[W4-HEXSORT]` | LOW | Six other address columns were never seen with addresses of different length, so their numeric sort is unproven live. | no host known | todo |
 | `UE5.7+ packed FUObjectItem` | LOW | Packed object items are parsed but never met on a real game; verify and calibrate when one appears. | no host known | todo |
 
@@ -102,7 +96,7 @@ Wanted, not built.
 | `helper-delegating commands` | INFO | Four commands whose reply is built by a helper, get_pointers the largest, were never compared key by key with what the UI reads. | nothing | todo |
 | `request-param parity` | INFO | Build the two gates: every command and every request key the UI sends is read by the DLL; the rig needs its reader pattern widened first. | nothing | todo |
 | `only 4.26` | INFO | UE 4.26 is the one version without a symbolised monolithic sample for sparse delegates; redundancy, not a gap. | no host known | todo |
-| `[PDB-ORACLE-IDEAS-2026-12-24]` | - | Use the Everspace 2 PDB to check reflection offline, native analysis and Guess? types, and add a string-table text to DumperTest58. | nothing | todo |
+| `[PDB-ORACLE-IDEAS-2026-12-24]` | - | Use the Everspace 2 PDB to check reflection offline, native analysis and Guess? types. | nothing | todo |
 | `[W4-BOOKMARK-DT]` | - | After a game restart, a bookmark on a DataTable row says the table is gone instead of finding it again. | nothing | todo |
 | `CSX array-of-struct elements are not re-walked` | - | In a CSX export, structs and maps nested inside a struct array's elements stay shallow; CE XML already opens them. | nothing | todo |
 | `Snapshot capture of one chosen class's instances` | - | Let a snapshot capture only one chosen class, for games too large to capture whole, and show a clearer percent captured. | nothing | todo |
@@ -220,7 +214,6 @@ Nothing to do until something outside happens or a thing seen once comes back.
 | `[LEAD-PUBLISH-FAILED-BUT-BUILT]` | LOW | One build.ps1 publish run said FAILED although it had produced the binaries; probably a file lock, never seen again. | nothing | todo |
 | `CE responsiveness under heavy scans` | LOW | If a heavy scan ever starves CE, use yield points or a smaller worker cap, never a lower thread priority. | nothing | todo |
 | `[CEFORM-LUAENGINE-VANISH]` | LOW | After FIRE in the CE parameter form the Lua Engine window can lose its place and the next keys reach CE's address list; seen twice, cause unknown. | Cheat Engine + DumperTest 5.4 | todo |
-| `[W4-DEEPWALK-750MS]` | LOW | Compare a snapshot of very large containers taken on an idle PC with one taken under load: the 750 ms limit per object may cut one short. | DumperTest 5.4 | todo |
 | `GroupMatch_MissingValue_ShowsErrorNoCandidates` | LOW | This snapshot test failed once in a full run and not in 21 later runs; close the row, or capture the cause if it fails again. | maintainer's decision | register |
 | `[VND584-03-FLOOR-HIGH-HEAP]` | LOW | A game whose object table lists chunk counts first and whose heap sits above 16 TB must be read with its own layout; only a unit test shows it so far. | Mistfall Hunter | register |
 | `[RESCAN-SPARSE-TABLE-2026-11-24]` | LOW | Two sparse object array shapes can still be read with a wrong layout: a nameless first pass, and stray heap pointers that resolve names. | no host known | todo |

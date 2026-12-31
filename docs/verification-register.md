@@ -1000,7 +1000,7 @@ One field of one class per grant: `grant_write_field_one_property_every_instance
     Blueprint `//Game/Characters/Mannequins/Animations/ABP_Manny/ABP_Manny_C`, was granted by that path and written
     (12345.0, read back `00000000801CC840`) on the live `ABP_Quinn_C`, a Blueprint subclass of it (an
     AnimBlueprintGeneratedClass, which the grant's class check takes); written back 0.0, and its grant revoked.
-    **Not reached:** the same variable name on a SIBLING Blueprint class -- the fixture has none with one; the
+    The same variable name on a SIBLING Blueprint class: seen 2026-12-31, `[DUMPERTEST-LIVE-2026-12-31]`. Before that the
     refusal of a same-named field outside the grant's derivation was seen live on native classes only (the Decoy,
     row 1) and is pinned by `McpToolsTests.WriteField_ASameNamedFieldOnAClassOutsideTheGrant_IsRefused_AndNothingWritten`.
     *Was:* "...and the same variable name on a sibling Blueprint class is refused." 
@@ -1013,6 +1013,22 @@ One field of one class per grant: `grant_write_field_one_property_every_instance
 > 📦 **Archived 2026-11-20:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-11-20-build-3776.md](archive/verification-register-closed-2026-11-20-build-3776.md): `[PIPE-WALK-DURING-INIT] / [DYNOFF-LATCH-STALE]`. Grep the tag; tags resolve across files.
 
 > 📦 **Archived 2026-12-29:** 1 closed unit(s) moved byte-identical to [archive/verification-register-closed-2026-12-29-build-3831.md](archive/verification-register-closed-2026-12-29-build-3831.md): `[LW-SUBSYSTEM-COLLECTION]`. Grep the tag; tags resolve across files.
+
+### ✅ What the DumperTest fixtures could still show — `[DUMPERTEST-LIVE-2026-12-31]` — **CLOSED 2026-12-31**
+
+Shipping builds, the DLL and the UI of build 3852's source, one game at a time. A row marked *staged* had its cause made by the rig.
+
+| row | seen | control |
+|---|---|---|
+| `MOVE-TIME-WRITEFAIL-LEAVES-ACTIVE` | *staged* (`audit4_dll_rows.py --write-fails`: the DLL's own page-protection call refuses during one command), UE 5.4: a movement and a time hold answer -10 and stay on, the game's value untouched for a second | writes allowed again: the hold applies it (500 to 1000, 1 to 2) and a reset puts it back |
+| the same variable name on a sibling Blueprint class | UE 5.4, `mcp_client.py fieldgrant`: with `BP_FieldsA_C`'s `Shared` granted, the write to `BP_FieldsB_C`'s is refused, names the grant tool, and leaves the bytes | A's is written and put back; 50 passed, 0 failed |
+| `[CEXPORT-ENUMNAMES-NOTE]` | *staged* (the name of the enum the DLL looks for changed in the name pool before injection), UE 5.4: the export opens with the note, the status says it, and Cheat Engine loads the table (614 records) | with the name left alone: enum names shown, no note |
+| `[DEBUGCAM-FORCEON-CDO]` on UE 4.27 | *staged* (the live CheatManager given the class default object's flag): ON answers -17 in 13 ms, OFF 0, the camera stays off | flag put back: ON 1, OFF 0 |
+| `[A4-USMAP-CONTAINER-ENUM]` | DumperTest58's export (11,759 classes in 8 s): an enum class and a `TEnumAsByte`, each in an optional and as a map's value, all four with the enum's name | the map with a struct value beside them |
+| `[W5-CEXML-FSTRING]`, a string key in a flattened record | DumperTest58's table in Cheat Engine: `[0] Rec One ▸ Key` = `Rec One` and `▸ A` = 58101, the same for `Rec Two` / 58102 | without the flatten options the key is a row under `[0] Rec One` |
+| `[W5-CEXML-FSTRING]`, a `FUtf8String`'s code page | wrong, fixed: `[CEXML-UTF8-CODEPAGE-2026-12-31]`; then `中文é` shows as it is | the same bytes in the `FAnsiString` record come out converted |
+| `[FTEXT-DISPLAYED-2026-12-23]`, a string-table text on UE 5.8 | "(empty)", fixed: `[CONTAINER-ELEMENT-TEXT-2026-12-31]`; then `From the table 58` | the plain text beside it was right before |
+| `[W4-DEEPWALK-750MS]` | `snapshot_busy_pc.py`, UE 5.4: a container of 40,000 numbers takes 33 to 40 ms to read. With 80% and 90% of the game's one processor taken it takes 110 to 405 ms and gives the same elements; at 97% it passes the 750 ms limit and is cut, and each cut capture says so. One past the count limit gives the same elements at 80% and 90% too | the idle capture before each |
 
 ### ✅ Audit 3's ten UI fixes and audit 4's twenty-seven without a row, run live — `[AUDIT34-LIVE-2026-12-31]` — **CLOSED 2026-12-31**
 
