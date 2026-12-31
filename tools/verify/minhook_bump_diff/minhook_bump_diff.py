@@ -37,6 +37,7 @@ Everything is written under --out (default out/minhook_bump_diff/, gitignored).
 from __future__ import annotations
 
 import argparse
+import codecs
 import bisect
 import collections
 import itertools
@@ -108,7 +109,8 @@ def build(out, base, cand):
             (src / f).write_bytes(blob)
         text = (src / "src/trampoline.c").read_text(errors="replace")
         guarded[tag] = int("hs.opcode == 0x0F && (hs.opcode2 & 0xF0) == 0x80" in text)
-        headers[tag] = [(src / f).read_bytes() for f in ("src/trampoline.h", "src/buffer.h")]
+        # A byte-order mark is not a declaration: one revision may carry it and the other not.
+        headers[tag] = [(src / f).read_bytes().removeprefix(codecs.BOM_UTF8) for f in ("src/trampoline.h", "src/buffer.h")]
         for f in ("src/trampoline.c", "src/hde/hde64.c", "src/buffer.c"):
             o = obj / ("%s_%s.obj" % (pathlib.Path(f).stem, tag))
             run(["cl", "/nologo", "/c", "/O2", "/MT", "/W3", "/utf-8", *["/D%s=%s_%s" % (s, s, tag) for s in RENAMED],
