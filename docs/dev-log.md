@@ -29,6 +29,14 @@ builds ≤696 in
 
 -----
 
+## 2026-12-31 (build 3851) — Two audits' owed checks run live, and closing the window with a game connected stays quiet
+
+- Closing UE5DumpUI while a game was connected could raise an error in the background as the connection went after the
+  window. Nobody reported one; it is gone. `[CLOSED-WINDOW-LOSS-2026-12-31]`
+- No other change to the program. The fixes of two earlier audits that rested on unit tests or on reading the code were run on
+  a real game, the Copy CE XML and script ones inside Cheat Engine, and the coordinate library's CSV through Excel; all held.
+  `[AUDIT34-LIVE-2026-12-31]`
+
 ## 2026-12-30 (build 3850) — A game no signature fits still gets its object list, and turning the DLL off stops the search
 
 - **The object list is found when every GObjects signature fails, also where a wrong table looked filled**
