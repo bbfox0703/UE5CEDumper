@@ -606,8 +606,7 @@ constexpr int PersistentPtrEnvelopeFor(int elemSize, int payloadSize,
 // for our target — but do not "extend" it to an editor process.
 //
 // Returns 0 for a version we have no measurement for (4.07-4.10 sit below the 4.11
-// floor). The caller decides what to do with that. 5.9 has no VTableLayout template yet: its row
-// is the UObject vtable of a 5.9.0-preview-2 fixture, read through its PDB [UE59-FIXTURE-2026-12-01].
+// floor). The caller decides what to do with that.
 //
 // ⭐ MACHINE-CHECKED — `tools/check_processevent_slots.py`, in `check_all`, re-derives every
 // row from `vendor/RE-UE4SS/assets/VTableLayoutTemplates/`:

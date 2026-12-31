@@ -214,6 +214,27 @@ The hook targets are:
 - The never-enabled holder on the game image's entry point, or an executable section start (Stark +
   Lager, [MH-PRERESERVE-PROXY]).
 
+### 2026-12-31 — reviewed up to `e1a9a8dc1cb7` (origin/master, 2026-12-24): **HOLD**
+
+Vendor audit #15 ([audit-2026-12-31-vendor-delta15.md](audit-2026-12-31-vendor-delta15.md), which has the reasoning in
+full). Two commits, both about moving suspended threads when a hook is switched off:
+
+| Commit | What it changes |
+|---|---|
+| `3fc9809` | `MH_DisableHook` froze the threads with the *enable* action, so none was moved out of the trampoline |
+| `e1a9a8d` | The old/new address map also names the second instruction of a rebuilt CALL or Jcc (x64) |
+
+**Measured** with the rig, pin against tip, seven Shipping fixtures (4.23 to 5.9): 1,586,048 `.pdata` functions, 7 entry
+points, 8 section starts, 2,757 user32 / win32u exports and Grausam's three. All byte-identical, no new refusal, no
+Falsch disagreement; 33,771 functions get the extra map entry.
+
+**HOLD**, because we switch a hook off in one place only (Stark, when ProcessEvent's address moves) and keep its
+trampoline, so a thread left in it runs valid code.
+
+**What reopens it:** a new upstream commit; a change of ours that removes a hook soon after it was live; a crash dump
+with a thread in freed trampoline memory. A bump would move `GOLDEN_TRAMPOLINE` (`trampoline.c` changed) and needs the
+rebuild, the suites, an AOT publish and `falsch_live.py`.
+
 ### 2026-12-22 — reviewed up to `6c159f4e551e` (origin/master): **HOLD**
 
 Three commits, first read in vendor audit #13. They remove the UTF-8 BOM from the source files, set `.editorconfig` to

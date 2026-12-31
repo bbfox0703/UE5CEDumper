@@ -29,6 +29,16 @@ builds ≤696 in
 
 -----
 
+## 2026-12-31 (no build change) — Vendor audit #15: nothing of ours has to change `[VENDOR-AUDIT15-2026-12-31]`
+
+- No new engine release. RE-UE4SS added UE 5.9 layouts from a PDB of its own, and they agree with ours: the reflection
+  structures equal 5.8's and ProcessEvent is at `+0x250`.
+- minhook fixed two bugs in moving suspended threads when a hook is switched off. Not taken: we keep the trampoline of
+  the only hook we switch off. Its trampolines are byte-identical on 1,586,048 functions of seven fixtures.
+- The minhook rig compares headers without their byte-order mark, and checks the new kind of map entry instead of calling
+  the trampoline corrupt.
+- The record is [audit-2026-12-31-vendor-delta15.md](audit-2026-12-31-vendor-delta15.md).
+
 ## 2026-12-31 (build 3852) — Maps, sets and optionals show their text and enum names
 
 - **A string or a text inside a map or a set shows as text, and an enum there or in an optional by its name**
