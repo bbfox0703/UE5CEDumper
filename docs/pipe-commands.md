@@ -984,7 +984,7 @@ pass) and can take seconds on a cold cache.
 
 ### `find_instances`
 
-Finds objects whose class name and/or object name match a query, walking the whole object array (it does not stop at `limit`). Read-only; can take a few seconds on a large game. It lists class-default objects and templates too, and the class test is a name test, not class derivation: use `find_live_instance` for "a live object of class X or a subclass".
+Finds objects whose class name and/or object name match a query, walking the whole object array (it does not stop at `limit`). Read-only; can take a few seconds on a large game. It lists class-default objects and templates too, and the class test is a name test, not class derivation. With `derived` it lists the live objects that are of `class_name` or of a class derived from it instead; use `find_live_instance` for one of them.
 
 **Request**
 
@@ -996,6 +996,7 @@ Finds objects whose class name and/or object name match a query, walking the who
 | `limit` | int | no (default 500, clamped 1-50000) | Most rows returned. |
 | `newest_first` | bool | no (default false) | Walk from the highest object index down, so the newest objects survive the cap. Default order keeps the lowest indices (class defaults, templates, earliest objects). |
 | `exclude_classes` | array of string | no | Class names to skip before they take a `limit` slot. Exact, case-sensitive class-name comparison. |
+| `derived` | bool | no (default false) | Find by derivation: every live object of the class named `class_name` (required, case-insensitive) or of one derived from it. Class defaults and templates are left out. Of the other keys only `limit` is read. |
 
 **Response**
 
@@ -1016,9 +1017,10 @@ Finds objects whose class name and/or object name match a query, walking the who
 | `aborted` | bool | The walk was cancelled; the list and the counts are incomplete. |
 | `class_histogram` | array of object | Up to 40 rows `{class_name: string, count: int}`, count descending then name ascending, over every match before `exclude_classes` and independent of `limit`. |
 | `class_distinct` | int | Number of distinct matched classes (can exceed the 40 histogram rows). |
+| `derived` | bool | Only on a `derived` search, and then true. A DLL that does not know the key answers the name test and leaves this out. Such a search has an empty `class_histogram`, and `named` is the number of matches. |
 
 **Errors and notes**
-- `"Missing class_name or name_filter"` when both are empty.
+- `"Missing class_name or name_filter"` when both are empty; `"Missing class_name"` on a `derived` search without one.
 - A cancelled walk (client gone, or the DLL is shutting down) returns the partial list with `aborted` true.
 
 **Example**
@@ -3212,7 +3214,7 @@ Toggles and knobs that change the game. Most are holds (section 4).
 
 ### `set_god_mode`
 
-Turns GodMode on or off. ON forces the local player pawn's `AActor::bCanBeDamaged` to false, plus every bool on the pawn's class whose name matches a known invincibility keyword (for example `bInvulnerable`, `bInvincible`, `bImmortal`, `bGodMode`), and a background worker re-asserts those bits every 300 ms so the effect survives respawns. OFF writes the normal values back and stops the worker. CHANGES the game (raw memory writes; no game-thread call). Holds a process-wide state; takes part in holds under the hold name `god_mode`.
+Turns GodMode on or off. ON forces the local player pawn's `AActor::bCanBeDamaged` to false, plus every bool on the pawn's class whose name matches a known invincibility keyword (for example `bInvulnerable`, `bInvincible`, `bImmortal`, `bGodMode`), and a background worker re-asserts those bits every 300 ms so the effect survives respawns. OFF puts back the flags the hold changed on the pawn and stops the worker; a flag the game had at its protected value itself stays there. An OFF with nothing held and nothing to put back sets `bCanBeDamaged` to true, and no other flag. CHANGES the game (raw memory writes; no game-thread call). Holds a process-wide state; takes part in holds under the hold name `god_mode`.
 
 **Request**
 
@@ -3231,6 +3233,7 @@ Turns GodMode on or off. ON forces the local player pawn's `AActor::bCanBeDamage
 - `code` values: -1 DLL not initialized / GWorld unavailable (or the DLL is shutting down and refused the ON: nothing was changed); -3 no local pawn (menu, loading, cutscene, spectator); -4 `bCanBeDamaged` could not be resolved on the pawn's class; -10 the bit write failed.
 - The wanted state is stored even when `code` is negative, -1 for an unavailable GWorld included; only an ON refused by a shutdown stores nothing (`want` in `get_protect_state` tells which): after an ON that answered -3, the worker keeps trying and applies GodMode as soon as a pawn exists. Send `enable: false` to disarm.
 - Only flag-based damage gates are affected. A game that keeps re-setting the flag every tick most likely uses value-based health; GodMode then has no visible effect.
+- An OFF that answers `state` 1 is a success: the hold is over, and the game itself protects this pawn.
 - Read the state back with `get_god_mode` or `get_protect_state`.
 
 **Example**

@@ -93,7 +93,6 @@ Wanted, not built.
 | `[PIPE-CLIENT-SCRIPT-NAME]` | - | Let a pipe client send its own name, so test scripts stop all appearing as python.exe in the client list. | nothing | todo |
 | `Exports the UI makes (CE XML, CT, CSX, SDK)` | - | Let the MCP server produce the exports the UI makes (CE XML, CT, CSX, SDK). | nothing | todo |
 | `Phase 2 — Font coverage probe` | - | A diagnostic that says whether a game's font covers a given set of characters. | nothing | todo |
-| `Sweep the 4,648-line hard core` | - | Read the production files that no audit after July has covered; derive the current list again first, since many have changed. | nothing | todo |
 | `Tier 3 (single-use knobs) remains deferred` | - | Name the remaining single-use numeric knobs in the DLL (startup delays, poll intervals, caps); deferred. | nothing | todo |
 | `deeper capture-memory fix` | - | Parse snapshot capture chunks with a streaming JSON reader if memory proves too high on very large games. | nothing | todo |
 | `rounding-mode` | - | Class Pivot has no rounding mode; it only matters if Pivot ever matches numeric values. | nothing | todo |

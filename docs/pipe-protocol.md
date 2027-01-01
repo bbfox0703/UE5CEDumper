@@ -1587,6 +1587,7 @@ partial, `actor_total` -1) and a level with no actor outered to it (`actor_total
   // all sit past the cap) still appears here and can be unticked to restore it.
   "class_histogram": [ { "class_name": "StaticMeshActor", "count": 8046 }, ... ],
   "class_distinct":  279        // true distinct matched-class count (>= histogram length)
+  // "derived": true            // only when the request had it: found by class derivation, not by name
 }
 ```
 

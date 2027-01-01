@@ -18,7 +18,7 @@
 > keyword table (`Solitar::MatchProtectionBool`: invincib / invulnerab / immort /
 > godmode / unkillable / cannotdie / muteki / damageimmune / cantakedamage /
 > canbedamaged …) with a per-keyword polarity, and applies ALL of them (ON = each
-> flag's "protect" value, OFF = its normal value), re-asserted by the worker. Zero
+> flag's "protect" value, OFF = the flags it changed put back), re-asserted by the worker. Zero
 > per-game config — same philosophy as `PropertyScoringTable`. The matched flags
 > are logged so the user sees exactly what was found on their game. **Why:**
 > live-test on SEED BATTLE DESTINY REMASTERED showed `bCanBeDamaged` flips
@@ -257,7 +257,9 @@ Identical to `Wirbel::ResolveCursorBit` + `SetMouseCursor`, retargeted to the
       byteAddr = pawn + fi.Offset + ByteOffset ;  mask = FieldMask
 3. b = Macht::ReadSafe(byteAddr)
    GodMode ON  ⇒ b &= ~mask   (clear bCanBeDamaged = cannot be damaged)
-   GodMode OFF ⇒ b |=  mask   (restore can-be-damaged)
+   GodMode OFF ⇒ b |=  mask   (restore can-be-damaged), only when the hold cleared it on THIS pawn
+                 [GODMODE-OFF-STRIPS-GAME-PROTECTION]: a flag the game had protected itself (a cutscene, a
+                 tutorial) is left, and the answer is then 1. Nothing held and nothing to put back: written anyway.
    Macht::WriteBytes(byteAddr, &b, 1)   → PR_ERR_WRITE on failure
    (no bCanBeDamaged on the pawn, but another matched flag took its value → the desired state)
 4. Re-read byteAddr → report observed state; unreadable → PR_ERR_REFLECT. (A per-tick game write can revert

@@ -209,6 +209,25 @@ grep for here.
 - ✅ `[FLY-CARD-IN-FORCE-2027-01-01]` (LOW, found by the review of the helper-built replies) **Done 2027-01-01, red then
   green; seen in the AOT build on DumperTest (3855).** A Fly or See-through that outlived the last UI, or that another
   client started, now shows its speed, keys, noclip and pierce depth; Fly says why it is unavailable (no world, no pawn, not recognized, no CharacterMovement).
+- ✅ `[COLDSWEEP-2027-01-01]`: **the production files that no recent change or audit had touched, read by six readers, each finding
+  checked by a second one.** Fourteen were real (6 MED, 8 LOW); all fixed on 2027-01-01, red then green:
+  - **Snapshots.** `[SNAPSHOT-QUOTA-FREE-PAGES]` the disk quota counted the free pages a delete leaves, so it went on
+    deleting good captures. `[SNAPSHOT-RETENTION-UNUSABLE]` a cancelled or failed capture took a place among the ones to
+    keep. `[SNAPGROUP-SIBLING-MIX]` a group or intersected search took two objects of one name and class for one.
+    `[AUTOSNAP-COUNTS-UNUSABLE]` the auto-snapshot count went up for captures that failed; it also stops now after three in a row.
+  - **Exports and files.** `[SYMEXPORT-X64DBG-HEAP]` no label of an x64dbg database loaded at its address.
+    `[SYMEXPORT-GHIDRA-HEADER]` the Ghidra file began with lines its script cannot read. `[BUGITGO-DECIMAL-COMMA]` a pasted
+    BugItGo with decimal commas became another place. `[UIOPTIONS-FAILED-LOAD-OVERWRITE]` UI options that could not be
+    read were overwritten by the next save; they are copied aside first, as bookmarks are. `[AOBCACHE-CLEAR-USER-SETTINGS]`
+    `[AOBCACHE-CLEAR-ERROR-AS-MISSING]` clearing a game's AOB record also dropped the user's own settings for it, and a
+    delete that failed read as "no record".
+  - **Dialogs.** `[INVOKE-PICKER-DERIVED]` the Invoke dialog's object picker matched class NAMES and said that it caught
+    subclasses: for `Character` it missed `BP_Hero_C`. It now asks `find_instances` by derivation (`derived`), and says when the
+    list was cut or cancelled. `[PICKER-DOUBLECLICK-OFF-ROW]` a double-click on a header, a scroll bar or below the rows
+    took the selected row, in five lists; one of them injects into the process it takes.
+  - **Holds.** `[GODMODE-OFF-STRIPS-GAME-PROTECTION]` God Mode OFF, and the DLL's shutdown, made a pawn damageable that the
+    game itself protected. OFF puts back what the hold changed; a second OFF, with nothing held, still forces it.
+    `[LAUFEN-GRAVDIR-TYPE]` (hardening) a `GravityDirection` that is no FVector is refused, not written as one.
 - ✅ **Three reviews of 2027-01-01, each finding checked by a second reader.** (1) `get_pointers`, `walk_instance`,
   `seethrough_get_state` and `fly_get_state`: every key the UI reads is sent under that name with a fitting type; the
   card findings above came from keys it reads and does not show. (2) The outcome fields of the pipe replies: two real
@@ -5734,15 +5753,16 @@ baseline **is** #3's endpoint `af2ce50`, and #5's predicate is *authored before 
   violates the register's own single-owner rule at `:10164`.
 - 7 were never fixed (the `L7`/`L9`/`L11`/`L18`/`L19`/`L20`/`L21` downgrades), re-derived above.
 
-### ⬜ Actionable, in priority order
+### ✅ Actionable, in priority order (all three done)
 
-1. **⏳ IN PROGRESS — pattern sweep for the named blind spot, repo-wide**: a function that declares
+1. **✅ Finished 2026-09-08 in three rounds — pattern sweep for the named blind spot, repo-wide**: a function that declares
    `bool`/an error code whose call sites drop it, and any count/status/log reported from *intent*
    rather than from re-reading the effect. Purely static, one screen per site, and **both #3 and #4
    walked past the Schlacht instance**. This is a *pattern* sweep, not an area audit — re-running
    audit #3 is the wrong spend given 23/23 and 0 reopens above.
-2. **⬜ Sweep the 4,648-line hard core** (80 files, list derivable with the `git blame` recipe
-   above), `Grausam.cpp` first — the lowest-coverage code in the repo.
+2. **✅ Sweep the 4,648-line hard core** (80 files, list derivable with the `git blame` recipe
+   above), `Grausam.cpp` first — the lowest-coverage code in the repo. Done 2027-01-01 on a list derived again:
+   `[COLDSWEEP-2027-01-01]`, about 65 files. `Grausam.cpp` had its own tests and reviews by then.
 3. **✅ Give the 10 UI-side fixes register rows**, `H1` first with a real acceptance test: written and run live 2026-12-31, `[AUDIT34-LIVE-2026-12-31]`.
 
 ### ✅ Two stale register rows found on the way (both corrected; the long-tail bullet on 2026-12-29)
