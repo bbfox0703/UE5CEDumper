@@ -197,11 +197,18 @@ grep for here.
 - ✅ `[TELEPORT-NOT-THERE-2027-01-01]` (MED, found by the review of the outcome fields) **Done 2027-01-01, red then green
   (`wirbel_teleport_test` FRZ.05, FRZ.11, MOVE.08).** A jump the game undid answered as a success although the DLL had
   measured that the pawn was not there: now `code` 0 with `tier` 0, and the UI says so. An attached pawn that no setter
-  moves got the world position written as its offset from the parent: now refused. Not seen on a running game: none here
-  undoes a jump after the retry.
+  moves got the world position written as its offset from the parent: now refused, seen on DumperTest (build 3855,
+  `tools/verify/teleport_attached_refused.py`: code -5, tier 0, the offset keeps its bytes). A jump the game undoes was
+  not seen on a running game: none here does it after the retry.
+- ⬜ `[TELEPORT-FAILED-JUMP-LEFTOVERS-2027-01-01]` (LOW, two leftovers of a jump that failed; both are older than that fix):
+  (1) a jump refused with -5 (the game thread did not answer) stays queued and still happens once the game goes on, as
+  every timed-out call does. On a free pawn that is wanted, as the raw write went to the same place; an attached pawn was
+  told that nothing moved. Seen with the same rig. `Stark::EnqueueInvoke`'s `dropIfAbandoned` would end it for the
+  attached case. (2) A jump that fails after its checks has already replaced the *last* slot, so "Recall last" no longer
+  leads to the place before. Keep the slot when -4, -5 or -10 comes back.
 - ✅ `[FLY-CARD-IN-FORCE-2027-01-01]` (LOW, found by the review of the helper-built replies) **Done 2027-01-01, red then
-  green.** A Fly or See-through that outlived the last UI, or that another client started, now shows its speed, keys,
-  noclip and pierce depth; Fly says why it is unavailable (no world, no pawn, not recognized, no CharacterMovement).
+  green; seen in the AOT build on DumperTest (3855).** A Fly or See-through that outlived the last UI, or that another
+  client started, now shows its speed, keys, noclip and pierce depth; Fly says why it is unavailable (no world, no pawn, not recognized, no CharacterMovement).
 - ✅ **Three reviews of 2027-01-01, each finding checked by a second reader.** (1) `get_pointers`, `walk_instance`,
   `seethrough_get_state` and `fly_get_state`: every key the UI reads is sent under that name with a fitting type; the
   card findings above came from keys it reads and does not show. (2) The outcome fields of the pipe replies: two real

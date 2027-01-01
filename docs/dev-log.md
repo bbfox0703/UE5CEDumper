@@ -29,6 +29,23 @@ builds ≤696 in
 
 -----
 
+## 2027-01-01 (build 3855) — A teleport that did not arrive says so, and the Fly and See-through cards show what is running
+
+- **A teleport that the game undid says that the character is not there** `[TELEPORT-NOT-THERE-2027-01-01]`. It read as a success. A
+  character on a mount or in a vehicle that the game offers no way to move is now left alone; before, it could be thrown
+  far away.
+- **Connecting while Fly or See-through is already running shows its keys, speed, noclip and pierce depth**
+  `[FLY-CARD-IN-FORCE-2027-01-01]`, and Fly says why it is not available: no world, no character, or a movement it does not know.
+- **Detect target no longer picks a part of the player, a destroyed enemy, or an object that only listens for target
+  changes** `[EDEL-AUTO-PICK-2027-01-01]`.
+- **A CSX lists the bytes of a structure the game gives no members for** `[CSX-EMPTY-STRUCT-ROW-2027-01-01]`; it left a hole.
+- **Checked on running games:** translated texts show as the game shows them on UE 4.15, 4.18 and 5.3 (Extinction, OCTOPATH
+  TRAVELER, and Avowed in Chinese and Japanese), and a string-table text on UE 5.4. Recording call stacks in Live Funcs does not make
+  Avowed stutter once a second; the first recording costs one longer frame at its start.
+- A new check in the build compares every command and key the UI sends with what the DLL reads. It found one that nothing
+  read, harmless, now gone.
+- UE5DumpUI.exe (AOT-trimmed) 68,248,064 bytes; UE5Dumper.dll 4,140,032 bytes.
+
 ## 2027-01-01 (build 3854) — A DataTable bookmark survives a game restart, and a function runs on the class you picked
 
 - **A bookmark on a DataTable, or on one of its rows, is found again after the game restarts** `[BOOKMARK-DT-RESTART-2027-01-01]`. The

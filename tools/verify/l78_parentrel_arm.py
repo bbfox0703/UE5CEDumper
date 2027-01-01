@@ -97,7 +97,7 @@ def invoke(c, pawn, f, values):
     buf = build(f, values)
     r = c.request("invoke_function", instance_addr=pawn, func_name=f["name"],
                   parms_size=f["parms_size"], params_hex=buf.hex())
-    print("%s -> result=%s message=%s" % (f["name"], r.get("result"), r.get("message")))
+    print("%s -> result=%s message=%s" % (f["name"], r.get("result"), r.get("message") or r.get("error")))
     return r
 
 

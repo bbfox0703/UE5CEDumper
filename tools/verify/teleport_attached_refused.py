@@ -65,7 +65,8 @@ def main() -> int:
         round_trip("free pawn: moved, tier 1")
         attached = degraded = False
         try:
-            attached = arm("attach")
+            # The arm keeps its picks in a file: an earlier game's addresses are replaced here.
+            attached = arm("find") and arm("attach")
             check(attached, "attached")
             if not attached:
                 return 1
