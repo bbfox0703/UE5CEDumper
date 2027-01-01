@@ -29,6 +29,23 @@ builds ≤696 in
 
 -----
 
+## 2027-01-02 (build 3861) — The Script view writes a temporary where it is used
+
+- **Inline temporaries**, a switch in the Script view, on by default. What a Blueprint's compiler puts into a variable of its
+  own (`CallFunc_…`, `K2Node_…`, `Temp_…`) is written where it is used, so
+  `CallFunc_DoMove_Right_ImplicitCast = float(X)` and `DoMove(CallFunc_DoMove_Right_ImplicitCast, …)` read as
+  `DoMove(float(X), …)`. Off shows every statement as it is stored. The MCP tool `read_function_script` has the same switch.
+- **Only where the text still means the same**: the variable is set once and read once, no jump, event or latent call leads in
+  between, and nothing that runs in between can change the value or be changed by it. A value that changes something does not
+  go where it might not be evaluated: into a branch of a select, or into a call on an object that may be None. Otherwise the
+  line stays.
+
+Verification: 60,000 random scripts are run as stored and as their folded text reads, and must do the same; each rule was
+taken out in turn, and the test then failed. Solarpunk (UE 5.7): 18% of 71,631 statements went into another line, every jump
+and event still led to a line, and the slowest function took 0.07 s.
+
+-----
+
 ## 2027-01-01 (build 3860) — The Script view in use: UE 4.18 events, and more calls that open
 
 - **UE 4.18 event graphs have their events.** An event of such a game calls its graph by name, which was not recognised: its

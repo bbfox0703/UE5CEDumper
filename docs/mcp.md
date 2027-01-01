@@ -289,7 +289,7 @@ too long for the AI is cut by whole entries, and a note says how much was left o
   a subclass of it, matched by the class's short name (a class parameter takes a class object; an interface parameter,
   a parameter declared as any object, a struct's object field and a parameter whose declared class could not be read
   are checked for liveness only).
-- **`read_function_script` needs a DLL of build 3859 or later.**
+- **`read_function_script` needs a DLL of build 3859 or later.** An earlier one than 3861 ignores `inline_temps`.
 - **The DLL must be build 3705 or later** for the gameplay tools, and **3706 or later** for `write_memory`,
   `write_invoke` and `write_debug_camera`. An older DLL cannot keep the AI's change off yours, so the tool refuses it and
   says to update the DLL.
