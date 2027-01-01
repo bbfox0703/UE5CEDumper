@@ -403,6 +403,10 @@ constexpr const char* INVOKE_PICK_ADDRESS = "address";   // instance_pick when t
 inline std::string InstanceNotFoundText(const std::string& className) {
     return "No instance found for class: " + className;
 }
+// [INVOKE-CLASS-PATH-2027-01-01] A caller that names the class by path is never given another class of the same name.
+inline std::string ClassPathNotFoundText(const std::string& classPath) {
+    return "No class is loaded at " + classPath + " -- nothing was invoked. Load the list again.";
+}
 inline std::string InstanceLookupCancelledText(const std::string& className) {
     return "Instance lookup for class " + className
          + " was cut short (the command was cancelled, or the DLL is shutting down) -- nothing was invoked";

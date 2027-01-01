@@ -1919,7 +1919,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         // Console -> RequestParameterInvoke fires when a multi-param exec
         // command is selected. Opens the standard InvokeParamDialog in
         // PipeInvoke mode so the user fills values + presses FIRE to run.
-        Console.RequestParameterInvoke += async (className, funcName, rowClassAddr) =>
+        Console.RequestParameterInvoke += async (className, funcName, rowClassAddr, rowClassPath) =>
         {
             try
             {

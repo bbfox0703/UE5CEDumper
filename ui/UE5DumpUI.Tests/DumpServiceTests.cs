@@ -260,6 +260,29 @@ public class DumpServiceTests
         Assert.Equal("0xC100", lastReq!["expect_class_addr"]?.GetValue<string>());
     }
 
+    // [INVOKE-CLASS-PATH-2027-01-01] The path goes with the name: an older DLL reads the name alone.
+    [Theory]
+    [InlineData("/Game/A.BP_Cheats_C", "/Game/A.BP_Cheats_C")]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public async Task InvokeFunctionAsync_ClassPath_IsSentWithTheName(string? path, string? sent)
+    {
+        JsonObject? lastReq = null;
+        _pipe.SetHandler(req =>
+        {
+            if (req["cmd"]?.GetValue<string>() == "invoke_function")
+                lastReq = req;
+            return new JsonObject { ["ok"] = true, ["result"] = 0 };
+        });
+
+        await CreateService().InvokeFunctionAsync("Heal", className: "BP_Cheats_C", classPath: path,
+            ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal("BP_Cheats_C", lastReq!["class_name"]?.GetValue<string>());
+        Assert.Equal(sent, lastReq["class_path"]?.GetValue<string>());
+        Assert.Equal(sent != null, lastReq.ContainsKey("class_path"));
+    }
+
     // [LEAD-CONSOLE-PIN-EXPECT-CLASS] The reply names the class the DLL read at the address it used, so a caller that
     // keeps the address can send that class back with it.
     [Fact]

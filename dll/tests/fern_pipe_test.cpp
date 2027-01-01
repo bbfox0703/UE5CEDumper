@@ -3328,6 +3328,29 @@ static void Invokes() {
     check("INV.25 its object parameters are made ready over the bytes that were sent, before the call", Joined().find("prepare GiveGold, first 5") < Joined().find("queued GiveGold"), Joined());
     r = c.Ask("invoke_function", { { "class_name", "BP_Boss_C" }, { "func_name", "SetActorHiddenInGame" } });
     check("INV.26 a class with nothing alive: its default object, warned of", Str(r, "/instance_name") == "Default__BP_Boss_C" && Str(r, "/instance_pick") == "class_default" && Get(r, "/nonstatic_on_template", false), Body(r).dump());
+    {   // [INVOKE-CLASS-PATH-2027-01-01] Two loaded classes of one name, in two packages: only the path tells them apart.
+        const uintptr_t boss = g["BP_Boss_C"];
+        int32_t name = 0;
+        memcpy(&name, B(boss) + Grimoire::OFF_UOBJECT_NAME, sizeof name);
+        const std::string heroPath = Ubel::GetFullName(g["BP_Hero_C"]);
+        Put32(boss, Grimoire::OFF_UOBJECT_NAME, FName("BP_Hero_C"));
+        PutP(boss, DynOff::UOBJECT_OUTER, g["/Game/Map"]);
+        const auto at = [&](const std::string& path) { return c.Ask("invoke_function", { { "class_name", "BP_Hero_C" }, { "class_path", path }, { "func_name", "SetActorHiddenInGame" } }); };
+        const json other = at(Ubel::GetFullName(boss)), hero = at(heroPath), base = c.Ask("invoke_function", { { "class_name", "Actor" }, { "class_path", "/Script/Engine.Actor" }, { "func_name", "SetActorHiddenInGame" } });
+        check("INV.38 the class at the path, not another of its name", Str(other, "/instance_name") == "Default__BP_Boss_C" && Str(other, "/instance_pick") == "class_default", Body(other).dump());
+        check("INV.39 ...and the other one by its own path", Str(hero, "/instance_name") == "Hero0" && Str(hero, "/instance_pick") == "live", Body(hero).dump());
+        check("INV.40 an object of a class below the one at the path", Str(base, "/instance_name") == "Hero0" && Str(base, "/instance_pick") == "live", Body(base).dump());
+        Forget();
+        const json gone = at("/Game/Gone.BP_Hero_C"), notClass = at("/Game/Map.Map");
+        check("INV.41 no class at the path: nothing is called, and another of the name is not taken", Err(gone) == Renge::ClassPathNotFoundText("/Game/Gone.BP_Hero_C")
+              && Err(notClass) == Renge::ClassPathNotFoundText("/Game/Map.Map") && Joined().find("queued") == std::string::npos, gone.dump() + notClass.dump() + Joined());
+        Tot::RequestShutdown();
+        const json cut = at(heroPath);
+        Tot::ResetShutdown();
+        check("INV.42 a look for the path that was cut short is not 'no class there'", Err(cut) == Renge::InstanceLookupCancelledText("BP_Hero_C"), cut.dump());
+        Put32(boss, Grimoire::OFF_UOBJECT_NAME, name);
+        PutP(boss, DynOff::UOBJECT_OUTER, g["/Game/Hero"]);
+    }
     r = c.Ask("invoke_function", { { "instance_addr", h1 }, { "func_name", "Helper" }, { "direct_call", true } });
     check("INV.03 a call that needs no game thread, and no parameters", Ok(r) && Called("direct Helper on Hero1") == 1 && Get(r, "/parms_size", -1) == 0 && !Has(r, "result_hex"), Body(r).dump());
 

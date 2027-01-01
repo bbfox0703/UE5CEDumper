@@ -142,12 +142,12 @@ public partial class ConsoleViewModel : ViewModelBase
     /// <see cref="IDumpService.InvokeFunctionAsync"/> and don't fire this
     /// event.
     ///
-    /// Payload is (className, funcName, classAddr). The address rides along
+    /// Payload is (className, funcName, classAddr, classPath). The address rides along
     /// because <c>list_all_functions</c> already supplies it per row; re-deriving
     /// it from <c>list_classes</c>, which returns a CAPPED page, would fail every
     /// exec on a class past the cap with "Class X not found".
     /// </summary>
-    public event Action<string, string, string>? RequestParameterInvoke;
+    public event Action<string, string, string, string>? RequestParameterInvoke;
 
     /// <summary>Per-row "Live" action — same contract as Interesting
     /// Funcs. MainWindow looks for a live object of the class or a subclass → LiveWalker
@@ -471,7 +471,7 @@ public partial class ConsoleViewModel : ViewModelBase
         {
             StatusText = $"'{commandName}' takes {match.NumParms} param(s); " +
                          $"inline args not yet supported — opening param dialog.";
-            RequestParameterInvoke?.Invoke(match.ClassName, match.FuncName, match.ClassAddr);
+            RequestParameterInvoke?.Invoke(match.ClassName, match.FuncName, match.ClassAddr, "");
             return;
         }
 
@@ -490,7 +490,7 @@ public partial class ConsoleViewModel : ViewModelBase
             StatusText = $"{entry.FuncName} takes {entry.NumParms} param(s) — " +
                          $"opening param dialog.";
             onStart?.Invoke();
-            RequestParameterInvoke?.Invoke(entry.ClassName, entry.FuncName, entry.ClassAddr);
+            RequestParameterInvoke?.Invoke(entry.ClassName, entry.FuncName, entry.ClassAddr, "");
             return;
         }
 

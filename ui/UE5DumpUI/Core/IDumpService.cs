@@ -546,6 +546,9 @@ public interface IDumpService
     ///     class: a dialog that stays open keeps its address while the game frees the object and reuses the slot.
     ///     Null = no check. The DLL also applies it to an object picked by <paramref name="className"/>, and it is class
     ///     equality, not derivation: a caller sending a class name should not send it.</param>
+    /// <param name="classPath">[INVOKE-CLASS-PATH-2027-01-01] The full path of the class <paramref name="className"/>
+    ///     names. Two loaded classes can share a short name; with the path the DLL takes an object of this one, and
+    ///     refuses when no class is there. An older DLL ignores it and goes by the name.</param>
     Task<InvokeFunctionResult> InvokeFunctionAsync(
         string funcName,
         string? instanceAddr = null,
@@ -555,6 +558,7 @@ public interface IDumpService
         bool directCall = false,
         IReadOnlyList<InvokeStringParam>? stringParams = null,
         string? expectClassAddr = null,
+        string? classPath = null,
         CancellationToken ct = default);
 
     /// <summary>

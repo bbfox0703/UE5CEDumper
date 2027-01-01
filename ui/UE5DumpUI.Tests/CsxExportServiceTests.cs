@@ -138,7 +138,7 @@ public class StubDumpService : IDumpService
     public Task<ApplyRescanResult> ApplyRescanAsync(CancellationToken ct = default) => throw new NotImplementedException();
     public Task TriggerScanAsync(CancellationToken ct = default) => throw new NotImplementedException();
     public Task<ScanStatusResult> GetScanStatusAsync(CancellationToken ct = default) => throw new NotImplementedException();
-    public virtual Task<InvokeFunctionResult> InvokeFunctionAsync(string funcName, string? instanceAddr = null, string? className = null, int parmsSize = 0, string? paramsHex = null, bool directCall = false, IReadOnlyList<InvokeStringParam>? stringParams = null, string? expectClassAddr = null, CancellationToken ct = default) => throw new NotImplementedException();
+    public virtual Task<InvokeFunctionResult> InvokeFunctionAsync(string funcName, string? instanceAddr = null, string? className = null, int parmsSize = 0, string? paramsHex = null, bool directCall = false, IReadOnlyList<InvokeStringParam>? stringParams = null, string? expectClassAddr = null, string? classPath = null, CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<int> GetDebugCameraStateAsync(CancellationToken ct = default) => throw new NotImplementedException();
     public virtual Task<int> SetDebugCameraAsync(bool enable, CancellationToken ct = default) => throw new NotImplementedException();
     /// <summary>Wraps <see cref="SetDebugCameraAsync"/> with no template verdict, as an older DLL answers, so a fake that

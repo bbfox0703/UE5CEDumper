@@ -3808,6 +3808,7 @@ public sealed class DumpService : IDumpService
         bool directCall = false,
         IReadOnlyList<InvokeStringParam>? stringParams = null,
         string? expectClassAddr = null,
+        string? classPath = null,
         CancellationToken ct = default)
     {
         var req = new JsonObject
