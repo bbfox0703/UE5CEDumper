@@ -5499,6 +5499,10 @@ public class TeleportViewModelTests
         Assert.Equal("0", vm.SelectedCoord.DistanceText);
 
         fake.PoseAfterMove = At(300);
+        await Jump();
+
+        async Task Jump()
+        {
         switch (how)
         {
             case "library": await vm.TeleportToSelectedCoordCommand.ExecuteAsync(null); break;
@@ -5510,10 +5514,105 @@ public class TeleportViewModelTests
             case "bugitgo": vm.BugItGoInput = "300 0 0"; await vm.RunBugItGoCommand.ExecuteAsync(null); break;
             default: await vm.TeleportToCoordsCommand.ExecuteAsync(null); break;
         }
+        }
 
         Assert.Equal("300.000", vm.PoseX);
         Assert.Equal("300", vm.CoordResults.Single().DistanceText);
+        string said = how.StartsWith("library") ? vm.CoordStatus : vm.StatusText;
+        // [TELEPORT-NOT-THERE-2027-01-01] The calls ran and the pawn is not there: no line says it was moved.
+        fake.NextResult = new TeleportResult { Code = TeleportCodes.Ok, Tier = 0 };
+        await Jump();
+        string kept = how.StartsWith("library") ? vm.CoordStatus : vm.StatusText;
+        Assert.Contains("the game put the pawn back", kept);
+        Assert.DoesNotContain("Teleported", kept);
+        Assert.DoesNotContain("Recalled", kept);
         Assert.StartsWith(how.StartsWith("library") ? "Teleported to '" : how is "marker" or "marker force" or "last" ? "Recalled to" : "Teleported to",
-            how.StartsWith("library") ? vm.CoordStatus : vm.StatusText);
+            said);
+    }
+
+    /// <summary>[FLY-CARD-IN-FORCE-2027-01-01] A Fly that outlived the last UI: the card's controls take what it runs with,
+    /// and setting them sends nothing back.</summary>
+    [Fact]
+    public async Task Connecting_to_a_running_fly_shows_its_speed_keys_and_noclip()
+    {
+        var fake = new FakeDumpService { NextFlyStatus = new() { HasCmc = true, Active = true, Preset = 2, Speed = 5000, Noclip = true, Collision = 0, CurrentMode = 5 } };
+        var vm = CreateVm(fake, out _);
+
+        vm.SetConnected(true);
+        await vm.ConnectPrime;
+
+        Assert.Equal((2, 5000.0, true), (vm.FlyPresetIndex, vm.FlySpeed, vm.FlyNoclip));
+        Assert.Equal(0, fake.FlySetCalls);
+        vm.FlyPresetIndex = 0;
+        Assert.Equal((1, 0), (fake.FlySetCalls, fake.LastFlyPreset));
+    }
+
+    [Fact]
+    public async Task Connecting_while_fly_is_off_leaves_the_controls_alone()
+    {
+        var fake = new FakeDumpService { NextFlyStatus = new() { HasCmc = true, Active = false, Preset = 2, Speed = 5000, CurrentMode = 1 } };
+        var vm = CreateVm(fake, out _);
+        vm.FlySpeed = 700;
+
+        vm.SetConnected(true);
+        await vm.ConnectPrime;
+
+        Assert.Equal((0, 700.0), (vm.FlyPresetIndex, vm.FlySpeed));
+    }
+
+    /// <summary>Another client changed the keys while the card was open: the readout names them.</summary>
+    [Fact]
+    public async Task A_fly_running_with_other_keys_than_the_card_shows_names_them()
+    {
+        var fake = new FakeDumpService { NextFlyStatus = new() { HasCmc = true, Active = true, Preset = 2, Speed = 1200, CurrentMode = 5 } };
+        var vm = CreateVm(fake, out _);
+        vm.IsConnected = true;
+
+        await vm.RefreshFlyCommand.ExecuteAsync(null);
+        Assert.Contains(vm.FlyPresets[2], vm.FlyCurrentText);
+
+        fake.NextFlyStatus = new() { HasCmc = true, Active = true, Preset = 0, Speed = 1200, CurrentMode = 5 };
+        await vm.RefreshFlyCommand.ExecuteAsync(null);
+        Assert.DoesNotContain(vm.FlyPresets[0], vm.FlyCurrentText);
+    }
+
+    /// <summary>[FLY-CARD-IN-FORCE-2027-01-01] The reason Fly is unavailable is the one the DLL gives.</summary>
+    [Theory]
+    [InlineData(-1, "no world", "No world")]
+    [InlineData(-3, "no pawn", "No pawn")]
+    [InlineData(-4, "not recognized", "not recognized")]
+    [InlineData(-5, "no CharacterMovement", "No CharacterMovement")]
+    public async Task Fly_unavailable_says_why(int code, string inCard, string inStatus)
+    {
+        var fake = new FakeDumpService { NextFlyStatus = new() { Code = code, HasCmc = false, State = code } };
+        var vm = CreateVm(fake, out _);
+        vm.IsConnected = true;
+
+        await vm.ApplyFlyCommand.ExecuteAsync(null);
+        Assert.Contains(inCard, vm.FlyCurrentText);
+        Assert.Contains(inCard, vm.StatusText);
+        await vm.RefreshFlyCommand.ExecuteAsync(null);
+        Assert.Contains(inStatus, vm.StatusText);
+        if (code != -5) Assert.DoesNotContain("CharacterMovement on", vm.FlyCurrentText + vm.StatusText);
+    }
+
+    /// <summary>[FLY-CARD-IN-FORCE-2027-01-01] See-through turned on by a Cheat Engine record at depth 3: connecting takes the
+    /// depth and sends nothing, and a card that shows another depth names the one in force.</summary>
+    [Fact]
+    public async Task Connecting_to_a_running_see_through_shows_its_depth()
+    {
+        var fake = new FakeDumpService { NextSeeThroughStatus = new() { Active = true, HasTarget = true, HiddenCount = 3, PierceCount = 3 } };
+        var vm = CreateVm(fake, out _);
+
+        vm.SetConnected(true);
+        await vm.ConnectPrime;
+
+        Assert.Equal(3, vm.SeeThroughPierce);
+        Assert.Equal(0, fake.SeeThroughSetCalls);
+        Assert.DoesNotContain("depth", vm.SeeThroughCurrentText);
+
+        fake.NextSeeThroughStatus = new() { Active = true, HasTarget = true, HiddenCount = 1, PierceCount = 2 };
+        await vm.RefreshSeeThroughCommand.ExecuteAsync(null);
+        Assert.Contains("depth 2", vm.SeeThroughCurrentText);
     }
 }
