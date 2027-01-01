@@ -5639,15 +5639,30 @@ static void G3Move() {
     FxClearRecorders();
     {
         const G3Out o = G3Recall();
-        check("MOVE.08 attached tier 2: tier 2 and no deep-force line of either kind -- an attached root's world is "
-              "not its RelativeLocation",
-              o.rc == Wirbel::TP_OK && o.tier == 2 && FxLogPrefix(g3::kDeepPrefix) == 0, G3Got(o));
+        check("MOVE.08 attached, no setter: refused with -4, nothing written -- an attached root's RelativeLocation is "
+              "not its world position [TELEPORT-NOT-THERE-2027-01-01]",
+              o.rc == Wirbel::TP_ERR_REFLECTION && o.tier == kTierSentinel && FxLogPrefix(g3::kDeepPrefix) == 0 &&
+                  FxLogCount(FxText::kTier2, 'W') == 0 && FxEq3(FxPos(), kStart),
+              G3Got(o) + " pos " + FxArrStr(FxPos()));
         check("MOVE.08 attached tier 2: Root_0's ComponentToWorld copy is left at kStart",
               FxEq3(FxVecAt(g_root0 + FxOff::kC2W, kVecD), kStart), G3VecStr(g_root0 + FxOff::kC2W, kVecD));
-        check("MOVE.11 threshold: tier 2 far from the target (GetLoc answers kAttachedWorld) enters no freeze (D9 pin)",
+        check("MOVE.11 attached, no setter: no freeze and no post-move line",
               FxCount(K::SetMoveMode) == 0 && FxLogPrefix(g3::kFreezePrefix) == 0 &&
-                  FxLogCount(FxLine::PostMove(kAttachedWorld, kDestXyz, true), 'I') == 1,
+                  FxLogPrefix("Teleport: post-move") == 0,
               G3Got(o));
+    }
+    // The setters are there and none ran: the same refusal, as the failed invoke it is.
+    FxReset();
+    FxRcAlways(K::SetActorLoc, g3::kDidNotRun);
+    FxRcAlways(K::SetWorldLoc, g3::kDidNotRun);
+    FxRcAlways(K::SetRelLoc, g3::kDidNotRun);
+    FxAttach(true);
+    FxClearRecorders();
+    {
+        const G3Out o = G3Recall();
+        check("MOVE.08 attached, no setter ran: refused with -5, nothing written [TELEPORT-NOT-THERE-2027-01-01]",
+              o.rc == Wirbel::TP_ERR_INVOKE && o.tier == kTierSentinel && FxEq3(FxPos(), kStart),
+              G3Got(o) + " pos " + FxArrStr(FxPos()));
     }
     FxReset();
     FxUE4World();
@@ -6105,8 +6120,10 @@ static void G3Frz() {
               "write didn't hold; ...', no succeeded line",
               FxLogCount(g3::FreezeStill(kStart), 'W') == 1 && FxLogPrefix("Teleport: CMC-freeze force succeeded") == 0,
               FxLogDump());
-        check("MOVE.12 post-move: TP_OK even after STILL, and the post-move line says cur kStart (D9 pin)",
-              o.rc == Wirbel::TP_OK && FxLogCount(FxLine::PostMove(kStart, kDestXyz, false), 'I') == 1, G3Got(o));
+        check("MOVE.12 post-move: after STILL the post-move line says cur kStart",
+              FxLogCount(FxLine::PostMove(kStart, kDestXyz, false), 'I') == 1, G3Got(o));
+        check("FRZ.05 result: answered 0 at tier 0 -- the pawn is not at the target [TELEPORT-NOT-THERE-2027-01-01]",
+              o.rc == Wirbel::TP_OK && o.tier == 0, G3Got(o));
     }
 }
 
