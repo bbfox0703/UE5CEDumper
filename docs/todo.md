@@ -1809,8 +1809,8 @@ DisplayMethod note said "verbatim" where CE also takes the ordinal (`d806c06a`);
 decoder matched `MulticastInlineDelegateProperty` only, so on a UE 4.18-4.22 title, whose class is
 `UMulticastDelegateProperty`, a multicast parameter or struct member fell to raw hex; the walk and `ue5_dissect.lua`
 already took both spellings. No build before UE 5.3 has the detector, so the header is read at +0. dll_core_test 1341
-checks, 0 failures. Not checked live: at OCTOPATH's title screen (UE 4.18, 2027-01-01) none of the 14,250 functions of
-844 classes takes a multicast delegate, or a struct that holds one.
+checks, 0 failures. Not checked live: at the title screens of OCTOPATH and DQ XI S (UE 4.18, 2027-01-01) none of the
+14,250 and 17,893 functions takes a multicast delegate, or a struct that holds one.
 
 ✅ `[DELEGATE-PAD-ALIGN]` **FIXED + LIVE-VERIFIED 2026-10-27** (LOW, failed safe; found by the review above as
 CT-PAD-CPN-ALIGN / DIS-1 / F2 / DIS-2). The delegate pad rule took a checked build's padded size as `base + 8`. The detector is a

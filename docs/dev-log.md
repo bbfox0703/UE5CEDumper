@@ -29,6 +29,23 @@ builds ≤696 in
 
 -----
 
+## 2027-01-01 (build 3854) — A DataTable bookmark survives a game restart, and a function runs on the class you picked
+
+- **A bookmark on a DataTable, or on one of its rows, is found again after the game restarts** `[BOOKMARK-DT-RESTART-2027-01-01]`. The
+  table is found by its name and the row by the row's name, also when rows were added since. Two tables of one name are not
+  guessed between.
+- **Run in the Console, and FIRE in its parameter window, call the class you picked** `[INVOKE-CLASS-PATH-2027-01-01]`. When two loaded
+  classes shared a name, the call could land on the other one.
+- **A CSX export opens the structs and maps inside a struct array's elements** `[CSX-STRUCT-ARRAY-NESTED-2027-01-01]`; they were one
+  raw block each.
+- A bookmark no longer replaces a view you went to while it was loading `[REVIEW-3853-2027-01-01]`. That is one of nine faults a
+  review of this batch found; build 3853 had them and was never handed out.
+- The rules for generated Cheat Engine scripts are now checked on every generator, and a new one cannot be left out.
+- **Seen on a running game:** the function's class and the table look-up on DumperTest (UE 5.4, two launches; both tables had
+  moved), and the names of stack frames on UE 4.15 (Extinction, 192 frames, each checked against its function).
+  The bookmark in the window itself rests on its tests.
+- UE5DumpUI.exe (AOT-trimmed) 68,242,944 bytes; UE5Dumper.dll 4,139,008 bytes.
+
 ## 2026-12-31 (no build change) — Vendor audit #15: nothing of ours has to change `[VENDOR-AUDIT15-2026-12-31]`
 
 - No new engine release. RE-UE4SS added UE 5.9 layouts from a PDB of its own, and they agree with ours: the reflection
