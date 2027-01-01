@@ -1966,6 +1966,39 @@ public class CsxExportServiceTests
         Assert.Contains("Description=\"[1] / Id\"", csx);
     }
 
+    /// <summary>[CSX-EMPTY-STRUCT-ROW-2027-01-01] A member struct with nothing reflected (an opaque handle) keeps its bytes wherever
+    /// a struct is opened: at the top, two levels down, and in a map's value. Copy CE XML lists it nowhere, as before.
+    /// </summary>
+    [Fact]
+    public async Task GenerateCsx_AMemberStructWithNothingReflected_KeepsItsBytesInAnyStruct()
+    {
+        var dump = new ByClassDump();
+        LiveFieldValue at(string name, string cls, string addr, int off, int size) => new()
+            { Name = name, TypeName = "StructProperty", Offset = off, Size = size, StructTypeName = cls, StructClassAddr = cls, StructDataAddr = addr };
+        foreach (var (outer, inner, handle) in new[] { ("0x100", "0x110", "0x118"), ("0x908", "0x918", "0x920") })
+        {
+            dump.Walks[(outer, "FOuter")] = [new() { Name = "Id", TypeName = "IntProperty", Offset = 0, Size = 4 }, at("In", "FInner", inner, 0x10, 0x28)];
+            dump.Walks[(inner, "FInner")] = [new() { Name = "W", TypeName = "FloatProperty", Offset = 0, Size = 4 }, at("Ctx", "FHandle", handle, 8, 0x18)];
+            dump.Walks[(handle, "FHandle")] = [];
+        }
+        var fields = new List<LiveFieldValue>
+        {
+            at("Top", "FOuter", "0x100", 0x40, 0x38),
+            new() { Name = "ByName", TypeName = "MapProperty", Offset = 0x80, Size = 80, MapCount = 1, MapKeyType = "NameProperty", MapValueType = "StructProperty",
+                    MapKeySize = 8, MapValueSize = 0x38, MapValueOffset = 8, MapValueStructAddr = "FOuter", MapValueStructType = "FOuter",
+                    MapDataAddr = "0x900", MapElements = [new() { Index = 0, Key = "A" }] },
+        };
+
+        var csx = await CsxExportService.GenerateCsxAsync(dump, "Holder", fields, drilldownDepth: 1, ct: TestContext.Current.CancellationToken);
+
+        Assert.Contains("Vartype=\"Array of byte\" Bytesize=\"24\" OffsetHex=\"00000058\" Description=\"FOuter / In.Ctx\"", csx);   // 0x40 + 0x10 + 8
+        Assert.Contains("Description=\"FOuter / In.W\"", csx);
+        Assert.Matches("Vartype=\"Array of byte\" Bytesize=\"24\" OffsetHex=\"00000020\" Description=\"[^\"]*In\\.Ctx\"", csx);          // 8 + 0x10 + 8
+
+        var structs = await CeXmlExportService.ResolveStructFieldsAsync(dump, fields);
+        Assert.Equal(new[] { "Id", "In.W" }, structs["0x100"].Select(f => f.Name));
+    }
+
     /// <summary>An element and its own first member struct share an address: what was walked as the member is not the
     /// element.</summary>
     [Fact]
