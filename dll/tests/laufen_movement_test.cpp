@@ -297,6 +297,11 @@ int main() {
                                       Props({ { "FloatProperty", "MaxWalkSpeed", kWalk, 4 },
                                               { "FloatProperty", "GravityScale", kGrav, 4 },
                                               { "FloatProperty", "JumpZVelocity", kJump, 4 } }), 0x48);
+    // A GravityDirection that is no vector of a width a vector has.
+    const uintptr_t cCmcOddDir = Class("OddDirMovementComponent", 0,
+                                       Props({ { "StructProperty", "GravityDirection", kGravDir, 16 } }), 0x58);
+    const uintptr_t cCmcPtrDir = Class("PtrDirMovementComponent", 0,
+                                       Props({ { "ObjectProperty", "GravityDirection", kGravDir, 8 } }), 0x58);
     // A large-world-coordinates build where the knob and the vector are doubles.
     const uintptr_t cCmcLwc = Class("CharacterMovementComponentLWC", 0,
                                     Props({ { "DoubleProperty", "MaxWalkSpeed", kWalkD, 8 },
@@ -986,6 +991,19 @@ int main() {
         Snapshot s;
         GetSnapshot(s);
         check("GRAVDIR: ...the snapshot has the knobs and no direction", s.code == MR_OK && s.knobs[W].resolved && !s.gravDir.resolved);
+
+        // [LAUFEN-GRAVDIR-TYPE] The exact name is taken whatever its type, and the width of the write follows the size.
+        for (const uintptr_t cls : { cCmcOddDir, cCmcPtrDir }) {
+            const uintptr_t odd = Obj(cls, cls == cCmcOddDir ? "OddDirMovementComponent_0" : "PtrDirMovementComponent_0");
+            resetCmc(odd, 600.0f, 1.0f, 420.0f);
+            PutP(hero, kCmcPtr, odd);
+            rc = SetGravityDirection(1, 0, 0);
+            GetGravityDirection(gd);
+            check(cls == cCmcOddDir ? "GRAVDIR: a GravityDirection of four parts is none -- MR_ERR_REFLECT, nothing written"
+                                    : "GRAVDIR: a GravityDirection that is a pointer is none -- MR_ERR_REFLECT, nothing written",
+                  rc == MR_ERR_REFLECT && !gd.active && dirIs(odd, 0, 0, -1), num(rc) + " / " + dirStr(odd));
+            resetDir();
+        }
         PutP(hero, kCmcPtr, cmc);
     }
 

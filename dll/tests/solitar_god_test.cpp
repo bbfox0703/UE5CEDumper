@@ -234,8 +234,56 @@ static void Worker() {
     check("WORKER.10 a flag nobody touched is not a change to tell", Said("re-asserted protection flag(s)") == 1, N(static_cast<int64_t>(Said("re-asserted protection flag(s)"))));
 }
 
+// ── what the game had set itself ──────────────────────────────────────────────────────────────────────────────
+
+// [GODMODE-OFF-STRIPS-GAME-PROTECTION] OFF ends our protection, not the game's: a cutscene's, or a tutorial's that
+// lasts the level.
+static void Own() {
+    blk("OWN: a pawn the game protects itself");
+    const auto at = [](uintptr_t pawn, int a, int b) { return B(pawn)[0x40] == a && B(pawn)[0x48] == b; };
+    const auto dump = [](uintptr_t pawn) { char s[16]; snprintf(s, sizeof s, "%02X %02X", B(pawn)[0x40], B(pawn)[0x48]); return std::string(s); };
+    Reset(true);
+    Player p = Play();
+    B(p.pawn)[0x40] = 0xFB; B(p.pawn)[0x48] = 0x01;
+    check("OWN.01 on, over a pawn that cannot be hurt already", Solitar::SetGodMode(true) == 1 && at(p.pawn, 0xFB, 0x01));
+    int32_t rc = Solitar::SetGodMode(false);
+    check("OWN.02 off leaves it as the game made it, and says so", rc == 1 && at(p.pawn, 0xFB, 0x01), N(rc) + ": " + dump(p.pawn));
+    rc = Solitar::SetGodMode(false);
+    check("OWN.03 off once more, with nothing held, is asked of the usual flag: it can be hurt", rc == 0 && at(p.pawn, 0xFF, 0x01), N(rc) + ": " + dump(p.pawn));
+
+    check("OWN.04 setup: one of the two is the game's", Solitar::SetGodMode(true) == 1 && at(p.pawn, 0xFB, 0x01));
+    rc = Solitar::SetGodMode(false);
+    check("OWN.05 off puts back the other", rc == 0 && at(p.pawn, 0xFF, 0x01), N(rc) + ": " + dump(p.pawn));
+
+    B(p.pawn)[0x40] = 0xFB;
+    check("OWN.06 setup: on, over the game's own", Solitar::SetGodMode(true) == 1);
+    B(p.pawn)[0x40] = 0xFF; B(p.pawn)[0x48] = 0x00;   // the cutscene is over
+    check("OWN.07 ...which the game ends: held now", Until([&] { return at(p.pawn, 0xFB, 0x01); }));
+    rc = Solitar::SetGodMode(false);
+    check("OWN.08 off: as the game left it", rc == 0 && at(p.pawn, 0xFF, 0x00), N(rc) + ": " + dump(p.pawn));
+
+    B(p.pawn)[0x40] = 0xFB;
+    check("OWN.09 setup: on, over the game's own", Solitar::SetGodMode(true) == 1);
+    Tot::RequestShutdown();
+    Solitar::Shutdown();
+    Tot::ResetShutdown();
+    check("OWN.10 a shutdown leaves it too", at(p.pawn, 0xFB, 0x00), dump(p.pawn));
+
+    // The player leaves a pawn we hold for one the game protects, and comes back after OFF.
+    B(p.pawn)[0x40] = 0xFF;
+    const uintptr_t other = Obj(p.pawnClass, "Other");
+    B(other)[0x40] = 0xFB; B(other)[0x48] = 0x01;
+    check("OWN.11 setup: on", Solitar::SetGodMode(true) == 1 && at(p.pawn, 0xFB, 0x01));
+    Put(p.controller + 0x40, other);
+    rc = Solitar::SetGodMode(false);
+    check("OWN.12 off, on a pawn we never wrote: untouched", rc == 1 && at(other, 0xFB, 0x01), N(rc) + ": " + dump(other));
+    Put(p.controller + 0x40, p.pawn);
+    rc = Solitar::SetGodMode(false);
+    check("OWN.13 off on the one we did: both flags put back", rc == 0 && at(p.pawn, 0xFF, 0x00), N(rc) + ": " + dump(p.pawn));
+}
+
 struct Block { const char* name; void (*run)(); };
-static const Block kBlocks[] = { { "reach", Reach }, { "writes", Writes }, { "actor", Actor }, { "worker", Worker } };
+static const Block kBlocks[] = { { "reach", Reach }, { "writes", Writes }, { "actor", Actor }, { "worker", Worker }, { "own", Own } };
 
 int main(int argc, char** argv) {
     printf("solitar_god_test\n\n");
