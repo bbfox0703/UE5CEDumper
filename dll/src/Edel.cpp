@@ -235,11 +235,20 @@ CurrentTargetResult DetectCurrentTarget(int32_t maxCandidates) {
         if (uintptr_t p3 = ReadPtrAt(pc, Ubel::FindFieldOffset(pcCls, "AcknowledgedPawn"))) exclude.insert(p3);
     }
     std::unordered_map<uintptr_t, TargetCandidate> best;   // keyed by addr, keep highest score
+    std::unordered_set<uintptr_t> actors;                  // the candidates an auto-pick may take
 
     auto consider = [&](const Aura::OutgoingPtr& e, uintptr_t srcObj,
                         const std::string& srcClass, bool nearCombat) {
         uintptr_t child = e.target;
         if (!child || exclude.count(child)) return;
+        // [EDEL-AUTO-PICK-2027-01-01] A delegate leads to the object that listens to an event, and the event's name says
+        // nothing of it: OnTargetChanged is not a target.
+        if (e.fieldType.find("DelegateProperty") != std::string::npos
+            || e.innerType.find("DelegateProperty") != std::string::npos) return;
+        // A destroyed actor stays in its slot until garbage collection, and the game no longer treats it as a target.
+        int32_t idx = -1;
+        bool haveIdx = Macht::ReadSafe(child + Grimoire::OFF_UOBJECT_INDEX, idx);
+        if (Ubel::IsDestroyedPick(child, haveIdx ? idx : -1)) return;
 
         std::string kind = ClassifyBySuperChain(child);
         bool isPawn  = (kind == "Pawn");
@@ -262,8 +271,7 @@ CurrentTargetResult DetectCurrentTarget(int32_t maxCandidates) {
         if (!isActor)      { score -= 60; addReason("not-Actor"); }   // a target must be an actor
         if (nearCombat)    { score += 10; }                          // closer to combat code than the PC
 
-        int32_t idx = -1;
-        bool haveIdx = Macht::ReadSafe(child + Grimoire::OFF_UOBJECT_INDEX, idx);
+        if (isActor) actors.insert(child);
         if (haveIdx && idx >= 0) score += 5;                         // a real, tracked UObject
 
         if (score <= -60) return;   // drop hard non-Actor noise
@@ -341,7 +349,7 @@ CurrentTargetResult DetectCurrentTarget(int32_t maxCandidates) {
             if (ka != kb) return ka < kb;
             return a.addr < b.addr;
         });
-    // Auto-pick (resolved=true) only when the top candidate has a positive score
+    // Auto-pick (resolved=true) only when the top candidate is an actor with a positive score
     // AND clears the runner-up by a margin — otherwise several equally-plausible
     // actors (e.g. JRPG party members, all bare is-Pawn ~35) would yield an
     // arbitrary, wrong auto-pick. A lone candidate (no runner-up) auto-picks.
@@ -349,6 +357,7 @@ CurrentTargetResult DetectCurrentTarget(int32_t maxCandidates) {
     // [EDEL-CUT-BEFORE-MARGIN-2026-12-30].
     constexpr int32_t kAutoPickMargin = 20;
     bool confident = !res.candidates.empty() && res.candidates[0].score > 0
+        && actors.count(res.candidates[0].addr) != 0
         && (res.candidates.size() == 1
             || res.candidates[0].score - res.candidates[1].score >= kAutoPickMargin);
     if (static_cast<int32_t>(res.candidates.size()) > maxCandidates)

@@ -46,10 +46,10 @@ struct CurrentTargetResult {
 // Walks GWorld → local PlayerController → Pawn (a self-contained copy of the
 // teleport resolution chain — engine-stable field names, version-agnostic),
 // enumerates the outgoing object pointers of {PC, Pawn, and their owned
-// ActorComponents} via Aura::CollectOutgoingObjectPtrs, keeps those that pass
-// the is-Actor structural super-chain test (excluding the player's own PC/pawn),
-// scores each by name keyword + structural signal, and returns them sorted
-// best-first. The top candidate (score > 0) is the auto-pick.
+// ActorComponents} via Aura::CollectOutgoingObjectPtrs (the player's own PC/pawn,
+// destroyed objects and the listeners of a delegate left out), scores each by name
+// keyword + structural signal, and returns them sorted best-first. The top candidate
+// is the auto-pick when it is an actor, scores above 0 and leads by a clear margin.
 //
 // Fast + bounded: NO full GObjects scan except the PlayerController
 // instance-scan fallback inside the chain (only when the engine chain fails).
