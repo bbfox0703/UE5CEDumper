@@ -9,7 +9,7 @@ namespace UE5DumpUI.Views;
 
 /// <summary>
 /// Base class for the resizable, <see cref="WindowStartupLocation.CenterOwner"/> code-behind
-/// dialogs (PropertyXrefDialog / FunctionPropsDialog / ObjectInstancePickerDialog). It fixes
+/// dialogs. It fixes
 /// the same maximize→restore placement bug the main window already handles: on Avalonia 12
 /// (Windows), restoring a maximized dialog can land it stretched across monitors or at the
 /// wrong spot instead of where it was before the maximize. We snapshot the last NORMAL

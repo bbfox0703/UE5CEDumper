@@ -35,17 +35,25 @@ public static class FunctionScriptListing
     {
         var starts = new Queue<FunctionScriptEntry>(script.Entries.OrderBy(e => e.At));
         var rows = new List<FunctionScriptRow>(script.Lines.Count + starts.Count);
+        // Neighbouring statements are reached from the same events, and a large graph has hundreds of them: one text each.
+        IReadOnlyList<int> last = Array.Empty<int>();
+        string reachedFrom = "";
         foreach (var line in script.Lines)
         {
             while (starts.TryPeek(out var start) && start.At <= line.At) rows.Add(Label(starts.Dequeue()));
+            if (!line.Events.SequenceEqual(last))
+            {
+                last = line.Events;
+                reachedFrom = string.Join(", ", last
+                    .Where(i => i >= 0 && i < script.Entries.Count).Select(i => script.Entries[i].Name));
+            }
             rows.Add(new FunctionScriptRow
             {
                 At = line.At,
                 Text = line.Text,
                 Target = line.Target,
                 Calls = line.Calls,
-                Events = string.Join(", ", line.Events
-                    .Where(i => i >= 0 && i < script.Entries.Count).Select(i => script.Entries[i].Name)),
+                Events = reachedFrom,
             });
         }
         // An event that starts past the last statement shown: the decoder stopped before it.

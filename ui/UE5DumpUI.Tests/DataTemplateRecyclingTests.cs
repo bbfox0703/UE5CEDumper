@@ -40,6 +40,7 @@ public class DataTemplateRecyclingTests
     private static readonly string[] ViewsWithCodeBuiltTemplates =
     {
         "FunctionPropsDialog.cs",
+        "FunctionScriptDialog.cs",
         "InvokeParamDialog.cs",
         "ObjectInstancePickerDialog.cs",
         "PropertyXrefDialog.cs",

@@ -27,7 +27,7 @@ from pipe_client import PipeClient  # noqa: E402
 
 FUNC_NATIVE = 0x400
 # An address where a name belongs. A hexadecimal offset is four digits up to a large script's six.
-NAMELESS = re.compile(r"0x[0-9A-F]{9,}|'\?'|\?\(")
+NAMELESS = re.compile(r"0x[0-9A-F]{9,}|'\?'|(?<![^\s(,.])\?\(")   # a name of its own may end in "?"
 
 
 def main() -> int:
