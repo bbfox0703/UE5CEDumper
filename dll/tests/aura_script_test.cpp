@@ -118,7 +118,7 @@ static void Listing(const std::string& on) {
     blk("a function as statements");
     Same("SCR.01 an event graph, and the events behind each statement" + on, Say(Aura::WalkFunctionScript(g.graph, 0, 100)),
          "bytecode 12\n"
-         "goto [Index]\n"
+         "goto [Index] <OnHit> <OnHeal> <OnIdle>\n"
          "self.bDead = true <OnHit>\n"
          "goto " + [] { char b[16]; snprintf(b, sizeof b, "0x%04X", g.shared); return std::string(b); }() + " <OnHit>\n"
          "Delay(@" + [] { char b[16]; snprintf(b, sizeof b, "0x%04X", g.resume); return std::string(b); }() + ") <OnHeal>\n"
@@ -146,10 +146,12 @@ static void Listing(const std::string& on) {
                            .op(OpLetObj).self(g.owner).var(OpObjectConst, Obj(texture, "Mip", icon))
                            .op(OpLetObj).self(g.owner).var(OpObjectConst, Obj(texture, "Default__Texture2D", icon))
                            .op(OpVirtualFunction).name(static_cast<uint32_t>(FName("Spawn"))).op(OpNameConst)
-                           .name(static_cast<uint32_t>(FName("Socket")), 3).op(OpEndFunctionParms).done());
+                           .name(static_cast<uint32_t>(FName("Socket")), 3)
+                           // Compared by the spelling registered first, shown in the one it is written with.
+                           .op(OpNameConst).raw(FName("jump")).raw(FName("Jump")).raw(0).op(OpEndFunctionParms).done());
     Same("SCR.06 an object and a name as constants" + on, Say(Aura::WalkFunctionScript(g.respawn, 0, 100)),
          "bytecode 6\nself.Owner = Texture2D'/Game/UI/Icon.Icon'\nself.Owner = Texture2D'/Game/UI/Icon.Icon:Mip'\n"
-         "self.Owner = Texture2D\nSpawn('Socket_2')\nreturn\nend");
+         "self.Owner = Texture2D\nSpawn('Socket_2', 'Jump')\nreturn\nend");
 
     Body(g.respawn, Code().op(OpLetBool).self(g.dead).op(OpTrue).op(0xEE).done());
     const auto bad = Aura::WalkFunctionScript(g.respawn, 0, 100);
@@ -164,6 +166,10 @@ static void Without(const std::string& on) {
     check("SCR.11 native" + on, Aura::WalkFunctionScript(g.native, 0, 9).method == "native");
     Head(g.bare + DynOff::USTRUCT_SCRIPT, 0x1000, 16, 16);
     check("SCR.12 a body that does not read" + on, Aura::WalkFunctionScript(g.bare, 0, 9).method == "bytecode_unreadable");
+    Head(g.bare + DynOff::USTRUCT_SCRIPT, 0, 16, 16);
+    check("SCR.14 nor one with a size and no place" + on, Aura::WalkFunctionScript(g.bare, 0, 9).method == "bytecode_unreadable");
+    Head(g.bare + DynOff::USTRUCT_SCRIPT, 0x1000, -1, 16);
+    check("SCR.15 nor one of a negative size" + on, Aura::WalkFunctionScript(g.bare, 0, 9).method == "bytecode_unreadable");
     check("SCR.13 no function" + on, Aura::WalkFunctionScript(0, 0, 9).method.empty());
 }
 

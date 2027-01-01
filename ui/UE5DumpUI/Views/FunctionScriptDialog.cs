@@ -49,6 +49,7 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
     private Place _here;
     private string _heading = "";
     private string _statusText = "";
+    private string _statusColor = "#D4D4D4";
     private List<FunctionScriptRow> _rows = new();
     private List<FunctionScriptRow> _shown = new();
     // The load whose reply may still be shown: a slower one for a function the user has left is dropped.
@@ -223,9 +224,10 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
                 _title.Text = _heading;
             }
             _rows = FunctionScriptListing.Rows(script);
-            _eventsColumn.IsVisible = script.Entries.Count > 0;
+            _eventsColumn.IsVisible = script.Complete && script.Entries.Count > 0;
             (_statusText, bool warning) = FunctionScriptListing.Status(script);
-            Say(_statusText, warning ? "#E0A050" : script.Method == "bytecode" ? "#4EC9B0" : "#D4D4D4");
+            _statusColor = warning ? "#E0A050" : script.Method == "bytecode" ? "#4EC9B0" : "#D4D4D4";
+            Say(_statusText, _statusColor);
             ShowRows(place.At is { } at ? FunctionScriptListing.RowAt(_rows, at) : null);
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested) { /* the dialog is gone */ }
@@ -317,7 +319,9 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
     private async void Open(FunctionScriptCall call)
     {
         _back.Push(_here with { At = Selected?.At });
-        _here = new Place(call.Name, call.FuncAddress, call.Entry);
+        // Only the event graph's first argument is an offset in it. Another function's is a value of its own.
+        bool isEventGraph = call.Name.StartsWith("ExecuteUbergraph", StringComparison.Ordinal);
+        _here = new Place(call.Name, call.FuncAddress, isEventGraph ? call.Entry : null);
         ClearFilter();
         await LoadAsync();
     }
@@ -338,9 +342,11 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
 
     private async void OnCopyClicked(object? sender, RoutedEventArgs e)
     {
-        string text = FunctionScriptListing.ToText(_heading, _statusText, _shown);
-        bool copied = await _platform.CopyToClipboardAsync(text);
-        Say(copied ? Res.Format("str.Script.Copied", _shown.Count) : ClipboardConvenience.NotCopiedText(_heading),
-            copied ? "#4EC9B0" : "#F44747");
+        int load = _load, rows = _shown.Count;
+        bool copied = await _platform.CopyToClipboardAsync(FunctionScriptListing.ToText(_heading, _statusText, _shown));
+        if (load != _load) return;
+        // Next to the status, not in its place: that line may say how far the listing can be trusted.
+        Say(_statusText + " " + (copied ? Res.Format("str.Script.Copied", rows) : ClipboardConvenience.NotCopiedText(_heading)),
+            copied ? _statusColor : "#F44747");
     }
 }

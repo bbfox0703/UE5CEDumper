@@ -120,8 +120,8 @@ std::vector<PropertyUse> PropertyUses(const Script& s);
 
 // ── what runs after what ─────────────────────────────────────────────────────
 
-// For each statement, whether it can run once the script is entered at `entry`: jumps, the flow stack, and the points a
-// latent call names to go on from. Empty when the script was not decoded to its end or no statement starts there.
+// For each statement, whether it can run in a call that asks for the event at `entry`: what stands before the computed
+// jump to it, jumps, the flow stack, and the points a latent call names to go on from. Empty when the script was not decoded to its end or no statement starts there.
 std::vector<bool> Reached(const Script& s, int32_t entry);
 
 // ── text ─────────────────────────────────────────────────────────────────────

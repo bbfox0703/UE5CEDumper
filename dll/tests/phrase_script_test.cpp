@@ -327,8 +327,8 @@ static void Flow() {
         for (size_t i = 0; i < r.size(); ++i) if (r[i]) out += (out.empty() ? "" : " ") + std::to_string(i);
         return out;
     };
-    Eq("F.02 the first event", reach(eventA), "1 2 3 4 5 8 9");
-    Eq("F.03 the second, past its latent call", reach(eventB), "6 7 8 9 10 11 12 13");
+    Eq("F.02 the first event", reach(eventA), "0 1 2 3 4 5 8 9");
+    Eq("F.03 the second, past its latent call", reach(eventB), "0 6 7 8 9 10 11 12 13");
     Eq("F.04 an entry that is no statement", reach(eventB + 1), "");
     Eq("F.05 the computed jump goes nowhere by itself", reach(0), "0");
     Eq("F.08 the statement an offset is in", s.StatementHolding(shared + 3), 8);
@@ -338,6 +338,19 @@ static void Flow() {
     put(patchJump, shared + 1);
     Is("F.12 a script with an odd jump is not sound", s.Sound() && !Decode(c.b, Format::For(504)).Sound());
     Eq("F.06 a jump into a statement is counted", Decode(c.b, Format::For(504)).oddJumps, 1);
+    {   // A flow stack's graph pushes its return in front of the computed jump: each event comes to it.
+        Code g;
+        g.op(OpPushExecutionFlow);
+        const int32_t patch = g.at();
+        g.i32(0).op(OpComputedJump).self(Hit);
+        const int32_t event = g.at();
+        g.op(OpPopExecutionFlow);
+        const int32_t back = g.at();
+        std::memcpy(g.b.data() + patch, &back, 4);
+        g.done();
+        const std::vector<bool> r = Reached(Decode(g.b, Format::For(504)), event);
+        Is("F.13 the return pushed ahead of every event", r == std::vector<bool>({ true, true, true, true, false }));
+    }
     c.b.resize(c.b.size() - 1);
     Is("F.07 a script with no end has no flow", Reached(Decode(c.b, Format::For(504)), eventA).empty());
 }
@@ -345,10 +358,12 @@ static void Flow() {
 static void Stops() {
     auto stop = [](const Code& c) { const Script s = Decode(c.b, Format::For(504)); return StopText(s); };
     Eq("E.01 no byte", stop(Code()), "no end of script at 0x0000");
+    Eq("E.07 a text of no known kind", stop(Code().op(OpTextConst).op(0xFF)), "unknown byte 0xFF at 0x0001");
+    Eq("E.08 nor in 5.8", StopText(Decode(Code().op(OpTextConst).op(0xFF).b, Format::For(508))), "unknown byte 0xFF at 0x0001");
     Eq("E.02 an unknown opcode", stop(Code().op(OpNothing).op(0xEE)), "unknown byte 0xEE at 0x0001");
-    Eq("E.03 an operand past the end", stop(Code().op(OpInstanceVariable).i32(0)), "the expression at 0x0001 runs past the end");
-    Eq("E.04 a string with no end", stop(Code().op(OpStringConst).op('a')), "the expression at 0x0002 runs past the end");
-    Eq("E.05 a list with no end", stop(Code().op(OpFinalFunction).ptr(Heal).op(OpTrue)), "the expression at 0x000A runs past the end");
+    Eq("E.03 an operand past the end", stop(Code().op(OpInstanceVariable).i32(0)), "the bytes end inside an expression, at 0x0001");
+    Eq("E.04 a string with no end", stop(Code().op(OpStringConst).op('a')), "the bytes end inside an expression, at 0x0002");
+    Eq("E.05 a list with no end", stop(Code().op(OpFinalFunction).ptr(Heal).op(OpTrue)), "the bytes end inside an expression, at 0x000A");
     Eq("E.06 no end of script", stop(Code().op(OpNothing)), "no end of script at 0x0001");
     {
         // What was decoded before the bad byte stays, so a caller can show it.

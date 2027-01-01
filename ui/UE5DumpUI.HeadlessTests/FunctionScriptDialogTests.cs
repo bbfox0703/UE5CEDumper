@@ -21,7 +21,9 @@ public class FunctionScriptDialogTests
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            if (method!.Name != nameof(IDumpService.WalkFunctionScriptAsync)) throw new NotSupportedException(method.Name);
+            if (method!.Name == nameof(IDumpService.WalkFunctionPropsAsync))
+                return Task.FromException<FunctionPropRefsResult>(new InvalidOperationException("pipe closed"));
+            if (method.Name != nameof(IDumpService.WalkFunctionScriptAsync)) throw new NotSupportedException(method.Name);
             var (addr, first) = ((string)args![0]!, (int)args[1]!);
             Asked.Add((addr, first));
             return Task.FromResult(addr switch
@@ -34,6 +36,11 @@ public class FunctionScriptDialogTests
                 "0xB" => Script("ExecuteUbergraph_Door", first, 2, [new() { At = 40, Name = "Open" }],
                     new() { At = 0, Text = "goto [EntryPoint]" }, new() { At = 20, Text = "return" },
                     new() { At = 40, Text = "self.Angle = 90.0", Events = [0] }),
+                "0xD" => Script("Child", first, 100, [],
+                    new FunctionScriptLine { Text = "Parent.AddScore(5)",
+                            Calls = [new() { Name = "AddScore", FuncAddress = "0xA", Entry = 5 }] }),
+                "0xE" => new FunctionScriptResult { Method = "bytecode", Stop = "unknown byte 0xEE at 0x0009", Total = 1,
+                    Entries = [new() { At = 9, Name = "Tick" }], Lines = [new() { Text = "return" }] },
                 _ => new FunctionScriptResult { Method = "native" },
             });
         }
@@ -127,6 +134,41 @@ public class FunctionScriptDialogTests
         Assert.False(d.Can("str.Script.Jump"));
         Assert.False(d.Can("str.Script.OpenCall"));   // a call by name: no one function to open
         d.Close();
+    });
+
+    /// <summary>Only the event graph takes an offset in itself: another function's first argument is its own.</summary>
+    [Fact]
+    public Task A_called_functions_argument_is_not_taken_for_an_offset() => Headless.Run(() =>
+    {
+        var d = new Driver("0xD");
+        d.Select(0);
+        d.Click("str.Script.OpenCall");
+        Assert.Equal(3, d.Rows.Length);
+        Assert.Null(d.Selected);
+        d.Close();
+    });
+
+    [Fact]
+    public Task A_copy_leaves_the_warning_on_screen() => Headless.Run(() =>
+    {
+        var d = new Driver("0xE");
+        Assert.False(d.Grid.Columns[2].IsVisible);   // what an event reaches is not known here
+        d.Click("str.Script.Copy");
+        Assert.True(d.Says("unknown byte 0xEE at 0x0009"));
+        d.Close();
+    });
+
+    [Fact]
+    public Task The_Props_filter_does_not_cover_a_failed_scan_with_a_result() => Headless.Run(() =>
+    {
+        LiveFuncsLayout.LoadAppResources();
+        var w = new FunctionPropsDialog("Open", "0xA", DispatchProxy.Create<IDumpService, Scripts>(),
+                                        new ExperimentalCheckboxTests.BlankPlatform());
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        w.GetVisualDescendants().OfType<CheckBox>().First().IsChecked = false;
+        Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Scan failed: pipe closed");
+        w.Close();
     });
 
     [Fact]

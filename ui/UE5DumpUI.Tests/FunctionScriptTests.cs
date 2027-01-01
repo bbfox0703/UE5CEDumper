@@ -95,12 +95,20 @@ public class FunctionScriptTests
     public void An_offset_finds_its_statement(int at, string text)
         => Assert.Equal(text, FunctionScriptListing.RowAt(FunctionScriptListing.Rows(Graph()), at)!.Text);
 
+    [Theory]
+    [InlineData("Health", "Health")]
+    [InlineData("Slots[].Stats.Health", "Health")]
+    public void A_field_is_looked_for_by_its_own_name(string field, string filter)
+        => Assert.Equal(filter, FunctionScriptListing.FieldFilter(field));
+
     [Fact]
     public void No_statement_is_found_in_an_empty_listing() => Assert.Null(FunctionScriptListing.RowAt([], 0));
 
     [Theory]
     [InlineData("bytecode", true, 0, "4 statement(s), 1,234 bytes of bytecode, 2 event(s).", false)]
     [InlineData("bytecode", false, 0, "Not the whole function: unknown byte 0xEE at 0x0020.", true)]
+    [InlineData("bytecode", false, 0, "an event's name does not filter it", true)]
+    [InlineData("bytecode", false, 3, "Not the whole function", true)]
     [InlineData("bytecode", true, 3, "3 jump(s) lead to no statement", true)]
     [InlineData("native", false, 0, "native (C++) function", false)]
     [InlineData("blueprint_no_script", false, 0, "no body", false)]

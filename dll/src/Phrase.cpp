@@ -153,8 +153,8 @@ constexpr int kMaxDepth = 64;
 // A text constant's kinds, as one list for every version (Format::textNotes says how the byte maps to it).
 enum TextKind { TextEmpty, TextLocalized, TextLocalizedNotes, TextInvariant, TextLiteral, TextTable, TextUnknown };
 TextKind TextKindOf(uint8_t b, const Format& f) {
-    if (b > 1 && !f.textNotes) ++b;
-    return b < TextUnknown ? static_cast<TextKind>(b) : TextUnknown;
+    const int kind = b > 1 && !f.textNotes ? b + 1 : b;
+    return kind < TextUnknown ? static_cast<TextKind>(kind) : TextUnknown;
 }
 
 class Reader {
@@ -451,7 +451,7 @@ std::string StopText(const Script& s) {
         std::snprintf(buf, sizeof buf, "unknown byte 0x%02X at 0x%04X", s.stopOp, s.stopAt);
         break;
     case Stop::PastEnd:
-        std::snprintf(buf, sizeof buf, "the expression at 0x%04X runs past the end", s.stopAt);
+        std::snprintf(buf, sizeof buf, "the bytes end inside an expression, at 0x%04X", s.stopAt);
         break;
     case Stop::TooDeep:
         std::snprintf(buf, sizeof buf, "the expressions are nested too deep at 0x%04X", s.stopAt);
@@ -524,6 +524,9 @@ std::vector<bool> Reached(const Script& s, int32_t entry) {
     std::vector<int32_t> todo{ start };
     auto go = [&](int32_t i) { if (i >= 0 && i < count && !seen[i]) { seen[i] = true; todo.push_back(i); } };
     seen[start] = true;
+    // The call runs from the first statement to the computed jump before it is at the entry. With a flow stack, what it
+    // pushes there is the return that the event's last pop leads to.
+    go(0);
     while (!todo.empty()) {
         const int32_t i = todo.back();
         todo.pop_back();

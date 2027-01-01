@@ -258,7 +258,7 @@ public sealed class PropertyXrefDialog : ManagedDialogWindow
             // Filtered by the field, so that the listing opens on the statements this row counts.
             if (_grid.SelectedItem is PropertyXrefMatch x)
                 await FunctionScriptDialog.ShowForFunctionAsync(
-                    x.FunctionName, x.FunctionAddress, _dump, _platform, _classMode ? "" : _fieldName, this);
+                    x.FunctionName, x.FunctionAddress, _dump, _platform, _classMode ? "" : FunctionScriptListing.FieldFilter(_fieldName), this);
         };
         btnRow.Children.Add(_btnScript);
         ToolTip.SetTip(_btnScript, Res.Get("str.Tip.Script.Open"));

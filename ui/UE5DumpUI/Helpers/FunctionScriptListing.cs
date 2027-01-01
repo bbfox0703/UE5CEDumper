@@ -76,6 +76,10 @@ public static class FunctionScriptListing
             : rows.Where(r => ObjectTreeFilter.MatchesAllTerms(terms, r.AtText, r.Text, r.Events)).ToList();
     }
 
+    /// <summary>The filter that finds a field's statements. A field found inside a struct is named by its whole path
+    /// ("Slots[].Stats.Health"), and a statement writes it after whatever holds the struct there.</summary>
+    public static string FieldFilter(string fieldName) => fieldName[(fieldName.LastIndexOf('.') + 1)..];
+
     /// <summary>The statement at an offset; for an offset inside a statement, that statement.</summary>
     public static FunctionScriptRow? RowAt(IReadOnlyList<FunctionScriptRow> rows, int at)
         => rows.LastOrDefault(r => !r.IsLabel && r.At <= at);
@@ -95,8 +99,13 @@ public static class FunctionScriptListing
         string text = script.Entries.Count > 0
             ? Res.Format("str.Script.CountEvents", script.Total, script.ScriptBytes, script.Entries.Count)
             : Res.Format("str.Script.Count", script.Total, script.ScriptBytes);
-        if (script.OddJumps > 0) return (text + " " + Res.Format("str.Script.OddJumps", script.OddJumps), true);
-        return script.Complete ? (text, false) : (text + " " + Res.Format("str.Script.Stopped", script.Stop), true);
+        if (script.OddJumps > 0) text += " " + Res.Format("str.Script.OddJumps", script.OddJumps);
+        if (!script.Complete)
+        {
+            text += " " + Res.Format("str.Script.Stopped", script.Stop);
+            if (script.Entries.Count > 0) text += " " + Res.Get("str.Script.NoReach");
+        }
+        return (text, script.OddJumps > 0 || !script.Complete);
     }
 
     /// <summary>The rows as text, under the function's name and the status line, so that a listing that stopped says so

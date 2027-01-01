@@ -302,7 +302,7 @@ internal static class McpTools
             Pipe(game, "read_function_script", "A Blueprint function's script",
                 "A Blueprint function's bytecode as text, one statement a line: what it reads, writes, calls and "
                 + "compares with. method says why there is none (native: machine code; blueprint_no_script: no body). "
-                + "complete=false: stop says where the decoder gave up, and the lines before it are still right. "
+                + "complete=false: stop says where the decoder gave up; the lines before it are still right, and none has events. "
                 + "odd_jumps above 0: misread, do not rely on it. An event graph (ExecuteUbergraph_*) lists its events "
                 + "in entries, and each line's events are indices into it. calls[].func_addr opens the called function.",
                 [("func_addr", McpSchema.Addr("The UFunction's address (addr in read_functions)."), true),

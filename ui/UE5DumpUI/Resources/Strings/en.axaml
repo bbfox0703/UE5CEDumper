@@ -659,6 +659,7 @@
     <sys:String x:Key="str.Script.CountEvents">{0:N0} statement(s), {1:N0} bytes of bytecode, {2:N0} event(s).</sys:String>
     <!-- {0} = what it stopped on and where, in the DLL's words: "unknown byte 0xEE at 0x01F4" -->
     <sys:String x:Key="str.Script.Stopped">Not the whole function: {0}. The statements before that are shown, and nothing after it is guessed.</sys:String>
+    <sys:String x:Key="str.Script.NoReach">Which statements an event reaches is not known for such a script, so an event's name does not filter it.</sys:String>
     <sys:String x:Key="str.Script.OddJumps">{0:N0} jump(s) lead to no statement, so the bytecode was misread: do not rely on this text.</sys:String>
     <sys:String x:Key="str.Script.Native">A native (C++) function: it has no bytecode. Disassemble in CE opens its machine code.</sys:String>
     <sys:String x:Key="str.Script.NoBody">A script function with no body: a delegate's signature, or an event that this class declares and does not fill in.</sys:String>
@@ -672,7 +673,7 @@
     <sys:String x:Key="str.Tip.Script.OpenCall">Show the script of the function that the selected statement calls, at the event's start for a call into the event graph. Not for a call by name: which function runs then depends on the object. Double-clicking the row does the same.</sys:String>
     <sys:String x:Key="str.Script.Copy">Copy listing</sys:String>
     <sys:String x:Key="str.Tip.Script.Copy">Copy the rows shown as text, with the function's name and the line above the list.</sys:String>
-    <sys:String x:Key="str.Script.Copied">Copied {0:N0} row(s)</sys:String>
+    <sys:String x:Key="str.Script.Copied">Copied {0:N0} row(s).</sys:String>
     <sys:String x:Key="str.Script.Close">Close</sys:String>
     <sys:String x:Key="str.FunctionProps.WriteSitesHeader">Write sites</sys:String>
     <sys:String x:Key="str.Tip.FunctionProps.WriteSitesHeader">The native instructions that write this field, found in the function's machine code: the first, and how many more. A field written in more places than the DLL keeps ends with '…'. Empty for a read and for Blueprint bytecode.</sys:String>

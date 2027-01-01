@@ -29,6 +29,22 @@ builds ≤696 in
 
 -----
 
+## 2027-01-01 (build 3859) — A Blueprint function can be read as text
+
+- **Script view** `[BP-SCRIPT-DECODER-2027-01-01]`. **Script** on a function shows its bytecode, one statement a line, e.g.
+  `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. It is on the function rows of Live Walker,
+  Interesting Functions and Live Funcs, in the Props dialog, and in the list of functions that use a field, where it opens
+  on the statements that use it. A jump can be followed and a called function opened in the same window, with Back. In an event
+  graph each event's start is marked, and each statement names the events that reach it. `if` blocks and loops are not rebuilt.
+- **It does not guess.** At a byte that it does not know it stops, says where, and shows what came before.
+- **The lists of functions that use a field, and the Props list, are exact for Blueprint functions.** A write through another
+  object, a struct or an array counts as a write, a field is credited to the events that really reach it, and bytes that only
+  looked like the field's address no longer count. The Props dialog says so when a script could only be searched.
+- New pipe command `walk_function_script`; `walk_function_props` has a new key `decoded`. New MCP tool `read_function_script`.
+- Measured with `tools/verify/script_census.py`, which decodes every Blueprint function of a running game: Solarpunk (UE 5.7),
+  7,710 functions, 3.2 MB and 118,799 statements, all understood, no jump that leads nowhere; its largest event graph (95 KB,
+  237 events) takes 0.06 s. The test projects for 4.23, 4.27, 5.1, 5.4, 5.8 and 5.9 as well.
+
 ## 2027-01-01 (build 3858) — God Mode OFF leaves the game's own protection, and the object picker finds every subclass
 
 Fourteen faults found by re-reading the files that no recent work had touched, and one guard `[COLDSWEEP-2027-01-01]`.

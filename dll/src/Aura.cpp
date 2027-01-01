@@ -7139,17 +7139,19 @@ AllFunctionsResult EnumerateAllFunctions(bool gameOnly, int maxEntries) {
 
 // A function's bytecode, UStruct::Script { Data*, Num, Max }.
 enum class ScriptRead {
-    None,         // no bytecode, or a header that is none
+    None,         // no bytecode: an empty header
+    BadHeader,    // one that did not read or cannot be right: a wrong USTRUCT_SCRIPT, or an object that is gone
     Unreadable,   // a plausible header whose buffer did not read: a freed one, or a wrong USTRUCT_SCRIPT
     Read,
 };
-// `out` is as long as the header says, unless there is None.
+// `out` is as long as the header says, for the last two.
 static ScriptRead ReadScript(uintptr_t funcAddr, std::vector<uint8_t>& out) {
     uintptr_t data = 0;
     int32_t num = 0;
-    Macht::ReadSafe(funcAddr + DynOff::USTRUCT_SCRIPT,        data);
-    Macht::ReadSafe(funcAddr + DynOff::USTRUCT_SCRIPT + 0x08, num);
-    if (!data || num <= 0 || num > (1 << 22)) return ScriptRead::None;
+    if (!Macht::ReadSafe(funcAddr + DynOff::USTRUCT_SCRIPT, data)
+        || !Macht::ReadSafe(funcAddr + DynOff::USTRUCT_SCRIPT + 0x08, num)) return ScriptRead::BadHeader;
+    if (num == 0) return ScriptRead::None;
+    if (!data || num < 0 || num > (1 << 22)) return ScriptRead::BadHeader;
     out.resize(static_cast<size_t>(num));
     return Macht::ReadBytesSafe(data, out.data(), out.size()) ? ScriptRead::Read : ScriptRead::Unreadable;
 }
@@ -7341,7 +7343,7 @@ PropertyXrefResult FindPropertyXrefs(uintptr_t propAddr, bool gameOnly,
             tr.funcsScanned++;
 
             const ScriptRead read = ReadScript(obj, buf);
-            if (read == ScriptRead::None) continue;
+            if (read == ScriptRead::None || read == ScriptRead::BadHeader) continue;
             tr.funcsWithScript++;
             if (read != ScriptRead::Read) continue;
             const int32_t scriptNum = static_cast<int32_t>(buf.size());
@@ -7897,6 +7899,7 @@ FunctionPropRefResult WalkFunctionPropertyRefs(uintptr_t funcAddr) {
     std::vector<uint8_t> buf;
     switch (ReadScript(funcAddr, buf)) {
     case ScriptRead::None:
+    case ScriptRead::BadHeader:
         // Empty/native bytecode → Path 2 x64 disassembly fallback (heuristic).
         out.method = AnalyzeNativeFunctionProps(funcAddr, out);
         return out;
@@ -8003,10 +8006,11 @@ public:
         });
     }
     std::string Name(const uint8_t* scriptName) override {
-        int32_t index = 0, number = 0;     // FScriptName: the index, the index it is shown with, the number
+        int32_t index = 0, shown = 0, number = 0;     // FScriptName
         memcpy(&index, scriptName, 4);
+        memcpy(&shown, scriptName + 4, 4);
         memcpy(&number, scriptName + 8, 4);
-        return Serie::GetString(index, number);
+        return Serie::GetString(Serie::TextIndex(index, shown), number);
     }
 
 private:
@@ -8025,10 +8029,14 @@ FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32
     FunctionScriptResult out;
     if (!funcAddr) return out;
     std::vector<uint8_t> buf;
-    switch (ReadScript(funcAddr, buf)) {
-    case ScriptRead::None: {
+    const ScriptRead read = ReadScript(funcAddr, buf);
+    switch (read) {
+    case ScriptRead::None:
+    case ScriptRead::BadHeader: {
+        // A native function's Script is never looked at, so nothing is lost when it does not read.
         const uint32_t flags = ReadFunctionFlags(funcAddr);
-        out.method = flags == 0 ? "none" : IsScriptFunctionFlags(flags) ? "blueprint_no_script" : "native";
+        out.method = flags == 0 ? "none" : !IsScriptFunctionFlags(flags) ? "native"
+                   : read == ScriptRead::None ? "blueprint_no_script" : "bytecode_unreadable";
         return out;
     }
     case ScriptRead::Unreadable: out.method = "bytecode_unreadable"; break;

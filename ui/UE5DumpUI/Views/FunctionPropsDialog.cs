@@ -70,6 +70,7 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
     private int _lastUnmapped;
     private bool _lastBudgetHit;
     private bool _lastDecoded;
+    private bool _scanned;   // there is a result for the filter to work on; without one the status line says why
 
     /// <summary>[AOBM-FUNC-DISASM] App-global AOBMaker bridge for the "Disassemble in CE" button, set by the main window
     /// the same way as <see cref="PropertyXrefDialog.SharedAobMaker"/>. Null hides nothing: the button just stays off.</summary>
@@ -158,7 +159,7 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
             FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        _classFieldsOnly.IsCheckedChanged += (_, _) => ApplyFilter();
+        _classFieldsOnly.IsCheckedChanged += (_, _) => { if (_scanned) ApplyFilter(); };
         Grid.SetColumn(_classFieldsOnly, 2);
         topRow.Children.Add(_classFieldsOnly);
         ToolTip.SetTip(_classFieldsOnly, "Show only class-member fields (hide the function's "
@@ -422,6 +423,7 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
         }
 
         _btnRefresh.IsEnabled = false;
+        _scanned = false;
         _statusLabel.Text = "Scanning…";
         _statusLabel.Foreground = new SolidColorBrush(Color.Parse("#808080"));
 
@@ -447,6 +449,7 @@ public sealed class FunctionPropsDialog : ManagedDialogWindow
             }
             else
             {
+                _scanned = true;
                 ApplyFilter();
             }
         }

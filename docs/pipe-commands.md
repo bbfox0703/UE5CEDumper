@@ -1688,7 +1688,7 @@ Lists a Blueprint function's bytecode as text, one statement a line. Read-only.
 |---|---|---|
 | `query_addr` | string | The request's `func_addr`, as sent. |
 | `func_name` / `owner_class` | string | The function, and the class it is declared in. |
-| `method` | string | `"bytecode"`, or why there is none: `"native"` (its code is machine code), `"blueprint_no_script"` (a script function with no body), `"bytecode_unreadable"`, `"none"` (its flags do not read). |
+| `method` | string | `"bytecode"`, or why there is none: `"native"` (its code is machine code), `"blueprint_no_script"` (a script function with no body), `"bytecode_unreadable"` (its bytecode, or the header that says where it is, does not read), `"none"` (its flags do not read). |
 | `script_bytes` | int | Bytecode size. |
 | `complete` | bool | Decoded to its end. |
 | `stop` / `stop_at` | string / int | Present when not complete: why it stopped and at which offset, e.g. `unknown byte 0xEE at 0x01F4`. The statements before it are sent. |
@@ -1699,7 +1699,7 @@ Lists a Blueprint function's bytecode as text, one statement a line. Read-only.
 | `lines[].at` / `op` / `text` | int / string / string | Offset, opcode name without its `EX_`, and the statement, e.g. `self.Health = KismetMathLibrary.Subtract_FloatFloat(self.Health, Damage)`. |
 | `lines[].target` | int | Present for a jump or a push: the offset it names. |
 | `lines[].calls[]` | array | Present when it calls: `name`; `func_addr` unless the call is by name (which function runs then depends on the object); `entry` when the first argument is an integer constant (an event's start in the event graph). |
-| `lines[].events` | array of int | Present in an event graph: the events it can be reached from, as indices into `entries`. |
+| `lines[].events` | array of int | Present in an event graph, on a statement that an event reaches: those events, as indices into `entries`. When `complete` is `false`, what reaches a statement is not known, and no line has the key. |
 
 **Errors and notes**
 - `"Missing func_addr"`. A byte that is no known opcode stops the listing; nothing after it is guessed.
