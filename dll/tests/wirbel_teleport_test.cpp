@@ -6474,6 +6474,7 @@ constexpr const char* kRelLineHorizontal =
 static_assert(kSlots == 3, "MRK plants and recalls slots 0, 1 and 2: the middle one and the last valid one");
 constexpr int kSlotFirst = 0, kSlotMiddle = 1, kSlotLast = kSlots - 1;
 constexpr int32_t kRcNotRun = -5;        // what Stark answers for an invoke the game thread did not run
+constexpr int32_t kRcFaulted = -4;       // ... and for one that faulted inside the game
 constexpr int32_t kVisibility = 0;       // the trace channel a default engine maps to Visibility
 constexpr uint8_t kTierInvoke = 1;       // TeleportPawnTo's tier when an engine setter moved the pawn
 constexpr uint8_t kSourceRaw = 0, kSourceInvoke = 1;   // GetPose's outSource: the raw read, or K2_GetActorLocation
@@ -6569,6 +6570,14 @@ static void Refused(const std::string& id, int32_t rc, int32_t want, const std::
 static int32_t RunRecallMarker(bool force) {
     uint8_t t = kTierSentinel;
     return Wirbel::RecallMarker(kSlotFirst, force, &t);
+}
+// The world pose an attached pawn is at before a jump, as Wirbel itself reads it.
+static Wirbel::Pose FxStartPoseAttached() {
+    Wirbel::Pose p{};
+    char map[kMapCap] = {};
+    uint8_t src = kByteSentinel;
+    std::ignore = Wirbel::GetPose(p, map, kMapCap, &src);
+    return p;
 }
 static int32_t RunExplicit() {
     uint8_t t = kTierSentinel;
@@ -7139,6 +7148,15 @@ static void BlockLast() {
         const int32_t rc = RunExplicit();
         check("LAST.06 nothing saved before: the failed jump leaves the slot empty", rc == Wirbel::TP_ERR_INVOKE && !FxLastNow().Valid,
               FxS(rc) + " " + FxMarkerStr(FxLastNow()));
+        // -4 = the call faulted inside the game, possibly after it had moved the pawn: the way back is kept.
+        FxReset();
+        for (const FxKind k : { FxKind::SetActorLoc, FxKind::SetWorldLoc }) FxRcAlways(k, kRcFaulted);
+        FxAttach(true);
+        FxPlantLast(PlantedLast());
+        const Wirbel::Marker start = FxMarker(FxStartPoseAttached(), kMapA);
+        const int32_t faulted = RunExplicit();
+        check("LAST.06 a setter that faulted may have moved the pawn: the undo slot holds the pose before the jump",
+              faulted == Wirbel::TP_ERR_INVOKE && FxMarkerEq(FxLastNow(), start), FxS(faulted) + " " + FxMarkerStr(FxLastNow()));
     }
 
     // ── LAST.03: a setter still queued on a free pawn moves it later, so the slot keeps the pose before the jump ──
