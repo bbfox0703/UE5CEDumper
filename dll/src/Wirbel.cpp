@@ -1077,6 +1077,12 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
 
     bool attachedForWrite = (c.attachParentOff >= 0)
                             && ReadPtrAt(c.root, c.attachParentOff) != 0;
+    if (!moved && attachedForWrite) {
+        // [TELEPORT-NOT-THERE-2027-01-01] An attached root's RelativeLocation is its offset from the parent: the world
+        // position written there would put the pawn somewhere else, so nothing is written.
+        LOG_WARN("Teleport: no setter moved the pawn and it is attached -- no raw write, nothing moved");
+        return haveFn ? TP_ERR_INVOKE : TP_ERR_REFLECTION;
+    }
     if (!moved) {
         tier = 2;
         uint8_t raw[24] = {};
@@ -1087,10 +1093,8 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
         LOG_WARN("Teleport: tier-2 raw RelativeLocation write (no transform update "
                  "— may not move the visual)");
         // Deep force: with no K2 setter, also rewrite the cached world transform
-        // (ComponentToWorld) so the renderer/CMC actually move. World==relative
-        // only when not attached.
-        if (!attachedForWrite)
-            DeepForceWorldPos(c, oldPos, xyz);
+        // (ComponentToWorld) so the renderer/CMC actually move.
+        DeepForceWorldPos(c, oldPos, xyz);
     }
     if (tierOut) *tierOut = tier;
 
@@ -1106,6 +1110,7 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
     // K2_GetActorLocation is unreliable on some games (it can return
     // (0,0,0)), so trust rawRel in that case. Only when attached do we need
     // K2_GetActorLocation (rawRel would be parent-relative then).
+    // False when the answer is an attached pawn's parent-relative numbers, which say nothing of where it stands.
     auto currentWorld = [&](double out[3]) {
         double rawRel[3] = {};
         ReadVec3Mem(c.root + static_cast<uintptr_t>(c.relLocOff), c.relLocSize, rawRel);
@@ -1113,6 +1118,7 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
         bool gotWorld = GetActorWorld(c.pawn, world);
         if (attached && gotWorld) { out[0]=world[0]; out[1]=world[1]; out[2]=world[2]; }
         else { out[0]=rawRel[0]; out[1]=rawRel[1]; out[2]=rawRel[2]; }
+        return !attached || gotWorld;
     };
 
     constexpr double kReachedEps = 60.0;   // ~ capsule radius
@@ -1157,8 +1163,11 @@ int32_t TeleportPawnTo(const Chain& c, const double xyz[3], const double* destPy
         SetCmcMode(cmc, 3);                          // MOVE_Falling — re-ground
         InvokeSetActorLocation(c.pawn, xyz);         // re-assert after thaw…
         TeleportViaComponent(c, xyz);                // …and re-refresh the transform
-        currentWorld(cur);
-        if (dist3(cur, xyz) <= kReachedEps)
+        const bool known = currentWorld(cur);
+        const bool there = dist3(cur, xyz) <= kReachedEps;
+        // [TELEPORT-NOT-THERE-2027-01-01] The calls ran, so the code stays 0; tier 0 says the pawn is not there.
+        if (known && !there && tierOut) *tierOut = 0;
+        if (there)
             LOG_INFO("Teleport: CMC-freeze force succeeded -> cur=(%.1f,%.1f,%.1f)",
                      cur[0], cur[1], cur[2]);
         else

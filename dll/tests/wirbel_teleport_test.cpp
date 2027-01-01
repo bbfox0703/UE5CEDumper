@@ -5807,8 +5807,8 @@ static void G3Comp() {
     {
         const G3Out o = G3Recall();
         check("COMP.01 component setters: on an attached root K2_SetRelativeLocation is never tried -- "
-              "K2_SetWorldLocation failing goes straight to tier 2",
-              o.rc == Wirbel::TP_OK && o.tier == 2 && FxCount(K::SetRelLoc) == 0 && FxCount(K::SetWorldLoc) == 1,
+              "K2_SetWorldLocation failing ends the move, refused",
+              o.rc == Wirbel::TP_ERR_INVOKE && FxCount(K::SetRelLoc) == 0 && FxCount(K::SetWorldLoc) == 1,
               G3Got(o));
     }
     FxReset();
@@ -6105,7 +6105,7 @@ static void G3Frz() {
               FxCallStr(sal1) + " / " + FxCallStr(sal2));
     }
 
-    // FRZ.05: the game puts the pawn back after the thaw, so the freeze does not stick -- still TP_OK.
+    // FRZ.05: the game puts the pawn back after the thaw, so the freeze does not stick: TP_OK at tier 0.
     FxReset();
     FxMoveMode(K::SetActorLoc, FxMove::Lies);
     FxMoveMode(K::SetWorldLoc, FxMove::Lies);
@@ -15658,8 +15658,8 @@ static void FrzRefusedRawWrite() {
           FxLogCount(g3::FreezeEnter(kStart, true), 'W') == 1 && sawThaw && FxEq3(relAtThaw, kStart) &&
               FxEq3(c2wAtThaw, kStart),
           FxLogDump() + " at thaw " + FxArrStr(relAtThaw) + " / " + FxArrStr(c2wAtThaw));
-    check("FRZ.11 refused raw write: the op answers 0 at tier 1 -- the setter that moved it reported success",
-          o.rc == Wirbel::TP_OK && o.tier == H1::kTierInvoke, G3Got(o));
+    check("FRZ.11 refused raw write: the op answers 0 at tier 0 -- the setters reported success and the pawn is not there",
+          o.rc == Wirbel::TP_OK && o.tier == 0, G3Got(o));
     check("FRZ.11 refused raw write: the freeze still thaws -- two SetMovementMode on CMC_0, NewMovementMode 0 "
           "(MOVE_None) then 3 (MOVE_Falling), so CharacterMovement is not left frozen",
           FxCount(K::SetMoveMode) == H1::kFreezeModeCalls &&
@@ -15705,9 +15705,9 @@ static void RtRefusedFreezeWrite() {
     FxClearRecorders();
     const G3Out o = G3Recall(/*hasRot=*/true);
     const FxCall rot = FxNth(K::SetCtrlRot);
-    check("RT.02 refused write in the freeze: 0 at tier 1, and after the freeze's verdict read RecallTo restores the "
+    check("RT.02 refused write in the freeze: 0 at tier 0, and after the freeze's verdict read RecallTo restores the "
           "facing and settles -- the calls end [GetLoc Hero_0, SetCtrlRot PC_0, StopMove PC_0, StopMoveNow CMC_0]",
-          o.rc == Wirbel::TP_OK && o.tier == H1::kTierInvoke &&
+          o.rc == Wirbel::TP_OK && o.tier == 0 &&
               G3CallsAre({ { K::SetActorLoc, g_hero0 }, { K::GetLoc, g_hero0 }, { K::SetMoveMode, g_cmc0 },
                            { K::SetActorLoc, g_hero0 }, { K::SetWorldLoc, ro }, { K::SetMoveMode, g_cmc0 },
                            { K::SetActorLoc, g_hero0 }, { K::SetWorldLoc, ro }, { K::GetLoc, g_hero0 },
