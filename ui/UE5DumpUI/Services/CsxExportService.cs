@@ -168,7 +168,7 @@ public static class CsxExportService
         // container element struct values, and struct fields inside drilled targets).
         if (!string.IsNullOrEmpty(structField.StructDataAddr)
             && resolvedStructs != null
-            && resolvedStructs.TryGetValue(structField.StructDataAddr, out var innerFields)
+            && CeXmlExportService.TryGetResolvedStruct(resolvedStructs, structField.StructDataAddr, structField.StructClassAddr, out var innerFields)
             && innerFields.Count > 0)
         {
             foreach (var inner in innerFields)
@@ -850,7 +850,8 @@ public static class CsxExportService
         {
             var elemAddr = AbsAddr(dataBase, (long)elem.Index * elemSize);
             if (elemAddr.Length > 0 && resolvedStructs != null
-                && resolvedStructs.TryGetValue(elemAddr, out var walked) && walked.Count > 0)
+                && CeXmlExportService.TryGetResolvedStruct(resolvedStructs, elemAddr, arrField.ArrayStructClassAddr, out var walked)
+                && walked.Count > 0)
             {
                 fields.Add(new LiveFieldValue
                 {
@@ -861,6 +862,17 @@ public static class CsxExportService
                     StructDataAddr = elemAddr,
                     StructClassAddr = arrField.ArrayStructClassAddr,
                 });
+                // A member struct with nothing reflected leaves no row in the walk; its bytes stay listed.
+                foreach (var sub in elem.StructFields ?? [])
+                    if (sub.TypeName == "StructProperty" && sub.Size > 0
+                        && !walked.Any(w => w.Offset >= sub.Offset && w.Offset < sub.Offset + sub.Size))
+                        fields.Add(new LiveFieldValue
+                        {
+                            Name = $"[{elem.Index}] / {sub.Name}",
+                            TypeName = "StructProperty",
+                            Offset = elem.Index * elemSize + sub.Offset,
+                            Size = sub.Size,
+                        });
                 continue;
             }
 

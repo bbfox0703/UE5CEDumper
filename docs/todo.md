@@ -188,6 +188,15 @@ grep for here.
   one of its rows finds the table by its name (or follows the saved path from GWorld / GameEngine) and the row by its name.
   Two tables of one name, another row struct, or a removed row are not guessed at.
 - `[CLASSCACHE-FRONTED-2026-09-09]`: no way to force a class layout to be re-read (normal use unaffected).
+- 🟡 `[CSX-EMPTY-STRUCT-ROW-2027-01-01]` (LOW, found by the review of build 3853): the shared struct resolver
+  (`CeXmlExportService.ResolveStructRecursiveAsync`) adds no row for a struct whose own walk gives none (an opaque handle
+  such as FInstancedStruct), so its bytes are missing from a CSX inside another struct or a map value. A struct array's
+  element keeps them, from its own member list. A row from the resolver would reach Copy CE XML too: decide there first.
+- ✅ `[REVIEW-3853-2027-01-01]`: nine findings of that review fixed. A class path with a space in it
+  (`[CLASS-PATH-SPACE-2027-01-01]`) was cut at the space; a CSX took a struct array's element for its first member struct,
+  which has the same address, when that one was resolved first; a DataTable bookmark missed a table saved on its own
+  fields, a row past the first 64, a name in another case, and the selected row's new slot, and it replaced a view the
+  user had gone to while it searched.
 - CE export drilldown: ✅ a CSX struct array's elements open like a map's (2027-01-01, `[CSX-STRUCT-ARRAY-NESTED-2027-01-01]`);
   left: a "UE FName to String" CE custom type (M–L).
 - Snapshot capture of one chosen class's instances.
@@ -1800,7 +1809,8 @@ DisplayMethod note said "verbatim" where CE also takes the ordinal (`d806c06a`);
 decoder matched `MulticastInlineDelegateProperty` only, so on a UE 4.18-4.22 title, whose class is
 `UMulticastDelegateProperty`, a multicast parameter or struct member fell to raw hex; the walk and `ue5_dissect.lua`
 already took both spellings. No build before UE 5.3 has the detector, so the header is read at +0. dll_core_test 1341
-checks, 0 failures. Not checked live.
+checks, 0 failures. Not checked live: at OCTOPATH's title screen (UE 4.18, 2027-01-01) none of the 14,250 functions of
+844 classes takes a multicast delegate, or a struct that holds one.
 
 ✅ `[DELEGATE-PAD-ALIGN]` **FIXED + LIVE-VERIFIED 2026-10-27** (LOW, failed safe; found by the review above as
 CT-PAD-CPN-ALIGN / DIS-1 / F2 / DIS-2). The delegate pad rule took a checked build's padded size as `base + 8`. The detector is a
@@ -4205,7 +4215,9 @@ This is a P4-CONTAINER-BASE twin that P8 could not see, because `PtrAddress` IS 
   - `[UE-OVERRIDE-HINT-AUTO]`: on Elliot, Auto took the recorded 4.27 and climbed 503, 505, 506 by the structural markers. On DumperTest, with the
     detection taken out of the record and an override left in it, Auto answered `no_detection`, kept 505 in force with `auto_pending`, said the same
     after a reconnect, and the next launch read 504. The panel's half rests on its headless tests.
-  - `[LIVE-3646]`: Extinction (UE 4.15): three mailbox invokes answered. Naming of stack frames is still open.
+  - `[LIVE-3646]`: Extinction (UE 4.15): three mailbox invokes answered. Stack-frame naming ✅ 2027-01-01, build 3853
+    (`livefuncs_snap_live.py --label extinction --stacks --choose "" --names`): 7 of 7 checks, 800 stacks, 192 frames named
+    through 3 functions, each one's code address read back from its own UFunction at +0xB0.
   - A DLL loaded as a proxy (Extinction, Elliot, PUKEY GODDESS SHOT TRICK): `pipe_remote_probe.py live` opened the pipe locally and was refused remotely.
     Elevated processes were not tried.
   - A void function's `ret_offset` is 65535 on UE 4.11 and 4.15, every one of `Actor` and `PlayerController`; a function that returns a value has a real one.

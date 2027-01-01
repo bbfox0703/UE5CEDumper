@@ -1180,7 +1180,8 @@ inline bool IsEnginePackage(const std::string& rawPath) {
 // path compare must canonicalize both sides first.
 //
 // Canonical form = leading slash run collapsed to one, '.' and ':' (subobject
-// separator) rewritten to '/', any leading "ClassName " qualifier dropped.
+// separator) rewritten to '/', any leading "ClassName " qualifier dropped. A space
+// inside the path belongs to a name and stays.
 // Both examples above canonicalize to "/Script/Engine/Actor".
 //
 // Case is PRESERVED: UE FNames are case-insensitively *compared* but exactly cased,
@@ -1188,9 +1189,10 @@ inline bool IsEnginePackage(const std::string& rawPath) {
 // exact — a case-folding path compare here would be the only one in the module that
 // disagrees with its siblings.
 inline std::string CanonicalizeObjectPath(const std::string& raw) {
-    // Drop a leading class qualifier ("Class /Script/Engine.Actor"). Object paths
-    // never contain a space, so the text after the LAST space is the path.
-    size_t start = raw.find_last_of(' ');
+    // Drop a leading class qualifier ("Class /Script/Engine.Actor"): it ends at the last
+    // space BEFORE the path's first separator. The editor refuses a space in an asset's
+    // name and the engine does not, so one further in is part of a name.
+    size_t start = raw.find_last_of(' ', raw.find_first_of("/.:"));
     start = (start == std::string::npos) ? 0 : start + 1;
 
     // Collapse the leading slash run (handles GetFullName's "//").
