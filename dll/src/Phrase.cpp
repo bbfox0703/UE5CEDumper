@@ -704,13 +704,14 @@ private:
         }
     }
 
-    std::string CallText(const Node& n) {
+    std::string CallText(const Node& n, bool mine) {
         const size_t slot = calls_.size();
         calls_.push_back({});
         Call c;
         std::string head;
         if (n.op == OpVirtualFunction || n.op == OpLocalVirtualFunction) {
             c.name = NameAt(n.data);
+            c.onSelf = mine;
             head = c.name;
         } else {
             c.func = n.ptr;
@@ -796,7 +797,7 @@ private:
         }
         case OpFinalFunction: case OpLocalFinalFunction: case OpCallMath: case OpVirtualFunction:
         case OpLocalVirtualFunction:
-            return CallText(n);
+            return CallText(n, mine);
         case OpCallMulticastDelegate: return Sub(n, 0) + ".Broadcast(" + List(n, 1) + ")";
         case OpAddMulticastDelegate: return Sub(n, 0) + " += " + Sub(n, 1);
         case OpRemoveMulticastDelegate: return Sub(n, 0) + " -= " + Sub(n, 1);

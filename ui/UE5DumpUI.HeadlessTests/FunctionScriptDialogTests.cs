@@ -36,6 +36,8 @@ public class FunctionScriptDialogTests
                 "0xB" => Script("ExecuteUbergraph_Door", first, 2, [new() { At = 40, Name = "Open" }],
                     new() { At = 0, Text = "goto [EntryPoint]" }, new() { At = 20, Text = "return" },
                     new() { At = 40, Text = "self.Angle = 90.0", Events = [0] }),
+                "0xF" => Script("Long", first, 1000, [], Enumerable.Range(0, 200).Select(i => new FunctionScriptLine
+                    { At = i, Text = i == 0 ? "goto 00C7" : $"self.Field{i} = {i}", Target = i == 0 ? 199 : null }).ToArray()),
                 "0xD" => Script("Child", first, 100, [],
                     new FunctionScriptLine { Text = "Parent.AddScore(5)",
                             Calls = [new() { Name = "AddScore", FuncAddress = "0xA", Entry = 5 }] }),
@@ -77,6 +79,11 @@ public class FunctionScriptDialogTests
         public string Detail => _w.GetVisualDescendants().OfType<TextBox>().First(t => t.IsReadOnly).Text ?? "";
         public bool Says(string text) => _w.GetVisualDescendants().OfType<TextBlock>()
             .Any(t => t.Text?.Contains(text, StringComparison.Ordinal) == true);
+
+        public string[] InView() => Grid.GetVisualDescendants().OfType<DataGridRow>()
+            .Where(r => r.IsVisible && Avalonia.VisualExtensions.TranslatePoint(r, new Avalonia.Point(0, 0), Grid) is { } p
+                        && p.Y >= 0 && p.Y + r.Bounds.Height <= Grid.Bounds.Height)
+            .Select(r => ((FunctionScriptRow)r.DataContext!).Text).ToArray();
 
         private Button Button(string key) => _w.GetVisualDescendants().OfType<Button>()
             .Single(b => b.Content as string == LiveFuncsLayout.Res(key));
@@ -133,6 +140,18 @@ public class FunctionScriptDialogTests
         Assert.Equal(3, d.Rows.Length);
         Assert.False(d.Can("str.Script.Jump"));
         Assert.False(d.Can("str.Script.OpenCall"));   // a call by name: no one function to open
+        d.Close();
+    });
+
+    [Fact]
+    public Task A_jump_brings_its_target_into_view() => Headless.Run(() =>
+    {
+        var d = new Driver("0xF");
+        Assert.DoesNotContain("self.Field199 = 199", d.InView());
+        d.Select(0);
+        d.Click("str.Script.Jump");
+        Assert.Equal("self.Field199 = 199", d.Selected?.Text);
+        Assert.Contains("self.Field199 = 199", d.InView());
         d.Close();
     });
 

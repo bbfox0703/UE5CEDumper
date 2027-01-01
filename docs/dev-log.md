@@ -29,6 +29,19 @@ builds ≤696 in
 
 -----
 
+## 2027-01-01 (build 3860) — The Script view in use: UE 4.18 events, and more calls that open
+
+- **UE 4.18 event graphs have their events.** An event of such a game calls its graph by name, which was not recognised: its
+  graphs had no events, in the Script view and in the lists of functions that use a field.
+- **Open called function works for most calls of a Blueprint on itself**: the function is the one of its own class, or of the
+  nearest base. A derived class may override it. A virtual call on another object still opens nothing: that object decides.
+- **Go to target scrolls to its target.** It was selected, but stayed out of view when the list was longer than the window.
+
+Verification: OCTOPATH TRAVELER (UE 4.18), 9,253 scripts and 146,475 statements, all understood; that is where the missing
+events were seen. The view itself was driven on the UE 5.9 test game with the trimmed exe, which showed the other two.
+
+-----
+
 ## 2027-01-01 (build 3859) — A Blueprint function can be read as text
 
 - **Script view** `[BP-SCRIPT-DECODER-2027-01-01]`. **Script** on a function shows its bytecode, one statement a line, e.g.

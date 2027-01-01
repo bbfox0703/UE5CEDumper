@@ -182,6 +182,37 @@ static void ByName(const std::string& on) {
           Aura::WalkFunctionScript(g.onIdle, 0, 9).lines[0].code.calls[0].func == 0);
 }
 
+// A call by name on the running object is of its class; on another object nobody can say.
+static void OnSelf(const std::string& on) {
+    blk("a call by name on the object itself");
+    const uintptr_t base = Class("BP_Item_C", 0x28);
+    const uintptr_t drop = Func("Drop", base, kBlueprint), shadowed = Func("Respawn", base, kBlueprint);
+    Functions(base, { drop, shadowed });
+    Put<uintptr_t>(g.cls + DynOff::USTRUCT_SUPER, base);
+    const auto named = [](Code& c, const char* name) { c.op(OpVirtualFunction).name(static_cast<uint32_t>(FName(name))).op(OpEndFunctionParms); };
+    Code c;
+    named(c, "Respawn");
+    named(c, "Drop");
+    c.op(OpContext).self(g.owner);
+    const int32_t skip = c.at();
+    c.i32(0).ptr(0);
+    const int32_t from = c.at();
+    named(c, "Drop");
+    const int32_t size = c.at() - from;
+    memcpy(c.b.data() + skip, &size, 4);
+    c.op(OpVirtualFunction).name(static_cast<uint32_t>(FName("Nobody"))).op(OpVirtualFunction)
+        .name(static_cast<uint32_t>(FName("drop"))).op(OpEndFunctionParms).op(OpEndFunctionParms);
+    Body(g.bare, c.done());
+    std::vector<uintptr_t> called;
+    const auto r = Aura::WalkFunctionScript(g.bare, 0, 9);
+    for (const auto& l : r.lines) for (const auto& k : l.code.calls) called.push_back(k.func);
+    check("SCR.44 its class's, its base's, another object's, no one's, and an argument's" + on,
+          called == std::vector<uintptr_t>{ g.respawn, drop, 0, 0, drop }, Say(r));
+    Put<uintptr_t>(g.cls + DynOff::USTRUCT_SUPER, g.cls);
+    check("SCR.45 a class that is its own base ends" + on,
+          Aura::WalkFunctionScript(g.bare, 0, 9).lines[1].code.calls[0].func == 0);
+}
+
 static void Without(const std::string& on) {
     blk("a function with no bytecode says why");
     check("SCR.10 no body" + on, Aura::WalkFunctionScript(g.bare, 0, 9).method == "blueprint_no_script");
@@ -257,7 +288,7 @@ int main() {
     BuildWorld();
     for (const bool fprop : { true, false }) {
         const std::string on = fprop ? "" : " [U]";
-        for (void (*run)(const std::string&) : { Listing, ByName, Without, Properties, Xrefs }) {
+        for (void (*run)(const std::string&) : { Listing, ByName, OnSelf, Without, Properties, Xrefs }) {
             Build(fprop);
             run(on);
         }

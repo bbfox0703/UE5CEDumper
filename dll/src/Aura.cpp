@@ -8039,6 +8039,32 @@ private:
     }
 };
 
+// The functions of a class and of those it derives from, by name; the most derived of a name. Read at the first question.
+class OwnFunctions {
+public:
+    explicit OwnFunctions(uintptr_t cls) : cls_(cls) {}
+    uintptr_t Find(const std::string& name) {
+        constexpr int kMaxSupers = 64;
+        for (int depth = 0; cls_ && depth < kMaxSupers; ++depth) {
+            for (const FunctionInfo& f : Ubel::WalkFunctions(cls_)) byName_.emplace(Key(f.name), f.address);
+            uintptr_t super = 0;
+            Macht::ReadSafe(cls_ + DynOff::USTRUCT_SUPER, super);
+            cls_ = super == cls_ ? 0 : super;
+        }
+        cls_ = 0;
+        const auto it = byName_.find(Key(name));
+        return it == byName_.end() ? 0 : it->second;
+    }
+
+private:
+    static std::string Key(std::string name) {   // a name's case is not part of it
+        for (char& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        return name;
+    }
+    uintptr_t cls_;
+    std::unordered_map<std::string, uintptr_t> byName_;
+};
+
 FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32_t maxLines) {
     FunctionScriptResult out;
     if (!funcAddr) return out;
@@ -8077,6 +8103,7 @@ FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32
     constexpr size_t kMaxText = 8u << 20;   // of one reply
     size_t text = 0;
     ScriptNames names;
+    OwnFunctions own(Ubel::GetOuter(funcAddr));
     for (int32_t i = out.first; i < out.total; ++i) {
         if (static_cast<int32_t>(out.lines.size()) >= maxLines || text > kMaxText || Tot::Requested()) {
             out.truncated = true;
@@ -8084,12 +8111,8 @@ FunctionScriptResult WalkFunctionScript(uintptr_t funcAddr, int32_t first, int32
         }
         ScriptLine line;
         line.code = Phrase::Write(script, i, names);
-        // A UE 4.18 event calls its graph by name. That name is the class's own, so the function is known all the same.
-        for (Phrase::Call& c : line.code.calls) {
-            if (c.func || c.name.rfind("ExecuteUbergraph", 0) != 0) continue;
-            for (const FunctionInfo& f : Ubel::WalkFunctions(Ubel::GetOuter(funcAddr)))
-                if (f.name == c.name) { c.func = f.address; break; }
-        }
+        for (Phrase::Call& c : line.code.calls)
+            if (!c.func && c.onSelf) c.func = own.Find(c.name);
         for (size_t e = 0; e < reached.size(); ++e)
             if (static_cast<size_t>(i) < reached[e].size() && reached[e][i]) line.events.push_back(static_cast<int32_t>(e));
         text += line.code.text.size();

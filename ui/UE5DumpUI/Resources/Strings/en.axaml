@@ -670,7 +670,7 @@
     <sys:String x:Key="str.Script.Jump">Go to target</sys:String>
     <sys:String x:Key="str.Tip.Script.Jump">Select the statement that the selected jump leads to. Double-clicking the row does the same.</sys:String>
     <sys:String x:Key="str.Script.OpenCall">Open called function</sys:String>
-    <sys:String x:Key="str.Tip.Script.OpenCall">Show the script of the function that the selected statement calls, at the event's start for a call into the event graph. Not for a call by name: which function runs then depends on the object. Double-clicking the row does the same.</sys:String>
+    <sys:String x:Key="str.Tip.Script.OpenCall">Show the script of the function that the selected statement calls, at the event's start for a call into the event graph. For a virtual call on the object itself this is the function of its own class; a derived class may override it. Not for a virtual call on another object: that object decides what runs. Double-clicking the row does the same.</sys:String>
     <sys:String x:Key="str.Script.Copy">Copy listing</sys:String>
     <sys:String x:Key="str.Tip.Script.Copy">Copy the rows shown as text, with the function's name and the line above the list.</sys:String>
     <sys:String x:Key="str.Script.Copied">Copied {0:N0} row(s).</sys:String>

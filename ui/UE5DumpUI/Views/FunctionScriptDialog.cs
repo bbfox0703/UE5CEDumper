@@ -7,6 +7,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using UE5DumpUI.Core;
 using UE5DumpUI.Helpers;
 using UE5DumpUI.Models;
@@ -152,7 +153,7 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
             HeadersVisibility = DataGridHeadersVisibility.Column,
             SelectionMode = DataGridSelectionMode.Single, FontSize = 12,
         };
-        _grid.Columns.Add(Column("str.Script.ColAt", new DataGridLength(64), r => r.AtText, _ => "#808080"));
+        _grid.Columns.Add(Column("str.Script.ColAt", new DataGridLength(84), r => r.AtText, _ => "#808080"));
         _grid.Columns.Add(Column("str.Script.ColText", new DataGridLength(1, DataGridLengthUnitType.Star),
             r => r.Text, r => r.IsLabel ? "#DCDCAA" : r.Target != null ? "#C586C0" : "#D4D4D4"));
         _eventsColumn = Column("str.Script.ColEvents", new DataGridLength(200), r => r.IsLabel ? "" : r.Events, _ => "#4EC9B0");
@@ -264,7 +265,11 @@ public sealed class FunctionScriptDialog : ManagedDialogWindow
         if (select != null && _shown.Contains(select))
         {
             _grid.SelectedItem = select;
-            _grid.ScrollIntoView(select, null);
+            // Once the grid has laid the new rows out: until then it has nothing to scroll, and ignores it.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(Selected, select)) _grid.ScrollIntoView(select, null);
+            }, DispatcherPriority.Background);
         }
         SyncSelection();
     }

@@ -141,6 +141,7 @@ struct Call {
     uint64_t    func  = 0;        // 0: called by name (a virtual call), so which function runs depends on the object
     std::string name;
     int32_t     entry = -1;       // the first argument, when it is an integer constant
+    bool        onSelf = false;   // a call by name on the running object, so its own class says which function it is
 };
 
 struct Line {

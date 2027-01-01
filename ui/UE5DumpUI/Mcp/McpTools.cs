@@ -304,7 +304,8 @@ internal static class McpTools
                 + "compares with. method says why there is none (native: machine code; blueprint_no_script: no body). "
                 + "complete=false: stop says where the decoder gave up; the lines before it are still right, and none has events. "
                 + "odd_jumps above 0: misread, do not rely on it. An event graph (ExecuteUbergraph_*) lists its events "
-                + "in entries, and each line's events are indices into it. calls[].func_addr opens the called function.",
+                + "in entries, and each line's events are indices into it. calls[].func_addr opens the called function (a derived "
+                + "class may override it); a virtual call on another object has none.",
                 [("func_addr", McpSchema.Addr("The UFunction's address (addr in read_functions)."), true),
                  ("first", McpSchema.Int("Index of the first statement returned.", 0, 10_000_000, 0), false),
                  ("limit", McpSchema.Int("Most statements returned.", 1, 5000, 400), false)],

@@ -5,7 +5,7 @@ public sealed class FunctionScriptCall
 {
     public string Name { get; init; } = "";
 
-    /// <summary>The called UFunction, or "" for a call by name: which function runs then depends on the object.</summary>
+    /// <summary>The called UFunction, or "" for a call by name on another object, which then decides what runs.</summary>
     public string FuncAddress { get; init; } = "";
 
     /// <summary>The call's first argument when it is an integer constant: for a call into the event graph, the offset the
